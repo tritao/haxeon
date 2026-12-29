@@ -62,7 +62,7 @@ class LanguageServiceNavigation {
 				return QuantityHover.formatType(service, state, exprType);
 		}
 		var name = LanguageService.identifierPrefix(state.source, position);
-		if (name.length == 0)
+		if (name.isEmpty())
 			return null;
 		var qualifier = LanguageService.memberQualifier(state.source, position);
 		if (qualifier != null) {
@@ -176,9 +176,9 @@ class LanguageServiceNavigation {
 		if (documentation != null) {
 			Reflect.setField(result, "documentation", documentation.markdown);
 			Reflect.setField(result, "parameterDocumentation", [for (parameter in signature.parameters) {
-				var separator = parameter.indexOf(":"),
-					name = separator < 0 ? parameter : parameter.substring(0, separator);
-				documentation.parameters.get(StringTools.startsWith(name, "?") ? name.substr(1) : name);
+				var split = parameter.splitOnce(":"),
+					name = split == null ? parameter : split.before;
+				documentation.parameters.get(name.removePrefix("?"));
 			}]);
 		}
 		LanguageService.tagResults([result], state);
@@ -636,7 +636,7 @@ class LanguageServiceNavigation {
 			},
 				documentation = service.documentationFor(resolved.state, resolved.symbol.declaration),
 				detail = signature == null ? resolved.symbol.name : signature.label;
-		if (documentation.markdown.length > 0)
+		if (!documentation.markdown.isEmpty())
 			detail += " — " + documentation.markdown.split("\n")[0];
 		return {
 			identity: Std.string(identity),

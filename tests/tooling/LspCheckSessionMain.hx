@@ -1,3 +1,6 @@
+import LspTestSupport.byteOf;
+import LspTestSupport.utf16Length;
+import LspTestSupport.utf16Of;
 import build.execution.CompilerClient;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.EditorAnswer;
@@ -377,7 +380,7 @@ class LspCheckSessionMain {
 		expect(symbols != null && [for (symbol in symbols) symbol.name].indexOf("size") >= 0,
 			'$label: the symbols of a file are its declarations, got ${Json.stringify(symbols)}');
 		var signature = query(statePath, check, SignatureHelp, mainFile, offsetAfter(MAIN, "Util.size("), []).signature;
-		expect(signature != null && signature.label.indexOf("size") >= 0 && signature.parameters.length == 1
+		expect(signature != null && signature.label.contains("size") && signature.parameters.length == 1
 			&& signature.activeParameter == 0,
 			'$label: the signature help of a call is its function\'s, got ${Json.stringify(signature)}');
 		var highlights = query(statePath, check, DocumentHighlights, mainFile, offsetAfter(MAIN, "var cou"),
@@ -389,7 +392,7 @@ class LspCheckSessionMain {
 			MAIN,
 			"size");
 		expectTypeHint('$label: the inlay hints of a file', statePath, check, mainFile, MAIN, [], "copy", ": Int");
-		var actions = query(statePath, check, CodeActions, mainFile, 0, [], MAIN.join("\n").length).actions;
+		var actions = query(statePath, check, CodeActions, mainFile, 0, [], MAIN.join("\n").byteLength()).actions;
 		expect(actions != null && actions.length == 0,
 			'$label: a file without diagnostics has no fixes, got ${Json.stringify(actions)}');
 	}
@@ -403,7 +406,7 @@ class LspCheckSessionMain {
 		var buffers = [overlay(util, TWICE_UTIL), overlay(mainFile, TWICE_MAIN)],
 			call = offsetAfter(TWICE_MAIN, "Util.twice(");
 		var signature = query(statePath, check, SignatureHelp, mainFile, call, buffers).signature;
-		expect(signature != null && signature.label.indexOf("twice") >= 0 && signature.activeParameter == 0,
+		expect(signature != null && signature.label.contains("twice") && signature.activeParameter == 0,
 			'the signature help of a function a buffer declares is its own, got ${Json.stringify(signature)}');
 		expectText("the signature documentation of a function a buffer declares",
 			signature == null ? null : signature.documentation,
@@ -439,13 +442,13 @@ class LspCheckSessionMain {
 		var unclosed = MAIN.copy();
 		unclosed[lineOf(MAIN, "trace(copy)")] = '	trace("open);';
 		var actions = query(statePath, check, CodeActions, mainFile, 0, [overlay(mainFile, unclosed)],
-			unclosed.join("\n").length).actions,
+			unclosed.join("\n").byteLength()).actions,
 			fixed = actions == null ? [] : [for (action in actions) if (action.title == "Close string literal") action];
 		expect(fixed.length == 1 && fixed[0].diagnostic.code == "E0001" && fixed[0].edits.length == 1
 			&& fixed[0].edits[0].range.path == mainFile && fixed[0].edits[0].text == '"'
 			&& fixed[0].diagnostic.start == offsetAfter(unclosed, "trace("),
 			'the unclosed string of a buffer is fixed by a code action, got ${Json.stringify(actions)}');
-		var diskActions = query(statePath, check, CodeActions, mainFile, 0, [], MAIN.join("\n").length).actions;
+		var diskActions = query(statePath, check, CodeActions, mainFile, 0, [], MAIN.join("\n").byteLength()).actions;
 		expect(diskActions != null && diskActions.length == 0,
 			'the file on disk has no fixes after a buffer that needed one, got ${Json.stringify(diskActions)}');
 
@@ -577,9 +580,9 @@ class LspCheckSessionMain {
 
 	/** A semantic token of `answer` spans the first `word` of `lines`. */
 	static function expectToken(label:String, answer:EditorAnswer, lines:Array<String>, word:String):Void {
-		var at = offsetAfter(lines, word) - word.length, tokens = answer.tokens;
+		var at = offsetAfter(lines, word) - word.byteLength(), tokens = answer.tokens;
 		expect(tokens != null
-			&& [for (token in tokens) if (token.start == at && token.end == at + word.length) token].length == 1,
+			&& [for (token in tokens) if (token.start == at && token.end == at + word.byteLength()) token].length == 1,
 			'$label: a token spans "$word", got ${Json.stringify(tokens)}');
 	}
 
@@ -587,7 +590,7 @@ class LspCheckSessionMain {
 	static function expectTypeHint(label:String, statePath:String, check:Array<String>, file:String,
 			lines:Array<String>,
 			overlays:Array<SourceOverlay>, local:String, hint:String):Void {
-		var hints = query(statePath, check, InlayHints, file, 0, overlays, lines.join("\n").length).hints,
+		var hints = query(statePath, check, InlayHints, file, 0, overlays, lines.join("\n").byteLength()).hints,
 			at = offsetAfter(lines, "var " + local);
 		expect(hints != null && [for (given in hints) if (given.position == at && given.label == hint
 			&& given.kind == "type") given].length == 1,
@@ -619,7 +622,7 @@ class LspCheckSessionMain {
 					kind: kind,
 					file: mainFile,
 					position: offsetAfter(MAIN, "Util.size("),
-					end: MAIN.join("\n").length,
+					end: MAIN.join("\n").byteLength(),
 					overlays: []
 				}, []);
 			var counts = active.state.editorModels.counts();
@@ -778,7 +781,7 @@ class LspCheckSessionMain {
 				fresh = diagnosed(new compiler.driver.CompilerSession(), overlays);
 			expect(given == fresh,
 				'beside an error, ${step.broken} / ${step.size} told $given, a fresh session $fresh');
-			expect((given.indexOf('"Error"') >= 0) == step.errors, '${step.broken} / ${step.size} told $given');
+			expect((given.contains('"Error"')) == step.errors, '${step.broken} / ${step.size} told $given');
 			expect(program() == kept, '${step.broken} / ${step.size} analysed the whole program again');
 		}
 		// A check after a kept failure fails on the saved error, and passes once it is fixed.
@@ -790,12 +793,12 @@ class LspCheckSessionMain {
 				false;
 		write(project, "src/app/Util.hx", utilText('"long"', "text.length"));
 		session.prepare(check, _ -> {});
-		expect(diagnosed(session, []).indexOf('"Error"') >= 0, "a saved error is told");
+		expect(diagnosed(session, []).contains('"Error"'), "a saved error is told");
 		expect(!checks() && !checks(), "a check after a kept failure reports the saved error");
-		expect(diagnosed(session, []).indexOf('"Error"') >= 0, "the saved error is told after a check");
+		expect(diagnosed(session, []).contains('"Error"'), "the saved error is told after a check");
 		write(project, "src/app/Util.hx", utilText("1", "text.length"));
 		expect(checks(), "a check passes once the error is fixed");
-		expect(diagnosed(session, []).indexOf('"Error"') < 0, "nothing is told once the error is fixed");
+		expect(!diagnosed(session, []).contains('"Error"'), "nothing is told once the error is fixed");
 	}
 
 	/**
@@ -881,14 +884,14 @@ class LspCheckSessionMain {
 
 	/** The offset just after the first `word` in `lines`. */
 	static function offsetAfter(lines:Array<String>, word:String):Int {
-		var at = lines.join("\n").indexOf(word);
+		var at = byteOf(lines.join("\n"), word);
 		if (at < 0)
 			throw 'no "$word" in the text';
-		return at + word.length;
+		return at + word.byteLength();
 	}
 
 	static function expectText(label:String, text:Null<String>, part:String):Void
-		if (text == null || text.indexOf(part) < 0)
+		if (text == null || !text.contains(part))
 			throw '$label: expected "$part", got ${Json.stringify(text)}';
 
 	/**
@@ -1098,7 +1101,7 @@ class LspCheckSessionMain {
 		start(statePath);
 		var checked = request(statePath, Compile(check));
 		expectStatus("the check of an undocumented library", checked, 1);
-		expect(checked.messages.join("\n").indexOf("E1032") >= 0,
+		expect(checked.messages.join("\n").contains("E1032"),
 			'the check reports the missing documentation, got ${checked.messages.join("\n")}');
 
 		expectUndocumented("the session of the library's check", analyze(statePath, check, files, []), tool, 1);
@@ -1231,7 +1234,7 @@ class LspCheckSessionMain {
 		var warm = request(statePath, Compile(check));
 		expectStatus("warm check after editor analyze + query with --check-root", warm, 0);
 		var summary = warm.messages.join("\n");
-		expect(summary.indexOf("0 functions retyped") >= 0,
+		expect(summary.contains("0 functions retyped"),
 			'warm check after matching editor overlay should retype 0 functions, got:\n$summary');
 
 		// A fresh body edit saved directly to disk retypes only the edited function, never Extra.pick.
@@ -1241,7 +1244,7 @@ class LspCheckSessionMain {
 		var warm2 = request(statePath, Compile(check));
 		expectStatus("second warm check with --check-root", warm2, 0);
 		var summary2 = warm2.messages.join("\n");
-		expect(summary2.indexOf("1 functions retyped") >= 0,
+		expect(summary2.contains("1 functions retyped"),
 			'body-only edit should retype only 1 function, got:\n$summary2');
 
 		expectStatus("shutdown of --check-root server", request(statePath, Shutdown), 0);
@@ -1251,7 +1254,7 @@ class LspCheckSessionMain {
 	static function expectUndocumented(label:String, answer:Answer, file:String, count:Int):Void {
 		var found = [for (diagnostic in errors(answer, file)) if (diagnostic.code == "E1032") diagnostic];
 		expect(found.length == count && [
-			for (diagnostic in found) if (diagnostic.message.indexOf("Tool.answer") < 0) diagnostic
+			for (diagnostic in found) if (!diagnostic.message.contains("Tool.answer")) diagnostic
 		].length == 0,
 			'$label: expected $count E1032 in $file, got ${describe(answer)}');
 	}
@@ -1289,13 +1292,13 @@ class LspCheckSessionMain {
 	static function expectEditorFeatures(label:String, protocol:LspProtocol, uri:String, lines:Array<String>,
 			util:String, served:Bool, completesMembers = true):Void {
 		var line = lineOf(lines, "Util.size"),
-			character = lines[line].indexOf("Util.si") + "Util.si".length,
+			character = utf16Of(lines[line], "Util.si") + utf16Length("Util.si"),
 			text = lines.join("\n"),
-			broken = text.indexOf(":String = count") >= 0,
+			broken = text.contains(":String = count"),
 			typed = served || !broken,
 			whole = {
 				start: {line: 0, character: 0},
-				end: {line: lines.length - 1, character: lines[lines.length - 1].length}
+				end: {line: lines.length - 1, character: utf16Length(lines[lines.length - 1])}
 			};
 		var atCall:Dynamic = {textDocument: {uri: uri}, position: {line: line, character: character}};
 		function ask(method:String, id:Int, params:Dynamic):Dynamic {
@@ -1313,7 +1316,7 @@ class LspCheckSessionMain {
 			return answer.result;
 		}
 		var hover:Dynamic = ask("textDocument/hover", 101, atCall);
-		expect(hover != null && Std.string(hover.contents.value).indexOf("size") >= 0,
+		expect(hover != null && Std.string(hover.contents.value).contains("size"),
 			'$label: the hover names the function, got ${Json.stringify(hover)}');
 		var definition:Dynamic = ask("textDocument/definition", 102, atCall);
 		expect(definition != null && definition.uri == FileUri.fromPath(util)
@@ -1330,9 +1333,9 @@ class LspCheckSessionMain {
 		}
 		var signature:Dynamic = ask("textDocument/signatureHelp", 105, {
 			textDocument: {uri: uri},
-			position: {line: line, character: lines[line].indexOf("Util.size(") + "Util.size(".length}
+			position: {line: line, character: utf16Of(lines[line], "Util.size(") + utf16Length("Util.size(")}
 		});
-		expect(signature != null && Std.string(signature.signatures[0].label).indexOf("size") >= 0
+		expect(signature != null && Std.string(signature.signatures[0].label).contains("size")
 			&& signature.activeParameter == 0,
 			'$label: the signature help is the called function\'s, got ${Json.stringify(signature)}');
 		var pulled:Dynamic = ask("textDocument/diagnostic", 106, {textDocument: {uri: uri}}),
@@ -1347,19 +1350,19 @@ class LspCheckSessionMain {
 		var countLine = lineOf(lines, "var count"),
 			highlights:Array<Dynamic> = ask("textDocument/documentHighlight", 108, {
 				textDocument: {uri: uri},
-				position: {line: countLine, character: lines[countLine].indexOf("count") + 2}
+				position: {line: countLine, character: utf16Of(lines[countLine], "count") + 2}
 			});
 		expect(highlights.length >= 2 && highlights[0].range.start.line == countLine && highlights[0].kind == 3,
 			'$label: the highlights of a local start at its declaration, got ${Json.stringify(highlights)}');
 		var tokens:Dynamic = ask("textDocument/semanticTokens/full", 109, {textDocument: {uri: uri}});
-		expect(hasToken(tokens.data, line, lines[line].indexOf("size"), "size".length),
+		expect(hasToken(tokens.data, line, utf16Of(lines[line], "size"), utf16Length("size")),
 			'$label: the semantic tokens span the called function, got ${Json.stringify(tokens)}');
 		var ranged:Dynamic = ask("textDocument/semanticTokens/range", 111, {
 			textDocument: {uri: uri},
-			range: {start: {line: line, character: 0}, end: {line: line, character: lines[line].length}}
+			range: {start: {line: line, character: 0}, end: {line: line, character: utf16Length(lines[line])}}
 		}),
 			rangedData:Array<Int> = ranged.data;
-		expect(hasToken(rangedData, line, lines[line].indexOf("size"), "size".length)
+		expect(hasToken(rangedData, line, utf16Of(lines[line], "size"), utf16Length("size"))
 			&& rangedData.length < cast(tokens.data, Array<Dynamic>).length,
 			'$label: the semantic tokens of a line are the line\'s, got ${Json.stringify(ranged)}');
 		var hints:Array<Dynamic> = ask("textDocument/inlayHint", 110, {textDocument: {uri: uri}, range: whole}),
@@ -1367,7 +1370,7 @@ class LspCheckSessionMain {
 		expect([
 			for (hint in hints)
 				if (hint.label == ": Int" && hint.position.line == copyLine
-				&& hint.position.character == lines[copyLine].indexOf("copy") + "copy".length) hint
+				&& hint.position.character == utf16Of(lines[copyLine], "copy") + utf16Length("copy")) hint
 		].length == 1,
 			'$label: the inlay hints type the inferred local, got ${Json.stringify(hints)}');
 	}
@@ -1382,7 +1385,7 @@ class LspCheckSessionMain {
 		var line = lineOf(MAIN, "Util.size"),
 			atCall:Dynamic = {
 				textDocument: {uri: uri},
-				position: {line: line, character: MAIN[line].indexOf("Util.si") + "Util.si".length}
+				position: {line: line, character: utf16Of(MAIN[line], "Util.si") + utf16Length("Util.si")}
 			},
 			utilUri = FileUri.fromPath(util),
 			squareUri = FileUri.fromPath(Path.join([Path.directory(util), "Square.hx"]));
@@ -1435,7 +1438,7 @@ class LspCheckSessionMain {
 		var squareLine = lineOf(MAIN, "function square"),
 			atSquare:Dynamic = {
 				textDocument: {uri: uri},
-				position: {line: squareLine, character: MAIN[squareLine].indexOf(":Square") + 3}
+				position: {line: squareLine, character: utf16Of(MAIN[squareLine], ":Square") + 3}
 			};
 		var types:Array<Dynamic> = ask(label, protocol, "textDocument/prepareTypeHierarchy", 208, atSquare, served);
 		expect(types != null && types.length == 1 && types[0].name == "Square" && types[0].uri == squareUri,
@@ -1451,7 +1454,7 @@ class LspCheckSessionMain {
 		var madeLine = lineOf(MAIN, "return made"),
 			typeDefinition:Dynamic = ask(label, protocol, "textDocument/typeDefinition", 211, {
 				textDocument: {uri: uri},
-				position: {line: madeLine, character: MAIN[madeLine].indexOf("made") + 2}
+				position: {line: madeLine, character: utf16Of(MAIN[madeLine], "made") + 2}
 			}, served);
 		expect(typeDefinition != null && typeDefinition.uri == squareUri
 			&& typeDefinition.range.start.line == lineOf(SQUARE, "class Square"),
@@ -1507,10 +1510,10 @@ class LspCheckSessionMain {
 		var line = lineOf(EXTRA, "twice(21)"),
 			hover:Dynamic = ask("a document outside the program", protocol, "textDocument/hover", 230, {
 				textDocument: {uri: extraUri},
-				position: {line: line, character: EXTRA[line].indexOf("twice") + 2}
+				position: {line: line, character: utf16Of(EXTRA[line], "twice") + 2}
 			}, false);
-		expect(hover != null && Std.string(hover.contents.value).indexOf("twice(value:Int)") >= 0
-			&& Std.string(hover.contents.value).indexOf("Twice") >= 0,
+		expect(hover != null && Std.string(hover.contents.value).contains("twice(value:Int)")
+			&& Std.string(hover.contents.value).contains("Twice"),
 			'the hover of a function only the buffer declares, got ${Json.stringify(hover)}');
 		protocol.handle(Json.stringify({
 			jsonrpc: "2.0",
@@ -1544,7 +1547,7 @@ class LspCheckSessionMain {
 		var countLine = lineOf(lines, "var count"),
 			selections:Array<Dynamic> = answer("textDocument/selectionRange", 241, {
 				textDocument: {uri: uri},
-				positions: [{line: countLine, character: lines[countLine].indexOf("count") + 2}]
+				positions: [{line: countLine, character: utf16Of(lines[countLine], "count") + 2}]
 			}),
 			depth = 0,
 			selection:Dynamic = selections[0];
@@ -1576,7 +1579,7 @@ class LspCheckSessionMain {
 				method: "textDocument/rename",
 				params: {
 					textDocument: {uri: uri},
-					position: {line: line, character: lines[line].indexOf("Util.si") + "Util.si".length},
+					position: {line: line, character: utf16Of(lines[line], "Util.si") + utf16Length("Util.si")},
 					newName: "measure"
 				}
 			})),
@@ -1636,7 +1639,7 @@ class LspCheckSessionMain {
 				textDocument: {uri: uri},
 				range: {
 					start: {line: 0, character: 0},
-					end: {line: unclosed.length - 1, character: unclosed[unclosed.length - 1].length}
+					end: {line: unclosed.length - 1, character: utf16Length(unclosed[unclosed.length - 1])}
 				},
 				context: {diagnostics: []}
 			}
@@ -1720,7 +1723,7 @@ class LspCheckSessionMain {
 
 	static function lineOf(lines:Array<String>, word:String):Int {
 		for (index in 0...lines.length)
-			if (lines[index].indexOf(word) >= 0)
+			if (lines[index].contains(word))
 				return index;
 		throw 'no line has "$word"';
 	}
@@ -1754,7 +1757,7 @@ class LspCheckSessionMain {
 
 	/** An error in `file` whose span starts where `word` does in the overlay's text `lines`. */
 	static function expectErrorAt(label:String, answer:Answer, file:String, lines:Array<String>, word:String):Void {
-		var at = lines.join("\n").indexOf(word);
+		var at = byteOf(lines.join("\n"), word);
 		for (diagnostic in errors(answer, file))
 			if (diagnostic.start == at)
 				return;

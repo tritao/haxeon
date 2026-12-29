@@ -275,7 +275,7 @@ class QuantityHover {
 			} else {
 				for (decl in abstracts)
 					if (declaresSuffix(decl, suffix)
-						&& (decl.span.file.path == state.source.path || decl.name.indexOf(".") < 0))
+						&& (decl.span.file.path == state.source.path || !decl.name.contains(".")))
 						candidates.push(decl.name);
 			}
 			if (candidates.length == 1)
@@ -395,7 +395,7 @@ class QuantityHover {
 			exp++;
 		}
 		var digits = Std.string(rounded);
-		while (digits.length < 6)
+		while (digits.byteLength() < 6)
 			digits = "0" + digits;
 		if (exp >= -4 && exp < 6) {
 			if (exp < 0) {
@@ -406,19 +406,21 @@ class QuantityHover {
 				return sign + "0." + zeros.toString() + trimmed;
 			}
 			var split = exp + 1;
-			var intPart = digits.substring(0, split),
-				fracPart = stripTrailingZeros(digits.substring(split));
-			return fracPart.length == 0 ? sign + intPart : sign + intPart + "." + fracPart;
+			var at = digits.utf8Bytes().textIndex(split),
+				intPart = digits.slice(digits.startIndex(), at),
+				fracPart = stripTrailingZeros(digits.slice(at));
+			return fracPart.isEmpty() ? sign + intPart : sign + intPart + "." + fracPart;
 		}
-		var lead = digits.charAt(0),
-			rest = stripTrailingZeros(digits.substring(1));
-		return sign + lead + (rest.length == 0 ? "" : "." + rest) + "e" + exp;
+		var second = digits.indexAfter(digits.startIndex()),
+			lead = digits.slice(digits.startIndex(), second),
+			rest = stripTrailingZeros(digits.slice(second));
+		return sign + lead + (rest.isEmpty() ? "" : "." + rest) + "e" + exp;
 	}
 
 	static function stripTrailingZeros(digits:String):String {
-		var end = digits.length;
-		while (end > 0 && digits.charCodeAt(end - 1) == "0".code)
+		var bytes = digits.utf8Bytes(), end = bytes.length;
+		while (end > 0 && bytes.get(end - 1) == "0".code)
 			end--;
-		return digits.substring(0, end);
+		return digits.slice(digits.startIndex(), bytes.textIndex(end));
 	}
 }

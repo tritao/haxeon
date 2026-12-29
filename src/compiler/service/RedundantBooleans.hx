@@ -221,6 +221,6 @@ class RedundantBooleans {
 
 	static function hasComment(bytes:haxe.io.Bytes, start:Int, end:Int):Bool {
 		var slice = sliceBytes(bytes, start, end);
-		return slice.indexOf("//") >= 0 || slice.indexOf("/*") >= 0;
+		return slice.contains("//") || slice.contains("/*");
 	}
 }

@@ -225,7 +225,7 @@ class ObjectInitializers {
 				&& (idx == start || kindOf(code[idx - 1]) != TokenKind.Dot))
 				return true;
 			// A string that interpolates may read the local; whether its text only mentions the name is not worth telling.
-			if (text.charAt(0) == "'" && text.indexOf("$") >= 0 && text.indexOf(name) >= 0)
+			if (text.startsWith("'") && text.contains("$") && text.contains(name))
 				return true;
 		}
 		return false;
@@ -253,8 +253,8 @@ class ObjectInitializers {
 		var indent = sliceBytes(bytes, lineStart, indentEnd),
 			line =
 				' {${[for (f in fields) '${f.name} = ${sliceBytes(bytes, code[f.start].start, code[f.end - 1].end)}'].join(", ")}};',
-			width = (indentEnd - lineStart) * 4 + (at - indentEnd) + line.length;
-		if (line.indexOf("\n") < 0 && width <= MAX_WIDTH)
+			width = (indentEnd - lineStart) * 4 + (at - indentEnd) + line.codePointCount();
+		if (!line.contains("\n") && width <= MAX_WIDTH)
 			return line;
 		return " {" + [for (f in fields) '\n$indent\t${f.name} = ${indented(code, bytes, f.start, f.end)}'].join(",")
 			+ '\n$indent};';
@@ -265,8 +265,8 @@ class ObjectInitializers {
 		var out = new StringBuf();
 		for (index in start...end) {
 			if (index > start) {
-				var gap = sliceBytes(bytes, code[index - 1].end, code[index].start), line = gap.lastIndexOf("\n");
-				out.add(line < 0 ? gap : gap.substr(0, line + 1) + "\t" + gap.substr(line + 1));
+				var gap = sliceBytes(bytes, code[index - 1].end, code[index].start), lines = gap.splitOnceLast("\n");
+				out.add(lines == null ? gap : lines.before + "\n\t" + lines.after);
 			}
 			out.add(code[index].text);
 		}

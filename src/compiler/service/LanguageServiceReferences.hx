@@ -121,16 +121,16 @@ class LanguageServiceReferences {
 	}
 
 	static function localCollisionScope(id:SemanticSymbolId):Null<String> {
-		var value = Std.string(id), marker = value.indexOf(":local:");
-		if (marker < 0)
+		var value = Std.string(id), split = value.splitOnce(":local:");
+		if (split == null)
 			return null;
-		var identity = value.indexOf(":$" + "l", marker + 7);
-		return identity < 0 ? value : value.substring(0, identity);
+		var local = split.after.splitOnce(":$" + "l");
+		return local == null ? value : split.before + ":local:" + local.before;
 	}
 
 	static function declarationOwner(name:String):String {
-		var separator = name.lastIndexOf(".");
-		return separator < 0 ? name : name.substring(0, separator);
+		var separator = name.findLast(".");
+		return separator == null ? name : name.slice(name.startIndex(), separator);
 	}
 
 	static function symbolAt(service:LanguageService, path:String, position:Int):Null<String> {
@@ -158,10 +158,11 @@ class LanguageServiceReferences {
 	}
 
 	static function isIdentifier(value:String):Bool {
-		if (value.length == 0 || !LanguageService.isIdentifierStart(value.charCodeAt(0) ?? -1))
+		var bytes = value.utf8Bytes();
+		if (bytes.length == 0 || !LanguageService.isIdentifierStart(bytes.get(0)))
 			return false;
-		for (i in 1...value.length)
-			if (!LanguageService.isIdentifierPart(value.charCodeAt(i) ?? -1))
+		for (i in 1...bytes.length)
+			if (!LanguageService.isIdentifierPart(bytes.get(i)))
 				return false;
 		return true;
 	}
@@ -409,7 +410,7 @@ class LanguageServiceReferences {
 			case DeclarationKind.TypeParameter: "typeParameter";
 			case DeclarationKind.Function: "function";
 			case DeclarationKind.Member:
-				key.indexOf(":local:") >= 0 ? "variable" : declaring.declaresMethod(symbol) ? "method" : "property";
+				key.contains(":local:") ? "variable" : declaring.declaresMethod(symbol) ? "method" : "property";
 		};
 		cache.set(key, type);
 		return type;
@@ -459,7 +460,7 @@ class LanguageServiceReferences {
 		}
 		if (!startsLowercase(name)) {
 			// A name of capitals is a constant, a type's or a case's.
-			if (name.length > 1 && name.toUpperCase() == name)
+			if (name.byteLength() > 1 && name.toUpperCase() == name)
 				return field ? "property" : null;
 			if (before == Dot)
 				return null;
@@ -691,7 +692,7 @@ class LanguageServiceReferences {
 			if (!state.isSourceFile())
 				continue;
 			for (symbol in indexedWorkspaceSymbols(service, state))
-				if (normalized.length == 0 || symbol.name.toLowerCase().indexOf(normalized) >= 0)
+				if (normalized.isEmpty() || symbol.name.toLowerCase().contains(normalized))
 					result.push(symbol);
 		}
 		service.workspaceIndexComplete = true;
@@ -770,7 +771,7 @@ class LanguageServiceReferences {
 				continue;
 			}
 			for (symbol in cached.symbols)
-				if (normalized.length == 0 || symbol.name.toLowerCase().indexOf(normalized) >= 0)
+				if (normalized.isEmpty() || symbol.name.toLowerCase().contains(normalized))
 					result.push(symbol);
 		}
 		result.sort((left, right) -> {

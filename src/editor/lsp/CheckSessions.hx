@@ -81,7 +81,7 @@ class CheckSessions {
 			return null;
 		var size = 0;
 		for (overlay in overlays)
-			size += overlay.text.length;
+			size += overlay.text.byteLength();
 		if (size * 4 > CompilerServerProtocol.MAX_REQUEST_BYTES)
 			return null;
 		try {

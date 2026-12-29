@@ -53,7 +53,7 @@ class LanguageServiceCompletion {
 			for (enumDecl in ast.enums)
 				if (enumDecl.name == qualifier) {
 					for (caseDecl in enumDecl.cases)
-						if (prefix.length == 0 || StringTools.startsWith(caseDecl.name, prefix))
+						if (prefix.isEmpty() || StringTools.startsWith(caseDecl.name, prefix))
 							addMember(caseDecl.name, "enumCase",
 								'${enumDecl.name}.${caseDecl.name}(${[for (param in caseDecl.params) (param.optional ? "?" : "") + LanguageService.typeName(param.type)].join(",")})',
 								prefix, result, seen);
@@ -65,11 +65,12 @@ class LanguageServiceCompletion {
 				}
 			if (model != null)
 				for (symbol in service.compiler.semanticWorkspace.visibleSymbols(state, token)) {
-					var separator = symbol.name.lastIndexOf(".");
-					if (symbol.kind == DeclarationKind.EnumCase
-						&& separator > 0
-						&& LanguageService.sourceName(symbol.name.substring(0, separator)) == qualifier)
-						addMember(symbol.name.substring(separator + 1), "enumCase", symbol.name, prefix, result, seen);
+					if (symbol.kind != DeclarationKind.EnumCase)
+						continue;
+					var split = symbol.name.splitOnceLast(".");
+					if (split != null && !split.before.isEmpty()
+						&& LanguageService.sourceName(split.before) == qualifier)
+						addMember(split.after, "enumCase", symbol.name, prefix, result, seen);
 				}
 			if (semanticContext == null || semanticContext.receiver == null) {
 				var qualified = LanguageService.memberQualifier(state.source, position, true);
@@ -110,7 +111,7 @@ class LanguageServiceCompletion {
 		}
 		if (semanticContext != null)
 			for (local in semanticContext.locals)
-				if (prefix.length == 0 || StringTools.startsWith(local.name, prefix))
+				if (prefix.isEmpty() || StringTools.startsWith(local.name, prefix))
 					addMember(local.name, "variable", local.name + ":" + LanguageService.compilerTypeName(local.type),
 						prefix, result, seen, (semanticContext.expected != null
 						&& completionTypeCompatible(local.type, semanticContext.expected)) ? 0 : 2);
@@ -118,7 +119,7 @@ class LanguageServiceCompletion {
 		if (expected != null)
 			for (symbol in service.compiler.semanticWorkspace.enumCases(expected, token)) {
 				var label = LanguageService.sourceName(symbol.name);
-				if (prefix.length > 0 && !StringTools.startsWith(label, prefix))
+				if (!prefix.isEmpty() && !StringTools.startsWith(label, prefix))
 					continue;
 				var signature = service.compiler.semanticWorkspace.indexedSignature(symbol.id),
 					insertText = signature != null && signature.parameters.length > 0 ? label + "(" : label;
@@ -126,8 +127,8 @@ class LanguageServiceCompletion {
 			}
 		if (model != null)
 			for (symbol in service.compiler.semanticWorkspace.visibleSymbols(state, token))
-				if (symbol.name.indexOf(".") < 0
-					&& (prefix.length == 0 || StringTools.startsWith(symbol.name, prefix))) {
+				if (!symbol.name.contains(".")
+					&& (prefix.isEmpty() || StringTools.startsWith(symbol.name, prefix))) {
 					var signature = service.compiler.semanticWorkspace.indexedSignature(symbol.id);
 					addMember(symbol.name, completionDeclarationKind(symbol.kind), symbol.name, prefix, result, seen, 3,
 						signature == null ? null : symbol.name + "(", Std.string(symbol.id));
@@ -136,7 +137,7 @@ class LanguageServiceCompletion {
 		if (qualifier == null && !partialWorkspaceIndex)
 			for (candidate in service.compiler.semanticWorkspace.importableSymbols(state, token)) {
 				var symbol = candidate.symbol;
-				if (prefix.length > 0 && !StringTools.startsWith(symbol.name, prefix))
+				if (!prefix.isEmpty() && !StringTools.startsWith(symbol.name, prefix))
 					continue;
 				var signature = service.compiler.semanticWorkspace.indexedSignature(symbol.id);
 				addMember(symbol.name, completionDeclarationKind(symbol.kind), symbol.name, prefix, result, seen, 4,
@@ -178,7 +179,7 @@ class LanguageServiceCompletion {
 			return null;
 		if (StringTools.startsWith(identity, "workspace|")) {
 			var candidate = LanguageServiceReferences.workspaceSymbolIdentity(service,
-				identity.substring("workspace|".length));
+				identity.removePrefix("workspace|"));
 			if (candidate == null)
 				return null;
 			var edits:Array<TextEdit> = [],
@@ -187,8 +188,8 @@ class LanguageServiceCompletion {
 				edits.push(edit);
 			return {
 				detail: candidate.detail,
-				documentation: (candidate.documentation == null
-					|| candidate.documentation.length == 0) ? "Declared in " + candidate.path : candidate.documentation,
+				documentation: candidate.documentation == null
+					|| candidate.documentation == "" ? "Declared in " + candidate.path : candidate.documentation,
 				edits: edits
 			};
 		}
@@ -205,7 +206,7 @@ class LanguageServiceCompletion {
 		var documentation = service.documentationFor(resolved.state, resolved.symbol.declaration);
 		return {
 			detail: signature == null ? resolved.symbol.name + ":" + Std.string(resolved.symbol.kind) : signature.label,
-			documentation: documentation.markdown.length == 0
+			documentation: documentation.markdown.isEmpty()
 				? "Declared in " + resolved.state.source.path : documentation.markdown,
 			edits: edits
 		};
@@ -253,9 +254,9 @@ class LanguageServiceCompletion {
 				if (direct != null)
 					inspectClassState(direct);
 				if (!found) {
-					var dot = name.lastIndexOf(".");
-					if (dot > 0) {
-						var parentMod = service.compiler.modules.get(name.substr(0, dot));
+					var split = name.splitOnceLast(".");
+					if (split != null && !split.before.isEmpty()) {
+						var parentMod = service.compiler.modules.get(split.before);
 						if (parentMod != null && parentMod != direct)
 							inspectClassState(parentMod);
 					}
@@ -336,7 +337,7 @@ class LanguageServiceCompletion {
 			if (LanguageService.sourceName(declaration.name) == LanguageService.sourceName(module))
 				for (method in declaration.methods)
 					if (method.isStatic && method.visibility.reachable(false) && method.arguments.length > 0
-						&& (prefix.length == 0 || StringTools.startsWith(method.name, prefix))) {
+						&& (prefix.isEmpty() || StringTools.startsWith(method.name, prefix))) {
 						var names:Map<String, String> = [];
 						bindTypeParameters(method.arguments[0].type, receiver, method.typeParameters ?? [], names);
 						addMember(method.name, "method",
@@ -363,12 +364,12 @@ class LanguageServiceCompletion {
 			declaration:compiler.syntax.Ast.AstClass, isStatic:Bool, prefix:String, result:Array<CompletionItem>,
 			seen:Map<String, Bool>):Void {
 		for (field in declaration.fields)
-			if (field.isStatic == isStatic && (prefix.length == 0 || StringTools.startsWith(field.name, prefix)))
+			if (field.isStatic == isStatic && (prefix.isEmpty() || StringTools.startsWith(field.name, prefix)))
 				addMember(field.name, "field",
 					'${field.name}:${LanguageService.fieldTypeText(state, ast, declaration.name, field)}',
 					prefix, result, seen);
 		for (method in declaration.methods)
-			if (method.isStatic == isStatic && (prefix.length == 0 || StringTools.startsWith(method.name, prefix)))
+			if (method.isStatic == isStatic && (prefix.isEmpty() || StringTools.startsWith(method.name, prefix)))
 				addMember(method.name, "method", LanguageService.methodDetail(state, ast, declaration.name, method),
 					prefix, result, seen);
 	}
@@ -379,12 +380,12 @@ class LanguageServiceCompletion {
 			seen:Map<String, Bool>):Void {
 		if (!isStatic)
 			for (constant in declaration.constants ?? [])
-				if (prefix.length == 0 || StringTools.startsWith(constant.name, prefix))
+				if (prefix.isEmpty() || StringTools.startsWith(constant.name, prefix))
 					addMember(constant.name, "field", '${constant.name}:${LanguageService.typeName(constant.type)}',
 						prefix, result, seen);
 		for (method in declaration.methods ?? [])
 			if (method.isStatic == isStatic && !EnumConstants.isGetter(method.name)
-				&& (prefix.length == 0 || StringTools.startsWith(method.name, prefix)))
+				&& (prefix.isEmpty() || StringTools.startsWith(method.name, prefix)))
 				addMember(method.name, "method", LanguageService.methodDetail(state, ast, declaration.name, method),
 					prefix, result, seen);
 	}
@@ -393,7 +394,7 @@ class LanguageServiceCompletion {
 	static function addDocumentCompletionSymbols(state:ModuleState, ast:compiler.syntax.Ast.AstProgram, prefix:String,
 			result:Array<CompletionItem>, seen:Map<String, Bool>):Void {
 		inline function matches(name:String):Bool
-			return prefix.length == 0 || StringTools.startsWith(name, prefix);
+			return prefix.isEmpty() || StringTools.startsWith(name, prefix);
 		for (fn in ast.functions)
 			if (matches(fn.name))
 				addMember(fn.name, "function", '${fn.name}():${LanguageService.resultText(state, ast, null, fn)}',
@@ -440,7 +441,7 @@ class LanguageServiceCompletion {
 	static function addMember(label:String, kind:String, detail:String, prefix:String, result:Array<CompletionItem>,
 			seen:Map<String, Bool>, rank:Int = 3, ?insertText:String,
 			?identity:String, ?importPath:String):Void {
-		if ((prefix.length == 0 || StringTools.startsWith(label, prefix)) && !seen.exists(label)) {
+		if ((prefix.isEmpty() || StringTools.startsWith(label, prefix)) && !seen.exists(label)) {
 			seen.set(label, true);
 			result.push({
 				label: label,
@@ -458,8 +459,8 @@ class LanguageServiceCompletion {
 		var ast = LanguageService.effectiveAst(state), tokens = service.tokensOf(state);
 		if (ast == null || tokens == null || [for (entry in ast.imports) entry.path].indexOf(importPath) >= 0)
 			return null;
-		var separator = importPath.lastIndexOf("."),
-			targetPackage = separator < 0 ? "" : importPath.substring(0, separator),
+		var split = importPath.splitOnceLast("."),
+			targetPackage = split == null ? "" : split.before,
 			currentPackage = ast.packageName == null ? "" : Std.string(ast.packageName);
 		if (targetPackage == currentPackage)
 			return null;

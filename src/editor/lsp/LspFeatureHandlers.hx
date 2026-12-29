@@ -633,7 +633,7 @@ class LspFeatureHandlers {
 
 	/** A hover of `value` (code) and its `documentation` (Markdown, empty or null for none); null without a value. */
 	static function hoverJson(value:Null<String>, documentation:Null<String>):Dynamic
-		return value == null ? null : documentation == null || documentation.length == 0 ? {
+		return value == null ? null : documentation == null || documentation.isEmpty() ? {
 			contents: {kind: "plaintext", value: value}
 		} : {
 			contents: {kind: "markdown", value: "```haxe\n" + value + "\n```\n\n" + documentation}

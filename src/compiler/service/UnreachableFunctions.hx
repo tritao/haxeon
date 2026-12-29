@@ -1332,8 +1332,8 @@ class UnreachableFunctions {
 
 	@:allow(compiler.service)
 	static function shortNameOf(name:String):String {
-		var dot = name.lastIndexOf(".");
-		return dot < 0 ? name : name.substr(dot + 1);
+		var dot = name.findLast(".");
+		return dot == null ? name : name.slice(name.indexAfter(dot));
 	}
 
 	@:allow(compiler.service.TypedReachabilityIndex)
@@ -1600,9 +1600,9 @@ private class TypedReachability {
 		var originClass = index.specializationOriginOfClass.get(className);
 		if (originClass != null)
 			construct(originClass);
-		var genericIdx = className.indexOf("$generic:");
-		if (genericIdx > 0)
-			construct(className.substr(0, genericIdx));
+		var generic = className.find("$generic:");
+		if (generic != null && !generic.equals(className.startIndex()))
+			construct(className.slice(className.startIndex(), generic));
 
 		var instanceInits = index.instanceInitsByClass.get(className);
 		if (instanceInits != null)
@@ -1805,7 +1805,7 @@ private class TypedReachability {
 							var className = id.name;
 							dispatch(className, false, short);
 							// Specialized generic method calls or methods whose canonical name differs from `className.short`.
-							if (fnName.indexOf("$generic:") >= 0 || (index.exactFunctions.exists(fnName)
+							if (fnName.contains("$generic:") || (index.exactFunctions.exists(fnName)
 								&& !index.classMethods.exists(className)))
 								enqueue(fnName);
 						case TInstance(NominalKind.Interface, id, _):

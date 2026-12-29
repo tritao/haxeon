@@ -799,7 +799,7 @@ class Debugger {
 		var name = ctx == null
 			? haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(owner.resolveSymbol(fidx, 0).file))
 			: ctx.obj.name.split(".")[0];
-		if (name.charCodeAt(0) == "$".code) name = name.substr(1);
+		name = name.removePrefix("$");
 		return IGNORED_ROOTS.contains(name);
 	}
 

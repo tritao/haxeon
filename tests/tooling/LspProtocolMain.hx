@@ -1,5 +1,7 @@
 import LspTestSupport.applyLspEdit;
 import LspTestSupport.applySemanticEdits;
+import LspTestSupport.byteOf;
+import LspTestSupport.byteOfLast;
 import LspTestSupport.definitionTargets;
 import LspTestSupport.documentChangeMessage;
 import LspTestSupport.hasSemanticToken;
@@ -7,6 +9,9 @@ import LspTestSupport.request;
 import LspTestSupport.sameInts;
 import LspTestSupport.selectionDepth;
 import LspTestSupport.semanticTokenLength;
+import LspTestSupport.utf16Length;
+import LspTestSupport.utf16Of;
+import LspTestSupport.utf16OfLast;
 import LspTestSupport.watchedFileMessage;
 import LspTestSupport.workspaceFolderChange;
 import compiler.core.CancellationToken;
@@ -271,16 +276,16 @@ class LspProtocolMain {
 				method: "textDocument/documentLink",
 				params: {textDocument: {uri: fixtureMainUri}}
 			})),
-			importStart = fixtureDocument.position(ByteOffset.of(fixtureSource.indexOf("pragtical.api.Document"))),
-			importEnd = fixtureDocument.position(ByteOffset.of(fixtureSource.indexOf("pragtical.api.Document")
-				+ "pragtical.api.Document".length));
+			importStart = fixtureDocument.position(ByteOffset.of(byteOf(fixtureSource, "pragtical.api.Document"))),
+			importEnd = fixtureDocument.position(ByteOffset.of(byteOf(fixtureSource, "pragtical.api.Document")
+				+ "pragtical.api.Document".byteLength()));
 		if (documentLinks.result.length != 1
 			|| !StringTools.endsWith(documentLinks.result[0].target, "/pragtical/api/Document.hx")
 			|| documentLinks.result[0].range.start.line != importStart.line
 			|| documentLinks.result[0].range.start.character != importStart.character
 			|| documentLinks.result[0].range.end.character != importEnd.character)
 			throw "LSP document links did not resolve the exact import path span";
-		var importedTypeOffset = fixtureSource.indexOf("Document"),
+		var importedTypeOffset = byteOf(fixtureSource, "Document"),
 			importedDefinition = request(projectProtocol, Json.stringify({
 				jsonrpc: "2.0",
 				id: 41,
@@ -293,7 +298,7 @@ class LspProtocolMain {
 		if (importedDefinition.result == null
 			|| !StringTools.endsWith(importedDefinition.result.uri, "/pragtical/api/Document.hx"))
 			throw "project-backed definition did not resolve an unopened dependency";
-		var parameterTypeUse = fixtureSource.indexOf("Document"),
+		var parameterTypeUse = byteOf(fixtureSource, "Document"),
 			parameterTypeDefinition = request(projectProtocol, Json.stringify({
 				jsonrpc: "2.0",
 				id: 411,
@@ -306,7 +311,7 @@ class LspProtocolMain {
 		if (parameterTypeDefinition.result == null
 			|| !StringTools.endsWith(parameterTypeDefinition.result.uri, "/pragtical/api/Document.hx"))
 			throw "LSP type definition did not resolve an unopened project type";
-		var memberOffset = fixtureSource.indexOf("document.selection") + "document.".length,
+		var memberOffset = byteOf(fixtureSource, "document.selection") + "document.".byteLength(),
 			projectCompletion = request(projectProtocol, Json.stringify({
 				jsonrpc: "2.0",
 				id: 42,
@@ -324,7 +329,7 @@ class LspProtocolMain {
 			throw "project-backed completion omitted members from unopened dependencies";
 		// Outside the checkout: its build.hxml would make every folder below it part of the compiler's own project.
 		var temporaryRoot = Sys.getEnv(Sys.systemName() == "Windows" ? "TEMP" : "TMPDIR");
-		if (temporaryRoot == null || temporaryRoot.length == 0)
+		if (temporaryRoot == null || temporaryRoot.isEmpty())
 			temporaryRoot = "/tmp";
 		// Sys.time() in microseconds overflows Int on HashLink; a random suffix keeps concurrent runs apart.
 		var runId = Std.string(Math.floor(Sys.time() * 1000)) + "-" + Std.random(1000000);
@@ -646,7 +651,7 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 2,
 			method: "textDocument/hover",
-			params: {textDocument: {uri: uri}, position: {line: 0, character: source.indexOf("main") + 4}}
+			params: {textDocument: {uri: uri}, position: {line: 0, character: utf16Of(source, "main") + 4}}
 		}));
 		if (hover.result == null || hover.result.contents.value != "function main():Int")
 			throw "LSP hover did not use the compiler language service";
@@ -654,7 +659,7 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 5,
 			method: "textDocument/documentHighlight",
-			params: {textDocument: {uri: uri}, position: {line: 0, character: source.lastIndexOf("answer") + 2}}
+			params: {textDocument: {uri: uri}, position: {line: 0, character: utf16OfLast(source, "answer") + 2}}
 		}));
 		if (highlights.result.length != 2 || highlights.result[0].kind != 3 || highlights.result[1].kind != 2)
 			throw "LSP document highlights did not classify declaration and read occurrences";
@@ -664,13 +669,13 @@ class LspProtocolMain {
 			method: "textDocument/inlayHint",
 			params: {
 				textDocument: {uri: uri},
-				range: {start: {line: 0, character: 0}, end: {line: 0, character: source.length}}
+				range: {start: {line: 0, character: 0}, end: {line: 0, character: utf16Length(source)}}
 			}
 		})),
 			inferredLocal = false;
 		for (hint in cast(localHints.result, Array<Dynamic>))
 			if (hint.kind == 1 && hint.label == ": Int"
-				&& hint.position.character == source.indexOf("answer") + "answer".length)
+				&& hint.position.character == utf16Of(source, "answer") + utf16Length("answer"))
 				inferredLocal = true;
 		if (!inferredLocal)
 			throw "LSP inlay hints omitted an inferred local type";
@@ -680,10 +685,10 @@ class LspProtocolMain {
 			method: "textDocument/semanticTokens/full",
 			params: {textDocument: {uri: uri}}
 		}));
-		if (!hasSemanticToken(semantic.result.data, 0, source.indexOf("main"), 12, 1)
-			|| !hasSemanticToken(semantic.result.data, 0, source.indexOf("answer"), 8, 1)
-			|| !hasSemanticToken(semantic.result.data, 0, source.lastIndexOf("answer"), 8, 0)
-			|| !hasSemanticToken(semantic.result.data, 0, source.indexOf("42"), 19, 0))
+		if (!hasSemanticToken(semantic.result.data, 0, utf16Of(source, "main"), 12, 1)
+			|| !hasSemanticToken(semantic.result.data, 0, utf16Of(source, "answer"), 8, 1)
+			|| !hasSemanticToken(semantic.result.data, 0, utf16OfLast(source, "answer"), 8, 0)
+			|| !hasSemanticToken(semantic.result.data, 0, utf16Of(source, "42"), 19, 0))
 			throw "LSP semantic tokens omitted typed declarations, references, or literals";
 		var brokenUri = "file:///workspace/BrokenString.hx",
 			brokenSource = "function main():String return \"broken";
@@ -705,7 +710,7 @@ class LspProtocolMain {
 			method: "textDocument/codeAction",
 			params: {
 				textDocument: {uri: brokenUri},
-				range: {start: {line: 0, character: 0}, end: {line: 0, character: brokenSource.length}},
+				range: {start: {line: 0, character: 0}, end: {line: 0, character: utf16Length(brokenSource)}},
 				context: {diagnostics: []}
 			}
 		}));
@@ -744,8 +749,8 @@ class LspProtocolMain {
 				hasDocumentationFold = true;
 		if (!hasDocumentationFold)
 			throw "LSP folding ranges omitted a multiline documentation comment";
-		var valuePosition = callDocument.position(ByteOffset.of(callSource.indexOf("20"))),
-			declarationPosition = callDocument.position(ByteOffset.of(callSource.indexOf("add") + 1)),
+		var valuePosition = callDocument.position(ByteOffset.of(byteOf(callSource, "20"))),
+			declarationPosition = callDocument.position(ByteOffset.of(byteOf(callSource, "add") + 1)),
 			selections = request(protocol, Json.stringify({
 				jsonrpc: "2.0",
 				id: 60,
@@ -764,13 +769,13 @@ class LspProtocolMain {
 			method: "textDocument/signatureHelp",
 			params: {
 				textDocument: {uri: callUri},
-				position: callDocument.position(ByteOffset.of(callSource.indexOf("22") + 1))
+				position: callDocument.position(ByteOffset.of(byteOf(callSource, "22") + 1))
 			}
 		}));
 		if (
 			signature.result == null
 				|| signature.result.signatures[0].label != "function add(left:Int, right:Int):Int" // Typed: HashLink rejects dynamic calls that omit String.indexOf's optional argument.
-				|| (signature.result.signatures[0].documentation.value:String).indexOf("Adds values") < 0
+				|| !(signature.result.signatures[0].documentation.value:String).contains("Adds values")
 				|| signature.result.signatures[0].parameters[0].documentation.value != "First value."
 				|| signature.result.activeParameter != 1
 		)
@@ -781,7 +786,10 @@ class LspProtocolMain {
 			method: "textDocument/inlayHint",
 			params: {
 				textDocument: {uri: callUri},
-				range: {start: {line: 0, character: 0}, end: callDocument.position(ByteOffset.of(callSource.length))}
+				range: {
+					start: {line: 0, character: 0},
+					end: callDocument.position(ByteOffset.of(callSource.byteLength()))
+				}
 			}
 		})),
 			hasLeftHint = false,
@@ -789,11 +797,11 @@ class LspProtocolMain {
 		for (hint in cast(callHints.result, Array<Dynamic>)) {
 			if (hint.kind == 2
 				&& hint.label == "left:"
-				&& hint.position.character == callDocument.position(ByteOffset.of(callSource.indexOf("20"))).character)
+				&& hint.position.character == callDocument.position(ByteOffset.of(byteOf(callSource, "20"))).character)
 				hasLeftHint = true;
 			if (hint.kind == 2
 				&& hint.label == "right:"
-				&& hint.position.character == callDocument.position(ByteOffset.of(callSource.indexOf("22"))).character)
+				&& hint.position.character == callDocument.position(ByteOffset.of(byteOf(callSource, "22"))).character)
 				hasRightHint = true;
 		}
 		if (!hasLeftHint || !hasRightHint)
@@ -804,7 +812,7 @@ class LspProtocolMain {
 			method: "textDocument/prepareCallHierarchy",
 			params: {
 				textDocument: {uri: callUri},
-				position: callDocument.position(ByteOffset.of(callSource.indexOf("add") + 1))
+				position: callDocument.position(ByteOffset.of(byteOf(callSource, "add") + 1))
 			}
 		})),
 			preparedMain = request(protocol, Json.stringify({
@@ -813,7 +821,7 @@ class LspProtocolMain {
 				method: "textDocument/prepareCallHierarchy",
 				params: {
 					textDocument: {uri: callUri},
-					position: callDocument.position(ByteOffset.of(callSource.indexOf("main") + 1))
+					position: callDocument.position(ByteOffset.of(byteOf(callSource, "main") + 1))
 				}
 			}));
 		if (preparedAdd.result == null || preparedMain.result == null)
@@ -843,7 +851,7 @@ class LspProtocolMain {
 			method: "textDocument/completion",
 			params: {
 				textDocument: {uri: callUri},
-				position: callDocument.position(ByteOffset.of(callSource.lastIndexOf("add") + 2))
+				position: callDocument.position(ByteOffset.of(byteOfLast(callSource, "add") + 2))
 			}
 		})),
 			foundRankedCall = false,
@@ -854,9 +862,9 @@ class LspProtocolMain {
 				&& item.insertTextFormat == 2
 				&& item.textEdit.newText == "add(${1})"
 				&& item.textEdit.range.start.character
-				== callDocument.position(ByteOffset.of(callSource.lastIndexOf("add"))).character
+				== callDocument.position(ByteOffset.of(byteOfLast(callSource, "add"))).character
 				&& item.textEdit.range.end.character
-				== callDocument.position(ByteOffset.of(callSource.lastIndexOf("add") + 2)).character) {
+				== callDocument.position(ByteOffset.of(byteOfLast(callSource, "add") + 2)).character) {
 				foundRankedCall = true;
 				addCompletionItem = item;
 			}
@@ -878,9 +886,9 @@ class LspProtocolMain {
 			params: addCompletionItem
 		}));
 		if (resolvedAdd.result.documentation.kind != "markdown"
-			|| (resolvedAdd.result.documentation.value:String).indexOf("**Deprecated.** Use sum.") < 0)
+			|| !(resolvedAdd.result.documentation.value:String).contains("**Deprecated.** Use sum."))
 			throw "completion resolve did not reuse compiler-owned documentation";
-		var addHoverPosition = callDocument.position(ByteOffset.of(callSource.indexOf("add") + 1)),
+		var addHoverPosition = callDocument.position(ByteOffset.of(byteOf(callSource, "add") + 1)),
 			documentedHover = request(protocol, Json.stringify({
 				jsonrpc: "2.0",
 				id: 77,
@@ -888,7 +896,7 @@ class LspProtocolMain {
 				params: {textDocument: {uri: callUri}, position: addHoverPosition}
 			}));
 		if (documentedHover.result.contents.kind != "markdown"
-			|| (documentedHover.result.contents.value:String).indexOf("Adds values") < 0)
+			|| !(documentedHover.result.contents.value:String).contains("Adds values"))
 			throw "hover did not reuse compiler-owned documentation";
 		var callSemantic = request(protocol, Json.stringify({
 			jsonrpc: "2.0",
@@ -896,7 +904,7 @@ class LspProtocolMain {
 			method: "textDocument/semanticTokens/full",
 			params: {textDocument: {uri: callUri}}
 		})),
-			addDeclaration = callDocument.position(ByteOffset.of(callSource.indexOf("add")));
+			addDeclaration = callDocument.position(ByteOffset.of(byteOf(callSource, "add")));
 		if (!hasSemanticToken(callSemantic.result.data, addDeclaration.line, addDeclaration.character, 12, 17))
 			throw "deprecated documentation did not annotate the semantic declaration token";
 		var importService = new LanguageService("stdlib", null, true),
@@ -924,7 +932,7 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 71,
 			method: "textDocument/completion",
-			params: {textDocument: {uri: importUri}, position: {line: 0, character: importSource.length}}
+			params: {textDocument: {uri: importUri}, position: {line: 0, character: utf16Length(importSource)}}
 		})),
 			helperItem:Dynamic = null;
 		for (item in cast(importCompletion.result.items, Array<Dynamic>))
@@ -938,7 +946,7 @@ class LspProtocolMain {
 			method: "completionItem/resolve",
 			params: helperItem
 		}));
-		if ((resolvedHelper.result.documentation.value:String).indexOf(helperPath) < 0
+		if (!(resolvedHelper.result.documentation.value:String).contains(helperPath)
 			|| resolvedHelper.result.additionalTextEdits.length != 1
 			|| resolvedHelper.result.additionalTextEdits[0].newText != "import workspace.tools.Helper;\n")
 			throw "completion resolve omitted documentation or the deterministic import edit";
@@ -950,7 +958,7 @@ class LspProtocolMain {
 			method: "textDocument/completion",
 			params: {
 				textDocument: {uri: importUri},
-				position: {line: 1, character: "function main():Int return 0; // Hel".length}
+				position: {line: 1, character: utf16Length("function main():Int return 0; // Hel")}
 			}
 		})),
 			importedHelper:Dynamic = null;
@@ -1014,7 +1022,7 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 88,
 			method: "textDocument/completion",
-			params: {textDocument: {uri: uri}, position: {line: 0, character: source.length}}
+			params: {textDocument: {uri: uri}, position: {line: 0, character: utf16Length(source)}}
 		}));
 		blockingService.entered.wait();
 		dispatcher.dispatch(Json.stringify({
@@ -1029,7 +1037,7 @@ class LspProtocolMain {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: source.lastIndexOf("answer") + 1}
+				position: {line: 0, character: utf16OfLast(source, "answer") + 1}
 			}
 		}));
 		dispatcher.dispatch('{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":88}}');
@@ -1073,7 +1081,7 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 89,
 			method: "textDocument/completion",
-			params: {textDocument: {uri: uri}, position: {line: 0, character: source.length}}
+			params: {textDocument: {uri: uri}, position: {line: 0, character: utf16Length(source)}}
 		}));
 		foregroundDone.wait();
 		foregroundDispatcher.finish();
@@ -1137,7 +1145,7 @@ class LspProtocolMain {
 			method: "textDocument/completion",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: source.lastIndexOf("answer") + 3}
+				position: {line: 0, character: utf16OfLast(source, "answer") + 3}
 			}
 		}));
 		interruptedService.block = false;
@@ -1208,7 +1216,7 @@ class LspProtocolMain {
 			method: "textDocument/completion",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: source.lastIndexOf("answer") + 3}
+				position: {line: 0, character: utf16OfLast(source, "answer") + 3}
 			}
 		}));
 		if (!otherInterruptedService.cancellationObserved.wait(10))
@@ -1428,7 +1436,7 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 3,
 			method: "textDocument/definition",
-			params: {textDocument: {uri: uri}, position: {line: 0, character: source.lastIndexOf("answer") + 2}}
+			params: {textDocument: {uri: uri}, position: {line: 0, character: utf16OfLast(source, "answer") + 2}}
 		}));
 		if (definition.result == null || definition.result.uri != uri)
 			throw "LSP definition did not return a location";
@@ -1438,7 +1446,7 @@ class LspProtocolMain {
 			method: "textDocument/rename",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: source.lastIndexOf("answer") + 2},
+				position: {line: 0, character: utf16OfLast(source, "answer") + 2},
 				newName: "result"
 			}
 		}));
@@ -1634,7 +1642,7 @@ class LspProtocolMain {
 				}
 			}
 		}));
-		var numberOffset = incrementalSource.indexOf("1");
+		var numberOffset = utf16Of(incrementalSource, "1");
 		incrementalProtocol.handle(Json.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didChange",
@@ -1684,7 +1692,7 @@ class LspProtocolMain {
 		}));
 		// The editor's options ask for two spaces, but the project setting decides (ProjectFormat): no haxeon.toml here, so tabs.
 		if (formattingResponse.result.length != 1
-			|| applyLspEdit(formattingDocument, formattingResponse.result[0]).indexOf("\n\t\treturn 42;\n") < 0)
+			|| !applyLspEdit(formattingDocument, formattingResponse.result[0]).contains("\n\t\treturn 42;\n"))
 			throw "LSP document formatting did not map the compiler edit";
 		var rangeFormattingResponse = request(formattingProtocol, Json.stringify({
 			jsonrpc: "2.0",
@@ -1697,7 +1705,7 @@ class LspProtocolMain {
 			}
 		})),
 			rangeFormattedSource = applyLspEdit(formattingDocument, rangeFormattingResponse.result[0]);
-		if (rangeFormattedSource.indexOf("\nvar text") < 0 || rangeFormattedSource.indexOf("\n\t\treturn 42;\n") < 0)
+		if (!rangeFormattedSource.contains("\nvar text") || !rangeFormattedSource.contains("\n\t\treturn 42;\n"))
 			throw "LSP range formatting changed lines outside its requested range";
 		var implementationProtocol = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
 			implementationUri = "file:///workspace/Implementation.hx",
@@ -1724,7 +1732,7 @@ class LspProtocolMain {
 			method: "textDocument/implementation",
 			params: {
 				textDocument: {uri: implementationUri},
-				position: implementationDocument.position(ByteOffset.of(implementationSource.indexOf("Worker") + 2))
+				position: implementationDocument.position(ByteOffset.of(byteOf(implementationSource, "Worker") + 2))
 			}
 		}));
 		if (implementationLocations.result.length != 2 || implementationLocations.result[0].uri != implementationUri)
@@ -1754,7 +1762,7 @@ class LspProtocolMain {
 			method: "textDocument/prepareTypeHierarchy",
 			params: {
 				textDocument: {uri: typeHierarchyUri},
-				position: typeHierarchyDocument.position(ByteOffset.of(typeHierarchySource.indexOf("Branch") + 2))
+				position: typeHierarchyDocument.position(ByteOffset.of(byteOf(typeHierarchySource, "Branch") + 2))
 			}
 		})),
 			preparedRootType = request(typeHierarchyProtocol, Json.stringify({
@@ -1763,7 +1771,7 @@ class LspProtocolMain {
 				method: "textDocument/prepareTypeHierarchy",
 				params: {
 					textDocument: {uri: typeHierarchyUri},
-					position: typeHierarchyDocument.position(ByteOffset.of(typeHierarchySource.indexOf("Root") + 1))
+					position: typeHierarchyDocument.position(ByteOffset.of(byteOf(typeHierarchySource, "Root") + 1))
 				}
 			}));
 		if (preparedBranchType.result == null || preparedRootType.result == null)
@@ -1937,7 +1945,7 @@ class LspProtocolMain {
 		}));
 		var nextId = 911;
 		function hoverAt(needle:String, offsetInNeedle:Int = 1):String {
-			var idx = source.indexOf(needle);
+			var idx = byteOf(source, needle);
 			if (idx < 0)
 				throw 'Missing needle "$needle"';
 			var response = request(protocol, Json.stringify({
@@ -1954,7 +1962,7 @@ class LspProtocolMain {
 			return Std.string(response.result.contents.value);
 		}
 		function expectContains(label:String, actual:String, expected:String):Void
-			if (actual.indexOf(expected) < 0)
+			if (!actual.contains(expected))
 				throw 'Quantity hover "$label": expected "$expected" in:\n$actual';
 
 		// 1. Quantity literal hovers show resolved type, canonical SI value, and unit doc comment.
@@ -1968,7 +1976,7 @@ class LspProtocolMain {
 		// 2. Anonymous sparse TQuantity(dims) expressions show readable canonical dimension notation.
 		var inertiaHover = hoverAt("inertia =");
 		expectContains("inertia local", inertiaHover, "inertia:Length^4 (m^4)");
-		if (inertiaHover.indexOf("TQuantity") >= 0)
+		if (inertiaHover.contains("TQuantity"))
 			throw 'Inertia hover leaked internal TQuantity enum: $inertiaHover';
 		var dpiHover = hoverAt("dpi =");
 		expectContains("dpi local", dpiHover, "dpi:Pixel / Length (px / m)");
@@ -1999,7 +2007,7 @@ class LspProtocolMain {
 		}));
 		var tokenData:Dynamic = tokensResponse.result.data;
 		function expectToken(needle:String, expectedType:Int, expectedModifiers:Int, expectedLen:Int):Void {
-			var idx = source.indexOf(needle);
+			var idx = byteOf(source, needle);
 			if (idx < 0)
 				throw 'Missing token needle "$needle"';
 			var pos:Dynamic = document.position(ByteOffset.of(idx));
@@ -2014,12 +2022,12 @@ class LspProtocolMain {
 		expectToken("30deg", 19, 0, 5);
 		expectToken("1.27Nm", 19, 0, 6);
 		expectToken("dimension Pixel;", 15, 0, 9);
-		var pixelNameIdx = source.indexOf("dimension Pixel;") + 10;
+		var pixelNameIdx = byteOf(source, "dimension Pixel;") + 10;
 		var pixelNamePos:Dynamic = document.position(ByteOffset.of(pixelNameIdx));
 		if (!hasSemanticToken(tokenData, pixelNamePos.line, pixelNamePos.character, 1, 1))
 			throw "Expected semantic token type+declaration for dimension Pixel";
 		expectToken("unit px = 1.0;", 15, 0, 4);
-		var pxNameIdx = source.indexOf("unit px = 1.0;") + 5;
+		var pxNameIdx = byteOf(source, "unit px = 1.0;") + 5;
 		var pxNamePos:Dynamic = document.position(ByteOffset.of(pxNameIdx));
 		if (!hasSemanticToken(tokenData, pxNamePos.line, pxNamePos.character, 9, 5))
 			throw "Expected semantic token property+declaration+readonly for unit px";
@@ -2044,9 +2052,9 @@ class LspProtocolMain {
 				throw 'Expected diagnostic for "$label", got none';
 			var message = Std.string(items[0].message);
 			for (part in expectedParts)
-				if (message.indexOf(part) < 0)
+				if (!message.contains(part))
 					throw 'Diagnostic for "$label" missing "$part": $message';
-			if (message.indexOf("Length^4 (Length^4)") >= 0)
+			if (message.contains("Length^4 (Length^4)"))
 				throw 'Diagnostic for "$label" duplicated dimension text: $message';
 		}
 		expectDiagnostic("Length + Angle", "\tfinal x = 14mm + 30deg;", ["Length", "Angle"]);

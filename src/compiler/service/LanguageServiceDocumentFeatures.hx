@@ -176,8 +176,8 @@ class LanguageServiceDocumentFeatures {
 			return;
 		var first = TokenId.ofRow(startIndex),
 			parameter = parameters[argument],
-			separator = parameter.indexOf(":"),
-			name = separator < 0 ? parameter : parameter.substring(0, separator);
+			split = parameter.splitOnce(":"),
+			name = split == null ? parameter : split.before;
 		if (tokens.start(first) < rangeStart || tokens.start(first) > rangeEnd || (tokens.kind(first) == Identifier
 			&& tokens.text(first) == name))
 			return;

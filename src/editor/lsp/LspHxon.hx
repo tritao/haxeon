@@ -385,8 +385,8 @@ class LspHxon {
 	static function declaredSchemas(path:String, into:HxonCatalog, visited:Map<String, Bool>):Void {
 		try {
 			var text = File.getContent(path);
-			var hasGenerator = text.indexOf("hxon-schema") >= 0;
-			var hasOutputDir = text.indexOf("outputDir") >= 0;
+			var hasGenerator = text.contains("hxon-schema");
+			var hasOutputDir = text.contains("outputDir");
 			var outputDir = PackageManifest.defaultOutputDir(path);
 			if (hasGenerator || hasOutputDir) {
 				var manifest = PackageManifest.parse(path, text);
@@ -527,8 +527,13 @@ class LspHxon {
 	/** Workspace-relative path for hover display. */
 	function displayPath(path:String):String {
 		for (folder in folders)
-			if (path != folder && Paths.keyContains(Paths.key(folder), Paths.key(path)))
-				return path.substr(StringTools.endsWith(folder, "/") ? folder.length : folder.length + 1);
+			if (path != folder && Paths.keyContains(Paths.key(folder), Paths.key(path))) {
+				// By code points: `path` may spell the folder with other separators or, on Windows, in another case.
+				var index = path.startIndex();
+				for (_ in 0...folder.codePointCount() + (folder.endsWith("/") ? 0 : 1))
+					index = path.indexAfter(index);
+				return path.slice(index);
+			}
 		return path;
 	}
 
@@ -764,7 +769,7 @@ class LspHxon {
 		var path = normalized(document.path),
 			offset = offsetOf(document, request),
 			typed = LspProtocol.requiredString(LspProtocol.required(request, "params"), "newName"),
-			name = StringTools.startsWith(typed, "#") ? typed.substr(1) : typed,
+			name = typed.removePrefix("#"),
 			located = firstProgram(path, (program, source) -> {
 				var parsed = program.document;
 				if (parsed == null)

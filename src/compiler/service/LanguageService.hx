@@ -993,31 +993,32 @@ class LanguageService {
 	 */
 	function importedModules(path:String):Array<ModuleState> {
 		if (StringTools.endsWith(path, ".*")) {
-			var prefix = path.substr(0, path.length - 1),
-				base = path.substr(0, path.length - 2),
+			var prefix = path.removeSuffix("*"),
+				base = path.removeSuffix(".*"),
 				direct = compiler.modules.get(base);
 			if (direct != null)
 				return [direct];
-			var dot = base.lastIndexOf(".");
-			if (dot > 0) {
-				var owner = compiler.modules.get(base.substr(0, dot));
+			var split = base.splitOnceLast(".");
+			if (split != null && !split.before.isEmpty()) {
+				var owner = compiler.modules.get(split.before);
 				if (owner != null)
 					return [owner];
 			}
 			return [
 				for (name => state in compiler.modules)
-					if (StringTools.startsWith(name, prefix) && name.indexOf(".", prefix.length) < 0) state
+					if (StringTools.startsWith(name, prefix) && name.find(".",
+					name.utf8Bytes().textIndex(prefix.byteLength())) == null) state
 			];
 		}
 		var candidate = path;
-		while (candidate.length > 0) {
+		while (!candidate.isEmpty()) {
 			var found = compiler.modules.get(candidate);
 			if (found != null)
 				return [found];
-			var dot = candidate.lastIndexOf(".");
-			if (dot <= 0)
+			var split = candidate.splitOnceLast(".");
+			if (split == null || split.before.isEmpty())
 				break;
-			candidate = candidate.substr(0, dot);
+			candidate = split.before;
 		}
 		return [];
 	}
@@ -1243,8 +1244,8 @@ class LanguageService {
 		if (builder == null)
 			return null;
 		var module = resolved.state.name,
-			separator = module.lastIndexOf("."),
-			packageName = separator < 0 ? null : module.substr(0, separator),
+			split = module.splitOnceLast("."),
+			packageName = split == null ? null : split.before,
 			moduleAst = effectiveAst(resolved.state),
 			symbol = resolved.symbol;
 		function typePath(local:String):String {
@@ -1258,9 +1259,9 @@ class LanguageService {
 				var declaration = builder.typeNamed(typePath(symbol.name));
 				declaration == null ? null : TypeEntry(declaration);
 			case DeclarationKind.Member | DeclarationKind.EnumCase:
-				var dot = symbol.name.lastIndexOf("."),
-					owner = dot < 0 ? null : builder.typeNamed(typePath(symbol.name.substr(0, dot))),
-					name = symbol.name.substr(dot + 1),
+				var member = symbol.name.splitOnceLast("."),
+					owner = member == null ? null : builder.typeNamed(typePath(member.before)),
+					name = member == null ? symbol.name : member.after,
 					found:Null<ApiMember> = null;
 				if (owner != null)
 					for (member in owner.members)
@@ -1564,8 +1565,8 @@ class LanguageService {
 	}
 
 	static function sourceName(name:String):String {
-		var separator = name.lastIndexOf(".");
-		return separator < 0 ? name : name.substring(separator + 1);
+		var separator = name.findLast(".");
+		return separator == null ? name : name.slice(name.indexAfter(separator));
 	}
 
 	function documentationFor(state:ModuleState, span:SourceSpan):SymbolDocumentation {

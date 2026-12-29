@@ -4,7 +4,7 @@ package editor.debug;
 class DebugTrace {
 	public static function write(component:String, event:String, ?fields:Dynamic):Void {
 		var path = Sys.getEnv("HL_DEBUG_TRACE");
-		if (path == null || path.length == 0)
+		if (path == null || path.isEmpty())
 			return;
 		var record:Dynamic = {
 			timestamp: Date.now().toString(),

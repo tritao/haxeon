@@ -839,7 +839,7 @@ class Eval {
 		for (r in localsRaw) {
 			var names = r.split(".");
 			if (names.length <= 1 || names[0] != name) continue;
-			relatedLocals.push(r.substr(name.length + 1));
+			relatedLocals.push(r.removePrefix(name + "."));
 		}
 		if (relatedLocals.length == 0)
 			return ANone;
@@ -887,7 +887,7 @@ class Eval {
 
 		// register
 		if (~/^\$[0-9]+$/.match(name))
-			return readRegAddress(Std.parseInt(name.substr(1)) ?? 0);
+			return readRegAddress(Std.parseInt(name.removePrefix("$")) ?? 0);
 
 		// this variable
 		if (module.getGraph(funIndex).getLocal("this", codePos) != null && !globalContext) {
@@ -922,8 +922,8 @@ class Eval {
 			if (t != null) {
 				var path = t.name.split(".");
 				var tname = path.pop() ?? "";
-				if (tname.charCodeAt(0) == '$'.code) {
-					path.push(tname.substr(1));
+				if (tname.startsWith("$")) {
+					path.push(tname.removePrefix("$"));
 					for (f in t.fields)
 						if (f.name == name) {
 							path.push(name);
@@ -1066,7 +1066,7 @@ class Eval {
 			case VBool(b): b ? "true" : "false";
 			case VPointer(_):
 				switch (v.t) {
-					case HObj(p), HStruct(p): p.name.substr(p.name.lastIndexOf(".") + 1); // short form (no package)
+					case HObj(p), HStruct(p): p.name.splitOnceLast(".")?.after ?? p.name; // short form (no package)
 					default: typeStr(v.t);
 				}
 			case VString(s, _):
@@ -1515,7 +1515,7 @@ class Eval {
 					case HObj(o2): o = o2;
 					default:
 				}
-				var objectName = o.name.charCodeAt(0) == '$'.code ? o.name.substr(1) : o.name;
+				var objectName = o.name.removePrefix("$");
 				switch (objectName) {
 					case "String":
 						var bytes = readPointer(p.offset(align.ptr));
@@ -1793,11 +1793,11 @@ class Eval {
 
 	public function readField(v:Value, name:String):Null<Value> {
 		switch (v.v) {
-			case VEnum(_, values, _) if (name.charCodeAt(0) == "$".code):
-				var index = Std.parseInt(name.substr(1));
+			case VEnum(_, values, _) if (name.startsWith("$")):
+				var index = Std.parseInt(name.removePrefix("$"));
 				return index == null || index < 0 || index >= values.length ? null : values[index];
-			case VMap(t, len, readKey, readValue, _) if (name.charCodeAt(0) == "$".code):
-				var i = Std.parseInt(name.substr(1));
+			case VMap(t, len, readKey, readValue, _) if (name.startsWith("$")):
+				var i = Std.parseInt(name.removePrefix("$"));
 				if (i == null) return null;
 				var key = readKey(i);
 				var value = readValue(i);
@@ -1937,7 +1937,7 @@ class Eval {
 				var values = readPointer(ptr.offset(align.ptr * 3));
 				var nfields = readI32(ptr.offset(align.ptr * 4));
 				// lookup, similar to hl_lookup_find
-				var hash = StringTools.startsWith(name, HASH_PREFIX) ? Std.parseInt(name.substr(HASH_PREFIX.length))
+				var hash = StringTools.startsWith(name, HASH_PREFIX) ? Std.parseInt(name.removePrefix(HASH_PREFIX))
 					?? 0 : name.hash();
 				var min = 0;
 				var max = nfields;

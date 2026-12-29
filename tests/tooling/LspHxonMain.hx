@@ -102,7 +102,7 @@ class LspHxonMain {
 				items:Array<Dynamic> = parsed.params.diagnostics;
 			if (!StringTools.startsWith(target, prefix))
 				prefix = uri("");
-			result.set(target.substr(prefix.length), [for (item in items) described(item)]);
+			result.set(target.removePrefix(prefix), [for (item in items) described(item)]);
 		}
 		return result;
 	}
@@ -124,12 +124,13 @@ class LspHxonMain {
 
 	/** The range of the first `needle` after `after` in `text`, as LSP counts. */
 	static function where(text:String, needle:String, after:String = ""):Dynamic {
-		var from = text.indexOf(needle, text.indexOf(after)),
-			file = new SourceFile("", text),
-			start = haxe.io.Bytes.ofString(text.substr(0, from)).length;
-		if (from < 0)
+		var anchor = text.find(after),
+			from = text.find(needle, anchor == null ? text.startIndex() : anchor);
+		if (from == null)
 			throw 'No "$needle"';
-		return {start: file.lspPosition(start), end: file.lspPosition(start + haxe.io.Bytes.ofString(needle).length)};
+		var file = new SourceFile("", text),
+			start = text.slice(text.startIndex(), from).byteLength();
+		return {start: file.lspPosition(start), end: file.lspPosition(start + needle.byteLength())};
 	}
 
 	static function ask(protocol:LspProtocol, method:String, path:String, ?position:Dynamic, ?newName:String):Dynamic {
@@ -179,7 +180,7 @@ class LspHxonMain {
 	}
 
 	static function contains(text:String, part:String, what:String):Void
-		if (text.indexOf(part) < 0)
+		if (!text.contains(part))
 			throw '$what: no "$part" in:\n$text';
 
 	// ---- Cases ----
@@ -333,7 +334,7 @@ class LspHxonMain {
 				source = new SourceFile(path,
 					source.slice(0, from) + change.newText + source.slice(to, source.byteLength));
 			}
-			result.set(path.substr(root.length + 1), source.text);
+			result.set(path.removePrefix(root + "/"), source.text);
 		}
 		return result;
 	}
@@ -439,11 +440,13 @@ class LspHxonMain {
 		labels:Array<String>,
 		text:String
 	} {
-		var at = text.indexOf("|"),
-			source = text.substr(0, at) + text.substr(at + 1),
+		var marked = text.splitOnce("|");
+		if (marked == null)
+			throw 'No cursor mark in $text';
+		var source = marked.before + marked.after,
 			version = 2 + sequence;
 		change(protocol, path, version, source);
-		var position = new SourceFile("", source).lspPosition(haxe.io.Bytes.ofString(text.substr(0, at)).length),
+		var position = new SourceFile("", source).lspPosition(marked.before.byteLength()),
 			items:Array<Dynamic> = ask(protocol, "completion", path, position).items,
 			chosen = "";
 		for (item in items)
@@ -549,11 +552,13 @@ class LspHxonMain {
 	}
 
 	static function completionItem(protocol:LspProtocol, path:String, text:String, label:String):Null<Dynamic> {
-		var at = text.indexOf("|"),
-			source = text.substr(0, at) + text.substr(at + 1),
+		var marked = text.splitOnce("|");
+		if (marked == null)
+			throw 'No cursor mark in $text';
+		var source = marked.before + marked.after,
 			version = 2 + sequence;
 		change(protocol, path, version, source);
-		var position = new SourceFile("", source).lspPosition(haxe.io.Bytes.ofString(text.substr(0, at)).length),
+		var position = new SourceFile("", source).lspPosition(marked.before.byteLength()),
 			items:Array<Dynamic> = ask(protocol, "completion", path, position).items;
 		for (item in items)
 			if (item.label == label)
@@ -836,7 +841,7 @@ class LspHxonMain {
 			Sys.sleep(0.01);
 			mutex.acquire();
 			for (message in messages)
-				if (message.indexOf("publishDiagnostics") >= 0 && message.indexOf("house.hxon") >= 0)
+				if (message.contains("publishDiagnostics") && message.contains("house.hxon"))
 					found = message;
 			mutex.release();
 		}

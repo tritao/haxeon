@@ -13,10 +13,53 @@ import workspace.FileUri;
 
 /** Shared helpers for the split LSP tooling suites (`LspProtocolMain`, `LspRecoveryNavigationMain`, `LspWorkspaceManifestMain`). */
 class LspTestSupport {
+	/**
+		The UTF-8 byte offset of the first `needle` in `text` that starts at byte `from` or later, as compiler spans and
+		`LanguageService` count, or -1 when there is none.
+	 **/
+	public static function byteOf(text:String, needle:String, from = 0):Int {
+		var at = text.find(needle, text.utf8Bytes().textIndex(from));
+		return at == null ? -1 : text.slice(text.startIndex(), at).byteLength();
+	}
+
+	/** The UTF-8 byte offset of the last `needle` in `text`, or -1 when there is none. */
+	public static function byteOfLast(text:String, needle:String):Int {
+		var at = text.findLast(needle);
+		return at == null ? -1 : text.slice(text.startIndex(), at).byteLength();
+	}
+
+	/** How many UTF-16 code units `text` takes, as LSP positions count. */
+	public static function utf16Length(text:String):Int {
+		var units = 0;
+		for (_ in text.utf16Units())
+			units++;
+		return units;
+	}
+
+	/** The LSP character of the first `needle` in the line `text`, or -1 when there is none. */
+	public static function utf16Of(text:String, needle:String):Int {
+		var at = text.find(needle);
+		return at == null ? -1 : utf16Length(text.slice(text.startIndex(), at));
+	}
+
+	/** The LSP character of the last `needle` in the line `text`, or -1 when there is none. */
+	public static function utf16OfLast(text:String, needle:String):Int {
+		var at = text.findLast(needle);
+		return at == null ? -1 : utf16Length(text.slice(text.startIndex(), at));
+	}
+
+	/** The first `count` code points of `text`, or all of a shorter one. */
+	static function head(text:String, count:Int):String {
+		var end = text.startIndex();
+		while (count-- > 0 && end.isBefore(text.endIndex()))
+			end = text.indexAfter(end);
+		return text.slice(text.startIndex(), end);
+	}
+
 	public static function request(protocol:LspProtocol, message:String):Dynamic {
 		var responses = protocol.handle(message);
 		if (responses.length != 1)
-			throw 'Expected one LSP response to ${message.substr(0, 200)}, got ${responses.length}; after the first: ${responses.slice(1).join(" | ").substr(0, 1200)}';
+			throw 'Expected one LSP response to ${head(message, 200)}, got ${responses.length}; after the first: ${head(responses.slice(1).join(" | "), 1200)}';
 		var result:Dynamic = Json.parse(responses[0]);
 		if (result.error != null)
 			throw result.error.message;
@@ -53,7 +96,7 @@ class LspTestSupport {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: uri},
-				position: document.position(ByteOffset.of(document.source.indexOf(symbol) + 2))
+				position: document.position(ByteOffset.of(byteOf(document.source, symbol) + 2))
 			}
 		}));
 		if (responses.length != 1)

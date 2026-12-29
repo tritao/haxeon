@@ -112,7 +112,7 @@ class SharedMutableStatics {
 				if (name == "isVar")
 					result.isVar = true;
 				else if ((name == "processWide" || name == "threadScoped") && open >= 0 && close == open + 2
-					&& is(code[open + 1], TokenKind.StringLiteral) && code[open + 1].text.length > 2)
+					&& is(code[open + 1], TokenKind.StringLiteral) && code[open + 1].text.byteLength() > 2)
 					result.saysWhy = true;
 			}
 			at--;

@@ -59,8 +59,9 @@ class Tools {
 
 	public static function hash(name:String):Int {
 		var h = 0;
-		for (i in 0...name.length)
-			h = (223 * h + StringTools.fastCodeAt(name, i)) | 0;
+		// HashLink hashes a field name's UTF-16 units.
+		for (unit in name.utf16Units())
+			h = (223 * h + unit) | 0;
 		h %= 0x1FFFFF7B;
 		return h;
 	}

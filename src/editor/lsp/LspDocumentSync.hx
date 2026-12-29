@@ -731,7 +731,7 @@ class LspDocumentSync {
 				continue;
 			// A client needs diagnostics for open documents and workspace files. Clean unopened modules
 			// that have no previous publication need no empty notification.
-			var hadPublished = published != null && published.length > 0;
+			var hadPublished = published != null && !published.isEmpty();
 			if (open == null && !hadPublished && (diagnostics.length == 0 || !protocol.project.hasDiskSource(diskPath)))
 				continue;
 			var items = diagnosticItems(diagnostics, open != null ? open.snapshot : null, lintFindings);
@@ -752,7 +752,7 @@ class LspDocumentSync {
 			return [];
 		for (publication in pending) {
 			publishedDiagnostics.set(publication.uri, publication.fingerprint);
-			if (publication.fingerprint.length > 0)
+			if (!publication.fingerprint.isEmpty())
 				publishedNonEmptyPaths.set(publication.path, true);
 			else
 				publishedNonEmptyPaths.remove(publication.path);

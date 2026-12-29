@@ -179,14 +179,14 @@ class BuildCacheLoader {
 
 	static function isCompatibleUnit(header:CompilationUnitHeader, target:String,
 			effectiveDefines:Array<String>):Bool {
-		var colon = header.targetProfileKey.indexOf(":");
-		var storedTarget = colon < 0 ? header.targetProfileKey : header.targetProfileKey.substr(0, colon);
+		var profile = header.targetProfileKey.splitOnce(":");
+		var storedTarget = profile == null ? header.targetProfileKey : profile.before;
 		if (storedTarget == "" || BackendTargets.parse(storedTarget) != BackendTargets.parse(target))
 			return false;
-		var newline = header.optionsKey.indexOf("\n");
+		var options = header.optionsKey.splitOnce("\n");
 		var storedDefines:Array<String> = [];
-		if (newline >= 0) {
-			var rest = header.optionsKey.substr(newline + 1);
+		if (options != null) {
+			var rest = options.after;
 			if (rest != "")
 				for (define in rest.split("\n"))
 					if (define != "")
@@ -259,18 +259,15 @@ class BuildCacheLoader {
 
 	static function isCompatible(storedIdentity:String, compilerVersion:String, target:String,
 			effectiveDefines:Array<String>, ffiInterfaces:Array<String>, ffiProjections:Array<String>):Bool {
-		var newline = storedIdentity.indexOf("\n");
-		if (newline < 0)
+		var identity = storedIdentity.splitOnce("\n");
+		if (identity == null || identity.before != compilerVersion)
 			return false;
-		if (storedIdentity.substr(0, newline) != compilerVersion)
-			return false;
-		var rest = storedIdentity.substr(newline + 1),
-			projectSep = rest.indexOf(PROJECT_SEPARATOR);
-		if (projectSep < 0)
+		var project = identity.after.splitOnce(PROJECT_SEPARATOR);
+		if (project == null)
 			return false;
 		var base:Dynamic;
 		try {
-			base = Json.parse(rest.substr(0, projectSep));
+			base = Json.parse(project.before);
 		} catch (_:haxe.Exception) {
 			return false;
 		}
@@ -297,7 +294,7 @@ class BuildCacheLoader {
 	static function targetFromDefines(defines:Array<String>):String {
 		for (define in defines)
 			if (StringTools.startsWith(define, "target="))
-				return define.substr("target=".length);
+				return define.removePrefix("target=");
 		return "hl";
 	}
 

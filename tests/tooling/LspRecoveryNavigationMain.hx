@@ -1,5 +1,7 @@
 import LspTestSupport.applyLspEdit;
 import LspTestSupport.applySemanticEdits;
+import LspTestSupport.byteOf;
+import LspTestSupport.byteOfLast;
 import LspTestSupport.definitionTargets;
 import LspTestSupport.documentChangeMessage;
 import LspTestSupport.hasSemanticToken;
@@ -7,6 +9,8 @@ import LspTestSupport.request;
 import LspTestSupport.sameInts;
 import LspTestSupport.selectionDepth;
 import LspTestSupport.semanticTokenLength;
+import LspTestSupport.utf16Of;
+import LspTestSupport.utf16OfLast;
 import LspTestSupport.watchedFileMessage;
 import LspTestSupport.workspaceFolderChange;
 import compiler.core.CancellationToken;
@@ -58,10 +62,10 @@ class LspRecoveryNavigationMain {
 			}
 		}));
 		for (offset in [
-			source.indexOf("view:Widget") + 1,
-			source.indexOf("= view") + 3,
-			source.lastIndexOf("this.view") + 6,
-			source.indexOf("get()") + 1
+			utf16Of(source, "view:Widget") + 1,
+			utf16Of(source, "= view") + 3,
+			utf16OfLast(source, "this.view") + 6,
+			utf16Of(source, "get()") + 1
 		]) {
 			var response = request(protocol, Json.stringify({
 				jsonrpc: "2.0",
@@ -96,13 +100,13 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/rename",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: source.lastIndexOf("this.view") + 6},
+				position: {line: 0, character: utf16OfLast(source, "this.view") + 6},
 				newName: "renamed"
 			}
 		}));
 		var renameFailure:Dynamic = Json.parse(rename[0]);
 		var renameMessage:String = renameFailure.error == null ? "" : renameFailure.error.message;
-		if (renameFailure.error == null || renameMessage.indexOf("Missing module") < 0)
+		if (renameFailure.error == null || !renameMessage.contains("Missing module"))
 			throw "rename failure did not explain incomplete analysis";
 		// Two imports with the same short name cannot safely identify a declaration.
 		protocol.handle(Json.stringify({
@@ -117,8 +121,8 @@ class LspRecoveryNavigationMain {
 			}
 		}));
 		var ambiguous = service.typeDefinition("/app/Holder.hx",
-			StringTools.replace(source, "import left.Widget;",
-			"import left.Widget; import right.Widget;").lastIndexOf("this.view") + 6);
+			byteOfLast(StringTools.replace(source, "import left.Widget;",
+			"import left.Widget; import right.Widget;"), "this.view") + 6);
 		if (ambiguous != null)
 			throw "recovered type navigation guessed between ambiguous imports";
 		var genericSource =
@@ -131,7 +135,7 @@ class LspRecoveryNavigationMain {
 				contentChanges: [{text: genericSource}]
 			}
 		}));
-		if (service.typeDefinition("/app/Holder.hx", genericSource.lastIndexOf("value") + 1) != null)
+		if (service.typeDefinition("/app/Holder.hx", byteOfLast(genericSource, "value") + 1) != null)
 			throw "recovered type navigation confused a generic parameter with an imported class";
 		Sys.println("PASS: declared type navigation survives dependency errors, imports stay unambiguous and failures report their cause");
 	}
@@ -157,7 +161,7 @@ class LspRecoveryNavigationMain {
 		// A missing import is a diagnostic on the import; the rest of the file is typed.
 		if (!service.isCurrent("/workspace/Active.hx"))
 			throw "a missing dependency failed the analysis of the rest of the file";
-		for (offset in [source.indexOf("this.view") + 6, source.lastIndexOf("this.view") + 6]) {
+		for (offset in [utf16Of(source, "this.view") + 6, utf16OfLast(source, "this.view") + 6]) {
 			var response = request(protocol, Json.stringify({
 				jsonrpc: "2.0",
 				id: 8801,
@@ -170,7 +174,7 @@ class LspRecoveryNavigationMain {
 			if (response.error != null
 				|| response.result == null
 				|| response.result.uri != uri
-				|| response.result.range.start.character != source.indexOf("view:Int"))
+				|| response.result.range.start.character != utf16Of(source, "view:Int"))
 				throw "this.member navigation failed with a broken dependency: " + Json.stringify(response);
 		}
 		var local = request(protocol, Json.stringify({
@@ -179,10 +183,10 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: source.indexOf("= view") + 3}
+				position: {line: 0, character: utf16Of(source, "= view") + 3}
 			}
 		}));
-		if (local.result == null || local.result.range.start.character != source.indexOf("new(view") + 4)
+		if (local.result == null || local.result.range.start.character != utf16Of(source, "new(view") + 4)
 			throw "recovered member lookup confused a shadowing parameter with the field";
 		protocol.handle(Json.stringify({
 			jsonrpc: "2.0",
@@ -198,7 +202,7 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 2, character: source.indexOf("this.view") + 6}
+				position: {line: 2, character: utf16Of(source, "this.view") + 6}
 			}
 		}));
 		if (moved.result == null || moved.result.range.start.line != 2)
@@ -209,7 +213,7 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/rename",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 2, character: source.indexOf("this.view") + 6},
+				position: {line: 2, character: utf16Of(source, "this.view") + 6},
 				newName: "renamed"
 			}
 		}));
@@ -247,7 +251,7 @@ class LspRecoveryNavigationMain {
 			jsonrpc: "2.0",
 			id: 9101,
 			method: "textDocument/hover",
-			params: {textDocument: {uri: mainUri}, position: {line: 0, character: mainSource.lastIndexOf("n;") + 1}}
+			params: {textDocument: {uri: mainUri}, position: {line: 0, character: utf16OfLast(mainSource, "n;") + 1}}
 		}));
 		if (service.isCurrent("/workspace/dep/UseDep.hx"))
 			throw "broken dependency unexpectedly produced a current dependent snapshot";
@@ -256,7 +260,7 @@ class LspRecoveryNavigationMain {
 			jsonrpc: "2.0",
 			id: 9102,
 			method: "textDocument/hover",
-			params: {textDocument: {uri: mainUri}, position: {line: 0, character: mainSource.lastIndexOf("n;") + 1}}
+			params: {textDocument: {uri: mainUri}, position: {line: 0, character: utf16OfLast(mainSource, "n;") + 1}}
 		}));
 		if (!service.isCurrent("/workspace/dep/UseDep.hx") || recovered.result == null)
 			throw "fixing a dependency did not invalidate the dependent's failed analysis cache";
@@ -290,7 +294,7 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: mainUri},
-				position: brokenDoc.position(ByteOffset.of(brokenSource.indexOf("as H") + 3))
+				position: brokenDoc.position(ByteOffset.of(byteOf(brokenSource, "as H") + 3))
 			}
 		}));
 		if (aliasDef.result == null || aliasDef.result.uri != helperUri || aliasDef.result.range.start.line != 1)
@@ -301,7 +305,7 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: mainUri},
-				position: brokenDoc.position(ByteOffset.of(brokenSource.indexOf(".answer") + 2))
+				position: brokenDoc.position(ByteOffset.of(byteOf(brokenSource, ".answer") + 2))
 			}
 		}));
 		if (memberDef.result == null || memberDef.result.uri != helperUri || memberDef.result.range.start.line != 2)
@@ -312,11 +316,11 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/hover",
 			params: {
 				textDocument: {uri: mainUri},
-				position: brokenDoc.position(ByteOffset.of(brokenSource.indexOf(".answer") + 2))
+				position: brokenDoc.position(ByteOffset.of(byteOf(brokenSource, ".answer") + 2))
 			}
 		}));
 		if (memberHover.result == null
-			|| (memberHover.result.contents.value:String).indexOf("answer") < 0)
+			|| !(memberHover.result.contents.value:String).contains("answer"))
 			throw "AST-backed import hover failed: " + Json.stringify(memberHover);
 		Sys.println("PASS: AST-backed import definition and hover resolve aliases and static members even in broken files");
 	}
@@ -405,7 +409,7 @@ class LspRecoveryNavigationMain {
 				params: {rootUri: FileUri.fromPath(base + "/loose")}
 			}));
 			var implicit = protocol.project.implicitConfiguration;
-			if (implicit == null || implicit.file.indexOf("haxeon-lsp-implicit") >= 0
+			if (implicit == null || implicit.file.contains("haxeon-lsp-implicit")
 				|| sys.FileSystem.exists(implicit.file))
 				throw "implicit SDK configuration was missing or wrote a manifest to disk";
 			protocol.handle(Json.stringify({
@@ -448,7 +452,7 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/rename",
 			params: {
 				textDocument: {uri: cleanUri},
-				position: {line: 0, character: cleanSource.indexOf("target") + 2},
+				position: {line: 0, character: utf16Of(cleanSource, "target") + 2},
 				newName: "renamedTarget"
 			}
 		}));
@@ -472,7 +476,7 @@ class LspRecoveryNavigationMain {
 			jsonrpc: "2.0",
 			id: 9150,
 			method: "textDocument/hover",
-			params: {textDocument: {uri: uri}, position: {line: 0, character: source.indexOf("Foo") + 1}}
+			params: {textDocument: {uri: uri}, position: {line: 0, character: utf16Of(source, "Foo") + 1}}
 		}));
 		if (classHover.result == null)
 			throw "hover on class with tolerated missing supertype returned null: " + Json.stringify(classHover);
@@ -480,7 +484,7 @@ class LspRecoveryNavigationMain {
 			jsonrpc: "2.0",
 			id: 9151,
 			method: "textDocument/hover",
-			params: {textDocument: {uri: uri}, position: {line: 0, character: source.indexOf("bar") + 1}}
+			params: {textDocument: {uri: uri}, position: {line: 0, character: utf16Of(source, "bar") + 1}}
 		}));
 		if (methodHover.result == null)
 			throw "hover on method with tolerated unresolved parameter type returned null: "
@@ -597,7 +601,7 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: openUri},
-				position: openDoc.position(ByteOffset.of(openSource.indexOf("target") + 2))
+				position: openDoc.position(ByteOffset.of(byteOf(openSource, "target") + 2))
 			}
 		}));
 		var definitionRange = definition.result.range,
@@ -616,7 +620,7 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/prepareCallHierarchy",
 			params: {
 				textDocument: {uri: openUri},
-				position: openDoc.position(ByteOffset.of(openSource.indexOf("entry") + 2))
+				position: openDoc.position(ByteOffset.of(byteOf(openSource, "entry") + 2))
 			}
 		}));
 		if (prepared.result == null || prepared.result.length != 1)
@@ -717,7 +721,7 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/references",
 			params: {
 				textDocument: {uri: openUri},
-				position: openDoc.position(ByteOffset.of(openSource.indexOf("entry") + 2)),
+				position: openDoc.position(ByteOffset.of(byteOf(openSource, "entry") + 2)),
 				context: {includeDeclaration: true}
 			}
 		}));
@@ -744,7 +748,7 @@ class LspRecoveryNavigationMain {
 			method: "textDocument/rename",
 			params: {
 				textDocument: {uri: openUri},
-				position: openDoc.position(ByteOffset.of(openSource.indexOf("entry") + 2)),
+				position: openDoc.position(ByteOffset.of(byteOf(openSource, "entry") + 2)),
 				newName: "renamedEntry"
 			}
 		}));

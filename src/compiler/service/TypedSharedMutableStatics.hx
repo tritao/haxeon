@@ -680,7 +680,7 @@ class TypedSharedMutableStatics {
 			if (entry.name == "processWide" || entry.name == "threadScoped") {
 				if (entry.arguments.length == 1)
 					switch entry.arguments[0] {
-						case StringLiteral(reason, _) if (reason.length > 0):
+						case StringLiteral(reason, _) if (!reason.isEmpty()):
 							return true;
 						default:
 					}
@@ -700,17 +700,22 @@ class TypedSharedMutableStatics {
 
 	/** Whether `source` suppresses `shared-mutable-static` via a `// @lint:off shared-mutable-static` comment. */
 	public static function isRuleDisabledInSource(source:String):Bool {
-		if (source.indexOf("@lint:off") < 0)
+		if (!source.contains("@lint:off"))
 			return false;
 		for (line in source.split("\n")) {
 			var trimmed = StringTools.trim(line);
 			if (StringTools.startsWith(trimmed, "//")) {
-				var text = StringTools.trim(trimmed.substr(2));
+				var text = StringTools.trim(trimmed.removePrefix("//"));
 				if (StringTools.startsWith(text, "@lint:off ")) {
-					var rule = StringTools.trim(text.substr("@lint:off ".length)), end = 0;
-					while (end < rule.length && !StringTools.isSpace(rule, end) && rule.charAt(end) != ":")
+					var rule = StringTools.trim(text.removePrefix("@lint:off ")), bytes = rule.utf8Bytes(), end = 0;
+					// Space, a control from tab to carriage return, or the colon before the reason ends the rule's name.
+					while (end < bytes.length) {
+						var code = bytes.get(end);
+						if (code == " ".code || (code >= 9 && code <= 13) || code == ":".code)
+							break;
 						end++;
-					var name = rule.substr(0, end);
+					}
+					var name = rule.slice(rule.startIndex(), bytes.textIndex(end));
 					if (name == "shared-mutable-static")
 						return true;
 				}

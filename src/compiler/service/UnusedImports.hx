@@ -69,7 +69,7 @@ class UnusedImports {
 			var tokenKind = tokens.kind(TokenId.ofRow(position));
 			if (tokenKind == TokenKind.Identifier && !skipped.exists(position))
 				mentioned.set(tokens.text(TokenId.ofRow(position)), true);
-			else if (tokenKind == TokenKind.StringLiteral && tokens.text(TokenId.ofRow(position)).indexOf("$") >= 0) {
+			else if (tokenKind == TokenKind.StringLiteral && tokens.text(TokenId.ofRow(position)).contains("$")) {
 				// Interpolation (`$name`, `${expression}`) uses names the lexer keeps inside the string.
 				var rest = tokens.text(TokenId.ofRow(position));
 				while (word.match(rest)) {

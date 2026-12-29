@@ -769,7 +769,7 @@ class FrontendTypingPhase {
 			return selected;
 		for (name in build.names) {
 			var state = context.state.modules.get(name);
-			if (state != null && !state.source.isStandardLibrarySource && state.source.text.indexOf("@:noGc") >= 0)
+			if (state != null && !state.source.isStandardLibrarySource && state.source.text.contains("@:noGc"))
 				return selected;
 		}
 		var owners = build.semanticAssembly.owners,
@@ -1269,7 +1269,7 @@ class FrontendTypingPhase {
 			if (StringTools.startsWith(entry, paramPrefix)) {
 				if (openedParams == null)
 					openedParams = new SymbolMap();
-				openedParams.set(SymbolTable.intern(entry.substr(paramPrefix.length)), true);
+				openedParams.set(SymbolTable.intern(entry.removePrefix(paramPrefix)), true);
 			} else if (!StringTools.startsWith(entry, instPrefix))
 				result.set(entry, true);
 		}
@@ -1277,12 +1277,11 @@ class FrontendTypingPhase {
 			for (entry in raw.keys()) {
 				if (!StringTools.startsWith(entry, instPrefix))
 					continue;
-				var rest = entry.substr(instPrefix.length),
-					sep = rest.indexOf("\u0001");
-				if (sep <= 0)
+				var parts = entry.removePrefix(instPrefix).splitOnce("\u0001");
+				if (parts == null || parts.before.isEmpty())
 					continue;
-				var key = rest.substr(0, sep),
-					shape = rest.substr(sep + 1),
+				var key = parts.before,
+					shape = parts.after,
 					keySym = SymbolTable.known(key);
 				if (!keySym.isNone() && openedParams.exists(keySym))
 					result.set(shape, true);
@@ -1470,10 +1469,10 @@ class FrontendTypingPhase {
 			byPath.set(SymbolTable.intern(state.source.path), state.source);
 		var selectedOwners = new SymbolMap<Bool>();
 		for (name in selected.keys()) {
-			var dot = name.indexOf(".");
-			while (dot >= 0) {
-				selectedOwners.set(SymbolTable.intern(name.substr(0, dot)), true);
-				dot = name.indexOf(".", dot + 1);
+			var dot = name.find(".");
+			while (dot != null) {
+				selectedOwners.set(SymbolTable.intern(name.slice(name.startIndex(), dot)), true);
+				dot = name.find(".", name.indexAfter(dot));
 			}
 		}
 		var lineCache:Array<SourceLineIndex> = [],

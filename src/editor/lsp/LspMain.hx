@@ -25,14 +25,14 @@ class LspMain {
 			checkSessions = true,
 			warmProjects:Null<Int> = null;
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, "--stdlib=") && argument.length > "--stdlib=".length)
-				stdlib = argument.substr("--stdlib=".length);
-			else if (StringTools.startsWith(argument, "--build-cache=") && argument.length > "--build-cache=".length)
-				buildCache = argument.substr("--build-cache=".length);
-			else if (StringTools.startsWith(argument, "--unit-cache=") && argument.length > "--unit-cache=".length)
-				unitCache = argument.substr("--unit-cache=".length);
+			if (argument.startsWith("--stdlib=") && argument != "--stdlib=")
+				stdlib = argument.removePrefix("--stdlib=");
+			else if (argument.startsWith("--build-cache=") && argument != "--build-cache=")
+				buildCache = argument.removePrefix("--build-cache=");
+			else if (argument.startsWith("--unit-cache=") && argument != "--unit-cache=")
+				unitCache = argument.removePrefix("--unit-cache=");
 			else if (StringTools.startsWith(argument, "--warm-projects=")) {
-				var count = Std.parseInt(argument.substr("--warm-projects=".length));
+				var count = Std.parseInt(argument.removePrefix("--warm-projects="));
 				if (count == null || count < 1)
 					throw new InternalError('$argument: the number of projects must be at least 1');
 				warmProjects = count;
@@ -71,10 +71,11 @@ class LspMain {
 			try {
 				while (true) {
 					var header = input.readLine();
-					if (header.length == 0)
+					if (header.isEmpty())
 						break;
-					if (StringTools.startsWith(header.toLowerCase(), "content-length:"))
-						contentLength = Std.parseInt(StringTools.trim(header.substr(15))) ?? -1;
+					var lower = header.toLowerCase();
+					if (lower.startsWith("content-length:"))
+						contentLength = Std.parseInt(lower.removePrefix("content-length:").trim()) ?? -1;
 				}
 			} catch (_:Eof) {
 				break;
@@ -95,20 +96,22 @@ class LspMain {
 
 	/** Upstream Haxe's JSON printer leaves C0 controls raw; JSON strings require them escaped. */
 	static function escapeControlCharacters(json:String):String {
-		var escaped:Null<StringBuf> = null, start = 0;
-		for (index in 0...json.length) {
-			var code = StringTools.fastCodeAt(json, index);
+		// A control character is one byte, which occurs in UTF-8 only as itself: most responses have none.
+		var bytes = json.utf8Bytes(), escaped:Null<StringBuf> = null, start = json.startIndex();
+		for (offset in 0...bytes.length) {
+			var code = bytes.get(offset);
 			if (code >= 0x20)
 				continue;
 			if (escaped == null)
 				escaped = new StringBuf();
-			escaped.addSub(json, start, index - start);
+			var at = bytes.textIndex(offset);
+			escaped.add(json.slice(start, at));
 			escaped.add("\\u00" + StringTools.hex(code, 2));
-			start = index + 1;
+			start = json.indexAfter(at);
 		}
 		if (escaped == null)
 			return json;
-		escaped.addSub(json, start);
+		escaped.add(json.slice(start));
 		return escaped.toString();
 	}
 }

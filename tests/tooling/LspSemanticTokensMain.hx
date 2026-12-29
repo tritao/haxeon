@@ -1,6 +1,8 @@
 import LspTestSupport.applySemanticEdits;
 import LspTestSupport.request;
 import LspTestSupport.sameInts;
+import LspTestSupport.utf16Length;
+import LspTestSupport.utf16Of;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.service.LanguageService;
@@ -192,7 +194,7 @@ class LspSemanticTokensMain {
 			for (last in first...lines.length) {
 				var found = ask(protocol, "textDocument/semanticTokens/range", {
 					textDocument: {uri: uri},
-					range: {start: {line: first, character: 0}, end: {line: last, character: lines[last].length}}
+					range: {start: {line: first, character: 0}, end: {line: last, character: utf16Length(lines[last])}}
 				}),
 					expected = [for (token in all) if (token.line >= first && token.line <= last) token],
 					// A comment that starts above the range is whole, as every token that touches it is.
@@ -200,7 +202,7 @@ class LspSemanticTokensMain {
 				if (Json.stringify(given) != Json.stringify(expected))
 					throw 'lines $first to $last have ${Json.stringify(given)}, not ${Json.stringify(expected)}';
 			}
-		var within = lines[7].indexOf("point = "),
+		var within = utf16Of(lines[7], "point = "),
 			one = ask(protocol, "textDocument/semanticTokens/range", {
 				textDocument: {uri: uri},
 				range: {start: {line: 7, character: within + 1}, end: {line: 7, character: within + 2}}
@@ -210,7 +212,7 @@ class LspSemanticTokensMain {
 				range: {start: {line: 6, character: 0}, end: {line: 6, character: 0}}
 			}),
 			token = absolute(one.data);
-		if (token.length != 1 || token[0].character != within || token[0].length != "point".length)
+		if (token.length != 1 || token[0].character != within || token[0].length != utf16Length("point"))
 			throw 'a range inside one token has ${Json.stringify(token)}';
 		if (Json.stringify(none) != '{"data":[]}')
 			throw 'an empty range has ${Json.stringify(none)}';
@@ -479,7 +481,7 @@ class LspSemanticTokensMain {
 			catch (_:CompileError) {}
 			var lines:Array<String> = [];
 			for (path in paths) {
-				var state = of.compiler.modules.get(path.substr(0, path.length - 3));
+				var state = of.compiler.modules.get(path.removeSuffix(".hx"));
 				if (state == null)
 					throw '$path was not analysed';
 				var found = [

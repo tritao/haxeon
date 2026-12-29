@@ -505,7 +505,7 @@ class LspLint {
 		if (raw != null) {
 			var sourceRoots:Null<Array<String>> = raw.sourceRoots;
 			var unscoped:Array<String> = (raw.unscopedSourceRoots is Array) ? cast raw.unscopedSourceRoots : [];
-			var rootPackage:Null<String> = (raw.rootPackage is String) && (cast raw.rootPackage:String).length > 0
+			var rootPackage:Null<String> = (raw.rootPackage is String) && !(cast raw.rootPackage:String).isEmpty()
 				? cast raw.rootPackage : null;
 			for (sourceRoot in sourceRoots ?? ["src"]) {
 				var prefix = rootPackage != null && unscoped.indexOf(sourceRoot) < 0 ? rootPackage : null;

@@ -10,7 +10,7 @@ class DebugAdapterMain {
 		var haxeon = "haxeon";
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--haxeon="))
-				haxeon = argument.substr("--haxeon=".length);
+				haxeon = argument.removePrefix("--haxeon=");
 			else
 				throw new compiler.core.UsageError('Unexpected debug-adapter argument "$argument"');
 		new DebugAdapter(haxeon).serve();

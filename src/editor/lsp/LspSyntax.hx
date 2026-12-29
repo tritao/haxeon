@@ -69,7 +69,7 @@ class LspSyntax {
 	public static function readsProject(method:String, document:LspDocument):Bool
 		return switch method {
 			case "textDocument/documentLink": true;
-			case "textDocument/foldingRange", "textDocument/selectionRange": document.source.indexOf("#if") >= 0;
+			case "textDocument/foldingRange", "textDocument/selectionRange": document.source.contains("#if");
 			case _: false;
 		}
 

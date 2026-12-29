@@ -334,7 +334,7 @@ class DebugAdapter {
 			return;
 		}
 		var typeName = dbg.eval.typeStr(exception.t);
-		if (typeName.charCodeAt(0) == '$'.code) typeName = typeName.substr(1);
+		typeName = typeName.removePrefix("$");
 		var message = switch (exception.v) {
 			case VString(value, _):
 				typeName = "String";
@@ -365,7 +365,8 @@ class DebugAdapter {
 		path = haxe.io.Path.addTrailingSlash(haxe.io.Path.normalize(path));
 		// capitalize the drive letter on Windows
 		if (isWindows && haxe.io.Path.isAbsolute(path)) {
-			path = path.charAt(0).toUpperCase() + path.substr(1);
+			var second = path.indexAfter(path.startIndex());
+			path = path.slice(path.startIndex(), second).toUpperCase() + path.slice(second);
 		}
 		return path;
 	}
@@ -616,8 +617,7 @@ class DebugAdapter {
 			var clName = f.context.obj.name.split(".");
 			var field = f.context.field;
 			for (i in 0...clName.length)
-				if (clName[i].charCodeAt(0) == "$".code)
-					clName[i] = clName[i].substr(1);
+				clName[i] = clName[i].removePrefix("$");
 			if (field == "__constructor__")
 				field = "new";
 			return clName.join(".") + "." + field;
@@ -764,30 +764,26 @@ class DebugAdapter {
 
 	function formatLogMessage(message:String):String {
 		var output = new StringBuf();
-		var pos = 0;
-		while (pos < message.length) {
-			var code = message.charCodeAt(pos);
-			if (code == '{'.code && pos + 1 < message.length && message.charCodeAt(pos + 1) == '{'.code) {
-				output.add("{");
-				pos += 2;
-				continue;
-			}
-			if (code == '}'.code && pos + 1 < message.length && message.charCodeAt(pos + 1) == '}'.code) {
-				output.add("}");
-				pos += 2;
+		var pos = message.startIndex();
+		final stop = message.endIndex();
+		while (pos.isBefore(stop)) {
+			var code = message.codePointAt(pos), next = message.indexAfter(pos);
+			if ((code == '{'.code || code == '}'.code) && next.isBefore(stop) && message.codePointAt(next) == code) {
+				output.add(message.slice(pos, next));
+				pos = message.indexAfter(next);
 				continue;
 			}
 			if (code != '{'.code) {
-				output.add(message.charAt(pos));
-				pos++;
+				output.add(message.slice(pos, next));
+				pos = next;
 				continue;
 			}
-			var end = findLogExpressionEnd(message, pos + 1);
-			if (end < 0) {
-				output.add(message.substr(pos));
+			var end = findLogExpressionEnd(message, next);
+			if (end == null) {
+				output.add(message.slice(pos));
 				break;
 			}
-			var expression = StringTools.trim(message.substring(pos + 1, end));
+			var expression = StringTools.trim(message.slice(next, end));
 			if (expression == "")
 				output.add("{}");
 			else try {
@@ -796,17 +792,22 @@ class DebugAdapter {
 			} catch (e:haxe.Exception) {
 				output.add("<error: " + e.message + ">");
 			}
-			pos = end + 1;
+			pos = message.indexAfter(end);
 		}
 		return output.toString();
 	}
 
-	function findLogExpressionEnd(message:String, start:Int):Int {
+	/** Where the `}` closing the expression that starts at `start` is, or null when none does. */
+	function findLogExpressionEnd(message:String, start:std.text.TextIndex):Null<std.text.TextIndex> {
 		var depth = 1;
 		var quote:Null<Int> = null;
 		var escaped = false;
-		for (pos in start...message.length) {
-			var code = message.charCodeAt(pos);
+		var next = start;
+		final stop = message.endIndex();
+		while (next.isBefore(stop)) {
+			final pos = next;
+			var code = message.codePointAt(pos);
+			next = message.indexAfter(pos);
 			if (quote != null) {
 				if (escaped) escaped = false;
 				else if (code == '\\'.code) escaped = true;
@@ -820,7 +821,7 @@ class DebugAdapter {
 			if (code == '{'.code) depth++;
 			else if (code == '}'.code && --depth == 0) return pos;
 		}
-		return -1;
+		return null;
 	}
 
 	function discardStaleDataBreakpoint() {
@@ -858,15 +859,25 @@ class DebugAdapter {
 		varsValues = new Map();
 	}
 
+	/** `file` past as many code points as `prefix` has: `prefix` matched its start in another letter case. */
+	static function afterPrefix(file:String, prefix:String):String {
+		var at = file.startIndex();
+		final end = file.endIndex();
+		for (_ in prefix.codePoints())
+			if (at.isBefore(end))
+				at = file.indexAfter(at);
+		return file.slice(at);
+	}
+
 	function getLocalFiles(file:String):Array<String> {
 		file = file.split("\\").join("/");
 		var filePath = file.toLowerCase();
 		var matches = [];
 		if (StringTools.startsWith(filePath, workspaceDirectory.toLowerCase()))
-			matches.push(file.substr(workspaceDirectory.length));
+			matches.push(afterPrefix(file, workspaceDirectory));
 		for (c in classPath)
 			if (StringTools.startsWith(filePath, c.toLowerCase()))
-				matches.push(file.substr(c.length));
+				matches.push(afterPrefix(file, c));
 		return matches;
 	}
 
@@ -1546,17 +1557,18 @@ class DebugAdapter {
 		try {
 			// ?ident => hover on optional param (most likely)
 			if (~/^\?[A-Za-z0-9_]+$/.match(args.expression))
-				args.expression = args.expression.substr(1);
+				args.expression = args.expression.removePrefix("?");
 			if (KEYWORDS.exists(args.expression)) {
 				// Do nothing
-			} else if (args.expression.charCodeAt(0) == '@'.code) {
+			} else if (args.expression.startsWith("@")) {
 				// Advanced commands based on address
-				switch (args.expression.charCodeAt(1)) {
+				var command = args.expression.removePrefix("@");
+				switch (command.isEmpty() ? 0 : command.codePointAt(command.startIndex())) {
 					case ':'.code:
 					// skip metadata hover, such as @:privateAccess
 					case 'd'.code:
 						// @d + ptr: try to evaluate pointer as Dynamic value
-						var p = new Pointer(Value.parseInt64(args.expression.substr(2)));
+						var p = new Pointer(Value.parseInt64(command.removePrefix("d")));
 						var value = dbg.eval.convertVal(p, HDyn);
 						value.hint = HPointer;
 						var v = makeVar("", value);
@@ -1569,7 +1581,7 @@ class DebugAdapter {
 						};
 					case 'f'.code:
 						// @f + ptr: try to evaluate pointer as FunRepr
-						var p = new Pointer(Value.parseInt64(args.expression.substr(2)));
+						var p = new Pointer(Value.parseInt64(command.removePrefix("f")));
 						var index = dbg.functionFromAddr(p);
 						body = {
 							result: dbg.eval.funStr(index == null ? FUnknown(p) : FIndex(index, p), true),
@@ -1577,10 +1589,10 @@ class DebugAdapter {
 						};
 					default:
 				}
-			} else if (args.expression.charCodeAt(0) == '#'.code) {
+			} else if (args.expression.startsWith("#")) {
 				// Fake evalName for Copy value request
 				body = {
-					result: args.expression.substr(1),
+					result: args.expression.removePrefix("#"),
 					variablesReference: 0
 				};
 			} else {

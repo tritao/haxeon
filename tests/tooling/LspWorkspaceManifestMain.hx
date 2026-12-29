@@ -1,6 +1,7 @@
 import driver.NamedMains;
 import LspTestSupport.applyLspEdit;
 import LspTestSupport.applySemanticEdits;
+import LspTestSupport.byteOf;
 import LspTestSupport.definitionTargets;
 import LspTestSupport.documentChangeMessage;
 import LspTestSupport.hasSemanticToken;
@@ -8,6 +9,8 @@ import LspTestSupport.request;
 import LspTestSupport.sameInts;
 import LspTestSupport.selectionDepth;
 import LspTestSupport.semanticTokenLength;
+import LspTestSupport.utf16Of;
+import LspTestSupport.utf16OfLast;
 import LspTestSupport.watchedFileMessage;
 import LspTestSupport.workspaceFolderChange;
 import compiler.core.CancellationToken;
@@ -182,8 +185,8 @@ class LspWorkspaceManifestMain {
 		/** The compiler that says what `run` of project `name` is. */
 		function hover(name:String):compiler.Compiler {
 			var found = ask("textDocument/hover", app(name),
-				{position: {line: 0, character: source(name).indexOf("run") + 1}});
-			if (found == null || Std.string(found.contents.value).indexOf("Int") < 0)
+				{position: {line: 0, character: utf16Of(source(name), "run") + 1}});
+			if (found == null || !Std.string(found.contents.value).contains("Int"))
 				throw 'the function of $name is ${Json.stringify(found)}';
 			return service.compiler;
 		}
@@ -337,7 +340,7 @@ class LspWorkspaceManifestMain {
 				method: "textDocument/definition",
 				params: {
 					textDocument: {uri: FileUri.fromPath(base + "/kits/app/src/Main.hx")},
-					position: {line: 0, character: mainSource.indexOf("answer") + 1}
+					position: {line: 0, character: utf16Of(mainSource, "answer") + 1}
 				}
 			}));
 			if (definition.result == null
@@ -347,7 +350,7 @@ class LspWorkspaceManifestMain {
 			protocol.handle(watchedFileMessage(FileUri.fromPath(base + "/mono.workspace.toml"), 2));
 			expectHeld(appSources, "after its workspace file changed");
 			var broken = problems(open("kits/broken/src/Broken.hx"));
-			if (broken.length != 1 || broken[0].indexOf("absent") < 0)
+			if (broken.length != 1 || !broken[0].contains("absent"))
 				throw 'a document whose project does not resolve reported $broken';
 			if (opened != base)
 				continue;
@@ -547,7 +550,7 @@ class LspWorkspaceManifestMain {
 			if (message.method != "window/showMessage")
 				continue;
 			var text:String = message.params.message;
-			if (text.indexOf("not in the source cache") >= 0 && text.indexOf("haxeon install") >= 0)
+			if (text.contains("not in the source cache") && text.contains("haxeon install"))
 				reported = true;
 		}
 		FileTree.removeAll(base).unwrap();
@@ -816,7 +819,7 @@ class LspWorkspaceManifestMain {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: deferredSource.lastIndexOf("answer") + 1}
+				position: {line: 0, character: utf16OfLast(deferredSource, "answer") + 1}
 			}
 		}));
 		if (returnedDefinition.result == null || returnedDefinition.result.uri != uri)
@@ -846,12 +849,12 @@ class LspWorkspaceManifestMain {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: editedSource.lastIndexOf("newAnswerValue") + 1}
+				position: {line: 0, character: utf16OfLast(editedSource, "newAnswerValue") + 1}
 			}
 		}));
 		if (editedDefinition.result == null
 			|| editedDefinition.result.uri != uri
-			|| editedDefinition.result.range.start.character != editedSource.indexOf("newAnswerValue"))
+			|| editedDefinition.result.range.start.character != utf16Of(editedSource, "newAnswerValue"))
 			throw "configuration cache lost unsaved edits or returned a stale definition";
 		Sys.println("PASS: foreground definition reanalyzes its document after configuration switches");
 		Sys.println("PASS: ancestor manifests, overlapping source folders and lazy nested project dependencies");
@@ -895,7 +898,7 @@ class LspWorkspaceManifestMain {
 			method: "textDocument/hover",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: ffiSource.lastIndexOf("value") + 1}
+				position: {line: 0, character: utf16OfLast(ffiSource, "value") + 1}
 			}
 		}));
 		if (ffiHover.result == null)
@@ -906,7 +909,7 @@ class LspWorkspaceManifestMain {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: ffiSource.indexOf(".VALUE") + 2}
+				position: {line: 0, character: utf16Of(ffiSource, ".VALUE") + 2}
 			}
 		}));
 		if (ffiDefinition.result == null || FileUri.toPath(ffiDefinition.result.uri) != base + "/app/fixture.hxi")
@@ -932,7 +935,7 @@ class LspWorkspaceManifestMain {
 			method: "textDocument/hover",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: ffiSource.lastIndexOf("value") + 1}
+				position: {line: 0, character: utf16OfLast(ffiSource, "value") + 1}
 			}
 		}));
 		if (afterFfiHover.result == null)
@@ -943,7 +946,7 @@ class LspWorkspaceManifestMain {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: uri},
-				position: {line: 0, character: ffiSource.indexOf(".VALUE") + 2}
+				position: {line: 0, character: utf16Of(ffiSource, ".VALUE") + 2}
 			}
 		}));
 		if (reloadedDefinition.result == null
@@ -983,13 +986,13 @@ class LspWorkspaceManifestMain {
 			method: "textDocument/prepareCallHierarchy",
 			params: {
 				textDocument: {uri: stdlibCallerUri},
-				position: stdlibCallerDoc.position(ByteOffset.of(stdlibCallerSource.indexOf("callStack") + 2))
+				position: stdlibCallerDoc.position(ByteOffset.of(byteOf(stdlibCallerSource, "callStack") + 2))
 			}
 		}));
 		if (preparedStdlib.result == null || preparedStdlib.result.length != 1)
 			throw "LSP did not prepare call hierarchy item for stdlib std.StackTrace.callStack";
 		var stdlibItemUri:String = preparedStdlib.result[0].uri;
-		if (stdlibItemUri.indexOf("\\") >= 0 || stdlibItemUri.indexOf("%5C") >= 0 || stdlibItemUri.indexOf("%5c") >= 0)
+		if (stdlibItemUri.contains("\\") || stdlibItemUri.contains("%5C") || stdlibItemUri.contains("%5c"))
 			throw "stdlib call hierarchy URI contained unnormalized backslashes: " + stdlibItemUri;
 		var stdlibIncoming = request(stdlibProtocol, Json.stringify({
 			jsonrpc: "2.0",

@@ -89,9 +89,9 @@ class LspLintMain {
 			var edits = workspaceChangesFor(fix, uri);
 			assertTrue(edits.length > 0, "Expected WorkspaceEdit changes for unused-imports");
 			var fixed = applyLspEdits(source, uri, filePath, edits);
-			assertTrue(fixed.indexOf("import std.text.StringBuilder;") < 0,
+			assertTrue(!fixed.contains("import std.text.StringBuilder;"),
 				"Applying unused-imports quickfix should remove the unused import");
-			assertTrue(fixed.indexOf("class Box") >= 0, "Applying unused-imports quickfix should preserve the rest");
+			assertTrue(fixed.contains("class Box"), "Applying unused-imports quickfix should preserve the rest");
 		} catch (e:haxe.Exception) {
 			FileTree.removeAll(root).unwrap();
 			throw e;
@@ -155,7 +155,7 @@ class LspLintMain {
 			var newFix = findQuickFix(newActions, "redundant-new");
 			assertTrue(newFix != null, "Expected quickfix CodeAction for redundant-new");
 			var afterNewFix = applyLspEdits(source, uri, filePath, workspaceChangesFor(newFix, uri));
-			assertTrue(afterNewFix.indexOf("final b = Box(1);") >= 0,
+			assertTrue(afterNewFix.contains("final b = Box(1);"),
 				'Expected redundant-new quickfix to produce "final b = Box(1);", got:\n$afterNewFix');
 
 			// Quick-fix result-try.
@@ -163,7 +163,7 @@ class LspLintMain {
 			var tryFix = findQuickFix(tryActions, "result-try");
 			assertTrue(tryFix != null, "Expected quickfix CodeAction for result-try");
 			var afterTryFix = applyLspEdits(source, uri, filePath, workspaceChangesFor(tryFix, uri));
-			assertTrue(afterTryFix.indexOf("final n = parse()?;") >= 0,
+			assertTrue(afterTryFix.contains("final n = parse()?;"),
 				'Expected result-try quickfix to produce "final n = parse()?;", got:\n$afterTryFix');
 
 			// Quick-fix unused-imports.
@@ -171,7 +171,7 @@ class LspLintMain {
 			var unusedFix = findQuickFix(unusedActions, "unused-imports");
 			assertTrue(unusedFix != null, "Expected quickfix CodeAction for unused-imports");
 			var afterUnusedFix = applyLspEdits(source, uri, filePath, workspaceChangesFor(unusedFix, uri));
-			assertTrue(afterUnusedFix.indexOf("import std.text.StringBuilder;") < 0,
+			assertTrue(!afterUnusedFix.contains("import std.text.StringBuilder;"),
 				"Expected unused-imports quickfix to remove the import");
 
 			// Unsaved didChange clears fixed lint diagnostics.
@@ -776,21 +776,21 @@ class LspLintMain {
 			if (coalesceFix == null)
 				throw new haxe.Exception("Expected quickfix for prefer-null-coalesce");
 			var fixedCoalesce = applyLspEdits(source, uri, filePath, workspaceChangesFor(coalesceFix, uri));
-			assertTrue(fixedCoalesce.indexOf('a ?? "def"') >= 0, "Expected prefer-null-coalesce quickfix rewrite");
+			assertTrue(fixedCoalesce.contains('a ?? "def"'), "Expected prefer-null-coalesce quickfix rewrite");
 
 			var safeNavActions = requestCodeActions(protocol, 91, uri, safeNavDiag.range);
 			var safeNavFix = findQuickFix(safeNavActions, "prefer-safe-navigation");
 			if (safeNavFix == null)
 				throw new haxe.Exception("Expected quickfix for prefer-safe-navigation");
 			var fixedSafeNav = applyLspEdits(source, uri, filePath, workspaceChangesFor(safeNavFix, uri));
-			assertTrue(fixedSafeNav.indexOf("a?.length") >= 0, "Expected prefer-safe-navigation quickfix rewrite");
+			assertTrue(fixedSafeNav.contains("a?.length"), "Expected prefer-safe-navigation quickfix rewrite");
 
 			var inlineFinalActions = requestCodeActions(protocol, 92, uri, inlineFinalDiag.range);
 			var inlineFinalFix = findQuickFix(inlineFinalActions, "prefer-inline-final");
 			if (inlineFinalFix == null)
 				throw new haxe.Exception("Expected quickfix for prefer-inline-final");
 			var fixedInline = applyLspEdits(source, uri, filePath, workspaceChangesFor(inlineFinalFix, uri));
-			assertTrue(fixedInline.indexOf("static inline final LIMIT = 10;") >= 0,
+			assertTrue(fixedInline.contains("static inline final LIMIT = 10;"),
 				"Expected prefer-inline-final quickfix rewrite");
 		} catch (e:haxe.Exception) {
 			FileTree.removeAll(root).unwrap();
@@ -972,8 +972,8 @@ class LspLintMain {
 	/** What `lintLines` is of `lines`, by their comments. */
 	static function commentedLines(lines:Array<String>):Array<String>
 		return [for (index in 0...lines.length) {
-			var at = lines[index].indexOf("// ");
-			if (at >= 0) '${lines[index].substr(at + 3)}:${index + 1}';
+			var parts = lines[index].splitOnce("// ");
+			if (parts != null) '${parts.after}:${index + 1}';
 		}];
 
 	static function same(actual:Array<String>, expected:Array<String>, message:String):Void {

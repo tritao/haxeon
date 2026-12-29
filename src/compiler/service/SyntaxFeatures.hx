@@ -53,22 +53,29 @@ class SyntaxFeatures {
 				source.stringOffsetForByteOffset(end), path);
 		if (formatted == null || formatted == text)
 			return [];
-		var prefix = 0, limit = Std.int(Math.min(text.length, formatted.length));
-		while (prefix < limit && text.charCodeAt(prefix) == formatted.charCodeAt(prefix))
+		// Compare the UTF-8 bytes, then widen the changed region to whole code points.
+		var before = source.bytes, after = formatted.utf8Bytes();
+		var prefix = 0, limit = before.length < after.length ? before.length : after.length;
+		while (prefix < limit && before.get(prefix) == after.get(prefix))
 			prefix++;
-		var textSuffix = text.length, formattedSuffix = formatted.length;
+		while (prefix > 0 && prefix < before.length && (before.get(prefix) & 0xC0) == 0x80)
+			prefix--;
+		var textSuffix = before.length, formattedSuffix = after.length;
 		while (textSuffix > prefix
 			&& formattedSuffix > prefix
-			&& text.charCodeAt(textSuffix - 1) == formatted.charCodeAt(formattedSuffix - 1)) {
+			&& before.get(textSuffix - 1) == after.get(formattedSuffix - 1)) {
 			textSuffix--;
 			formattedSuffix--;
+		}
+		while (textSuffix < before.length && (before.get(textSuffix) & 0xC0) == 0x80) {
+			textSuffix++;
+			formattedSuffix++;
 		}
 		return [
 			{
 				path: path,
-				span: source.span(source.byteOffsetForStringOffset(prefix),
-					source.byteOffsetForStringOffset(textSuffix)),
-				replacement: formatted.substring(prefix, formattedSuffix),
+				span: source.span(prefix, textSuffix),
+				replacement: formatted.slice(after.textIndex(prefix), after.textIndex(formattedSuffix)),
 				revision: revision,
 				stale: false
 			}
@@ -170,7 +177,7 @@ class SyntaxFeatures {
 			if (firstImport != null && lastImport != null)
 				folds.push({span: source.span(firstImport, lastImport), kind: "imports"});
 		}
-		for (span in commentSpans(source.text, source)) {
+		for (span in commentSpans(source)) {
 			folds.push({span: span, kind: "comment"});
 			containers.push(span);
 		}
@@ -250,38 +257,42 @@ class SyntaxFeatures {
 	/** The file `moduleFile` finds for the longest prefix of `importPath` that names a module, or null. */
 	static function importTarget(importPath:String, moduleFile:(String) -> Null<String>):Null<String> {
 		var candidate = importPath;
-		while (candidate.length > 0) {
+		while (!candidate.isEmpty()) {
 			var found = moduleFile(candidate);
 			if (found != null)
 				return found;
-			var separator = candidate.lastIndexOf(".");
-			candidate = separator < 0 ? "" : candidate.substring(0, separator);
+			var separator = candidate.findLast(".");
+			candidate = separator == null ? "" : candidate.slice(candidate.startIndex(), separator);
 		}
 		return null;
 	}
 
-	static function commentSpans(text:String, file:SourceFile):Array<SourceSpan> {
-		var result:Array<SourceSpan> = [], position = 0;
-		while (position + 1 < text.length) {
-			var quote = text.charAt(position);
-			if (quote == "\"" || quote == "'") {
+	static function commentSpans(file:SourceFile):Array<SourceSpan> {
+		var bytes = file.bytes, result:Array<SourceSpan> = [], position = 0;
+		while (position + 1 < bytes.length) {
+			var quote = bytes.get(position);
+			if (quote == "\"".code || quote == "'".code) {
 				position++;
-				while (position < text.length)
-					if (text.charAt(position) == "\\")
+				while (position < bytes.length)
+					if (bytes.get(position) == "\\".code)
 						position += 2;
-					else if (text.charAt(position++) == quote)
+					else if (bytes.get(position++) == quote)
 						break;
 				continue;
 			}
-			var marker = text.substr(position, 2), start = position;
-			if (marker == "//") {
-				var newline = text.indexOf("\n", position + 2);
-				position = newline < 0 ? text.length : newline;
-				result.push(file.span(file.byteOffsetForStringOffset(start), file.byteOffsetForStringOffset(position)));
-			} else if (marker == "/*") {
-				var close = text.indexOf("*/", position + 2);
-				position = close < 0 ? text.length : close + 2;
-				result.push(file.span(file.byteOffsetForStringOffset(start), file.byteOffsetForStringOffset(position)));
+			var next = bytes.get(position + 1), start = position;
+			if (quote == "/".code && next == "/".code) {
+				position += 2;
+				while (position < bytes.length && bytes.get(position) != "\n".code)
+					position++;
+				result.push(file.span(start, position));
+			} else if (quote == "/".code && next == "*".code) {
+				position += 2;
+				while (position + 1 < bytes.length
+					&& !(bytes.get(position) == "*".code && bytes.get(position + 1) == "/".code))
+					position++;
+				position = position + 1 < bytes.length ? position + 2 : bytes.length;
+				result.push(file.span(start, position));
 			} else
 				position++;
 		}
@@ -290,17 +301,20 @@ class SyntaxFeatures {
 
 	static function addConditionalFolds(file:SourceFile, folds:Array<FoldingRegion>,
 			containers:Array<SourceSpan>):Void {
-		var source = file.text, offset = 0, stack:Array<Int> = [];
-		while (offset < source.length) {
-			var newline = source.indexOf("\n", offset),
-				end = newline < 0 ? source.length : newline + 1,
-				line = StringTools.trim(source.substring(offset, end));
+		var bytes = file.bytes, offset = 0, stack:Array<Int> = [];
+		while (offset < bytes.length) {
+			var end = offset;
+			while (end < bytes.length && bytes.get(end) != "\n".code)
+				end++;
+			if (end < bytes.length)
+				end++;
+			var line = StringTools.trim(file.slice(offset, end));
 			if (StringTools.startsWith(line, "#if"))
 				stack.push(offset);
 			else if (StringTools.startsWith(line, "#end")) {
 				var start = stack.pop();
 				if (start != null) {
-					var span = file.span(file.byteOffsetForStringOffset(start), file.byteOffsetForStringOffset(end));
+					var span = file.span(start, end);
 					folds.push({span: span, kind: "region"});
 					containers.push(span);
 				}

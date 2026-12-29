@@ -1,3 +1,4 @@
+import LspTestSupport.byteOf;
 import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
 import compiler.driver.CompilerArguments;
@@ -19,8 +20,12 @@ class LanguageServiceBuildCacheMain {
 	static function main():Void {
 		// Each step names its caches itself. The environment's come before the project's, and `scripts/test.sh` gives every suite
 		// a `HAXEON_BUILD_CACHE` of its own. Restore the original values on exit so the test worker's isolation check passes.
-		var restoreEnv = driver.NamedMains.keeping(["HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE", "HAXEON_UNIT_CACHE",
-			"HAXEON_UNIT_CACHE_READONLY"]);
+		var restoreEnv = driver.NamedMains.keeping([
+			"HAXEON_BUILD_CACHE",
+			"HAXEON_QUERY_STORE",
+			"HAXEON_UNIT_CACHE",
+			"HAXEON_UNIT_CACHE_READONLY"
+		]);
 		for (variable in ["HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE", "HAXEON_UNIT_CACHE",
 			"HAXEON_UNIT_CACHE_READONLY"])
 			Sys.putEnv(variable, "");
@@ -113,9 +118,9 @@ class LanguageServiceBuildCacheMain {
 			var coldTyped = coldResult.frontendTypedFunctions ?? 0;
 			expect(coldTyped > 5, "cold LanguageService should type stdlib + project functions, got " + coldTyped);
 
-			var computeCallPos = mainSource.indexOf("compute(21)") + 2;
-			var totalVarPos = mainSource.indexOf("total =") + 1;
-			var doubleCallPos = helperSource.indexOf("doubleValue(input)") + 2;
+			var computeCallPos = byteOf(mainSource, "compute(21)") + 2;
+			var totalVarPos = byteOf(mainSource, "total =") + 1;
+			var doubleCallPos = byteOf(helperSource, "doubleValue(input)") + 2;
 
 			var coldHoverCompute = cold.hover("Main.hx", computeCallPos);
 			var coldHoverTotal = cold.hover("Main.hx", totalVarPos);
@@ -126,13 +131,13 @@ class LanguageServiceBuildCacheMain {
 			var coldMainSymbols = cold.documentSymbols("Main.hx");
 			var coldHelperSymbols = cold.documentSymbols("Helper.hx");
 
-			expect(coldHoverCompute != null && coldHoverCompute.indexOf("compute") >= 0,
+			expect(coldHoverCompute != null && coldHoverCompute.contains("compute"),
 				"cold hover on Helper.compute failed: " + coldHoverCompute);
-			expect(coldHoverTotal != null && coldHoverTotal.indexOf("Int") >= 0,
+			expect(coldHoverTotal != null && coldHoverTotal.contains("Int"),
 				"cold hover on local total failed: " + coldHoverTotal);
 			expect(coldDefCompute != null && coldDefCompute.path == "Helper.hx",
 				"cold definition on Helper.compute should point to Helper.hx");
-			expect(coldHoverDouble != null && coldHoverDouble.indexOf("doubleValue") >= 0,
+			expect(coldHoverDouble != null && coldHoverDouble.contains("doubleValue"),
 				"cold hover on MathUtil.doubleValue failed: " + coldHoverDouble);
 			expect(coldDefDouble != null && coldDefDouble.path == "MathUtil.hx",
 				"cold definition on MathUtil.doubleValue should point to MathUtil.hx");
@@ -224,9 +229,9 @@ class LanguageServiceBuildCacheMain {
 			var fixedMainState = warm.compiler.modules.get("Main");
 			expect(fixedMainState != null && fixedMainState.diagnostics.length == 0,
 				"incremental fix on warm LanguageService should clear diagnostics");
-			var extraPos = fixedMain.indexOf("extra =") + 1;
+			var extraPos = byteOf(fixedMain, "extra =") + 1;
 			var extraHover = warm.hover("Main.hx", extraPos);
-			expect(extraHover != null && extraHover.indexOf("Int") >= 0,
+			expect(extraHover != null && extraHover.contains("Int"),
 				"hover on edited local extra should report Int, got " + extraHover);
 
 			// 5. Unit-cache fallback when project build cache is disabled (--build-cache=off --unit-cache=<dir>).
@@ -339,15 +344,15 @@ class LanguageServiceBuildCacheMain {
 			"dependent App should stay warm after Core body-only edit, got typed="
 			+ appAfterCore.frontendTypedFunctions);
 
-		var resultPos = coreEdit1.indexOf("result =") + 2;
+		var resultPos = byteOf(coreEdit1, "result =") + 2;
 		var resultHover = fast.hover("Core.hx", resultPos);
-		expect(resultHover != null && resultHover.indexOf("Int") >= 0,
+		expect(resultHover != null && resultHover.contains("Int"),
 			"hover on edited local in Core.hx failed: " + resultHover);
 
 		// Untouched method in Core.hx (lazily indexed on demand) must still answer hover accurately.
-		var lenPos = coreEdit1.indexOf("len =") + 1;
+		var lenPos = byteOf(coreEdit1, "len =") + 1;
 		var lenHover = fast.hover("Core.hx", lenPos);
-		expect(lenHover != null && lenHover.indexOf("Int") >= 0,
+		expect(lenHover != null && lenHover.contains("Int"),
 			"hover on lazily-indexed untouched local in Core.hx failed: " + lenHover);
 
 		// Completion on edited local must include it.
@@ -356,7 +361,7 @@ class LanguageServiceBuildCacheMain {
 			"completion on edited body should include local 'result'");
 
 		// Cross-module references must remain accurate after fast body edit.
-		var doubleDeclPos = coreEdit1.indexOf("doubleIt(") + 2;
+		var doubleDeclPos = byteOf(coreEdit1, "doubleIt(") + 2;
 		var refs = fast.references("Core.hx", doubleDeclPos);
 		expect(refs.length == 2, "references for Core.doubleIt should find declaration + call, got " + refs.length);
 

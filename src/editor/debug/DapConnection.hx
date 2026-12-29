@@ -80,13 +80,14 @@ class DapConnection {
 		var length = -1;
 		while (true) {
 			var header = input.readLine();
-			if (header.length == 0) {
+			if (header.isEmpty()) {
 				if (length >= 0)
 					return input.readString(length);
 				continue;
 			}
-			if (StringTools.startsWith(header.toLowerCase(), "content-length:"))
-				length = Std.parseInt(StringTools.trim(header.substr("content-length:".length))) ?? -1;
+			var lower = header.toLowerCase();
+			if (lower.startsWith("content-length:"))
+				length = Std.parseInt(StringTools.trim(lower.removePrefix("content-length:"))) ?? -1;
 		}
 	}
 

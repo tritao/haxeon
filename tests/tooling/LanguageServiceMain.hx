@@ -1,3 +1,5 @@
+import LspTestSupport.byteOf;
+import LspTestSupport.byteOfLast;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
 import compiler.formatter.FormatConfig.FormatConfigTools;
@@ -11,12 +13,12 @@ class LanguageServiceMain {
 				"class Constants { public static inline final VALUE:Int = 42; } function main():Int return Constants.VALUE;";
 		inlineService.update("InlineNavigation.hx", inlineSource);
 		inlineService.compile("InlineNavigation");
-		var inlinePosition = inlineSource.lastIndexOf("VALUE") + 1,
+		var inlinePosition = byteOfLast(inlineSource, "VALUE") + 1,
 			inlineDefinition = inlineService.definition("InlineNavigation.hx", inlinePosition);
 		if (inlineDefinition == null
 			|| inlineDefinition.path != "InlineNavigation.hx"
-			|| inlineDefinition.span.file.slice(inlineDefinition.span.start, inlineDefinition.span.end).indexOf("VALUE")
-			< 0
+			|| !inlineDefinition.span.file.slice(inlineDefinition.span.start,
+			inlineDefinition.span.end).contains("VALUE")
 			|| inlineService.references("InlineNavigation.hx", inlinePosition).length != 2)
 			throw "constant folding discarded declaration or reference identity";
 
@@ -42,7 +44,7 @@ class LanguageServiceMain {
 		try
 			library.compile("Helper")
 		catch (error:Dynamic)
-			rejectedExecutable = Std.string(error).indexOf("entry point") >= 0;
+			rejectedExecutable = Std.string(error).contains("entry point");
 		if (!rejectedExecutable)
 			throw "executable compilation accepted a library without main";
 
@@ -65,24 +67,24 @@ class LanguageServiceMain {
 				"function main():Int {\n  var text = \"{ literal }\"; // }\n  /* keep { } */\n  if (true) {\n    return 42;\n  }\n}\n";
 		if (formatted != expectedFormat || Formatter.format(formatted, FormatConfigTools.make(2, true)) != formatted)
 			throw "source formatting was not trivia-preserving and idempotent";
-		var returnStart = formatSource.indexOf("return 42"),
-			returnEnd = returnStart + "return 42;   ".length,
+		var returnStart = byteOf(formatSource, "return 42"),
+			returnEnd = returnStart + "return 42;   ".byteLength(),
 			rangeFormatted = Formatter.format(formatSource, FormatConfigTools.make(2, true), returnStart, returnEnd);
-		if (rangeFormatted == null || rangeFormatted.indexOf("\nvar text") < 0
-			|| rangeFormatted.indexOf("\n    return 42;") < 0)
+		if (rangeFormatted == null || !rangeFormatted.contains("\nvar text")
+			|| !rangeFormatted.contains("\n    return 42;"))
 			throw "range formatting changed text outside the selected syntax line";
 		var crlfSource = StringTools.replace(formatSource, "\n", "\r\n"),
 			crlfFormatted = Formatter.format(crlfSource, FormatConfigTools.make(2, true));
-		if (crlfFormatted == null || crlfFormatted.indexOf("\r\n") < 0
-			|| crlfFormatted.indexOf("\n") != crlfFormatted.indexOf("\r\n") + 1)
+		if (crlfFormatted == null || !crlfFormatted.contains("\r\n")
+			|| byteOf(crlfFormatted, "\n") != byteOf(crlfFormatted, "\r\n") + 1)
 			throw "source formatting did not preserve CRLF line endings";
 		if (Formatter.format("function main(:Int {", FormatConfigTools.make(2, true)) != null)
 			throw "source formatting rewrote malformed input";
 		var conditionalFormat =
 			Formatter.format("#if missing\nfunction main():Int return 1;\n#else\nfunction main():Int {\nreturn 2;\n}\n#end\n",
 			FormatConfigTools.make(2, true));
-		if (conditionalFormat == null || conditionalFormat.indexOf("#if missing") != 0
-			|| conditionalFormat.indexOf("\n  return 2;") < 0)
+		if (conditionalFormat == null || !conditionalFormat.startsWith("#if missing")
+			|| !conditionalFormat.contains("\n  return 2;"))
 			throw "source formatting did not preserve conditional compilation";
 		var service = new LanguageService("stdlib");
 		service.update("Main.hx",
@@ -115,9 +117,9 @@ class LanguageServiceMain {
 		if (symbols[0].revision != firstRevision || symbols[0].stale == true)
 			throw "language service did not tag the current semantic snapshot";
 		var source = moduleState(service, "Main").source.text,
-			completion = service.complete("Main.hx", source.length),
+			completion = service.complete("Main.hx", source.byteLength()),
 			hasMain = false,
-			hoverPosition = source.indexOf("main") + 4;
+			hoverPosition = byteOf(source, "main") + 4;
 		for (item in completion)
 			if (item.label == "main")
 				hasMain = true;
@@ -131,11 +133,12 @@ class LanguageServiceMain {
 		var links = linkService.documentLinks("AliasMain.hx");
 		if (links.length != 1
 			|| links[0].targetPath != "tools/Helper.hx"
-			|| aliasSource.substring(links[0].span.start, links[0].span.end) != "tools.Helper")
+			|| aliasSource.slice(aliasSource.utf8Bytes().textIndex(links[0].span.start),
+			aliasSource.utf8Bytes().textIndex(links[0].span.end)) != "tools.Helper")
 			throw "language service did not resolve an aliased import's exact path span";
-		var kindStart = source.indexOf("Kind.One"),
-			kindCompletionPosition = kindStart + "Kind.".length,
-			kindPosition = kindStart + "Kind.One".length,
+		var kindStart = byteOf(source, "Kind.One"),
+			kindCompletionPosition = kindStart + "Kind.".byteLength(),
+			kindPosition = kindStart + "Kind.One".byteLength(),
 			kindCompletion = service.complete("Main.hx", kindCompletionPosition),
 			hasTwo = false;
 		for (item in kindCompletion)
@@ -152,15 +155,15 @@ class LanguageServiceMain {
 		enumService.update("Main.hx", enumSource);
 		enumService.compile("Main");
 		var labels = (items:Array<compiler.service.LanguageService.CompletionItem>) -> [for (item in items) item.label];
-		var statics = labels(enumService.complete("Main.hx", enumSource.indexOf("Unit.base") + "Unit.".length)),
-			values = labels(enumService.complete("Main.hx", enumSource.indexOf("value.count") + "value.".length));
+		var statics = labels(enumService.complete("Main.hx", byteOf(enumSource, "Unit.base") + "Unit.".byteLength())),
+			values = labels(enumService.complete("Main.hx", byteOf(enumSource, "value.count") + "value.".byteLength()));
 		if (statics.indexOf("Single") < 0 || statics.indexOf("base") < 0 || statics.indexOf("ALL") < 0
 			|| statics.indexOf("count") >= 0 || values.indexOf("factor") < 0 || values.indexOf("count") < 0
 			|| values.indexOf("base") >= 0
-			|| [for (label in statics.concat(values)) if (label.indexOf("$") >= 0) label].length > 0)
+			|| [for (label in statics.concat(values)) if (label.contains("$")) label].length > 0)
 			throw 'language service did not complete enum members: statics $statics, values $values';
 		Sys.println("PASS: enum statics, constants and methods complete, and constant getters stay hidden");
-		var classPosition = source.indexOf("Editor.make") + "Editor.".length,
+		var classPosition = byteOf(source, "Editor.make") + "Editor.".byteLength(),
 			classCompletion = service.complete("Main.hx", classPosition),
 			hasMake = false;
 		for (item in classCompletion)
@@ -168,16 +171,16 @@ class LanguageServiceMain {
 				hasMake = true;
 		if (!hasMake)
 			throw "language service static member completion failed";
-		var instancePosition = source.indexOf("editor.active") + "editor.".length,
+		var instancePosition = byteOf(source, "editor.active") + "editor.".byteLength(),
 			instanceCompletion = service.complete("Main.hx", instancePosition),
 			hasActive = false;
 		for (item in instanceCompletion)
 			if (item.label == "active" && item.detail == "active:Int")
 				hasActive = true;
-		var instanceHoverPosition = source.indexOf("editor.active") + "editor.active".length;
+		var instanceHoverPosition = byteOf(source, "editor.active") + "editor.active".byteLength();
 		if (!hasActive || service.hover("Main.hx", instanceHoverPosition) != "var active:Int")
 			throw "language service typed instance completion failed";
-		var stringPosition = source.indexOf("text.length") + "text.".length,
+		var stringPosition = byteOf(source, "text.length") + "text.".byteLength(),
 			stringCompletion = service.complete("Main.hx", stringPosition),
 			hasLength = false;
 		for (item in stringCompletion)
@@ -188,7 +191,7 @@ class LanguageServiceMain {
 				throw 'language service completed String.${item.label} as ${item.detail}';
 		if (!hasLength || service.hover("Main.hx", stringPosition + 3) != "length:Int")
 			throw "language service typed string completion failed";
-		var arrayPosition = source.indexOf("values.push") + "values.".length,
+		var arrayPosition = byteOf(source, "values.push") + "values.".byteLength(),
 			arrayCompletion = service.complete("Main.hx", arrayPosition),
 			hasPush = false,
 			hasPop = false;
@@ -200,7 +203,7 @@ class LanguageServiceMain {
 		}
 		if (!hasPush || !hasPop || service.hover("Main.hx", arrayPosition + 3) != "push(Int):Int")
 			throw "language service typed array completion failed";
-		var mapCompletion = service.complete("Main.hx", source.indexOf("scores.set") + "scores.".length),
+		var mapCompletion = service.complete("Main.hx", byteOf(source, "scores.set") + "scores.".byteLength()),
 			mapDetails:Map<String, String> = [];
 		for (item in mapCompletion)
 			mapDetails.set(item.label, item.detail);
@@ -213,9 +216,9 @@ class LanguageServiceMain {
 		scopeCompletionService.update("ScopeCompletion.hx", scopeCompletionSource);
 		scopeCompletionService.compile("ScopeCompletion");
 		var innerCompletion = scopeCompletionService.complete("ScopeCompletion.hx",
-			scopeCompletionSource.indexOf("value; }") + "value".length),
+			byteOf(scopeCompletionSource, "value; }") + "value".byteLength()),
 			outerCompletion = scopeCompletionService.complete("ScopeCompletion.hx",
-				scopeCompletionSource.lastIndexOf("value;") + "value".length),
+				byteOfLast(scopeCompletionSource, "value;") + "value".byteLength()),
 			innerDetail:Null<String> = null,
 			outerDetail:Null<String> = null;
 		for (item in innerCompletion)
@@ -231,7 +234,7 @@ class LanguageServiceMain {
 				"enum Choice { One; Two(value:Int); } function choose(candidate:Choice, count:Int):Choice return candidate; function main():Int return 0;";
 		expectedService.update("Expected.hx", expectedSource);
 		expectedService.compile("Expected");
-		var expectedPosition = expectedSource.indexOf("return candidate") + "return ".length,
+		var expectedPosition = byteOf(expectedSource, "return candidate") + "return ".byteLength(),
 			expectedCompletion = expectedService.complete("Expected.hx", expectedPosition),
 			candidateIndex = -1,
 			oneIndex = -1,
@@ -252,12 +255,12 @@ class LanguageServiceMain {
 			|| expectedCompletion[twoIndex].insertText != "Two("
 			|| !StringTools.startsWith(Needed.present(expectedCompletion[candidateIndex].sortText, "sortText"), "0_"))
 			throw "expected-type completion ranking or enum insertion failed";
-		var methodPosition = source.lastIndexOf("open") + 2,
+		var methodPosition = byteOfLast(source, "open") + 2,
 			definition = service.definition("Main.hx", methodPosition);
 		if (definition == null
 			|| definition.path != "Main.hx"
-			|| definition.span.start > source.indexOf("open")
-			|| definition.span.end < source.indexOf("open"))
+			|| definition.span.start > byteOf(source, "open")
+			|| definition.span.end < byteOf(source, "open"))
 			throw "language service definition query failed";
 		var references = service.references("Main.hx", methodPosition);
 		if (references.length != 2)
@@ -270,11 +273,11 @@ class LanguageServiceMain {
 				"function first(value:Int):Int { return value; } function second(value:Int):Int { return value; } function main():Int { return first(42); }";
 		localService.update("Locals.hx", localSource);
 		localService.compile("Locals");
-		var localPosition = localSource.indexOf("return value") + "return ".length,
+		var localPosition = byteOf(localSource, "return value") + "return ".byteLength(),
 			localDefinition = localService.definition("Locals.hx", localPosition),
 			localReferences = localService.references("Locals.hx", localPosition),
 			localEdits = localService.rename("Locals.hx", localPosition, "item");
-		var firstValue = localSource.indexOf("value");
+		var firstValue = byteOf(localSource, "value");
 		if (localDefinition == null
 			|| localDefinition.span.start > firstValue
 			|| localDefinition.span.end < firstValue
@@ -286,8 +289,8 @@ class LanguageServiceMain {
 				"function main():Int { var value = 40; if (true) { var value = 2; value = value + 1; } return value + 2; }";
 		shadowService.update("Shadow.hx", shadowSource);
 		shadowService.compile("Shadow");
-		var innerUse = shadowSource.indexOf("value = value + 1") + "value = ".length,
-			outerUse = shadowSource.lastIndexOf("value + 2"),
+		var innerUse = byteOf(shadowSource, "value = value + 1") + "value = ".byteLength(),
+			outerUse = byteOfLast(shadowSource, "value + 2"),
 			innerDefinition = shadowService.definition("Shadow.hx", innerUse),
 			outerDefinition = shadowService.definition("Shadow.hx", outerUse),
 			innerReferences = shadowService.references("Shadow.hx", innerUse),
@@ -307,11 +310,11 @@ class LanguageServiceMain {
 		var importedTokens = importService.semanticTokens("editor/Main.hx");
 		if ([
 			for (token in importedTokens)
-				if (token.span.start == importSource.indexOf("Math.add") + "Math.".length
+				if (token.span.start == byteOf(importSource, "Math.add") + "Math.".byteLength()
 				&& token.type == "function") token
 		].length != 1)
 			throw "semantic tokens did not classify an imported function through the workspace index";
-		var importedPosition = importSource.indexOf("Math.add") + "Math.".length,
+		var importedPosition = byteOf(importSource, "Math.add") + "Math.".byteLength(),
 			importedDefinition = importService.definition("editor/Main.hx", importedPosition),
 			importedReferences = importService.references("editor/Main.hx", importedPosition),
 			importedEdits = importService.rename("editor/Main.hx", importedPosition, "sum");
@@ -328,15 +331,15 @@ class LanguageServiceMain {
 		enumService.update("app/Main.hx", enumSource);
 		enumService.compile("app.Main");
 		var importedEnumCompletion = enumService.complete("app/Main.hx",
-			enumSource.indexOf("Kind.One") + "Kind.".length),
+			byteOf(enumSource, "Kind.One") + "Kind.".byteLength()),
 			hasImportedEnumCase = false;
 		for (item in importedEnumCompletion)
 			if (item.label == "Two")
 				hasImportedEnumCase = true;
 		if (!hasImportedEnumCase)
 			throw "compiler completion context did not expose imported enum cases";
-		var enumLiteralPosition = enumSource.lastIndexOf("Kind.One") + "Kind.".length,
-			enumConstructorPosition = enumSource.lastIndexOf("Kind.Two") + "Kind.".length,
+		var enumLiteralPosition = byteOfLast(enumSource, "Kind.One") + "Kind.".byteLength(),
+			enumConstructorPosition = byteOfLast(enumSource, "Kind.Two") + "Kind.".byteLength(),
 			enumDefinition = enumService.definition("app/Main.hx", enumLiteralPosition),
 			enumReferences = enumService.references("app/Main.hx", enumLiteralPosition),
 			enumRename = enumService.rename("app/Main.hx", enumConstructorPosition, "Pair");
@@ -348,7 +351,7 @@ class LanguageServiceMain {
 			|| enumReferences.length != 3
 			|| enumRename.length != 3)
 			throw "language service enum-case semantic indexing failed";
-		var enumSignature = enumService.signatureHelp("app/Main.hx", enumSource.lastIndexOf("41") + 1);
+		var enumSignature = enumService.signatureHelp("app/Main.hx", byteOfLast(enumSource, "41") + 1);
 		if (enumSignature == null || enumSignature.label != "Two(value:Int)" || enumSignature.activeParameter != 0)
 			throw "language service enum-constructor signature help failed";
 		var signatureService = new LanguageService("stdlib"),
@@ -356,9 +359,9 @@ class LanguageServiceMain {
 				"class Box { public function new(value:Int) {} } function add(left:Int, right:Int):Int return left + right; function main():Int { var box = new Box(1); return add(20, add(1, 2)); }";
 		signatureService.update("Signatures.hx", signatureSource);
 		signatureService.compile("Signatures");
-		var nestedSignature = signatureService.signatureHelp("Signatures.hx", signatureSource.indexOf("2));") + 1),
+		var nestedSignature = signatureService.signatureHelp("Signatures.hx", byteOf(signatureSource, "2));") + 1),
 			constructorSignature = signatureService.signatureHelp("Signatures.hx",
-				signatureSource.indexOf("Box(1)") + "Box(".length);
+				byteOf(signatureSource, "Box(1)") + "Box(".byteLength());
 		if (nestedSignature == null
 			|| nestedSignature.label != "function add(left:Int, right:Int):Int"
 			|| nestedSignature.activeParameter != 1
@@ -370,18 +373,18 @@ class LanguageServiceMain {
 				"typedef ParentAlias = Parent; class Parent { public function new() {} public function value():Int { return 42; } } class Child extends Parent { } function main():Int { var child:Child = new Child(); return child.value(); }";
 		hierarchyService.update("Hierarchy.hx", hierarchySource);
 		hierarchyService.compile("Hierarchy");
-		var inheritedUse = hierarchySource.lastIndexOf("value"),
+		var inheritedUse = byteOfLast(hierarchySource, "value"),
 			inheritedDefinition = hierarchyService.definition("Hierarchy.hx", inheritedUse),
 			inheritedRename = hierarchyService.rename("Hierarchy.hx", inheritedUse, "score"),
-			aliasUse = hierarchySource.indexOf("ParentAlias =") + "ParentAlias = ".length,
+			aliasUse = byteOf(hierarchySource, "ParentAlias =") + "ParentAlias = ".byteLength(),
 			aliasDefinition = hierarchyService.definition("Hierarchy.hx", aliasUse);
 		if (semanticIndex(hierarchyService, "Hierarchy").symbolIdAt(inheritedUse) == null
 			|| semanticIndex(hierarchyService, "Hierarchy").symbolIdAt(aliasUse) == null
 			|| inheritedDefinition == null
-			|| inheritedDefinition.span.start > hierarchySource.indexOf("value")
+			|| inheritedDefinition.span.start > byteOf(hierarchySource, "value")
 			|| inheritedRename.length != 2
 			|| aliasDefinition == null
-			|| aliasDefinition.span.start > hierarchySource.indexOf("class Parent"))
+			|| aliasDefinition.span.start > byteOf(hierarchySource, "class Parent"))
 			throw "language service did not resolve inheritance and alias navigation";
 		// A default method's body is typed in its interface's own terms for the editor: `this` is the interface and its type
 		// parameter is itself, in an interface-only module, also where no class implements the interface, and after an edit.
@@ -401,16 +404,16 @@ class LanguageServiceMain {
 		defaultService.update("app/Main.hx", defaultMain);
 		defaultService.compile("app.Main");
 		function defaultHover(path:String, source:String, needle:String, offset:Int):Null<String>
-			return defaultService.hover(path, source.indexOf(needle) + offset);
+			return defaultService.hover(path, byteOf(source, needle) + offset);
 		// Whether the definition at `needle` + `offset` is the declaration written at `declaration`.
 		function definesAt(path:String, source:String, needle:String, offset:Int, declaration:Int):Bool {
-			var found = defaultService.definition(path, source.indexOf(needle) + offset);
+			var found = defaultService.definition(path, byteOf(source, needle) + offset);
 			return found != null && found.path == path && found.span.start <= declaration
 				&& declaration < found.span.end;
 		}
-		var nextDeclaration = defaultSource.indexOf("next"),
-			firstDeclaration = defaultSource.indexOf("first"),
-			firstCompletion = defaultService.complete("lib/Source.hx", defaultSource.indexOf("first, this") + 5);
+		var nextDeclaration = byteOf(defaultSource, "next"),
+			firstDeclaration = byteOf(defaultSource, "first"),
+			firstCompletion = defaultService.complete("lib/Source.hx", byteOf(defaultSource, "first, this") + 5);
 		if (defaultHover("lib/Source.hx", defaultSource, "first, this", 1) != "first:T"
 			|| !definesAt("lib/Source.hx", defaultSource, "first, this", 1, firstDeclaration)
 			|| defaultHover("lib/Source.hx", defaultSource, "this.next", 6) != "function next():T"
@@ -436,8 +439,8 @@ class LanguageServiceMain {
 				+ "function main():Void new Name(\"a\");";
 		checkedService.update("app/Main.hx", checkedSource);
 		checkedService.compile("app.Main");
-		var loudHover = checkedService.hover("app/Main.hx", checkedSource.indexOf("return loud") + 8),
-			bothHover = checkedService.hover("app/Main.hx", checkedSource.indexOf("return both") + 8);
+		var loudHover = checkedService.hover("app/Main.hx", byteOf(checkedSource, "return loud") + 8),
+			bothHover = checkedService.hover("app/Main.hx", byteOf(checkedSource, "return both") + 8);
 		if (loudHover != "loud:String" || bothHover != "both:Array<T>")
 			throw 'language service did not index the bodies typed for their errors alone: $loudHover, $bothHover';
 		// A type error elsewhere in the interface's module leaves its default typed and indexed.
@@ -449,7 +452,7 @@ class LanguageServiceMain {
 			brokenService.analyze("Broken");
 			throw "a module with a type error analyzed";
 		} catch (_:CompileError) {}
-		if (brokenService.hover("Broken.hx", brokenSource.indexOf("return twice") + 8) != "twice:Int")
+		if (brokenService.hover("Broken.hx", byteOf(brokenSource, "return twice") + 8) != "twice:Int")
 			throw "language service did not index an interface default body beside an error";
 		// A local a lambda captures is the local its function declares, also from a lambda inside a lambda.
 		var captureService = new LanguageService("stdlib"),
@@ -459,14 +462,14 @@ class LanguageServiceMain {
 		captureService.update("Capture.hx", captureSource);
 		captureService.compile("Capture");
 		function captureDefines(needle:String, offset:Int, declaration:Int):Bool {
-			var found = captureService.definition("Capture.hx", captureSource.indexOf(needle) + offset);
+			var found = captureService.definition("Capture.hx", byteOf(captureSource, needle) + offset);
 			return found != null && found.span.start <= declaration && declaration < found.span.end;
 		}
-		var totalDeclaration = captureSource.indexOf("total"),
-			scaleDeclaration = captureSource.indexOf("scale");
-		if (captureService.hover("Capture.hx", captureSource.indexOf("total += ") + 2) != "total:Int"
+		var totalDeclaration = byteOf(captureSource, "total"),
+			scaleDeclaration = byteOf(captureSource, "scale");
+		if (captureService.hover("Capture.hx", byteOf(captureSource, "total += ") + 2) != "total:Int"
 			|| !captureDefines("total += ", 2, totalDeclaration)
-			|| captureService.hover("Capture.hx", captureSource.indexOf("total * scale") + 2) != "total:Int"
+			|| captureService.hover("Capture.hx", byteOf(captureSource, "total * scale") + 2) != "total:Int"
 			|| !captureDefines("total * scale", 2, totalDeclaration)
 			|| !captureDefines("scale; return", 2, scaleDeclaration))
 			throw "language service did not resolve a local a lambda captured";
@@ -487,19 +490,19 @@ class LanguageServiceMain {
 		implementationService.update("impl/Main.hx", implementationMain);
 		implementationService.compile("impl.Main");
 		var interfaceImplementations = implementationService.implementations("api/Plugin.hx",
-			contractSource.indexOf("Plugin") + 2),
+			byteOf(contractSource, "Plugin") + 2),
 			methodImplementations = implementationService.implementations("api/Plugin.hx",
-				contractSource.indexOf("run") + 1),
-			baseImplementations = implementationService.implementations("base/Base.hx", baseSource.indexOf("Base") + 1),
+				byteOf(contractSource, "run") + 1),
+			baseImplementations = implementationService.implementations("base/Base.hx", byteOf(baseSource, "Base") + 1),
 			baseMethodImplementations = implementationService.implementations("base/Base.hx",
-				baseSource.indexOf("run") + 1),
+				byteOf(baseSource, "run") + 1),
 			leafImplementations = implementationService.implementations("impl/Direct.hx",
-				directSource.indexOf("run") + 1);
+				byteOf(directSource, "run") + 1);
 		var implementationCancellation = new CancellationToken(),
 			implementationCancelled = false;
 		implementationCancellation.cancel();
 		try
-			implementationService.implementations("api/Plugin.hx", contractSource.indexOf("Plugin") + 2,
+			implementationService.implementations("api/Plugin.hx", byteOf(contractSource, "Plugin") + 2,
 				implementationCancellation)
 		catch (_:compiler.core.CancellationError)
 			implementationCancelled = true;
@@ -529,11 +532,11 @@ class LanguageServiceMain {
 		hierarchyTypeService.update("app/TypeHierarchy.hx", typeHierarchyMain);
 		hierarchyTypeService.compile("app.TypeHierarchy");
 		var preparedRoot = hierarchyTypeService.prepareTypeHierarchy("types/Root.hx",
-			rootTypeSource.indexOf("Root") + 1),
+			byteOf(rootTypeSource, "Root") + 1),
 			preparedBranch = hierarchyTypeService.prepareTypeHierarchy("types/Branch.hx",
-				branchTypeSource.indexOf("Branch") + 1),
+				byteOf(branchTypeSource, "Branch") + 1),
 			preparedNamed = hierarchyTypeService.prepareTypeHierarchy("types/Named.hx",
-				namedTypeSource.indexOf("Named") + 1);
+				byteOf(namedTypeSource, "Named") + 1);
 		if (preparedRoot == null || preparedBranch == null || preparedNamed == null)
 			throw "language service did not prepare type hierarchy items";
 		var rootSubtypes = hierarchyTypeService.typeSubtypes(preparedRoot.identity, preparedRoot.revision),
@@ -557,25 +560,25 @@ class LanguageServiceMain {
 		typeService.compile("usecase.Main");
 		var importedTypes = typeService.semanticTokens("usecase/Main.hx");
 		for (position in [
-			typeSource.indexOf("extends Entity") + "extends ".length,
-			typeSource.indexOf("entity:Entity") + "entity:".length,
-			typeSource.indexOf(":Entity return") + 1
+			byteOf(typeSource, "extends Entity") + "extends ".byteLength(),
+			byteOf(typeSource, "entity:Entity") + "entity:".byteLength(),
+			byteOf(typeSource, ":Entity return") + 1
 		])
 			if ([
 				for (token in importedTypes)
 					if (token.span.start == position && token.type == "class") token
 			].length != 1)
 				throw "semantic tokens did not classify an imported class reference";
-		var typePosition = typeSource.indexOf(":Entity return") + 1,
+		var typePosition = byteOf(typeSource, ":Entity return") + 1,
 			typeDefinition = typeService.definition("usecase/Main.hx", typePosition),
 			explicitTypeDefinition = typeService.typeDefinition("usecase/Main.hx", typePosition),
 			valueTypeDefinition = typeService.typeDefinition("usecase/Main.hx",
-				typeSource.indexOf("return value") + "return ".length),
+				byteOf(typeSource, "return value") + "return ".byteLength()),
 			fieldTypeDefinition = typeService.typeDefinition("usecase/Main.hx",
-				typeSource.indexOf("return entity") + "return ".length),
+				byteOf(typeSource, "return entity") + "return ".byteLength()),
 			methodTypeDefinition = typeService.typeDefinition("usecase/Main.hx",
-				typeSource.indexOf("get():Entity") + 1),
-			primitiveTypeDefinition = typeService.typeDefinition("usecase/Main.hx", typeSource.lastIndexOf("0")),
+				byteOf(typeSource, "get():Entity") + 1),
+			primitiveTypeDefinition = typeService.typeDefinition("usecase/Main.hx", byteOfLast(typeSource, "0")),
 			typeReferences = typeService.references("usecase/Main.hx", typePosition),
 			typeRename = typeService.rename("usecase/Main.hx", typePosition, "Record");
 		if (semanticIndex(typeService, "usecase.Main").symbolIdAt(typePosition) == null
@@ -598,7 +601,7 @@ class LanguageServiceMain {
 				"class Item { public function new() {} public function value():Int return 1; public function score():Int return value(); } function main():Int return new Item().value();";
 		collisionService.update("Collision.hx", collisionSource);
 		collisionService.compile("Collision");
-		var collisionPosition = collisionSource.lastIndexOf("value") + 2;
+		var collisionPosition = byteOfLast(collisionSource, "value") + 2;
 		if (collisionService.rename("Collision.hx", collisionPosition, "score").length != 0
 			|| collisionService.rename("Collision.hx", collisionPosition, "not-valid").length != 0)
 			throw "language service allowed an unsafe rename";
@@ -607,7 +610,7 @@ class LanguageServiceMain {
 				"class Parent { public function new() {} public function value():Int return 1; public function score():Int return 2; } class Child extends Parent {} function main():Int return new Child().value();";
 		inheritedCollisionService.update("InheritedCollision.hx", inheritedCollisionSource);
 		inheritedCollisionService.compile("InheritedCollision");
-		if (inheritedCollisionService.rename("InheritedCollision.hx", inheritedCollisionSource.lastIndexOf("value") + 1,
+		if (inheritedCollisionService.rename("InheritedCollision.hx", byteOfLast(inheritedCollisionSource, "value") + 1,
 			"score").length != 0)
 			throw "language service allowed an inherited-member rename collision";
 		var scopedRenameService = new LanguageService("stdlib"),
@@ -615,7 +618,7 @@ class LanguageServiceMain {
 				"function first(value:Int):Int return value; function second(item:Int):Int return item; function main():Int return first(42) + second(1);";
 		scopedRenameService.update("ScopedRename.hx", scopedRenameSource);
 		scopedRenameService.compile("ScopedRename");
-		var scopedRenamePosition = scopedRenameSource.indexOf("return value") + "return ".length;
+		var scopedRenamePosition = byteOf(scopedRenameSource, "return value") + "return ".byteLength();
 		if (scopedRenameService.rename("ScopedRename.hx", scopedRenamePosition, "item").length != 2)
 			throw "language service treated another function's local as a rename collision";
 		var globalCollisionService = new LanguageService("stdlib");
@@ -624,7 +627,7 @@ class LanguageServiceMain {
 		var globalCollisionSource = "package app; import lib.Math; function main():Int return Math.add(20, 22);";
 		globalCollisionService.update("app/Collision.hx", globalCollisionSource);
 		globalCollisionService.compile("app.Collision");
-		if (globalCollisionService.rename("app/Collision.hx", globalCollisionSource.indexOf("add") + 1, "sum").length
+		if (globalCollisionService.rename("app/Collision.hx", byteOf(globalCollisionSource, "add") + 1, "sum").length
 			!= 0)
 			throw "language service allowed a cross-module global rename collision";
 		if (enumService.rename("app/Main.hx", enumConstructorPosition, "One").length != 0)
@@ -641,7 +644,7 @@ class LanguageServiceMain {
 			"package incapp; import inc.Values; function helper():Int return Values.value() + 1; function main():Int return helper();");
 		var bodyAnalysis = incrementalService.compile("incapp.Main"),
 			secondMainIndex = semanticIndex(incrementalService, "incapp.Main"),
-			helperUse = moduleState(incrementalService, "incapp.Main").source.text.lastIndexOf("helper");
+			helperUse = byteOfLast(moduleState(incrementalService, "incapp.Main").source.text, "helper");
 		if (valuesIndex != semanticIndex(incrementalService, "inc.Values")
 			|| firstMainIndex == secondMainIndex
 			|| secondMainIndex.revision != moduleState(incrementalService, "incapp.Main").revision
@@ -672,6 +675,28 @@ class LanguageServiceMain {
 		if (!scopeService.lastAnalysisBodyOnly || scopeAnalysis.retyped.length != 2
 			|| scopeService.diagnostics("scope/Main.hx").length != 0)
 			throw 'a body typed alone resolved its names differently: ${scopeService.diagnostics("scope/Main.hx")}';
+		// Folds and format edits after multi-byte text are byte spans of the source, on code point boundaries.
+		var unicodeService = new LanguageService("stdlib"),
+			unicodeSource = "// é 😀\nfunction main():Void {\n/* ü\n😀 */\nvar face=\"😀é\";\n}\n";
+		unicodeService.update("Unicode.hx", unicodeSource);
+		var commentText = "/* ü\n😀 */", commentFolded = false;
+		for (fold in unicodeService.foldingRanges("Unicode.hx"))
+			if (fold.kind == "comment"
+				&& fold.span.start == LspTestSupport.byteOf(unicodeSource, commentText)
+				&& fold.span.end == fold.span.start + commentText.byteLength())
+				commentFolded = true;
+		if (!commentFolded)
+			throw "a comment after multi-byte text folded at the wrong bytes";
+		var unicodeEdits = unicodeService.format("Unicode.hx", 0, unicodeSource.byteLength(),
+			FormatConfigTools.make(2, true));
+		if (unicodeEdits.length != 1)
+			throw "multi-byte source was not formatted";
+		var unicodeBytes = Needed.present(unicodeService.compiler.modules.get("Unicode"), "Unicode").source.bytes,
+			editSpan = unicodeEdits[0].span,
+			applied = unicodeBytes.sub(0, editSpan.start).toString() + unicodeEdits[0].replacement
+				+ unicodeBytes.sub(editSpan.end, unicodeBytes.length - editSpan.end).toString();
+		if (applied != Formatter.format(unicodeSource, FormatConfigTools.make(2, true)))
+			throw "the format edit of multi-byte source does not give the formatted text";
 		var structuralService = new LanguageService("stdlib");
 		structuralService.update("shape/Choice.hx", "package shape; enum Choice { One; }");
 		var structuralSource =
@@ -682,7 +707,7 @@ class LanguageServiceMain {
 		structuralService.update("shape/Choice.hx", "package shape; enum Choice { One; Two; }");
 		var structuralAnalysis = structuralService.compile("shapeapp.Main"),
 			updatedConsumerIndex = semanticIndex(structuralService, "shapeapp.Main"),
-			choiceUse = structuralSource.lastIndexOf("Choice.One") + "Choice.".length;
+			choiceUse = byteOfLast(structuralSource, "Choice.One") + "Choice.".byteLength();
 		if (structuralAnalysis.retyped.indexOf("main") >= 0
 			|| structuralAnalysis.retyped.indexOf("shapeapp.Main.helper") < 0
 			|| originalConsumerIndex == updatedConsumerIndex
@@ -696,9 +721,9 @@ class LanguageServiceMain {
 		var largeText = largeSource.toString();
 		largeService.update("Large.hx", largeText);
 		largeService.compile("Large");
-		var largeCompletionResult = largeService.completeResult("Large.hx", largeText.length),
+		var largeCompletionResult = largeService.completeResult("Large.hx", largeText.byteLength()),
 			firstLargeCompletion = largeCompletionResult.items,
-			secondLargeCompletion = largeService.complete("Large.hx", largeText.length);
+			secondLargeCompletion = largeService.complete("Large.hx", largeText.byteLength());
 		if (!largeCompletionResult.isIncomplete
 			|| firstLargeCompletion.length != 200
 			|| secondLargeCompletion.length != firstLargeCompletion.length)
@@ -713,7 +738,7 @@ class LanguageServiceMain {
 		cancelled.cancel();
 		var completionCancelled = false, referencesCancelled = false;
 		try
-			largeService.complete("Large.hx", largeText.length, cancelled)
+			largeService.complete("Large.hx", largeText.byteLength(), cancelled)
 		catch (_:compiler.core.CancellationError)
 			completionCancelled = true;
 		try
@@ -862,7 +887,7 @@ class LanguageServiceMain {
 			expressionService.analyze("Expression")
 		catch (_:CompileError) {}
 		var expressionSymbols = expressionService.documentSymbols("Expression.hx"),
-			expressionCompletion = expressionService.complete("Expression.hx", expressionSource.length),
+			expressionCompletion = expressionService.complete("Expression.hx", expressionSource.byteLength()),
 			completionNames = [for (item in expressionCompletion) item.label];
 		if (expressionSymbols.length != 1 || expressionSymbols[0].name != "pending")
 			throw "incomplete expression discarded its enclosing declaration";
@@ -875,7 +900,7 @@ class LanguageServiceMain {
 		try
 			brokenLocalService.analyze("BrokenLocal")
 		catch (_:CompileError) {}
-		var localPrefix = brokenLocalSource.indexOf("sl >") + 2,
+		var localPrefix = byteOf(brokenLocalSource, "sl >") + 2,
 			brokenLocalCompletion = brokenLocalService.complete("BrokenLocal.hx", localPrefix),
 			foundSlash = false;
 		for (item in brokenLocalCompletion)
@@ -952,15 +977,16 @@ class LanguageServiceMain {
 		var typedDiagnostics = typedService.diagnostics("Typed.hx");
 		if (typedDiagnostics.length != 2 || typedDiagnostics[0].code != "E1002" || typedDiagnostics[1].code != "E1002")
 			throw 'both failed functions were not reported: ${[for (diagnostic in typedDiagnostics) diagnostic.format()]}';
-		var foundHover = typedService.hover("Typed.hx", typedSource.indexOf("found =") + 2);
+		var foundHover = typedService.hover("Typed.hx", byteOf(typedSource, "found =") + 2);
 		if (foundHover != "found:Array<String>")
 			throw 'a local of a function that typed did not have its typed type beside a type error: $foundHover';
-		var memberPosition = typedSource.indexOf("found.length") + "found.".length,
+		var memberPosition = byteOf(typedSource, "found.length") + "found.".byteLength(),
 			members = [for (item in typedService.complete("Typed.hx", memberPosition + 2)) item.label];
 		if (members.indexOf("length") < 0)
 			throw 'member completion on a typed local beside a type error missed its members: $members';
 		var failedLocals = [
-			for (item in typedService.complete("Typed.hx", typedSource.indexOf("return count") + "return co".length))
+			for (item in typedService.complete("Typed.hx",
+				byteOf(typedSource, "return count") + "return co".byteLength()))
 				item.label
 		];
 		if (failedLocals.indexOf("count") < 0)
@@ -1007,11 +1033,11 @@ class LanguageServiceMain {
 		headerService.update("app/Shell.hx", headerShellSource);
 		headerService.analyze("app.Shell");
 		var inheritedDefinition = headerService.definition("app/Shell.hx",
-			headerShellSource.lastIndexOf("context") + 1);
+			byteOfLast(headerShellSource, "context") + 1);
 		if (inheritedDefinition == null
 			|| inheritedDefinition.path != "host/Application.hx"
-			|| inheritedDefinition.span.file.slice(inheritedDefinition.span.start,
-			inheritedDefinition.span.end).indexOf("context") < 0)
+			|| !inheritedDefinition.span.file.slice(inheritedDefinition.span.start,
+			inheritedDefinition.span.end).contains("context"))
 			throw "definition through an interface extending a same-package sibling did not reach the sibling";
 		inferredDeclarationTypes();
 		wireAndRpcDeclarations();
@@ -1065,18 +1091,18 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		]) {
 			// A call may name its type arguments before its parenthesis (`MessagePack.decode<Int>(bytes)`).
 			var prefix = call.receiver + ".",
-				member = source.indexOf(prefix + call.name) + prefix.length,
+				member = byteOf(source, prefix + call.name) + prefix.byteLength(),
 				hover = service.hover(path, member + 1),
 				documentation = service.hoverDocumentation(path, member + 1),
 				definition = service.definition(path, member + 1),
-				signature = service.signatureHelp(path, source.indexOf("(", member) + 1);
-			if (hover == null || hover.indexOf(call.parameter) < 0 || documentation == null
-				|| documentation.markdown.indexOf("Haxeon generates") < 0)
+				signature = service.signatureHelp(path, byteOf(source, "(", member) + 1);
+			if (hover == null || !hover.contains(call.parameter) || documentation == null
+				|| !documentation.markdown.contains("Haxeon generates"))
 				throw '${call.name}: hover omitted the declaration signature or documentation ($hover)';
 			if (definition == null || !StringTools.endsWith(definition.path, "/" + call.module + ".hx")
-				|| definition.span.file.slice(definition.span.start, definition.span.end).indexOf(call.name) < 0)
+				|| !definition.span.file.slice(definition.span.start, definition.span.end).contains(call.name))
 				throw '${call.name}: definition did not reach the stdlib declaration';
-			if (signature == null || signature.label.indexOf(call.parameter) < 0)
+			if (signature == null || !signature.label.contains(call.parameter))
 				throw '${call.name}: signature help omitted the declared parameter';
 			var found = false;
 			for (item in service.complete(path, member))
@@ -1108,16 +1134,16 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 			if (details.get("count") != "count:Array<Int>" || details.get("scale") != "scale():Float"
 				|| details.get("label") != "label:String" || details.get("shout") != "shout():String")
 				throw '$label: document symbols show ${[for (_ => detail in details) detail].join(", ")}';
-			var hovered = service.hover("Lib.hx", lib.indexOf("scale") + 1);
-			if (hovered == null || hovered.indexOf("x:Float") < 0 || hovered.indexOf("Float") < 0)
+			var hovered = service.hover("Lib.hx", byteOf(lib, "scale") + 1);
+			if (hovered == null || !hovered.contains("x:Float") || !hovered.contains("Float"))
 				throw '$label: hover on an unannotated function shows $hovered';
 			var statics:Map<String, String> = [
-				for (item in service.complete("Lib.hx", lib.indexOf("Lib.scale") + 4)) item.label => item.detail
+				for (item in service.complete("Lib.hx", byteOf(lib, "Lib.scale") + 4)) item.label => item.detail
 			];
 			if (statics.get("scale") != "scale(Float):Float" || statics.get("count") != "count:Array<Int>")
 				throw '$label: completion of Lib shows ${[for (_ => detail in statics) detail].join(", ")}';
 			var members:Map<String, String> = [
-				for (item in service.complete("Main.hx", main.indexOf("lib.shout") + 4)) item.label => item.detail
+				for (item in service.complete("Main.hx", byteOf(main, "lib.shout") + 4)) item.label => item.detail
 			];
 			if (members.get("shout") != "shout():String" || members.get("label") != "label:String")
 				throw '$label: completion of a Lib instance shows ${[for (_ => detail in members) detail].join(", ")}';
@@ -1155,7 +1181,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 			// The tokens index the bodies the analysis left out.
 			if (service.semanticTokens("Main.hx").length == 0)
 				throw "a module has no semantic tokens";
-			var found = service.definition("Main.hx", text.indexOf("shape:Shape") + "shape:".length);
+			var found = service.definition("Main.hx", byteOf(text, "shape:Shape") + "shape:".byteLength());
 			return found == null ? null : found.span.file.path;
 		}
 		for (edit in 0...3) {
@@ -1174,7 +1200,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 			service.analyze("Main")
 		catch (_:CompileError) {}
 		service.semanticTokens("Main.hx");
-		var removed = service.definition("Main.hx", text.indexOf("shape:Shape") + "shape:".length);
+		var removed = service.definition("Main.hx", byteOf(text, "shape:Shape") + "shape:".byteLength());
 		if (removed != null && removed.span.file.path == "Shape.hx")
 			throw "a removed module still declares a type";
 	}
@@ -1344,7 +1370,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		if (false)
 			throw "a language server's first analysis typed every imported body";
 		// A query that reads the whole program types what was left first.
-		var position = deep.indexOf("twice") + 1,
+		var position = byteOf(deep, "twice") + 1,
 			queried = analyzed(service(sources), "Main"),
 			references = queried.references("Deep.hx", position);
 		if (references.length != 2)
@@ -1416,7 +1442,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 				fresh.update(name + ".hx", text);
 			analyzed(fresh);
 			// The unknown name is in a module the step did not edit.
-			if (index == 1 && errors(fresh, "User").indexOf("Shape") < 0)
+			if (index == 1 && !errors(fresh, "User").contains("Shape"))
 				throw 'kept declarations: User has no error for the type it lost: [${errors(fresh, "User")}]';
 			for (name in ["Main", "User", "Shapes", "Holder", "Other"]) {
 				var expected = errors(fresh, name), actual = errors(service, name);

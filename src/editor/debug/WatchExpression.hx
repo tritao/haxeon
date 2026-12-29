@@ -36,19 +36,26 @@ class WatchParser {
 	];
 
 	final text:String;
+
+	/** The text's bytes: every token but a name or a string is ASCII, so the parser reads byte by byte. */
+	final bytes:std.text.Utf8Bytes;
+
+	/** The byte the parser is at. */
 	var pos = 0;
 
 	/** The expression `text` is; throws a message when it is none. */
 	public static function parse(text:String):WatchExpression {
 		var parser = new WatchParser(text), result = parser.expression();
 		parser.space();
-		if (parser.pos < text.length)
+		if (parser.pos < parser.bytes.length)
 			parser.unexpected();
 		return result;
 	}
 
-	function new(text:String)
+	function new(text:String) {
 		this.text = text;
+		bytes = text.utf8Bytes();
+	}
 
 	function expression():WatchExpression {
 		var condition = binary(0);
@@ -77,10 +84,10 @@ class WatchParser {
 		for (op in operators) {
 			if (!at(op))
 				continue;
-			var next = char(pos + op.length);
-			if (op.length == 1 && (next == char(pos)) && "|&<>".indexOf(op) >= 0)
+			var next = char(pos + op.byteLength());
+			if (op.byteLength() == 1 && (next == char(pos)) && "|&<>".contains(op))
 				continue;
-			pos += op.length;
+			pos += op.byteLength();
 			return op;
 		}
 		return null;
@@ -173,9 +180,9 @@ class WatchParser {
 					pos++;
 			}
 			if (float)
-				return EFloat(Std.parseFloat(text.substring(start, pos)));
+				return EFloat(Std.parseFloat(between(start, pos)));
 		}
-		var literal = text.substring(start, pos), value = Std.parseInt(literal);
+		var literal = between(start, pos), value = Std.parseInt(literal);
 		if (value == null)
 			throw new haxe.Exception('Invalid number $literal');
 		return EInt(value);
@@ -184,11 +191,16 @@ class WatchParser {
 	function string(quote:Int):String {
 		var result = new StringBuf();
 		pos++;
-		while (pos < text.length) {
+		// Where the run of bytes taken as they are starts.
+		var run = pos;
+		while (pos < bytes.length) {
 			var code = char(pos++);
-			if (code == quote)
+			if (code == quote) {
+				result.add(between(run, pos - 1));
 				return result.toString();
+			}
 			if (code == "\\".code) {
+				result.add(between(run, pos - 1));
 				code = char(pos++);
 				switch code {
 					case "n".code: code = "\n".code;
@@ -198,8 +210,9 @@ class WatchParser {
 					case "\\".code, "\"".code, "'".code:
 					case _: throw new haxe.Exception("Invalid escape in a string");
 				}
+				result.addChar(code);
+				run = pos;
 			}
-			result.addChar(code);
 		}
 		throw new haxe.Exception("Unterminated string");
 	}
@@ -211,7 +224,7 @@ class WatchParser {
 			pos++;
 		if (start == pos)
 			unexpected();
-		return text.substring(start, pos);
+		return between(start, pos);
 	}
 
 	function expect(token:String):Void
@@ -223,24 +236,36 @@ class WatchParser {
 		space();
 		if (!at(token))
 			return false;
-		pos += token.length;
+		pos += token.byteLength();
 		return true;
 	}
 
-	inline function at(token:String):Bool
-		return text.substr(pos, token.length) == token;
+	function at(token:String):Bool {
+		var expected = token.utf8Bytes();
+		for (index in 0...expected.length)
+			if (char(pos + index) != expected.get(index))
+				return false;
+		return true;
+	}
+
+	/** The text from byte `from` up to byte `to`. */
+	function between(from:Int, to:Int):String
+		return text.slice(bytes.textIndex(from), bytes.textIndex(to));
 
 	function space():Void
-		while (pos < text.length && char(pos) <= " ".code)
+		while (pos < bytes.length && char(pos) <= " ".code)
 			pos++;
 
-	/** The code unit at `index`, or 0 past the end. */
+	/** The byte at `index`, or 0 past the end. */
 	function char(index:Int):Int
-		return index < text.length ? StringTools.fastCodeAt(text, index) : 0;
+		return index < bytes.length ? bytes.get(index) : 0;
 
-	function unexpected():Void
-		throw new haxe.Exception(pos < text.length
-			? 'Unexpected "${text.charAt(pos)}" in "$text"' : 'Unexpected end of "$text"');
+	function unexpected():Void {
+		if (pos >= bytes.length)
+			throw new haxe.Exception('Unexpected end of "$text"');
+		var at = bytes.textIndex(pos);
+		throw new haxe.Exception('Unexpected "${text.slice(at, text.indexAfter(at))}" in "$text"');
+	}
 
 	static function isDigit(code:Int):Bool
 		return code >= "0".code && code <= "9".code;
