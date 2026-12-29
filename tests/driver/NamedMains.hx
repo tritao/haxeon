@@ -116,7 +116,7 @@ class NamedMains {
 	 */
 	public static function keeping(names:Array<String>):Void->Void {
 		var environment = Sys.environment(),
-			values:Array<Null<String>> = [for (name in names) environment.get(name)];
+			values:Array<Null<String>> = [for (name in names) valueOf(environment, name)];
 		return () -> for (index => name in names) {
 			var value = values[index];
 			if (value == null)
@@ -124,6 +124,17 @@ class NamedMains {
 			else
 				Sys.putEnv(name, value);
 		};
+	}
+
+	/** The value of `name` in `environment`. Windows ignores the case of names, and calls `PATH` `Path`. */
+	static function valueOf(environment:Map<String, String>, name:String):Null<String> {
+		if (Sys.systemName() != "Windows")
+			return environment.get(name);
+		var wanted = name.toUpperCase();
+		for (key => value in environment)
+			if (key.toUpperCase() == wanted)
+				return value;
+		return null;
 	}
 
 	static function removeVariable(name:String):Void {

@@ -91,7 +91,8 @@ class NominalInterfacePatchMain {
 			hl.Gc.major();
 			LoadedModule.retryRetirements();
 		}
-		if (LoadedModule.retryRetirements() != 0) throw "Interface identity retained a retired module";
+		if (LoadedModule.retryRetirements() != 0)
+			throw "Interface identity retained a retired module: " + LoadedModule.describeBlockedRetirements();
 		Sys.println("PASS: interface identity survives patches, appended implementations and reloads");
 	}
 }
