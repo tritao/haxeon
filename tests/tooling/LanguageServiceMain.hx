@@ -733,6 +733,23 @@ class LanguageServiceMain {
 		configuredService.analyze("Configured");
 		if (defaultIndex == semanticIndex(configuredService, "Configured"))
 			throw "semantic index was reused across build configurations";
+		// A module removed while another configuration is active leaves no name resolution behind in the one that waits.
+		var removalService = new LanguageService("stdlib");
+		removalService.configure("removal-a", "removal-scope-a", []);
+		removalService.update("first/Twin.hx", "package first; class Twin { public function new() {} }");
+		removalService.update("second/Twin.hx", "package second; class Twin { public function new() {} }");
+		removalService.update("Uses.hx",
+			"import first.Twin; import second.Twin as Other; function main():Void { new Twin(); new Other(); }");
+		removalService.analyze("Uses");
+		var waiting = removalService.compiler;
+		if (waiting.semanticWorkspace.resolveTypeSymbolId("Twin") != null)
+			throw "two classes of one name should be ambiguous";
+		removalService.configure("removal-b", "removal-scope-b", []);
+		if (!removalService.remove("second/Twin.hx") || waiting == removalService.compiler)
+			throw "removal under another configuration did not run";
+		removalService.configure("removal-a", "removal-scope-a", []);
+		if (removalService.compiler != waiting || waiting.semanticWorkspace.resolveTypeSymbolId("Twin") == null)
+			throw "a module removed under another configuration stayed in name resolution";
 		var defineService = new LanguageService("stdlib");
 		defineService.update("Stable.hx", "function stable():Int return 1;");
 		defineService.update("Conditional.hx",

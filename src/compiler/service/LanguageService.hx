@@ -294,6 +294,7 @@ class LanguageService {
 		configurationOrder.remove(key);
 		configurationScopes.remove(key);
 		analysisOutcomes.remove(key);
+		deferredFrom.remove(key);
 		var dropped = configurationCompilers.get(key);
 		configurationCompilers.remove(key);
 		if (dropped != null && dropped != compiler) {
@@ -331,15 +332,14 @@ class LanguageService {
 		or null when it has not been analysed since inputs last changed.
 	 **/
 	public function cachedAnalysisOutcome(entryModule:String):Null<AnalysisOutcome> {
-		var key = activeConfiguration ?? "default",
-			entry = analysisOutcomes.get(key);
+		var entry = analysisOutcomes.get(configurationName());
 		if (entry == null || entry.revision != compiler.state.queries.inputRevision)
 			return null;
 		return entry.outcomes.get(entryModule);
 	}
 
 	function recordAnalysisOutcome(entryModule:String, outcome:AnalysisOutcome):Void {
-		var key = activeConfiguration ?? "default",
+		var key = configurationName(),
 			revision = compiler.state.queries.inputRevision,
 			entry = analysisOutcomes.get(key);
 		if (entry == null || entry.revision != revision) {
@@ -348,6 +348,10 @@ class LanguageService {
 		}
 		entry.outcomes.set(entryModule, outcome);
 	}
+
+	/** What the per-configuration editor state is kept under: the active configuration, or the one before any is selected. */
+	inline function configurationName():String
+		return activeConfiguration ?? "default";
 
 	/**
 	 * The source text currently loaded in the service for `physicalPath`, or null if not loaded.
@@ -561,16 +565,26 @@ class LanguageService {
 		editorSourcesMutex.release();
 		for (candidate in configurationCompilers)
 			if (candidate != compiler)
-				candidate.remove(path);
-		var removed = compiler.remove(path);
-		if (removed) {
-			compiler.semanticWorkspace.invalidateResolutionCache();
+				removeFrom(candidate, path, name);
+		var removed = removeFrom(compiler, path, name);
+		return removed || known != null;
+	}
+
+	/**
+	 * Removes the module `name` at `path` from `target`, with what was read from it: `target`'s name resolution, and, for the
+	 * active compiler, the editor's own indexes of it (a module's indexes are keyed by name and revision alone).
+	 */
+	function removeFrom(target:Compiler, path:String, name:String):Bool {
+		if (!target.remove(path))
+			return false;
+		target.semanticWorkspace.invalidateResolutionCache();
+		if (target == compiler) {
 			workspaceIndex.remove(name);
 			documentationIndex.remove(name);
 			structuralIndex.remove(name);
 			invalidateWorkspaceIndex();
 		}
-		return removed || known != null;
+		return true;
 	}
 
 	/**
@@ -712,14 +726,8 @@ class LanguageService {
 					continue;
 				if (existing.source.path == entry.path
 					&& existing.source.physicalPath == (entry.physicalPath ?? entry.path)
-					&& target.remove(entry.path)) {
-					if (target == compiler) {
-						workspaceIndex.remove(moduleName);
-						documentationIndex.remove(moduleName);
-						structuralIndex.remove(moduleName);
-					}
+					&& removeFrom(target, entry.path, moduleName))
 					changed++;
-				}
 			}
 		return changed;
 	}
@@ -817,15 +825,13 @@ class LanguageService {
 				defersBodies: analysisOnly && defersImportedBodies,
 				auditsNoGc: true
 			});
-			lastAnalysisBodyOnly = previousSemantic != null && compiler.state.semanticProgram == previousSemantic;
+			lastAnalysisBodyOnly = keptSemanticProgram(previousSemantic);
 			// The closure typed whole with it (the workspace's own modules, not package code) has its diagnostics too: a
 			// dependent queued for diagnostics after an edit is usually in it, and analysing each again cost 2-3 s apiece.
 			for (name in result.moduleNames) {
 				var state = compiler.modules.get(name);
 				if (state != null)
-					state.inFailedProgram = false;
-				if (state != null && state.deferredBodies != null)
-					deferredFrom.set(activeConfiguration ?? "default", {entry: entryModule, roots: roots ?? []});
+					noteTyped(state, false, entryModule, roots);
 			}
 			if (roots == null || roots.length == 0) {
 				recordAnalysisOutcome(entryModule, Succeeded);
@@ -867,14 +873,12 @@ class LanguageService {
 				recordAnalysisOutcome(entryModule, Failed(error.diagnostic.format()));
 			if (error is KeptFailure) {
 				// The program was typed whole all the same: each module of it has its errors, and none needs its syntax recovered.
-				lastAnalysisBodyOnly = previousSemantic != null && compiler.state.semanticProgram == previousSemantic;
+				lastAnalysisBodyOnly = keptSemanticProgram(previousSemantic);
 				for (name in (cast error:KeptFailure).moduleNames) {
 					var state = compiler.modules.get(name);
 					if (state == null)
 						continue;
-					state.inFailedProgram = true;
-					if (state.deferredBodies != null)
-						deferredFrom.set(activeConfiguration ?? "default", {entry: entryModule, roots: roots ?? []});
+					noteTyped(state, true, entryModule, roots);
 					if (!state.packageCode && state.deferredBodies == null && (roots == null || roots.length == 0))
 						recordAnalysisOutcome(name, Failed(error.diagnostic.format()));
 				}
@@ -893,6 +897,47 @@ class LanguageService {
 				recordAnalysisOutcome(entryModule, Failed(message));
 			throw error;
 		}
+	}
+
+	/** Whether the last analysis left the semantic program as it was: it typed bodies alone, or nothing. */
+	inline function keptSemanticProgram(previous:Null<compiler.semantic.SemanticProgram>):Bool
+		return previous != null && compiler.state.semanticProgram == previous;
+
+	/** What an analysis of `entry` with `roots` leaves on a module it typed: whether it failed, and whether bodies are left. */
+	function noteTyped(state:ModuleState, failed:Bool, entry:String, roots:Null<Array<String>>):Void {
+		state.inFailedProgram = failed;
+		if (state.deferredBodies != null)
+			deferredFrom.set(configurationName(), {entry: entry, roots: roots ?? []});
+	}
+
+	/**
+	 * An analysis a query asks for, of the active configuration: typing what was left out or released. It reports as `analyze`
+	 * does, the `@:noGc` audit included, but its errors are the modules' own diagnostics and the query reads what typed.
+	 */
+	function analyzeForQuery(entryModule:String, token:Null<CancellationToken>, roots:Null<Array<String>>,
+			indexedBodies:Map<String, Bool>):Void {
+		try {
+			compiler.analyze(entryModule, token, {
+				roots: roots,
+				tolerateUnresolved: analysisOnly,
+				indexedBodyModules: indexedBodies,
+				repairsSyntax: true,
+				describesDeclarations: documentedPackage != null,
+				auditsNoGc: true
+			});
+		} catch (cancelled:compiler.core.CancellationError) {
+			// Name resolution may have been read from the models the rollback takes back.
+			compiler.semanticWorkspace.invalidateResolutionCache();
+			throw cancelled;
+		} catch (_:CompileError) {}
+	}
+
+	/** Types again the bodies a store released of `modules`, the first the entry, and indexes them. */
+	function hydrateReleased(modules:Array<String>, token:Null<CancellationToken>):Void {
+		hydratingReleasedBodies = true;
+		// Also after an error that is not a diagnostic (a stack overflow): the next query hydrates.
+		defer hydratingReleasedBodies = false;
+		analyzeForQuery(modules[0], token, modules, [for (name in modules) name => true]);
 	}
 
 	function invalidateWorkspaceIndex():Void {
@@ -1300,19 +1345,7 @@ class LanguageService {
 			return state;
 		}
 		if (!hydratingReleasedBodies && hasReleasedUnits(state)) {
-			hydratingReleasedBodies = true;
-			try {
-				compiler.analyze(state.name, token, {
-					tolerateUnresolved: analysisOnly,
-					indexedBodyModules: [state.name => true],
-					repairsSyntax: true,
-					describesDeclarations: documentedPackage != null
-				});
-			} catch (cancelled:compiler.core.CancellationError) {
-				hydratingReleasedBodies = false;
-				throw cancelled;
-			} catch (_:CompileError) {}
-			hydratingReleasedBodies = false;
+			hydrateReleased([state.name], token);
 			state = compiler.modules.get(state.name) ?? state;
 		}
 		if (!analysisOnly)
@@ -1382,7 +1415,7 @@ class LanguageService {
 
 	/** Whether an analysis left bodies that no analysis has typed since. */
 	public function hasDeferredBodies():Bool {
-		if (!deferredFrom.exists(activeConfiguration ?? "default"))
+		if (!deferredFrom.exists(configurationName()))
 			return false;
 		for (state in compiler.modules)
 			if (state.deferredBodies != null)
@@ -1395,7 +1428,7 @@ class LanguageService {
 	 * index stays left out, for the query that reads it to make.
 	 */
 	public function typeDeferredBodies(?token:CancellationToken):Void {
-		var from = deferredFrom.get(activeConfiguration ?? "default");
+		var from = deferredFrom.get(configurationName());
 		if (from == null || readsSession)
 			return;
 		var deferred = [for (state in compiler.modules) if (state.deferredBodies != null) state.name];
@@ -1403,17 +1436,8 @@ class LanguageService {
 			return;
 		deferred.sort(Reflect.compare);
 		var roots = [for (root in from.roots) if (compiler.modules.exists(root)) root];
-		try {
-			compiler.analyze(compiler.modules.exists(from.entry) ? from.entry : deferred[0], token, {
-				roots: roots.concat(deferred),
-				tolerateUnresolved: analysisOnly,
-				indexedBodyModules: [],
-				repairsSyntax: true,
-				describesDeclarations: documentedPackage != null
-			});
-		} catch (cancelled:compiler.core.CancellationError) {
-			throw cancelled;
-		} catch (_:CompileError) {}
+		analyzeForQuery(compiler.modules.exists(from.entry) ? from.entry : deferred[0], token, roots.concat(deferred),
+			[]);
 	}
 
 	/**
@@ -1436,20 +1460,7 @@ class LanguageService {
 			}
 			if (releasedModules.length > 0) {
 				releasedModules.sort(Reflect.compare);
-				hydratingReleasedBodies = true;
-				try {
-					compiler.analyze(releasedModules[0], token, {
-						roots: releasedModules,
-						tolerateUnresolved: analysisOnly,
-						indexedBodyModules: [for (name in releasedModules) name => true],
-						repairsSyntax: true,
-						describesDeclarations: documentedPackage != null
-					});
-				} catch (cancelled:compiler.core.CancellationError) {
-					hydratingReleasedBodies = false;
-					throw cancelled;
-				} catch (_:CompileError) {}
-				hydratingReleasedBodies = false;
+				hydrateReleased(releasedModules, token);
 			}
 		}
 		var indexed = false;
