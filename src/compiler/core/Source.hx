@@ -340,6 +340,15 @@ class SourceFile {
 		return wholeFile;
 	}
 
+	/**
+	 * A name for byte `offset` that text outside the member declaration holding it leaves as it is: the offset within the
+	 * declaration and the declaration's anchor. For generated names that code kept across an edit holds.
+	 */
+	public function placeName(offset:Int):String {
+		var index = anchorAt(offset);
+		return '${offset - anchorOffset(index)}.${anchorId(index)}';
+	}
+
 	/** The byte offset declaration `index` starts at. */
 	public inline function anchorOffset(index:Int):Int
 		return index == FILE_ANCHOR ? 0 : origin.anchorStarts[index];

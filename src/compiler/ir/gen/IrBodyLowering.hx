@@ -1324,7 +1324,8 @@ class IrBodyLowering {
 					return cmpVal;
 				IrValueAndArrayLowering.lowerArraySortValues(gen, element,
 					gen.lowerType(body.types[body.exprTypeAt(cmpId)]),
-					body.exprSpanStartAt(id), arrVal, cmpVal, builder, localTypes);
+					body.files[body.exprSpanFileAt(id)].placeName(body.exprSpanStartAt(id)), arrVal, cmpVal, builder,
+					localTypes);
 			default:
 				throw new InternalError('Unhandled TypedExprKind in IrBodyLowering');
 		};

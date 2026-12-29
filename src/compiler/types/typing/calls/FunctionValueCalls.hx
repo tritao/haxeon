@@ -160,7 +160,8 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			boundId = bodyTyper.typeExpressionId(Lambda(arguments, [switch result {
 				case TVoid: Expression(call, span);
 				default: Return(call, span);
-			}], LambdaName.declared(DeclaredLambda.Bound, name, span.start), span), inner, expected);
+			}], LambdaName.declared(DeclaredLambda.Bound, name, span.file.placeName(span.start)), span), inner,
+				expected);
 		var stmtMark = b.markStmts();
 		b.pushStmt(b.emitVarId(heldBinding.local, valueId, span));
 		return b.emitBlockSince(stmtMark, boundId, b.exprTypeAt(boundId), span);

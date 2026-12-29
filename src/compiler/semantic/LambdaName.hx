@@ -59,11 +59,12 @@ class LambdaName {
 
 	/**
 	 * The identity of a lambda the compiler generates for a declaration, not one written in the source: `<kind>.<subject>@<start>`,
-	 * or `@<start>-<end>` given an end, where `subject` is the declaration (a method or enum case name, dotted) and the offsets
-	 * where it is used. It has no ordinal, since lambdas written elsewhere do not move it (`isPositional`).
+	 * or `@<start>+<length>` given a length, where `subject` is the declaration (a method or enum case name, dotted) and `place`
+	 * where it is used (`SourceFile.placeName`). It has no ordinal, since lambdas written elsewhere do not move it
+	 * (`isPositional`), and code added outside the member using it leaves it as it is.
 	 */
-	public static function declared(kind:DeclaredLambda, subject:String, start:Int, ?end:Int):String
-		return '$kind.$subject@$start' + (end == null ? "" : '-$end');
+	public static function declared(kind:DeclaredLambda, subject:String, place:String, ?length:Int):String
+		return '$kind.$subject@$place' + (length == null ? "" : '+$length');
 
 	/**
 	 * `identity` for a lambda that captures `captures` (each `<name>:<storage type>`, in environment order): a hash of them goes

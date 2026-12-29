@@ -103,7 +103,8 @@ class RpcServiceTyping {
 			var descriptorValue = TemporaryVariable(descriptor, at),
 				request = session.temporary("$rpc:request"),
 				requestValue = TemporaryVariable(request, at),
-				identity = LambdaName.declared(DeclaredLambda.Rpc, name, span.start, span.end);
+				identity = LambdaName.declared(DeclaredLambda.Rpc, name, span.file.placeName(span.start),
+					span.end - span.start);
 			if (serving) {
 				var context = session.temporary("$rpc:context"),
 					response = MethodCall(argumentValue, method.name, [requestValue], at),
@@ -278,7 +279,8 @@ class RpcServiceTyping {
 		function lambda(part:String, parameters:Array<AstArgument>, statements:Array<AstStatement>):AstExpression {
 			var subject = qualified + "." + part;
 			return Lambda(parameters, statements,
-				LambdaName.declared(DeclaredLambda.Rpc, subject, span.start, span.end),
+				LambdaName.declared(DeclaredLambda.Rpc, subject, span.file.placeName(span.start),
+				span.end - span.start),
 				InternalAccess.generatedCall(span, subject));
 		}
 		function encode(value:AstExpression):AstExpression

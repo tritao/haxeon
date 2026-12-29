@@ -472,6 +472,12 @@ class DeclarationPrints {
 	/** The instance methods of the module's generic classes, by canonical name, whose bodies are `OWNER_BODY`s; null for none. */
 	var ownerMethods:Null<Map<String, Bool>> = null;
 
+	/**
+	 * Every instance method of the module's generic classes, by canonical name; null for none. An owner specialization types each
+	 * of them, the `ownerMethods` or not, and its IR names their columns (`PositionsCount.RelativeOffsets`).
+	 */
+	var specializedMethods:Null<Map<String, Bool>> = null;
+
 	/** The members of the module's abstracts, by canonical name, each call of which is typed as a specialization; null for none. */
 	var abstractMembers:Null<Map<String, Bool>> = null;
 
@@ -737,10 +743,15 @@ class DeclarationPrints {
 		for (decl in after.classes)
 			if (decl.typeParameters.length > 0)
 				for (method in decl.methods)
-					if (!method.isStatic && GenericOwnerMembers.method(decl, method)) {
-						var methods = ownerMethods ?? [];
-						ownerMethods = methods;
-						methods.set(decl.name + "." + method.name, true);
+					if (!method.isStatic) {
+						var specialized = specializedMethods ?? [];
+						specializedMethods = specialized;
+						specialized.set(decl.name + "." + method.name, true);
+						if (GenericOwnerMembers.method(decl, method)) {
+							var methods = ownerMethods ?? [];
+							ownerMethods = methods;
+							methods.set(decl.name + "." + method.name, true);
+						}
 					}
 		for (fn in after.functions)
 			functionPrints(fn);
@@ -953,8 +964,11 @@ class DeclarationPrints {
 				var id = facts.id(FactAspect.Initializer, name + "." + field.name);
 				var isInferredGenericInit = decl.typeParameters.length > 0 && !field.isStatic
 					&& (field.type == null || field.type.match(InferredType));
-				printOrWalk(id, field.span, PositionsCount.Lines, isInferredGenericInit ? OWNER_BODY : 0,
-					() -> canonical.expression(initializer, PositionsCount.Lines));
+				// A generic class's specialized constructor runs its instance initializers, whose IR names their columns.
+				var positions = decl.typeParameters.length > 0 && !field.isStatic ? PositionsCount.Offsets
+					: PositionsCount.Lines;
+				printOrWalk(id, field.span, positions, isInferredGenericInit ? OWNER_BODY : 0,
+					() -> canonical.expression(initializer, positions));
 				canonical.expression(initializer, PositionsCount.Ignored);
 				entry(id, UNPLACED, 0);
 			}
@@ -1028,7 +1042,7 @@ class DeclarationPrints {
 	function body(id:Int, fn:AstFunction, tag:Int):Void {
 		var positions = (fn.typeParameters != null
 			&& fn.typeParameters.length > 0) ? PositionsCount.Offsets
-			: ((tag & OWNER_BODY) != 0 ? PositionsCount.RelativeOffsets : PositionsCount.Lines);
+			: ((tag & OWNER_BODY) != 0 || isSpecialized(id) ? PositionsCount.RelativeOffsets : PositionsCount.Lines);
 		printOrWalk(id, fn.span, positions,
 			bodyDeterminesSignature(fn) ? SIGNATURE_SOURCE : 0,
 			() -> {
@@ -1042,6 +1056,12 @@ class DeclarationPrints {
 			|| (members != null && members.exists(facts.name(id))))
 			printOrWalk(facts.id(FactAspect.OwnerBody, facts.name(id)), fn.span, PositionsCount.Ignored, tag,
 				() -> representationInputs(fn));
+	}
+
+	/** Whether body fact `id` is of an instance method of a generic class (`specializedMethods`). */
+	function isSpecialized(id:Int):Bool {
+		var methods = specializedMethods;
+		return methods != null && methods.exists(facts.name(id));
 	}
 
 	/** The signature is a separate read. For explicit generic methods the remaining call decisions

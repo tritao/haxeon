@@ -107,6 +107,7 @@ class TestCatalog {
 		"EnumTextWarmEditMain",
 		"HeldEnumCreationWarmEditMain",
 		"HeldClassCreationWarmEditMain",
+		"GenericOwnerColumnWarmEditMain",
 		"NonNullWarmEditMain",
 		"LoweringFieldFactsMain",
 		"StructuralWarmEditMain",

@@ -203,7 +203,7 @@ class StructurePatterns {
 		case TemporaryVariable(_, _), DeclaredVariable(_, _, _):
 			{temporary: null, value: subject};
 		default:
-			var held = temporaries.make("__haxeon_structure" + span.start);
+			var held = temporaries.make("__haxeon_structure" + span.file.placeName(span.start));
 			{
 				temporary: TemporaryDeclaration(held, null, subject, span), value: TemporaryVariable(held, span)
 			};

@@ -46,7 +46,8 @@ class EnumReflection {
 			return b.emitBlockSince(stmtMark, name(0), TString, span);
 		}
 		var inner = Scope.open(scope),
-			index = bindId(bodyTyper, b, inner, "__haxeon_enum_index" + span.start, b.emitEnumIndexId(valueId, span),
+			index = bindId(bodyTyper, b, inner, "__haxeon_enum_index" + span.file.placeName(span.start),
+				b.emitEnumIndexId(valueId, span),
 				TInt, span);
 		b.pushStmt(index.statement);
 		return b.emitBlockSince(stmtMark, chooseId(b, index.local, cases.length, name, TString, span), TString, span);
@@ -59,7 +60,8 @@ class EnumReflection {
 			enumDecl = declaration(session, type),
 			result = TArray(TDynamic),
 			inner = Scope.open(scope),
-			held = bindId(bodyTyper, b, inner, "__haxeon_enum_value" + span.start, valueId, type, span),
+			held = bindId(bodyTyper, b, inner, "__haxeon_enum_value" + span.file.placeName(span.start), valueId, type,
+				span),
 			stmtMark = b.markStmts();
 		b.pushStmt(held.statement);
 		function arguments(constructor:Int):TypedExprId {
@@ -81,7 +83,7 @@ class EnumReflection {
 		}
 		if (enumDecl.cases.length == 1)
 			return b.emitBlockSince(stmtMark, arguments(0), result, span);
-		var index = bindId(bodyTyper, b, inner, "__haxeon_enum_index" + span.start,
+		var index = bindId(bodyTyper, b, inner, "__haxeon_enum_index" + span.file.placeName(span.start),
 			b.emitEnumIndexId(held.local, span), TInt, span);
 		b.pushStmt(index.statement);
 		return b.emitBlockSince(stmtMark, chooseId(b, index.local, enumDecl.cases.length, arguments, result, span),

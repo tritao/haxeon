@@ -1358,7 +1358,8 @@ class BodyMemberTyper {
 		}
 		var call = Call(written + "." + enumCase.name, passed, span, reference);
 		return typer.typeExpressionId(Lambda(arguments, [Return(call, span)],
-			LambdaName.declared(DeclaredLambda.Case, '$enumName.${enumCase.name}', span.start), span), scope, expected);
+			LambdaName.declared(DeclaredLambda.Case, '$enumName.${enumCase.name}', span.file.placeName(span.start)),
+			span), scope, expected);
 	}
 
 	static function uniqueEnumLiteralId(typer:BodyTyper, name:String, span:SourceSpan):TypedExprId {

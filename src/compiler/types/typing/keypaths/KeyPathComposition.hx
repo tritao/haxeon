@@ -20,7 +20,8 @@ class KeyPathComposition {
 			span:SourceSpan):TypedExprId {
 		var leftType = b.exprTypeAt(leftId),
 			rightType = b.exprTypeAt(rightId),
-			name = "$keypath.compose:" + session.currentContext.functionName + ":" + span.start + ":"
+			name = "$keypath.compose:" + session.currentContext.functionName + ":" + span.file.placeName(span.start)
+				+ ":"
 				+ compiler.core.TextDigest.sha256(SemanticSignature.type(leftType)
 				+ SemanticSignature.type(rightType)).utf8Bytes().take(16),
 			environment = name + ":environment",

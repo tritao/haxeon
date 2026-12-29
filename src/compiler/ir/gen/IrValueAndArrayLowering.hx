@@ -405,18 +405,17 @@ class IrValueAndArrayLowering {
 	 * take the left element, so equal elements keep their order. Elements stay typed: the comparator receives them through
 	 * the ABI boundary casts it declares, and the scratch array has the element's own storage, so nothing is boxed.
 	 */
-	static function lowerArraySortValues(gen:IrGenerator, element:CompilerType, comparatorType:IrType, spanStart:Int,
+	static function lowerArraySortValues(gen:IrGenerator, element:CompilerType, comparatorType:IrType, place:String,
 			arrayValue:IrValue,
 			comparatorValue:IrValue, builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
-		var elementType = gen.lowerType(element),
-			suffix = Std.string(spanStart);
+		var elementType = gen.lowerType(element);
 		var arrayType:IrType = Array(gen.lowerArrayElement(element));
 		var comparatorArguments = switch comparatorType {
 			case Function(arguments, _): arguments;
 			default: throw new InternalError("Array.sort comparator must be a function");
 		};
 		function local(role:String, type:IrType):TypedLocal {
-			var name = new TypedLocal('$' + 'sort-$role:$suffix');
+			var name = new TypedLocal('$' + 'sort-$role:$place');
 			localTypes.set(name, type);
 			return name;
 		}
