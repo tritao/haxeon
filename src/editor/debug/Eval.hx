@@ -1519,8 +1519,9 @@ class Eval {
 				switch (objectName) {
 					case "String":
 						var bytes = readPointer(p.offset(align.ptr));
-						var str = if (o.fields.length >= 4) {
-							var byteLength = readI32(p.offset(align.ptr * 2 + 8));
+						// Three fields are a UTF-8 String, its length in bytes; two, a stock one, in UTF-16 units.
+						var str = if (o.fields.length >= 3) {
+							var byteLength = readI32(p.offset(align.ptr * 2));
 							readUTF8(bytes, byteLength);
 						} else {
 							var length = readI32(p.offset(align.ptr * 2));

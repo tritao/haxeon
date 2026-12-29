@@ -14,6 +14,7 @@
 #else
 #include <dlfcn.h>
 #endif
+#include <stddef.h>
 #include <hl.h>
 #include <hlmodule.h>
 #include <math.h>
@@ -37,31 +38,23 @@
 HX_INTERNAL void hx_clear_dead_stack( void );
 
 /* Strings. A Haxe String is a HashLink String object: its UTF-8 storage, NUL-terminated so C can read it directly,
-   its length in UTF-16 code units (`length`), its cached hash (`hash`), and its UTF-8 byte count (`byte_length`).
-   Only Haxe's API (`--compat=haxe`) reads `length`. A program built without it names no such field on its String type,
-   and its strings are made with `length` -1, unknown, unless it comes for free (ADR 0012); `hx_string_length` counts it
-   then, and keeps it.
+   its UTF-8 byte count (`length`) and its cached hash (`hash`), so it starts as `hx_bytes` does: the header word, the
+   data, the length (ADR 0012). UTF-16 code units, which only Haxe's API (`--compat=haxe`) counts, are not stored:
+   `hx_string_length` scans for them, and remembers a long String's count per thread.
    Only strings.c reads or writes the storage as text; the rest of the runtime copies it whole (as join and equality do,
    through hx_unit) or converts it through the functions below, which say the encoding they give or take. */
 typedef vbyte hx_unit;
 
+_Static_assert(sizeof(void*) != 8 || (sizeof(vstring) == 24 && offsetof(vstring, bytes) == 8
+	&& offsetof(vstring, length) == 16 && offsetof(vstring, hash) == 20), "String layout");
+
 /* The count of `value`'s storage units (UTF-8 bytes). */
 static inline int hx_string_units( vstring *value ) {
-	return value == NULL ? 0 : value->byte_length;
-}
-
-/* Counts and keeps `value`'s length in UTF-16 units. */
-HX_INTERNAL int hx_string_count_units( vstring *value );
-
-/* `value`'s length in UTF-16 units, counted on first use where the String was made without it. */
-static inline int hx_string_length( vstring *value ) {
-	return value == NULL ? 0 : value->length >= 0 ? value->length : hx_string_count_units(value);
-}
-
-/* The length `value` holds, -1 when it is not counted: what a String made of it can be told without a scan. */
-static inline int hx_string_known_length( vstring *value ) {
 	return value == NULL ? 0 : value->length;
 }
+
+/* `value`'s length in UTF-16 units, 0 for null (strings.c). */
+HX_INTERNAL int hx_string_length( vstring *value );
 
 static inline const hx_unit *hx_string_data( vstring *value ) {
 	return value == NULL ? NULL : (const hx_unit *)value->bytes;
@@ -71,10 +64,6 @@ static inline const hx_unit *hx_string_data( vstring *value ) {
 extern const hx_unit hx_null_text[5];
 
 static inline int hx_text_units( vstring *value ) {
-	return value == NULL ? 4 : value->byte_length;
-}
-
-static inline int hx_text_known_length( vstring *value ) {
 	return value == NULL ? 4 : value->length;
 }
 
@@ -86,12 +75,8 @@ static inline bool hx_is_string( vdynamic *value ) {
 	return value != NULL && hl_is_string_type(value->t);
 }
 
-/* A new String of `units` uninitialized storage units, returned through `data`. `length` is its length in UTF-16
-   units, or -1 when the caller does not know it: hx_string_finish then counts it once the data is written. */
-HX_INTERNAL vstring *hx_string_alloc( int units, int length, hx_unit **data );
-
-/* Completes a String allocated with an unknown length (strings.c). */
-HX_INTERNAL void hx_string_finish( vstring *value );
+/* A new String of `units` uninitialized storage units, returned through `data`. */
+HX_INTERNAL vstring *hx_string_alloc( int units, hx_unit **data );
 
 /* `value`'s text as NUL-terminated UTF-8, which the collector owns; NULL for null (strings.c). */
 HX_INTERNAL const char *hx_string_utf8( vstring *value );

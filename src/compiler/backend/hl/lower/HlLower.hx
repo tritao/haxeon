@@ -1469,20 +1469,18 @@ class HlLower {
 					.writeString('--check-reuse: kept functions could not be lowered again because their objects or fields are gone, e.g. ${skippedKept.slice(0, 3).join(", ")}\n');
 			}
 		}
-		// The String constants' globals each hold the literal's String: its data, its length and its hash, which a string map
+		// The String constants' globals each hold the literal's String: its data, its byte length and its hash, which a string map
 		// computes and keeps on first use. Extended tables keep the last build's while it holds the same literals.
 		if (extended != null && symbols.sameStringConstants(extended.tables))
 			code.constants = extended.constants;
 		else
 			for (literal in symbols.stringConstantGlobals()) {
-				var lengths = HlSymbolTable.stringLengths(literal.value);
 				code.constants.push({
 					global: literal.global,
 					fields: [
 						internString(literal.value),
-						internInt(lengths.utf16),
-						internInt(0),
-						internInt(lengths.utf8)
+						internInt(HlSymbolTable.utf8ByteLength(literal.value)),
+						internInt(0)
 					]
 				});
 			}
@@ -2989,8 +2987,9 @@ class HlLower {
 	}
 
 	/**
-	 * The name a native has in HashLink's table. HashLink's JIT reads a String's `length` field in place of calling
-	 * `__string_length`, and the field may be uncounted (ADR 0012), so the runtime's counting read goes by another name.
+	 * The name a native has in HashLink's table. HashLink's JIT reads the word at a stock String's `length` in place of calling
+	 * `__string_length`, and a UTF-8 String keeps its byte length there (ADR 0012), so the runtime's counting read goes by
+	 * another name.
 	 */
 	static function hashLinkSymbol(native:IrNative):String
 		return native.library == "haxeon_runtime" && native.symbol == "__string_length"
@@ -4017,23 +4016,17 @@ class HlLower {
 				if (!nonNull.has(row))
 					instructions.emit(HlOp.NullCheck, requireRegister(body.operand(row, 0), registers));
 			case StringLength:
-				// The string's `length` read in place, as HashLink reads the field: a null string fails the check, which names
-				// the field, unless a dereference before it already proved the string.
-				var header = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes);
-				instructions.emit(HlOp.UnsafeCast, header, requireRegister(body.operand(row, 0), registers));
+				// UTF-16 units, which the runtime counts (`__string_utf16_length`). The field read before the call is what makes a
+				// null string fail naming `length`, unless a dereference before it already proved the string.
+				var value = requireRegister(body.operand(row, 0), registers),
+					header = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes);
+				instructions.emit(HlOp.UnsafeCast, header, value);
 				if (!nonNull.has(row))
 					instructions.emit(HlOp.NullCheck, header);
-				var result = defineRegister(output, registers, registerTypes), counted = freshLabel();
+				var result = defineRegister(output, registers, registerTypes);
 				instructions.emit(HlOp.FieldGet, result, header,
-					compiler.backend.hl.incremental.HlSymbolTable.STRING_LENGTH_FIELD);
-				// -1 in a String made without its UTF-16 count (`HlSymbolTable.internStringObject`): the runtime counts it.
-				instructions.emit(HlOp.JumpSignedGreaterOrEqual, result,
-					constantRegister(0, instructions, registerTypes),
-					counted);
-				instructions.emit(HlOp.Call1, result, requireFunction(functionName),
-					requireRegister(body.operand(row, 0),
-					registers));
-				instructions.emit(HlOp.Label, counted);
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+				instructions.emit(HlOp.Call1, result, requireFunction(functionName), value);
 			case StringEqual:
 				lowerStringEqual(row, output, functionName, registers, registerTypes, instructions, nonNull);
 			case StringHash:
@@ -4051,33 +4044,6 @@ class HlLower {
 				instructions.emit(HlOp.JumpNotEqual, result, constantRegister(0, instructions, registerTypes), done);
 				instructions.emit(HlOp.Label, slow);
 				instructions.emit(HlOp.Call1, result, requireFunction(functionName), value);
-				instructions.emit(HlOp.Label, done);
-			case StringCharCodeAt:
-				var str = requireRegister(body.operand(row, 0), registers),
-					index = requireRegister(body.operand(row, 1), registers),
-					result = defineRegister(output, registers, registerTypes),
-					header = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
-					length = temporaryRegister(IrType.I32, registerTypes),
-					byteLength = temporaryRegister(IrType.I32, registerTypes),
-					bytes = temporaryRegister(IrType.RawPtr, registerTypes),
-					slow = freshLabel(),
-					done = freshLabel();
-				instructions.emit(HlOp.LoadInt, result, internInt(-1));
-				if (!nonNull.has(row))
-					instructions.emit(HlOp.JumpNull, str, done);
-				instructions.emit(HlOp.UnsafeCast, header, str);
-				instructions.emit(HlOp.FieldGet, length, header,
-					compiler.backend.hl.incremental.HlSymbolTable.STRING_LENGTH_FIELD);
-				instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, index, length, done);
-				instructions.emit(HlOp.FieldGet, byteLength, header,
-					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
-				instructions.emit(HlOp.JumpNotEqual, length, byteLength, slow);
-				instructions.emit(HlOp.FieldGet, bytes, header,
-					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTES_FIELD);
-				instructions.emit(HlOp.GetI8, result, bytes, index);
-				instructions.emit(HlOp.Jump, done);
-				instructions.emit(HlOp.Label, slow);
-				instructions.emit(HlOp.Call2, result, requireFunction(functionName), str, index);
 				instructions.emit(HlOp.Label, done);
 			case ReferenceIdentity:
 				var pointers = identityPointers(row, instructions, registers, registerTypes);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A String type with an unnamed third field keeps the hash string maps compute; other String types are hashed on every lookup.
+# A UTF-8 String type (three fields) keeps the hash string maps compute for it.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 library=$("$root/scripts/hashlink-path.sh" --lib-dir)

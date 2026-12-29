@@ -51,9 +51,6 @@ enum HlCallKind {
 	/** `__string_hash`: the hash the string keeps, else the runtime's, which computes and keeps it. */
 	StringHash;
 
-	/** `__string_char_code_at`: UTF-16 code unit read in place after null and unsigned bounds checks, else -1. */
-	StringCharCodeAt;
-
 	/** `IrReferenceIdentity`: whether two references are the same object. */
 	ReferenceIdentity;
 
@@ -197,7 +194,6 @@ class HlLoweringDecisions {
 			case compiler.ir.IrReceiverCheck.STRING_LENGTH: StringLength;
 			case "__string_equal": StringEqual;
 			case "__string_hash": StringHash;
-			case "__string_char_code_at": StringCharCodeAt;
 			case compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID: ObjectClassId;
 			case "__bytes_get": BytesGet;
 			case "__bytes_try_set": BytesSet;

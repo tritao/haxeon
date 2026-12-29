@@ -2,10 +2,9 @@
 #include "runtime.h"
 #include "../include/rapidhash/rapidhash.h"
 
-/* The storage and its conversions. Strings store NUL-terminated UTF-8 bytes in `bytes` with `byte_length` bytes
-   (ADR 0012). `length`, the count of UTF-16 code units Haxe's API (`--compat=haxe`) reads, is -1 where no one has
-   asked for it (runtime.h). Once counted, pure-ASCII strings satisfy `byte_length == length`, giving O(1) indexing on
-   that API. */
+/* The storage and its conversions. Strings store NUL-terminated UTF-8 bytes in `bytes` with `length` bytes
+   (ADR 0012). The count of UTF-16 code units Haxe's API (`--compat=haxe`) reads is not stored (runtime.h);
+   pure-ASCII text has as many as bytes, giving O(1) indexing on that API. */
 
 const hx_unit hx_null_text[5] = { 'n', 'u', 'l', 'l', 0 };
 
@@ -100,6 +99,14 @@ static inline int hx_utf8_encode_cp( int code, vbyte *out ) {
 extern void hl_gc_profile_stats( unsigned long long *allocated, unsigned long long *allocations, unsigned long long *heap,
 	unsigned long long *collections, unsigned long long *mark_micros );
 
+/* A plain read of the collector's count, which a charCodeAt loop can afford; hl_gc_profile_stats also walks the thread's
+   allocation buffers. */
+extern double hl_gc_collections( void );
+
+static unsigned long long hx_collections( void ) {
+	return (unsigned long long)hl_gc_collections();
+}
+
 /* Per-thread cursor cache for non-ASCII UTF-16 indexing: turns sequential charCodeAt/substring scans over large
    UTF-8 strings (e.g. JSON or C headers containing non-ASCII comments) from O(N^2) into O(N). Keyed by the
    immutable bytes pointer, lengths, and the GC collection count so an entry is never reused after a collection
@@ -121,6 +128,45 @@ static _Thread_local hx_utf16_cursor hx_utf16_cursors[2];
 static _Thread_local int hx_utf16_cursor_next = 0;
 #endif
 
+/* A Strings' UTF-16 length is not stored, so the counts of the long ones are kept per thread, keyed as the cursors are: a
+   loop that reads `length` or indexes by it scans once. Short ones are scanned each time. */
+#define HX_SHORT_TEXT 64
+#define HX_UTF16_COUNTS 4
+typedef struct {
+	const vbyte *data;
+	int byte_len;
+	int utf16_len;
+	unsigned long long collections;
+} hx_utf16_count;
+
+#if defined(_MSC_VER)
+static __declspec(thread) hx_utf16_count hx_utf16_counts[HX_UTF16_COUNTS];
+static __declspec(thread) int hx_utf16_count_next = 0;
+#else
+static _Thread_local hx_utf16_count hx_utf16_counts[HX_UTF16_COUNTS];
+static _Thread_local int hx_utf16_count_next = 0;
+#endif
+
+int hx_string_length( vstring *value ) {
+	if( value == NULL ) return 0;
+	const vbyte *data = (const vbyte *)value->bytes;
+	int byte_len = value->length;
+	if( byte_len <= HX_SHORT_TEXT ) return hx_utf8_utf16_length(data, byte_len);
+	unsigned long long collections = hx_collections();
+	for( int i = 0; i < HX_UTF16_COUNTS; i++ ) {
+		hx_utf16_count *entry = &hx_utf16_counts[i];
+		if( entry->data == data && entry->byte_len == byte_len && entry->collections == collections )
+			return entry->utf16_len;
+	}
+	hx_utf16_count *entry = &hx_utf16_counts[hx_utf16_count_next];
+	hx_utf16_count_next = (hx_utf16_count_next + 1) % HX_UTF16_COUNTS;
+	entry->data = data;
+	entry->byte_len = byte_len;
+	entry->utf16_len = hx_utf8_utf16_length(data, byte_len);
+	entry->collections = collections;
+	return entry->utf16_len;
+}
+
 /* Converts a UTF-16 unit index in `0..utf16_len` to a UTF-8 byte offset.
    If the index falls on the low surrogate of a 4-byte astral sequence, `*half` is set to 1
    and the byte offset of that 4-byte sequence is returned; otherwise `*half` is 0. */
@@ -132,9 +178,8 @@ static int hx_utf16_to_byte( const vbyte *data, int byte_len, int utf16_len, int
 	int pos = 0, units = 0;
 	hx_utf16_cursor *slot = NULL;
 	unsigned long long collections = 0;
-	if( byte_len > 64 ) {
-		unsigned long long a, b, c, m;
-		hl_gc_profile_stats(&a, &b, &c, &collections, &m);
+	if( byte_len > HX_SHORT_TEXT ) {
+		collections = hx_collections();
 		for( int i = 0; i < 2; i++ ) {
 			hx_utf16_cursor *entry = &hx_utf16_cursors[i];
 			if( entry->data == data && entry->byte_len == byte_len && entry->utf16_len == utf16_len
@@ -204,57 +249,40 @@ static int hx_utf16_to_byte( const vbyte *data, int byte_len, int utf16_len, int
 
 /* Returns the UTF-16 code unit at `index`, or -1 if out of range. */
 static int hx_utf16_unit_at( vstring *value, int index ) {
-	if( value == NULL || index < 0 || index >= hx_string_length(value) ) return -1;
+	if( value == NULL || index < 0 ) return -1;
+	int length = hx_string_length(value);
+	if( index >= length ) return -1;
 	const vbyte *data = (const vbyte *)value->bytes;
-	if( value->byte_length == value->length ) return (int)data[index];
+	if( value->length == length ) return (int)data[index];
 	int half = 0;
-	int pos = hx_utf16_to_byte(data, value->byte_length, value->length, index, &half);
+	int pos = hx_utf16_to_byte(data, value->length, length, index, &half);
 	int next = pos;
-	int cp = hx_utf8_decode_at(data, value->byte_length, pos, &next);
+	int cp = hx_utf8_decode_at(data, value->length, pos, &next);
 	if( cp < 0x10000 ) return cp;
 	int offset = cp - 0x10000;
 	return half ? (0xDC00 + (offset & 0x3FF)) : (0xD800 + (offset >> 10));
 }
 
-/* Whether new Strings are counted as they are made: the program's String type names `length`, as Haxe's API does. */
-static inline bool hx_counts_units( void ) {
-	hl_type *type = hl_string_type;
-	return type == NULL || *type->obj->fields[1].name != 0;
-}
-
-int hx_string_count_units( vstring *value ) {
-	/* Racing threads write the same count. */
-	value->length = hx_utf8_utf16_length((const vbyte *)value->bytes, value->byte_length);
-	return value->length;
-}
-
 /* Wraps NUL-terminated UTF-8 storage without copying it. */
-static vstring *hx_string_wrap( hx_unit *data, int byte_len, int utf16_len ) {
-	vstring *result = hl_alloc_string_utf8(data, byte_len, utf16_len);
+static vstring *hx_string_wrap( hx_unit *data, int byte_len ) {
+	vstring *result = hl_alloc_string_utf8(data, byte_len);
 	if( result == NULL ) hl_fatal("HashLink UTF-8 String type is not registered");
 	hl_gc_record_write(result, sizeof(vstring));
 	return result;
 }
 
-vstring *hx_string_alloc( int units, int length, hx_unit **data ) {
+vstring *hx_string_alloc( int units, hx_unit **data ) {
 	if( units < 0 || units >= 0x7FFFFFFF )
 		hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
 	hx_unit *output = (hx_unit *)hl_alloc_bytes(units + 1);
 	output[units] = 0;
 	if( data != NULL ) *data = output;
-	return hx_string_wrap(output, units, length);
+	return hx_string_wrap(output, units);
 }
 
-void hx_string_finish( vstring *value ) {
-	if( value != NULL && value->length < 0 && hx_counts_units() )
-		hx_string_count_units(value);
-}
-
-static vstring *hx_string_copy_utf8( const vbyte *data, int byte_len, int utf16_len ) {
-	if( utf16_len < 0 )
-		utf16_len = hx_counts_units() ? hx_utf8_utf16_length(data, byte_len) : -1;
+static vstring *hx_string_copy_utf8( const vbyte *data, int byte_len ) {
 	hx_unit *output;
-	vstring *result = hx_string_alloc(byte_len, utf16_len, &output);
+	vstring *result = hx_string_alloc(byte_len, &output);
 	if( byte_len > 0 ) memcpy(output, data, (size_t)byte_len);
 	return result;
 }
@@ -264,19 +292,19 @@ const char *hx_string_utf8( vstring *value ) {
 }
 
 int hx_string_utf8_size( vstring *value ) {
-	return value == NULL ? 0 : value->byte_length;
+	return value == NULL ? 0 : value->length;
 }
 
 void hx_string_write_utf8( vstring *value, vbyte *out ) {
-	if( value != NULL && value->byte_length > 0 )
-		memcpy(out, value->bytes, (size_t)value->byte_length);
+	if( value != NULL && value->length > 0 )
+		memcpy(out, value->bytes, (size_t)value->length);
 }
 
 vstring *hx_string_from_utf8( const char *utf8 ) {
 	if( utf8 == NULL ) return NULL;
 	size_t len = strlen(utf8);
 	if( len >= 0x7FFFFFFF ) hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
-	return hx_string_copy_utf8((const vbyte *)utf8, (int)len, -1);
+	return hx_string_copy_utf8((const vbyte *)utf8, (int)len);
 }
 
 vstring *hx_string_of_utf8( const vbyte *data, int length ) {
@@ -289,13 +317,13 @@ vstring *hx_string_of_utf8( const vbyte *data, int length ) {
 		vbyte snapshot[128];
 		if( length > 0 ) memcpy(snapshot, data, (size_t)length);
 		length = hx_utf8_valid_prefix(snapshot, length);
-		return hx_string_copy_utf8(snapshot, length, -1);
+		return hx_string_copy_utf8(snapshot, length);
 	}
 	vbyte *copy = (vbyte *)malloc((size_t)length);
 	if( copy == NULL ) hl_error("Could not allocate byte string");
 	memcpy(copy, data, (size_t)length);
 	length = hx_utf8_valid_prefix(copy, length);
-	vstring *result = hx_string_copy_utf8(copy, length, -1);
+	vstring *result = hx_string_copy_utf8(copy, length);
 	free(copy);
 	return result;
 }
@@ -304,7 +332,7 @@ const uchar *hx_string_ustr( vstring *value ) {
 	if( value == NULL ) return NULL;
 	int utf16_len = hx_string_length(value);
 	uchar *out = (uchar *)hl_alloc_bytes((utf16_len + 1) * (int)sizeof(uchar));
-	if( value->byte_length == utf16_len ) {
+	if( value->length == utf16_len ) {
 		const vbyte *src = (const vbyte *)value->bytes;
 		for( int i = 0; i < utf16_len; i++ ) out[i] = (uchar)src[i];
 		out[utf16_len] = 0;
@@ -312,9 +340,9 @@ const uchar *hx_string_ustr( vstring *value ) {
 	}
 	int pos = 0, out_pos = 0;
 	const vbyte *src = (const vbyte *)value->bytes;
-	while( pos < value->byte_length && out_pos < utf16_len ) {
+	while( pos < value->length && out_pos < utf16_len ) {
 		int next = pos;
-		int cp = hx_utf8_decode_at(src, value->byte_length, pos, &next);
+		int cp = hx_utf8_decode_at(src, value->length, pos, &next);
 		pos = next;
 		if( cp < 0x10000 ) {
 			out[out_pos++] = (uchar)cp;
@@ -329,7 +357,7 @@ const uchar *hx_string_ustr( vstring *value ) {
 }
 
 vstring *hx_string_of_ustr_units( const uchar *data, int length ) {
-	if( length <= 0 ) return hx_string_copy_utf8(NULL, 0, 0);
+	if( length <= 0 ) return hx_string_copy_utf8(NULL, 0);
 	int byte_len = 0;
 	for( int i = 0; i < length; i++ ) {
 		unsigned int v = (unsigned int)data[i];
@@ -341,7 +369,7 @@ vstring *hx_string_of_ustr_units( const uchar *data, int length ) {
 		} else byte_len += 3;
 	}
 	hx_unit *output;
-	vstring *result = hx_string_alloc(byte_len, length, &output);
+	vstring *result = hx_string_alloc(byte_len, &output);
 	int out_pos = 0;
 	for( int i = 0; i < length; i++ ) {
 		unsigned int v = (unsigned int)data[i];
@@ -361,7 +389,7 @@ vstring *hx_string_of_ustr( const uchar *data ) {
 }
 
 HL_PRIM int HL_NAME(__string_byte_at)( vstring *value, int offset ) {
-	if( value == NULL || offset < 0 || offset >= value->byte_length ) return 0;
+	if( value == NULL || offset < 0 || offset >= value->length ) return 0;
 	return (int)((const vbyte *)value->bytes)[offset];
 }
 DEFINE_PRIM(_I32,__string_byte_at,_STRING _I32);
@@ -415,10 +443,9 @@ HL_PRIM vstring *HL_NAME(__string_byte_slice)( vstring *value, int start, int en
 	if( end < 0 ) end = 0;
 	if( start > total ) start = total;
 	if( end > total ) end = total;
-	if( end <= start ) return hx_string_copy_utf8(NULL, 0, 0);
+	if( end <= start ) return hx_string_copy_utf8(NULL, 0);
 	int slice_bytes = end - start;
-	int slice_utf16 = (value->byte_length == value->length) ? slice_bytes : -1;
-	return hx_string_copy_utf8(hx_string_data(value) + start, slice_bytes, slice_utf16);
+	return hx_string_copy_utf8(hx_string_data(value) + start, slice_bytes);
 }
 DEFINE_PRIM(_STRING,__string_byte_slice,_STRING _I32 _I32);
 
@@ -426,14 +453,11 @@ HL_PRIM vstring *HL_NAME(__string_concat)( vstring *left, vstring *right ) {
 	int left_bytes = hx_text_units(left);
 	int right_bytes = hx_text_units(right);
 	int64_t total_bytes64 = (int64_t)left_bytes + (int64_t)right_bytes;
-	int left_utf16 = hx_text_known_length(left), right_utf16 = hx_text_known_length(right);
 	if( total_bytes64 >= 0x7FFFFFFF )
 		hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
 	int total_bytes = (int)total_bytes64;
-	int total_utf16 = left_utf16 < 0 || right_utf16 < 0 ? -1 : left_utf16 + right_utf16;
 	hx_unit *output;
-	vstring *result = hx_string_alloc(total_bytes, total_utf16, &output);
-	hx_string_finish(result);
+	vstring *result = hx_string_alloc(total_bytes, &output);
 	if( left_bytes > 0 )
 		memcpy(output, hx_text_data(left), (size_t)left_bytes);
 	if( right_bytes > 0 )
@@ -444,18 +468,14 @@ DEFINE_PRIM(_STRING,__string_concat,_STRING _STRING);
 
 /* Concatenates `count` strings with a single allocation. NULL operands are written as "null", like __string_concat. */
 static vstring *hx_string_concat_many( vstring **parts, int count ) {
-	int64_t total_bytes64 = 0, total_utf16_64 = 0;
-	bool counted = true;
+	int64_t total_bytes64 = 0;
 	for( int index = 0; index < count; index++ ) {
 		total_bytes64 += hx_text_units(parts[index]);
-		int units = hx_text_known_length(parts[index]);
-		if( units < 0 ) counted = false;
-		else total_utf16_64 += units;
 	}
 	if( total_bytes64 >= 0x7FFFFFFF )
 		hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
 	hx_unit *output;
-	vstring *result = hx_string_alloc((int)total_bytes64, counted ? (int)total_utf16_64 : -1, &output);
+	vstring *result = hx_string_alloc((int)total_bytes64, &output);
 	for( int index = 0; index < count; index++ ) {
 		int bytes = hx_text_units(parts[index]);
 		if( bytes > 0 ) {
@@ -463,7 +483,6 @@ static vstring *hx_string_concat_many( vstring **parts, int count ) {
 			output += bytes;
 		}
 	}
-	hx_string_finish(result);
 	return result;
 }
 
@@ -582,7 +601,8 @@ static void hx_string_buffer_append_utf16_slice( hx_string_buffer *buffer, vstri
 	int count = end_u - start_u;
 	if( count <= 0 ) return;
 	const vbyte *src = hx_string_data(value);
-	if( value->byte_length == value->length ) {
+	int length = hx_string_length(value);
+	if( value->length == length ) {
 		if( count > 0x7FFFFFFF - buffer->byte_length )
 			hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
 		hx_string_buffer_reserve(buffer, buffer->byte_length + count);
@@ -594,8 +614,8 @@ static void hx_string_buffer_append_utf16_slice( hx_string_buffer *buffer, vstri
 		return;
 	}
 	int start_half = 0, end_half = 0;
-	int start_b = hx_utf16_to_byte(src, value->byte_length, value->length, start_u, &start_half);
-	int end_b = hx_utf16_to_byte(src, value->byte_length, value->length, end_u, &end_half);
+	int start_b = hx_utf16_to_byte(src, value->length, length, start_u, &start_half);
+	int end_b = hx_utf16_to_byte(src, value->length, length, end_u, &end_half);
 	if( !start_half && !end_half ) {
 		int bytes = end_b - start_b;
 		if( bytes > 0x7FFFFFFF - buffer->byte_length )
@@ -610,14 +630,14 @@ static void hx_string_buffer_append_utf16_slice( hx_string_buffer *buffer, vstri
 	int mid_start = start_b, mid_end = end_b;
 	if( start_half ) {
 		int next = start_b;
-		int cp = hx_utf8_decode_at(src, value->byte_length, start_b, &next);
+		int cp = hx_utf8_decode_at(src, value->length, start_b, &next);
 		int lo = 0xDC00 + ((cp - 0x10000) & 0x3FF);
 		lead_bytes = hx_utf8_encode_cp(lo, lead_buf);
 		mid_start = next;
 	}
 	if( end_half ) {
 		int next = end_b;
-		int cp = hx_utf8_decode_at(src, value->byte_length, end_b, &next);
+		int cp = hx_utf8_decode_at(src, value->length, end_b, &next);
 		int hi = 0xD800 + ((cp - 0x10000) >> 10);
 		trail_bytes = hx_utf8_encode_cp(hi, trail_buf);
 		mid_end = end_b;
@@ -760,8 +780,7 @@ HL_PRIM int HL_NAME(__string_buffer_length)( hx_string_buffer *buffer ) {
 DEFINE_PRIM(_I32,__string_buffer_length,_ABSTRACT(hx_string_buffer));
 
 HL_PRIM vstring *HL_NAME(__string_buffer_to_string)( hx_string_buffer *buffer ) {
-	return hx_string_copy_utf8(buffer->data, buffer->byte_length,
-		buffer->counted_bytes == buffer->byte_length ? buffer->units : -1);
+	return hx_string_copy_utf8(buffer->data, buffer->byte_length);
 }
 DEFINE_PRIM(_STRING,__string_buffer_to_string,_ABSTRACT(hx_string_buffer));
 
@@ -806,7 +825,7 @@ HL_PRIM vstring *HL_NAME(__string_from_f64)( double value ) {
 	uchar buffer[40];
 	int length = hl_format_double(buffer, value);
 	hx_unit *output;
-	vstring *result = hx_string_alloc(length, length, &output);
+	vstring *result = hx_string_alloc(length, &output);
 	for( int i = 0; i < length; i++ ) output[i] = (vbyte)buffer[i];
 	return result;
 }
@@ -823,12 +842,12 @@ HL_PRIM vstring *HL_NAME(__string_from_int)( int value ) {
 	} while( magnitude != 0 );
 	if( value < 0 ) buffer[--position] = (vbyte)'-';
 	int len = 12 - position;
-	return hx_string_copy_utf8(buffer + position, len, len);
+	return hx_string_copy_utf8(buffer + position, len);
 }
 DEFINE_PRIM(_STRING,__string_from_int,_I32);
 
-/* Haxe's `String.length`, counted on first use. Compiled code reads the field and calls this where it is unknown; its
-   name is not `__string_length`, which HashLink's JIT reads in place. */
+/* Haxe's `String.length`, in UTF-16 units (hx_string_length). Its name is not `__string_length`, which HashLink's JIT
+   reads in place, as a stock String keeps the count. */
 HL_PRIM int HL_NAME(__string_utf16_length)( vstring *value ) {
 	return hx_string_length(value);
 }
@@ -883,13 +902,13 @@ static inline bool hx_bytes_equal( const vbyte *pa, const vbyte *pb, int len ) {
 HL_PRIM bool HL_NAME(__string_equal)( vstring *left, vstring *right ) {
 	if( left == right ) return true;
 	if( left == NULL || right == NULL ) return false;
-	if( left->byte_length != right->byte_length ) return false;
+	if( left->length != right->length ) return false;
 	if( left->bytes == right->bytes ) return true;
 	if( left->t == hl_string_type && right->t == hl_string_type && hl_string_hashes() ) {
 		int lh = left->hash, rh = right->hash;
 		if( lh != 0 && rh != 0 && lh != rh ) return false;
 	}
-	return hx_bytes_equal((const vbyte *)left->bytes, (const vbyte *)right->bytes, left->byte_length);
+	return hx_bytes_equal((const vbyte *)left->bytes, (const vbyte *)right->bytes, left->length);
 }
 DEFINE_PRIM(_BOOL,__string_equal,_STRING _STRING);
 
@@ -901,7 +920,7 @@ HL_PRIM int HL_NAME(__string_hash)( vstring *value ) {
 	if( value == NULL ) return 0;
 	bool keeps = value->t == hl_string_type && hl_string_hashes();
 	if( keeps && value->hash != 0 ) return value->hash;
-	uint64_t wide = value->byte_length < 0 ? 0 : rapidhash(value->bytes, (size_t)value->byte_length);
+	uint64_t wide = value->length < 0 ? 0 : rapidhash(value->bytes, (size_t)value->length);
 	unsigned hash = (unsigned)(wide ^ (wide >> 32));
 	if( !keeps ) return (int)hash;
 	if( hash == 0u ) hash = 1u;
@@ -1004,9 +1023,8 @@ static vstring *hx_single_char_string( int code ) {
 						int b = hx_utf8_encode_cp(c, hx_single_char_bytes[c]);
 						hx_single_char_bytes[c][b] = 0;
 						hx_single_chars[c].bytes = (uchar *)hx_single_char_bytes[c];
-						hx_single_chars[c].length = 1;
+						hx_single_chars[c].length = b;
 						hx_single_chars[c].hash = 0;
-						hx_single_chars[c].byte_length = b;
 					}
 					hx_single_chars[c].t = current;
 				}
@@ -1018,7 +1036,7 @@ static vstring *hx_single_char_string( int code ) {
 	}
 	vbyte buf[4];
 	int b = hx_utf8_encode_cp(code, buf);
-	return hx_string_copy_utf8(buf, b, code >= 0x10000 ? 2 : 1);
+	return hx_string_copy_utf8(buf, b);
 }
 
 HL_PRIM varray *HL_NAME(__string_split)( vstring *value, vstring *separator ) {
@@ -1062,19 +1080,18 @@ HL_PRIM varray *HL_NAME(__string_split)( vstring *value, vstring *separator ) {
 	}
 	varray *result = hl_alloc_array(hl_string_type, count);
 	vstring **parts = hl_aptr(result, vstring *);
-	bool ascii = value != NULL && value->length == text_bytes;
 	int part = 0, start = 0;
 	for( int index = 0; index <= text_bytes - delimiter_bytes; ) {
 		if( memcmp(text + index, delimiter, (size_t)delimiter_bytes) == 0 ) {
 			int len = index - start;
-			hl_gc_store_ref(&parts[part++], hx_string_copy_utf8(text + start, len, ascii ? len : -1), hl_string_type);
+			hl_gc_store_ref(&parts[part++], hx_string_copy_utf8(text + start, len), hl_string_type);
 			index += delimiter_bytes;
 			start = index;
 		} else
 			index++;
 	}
 	int tail = text_bytes - start;
-	hl_gc_store_ref(&parts[part], hx_string_copy_utf8(text + start, tail, ascii ? tail : -1), hl_string_type);
+	hl_gc_store_ref(&parts[part], hx_string_copy_utf8(text + start, tail), hl_string_type);
 	return result;
 }
 DEFINE_PRIM(_ARR,__string_split,_STRING _STRING);
@@ -1083,9 +1100,7 @@ HL_PRIM vstring *HL_NAME(__string_ltrim)( vstring *value ) {
 	const vbyte *text = hx_string_data(value);
 	int bytes = hx_string_units(value), start = 0;
 	while( start < bytes && text[start] <= 32 ) start++;
-	int trimmed = start;
-	int units = hx_string_known_length(value);
-	return hx_string_copy_utf8(text + start, bytes - trimmed, units < 0 ? -1 : units - trimmed);
+	return hx_string_copy_utf8(text + start, bytes - start);
 }
 DEFINE_PRIM(_STRING,__string_ltrim,_STRING);
 
@@ -1094,9 +1109,7 @@ HL_PRIM vstring *HL_NAME(__string_trim)( vstring *value ) {
 	int bytes = hx_string_units(value), start = 0, end = bytes;
 	while( start < end && text[start] <= 32 ) start++;
 	while( end > start && text[end - 1] <= 32 ) end--;
-	int trimmed = start + (bytes - end);
-	int units = hx_string_known_length(value);
-	return hx_string_copy_utf8(text + start, end - start, units < 0 ? -1 : units - trimmed);
+	return hx_string_copy_utf8(text + start, end - start);
 }
 DEFINE_PRIM(_STRING,__string_trim,_STRING);
 
@@ -1104,12 +1117,11 @@ HL_PRIM vstring *HL_NAME(__string_to_lower_case)( vstring *value ) {
 	const vbyte *text = hx_string_data(value);
 	int bytes = hx_string_units(value);
 	hx_unit *output;
-	vstring *result = hx_string_alloc(bytes, hx_string_known_length(value), &output);
+	vstring *result = hx_string_alloc(bytes, &output);
 	for( int index = 0; index < bytes; index++ ) {
 		vbyte code = text[index];
 		output[index] = code >= 'A' && code <= 'Z' ? (vbyte)(code + ('a' - 'A')) : code;
 	}
-	hx_string_finish(result);
 	return result;
 }
 DEFINE_PRIM(_STRING,__string_to_lower_case,_STRING);
@@ -1118,12 +1130,11 @@ HL_PRIM vstring *HL_NAME(__string_to_upper_case)( vstring *value ) {
 	const vbyte *text = hx_string_data(value);
 	int bytes = hx_string_units(value);
 	hx_unit *output;
-	vstring *result = hx_string_alloc(bytes, hx_string_known_length(value), &output);
+	vstring *result = hx_string_alloc(bytes, &output);
 	for( int index = 0; index < bytes; index++ ) {
 		vbyte code = text[index];
 		output[index] = code >= 'a' && code <= 'z' ? (vbyte)(code - ('a' - 'A')) : code;
 	}
-	hx_string_finish(result);
 	return result;
 }
 DEFINE_PRIM(_STRING,__string_to_upper_case,_STRING);
@@ -1143,7 +1154,7 @@ static int hx_string_rfind( vstring *value, vstring *needle, int start ) {
 	if( start > text_utf16 - search_utf16 ) start = text_utf16 - search_utf16;
 	const vbyte *text = hx_string_data(value);
 	const vbyte *search = hx_string_data(needle);
-	int text_bytes = value->byte_length, search_bytes = needle->byte_length;
+	int text_bytes = value->length, search_bytes = needle->length;
 	if( text_bytes != text_utf16 && hx_utf8_has_surrogate(search, search_bytes) ) {
 		for( int at = start; at >= 0; at-- )
 			if( hx_utf16_matches_at(value, at, needle) ) return at;
@@ -1202,7 +1213,7 @@ DEFINE_PRIM(_I32,__string_char_code_at,_STRING _I32);
 
 HL_PRIM vstring *HL_NAME(__string_char_at)( vstring *value, int index ) {
 	int unit = hx_utf16_unit_at(value, index);
-	return unit >= 0 ? hx_single_char_string(unit) : hx_string_copy_utf8(NULL, 0, 0);
+	return unit >= 0 ? hx_single_char_string(unit) : hx_string_copy_utf8(NULL, 0);
 }
 DEFINE_PRIM(_STRING,__string_char_at,_STRING _I32);
 
@@ -1223,7 +1234,7 @@ HL_PRIM vstring *HL_NAME(__string_from_char_code)( int code ) {
 	vbyte pair_buf[8];
 	int b0 = hx_utf8_encode_cp(((offset >> 10) & 1023) + 0xD800, pair_buf);
 	int b1 = hx_utf8_encode_cp((offset & 1023) + 0xDC00, pair_buf + b0);
-	return hx_string_copy_utf8(pair_buf, b0 + b1, 2);
+	return hx_string_copy_utf8(pair_buf, b0 + b1);
 }
 DEFINE_PRIM(_STRING,__string_from_char_code,_I32);
 
@@ -1243,7 +1254,7 @@ extern double hl_parse_double( const uchar *text, int length, int *consumed );
 HL_PRIM double HL_NAME(__std_parse_float)( vstring *value ) {
 	if( value == NULL ) return NAN;
 	const vbyte *text = hx_string_data(value);
-	int bytes = value->byte_length;
+	int bytes = value->length;
 	int position = 0, consumed = 0;
 	while( position < bytes && (text[position] == ' ' || (text[position] >= 9 && text[position] <= 13)) )
 		position++;
@@ -1262,10 +1273,10 @@ HL_PRIM double HL_NAME(__std_parse_float)( vstring *value ) {
 		return consumed == 0 ? NAN : result;
 	}
 	const uchar *wide = hx_string_ustr(value);
-	int wpos = 0;
-	while( wpos < value->length && (wide[wpos] == ' ' || (wide[wpos] >= 9 && wide[wpos] <= 13)) )
+	int length = hx_string_length(value), wpos = 0;
+	while( wpos < length && (wide[wpos] == ' ' || (wide[wpos] >= 9 && wide[wpos] <= 13)) )
 		wpos++;
-	double result = hl_parse_double(wide + wpos, value->length - wpos, &consumed);
+	double result = hl_parse_double(wide + wpos, length - wpos, &consumed);
 	return consumed == 0 ? NAN : result;
 }
 DEFINE_PRIM(_F64,__std_parse_float,_STRING);
@@ -1387,16 +1398,14 @@ HL_PRIM vstring *HL_NAME(__string_replace)( vstring *value, vstring *sub, vstrin
 	if( sub_bytes == 0 ) {
 		/* Haxe's replace of an empty text puts `by` between the UTF-16 units. */
 		int value_utf16 = hx_string_length(value);
-		int by_utf16 = hx_string_length(by);
-		if( value_utf16 <= 1 ) return hx_string_copy_utf8(text, value_bytes, value_utf16);
+		if( value_utf16 <= 1 ) return hx_string_copy_utf8(text, value_bytes);
 		if( value_bytes == value_utf16 ) {
 			int64_t matches = (int64_t)(value_utf16 - 1);
 			int64_t out_bytes64 = (int64_t)value_bytes + matches * (int64_t)by_bytes;
-			int64_t out_utf16_64 = (int64_t)value_utf16 + matches * (int64_t)by_utf16;
-			if( out_bytes64 >= 0x7FFFFFFF || out_utf16_64 >= 0x7FFFFFFF )
+			if( out_bytes64 >= 0x7FFFFFFF )
 				hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
 			hx_unit *output;
-			vstring *result = hx_string_alloc((int)out_bytes64, (int)out_utf16_64, &output);
+			vstring *result = hx_string_alloc((int)out_bytes64, &output);
 			int out_pos = 0;
 			for( int i = 0; i < value_bytes; i++ ) {
 				if( i > 0 && by_bytes > 0 ) {
@@ -1423,14 +1432,10 @@ HL_PRIM vstring *HL_NAME(__string_replace)( vstring *value, vstring *sub, vstrin
 			offset++;
 	}
 	int64_t out_bytes64 = (int64_t)value_bytes + (int64_t)matches * ((int64_t)by_bytes - (int64_t)sub_bytes);
-	int value_utf16 = hx_string_known_length(value), sub_utf16 = hx_string_known_length(sub),
-		by_utf16 = hx_string_known_length(by);
 	if( out_bytes64 < 0 || out_bytes64 >= 0x7FFFFFFF )
 		hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
-	int out_utf16 = value_utf16 < 0 || sub_utf16 < 0 || by_utf16 < 0 ? -1
-		: (int)((int64_t)value_utf16 + (int64_t)matches * ((int64_t)by_utf16 - (int64_t)sub_utf16));
 	hx_unit *output;
-	vstring *result = hx_string_alloc((int)out_bytes64, out_utf16, &output);
+	vstring *result = hx_string_alloc((int)out_bytes64, &output);
 	int source_offset = 0, output_offset = 0;
 	while( source_offset < value_bytes ) {
 		if( source_offset <= value_bytes - sub_bytes
@@ -1443,7 +1448,6 @@ HL_PRIM vstring *HL_NAME(__string_replace)( vstring *value, vstring *sub, vstrin
 			output[output_offset++] = text[source_offset++];
 		}
 	}
-	hx_string_finish(result);
 	return result;
 }
 DEFINE_PRIM(_STRING,__string_replace,_STRING _STRING _STRING);
@@ -1460,35 +1464,35 @@ HL_PRIM vstring *HL_NAME(__string_substring)( vstring *value, int start, int end
 		end = swap;
 	}
 	int count = end - start;
-	if( count <= 0 ) return hx_string_copy_utf8(NULL, 0, 0);
+	if( count <= 0 ) return hx_string_copy_utf8(NULL, 0);
 	const vbyte *src = hx_string_data(value);
-	if( value->byte_length == value->length )
-		return hx_string_copy_utf8(src + start, count, count);
+	if( value->length == length )
+		return hx_string_copy_utf8(src + start, count);
 	int start_half = 0, end_half = 0;
-	int start_b = hx_utf16_to_byte(src, value->byte_length, value->length, start, &start_half);
-	int end_b = hx_utf16_to_byte(src, value->byte_length, value->length, end, &end_half);
+	int start_b = hx_utf16_to_byte(src, value->length, length, start, &start_half);
+	int end_b = hx_utf16_to_byte(src, value->length, length, end, &end_half);
 	if( !start_half && !end_half )
-		return hx_string_copy_utf8(src + start_b, end_b - start_b, count);
+		return hx_string_copy_utf8(src + start_b, end_b - start_b);
 	vbyte lead_buf[3], trail_buf[3];
 	int lead_bytes = 0, trail_bytes = 0;
 	int mid_start = start_b, mid_end = end_b;
 	if( start_half ) {
 		int next = start_b;
-		int cp = hx_utf8_decode_at(src, value->byte_length, start_b, &next);
+		int cp = hx_utf8_decode_at(src, value->length, start_b, &next);
 		int lo = 0xDC00 + ((cp - 0x10000) & 0x3FF);
 		lead_bytes = hx_utf8_encode_cp(lo, lead_buf);
 		mid_start = next;
 	}
 	if( end_half ) {
 		int next = end_b;
-		int cp = hx_utf8_decode_at(src, value->byte_length, end_b, &next);
+		int cp = hx_utf8_decode_at(src, value->length, end_b, &next);
 		int hi = 0xD800 + ((cp - 0x10000) >> 10);
 		trail_bytes = hx_utf8_encode_cp(hi, trail_buf);
 		mid_end = end_b;
 	}
 	int mid_bytes = mid_end > mid_start ? mid_end - mid_start : 0;
 	hx_unit *output;
-	vstring *result = hx_string_alloc(lead_bytes + mid_bytes + trail_bytes, count, &output);
+	vstring *result = hx_string_alloc(lead_bytes + mid_bytes + trail_bytes, &output);
 	if( lead_bytes > 0 ) memcpy(output, lead_buf, (size_t)lead_bytes);
 	if( mid_bytes > 0 ) memcpy(output + lead_bytes, src + mid_start, (size_t)mid_bytes);
 	if( trail_bytes > 0 ) memcpy(output + lead_bytes + mid_bytes, trail_buf, (size_t)trail_bytes);

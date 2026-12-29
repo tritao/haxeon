@@ -473,7 +473,7 @@ HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
 	// The collector may move the text while this thread blocks.
 	vbyte *pinned = (vbyte *)value->bytes;
 	const vbyte *src = pinned;
-	int len = value->byte_length;
+	int len = value->length;
 	int run_start = 0;
 	hl_gc_pin(pinned);
 	hl_blocking(true);

@@ -64,7 +64,7 @@ enum abstract HlRuntimeHeader(Int) {
 	/** `varray`: the type word, the element type (field 0), then `size` (field 1) and `capacity` (field 2). */
 	var ArrayHeader = 1;
 
-	/** `vstring`: the type word, then `bytes` (field 0), `length` (field 1), `hash` (field 2), and `byte_length` (field 3). */
+	/** `vstring`: the type word, then `bytes` (field 0), `byte_length` (field 1), and `hash` (field 2). */
 	var StringHeader = 2;
 }
 

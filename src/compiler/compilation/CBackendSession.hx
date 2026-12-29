@@ -87,7 +87,6 @@ class CBackendSession implements BackendSession {
 		var plain = HlPlainBuild.trim(ir, context.options.checkReuse, session == null ? null : session.hlFunctions),
 			assembler = HlPlainBuild.assembler(false);
 		assembler.keepsProgram = true;
-		assembler.countsStringLength = context.options.compatHaxe;
 		assembler.sources = context.sourceAnchors();
 		var assembly = assembler.assemble(plain, [for (fn in plain.functions) fn.name], Patch);
 		var assembledAt = Sys.time() * 1000.0, allocationAfterAssembly = AllocationMeter.sample();

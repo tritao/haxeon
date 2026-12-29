@@ -1555,25 +1555,13 @@ class CFunctionLower {
 			case ReceiverCheck:
 				nullCheck(row, body.operand(row, 0));
 			case StringLength:
-				// The field read in place, as the bytecode reads it.
+				// UTF-16 units, which the runtime counts; a null string fails naming `length`, as the bytecode does.
 				nullCheck(row, body.operand(row, 0), "length");
-				// -1 in a String made without its UTF-16 count (`HlSymbolTable.internStringObject`): the runtime counts it.
-				var slow = callOf(row, module.requireSlot(name)), text = '((vstring*)${v(body.operand(row, 0))})';
-				assign(row, '$text->length >= 0 ? $text->length : $slow', module.i32);
+				assign(row, callOf(row, module.requireSlot(name)), module.i32);
 			case StringHash:
 				// The hash the String keeps, else the runtime's, which computes and keeps it.
 				var value = valueOrNull(body.operand(row, 0)), slow = callOf(row, module.requireSlot(name));
 				line('{ vstring *s = (vstring*)$value; ${v(output)} = s && s->hash ? s->hash : $slow; }');
-			case StringCharCodeAt:
-				if (!output.exists() || types.isVoid(typeOf(output)))
-					return;
-				var value = valueOrNull(body.operand(row, 0)),
-					index = v(body.operand(row, 1)),
-					slow = callOf(row, module.requireSlot(base));
-				line('{ vstring *s = (vstring*)$value; int i = $index; '
-					+ 'if( HLC_LIKELY(s && (unsigned)i < (unsigned)s->length) ) '
-					+ '${v(output)} = HLC_LIKELY(s->byte_length == s->length) ? (int)((const vbyte*)s->bytes)[i] : $slow; '
-					+ 'else ${v(output)} = -1; }');
 			case ReferenceIdentity:
 				line('${v(output)} = (void*)${v(body.operand(row, 0))} == (void*)${v(body.operand(row, 1))};');
 			case ObjectClassId:
@@ -1883,11 +1871,11 @@ class CFunctionLower {
 				this.out.add(", *").add(r).add(" = (vstring*)").add(right);
 				this.out.add("; if( ").add(l).add(" == ").add(r).add(" ) ").add(out);
 				this.out.add("true; else if( !").add(l).add(" || !").add(r);
-				this.out.add(" || ").add(l).add("->byte_length != ").add(r).add("->byte_length ) ").add(out);
+				this.out.add(" || ").add(l).add("->length != ").add(r).add("->length ) ").add(out);
 				this.out.add("false; else if( ").add(l).add("->bytes == ").add(r).add("->bytes || ").add(l);
-				this.out.add("->byte_length == 0 ) ").add(out).add("true; else if( ((const vbyte*)").add(l);
+				this.out.add("->length == 0 ) ").add(out).add("true; else if( ((const vbyte*)").add(l);
 				this.out.add("->bytes)[0] != ((const vbyte*)").add(r).add("->bytes)[0] ) ").add(out);
-				this.out.add("false; else if( ").add(l).add("->byte_length == 1 ) ").add(out);
+				this.out.add("false; else if( ").add(l).add("->length == 1 ) ").add(out);
 				this.out.add("true; else ").add(out);
 				writeCallOf(row, native);
 				this.out.add("; }\n");
@@ -1898,7 +1886,7 @@ class CFunctionLower {
 				var id = temporaries++,
 					value = valueOrNull(body.operand(row, 0)),
 					prefix = valueOrNull(body.operand(row, 1));
-				line('{ vstring *sv$id = (vstring*)$value, *sp$id = (vstring*)$prefix; int vl$id = sv$id ? sv$id->byte_length : 0, pl$id = sp$id ? sp$id->byte_length : 0; const vbyte *vb$id = sv$id ? (const vbyte*)sv$id->bytes : NULL, *pb$id = sp$id ? (const vbyte*)sp$id->bytes : NULL; ${out}(pl$id <= vl$id && (pl$id == 0 || (vb$id[0] == pb$id[0] && (pl$id == 1 || memcmp(vb$id + 1, pb$id + 1, (size_t)(pl$id - 1)) == 0)))); }');
+				line('{ vstring *sv$id = (vstring*)$value, *sp$id = (vstring*)$prefix; int vl$id = sv$id ? sv$id->length : 0, pl$id = sp$id ? sp$id->length : 0; const vbyte *vb$id = sv$id ? (const vbyte*)sv$id->bytes : NULL, *pb$id = sp$id ? (const vbyte*)sp$id->bytes : NULL; ${out}(pl$id <= vl$id && (pl$id == 0 || (vb$id[0] == pb$id[0] && (pl$id == 1 || memcmp(vb$id + 1, pb$id + 1, (size_t)(pl$id - 1)) == 0)))); }');
 				return true;
 			case "__string_ends_with":
 				if (out == "")
@@ -1906,31 +1894,13 @@ class CFunctionLower {
 				var id = temporaries++,
 					value = valueOrNull(body.operand(row, 0)),
 					suffix = valueOrNull(body.operand(row, 1));
-				line('{ vstring *sv$id = (vstring*)$value, *ss$id = (vstring*)$suffix; int vl$id = sv$id ? sv$id->byte_length : 0, sl$id = ss$id ? ss$id->byte_length : 0; const vbyte *vb$id = sv$id ? (const vbyte*)sv$id->bytes : NULL, *sb$id = ss$id ? (const vbyte*)ss$id->bytes : NULL; ${out}(sl$id <= vl$id && (sl$id == 0 || (vb$id[vl$id - 1] == sb$id[sl$id - 1] && (sl$id == 1 || memcmp(vb$id + (vl$id - sl$id), sb$id, (size_t)(sl$id - 1)) == 0)))); }');
-				return true;
-			case "__string_is_space":
-				if (out == "")
-					return true;
-				var native = module.requireSlot(base),
-					slow = callOf(row, native),
-					id = temporaries++,
-					value = valueOrNull(body.operand(row, 0)),
-					index = v(body.operand(row, 1));
-				line('{ vstring *s$id = (vstring*)$value; if( HLC_LIKELY(s$id && (unsigned)$index < (unsigned)s$id->length) ) { if( HLC_LIKELY(s$id->byte_length == s$id->length) ) { vbyte c$id = ((const vbyte*)s$id->bytes)[$index]; ${out}((c$id > 8 && c$id < 14) || c$id == 32); } else ${out}$slow; } else ${out}false; }');
-				return true;
-			case "__string_length":
-				if (out == "")
-					return true;
-				var id = temporaries++,
-					value = valueOrNull(body.operand(row, 0)),
-					slow = callOf(row, module.requireSlot("__string_length"));
-				line('{ vstring *s$id = (vstring*)$value; ${out}(!s$id ? 0 : s$id->length >= 0 ? s$id->length : $slow); }');
+				line('{ vstring *sv$id = (vstring*)$value, *ss$id = (vstring*)$suffix; int vl$id = sv$id ? sv$id->length : 0, sl$id = ss$id ? ss$id->length : 0; const vbyte *vb$id = sv$id ? (const vbyte*)sv$id->bytes : NULL, *sb$id = ss$id ? (const vbyte*)ss$id->bytes : NULL; ${out}(sl$id <= vl$id && (sl$id == 0 || (vb$id[vl$id - 1] == sb$id[sl$id - 1] && (sl$id == 1 || memcmp(vb$id + (vl$id - sl$id), sb$id, (size_t)(sl$id - 1)) == 0)))); }');
 				return true;
 			case "__string_utf8_length":
 				if (out == "")
 					return true;
 				var id = temporaries++, value = valueOrNull(body.operand(row, 0));
-				line('{ vstring *s$id = (vstring*)$value; ${out}(s$id ? s$id->byte_length : 0); }');
+				line('{ vstring *s$id = (vstring*)$value; ${out}(s$id ? s$id->length : 0); }');
 				return true;
 			case "__string_byte_at":
 				if (out == "")
@@ -1938,7 +1908,7 @@ class CFunctionLower {
 				var id = temporaries++,
 					value = valueOrNull(body.operand(row, 0)),
 					index = v(body.operand(row, 1));
-				line('{ vstring *s$id = (vstring*)$value; int i$id = $index; ${out}(HLC_LIKELY(s$id && (unsigned)i$id < (unsigned)s$id->byte_length) ? (int)((const vbyte*)s$id->bytes)[i$id] : 0); }');
+				line('{ vstring *s$id = (vstring*)$value; int i$id = $index; ${out}(HLC_LIKELY(s$id && (unsigned)i$id < (unsigned)s$id->length) ? (int)((const vbyte*)s$id->bytes)[i$id] : 0); }');
 				return true;
 			case "__bytes_held":
 				// What `hx_bytes` starts with (native/runtime/runtime.h).

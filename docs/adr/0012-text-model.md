@@ -113,11 +113,15 @@ that confusion enters.
    - `length`, `charCodeAt`, `charAt`, `substr`, `substring`, `indexOf` and `lastIndexOf` on a `String` compile only with
      `--compat=haxe` (and inside the standard library, which implements that API). Without it, each is E1005, naming the
      replacement. They are still compiler builtins, not members declared in `stdlib/compat/`: compat is what admits them.
-   - No string is counted unless Haxe's API can ask. On HashLink and the C backend the `length` field stays in `vstring`,
-     because `libhl` requires it. A program built without compat leaves the field unnamed and uncounted (-1), and the
-     runtime counts when something asks; a program built with compat counts each string when it is made, as before.
-   - On Wasm the count is gone from the string header and the GC struct. `length` and `charCodeAt` read the UTF-8 bytes on
-     each call, so they are linear, and a loop that indexes a long string by integers is quadratic.
+   - No string holds its count of UTF-16 units. On HashLink and the C backend `vstring` is the type, the bytes, the
+     byte length and the cached hash: 24 bytes on 64-bit, starting as `hx_bytes` does. The byte length is where a stock
+     String keeps `length`, and it has no name; `libhl` tells the two apart by their fields, two for a stock String and
+     three for a UTF-8 one, so the fork still runs stock Haxe bytecode.
+   - On HashLink and the C backend `length` and `charCodeAt` call the runtime, which scans a String of at most 64 bytes
+     and remembers longer ones' counts per thread, so a loop over one string stays linear. Those calls cost several times
+     what reading a stored count did.
+   - On Wasm `length` and `charCodeAt` read the UTF-8 bytes on each call, so they are linear, and a loop that indexes a
+     long string by integers is quadratic.
    - `tests/integration/test-integer-text.hx` keeps the integer calls out of `src`, the packages and `std`.
 
    None of this is a shim: the methods are now part of Haxe's API, which a program asks for.

@@ -356,7 +356,7 @@ class CStaticCode {
 				default: throw new InternalError('C backend: constant of HashLink type $type, which is not a base class');
 			};
 			// The runtime's test for a String stored as UTF-8 (`hl_is_string_type`): its first field's bytes are the UTF-8 text.
-			var utf8String = types.typeName(type) == "String" && own.length == 4;
+			var utf8String = types.typeName(type) == "String" && own.length == 3;
 			var group = groupOf.get(type), fresh = group == null;
 			if (group == null) {
 				group = new CConstantGroup(groups.length, type);

@@ -115,17 +115,10 @@ class HlSymbolTable {
 	static inline final OBJECTS = 8;
 	static inline final ALL = 15;
 
-	/**
-	 * Whether the String type names its `length` field, as Haxe's API (`--compat=haxe`) reads it: without the name the runtime
-	 * leaves strings uncounted (`internStringObject`).
-	 */
-	public var countsStringLength:Bool = true;
-
 	public function new() {}
 
 	public function copy():HlSymbolTable {
 		var result = new HlSymbolTable();
-		result.countsStringLength = countsStringLength;
 		result.classIds = classIds;
 		for (value in ints)
 			result.internInt(value);
@@ -161,7 +154,6 @@ class HlSymbolTable {
 		result.objectIndices = objectIndices;
 		result.objectMethodIndices = objectMethodIndices;
 		result.classIds = classIds;
-		result.countsStringLength = countsStringLength;
 		result.pendingTypes = pendingTypes;
 		shared = ALL;
 		result.shared = ALL;
@@ -595,13 +587,15 @@ class HlSymbolTable {
 	}
 
 	public static inline final STRING_BYTES_FIELD = 0;
-	public static inline final STRING_LENGTH_FIELD = 1;
+
+	/**
+	 * The field of a String, and of `StringHeader`, that keeps its UTF-8 byte length, where `hx_bytes` keeps its own. It is not
+	 * Haxe's `length`, which counts UTF-16 units and is counted when asked for (`__string_utf16_length`).
+	 */
+	public static inline final STRING_BYTE_LENGTH_FIELD = 1;
 
 	/** The field of a String, and of `StringHeader`, that keeps its hash (`__string_hash`), 0 until computed. */
 	public static inline final STRING_HASH_FIELD = 2;
-
-	/** The field of a String, and of `StringHeader`, that keeps its UTF-8 byte length (ASCII iff `byte_length == length`). */
-	public static inline final STRING_BYTE_LENGTH_FIELD = 3;
 
 	/** Compiler-only references used to access runtime headers with pointer-size-aware HashLink instructions. */
 	public function internReference(type:IrType):Int
@@ -749,13 +743,6 @@ class HlSymbolTable {
 		return index;
 	}
 
-	/**
-	 * HashLink's String layout, `_STRING` in native signatures: NUL-terminated UTF-8 data, its length in UTF-16 code units,
-	 * the cached hash string maps keep once computed (0 until then), and its UTF-8 byte length (ASCII iff `byte_length == length`).
-	 * The hash and byte_length fields have no name, so reflection and dynamic access do not see them, as in a stock String.
-	 * The length is Haxe's API: without it (`countsStringLength`) its field has no name either, and the runtime makes
-	 * strings without counting it, -1 until something asks (ADR 0012). Natives recognize the type by name and shape.
-	 */
 	function classId(name:String):Int {
 		var id = classIds.get(name);
 		return id == null ? -1 : id;
@@ -775,10 +762,15 @@ class HlSymbolTable {
 		return -1;
 	}
 
+	/**
+	 * HashLink's String layout, `_STRING` in native signatures: NUL-terminated UTF-8 data, its length in bytes, and the cached
+	 * hash string maps keep once computed (0 until then), 24 bytes on 64-bit. The length and hash have no name, so reflection
+	 * and dynamic access do not see them: a stock String's `length` counts UTF-16 units (ADR 0012). Natives recognize the type
+	 * by name and shape, two fields being a stock String and three a UTF-8 one.
+	 */
 	function internStringObject(keyId:SymbolId):Int {
 		var fields:Array<HlObjectField> = [
 			{name: internString("bytes"), type: internType(RawPtr)},
-			{name: internString(countsStringLength ? "length" : ""), type: internType(I32)},
 			{name: internString(""), type: internType(I32)},
 			{name: internString(""), type: internType(I32)}
 		],
@@ -811,37 +803,14 @@ class HlSymbolTable {
 			];
 			case StringHeader: [
 				{name: internString("bytes"), type: internType(RawPtr)},
-				{name: internString("length"), type: internType(I32)},
-				{name: internString("hash"), type: internType(I32)},
-				{name: internString("byte_length"), type: internType(I32)}
+				{name: internString("byte_length"), type: internType(I32)},
+				{name: internString("hash"), type: internType(I32)}
 			];
 		},
 			index = types.length;
 		types.push(HlTypeDef.Object(internString(key), -1, 0, fields, [], [], -1, []));
 		typeIndices.set(keyId, index);
 		return index;
-	}
-
-	/** Length in UTF-16 code units and UTF-8 bytes in one pass. */
-	public static function stringLengths(value:String):{utf16:Int, utf8:Int} {
-		var bytes = value.utf8Bytes(), utf16 = 0;
-		for (index in 0...bytes.length) {
-			var byte = bytes.get(index);
-			if ((byte & 0xC0) != 0x80)
-				utf16 += byte >= 0xF0 ? 2 : 1;
-		}
-		return {utf16: utf16, utf8: bytes.length};
-	}
-
-	/** Length in UTF-16 code units, independent of the host's own String encoding. */
-	public static function utf16Length(value:String):Int {
-		var bytes = std.bytes.Bytes.ofString(value), length = 0;
-		for (index in 0...bytes.length) {
-			var byte = bytes.get(index);
-			if ((byte & 0xC0) != 0x80)
-				length += byte >= 0xF0 ? 2 : 1;
-		}
-		return length;
 	}
 
 	/** Length in UTF-8 bytes, independent of the host's own String encoding. */

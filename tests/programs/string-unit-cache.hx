@@ -1,5 +1,6 @@
-// The count of UTF-16 units a string holds on Wasm from when it is made (added up for a join, known for a literal, a
-// substring or a number, counted for text from bytes or a split part) gives the answers a scan would, ASCII or not.
+// A String's UTF-16 length gives the answers a scan would, ASCII or not, wherever a target keeps it: Wasm counts it on each
+// call, and HashLink and the C backend keep a long String's count per thread (`hx_string_length`), which must not answer for
+// another String, also after the collector has reused the first one's memory.
 function main():Int {
 	var ascii = "abc", accented = "é🙂", joined = ascii + accented;
 	if (joined.length != 6 || joined.charCodeAt(3) != 0xE9 || joined.charCodeAt(4) != 0xD83D
@@ -31,5 +32,19 @@ function main():Int {
 	var astral = "x🙂y".substring(1, 3);
 	if (astral.length != 2 || (astral + "z").length != 3 || (astral + "z").charAt(2) != "z")
 		return 9;
+	for (round in 0...2000) {
+		// Past 64 bytes, and more strings at once than a thread remembers.
+		var fill = StringTools.lpad("", "a", 70 + round % 5);
+		var long = [fill, fill + "é", fill + "🙂", fill + "éé", fill + "ab", "ß" + fill];
+		var extra = [0, 1, 2, 2, 2, 1];
+		for (pass in 0...2)
+			for (at in 0...long.length)
+				if (long[at].length != fill.length + extra[at])
+					return 10;
+		if (round % 100 == 0)
+			std.memory.Collector.collect();
+		if (long[2].charCodeAt(fill.length + 1) != 0xDE42 || long[5].charAt(fill.length) != "a")
+			return 11;
+	}
 	return 42;
 }
