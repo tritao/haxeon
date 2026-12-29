@@ -114,6 +114,15 @@ class FrontendGraphPhase {
 			var reachability = new ModuleReachability(modules, entryModule, graphRoots, context.tolerateUnresolved);
 			var parseThreads = context.options.parseThreads > 1
 				? context.options.parseThreads : compiler.ir.pipeline.IrFunctionStages.irThreads();
+			// An editor's first analysis of a file parses its whole closure, which a chain of dependencies would do one by one.
+			if (context.analysisOnly && parseThreads > 1) {
+				var predictStarted = now();
+				var predicted = compiler.modules.ImportPrediction.unparsed(modules, [entryModule].concat(graphRoots),
+					parseThreads);
+				if (predicted.length >= compiler.modules.ImportPrediction.MIN_PARSES)
+					context.moduleAnalyzer.prefetchParses(predicted, parseThreads);
+				build.graphParseMs += now() - predictStarted;
+			}
 			while (reachability.hasNext(token)) {
 				if (parseThreads > 1) {
 					var wave:Array<ModuleState> = [reachability.next()];

@@ -513,6 +513,7 @@ class TestCatalog {
 		"LspLintMain",
 		"TestEntryUpgradesMain",
 		"LspCheckSessionMain",
+		"ImportPredictionMain",
 		"LanguageServiceMain",
 		"LanguageServiceBuildCacheMain",
 		"ImplicitConstructorServiceMain",
