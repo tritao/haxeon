@@ -31,6 +31,7 @@ __attribute__((import_module("haxeon_guest"), import_name("fuel_charge"))) exter
 #define BLOCK_MARKED 2u
 #define BLOCK_SCAN_REFERENCES 4u
 #define MIN_ALLOCATION_BUDGET 262144
+#define MAX_ALLOCATION_BUDGET 0x40000000u
 #define SMALL_LIMIT 1024u
 #define CLASS_COUNT (SMALL_LIMIT / 8u)
 // Blocks are at least a header long, so no block belongs to the first two classes; they hold the region's bounds,
@@ -173,10 +174,12 @@ static void grow_memory(uint32_t end) {
 		__builtin_trap();
 }
 
-// The next collection comes after allocating as many bytes as the last one kept, so the heap settles near twice
-// its live size.
+// The next collection comes after allocating twice as many bytes as the last one kept, so the heap settles near three
+// times its live size. A collection costs about what the live set and the heap do, so the headroom sets how much of a
+// run it takes: twice the live size rather than once halves the collections, and more than that gains little.
 static void replenish_budget(hx_heap *heap, uint32_t size) {
-	int32_t next = (int32_t)heap->live_bytes;
+	int32_t next = heap->live_bytes >= MAX_ALLOCATION_BUDGET / 2u ? (int32_t)MAX_ALLOCATION_BUDGET
+		: (int32_t)(heap->live_bytes * 2u);
 	if (next < MIN_ALLOCATION_BUDGET)
 		next = MIN_ALLOCATION_BUDGET;
 	heap->budget = next - (int32_t)size;
