@@ -11,6 +11,7 @@ import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.analysis.IrEdges.IrEdgeGivers;
 import compiler.ir.analysis.IrEdges.IrEdgeKind;
+import compiler.ir.pipeline.IrColdReads;
 import compiler.ir.pipeline.IrFunctionIndex;
 
 import compiler.core.InternalError;
@@ -22,6 +23,7 @@ import compiler.ir.Ir;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.reuse.IrWalkMemo.IrWalkGrowth;
 import compiler.semantic.SemanticSignature;
+import sys.thread.Mutex;
 
 /**
  * Which functions of an IR program are reachable, and the natives they call.
@@ -396,64 +398,29 @@ class IrReachability {
 
 	/**
 	 * Trims `program.natives`, `program.staticFields`, and `program.objects` (plus dangling class method entries)
-	 * directly from the already-pruned `program.functions`, without running a second reachability walk.
+	 * directly from the already-pruned `program.functions`, without running a second reachability walk. The bodies are
+	 * read on the IR threads, each into sets of its own: only what is in them matters to the trim,
+	 * which keeps the tables' order.
 	 */
 	public static function trimTablesFromProgram(program:IrProgram):Void {
-		var presentFunctions = new compiler.core.Symbol.SymbolMap<Bool>(),
-			usedNatives = new compiler.core.Symbol.SymbolMap<Bool>(),
-			accessedGlobals = new compiler.core.Symbol.SymbolMap<Bool>(),
-			kept:Map<String, Bool> = [],
-			classes:Array<String> = [],
-			endsUnreachable = false;
-		function keep(name:String):Void
-			if (!kept.exists(name)) {
-				kept.set(name, true);
-				classes.push(name);
-			}
-		function mention(type:IrType):Void
-			namedClasses(type, keep);
-		for (fn in program.functions) {
+		var read:Array<IrTableUses> = [], guard = new Mutex();
+		IrColdReads.each(program.functions, () -> {
+			var uses = new IrTableUses();
+			guard.acquire();
+			read.push(uses);
+			guard.release();
+			uses;
+		}, (fn, uses) -> {
+			uses.add(fn);
+			null;
+		});
+		var presentFunctions = new compiler.core.Symbol.SymbolMap<Bool>(), all = new IrTableUses();
+		for (fn in program.functions)
 			presentFunctions.set(fn.symbol.symbolId(), true);
-			namedClasses(fn.result, keep);
-			for (argument in fn.arguments)
-				namedClasses(argument.type, keep);
-			var body = fn.encodedBody();
-			for (block in 0...body.blockCount()) {
-				var terminator = body.terminatorRow(block), row = body.firstRow(block);
-				while (row >= 0 && row != terminator) {
-					var output = body.output(row);
-					if (output.exists())
-						mention(body.valueType(output));
-					switch body.opcode(row) {
-						case IrOpcode.Call | IrOpcode.StaticClosure:
-							usedNatives.set(body.symbol(row).symbolId(), true);
-						case IrOpcode.GlobalGet | IrOpcode.GlobalSet:
-							accessedGlobals.set(body.symbol(row).symbolId(), true);
-						case IrOpcode.TypeDescriptor:
-							accessedGlobals.set(SymbolTable.intern(compiler.ir.passes.objects.IrTypeDescriptors
-								.global(body.symbol(row).name)),
-								true);
-						case IrOpcode.IteratorNext:
-							if (body.valueType(output).match(Dyn | SharedRef | Structure(_)))
-								usedNatives.set(SymbolTable.intern("__array_get_any"), true);
-						case IrOpcode.TypeValue:
-							mention(body.typeOperand(row));
-						case IrOpcode.StructureGet | IrOpcode.StructureSet:
-							switch body.valueType(body.operand(row, 0)) {
-								case Structure(shape): keep(shape.name());
-								default:
-							}
-							IrStructureAccess.eachRequiredHelper(body, row,
-								name -> usedNatives.set(SymbolTable.intern(name), true));
-						default:
-					}
-					row = body.nextRow(row);
-				}
-				if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Unreachable)
-					endsUnreachable = true;
-			}
-		}
-		applyTrimmedTables(program, presentFunctions, usedNatives, accessedGlobals, kept, classes, endsUnreachable);
+		for (uses in read)
+			all.merge(uses);
+		applyTrimmedTables(program, presentFunctions, all.natives, all.globals, all.kept, all.classes,
+			all.endsUnreachable);
 	}
 
 	static function applyTrimmedTables(program:IrProgram,
@@ -1178,4 +1145,82 @@ class IrTableUsesScratch {
 	public final seenTypeIds = new haxe.ds.IntMap<Bool>();
 
 	public function new() {}
+}
+
+/** What the bodies `IrReachability.trimTablesFromProgram` reads use of the program's tables. */
+private class IrTableUses {
+	public final natives = new compiler.core.Symbol.SymbolMap<Bool>();
+	public final globals = new compiler.core.Symbol.SymbolMap<Bool>();
+	public final kept:Map<String, Bool> = [];
+	public final classes:Array<String> = [];
+	public var endsUnreachable = false;
+
+	/** The ids of the value types already looked into: most instructions of a body give a type met before. */
+	final seenTypeIds = new haxe.ds.IntMap<Bool>();
+
+	public function new() {}
+
+	function keep(name:String):Void
+		if (!kept.exists(name)) {
+			kept.set(name, true);
+			classes.push(name);
+		}
+
+	public function add(fn:IrFunction):Void {
+		var mention = keep;
+		IrReachability.namedClasses(fn.result, mention);
+		for (argument in fn.arguments)
+			IrReachability.namedClasses(argument.type, mention);
+		var body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var terminator = body.terminatorRow(block), row = body.firstRow(block);
+			while (row >= 0 && row != terminator) {
+				var output = body.output(row);
+				if (output.exists()) {
+					var typeId = body.valueTypeId(output);
+					if (!seenTypeIds.exists(typeId)) {
+						seenTypeIds.set(typeId, true);
+						IrReachability.namedClasses(body.valueType(output), mention);
+					}
+				}
+				switch body.opcode(row) {
+					case IrOpcode.Call | IrOpcode.StaticClosure:
+						natives.set(body.symbol(row).symbolId(), true);
+					case IrOpcode.GlobalGet | IrOpcode.GlobalSet:
+						globals.set(body.symbol(row).symbolId(), true);
+					case IrOpcode.TypeDescriptor:
+						globals.set(SymbolTable.intern(compiler.ir.passes.objects.IrTypeDescriptors
+							.global(body.symbol(row)
+							.name)), true);
+					case IrOpcode.IteratorNext:
+						if (body.valueType(output).match(Dyn | SharedRef | Structure(_)))
+							natives.set(SymbolTable.intern("__array_get_any"), true);
+					case IrOpcode.TypeValue:
+						IrReachability.namedClasses(body.typeOperand(row), mention);
+					case IrOpcode.StructureGet | IrOpcode.StructureSet:
+						switch body.valueType(body.operand(row, 0)) {
+							case Structure(shape): keep(shape.name());
+							default:
+						}
+						IrStructureAccess.eachRequiredHelper(body, row,
+							name -> natives.set(SymbolTable.intern(name), true));
+					default:
+				}
+				row = body.nextRow(row);
+			}
+			if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Unreachable)
+				endsUnreachable = true;
+		}
+	}
+
+	public function merge(other:IrTableUses):Void {
+		for (id in other.natives.keys())
+			natives.set(id, true);
+		for (id in other.globals.keys())
+			globals.set(id, true);
+		for (name in other.classes)
+			keep(name);
+		if (other.endsUnreachable)
+			endsUnreachable = true;
+	}
 }

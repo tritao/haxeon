@@ -513,3 +513,48 @@ Warm builds: three of the compiler's own commits rebuilt in one session, and two
 `--check-reuse`, each wrote the bytes of a fresh build (`tests/integration/test-edit-replay.py`).
 
 Not measured: a compile server's cold build, the Wasm targets' compile time, peak memory, an idle machine, macOS and Windows.
+
+## Wave 103: two more serial walks, and per-body allocations
+
+Measured ahead of time on a busy machine (load average 7 to 17), alternating the compiler before and after on one frozen copy of its own
+sources and on the 1,000 units, release, to HashLink bytecode. Every output, before and after, on 1, 4 and 8 threads, was the same
+bytes (self SHA-256 `60ba3ffcd8b3277b...`, 1,000 units `9a01e602aca6...`).
+
+**What changed.**
+
+- **Trimming the tables** of a one-shot build (`IrReachability.trimTablesFromProgram`, in the backend) read every body on the main
+  thread. It reads them on the IR threads, each into sets of its own, and looks into each value type once.
+- **The enum escape walk** (`IrEnumEscapeReach`) turned the `SymbolId` of a type into its name and interned or looked up the name
+  again. It uses the id.
+- **`MapEscapeAnalysis`** made its arrays and maps for every body. A body that declares no new map, which is most, makes none.
+- **`LocalBindingChecker`** made three tables for every body that are now made with their first entry.
+
+Main thread time at 8 threads, from three alternating sampled profiles of the compiler as bytecode (the only profiler this machine
+allows; ahead of time the same work is shorter): the table trim 44-48 ms before and 14-18 after, the escape walk 71-88 and 45-50.
+
+| program | threads | runs | wall ms median before | after | minimum before | after | front-end allocation MB before | after |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| self | 1 | 9 | 11,720 | 12,180 | 11,340 | 11,470 | 1,549 | 1,534 |
+| self | 4 | 9 | 6,410 | 6,150 | 6,240 | 5,570 | 1,677 | 1,660 |
+| self | 8 | 9 | 4,540 | 4,780 | 4,150 | 4,040 | 1,754 | 1,736 |
+| 1,000 units | 1 | 9 | 1,990 | 1,980 | 1,750 | 1,730 | 409 | 403 |
+| 1,000 units | 4 | 31 | 1,050 | 1,060 | 860 | 880 | 421 | 416 |
+| 1,000 units | 8 | 9 | 970 | 970 | 920 | 900 | 426 | 421 |
+
+**No change in wall time can be told from the noise.** Front-end allocation is about 1% lower, and peak RSS of the 1,000 units about 5 MiB
+lower (CPU time did not move). `haxeon check` of the 1,000 units (`compile-speed/run.py --only haxeon-check`) takes 1.16 to 1.25 s and 3.7
+to 3.9 CPU seconds both before and after, but for one outlier after (1.49 s), with a peak of 579-583 MiB of anonymous memory before and
+574-576 after.
+
+**Where the front end's allocations are** (1,000 units, a sample of one allocation in 67): no expression or call site stands out. By
+count the largest are `BodyResolution.detachColumns`, lambdas (`ClosureTyper.typeLambdaParts`), the typed body's columns,
+`QualifiedName.parent` (called mostly by the purity solver), the local scopes and the signature arrays, each 1 to 2%. A cut much larger
+than this one needs a change of representation, not a pool.
+
+`hlprof-live --alloc-interval N` samples one allocation in N and weights it by N, so one large array can look like megabytes of churn:
+rank by sample count too.
+
+**Still serial**, on the same profiles: the null folds' reachability walks, the type-aware walk (its prepared edges are put in a map on the
+main thread) and the inliner's setup. These are worklists whose order decides what is followed, and were left alone.
+
+Not measured: an idle machine, a compile server's build, the Wasm targets, macOS and Windows.

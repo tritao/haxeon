@@ -61,7 +61,8 @@ private class LocalUse {
  */
 class LocalBindingChecker extends BindingWalker {
 	final finals:Map<Int, Bool>;
-	final functions:Map<Int, Bool> = [];
+	/** The named local functions; this and the two tables below are made with their first entry, which most bodies lack. */
+	var functions:Null<Map<Int, Bool>> = null;
 	final file:Null<SourceFile>;
 	final inactive:Null<InactiveCode>;
 
@@ -71,10 +72,10 @@ class LocalBindingChecker extends BindingWalker {
 	final locals:Map<Int, LocalUse> = [];
 
 	/** Declarations never reported: inline functions' parameters, `scoped` locals and the locals the parser generates. */
-	final exempt:Map<Int, Bool> = [];
+	var exempt:Null<Map<Int, Bool>> = null;
 
 	/** The pattern groups something read, and, while reporting, those already reported. */
-	final readGroups:Map<String, Bool> = [];
+	var readGroups:Null<Map<String, Bool>> = null;
 
 	/** The case whose patterns are being bound, for grouping their bindings by name. */
 	var patternCase:Null<String> = null;
@@ -113,12 +114,12 @@ class LocalBindingChecker extends BindingWalker {
 		switch initializer {
 			case Lambda(arguments, _, _, _, _, named):
 				if (named == true) {
-					functions.set(declaration, true);
+					declareFunction(declaration);
 					isFunction = true;
 				}
 				// An inline function's parameters are declared again as locals at each call (`BindingWalker.inlineCall`).
 				for (argument in arguments)
-					exempt.set(argument.span.start, true);
+					exemption(argument.span.start);
 			default:
 		}
 		var known = locals.get(declaration);
@@ -153,7 +154,8 @@ class LocalBindingChecker extends BindingWalker {
 		if (finals.exists(declaration))
 			throw new CompileError(new Diagnostic(DiagnosticCode.READ_ONLY_BINDING,
 				'Cannot reassign final local "$name"', span));
-		if (functions.exists(declaration))
+		var named = functions;
+		if (named != null && named.exists(declaration))
 			throw new CompileError(new Diagnostic(DiagnosticCode.READ_ONLY_BINDING,
 				'Cannot access function $name for writing', span));
 		var local = locals.get(declaration);
@@ -168,17 +170,43 @@ class LocalBindingChecker extends BindingWalker {
 		local.read = true;
 		var group = local.group;
 		if (group != null)
-			readGroups.set(group, true);
+			readGroup(group);
+	}
+
+	function declareFunction(declaration:Int):Void {
+		var table = functions;
+		if (table == null)
+			functions = table = [];
+		table.set(declaration, true);
+	}
+
+	function exemption(declaration:Int):Void {
+		var table = exempt;
+		if (table == null)
+			exempt = table = [];
+		table.set(declaration, true);
+	}
+
+	function isExempt(declaration:Int):Bool {
+		var table = exempt;
+		return table != null && table.exists(declaration);
+	}
+
+	function readGroup(group:String):Void {
+		var table = readGroups;
+		if (table == null)
+			readGroups = table = [];
+		table.set(group, true);
 	}
 
 	override function statement(value:AstStatement):Void
 		switch value {
 			case TemporaryDeclaration(local, _, _, _):
-				exempt.set(local.declaration, true);
+				exemption(local.declaration);
 				super.statement(value);
 			// A scoped local is held for its cleanup at the end of the scope; it need not be read.
 			case ScopedDeclaration(_, _, _, _, nameSpan):
-				exempt.set(nameSpan.start, true);
+				exemption(nameSpan.start);
 				super.statement(value);
 			// `x++;` writes `x`; nothing reads the value.
 			case Expression(PostfixIncrement(Variable(name, _), _, span), _):
@@ -213,7 +241,7 @@ class LocalBindingChecker extends BindingWalker {
 	override function bindPattern(pattern:AstExpression, span:SourceSpan):Void {
 		switch pattern {
 			case TemporaryVariable(local, _):
-				exempt.set(local.declaration, true);
+				exemption(local.declaration);
 			default:
 		}
 		super.bindPattern(pattern, span);
@@ -228,11 +256,11 @@ class LocalBindingChecker extends BindingWalker {
 				&& coldData.lambdas != null) ? coldData.lambdas[body.exprArg0At(initializerId)] : null;
 			if (lam != null) {
 				if (lam.isNamed == 2) {
-					functions.set(declaration, true);
+					declareFunction(declaration);
 					isFunction = true;
 				}
 				for (arg in lam.arguments)
-					exempt.set(body.extraSpanAt(arg.span).start, true);
+					exemption(body.extraSpanAt(arg.span).start);
 			}
 		}
 		var known = locals.get(declaration);
@@ -255,12 +283,12 @@ class LocalBindingChecker extends BindingWalker {
 		switch body.stmtKindAt(id) {
 			case STemporaryDeclaration:
 				var local = body.decodeTemporaryAt(body.stmtArg0At(id));
-				exempt.set(local.declaration, true);
+				exemption(local.declaration);
 				super.columnarStatement(body, id);
 			case SScopedDeclaration:
 				var arg2 = body.stmtArg2At(id);
 				var nameSpan = arg2 >= 0 ? body.extraSpanAt(arg2) : body.extraSpanAt(body.poolAt(~arg2 + 1));
-				exempt.set(nameSpan.start, true);
+				exemption(nameSpan.start);
 				super.columnarStatement(body, id);
 			case SExpression:
 				var eId:AstExprId = body.stmtArg0At(id);
@@ -309,7 +337,7 @@ class LocalBindingChecker extends BindingWalker {
 
 	override function bindColumnarPattern(body:AstBody, patternId:AstExprId, span:SourceSpan):Void {
 		if (body.exprKindAt(patternId) == KTemporaryVariable)
-			exempt.set(body.decodeTemporaryAt(body.exprArg0At(patternId)).declaration, true);
+			exemption(body.decodeTemporaryAt(body.exprArg0At(patternId)).declaration);
 		super.bindColumnarPattern(body, patternId, span);
 	}
 
@@ -334,16 +362,17 @@ class LocalBindingChecker extends BindingWalker {
 		reportHiddenTypes(warnings);
 		for (declaration in order) {
 			var local = locals.get(declaration);
-			if (local == null || local.read || local.kind == Parameter || exempt.exists(declaration)
+			if (local == null || local.read || local.kind == Parameter || isExempt(declaration)
 				|| !isSourceName(local.name) || mentionedInactive(local.name, local.span.start))
 				continue;
 			// A name bound by several alternatives of a case is one local: reported once, at its first binding, and renamed in
 			// every alternative, which must bind the same names.
 			var group = local.group, spans = [local.span];
 			if (group != null) {
-				if (readGroups.exists(group))
+				var read = readGroups;
+				if (read != null && read.exists(group))
 					continue;
-				readGroups.set(group, true);
+				readGroup(group);
 				for (other in order) {
 					var alternative = locals.get(other);
 					if (alternative != null && alternative != local && alternative.group == group)
@@ -374,7 +403,7 @@ class LocalBindingChecker extends BindingWalker {
 		for (declaration in order) {
 			var local = locals.get(declaration);
 			// A built-in type's name starts with a capital, which few locals' do.
-			if (local == null || exempt.exists(declaration) || local.name.length == 0
+			if (local == null || isExempt(declaration) || local.name.length == 0
 				|| !isCapital(StringTools.fastCodeAt(local.name, 0)))
 				continue;
 			var statics = compiler.runtime.BuiltinMethods.staticsOf(local.name);

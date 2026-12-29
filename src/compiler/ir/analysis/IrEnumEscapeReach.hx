@@ -297,8 +297,7 @@ class IrEnumEscapeReach {
 
 	function values(type:IrType, output:SymbolMap<Bool>, seenEnums:SymbolMap<Bool>, seenObjects:SymbolMap<Bool>):Void
 		switch type {
-			case Enum(nameSym), EnumTag(nameSym): var name = nameSym.name();
-				var id = SymbolTable.intern(name);
+			case Enum(id), EnumTag(id):
 				output.set(id, true);
 				var declaration = declarations.get(id);
 				if (declaration != null && !seenEnums.exists(id)) {
@@ -313,15 +312,12 @@ class IrEnumEscapeReach {
 				for (argument in arguments)
 					values(argument, output, seenEnums, seenObjects);
 				values(result, output, seenEnums, seenObjects);
-			case Obj(nameSym): var name = nameSym.name();
-				var id = SymbolTable.known(name);
-				if (!id.isNone()) {
-					var object = objects.get(id);
-					if (object != null && object.isValue && !seenObjects.exists(id)) {
-						seenObjects.set(id, true);
-						for (field in object.fields)
-							values(IrTypeTools.valueType(field.type), output, seenEnums, seenObjects);
-					}
+			case Obj(id):
+				var object = objects.get(id);
+				if (object != null && object.isValue && !seenObjects.exists(id)) {
+					seenObjects.set(id, true);
+					for (field in object.fields)
+						values(IrTypeTools.valueType(field.type), output, seenEnums, seenObjects);
 				}
 			default:
 		}
@@ -509,9 +505,8 @@ class IrEnumEscapeReach {
 		}
 		function walkReferences(type:IrType):Void {
 			switch type {
-				case Enum(nameSym), EnumTag(nameSym): var name = nameSym.name();
-					var id = SymbolTable.known(name);
-					if (!id.isNone() && !referenceEnums.exists(id)) {
+				case Enum(id), EnumTag(id):
+					if (!referenceEnums.exists(id)) {
 						referenceEnums.set(id, true);
 						var declaration = declarations.get(id);
 						if (declaration != null)
@@ -521,9 +516,8 @@ class IrEnumEscapeReach {
 									walkReferences(part);
 								}
 					}
-				case Obj(nameSym): var name = nameSym.name();
-					var id = SymbolTable.known(name);
-					if (id.isNone() || referenceObjects.exists(id))
+				case Obj(id):
+					if (referenceObjects.exists(id))
 						return;
 					referenceObjects.set(id, true);
 					var child = objects.get(id);
@@ -546,13 +540,12 @@ class IrEnumEscapeReach {
 					if (environments != null)
 						for (environment in environments)
 							walkReferences(environment);
-				case Virtual(nameSym): var name = nameSym.name();
-					var id = SymbolTable.intern(name);
+				case Virtual(id):
 					if (referenceVirtuals.exists(id))
 						return;
 					referenceVirtuals.set(id, true);
 					var anonymous = objects.get(id);
-					if (anonymous != null && SemanticSignature.isAnonymousName(name))
+					if (anonymous != null && SemanticSignature.isAnonymousName(id.name()))
 						walk(anonymous);
 					buildInterfaceImplementers();
 					var implementers = interfaceImplementers.get(id);

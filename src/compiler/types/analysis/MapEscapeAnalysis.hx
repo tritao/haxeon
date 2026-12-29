@@ -43,27 +43,37 @@ class MapEscapeAnalysis {
 	 * the copy of the function being typed.
 	 */
 	public static function fromResolution(resolution:BodyResolution, arguments:Array<AstArgument>):MapPrivacy {
+		// The declarations of new maps. Most bodies make none, and then there is nothing to follow.
 		var count = resolution.declarationIdentities.length,
-			fresh = [for (_ in 0...count) false],
-			escaped = [for (_ in 0...count) false],
-			operandDeclarations:Array<Int> = [],
-			operandPositions:Array<Int> = [];
+			fresh:Null<Array<Int>> = null;
 		var colBody = resolution.columnarBody,
 			colInits = resolution.declarationInitializerIds;
 		for (id in 0...count) {
 			if (resolution.declarationKinds[id] != BindingKind.Local)
 				continue;
+			var made = false;
 			if (colBody != null && colInits != null && colInits[id] != AstExprId.NONE) {
 				var initId = colInits[id];
-				fresh[id] = createsMapColumnar(colBody, initId)
+				made = createsMapColumnar(colBody, initId)
 					|| isEmptyLiteralOfMapColumnar(resolution.declarationType(id, arguments), colBody, initId);
 			} else {
 				var initializer = resolution.treeInitializerAt(id);
-				fresh[id] = initializer != null
+				made = initializer != null
 					&& (createsMap(initializer)
 					|| isEmptyLiteralOfMap(resolution.declarationType(id, arguments), initializer));
 			}
+			if (made) {
+				if (fresh == null)
+					fresh = [id];
+				else
+					fresh.push(id);
+			}
 		}
+		if (fresh == null)
+			return MapPrivacy.none;
+		var escaped = [for (_ in 0...count) false],
+			operandDeclarations:Array<Int> = [],
+			operandPositions:Array<Int> = [];
 		for (index in 0...resolution.length) {
 			var declaration = resolution.declarations[index];
 			if (declaration < 0)
@@ -93,9 +103,9 @@ class MapEscapeAnalysis {
 		}
 		// By identity, as the walk decided: declarations that share one are one.
 		var freshKeys:Map<Int, Bool> = [], escapedKeys:Map<Int, Bool> = [];
+		for (id in fresh)
+			freshKeys.set(resolution.declarationIdentities[id], true);
 		for (id in 0...count) {
-			if (fresh[id])
-				freshKeys.set(resolution.declarationIdentities[id], true);
 			if (escaped[id])
 				escapedKeys.set(resolution.declarationIdentities[id], true);
 		}
