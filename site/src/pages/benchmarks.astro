@@ -116,9 +116,10 @@ const runtimeLangMap: Record<string, { label: string; langKey: string; headline:
   'haxe-hl': { label: 'Haxe', langKey: 'haxe', headline: true, badge: 'HL JIT' },
   csharp: { label: 'C#', langKey: 'csharp', headline: true, badge: 'JIT' },
   'dart-jit': { label: 'Dart', langKey: 'dart', headline: true, badge: 'JIT' },
-  // Both are Haxeon's, so their labels name the backend, which the startup charts show without a badge.
-  'haxeon-wasm-gc': { label: 'Wasm GC', langKey: 'haxeon', headline: true },
-  'haxeon-wasm32': { label: 'Wasm32', langKey: 'haxeon', headline: true },
+  'haxeon-wasm-gc': { label: 'Haxeon', langKey: 'haxeon', headline: true, badge: 'Wasm GC' },
+  'haxeon-wasm32': { label: 'Haxeon (Wasm32)', langKey: 'haxeon', headline: true, badge: 'Wasm32' },
+  'dart-wasm': { label: 'Dart', langKey: 'dart', headline: true, badge: 'Wasm GC' },
+  'rust-wasm32': { label: 'Rust', langKey: 'rust', headline: true, badge: 'Wasm32' },
 };
 const rtMeta = (entry: string, fallbackTitle: string) =>
   runtimeLangMap[entry] ?? { label: fallbackTitle, langKey: entry, headline: true };
@@ -149,7 +150,7 @@ const kinds: Record<string, { id: string; heading: string; shortHeading: string;
     id: 'wasm',
     heading: 'WebAssembly',
     shortHeading: 'Wasm',
-    text: 'Haxeon’s two Wasm backends under Node (V8), with the host the web SDK ships. Module compilation is included.',
+    text: 'WebAssembly modules running under Node (V8): Haxeon Wasm GC & Wasm32 alongside Dart Wasm GC and Rust wasm32. Module compilation is included.',
     program: 'Module',
   },
 };
@@ -1348,7 +1349,7 @@ const strippedNote =
         <h2 id="runtime-speed">Runtime speed</h2>
         <p>
           The same {groups[0]?.problems.length ?? 6} algorithms in each language—native AOT executables against each
-          other and JITs against each other{groups.some((g) => g.id === 'wasm') && ', and Haxeon’s Wasm backends under Node'}.
+          other and JITs against each other{groups.some((g) => g.id === 'wasm') && ', and WebAssembly modules under Node'}.
           Whole-process medians on one core (startup included); lower is better.
         </p>
         {runtime.note && <p class="note"><strong>Preliminary.</strong> {runtime.note}</p>}
