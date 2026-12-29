@@ -1332,9 +1332,13 @@ class CompilerClient {
 		var outputSuffix = currentKey.substr(version.length),
 			resident:Array<{statePath:String, modified:Float, memory:Float, busy:Bool}> = [],
 			currentMemory = 0.0;
-		var stateName = stateFileName(), compiling = CompilerMemory.running(directory);
-		for (entry in FileSystem.readDirectory(directory)) {
-			if (!stateName.match(entry))
+		// One listing serves the whole pass: a user's session directory holds thousands of logs and peaks, and every build
+		// that compiled waits for this.
+		var entries = FileSystem.readDirectory(directory),
+			stateName = stateFileName(),
+			compiling = CompilerMemory.running(directory, entries);
+		for (entry in entries) {
+			if (!StringTools.endsWith(entry, ".json") || !stateName.match(entry))
 				continue;
 			var statePath = Path.join([directory, entry]),
 				memory = workerMemory(statePath);
@@ -1409,8 +1413,22 @@ class CompilerClient {
 	static function stateFileName():EReg
 		return ~/^[0-9a-f]{64}-[0-9a-f]{16}\.json$/;
 
-	/** Drops abandoned session files after a day, except `keep`, the name of a program about to run. */
+	/** How often the session directory is searched for abandoned files; they are kept for a day. */
+	static inline final SWEEP_INTERVAL_SECONDS = 60 * 60;
+
+	/**
+	 * Drops abandoned session files after a day, except `keep`, the name of a program about to run. It looks at every file,
+	 * so it runs once in `SWEEP_INTERVAL_SECONDS`, by the time of the `swept` file it leaves. Called under the session lock.
+	 */
 	static function removeStaleFiles(directory:String, ?keep:String):Void {
+		var swept = Path.join([directory, "swept"]);
+		if (FileSystem.exists(swept)) {
+			var age = Sys.time() - FileSystem.stat(swept).mtime.getTime() / 1000;
+			// A time in the future, of a clock set back, does not put the next search off.
+			if (age >= 0 && age < SWEEP_INTERVAL_SECONDS)
+				return;
+		}
+		File.saveContent(swept, "");
 		var entries = FileSystem.readDirectory(directory),
 			stateName = stateFileName(),
 			programName = ~/^[0-9a-f]{64}\.hl$/,

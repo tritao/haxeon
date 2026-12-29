@@ -194,12 +194,11 @@ target_compile_definitions(hlc_zlib PRIVATE Z_PREFIX)
 set_target_properties(hlc_zlib PROPERTIES C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
 # The DWARF is compressed as zlib, never gzip: without gzip, zlib's 8 KB of CRC tables stay out of every executable.
 target_compile_definitions(hlc_zlib PRIVATE NO_GZIP)
-# Size, in what an executable compiled ahead of time carries of the VM. The bytecode reader and the loader run once at startup
-# and are compiled for size. The collector stays at -O3 (-O2 costs 6% of binarytrees), without the vectorization and alignment
+# Size, in what an executable compiled ahead of time carries of the VM. The bytecode reader and the loader are not among what
+# is made smaller: every start of an executable compiled ahead of time decodes its module image with them, and `haxeon-aot`'s
+# is 5 MB, which a warm build waits for. The collector stays at -O3 (-O2 costs 6% of binarytrees), without the vectorization and alignment
 # padding that its pointer-chasing loops get nothing from.
 if(NOT MSVC)
-  set_property(SOURCE vendor/hashlink/src/code.c vendor/hashlink/src/module.c TARGET_DIRECTORY hl_vm_objects
-    APPEND PROPERTY COMPILE_OPTIONS -Os)
   set_property(SOURCE vendor/hashlink/src/gc.c TARGET_DIRECTORY libhl
     APPEND PROPERTY COMPILE_OPTIONS -fno-tree-vectorize -fno-tree-slp-vectorize -fno-align-functions -fno-align-loops -fno-align-jumps)
 endif()

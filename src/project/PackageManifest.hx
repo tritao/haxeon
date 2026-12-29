@@ -1671,6 +1671,11 @@ class PackageManifest {
 	/** The modes a manifest's `nullSafety` names. */
 	public static final NULL_SAFETY_VALUES = ["strict", "strict-threaded", "off"];
 
+	static inline final WORKSPACE_SETTLE_SECONDS = 3.0;
+
+	/** `findWorkspaceFileIn`'s answers, by directory, with the directory's times when it was listed. */
+	static final workspaceFileCache:Map<String, {signature:String, file:Null<String>}> = [];
+
 	/** Cached `[defaults]` and `[dependencies]` read from enclosing `*.workspace.toml` / `*.workspace.json` files, keyed by file path. */
 	static final workspaceContextCache:Map<String, {mtime:Float, size:Int, context:WorkspaceContext}> = [];
 
@@ -1996,6 +2001,25 @@ class PackageManifest {
 	 * kind. Every manifest asks this of each directory above it, some of them large, so the names are taken in any order.
 	 */
 	static function findWorkspaceFileIn(directory:String):Null<String> {
+		// A build asks about the same ancestors once per manifest and more, so a listing is remembered while the directory's
+		// times stand. Those are whole seconds: it is kept only for a directory that had not changed for a while when it was
+		// listed, as `ContentDigestCache` keeps a digest, so a file added within the same second is never missed.
+		var listedAt = Sys.time(),
+			stat = FileSystem.stat(directory),
+			modified = stat.mtime.getTime(),
+			changed = stat.ctime.getTime(),
+			signature = stat.dev + ":" + stat.ino + ":" + modified + ":" + changed,
+			cached = workspaceFileCache.get(directory);
+		if (cached != null && cached.signature == signature)
+			return cached.file;
+		var found = listWorkspaceFile(directory),
+			settled = (listedAt - WORKSPACE_SETTLE_SECONDS) * 1000.0;
+		if (modified <= settled && changed <= settled)
+			workspaceFileCache.set(directory, {signature: signature, file: found});
+		return found;
+	}
+
+	static function listWorkspaceFile(directory:String):Null<String> {
 		var toml:Null<String> = null, json:Null<String> = null;
 		for (name in FileSystem.readDirectory(directory)) {
 			if (StringTools.endsWith(name, ".workspace.toml")) {

@@ -134,12 +134,15 @@ class CompilerMemory {
 		return () -> {};
 	}
 
-	/** The compiles under way, by output, with what each is expected to take. Removes the files of clients that ended. */
-	public static function running(directory:String):Map<String, Float> {
+	/**
+	 * The compiles under way, by output, with what each is expected to take. Removes the files of clients that ended.
+	 * `entries` is the directory's listing when the caller has it.
+	 */
+	public static function running(directory:String, ?entries:Array<String>):Map<String, Float> {
 		var result:Map<String, Float> = [];
 		var name = runningName();
-		for (entry in FileSystem.readDirectory(directory)) {
-			if (!name.match(entry))
+		for (entry in entries != null ? entries : FileSystem.readDirectory(directory)) {
+			if (!StringTools.endsWith(entry, ".running") || !name.match(entry))
 				continue;
 			var output = name.matched(1),
 				megabytes = Std.parseInt(name.matched(2)),
