@@ -260,6 +260,9 @@ class IrBodyLowering {
 								"value", loweredValue);
 					}
 				case SFieldAssign:
+					var zeroStores = gen.scratch.zeroStores;
+					if (zeroStores != null && zeroStores.exists(cast stmtId))
+						continue;
 					var objId:TypedExprId = sArg0;
 					var name = body.strings[sArg1];
 					var valId:TypedExprId = sArg2;

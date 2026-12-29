@@ -83,6 +83,7 @@ class TestCatalog {
 		"LibraryClassInitMain",
 		"TypedMetadataMergeMain",
 		"WarmRebuildReuseMain",
+		"ZeroStoreReuseMain",
 		"MemberOrderReuseMain",
 		"SectionSpanTextsMain",
 		"SourceAnchorReuseMain",

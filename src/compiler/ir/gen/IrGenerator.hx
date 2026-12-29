@@ -55,6 +55,9 @@ private class FunctionScratch {
 	public var strictNullSafety:Bool = false;
 	public var valueConstructor:Null<String>;
 
+	/** The statements of a constructor that store what its new object already holds (`IrGenerator.zeroStores`). */
+	public var zeroStores:Null<Map<Int, Bool>> = null;
+
 	/** The function's locals kept in a cell, and its captures that are cells, with the cell's class (`TypedFunction`). */
 	public var cells:compiler.core.ReadOnlyMap<TypedLocal, String> = EMPTY_CELLS;
 
@@ -85,6 +88,7 @@ private class FunctionScratch {
 		observableConstructorInitialization = isConstructor;
 		strictNullSafety = false;
 		valueConstructor = null;
+		zeroStores = null;
 		cells = EMPTY_CELLS;
 		cellCaptures = EMPTY_STRINGS;
 		if (hasDerivedLocals) {
@@ -98,6 +102,7 @@ private class FunctionScratch {
 		cleanupRegions.truncate(0);
 		catchLocals.truncate(0);
 		valueConstructor = null;
+		zeroStores = null;
 		cells = EMPTY_CELLS;
 		cellCaptures = EMPTY_STRINGS;
 		if (hasOptionalPlaces) {
@@ -633,8 +638,12 @@ class IrGenerator {
 					builder.store(scratch.cellLocal(local), cell);
 				}
 		var body = fn.body;
-		if (body != null)
+		if (body != null) {
+			var owner = fn.owner;
+			if (fn.isConstructor && owner != null && scratch.valueConstructor == null)
+				scratch.zeroStores = zeroStores(body, owner, fn.physicalOwner);
 			IrBodyLowering.lowerRoot(this, body, builder, localTypes, fn.span.end);
+		}
 		if (!builder.isTerminated()) {
 			if (scratch.valueConstructor != null)
 				builder.returnValue(builder.load(TypedLocal.RECEIVER,
@@ -654,6 +663,62 @@ class IrGenerator {
 			&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(resultType))
 			nonNullMask |= compiler.ir.IrBody.NON_NULL_RETURN;
 		return builder.finish(fn.name, resultType, kind, null, fn.isInline == true, retention, nonNullMask);
+	}
+
+	/**
+	 * The statements of a constructor of `owner` that store 0, 0.0 or false in a field of the new object, which its allocation
+	 * holds already, or null for none: among the stores of literals to `this` that start the body (the field initializers, and
+	 * what the body assigns before anything else), each the first to its field. A constructor another class's runs (`super`)
+	 * stores on an object that class may have written, so a class something extends keeps every store, and what reads the
+	 * answer is lowered again when a class extends `owner` or stops (`LoweringFacts.layouts`).
+	 *
+	 * Leaving them out keeps a constructor's code, and the code of every caller it is inlined into, the same when its class
+	 * gains a field that starts at zero.
+	 */
+	function zeroStores(body:TypedBody, owner:String, physicalOwner:Null<String>):Null<Map<Int, Bool>> {
+		var found:Null<Array<Int>> = null, stored:Map<String, Bool> = [];
+		for (index in 0...body.rootCount) {
+			var statement:compiler.types.TypedBody.TypedStmtId = body.poolAt(body.rootStart + index);
+			if (body.stmtKindAt(statement) != SFieldAssign)
+				break;
+			var object:compiler.types.TypedBody.TypedExprId = body.stmtArg0At(statement),
+				value:compiler.types.TypedBody.TypedExprId = body.stmtArg2At(statement);
+			if (body.exprKindAt(object) != KLocal || body.locals[body.exprArg0At(object)] != TypedLocal.RECEIVER)
+				break;
+			var type = body.types[body.exprTypeAt(value)], zero = false, literal = true;
+			switch body.exprKindAt(value) {
+				case KIntLiteral:
+					zero = type == TInt && body.exprArg0At(value) == 0;
+				case KFloatLiteral:
+					var number = body.floats[body.exprArg0At(value)];
+					// -0.0 has other bits than the zeroes of a new object.
+					zero = type == TFloat && number == 0 && 1 / number > 0;
+				case KBoolLiteral:
+					zero = type == TBool && body.exprArg0At(value) == 0;
+				case KStringLiteral | KNullLiteral:
+				default:
+					literal = false;
+			}
+			// Anything else may run code that reads or writes a field.
+			if (!literal)
+				break;
+			var field = body.strings[body.stmtArg1At(statement)];
+			if (zero && !stored.exists(field)) {
+				if (found == null)
+					found = [];
+				found.push(statement);
+			}
+			stored.set(field, true);
+		}
+		if (found == null || isExtendedClass(owner) || (physicalOwner != null && isExtendedClass(physicalOwner)))
+			return null;
+		return [for (statement in found)(statement:Int) => true];
+	}
+
+	function isExtendedClass(name:String):Bool {
+		if (recordsReads)
+			readsNow().readLayout(name);
+		return facts.isExtended(name);
 	}
 
 	function initializeLocal(local:TypedLocal, value:IrValue, builder:IrBuilder, localTypes:IrLocalTypes):Void {

@@ -103,7 +103,29 @@ class ProgramFacts {
 		if (id.isNone())
 			return "";
 		var arrays = erasedArraysText(id), observable = observableLayout(id);
-		return arrays == "" ? observable : observable + "|" + arrays;
+		var layout = arrays == "" ? observable : observable + "|" + arrays;
+		return isExtended(className) ? layout + "|extended" : layout;
+	}
+
+	/** The bases of `classBases`, made at the first question and dropped when a class is added. */
+	var extendedClasses:Null<SymbolMap<Bool>> = null;
+
+	/** Whether a class of the program extends `className`, so its constructor may run on an object that is not newly made. */
+	public function isExtended(className:String):Bool {
+		var id = SymbolTable.known(className);
+		if (id.isNone())
+			return false;
+		var bases = extendedClasses;
+		if (bases == null) {
+			bases = new SymbolMap<Bool>();
+			for (derived in classBases.keys()) {
+				var base = classBases.get(derived);
+				if (base != null)
+					bases.set(base, true);
+			}
+			extendedClasses = bases;
+		}
+		return bases.exists(id);
 	}
 
 	function observableLayout(id:SymbolId):String {
@@ -621,6 +643,7 @@ class ProgramFacts {
 		if (addedClasses.exists(id))
 			throw new InternalError('Class "$name" already has its facts');
 		addedClasses.set(id, true);
+		extendedClasses = null;
 		var own = [
 			for (field in classDecl.fields)
 				if (!field.isStatic && IrProgramAssembler.hasPhysicalStorage(field)
