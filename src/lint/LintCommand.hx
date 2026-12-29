@@ -1,6 +1,5 @@
 package lint;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
@@ -21,6 +20,7 @@ import lint.LintRule.LintFinding;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
 import std.fs.Path;
+import std.text.StringBuilder;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.SourceFiles;
@@ -35,7 +35,7 @@ import workspace.WorkspaceFiles;
  * - `style`: idiomatic syntax & cleanups (`legacy-property`, `redundant-new`, `constructor-params`, `escaping-metadata`,
  *   `object-init-shorthand`, `single-arm-switch`, `result-try`, `prefer-final`, `redundant-boolean`).
  * - `correctness`: semantic / compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
- *   `integer-text`, `missing-import`, `shadowed-local`).
+ *   `missing-import`, `shadowed-local`).
  * - `all` (`--all` or `--only all`): `default` + `style` + `correctness` (excludes workspace-only rules and opt-in rules).
  *
  * When neither `--only` nor `--all` is passed on the CLI, `[lint]` in the nearest `haxeon.toml` (`preset`, `enable`,

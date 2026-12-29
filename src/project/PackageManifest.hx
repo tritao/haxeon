@@ -391,7 +391,7 @@ typedef WorkspaceContext = {
  *   [lint]
  *   preset = "all" # "default" | "style" | "correctness" | "all" | "strict"
  *   enable = ["prefer-final"]
- *   disable = ["integer-text"]
+ *   disable = ["throw-non-exception"]
  */
 class LintManifest {
 	/** The 5 fast stock-Haxe-safe default syntax rules (projects opt into `style`/`all` via `[lint]` in `haxeon.toml`). */
@@ -421,7 +421,6 @@ class LintManifest {
 		"unbound-local",
 		"unreachable",
 		"throw-non-exception",
-		"integer-text",
 		"missing-import",
 		"shadowed-local"
 	];
@@ -606,7 +605,6 @@ class LintManifest {
 		"unbound-local",
 		"unreachable",
 		"throw-non-exception",
-		"integer-text",
 		"module-namespace",
 		"missing-import",
 		"shadowed-local",

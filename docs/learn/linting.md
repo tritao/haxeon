@@ -9,7 +9,7 @@ automatic rewrites with `--fix`. Rules are organized into named groups:
   `escaping-metadata`, `object-init-shorthand`, `single-arm-switch`, `result-try`, `prefer-final`,
   `redundant-boolean`).
 - **`correctness`**: compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
-  `integer-text`, `missing-import`, `shadowed-local`). `unreachable` is library-aware: executable packages root from
+  `missing-import`, `shadowed-local`). `unreachable` is library-aware: executable packages root from
   `entry`, while library packages (no `entry`) root from every `public` API declaration and member-level `@:allow(...)`
   friend export so dead `private`/`internal` helpers are caught without flagging public library APIs. In `--workspace`
   mode, any remaining candidates lazily consult sibling manifests sharing a source root and dependent workspace
@@ -99,7 +99,7 @@ In an editor, a file's `[lint]` rules that have a safe rewrite show it as a quic
 second arm is a `default:` with statements also offers an `if` with an `else`; the rule does not report that switch.
 
 These typed rules also show in an open document as it is written, when its `[lint]` or its workspace's `[defaults.lint]`
-enables them: `discarded-result`, `integer-text`, `mutex-defer-release`, `no-typedef-mutation`, `shared-mutable-static`,
+enables them: `discarded-result`, `mutex-defer-release`, `no-typedef-mutation`, `shared-mutable-static`,
 `throw-non-exception`, `unbound-local`, `unclosed-disposable` and `undisposed-field`. The editor reads them from the analysis
 that gives the document its errors, and leaves out a rule that `[lint.excludeFilesByRule]` excludes the file from or that a
 `// @lint:off RULE` comment turns off. The other typed rules run from the command line only.

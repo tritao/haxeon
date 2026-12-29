@@ -1211,8 +1211,8 @@ typedef LambdaTrailingValue = {
 
 /**
  * A use of String's integer positions and sizes (`length`, `charCodeAt`, `charAt`, `substr`, `substring`, integer `indexOf` and
- * `lastIndexOf`, `StringBuf.addSub`), which ADR 0012 moves to the compatibility package: `haxeon lint --only integer-text` names
- * them (`compiler.types.analysis.IntegerTextUses`).
+ * `lastIndexOf`, `StringBuf.addSub`), which ADR 0012 moves to the compatibility package: once a lint named
+ * them (`compiler.types.analysis.IntegerTextUses`, which now finds none).
  */
 typedef IntegerTextUse = {
 	final span:SourceSpan;

@@ -931,7 +931,7 @@ class LspLintMain {
 		"\tmutex.acquire(); // mutex-defer-release",
 		"\tif (point.x > 3)",
 		"\t\tthrow 3; // throw-non-exception",
-		"\treturn \"text\".length; // integer-text",
+		"\treturn point.x;",
 		"}",
 		""
 	];
@@ -1038,7 +1038,7 @@ class LspLintMain {
 			var broken = lines.indexOf("\tvar loose; // unbound-local");
 			lines.insert(broken, "\tvar wrong:Int = \"text\";");
 			var beside = lintLines(edited());
-			for (rule in ["no-typedef-mutation", "mutex-defer-release", "throw-non-exception", "integer-text"])
+			for (rule in ["no-typedef-mutation", "mutex-defer-release", "throw-non-exception"])
 				assertTrue(beside.contains(Lambda.find(commentedLines(lines),
 					line -> StringTools.startsWith(line, rule))
 					?? rule), 'no $rule beside an error, got $beside');
@@ -1079,7 +1079,7 @@ class LspLintMain {
 		var lines = ["package app;", "", "function main():Void {", "\ttrace(0);", "}", ""];
 		for (index in 0...150) {
 			lines.push('function f$index():Int {');
-			lines.push('\treturn "text$index".length; // integer-text');
+			lines.push('\tthrow "text$index"; // throw-non-exception');
 			lines.push("}");
 		}
 		lines.push("class Statics {");
@@ -1123,16 +1123,17 @@ class LspLintMain {
 		same(shown(lines, '\n[lint]\ndisable = ["discarded-result", "shared-mutable-static"]\n', ""),
 			without(lines, ["discarded-result", "shared-mutable-static"]), "rules the manifest disables");
 		same(shown(lines, "",
-			'\n[lint.excludeFilesByRule]\ninteger-text = ["app/src/app/Main.hx"]\nunbound-local = ["Handle.hx"]\n'),
-			without(lines, ["integer-text"]), "a rule the workspace leaves the file out of");
+			'\n[lint.excludeFilesByRule]\nno-typedef-mutation = ["app/src/app/Main.hx"]\nunbound-local = ["Handle.hx"]\n'),
+			without(lines, ["no-typedef-mutation"]), "a rule the workspace leaves the file out of");
 		same(shown(lines, "", '\n[lint]\nexcludeFiles = ["Main.hx"]\n'), [], "a file the workspace does not lint");
 		var off = lines.copy();
 		off.insert(1, "");
-		off[2] = "@lint:off integer-text: a count";
+		off[2] = "@lint:off throw-non-exception: a count";
 		off[2] = "// " + off[2];
 		off.insert(3, "// @lint:off undisposed-field");
 		same(shown(off, "", ""),
-			without(off, ["integer-text", "undisposed-field"]).filter(line -> !StringTools.startsWith(line, "@lint")),
+			without(off,
+			["throw-non-exception", "undisposed-field"]).filter(line -> !StringTools.startsWith(line, "@lint")),
 			"rules the file turns off");
 	}
 
@@ -1240,15 +1241,15 @@ class LspLintMain {
 		];
 		resolved.sort((a, b) -> a.start - b.start);
 		var bytes = haxe.io.Bytes.ofString(source);
-		var out = new StringBuf(), cursor = 0;
+		var out = new std.text.StringBuilder(), cursor = 0;
 		for (edit in resolved) {
 			if (edit.start > cursor)
-				out.add(bytes.sub(cursor, edit.start - cursor).toString());
-			out.add(edit.newText);
+				out.append(bytes.sub(cursor, edit.start - cursor).toString());
+			out.append(edit.newText);
 			cursor = edit.end;
 		}
 		if (cursor < bytes.length)
-			out.add(bytes.sub(cursor, bytes.length - cursor).toString());
+			out.append(bytes.sub(cursor, bytes.length - cursor).toString());
 		return out.toString();
 	}
 

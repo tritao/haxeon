@@ -27,7 +27,6 @@ class LintCompilerServerMain {
 		"unbound-local",
 		"module-namespace",
 		"throw-non-exception",
-		"integer-text",
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",

@@ -26,7 +26,6 @@ import compiler.service.TypedSharedMutableStatics;
 import compiler.service.UndisposedFields;
 import compiler.service.UnreachableFunctions.UnreachableAnalysis;
 import compiler.types.TypedAst.DiscardedResult;
-import compiler.types.TypedAst.IntegerTextUse;
 import compiler.types.TypedAst.LambdaTrailingValue;
 import compiler.types.TypedAst.MutexDeferRelease;
 import compiler.types.TypedAst.NonExceptionThrow;
@@ -99,12 +98,6 @@ private typedef ProjectsReport = {
  *   expression, which an arrow returns, so it is written as an arrow only when every typing of it shows that changes nothing:
  *   its type returns Void, or the expression is Void (`TypedProgram.lambdaTrailingValues`). A lambda no analysis typed keeps its
  *   form.
- * - `integer-text`: each use of String's integer positions and sizes (`length`, `charCodeAt`, `charAt`, `substr`,
- *   `substring`, integer `indexOf` and `lastIndexOf`, `StringBuf.addSub`), which ADR 0012 moves to the compatibility package
- *   in its step 5. Code that should not depend on them (`std`, `packages/ui`) is held to `TextIndex` and the views by this rule.
- *   The files of one project are typed in one analysis with every file's module a root, which finds the uses in the program's
- *   bodies and in those it types for their errors alone, such as an abstract's member nothing calls
- *   (`AnalysisResult.integerTextUses`).
  * - `no-typedef-mutation`: each in-place field mutation (`x.field = ...`, `x.field += ...`, `x.field++`, `--x.field`) on an
  *   anonymous structural `typedef` (`TAnonymous`), which emits structural field dispatch on HashLink (`AnalysisResult.typedefMutations`).
  * - `discarded-result`: each `std.Result` (or `Null<std.Result>`) discarded in statement position or as a contextual-void
@@ -165,7 +158,6 @@ class TypedLint {
 		"module-namespace",
 		"throw-non-exception",
 		"function-lambda",
-		"integer-text",
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",
@@ -1840,7 +1832,6 @@ class TypedLint {
 		return switch rule {
 			case "unbound-local": unbound(result.unboundLocals);
 			case "throw-non-exception": nonExceptions(result.nonExceptionThrows);
-			case "integer-text": integerText(result.integerTextUses);
 			case "no-typedef-mutation": typedefMutations(result.typedefMutations);
 			case "discarded-result": discardedResults(result.discardedResults);
 			case "unclosed-disposable": unclosedDisposables(result.unclosedDisposables);
@@ -1907,10 +1898,6 @@ class TypedLint {
 		}
 		return out;
 	}
-
-	/** The uses of String's integer API in the analysis' program and in the bodies it checked alone (`AnalysisResult.integerTextUses`). */
-	static function integerText(uses:Array<IntegerTextUse>):Array<TypedFinding>
-		return [for (use in uses) {span: use.span, message: ModuleLint.integerText(use)}];
 
 	static function unbound(locals:Array<UnboundLocal>):Array<TypedFinding>
 		return [for (local in locals) {span: local.span, message: ModuleLint.unboundLocal(local)}];

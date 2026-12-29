@@ -122,7 +122,6 @@ that confusion enters.
      what reading a stored count did.
    - On Wasm `length` and `charCodeAt` read the UTF-8 bytes on each call, so they are linear, and a loop that indexes a
      long string by integers is quadratic.
-   - `tests/integration/test-integer-text.hx` keeps the integer calls out of `src`, the packages and `std`.
 
    None of this is a shim: the methods are now part of Haxe's API, which a program asks for.
 

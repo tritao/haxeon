@@ -117,7 +117,7 @@ arrow by hand.
   `escaping-metadata`, `object-init-shorthand`, `single-arm-switch`, `result-try`, `prefer-final`,
   `redundant-boolean`).
 - **`correctness`**: compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
-  `integer-text`, `missing-import`, `shadowed-local`).
+  `missing-import`, `shadowed-local`).
 - **`all`**: `default` + `style` + `correctness` (excludes opt-in rules `module-namespace`, `object-initializer`,
   `shared-mutable-static`, `class-view`, and workspace-only `layering`).
 - **`strict`**: `all` + the opt-in safety and idiom rules that need no choice from a project, such as `no-dynamic`,
@@ -133,7 +133,7 @@ When neither `--only` nor `--all` is passed on the command line, an optional `[l
 [lint]
 preset = "all"
 enable = ["shared-mutable-static"]
-disable = ["integer-text"]
+disable = ["throw-non-exception"]
 ```
 
 A file turns a rule (or group) off for itself with a line `// @lint:off RULE`, whether the rule reads syntax or
@@ -364,7 +364,7 @@ Each entry is written as those of `excludeFiles`, which still leaves its files o
 is an error, as are `layering`, `split-packages`, `no-compat`, `manifest-policy`, `unused-dependencies` and `undeclared-dependencies`, which check manifests and packages:
 `[lint.allow]` lists their exceptions (`[lint.allowUnusedDependencies]` for `unused-dependencies`, `[lint.allowUndeclaredDependencies]` for `undeclared-dependencies`). `haxeon fmt` formats these files.
 
-A typed rule that checks whole projects (`unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`,
+A typed rule that checks whole projects (`unbound-local`, `module-namespace`, `throw-non-exception`,
 `no-typedef-mutation`, `discarded-result`, `unclosed-disposable`, `undisposed-field`, `mutex-defer-release`, `shared-mutable-static`,
 `unreachable`) types the projects the workspace lists, each with all it depends on. Enabled by a manifest, by `--all` or by a group,
 it reports on the files that enable it, and checks those no listed project reaches with their nearest `haxeon.toml`, as

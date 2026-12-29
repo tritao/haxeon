@@ -9,7 +9,6 @@ import compiler.semantic.LambdaName;
 import compiler.service.TypedSharedMutableStatics;
 import compiler.service.UndisposedFields;
 import compiler.types.TypedAst.DiscardedResult;
-import compiler.types.TypedAst.IntegerTextUse;
 import compiler.types.TypedAst.LintFact;
 import compiler.types.TypedAst.MutexDeferRelease;
 import compiler.types.TypedAst.NonExceptionThrow;
@@ -38,7 +37,6 @@ class ModuleLint {
 	public static final RULES = [
 		"unbound-local",
 		"throw-non-exception",
-		"integer-text",
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",
@@ -109,8 +107,6 @@ class ModuleLint {
 					found.push({span: local.span, message: unboundLocal(local)});
 				case NonExceptionThrown(thrown) if (rule == "throw-non-exception"):
 					found.push({span: thrown.span, message: nonException(thrown)});
-				case IntegerText(use) if (rule == "integer-text"):
-					found.push({span: use.span, message: integerText(use)});
 				case TypedefMutated(mutation) if (rule == "no-typedef-mutation"):
 					found.push({span: mutation.span, message: typedefMutation(mutation)});
 				case ResultDiscarded(result) if (rule == "discarded-result"):
@@ -143,9 +139,6 @@ class ModuleLint {
 
 	public static function nonException(thrown:NonExceptionThrow):String
 		return 'throw of ${thrown.thrown}, not an Exception: throw an Exception';
-
-	public static function integerText(use:IntegerTextUse):String
-		return '${use.operation} reads a String by integer position or size: use TextIndex, a view or a search';
 
 	public static function typedefMutation(mutation:TypedefMutation):String
 		return 'mutating field "${mutation.field}" on anonymous typedef "${mutation.typeName}" '

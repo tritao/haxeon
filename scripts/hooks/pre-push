@@ -15,8 +15,7 @@
 # performance guard and the edit replay) or its NativeKit packages workflow (which builds the packages with that compiler,
 # the web showcase's visual suite among them) are red on main, and a push that changes packages/ while the latter is
 # (scripts/main-guards.sh, a few seconds through gh; only a notice without it): a red guard stops guarding, so the next push
-# meets the failure instead of adding to it. A push that changes code under the text model reads no
-# String by integer position (tests/integration/test-integer-text.hx, about a minute), and one that changes a published page
+# meets the failure instead of adding to it. A push that changes a published page
 # keeps its links and checkout paths in the published docs (tests/integration/test-docs-guides.hx --no-build). Enable it in a
 # checkout with `git config core.hooksPath scripts/hooks`; `git push --no-verify` skips it, SKIP_SELF_BUILD=1 only the self-build check,
 # SKIP_PERF_INPUTS=1 only the frozen inputs' one (for the push that adds a rule, followed by a --repin to it),
@@ -37,7 +36,6 @@ type_check=0
 bindings=0
 bootstrap=0
 packages=0
-integer_text=0
 docs=0
 while read -r local_ref local_sha remote_ref remote_sha; do
 	[ "$local_sha" = "$zero" ] && continue
@@ -60,8 +58,6 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 	"$root/scripts/haxeon" dev format --check --range "$base..$local_sha" || status=1
 	[ -n "$(git diff --name-only "$base..$local_sha" -- src stdlib)" ] && self_build=1
 	[ -n "$(git diff --name-only --diff-filter=d "$base..$local_sha" -- 'packages/*.hx' 'stdlib/*.hx')" ] && package_modules=1
-	[ -n "$(git diff --name-only --diff-filter=d "$base..$local_sha" -- 'stdlib/std/*.hx' 'src/*.hx' \
-		'packages/*.hx')" ] && integer_text=1
 done
 if [ "$status" -ne 0 ]; then
 	echo "pre-push: fix with scripts/haxeon dev format --changed (or haxeon fmt / haxeon lint --fix FILES)" >&2
@@ -70,9 +66,6 @@ if [ "$bindings" = 1 ]; then
 	for check in "$root"/packages/*/tools/update-haxeon-*hxi.sh "$root"/packages/*/native/tools/update-haxeon-*hxi.sh; do
 		"$check" --check >/dev/null || status=1
 	done
-fi
-if [ "$integer_text" = 1 ]; then
-	"$root/scripts/haxeon" "$root/tests/integration/test-integer-text.hx" || status=1
 fi
 if [ "$docs" = 1 ] && [ -f "$("$root/scripts/hashlink-path.sh" --build-dir)/CMakeCache.txt" ]; then
 	"$root/scripts/haxeon" "$root/tests/integration/test-docs-guides.hx" --no-build || status=1

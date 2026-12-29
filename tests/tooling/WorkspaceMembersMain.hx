@@ -294,7 +294,7 @@ class WorkspaceMembersMain {
 		expect("own enable wins over an inherited disable", '[lint]\nenable = ["prefer-final"]\n', ["prefer-final"],
 			["redundant-new"]);
 		expect("own preset replaces", '[lint]\npreset = "default"\n', ["unused-imports", "class-view"],
-			["no-dynamic", "integer-text"]);
+			["no-dynamic", "throw-non-exception"]);
 
 		check("closureParameters inherited",
 			parse(base, "pkg/haxeon.toml").closureParameters == ClosureParameters.Borrowed);

@@ -482,7 +482,6 @@ class TestCatalog {
 		"LintModuleNamespaceMain",
 		"LintThrowNonExceptionMain",
 		"LintOffTypedMain",
-		"LintIntegerTextMain",
 		"LintNoTypedefMutationMain",
 		"LintWorkspaceTypedMain",
 		"LintDiscardedResultMain",

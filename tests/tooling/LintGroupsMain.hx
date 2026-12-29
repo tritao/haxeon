@@ -139,7 +139,7 @@ class LintGroupsMain {
 			return TypedLint.run(rule, files, Sys.getCwd(), "stdlib", fix);
 		};
 
-		// `--only correctness` runs shadowed-local + all 5 typed correctness rules.
+		// `--only correctness` runs shadowed-local + all 4 typed correctness rules.
 		var status = LintCommand.run(["--only", "correctness", mainPath], null, recordTyped);
 		if (status != 1)
 			throw new Exception("expected --only correctness to report findings");
@@ -147,7 +147,6 @@ class LintGroupsMain {
 			"unbound-local",
 			"unreachable",
 			"throw-non-exception",
-			"integer-text",
 			"missing-import"
 		])
 			if (seenTyped.indexOf(expected) < 0)
@@ -168,8 +167,8 @@ class LintGroupsMain {
 		].join("\n"));
 		if (LintCommand.run(["--all", cleanStaticPath], null, mockTyped) != 0)
 			throw new Exception("--all should not run opt-in shared-mutable-static");
-		if (allTyped.length != 5)
-			throw new Exception('expected --all to invoke 5 typed rules, got ${allTyped.length}: $allTyped');
+		if (allTyped.length != 4)
+			throw new Exception('expected --all to invoke 4 typed rules, got ${allTyped.length}: $allTyped');
 		if (LintCommand.run(["--only", "shared-mutable-static", cleanStaticPath]) != 1)
 			throw new Exception("--only shared-mutable-static should still run when explicitly requested");
 		allTyped = [];
@@ -246,7 +245,7 @@ class LintGroupsMain {
 			'[lint]',
 			'preset = "all"',
 			'enable = ["shared-mutable-static"]',
-			'disable = ["integer-text", "prefer-final"]',
+			'disable = ["throw-non-exception", "prefer-final"]',
 			''
 		].join("\n"));
 		if (parsed.lint == null)
@@ -256,7 +255,7 @@ class LintGroupsMain {
 		var resolved = parsed.lint.resolveRules();
 		if (!resolved.exists("shared-mutable-static") || !resolved.exists("redundant-new"))
 			throw new Exception("expected enabled and preset rules in resolved set");
-		if (resolved.exists("integer-text") || resolved.exists("prefer-final"))
+		if (resolved.exists("throw-non-exception") || resolved.exists("prefer-final"))
 			throw new Exception("expected disabled rules removed from resolved set");
 
 		// End-to-end: LintCommand loads `[lint]` from nearest `haxeon.toml` when CLI has no `--only`/`--all`.

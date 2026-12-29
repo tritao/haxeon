@@ -246,13 +246,11 @@ class WorkspaceFilesMain {
 		status = 0;
 		expectCalls(["--only", "mutex-defer-release", "--workspace", file(root)], ["mutex-defer-release workspace"]);
 		expectCalls(["--only", "missing-import", "--workspace", file(root)], ["missing-import One.hx,Two.hx"]);
-		expectCalls(["--only", "correctness", "--exclude", "integer-text", "--workspace", file(root)], [
+		expectCalls(["--only", "correctness", "--exclude", "throw-non-exception", "--workspace", file(root)], [
 			"unbound-local workspace typed",
 			"unbound-local Two.hx",
 			"unreachable workspace typed",
 			"unreachable Two.hx",
-			"throw-non-exception workspace typed",
-			"throw-non-exception Two.hx",
 			"missing-import One.hx,Two.hx"
 		]);
 

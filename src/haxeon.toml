@@ -1,5 +1,5 @@
 # The compiler, CLI, language server and tools as one project: what `--compat=haxe --root=src` is to their builds, so that
-# `haxeon lint` (tests/integration/test-integer-text.hx) and the language server type these sources as they are built.
+# `haxeon lint` and the language server type these sources as they are built.
 name = "haxeon-sources"
 sourceRoots = ["."]
 compat = ["haxe"]

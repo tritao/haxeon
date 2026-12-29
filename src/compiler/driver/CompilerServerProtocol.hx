@@ -2,9 +2,9 @@ package compiler.driver;
 
 import compiler.core.InternalError;
 import haxe.Json;
-import std.bytes.Bytes;
 import haxe.io.Input;
 import haxe.io.Output;
+import std.bytes.Bytes;
 
 /**
  * How a client reaches a compile server: the rendezvous file the server publishes once it listens, replaced atomically and
@@ -475,7 +475,6 @@ class CompilerServerProtocol {
 		"unbound-local",
 		"module-namespace",
 		"throw-non-exception",
-		"integer-text",
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",

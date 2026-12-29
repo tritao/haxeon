@@ -257,7 +257,7 @@ class LintWorkspaceServerMain {
 			expect((warm.recalled > 0) == (step % 2 == 1), 'step $step recalled ${warm.recalled} answers');
 		}
 		FileSystem.deleteFile(Path.join([base, "top/src/top/Text.hx"]));
-		for (rule in ["unbound-local", "integer-text"]) {
+		for (rule in ["unbound-local", "throw-non-exception"]) {
 			warm.begin();
 			TypedLint.findFiles(rule, filesOf(base, names), STDLIB, warm);
 			warm.end();

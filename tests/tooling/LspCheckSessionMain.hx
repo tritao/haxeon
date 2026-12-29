@@ -995,13 +995,13 @@ class LspCheckSessionMain {
 				'',
 				'function main():Void {',
 				'	maybe();',
-				'	trace("text".length);',
+				'	maybe();',
 				'}',
 				''
 			];
 		write(project, "haxeon.toml", [
 			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "app"\n',
-			'[lint]\nenable = ["discarded-result", "integer-text"]\ndisable = ["default"]\n'
+			'[lint]\nenable = ["discarded-result"]\ndisable = ["default"]\n'
 		]);
 		write(project, "src/app/Main.hx", source);
 		var file = Path.join([project, "src/app/Main.hx"]),
@@ -1036,13 +1036,13 @@ class LspCheckSessionMain {
 			}
 			open(protocol, uri, source.join("\n"));
 			expectLint('$label of an opened file', protocol.analyzePendingDiagnostics(), uri,
-				["discarded-result:7", "integer-text:8"]);
+				["discarded-result:7", "discarded-result:8"]);
 			expectLint('$label of an edited file', change(protocol, uri, 2, edited.join("\n")), uri,
-				["integer-text:10"], ["W1005:9"]);
+				["discarded-result:10"], ["W1005:9"]);
 			expectLint('$label of a file with an error', change(protocol, uri, 3, broken.join("\n")), uri,
-				["integer-text:13"]);
+				["discarded-result:13"]);
 			expectLint('$label of the first text again', change(protocol, uri, 4, source.join("\n")), uri,
-				["discarded-result:7", "integer-text:8"]);
+				["discarded-result:7", "discarded-result:8"]);
 			expect(served(protocol) == checkSessions, '$label analyses the linted file');
 			expectLocalModules(label, protocol, !checkSessions);
 		}

@@ -500,7 +500,6 @@ class LintRegistry {
 		{name: "unbound-local", guidance: "give each local it names a type"},
 		{name: "unreachable", guidance: "remove each function it names, or call it"},
 		{name: "throw-non-exception", guidance: "throw a haxe.Exception subclass at each throw it names"},
-		{name: "integer-text", guidance: "read the text through TextIndex, a view or a search"},
 		{
 			name: "no-typedef-mutation",
 			guidance: "convert the typedef to a class or struct, or return a new value instead of mutating in place"
