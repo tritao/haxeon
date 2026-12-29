@@ -187,18 +187,19 @@ target_compile_definitions(hlvm_jit_none PRIVATE HL_LIBHL_IN_VM)
 set_target_properties(hlvm_jit_none PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 # Size, in what an executable compiled ahead of time carries of the VM. The bytecode reader and the loader are not among what
 # is made smaller: every start of an executable compiled ahead of time decodes its module image with them, and `haxeon-aot`'s
-# is 5 MB, which a warm build waits for. The collector stays at -O3 (-O2 costs 6% of binarytrees), without the vectorization and alignment
-# padding that its pointer-chasing loops get nothing from.
+# is 5 MB, which a warm build waits for. The collector, nearly half of a small program, stays at -O3, without the vectorization
+# and alignment padding that its pointer-chasing loops get nothing from; its diagnostics are cold (GC_COLD in gc.c).
 if(NOT MSVC)
   set_property(SOURCE vendor/hashlink/src/gc.c TARGET_DIRECTORY libhl
     APPEND PROPERTY COMPILE_OPTIONS -fno-tree-vectorize -fno-tree-slp-vectorize -fno-align-functions -fno-align-loops -fno-align-jumps)
 endif()
-# Nor the copies of code -O3 makes to split functions and version or peel loops: 8 KB of every executable for no throughput.
-# Its inlining stays, without which the collector's threads take 10% more time.
+# Nor the copies of code -O3 makes to split functions, version or peel loops, specialize them for constant arguments, and inline
+# what is not declared inline and is not small: 16 KB of every executable, for no throughput on binarytrees and merkletrees.
+# -O2 would save 8 KB more, and costs merkletrees 1-3%; -Os, 37 KB more, and concurrent marking 8%.
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
   set_property(SOURCE vendor/hashlink/src/gc.c TARGET_DIRECTORY libhl
     APPEND PROPERTY COMPILE_OPTIONS -fno-partial-inlining -fno-unswitch-loops -fno-peel-loops -fno-split-loops -fno-split-paths
-      -fno-tree-loop-distribution -fno-version-loops-for-strides)
+      -fno-tree-loop-distribution -fno-version-loops-for-strides -fno-inline-functions -fno-ipa-cp-clone)
 endif()
 set(_process_debug_objects "/(runtime/process_debug|std/debug|mdbg/[a-zA-Z_]+)[.]c[.]o")
 add_library(hlvm_aot STATIC $<FILTER:${_haxeon_vm_objects},EXCLUDE,${_process_debug_objects}>
