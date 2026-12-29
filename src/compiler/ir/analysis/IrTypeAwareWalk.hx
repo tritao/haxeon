@@ -140,7 +140,9 @@ class IrTypeAwareWalk {
 		if (memo != null)
 			for (target in targets)
 				memo.presence(target.name);
-		var pending:Array<IrFunction> = [], scratch = IrEdges.scratch();
+		var pending:Array<IrFunction> = [],
+			scratch = IrEdges.scratch(),
+			hits = memo == null ? targetReferences(functions, targets) : null;
 		function mark(symbol:IrSymbol):Void {
 			var id = symbol.symbolId(), target = targets.get(id);
 			if (target != null && !live.exists(id)) {
@@ -161,11 +163,21 @@ class IrTypeAwareWalk {
 				if (IrEdges.references(edges.at(index)))
 					mark(IrEdges.symbolOf(edges.at(index)));
 		}
-		for (fn in functions)
-			if (!transitive || !targets.exists(fn.symbol.symbolId()))
-				scan(fn);
+		for (position in 0...functions.length) {
+			var fn = functions[position];
+			if (!transitive || !targets.exists(fn.symbol.symbolId())) {
+				if (hits == null)
+					scan(fn);
+				else {
+					var found = hits[position];
+					if (found != null)
+						for (symbol in found)
+							mark(symbol);
+				}
+			}
 			else if (fn.retention != compiler.ir.IrFunction.IrRetention.Reachable)
 				mark(fn.symbol);
+		}
 		if (!transitive)
 			for (fn in functions)
 				if (fn.retention != compiler.ir.IrFunction.IrRetention.Reachable)
@@ -176,6 +188,30 @@ class IrTypeAwareWalk {
 		if (memo != null && stageMemos != null)
 			memo.end(stageMemos.database, live.copy());
 		return live;
+	}
+
+	/** For each of `functions` the symbols of `targets` among its edges, read on the IR threads; null where there is one thread. */
+	static function targetReferences(functions:Array<IrFunction>,
+			targets:SymbolMap<IrFunction>):Null<Array<Null<Array<IrSymbol>>>> {
+		var count = functions.length, threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+		if (threads <= 1 || count < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS)
+			return null;
+		var hits:Array<Null<Array<IrSymbol>>> = [];
+		hits.resize(count);
+		compiler.core.Parallel.forEachWith(count, threads, IrEdges.scratch, (position, scratch) -> {
+			var edges = IrEdges.ofTypes(functions[position], scratch), found:Null<Array<IrSymbol>> = null;
+			for (index in 0...edges.length)
+				if (IrEdges.references(edges.at(index))) {
+					var symbol = IrEdges.symbolOf(edges.at(index));
+					if (targets.exists(symbol.symbolId())) {
+						if (found == null)
+							found = [];
+						found.push(symbol);
+					}
+				}
+			hits[position] = found;
+		});
+		return hits;
 	}
 
 	static function sameSymbolSets(left:SymbolMap<Bool>, right:SymbolMap<Bool>):Bool {
@@ -425,6 +461,9 @@ private typedef DispatchSite = {
 	final method:String;
 	final isInterface:Bool;
 	final candidateIds:Array<SymbolId>;
+
+	/** Those of `candidateIds` that no expansion found created yet: the walk went to the method of each other one. */
+	var waiting:Array<SymbolId>;
 }
 
 private class IrTypeAwareWalkState {
@@ -466,6 +505,17 @@ private class IrTypeAwareWalkState {
 	var reached = new SymbolMap<Bool>();
 	/** The ids of the types created: the classes, and each enum in both its forms (`create`). */
 	final created:Map<Int, Bool> = [];
+
+	/** `created` and `createdClassIds` in the order they were made, so an expansion looks only at those made since the last one. */
+	final createdOrder:Array<Int> = [];
+
+	final createdClassOrder:Array<SymbolId> = [];
+
+	/** How much of `createdOrder` each dynamic operation went over, and of `createdClassOrder` the text methods. */
+	var operationsServed = new SymbolMap<Int>();
+
+	var textsReached = 0;
+	var exceptionsReached = 0;
 
 	final createdClassIds = new SymbolMap<Bool>();
 	final createdEnums = new SymbolMap<Bool>();
@@ -617,6 +667,11 @@ private class IrTypeAwareWalkState {
 				for (object in index.subtypesOf(entry.object.name))
 					reachDependencies(object, dependencySymbols);
 		}
+		// A class created before may have gained a method the walk looked for, so the expansions start over.
+		for (site in sites)
+			site.waiting = site.candidateIds;
+		operationsServed = new SymbolMap<Int>();
+		textsReached = exceptionsReached = 0;
 		for (fn in growth.changed)
 			followEdges(fn);
 		return finish();
@@ -864,11 +919,13 @@ private class IrTypeAwareWalkState {
 	function site(edge:Int, isInterface:Bool):Void {
 		var typeName = IrEdges.siteType(edge),
 			candidates = isInterface ? index.implementorsOf(typeName) : index.subtypesOf(typeName);
+		var candidateIds = [for (candidate in candidates) SymbolTable.intern(candidate.name)];
 		sites.push({
 			typeName: SymbolTable.shared(typeName),
 			method: SymbolTable.shared(IrEdges.siteMethod(edge)),
 			isInterface: isInterface,
-			candidateIds: [for (candidate in candidates) SymbolTable.intern(candidate.name)]
+			candidateIds: candidateIds,
+			waiting: candidateIds
 		});
 	}
 
@@ -878,7 +935,8 @@ private class IrTypeAwareWalkState {
 		var bases = index.objectBaseIds();
 		while (!current.isNone() && !createdClassIds.exists(current)) {
 			createdClassIds.set(current, true);
-			created.set(IrTypeIds.id(Obj(current)), true);
+			createdClassOrder.push(current);
+			markCreated(IrTypeIds.id(Obj(current)));
 			var object = index.objectById(current);
 			if (object == null)
 				break;
@@ -891,6 +949,12 @@ private class IrTypeAwareWalkState {
 			current = base != null ? base : compiler.core.Symbol.SymbolId.NONE;
 		}
 	}
+
+	function markCreated(type:Int):Void
+		if (!created.exists(type)) {
+			created.set(type, true);
+			createdOrder.push(type);
+		}
 
 	/** `create` of the type with id `id`: the types without parts create nothing. */
 	inline function createId(id:Int):Void
@@ -906,8 +970,8 @@ private class IrTypeAwareWalkState {
 				if (!createdEnums.exists(name)) {
 					createdEnums.set(name, true);
 					// The tag form and the full form of one enum are the same enum to its providers.
-					created.set(IrTypeIds.id(Enum(name)), true);
-					created.set(IrTypeIds.id(EnumTag(name)), true);
+					markCreated(IrTypeIds.id(Enum(name)));
+					markCreated(IrTypeIds.id(EnumTag(name)));
 				}
 			case Array(element), Nullable(element), Iterator(element):
 				create(element);
@@ -933,22 +997,30 @@ private class IrTypeAwareWalkState {
 
 	/** Re-derives the edges that depend on which types are created. */
 	function expand():Void {
-		for (site in sites)
-			for (candidateId in site.candidateIds)
+		for (site in sites) {
+			var waiting = site.waiting, arrived = 0;
+			for (candidateId in waiting)
 				if (createdClassIds.exists(candidateId)) {
+					arrived++;
 					var method = index.findMethodSymbol(candidateId.name(), site.method);
 					if (method != null)
 						reach(method, false);
 				}
+			if (arrived > 0)
+				site.waiting = arrived == waiting.length
+					? [] : [for (candidateId in waiting) if (!createdClassIds.exists(candidateId)) candidateId];
+		}
 		for (operation in dynamicOperations.keys()) {
 			var byType = providers.get(operation);
-			if (byType != null)
-				for (type in created.keys()) {
-					var served = byType.get(type);
+			if (byType != null) {
+				for (at in (operationsServed.get(operation) ?? 0)...createdOrder.length) {
+					var served = byType.get(createdOrder[at]);
 					if (served != null)
 						for (provider in served)
 							reach(provider.symbol, false);
 				}
+				operationsServed.set(operation, createdOrder.length);
+			}
 		}
 		// Code is generated in place of a native that reached code calls, for every class; what it calls is reached here, once per symbol.
 		var dependencies = classDependencies;
@@ -983,11 +1055,20 @@ private class IrTypeAwareWalkState {
 			}
 			return false;
 		}
-		for (id in createdClassIds.keys())
-			if (stringUsed || isExceptionClass(id)) {
-				var method = index.findMethodSymbol(id.name(), "__string");
-				if (method != null)
-					reach(method, false);
-			}
+		function reachText(id:SymbolId):Void {
+			var method = index.findMethodSymbol(id.name(), "__string");
+			if (method != null)
+				reach(method, false);
+		}
+		if (stringUsed) {
+			for (at in textsReached...createdClassOrder.length)
+				reachText(createdClassOrder[at]);
+			textsReached = createdClassOrder.length;
+		} else {
+			for (at in exceptionsReached...createdClassOrder.length)
+				if (isExceptionClass(createdClassOrder[at]))
+					reachText(createdClassOrder[at]);
+			exceptionsReached = createdClassOrder.length;
+		}
 	}
 }

@@ -34,6 +34,10 @@ class IrEnumEscapeReach {
 	final staticFieldsByOwner = new SymbolMap<Array<IrStaticField>>();
 	final subclasses = new SymbolMap<Array<IrObject>>();
 	final closureEnvironments = new IrTypeMap<Array<IrType>>();
+
+	/** The classes the types of `closureEnvironments` take first. */
+	final closureReceivers = new SymbolMap<Bool>();
+
 	final interfaceImplementers = new SymbolMap<Array<IrObject>>();
 	final interfaceClosures = new SymbolMap<SymbolMap<Bool>>();
 	final objectClosures = new SymbolMap<SymbolMap<Bool>>();
@@ -83,8 +87,10 @@ class IrEnumEscapeReach {
 			stageMemos:Null<IrStageMemos>):SymbolMap<Bool> {
 		var reach = new IrEnumEscapeReach(program, _ -> false);
 		if (stageMemos == null) {
-			for (fn in program.functions)
-				reach.give(closuresOf(fn));
+			for (closures in compiler.ir.pipeline.IrColdReads.each(program.functions, () -> 0,
+				(fn, _) -> closuresOf(fn)))
+				if (closures != null)
+					reach.give(closures);
 			return reach.walkEach([roots], _ -> false)[0];
 		}
 		var lists = [roots],
@@ -219,6 +225,14 @@ class IrEnumEscapeReach {
 			if (environments == null) {
 				environments = [];
 				closureEnvironments.set(closure, environments);
+				switch closure {
+					case Function(arguments, _) if (arguments.length > 0):
+						switch arguments[0] {
+							case Obj(name): closureReceivers.set(name, true);
+							default:
+						}
+					default:
+				}
 			}
 			environments.push(IrTypeIds.type(closureLog[position + 1]));
 			position += 2;
@@ -258,6 +272,13 @@ class IrEnumEscapeReach {
 			}
 		}
 	}
+
+	/** Whether some closure may have the type of the method `fn`: false only when none takes an object of its class first. */
+	function mayBeClosureType(fn:IrFunction):Bool
+		return fn.arguments.length == 0 || switch fn.arguments[0].type {
+			case Obj(name): closureReceivers.exists(name);
+			default: true;
+		};
 
 	/** Gives the reach a closure of type id `closure` over one of type id `receiver`; before it walks. */
 	public function closureEnvironment(closure:Int, receiver:Int):Void {
@@ -540,6 +561,13 @@ class IrEnumEscapeReach {
 				default:
 			}
 		}
+		function signaturePart(type:IrType):Void {
+			// Types without parts lead nowhere.
+			if (IrTypeIds.simpleId(type) >= 0)
+				return;
+			values(type, unsupported, valueEnums, valueObjects);
+			walkReferences(type);
+		}
 		walk = function(current:IrObject):Void {
 			var currentId = SymbolTable.intern(current.name);
 			if (visited.exists(currentId))
@@ -561,9 +589,12 @@ class IrEnumEscapeReach {
 					var record = recordSignature;
 					if (record != null)
 						record(fn);
-					var signature = Function([for (argument in fn.arguments) argument.type], fn.result);
-					inspect(signature, false);
-					walkReferences(signature);
+					// What the signature's function type leads to is what its parts do, besides what closures of that type hold.
+					for (argument in fn.arguments)
+						signaturePart(argument.type);
+					signaturePart(fn.result);
+					if (mayBeClosureType(fn))
+						walkReferences(Function([for (argument in fn.arguments) argument.type], fn.result));
 				}
 			}
 			if (current.base != null) {

@@ -449,3 +449,67 @@ owners to share out. In IR generation: waits for the collector's lock (see wave 
 objects and the compacting collection at the end, which holds the peak down. The last two were not changed.
 
 Not measured: an idle machine, a compile server's cold build, macOS and Windows.
+
+## Wave 99: the serial IR passes
+
+Measured on a busy machine (other builds ran throughout; load average about 7 in the 4- and 8-thread sets, 9 in the 1-thread one),
+alternating the compiler before and after, ahead of time, on one frozen copy of its own sources, release, to HashLink bytecode. Every run,
+before and after, on 1, 4 and 8 threads wrote the same bytes (SHA-256 `ddf7cf7fe95955553dc200846dff9929...`).
+
+| threads | runs | IR passes ms before | after | | wall ms before | after | | median pair, IR | median pair, wall |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1, minimum | 4 | 4,039 | 3,748 | -7% | 11,129 | 10,927 | -2% | | |
+| 4, median | 9 | 2,023 | 1,640 | -19% | 5,469 | 5,367 | -2% | -463 | -427 |
+| 4, minimum | 9 | 1,963 | 1,504 | -23% | 5,292 | 4,840 | -9% | | |
+| 8, median | 8 | 1,868 | 1,473 | -21% | 5,102 | 4,832 | -5% | -436 | -185 |
+| 8, minimum | 8 | 1,740 | 1,258 | -28% | 4,847 | 4,198 | -13% | | |
+
+The IR passes now scale 3.0x from 1 to 8 threads by the minima, 2.3x before. Wall time is much noisier than the passes: 3 of the 9 pairs on 4
+threads and 2 of the 8 on 8 were slower after. The medians of the 1-thread runs (4,703 to 3,826 ms) say more about the load than about the
+change, so only the minima are given.
+
+By stage, ms, minimum of 3 runs on 8 threads and of 2 on 1:
+
+| stage | 1T before | after | 8T before | after |
+|---|---:|---:|---:|---:|
+| inline-enum-lowering | 173 | 154 | 135 | 76 |
+| post-inline-prune (the null folds) | 227 | 121 | 132 | 68 |
+| fresh-argument-clones | 90 | 89 | 93 | 26 |
+| static-null-checks | 122 | 86 | 93 | 29 |
+| enum-dynamic-dispatch | 74 | 72 | 66 | 32 |
+| typed-interface-dispatch | 64 | 54 | 64 | 25 |
+| enum-tag-lowering | 89 | 90 | 60 | 30 |
+| runtime-surface | 37 | 43 | 40 | 9 |
+| uninstantiated-type-nulls | 36 | 39 | 30 | 9 |
+| scalar-closures | 54 | 55 | 34 | 16 |
+| interface-dispatch | | | 24 | 8 |
+| enum-specializations | | | 18 | 5 |
+| post-inline-cleanup | 832 | 765 | 135 | 140 |
+| inliner | 920 | 887 | 203 | 214 |
+
+**What changed.** What a stage reads of each function alone is read on the IR threads in a one-shot build and put together in program order
+(`IrColdReads`), so no output depends on which thread came first. Three kinds of work went with it:
+
+- **Typed dispatch** plans every dispatcher first, then makes their bodies on the threads (`IrDerivedHelpers.makeAll`); object reflection
+  makes its per-layout helpers the same way.
+- **The null folds** read each function's facts and its walk edges in one sweep, and a later round reads only what the last one changed.
+- **The walks** look less up: a class that is made visits the calls on its own receivers and not every dispatch in the program
+  (`IrReachability`, `IrTypeAwareWalk`), and calls from initializers are followed level by level.
+
+A session's builds keep the paths and memos they had.
+
+**Fusing passes.** Most per-function stages with no whole-program step were already run in one sweep (`IrFunctionStages.runColdWindow`),
+and the pairs left cannot be: the second needs the whole output of the first, or the first drops functions (`enum-dynamic-dispatch`).
+Going over the function table is not what costs. What was repeated was inside the largest fused stage: bounds checks, value numbering,
+loop-invariant code motion and the second round of the first two each built the control-flow graph, dominators and loops of the same body.
+None of them changes a block or a terminator, so they now share one, which takes 7 to 8% off `post-inline-cleanup` on 1 thread. On 8
+threads it is within the noise.
+
+**Next**, by what is still serial at 8 threads, from a profile of the JIT build before the last step (645 ms in all, 1,574 before this wave):
+the null folds' walks (58 ms), the escape walks and the decision of inline enum eligibility (57), the dispatch walk (57), the entry prune's
+walk (47) and the inliner (46). These are worklists over the whole program; each would need rounds of its own, as the initializers have.
+
+Warm builds: three of the compiler's own commits rebuilt in one session, and two by a server restarted from its store, both with
+`--check-reuse`, each wrote the bytes of a fresh build (`tests/integration/test-edit-replay.py`).
+
+Not measured: a compile server's cold build, the Wasm targets' compile time, peak memory, an idle machine, macOS and Windows.

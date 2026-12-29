@@ -36,7 +36,7 @@ class IrNullFoldFacts {
 	/** The function these were read from (`IrFunction.version`), whose body was frozen when a session kept them. */
 	public final version:Int;
 
-	/** The edges a walk follows, read with the rest for a session; null for a compile that walks the bodies themselves. */
+	/** The edges a walk follows, read with the rest; null for facts only the folds ask for. */
 	final walk:Null<IrEdges>;
 
 	@:processWide("shared immutable empty symbol list sentinel, never mutated")
@@ -96,7 +96,7 @@ class IrNullFoldFacts {
 	public function edges():IrEdges {
 		var result = walk;
 		if (result == null)
-			throw new InternalError("The folds' facts of a compile without a session hold no edges");
+			throw new InternalError("These facts of the null folds were read without the edges a walk follows");
 		return result;
 	}
 }
@@ -330,6 +330,56 @@ class IrNullFoldSession {
 			&& IrDeclarationEquality.sameSymbolSet(a.declared, b.declared);
 }
 
+/**
+ * What a compile outside a session reads of each function for the walks and the folds, in one sweep on the IR threads. A round reads
+ * again only the functions the round before folded or declared: the others are the same objects.
+ */
+private class IrNullFoldReads {
+	final byName = new SymbolMap<IrNullFoldRead>();
+
+	public function new() {}
+
+	/** Reads those of `functions` that were not read yet. */
+	public function read(functions:Array<IrFunction>):Void {
+		var unread = [for (fn in functions) if (find(fn) == null) fn],
+			count = unread.length,
+			threads = count < IrFunctionStages.PARALLEL_MIN_FUNCTIONS ? 1 : IrFunctionStages.irThreads(),
+			made:Array<Null<IrNullFoldRead>> = [];
+		made.resize(count);
+		if (threads <= 1) {
+			var scratch = IrEdges.scratch();
+			for (index in 0...count)
+				made[index] = new IrNullFoldRead(unread[index], scratch);
+		} else
+			Parallel.forEachWith(count, threads, IrEdges.scratch,
+				(index, scratch) -> made[index] = new IrNullFoldRead(unread[index], scratch));
+		for (index in 0...count) {
+			var read = made[index];
+			if (read != null)
+				byName.set(unread[index].symbol.symbolId(), read);
+		}
+	}
+
+	function find(fn:IrFunction):Null<IrNullFoldFacts> {
+		var held = byName.get(fn.symbol.symbolId());
+		return held == null || held.fn != fn ? null : held.facts;
+	}
+
+	/** The facts of `fn`, with its edges. */
+	public function of(fn:IrFunction):IrNullFoldFacts
+		return find(fn) ?? IrWholeProgramNullFold.collect(fn, true);
+}
+
+private class IrNullFoldRead {
+	public final fn:IrFunction;
+	public final facts:IrNullFoldFacts;
+
+	public function new(fn:IrFunction, scratch:IrEdges) {
+		this.fn = fn;
+		facts = IrWholeProgramNullFold.collect(fn, true, scratch);
+	}
+}
+
 private class IrFoldStep {
 	public final folded:Bool;
 	public final dirty:Null<Array<Int>>;
@@ -376,8 +426,9 @@ class IrWholeProgramNullFold {
 			inRun = changes == null ? null : changes.outputRun(program.functions.length);
 		if (changes != null)
 			changes.clear();
-		var session = memos == null ? null : new IrNullFoldSession(memos);
-		var dirty = prune(program, exportedFunctions, 0, session, inRun, received);
+		var session = memos == null ? null : new IrNullFoldSession(memos),
+			reads = memos == null ? new IrNullFoldReads() : null;
+		var dirty = prune(program, exportedFunctions, 0, session, reads, inRun, received);
 		publishChanges(session, memos, changes, received, dirty, program.functions);
 	}
 
@@ -389,8 +440,9 @@ class IrWholeProgramNullFold {
 			inRun = changes == null ? null : changes.outputRun(program.functions.length);
 		if (changes != null)
 			changes.clear();
-		var session = memos == null ? null : new IrNullFoldSession(memos);
-		var dirty = prune(program, exportedFunctions, 0, session, inRun, received);
+		var session = memos == null ? null : new IrNullFoldSession(memos),
+			reads = memos == null ? new IrNullFoldReads() : null;
+		var dirty = prune(program, exportedFunctions, 0, session, reads, inRun, received);
 		var knownGlobals = new SymbolMap<Bool>();
 		for (field in program.staticFields)
 			knownGlobals.set(SymbolTable.intern(field.name), true);
@@ -398,7 +450,7 @@ class IrWholeProgramNullFold {
 			excluded:Map<String, Bool> = excludedFunctions ?? [],
 			folded = false;
 		for (round in 0...MAX_ROUNDS) {
-			var step = fold(program, round, knownGlobals, excludedObjects, excluded, scratch, session, dirty);
+			var step = fold(program, round, knownGlobals, excludedObjects, excluded, scratch, session, reads, dirty);
 			if (!step.folded)
 				break;
 			folded = true;
@@ -408,7 +460,7 @@ class IrWholeProgramNullFold {
 				? prev.pruneRuns[round + 1] : 0;
 			new compiler.ir.pipeline.IrFunctionPass.IrStageRun(session.memos.nextRun(), prevRun, step.dirty);
 			};
-			dirty = prune(program, exportedFunctions, round + 1, session, roundRun, 0);
+			dirty = prune(program, exportedFunctions, round + 1, session, reads, roundRun, 0);
 		}
 		publishChanges(session, memos, changes, received, dirty, program.functions);
 		return folded;
@@ -458,7 +510,7 @@ class IrWholeProgramNullFold {
 	/** Round `round`: folds the reads of what no function writes a value to, and simplifies the functions it folded in. */
 	static function fold(program:IrProgram, round:Int, knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>,
 			excludedFunctions:Map<String, Bool>,
-			scratch:IrPassScratch, session:Null<IrNullFoldSession>,
+			scratch:IrPassScratch, session:Null<IrNullFoldSession>, reads:Null<IrNullFoldReads>,
 			dirtyIn:Null<Array<Int>>):IrFoldStep {
 		var functions = program.functions, last = session == null ? null : session.last(round);
 		var sameOrder = last != null && last.functions.length == functions.length;
@@ -512,8 +564,11 @@ class IrWholeProgramNullFold {
 			facts.reserve(functions.length);
 			for (fn in functions)
 				facts.push(session.facts(fn));
+		} else if (reads != null) {
+			reads.read(functions);
+			facts = [for (fn in functions) reads.of(fn)];
 		} else
-			facts = collectAll(functions);
+			throw new InternalError("the null folds have neither a session nor what they read of the functions");
 		var answers:Null<IrNullFoldAnswers> = null;
 		if (last != null && sameWrites && last.answers.sameDeclarations(knownGlobals, excludedObjects,
 			excludedFunctions))
@@ -633,7 +688,21 @@ class IrWholeProgramNullFold {
 
 	/** What a walk of `program` outside a session keeps. */
 	public static function reach(program:IrProgram, exportedFunctions:Null<Array<String>>):IrFoldReach
-		return keeps(program, walk(program, exportedFunctions));
+		return reachReading(program, exportedFunctions, new IrNullFoldReads());
+
+	/** `reach`, where `held` holds what the functions gave a walk before and takes what the others give. */
+	static function reachReading(program:IrProgram, exportedFunctions:Null<Array<String>>,
+			held:IrNullFoldReads):IrFoldReach {
+		held.read(program.functions);
+		var named = new compiler.ir.pipeline.IrFunctionIndex("reachability", program.functions, null, []);
+		named.materialize();
+		return keeps(program, walk(program, exportedFunctions, {
+			edges: fn -> held.of(fn).edges(),
+			find: named.findSymbol,
+			signature: _ -> {},
+			followed: new compiler.ir.analysis.IrEdges.IrEdgeGivers()
+		}));
+	}
 
 	/** The walk of `program`; `session` gives a session's the functions and their edges. */
 	public static function walk(program:IrProgram, exportedFunctions:Null<Array<String>>,
@@ -663,10 +732,11 @@ class IrWholeProgramNullFold {
 	 * to the previous build's same round when the layout stayed identical; null otherwise.
 	 */
 	static function prune(program:IrProgram, exportedFunctions:Null<Array<String>>, round:Int,
-			session:Null<IrNullFoldSession>, stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>,
+			session:Null<IrNullFoldSession>, reads:Null<IrNullFoldReads>,
+			stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>,
 			received:Int):Null<Array<Int>> {
-		var reach = session == null ? reach(program, exportedFunctions) : session.reach(program, exportedFunctions,
-			round, stageRun),
+		var reach = session == null ? reachReading(program, exportedFunctions,
+			reads ?? new IrNullFoldReads()) : session.reach(program, exportedFunctions, round, stageRun),
 			declared = reach.declared,
 			fns = program.functions,
 			before = fns.length;
@@ -773,20 +843,8 @@ class IrWholeProgramNullFold {
 		return builder.finish(fn.name, fn.result, fn.kind);
 	}
 
-	/** What the bodies of `functions` give the folds, outside a session: each read alone, on the IR threads where there are many. */
-	static function collectAll(functions:Array<IrFunction>):Array<IrNullFoldFacts> {
-		var count = functions.length,
-			threads = count < IrFunctionStages.PARALLEL_MIN_FUNCTIONS ? 1 : IrFunctionStages.irThreads();
-		if (threads <= 1)
-			return [for (fn in functions) collect(fn, false)];
-		var read:Array<Null<IrNullFoldFacts>> = [];
-		read.resize(count);
-		Parallel.forEachWith(count, threads, () -> 0, (index, _) -> read[index] = collect(functions[index], false));
-		return [for (facts in read) facts ?? throw new InternalError("the null folds read no facts of a function")];
-	}
-
-	/** What the body of `fn` gives the folds, `walked` with the edges a session's walk follows. */
-	public static function collect(fn:IrFunction, walked:Bool):IrNullFoldFacts {
+	/** What the body of `fn` gives the folds, `walked` with the edges a walk follows, read through `scratch` where many are read. */
+	public static function collect(fn:IrFunction, walked:Bool, ?scratch:IrEdges):IrNullFoldFacts {
 		var body = fn.encodedBody(), globals:Array<SymbolId> = [], fields:Array<SymbolId> = [];
 		var opaque = false, arena = IrScratchArena.worker(), mark = arena.save();
 		// The distinct reads, copied out at their number. By a hash of the symbol, the last of them with it, and by each the one
@@ -861,8 +919,8 @@ class IrWholeProgramNullFold {
 				reads[index] = noted.get(index);
 		}
 		IrScratchArena.release(arena, mark);
-		return new IrNullFoldFacts(fn.version, walked ? IrEdges.ofDispatch(body) : null, globals, fields, reads,
-			opaque);
+		var edges = !walked ? null : scratch == null ? IrEdges.ofDispatch(body) : IrEdges.copyOfDispatch(body, scratch);
+		return new IrNullFoldFacts(fn.version, edges, globals, fields, reads, opaque);
 	}
 
 	/** Marks in `result`, a byte per value of `body`, the values that are the zero of their type: null, false, 0 or 0.0. */

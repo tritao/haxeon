@@ -221,6 +221,10 @@ class IrNullableScalarFieldsPass extends compiler.ir.pipeline.IrFunctionPass {
 		return 0;
 	}
 
+	/** It reads the function alone, unlike the helpers `request` makes. */
+	override public function parallelSummarize():Bool
+		return true;
+
 	override public function hasPrepare():Bool
 		return false;
 

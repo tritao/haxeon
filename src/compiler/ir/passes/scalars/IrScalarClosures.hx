@@ -297,6 +297,16 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				walk.signature(entry);
 			excludeSignature(entry);
 		}
+		var read:Null<Array<Null<IrClosureUses>>> = null;
+		if (stageMemos == null) {
+			var using = [for (position in 0...inputs.length) if (summaries[position] & USES_CLOSURES != 0) position],
+				uses = compiler.ir.pipeline.IrColdReads.each([for (position in using) inputs[position]], () -> 0,
+					(fn, _) -> IrClosureUses.of(fn, scratch, IrPassScratch.worker().firstInts, null));
+			read = [];
+			read.resize(inputs.length);
+			for (at in 0...using.length)
+				read[using[at]] = uses[at];
+		}
 		for (position in 0...inputs.length) {
 			var fn = inputs[position], summary = summaries[position];
 			if (summary & EXPOSED != 0) {
@@ -306,7 +316,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			}
 			if (walk == null && summary & USES_CLOSURES == 0)
 				continue;
-			var uses = walk != null ? walk.summary(fn) : IrClosureUses.of(fn, scratch, useCounts, stageMemos),
+			var given = read == null ? null : read[position],
+				uses = walk != null ? walk.summary(fn) : given ?? IrClosureUses.of(fn, scratch, useCounts, stageMemos),
 				events = uses.events,
 				index = 0;
 			if (events.length == 0)

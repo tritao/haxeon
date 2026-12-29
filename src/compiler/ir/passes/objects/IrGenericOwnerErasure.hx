@@ -73,25 +73,8 @@ class IrGenericOwnerErasure {
 	public static function requests(functions:Array<IrFunction>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
 			asked:compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrErasureRequest>):Array<IrErasureRequest> {
-		if (stageMemos == null) {
-			var count = functions.length,
-				threads = count >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
-			if (threads > 1) {
-				var perFunction:Array<Null<haxe.ds.ReadOnlyArray<IrErasureRequest>>> = [];
-				perFunction.resize(count);
-				compiler.core.Parallel.forEachWith(count, threads, () -> 0,
-					(index, _) -> perFunction[index] = readRequests(functions[index]));
-				var result:Array<IrErasureRequest> = [];
-				for (index in 0...count) {
-					var items = perFunction[index];
-					if (items != null)
-						for (request in items)
-							result.push(request);
-				}
-				return result;
-			}
-			return [for (fn in functions) for (request in readRequests(fn)) request];
-		}
+		if (stageMemos == null)
+			return compiler.ir.pipeline.IrColdReads.all(functions, () -> 0, (fn, _) -> readRequests(fn));
 		var summary = asked.of(stageMemos);
 		return summary.collect(stageMemos.database, functions, readRequests, requestText, stageMemos.checks,
 			"generic owner requests");

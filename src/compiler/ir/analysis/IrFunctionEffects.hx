@@ -124,22 +124,28 @@ class IrFunctionEffects {
 	/** Gives each function its callees' bits until none gains any. A bit is only ever added, so calls in a circle settle as well. */
 	static function propagate(functions:Array<IrFunction>, bodyOf:(Int) -> IrBodyEffects):Map<Int, Int> {
 		var count = functions.length,
-			indexOf:Map<Int, Int> = [],
+			// By the number of a function's name, its place plus one.
+			placeOf:Array<Int> = [],
 			bits:Array<Int> = [],
 			// The calls of each function, as a list per callee: `firstCall[callee]` and `nextCall` number an entry of `callers` plus one.
 			firstCall:Array<Int> = [],
 			nextCall:Array<Int> = [],
 			callers:Array<Int> = [],
 			pending:Array<Int> = [];
+		placeOf.resize(IrSymbol.functionKeysGiven());
 		for (index in 0...count) {
-			indexOf.set(functions[index].symbol.functionKey(), index);
+			var key = functions[index].symbol.functionKey();
+			if (key >= placeOf.length)
+				placeOf.resize(key + 1 + (key >> 1));
+			placeOf[key] = index + 1;
 			firstCall.push(0);
 		}
 		for (index in 0...count) {
 			var body = bodyOf(index), own = body.bits;
 			for (callee in body.callees) {
-				var target = indexOf.get(IrSymbol.at(callee).givenFunctionKey());
-				if (target == null) {
+				var key = IrSymbol.at(callee).givenFunctionKey(),
+					target = key < 0 || key >= placeOf.length ? -1 : placeOf[key] - 1;
+				if (target < 0) {
 					own = UNKNOWN;
 					break;
 				}

@@ -493,6 +493,14 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	var redirectedCalls = 0;
 	var redirectedFunctions = 0;
 
+	/**
+	 * Outside a session the calls are planned on the IR threads, each thread's by an instance of its own, which works out the shapes it
+	 * asks for: a shape is a function of the bodies the stage was given alone. The instances no thread holds now, under `planners`.
+	 */
+	final idle:Array<IrFreshArgumentClones> = [];
+
+	final planners = new sys.thread.Mutex();
+
 	public function new(objectList:Array<IrObject>, objects:IrObjectTable, scratch:IrPassScratch,
 			memos:Null<IrStageMemos> = null, statsEnabled:Bool = false, noGcOnly:Bool = false) {
 		this.objectList = objectList;
@@ -512,8 +520,11 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	override public function skipsEmptySummary():Bool
 		return noGcOnly;
 
+	override public function parallel():Bool
+		return memos == null && !statsEnabled;
+
 	override public function usesParallelIndex():Bool
-		return false;
+		return true;
 
 	override public function appendsOnly():Bool
 		return true;
@@ -577,10 +588,28 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		if (!fn.mayContain(IrOpcode.Call) || (!fn.mayContain(IrOpcode.NewObject)
 			&& !fn.mayContain(IrOpcode.MakeEnum) && !fn.mayContain(IrOpcode.ConstInt)))
 			return fn;
+		if (!parallel())
+			return redirected(fn, reader, scratch.bodyBuilder);
+		planners.acquire();
+		var planner = idle.pop();
+		planners.release();
+		if (planner == null) {
+			planner = new IrFreshArgumentClones(objectList, objects, scratch, null, false, noGcOnly);
+			planner.names = names;
+		}
+		var made = planner.redirected(fn, reader, compiler.ir.IrBodyBuilder.worker());
+		planners.acquire();
+		idle.push(planner);
+		planners.release();
+		return made;
+	}
+
+	/** `fn` with its calls that pass a fresh allocation to a function that only reads it going to clones, or `fn` when it has none. */
+	function redirected(fn:IrFunction, reader:IrFactReader, builder:compiler.ir.IrBodyBuilder):IrFunction {
 		var body = fn.encodedBody();
 		if (planCalls(body, reader) == 0)
 			return fn;
-		var edited = body.forEditing(scratch.bodyBuilder);
+		var edited = body.forEditing(builder);
 		if (edited != body)
 			planCalls(edited, reader);
 		for (plan in 0...planRows.length)
@@ -1145,6 +1174,11 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		return allocationStates[root] == PASSED || (allocationStates[root] == HOME_ONLY
 			&& allocationHomes[root] == block);
 
+	/** Records the fact in a session; outside one nothing asks for it, and the reader would work it out on the stage's own instance. */
+	inline function note(reader:IrFactReader, kind:Int, key:String):Void
+		if (memos != null)
+			reader.read(kind, key);
+
 	/**
 	 * Plan direct calls whose arguments can be replaced by the fields the callee reads.
 	 * First check local uses, then object layouts and callee facts. A rejection outside the
@@ -1215,7 +1249,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				if (body.opcode(row) == IrOpcode.NewObject && output >= 0 && eligible(output, block)) {
 					switch body.valueType(IrValueId.of(output)) {
 						case Obj(nameSym): var name = nameSym.name();
-							reader.read(OBJECT, name);
+							note(reader, OBJECT, name);
 							if (!IrBodyEscapeSroa.replaceableClass(name, objects))
 								states[output] = REJECTED;
 						default:
@@ -1275,7 +1309,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				continue;
 			if (!read) {
 				var callee = body.symbol(row).name;
-				reader.read(SHAPE, callee);
+				note(reader, SHAPE, callee);
 				shape = shapeOf(callee);
 				read = true;
 			}

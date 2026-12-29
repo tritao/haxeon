@@ -36,8 +36,8 @@ class IrInitializationCalls {
 	final detail:(IrFunction) -> IrInitCalls;
 	final objects:compiler.ir.IrObjectTable;
 
-	/** The same objects as a list, for the walk over all of them. */
-	final objectList:Array<IrObject>;
+	/** The index of the same objects, for the classes that extend one. */
+	final declarations:Null<compiler.ir.IrProgramIndex>;
 
 	/** By method name, the program's functions of that name, for a receiver that is no object; made when first asked. */
 	var methods:Null<Map<String, Array<String>>> = null;
@@ -60,7 +60,7 @@ class IrInitializationCalls {
 		this.detail = detail;
 		objects = declarations == null
 			? compiler.ir.IrObjectTable.of([]) : compiler.ir.IrObjectTable.ofIndex(declarations);
-		objectList = declarations == null ? [] : declarations.objects();
+		this.declarations = declarations;
 		var relevant:Array<Int> = [], flows:Array<Array<IrInitFlow>> = [];
 		for (index in 0...functions.length) {
 			var stored = stores[index];
@@ -91,21 +91,45 @@ class IrInitializationCalls {
 		}
 	}
 
-	/** The functions that evaluating `root` can call, `root` included, among those `exists` says the program has. */
-	public function reachable(root:String, exists:(String) -> Bool):SymbolMap<Bool> {
+	/**
+	 * The functions that evaluating `root` can call, `root` included, among those `exists` says the program has. With `alone`, `detail`
+	 * reads its function and nothing else, so what each step of the walk reaches is read on the IR threads before the next step.
+	 */
+	public function reachable(root:String, exists:(String) -> Bool, alone:Bool = false):SymbolMap<Bool> {
 		var reached = new SymbolMap<Bool>(), pending = [root];
 		while (pending.length > 0) {
-			var name = pending.pop();
-			if (name == null)
-				break;
-			var id = SymbolTable.intern(name);
-			if (reached.exists(id) || !exists(name))
-				continue;
-			reached.set(id, true);
-			for (callee in calls(name))
-				pending.push(callee);
+			var step:Array<String> = [];
+			for (name in pending) {
+				var id = SymbolTable.intern(name);
+				if (reached.exists(id) || !exists(name))
+					continue;
+				reached.set(id, true);
+				step.push(name);
+			}
+			if (alone)
+				readAll(step);
+			pending = [];
+			for (name in step)
+				for (callee in calls(name))
+					pending.push(callee);
 		}
 		return reached;
+	}
+
+	/** Reads what the functions `names` call, those not read before. */
+	function readAll(names:Array<String>):Void {
+		var unread:Array<IrFunction> = [];
+		for (name in names) {
+			var fn = summaries.exists(name) ? null : find(name);
+			if (fn != null)
+				unread.push(fn);
+		}
+		var read = compiler.ir.pipeline.IrColdReads.each(unread, () -> 0, (fn, _) -> detail(fn));
+		for (index in 0...unread.length) {
+			var made = read[index];
+			if (made != null)
+				summaries.set(unread[index].name, made);
+		}
 	}
 
 	static function merge(target:Map<String, Array<String>>, key:String, values:Array<String>):Bool {
@@ -179,41 +203,36 @@ class IrInitializationCalls {
 				case IrInitFlow.CLOSURE_CALL:
 					var targets = closures(flow.sources);
 					if (targets != null)
-						result = result.concat(targets);
+						addAll(result, targets);
 				case IrInitFlow.CALL_ARGUMENT:
 					var targets = closures(flow.sources);
 					if (targets != null && invokesArgument(flow.name, flow.index, []))
-						result = result.concat(targets);
+						addAll(result, targets);
 				case IrInitFlow.METHOD_ARGUMENT:
 					var targets = closures(flow.sources);
 					if (targets != null)
 						for (callee in methodTargets(flow.owner, flow.name))
 							if (invokesArgument(callee, flow.index, []))
-								result = result.concat(targets);
+								addAll(result, targets);
 				case _:
 			}
 		return result;
 	}
 
+	static inline function addAll(to:Array<String>, names:Array<String>):Void
+		for (name in names)
+			to.push(name);
+
 	function methodTargets(owner:Null<String>, method:String):Array<String> {
-		if (owner == null || objects.get(owner) == null)
+		var classes = declarations;
+		if (owner == null || classes == null || objects.get(owner) == null)
 			return byMethod().get(method) ?? [];
 		var key = owner + "." + method, known = resolvedMethods.get(key);
 		if (known != null)
 			return known;
 		var result:Array<String> = [];
-		for (object in objectList) {
-			var current:Null<IrObject> = object, matches = false;
-			while (current != null) {
-				if (current.name == owner) {
-					matches = true;
-					break;
-				}
-				current = current.base == null ? null : objects.get(current.base);
-			}
-			if (!matches)
-				continue;
-			current = object;
+		for (object in classes.subtypesOf(owner)) {
+			var current:Null<IrObject> = object;
 			while (current != null) {
 				var target:Null<String> = null;
 				for (entry in current.methods)

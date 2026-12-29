@@ -245,7 +245,7 @@ class IrInterfaceDispatch {
 			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<String> {
 		var listed:Array<String>;
 		if (stageMemos == null)
-			listed = [for (fn in functions) for (name in readRequests(fn)) name];
+			listed = compiler.ir.pipeline.IrColdReads.all(functions, () -> 0, (fn, _) -> readRequests(fn));
 		else {
 			var summary = CALL_REQUESTS.of(stageMemos);
 			listed = summary.collect(stageMemos.database, functions, readRequests, name -> name, stageMemos.checks,

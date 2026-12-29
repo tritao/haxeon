@@ -232,6 +232,12 @@ class IrEdges {
 		return edges.finished();
 	}
 
+	/** `ofDispatch`, read into `scratch` and copied from it (`copyOfTypes`). */
+	public static function copyOfDispatch(body:IrBody, scratch:IrEdges):IrEdges {
+		var list = ofDispatch(body, scratch).list;
+		return list.length == 0 ? NONE : new IrEdges(list.copy());
+	}
+
 	/**
 	 * What a walk follows that keeps the methods of each class a function has a value of, and what the tables of the module it
 	 * leaves are trimmed by (`IrReachability.trimTables`), read into `into` or a list of its own.

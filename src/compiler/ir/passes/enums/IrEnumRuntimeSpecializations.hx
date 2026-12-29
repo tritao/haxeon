@@ -40,17 +40,19 @@ class IrEnumRuntimeSpecializations {
 			mentions:compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
 			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<String> {
-		var marks = new IrValueMarks();
 		if (stageMemos == null)
-			return [for (fn in functions) for (name in readMentions(fn, marks)) name];
-		var summary = mentions.of(stageMemos);
+			return compiler.ir.pipeline.IrColdReads.all(functions, () -> new IrValueMarks(), (fn, marks) -> {
+				marks.clear();
+				return readMentions(fn, marks);
+			});
+		var marks = new IrValueMarks(), summary = mentions.of(stageMemos);
 		return summary.collect(stageMemos.database, functions, fn -> {
 			marks.clear();
 			return readMentions(fn, marks);
 		}, name -> name, stageMemos.checks, "enum specializations", run);
 	}
 
-	/** Read each type once, in encounter order. Keep marks for a union, clear them between independent reads. */
+	/** Reads each type `marks` does not hold once, in encounter order; `marks` is cleared between functions. */
 	static function readMentions(fn:IrFunction, marks:IrValueMarks):haxe.ds.ReadOnlyArray<String> {
 		var names:Array<String> = [], body = fn.encodedBody();
 		inline function visitId(id:Int):Void {

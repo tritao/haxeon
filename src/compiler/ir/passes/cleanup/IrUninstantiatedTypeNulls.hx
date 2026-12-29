@@ -303,11 +303,9 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		if (reached != null)
 			reachedFunctions = [for (fn in functions) if (reached.exists(fn.symbol.symbolId())) fn];
 		var kept = creations, database = this.database;
-		var made:haxe.ds.ReadOnlyArray<IrTypeCreation> = kept == null || database == null ? [
-			for (fn in reachedFunctions)
-				for (creation in IrTypeCreation.read(fn))
-				creation
-		] : kept.collect(database, reachedFunctions, IrTypeCreation.read, IrTypeCreation.text, database.checkReuse,
+		var made:haxe.ds.ReadOnlyArray<IrTypeCreation> = kept == null || database == null
+			? creationsOf(reachedFunctions)
+			: kept.collect(database, reachedFunctions, IrTypeCreation.read, IrTypeCreation.text, database.checkReuse,
 			"type creations");
 		for (creation in made) {
 			var type = creation.type, callee = creation.callee;
@@ -319,6 +317,10 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 				markCreated(type);
 		}
 	}
+
+	/** What each of `functions` creates, outside a session. */
+	static function creationsOf(functions:Array<IrFunction>):Array<IrTypeCreation>
+		return compiler.ir.pipeline.IrColdReads.all(functions, () -> 0, (fn, _) -> IrTypeCreation.read(fn));
 
 	override public function fact(kind:Int, key:String):Int {
 		// A declaration can become ineligible for folding without its callers changing.

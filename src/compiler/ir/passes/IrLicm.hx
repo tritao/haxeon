@@ -406,10 +406,10 @@ class IrBodyLicm {
 
 	/**
 	 * Read-only analysis of `body`. Populates `moveRow` / `moveDest` / `currentBlock`
-	 * with rows to hoist, and returns the total number of hoisted rows.
+	 * with rows to hoist, and returns the total number of hoisted rows. With `graphReady`, `graph` is the body's already.
 	 */
 	public function analyze(body:IrBody, graph:IrBodyGraph, objects:Null<IrObjectTable>,
-			?callees:IrCalleeEffects):Int {
+			?callees:IrCalleeEffects, graphReady:Bool = false):Int {
 		this.callees = callees;
 		lastPure = 0;
 		lastArraySize = 0;
@@ -420,7 +420,8 @@ class IrBodyLicm {
 		if (body.blockCount() <= 1 || !body.mayContain(IrOpcode.Jump))
 			return 0;
 
-		graph.reset(body);
+		if (!graphReady)
+			graph.reset(body);
 		// Conservative on exception handlers: exceptional edges can bypass normal dominance.
 		if (graph.hasTry)
 			return 0;
@@ -450,7 +451,7 @@ class IrBodyLicm {
 		if (!hasBackEdge)
 			return 0;
 
-		var loops = new IrLoopForest(body, graph);
+		var loops = graph.loopForest();
 		if (loops.count() == 0)
 			return 0;
 

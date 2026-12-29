@@ -691,8 +691,10 @@ class IrReachabilityWalk {
 	 */
 	final instantiated:Map<String, Bool> = [];
 
-	/** The method calls reached so far, by receiver type, so a class constructed later receives them too. */
-	final dispatches:Array<{type:String, isInterface:Bool, method:String}> = [];
+	/** The methods called so far through each class, and through each interface, so a class constructed later receives them too. */
+	final classCalls = new compiler.core.Symbol.SymbolMap<Array<String>>();
+
+	final interfaceCalls = new compiler.core.Symbol.SymbolMap<Array<String>>();
 
 	/** The names of the methods those calls name (`callsMethod`). */
 	final calledMethods:Map<String, Bool> = [];
@@ -867,7 +869,12 @@ class IrReachabilityWalk {
 
 	/** A site followed for the first time reaches the method in each class it is called through that has instances. */
 	function dispatch(typeName:String, isInterface:Bool, method:String, pending:Array<IrSymbol>):Void {
-		dispatches.push({type: typeName, isInterface: isInterface, method: method});
+		var calls = isInterface ? interfaceCalls : classCalls,
+			type = SymbolTable.intern(typeName),
+			called = calls.get(type);
+		if (called == null)
+			calls.set(type, called = []);
+		called.push(method);
 		calledMethods.set(method, true);
 		var candidates = isInterface ? index.implementorsOf(typeName) : index.subtypesOf(typeName);
 		for (candidate in candidates)
@@ -894,10 +901,34 @@ class IrReachabilityWalk {
 		instantiated.set(typeName, true);
 		if (reflectsMethods)
 			mention(Obj(SymbolTable.intern(typeName)), pending);
-		for (call in dispatches)
-			if (call.isInterface ? index.implementsInterface(typeName, call.type) : index.isObjectSubtype(typeName,
-				call.type))
-				enqueue(index.findMethodSymbol(typeName, call.method), pending);
+		var seen = new compiler.core.Symbol.SymbolMap<Bool>(), current:Null<String> = typeName;
+		function receive(calls:compiler.core.Symbol.SymbolMap<Array<String>>, type:compiler.core.Symbol.SymbolId):Void {
+			var methods = calls.get(type);
+			if (methods != null)
+				for (method in methods)
+					enqueue(index.findMethodSymbol(typeName, method), pending);
+		}
+		function implement(name:String):Void {
+			var id = SymbolTable.intern(name);
+			if (seen.exists(id))
+				return;
+			seen.set(id, true);
+			receive(interfaceCalls, id);
+			var declared = index.interfaceById(id);
+			if (declared != null)
+				for (base in declared.bases)
+					implement(base);
+		}
+		// A call through each class it extends, and each interface those implement, may be one of it.
+		while (current != null) {
+			receive(classCalls, SymbolTable.intern(current));
+			var object = index.object(current);
+			if (object == null)
+				break;
+			for (name in object.interfaces)
+				implement(name);
+			current = object.base;
+		}
 	}
 
 	function hasInstances(typeName:String):Bool {

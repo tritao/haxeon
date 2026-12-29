@@ -196,7 +196,10 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 class IrBodyBoundsCheckElimination {
 	static inline final INT32_MAX = 0x7FFFFFFF;
 
-	final graph = new IrBodyGraph();
+	final ownGraph = new IrBodyGraph();
+
+	/** The graph of the body under analysis: `ownGraph`, or the one the caller shares (`analyze`). */
+	var graph:IrBodyGraph;
 	final markedRows:Array<Int> = [];
 	final rowBlocks:Array<Int> = [];
 	final stableLoops:Array<Int> = [];
@@ -242,13 +245,17 @@ class IrBodyBoundsCheckElimination {
 	public var lastConst = 0;
 	public var lastRedundant = 0;
 
-	public function new() {}
+	public function new() {
+		graph = ownGraph;
+	}
 
 	/**
 	 * Read-only analysis of `body`. Populates `markedRows` with row indices of `ArrayGet`/`ArraySet`
 	 * whose bounds check is statically proven redundant, and returns `markedRows.length`.
+	 * A graph the caller shares is left holding the body, and is not reset when it does already (`IrBodyGraph.holds`).
 	 */
-	public function analyze(body:IrBody, allArrayTypes:Bool):Int {
+	public function analyze(body:IrBody, allArrayTypes:Bool, ?shared:IrBodyGraph):Int {
+		graph = shared ?? ownGraph;
 		markedRows.truncate(0);
 		blockKeepsArrays.truncate(0);
 		lastLoop = 0;
@@ -297,7 +304,8 @@ class IrBodyBoundsCheckElimination {
 		if (!hasSizeOrAlloc && arrayAccessCount < 2)
 			return 0;
 
-		graph.reset(body);
+		if (!graph.holds(body))
+			graph.reset(body);
 		// Conservative on exception handlers: exceptional edges can bypass normal dominance.
 		if (graph.hasTry)
 			return 0;
@@ -366,7 +374,8 @@ class IrBodyBoundsCheckElimination {
 		}
 
 		cachedLoops = null;
-		graph.releaseBody();
+		if (shared == null)
+			graph.releaseBody();
 		return markedRows.length;
 	}
 
@@ -532,7 +541,7 @@ class IrBodyBoundsCheckElimination {
 	function forest(body:IrBody):IrLoopForest {
 		if (loopsFound && cachedLoops != null)
 			return cachedLoops;
-		var known = new IrLoopForest(body, graph);
+		var known = graph.loopForest();
 		cachedLoops = known;
 		loopsFound = true;
 		IrPassScratch.filledInts(stableLoops, known.count(), 0);

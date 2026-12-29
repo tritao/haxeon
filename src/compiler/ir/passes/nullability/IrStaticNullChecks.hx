@@ -184,13 +184,18 @@ class IrStaticNullChecks extends IrFunctionPass {
 				return;
 			}
 		}
-		var stores:Array<Null<IrInitCalls>> = [
-			for (index in 0...functions.length)
-				summaries[index] & STORES != 0 ? IrInitCalls.stores(functions[index], builder, memos) : null
-		];
+		var stores:Array<Null<IrInitCalls>> = [];
+		if (memos == null)
+			stores = compiler.ir.pipeline.IrColdReads.each(functions, () -> 0,
+				(fn, _) -> IrInitCalls.stores(fn, null, null));
+		else
+			stores = [
+				for (index in 0...functions.length)
+					summaries[index] & STORES != 0 ? IrInitCalls.stores(functions[index], builder, memos) : null
+			];
 		var calls = new IrInitializationCalls(functions, stores, fn -> IrInitCalls.calls(fn, builder, memos),
 			names.get, declarations);
-		reached = calls.reachable("__init", names.exists);
+		reached = calls.reachable("__init", names.exists, memos == null);
 		if (memos != null && !memos.checks) {
 			pendingCache = {
 				preparedRun: currentRunNumber,

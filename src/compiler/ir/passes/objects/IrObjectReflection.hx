@@ -140,7 +140,9 @@ class IrObjectReflection {
 			dispatched:Map<String, Array<ReflectedLayout>> = [],
 			dispatches:Map<String, LayoutDispatch> = [],
 			guardPrints:Map<String, String> = [];
-		derived.lower = fn -> IrTargetLowering.lowerFunction(fn, profile, index, derived.builder);
+		// Outside a session the helpers may be made on threads (`IrDerivedHelpers.makeAll`), each of which edits with its own builder.
+		derived.lower = fn -> IrTargetLowering.lowerFunction(fn, profile, index,
+			derived.kept() ? derived.builder : null);
 		derived.print = (kind, key) -> switch kind {
 			case NATIVE:
 				var native = nativesByName.get(key);
@@ -673,7 +675,7 @@ class IrObjectReflection {
 					guardOnly.exists(layout.name) ? guardTarget.get(layout.name) ?? "" : ""
 			].join("\n") + (checksArrays ? "\narrays" : "") + (takesObject ? "\nobject" : ""));
 		}
-		var emittedGuards = new Map<String, Bool>();
+		var emittedGuards = new Map<String, Bool>(), jobs:Array<IrDerivedHelpers.IrDerivedJob> = [];
 		for (layout in layouts) {
 			if (guardOnly.exists(layout.name)) {
 				var info = guardChain.get(layout.name);
@@ -685,7 +687,7 @@ class IrObjectReflection {
 				final guardInfo = info;
 				final guardFn = targetFn;
 				emittedGuards.set(guardFn, true);
-				functions.push(derived.make(guardFn, reader -> {
+				jobs.push({name: guardFn, make: reader -> {
 					reader.read(NATIVE, native.name);
 					reader.read(LAYOUT, layout.name);
 					reader.read(GUARDS, guardFn);
@@ -720,7 +722,8 @@ class IrObjectReflection {
 							Void);
 					inner.returnVoid();
 					inner.finish(guardFn, Void, Ordinary);
-				}));
+				}
+				});
 				continue;
 			}
 			var parameters = [for (index in 1...native.arguments.length)
@@ -769,8 +772,10 @@ class IrObjectReflection {
 					};
 				default: throw new InternalError('Unsupported HashLink reflection native "${native.symbol}"');
 			};
-			layoutFunction(native, layout, functions, native.result, parameters, body, derived);
+			jobs.push(layoutJob(native, layout, native.result, parameters, body));
 		}
+		for (fn in derived.makeAll(jobs))
+			functions.push(fn);
 		return derived.make(native.name, reader -> {
 			reader.read(NATIVE, native.name);
 			reader.read(LAYOUTS, native.name);
@@ -1250,10 +1255,21 @@ class IrObjectReflection {
 			parameters:Array<{
 				name:String,
 				type:IrType
-			}>, body:(IrBuilder, ReflectedLayout, IrValue, Array<IrValue>) -> Void, derived:IrDerivedHelpers,
+			}>, @:escaping body:(IrBuilder, ReflectedLayout, IrValue, Array<IrValue>) -> Void, derived:IrDerivedHelpers,
 			dynamicReceiver:Bool = false):String {
+		var job = layoutJob(native, layout, result, parameters, body, dynamicReceiver);
+		functions.push(derived.make(job.name, job.make));
+		return job.name;
+	}
+
+	/** `layoutFunction`'s function, to be made. */
+	static function layoutJob(native:IrNative, layout:ReflectedLayout, result:IrType, parameters:Array<{
+		name:String,
+		type:IrType
+	}>, @:escaping body:(IrBuilder, ReflectedLayout, IrValue, Array<IrValue>) -> Void,
+			dynamicReceiver:Bool = false):IrDerivedHelpers.IrDerivedJob {
 		var name = layoutName(native, layout);
-		functions.push(derived.make(name, reader -> {
+		return {name: name, make: reader -> {
 			reader.read(NATIVE, native.name);
 			reader.read(LAYOUT, layout.name);
 			var layoutBuilder = new IrBuilder(),
@@ -1266,8 +1282,8 @@ class IrObjectReflection {
 					layoutBuilder.argument(parameter.name, parameter.type)
 			]);
 			layoutBuilder.finish(name, result, Ordinary);
-		}));
-		return name;
+		}
+		};
 	}
 
 	/** The name of `native`'s function for `layout`. */
@@ -1284,7 +1300,7 @@ class IrObjectReflection {
 			parameters:Array<{
 				name:String,
 				type:IrType
-			}>, body:(IrBuilder, ReflectedLayout, IrValue, Array<IrValue>) -> Void,
+			}>, @:escaping body:(IrBuilder, ReflectedLayout, IrValue, Array<IrValue>) -> Void,
 			fallback:(IrBuilder) -> IrValue):IrFunction {
 		for (layout in layouts)
 			layoutFunction(native, layout, functions, result, parameters, body, derived);

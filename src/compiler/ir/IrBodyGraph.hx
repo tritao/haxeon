@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.analysis.IrLoopForest;
 
 /**
  * Reachable normal and trap-entry edges of one body, with immediate dominators, by block id.
@@ -63,9 +64,31 @@ class IrBodyGraph {
 
 	public function new() {}
 
+	/** The loops of the graph, once asked for (`loopForest`). */
+	var loops:Null<IrLoopForest> = null;
+
 	/** Drops the reference to the last analyzed body so TLS-retained graphs do not pin dead IR slabs. */
-	public inline function releaseBody():Void
+	public inline function releaseBody():Void {
 		body = null;
+		loops = null;
+	}
+
+	/**
+	 * Whether this is the graph of `body` without handler edges, reset and not released since: for passes that run one after the
+	 * other over a body whose blocks, terminators and try regions none of them changes, which is for the caller to know.
+	 */
+	public inline function holds(body:IrBody):Bool
+		return this.body == body && !handlerEdges;
+
+	/** The natural loops of the body the graph holds, found the first time they are asked for. */
+	public function loopForest():IrLoopForest {
+		var known = loops, body = this.body;
+		if (known != null)
+			return known;
+		if (body == null)
+			throw new InternalError("The graph has no body");
+		return loops = new IrLoopForest(body, this);
+	}
 
 	/**
 	 * The graph of `body`, replacing the one this held. A handler is a successor of the block that begins its try; with
@@ -75,6 +98,7 @@ class IrBodyGraph {
 	public function reset(body:IrBody, handlerEdges = false):IrBodyGraph {
 		this.body = body;
 		this.handlerEdges = handlerEdges;
+		loops = null;
 		var count = body.blockCount();
 		if (count == 0)
 			throw new InternalError("IR function has no entry block");

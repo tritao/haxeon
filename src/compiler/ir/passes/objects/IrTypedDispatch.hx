@@ -191,7 +191,7 @@ class IrTypedDispatch {
 			site:IrTypedDispatchSite,
 			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<IrTypedDispatchRequest> {
 		if (stageMemos == null)
-			return [for (fn in functions) for (request in readRequests(fn)) request];
+			return compiler.ir.pipeline.IrColdReads.all(functions, () -> 0, (fn, _) -> readRequests(fn));
 		var summary = site.requests.of(stageMemos);
 		return summary.collect(stageMemos.database, functions, readRequests, requestText, stageMemos.checks,
 			"typed dispatch requests", run);
@@ -354,7 +354,6 @@ class IrTypedDispatch {
 		// In a session each dispatcher and entry is last build's while what it is made of prints the same.
 		var helpers = new compiler.ir.pipeline.IrDerivedHelpers(site.name, stageMemos, builder);
 		var byName = IrObjectTable.ofIndex(declarations),
-			byInterface = declarations.interfacesByName(),
 			byFunction = new IrFunctionIndex("typed-interface-dispatch", functions,
 				stageMemos == null ? null : stageMemos.functions),
 			// By the number of each function's name (`IrSymbol.functionKey`), its position plus one: no table of names.
@@ -362,33 +361,14 @@ class IrTypedDispatch {
 		positions.resize(IrSymbol.functionKeysGiven());
 		for (index in 0...functions.length)
 			place(positions, functions[index].symbol.functionKey(), index);
-		var visitedInterfaces:Map<String, Int> = [];
-		var visitStamp = 0;
-		function extendsInterface(actual:String, expected:String, stamp:Int):Bool {
-			if (actual == expected) return true;
-			if (visitedInterfaces.get(actual) == stamp) return false;
-			visitedInterfaces.set(actual, stamp);
-			var entry = byInterface.get(actual);
-			if (entry != null) for (base in entry.bases) if (extendsInterface(base, expected, stamp)) return true;
-			return false;
-		}
-		function implementsInterface(object:IrObject, name:String):Bool {
-			var current:Null<IrObject> = object;
-			while (current != null) {
-				for (implemented in current.interfaces) {
-					visitStamp++;
-					if (extendsInterface(implemented, name, visitStamp)) return true;
-				}
-				current = current.base == null ? null : byName.get(current.base);
-			}
-			return false;
-		}
+		var depths:Map<String, Int> = [];
 		function depth(object:IrObject):Int {
-			var count = 0, current:Null<IrObject> = object;
-			while (current != null) {
-				count++;
-				current = current.base == null ? null : byName.get(current.base);
-			}
+			var known = depths.get(object.name);
+			if (known != null)
+				return known;
+			var base = object.base == null ? null : byName.get(object.base),
+				count = base == null ? 1 : depth(base) + 1;
+			depths.set(object.name, count);
 			return count;
 		}
 		function isManagedReference(type:IrType):Bool {
@@ -431,6 +411,10 @@ class IrTypedDispatch {
 					placementList.push({index: index, fn: made});
 			}
 		}
+		// Every dispatcher is planned before any is made, so outside a session they are made on threads (`IrDerivedHelpers.makeAll`).
+		var jobs:Array<compiler.ir.pipeline.IrDerivedHelpers.IrDerivedJob> = [],
+			// By job: null for an entry; for a dispatcher, whether the program has it already.
+			replaces:Array<Null<Bool>> = [];
 		for (entry in sorted) {
 			var name = entry.name,
 				signature = entry.signature,
@@ -456,8 +440,8 @@ class IrTypedDispatch {
 						throw new InternalError('Conflicting typed dispatch "$name"');
 			}
 			var candidates = [
-				for (object in objects)
-					if (!object.isValue && implementsInterface(object, contract)
+				for (object in declarations.implementorsOf(contract))
+					if (!object.isValue
 					&& (createdClasses == null || createdClasses.exists(object.name)
 					|| (interfaceBoxes != null && interfaceBoxes.exists(object.name))))
 					object
@@ -488,14 +472,16 @@ class IrTypedDispatch {
 					if (target.implementation != null)
 						sensitiveNames.set(target.implementation.symbol.symbolId(), true);
 			}
-			plans.set(name, planText(signature, targets, byName));
+			if (stageMemos != null)
+				plans.set(name, planText(signature, targets, byName));
 			for (target in targets) {
 				var candidate = target.candidate,
 					valueName = target.valueName,
 					implementation = target.implementation,
 					field = target.field;
 				var entryName = adapterName(name, candidate.name);
-				add(helpers.make(entryName, reader -> {
+				replaces.push(null);
+				jobs.push({name: entryName, make: reader -> {
 					reader.read(DISPATCH, name);
 					var targetValueName = valueName,
 						targetImplementation = implementation,
@@ -540,9 +526,11 @@ class IrTypedDispatch {
 					}
 					entry.finish(entryName, signature.result, Provider(Obj(SymbolTable.intern(candidate.name)),
 						ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, name)));
-				}));
+				}
+				});
 			}
-			var generated = helpers.make(name, reader -> {
+			replaces.push(existing != null);
+			jobs.push({name: name, make: reader -> {
 				reader.read(DISPATCH, name);
 				var builder = new IrBuilder(),
 					receiver = builder.argument("receiver", receiverType),
@@ -563,8 +551,15 @@ class IrTypedDispatch {
 				builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $contract.$method')));
 				builder.finish(name, signature.result, Provider(receiverType,
 					ProviderOperations.detailed(ProviderOperation.DynamicDispatch, name)));
+			}
 			});
-			if (existing == null) {
+		}
+		var made = helpers.makeAll(jobs);
+		for (at in 0...made.length) {
+			var generated = made[at], name = jobs[at].name, replacing = replaces[at];
+			if (replacing == null)
+				add(generated);
+			else if (!replacing) {
 				var targetIndex = functions.length;
 				functions.push(generated);
 				if (placements != null)

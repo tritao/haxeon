@@ -7,6 +7,12 @@ import compiler.ir.IrFunction;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 
+/** A helper to make (`IrDerivedHelpers.make`). */
+typedef IrDerivedJob = {
+	final name:String;
+	final make:(IrFactReader) -> IrFunction;
+}
+
 /**
  * The helpers a stage makes from the program's declarations rather than from its functions (the reflection helpers): each is made
  * through `IrFunctionStages.derived`, from its name, and reads what it is made of as facts whose value is a print of the declaration
@@ -50,6 +56,30 @@ class IrDerivedHelpers extends IrFunctionPass {
 				var made = make(reader), lowering = lower;
 				lowering == null ? made : lowering(made);
 			});
+
+	/** Whether the helpers go through a session's memos, one after the other, rather than each being made where `makeAll` runs it. */
+	public inline function kept():Bool
+		return stageMemos != null;
+
+	/**
+	 * `make` of each of `jobs`, in order. Outside a session a helper is a function of the declarations alone, so many are made on the
+	 * IR threads: a job may only read what the stage worked out before.
+	 */
+	public function makeAll(jobs:Array<IrDerivedJob>):Array<IrFunction> {
+		var count = jobs.length,
+			threads = stageMemos == null && count >= PARALLEL_MIN_JOBS ? IrFunctionStages.irThreads() : 1;
+		if (threads <= 1)
+			return [for (job in jobs) make(job.name, job.make)];
+		var made:Array<Null<IrFunction>> = [];
+		made.resize(count);
+		compiler.core.Parallel.forEachWith(count, threads, () -> 0,
+			(index, _) -> made[index] = make(jobs[index].name, jobs[index].make), 8);
+		return [for (index in 0...count)
+			made[index] ?? throw new InternalError('$stage made no helper ${jobs[index].name}')];
+	}
+
+	/** The fewest helpers made on threads. */
+	static inline final PARALLEL_MIN_JOBS = 32;
 
 	override public function fact(kind:Int, key:String):Int {
 		var known = stageMemos;

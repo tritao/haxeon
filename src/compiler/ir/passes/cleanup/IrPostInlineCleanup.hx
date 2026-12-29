@@ -352,10 +352,18 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			sccp.releaseLargeBuffers();
 		}
 
+		// Steps 2 to 4.5 mark, alias, remove and move rows but no block, terminator or try region, so one graph of the body, with its
+		// dominators and loops, serves them all. What the steps above left in it is of the body before their edits.
+		var flowScratch:IrPassScratch = localScratch != null
+			? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+		localScratch = flowScratch;
+		var flow = flowScratch.bodyGraph;
+		flow.releaseBody();
+
 		// 2. Bounds-check elimination (runs on the same thawed body if SRoA already edited it).
 		if (currentBody.mayContain(IrOpcode.ArrayGet) || currentBody.mayContain(IrOpcode.ArraySet)) {
 			var bce = IrBoundsCheckElimination.worker();
-			var count = bce.analyze(currentBody, allArrayTypes);
+			var count = bce.analyze(currentBody, allArrayTypes, flow);
 			if (count > 0) {
 				if (edited == null) {
 					var s:IrPassScratch = localScratch != null
@@ -363,7 +371,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 					localScratch = s;
 					var thawed = acquireEditable(currentBody, s);
 					if (thawed != currentBody && currentBody.edited)
-						bce.analyze(thawed, allArrayTypes);
+						bce.analyze(thawed, allArrayTypes, flow);
 					var before = thawed.edits;
 					bce.applyMarks(thawed);
 					if (thawed.edits != before) {
@@ -405,12 +413,12 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			var gvn = IrGvn.worker();
-			var count = gvn.analyze(currentBody, s.bodyGraph, objects, false, callees);
+			var count = gvn.analyze(currentBody, flow, objects, flow.holds(currentBody), callees);
 			if (count > 0) {
 				if (edited == null) {
 					var thawed = acquireEditable(currentBody, s);
 					if (thawed != currentBody && currentBody.edited)
-						gvn.analyze(thawed, s.bodyGraph, objects, false, callees);
+						gvn.analyze(thawed, flow, objects, false, callees);
 					var before = thawed.edits;
 					gvn.apply(thawed);
 					if (thawed.edits != before) {
@@ -454,14 +462,14 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var s:IrPassScratch = localScratch != null ? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			var licm = IrLicm.worker();
-			var count = licm.analyze(currentBody, s.bodyGraph, objects, callees);
+			var count = licm.analyze(currentBody, flow, objects, callees, flow.holds(currentBody));
 			if (count > 0) {
 				if (edited == null) {
 					var thawed = acquireEditable(currentBody, s);
 					if (thawed != currentBody && currentBody.edited)
-						licm.analyze(thawed, s.bodyGraph, objects, callees);
+						licm.analyze(thawed, flow, objects, callees);
 					var before = thawed.edits;
-					licm.applyMoves(thawed, s.bodyGraph);
+					licm.applyMoves(thawed, flow);
 					if (thawed.edits != before) {
 						edited = thawed;
 						currentBody = thawed;
@@ -476,7 +484,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 					}
 				} else {
 					var before = edited.edits;
-					licm.applyMoves(edited, s.bodyGraph);
+					licm.applyMoves(edited, flow);
 					if (edited.edits != before) {
 						mutated = true;
 						licmChanged = true;
@@ -501,7 +509,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			var gvn2 = IrGvn.worker();
-			var count2 = gvn2.analyze(edited, s.bodyGraph, objects, true, callees);
+			var count2 = gvn2.analyze(edited, flow, objects, true, callees);
 			if (count2 > 0) {
 				var before = edited.edits;
 				gvn2.apply(edited);
@@ -523,7 +531,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		if ((licmChanged || gvnChanged) && edited != null
 			&& (edited.mayContain(IrOpcode.ArrayGet) || edited.mayContain(IrOpcode.ArraySet))) {
 			var bce2 = IrBoundsCheckElimination.worker();
-			var count2 = bce2.analyze(edited, allArrayTypes);
+			var count2 = bce2.analyze(edited, allArrayTypes, flow);
 			if (count2 > 0) {
 				var before = edited.edits;
 				bce2.applyMarks(edited);

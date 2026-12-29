@@ -312,26 +312,11 @@ class IrRuntimeSurface {
 			// What a function needs: its own and its calls', read as this program's natives; the flags of all of them.
 			function takeFunction(fn:IrFunction):Int {
 				if (stageMemos == null || fn.version == 0) {
-					var body = fn.encodedBody(), flags = 0;
-					for (block in 0...body.blockCount()) {
-						var row = body.firstRow(block);
-						while (row >= 0) {
-							switch body.opcode(row) {
-								case IrOpcode.Call:
-									var needs = callOf(body.symbol(row).name);
-									flags |= needs.flags;
-									take(needs);
-								case IrOpcode.IteratorNext
-									if (IrTypeTools.isDynamic(body.valueType(body.output(row)))
-									|| body.valueType(body.output(row)).match(Structure(_))):
-									flags |= IrRuntimeNeeds.ARRAY | IrRuntimeNeeds.ANY_ARRAY;
-								case IrOpcode.Unreachable:
-									flags |= IrRuntimeNeeds.UNREACHABLE;
-								default:
-							}
-							row = body.nextRow(row);
-						}
-					}
+					var flags = needsOf(fn.encodedBody(), callee -> {
+						var needs = callOf(callee.name);
+						take(needs);
+						needs.flags;
+					});
 					needFlags |= flags;
 					return flags;
 				}
@@ -339,8 +324,11 @@ class IrRuntimeSurface {
 				take(whole);
 				return whole.flags;
 			}
+			var readFlags = stageMemos == null
+				? readNeeds(allFunctions, cNativeNames, runtimeSymbols, stringFastPathNames) : null;
 			for (index in 0...allFunctions.length) {
-				var fn = allFunctions[index], flags = takeFunction(fn);
+				var fn = allFunctions[index], flags = readFlags == null ? takeFunction(fn) : readFlags[index];
+				needFlags |= flags;
 				if (flags & IrRuntimeNeeds.C_NATIVES != 0 && program.cNatives.length > 0)
 					rewriteCNativeAt(index);
 			}
@@ -585,6 +573,58 @@ class IrRuntimeSurface {
 				arguments: [Dyn, TypeRef],
 				result: Bool
 			});
+	}
+
+	/**
+	 * The flags of what each of `functions` needs of the runtime surface, outside a session, read on the IR threads; the string fast
+	 * paths they need are added to `fastPaths`, whose order means nothing (`declareStringFastPaths`).
+	 */
+	static function readNeeds(functions:Array<IrFunction>, cNativeNames:Map<String, Bool>,
+			runtimeSymbols:Map<String, String>, fastPaths:Map<String, Bool>):Array<Int> {
+		var count = functions.length, flags:Array<Int> = [], lock = new sys.thread.Mutex();
+		flags.resize(count);
+		// Each thread works out what a call of a name needs once.
+		compiler.core.Parallel.forEachWith(count, IrColdReads.threads(count), () -> new Map<Int, Int>(),
+			(index, known) -> flags[index] = needsOf(functions[index].encodedBody(), callee -> {
+				var call = known.get(callee.id);
+				if (call == null) {
+					var needs = IrRuntimeNeeds.ofCall(cNativeNames.exists(callee.name),
+						runtimeSymbols.get(callee.name) ?? callee.name);
+					call = needs.flags;
+					known.set(callee.id, needs.flags);
+					if (needs.fastPaths.length > 0) {
+						lock.acquire();
+						for (name in needs.fastPaths)
+							fastPaths.set(name, true);
+						lock.release();
+					}
+				}
+				call;
+			}));
+		return flags;
+	}
+
+	/** The flags of what `body` needs, those of a call of a name given by `callOf`. */
+	static function needsOf(body:compiler.ir.IrBody, callOf:(compiler.ir.IrSymbol) -> Int):Int {
+		var flags = 0;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.Call:
+						flags |= callOf(body.symbol(row));
+					case IrOpcode.IteratorNext
+						if (IrTypeTools.isDynamic(body.valueType(body.output(row)))
+						|| body.valueType(body.output(row)).match(Structure(_))):
+						flags |= IrRuntimeNeeds.ARRAY | IrRuntimeNeeds.ANY_ARRAY;
+					case IrOpcode.Unreachable:
+						flags |= IrRuntimeNeeds.UNREACHABLE;
+					default:
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return flags;
 	}
 
 	static function declareStringFastPaths(program:IrProgram, natives:Array<IrNative>,
