@@ -495,7 +495,7 @@ class NoGcCheck {
 			var known = searched.get(name);
 			if (known == null || known.source != state.source) {
 				var marked = false;
-				if (state.source.text.indexOf(MARK) >= 0) {
+				if (state.source.text.contains(MARK)) {
 					for (unitName in state.units.typedNames()) {
 						var typed = state.units.typed(unitName);
 						if (typed != null && typed.isNoGc == true) {

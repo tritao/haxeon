@@ -119,8 +119,7 @@ class NoGcIslands {
 			fn:Null<AstFunction> = session.signatures.get(origin);
 		if (fn == null)
 			return false;
-		var dot = origin.lastIndexOf(".");
-		return isIsland(fn, dot < 0 ? null : origin.substr(0, dot)) || isMemberwise(fn);
+		return isIsland(fn, compiler.core.QualifiedName.parent(origin)) || isMemberwise(fn);
 	}
 
 	/**

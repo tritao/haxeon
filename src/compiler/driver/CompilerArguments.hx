@@ -125,8 +125,8 @@ class CompilerArguments {
 				var manifest = File.getContent(value(argument, "--sources-file="));
 				for (path in manifest.split("\n")) {
 					if (StringTools.endsWith(path, "\r"))
-						path = path.substr(0, path.length - 1);
-					if (path.length > 0)
+						path = path.removeSuffix("\r");
+					if (!path.isEmpty())
 						paths.push(path);
 				}
 			} else if (StringTools.startsWith(argument, "--package-root="))
@@ -352,24 +352,23 @@ class CompilerArguments {
 	}
 
 	static function value(argument:String, prefix:String):String {
-		var result = argument.substring(prefix.length, argument.length);
-		if (result.length == 0)
+		var result = argument.removePrefix(prefix);
+		if (result.isEmpty())
 			throw new UsageError('Compiler option "$prefix" requires a value');
 		return result;
 	}
 
 	static function packageRoot(value:String):PackageSourceRoot {
-		var separator = value.indexOf("=");
-		if (separator <= 0 || separator == value.length - 1)
+		var pair = value.splitOnce("=");
+		if (pair == null || pair.before.isEmpty() || pair.after.isEmpty())
 			throw new UsageError('Invalid package source root "$value"; expected NAME=PATH');
-		return {packageName: value.substr(0, separator), path: value.substr(separator + 1)};
+		return {packageName: pair.before, path: pair.after};
 	}
 
 	static function parseIndex(value:String):Int {
 		var result = 0;
-		for (index in 0...value.length) {
-			var code = value.charCodeAt(index);
-			if (code == null || code < 48 || code > 57)
+		for (code in value.codePoints()) {
+			if (code < 48 || code > 57)
 				throw new UsageError('Invalid function index "$value"');
 			result = result * 10 + (code - 48);
 		}
@@ -377,12 +376,11 @@ class CompilerArguments {
 	}
 
 	static function parseDefine(value:String):String {
-		var separator = value.indexOf("=");
-		var name = separator < 0 ? value : value.substr(0, separator);
-		if (name.length == 0)
+		var pair = value.splitOnce("=");
+		var name = pair == null ? value : pair.before;
+		if (name.isEmpty())
 			throw new UsageError('Compiler option "--define=" requires a non-empty name');
-		for (index in 0...name.length) {
-			var code = name.charCodeAt(index);
+		for (code in name.codePoints()) {
 			if (code == 32 || code == 9 || code == 10 || code == 13)
 				throw new UsageError('Invalid conditional define name "$name"');
 		}

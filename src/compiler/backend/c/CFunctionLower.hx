@@ -391,8 +391,9 @@ class CFunctionLower {
 
 	/** The runtime call `name` is, or is the shared helper of (`IrSharedRuntimeCalls`). */
 	static function fastPathBase(name:String):String {
-		var suffix = name.indexOf(compiler.backend.hl.IrSharedRuntimeCalls.SUFFIX);
-		return suffix > 0 && compiler.backend.hl.IrSharedRuntimeCalls.isHelper(name) ? name.substr(0, suffix) : name;
+		var parts = name.splitOnce(compiler.backend.hl.IrSharedRuntimeCalls.SUFFIX);
+		return parts != null && !parts.before.isEmpty() && compiler.backend.hl.IrSharedRuntimeCalls.isHelper(name)
+			? parts.before : name;
 	}
 
 	/**
@@ -2111,7 +2112,7 @@ class CFunctionLower {
 		var isPop = !isResize && StringTools.startsWith(name, "__array_pop_");
 		if (!isResize && !isPop)
 			return false;
-		var suffix = name.substr(isResize ? "__array_resize_".length : "__array_pop_".length);
+		var suffix = name.removePrefix(isResize ? "__array_resize_" : "__array_pop_");
 		var storage = switch suffix {
 			case "i32": "int";
 			case "i64": "int64";
@@ -2158,8 +2159,8 @@ class CFunctionLower {
 			slot = module.requireSlot(invocation.invoker);
 		var parameters = module.slotArguments(slot), arguments:Array<String> = [];
 		for (text in invocation.strings) {
-			for (index in 0...text.length)
-				if (StringTools.fastCodeAt(text, index) > 126)
+			for (code in text.codePoints())
+				if (code > 126)
 					throw unsupported('a non-ASCII C function name or signature');
 			arguments.push('USTR(${CModule.quote(text)})');
 		}

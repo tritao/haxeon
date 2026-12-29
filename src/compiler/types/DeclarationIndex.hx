@@ -593,10 +593,10 @@ class DeclarationIndex {
 		var cached = symbolsCache;
 		if (cached != null)
 			return cached.exists(id);
-		var sep = id.indexOf(":");
-		if (sep < 0)
+		var parts = id.splitOnce(":");
+		if (parts == null)
 			return false;
-		var kind = id.substr(0, sep), name = id.substr(sep + 1);
+		var kind = parts.before, name = parts.after;
 		return switch (cast kind:DeclarationKind) {
 			case Alias: aliases.loadedEntries().exists(name);
 			case Enum: enums.loadedEntries().exists(name);
@@ -606,13 +606,13 @@ class DeclarationIndex {
 			case Function: moduleFunctions.exists(name);
 			case Member: hasMember(name);
 			case EnumCase:
-				var dot = name.lastIndexOf(".");
-				if (dot < 0) false;
+				var named = name.splitOnceLast(".");
+				if (named == null) false;
 				else {
-					var decl = enums.loadedEntries().get(name.substr(0, dot));
+					var decl = enums.loadedEntries().get(named.before);
 					if (decl == null) false;
 					else {
-						var cname = name.substr(dot + 1), found = false;
+						var cname = named.after, found = false;
 						for (c in decl.cases)
 							if (c.name == cname) {
 								found = true;
@@ -626,10 +626,10 @@ class DeclarationIndex {
 	}
 
 	function hasMember(qualifiedName:String):Bool {
-		var dot = qualifiedName.lastIndexOf(".");
-		if (dot < 0)
+		var parts = qualifiedName.splitOnceLast(".");
+		if (parts == null)
 			return false;
-		var owner = qualifiedName.substr(0, dot), member = qualifiedName.substr(dot + 1);
+		var owner = parts.before, member = parts.after;
 		var cls = classes.loadedEntries().get(owner);
 		if (cls != null) {
 			for (f in cls.fields)
@@ -1242,7 +1242,7 @@ class DeclarationIndex {
 			// A module-level function and a field of the module's class of the same name have one path, `Mod.f`: Haxe resolves
 			// it to the function, silently. Here the two declarations are an error, so `Mod.f` always means one of them.
 			if (hasMember(fn.name))
-				fail('Module-level function "${compiler.core.QualifiedName.last(fn.name)}" has the name of a field of its module\'s class ${fn.name.substr(0, fn.name.lastIndexOf("."))}; rename one of them',
+				fail('Module-level function "${compiler.core.QualifiedName.last(fn.name)}" has the name of a field of its module\'s class ${compiler.core.QualifiedName.parentOrEmpty(fn.name)}; rename one of them',
 					fn.span);
 			if (moduleFunctions.exists(fn.name))
 				fail('Duplicate declaration "${fn.name}"', fn.span);

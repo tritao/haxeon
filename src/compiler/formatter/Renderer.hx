@@ -3,6 +3,7 @@ package compiler.formatter;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.FormatToken.FormatTokenKind;
 import compiler.formatter.LayoutSolver.LineLayout;
+import std.text.TextCursor;
 
 /** Renders a solved logical line without consulting the original whitespace. */
 class Renderer {
@@ -19,7 +20,7 @@ class Renderer {
 				if (index > physical.start)
 					addSpaces(output, boundaries[index - 1].spaces);
 				var token = line.tokens[index];
-				if (token.kind == FormatTokenKind.DocComment && token.text.indexOf("\n") >= 0)
+				if (token.kind == FormatTokenKind.DocComment && token.text.contains("\n"))
 					output.add(reindentDocComment(token.text, indentText, config));
 				else
 					output.add(token.text);
@@ -31,7 +32,7 @@ class Renderer {
 
 	/** Normalizes continuation-line indentation of a multi-line doc comment to match `config`. */
 	static function reindentDocComment(text:String, baseIndent:String, config:FormatConfig):String {
-		var hasCrLf = text.indexOf("\r\n") >= 0;
+		var hasCrLf = text.contains("\r\n");
 		var newline = hasCrLf ? "\r\n" : "\n";
 		var lines = hasCrLf ? text.split("\r\n") : text.split("\n");
 		var unit = FormatConfigTools.indentation(1, config);
@@ -41,23 +42,22 @@ class Renderer {
 			out.add(newline);
 			var raw = lines[i];
 			var trimmed = StringTools.ltrim(raw);
-			if (trimmed.length == 0)
+			if (trimmed.isEmpty())
 				continue;
 			if (StringTools.startsWith(trimmed, "*")) {
 				out.add(baseIndent);
 				out.add(" ");
 				out.add(trimmed);
-			} else if (!config.useTabs && raw.indexOf("\t") >= 0) {
-				var cursor = 0;
-				while (cursor < raw.length
-					&& (raw.charCodeAt(cursor) == "\t".code || raw.charCodeAt(cursor) == " ".code)) {
-					if (raw.charCodeAt(cursor) == "\t".code)
+			} else if (!config.useTabs && raw.contains("\t")) {
+				var cursor = new TextCursor(raw);
+				while (true)
+					if (cursor.skip("\t".code))
 						out.add(unit);
-					else
+					else if (cursor.skip(" ".code))
 						out.add(" ");
-					cursor++;
-				}
-				out.add(raw.substr(cursor));
+					else
+						break;
+				out.add(raw.slice(cursor.index()));
 			} else {
 				out.add(raw);
 			}

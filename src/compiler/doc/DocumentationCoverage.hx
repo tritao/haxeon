@@ -20,7 +20,7 @@ class DocumentationCoverage {
 		for (type in model.types) {
 			if (!described.exists(type.module) || !isApi(type.source))
 				continue;
-			var name = type.path.substr(type.path.lastIndexOf(".") + 1);
+			var name = compiler.core.QualifiedName.last(type.path);
 			if (type.source.documentation == null)
 				result.push(error(type.source, '${type.kind} "$name"'));
 			for (member in type.members)

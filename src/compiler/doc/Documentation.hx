@@ -2,6 +2,7 @@ package compiler.doc;
 
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
+import std.text.TextCursor;
 
 /** Normalized Haxe documentation shared by editor and export tooling. */
 typedef Documentation = {
@@ -102,29 +103,29 @@ class DocumentationTools {
 		for (line in raw.split("\n")) {
 			var value = StringTools.trim(line);
 			if (StringTools.startsWith(value, "*"))
-				value = StringTools.trim(value.substring(1));
+				value = StringTools.trim(value.removePrefix("*"));
 			normalized.push(value);
 			if (StringTools.startsWith(value, "@param ")) {
-				var content = StringTools.trim(value.substring(7)),
-					separator = content.indexOf(" ");
-				parameters.set(separator < 0 ? content : content.substring(0, separator),
-					separator < 0 ? "" : StringTools.trim(content.substring(separator + 1)));
+				var content = StringTools.trim(value.removePrefix("@param ")),
+					parts = content.splitOnce(" ");
+				parameters.set(parts == null ? content : parts.before,
+					parts == null ? "" : StringTools.trim(parts.after));
 			} else if (StringTools.startsWith(value, "@return "))
-				body.push("**Returns:** " + StringTools.trim(value.substring(8)));
+				body.push("**Returns:** " + StringTools.trim(value.removePrefix("@return ")));
 			else if (StringTools.startsWith(value, "@returns "))
-				body.push("**Returns:** " + StringTools.trim(value.substring(9)));
+				body.push("**Returns:** " + StringTools.trim(value.removePrefix("@returns ")));
 			else if (StringTools.startsWith(value, "@deprecated")) {
 				deprecated = true;
-				var message = StringTools.trim(value.substring(11));
-				body.push("**Deprecated.**" + (message.length == 0 ? "" : " " + message));
+				var message = StringTools.trim(value.removePrefix("@deprecated"));
+				body.push("**Deprecated.**" + (message.isEmpty() ? "" : " " + message));
 			} else if (StringTools.startsWith(value, "@see "))
-				body.push("**See:** " + StringTools.trim(value.substring(5)));
+				body.push("**See:** " + StringTools.trim(value.removePrefix("@see ")));
 			else if (StringTools.startsWith(value, "@throws "))
-				body.push("**Throws:** " + StringTools.trim(value.substring(8)));
+				body.push("**Throws:** " + StringTools.trim(value.removePrefix("@throws ")));
 			else if (StringTools.startsWith(value, "@exception "))
-				body.push("**Throws:** " + StringTools.trim(value.substring(11)));
+				body.push("**Throws:** " + StringTools.trim(value.removePrefix("@exception ")));
 			else if (StringTools.startsWith(value, "@since "))
-				body.push("**Since:** " + StringTools.trim(value.substring(7)));
+				body.push("**Since:** " + StringTools.trim(value.removePrefix("@since ")));
 			else
 				body.push(value);
 		}
@@ -188,32 +189,28 @@ class DocumentationTools {
 
 	static function isDocumentationGap(gap:String):Bool {
 		var trimmed = StringTools.trim(gap);
-		if (trimmed.length == 0)
+		if (trimmed.isEmpty())
 			return true;
-		if (trimmed.indexOf(";") >= 0 || trimmed.indexOf("{") >= 0 || trimmed.indexOf("}") >= 0)
+		if (trimmed.contains(";") || trimmed.contains("{") || trimmed.contains("}"))
 			return false;
 		// Declaration spans for members begin at their name, after modifiers and
 		// the `function`/`var` keyword. Metadata may also precede that prefix.
 		if (StringTools.startsWith(trimmed, "@:"))
 			return true;
-		var position = 0;
-		while (position < trimmed.length) {
-			while (position < trimmed.length && isWhitespace(trimmed.charAt(position)))
-				position++;
-			if (position == trimmed.length)
-				break;
-			var end = position;
-			while (end < trimmed.length && !isWhitespace(trimmed.charAt(end)))
-				end++;
-			if (!isDeclarationWord(trimmed.substring(position, end)))
+		var cursor = new TextCursor(trimmed);
+		while (true) {
+			cursor.skipWhile(isWhitespace);
+			if (cursor.atEnd())
+				return true;
+			var start = cursor.index();
+			cursor.skipWhile(code -> !isWhitespace(code));
+			if (!isDeclarationWord(cursor.sliceFrom(start)))
 				return false;
-			position = end;
 		}
-		return true;
 	}
 
-	static inline function isWhitespace(value:String):Bool
-		return value == " " || value == "\t" || value == "\r" || value == "\n";
+	static inline function isWhitespace(code:Int):Bool
+		return code == " ".code || code == "\t".code || code == "\r".code || code == "\n".code;
 
 	static function isDeclarationWord(value:String):Bool
 		return switch value {
@@ -225,9 +222,9 @@ class DocumentationTools {
 		};
 
 	static function trimEmpty(lines:Array<String>):Void {
-		while (lines.length > 0 && lines[0].length == 0)
+		while (lines.length > 0 && lines[0].isEmpty())
 			lines.shift();
-		while (lines.length > 0 && lines[lines.length - 1].length == 0)
+		while (lines.length > 0 && lines[lines.length - 1].isEmpty())
 			lines.pop();
 	}
 }

@@ -103,7 +103,7 @@ class DeclarationComments {
 		].join("\n"));
 
 	static function isTag(line:String):Bool {
-		if (line.length < 2 || StringTools.fastCodeAt(line, 0) != "@".code)
+		if (line.byteLength() < 2 || StringTools.fastCodeAt(line, 0) != "@".code)
 			return false;
 		var code = StringTools.fastCodeAt(line, 1);
 		return code >= "a".code && code <= "z".code;

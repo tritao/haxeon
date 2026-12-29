@@ -99,6 +99,6 @@ class PrivateDeclarationChecker {
 	/** Whether `name` is written as a word more than once in the source; the search allocates nothing and stops at the second. */
 	function writtenAgain(name:String):Bool {
 		var bytes = file.bytes, first = LocalBindingChecker.wordAt(bytes, name, 0, bytes.length);
-		return first >= 0 && LocalBindingChecker.wordAt(bytes, name, first + name.length, bytes.length) >= 0;
+		return first >= 0 && LocalBindingChecker.wordAt(bytes, name, first + name.byteLength(), bytes.length) >= 0;
 	}
 }

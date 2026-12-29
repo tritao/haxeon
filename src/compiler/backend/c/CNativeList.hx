@@ -54,7 +54,7 @@ class CNativeList {
 			if (StringTools.startsWith(library, HlLoweringDecisions.PLAIN_C_LIBRARY)) {
 				// Every C function the program declares is in the table, called or not.
 				if (usedSlots.exists(entry.functionIndex))
-					called(library.substr(HlLoweringDecisions.PLAIN_C_LIBRARY.length), name);
+					called(library.removePrefix(HlLoweringDecisions.PLAIN_C_LIBRARY), name);
 			} else if (CModule.nativeSymbol(library, name) == null)
 				lines.set('hashlink $library', true);
 			else if (library == "haxeon_runtime" && name == OPEN)
@@ -102,7 +102,10 @@ class CNativeList {
 		return [for (native in found) native];
 	}
 
-	static function isIdentifier(text:String):Bool
-		return text != "" && CModule.identifier(text) == text && !(text.charCodeAt(0) >= "0".code
-			&& text.charCodeAt(0) <= "9".code);
+	static function isIdentifier(text:String):Bool {
+		if (text == "" || CModule.identifier(text) != text)
+			return false;
+		var first = text.codePointAt(text.startIndex());
+		return !(first >= "0".code && first <= "9".code);
+	}
 }

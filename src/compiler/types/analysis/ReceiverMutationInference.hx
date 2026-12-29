@@ -59,7 +59,7 @@ class ReceiverMutationInference extends BindingWalker {
 	}
 
 	override function memberCall(local:String, declaration:Int, name:String, dot:Int, span:SourceSpan):Void {
-		if (local == "this") receiverCall(name.substring(dot + 1, name.length));
+		if (local == "this") receiverCall(name.slice(name.utf8Bytes().textIndex(dot + 1)));
 		else if (declaration == BindingWalker.NONE && shape.fields.exists(local)
 			&& !shape.finalScalarFields.exists(local)) mutates = true;
 		super.memberCall(local, declaration, name, dot, span);
@@ -88,7 +88,8 @@ class ReceiverMutationInference extends BindingWalker {
 				_) if (resolve(name) == BindingWalker.NONE
 				&& shape.getters.exists(BindingWalker.rootOf(name))): mutates = true;
 			case Variable(name,
-				_) if (StringTools.startsWith(name, "this.") && shape.getters.exists(name.substr(5))): mutates = true;
+				_) if (StringTools.startsWith(name, "this.") && shape.getters.exists(name.removePrefix("this.")))
+				: mutates = true;
 			case Member(object, field, _) if (isReceiverPlace(object) && shape.getters.exists(field)): mutates = true;
 			default:
 		}
@@ -101,7 +102,8 @@ class ReceiverMutationInference extends BindingWalker {
 				_) if (name == BindingWalker.rootOf(name)
 				&& resolve(name) == BindingWalker.NONE): shape.finalScalarFields.exists(name);
 			case Variable(name,
-				_) if (StringTools.startsWith(name, "this.")): shape.finalScalarFields.exists(name.substr(5));
+				_) if (StringTools.startsWith(name, "this."))
+				: shape.finalScalarFields.exists(name.removePrefix("this."));
 			case Member(Variable("this", _), name, _): shape.finalScalarFields.exists(name);
 			default: false;
 		};
@@ -124,7 +126,7 @@ class ReceiverMutationInference extends BindingWalker {
 				&& shape.scalarFields.exists(name)):
 				return false;
 			case Variable(name,
-				_) if (StringTools.startsWith(name, "this.") && shape.scalarFields.exists(name.substr(5))):
+				_) if (StringTools.startsWith(name, "this.") && shape.scalarFields.exists(name.removePrefix("this."))):
 				return false;
 			case Member(Variable("this", _), name, _) if (shape.scalarFields.exists(name)):
 				return false;
@@ -173,7 +175,7 @@ class ReceiverMutationInference extends BindingWalker {
 				var name = body.strings[body.exprArg0At(id)];
 				if (resolve(name) == BindingWalker.NONE && shape.getters.exists(BindingWalker.rootOf(name)))
 					mutates = true;
-				else if (StringTools.startsWith(name, "this.") && shape.getters.exists(name.substr(5)))
+				else if (StringTools.startsWith(name, "this.") && shape.getters.exists(name.removePrefix("this.")))
 					mutates = true;
 			case KMember:
 				if (isReceiverPlaceColumnar(body, body.exprArg0At(id))
@@ -190,7 +192,7 @@ class ReceiverMutationInference extends BindingWalker {
 				if (name == BindingWalker.rootOf(name) && resolve(name) == BindingWalker.NONE)
 					shape.finalScalarFields.exists(name);
 				else if (StringTools.startsWith(name, "this."))
-					shape.finalScalarFields.exists(name.substr(5));
+					shape.finalScalarFields.exists(name.removePrefix("this."));
 				else false;
 			case KMember:
 				var objId:AstExprId = body.exprArg0At(id);
@@ -222,7 +224,7 @@ class ReceiverMutationInference extends BindingWalker {
 				if (name == BindingWalker.rootOf(name) && resolve(name) == BindingWalker.NONE
 					&& shape.scalarFields.exists(name))
 					return false;
-				if (StringTools.startsWith(name, "this.") && shape.scalarFields.exists(name.substr(5)))
+				if (StringTools.startsWith(name, "this.") && shape.scalarFields.exists(name.removePrefix("this.")))
 					return false;
 			case KMember:
 				var objId:AstExprId = body.exprArg0At(id);

@@ -85,7 +85,7 @@ class StorageRequirements {
 				name = resolution.declarationNames[declaration],
 				captured = resolution.hasFlag(index, BodyResolution.CAPTURED);
 			switch resolution.referenceAt(index) {
-				case Write if (resolution.names[index].indexOf(".") < 0):
+				case Write if (!resolution.names[index].contains(".")):
 					if (captured) {
 						mutableCaptures.set(identity, name);
 						closureWrites.set(identity, true);
@@ -113,7 +113,7 @@ class StorageRequirements {
 	/** Whether reference `index` writes `declaration` or a field of it. */
 	function writes(index:Int, declaration:Int):Bool
 		return switch resolution.referenceAt(index) {
-			case Write: resolution.names[index].indexOf(".") < 0 || isValue(declaration);
+			case Write: !resolution.names[index].contains(".") || isValue(declaration);
 			case PlaceWrite, MemberCall: isValue(declaration);
 			case PathSet: pathReceiver(index) && isValue(declaration);
 			default: false;
@@ -134,7 +134,7 @@ class StorageRequirements {
 		if (check == null || path == null)
 			return false;
 		return switch path.target {
-			case Variable(name, _) if (name.indexOf(".") < 0):
+			case Variable(name, _) if (!name.contains(".")):
 				path.declaration < 0
 					|| check(resolution.declarationType(path.declaration, arguments),
 					resolution.storageInitializerAt(path.declaration));

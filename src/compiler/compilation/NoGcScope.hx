@@ -405,10 +405,10 @@ class NoGcScope {
 					case IrOpcode.NewObject, IrOpcode.ValueInit:
 						value(body.valueType(output));
 					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
-						var field = body.symbol(row).name, dot = field.lastIndexOf(".");
-						if (dot < 0 || !classes.exists(field.substr(0, dot)))
-							outside('"$field" is no static field of a class');
-						staticOwners.set(field.substr(0, dot), true);
+						var owner = compiler.core.QualifiedName.parent(body.symbol(row).name);
+						if (owner == null || !classes.exists(owner))
+							outside('"${body.symbol(row).name}" is no static field of a class');
+						staticOwners.set(owner ?? "", true);
 					case IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.CallClosure, IrOpcode.StructureGet,
 						IrOpcode.StructureSet, IrOpcode.TypeDescriptor, IrOpcode.IteratorNew:
 						outside('"${fn.name}" uses what the whole program lays out');
@@ -701,7 +701,7 @@ class NoGcScope {
 				continue;
 			var owner = receiver(source, fn);
 			if (owner != null)
-				sharedMethod(owner, name.substr(name.lastIndexOf(".") + 1));
+				sharedMethod(owner, compiler.core.QualifiedName.last(name));
 		}
 		for (fn in functions) {
 			var body = fn.body;
@@ -734,7 +734,7 @@ class NoGcScope {
 		while (current != null) {
 			if (current.name != owner)
 				for (inherited in current.methods)
-					if (inherited.name.substr(inherited.name.lastIndexOf(".") + 1) == method) {
+					if (compiler.core.QualifiedName.last(inherited.name) == method) {
 						usedTable(Obj(SymbolTable.intern(current.name)), method);
 						break;
 					}

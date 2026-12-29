@@ -18,21 +18,16 @@ class RetiredName {
 		return name + MARK + tag;
 
 	public static function is(name:String):Bool
-		return name.indexOf(MARK) >= 0;
+		return name.contains(MARK);
 
 	/** The function `name` was moved away from (`movedFunction`), or null when `name` is not such a name. */
 	public static function movedFrom(name:String):Null<String> {
-		var at = name.lastIndexOf(MARK);
-		if (at <= 0)
+		var parts = name.splitOnceLast(MARK);
+		if (parts == null || parts.before.isEmpty() || parts.after.isEmpty())
 			return null;
-		var tag = name.substr(at + MARK.length);
-		if (tag.length == 0)
-			return null;
-		for (index in 0...tag.length) {
-			var code = tag.charCodeAt(index);
-			if (code == null || code < "0".code || code > "9".code)
+		for (code in parts.after.codePoints())
+			if (code < "0".code || code > "9".code)
 				return null;
-		}
-		return name.substr(0, at);
+		return parts.before;
 	}
 }

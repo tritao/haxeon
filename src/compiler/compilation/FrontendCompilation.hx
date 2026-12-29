@@ -1083,9 +1083,9 @@ class FrontendCompilation {
 					case compiler.ir.IrOpcode.TypeValue:
 						visitType(IrTypeIds.type(body.aux(row)));
 					case compiler.ir.IrOpcode.GlobalGet, compiler.ir.IrOpcode.GlobalSet:
-						var field = body.symbol(row).name, separator = field.lastIndexOf(".");
-						if (separator > 0)
-							add(field.substr(0, separator));
+						var owner = compiler.core.QualifiedName.parent(body.symbol(row).name);
+						if (owner != null && !owner.isEmpty())
+							add(owner);
 					default:
 				}
 				row = body.nextRow(row);

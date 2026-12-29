@@ -88,7 +88,9 @@ class CImage {
 		var sorted = [for (key in keys.keys()) key];
 		sorted.sort(Reflect.compare);
 		for (key in sorted) {
-			var result = key.charAt(0), arguments = [for (index in 1...key.length) key.charAt(index)];
+			var shapes = [for (code in key.codePoints()) String.fromCharCode(code)],
+				result = shapes[0],
+				arguments = shapes.slice(1);
 			var parameters = [for (argument in arguments) shapeType(argument)];
 			var values = [
 				for (index in 0...arguments.length)
@@ -228,7 +230,7 @@ class CImage {
 		// 19 characters in 8 of a word table; the names are written twice more, and the tables of types about double the image.
 		var reserved = bytes.length;
 		for (name in code.functionNames)
-			reserved += name.length;
+			reserved += name.byteLength();
 		buffer.reserve(reserved * 5 + RESERVED_BYTES);
 		buffer.add('const int hlc_image_size = ${bytes.length};\n');
 		words(buffer, "hlc_image", bytes);

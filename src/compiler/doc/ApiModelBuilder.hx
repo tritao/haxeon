@@ -77,7 +77,7 @@ class ApiModelBuilder {
 		for (state in states)
 			modules.set(state.source.path, state.name);
 		this.roots = [for (root in roots) Path.addTrailingSlash(SourcePackages.absolute(root))];
-		this.roots.sort((left, right) -> right.length - left.length);
+		this.roots.sort((left, right) -> right.byteLength() - left.byteLength());
 		this.packages = packages;
 	}
 
@@ -130,7 +130,7 @@ class ApiModelBuilder {
 				continue;
 			var module = moduleName(fn.span),
 				prefix = module + ".",
-				name = StringTools.startsWith(fn.name, prefix) ? fn.name.substr(prefix.length) : fn.name,
+				name = StringTools.startsWith(fn.name, prefix) ? fn.name.removePrefix(prefix) : fn.name,
 				_ = semantic.signatures.get(fn.name) ?? fn;
 			moduleOf(fn.span).push(moduleFunction(fn, name));
 		}
@@ -779,7 +779,7 @@ class ApiModelBuilder {
 			path = SourcePackages.absolute(physical),
 			home = standardLibraryHome;
 		if (file.isStandardLibrarySource && home != null && StringTools.startsWith(path, home))
-			return {name: null, file: path.substr(home.length)};
+			return {name: null, file: path.removePrefix(home)};
 		var found = packages.locate(physical);
 		return found != null ? {name: found.name, file: found.file} : {
 			name: null,
@@ -790,7 +790,7 @@ class ApiModelBuilder {
 	function relativeFile(path:String, module:String):String {
 		for (root in roots)
 			if (StringTools.startsWith(path, root))
-				return path.substr(root.length);
+				return path.removePrefix(root);
 		var logical = module.split(".").join("/") + ".hx";
 		return StringTools.endsWith(path, "/" + logical) ? logical : Path.withoutDirectory(path);
 	}

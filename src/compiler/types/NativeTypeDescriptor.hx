@@ -2,6 +2,7 @@ package compiler.types;
 
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
+import std.text.TextCursor;
 
 /** Typed constant captured from one checked source metadata annotation argument. */
 enum NativeTypeAnnotationValue {
@@ -107,24 +108,25 @@ class NativeTypeDescriptor {
 	public static function validInterfaceIdentity(value:String):Bool {
 		if (value == null || !StringTools.startsWith(value, "interface:"))
 			return false;
-		var open = value.indexOf("<"), length = value.length;
-		if (open <= "interface:".length || length <= open + 1 || !StringTools.endsWith(value, ">"))
+		var open = value.find("<");
+		if (open == null || !StringTools.endsWith(value, ">"))
 			return false;
-		var name = value.substring("interface:".length, open);
-		if (name.length == 0 || StringTools.startsWith(name, ".") || StringTools.endsWith(name, ".")
-			|| name.indexOf("..") >= 0)
+		var name = value.slice(value.startIndex(), open).removePrefix("interface:");
+		if (name.isEmpty() || StringTools.startsWith(name, ".") || StringTools.endsWith(name, ".")
+			|| name.contains(".."))
 			return false;
 		var depth = 0;
-		for (index in open...length) {
-			var code = value.charCodeAt(index);
-			if (code == null || code <= 32 || code == 127)
+		var cursor = new TextCursor(value, open);
+		while (!cursor.atEnd()) {
+			var code = cursor.advance();
+			if (code <= 32 || code == 127)
 				return false;
 			switch code {
 				case 60:
 					depth++;
 				case 62:
 					depth--;
-					if (depth < 0 || (depth == 0 && index != length - 1))
+					if (depth < 0 || (depth == 0 && !cursor.atEnd()))
 						return false;
 				case _:
 			}
@@ -277,7 +279,7 @@ class NativeTypeDescriptor {
 				appendStrings(buffer, enumValues);
 			}
 			var doc = node.doc;
-			if (doc != null && doc.length > 0) {
+			if (doc != null && !doc.isEmpty()) {
 				append(buffer, "d");
 				append(buffer, doc);
 			}

@@ -1,5 +1,7 @@
 package compiler;
 
+import std.text.TextCursor;
+
 /**
  * How strictly the null-safety checker treats `Null<T>`, as Haxe's `@:nullSafety(Mode)` names it (docs/reference/LANGUAGE_SUPPORT.md,
  * "Null safety").
@@ -66,8 +68,7 @@ class NullSafetyRule {
 	/** Whether `path` is identifiers joined by dots. */
 	static function isDotPath(path:String):Bool {
 		var start = true;
-		for (index in 0...path.length) {
-			var code = StringTools.fastCodeAt(path, index);
+		for (code in path.codePoints()) {
 			if (code == ".".code) {
 				if (start)
 					return false;
@@ -142,12 +143,9 @@ class NullSafetyRule {
 	}
 
 	static function isLowerIdent(name:String):Bool {
-		var index = 0;
-		while (index < name.length && name.charCodeAt(index) == "_".code)
-			index++;
-		if (index >= name.length)
-			return false;
-		var code = name.charCodeAt(index);
-		return code != null && code >= "a".code && code <= "z".code;
+		var cursor = new TextCursor(name);
+		while (cursor.skip("_".code)) {}
+		var code = cursor.peek();
+		return code >= "a".code && code <= "z".code;
 	}
 }

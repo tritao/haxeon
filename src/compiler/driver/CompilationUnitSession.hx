@@ -754,8 +754,8 @@ class CompilationUnitSession {
 			if (pkg.name == STDLIB_UNIT_NAME)
 				continue;
 			var rootKey = normalizedPathKey(pkg.root);
-			if (isInsideRoot(key, rootKey) && rootKey.length > bestLen) {
-				bestLen = rootKey.length;
+			if (isInsideRoot(key, rootKey) && rootKey.byteLength() > bestLen) {
+				bestLen = rootKey.byteLength();
 				bestName = pkg.name;
 			}
 		}
@@ -776,12 +776,12 @@ class CompilationUnitSession {
 		var commonTop:Null<String> = null;
 		var shared = true;
 		for (modName in moduleNames) {
-			var dot = modName.indexOf(".");
-			if (dot <= 0) {
+			var parts = modName.splitOnce(".");
+			if (parts == null || parts.before.isEmpty()) {
 				shared = false;
 				break;
 			}
-			var top = modName.substr(0, dot);
+			var top = parts.before;
 			if (commonTop == null)
 				commonTop = top;
 			else if (commonTop != top) {
@@ -792,8 +792,8 @@ class CompilationUnitSession {
 		if (shared && commonTop != null && commonTop != STDLIB_UNIT_NAME && !existing.exists(commonTop))
 			return commonTop;
 		var trimmed = depRoot;
-		while (trimmed.length > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
-			trimmed = trimmed.substr(0, trimmed.length - 1);
+		while (trimmed.byteLength() > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
+			trimmed = trimmed.removeSuffix(StringTools.endsWith(trimmed, "/") ? "/" : "\\");
 		var base = Path.withoutDirectory(trimmed);
 		return "dep_" + (base == "" ? "root" : base);
 	}
@@ -884,7 +884,7 @@ class CompilationUnitSession {
 		var packageByName:Map<String, DependencyPackageUnit> = [];
 		var ownerRoots = [for (srcPkg in request.options.sourcePackages)
 			{owner: srcPkg.name, rootKey: normalizedPathKey(srcPkg.root)}];
-		ownerRoots.sort((a, b) -> b.rootKey.length - a.rootKey.length);
+		ownerRoots.sort((a, b) -> b.rootKey.byteLength() - a.rootKey.byteLength());
 		for (entry in ownerRoots)
 			allOwners.set(entry.owner, true);
 		var unitOwners:Map<String, Array<String>> = [], ownRoots:Array<{owner:String, rootKey:String}> = [];
@@ -904,7 +904,7 @@ class CompilationUnitSession {
 			unitOwners.set(pkg.unitName, owners);
 		}
 		ownerRoots = ownerRoots.concat(ownRoots);
-		ownerRoots.sort((a, b) -> b.rootKey.length - a.rootKey.length);
+		ownerRoots.sort((a, b) -> b.rootKey.byteLength() - a.rootKey.byteLength());
 		var declared:Map<String, Array<String>> = [];
 		for (entry in request.ffiOwners ?? []) {
 			var pathKey = normalizedPathKey(entry.path), owners = declared.get(pathKey);

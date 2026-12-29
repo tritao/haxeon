@@ -344,7 +344,7 @@ class QueryStoreFiles {
 		var entries:Null<Array<String>> = try FileSystem.readDirectory(directory) catch (_:haxe.Exception) null;
 		if (entries != null)
 			for (name in entries)
-				if (name.indexOf(SUFFIX + ".tmp.") >= 0)
+				if (name.contains(SUFFIX + ".tmp."))
 					try
 						FileSystem.deleteFile(haxe.io.Path.join([directory, name]))
 					catch (_:haxe.Exception) {}
@@ -408,9 +408,9 @@ class QueryStoreFiles {
 		var result:Array<SegmentFile> = [];
 		for (name in entries)
 			if (StringTools.endsWith(name, SUFFIX)) {
-				var stem = name.substr(0, name.length - SUFFIX.length), whole = StringTools.endsWith(stem, WHOLE);
+				var stem = name.removeSuffix(SUFFIX), whole = StringTools.endsWith(stem, WHOLE);
 				// `<number>-<id>` for a whole segment, `<number>-<id>-<the id it follows>` for another (`path`).
-				var parts = (whole ? stem.substr(0, stem.length - WHOLE.length) : stem).split("-");
+				var parts = (whole ? stem.removeSuffix(WHOLE) : stem).split("-");
 				var number = Std.parseInt(parts[0]) ?? 0;
 				if (number > 0)
 					result.push({

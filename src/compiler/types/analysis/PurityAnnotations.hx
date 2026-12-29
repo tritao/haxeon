@@ -39,10 +39,12 @@ class PurityAnnotations {
 			return false;
 		if (hasPureMetadata(fn.metadata))
 			return true;
-		var dot = name.lastIndexOf(".");
-		if (dot < 0 || !fn.isStatic)
+		if (!fn.isStatic)
 			return false;
-		var owner = classDecls.get(name.substr(0, dot));
+		var path = compiler.core.QualifiedName.parent(name);
+		if (path == null)
+			return false;
+		var owner = classDecls.get(path);
 		return owner != null && hasPureMetadata(owner.metadata);
 	}
 

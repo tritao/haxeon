@@ -68,7 +68,7 @@ class AccessorSignatures {
 			isSetter = StringTools.startsWith(method.name, "set_");
 		if (!isGetter && !isSetter)
 			return method;
-		var propertyName = method.name.substring(4),
+		var propertyName = method.name.removePrefix(isGetter ? "get_" : "set_"),
 			propertyType:Null<compiler.syntax.Ast.AstType> = null;
 		for (field in fields)
 			if (field.name == propertyName

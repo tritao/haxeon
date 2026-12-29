@@ -147,7 +147,7 @@ class LocalBindingChecker extends BindingWalker {
 		if (declaration == BindingWalker.NONE)
 			return;
 		// A write to a field or element of a local reads the local.
-		if (name.indexOf(".") >= 0) {
+		if (name.contains(".")) {
 			markRead(declaration);
 			return;
 		}
@@ -403,7 +403,7 @@ class LocalBindingChecker extends BindingWalker {
 		for (declaration in order) {
 			var local = locals.get(declaration);
 			// A built-in type's name starts with a capital, which few locals' do.
-			if (local == null || isExempt(declaration) || local.name.length == 0
+			if (local == null || isExempt(declaration) || local.name.isEmpty()
 				|| !isCapital(StringTools.fastCodeAt(local.name, 0)))
 				continue;
 			var statics = compiler.runtime.BuiltinMethods.staticsOf(local.name);
@@ -421,12 +421,14 @@ class LocalBindingChecker extends BindingWalker {
 
 	/** Whether `name` is one a source can declare and does not opt out with `_`. Generated locals have other names. */
 	static function isSourceName(name:String):Bool {
-		if (name.length == 0)
+		if (name.isEmpty())
 			return false;
+		// Read in place, allocating nothing: in an ASCII name a code unit is a byte, and any other is refused at its first unit
+		// that is not.
 		var first = StringTools.fastCodeAt(name, 0);
 		if (!(first >= "a".code && first <= "z".code) && !(first >= "A".code && first <= "Z".code))
 			return false;
-		for (index in 1...name.length)
+		for (index in 1...name.byteLength())
 			if (!isIdentifierPart(StringTools.fastCodeAt(name, index)))
 				return false;
 		return true;
@@ -448,7 +450,7 @@ class LocalBindingChecker extends BindingWalker {
 	 */
 	/** The first offset from `from` before `limit` in `bytes` where `name` is written as a whole word, or -1. */
 	public static function wordAt(bytes:haxe.io.Bytes, name:String, from:Int, limit:Int):Int {
-		var length = name.length,
+		var length = name.byteLength(),
 			last = (limit > bytes.length ? bytes.length : limit) - length,
 			first = StringTools.fastCodeAt(name, 0);
 		var at = from < 0 ? 0 : from;

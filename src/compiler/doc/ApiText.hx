@@ -100,5 +100,5 @@ class ApiText {
 		return value == null ? "Dynamic" : type(value);
 
 	static function shortName(path:String):String
-		return path.substr(path.lastIndexOf(".") + 1);
+		return compiler.core.QualifiedName.last(path);
 }

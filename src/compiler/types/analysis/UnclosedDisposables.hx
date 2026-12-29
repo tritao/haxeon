@@ -408,7 +408,7 @@ class UnclosedDisposables {
 					return body.stmtArg1At(stmtId);
 			case KCall if (body.exprAuxAt(id) > 0):
 				var name = body.strings[body.exprArg0At(id)];
-				if (name.indexOf(".downcast") >= 0) {
+				if (name.contains(".downcast")) {
 					var origin = GeneratedNames.specializationOrigin(name);
 					if (origin == StdlibNames.CLASS + ".downcast" || origin == StdlibNames.TYPE_VALUE + ".downcast")
 						return body.poolAt(body.exprArg1At(id) + body.exprAuxAt(id) - 1);
@@ -427,8 +427,8 @@ class UnclosedDisposables {
 
 	/** The property or interface variable the accessor `method` reads (`get_x`, or `$get_x`), or null when it is not one. */
 	static function propertyOf(method:String):Null<String> {
-		var name = StringTools.startsWith(method, "$") ? method.substr(1) : method;
-		return StringTools.startsWith(name, "get_") ? name.substr("get_".length) : null;
+		var name = method.removePrefix("$");
+		return StringTools.startsWith(name, "get_") ? name.removePrefix("get_") : null;
 	}
 
 	/**

@@ -106,7 +106,7 @@ class ClosureEffects extends BindingWalker {
 
 	/** A local function mentioned without being called can still be called by whatever receives it. */
 	override function used(name:String, declaration:Int, span:SourceSpan):Void {
-		if (declaration != BindingWalker.NONE || name.indexOf(".") >= 0)
+		if (declaration != BindingWalker.NONE || name.contains("."))
 			return;
 		var outer = names.outerLocal(name, span, scope);
 		if (outer == null)
@@ -125,7 +125,7 @@ class ClosureEffects extends BindingWalker {
 			case ClosureCall(target, _, _):
 				switch target {
 					case Lambda(_, _, _, _):
-					case Variable(name, span) if (name.indexOf(".") < 0): callee(name, resolve(name), span);
+					case Variable(name, span) if (!name.contains(".")): callee(name, resolve(name), span);
 					default: unknown = true;
 				}
 			default:

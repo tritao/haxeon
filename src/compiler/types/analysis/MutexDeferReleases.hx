@@ -131,15 +131,11 @@ class MutexDeferReleases {
 	}
 
 	static function suffixAfterVerb(fnName:String, verb:String):Null<String> {
-		if (fnName.length <= verb.length)
+		if (fnName.byteLength() <= verb.byteLength() || !fnName.toLowerCase().startsWith(verb.toLowerCase()))
 			return null;
-		if (fnName.substr(0, verb.length).toLowerCase() != verb.toLowerCase())
-			return null;
-		var next = fnName.charCodeAt(verb.length);
-		if (next == null)
-			return null;
+		var end = fnName.utf8Bytes().textIndex(verb.byteLength()), next = fnName.codePointAt(end);
 		var isBoundary = (next >= "A".code && next <= "Z".code) || next == "_".code;
-		return isBoundary ? fnName.substr(verb.length) : null;
+		return isBoundary ? fnName.slice(end) : null;
 	}
 
 	static function bodyReleasesField(astBody:AstBody, owner:String, field:String, isStatic:Bool):Bool {

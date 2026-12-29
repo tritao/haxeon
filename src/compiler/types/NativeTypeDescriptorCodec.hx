@@ -97,20 +97,20 @@ class NativeTypeDescriptorCodec {
 		if (replacements.length == 0)
 			return json + "\n";
 		var numbers:Map<String, String> = [for (replacement in replacements) replacement.marker => replacement.number];
-		var out = new StringBuf(), copied = 0, at = json.indexOf("\"__HAXEON_", 0);
-		while (at >= 0) {
-			var end = json.indexOf("\"", at + 1);
-			if (end < 0)
+		var out = new StringBuf(), copied = json.startIndex(), at = json.find("\"__HAXEON_");
+		while (at != null) {
+			var start = json.indexAfter(at), end = json.find("\"", start);
+			if (end == null)
 				break;
-			var number = numbers.get(json.substring(at + 1, end));
+			var number = numbers.get(json.slice(start, end));
 			if (number != null) {
-				out.addSub(json, copied, at - copied);
+				out.add(json.slice(copied, at));
 				out.add(number);
-				copied = end + 1;
+				copied = json.indexAfter(end);
 			}
-			at = json.indexOf("\"__HAXEON_", end + 1);
+			at = json.find("\"__HAXEON_", json.indexAfter(end));
 		}
-		out.addSub(json, copied, json.length - copied);
+		out.add(json.slice(copied));
 		return out.toString() + "\n";
 	}
 
@@ -129,7 +129,7 @@ class NativeTypeDescriptorCodec {
 	static function validateDescriptor(descriptor:NativeTypeDescriptorData):Void {
 		if (descriptor.version != NativeTypeDescriptor.VERSION)
 			throw new InternalError('Unsupported native type descriptor schema version ${descriptor.version}');
-		if (descriptor.name.length == 0 || descriptor.type.length == 0)
+		if (descriptor.name.isEmpty() || descriptor.type.isEmpty())
 			throw new InternalError("Native type descriptor name and type must be nonempty");
 		if (!NativeTypeDescriptor.validSourceKind(descriptor.sourceKind)
 			|| !NativeTypeDescriptor.canonicalInterfaces(descriptor.interfaces))
@@ -250,8 +250,8 @@ class NativeTypeDescriptorCodec {
 			if (enumValues != null && enumValues.length > 0)
 				writeStrings(output, enumValues);
 			var doc = node.doc;
-			writeBool(output, doc != null && doc.length > 0);
-			if (doc != null && doc.length > 0)
+			writeBool(output, doc != null && !doc.isEmpty());
+			if (doc != null && !doc.isEmpty())
 				writeString(output, doc);
 		}
 	}
@@ -338,11 +338,11 @@ class NativeTypeDescriptorCodec {
 
 	static function validateAnnotationValues(values:Array<NativeTypeAnnotationData>):Void {
 		for (annotation in values) {
-			if (annotation.name.length == 0)
+			if (annotation.name.isEmpty())
 				throw new InternalError("Native type annotation name must be nonempty");
 			var names:Map<String, Bool> = [];
 			for (argument in annotation.arguments) {
-				if (argument.name.length == 0 || argument.type.length == 0)
+				if (argument.name.isEmpty() || argument.type.isEmpty())
 					throw new InternalError("Native type annotation argument name and type must be nonempty");
 				if (names.exists(argument.name))
 					throw new InternalError('Duplicate native type annotation argument "${argument.name}"');
@@ -401,7 +401,7 @@ class NativeTypeDescriptorCodec {
 			};
 		if (node.enumValues != null && node.enumValues.length > 0)
 			result.enumValues = node.enumValues;
-		if (node.doc != null && node.doc.length > 0)
+		if (node.doc != null && !node.doc.isEmpty())
 			result.doc = node.doc;
 		return result;
 	}
@@ -441,9 +441,9 @@ class NativeTypeDescriptorCodec {
 		// JSON integers outside Haxeon's signed Int range are parsed as wrapping Ints.
 		// Keep Float metadata in the floating-point parse path so its exact value hashes identically.
 		if ((value > 2147483647.0 || value < -2147483648.0)
-			&& number.indexOf(".") < 0
-			&& number.indexOf("e") < 0
-			&& number.indexOf("E") < 0)
+			&& !number.contains(".")
+			&& !number.contains("e")
+			&& !number.contains("E"))
 			number += ".0";
 		return number;
 	}
@@ -489,21 +489,25 @@ class NativeTypeDescriptorCodec {
 		var decimalPlaces = -power;
 		for (_ in 0...decimalPlaces)
 			digits = multiplyDecimalDigits(digits, 5);
-		var decimal = digits.length <= decimalPlaces ? "0." + StringTools.lpad("", "0",
-			decimalPlaces - digits.length) + digits : digits.substr(0, digits.length - decimalPlaces)
-			+ "."
-			+ digits.substr(digits.length - decimalPlaces);
+		// `digits` is ASCII, so its bytes are its digits.
+		var count = digits.byteLength(), decimal:String;
+		if (count <= decimalPlaces)
+			decimal = "0." + StringTools.lpad("", "0", decimalPlaces - count) + digits;
+		else {
+			var point = digits.utf8Bytes().textIndex(count - decimalPlaces);
+			decimal = digits.slice(digits.startIndex(), point) + "." + digits.slice(point);
+		}
 		while (StringTools.endsWith(decimal, "0"))
-			decimal = decimal.substr(0, decimal.length - 1);
-		if (StringTools.endsWith(decimal, "."))
-			decimal = decimal.substr(0, decimal.length - 1);
+			decimal = decimal.removeSuffix("0");
+		decimal = decimal.removeSuffix(".");
 		return ((bits >>> 31) == 0 ? "" : "-") + decimal;
 	}
 
 	static function multiplyDecimalDigits(value:String, factor:Int):String {
 		var digits:Array<Int> = [], carry = 0;
-		for (index in 0...value.length) {
-			var digit = (value.charCodeAt(value.length - index - 1) ?? 0) - "0".code,
+		var bytes = value.utf8Bytes();
+		for (index in 0...bytes.length) {
+			var digit = bytes.get(bytes.length - index - 1) - "0".code,
 				product = digit * factor + carry;
 			digits.push(product % 10);
 			carry = Std.int(product / 10);

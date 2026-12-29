@@ -10,6 +10,7 @@ import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.ir.pipeline.TargetProfile;
 import haxe.io.Bytes;
+import std.text.TextCursor;
 
 /**
  * Everything the IR pipeline read for one build, outside the passes' own state: the typed functions' IR, the program tables, and the
@@ -190,7 +191,7 @@ class PipelineSnapshot {
 	/** For two lists separated by ";" (names of types can hold commas), the first entry only one has (" +name" when added, " -name"
 		when removed), " order" when they hold the same entries, and nothing when either is not a list. */
 	static function listDifference(previous:String, next:String):String {
-		if (previous.indexOf(";") < 0 && next.indexOf(";") < 0)
+		if (!previous.contains(";") && !next.contains(";"))
 			return "";
 		var before:Map<String, Bool> = [for (entry in previous.split(";")) entry => true],
 			after:Map<String, Bool> = [for (entry in next.split(";")) entry => true];
@@ -203,20 +204,33 @@ class PipelineSnapshot {
 		return " order";
 	}
 
+	/** `text` without its first `count` code points. */
+	static function dropCodePoints(text:String, count:Int):String {
+		var cursor = new TextCursor(text);
+		for (_ in 0...count)
+			cursor.advance();
+		return text.slice(cursor.index());
+	}
+
 	static function firstDifference(previous:String, next:String):String {
 		var left = previous.split("\n"), right = next.split("\n");
 		for (index in 0...Std.int(Math.max(left.length, right.length))) {
 			var a = index < left.length ? left[index] : "",
 				b = index < right.length ? right[index] : "";
 			if (a != b) {
-				var label = a.length > 0 ? a : b;
-				var end = label.indexOf(":");
-				var brace = label.indexOf("{");
-				if (end < 0 || (brace >= 0 && brace < end))
+				var label = a.isEmpty() ? b : a;
+				var end = label.find(":");
+				var brace = label.find("{");
+				if (end == null || (brace != null && brace.isBefore(end)))
 					end = brace;
-				if (end < 0)
-					return label.substr(0, 40);
-				return label.substr(0, end) + listDifference(a.substr(end + 1), b.substr(end + 1));
+				if (end == null) {
+					var cursor = new TextCursor(label);
+					for (_ in 0...40)
+						cursor.advance();
+					return cursor.sliceFrom(label.startIndex());
+				}
+				var head = label.slice(label.startIndex(), end), past = head.codePointCount() + 1;
+				return head + listDifference(dropCodePoints(a, past), dropCodePoints(b, past));
 			}
 		}
 		return "length";

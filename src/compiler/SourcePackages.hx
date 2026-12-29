@@ -20,9 +20,9 @@ class SourcePackage {
 
 	/** The package `NAME=DIRECTORY` states, or null when it is not one. */
 	public static function parse(value:String):Null<SourcePackage> {
-		var separator = value.indexOf("=");
-		return separator <= 0 || separator == value.length - 1 ? null : new SourcePackage(value.substr(0, separator),
-			value.substr(separator + 1));
+		var pair = value.splitOnce("=");
+		return pair == null || pair.before.isEmpty() || pair.after.isEmpty()
+			? null : new SourcePackage(pair.before, pair.after);
 	}
 
 	/** The flag's value, which `parse` reads back. */
@@ -55,7 +55,7 @@ class SourcePackages {
 				name: entry.name, root: root, rootKey: StringTools.endsWith(key, "/") ? key : key + "/"
 			};
 		}];
-		entries.sort((left, right) -> right.root.length - left.root.length);
+		entries.sort((left, right) -> right.root.byteLength() - left.root.byteLength());
 	}
 
 	/** The package holding the source at `path`, with the source's path relative to the package's directory. */
@@ -71,7 +71,7 @@ class SourcePackages {
 			found:Null<{name:String, file:String}> = null;
 		for (entry in entries)
 			if (StringTools.startsWith(fullKey, entry.rootKey)) {
-				found = {name: entry.name, file: full.substr(entry.root.length)};
+				found = {name: entry.name, file: full.slice(full.utf8Bytes().textIndex(entry.root.byteLength()))};
 				break;
 			}
 		ownersLock.acquire();

@@ -1,5 +1,6 @@
 package compiler.formatter;
 
+import compiler.Utf16Text;
 import compiler.formatter.Boundary.BreakLayout;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.UnwrappedLine.UnwrappedLineTools;
@@ -41,7 +42,7 @@ class LayoutSolver {
 				continue;
 			if (index > 0)
 				flatWidth += boundaries[index - 1].spaces;
-			flatWidth += token.text.length;
+			flatWidth += Utf16Text.length(token.text);
 		}
 		if (!hasHardBreak && line.indent * config.indentWidth + flatWidth <= config.lineWidth)
 			return {lines: [{start: 0, end: line.tokens.length - 1, indent: line.indent}], cost: 0};
@@ -63,7 +64,7 @@ class LayoutSolver {
 				if (!UnwrappedLineTools.isTrailingComment(line, token)) {
 					if (end > start)
 						width += boundaries[end - 1].spaces;
-					width += token.text.length;
+					width += Utf16Text.length(token.text);
 				}
 				var columns = indent * config.indentWidth + width,
 					overflow = columns > config.lineWidth ? columns - config.lineWidth : 0,

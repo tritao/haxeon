@@ -572,9 +572,11 @@ class UnwrappedLineBuilder {
 
 	static function braceDelta(text:String):Int {
 		var delta = 0, quote = 0, escaped = false, lineComment = false, blockComment = false, index = 0;
-		while (index < text.length) {
-			var code = text.charCodeAt(index) ?? -1,
-				next = index + 1 < text.length ? text.charCodeAt(index + 1) : -1;
+		// Read by byte: every character looked for is ASCII, and no byte of a longer one is.
+		var bytes = text.utf8Bytes();
+		while (index < bytes.length) {
+			var code = bytes.get(index),
+				next = index + 1 < bytes.length ? bytes.get(index + 1) : -1;
 			if (lineComment) {
 				if (code == 10 || code == 13)
 					lineComment = false;

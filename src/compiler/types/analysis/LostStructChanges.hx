@@ -158,7 +158,7 @@ class LostStructChanges {
 
 	/** Whether `functionName` is a property's setter, which Haxe names `set_<property>`: a call of it writes the property. */
 	static function isSetter(functionName:String):Bool
-		return StringTools.startsWith(functionName.substr(functionName.lastIndexOf(".") + 1), "set_");
+		return StringTools.startsWith(compiler.core.QualifiedName.last(functionName), "set_");
 
 	/** Finds the struct locals, and the locals to leave alone: captured by a lambda, or read in a `defer`. */
 	function declarations(start:Int, count:Int):Void

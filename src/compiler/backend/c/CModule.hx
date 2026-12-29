@@ -255,8 +255,8 @@ class CModule {
 	/** A C identifier for a Haxe name. */
 	public static function identifier(name:String):String {
 		var buffer = new StringBuf();
-		for (index in 0...name.length) {
-			var code = StringTools.fastCodeAt(name, index);
+		// One `_` for each UTF-16 code unit a C identifier cannot hold.
+		for (code in name.utf16Units()) {
 			var valid = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
 				|| (code >= "0".code && code <= "9".code) || code == "_".code;
 			buffer.addChar(valid ? code : "_".code);
@@ -317,7 +317,7 @@ class CModule {
 		if (slot != null && slot >= 0 && slot < nativeSymbols.length) {
 			var symbol = nativeSymbols[slot];
 			if (symbol != null && StringTools.startsWith(symbol, "hx_"))
-				return symbol.substr("hx_".length);
+				return symbol.removePrefix("hx_");
 		}
 		return name;
 	}

@@ -81,8 +81,7 @@ class ProgramUnitsMark {
 		for (unit => notes in unitNotes) {
 			if (notes.length == 0)
 				continue;
-			var split = unit.lastIndexOf(">.");
-			if (split >= 0 && compiler.semantic.GeneratedNames.inOwnerSpecialization(unit))
+			if (unit.contains(">.") && compiler.semantic.GeneratedNames.inOwnerSpecialization(unit))
 				continue;
 			for (note in notes) {
 				var sym = compiler.core.Symbol.SymbolTable.intern(note);
@@ -1104,10 +1103,10 @@ class ProgramUnits {
 	function liveOfCreated(last:ProgramUnitsMark, name:String, state:Null<ModuleState>):Void {
 		switch UnitKind.of(name) {
 			case Function:
-				var held = last.givers, dot = name.lastIndexOf(".");
-				if (dot <= 0)
+				var held = last.givers, owner = compiler.core.QualifiedName.parent(name);
+				if (owner == null || owner.isEmpty())
 					return;
-				var owner = name.substr(0, dot), declaration = classOf(owner);
+				var declaration = classOf(owner);
 				if (declaration == null || !declaration.methods.any(method -> owner + "." + method.name == name))
 					return;
 				if (held == null)

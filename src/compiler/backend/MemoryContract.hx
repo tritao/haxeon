@@ -98,7 +98,7 @@ class MemoryContractCodec {
 
 	static function requiredString(value:Dynamic, field:String):String {
 		var result:Dynamic = value == null ? null : Reflect.field(value, field);
-		if (result == null || !(result is String) || result.length == 0)
+		if (result == null || !(result is String) || result == "")
 			throw new InternalError('Wasm memory contract field "$field" must be a non-empty string');
 		return result;
 	}

@@ -77,7 +77,7 @@ class SessionMemoryReport {
 			var moduleCount = 0, moduleTextBytes = 0, tokenBytes = 0;
 			for (mod in state.modules) {
 				moduleCount++;
-				moduleTextBytes += mod.loadedText.length * 2 + mod.source.byteLength;
+				moduleTextBytes += mod.loadedText.byteLength() * 2 + mod.source.byteLength;
 				tokenBytes += mod.tokens.length * 16;
 			}
 			stores.push({
@@ -196,7 +196,7 @@ class SessionMemoryReport {
 			var sourceReadCount = 0, sourceReadBytes = 0;
 			for (entry in session.cachedSourceReads()) {
 				sourceReadCount++;
-				sourceReadBytes += entry.text.length * 2 + 64;
+				sourceReadBytes += entry.text.byteLength() * 2 + 64;
 			}
 			stores.push({
 				name: "session.sourceReads",

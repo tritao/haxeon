@@ -169,16 +169,10 @@ class PatchPlanner {
 	 * `<method>:<function>` after `methods=`. A specialization's name holds commas, so the list cannot be split at them.
 	 */
 	static function dispatchesTo(description:String, name:String):Bool {
-		var at = description.indexOf(name);
-		while (at >= 0) {
-			var end = at + name.length;
-			if (at > 0 && description.charCodeAt(at - 1) == ":".code
-				&& (end == description.length || description.charCodeAt(end) == ",".code)
-				&& at > description.indexOf(";methods="))
-				return true;
-			at = description.indexOf(name, end);
-		}
-		return false;
+		var methods = description.find(";methods="),
+			listed = methods == null ? description : description.slice(methods),
+			entry = ":" + name;
+		return listed.contains(entry + ",") || listed.endsWith(entry);
 	}
 
 	static function keepsLayout(reason:AbiChange, previous:Null<RuntimeAbiDescriptor>, next:RuntimeAbiDescriptor):Bool

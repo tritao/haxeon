@@ -517,7 +517,7 @@ class CompilerServerProtocol {
 		if (value == null || !(value.port is Int) || !(value.token is String))
 			return null;
 		var port:Int = value.port, token:String = cast value.token;
-		if (port <= 0 || port > 65535 || token.length != 64)
+		if (port <= 0 || port > 65535 || token.byteLength() != 64)
 			return null;
 		var pid:Null<Int> = (value.pid is Int) ? value.pid : null,
 			idleSeconds:Float = (value.idleSeconds is Float) ? value.idleSeconds : 0;

@@ -59,6 +59,6 @@ class IntegerTextUses {
 			return "charAt";
 		if (name == StdlibNames.WASM_STRINGS_SUBSTRING || name == StdlibNames.WASM_STRINGS_SUBSTRING_TO_END)
 			return "substr/substring";
-		return name.indexOf("StringBuf.addSub") >= 0 ? "StringBuf.addSub" : null;
+		return name.contains("StringBuf.addSub") ? "StringBuf.addSub" : null;
 	}
 }

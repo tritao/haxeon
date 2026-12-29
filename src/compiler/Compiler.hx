@@ -674,7 +674,7 @@ class Compiler {
 	 * never changes.
 	 */
 	function projectedFfiModule(path:String, source:String):Void
-		if (source.length > 0)
+		if (!source.isEmpty())
 			update(path, source, null, null, true);
 
 	function removedFfiModule(path:String):Void

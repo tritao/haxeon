@@ -1,5 +1,6 @@
 package compiler.driver;
 
+import compiler.Utf16Text;
 import compiler.core.Diagnostic;
 import compiler.core.Source.SourceSpan;
 import compiler.driver.SourceManifestLoader.SourcePlaces;
@@ -70,7 +71,7 @@ class DiagnosticPrinter {
 			label = paint(accent, (error ? "error" : "warning") + "[" + diagnostic.code + "]") + ": "
 				+ paint(BOLD, diagnostic.message),
 			span = diagnostic.span;
-		if (span.file.text.length == 0)
+		if (span.file.text.isEmpty())
 			return label + diagnostic.formatNotes();
 		var location = span.file.lineColumnAt(span.start);
 		return paint(BOLD, '${displayPath(span.file.path)}:${location.line}:${location.column}:') + " " + label + "\n"
@@ -86,29 +87,30 @@ class DiagnosticPrinter {
 			lineEnd++;
 		var spanEnd = span.end > lineEnd ? lineEnd : (span.end < span.start ? span.start : span.end),
 			before = expandTabs(bytes.getString(lineStart, span.start - lineStart), 0),
-			marked = expandTabs(bytes.getString(span.start, spanEnd - span.start), before.length),
-			after = expandTabs(bytes.getString(spanEnd, lineEnd - spanEnd), before.length + marked.length),
+			marked = expandTabs(bytes.getString(span.start, spanEnd - span.start), Utf16Text.length(before)),
+			after = expandTabs(bytes.getString(spanEnd, lineEnd - spanEnd),
+				Utf16Text.length(before) + Utf16Text.length(marked)),
 			number = Std.string(line),
-			gutter = StringTools.lpad("", " ", number.length);
+			gutter = StringTools.lpad("", " ", number.byteLength());
 		return paint(BLUE, ' $number | ') + before + marked + after + "\n" + paint(BLUE, ' $gutter | ')
-			+ StringTools.lpad("", " ", before.length) + paint(accent,
-			StringTools.lpad("", "^", marked.length < 1 ? 1 : marked.length));
+			+ StringTools.lpad("", " ", Utf16Text.length(before)) + paint(accent,
+			StringTools.lpad("", "^", marked.isEmpty() ? 1 : Utf16Text.length(marked)));
 	}
 
 	/** `text` with each tab replaced by the spaces to the next stop, for text that starts at display column `column`. */
 	static function expandTabs(text:String, column:Int):String {
-		if (text.indexOf("\t") < 0)
+		if (!text.contains("\t"))
 			return text;
 		var result = new StringBuf(), position = column;
-		for (index in 0...text.length) {
-			var character = text.charAt(index);
-			if (character == "\t") {
+		// Columns count UTF-16 code units.
+		for (code in text.codePoints()) {
+			if (code == "\t".code) {
 				var width = TAB_WIDTH - (position % TAB_WIDTH);
 				result.add(StringTools.lpad("", " ", width));
 				position += width;
 			} else {
-				result.add(character);
-				position++;
+				result.addChar(code);
+				position += code >= 0x10000 ? 2 : 1;
 			}
 		}
 		return result.toString();
@@ -137,6 +139,6 @@ class DiagnosticPrinter {
 			return physical;
 		var full = Path.normalize(FileSystem.fullPath(physical)),
 			base = Path.removeTrailingSlashes(Path.normalize(directory));
-		return StringTools.startsWith(full, base + "/") ? full.substr(base.length + 1) : full;
+		return StringTools.startsWith(full, base + "/") ? full.removePrefix(base + "/") : full;
 	}
 }

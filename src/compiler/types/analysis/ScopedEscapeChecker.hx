@@ -68,7 +68,7 @@ class ScopedEscapeChecker extends BindingWalker {
 	}
 
 	override function written(name:String, declaration:Int, span:SourceSpan):Void {
-		if (scopedDepth.exists(declaration) && name.indexOf(".") < 0)
+		if (scopedDepth.exists(declaration) && !name.contains("."))
 			reject(name, "reassigned", span);
 	}
 

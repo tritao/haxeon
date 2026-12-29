@@ -554,7 +554,7 @@ class HashLinkBackendSession implements BackendSession {
 			renames: [for (rename in assembly.renames) {
 		// A class value is in the section of its class.
 		module: key(StringTools.startsWith(rename.from, compiler.backend.hl.incremental.HlSymbolTable.CLASS_VALUE)
-			? rename.from.substr(compiler.backend.hl.incremental.HlSymbolTable.CLASS_VALUE.length)
+			? rename.from.removePrefix(compiler.backend.hl.incremental.HlSymbolTable.CLASS_VALUE)
 			: rename.from).module,
 			from: rename.from,
 			to: rename.to}],

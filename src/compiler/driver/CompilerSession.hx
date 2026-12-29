@@ -459,7 +459,8 @@ class CompilerSession {
 		if (text == null)
 			return null;
 		var marker:Null<String> = try File.getContent(published + ".live.full") catch (_:haxe.Exception) null,
-			expectedIdentity = marker != null ? marker.substring(0, marker.lastIndexOf(":")) : active.moduleIdentity(),
+			stated = marker == null ? null : marker.splitOnceLast(":"),
+			expectedIdentity = marker == null ? active.moduleIdentity() : stated == null ? "" : stated.before,
 			record = LiveRefusal.parse(text);
 		if (record == null || record.identity != expectedIdentity)
 			return null;
@@ -1043,7 +1044,7 @@ class CompilerSession {
 		if (normalizedStdlib != "" && !StringTools.endsWith(normalizedStdlib, "/"))
 			normalizedStdlib += "/";
 		if (normalizedStdlib != "" && StringTools.startsWith(normalizedPath, normalizedStdlib))
-			return "<stdlib>/" + normalizedPath.substr(normalizedStdlib.length);
+			return "<stdlib>/" + normalizedPath.removePrefix(normalizedStdlib);
 		return normalizedPath;
 	}
 

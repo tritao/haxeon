@@ -485,7 +485,7 @@ class CompileOptions {
 	static function isScopedNullSafety(flag:String):Bool {
 		if (!StringTools.startsWith(flag, NULL_SAFETY))
 			return false;
-		var rule = NullSafetyRule.parse(flag.substr(NULL_SAFETY.length));
+		var rule = NullSafetyRule.parse(flag.removePrefix(NULL_SAFETY));
 		return rule != null && rule.path != "";
 	}
 
@@ -543,21 +543,21 @@ class CompileOptions {
 		var packages:Array<SourcePackage> = [], friends:Map<String, Array<String>> = [];
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, SOURCE_PACKAGE)) {
-				var value = argument.substr(SOURCE_PACKAGE.length), entry = SourcePackage.parse(value);
+				var value = argument.removePrefix(SOURCE_PACKAGE), entry = SourcePackage.parse(value);
 				if (entry == null)
 					throw new compiler.core.UsageError('Compiler option "$SOURCE_PACKAGE" takes NAME=DIRECTORY, not "$value"');
 				packages.push(entry);
 			} else if (StringTools.startsWith(argument, PACKAGE_FRIEND)) {
-				var value = argument.substr(PACKAGE_FRIEND.length), separator = value.indexOf("=");
-				if (separator <= 0 || separator == value.length - 1)
+				var value = argument.removePrefix(PACKAGE_FRIEND), pair = value.splitOnce("=");
+				if (pair == null || pair.before.isEmpty() || pair.after.isEmpty())
 					throw new compiler.core.UsageError('Compiler option "$PACKAGE_FRIEND" takes OWNER=FRIEND, not "$value"');
-				var owner = value.substr(0, separator);
+				var owner = pair.before;
 				var list = friends.get(owner);
 				if (list == null) {
 					list = [];
 					friends.set(owner, list);
 				}
-				list.push(value.substr(separator + 1));
+				list.push(pair.after);
 			}
 		return [for (entry in packages) {
 			final entryFriends = friends.get(entry.name);
@@ -568,7 +568,7 @@ class CompileOptions {
 	static function scriptModuleFrom(arguments:Array<String>):Null<String> {
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, SCRIPT_MODULE))
-				return argument.substr(SCRIPT_MODULE.length);
+				return argument.removePrefix(SCRIPT_MODULE);
 		return null;
 	}
 
@@ -577,12 +577,12 @@ class CompileOptions {
 		var enabled = false;
 		for (argument in arguments) {
 			if (StringTools.startsWith(argument, COMPAT_PREFIX)) {
-				var value = argument.substr(COMPAT_PREFIX.length);
+				var value = argument.removePrefix(COMPAT_PREFIX);
 				if (value != "haxe")
 					throw new compiler.core.UsageError('Compiler option "$COMPAT_PREFIX" takes haxe, not "$value"');
 				enabled = true;
 			} else if (StringTools.startsWith(argument, NO_COMPAT_PREFIX)) {
-				var value = argument.substr(NO_COMPAT_PREFIX.length);
+				var value = argument.removePrefix(NO_COMPAT_PREFIX);
 				if (value != "haxe")
 					throw new compiler.core.UsageError('Compiler option "$NO_COMPAT_PREFIX" takes haxe, not "$value"');
 				enabled = false;
@@ -596,7 +596,7 @@ class CompileOptions {
 		var rules:Array<NullSafetyRule> = [];
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, NULL_SAFETY)) {
-				var value = argument.substr(NULL_SAFETY.length), rule = NullSafetyRule.parse(value);
+				var value = argument.removePrefix(NULL_SAFETY), rule = NullSafetyRule.parse(value);
 				if (rule == null)
 					throw new compiler.core.UsageError('Compiler option "$NULL_SAFETY" takes MODE, MODE:PATH or MODE:PATH:shallow, '
 						+ 'MODE one of ${NullSafetyMode.NAMES.join(", ")}, not "$value"');
@@ -610,7 +610,7 @@ class CompileOptions {
 		var rules:Array<WarningRule> = [];
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, WARNING)) {
-				var value = argument.substr(WARNING.length), rule = WarningRule.parse(value);
+				var value = argument.removePrefix(WARNING), rule = WarningRule.parse(value);
 				if (rule == null)
 					throw new compiler.core.UsageError('Compiler option "$WARNING" takes NAME=LEVEL or NAME=LEVEL:PATH, NAME one of '
 						+ '${WarningRule.NAMES.join(", ")} and LEVEL one of ${WarningLevel.NAMES.join(", ")}, not "$value"');
@@ -623,7 +623,7 @@ class CompileOptions {
 	static function escapingClosuresFrom(arguments:Array<String>):Array<String>
 		return [
 			for (argument in arguments)
-				if (StringTools.startsWith(argument, ESCAPING_CLOSURES)) argument.substr(ESCAPING_CLOSURES.length)
+				if (StringTools.startsWith(argument, ESCAPING_CLOSURES)) argument.removePrefix(ESCAPING_CLOSURES)
 		];
 
 	/** The value of the last `--parse-threads=N` among `arguments`, or 1. */
@@ -631,7 +631,7 @@ class CompileOptions {
 		var threads = 1;
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, PARSE_THREADS)) {
-				var value = Std.parseInt(argument.substr(PARSE_THREADS.length));
+				var value = Std.parseInt(argument.removePrefix(PARSE_THREADS));
 				if (value != null && value > 0)
 					threads = value;
 			}

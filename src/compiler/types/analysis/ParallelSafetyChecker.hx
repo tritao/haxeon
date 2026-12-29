@@ -645,7 +645,7 @@ class ParallelSafetyChecker {
 		};
 
 	static function resolveMethodCalleeId(body:TypedBody, receiverId:TypedExprId, functionName:String):String {
-		if (functionName.indexOf(".") >= 0)
+		if (functionName.contains("."))
 			return functionName;
 		return switch body.types[body.exprTypeAt(unwrapId(body, receiverId))] {
 			case TNullable(TInstance(NominalKind.Class, name, _)), TInstance(NominalKind.Class, name, _):
@@ -715,8 +715,7 @@ class ParallelSafetyChecker {
 		};
 
 	static function isMutatingMethod(qualifiedName:String):Bool {
-		var dot = qualifiedName.lastIndexOf(".");
-		var method = dot >= 0 ? qualifiedName.substr(dot + 1) : qualifiedName;
+		var method = compiler.core.QualifiedName.last(qualifiedName);
 		return isMutatingCollectionOp(method);
 	}
 

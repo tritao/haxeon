@@ -84,7 +84,7 @@ class MapEscapeAnalysis {
 					escaped[declaration] = true;
 				case MemberCall:
 					var method = resolution.detailAt(index) ?? "";
-					if (method.indexOf(".") >= 0 || MAP_OPERATIONS.indexOf(method) < 0
+					if (method.contains(".") || !MAP_OPERATIONS.contains(method)
 						|| (insideLambda && removesEntries(method)))
 						escaped[declaration] = true;
 					else {

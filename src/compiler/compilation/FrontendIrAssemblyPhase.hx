@@ -1658,7 +1658,7 @@ class FrontendIrAssemblyPhase {
 			?modules:Map<String, compiler.modules.ModuleState>, ?names:Array<String>):Void {
 		var hasCacheClass = false;
 		for (entry in typed.classes)
-			if (entry.name.indexOf(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR) >= 0) {
+			if (entry.name.contains(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR)) {
 				hasCacheClass = true;
 				break;
 			}
@@ -1684,12 +1684,14 @@ class FrontendIrAssemblyPhase {
 						{
 						if (deferredFields == null)
 							deferredFields = [];
-						deferredFields.set("$p$" + compiler.core.TextDigest.sha256(fnName).substr(0, 32), true);
+						var digest = compiler.core.TextDigest.sha256(fnName);
+						deferredFields.set("$p$" + digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(32)),
+							true);
 					}
 			}
 		var kept:Array<compiler.types.TypedAst.TypedClass> = [];
 		for (entry in typed.classes) {
-			if (entry.name.indexOf(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR) < 0) {
+			if (!entry.name.contains(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR)) {
 				kept.push(entry);
 				continue;
 			}

@@ -83,5 +83,5 @@ class FormatTokenTools {
 		};
 
 	public static function hasNewline(token:FormatToken):Bool
-		return token.kind.match(Newline) || token.text.indexOf("\n") >= 0 || token.text.indexOf("\r") >= 0;
+		return token.kind.match(Newline) || token.text.contains("\n") || token.text.contains("\r");
 }

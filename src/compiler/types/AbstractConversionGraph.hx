@@ -305,8 +305,8 @@ class AbstractConversionGraph {
 	}
 
 	static function display(node:String):String {
-		var separator = node.indexOf(":");
-		return separator < 0 ? node : node.substring(separator + 1);
+		var parts = node.splitOnce(":");
+		return parts == null ? node : parts.after;
 	}
 
 	function fail(message:String, node:String):Void {

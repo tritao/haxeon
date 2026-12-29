@@ -41,7 +41,7 @@ class AbstractConstructorNormalizer {
 				'Type mismatch for abstract constructor "$constructorName"',
 				diagnostic.span));
 		if (StringTools.startsWith(message, 'Local "' + RESULT_PREFIX)
-			&& message.indexOf("may be used before assignment") >= 0)
+			&& message.contains("may be used before assignment"))
 			return new CompileError(new Diagnostic(DiagnosticCode.DEFINITE_ASSIGNMENT,
 				'Abstract constructor "$constructorName" does not initialize this on every path', diagnostic.span));
 		return error;

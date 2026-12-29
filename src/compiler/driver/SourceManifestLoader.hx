@@ -189,7 +189,7 @@ class SourceManifestLoader {
 		if (source == null || packaged == relative)
 			return packaged;
 		var relativeName = ModulePath.fromFile(relative),
-			packageName = packagePrefix.substr(0, packagePrefix.length - 1).split("/").join(".");
+			packageName = packagePrefix.removeSuffix("/").split("/").join(".");
 		return ModulePath.inPackageRoot(relativeName, packageName, ModulePath.declaredPackage(source)) == relativeName
 			? relative : packaged;
 	}
@@ -206,7 +206,7 @@ class SourceManifestLoader {
 		var found:Null<ResolvedRoot> = null;
 		for (root in roots)
 			if (StringTools.startsWith(canonicalFile, root.prefix)
-				&& (found == null || root.prefix.length > found.prefix.length))
+				&& (found == null || root.prefix.byteLength() > found.prefix.byteLength()))
 				found = root;
 		return found;
 	}
@@ -223,8 +223,8 @@ class SourceManifestLoader {
 		var own = innermost(canonicalFile, roots), packaged = innermost(canonicalFile, packageRoots);
 		// A root the program and a dependency share is the dependency's, as a file under any dependency root was before roots
 		// nested.
-		return (own == null || own.prefix.length <= dependency.prefix.length)
-			&& (packaged == null || packaged.prefix.length <= dependency.prefix.length);
+		return (own == null || own.prefix.byteLength() <= dependency.prefix.byteLength())
+			&& (packaged == null || packaged.prefix.byteLength() <= dependency.prefix.byteLength());
 	}
 
 	/**
@@ -235,15 +235,15 @@ class SourceManifestLoader {
 			packageRoots:Array<ResolvedRoot>, source:Null<String>):String {
 		var packaged = innermost(canonicalFile, packageRoots), plain = innermost(canonicalFile, roots);
 		// A package root wins over a plain root at the same place.
-		if (packaged != null && (plain == null || packaged.prefix.length >= plain.prefix.length)) {
+		if (packaged != null && (plain == null || packaged.prefix.byteLength() >= plain.prefix.byteLength())) {
 			var packagePrefix = packaged.packagePrefix;
 			if (packagePrefix == null)
 				throw new InternalError('Package source root "${packaged.prefix}" is missing a package prefix');
-			return scopedPath(canonicalFile.substring(packaged.prefix.length, canonicalFile.length), packagePrefix,
+			return scopedPath(canonicalFile.removePrefix(packaged.prefix), packagePrefix,
 				source);
 		}
 		if (plain != null)
-			return canonicalFile.substring(plain.prefix.length, canonicalFile.length);
+			return canonicalFile.removePrefix(plain.prefix);
 		return normalizePath(path);
 	}
 
@@ -255,5 +255,5 @@ class SourceManifestLoader {
 	}
 
 	static function normalizePath(path:String):String
-		return path.indexOf("\\") < 0 ? path : path.split("\\").join("/");
+		return !path.contains("\\") ? path : path.split("\\").join("/");
 }

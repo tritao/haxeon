@@ -1,5 +1,6 @@
 package compiler.formatter;
 
+import compiler.Utf16Text;
 import compiler.formatter.Boundary.BreakLayout;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.FormatToken.FormatTokenKind;
@@ -146,7 +147,7 @@ class BreakAnalyzer {
 					layout = beforeComment.match(Open) ? Separator : beforeComment;
 				}
 			}
-			else if (left.kind.match(FormatTokenKind.BlockComment) && left.text.indexOf("\n") >= 0)
+			else if (left.kind.match(FormatTokenKind.BlockComment) && left.text.contains("\n"))
 				mustBreak = true;
 			else {
 				var opportunityPenalty = opportunity(tokens, index, leftKind, rightKind, syntax);
@@ -470,10 +471,10 @@ class BreakAnalyzer {
 		if (next < 0 || FormatTokenTools.syntaxKind(tokens[next]) != TokenKind.Identifier)
 			return false;
 		var rightText = tokens[next].text;
-		if (rightText.length == 0)
+		if (rightText.isEmpty())
 			return false;
-		var rightFirst = rightText.charCodeAt(0);
-		if (rightFirst == null || rightFirst < "A".code || rightFirst > "Z".code)
+		var rightFirst = rightText.codePointAt(rightText.startIndex());
+		if (rightFirst < "A".code || rightFirst > "Z".code)
 			return false;
 		// Walk backward across `ident.ident...` to confirm this is a dotted type path (not `obj.UPPER_CONST`).
 		var cursor = index;
@@ -482,9 +483,9 @@ class BreakAnalyzer {
 			var beforeDot = FormatTokenTools.previousSyntax(tokens, prev);
 			if (beforeDot >= 0 && FormatTokenTools.syntaxKind(tokens[beforeDot]) == TokenKind.Identifier) {
 				var leftText = tokens[index].text;
-				var leftFirst = leftText.length > 0 ? leftText.charCodeAt(0) : null;
+				var leftFirst = leftText.isEmpty() ? null : leftText.codePointAt(leftText.startIndex());
 				// Package segment (`core.Diagnostic`) or submodule type (`Diagnostic.CompileError`) preceded by package dot.
-				var isRightAllCaps = rightText.toUpperCase() == rightText && rightText.length > 1;
+				var isRightAllCaps = rightText.toUpperCase() == rightText && rightText.byteLength() > 1;
 				if (!isRightAllCaps && leftFirst != null
 					&& ((leftFirst >= "a".code && leftFirst <= "z".code)
 					|| (leftFirst >= "A".code && leftFirst <= "Z".code)))
@@ -805,7 +806,7 @@ class BreakAnalyzer {
 			if (index > start)
 				width += spacing(tokens, index - 1, FormatTokenTools.syntaxKind(tokens[index - 1]),
 					FormatTokenTools.syntaxKind(tokens[index]), syntax);
-			width += tokens[index].text.length;
+			width += Utf16Text.length(tokens[index].text);
 		}
 		return width;
 	}

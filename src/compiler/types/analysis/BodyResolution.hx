@@ -471,7 +471,7 @@ class BodyResolution {
 		var first = loopRanges[2 * loop], end = loopRanges[2 * loop + 1];
 		var written:Map<Int, Bool> = [];
 		for (index in first...end)
-			if (referenceAt(index) == Write && declarations[index] >= 0 && names[index].indexOf(".") < 0)
+			if (referenceAt(index) == Write && declarations[index] >= 0 && !names[index].contains("."))
 				written.set(declarationIdentities[declarations[index]], true);
 		return written;
 	}
@@ -531,7 +531,7 @@ class BodyResolution {
 	}
 
 	function isLocalWrite(index:Int):Bool
-		return referenceAt(index) == Write && declarations[index] >= 0 && names[index].indexOf(".") < 0;
+		return referenceAt(index) == Write && declarations[index] >= 0 && !names[index].contains(".");
 
 	function facts(first:Int, end:Int, firstDeclaration:Int, endDeclaration:Int):LambdaFacts {
 		var lambda = {
@@ -555,9 +555,9 @@ class BodyResolution {
 				free.set(BindingWalker.rootOf(name), true);
 				if (declaration >= 0)
 					freeDeclarations.set(BindingWalker.rootOf(name), declarationIdentities[declaration]);
-				if (event == Write && name.indexOf(".") < 0)
+				if (event == Write && !name.contains("."))
 					freeAssigned.set(name, true);
-			} else if (event == Write && name.indexOf(".") < 0)
+			} else if (event == Write && !name.contains("."))
 				assigned.set(declarationIdentities[declaration], true);
 		}
 		return {
@@ -607,12 +607,17 @@ class BodyResolution {
 		var index = low - 1;
 		while (index >= 0 && positions[order[index]] == position) {
 			var entry = order[index], referenced = names[entry];
-			if (referenced == name || (referenced.length > name.length && referenced.charCodeAt(name.length) == ".".code
-				&& StringTools.startsWith(referenced, name) && referenced.indexOf(".") == name.length))
+			if (referenced == name || isMemberOf(referenced, name))
 				return identityAt(entry);
 			index--;
 		}
 		return UNSEEN;
+	}
+
+	/** Whether `referenced` is a dotted name whose root is `name`. */
+	static function isMemberOf(referenced:String, name:String):Bool {
+		var parts = referenced.splitOnce(".");
+		return parts != null && parts.before == name;
 	}
 
 	/** What `declarationAt` gives for a reference the body does not have: no declaration has it. */
@@ -717,7 +722,7 @@ private class BodyResolver extends BindingWalker {
 			var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
 			if (count == 2 && StringTools.endsWith(name, ".set")) {
 				var span = body.exprSpanAt(id);
-				pathSetTargetExprColumnar(body, AstExpression.Variable(name.substr(0, name.length - 4), span),
+				pathSetTargetExprColumnar(body, AstExpression.Variable(name.removeSuffix(".set"), span),
 					body.poolAt(body.exprArg1At(id)), span);
 			}
 			super.columnarExpression(body, id);
@@ -780,7 +785,7 @@ private class BodyResolver extends BindingWalker {
 		var targetIdResolved = -1;
 		if (body.exprKindAt(targetId) == KVariable) {
 			var name = body.strings[body.exprArg0At(targetId)];
-			if (name.indexOf(".") < 0) {
+			if (!name.contains(".")) {
 				resolve(name);
 				targetIdResolved = resolvedId();
 			}
@@ -796,7 +801,7 @@ private class BodyResolver extends BindingWalker {
 		if (root == null)
 			return;
 		var targetIdResolved = switch target {
-			case Variable(name, _) if (name.indexOf(".") < 0):
+			case Variable(name, _) if (!name.contains(".")):
 				resolve(name);
 				resolvedId();
 			default: -1;
@@ -861,7 +866,8 @@ private class BodyResolver extends BindingWalker {
 
 	/** The method is kept only for a local's member call: what reads it (`MapEscapeAnalysis`) skips the others. */
 	override function memberCall(local:String, declaration:Int, name:String, dot:Int, span:SourceSpan):Void
-		add(MemberCall, local, span, declaration == BindingWalker.NONE ? null : name.substring(dot + 1, name.length));
+		add(MemberCall, local, span,
+			declaration == BindingWalker.NONE ? null : name.slice(name.utf8Bytes().textIndex(dot + 1)));
 
 	override function statement(value:AstStatement):Void
 		switch value {
@@ -890,7 +896,7 @@ private class BodyResolver extends BindingWalker {
 			case MethodCall(target, "set", arguments, span) if (arguments.length == 2):
 				pathSet(target, arguments[0], span);
 			case Call(name, arguments, span) if (StringTools.endsWith(name, ".set") && arguments.length == 2):
-				pathSet(Variable(name.substr(0, name.length - 4), span), arguments[0], span);
+				pathSet(Variable(name.removeSuffix(".set"), span), arguments[0], span);
 			default:
 		}
 		switch value {
@@ -941,7 +947,7 @@ private class BodyResolver extends BindingWalker {
 		if (root == null)
 			return;
 		var targetId = switch target {
-			case Variable(name, _) if (name.indexOf(".") < 0):
+			case Variable(name, _) if (!name.contains(".")):
 				resolve(name);
 				resolvedId();
 			default: -1;

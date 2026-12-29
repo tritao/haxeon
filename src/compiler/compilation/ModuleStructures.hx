@@ -135,7 +135,7 @@ class ModuleStructures {
 		var owner = UnitKind.initializedClass(unit), field = UnitKind.initializedField(unit);
 		if (owner == null || field == null)
 			return false;
-		var name = field.substr(field.lastIndexOf(".") + 1);
+		var name = compiler.core.QualifiedName.last(field);
 		var structures = state.structures();
 		var canonicalClasses = classes ?? (structures != null ? structures.classes : null);
 		if (canonicalClasses != null && canonicalClasses != CanonicalModule.EMPTY.classes) {

@@ -49,8 +49,7 @@ class SourceLineMap {
 	}
 
 	static function lines(text:String):Array<String>
-		return [for (line in text.split("\n")) StringTools.endsWith(line, "\r") ? line.substr(0,
-			line.length - 1) : line];
+		return [for (line in text.split("\n")) line.removeSuffix("\r")];
 
 	/** The longest common subsequence of the lines `a[aFrom...aFrom+aCount]` and `b[bFrom...bFrom+bCount]`, as index pairs. */
 	static function commonLines(a:Array<String>, aFrom:Int, aCount:Int, b:Array<String>, bFrom:Int, bCount:Int):Array<{
@@ -124,19 +123,22 @@ class SourceLineMap {
 		var a = StringTools.trim(left), b = StringTools.trim(right);
 		if (a == b)
 			return 1.0;
-		if (a.length == 0 || b.length == 0 || a.length > MAX_LINE_LENGTH || b.length > MAX_LINE_LENGTH)
+		// Compared by UTF-16 code unit.
+		var first = [for (unit in a.utf16Units()) unit], second = [for (unit in b.utf16Units()) unit];
+		if (first.length == 0 || second.length == 0 || first.length > MAX_LINE_LENGTH
+			|| second.length > MAX_LINE_LENGTH)
 			return 0.0;
-		var previous:Array<Int> = [for (_ in 0...b.length + 1) 0], current:Array<Int> = [for (_ in 0...b.length + 1) 0];
-		for (i in 0...a.length) {
+		var previous:Array<Int> = [for (_ in 0...second.length + 1) 0],
+			current:Array<Int> = [for (_ in 0...second.length + 1) 0];
+		for (i in 0...first.length) {
 			current[0] = 0;
-			for (j in 0...b.length)
-				current[j + 1] = a.charCodeAt(i) == b.charCodeAt(j) ? previous[j] + 1 : max(previous[j + 1],
-					current[j]);
+			for (j in 0...second.length)
+				current[j + 1] = first[i] == second[j] ? previous[j] + 1 : max(previous[j + 1], current[j]);
 			var swap = previous;
 			previous = current;
 			current = swap;
 		}
-		return 2.0 * previous[b.length] / (a.length + b.length);
+		return 2.0 * previous[second.length] / (first.length + second.length);
 	}
 
 	static inline function max(a:Int, b:Int):Int

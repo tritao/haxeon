@@ -77,15 +77,14 @@ class WarningRule {
 
 	/** The rule a `--warning=` value states, or null when it is malformed. */
 	public static function parse(value:String):Null<WarningRule> {
-		var equals = value.indexOf("=");
-		if (equals <= 0)
+		var stated = value.splitOnce("=");
+		if (stated == null || stated.before.isEmpty())
 			return null;
-		var name = value.substr(0, equals),
-			rest = value.substr(equals + 1),
-			colon = rest.indexOf(":"),
-			level = WarningLevel.parse(colon < 0 ? rest : rest.substr(0, colon)),
-			path = colon < 0 ? "" : rest.substr(colon + 1);
-		if (NAMES.indexOf(name) < 0 || level == null)
+		var name = stated.before,
+			scoped = stated.after.splitOnce(":"),
+			level = WarningLevel.parse(scoped == null ? stated.after : scoped.before),
+			path = scoped == null ? "" : scoped.after;
+		if (!NAMES.contains(name) || level == null)
 			return null;
 		if (path != "" && !~/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(path))
 			return null;

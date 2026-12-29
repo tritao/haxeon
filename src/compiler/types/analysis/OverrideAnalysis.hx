@@ -91,11 +91,11 @@ class OverrideAnalysis {
 			overridden:Map<String, Bool>):Map<String, Array<String>> {
 		var result:Map<String, Array<String>> = [];
 		for (key in overridden.keys()) {
-			var dot = key.lastIndexOf(".");
-			if (dot < 0)
+			var parts = key.splitOnceLast(".");
+			if (parts == null)
 				continue;
-			var owner = key.substr(0, dot),
-				method = key.substr(dot + 1),
+			var owner = parts.before,
+				method = parts.after,
 				ownerDecl = classes.get(owner);
 			if (ownerDecl == null)
 				continue;

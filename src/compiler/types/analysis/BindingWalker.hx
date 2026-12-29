@@ -68,8 +68,7 @@ class BindingWalker implements AstChildVisitor {
 
 	/** `map.field` style names refer to the local before the first dot. */
 	public static function rootOf(name:String):String {
-		var dot = name.indexOf(".");
-		return dot < 0 ? name : name.substring(0, dot);
+		return compiler.core.QualifiedName.first(name);
 	}
 
 	/** Whether the walk is inside a lambda body, which may run at any time. */
@@ -81,8 +80,7 @@ class BindingWalker implements AstChildVisitor {
 	 * refers to the binding of its root, which is matched in place rather than cut out.
 	 */
 	function resolve(name:String):Int {
-		var dot = name.indexOf("."),
-			rootLength = dot < 0 ? name.length : dot,
+		var rootLength = rootByteLength(name),
 			index = bindingNames.length,
 			calls = inlining,
 			hides = calls != null && calls.hidden.length > 0;
@@ -186,14 +184,18 @@ class BindingWalker implements AstChildVisitor {
 	var resolvedIndex = -1;
 
 	static function isRoot(candidate:String, name:String, rootLength:Int):Bool {
-		if (candidate.length != rootLength)
-			return false;
-		if (rootLength == name.length)
-			return candidate == name;
-		for (index in 0...rootLength)
-			if (StringTools.fastCodeAt(candidate, index) != StringTools.fastCodeAt(name, index))
-				return false;
-		return true;
+		return candidate.byteLength() == rootLength && name.startsWith(candidate);
+	}
+
+	/** How many bytes of `name` come before its first dot: all of them when it has none. */
+	static function rootByteLength(name:String):Int {
+		if (!name.contains("."))
+			return name.byteLength();
+		// A root is a declared name, which is ASCII: its code units are its bytes.
+		var length = 0;
+		while (StringTools.fastCodeAt(name, length) != ".".code)
+			length++;
+		return length;
 	}
 
 	/**
@@ -276,7 +278,7 @@ class BindingWalker implements AstChildVisitor {
 		used(name, declaration, span);
 
 	/**
-	 * A call of `local.method(...)` that the parser spelled as one dotted name, `name`, whose method follows the dot at `dot`.
+	 * A call of `local.method(...)` that the parser spelled as one dotted name, `name`, whose method follows the dot at byte `dot`.
 	 * The method is cut out only by the hooks that read it.
 	 */
 	function memberCall(local:String, declaration:Int, name:String, dot:Int, span:SourceSpan):Void
@@ -518,10 +520,11 @@ class BindingWalker implements AstChildVisitor {
 			case KCall:
 				var name = body.strings[body.exprArg0At(id)];
 				var span = body.exprSpanAt(id);
-				var dot = name.indexOf("."), called = NONE;
-				if (dot > 0) {
+				var dot = rootByteLength(name), called = NONE;
+				if (dot > 0 && dot < name.byteLength()) {
 					var declaration = resolve(name);
-					memberCall(declaration == NONE ? name.substring(0, dot) : bindingNames[resolvedIndex], declaration,
+					memberCall(declaration == NONE
+						? compiler.core.QualifiedName.first(name) : bindingNames[resolvedIndex], declaration,
 						name, dot, span);
 				} else {
 					called = resolve(name);
@@ -890,11 +893,12 @@ class BindingWalker implements AstChildVisitor {
 			case DeclaredVariable(name, _, span):
 				used(name, resolve(name), span);
 			case Call(name, arguments, span):
-				var dot = name.indexOf("."), called = NONE;
-				if (dot > 0) {
+				var dot = rootByteLength(name), called = NONE;
+				if (dot > 0 && dot < name.byteLength()) {
 					// A local's root is its binding's name, already made.
 					var declaration = resolve(name);
-					memberCall(declaration == NONE ? name.substring(0, dot) : bindingNames[resolvedIndex], declaration,
+					memberCall(declaration == NONE
+						? compiler.core.QualifiedName.first(name) : bindingNames[resolvedIndex], declaration,
 						name, dot, span);
 				} else {
 					called = resolve(name);

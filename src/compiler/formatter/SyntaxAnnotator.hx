@@ -446,9 +446,9 @@ class SyntaxAnnotator {
 	}
 
 	static function isTypeIdentifierText(name:Null<String>):Bool {
-		if (name == null || name.length == 0)
+		if (name == null || name.isEmpty())
 			return false;
-		var first = name.charCodeAt(0);
+		var first = name.codePointAt(name.startIndex());
 		return first != null && first >= 65 && first <= 90;
 	}
 

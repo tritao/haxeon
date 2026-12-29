@@ -104,11 +104,11 @@ class CStableNames {
 	/** A C identifier part for `name`: its characters that are not an identifier's become `_`, and a long one is cut. */
 	public static function part(name:String):String {
 		var identifier = CModule.identifier(name);
-		return identifier.length <= MAX_LENGTH ? identifier : identifier.substr(0, CUT_LENGTH) + "_" + digest(name);
+		return identifier.byteLength() <= MAX_LENGTH ? identifier : prefix(identifier, CUT_LENGTH) + "_" + digest(name);
 	}
 
 	public static function digest(text:String):String
-		return TextDigest.sha256(text).substr(0, DIGEST_LENGTH);
+		return prefix(TextDigest.sha256(text), DIGEST_LENGTH);
 
 	function text(index:Int):String {
 		var value = index >= 0 && index < code.strings.length ? code.strings[index] : null;
@@ -179,4 +179,8 @@ class CStableNames {
 				].join(",") + "}";
 			default: "";
 		};
+
+	/** The first `length` characters of `text`, which is ASCII. */
+	static function prefix(text:String, length:Int):String
+		return text.slice(text.startIndex(), text.utf8Bytes().textIndex(length));
 }

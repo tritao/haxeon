@@ -36,13 +36,17 @@ class PositionalName {
 		return LambdaName.isPositional(name) || StringTools.startsWith(name, ADAPTER_PREFIX);
 
 	/** The siblings of `name` share everything in their names but the ordinal. */
-	public static function group(name:String):String
-		return name.substring(0, separator(name));
+	public static function group(name:String):String {
+		var parts = split(name);
+		return parts == null ? "" : parts.before;
+	}
 
 	/** The position of `name` among its siblings. */
-	public static function ordinal(name:String):Int
-		return Std.parseInt(name.substring(separator(name) + 1))
+	public static function ordinal(name:String):Int {
+		var parts = split(name);
+		return Std.parseInt(parts == null ? name : parts.after)
 			?? throw new compiler.core.InternalError('"$name" has no ordinal');
+	}
 
 	/** A function's place in its source, `<path>|<line>|<offset>`, as `place` gives it. */
 	public static function place(path:String, line:Int, offset:Int):String
@@ -52,11 +56,14 @@ class PositionalName {
 	public static function parsePlace(text:Null<String>):Null<{path:String, line:Int, offset:Int}> {
 		if (text == null)
 			return null;
-		var second = text.lastIndexOf("|"), first = second <= 0 ? -1 : text.lastIndexOf("|", second - 1);
-		if (first <= 0)
+		var last = text.splitOnceLast("|");
+		if (last == null)
 			return null;
-		var line = Std.parseInt(text.substring(first + 1, second)), offset = Std.parseInt(text.substr(second + 1));
-		return line == null || offset == null ? null : {path: text.substr(0, first), line: line, offset: offset};
+		var head = last.before.splitOnceLast("|");
+		if (head == null || head.before.isEmpty())
+			return null;
+		var line = Std.parseInt(head.after), offset = Std.parseInt(last.after);
+		return line == null || offset == null ? null : {path: head.before, line: line, offset: offset};
 	}
 
 	/**
@@ -97,8 +104,9 @@ class PositionalName {
 		return place;
 	}
 
-	static function separator(name:String):Int
-		return LambdaName.is(name) ? name.lastIndexOf("#") : name.lastIndexOf(":");
+	/** `name` around the separator before its ordinal, or null when it has none. */
+	static function split(name:String):Null<{before:String, after:String}>
+		return name.splitOnceLast(LambdaName.is(name) ? "#" : ":");
 
 	/**
 	 * `prints` (each function's own code fingerprint, `IrBodyCodec.codeFingerprint`) with every lambda's fingerprint

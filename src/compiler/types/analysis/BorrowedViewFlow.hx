@@ -234,7 +234,7 @@ class BorrowedViewFlow {
 			case TField(object, field): member(object, field);
 			case TMethodCall(object, name, arguments) if (arguments.length == 0
 				&& StringTools.startsWith(bareName(name), "get_")):
-				member(object, bareName(name).substr(4));
+				member(object, bareName(name).removePrefix("get_"));
 			case TNullableWrap(inner), TCast(inner), TAbiCast(inner), TToInterface(inner, _),
 				TParameterConversion(inner, _):
 				pathOf(inner);
@@ -249,7 +249,7 @@ class BorrowedViewFlow {
 
 	/** A method's name without its class's. */
 	static inline function bareName(method:String):String
-		return method.substr(method.lastIndexOf(".") + 1);
+		return compiler.core.QualifiedName.last(method);
 
 	function member(object:TypedExpression, field:String):Null<String> {
 		var path = pathOf(object);
@@ -258,14 +258,14 @@ class BorrowedViewFlow {
 
 	/** `path` as the source has it. */
 	function display(path:String):String {
-		var dot = path.indexOf("."),
-			root = dot < 0 ? path : path.substr(0, dot),
-			rest = dot < 0 ? "" : path.substr(dot),
-			colon = root.indexOf(":");
-		if (colon >= 0) {
-			var owner = StringTools.replace(root.substr(0, colon), "/", "."), field = root.substr(colon + 1) + rest;
+		var dot = path.find("."),
+			root = dot == null ? path : path.slice(path.startIndex(), dot),
+			rest = dot == null ? "" : path.slice(dot),
+			field = root.splitOnce(":");
+		if (field != null) {
+			var owner = StringTools.replace(field.before, "/", "."), name = field.after + rest;
 			// A module's variables are fields of a class the compiler makes.
-			return owner.indexOf("$fields") >= 0 ? field : '$owner.$field';
+			return owner.contains("$fields") ? name : '$owner.$name';
 		}
 		var number = Std.parseInt(root);
 		return (number == null ? root : nameOf(roots[number])) + rest;
@@ -407,9 +407,9 @@ class BorrowedViewFlow {
 		var known = facts;
 		if (known == null)
 			return;
-		var dot = path.indexOf("."), number = Std.parseInt(dot < 0 ? path : path.substr(0, dot));
-		if (number != null && path.indexOf(":") < 0)
-			endings.push({local: roots[number], rest: dot < 0 ? "" : path.substr(dot), method: method});
+		var dot = path.find("."), number = Std.parseInt(dot == null ? path : path.slice(path.startIndex(), dot));
+		if (number != null && !path.contains(":"))
+			endings.push({local: roots[number], rest: dot == null ? "" : path.slice(dot), method: method});
 		var by = '${display(path)}.$method()';
 		for (local => origins in known.origins)
 			if (Lambda.exists(origins, origin -> within(origin, path)))

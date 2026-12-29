@@ -13,6 +13,7 @@ import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstBody.AstExprKind;
 import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
+import std.text.TextCursor;
 
 /**
  * What a function (or a constructor) was found to depend on, null for a direct effect, with the declaration facts its walk read
@@ -212,9 +213,10 @@ class PurityInference {
 					setters.set(field.name, true);
 		// Abstracts and interfaces declare setters as methods only; a name match over-approximates safely.
 		for (name in signatures.keys()) {
-			var start = name.lastIndexOf(".") + 1;
-			if (isSetterAt(name, start))
-				setters.set(name.substr(start + 4), true);
+			var dot = name.findLast("."),
+				cursor = new TextCursor(name, dot == null ? name.startIndex() : name.indexAfter(dot));
+			if (cursor.skipText("set_"))
+				setters.set(name.slice(cursor.index()), true);
 		}
 	}
 
@@ -589,14 +591,6 @@ class PurityInference {
 		return result;
 	}
 
-	/** Whether the name in `key` from `start` on starts with `set_`, read in place. */
-	static function isSetterAt(key:String, start:Int):Bool
-		return key.length >= start + 4
-			&& StringTools.fastCodeAt(key, start) == "s".code
-			&& StringTools.fastCodeAt(key, start + 1) == "e".code
-			&& StringTools.fastCodeAt(key, start + 2) == "t".code
-			&& StringTools.fastCodeAt(key, start + 3) == "_".code;
-
 	public static function isValueClass(declaration:AstClass):Bool {
 		if (declaration.isStruct == true) return true;
 		for (metadata in declaration.metadata) if (metadata.name == "value") return true;
@@ -783,7 +777,7 @@ class PurityInference {
 	}
 
 	public function resolveCall(name:String, functionName:String):Null<String> {
-		var keys = name.indexOf(".") >= 0 ? [name] : [sibling(functionName, name), name];
+		var keys = name.contains(".") ? [name] : [sibling(functionName, name), name];
 		for (key in keys) {
 			noteAnnotation(key);
 			if (signatureOf(key) != null || names.isAnnotatedPure(key))
@@ -1038,10 +1032,11 @@ private class PurityWalker {
 	public function keptDependencies():Map<String, Bool>
 		return dependencies.copy();
 
-	/** Index of the sole `.` in `name` when `name` has exactly two non-empty segments, else `-1`. */
-	static inline function singleDot(name:String):Int {
-		var dot = name.indexOf(".");
-		return dot > 0 && dot + 1 < name.length && name.indexOf(".", dot + 1) < 0 ? dot : -1;
+	/** The two segments of `name` around its sole `.`, when `name` has exactly two non-empty ones. */
+	static function dottedPair(name:String):Null<{before:String, after:String}> {
+		var parts = name.splitOnce(".");
+		return parts != null && !parts.before.isEmpty() && !parts.after.isEmpty() && !parts.after.contains(".")
+			? parts : null;
 	}
 
 	public function declare(name:String, numeric:Bool = false, ?className:String, iterable:Bool = false,
@@ -1161,11 +1156,9 @@ private class PurityWalker {
 			case MethodCall(object, name, _,
 				_) if (name == "indexOf" || name == "lastIndexOf"): isStringReceiver(object);
 			case Call(name, _, _):
-				var dot = singleDot(name);
-				var isStringIndex = dot > 0 && {
-					var method = name.substring(dot + 1);
-					(method == "indexOf" || method == "lastIndexOf") && isStringName(name.substring(0, dot));
-				};
+				var parts = dottedPair(name);
+				var isStringIndex = parts != null && (parts.after == "indexOf" || parts.after == "lastIndexOf")
+					&& isStringName(parts.before);
 				isStringIndex
 					|| (!isLocal(name) && !inference.isConstructor(name)
 					&& inference.callReturnsNumber(name, functionName));
@@ -1334,8 +1327,8 @@ private class PurityWalker {
 	function freshAssignment(name:String):Bool {
 		var receiver = freshReceiver;
 		if (receiver == null) return false;
-		var field = StringTools.startsWith(name, "this.") ? name.substr(5) : name;
-		return field.indexOf(".") < 0 && (!isLocal(name) || StringTools.startsWith(name, "this."))
+		var field = name.removePrefix("this.");
+		return !field.contains(".") && (!isLocal(name) || StringTools.startsWith(name, "this."))
 			&& inference.freshField(receiver, field);
 	}
 
@@ -1571,17 +1564,17 @@ private class PurityWalker {
 
 	function isMapReadCall(name:String):Bool {
 		if (StringTools.startsWith(name, "this.")) {
-			var rest = name.indexOf(".", 5);
-			if (rest > 5 && name.indexOf(".", rest + 1) < 0 && isMapReadOperation(name.substring(rest + 1))) {
-				var field = name.substring(5, rest);
+			var member = dottedPair(name.removePrefix("this."));
+			if (member != null && isMapReadOperation(member.after)) {
+				var field = member.before;
 				return isMapType(inference.ownFieldType(ownerName, field)) && readsProperty(field);
 			}
 			return false;
 		}
-		var dot = singleDot(name);
-		if (dot < 0 || !isMapReadOperation(name.substring(dot + 1)))
+		var parts = dottedPair(name);
+		if (parts == null || !isMapReadOperation(parts.after))
 			return false;
-		var receiver = name.substring(0, dot), fact = localFact(receiver);
+		var receiver = parts.before, fact = localFact(receiver);
 		return fact == null ? isMapType(inference.ownFieldType(ownerName, receiver))
 			&& readsProperty(receiver) : fact.map;
 	}
@@ -1632,8 +1625,8 @@ private class PurityWalker {
 			case MethodCall(receiver, name, _, _): (stringResult(name) && isStringReceiver(receiver)) || (name == "join"
 				&& isStringArrayReceiver(receiver));
 			case Call(name, _, _):
-				var dot = singleDot(name);
-				dot > 0 && stringResult(name.substring(dot + 1)) && isStringName(name.substring(0, dot));
+				var parts = dottedPair(name);
+				parts != null && stringResult(parts.after) && isStringName(parts.before);
 			default: false;
 		};
 
@@ -1647,8 +1640,8 @@ private class PurityWalker {
 	}
 
 	function isStringCall(name:String):Bool {
-		var dot = singleDot(name);
-		return dot > 0 && isStringOperation(name.substring(dot + 1)) && isStringName(name.substring(0, dot));
+		var parts = dottedPair(name);
+		return parts != null && isStringOperation(parts.after) && isStringName(parts.before);
 	}
 
 	function isStringArrayReceiver(value:AstExpression):Bool
@@ -1663,10 +1656,10 @@ private class PurityWalker {
 	function isStringArrayJoinCall(name:String):Bool {
 		if (!StringTools.endsWith(name, ".join"))
 			return false;
-		var dot = singleDot(name);
-		if (dot < 0)
+		var parts = dottedPair(name);
+		if (parts == null)
 			return false;
-		var receiver = name.substring(0, dot), fact = localFact(receiver);
+		var receiver = parts.before, fact = localFact(receiver);
 		return fact == null ? isStringArrayType(inference.ownFieldType(ownerName, receiver))
 			&& readsProperty(receiver) : fact.stringArray;
 	}
@@ -1705,17 +1698,17 @@ private class PurityWalker {
 
 	function isArrayStorageCall(name:String):Bool {
 		if (StringTools.startsWith(name, "this.")) {
-			var rest = name.indexOf(".", 5);
-			if (rest > 5 && name.indexOf(".", rest + 1) < 0 && isArrayStorageOperation(name.substring(rest + 1))) {
-				var field = name.substring(5, rest);
+			var member = dottedPair(name.removePrefix("this."));
+			if (member != null && isArrayStorageOperation(member.after)) {
+				var field = member.before;
 				return isArrayType(inference.ownFieldType(ownerName, field)) && readsProperty(field);
 			}
 			return false;
 		}
-		var dot = singleDot(name);
-		if (dot < 0 || !isArrayStorageOperation(name.substring(dot + 1)))
+		var parts = dottedPair(name);
+		if (parts == null || !isArrayStorageOperation(parts.after))
 			return false;
-		var receiver = name.substring(0, dot), fact = localFact(receiver);
+		var receiver = parts.before, fact = localFact(receiver);
 		return fact == null ? isArrayType(inference.ownFieldType(ownerName, receiver))
 			&& readsProperty(receiver) : fact.array;
 	}
@@ -1754,8 +1747,8 @@ private class PurityWalker {
 		var setter = setterOf;
 		if (setter == null)
 			return null;
-		var field = StringTools.startsWith(name, "this.") ? name.substr(5) : name;
-		if (field.indexOf(".") >= 0 || (field == name && isLocal(name)))
+		var field = name.removePrefix("this.");
+		if (field.contains(".") || (field == name && isLocal(name)))
 			return null;
 		return inference.plainStoreInSetter(setter.owner, setter.property, field) ? field : null;
 	}
@@ -1791,11 +1784,9 @@ private class PurityWalker {
 
 	/** The parser may spell `map.set(k, v)` as a call to the dotted name `map.set`. */
 	function isPrivateMapOperation(name:String):Bool {
-		var dot = name.indexOf(".");
-		if (dot <= 0 || name.indexOf(".", dot + 1) >= 0)
-			return false;
-		var local = name.substr(0, dot);
-		return isOuterPrivateMap(local) && MapEscapeAnalysis.MAP_OPERATIONS.indexOf(name.substr(dot + 1)) >= 0;
+		var parts = dottedPair(name);
+		return parts != null && isOuterPrivateMap(parts.before)
+			&& MapEscapeAnalysis.MAP_OPERATIONS.contains(parts.after);
 	}
 
 	/** A property read runs its getter; plain field reads have no effect. */
@@ -2372,11 +2363,9 @@ private class PurityWalker {
 				(name == "indexOf" || name == "lastIndexOf") && isStringReceiverCol(b, b.exprArg0At(id));
 			case KCall:
 				var name = b.strings[b.exprArg0At(id)];
-				var dot = singleDot(name);
-				var isStringIndex = dot > 0 && {
-					var method = name.substring(dot + 1);
-					(method == "indexOf" || method == "lastIndexOf") && isStringName(name.substring(0, dot));
-				};
+				var parts = dottedPair(name);
+				var isStringIndex = parts != null && (parts.after == "indexOf" || parts.after == "lastIndexOf")
+					&& isStringName(parts.before);
 				isStringIndex
 					|| (!isLocal(name) && !inference.isConstructor(name)
 					&& inference.callReturnsNumber(name, functionName));
@@ -2441,8 +2430,8 @@ private class PurityWalker {
 					|| (name == "join" && isStringArrayReceiverCol(b, recvId));
 			case KCall:
 				var name = b.strings[b.exprArg0At(id)];
-				var dot = singleDot(name);
-				dot > 0 && stringResult(name.substring(dot + 1)) && isStringName(name.substring(0, dot));
+				var parts = dottedPair(name);
+				parts != null && stringResult(parts.after) && isStringName(parts.before);
 			default: false;
 		};
 

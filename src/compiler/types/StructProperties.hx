@@ -140,8 +140,8 @@ class StructProperties {
 			: compiler.semantic.SemanticSignature.type(TInstance(NominalKind.Class, DeclarationId.of(declaration.name),
 			arguments));
 		if (visiting.indexOf(key) >= 0 || visiting.length >= MAX_DEPTH)
-			return invalid(path.length == 0 ? declaration.name : path);
-		var nextPath = path.length == 0 ? declaration.name : path,
+			return invalid(path.isEmpty() ? declaration.name : path);
+		var nextPath = path.isEmpty() ? declaration.name : path,
 			flat = true,
 			portable = true,
 			native = declaration.typeParameters.length == 0,
@@ -156,7 +156,7 @@ class StructProperties {
 			];
 		for (field in declaration.fields)
 			if (!field.isStatic && hasStorage(field)) {
-				var fieldPath = nextPath.length == 0 ? field.name : nextPath + "." + field.name,
+				var fieldPath = nextPath.isEmpty() ? field.name : nextPath + "." + field.name,
 					fieldType = declarations.types.fieldType(declaration.name, field, own),
 					facts = evaluateAt(declarations, fieldType, fieldPath, nextVisiting);
 				if (!facts.native)

@@ -2,6 +2,7 @@ package compiler.abi;
 
 import compiler.core.InternalError;
 import compiler.semantic.LambdaName;
+import std.text.Utf8Bytes;
 
 /**
  * One simultaneous renaming of lambdas (`LambdaName`): each key becomes its value. A lambda's name is part of the names of
@@ -24,10 +25,10 @@ class NameRewrite {
 			if (!LambdaName.is(from) || !LambdaName.is(to))
 				throw new InternalError('Only lambdas are renamed: $from -> $to');
 			pairs.push({from: from, to: to});
-			pairs.push({from: ENVIRONMENT + from.substr(LAMBDA.length), to: ENVIRONMENT + to.substr(LAMBDA.length)});
+			pairs.push({from: ENVIRONMENT + from.removePrefix(LAMBDA), to: ENVIRONMENT + to.removePrefix(LAMBDA)});
 		}
 		// The longest first, so a name never matches where a longer one it is a prefix of does.
-		pairs.sort((a, b) -> b.from.length - a.from.length);
+		pairs.sort((a, b) -> b.from.byteLength() - a.from.byteLength());
 	}
 
 	public function isEmpty():Bool
@@ -38,20 +39,17 @@ class NameRewrite {
 	 * start, or one of `:(,< =`) and what follows must end one (the end, or one of `:),> ;`), so `g#1` never matches in `g#10`.
 	 */
 	public function apply(text:String):String {
-		if (pairs.length == 0 || text.indexOf("$lambda") < 0)
+		if (pairs.length == 0 || !text.contains("$lambda"))
 			return text;
-		var result = new StringBuf(), index = 0, copied = 0;
-		while (index < text.length) {
-			var found = text.indexOf("$lambda", index);
-			if (found < 0)
-				break;
+		// Read by byte: every character a name starts or ends at is ASCII, and no byte of a longer one is.
+		var source = text.utf8Bytes(), marker = "$lambda".utf8Bytes(), result = new StringBuf(), index = 0, copied = 0;
+		while (index < source.length) {
 			var replaced = false;
-			if (found == 0 || startsName(text.charCodeAt(found - 1)))
+			if (occursAt(source, marker, index) && (index == 0 || startsName(source.get(index - 1))))
 				for (pair in pairs) {
-					var end = found + pair.from.length;
-					if (end <= text.length && text.substr(found, pair.from.length) == pair.from
-						&& (end == text.length || endsName(text.charCodeAt(end)))) {
-						result.add(text.substring(copied, found));
+					var from = pair.from.utf8Bytes(), end = index + from.length;
+					if (occursAt(source, from, index) && (end == source.length || endsName(source.get(end)))) {
+						result.add(text.slice(source.textIndex(copied), source.textIndex(index)));
 						result.add(pair.to);
 						copied = index = end;
 						replaced = true;
@@ -59,12 +57,21 @@ class NameRewrite {
 					}
 				}
 			if (!replaced)
-				index = found + 1;
+				index++;
 		}
 		if (copied == 0)
 			return text;
-		result.add(text.substring(copied));
+		result.add(text.slice(source.textIndex(copied)));
 		return result.toString();
+	}
+
+	static function occursAt(source:Utf8Bytes, part:Utf8Bytes, at:Int):Bool {
+		if (at + part.length > source.length)
+			return false;
+		for (index in 0...part.length)
+			if (source.get(at + index) != part.get(index))
+				return false;
+		return true;
 	}
 
 	static function startsName(code:Null<Int>):Bool

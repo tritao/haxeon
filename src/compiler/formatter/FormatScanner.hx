@@ -4,6 +4,8 @@ import compiler.core.Source.SourceFile;
 import compiler.formatter.FormatToken.FormatTokenKind;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Token.TokenKind;
+import std.text.TextCursor;
+import std.text.Utf8Bytes;
 
 private typedef CommentMarkers = {
 	final off:Int;
@@ -256,7 +258,7 @@ class FormatScanner {
 		return consume(expected) ? pair : single;
 
 	function consume(value:String):Bool {
-		if (position < source.length && source.get(position) == value.charCodeAt(0)) {
+		if (position < source.length && source.get(position) == value.codePointAt(value.startIndex())) {
 			position++;
 			return true;
 		}
@@ -381,28 +383,25 @@ class FormatScanner {
 		return result;
 	}
 
+	/** Where `text`, a line, turns the formatter off and on, as byte offsets (-1 where it does not). */
 	static function commentMarkers(text:String, initialBlockComment:Bool):CommentMarkers {
 		var quote = 0, escaped = false, blockComment = initialBlockComment, off = -1, on = -1, index = 0;
-		while (index < text.length) {
-			var code = text.charCodeAt(index) ?? -1,
-				next = index + 1 < text.length ? text.charCodeAt(index + 1) : -1;
+		// Read by byte: every character looked for is ASCII, and no byte of a longer one is.
+		var bytes = text.utf8Bytes(), offMarker = "@formatter:off".utf8Bytes(), onMarker = "@formatter:on".utf8Bytes();
+		while (index < bytes.length) {
+			var code = bytes.get(index),
+				next = index + 1 < bytes.length ? bytes.get(index + 1) : -1;
 			if (blockComment) {
-				var close = text.indexOf("*/", index);
-				var limit = close < 0 ? text.length : close;
-				if (off < 0) {
-					var found = text.indexOf("@formatter:off", index);
-					if (found >= 0 && found < limit)
-						off = found;
+				if (code == "*".code && next == "/".code) {
+					blockComment = false;
+					index += 2;
+					continue;
 				}
-				if (on < 0) {
-					var found = text.indexOf("@formatter:on", index);
-					if (found >= 0 && found < limit)
-						on = found;
-				}
-				if (close < 0)
-					break;
-				blockComment = false;
-				index = close + 2;
+				if (off < 0 && occursAt(bytes, offMarker, index))
+					off = index;
+				if (on < 0 && occursAt(bytes, onMarker, index))
+					on = index;
+				index++;
 				continue;
 			}
 			if (quote != 0) {
@@ -421,10 +420,12 @@ class FormatScanner {
 				continue;
 			}
 			if (code == "/".code && next == "/".code) {
-				if (off < 0)
-					off = text.indexOf("@formatter:off", index + 2);
-				if (on < 0)
-					on = text.indexOf("@formatter:on", index + 2);
+				for (at in index + 2...bytes.length) {
+					if (off < 0 && occursAt(bytes, offMarker, at))
+						off = at;
+					if (on < 0 && occursAt(bytes, onMarker, at))
+						on = at;
+				}
 				break;
 			}
 			if (code == "/".code && next == "*".code) {
@@ -437,22 +438,22 @@ class FormatScanner {
 		return {off: off, on: on, blockComment: blockComment};
 	}
 
+	static function occursAt(bytes:Utf8Bytes, part:Utf8Bytes, at:Int):Bool {
+		if (at + part.length > bytes.length)
+			return false;
+		for (index in 0...part.length)
+			if (bytes.get(at + index) != part.get(index))
+				return false;
+		return true;
+	}
+
 	/** Returns the directive keyword without its condition or surrounding trivia. */
 	public static function directiveName(text:String):String {
-		var index = 0;
-		while (index < text.length
-			&& (text.charCodeAt(index) == "#".code || text.charCodeAt(index) == " ".code
-			|| text.charCodeAt(index) == "\t".code
-			|| text.charCodeAt(index) == "\r".code))
-			index++;
-		var start = index;
-		while (index < text.length) {
-			var code = text.charCodeAt(index);
-			if (code == " ".code || code == "\t".code || code == "\r".code || code == "(".code)
-				break;
-			index++;
-		}
-		return text.substring(start, index);
+		var cursor = new TextCursor(text);
+		cursor.skipWhile(code -> code == "#".code || code == " ".code || code == "\t".code || code == "\r".code);
+		var start = cursor.index();
+		cursor.skipWhile(code -> code != " ".code && code != "\t".code && code != "\r".code && code != "(".code);
+		return cursor.sliceFrom(start);
 	}
 
 	function push(result:Array<FormatToken>, kind:FormatTokenKind, start:Int, end:Int):Void

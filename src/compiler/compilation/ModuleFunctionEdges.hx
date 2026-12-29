@@ -70,8 +70,8 @@ class ModuleFunctionEdges {
 	public static function generatedTypeName(name:String):Bool
 		return compiler.semantic.GeneratedNames.isSpecialization(name)
 			|| StringTools.startsWith(name, compiler.types.typing.enums.EnumInterfaceAdapter.PREFIX)
-			|| name.indexOf(compiler.types.typing.enums.EnumRuntimeType.SEPARATOR) >= 0
-			|| name.indexOf(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR) >= 0;
+			|| name.contains(compiler.types.typing.enums.EnumRuntimeType.SEPARATOR)
+			|| name.contains(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR);
 
 	/**
 	 * Retention's view of `state`: one entry per IR function that has one, read from `state.units` and persisted `irFacts`. A
@@ -148,7 +148,7 @@ class ModuleFunctionEdges {
 				enumSet.set(name, true);
 		inline function addGenerated(name:String):Void {
 			if (generatedTypeName(name)) {
-				if (name.indexOf(compiler.types.typing.enums.EnumRuntimeType.SEPARATOR) >= 0)
+				if (name.contains(compiler.types.typing.enums.EnumRuntimeType.SEPARATOR))
 					enumSet.set(name, true);
 				else
 					classSet.set(name, true);
@@ -211,9 +211,9 @@ class ModuleFunctionEdges {
 				visitType(t);
 			for (s in body.strings) {
 				addGenerated(s);
-				var dot = s.lastIndexOf(".");
-				if (dot > 0)
-					addGenerated(s.substr(0, dot));
+				var owner = compiler.core.QualifiedName.parent(s);
+				if (owner != null && !owner.isEmpty())
+					addGenerated(owner);
 			}
 		}
 		var classes = [for (c in classSet.keys()) c], enumList = [for (e in enumSet.keys()) e];
