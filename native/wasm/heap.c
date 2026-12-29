@@ -106,6 +106,18 @@ static uint32_t take_free(hx_heap *heap, uint32_t size, uint32_t *taken) {
 	return 0;
 }
 
+// Grows memory to hold `end` bytes, and by at least half of what it already has, so that a filling heap grows, and
+// collects for want of room, a logarithmic number of times. Pages never written are not resident, so the headroom
+// costs address space only. An embedder's memory limit may leave room for the request but not for the headroom.
+static void grow_memory(uint32_t end) {
+	uint32_t pages = (uint32_t)__builtin_wasm_memory_size(0);
+	uint32_t needed = memory_bytes() >= end ? 0 : (end - memory_bytes() + 65535u) / 65536u;
+	uint32_t wanted = pages / 2u > needed && pages / 2u <= 65535u - pages ? pages / 2u : needed;
+	if (__builtin_wasm_memory_grow(0, wanted) == (__SIZE_TYPE__)-1 &&
+		needed != 0 && __builtin_wasm_memory_grow(0, needed) == (__SIZE_TYPE__)-1)
+		__builtin_trap();
+}
+
 // The next collection comes after allocating as many bytes as the last one kept, so the heap settles near twice
 // its live size.
 static void replenish_budget(hx_heap *heap, uint32_t size) {
@@ -143,9 +155,11 @@ __attribute__((export_name("haxeon_heap_alloc"))) uint32_t haxeon_heap_alloc(hx_
 		heap->budget -= (int32_t)size;
 	uint32_t block = take_free(heap, size, &block_size);
 	// Collection on memory pressure is mandatory even before the budget runs out.
+	int pressed = 0;
 	if (block == 0 && !collected && (memory_bytes() < heap->heap_top || memory_bytes() - heap->heap_top < size)) {
 		collect(heap, size);
 		block = take_free(heap, size, &block_size);
+		pressed = 1;
 	}
 	if (block != 0)
 		// Reused blocks are cleared for Haxe's zero defaults; grown pages are already zero.
@@ -156,8 +170,10 @@ __attribute__((export_name("haxeon_heap_alloc"))) uint32_t haxeon_heap_alloc(hx_
 		if (size > 0xFFFF0000u - block)
 			__builtin_trap();
 		uint32_t end = block + size;
-		if (memory_bytes() < end && __builtin_wasm_memory_grow(0, (end + 65535u) / 65536u - __builtin_wasm_memory_size(0)) == (__SIZE_TYPE__)-1)
-			__builtin_trap();
+		// The collector's mark stack grows memory above the heap a page at a time, so the request may fit after a
+		// collection that reclaimed nothing for it. Grow all the same, or every further page would collect again.
+		if (pressed || memory_bytes() < end)
+			grow_memory(end);
 		heap->heap_top = end;
 	}
 	WORD(block, SIZE_OFFSET) = block_size;

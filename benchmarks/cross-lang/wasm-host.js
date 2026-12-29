@@ -7,10 +7,22 @@ const fs = require("fs"), vm = require("vm");
 const [hostPath, modulePath, ...args] = process.argv.slice(2);
 vm.runInThisContext(fs.readFileSync(hostPath, "utf8"), {filename: hostPath});
 
+// Written synchronously: the guest never yields, so process.stdout.write to a pipe would keep the whole output in memory
+// until it returned, which the run's peak RSS would then count.
+const idle = new Int32Array(new SharedArrayBuffer(4));
 let pending = "";
 const write = () => {
-  process.stdout.write(pending);
+  const bytes = Buffer.from(pending);
   pending = "";
+  for (let done = 0; done < bytes.length;) {
+    try {
+      done += fs.writeSync(1, bytes, done);
+    } catch (error) {
+      // A pipe whose other end set it non-blocking is full: wait a millisecond for the reader.
+      if (error.code !== "EAGAIN") throw error;
+      Atomics.wait(idle, 0, 0, 1);
+    }
+  }
 };
 const print = line => {
   pending += line + "\n";

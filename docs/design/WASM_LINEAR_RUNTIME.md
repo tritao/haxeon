@@ -52,6 +52,8 @@ Clang is needed only to rebuild the runtime, not to compile Haxe programs.
 2. **Allocator and sweep in C** (`native/wasm/heap.c`). Exact-size free lists
    below 1 KiB and one first-fit list above, sweep with coalescing, and the
    collection budget, with the heap state in `hx_heap` instead of Wasm globals.
+   Memory grows by at least half at a time: growing by what one request needs collects
+   on nearly every page while the live set grows.
    Guest code still marks and traces (`WasmLinearGc`). In the browser editor a
    frame while hovering the 3D view went from 25 ms to 4.1 ms (wasm-gc: 3.1 ms).
 
