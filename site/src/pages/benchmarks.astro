@@ -54,6 +54,10 @@ const entryMeta: Record<string, EntryMeta> = {
   'tsrs-fast-check': { short: 'tsrs', full: 'tsrs --fast (no emit)', badge: '--fast · no emit', checkOnly: true, langKey: 'tsrs' },
   blood: { short: 'Blood', full: 'Blood', headlineCold: true, headlineEdit: true, langKey: 'blood' },
   'blood-check': { short: 'Blood', full: 'Blood (check only)', badge: 'check only', checkOnly: true, langKey: 'blood' },
+  zig: { short: 'Zig', full: 'Zig', headlineCold: true, headlineEdit: true, langKey: 'zig' },
+  'zig-check': { short: 'Zig', full: 'Zig (no emit)', badge: 'no emit', checkOnly: true, langKey: 'zig' },
+  nim: { short: 'Nim', full: 'Nim', headlineCold: true, headlineEdit: true, langKey: 'nim' },
+  'nim-check': { short: 'Nim', full: 'Nim (check only)', badge: 'check only', checkOnly: true, langKey: 'nim' },
 };
 
 const metaOf = (entry: string): EntryMeta =>
@@ -111,6 +115,8 @@ const runtimeLangMap: Record<string, { label: string; langKey: string; headline:
   go: { label: 'Go', langKey: 'go', headline: true },
   rust: { label: 'Rust', langKey: 'rust', headline: true },
   blood: { label: 'Blood', langKey: 'blood', headline: true },
+  zig: { label: 'Zig', langKey: 'zig', headline: true, badge: 'ReleaseFast' },
+  nim: { label: 'Nim', langKey: 'nim', headline: true, badge: 'ORC' },
   'haxeon-jit': { label: 'Haxeon', langKey: 'haxeon', headline: true, badge: 'JIT' },
   haxeon: { label: 'Haxeon (dev)', langKey: 'haxeon', headline: false, badge: 'dev JIT' },
   'haxe-hl': { label: 'Haxe', langKey: 'haxe', headline: true, badge: 'HL JIT' },
@@ -120,6 +126,7 @@ const runtimeLangMap: Record<string, { label: string; langKey: string; headline:
   'haxeon-wasm32': { label: 'Haxeon (Wasm32)', langKey: 'haxeon', headline: true, badge: 'Wasm32' },
   'dart-wasm': { label: 'Dart', langKey: 'dart', headline: true, badge: 'Wasm GC' },
   'rust-wasm32': { label: 'Rust', langKey: 'rust', headline: true, badge: 'Wasm32' },
+  'zig-wasm32': { label: 'Zig', langKey: 'zig', headline: true, badge: 'Wasm32' },
 };
 const rtMeta = (entry: string, fallbackTitle: string) =>
   runtimeLangMap[entry] ?? { label: fallbackTitle, langKey: entry, headline: true };
@@ -150,7 +157,7 @@ const kinds: Record<string, { id: string; heading: string; shortHeading: string;
     id: 'wasm',
     heading: 'WebAssembly',
     shortHeading: 'Wasm',
-    text: 'WebAssembly modules running under Node (V8): Haxeon Wasm GC & Wasm32 alongside Dart Wasm GC and Rust wasm32. Module compilation is included.',
+    text: 'WebAssembly modules running under Node (V8): Haxeon Wasm GC & Wasm32 alongside Dart Wasm GC, Rust wasm32 and Zig wasm32. Module compilation is included.',
     program: 'Module',
   },
 };
@@ -394,11 +401,13 @@ const lspMeta: Record<string, { short: string; server: string }> = {
   swift: { short: 'Swift', server: 'SourceKit-LSP' },
   tsc6: { short: 'TypeScript 6', server: 'tsserver' },
   haxe: { short: 'Haxe', server: 'vshaxe' },
+  zls: { short: 'Zig', server: 'ZLS' },
+  nimlangserver: { short: 'Nim', server: 'nimlangserver' },
 };
 const lspMetaOf = (entry: string) => lspMeta[entry] ?? { short: entry, server: entry };
 
 // Geomeans of each server's time over Haxeon's, per scenario: 1.00× is Haxeon, below is faster. "Warm" is the five
-// interactive requests every server answers. "Full" is every timing, which takes a server with semantic tokens. A server
+// interactive requests most servers answer. "Full" is every timing, which takes a server with semantic tokens. A server
 // missing any timing of a set gets no geomean for it, so every figure in a column covers the same scenarios.
 const lspWarmMetrics: LspMetric[] = ['body_diag', 'completion', 'definition', 'hover', 'signature_diag'];
 const lspFullMetrics: LspMetric[] = [
@@ -1154,10 +1163,11 @@ const strippedNote =
             </p>
             <p>
               The <strong>LSP geomean</strong> sums up a server in one figure: the geometric mean of its times over
-              Haxeon’s, so <strong>1.00×</strong> is Haxeon and lower is faster. <em>Warm</em> covers the five interactive
-              requests every server answers (body diagnostics, completion, definition, hover and shared type).{' '}
+              Haxeon’s, so <strong>1.00×</strong> is Haxeon and lower is faster. <em>Warm</em> covers five
+              interactive requests (body diagnostics, completion, definition, hover and shared type).{' '}
               <em>Full</em> covers all nine timings, cold start included, for the servers that offer semantic tokens.
-              rust-analyzer’s first tokens are a partial answer, which flatters its full figure.
+              rust-analyzer’s first tokens are a partial answer, which flatters its full figure. ZLS reports syntax errors
+              itself and type errors through the Zig compiler on save; nimlangserver checks only the file being saved.
             </p>
             {lsp.note && <p class="note">{lsp.note}.</p>}
           </div>
