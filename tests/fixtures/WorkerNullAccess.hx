@@ -59,9 +59,9 @@ function check():Bool {
 			checks[index]();
 		} catch (error:Dynamic) {
 			var stack = StackTrace.toString(StackTrace.exceptionStack());
-			caught = '$error'.indexOf("Null access") >= 0 && stack.indexOf("WorkerNullAccess.hx line ") >= 0;
+			caught = '$error'.contains("Null access") && stack.contains("WorkerNullAccess.hx line ");
 			if (index == 0)
-				caught = caught && stack.indexOf("resolveTarget") >= 0;
+				caught = caught && stack.contains("resolveTarget");
 			if (!caught)
 				println('$error\n$stack');
 		}

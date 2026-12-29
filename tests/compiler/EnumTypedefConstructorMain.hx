@@ -12,7 +12,7 @@ class EnumTypedefConstructorMain {
 	static final SOURCE = 'package document; enum SourceEdit { InsertBlock(path:Array<String>, block:String); Empty; }';
 	static final OTHER = 'package document; enum OtherEdit { Empty; InsertBlock(path:Array<String>, block:String); }';
 	static final BODY =
-		'var edit=Edit.InsertBlock(["root"],"hello"); return switch edit { case Edit.InsertBlock(path,block): path.length + block.length + 36; case Edit.Empty: 0; };';
+		'var edit=Edit.InsertBlock(["root"],"hello"); return switch edit { case Edit.InsertBlock(path,block): path.length + block.byteLength() + 36; case Edit.Empty: 0; };';
 
 	static function compiler(alias = 'SourceEdit'):Compiler {
 		var result = new Compiler("stdlib");
@@ -45,8 +45,8 @@ class EnumTypedefConstructorMain {
 		for (body in [
 			'return switch Edit.Empty { case Edit.Empty: 42; case Edit.InsertBlock(_, _): 0; };',
 			'var edit=Edit.Empty; return switch edit { case Edit.Empty: 42; case Edit.InsertBlock(_, _): 0; };',
-			'var edit:Edit=InsertBlock(["root"],"hello"); return switch edit { case InsertBlock(path,block): path.length + block.length + 36; case Empty: 0; };',
-			'return switch document.Edits.Edit.InsertBlock([],"hello") { case document.Edits.Edit.InsertBlock(_,s): s.length + 37; case document.Edits.Edit.Empty: 0; };'
+			'var edit:Edit=InsertBlock(["root"],"hello"); return switch edit { case InsertBlock(path,block): path.length + block.byteLength() + 36; case Empty: 0; };',
+			'return switch document.Edits.Edit.InsertBlock([],"hello") { case document.Edits.Edit.InsertBlock(_,s): s.byteLength() + 37; case document.Edits.Edit.Empty: 0; };'
 		]) {
 			var next = compiler();
 			next.update("Main.hx", program(body));

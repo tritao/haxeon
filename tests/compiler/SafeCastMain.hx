@@ -51,11 +51,11 @@ class SafeCastMain {
 			"a type pattern on a statement" => "switch v { case c is Child: return c.size(); } return 0;",
 			"a wildcard type pattern in match" => "return slot.match(Full(_ is Int)) ? 1 : 0;",
 			"an interface beside the class a value has"
-				=> "final x = list[0]; return x is Named ? takesBase(x) + takesNamed(x) + x.name().length : 0;",
+				=> "final x = list[0]; return x is Named ? takesBase(x) + takesNamed(x) + x.name().byteLength() : 0;",
 			"an interface beside another"
-				=> "final x:Named = new Both(); if (x is Sized) return x.size() + x.name().length + takesNamed(x) + takesSized(x); return 0;",
+				=> "final x:Named = new Both(); if (x is Sized) return x.size() + x.name().byteLength() + takesNamed(x) + takesSized(x); return 0;",
 			"a class beside the interface a value has"
-				=> "final x:Named = new Both(); return x is Child ? x.size() + x.name().length + takesNamed(x) + takesBase(x) : 0;",
+				=> "final x:Named = new Both(); return x is Child ? x.size() + x.name().byteLength() + takesNamed(x) + takesBase(x) : 0;",
 			"every type a chain of tests proves"
 				=> "final x = list[0]; if (!(x is Named) || !(x is Sized)) return 0; return takesBase(x) + takesNamed(x) + takesSized(x);",
 			"a type pattern's binding beside its subject's type"

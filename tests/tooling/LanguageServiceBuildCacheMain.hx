@@ -54,7 +54,7 @@ class LanguageServiceBuildCacheMain {
 			"\tpublic static function compute(input:Int):Int {",
 			"\t\tvar doubled = MathUtil.doubleValue(input);",
 			"\t\tvar trimmed = \" 123 \".trim();",
-			"\t\treturn doubled + trimmed.length;",
+			"\t\treturn doubled + trimmed.byteLength();",
 			"\t}",
 			"}"
 		].join("\n") + "\n";
@@ -283,7 +283,7 @@ class LanguageServiceBuildCacheMain {
 			"\t\treturn result;",
 			"\t}",
 			"\tpublic static function keepUntouched(v:String):Int {",
-			"\t\tvar len = v.length;",
+			"\t\tvar len = v.byteLength();",
 			"\t\treturn len;",
 			"\t}",
 			"}"

@@ -11,7 +11,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 class MemberOrderReuseMain {
 	static inline final USER =
 		"import Holder; import std.Class; function main():Int { var held:Class<Holder> = Holder; "
-		+ "var shape:Shape = new Holder(); return held.classFields().join(\",\").length + held.instanceFields().length "
+		+ "var shape:Shape = new Holder(); return held.classFields().join(\",\").byteLength() + held.instanceFields().length "
 		+ "+ Holder.a() + shape.x() + shape.y(); }";
 
 	static function main():Void {

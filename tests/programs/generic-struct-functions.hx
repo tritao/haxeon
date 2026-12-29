@@ -9,7 +9,7 @@ struct ManagedPoint implements Measured {
 		this.number = number;
 		this.label = label;
 	}
-	public function measure():Int return number + label.length;
+	public function measure():Int return number + label.byteLength();
 }
 
 struct ManagedOther {

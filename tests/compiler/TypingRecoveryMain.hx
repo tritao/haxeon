@@ -28,7 +28,7 @@ class TypingRecoveryMain {
 		'function usesIdentity():Int return identity(2);',
 		'function readsC():Int { var c:Int = Box.c; return c + Box.d.length; }',
 		'function main():Int { var x:Bool = 5; return usesFirst() + usesIdentity() + readsC(); }',
-		'function several(flag:Bool):Int { var p:Int = "a"; var q:String = p; if (flag) { var r:Bool = 1; } else { var t:Int = true; } return q.length; }'
+		'function several(flag:Bool):Int { var p:Int = "a"; var q:String = p; if (flag) { var r:Bool = 1; } else { var t:Int = true; } return q.byteLength(); }'
 	].join("\n");
 
 	static final fixed = [
@@ -42,7 +42,7 @@ class TypingRecoveryMain {
 		'	public function good():Int return b + first();',
 		'}',
 		'abstract Meters(Int) {',
-		'	public static function parse(text:String):Int return text.length;',
+		'	public static function parse(text:String):Int return text.byteLength();',
 		'}',
 		'function identity<T>(value:T):T { var right:Bool = true; return value; }',
 		'function first():Int { var later = []; later.push(1); var s:String = "1"; return later[0]; }',
@@ -52,7 +52,7 @@ class TypingRecoveryMain {
 		'function usesIdentity():Int return identity(2);',
 		'function readsC():Int { var c:Int = Box.c; return c + Box.d.length; }',
 		'function main():Int { var box = new Box(); return 27 + usesFirst() + usesIdentity() + readsC() + box.good() + box.bad() + Meters.parse("ab") + several(true); }',
-		'function several(flag:Bool):Int { var p:Int = 1; var q:String = "p"; if (flag) { var r:Bool = true; } else { var t:Int = 1; } return q.length - 1; }'
+		'function several(flag:Bool):Int { var p:Int = 1; var q:String = "p"; if (flag) { var r:Bool = true; } else { var t:Int = 1; } return q.byteLength() - 1; }'
 	].join("\n");
 
 	/**

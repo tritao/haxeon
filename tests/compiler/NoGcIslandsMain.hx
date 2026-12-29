@@ -44,7 +44,7 @@ class NoGcIslandsMain {
 		"@:noGc function fails(value:Int):Int { if (value < 0) broken(value); return value; }",
 		"@:noGc function shapes(shape:Shape):Float return switch shape { case Dot: 0.0; case Circle(radius): radius; };",
 		"enum abstract Mode(Int) { var Off = 0; var On = 1; }\n@:noGc function mode(value:Mode):Mode return value == On ? Off : On;",
-		"@:noGc function texts(left:String, right:String):Bool return left == right || left.length > 3 || right == 'x';",
+		"@:noGc function texts(left:String, right:String):Bool return left == right || left.byteLength() > 3 || right == 'x';",
 		"@:noGc function sets(box:Box):Int { box.value += 2; return box.value; }",
 		"@:noGc function wide(value:Int64):Int64 return (value << 3) + 1;",
 		"@:noGc function bytes(data:Bytes):Float { data.setInt32(0, 7); data.fill(8, 8, 0); return data.getDouble(8) + data.get(0); }",

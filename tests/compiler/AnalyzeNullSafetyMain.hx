@@ -14,7 +14,7 @@ class AnalyzeNullSafetyMain {
 		+ "\tpublic var name:String;\n"
 		+ "\tpublic function new(name:String) this.name = name;\n"
 		+ "\tpublic function rename(next:Null<String>):Void { if (next != null) name = next; }\n"
-		+ "\tpublic static function size(text:Null<String>):Int { return text == null ? 0 : text.length; }\n"
+		+ "\tpublic static function size(text:Null<String>):Int { return text == null ? 0 : text.byteLength(); }\n"
 		+ "\t@:nullSafety(Off) public static function loose(text:Null<String>):Int { return 0; }\n"
 		+ "}\n"
 		+ "function pick(text:Null<String>):String { return text ?? \"none\"; }\n"
@@ -22,7 +22,7 @@ class AnalyzeNullSafetyMain {
 		+ "function main():Int { new Box(\"a\").rename(null); return Box.size(pick(null)) + apply(null) + Box.loose(null); }\n";
 
 	static final RENAME = {from: "{ if (next != null) name = next; }", to: "{ name = next; }"};
-	static final SIZE = {from: "{ return text == null ? 0 : text.length; }", to: "{ return text.length; }"};
+	static final SIZE = {from: "{ return text == null ? 0 : text.byteLength(); }", to: "{ return text.byteLength(); }"};
 	static final PICK = {from: "{ return text ?? \"none\"; }", to: "{ return text; }"};
 
 	/** Each edit of `CLEAN`, and how many errors a build reports of it. */
@@ -30,12 +30,12 @@ class AnalyzeNullSafetyMain {
 		{name: "a method", errors: 1, replacements: [RENAME]},
 		{name: "a static method", errors: 1, replacements: [SIZE]},
 		{name: "a module function", errors: 1, replacements: [PICK]},
-		{name: "a lambda", errors: 1, replacements: [{from: "() -> 1", to: "() -> text.length"}]},
+		{name: "a lambda", errors: 1, replacements: [{from: "() -> 1", to: "() -> text.byteLength()"}]},
 		{
 			name: "several errors in one body",
 			errors: 2,
 			replacements: [
-				{from: "{ return text ?? \"none\"; }", to: "{ var size:Int = text.length; return text; }"}
+				{from: "{ return text ?? \"none\"; }", to: "{ var size:Int = text.byteLength(); return text; }"}
 			]
 		},
 		{name: "several bodies", errors: 3, replacements: [RENAME, SIZE, PICK]},
@@ -51,7 +51,7 @@ class AnalyzeNullSafetyMain {
 			name: "a null-safety error before a type error in one body",
 			errors: 1,
 			replacements: [
-				{from: "{ return text ?? \"none\"; }", to: "{ var size:Int = text.length; return 5; }"}
+				{from: "{ return text ?? \"none\"; }", to: "{ var size:Int = text.byteLength(); return 5; }"}
 			]
 		},
 		{

@@ -83,7 +83,7 @@ class ScalarReturnAbiMain {
 			var n1 = maybePositive(5);
 			var n2 = maybePositive(-1);
 			var nv = (n1 == null ? 0 : n1) + (n2 == null ? 7 : n2);
-			return s.x + p.a + p.b + sp.file.length + (sp.end - sp.start) + nv;
+			return s.x + p.a + p.b + sp.file.byteLength() + (sp.end - sp.start) + nv;
 		}
 
 		function useClosures():Int {
@@ -93,7 +93,7 @@ class ScalarReturnAbiMain {
 			var s = f1(20);
 			var p = f2(1, 2);
 			var sp = f3("xy", 4, 10);
-			return s.x + p.a + p.b + sp.file.length + (sp.end - sp.start);
+			return s.x + p.a + p.b + sp.file.byteLength() + (sp.end - sp.start);
 		}
 
 		function useInlinedBranches(flag:Bool):Int {
@@ -101,7 +101,7 @@ class ScalarReturnAbiMain {
 			var b = new Span("bbb", 2, 8);
 			var chosen = Helper.pickSpan(flag, a, b);
 			var opt = Helper.pickNullable(flag, 6);
-			return chosen.file.length + chosen.start + chosen.end + (opt == null ? 1 : opt);
+			return chosen.file.byteLength() + chosen.start + chosen.end + (opt == null ? 1 : opt);
 		}
 
 		function main():Int

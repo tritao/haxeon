@@ -41,7 +41,7 @@ class NativeDescriptorConformanceMain {
 			+ "static function accept<T:Resource>(value:T):String return typeInfo<T>().hash; "
 			+ "static function main():Int { var a = accept(new FlatResource()), b = accept(new InheritedResource()), "
 			+ "c = accept(new ConflictingRoles()), native = typeInfo<NativeValue>(); "
-			+ "return a.length == 64 && b.length == 64 && c.length == 64 && native.hash.length == 64 ? 42 : 1; } }");
+			+ "return a.byteLength() == 64 && b.byteLength() == 64 && c.byteLength() == 64 && native.hash.byteLength() == 64 ? 42 : 1; } }");
 		compiler.compile("app.Main");
 		var descriptors = Needed.present(compiler.lastTypedProgram, "compiler.lastTypedProgram").nativeTypeDescriptors,
 			flat = descriptor(descriptors, "model.FlatResource"),
@@ -79,7 +79,7 @@ class NativeDescriptorConformanceMain {
 		incremental.update("model/Item.hx",
 			"package model; import schema.Resource; struct Item { public var count:Int; }");
 		incremental.update("app/Main.hx",
-			"package app; import model.Item; class Main { static function main():Int return typeInfo<Item>().hash.length; }");
+			"package app; import model.Item; class Main { static function main():Int return typeInfo<Item>().hash.byteLength(); }");
 		incremental.compile("app.Main");
 		var oldDirect = descriptor(Needed.present(incremental.lastTypedProgram,
 			"incremental.lastTypedProgram").nativeTypeDescriptors, "model.Item");
@@ -107,7 +107,7 @@ class NativeDescriptorConformanceMain {
 		ancestor.update("model/Item.hx",
 			"package model; import schema.BaseResource; struct Item implements BaseResource { public var count:Int; }");
 		ancestor.update("app/Main.hx",
-			"package app; import model.Item; class Main { static function main():Int return typeInfo<Item>().hash.length; }");
+			"package app; import model.Item; class Main { static function main():Int return typeInfo<Item>().hash.byteLength(); }");
 		ancestor.compile("app.Main");
 		var oldInherited = descriptor(Needed.present(ancestor.lastTypedProgram,
 			"ancestor.lastTypedProgram").nativeTypeDescriptors, "model.Item");

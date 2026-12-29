@@ -175,7 +175,7 @@ class InvalidationMain {
 		flags.update("Perm.hx", "enum abstract Perm(Int) implements Flags { var Read = 1; var Write = 2; }");
 		// A call the typer knows is pure keeps what a check narrowed: `name` stays a String across `contains`.
 		flags.update("Uses.hx", "class Uses { var name:Null<String> = \"a\"; public function new() {}\n"
-			+ "public function allowed(p:Perm):Int { if (name != null && p.contains(Perm.Read)) return name.length; return 0; } }");
+			+ "public function allowed(p:Perm):Int { if (name != null && p.contains(Perm.Read)) return name.byteLength(); return 0; } }");
 		var flagsMain = (value:Int) -> "function other():Int return " + value + ";\n"
 			+ "function main():Int return new Uses().allowed(Perm.Read) + other();";
 		flags.update("Main.hx", flagsMain(1));

@@ -465,7 +465,8 @@ class WasmBackendMain {
 			"main").exists(compiler.core.Symbol.SymbolTable.intern("runtime.FloatText.format")))
 			throw "Wasm reachability must not root unused generated runtime helpers";
 		var intrinsicCompiler = new Compiler("stdlib");
-		intrinsicCompiler.update("Main.hx", "function main():Int { var text = \"value=\" + 42; return text.length; }");
+		intrinsicCompiler.update("Main.hx",
+			"function main():Int { var text = \"value=\" + 42; return text.byteLength(); }");
 		var intrinsicProgram = intrinsicCompiler.compile("Main").ir;
 		var intrinsicNative:Null<compiler.ir.Ir.IrNative> = null;
 		for (native in intrinsicProgram.natives)

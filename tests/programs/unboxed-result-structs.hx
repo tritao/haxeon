@@ -253,7 +253,7 @@ class Kept {
 			case Dot: 0.5;
 			case Circle(radius): radius;
 			case At(place): place.x - place.y;
-			case Named(name): name.length;
+			case Named(name): name.byteLength();
 		};
 	return total;
 }

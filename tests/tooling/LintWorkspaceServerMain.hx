@@ -335,7 +335,8 @@ class LintWorkspaceServerMain {
 
 	static function project(base:String, name:String, dependencies:Array<String>):Void
 		write(base, '$name/haxeon.toml', [
-			'version = 1', 'sourceRoots = ["src"]', 'scopeSourceRoots = false', '', '[package]', 'name = "$name"', '',
+			'version = 1', 'sourceRoots = ["src"]', 'scopeSourceRoots = false', 'compat = ["haxe"]', '', '[package]',
+			'name = "$name"', '',
 			'[dependencies]'
 		].concat([for (dependency in dependencies) '$dependency = { path = "../$dependency" }']).concat(['']));
 

@@ -37,7 +37,7 @@ class UnusedPrivatesMain {
 			"  #if never_defined",
 			"  trace(counter);",
 			"  #end",
-			"  return used + Add.label().length + new Meters(1).shown().length;",
+			"  return used + Add.label().byteLength() + new Meters(1).shown().byteLength();",
 			"}"
 		].join("\n"));
 		var result = compiler.compile("Main"),

@@ -147,7 +147,7 @@ class StructurePropertiesMain {
 			+ "}\n"
 			+ "@:nullSafety(Strict)\n"
 			+ "function use(n:Named):String { n.name = n.name + \"!\"; return n.name; }\n"
-			+ "function main():Int return use(new User(\"hi\")).length;\n";
+			+ "function main():Int return use(new User(\"hi\")).byteLength();\n";
 		var compiler = newCompiler(["Main.hx" => clean], false, false);
 		var result = compiler.compile("Main");
 		for (warning in compiler.warnings(result.moduleNames))

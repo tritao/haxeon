@@ -57,7 +57,7 @@ class FlowNarrowingMain {
 		'a getter that writes'
 			=> 'final c = new Clearing(); if (c.text != null) { final n = c.got; return c.text.toUpperCase() + n; }',
 		'a field in a loop whose body runs an operator that writes'
-			=> 'final c = new Clearing(); var n = 0; if (c.text != null) while (n++ < 2) { si += c.text.length; final a = new Counter(1); final b = a - a; } return "";',
+			=> 'final c = new Clearing(); var n = 0; if (c.text != null) while (n++ < 2) { si += c.text.byteLength(); final a = new Counter(1); final b = a - a; } return "";',
 		'a field over a getter that runs an operator that writes'
 			=> 'final c = new Clearing(); if (c.text != null && c.counted == 1) return c.text.toUpperCase();',
 		'a getter that writes, in the condition'
@@ -166,9 +166,9 @@ class FlowNarrowingMain {
 		'an await in the condition'
 			=> 'final x = make(true); if (x is Named && await yes() && x.name == "n") return x.name;',
 		'null over an await'
-			=> 'final s:Null<String> = other() ? null : "a"; if (s == null) return ""; await later(1); return "" + s.length;',
+			=> 'final s:Null<String> = other() ? null : "a"; if (s == null) return ""; await later(1); return "" + s.byteLength();',
 		'a final field over an await'
-			=> 'final n = new Named("a"); if (n.tag != null) { await later(1); return "" + n.tag.length; }'
+			=> 'final n = new Named("a"); if (n.tag != null) { await later(1); return "" + n.tag.byteLength(); }'
 	];
 
 	static final ENDED_ASYNC = [
@@ -183,7 +183,7 @@ class FlowNarrowingMain {
 		'a mutable field'
 			=> 'final h = new Box(make(true)); if (h.held is Named) { await later(1); return h.held.name; }',
 		'a mutable field tested for null'
-			=> 'final n = new Named("a"); if (n.mut != null) { await later(1); return n.mut.length + ""; }',
+			=> 'final n = new Named("a"); if (n.mut != null) { await later(1); return n.mut.byteLength() + ""; }',
 		'an element'
 			=> 'final l = [make(true)]; if (l[0] is Named) { await later(1); return l[0].name; }',
 		'a write later in an awaiting loop'
@@ -217,7 +217,7 @@ class FlowNarrowingMain {
 		'an increment of the index'
 			=> 'final l = [make(true), make(false)]; var i = 0; if (l[i] is Named) { i++; return l[i].name; }',
 		'null written again'
-			=> 'var s:Null<String> = "a"; if (s != null) { s = null; await later(1); return s; } var t:Null<String> = "b"; if (t != null) { t = null; return "" + t.length; }',
+			=> 'var s:Null<String> = "a"; if (s != null) { s = null; await later(1); return s; } var t:Null<String> = "b"; if (t != null) { t = null; return "" + t.byteLength(); }',
 		'an async closure that writes the local'
 			=> 'var x = make(true); final g = async () -> { await later(1); x = make(false); return 1; }; if (x is Named) { await g(); return x.name; }',
 		'a write before a break'

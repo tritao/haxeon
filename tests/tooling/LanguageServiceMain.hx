@@ -88,7 +88,7 @@ class LanguageServiceMain {
 			throw "source formatting did not preserve conditional compilation";
 		var service = new LanguageService("stdlib");
 		service.update("Main.hx",
-			"typedef Count = Int; enum Kind { One; Two(Int); } interface Plugin { function activate():Void; } class Editor { public function new() {} public static var version:Int = 0; public static function make():Int { return 1; } public var active:Int = 0; public function open():Void { return; } } struct Point { public var x:Int = 0; } function main():Int { var editor = new Editor(); editor.open(); editor.active; var text:String = \"x\"; text.length; var kind:Kind = Kind.One; var values = new Array<Int>(0); values.push(1); values.pop(); var scores:Map<String, Int> = []; scores.set(\"a\", 1); Editor.make(); return 42; }");
+			"typedef Count = Int; enum Kind { One; Two(Int); } interface Plugin { function activate():Void; } class Editor { public function new() {} public static var version:Int = 0; public static function make():Int { return 1; } public var active:Int = 0; public function open():Void { return; } } struct Point { public var x:Int = 0; } function main():Int { var editor = new Editor(); editor.open(); editor.active; var text:String = \"x\"; text.byteLength(); var kind:Kind = Kind.One; var values = new Array<Int>(0); values.push(1); values.pop(); var scores:Map<String, Int> = []; scores.set(\"a\", 1); Editor.make(); return 42; }");
 		service.compile("Main");
 		var symbols = service.documentSymbols("Main.hx"),
 			foundClass = false,
@@ -180,16 +180,16 @@ class LanguageServiceMain {
 		var instanceHoverPosition = byteOf(source, "editor.active") + "editor.active".byteLength();
 		if (!hasActive || service.hover("Main.hx", instanceHoverPosition) != "var active:Int")
 			throw "language service typed instance completion failed";
-		var stringPosition = byteOf(source, "text.length") + "text.".byteLength(),
+		var stringPosition = byteOf(source, "text.byteLength") + "text.".byteLength(),
 			stringCompletion = service.complete("Main.hx", stringPosition),
-			hasLength = false;
+			hasByteLength = false;
 		for (item in stringCompletion)
-			if (item.label == "length" && item.detail == "length:Int")
-				hasLength = true;
-			else if (item.label == "substring" && item.detail != "substring(Int,?Int):String"
-				|| item.label == "matchesAt")
+			if (item.label == "byteLength" && item.detail == "byteLength():Int")
+				hasByteLength = true;
+			// Haxe's integer API is not a member of a String here (ADR 0012).
+			else if (item.label == "length" || item.label == "substring" || item.label == "matchesAt")
 				throw 'language service completed String.${item.label} as ${item.detail}';
-		if (!hasLength || service.hover("Main.hx", stringPosition + 3) != "length:Int")
+		if (!hasByteLength)
 			throw "language service typed string completion failed";
 		var arrayPosition = byteOf(source, "values.push") + "values.".byteLength(),
 			arrayCompletion = service.complete("Main.hx", arrayPosition),
@@ -1126,7 +1126,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 				+ "public var label = 'a'; public function new(start) label = start; public function shout() return label + '!'; "
 				+ "public static function twice() return Lib.scale(2) * 2; }",
 			main =
-				"class Main { static function main():Void { var lib = new Lib('b'); println(Lib.scale(2) + lib.shout().length + Lib.count.length); } }";
+				"class Main { static function main():Void { var lib = new Lib('b'); println(Lib.scale(2) + lib.shout().byteLength() + Lib.count.length); } }";
 		service.update("Lib.hx", lib);
 		service.update("Main.hx", main);
 		service.compile("Main");

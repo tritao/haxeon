@@ -11,7 +11,7 @@ class WorkerNullAccessMain {
 			var compiler = new Compiler("stdlib");
 			compiler.configure("worker-null", "test", []);
 			compiler.options = new CompileOptions({inlining: inlineEnabled, nullSafety: [new NullSafetyRule("", Off)]});
-			var input = inlineEnabled ? StringTools.replace(source, 'stack.indexOf("resolveTarget") >= 0',
+			var input = inlineEnabled ? StringTools.replace(source, 'stack.contains("resolveTarget")',
 				"true") : source;
 			for (revision in 0...2) {
 				compiler.update("WorkerNullAccess.hx",

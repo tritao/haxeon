@@ -63,12 +63,12 @@ class CallbackMethodCensus {
 	static final first:CallbackRelay = inherited;
 	static final second:CallbackRelay = overriding;
 	static final enumReader:CallbackValue->Int = makeReader();
-	static final recordReader:CallbackRecord->Int = value -> value.value + value.label.length;
+	static final recordReader:CallbackRecord->Int = value -> value.value + value.label.byteLength();
 
 	static function makeReader():CallbackValue->Int {
 		var bias = 0;
 		return value -> switch value {
-			case Number(number, text): number + text.length + bias;
+			case Number(number, text): number + text.byteLength() + bias;
 		};
 	}
 

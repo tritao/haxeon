@@ -262,7 +262,7 @@ class MultiEditRestartReplayMain {
 		var enumEditedMain = StringTools.replace(sigEditedMain, "var a = Model.area(Circle(3));",
 			"var a = Model.area(Circle(3)) + Model.area(Triangle(4, 5));\n"
 			+ "    var tag = new Box<String>(\"haxeon\");\n"
-			+ "    a += tag.get().length;");
+			+ "    a += tag.get().byteLength();");
 		File.saveContent(modelPath, enumEditedModel);
 		File.saveContent(mainPath, enumEditedMain);
 		// 176 + 10 (Triangle) + 6 ("haxeon".length) = 192.

@@ -1,4 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import std.code.LoadedModule;
 
@@ -120,6 +121,8 @@ class StringEscapesMain {
 			source += '@:keep function case$index():Int return ${cases[index].body};\n';
 		source += "function main():Int return " + [for (index in 0...cases.length) 'case$index()'].join(" + ") + ";";
 		var compiler = new Compiler("stdlib");
+		// Haxe's integer String API, which counts UTF-16 units, is what this checks.
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main"),
 			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().toBytes(),

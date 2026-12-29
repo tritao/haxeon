@@ -138,7 +138,7 @@ class ThreadInvarianceMain {
 	}
 	public function count(offset:Int):Int {
 		var named = items.map(item -> {item: item, at: offset});
-		return named.length + [for (name in byName.keys()) name.length + offset].length;
+		return named.length + [for (name in byName.keys()) name.byteLength() + offset].length;
 	}
 }",
 			"Pair.hx"
@@ -161,8 +161,8 @@ class ThreadInvarianceMain {
 	public var note:Null<String>;
 	public var size:Int;
 	public function new(size:Int) { label = "u$unit"; this.size = size; ${unit % 3 == step ? 'note = "n$unit";' : ""} }
-	public function area(n:Int):Int return n > 0 ? area(n - 1) + $step : size + label.length;
-	public static function read(unit:Unit$unit, n:Int):Int return n > 0 ? read(unit, n - 1) : unit.label.length + (unit.note == null ? 0 : 1);
+	public function area(n:Int):Int return n > 0 ? area(n - 1) + $step : size + label.byteLength();
+	public static function read(unit:Unit$unit, n:Int):Int return n > 0 ? read(unit, n - 1) : unit.label.byteLength() + (unit.note == null ? 0 : 1);
 	public static function other(n:Int):Int return n > 0 ? other(n - 1) : Unit$next.read(new Unit$next(n), $step);
 $chain
 }');

@@ -337,7 +337,7 @@ class Implementation implements Service { public function new() {} public functi
 class Implementation implements Service { public function new() {} public function run(alias:Alias, record:Record, choice:Choice):Void {} }
 function main():Int {
 	final method = ServiceDispatch.of<Service>(new Implementation())[0];
-	return (method.doc + Json.encode(method.inputSchema)).length % 251;
+	return (method.doc + Json.encode(method.inputSchema)).byteLength() % 251;
 }');
 				GeneratedProgramRunner.exitCode(compiler.compile("Main"));
 			}];

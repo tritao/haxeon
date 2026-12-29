@@ -956,7 +956,7 @@ class LspLintMain {
 			'version = 1\nmembers = ["app"]\n\n[defaults.lint]\nenable = ['
 			+ [for (rule in ModuleLint.RULES) '"$rule"'].join(", ") + ']\ndisable = ["default"]\n$workspace');
 		File.saveContent(Path.join([root, "app", "haxeon.toml"]),
-			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n$manifest');
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "app"\n$manifest');
 		File.saveContent(Path.join([root, "app", "src", "app", "Handle.hx"]), HANDLE.join("\n"));
 		File.saveContent(path, source);
 		return {root: root, path: path, uri: FileUri.fromPath(path)};

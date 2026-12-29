@@ -276,7 +276,7 @@ class BackendUnitCacheRestartMain {
 			line = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_";
 		while (text.length < length)
 			text.add(line);
-		var sources = ["Main.hx" => 'function main():Int\n\treturn "${text.toString()}".length;\n'],
+		var sources = ["Main.hx" => 'function main():Int\n\treturn "${text.toString()}".byteLength();\n'],
 			cold = makeCompiler("wasm-gc");
 		updateAll(cold, sources);
 		var coldBytes = cold.compile("Main").artifact.wasm().bytes;

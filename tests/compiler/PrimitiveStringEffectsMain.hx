@@ -4,7 +4,7 @@ import compiler.core.Diagnostic.CompileError;
 class PrimitiveStringEffectsMain {
 	static final helpers =
 		'import Main.View; class Support { public static var view:Null<View>; public static function measure(text:String):Int { '
-		+ 'var lower = text.toLowerCase(), index = lower.indexOf("x"); return index < 0 ? 1 : 2; } }';
+		+ 'var lower = text.toLowerCase(), size = lower.byteLength(); return size == 1 ? 2 : 1; } }';
 	static final view = 'class Box { public var entries:Array<Int> = [1, 2]; public function new() {} } '
 		+ 'class View { public var provider:Null<Box>; var lines:Array<String> = ["x"]; var query(get, never):String; '
 		+ 'function get_query():String return lines.join(""); public function new() { provider = new Box(); Support.view = this; } '

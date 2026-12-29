@@ -17,7 +17,7 @@ class NonNullWarmEditMain {
 
 	/** `read` is recursive so it is not inlined: the reader stays a function of its own that the edit does not touch. */
 	static final readerSource =
-		"class Reader { public static function read(node:Node, n:Int):Int return n > 0 ? read(node, n - 1) : node.label.length; }";
+		"class Reader { public static function read(node:Node, n:Int):Int return n > 0 ? read(node, n - 1) : node.label.byteLength(); }";
 
 	/** The second store's receiver is proven by the first, so the edit adds no null check of its own. */
 	static final writerSource =

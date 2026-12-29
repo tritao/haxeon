@@ -77,7 +77,7 @@ class UnitKindEditsMain {
 				useAnother: "(new Another().note == null ? 3 : 4)"
 			};
 			case Specialization: {
-				work: ["1 same", "1 same", "1 extended", "2 afresh", "2 afresh"],
+				work: ["1 same", "1 same", "2 extended", "1 afresh", "1 afresh"],
 				source: "class Subject {\n\t@:generic public static function twice<T>(x:T):Array<T> return [x, x];\n}\n",
 				changed: "class Subject {\n\t@:generic public static function twice<T>(x:T):Array<T> return [x, x, x];\n}\n",
 				another: "class Another {\n\t@:generic public static function twice<T>(x:T):Array<T> return [x];\n}\n",
@@ -90,8 +90,8 @@ class UnitKindEditsMain {
 				changed: "@:generic class Subject<T> {\n\tpublic var note:Null<Int>;\n\tpublic final item:T;\n"
 					+ "\tpublic function new(item:T) this.item = item;\n}\n",
 				another: "@:generic class Another<T> {\n\tpublic final item:T;\n\tpublic function new(item:T) this.item = item;\n}\n",
-				use: "new Subject<String>(\"a\").item.length",
-				useAnother: "new Another<String>(\"a\").item.length"
+				use: "new Subject<String>(\"a\").item != null ? 1 : 0",
+				useAnother: "new Another<String>(\"a\").item != null ? 1 : 0"
 			};
 			case OwnerMember: {
 				work: ["4 same", "2 same", "1 afresh", "2 afresh", "2 afresh"],

@@ -21,7 +21,7 @@ class LiveNativeShiftMain {
 			+ "class Main { public static function main():Int { var box:Box = runtime.SystemRandom.next(1) == 0 ? new Box(20) : new Loud(20); return box.get() + box.twice() + box.negated(); } }";
 		// The same program, now also formatting a float: the first use of a string conversion native.
 		var second = shape
-			+ "class Main { public static function main():Int { var box:Box = runtime.SystemRandom.next(1) == 0 ? new Box(20) : new Loud(20); var text = \"\" + 1.5; return box.get() + box.twice() + box.negated() + text.length; } }";
+			+ "class Main { public static function main():Int { var box:Box = runtime.SystemRandom.next(1) == 0 ? new Box(20) : new Loud(20); var text = \"\" + 1.5; return box.get() + box.twice() + box.negated() + text.byteLength(); } }";
 		var args = ["--target=hl", "--entry=Main", "--root=" + root];
 
 		function compile(session:CompilerSession, source:String, extra:Array<String>, name:String):String {

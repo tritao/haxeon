@@ -125,34 +125,27 @@ class QueryStoreMain {
 			throw message;
 
 	/**
-	 * `WideDigest.substring` mixes whole blocks of characters in place: it must give the digest of its count and then its
-	 * characters two to a word, fed one word at a time, wherever the part starts and whatever was fed before it.
+	 * `WideDigest.substring` reads a String's UTF-8 bytes in place: it must give the digest `byteRange` gives a copy of them,
+	 * wherever the part starts and whatever was fed before it.
 	 */
 	static function checkSubstringDigest():Void {
-		var text = [for (index in 0...61) String.fromCharCode(32 + index * 37 % 90)].join("") + "\u00e9\u4e2d";
-		// `WideDigest.substring` takes UTF-16 units, so the ranges here count them (`String.length`).
+		var text = [for (index in 0...61) String.fromCharCode(32 + index * 37 % 90)].join("") + "\u00e9\u4e2d",
+			bytes = haxe.io.Bytes.ofString(text);
 		for (lead in 0...5)
 			for (start in 0...9)
-				for (end in start...text.length + 1) {
+				for (end in start...bytes.length + 1) {
 					var fast = new WideDigest(), plain = new WideDigest();
 					for (word in 0...lead) {
 						fast.int(word * 7);
 						plain.int(word * 7);
 					}
 					fast.substring(text, start, end);
-					plain.int(end - start);
-					var index = start;
-					while (index + 1 < end) {
-						plain.int(StringTools.fastCodeAt(text,
-							index) | (StringTools.fastCodeAt(text, index + 1) << 16));
-						index += 2;
-					}
-					if (index < end)
-						plain.int(StringTools.fastCodeAt(text, index));
+					plain.byteRange(bytes, start, end);
 					fast.finish();
 					plain.finish();
 					expect(fast.first == plain.first && fast.second == plain.second && fast.third == plain.third
-						&& fast.fourth == plain.fourth, 'the digest of characters $start to $end after $lead words');
+						&& fast.fourth == plain.fourth,
+						'the digest of bytes $start to $end of a string after $lead words');
 				}
 	}
 

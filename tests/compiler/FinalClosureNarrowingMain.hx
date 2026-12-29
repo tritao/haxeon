@@ -11,7 +11,7 @@ class FinalClosureNarrowingMain {
 	static final PRELUDE = [
 		"package app;",
 		"enum Event { Named(name:Null<String>); }",
-		"function use(text:String):Int return text.length;",
+		"function use(text:String):Int return text.byteLength();",
 		"function run(escaping callback:() -> Int):Int return callback();",
 		""
 	].join("\n");
@@ -29,7 +29,8 @@ class FinalClosureNarrowingMain {
 				=> "final s = m; if (s == null) return 0; function f():Int return use(s); return f();",
 			"nested closures"
 				=> "final s = m; if (s == null) return 0; var f = () -> { var g = () -> { var h = () -> use(s); return h(); }; return g(); }; return f();",
-			"a member of the value" => "final s = m; if (s == null) return 0; var f = () -> s.length; return f();",
+			"a member of the value"
+				=> "final s = m; if (s == null) return 0; var f = () -> s.byteLength(); return f();",
 			"a closure made in the branch" => "final s = m; if (s != null) return run(() -> use(s)); return 0;",
 			"a guard joined by &&" => "final s = m; return s != null && run(() -> use(s)) > 0 ? 1 : 0;",
 			"a parameter" => "if (m == null) return 0; return run(() -> use(m));",

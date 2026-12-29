@@ -105,9 +105,9 @@ class LiveObjectLayoutMain {
 	 */
 	static function edited():String
 		return original().split("  public function describe():Int return id;\n")
-			.join("  public var tag:String = \"base\";\n  public function describe():Int return id + tag.length;\n")
+			.join("  public var tag:String = \"base\";\n  public function describe():Int return id + tag.byteLength();\n")
 			.split("  override public function describe():Int return id * 100 + size;\n")
-			.join("  override public function describe():Int return id * 100 + size + tag.length;\n")
+			.join("  override public function describe():Int return id * 100 + size + tag.byteLength();\n")
 			.split("  var count:Int = 0;\n")
 			.join("  var count:Int = 0;\n  var saved:Array<String> = [\"a\", \"b\"];\n  var bonus:Int;\n  var order:Int->Int = twice;\n"
 			+ "  static function twice(value:Int):Int return value * 2;\n"

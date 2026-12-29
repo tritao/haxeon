@@ -1439,7 +1439,7 @@ class CompilationUnitReuseMain {
 		File.saveContent(valuePath, "package nullkit;\n\nclass Value {\n"
 			+ "\tpublic static function size():Int {\n"
 			+ "\t\tvar text:String = maybe();\n"
-			+ "\t\treturn text.length;\n"
+			+ "\t\treturn text == \"\" ? 0 : 1;\n"
 			+ "\t}\n"
 			+ "\tstatic function maybe():Null<String>\n"
 			+ "\t\treturn null;\n"
@@ -1540,7 +1540,7 @@ class CompilationUnitReuseMain {
 			+ "\t\tvar jm = JsonWire.decode<WireMsg>(JsonWire.encode(m)).unwrap();\n"
 			+ "\t\tvar e:WireEvt = Pong(\"ok\");\n"
 			+ "\t\tvar je = JsonWire.encode(e);\n"
-			+ "\t\treturn dm.code == 42 && jm.text == \"hi\" && je.indexOf(\"2:p\") >= 0 ? 42 : 1;\n"
+			+ "\t\treturn dm.code == 42 && jm.text == \"hi\" && je.contains(\"2:p\") ? 42 : 1;\n"
 			+ "\t}\n"
 			+ "}\n");
 		var packageFlags = [
@@ -1975,8 +1975,8 @@ class CompilationUnitReuseMain {
 				+ "function main():Int {\n\tvar box = new Box(make(3)), places = new Map<String, Place>(), sum = 0.0;\n"
 				+ "\tfor (i in 0...5)\n\t\tbox.list.push(make(i));\n"
 				+ "\tfor (place in box.list)\n\t\tplaces.set(place.name, place);\n"
-				+ "\tfor (name => place in places)\n\t\tsum += place.x + name.length;\n"
-				+ "\tvar held:Dynamic = box.held;\n\treturn Std.int(sum) + Std.string(held.name).length;\n}\n"
+				+ "\tfor (name => place in places)\n\t\tsum += place.x + name.byteLength();\n"
+				+ "\tvar held:Dynamic = box.held;\n\treturn Std.int(sum) + Std.string(held.name).byteLength();\n}\n"
 		];
 		function request(name:String, output:String, cache:String, ?unit:String):compiler.driver.CompilerRequest
 			return CompilerArguments.parse([
@@ -2138,12 +2138,12 @@ class CompilationUnitReuseMain {
 			+ "\tstatic function matches(text:String):Bool\n\t\treturn Regex.compile(\"^[a-z]+$\").unwrap().isMatch(text);\n\n"
 			+ "\tpublic static function each<T>(values:Array<T>, step:T->Int):Int {\n\t\tvar sum = 0;\n"
 			+ "\t\tfor (value in values)\n\t\t\tsum += step(value);\n\t\treturn sum;\n\t}\n\n"
-			+ "\tpublic static function length(text:String):Int\n\t\treturn parse(text) ? text.length : 0;\n}\n");
+			+ "\tpublic static function length(text:String):Int\n\t\treturn parse(text) ? text.byteLength() : 0;\n}\n");
 		File.saveContent(main,
 			"import hooks.Hooks;\nclass Counter {\n\tvar total = 0;\n\n\tpublic function new() {}\n\n"
 			+ "\tpublic function add(value:Int):Int\n\t\treturn total += value;\n}\n"
 			+ "function main():Int {\n\tvar counter = new Counter(), format:Int->String = value -> \"n\" + value;\n"
-			+ "\treturn Hooks.each([\"ab\", \"cde\"], Hooks.length) + Hooks.each([1, 2], counter.add) + format(12).length;\n}\n");
+			+ "\treturn Hooks.each([\"ab\", \"cde\"], Hooks.length) + Hooks.each([1, 2], counter.add) + format(12).byteLength();\n}\n");
 		function build(cache:String):{result:compiler.Compiler.CompileResult, bytes:Bytes} {
 			var output = Path.join([workDir, "main.hl"]),
 				result = CompilerDriver.compile(CompilerArguments.parse([

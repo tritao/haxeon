@@ -14,7 +14,7 @@ class SourceRevisionDeterminismMain {
 
 	static function checkParseWorkers():Void {
 		var sources = [for (i in 0...12)
-			'function read(n:Int = $i):Int { var f = () -> "file$i"; return f().length + n; }'];
+			'function read(n:Int = $i):Int { var f = () -> "file$i"; return f().byteLength() + n; }'];
 		var entry = "function main():Int return " + [for (i in 0...sources.length) 'Part$i.read()'].join(" + ") + ";";
 		function make(threads:Int):Compiler {
 			var c = create(entry);

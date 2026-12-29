@@ -173,7 +173,7 @@ class NativeLayoutMain {
 		descriptorCompiler.configure("type-info-cache", "type-info-cache", ["native-abi-target=portable-abi64"]);
 		descriptorCompiler.update("Record.hx", "struct Record { public var x:Int; }");
 		descriptorCompiler.update("Main.hx",
-			"class Main { static function main():Int return typeInfo<Record>().hash.length + (sizeof<Record>() == 8 ? 4242 : 1); }");
+			"class Main { static function main():Int return typeInfo<Record>().hash.byteLength() + (sizeof<Record>() == 8 ? 4242 : 1); }");
 		var firstDescriptorCompile = descriptorCompiler.compile("Main"),
 			firstDescriptorHash = findDescriptorHash(firstDescriptorCompile.artifact.hashLink().module.strings);
 		if (firstDescriptorHash == null)
@@ -207,7 +207,7 @@ class NativeLayoutMain {
 			+ "public var unsignedWord:UInt16 = 65535; public var signedWord:Int16 = -32768; }");
 		defaultCompiler.update("model/Root.hx", "package model; struct Root { public var leaf:Leaf; }");
 		defaultCompiler.update("Main.hx",
-			"import model.Root; class Main { static function main():Int return typeInfo<Root>().hash.length; }");
+			"import model.Root; class Main { static function main():Int return typeInfo<Root>().hash.byteLength(); }");
 		defaultCompiler.compile("Main");
 		var defaultRoot = requireDescriptor(Needed.present(defaultCompiler.lastTypedProgram,
 			"defaultCompiler.lastTypedProgram").nativeTypeDescriptors, "model.Root"),

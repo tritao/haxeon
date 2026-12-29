@@ -32,7 +32,7 @@ class StaticExtensionsWarmEditMain {
 	class Main {
 		static function main():Int {
 			var shape = Shape.Line(3);
-			return \"ab\".shout().length + 4.twice() + shape.size() + shape.width();
+			return \"ab\".shout().byteLength() + 4.twice() + shape.size() + shape.width();
 		}
 	}";
 

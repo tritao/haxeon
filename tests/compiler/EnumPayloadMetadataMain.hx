@@ -16,7 +16,7 @@ import compiler.types.typing.enums.EnumRuntimeType;
 class EnumPayloadMetadataMain {
 	static final declaration = 'enum Value<T> { Empty; Code(value:Int); Item(value:T); Items(values:Array<T>); } ';
 	static final body =
-		'function size(value:Value<String>):Int return switch value { case Item(text): text.length; default: 0; }; '
+		'function size(value:Value<String>):Int return switch value { case Item(text): text.byteLength(); default: 0; }; '
 		+ 'function main():Int { var a:Value<String> = Item("x"); var b:Value<Int> = Code(41); '
 		+ 'var empty:Value<Float> = Empty; return size(a) + switch b { case Code(value): value; default: 0; }; }';
 

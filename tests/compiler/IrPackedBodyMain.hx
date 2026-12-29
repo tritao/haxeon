@@ -29,7 +29,7 @@ class IrPackedBodyMain {
 	static final listSource = "class List { public static function of(n:Int):Array<Int> { var out:Array<Int> = []; "
 		+ "for (i in 0...n) out.push(i); return out; } }";
 	static final mainSource = "class Main { static function main():Int { var t = Text.of(2); "
-		+ "return Use.run(3) + List.of(4).length + (t == null ? 0 : t.length); } }";
+		+ "return Use.run(3) + List.of(4).length + (t == null ? 0 : t.byteLength()); } }";
 
 	static function initialSources():Map<String, String>
 		return [

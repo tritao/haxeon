@@ -193,7 +193,8 @@ class LspCheckSessionMain {
 		var base = Path.join([FileSystem.absolutePath("out"), "lsp-check-session-" + Std.random(0x7fffffff)]),
 			app = Path.join([base, "app"]);
 		FileSystem.createDirectory(Path.join([app, "src/app"]));
-		var manifest = 'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n';
+		var manifest =
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "app"\n';
 		write(app, "haxeon.toml", [manifest]);
 		write(app, "src/app/Util.hx", UTIL);
 		write(app, "src/app/Main.hx", MAIN);
@@ -204,6 +205,7 @@ class LspCheckSessionMain {
 			files = [mainFile, util],
 			check = [
 				"--target=hl",
+				"--compat=haxe",
 				"--entry=app.Main",
 				"--no-output",
 				"--root=" + Path.join([app, "src"]),
@@ -751,6 +753,7 @@ class LspCheckSessionMain {
 			files = [mainFile, util],
 			check = compiler.driver.CompilerArguments.parse([
 				"--target=hl",
+				"--compat=haxe",
 				"--entry=app.Main",
 				"--no-output",
 				"--root=" + Path.join([project, "src"]),
@@ -997,7 +1000,7 @@ class LspCheckSessionMain {
 				''
 			];
 		write(project, "haxeon.toml", [
-			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n',
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "app"\n',
 			'[lint]\nenable = ["discarded-result", "integer-text"]\ndisable = ["default"]\n'
 		]);
 		write(project, "src/app/Main.hx", source);
@@ -1005,6 +1008,7 @@ class LspCheckSessionMain {
 			uri = FileUri.fromPath(file),
 			check = [
 				"--target=hl",
+				"--compat=haxe",
 				"--entry=app.Main",
 				"--no-output",
 				"--root=" + Path.join([project, "src"]),
@@ -1202,6 +1206,7 @@ class LspCheckSessionMain {
 			mainFile = Path.join([appSrc, "app", "Main.hx"]),
 			check = [
 				"--target=hl",
+				"--compat=haxe",
 				"--entry=app.Main",
 				"--no-output",
 				"--verbosity=detailed",

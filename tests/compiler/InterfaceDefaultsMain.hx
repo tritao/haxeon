@@ -69,15 +69,15 @@ function main():Int {
 	var gauge = Gauge.Large(4);
 	var gaugeIface:Measured<Int> = gauge;
 	var choice:Measured<String> = Choice.Pick("ab");
-	return box.sizes(3).join("").length
+	return box.sizes(3).join("").byteLength()
 		+ ruler.sizes(3)[2]
 		+ ruler.twice()
 		+ span.sizes(2)[1]
 		+ spanIface.twice()
 		+ gauge.sizes(2)[1]
 		+ gaugeIface.twice()
-		+ Choice.Pick("z").sizes(2).join("").length
-		+ choice.sizes(2).join("").length
+		+ Choice.Pick("z").sizes(2).join("").byteLength()
+		+ choice.sizes(2).join("").byteLength()
 		+ shapes.Unrelated.value()
 		+ 9;
 }';

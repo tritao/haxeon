@@ -209,7 +209,7 @@ class StoredBuildResultMain {
 		File.saveContent(seedSource, StdlibStoreBuild.SEED_SOURCE);
 		File.saveContent(coldAppSource,
 			"class ColdApp { public static function main():Int { var text = \"  ok  \".trim(); "
-			+ "var map = new Map<String, Int>(); map.set(text, text.length); return (map.get(text) ?? 0) + 5; } }\n");
+			+ "var map = new Map<String, Int>(); map.set(text, text.byteLength()); return (map.get(text) ?? 0) + 5; } }\n");
 
 		var previousSdk = Sys.getEnv("HAXEON_SDK"),
 			restoreEnv = NamedMains.keeping(["HAXEON_SDK", "HAXEON_UNIT_CACHE_READONLY"]);

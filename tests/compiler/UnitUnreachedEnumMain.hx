@@ -70,7 +70,7 @@ class UnitUnreachedEnumMain {
 		File.saveContent(Path.join([kit, "Catalog.hx"]), CATALOG);
 		File.saveContent(Path.join([tool, "Tool.hx"]), TOOL);
 		File.saveContent(Path.join([app, "Main.hx"]),
-			"function main():Int\n\treturn kit.Catalog.text().length;\n");
+			"function main():Int\n\treturn kit.Catalog.text().byteLength();\n");
 		var common = [
 			"--stdlib=stdlib",
 			'--unit-cache=${Path.join([root, "units"])}',
@@ -111,7 +111,7 @@ class UnitUnreachedEnumMain {
 			+ "\t\tvar m = new Map<Key, String>();\n\t\tvar k = new Key(1);\n\t\tm.set(k, \"ok\");\n"
 			+ "\t\treturn m.get(k) ?? \"\";\n\t}\n}\n");
 		File.saveContent(Path.join([mapApp, "Main.hx"]),
-			"function main():Int {\n\tvar d:Dynamic = 1;\n\treturn (\"\" + d + mapkit.Holder.run()).length;\n}\n");
+			"function main():Int {\n\tvar d:Dynamic = 1;\n\treturn (\"\" + d + mapkit.Holder.run()).byteLength();\n}\n");
 		var mapCommon = [
 			"--stdlib=stdlib",
 			'--unit-cache=$mapUnits',

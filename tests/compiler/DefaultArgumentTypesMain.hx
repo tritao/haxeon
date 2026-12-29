@@ -13,7 +13,7 @@ class DefaultArgumentTypesMain {
 		+ "class Limits { public static inline final MAX = 40; }\n"
 		+ "@:nullSafety(Strict) class Api {\n"
 		+ "\tstatic final STAGE = \"stage\";\n"
-		+ "\tstatic function length(text:String):Int return text.length;\n"
+		+ "\tstatic function length(text:String):Int return text.byteLength();\n"
 		+ "\tpublic static function f(?severity = Error):Int return severity == Warning ? 1 : 0;\n"
 		+ "\tpublic static function g(stage = STAGE):Int return length(stage);\n"
 		+ "\tpublic static function h(severity = DiagnosticSeverity.Warning):Int return severity == Warning ? 1 : 0;\n"
@@ -42,7 +42,7 @@ class DefaultArgumentTypesMain {
 		var cycle = compile("class Api {\n"
 			+ "\tpublic static final LOOP = loop();\n"
 			+ "\tpublic static function loop(value = LOOP):String return \"loop\";\n"
-			+ "}\nfunction main():Int return Api.loop().length;");
+			+ "}\nfunction main():Int return Api.loop().byteLength();");
 		if (!cycle.failed || !hasMessage(cycle.diagnostics, "depends on it; annotate one of them"))
 			throw 'a default read from its own initializer should be a cycle, got ${describe(cycle.diagnostics)}';
 
@@ -55,7 +55,7 @@ class DefaultArgumentTypesMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Constants.hx", "class Constants { public static final STAGE = \"stage\"; }");
 		compiler.update("Api.hx", "import Constants; function stage(value = Constants.STAGE):String return '$value';");
-		compiler.update("Main.hx", "function main():Int return Api.stage(\"ab\").length;");
+		compiler.update("Main.hx", "function main():Int return Api.stage(\"ab\").byteLength();");
 		compiler.compile("Main");
 		compiler.update("Constants.hx", "class Constants { public static final STAGE = 1; }");
 		try {

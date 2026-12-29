@@ -317,7 +317,7 @@ class DeclarationChangesMain {
 	static function canonicalRollbackConsistency():Void {
 		var compiler = new Compiler("stdlib");
 		var useSource =
-			"import Shapes; class Use { public static function size(value:Named):Int return value.name.length; }";
+			"import Shapes; class Use { public static function size(value:Named):Int return value.name.byteLength(); }";
 		var mainSource = "class Main { static function main():Int return Use.size({name: \"ab\"}); }";
 		compiler.update("Shapes.hx", "typedef Named = {name:String}; typedef Counted = {count:Int};");
 		compiler.update("Use.hx", useSource);
@@ -333,7 +333,7 @@ class DeclarationChangesMain {
 			|| !facts.prints.isDerivedCurrent("Use") || !goesThrough("Named"))
 			throw new InternalError("initial build did not populate canonicalModules and derived prints");
 		var takenPrints = facts.prints.of("Use");
-		compiler.validate("Use.hx", StringTools.replace(useSource, "(value:Named):Int return value.name.length",
+		compiler.validate("Use.hx", StringTools.replace(useSource, "(value:Named):Int return value.name.byteLength()",
 			"(value:Counted):Int return value.count"), "Main");
 		if (facts.prints.of("Use") != takenPrints)
 			throw new InternalError("rollback did not restore Use prints");

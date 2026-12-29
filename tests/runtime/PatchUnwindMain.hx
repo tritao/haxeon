@@ -16,7 +16,7 @@ class PatchUnwindMain {
 			+ message
 			+ "'; }\n"
 			+ "function probe():Int { try { fail(); } catch (error:Dynamic) { var stack = StackTrace.toString(StackTrace.exceptionStack());"
-			+ " return (stack.indexOf('fail') >= 0 ? 1 : 0) + (stack.indexOf('probe') >= 0 ? 2 : 0) + (stack.indexOf('main') >= 0 ? 4 : 0); } }\n"
+			+ " return (stack.contains('fail') ? 1 : 0) + (stack.contains('probe') ? 2 : 0) + (stack.contains('main') ? 4 : 0); } }\n"
 			+ "function main():Int { return probe(); }\n";
 		compiler.update("Main.hx", program("boom"));
 		var first = compiler.compile("Main"),

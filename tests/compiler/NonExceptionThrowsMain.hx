@@ -121,7 +121,7 @@ class NonExceptionThrowsMain {
 			'\t\t// Expression-position throw of interpolated String also lowers to direct Exception.',
 			'\t\ttry {',
 			'\t\t\tvar tag = "seven";',
-			"\t\t\tvar x:Int = tag.length > 0 ? throw 'bad $tag' : 0;",
+			"\t\t\tvar x:Int = tag.byteLength() > 0 ? throw 'bad $tag' : 0;",
 			'\t\t\treturn "no-throw-2:" + x;',
 			'\t\t} catch (e:Exception) {',
 			'\t\t\tif (e.message != "bad seven") return "msg2:" + e.message;',

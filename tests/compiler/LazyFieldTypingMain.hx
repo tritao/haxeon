@@ -67,7 +67,7 @@ class LazyFieldTypingMain {
 			"class Main {",
 			"	static final start = Some(Move(1));",
 			"	static var names = [\"a\", \"bc\"];",
-			"	static var lengths = names.map(s -> s.length);",
+			"	static var lengths = names.map(s -> s.byteLength());",
 			"	static var twice = (x:Int) -> x * 2;",
 			"	static var x = Lib.f() + 1;",
 			"	static function main():Int {",

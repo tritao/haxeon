@@ -42,12 +42,12 @@ class SpecializationLifecycleMain {
 
 	/** Uses both keys of `pick`, and `depth<Int>`. */
 	static final CALLER_A = "class CallerA { public static function run():Int "
-		+ "return Lib.pick(1, 2, true) + Lib.pick(\"aa\", \"b\", true).length + Lib.depth(0, 2); }";
+		+ "return Lib.pick(1, 2, true) + Lib.pick(\"aa\", \"b\", true).byteLength() + Lib.depth(0, 2); }";
 
 	static final CALLER_B =
 		"class CallerB { public static function run():Int return Lib.pick(10, 20, true) + Lib.nested(5, 6); }";
 	static final CALLER_C =
-		"class CallerC { public static function run():Int return Lib.pick(\"ccc\", \"d\", true).length; }";
+		"class CallerC { public static function run():Int return Lib.pick(\"ccc\", \"d\", true).byteLength(); }";
 	static final CALLER_B_BROKEN =
 		"class CallerB { public static function run():Int return Lib.pick(10, \"x\", true); }";
 	static final CONTROL = "class Control { public static function run():Int return 100; }";

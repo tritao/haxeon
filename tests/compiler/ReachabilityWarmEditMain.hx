@@ -114,8 +114,8 @@ class ReachabilityWarmEditMain {
 			PrepareExpected.Kept(1, 0), true);
 		for (check in [false, true]) {
 			callsMove(check, Project, "Used.two", " + Used.two()", "two() - 1");
-			callsMove(check, Library, "std.text.Format.center", ' + std.text.Format.center("a", 2).length',
-				'std.text.Format.center("b", 2).length - 1');
+			callsMove(check, Library, "std.text.Format.center", ' + std.text.Format.center("a", 2).byteLength()',
+				'std.text.Format.center("b", 2).byteLength() - 1');
 			callsMove(check, Specialization, "$generic:Gen.twice[layout]<String>", ' + Gen.twice("a").length',
 				'Gen.twice("b").length - 1');
 			closureJoins(check);
@@ -407,7 +407,7 @@ class ReachabilityWarmEditMain {
 			"Base.hx" => "",
 			"Main.hx" => "import Base; class Main { static function main():Int { var made = new Sub(3); "
 				+ "var any:Dynamic = made; any.x = 4; var seen:Dynamic = any.x; var text = \"$any$seen\"; "
-				+ "return made.x + made.same() + text.length; } }"
+				+ "return made.x + made.same() + text.byteLength(); } }"
 		];
 		function base(inBase:String, inSub:String, inIdle:String):String
 			return "class Base { public var x:Int; public function new(x:Int) this.x = x; public function same():Int return x; "
@@ -642,7 +642,7 @@ class ReachabilityWarmEditMain {
 				=> "class Ghost {\n\tpublic function new() {}\n\tpublic function detail():String return \"ghost\";\n\tpublic function toString():String return detail();\n}\n"
 				+ "class GhostSub extends Ghost {\n\toverride public function detail():String return \"sub\";\n}\n",
 			"Main.hx"
-				=> "class Main {\n\tstatic function unused(g:Ghost):Int return g == null ? 0 : 1;\n\tstatic function main():Int { var x:Dynamic = 1; return '$x'.length; }\n}\n"
+				=> "class Main {\n\tstatic function unused(g:Ghost):Int return g == null ? 0 : 1;\n\tstatic function main():Int { var x:Dynamic = 1; return '$x'.byteLength(); }\n}\n"
 		];
 		var stubCold = newCompiler(stubFiles, check);
 		var stubColdBytes = stubCold.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
@@ -819,7 +819,7 @@ class ReachabilityWarmEditMain {
 			+ "}\n";
 		var demandProd = newCompiler([
 			"LibApi.hx" => libSource,
-			"Main.hx" => "class Main { public static function main():Int return LibApi.encodeOnly().length; }\n"
+			"Main.hx" => "class Main { public static function main():Int return LibApi.encodeOnly().byteLength(); }\n"
 		], false);
 		demandProd.compile("Main");
 		var demandUnit = compiler.modules.CompilationUnitBuilder.capture(demandProd.state, {

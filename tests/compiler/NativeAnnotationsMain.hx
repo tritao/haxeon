@@ -199,7 +199,7 @@ function main():Int {
 		incremental.update("game/Position.hx",
 			"package game; import schema.Range; import schema.Replicate; struct Position { @:Range(0.25, 1.0) public var x:Int; @:Replicate(owner) public var flags:Int; }");
 		incremental.update("game/Main.hx",
-			"package game; import game.Position; class Main { static function main():Int return typeInfo<Position>().hash.length; }");
+			"package game; import game.Position; class Main { static function main():Int return typeInfo<Position>().hash.byteLength(); }");
 		var firstCompile = incremental.compile("game.Main"),
 			firstPosition = requireDescriptor(Needed.present(incremental.lastTypedProgram,
 				"incremental.lastTypedProgram").nativeTypeDescriptors, "game.Position"),
@@ -249,7 +249,7 @@ function main():Int {
 		defaultIncremental.update("game/Config.hx",
 			"package game; import schema.Options; @:Options(\"server\") struct Config { public var id:Int; }");
 		defaultIncremental.update("game/Main.hx",
-			"package game; import game.Config; class Main { static function main():Int return typeInfo<Config>().hash.length; }");
+			"package game; import game.Config; class Main { static function main():Int return typeInfo<Config>().hash.byteLength(); }");
 		defaultIncremental.compile("game.Main");
 		var firstConfig = requireDescriptor(Needed.present(defaultIncremental.lastTypedProgram,
 			"defaultIncremental.lastTypedProgram").nativeTypeDescriptors, "game.Config"),

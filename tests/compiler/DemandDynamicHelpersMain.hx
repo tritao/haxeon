@@ -293,13 +293,13 @@ class DemandDynamicHelpersMain {
 			"\ttry {",
 			"\t\tdyn.requiredName = null;",
 			"\t} catch (err:Dynamic) {",
-			"\t\trejectedBase = '$err'.indexOf(\"Cannot set null\") >= 0;",
+			"\t\trejectedBase = '$err'.contains(\"Cannot set null\");",
 			"\t}",
 			"\tvar rejectedOwn = false;",
 			"\ttry {",
 			"\t\tdyn.tag = null;",
 			"\t} catch (err:Dynamic) {",
-			"\t\trejectedOwn = '$err'.indexOf(\"Cannot set null\") >= 0;",
+			"\t\trejectedOwn = '$err'.contains(\"Cannot set null\");",
 			"\t}",
 			"\treturn rejectedBase && rejectedOwn && sub.extra == 9 && sub.requiredName == \"hello\" && sub.tag == \"t\" ? 42 : 2;",
 			"}"
@@ -682,7 +682,7 @@ class DemandDynamicHelpersMain {
 			"\tpublic function cloneTyped():Array<T> return [for (v in values) v];",
 			"}",
 			"function fails(action:() -> Void, fragment:String):Bool {",
-			"\ttry action() catch (err:Dynamic) return '$err'.indexOf(fragment) >= 0;",
+			"\ttry action() catch (err:Dynamic) return '$err'.contains(fragment);",
 			"\treturn false;",
 			"}",
 			"function main():Int {",
@@ -882,7 +882,7 @@ class DemandDynamicHelpersMain {
 			"\tvar d2Void:(Dynamic, Dynamic) -> Dynamic = cast (f2Void:Dynamic);",
 			"\tif (d2Void(20, 7) != null || side2 != 13) return 11;",
 			"\t// Arity 3: mixed args, primitive & void returns.",
-			"\tvar f3:(Int, Bool, String) -> Int = (n, flag, s) -> (flag ? n : -n) + s.length;",
+			"\tvar f3:(Int, Bool, String) -> Int = (n, flag, s) -> (flag ? n : -n) + s.byteLength();",
 			"\tvar d3:(Dynamic, Dynamic, Dynamic) -> Dynamic = cast (f3:Dynamic);",
 			"\tif ((cast d3(10, true, \"abc\"):Int) != 13 || (cast d3(10, false, \"hi\"):Int) != -8) return 12;",
 			"\tvar side3 = 0;",
@@ -1303,9 +1303,9 @@ class DemandDynamicHelpersMain {
 				lines.push('\tif (!reflEq(n1_$i, n2_$i) || reflEq(n1_$i, N${i}_Box(${i + 1}))) return ${500 + i};');
 			}
 			lines.push("\tif (dynEq(U0_A, U1_A) || dynEq(P0_None, P1_None) || dynEq(N0_Box(0), N1_Box(0))) return 7;");
-			lines.push('\tif (castErr(view, U0_A).indexOf("Can\'t cast UnitE0 to TargetCls") < 0) return 8;');
-			lines.push('\tif (castErr(view, P${count - 1}_Some(1, "z")).indexOf("Can\'t cast PayE${count - 1} to TargetCls") < 0) return 9;');
-			lines.push('\tif (castErr(view, new Cls${count - 1}(1)).indexOf("Can\'t cast Cls${count - 1} to TargetCls") < 0) return 6;');
+			lines.push('\tif (!castErr(view, U0_A).contains("Can\'t cast UnitE0 to TargetCls")) return 8;');
+			lines.push('\tif (!castErr(view, P${count - 1}_Some(1, "z")).contains("Can\'t cast PayE${count - 1} to TargetCls")) return 9;');
+			lines.push('\tif (!castErr(view, new Cls${count - 1}(1)).contains("Can\'t cast Cls${count - 1} to TargetCls")) return 6;');
 			lines.push("\treturn 42;");
 			lines.push("}");
 			var compiler = new Compiler("stdlib");
@@ -1408,7 +1408,7 @@ class DemandDynamicHelpersMain {
 			"function eq(a:Dynamic, b:Dynamic):Bool return a == b;",
 			"function req(a:Dynamic, b:Dynamic):Bool return Type.enumEq(a, b);",
 			"function throwsMsg(fn:() -> Void, expected:String):Bool {",
-			"\ttry { fn(); return false; } catch (err:Dynamic) { return '$err'.indexOf(expected) >= 0; }",
+			"\ttry { fn(); return false; } catch (err:Dynamic) { return '$err'.contains(expected); }",
 			"}",
 			"function staticFn1(x:Int):Int return x + 1;",
 			"function staticFn2(x:Int):Int return x + 2;",

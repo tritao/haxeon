@@ -17,7 +17,7 @@ class AddedStaticCallerMain {
 			+ "}\n"
 			+ "function main():Int {\n"
 			+ "  var panel = new Panel();\n"
-			+ "  return panel.menu().length + panel.header().length;\n"
+			+ "  return panel.menu().byteLength() + panel.header().byteLength();\n"
 			+ "}\n";
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = true;

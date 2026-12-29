@@ -203,7 +203,7 @@ class NullSafetySettingMain {
 			+ "\tpublic static function get():Int {\n"
 			+ "\t\tvar unused = 1;\n"
 			+ "\t\tvar text:String = maybe();\n"
-			+ "\t\treturn text.length;\n"
+			+ "\t\treturn text.byteLength();\n"
 			+ "\t}\n"
 			+ "\tstatic function maybe():Null<String>\n"
 			+ "\t\treturn null;\n"
