@@ -15,6 +15,7 @@ import compiler.ir.IrProgramIndex;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.inspect.IrAllocationReport;
+import compiler.ir.inspect.IrInstrumentation;
 import compiler.ir.passes.arrays.IrValueArrayPlaceMethods;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.scalars.IrScalarValuePlaces;
@@ -458,6 +459,9 @@ class IrNoGcAudit extends IrFunctionPass {
 		if (!StringTools.startsWith(name, "__"))
 			return false;
 		if (NoGcIslands.isRuntimeOperation(name) || isValueArrayAccess(name))
+			return false;
+		// The profiler's probes (`--profile=instrument`) record in the VM's own C memory, never on the collector's heap.
+		if (IrInstrumentation.isProbe(name))
 			return false;
 		var symbols = nativeSymbols;
 		if (symbols == null)
