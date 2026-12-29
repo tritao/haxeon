@@ -1,5 +1,4 @@
 version = 1
-compat = ["haxe"]
 sourceRoots = ["src"]
 target = "host"
 outputDir = "build"

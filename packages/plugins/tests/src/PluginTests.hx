@@ -1,8 +1,8 @@
 import haxeon.plugins.PluginBridge;
 import haxeon.plugins.SourcePlugin;
+import std.fs.Files;
+import std.fs.Path;
 import std.test.Expect;
-import sys.FileSystem;
-import sys.io.File;
 
 @:test function bridgeRoundTripWithUnicode():Void {
 	PluginBridge.install((op, token, a, b, c) -> 'op=$op:$token:$a:$b:$c');
@@ -12,10 +12,9 @@ import sys.io.File;
 }
 
 @:test function sourcePluginCompileHotPatchAndStatefulReload():Void {
-	var dir = haxe.io.Path.join([Sys.getCwd(), "packages/plugins/tests/build/tmp-plugin"]);
-	if (!FileSystem.exists(dir))
-		FileSystem.createDirectory(dir);
-	var sourcePath = haxe.io.Path.join([dir, "SamplePlugin.hx"]);
+	var dir = Files.workingDirectory().join("packages/plugins/tests/build/tmp-plugin");
+	_ = Files.createDirectory(dir);
+	var sourcePath = dir.join("SamplePlugin.hx");
 	var v1 = [
 		'import HaxeonPluginHost;',
 		'class State {',
@@ -28,13 +27,16 @@ import sys.io.File;
 		'function hostEcho():Int { return HaxeonPluginHost.hostCall(1, "t", "hi-é😀", "", "") == "echo:hi-é😀" ? 1 : 0; }',
 		'function main():Void {}',
 	].join("\n");
-	File.saveContent(sourcePath, v1);
+	switch Files.writeText(sourcePath, v1) {
+		case Ok(_):
+		case Err(e): Expect.fail('writeText failed: ${e.describe()}');
+	}
 
 	PluginBridge.install((op, _, a, _, _) -> op == 1 ? 'echo:$a' : "");
 	defer PluginBridge.close();
 	var plugin = SourcePlugin({
 		entry: "SamplePlugin",
-		sources: [sourcePath],
+		sources: [sourcePath.toString()],
 		ffiInterfaces: [{name: "HaxeonPluginHost.hxi", content: PluginBridge.NATIVE_INTERFACE}]
 	});
 	defer plugin.dispose();
@@ -42,20 +44,27 @@ import sys.io.File;
 	Expect.equal(plugin.callInt("bump"), 1);
 	Expect.equal(plugin.callInt("bump"), 2);
 
-	// Compatible function-body edit -> live patch preserves in-memory State.count (2 -> 12).
-	var v2 = StringTools.replace(v1, "State.count += 1", "State.count += 10");
-	File.saveContent(sourcePath, v2);
-	switch plugin.refresh() {
-		case Ok(Patched(_)):
-		case Ok(other): Expect.fail('expected Patched, got $other');
-		case Err(err): Expect.fail('patch failed: $err');
+	// Compatible function-body edit -> two-phase prepareRefresh + applyPrepared patches in place (2 -> 12).
+	var v2 = v1.replace("State.count += 1", "State.count += 10");
+	_ = Files.writeText(sourcePath, v2);
+	switch plugin.prepareRefresh() {
+		case Ok(prepared) if (prepared != null):
+			switch plugin.applyPrepared(prepared) {
+				case Ok(Patched(_)):
+				case Ok(other): Expect.fail('expected Patched, got $other');
+				case Err(err): Expect.fail('applyPrepared failed: $err');
+			}
+		case Ok(_):
+			Expect.fail("expected PreparedRefresh for changed source");
+		case Err(err):
+			Expect.fail('prepareRefresh failed: $err');
 	}
 	Expect.equal(plugin.callInt("bump"), 12);
 
 	// Structural edit (new static field) -> full reload restores State.count (12 -> 22).
-	var v3 = StringTools.replace(v2, "public static var count:Int = 0;",
+	var v3 = v2.replace("public static var count:Int = 0;",
 		"public static var count:Int = 0;\n  public static var extra:Int = 99;");
-	File.saveContent(sourcePath, v3);
+	_ = Files.writeText(sourcePath, v3);
 	switch plugin.refresh() {
 		case Ok(Reloaded(_, restored)):
 			Expect.equal(restored, true);

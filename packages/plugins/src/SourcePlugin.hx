@@ -7,13 +7,14 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import haxe.Exception;
 import project.Sdk;
 import std.Disposable;
+import std.Exception;
 import std.code.LoadedModule;
 import std.code.Patch;
-import sys.FileSystem;
-import sys.io.File;
+import std.fs.Files;
+import std.fs.Path;
+import std.process.Environment;
 
 /** One virtual source file supplied by the host to a compiled `SourcePlugin`. */
 typedef VirtualSource = {
@@ -54,7 +55,7 @@ typedef SourcePluginOptions = {
 	final ?livePatching:Bool;
 }
 
-/** Outcome of `SourcePlugin.refresh()`. */
+/** Outcome of `SourcePlugin.refresh()` or `SourcePlugin.applyPrepared()`. */
 enum RefreshOutcome {
 	/** No source content changed since the last build. */
 	Unchanged;
@@ -64,6 +65,32 @@ enum RefreshOutcome {
 
 	/** Structural changes required reloading the module; `stateRestored` reports whether `restoreState` ran. */
 	Reloaded(revision:Int, stateRestored:Bool);
+}
+
+/**
+	A compiled build produced by `SourcePlugin.prepareRefresh()` (which may run on a background thread) and ready to be
+	published with `applyPrepared()` or discarded with `rejectPrepared()` on the host thread.
+ **/
+class PreparedRefresh {
+	/** Compiler revision number for this build. */
+	public final revision:Int;
+
+	/** Whether the compiler detected that the compiled artifact is unchanged from the published revision. */
+	public final unchanged:Bool;
+
+	/** Whether publishing this build requires reloading the module instead of applying a live patch. */
+	public final requiresReload:Bool;
+
+	@:allow(haxeon.plugins.SourcePlugin)
+	final build:CompileResult;
+
+	@:allow(haxeon.plugins.SourcePlugin)
+	function new(build:CompileResult) {
+		this.build = build;
+		this.revision = build.revision;
+		this.unchanged = build.unchanged;
+		this.requiresReload = build.requiresReload;
+	}
 }
 
 /**
@@ -106,7 +133,7 @@ class SourcePlugin implements Disposable {
 				compiler.update(virtual.path, virtual.content);
 		}
 		for (source in this.sources) {
-			var content = File.getContent(source);
+			var content = readSourceFile(source);
 			contents.push(content);
 			compiler.update(modulePath(source), content);
 		}
@@ -121,21 +148,60 @@ class SourcePlugin implements Disposable {
 		compiler.acknowledgePublication(build.revision);
 	}
 
-	/** Re-reads source files, recompiles if changed, and either live-patches or reloads the loaded module. */
-	public function refresh(?beforeSwap:() -> Void, ?afterSwap:() -> Void):Result<RefreshOutcome, String> {
+	/**
+		Re-reads on-disk source files and compiles a `PreparedRefresh` if any source changed. Returns `Ok(null)` when
+		no source changed. Safe to invoke on a background worker thread provided callers serialize access per plugin.
+	 **/
+	public function prepareRefresh():Result<Null<PreparedRefresh>, String> {
 		if (disposed)
 			return Err("SourcePlugin has been disposed");
 		try {
-			if (!updateSources()) {
-				lastError = null;
-				return Ok(Unchanged);
-			}
-			var build = compileModule();
-			return publish(build, beforeSwap, afterSwap);
+			if (!updateSources())
+				return Ok(null);
+			return Ok(PreparedRefresh(compileModule()));
 		} catch (error:Exception) {
-			var message = error.message;
-			lastError = message;
-			return Err(message);
+			return Err(error.message);
+		}
+	}
+
+	/**
+		Publishes a `PreparedRefresh` returned by `prepareRefresh()` onto the live module (live-patching compatible edits
+		or performing a stateful reload with rollback). Invokes `beforeSwap` before replacing the module, `afterSwap`
+		after restoring state on the replacement, and `onRollback` (falling back to `afterSwap`) if activation fails.
+	 **/
+	public function applyPrepared(prepared:PreparedRefresh, ?beforeSwap:() -> Void, ?afterSwap:() -> Void,
+			?onRollback:() -> Void):Result<RefreshOutcome, String> {
+		if (disposed) {
+			rejectPrepared(prepared);
+			return Err("SourcePlugin has been disposed");
+		}
+		return publish(prepared.build, beforeSwap, afterSwap, onRollback);
+	}
+
+	/** Discards a `PreparedRefresh` without publishing it, returning the compiler's publication state to the live revision. */
+	public function rejectPrepared(prepared:PreparedRefresh):Void {
+		if (!prepared.unchanged)
+			compiler.rejectPublication(prepared.revision);
+	}
+
+	/** Records `message` as `lastError` (useful when a background `prepareRefresh()` failed outside `applyPrepared()`). */
+	public function recordError(message:Null<String>):Void {
+		lastError = message;
+	}
+
+	/** Re-reads source files, recompiles if changed, and either live-patches or reloads the loaded module. */
+	public function refresh(?beforeSwap:() -> Void, ?afterSwap:() -> Void,
+			?onRollback:() -> Void):Result<RefreshOutcome, String> {
+		switch prepareRefresh() {
+			case Ok(prepared):
+				if (prepared == null) {
+					lastError = null;
+					return Ok(Unchanged);
+				}
+				return applyPrepared(prepared, beforeSwap, afterSwap, onRollback);
+			case Err(message):
+				lastError = message;
+				return Err(message);
 		}
 	}
 
@@ -155,6 +221,10 @@ class SourcePlugin implements Disposable {
 	/** Calls exported `() -> Void` function `name`. */
 	public function callVoid(name:String):Void
 		requireModule().callVoid(functionId(name));
+
+	/** Calls exported `() -> Void` function by cached `id`. */
+	public function callVoidById(id:Int):Void
+		requireModule().callVoid(id);
 
 	/** Calls exported `() -> Int` function `name`. */
 	public function callInt(name:String):Int
@@ -183,22 +253,41 @@ class SourcePlugin implements Disposable {
 		var sdk = Sdk.current();
 		if (sdk != null)
 			return Sdk.stdlib(sdk);
-		var root = Sys.getEnv("HAXEON_ROOT");
+		var root = Environment.variable("HAXEON_ROOT");
 		if (root != null && !root.isEmpty()) {
-			var stdlib = haxe.io.Path.join([root, "stdlib"]);
-			if (FileSystem.exists(stdlib) && FileSystem.isDirectory(stdlib))
+			var rootPath:Path = root;
+			var stdlib = rootPath.join("stdlib").toString();
+			if (isDirectory(stdlib))
 				return stdlib;
 		}
-		var cwdStdlib = haxe.io.Path.join([Sys.getCwd(), "stdlib"]);
-		if (FileSystem.exists(cwdStdlib) && FileSystem.isDirectory(cwdStdlib))
+		var cwd = Files.workingDirectory();
+		var cwdStdlib = cwd.join("stdlib").toString();
+		if (isDirectory(cwdStdlib))
 			return cwdStdlib;
+		var subStdlib = cwd.join("haxeon").join("stdlib").toString();
+		if (isDirectory(subStdlib))
+			return subStdlib;
 		throw Exception("Unable to locate Haxeon standard library (set HAXEON_SDK or HAXEON_ROOT)");
+	}
+
+	static function isDirectory(path:String):Bool {
+		return switch Files.metadata(path) {
+			case Ok(meta): meta.isDirectory();
+			case Err(_): false;
+		};
+	}
+
+	static function readSourceFile(path:String):String {
+		return switch Files.readText(path) {
+			case Ok(text): text;
+			case Err(error): throw Exception('Failed to read plugin source "$path": ${error.describe()}');
+		};
 	}
 
 	function updateSources():Bool {
 		var changed = false;
 		for (index in 0...sources.length) {
-			var content = File.getContent(sources[index]);
+			var content = readSourceFile(sources[index]);
 			if (content != contents[index]) {
 				contents[index] = content;
 				compiler.update(modulePath(sources[index]), content);
@@ -218,8 +307,8 @@ class SourcePlugin implements Disposable {
 		}
 	}
 
-	function publish(build:CompileResult, ?beforeSwap:() -> Void,
-			?afterSwap:() -> Void):Result<RefreshOutcome, String> {
+	function publish(build:CompileResult, ?beforeSwap:() -> Void, ?afterSwap:() -> Void,
+			?onRollback:() -> Void):Result<RefreshOutcome, String> {
 		var settled = build.unchanged;
 		function acknowledge():Void {
 			if (settled)
@@ -245,13 +334,13 @@ class SourcePlugin implements Disposable {
 							lastError = null;
 							return Ok(Patched(revision));
 						case Err(_):
-							return reload(build, acknowledge, reject, beforeSwap, afterSwap);
+							return reload(build, acknowledge, reject, beforeSwap, afterSwap, onRollback);
 					}
 				}
-				return reload(build, acknowledge, reject, beforeSwap, afterSwap);
+				return reload(build, acknowledge, reject, beforeSwap, afterSwap, onRollback);
 			}
 			if (build.requiresReload)
-				return reload(build, acknowledge, reject, beforeSwap, afterSwap);
+				return reload(build, acknowledge, reject, beforeSwap, afterSwap, onRollback);
 			reject();
 			lastError = null;
 			return Ok(Unchanged);
@@ -263,8 +352,8 @@ class SourcePlugin implements Disposable {
 		}
 	}
 
-	function reload(build:CompileResult, acknowledge:() -> Void, reject:() -> Void,
-			?beforeSwap:() -> Void, ?afterSwap:() -> Void):Result<RefreshOutcome, String> {
+	function reload(build:CompileResult, acknowledge:() -> Void, reject:() -> Void, ?beforeSwap:() -> Void,
+			?afterSwap:() -> Void, ?onRollback:() -> Void):Result<RefreshOutcome, String> {
 		var artifact = BackendArtifacts.hashLink(build.artifact),
 			previous = requireModule(),
 			previousRevision = revision;
@@ -301,15 +390,17 @@ class SourcePlugin implements Disposable {
 			if (afterSwap != null)
 				afterSwap();
 		} catch (error:Exception) {
+			var message = error.message;
 			if (swapped) {
 				module = previous;
 				revision = previousRevision;
 				try replacement.dispose() catch (_:Exception) {
 					// Best-effort cleanup of failed replacement module during rollback.
 				}
-				if (afterSwap != null) {
-					try afterSwap() catch (_:Exception) {
-						// Best-effort post-rollback notification.
+				var rollbackHook = onRollback ?? afterSwap;
+				if (rollbackHook != null) {
+					try rollbackHook() catch (rollbackError:Exception) {
+						message = 'plugin reload failed ($message) and rollback failed (${rollbackError.message})';
 					}
 				}
 			} else {
@@ -318,7 +409,6 @@ class SourcePlugin implements Disposable {
 				}
 			}
 			reject();
-			var message = error.message;
 			lastError = message;
 			return Err(message);
 		}

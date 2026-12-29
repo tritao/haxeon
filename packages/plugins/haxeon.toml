@@ -1,5 +1,4 @@
 rootPackage = "haxeon.plugins"
-compat = ["haxe"]
 
 [package]
 name = "haxeon-plugins"
