@@ -1,6 +1,5 @@
 package std.fs;
 
-import std.text.TextCursor;
 import std.text.TextIndex;
 
 /**
@@ -183,19 +182,22 @@ abstract Path(String) {
 	static function driveRootEnd(path:String, windows:Bool):Null<TextIndex> {
 		if (!windows)
 			return null;
-		var cursor = TextCursor(path);
-		return isLetter(cursor.advance()) && cursor.skip(":".code) && cursor.skip("/".code) ? cursor.index() : null;
+		return startsWithDrive(path) && path.utf8Bytes().startsAt(2, "/") ? path.indexAfter(driveEnd(path)) : null;
 	}
 
-	static inline function isLetter(code:Int):Bool
-		return code >= "A".code && code <= "Z".code || code >= "a".code && code <= "z".code;
+	/** Whether `path` starts with a drive, a letter and `:`. Both are one byte, so this reads bytes and makes nothing. */
+	static function startsWithDrive(path:String):Bool {
+		var bytes = path.utf8Bytes();
+		if (bytes.length < 2)
+			return false;
+		var letter = bytes.get(0);
+		return (letter >= "A".code && letter <= "Z".code || letter >= "a".code && letter <= "z".code)
+			&& bytes.get(1) == ":".code;
+	}
 
 	/** The `C:` of a drive-relative path, one that does not go on to the drive's root; `""` for any other. */
 	static function drivePrefix(path:String, windows:Bool):String {
-		if (!windows)
-			return "";
-		var cursor = TextCursor(path);
-		if (!isLetter(cursor.advance()) || !cursor.skip(":".code) || cursor.skip("/".code))
+		if (!windows || !startsWithDrive(path) || path.utf8Bytes().startsAt(2, "/"))
 			return "";
 		return path.slice(path.startIndex(), driveEnd(path));
 	}

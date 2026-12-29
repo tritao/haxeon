@@ -70,6 +70,11 @@ function main():Int {
 		|| found.lastIndexOf("") != 6 || found.lastIndexOf("x") != -1 || !found.startsAt(3, "abc")
 		|| found.startsAt(4, "abc") || found.startsAt(-1, "a") || !found.startsAt(6, ""))
 		return 18;
+	// Drive roots, under Windows rules whatever the host.
+	if (!Path.ofSystem("C:/a", true).isAbsolute(true) || Path.ofSystem("C:a", true).isAbsolute(true)
+		|| Path.ofSystem("é:/a", true).isAbsolute(true) || Path.ofSystem("C", true).isAbsolute(true)
+		|| Path.ofSystem("c:./a", true).toString() != "c:a" || Path.ofSystem("C:\\", true).toString() != "C:/")
+		return 19;
 	return 42;
 }
 
