@@ -999,6 +999,7 @@ class LanguageServiceMain {
 		inferredDeclarationTypes();
 		wireAndRpcDeclarations();
 		retypedCallerKeepsInferredReturns();
+		nameResolutionSurvivesBodyIndexing();
 		deferredImportedBodies();
 		reusedDeclarations();
 		Sys.println("PASS: compiler-backed language service snapshot works");
@@ -1119,6 +1120,48 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 	}
 
 	/** A body-only retype of the open file keeps the types another file's unannotated functions return. */
+	/**
+	 * A query that indexes a module's bodies keeps the workspace's name resolution, which reads none of what that adds: a type of
+	 * another module still resolves, and it follows the declarations when a module changes or leaves.
+	 */
+	static function nameResolutionSurvivesBodyIndexing():Void {
+		var shape = "class Shape { public function new() {} public function area():Int return 1; } ",
+			main =
+				"import Shape; class Main { static function measure(shape:Shape):Int { var size = shape.area(); return size; } "
+				+ "static function main():Void { measure(new Shape()); } }",
+			service = new LanguageService("stdlib", null, true),
+			text = main;
+		service.update("Shape.hx", shape);
+		service.update("Main.hx", text);
+		function declaredIn():Null<String> {
+			service.analyze("Main");
+			// The tokens index the bodies the analysis left out.
+			if (service.semanticTokens("Main.hx").length == 0)
+				throw "a module has no semantic tokens";
+			var found = service.definition("Main.hx", text.indexOf("shape:Shape") + "shape:".length);
+			return found == null ? null : found.span.file.path;
+		}
+		for (edit in 0...3) {
+			text = StringTools.replace(main, "return size;", 'return size + $edit;');
+			service.update("Main.hx", text);
+			var found = declaredIn();
+			if (found != "Shape.hx")
+				throw 'after body edit $edit an imported type is declared in $found';
+		}
+		service.update("Shape.hx", "// Moved down.\n" + shape);
+		var moved = declaredIn();
+		if (moved != "Shape.hx")
+			throw 'after its module moved it an imported type is declared in $moved';
+		service.remove("Shape.hx");
+		try
+			service.analyze("Main")
+		catch (_:CompileError) {}
+		service.semanticTokens("Main.hx");
+		var removed = service.definition("Main.hx", text.indexOf("shape:Shape") + "shape:".length);
+		if (removed != null && removed.span.file.path == "Shape.hx")
+			throw "a removed module still declares a type";
+	}
+
 	static function retypedCallerKeepsInferredReturns():Void {
 		var lib = "class Lib { public static var count = 3; public var label = 'a'; public function new() {} "
 			+ "public static function make() return new Lib(); public function size() return 1; } ",

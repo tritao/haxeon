@@ -564,6 +564,7 @@ class LanguageService {
 				candidate.remove(path);
 		var removed = compiler.remove(path);
 		if (removed) {
+			compiler.semanticWorkspace.invalidateResolutionCache();
 			workspaceIndex.remove(name);
 			documentationIndex.remove(name);
 			structuralIndex.remove(name);
@@ -855,6 +856,8 @@ class LanguageService {
 					}
 			return result;
 		} catch (cancelled:compiler.core.CancellationError) {
+			// Name resolution may have been read from the models the rollback takes back.
+			compiler.semanticWorkspace.invalidateResolutionCache();
 			throw cancelled;
 		} catch (error:CompileError) {
 			// The entry's diagnostics are what its own failed analysis found: analysing it again at the same inputRevision
@@ -1318,15 +1321,13 @@ class LanguageService {
 			typeDeferredBodies(token);
 			state = compiler.modules.get(state.name) ?? state;
 		}
-		var indexed = false;
-		try {
-			indexed = position != null ? indexModuleBodiesAt(state, position, token) : indexModuleBodies(state, token);
-		} catch (error:haxe.Exception) {
-			compiler.semanticWorkspace.invalidateResolutionCache();
-			throw error;
-		}
-		if (indexed)
-			compiler.semanticWorkspace.invalidateResolutionCache();
+		// Indexing a body adds its locals and uses, none of which the workspace's name resolution reads
+		// (`SemanticWorkspace.ensureResolutionIndexes`): it stays as it is, where rebuilding it from every module's symbols cost each
+		// body edit of a large workspace more than its analysis did.
+		if (position != null)
+			indexModuleBodiesAt(state, position, token);
+		else
+			indexModuleBodies(state, token);
 		return state;
 	}
 
@@ -1462,10 +1463,12 @@ class LanguageService {
 					indexed = true;
 			}
 		} catch (error:haxe.Exception) {
-			compiler.semanticWorkspace.invalidateResolutionCache();
+			if (readsSession)
+				compiler.semanticWorkspace.invalidateResolutionCache();
 			throw error;
 		}
-		if (indexed)
+		// Over a session the models indexed are made on demand: a module without one until now had none of its symbols read.
+		if (indexed && readsSession)
 			compiler.semanticWorkspace.invalidateResolutionCache();
 		if (token != null)
 			token.check();
