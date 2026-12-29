@@ -44,7 +44,7 @@ class ClosureNarrowingMain {
 		];
 		for (description => body in forgotten) {
 			var error = analyse(body);
-			expect(error != null && error.indexOf("requires an object") >= 0,
+			expect(error != null && error.contains("requires an object"),
 				'The narrowing of a captured variable must be forgotten after a call to $description, got: $error');
 		}
 		Sys.println("PASS: calling a closure forgets only the captured variables it can assign");

@@ -16,7 +16,7 @@ class CliHelpMain {
 			var errors = process.stderr.readAll().toString();
 			var status = process.exitCode();
 			process.close();
-			if (status != 0 || output.indexOf("Usage:") < 0 || errors != "")
+			if (status != 0 || !output.contains("Usage:") || errors != "")
 				throw 'haxeon ${words.join(" ")} --help exited $status:\n$output$errors';
 			return output;
 		}
@@ -41,18 +41,18 @@ class CliHelpMain {
 
 		// Verify `haxeon lint --help` stays in sync with LintManifest rules, --fix support, and --no-server rules.
 		var lintHelp = help(["lint"]);
-		var fixStart = lintHelp.indexOf("  --fix ");
-		var allStart = lintHelp.indexOf("  --all ");
-		var onlyStart = lintHelp.indexOf("  --only ");
-		var excludeStart = lintHelp.indexOf("  --exclude ");
-		var noServerStart = lintHelp.indexOf("  --no-server ");
-		var manifestStart = lintHelp.indexOf("  --manifest ");
+		var fixStart = TextOffsets.first(lintHelp, "  --fix ");
+		var allStart = TextOffsets.first(lintHelp, "  --all ");
+		var onlyStart = TextOffsets.first(lintHelp, "  --only ");
+		var excludeStart = TextOffsets.first(lintHelp, "  --exclude ");
+		var noServerStart = TextOffsets.first(lintHelp, "  --no-server ");
+		var manifestStart = TextOffsets.first(lintHelp, "  --manifest ");
 		if (fixStart < 0 || allStart <= fixStart || onlyStart <= allStart || excludeStart <= onlyStart
 			|| noServerStart <= excludeStart || manifestStart <= noServerStart)
 			throw 'haxeon lint --help is missing expected option sections:\n$lintHelp';
-		var fixSection = lintHelp.substring(fixStart, allStart);
-		var onlySection = lintHelp.substring(onlyStart, excludeStart);
-		var noServerSection = lintHelp.substring(noServerStart, manifestStart);
+		var fixSection = TextOffsets.slice(lintHelp, fixStart, allStart);
+		var onlySection = TextOffsets.slice(lintHelp, onlyStart, excludeStart);
+		var noServerSection = TextOffsets.slice(lintHelp, noServerStart, manifestStart);
 		for (rule in LintManifest.FILE_RULES.concat(LintManifest.WORKSPACE_RULES))
 			if (!containsRuleToken(onlySection, rule))
 				throw 'haxeon lint --help (--only) is missing rule "$rule"';
@@ -70,14 +70,14 @@ class CliHelpMain {
 	}
 
 	static function containsRuleToken(text:String, rule:String):Bool {
-		var index = text.indexOf(rule);
-		while (index >= 0) {
-			var beforeOk = index == 0 || !isRuleChar(text.charCodeAt(index - 1));
-			var end = index + rule.length;
-			var afterOk = end >= text.length || !isRuleChar(text.charCodeAt(end));
+		var index = text.find(rule);
+		while (index != null) {
+			var beforeOk = index == text.startIndex() || !isRuleChar(text.codePointAt(text.indexBefore(index)));
+			var rest = text.slice(index).removePrefix(rule);
+			var afterOk = rest.isEmpty() || !isRuleChar(rest.codePointAt(rest.startIndex()));
 			if (beforeOk && afterOk)
 				return true;
-			index = text.indexOf(rule, index + 1);
+			index = text.find(rule, text.indexAfter(index));
 		}
 		return false;
 	}

@@ -27,7 +27,7 @@ class GeneratedEqualityProvenanceMain {
 			"struct Value implements Equatable { public var value:Int; public function new(value:Int) this.value=value; }",
 			"struct Value implements Equatable { public var value:Int; public var text:Null<String>; public var height:Null<Float>; public function new(value:Int) {this.value=value;text=null;height=null;} }"
 		]) {
-			var value = valueType.indexOf("enum") == 0 ? "Value.Item(1)" : "new Value(1)";
+			var value = valueType.startsWith("enum") ? "Value.Item(1)" : "new Value(1)";
 			var sources = [
 				"Value.hx" => valueType,
 				"A.hx" => "function same(a:Value,b:Value):Bool return a==b;",

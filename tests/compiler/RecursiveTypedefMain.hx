@@ -127,7 +127,7 @@ class Marker {}
 			== CompilerType.TInt, "the type argument is substituted");
 
 		// Everything that walks a structure must finish.
-		expect(SemanticSignature.type(CompilerType.TArray(tree)).indexOf("Array<") == 0,
+		expect(SemanticSignature.type(CompilerType.TArray(tree)).startsWith("Array<"),
 			"spelling a type that contains a recursive one finishes");
 		expect(!NativeLayout.containsNativeLayoutType(tree), "a recursive type holds no native layout");
 

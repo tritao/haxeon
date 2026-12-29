@@ -134,14 +134,14 @@ class TypeInfoTableMain {
 	static function checkTable():Void {
 		var tables = [
 			for (text in bound("hl", true).compile("Main").artifact.hashLink().module.strings)
-				if (text.indexOf("class:BuildingInput<>|") >= 0) text
+				if (text.contains("class:BuildingInput<>|")) text
 		];
 		if (tables.length != 1)
 			throw '${tables.length} tables describe the document';
 		var table = tables[0], rows = table.split("\n"), seen:Map<String, Bool> = [];
-		Sys.println('SIZE table: ${table.length} characters, ${rows.length} rows');
-		if (table.length > MAX_TABLE)
-			throw 'the table has ${table.length} characters';
+		Sys.println('SIZE table: ${table.byteLength()} characters, ${rows.length} rows');
+		if (table.byteLength() > MAX_TABLE)
+			throw 'the table has ${table.byteLength()} characters';
 		for (row in rows) {
 			if (seen.exists(row))
 				throw 'the table repeats "$row"';

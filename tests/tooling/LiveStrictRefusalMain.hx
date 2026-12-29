@@ -110,12 +110,12 @@ class LiveStrictRefusalMain {
 			'the build after the refusal must patch the running revision 1, not ${summary.baseRevision}');
 		expect(log.split("LIVE PATCH REFUSED").length == 3,
 			"the host must refuse the edit that cannot patch and the new session's build, and nothing else");
-		expect(log.indexOf("the compiler no longer has the history of the running module") >= 0,
+		expect(log.contains("the compiler no longer has the history of the running module"),
 			"the host must say why it refuses the new session's build");
 		expect(!FileSystem.exists(output + ".live.refused"),
 			"a build the compiler cannot fix must not leave a refusal record");
-		expect(log.indexOf("patched live module to revision 3") >= 0, "the host must patch the edit after the refusal");
-		expect(log.indexOf("reloading") < 0, "strict mode must not reload the module");
+		expect(log.contains("patched live module to revision 3"), "the host must patch the edit after the refusal");
+		expect(!log.contains("reloading"), "strict mode must not reload the module");
 		expect(status == 0, 'the host must exit cleanly after applying the edit; it exited with $status');
 		for (path in FileSystem.readDirectory(root))
 			FileSystem.deleteFile(root + "/" + path);

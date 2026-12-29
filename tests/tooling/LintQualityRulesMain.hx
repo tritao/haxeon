@@ -49,7 +49,7 @@ class LintQualityRulesMain {
 		try {
 			LintCommand.run(["--fix", "--only", rule, filePath]);
 		} catch (e:InternalError) {
-			threw = e.message.indexOf("has no fix") >= 0;
+			threw = e.message.contains("has no fix");
 		}
 		if (!threw)
 			throw new Exception('expected --fix --only $rule to throw InternalError');
@@ -64,10 +64,10 @@ class LintQualityRulesMain {
 			throw new Exception('--fix --only $rule returned non-zero on $name');
 		var after = File.getContent(path);
 		for (expected in mustContain)
-			if (after.indexOf(expected) < 0)
+			if (!after.contains(expected))
 				throw new Exception('rule "$rule" fix output missing "$expected":\n$after');
 		for (forbidden in mustNotContain)
-			if (after.indexOf(forbidden) >= 0)
+			if (after.contains(forbidden))
 				throw new Exception('rule "$rule" fix output still contains "$forbidden":\n$after');
 		// Fix must be idempotent (0 findings on second check).
 		if (LintCommand.run(["--only", rule, path]) != 0)
@@ -166,7 +166,7 @@ class LintQualityRulesMain {
 		if (LintCommand.run(["--fix", "--only", "single-declarator-per-var,prefer-final", combined]) != 0)
 			throw new Exception("expected combined single-declarator-per-var + prefer-final --fix to succeed");
 		var combinedOut = File.getContent(combined);
-		if (combinedOut.indexOf("final kept = 1;") < 0 || combinedOut.indexOf("var changed = 2;") < 0)
+		if (!combinedOut.contains("final kept = 1;") || !combinedOut.contains("var changed = 2;"))
 			throw new Exception('expected kept -> final and changed -> var, got:\n$combinedOut');
 
 		assertFix("modern-function-type", dir, "FnTypes.hx", [
@@ -518,7 +518,7 @@ class LintQualityRulesMain {
 		], []);
 		// Ensure `final v = ...` was NOT swallowed into the `if (a)` block wrapping `try cleanup() catch`.
 		var edgeAfter = File.getContent(Path.join([dir, "BracesEdge.hx"]));
-		if (edgeAfter.indexOf("try cleanup() catch (_:haxe.Exception) {}\n\t}\n\tfinal v") < 0)
+		if (!edgeAfter.contains("try cleanup() catch (_:haxe.Exception) {}\n\t}\n\tfinal v"))
 			throw new Exception('consistent-control-braces swallowed statement after try/catch:\n$edgeAfter');
 	}
 
@@ -621,9 +621,9 @@ class LintQualityRulesMain {
 		if (LintCommand.run(["--fix", "--only", "no-wildcard-import", wildUser]) != 0)
 			throw new Exception("expected no-wildcard-import --fix to succeed");
 		var wildOut = File.getContent(wildUser);
-		if (wildOut.indexOf("import demo.geo.Vec;") < 0 || wildOut.indexOf("import demo.geo.Mat.Extra;") < 0
-			|| wildOut.indexOf("import demo.geo.Guarded;") < 0
-			|| wildOut.indexOf("demo.geo.*") >= 0 || wildOut.indexOf("Unused") >= 0)
+		if (!wildOut.contains("import demo.geo.Vec;") || !wildOut.contains("import demo.geo.Mat.Extra;")
+			|| !wildOut.contains("import demo.geo.Guarded;")
+			|| wildOut.contains("demo.geo.*") || wildOut.contains("Unused"))
 			throw new Exception('expected explicit wildcard expansion, got:\n$wildOut');
 		if (LintCommand.run(["--only", "no-wildcard-import", wildUser]) != 0)
 			throw new Exception("expected no-wildcard-import clean after --fix");
@@ -658,7 +658,7 @@ class LintQualityRulesMain {
 		if (LintCommand.run(["--fix", "--only", "redundant-boolean", rbPath]) != 0)
 			throw new Exception("expected enhanced redundant-boolean --fix to succeed");
 		var rbOut = File.getContent(rbPath);
-		if (rbOut.indexOf("return a;") < 0 || rbOut.indexOf("return !a;") < 0)
+		if (!rbOut.contains("return a;") || !rbOut.contains("return !a;"))
 			throw new Exception('expected enhanced redundant-boolean rewrite, got:\n$rbOut');
 		// Guard: `redundant-boolean` must NOT collapse unbraced loop/branch `if (c) return bool; return !bool;`.
 		var rbSafePath = Path.join([dir, "RedBoolSafe.hx"]);

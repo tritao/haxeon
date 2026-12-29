@@ -24,7 +24,7 @@ class DynamicStringMain {
 			path = "out/dynamic-string-missing.hl";
 		File.saveBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
 		var missing = run(path);
-		if (missing.status == 0 || missing.output.indexOf("Null access") < 0)
+		if (missing.status == 0 || !missing.output.contains("Null access"))
 			throw 'Missing method must raise a normal null-access error: ${missing.status}: ${missing.output}';
 		Sys.println("PASS: dynamic String methods and null-call errors, clean and incremental");
 	}

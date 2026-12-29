@@ -43,7 +43,7 @@ class LiveKeptCheckMain {
 				null, true)
 		catch (error:Dynamic)
 			message = Std.string(error);
-		if (message == null || message.indexOf('kept function $name') < 0 || message.indexOf("opcode") < 0)
+		if (message == null || !message.contains('kept function $name') || !message.contains("opcode"))
 			throw 'a wrong kept opcode must be reported by name, got: $message';
 		Sys.println("PASS: a wrong kept function is reported by name");
 	}

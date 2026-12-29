@@ -36,14 +36,14 @@ class ArtifactBuildMain {
 			compile(session, extra, name + "-first");
 			File.saveContent(main, intermediateSource);
 			var changed = compile(session, extra, name + "-changed");
-			expect(changed.functions.indexOf("\tMain.extra\n") >= 0,
+			expect(changed.functions.contains("\tMain.extra\n"),
 				"the intermediate revision must build the added function");
 			File.saveContent(main, finalSource);
 			return compile(session, extra, name + "-reverted");
 		}
 
 		var cold = compile(new CompilerSession(), [], "cold");
-		expect(cold.functions.indexOf("\tMain.extra\n") < 0, "the final source has no extra method");
+		expect(!cold.functions.contains("\tMain.extra\n"), "the final source has no extra method");
 
 		// Artifact mode (the default): the history leaves no trace.
 		var artifact = history([], "artifact");
@@ -59,7 +59,7 @@ class ArtifactBuildMain {
 		// Live mode keeps its append-only history: that is what patches address the running module by.
 		File.saveContent(main, finalSource);
 		var live = history(["--live"], "live");
-		expect(live.functions.indexOf("\tMain.extra\n") >= 0, "a live session keeps the slot of a removed function");
+		expect(live.functions.contains("\tMain.extra\n"), "a live session keeps the slot of a removed function");
 		expect(live.bytes.compare(cold.bytes) != 0, "a live session's module carries its history");
 
 		for (path in FileSystem.readDirectory(root))

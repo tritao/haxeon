@@ -226,10 +226,19 @@ class TestRunner {
 		var unused = "\nfunction __warmEditUnused():Int return 1;\n";
 		// The third edit lands inside the file, after the last top-level closing brace before the middle of the file, so the declarations
 		// before it keep their ranges and the ones after it move: both kinds of function must come out as a fresh build has them.
-		var kept = "@:keep function __warmEditKept():Int return 424242;\n",
-			cut = original.lastIndexOf("\n}\n", Std.int(original.length / 2));
-		var inside = cut < 0 ? original + unused + kept : original.substr(0,
-			cut + 3) + unused + kept + original.substr(cut + 3);
+		var kept = "@:keep function __warmEditKept():Int return 424242;\n";
+		var half = original.byteLength() >> 1,
+			cut:Null<std.text.TextIndex> = null,
+			brace = original.find("\n}\n");
+		while (brace != null && original.slice(original.startIndex(), brace).byteLength() <= half) {
+			cut = brace;
+			brace = original.find("\n}\n", original.indexAfter(brace));
+		}
+		var inside = original + unused + kept;
+		if (cut != null) {
+			var after = original.indexAfter(original.indexAfter(original.indexAfter(cut)));
+			inside = original.slice(original.startIndex(), after) + unused + kept + original.slice(after);
+		}
 		var edits = [original + unused, original + unused + kept, inside],
 			labels = ["a function nothing reaches, appended", "a kept function, appended", "functions inside the file"];
 		function build(worker:CompileWorker, text:String, into:String, session:String,
@@ -326,7 +335,7 @@ class TestRunner {
 				output: compilation.output
 					+ 'FAIL: ${runName(run)} is marked as a known failure ($note) but its warm rebuild now equals a fresh build: remove the marker\n'
 			};
-		if (compilation.output.indexOf("differs from a fresh build") < 0)
+		if (!compilation.output.contains("differs from a fresh build"))
 			return {
 				passed: false,
 				output: compilation.output
@@ -341,7 +350,7 @@ class TestRunner {
 
 	/** Programs must not name the shared tree: relative paths resolve in the run's own directory, absolute ones would escape it. */
 	function sharedTreeReference(source:String):Bool
-		return File.getContent(source).indexOf(root) >= 0;
+		return File.getContent(source).contains(root);
 
 	static function runName(run:ProgramRun):String
 		return run.test.name

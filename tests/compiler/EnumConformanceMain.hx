@@ -46,7 +46,7 @@ class EnumConformanceMain {
 			Frontend.compile(source);
 			throw 'expected error containing "$expected"';
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(expected) < 0) throw error;
+			if (!error.diagnostic.message.contains(expected)) throw error;
 		}
 	}
 }

@@ -52,7 +52,7 @@ class DirectCallPatchMain {
 			"Main.callFact" => 24 * v,
 			"Main.callClosure" => 10 + v,
 			"Main.callBox" => 3 + v,
-			"Main.callCatch" => ("boom" + v).length * 100 + v
+			"Main.callCatch" => ("boom" + v).byteLength() * 100 + v
 		];
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = true;

@@ -2120,7 +2120,7 @@ class ValueArrayAccessMain {
 		IrVerifier.verify(program);
 
 		var directory = Sys.getEnv("TMPDIR");
-		if (directory == null || directory.length == 0)
+		if (directory == null || directory.isEmpty())
 			directory = ".";
 		var path = directory
 			+ "/haxeon-value-array-access-"
@@ -2908,14 +2908,14 @@ class ValueArrayAccessMain {
 			for (entry in ["uninitialized", "missing_optional"]) {
 				program.entryPoint = entry;
 				var failure = run(program, path);
-				if (failure.status == 0 || failure.error.indexOf("Null access") < 0)
+				if (failure.status == 0 || !failure.error.contains("Null access"))
 					throw 'Value array check $entry returned ${failure.status}: ${failure.error}';
 			}
 			for (entry in ["element_uninitialized", "element_out_of_bounds"]) {
 				program.entryPoint = entry;
 				var failure = run(program, path),
 					expected = entry == "element_uninitialized" ? "Null access" : "Array index out of bounds";
-				if (failure.status == 0 || failure.error.indexOf(expected) < 0)
+				if (failure.status == 0 || !failure.error.contains(expected))
 					throw 'Value array read $entry returned ${failure.status}: ${failure.error}';
 			}
 		} catch (error:Dynamic) {

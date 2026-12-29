@@ -30,7 +30,7 @@ class LintExcludeFilesByRuleMain {
 		checkFix(Path.join([base, "fix"]));
 		checkTypedFileRules(Path.join([base, "typed-files"]));
 		checkTypedWorkspace(Path.join([base, "typed-workspace"]));
-		if ((CliHelp.command("lint") ?? "").indexOf("[lint.excludeFilesByRule]") < 0)
+		if (!(CliHelp.command("lint") ?? "").contains("[lint.excludeFilesByRule]"))
 			throw "haxeon lint --help does not mention [lint.excludeFilesByRule]";
 		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: [lint.excludeFilesByRule] leaves files out of single lint rules");
@@ -101,7 +101,7 @@ class LintExcludeFilesByRuleMain {
 				WorkspaceManifest.load(file(root))
 			catch (error:haxe.Exception)
 				message = error.message;
-			if (message.indexOf("[lint.excludeFilesByRule]") < 0 || message.indexOf(fragment) < 0)
+			if (!message.contains("[lint.excludeFilesByRule]") || !message.contains(fragment))
 				throw 'Expected an error on "$entry" naming $fragment, got "$message"';
 		}
 	}
@@ -202,7 +202,8 @@ class LintExcludeFilesByRuleMain {
 			if (report.failed)
 				throw 'The workspace does not type: ${report.lines.join("\n")}';
 			// Up to the extension, not the first colon: a Windows path has one after its drive.
-			return [for (line in report.lines) Path.withoutDirectory(line.substring(0, line.indexOf(".hx:") + 3))]
+			return [for (line in report.lines) Path.withoutDirectory(Needed.present(line.splitOnce(".hx:"),
+				line).before + ".hx")]
 				.join(",");
 		}
 		workspace(root, "");

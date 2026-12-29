@@ -86,7 +86,7 @@ class DefaultArgumentTypesMain {
 
 	static function hasMessage(diagnostics:Array<Diagnostic>, message:String):Bool {
 		for (diagnostic in diagnostics)
-			if (diagnostic.message.indexOf(message) >= 0)
+			if (diagnostic.message.contains(message))
 				return true;
 		return false;
 	}

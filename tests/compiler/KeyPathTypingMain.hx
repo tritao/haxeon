@@ -114,7 +114,7 @@ class KeyPathTypingMain {
 
 	static function expectError(prefix:String, path:String, message:String):Void {
 		try typePath(prefix, path) catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(message) < 0) throw error;
+			if (!error.diagnostic.message.contains(message)) throw error;
 			return;
 		}
 		throw '$path did not reject $message';

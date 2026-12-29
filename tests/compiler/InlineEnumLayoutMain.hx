@@ -144,7 +144,7 @@ class InlineEnumLayoutMain {
 			if (target != HashLink) {
 				var missingCanonical = new IrInlineEnumLayout(enums, physicalObjects, bits, target), error = "";
 				try missingCanonical.shape("FlatPointers") catch (caught:Dynamic) error = Std.string(caught);
-				if (error.indexOf(IrInlineEnumLayout.CANONICAL_ABI) < 0 || error.indexOf("NinePointers") < 0)
+				if (!error.contains(IrInlineEnumLayout.CANONICAL_ABI) || !error.contains("NinePointers"))
 					throw "target-specific Flat offsets must never determine enum eligibility";
 			}
 			var error = "";

@@ -58,7 +58,7 @@ class WarningsAsErrorsMain {
 		expect(!PackageManifest.parse("app/haxeon.toml", base + 'warningsAsErrors = false\n').warningsAsErrors,
 			"warningsAsErrors = false is parsed");
 		var error = failure(() -> PackageManifest.parse("app/haxeon.toml", base + 'warningsAsErrors = "yes"\n'));
-		expect(error.indexOf("warningsAsErrors") >= 0, 'non-boolean warningsAsErrors is rejected: $error');
+		expect(error.contains("warningsAsErrors"), 'non-boolean warningsAsErrors is rejected: $error');
 	}
 
 	static function testCompileOptions():Void {
@@ -85,7 +85,7 @@ class WarningsAsErrorsMain {
 			"programOptions defaults warningsAsErrors to false");
 		for (cmd in ["build", "run", "test", "check", "workspace"]) {
 			var help = CliHelp.command(cmd);
-			expect(help != null && help.indexOf("--warnings-as-errors") >= 0,
+			expect(help != null && help.contains("--warnings-as-errors"),
 				'help for "$cmd" documents --warnings-as-errors');
 		}
 	}
@@ -136,7 +136,7 @@ class WarningsAsErrorsMain {
 			var firstWarnings:Array<String> = [];
 			CompilerDriver.check(CompilerArguments.parse(checkArgs([])), null, warmSession, null,
 				text -> firstWarnings.push(text));
-			expect(firstWarnings.join("\n").indexOf("W1005") >= 0,
+			expect(firstWarnings.join("\n").contains("W1005"),
 				"W1005 without --warnings-as-errors passes and prints warning: " + firstWarnings.join("\n"));
 
 			var errorWarnings:Array<String> = [];
@@ -154,7 +154,7 @@ class WarningsAsErrorsMain {
 			var thirdWarnings:Array<String> = [];
 			CompilerDriver.check(CompilerArguments.parse(checkArgs([])), null, warmSession, null,
 				text -> thirdWarnings.push(text));
-			expect(thirdWarnings.join("\n").indexOf("W1005") >= 0,
+			expect(thirdWarnings.join("\n").contains("W1005"),
 				"warm session without --warnings-as-errors passes again");
 
 			var suppressedWarnings:Array<String> = [];
@@ -184,7 +184,7 @@ class WarningsAsErrorsMain {
 			var coldMessages:Array<String> = [];
 			CompilerDriver.compileOnce(CompilerArguments.parse(buildArgs([])), _ -> {}, new CompilerSession(),
 				text -> coldMessages.push(text));
-			expect(coldMessages.join("\n").indexOf("W1005") >= 0,
+			expect(coldMessages.join("\n").contains("W1005"),
 				"stored build first run warns W1005");
 
 			var storedFailure =

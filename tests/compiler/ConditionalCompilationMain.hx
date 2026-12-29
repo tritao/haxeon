@@ -11,8 +11,8 @@ class ConditionalCompilationMain {
 			"typedef Choice = #if (haxe >= version(\"4.2.0\") && (hl || sys)) Int #elseif fallback String #else Bool #end;\n"
 			+ "function main():Choice return #if disabled 0 #else 42 #end;",
 			processed = process(source, ["haxe" => "4.10.0", "hl" => "1"]);
-		if (processed.length != source.length || processed.indexOf("Int") < 0 || processed.indexOf("42") < 0
-			|| processed.indexOf("String") >= 0)
+		if (processed.byteLength() != source.byteLength() || !processed.contains("Int") || !processed.contains("42")
+			|| processed.contains("String"))
 			throw "inline conditional branches were not selected or offset-preserved";
 		new Parser(new Lexer(new SourceFile("Inline.hx", source), processed).tokenize()).parseProgram();
 		var macroSource =
@@ -24,7 +24,7 @@ class ConditionalCompilationMain {
 
 		var older = process("typedef Choice = #if (haxe >= version(\"4.10.0\")) Int #else String #end;",
 			["haxe" => "4.3.7"]);
-		if (older.indexOf("String") < 0 || older.indexOf("Int") >= 0)
+		if (!older.contains("String") || older.contains("Int"))
 			throw "dotted versions were not compared component by component";
 
 		var literal = "function css():String return '#utesttip { color: #fff; }'; // #error ignored\n/* #if ignored */";
@@ -34,7 +34,7 @@ class ConditionalCompilationMain {
 			"function label():String return 'café';\nfunction selected():String return #if disabled 'é' #else 'ok' #end;",
 			processedUtf8 = process(utf8, []);
 		if (haxe.io.Bytes.ofString(processedUtf8).length != haxe.io.Bytes.ofString(utf8).length
-			|| processedUtf8.indexOf("café") < 0)
+			|| !processedUtf8.contains("café"))
 			throw "conditional masking did not preserve UTF-8 byte offsets";
 
 		process("#if disabled\n#error inactive\n#end\nfunction main():Int return 42;", []);
@@ -49,7 +49,7 @@ class ConditionalCompilationMain {
 		if (ConditionalCompilation.stops(new SourceFile("Unknown.hx", "#unknown value"), []))
 			throw "a malformed directive was taken for an #error";
 		// A tool reading the text (the formatter) reads past an active #error.
-		if (ConditionalCompilation.process(guarded, ["wasm" => "1"], false).text.indexOf("return 42") < 0)
+		if (!ConditionalCompilation.process(guarded, ["wasm" => "1"], false).text.contains("return 42"))
 			throw "an #error stopped a read that skips them";
 		// A script's interpreter line, at the first byte only, as Haxe accepts it.
 		var script = new SourceFile("Script.hx", "#!/usr/bin/env haxeon\nfunction main():Int return 42;\n");

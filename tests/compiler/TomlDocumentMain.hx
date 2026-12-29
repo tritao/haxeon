@@ -172,7 +172,7 @@ function check():Int {
 			position = '${error.line}:${error.column}';
 			message = error.reason;
 		}
-		if (position != item[1] || message == null || message.indexOf(item[2]) < 0)
+		if (position != item[1] || message == null || !message.contains(item[2]))
 			return 100 + index;
 	}
 

@@ -26,9 +26,9 @@ class GenericReferenceSharingMain {
 		var program = Frontend.compile(source);
 		var made:Array<String> = [];
 		for (object in program.objects) {
-			var at = object.name.indexOf("$owner:");
-			if (at >= 0 && made.indexOf(object.name.substr(at)) < 0)
-				made.push(object.name.substr(at));
+			var at = object.name.find("$owner:");
+			if (at != null && !made.contains(object.name.slice(at)))
+				made.push(object.name.slice(at));
 		}
 		made.sort(Reflect.compare);
 		expect(made, "$owner:Slot", ["[layout]<Int>", "[shape]<abstract:runtime.SharedReference<>>"]);
@@ -121,7 +121,7 @@ class Main {
 			if (list.indexOf(name) < 0)
 				list.push(name);
 		for (fn in program.functions) {
-			if (fn.name.indexOf("std.collections.HashMap") < 0 || fn.name.indexOf("runtime.SharedReference") < 0)
+			if (!fn.name.contains("std.collections.HashMap") || !fn.name.contains("runtime.SharedReference"))
 				continue;
 			var body = fn.encodedBody();
 			for (row in body.rows()) {
@@ -153,7 +153,7 @@ class Main {
 
 	/** Fails unless the owner specializations of `owner` in `made` are exactly `expected`, by their policies and arguments. */
 	static function expect(made:Array<String>, owner:String, expected:Array<String>):Void {
-		var found = [for (name in made) if (StringTools.startsWith(name, owner + "[")) name.substr(owner.length)];
+		var found = [for (name in made) if (StringTools.startsWith(name, owner + "[")) name.removePrefix(owner)];
 		if (found.join(" ") != expected.join(" "))
 			throw '$owner: expected ${expected.join(" ")}, made ${found.join(" ")}';
 	}

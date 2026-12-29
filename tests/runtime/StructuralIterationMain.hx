@@ -9,9 +9,9 @@ import sys.io.File;
 class StructuralIterationMain {
 	static function main():Void {
 		var source = File.getContent("tests/programs/structural-iteration.hx");
-		var collectionStart = source.indexOf("class Collection"),
-			functionsStart = source.indexOf("function sum");
-		var counter = source.substring(0, collectionStart);
+		var collectionStart = Needed.present(source.find("class Collection"), "the Collection class"),
+			functionsStart = Needed.present(source.find("function sum"), "the functions");
+		var counter = source.slice(source.startIndex(), collectionStart);
 		// Lowering is per target, so each Wasm target has a session of its own, edited as the HashLink one is.
 		function session(target:Null<String>):Compiler {
 			var compiler = new Compiler("stdlib");
@@ -21,8 +21,8 @@ class StructuralIterationMain {
 				compiler.configure('structural-iteration-$target', "structural-iteration", ["wasm", 'target=$target']);
 			compiler.update("Lambda.hx", File.getContent("stdlib/compat/Lambda.hx"));
 			compiler.update("Counter.hx", counter);
-			compiler.update("Collection.hx", source.substring(collectionStart, functionsStart));
-			compiler.update("Main.hx", "import Counter; import Collection;\n" + source.substr(functionsStart));
+			compiler.update("Collection.hx", source.slice(collectionStart, functionsStart));
+			compiler.update("Main.hx", "import Counter; import Collection;\n" + source.slice(functionsStart));
 			return compiler;
 		}
 		var compiler = session(null);
@@ -36,7 +36,7 @@ class StructuralIterationMain {
 			var result = compiler.compile("Main");
 			var checked = 0;
 			for (fn in result.ir.functions)
-				if (fn.name.indexOf("concreteLoop") >= 0 || fn.name.indexOf("arrayHelper") >= 0) {
+				if (fn.name.contains("concreteLoop") || fn.name.contains("arrayHelper")) {
 					checked++;
 					for (row in fn.body.rows())
 						switch fn.body.opcode(row) {

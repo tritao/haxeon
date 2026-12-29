@@ -264,7 +264,7 @@ class BorrowedViewsMain {
 			"writeInt64(1)", "writeFloat(1)", "writeDouble(1)", "writeVarUInt(1)", "writeVarInt(1)", "writeUtf8(\"a\")",
 			"writeView(bytes.view())"
 		]) {
-			var end = 'is used after "buffer.${call.substr(0, call.indexOf("("))}()"';
+			var end = 'is used after "buffer.${Needed.present(call.splitOnce("("), call).before}()"';
 			reject('function buffered(buffer:BytesBuffer, bytes:Bytes):Int { var view = buffer.asView(); buffer.$call;'
 				+ ' return view.length; }', end);
 		}
@@ -381,7 +381,7 @@ class BorrowedViewsMain {
 		]) {
 			var type = made == "list<Int>(4)" ? "std.memory.ArenaList<Int>"
 				: made == "allocBytes(4)" ? "std.memory.Arena.ArenaSlice<UInt8>"
-				: made.indexOf("asView") >= 0 ? "std.bytes.BytesView" : "std.memory.Arena.ArenaSlice<Int>";
+				: made.contains("asView") ? "std.bytes.BytesView" : "std.memory.Arena.ArenaSlice<Int>";
 			reject('function ends():Int { var arena = new std.memory.Arena(), view = arena.$made; arena.reset();'
 				+ ' return view.length; }', 'is used after "arena.reset()"');
 			reject('function past():Int { var arena = new std.memory.Arena(); return [arena.$made].length; }',
@@ -417,8 +417,8 @@ class BorrowedViewsMain {
 			"bytes.view(1, 2).slice(0, 1)",
 			"std.text.StringView.ofUtf8(bytes.view())"
 		]) {
-			var type = made.indexOf("StringView") >= 0 ? "std.text.StringView" : made.charAt(0) == "S"
-				? "Span<Int>" : made.charAt(0) == "R"
+			var type = made.contains("StringView") ? "std.text.StringView" : made.startsWith("S")
+				? "Span<Int>" : made.startsWith("R")
 				? "ReadonlySpan<Int>" : "std.bytes.BytesView",
 				given = "all:Array<Int>, bytes:std.bytes.Bytes";
 			reject('class Keeps { var kept:$type; public function new() {} }', "stored in field");
@@ -481,7 +481,7 @@ class BorrowedViewsMain {
 			compiler.compile("Main")
 		catch (error:CompileError) {
 			var found = error.diagnostic;
-			if (found.code != "E1037" || found.message.indexOf(fragment) < 0 || found.span.file.path != "Main.hx")
+			if (found.code != "E1037" || !found.message.contains(fragment) || found.span.file.path != "Main.hx")
 				wrong.push('expected E1037 "$fragment" for $declarations, got ${found.format()}');
 			return;
 		}

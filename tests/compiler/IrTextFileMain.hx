@@ -53,7 +53,7 @@ class IrTextFileMain {
 		}
 		if (header < 0 || split < 0)
 			return "a test file needs a `test <pass>` line and an `expect` line";
-		var words = StringTools.trim(lines[header]).split(" ").filter(word -> word.length > 0);
+		var words = StringTools.trim(lines[header]).split(" ").filter(word -> !word.isEmpty());
 		var input = IrText.parse(lines.slice(header + 1, split).join("\n")),
 			expected = lines.slice(split + 1).join("\n");
 		var roundTrip = written(input.objects, input.functions, lines.slice(header + 1, split).join("\n"));
@@ -102,9 +102,9 @@ class IrTextFileMain {
 		var printed = IrText.printModule(objects, functions),
 			trimmed = [
 				for (line in text.split("\n"))
-					if (StringTools.trim(line).length > 0 && !StringTools.startsWith(StringTools.trim(line), ";")) line
+					if (!StringTools.trim(line).isEmpty() && !StringTools.startsWith(StringTools.trim(line), ";")) line
 			].join("\n");
-		var compact = [for (line in printed.split("\n")) if (line.length > 0) line].join("\n");
+		var compact = [for (line in printed.split("\n")) if (!line.isEmpty()) line].join("\n");
 		return compact == trimmed ? null : 'the input does not print as written:\n$compact';
 	}
 

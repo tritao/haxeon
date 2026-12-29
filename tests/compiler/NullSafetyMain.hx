@@ -280,7 +280,7 @@ class NullSafetyMain {
 			if (diagnostic.code != "E1005" || !StringTools.startsWith(diagnostic.message, "Null safety: "))
 				throw '$label: unexpected ${diagnostic.format()}';
 			var location = diagnostic.span.file.lineColumnAt(diagnostic.span.start);
-			found.push('${location.line}:${location.column} ${diagnostic.message.substr("Null safety: ".length)}');
+			found.push('${location.line}:${location.column} ${diagnostic.message.removePrefix("Null safety: ")}');
 		}
 		var missing = [for (item in expected) if (found.indexOf(item) < 0) item],
 			extra = [for (item in found) if (expected.indexOf(item) < 0) item];

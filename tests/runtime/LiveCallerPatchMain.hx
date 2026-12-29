@@ -119,7 +119,7 @@ class LiveCallerPatchMain {
 		var accepted = patch(after.ir), refused = patch(before.ir);
 		if (accepted != null)
 			throw 'a sound adapter was refused: $accepted';
-		if (refused == null || refused.indexOf("IR verification failed for Main.scale") < 0)
+		if (refused == null || !refused.contains("IR verification failed for Main.scale"))
 			throw 'an adapter that calls Main.scale with the wrong arguments was not refused: $refused';
 	}
 

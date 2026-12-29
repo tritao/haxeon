@@ -41,7 +41,7 @@ class NativeAnnotationsMain {
 			&& Type.enumEq(options.arguments[3].value, IntValue(-2)),
 			"string, Boolean, nullable, and negative integer annotation constants must remain typed");
 		var decoded = NativeTypeDescriptorCodec.decode(NativeTypeDescriptorCodec.encode([position]));
-		expect(NativeTypeDescriptorCodec.toJson(decoded).indexOf('"value": 0.25') >= 0,
+		expect(NativeTypeDescriptorCodec.toJson(decoded).contains('"value": 0.25'),
 			"typed annotation values must survive descriptor artifact serialization");
 		// Verify single-pass float marker replacement matches exact values and leaves literal marker-like strings untouched.
 		var floatStress = Frontend.typeFile(new SourceFile("FloatStress.hx",
@@ -53,15 +53,15 @@ class NativeAnnotationsMain {
 			requireDescriptor(floatStress.nativeTypeDescriptors, "First"),
 			requireDescriptor(floatStress.nativeTypeDescriptors, "Second")
 		]);
-		expect(floatJson.indexOf('"value": 0.25') >= 0
-			&& floatJson.indexOf('"value": 4294967295.0') >= 0
-			&& floatJson.indexOf('"value": -3.75') >= 0
-			&& floatJson.indexOf('"value": 100.5') >= 0
-			&& floatJson.indexOf('"value": 1.5') >= 0
-			&& floatJson.indexOf('"value": -0.125') >= 0
-			&& floatJson.indexOf('"__HAXEON_NOT_A_MARKER__"') >= 0
-			&& floatJson.indexOf('"__HAXEON_FLOAT_VALUE_999__"') >= 0
-			&& floatJson.indexOf('"__HAXEON_FLOAT_VALUE_0__"') < 0,
+		expect(floatJson.contains('"value": 0.25')
+			&& floatJson.contains('"value": 4294967295.0')
+			&& floatJson.contains('"value": -3.75')
+			&& floatJson.contains('"value": 100.5')
+			&& floatJson.contains('"value": 1.5')
+			&& floatJson.contains('"value": -0.125')
+			&& floatJson.contains('"__HAXEON_NOT_A_MARKER__"')
+			&& floatJson.contains('"__HAXEON_FLOAT_VALUE_999__"')
+			&& !floatJson.contains('"__HAXEON_FLOAT_VALUE_0__"'),
 			"single-pass descriptor JSON writer must replace all float markers and preserve literal strings");
 		expect(haxe.Json.parse(floatJson).descriptors.length == 2,
 			"single-pass descriptor JSON writer must emit valid JSON");
@@ -361,7 +361,7 @@ function main():Int {
 		try {
 			warmUnknown.compile("Main");
 		} catch (error:CompileError) {
-			rejectedWarmUnknown = error.diagnostic.message.indexOf('Unknown annotation "Unknown"') >= 0;
+			rejectedWarmUnknown = error.diagnostic.message.contains('Unknown annotation "Unknown"');
 		}
 		expect(rejectedWarmUnknown, 'warm struct edit without declared annotations must reject unknown annotation');
 
@@ -388,7 +388,7 @@ function main():Int {
 			Frontend.typeFile(new SourceFile("InvalidAnnotation.hx", source), Frontend.DEFAULT_TARGET, true);
 			throw 'expected an annotation diagnostic containing "$expected"';
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(expected) < 0)
+			if (!error.diagnostic.message.contains(expected))
 				throw 'expected "$expected", got "${error.diagnostic.message}"';
 		}
 	}

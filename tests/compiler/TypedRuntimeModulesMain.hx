@@ -24,7 +24,7 @@ class TypedRuntimeModulesMain {
 		var compiled = compile(arithmetic);
 		var stages = compiled.metrics.frontendStages,
 			stagesLine = stages == null ? "" : compiler.compilation.FrontendCompilation.stagesReport(stages);
-		if (stagesLine.indexOf("graph=") != 0 || stagesLine.indexOf("parse-within=") < 0)
+		if (!stagesLine.startsWith("graph=") || !stagesLine.contains("parse-within="))
 			throw 'The frontend must report its stages and its parsing: $stagesLine';
 		expectSameProgram(compiled, compile("import runtime.DynamicOps; " + arithmetic), "Dynamic arithmetic");
 
@@ -57,7 +57,7 @@ class TypedRuntimeModulesMain {
 		} catch (error:Dynamic) {
 			Std.string(error);
 		}
-		if (message.indexOf('Module "std.collections.HashMap"') < 0 || message.indexOf("is not in the program") < 0)
+		if (!message.contains('Module "std.collections.HashMap"') || !message.contains("is not in the program"))
 			throw 'Without the map module a specialized map must stop the compiler and name the module: $message';
 		Sys.println("PASS: every module typing calls is in the graph before typing; the frontend runs once");
 	}

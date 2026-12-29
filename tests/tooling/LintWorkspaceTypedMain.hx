@@ -325,7 +325,7 @@ class LintWorkspaceTypedMain {
 			action()
 		catch (error:haxe.Exception)
 			message = Std.string(error);
-		if (message == null || message.indexOf(fragment) < 0)
+		if (message == null || !message.contains(fragment))
 			throw new haxe.Exception('Expected an error mentioning "$fragment", got ${message == null ? "none" : message}');
 	}
 

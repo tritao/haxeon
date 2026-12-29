@@ -132,8 +132,8 @@ class NullReassignmentMain {
 			explained.compile("Main");
 			throw "The write through an escaped closure was accepted";
 		} catch (e:CompileError) {
-			if (e.diagnostic.message.indexOf('"x" is assigned by a closure') < 0
-				|| e.diagnostic.message.indexOf("Copy the checked value") < 0)
+			if (!e.diagnostic.message.contains('"x" is assigned by a closure')
+				|| !e.diagnostic.message.contains("Copy the checked value"))
 				throw 'The nullable-receiver error does not explain itself: ${e.diagnostic.message}';
 		}
 		Sys.println("PASS: null reassignment, saved copies, captures, shadowing and exceptional flow, clean and incremental");

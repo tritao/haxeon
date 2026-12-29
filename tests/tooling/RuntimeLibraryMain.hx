@@ -104,19 +104,19 @@ class RuntimeLibraryMain {
 		var lacking = RuntimeLibrary.missing(sdk);
 		same(lacking.join(","), "__c", "an older library lacks the newer native");
 		var text = RuntimeLibrary.describe(sdk, lacking);
-		check(text.indexOf(hdll) >= 0 && text.indexOf("out of date") >= 0 && text.indexOf("__c") >= 0
-			&& text.indexOf("lacks 1 function ") >= 0
-			&& text.indexOf(RuntimeLibrary.rebuildCommand(sdk)) >= 0,
+		check(text.contains(hdll) && text.contains("out of date") && text.contains("__c")
+			&& text.contains("lacks 1 function ")
+			&& text.contains(RuntimeLibrary.rebuildCommand(sdk)),
 			"the message names the library, the function and the rebuild command: " + text);
 		var long = RuntimeLibrary.describe(sdk, ["__1", "__2", "__3", "__4", "__5", "__6"]);
-		check(long.indexOf("lacks 6 functions") >= 0 && long.indexOf("__4, ...") >= 0 && long.indexOf("__5") < 0,
+		check(long.contains("lacks 6 functions") && long.contains("__4, ...") && !long.contains("__5"),
 			"a long list is cut short with its count: " + long);
 		var thrown = "";
 		try
 			RuntimeLibrary.requireCurrent(sdk)
 		catch (error:Dynamic)
 			thrown = Std.string(error);
-		check(thrown.indexOf("out of date") >= 0, "requireCurrent refuses an older library");
+		check(thrown.contains("out of date"), "requireCurrent refuses an older library");
 		Sys.putEnv("HAXEON_SKIP_RUNTIME_CHECK", "1");
 		RuntimeLibrary.requireCurrent(sdk);
 		check(RuntimeLibrary.skipped(), "HAXEON_SKIP_RUNTIME_CHECK=1 turns the check off");

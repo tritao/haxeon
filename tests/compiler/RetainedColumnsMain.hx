@@ -173,7 +173,8 @@ class RetainedColumnsMain {
 		for (bytes in [file.bytes, view.bytes, held])
 			if (bytes.compare(expected) != 0)
 				throw "the bytes of a moved text differ";
-		if (file.text != other || other.length != content.length || haxe.io.Bytes.ofString(other).compare(expected) != 0
+		if (file.text != other || other.byteLength() != content.byteLength()
+			|| haxe.io.Bytes.ofString(other).compare(expected) != 0
 			|| file.text + "" != expected.toString())
 			throw "a moved text differs";
 		for (index in 0...starts.length)

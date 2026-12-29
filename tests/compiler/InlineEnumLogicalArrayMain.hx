@@ -329,7 +329,7 @@ class InlineEnumLogicalArrayMain {
 			try compiler.ir.passes.arrays.IrValueArrayElementRewrite.rewrite(invalid.finish("invalid", type, Ordinary),
 				type, elements, new compiler.core.Symbol.SymbolMap(), new compiler.core.Symbol.SymbolMap())
 			catch (error:Dynamic) {
-				if (Std.string(error).indexOf("Wrong inline array") < 0) throw error;
+				if (!Std.string(error).contains("Wrong inline array")) throw error;
 				rejected = true;
 			}
 			if (!rejected) throw "Logical enum used in place of physical element storage";

@@ -43,7 +43,7 @@ class ModernSyntaxSuiteMain {
 		try {
 			Frontend.compile(source);
 		} catch (e:CompileError) {
-			if (expectedSubstring.length > 0 && e.message.indexOf(expectedSubstring) < 0)
+			if (!expectedSubstring.isEmpty() && !e.message.contains(expectedSubstring))
 				throw new Exception('$label: expected error containing "$expectedSubstring", got "${e.message}"');
 			return;
 		}
@@ -351,15 +351,15 @@ class ModernSyntaxSuiteMain {
 		var second = Formatter.format(first, config);
 		if (first != second)
 			throw new Exception('Formatter is not idempotent on modern syntax:\n--- first ---\n$first\n--- second ---\n$second');
-		if (first.indexOf("escaping ?handler:Int->Void") < 0)
+		if (!first.contains("escaping ?handler:Int->Void"))
 			throw new Exception('Formatter corrupted `escaping ?handler:Int->Void`:\n$first');
-		if (first.indexOf("return escaping ? 1 : 2;") < 0)
+		if (!first.contains("return escaping ? 1 : 2;"))
 			throw new Exception('Formatter corrupted ternary `escaping ? 1 : 2`:\n$first');
-		if (first.indexOf("public private(set) var y:Float = 0") < 0)
+		if (!first.contains("public private(set) var y:Float = 0"))
 			throw new Exception('Formatter corrupted constructor parameter property:\n$first');
-		if (first.indexOf("LayoutStyle {width, height, padding = 8}") < 0)
+		if (!first.contains("LayoutStyle {width, height, padding = 8}"))
 			throw new Exception('Formatter corrupted object initializer field punning:\n$first');
-		if (first.indexOf("if (result is Ok(value))") < 0 || first.indexOf("while (queue.pop() is Some(item))") < 0)
+		if (!first.contains("if (result is Ok(value))") || !first.contains("while (queue.pop() is Some(item))"))
 			throw new Exception('Formatter corrupted pattern-matching `is`:\n$first');
 	}
 }

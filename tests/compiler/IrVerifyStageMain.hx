@@ -82,7 +82,7 @@ class IrVerifyStageMain {
 		try
 			verify([f, callee(Bool)])
 		catch (error:InternalError)
-			rejected = error.message.indexOf("f") >= 0;
+			rejected = error.message.contains("f");
 		expect(rejected, "a function checked against another signature of its callee was not checked again");
 		// A signature that changed and changed back is another value of its fact: what read it is checked once more.
 		expect(verify([f, g]).join(",") == "f",
@@ -102,7 +102,7 @@ class IrVerifyStageMain {
 		try
 			verify([f, g, t, h], [mode([I32])])
 		catch (error:InternalError)
-			rejected = error.message.indexOf("payload-free") >= 0;
+			rejected = error.message.contains("payload-free");
 		expect(rejected, "a function holding a tag of an enum that took a payload was not checked again");
 		Sys.println("PASS: function verification is reused only while the function and everything it read are unchanged");
 	}

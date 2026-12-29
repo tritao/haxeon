@@ -174,7 +174,7 @@ class InterfaceValueDispatchMain {
 		invalid.interfaces = p.interfaces;
 		var badRejected = false;
 		try new compiler.backend.hl.lower.HlTypedMethodTables(invalid) catch (error:Dynamic) badRejected =
-			Std.string(error).indexOf("Invalid private typed method entry") >= 0;
+			Std.string(error).contains("Invalid private typed method entry");
 		if (!badRejected) throw "Unchecked typed method ABI was accepted";
 		// Candidate discovery must be fresh even when an existing dispatcher has the same signature.
 		IrTypedDispatch.generate(rewritten, compiler.ir.IrProgramIndex.ofTables([value], interfaces),
@@ -201,7 +201,7 @@ class InterfaceValueDispatchMain {
 		try IrTypedDispatch.generate(rewritten,
 			compiler.ir.IrProgramIndex.ofTables([value, owner], interfaces),
 			IrTypedDispatch.AT_DISPATCH) catch (error:Dynamic) {
-			rejected = Std.string(error).indexOf("Conflicting typed dispatch") >= 0;
+			rejected = Std.string(error).contains("Conflicting typed dispatch");
 		}
 		if (!rejected) throw "Stale dispatcher signature was accepted";
 		splicedEntries();

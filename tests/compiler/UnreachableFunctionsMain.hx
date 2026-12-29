@@ -51,7 +51,7 @@ class UnreachableFunctionsMain {
 		if (names != expected)
 			throw 'expected $expected, got $names';
 		for (unreached in found) {
-			var written = unreached.span.file.text.substring(unreached.span.start, unreached.span.end);
+			var written = unreached.span.file.slice(unreached.span.start, unreached.span.end);
 			if (written != unreached.name.split(".").pop())
 				throw 'the report for ${unreached.name} is not at its name: "$written"';
 		}

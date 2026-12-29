@@ -49,7 +49,7 @@ class CheckWorkspaceLibrariesMain {
 			"skip  schemas (schemas/haxeon.toml)  (no .hx file in files)", "3 passed, 0 failed, 2 skipped"
 		]);
 		for (absent in ["legacy", "vendor", "app (", "haxeon-sdk", "Failed"])
-			if (output.indexOf(absent) >= 0)
+			if (output.contains(absent))
 				throw 'Expected no "$absent" in:\n$output';
 		for (jobs in [["-j", "1"], ["--jobs", "2"], ["--jobs=4"]])
 			expect(all.concat(jobs), 0, ['${~/[^0-9]/g.replace(jobs.join(""), "")} at once', "3 passed"]);
@@ -133,7 +133,7 @@ class CheckWorkspaceLibrariesMain {
 			exited = process.exitCode();
 		process.close();
 		for (fragment in fragments)
-			if (exited != status || output.indexOf(fragment) < 0)
+			if (exited != status || !output.contains(fragment))
 				throw 'haxeon check ${arguments.join(" ")}: expected status $status and "$fragment", got $exited and:\n$output';
 		return output;
 	}

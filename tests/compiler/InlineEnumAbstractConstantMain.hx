@@ -37,7 +37,7 @@ class InlineEnumAbstractConstantMain {
 		try {
 			compiler.compile("Main");
 		} catch (error:CompileError) {
-			if (error.diagnostic.code != "E1002" || error.diagnostic.message.indexOf(message) < 0)
+			if (error.diagnostic.code != "E1002" || !error.diagnostic.message.contains(message))
 				throw error;
 			return;
 		}

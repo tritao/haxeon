@@ -40,7 +40,7 @@ private class Process {
 	public function new(offset:Int, padding:Int, reversed:Bool) {
 		this.offset = offset;
 		var identity = QueryKeyIdentity.byName(key -> "n" + (key - offset),
-			name -> Needed.present(Std.parseInt(name.substr(1)), 'key "$name"') + offset),
+			name -> Needed.present(Std.parseInt(name.removePrefix("n")), 'key "$name"') + offset),
 			codec = new QueryValueCodec<Total>((value, _, output) -> output.int(value.value),
 				(input, _) -> new Total(input.int()));
 		for (index in 0...padding)
@@ -130,6 +130,7 @@ class QueryStoreMain {
 	 */
 	static function checkSubstringDigest():Void {
 		var text = [for (index in 0...61) String.fromCharCode(32 + index * 37 % 90)].join("") + "\u00e9\u4e2d";
+		// `WideDigest.substring` takes UTF-16 units, so the ranges here count them (`String.length`).
 		for (lead in 0...5)
 			for (start in 0...9)
 				for (end in start...text.length + 1) {

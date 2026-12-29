@@ -52,9 +52,9 @@ class ManagedBytesMain {
 				result: Void
 			}
 		], "bytes");
-		expect(header.indexOf("HL_PRIM void bytes_consume(void * arg0);") >= 0
-			&& header.indexOf("DEFINE_PRIM(_VOID, consume, _ABSTRACT(hx_bytes));") >= 0
-			&& header.indexOf("hx_bytes *") < 0,
+		expect(header.contains("HL_PRIM void bytes_consume(void * arg0);")
+			&& header.contains("DEFINE_PRIM(_VOID, consume, _ABSTRACT(hx_bytes));")
+			&& !header.contains("hx_bytes *"),
 			"C headers must keep managed byte storage opaque while preserving the HashLink ABI type");
 
 		Sys.println("PASS: managed byte ABI type, persistence, and backend representation");

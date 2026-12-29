@@ -15,8 +15,8 @@ class StructSyntaxMain {
 		if (program.classes.length != 1)
 			throw "struct syntax did not produce a nominal declaration";
 		var declaration = program.classes[0],
-			structStart = source.indexOf("struct Pair"),
-			structEnd = source.lastIndexOf("}") + 1;
+			structStart = TextOffsets.first(source, "struct Pair"),
+			structEnd = TextOffsets.last(source, "}") + 1;
 		if (declaration.isStruct != true
 			|| declaration.name != "Pair"
 			|| declaration.span.start != structStart
@@ -24,7 +24,8 @@ class StructSyntaxMain {
 			throw "struct declaration did not preserve its identity and full source span";
 		if (declaration.typeParameters.length != 1 || declaration.interfaces.length != 2 || declaration.base != null)
 			throw "struct generic parameters or interface list were parsed incorrectly";
-		if (source.substring(declaration.fields[0].span.start, declaration.fields[0].span.end).indexOf("x:Int") < 0)
+		if (!TextOffsets.slice(source, declaration.fields[0].span.start,
+			declaration.fields[0].span.end).contains("x:Int"))
 			throw "struct field source span did not cover its declaration";
 		var enumSource = "enum Message<T> implements Equatable implements Hashable { Text(value:T); Empty; }",
 			enumProgram =
@@ -86,9 +87,9 @@ class StructSyntaxMain {
 			new Parser(new Lexer(new SourceFile("InvalidStruct.hx", source)).tokenize()).parseProgram();
 			throw 'expected a diagnostic containing "$fragment"';
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(fragment) < 0)
+			if (!error.diagnostic.message.contains(fragment))
 				throw 'expected "$fragment", got "${error.diagnostic.message}"';
-			var expectedStart = source.indexOf(marker);
+			var expectedStart = TextOffsets.first(source, marker);
 			if (error.diagnostic.span.start != expectedStart)
 				throw 'expected diagnostic at $expectedStart, got ${error.diagnostic.span.start}';
 		}
@@ -99,7 +100,7 @@ class StructSyntaxMain {
 			compiler.Frontend.type(source);
 			throw 'expected a type diagnostic containing "$fragment"';
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(fragment) < 0)
+			if (!error.diagnostic.message.contains(fragment))
 				throw 'expected "$fragment", got "${error.diagnostic.message}"';
 		}
 	}

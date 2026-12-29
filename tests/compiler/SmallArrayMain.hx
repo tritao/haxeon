@@ -272,7 +272,7 @@ function main():Int {
 					while (row >= 0) {
 						if (body.opcode(row) == IrOpcode.NewObject) {
 							var out = body.output(row);
-							if (Std.string(body.valueType(out)).indexOf("SmallArray") >= 0)
+							if (Std.string(body.valueType(out)).contains("SmallArray"))
 								smallObj = out;
 						}
 						row = body.nextRow(row);

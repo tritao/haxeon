@@ -48,8 +48,8 @@ class AnonymousConformanceMain {
 	static function rejected(source:String, expected:String):Void {
 		var diagnostic = diagnosticOf(source);
 		if (diagnostic == null || diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf(expected) < 0
-			|| diagnostic.diagnostic.message.indexOf(IDENTITY_HINT) < 0)
+			|| !diagnostic.diagnostic.message.contains(expected)
+			|| !diagnostic.diagnostic.message.contains(IDENTITY_HINT))
 			throw 'Expected E1025 "$expected" with "$IDENTITY_HINT" for $source, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
 	}
 
@@ -57,7 +57,7 @@ class AnonymousConformanceMain {
 	static function rejectedPayload(source:String, capability:String):Void {
 		var diagnostic = diagnosticOf(source);
 		if (diagnostic == null || diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf('does not conform to $capability') < 0)
+			|| !diagnostic.diagnostic.message.contains('does not conform to $capability'))
 			throw 'Expected E1025 does not conform to $capability for $source, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
 	}
 

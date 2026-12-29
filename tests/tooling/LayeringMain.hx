@@ -93,7 +93,8 @@ class LayeringMain {
 				'{"version":1,"projects":[{"path":"core/a/haxeon.toml"}],"layering":{$policy}}');
 			return [
 				for (line in LayeringLint.check(workspace, workspace))
-					line.substr(line.indexOf("haxeon.toml:") + "haxeon.toml:0: ".length)
+					Needed.present(Needed.present(line.splitOnce("haxeon.toml:"), line).after.splitOnce(": "),
+					line).after
 			];
 		}
 		function expect(name:String, policy:String, expected:Array<String>):Void {
@@ -107,7 +108,7 @@ class LayeringMain {
 				findings(name, policy)
 			catch (caught:compiler.core.InternalError)
 				error = caught.message;
-			if (error.indexOf(message) < 0)
+			if (!error.contains(message))
 				throw 'layering by path, $name: expected an error saying "$message", got "$error"';
 		}
 		var upwards = "a (layer 1) depends on c (layer 2), a higher layer",
@@ -199,15 +200,14 @@ class LayeringMain {
 		if (badFound.length != expectedFragments.length)
 			throw 'forbid bad: expected ${expectedFragments.length} findings, got:\n${badFound.join("\n")}';
 		for (fragment in expectedFragments)
-			if (!Lambda.exists(badFound, line -> line.indexOf(fragment) >= 0))
+			if (!Lambda.exists(badFound, line -> line.contains(fragment)))
 				throw 'forbid bad: missing "$fragment" in:\n${badFound.join("\n")}';
 
 		// Transitive import into a rootPackage-scoped forbidden dependency from an application unit.
 		var importWs = makeWorkspace("scoped-import", forbidPolicy, true, true);
 		var importFound = LayeringLint.check(importWs, importWs);
 		if (!Lambda.exists(importFound,
-			line -> line.indexOf('app imports bimkit.Bim from bimkit, forbidden by [layering.forbid] "app" -> "bimkit"')
-			>= 0))
+			line -> line.contains('app imports bimkit.Bim from bimkit, forbidden by [layering.forbid] "app" -> "bimkit"')))
 			throw 'forbid scoped import: expected app import violation, got:\n${importFound.join("\n")}';
 
 		// Invalid non-trailing wildcard in [layering.forbid] is rejected.
@@ -217,7 +217,7 @@ class LayeringMain {
 			LayeringLint.check(badPatternWs, badPatternWs)
 		catch (e:compiler.core.InternalError)
 			patternErr = e.message;
-		if (patternErr.indexOf('may hold "*" only at its end') < 0)
+		if (!patternErr.contains('may hold "*" only at its end'))
 			throw 'forbid bad pattern: expected wildcard error, got "$patternErr"';
 
 		// Invalid [layering.forbid] shape is rejected by WorkspaceManifest.load.
@@ -227,7 +227,7 @@ class LayeringMain {
 			build.WorkspaceManifest.load(badShapeWs)
 		catch (e:compiler.core.InternalError)
 			shapeErr = e.message;
-		if (shapeErr.indexOf("[layering.forbid]") < 0)
+		if (!shapeErr.contains("[layering.forbid]"))
 			throw 'forbid bad shape: expected schema error, got "$shapeErr"';
 	}
 
@@ -275,7 +275,7 @@ class LayeringMain {
 		if (badFound.length != expectedFragments.length)
 			throw 'forbid-transitive bad: expected ${expectedFragments.length} findings, got:\n${badFound.join("\n")}';
 		for (fragment in expectedFragments)
-			if (!Lambda.exists(badFound, line -> line.indexOf(fragment) >= 0))
+			if (!Lambda.exists(badFound, line -> line.contains(fragment)))
 				throw 'forbid-transitive bad: missing "$fragment" in:\n${badFound.join("\n")}';
 
 		// Invalid non-trailing wildcard is rejected.
@@ -288,7 +288,7 @@ class LayeringMain {
 				Path.join([root, "bad-pattern.workspace.toml"]))
 		catch (e:compiler.core.InternalError)
 			patErr = e.message;
-		if (patErr.indexOf('may hold "*" only at its end') < 0)
+		if (!patErr.contains('may hold "*" only at its end'))
 			throw 'forbid-transitive bad pattern: expected wildcard error, got "$patErr"';
 
 		// Invalid schema is rejected by WorkspaceManifest.load.
@@ -300,7 +300,7 @@ class LayeringMain {
 			build.WorkspaceManifest.load(Path.join([root, "bad-shape.workspace.toml"]))
 		catch (e:compiler.core.InternalError)
 			shapeErr = e.message;
-		if (shapeErr.indexOf("[layering.forbid-transitive]") < 0)
+		if (!shapeErr.contains("[layering.forbid-transitive]"))
 			throw 'forbid-transitive bad shape: expected schema error, got "$shapeErr"';
 	}
 
@@ -356,7 +356,7 @@ class LayeringMain {
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var ws = Path.join([root, "demo.workspace.toml"]);
 		var found = LayeringLint.checkUnusedDependenciesOnly(ws);
-		if (found.length != 1 || found[0].indexOf('app declares dependency "unused-lib"') < 0)
+		if (found.length != 1 || !found[0].contains('app declares dependency "unused-lib"'))
 			throw 'unused-dependencies: expected only unused-lib finding, got:\n${found.join("\n")}';
 
 		// CLI wiring returns 1 on violation, rejects --fix and path filters.
@@ -366,7 +366,7 @@ class LayeringMain {
 		try {
 			LintCommand.run(["--fix", "--only", "unused-dependencies", "--workspace", ws]);
 		} catch (e:compiler.core.InternalError) {
-			fixRejected = e.message.indexOf("has no fix") >= 0;
+			fixRejected = e.message.contains("has no fix");
 		}
 		if (!fixRejected)
 			throw "expected --fix --only unused-dependencies to fail with 'has no fix'";
@@ -415,8 +415,8 @@ class LayeringMain {
 		var exWs = Path.join([exRoot, "ex.workspace.toml"]);
 		var exFound = LayeringLint.checkUnusedDependenciesOnly(exWs);
 		if (exFound.length != 2
-			|| exFound[0].indexOf('consumer declares dependency "vendor-dep"') < 0
-			|| exFound[1].indexOf('nested-sub declares dependency "leaf-unused"') < 0)
+			|| !exFound[0].contains('consumer declares dependency "vendor-dep"')
+			|| !exFound[1].contains('nested-sub declares dependency "leaf-unused"'))
 			throw 'unused-dependencies exclude: expected consumer->vendor-dep and nested-sub->leaf-unused, got:\n${exFound.join("\n")}';
 	}
 
@@ -483,7 +483,7 @@ class LayeringMain {
 		if (found.length != expectedFragments.length)
 			throw 'undeclared-dependencies: expected ${expectedFragments.length} findings, got:\n${found.join("\n")}';
 		for (fragment in expectedFragments)
-			if (!Lambda.exists(found, line -> line.indexOf(fragment) >= 0))
+			if (!Lambda.exists(found, line -> line.contains(fragment)))
 				throw 'undeclared-dependencies: missing "$fragment" in:\n${found.join("\n")}';
 
 		// CLI wiring returns 1 on violations, rejects --fix and path filters.
@@ -493,7 +493,7 @@ class LayeringMain {
 		try {
 			lint.LintCommand.run(["--fix", "--only", "undeclared-dependencies", "--workspace", ws]);
 		} catch (e:compiler.core.InternalError) {
-			fixRejected = e.message.indexOf("has no fix") >= 0;
+			fixRejected = e.message.contains("has no fix");
 		}
 		if (!fixRejected)
 			throw "expected --fix --only undeclared-dependencies to fail with 'has no fix'";
@@ -527,7 +527,7 @@ class LayeringMain {
 		// Detects split package across two libraries (both directory-based and declared package header).
 		source(cleanRoot, "high", "low/Extra.hx", "package low;\n\nclass Extra {}\n");
 		var foundSplit = LayeringLint.checkSplitPackagesOnly(bareWs);
-		if (foundSplit.length != 1 || foundSplit[0].indexOf("package low is split across") < 0)
+		if (foundSplit.length != 1 || !foundSplit[0].contains("package low is split across"))
 			throw 'split-packages violation: unexpected findings: ${foundSplit.join("\n")}';
 
 		// Detects split package declared via explicit `package` header even in a flat root.
@@ -536,7 +536,7 @@ class LayeringMain {
 		source(headerRoot, "high", "FlatExtra.hx", "/* comment */\npackage low;\n\nclass FlatExtra {}\n");
 		var headerFindings =
 			LayeringLint.checkSplitPackagesOnly(Path.join([headerRoot, "bare.workspace.toml"]));
-		if (headerFindings.length != 1 || headerFindings[0].indexOf("package low is split across") < 0)
+		if (headerFindings.length != 1 || !headerFindings[0].contains("package low is split across"))
 			throw 'split-packages header violation: unexpected findings: ${headerFindings.join("\n")}';
 
 		// Respects optional allowSplitPackages allowlist in [lint] and [layering].
@@ -582,7 +582,7 @@ class LayeringMain {
 			policy('allowSplitPackages = ["low"]\n[lint.deny]\nsplit-packages = true', 0)
 		catch (error:compiler.core.InternalError)
 			conflict = error.message;
-		if (conflict.indexOf('by the older key "allowSplitPackages"') < 0)
+		if (!conflict.contains('by the older key "allowSplitPackages"'))
 			throw 'split-packages by [layering] allowSplitPackages and [lint.deny]: expected a conflict, got "$conflict"';
 
 		// Units inside [lint] exclude directories (`./sub`, `vendor`) are skipped by split-packages, while
@@ -609,7 +609,7 @@ class LayeringMain {
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var exSplitWs = Path.join([exSplitRoot, "ex.workspace.toml"]);
 		var exSplitFound = LayeringLint.checkSplitPackagesOnly(exSplitWs);
-		if (exSplitFound.length != 1 || exSplitFound[0].indexOf("package real is split across") < 0)
+		if (exSplitFound.length != 1 || !exSplitFound[0].contains("package real is split across"))
 			throw 'split-packages exclude: expected only real split, got:\n${exSplitFound.join("\n")}';
 		// Also verify full LayeringLint.check respects [lint] exclude for split-packages.
 		write(exSplitRoot, "ex-layering.workspace.toml",
@@ -617,7 +617,7 @@ class LayeringMain {
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var exLayerWs = Path.join([exSplitRoot, "ex-layering.workspace.toml"]);
 		var exLayerFound = LayeringLint.check(exLayerWs, exLayerWs);
-		if (exLayerFound.length != 1 || exLayerFound[0].indexOf("package real is split across") < 0)
+		if (exLayerFound.length != 1 || !exLayerFound[0].contains("package real is split across"))
 			throw 'layering split-packages exclude: expected only real split, got:\n${exLayerFound.join("\n")}';
 	}
 
@@ -684,7 +684,7 @@ class LayeringMain {
 		write(root, "examples/broken/haxeon.toml", 'version = [unclosed\n');
 		var withBroken = NoCompatLint.check(ws);
 		if (!Lambda.exists(withBroken,
-			line -> line.indexOf("examples/broken/haxeon.toml:1: unreadable manifest:") >= 0))
+			line -> line.contains("examples/broken/haxeon.toml:1: unreadable manifest:")))
 			throw 'no-compat broken manifest not reported: ${withBroken.join("\n")}';
 	}
 
@@ -704,7 +704,7 @@ class LayeringMain {
 		try {
 			LintCommand.run(["--fix", "--only", "no-compat", "--workspace", ws]);
 		} catch (e:compiler.core.InternalError) {
-			fixRejected = e.message.indexOf("has no fix") >= 0;
+			fixRejected = e.message.contains("has no fix");
 		}
 		if (!fixRejected)
 			throw "expected --fix --only no-compat to fail with 'has no fix'";
@@ -753,7 +753,7 @@ class LayeringMain {
 			LayeringLint.check(workspace, workspace);
 			null;
 		} catch (error:compiler.core.InternalError) error.message;
-		if (error == null || error.indexOf(message) < 0)
+		if (error == null || !error.contains(message))
 			throw 'layering, $name: expected an error saying "$message", got $error';
 	}
 

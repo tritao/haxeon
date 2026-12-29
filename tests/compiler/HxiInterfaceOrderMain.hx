@@ -32,7 +32,7 @@ class HxiInterfaceOrderMain {
 		if (names(sorted) != "a-policy.hxi,b-runtime.hxi,c-simkit.hxi,d-other.hxi")
 			throw "Compiler configuration mutated the caller's interface order";
 		sorted[0].text = source("Changed", []);
-		if (configuration.interfaceSources()[1].text.indexOf("interface Policy ") != 0)
+		if (!configuration.interfaceSources()[1].text.startsWith("interface Policy "))
 			throw "Compiler configuration did not snapshot the supplied sources";
 		Sys.println("PASS: Compiler accepts unordered immutable FFI configuration snapshots");
 

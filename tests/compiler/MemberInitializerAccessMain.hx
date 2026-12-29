@@ -39,7 +39,7 @@ class MemberInitializerAccessMain {
 			if (diagnostic.message != MESSAGE)
 				throw '$label: expected "$MESSAGE", got ${diagnostic.format()}';
 			var text = diagnostic.format();
-			if (text.indexOf(':1:$column:') < 0)
+			if (!text.contains(':1:$column:'))
 				throw '$label: expected column $column, got $text';
 			return;
 		}

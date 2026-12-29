@@ -68,7 +68,7 @@ class CompilerInputsMain {
 			compile();
 		} catch (error:Dynamic)
 			message = Std.string(error);
-		expect(message != null && message.indexOf("two source roots") >= 0,
+		expect(message != null && message.contains("two source roots"),
 			"a module held by two source roots is rejected: " + message);
 		Sys.println("Compiler inputs report passed");
 	}

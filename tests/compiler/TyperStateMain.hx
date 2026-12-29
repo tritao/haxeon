@@ -93,7 +93,7 @@ class TyperStateMain {
 				throw "the edit that declares a type kept the names every module sees";
 			// The edited class's own: the standard library's (a map's `HashMap`) are kept, as the edit does not reach them.
 			for (name => value in after.specializations)
-				if (name.indexOf("$owner:Box[") >= 0 && value == before.specializations.get(name))
+				if (name.contains("$owner:Box[") && value == before.specializations.get(name))
 					throw 'the edit to the generic class kept its specialization $name';
 			compiler.rejectPublication(published.revision);
 			compareKept(before, kept(compiler));

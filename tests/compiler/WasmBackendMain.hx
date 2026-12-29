@@ -191,8 +191,8 @@ class WasmBackendMain {
 					optionalAbi.scalarClosures, optionalAbi.scalarVirtuals),
 					optionalCloneFound = false;
 		for (fn in optionalLowered.functions)
-			if (fn.name.indexOf('$' + 'wasm:scalar-function:') == 0
-				&& fn.name.indexOf('$' + 'optional-scalar:' + Frontend.functionName('change')) >= 0) {
+			if (fn.name.startsWith('$' + 'wasm:scalar-function:')
+				&& fn.name.contains('$' + 'optional-scalar:' + Frontend.functionName('change'))) {
 				optionalCloneFound = true;
 				var locals = new WasmScalarLocals(fn.encodedBody(), optionalPlan.values.isValue,
 					optionalPlan.physicalFields, optionalPlan.valueType,
@@ -224,9 +224,9 @@ class WasmBackendMain {
 					equalityAbi.scalarClosures, equalityAbi.scalarVirtuals),
 					equalityClone = false;
 		for (fn in equalityLowered.functions)
-			if (fn.name.indexOf('$' + 'wasm:scalar-function:') == 0
-				&& fn.name.indexOf('$' + 'optional-scalar:') >= 0
-				&& fn.name.indexOf('$' + 'value' + '$' + 'equality:') >= 0) {
+			if (fn.name.startsWith('$' + 'wasm:scalar-function:')
+				&& fn.name.contains('$' + 'optional-scalar:')
+				&& fn.name.contains('$' + 'value' + '$' + 'equality:')) {
 				equalityClone = true;
 				var locals = new WasmScalarLocals(fn.encodedBody(), equalityPlan.values.isValue,
 					equalityPlan.physicalFields, equalityPlan.valueType,
@@ -330,7 +330,7 @@ class WasmBackendMain {
 			scalarPatchEntries = WasmPatch.readManifest(scalarPatch.manifest);
 		if (scalarPatchEntries.length != 1
 			|| scalarPatchEntries[0].name != Frontend.functionName("keep")
-			|| scalarPatchEntries[0].signature.indexOf("Obj(V)") < 0)
+			|| !scalarPatchEntries[0].signature.contains("Obj(V)"))
 			throw "Wasm GC patch manifests must retain source-level value signatures";
 		if (WasmTarget.forBackend(Wasm32).referenceModel != Linear32)
 			throw "Wasm32 must use the linear32 reference model";
@@ -372,7 +372,7 @@ class WasmBackendMain {
 			if (reached.exists(SymbolTable.intern(hook)))
 				throw 'A program with no check that can fail must not keep $hook';
 		for (native in IrReachability.natives(scalarProgram, reached).keys())
-			if (native.toLowerCase().indexOf("mutex") >= 0)
+			if (native.toLowerCase().contains("mutex"))
 				throw 'A program with no check that can fail must not keep the native $native';
 		scalarProgram.functions = [for (fn in scalarProgram.functions) if (reached.exists(fn.symbol.symbolId())) fn];
 		var runtimeOps = WasmRuntimeAbi.operations(scalarProgram);
@@ -667,7 +667,7 @@ class WasmBackendMain {
 			new WasmStructurer("cross",
 				new IrBodyGraph().reset(crossBuilder.finish("cross", I32, Ordinary).encodedBody(), true));
 		} catch (error:InternalError) {
-			crossRejected = error.message.indexOf("closes a cycle") >= 0;
+			crossRejected = error.message.contains("closes a cycle");
 		}
 		if (!crossRejected)
 			throw "Wasm must refuse to structure an irreducible cycle, which the verifier rejects too";
@@ -1611,10 +1611,11 @@ class WasmBackendMain {
 	}
 
 	static function containsBytes(bytes:haxe.io.Bytes, value:String):Bool {
-		for (start in 0...bytes.length - value.length + 1) {
+		var wanted = haxe.io.Bytes.ofString(value);
+		for (start in 0...bytes.length - wanted.length + 1) {
 			var found = true;
-			for (offset in 0...value.length)
-				if (bytes.get(start + offset) != value.charCodeAt(offset)) {
+			for (offset in 0...wanted.length)
+				if (bytes.get(start + offset) != wanted.get(offset)) {
 					found = false;
 					break;
 				}

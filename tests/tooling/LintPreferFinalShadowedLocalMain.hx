@@ -105,12 +105,12 @@ class LintPreferFinalShadowedLocalMain {
 			'\t\tfinal doubled = i * 2;',
 			'\tvar c = 1, d = 2;'
 		])
-			if (fixed.indexOf(line + "\n") < 0)
+			if (!fixed.contains(line + "\n"))
 				throw 'prefer-final --fix did not write "$line":\n$fixed';
 		for (name in KEPT)
-			if (fixed.indexOf('final $name ') >= 0 || fixed.indexOf('final $name:') >= 0)
+			if (fixed.contains('final $name ') || fixed.contains('final $name:'))
 				throw 'prefer-final --fix declared final "$name", which is written:\n$fixed';
-		if (fixed.indexOf("// Größe → ü\n") != 0)
+		if (!fixed.startsWith("// Größe → ü\n"))
 			throw 'prefer-final --fix cut at the wrong byte:\n$fixed';
 		// The parser rejects a write to a final local.
 		var fixedFile = new SourceFile(path, fixed), conditional = ConditionalCompilation.process(fixedFile, [], false);

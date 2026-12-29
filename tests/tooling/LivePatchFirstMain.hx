@@ -75,7 +75,7 @@ class LivePatchFirstMain {
 		expect(File.getContent(output + ".live.full") == File.getContent(output + ".live.stamp"),
 			"marker and stamp must agree after the build");
 		expect(File.getBytes(output + ".hli").length > 0
-			&& File.getContent(output + ".build-id").length > 0, "side files must follow the module");
+			&& !File.getContent(output + ".build-id").isEmpty(), "side files must follow the module");
 		var buildId = File.getContent(output + ".build-id"),
 			moduleBytes = File.getBytes(output),
 			hliBytes = File.getBytes(output + ".hli");

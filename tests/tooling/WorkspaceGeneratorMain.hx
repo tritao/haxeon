@@ -203,25 +203,25 @@ class WorkspaceGeneratorMain {
 			};
 			for (arg in args)
 				if (StringTools.startsWith(arg, "-DCMAKE_PREFIX_PATH="))
-					return arg.substr("-DCMAKE_PREFIX_PATH=".length);
+					return arg.removePrefix("-DCMAKE_PREFIX_PATH=");
 			return "";
 		}
 
 		// common_lib depends on base only, unaffected by app1's extra1 or app2's extra2.
 		var commonCfg = findConfigure("common-native--common_lib"),
 			commonPrefix = prefixPath(commonCfg);
-		expect(commonPrefix.indexOf("base-native--base_lib") >= 0
-			&& commonPrefix.indexOf("extra1") < 0 && commonPrefix.indexOf("extra2") < 0,
+		expect(commonPrefix.contains("base-native--base_lib")
+			&& !commonPrefix.contains("extra1") && !commonPrefix.contains("extra2"),
 			'common_lib CMAKE_PREFIX_PATH must contain base_lib only, got "$commonPrefix"');
 
 		// shared-native--shared_target is shared by app1 and app2: keeps their common transitive deps (base, common)
 		// in canonical sorted order and excludes unrelated sibling deps (extra1, extra2).
 		var sharedCfg = findConfigure("shared-native--shared_target"),
 			sharedPrefix = prefixPath(sharedCfg),
-			basePos = sharedPrefix.indexOf("base-native--base_lib"),
-			commonPos = sharedPrefix.indexOf("common-native--common_lib");
+			basePos = TextOffsets.first(sharedPrefix, "base-native--base_lib"),
+			commonPos = TextOffsets.first(sharedPrefix, "common-native--common_lib");
 		expect(basePos >= 0 && commonPos > basePos
-			&& sharedPrefix.indexOf("extra1") < 0 && sharedPrefix.indexOf("extra2") < 0,
+			&& !sharedPrefix.contains("extra1") && !sharedPrefix.contains("extra2"),
 			'shared_target CMAKE_PREFIX_PATH must have sorted common deps only, got "$sharedPrefix"');
 
 		// daemon-native--daemon_target is shared by daemon and integration (which depends on daemon):
@@ -229,9 +229,9 @@ class WorkspaceGeneratorMain {
 		var daemonCfg = findConfigure("daemon-native--daemon_target"),
 			daemonPrefix = prefixPath(daemonCfg),
 			daemonDeps = [for (dep in daemonCfg.dependencies) dep.key()];
-		expect(daemonPrefix.indexOf("base-native--base_lib") >= 0
-			&& daemonPrefix.indexOf("extra1") < 0
-			&& daemonPrefix.indexOf("daemon-native--daemon_target") < 0,
+		expect(daemonPrefix.contains("base-native--base_lib")
+			&& !daemonPrefix.contains("extra1")
+			&& !daemonPrefix.contains("daemon-native--daemon_target"),
 			'daemon_target CMAKE_PREFIX_PATH must contain base_lib only without self, got "$daemonPrefix"');
 		expect(daemonDeps.indexOf(daemonCfg.id.key()) < 0,
 			'daemon_target configure must not depend on itself: ${daemonDeps.join(", ")}');
@@ -287,13 +287,11 @@ class WorkspaceGeneratorMain {
 		});
 		File.saveContent(jsonPath, jsonContent);
 		var migratedToml = build.WorkspaceManifest.migrateToToml(jsonPath, jsonContent);
-		expect(migratedToml.indexOf("version = 1\nbuildDir = \"out/ws\"\n") >= 0
-			&& migratedToml.indexOf("[format]\nindent = \"spaces\"\nindentWidth = 2\nlineWidth = 100\n") >= 0
-			&& migratedToml.indexOf("[layering]\nlayers = [\n  [\"kit-tests\"],\n  [\"sim-tests\"],\n]\napplicationOnly = [\"sim-tests\"]\n")
-			>= 0
-			&& migratedToml.indexOf("[[projects]]\npath = \"kit/tests/haxeon.toml\"\nname = \"kit\"\ntags = [\"fast\", \"core\"]\ncache = false\ninputs = [\"../fixtures\"]\nshards = 3\n")
-			>= 0
-			&& migratedToml.indexOf("[[projects]]\npath = \"sim/tests/haxeon.toml\"\n") >= 0,
+		expect(migratedToml.contains("version = 1\nbuildDir = \"out/ws\"\n")
+			&& migratedToml.contains("[format]\nindent = \"spaces\"\nindentWidth = 2\nlineWidth = 100\n")
+			&& migratedToml.contains("[layering]\nlayers = [\n  [\"kit-tests\"],\n  [\"sim-tests\"],\n]\napplicationOnly = [\"sim-tests\"]\n")
+			&& migratedToml.contains("[[projects]]\npath = \"kit/tests/haxeon.toml\"\nname = \"kit\"\ntags = [\"fast\", \"core\"]\ncache = false\ninputs = [\"../fixtures\"]\nshards = 3\n")
+			&& migratedToml.contains("[[projects]]\npath = \"sim/tests/haxeon.toml\"\n"),
 			'migrated workspace TOML must preserve schema in idiomatic TOML:\n$migratedToml');
 		File.saveContent(tomlPath, migratedToml);
 
@@ -327,7 +325,7 @@ class WorkspaceGeneratorMain {
 			} catch (error:compiler.core.InternalError) {
 				message = error.message;
 			}
-			expect(message != null && message.indexOf(expected) >= 0,
+			expect(message != null && message.contains(expected),
 				'workspace error "$name": expected "$expected", got $message');
 			FileSystem.deleteFile(badPath);
 		}
@@ -362,7 +360,7 @@ class WorkspaceGeneratorMain {
 		} catch (error:compiler.core.UsageError) {
 			ambiguousError = error.message;
 		}
-		expect(ambiguousError != null && ambiguousError.indexOf("Multiple workspace files") >= 0,
+		expect(ambiguousError != null && ambiguousError.contains("Multiple workspace files"),
 			'multiple *.workspace.toml files must be a usage error, got $ambiguousError');
 		FileSystem.deleteFile(secondToml);
 
@@ -385,7 +383,7 @@ class WorkspaceGeneratorMain {
 		// migrateToToml works without requiring member project files to exist on disk.
 		var offlineJson = '{"version":1,"projects":[{"path":"missing/haxeon.toml","name":"missing"}]}';
 		var offlineToml = build.WorkspaceManifest.migrateToToml("virtual.workspace.json", offlineJson);
-		expect(offlineToml.indexOf("[[projects]]\npath = \"missing/haxeon.toml\"\nname = \"missing\"\n") >= 0,
+		expect(offlineToml.contains("[[projects]]\npath = \"missing/haxeon.toml\"\nname = \"missing\"\n"),
 			"WorkspaceManifest.migrateToToml must validate schema without requiring disk paths");
 
 		FileTree.removeAll(root).unwrap();
@@ -463,31 +461,31 @@ schema "rig" {
 ';
 		var code = build.generator.HxonSchemaGenerator.generate(schema, "rig.schema.hxon", "demo.hxon",
 			"RigHxonGenerated");
-		expect(code.indexOf("package demo.hxon;") >= 0, "generated code must declare target package");
-		expect(code.indexOf("import std.json.JsonValue;") >= 0, "Any field must import std.json.JsonValue");
-		expect(code.indexOf("import std.schema.Quantity;") >= 0, "quantity field must import std.schema.Quantity");
-		expect(code.indexOf("struct HxonRigJointAxis {") >= 0, "snake_case child kind must map to PascalCase struct");
-		expect(code.indexOf("public final value:Null<JsonValue>;") >= 0,
+		expect(code.contains("package demo.hxon;"), "generated code must declare target package");
+		expect(code.contains("import std.json.JsonValue;"), "Any field must import std.json.JsonValue");
+		expect(code.contains("import std.schema.Quantity;"), "quantity field must import std.schema.Quantity");
+		expect(code.contains("struct HxonRigJointAxis {"), "snake_case child kind must map to PascalCase struct");
+		expect(code.contains("public final value:Null<JsonValue>;"),
 			"optional Any field must map to Null<JsonValue>");
-		expect(code.indexOf("public final version:Int;") >= 0, "defaulted field must be non-null");
-		expect(code.indexOf("public final note:Null<String>;") >= 0,
+		expect(code.contains("public final version:Int;"), "defaulted field must be non-null");
+		expect(code.contains("public final note:Null<String>;"),
 			"optional field without default must be Null<T>");
-		expect(code.indexOf("public final tags:Null<Array<String>>;") >= 0,
+		expect(code.contains("public final tags:Null<Array<String>>;"),
 			"optional List<String> must map to Null<Array<String>>");
-		expect(code.indexOf("public final offset:Quantity;") >= 0, "defaulted quantity must be non-null Quantity");
-		expect(code.indexOf("public final limit:Null<Quantity>;") >= 0,
+		expect(code.contains("public final offset:Quantity;"), "defaulted quantity must be non-null Quantity");
+		expect(code.contains("public final limit:Null<Quantity>;"),
 			"optional quantity must be Null<Quantity>");
-		expect(code.indexOf("public final group:Array<HxonRigGroup>;") >= 0,
+		expect(code.contains("public final group:Array<HxonRigGroup>;"),
 			"recursive child block must bind cleanly");
-		expect(code.indexOf("struct HxonRig {") >= 0, "root block must map to Hxon<Root>");
-		expect(code.indexOf("class RigHxonGenerated {") >= 0, "generated entrypoint class must match requested name");
-		expect(code.indexOf("public static function bind(") >= 0 && code.indexOf("public static function open(") >= 0,
+		expect(code.contains("struct HxonRig {"), "root block must map to Hxon<Root>");
+		expect(code.contains("class RigHxonGenerated {"), "generated entrypoint class must match requested name");
+		expect(code.contains("public static function bind(") && code.contains("public static function open("),
 			"generated class must expose bind() and open() entrypoints");
 
 		// Custom prefix mode
 		var prefixed = build.generator.HxonSchemaGenerator.generate(schema, "rig.schema.hxon", "demo.hxon",
 			"RigHxonGenerated", "Hxon");
-		expect(prefixed.indexOf("struct HxonJointAxis {") >= 0 && prefixed.indexOf("struct HxonRig {") >= 0,
+		expect(prefixed.contains("struct HxonJointAxis {") && prefixed.contains("struct HxonRig {"),
 			"custom prefix must apply directly to every block kind");
 
 		// Typed physical unit mapping mode
@@ -496,21 +494,21 @@ schema "rig" {
 				"length" => "materia.units.Metres",
 				"angle" => "demo.hxon.Radians"
 			]);
-		expect(unitCode.indexOf("import materia.units.Metres;") >= 0,
+		expect(unitCode.contains("import materia.units.Metres;"),
 			"cross-package unitTypes entry must emit an import");
-		expect(unitCode.indexOf("import demo.hxon.Radians;") < 0,
+		expect(!unitCode.contains("import demo.hxon.Radians;"),
 			"same-package unitTypes entry must not emit a redundant self-import");
-		expect(unitCode.indexOf("import std.schema.Quantity;") < 0,
+		expect(!unitCode.contains("import std.schema.Quantity;"),
 			"Quantity must not be imported when every quantity kind is mapped via unitTypes");
-		expect(unitCode.indexOf("public final offset:Metres;") >= 0,
+		expect(unitCode.contains("public final offset:Metres;"),
 			"mapped defaulted quantity must emit its typed scalar abstract");
-		expect(unitCode.indexOf("public final limit:Null<Radians>;") >= 0,
+		expect(unitCode.contains("public final limit:Null<Radians>;"),
 			"mapped optional quantity must emit Null<UnitType>");
 		var partialUnitCode = build.generator.HxonSchemaGenerator.generate(schema, "rig.schema.hxon", "demo.hxon",
 			"RigHxonGenerated", null, ["length" => "materia.units.Metres"]);
-		expect(partialUnitCode.indexOf("import std.schema.Quantity;") >= 0
-			&& partialUnitCode.indexOf("public final offset:Metres;") >= 0
-			&& partialUnitCode.indexOf("public final limit:Null<Quantity>;") >= 0,
+		expect(partialUnitCode.contains("import std.schema.Quantity;")
+			&& partialUnitCode.contains("public final offset:Metres;")
+			&& partialUnitCode.contains("public final limit:Null<Quantity>;"),
 			"unmapped quantity kinds must fall back to Quantity alongside mapped types");
 		expectThrows(() -> build.generator.HxonSchemaGenerator.generate(schema, "rig.schema.hxon", "demo.hxon",
 			"RigHxonGenerated", null, [
@@ -522,9 +520,9 @@ schema "rig" {
 		var references = build.generator.HxonSchemaGenerator
 			.generate('schema "a" #the-contract { block "a" { children = ["b"] field "one" { type = "reference:b" default = #b-1 } field "many" { type = "List<reference>" required = false } } block "b" { } }',
 			"ref.schema.hxon", "demo", "RefGen");
-		expect(references.indexOf("public final one:String;") >= 0
-			&& references.indexOf("public final many:Null<Array<String>>;") >= 0, "reference types must map to String");
-		expect(references.indexOf("public static function bindWithImports(") >= 0,
+		expect(references.contains("public final one:String;")
+			&& references.contains("public final many:Null<Array<String>>;"), "reference types must map to String");
+		expect(references.contains("public static function bindWithImports("),
 			"generated class must expose bindWithImports()");
 		for (bad in [
 			'schema "a" { block "a" { field "x" { type = "reference:b" } } }',
@@ -555,9 +553,10 @@ schema "rig" {
 			return build.generator.HxonSchemaGenerator.generate(schemaOf(field), "f.schema.hxon", "demo", "FieldGen");
 		var code =
 			generate('type = "String" values = ["power", "water",] default = "power" description = "What it\\n carries */."');
-		expect(code.indexOf('\t/** What it carries * /. One of "power", "water". */\n\tpublic final x:String;') >= 0,
+		expect(code.contains('\t/** What it carries * /. One of "power", "water". */\n\tpublic final x:String;'),
 			'a field documents its description and values: $code');
-		expect(generate('type = "Int"').indexOf("/**") > generate('type = "Int"').indexOf("public final x:Int;"),
+		expect(TextOffsets.first(generate('type = "Int"'), "/**") > TextOffsets.first(generate('type = "Int"'),
+			"public final x:Int;"),
 			"a field without a description or values has no comment");
 		for (good in [
 			'type = "List<String>" values = ["a", "b"] default = ["a",]',
@@ -665,7 +664,7 @@ schema "rig" {
 		for (out in genActions[0].outputs)
 			if (StringTools.endsWith(out, ".hx"))
 				emittedHx = out;
-		expect(FileSystem.exists(emittedHx) && File.getContent(emittedHx).indexOf("struct HxonWidgetPart {") >= 0,
+		expect(FileSystem.exists(emittedHx) && File.getContent(emittedHx).contains("struct HxonWidgetPart {"),
 			"generator must emit typed HxonWidgetPart struct");
 
 		var secondRun = executor.execute(genOnlyPlan);
@@ -679,7 +678,7 @@ schema "rig" {
 		var thirdRun = executor.execute(genOnlyPlan);
 		expect(thirdRun.exitCode == 0 && thirdRun.actions[0].succeeded() && !thirdRun.actions[0].skipped,
 			"edited .schema.hxon must invalidate cache and re-run generator");
-		expect(File.getContent(emittedHx).indexOf("public final revision:Int;") >= 0,
+		expect(File.getContent(emittedHx).contains("public final revision:Int;"),
 			"regenerated .hx must include newly added schema field");
 
 		// 3. Full ProjectBuild.build under strict null safety + run compiled HL module.
@@ -970,7 +969,7 @@ schema "rig" {
 			wsPath
 		], root);
 		var wsPlanCargoErr = wsPlanCargo.stderr.toString() + wsPlanCargo.stdout.toString();
-		expect(wsPlanCargo.status != 0 && wsPlanCargoErr.indexOf("native Cargo manifest") >= 0,
+		expect(wsPlanCargo.status != 0 && wsPlanCargoErr.contains("native Cargo manifest"),
 			'haxeon workspace plan must fail with missing native Cargo manifest error (exit=${wsPlanCargo.status}):\n$wsPlanCargoErr');
 
 		// Restore Cargo and C-source placeholders so the next plan/build checks hit the missing native CMake input directly.
@@ -988,7 +987,7 @@ schema "rig" {
 			wsPath
 		], root);
 		var wsPlanErr = wsPlan.stderr.toString() + wsPlan.stdout.toString();
-		expect(wsPlan.status != 0 && wsPlanErr.indexOf("native CMake input") >= 0,
+		expect(wsPlan.status != 0 && wsPlanErr.contains("native CMake input"),
 			'haxeon workspace plan must fail with missing native CMake input error (exit=${wsPlan.status}):\n$wsPlanErr');
 
 		// haxeon build --compiler-only succeeds even when native CMake/Cargo inputs are absent.
@@ -1009,7 +1008,7 @@ schema "rig" {
 			appDir
 		], root);
 		var buildPlanErr = buildPlan.stderr.toString() + buildPlan.stdout.toString();
-		expect(buildPlan.status != 0 && buildPlanErr.indexOf("native CMake input") >= 0,
+		expect(buildPlan.status != 0 && buildPlanErr.contains("native CMake input"),
 			'haxeon build --plan must fail with missing native CMake input error (exit=${buildPlan.status}):\n$buildPlanErr');
 
 		FileTree.removeAll(root).unwrap();
@@ -1103,7 +1102,7 @@ schema "rig" {
 					compilerHome: sdk(),
 					skipUnsupportedWasmNative: true
 				}));
-		expect(wasmPlan.toDebugString().indexOf("NativeSharedLibrary") < 0,
+		expect(!wasmPlan.toDebugString().contains("NativeSharedLibrary"),
 			"wasm-gc plan must not include host-only NativeSharedLibrary artifacts");
 		for (act in wasmExecution.actions)
 			expect(!StringTools.startsWith(act.id.key(), "native-cmake-"),
@@ -1151,7 +1150,7 @@ schema "rig" {
 			appDir
 		], root);
 		var planGcOut = planGc.stdout.toString() + planGc.stderr.toString();
-		expect(planGc.status == 0 && planGcOut.indexOf("native-cmake-") < 0,
+		expect(planGc.status == 0 && !planGcOut.contains("native-cmake-"),
 			'haxeon build --target wasm-gc --plan must succeed without host CMake actions (exit=${planGc.status}):\n$planGcOut');
 
 		var buildGc = ProcessRunner.captureBytes(launcher, [
@@ -1181,7 +1180,7 @@ schema "rig" {
 			appDir
 		], root);
 		var hostPlanOut = hostPlan.stderr.toString() + hostPlan.stdout.toString();
-		expect(hostPlan.status != 0 && hostPlanOut.indexOf("native CMake") >= 0,
+		expect(hostPlan.status != 0 && hostPlanOut.contains("native CMake"),
 			'host haxeon build --plan must still fail on missing native CMake inputs (exit=${hostPlan.status}):\n$hostPlanOut');
 
 		FileTree.removeAll(root).unwrap();

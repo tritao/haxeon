@@ -61,10 +61,11 @@ class ImportShadowingMain {
 			compiler(user).analyze("Main")
 		catch (caught:CompileError)
 			error = caught;
-		if (error == null || error.diagnostic.code != "E1029" || error.diagnostic.message.indexOf(message) < 0)
+		if (error == null || error.diagnostic.code != "E1029" || !error.diagnostic.message.contains(message))
 			throw 'Expected E1029 "$message", got ${error == null ? "success" : error.diagnostic.code + " " + error.diagnostic.message}';
 		var span = error.diagnostic.span;
-		if (!StringTools.endsWith(span.file.path, file) || user.substring(span.start, span.end).indexOf("Kind") < 0)
+		if (!StringTools.endsWith(span.file.path, file)
+			|| !TextOffsets.slice(user, span.start, span.end).contains("Kind"))
 			throw 'E1029 was not reported at a use of the name: ${span.file.path} ${span.start}..${span.end}';
 	}
 }

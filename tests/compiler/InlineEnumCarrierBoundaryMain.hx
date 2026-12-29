@@ -23,7 +23,7 @@ class InlineEnumCarrierBoundaryMain {
 			IrVerifier.verify(p)
 		catch (error:Dynamic)
 			message = Std.string(error);
-		if (message.indexOf(expected) < 0)
+		if (!message.contains(expected))
 			throw label + ": expected " + expected + ", got " + message;
 		Sys.println("PASS: rejects " + label);
 	}

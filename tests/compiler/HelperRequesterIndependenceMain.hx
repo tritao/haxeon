@@ -42,8 +42,8 @@ class HelperRequesterIndependenceMain {
 	static function helpers(result:compiler.Compiler.CompileResult):Map<String, String> {
 		var found:Map<String, String> = [];
 		for (fn in result.ir.functions)
-			if (fn.name.indexOf("$value$equality:") >= 0
-				|| fn.name.indexOf("$enum-equals:") >= 0) {
+			if (fn.name.contains("$value$equality:")
+				|| fn.name.contains("$enum-equals:")) {
 				var paths:Array<String> = [];
 				for (row in fn.body.rows()) {
 					if (fn.body.opcode(row).isTerminator())
@@ -61,7 +61,8 @@ class HelperRequesterIndependenceMain {
 	static function show(found:Map<String, String>):String {
 		var names = [for (name in found.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) name.substr(0, 40) + " -> " + found.get(name)].join("\n");
+		return [for (name in names)(name.byteLength() <= 40
+			? name : TextOffsets.slice(name, 0, 40)) + " -> " + found.get(name)].join("\n");
 	}
 
 	static function same(label:String, left:Map<String, String>, right:Map<String, String>):Void {

@@ -92,7 +92,7 @@ class WorkspaceDefaultsMain {
 			WorkspaceManifest.load(Path.join([base, "bad_target/bad.workspace.toml"]))
 		catch (error:haxe.Exception)
 			targetError = error.message;
-		if (targetError.indexOf('invalid target "toaster"') < 0)
+		if (!targetError.contains('invalid target "toaster"'))
 			throw 'Expected an invalid [defaults] target to be refused, got "$targetError"';
 
 		// Nested workspace without [defaults] shadows outer workspace.

@@ -33,7 +33,7 @@ class IrReducibilityMain {
 		try {
 			IrVerifier.verify(cycle(true));
 		} catch (error:InternalError) {
-			if (error.message.indexOf("irreducible control flow") < 0)
+			if (!error.message.contains("irreducible control flow"))
 				throw error;
 			return;
 		}

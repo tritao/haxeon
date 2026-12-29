@@ -254,7 +254,7 @@ class FlowNarrowingMain {
 			var line = PRELUDE.length + index + 1, messages = found.get(line) ?? [];
 			found.remove(line);
 			if (rejected ? messages.length == 0
-				|| Lambda.exists(messages, message -> message.indexOf("E1005") < 0) : messages.length > 0)
+				|| Lambda.exists(messages, message -> !message.contains("E1005")) : messages.length > 0)
 				throw '${rejected ? "Expected E1005 for" : "Expected no error for"} "${names[index]}", got $messages';
 		}
 		for (line => messages in found)

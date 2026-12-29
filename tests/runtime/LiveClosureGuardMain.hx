@@ -186,7 +186,7 @@ class LiveClosureGuardMain {
 			"the UI still held the deleted handler");
 		// The module's exception names the module's frames under its message (module-exception-stack).
 		if (hookErrors.length != 1 || hookErrors[0].split("\n")[0] != "release: release failed"
-			|| hookErrors[0].indexOf("Main.liveRelease(Main.hx:") < 0)
+			|| !hookErrors[0].contains("Main.liveRelease(Main.hx:"))
 			throw 'the throwing release was not reported once with its exception message and frames: $hookErrors';
 		// The old code still runs, and `liveRebuild` ran once: the UI holds both handlers again.
 		expect(session.live.callInt(session.mainId), (1 * 100 + 2) * 100 + 10,
@@ -487,7 +487,7 @@ class LiveClosureGuardMain {
 		}
 
 	static function mention(text:String, part:String, label:String):Void
-		if (text.indexOf(part) < 0)
+		if (!text.contains(part))
 			throw '$label does not say "$part": $text';
 
 	static function expect(actual:Int, expected:Int, label:String):Void

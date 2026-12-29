@@ -65,7 +65,7 @@ class UnreachableTerminatorMain {
 			status = process.exitCode();
 		process.close();
 		// HashLink's fatal error prints its message to stdout and exits with a nonzero status.
-		if (status == 0 || status == 42 || output.indexOf("FATAL ERROR : unreachable") < 0)
+		if (status == 0 || status == 42 || !output.contains("FATAL ERROR : unreachable"))
 			throw 'HashLink: an Unreachable terminator did not abort with its fatal message (status $status): $output';
 		// Wasm linear and GC: a trap, which the module cannot catch either.
 		for (target in [Wasm32, WasmGc]) {

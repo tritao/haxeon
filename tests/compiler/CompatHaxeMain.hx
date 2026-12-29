@@ -125,9 +125,9 @@ class CompatHaxeMain {
 			var diag = error.diagnostic;
 			if (diag.code != DiagnosticCode.MISSING_MODULE)
 				throw new haxe.Exception('Expected ${DiagnosticCode.MISSING_MODULE}, got ${diag.code}: ${diag.message}');
-			if (diag.message.indexOf("compat") < 0)
+			if (!diag.message.contains("compat"))
 				throw new haxe.Exception('Expected diagnostic to mention compat, got: ${diag.message}');
-			if (diag.message.indexOf(expectedReplacement) < 0)
+			if (!diag.message.contains(expectedReplacement))
 				throw new haxe.Exception('Expected diagnostic to mention $expectedReplacement, got: ${diag.message}');
 		}
 		if (!failed)

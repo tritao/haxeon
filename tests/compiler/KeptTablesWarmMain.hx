@@ -174,7 +174,7 @@ class KeptTablesWarmMain {
 	}
 
 	static function swap(text:String, from:String, to:String):String {
-		if (text.indexOf(from) < 0)
+		if (!text.contains(from))
 			throw 'the steps edit "$from", which the program does not contain';
 		return StringTools.replace(text, from, to);
 	}

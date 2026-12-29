@@ -214,7 +214,7 @@ class GenericSpecializationRequestMain {
 	static function expectConflict(what:String, run:Void->Void):Void {
 		var failure:Null<String> = null;
 		try run() catch (error:Dynamic) failure = Std.string(error);
-		if (failure == null || failure.indexOf("different inputs") < 0)
+		if (failure == null || !failure.contains("different inputs"))
 			throw '$what did not fail the request check: $failure';
 	}
 }

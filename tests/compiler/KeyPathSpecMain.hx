@@ -56,7 +56,7 @@ class KeyPathSpecMain {
 	static function reject(prefix:String, body:String, message:String, code:Null<String>):Void {
 		try compiler.Frontend.type(prefix + 'function main():Int { ' + body + ' return 42; }')
 		catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(message) < 0 || code != null
+			if (!error.diagnostic.message.contains(message) || code != null
 				&& error.diagnostic.code != code) throw error;
 			return;
 		}

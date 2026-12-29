@@ -69,7 +69,7 @@ class EnumAbstractDeclaredTypeMain {
 		try {
 			compiler.compile("Main");
 		} catch (error:Dynamic) {
-			rejected = Std.string(error).indexOf('Unknown variable "Shared"') >= 0;
+			rejected = Std.string(error).contains('Unknown variable "Shared"');
 		}
 		if (!rejected)
 			throw "An Int-typed position cannot choose between two enum abstracts that declare the value";

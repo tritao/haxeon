@@ -272,7 +272,7 @@ class ReachabilityWarmEditMain {
 		// Main asks for a specialization of its own, which no edit changes.
 		var files = initialSources(),
 			main = StringTools.replace(mainSource, "Used.two();",
-				"Used.two() + Gen.twice(1).length" + (mainSource.indexOf(call) >= 0 ? "" : call) + ";");
+				"Used.two() + Gen.twice(1).length" + (mainSource.contains(call) ? "" : call) + ";");
 		files.set("Main.hx", main);
 		files.set("Gen.hx", "class Gen { @:generic public static function twice<T>(x:T):Array<T> return [x, x]; }");
 		var session = newCompiler(files, check);
@@ -366,7 +366,7 @@ class ReachabilityWarmEditMain {
 			var demand = scope.demandWalkGivers, text = files.get("Shapes.hx") ?? "";
 			if (demand == null)
 				throw '$label: the session keeps no record of what gave each edge first';
-			if (text.indexOf(from) < 0)
+			if (!text.contains(from))
 				throw '$label: nothing to edit';
 			text = StringTools.replace(text, from, to);
 			files.set("Shapes.hx", text);

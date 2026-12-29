@@ -21,14 +21,14 @@ class MissingPathMain {
 			'[submodule "vendor/kit"]\n\tpath = vendor/kit\n\turl = https://example.invalid/kit.git\n'
 			+ '[submodule "vendor/filled"]\n\tpath = vendor/filled\n\turl = https://example.invalid/filled.git\n');
 		var plain = MissingPath.describe("Native input", Path.join([repository, "elsewhere", "CMakeLists.txt"]));
-		if (plain.indexOf("not initialized") >= 0)
+		if (plain.contains("not initialized"))
 			throw 'A path outside any submodule was reported as one: $plain';
 		var inKit = MissingPath.describe("Native input", Path.join([repository, "vendor", "kit", "CMakeLists.txt"]));
-		if (inKit.indexOf("vendor/kit is a git submodule that is not initialized") < 0
-			|| inKit.indexOf("git submodule update --init vendor/kit") < 0)
+		if (!inKit.contains("vendor/kit is a git submodule that is not initialized")
+			|| !inKit.contains("git submodule update --init vendor/kit"))
 			throw 'An uninitialized submodule was not named: $inKit';
 		var filled = MissingPath.describe("Native input", Path.join([repository, "vendor", "filled", "missing.txt"]));
-		if (filled.indexOf("not initialized") >= 0)
+		if (filled.contains("not initialized"))
 			throw 'A missing file in an initialized submodule was blamed on it: $filled';
 		// The example builds link the checkout's vendor/ into a tree of their own.
 		var tree = Path.join([root, "tree"]);
@@ -36,7 +36,7 @@ class MissingPathMain {
 		if (Sys.systemName() != "Windows") {
 			Sys.command("ln", ["-s", Path.join([repository, "vendor"]), Path.join([tree, "vendor"])]);
 			var linked = MissingPath.describe("Native input", Path.join([tree, "vendor", "kit", "CMakeLists.txt"]));
-			if (linked.indexOf("vendor/kit is a git submodule that is not initialized") < 0)
+			if (!linked.contains("vendor/kit is a git submodule that is not initialized"))
 				throw 'An uninitialized submodule reached through a symlink was not named: $linked';
 		}
 		Sys.command("rm", ["-rf", root]);

@@ -25,7 +25,7 @@ class FlagsMain {
 			c.compile("Main")
 		catch (failure:Dynamic)
 			error = Std.string(failure);
-		if (error.indexOf(message) < 0)
+		if (!error.contains(message))
 			throw 'Expected "$message", got "$error"';
 	}
 

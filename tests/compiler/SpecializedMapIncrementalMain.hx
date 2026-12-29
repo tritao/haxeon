@@ -47,9 +47,9 @@ class SpecializedMapIncrementalMain {
 		var hasValue = false, hasInt = false;
 		for (object in program.objects) {
 			if (StringTools.startsWith(object.name, "__haxeon_hashable_map_")) throw "old generated map object remains";
-			if (object.name.indexOf("$owner:std.collections.HashMap[layout,layout]<Int,class:Value<>>") >= 0)
+			if (object.name.contains("$owner:std.collections.HashMap[layout,layout]<Int,class:Value<>>"))
 				hasValue = true;
-			if (object.name.indexOf("$owner:std.collections.HashMap[layout,layout]<Int,Int>") >= 0)
+			if (object.name.contains("$owner:std.collections.HashMap[layout,layout]<Int,Int>"))
 				hasInt = true;
 		}
 		if (hasValue != expected || hasInt == expected)

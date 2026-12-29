@@ -11,14 +11,15 @@ import sys.io.File;
 class HlOpcodeTableMain {
 	static function main():Void {
 		var text = File.getContent("vendor/hashlink/src/opcodes.h");
-		text = text.substring(text.indexOf("\nOP_BEGIN"), text.indexOf("\nOP_END"));
+		final begin = Needed.present(text.splitOnce("\nOP_BEGIN"), "OP_BEGIN").after;
+		text = Needed.present(begin.splitOnce("\nOP_END"), "OP_END").before;
 		var entry = ~/OP\((\w+),\s*(\w+),\s*(\w+),\s*(\w+)\)/, numbers = numbersByName(), index = 0, checked = 0;
 		while (entry.match(text)) {
 			var name = entry.matched(1), first = entry.matched(2), second = entry.matched(3), third = entry.matched(4);
 			text = entry.matchedRight();
 			if (name == "OLast")
 				break;
-			var short = name.substr(1);
+			var short = name.removePrefix("O");
 			expect(numbers.exists(short), 'HlOpcode has no $short');
 			expect(numbers.get(short) == index,
 				'HlOpcode.$short is ${numbers.get(short)}, opcodes.h numbers it $index');

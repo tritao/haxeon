@@ -229,7 +229,7 @@ class SourceManifestChangeMain {
 	}
 
 	static function expectUntyped(result:CompileResult, name:String, label:String):Void
-		expect([for (retyped in result.retyped) if (retyped.indexOf(name) >= 0) retyped].length == 0,
+		expect([for (retyped in result.retyped) if (retyped.contains(name)) retyped].length == 0,
 			label + ": " + name + " is not typed again: " + result.retyped);
 
 	static function save(dir:String, file:String, text:String):Void

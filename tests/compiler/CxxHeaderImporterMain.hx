@@ -91,10 +91,10 @@ class CxxHeaderImporterMain {
 		} catch (error:Dynamic) {
 			missingDependency = Std.string(error);
 		}
-		expect(missingDependency.indexOf("CXX019") >= 0 && missingDependency.indexOf("cxxmissing::Hidden") >= 0,
+		expect(missingDependency.contains("CXX019") && missingDependency.contains("cxxmissing::Hidden"),
 			"missing selected C++ type dependencies should have an explicit diagnostic");
 		var generated = HxiWriter.write(imported.hxi, "// test");
-		expect(generated.indexOf("@nonBlocking") < 0, "lowered C++ functions should be blocking");
+		expect(!generated.contains("@nonBlocking"), "lowered C++ functions should be blocking");
 		expect(imported.plans.length == 5,
 			"C++ lowering should expose one direct native call plan per imported function or method");
 		for (plan in imported.plans)
@@ -103,17 +103,13 @@ class CxxHeaderImporterMain {
 				case _:
 					throw "CXX_ABI_V1 calls should use the generic direct-symbol dispatch plan";
 			}
-		expect(generated.indexOf('extern fn __cxx_nkui__DisplayList__reset(\n\t\t__this: ptr<__cxx_nkui__DisplayList>\n\t) -> void @symbol("_ZN4nkui11DisplayList5resetEv")')
-			>= 0,
+		expect(generated.contains('extern fn __cxx_nkui__DisplayList__reset(\n\t\t__this: ptr<__cxx_nkui__DisplayList>\n\t) -> void @symbol("_ZN4nkui11DisplayList5resetEv")'),
 			"instance methods should lower to HXI functions with an opaque this pointer");
-		expect(generated.indexOf('extern fn __cxx_nkui__DisplayList__size(\n\t\t__this: ptr<const<__cxx_nkui__DisplayList>>\n\t)')
-			>= 0,
+		expect(generated.contains('extern fn __cxx_nkui__DisplayList__size(\n\t\t__this: ptr<const<__cxx_nkui__DisplayList>>\n\t)'),
 			"const methods should lower this as a const opaque pointer");
-		expect(generated.indexOf('extern fn __cxx_nkui__consume(\n\t\tvalue: ptr<__cxx_nkui__DisplayList>,\n\t\tmode: ptr<const<__cxx_nkui__Mode>>\n\t)')
-			>= 0,
+		expect(generated.contains('extern fn __cxx_nkui__consume(\n\t\tvalue: ptr<__cxx_nkui__DisplayList>,\n\t\tmode: ptr<const<__cxx_nkui__Mode>>\n\t)'),
 			"C++ references should lower to non-null pointer ABI values");
-		expect(generated.indexOf('extern fn __cxx_nkui__acquire() -> ptr<__cxx_nkui__DisplayList> @symbol("_ZN4nkui7acquireEv") @borrowed;')
-			>= 0,
+		expect(generated.contains('extern fn __cxx_nkui__acquire() -> ptr<__cxx_nkui__DisplayList> @symbol("_ZN4nkui7acquireEv") @borrowed;'),
 			"C++ object pointer results should default to borrowed ownership");
 		var parsed:HxiInterface = HxiParser.parse("cxx_import_fixture.hxi", generated),
 			functions = HxiAbi.forInterface(parsed).functions(),
@@ -133,10 +129,10 @@ class CxxHeaderImporterMain {
 			projection = projections.length == 1 ? projections[0].source : "";
 		expect(projections.length == 1
 			&& projections[0].file == "DisplayList.hx"
-			&& projection.indexOf("class DisplayList") >= 0
-			&& projection.indexOf("public function reset():Void") >= 0
-			&& projection.indexOf("public function size():Int64") >= 0
-			&& projection.indexOf("public static function make(value:Int):Int") >= 0,
+			&& projection.contains("class DisplayList")
+			&& projection.contains("public function reset():Void")
+			&& projection.contains("public function size():Int64")
+			&& projection.contains("public static function make(value:Int):Int"),
 			"C++ records should produce Haxe object wrappers over their lowered HXI methods");
 		var callbackImport = CxxHeaderImporter.importHeader("tests/ffi/cxx_runtime_fixture.hpp", "x86_64-linux-gnu",
 			["tests/ffi"], "clang++", "cxx_callback");
@@ -176,12 +172,11 @@ class CxxHeaderImporterMain {
 			&& setHandlerFunction != null
 			&& setHandlerFunction.parameters.length == 1
 			&& setHandlerFunction.parameters[0].retained
-			&& callbackHxi.indexOf("callback __cxx_nkui__BinaryCallback = fn(arg0: c_int, arg1: c_int) -> c_int;") >= 0
-			&& callbackHxi.indexOf("callback __cxx_callback_") >= 0
-			&& callbackHxi.indexOf("extern fn __cxx_nkui__acquire_handler() -> __cxx_nkui__BinaryCallback") >= 0
-			&& callbackHxi.indexOf("extern fn __cxx_nkui__apply(\n\t\tcallback: __cxx_nkui__BinaryCallback,") >= 0
-			&& callbackHxi.indexOf("extern fn __cxx_nkui__set_handler(\n\t\tcallback: __cxx_nkui__BinaryCallback @retained\n\t)")
-			>= 0,
+			&& callbackHxi.contains("callback __cxx_nkui__BinaryCallback = fn(arg0: c_int, arg1: c_int) -> c_int;")
+			&& callbackHxi.contains("callback __cxx_callback_")
+			&& callbackHxi.contains("extern fn __cxx_nkui__acquire_handler() -> __cxx_nkui__BinaryCallback")
+			&& callbackHxi.contains("extern fn __cxx_nkui__apply(\n\t\tcallback: __cxx_nkui__BinaryCallback,")
+			&& callbackHxi.contains("extern fn __cxx_nkui__set_handler(\n\t\tcallback: __cxx_nkui__BinaryCallback @retained\n\t)"),
 			"C++ function-pointer aliases should lower to typed HXI callbacks without a thunk");
 		var callbackPlan = Lambda.find(callbackImport.plans, plan -> plan.name == "__cxx_nkui__apply");
 		var callbackArgumentValid = callbackPlan != null && switch callbackPlan.arguments[0] {
@@ -195,11 +190,11 @@ class CxxHeaderImporterMain {
 		expect(callbackArgumentValid && callbackDispatchValid,
 			"C++ callback parameters should use the existing direct native call plan");
 		var temporaryRoot = Sys.getEnv("TMPDIR");
-		if (temporaryRoot == null || temporaryRoot.length == 0)
+		if (temporaryRoot == null || temporaryRoot.isEmpty())
 			temporaryRoot = Sys.getEnv("TEMP");
-		if (temporaryRoot == null || temporaryRoot.length == 0)
+		if (temporaryRoot == null || temporaryRoot.isEmpty())
 			temporaryRoot = Sys.getEnv("TMP");
-		if (temporaryRoot == null || temporaryRoot.length == 0)
+		if (temporaryRoot == null || temporaryRoot.isEmpty())
 			temporaryRoot = ".";
 		var compileDatabase = Path.join([
 			temporaryRoot,
@@ -224,27 +219,27 @@ class CxxHeaderImporterMain {
 			CxxHeaderImporter.importHeader("tests/ffi/cxx_unsupported_fixture.hpp", "x86_64-linux-gnu", ["tests/ffi"]);
 		} catch (error:Dynamic)
 			diagnostics = Std.string(error);
-		expect(diagnostics.indexOf("CXX003") >= 0 && diagnostics.indexOf("CXX004") >= 0
-			&& diagnostics.indexOf("CXX001") >= 0
-			&& diagnostics.indexOf("CXX022") >= 0,
+		expect(diagnostics.contains("CXX003") && diagnostics.contains("CXX004")
+			&& diagnostics.contains("CXX001")
+			&& diagnostics.contains("CXX022"),
 			"unsupported C++ constructs should produce first-class diagnostics");
 		var trivialDiagnostics = "";
 		try {
 			CxxHeaderImporter.importHeader("tests/ffi/cxx_trivial_fixture.hpp", "x86_64-linux-gnu", ["tests/ffi"]);
 		} catch (error:Dynamic)
 			trivialDiagnostics = Std.string(error);
-		expect(trivialDiagnostics.indexOf("CXX002") >= 0,
+		expect(trivialDiagnostics.contains("CXX002"),
 			"class values should be disabled unless trivial-value lowering is explicitly enabled");
 		var trivial = CxxHeaderImporter.importHeader("tests/ffi/cxx_trivial_fixture.hpp", "x86_64-linux-gnu",
 			["tests/ffi"], "clang++", "cxx_trivial", null, null,
 			null, "c++20", null, null, true),
 			trivialText = HxiWriter.write(trivial.hxi, "// test"),
 			trivialSource = compiler.ffi.hxi.HxiProjection.source(trivial.hxi);
-		expect(trivialText.indexOf("struct __cxx_Point") >= 0
-			&& trivialText.indexOf("extern fn __cxx_make_point() -> __cxx_Point") >= 0
-			&& trivialSource.indexOf("var x(get, set):Int") >= 0
-			&& trivialSource.indexOf("static inline function byteSize():Int return 8") >= 0
-			&& trivialSource.indexOf("static function arrayOf(values:Array<__cxx_Point>)") >= 0,
+		expect(trivialText.contains("struct __cxx_Point")
+			&& trivialText.contains("extern fn __cxx_make_point() -> __cxx_Point")
+			&& trivialSource.contains("var x(get, set):Int")
+			&& trivialSource.contains("static inline function byteSize():Int return 8")
+			&& trivialSource.contains("static function arrayOf(values:Array<__cxx_Point>)"),
 			"validated standard-layout records should lower by value only under the explicit trivial-value policy");
 		var hosted = CxxHeaderImporter.importHeader("tests/ffi/cxx_hosted_fixture.hpp", ClangInvocation.hostTarget(),
 			["tests/ffi"]);
@@ -258,7 +253,7 @@ class CxxHeaderImporterMain {
 			CxxHeaderImporter.importHeader("tests/ffi/cxx_lifetime_fixture.hpp", "x86_64-linux-gnu", ["tests/ffi"]);
 		} catch (error:Dynamic)
 			lifetimeDisabled = Std.string(error);
-		expect(lifetimeDisabled.indexOf("CXX008") >= 0, "C++ lifetime operations should require explicit opt-in");
+		expect(lifetimeDisabled.contains("CXX008"), "C++ lifetime operations should require explicit opt-in");
 		var lifetime = CxxHeaderImporter.importHeader("tests/ffi/cxx_lifetime_fixture.hpp", "x86_64-linux-gnu",
 			["tests/ffi"], "clang++", "cxx_lifetime",
 			null, null, null, "c++20", null, null, false, true),
@@ -276,15 +271,15 @@ class CxxHeaderImporterMain {
 			}
 		expect(hasConstructorDispatch
 			&& hasDestructorDispatch
-			&& lifetimeText.indexOf("@symbol(\"_ZN7cxxlife6WidgetC1Ei\")") >= 0
-			&& lifetimeText.indexOf("@symbol(\"_ZN7cxxlife6WidgetD1Ev\")") >= 0,
+			&& lifetimeText.contains("@symbol(\"_ZN7cxxlife6WidgetC1Ei\")")
+			&& lifetimeText.contains("@symbol(\"_ZN7cxxlife6WidgetD1Ev\")"),
 			"opted-in C++ lifetimes should lower constructor and destructor symbols into HXI");
-		expect(lifetimeProjection.indexOf('@:hlNative("haxeon_runtime")') >= 0
-			&& lifetimeProjection.indexOf("__CxxNativeMemory_Widget.native_pointer_alloc") >= 0
-			&& lifetimeProjection.indexOf("public static function create(value:Int):Widget") >= 0
-			&& lifetimeProjection.indexOf("public function close():Void") >= 0
-			&& lifetimeProjection.indexOf("C++ object is closed") >= 0
-			&& lifetimeProjection.indexOf("public function ~Widget") < 0,
+		expect(lifetimeProjection.contains('@:hlNative("haxeon_runtime")')
+			&& lifetimeProjection.contains("__CxxNativeMemory_Widget.native_pointer_alloc")
+			&& lifetimeProjection.contains("public static function create(value:Int):Widget")
+			&& lifetimeProjection.contains("public function close():Void")
+			&& lifetimeProjection.contains("C++ object is closed")
+			&& !lifetimeProjection.contains("public function ~Widget"),
 			"C++ lifetime projection should allocate owned objects and hide ABI destructor names");
 		var owned = CxxHeaderImporter.importHeader("tests/ffi/cxx_owned_fixture.hpp", "x86_64-linux-gnu", ["tests/ffi"],
 			"clang++", "cxx_owned",
@@ -303,11 +298,11 @@ class CxxHeaderImporterMain {
 			&& ownedRelease != null
 			&& ownedAcquire.thunkSymbol != null
 			&& ownedRelease.thunkSymbol != null
-			&& ownedText.indexOf('@owned("' + ownedRelease.thunkSymbol + '")') >= 0
+			&& ownedText.contains('@owned("' + ownedRelease.thunkSymbol + '")')
 			&& ownedFunctions != null
-			&& ownedFunctions.source.indexOf("return OwnedWidget.adopt") >= 0
+			&& ownedFunctions.source.contains("return OwnedWidget.adopt")
 			&& ownedWidget != null
-			&& ownedWidget.source.indexOf("public function close():Bool") >= 0,
+			&& ownedWidget.source.contains("public function close():Bool"),
 			"explicit C++ factory ownership should lower through release thunks and closeable object projections");
 		var invalidOwnership = "";
 		try {
@@ -317,7 +312,7 @@ class CxxHeaderImporterMain {
 				["cxxown::acquire" => "cxxown::released"]);
 		} catch (error:Dynamic)
 			invalidOwnership = Std.string(error);
-		expect(invalidOwnership.indexOf("CXX020") >= 0,
+		expect(invalidOwnership.contains("CXX020"),
 			"invalid C++ release contracts should produce an explicit ownership diagnostic");
 		var msvc = CxxHeaderImporter.importHeader("tests/ffi/cxx_lifetime_fixture.hpp", "x86_64-pc-windows-msvc",
 			["tests/ffi"], "clang++",
@@ -338,8 +333,8 @@ class CxxHeaderImporterMain {
 			&& msvc.model.records[0].size == 4
 			&& hasMsvcConstructor
 			&& hasMsvcDestructor
-			&& msvcText.indexOf('@target("x86_64-pc-windows-msvc")') >= 0
-			&& msvcProjection.indexOf("public static function create(value:Int):Widget") >= 0,
+			&& msvcText.contains('@target("x86_64-pc-windows-msvc")')
+			&& msvcProjection.contains("public static function create(value:Int):Widget"),
 			"MSVC x64 C++ imports should retain Clang's constructor/destructor symbols and target layout");
 		var msvcCxx = CxxHeaderImporter.importHeader("tests/ffi/cxx_import_fixture.hpp", "x86_64-pc-windows-msvc",
 			["tests/ffi"], "clang++", "cxx_msvc");
@@ -356,7 +351,7 @@ class CxxHeaderImporterMain {
 			CxxHeaderImporter.importHeader("tests/ffi/cxx_virtual_fixture.hpp", "x86_64-linux-gnu", ["tests/ffi"]);
 		} catch (error:Dynamic)
 			virtualDisabled = Std.string(error);
-		expect(virtualDisabled.indexOf("CXX004") >= 0, "virtual C++ methods should remain opt-in");
+		expect(virtualDisabled.contains("CXX004"), "virtual C++ methods should remain opt-in");
 		var virtual = CxxHeaderImporter.importHeader("tests/ffi/cxx_virtual_fixture.hpp", "x86_64-linux-gnu",
 			["tests/ffi"], "clang++", "cxx_virtual", null,
 			null, null, "c++20", null, null, false, false, true),
@@ -382,8 +377,8 @@ class CxxHeaderImporterMain {
 				case _:
 					throw "C++ virtual methods should lower to an indirect vtable call plan";
 			}
-		expect(virtualProjection.indexOf("native_virtual_invoke_1") >= 0
-			&& virtualProjection.indexOf("vtableIndex:Int") >= 0,
+		expect(virtualProjection.contains("native_virtual_invoke_1")
+			&& virtualProjection.contains("vtableIndex:Int"),
 			"C++ virtual projections should call the runtime vtable dispatch primitive");
 		var msvcVirtualDiagnostics = "";
 		try {
@@ -392,7 +387,7 @@ class CxxHeaderImporterMain {
 				"c++20", null, null, false, false, true);
 		} catch (error:Dynamic)
 			msvcVirtualDiagnostics = Std.string(error);
-		expect(msvcVirtualDiagnostics.indexOf("CXX015") >= 0,
+		expect(msvcVirtualDiagnostics.contains("CXX015"),
 			"MSVC virtual dispatch should remain rejected until its ABI profile is implemented");
 		var thunked = CxxHeaderImporter.importHeader("tests/ffi/cxx_thunk_fixture.hpp", ClangInvocation.hostTarget(),
 			["tests/ffi"], "clang++", "cxx_thunk",
@@ -415,9 +410,9 @@ class CxxHeaderImporterMain {
 			&& thunkAcquire.thunkSymbol != null
 			&& thunkMethod != null
 			&& thunkMethod.thunkSymbol != null
-			&& thunkSource.indexOf("catch (const std::exception &error)") >= 0
-			&& thunkSource.indexOf(thunkFunction.thunkSymbol) >= 0
-			&& thunkSource.indexOf(thunkMethod.thunkSymbol) >= 0,
+			&& thunkSource.contains("catch (const std::exception &error)")
+			&& thunkSource.contains(Needed.present(thunkFunction.thunkSymbol, "thunkFunction.thunkSymbol"))
+			&& thunkSource.contains(Needed.present(thunkMethod.thunkSymbol, "thunkMethod.thunkSymbol")),
 			"opted-in C++ thunks should emit stable C-ABI exception boundaries");
 		if (thunkAddPlan != null)
 			expect(thunkAddPlan.symbol == Needed.present(thunkFunction, "thunkFunction").thunkSymbol
@@ -441,7 +436,7 @@ class CxxHeaderImporterMain {
 		} catch (error:Dynamic)
 			stringViewDisabled = Std.string(error);
 		var stringViewDetails = stringViewDisabled;
-		if (stringViewDetails.length == 0 && stringViewImported != null) {
+		if (stringViewDetails.isEmpty() && stringViewImported != null) {
 			var importedTypes:Array<String> = [];
 			for (record in stringViewImported.model.records)
 				for (method in record.methods)
@@ -453,7 +448,7 @@ class CxxHeaderImporterMain {
 					importedTypes.push(functionModel.qualifiedName + "=" + Std.string(parameter.type));
 			stringViewDetails = "import succeeded; parameter types: " + importedTypes.join(", ");
 		}
-		expect(stringViewDetails.indexOf("CXX017") >= 0,
+		expect(stringViewDetails.contains("CXX017"),
 			"std::string_view should require an explicit generated adapter: " + stringViewDetails);
 		var stringView = CxxHeaderImporter.importHeader("tests/ffi/cxx_string_view_fixture.hpp",
 			ClangInvocation.hostTarget(), ["tests/ffi"], "clang++",
@@ -486,11 +481,11 @@ class CxxHeaderImporterMain {
 			&& CxxTypeTools.isStringView(viewFunction.parameters[0].type)
 			&& viewMethod.thunkSymbol != null
 			&& viewFunction.thunkSymbol != null
-			&& stringViewText.indexOf("value: utf8,\n\t\tvalue__length: usize") >= 0
-			&& stringViewSource.indexOf("std::string_view(arg0, arg0__length)") >= 0
-			&& stringViewProjection.indexOf("public function count(value:String):Int") >= 0
-			&& stringViewProjection.indexOf("__cxx_value_bytes_0.length") >= 0
-			&& stringViewFunctions.indexOf("public static function count(value:String):Int") >= 0,
+			&& stringViewText.contains("value: utf8,\n\t\tvalue__length: usize")
+			&& stringViewSource.contains("std::string_view(arg0, arg0__length)")
+			&& stringViewProjection.contains("public function count(value:String):Int")
+			&& stringViewProjection.contains("__cxx_value_bytes_0.length")
+			&& stringViewFunctions.contains("public static function count(value:String):Int"),
 			"std::string_view should lower to a thunked pointer/length ABI and a String projection");
 		if (viewMethodPlan != null)
 			switch viewMethodPlan.arguments {
@@ -510,7 +505,7 @@ class CxxHeaderImporterMain {
 				["tests/ffi"]);
 		} catch (error:Dynamic)
 			spanDisabled = Std.string(error);
-		expect(spanDisabled.indexOf("CXX018") >= 0,
+		expect(spanDisabled.contains("CXX018"),
 			"std::span byte adapters should require an explicit generated adapter");
 		var span = CxxHeaderImporter.importHeader("tests/ffi/cxx_span_fixture.hpp", ClangInvocation.hostTarget(),
 			["tests/ffi"], "clang++", "cxx_span",
@@ -539,12 +534,12 @@ class CxxHeaderImporterMain {
 			&& CxxTypeTools.isByteSpan(spanFunction.parameters[0].type)
 			&& spanMethod.thunkSymbol != null
 			&& spanFunction.thunkSymbol != null
-			&& spanText.indexOf("value: ptr<u8>,\n\t\tvalue__length: usize") >= 0
-			&& spanSource.indexOf("std::span<const std::byte>(arg0, arg0__length)") >= 0
-			&& spanSource.indexOf("std::span<const std::uint8_t>(arg0, arg0__length)") >= 0
-			&& spanProjection.indexOf("public function byteCount(value:std.bytes.Bytes):Int") >= 0
-			&& spanProjection.indexOf("value.length") >= 0
-			&& spanFunctions.indexOf("public static function byteCount(value:std.bytes.Bytes):Int") >= 0,
+			&& spanText.contains("value: ptr<u8>,\n\t\tvalue__length: usize")
+			&& spanSource.contains("std::span<const std::byte>(arg0, arg0__length)")
+			&& spanSource.contains("std::span<const std::uint8_t>(arg0, arg0__length)")
+			&& spanProjection.contains("public function byteCount(value:std.bytes.Bytes):Int")
+			&& spanProjection.contains("value.length")
+			&& spanFunctions.contains("public static function byteCount(value:std.bytes.Bytes):Int"),
 			"read-only byte std::span should lower to a thunked pointer/length ABI and a Bytes projection");
 		if (spanMethodPlan != null)
 			switch spanMethodPlan.arguments {

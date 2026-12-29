@@ -62,7 +62,7 @@ class ModuleExceptionStackMain {
 			throw '$what: the message does not start with the module\'s own: $message';
 		if (lines.length < 2)
 			throw '$what: the message names no frames: $message';
-		if (lines[1].indexOf(".new(") >= 0 || lines[1].indexOf("RuntimeError.raise") >= 0)
+		if (lines[1].contains(".new(") || lines[1].contains("RuntimeError.raise"))
 			throw '$what: the message starts with the frames that made the exception: $message';
 		var last = -1;
 		for (frame in frames) {
@@ -77,7 +77,7 @@ class ModuleExceptionStackMain {
 
 	static function indexOf(lines:Array<String>, part:String):Int {
 		for (i in 0...lines.length)
-			if (lines[i].indexOf(part) >= 0)
+			if (lines[i].contains(part))
 				return i;
 		return -1;
 	}

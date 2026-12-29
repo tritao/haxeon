@@ -103,7 +103,7 @@ class FieldStorageSelectionMain {
 		try {
 			new IrOptionalFieldStorage(declarations).rewrite([fn]);
 		} catch (error:Dynamic) {
-			if (Std.string(error).indexOf("Incompatible optional field copy") < 0)
+			if (!Std.string(error).contains("Incompatible optional field copy"))
 				throw error;
 			caught = true;
 		}

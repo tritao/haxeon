@@ -217,7 +217,7 @@ class LambdaRenumberPatchMain {
 			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)) {
 			case Ok(_):
-			case Err(ClosuresHeld(message)) if (message.indexOf("Ui.stored[") >= 0):
+			case Err(ClosuresHeld(message)) if (message.contains("Ui.stored[")):
 				Sys.println('$label: refused, $message');
 				return;
 			case Err(error):

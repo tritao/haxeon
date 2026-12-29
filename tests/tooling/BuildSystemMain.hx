@@ -160,7 +160,7 @@ class BuildSystemMain {
 			try {
 				build.native.ZigToolchain.cmakeArguments(sdk());
 			} catch (e:compiler.core.UsageError) {
-				threw = e.message.indexOf("haxeon setup zig") >= 0;
+				threw = e.message.contains("haxeon setup zig");
 			}
 			expect(threw, "missing Zig toolchain must tell user to run haxeon setup zig");
 			var zigExe = build.native.ZigToolchain.executable(sdk());
@@ -203,7 +203,7 @@ class BuildSystemMain {
 			expect(plain.generator.slice(0, 2).join(" ") == "-G Ninja", "a Ninja tree must name its generator");
 			for (argument in plain.generator)
 				if (StringTools.startsWith(argument, "-DCMAKE_MAKE_PROGRAM="))
-					expect(Path.isAbsolute(argument.substr("-DCMAKE_MAKE_PROGRAM=".length)),
+					expect(Path.isAbsolute(argument.removePrefix("-DCMAKE_MAKE_PROGRAM=")),
 						"CMake must be told of a Ninja only by its path");
 			expect(CMakeInvocation.forTree(linux, sdk(), [directory], false).generator.length == 0,
 				"a tree without Ninja must keep CMake's generator");
@@ -226,12 +226,12 @@ class BuildSystemMain {
 			Sys.putEnv("HAXEON_TOOLCHAIN", "zig");
 			var zig = CMakeInvocation.forTree(linux, sdk(), [directory], true);
 			for (invocation in [zig, CMakeInvocation.forCompiler(null, sdk(), [directory])])
-				expect(Lambda.exists(invocation.toolchain, argument -> argument.indexOf("zig-cc") >= 0),
+				expect(Lambda.exists(invocation.toolchain, argument -> argument.contains("zig-cc")),
 					"HAXEON_TOOLCHAIN=zig must reach every tree");
 			var setting = "-DCMAKE_C_COMPILER=",
 				zigCompiler = [
 					for (argument in zig.toolchain)
-						if (StringTools.startsWith(argument, setting)) argument.substr(setting.length)
+						if (StringTools.startsWith(argument, setting)) argument.removePrefix(setting)
 				][0];
 			for (configured in [
 				{compiler: "/usr/bin/cc", kept: plain, dropped: zig},
@@ -391,7 +391,7 @@ class BuildSystemMain {
 							if (Path.withoutDirectory(output)
 							== prefix + name + environment.toolchain.sharedLibrarySuffix) output
 					].length == 1, "aggregate outputs must use the target's real library filenames");
-				expect(action.outputs.join("\n").indexOf(".hdll") < 0,
+				expect(!action.outputs.join("\n").contains(".hdll"),
 					"aggregate outputs must not include a synthetic HDLL");
 				for (output in action.outputs) {
 					ensureDirectory(Path.directory(output));
@@ -421,7 +421,7 @@ class BuildSystemMain {
 				Compiler("fixture", [], root, new Map(), () -> 0), true, true),
 			result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([action]));
 		var message = result.actions[0].message;
-		expect(result.exitCode != 0 && message != null && message.indexOf(output) >= 0,
+		expect(result.exitCode != 0 && message != null && message.contains(output),
 			"a successful command missing a declared output must fail with its path");
 		if (Sys.systemName() != "Windows") {
 			var ran = false,
@@ -504,7 +504,7 @@ class BuildSystemMain {
 		} catch (error:Dynamic) {
 			wasm64Error = Std.string(error);
 		}
-		expect(wasm64Error != null && wasm64Error.indexOf("not implemented") >= 0,
+		expect(wasm64Error != null && wasm64Error.contains("not implemented"),
 			"wasm64 should be rejected as not implemented");
 		var androidToolchain = ToolchainInfo.detect(android),
 			wasmToolchain = ToolchainInfo.detect(wasm);
@@ -516,7 +516,7 @@ class BuildSystemMain {
 		var root = temporaryDirectory("target-layout"),
 			environment = new BuildEnvironment(root, Path.join([root, "build"]), BuildProfile.Debug, android),
 			layout = new TargetLayout(environment);
-		expect(layout.targetDirectory() == "android-arm64" && layout.packageRoot("foo").indexOf("android-arm64") >= 0,
+		expect(layout.targetDirectory() == "android-arm64" && layout.packageRoot("foo").contains("android-arm64"),
 			"non-host artifacts should be isolated by target");
 		var msvcToolchain = new NativeToolchain(new BuildEnvironment(root, Path.join([root, "build-msvc"]),
 			BuildProfile.Debug, windows)),
@@ -592,7 +592,7 @@ class BuildSystemMain {
 			"artifact identity should be deterministic");
 		expect(!module.equals(new ArtifactId("app", ArtifactKind.HashLinkModule, target, "debug")),
 			"artifact variants should distinguish identity");
-		expect(module.toString().indexOf(target.toString()) >= 0, "artifact display should expose its target");
+		expect(module.toString().contains(target.toString()), "artifact display should expose its target");
 		expect(first.toDebugString() == second.toDebugString(), "plan output should not depend on insertion order");
 		var cycleDetected = false;
 		try {
@@ -784,7 +784,7 @@ class BuildSystemMain {
 			return;
 		var root = temporaryDirectory("jobserver"),
 			server = Needed.present(JobServer.start(root, 2), "a job server on a host with FIFOs");
-		expect(server.makeFlags.indexOf("--jobserver-auth=fifo:" + server.path) >= 0,
+		expect(server.makeFlags.contains("--jobserver-auth=fifo:" + server.path),
 			"clients find the pool through MAKEFLAGS");
 		expect(server.acquire() && server.acquire(), "a pool of two tokens hands out two tokens");
 		var third = false, finished = new Lock();
@@ -1545,7 +1545,7 @@ class BuildSystemMain {
 			files = WatchRun.snapshot(project),
 			names = [
 				for (path in files.keys())
-					path.split("\\").join("/").substr(root.split("\\").join("/").length + 1)
+					path.split("\\").join("/").removePrefix(root.split("\\").join("/") + "/")
 			];
 		names.sort(Reflect.compare);
 		expect(names.join(",") == "haxeon.toml,src/Main.hx,src/deep/er/B.hx,src/folder.hx/C.hx",
@@ -1558,7 +1558,8 @@ class BuildSystemMain {
 		expect(WatchRun.same(files, WatchRun.snapshot(project)), "files nobody wrote keep their snapshot");
 		// The time has a resolution of a second: a same-size save just after the snapshot differs only in its content.
 		var main = Path.join([root, "src", "Main.hx"]), text = File.getContent(main);
-		File.saveContent(main, text.substr(0, text.length - 1) + (text.charAt(text.length - 1) == "x" ? "y" : "x"));
+		File.saveContent(main,
+			text.slice(text.startIndex(), text.indexBefore(text.endIndex())) + (text.endsWith("x") ? "y" : "x"));
 		expect(!WatchRun.same(files, WatchRun.snapshot(project)), "a same-size save right after a snapshot changes it");
 		File.saveContent(main, text);
 		File.saveContent(Path.join([root, "src", "Main.hx"]), "class Main { static function main() {} }
@@ -1613,7 +1614,7 @@ class BuildSystemMain {
 		expect(builds[2] == File.getContent(source), "the last build saw the last save");
 		var kinds:Array<String> = [];
 		for (line in File.getContent(WatchEvents.pathFor(program)).split("\n"))
-			if (line.length > 0)
+			if (!line.isEmpty())
 				kinds.push(haxe.Json.parse(line).kind);
 		expect(kinds.join(",")
 			== "rebuild-started,build-failed,rebuild-started,build-ok,reload,rebuild-started,build-failed",
@@ -1645,7 +1646,7 @@ class BuildSystemMain {
 		WatchEvents.emit(path, "patch-rejected", null, 3, null, null, null, "refused");
 		WatchEvents.emit(null, "ignored");
 		var events:Array<Dynamic> =
-			[for (line in File.getContent(path).split("\n")) if (line.length > 0) haxe.Json.parse(line)];
+			[for (line in File.getContent(path).split("\n")) if (!line.isEmpty()) haxe.Json.parse(line)];
 		expect(events.length == 3, "a new watch starts the file empty, one line per event: " + events.length);
 		expect(events[0].kind == "rebuild-started" && events[0].build == 1 && events[0].changedFiles[0] == "src/A.hx"
 			&& events[0].time > 0,
@@ -1672,7 +1673,7 @@ class BuildSystemMain {
 		batch.close();
 		WatchEvents.emit(path, "build-failed", 2);
 		var batched:Array<Dynamic> =
-			[for (line in File.getContent(path).split("\n")) if (line.length > 0) haxe.Json.parse(line)];
+			[for (line in File.getContent(path).split("\n")) if (!line.isEmpty()) haxe.Json.parse(line)];
 		expect(batched.length == 502, "every output line is written once, then the result: " + batched.length);
 		var ordered = batched.length == 502 && batched[500].line == "last" && batched[501].kind == "build-failed";
 		if (ordered)
@@ -2044,7 +2045,7 @@ class BuildSystemMain {
 			], root, variables(started, fail, extra));
 		}
 		function runs():Int
-			return File.getContent(counter).length;
+			return File.getContent(counter).byteLength();
 		var before = millisecondsFromNow(-60);
 		expect(run(millisecondsFromNow(-60)) == 0 && runs() == 1, "a first run of a step runs it");
 		expect(run(before) == 0 && runs() == 1, "a build that began before the last run skips the step");
@@ -2097,7 +2098,7 @@ class BuildSystemMain {
 		expect(configure(millisecondsFromNow(0)) == 0 && runs() == 14 && configure(before) == 0 && runs() == 14,
 			"a configure is skipped like any step");
 		File.saveContent(cache, "CMAKE_HOME_DIRECTORY:INTERNAL=" + Path.join([root, "elsewhere"]) + "\n");
-		expect(configure(before) == 0 && runs() == 15 && File.getContent(cache).indexOf("elsewhere") < 0,
+		expect(configure(before) == 0 && runs() == 15 && !File.getContent(cache).contains("elsewhere"),
 			"a cache that another source generated is not taken for this build's configure");
 
 		#if (target.threaded && !eval)
@@ -2191,7 +2192,7 @@ class BuildSystemMain {
 				"FAIL" => (fail ? "1" : "")
 			]);
 		function runs():Int
-			return File.getContent(counter).length;
+			return File.getContent(counter).byteLength();
 		function recorded():String
 			return StringTools.trim(File.getContent(mark));
 		expect(run(true) == 0 && runs() == 1 && StringTools.startsWith(recorded(), "1 "),
@@ -2200,7 +2201,7 @@ class BuildSystemMain {
 		expect(run(false) == 0 && runs() == 3 && recorded() == "0 " + version,
 			'a successful probe records the CMake version that ran it: ${recorded()}');
 		expect(run(false) == 0 && runs() == 3, "a successful probe is not repeated");
-		expect(File.getContent(initialCache).indexOf('set(SECOND [==[two]==] CACHE STRING "")') >= 0,
+		expect(File.getContent(initialCache).contains('set(SECOND [==[two]==] CACHE STRING "")'),
 			"the probe writes the initial cache from its entries");
 
 		var restore = NamedMains.keeping(["HAXEON_NATIVE_CACHE"]);
@@ -2218,7 +2219,7 @@ class BuildSystemMain {
 			lowered();
 			expect(!FileSystem.exists(marker), 'lowering forgets a probe recorded as "$content", so it runs again');
 		}
-		expect([for (name in FileSystem.readDirectory(Path.directory(marker))) if (name.indexOf(".unusable-") >= 0)
+		expect([for (name in FileSystem.readDirectory(Path.directory(marker))) if (name.contains(".unusable-"))
 			name].length == 0,
 			"a forgotten probe's mark leaves no copy behind");
 		File.saveContent(marker, "0 " + version + "\n");
@@ -2303,13 +2304,13 @@ class BuildSystemMain {
 		function cacheEntry(tree:String, name:String):Null<String> {
 			for (line in File.getContent(Path.join([tree, "CMakeCache.txt"])).split("\n"))
 				if (StringTools.startsWith(line, name + ":"))
-					return StringTools.trim(line.substr(line.indexOf("=") + 1));
+					return StringTools.trim(line.splitOnce("=")?.after ?? line);
 			return null;
 		}
 		function detected(tree:String):Bool {
 			var log = Path.join([tree, "CMakeFiles", "CMakeConfigureLog.yaml"]);
 			return FileSystem.exists(Path.join([tree, "CMakeFiles", version, "CompilerIdC"]))
-				|| (FileSystem.exists(log) && File.getContent(log).indexOf("Detecting C compiler ABI info") >= 0);
+				|| (FileSystem.exists(log) && File.getContent(log).contains("Detecting C compiler ABI info"));
 		}
 		var seeded = Path.join([root, "seeded"]);
 		expect(configure(seeded) == 0, "a seeded tree configures");
@@ -2379,12 +2380,12 @@ class BuildSystemMain {
 				"publish kept",
 				Process("cmake", [], root, new Map()), new ActionFlags());
 		var direct = NativeCMakeProvider.pruneAction(context, ["kept" => true, "lost" => true], [publishing]);
-		expect(direct != null && direct.description.indexOf(layout.packageRoot("app")) >= 0
-			&& direct.description.indexOf(layout.packageRoot("kept")) < 0
-			&& direct.description.indexOf(foreign) < 0,
+		expect(direct != null && direct.description.contains(layout.packageRoot("app"))
+			&& !direct.description.contains(layout.packageRoot("kept"))
+			&& !direct.description.contains(foreign),
 			"only directories of packages the plan does not write are pruned");
 		expect(direct != null
-			&& direct.description.indexOf("no longer published to " + layout.packageRoot("lost")) >= 0,
+			&& direct.description.contains("no longer published to " + layout.packageRoot("lost")),
 			"a package the plan writes but no longer publishes loses its published libraries");
 		// An action that writes into such a directory runs after the prune: what it builds may have a published name.
 		var writer = ExecutionAction.create(new ActionId("write-lost"), [], [], [Path.join([
@@ -2399,7 +2400,7 @@ class BuildSystemMain {
 			"actions that write into an unpublished directory wait for the prune");
 		var writers = [
 			for (action in PlanLowerer.lower(plan, context).actions)
-				if ([for (output in action.outputs) if (output.indexOf(layout.packageRoot("lost")) == 0) output].length
+				if ([for (output in action.outputs) if (output.startsWith(layout.packageRoot("lost"))) output].length
 				> 0) action
 		];
 		expect(writers.length > 0 && [

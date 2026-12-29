@@ -33,7 +33,7 @@ class NativeMemoryMain {
 			throw "RawPtr operations must lower to explicit pointer and memory IR instructions";
 		if ([
 			for (object in result.ir.objects)
-				if (object.name.indexOf("NativeNode") >= 0) object
+				if (object.name.contains("NativeNode")) object
 		].length != 0)
 			throw "Native records must not become HashLink objects";
 		if (mainFunction == null)
@@ -97,7 +97,7 @@ class NativeMemoryMain {
 			sawFlatGetSpecialization = false,
 			sawFlatMemoryLoad = false;
 		for (fn in incrementalFlatResult.ir.functions)
-			if (fn.name.indexOf("runtime.memory.NativeSpan.get[layout]") >= 0) {
+			if (fn.name.contains("runtime.memory.NativeSpan.get[layout]")) {
 				sawFlatGetSpecialization = true;
 				if (IrRows.has(fn, IrOpcode.MemoryLoad))
 					sawFlatMemoryLoad = true;
@@ -129,7 +129,7 @@ class NativeMemoryMain {
 			throw "Expected an edited layout assertion to be checked again";
 		} catch (error:CompileError) {
 			if (error.diagnostic.code != "E1022"
-				|| error.diagnostic.message.indexOf('offsetof<Pair>("x") is 0, expected 4') < 0)
+				|| !error.diagnostic.message.contains('offsetof<Pair>("x") is 0, expected 4'))
 				throw error;
 		}
 
@@ -167,7 +167,7 @@ class NativeMemoryMain {
 			compiler.compile("Negative");
 			throw 'expected compile error containing "$expected"';
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(expected) < 0)
+			if (!error.diagnostic.message.contains(expected))
 				throw error;
 		}
 	}

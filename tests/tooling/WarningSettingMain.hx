@@ -43,16 +43,16 @@ class WarningSettingMain {
 			"TOML single warning");
 		expect(rules("app/haxeon.toml", toml) == "", "an absent setting has no rules");
 		expect(failure(() -> rules("app/haxeon.toml", toml + '\n[warnings]\nunused-locals = "off"\n'))
-			.indexOf('names no warning "unused-locals"') >= 0, "an unknown warning is a manifest error");
+			.contains('names no warning "unused-locals"'), "an unknown warning is a manifest error");
 		expect(failure(() -> rules("app/haxeon.toml", toml + '\n[warnings]\nall = "loud"\n'))
-			.indexOf('"warnings.all" must be one of "off", "warn", "error"') >= 0,
+			.contains('"warnings.all" must be one of "off", "warn", "error"'),
 			"an unknown level is a manifest error");
 		expect(failure(() -> rules("app/haxeon.toml",
-			toml + 'warnings = "off"\n')).indexOf('"warnings" must be a table') >= 0,
+			toml + 'warnings = "off"\n')).contains('"warnings" must be a table'),
 			"the setting is a table");
 		var migrated = PackageManifest.migrateToToml("app/haxeon.json",
 			json + ',"nullSafety":"off","warnings":{"all":"error"}}');
-		expect(migrated.indexOf("[warnings]") >= 0 && migrated.indexOf('all = "error"') >= 0,
+		expect(migrated.contains("[warnings]") && migrated.contains('all = "error"'),
 			"migrate keeps the setting: " + migrated);
 	}
 
@@ -138,12 +138,12 @@ class WarningSettingMain {
 		// Under compat=haxe, raw String throws are preserved and still warn W1010 in strict code.
 		var compatStringThrown = compileWarnings(throwsString, null, true);
 		expect(codes(compatStringThrown) == "W1010"
-			&& compatStringThrown[0].message.indexOf("non-Exception value (String)") >= 0,
+			&& compatStringThrown[0].message.contains("non-Exception value (String)"),
 			"throwing a String under compat=haxe still warns W1010: " + describe(compatStringThrown));
 		// Throwing a non-String, non-Exception value (e.g. Int) warns W1010 in pure Haxeon strict code.
 		var throwsInt = strict('    if (std.process.Environment.arguments().length > 99) throw 42;'),
 			thrown = compileWarnings(throwsInt);
-		expect(codes(thrown) == "W1010" && thrown[0].message.indexOf("non-Exception value (Int)") >= 0,
+		expect(codes(thrown) == "W1010" && thrown[0].message.contains("non-Exception value (Int)"),
 			"throwing an Int in strict code warns W1010: " + describe(thrown));
 		expect(compileWarnings(strict('    if (std.process.Environment.arguments().length > 99) throw new Exception("bad");'))
 			.length == 0,
@@ -153,7 +153,7 @@ class WarningSettingMain {
 		var catchesDynamic =
 			strict('    try std.process.Environment.arguments() catch (e:Dynamic) trace(e);\n    try std.process.Environment.arguments() catch (_:Dynamic) {}'),
 			caught = compileWarnings(catchesDynamic);
-		expect(codes(caught) == "W1011 W1011" && caught[0].message.indexOf("Catching Dynamic") >= 0,
+		expect(codes(caught) == "W1011 W1011" && caught[0].message.contains("Catching Dynamic"),
 			"a catch of Dynamic warns W1011, ignored binding or not: " + describe(caught));
 		expect(compileWarnings('@:nullSafety(Off) class Main { public static function main():Int { try std.process.Environment.arguments() catch (e:Dynamic) trace(e); return 0; } }')
 			.length == 0, "a catch of Dynamic in code that is not strict does not warn");
@@ -165,7 +165,7 @@ class WarningSettingMain {
 			compileWarnings(strict('    try std.process.Environment.arguments() catch (e) e.noSuchField;'));
 			"";
 		} catch (error:compiler.core.Diagnostic.CompileError) error.diagnostic.format();
-		expect(notDynamic.indexOf("noSuchField") >= 0,
+		expect(notDynamic.contains("noSuchField"),
 			'a bare catch binding is typed Exception, not Dynamic: $notDynamic');
 		// The rules set each warning's level by name.
 		expect(compileWarnings(throwsInt,

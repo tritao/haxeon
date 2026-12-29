@@ -40,7 +40,7 @@ class Marker {}
 		expect(spell(second) == spell(first), "a cached alias should resolve to the same type as the first resolution");
 		expect(shown(index.resolve(AstType.NamedType("Inner"))) == inner, "a nested alias resolves to its own shape");
 		// A structure's name is a digest: it does not grow with the structures nested in it.
-		expect(spell(first).length == spell(index.resolve(AstType.NamedType("Inner"))).length,
+		expect(spell(first).byteLength() == spell(index.resolve(AstType.NamedType("Inner"))).byteLength(),
 			'a structure name should not spell its nested structures, got ${spell(first)}');
 
 		// `Inner` is mentioned three times inside `Outer`, but each declaration is spelled once: Inner and Outer.

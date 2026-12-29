@@ -70,7 +70,7 @@ class EscapingClosuresMain {
 			var edits = error.fixes == null || error.fixes.length != 1 ? [] : error.fixes[0].edits;
 			if (edits.length != 1 || edits[0].replacement != "@:escaping " || edits[0].span.start != edits[0].span.end)
 				throw 'the fix of "${error.message}" does not insert @:escaping';
-			var marked = source.substr(edits[0].span.start, 4);
+			var marked = TextOffsets.slice(source, edits[0].span.start, edits[0].span.start + 4);
 			if (marked != "make" && marked != "run:")
 				throw 'the fix of "${error.message}" is not at its parameter: "$marked"';
 		}
@@ -175,7 +175,7 @@ class EscapingClosuresMain {
 		try
 			compiler.compile("Main")
 		catch (error:CompileError) {
-			if (error.diagnostic.code != code || fragment != null && error.diagnostic.message.indexOf(fragment) < 0)
+			if (error.diagnostic.code != code || fragment != null && !error.diagnostic.message.contains(fragment))
 				throw 'expected $code, got ${error.diagnostic.format()}';
 			return;
 		}
@@ -195,7 +195,7 @@ class EscapingClosuresMain {
 		var messages = [for (error in errors) error.message];
 		var matches = messages.length == prefixes.length;
 		for (index in 0...prefixes.length)
-			if (matches && messages[index].indexOf(prefixes[index]) != 0)
+			if (matches && !messages[index].startsWith(prefixes[index]))
 				matches = false;
 		if (!matches)
 			throw 'expected\n${prefixes.join("\n")}\ngot\n${messages.join("\n")}';

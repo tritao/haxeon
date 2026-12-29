@@ -138,7 +138,7 @@ class ScalarReturnAbiMain {
 		for (fn in program.functions)
 			if (fn.name == name)
 				return fn.encodedBody();
-		var names = [for (fn in program.functions) if (fn.name.indexOf("Main.") >= 0) fn.name];
+		var names = [for (fn in program.functions) if (fn.name.contains("Main.")) fn.name];
 		throw 'Missing function $name (have: ${names.join(", ")})';
 	}
 

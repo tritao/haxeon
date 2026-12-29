@@ -25,7 +25,7 @@ class ScalarClosureCarrierMain {
 		build(p);
 		var message = "";
 		try compiler.ir.IrVerifier.verify(p) catch (error:Dynamic) message = Std.string(error);
-		if (message.indexOf(expected) < 0) throw label + ": " + message;
+		if (!message.contains(expected)) throw label + ": " + message;
 		Sys.println("PASS: " + label);
 	}
 	static function checkVerifier():Void {

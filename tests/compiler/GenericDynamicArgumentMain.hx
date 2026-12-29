@@ -36,7 +36,7 @@ class IntCell extends Cell<Int> { public function new(value:Int) super(value); }
 		} catch (error:Dynamic) {
 			failure = Std.string(error);
 		}
-		if (failure == null || failure.indexOf(code) < 0 || explained != null && failure.indexOf(explained) < 0)
+		if (failure == null || !failure.contains(code) || explained != null && !failure.contains(explained))
 			throw message + (failure == null ? ": it compiled" : ": " + failure);
 	}
 

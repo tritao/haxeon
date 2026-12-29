@@ -71,11 +71,11 @@ class RecordUpdateMain {
 		if (found.length != 1)
 			throw '$parameters: $expression: expected one error, got ${[for (each in found) each.format()]}';
 		var diagnostic = found[0], message = diagnostic.code + " " + diagnostic.message;
-		if (message.indexOf(expected) < 0)
+		if (!message.contains(expected))
 			throw '$parameters: $expression: expected "$expected", got "$message"';
 		if (at != null) {
-			var body = source.lastIndexOf("return ") + "return ".length,
-				start = at == "r" ? body : source.lastIndexOf(at);
+			var body = TextOffsets.last(source, "return ") + "return ".byteLength(),
+				start = at == "r" ? body : TextOffsets.last(source, at);
 			if (diagnostic.span.start != start)
 				throw '$parameters: $expression: expected the error at $start, got ${diagnostic.span.start}';
 		}

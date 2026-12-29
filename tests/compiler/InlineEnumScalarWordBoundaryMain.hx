@@ -18,7 +18,7 @@ class InlineEnumScalarWordBoundaryMain {
 		p.functions = [b.finish("main", I32, Ordinary)];
 		var error = "";
 		try compiler.ir.IrVerifier.verify(p) catch (e:Dynamic) error = Std.string(e);
-		if (error.indexOf(expected) < 0) throw label + ": " + error;
+		if (!error.contains(expected)) throw label + ": " + error;
 		Sys.println("PASS: rejects " + label);
 	}
 	static function main():Void {
@@ -45,7 +45,7 @@ class InlineEnumScalarWordBoundaryMain {
 		compiler.ir.IrVerifier.verify(p);
 		var error = "";
 		try compiler.backend.hl.lower.HlLower.lower(p) catch (e:Dynamic) error = Std.string(e);
-		if (error.indexOf("HashLink callbacks belong in the reference lane") < 0)
+		if (!error.contains("HashLink callbacks belong in the reference lane"))
 			throw "HashLink callback word escape: " + error;
 		Sys.println("PASS: HashLink callback handles cannot enter scalar words");
 	}

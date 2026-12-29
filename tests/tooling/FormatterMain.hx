@@ -21,7 +21,7 @@ class FormatterMain {
 			compiler.formatter.TokenPreservation.verify("comments.hx", "var x = 1; // before\n",
 				"/* moved */\nvar x=1;\n");
 		} catch (error:compiler.formatter.TokenPreservation.TokenMismatch) {
-			commentRefused = error.message.indexOf("changed comment 1") >= 0;
+			commentRefused = error.message.contains("changed comment 1");
 		}
 		if (!commentRefused)
 			throw "Token guard accepted a changed comment";
@@ -31,7 +31,7 @@ class FormatterMain {
 			var refused = false;
 			try {
 				compiler.formatter.TokenPreservation.verify("commas.hx",
-					output.indexOf("[") >= 0 ? "var p = [1, 2,];\n" : "var p = {x: 1, y: 2,};\n", output);
+					output.contains("[") ? "var p = [1, 2,];\n" : "var p = {x: 1, y: 2,};\n", output);
 			} catch (error:compiler.formatter.TokenPreservation.TokenMismatch) {
 				refused = true;
 			}
@@ -43,9 +43,9 @@ class FormatterMain {
 			try {
 				compiler.formatter.TokenPreservation.verify("known-bad.hx", "var x = a + ++b;", output);
 			} catch (error:compiler.formatter.TokenPreservation.TokenMismatch) {
-				refused = error.message.indexOf("known-bad.hx at token ") >= 0
-					&& error.message.indexOf("expected ") >= 0
-					&& error.message.indexOf("got ") >= 0;
+				refused = error.message.contains("known-bad.hx at token ")
+					&& error.message.contains("expected ")
+					&& error.message.contains("got ");
 			}
 			if (!refused)
 				throw "Token guard accepted corrupt output or omitted its first-token diagnostic";
@@ -191,7 +191,7 @@ class FormatterMain {
 	static function assertTrailingCommaBeforeDirective():Void {
 		var formatted = Formatter.format("var p = {\n\tx: 1,\n\t#if debug\n\ty: 2,\n\t#end\n};\n",
 			ProjectFormat.standard());
-		if (formatted == null || formatted.indexOf("y: 2,") < 0 || formatted.indexOf("x: 1,") < 0)
+		if (formatted == null || !formatted.contains("y: 2,") || !formatted.contains("x: 1,"))
 			throw 'A comma before a directive was dropped:\n$formatted';
 	}
 
@@ -323,7 +323,7 @@ class FormatterMain {
 				">>>",
 				"<<"
 			])
-				if (output.indexOf(literal) < 0)
+				if (!output.contains(literal))
 					throw "formatter split literal or operator " + literal + ": " + output;
 			if (Formatter.format(output, numericConfig) != output)
 				throw "numeric/shift formatting was not stable";
@@ -371,7 +371,7 @@ class FormatterMain {
 		if (wrapped != expectedWrapped || Formatter.format(wrapped, config) != expectedWrapped)
 			throw "width-aware formatter did not choose a stable filled layout";
 		for (line in wrapped.split("\n"))
-			if (line.length > config.lineWidth)
+			if (line.codePointCount() > config.lineWidth)
 				throw "breakable formatted output exceeded the configured line width";
 		var wideContinuation = FormatConfigTools.make(2, true);
 		wideContinuation.lineWidth = 40;
@@ -383,7 +383,7 @@ class FormatterMain {
 			!= "function main():Int {\n  return compute(firstValue,\n      secondValue, thirdValue);\n}\n")
 			throw "continuation indentation width was not applied independently";
 		var tabbed = Formatter.format("function main():Int { return 0; }\n", FormatConfigTools.make(2, false));
-		if (tabbed == null || tabbed.indexOf("\n\treturn 0;") < 0)
+		if (tabbed == null || !tabbed.contains("\n\treturn 0;"))
 			throw "tab indentation configuration was not honored";
 		var genericConfig = FormatConfigTools.make(2, true);
 		genericConfig.lineWidth = 40;
@@ -431,18 +431,18 @@ class FormatterMain {
 			throw "array and object literal groups were not stable";
 
 		var rangeSource = "function main():Int {\nvar first=1;\nvar second=2;\nreturn first+second;\n}\n",
-			rangeStart = rangeSource.indexOf("first"),
-			rangeEnd = rangeSource.indexOf("second") + "second=2;".length,
+			rangeStart = TextOffsets.first(rangeSource, "first"),
+			rangeEnd = TextOffsets.first(rangeSource, "second") + "second=2;".byteLength(),
 			rangeFormatted = Formatter.format(rangeSource, FormatConfigTools.make(2, true), rangeStart, rangeEnd);
 		if (rangeFormatted == null
-			|| rangeFormatted.indexOf("\n  var first = 1;\n  var second = 2;\nreturn first+second;") < 0)
+			|| !rangeFormatted.contains("\n  var first = 1;\n  var second = 2;\nreturn first+second;"))
 			throw "range formatting did not expand to complete logical lines";
 		var rangeConfig = FormatConfigTools.make(2, true);
 		rangeConfig.lineWidth = 40;
 		var callRangeSource =
 			"function main():Int {\nvar result=compute(firstArgument,secondArgument,thirdArgument);\nreturn result;\n}\n",
-			callRangeStart = callRangeSource.indexOf("secondArgument"),
-			callRangeEnd = callRangeStart + "secondArgument".length,
+			callRangeStart = TextOffsets.first(callRangeSource, "secondArgument"),
+			callRangeEnd = callRangeStart + "secondArgument".byteLength(),
 			callRangeFormatted = Formatter.format(callRangeSource, rangeConfig, callRangeStart, callRangeEnd),
 			expectedCallRange =
 				"function main():Int {\n  var result = compute(firstArgument,\n    secondArgument, thirdArgument);\nreturn result;\n}\n";
@@ -497,14 +497,15 @@ class FormatterMain {
 			throw "formatter markers inside strings changed formatting state";
 
 		var crlf = Formatter.format(StringTools.replace(source, "\n", "\r\n"), FormatConfigTools.make(2, true));
-		if (crlf == null || crlf.indexOf("\r\n") < 0 || crlf.indexOf("\n") != crlf.indexOf("\r\n") + 1)
+		if (crlf == null || !crlf.contains("\r\n")
+			|| TextOffsets.first(crlf, "\n") != TextOffsets.first(crlf, "\r\n") + 1)
 			throw "formatter did not preserve CRLF output";
 		if (Formatter.format("function main(:Int {", FormatConfigTools.make(2, true)) != null)
 			throw "formatter accepted malformed source";
 		var structSource = "struct Vec2 {\npublic var x:Int;\n}\n",
 			structFormatted = Formatter.format(structSource, FormatConfigTools.make(2, true));
 		if (structFormatted == null
-			|| structFormatted.indexOf("struct Vec2") < 0
+			|| !structFormatted.contains("struct Vec2")
 			|| Formatter.format(structFormatted, FormatConfigTools.make(2, true)) != structFormatted)
 			throw "formatter did not preserve struct declaration syntax";
 
@@ -630,13 +631,13 @@ class FormatterMain {
 		// 1. Space between control header `)` and `[` in array comprehension.
 		var compSrc = "function f(n:Int) {\n  var xs = [for (_ in 0...n)[]];\n}\n";
 		var compOut = Formatter.format(compSrc, spaces2) ?? "";
-		if (compOut.indexOf("[for (_ in 0...n) []]") < 0)
+		if (!compOut.contains("[for (_ in 0...n) []]"))
 			throw "expected space before [] in comprehension, got:\n" + compOut;
 
 		// 2. Detached `else if` after `}` lines up with `}`.
 		var elseSrc = "function f(a:Bool, b:Bool) {\n\tif (a) {\n\t\tx();\n\t}\n\telse if (b)\n\t\ty();\n}\n";
 		var elseOut = Formatter.format(elseSrc, tabs) ?? "";
-		if (elseOut.indexOf("\t}\n\telse if (b)\n\t\ty();") < 0)
+		if (!elseOut.contains("\t}\n\telse if (b)\n\t\ty();"))
 			throw "expected detached else if to align with closing brace, got:\n" + elseOut;
 
 		// 3. Wrapped function signature with function-type return keeps body at normal indent.
@@ -652,7 +653,7 @@ class FormatterMain {
 			""
 		].join("\n");
 		var fnRetOut = Formatter.format(fnRetSrc, narrow) ?? "";
-		if (fnRetOut.indexOf("\n    var x = 1;\n    return null;\n  }\n") < 0)
+		if (!fnRetOut.contains("\n    var x = 1;\n    return null;\n  }\n"))
 			throw "wrapped function with arrow return type shifted body indent:\n" + fnRetOut;
 
 		// 4. Operator-precedence-aware breaking: break before `+` instead of `*`, and after `if (...)` before body.
@@ -660,12 +661,12 @@ class FormatterMain {
 		arithConfig.lineWidth = 50;
 		var arithSrc = "function f() {\n  var total = firstWeight * firstScale + secondWeight * secondScale;\n}\n";
 		var arithOut = Formatter.format(arithSrc, arithConfig) ?? "";
-		if (arithOut.indexOf("\n    + secondWeight * secondScale;") < 0)
+		if (!arithOut.contains("\n    + secondWeight * secondScale;"))
 			throw "expected break before + instead of *, got:\n" + arithOut;
 
 		var hdrSrc = "function f() {\n  if (lines.length == 0) throw \"projected no edges from the part\";\n}\n";
 		var hdrOut = Formatter.format(hdrSrc, arithConfig) ?? "";
-		if (hdrOut.indexOf("if (lines.length == 0)\n    throw ") < 0)
+		if (!hdrOut.contains("if (lines.length == 0)\n    throw "))
 			throw "expected break after if (...) before splitting condition, got:\n" + hdrOut;
 
 		// 5. Do not break inside package-qualified type paths (`compiler.core.Diagnostic.CompileError`).
@@ -673,13 +674,13 @@ class FormatterMain {
 		pathConfig.lineWidth = 55;
 		var pathSrc = "function f() {\n  throw new compiler.core.Diagnostic.CompileError(msg, span);\n}\n";
 		var pathOut = Formatter.format(pathSrc, pathConfig) ?? "";
-		if (pathOut.indexOf("compiler.core.Diagnostic.CompileError") < 0)
+		if (!pathOut.contains("compiler.core.Diagnostic.CompileError"))
 			throw "expected qualified type path to stay unbroken, got:\n" + pathOut;
 
 		// 6. Multi-line doc comment continuation tabs normalized in space-indented files.
 		var docSrc = "class A {\n  /**\n\t * Line one.\n\t * Line two.\n\t */\n  var x:Int;\n}\n";
 		var docOut = Formatter.format(docSrc, spaces2) ?? "";
-		if (docOut.indexOf("\t") >= 0 || docOut.indexOf("  /**\n   * Line one.\n   * Line two.\n   */\n") < 0)
+		if (docOut.contains("\t") || !docOut.contains("  /**\n   * Line one.\n   * Line two.\n   */\n"))
 			throw "expected doc comment tabs normalized to spaces, got:\n" + docOut;
 
 		// 7. Consecutive blank lines collapse to at most 1.

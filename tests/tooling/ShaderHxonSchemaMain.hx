@@ -52,8 +52,8 @@ class ShaderHxonSchemaMain {
 		// Verify generated schema also feeds cleanly into Haxeon's compile-time HxonSchemaGenerator.
 		var generatedCode = HxonSchemaGenerator.generate(schemaText, "Pbr.schema.hxon", "demo.materials",
 			"PbrMaterialSchema");
-		expect(generatedCode.indexOf("struct HxonPbrMaterial") >= 0, "Expected HxonPbrMaterial struct");
-		expect(generatedCode.indexOf("struct HxonPbrMaterialMaterialParams") >= 0,
+		expect(generatedCode.contains("struct HxonPbrMaterial"), "Expected HxonPbrMaterial struct");
+		expect(generatedCode.contains("struct HxonPbrMaterialMaterialParams"),
 			"Expected HxonPbrMaterialMaterialParams struct");
 
 		// Verify uniform descriptions preserve GLSL types, vector dimensions, offsets, and strides.
@@ -61,29 +61,29 @@ class ShaderHxonSchemaMain {
 		expect(baseColorRule != null && baseColorRule.type == "List<Float>",
 			"Expected material_params.base_color to have type List<Float>");
 		expect(baseColorRule != null && baseColorRule.description != null
-			&& baseColorRule.description.indexOf("Vec4") >= 0
-			&& baseColorRule.description.indexOf("offset 0") >= 0,
+			&& baseColorRule.description.contains("Vec4")
+			&& Needed.present(baseColorRule.description, "description").contains("offset 0"),
 			"Expected Vec4 and std140 offset in base_color description");
 
 		var weightsRule = contract.fieldRule("material_params", "weights");
 		expect(weightsRule != null && weightsRule.type == "List<List<Float>>",
 			"Expected material_params.weights to have type List<List<Float>>");
 		expect(weightsRule != null && weightsRule.description != null
-			&& weightsRule.description.indexOf("vec4[2]") >= 0
-			&& weightsRule.description.indexOf("stride 16") >= 0,
+			&& weightsRule.description.contains("vec4[2]")
+			&& Needed.present(weightsRule.description, "description").contains("stride 16"),
 			"Expected vec4[2] and stride 16 in weights description");
 
 		var transformRule = contract.fieldRule("vs_params", "transform");
 		expect(transformRule != null && transformRule.type == "List<Float>",
 			"Expected vs_params.transform to have type List<Float>");
 		expect(transformRule != null && transformRule.description != null
-			&& transformRule.description.indexOf("Mat4") >= 0,
+			&& transformRule.description.contains("Mat4"),
 			"Expected Mat4 in transform description");
 
 		var albedoRule = contract.fieldRule("textures", "albedo");
 		expect(albedoRule != null && albedoRule.type == "String", "Expected textures.albedo to have type String");
 		expect(albedoRule != null && albedoRule.description != null
-			&& albedoRule.description.indexOf("albedo_smp") >= 0,
+			&& albedoRule.description.contains("albedo_smp"),
 			"Expected paired sampler name in albedo description");
 
 		var samplerRule = contract.fieldRule("samplers", "smp");
@@ -208,7 +208,7 @@ class ShaderHxonSchemaMain {
 				case Ok(_):
 					throw 'Expected invalid .material.hxon (${item.label}) to fail validation';
 				case Err(message):
-					expect(message.indexOf(item.expectedSubstring) >= 0,
+					expect(message.contains(item.expectedSubstring),
 						'Invalid case "${item.label}" produced unexpected error: $message');
 			}
 		}
@@ -413,7 +413,7 @@ class ShaderHxonSchemaMain {
 		try {
 			ShaderHxonSchema.fromReflectionJson("shaders.Bad", conflictingJson, "glsl410");
 		} catch (error:UsageError) {
-			threw = error.message.indexOf("Conflicting layouts for vs_params") >= 0;
+			threw = error.message.contains("Conflicting layouts for vs_params");
 		}
 		expect(threw, "Expected conflicting uniform block layouts to throw UsageError");
 	}
@@ -471,7 +471,7 @@ class ShaderHxonSchemaMain {
 			var brokenItems:Array<Dynamic> = cast brokenDiagResp.result.items;
 			var messages = [for (item in brokenItems) Std.string(Reflect.field(item, "message"))].join(" | ");
 			expect(brokenItems.length >= 2, 'Expected >=2 LSP diagnostics on broken .material.hxon, got: $messages');
-			expect(messages.indexOf("nope") >= 0 && messages.indexOf("roughnes") >= 0,
+			expect(messages.contains("nope") && messages.contains("roughnes"),
 				'Expected LSP diagnostics to flag invalid variant and typo uniform, got: $messages');
 			FileTree.removeAll(root).unwrap();
 		} catch (error:haxe.Exception) {

@@ -56,32 +56,33 @@ class Main {
 		// The graph also holds the standard-library modules the program reaches.
 		expect(lines.length >= 9, "one line per module: " + lines.length);
 		var mainLine = [for (line in lines) if (StringTools.startsWith(line, "Main\t")) line][0];
-		expect(mainLine.indexOf("A,D,E") > 0 && mainLine.indexOf("Z") > 0, "Main's imports: " + mainLine);
+		expect(TextOffsets.first(mainLine, "A,D,E") > 0 && TextOffsets.first(mainLine, "Z") > 0,
+			"Main's imports: " + mainLine);
 		expect(lines.indexOf("C\t") >= 0, "a leaf has no imports");
 		expect(lines.indexOf("X\tY") >= 0 && lines.indexOf("Y\tX") >= 0, "a cycle is two edges");
 
 		var toC = IdentityPath.report(text, "Main", "C");
-		expect(toC.indexOf("covers ") >= 0 && toC.indexOf(" modules (itself included).") > 0,
+		expect(toC.contains("covers ") && TextOffsets.first(toC, " modules (itself included).") > 0,
 			"Main's closure is reported: " + toC);
-		expect(toC.indexOf("Shortest import path (2 edges):\n  Main -> D\n  D -> C") >= 0,
+		expect(toC.contains("Shortest import path (2 edges):\n  Main -> D\n  D -> C"),
 			"shortest path Main to C: " + toC);
-		expect(toC.indexOf("import C directly (2):") >= 0 && toC.indexOf("B -> C") >= 0 && toC.indexOf("D -> C") >= 0,
+		expect(toC.contains("import C directly (2):") && toC.contains("B -> C") && toC.contains("D -> C"),
 			"both importers of C: " + toC);
 		var fromA = IdentityPath.report(text, "A", "C");
-		expect(fromA.indexOf("covers 3 modules") >= 0
-			&& fromA.indexOf("Shortest import path (2 edges):\n  A -> B\n  B -> C") >= 0, "from A: " + fromA);
-		expect(IdentityPath.report(text, "A", "E").indexOf("does not depend on E") >= 0, "A does not reach E");
-		expect(IdentityPath.report(text, "C", "Main").indexOf("does not depend on Main") >= 0,
+		expect(fromA.contains("covers 3 modules")
+			&& fromA.contains("Shortest import path (2 edges):\n  A -> B\n  B -> C"), "from A: " + fromA);
+		expect(IdentityPath.report(text, "A", "E").contains("does not depend on E"), "A does not reach E");
+		expect(IdentityPath.report(text, "C", "Main").contains("does not depend on Main"),
 			"a leaf reaches nothing");
-		expect(IdentityPath.report(text, "X", "Y").indexOf("Shortest import path (1 edges):\n  X -> Y") >= 0,
+		expect(IdentityPath.report(text, "X", "Y").contains("Shortest import path (1 edges):\n  X -> Y"),
 			"cycle, one way");
-		expect(IdentityPath.report(text, "Y", "X").indexOf("Shortest import path (1 edges):\n  Y -> X") >= 0,
+		expect(IdentityPath.report(text, "Y", "X").contains("Shortest import path (1 edges):\n  Y -> X"),
 			"cycle, the other way");
-		expect(IdentityPath.report(text, "Z", "Y").indexOf("covers 3 modules") >= 0, "Z reaches Z, X, Y");
-		expect(IdentityPath.report(text, "Nope", "C").indexOf('"Nope" is not in the program') >= 0, "unknown source");
-		expect(IdentityPath.report(text, "Main", "Nope").indexOf('"Nope" is not in the program') >= 0,
+		expect(IdentityPath.report(text, "Z", "Y").contains("covers 3 modules"), "Z reaches Z, X, Y");
+		expect(IdentityPath.report(text, "Nope", "C").contains('"Nope" is not in the program'), "unknown source");
+		expect(IdentityPath.report(text, "Main", "Nope").contains('"Nope" is not in the program'),
 			"unknown target");
-		expect(IdentityPath.report(text, "Main", "Main").indexOf("0 edges") >= 0,
+		expect(IdentityPath.report(text, "Main", "Main").contains("0 edges"),
 			"a module reaches itself in zero edges");
 
 		FileTree.removeAll(root).unwrap();

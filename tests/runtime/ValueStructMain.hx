@@ -70,7 +70,7 @@ class ValueStructMain {
 			compiler.compile("Main");
 			throw 'expected compile error containing "$expected"';
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(expected) < 0)
+			if (!error.diagnostic.message.contains(expected))
 				throw error;
 		}
 	}

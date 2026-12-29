@@ -93,7 +93,7 @@ class LintModuleNamespaceMain {
 			action()
 		catch (error:Dynamic)
 			message = Std.string(error);
-		if (message == null || message.indexOf(fragment) < 0)
+		if (message == null || !message.contains(fragment))
 			throw 'Expected an error mentioning "$fragment", got ${message == null ? "none" : message}';
 	}
 

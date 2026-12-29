@@ -72,7 +72,7 @@ class LintMissingImportMain {
 		var panelPath = Path.join([base, "app/src/app/Panel.hx"]);
 
 		var report = TypedLint.find("missing-import", [panelPath], "/");
-		if (report.lines.length == 0 || report.lines[0].indexOf('needs an import: import app.') < 0 || report.failed)
+		if (report.lines.length == 0 || !report.lines[0].contains('needs an import: import app.') || report.failed)
 			throw 'The rule did not name the missing import: ${report.lines.join("\n")}';
 
 		// Each name one import brings in gets it, in order, over as many analyses as the errors take.
@@ -129,13 +129,14 @@ class LintMissingImportMain {
 		try
 			service.analyze("app.Dial")
 		catch (_:compiler.core.Diagnostic.CompileError) {}
-		var actions = service.codeActions("app/Dial.hx", 0, ambiguous.length);
+		var actions = service.codeActions("app/Dial.hx", 0, ambiguous.byteLength());
 		var titles = [for (action in actions) action.title];
 		if (titles.join(", ") != "Import app.Controls.Knob, Import util.Other.Knob"
 			|| Lambda.exists(actions, action -> action.preferred))
 			throw 'Unexpected code actions for an ambiguous name: $titles';
 		var insertion = actions[0].edits[0];
-		if (insertion.replacement != "\n\nimport app.Controls.Knob;" || insertion.span.start != 'package app;'.length)
+		if (insertion.replacement != "\n\nimport app.Controls.Knob;"
+			|| insertion.span.start != 'package app;'.byteLength())
 			throw 'The import goes after the package declaration, got ${insertion.span.start}: "${insertion.replacement}"';
 
 		// The option: `--fix` reaches the typed tool for this rule only.

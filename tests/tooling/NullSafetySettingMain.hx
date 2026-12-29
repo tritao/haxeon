@@ -51,11 +51,11 @@ class NullSafetySettingMain {
 		expect(mode("app/haxeon.toml", toml + 'nullSafety = "off"\n') == NullSafetyMode.Off, "TOML off");
 		for (bad in ['"warn"', '"loose"', '"strict-all"', '"yes"', 'true'])
 			expect(failure(() -> mode("app/haxeon.toml", toml + 'nullSafety = $bad\n'))
-				.indexOf('"nullSafety" must be one of "strict", "strict-threaded", "off"') >= 0,
+				.contains('"nullSafety" must be one of "strict", "strict-threaded", "off"'),
 				'a manifest refuses nullSafety $bad, naming the valid values');
 		var migrated = PackageManifest.migrateToToml("app/haxeon.json", json + ',"inline":false,"nullSafety":"off"}');
-		expect(migrated.indexOf('nullSafety = "off"') >= 0
-			&& migrated.indexOf("inline") < migrated.indexOf("nullSafety"),
+		expect(migrated.contains('nullSafety = "off"')
+			&& TextOffsets.first(migrated, "inline") < TextOffsets.first(migrated, "nullSafety"),
 			"migrate keeps the setting, after inline: " + migrated);
 	}
 
@@ -237,7 +237,7 @@ class NullSafetySettingMain {
 		function writeSources(arguments:Array<String>, sources:Array<String>):Void
 			for (argument in arguments)
 				if (StringTools.startsWith(argument, "--sources-file=")) {
-					var manifest = argument.substr("--sources-file=".length);
+					var manifest = argument.removePrefix("--sources-file=");
 					FileSystem.createDirectory(Path.directory(manifest));
 					File.saveContent(manifest, sources.join("\n") + "\n");
 				}
@@ -270,8 +270,8 @@ class NullSafetySettingMain {
 			} catch (error:Dynamic)
 				throw '$what failed: ' + Std.string(error);
 			var text = printed.join("\n");
-			expect(text.indexOf("Null safety") < 0, '$what respects the kit\'s off null-safety rule: $text');
-			expect(text.indexOf("W1005") < 0, '$what leaves out the unused local the kit turns off: $text');
+			expect(!text.contains("Null safety"), '$what respects the kit\'s off null-safety rule: $text');
+			expect(!text.contains("W1005"), '$what leaves out the unused local the kit turns off: $text');
 		}
 		FileTree.removeAll(root).unwrap();
 	}
@@ -330,7 +330,7 @@ class NullSafetySettingMain {
 		expect(HaxeArguments.parse(["-main", "Main"], directory)[0].nullSafety.length == 0,
 			"a command line is off by default");
 		var message = failure(() -> HaxeArguments.parse(["-main", "Main", "--macro", "include('app')"], directory));
-		expect(message.indexOf("--macro include('app')") >= 0, "another macro is still unsupported: " + message);
+		expect(message.contains("--macro include('app')"), "another macro is still unsupported: " + message);
 		FileTree.removeAll(directory).unwrap();
 	}
 

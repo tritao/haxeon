@@ -89,7 +89,7 @@ class HlTrapRegionMain {
 		try
 			HlValidator.validate(code, null, false)
 		catch (error:Dynamic)
-			rejected = Std.string(error).indexOf("is not between it and its handler") >= 0;
+			rejected = Std.string(error).contains("is not between it and its handler");
 		expect(rejected, "an instruction of the try placed after its handler is rejected");
 		Sys.println("PASS: an instruction that runs inside a trap but lies past its handler is rejected");
 

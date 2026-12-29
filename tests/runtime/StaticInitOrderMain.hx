@@ -140,7 +140,7 @@ class StaticInitOrderMain {
 		var nullResult = compiler.compile("Main");
 		var failed = runBytecode(SuiteOutput.path("static-init-null.hl"),
 			nullResult.artifact.hashLink().hashLinkBytes().toBytes());
-		if (failed.status == 0 || failed.output.indexOf('Cannot dereference null static "Missing.values"') < 0)
+		if (failed.status == 0 || !failed.output.contains('Cannot dereference null static "Missing.values"'))
 			throw "Null static dereference at startup did not report an error: " + failed.output;
 		Sys.println("PASS: static initializers run in Haxe's order");
 	}

@@ -17,7 +17,7 @@ class UnreachableAfterTryMain {
 		].join("\n"));
 		var warnings = [for (warning in compiler.warnings(compiler.compile("Main").moduleNames)) if (warning.code
 			== "W1007") warning];
-		if (warnings.length != 1 || !StringTools.startsWith(warnings[0].span.file.text.substring(warnings[0].span.start,
+		if (warnings.length != 1 || !StringTools.startsWith(warnings[0].span.file.slice(warnings[0].span.start,
 			warnings[0].span.end), "var after = 3"))
 			throw 'expected one W1007 at the first statement after the try, got ${describe(warnings)}';
 		for (source in [

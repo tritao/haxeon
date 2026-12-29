@@ -23,8 +23,8 @@ class GenericScalarMapOwnerMain {
 	}
 
 	static function expectDiagnostic(failure:Null<String>, owner:String):Void {
-		if (failure == null || failure.indexOf("E1009") < 0 || failure.indexOf(owner) < 0
-			|| failure.indexOf("scalar map values in unspecialized generic owners are not supported yet") < 0)
+		if (failure == null || !failure.contains("E1009") || !failure.contains(owner)
+			|| !failure.contains("scalar map values in unspecialized generic owners are not supported yet"))
 			throw 'Expected scalar-map owner diagnostic for $owner, got: $failure';
 	}
 

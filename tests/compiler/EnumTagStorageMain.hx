@@ -190,7 +190,7 @@ class EnumTagStorageMain {
 			IrVerifier.verify(p)
 		catch (error:Dynamic)
 			message = Std.string(error);
-		if (message.indexOf(expected) < 0)
+		if (!message.contains(expected))
 			throw 'Expected $expected, got $message';
 	}
 
@@ -200,7 +200,7 @@ class EnumTagStorageMain {
 			IrVerifier.verify(p)
 		catch (error:Dynamic)
 			message = Std.string(error);
-		if (message.indexOf(expected) < 0)
+		if (!message.contains(expected))
 			throw 'Expected $expected, got $message';
 	}
 
@@ -230,7 +230,7 @@ class EnumTagStorageMain {
 			IrEnumTagStorage.adapterNames(occupied)
 		catch (error:Dynamic)
 			occupiedMessage = Std.string(error);
-		if (occupiedMessage.indexOf("has the name of an enum tag adapter") < 0)
+		if (!occupiedMessage.contains("has the name of an enum tag adapter"))
 			throw "A function with a tag adapter's name was accepted";
 		var logical = new IrProgram("logical"),
 			body = new IrBuilder(),
@@ -267,7 +267,7 @@ class EnumTagStorageMain {
 			new compiler.ir.inspect.IrInterpreter(nullCheck).run("nullCheck")
 		catch (error:Dynamic)
 			nullMessage = Std.string(error);
-		if (nullMessage.indexOf("Null access") < 0)
+		if (!nullMessage.contains("Null access"))
 			throw "Interpreter accepted a tag-zero receiver";
 		var referenceCheck = program(), referenceBody = new IrBuilder();
 		referenceCheck.objects.push({
@@ -313,7 +313,7 @@ class EnumTagStorageMain {
 				IrVerifier.verifyValueArraysLowered(malformed)
 			catch (error:Dynamic)
 				message = Std.string(error);
-			if (message.indexOf("ordinary array operation on inline value lanes") < 0)
+			if (!message.contains("ordinary array operation on inline value lanes"))
 				throw "Unlowered tag array operation was accepted";
 		}
 		reject(Nullable(EnumTag(SymbolTable.intern("Mode"))), "nullability must use tag zero");

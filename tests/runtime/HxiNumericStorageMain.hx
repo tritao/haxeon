@@ -129,7 +129,7 @@ function main():Int {
 			if (StringTools.endsWith(object.name, "PointBuffer") || StringTools.endsWith(object.name, "BatchBuffer"))
 				throw "Typed buffers must not introduce per-record runtime object types";
 		for (fn in result.ir.functions)
-			if (fn.name.indexOf("BatchBuffer.") >= 0)
+			if (fn.name.contains("BatchBuffer."))
 				throw "Unused buffer helpers must not reach the final program";
 		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 		// A later compile can demand a previously unused buffer and its methods.
@@ -157,7 +157,7 @@ function main():Int {
 			>= result.artifact.hashLink().module.natives.length))
 			throw "Program replacement must exercise a reload with fewer runtime imports (reasons: "
 				+ incremental.reloadReasons.join(", ") + ")";
-		if (!Lambda.exists(incremental.ir.functions, fn -> fn.name.indexOf("BatchBuffer.") >= 0))
+		if (!Lambda.exists(incremental.ir.functions, fn -> fn.name.contains("BatchBuffer.")))
 			throw "A previously unused buffer must become available on demand";
 		// Reloads can remove runtime imports, moving every user-function slot.
 		// Check the method tables as well as executing the replacement artifact.

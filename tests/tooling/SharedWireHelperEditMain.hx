@@ -69,7 +69,7 @@ class SharedWireHelperEditMain {
 				try {
 					CompilerDriver.compile(CompilerArguments.parse(args.concat(paths)), _ -> {}, session);
 				} catch (error:Dynamic) {
-					if (Std.string(error).indexOf("Type mismatch") < 0)
+					if (!Std.string(error).contains("Type mismatch"))
 						throw error;
 					rejected = true;
 				}

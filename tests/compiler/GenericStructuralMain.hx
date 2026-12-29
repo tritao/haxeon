@@ -22,7 +22,7 @@ class GenericStructuralMain {
 		var result = compiler.compile("Main");
 		var specializations = 0;
 		for (name in result.artifact.hashLink().functionIndices.keys())
-			if (name.indexOf("generic:Reader.read") >= 0)
+			if (name.contains("generic:Reader.read"))
 				specializations++;
 		if (specializations != 3)
 			throw 'Expected all three Reader.read specializations (one requested only from a lambda) after a layout change, found $specializations';
@@ -33,7 +33,7 @@ class GenericStructuralMain {
 		result = compiler.compile("Main");
 		specializations = 0;
 		for (name in result.artifact.hashLink().functionIndices.keys())
-			if (name.indexOf("generic:Reader.read") >= 0)
+			if (name.contains("generic:Reader.read"))
 				specializations++;
 		if (specializations != 3)
 			throw 'Expected all three Reader.read specializations after a body edit, found $specializations';

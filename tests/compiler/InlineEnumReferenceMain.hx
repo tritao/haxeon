@@ -38,7 +38,7 @@ class InlineEnumReferenceMain {
 			IrVerifier.verify(p)
 		catch (e:Dynamic)
 			error = Std.string(e);
-		if (error.indexOf(expected) < 0)
+		if (!error.contains(expected))
 			throw "Verifier did not reject " + label + " with " + expected + ": " + error;
 	}
 

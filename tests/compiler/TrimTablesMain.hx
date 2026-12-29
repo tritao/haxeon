@@ -67,7 +67,7 @@ class TrimTablesMain {
 		try
 			IrReachability.checkTables(broken)
 		catch (error:Dynamic)
-			named = Std.string(error).indexOf('names class "Declared"') >= 0;
+			named = Std.string(error).contains('names class "Declared"');
 		expect(named, "The table check did not name the class a native signature needs");
 		expect(program.staticFields.length == 0, "An unused global stayed");
 

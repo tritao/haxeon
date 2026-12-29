@@ -503,7 +503,7 @@ function main():Int {
 		try {
 			compiler.compile("Main");
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(message) < 0)
+			if (!error.diagnostic.message.contains(message))
 				throw 'Expected "$message", got "${error.diagnostic.message}" for $source';
 			return;
 		}

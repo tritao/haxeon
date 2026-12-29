@@ -51,7 +51,7 @@ class WindowsWorkerStartMain {
 		var output = process.stdout.readAll().toString(), ended = Sys.time() - began;
 		var status = process.exitCode();
 		process.close();
-		expect(status == 0 && output.indexOf("started 0") >= 0,
+		expect(status == 0 && output.contains("started 0"),
 			'the CLI could not start the worker (exit $status): $output');
 		expect(ended < 8,
 			'the CLI\'s output ended ${Math.round(ended)} s after it started, when its worker exited, not when it did');

@@ -450,7 +450,7 @@ class OptionalNewMain {
 		try {
 			Frontend.compile(source);
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(expectedSubstring) < 0)
+			if (!error.diagnostic.message.contains(expectedSubstring))
 				throw new Exception('$label: expected substring "$expectedSubstring", got ${error.diagnostic.format()}');
 			return;
 		}
@@ -488,9 +488,9 @@ class OptionalNewMain {
 		var formatted = Formatter.format(messy, config);
 		if (formatted == null)
 			throw new Exception("Formatter.format returned null for messy optional new syntax");
-		if (formatted.indexOf("Box<Int>(42)") < 0)
+		if (!formatted.contains("Box<Int>(42)"))
 			throw new Exception('Expected normalized generic construction in:\n$formatted');
-		if (formatted.indexOf("LayoutStyle {width = 10, height = 20}") < 0)
+		if (!formatted.contains("LayoutStyle {width = 10, height = 20}"))
 			throw new Exception('Expected normalized initializer block in:\n$formatted');
 		if (Formatter.format(formatted, config) != formatted)
 			throw new Exception('Formatter.format was not idempotent on messy input:\n$formatted');

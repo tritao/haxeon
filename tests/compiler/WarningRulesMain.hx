@@ -53,7 +53,7 @@ class WarningRulesMain {
 			CompileOptions.fromArguments(["--warning=loud"]);
 			"";
 		} catch (error:haxe.Exception) error.message;
-		expect(message.indexOf("NAME=LEVEL") >= 0, 'a malformed rule is a usage error: $message');
+		expect(message.contains("NAME=LEVEL"), 'a malformed rule is a usage error: $message');
 	}
 
 	static function testLevels():Void {
@@ -111,7 +111,7 @@ class WarningRulesMain {
 			compiler.compile("Main");
 			"";
 		} catch (error:compiler.core.Diagnostic.CompileError) error.diagnostic.format();
-		expect(message.indexOf("E1024") >= 0 && message.indexOf("@:noWarning takes warning names") >= 0,
+		expect(message.contains("E1024") && message.contains("@:noWarning takes warning names"),
 			'a name no warning has is an error: $message');
 	}
 

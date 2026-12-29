@@ -36,7 +36,7 @@ class CheckLibraryMain {
 		write(base, "shapes/more/sub/Square.hx",
 			"package demo.shapes.sub;\n\nclass Square {\n\tstatic function side():Int\n\t\treturn true;\n}\n");
 		var errors = expect(["check", "--project", manifest], 1, "Bad.hx:5:");
-		if (errors.indexOf("Square.hx:5:") < 0)
+		if (!errors.contains("Square.hx:5:"))
 			throw 'Expected an error in each source root, got:\n$errors';
 		FileSystem.deleteFile(Path.join([library, "src/Bad.hx"]));
 		write(base, "shapes/more/sub/Square.hx",
@@ -67,7 +67,7 @@ class CheckLibraryMain {
 			output = process.stdout.readAll().toString() + process.stderr.readAll().toString(),
 			exited = process.exitCode();
 		process.close();
-		if (exited != status || output.indexOf(fragment) < 0)
+		if (exited != status || !output.contains(fragment))
 			throw 'haxeon ${arguments.join(" ")}: expected status $status and "$fragment", got $exited and:\n$output';
 		return output;
 	}

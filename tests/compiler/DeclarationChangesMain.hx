@@ -280,7 +280,7 @@ class DeclarationChangesMain {
 				compiler.compile("Main")
 			catch (error:compiler.core.Diagnostic.CompileError)
 				failed = error.message;
-			if (failed == null || failed.indexOf(message) < 0)
+			if (failed == null || !failed.contains(message))
 				throw new InternalError('$what: expected "$message" from a class the edit left alone, got ${failed == null ? "a build" : failed}');
 			compiler.update(file, original);
 			compiler.compile("Main");
@@ -445,7 +445,7 @@ class DeclarationChangesMain {
 		compiler.compile("Main");
 		var facts = compiler.state.declarationFacts;
 		for (id in 0...facts.factCount())
-			if (facts.name(id).indexOf("$parameter-name:") >= 0 || facts.name(id).indexOf("$open-name:") >= 0)
+			if (facts.name(id).contains("$parameter-name:") || facts.name(id).contains("$open-name:"))
 				throw new InternalError('a unit read the provisional name "${facts.name(id)}"');
 	}
 

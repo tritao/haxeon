@@ -38,8 +38,8 @@ class FinalClassesMain {
 		} catch (error:CompileError) {
 			if (error.diagnostic.message != message)
 				throw '$label: expected "$message", got ${error.diagnostic.format()}';
-			if (error.diagnostic.span.start != source.indexOf(at))
-				throw '$label: expected the error at "$at" (${source.indexOf(at)}), got ${error.diagnostic.format()}';
+			if (error.diagnostic.span.start != TextOffsets.first(source, at))
+				throw '$label: expected the error at "$at" (${TextOffsets.first(source, at)}), got ${error.diagnostic.format()}';
 			return;
 		}
 		throw '$label: the source was expected not to compile';
@@ -58,7 +58,7 @@ class FinalClassesMain {
 		compiler.update("Leaf.hx", files.get("Leaf.hx") ?? "");
 		var warm = failure(() -> compiler.compile("Main")),
 			fresh = failure(() -> newCompiler(files).compile("Main"));
-		if (fresh == null || fresh.indexOf("which is a final class") < 0)
+		if (fresh == null || !fresh.contains("which is a final class"))
 			throw 'a fresh build should reject the subclass, got ${fresh ?? "no error"}';
 		if (warm != fresh)
 			throw 'the warm build reports ${warm ?? "no error"} where a fresh one reports "$fresh"';

@@ -45,7 +45,7 @@ class ReturnPathMain {
 		];
 		for (description => source in falling) {
 			var message = analyse(source);
-			expect(message != null && message.indexOf("does not return on every path") >= 0,
+			expect(message != null && message.contains("does not return on every path"),
 				'A function with $description must not return on every path, got: $message');
 		}
 		Sys.println("PASS: switches ending in a wildcard arm and bare blocks return on every path");

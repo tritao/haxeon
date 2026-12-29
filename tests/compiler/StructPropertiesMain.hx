@@ -136,7 +136,7 @@ class StructPropertiesMain {
 			typeLibrary(source);
 			throw 'expected a type diagnostic containing "$fragment"';
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(fragment) < 0)
+			if (!error.diagnostic.message.contains(fragment))
 				throw 'expected "$fragment", got "${error.diagnostic.message}"';
 		}
 	}
@@ -146,10 +146,10 @@ class StructPropertiesMain {
 			typeLibrary(source);
 			throw 'expected a type diagnostic containing "$fragment"';
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(fragment) < 0)
+			if (!error.diagnostic.message.contains(fragment))
 				throw 'expected "$fragment", got "${error.diagnostic.message}"';
-			if (error.diagnostic.span.start != source.indexOf(marker))
-				throw 'expected diagnostic at ${source.indexOf(marker)}, got ${error.diagnostic.span.start}';
+			if (error.diagnostic.span.start != TextOffsets.first(source, marker))
+				throw 'expected diagnostic at ${TextOffsets.first(source, marker)}, got ${error.diagnostic.span.start}';
 		}
 	}
 

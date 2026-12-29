@@ -213,7 +213,7 @@ class NativeLayoutMain {
 			"defaultCompiler.lastTypedProgram").nativeTypeDescriptors, "model.Root"),
 			defaultLeaf = descriptorField(defaultRoot.fields, "leaf");
 		var defaultJson = compiler.types.NativeTypeDescriptorCodec.toJson([defaultRoot]);
-		expect(defaultJson.indexOf("0.100000001490116119384765625") >= 0,
+		expect(defaultJson.contains("0.100000001490116119384765625"),
 			"Float32 descriptor JSON must emit enough decimal digits to preserve the exact binary32 value");
 		expect(defaultLeaf.defaultValue == null,
 			"a nested field without a source initializer must be explicitly absent");
@@ -553,7 +553,7 @@ class NativeLayoutMain {
 			Frontend.typeFile(new SourceFile("invalid-native-layout.hx", source), Frontend.DEFAULT_TARGET, true);
 			throw 'expected native layout error containing "$expected"';
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(expected) < 0)
+			if (!error.diagnostic.message.contains(expected))
 				throw error;
 		}
 	}
@@ -563,7 +563,7 @@ class NativeLayoutMain {
 			action();
 			throw 'expected descriptor codec error containing "$expected"';
 		} catch (error:Dynamic)
-			if (Std.string(error).indexOf(expected) < 0)
+			if (!Std.string(error).contains(expected))
 				throw error;
 	}
 }

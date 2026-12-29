@@ -60,7 +60,7 @@ class ThreadInvarianceMain {
 		var files = failingSources();
 		threads(1);
 		var expected = failure(files);
-		if (expected.indexOf("Grow0") < 0)
+		if (!expected.contains("Grow0"))
 			throw 'the program fails for another reason: $expected';
 		for (count in [4, 8]) {
 			threads(count);

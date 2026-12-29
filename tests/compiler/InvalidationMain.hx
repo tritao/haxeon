@@ -139,7 +139,7 @@ class InvalidationMain {
 		var recovered = compiler.compile("Main");
 		for (artifact in recovered.invalidations)
 			for (reason in artifact.reasons)
-				expect(reason.cause.indexOf("broken") < 0, "failed candidate leaked an invalidation reason");
+				expect(!reason.cause.contains("broken"), "failed candidate leaked an invalidation reason");
 
 		// An edit that changes no meaning retypes nothing. Purity is inferred twice: over the signature table typing resolves
 		// calls against, and by the drift check that compares a cached body's answers with a fresh inference. Inferred over

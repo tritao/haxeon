@@ -40,7 +40,7 @@ class CompilationUnitArtifactMain {
 	static function testDigestHexRoundTrip():Void {
 		var sample = UnitDigest.ofString("haxeon-unit-digest-sample");
 		var hex = sample.toHex();
-		assert(hex.length == 32, 'expected 32 hex chars, got ${hex.length}');
+		assert(hex.byteLength() == 32, 'expected 32 hex chars, got ${hex.byteLength()}');
 		var parsed = UnitDigest.fromHex(hex);
 		assert(parsed != null && parsed.equals(sample), "UnitDigest hex round-trip mismatch");
 		assert(UnitDigest.fromHex("too-short") == null, "invalid short hex must return null");
@@ -156,7 +156,7 @@ class CompilationUnitArtifactMain {
 			// Verify no leftover temp files in unit directory.
 			var unitDir = Path.directory(storedPath);
 			for (entry in FileSystem.readDirectory(unitDir))
-				assert(entry.indexOf(".tmp.") < 0, 'unexpected leftover temp file: $entry');
+				assert(!entry.contains(".tmp."), 'unexpected leftover temp file: $entry');
 
 			var reloaded = cache.load(unitName, key);
 			assert(reloaded != null && reloaded.equals(artifact), "reloaded artifact must equal stored artifact");
@@ -353,7 +353,7 @@ class CompilationUnitArtifactMain {
 	static function buildUnitVariant(unitName:String, tag:String, payloadBytes:Int):CompilationUnitArtifact {
 		var payload = Bytes.alloc(payloadBytes);
 		for (i in 0...payloadBytes)
-			payload.set(i, (i + tag.length) & 0xFF);
+			payload.set(i, (i + tag.byteLength()) & 0xFF);
 		var mod:ExportedModuleInterface = {
 			moduleName: unitName + ".Mod",
 			outlineDigest: UnitDigest.ofString(unitName + ".outline." + tag),

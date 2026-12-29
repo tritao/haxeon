@@ -51,7 +51,7 @@ class Main {
 		var code = allText(files);
 		expectNamed(code, "divisor");
 		expectNamed(code, "scale");
-		expect(code.indexOf("(-2147483647 - 1)") >= 0, "the divisor should be written as its value");
+		expect(code.contains("(-2147483647 - 1)"), "the divisor should be written as its value");
 		for (field in ["counter", "readDirectly", "readByMethod", "beforeDirect", "beforeMethod"])
 			expectLoaded(code, field);
 
@@ -60,7 +60,7 @@ class Main {
 		edited.options = new CompileOptions({checkReuse: true, compatHaxe: true});
 		edited.update("Main.hx", StringTools.replace(SOURCE, "1 << 31", "4096"));
 		var editedCode = allText(edited.compile("Main").artifact.c().files);
-		expect(editedCode.indexOf("4096") >= 0, "an edited constant should be written as its new value");
+		expect(editedCode.contains("4096"), "an edited constant should be written as its new value");
 
 		Sys.println("CBootConstantsMain: OK");
 	}
@@ -81,7 +81,7 @@ class Main {
 	/** Whether some line assigns what the static's global holds. */
 	static function loads(code:String, field:String):Bool {
 		for (line in code.split("\n"))
-			if (line.indexOf("= *((") >= 0 && line.indexOf('hlc_g_Statics_$field)') >= 0)
+			if (line.contains("= *((") && line.contains('hlc_g_Statics_$field)'))
 				return true;
 		return false;
 	}

@@ -202,7 +202,7 @@ function main():Int {
 			class D implements A { public function new() {} public function a():Int return 1; public function extra():Int return 3; }
 			function main():Int return new C().b() + new D().b();');
 		var reported = failures(classOnly);
-		if (reported.length != 1 || reported[0].indexOf("extra") < 0 || reported[0].indexOf("A") < 0)
+		if (reported.length != 1 || !reported[0].contains("extra") || !reported[0].contains("A"))
 			throw 'A default using a member only its classes have was not reported once in the interface: $reported';
 		// A default no class implements is checked too.
 		reject('interface A { function a():Int; function b():Int return "text"; } function main():Int return 0;',
@@ -237,7 +237,7 @@ function main():Int {
 		try {
 			c.compile("Main");
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(message) < 0)
+			if (!error.diagnostic.message.contains(message))
 				throw error;
 			return;
 		}

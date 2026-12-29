@@ -51,11 +51,11 @@ class LintObjectInitializerAndBooleanMain {
 		if (LintCommand.run(["--fix", "--only", "object-initializer", objPath]) != 0)
 			throw "lint --fix --only object-initializer failed";
 		var fixedObj = File.getContent(objPath);
-		if (fixedObj.indexOf("new Box {a = 1, b = 2};") < 0)
+		if (!fixedObj.contains("new Box {a = 1, b = 2};"))
 			throw 'object-initializer --fix did not rewrite make():\n$fixedObj';
-		if (fixedObj.indexOf("box.b = box.a + 1;") < 0)
+		if (!fixedObj.contains("box.b = box.a + 1;"))
 			throw 'object-initializer --fix rewrote self-referencing assignment:\n$fixedObj';
-		if (fixedObj.indexOf("// keep this comment") < 0)
+		if (!fixedObj.contains("// keep this comment"))
 			throw 'object-initializer --fix dropped comment:\n$fixedObj';
 		if (LintCommand.run(["--only", "object-initializer", objPath]) != 0)
 			throw "lint --only object-initializer still reported after --fix";
@@ -76,9 +76,9 @@ class LintObjectInitializerAndBooleanMain {
 		if (LintCommand.run(["--fix", "--only", "redundant-boolean", boolPath]) != 0)
 			throw "lint --fix --only redundant-boolean failed";
 		var fixedBool = File.getContent(boolPath);
-		if (fixedBool.indexOf("var x = a;") < 0 || fixedBool.indexOf("return !b;") < 0)
+		if (!fixedBool.contains("var x = a;") || !fixedBool.contains("return !b;"))
 			throw 'redundant-boolean --fix wrote unexpected output:\n$fixedBool';
-		if (fixedBool.indexOf("if (nb == true)") < 0)
+		if (!fixedBool.contains("if (nb == true)"))
 			throw 'redundant-boolean --fix touched Null<Bool> == true:\n$fixedBool';
 		if (LintCommand.run(["--only", "redundant-boolean", boolPath]) != 0)
 			throw "lint --only redundant-boolean still reported after --fix";

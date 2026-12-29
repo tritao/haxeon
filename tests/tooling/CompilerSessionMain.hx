@@ -107,9 +107,9 @@ class CompilerSessionMain {
 			expect(Sys.command(runtime, [fresh]) == expected, "fresh bytecode must execute the same program");
 			restorePath();
 			expect(Sys.getEnv(variable) == previousPath, "runtime library path must be restored exactly");
-			expect(File.getContent(output + ".functions").indexOf("\tMain.main\n") >= 0,
+			expect(File.getContent(output + ".functions").contains("\tMain.main\n"),
 				"incremental bytecode must publish its stable function map");
-			expect(File.getContent(fresh + ".functions").indexOf("\tMain.main\n") >= 0,
+			expect(File.getContent(fresh + ".functions").contains("\tMain.main\n"),
 				"fresh bytecode must publish its function map");
 		}
 		var initial = compile();

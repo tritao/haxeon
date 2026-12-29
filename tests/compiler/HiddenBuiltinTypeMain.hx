@@ -29,9 +29,9 @@ class HiddenBuiltinTypeMain {
 		if (messages.join("; ") != expected.join("; "))
 			throw 'expected ${expected.join("; ")}, got ${describe(warnings)}';
 		for (warning in warnings) {
-			var name = warning.message.split(" ")[warning.message.indexOf("The local function") == 0 ? 3 : 2];
+			var name = warning.message.split(" ")[warning.message.startsWith("The local function") ? 3 : 2];
 			if (!warning.severity.match(Warning)
-				|| warning.span.file.text.substring(warning.span.start, warning.span.end) != name)
+				|| warning.span.file.slice(warning.span.start, warning.span.end) != name)
 				throw 'the warning for $name is not a warning at its name: ${warning.format()}';
 		}
 		Sys.println("PASS: a local that hides a built-in type's statics warns at its name");

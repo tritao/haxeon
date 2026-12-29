@@ -96,11 +96,11 @@ class RuntimeNativeContractMain {
 	static function stdDeclarations(defineList:Array<String>):Array<Declaration> {
 		var defines:Map<String, String> = [];
 		for (define in defineList) {
-			var equals = define.indexOf("=");
-			if (equals < 0)
+			var assigned = define.splitOnce("=");
+			if (assigned == null)
 				defines.set(define, "1");
 			else
-				defines.set(define.substr(0, equals), define.substr(equals + 1));
+				defines.set(assigned.before, assigned.after);
 		}
 		var result:Array<Declaration> = [];
 		for (path in sources("stdlib")) {

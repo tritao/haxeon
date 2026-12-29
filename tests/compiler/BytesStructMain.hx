@@ -59,7 +59,7 @@ class BytesStructMain {
 			compiler.compile("Main");
 		} catch (error:CompileError) {
 			var message = error.diagnostic.message;
-			if (error.diagnostic.code != code || message.indexOf(text) < 0)
+			if (error.diagnostic.code != code || !message.contains(text))
 				throw '$expression: expected $code with "$text", got ${error.diagnostic.code}: $message';
 			return;
 		}

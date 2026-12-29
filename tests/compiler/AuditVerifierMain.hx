@@ -79,7 +79,7 @@ class AuditVerifierMain {
 				try
 					IrVerifier.verifyValueArraysLowered(make(operation, element, true))
 				catch (error:InternalError) {
-					if (error.message.indexOf("ordinary array operation on inline value lanes") < 0)
+					if (!error.message.contains("ordinary array operation on inline value lanes"))
 						throw error;
 					rejected = true;
 				}
@@ -1143,7 +1143,7 @@ class AuditVerifierMain {
 		try {
 			IrVerifier.verify(program);
 		} catch (error:InternalError) {
-			if (error.message.indexOf(expected) >= 0)
+			if (error.message.contains(expected))
 				return;
 			throw error;
 		}
@@ -1165,7 +1165,7 @@ class AuditVerifierMain {
 		try {
 			IrVerifier.verifyFunctions(program, names);
 		} catch (error:InternalError) {
-			if (error.message.indexOf(expected) >= 0)
+			if (error.message.contains(expected))
 				return;
 			throw error;
 		}
@@ -1280,7 +1280,7 @@ class AuditVerifierMain {
 		try
 			IrEnumDynamicDispatch.rewrite([boxMain])
 		catch (error:InternalError) {
-			if (error.message.indexOf("Invalid enum Dynamic box signature") < 0)
+			if (!error.message.contains("Invalid enum Dynamic box signature"))
 				throw error;
 			dispatchRejected = true;
 		}
@@ -1299,7 +1299,7 @@ class AuditVerifierMain {
 				reserved.finish(IrEnumDynamicDispatch.boxName(Enum(SymbolTable.intern("Example"))), Void, Ordinary)
 			])
 		catch (error:InternalError) {
-			if (error.message.indexOf("has the name of the enum Dynamic helper") < 0)
+			if (!error.message.contains("has the name of the enum Dynamic helper"))
 				throw error;
 			collisionRejected = true;
 		}

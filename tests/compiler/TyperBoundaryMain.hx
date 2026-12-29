@@ -96,7 +96,7 @@ class TyperBoundaryMain {
 			throw 'Expected $code diagnostic';
 		} catch (error:CompileError) {
 			expect(error.diagnostic.code == code, 'Expected diagnostic $code, got ${error.diagnostic.code}');
-			expect(error.diagnostic.message.indexOf(messagePart) >= 0, 'Diagnostic did not contain "$messagePart"');
+			expect(error.diagnostic.message.contains(messagePart), 'Diagnostic did not contain "$messagePart"');
 			expect(error.diagnostic.span.file.path == path, "diagnostics should retain their source file");
 		}
 	}

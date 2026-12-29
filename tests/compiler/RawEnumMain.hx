@@ -23,7 +23,7 @@ class RawEnumMain {
 			c.compile("Main")
 		catch (failure:Dynamic)
 			error = Std.string(failure);
-		if (error.indexOf(message) < 0)
+		if (!error.contains(message))
 			throw 'Expected "$message", got "$error"';
 	}
 
@@ -206,7 +206,7 @@ class RawEnumMain {
 			child.close();
 			if (code != (target == "hl" ? 42 : 0))
 				throw 'Raw $target inline=$inlining failed ($code): $output';
-			if (output.length != 0)
+			if (!output.isEmpty())
 				Sys.print(output);
 			if (target == "hl")
 				for (n in [8, 1024]) {

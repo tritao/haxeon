@@ -142,7 +142,7 @@ class LintManifestPolicyMain {
 				"bad_scope/haxeon.toml:3: manifest explicitly disables scopeSourceRoots",
 				"bad_werr/haxeon.toml:3: manifest explicitly opts out of warningsAsErrors"
 			])
-				if (joined.indexOf(expected) < 0)
+				if (!joined.contains(expected))
 					throw 'Expected finding containing "$expected", got:\n$joined';
 		}
 
@@ -187,7 +187,7 @@ class LintManifestPolicyMain {
 			var found = ManifestPolicyLint.check(workspace(lint)),
 				full =
 					[for (line in expected) Path.normalize(Path.join([FileSystem.fullPath(base), line.split(":")[0]]))
-					+ line.substr(line.indexOf(":"))];
+					+ line.removePrefix(line.split(":")[0])];
 			if (found.join("\n") != full.join("\n"))
 				throw 'manifest-policy roots/dirs with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
 		}
@@ -297,7 +297,7 @@ class LintManifestPolicyMain {
 			var found = ManifestPolicyLint.check(workspace(lint)),
 				full =
 					[for (line in expected) Path.normalize(Path.join([FileSystem.fullPath(base), line.split(":")[0]]))
-					+ line.substr(line.indexOf(":"))];
+					+ line.removePrefix(line.split(":")[0])];
 			if (found.join("\n") != full.join("\n"))
 				throw 'manifest-policy kebab-case-package-names with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
 		}
@@ -367,7 +367,7 @@ class LintManifestPolicyMain {
 			var found = ManifestPolicyLint.check(workspace(lint)),
 				full =
 					[for (line in expected) Path.normalize(Path.join([FileSystem.fullPath(base), line.split(":")[0]]))
-					+ line.substr(line.indexOf(":"))];
+					+ line.removePrefix(line.split(":")[0])];
 			if (found.join("\n") != full.join("\n"))
 				throw 'manifest-policy with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
 		}
@@ -452,7 +452,7 @@ class LintManifestPolicyMain {
 			ManifestPolicyLint.check(workspace('requireRootPackage = "yes"'))
 		catch (caught:haxe.Exception)
 			error = caught.message;
-		if (error.indexOf('"requireRootPackage" must be a boolean') < 0)
+		if (!error.contains('"requireRootPackage" must be a boolean'))
 			throw 'Expected a flag that is no boolean to be refused, got "$error"';
 	}
 
@@ -477,7 +477,7 @@ class LintManifestPolicyMain {
 			catch (caught:haxe.Exception)
 				error = caught.message;
 			for (message in messages)
-				if (error.indexOf(message) < 0)
+				if (!error.contains(message))
 					throw 'manifest-policy with $lint: expected an error saying "$message", got "$error"';
 		}
 		write(base, "clean/haxeon.toml",
@@ -603,7 +603,7 @@ class LintManifestPolicyMain {
 					arguments = ["--only", rule, "--workspace",
 						workspace].concat(separate ? ["--layering", policy] : []),
 					status = LintCommand.run(arguments);
-				if (found.length != (expected == null ? 0 : 1) || expected != null && found[0].indexOf(expected) < 0
+				if (found.length != (expected == null ? 0 : 1) || expected != null && !found[0].contains(expected)
 					|| status != found.length)
 					throw '$rule with $lint (${separate ? "policy" : "workspace"} file): expected ${expected ?? "nothing"}, got status $status and\n${found.join("\n")}';
 			}

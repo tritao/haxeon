@@ -100,7 +100,7 @@ class AsyncAwaitMain {
 		try {
 			Frontend.compile(source + " function main():Int return 0;");
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(expectedMessage) < 0)
+			if (!error.diagnostic.message.contains(expectedMessage))
 				throw 'Expected "$expectedMessage" for $label, got: ${error.diagnostic.message}';
 			return;
 		}

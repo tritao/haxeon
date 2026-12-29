@@ -97,23 +97,23 @@ class TestEntryUpgradesMain {
 			entryPath = Path.join([writtenRoot, TestEntry.MODULE + ".hx"]),
 			generated = File.getContent(entryPath);
 
-		expect(generated.indexOf("import std.test.Expect;") >= 0,
+		expect(generated.contains("import std.test.Expect;"),
 			'Expected Expect import in generated entry:\n$generated');
-		expect(generated.indexOf('new TestCase("Suite.plain", Suite.plain)') >= 0,
+		expect(generated.contains('new TestCase("Suite.plain", Suite.plain)'),
 			'Missing plain TestCase:\n$generated');
-		expect(generated.indexOf('new TestCase("Suite.withResultOk", () -> switch Suite.withResultOk()') >= 0,
+		expect(generated.contains('new TestCase("Suite.withResultOk", () -> switch Suite.withResultOk()'),
 			'Missing withResultOk wrapper:\n$generated');
-		expect(generated.indexOf('new TestCase("Suite.withResultErr", () -> switch Suite.withResultErr()') >= 0,
+		expect(generated.contains('new TestCase("Suite.withResultErr", () -> switch Suite.withResultErr()'),
 			'Missing withResultErr wrapper:\n$generated');
-		expect(generated.indexOf('new TestCase("custom display name", Suite.renamed)') >= 0,
+		expect(generated.contains('new TestCase("custom display name", Suite.renamed)'),
 			'Missing renamed TestCase:\n$generated');
-		expect(generated.indexOf('new TestCase("Suite.skipped", Suite.skipped, "not ready")') >= 0,
+		expect(generated.contains('new TestCase("Suite.skipped", Suite.skipped, "not ready")'),
 			'Missing skipped TestCase:\n$generated');
-		expect(generated.indexOf('new TestCase("Suite.skippedBare", Suite.skippedBare, "")') >= 0,
+		expect(generated.contains('new TestCase("Suite.skippedBare", Suite.skippedBare, "")'),
 			'Missing skippedBare TestCase:\n$generated');
-		expect(generated.indexOf('new TestCase("named skip", Suite.skippedNamed, "wip")') >= 0,
+		expect(generated.contains('new TestCase("named skip", Suite.skippedNamed, "wip")'),
 			'Missing skippedNamed TestCase:\n$generated');
-		expect(generated.indexOf('new TestCase("Suite.customTimeout", Suite.customTimeout, null, 2000)') >= 0,
+		expect(generated.contains('new TestCase("Suite.customTimeout", Suite.customTimeout, null, 2000)'),
 			'Missing customTimeout TestCase:\n$generated');
 
 		var compileArgs = [
@@ -133,27 +133,27 @@ class TestEntryUpgradesMain {
 
 		var all = runProcess(hl, [outputHl]);
 		expect(all.code == 1, 'Expected full run to exit 1 (withResultErr fails), got ${all.code}:\n${all.output}');
-		expect(all.output.indexOf("FAIL Suite.withResultErr") >= 0, 'Missing FAIL Suite.withResultErr:\n${all.output}');
-		expect(all.output.indexOf("test returned Err(boom)") >= 0, 'Missing Err(boom) message:\n${all.output}');
-		expect(all.output.indexOf("SKIP Suite.skipped: not ready") >= 0, 'Missing SKIP Suite.skipped:\n${all.output}');
-		expect(all.output.indexOf("SKIP Suite.skippedBare\n") >= 0, 'Missing SKIP Suite.skippedBare:\n${all.output}');
-		expect(all.output.indexOf("SKIP named skip: wip") >= 0, 'Missing SKIP named skip:\n${all.output}');
-		expect(all.output.indexOf("4 passed, 1 failed, 3 skipped") >= 0, 'Unexpected summary:\n${all.output}');
+		expect(all.output.contains("FAIL Suite.withResultErr"), 'Missing FAIL Suite.withResultErr:\n${all.output}');
+		expect(all.output.contains("test returned Err(boom)"), 'Missing Err(boom) message:\n${all.output}');
+		expect(all.output.contains("SKIP Suite.skipped: not ready"), 'Missing SKIP Suite.skipped:\n${all.output}');
+		expect(all.output.contains("SKIP Suite.skippedBare\n"), 'Missing SKIP Suite.skippedBare:\n${all.output}');
+		expect(all.output.contains("SKIP named skip: wip"), 'Missing SKIP named skip:\n${all.output}');
+		expect(all.output.contains("4 passed, 1 failed, 3 skipped"), 'Unexpected summary:\n${all.output}');
 
 		var okOnly = runProcess(hl, [outputHl, "--filter", "withResultOk"]);
-		expect(okOnly.code == 0 && okOnly.output.indexOf("1 passed, 0 failed") >= 0,
+		expect(okOnly.code == 0 && okOnly.output.contains("1 passed, 0 failed"),
 			'Expected withResultOk to pass:\n${okOnly.output}');
 
 		var renamedOnly = runProcess(hl, [outputHl, "--filter", "custom display name"]);
-		expect(renamedOnly.code == 0 && renamedOnly.output.indexOf("1 passed, 0 failed") >= 0,
+		expect(renamedOnly.code == 0 && renamedOnly.output.contains("1 passed, 0 failed"),
 			'Expected custom display name filter to pass:\n${renamedOnly.output}');
 
 		var skippedOnly = runProcess(hl, [outputHl, "--filter", "skip"]);
-		expect(skippedOnly.code == 0 && skippedOnly.output.indexOf("0 passed, 0 failed, 3 skipped") >= 0,
+		expect(skippedOnly.code == 0 && skippedOnly.output.contains("0 passed, 0 failed, 3 skipped"),
 			'Expected skipped tests not to run or fail:\n${skippedOnly.output}');
 
 		var timeoutOnly = runProcess(hl, [outputHl, "--filter", "customTimeout"]);
-		expect(timeoutOnly.code == 0 && timeoutOnly.output.indexOf("1 passed, 0 failed") >= 0,
+		expect(timeoutOnly.code == 0 && timeoutOnly.output.contains("1 passed, 0 failed"),
 			'Expected customTimeout to pass:\n${timeoutOnly.output}');
 	}
 

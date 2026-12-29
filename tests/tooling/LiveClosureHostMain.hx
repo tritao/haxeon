@@ -16,36 +16,36 @@ class LiveClosureHostMain {
 	static function main():Void {
 		var restore = NamedMains.keeping(["HAXEON_LIVE_STRICT"]);
 		var strict = run(true, "");
-		expect(strict.indexOf("LIVE PATCH REFUSED") >= 0,
+		expect(strict.contains("LIVE PATCH REFUSED"),
 			"the strict host must refuse the patch that strands a stored closure");
-		expect(strict.indexOf("1 stored closure still references it (held by Main.handlers[0])") >= 0,
+		expect(strict.contains("1 stored closure still references it (held by Main.handlers[0])"),
 			"the strict host must say what holds the stranded closure");
-		expect(strict.indexOf("reloading") < 0, "the strict host must not reload");
+		expect(!strict.contains("reloading"), "the strict host must not reload");
 		var lenient = run(false, "");
-		expect(lenient.indexOf("patch rejected; reloading module") >= 0
-			&& lenient.indexOf("held by Main.handlers[0]") >= 0,
+		expect(lenient.contains("patch rejected; reloading module")
+			&& lenient.contains("held by Main.handlers[0]"),
 			"the default host must reload, saying why");
 		var rebuilt = run(true, "rebuild");
-		expect(rebuilt.indexOf("patched live module to revision 2") >= 0 && rebuilt.indexOf("LIVE PATCH REFUSED") < 0,
+		expect(rebuilt.contains("patched live module to revision 2") && !rebuilt.contains("LIVE PATCH REFUSED"),
 			"a strict host must patch the edit when the app rebuilds what held the closure");
 		// A `liveRebuild` that throws after the patch applied: revision 2 runs, the host says so, and the next edit patches it.
 		var rebuildThrew = run(true, "throwingRebuild");
-		expect(rebuildThrew.indexOf("patched live module to revision 2") >= 0
-			&& rebuildThrew.indexOf("patched live module to revision 3") >= 0,
+		expect(rebuildThrew.contains("patched live module to revision 2")
+			&& rebuildThrew.contains("patched live module to revision 3"),
 			"a strict host must keep patching when the app's liveRebuild throws");
-		expect(rebuildThrew.indexOf("haxeon: warning: Main.liveRebuild() threw: rebuild failed") >= 0,
+		expect(rebuildThrew.contains("haxeon: warning: Main.liveRebuild() threw: rebuild failed"),
 			"the host must report the throwing liveRebuild with its exception message");
-		expect(rebuildThrew.indexOf("LIVE PATCH REFUSED") < 0, "a throwing liveRebuild must not refuse the patch");
+		expect(!rebuildThrew.contains("LIVE PATCH REFUSED"), "a throwing liveRebuild must not refuse the patch");
 		// A `liveRelease` that throws after letting go: the patch applies, and `liveRebuild` still runs.
 		var releaseThrew = run(true, "throwingRelease");
-		expect(releaseThrew.indexOf("patched live module to revision 2") >= 0
-			&& releaseThrew.indexOf("patched live module to revision 3") >= 0,
+		expect(releaseThrew.contains("patched live module to revision 2")
+			&& releaseThrew.contains("patched live module to revision 3"),
 			"a strict host must patch when the app's liveRelease throws");
-		expect(releaseThrew.indexOf("haxeon: warning: Main.liveRelease() threw: release failed") >= 0,
+		expect(releaseThrew.contains("haxeon: warning: Main.liveRelease() threw: release failed"),
 			"the host must report the throwing liveRelease with its exception message");
-		expect(releaseThrew.indexOf("app: rebuilt 1 handler") >= 0,
+		expect(releaseThrew.contains("app: rebuilt 1 handler"),
 			"the host must run liveRebuild after a throwing liveRelease");
-		expect(releaseThrew.indexOf("LIVE PATCH REFUSED") < 0, "a throwing liveRelease must not refuse the patch");
+		expect(!releaseThrew.contains("LIVE PATCH REFUSED"), "a throwing liveRelease must not refuse the patch");
 		Sys.println("PASS: a live host refuses or reloads a patch that strands a stored closure, and patches it when the app rebuilds its handlers");
 		restore();
 	}

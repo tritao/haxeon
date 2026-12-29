@@ -30,7 +30,7 @@ class ObservableTrackingMain {
 			invalid.update("Main.hx", "struct Bad implements Observable {} function main():Int return 0;\n");
 			invalid.compile("Main");
 		} catch (error:CompileError)
-			structRejected = error.diagnostic.message.indexOf("only supported on classes with identity") >= 0;
+			structRejected = error.diagnostic.message.contains("only supported on classes with identity");
 		if (!structRejected)
 			throw "Observable conformance was accepted on a struct";
 		Sys.println("PASS: Observable field tracking is generated with and without inlining");

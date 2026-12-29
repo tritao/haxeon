@@ -368,7 +368,7 @@ class SharedHelperOwnershipMain {
 	static function callsAlpha(result:compiler.Compiler.CompileResult):Bool {
 		for (fn in result.ir.functions)
 			if (fn.name == "Main.main")
-				return compiler.ir.IrText.printBody(fn.encodedBody()).indexOf("Alpha.check") >= 0;
+				return compiler.ir.IrText.printBody(fn.encodedBody()).contains("Alpha.check");
 		throw "no Main.main in the program";
 	}
 

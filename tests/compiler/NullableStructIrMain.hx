@@ -32,7 +32,9 @@ class NullableStructIrMain {
 						case IrOpcode.Call, IrOpcode.FieldGet, IrOpcode.FieldSet:
 							var name = body.symbol(row).name;
 							if (IrOptionalFieldPlaces.isLogicalOperation(name))
-								kinds.set(name.substring(0, name.indexOf(":", "$optional-place:".length)), true);
+								kinds.set("$optional-place:"
+									+ Needed.present(name.removePrefix("$optional-place:").splitOnce(":"), name).before,
+									true);
 						default:
 					}
 			}

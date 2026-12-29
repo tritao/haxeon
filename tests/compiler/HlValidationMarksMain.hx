@@ -34,7 +34,7 @@ class HlValidationMarksMain {
 		try
 			HlValidator.validate(tampered, null, true)
 		catch (error:Dynamic)
-			caught = Std.string(error).indexOf("does not match its model") >= 0;
+			caught = Std.string(error).contains("does not match its model");
 		expect(caught, "a snapshot section that differs from its model must be reported when checking");
 		Sys.println("PASS: the snapshot section is checked against its model when checking");
 
@@ -73,7 +73,7 @@ class HlValidationMarksMain {
 		try
 			validate()
 		catch (error:Dynamic)
-			return Std.string(error).indexOf("Invalid source snapshot") >= 0;
+			return Std.string(error).contains("Invalid source snapshot");
 		return false;
 	}
 

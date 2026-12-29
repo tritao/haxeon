@@ -161,7 +161,7 @@ class EscapingByDefaultMain {
 		var messages = [for (error in errors) error.message];
 		var matches = messages.length == prefixes.length;
 		for (index in 0...prefixes.length)
-			if (matches && messages[index].indexOf(prefixes[index]) != 0)
+			if (matches && !messages[index].startsWith(prefixes[index]))
 				matches = false;
 		if (!matches)
 			throw 'expected\n${prefixes.join("\n")}\ngot\n${messages.join("\n")}';

@@ -247,7 +247,7 @@ class LiveObjectLayoutMain {
 				case Err(MigrationFailed(message)): message;
 				case other: throw 'a throwing initializer must report MigrationFailed, not $other';
 			}
-		if (message.indexOf("Box") < 0 || message.indexOf("no value for bad") < 0 || message.indexOf("2 of 2") < 0)
+		if (!message.contains("Box") || !message.contains("no value for bad") || !message.contains("2 of 2"))
 			throw 'the failure must name the class, the exception and the instances: $message';
 		expect("the module after the failed initializer", live.revision, failing.revision);
 		live.dispose();

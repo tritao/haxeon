@@ -256,7 +256,7 @@ class CompilationUnitReuseMain {
 	static function testSourceDigest(root:String):Void {
 		FileSystem.createDirectory(root);
 		var block = StringTools.lpad("", "x", 16384);
-		var text = block.substr(1) + "🐝" + block + " mylib.Type";
+		var text = block.removePrefix("x") + "🐝" + block + " mylib.Type";
 		var entries = [{name: "A", text: text}, {name: "B", text: ""}, {name: "C", text: block}];
 		for (entry in entries)
 			File.saveContent(Path.join([root, entry.name + ".hx"]), entry.text);
@@ -266,7 +266,7 @@ class CompilationUnitReuseMain {
 		var scan = CompilationUnitBuilder.scanPackageUnit([root], null, ["mylib" => true]);
 		assert(scan.sourceDigest.equals(expected) && scan.dependencies.join(",") == "mylib",
 			"dependency discovery and digest-only scans must agree");
-		File.saveContent(Path.join([root, "A.hx"]), text.substr(0, text.length - 1) + "X");
+		File.saveContent(Path.join([root, "A.hx"]), text.removeSuffix("e") + "X");
 		assert(!CompilationUnitBuilder.computeSourceDigestFromDirectory(root).equals(expected),
 			"a same-size edit in the last block must change the digest");
 	}
@@ -1929,7 +1929,7 @@ class CompilationUnitReuseMain {
 		assert(!FileSystem.exists(Path.join([cacheDir, "shared"])),
 			"unscoped unit must not be stored under inferred module prefix shared/");
 		assert(FileSystem.exists(kitStamp)
-			&& StringTools.trim(File.getContent(kitStamp)).indexOf("/mykit/") >= 0,
+			&& StringTools.trim(File.getContent(kitStamp)).contains("/mykit/"),
 			"--unit-stamp for unscoped package must point into mykit/");
 
 		var appReq = CompilerArguments.parse([

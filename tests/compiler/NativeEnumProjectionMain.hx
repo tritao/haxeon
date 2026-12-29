@@ -24,7 +24,7 @@ class NativeEnumProjectionMain {
 			compiler.update("Main.hx", 'import native_enums.*; function main():Int { $body return 42; }');
 			var rejected = false;
 			try compiler.compile("Main") catch (error:Dynamic) {
-				if (Std.string(error).indexOf("Type mismatch") < 0) throw error;
+				if (!Std.string(error).contains("Type mismatch")) throw error;
 				rejected = true;
 			}
 			if (!rejected) throw "Native enum implicit conversion accepted: " + body;
@@ -52,7 +52,7 @@ class NativeEnumProjectionMain {
 		var compiler = new Compiler("stdlib");
 		compiler.configure("native-enum-callback", "native-enum", BackendTargets.defines("hl"));
 		compiler.addFfiInterface("native_enums.hxi",
-			schema.substr(0, schema.length - 1) + ' callback Echo = fn(mode:Mode) -> Mode; }');
+			schema.removeSuffix("}") + ' callback Echo = fn(mode:Mode) -> Mode; }');
 		compiler.update("Main.hx", sys.io.File.getContent("tests/fixtures/native-enum-projection/CallbackMain.hx"));
 		var program = compiler.compile("Main").ir, entry = new IrBuilder();
 		program.natives.push({name: "callbackExit", library: "std", symbol: "sys_exit", arguments: [I32],

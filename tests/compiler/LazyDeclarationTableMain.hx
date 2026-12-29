@@ -185,7 +185,7 @@ class LazyDeclarationTableMain {
 		switch resolvedNode {
 			case TAnonymous(name, fields):
 				expect(fields.length == 2, "RecursiveNode should have 2 fields");
-				expect(name.indexOf("RecursiveNode") >= 0, 'RecursiveNode should get recursive name, got $name');
+				expect(name.contains("RecursiveNode"), 'RecursiveNode should get recursive name, got $name');
 			default:
 				throw "Expected TAnonymous for RecursiveNode";
 		}

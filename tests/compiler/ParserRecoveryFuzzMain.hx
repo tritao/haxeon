@@ -19,15 +19,15 @@ class ParserRecoveryFuzzMain {
 		var maxCaseMs = MAX_CASE_FACTOR * baselineMs;
 		var fragments = [";", ")", "}", ",", ".", ":", "=", "(", "[", "?"], totalMs = 0.0, maxMs = 0.0;
 		for (caseIndex in 0...CASES) {
-			var position = (caseIndex * 37 + 11) % source.length,
+			var position = (caseIndex * 37 + 11) % source.byteLength(),
 				width = 1 + caseIndex % 3,
-				end = Std.int(Math.min(source.length, position + width)),
+				end = Std.int(Math.min(source.byteLength(), position + width)),
 				mutated = switch caseIndex % 3 {
-					case 0: source.substring(0, position) + source.substring(end);
-					case 1: source.substring(0,
-						position) + fragments[caseIndex % fragments.length] + source.substring(position);
-					default: source.substring(0,
-						position) + fragments[caseIndex % fragments.length] + source.substring(end);
+					case 0: TextOffsets.slice(source, 0, position) + TextOffsets.slice(source, end);
+					case 1: TextOffsets.slice(source, 0,
+						position) + fragments[caseIndex % fragments.length] + TextOffsets.slice(source, position);
+					default: TextOffsets.slice(source, 0,
+						position) + fragments[caseIndex % fragments.length] + TextOffsets.slice(source, end);
 				};
 			// The best of a few analyses: one run can take a collection or a scheduler pause, which says nothing about recovery.
 			var elapsed = bestAnalysisMs(service, mutated);
@@ -71,7 +71,7 @@ class ParserRecoveryFuzzMain {
 	}
 
 	static function assertQueries(service:LanguageService, source:String, caseIndex:Int):Void {
-		var length = source.length,
+		var length = source.byteLength(),
 			diagnostics = service.diagnostics("Main.hx");
 		if (diagnostics.length > 20)
 			throw 'mutation $caseIndex exceeded the diagnostic budget';
@@ -89,7 +89,7 @@ class ParserRecoveryFuzzMain {
 				assertSpan(range, length, "selection", caseIndex);
 		service.complete("Main.hx", length);
 		service.hover("Main.hx", length);
-		var probe = source.lastIndexOf("box");
+		var probe = TextOffsets.last(source, "box");
 		if (probe < 0)
 			return;
 		var definition = service.definition("Main.hx", probe + 1);

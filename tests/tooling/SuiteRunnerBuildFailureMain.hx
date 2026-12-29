@@ -33,7 +33,7 @@ class SuiteRunnerBuildFailureMain {
 		var gate = Path.join([work, "out", "gate"]), runs = FileSystem.readDirectory(gate);
 		if (runs.length != 1) throw "Expected one gate report";
 		var summary = File.getContent(Path.join([gate, runs[0], "summary.txt"]));
-		if (summary.indexOf("build: FAILED") < 0 || summary.indexOf("exit: 1") < 0)
+		if (!summary.contains("build: FAILED") || !summary.contains("exit: 1"))
 			throw "Gate report did not record the build failure";
 	}
 

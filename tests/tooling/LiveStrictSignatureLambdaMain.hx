@@ -71,10 +71,10 @@ class LiveStrictSignatureLambdaMain {
 		var status = process.exitCode();
 		process.close();
 		Sys.print(log);
-		expect(log.indexOf("LIVE PATCH REFUSED") < 0,
+		expect(!log.contains("LIVE PATCH REFUSED"),
 			"the strict host must not refuse a constructor parameter or a renumbered lambda");
-		expect(log.indexOf("patched live module to revision 2") >= 0, "the host must patch the edit");
-		expect(log.indexOf("reloading") < 0, "strict mode must not reload the module");
+		expect(log.contains("patched live module to revision 2"), "the host must patch the edit");
+		expect(!log.contains("reloading"), "strict mode must not reload the module");
 		expect(status == 0,
 			'stored handlers must keep their functions and the new constructor must run; the host exited with $status');
 		for (path in FileSystem.readDirectory(root))

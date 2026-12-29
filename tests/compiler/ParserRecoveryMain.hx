@@ -14,17 +14,17 @@ class ParserRecoveryMain {
 		try
 			service.analyze("Main")
 		catch (_:CompileError) {}
-		var completion = service.complete("Main.hx", source.length),
+		var completion = service.complete("Main.hx", source.byteLength()),
 			names = [for (item in completion) item.label];
 		if (names.indexOf("value") < 0 || names.indexOf("read") < 0)
 			throw "incomplete member access did not retain recovered receiver completion";
 		for (item in completion)
 			if ((item.label == "value" || item.label == "read") && item.stale == true)
 				throw "recovered current completion was incorrectly marked stale";
-		var boxDeclaration = source.indexOf("box:Box");
+		var boxDeclaration = TextOffsets.first(source, "box:Box");
 		if (service.hover("Main.hx", boxDeclaration + 1) != "box:Box")
 			throw "recovered semantic model did not expose the current local type";
-		var boxUse = source.lastIndexOf("box.");
+		var boxUse = TextOffsets.last(source, "box.");
 		var definition = service.definition("Main.hx", boxUse + 1),
 			references = service.references("Main.hx", boxUse + 1),
 			rename = service.rename("Main.hx", boxUse + 1, "renamed"),
@@ -36,8 +36,8 @@ class ParserRecoveryMain {
 		for (edit in rename)
 			if (edit.stale == true)
 				throw "recovered rename produced stale edits";
-		var valueUse = source.lastIndexOf("value;"),
-			valueDeclaration = source.indexOf("value:Int"),
+		var valueUse = TextOffsets.last(source, "value;"),
+			valueDeclaration = TextOffsets.first(source, "value:Int"),
 			memberDefinition = service.definition("Main.hx", valueUse + 1);
 		if (memberDefinition == null
 			|| valueDeclaration < memberDefinition.span.start
@@ -51,7 +51,7 @@ class ParserRecoveryMain {
 		try
 			typeService.analyze("Type")
 		catch (_:CompileError) {}
-		var locals = [for (item in typeService.complete("Type.hx", typeSource.length)) item.label];
+		var locals = [for (item in typeService.complete("Type.hx", typeSource.byteLength())) item.label];
 		if (locals.indexOf("unfinished") < 0)
 			throw "unfinished type annotation discarded its local declaration";
 
@@ -111,7 +111,7 @@ class ParserRecoveryMain {
 		try
 			service.analyze("Nested")
 		catch (_:CompileError) {}
-		var names = [for (item in service.complete("Nested.hx", source.length)) item.label];
+		var names = [for (item in service.complete("Nested.hx", source.byteLength())) item.label];
 		if (names.indexOf("available") < 0)
 			throw 'nested recovery discarded its enclosing function for "$tail"';
 		if (service.diagnostics("Nested.hx").length > 20)
@@ -130,35 +130,36 @@ class ParserRecoveryMain {
 		try
 			service.analyze("Repaired")
 		catch (_:CompileError) {}
-		var names = [for (item in service.complete("Repaired.hx", source.length)) item.label];
+		var names = [for (item in service.complete("Repaired.hx", source.byteLength())) item.label];
 		if (names.indexOf("push") < 0 || names.indexOf("length") < 0)
 			throw 'member access on an inferred local in an unclosed block did not complete its type: $names';
-		var locals = [for (item in service.complete("Repaired.hx", source.indexOf("inner.") - 1)) item.label];
+		var locals =
+			[for (item in service.complete("Repaired.hx", TextOffsets.first(source, "inner.") - 1)) item.label];
 		for (name in ["box", "broken", "after", "inner"])
 			if (locals.indexOf(name) < 0)
 				throw 'repaired body lost local $name: $locals';
-		var afterHover = service.hover("Repaired.hx", source.indexOf("after =") + 1);
+		var afterHover = service.hover("Repaired.hx", TextOffsets.first(source, "after =") + 1);
 		if (afterHover != "after:Int")
 			throw 'a local after a failed statement was not typed by its initializer: $afterHover';
-		var boxHover = service.hover("Repaired.hx", source.indexOf("box =") + 1);
+		var boxHover = service.hover("Repaired.hx", TextOffsets.first(source, "box =") + 1);
 		if (boxHover != "box:Box")
 			throw 'an inferred local in a repaired body was not typed: $boxHover';
-		var readDefinition = service.definition("Repaired.hx", source.indexOf("read();") + 1);
-		if (readDefinition == null || readDefinition.span.start > source.indexOf("read():Int")
-			|| readDefinition.span.end < source.indexOf("read():Int"))
+		var readDefinition = service.definition("Repaired.hx", TextOffsets.first(source, "read();") + 1);
+		if (readDefinition == null || readDefinition.span.start > TextOffsets.first(source, "read():Int")
+			|| readDefinition.span.end < TextOffsets.first(source, "read():Int"))
 			throw "a member call in a repaired body did not resolve to its declaration";
 		var messages = [for (diagnostic in service.diagnostics("Repaired.hx")) diagnostic.message].join("\n");
-		if (messages.indexOf("missing") < 0)
+		if (!messages.contains("missing"))
 			throw 'the failed statement in a repaired body was not reported: $messages';
-		if (messages.indexOf("String") < 0)
+		if (!messages.contains("String"))
 			throw 'a type error in a valid function next to repaired syntax was not reported: $messages';
 	}
 
 	static function assertTruncationRecovery():Void {
 		var source =
 			"package demo; class Box { public var value:Int; public function read(scale:Int):Int { if (scale > 0) return value * scale; return 0; } } function main():Int { var box:Box = new Box(); var values = [1, 2]; var read = (item:Int) -> item + box.value; return switch (values[0]) { case 1: read(41); default: 0; }; }";
-		for (end in 0...source.length + 1) {
-			var prefix = source.substring(0, end),
+		for (end in 0...source.byteLength() + 1) {
+			var prefix = TextOffsets.slice(source, 0, end),
 				file = new SourceFile("Truncated.hx", prefix);
 			try {
 				var recovered = new Parser(new Lexer(file).tokenize()).parseProgramRecovering();

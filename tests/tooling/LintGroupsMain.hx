@@ -92,15 +92,15 @@ class LintGroupsMain {
 			throw new Exception("--fix --only style returned non-zero");
 
 		var fixed = File.getContent(path);
-		if (fixed.indexOf("escaping cb") < 0)
+		if (!fixed.contains("escaping cb"))
 			throw new Exception('expected escaping-metadata fix:\n$fixed');
-		if (fixed.indexOf("final b = flag;") < 0)
+		if (!fixed.contains("final b = flag;"))
 			throw new Exception('expected prefer-final + redundant-boolean fix:\n$fixed');
-		if (fixed.indexOf("if (x is Ok(item))") < 0)
+		if (!fixed.contains("if (x is Ok(item))"))
 			throw new Exception('expected single-arm-switch fix:\n$fixed');
-		if (fixed.indexOf("new Box(") >= 0)
+		if (fixed.contains("new Box("))
 			throw new Exception('expected redundant-new fix inside rewritten switch:\n$fixed');
-		if (fixed.indexOf("final created = Box(") < 0)
+		if (!fixed.contains("final created = Box("))
 			throw new Exception('expected prefer-final + redundant-new fix:\n$fixed');
 
 		// Idempotent after `--fix`.
@@ -353,15 +353,15 @@ class LintGroupsMain {
 		if (LintCommand.run(["--fix", "--only", "catch-exception", sample]) != 0)
 			throw new Exception("--fix --only catch-exception returned non-zero");
 		var fixed = File.getContent(sample);
-		if (fixed.indexOf("catch (e:Exception)") < 0)
+		if (!fixed.contains("catch (e:Exception)"))
 			throw new Exception('expected catch (e:Exception):\n$fixed');
-		if (fixed.indexOf("catch (_:Exception)") < 0)
+		if (!fixed.contains("catch (_:Exception)"))
 			throw new Exception('expected catch (_:Exception):\n$fixed');
-		if (fixed.indexOf("catch ( err : Exception )") < 0 && fixed.indexOf("catch (err:Exception)") < 0)
+		if (!fixed.contains("catch ( err : Exception )") && !fixed.contains("catch (err:Exception)"))
 			throw new Exception('expected whitespace-preserving or formatted catch (err:Exception):\n$fixed');
-		if (fixed.indexOf("catch (d:Dynamic)") < 0)
+		if (!fixed.contains("catch (d:Dynamic)"))
 			throw new Exception('expected sibling catch (d:Dynamic) after catch (ex:Exception) to be left alone:\n$fixed');
-		if (fixed.indexOf("catch (s:String)") < 0)
+		if (!fixed.contains("catch (s:String)"))
 			throw new Exception('expected catch (s:String) to remain untouched:\n$fixed');
 
 		// Idempotent after `--fix`.
@@ -380,7 +380,7 @@ class LintGroupsMain {
 		if (LintCommand.run(["--fix", "--only", "catch-exception", shadowed]) != 0)
 			throw new Exception("--fix --only catch-exception failed on shadowed Exception");
 		var shadowedFixed = File.getContent(shadowed);
-		if (shadowedFixed.indexOf("catch (e:std.Exception)") < 0)
+		if (!shadowedFixed.contains("catch (e:std.Exception)"))
 			throw new Exception('expected std.Exception when Exception is shadowed:\n$shadowedFixed');
 		if (LintCommand.run(["--only", "catch-exception", shadowed]) != 0)
 			throw new Exception("expected idempotency on shadowed Exception file");
@@ -437,21 +437,21 @@ class LintGroupsMain {
 		if (LintCommand.run(["--fix", "--only", "catch-string", sample]) != 0)
 			throw new Exception("--fix --only catch-string returned non-zero on safe file");
 		var fixed = File.getContent(sample);
-		if (fixed.indexOf("catch (_:Exception)") < 0)
+		if (!fixed.contains("catch (_:Exception)"))
 			throw new Exception('expected catch (_:Exception):\n$fixed');
-		if (fixed.indexOf('catch (err:Exception) report("cycle", err.message);') < 0)
+		if (!fixed.contains('catch (err:Exception) report("cycle", err.message);'))
 			throw new Exception('expected report(..., err.message):\n$fixed');
-		if (fixed.indexOf('catch (err:Exception) return err.message.indexOf("boom") >= 0;') < 0)
+		if (!fixed.contains('catch (err:Exception) return err.message.indexOf("boom") >= 0;'))
 			throw new Exception('expected err.message.indexOf(...):\n$fixed');
-		if (fixed.indexOf("final copy = obj.err;") < 0)
+		if (!fixed.contains("final copy = obj.err;"))
 			throw new Exception('expected obj.err property access untouched:\n$fixed');
-		if (fixed.indexOf("final record = {err: copy};") < 0)
+		if (!fixed.contains("final record = {err: copy};"))
 			throw new Exception('expected object literal key untouched:\n$fixed');
-		if (fixed.indexOf("named(err: copy);") < 0)
+		if (!fixed.contains("named(err: copy);"))
 			throw new Exception('expected named argument untouched:\n$fixed');
-		if (fixed.indexOf("'bad: ${err.message} / ${err.message}'") < 0)
+		if (!fixed.contains("'bad: ${err.message} / ${err.message}'"))
 			throw new Exception("expected interpolated $err / ${err} rewritten to ${err.message}:\n" + fixed);
-		if (fixed.indexOf("if (err.message.length > 10) throw err;") < 0)
+		if (!fixed.contains("if (err.message.length > 10) throw err;"))
 			throw new Exception('expected err.message.length and bare throw err preserved:\n$fixed');
 
 		// Idempotent after `--fix`.
@@ -497,7 +497,7 @@ class LintGroupsMain {
 			'class Exception {}\nfunction f(w:() -> Void):Void { try w() catch (_:String) {} }\n');
 		if (LintCommand.run(["--fix", "--only", "catch-string", shadowed]) != 0)
 			throw new Exception("--fix --only catch-string failed on shadowed Exception");
-		if (File.getContent(shadowed).indexOf("catch (_:std.Exception)") < 0)
+		if (!File.getContent(shadowed).contains("catch (_:std.Exception)"))
 			throw new Exception("expected std.Exception when Exception is shadowed");
 
 		// `compat = ["haxe"]` project is exempt from `catch-string`.
@@ -776,7 +776,7 @@ class LintGroupsMain {
 		try {
 			LintCommand.run(["--fix", "--only", rule, path]);
 		} catch (e:InternalError) {
-			threw = e.message.indexOf("has no fix") >= 0;
+			threw = e.message.contains("has no fix");
 		}
 		if (!threw)
 			throw new Exception('expected --fix --only $rule to throw InternalError');
@@ -857,23 +857,23 @@ class LintGroupsMain {
 		var lintHelp = CliHelp.command("lint");
 		if (lintHelp == null)
 			throw new Exception('CliHelp.command("lint") returned null');
-		var fixStart = lintHelp.indexOf("  --fix ");
-		var allStart = lintHelp.indexOf("  --all ");
-		var onlyStart = lintHelp.indexOf("  --only ");
-		var excludeStart = lintHelp.indexOf("  --exclude ");
-		var noServerStart = lintHelp.indexOf("  --no-server ");
-		var manifestStart = lintHelp.indexOf("  --manifest ");
-		var fixSection = lintHelp.substring(fixStart, allStart);
-		var onlySection = lintHelp.substring(onlyStart, excludeStart);
-		var noServerSection = lintHelp.substring(noServerStart, manifestStart);
+		var fixStart = TextOffsets.first(lintHelp, "  --fix ");
+		var allStart = TextOffsets.first(lintHelp, "  --all ");
+		var onlyStart = TextOffsets.first(lintHelp, "  --only ");
+		var excludeStart = TextOffsets.first(lintHelp, "  --exclude ");
+		var noServerStart = TextOffsets.first(lintHelp, "  --no-server ");
+		var manifestStart = TextOffsets.first(lintHelp, "  --manifest ");
+		var fixSection = TextOffsets.slice(lintHelp, fixStart, allStart);
+		var onlySection = TextOffsets.slice(lintHelp, onlyStart, excludeStart);
+		var noServerSection = TextOffsets.slice(lintHelp, noServerStart, manifestStart);
 		for (rule in LintManifest.FILE_RULES.concat(LintManifest.WORKSPACE_RULES))
-			if (onlySection.indexOf(rule) < 0)
+			if (!onlySection.contains(rule))
 				throw new Exception('CliHelp lint --only is missing rule "$rule"');
 		for (rule in LintManifest.FIXABLE_RULES)
-			if (fixSection.indexOf(rule) < 0)
+			if (!fixSection.contains(rule))
 				throw new Exception('CliHelp lint --fix is missing fixable rule "$rule"');
 		for (rule in CompilerServerProtocol.LINT_RULES)
-			if (noServerSection.indexOf(rule) < 0)
+			if (!noServerSection.contains(rule))
 				throw new Exception('CliHelp lint --no-server is missing server rule "$rule"');
 	}
 
@@ -898,7 +898,7 @@ class LintGroupsMain {
 		try {
 			LintCommand.run(["--fix", "--only", "class-view", path]);
 		} catch (e:InternalError) {
-			threw = e.message.indexOf("has no fix") >= 0;
+			threw = e.message.contains("has no fix");
 		}
 		if (!threw)
 			throw new Exception("expected --fix --only class-view to throw InternalError");
@@ -908,7 +908,7 @@ class LintGroupsMain {
 		try {
 			fn();
 		} catch (e:UsageError) {
-			if (e.message.indexOf(expectedFragment) < 0)
+			if (!e.message.contains(expectedFragment))
 				throw new Exception('expected UsageError containing "$expectedFragment", got: ${e.message}');
 			return;
 		}

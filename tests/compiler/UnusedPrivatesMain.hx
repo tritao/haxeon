@@ -55,7 +55,7 @@ class UnusedPrivatesMain {
 			throw 'expected $expected, got ${describe(warnings)}';
 		for (warning in warnings) {
 			var name = warning.message.split(" ").pop();
-			if (warning.span.file.text.substring(warning.span.start, warning.span.end) != name)
+			if (warning.span.file.slice(warning.span.start, warning.span.end) != name)
 				throw 'the warning for $name is not at its name: ${warning.format()}';
 		}
 		compiler.options = compiler.options

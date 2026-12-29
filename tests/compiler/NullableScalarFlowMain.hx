@@ -69,8 +69,8 @@ class NullableScalarFlowMain {
 			var expected = hasBase
 				? "+a a middle +b +c +d +e b c counter d next e" : "+a +b +c +d a middle b c counter d next +e e";
 			var names = [for (name in expected.split(" "))
-				if (name.length == 1) IrInlineValueLayout.fieldSlot(name, false)
-				else if (name.charAt(0) == "+") IrInlineValueLayout.fieldSlot(name.substr(1), true)
+				if (name.byteLength() == 1) IrInlineValueLayout.fieldSlot(name, false)
+				else if (name.startsWith("+")) IrInlineValueLayout.fieldSlot(name.removePrefix("+"), true)
 				else name];
 			var actual = [for (field in layout.finish()) field.name];
 			if (actual.join(",") != names.join(","))

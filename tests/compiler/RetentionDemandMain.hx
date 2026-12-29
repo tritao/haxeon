@@ -54,7 +54,7 @@ class RetentionDemandMain {
 			try {
 				actual.check(known, enums, scan);
 			} catch (error:InternalError) {
-				if (error.message.indexOf(reason) >= 0)
+				if (error.message.contains(reason))
 					return;
 				throw error;
 			}

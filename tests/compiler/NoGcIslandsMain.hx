@@ -326,8 +326,8 @@ class NoGcIslandsMain {
 	/** That what the audit accepts allocates nothing on Wasm either, where the programs of tests/programs count nothing. */
 	static function counted():Void {
 		var names = [for (declarations in UNIFORM) {
-			var at = declarations.lastIndexOf("@:keep function ") + "@:keep function ".length;
-			declarations.substring(at, declarations.indexOf("(", at));
+			var kept = Needed.present(declarations.splitOnceLast("@:keep function "), "a kept function").after;
+			Needed.present(kept.splitOnce("("), "its arguments").before;
 		}],
 			// What the counter must see: a value that is made in the heap.
 			made =
@@ -738,7 +738,7 @@ class NoGcIslandsMain {
 			"@:noGc function helper():Int return 1;",
 			"@:noGc class Helper { public static function helper():Int return 1; }"
 		]) {
-			var call = declaration.indexOf("class") < 0 ? "Other.helper()" : "Helper.helper()",
+			var call = !declaration.contains("class") ? "Other.helper()" : "Helper.helper()",
 				compiler = new Compiler("stdlib");
 			compiler.update("Other.hx", declaration);
 			compiler.update("Main.hx",
@@ -810,7 +810,7 @@ class NoGcIslandsMain {
 		}
 		var found = [for (warning in compiler.warnings(["Main"])) if (warning.code == "W1012") warning.message];
 		for (fragment in fragments)
-			if (found.filter(message -> message.indexOf(fragment) >= 0).length != 1)
+			if (found.filter(message -> message.contains(fragment)).length != 1)
 				wrong.push('expected one W1012 "$fragment", got $found');
 		if (found.length != fragments.length)
 			wrong.push('expected ${fragments.length} W1012, got $found');
@@ -845,7 +845,7 @@ class NoGcIslandsMain {
 		var found = failure(compiler);
 		if (found == null)
 			wrong.push('accepted: $declarations');
-		else if (found.code != "E1038" || found.message.indexOf(fragment) < 0 || found.span.file.path != "Main.hx")
+		else if (found.code != "E1038" || !found.message.contains(fragment) || found.span.file.path != "Main.hx")
 			wrong.push('expected E1038 "$fragment" for $declarations, got ${found.format()}');
 		if (!compiler.isWasmTarget())
 			checksAlike(declarations, source(declarations), found);

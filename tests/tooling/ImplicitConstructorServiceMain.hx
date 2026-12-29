@@ -9,13 +9,13 @@ class ImplicitConstructorServiceMain {
 		service.update("Derived.hx", "class Derived extends Base {}");
 		service.update("Main.hx", main);
 		service.compile("Main");
-		var argument = main.indexOf("Derived(") + "Derived(".length,
+		var argument = TextOffsets.first(main, "Derived(") + "Derived(".byteLength(),
 			help = service.signatureHelp("Main.hx", argument);
 		expect(help != null && help.label == "new(n:Int)",
 			"signature help shows the inherited arguments, got " + (help == null ? "nothing" : help.label));
-		expect(service.hover("Main.hx", main.indexOf("Derived") + 2) == "class Derived extends Base",
+		expect(service.hover("Main.hx", TextOffsets.first(main, "Derived") + 2) == "class Derived extends Base",
 			"hover on the class shows its declaration; signature help shows the constructor it inherits");
-		var definition = service.definition("Main.hx", main.indexOf("Derived") + 2);
+		var definition = service.definition("Main.hx", TextOffsets.first(main, "Derived") + 2);
 		expect(definition != null && definition.path == "Derived.hx",
 			"the class is the definition of its inherited constructor");
 		var names = [

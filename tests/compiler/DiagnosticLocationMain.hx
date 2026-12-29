@@ -16,7 +16,7 @@ class DiagnosticLocationMain {
 			var text = Std.string(error);
 			if (text != error.diagnostic.format())
 				throw 'expected the located form, got "$text"';
-			if (text.indexOf(":3:") < 0)
+			if (!text.contains(":3:"))
 				throw 'expected the line of the offending expression in "$text"';
 			Sys.println("PASS: uncaught compile errors carry their location");
 			return;
@@ -39,7 +39,7 @@ class DiagnosticLocationMain {
 				var span = error.diagnostic.span;
 				if (error.diagnostic.message != 'Program must define executable entry point "main"')
 					throw 'unexpected error "${error.diagnostic.format()}"';
-				if (span.file.path != "Main.hx" || span.start != source.text.indexOf(source.at))
+				if (span.file.path != "Main.hx" || span.start != TextOffsets.first(source.text, source.at))
 					throw 'expected the missing entry point at "${source.at}" of Main.hx, got ${error.diagnostic.format()}';
 				continue;
 			}

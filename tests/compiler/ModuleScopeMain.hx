@@ -13,7 +13,7 @@ class ModuleScopeMain {
 
 	static function expectError(compiler:Compiler, module:String, code:String, message:String, what:String):Void {
 		var error = failure(compiler, module);
-		if (error == null || error.diagnostic.code != code || error.diagnostic.message.indexOf(message) < 0)
+		if (error == null || error.diagnostic.code != code || !error.diagnostic.message.contains(message))
 			throw '$what: expected $code "$message", got $error';
 	}
 

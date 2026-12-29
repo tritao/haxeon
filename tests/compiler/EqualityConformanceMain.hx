@@ -61,7 +61,7 @@ class EqualityConformanceMain {
 				diagnostic = error;
 			if (diagnostic == null
 				|| diagnostic.diagnostic.code != "E1025"
-				|| diagnostic.diagnostic.message.indexOf("custom == operator") < 0)
+				|| !diagnostic.diagnostic.message.contains("custom == operator"))
 				throw 'Expected custom == E1025, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
 		}
 		warm.update("Id.hx", operatorSource(false));
@@ -98,7 +98,7 @@ class EqualityConformanceMain {
 		catch (error:CompileError)
 			diagnostic = error;
 		if (diagnostic == null || diagnostic.diagnostic.code != "E1011"
-			|| diagnostic.diagnostic.message.indexOf("never returns") < 0)
+			|| !diagnostic.diagnostic.message.contains("never returns"))
 			throw 'Expected E1011 for `this` compared in its own equals, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
 	}
 
@@ -112,8 +112,8 @@ class EqualityConformanceMain {
 			diagnostic = error;
 		if (diagnostic == null
 			|| diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf('does not conform to $capability') < 0
-			|| (detail != null && diagnostic.diagnostic.message.indexOf(detail) < 0))
+			|| !diagnostic.diagnostic.message.contains('does not conform to $capability')
+			|| (detail != null && !diagnostic.diagnostic.message.contains(detail)))
 			throw 'Expected E1025 does not conform to $capability, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
 	}
 }

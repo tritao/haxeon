@@ -110,7 +110,7 @@ class AnalyzeNullSafetyMain {
 	static function edited(replacements:Array<{from:String, to:String}>):String {
 		var source = CLEAN;
 		for (replacement in replacements) {
-			expect(source.indexOf(replacement.from) >= 0, 'the source has no ${replacement.from}');
+			expect(source.contains(replacement.from), 'the source has no ${replacement.from}');
 			source = StringTools.replace(source, replacement.from, replacement.to);
 		}
 		return source;

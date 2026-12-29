@@ -156,7 +156,7 @@ class WorkspaceMembersMain {
 		function expectBoth(attempt:() -> Void):Void {
 			var message = expectError("duplicate library", 'two members named "kit"', attempt).message;
 			check("both paths are named",
-				message.indexOf("one/haxeon.toml") >= 0 && message.indexOf("two/haxeon.toml") >= 0);
+				message.contains("one/haxeon.toml") && message.contains("two/haxeon.toml"));
 		}
 		expectBoth(() -> load());
 		expectBoth(() -> parse(base, "app/haxeon.toml"));
@@ -215,7 +215,7 @@ class WorkspaceMembersMain {
 		}
 		var long =
 			sources("[dependencies]\na = { workspace = true }\nb = { workspace = true }\nr = { workspace = true }\n");
-		check("long form", long.indexOf("../a") >= 0);
+		check("long form", long.contains("../a"));
 		same("short forms", [
 			sources('dependencies = ["a", "b", "r"]\n'),
 			sources('[dependencies]\na = "workspace"\nb = { workspace = true }\nr = "workspace"\n')
@@ -449,7 +449,7 @@ class WorkspaceMembersMain {
 		try
 			fn()
 		catch (error:haxe.Exception) {
-			if (error.message.indexOf(text) < 0)
+			if (!error.message.contains(text))
 				throw '$label: expected an error with "$text", got ${error.message}';
 			return error;
 		}

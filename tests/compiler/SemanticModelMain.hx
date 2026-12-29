@@ -21,7 +21,7 @@ class SemanticModelMain {
 			"semantic model should index classes");
 		expect(model.declarations.symbol(DeclarationKind.Function, "make") != null,
 			"semantic model should index functions");
-		var make = model.index.symbolAt(source.text.indexOf("make"));
+		var make = model.index.symbolAt(TextOffsets.first(source.text, "make"));
 		expect(make != null
 			&& make.name == "make"
 			&& Std.string(make.id) == "Types:function:make", "semantic model should bind declaration positions");
@@ -50,7 +50,7 @@ class SemanticModelMain {
 		model.index.keepResolutions();
 		var shape:SemanticSymbolId = "Shape:interface:Shape", moved:SemanticSymbolId = "Util:interface:Shape";
 		model.index.indexTypeReferences(name -> name == "Shape" ? shape : null);
-		expect(model.index.symbolIdAt(source.text.indexOf("Shape")) == shape,
+		expect(model.index.symbolIdAt(TextOffsets.first(source.text, "Shape")) == shape,
 			"a type reference binds what its name resolves to");
 		var resolutions = model.index.resolutions;
 		if (resolutions == null)

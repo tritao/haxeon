@@ -85,7 +85,7 @@ class ValueConstructorWarmMain {
 		if (!result.requiresReload || result.artifact.hashLink().patchBytes != null)
 			throw 'value layout change did not refuse a live patch';
 		var reasons = [for (reason in result.reloadReasons) Std.string(reason)].join(',');
-		if (reasons.indexOf('Point') < 0)
+		if (!reasons.contains('Point'))
 			throw 'layout reload did not name Point: ' + reasons;
 		if (module.callInt(id) != 42)
 			throw 'old live domain changed after incompatible layout';

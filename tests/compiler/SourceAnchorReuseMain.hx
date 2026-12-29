@@ -80,9 +80,9 @@ class SourceAnchorReuseMain {
 	static function file(path:String, text:String, names:Array<String>):SourceFile {
 		var source = new SourceFile(path, text), starts:Array<Int> = [], ends:Array<Int> = [], keys:Array<String> = [];
 		for (name in names) {
-			var start = text.indexOf("function " + name);
+			var start = TextOffsets.first(text, "function " + name);
 			starts.push(start);
-			ends.push(text.indexOf("}", start) + 1);
+			ends.push(start + TextOffsets.first(TextOffsets.slice(text, start), "}") + 1);
 			keys.push("A." + name);
 		}
 		source.declareAnchors(starts, ends, keys);

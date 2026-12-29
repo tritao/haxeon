@@ -83,9 +83,9 @@ class SourceRevisionDeterminismMain {
 			"function wrap<T>(x:T):Int return Defaults.read(); function call():Int return wrap(0);",
 			"function call():Int return new Defaults().value;"
 		]) {
-			var defaults = caller.indexOf(".value") >= 0
+			var defaults = caller.contains(".value")
 				? "class Defaults {public var value:Int; public function new(n:Int=42) value=n;}"
-				: caller.indexOf("new Defaults") >= 0
+				: caller.contains("new Defaults")
 				? "class Defaults {public function new() {} public function read(n:Int=42):Int return n;}"
 				: "class Defaults {public static function read(n:Int=42):Int return n;}";
 			for (edited in [defaults + "\n// comment\n", " " + defaults, "\n" + defaults]) {

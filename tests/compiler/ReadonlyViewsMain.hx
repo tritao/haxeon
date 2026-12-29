@@ -22,10 +22,10 @@ class ReadonlyViewsMain {
 			"truncate(0)", "reverse()", "sort((a, b) -> a - b)", "set(0, 1)", "reserve(9)", "fill(1)"
 		])
 			rejects("v:ReadonlyArray<Int>", 'v.$call; return 0;',
-				'has no field ${call.substring(0, call.indexOf("("))}');
+				'has no field ${Needed.present(call.splitOnce("("), call).before}');
 		for (call in ["set(0, 1)", "fill(1)", "copyFrom(v)"])
 			rejects("v:ReadonlySpan<Int>", 'v.$call; return 0;',
-				'has no field ${call.substring(0, call.indexOf("("))}');
+				'has no field ${Needed.present(call.splitOnce("("), call).before}');
 		rejects("v:ReadonlyArray<Int>", "v.length = 0; return 0;", "E1");
 		rejects("v:ReadonlySpan<Int>", "v.length = 0; return 0;", "E1");
 		rejects("v:Span<Int>", "v.length = 0; return 0;", "E1");
@@ -45,7 +45,7 @@ class ReadonlyViewsMain {
 			rejects("m:ReadonlyMap<String, Int>", '$write; return 0;', "is indexed for reads only");
 		for (call in ["set('a', 1)", "remove('a')", "clear()"])
 			rejects("m:ReadonlyMap<String, Int>", 'm.$call; return 0;',
-				'has no field ${call.substring(0, call.indexOf("("))}');
+				'has no field ${Needed.present(call.splitOnce("("), call).before}');
 		rejects("m:ReadonlyMap<String, Int>", "var w:Map<String, Int> = m; return w.size();", "E1002");
 		rejects("m:ReadonlyMap<String, Int>", "return m['a'];", "E1005 Null safety");
 		rejects("m:ReadonlyMap<String, Int>", "return m.exists(1) ? 1 : 0;", "E1009");
@@ -69,7 +69,7 @@ class ReadonlyViewsMain {
 		if (found.length != 1)
 			throw '$parameters: $body: expected one error, got ${[for (each in found) each.format()]}';
 		var message = found[0].code + " " + found[0].message;
-		if (message.indexOf(expected) < 0)
+		if (!message.contains(expected))
 			throw '$parameters: $body: expected "$expected", got "$message"';
 	}
 

@@ -62,9 +62,9 @@ class Main {
 		var identities = new Map<String, String>();
 		// Trimmed: on Windows the program's standard output ends its lines with \r\n.
 		for (rawLine in text.split("\n")) {
-			var line = StringTools.trim(rawLine), cut = line.indexOf("=");
-			if (cut > 0)
-				identities.set(line.substr(0, cut), line.substr(cut + 1));
+			var line = StringTools.trim(rawLine), cut = line.splitOnce("=");
+			if (cut != null && !cut.before.isEmpty())
+				identities.set(cut.before, cut.after);
 		}
 		return identities;
 	}
@@ -85,7 +85,7 @@ class Main {
 		var session = new CompilerSession();
 		var first = build(session, "first");
 		for (name in all)
-			expect(first.get(name) != null && first.get(name) != "null" && first.get(name).length == 32,
+			expect(first.get(name) != null && first.get(name) != "null" && first.get(name).byteLength() == 32,
 				'identity of $name: ${first.get(name)}');
 		expect(first.get("Nope") == "null", "an unknown module has no identity");
 		var distinct = new Map<String, Bool>();

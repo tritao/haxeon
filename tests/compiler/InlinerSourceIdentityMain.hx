@@ -125,7 +125,7 @@ class InlinerSourceIdentityMain {
 				strengthReduction: false
 			}));
 		} catch (error:compiler.core.InternalError) {
-			if (error.message.indexOf("kept for its unchanged source") < 0)
+			if (!error.message.contains("kept for its unchanged source"))
 				throw error;
 			return;
 		}

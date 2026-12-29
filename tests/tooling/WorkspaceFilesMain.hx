@@ -183,7 +183,7 @@ class WorkspaceFilesMain {
 		write(root, "strict/src/Kept.hx", redundant);
 		expectStatus(["--workspace", file(root)], 1, "a default rule");
 		expectStatus(["--fix", "--workspace", file(root)], 0, "--fix");
-		if (File.getContent(Path.join([root, "strict/src/Fixed.hx"])).indexOf("first(left:)") < 0)
+		if (!File.getContent(Path.join([root, "strict/src/Fixed.hx"])).contains("first(left:)"))
 			throw "lint --fix --workspace did not fix a file";
 		if (File.getContent(Path.join([root, "strict/src/Kept.hx"])) != redundant)
 			throw "lint --fix --workspace changed an excluded file";
@@ -319,7 +319,7 @@ class WorkspaceFilesMain {
 			if (report.failed)
 				throw 'lint --workspace did not type for $rule: ${report.lines.join("\n")}';
 			for (line in report.lines)
-				found.push('$rule ${line.substring(full.length + 1, line.indexOf(".hx:") + 3)}');
+				found.push('$rule ${Needed.present(line.splitOnce(".hx:"), line).before.removePrefix(full).removePrefix("/").removePrefix("\\") + ".hx"}');
 			return report.lines.length > 0 ? 1 : 0;
 		}
 		function expectFound(arguments:Array<String>, expected:Array<String>):Void {
@@ -443,7 +443,7 @@ class WorkspaceFilesMain {
 	static function checkHelp():Void {
 		for (command => expected in ["lint" => "excludeFiles", "fmt" => "--workspace FILE",
 			"check" => "names no entry"])
-			if ((CliHelp.command(command) ?? "").indexOf(expected) < 0)
+			if (!(CliHelp.command(command) ?? "").contains(expected))
 				throw 'haxeon $command --help does not mention "$expected"';
 	}
 
@@ -467,7 +467,7 @@ class WorkspaceFilesMain {
 
 	static function expectPaths(root:String, found:Array<String>, expected:Array<String>):Void {
 		var full = FileSystem.fullPath(root),
-			relative = [for (path in found) path.substr(Path.normalize(full).length + 1)];
+			relative = [for (path in found) path.removePrefix(Path.normalize(full) + "/")];
 		if (relative.join("\n") != expected.join("\n"))
 			throw 'Expected the files\n${expected.join("\n")}\ngot\n${relative.join("\n")}';
 	}
@@ -478,7 +478,7 @@ class WorkspaceFilesMain {
 			action()
 		catch (error:haxe.Exception)
 			message = error.message;
-		if (message.indexOf(fragment) < 0)
+		if (!message.contains(fragment))
 			throw 'Expected an error mentioning "$fragment", got "$message"';
 	}
 

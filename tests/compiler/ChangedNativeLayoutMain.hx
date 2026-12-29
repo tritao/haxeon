@@ -20,7 +20,7 @@ class ChangedNativeLayoutMain {
 		var reasons = [for (reason in after.reloadReasons) Std.string(reason)].join(", ");
 		if (!after.requiresReload || after.artifact.hashLink().patchBytes != null)
 			throw 'Changing a native\'s signature patched the running module: $reasons';
-		if (reasons.indexOf("runtime natives changed") < 0)
+		if (!reasons.contains("runtime natives changed"))
 			throw 'The reload does not name the changed native: $reasons';
 		Sys.println("PASS: a native declared with another signature publishes a fresh module");
 	}

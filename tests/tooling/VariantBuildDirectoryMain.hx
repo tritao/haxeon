@@ -87,7 +87,7 @@ class VariantBuildDirectoryMain {
 			if (!FileSystem.exists(Path.join([root, directories[index], "host/main.hl"])))
 				throw '${names[index]} wrote no module in ${directories[index]}';
 			var output = finish(start(["run", "--project", Path.join([root, names[index]])]), 'run ${names[index]}');
-			if (output.indexOf('program $index') < 0)
+			if (!output.contains('program $index'))
 				throw 'Expected the program of ${names[index]}, got:\n$output';
 		}
 		// Cleaning a variant leaves the others' builds.

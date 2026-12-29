@@ -135,7 +135,7 @@ class PackageRegistryMain {
 			"Needed.present(project.packages.get(\"foo\"), \"project.packages.get(\\\"foo\\\")\").manifest.native")
 			.standard == "c++20",
 			"native language standards should be resolved from package metadata");
-		expect(project.rootPackage.sources.length == 1 && project.rootPackage.sources[0].indexOf("Main.hx") >= 0,
+		expect(project.rootPackage.sources.length == 1 && project.rootPackage.sources[0].contains("Main.hx"),
 			"source roots should expand into a deterministic Haxe source manifest");
 		var environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
@@ -146,21 +146,21 @@ class PackageRegistryMain {
 					compilerHome: sdk()
 				})),
 			executionText = execution.toDebugString();
-		expect(plan.toExplainString().indexOf("reason: requested output") >= 0
-			&& plan.toExplainString().indexOf("detail library: foo") >= 0,
+		expect(plan.toExplainString().contains("reason: requested output")
+			&& plan.toExplainString().contains("detail library: foo"),
 			"plan explanations should identify requested outputs and provider details");
-		expect(executionText.indexOf("kind: process") >= 0
-			&& executionText.indexOf("kind: compiler") >= 0
-			&& executionText.indexOf("outputs:") >= 0,
+		expect(executionText.contains("kind: process")
+			&& executionText.contains("kind: compiler")
+			&& executionText.contains("outputs:"),
 			"execution plans should expose action kinds and outputs");
-		expect(plan.toDebugString().indexOf("foo:NativeSharedLibrary") >= 0,
+		expect(plan.toDebugString().contains("foo:NativeSharedLibrary"),
 			"the package build plan should require its shared native library");
-		expect(plan.toDebugString().indexOf("foo:NativeStaticLibrary") < 0,
+		expect(!plan.toDebugString().contains("foo:NativeStaticLibrary"),
 			"the package build plan should not create an unrequested native archive");
-		expect(executionText.indexOf("Compile C") >= 0
-			&& executionText.indexOf("Archive foo") < 0
-			&& executionText.indexOf("Link shared library foo") >= 0
-			&& executionText.indexOf("Compile Haxe package") >= 0,
+		expect(executionText.contains("Compile C")
+			&& !executionText.contains("Archive foo")
+			&& executionText.contains("Link shared library foo")
+			&& executionText.contains("Compile Haxe package"),
 			"native sources, the requested shared library, and Haxe compilation should lower to concrete actions");
 		// The compiler reads only FFI interfaces and compilation units, so it does not wait for native package actions.
 		var compileAction = compilerAction(execution);
@@ -219,15 +219,15 @@ class PackageRegistryMain {
 			wasmDiagnostic = Std.string(error);
 		}
 		expect(wasmDiagnostic != null
-			&& wasmDiagnostic.indexOf("foo cannot be built for wasm32") >= 0
-			&& wasmDiagnostic.indexOf("no wasm32 provider is available") >= 0,
+			&& wasmDiagnostic.contains("foo cannot be built for wasm32")
+			&& wasmDiagnostic.contains("no wasm32 provider is available"),
 			"unsupported native Wasm combinations should fail with a planning diagnostic");
 
 		var staticPlan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
 			NativeArtifactDemand.Static),
 			staticPlanText = staticPlan.toDebugString();
-		expect(staticPlanText.indexOf("foo:NativeStaticLibrary") >= 0
-			&& staticPlanText.indexOf("foo:NativeSharedLibrary") < 0,
+		expect(staticPlanText.contains("foo:NativeStaticLibrary")
+			&& !staticPlanText.contains("foo:NativeSharedLibrary"),
 			"an explicit static native demand should create only the archive");
 
 		var missing = Path.join([root, "missing-app"]);
@@ -440,8 +440,8 @@ class PackageRegistryMain {
 		File.saveContent(first, '#include "second.h"\n');
 		File.saveContent(second, '#define SECOND 42\n');
 		var dependencies = NativeDependencyScanner.dependencies(source, [includeDirectory]);
-		expect(dependencies.length == 2 && dependencies[0].indexOf("first.h") >= 0
-			&& dependencies[1].indexOf("second.h") >= 0,
+		expect(dependencies.length == 2 && dependencies[0].contains("first.h")
+			&& dependencies[1].contains("second.h"),
 			"native dependency scanning should follow recursive local includes");
 		FileTree.removeAll(root).unwrap();
 	}
@@ -479,10 +479,10 @@ class PackageRegistryMain {
 				})),
 			planText = plan.toDebugString(),
 			executionText = execution.toDebugString();
-		expect(planText.indexOf("app:FfiInterface") >= 0
-			&& executionText.indexOf("Import c++ FFI fixture") >= 0
-			&& executionText.indexOf("projection.sources") >= 0
-			&& executionText.indexOf("Compile Haxe package") >= 0,
+		expect(planText.contains("app:FfiInterface")
+			&& executionText.contains("Import c++ FFI fixture")
+			&& executionText.contains("projection.sources")
+			&& executionText.contains("Compile Haxe package"),
 			"project FFI recipes should become build artifacts before Haxe compilation");
 		FileTree.removeAll(root).unwrap();
 	}
@@ -531,7 +531,7 @@ class PackageRegistryMain {
 				new TargetLayout(new BuildEnvironment(project.root, Path.join([project.root, "build"]),
 				BuildProfile.Debug,
 				Target.parse("android-arm64"))));
-		expect(wasm.target == "wasm32" && wasm.generatedFfi[0].interfacePath.indexOf("wasm32") >= 0,
+		expect(wasm.target == "wasm32" && wasm.generatedFfi[0].interfacePath.contains("wasm32"),
 			"a Wasm layout compiles Wasm and reads FFI imports from its own directory");
 		expect(android.target == "hl" && android.defines.join(",") == "android,app-flag",
 			"an Android build compiles HashLink code with the android define");
@@ -539,7 +539,7 @@ class PackageRegistryMain {
 		expect(BuildPlanner.project(ProjectDiscovery.discover(Path.join([lib, "haxeon.toml"])), BuildIntent.Build,
 			Target.parse("wasm32"), NativeArtifactDemand.Shared)
 			.toDebugString()
-			.indexOf("lib:WasmModule") >= 0, "a wasm32 build plans a Wasm module");
+			.contains("lib:WasmModule"), "a wasm32 build plans a Wasm module");
 		// The build passes exactly these to the compiler.
 		var environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			execution = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, environment.target,
@@ -749,7 +749,7 @@ class PackageRegistryMain {
 		} catch (error:Dynamic) {
 			rejected = Std.string(error);
 		}
-		expect(rejected != null && rejected.indexOf("does not support target wasm32") >= 0,
+		expect(rejected != null && rejected.contains("does not support target wasm32"),
 			"package compatibility should reject unsupported targets before compilation");
 		var badVersion = PackageManifest.parse("/tmp/incompatible/haxeon.toml",
 			'[package]\nname = "incompatible"\n\n[compatibility]\nhaxeon = ">=0.4"\n');
@@ -760,7 +760,7 @@ class PackageRegistryMain {
 			rejected = Std.string(error);
 		}
 		expect(rejected != null
-			&& rejected.indexOf("requires Haxeon") >= 0,
+			&& rejected.contains("requires Haxeon"),
 			"package compatibility should reject incompatible Haxeon versions");
 	}
 
@@ -869,7 +869,7 @@ class PackageRegistryMain {
 			"1.0.0",
 			[]),
 			destination = Path.join([registryRoot, "published", "1.0.0"]);
-		expect(checksum.length == 64 && FileSystem.exists(Path.join([destination, ".haxeon-checksum"])),
+		expect(checksum.byteLength() == 64 && FileSystem.exists(Path.join([destination, ".haxeon-checksum"])),
 			"registry publication should create a checksum-marked immutable release");
 		expectThrows(() -> RegistryPublisher.publish(Path.join([packageRoot, "haxeon.toml"]), registryRoot, "published",
 			"1.0.0", []),

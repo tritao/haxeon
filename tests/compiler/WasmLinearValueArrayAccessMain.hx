@@ -187,7 +187,7 @@ class WasmLinearValueArrayAccessMain {
 				compiler.backend.wasm.linear.WasmLinearFailure.trapping()))
 		});
 		var bytes = WasmEncoder.encode(module), directory = Sys.getEnv("TMPDIR");
-		if (directory == null || directory.length == 0) directory = ".";
+		if (directory == null || directory.isEmpty()) directory = ".";
 		var path = directory + "/haxeon-linear-lanes-" + Std.random(0x7fffffff) + ".wasm";
 		try {
 			sys.io.File.saveBytes(path, bytes);

@@ -160,7 +160,7 @@ class WorkspacePathsMain {
 			throw 'Expected unused-imports to resolve Shared through a $WS source root';
 
 		var published = RegistryPublisher.publishedManifest(manifestPath, "deep", "1.0.0", []);
-		if (published.indexOf(WS) >= 0 || published.indexOf('"../../shared/src"') < 0)
+		if (published.contains(WS) || !published.contains('"../../shared/src"'))
 			throw 'Expected a published manifest without $WS, got:\n$published';
 
 		write(base, "use/apps/deep/haxeon.toml",
@@ -244,7 +244,7 @@ class WorkspacePathsMain {
 		try {
 			fn();
 		} catch (error:haxe.Exception) {
-			if (Std.string(error).indexOf(text) < 0)
+			if (!Std.string(error).contains(text))
 				throw '$label: expected an error with "$text", got $error';
 			return error;
 		}

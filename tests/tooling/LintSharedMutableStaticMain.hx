@@ -485,10 +485,10 @@ class LintSharedMutableStaticMain {
 		for (line in report.lines) {
 			if (!StringTools.startsWith(line, mainPath + ":"))
 				throw new Exception('$label reported unexpected file: $line');
-			var rest = line.substr(mainPath.length + 1);
-			var colon = rest.indexOf(":");
-			var lineNo = rest.substr(0, colon);
-			var msg = StringTools.trim(rest.substr(colon + 1));
+			var rest = line.removePrefix(mainPath + ":");
+			var located = Needed.present(rest.splitOnce(":"), rest);
+			var lineNo = located.before;
+			var msg = StringTools.trim(located.after);
 			var name = extractStaticName(msg);
 			var lineKey = lineNo + ":" + name;
 			if (seenLines.exists(lineKey))
@@ -501,8 +501,8 @@ class LintSharedMutableStaticMain {
 
 	static function expectReason(report:TypedLint.TypedLintReport, name:String, reason:String):Void {
 		for (line in report.lines)
-			if (line.indexOf('static final $name ') >= 0) {
-				if (line.indexOf('holds mutable state $reason ') < 0)
+			if (line.contains('static final $name ')) {
+				if (!line.contains('holds mutable state $reason '))
 					throw new Exception('expected "$name" to be reported for $reason, got: $line');
 				return;
 			}

@@ -828,8 +828,8 @@ class LintUnreachableLibraryMain {
 
 	static function assertExactFindings(label:String, lines:Array<String>, expectedSubstrings:Array<String>):Void {
 		var actual = [for (line in lines) {
-			var idx = line.indexOf(": function ");
-			idx >= 0 ? line.substr(idx + 2) : line;
+			var named = line.splitOnce(": function ");
+			named != null ? "function " + named.after : line;
 		}];
 		actual.sort(Reflect.compare);
 		var expected = expectedSubstrings.copy();

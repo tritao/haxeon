@@ -95,7 +95,7 @@ class LintRedundantNewMain {
 			'var g = Box<Int> {value = 5};',
 			'switch (LayoutStyle {width = 6}.width)'
 		])
-			if (fixed.indexOf(expected) < 0)
+			if (!fixed.contains(expected))
 				throw new Exception('expected "$expected" in fixed output:\n$fixed');
 
 		// Fixed code compiles cleanly as valid Haxeon.

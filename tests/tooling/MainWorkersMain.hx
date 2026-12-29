@@ -31,7 +31,7 @@ class MainWorkersMain {
 			if (outcome.status != status)
 				throw new haxe.Exception('$name: expected status $status, got ${outcome.status}: ${outcome.output}');
 			for (text in texts)
-				if (outcome.output.indexOf(text) < 0)
+				if (!outcome.output.contains(text))
 					throw new haxe.Exception('$name: its output lacks "$text": ${outcome.output}');
 		}
 		var first = processOf(workers);

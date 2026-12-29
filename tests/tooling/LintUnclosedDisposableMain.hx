@@ -410,9 +410,9 @@ class LintUnclosedDisposableMain {
 		write(base, "borrowed/src/borrowed/Main.hx", source.join("\n"));
 		var expected:Array<String> = [];
 		for (index in 0...source.length) {
-			var mark = source[index].indexOf("// leak: ");
-			if (mark >= 0)
-				expected.push('$path:${index + 1}: local "${source[index].substr(mark + 9)}"');
+			var mark = source[index].splitOnce("// leak: ");
+			if (mark != null)
+				expected.push('$path:${index + 1}: local "${mark.after}"');
 		}
 		var report = TypedLint.find("unclosed-disposable", [path], "/"),
 			found = [for (line in report.lines) line.split(" of Disposable type ")[0]];
@@ -430,7 +430,7 @@ class LintUnclosedDisposableMain {
 				new Parser(new Lexer(new SourceFile("Borrowed.hx", declaration)).tokenize()).parseProgram()
 			catch (error:CompileError)
 				message = error.diagnostic.message;
-			if (message.indexOf("@:borrowed does not accept arguments") < 0)
+			if (!message.contains("@:borrowed does not accept arguments"))
 				throw 'Expected @:borrowed with an argument to be refused in\n$declaration\ngot "$message"';
 		}
 	}
@@ -441,7 +441,7 @@ class LintUnclosedDisposableMain {
 			action()
 		catch (error:Dynamic)
 			message = Std.string(error);
-		if (message == null || message.indexOf(fragment) < 0)
+		if (message == null || !message.contains(fragment))
 			throw 'Expected an error mentioning "$fragment", got ${message == null ? "none" : message}';
 	}
 

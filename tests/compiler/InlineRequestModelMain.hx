@@ -193,7 +193,7 @@ class InlineRequestModelMain {
 		try
 			IrVerifier.verifyInlineEnumsLowered(impostor)
 		catch (error:InternalError) {
-			if (error.message.indexOf('IR inline enum "Payload" retains nominal value storage') < 0)
+			if (!error.message.contains('IR inline enum "Payload" retains nominal value storage'))
 				throw error;
 			rejectedImpostor = true;
 		}

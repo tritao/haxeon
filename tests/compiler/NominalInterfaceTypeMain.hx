@@ -10,9 +10,10 @@ class NominalInterfaceTypeMain {
 	static function main():Void {
 		var source = sys.io.File.getContent("tests/programs/identity-class.hx");
 		// Keep the interpreter check independent of the fixture's native allocation census.
-		var declarations = source.substr(0, source.indexOf("interface IdentityView"));
-		var start = source.indexOf("function main():Int {");
-		var body = source.substring(start, source.indexOf(" var a = new IdentityObject", start));
+		var declarations = Needed.present(source.splitOnce("interface IdentityView"), "the interface").before;
+		var entry = Needed.present(source.splitOnce("function main():Int {"), "the main").after;
+		var body = "function main():Int {" + Needed.present(entry.splitOnce(" var a = new IdentityObject"),
+			"the census").before;
 		if (new IrInterpreter(Frontend.compile(declarations + body + " return 42; }")).run("Main.main") != 42)
 			throw "Interpreter interface conformance differs from declared inheritance";
 		for (target in ["hl", "wasm32", "wasm-gc"])

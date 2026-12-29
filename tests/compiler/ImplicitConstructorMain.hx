@@ -141,7 +141,7 @@ class ImplicitConstructorMain {
 			code = error.diagnostic.code;
 			message = error.diagnostic.message;
 		}
-		expect(code == "E1008" && message.indexOf("does not have a constructor") >= 0,
+		expect(code == "E1008" && message.contains("does not have a constructor"),
 			label + " expected E1008 no-constructor error, got " + code + ": " + message);
 	}
 

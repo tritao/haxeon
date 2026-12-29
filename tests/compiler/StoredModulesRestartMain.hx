@@ -343,7 +343,7 @@ class StoredModulesRestartMain {
 		var first = compiler(sources);
 		var built = first.compile("Main");
 		expect(run(built) == 5, "the first build runs");
-		expect(warnings(first, built).length > 0, "the first build warns");
+		expect(!warnings(first, built).isEmpty(), "the first build warns");
 		var whole = save(first, true);
 
 		// The body of a function whose result is inferred: its callers are typed again, as in the live session.
@@ -728,7 +728,7 @@ class StoredModulesRestartMain {
 		]) {
 			var fresh = build(compiler([]), after);
 			// The interpreter has no reflection.
-			if (after.indexOf("Reflect") < 0)
+			if (!after.contains("Reflect"))
 				expect(run(fresh) == 7, "a method with a default argument runs");
 			for (checkReuse in [false, true]) {
 				var first = compiler([]);
@@ -1029,7 +1029,7 @@ class StoredModulesRestartMain {
 			return try {
 				build(target);
 				false;
-			} catch (error:Dynamic) Std.string(error).indexOf("nullable") >= 0;
+			} catch (error:Dynamic) Std.string(error).contains("nullable");
 		var first = compiler(touching("var text = box.text;"));
 		build(first);
 		var segments = [save(first, true)];
@@ -1077,7 +1077,7 @@ class StoredModulesRestartMain {
 			return try {
 				target.compile("Main", null, false);
 				false;
-			} catch (error:Dynamic) Std.string(error).indexOf("nullable") >= 0;
+			} catch (error:Dynamic) Std.string(error).contains("nullable");
 		}
 		for (modifier in ["", "override "]) {
 			var first = compiler(sources), edited = sources.copy();
@@ -1105,7 +1105,7 @@ class StoredModulesRestartMain {
 		var built = first.compile("Main", null, false),
 			given = warnings(first, built),
 			segments = [save(first, true)];
-		expect(given.indexOf("left") >= 0 && given.indexOf("non-Exception") >= 0, 'the first build warns: $given');
+		expect(given.contains("left") && given.contains("non-Exception"), 'the first build warns: $given');
 		for (main in [sources.get("Main.hx") ?? "", "function main():Int return Lib.unused() + Lib.fail() + 1;"]) {
 			sources.set("Main.hx", main);
 			var restarted = loaded(segments);
@@ -1188,11 +1188,11 @@ class StoredModulesRestartMain {
 				'"$text" after a restart parsed ${result.metrics.modulesParsed} modules');
 		}
 		function change(text:String, from:String, to:String):String {
-			expect(text.indexOf(from) >= 0, 'the source has "$from"');
+			expect(text.contains(from), 'the source has "$from"');
 			return StringTools.replace(text, from, to);
 		}
 		function add(text:String, member:String):String
-			return text.substr(0, text.lastIndexOf("}")) + member + " }";
+			return Needed.present(text.splitOnceLast("}"), "a closing brace").before + member + " }";
 		var all = 1000;
 		edit("Lib.hx", add(lib, "public static function thrice(x:Int):Int return x * 3;"), 1);
 		// Its module and those of the three functions that call it.

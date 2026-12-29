@@ -47,15 +47,14 @@ class HxiParserMain {
 				$signature
 			}',
 			model = HxiParser.parse("geometry.hxi", source),
-			fitWidth = signature.length + 4,
+			fitWidth = signature.codePointCount() + 4,
 			flat = HxiWriter.write(model, null, null, fitWidth),
 			width = fitWidth - 1,
 			wrapped = HxiWriter.write(model, null, null, width);
-		expect(flat.indexOf('\t$signature\n') >= 0, "a declaration at the column limit should stay on one line");
-		expect(wrapped.indexOf("\textern fn geo_distance(\n\t\ta: ptr<const<geo_point>>,\n\t\tb: ptr<const<geo_point>>\n\t) -> f64;\n")
-			>= 0,
+		expect(flat.contains('\t$signature\n'), "a declaration at the column limit should stay on one line");
+		expect(wrapped.contains("\textern fn geo_distance(\n\t\ta: ptr<const<geo_point>>,\n\t\tb: ptr<const<geo_point>>\n\t) -> f64;\n"),
 			"an overflowing signature should wrap its parameters and keep nested pointer types intact");
-		expect(wrapped.indexOf("\textern fn version() -> i32;\n") >= 0, "short declarations should stay on one line");
+		expect(wrapped.contains("\textern fn version() -> i32;\n"), "short declarations should stay on one line");
 		for (text in [flat, wrapped]) {
 			var reparsed = HxiParser.parse("geometry.hxi", text);
 			expect(HxiWriter.write(reparsed, null, null, fitWidth) == flat
@@ -69,12 +68,11 @@ class HxiParserMain {
 			struct points { values: array<ptr<const<geo_point>>, 64>; }
 		}'),
 			narrow = HxiWriter.write(lists, null, null, 45);
-		expect(narrow.indexOf('@depends(\n\t\t"dependency_one",\n\t\t"dependency_two",\n\t\t"dependency_three"\n\t) {')
-			>= 0,
+		expect(narrow.contains('@depends(\n\t\t"dependency_one",\n\t\t"dependency_two",\n\t\t"dependency_three"\n\t) {'),
 			"metadata arguments should wrap one per line");
-		expect(narrow.indexOf("callback distance = fn(\n\t\ta: ptr<const<geo_point>>,") >= 0,
+		expect(narrow.contains("callback distance = fn(\n\t\ta: ptr<const<geo_point>>,"),
 			"callback parameters should wrap like function parameters");
-		expect(narrow.indexOf("values: array<\n\t\t\tptr<const<geo_point>>,\n\t\t\t64\n\t\t>;") >= 0,
+		expect(narrow.contains("values: array<\n\t\t\tptr<const<geo_point>>,\n\t\t\t64\n\t\t>;"),
 			"generic arguments should wrap from the field's indentation");
 		expect(HxiWriter.write(HxiParser.parse("lists.hxi", narrow)) == HxiWriter.write(lists),
 			"multiline metadata, callbacks and generics should retain their model");
@@ -123,8 +121,8 @@ class HxiParserMain {
 			dependencyTypes.declarations);
 		expect(parsed.declarations.length == 7, "all declarations should parse");
 		var constantSource = HxiProjection.source(parsed);
-		expect(constantSource.indexOf("class NativekitConstants") >= 0
-			&& constantSource.indexOf("public static inline final NK_OK:Int = 0") >= 0,
+		expect(constantSource.contains("class NativekitConstants")
+			&& constantSource.contains("public static inline final NK_OK:Int = 0"),
 			"HXI constants should project as named compile-time values");
 		switch parsed.declarations[4] {
 			case Structure("nk_options", fields, _):
@@ -151,15 +149,15 @@ class HxiParserMain {
 				throw "expected parsed flags";
 		}
 		var enumSource = HxiProjection.source(enumerations);
-		expect(enumSource.indexOf("enum Result:Int {") >= 0
-			&& enumSource.indexOf("from Int") < 0
-			&& enumSource.indexOf("to Int") < 0
-			&& enumSource.indexOf("public static function decodeResult(value:Int):Result") >= 0
-			&& enumSource.indexOf("\tOk = 0;") >= 0
-			&& enumSource.indexOf("var Both = 3") >= 0
-			&& enumSource.indexOf("extern function __hxi_raw_check(arg0:Result, arg1:Options):Result") >= 0,
+		expect(enumSource.contains("enum Result:Int {")
+			&& !enumSource.contains("from Int")
+			&& !enumSource.contains("to Int")
+			&& enumSource.contains("public static function decodeResult(value:Int):Result")
+			&& enumSource.contains("\tOk = 0;")
+			&& enumSource.contains("var Both = 3")
+			&& enumSource.contains("extern function __hxi_raw_check(arg0:Result, arg1:Options):Result"),
 			"enums should retain concise nominal types and integer ABI calls");
-		expect(enumSource.indexOf("value >= -1 && value <= 0") >= 0,
+		expect(enumSource.contains("value >= -1 && value <= 0"),
 			"consecutive native codes should use one exact range guard");
 		var flagWidthsSource = 'interface flag_widths @target("x86_64-linux-gnu") @library("flag_widths") { '
 			+ 'flags ByteFlags : u8 { NONE = 0; FIRST = 1; SECOND = 2; BOTH = 3; } '
@@ -170,10 +168,10 @@ class HxiParserMain {
 		var flagWidths = parseValidated("flag-widths.hxi", flagWidthsSource),
 			flagWidthsProjection = HxiProjection.source(flagWidths),
 			flagWidthsNatives = HxiProjection.cNatives(flagWidths);
-		expect(flagWidthsProjection.indexOf("enum abstract ByteFlags(Int)") >= 0
-			&& flagWidthsProjection.indexOf("enum abstract WideFlags(Int64) implements Flags") >= 0
-			&& flagWidthsProjection.indexOf("var High = 0x8000000000000000") >= 0
-			&& flagWidthsProjection.indexOf("function check_wide(arg0:WideFlags):WideFlags") >= 0
+		expect(flagWidthsProjection.contains("enum abstract ByteFlags(Int)")
+			&& flagWidthsProjection.contains("enum abstract WideFlags(Int64) implements Flags")
+			&& flagWidthsProjection.contains("var High = 0x8000000000000000")
+			&& flagWidthsProjection.contains("function check_wide(arg0:WideFlags):WideFlags")
 			&& flagWidthsNatives.length == 1,
 			"flags should project as bitwise-friendly nominal types for 8/16/32/64-bit ABI storage");
 		var flagsCompiler = newCompiler();
@@ -195,16 +193,16 @@ class HxiParserMain {
 		var mixedCaseEnum = parseValidated("mixed-case-enum.hxi",
 			'interface mixed @target("x86_64-linux-gnu") @library("mixed") { enum FixtureResult : i32 { FIXTURE_OK = 0; } extern fn check(value: FixtureResult) -> FixtureResult; }');
 		var mixedCaseSource = HxiProjection.source(mixedCaseEnum);
-		expect(mixedCaseSource.indexOf("enum FixtureResult:Int {") >= 0
-			&& mixedCaseSource.indexOf("extern function __hxi_raw_check(arg0:FixtureResult):FixtureResult") >= 0,
+		expect(mixedCaseSource.contains("enum FixtureResult:Int {")
+			&& mixedCaseSource.contains("extern function __hxi_raw_check(arg0:FixtureResult):FixtureResult"),
 			"already mixed-case enum names should retain their spelling in the Haxe projection");
 		var nativeNames = parseValidated("native-names.hxi",
 			'interface native_names @target("x86_64-linux-gnu") @library("native_names") { enum nk_result : i32 { NK_OK = 0; NK_ERROR_INVALID_ARGUMENT = -2; } extern fn check(value: nk_result) -> nk_result; }');
 		var nativeProfile = HxiProjectionProfile.parse("native-names.hxmap",
 			'{"interface":"native_names","typePrefix":"nk_","enumValuePrefixes":["NK_"]}');
 		var nativeNameSource = HxiProjection.source(nativeNames, null, null, null, nativeProfile);
-		expect(nativeNameSource.indexOf("enum Result:Int {") >= 0
-			&& nativeNameSource.indexOf("extern function __hxi_raw_check(arg0:Result):Result") >= 0,
+		expect(nativeNameSource.contains("enum Result:Int {")
+			&& nativeNameSource.contains("extern function __hxi_raw_check(arg0:Result):Result"),
 			"snake-case enum names should project to concise PascalCase");
 		var builtinValueEnums = parseValidated("builtin-enum-values.hxi",
 			'interface builtin_enum_values @target("x86_64-linux-gnu") @library("builtin_enum_values") { '
@@ -214,10 +212,10 @@ class HxiParserMain {
 			builtinValueProfile = HxiProjectionProfile.parse("builtin-enum-values.hxmap",
 				'{"interface":"builtin_enum_values","enumValueNames":{"nkgpu_uniform_type":{"NKGPU_UNIFORMTYPE_FLOAT":"Float","NKGPU_UNIFORMTYPE_INT":"Int"}}}'),
 			builtinValueMappedSource = HxiProjection.source(builtinValueEnums, null, null, null, builtinValueProfile);
-		expect(builtinValueSource.indexOf("\tFloat = 1;") >= 0
-			&& builtinValueSource.indexOf("\tInt = 5;") >= 0
-			&& builtinValueMappedSource.indexOf("\tFloat = 1;") >= 0
-			&& builtinValueMappedSource.indexOf("\tInt = 5;") >= 0,
+		expect(builtinValueSource.contains("\tFloat = 1;")
+			&& builtinValueSource.contains("\tInt = 5;")
+			&& builtinValueMappedSource.contains("\tFloat = 1;")
+			&& builtinValueMappedSource.contains("\tInt = 5;"),
 			"enum members may share names with built-in Haxe types while projected type names remain distinct");
 		var genericProfile = HxiProjectionProfile.parse("generic.hxmap",
 			'{"interface":"generic","typePrefix":"lib_","enumValuePrefixes":["LIB_"],"functionNames":{"check":"validate"},"fieldNames":{"lib_point":{"color":"shade"}},"constantNames":{"LIB_VERSION":"version"}}');
@@ -225,12 +223,12 @@ class HxiParserMain {
 			'interface generic @target("x86_64-linux-gnu") @library("generic") { const LIB_VERSION = 1; enum lib_color : i32 { LIB_RED = 1; } handle lib_handle : u32; struct lib_point { color: lib_color; } extern fn check(value: lib_point) -> lib_handle; }');
 		var genericSource = HxiProjection.source(genericModel, null, null, null, genericProfile),
 			genericNatives = HxiProjection.cNatives(genericModel, null, null, null, genericProfile);
-		expect(genericSource.indexOf("enum Color:Int {") >= 0
-			&& genericSource.indexOf("abstract Handle(Int)") >= 0
-			&& genericSource.indexOf("abstract Point(std.bytes.Bytes)") >= 0
-			&& genericSource.indexOf("get_shade():Color") >= 0
-			&& genericSource.indexOf("extern function validate(arg0:Point):Handle") >= 0
-			&& genericSource.indexOf("public static inline final version:Int = 1") >= 0
+		expect(genericSource.contains("enum Color:Int {")
+			&& genericSource.contains("abstract Handle(Int)")
+			&& genericSource.contains("abstract Point(std.bytes.Bytes)")
+			&& genericSource.contains("get_shade():Color")
+			&& genericSource.contains("extern function validate(arg0:Point):Handle")
+			&& genericSource.contains("public static inline final version:Int = 1")
 			&& genericNatives[0].name == "generic.validate",
 			"projection policies should rename types, fields, functions, constants, and native references consistently");
 		var resultPolicyModel = parseValidated("result-policy.hxi",
@@ -239,11 +237,11 @@ class HxiParserMain {
 				'{"interface":"result_policy","typePrefix":"nk_","enumValuePrefixes":["NK_"],"resultPolicies":{"nk_status":{"successValue":"NK_OK","diagnosticFunction":"nk_last_error","failure":"ProjectionError.of"}}}'),
 			resultPolicySource = HxiProjection.source(resultPolicyModel, null, null, null, resultPolicyProfile);
 		HxiProjection.validateProfile("result-policy.hxmap", resultPolicyModel, null, null, resultPolicyProfile);
-		expect(resultPolicySource.indexOf("extern function __hxi_raw_nk_run(arg0:Int):Status") >= 0
-			&& resultPolicySource.indexOf("function nk_run_checked(seed:Int):Void") >= 0
-			&& resultPolicySource.indexOf("throw ProjectionError.of(__result, \"nk_run\", __diagnostic)") >= 0
-			&& resultPolicySource.indexOf("function nk_create_checked(seed:Int):Int") >= 0
-			&& resultPolicySource.indexOf("return __result.output;") >= 0,
+		expect(resultPolicySource.contains("extern function __hxi_raw_nk_run(arg0:Int):Status")
+			&& resultPolicySource.contains("function nk_run_checked(seed:Int):Void")
+			&& resultPolicySource.contains("throw ProjectionError.of(__result, \"nk_run\", __diagnostic)")
+			&& resultPolicySource.contains("function nk_create_checked(seed:Int):Int")
+			&& resultPolicySource.contains("return __result.output;"),
 			"result projection policies should preserve raw status calls and generate checked calls with typed output values");
 		var invalidSuccessPolicy = HxiProjectionProfile.parse("bad-result-policy.hxmap",
 			'{"interface":"result_policy","resultPolicies":{"nk_status":{"successValue":"NK_MISSING","failure":"ProjectionError.of"}}}');
@@ -281,9 +279,9 @@ class HxiParserMain {
 			'interface style @target("x86_64-linux-gnu") @library("style") { const LIB_VERSION = 1; enum lib_kind : i32 { LIB_KIND_PRIMARY = 0; } struct lib_point { kind: lib_kind; text_value: i32; } extern fn lib_check_value(value: lib_point) -> i32; }');
 		var styleSource = HxiProjection.source(styleModel, null, null, null, styleProfile),
 			styleNatives = HxiProjection.cNatives(styleModel, null, null, null, styleProfile);
-		expect(styleSource.indexOf("public static inline final version:Int = 1") >= 0
-			&& styleSource.indexOf("get_textValue():Int") >= 0
-			&& styleSource.indexOf("extern function checkValue(arg0:Point):Int") >= 0
+		expect(styleSource.contains("public static inline final version:Int = 1")
+			&& styleSource.contains("get_textValue():Int")
+			&& styleSource.contains("extern function checkValue(arg0:Point):Int")
 			&& styleNatives[0].name == "style.checkValue",
 			"projection profiles should provide reusable C naming transforms");
 		var layoutProfile = HxiProjectionProfile.parse("layout.hxmap",
@@ -300,7 +298,7 @@ class HxiParserMain {
 			functionOrigin = layoutFunctions.origins.get("lib_check_value");
 		expect(fieldOrigin != null
 			&& fieldOrigin.file.path == "style.hxi"
-			&& fieldOrigin.file.slice(fieldOrigin.start, fieldOrigin.end).indexOf("text_value") >= 0,
+			&& fieldOrigin.file.slice(fieldOrigin.start, fieldOrigin.end).contains("text_value"),
 			"projected field accessors should retain their ABI field source");
 		expect(constantOrigin != null
 			&& functionOrigin != null
@@ -309,16 +307,16 @@ class HxiParserMain {
 			"split constants and functions should retain their ABI declaration sources");
 		expect(layoutModules.length == 3
 			&& layoutFunctions != null
-			&& layoutFunctions.source.indexOf("package nativekit.ffi;") >= 0
-			&& layoutFunctions.source.indexOf("import nativekit.ffi.Types;") >= 0
+			&& layoutFunctions.source.contains("package nativekit.ffi;")
+			&& layoutFunctions.source.contains("import nativekit.ffi.Types;")
 			&& layoutTypes != null
-			&& layoutTypes.source.indexOf("import nativekit.ffi.style as style;") >= 0
-			&& layoutTypes.source.indexOf("import nativekit.ffi.Types;") < 0
-			&& layoutTypes.source.indexOf("nativekit.ffi.Types.") < 0
-			&& layoutTypes.source.indexOf("var kind(get, set):Kind") >= 0
-			&& layoutTypes.source.indexOf("set_kind(value:Kind):Kind") >= 0
+			&& layoutTypes.source.contains("import nativekit.ffi.style as style;")
+			&& !layoutTypes.source.contains("import nativekit.ffi.Types;")
+			&& !layoutTypes.source.contains("nativekit.ffi.Types.")
+			&& layoutTypes.source.contains("var kind(get, set):Kind")
+			&& layoutTypes.source.contains("set_kind(value:Kind):Kind")
 			&& layoutConstants != null
-			&& layoutConstants.source.indexOf("class StyleConstants") >= 0
+			&& layoutConstants.source.contains("class StyleConstants")
 			&& layoutNatives[0].name == "nativekit.ffi.style.lib_check_value",
 			"projection profiles should place generated declarations into configured package modules");
 		var layoutCompiler = newCompiler();
@@ -347,9 +345,9 @@ class HxiParserMain {
 		mappedDependencyCompiler.addFfiProjection("derived.hxmap",
 			'{"interface":"derived","dependencyModules":{"base":"library.base"},"dependencyTypeModules":{"base":"library.base.Types"},"typeNames":{"nk_handle":"Base.Handle"}}');
 		var derived = mappedDependencyCompiler.modules.get("derived");
-		expect(derived != null && derived.source.text.indexOf("import library.base as base;") >= 0
-			&& derived.source.text.indexOf("import library.base.Types;") >= 0
-			&& derived.source.text.indexOf("Base.Handle") >= 0,
+		expect(derived != null && derived.source.text.contains("import library.base as base;")
+			&& derived.source.text.contains("import library.base.Types;")
+			&& derived.source.text.contains("Base.Handle"),
 			"dependency type mappings should accept qualified Haxe type paths");
 		var dependentPolicyCompiler = newCompiler();
 		dependentPolicyCompiler.addFfiInterface("policy_base.hxi",
@@ -359,8 +357,8 @@ class HxiParserMain {
 		dependentPolicyCompiler.addFfiProjection("policy_derived.hxmap",
 			'{"interface":"policy_derived","resultPolicies":{"status":{"successValue":"STATUS_OK","diagnosticFunction":"library.Base.last_error","failure":"library.Errors.failure","checkedSuffix":"_checked"}}}');
 		var dependentPolicy = dependentPolicyCompiler.modules.get("policy_derived");
-		expect(dependentPolicy != null && dependentPolicy.source.text.indexOf("function open_checked()") >= 0
-			&& dependentPolicy.source.text.indexOf("var __diagnostic = library.Base.last_error();") >= 0,
+		expect(dependentPolicy != null && dependentPolicy.source.text.contains("function open_checked()")
+			&& dependentPolicy.source.text.contains("var __diagnostic = library.Base.last_error();"),
 			"a result policy should cover an enum and a diagnostic function of a dependency");
 		expectProfileError(() -> {
 			var compiler = newCompiler();
@@ -461,8 +459,8 @@ class HxiParserMain {
 		var enumField = parseValidated("enum-field.hxi",
 			'interface enums @target("x86_64-linux-gnu") @library("enums") { enum result : c_int { OK = 0; ERROR = -1; } struct Status { result: result; } }');
 		var enumFieldSource = HxiProjection.source(enumField);
-		expect(enumFieldSource.indexOf("enum Result:Int {") >= 0
-			&& enumFieldSource.indexOf("function get_result():Result") >= 0,
+		expect(enumFieldSource.contains("enum Result:Int {")
+			&& enumFieldSource.contains("function get_result():Result"),
 			"named enums should retain their nominal type in fixed-layout structure fields");
 		var enumCompiler = newCompiler();
 		enumCompiler.addFfiInterface("enums.hxi",
@@ -484,20 +482,19 @@ class HxiParserMain {
 		}
 		var outputSource = HxiProjection.source(outputs),
 			outputNatives = HxiProjection.cNatives(outputs);
-		expect(outputSource.indexOf("extern function __hxi_raw_read") >= 0
-			&& outputSource.indexOf("struct ReadOutResult") >= 0
-			&& outputSource.indexOf("function read(seed:Int):ReadOutResult") >= 0
-			&& outputSource.indexOf("function double(value:Int):Int") >= 0
+		expect(outputSource.contains("extern function __hxi_raw_read")
+			&& outputSource.contains("struct ReadOutResult")
+			&& outputSource.contains("function read(seed:Int):ReadOutResult")
+			&& outputSource.contains("function double(value:Int):Int")
 			&& outputNatives[0].name == "outputs.__hxi_raw_read",
 			"directed parameters should project private raw calls and typed public wrappers");
 		// Scalar outputs: on HashLink, bytes in the caller's frame through a second extern; on Wasm, managed buffers.
 		var frameRead = Lambda.find(outputNatives, native -> native.name == "outputs.__hxi_frame_read");
 		expect(frameRead != null && frameRead.arguments[1].match(RawPtr)
 			&& frameRead.argumentModes[1].match(Value)
-			&& outputSource.indexOf("extern function __hxi_frame_read(arg0:Int, arg1:runtime.memory.RawPtr<Int>, arg2:")
-			>= 0
-			&& outputSource.indexOf("runtime.memory.RawPtr.frameBytes(8)") >= 0
-			&& outputSource.indexOf("#if wasm __hxi_raw_read(") >= 0,
+			&& outputSource.contains("extern function __hxi_frame_read(arg0:Int, arg1:runtime.memory.RawPtr<Int>, arg2:")
+			&& outputSource.contains("runtime.memory.RawPtr.frameBytes(8)")
+			&& outputSource.contains("#if wasm __hxi_raw_read("),
 			"scalar outputs should cross in the caller's frame on HashLink and in buffers on Wasm");
 		expectError('interface bad @target("x86_64-linux-gnu") { extern fn read(value: i32 @out) -> void; }',
 			"requires a pointer type");
@@ -516,14 +513,14 @@ class HxiParserMain {
 		}
 		var pointerOutputSource = HxiProjection.source(pointerOutputs),
 			pointerOutputNative = HxiProjection.cNatives(pointerOutputs)[0];
-		expect(pointerOutputSource.indexOf("function new() { var bytes = std.bytes.Bytes.alloc(") >= 0
-			&& pointerOutputSource.indexOf("bytes.set(index, 0); this = bytes;") >= 0
-			&& pointerOutputSource.indexOf("function create_owned():Null<OwnedContext>") >= 0
-			&& pointerOutputSource.indexOf("function create_borrowed():Null<Context>") >= 0
-			&& pointerOutputSource.indexOf("function create_required():Context") >= 0
-			&& pointerOutputSource.indexOf("struct Create_owned_statusOutResult") >= 0
-			&& pointerOutputSource.indexOf("public var result:Null<OwnedContext>") >= 0
-			&& pointerOutputSource.indexOf("native_pointer_owned_from_slot") >= 0
+		expect(pointerOutputSource.contains("function new() { var bytes = std.bytes.Bytes.alloc(")
+			&& pointerOutputSource.contains("bytes.set(index, 0); this = bytes;")
+			&& pointerOutputSource.contains("function create_owned():Null<OwnedContext>")
+			&& pointerOutputSource.contains("function create_borrowed():Null<Context>")
+			&& pointerOutputSource.contains("function create_required():Context")
+			&& pointerOutputSource.contains("struct Create_owned_statusOutResult")
+			&& pointerOutputSource.contains("public var result:Null<OwnedContext>")
+			&& pointerOutputSource.contains("native_pointer_owned_from_slot")
 			&& pointerOutputNative.signature == "11>0"
 			&& pointerOutputNative.arguments[0] == ManagedBytes
 			&& Type.enumEq(pointerOutputNative.argumentModes[0], FixedOutput(8, 8, true)),
@@ -546,9 +543,9 @@ class HxiParserMain {
 				throw "expected parsed output buffer contract";
 		}
 		var bufferSource = HxiProjection.source(buffers);
-		expect(bufferSource.indexOf("function read(seed:Int):ReadOutResult") >= 0
-			&& bufferSource.indexOf("__hxi_raw_read(seed, null, __out_size)") >= 0
-			&& bufferSource.indexOf("std.bytes.Bytes.alloc(__capacity_data)") >= 0,
+		expect(bufferSource.contains("function read(seed:Int):ReadOutResult")
+			&& bufferSource.contains("__hxi_raw_read(seed, null, __out_size)")
+			&& bufferSource.contains("std.bytes.Bytes.alloc(__capacity_data)"),
 			"output buffers should project a bounded size-query and fill wrapper");
 		var bufferNatives = HxiProjection.cNatives(buffers),
 			bufferProgram = compiler.Frontend.compile("function main():Int return 0;");
@@ -599,11 +596,11 @@ class HxiParserMain {
 		var pointerArrays = parseValidated("pointer-arrays.hxi",
 			'interface pointer_arrays @target("portable-abi64") @library("pointer_arrays") { extern fn read(seed: i32, values: nullable<ptr<utf8>> @out_array("count"), count: ptr<u32> @inout) -> i32; }');
 		var pointerArraySource = HxiProjection.source(pointerArrays);
-		expect(pointerArraySource.indexOf("function read(seed:Int):ReadOutResult") >= 0
-			&& pointerArraySource.indexOf("__hxi_raw_read(seed, null, __out_count)") >= 0
-			&& pointerArraySource.indexOf("__hxi_raw_read(seed, __out_values, __out_count)") >= 0
-			&& pointerArraySource.indexOf("Array<Null<String>>") >= 0
-			&& pointerArraySource.indexOf("__hxi_struct_get_utf8(__out_values") >= 0,
+		expect(pointerArraySource.contains("function read(seed:Int):ReadOutResult")
+			&& pointerArraySource.contains("__hxi_raw_read(seed, null, __out_count)")
+			&& pointerArraySource.contains("__hxi_raw_read(seed, __out_values, __out_count)")
+			&& pointerArraySource.contains("Array<Null<String>>")
+			&& pointerArraySource.contains("__hxi_struct_get_utf8(__out_values"),
 			"counted UTF-8 pointer outputs should project as a bounded query-and-copy array wrapper");
 		expectError('interface bad @target("x86_64-linux-gnu") { extern fn read(values: nullable<ptr<utf8>> @out_array("count"), count: ptr<u32>) -> i32; }',
 			"must use @inout");
@@ -613,8 +610,8 @@ class HxiParserMain {
 			var voidBytes = parseValidated("void-input-bytes.hxi",
 				'interface void_bytes @target("$target") @library("void_bytes") { extern fn send(data: ptr<const<void>> @in_array("size"), size: u64) -> i32; }');
 			var voidByteSource = HxiProjection.source(voidBytes);
-			expect(voidByteSource.indexOf("function send(data:std.bytes.Bytes)") >= 0
-				&& voidByteSource.indexOf("data.length") >= 0,
+			expect(voidByteSource.contains("function send(data:std.bytes.Bytes)")
+				&& voidByteSource.contains("data.length"),
 				"counted void pointers should project as borrowed byte buffers with inferred counts");
 		}
 		expectError('interface bad @target("portable-abi64") { extern fn send(data: ptr<const<void>> @in_array("size"), size: i32) -> void; }',
@@ -628,13 +625,13 @@ class HxiParserMain {
 		var typedArrays = parseValidated("typed-arrays.hxi",
 			'interface typed_arrays @target("portable-abi64") @library("typed_arrays") { struct point { x: i32; y: i32; } extern fn map_points(values: ptr<const<point>> @in_array("count"), count: u64, results: ptr<point> @out_array("count")) -> i32; extern fn map_values(values: ptr<const<i16>> @in_array("count"), count: u64, results: ptr<u16> @out_array("count")) -> i32; }');
 		var typedArraySource = HxiProjection.source(typedArrays);
-		expect(typedArraySource.indexOf("function map_points(values:Array<point>):Map_pointsOutResult") >= 0
-			&& typedArraySource.indexOf("values.length") >= 0
-			&& typedArraySource.indexOf("Array<point>") >= 0
-			&& typedArraySource.indexOf("__hxi_struct_slice(__out_results") >= 0
-			&& typedArraySource.indexOf("function map_values(values:Array<Int>):Map_valuesOutResult") >= 0
-			&& typedArraySource.indexOf("__hxi_struct_setI16(__array_values") >= 0
-			&& typedArraySource.indexOf("__hxi_struct_getU16(__out_results") >= 0,
+		expect(typedArraySource.contains("function map_points(values:Array<point>):Map_pointsOutResult")
+			&& typedArraySource.contains("values.length")
+			&& typedArraySource.contains("Array<point>")
+			&& typedArraySource.contains("__hxi_struct_slice(__out_results")
+			&& typedArraySource.contains("function map_values(values:Array<Int>):Map_valuesOutResult")
+			&& typedArraySource.contains("__hxi_struct_setI16(__array_values")
+			&& typedArraySource.contains("__hxi_struct_getU16(__out_results"),
 			"counted typed arrays should marshal scalar and fixed-layout structure values with 64-bit counts");
 		expectError('interface bad @target("x86_64-linux-gnu") { extern fn read(values: ptr<i32> @out_array("count"), count: i32) -> void; }',
 			"requires an unsigned integer type");
@@ -649,27 +646,23 @@ class HxiParserMain {
 			+ 'extern fn fill(count: u32, xs: ptr<i32> @out_array("count"), ys: ptr<i32> @out_array("count"), sum: ptr<u64> @out) -> void; }',
 			mixed = parseValidated("mixed-outputs.hxi", mixedText),
 			mixedSource = HxiProjection.source(mixed);
-		expect(mixedSource.indexOf("function read(n:Int):ReadOutResult") >= 0
-			&& mixedSource.indexOf("public var points:Array<point>;") >= 0
-			&& mixedSource.indexOf("public var bytes:std.bytes.Bytes;") >= 0
-			&& mixedSource.indexOf("public var total:Int;") >= 0
-			&& mixedSource.indexOf("public var last:point;") >= 0
-			&& mixedSource.indexOf("__hxi_raw_read(n, null, __out_pointCount, null, __out_byteCount, __out_total, __out_last);")
-			>= 0
-			&& mixedSource.indexOf("__status = __hxi_raw_read(n, __out_points, __out_pointCount, __out_bytes, __out_byteCount, __out_total, __out_last);")
-			>= 0
-			&& mixedSource.indexOf("return new ReadOutResult(__status, __items_points, __out_bytes, __hxi_struct_getI32(__out_total, 0), __out_last);")
-			>= 0,
+		expect(mixedSource.contains("function read(n:Int):ReadOutResult")
+			&& mixedSource.contains("public var points:Array<point>;")
+			&& mixedSource.contains("public var bytes:std.bytes.Bytes;")
+			&& mixedSource.contains("public var total:Int;")
+			&& mixedSource.contains("public var last:point;")
+			&& mixedSource.contains("__hxi_raw_read(n, null, __out_pointCount, null, __out_byteCount, __out_total, __out_last);")
+			&& mixedSource.contains("__status = __hxi_raw_read(n, __out_points, __out_pointCount, __out_bytes, __out_byteCount, __out_total, __out_last);")
+			&& mixedSource.contains("return new ReadOutResult(__status, __items_points, __out_bytes, __hxi_struct_getI32(__out_total, 0), __out_last);"),
 			"queried arrays, buffers and output slots should share one query-and-fill wrapper");
-		expect(mixedSource.indexOf("var __capacity_points:Int = 8;") >= 0
-			&& mixedSource.indexOf("var __capacity_bytes:Int = 0;") >= 0
-			&& mixedSource.indexOf("if (__hxi_struct_getI32(__out_pointCount, 0) > __capacity_points || __hxi_struct_getI32(__out_byteCount, 0) > __capacity_bytes) {")
-			>= 0,
+		expect(mixedSource.contains("var __capacity_points:Int = 8;")
+			&& mixedSource.contains("var __capacity_bytes:Int = 0;")
+			&& mixedSource.contains("if (__hxi_struct_getI32(__out_pointCount, 0) > __capacity_points || __hxi_struct_getI32(__out_byteCount, 0) > __capacity_bytes) {"),
 			"@initial_capacity should call once with storage and fill again only on overflow");
-		expect(mixedSource.indexOf("function fill(count:Int):FillOutResult") >= 0
-			&& mixedSource.indexOf("var __capacity_xs = count;") >= 0
-			&& mixedSource.indexOf("var __capacity_ys = count;") >= 0
-			&& mixedSource.indexOf("__hxi_raw_fill(count, __out_xs, __out_ys, __out_sum);") >= 0,
+		expect(mixedSource.contains("function fill(count:Int):FillOutResult")
+			&& mixedSource.contains("var __capacity_xs = count;")
+			&& mixedSource.contains("var __capacity_ys = count;")
+			&& mixedSource.contains("__hxi_raw_fill(count, __out_xs, __out_ys, __out_sum);"),
 			"fixed-capacity arrays should combine with each other and with output slots in one call");
 		var mixedNatives = HxiProjection.cNatives(mixed);
 		expect(mixedNatives[0].argumentModes[1] == Output
@@ -678,7 +671,7 @@ class HxiParserMain {
 			&& mixedNatives[0].argumentModes[4] == BytesSize,
 			"each queried output should keep its own ABI modes");
 		var rewritten = HxiWriter.write(mixed);
-		expect(rewritten.indexOf('@out_array("pointCount") @initial_capacity(8)') >= 0
+		expect(rewritten.contains('@out_array("pointCount") @initial_capacity(8)')
 			&& HxiWriter.write(HxiParser.parse("mixed-roundtrip.hxi", rewritten)) == rewritten,
 			"@initial_capacity should round-trip through HXI serialization");
 		var queriedArray = 'values: nullable<ptr<i32>> @out_array("count"), count: ptr<u32> @inout';
@@ -700,20 +693,19 @@ class HxiParserMain {
 			"bytes use @out_buffer");
 		var narrowCount = parseValidated("narrow-array-count.hxi",
 			'interface narrow_array_count @target("portable-abi64") @library("narrow_array_count") { extern fn send(values: ptr<const<u16>> @in_array("count"), count: u8) -> i32; }');
-		expect(HxiProjection.source(narrowCount).indexOf("values.length > 255") >= 0,
+		expect(HxiProjection.source(narrowCount).contains("values.length > 255"),
 			"counted input arrays should guard against narrowing into small unsigned native count types");
 		var callbacks = parseValidated("callbacks.hxi",
 			'interface callbacks @target("x86_64-linux-gnu") @library("callbacks") { callback Binary = fn(left: i32, right: i32) -> i32; extern fn apply(callback: Binary, left: i32, right: i32) -> i32; }');
 		var callbackSource = HxiProjection.source(callbacks);
-		expect(callbackSource.indexOf("typedef Binary = (left:Int, right:Int)->Int") >= 0
-			&& callbackSource.indexOf("abstract BinaryCallback") >= 0
-			&& callbackSource.indexOf("function takeError():Null<std.bytes.Bytes>") >= 0
-			&& callbackSource.indexOf("extern function apply(arg0:BinaryCallback") >= 0,
+		expect(callbackSource.contains("typedef Binary = (left:Int, right:Int)->Int")
+			&& callbackSource.contains("abstract BinaryCallback")
+			&& callbackSource.contains("function takeError():Null<std.bytes.Bytes>")
+			&& callbackSource.contains("extern function apply(arg0:BinaryCallback"),
 			"callbacks should project typed functions behind explicitly owned native handles");
 		var nullableCallbacks = parseValidated("nullable-callbacks.hxi",
 			'interface callbacks @target("x86_64-linux-gnu") @library("callbacks") { callback Binary = fn(value: i32) -> i32; extern fn set(callback: nullable<Binary>) -> void; }');
-		expect(HxiProjection.source(nullableCallbacks).indexOf("extern function set(arg0:Null<BinaryCallback>):Void")
-			>= 0,
+		expect(HxiProjection.source(nullableCallbacks).contains("extern function set(arg0:Null<BinaryCallback>):Void"),
 			"nullable callback parameters should project as nullable managed handles");
 		var retainedCallbacks = parseValidated("retained-callbacks.hxi",
 			'interface callbacks @target("x86_64-linux-gnu") @library("callbacks") { callback Frame = fn() -> void; extern fn set(callback: nullable<Frame> @retained) -> void; }');
@@ -723,15 +715,15 @@ class HxiParserMain {
 			case _:
 				throw "retained callback metadata should be represented in the HXI model";
 		}
-		expect(retainedCallbackSource.indexOf("Native retains this callback beyond the call") >= 0,
+		expect(retainedCallbackSource.contains("Native retains this callback beyond the call"),
 			"retained callback lifetime should remain visible in the projected binding");
 		expectError('interface bad @target("x86_64-linux-gnu") { extern fn set(value: i32 @retained) -> void; }',
 			'can use @retained only with a callback type');
 		var conventions = parseValidated("conventions.hxi",
 			'interface conventions @target("i686-pc-windows-msvc") @library("calls") { callback Hook = fn(value: i32) -> i32 @callconv("stdcall"); extern fn invoke(hook: Hook) -> i32 @callconv("system"); }');
 		var conventionSource = HxiProjection.source(conventions);
-		expect(conventionSource.indexOf('std.bytes.Bytes.ofString("5>5@stdcall")') >= 0
-			&& conventionSource.indexOf('@:cNative("calls", "invoke", "11>5@system")') >= 0,
+		expect(conventionSource.contains('std.bytes.Bytes.ofString("5>5@stdcall")')
+			&& conventionSource.contains('@:cNative("calls", "invoke", "11>5@system")'),
 			"calling conventions should be part of callback and function ABI identity");
 		expectError('interface bad @target("x86_64-linux-gnu") { extern fn value() -> i32 @callconv("stdcall"); }',
 			"only available for Windows");
@@ -740,10 +732,9 @@ class HxiParserMain {
 		var returnedCallbacks = parseValidated("returned-callbacks.hxi",
 			'interface callbacks @target("x86_64-linux-gnu") @library("callbacks") { callback Binary = fn(value: i32) -> i32; extern fn get() -> nullable<Binary>; }');
 		var returnedCallbackSource = HxiProjection.source(returnedCallbacks);
-		expect(returnedCallbackSource.indexOf("function fromNative(pointer:runtime.NativeHandle<\"native_pointer\">)")
-			>= 0
-			&& returnedCallbackSource.indexOf("function call(value:Int):Int") >= 0
-			&& returnedCallbackSource.indexOf("function get():Null<BinaryCallback>") >= 0,
+		expect(returnedCallbackSource.contains("function fromNative(pointer:runtime.NativeHandle<\"native_pointer\">)")
+			&& returnedCallbackSource.contains("function call(value:Int):Int")
+			&& returnedCallbackSource.contains("function get():Null<BinaryCallback>"),
 			"callback results should project typed callable wrappers over returned native code pointers");
 		var callbackCompiler = newCompiler();
 		callbackCompiler.addFfiInterface("callbacks.hxi",
@@ -759,8 +750,8 @@ class HxiParserMain {
 				throw "handle declarations should retain their fixed-width representation";
 		}
 		var handleSource = HxiProjection.source(handle);
-		expect(handleSource.indexOf("abstract resource(Int) {") >= 0
-			&& handleSource.indexOf("abstract resource(Int) from Int to Int") < 0,
+		expect(handleSource.contains("abstract resource(Int) {")
+			&& !handleSource.contains("abstract resource(Int) from Int to Int"),
 			"generated resource handles should not implicitly convert through their shared integer representation");
 		expectError('interface bad @target("x86_64-linux-gnu") { handle resource : u64; }',
 			"requires an unsigned 32-bit representation");
@@ -773,12 +764,12 @@ class HxiParserMain {
 		var ownedValueHandle = parseValidated("owned-value-handles.hxi",
 			'interface owned_values @target("x86_64-linux-gnu") @library("owned_values") { handle resource : u32 @destroy("resource_destroy"); extern fn create_resource() -> resource @owned; extern fn lookup_resource() -> resource; extern fn create_resource_out(value: ptr<resource> @out @owned) -> i32; extern fn destroy_resource(value: resource) -> void @symbol("resource_destroy"); extern fn use_resource(value: resource) -> i32; }'),
 			ownedValueHandleSource = HxiProjection.source(ownedValueHandle);
-		expect(ownedValueHandleSource.indexOf("class Ownedresource") >= 0
-			&& ownedValueHandleSource.indexOf("public function close():Bool") >= 0
-			&& ownedValueHandleSource.indexOf("if (this.__closed) return false") >= 0
-			&& ownedValueHandleSource.indexOf("owned_values.destroy_resource(__value)") >= 0
-			&& ownedValueHandleSource.indexOf("function create_resource(arg0") < 0
-			&& ownedValueHandleSource.indexOf("function create_resource():Ownedresource") >= 0,
+		expect(ownedValueHandleSource.contains("class Ownedresource")
+			&& ownedValueHandleSource.contains("public function close():Bool")
+			&& ownedValueHandleSource.contains("if (this.__closed) return false")
+			&& ownedValueHandleSource.contains("owned_values.destroy_resource(__value)")
+			&& !ownedValueHandleSource.contains("function create_resource(arg0")
+			&& ownedValueHandleSource.contains("function create_resource():Ownedresource"),
 			"an owned value handle should project as an explicit, idempotently closable owner");
 		var ownedValueNatives = HxiProjection.cNatives(ownedValueHandle),
 			createResourceNative = Lambda.find(ownedValueNatives,
@@ -819,8 +810,8 @@ class HxiParserMain {
 		var statusOwnedValue = parseValidated("status-owned-value.hxi",
 			'interface status_owned @target("x86_64-linux-gnu") @library("status_owned") { handle window : u32 @destroy("window_destroy"); enum Status : i32 { OK = 0; FAILED = -1; } extern fn create_window() -> window @owned; extern fn window_destroy(value: window) -> Status @symbol("window_destroy"); }'),
 			statusOwnedSource = HxiProjection.source(statusOwnedValue);
-		expect(statusOwnedSource.indexOf("public function close():Null<Status>") >= 0
-			&& statusOwnedSource.indexOf("return status_owned.window_destroy(__value)") >= 0,
+		expect(statusOwnedSource.contains("public function close():Null<Status>")
+			&& statusOwnedSource.contains("return status_owned.window_destroy(__value)"),
 			"status-returning destroy functions should preserve their ABI result in an idempotent owner close");
 		var statusOwnerCompiler = newCompiler();
 		statusOwnerCompiler.addFfiInterface("status_owned.hxi",
@@ -844,10 +835,10 @@ class HxiParserMain {
 		var abiBoolean = parseValidated("abi-bool.hxi",
 			'interface abi_bool @target("x86_64-linux-gnu") @library("abi_bool") { type nk_bool = bool32; struct options { struct_size: u32 @struct_size; enabled: nk_bool; } extern fn get_enabled() -> nk_bool; extern fn set_enabled(value: nk_bool) -> i32; extern fn get_enabled_out(value: ptr<nk_bool> @out) -> i32; }');
 		var abiBooleanSource = HxiProjection.source(abiBoolean);
-		expect(abiBooleanSource.indexOf("function get_enabled():Bool") >= 0
-			&& abiBooleanSource.indexOf("__hxi_struct_setI32(bytes, 0, 8)") >= 0
-			&& abiBooleanSource.indexOf("value ? 1 : 0") >= 0
-			&& abiBooleanSource.indexOf("getI32(this, 4) != 0") >= 0,
+		expect(abiBooleanSource.contains("function get_enabled():Bool")
+			&& abiBooleanSource.contains("__hxi_struct_setI32(bytes, 0, 8)")
+			&& abiBooleanSource.contains("value ? 1 : 0")
+			&& abiBooleanSource.contains("getI32(this, 4) != 0"),
 			"32-bit ABI booleans should project as Bool and versioned struct_size fields should initialize from their HXI layout");
 		var abiBooleanCompiler = newCompiler();
 		abiBooleanCompiler.addFfiInterface("abi_bool.hxi",
@@ -913,25 +904,25 @@ class HxiParserMain {
 		expect(genericOpaqueRejected, "opaque handles should not implicitly erase their nominal type");
 		var pointerCallback = parseValidated("pointer-callback.hxi",
 			'interface pointers @target("x86_64-linux-gnu") @library("pointers") { opaque Context; callback Visit = fn(context: nullable<ptr<Context>>) -> void; }');
-		expect(HxiProjection.source(pointerCallback).indexOf('abstract Context(runtime.NativeHandle<"native_pointer">)')
-			>= 0
-			&& HxiProjection.source(pointerCallback).indexOf("context:Null<Context>") >= 0,
+		expect(HxiProjection.source(pointerCallback)
+			.contains('abstract Context(runtime.NativeHandle<"native_pointer">)')
+			&& HxiProjection.source(pointerCallback).contains("context:Null<Context>"),
 			"callback pointer arguments should project as borrowed typed handles");
 		expectError('interface bad @target("x86_64-linux-gnu") { callback Invalid = fn() -> ptr<void>; }',
 			"Callbacks support scalar, aggregate, and pointer arguments");
 		var aggregateCallbacks = parseValidated("aggregate-callbacks.hxi",
 			'interface aggregates @target("x86_64-linux-gnu") @library("aggregates") { struct point { x: i32; y: i32; } callback Transform = fn(value: point) -> point; }');
 		var aggregateCallbackSource = HxiProjection.source(aggregateCallbacks);
-		expect(aggregateCallbackSource.indexOf("typedef Transform = (value:point)->point") >= 0
-			&& aggregateCallbackSource.indexOf("{8;4;5,5}>{8;4;5,5}") >= 0,
+		expect(aggregateCallbackSource.contains("typedef Transform = (value:point)->point")
+			&& aggregateCallbackSource.contains("{8;4;5,5}>{8;4;5,5}"),
 			"aggregate callbacks should retain their recursive ABI descriptor");
 		var strings = parseValidated("strings.hxi",
 			'interface strings @target("x86_64-linux-gnu") @library("strings") { callback Filter = fn(value: utf8) -> nullable<utf8>; extern fn check(value: utf8, optional: nullable<utf8>) -> i32; extern fn current() -> utf8 @borrowed; extern fn copy() -> utf8 @owned("release"); extern fn release(value: ptr<void>) -> void @symbol("release"); }');
 		var stringSource = HxiProjection.source(strings),
 			stringNatives = HxiProjection.cNatives(strings);
-		expect(stringSource.indexOf("typedef Filter = (value:String)->Null<String>") >= 0
-			&& stringSource.indexOf('std.bytes.Bytes.ofString("13>14")') >= 0
-			&& stringSource.indexOf("extern function check(arg0:String, arg1:Null<String>):Int") >= 0
+		expect(stringSource.contains("typedef Filter = (value:String)->Null<String>")
+			&& stringSource.contains('std.bytes.Bytes.ofString("13>14")')
+			&& stringSource.contains("extern function check(arg0:String, arg1:Null<String>):Int")
 			&& stringNatives[0].signature == "13,14>5"
 			&& stringNatives[1].signature == ">13",
 			"UTF-8 strings should project explicit nullability and ABI descriptors");
@@ -997,7 +988,7 @@ class HxiParserMain {
 			"must match the pointer function ABI type");
 		var spans = HxiParser.parse("spans.hxi",
 			'interface spans @target("x86_64-linux-gnu") @library("spans") { extern fn values(value: i32) -> ptr<const<f64>> @span("count"); $spanCount }');
-		expect(HxiWriter.write(spans).indexOf('extern fn values(value: i32) -> ptr<const<f64>> @span("count");') >= 0,
+		expect(HxiWriter.write(spans).contains('extern fn values(value: i32) -> ptr<const<f64>> @span("count");'),
 			"span results should round-trip through the HXI writer");
 		var compiler = newCompiler();
 		compiler.addFfiInterface("nativekit.hxi", valid);
@@ -1018,7 +1009,7 @@ class HxiParserMain {
 		try
 			native.configure("web", "web", ["target=wasm32"])
 		catch (error:Dynamic)
-			switched = Std.string(error).indexOf("laid out for") >= 0;
+			switched = Std.string(error).contains("laid out for");
 		expect(switched, "a session should not switch profiles under its portable interfaces");
 		var composed = newCompiler();
 		composed.addFfiInterface("base.hxi",
@@ -1027,11 +1018,11 @@ class HxiParserMain {
 			'interface dependent @target("x86_64-linux-gnu") @library("dependent") @depends("base") { struct point { x: i32; y: i32; } extern fn open(value: point) -> point; extern fn draw(value: point) -> point; }');
 		var dependentProjection = composed.modules.get("dependent");
 		expect(dependentProjection != null
-			&& dependentProjection.source.text.indexOf("abstract point(") < 0
-			&& dependentProjection.source.text.indexOf("extern function __hxi_raw_draw(arg0:point):point;") >= 0
+			&& !dependentProjection.source.text.contains("abstract point(")
+			&& dependentProjection.source.text.contains("extern function __hxi_raw_draw(arg0:point):point;")
 			&& dependentProjection.source.text
-			.indexOf("function draw(arg0:point):point return point.__hxi_attach(__hxi_raw_draw(arg0));") >= 0
-			&& dependentProjection.source.text.indexOf("function open(") < 0,
+			.contains("function draw(arg0:point):point return point.__hxi_attach(__hxi_raw_draw(arg0));")
+			&& !dependentProjection.source.text.contains("function open("),
 			"dependent HXI projections should reuse shared declarations and omit duplicate natives");
 		var composedNatives = composed.ffi.cNatives();
 		expect(composedNatives.length == 2
@@ -1048,11 +1039,10 @@ class HxiParserMain {
 		var projection = compiler.modules.get("nativekit");
 		expect(projection != null
 			&& projection.source.text
-			.indexOf("abstract nk_options(std.bytes.Bytes) from std.bytes.Bytes to std.bytes.Bytes")
-			>= 0
-			&& projection.source.text.indexOf("var flags(get, set):") >= 0
-			&& projection.source.text.indexOf('@:cNative("nativekit", "nk_open_v1", "11>6")') >= 0
-			&& projection.source.text.indexOf('extern function nk_version():Int;') >= 0,
+			.contains("abstract nk_options(std.bytes.Bytes) from std.bytes.Bytes to std.bytes.Bytes")
+			&& projection.source.text.contains("var flags(get, set):")
+			&& projection.source.text.contains('@:cNative("nativekit", "nk_open_v1", "11>6")')
+			&& projection.source.text.contains('extern function nk_version():Int;'),
 			"compiler should expose bridgeable HXI functions through a generated source module");
 		var nested = parseValidated("nested.hxi",
 			'interface nested @target("x86_64-linux-gnu") @library("nested") { struct point { x: i32; y: i32; } struct box { start: point; end: point; } }');
@@ -1060,19 +1050,19 @@ class HxiParserMain {
 		var readOnly = parseValidated("readonly.hxi",
 			'interface readonly @target("x86_64-linux-gnu") @library("readonly") { type fixed = const<i32>; struct sample { value: fixed; size: i32; array: i32; byteSize: i32; arrayOf: i32; } }');
 		var readOnlySource = HxiProjection.source(readOnly);
-		expect(readOnlySource.indexOf("var value(get, never):Int") >= 0
-			&& readOnlySource.indexOf("function get_value():Int") >= 0
-			&& readOnlySource.indexOf("function set_value(value:Int)") < 0,
+		expect(readOnlySource.contains("var value(get, never):Int")
+			&& readOnlySource.contains("function get_value():Int")
+			&& !readOnlySource.contains("function set_value(value:Int)"),
 			"const scalar fields should project a read-only property");
-		expect(readOnlySource.indexOf("var size(get, set):Int") >= 0
-			&& readOnlySource.indexOf("var array(get, set):Int") >= 0
-			&& readOnlySource.indexOf("static inline function byteSize():Int return 20") >= 0
-			&& readOnlySource.indexOf("static function arrayOf(values:Array<sample>)") >= 0
-			&& readOnlySource.indexOf("var __hxi_field_byteSize(get, set):Int") >= 0
-			&& readOnlySource.indexOf("var __hxi_field_arrayOf(get, set):Int") >= 0,
+		expect(readOnlySource.contains("var size(get, set):Int")
+			&& readOnlySource.contains("var array(get, set):Int")
+			&& readOnlySource.contains("static inline function byteSize():Int return 20")
+			&& readOnlySource.contains("static function arrayOf(values:Array<sample>)")
+			&& readOnlySource.contains("var __hxi_field_byteSize(get, set):Int")
+			&& readOnlySource.contains("var __hxi_field_arrayOf(get, set):Int"),
 			"record helpers should reserve their own names and preserve size and array as properties");
-		expect(nestedSource.indexOf("function get_start():point") >= 0
-			&& nestedSource.indexOf("__hxi_struct_copy") >= 0,
+		expect(nestedSource.contains("function get_start():point")
+			&& nestedSource.contains("__hxi_struct_copy"),
 			"nested fixed-layout structs should project typed copy accessors");
 		var pointerFields = parseValidated("pointer-fields.hxi",
 			'interface fields @target("x86_64-linux-gnu") @library("fields") { opaque context; struct holder { context: nullable<ptr<context>> @borrowed; } }');
@@ -1081,14 +1071,14 @@ class HxiParserMain {
 			case _:
 				throw "borrowed pointer field policy was not retained";
 		}
-		expect(HxiProjection.source(pointerFields).indexOf("var context(get, set):") >= 0,
+		expect(HxiProjection.source(pointerFields).contains("var context(get, set):"),
 			"borrowed opaque pointer fields should project typed accessors");
 		var arrays = parseValidated("arrays.hxi",
 			'interface arrays @target("x86_64-linux-gnu") @library("arrays") { struct point { x: i32; y: i32; } struct values { bytes: array<u8, 4>; numbers: array<i32, 3>; points: array<point, 1>; } }');
 		var arraySource = HxiProjection.source(arrays);
-		expect(arraySource.indexOf("function get_numbers(index:Int):Int") >= 0
-			&& arraySource.indexOf("function set_bytes_bytes") >= 0
-			&& arraySource.indexOf("function get_points(index:Int):point") >= 0,
+		expect(arraySource.contains("function get_numbers(index:Int):Int")
+			&& arraySource.contains("function set_bytes_bytes")
+			&& arraySource.contains("function get_points(index:Int):point"),
 			"fixed scalar, byte, and nested structure arrays should project typed accessors");
 		var gapped = parseValidated("gapped.hxi",
 			'interface bad @target("x86_64-linux-gnu") @library("bad") { struct values { byte: u8; number: i32; tail: u8; } extern fn consume(value: values) -> void; }');
@@ -1099,39 +1089,39 @@ class HxiParserMain {
 		var borrowedBuffer = parseValidated("borrowed-buffer.hxi",
 			'interface buffers @target("x86_64-linux-gnu") @library("buffers") { struct holder { data: ptr<const<void>> @borrowed @length_field("size"); size: u64; } }');
 		var borrowedBufferSource = HxiProjection.source(borrowedBuffer);
-		expect(borrowedBufferSource.indexOf("function get_data_bytes():std.bytes.Bytes") >= 0
-			&& borrowedBufferSource.indexOf("__hxi_struct_copy_pointer(this, 0, 8, 8)") >= 0
-			&& borrowedBufferSource.indexOf("function set_data_bytes(value:std.bytes.Bytes)") >= 0
-			&& borrowedBufferSource.indexOf("__hxi_struct_roots(this, 3)[1] = value") >= 0,
+		expect(borrowedBufferSource.contains("function get_data_bytes():std.bytes.Bytes")
+			&& borrowedBufferSource.contains("__hxi_struct_copy_pointer(this, 0, 8, 8)")
+			&& borrowedBufferSource.contains("function set_data_bytes(value:std.bytes.Bytes)")
+			&& borrowedBufferSource.contains("__hxi_struct_roots(this, 3)[1] = value"),
 			"borrowed structure buffers should project bounded copying accessors and retained setters");
 		var borrowedArray = parseValidated("borrowed-array.hxi",
 			'interface arrays @target("x86_64-linux-gnu") @library("arrays") { struct item { name: utf8; } struct holder { items: ptr<const<item>> @borrowed @length_field("count"); count: u32; } }');
 		var borrowedArraySource = HxiProjection.source(borrowedArray);
-		expect(borrowedArraySource.indexOf("static function arrayOf(values:Array<item>)") >= 0
-			&& borrowedArraySource.indexOf("function set_items(values:Array<item>)") >= 0
-			&& borrowedArraySource.indexOf("item.arrayOf(values)") >= 0
-			&& borrowedArraySource.indexOf("__hxi_struct_set_borrowed_bytes(this, 0, bytes)") >= 0
-			&& borrowedArraySource.indexOf("__hxi_struct_roots(this, 3)[1] = bytes") >= 0
-			&& borrowedArraySource.indexOf("__hxi_struct_setI32(this, 8, values.length)") >= 0,
+		expect(borrowedArraySource.contains("static function arrayOf(values:Array<item>)")
+			&& borrowedArraySource.contains("function set_items(values:Array<item>)")
+			&& borrowedArraySource.contains("item.arrayOf(values)")
+			&& borrowedArraySource.contains("__hxi_struct_set_borrowed_bytes(this, 0, bytes)")
+			&& borrowedArraySource.contains("__hxi_struct_roots(this, 3)[1] = bytes")
+			&& borrowedArraySource.contains("__hxi_struct_setI32(this, 8, values.length)"),
 			"borrowed structure arrays should pack elements, set their count, and retain the packed bytes");
 		var borrowedStrings = parseValidated("borrowed-strings.hxi",
 			'interface strings @target("x86_64-linux-gnu") @library("strings") { struct holder { paths: ptr<utf8> @borrowed @length_field("count"); count: u32; } }');
 		var borrowedStringsSource = HxiProjection.source(borrowedStrings);
-		expect(borrowedStringsSource.indexOf("function set_paths(values:Array<String>)") >= 0
-			&& borrowedStringsSource.indexOf("function get_paths():Array<String>") >= 0
-			&& borrowedStringsSource.indexOf("__hxi_struct_utf8_copy(values[index])") >= 0
-			&& borrowedStringsSource.indexOf("roots[index + 1] = __text") >= 0,
+		expect(borrowedStringsSource.contains("function set_paths(values:Array<String>)")
+			&& borrowedStringsSource.contains("function get_paths():Array<String>")
+			&& borrowedStringsSource.contains("__hxi_struct_utf8_copy(values[index])")
+			&& borrowedStringsSource.contains("roots[index + 1] = __text"),
 			"borrowed UTF-8 pointer tables should expose managed string arrays with retained backing storage");
 		var inputArrays = parseValidated("input-arrays.hxi",
 			'interface inputs @target("x86_64-linux-gnu") @library("inputs") { struct item { name: utf8; } extern fn send(items: ptr<const<item>> @in_array("count"), count: u32) -> i32; extern fn paths(items: ptr<utf8> @in_array("count"), count: u32) -> i32; extern fn bytes(data: ptr<const<u8>> @in_array("size"), size: u32) -> i32; }');
 		var inputArraySource = HxiProjection.source(inputArrays);
-		expect(inputArraySource.indexOf("function send(items:Array<item>):Int") >= 0
-			&& inputArraySource.indexOf("function paths(items:Array<String>):Int") >= 0
-			&& inputArraySource.indexOf("function bytes(data:std.bytes.Bytes):Int") >= 0
-			&& inputArraySource.indexOf("function bytes_slice(data:std.bytes.Bytes, offset:Int, length:Int):Int") >= 0
-			&& inputArraySource.indexOf("std.bytes.Bytes.view(data, offset, length)") >= 0
-			&& inputArraySource.indexOf("item.arrayOf(items)") >= 0
-			&& inputArraySource.indexOf("items.length") >= 0,
+		expect(inputArraySource.contains("function send(items:Array<item>):Int")
+			&& inputArraySource.contains("function paths(items:Array<String>):Int")
+			&& inputArraySource.contains("function bytes(data:std.bytes.Bytes):Int")
+			&& inputArraySource.contains("function bytes_slice(data:std.bytes.Bytes, offset:Int, length:Int):Int")
+			&& inputArraySource.contains("std.bytes.Bytes.view(data, offset, length)")
+			&& inputArraySource.contains("item.arrayOf(items)")
+			&& inputArraySource.contains("items.length"),
 			"input arrays should hide count parameters and project managed Haxe arrays");
 		expectError('interface bad @target("x86_64-linux-gnu") { struct holder { data: ptr<u8> @length_field("size"); size: u64; } }',
 			"requires a borrowed byte, void, or structure pointer");
@@ -1158,7 +1148,7 @@ class HxiParserMain {
 		}
 		var inlineStorage = false;
 		for (field in constantResult.ir.staticFields)
-			if (field.name.indexOf("LayoutConstants.") >= 0 || field.name.indexOf("FixtureConstants.") >= 0)
+			if (field.name.contains("LayoutConstants.") || field.name.contains("FixtureConstants."))
 				inlineStorage = true;
 		expect(folded && !runtimeRead && !inlineStorage,
 			"inline HXI constants should lower to literals without runtime global reads or storage");
@@ -1239,7 +1229,7 @@ class HxiParserMain {
 			throw 'expected "$message"';
 		} catch (error:CompileError) {
 			expect(error.diagnostic.code == "E3001"
-				&& error.diagnostic.message.indexOf(message) >= 0, 'expected HXI diagnostic "$message"');
+				&& error.diagnostic.message.contains(message), 'expected HXI diagnostic "$message"');
 		}
 	}
 
@@ -1249,7 +1239,7 @@ class HxiParserMain {
 			action()
 		catch (error:Dynamic)
 			errorMessage = Std.string(error);
-		expect(errorMessage != null && errorMessage.indexOf(message) >= 0,
+		expect(errorMessage != null && errorMessage.contains(message),
 			'expected projection profile error containing "$message"');
 	}
 

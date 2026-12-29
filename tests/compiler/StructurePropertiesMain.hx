@@ -274,11 +274,11 @@ class StructurePropertiesMain {
 	}
 
 	static function expectErrorContains(label:String, source:String, fragment:String):Void {
-		var full = source.indexOf("function main") >= 0 ? source : source + " function main():Int return 0;";
+		var full = source.contains("function main") ? source : source + " function main():Int return 0;";
 		try {
 			Frontend.compile(full);
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(fragment) < 0)
+			if (!error.diagnostic.message.contains(fragment))
 				throw '$label: expected fragment "$fragment", got ${error.diagnostic.format()}';
 			return;
 		}
@@ -292,9 +292,8 @@ class StructurePropertiesMain {
 		} catch (error:CompileError) {
 			if (error.diagnostic.message != message)
 				throw '$label: expected "$message", got ${error.diagnostic.format()}';
-			var expected = source.indexOf(at, declarations.length);
-			if (expected < 0)
-				expected = source.indexOf(at);
+			var after = TextOffsets.first(source.removePrefix(declarations), at);
+			var expected = after < 0 ? TextOffsets.first(source, at) : declarations.byteLength() + after;
 			if (error.diagnostic.span.start != expected)
 				throw '$label: expected the error at "$at" ($expected), got ${error.diagnostic.format()}';
 			return;

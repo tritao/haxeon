@@ -26,11 +26,11 @@ class DeterministicNamesMain {
 		var result = compiler.compile("Main", null, false);
 		var names = [
 			for (fn in result.ir.functions)
-				if (fn.name.indexOf("adapter") >= 0 || fn.name.indexOf("$lambda") >= 0
-				|| fn.name.indexOf("$generic") >= 0) fn.name
+				if (fn.name.contains("adapter") || fn.name.contains("$lambda")
+				|| fn.name.contains("$generic")) fn.name
 		];
 		for (object in result.ir.objects)
-			if (object.name.indexOf("-env:") >= 0)
+			if (object.name.contains("-env:"))
 				names.push("object " + object.name);
 		names.sort(Reflect.compare);
 		return names;

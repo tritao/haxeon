@@ -392,8 +392,7 @@ class WarmRebuildReuseMain {
 				var text = metrics.sectionsEncoded;
 				if (text == null)
 					return 0;
-				var space = text.indexOf(" ");
-				return Std.parseInt(space < 0 ? text : text.substr(0, space)) ?? 0;
+				return Std.parseInt(text.splitOnce(" ")?.before ?? text) ?? 0;
 			}
 			function measureSize(extraModules:Int):{
 				bodyCompared:Int,

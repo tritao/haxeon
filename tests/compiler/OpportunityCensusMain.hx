@@ -157,7 +157,7 @@ class OpportunityCensusMain {
 		var row = IrOpportunityCensus.inspect(fn, pure, objects, true);
 		expect(row.counts[5] == 1 && row.counts[6] == 1, "fresh ordinary object stays local");
 		expect(row.allocations.length == 1 && row.allocations[0].local, "report allocation scope");
-		expect(row.allocations[0].reason.indexOf("ordinary heap objects") >= 0, "explain scalar replacement exclusion");
+		expect(row.allocations[0].reason.contains("ordinary heap objects"), "explain scalar replacement exclusion");
 		expect(row.counts[7] >= 1, "count a constant field in a loop");
 		var instructions = 0, histogramTotal = 0, previous = "";
 		instructions = fn.encodedBody().instructionCount();

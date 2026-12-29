@@ -116,7 +116,7 @@ class LintWorkspaceServerMain {
 		write(base, "mid/src/mid/Mover.hx",
 			['package mid;', '', 'import base.Geom;', '', 'function nudge(p:Point):Void', '	p.x = "one";', '']);
 		agree("an error", state, base, workspace, names, "Loose.hx:5:");
-		expect(lint(state, "unbound-local", base, names).errors.join("\n").indexOf("Mover.hx:6:") >= 0,
+		expect(lint(state, "unbound-local", base, names).errors.join("\n").contains("Mover.hx:6:"),
 			"the error is reported");
 		write(base, "mid/src/mid/Mover.hx",
 			['package mid;', '', 'import base.Geom;', '', 'function nudge(p:Point):Void', '	p.x = 2;', '']);
@@ -133,7 +133,7 @@ class LintWorkspaceServerMain {
 		]);
 		var missing = lint(state, "missing-import", base, names);
 		expect(missing.status == 1 && missing.lines.length == 1
-			&& missing.lines[0].indexOf('mid/src/mid/Mover.hx:8: "Half" needs an import') == 0,
+			&& missing.lines[0].startsWith('mid/src/mid/Mover.hx:8: "Half" needs an import'),
 			'expected one missing import, got ${missing.lines.concat(missing.errors)}');
 		same("a missing import", missing, cold("missing-import", base, names));
 		write(base, "mid/src/mid/Mover.hx",
@@ -178,7 +178,7 @@ class LintWorkspaceServerMain {
 			var label = called ? "a call" : "a call taken away";
 			agree(label, state, base, workspace, names, "Loose.hx:5:");
 			var found = lint(state, "unreachable", base, names);
-			expect((found.lines.join("\n").indexOf("base.Helper.once") >= 0) == !called,
+			expect((found.lines.join("\n").contains("base.Helper.once")) == !called,
 				'$label: got ${found.lines.join("\n")}');
 		}
 		for (name in ["mid/src/mid/Caller.hx", "base/src/base/Helper.hx"]) {
@@ -210,7 +210,7 @@ class LintWorkspaceServerMain {
 				'many/src/many/$name.hx'
 		];
 		for (left in [[], ["Syntax"], ["Syntax", "Lost"], ["Syntax", "Lost", "Signature"], ["Wrong"]]) {
-			var names = [for (name in all) if (!Lambda.exists(left, out -> name.indexOf('/$out.hx') >= 0)) name],
+			var names = [for (name in all) if (!Lambda.exists(left, out -> name.contains('/$out.hx'))) name],
 				lines:Array<String> = [],
 				errors:Array<String> = [];
 			for (name in names) {
@@ -227,7 +227,7 @@ class LintWorkspaceServerMain {
 			errors = [
 				for (error in errors)
 					if (!Lambda.exists(lines,
-					line -> error.indexOf("/" + line.substr(0, line.indexOf(": ")) + ":") >= 0))
+					line -> error.contains("/" + Needed.present(line.splitOnce(": "), line).before + ":")))
 					error
 			];
 			errors.sort(Reflect.compare);
@@ -273,8 +273,8 @@ class LintWorkspaceServerMain {
 			var served = lint(state, rule, base, names);
 			same('$label, $rule', served, cold(rule, base, names));
 			if (rule == "unbound-local")
-				expect(served.lines.join("\n").indexOf(unbound) >= 0
-					&& served.lines.join("\n").indexOf("Script.hx:2:") >= 0,
+				expect(served.lines.join("\n").contains(unbound)
+					&& served.lines.join("\n").contains("Script.hx:2:"),
 					'$label: expected "$unbound" and Script.hx in\n${served.lines.join("\n")}');
 			same('$label, $rule over the workspace', request(state, LintWorkspace({
 				rule: rule,

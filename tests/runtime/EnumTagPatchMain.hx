@@ -98,7 +98,7 @@ class EnumTagPatchMain {
 			status = child.exitCode();
 		child.close();
 		sys.FileSystem.deleteFile(invalidPath);
-		if (status == 0 || (output + error).indexOf("Invalid scalar enum cache global") < 0)
+		if (status == 0 || !(output + error).contains("Invalid scalar enum cache global"))
 			throw "VM did not reject a forged scalar enum cache global: " + output + error;
 		var live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 			first.artifact.hashLink().runtimeIdentity).unwrap();

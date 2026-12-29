@@ -90,8 +90,8 @@ class Main {
 		var files = coldResult.artifact.c().files;
 
 		var header = requireFile(files, "hlc.h");
-		expect(header.indexOf("#define HLC_LIKELY(x)") >= 0, "hlc.h should define HLC_LIKELY");
-		expect(header.indexOf("void hl_jit_null_field_access( int fhash ) __attribute__((noreturn));") >= 0,
+		expect(header.contains("#define HLC_LIKELY(x)"), "hlc.h should define HLC_LIKELY");
+		expect(header.contains("void hl_jit_null_field_access( int fhash ) __attribute__((noreturn));"),
 			"hlc.h should declare hl_jit_null_field_access noreturn under __GNUC__");
 
 		var mainC = requireFile(files, "Main.c");
@@ -99,14 +99,14 @@ class Main {
 
 		// String equality has inline fast path; other leaf string calls are completely inlined.
 		// A String's bytes are UTF-8 (ADR 0012): the fast path compares the first bytes, not UTF-16 units.
-		expect(body.indexOf("->bytes)[0] != ((const vbyte*)sr") >= 0,
+		expect(body.contains("->bytes)[0] != ((const vbyte*)sr"),
 			"Main.c should emit inline __string_equal fast path");
 		expectNoCall(body, "hlc_native_haxeon_runtime___string_starts_with");
 		expectNoCall(body, "hlc_native_haxeon_runtime___string_ends_with");
 		// charCodeAt stays a call: an index counts UTF-16 units, which UTF-8 bytes give directly only for ASCII, and out of range
 		// it is null, not an Int (97a6cb274 removed its inline form).
 		// isSpace tests an ASCII byte inline and calls the runtime only for a String that is not ASCII.
-		expect(body.indexOf(" > 8 && c") >= 0, "Main.c should emit inline __string_is_space ASCII path");
+		expect(body.contains(" > 8 && c"), "Main.c should emit inline __string_is_space ASCII path");
 
 		// Leaf math, Std.int, and Int64.make are completely inlined.
 		expectNoCall(body, "hlc_native_haxeon_runtime___math_abs");
@@ -122,7 +122,7 @@ class Main {
 		expectNoCall(body, "hlc_native_haxeon_runtime___int64_make");
 
 		// Scalar array resize/pop emit inline HLC_LIKELY fast paths.
-		expect(body.indexOf("HLC_LIKELY(") >= 0, "Main.c should emit HLC_LIKELY branch hints");
+		expect(body.contains("HLC_LIKELY("), "Main.c should emit HLC_LIKELY branch hints");
 
 		// Precise volatile scoping: loop phis `i` and `sum` inside `tryWithLoop` are never read on catch paths, so
 		// neither is volatile; a phi merged from `try` and `catch` (`tryWithCatchPhi`) remains volatile.
@@ -170,46 +170,39 @@ class Main {
 	}
 
 	static function bodyAfterDeclarations(text:String):String {
-		var index = text.indexOf("HLC_FUNCTION ");
-		while (index >= 0) {
-			var lineEnd = text.indexOf("\n", index);
-			var line = lineEnd < 0 ? text.substr(index) : text.substring(index, lineEnd);
-			if (line.indexOf("{") >= 0)
-				return text.substr(index);
-			index = text.indexOf("HLC_FUNCTION ", index + 1);
+		var index = text.find("HLC_FUNCTION ");
+		while (index != null) {
+			var rest = text.slice(index), split = rest.splitOnce("\n");
+			var line = split == null ? rest : split.before;
+			if (line.contains("{"))
+				return rest;
+			index = text.find("HLC_FUNCTION ", text.indexAfter(index));
 		}
 		return text;
 	}
 
 	static function extractFunction(text:String, namePart:String):String {
 		var marker = namePart + "(";
-		var index = text.indexOf(marker);
-		while (index >= 0) {
-			var lineStart = text.lastIndexOf("\n", index);
-			var lineEnd = text.indexOf("\n", index);
-			var headerLine = text.substring(lineStart + 1, lineEnd < 0 ? text.length : lineEnd);
-			if (headerLine.indexOf("HLC_FUNCTION ") >= 0 && headerLine.indexOf("{") >= 0) {
-				var end = text.indexOf("\n}\n", index);
-				return end < 0 ? text.substr(lineStart + 1) : text.substring(lineStart + 1, end + 3);
+		var index = text.find(marker);
+		while (index != null) {
+			var lineBreak = text.findLast("\n", index);
+			var lineStart = lineBreak == null ? text.startIndex() : text.indexAfter(lineBreak);
+			var headerLine = text.slice(lineStart, text.find("\n", index));
+			if (headerLine.contains("HLC_FUNCTION ") && headerLine.contains("{")) {
+				var end = text.find("\n}\n", index);
+				return end == null ? text.slice(lineStart) : text.slice(lineStart,
+					text.indexAfter(text.indexAfter(text.indexAfter(end))));
 			}
-			index = text.indexOf(marker, index + 1);
+			index = text.find(marker, text.indexAfter(index));
 		}
 		throw 'HlcLeafOptMain: could not find function matching $namePart';
 	}
 
-	static function countOccurrences(text:String, needle:String):Int {
-		var count = 0, position = 0;
-		while (true) {
-			var found = text.indexOf(needle, position);
-			if (found < 0)
-				return count;
-			count++;
-			position = found + needle.length;
-		}
-	}
+	static function countOccurrences(text:String, needle:String):Int
+		return text.split(needle).length - 1;
 
 	static function expectNoCall(body:String, symbol:String):Void
-		expect(body.indexOf(symbol + "(") < 0, 'expected $symbol to be inlined, but found call in generated C');
+		expect(!body.contains(symbol + "("), 'expected $symbol to be inlined, but found call in generated C');
 
 	static function expect(condition:Bool, message:String):Void
 		if (!condition)

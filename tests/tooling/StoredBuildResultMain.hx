@@ -271,18 +271,18 @@ class StoredBuildResultMain {
 					"--unit-cache=off"
 				]);
 				var coldJoined = coldLines.join("\n");
-				expect(coldJoined.indexOf("stored bodies decoded:") < 0
-					&& coldJoined.indexOf("stored modules restored:") < 0,
+				expect(!coldJoined.contains("stored bodies decoded:")
+					&& !coldJoined.contains("stored modules restored:"),
 					'cold $target build does not read any cache:\n' + coldJoined);
 				var seededLines = compileColdApp(target, seededOutput, [
 					"--build-cache=off",
 					"--unit-cache=" + unitCache
 				]);
 				var joined = seededLines.join("\n");
-				var reusedModules = joined.indexOf("stored modules restored:") >= 0
-					&& joined.indexOf("stored modules restored: 0 of") < 0;
-				var reusedBodies = joined.indexOf("stored bodies decoded:") >= 0
-					&& joined.indexOf("stored bodies decoded: 0 of") < 0;
+				var reusedModules = joined.contains("stored modules restored:")
+					&& !joined.contains("stored modules restored: 0 of");
+				var reusedBodies = joined.contains("stored bodies decoded:")
+					&& !joined.contains("stored bodies decoded: 0 of");
 				expect(reusedModules || reusedBodies,
 					'cold $target project seeds from StdlibStoreBuild unit cache:\n' + joined);
 				if (target == "hlc") {

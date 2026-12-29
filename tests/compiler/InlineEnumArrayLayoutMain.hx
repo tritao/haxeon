@@ -164,6 +164,6 @@ class InlineEnumArrayLayoutMain {
 	static function rejected(run:Void->Void, expected:String):Void {
 		var error = "";
 		try run() catch (caught:Dynamic) error = Std.string(caught);
-		if (error.indexOf(expected) < 0) throw 'Expected "$expected", got "$error"';
+		if (!error.contains(expected)) throw 'Expected "$expected", got "$error"';
 	}
 }

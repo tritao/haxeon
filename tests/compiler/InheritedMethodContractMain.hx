@@ -23,7 +23,7 @@ class InheritedMethodContractMain {
 		try
 			c.compile("Main")
 		catch (error:CompileError) {
-			if (error.diagnostic.code != "E1020" || error.diagnostic.message.indexOf("inherited") < 0)
+			if (error.diagnostic.code != "E1020" || !error.diagnostic.message.contains("inherited"))
 				throw error;
 			return;
 		}

@@ -132,7 +132,7 @@ class LintCompilerServerMain {
 			app,
 			'src/app/$name.hx'
 		])],
-			files = [for (source in sources) {absolute: source, display: source.substr(app.length + 1)}],
+			files = [for (source in sources) {absolute: source, display: source.removePrefix(app + "/")}],
 			check = [
 				"--target=hl",
 				"--entry=app.Main",
@@ -222,7 +222,7 @@ class LintCompilerServerMain {
 		]);
 		var failed = lintThrough(statePath, check, "unbound-local", files);
 		expectStatus("a lint whose program does not type", failed.status, 1);
-		expect(failed.errors.length > 0 && failed.errors[0].indexOf("cannot type") >= 0,
+		expect(failed.errors.length > 0 && failed.errors[0].contains("cannot type"),
 			'a lint that does not type reports why, got ${failed.errors}');
 		expectAnswer("a check of the broken program", request(statePath, Compile(check)), 1);
 		write(app, "src/app/Settings.hx", [
@@ -250,7 +250,7 @@ class LintCompilerServerMain {
 			agree(label, statePath, check, files);
 			var lines = lintThrough(statePath, check, "unclosed-disposable", files).lines.join("\n");
 			for (name in ["method", "property"])
-				expect((lines.indexOf('local "$name"') < 0) == (marks.borrowed.indexOf(name) >= 0),
+				expect((!lines.contains('local "$name"')) == (marks.borrowed.contains(name)),
 					'$label: got\n$lines');
 		}
 
@@ -353,7 +353,7 @@ class LintCompilerServerMain {
 	static function displayed(line:String, files:Array<LintedFile>):String {
 		for (file in files)
 			if (StringTools.startsWith(line, file.absolute + ":"))
-				return file.display + line.substr(file.absolute.length);
+				return file.display + line.removePrefix(file.absolute);
 		return line;
 	}
 

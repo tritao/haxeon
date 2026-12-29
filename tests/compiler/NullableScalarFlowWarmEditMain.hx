@@ -103,7 +103,7 @@ class NullableScalarFlowWarmEditMain {
 	/** Whether `result`'s program has the specialization of the function named `name`. */
 	static function hasSpecialization(result:CompileResult, name:String):Bool
 		return Lambda.exists(result.ir.functions,
-			fn -> fn.name.indexOf(IrNullableScalarFlow.SPLIT_PREFIX) >= 0 && StringTools.endsWith(fn.name, name));
+			fn -> fn.name.contains(IrNullableScalarFlow.SPLIT_PREFIX) && StringTools.endsWith(fn.name, name));
 
 	/** Whether the nullable scalar rewrite of the function of `warm`'s program named `name` was made after revision `before`. */
 	static function rewrittenSince(session:Compiler, warm:CompileResult, name:String, before:Int):Bool {

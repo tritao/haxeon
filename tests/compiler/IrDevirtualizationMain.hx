@@ -246,7 +246,7 @@ class IrDevirtualizationMain {
 		try {
 			runEntry(nullProg);
 		} catch (e:Dynamic) {
-			threw = Std.string(e).indexOf("Null access") >= 0;
+			threw = Std.string(e).contains("Null access");
 		}
 		expect(threw, "expected devirtualized call on null receiver to throw Null access");
 	}

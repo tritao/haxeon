@@ -101,7 +101,7 @@ class GenericOwnerPolicyMain {
 		try session.representation.genericOwner(instance("Constrained", [argument])) catch (error:Dynamic) failure =
 			Std.string(error);
 		if (failure == null
-			|| failure.indexOf("E1028") < 0) throw 'expected specialization complexity diagnostic, got $failure';
+			|| !failure.contains("E1028")) throw 'expected specialization complexity diagnostic, got $failure';
 	}
 
 	static function instance(name:String, ?arguments:Array<CompilerType>):CompilerType

@@ -1650,7 +1650,7 @@ class InlineValueLayoutMain {
 			debugNames: true
 		}).bytes;
 		var directory = Sys.getEnv("TMPDIR");
-		if (directory == null || directory.length == 0)
+		if (directory == null || directory.isEmpty())
 			directory = ".";
 		var path = directory + "/haxeon-wasm-bridge-" + Std.random(0x7fffffff) + ".wasm";
 		try {

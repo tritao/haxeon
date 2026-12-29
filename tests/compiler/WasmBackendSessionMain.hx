@@ -87,7 +87,7 @@ class WasmBackendSessionMain {
 			try
 				warm.compile("Main")
 			catch (error:Dynamic)
-				rejected = Std.string(error).indexOf("8-byte-aligned") >= 0;
+				rejected = Std.string(error).contains("8-byte-aligned");
 			expect(rejected, '$target: a misaligned memory base was not rejected by the Wasm backend');
 			warm.backendOptions = null;
 			warm.update("Main.hx", edited);

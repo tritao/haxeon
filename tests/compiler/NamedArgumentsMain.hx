@@ -33,7 +33,7 @@ class NamedArgumentsMain {
 		try {
 			result.compile("Main");
 		} catch (error:CompileError) {
-			if (error.diagnostic.code != "E1008" || error.diagnostic.message.indexOf(message) < 0)
+			if (error.diagnostic.code != "E1008" || !error.diagnostic.message.contains(message))
 				throw 'unexpected diagnostic for `$call`: ${error.diagnostic.code} ${error.diagnostic.message}';
 			return;
 		}
@@ -46,7 +46,7 @@ class NamedArgumentsMain {
 		try {
 			result.compile("Main");
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf("with") < 0)
+			if (!error.diagnostic.message.contains("with"))
 				throw 'unexpected diagnostic for `with` on a struct with a constructor: ${error.diagnostic.message}';
 			return;
 		}
@@ -100,7 +100,7 @@ class NamedArgumentsMain {
 			short.compile("Main");
 			throw "a short named argument without its variable was accepted";
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf("scale") < 0)
+			if (!error.diagnostic.message.contains("scale"))
 				throw 'unexpected diagnostic for a short named argument: ${error.diagnostic.message}';
 		}
 		Sys.println("PASS: named arguments bind, pass a variable by its name alone, reject misuse cold and incrementally, and follow parameter renames");

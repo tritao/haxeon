@@ -1459,7 +1459,7 @@ class WarmEditCatalogueMain {
 
 	/** `text` with `from` replaced by `to`; `from` must occur, so an edit never silently leaves its program as it was. */
 	static function swap(text:String, from:String, to:String):String {
-		if (text.indexOf(from) < 0)
+		if (!text.contains(from))
 			throw 'the catalogue edits "$from", which its program does not contain';
 		return StringTools.replace(text, from, to);
 	}

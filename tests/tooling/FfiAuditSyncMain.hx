@@ -152,7 +152,7 @@ class FfiAuditSyncMain {
 			ffi.audits[0]);
 		var hash1 = FfiAuditSync.computeInputHash(resolved, []);
 		var hash2 = FfiAuditSync.computeInputHash(resolved, []);
-		if (hash1 != hash2 || hash1.length != 64)
+		if (hash1 != hash2 || hash1.byteLength() != 64)
 			throw new Exception('expected deterministic 64-hex hash, got $hash1 vs $hash2');
 
 		// Editing a deeply nested included header changes the hash.
@@ -173,7 +173,7 @@ class FfiAuditSyncMain {
 		if (FfiAuditSync.readStamp(sampleHxi) != hash3)
 			throw new Exception("readStamp did not recover embedded hash");
 		var stripped = FfiAuditSync.stripStamp(sampleHxi);
-		if (stripped.indexOf("@hxi-inputs-sha256") >= 0)
+		if (stripped.contains("@hxi-inputs-sha256"))
 			throw new Exception("stripStamp did not remove stamp line");
 		if (FfiAuditSync.readStamp(stripped) != null)
 			throw new Exception("readStamp should return null when stamp is absent");
@@ -199,7 +199,7 @@ class FfiAuditSyncMain {
 		var expected = auditHashes(realRoot);
 		for (planned in ["ffi sync", "build hook"]) {
 			var real = expected.get(planned) ?? "", linked = auditHashes(linkedRoot).get(planned) ?? "";
-			if (real.indexOf("App=") < 0 || real.indexOf("Kit=") < 0 || real != expected.get("ffi sync"))
+			if (!real.contains("App=") || !real.contains("Kit=") || real != expected.get("ffi sync"))
 				throw new Exception('$planned: expected one hash for App and one for Kit in every plan, got:\n$real');
 			if (linked != real)
 				throw new Exception('$planned: a symlinked dependency changed the hashes:\n$linked\nnot:\n$real');
@@ -364,7 +364,7 @@ class FfiAuditSyncMain {
 			auditCalls++;
 			for (arg in args)
 				if (StringTools.startsWith(arg, "--interface="))
-					runOrder.push(arg.substr(12));
+					runOrder.push(arg.removePrefix("--interface="));
 			return AuditMain.run(args);
 		};
 
@@ -422,7 +422,7 @@ class FfiAuditSyncMain {
 			throw new Exception("expected sync after header edit to succeed");
 		if (runOrder.join(",") != "BaseApi,DerivedApi")
 			throw new Exception('expected BaseApi then DerivedApi to regenerate after ABI change, got $runOrder');
-		if (File.getContent(baseHxiPath).indexOf("z: i32") < 0)
+		if (!File.getContent(baseHxiPath).contains("z: i32"))
 			throw new Exception("expected regenerated base_api.hxi to contain new field z");
 
 		// 5. `--force` regenerates even when up-to-date.
@@ -509,7 +509,7 @@ class FfiAuditSyncMain {
 				return AuditMain.run(args);
 			}, null, true, () -> true);
 		} catch (e:InternalError) {
-			threwFrozen = e.message.indexOf("stale") >= 0 && e.message.indexOf("haxeon ffi sync") >= 0;
+			threwFrozen = e.message.contains("stale") && e.message.contains("haxeon ffi sync");
 		}
 		if (!threwFrozen || calls != 0)
 			throw new Exception("expected --frozen-ffi to fail fast without invoking clang");
@@ -529,7 +529,7 @@ class FfiAuditSyncMain {
 		}, null, true, () -> true);
 		if (calls != 1)
 			throw new Exception('expected 1 automatic regeneration call, got $calls');
-		if (File.getContent(hxiPath).indexOf("hook_sub") < 0)
+		if (!File.getContent(hxiPath).contains("hook_sub"))
 			throw new Exception("expected auto-regenerated .hxi to include hook_sub");
 
 		// 5. Subsequent build hook is instant again (0 calls).
@@ -546,7 +546,7 @@ class FfiAuditSyncMain {
 		try {
 			fn();
 		} catch (e:UsageError) {
-			if (e.message.indexOf(expectedFragment) < 0)
+			if (!e.message.contains(expectedFragment))
 				throw new Exception('expected UsageError containing "$expectedFragment", got: ${e.message}');
 			return;
 		}

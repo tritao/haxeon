@@ -40,15 +40,15 @@ class HxiFlagsMain {
 			case _:
 				throw "expected a parsed 64-bit flags declaration";
 		}
-		expect(projection.indexOf("enum abstract ByteFlags(Int)") >= 0
-			&& projection.indexOf("enum abstract WordFlags(Int)") >= 0
-			&& projection.indexOf("var High = -2147483648") >= 0
-			&& projection.indexOf("enum abstract WideFlags(Int64) implements Flags") >= 0
-			&& projection.indexOf("var High = 0x8000000000000000") >= 0
-			&& projection.indexOf("var Low = 2147483648") >= 0
-			&& projection.indexOf("var Both = -9223372036854775807") >= 0
-			&& projection.indexOf("function check_wide(arg0:WideFlags):WideFlags") >= 0
-			&& projection.indexOf('@:cNative("flag_widths", "check_wide", "8>8")') >= 0
+		expect(projection.contains("enum abstract ByteFlags(Int)")
+			&& projection.contains("enum abstract WordFlags(Int)")
+			&& projection.contains("var High = -2147483648")
+			&& projection.contains("enum abstract WideFlags(Int64) implements Flags")
+			&& projection.contains("var High = 0x8000000000000000")
+			&& projection.contains("var Low = 2147483648")
+			&& projection.contains("var Both = -9223372036854775807")
+			&& projection.contains("function check_wide(arg0:WideFlags):WideFlags")
+			&& projection.contains('@:cNative("flag_widths", "check_wide", "8>8")')
 			&& nativeNames(natives) == expectedNatives,
 			"flags should project to nominal bitwise-friendly types without narrowing the ABI; natives="
 			+ nativeNames(natives));
@@ -79,7 +79,7 @@ class HxiFlagsMain {
 			HxiValidator.validate(HxiParser.parse("invalid-flags.hxi", source), [])
 		catch (caught:Dynamic)
 			error = Std.string(caught);
-		if (error.indexOf(message) < 0)
+		if (!error.contains(message))
 			throw 'Expected HXI flags error containing "$message", got "$error"';
 	}
 

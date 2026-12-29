@@ -56,8 +56,8 @@ class LiveHostPatchMain {
 		Sys.print(log);
 		expect(summarized, "the edit must publish a patch summary for the host to read");
 		expect(status == 0, 'the host must exit cleanly after applying the edit; it exited with $status');
-		expect(log.indexOf("patched live module") >= 0, "the host must patch the edit in place");
-		expect(log.indexOf("reloading") < 0, "the edit must not reload the module");
+		expect(log.contains("patched live module"), "the host must patch the edit in place");
+		expect(!log.contains("reloading"), "the edit must not reload the module");
 		for (path in FileSystem.readDirectory(root))
 			FileSystem.deleteFile(root + "/" + path);
 		FileSystem.deleteDirectory(root);

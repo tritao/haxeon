@@ -55,7 +55,7 @@ class MissingImportMain {
 				throw "The import search retained a standard-library candidate";
 			// A missing module is reported at the name, not at the start of the file.
 			if (fixture.code == "E2001"
-				&& failure.diagnostic.span.start != failure.diagnostic.span.file.text.indexOf(fixture.name))
+				&& failure.diagnostic.span.start != TextOffsets.first(failure.diagnostic.span.file.text, fixture.name))
 				throw 'Diagnostic for ${fixture.body} is not at "${fixture.name}": ${failure.diagnostic.format()}';
 			var lines = failure.formatAll().split("\n");
 			if (lines[0] != failure.diagnostic.format() || lines.slice(1).join("\n")
@@ -128,7 +128,7 @@ class MissingImportMain {
 			try compiler.compile("Main") catch (error:CompileError) failure = error;
 			var missing = fixture.missing;
 			if (missing != null) {
-				if (failure == null || failure.formatAll().indexOf('help: import $missing;') < 0)
+				if (failure == null || !failure.formatAll().contains('help: import $missing;'))
 					throw 'A type that needs an import was visible from ${fixture.module}, or the import was not suggested: ${failure == null ? null : failure.formatAll()}';
 			} else if (failure != null)
 				throw 'A visible type was not found from ${fixture.module}: ${failure.formatAll()}';
@@ -186,7 +186,7 @@ class MissingImportMain {
 		compiler.update("Main.hx", "class Main implements Face {}\n\nfunction main():Int\n\treturn 0;\n");
 		var failure:Null<CompileError> = null;
 		try compiler.compile("Main") catch (error:CompileError) failure = error;
-		if (failure == null || failure.formatAll().indexOf("help: import") >= 0)
+		if (failure == null || failure.formatAll().contains("help: import"))
 			throw 'A private interface was suggested as an import: ${failure == null ? null : failure.formatAll()}';
 		// A C type named without its interface's import, by the name its projection renames, is offered by its Haxe name, at
 		// the line that names it.

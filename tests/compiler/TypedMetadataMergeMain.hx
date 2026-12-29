@@ -148,7 +148,7 @@ class TypedMetadataMergeMain {
 			if (seen.exists(entry.name))
 				throw 'class ${entry.name} is in the program twice';
 			seen.set(entry.name, true);
-			if (entry.name.indexOf(".$keypaths$") >= 0)
+			if (entry.name.contains(".$keypaths$"))
 				lines.push('keypaths ${entry.name} fields=${[for (field in entry.fields) field.name].join(",")}');
 			if (entry.specializationOrigin != null)
 				lines.push('class ${entry.name} fields=${[for (field in entry.fields) field.name].join(",")} methods=${[for (method in entry.methods) method.name].join(",")}');

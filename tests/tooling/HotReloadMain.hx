@@ -76,9 +76,9 @@ class HotReloadMain {
 			throw "initial generation did not return 42";
 		var initialLocation = loaded.jitLocation(valueIndex);
 		if (initialLocation == null
-			|| initialLocation.indexOf("Value.value") < 0
-			|| initialLocation.indexOf("function=") < 0
-			|| initialLocation.indexOf(" opcode=") < 0)
+			|| !initialLocation.contains("Value.value")
+			|| !initialLocation.contains("function=")
+			|| !initialLocation.contains(" opcode="))
 			throw 'initial JIT target did not resolve to a function/opcode location: $initialLocation';
 		if (loaded.callInt(readIndex) != 42)
 			throw "initial internal call did not return 42";
@@ -129,9 +129,9 @@ class HotReloadMain {
 			throw "patched generation did not return 43";
 		var patchedLocation = loaded.jitLocation(valueIndex);
 		if (patchedLocation == null
-			|| patchedLocation.indexOf("Value.value") < 0
-			|| patchedLocation.indexOf("function=") < 0
-			|| patchedLocation.indexOf(" opcode=") < 0)
+			|| !patchedLocation.contains("Value.value")
+			|| !patchedLocation.contains("function=")
+			|| !patchedLocation.contains(" opcode="))
 			throw 'patched JIT target did not resolve to a function/opcode location: $patchedLocation';
 		if (loaded.stats().debugRegions != 1)
 			throw "HLD3 registry did not publish the active patch JIT region";
@@ -629,7 +629,7 @@ class HotReloadMain {
 				loaded.callInt(loaded.requireFunctionId("Main.fail"))
 			catch (error:Exception)
 				text = error.message;
-			if (text.indexOf("boom") < 0)
+			if (!text.contains("boom"))
 				throw 'the host got "$text" for an escaped $thrown';
 			loaded.dispose();
 		}
@@ -873,7 +873,7 @@ class HotReloadMain {
 		try
 			HlAssemblerStateCodec.decode(legacyBytes)
 		catch (error:Dynamic)
-			legacyRejected = Std.string(error).indexOf("Unsupported HashLink assembler state version") >= 0;
+			legacyRejected = Std.string(error).contains("Unsupported HashLink assembler state version");
 		if (!legacyRejected)
 			throw "An assembler baseline of another version was accepted";
 		var uninterruptedAssembler = assembler.copy(),
@@ -978,7 +978,7 @@ class HotReloadMain {
 			loaded.apply(new Patch(revision, changed.revision, changed.artifact.hashLink().patchBytes,
 				changed.changedFunctions)).unwrap();
 			revision = changed.revision;
-			if (loaded.callInt(mainId) != step + 'symbol-$step'.length + 1000 + step)
+			if (loaded.callInt(mainId) != step + 'symbol-$step'.byteLength() + 1000 + step)
 				throw 'step $step: a patch using appended constants returned the wrong value';
 		}
 		loaded.dispose();

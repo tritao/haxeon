@@ -71,9 +71,9 @@ class CalleeEffectsWarmEditMain {
 	];
 
 	static function far(body:String):String {
-		var end = body.indexOf("; public");
+		var cut = body.splitOnce("; public");
 		return "class Far { public static function step(a:Int):Int { "
-			+ (end < 0 ? body + " } }" : body.substr(0, end) + "; } " + body.substr(end + 2) + " }");
+			+ (cut == null ? body + " } }" : cut.before + "; } public" + cut.after + " }");
 	}
 
 	static function main():Void {

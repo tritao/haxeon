@@ -10,7 +10,7 @@ class GenericOwnerRecursionMain {
 			+ 'function main():Int { var box=new Box(new Value(42)); return box.value.n; }';
 		var failure:Null<String> = null;
 		try Frontend.compile(source) catch (error:Dynamic) failure = Std.string(error);
-		if (failure == null || failure.indexOf("E1028") < 0 || failure.indexOf("Box") < 0)
+		if (failure == null || !failure.contains("E1028") || !failure.contains("Box"))
 			throw 'expected a generic-owner specialization limit for Box, got $failure';
 		var broad = 'interface RecursiveOwner {} '
 			+ 'class Pair<A:RecursiveOwner,B:RecursiveOwner> implements RecursiveOwner { public final a:A; public final b:B; '
@@ -21,7 +21,7 @@ class GenericOwnerRecursionMain {
 			+ 'function main():Int { var box=new Box(new Value(42)); return box.value.n; }';
 		failure = null;
 		try Frontend.compile(broad) catch (error:Dynamic) failure = Std.string(error);
-		if (failure == null || failure.indexOf("E1028") < 0 || failure.indexOf("Box") < 0)
+		if (failure == null || !failure.contains("E1028") || !failure.contains("Box"))
 			throw 'expected a breadth limit for Box, got $failure';
 		var finite = 'interface RecursiveOwner {} class Box<T:RecursiveOwner> implements RecursiveOwner { '
 			+ 'public final value:T; public function new(value:T) this.value=value; '

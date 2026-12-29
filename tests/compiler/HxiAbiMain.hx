@@ -25,9 +25,9 @@ class HxiAbiMain {
 			case _:
 				throw "nullable UTF-8 ABI did not retain its contract";
 		}
-		expect(HxiProjection.source(linuxModel("x86_64-linux-gnu")).indexOf(":Int64") >= 0,
+		expect(HxiProjection.source(linuxModel("x86_64-linux-gnu")).contains(":Int64"),
 			"LP64 c_long should project as Int64");
-		expect(HxiProjection.source(linuxModel("x86_64-pc-windows-msvc")).indexOf(":Int64") < 0,
+		expect(!HxiProjection.source(linuxModel("x86_64-pc-windows-msvc")).contains(":Int64"),
 			"LLP64 c_long should remain a 32-bit Int");
 		var enumModel = HxiParser.parse("enum.hxi",
 			'interface sample @target("x86_64-linux-gnu") @library("sample") { enum result : i32 { OK = 0; ERROR = -1; } extern fn check(value: result) -> result; }'),
@@ -101,11 +101,11 @@ class HxiAbiMain {
 			|| windowCreate.checked.returnType != "OwnedWindowHandle")
 			throw "checked nk_window_create should return the planned owned handle value";
 		var handleSource = HxiProjection.source(handleModel);
-		expect(handleSource.indexOf("abstract resource(Int) {") >= 0
-			&& handleSource.indexOf("function new(value:Int = 0)") >= 0
-			&& handleSource.indexOf("function isValid():Bool return cast(this, Int) != 0") >= 0
-			&& handleSource.indexOf("function get_rawValue():Int return cast this") >= 0
-			&& handleSource.indexOf("\tid:") < 0,
+		expect(handleSource.contains("abstract resource(Int) {")
+			&& handleSource.contains("function new(value:Int = 0)")
+			&& handleSource.contains("function isValid():Bool return cast(this, Int) != 0")
+			&& handleSource.contains("function get_rawValue():Int return cast this")
+			&& !handleSource.contains("\tid:"),
 			"handles should project as opaque value abstracts");
 		switch linux.functions()[0] {
 			case {
@@ -142,24 +142,24 @@ class HxiAbiMain {
 				throw "nullable opaque pointer results should preserve their pointee identity";
 		}
 		var opaqueSource = HxiProjection.source(opaqueModel);
-		expect(opaqueSource.indexOf('abstract Context(runtime.NativeHandle<"native_pointer">) {') >= 0
-			&& opaqueSource.indexOf("extern function use_context(arg0:Context):Void") >= 0
-			&& opaqueSource.indexOf("extern function maybe_context(arg0:Null<Context>):Void") >= 0
-			&& opaqueSource.indexOf("extern function use_window(arg0:Window):Void") >= 0
-			&& opaqueSource.indexOf("extern function create_context():Context") >= 0
-			&& opaqueSource.indexOf("extern function maybe_return_context():Null<Context>") >= 0
-			&& opaqueSource.indexOf("abstract OwnedContext(runtime.NativeHandle<\"native_pointer\">)") >= 0
-			&& opaqueSource.indexOf("function borrow():Context") >= 0
-			&& opaqueSource.indexOf("extern function create_owned_context():OwnedContext") >= 0
-			&& opaqueSource.indexOf("extern function maybe_create_owned_context():Null<OwnedContext>") >= 0,
+		expect(opaqueSource.contains('abstract Context(runtime.NativeHandle<"native_pointer">) {')
+			&& opaqueSource.contains("extern function use_context(arg0:Context):Void")
+			&& opaqueSource.contains("extern function maybe_context(arg0:Null<Context>):Void")
+			&& opaqueSource.contains("extern function use_window(arg0:Window):Void")
+			&& opaqueSource.contains("extern function create_context():Context")
+			&& opaqueSource.contains("extern function maybe_return_context():Null<Context>")
+			&& opaqueSource.contains("abstract OwnedContext(runtime.NativeHandle<\"native_pointer\">)")
+			&& opaqueSource.contains("function borrow():Context")
+			&& opaqueSource.contains("extern function create_owned_context():OwnedContext")
+			&& opaqueSource.contains("extern function maybe_create_owned_context():Null<OwnedContext>"),
 			"opaque pointer types should project as distinct nominal Haxe handles");
-		var borrowedOpaqueStart = opaqueSource.indexOf('abstract Context(runtime.NativeHandle<"native_pointer">) {'),
-			ownedOpaqueStart = opaqueSource.indexOf('abstract OwnedContext(runtime.NativeHandle<"native_pointer">) {');
-		expect(borrowedOpaqueStart >= 0
-			&& ownedOpaqueStart > borrowedOpaqueStart
-			&& opaqueSource.substr(borrowedOpaqueStart,
-			ownedOpaqueStart - borrowedOpaqueStart).indexOf("function close()") < 0
-			&& opaqueSource.substr(ownedOpaqueStart).indexOf("function close():Bool") >= 0,
+		var borrowedOpaque =
+			Needed.present(opaqueSource.splitOnce('abstract Context(runtime.NativeHandle<"native_pointer">) {'),
+			"the borrowed opaque handle"),
+			ownedOpaque = Needed.present(borrowedOpaque.after
+				.splitOnce('abstract OwnedContext(runtime.NativeHandle<"native_pointer">) {'),
+				"the owned opaque handle");
+		expect(!ownedOpaque.before.contains("function close()") && ownedOpaque.after.contains("function close():Bool"),
 			"only owned opaque results should expose close()");
 		var opaqueNative = HxiProjection.cNatives(opaqueModel)[0];
 		expect(opaqueNative.signature == "11>0", "opaque handle identity must not change the C pointer ABI signature");
@@ -185,10 +185,10 @@ class HxiAbiMain {
 			'{"interface":"sample","typeNames":{"Context":"ContextHandle"}}');
 		HxiProjection.validateProfile("opaque.hxmap", opaqueModel, null, null, opaqueProfile);
 		var mappedOpaqueSource = HxiProjection.source(opaqueModel, null, null, null, opaqueProfile);
-		expect(mappedOpaqueSource.indexOf('abstract ContextHandle(runtime.NativeHandle<"native_pointer">)') >= 0
-			&& mappedOpaqueSource.indexOf("abstract OwnedContextHandle(runtime.NativeHandle<\"native_pointer\">)") >= 0
-			&& mappedOpaqueSource.indexOf("extern function use_context(arg0:ContextHandle):Void") >= 0
-			&& mappedOpaqueSource.indexOf("extern function create_owned_context():OwnedContextHandle") >= 0,
+		expect(mappedOpaqueSource.contains('abstract ContextHandle(runtime.NativeHandle<"native_pointer">)')
+			&& mappedOpaqueSource.contains("abstract OwnedContextHandle(runtime.NativeHandle<\"native_pointer\">)")
+			&& mappedOpaqueSource.contains("extern function use_context(arg0:ContextHandle):Void")
+			&& mappedOpaqueSource.contains("extern function create_owned_context():OwnedContextHandle"),
 			"opaque handle types should respect Haxe projection naming rules");
 		var ownerCollisionModel = HxiParser.parse("owner-collision.hxi",
 			'interface owner_collision @target("x86_64-linux-gnu") @library("owner_collision") { opaque Context; opaque OwnedContext; }'),
@@ -273,9 +273,9 @@ class HxiAbiMain {
 				'${entry.target}: by-value struct result lost its layout');
 			expect(natives[5].signature == "5>{8;4;1,2,2,2,5}",
 				'${entry.target}: gapped by-value result lost its padding');
-			expect(source.indexOf('extern function read(arg0:point):Int;') >= 0
-				&& source.indexOf('function write():point') >= 0
-				&& source.indexOf('function update(value:point):point') >= 0,
+			expect(source.contains('extern function read(arg0:point):Int;')
+				&& source.contains('function write():point')
+				&& source.contains('function update(value:point):point'),
 				'${entry.target}: generated const, @out, and @inout Haxe signatures changed');
 		}
 	}

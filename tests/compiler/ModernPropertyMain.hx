@@ -352,9 +352,9 @@ class ModernPropertyMain {
 		var formatted = Formatter.format(messy, config);
 		if (formatted == null)
 			throw new Exception("Formatter.format returned null for messy modern property syntax");
-		if (formatted.indexOf("public private(set) var count:Int = 0;") < 0)
+		if (!formatted.contains("public private(set) var count:Int = 0;"))
 			throw new Exception('Formatter did not normalize private(set):\n$formatted');
-		if (formatted.indexOf("get return count;") < 0 || formatted.indexOf("set(v) {") < 0)
+		if (!formatted.contains("get return count;") || !formatted.contains("set(v) {"))
 			throw new Exception('Formatter did not normalize get/set block:\n$formatted');
 		if (Formatter.format(formatted, config) != formatted)
 			throw new Exception('Formatter was not idempotent on normalized messy input:\n$formatted');
@@ -364,7 +364,7 @@ class ModernPropertyMain {
 		try {
 			Frontend.compile(source);
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(substring) < 0)
+			if (!error.diagnostic.message.contains(substring))
 				throw new Exception('$label: expected message containing "$substring", got ${error.diagnostic.format()}');
 			return;
 		}

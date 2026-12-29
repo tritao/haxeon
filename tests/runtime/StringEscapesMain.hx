@@ -157,7 +157,7 @@ class StringEscapesMain {
 				checker.update("Main.hx", 'function main():Int { var s = $literal; return s.length; }');
 				checker.compile("Main");
 			} catch (error:Dynamic) {
-				rejected = Std.string(error).indexOf("Invalid escape sequence") >= 0;
+				rejected = Std.string(error).contains("Invalid escape sequence");
 			}
 			if (!rejected)
 				throw 'The malformed escape in $literal was not rejected';

@@ -26,7 +26,7 @@ class JitSwitchTableEdgeMain {
 				case Close:
 					depth--;
 					if (depth == 0)
-						return seen * 10 + label.length;
+						return seen * 10 + label.byteLength();
 				case Name:
 					label = names[seen++];
 				case Dot, Comma, Colon:

@@ -406,10 +406,10 @@ class EmbedHxonMain {
 			throw new haxe.Exception('Expected compile error for "$label", but compilation succeeded');
 		} catch (err:CompileError) {
 			var msg = err.diagnostic.message;
-			expect(msg.indexOf(expectedMessage) >= 0,
+			expect(msg.contains(expectedMessage),
 				'Diagnostic for "$label" expected "$expectedMessage", got "$msg"');
 			if (expectedFile != null)
-				expect(err.diagnostic.span.file.path.indexOf(expectedFile) >= 0,
+				expect(err.diagnostic.span.file.path.contains(expectedFile),
 					'Diagnostic for "$label" expected file "$expectedFile", got "${err.diagnostic.span.file.path}"');
 			if (expectedLine != null) {
 				var loc = err.diagnostic.span.file.lineColumnAt(err.diagnostic.span.start);
@@ -420,17 +420,17 @@ class EmbedHxonMain {
 	}
 
 	static function containsAscii(haystack:Bytes, needle:String):Bool {
-		var n = needle.length;
+		var wanted = Bytes.ofString(needle), n = wanted.length;
 		if (n == 0 || haystack.length < n)
 			return false;
-		var first = needle.charCodeAt(0);
+		var first = wanted.get(0);
 		var limit = haystack.length - n;
 		for (i in 0...limit + 1) {
 			if (haystack.get(i) != first)
 				continue;
 			var match = true;
 			for (j in 1...n)
-				if (haystack.get(i + j) != needle.charCodeAt(j)) {
+				if (haystack.get(i + j) != wanted.get(j)) {
 					match = false;
 					break;
 				}

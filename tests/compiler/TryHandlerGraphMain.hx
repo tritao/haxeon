@@ -25,7 +25,7 @@ class TryHandlerGraphMain {
 		try {
 			IrVerifier.verify(program);
 		} catch (error:InternalError) {
-			if (error.message.indexOf(expected) < 0)
+			if (!error.message.contains(expected))
 				throw '${fn.name} was rejected for another reason: ${error.message}';
 			return;
 		}

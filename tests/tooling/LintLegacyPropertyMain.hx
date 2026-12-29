@@ -61,13 +61,13 @@ class LintLegacyPropertyMain {
 		var findings = LegacyPropertyLint.find(FormatTokenTools.code(path, source));
 		if (findings.length != 4)
 			throw new Exception('expected 4 legacy property findings, got ${findings.length}');
-		if (findings[0].name != "x" || findings[0].suggestion.indexOf("private(set)") < 0)
+		if (findings[0].name != "x" || !findings[0].suggestion.contains("private(set)"))
 			throw new Exception('unexpected finding[0]: ${findings[0]}');
-		if (findings[1].name != "y" || findings[1].suggestion.indexOf("{ get ... }") < 0)
+		if (findings[1].name != "y" || !findings[1].suggestion.contains("{ get ... }"))
 			throw new Exception('unexpected finding[1]: ${findings[1]}');
-		if (findings[2].name != "z" || findings[2].suggestion.indexOf("{ get ...; set(v) ... }") < 0)
+		if (findings[2].name != "z" || !findings[2].suggestion.contains("{ get ...; set(v) ... }"))
 			throw new Exception('unexpected finding[2]: ${findings[2]}');
-		if (findings[3].name != "w" || findings[3].suggestion.indexOf("{ get; set(v) ... }") < 0)
+		if (findings[3].name != "w" || !findings[3].suggestion.contains("{ get; set(v) ... }"))
 			throw new Exception('unexpected finding[3]: ${findings[3]}');
 
 		// Respects @lint:off legacy-property.
@@ -140,7 +140,7 @@ class LintLegacyPropertyMain {
 			'set(v) {',
 			'_value = v;'
 		])
-			if (fixed.indexOf(expected) < 0)
+			if (!fixed.contains(expected))
 				throw new Exception('expected "$expected" in fixed output:\n$fixed');
 
 		for (removed in [
@@ -156,7 +156,7 @@ class LintLegacyPropertyMain {
 			'(get, never)',
 			'(get, set)'
 		])
-			if (fixed.indexOf(removed) >= 0)
+			if (fixed.contains(removed))
 				throw new Exception('expected "$removed" to be removed in fixed output:\n$fixed');
 
 		// Fixed code must compile cleanly as valid Haxeon.
@@ -208,7 +208,7 @@ class LintLegacyPropertyMain {
 			throw new Exception("legacy-property --fix returned non-zero on tricky file");
 
 		var afterText = File.getContent(path);
-		if (afterText.indexOf("public private(set) var ok:Int = 7;") < 0)
+		if (!afterText.contains("public private(set) var ok:Int = 7;"))
 			throw new Exception('expected safe property "ok" to be fixed:\n$afterText');
 		for (kept in [
 			'public var len(default, null):Int;',
@@ -221,7 +221,7 @@ class LintLegacyPropertyMain {
 			'@:noCompletion function get_withMeta():Int return 4;',
 			'public function get_pubGetter():Int return 5;'
 		])
-			if (afterText.indexOf(kept) < 0)
+			if (!afterText.contains(kept))
 				throw new Exception('expected non-trivial declaration "$kept" to be preserved:\n$afterText');
 
 		var remaining = LegacyPropertyLint.find(FormatTokenTools.code(path, afterText));

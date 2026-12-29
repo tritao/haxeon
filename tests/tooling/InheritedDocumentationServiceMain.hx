@@ -23,7 +23,8 @@ class InheritedDocumentationServiceMain {
 	}
 
 	static function markdown(service:LanguageService, source:String, call:String):String {
-		var documentation = service.hoverDocumentation("Main.hx", source.indexOf(call) + call.indexOf(".") + 2);
+		var documentation = service.hoverDocumentation("Main.hx",
+			TextOffsets.first(source, call) + TextOffsets.first(call, ".") + 2);
 		return documentation == null ? "(none)" : StringTools.trim(documentation.markdown);
 	}
 

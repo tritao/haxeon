@@ -261,7 +261,7 @@ class ParallelSafetyMain {
 			session.compile("App");
 		} catch (error:CompileError) {
 			for (diag in error.diagnostics)
-				if (diag.message.indexOf(expectedSnippet) >= 0)
+				if (diag.message.contains(expectedSnippet))
 					return;
 			throw 'Case "$label" failed with unexpected diagnostics: ${[for (d in error.diagnostics) d.message].join("; ")}';
 		}

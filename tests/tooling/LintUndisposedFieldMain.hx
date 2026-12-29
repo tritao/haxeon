@@ -267,7 +267,7 @@ class LintUndisposedFieldMain {
 			run(["--fix", "--only", "undisposed-field"])
 		catch (error:Exception)
 			message = error.message;
-		expectEqual("whether --fix is refused", Std.string(message.indexOf("has no fix") >= 0), "true");
+		expectEqual("whether --fix is refused", Std.string(message.contains("has no fix")), "true");
 		var manifest = Path.join([base, "forgotten/haxeon.toml"]), text = File.getContent(manifest);
 		File.saveContent(manifest, text + '\n[lint]\nenable = ["undisposed-field"]\n');
 		expectEqual("the rule enabled in a manifest", run([]), "undisposed-field");

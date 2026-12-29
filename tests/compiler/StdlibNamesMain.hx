@@ -133,7 +133,7 @@ class StdlibNamesMain {
 
 	/** The text of the class `path` alone, from its declaration to the next declaration of its module. */
 	static function classSource(path:String):String {
-		var source = typeSource(path), name = path.substr(path.lastIndexOf(".") + 1);
+		var source = typeSource(path), name = path.splitOnceLast(".")?.after ?? path;
 		if (source == null) {
 			fail('The standard library does not declare $path');
 			return "";
@@ -147,10 +147,13 @@ class StdlibNamesMain {
 
 	/** The type parameters, parameters and result the function `name` is declared with, as written; null where it is not. */
 	static function signature(name:String):Null<String> {
-		var dot = name.lastIndexOf("."), source = typeSource(name.substr(0, dot));
+		var split = name.splitOnceLast(".");
+		if (split == null)
+			return null;
+		var source = typeSource(split.before);
 		if (source == null)
 			return null;
-		var declaration = new EReg('function ${name.substr(dot + 1)}(<[^>(]*>|)\\(([^)]*)\\)\\s*:\\s*([^;{\n]+)', "");
+		var declaration = new EReg('function ${split.after}(<[^>(]*>|)\\(([^)]*)\\)\\s*:\\s*([^;{\n]+)', "");
 		return declaration.match(source)
 			? '${declaration.matched(1)}(${declaration.matched(2)}):${StringTools.trim(declaration.matched(3))}' : null;
 	}
@@ -159,17 +162,17 @@ class StdlibNamesMain {
 		if (StringTools.endsWith(name, "."))
 			return [
 				for (root in ROOTS)
-					if (FileSystem.isDirectory('$root/${name.substr(0, name.length - 1).split(".").join("/")}')) root
+					if (FileSystem.isDirectory('$root/${name.removeSuffix(".").split(".").join("/")}')) root
 			].length > 0;
 		if (typeSource(name) != null)
 			return true;
-		var dot = name.lastIndexOf(".");
-		if (dot < 0)
+		var split = name.splitOnceLast(".");
+		if (split == null)
 			return false;
-		var owner = typeSource(name.substr(0, dot));
+		var owner = typeSource(split.before);
 		if (owner == null)
 			return false;
-		return new EReg('\\b(function|var|final)\\s+${name.substr(dot + 1)}\\b', "").match(owner);
+		return new EReg('\\b(function|var|final)\\s+${split.after}\\b', "").match(owner);
 	}
 
 	/** The source of the module declaring the type `path`: its own module, or one of its package's modules. */

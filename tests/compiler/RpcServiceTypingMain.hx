@@ -29,7 +29,7 @@ class RpcServiceTypingMain {
 		try {
 			LintCommand.run(arguments);
 			var pinned = File.getContent(path);
-			if (pinned.indexOf("@:id(1) function zebra") < 0 || pinned.indexOf("@:id(2) function alpha") < 0)
+			if (!pinned.contains("@:id(1) function zebra") || !pinned.contains("@:id(2) function alpha"))
 				throw "RPC method IDs must follow declaration order";
 			LintCommand.run(arguments);
 			if (File.getContent(path) != pinned)
@@ -67,7 +67,7 @@ class RpcServiceTypingMain {
 		try {
 			compiler.compile("Main");
 		} catch (error:CompileError) {
-			if (error.diagnostic.code != "E1024" || error.diagnostic.message.indexOf(message) < 0)
+			if (error.diagnostic.code != "E1024" || !error.diagnostic.message.contains(message))
 				throw error;
 			return;
 		}

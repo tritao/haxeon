@@ -106,8 +106,8 @@ class EnumTagRewriteMain {
 			IrEnumTagStorage.verifyFunction(malformed.functions[0], name -> false)
 		catch (error:Dynamic)
 			message = Std.string(error);
-		if (message.indexOf('requires a payload-free enum "Missing"')
-			< 0) throw "Allocation-free verification skipped an invalid phi edge type";
+		if (!message.contains('requires a payload-free enum "Missing"'))
+			throw "Allocation-free verification skipped an invalid phi edge type";
 		Sys.println("PASS: 1,000/4,000 unrelated functions retain their IR; escapes are stable; descriptor and phi checks remain complete");
 	}
 }

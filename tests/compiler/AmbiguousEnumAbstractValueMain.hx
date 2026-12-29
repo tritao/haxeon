@@ -27,7 +27,7 @@ class AmbiguousEnumAbstractValueMain {
 			],
 			["Main.hx", "class Main { static function main():Int return r.User.pick(); }"]
 		]);
-		expect(foreign != null && foreign.indexOf('Unknown variable "Red"') >= 0,
+		expect(foreign != null && foreign.contains('Unknown variable "Red"'),
 			'a value of an abstract that is not imported must not be in scope, got: $foreign');
 
 		// Imported, the abstracts' values are in scope, the last import's first.
@@ -50,10 +50,10 @@ class AmbiguousEnumAbstractValueMain {
 			],
 			["Main.hx", "class Main { static function main():Int return r.User.pick(); }"]
 		]);
-		expect(local != null && local.indexOf('Ambiguous enum abstract value "Red"') >= 0
-			&& local.indexOf('"r.Left"') >= 0
-			&& local.indexOf('"r.Right"') >= 0, 'two abstracts of the module must be ambiguous and named, got: $local');
-		expect(local != null && local.indexOf('"r.Left.Red"') >= 0,
+		expect(local != null && local.contains('Ambiguous enum abstract value "Red"')
+			&& local.contains('"r.Left"')
+			&& local.contains('"r.Right"'), 'two abstracts of the module must be ambiguous and named, got: $local');
+		expect(local != null && local.contains('"r.Left.Red"'),
 			'the error must show how to qualify the value, got: $local');
 
 		// An abstract of the using package is not in scope without an import either; qualified values always are.
@@ -65,7 +65,7 @@ class AmbiguousEnumAbstractValueMain {
 			],
 			["Main.hx", "class Main { static function main():Int return p.User.pick(); }"]
 		]);
-		expect(samePackage != null && samePackage.indexOf('Unknown variable "Red"') >= 0,
+		expect(samePackage != null && samePackage.contains('Unknown variable "Red"'),
 			'a same-package abstract must not put its values in scope, got: $samePackage');
 		expect(failure([
 			first,

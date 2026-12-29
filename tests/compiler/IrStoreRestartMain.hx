@@ -124,7 +124,7 @@ class IrStoreRestartMain {
 			'the plain restarted build reused ${plainRebuilt.metrics.reuse}, expected "ir"');
 		expect(plainRebuilt.metrics.stageRewrites == 0, "the plain restarted build makes no stage rewrites");
 		var plainDecoded = plainRebuilt.metrics.storedBodiesDecoded;
-		expect(plainDecoded != null && plainDecoded.indexOf("backend=") < 0,
+		expect(plainDecoded != null && !plainDecoded.contains("backend="),
 			'the plain restarted backend decoded stored bodies: $plainDecoded');
 		var plainChecked = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, [plainWhole], true));
 		plainChecked.livePatching = false;
@@ -153,7 +153,7 @@ class IrStoreRestartMain {
 			expect(run(built) == result, '$what runs');
 			expect(built.metrics.reuse == "ir", '$what reused ${built.metrics.reuse}, expected "ir"');
 			var decoded = built.metrics.storedBodiesDecoded;
-			expect(decoded != null && decoded.indexOf("backend=") < 0,
+			expect(decoded != null && !decoded.contains("backend="),
 				'$what backend decoded stored bodies: $decoded');
 			return restarted;
 		}

@@ -55,7 +55,7 @@ class ScopedEscapeCheckerMain {
 		try Frontend.compile(contract
 			+ 'function main():Void { var make = function():Resource { scoped var item = new Resource(); return item; }; }')
 		catch (error:CompileError) {
-			if (error.diagnostic.code != 'E1002' || error.diagnostic.message.indexOf('Scoped binding') < 0) throw error;
+			if (error.diagnostic.code != 'E1002' || !error.diagnostic.message.contains('Scoped binding')) throw error;
 			rejected = true;
 		}
 		if (!rejected) throw 'Compiler accepted a scoped escape inside a lambda';

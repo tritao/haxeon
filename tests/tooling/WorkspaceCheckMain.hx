@@ -124,7 +124,7 @@ class WorkspaceCheckMain {
 				"--workspace", "--tag", "--exclude-tag", "--only", "--jobs", "--compilers", "--fail-fast", "-W",
 				"--warnings-as-errors", "--frozen-ffi", "-v, --verbosity", "--color", "--diagnostic-format"
 			])
-				if (help.indexOf(option) < 0)
+				if (!help.contains(option))
 					throw 'haxeon help $topic does not name $option:\n$help';
 		}
 
@@ -139,7 +139,7 @@ class WorkspaceCheckMain {
 			output = process.stdout.readAll().toString() + process.stderr.readAll().toString(),
 			exited = process.exitCode();
 		process.close();
-		var missing = [for (fragment in fragments) if (output.indexOf(fragment) < 0) '"$fragment"'];
+		var missing = [for (fragment in fragments) if (!output.contains(fragment)) '"$fragment"'];
 		if (exited != status || missing.length > 0)
 			throw 'haxeon workspace check ${arguments.join(" ")}: expected status $status and ${missing.join(", ")}, got $exited and:\n$output';
 		return output;
@@ -147,7 +147,7 @@ class WorkspaceCheckMain {
 
 	static function absent(output:String, fragments:Array<String>):Void
 		for (fragment in fragments)
-			if (output.indexOf(fragment) >= 0)
+			if (output.contains(fragment))
 				throw 'Expected no "$fragment" in:\n$output';
 
 	function workspace(names:Array<String>):Void

@@ -34,7 +34,7 @@ class SemanticProgramMain {
 			Typer.type(declarationsOnly, {selected: selected});
 			throw "Typer accepted declarations without signatures";
 		} catch (error:InternalError) {
-			expect(error.message.indexOf("signature-typed is required") >= 0,
+			expect(error.message.contains("signature-typed is required"),
 				"premature body typing produced the wrong lifecycle error");
 		}
 		var shapes = SemanticProgram.analyzeThrough(parsed, ShapeConnected);
@@ -45,7 +45,7 @@ class SemanticProgramMain {
 			machine.advanceAll(BodyTyped);
 			throw "declaration lifecycle allowed a skipped stage";
 		} catch (error:InternalError) {
-			expect(error.message.indexOf("cannot advance") >= 0, "skipped lifecycle stage produced the wrong error");
+			expect(error.message.contains("cannot advance"), "skipped lifecycle stage produced the wrong error");
 		}
 
 		Sys.println("PASS: validated semantic program feeds Typer");

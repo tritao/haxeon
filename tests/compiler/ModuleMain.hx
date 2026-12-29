@@ -131,7 +131,7 @@ class ModuleMain {
 		var failedDiagnosticCount = 0;
 		for (state in compiler.modules)
 			failedDiagnosticCount += state.diagnostics.length;
-		if (moduleOf(compiler, "Math").source.text.indexOf(":Bool") < 0 || failedDiagnosticCount == 0)
+		if (!moduleOf(compiler, "Math").source.text.contains(":Bool") || failedDiagnosticCount == 0)
 			throw "Failed compilation did not retain the current document and diagnostic";
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Int { return a + b; }");
 		var restored = compiler.compile("Main");
@@ -329,7 +329,7 @@ class ModuleMain {
 			publicationCompiler.compile("Main");
 			throw "Compiler accepted a second build while publication was pending";
 		} catch (error:InternalError) {
-			if (error.message.indexOf("is still pending") < 0)
+			if (!error.message.contains("is still pending"))
 				throw error;
 		}
 		publicationCompiler.acknowledgePublication(publicationInitial.revision);
@@ -382,7 +382,7 @@ class ModuleMain {
 			publicationCompiler.exportIdentityState();
 			throw "Compiler persisted an unacknowledged candidate";
 		} catch (error:InternalError) {
-			if (error.message.indexOf("Cannot persist pending publication") < 0)
+			if (!error.message.contains("Cannot persist pending publication"))
 				throw error;
 		}
 		publicationCompiler.rejectPublication(rejectedPublication.revision);

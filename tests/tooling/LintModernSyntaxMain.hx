@@ -87,7 +87,7 @@ class LintModernSyntaxMain {
 			'var anon = function(escaping step:Int->Void) { step(1); };',
 			'public function run<T>(escaping f:T->Void):Void {}'
 		])
-			if (fixed.indexOf(expected) < 0)
+			if (!fixed.contains(expected))
 				throw new Exception('expected "$expected" in escaping-metadata fixed output:\n$fixed');
 
 		// Idempotency.
@@ -158,7 +158,7 @@ class LintModernSyntaxMain {
 			'var e = LayoutStyle { width = width + 1, height = height.abs() };',
 			'\twidth = width;'
 		])
-			if (fixed.indexOf(expected) < 0)
+			if (!fixed.contains(expected))
 				throw new Exception('expected "$expected" in object-init-shorthand fixed output:\n$fixed');
 
 		// Idempotency.
@@ -244,7 +244,7 @@ class LintModernSyntaxMain {
 			'this.computed = x + 1;',
 			'public function new(public final left:Int, public final right:Int) {}'
 		])
-			if (fixed.indexOf(expected) < 0)
+			if (!fixed.contains(expected))
 				throw new Exception('expected "$expected" in constructor-params fixed output:\n$fixed');
 
 		for (removed in [
@@ -261,7 +261,7 @@ class LintModernSyntaxMain {
 			'this.left = left;',
 			'this.right = right;'
 		])
-			if (fixed.indexOf(removed) >= 0)
+			if (fixed.contains(removed))
 				throw new Exception('expected "$removed" to be removed in constructor-params fixed output:\n$fixed');
 
 		// Idempotency.

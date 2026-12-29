@@ -148,8 +148,8 @@ class ScopedSpansMain {
 		var errors =
 			errorsOf("function both(@:scoped first:Span<Int32>, @:scoped second:Span<Int32>, holder:Holder):Void {"
 			+ " holder.kept = first; Holder.shared = second; }");
-		if (errors.length != 2 || errors[0].message.indexOf('"first" is stored') < 0
-			|| errors[1].message.indexOf('"second" is stored') < 0)
+		if (errors.length != 2 || !errors[0].message.contains('"first" is stored')
+			|| !errors[1].message.contains('"second" is stored'))
 			throw 'expected an error for each parameter, got ${[for (error in errors) error.message]}';
 
 		// Only a span can be borrowed for the call.
@@ -219,7 +219,7 @@ class ScopedSpansMain {
 		try
 			compiler.compile("Main")
 		catch (error:CompileError) {
-			if (error.diagnostic.code != code || fragment != null && error.diagnostic.message.indexOf(fragment) < 0)
+			if (error.diagnostic.code != code || fragment != null && !error.diagnostic.message.contains(fragment))
 				throw 'expected $code${fragment == null ? "" : ' "$fragment"'} for $declarations, got ${error.diagnostic.format()}';
 			return;
 		}

@@ -92,7 +92,8 @@ class WorkspaceSharedGeneratorsMain {
 
 		// The linter makes the module where the builds do; the language server reads it there.
 		expect(found().length == 0, "planning makes no module");
-		var sourceRoot = shared.substr(0, shared.length - "/genlib/gen/".length - MODULE.length),
+		var sourceRoot = TextOffsets.slice(shared, 0,
+			shared.byteLength() - "/genlib/gen/".byteLength() - MODULE.byteLength()),
 			member = new LintMember("alpha", alpha,
 				new TargetLayout(BuildEnvironment.ofProject(alpha, BuildProfile.Debug, Target.detectHost())), _ -> []);
 		expect(member.generatedRoots.join(" ") == sourceRoot,
@@ -164,7 +165,7 @@ class WorkspaceSharedGeneratorsMain {
 			expect(found().length == 0,
 				"a build with --build-dir writes no module to the workspace: " + found().join(", "));
 			var isolated = found(elsewhere);
-			expect(isolated.length == 1 && isolated[0].indexOf("/generators/genlib-") >= 0,
+			expect(isolated.length == 1 && isolated[0].contains("/generators/genlib-"),
 				"a build with --build-dir makes the module there: " + isolated.join(", "));
 		} catch (error:haxe.Exception) {
 			FileTree.removeAll(elsewhere).unwrap();
@@ -250,8 +251,9 @@ class WorkspaceSharedGeneratorsMain {
 
 	/** The default of the schema the module at `path` was made from. */
 	static function defaultIn(path:String):Int {
-		var text = File.getContent(path), at = text.indexOf("default = ");
-		return at < 0 ? -1 : Std.parseInt(text.substr(at + "default = ".length, 1)) ?? -1;
+		var text = File.getContent(path), declared = text.splitOnce("default = ");
+		return declared == null || declared.after.isEmpty() ? -1
+			: Std.parseInt(TextOffsets.slice(declared.after, 0, 1)) ?? -1;
 	}
 
 	function onlyModule(path:String):Void

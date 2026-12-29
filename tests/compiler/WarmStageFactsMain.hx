@@ -218,7 +218,8 @@ class WarmStageFactsMain {
 			}
 			if (source.computed.indexOf("1:count") < 0)
 				throw '$label: a fact that reads more than objects was not worked out again';
-			var worked = [for (entry in source.computed) if (StringTools.startsWith(entry, "0:")) entry.substr(2)];
+			var worked =
+				[for (entry in source.computed) if (StringTools.startsWith(entry, "0:")) entry.removePrefix("0:")];
 			// Checking reuse works every fact out; so does a run that held none, as its memos read them here all the same.
 			var expectedWorked = check || again == null ? keys : again;
 			if (!sameNames(worked, expectedWorked))
@@ -260,7 +261,7 @@ class WarmStageFactsMain {
 		try {
 			facts.markReaders(database, space, visits);
 		} catch (error:Dynamic) {
-			caught = Std.string(error).indexOf("read none of the objects that changed") >= 0;
+			caught = Std.string(error).contains("read none of the objects that changed");
 		}
 		if (!caught)
 			throw "a fact that read more than the objects it looked up was held without a report, checking reuse";

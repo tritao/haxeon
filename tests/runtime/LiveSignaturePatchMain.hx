@@ -99,12 +99,12 @@ class LiveSignaturePatchMain {
 			throw 'Adding an enum must reload';
 		var retired =
 			[for (name in (reloaded.artifact.hashLink().functionIndices:Map<String, Int>).keys())
-			if (name.indexOf("~retired") >= 0) name];
+			if (name.contains("~retired")) name];
 		if (retired.length > 0)
 			throw 'A reload kept the retired functions ${retired.join(", ")}';
 		var again = compiler.compile("Main");
 		var kept = [for (name in (again.artifact.hashLink().functionIndices:Map<String, Int>).keys())
-			if (name.indexOf("~retired") >= 0) name];
+			if (name.contains("~retired")) name];
 		if (kept.length > 0)
 			throw 'The build after a reload still names the retired functions ${kept.join(", ")}';
 

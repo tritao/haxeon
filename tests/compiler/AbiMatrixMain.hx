@@ -405,7 +405,7 @@ class AbiMatrixMain {
 			AbiChangeSchema.decode(99, {code: "object_added", entityKind: "object", entityId: "Editor"});
 			throw "ABI reason schema accepted an unknown version";
 		} catch (error:InternalError) {
-			if (error.message.indexOf("Unsupported ABI change schema") < 0)
+			if (!error.message.contains("Unsupported ABI change schema"))
 				throw error;
 		}
 		try {
@@ -416,7 +416,7 @@ class AbiMatrixMain {
 			});
 			throw "ABI reason schema accepted an unknown code";
 		} catch (error:InternalError) {
-			if (error.message.indexOf("Unknown ABI change code") < 0)
+			if (!error.message.contains("Unknown ABI change code"))
 				throw error;
 		}
 	}
@@ -508,7 +508,7 @@ class AbiMatrixMain {
 			var parts:Array<String> = [];
 			for (step in result.steps)
 				for (from => to in step.lambdas)
-					parts.push(from.substr(group.length) + ">" + to.substr(group.length));
+					parts.push(from.removePrefix(group) + ">" + to.removePrefix(group));
 			parts.sort(Reflect.compare);
 			return parts.join(" ");
 		}

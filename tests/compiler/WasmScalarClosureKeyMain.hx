@@ -24,7 +24,7 @@ class WasmScalarClosureKeyMain {
 		if (nullable) {
 			var found = false;
 			program.functions = [for (fn in program.functions) {
-				if (fn.name.indexOf("boundary") >= 0) {
+				if (fn.name.contains("boundary")) {
 					found = true;
 					// Retyped in place, the argument's debug binding still names it.
 					var body = fn.encodedBody().thaw(), argument = fn.arguments[0];

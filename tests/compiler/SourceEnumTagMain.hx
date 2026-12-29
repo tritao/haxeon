@@ -171,7 +171,7 @@ class SourceEnumTagMain {
 			var arrayCensuses:Array<Dynamic> = [];
 			for (capture in captures) {
 				var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(capture));
-				if (capture.indexOf("-array-") >= 0) {
+				if (capture.contains("-array-")) {
 					arrayCensuses.push(census);
 					continue;
 				}

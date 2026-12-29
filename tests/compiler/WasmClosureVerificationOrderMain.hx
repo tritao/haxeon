@@ -75,7 +75,7 @@ class WasmClosureVerificationOrderMain {
 			new WasmBackend().compile(program, {target: target, debugNames: true})
 		catch (error:Dynamic)
 			failure = Std.string(error);
-		if (failure == null || failure.indexOf("Inline value storage requires a logical Dynamic adapter") < 0)
+		if (failure == null || !failure.contains("Inline value storage requires a logical Dynamic adapter"))
 			throw 'Wasm must still reject an unadapted payload on $target, got: $failure';
 		Sys.println('PASS: $target still rejects unadapted private payload escapes');
 	}

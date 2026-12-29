@@ -268,7 +268,7 @@ class ResultTryAndRangeMain {
 		try {
 			Frontend.compile(source);
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(expectedMessage) < 0)
+			if (!error.diagnostic.message.contains(expectedMessage))
 				throw new Exception('Expected "$expectedMessage" for $label, got: ${error.diagnostic.message}');
 			return;
 		}

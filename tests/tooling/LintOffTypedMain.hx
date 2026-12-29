@@ -64,7 +64,7 @@ class LintOffTypedMain {
 		expect(TypedLint.find("missing-import", [path], base, stdlib).lines.length == 0, "@lint:off missing-import");
 		expect(lint(["--fix", "--only", "missing-import", path]) == 0 && File.getContent(path) == missing,
 			"--fix imports into a file that turns missing-import off");
-		var on = missing.substr(missing.indexOf("\n") + 1);
+		var on = missing.splitOnce("\n")?.after ?? missing;
 		File.saveContent(path, on);
 		expect(TypedLint.find("missing-import", [path], base, stdlib).lines.length == 1,
 			"missing-import must find something");

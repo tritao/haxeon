@@ -24,18 +24,17 @@ class GenericStructOwnerMain {
 		if (new compiler.ir.inspect.IrInterpreter(checkedArrays).run("Main.main") != 42)
 			throw "erased array and function writes did not preserve checked value semantics in the interpreter";
 		var pointerSource = File.getContent("tests/programs/generic-erased-raw-pointer.hx"),
-			pointerNative = pointerSource.indexOf("#if !wasm"),
-			pointerNativeEnd = pointerSource.indexOf("#end", pointerNative);
-		if (pointerNative < 0 || pointerNativeEnd < 0) throw "missing raw pointer native fixture";
-		pointerSource = pointerSource.substring(0, pointerNative) + pointerSource.substring(pointerNativeEnd + 4);
-		pointerSource = pointerSource.substring(0, pointerSource.indexOf("function main():Int"))
+			pointerHead = Needed.present(pointerSource.splitOnce("#if !wasm"), "the raw pointer native fixture");
+		pointerSource = pointerHead.before + Needed.present(pointerHead.after.splitOnce("#end"),
+			"the raw pointer native fixture").after;
+		pointerSource = Needed.present(pointerSource.splitOnce("function main():Int"), "a main").before
 			+ "@:nullSafety(Off) function main():Int return PointerBoundaryCensus.prepare(null);";
 		var pointerRuntime = new compiler.Compiler("stdlib");
 		pointerRuntime.update("Main.hx", pointerSource);
 		if (new compiler.ir.inspect.IrInterpreter(pointerRuntime.compile("Main").ir).run("Main.main") != 42)
 			throw "erased pointer writes and checked casts failed in the interpreter";
 		var callbackSource = File.getContent("tests/programs/generic-erased-native-callback.hx");
-		callbackSource = callbackSource.substring(0, callbackSource.indexOf("function main():Int"))
+		callbackSource = Needed.present(callbackSource.splitOnce("function main():Int"), "a main").before
 			+ "@:nullSafety(Off) function main():Int return checkCallback(null);";
 		var callbackRuntime = new compiler.Compiler("stdlib");
 		callbackRuntime.update("Main.hx", callbackSource);
@@ -85,10 +84,9 @@ class GenericStructOwnerMain {
 		if (interpreted != 42)
 			throw 'generic value owner or Dynamic view lost value semantics: $interpreted';
 		var source = File.getContent("tests/programs/generic-struct-class.hx"),
-			start = source.indexOf("\tvar erased:"),
-			end = source.indexOf("\tvar copy =", start);
-		if (start < 0 || end < 0) throw "missing erased-view fixture";
-		var staticSource = StringTools.replace(source.substring(0, start) + source.substring(end),
+			erased = Needed.present(source.splitOnce("\tvar erased:"), "the erased-view fixture"),
+			copied = Needed.present(erased.after.splitOnce("\tvar copy ="), "the erased-view fixture");
+		var staticSource = StringTools.replace(erased.before + "\tvar copy =" + copied.after,
 			"return box.get().number + owner.id;", "return box.get().number * 2;");
 		// The fixture checks identity through erased views with Std.isOfType and Std.isExactType.
 		var staticRuntime = new compiler.Compiler("stdlib");
@@ -372,8 +370,8 @@ class GenericStructOwnerMain {
 			var found = false;
 			for (object in compiled.ir.objects)
 				if (StringTools.startsWith(object.name, '$' + 'generic:$' + 'owner:Box')
-					&& object.name.indexOf('class:Value') >= 0) found = true;
-			if (found != (expression.indexOf('Box<Value>') >= 0))
+					&& object.name.contains('class:Value')) found = true;
+			if (found != (expression.contains('Box<Value>')))
 				throw 'stale generic owner after edit: $expression';
 			var interpreted = new compiler.ir.inspect.IrInterpreter(compiled.ir).run("Main.main");
 			if (interpreted != 42)

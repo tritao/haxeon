@@ -487,7 +487,7 @@ class UnitsMain {
 			"unit in = 0.0254;",
 			"14mm - 2mm"
 		])
-			if (formatted.indexOf(expected) < 0)
+			if (!formatted.contains(expected))
 				throw new haxe.Exception('Formatter mangled "$expected" in:\n$formatted');
 	}
 

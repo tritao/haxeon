@@ -35,7 +35,7 @@ class SourceInlineEnumMain {
 			compiler.ir.IrVerifier.verifyFunctions(invalid, ["invalidInlineNull" => true])
 		catch (failure:Dynamic)
 			error = Std.string(failure);
-		if (error.indexOf("inline enum null must use a tag-zero packet") < 0)
+		if (!error.contains("inline enum null must use a tag-zero packet"))
 			throw "Missing enum packet invariant: " + error;
 	}
 

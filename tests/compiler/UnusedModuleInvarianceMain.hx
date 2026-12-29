@@ -35,7 +35,7 @@ class UnusedModuleInvarianceMain {
 		var without = build(false), with = build(true);
 		if (storage(without) != storage(with))
 			throw 'An unused module changed the enum storage: [${storage(without)}] against [${storage(with)}]';
-		if (storage(without).indexOf("CallbackValue=true") < 0)
+		if (!storage(without).contains("CallbackValue=true"))
 			throw 'The program no longer has an inline CallbackValue (${storage(without)}); the test needs one that an unused module could flip';
 		// The program: the same functions, each with the same IR.
 		var left = [for (fn in without.ir.functions) fn.name => fn],
