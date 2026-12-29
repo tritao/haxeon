@@ -566,13 +566,18 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						// The first source-bound header may be stale. Earlier complete units are still usable.
 					}
 					for (unit in helpers) {
+						if (unit.madeFor != null)
+							continue;
 						var record = facts.unitRecord(facts.existing(FactAspect.Unit, unit.name));
 						if (!unit.recorded || record == null || record.module != name
 							|| (!record.standalone && !specialization(unit.name))
-							|| state.irGeneration.kept(IrSymbol.of(unit.name).id) == null)
+							|| state.irGeneration.kept(IrSymbol.of(unit.name).id) == null
+							|| unit.dependents.exists(dependent -> !completeUnit(dependent, state, facts)))
 							continue;
 						applyUnit(unit, state.writableState(name, rollback), state, forceDemandUnits);
 						restoredGenerated.set(unit.name, true);
+						for (dependent in unit.dependents)
+							applyUnit(dependent, state.writableState(name, rollback), state, forceDemandUnits);
 					}
 				}
 			if (stored == null || !complete(stored, state, facts)) {
@@ -759,6 +764,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				names.push(name);
 		}
 		names.sort(Reflect.compare);
+		// The functions made for a helper or a specialization are written with it: their objects are what its IR constructs.
+		var made = takeMadeFor(state, helpers.concat(specializations), names);
 		if (specializations.length > 0) {
 			specializations.sort(Reflect.compare);
 			names = specializations.concat(names);
@@ -769,44 +776,12 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}
 		output.count(names.length);
 		for (name in names) {
-			var unit = state.units.get(name);
-			if (unit == null)
-				continue;
-			var persistDeferred = unit.irDeferred;
-			output.text(name);
-			output.flag(unit.typedBody);
-			output.flag(unit.irPending);
-			output.flag(persistDeferred);
-			// A unit's openings are kept without a typed function too: a field initializer's (`publishOpenedStructures`).
-			var opened = unit.openedStructures;
-			output.flag(opened != null);
-			if (opened != null) {
-				var keys = [for (key in opened.keys()) key];
-				keys.sort(Reflect.compare);
-				writer.texts(keys);
-			}
-			writeLintFacts(output, writer, unit.lintFacts);
-			var typed = (unit.ir == null && !persistDeferred) || unit.irPending ? null : unit.typed;
-			output.flag(typed != null);
-			if (typed == null)
-				continue;
-			output.flag(facts != null && facts.unitRecord(facts.existing(FactAspect.Unit, name)) != null);
-			writer.header(typed);
-			var made = unit.made ?? [];
-			output.count(made.length);
-			for (object in made)
-				output.bytes(compiler.ir.codec.CanonicalIrCodec.encodeObject(object));
-			if (persistDeferred) {
-				var dm = typed.releasedReaches == null
-					? compiler.compilation.ModuleFunctionEdges.deferredMentionsOf(typed,
-					unit.enumSpecializations, declarations == null ? null : declarations.genericOwnerAliases)
-					: unit.deferredMentions;
-				output.flag(dm != null);
-				if (dm != null) {
-					writer.texts(dm.classes);
-					writer.texts(dm.enums);
-				}
-			}
+			writeUnit(output, writer, state, name, facts, declarations);
+			var dependents = made.get(name);
+			output.count(dependents == null ? 0 : dependents.length);
+			if (dependents != null)
+				for (dependent in dependents)
+					writeUnit(output, writer, state, dependent, facts, declarations);
 		}
 		// A module the session never wrote a record for has none to store.
 		var record = state.sessionRecord ?? new ModuleSessionRecord(),
@@ -879,6 +854,84 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.count(anchors.starts[index]);
 			output.count(anchors.ends[index]);
 			output.text(anchors.keys[index]);
+		}
+	}
+
+	/**
+	 * Takes out of `names` the functions typing made for one of `roots` (lambdas, function adapters and the rest, by their
+	 * `origin` chain), and returns them by root. A module whose text changed gives back only its helpers and specializations
+	 * (`readUnits`), with their IR, which constructs objects these functions own: they come back with their root, or not at all.
+	 */
+	static function takeMadeFor(state:ModuleState, roots:Array<String>,
+			names:Array<String>):Map<String, Array<String>> {
+		var made:Map<String, Array<String>> = [];
+		if (roots.length == 0)
+			return made;
+		var isRoot:Map<String, Bool> = [for (root in roots) root => true], rest:Array<String> = [];
+		for (name in names) {
+			var unit = state.units.get(name),
+				typed = unit == null || unit.irPending || (unit.ir == null && !unit.irDeferred) ? null : unit.typed,
+				origin = typed == null ? null : typed.origin,
+				// A lambda in a lambda has its enclosing lambda as origin: no chain is longer than the module's functions.
+				steps = names.length;
+			while (origin != null && !isRoot.exists(origin) && steps-- > 0) {
+				var outer = state.units.typed(origin);
+				origin = outer == null ? null : outer.origin;
+			}
+			if (origin == null || !isRoot.exists(origin)) {
+				rest.push(name);
+				continue;
+			}
+			var group = made.get(origin);
+			if (group == null)
+				made.set(origin, group = []);
+			group.push(name);
+		}
+		names.truncate(0);
+		for (name in rest)
+			names.push(name);
+		return made;
+	}
+
+	static function writeUnit(output:QueryStoreWriter, writer:ModuleRecordWriter, state:ModuleState, name:String,
+			facts:Null<compiler.semantic.DeclarationFacts>, declarations:Null<TypedDeclarations>):Void {
+		var unit = state.units.get(name);
+		if (unit == null)
+			throw new compiler.core.InternalError('the stored unit "$name" is not the module\'s');
+		var persistDeferred = unit.irDeferred;
+		output.text(name);
+		output.flag(unit.typedBody);
+		output.flag(unit.irPending);
+		output.flag(persistDeferred);
+		// A unit's openings are kept without a typed function too: a field initializer's (`publishOpenedStructures`).
+		var opened = unit.openedStructures;
+		output.flag(opened != null);
+		if (opened != null) {
+			var keys = [for (key in opened.keys()) key];
+			keys.sort(Reflect.compare);
+			writer.texts(keys);
+		}
+		writeLintFacts(output, writer, unit.lintFacts);
+		var typed = (unit.ir == null && !persistDeferred) || unit.irPending ? null : unit.typed;
+		output.flag(typed != null);
+		if (typed == null)
+			return;
+		output.flag(facts != null && facts.unitRecord(facts.existing(FactAspect.Unit, name)) != null);
+		writer.header(typed);
+		var made = unit.made ?? [];
+		output.count(made.length);
+		for (object in made)
+			output.bytes(compiler.ir.codec.CanonicalIrCodec.encodeObject(object));
+		if (persistDeferred) {
+			var dm = typed.releasedReaches == null
+				? compiler.compilation.ModuleFunctionEdges.deferredMentionsOf(typed,
+				unit.enumSpecializations, declarations == null ? null : declarations.genericOwnerAliases)
+				: unit.deferredMentions;
+			output.flag(dm != null);
+			if (dm != null) {
+				writer.texts(dm.classes);
+				writer.texts(dm.enums);
+			}
 		}
 	}
 
@@ -990,41 +1043,65 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		return fn.span.generatedReason != null && compiler.types.typing.HelperRequests.originSubject(fn.origin) == ""
 			&& UnitKind.sharedHelper(fn.name);
 
+	/**
+	 * Reads each unit with the functions made for it (`takeMadeFor`), a group only as a whole. With `generatedOnly`, for a
+	 * module whose text changed, stops at the first unit that is no helper or specialization.
+	 */
 	static function readUnits(input:QueryStoreReader, reader:ModuleRecordReader, units:Array<RestoredUnit>,
 			generatedOnly:Bool):Void {
 		for (_ in 0...input.count()) {
 			var name = input.text();
 			if (generatedOnly && !UnitSelector.generated(name))
 				break;
-			var typedBody = input.flag(), irPending = input.flag(), irDeferred = input.flag();
-			var opened:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
-			var lintFacts = readLintFacts(input, reader, name);
-			if (!input.flag()) {
-				if (generatedOnly)
-					break;
-				var unit = new RestoredUnit(name, typedBody, null, opened, null);
-				unit.irPending = irPending;
-				unit.irDeferred = irDeferred;
-				unit.lintFacts = lintFacts;
-				units.push(unit);
-				continue;
-			}
-			var recorded = input.flag(), typed = reader.header();
-			if (generatedOnly && !independentHelper(typed) && !specialization(name))
+			var unit = readUnit(input, reader, name, generatedOnly);
+			if (unit == null)
 				break;
-			var made:Array<IrObject> = [
-				for (_ in 0...input.count()) compiler.ir.codec.CanonicalIrCodec.decodeObject(input.bytes())
-			];
-			var dm:Null<compiler.compilation.FrontendCompilation.TypeMentions> = irDeferred && input.flag()
-				? {classes: reader.texts(), enums: reader.texts()} : null;
-			var unit = new RestoredUnit(name, typedBody, typed, opened, made.length == 0 ? null : made);
+			var dependents:Array<RestoredUnit> = [];
+			for (_ in 0...input.count()) {
+				var dependent = readUnit(input, reader, input.text(), false);
+				if (dependent == null)
+					throw new compiler.core.InternalError('a unit stored with "$name" was not read');
+				dependent.madeFor = name;
+				dependents.push(dependent);
+			}
+			units.push(unit);
+			for (dependent in dependents) {
+				unit.dependents.push(dependent);
+				units.push(dependent);
+			}
+		}
+	}
+
+	/** The unit `name`; null for one `generatedOnly` does not take, whose record is then not read past. */
+	static function readUnit(input:QueryStoreReader, reader:ModuleRecordReader, name:String,
+			generatedOnly:Bool):Null<RestoredUnit> {
+		var typedBody = input.flag(), irPending = input.flag(), irDeferred = input.flag();
+		var opened:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
+		var lintFacts = readLintFacts(input, reader, name);
+		if (!input.flag()) {
+			if (generatedOnly)
+				return null;
+			var unit = new RestoredUnit(name, typedBody, null, opened, null);
 			unit.irPending = irPending;
 			unit.irDeferred = irDeferred;
-			unit.deferredMentions = dm;
-			unit.recorded = recorded;
 			unit.lintFacts = lintFacts;
-			units.push(unit);
+			return unit;
 		}
+		var recorded = input.flag(), typed = reader.header();
+		if (generatedOnly && !independentHelper(typed) && !specialization(name))
+			return null;
+		var made:Array<IrObject> = [
+			for (_ in 0...input.count()) compiler.ir.codec.CanonicalIrCodec.decodeObject(input.bytes())
+		];
+		var dm:Null<compiler.compilation.FrontendCompilation.TypeMentions> = irDeferred && input.flag()
+			? {classes: reader.texts(), enums: reader.texts()} : null;
+		var unit = new RestoredUnit(name, typedBody, typed, opened, made.length == 0 ? null : made);
+		unit.irPending = irPending;
+		unit.irDeferred = irDeferred;
+		unit.deferredMentions = dm;
+		unit.recorded = recorded;
+		unit.lintFacts = lintFacts;
+		return unit;
 	}
 
 	/** The module's record; `outline` when the build already has it, else read from the record. */
@@ -1164,6 +1241,11 @@ private class RestoredUnit {
 	public final typed:Null<TypedFunction>;
 	public final openedStructures:Null<Map<String, Bool>>;
 	public final made:Null<Array<IrObject>>;
+
+	/** The functions typing made for the unit, stored with it (`StoredModules.takeMadeFor`), and on those, that unit. */
+	public final dependents:Array<RestoredUnit> = [];
+
+	public var madeFor:Null<String> = null;
 
 	/** Whether the unit had a record of what it read when the store was written, which restoring it requires again. */
 	public var recorded = false;

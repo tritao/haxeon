@@ -60,6 +60,7 @@ class StoredModulesRestartMain {
 		genericOwnerAfterRestart();
 		genericEnumAfterRestart();
 		sharedHelperAfterEntryEdit();
+		specializationHelpersAfterModuleEdit();
 		enumMethodAfterRestart();
 		enumCustomConformanceAfterRestart();
 		for (program in PROGRAMS)
@@ -216,6 +217,26 @@ class StoredModulesRestartMain {
 			+ "function main():Int return Op.Add.run();";
 		checkGeneratedTarget(["Other.hx" => other, "Main.hx" => mixed], "Main.hx",
 			StringTools.replace(mixed, "+ 1;", "+ 2;"), 2);
+	}
+
+	/**
+	 * A specialization kept from an edited module comes back with the functions typing it made (function adapters, lambdas) and
+	 * the environment objects they own, which its IR constructs.
+	 */
+	static function specializationHelpersAfterModuleEdit():Void {
+		var kind =
+			"class Kind<V> { final value:V; final compare:(V, V) -> Bool; public var erased:Null<(V, V) -> Dynamic>; "
+			+ "function new(value:V, @:escaping compare:(V, V) -> Bool) { this.value = value; this.compare = compare; } "
+			+ "public function check():Bool return compare(value, value); "
+			+ "public static function input<T>(value:T, @:escaping compare:(T, T) -> Bool):Kind<T> { "
+			+ "var twice = (left:T, right:T) -> compare(left, right) && compare(right, left); "
+			+ "var made = new Kind<T>(value, twice); made.erased = compare; return made; } "
+			+ "public static function other():Int return 1; }";
+		checkGeneratedTarget([
+			"Kind.hx" => kind,
+			"Main.hx" => "function main():Int return Kind.input(\"a\", (a:String, b:String) -> a == b).check() "
+				+ "? 40 + Kind.other() : 0;"
+		], "Kind.hx", StringTools.replace(kind, "return 1;", "return 2;"));
 	}
 
 	/** A kept method can be the only requester of another method. An edit must reach both. */
