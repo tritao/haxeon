@@ -21,8 +21,8 @@ class PlatformAbi {
 	public static function sourceModule(target:String):Null<String> {
 		if (StringTools.startsWith(target, "__"))
 			return null;
-		var dot = target.lastIndexOf(".");
-		return dot <= 0 ? null : target.substr(0, dot);
+		var dot = target.findLast(".");
+		return dot == null || dot == target.startIndex() ? null : target.slice(target.startIndex(), dot);
 	}
 
 	/**

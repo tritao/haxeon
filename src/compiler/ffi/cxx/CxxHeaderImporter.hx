@@ -106,7 +106,7 @@ private class CxxAstBuilder {
 			?cxxOwnership:Map<String, String>) {
 		this.sourcePath = sourcePath;
 		var lowerTarget = target.toLowerCase();
-		this.darwinTarget = lowerTarget.indexOf("darwin") >= 0 || lowerTarget.indexOf("apple") >= 0;
+		this.darwinTarget = lowerTarget.contains("darwin") || lowerTarget.contains("apple");
 		this.roots = roots;
 		this.excluded = excluded;
 		this.layouts = layouts;
@@ -129,13 +129,13 @@ private class CxxAstBuilder {
 					visit(child, namespaces, owner, currentFile);
 			case "NamespaceDecl":
 				var nested = namespaces.copy();
-				if (name != null && name.length != 0)
+				if (name != null && !name.isEmpty())
 					nested.push(name);
 				for (child in ClangAstTools.children(node))
 					visit(child, nested, owner, currentFile);
 			case "CXXRecordDecl":
 				if (name != null
-					&& name.length != 0
+					&& !name.isEmpty()
 					&& !ClangAstTools.boolField(node, "isImplicit")
 					&& (user || selectedRecord(qualify(name, namespaces)))) {
 					var qualified = qualify(name, namespaces),
@@ -152,7 +152,7 @@ private class CxxAstBuilder {
 						visit(child, namespaces, name == null ? owner : qualify(name, namespaces), currentFile);
 			case "EnumDecl":
 				if (name != null
-					&& name.length != 0
+					&& !name.isEmpty()
 					&& !ClangAstTools.boolField(node, "isImplicit")
 					&& (user || explicitlySelected(qualify(name, namespaces)))) {
 					var enumModel = makeEnum(node, name, qualify(name, namespaces));
@@ -163,7 +163,7 @@ private class CxxAstBuilder {
 				}
 			case "TypedefDecl" | "TypeAliasDecl":
 				if (name != null
-					&& name.length != 0
+					&& !name.isEmpty()
 					&& !ClangAstTools.boolField(node, "isImplicit")
 					&& ((user
 					&& ClangAstTools.isSpelledInRoots(node, roots, currentFile))
@@ -430,7 +430,7 @@ private class CxxAstBuilder {
 	function normalizeSymbol(symbol:String):String {
 		// Clang's AST mangledName on Mach-O/Darwin includes the assembler's leading `_` prefix,
 		// whereas dlsym() prepends `_` itself.
-		return darwinTarget && symbol.length > 1 && StringTools.startsWith(symbol, "_") ? symbol.substr(1) : symbol;
+		return darwinTarget && symbol.byteLength() > 1 ? symbol.removePrefix("_") : symbol;
 	}
 
 	function makeMethod(node:Dynamic, owner:String, access:String, namespaces:Array<String>):CxxMethod {
@@ -443,7 +443,7 @@ private class CxxAstBuilder {
 			destructor = kind == "CXXDestructorDecl";
 		return new CxxMethod(owner, name == null ? "" : name, owner + "::" + (name == null ? "" : name), symbol, access,
 			ClangAstTools.stringField(node, "storageClass") == "static", isConstMethod(qualifiedType),
-			qualifiedType.indexOf("noexcept") >= 0,
+			qualifiedType.contains("noexcept"),
 			ClangAstTools.boolField(node, "virtual"),
 			parameters(node, namespaces, owner),
 			constructor || destructor ? CxxType.CxxVoid : parseType(resultType(qualifiedType), namespaces, owner),
@@ -458,7 +458,7 @@ private class CxxAstBuilder {
 			normalizeSymbol(stringOr(ClangAstTools.stringField(node, "mangledName"), "")),
 			parameters(node, namespaceOf(qualified), null),
 			parseType(resultType(qualifiedType), namespaceOf(qualified), null),
-			qualifiedType.indexOf("noexcept") >= 0, ClangAstTools.sourceSpan(node, sourcePath));
+			qualifiedType.contains("noexcept"), ClangAstTools.sourceSpan(node, sourcePath));
 	}
 
 	function makeEnum(node:Dynamic, name:String, qualified:String):CxxEnum {
@@ -506,9 +506,9 @@ private class CxxAstBuilder {
 
 	function parseType(raw:String, namespaces:Array<String>, owner:Null<String>):CxxType {
 		var value = StringTools.trim(raw);
-		if (value.length == 0)
+		if (value.isEmpty())
 			return CxxType.CxxUnsupported(raw, "empty type");
-		if (value.indexOf("volatile") >= 0)
+		if (value.contains("volatile"))
 			return CxxType.CxxUnsupported(value, "volatile-qualified types are not supported");
 		var functionPointer = parseFunctionPointer(value);
 		if (functionPointer != null) {
@@ -520,23 +520,23 @@ private class CxxAstBuilder {
 				functionPointer.isNoexcept);
 		}
 		if (StringTools.endsWith(value, "&&"))
-			return CxxType.CxxRValueReference(parseType(StringTools.trim(value.substring(0, value.length - 2)),
+			return CxxType.CxxRValueReference(parseType(StringTools.trim(value.removeSuffix("&&")),
 				namespaces, owner));
 		if (StringTools.endsWith(value, "&"))
-			return CxxType.CxxReference(parseType(StringTools.trim(value.substring(0, value.length - 1)), namespaces,
+			return CxxType.CxxReference(parseType(StringTools.trim(value.removeSuffix("&")), namespaces,
 				owner));
 		if (StringTools.endsWith(value, "]"))
 			return CxxType.CxxUnsupported(value, "array types are not supported");
 		if (StringTools.endsWith(value, "* const"))
-			value = StringTools.trim(value.substring(0, value.length - 6));
+			value = StringTools.trim(value.removeSuffix(" const"));
 		if (StringTools.endsWith(value, "*"))
-			return CxxType.CxxPointer(parseType(StringTools.trim(value.substring(0, value.length - 1)), namespaces,
+			return CxxType.CxxPointer(parseType(StringTools.trim(value.removeSuffix("*")), namespaces,
 				owner));
 		if (StringTools.startsWith(value, "const "))
-			return CxxType.CxxConst(parseType(StringTools.trim(value.substring(6)), namespaces, owner));
+			return CxxType.CxxConst(parseType(StringTools.trim(value.removePrefix("const ")), namespaces, owner));
 		if (StringTools.startsWith(value, "class ") || StringTools.startsWith(value, "struct ")
 			|| StringTools.startsWith(value, "enum "))
-			value = StringTools.trim(value.substring(value.indexOf(" ") + 1));
+			value = StringTools.trim(value.splitOnce(" ")?.after ?? value);
 		if (isStringViewName(value))
 			return CxxType.CxxStringView;
 		var spanElement = byteSpanElement(value);
@@ -544,7 +544,7 @@ private class CxxAstBuilder {
 			return CxxType.CxxByteSpan(spanElement);
 		if (StringTools.startsWith(compactType(value), "std::span<"))
 			return CxxType.CxxUnsupported(value, "only dynamic read-only byte spans are supported");
-		if (value.indexOf("<") >= 0 || value.indexOf(">") >= 0)
+		if (value.contains("<") || value.contains(">"))
 			return CxxType.CxxUnsupported(value, "dependent or template types are not supported");
 		var primitive = primitiveType(value);
 		return primitive == null
@@ -590,7 +590,7 @@ private class CxxAstBuilder {
 		var prefix = "std::basic_string_view<";
 		if (!StringTools.startsWith(value, prefix) || !StringTools.endsWith(value, ">"))
 			return false;
-		var arguments = splitTypeList(value.substring(prefix.length, value.length - 1));
+		var arguments = splitTypeList(value.removePrefix(prefix).removeSuffix(">"));
 		return arguments.length == 2 && arguments[0] == "char" && arguments[1] == "std::char_traits<char>";
 	}
 
@@ -599,11 +599,11 @@ private class CxxAstBuilder {
 		var prefix = "std::span<const";
 		if (!StringTools.startsWith(value, prefix) || !StringTools.endsWith(value, ">"))
 			return null;
-		var contents = value.substring(prefix.length, value.length - 1),
-			comma = contents.indexOf(","),
-			element = comma < 0 ? contents : contents.substring(0, comma),
-			extent = comma < 0 ? "" : contents.substring(comma + 1);
-		if (extent.length != 0 && extent != "std::dynamic_extent" && extent != "18446744073709551615"
+		var contents = value.removePrefix(prefix).removeSuffix(">"),
+			parts = contents.splitOnce(","),
+			element = parts == null ? contents : parts.before,
+			extent = parts == null ? "" : parts.after;
+		if (!extent.isEmpty() && extent != "std::dynamic_extent" && extent != "18446744073709551615"
 			&& extent != "18446744073709551615UL")
 			return null;
 		return switch element {
@@ -649,60 +649,60 @@ private class CxxAstBuilder {
 
 	static function splitTypeList(value:String):Array<String> {
 		value = StringTools.trim(value);
-		if (value.length == 0)
+		if (value.isEmpty())
 			return [];
-		var result:Array<String> = [], start = 0, angle = 0, parentheses = 0, brackets = 0;
-		for (index in 0...value.length) {
-			switch value.charAt(index) {
-				case "<":
+		var result:Array<String> = [], start = value.startIndex(), angle = 0, parentheses = 0, brackets = 0;
+		for (index in value.indices()) {
+			switch value.codePointAt(index) {
+				case "<".code:
 					angle++;
-				case ">":
+				case ">".code:
 					angle--;
-				case "(":
+				case "(".code:
 					parentheses++;
-				case ")":
+				case ")".code:
 					parentheses--;
-				case "[":
+				case "[".code:
 					brackets++;
-				case "]":
+				case "]".code:
 					brackets--;
-				case "," if (angle == 0 && parentheses == 0 && brackets == 0):
-					result.push(StringTools.trim(value.substring(start, index)));
-					start = index + 1;
+				case ",".code if (angle == 0 && parentheses == 0 && brackets == 0):
+					result.push(StringTools.trim(value.slice(start, index)));
+					start = value.indexAfter(index);
 				case _:
 			}
 		}
-		result.push(StringTools.trim(value.substring(start)));
+		result.push(StringTools.trim(value.slice(start)));
 		return result;
 	}
 
 	static function resultType(signature:String):String {
-		var open = signature.indexOf("(");
-		return open < 0 ? signature : StringTools.trim(signature.substring(0, open));
+		var call = signature.splitOnce("(");
+		return call == null ? signature : StringTools.trim(call.before);
 	}
 
 	static function isConstMethod(signature:String):Bool {
-		var close = signature.lastIndexOf(")");
-		return close >= 0 && signature.substring(close + 1).indexOf("const") >= 0;
+		var close = signature.splitOnceLast(")");
+		return close != null && close.after.contains("const");
 	}
 
 	static function qualify(name:String, namespaces:Array<String>):String
-		return (name.indexOf("::") >= 0
-			|| namespaces.length == 0) ? StringTools.startsWith(name, "::")
-			? name.substring(2) : name : namespaces.join("::") + "::" + name;
+		return (name.contains("::")
+			|| namespaces.length == 0) ? name.removePrefix("::") : namespaces.join("::") + "::" + name;
 
 	static function qualifyType(name:String, namespaces:Array<String>, owner:Null<String>):String {
 		name = StringTools.trim(name);
-		if (name.indexOf("::") >= 0 || StringTools.startsWith(name, "::"))
-			return StringTools.startsWith(name, "::") ? name.substring(2) : name;
-		if (owner != null && owner.indexOf("::") >= 0)
-			return owner.substring(0, owner.lastIndexOf("::")) + "::" + name;
+		if (name.contains("::") || StringTools.startsWith(name, "::"))
+			return name.removePrefix("::");
+		var scoped = owner == null ? null : owner.splitOnceLast("::");
+		if (scoped != null)
+			return scoped.before + "::" + name;
 		return qualify(name, namespaces);
 	}
 
 	static function namespaceOf(qualified:String):Array<String> {
-		var split = qualified.lastIndexOf("::");
-		return split < 0 ? [] : qualified.substring(0, split).split("::");
+		var scoped = qualified.splitOnceLast("::");
+		return scoped == null ? [] : scoped.before.split("::");
 	}
 
 	static function constantValue(node:Dynamic):Null<String> {

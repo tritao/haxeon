@@ -620,12 +620,12 @@ class SemanticProgram {
 				};
 				if (updatedInfo != null)
 					nextMethodInfo.set(changed.name, updatedInfo);
-				var separator = changed.name.lastIndexOf(".");
-				if (separator < 0)
+				var separator = changed.name.findLast(".");
+				if (separator == null)
 					continue;
-				var owner = changed.name.substring(0, separator),
+				var owner = changed.name.slice(changed.name.startIndex(), separator),
 					ownerSym = updatedInfo != null ? updatedInfo.ownerSymbol : SymbolTable.intern(owner),
-					memberName = changed.name.substring(separator + 1),
+					memberName = changed.name.slice(changed.name.indexAfter(separator)),
 					members = nextSignaturesByOwnerId.get(ownerSym);
 				if (members != null) {
 					if (!copiedSigOwners.exists(ownerSym)) {
@@ -975,12 +975,12 @@ class SemanticProgram {
 		for (fn in functions) {
 			signatures.set(fn.name, fn);
 			if (signaturesByOwner != null) {
-				var separator = fn.name.lastIndexOf(".");
-				if (separator > 0) {
-					var owner = fn.name.substring(0, separator),
+				var separator = fn.name.findLast(".");
+				if (separator != null && separator != fn.name.startIndex()) {
+					var owner = fn.name.slice(fn.name.startIndex(), separator),
 						members = ownerBucket(signaturesByOwner, signaturesByOwnerId, owner,
 							SymbolTable.intern(owner));
-					members.set(fn.name.substring(separator + 1), fn);
+					members.set(fn.name.slice(fn.name.indexAfter(separator)), fn);
 				}
 			}
 		}

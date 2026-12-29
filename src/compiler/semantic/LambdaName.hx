@@ -73,10 +73,10 @@ class LambdaName {
 		if (captures.length == 0)
 			return identity;
 		var hash:Int = cast 0x811C9DC5, key = captures.join(",");
-		for (index in 0...key.length)
-			hash = (hash ^ StringTools.fastCodeAt(key, index)) * 16777619;
-		var ordinal = identity.lastIndexOf("#"), tag = "@" + StringTools.hex(hash & 0x7FFFFFFF, 8);
-		return ordinal < 0 ? identity + tag : identity.substring(0, ordinal) + tag + identity.substring(ordinal);
+		var bytes = key.utf8Bytes();
+		for (index in 0...bytes.length)
+			hash = (hash ^ bytes.get(index)) * 16777619;
+		return suffix(identity, "@" + StringTools.hex(hash & 0x7FFFFFFF, 8));
 	}
 
 	/**
@@ -89,14 +89,16 @@ class LambdaName {
 	}
 
 	/** A closure retained across an edit must keep a name with the same calling convention. */
-	public static function specialization(identity:String, key:String):String
-		return suffix(identity, "~" + TextDigest.sha256(key).substr(0, 32));
+	public static function specialization(identity:String, key:String):String {
+		var digest = TextDigest.sha256(key);
+		return suffix(identity, "~" + digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(32)));
+	}
 
 	static function suffix(identity:String, suffix:String):String {
-		var position = identity.lastIndexOf("#");
+		var position = identity.findLast("#");
 		// An identity without an ordinal (none is built today) keeps all of itself rather than losing its last character.
-		return position < 0 ? identity + suffix : identity.substring(0,
-			position) + suffix + identity.substring(position);
+		return position == null ? identity + suffix : identity.slice(identity.startIndex(),
+			position) + suffix + identity.slice(position);
 	}
 
 	public static inline function is(name:String):Bool
@@ -107,15 +109,19 @@ class LambdaName {
 	 * compiler generates for a declaration (a bound method, an enum case or an RPC stub as a function value) is named by that
 	 * declaration instead, and no edit elsewhere renames it.
 	 */
-	public static function isPositional(name:String):Bool
-		return is(name) && name.lastIndexOf("#") > name.lastIndexOf(":");
+	public static function isPositional(name:String):Bool {
+		if (!is(name))
+			return false;
+		var ordinal = name.findLast("#"), member = name.findLast(":");
+		return ordinal != null && (member == null || member.isBefore(ordinal));
+	}
 
 	/** The function or lambda `name` is written in, or null when `name` is not a lambda. */
 	public static function enclosing(name:String):Null<String> {
 		if (!is(name))
 			return null;
-		var end = name.lastIndexOf(":");
-		return end <= PREFIX.length ? null : name.substring(PREFIX.length, end);
+		var end = name.findLast(":"), start = name.utf8Bytes().textIndex(PREFIX.byteLength());
+		return end == null || !start.isBefore(end) ? null : name.slice(start, end);
 	}
 
 	/** The function that contains `name` once every level of lambda nesting is removed; `name` itself when it is not a lambda. */

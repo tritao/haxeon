@@ -264,10 +264,10 @@ class IrInitializationCalls {
 			return known;
 		var made:Map<String, Array<String>> = [];
 		for (fn in functions) {
-			var name = fn.name, dot = name.lastIndexOf(".");
-			if (dot < 0)
+			var name = fn.name, dot = name.findLast(".");
+			if (dot == null)
 				continue;
-			var method = name.substr(dot + 1), named = made.get(method);
+			var method = name.slice(name.indexAfter(dot)), named = made.get(method);
 			if (named == null)
 				made.set(method, named = []);
 			named.push(name);

@@ -41,9 +41,9 @@ class IrTypeCreation {
 	public static function ofText(text:String):IrTypeCreation {
 		if (text == "")
 			return REFLECTION;
-		var at = text.indexOf("\n");
-		return at < 0 ? new IrTypeCreation(text, null) : new IrTypeCreation(text.substr(at + 1),
-			IrSymbol.of(text.substr(0, at)));
+		var parts = text.splitOnce("\n");
+		return parts == null ? new IrTypeCreation(text, null) : new IrTypeCreation(parts.after,
+			IrSymbol.of(parts.before));
 	}
 
 	static inline function isReflectionCreate(callee:String):Bool

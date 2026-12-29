@@ -479,7 +479,7 @@ class HlSectionManifest {
 
 	public static function read(table:IrFunctionTable, input:QueryStoreReader):Null<HlSectionManifest> {
 		var format = input.text();
-		if (format.length == 0)
+		if (format.isEmpty())
 			return null;
 		var hasDebug = input.flag(),
 			spans = input.flag(),

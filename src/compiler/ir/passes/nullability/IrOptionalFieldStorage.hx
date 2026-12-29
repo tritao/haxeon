@@ -932,7 +932,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 	}
 
 	static function key(owner:String, field:String):String
-		return owner.length + ":" + owner + ":" + field;
+		return owner.byteLength() + ":" + owner + ":" + field;
 
 	/** Whether `name` is one of this stage's helpers (accessors, place getters and setters, specialized methods). */
 	public static function isHelperName(name:String):Bool
@@ -945,14 +945,14 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 	public static function placeSetterName(owner:String, field:String, path:Array<String>):String {
 		var name = "$optional-field:place-set:" + key(owner, field);
 		for (part in path)
-			name += ":" + part.length + ":" + part;
+			name += ":" + part.byteLength() + ":" + part;
 		return name;
 	}
 
 	public static function placeGetterName(owner:String, field:String, path:Array<String>):String {
 		var name = "$optional-field:place-get:" + key(owner, field);
 		for (part in path)
-			name += ":" + part.length + ":" + part;
+			name += ":" + part.byteLength() + ":" + part;
 		return name;
 	}
 

@@ -56,11 +56,11 @@ class IrInstrumentationScope {
 	static function declaringName(name:String):String {
 		if (!StringTools.startsWith(name, "$"))
 			return name;
-		var start = name.indexOf(":");
-		if (start < 0)
+		var prefix = name.splitOnce(":");
+		if (prefix == null)
 			return name;
-		var end = name.indexOf(":", start + 1);
-		return end < 0 ? name.substr(start + 1) : name.substring(start + 1, end);
+		var declared = prefix.after.splitOnce(":");
+		return declared == null ? prefix.after : declared.before;
 	}
 
 	static function compile(pattern:String):EReg {
@@ -70,9 +70,9 @@ class IrInstrumentationScope {
 
 	static function escape(text:String):String {
 		var out = new StringBuf();
-		for (i in 0...text.length) {
-			var c = text.charAt(i);
-			if ("\\^$.|?*+()[]{}".indexOf(c) >= 0)
+		for (code in text.codePoints()) {
+			var c = String.fromCharCode(code);
+			if ("\\^$.|?*+()[]{}".contains(c))
 				out.add("\\");
 			out.add(c);
 		}

@@ -283,12 +283,12 @@ class IrTagEscapeReader extends IrFunctionPass {
 			case TAGS: tags ? 1 : 0;
 			case SIGNATURE: tables == null ? -1 : dynMask(tables.signature(key));
 			case METHOD:
-				var split = key.indexOf("\u0001");
+				var parts = key.splitOnce("\u0001") ?? {before: "", after: key};
 				tables == null
-					? -1 : dynMask(tables.methodArguments(keyType(key.substr(0, split)), key.substr(split + 1)));
+					? -1 : dynMask(tables.methodArguments(keyType(parts.before), parts.after));
 			case FIELD:
-				var split = key.indexOf("\u0001");
-				tables != null && isDyn(tables.fieldType(keyType(key.substr(0, split)), key.substr(split + 1))) ? 1 : 0;
+				var parts = key.splitOnce("\u0001") ?? {before: "", after: key};
+				tables != null && isDyn(tables.fieldType(keyType(parts.before), parts.after)) ? 1 : 0;
 			case GLOBAL: tables != null && isDyn(tables.global(key)) ? 1 : 0;
 			case ADAPTER:
 				var id = SymbolTable.known(key);
@@ -332,8 +332,8 @@ class IrTagEscapeReader extends IrFunctionPass {
 		};
 
 	static function keyType(key:String):IrType {
-		var name = key.substr(1);
-		return key.charAt(0) == "V" ? Virtual(SymbolTable.intern(name)) : Obj(SymbolTable.intern(name));
+		var isInterface = key.startsWith("V"), name = key.removePrefix(isInterface ? "V" : "O");
+		return isInterface ? Virtual(SymbolTable.intern(name)) : Obj(SymbolTable.intern(name));
 	}
 
 	/** Whether the program has tag adapters. */

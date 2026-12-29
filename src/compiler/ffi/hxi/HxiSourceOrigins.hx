@@ -81,7 +81,7 @@ class HxiSourceOrigins {
 			result.set(profile.functionModule == null ? plan.source.name : profile.functionModule, plan.source.span);
 		}
 		if (constants) {
-			var container = plan.source.name.substr(0, 1).toUpperCase() + plan.source.name.substr(1) + "Constants";
+			var container = HxiNameValidator.upperFirst(plan.source.name) + "Constants";
 			result.set(container, plan.source.span);
 			for (declaration in plan.source.declarations)
 				switch declaration {

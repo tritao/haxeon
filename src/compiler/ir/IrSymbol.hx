@@ -109,7 +109,7 @@ final class IrSymbol {
 	}
 
 	static function classifyFlags(name:String):Int {
-		var len = name.length;
+		var len = name.byteLength();
 		if (len == 0)
 			return 0;
 		var first = StringTools.fastCodeAt(name, 0);
@@ -269,7 +269,7 @@ final class IrSymbol {
 	/** The symbol for `name` when the name was seen as an `IrSymbol`, else null: unlike `of`, it interns nothing. */
 	public static function known(name:String):Null<IrSymbol> {
 		var sid = SymbolTable.known(name);
-		if (sid.isNone() && name.length > 0)
+		if (sid.isNone() && !name.isEmpty())
 			return null;
 		var raw = sid.toInt();
 		var chunk = chunks[raw >> CHUNK_BITS];

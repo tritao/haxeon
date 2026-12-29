@@ -60,7 +60,7 @@ class IrAllocationReport {
 			return;
 		// `@path` names a file of patterns, one per line, read on every compile: a compiler server reads its environment once.
 		var patterns = StringTools.startsWith(spec, "@")
-			? sys.io.File.getContent(spec.substr(1)).split("\n") : spec.split(",");
+			? sys.io.File.getContent(spec.removePrefix("@")).split("\n") : spec.split(",");
 		for (row in analyze(program, patterns, sources))
 			Sys.stderr().writeString("IR_ALLOC " + haxe.Json.stringify(row) + "\n");
 	}
@@ -76,9 +76,9 @@ class IrAllocationReport {
 	static function matches(name:String, patterns:Array<String>):Bool {
 		for (pattern in patterns) {
 			var text = StringTools.trim(pattern);
-			if (text.length == 0)
+			if (text.isEmpty())
 				continue;
-			if (StringTools.endsWith(text, "*") ? StringTools.startsWith(name, text.substr(0, text.length - 1)) : name
+			if (StringTools.endsWith(text, "*") ? StringTools.startsWith(name, text.removeSuffix("*")) : name
 				== text)
 				return true;
 		}
@@ -89,7 +89,7 @@ class IrAllocationReport {
 	public static function classifyNative(name:String):Null<{kind:String, what:String}> {
 		if (!StringTools.startsWith(name, "__"))
 			return {kind: Unknown, what: "unresolved call " + name};
-		var body = name.substr(2);
+		var body = name.removePrefix("__");
 		var walk = RuntimeType.walkOperation(name);
 		if (walk != null)
 			return switch walk {
@@ -98,7 +98,7 @@ class IrAllocationReport {
 				default: {kind: Unknown, what: name};
 			};
 		if (StringTools.startsWith(body, "array_")) {
-			var operation = body.substr(6);
+			var operation = body.removePrefix("array_");
 			if (StringTools.startsWith(operation, "alloc_")
 				|| StringTools.startsWith(operation, "concat_")
 				|| StringTools.startsWith(operation, "copy_")

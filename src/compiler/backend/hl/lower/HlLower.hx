@@ -4270,8 +4270,9 @@ class HlLower {
 	}
 
 	static function isAscii(text:String):Bool {
-		for (index in 0...text.length)
-			if (StringTools.fastCodeAt(text, index) >= 0x80)
+		var bytes = text.utf8Bytes();
+		for (index in 0...bytes.length)
+			if (bytes.get(index) >= 0x80)
 				return false;
 		return true;
 	}
@@ -6123,7 +6124,7 @@ class HlLower {
 	function implementedInterfaces(object:IrObject):Array<String> {
 		var inherited = new SymbolMap<Bool>();
 		var baseName = object.base == null ? "" : Std.string(object.base);
-		while (baseName.length > 0 && view.hasObject(baseName)) {
+		while (!baseName.isEmpty() && view.hasObject(baseName)) {
 			var base = view.object(baseName);
 			if (base == null)
 				break;

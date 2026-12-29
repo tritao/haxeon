@@ -110,7 +110,7 @@ class IrTypedDispatch {
 		};
 
 	public static function adapterName(dispatch:String, object:String):String
-		return ADAPTER_PREFIX + dispatch.length + ":" + dispatch + ":" + object.length + ":" + object;
+		return ADAPTER_PREFIX + dispatch.byteLength() + ":" + dispatch + ":" + object.byteLength() + ":" + object;
 
 	/** Select the value ABI after physical value layouts are known, including nongeneric contracts. */
 	public static function rewriteValueCalls(functions:Array<IrFunction>, objects:Array<IrObject>,
@@ -150,16 +150,17 @@ class IrTypedDispatch {
 							default:
 						}
 					case IrOpcode.InstanceClosure:
-						var name = body.symbol(row).name, separator = name.lastIndexOf(".");
-						if (!StringTools.startsWith(name, PREFIX) && separator >= 0
-							&& isContract(name.substr(0, separator)))
+						var name = body.symbol(row).name, separator = name.findLast(".");
+						if (!StringTools.startsWith(name, PREFIX) && separator != null
+							&& isContract(name.slice(name.startIndex(), separator)))
 							switch [body.valueType(body.operand(row, 0)), body.valueType(body.output(row))] {
 								case [Virtual(ownerSym), Function(arguments, result)]
 									if (isValue(result)
 									|| Lambda.exists(arguments, isValue)): var owner = ownerSym.name();
 									changed = true;
 									if (edit)
-										body.setAux(row, IrSymbol.of(callName(owner, name.substr(separator + 1),
+										body.setAux(row,
+											IrSymbol.of(callName(owner, name.slice(name.indexAfter(separator)),
 											arguments, result)).id);
 								default:
 							}
@@ -178,8 +179,9 @@ class IrTypedDispatch {
 	public static function callName(contract:String, method:String, arguments:Array<IrType>,
 			result:IrType):String {
 		var signature = IrTypeIdentity.listText(arguments) + ":" + IrTypeIdentity.text(result);
-		return PREFIX + contract.length + ":" + contract + ":" + method + ":"
-			+ compiler.core.TextDigest.sha256(signature).substr(0, 32);
+		var digest = compiler.core.TextDigest.sha256(signature);
+		return PREFIX + contract.byteLength() + ":" + contract + ":" + method + ":"
+			+ digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(32));
 	}
 
 	/**

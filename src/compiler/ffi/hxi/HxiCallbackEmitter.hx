@@ -537,8 +537,8 @@ class HxiCallbackEmitter {
 	static function singleScalarCode(descriptor:String):Null<String> {
 		if (!StringTools.startsWith(descriptor, "{") || !StringTools.endsWith(descriptor, "}"))
 			return null;
-		var parts = descriptor.substring(1, descriptor.length - 1).split(";");
-		return parts.length == 3 && parts[2].indexOf(",") < 0 && parts[2].indexOf("{") < 0 ? parts[2] : null;
+		var parts = descriptor.removePrefix("{").removeSuffix("}").split(";");
+		return parts.length == 3 && !parts[2].contains(",") && !parts[2].contains("{") ? parts[2] : null;
 	}
 
 	/** The Wasm value letter a scalar descriptor code travels as in the Wasm32 C ABI. */

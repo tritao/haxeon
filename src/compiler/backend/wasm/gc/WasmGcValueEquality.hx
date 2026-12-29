@@ -85,20 +85,20 @@ class WasmGcValueEquality {
 		while (changed) {
 			changed = false;
 			if (StringTools.startsWith(current, WASM_SCALAR_FN_PREFIX)) {
-				var rest = current.substr(WASM_SCALAR_FN_PREFIX.length);
-				var colon = rest.indexOf(":");
-				if (colon > 0) {
-					current = rest.substr(colon + 1);
+				var rest = current.removePrefix(WASM_SCALAR_FN_PREFIX);
+				var colon = rest.find(":");
+				if (colon != null && rest.startIndex().isBefore(colon)) {
+					current = rest.slice(rest.indexAfter(colon));
 					changed = true;
 				}
 			} else if (StringTools.startsWith(current, NULLABLE_SCALAR_SPLIT_PREFIX)) {
-				current = current.substr(NULLABLE_SCALAR_SPLIT_PREFIX.length);
+				current = current.removePrefix(NULLABLE_SCALAR_SPLIT_PREFIX);
 				changed = true;
 			} else if (StringTools.startsWith(current, SCALAR_ARGS_PREFIX)) {
-				current = current.substr(SCALAR_ARGS_PREFIX.length);
+				current = current.removePrefix(SCALAR_ARGS_PREFIX);
 				changed = true;
 			} else if (StringTools.startsWith(current, OPTIONAL_SCALAR_PREFIX)) {
-				current = current.substr(OPTIONAL_SCALAR_PREFIX.length);
+				current = current.removePrefix(OPTIONAL_SCALAR_PREFIX);
 				changed = true;
 			}
 		}
@@ -156,7 +156,7 @@ class WasmGcValueEquality {
 						found = {typeName: typeName, boxed: false, outputId: body.output(row)};
 					} else if (StringTools.startsWith(name, EXACT_TEST_PREFIX) && body.operandCount(row) == 1
 						&& (body.operand(row, 0):Int) == targetArg) {
-						var typeName = name.substr(EXACT_TEST_PREFIX.length);
+						var typeName = name.removePrefix(EXACT_TEST_PREFIX);
 						if (found != null)
 							return null;
 						found = {typeName: typeName, boxed: true, outputId: body.output(row)};

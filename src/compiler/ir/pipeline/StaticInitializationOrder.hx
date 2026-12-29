@@ -232,9 +232,9 @@ class StaticInitializationOrder {
 		if (owner == null && !LambdaName.is(callee)) {
 			// A module function (`pack.Mod.f`) is a member of its module, as its variables are: Haxe keeps both in one class. So is
 			// an abstract's static method (`pack.Counter.total`) of the abstract, whose statics its storage class keeps.
-			var dot = origin.lastIndexOf(".");
-			if (dot > 0) {
-				var prefix = origin.substr(0, dot), statics = TypeStatics.storageName(prefix);
+			var dot = origin.findLast(".");
+			if (dot != null && origin.startIndex().isBefore(dot)) {
+				var prefix = origin.slice(origin.startIndex(), dot), statics = TypeStatics.storageName(prefix);
 				owner = classes.exists(statics) ? statics : ModuleFields.storageName(prefix);
 			}
 		}

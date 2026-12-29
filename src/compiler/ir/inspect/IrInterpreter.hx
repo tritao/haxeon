@@ -535,7 +535,8 @@ class IrInterpreter {
 			case "__array_join_bytes":
 				interpArray(arguments[0]).values.join(Std.string(arguments[1]));
 			case "__array_copy_any", "__array_slice_any", "__array_concat_any":
-				typedArrayNative(name.substring("__array_".length, name.lastIndexOf("_")), Dyn, arguments);
+				var operation = name.removePrefix("__array_");
+				typedArrayNative(operation.slice(operation.startIndex(), operation.findLast("_")), Dyn, arguments);
 			case "__array_get_any":
 				interpArray(arguments[0]).values[Std.int(arguments[1])];
 			case "__array_set_any":
@@ -1087,9 +1088,9 @@ class IrInterpreter {
 	static function stringHash(value:Dynamic):Int {
 		if (value == null)
 			return 0;
-		var text = Std.string(value), hash = text.length;
-		for (index in 0...text.length)
-			hash = hash * 31 + StringTools.fastCodeAt(text, index);
+		var bytes = Std.string(value).utf8Bytes(), hash = bytes.length;
+		for (index in 0...bytes.length)
+			hash = hash * 31 + bytes.get(index);
 		return hash;
 	}
 

@@ -85,10 +85,11 @@ enum abstract UnitKind(Int) {
 		if (GeneratedNames.isOwnerSpecialization(unit))
 			return OwnerSpecialization;
 		var member = GeneratedNames.inOwnerSpecialization(unit);
-		if (!member && StringTools.fastCodeAt(unit, 0) == "$".code)
+		if (!member && StringTools.startsWith(unit, "$"))
 			return StringTools.startsWith(unit, INLINE_CONSTANT) ? InlineConstant
 				: GeneratedNames.isSpecialization(unit) ? Specialization : sharedHelper(unit) ? SharedHelper : Made;
-		if (unit.lastIndexOf(INITIALIZER) > 0)
+		var marker = unit.findLast(INITIALIZER);
+		if (marker != null && marker != unit.startIndex())
 			return Initializer;
 		if (StringTools.endsWith(unit, DECLARATION))
 			return Declaration;
@@ -97,7 +98,7 @@ enum abstract UnitKind(Int) {
 
 	/** Whether function `name` is a shared helper, by its name: a call may name one in a module not read yet. */
 	public static function sharedHelper(name:String):Bool {
-		if (StringTools.fastCodeAt(name, 0) != "$".code)
+		if (!StringTools.startsWith(name, "$"))
 			return false;
 		for (prefix in sharedPrefixes)
 			if (StringTools.startsWith(name, prefix))
@@ -110,15 +111,15 @@ enum abstract UnitKind(Int) {
 		return className + INITIALIZER + field;
 
 	/** The class whose field initializer `unit` is, or null for a unit of another kind. */
-	public static function initializedClass(unit:String):Null<String>
-		return of(unit) == Initializer ? unit.substr(0, unit.lastIndexOf(INITIALIZER)) : null;
+	public static function initializedClass(unit:String):Null<String> {
+		var split = of(unit) == Initializer ? unit.splitOnceLast(INITIALIZER) : null;
+		return split == null ? null : split.before;
+	}
 
 	/** The field whose initializer `unit` is, `<Class>.<field>`, or null for a unit of another kind. A field's name holds no dot. */
 	public static function initializedField(unit:String):Null<String> {
-		if (of(unit) != Initializer)
-			return null;
-		var index = unit.lastIndexOf(INITIALIZER);
-		return unit.substr(0, index) + "." + unit.substr(index + INITIALIZER.length);
+		var split = of(unit) == Initializer ? unit.splitOnceLast(INITIALIZER) : null;
+		return split == null ? null : split.before + "." + split.after;
 	}
 
 	/** The unit that types the value of the inline field `field`, `<Class>.<field>`. */
@@ -127,7 +128,7 @@ enum abstract UnitKind(Int) {
 
 	/** The inline field whose value `unit` is, `<Class>.<field>`, or null for a unit of another kind. */
 	public static function constantField(unit:String):Null<String>
-		return StringTools.startsWith(unit, INLINE_CONSTANT) ? unit.substr(INLINE_CONSTANT.length) : null;
+		return StringTools.startsWith(unit, INLINE_CONSTANT) ? unit.removePrefix(INLINE_CONSTANT) : null;
 
 	/** The unit that types the declaration of `className`. */
 	public static inline function declaration(className:String):String
@@ -135,11 +136,11 @@ enum abstract UnitKind(Int) {
 
 	/** The class whose declaration `unit` types, or null for a unit of another kind. */
 	public static function declaredClass(unit:String):Null<String>
-		return StringTools.endsWith(unit, DECLARATION) ? unit.substr(0, unit.length - DECLARATION.length) : null;
+		return StringTools.endsWith(unit, DECLARATION) ? unit.removeSuffix(DECLARATION) : null;
 
 	/** The class whose constructor `unit` is, a specialized one's too, or null for a unit of another kind. */
 	public static function constructedClass(unit:String):Null<String>
-		return StringTools.endsWith(unit, CONSTRUCTOR) ? unit.substr(0, unit.length - CONSTRUCTOR.length) : null;
+		return StringTools.endsWith(unit, CONSTRUCTOR) ? unit.removeSuffix(CONSTRUCTOR) : null;
 
 	/**
 	 * The module that holds `unit`, told by its declaration: `owners` maps each declared function to its module, and a class's

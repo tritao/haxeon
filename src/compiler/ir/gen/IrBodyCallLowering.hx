@@ -115,7 +115,7 @@ class IrBodyCallLowering {
 	static function lowerCall(gen:IrGenerator, body:TypedBody, base:Int, a0:Int, a1:Int, exprType:CompilerType,
 			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var name = body.strings[a0];
-		var firstChar = name.length > 0 ? StringTools.fastCodeAt(name, 0) : 0;
+		var firstChar = !name.isEmpty() ? StringTools.fastCodeAt(name, 0) : 0;
 		var argsStart = a1, argsCount = body.ints[base + 4];
 		var handledCall:Null<IrValue> = null;
 		if (firstChar == "$".code) {
@@ -500,10 +500,9 @@ class IrBodyCallLowering {
 				rootCompilerType, builder, localTypes);
 			localTypes.set(receiverLocal, receiver.type);
 			builder.store(receiverLocal, receiver);
-			var arguments = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes),
-				separator = IrGenerator.lastSeparator(name);
+			var arguments = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes);
 			return builder.methodCall(builder.load(receiverLocal, receiver.type),
-				name.substring(separator + 1, name.length), arguments, gen.lowerType(exprType));
+				IrGenerator.lastSegment(name), arguments, gen.lowerType(exprType));
 		}
 		var receiver = IrBodyPlaceLowering.lowerOwnerReceiver(gen, body, objId, builder, localTypes);
 		if (builder.isTerminated())
@@ -511,8 +510,7 @@ class IrBodyCallLowering {
 		var callArgs = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes);
 		if (builder.isTerminated())
 			return receiver;
-		var separator = IrGenerator.lastSeparator(name);
-		var method = name.substring(separator + 1, name.length);
+		var method = IrGenerator.lastSegment(name);
 		var objType = body.types[body.exprTypeAt(objId)];
 		var retIr = gen.lowerType(exprType);
 		if (receiver.type.match(Dyn) && gen.isErasedGenericOwner(objType))
@@ -557,9 +555,9 @@ class IrBodyCallLowering {
 		var objType = body.types[body.exprTypeAt(objId)];
 		var dispatched = compiler.types.typing.calls.DefaultArguments.dispatchTarget(name),
 			method = dispatched == null ? name : dispatched,
-			separator = IrGenerator.lastSeparator(method),
-			owner = method.substring(0, separator),
-			member = method.substring(separator + 1),
+			separator = method.findLast("."),
+			owner = separator == null ? "" : method.slice(method.startIndex(), separator),
+			member = IrGenerator.lastSegment(method),
 			closureType = gen.lowerType(exprType);
 		var typedDispatch:Null<String> = null;
 		switch closureType {

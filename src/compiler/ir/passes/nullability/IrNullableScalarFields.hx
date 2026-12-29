@@ -242,8 +242,8 @@ class IrNullableScalarFieldsPass extends compiler.ir.pipeline.IrFunctionPass {
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {}
 
 	override public function fact(kind:Int, key:String):Int {
-		var split = key.indexOf("\u0001");
-		return fields.storageCode(key.substr(0, split), key.substr(split + 1));
+		var parts = key.splitOnce("\u0001") ?? {before: "", after: key};
+		return fields.storageCode(parts.before, parts.after);
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {

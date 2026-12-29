@@ -283,10 +283,11 @@ class HxiParser {
 
 	function parseHex64(text:String, span:SourceSpan):Int64 {
 		var value = Int64.ofInt(0);
-		for (index in 2...text.length) {
+		var bytes = text.utf8Bytes();
+		for (index in 2...bytes.length) {
 			if (Int64.compare(Int64.ushr(value, 60), Int64.ofInt(0)) != 0)
 				fail('Flag integer literal "$text" exceeds 64 bits', span);
-			var code = text.charCodeAt(index) ?? 0,
+			var code = bytes.get(index),
 				digit = (code >= "0".code
 					&& code <= "9".code) ? code - "0".code : (code >= "A".code
 					&& code <= "F".code) ? code - "A".code + 10 : code - "a".code + 10;
@@ -334,8 +335,9 @@ class HxiParser {
 
 	static function parseHex(text:String):Int {
 		var value = 0;
-		for (index in 2...text.length) {
-			var code = text.charCodeAt(index) ?? 0,
+		var bytes = text.utf8Bytes();
+		for (index in 2...bytes.length) {
+			var code = bytes.get(index),
 				digit = (code >= "0".code
 					&& code <= "9".code) ? code - "0".code : (code >= "A".code
 					&& code <= "F".code) ? code - "A".code + 10 : code - "a".code + 10;
@@ -438,7 +440,7 @@ class HxiParser {
 
 	function rememberDocumentation(name:String, span:SourceSpan):Void {
 		var value = DocumentationTools.forSpan(source, comments, span);
-		if (value.raw.length > 0)
+		if (!value.raw.isEmpty())
 			documentation.set(name, {
 				raw: value.raw,
 				lines: value.lines,
@@ -451,7 +453,7 @@ class HxiParser {
 		var output = new StringBuf();
 		output.add(indent + "/**\n");
 		for (line in lines)
-			output.add(indent + " *" + (line.length == 0 ? "" : " " + line) + "\n");
+			output.add(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
 		output.add(indent + " */\n");
 		return output.toString();
 	}
@@ -489,7 +491,7 @@ class HxiParser {
 			fail('@$name requires one value', current().span);
 		if (!StringTools.startsWith(entry[0], '"'))
 			fail('@$name requires a string value', current().span);
-		return entry[0].substring(1, entry[0].length - 1);
+		return entry[0].removePrefix('"').removeSuffix('"');
 	}
 
 	function metadataOwnership(values:Map<String, Array<String>>, name:String):HxiOwnership {
@@ -497,7 +499,7 @@ class HxiParser {
 		if (entry == null)
 			return Unspecified;
 		if (entry.length == 1 && StringTools.startsWith(entry[0], '"') && StringTools.endsWith(entry[0], '"'))
-			return Owned(entry[0].substring(1, entry[0].length - 1));
+			return Owned(entry[0].removePrefix('"').removeSuffix('"'));
 		return Unspecified;
 	}
 
@@ -516,7 +518,7 @@ class HxiParser {
 		for (value in entry) {
 			if (!StringTools.startsWith(value, '"'))
 				fail('@$name requires string values', current().span);
-			var dependency = value.substring(1, value.length - 1);
+			var dependency = value.removePrefix('"').removeSuffix('"');
 			if (!isIdentifier(dependency))
 				fail('@$name contains an invalid interface name "$dependency"', current().span);
 			result.push(dependency);
@@ -542,10 +544,11 @@ class HxiParser {
 	}
 
 	static function isIdentifier(value:String):Bool {
-		if (value.length == 0 || !isIdentifierStart(value.charCodeAt(0) ?? 0))
+		var bytes = value.utf8Bytes();
+		if (bytes.length == 0 || !isIdentifierStart(bytes.get(0)))
 			return false;
-		for (index in 1...value.length) {
-			var code = value.charCodeAt(index) ?? 0;
+		for (index in 1...bytes.length) {
+			var code = bytes.get(index);
 			if (!isIdentifierStart(code) && !(code >= "0".code && code <= "9".code))
 				return false;
 		}
@@ -564,13 +567,14 @@ class HxiParser {
 	}
 
 	static function isIntegerLiteral(value:String):Bool {
-		if (value.length == 0)
+		var bytes = value.utf8Bytes();
+		if (bytes.length == 0)
 			return false;
-		var index = value.charCodeAt(0) == "-".code ? 1 : 0;
-		if (index == value.length)
+		var index = bytes.get(0) == "-".code ? 1 : 0;
+		if (index == bytes.length)
 			return false;
-		while (index < value.length) {
-			var code = value.charCodeAt(index) ?? 0;
+		while (index < bytes.length) {
+			var code = bytes.get(index);
 			if (code < "0".code || code > "9".code)
 				return false;
 			index++;
@@ -579,11 +583,11 @@ class HxiParser {
 	}
 
 	static function isHexInteger(value:String):Bool {
-		if (value.length < 3 || value.charCodeAt(0) != "0".code
-			|| (value.charCodeAt(1) != "x".code && value.charCodeAt(1) != "X".code))
+		var bytes = value.utf8Bytes();
+		if (bytes.length < 3 || bytes.get(0) != "0".code || (bytes.get(1) != "x".code && bytes.get(1) != "X".code))
 			return false;
-		for (index in 2...value.length) {
-			var code = value.charCodeAt(index) ?? 0;
+		for (index in 2...bytes.length) {
+			var code = bytes.get(index);
 			if (!((code >= "0".code && code <= "9".code)
 				|| (code >= "A".code && code <= "F".code)
 				|| (code >= "a".code && code <= "f".code)))

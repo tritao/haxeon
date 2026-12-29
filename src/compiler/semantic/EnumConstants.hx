@@ -28,7 +28,7 @@ class EnumConstants {
 
 	/** The constant whose getter is `method`, or null when it is no getter. */
 	public static function constantOf(method:String):Null<String>
-		return isGetter(method) ? method.substr(0, method.length - SUFFIX.length) : null;
+		return isGetter(method) ? method.removeSuffix(SUFFIX) : null;
 
 	/** The constant `name` that `enumDecl` declares, or null. */
 	public static function declared(enumDecl:AstEnum, name:String):Null<AstEnumConstant> {

@@ -65,7 +65,7 @@ class HlTypedMethodTables {
 		while (at < found.length) {
 			var dispatcher = found[at].dispatcher,
 				fn = dispatchers[dispatcher],
-				key = "$typed-method:" + fn.name.length + ":" + fn.name + ":"
+				key = "$typed-method:" + fn.name.byteLength() + ":" + fn.name + ":"
 					+ compiler.ir.IrTypeIdentity
 					.listText([for (i in 1...fn.arguments.length) fn.arguments[i].type])
 					+ ":"

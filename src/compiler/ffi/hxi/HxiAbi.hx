@@ -79,8 +79,8 @@ class HxiAbi {
 			case "portable64": 64;
 			default: throw new InternalError('Unsupported HXI target architecture "$architecture"');
 		}
-		var windows = this.target.indexOf("windows") >= 0 || this.target.indexOf("mingw") >= 0
-			|| this.target.indexOf("msvc") >= 0;
+		var windows = this.target.contains("windows") || this.target.contains("mingw")
+			|| this.target.contains("msvc");
 		longBits = windows ? 32 : pointerBits;
 		wcharBits = windows ? 16 : 32;
 		scalarAlignLimit = switch architecture {

@@ -96,10 +96,10 @@ class ModuleScope {
 				&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
 				for (entry in moduleAliases) {
 					var qualifiedSourceName = entry.sourceName;
-					if (StringTools.startsWith(qualifiedSourceName, importedModule + ".")) {
-						var nestedStart = importedModule.length + 1,
-							nestedName = qualifiedSourceName.substring(nestedStart, qualifiedSourceName.length);
-						if (nestedName.indexOf(".") < 0 && !aliases.exists(nestedName))
+					var modulePrefix = importedModule + ".";
+					if (StringTools.startsWith(qualifiedSourceName, modulePrefix)) {
+						var nestedName = qualifiedSourceName.removePrefix(modulePrefix);
+						if (!nestedName.contains(".") && !aliases.exists(nestedName))
 							aliases.set(nestedName, entry.declarationName);
 					}
 				}

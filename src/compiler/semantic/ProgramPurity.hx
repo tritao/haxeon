@@ -597,7 +597,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				continue;
 			var name = stored.nameOf(storedId);
 			if (rec.role & FRESH != 0)
-				walkConstruction(name.substr(PurityInference.constructorFact("").length), owners, nodesChanged,
+				walkConstruction(name.removePrefix(PurityInference.constructorFact("")), owners, nodesChanged,
 					true, true);
 			else
 				walkFunction(name, owners, nodesChanged, true, true);
@@ -751,7 +751,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			var name = reached.pop();
 			if (name != null && stored.nodeByName(name) == null && !walked.exists(stored.idOf(name))
 				&& !walk(name,
-				moduleOf(name.substr(StringTools.startsWith(name, construction) ? construction.length : 0)) ?? "",
+				moduleOf(name.removePrefix(construction)) ?? "",
 				null))
 				return false;
 		}
@@ -793,7 +793,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			module:String):Null<PurityNodeRecord> {
 		var construction = PurityInference.constructorFact(""), role:Int, found:PurityDependencyEntry;
 		if (StringTools.startsWith(name, construction)) {
-			var owner = name.substr(construction.length),
+			var owner = name.removePrefix(construction),
 				declaration = loaded.classes.entry(owner),
 				fn = loaded.signatures.entry(owner + ".new");
 			if (declaration == null || local.freshConstructorKey(owner) == null || (fn != null && fn.isExtern == true))
@@ -1086,10 +1086,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	function declares(name:String):Bool {
 		if (StringTools.startsWith(name, ReceiverMutationInference.PREFIX))
-			return signatures.exists(name.substr(ReceiverMutationInference.PREFIX.length));
+			return signatures.exists(name.removePrefix(ReceiverMutationInference.PREFIX));
 		var construction = PurityInference.constructorFact("");
 		if (StringTools.startsWith(name, construction))
-			return classes.exists(name.substr(construction.length));
+			return classes.exists(name.removePrefix(construction));
 		return signatures.exists(name);
 	}
 
@@ -1622,7 +1622,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		if (names == null)
 			for (key in workPure.keys())
 				if (StringTools.startsWith(key, ReceiverMutationInference.PREFIX))
-					keys.push(key.substr(ReceiverMutationInference.PREFIX.length));
+					keys.push(key.removePrefix(ReceiverMutationInference.PREFIX));
 		for (name in keys) {
 			var fn = signatures.get(name), key = ReceiverMutationInference.PREFIX + name;
 			var answer = fn != null && PurityInference.readOnlyReceiver(name, fn, classes, abstracts, aliases);

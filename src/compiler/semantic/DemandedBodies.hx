@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.QualifiedName;
 import compiler.core.StdlibNames;
 import compiler.modules.ModuleState;
 import compiler.semantic.DeclarationFacts;
@@ -693,15 +694,15 @@ class DemandedBodies {
 			if (names.declarationModule(name) == null && record.gaveFirst(CREATED + name))
 				return true;
 		for (name in record.statics.keys()) {
-			var dot = name.lastIndexOf(".");
-			if (dot <= 0)
+			var owner = QualifiedName.parentOrEmpty(name);
+			if (owner.isEmpty())
 				continue;
-			var owner = name.substr(0, dot), module = names.declarationModule(owner);
+			var module = names.declarationModule(owner);
 			if (module != null && !changed.exists(module))
 				continue;
 			var found = module == null ? null : lookup(module),
 				declaration = found == null ? null : found.classes.get(owner),
-				field = name.substr(dot + 1),
+				field = QualifiedName.last(name),
 				declared = false;
 			if (declaration != null)
 				for (candidate in declaration.fields)
@@ -946,8 +947,8 @@ class DemandedBodies {
 
 	/** The type or module `name` is a member of, whose own statics and functions its body names without qualifying them. */
 	static function ownerOf(name:String):Null<String> {
-		var dot = name.lastIndexOf(".");
-		return dot > 0 ? name.substr(0, dot) : null;
+		var owner = QualifiedName.parentOrEmpty(name);
+		return owner.isEmpty() ? null : owner;
 	}
 
 	static function required(dependencies:ScannedDependencies):BodyReferences {
@@ -1010,7 +1011,7 @@ class DemandedBodies {
 			local = contexts() ? UNQUALIFIED + (module ?? "") + UNQUALIFIED + (scope ?? "") : NAMES;
 		for (index in 0...references.namesCount()) {
 			var name = references.name(index);
-			if (takes(name.indexOf(".") < 0 ? local : NAMES, name, giver))
+			if (takes(!name.contains(".") ? local : NAMES, name, giver))
 				followName(name, own, ownClass, scope);
 		}
 		for (index in 0...references.typesCount()) {
@@ -1038,7 +1039,7 @@ class DemandedBodies {
 			ownClass = own == null || scope == null ? null : own.classes.get(scope),
 			local = contexts() ? UNQUALIFIED + (module ?? "") + UNQUALIFIED + (scope ?? "") : NAMES;
 		for (name in references.names.keys())
-			if (takes(name.indexOf(".") < 0 ? local : NAMES, name, giver))
+			if (takes(!name.contains(".") ? local : NAMES, name, giver))
 				followName(name, own, ownClass, scope);
 		for (type in references.types.keys())
 			if (takes(TYPES, type, giver))
@@ -1056,7 +1057,7 @@ class DemandedBodies {
 
 	function followName(name:String, own:Null<ModuleLookup>, ownClass:Null<AstClass>, scope:Null<String>):Void {
 		reach(name);
-		if (name.indexOf(".") < 0) {
+		if (!name.contains(".")) {
 			// An unqualified name is a local, or a function or static of the type or module the body is in.
 			if (own != null && scope != null) {
 				var member = own.member(scope, name);
@@ -1096,7 +1097,7 @@ class DemandedBodies {
 			?filePath:String):Void {
 		if (StringTools.startsWith(method, "$unit:")) {
 			if (filePath != null)
-				for (typeName in names.unitScopes.candidatesFor(filePath, method.substr(6)))
+				for (typeName in names.unitScopes.candidatesFor(filePath, method.removePrefix("$unit:")))
 					create(typeName);
 			return;
 		}
@@ -1134,14 +1135,13 @@ class DemandedBodies {
 
 	/** A static field's initializer and accessors, when `name` names one. */
 	function readStatic(name:String):Void {
-		var dot = name.lastIndexOf(".");
-		if (dot <= 0 || readFields.exists(name))
+		var className = QualifiedName.parentOrEmpty(name);
+		if (className.isEmpty() || readFields.exists(name))
 			return;
-		var className = name.substr(0, dot),
-			found = typeLookup(className),
+		var found = typeLookup(className),
 			owner = found == null ? null : found.classes.get(className);
 		if (owner != null)
-			readStaticField(owner, name.substr(dot + 1));
+			readStaticField(owner, QualifiedName.last(name));
 		readFields.set(name, true);
 	}
 
@@ -1223,7 +1223,7 @@ private class ModuleLookup {
 			var list = members.get(owner);
 			if (list != null)
 				for (full in list)
-					named.set(full.substr(owner.length + 1), full);
+					named.set(full.removePrefix(owner + "."), full);
 			byShortName.set(owner, named);
 		}
 		return named.get(name);
@@ -1249,9 +1249,9 @@ private class ModuleLookup {
 
 	function add(fn:AstFunction):Void {
 		functions.set(fn.name, fn);
-		var dot = fn.name.lastIndexOf(".");
-		if (dot > 0) {
-			var owner = fn.name.substr(0, dot), list = members.get(owner);
+		var owner = QualifiedName.parentOrEmpty(fn.name);
+		if (!owner.isEmpty()) {
+			var list = members.get(owner);
 			if (list == null) {
 				list = [];
 				members.set(owner, list);

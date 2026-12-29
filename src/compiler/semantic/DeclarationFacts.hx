@@ -1,6 +1,7 @@
 package compiler.semantic;
 
 import compiler.core.NameIndex;
+import compiler.core.QualifiedName;
 import compiler.query.NarrowColumn;
 import compiler.semantic.GenericSpecializationRegistry.GenericSpecializationRequest;
 
@@ -769,7 +770,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (index in 0...reads.length) {
 			var id = reads[index];
 			if (aspects[id] == (FactAspect.ClassField:Int)) {
-				var name = nameOf(id), owner = name.substr(0, name.lastIndexOf("."));
+				var name = nameOf(id), owner = QualifiedName.parentOrEmpty(name);
 				var all = known(FactAspect.Members, owner);
 				if (all >= 0 && reads.contains(all)) {
 					if (kept == null)
@@ -1039,9 +1040,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			var record = unitRecord(id);
 			if (record != null && include(record.module) && !leftOut.exists(nameOf(id))) {
 				visit(id);
-				var name = nameOf(id), dot = name.lastIndexOf(".");
-				if (dot > 0)
-					declared.set(name.substr(0, dot), true);
+				var name = nameOf(id), owner = QualifiedName.parentOrEmpty(name);
+				if (!owner.isEmpty())
+					declared.set(owner, true);
 			}
 		}
 		var next = 0;
@@ -1072,8 +1073,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		prints.visitKeys(include, id -> if (aspects[id] == (FactAspect.Shape:Int)) declared.set(nameOf(id), true));
 		for (id in 0...throughAt.length)
 			if (throughOf(id) != null) {
-				var name = nameOf(id), dot = name.lastIndexOf(".");
-				if (seen.get(id) != 0 || declared.exists(name) || (dot > 0 && declared.exists(name.substr(0, dot)))) {
+				var name = nameOf(id), owner = QualifiedName.parentOrEmpty(name);
+				if (seen.get(id) != 0 || declared.exists(name) || (!owner.isEmpty() && declared.exists(owner))) {
 					retain(id);
 					ahead.push(id);
 				}

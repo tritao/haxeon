@@ -106,24 +106,24 @@ class HxiAudit {
 			var value = line;
 			while (true) {
 				if (inBlock) {
-					var blockClose = value.indexOf("*/");
-					if (blockClose < 0) {
+					var ended = value.splitOnce("*/");
+					if (ended == null) {
 						value = "";
 						break;
 					}
-					value = value.substr(blockClose + 2);
+					value = ended.after;
 					inBlock = false;
 				}
-				var open = value.indexOf("/*");
-				if (open < 0)
+				var opened = value.splitOnce("/*");
+				if (opened == null)
 					break;
-				var commentClose = value.indexOf("*/", open + 2);
-				if (commentClose < 0) {
-					value = value.substr(0, open);
+				var closed = opened.after.splitOnce("*/");
+				if (closed == null) {
+					value = opened.before;
 					inBlock = true;
 					break;
 				}
-				value = value.substr(0, open) + value.substr(commentClose + 2);
+				value = opened.before + closed.after;
 			}
 			output.add(value);
 			output.add("\n");

@@ -200,7 +200,7 @@ class WasmGcAggregates {
 	public function fieldGet(object:IrValue, fieldName:String, destination:Int,
 			objectLocal:Int):Array<WasmInstruction> {
 		if (StringTools.startsWith(fieldName, WasmScalarAbi.RESULT_FIELD_PREFIX)) {
-			var index = Std.parseInt(fieldName.substr(WasmScalarAbi.RESULT_FIELD_PREFIX.length)),
+			var index = Std.parseInt(fieldName.removePrefix(WasmScalarAbi.RESULT_FIELD_PREFIX)),
 				results = representation.functionState().scalarResults.get(object.id);
 			if (index == null || results == null)
 				throw new InternalError('Missing scalar Wasm GC call result $fieldName');

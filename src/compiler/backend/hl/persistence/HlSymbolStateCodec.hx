@@ -109,7 +109,7 @@ class HlSymbolStateCodec {
 		var result = [], seen:Map<String, Bool> = [];
 		for (_ in 0...readCount(input)) {
 			var name = readString(input, total), index = input.readInt32();
-			if (name.length == 0 || index < 0 || seen.exists(name))
+			if (name.isEmpty() || index < 0 || seen.exists(name))
 				throw new InternalError("Invalid HashLink named index");
 			seen.set(name, true);
 			result.push({name: name, index: index});
@@ -129,7 +129,7 @@ class HlSymbolStateCodec {
 		var result = [], seen:Map<String, Bool> = [];
 		for (_ in 0...readCount(input)) {
 			var name = readString(input, total);
-			if (name.length == 0 || seen.exists(name))
+			if (name.isEmpty() || seen.exists(name))
 				throw new InternalError("Invalid HashLink slot owner");
 			seen.set(name, true);
 			result.push({name: name, slots: readMap(input, total)});

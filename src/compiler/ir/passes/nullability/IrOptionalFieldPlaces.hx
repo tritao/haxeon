@@ -131,10 +131,10 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 		return functions;
 
 	override public function fact(kind:Int, key:String):Int {
-		var split = key.indexOf("\n"),
-			parts:Array<String> = cast haxe.Json.parse(key.substr(0, split));
+		var pair = key.splitOnce("\n") ?? {before: "", after: key},
+			parts:Array<String> = cast haxe.Json.parse(pair.before);
 		return switch declaredType(parts[0], parts[1], parts.slice(2)) {
-			case Nullable(Obj(nameSym)) if (IrTypeIdentity.text(Obj(nameSym)) == key.substr(split + 1)): 1;
+			case Nullable(Obj(nameSym)) if (IrTypeIdentity.text(Obj(nameSym)) == pair.after): 1;
 			default: 0;
 		};
 	}

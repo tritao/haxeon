@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.QualifiedName;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstVisibility;
 
@@ -16,7 +17,7 @@ class ModuleFields {
 
 	/** The hidden class that stores the module-level variables of `moduleName`, as the module declares it. */
 	public static inline function className(moduleName:String):String
-		return moduleName.substr(moduleName.lastIndexOf(".") + 1) + SUFFIX;
+		return QualifiedName.last(moduleName) + SUFFIX;
 
 	/** The canonical name of that class. */
 	public static inline function storageName(moduleName:String):String

@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.QualifiedName;
 import compiler.modules.ModuleState;
 import compiler.semantic.ProgramNames.ModuleNameParts;
 import compiler.semantic.ProgramNames.SourceAlias;
@@ -84,8 +85,7 @@ class UnitScopeTable {
 		for (typeName in suffixesByType.keys()) {
 			if (privateTypeModules.exists(typeName))
 				continue;
-			var dot = typeName.lastIndexOf("."),
-				pkg = dot < 0 ? "" : typeName.substring(0, dot);
+			var pkg = QualifiedName.parentOrEmpty(typeName);
 			// A secondary type in a root-package module is only visible where declared or explicitly imported.
 			if (pkg == "" && declaringModule.get(typeName) != typeName)
 				continue;
@@ -99,8 +99,7 @@ class UnitScopeTable {
 		for (typeName in dimensionalSet.keys()) {
 			if (privateTypeModules.exists(typeName))
 				continue;
-			var dot = typeName.lastIndexOf("."),
-				pkg = dot < 0 ? "" : typeName.substring(0, dot);
+			var pkg = QualifiedName.parentOrEmpty(typeName);
 			if (pkg == "" && declaringModule.get(typeName) != typeName)
 				continue;
 			var list = publicDimByPackage.get(pkg);
@@ -165,7 +164,7 @@ class UnitScopeTable {
 			}
 			// 3. Same-package, enclosing-package, and primary root-package abstracts.
 			var pkg = part.packageName;
-			while (pkg != null && pkg.length > 0) {
+			while (pkg != null && !pkg.isEmpty()) {
 				var inPkg = publicByPackage.get(pkg);
 				if (inPkg != null)
 					for (t in inPkg)
@@ -174,8 +173,7 @@ class UnitScopeTable {
 				if (dimInPkg != null)
 					for (t in dimInPkg)
 						add(t);
-				var dot = pkg.lastIndexOf(".");
-				pkg = dot < 0 ? "" : pkg.substring(0, dot);
+				pkg = QualifiedName.parentOrEmpty(pkg);
 			}
 			var rootUnits = publicByPackage.get("");
 			if (rootUnits != null)

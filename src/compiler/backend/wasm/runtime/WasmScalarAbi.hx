@@ -118,7 +118,7 @@ class WasmScalarAbi {
 					safe = false;
 			}
 			if (hasValue && safe) {
-				var name = "$wasm:scalar-function:" + fn.name.length + ":" + fn.name;
+				var name = "$wasm:scalar-function:" + fn.name.byteLength() + ":" + fn.name;
 				directClones.set(fn.symbol.symbolId(), name);
 				signatures.set(SymbolTable.intern(name), {
 					arguments: args,
@@ -229,7 +229,7 @@ class WasmScalarAbi {
 				if (fn == null)
 					throw new InternalError('Missing scalar method "$name"');
 				var args = [for (argument in fn.arguments) argument.type],
-					clone = "$wasm:scalar-method:" + name.length + ":" + name;
+					clone = "$wasm:scalar-method:" + name.byteLength() + ":" + name;
 				methodClones.set(id, clone);
 				signatures.set(SymbolTable.intern(clone), {
 					arguments: args,
@@ -268,7 +268,7 @@ class WasmScalarAbi {
 	}
 
 	public static function virtualKey(receiver:IrType, method:String):String
-		return Std.string(receiver) + ":" + method.length + ":" + method;
+		return Std.string(receiver) + ":" + method.byteLength() + ":" + method;
 
 	function planScalarVirtuals():Void {
 		var index = IrProgramIndex.of(program), seen = new SymbolMap<Bool>();
@@ -1187,7 +1187,7 @@ class WasmScalarAbi {
 							owner = body.operand(row, 0),
 							name = body.symbol(row).name;
 						var fields = handles.get(owner),
-							index = Std.parseInt(name.substr(RESULT_FIELD_PREFIX.length));
+							index = Std.parseInt(name.removePrefix(RESULT_FIELD_PREFIX));
 						if (fields == null || index == null)
 							throw new InternalError('Invalid scalar call result "$name" in ${fn.name}');
 						var fieldIndex:Int = index;

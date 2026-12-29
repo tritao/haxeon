@@ -422,9 +422,9 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		if (kind == ANY)
 			return anyCandidate ? 1 : 0;
 		if (kind == RESOLVE) {
-			var known = stageMemos, split = key.indexOf("\u0001");
-			return known == null ? 0 : known.stageFacts.intern(resolveMethod(key.substr(0, split),
-				key.substr(split + 1)) ?? "");
+			var known = stageMemos, parts = key.splitOnce("\u0001") ?? {before: "", after: key};
+			return known == null ? 0 : known.stageFacts.intern(resolveMethod(parts.before,
+				parts.after) ?? "");
 		}
 		var keyId = SymbolTable.known(key), called = keyId.isNone() ? null : candidates.get(keyId), known = stageMemos;
 		if (called == null)

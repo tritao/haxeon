@@ -1277,7 +1277,7 @@ class WasmGcTypePlan {
 	}
 
 	static function segment(value:String):String
-		return value.length + ":" + value;
+		return value.byteLength() + ":" + value;
 
 	static function irFunctionSignatureKey(arguments:Array<IrType>, result:IrType):String
 		return arguments.length + ":" + [for (argument in arguments) segment(typeKey(argument))].join("")

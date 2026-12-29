@@ -376,7 +376,7 @@ class StaticExtensionTable {
 			modulePath = parts.join(".");
 		}
 		var module:Null<ModuleState> = null;
-		if (packageName != null && modulePath.indexOf(".") < 0)
+		if (packageName != null && !modulePath.contains("."))
 			module = states.get(packageName + "." + modulePath);
 		if (module == null)
 			module = states.get(modulePath);
@@ -544,7 +544,7 @@ class StaticExtensionTable {
 		var result:Array<ModuleDeclaration> = [];
 		for (declaration in ast.classes)
 			// The classes ModuleFields and TypeStatics generate (`Mod$fields`, `A$statics`) hold variables, not extensions.
-			if (declaration.name.indexOf("$") < 0)
+			if (!declaration.name.contains("$"))
 				result.push({
 					isAlias: false,
 					name: declaration.name,
@@ -610,8 +610,8 @@ class StaticExtensionTable {
 	}
 
 	static function isUpperCase(part:String):Bool {
-		var code = part.charCodeAt(0);
-		return code != null && code >= "A".code && code <= "Z".code;
+		var code = part.isEmpty() ? -1 : part.codePointAt(part.startIndex());
+		return code >= "A".code && code <= "Z".code;
 	}
 
 	static function expressionPath(expression:AstExpression):Null<String>

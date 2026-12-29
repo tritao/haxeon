@@ -277,8 +277,10 @@ class HlLoweringDecisions {
 	/** Globals created on demand by lowering, including enum constants owned by the enum's declaring section. */
 	public static function lazyGlobalType(name:String):Null<IrType> {
 		var prefix = compiler.backend.hl.incremental.HlSymbolTable.ENUM_CONSTANT_PREFIX;
-		if (StringTools.startsWith(name, prefix))
-			return IrType.Enum(SymbolTable.intern(name.substring(prefix.length, name.lastIndexOf(":"))));
+		if (StringTools.startsWith(name, prefix)) {
+			var rest = name.removePrefix(prefix);
+			return IrType.Enum(SymbolTable.intern(rest.slice(rest.startIndex(), rest.findLast(":"))));
+		}
 		return lazySharedGlobalType(name);
 	}
 
@@ -355,7 +357,7 @@ class HlLoweringDecisions {
 		var offset = constantOf(body, body.operand(row, 2)), signed = 0, width = 0;
 		if (offset < 0)
 			return null;
-		switch name.substring(VALUE_ARRAY_READ.length) {
+		switch name.removePrefix(VALUE_ARRAY_READ) {
 			case "ref":
 				return {offset: offset, width: 64, signed: false, reference: true};
 			case "bool": width = 8;
@@ -384,7 +386,7 @@ class HlLoweringDecisions {
 			|| !readsInline(body.valueType(body.operand(row, 0))))
 			return null;
 		var offset = constantOf(body, body.operand(row, 2)),
-			width = switch name.substring(VALUE_ARRAY_WRITE.length) {
+			width = switch name.removePrefix(VALUE_ARRAY_WRITE) {
 				case "i32" | "i64": constantOf(body, body.operand(row, 3));
 				case "f32": 32;
 				case "f64": 64;
@@ -421,11 +423,11 @@ class HlLoweringDecisions {
 	 * pointer (a record, a span or an out-pointer, whatever its mode), so the call needs no conversion and no box.
 	 */
 	public static function directCNative(native:IrCNative):Null<DirectCNative> {
-		var signature = native.signature, separator = signature.indexOf(">");
+		var signature = native.signature, separator = signature.find(">");
 		// A record by value (`{`) or a calling convention of its own (`@`) stays with the dispatch.
-		if (separator < 0 || signature.indexOf("{") >= 0 || signature.indexOf("@") >= 0)
+		if (separator == null || signature.contains("{") || signature.contains("@"))
 			return null;
-		var argumentText = signature.substring(0, separator),
+		var argumentText = signature.slice(signature.startIndex(), separator),
 			codes:Array<CValueCode> = [];
 		if (argumentText != "")
 			for (part in argumentText.split(",")) {
@@ -440,7 +442,7 @@ class HlLoweringDecisions {
 			if (!directMode(native.argumentModes[index], native.arguments[index])
 				|| !directValue(codes[index], native.arguments[index]))
 				return null;
-		var result:Null<Int> = Std.parseInt(signature.substr(separator + 1));
+		var result:Null<Int> = Std.parseInt(signature.slice(signature.indexAfter(separator)));
 		if (result == null)
 			return null;
 		// A Bytes result is made from the returned pointer, its length and its ownership: the dispatch's work, until the projection
@@ -629,10 +631,10 @@ class HlLoweringDecisions {
 		};
 
 	public static function isUtf8Result(native:IrCNative):Bool {
-		var separator = native.signature.indexOf(">");
-		if (separator < 0)
+		var separator = native.signature.find(">");
+		if (separator == null)
 			return false;
-		var result = native.signature.substr(separator + 1);
+		var result = native.signature.slice(native.signature.indexAfter(separator));
 		return StringTools.startsWith(result, "13") || StringTools.startsWith(result, "14");
 	}
 }

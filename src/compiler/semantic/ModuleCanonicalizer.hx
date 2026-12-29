@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.QualifiedName;
 import compiler.syntax.Ast.AstTypeConstraint;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.AstFunctions;
@@ -495,10 +496,10 @@ class ModuleCanonicalizer {
 	}
 
 	public static function canonicalName(module:String, local:String):String
-		return local.indexOf(".") >= 0 ? local : module + "." + local;
+		return local.contains(".") ? local : module + "." + local;
 
 	public static function qualifiedTypeName(packageName:Null<String>, name:String):String
-		return packageName == null || packageName.length == 0 ? name : packageName + "." + name;
+		return packageName == null || packageName.isEmpty() ? name : packageName + "." + name;
 
 	/**
 	 * The path of a type the module `moduleName` declares: its package and name, or for a private type the module's own path
@@ -519,11 +520,12 @@ class ModuleCanonicalizer {
 		var parts = path.split(".");
 		for (index in 0...parts.length - 1) {
 			var part = parts[index];
-			if (part.length > 1 && part.charCodeAt(0) == "_".code && isUpperCase(part.charCodeAt(1))) {
+			var bytes = part.utf8Bytes();
+			if (bytes.length > 1 && bytes.get(0) == "_".code && isUpperCase(bytes.get(1))) {
 				parts.splice(index, 1);
 				return parts.join(".");
 			}
-			if (part.length == 0 || isUpperCase(part.charCodeAt(0)))
+			if (bytes.length == 0 || isUpperCase(bytes.get(0)))
 				return path;
 		}
 		return path;
@@ -582,7 +584,7 @@ class ModuleCanonicalizer {
 			visibility:compiler.syntax.Ast.AstVisibility):Void {
 		var path = typePath(moduleName, packageName, name, visibility);
 		aliases.set(name, path);
-		if (packageName != null && packageName.length > 0)
+		if (packageName != null && !packageName.isEmpty())
 			aliases.set(qualifiedTypeName(packageName, name), path);
 	}
 
@@ -933,7 +935,7 @@ class ModuleCanonicalizer {
 	 */
 	static function canonicalAssignmentTarget(name:String, module:String, locals:LocalScope,
 			aliases:Null<AliasTable>, span:SourceSpan):String {
-		if (name.indexOf(".") < 0)
+		if (!name.contains("."))
 			return locals.get(name) == true ? stored(module + "." + name, aliases) : name;
 		var imported = importedReference(name, locals, aliases);
 		return imported == null ? stored(moduleMemberPath(name, module, locals),
@@ -977,13 +979,13 @@ class ModuleCanonicalizer {
 	 * null for a path written in full (the alias table returns it unchanged) or with nothing after the imported name.
 	 */
 	static function importedMember(written:String, imported:String):Null<{written:String, qualified:String}> {
-		var dot = written.indexOf(".");
-		if (dot <= 0 || imported == written)
+		var dot = written.find(".");
+		if (dot == null || dot == written.startIndex() || imported == written)
 			return null;
-		var next = written.indexOf(".", dot + 1), tail = next < 0 ? "" : written.substr(next);
+		var next = written.find(".", written.indexAfter(dot)), tail = next == null ? "" : written.slice(next);
 		return StringTools.endsWith(imported, tail) ? {
-			written: written.substr(0, written.length - tail.length),
-			qualified: imported.substr(0, imported.length - tail.length)
+			written: written.removeSuffix(tail),
+			qualified: imported.removeSuffix(tail)
 		} : null;
 	}
 
@@ -993,7 +995,7 @@ class ModuleCanonicalizer {
 	 */
 	static function targetReference(name:String, locals:LocalScope,
 			reference:Null<compiler.syntax.Ast.AstReference>):Null<compiler.syntax.Ast.AstReference>
-		return (name.indexOf(".") >= 0
+		return (name.contains(".")
 			|| locals.get(name) != true) ? reference : new compiler.syntax.Ast.AstReference(true, name);
 
 	public static function canonicalStatement(s:AstStatement, module:String, locals:LocalScope,
@@ -1558,7 +1560,7 @@ class ModuleCanonicalizer {
 						aliases);
 				if (receiver != null) {
 					changes.count++;
-					return MethodCall(Variable(receiver, s), name.substr(name.lastIndexOf(".") + 1), arguments, s);
+					return MethodCall(Variable(receiver, s), QualifiedName.last(name), arguments, s);
 				}
 				var local = locals.get(compiler.core.QualifiedName.first(name)) == false,
 					imported = local ? null : resolveOptionalExpressionAlias(name, aliases),
@@ -1584,14 +1586,15 @@ class ModuleCanonicalizer {
 				switch root {
 					case NamedType(name):
 						var candidate = name;
-						while (candidate.length > 0) {
+						while (!candidate.isEmpty()) {
 							var nextName = typeAlias(candidate, aliases);
 							if (nextName != null) {
-								var suffix = name.substr(candidate.length);
-								if (nextName != name || suffix.length > 0) {
+								var suffix = name.removePrefix(candidate);
+								if (nextName != name || !suffix.isEmpty()) {
 									changes.count++;
 									pathRoot = NamedType(nextName);
-									pathFields = (suffix.length == 0 ? [] : suffix.substr(1).split(".")).concat(fields);
+									pathFields = (suffix.isEmpty()
+										? [] : suffix.removePrefix(".").split(".")).concat(fields);
 								}
 								break;
 							}
@@ -1757,11 +1760,11 @@ class ModuleCanonicalizer {
 		while (true) {
 			var resolved = aliases.get(candidate);
 			if (resolved != null) {
-				var suffix = name.substring(candidate.length, name.length);
+				var suffix = name.removePrefix(candidate);
 				return resolved + suffix;
 			}
 			var parent = compiler.core.QualifiedName.parentOrEmpty(candidate);
-			if (parent.length == 0)
+			if (parent.isEmpty())
 				return null;
 			candidate = parent;
 		}
@@ -2158,7 +2161,7 @@ class ModuleCanonicalizer {
 				| KDeclaredVariable | KDefaultArgument | KBreakExpression | KContinueExpression:
 			case KVariable:
 				var name = body.strings[body.exprArg0At(id)];
-				if (name.indexOf(".") < 0 && locals.get(name) == false)
+				if (!name.contains(".") && locals.get(name) == false)
 					return;
 				var first = compiler.core.QualifiedName.first(name);
 				var localState = locals.get(first);
@@ -2369,11 +2372,11 @@ class ModuleCanonicalizer {
 				switch root {
 					case NamedType(name):
 						var candidate = name;
-						while (candidate.length > 0) {
+						while (!candidate.isEmpty()) {
 							var nextName = typeAlias(candidate, aliases);
 							if (nextName != null) {
-								var suffix = name.substr(candidate.length);
-								if (suffix.length > 0) {
+								var suffix = name.removePrefix(candidate);
+								if (!suffix.isEmpty()) {
 									p.needsRebuild = true;
 									return;
 								}
@@ -2493,7 +2496,7 @@ class ModuleCanonicalizer {
 		var root = body.strings[body.exprArg0At(cur)];
 		if (root == "this" || root == "super")
 			return null;
-		if (!isUpperCase(root.charCodeAt(0)) && locals.exists(root))
+		if (!isUpperCase(root.isEmpty() ? null : root.codePointAt(root.startIndex())) && locals.exists(root))
 			return null;
 		return buildColumnarExpressionPath(body, id);
 	}

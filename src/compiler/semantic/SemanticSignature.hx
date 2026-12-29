@@ -62,7 +62,7 @@ class SemanticSignature {
 
 	/** The typedef declaration spelling carried by a recursive anonymous name (`$anon:rec:Tree` -> `Tree`). */
 	public static function recursiveAnonymousDeclaration(name:String):String
-		return isRecursiveAnonymousName(name) ? name.substr(RECURSIVE_ANONYMOUS_PREFIX.length) : name;
+		return isRecursiveAnonymousName(name) ? name.removePrefix(RECURSIVE_ANONYMOUS_PREFIX) : name;
 
 	static inline final RECURSIVE_ANONYMOUS_PREFIX = '$' + 'anon:rec:';
 

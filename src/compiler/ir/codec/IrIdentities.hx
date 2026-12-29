@@ -109,14 +109,14 @@ class IrIdentityWriter {
 
 	/** The index of `text` among the strings, with lambda ordinals left out in a fingerprint. */
 	public function string(text:String):Int {
-		if (text.length == 0 && emptyStringIndex >= 0)
+		if (text.isEmpty() && emptyStringIndex >= 0)
 			return emptyStringIndex;
 		var written = fingerprint ? IrTypeCodec.withoutOrdinals(text) : text;
 		var before = strings.length, index = stringIndices.intern(written);
 		if (index == before) {
 			stringSize += written.byteLength();
 		}
-		if (text.length == 0)
+		if (text.isEmpty())
 			emptyStringIndex = index;
 		return index;
 	}
@@ -205,7 +205,7 @@ class IrIdentityWriter {
 
 	/** Read-only lookup of a string already interned by `string`; safe from parallel workers once Phase 1 completes. */
 	inline function knownString(text:String):Int {
-		if (text.length == 0)
+		if (text.isEmpty())
 			return emptyStringIndex;
 		return stringIndices.find(text);
 	}
@@ -443,10 +443,10 @@ class IrIdentityReader {
 		var known = cache[index];
 		if (known >= 0)
 			return known;
-		var text = text(int(IrBodyCodec.ANCHORS, index)), separator = text.indexOf("\n");
-		if (separator <= 0)
+		var parts = text(int(IrBodyCodec.ANCHORS, index)).splitOnce("\n");
+		if (parts == null || parts.before.isEmpty())
 			throw new InternalError("Invalid IR source anchor");
-		var id = compiler.core.SourceAnchor.of(text.substr(0, separator), text.substr(separator + 1)).id;
+		var id = compiler.core.SourceAnchor.of(parts.before, parts.after).id;
 		cache[index] = id;
 		return id;
 	}

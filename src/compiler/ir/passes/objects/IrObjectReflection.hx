@@ -496,8 +496,7 @@ class IrObjectReflection {
 			return usesObjectLayouts(program.natives);
 		for (native in program.natives)
 			if (isObjectLayoutNative(native)) {
-				var name = StringTools.startsWith(native.name, OPTIONAL_PREFIX)
-					? native.name.substr(OPTIONAL_PREFIX.length) : native.name;
+				var name = native.name.removePrefix(OPTIONAL_PREFIX);
 				if (reached.exists(compiler.core.Symbol.SymbolTable.intern(name)))
 					return true;
 			}
@@ -893,7 +892,7 @@ class IrObjectReflection {
 				var optionalNames = owner.optionalFields ?? [];
 				for (field in IrNullableScalarFlow.declaredFields(owner.fields, split))
 					if (StringTools.startsWith(field.name, ProgramFacts.ELEMENTS_PREFIX))
-						elements.set(field.name.substr(ProgramFacts.ELEMENTS_PREFIX.length), field.name);
+						elements.set(field.name.removePrefix(ProgramFacts.ELEMENTS_PREFIX), field.name);
 					else if (field.name != "$haxeonObservableState") {
 						fields.push(field);
 						if (optionalNames.indexOf(field.name) >= 0

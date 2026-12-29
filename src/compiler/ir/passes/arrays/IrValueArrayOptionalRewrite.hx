@@ -115,7 +115,7 @@ class IrValueArrayOptionalRewrite {
 								position: position,
 								array: body.operand(row, 0),
 								index: IrValueId.of(-1),
-								operation: callee.indexOf("pop") >= 0 ? "pop" : "shift"
+								operation: callee.contains("pop") ? "pop" : "shift"
 							};
 							if (IrValueArrayRows.typed(body, value, elementType))
 								reads.set(value, read);

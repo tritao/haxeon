@@ -72,7 +72,7 @@ class WasmModuleSupport {
 	}
 
 	public static function enumCaseKey(name:String, constructor:Int):String
-		return "$enum-case:" + name.length + ":" + name + ":" + constructor;
+		return "$enum-case:" + name.byteLength() + ":" + name + ":" + constructor;
 
 	/**
 	 * Whether `object` is a compiler-internal synthetic helper class (`$cell:`, `$lambda-env:`, value/enum/scalar
@@ -433,10 +433,10 @@ class WasmModuleSupport {
 	}
 
 	public static function staticDataKey(bytes:Array<Int>):String {
-		var digits = "0123456789abcdef", key = new StringBuf();
+		var digits = "0123456789abcdef".utf8Bytes(), key = new StringBuf();
 		for (byte in bytes) {
-			key.add(digits.charAt(byte >>> 4));
-			key.add(digits.charAt(byte & 15));
+			key.addChar(digits.get(byte >>> 4));
+			key.addChar(digits.get(byte & 15));
 		}
 		return key.toString();
 	}
@@ -557,9 +557,14 @@ class WasmModuleSupport {
 			bytes = HaxeBytes.alloc(WasmLayout.STRING_DATA_OFFSET + raw.length + 1);
 		bytes.setInt32(0, typeIds.id(Bytes));
 		bytes.setInt32(WasmLayout.STRING_LENGTH_OFFSET, raw.length);
-		bytes.setInt32(WasmLayout.STRING_UNITS_OFFSET, value.length);
-		for (index in 0...raw.length)
-			bytes.set(WasmLayout.STRING_DATA_OFFSET + index, raw.get(index));
+		var units = 0;
+		for (index in 0...raw.length) {
+			var byte = raw.get(index);
+			bytes.set(WasmLayout.STRING_DATA_OFFSET + index, byte);
+			if ((byte & 0xC0) != 0x80)
+				units += byte >= 0xF0 ? 2 : 1;
+		}
+		bytes.setInt32(WasmLayout.STRING_UNITS_OFFSET, units);
 		return bytes;
 	}
 

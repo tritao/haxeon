@@ -351,7 +351,7 @@ class HlSymbolTable {
 	/** The index of string `value`, or null when this table does not have it. */
 	inline function stringIndex(value:String):Null<Int> {
 		var id = SymbolTable.known(value);
-		if (value.length > 0 && id.isNone())
+		if (!value.isEmpty() && id.isNone())
 			return null;
 		var index = stringEntries.indices.get(id);
 		return index != null && index < stringCount ? index : null;
@@ -453,7 +453,7 @@ class HlSymbolTable {
 	static function loadMap(entries:Array<HlNamedIndex>, target:SymbolMap<Int>, kind:String):Void
 		for (entry in entries) {
 			var id = SymbolTable.intern(entry.name);
-			if (entry.name.length == 0 || entry.index < 0 || target.exists(id))
+			if (entry.name.isEmpty() || entry.index < 0 || target.exists(id))
 				throw new InternalError('Invalid persisted $kind index');
 			target.set(id, entry.index);
 		}
@@ -461,7 +461,7 @@ class HlSymbolTable {
 	static function loadNestedMap(entries:Array<HlNamedSlots>, target:SymbolMap<SymbolMap<Int>>, kind:String):Void
 		for (entry in entries) {
 			var id = SymbolTable.intern(entry.name);
-			if (entry.name.length == 0 || target.exists(id))
+			if (entry.name.isEmpty() || target.exists(id))
 				throw new InternalError('Invalid persisted $kind owner');
 			var slots = new SymbolMap<Int>();
 			loadMap(entry.slots, slots, kind);
@@ -702,8 +702,8 @@ class HlSymbolTable {
 			default:
 		}
 		var index = types.length;
-		if (typeKey(type).indexOf("obj:") == 0)
-			throw new InternalError('Object type "${key.substr(4)}" must be registered before use');
+		if (typeKey(type).startsWith("obj:"))
+			throw new InternalError('Object type "${key.removePrefix("obj:")}" must be registered before use');
 		types.push(switch type {
 			case ManagedBytes: HlTypeDef.Abstract(internString("hx_bytes"));
 			case RawPtr: HlTypeDef.Simple(HlType.Bytes);
@@ -813,17 +813,9 @@ class HlSymbolTable {
 		return index;
 	}
 
-	/** Length in UTF-16 code units and UTF-8 bytes in one pass, with an ASCII fast path. */
+	/** Length in UTF-16 code units and UTF-8 bytes in one pass. */
 	public static function stringLengths(value:String):{utf16:Int, utf8:Int} {
-		var ascii = true;
-		for (index in 0...value.length)
-			if (StringTools.fastCodeAt(value, index) >= 0x80) {
-				ascii = false;
-				break;
-			}
-		if (ascii)
-			return {utf16: value.length, utf8: value.length};
-		var bytes = haxe.io.Bytes.ofString(value), utf16 = 0;
+		var bytes = value.utf8Bytes(), utf16 = 0;
 		for (index in 0...bytes.length) {
 			var byte = bytes.get(index);
 			if ((byte & 0xC0) != 0x80)
@@ -1360,7 +1352,7 @@ class HlSymbolTable {
 		var index = appendGlobal(internType(storage));
 		globalEntries.indices.set(SymbolTable.intern(name), index);
 		if (StringTools.startsWith(name, STRING_CONSTANT_PREFIX)) {
-			globalEntries.stringConstants.push({global: index, value: name.substr(STRING_CONSTANT_PREFIX.length)});
+			globalEntries.stringConstants.push({global: index, value: name.removePrefix(STRING_CONSTANT_PREFIX)});
 			stringConstantCount++;
 		}
 		return index;
@@ -1455,7 +1447,7 @@ class HlSymbolTable {
 		for (sym => index in globalIndices) {
 			var name = sym.name();
 			if (StringTools.startsWith(name, STRING_CONSTANT_PREFIX))
-				result.push({global: index, value: name.substr(STRING_CONSTANT_PREFIX.length)});
+				result.push({global: index, value: name.removePrefix(STRING_CONSTANT_PREFIX)});
 		}
 		result.sort((left, right) -> left.global < right.global ? -1 : left.global > right.global ? 1 : 0);
 		return result;

@@ -428,10 +428,10 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		}
 		if (kind == FIELD) {
 			var fieldAnswers = answers.fields;
-			var split = key.lastIndexOf(FIELD_OF),
-				owner = SymbolTable.known(key.substr(0, split)),
+			var parts = key.splitOnceLast(FIELD_OF) ?? {before: "", after: key},
+				owner = SymbolTable.known(parts.before),
 				before = fieldAnswers.get(id),
-				after = owner.isNone() ? null : IrObjectTools.declaredField(objects.get(owner), key.substr(split + 1));
+				after = owner.isNone() ? null : IrObjectTools.declaredField(objects.get(owner), parts.after);
 			fieldAnswers.set(id, after);
 			if (loaded)
 				return kept.facts.settlePrinted(answers, id, kind, last);

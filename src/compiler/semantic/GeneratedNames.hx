@@ -27,6 +27,10 @@ class GeneratedNames {
 	public static function ownerOrigin(owner:String):String
 		return OWNER_ORIGIN_PREFIX + owner;
 
+	/** The text of `name` from the end of `prefix`, which it starts with, to `end`. */
+	static inline function between(name:String, prefix:String, end:std.text.TextIndex):String
+		return name.slice(name.utf8Bytes().textIndex(prefix.byteLength()), end);
+
 	/** Whether `name` names a specialization of a generic function or owner. */
 	public static inline function isSpecialization(name:String):Bool
 		return StringTools.startsWith(name, SPECIALIZATION_PREFIX);
@@ -43,8 +47,8 @@ class GeneratedNames {
 	public static function ownerSpecializationDeclaration(name:String):Null<String> {
 		if (!isOwnerSpecialization(name))
 			return null;
-		var end = name.indexOf("[", OWNER_SPECIALIZATION_PREFIX.length);
-		return end < 0 ? null : name.substring(OWNER_SPECIALIZATION_PREFIX.length, end);
+		var end = name.find("[");
+		return end == null ? null : between(name, OWNER_SPECIALIZATION_PREFIX, end);
 	}
 
 	/**
@@ -55,20 +59,21 @@ class GeneratedNames {
 		if (!isSpecialization(name))
 			return name;
 		if (StringTools.startsWith(name, OWNER_SPECIALIZATION_PREFIX)) {
-			var end = name.indexOf("[", OWNER_SPECIALIZATION_PREFIX.length), method = name.lastIndexOf(">.");
-			if (end >= 0 && method > end)
-				return name.substring(OWNER_SPECIALIZATION_PREFIX.length, end) + "." + name.substr(method + 2);
+			var end = name.find("["), method = name.findLast(">.");
+			if (end != null && method != null && end.isBefore(method))
+				return between(name, OWNER_SPECIALIZATION_PREFIX,
+					end) + "." + name.slice(name.indexAfter(name.indexAfter(method)));
 		}
-		var end = name.indexOf("[", SPECIALIZATION_PREFIX.length);
-		return end < 0 ? name : name.substring(SPECIALIZATION_PREFIX.length, end);
+		var end = name.find("[");
+		return end == null ? name : between(name, SPECIALIZATION_PREFIX, end);
 	}
 
 	/** The generic function or owner origin a specialization `name` was keyed by (`origin` before `[`), or `name` itself. */
 	public static function specializedFunction(name:String):String {
 		if (!isSpecialization(name))
 			return name;
-		var bracket = name.indexOf("[", SPECIALIZATION_PREFIX.length);
-		return bracket > 0 ? name.substring(SPECIALIZATION_PREFIX.length, bracket) : name;
+		var bracket = name.find("[");
+		return bracket != null ? between(name, SPECIALIZATION_PREFIX, bracket) : name;
 	}
 
 	/** An operation (`get`, `set`, `call`) on `member` through the erased generic owner `owner`: `$generic-erased:Owner:op:member`. */
@@ -81,7 +86,7 @@ class GeneratedNames {
 
 	/** The text after `$generic-erased:` in an erased operation's name: `Owner:op:member`. */
 	public static inline function erasedOperationPath(name:String):String
-		return name.substr(ERASED_PREFIX.length);
+		return name.removePrefix(ERASED_PREFIX);
 
 	/** The full accessor behind an erased operation's inlinable fast path: `$generic-erased-dispatch:Owner:op:member`. */
 	public static function erasedDispatch(owner:String, operation:String, member:String):String

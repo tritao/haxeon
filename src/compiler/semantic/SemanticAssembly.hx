@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.QualifiedName;
 import std.memory.Collector;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
@@ -512,7 +513,7 @@ class SemanticAssembly {
 				ast: ast,
 				importedTypes: importedTypes,
 				packageTypes: packageTypes,
-				weight: state.source.text.length,
+				weight: state.source.text.byteLength(),
 				leftOut: state.leftOut,
 				revision: state.revision
 			};
@@ -1095,9 +1096,8 @@ class SemanticAssembly {
 						if (defaultNames == null) {
 							defaultNames = [];
 							for (unitName in prevSnap.defaultUnits.keys()) {
-								var dot = unitName.lastIndexOf(".");
-								if (dot >= 0)
-									defaultNames.set(unitName.substr(dot + 1), true);
+								if (unitName.contains("."))
+									defaultNames.set(QualifiedName.last(unitName), true);
 							}
 						}
 						var prevMethodSet = new Map<String, Bool>();
@@ -1914,14 +1914,15 @@ class SemanticAssembly {
 					if (state == null || !state.packageCode || !kept(declared))
 						continue;
 					var path = declared.split("."), last = path[path.length - 1];
-					segments.set(StringTools.startsWith(last, "get_") || StringTools.startsWith(last, "set_")
-						? last.substr(4) : last, true);
+					segments.set(StringTools.startsWith(last, "get_")
+						? last.removePrefix("get_") : last.removePrefix("set_"),
+						true);
 					segments.set(last, true);
 					if (path.length > 1)
 						segments.set(path[path.length - 2], true);
 				}
 			}
-			return segments.exists(name.substr(name.lastIndexOf(".") + 1));
+			return segments.exists(QualifiedName.last(name));
 		}
 		if (!reachMayDrop)
 			for (name => references in walk.scanned) {
@@ -2604,18 +2605,17 @@ class SemanticAssembly {
 		// 2. Root-package, enclosing-package, and same-package public dimensions by short name.
 		var pkgList:Array<String> = [""];
 		var pkg = ast.packageName;
-		if (pkg != null && pkg.length > 0) {
+		if (pkg != null && !pkg.isEmpty()) {
 			var parts = pkg.split("."), acc = "";
 			for (part in parts) {
-				acc = acc.length == 0 ? part : acc + "." + part;
+				acc = acc.isEmpty() ? part : acc + "." + part;
 				pkgList.push(acc);
 			}
 		}
 		for (prefix in pkgList) {
 			for (canonicalName in programNames.sourceDimensionAliases) {
-				var dot = canonicalName.lastIndexOf("."),
-					dimPkg = dot < 0 ? "" : canonicalName.substring(0, dot),
-					shortName = dot < 0 ? canonicalName : canonicalName.substring(dot + 1);
+				var dimPkg = QualifiedName.parentOrEmpty(canonicalName),
+					shortName = QualifiedName.last(canonicalName);
 				if (dimPkg == prefix)
 					result.set(shortName, canonicalName);
 			}
@@ -2630,8 +2630,7 @@ class SemanticAssembly {
 					for (entry in modDims)
 						result.set(compiler.core.QualifiedName.last(entry.declarationName), entry.declarationName);
 				for (canonicalName in programNames.sourceDimensionAliases) {
-					var dot = canonicalName.lastIndexOf("."),
-						dimPkg = dot < 0 ? "" : canonicalName.substring(0, dot);
+					var dimPkg = QualifiedName.parentOrEmpty(canonicalName);
 					if (dimPkg == prefix)
 						result.set(compiler.core.QualifiedName.last(canonicalName), canonicalName);
 				}
@@ -2659,7 +2658,7 @@ class SemanticAssembly {
 				var canonical = ModuleCanonicalizer.typePath(moduleName, ast.packageName, decl.name, decl.visibility);
 				result.set(decl.name, canonical);
 				result.set(canonical, canonical);
-				if (ast.packageName != null && ast.packageName.length > 0)
+				if (ast.packageName != null && !ast.packageName.isEmpty())
 					result.set(ModuleCanonicalizer.qualifiedTypeName(ast.packageName, decl.name), canonical);
 			}
 		return result;

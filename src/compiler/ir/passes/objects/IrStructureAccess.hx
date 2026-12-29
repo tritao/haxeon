@@ -237,7 +237,7 @@ class IrStructureAccess extends IrFunctionPass {
 	override public function fact(kind:Int, key:String):Int {
 		if (kind == PROFILE)
 			return IrTargetLowering.profileFlagsOf(profile);
-		var split = key.indexOf("\u0001"), shape = key.substr(0, split), field = key.substr(split + 1);
+		var parts = key.splitOnce("\u0001") ?? {before: "", after: key}, shape = parts.before, field = parts.after;
 		return IrStructureDemotion.storageCode(declaredPlain(shape, field),
 			IrNullableScalarFlow.splitScalar(irObjectTable(), shape, field));
 	}

@@ -84,7 +84,7 @@ class HxiValidator {
 			&& (owned.length != 1
 			|| !StringTools.startsWith(owned[0], '"')
 			|| !StringTools.endsWith(owned[0], '"')
-			|| owned[0].length <= 2))
+			|| owned[0].byteLength() <= 2))
 			fail('@owned on $owner accepts no value for a value handle or one non-empty string release symbol for an opaque pointer',
 				span);
 	}
@@ -534,7 +534,7 @@ class HxiValidator {
 
 	static function referencedFunction(value:HxiInterface, owner:String, role:String, symbol:String,
 			span:SourceSpan):HxiDeclaration {
-		if (symbol.length == 0)
+		if (symbol.isEmpty())
 			fail('@$role on "$owner" requires a non-empty native function symbol', span);
 		var found:Null<HxiDeclaration> = null;
 		for (declaration in value.declarations)
@@ -864,8 +864,8 @@ class HxiValidator {
 	static function validateCallConvention(name:String, convention:String, abi:HxiAbi, span:SourceSpan):Void {
 		if (convention != "cdecl" && convention != "stdcall" && convention != "system")
 			fail('Declaration "$name" has unsupported calling convention "$convention"', span);
-		if (convention == "stdcall" && abi.target.indexOf("windows") < 0 && abi.target.indexOf("mingw") < 0
-			&& abi.target.indexOf("msvc") < 0)
+		if (convention == "stdcall" && !abi.target.contains("windows") && !abi.target.contains("mingw")
+			&& !abi.target.contains("msvc"))
 			fail('Calling convention "stdcall" is only available for Windows targets', span);
 	}
 

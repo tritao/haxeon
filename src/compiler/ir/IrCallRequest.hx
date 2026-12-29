@@ -89,7 +89,7 @@ class IrCallRequests {
 
 	/** Decodes `name` into its structured `IrCallRequest`, or `None` when `name` is not a recognized request. */
 	public static function of(name:String):IrCallRequest {
-		if (name.length < 10 || StringTools.fastCodeAt(name, 0) != 36)
+		if (name.byteLength() < 10 || StringTools.fastCodeAt(name, 0) != 36)
 			return None;
 		if (StringTools.startsWith(name, IrTypedDispatch.PREFIX))
 			return decodeTypedDispatch(name);
@@ -102,23 +102,23 @@ class IrCallRequests {
 		if (StringTools.startsWith(name, IrEnumDynamicDispatch.VIEW_PREFIX))
 			return decodeEnumDynamic(name, IrEnumDynamicDispatch.VIEW_PREFIX, true);
 		if (StringTools.startsWith(name, IrEnumTagStorage.BOX_PREFIX))
-			return TagAdapter(name.substr(IrEnumTagStorage.BOX_PREFIX.length), true);
+			return TagAdapter(name.removePrefix(IrEnumTagStorage.BOX_PREFIX), true);
 		if (StringTools.startsWith(name, IrEnumTagStorage.UNBOX_PREFIX))
-			return TagAdapter(name.substr(IrEnumTagStorage.UNBOX_PREFIX.length), false);
+			return TagAdapter(name.removePrefix(IrEnumTagStorage.UNBOX_PREFIX), false);
 		if (StringTools.startsWith(name, IrInlineEnumEscapes.BOX_PREFIX))
-			return InlineEnumBoundary(name.substr(IrInlineEnumEscapes.BOX_PREFIX.length), true);
+			return InlineEnumBoundary(name.removePrefix(IrInlineEnumEscapes.BOX_PREFIX), true);
 		if (StringTools.startsWith(name, IrInlineEnumEscapes.UNBOX_PREFIX))
-			return InlineEnumBoundary(name.substr(IrInlineEnumEscapes.UNBOX_PREFIX.length), false);
+			return InlineEnumBoundary(name.removePrefix(IrInlineEnumEscapes.UNBOX_PREFIX), false);
 		if (name == IrEnumDynamicDispatch.EQUAL)
 			return EnumDynamicDispatcher(false);
 		if (name == IrEnumDynamicDispatch.REFLECT)
 			return EnumDynamicDispatcher(true);
 		if (StringTools.startsWith(name, OPTIONAL_VALUE_COPY_PREFIX))
-			return OptionalValue(name.substr(OPTIONAL_VALUE_COPY_PREFIX.length), 0);
+			return OptionalValue(name.removePrefix(OPTIONAL_VALUE_COPY_PREFIX), 0);
 		if (StringTools.startsWith(name, OPTIONAL_VALUE_BOX_PREFIX))
-			return OptionalValue(name.substr(OPTIONAL_VALUE_BOX_PREFIX.length), 1);
+			return OptionalValue(name.removePrefix(OPTIONAL_VALUE_BOX_PREFIX), 1);
 		if (StringTools.startsWith(name, OPTIONAL_VALUE_UNBOX_PREFIX))
-			return OptionalValue(name.substr(OPTIONAL_VALUE_UNBOX_PREFIX.length), 2);
+			return OptionalValue(name.removePrefix(OPTIONAL_VALUE_UNBOX_PREFIX), 2);
 		if (StringTools.startsWith(name, OPTIONAL_PLACE_PREFIX))
 			return decodeOptionalPlace(name);
 		if (StringTools.startsWith(name, IrOptionalFieldStorage.METHOD_PREFIX))
@@ -128,7 +128,7 @@ class IrCallRequests {
 
 	static function decodeOptionalFieldMethod(name:String):IrCallRequest {
 		return try {
-			var parts = parseStringArray(name.substr(IrOptionalFieldStorage.METHOD_PREFIX.length));
+			var parts = parseStringArray(name.removePrefix(IrOptionalFieldStorage.METHOD_PREFIX));
 			(parts != null
 				&& parts.length >= 3) ? OptionalFieldMethod(parts[0], parts[1], parts[2], parts.slice(3)) : None;
 		} catch (_:haxe.Exception) {
@@ -137,14 +137,14 @@ class IrCallRequests {
 	}
 
 	static function decodeTypedDispatch(name:String):IrCallRequest {
-		var rest = name.substr(IrTypedDispatch.PREFIX.length),
-			colon = rest.indexOf(":"),
-			length = colon < 0 ? null : Std.parseInt(rest.substr(0, colon));
-		if (length == null || length <= 0 || colon + 1 + length >= rest.length
-			|| rest.charAt(colon + 1 + length) != ":")
+		var head = name.removePrefix(IrTypedDispatch.PREFIX).splitOnce(":");
+		if (head == null)
 			return None;
-		var contract = rest.substr(colon + 1, length),
-			tail = rest.substr(colon + 2 + length).split(":");
+		var length = Std.parseInt(head.before), rest = head.after, bytes = rest.utf8Bytes();
+		if (length == null || length <= 0 || length >= bytes.length || bytes.get(length) != ":".code)
+			return None;
+		var contract = rest.slice(rest.startIndex(), bytes.textIndex(length)),
+			tail = rest.slice(bytes.textIndex(length + 1)).split(":");
 		return tail.length == 2 && tail[0] != "" ? TypedDispatch(contract, tail[0]) : None;
 	}
 
@@ -154,7 +154,7 @@ class IrCallRequests {
 	}
 
 	static function decodeGenericTypeTest(name:String):IrCallRequest {
-		var parts = name.substr(GENERIC_TYPE_TEST_PREFIX.length).split(":");
+		var parts = name.removePrefix(GENERIC_TYPE_TEST_PREFIX).split(":");
 		if (parts.length != 2)
 			return None;
 		if (parts[0] == "exact")
@@ -166,7 +166,7 @@ class IrCallRequests {
 
 	static function decodeEnumDynamic(name:String, prefix:String, view:Bool):IrCallRequest {
 		return try {
-			EnumDynamic(IrTypeCodec.decode(haxe.crypto.Base64.decode(name.substr(prefix.length))), view);
+			EnumDynamic(IrTypeCodec.decode(haxe.crypto.Base64.decode(name.removePrefix(prefix))), view);
 		} catch (_:haxe.Exception) {
 			None;
 		};
@@ -175,22 +175,22 @@ class IrCallRequests {
 	static function decodeOptionalPlace(name:String):IrCallRequest {
 		return try {
 			if (StringTools.startsWith(name, OPTIONAL_PLACE_PRESENT)) {
-				var parts = parseStringArray(name.substr(OPTIONAL_PLACE_PRESENT.length));
+				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_PRESENT));
 				parts != null && parts.length >= 1 ? OptionalPlace(Present(parts[0], parts.slice(1))) : None;
 			} else if (StringTools.startsWith(name, OPTIONAL_PLACE_VALUE)) {
-				var parts = parseStringArray(name.substr(OPTIONAL_PLACE_VALUE.length));
+				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_VALUE));
 				parts != null && parts.length >= 1 ? OptionalPlace(Value(parts[0], parts.slice(1))) : None;
 			} else if (StringTools.startsWith(name, OPTIONAL_PLACE_GET)) {
-				var parts = parseStringArray(name.substr(OPTIONAL_PLACE_GET.length));
+				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_GET));
 				parts != null && parts.length >= 1 ? OptionalPlace(Get(parts[0], parts.slice(1))) : None;
 			} else if (StringTools.startsWith(name, OPTIONAL_PLACE_SET)) {
-				var parts = parseStringArray(name.substr(OPTIONAL_PLACE_SET.length));
+				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_SET));
 				parts != null && parts.length >= 1 ? OptionalPlace(Set(parts[0], parts.slice(1))) : None;
 			} else if (StringTools.startsWith(name, OPTIONAL_PLACE_CALL)) {
-				var parts = parseStringArray(name.substr(OPTIONAL_PLACE_CALL.length));
+				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_CALL));
 				parts != null && parts.length >= 2 ? OptionalPlace(Call(parts[0], parts[1], parts.slice(2))) : None;
 			} else if (StringTools.startsWith(name, OPTIONAL_PLACE_COPY)) {
-				var parts = parseStringArray(name.substr(OPTIONAL_PLACE_COPY.length));
+				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_COPY));
 				parts != null && parts.length == 4 ? OptionalPlace(Copy(parts[0], parts[1], parts[2], parts[3])) : None;
 			} else {
 				None;
@@ -201,32 +201,32 @@ class IrCallRequests {
 	}
 
 	static function parseStringArray(json:String):Null<Array<String>> {
-		var len = json.length;
-		if (len < 2 || StringTools.fastCodeAt(json, 0) != "[".code || StringTools.fastCodeAt(json, len - 1) != "]".code)
+		var bytes = json.utf8Bytes(), len = bytes.length;
+		if (len < 2 || bytes.get(0) != "[".code || bytes.get(len - 1) != "]".code)
 			return null;
 		var result:Array<String> = [], pos = 1;
 		while (pos < len - 1) {
-			while (pos < len - 1 && StringTools.fastCodeAt(json, pos) <= 32)
+			while (pos < len - 1 && bytes.get(pos) <= 32)
 				pos++;
 			if (pos >= len - 1)
 				break;
-			if (StringTools.fastCodeAt(json, pos) != "\"".code)
+			if (bytes.get(pos) != "\"".code)
 				return null;
 			pos++;
-			var start = pos, buf:Null<StringBuf> = null;
+			// `run` starts the bytes not yet appended to `buf`: text is appended by whole runs, never byte by byte.
+			var start = pos, run = pos, buf:Null<StringBuf> = null;
 			while (pos < len - 1) {
-				var c = StringTools.fastCodeAt(json, pos);
+				var c = bytes.get(pos);
 				if (c == "\"".code)
 					break;
 				if (c == "\\".code) {
-					if (buf == null) {
+					if (buf == null)
 						buf = new StringBuf();
-						buf.addSub(json, start, pos - start);
-					}
+					buf.add(json.slice(bytes.textIndex(run), bytes.textIndex(pos)));
 					pos++;
 					if (pos >= len - 1)
 						return null;
-					var esc = StringTools.fastCodeAt(json, pos);
+					var esc = bytes.get(pos);
 					switch esc {
 						case "\"".code, "\\".code, "/".code: buf.addChar(esc);
 						case "n".code: buf.addChar("\n".code);
@@ -237,7 +237,14 @@ class IrCallRequests {
 						case "u".code:
 							if (pos + 4 >= len - 1)
 								return null;
-							var code = Std.parseInt("0x" + json.substr(pos + 1, 4));
+							var digits = new StringBuf();
+							for (at in pos + 1...pos + 5) {
+								var digit = bytes.get(at);
+								if (digit >= 0x80)
+									break;
+								digits.addChar(digit);
+							}
+							var code = Std.parseInt("0x" + digits.toString());
 							if (code == null)
 								return null;
 							buf.addChar(code);
@@ -245,19 +252,20 @@ class IrCallRequests {
 						default:
 							return null;
 					}
-				} else if (buf != null) {
-					buf.addChar(c);
+					run = pos + 1;
 				}
 				pos++;
 			}
-			if (pos >= len - 1 || StringTools.fastCodeAt(json, pos) != "\"".code)
+			if (pos >= len - 1 || bytes.get(pos) != "\"".code)
 				return null;
-			result.push(buf != null ? buf.toString() : json.substr(start, pos - start));
+			if (buf != null)
+				buf.add(json.slice(bytes.textIndex(run), bytes.textIndex(pos)));
+			result.push(buf != null ? buf.toString() : json.slice(bytes.textIndex(start), bytes.textIndex(pos)));
 			pos++;
-			while (pos < len - 1 && StringTools.fastCodeAt(json, pos) <= 32)
+			while (pos < len - 1 && bytes.get(pos) <= 32)
 				pos++;
 			if (pos < len - 1) {
-				if (StringTools.fastCodeAt(json, pos) != ",".code)
+				if (bytes.get(pos) != ",".code)
 					return null;
 				pos++;
 			}

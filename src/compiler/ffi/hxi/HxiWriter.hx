@@ -275,7 +275,7 @@ class HxiWriter {
 		var indent = FormatConfigTools.indentation(level, config);
 		output.add(indent + "/**\n");
 		for (line in value.lines)
-			output.add(indent + " *" + (line.length == 0 ? "" : " " + line) + "\n");
+			output.add(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
 		output.add(indent + " */\n");
 	}
 }
@@ -296,7 +296,7 @@ private class HxiLine {
 
 	public function add(text:String):Void {
 		parts.push(Text(text));
-		width += text.length;
+		width += text.codePointCount();
 	}
 
 	public function append(other:HxiLine):Void {
@@ -314,7 +314,7 @@ private class HxiLine {
 		list("(", [for (value in values) new HxiLine(value)], ")");
 
 	public function list(open:String, items:Array<HxiLine>, close:String):Void {
-		var listWidth = open.length + close.length;
+		var listWidth = open.codePointCount() + close.codePointCount();
 		for (item in items)
 			listWidth += item.width;
 		if (items.length > 1)
@@ -329,14 +329,14 @@ private class HxiLine {
 			switch part {
 				case Text(text):
 					output.add(text);
-					column += text.length;
-					remaining -= text.length;
+					column += text.codePointCount();
+					remaining -= text.codePointCount();
 				case List(open, items, close, listWidth):
 					// Include the suffix so the closing delimiter and signature are measured together.
 					var split = items.length > 0 && column + remaining > config.lineWidth;
 					remaining -= listWidth;
 					output.add(open);
-					column += open.length;
+					column += open.codePointCount();
 					for (i in 0...items.length) {
 						var comma = i < items.length - 1;
 						if (split) {
@@ -358,7 +358,7 @@ private class HxiLine {
 						column = indent * config.indentWidth;
 					}
 					output.add(close);
-					column += close.length;
+					column += close.codePointCount();
 			}
 		return column;
 	}

@@ -645,16 +645,16 @@ class HxiCNativeEmitter {
 			case EnumerationValue(_, _, _) if (!abi.isFlagsValue(value)):
 				var projected = project(value, false, profile);
 				if (projected == null) throw new InternalError("Missing native enum decoder type");
-				var separator = projected.haxeType.lastIndexOf("."),
-					owner = separator < 0 ? "" : projected.haxeType.substr(0, separator),
-					name = projected.haxeType.substr(separator + 1),
-					module = separator < 0
+				var qualified = projected.haxeType.splitOnceLast("."),
+					owner = qualified == null ? "" : qualified.before,
+					name = qualified == null ? projected.haxeType : qualified.after,
+					module = qualified == null
 						? (profile == null ? null : profile.typeModule != null
 						? profile.typeModule : profile.functionModule)
 						: compiler.core.QualifiedName.last(owner);
 				if (module == null) module = abi.interfaceName;
 				if (module == null) throw new InternalError("Missing native enum owning module");
-				(owner.length == 0 ? "" : owner + ".") + HxiNameValidator.upperFirst(module) + "EnumDecoders.decode"
+				(owner.isEmpty() ? "" : owner + ".") + HxiNameValidator.upperFirst(module) + "EnumDecoders.decode"
 					+ name;
 			default: null;
 		};

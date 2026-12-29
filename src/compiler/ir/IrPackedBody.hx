@@ -584,23 +584,17 @@ class IrPackedBody implements IrBodySource {
 		return (flags & FLAG_HAS_BINDINGS) == 0 ? IrBody.EMPTY_STRINGS : copyBindingNames();
 
 	static function utf8Equals(raw:Bytes, pos:Int, len:Int, expected:String):Bool {
-		var slen = expected.length;
-		if (len < slen)
+		if (len != expected.byteLength())
 			return false;
-		if (len == slen) {
-			for (i in 0...len) {
-				var b = raw.get(pos + i);
-				if (b >= 0x80)
-					return raw.getString(pos, len) == expected;
-				if (b != StringTools.fastCodeAt(expected, i))
-					return false;
-			}
-			return true;
-		}
-		for (i in 0...len)
-			if (raw.get(pos + i) >= 0x80)
+		// Up to the first byte above ASCII, the positions in both are the same.
+		for (i in 0...len) {
+			var b = raw.get(pos + i);
+			if (b >= 0x80)
 				return raw.getString(pos, len) == expected;
-		return false;
+			if (b != StringTools.fastCodeAt(expected, i))
+				return false;
+		}
+		return true;
 	}
 
 	static function bytesEqual(a:Bytes, aPos:Int, aLen:Int, b:Bytes, bPos:Int, bLen:Int):Bool {

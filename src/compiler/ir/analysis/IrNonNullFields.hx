@@ -1359,11 +1359,12 @@ class IrNonNullFields {
 			if (!isReference(field.type) || !bootSet.exists(fieldId))
 				continue;
 			if (hasAnyOwner || hasWrittenPairs) {
-				var dot = field.name.lastIndexOf(".");
-				var shortName = dot >= 0 ? field.name.substr(dot + 1) : field.name;
+				var dot = field.name.findLast(".");
+				var shortName = dot == null ? field.name : field.name.slice(field.name.indexAfter(dot));
 				var shortId = hasAnyOwner ? SymbolTable.known(shortName) : compiler.core.Symbol.SymbolId.NONE;
-				var wildId = hasWrittenPairs && dot >= 0
-					? SymbolTable.known(field.name.substr(0, dot) + ".*") : compiler.core.Symbol.SymbolId.NONE;
+				var wildId = hasWrittenPairs && dot != null
+					? SymbolTable.known(field.name.slice(field.name.startIndex(), dot) + ".*")
+					: compiler.core.Symbol.SymbolId.NONE;
 				if ((!shortId.isNone() && anyOwner.exists(shortId))
 					|| (writtenPairs != null && writtenPairs.exists(fieldId))
 					|| (!wildId.isNone() && writtenPairs != null && writtenPairs.exists(wildId)))
@@ -1382,7 +1383,8 @@ class IrNonNullFields {
 	static function isReflectiveWrapper(fnName:String, wrapped:Array<String>):Bool {
 		for (prefix in wrapped)
 			if (fnName == prefix || (StringTools.startsWith(fnName, prefix)
-				&& fnName.length > prefix.length && fnName.charCodeAt(prefix.length) == ".".code))
+				&& fnName.byteLength() > prefix.byteLength()
+				&& fnName.utf8Bytes().get(prefix.byteLength()) == ".".code))
 				return true;
 		return false;
 	}
@@ -1407,7 +1409,7 @@ class IrNonNullFields {
 				if (StringTools.startsWith(native.name,
 					compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX)) {
 					var wrapped =
-						native.name.substr(compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX.length);
+						native.name.removePrefix(compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX);
 					reflective.set(SymbolTable.intern(wrapped), true);
 					wrappedReflective.push(wrapped);
 				}
@@ -1430,7 +1432,7 @@ class IrNonNullFields {
 					var owner = calls[index + 1], name = calls[index + 2];
 					// A dynamic object a call made is no class's.
 					if (StringTools.startsWith(owner, "()")) {
-						var dynId = SymbolTable.known(owner.substr(2));
+						var dynId = SymbolTable.known(owner.removePrefix("()"));
 						owner = !dynId.isNone() && dynamicObjects.exists(dynId) ? "" : "*";
 					}
 					if (owner == "*")
@@ -1629,7 +1631,7 @@ class IrNonNullFields {
 				if ((!calleeId.isNone() && reflectiveReads.exists(calleeId)) || isReflectiveRead(callee)) {
 					var owner = calls[index + 1], name = calls[index + 2];
 					if (StringTools.startsWith(owner, "()")) {
-						var dynId = SymbolTable.known(owner.substr(2));
+						var dynId = SymbolTable.known(owner.removePrefix("()"));
 						owner = !dynId.isNone() && dynamicObjects.exists(dynId) ? "" : "*";
 					}
 					if (owner == "*")
@@ -2447,7 +2449,7 @@ class IrNonNullFields {
 					case IrOpcode.Call if (init.called == null && aliases.indexOf(body.operand(row, 0)) >= 0
 						&& isConstructor(body.symbol(row).name) && !passedAgain(body, row, aliases)):
 						var name = body.symbol(row).name;
-						init.setCalled(name.substr(0, name.length - CONSTRUCTOR.length));
+						init.setCalled(name.removeSuffix(CONSTRUCTOR));
 						init.after = init.names.length;
 					default:
 						escaped = true;
@@ -2563,7 +2565,7 @@ class IrNonNullFields {
 								case IrOpcode.Call if (superCalled == null && aliases.exists(body.operand(row, 0))
 									&& isConstructor(body.symbol(row).name) && !passedAgainMap(body, row, aliases)):
 									var name = body.symbol(row).name;
-									superCalled = name.substr(0, name.length - CONSTRUCTOR.length);
+									superCalled = name.removeSuffix(CONSTRUCTOR);
 								default:
 									escaped = true;
 							}

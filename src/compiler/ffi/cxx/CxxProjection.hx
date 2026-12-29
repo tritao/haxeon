@@ -463,8 +463,7 @@ class CxxProjection {
 	static function pascalQualifiedName(value:String):String {
 		var output = "";
 		for (part in value.split("::"))
-			if (part.length > 0)
-				output += part.charAt(0).toUpperCase() + part.substr(1);
+			output += compiler.ffi.hxi.HxiNameValidator.upperFirst(part);
 		return output;
 	}
 
@@ -484,10 +483,11 @@ class CxxProjection {
 			throw new InternalError('CXX202 invalid projected function name "$name" for ${functionModel.qualifiedName}');
 
 	static function identifier(value:String):Bool {
-		if (value == null || value.length == 0)
+		if (value == null || value.isEmpty())
 			return false;
-		for (index in 0...value.length) {
-			var code = value.charCodeAt(index) ?? 0,
+		var bytes = value.utf8Bytes();
+		for (index in 0...bytes.length) {
+			var code = bytes.get(index),
 				letter = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code);
 			if (index == 0) {
 				if (!letter && code != "_".code)

@@ -197,26 +197,30 @@ class HlSectionWriter {
 		if (StringTools.startsWith(name, STRUCTURE_PRINTER)
 			|| compiler.backend.hl.lower.HlLoweringDecisions.lazySharedGlobalType(name) != null)
 			return null;
-		var end = 0;
-		while (end < name.length && !endsDeclaration(StringTools.fastCodeAt(name, end)))
+		var bytes = name.utf8Bytes(), end = 0;
+		while (end < bytes.length && !endsDeclaration(bytes.get(end)))
 			end++;
 		var start = 0;
 		while (start < end) {
-			var stop = name.indexOf(":", start);
-			if (stop < 0 || stop > end)
-				stop = end;
+			var stop = start;
+			while (stop < end && bytes.get(stop) != ":".code)
+				stop++;
 			var from = start;
-			while (from < stop && name.charCodeAt(from) == "$".code)
+			while (from < stop && bytes.get(from) == "$".code)
 				from++;
-			var cut = name.indexOf("$", from);
-			var to = cut < 0 || cut > stop ? stop : cut;
+			var to = from;
+			while (to < stop && bytes.get(to) != "$".code)
+				to++;
 			while (to > from) {
-				var candidate = name.substring(from, to), module = declarations.get(candidate);
+				var candidate = name.slice(bytes.textIndex(from), bytes.textIndex(to)),
+					module = declarations.get(candidate);
 				if (module != null)
 					return module;
 				if (modules.exists(candidate))
 					return candidate;
-				to = name.lastIndexOf(".", to - 1);
+				to--;
+				while (to >= 0 && bytes.get(to) != ".".code)
+					to--;
 				if (to < from)
 					break;
 			}
@@ -2807,7 +2811,7 @@ class HlSectionCache {
 		for (id => home in previous.homes) {
 			var name = id.name(), mentions = false;
 			for (declared in changed)
-				if (name.indexOf(declared) >= 0)
+				if (name.contains(declared))
 					mentions = true;
 			if (mentions && HlSectionWriter.homeOf(name, declarations, modules) != home)
 				others.set(name, true);

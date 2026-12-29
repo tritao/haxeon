@@ -47,7 +47,7 @@ class CxxSubsetValidator {
 					virtualDispatch, cxxThunks);
 		}
 		for (functionModel in model.functions) {
-			if (functionModel.symbol.length == 0)
+			if (functionModel.symbol.isEmpty())
 				diagnostics.push({
 					code: "CXX011",
 					message: 'Clang did not provide a mangled symbol for ${functionModel.qualifiedName}',
@@ -91,9 +91,9 @@ class CxxSubsetValidator {
 			architecture = target.split("-")[0],
 			supportedArchitecture = architecture == "x86_64" || architecture == "amd64" || architecture == "aarch64"
 				|| architecture == "arm64",
-			supportedPlatform = target.indexOf("linux") >= 0 || target.indexOf("darwin") >= 0
-				|| target.indexOf("apple") >= 0
-				|| target.indexOf("windows") >= 0 || target.indexOf("msvc") >= 0 || target.indexOf("mingw") >= 0;
+			supportedPlatform = target.contains("linux") || target.contains("darwin")
+				|| target.contains("apple")
+				|| target.contains("windows") || target.contains("msvc") || target.contains("mingw");
 		if (!supportedArchitecture || !supportedPlatform)
 			diagnostics.push({
 				code: "CXX013",
@@ -244,7 +244,7 @@ class CxxSubsetValidator {
 				message: 'std::span byte adapters are unsupported for constructors and destructors (${method.qualifiedName})',
 				span: method.span
 			});
-		if (method.symbol.length == 0)
+		if (method.symbol.isEmpty())
 			diagnostics.push({
 				code: "CXX011",
 				message: 'Clang did not provide a mangled symbol for ${method.qualifiedName}',

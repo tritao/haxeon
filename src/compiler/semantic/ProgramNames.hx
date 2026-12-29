@@ -270,7 +270,7 @@ class ModuleNameParts {
 				typeStatic: input.flag()
 			});
 		var pkg = input.text();
-		var withPkg = new ModuleNameParts("", null, usings, pkg.length == 0 ? null : pkg);
+		var withPkg = new ModuleNameParts("", null, usings, pkg.isEmpty() ? null : pkg);
 		for (v in result.inferred) withPkg.inferred.push(v);
 		for (v in result.inlineStatics) withPkg.inlineStatics.push(v);
 		for (v in result.members) withPkg.members.push(v);
@@ -352,9 +352,9 @@ class ModuleNameParts {
 
 	/** The spellings `target`, written in `ast`'s module, can have: as an import names it, in the module's package, as written. */
 	static function targetSpellings(target:String, ast:AstProgram):Array<String> {
-		var dot = target.indexOf("."),
-			head = dot < 0 ? target : target.substr(0, dot),
-			rest = dot < 0 ? "" : target.substr(dot);
+		var dot = target.find("."),
+			head = dot == null ? target : target.slice(target.startIndex(), dot),
+			rest = dot == null ? "" : target.slice(dot);
 		for (imported in ast.imports)
 			if (!ModuleAnalyzer.isWildcardImport(imported.path)) {
 				var alias = imported.alias;
@@ -362,7 +362,7 @@ class ModuleNameParts {
 					return [imported.path + rest];
 			}
 		var spellings:Array<String> = [];
-		if (dot < 0 && ast.packageName != null)
+		if (dot == null && ast.packageName != null)
 			spellings.push(ast.packageName + "." + target);
 		for (imported in ast.imports)
 			if (ModuleAnalyzer.isWildcardImport(imported.path))
@@ -724,10 +724,10 @@ class ProgramNames {
 				return module;
 			if (among(path))
 				return path;
-			var dot = path.lastIndexOf(".");
-			if (dot <= 0)
+			var dot = path.findLast(".");
+			if (dot == null || dot == path.startIndex())
 				return null;
-			path = path.substr(0, dot);
+			path = path.slice(path.startIndex(), dot);
 		}
 	}
 
@@ -893,7 +893,7 @@ class ProgramNameIndex {
 		var sourceTypeAliases = names.sourceTypeAliases;
 		aliasesByPackage = indexAliasesByPackage(sourceTypeAliases, names.otherNameDeclarations);
 		for (sourceName => declarationName in sourceTypeAliases)
-			if (sourceName.indexOf(".") >= 0)
+			if (sourceName.contains("."))
 				dottedSourceAliases.set(sourceName, declarationName);
 			else
 				plainSourceAliases.set(sourceName, declarationName);
@@ -901,16 +901,17 @@ class ProgramNameIndex {
 			if (sourceTypeAliases.get(declarationName) == declarationName)
 				preludeAliases.set(compiler.core.QualifiedName.last(declarationName), declarationName);
 		for (sourceName => declarationName in sourceTypeAliases) {
-			var dot = sourceName.indexOf(".");
-			if (declarationName.indexOf(".") < 0 && dot > 0 && dot == sourceName.lastIndexOf(".")
-				&& sourceName.substr(dot + 1) == declarationName && sourceName.substr(0, dot) != declarationName
+			var dot = sourceName.find(".");
+			if (!declarationName.contains(".") && dot != null && dot != sourceName.startIndex()
+				&& dot == sourceName.findLast(".") && sourceName.slice(sourceName.indexAfter(dot)) == declarationName
+				&& sourceName.slice(sourceName.startIndex(), dot) != declarationName
 				&& !plainSourceAliases.exists(declarationName))
 				rootModuleSubtypes.push(declarationName);
 		}
 		// A type declared beside its module's own type is named through the module (`pkg.Controls.Widget`); its declaration's
 		// name (`pkg.Widget`) names no module, so written as a path it is unknown wherever it appears.
 		for (sourceName => declarationName in sourceTypeAliases)
-			if (declarationName != sourceName && declarationName.indexOf(".") >= 0
+			if (declarationName != sourceName && declarationName.contains(".")
 				&& !sourceTypeAliases.exists(declarationName))
 				dottedSourceAliases.set(declarationName, compiler.core.NameMarker.unimported(declarationName));
 	}
@@ -924,8 +925,7 @@ class ProgramNameIndex {
 		while (visiblePackage != null) {
 			var currentPackage:String = visiblePackage;
 			layers.push(ownTypes(currentPackage));
-			var separator = currentPackage.lastIndexOf(".");
-			visiblePackage = separator < 0 ? null : currentPackage.substring(0, separator);
+			visiblePackage = compiler.core.QualifiedName.parent(currentPackage);
 		}
 		return layers;
 	}
@@ -939,17 +939,17 @@ class ProgramNameIndex {
 		if (known != null)
 			return known;
 		var result:Map<String, String> = [],
-			prefixLength = packageName.length == 0 ? 0 : packageName.length + 1,
+			prefix = packageName.isEmpty() ? "" : packageName + ".",
 			group = aliasesByPackage.get(packageName);
 		if (group != null)
 			for (alias in group) {
-				var relativeSourceName = alias.source.substring(prefixLength, alias.source.length),
-					simpleName = alias.visibleAs.substring(prefixLength, alias.visibleAs.length);
+				var relativeSourceName = alias.source.removePrefix(prefix),
+					simpleName = alias.visibleAs.removePrefix(prefix);
 				if (!result.exists(relativeSourceName))
 					result.set(relativeSourceName, alias.declaration);
 				// Only a module's own type is visible by its simple name; a type declared beside it is named through its
 				// module (`Controls.Widget`) or an import.
-				if (relativeSourceName.indexOf(".") < 0 && simpleName.indexOf(".") < 0 && !result.exists(simpleName))
+				if (!relativeSourceName.contains(".") && !simpleName.contains(".") && !result.exists(simpleName))
 					result.set(simpleName, alias.declaration);
 			}
 		ownTypesByPackage.set(packageName, result);
@@ -980,13 +980,13 @@ class ProgramNameIndex {
 		for (sourceName => declarationName in sourceTypeAliases) {
 			var declared = otherNames.get(sourceName), visibleAs = declared != null ? declared : declarationName;
 			add("", sourceName, declarationName, visibleAs);
-			var dot = sourceName.indexOf(".");
-			while (dot >= 0) {
-				if (visibleAs.length > dot
-					&& visibleAs.charCodeAt(dot) == ".".code
-					&& StringTools.startsWith(visibleAs, sourceName.substr(0, dot)))
-					add(sourceName.substr(0, dot), sourceName, declarationName, visibleAs);
-				dot = sourceName.indexOf(".", dot + 1);
+			var dot = sourceName.find(".");
+			while (dot != null) {
+				var after = sourceName.indexAfter(dot);
+				// `visibleAs` starts with the package and its dot.
+				if (StringTools.startsWith(visibleAs, sourceName.slice(sourceName.startIndex(), after)))
+					add(sourceName.slice(sourceName.startIndex(), dot), sourceName, declarationName, visibleAs);
+				dot = sourceName.find(".", after);
 			}
 		}
 		return index;

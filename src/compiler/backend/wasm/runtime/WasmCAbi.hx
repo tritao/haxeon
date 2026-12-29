@@ -70,13 +70,13 @@ class WasmCAbi {
 	}
 
 	public static function of(native:IrCNative):WasmCAbi {
-		var signature = native.signature, convention = signature.indexOf("@");
-		if (convention >= 0)
-			signature = signature.substr(0, convention);
+		var signature = native.signature, convention = signature.find("@");
+		if (convention != null)
+			signature = signature.slice(signature.startIndex(), convention);
 		var split = topLevel(signature, ">");
 		if (split.length != 2)
 			throw new InternalError('C native "${native.name}" has an invalid signature "${native.signature}"');
-		var argumentDescriptors = split[0].length == 0 ? [] : topLevel(split[0], ","),
+		var argumentDescriptors = split[0].isEmpty() ? [] : topLevel(split[0], ","),
 			plain:Array<Null<WasmCScalar>> = [for (_ in native.arguments) null],
 			unconverted = [for (_ in native.arguments) false],
 			floatResult = split[1] == FLOAT && native.fixedResult == null && native.result.match(IrType.F64),
@@ -148,8 +148,8 @@ class WasmCAbi {
 	static function singleScalar(descriptor:String):Null<WasmCScalar> {
 		if (!StringTools.startsWith(descriptor, "{") || !StringTools.endsWith(descriptor, "}"))
 			return null;
-		var parts = descriptor.substring(1, descriptor.length - 1).split(";");
-		if (parts.length != 3 || parts[2].indexOf(",") >= 0 || parts[2].indexOf("{") >= 0)
+		var parts = descriptor.removePrefix("{").removeSuffix("}").split(";");
+		if (parts.length != 3 || parts[2].contains(",") || parts[2].contains("{"))
 			return null;
 		return WasmCScalar.ofCode(parts[2]);
 	}
@@ -157,18 +157,19 @@ class WasmCAbi {
 	/** Splits `text` at `separator` outside of braces. */
 	static function topLevel(text:String, separator:String):Array<String> {
 		var result:Array<String> = [], depth = 0, start = 0;
-		for (index in 0...text.length) {
-			var character = text.charAt(index);
-			if (character == "{")
+		var bytes = text.utf8Bytes(), separatorByte = separator.utf8Bytes().get(0);
+		for (index in 0...bytes.length) {
+			var byte = bytes.get(index);
+			if (byte == "{".code)
 				depth++;
-			else if (character == "}")
+			else if (byte == "}".code)
 				depth--;
-			else if (depth == 0 && character == separator) {
-				result.push(text.substring(start, index));
+			else if (depth == 0 && byte == separatorByte) {
+				result.push(text.slice(bytes.textIndex(start), bytes.textIndex(index)));
 				start = index + 1;
 			}
 		}
-		result.push(text.substring(start));
+		result.push(text.slice(bytes.textIndex(start)));
 		return result;
 	}
 }

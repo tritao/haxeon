@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.QualifiedName;
 import compiler.core.CancellationToken;
 import compiler.core.Source.SourceSpan;
 import compiler.modules.ModuleState;
@@ -136,7 +137,7 @@ class SemanticWorkspace {
 				// Nothing outside its function names a local: one of a module's function would hide the field `Module.name`, once
 				// its body is indexed.
 				var id:String = symbol.id;
-				if (id.indexOf(":local:") >= 0)
+				if (id.contains(":local:"))
 					continue;
 				addResolutionCandidate(symbolResolutionIndex, symbol.name, symbol.id);
 				addResolutionCandidate(symbolResolutionIndex, state.name + "." + symbol.name, symbol.id);
@@ -488,7 +489,7 @@ class SemanticWorkspace {
 		return ModuleCanonicalizer.typePath(state.name, model.program.packageName, name, visibility);
 
 	static function typeNameMatches(name:String, target:String):Bool
-		return name == target || name == target.substring(target.lastIndexOf(".") + 1);
+		return name == target || name == QualifiedName.last(target);
 
 	static function sameSpan(left:SourceSpan, right:SourceSpan):Bool
 		return left.file.path == right.file.path && left.start == right.start && left.end == right.end;
@@ -543,7 +544,7 @@ class SemanticWorkspace {
 			if (model == null)
 				continue;
 			for (symbol in model.index.symbols)
-				if (symbol.name.indexOf(".") < 0
+				if (!symbol.name.contains(".")
 					&& (isTypeKind(symbol.kind) || symbol.kind == DeclarationKind.Function)) {
 					var matches = byName.get(symbol.name);
 					if (matches == null)
@@ -575,8 +576,8 @@ class SemanticWorkspace {
 			var packagePrefix = model.program.packageName == null ? "" : Std.string(model.program.packageName) + ".";
 			for (symbol in model.index.symbols)
 				if (symbol.kind == DeclarationKind.EnumCase) {
-					var separator = symbol.name.lastIndexOf("."),
-						owner = separator < 0 ? "" : symbol.name.substring(0, separator);
+					var separator = symbol.name.findLast("."),
+						owner = separator == null ? "" : symbol.name.slice(symbol.name.startIndex(), separator);
 					if (owner == enumName || packagePrefix + owner == enumName)
 						result.push(symbol);
 				}
@@ -701,8 +702,9 @@ class SemanticWorkspace {
 
 	/** The module of the symbol `id`, by the module name its id starts with, or null. */
 	function ownerOf(id:SemanticSymbolId):Null<ModuleState> {
-		var text:String = id, separator = text.indexOf(":");
-		return separator <= 0 ? null : modules.get(text.substring(0, separator));
+		var text:String = id, separator = text.find(":");
+		return separator == null || separator == text.startIndex()
+			? null : modules.get(text.slice(text.startIndex(), separator));
 	}
 
 	/** `state`'s model: its own, or, made on demand, one of its declarations (`EditorModels.declared`). */

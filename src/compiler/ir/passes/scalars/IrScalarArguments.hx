@@ -989,9 +989,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				return IrScalarReplacement.parentSlotTypeIsInline(Obj(SymbolTable.intern(parts[0])), parts[1], parts[2],
 					objectTable()) ? 1 : 0;
 			case _:
-				var split = key.indexOf("\u0001");
-				return intern(resolveMethod(Obj(SymbolTable.intern(key.substr(0, split))),
-					key.substr(split + 1)) ?? "");
+				var parts = key.splitOnce("\u0001") ?? {before: "", after: key};
+				return intern(resolveMethod(Obj(SymbolTable.intern(parts.before)),
+					parts.after) ?? "");
 		}
 	}
 
@@ -1215,7 +1215,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** The candidate of a clone made only when asked for, by its name. */
 	static function cloneSource(name:String):String
-		return name.substr(cloneVariant(name) == Updates ? UPDATES_PREFIX.length : PINNED_PREFIX.length);
+		return name.removePrefix(cloneVariant(name) == Updates ? UPDATES_PREFIX : PINNED_PREFIX);
 
 	override public function finishAppends():Bool
 		return true;

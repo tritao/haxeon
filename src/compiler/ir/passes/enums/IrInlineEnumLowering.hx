@@ -192,7 +192,7 @@ class IrInlineEnumLowering {
 
 	@:allow(compiler.ir.passes.enums.IrInlineEnumSetup)
 	static function globalLeaf(name:String, field:String):String
-		return "$inline-enum-global:" + name.length + ":" + name + ":" + field;
+		return "$inline-enum-global:" + name.byteLength() + ":" + name + ":" + field;
 
 	/** Pre-populates type and straight-helper caches so parallel cold workers only read them. */
 	public function prepareParallel():Void {
@@ -260,7 +260,8 @@ class IrInlineEnumLowering {
 
 	/** The text of how the record of the structure shape and field `key` names (`storageKey`) stores the field. */
 	public function storageText(key:String):String {
-		var split = key.indexOf("\u0001"), scalar = setup.splitScalar(key.substr(0, split), key.substr(split + 1));
+		var parts = key.splitOnce("\u0001") ?? {before: "", after: key},
+			scalar = setup.splitScalar(parts.before, parts.after);
 		return scalar == null ? "" : IrTypeIdentity.text(scalar);
 	}
 

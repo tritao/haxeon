@@ -511,8 +511,8 @@ class IrOpportunityCensus {
 	}
 
 	public static function constructorName(value:String):String {
-		var end = value.indexOf("(");
-		return end < 0 ? value : value.substr(0, end);
+		var end = value.find("(");
+		return end == null ? value : value.slice(value.startIndex(), end);
 	}
 
 	static function localUses(body:IrBody, value:IrValueId):Bool

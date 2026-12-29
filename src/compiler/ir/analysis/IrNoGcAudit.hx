@@ -216,10 +216,10 @@ class IrNoGcAudit extends IrFunctionPass {
 	/** The function `name` is a copy of, or `name`: each pass that copies a function puts a prefix of its own before its name. */
 	static function originOf(name:String):String {
 		while (true) {
-			var end = copyPrefix(name);
-			if (end == 0)
+			var copied = copiedName(name);
+			if (copied == null)
 				return name;
-			name = name.substr(end);
+			name = copied;
 		}
 	}
 
@@ -227,21 +227,25 @@ class IrNoGcAudit extends IrFunctionPass {
 	static function copyDepth(name:String):Int {
 		var depth = 0;
 		while (true) {
-			var end = copyPrefix(name);
-			if (end == 0)
+			var copied = copiedName(name);
+			if (copied == null)
 				return depth;
 			depth++;
-			name = name.substr(end);
+			name = copied;
 		}
 	}
 
-	/** The length of what a pass put before the name of the function it copied, or 0. Wasm's scalar ABI adds that name's length. */
-	static function copyPrefix(name:String):Int {
+	/** What is after what a pass put before the name of the function it copied, or null. Wasm's scalar ABI adds that name's length. */
+	static function copiedName(name:String):Null<String> {
 		if (!StringTools.startsWith(name, "$"))
-			return 0;
-		var from = StringTools.startsWith(name, WASM_COPY)
-			? name.indexOf(":", name.indexOf(":", WASM_COPY.length) + 1) : name.indexOf(":");
-		return from + 1;
+			return null;
+		if (StringTools.startsWith(name, WASM_COPY)) {
+			var kind = name.removePrefix(WASM_COPY).splitOnce(":");
+			var length = kind == null ? null : kind.after.splitOnce(":");
+			return length == null ? null : length.after;
+		}
+		var prefix = name.splitOnce(":");
+		return prefix == null ? null : prefix.after;
 	}
 
 	/**
@@ -369,8 +373,10 @@ class IrNoGcAudit extends IrFunctionPass {
 	}
 
 	/** The function an error of the audit is about, by its declaration's name, which `check` starts the message with. */
-	public static function islandOf(error:Diagnostic):String
-		return error.message.substring(1, error.message.indexOf('"', 1));
+	public static function islandOf(error:Diagnostic):String {
+		var quoted = error.message.removePrefix('"').splitOnce('"');
+		return quoted == null ? error.message : quoted.before;
+	}
 
 	static function declaredName(fn:IrFunction):String
 		return switch IrFunction.declarationOf(fn.kind) {
@@ -383,14 +389,16 @@ class IrNoGcAudit extends IrFunctionPass {
 		var method = IrValueArrayPlaceMethods.methodOf(name);
 		if (method != null)
 			return method;
-		var origin = name, place = name.indexOf(WASM_PLACE_COPY);
-		if (place >= 0) {
-			var method = name.lastIndexOf(WASM_PLACE_METHOD) + WASM_PLACE_METHOD.length;
-			origin = name.substr(name.indexOf(":", method) + 1);
+		var origin = name;
+		if (name.contains(WASM_PLACE_COPY)) {
+			var method = name.splitOnceLast(WASM_PLACE_METHOD);
+			var length = method == null ? null : method.after.splitOnce(":");
+			if (length != null)
+				origin = length.after;
 		}
 		// Not in `copyPrefix`, which decides what is judged: a split copy may be clean where the function it was made of is not.
 		if (StringTools.startsWith(origin, IrNullableScalarFlow.SPLIT_PREFIX))
-			origin = origin.substr(IrNullableScalarFlow.SPLIT_PREFIX.length);
+			origin = origin.removePrefix(IrNullableScalarFlow.SPLIT_PREFIX);
 		return GeneratedNames.specializationOrigin(originOf(origin));
 	}
 

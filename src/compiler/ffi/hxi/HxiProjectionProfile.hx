@@ -149,7 +149,7 @@ class HxiProjectionProfile {
 		if (!Reflect.hasField(value, field) || Reflect.field(value, field) == null)
 			return null;
 		var result = Reflect.field(value, field);
-		if (!(result is String) || result.length == 0)
+		if (!(result is String) || result.isEmpty())
 			throw new InternalError('Invalid Haxe projection profile "$path": "modules.$field" must be a non-empty string');
 		return result;
 	}
@@ -182,7 +182,7 @@ class HxiProjectionProfile {
 
 	static function requiredPolicyString(value:Dynamic, field:String, policyPath:String, path:String):String {
 		var result = optionalPolicyString(value, field, policyPath, path);
-		if (result == null || result.length == 0)
+		if (result == null || result.isEmpty())
 			throw new InternalError('Invalid Haxe projection profile "$path": "$policyPath.$field" is required');
 		return result;
 	}
@@ -217,7 +217,7 @@ class HxiProjectionProfile {
 
 	static function requiredString(value:Dynamic, field:String, path:String):String {
 		var result = optionalString(value, field, path);
-		if (result == null || result.length == 0)
+		if (result == null || result.isEmpty())
 			throw new InternalError('Invalid Haxe projection profile "$path": "$field" is required');
 		return result;
 	}

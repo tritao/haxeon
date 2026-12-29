@@ -277,8 +277,9 @@ class SemanticTypeMap<V> {
 
 	static function text(value:String):Int {
 		var code = -2128831035;
-		for (index in 0...value.length)
-			code = (code ^ StringTools.fastCodeAt(value, index)) * 16777619;
+		var bytes = value.utf8Bytes();
+		for (index in 0...bytes.length)
+			code = (code ^ bytes.get(index)) * 16777619;
 		return code;
 	}
 

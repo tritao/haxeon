@@ -79,7 +79,7 @@ class IrGvn extends IrFunctionPass {
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var stats = Sys.getEnv("HAXEON_IR_GVN_STATS");
-		var statsEnabled = stats != null && stats.length > 0 && stats != "0";
+		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		return new IrGvn(objects, context.passScratch, context.stageMemos, context.stageMemos == null, statsEnabled,
 			program);
 	}

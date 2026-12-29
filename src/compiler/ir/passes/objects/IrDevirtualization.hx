@@ -78,7 +78,7 @@ class IrDevirtualization extends IrFunctionPass {
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
 		var stats = Sys.getEnv("HAXEON_IR_DEVIRT_STATS");
-		var statsEnabled = stats != null && stats.length > 0 && stats != "0";
+		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		return new IrDevirtualization(IrProgramIndex.of(program), context.passScratch, context.stageMemos,
 			true, statsEnabled, program);
 	}
@@ -217,10 +217,10 @@ class IrDevirtualization extends IrFunctionPass {
 		var stageMemos = memos;
 		if (stageMemos == null)
 			return 0;
-		var separator = key.indexOf("\u0001");
-		if (separator < 0)
+		var parts = key.splitOnce("\u0001");
+		if (parts == null)
 			return 0;
-		var owner = key.substr(0, separator), name = key.substr(separator + 1);
+		var owner = parts.before, name = parts.after;
 		if (kind == METHOD_RECEIVER) {
 			var object = objectsMap().get(owner);
 			if (object == null || object.isValue)

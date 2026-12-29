@@ -1295,11 +1295,11 @@ class HlStaticLink {
 		var identities = new Output();
 		identities.index(nfunctions);
 		for (findex in 0...nfunctions) {
-			var name = functionNames[findex], dot = name.lastIndexOf(".");
+			var name = functionNames[findex], dot = name.findLast(".");
 			identities.index(findex);
 			identities.index(findex);
 			identities.text(name);
-			identities.text(dot < 0 ? name : name.substr(dot + 1));
+			identities.text(dot == null ? name : name.slice(name.indexAfter(dot)));
 			identities.text("");
 			identities.index(0);
 			identities.index(0);

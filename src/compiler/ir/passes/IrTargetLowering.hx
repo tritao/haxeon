@@ -301,7 +301,7 @@ class IrTargetLowering extends IrFunctionPass {
 		return (StringTools.startsWith(name, "__array_") && StringTools.endsWith(name,
 			"_ref") && name != ARRAY_ALLOC_REF
 			&& body.operandCount(row) > 0 && viewElement(body, body.operand(row, 0)))
-			? name.substr(0, name.length - "ref".length) + "any" : null;
+			? name.removeSuffix("ref") + "any" : null;
 	}
 
 	/**

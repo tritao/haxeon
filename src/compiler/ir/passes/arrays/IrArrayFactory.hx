@@ -69,7 +69,7 @@ class IrArrayFactory {
 	}
 
 	public static function emptyGlobalName(helperName:String):String
-		return EMPTY_GLOBAL_PREFIX + helperName.substr(EMPTY_PREFIX.length);
+		return EMPTY_GLOBAL_PREFIX + helperName.removePrefix(EMPTY_PREFIX);
 
 	static function typeKey(type:IrType):String
 		return switch type {
@@ -185,10 +185,10 @@ class IrArrayFactory {
 
 	/** Synthesizes the lazy-initialized singleton helper for an empty `ReadOnlyArray`. */
 	public static function buildEmptyHelper(helperName:String, arrayType:IrType):IrFunction {
-		var allocator = if (isLaneEmptyHelper(helperName)) helperName.substr(EMPTY_LANE_PREFIX.length) else {
-			var rest = helperName.substr(EMPTY_PREFIX.length),
-				separator = rest.indexOf(":");
-			separator >= 0 ? rest.substr(0, separator) : rest;
+		var allocator = if (isLaneEmptyHelper(helperName)) helperName.removePrefix(EMPTY_LANE_PREFIX) else {
+			var rest = helperName.removePrefix(EMPTY_PREFIX),
+				separator = rest.find(":");
+			separator != null ? rest.slice(rest.startIndex(), separator) : rest;
 		},
 			globalName = emptyGlobalName(helperName),
 			element = switch arrayType {

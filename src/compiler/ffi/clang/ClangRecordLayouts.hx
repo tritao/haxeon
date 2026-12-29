@@ -24,7 +24,7 @@ class ClangRecordLayouts {
 			plainAlignLabel = ~/\bAlignment:\s*([0-9]+)/;
 		for (rawLine in text.split("\n")) {
 			// Clang emits CRLF on Windows. Keep the grammar host-independent.
-			var line = StringTools.endsWith(rawLine, "\r") ? rawLine.substring(0, rawLine.length - 1) : rawLine;
+			var line = rawLine.removeSuffix("\r");
 			// A top-level marker has one space after the separator. More deeply
 			// indented markers describe nested records and are fields of the
 			// current record, not a new layout.
@@ -42,7 +42,7 @@ class ClangRecordLayouts {
 			// nested record's fields follow it more deeply indented and can reuse
 			// the same names, so they must not replace the enclosing offsets.
 			if (fieldLine.match(line)) {
-				var indent = fieldLine.matched(2).length;
+				var indent = fieldLine.matched(2).byteLength();
 				if (fieldIndent == null)
 					fieldIndent = indent;
 				if (indent == fieldIndent)

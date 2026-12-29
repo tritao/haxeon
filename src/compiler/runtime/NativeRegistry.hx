@@ -37,9 +37,9 @@ class NativeRegistry {
 			throw new InternalError('Native "$name" is reserved by the compiler runtime ABI');
 		if (definitions.exists(name))
 			throw new InternalError('Native "$name" is already registered');
-		var dot = name.indexOf(".");
-		if (dot > 0)
-			parents.set(name.substring(0, dot), true);
+		var dot = name.find(".");
+		if (dot != null && dot != name.startIndex())
+			parents.set(name.slice(name.startIndex(), dot), true);
 		definitions.set(name, {
 			name: name,
 			library: library,

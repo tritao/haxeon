@@ -61,7 +61,7 @@ class InterfaceFieldAccessors {
 
 	/** The variable the hidden accessor `name` reads or writes (`x` of `$get_x`), or null when `name` is not one. */
 	public static function hiddenVariable(name:String):Null<String>
-		return isHiddenAccessor(name) ? name.substr(GET_PREFIX.length) : null;
+		return isHiddenAccessor(name) ? name.removePrefix(isHiddenSetter(name) ? SET_PREFIX : GET_PREFIX) : null;
 
 	/** Whether the hidden accessor `name` writes its variable (`$set_x`). */
 	public static function isHiddenSetter(name:String):Bool

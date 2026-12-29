@@ -425,8 +425,8 @@ class CxxAbiLowerer {
 
 	static function hash(value:String):Int {
 		var result:Int = cast 0x811C9DC5;
-		for (index in 0...value.length)
-			result = (result ^ (value.charCodeAt(index) ?? 0)) * 16777619;
+		for (code in value.codePoints())
+			result = (result ^ code) * 16777619;
 		return result;
 	}
 
@@ -438,8 +438,7 @@ class CxxAbiLowerer {
 
 	static function sanitize(name:String):String {
 		var result = new StringBuf();
-		for (index in 0...name.length) {
-			var code = name.charCodeAt(index) ?? 0;
+		for (code in name.codePoints()) {
 			if ((code >= "a".code && code <= "z".code)
 				|| (code >= "A".code && code <= "Z".code)
 				|| (code >= "0".code && code <= "9".code)

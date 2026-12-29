@@ -103,10 +103,11 @@ class HxiNameValidator {
 			profileError(path, '$entry projects to invalid Haxe identifier "$projected"');
 
 	public static function isHaxeIdentifier(value:String):Bool {
-		if (value == null || value.length == 0)
+		if (value == null || value.isEmpty())
 			return false;
-		for (index in 0...value.length) {
-			var code = value.charCodeAt(index) ?? 0,
+		var bytes = value.utf8Bytes();
+		for (index in 0...bytes.length) {
+			var code = bytes.get(index),
 				letter = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code);
 			if (index == 0) {
 				if (!letter && code != "_".code)
@@ -159,16 +160,16 @@ class HxiNameValidator {
 
 	public static function emitDocumentationValue(output:StringBuf, documentation:Null<HxiDocumentation>,
 			indent:String = ""):Void {
-		if (documentation == null || documentation.raw.length == 0)
+		if (documentation == null || documentation.raw.isEmpty())
 			return;
-		if (indent.length == 0)
+		if (indent.isEmpty())
 			output.add(documentation.source);
 		else if (indent == "\t")
 			output.add(documentation.indentedSource);
 		else {
 			output.add(indent + "/**\n");
 			for (line in documentation.lines)
-				output.add(indent + " *" + (line.length == 0 ? "" : " " + line) + "\n");
+				output.add(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
 			output.add(indent + " */\n");
 		}
 	}
@@ -206,11 +207,19 @@ class HxiNameValidator {
 		throw new InternalError('Missing success enum value "$enumName.$nativeValue"');
 	}
 
-	public static function upperFirst(value:String):String
-		return value.length == 0 ? value : value.charAt(0).toUpperCase() + value.substr(1);
+	public static function upperFirst(value:String):String {
+		if (value.isEmpty())
+			return value;
+		var rest = value.indexAfter(value.startIndex());
+		return value.slice(value.startIndex(), rest).toUpperCase() + value.slice(rest);
+	}
 
-	public static function lowerFirst(value:String):String
-		return value.length == 0 ? value : value.charAt(0).toLowerCase() + value.substr(1);
+	public static function lowerFirst(value:String):String {
+		if (value.isEmpty())
+			return value;
+		var rest = value.indexAfter(value.startIndex());
+		return value.slice(value.startIndex(), rest).toLowerCase() + value.slice(rest);
+	}
 
 	public static function projectedFunctionName(value:String, profile:Null<HxiProjectionProfile>):String {
 		if (profile == null)
@@ -243,7 +252,7 @@ class HxiNameValidator {
 	public static function scalarPropertyName(name:String, fields:Array<String>):String {
 		// Stock Haxe abstracts share one namespace for instance properties and generated helpers.
 		var accessor = StringTools.startsWith(name, "get_") || StringTools.startsWith(name, "set_"),
-			accessed = accessor ? name.substr(4) : "";
+			accessed = accessor ? name.removePrefix(StringTools.startsWith(name, "get_") ? "get_" : "set_") : "";
 		return (isHaxeKeyword(name)
 			|| name == "byteSize"
 			|| name == "arrayOf"
@@ -253,7 +262,7 @@ class HxiNameValidator {
 	}
 
 	static function stripPrefix(value:String, prefix:Null<String>):String
-		return prefix != null && StringTools.startsWith(value, prefix) ? value.substr(prefix.length) : value;
+		return prefix == null ? value : value.removePrefix(prefix);
 
 	public static function enumTypeName(value:String, ?profile:HxiProjectionProfile):String {
 		if (profile != null) {
@@ -266,11 +275,11 @@ class HxiNameValidator {
 			if (mapped != null)
 				return mapped;
 		}
-		if (value.indexOf("_") < 0 && value.toLowerCase() != value && value.toUpperCase() != value)
+		if (!value.contains("_") && value.toLowerCase() != value && value.toUpperCase() != value)
 			return value;
 		var parts = value.split("_");
 		if (profile != null && profile.typePrefix != null && StringTools.startsWith(value, profile.typePrefix))
-			parts = value.substr(profile.typePrefix.length).split("_");
+			parts = value.removePrefix(profile.typePrefix).split("_");
 		return pascalCase(parts);
 	}
 
@@ -283,7 +292,7 @@ class HxiNameValidator {
 		var prefix = profile.typePrefix;
 		if (prefix == null || !StringTools.startsWith(value, prefix))
 			return value;
-		return pascalCase(value.substr(prefix.length).split("_"));
+		return pascalCase(value.removePrefix(prefix).split("_"));
 	}
 
 	public static function projectedTypeReferenceName(value:String, profile:Null<HxiProjectionProfile>):String {
@@ -292,15 +301,15 @@ class HxiNameValidator {
 			|| profile.packageName == null
 			|| profile.typeModule == profile.functionModule)
 			return value;
-		var genericStart = value.indexOf("<");
-		if (genericStart > 0 && StringTools.endsWith(value, ">")) {
-			var wrapper = value.substr(0, genericStart),
-				inner = value.substring(genericStart + 1, value.length - 1);
+		var generic = value.find("<");
+		if (generic != null && generic != value.startIndex() && StringTools.endsWith(value, ">")) {
+			var wrapper = value.slice(value.startIndex(), generic),
+				inner = value.slice(value.indexAfter(generic)).removeSuffix(">");
 			return wrapper + "<" + projectedTypeReferenceName(inner, profile) + ">";
 		}
-		if (value.indexOf(".") >= 0 || value.length == 0)
+		if (value.contains(".") || value.isEmpty())
 			return value;
-		var first = value.charAt(0);
+		var first = value.slice(value.startIndex(), value.indexAfter(value.startIndex()));
 		if (first.toUpperCase() != first
 			|| value == "Bool"
 			|| value == "Float"
@@ -313,8 +322,8 @@ class HxiNameValidator {
 
 	public static function ownedTypeName(value:String, profile:Null<HxiProjectionProfile>):String {
 		var projected = projectedTypeName(value, profile),
-			separator = projected.lastIndexOf(".");
-		return (separator < 0 ? "" : projected.substr(0, separator + 1)) + "Owned" + projected.substr(separator + 1);
+			qualified = projected.splitOnceLast(".");
+		return qualified == null ? "Owned" + projected : qualified.before + ".Owned" + qualified.after;
 	}
 
 	/**
@@ -337,7 +346,7 @@ class HxiNameValidator {
 		if (prefix.length == values[0].name.split("_").length && profile != null)
 			for (configured in profile.enumValuePrefixes) {
 				var configuredParts = configured.split("_");
-				if (configuredParts.length != 0 && configuredParts[configuredParts.length - 1].length == 0)
+				if (configuredParts.length != 0 && configuredParts[configuredParts.length - 1].isEmpty())
 					configuredParts.pop();
 				if (configuredParts.length < prefix.length) {
 					var matches = true;
@@ -374,10 +383,10 @@ class HxiNameValidator {
 		var parts = value.split("_"),
 			start = prefix.length < parts.length ? prefix.length : 0,
 			projected = pascalCase(parts.slice(start));
-		if (projected.length == 0)
+		if (projected.isEmpty())
 			projected = pascalCase(parts);
-		var firstCode = projected.charCodeAt(0);
-		if (firstCode != null && firstCode >= "0".code && firstCode <= "9".code)
+		var firstCode = projected.isEmpty() ? -1 : projected.utf8Bytes().get(0);
+		if (firstCode >= "0".code && firstCode <= "9".code)
 			projected = "Value" + projected;
 		return projected;
 	}
@@ -385,17 +394,16 @@ class HxiNameValidator {
 	static function pascalCase(parts:Array<String>):String {
 		var result = "";
 		for (part in parts)
-			if (part.length != 0) {
+			if (!part.isEmpty()) {
 				var hasLowerCase = false;
-				for (index in 0...part.length) {
-					var code = part.charCodeAt(index) ?? 0;
+				for (code in part.codePoints()) {
 					if (code >= "a".code && code <= "z".code) {
 						hasLowerCase = true;
 						break;
 					}
 				}
 				var normalized = hasLowerCase ? part : part.toLowerCase();
-				result += normalized.charAt(0).toUpperCase() + normalized.substr(1);
+				result += upperFirst(normalized);
 			}
 		return result;
 	}
@@ -409,7 +417,7 @@ class HxiNameValidator {
 	}
 
 	public static function escape(value:String):String {
-		if (value.indexOf("\\") < 0 && value.indexOf('"') < 0)
+		if (!value.contains("\\") && !value.contains('"'))
 			return value;
 		return StringTools.replace(StringTools.replace(value, "\\", "\\\\"), '"', '\\"');
 	}

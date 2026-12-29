@@ -214,12 +214,12 @@ class IrInlineValueLayout {
 		var buf = new StringBuf();
 		buf.addChar('$'.code);
 		buf.add('inline:');
-		buf.add(prefix.length);
+		buf.add(prefix.byteLength());
 		buf.add(':');
 		buf.add(prefix);
 		for (part in path) {
 			buf.add(':');
-			buf.add(part.length);
+			buf.add(part.byteLength());
 			buf.add(':');
 			buf.add(part);
 		}
@@ -260,20 +260,22 @@ class IrInlineValueLayout {
 		var head = '$' + 'inline:';
 		if (!StringTools.startsWith(name, head))
 			return null;
-		var parts:Array<String> = [], position = head.length;
+		var bytes = name.utf8Bytes(), parts:Array<String> = [], position = head.byteLength();
 		while (true) {
-			var colon = name.indexOf(':', position);
-			if (colon < 0)
+			var colon = position;
+			while (colon < bytes.length && bytes.get(colon) != ':'.code)
+				colon++;
+			if (colon == bytes.length)
 				return null;
-			var length = Std.parseInt(name.substring(position, colon));
-			if (length == null || length < 0 || colon + 1 + length > name.length)
+			var length = Std.parseInt(name.slice(bytes.textIndex(position), bytes.textIndex(colon)));
+			if (length == null || length < 0 || colon + 1 + length > bytes.length)
 				return null;
-			parts.push(name.substr(colon + 1, length));
+			parts.push(name.slice(bytes.textIndex(colon + 1), bytes.textIndex(colon + 1 + length)));
 			position = colon + 1 + length;
-			var rest = name.substr(position);
+			var rest = name.slice(bytes.textIndex(position));
 			if (rest == ':value' || rest == ':present')
 				return parts;
-			if (name.charAt(position) != ':')
+			if (position == bytes.length || bytes.get(position) != ':'.code)
 				return null;
 			position++;
 		}

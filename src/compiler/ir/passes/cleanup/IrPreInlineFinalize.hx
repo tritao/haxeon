@@ -33,7 +33,7 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 		var devirt:Null<IrDevirtualization> = null;
 		if (context.isRelease()) {
 			var stats = Sys.getEnv("HAXEON_IR_DEVIRT_STATS");
-			var statsEnabled = stats != null && stats.length > 0 && stats != "0";
+			var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 			devirt = new IrDevirtualization(IrProgramIndex.of(program), context.passScratch, context.stageMemos,
 				context.stageMemos == null, statsEnabled, program);
 		}

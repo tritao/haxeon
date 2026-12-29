@@ -195,7 +195,7 @@ class WasmLinearClosureAdapters {
 						type = isTypeCheck(body, row) ? types.get(body.operand(row, 1)) : null;
 					if (type != null) {
 						var name = "$wasm:closure-type-check:"
-							+ compiler.core.TextDigest.sha256(IrTypeIdentity.text(type)).substr(0, 32);
+							+ digest32(IrTypeIdentity.text(type));
 						helpers.set(name, type);
 						cursor.replace(block, row, IrOpcode.Call, IrSymbol.of(name).id, [body.operand(row, 0)]);
 					}
@@ -473,5 +473,11 @@ class WasmLinearClosureAdapters {
 		}
 		return builder.finish(WasmClosureAdapterSupport.adapterName(signatureId(targetType)),
 			WasmClosureAdapterSupport.closureResult(targetType), ClosureVarargs(targetType), null, false, Reachable);
+	}
+
+	/** The first 32 hexadecimal digits of the SHA-256 of `text`. */
+	static function digest32(text:String):String {
+		var digest = compiler.core.TextDigest.sha256(text);
+		return digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(32));
 	}
 }

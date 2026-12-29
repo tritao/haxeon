@@ -335,10 +335,10 @@ class WasmFlattenValueFields {
 
 	function requestMethod(body:IrBody, place:FlattenedPlace, original:String):String {
 		var owner = valueName(body.valueType(place.owner)),
-			name = "$wasm-gc-place:" + owner.length + ":" + owner;
+			name = "$wasm-gc-place:" + owner.byteLength() + ":" + owner;
 		for (part in place.path)
-			name += ":" + part.length + ":" + part;
-		name += ":method:" + original.length + ":" + original;
+			name += ":" + part.byteLength() + ":" + part;
+		name += ":method:" + original.byteLength() + ":" + original;
 		if (!requested.exists(name)) {
 			requested.set(name, true);
 			methods.push({

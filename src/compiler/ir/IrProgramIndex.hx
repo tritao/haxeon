@@ -598,7 +598,7 @@ class IrImplementors {
 
 	public function get(interfaceName:String):haxe.ds.ReadOnlyArray<IrObject> {
 		var id = SymbolTable.known(interfaceName);
-		if (id.isNone() && interfaceName.length > 0)
+		if (id.isNone() && !interfaceName.isEmpty())
 			return EMPTY;
 		return getById(id);
 	}

@@ -443,15 +443,15 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var stats = Sys.getEnv("HAXEON_IR_ESCAPE_SROA_STATS");
 		return new IrFreshArgumentClones(program.objects, objects, context.passScratch, context.stageMemos,
-			stats != null && stats.length > 0 && stats != "0", noGcOnly);
+			stats != null && !stats.isEmpty() && stats != "0", noGcOnly);
 	}
 
 	/** The function `name` is a clone of, or null when it is no clone. */
 	public static function originalName(name:String):Null<String> {
 		if (!StringTools.startsWith(name, PREFIX))
 			return null;
-		var colon = name.indexOf(":", PREFIX.length);
-		return colon < 0 ? null : name.substr(colon + 1);
+		var rest = name.removePrefix(PREFIX), colon = rest.find(":");
+		return colon == null ? null : rest.slice(rest.indexAfter(colon));
 	}
 
 	final objects:IrObjectTable;
@@ -675,8 +675,10 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		return PREFIX + mask + ":" + callee;
 
 	/** The mask of the clone `name` (`cloneName`). */
-	static function maskOf(name:String):Int
-		return Std.parseInt(name.substring(PREFIX.length, name.indexOf(":", PREFIX.length))) ?? 0;
+	static function maskOf(name:String):Int {
+		var rest = name.removePrefix(PREFIX), colon = rest.find(":");
+		return Std.parseInt(colon == null ? rest : rest.slice(rest.startIndex(), colon)) ?? 0;
+	}
 
 	/**
 	 * The clone `name`, derived from its callee's version, and from the bodies of the functions whose clones it calls when it calls

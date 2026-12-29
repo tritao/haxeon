@@ -64,7 +64,7 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
 		var stats = Sys.getEnv("HAXEON_IR_BCE_STATS");
-		var statsEnabled = stats != null && stats.length > 0 && stats != "0";
+		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		// On Wasm, all array types emit inline bounds checks. On HashLink bytecode, only raw scalar
 		// arrays (`Array<I32>` / `Array<F64>`) lower with inline checks, so filtering to raw arrays
 		// avoids thawing and retaining duplicate `IrBody` copies in stage memos for reference arrays.

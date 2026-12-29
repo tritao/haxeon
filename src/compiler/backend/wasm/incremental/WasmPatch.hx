@@ -151,8 +151,9 @@ class WasmPatch {
 
 	static function stableId(name:String):Int {
 		var hash:Int = -2128831035;
-		for (index in 0...name.length) {
-			hash = Std.int(hash ^ (name.charCodeAt(index) ?? 0));
+		var bytes = name.utf8Bytes();
+		for (index in 0...bytes.length) {
+			hash = Std.int(hash ^ bytes.get(index));
 			hash = Std.int(hash * 16777619);
 		}
 		return hash;

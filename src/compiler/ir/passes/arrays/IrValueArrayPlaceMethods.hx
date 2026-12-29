@@ -762,10 +762,10 @@ class IrValueArrayPlaceMethods {
 
 	/** The method that `name`, as `request` makes one, or a copy of it in another ABI, was made of; null for any other name. */
 	public static function methodOf(name:String):Null<String> {
-		var at = name.indexOf(PREFIX);
-		if (at < 0)
+		if (!name.contains(PREFIX))
 			return null;
-		var encoded = name.substr(name.lastIndexOf(":") + 1),
+		var colon = name.findLast(":"),
+			encoded = colon == null ? name : name.slice(name.indexAfter(colon)),
 			parts:Null<Array<Dynamic>> = haxe.Json.parse(haxe.crypto.Base64.decode(encoded).toString());
 		return parts == null ? null : parts[0];
 	}

@@ -122,13 +122,14 @@ abstract IrEdges(Array<Int>) {
 	/** The class or interface through which the site `edge` calls... */
 	public static function siteType(edge:Int):String {
 		var name = nameOf(edge);
-		return name.substr(0, name.indexOf(SITE_SEPARATOR));
+		return name.slice(name.startIndex(), name.find(SITE_SEPARATOR));
 	}
 
 	/** ...and the method it calls. */
 	public static function siteMethod(edge:Int):String {
 		var name = nameOf(edge);
-		return name.substr(name.indexOf(SITE_SEPARATOR) + 1);
+		var separator = name.find(SITE_SEPARATOR);
+		return separator == null ? name : name.slice(name.indexAfter(separator));
 	}
 
 	/** The edge of a call of `method` through the class or interface `typeName`. */

@@ -284,7 +284,7 @@ class IrStageFacts extends QueryKindBase {
 	/** The id of the fact `key` of `kind` in `space`, or `-1` if no such fact has been registered yet. */
 	public function idIfKnown(space:Int, kind:Int, key:String):Int {
 		var sym = SymbolTable.known(key);
-		if (sym.isNone() && key.length > 0)
+		if (sym.isNone() && !key.isEmpty())
 			return -1;
 		return idIfKnownBySymbol(space, kind, sym);
 	}
@@ -501,7 +501,7 @@ class IrStageFacts extends QueryKindBase {
 	public function markStageLive(database:QueryDatabase, stage:String):Void {
 		ensureLoaded();
 		var stageId = SymbolTable.known(stage);
-		if (stageId.isNone() && stage.length > 0)
+		if (stageId.isNone() && !stage.isEmpty())
 			return;
 		var space = spaces.get(stageId);
 		if (space != null)

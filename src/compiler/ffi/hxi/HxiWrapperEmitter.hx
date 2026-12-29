@@ -280,7 +280,7 @@ class HxiWrapperEmitter {
 				success = HxiNameValidator.resultSuccessMember(declarations, resultName, policy.successValue,
 				profile),
 				diagnosticFunction = policy.diagnosticFunction,
-				diagnostic = diagnosticFunction == null ? "null" : diagnosticFunction.indexOf(".") >= 0
+				diagnostic = diagnosticFunction == null ? "null" : diagnosticFunction.contains(".")
 				? diagnosticFunction : HxiNameValidator.projectedFunctionName(diagnosticFunction, profile),
 				checkedName = planned.name;
 

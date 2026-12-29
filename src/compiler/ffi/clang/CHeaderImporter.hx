@@ -324,7 +324,8 @@ class CHeaderImporter {
 					return null;
 				var callback = functionPointer(qualified);
 				if (hasAnnotation(node, "hxi:opaque")) {
-					if (!StringTools.startsWith(qualified, "struct ") || layouts.exists(qualified.substring(7)))
+					if (!StringTools.startsWith(qualified, "struct ")
+						|| layouts.exists(qualified.removePrefix("struct ")))
 						throw new InternalError('${ClangAstTools.declarationLocation(node)}: hxi:opaque requires an incomplete struct typedef');
 					addDocumentation(documentation, name, node);
 					return Opaque(name, sourceSpan(node));
@@ -422,7 +423,7 @@ class CHeaderImporter {
 						ClangAstTools.stringField(type, "desugaredQualType")),
 					callConvention = callingConvention(rawSignature),
 					signature = stripCallingConvention(rawSignature),
-					result = StringTools.trim(signature.substring(0, signature.indexOf("("))),
+					result = StringTools.trim(signature.splitOnce("(")?.before ?? ""),
 					borrowedUtf8 = hasAnnotation(node, "hxi:returns_borrowed_utf8"),
 					borrowed = hasAnnotation(node, "hxi:borrowed"),
 					owned = hasAnnotation(node, "hxi:owned");
@@ -583,21 +584,21 @@ class CHeaderImporter {
 				spellingEnd = end;
 			var annotation = sourceRange(file, spellingBegin, spellingEnd),
 				argument:Null<String> = null;
-			if (annotation.indexOf("hxi:out_array") >= 0) {
+			if (annotation.contains("hxi:out_array")) {
 				argument = expansionArgument(parameter, child);
 				if (argument == null)
 					throw new InternalError('${ClangAstTools.declarationLocation(parameter)}: could not resolve output-array count parameter');
 				metadata.set("out_array", ['"$argument"']);
 				return {direction: OutArray(argument), metadata: metadata};
 			}
-			if (annotation.indexOf("hxi:in_array") >= 0) {
+			if (annotation.contains("hxi:in_array")) {
 				argument = expansionArgument(parameter, child);
 				if (argument == null)
 					throw new InternalError('${ClangAstTools.declarationLocation(parameter)}: could not resolve input-array count parameter');
 				metadata.set("in_array", ['"$argument"']);
 				return {direction: InArray(argument), metadata: metadata};
 			}
-			if (annotation.indexOf("hxi:out_buffer") >= 0) {
+			if (annotation.contains("hxi:out_buffer")) {
 				var direct = ~/hxi:out_buffer=([A-Za-z_][A-Za-z0-9_]*)/;
 				if (direct.match(annotation))
 					argument = direct.matched(1);
@@ -618,11 +619,11 @@ class CHeaderImporter {
 				metadata.set("out_buffer", ['"$argument"']);
 				return {direction: OutBuffer(argument), metadata: metadata};
 			}
-			if (annotation.indexOf("hxi:inout") >= 0) {
+			if (annotation.contains("hxi:inout")) {
 				metadata.set("inout", []);
 				return {direction: InOut, metadata: metadata};
 			}
-			if (annotation.indexOf("hxi:out") >= 0) {
+			if (annotation.contains("hxi:out")) {
 				metadata.set("out", []);
 				return {direction: Out, metadata: metadata};
 			}
@@ -643,7 +644,7 @@ class CHeaderImporter {
 			var annotation = sourceRange(file, spellingBegin == null ? begin : spellingBegin,
 				spellingEnd == null ? end : spellingEnd),
 				pattern = ~/hxi:initial_capacity=([0-9]+)/;
-			if (annotation.indexOf("hxi:initial_capacity") < 0)
+			if (!annotation.contains("hxi:initial_capacity"))
 				continue;
 			if (pattern.match(annotation))
 				return pattern.matched(1);
@@ -660,7 +661,7 @@ class CHeaderImporter {
 			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr")
 				continue;
 			var annotation = annotationSource(entry, child);
-			if (annotation.indexOf("hxi:length_field") < 0)
+			if (!annotation.contains("hxi:length_field"))
 				continue;
 			var direct = ~/hxi:length_field=([A-Za-z_][A-Za-z0-9_]*)/;
 			if (direct.match(annotation))
@@ -677,7 +678,7 @@ class CHeaderImporter {
 		value = StringTools.trim(value);
 		for (wrapper in ["ptr", "const", "nullable"])
 			if (StringTools.startsWith(value, wrapper + "<") && StringTools.endsWith(value, ">")) {
-				var element = typeFromProjection(value.substring(wrapper.length + 1, value.length - 1));
+				var element = typeFromProjection(value.removePrefix(wrapper + "<").removeSuffix(">"));
 				return switch wrapper {
 					case "ptr": Pointer(element);
 					case "const": Const(element);
@@ -685,22 +686,24 @@ class CHeaderImporter {
 				};
 			}
 		if (StringTools.startsWith(value, "array<") && StringTools.endsWith(value, ">")) {
-			var inner = value.substring(6, value.length - 1), depth = 0, separator = -1;
-			for (index in 0...inner.length) {
-				var code = inner.charAt(index);
-				if (code == "<")
+			var inner = value.removePrefix("array<").removeSuffix(">"),
+				depth = 0,
+				separator:Null<std.text.TextIndex> = null;
+			for (index in inner.indices()) {
+				var code = inner.codePointAt(index);
+				if (code == "<".code)
 					depth++;
-				else if (code == ">")
+				else if (code == ">".code)
 					depth--;
-				else if (code == "," && depth == 0) {
+				else if (code == ",".code && depth == 0) {
 					separator = index;
 					break;
 				}
 			}
-			if (separator < 0)
+			if (separator == null)
 				throw new InternalError('Invalid imported HXI array type "$value"');
-			var element = typeFromProjection(inner.substring(0, separator)),
-				length = Std.parseInt(StringTools.trim(inner.substring(separator + 1)));
+			var element = typeFromProjection(inner.slice(inner.startIndex(), separator)),
+				length = Std.parseInt(StringTools.trim(inner.slice(inner.indexAfter(separator))));
 			if (length == null)
 				throw new InternalError('Invalid imported HXI array length in "$value"');
 			return Array(element, length);
@@ -769,7 +772,7 @@ class CHeaderImporter {
 		var output = new StringBuf();
 		output.add(indent + "/**\n");
 		for (line in lines)
-			output.add(indent + " *" + (line.length == 0 ? "" : " " + line) + "\n");
+			output.add(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
 		output.add(indent + " */\n");
 		return output.toString();
 	}
@@ -781,7 +784,7 @@ class CHeaderImporter {
 				throw new InternalError('Handle "$name" must use uint32_t storage');
 			return;
 		}
-		var recordName = qualified.substring(7),
+		var recordName = qualified.removePrefix("struct "),
 			layout = layouts.get(recordName),
 			record = records.get(recordName);
 		if (layout == null || layout.size != 4 || layout.align != 4 || record == null)
@@ -880,9 +883,9 @@ class CHeaderImporter {
 			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr")
 				continue;
 			var annotation = annotationSource(entry, child);
-			if (annotation.indexOf("hxi:nullable_utf8") >= 0)
+			if (annotation.contains("hxi:nullable_utf8"))
 				return "nullable<utf8>";
-			if (annotation.indexOf("hxi:utf8") >= 0)
+			if (annotation.contains("hxi:utf8"))
 				return "utf8";
 		}
 		return mapType(qualifiedType);
@@ -904,7 +907,7 @@ class CHeaderImporter {
 				spellingBegin = begin;
 			if (spellingEnd == null)
 				spellingEnd = end;
-			if (sourceRange(file, spellingBegin, spellingEnd).indexOf(expected) >= 0)
+			if (sourceRange(file, spellingBegin, spellingEnd).contains(expected))
 				return true;
 		}
 		return false;
@@ -913,7 +916,7 @@ class CHeaderImporter {
 	static function annotationMacroArgument(node:Dynamic, expected:String):Null<String> {
 		for (child in ClangAstTools.children(node)) {
 			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr"
-				|| annotationSource(node, child).indexOf(expected) < 0)
+				|| !annotationSource(node, child).contains(expected))
 				continue;
 			return expansionArgument(node, child);
 		}
@@ -980,7 +983,7 @@ class CHeaderImporter {
 	}
 
 	static function callingConvention(type:String):String
-		return type.indexOf("__attribute__((stdcall))") >= 0 || type.indexOf("__stdcall") >= 0 ? "stdcall" : "cdecl";
+		return type.contains("__attribute__((stdcall))") || type.contains("__stdcall") ? "stdcall" : "cdecl";
 
 	/**
 		A function type without the annotation macro clang spells in front of it
@@ -1010,24 +1013,24 @@ class CHeaderImporter {
 	static function mapType(value:String):String {
 		value = StringTools.trim(value);
 		if (StringTools.endsWith(value, " _Nullable"))
-			return 'nullable<${mapType(value.substring(0, value.length - 10))}>';
+			return 'nullable<${mapType(value.removeSuffix(" _Nullable"))}>';
 		if (StringTools.endsWith(value, " _Nonnull"))
-			return mapType(value.substring(0, value.length - 9));
+			return mapType(value.removeSuffix(" _Nonnull"));
 		if (StringTools.endsWith(value, "]")) {
-			var split = value.lastIndexOf("[");
-			if (split == value.length - 2)
+			var array = value.splitOnceLast("[");
+			if (array == null || array.after == "]")
 				throw new InternalError('Unsupported flexible array type "$value"');
-			return 'array<${mapType(value.substring(0, split))}, ${value.substring(split + 1, value.length - 1)}>';
+			return 'array<${mapType(array.before)}, ${array.after.removeSuffix("]")}>';
 		}
 		if (StringTools.endsWith(value, "*")) {
-			var pointee = StringTools.trim(value.substring(0, value.length - 1)),
+			var pointee = StringTools.trim(value.removeSuffix("*")),
 				qualifiedPointer = ~/^(.*)\*\s*const$/;
 			if (qualifiedPointer.match(pointee))
 				return 'ptr<const<ptr<${mapType(qualifiedPointer.matched(1))}>>>';
 			return 'ptr<${mapType(pointee)}>';
 		}
 		if (StringTools.startsWith(value, "const "))
-			return 'const<${mapType(value.substring(6))}>';
+			return 'const<${mapType(value.removePrefix("const "))}>';
 		return switch value {
 			case "hxi_utf8": "utf8";
 			case "hxi_nullable_utf8": "nullable<utf8>";
@@ -1057,8 +1060,8 @@ class CHeaderImporter {
 			case "intptr_t": "isize";
 			case "uintptr_t": "usize";
 			case "size_t": "usize";
-			default: StringTools.startsWith(value, "struct ") ? value.substring(7) : StringTools.startsWith(value,
-				"enum ") ? value.substring(5) : value;
+			default: StringTools.startsWith(value, "struct ")
+				? value.removePrefix("struct ") : value.removePrefix("enum ");
 		}
 	}
 
@@ -1114,33 +1117,34 @@ class CHeaderImporter {
 	static function compareDecimal(left:String, right:String):Int {
 		left = stripDecimalZeros(left);
 		right = stripDecimalZeros(right);
-		if (left.length != right.length)
-			return left.length < right.length ? -1 : 1;
+		if (left.byteLength() != right.byteLength())
+			return left.byteLength() < right.byteLength() ? -1 : 1;
 		return left < right ? -1 : left > right ? 1 : 0;
 	}
 
 	static function subtractDecimal(left:String, right:String):String {
-		var result = new StringBuf(), borrow = 0, rightIndex = right.length - 1;
-		for (index in 0...left.length) {
-			var leftDigit = (left.charCodeAt(left.length - index - 1) ?? 0) - "0".code,
-				rightDigit = rightIndex >= 0 ? (right.charCodeAt(rightIndex--) ?? 0) - "0".code : 0,
+		var leftBytes = left.utf8Bytes(), rightBytes = right.utf8Bytes();
+		var result = new StringBuf(), borrow = 0, rightIndex = rightBytes.length - 1;
+		for (index in 0...leftBytes.length) {
+			var leftDigit = leftBytes.get(leftBytes.length - index - 1) - "0".code,
+				rightDigit = rightIndex >= 0 ? rightBytes.get(rightIndex--) - "0".code : 0,
 				digit = leftDigit - rightDigit - borrow;
 			borrow = digit < 0 ? 1 : 0;
 			if (digit < 0)
 				digit += 10;
 			result.addChar("0".code + digit);
 		}
-		var digits = result.toString(), reversed = new StringBuf();
+		var digits = result.toString().utf8Bytes(), reversed = new StringBuf();
 		for (index in 0...digits.length)
-			reversed.addChar(digits.charCodeAt(digits.length - index - 1) ?? 0);
+			reversed.addChar(digits.get(digits.length - index - 1));
 		return stripDecimalZeros(reversed.toString());
 	}
 
 	static function stripDecimalZeros(value:String):String {
-		var index = 0;
-		while (index + 1 < value.length && value.charCodeAt(index) == "0".code)
+		var bytes = value.utf8Bytes(), index = 0;
+		while (index + 1 < bytes.length && bytes.get(index) == "0".code)
 			index++;
-		return value.substr(index);
+		return value.slice(bytes.textIndex(index));
 	}
 
 	/** Returns the fixed-width enum type named by an hxi:enum annotation. */
@@ -1155,7 +1159,7 @@ class CHeaderImporter {
 			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr")
 				continue;
 			var source = annotationSource(node, child);
-			if (source.indexOf(marker) < 0)
+			if (!source.contains(marker))
 				continue;
 			var direct = new EReg(marker + "([A-Za-z_][A-Za-z0-9_]*)", "");
 			if (direct.match(source))

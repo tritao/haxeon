@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.QualifiedName;
 import compiler.types.analysis.GenericOwnerMembers;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
@@ -778,7 +779,7 @@ class DeclarationPrints {
 		digest.string(file.path);
 		digest.int(span.start);
 		digest.int(span.end);
-		if (file.text.length > 0) {
+		if (!file.text.isEmpty()) {
 			digest.int(file.lineAt(span.start));
 			digest.int(file.columnAt(span.start));
 			digest.byteRange(file.bytes, span.start, span.end);
@@ -800,7 +801,7 @@ class DeclarationPrints {
 			var file = span.file;
 			digest.int(span.start);
 			digest.int(span.end);
-			if (file.text.length > 0) {
+			if (!file.text.isEmpty()) {
 				digest.int(file.lineAt(span.start));
 				digest.int(file.columnAt(span.start));
 				digest.byteRange(file.bytes, span.start, span.end);
@@ -998,7 +999,7 @@ class DeclarationPrints {
 		entry(signatureId, FACT,
 			FUNCTIONS | (DemandedBodies.kept(fn.metadata) ? KEPT : 0) | (isOwnerMethod ? OWNER_BODY : 0));
 		// A function named as a setter, added or removed, is a setter some type may have (`DeclarationFacts.KIND_ACCESSORS`).
-		if (StringTools.startsWith(name.substr(name.lastIndexOf(".") + 1), "set_"))
+		if (StringTools.startsWith(QualifiedName.last(name), "set_"))
 			record(signatureId, KINDS_ONLY, ACCESSORS, 0, 0, 0, 0);
 		facts.setDependencies(signatureId, kindsOf(signatureTypes([fn])));
 		body(facts.id(FactAspect.Body, name), fn, isOwnerMethod ? OWNER_BODY : 0);
@@ -1069,7 +1070,7 @@ class DeclarationPrints {
 	function printOrWalk(id:Int, span:compiler.core.Source.SourceSpan, positions:PositionsCount, tag:Int,
 			walk:() -> Void):Void {
 		var file = span.file;
-		if (file.text.length > 0) {
+		if (!file.text.isEmpty()) {
 			digest.string(file.path);
 			digest.int(positions == PositionsCount.Ignored ? -1 : file.lineAt(span.start));
 			digest.int(positions == PositionsCount.Offsets ? span.start : -1);

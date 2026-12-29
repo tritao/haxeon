@@ -132,7 +132,7 @@ class EnumStringDescriptors {
 			result.add(field.tagNames.length);
 			result.add(":");
 			for (name in field.tagNames) {
-				result.add(name.length);
+				result.add(name.byteLength());
 				result.add(":");
 				result.add(name);
 			}

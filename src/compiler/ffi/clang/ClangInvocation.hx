@@ -34,8 +34,8 @@ class ClangInvocation {
 		var process = ProcessOutputCapture.capture(clang, ["-dumpmachine"],
 			ProcessOutputCapture.defaultDiagnosticLimit),
 			output = StringTools.trim(process.stdout);
-		if (process.exitCode != 0 || output.length == 0)
-			throw new InternalError('Clang "$clang" could not report its host target${output.length == 0 ? "" : ":\n$output"}');
+		if (process.exitCode != 0 || output.isEmpty())
+			throw new InternalError('Clang "$clang" could not report its host target${output.isEmpty() ? "" : ":\n$output"}');
 		var target = StringTools.trim(output.split("\n")[0]);
 		hostTargets.set(clang, target);
 		return target;
@@ -49,7 +49,7 @@ class ClangInvocation {
 	public function new(options:ClangInvocationOptions) {
 		if (options.language != "c" && options.language != "c++")
 			throw new InternalError('Unsupported Clang language "${options.language}"');
-		if (options.standard.length == 0)
+		if (options.standard.isEmpty())
 			throw new InternalError("Clang language standard cannot be empty");
 		this.options = options;
 	}
@@ -158,9 +158,12 @@ class ClangInvocation {
 			|| StringTools.endsWith(lower, ".hxx");
 	}
 
-	static function isAbsolute(path:String):Bool
+	static function isAbsolute(path:String):Bool {
+		var bytes = path.utf8Bytes();
 		return StringTools.startsWith(path, "/")
-			|| (path.length > 2 && path.charAt(1) == ":" && (path.charAt(2) == "/" || path.charAt(2) == "\\"));
+			|| (bytes.length > 2 && bytes.get(1) == ":".code
+			&& (bytes.get(2) == "/".code || bytes.get(2) == "\\".code));
+	}
 
 	static function targetKey(target:String):String {
 		var value = target.toLowerCase(),
@@ -171,36 +174,37 @@ class ClangInvocation {
 			case "arm64": "aarch64";
 			default: architecture;
 		};
-		if (value.indexOf("windows") >= 0 || value.indexOf("mingw") >= 0 || value.indexOf("msvc") >= 0) {
-			var abi = value.indexOf("msvc") >= 0 ? "msvc" : (value.indexOf("mingw") >= 0
-				|| value.indexOf("gnu") >= 0) ? "gnu" : "windows";
+		if (value.contains("windows") || value.contains("mingw") || value.contains("msvc")) {
+			var abi = value.contains("msvc") ? "msvc" : (value.contains("mingw") || value.contains("gnu"))
+				? "gnu" : "windows";
 			return '$architecture-windows-$abi';
 		}
-		if (value.indexOf("darwin") >= 0 || value.indexOf("apple") >= 0)
+		if (value.contains("darwin") || value.contains("apple"))
 			return '$architecture-darwin';
-		if (value.indexOf("linux") >= 0)
+		if (value.contains("linux"))
 			return '$architecture-linux';
 		return value;
 	}
 
 	static function splitCommand(command:String):Array<String> {
-		var result:Array<String> = [], current = new StringBuf(), quote = "";
-		for (index in 0...command.length) {
-			var character = command.charAt(index);
-			if (quote.length != 0) {
+		// `quote` is the code point of the quote that is open, or 0.
+		var result:Array<String> = [], current = new StringBuf(), quote = 0;
+		for (character in command.codePoints()) {
+			if (quote != 0) {
 				if (character == quote)
-					quote = "";
+					quote = 0;
 				else
-					current.add(character);
-			} else if (character == "'" || character == '"')
+					current.addChar(character);
+			} else if (character == "'".code || character == '"'.code)
 				quote = character;
-			else if (character == " " || character == "\t" || character == "\r" || character == "\n") {
+			else if (character == " ".code || character == "\t".code || character == "\r".code
+				|| character == "\n".code) {
 				if (current.length > 0) {
 					result.push(current.toString());
 					current = new StringBuf();
 				}
 			} else
-				current.add(character);
+				current.addChar(character);
 		}
 		if (current.length > 0)
 			result.push(current.toString());

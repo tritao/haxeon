@@ -119,12 +119,12 @@ class HxiProjectionProfileValidator {
 			}
 		}
 		for (key in HxiHaxeEmitter.sortedKeys(profile.fieldNames)) {
-			var separator = key.indexOf("."),
-				typeName = separator < 0 ? "" : key.substr(0, separator),
-				fieldName = separator < 0 ? "" : key.substr(separator + 1),
+			var qualified = key.splitOnce("."),
+				typeName = qualified == null ? "" : qualified.before,
+				fieldName = qualified == null ? "" : qualified.after,
 				entry = 'fieldNames.$typeName.$fieldName',
 				declaration = local.get(typeName);
-			if (separator <= 0 || separator == key.length - 1)
+			if (typeName.isEmpty() || fieldName.isEmpty())
 				HxiHaxeEmitter.profileError(path, 'fieldNames key "$key" must have the form "type.field"');
 			var fields = switch declaration {
 				case Structure(_, fields, _) if (!HxiHaxeEmitter.isOmitted(omitted, typeName)): fields;
@@ -176,12 +176,12 @@ class HxiProjectionProfileValidator {
 			}))
 				HxiHaxeEmitter.profileError(path,
 				'$entry does not match the result type of any function in this interface');
-			if (policy.checkedSuffix.length == 0)
+			if (policy.checkedSuffix.isEmpty())
 				HxiHaxeEmitter.profileError(path, '$entry.checkedSuffix must not be empty');
 			HxiHaxeEmitter.validateFunctionPath(path, '$entry.failure', policy.failure);
 			var diagnosticFunction = policy.diagnosticFunction;
 			// One with a dot is a Haxe function, as `failure` is: that of an interface this one depends on.
-			if (diagnosticFunction != null && diagnosticFunction.indexOf(".") >= 0)
+			if (diagnosticFunction != null && diagnosticFunction.contains("."))
 				HxiHaxeEmitter.validateFunctionPath(path, '$entry.diagnosticFunction', diagnosticFunction);
 			else if (diagnosticFunction != null) {
 				if (HxiHaxeEmitter.isOmitted(omitted, diagnosticFunction))

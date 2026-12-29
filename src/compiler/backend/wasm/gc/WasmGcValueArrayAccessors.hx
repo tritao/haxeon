@@ -157,7 +157,7 @@ class WasmGcValueArrayAccessors {
 			clear = symbol == "__value_array_clear_scalar",
 			write = clear || StringTools.startsWith(symbol, "__value_array_write_"),
 			suffix = clear
-				? "clear" : symbol.substr(write ? "__value_array_write_".length : "__value_array_read_".length),
+				? "clear" : symbol.removePrefix(write ? "__value_array_write_" : "__value_array_read_"),
 			integer = suffix == "i32" || suffix == "i64",
 			variableWidth = integer || suffix == "ptr" || suffix == "type" || clear;
 		var width = suffix == "bool" ? 8 : suffix == "f32" || suffix == "callback" ? 32 : 64, signed = false;

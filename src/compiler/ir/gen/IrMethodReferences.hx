@@ -49,7 +49,7 @@ class IrMethodReferences {
 	public static function of(target:String):Null<{owner:String, member:String}> {
 		if (!StringTools.startsWith(target, PREFIX))
 			return null;
-		var parts = target.substr(PREFIX.length).split(":");
+		var parts = target.removePrefix(PREFIX).split(":");
 		return parts.length < 3 ? null : {owner: parts[0], member: parts[1]};
 	}
 

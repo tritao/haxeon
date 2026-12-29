@@ -96,7 +96,7 @@ class HlFunctionCache {
 		var result = new HlFunctionCache();
 		for (slot in 0...state.slots.length) {
 			var name = state.slots[slot];
-			if (name.length == 0 || result.userSlots.exists(name))
+			if (name.isEmpty() || result.userSlots.exists(name))
 				throw new InternalError("Invalid function slot state");
 			result.slots.push(name);
 			result.userSlots.set(name, slot);

@@ -85,7 +85,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 	static inline function envFlagEnabled(name:String):Bool {
 		var value = Sys.getEnv(name);
-		return value != null && value.length > 0 && value != "0";
+		return value != null && !value.isEmpty() && value != "0";
 	}
 
 	final objects:IrObjectTable;
@@ -254,8 +254,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			case FACT_METHOD_RECEIVER:
 				IrLicm.evalMethodReceiver(objects, key);
 			case FACT_STRUCTURE_FIELD:
-				var split = key.indexOf("\u0001");
-				structureFieldCode(key.substr(0, split), key.substr(split + 1));
+				var parts = key.splitOnce("\u0001") ?? {before: "", after: key};
+				structureFieldCode(parts.before, parts.after);
 			case FACT_CALLEE_EFFECTS:
 				var known = effects;
 				known == null ? IrFunctionEffects.UNKNOWN : IrCalleeEffects.bitsOf(known, IrSymbol.known(key));

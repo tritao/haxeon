@@ -95,7 +95,7 @@ class ClangFrontend {
 
 	static function itaniumTarget(target:String):Bool {
 		var value = target.toLowerCase();
-		return value.indexOf("windows") < 0 && value.indexOf("msvc") < 0 && value.indexOf("mingw") < 0;
+		return !value.contains("windows") && !value.contains("msvc") && !value.contains("mingw");
 	}
 
 	static function cxxLayoutProbe(header:String, ast:Dynamic, includes:Array<String>):String {
@@ -107,11 +107,11 @@ class ClangFrontend {
 			roots.push(FileSystem.fullPath(include));
 		collectCxxRecords(ast, [], null, sourcePath, roots, names, seen);
 		var tempRoot:Null<String> = Sys.getEnv("TMPDIR");
-		if (tempRoot == null || tempRoot.length == 0)
+		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = Sys.getEnv("TEMP");
-		if (tempRoot == null || tempRoot.length == 0)
+		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = Sys.getEnv("TMP");
-		if (tempRoot == null || tempRoot.length == 0)
+		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = "/tmp";
 		var suffix = StringTools.replace(Std.string(Sys.time()), ".",
 			"_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
@@ -135,11 +135,11 @@ class ClangFrontend {
 			roots.push(FileSystem.fullPath(include));
 		collectConstructibleCxxRecords(ast, [], null, sourcePath, roots, names, seen, methods);
 		var tempRoot:Null<String> = Sys.getEnv("TMPDIR");
-		if (tempRoot == null || tempRoot.length == 0)
+		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = Sys.getEnv("TEMP");
-		if (tempRoot == null || tempRoot.length == 0)
+		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = Sys.getEnv("TMP");
-		if (tempRoot == null || tempRoot.length == 0)
+		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = "/tmp";
 		var suffix = StringTools.replace(Std.string(Sys.time()), ".",
 			"_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
@@ -172,7 +172,7 @@ class ClangFrontend {
 			qualifiedOwner = owner;
 		if (kind == "NamespaceDecl") {
 			var nested = namespaces.copy();
-			if (name != null && name.length != 0)
+			if (name != null && !name.isEmpty())
 				nested.push(name);
 			for (child in ClangAstTools.children(node))
 				collectConstructibleCxxRecords(child, nested, owner, currentFile, roots, names, seen, methods);
@@ -184,7 +184,7 @@ class ClangFrontend {
 				user = includedFrom == null && ClangAstTools.isUserDeclaration(node, roots, currentFile),
 				definitionData:Dynamic = ClangAstTools.field(node, "definitionData");
 			if (name != null
-				&& name.length != 0
+				&& !name.isEmpty()
 				&& !ClangAstTools.boolField(node, "isImplicit")
 				&& ClangAstTools.boolField(node, "completeDefinition")
 				&& user
@@ -237,7 +237,7 @@ class ClangFrontend {
 			qualifiedOwner = owner;
 		if (kind == "NamespaceDecl") {
 			var nested = namespaces.copy();
-			if (name != null && name.length != 0)
+			if (name != null && !name.isEmpty())
 				nested.push(name);
 			for (child in ClangAstTools.children(node))
 				collectCxxRecords(child, nested, owner, currentFile, roots, names, seen);
@@ -248,7 +248,7 @@ class ClangFrontend {
 				includedFrom:Dynamic = ClangAstTools.field(location, "includedFrom"),
 				user = includedFrom == null && ClangAstTools.isUserDeclaration(node, roots, currentFile);
 			if (name != null
-				&& name.length != 0
+				&& !name.isEmpty()
 				&& !ClangAstTools.boolField(node, "isImplicit")
 				&& ClangAstTools.boolField(node, "completeDefinition")
 				&& user) {
@@ -269,8 +269,8 @@ class ClangFrontend {
 	}
 
 	static function qualify(name:String, namespaces:Array<String>, owner:Null<String>):String {
-		if (name.indexOf("::") >= 0 || StringTools.startsWith(name, "::"))
-			return StringTools.startsWith(name, "::") ? name.substring(2) : name;
+		if (name.contains("::") || StringTools.startsWith(name, "::"))
+			return name.removePrefix("::");
 		if (owner != null)
 			return owner + "::" + name;
 		return namespaces.length == 0 ? name : namespaces.join("::") + "::" + name;
@@ -278,7 +278,7 @@ class ClangFrontend {
 
 	static function validQualifiedName(name:String):Bool {
 		for (part in name.split("::")) {
-			if (part.length == 0 || !~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part))
+			if (part.isEmpty() || !~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part))
 				return false;
 		}
 		return true;

@@ -32,11 +32,11 @@ class IrSharedRuntimeCalls {
 
 	/** Whether `name` is a helper's: every runtime function it shares is named under `__`, as its helpers are. */
 	public static function isHelper(name:String):Bool {
-		if (name.length < 2 || StringTools.fastCodeAt(name, 0) != "_".code
+		if (name.byteLength() < 2 || StringTools.fastCodeAt(name, 0) != "_".code
 			|| StringTools.fastCodeAt(name, 1) != "_".code)
 			return false;
-		var at = name.indexOf(SUFFIX);
-		return at > 0 && shared(name.substr(0, at));
+		var at = name.find(SUFFIX);
+		return at != null && name.startIndex().isBefore(at) && shared(name.slice(name.startIndex(), at));
 	}
 
 	/**

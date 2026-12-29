@@ -28,7 +28,7 @@ class ImportShadowing {
 		for (name in declaredNames(ast))
 			named.set(name, true);
 		for (name => imported in importedTypes) {
-			if (name.indexOf(".") >= 0 || named.exists(name))
+			if (name.contains(".") || named.exists(name))
 				continue;
 			var own:Null<String> = null;
 			for (layer in packageTypes) {

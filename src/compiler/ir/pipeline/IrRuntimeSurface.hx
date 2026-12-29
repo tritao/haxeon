@@ -639,7 +639,7 @@ class IrRuntimeSurface {
 				var operands = name == "__string_from_int" ? [I32] : name == "__int64_to_string" ? [I64] : name
 					== "__string_from_f64"
 					? [F64] : [
-						for (_ in 0...(Std.parseInt(name.substr("__string_concat".length))
+						for (_ in 0...(Std.parseInt(name.removePrefix("__string_concat"))
 							?? throw new InternalError('No arity in $name'))) Bytes
 					];
 				program.natives.push({

@@ -1625,7 +1625,7 @@ class IrValueArrayProgramRewrite {
 						changed = true;
 					case 3:
 						var name = body.symbol(row).name;
-						body.setAux(row, IrSymbol.of(name.substr(0, name.length - 3) + "any").id);
+						body.setAux(row, IrSymbol.of(name.removeSuffix("ref") + "any").id);
 						changed = true;
 					default:
 				}
@@ -1798,8 +1798,8 @@ class IrValueArrayRequests {
 			case CHECK, CHECK_SELF:
 				helpers.checker(path(name), kind == CHECK_SELF);
 			case METHOD:
-				var split = name.indexOf("\u0002");
-				methods.method(type, name.substr(0, split), path(name.substr(split + 1)));
+				var parts = name.splitOnce("\u0002") ?? {before: "", after: name};
+				methods.method(type, parts.before, path(parts.after));
 			case VALUE_SETTER:
 				methods.valueSetter(type, path(name));
 			case SCALAR_GETTER:

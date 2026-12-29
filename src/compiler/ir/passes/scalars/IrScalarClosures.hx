@@ -968,7 +968,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	function suffixOf(signature:String, cache = true):String {
 		var known = suffixes.get(signature);
 		if (known == null) {
-			known = compiler.core.TextDigest.sha256(signature).substr(0, 32);
+			var digest = compiler.core.TextDigest.sha256(signature);
+			known = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(32));
 			if (cache)
 				suffixes.set(signature, known);
 		}

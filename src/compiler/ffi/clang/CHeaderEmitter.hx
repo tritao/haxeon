@@ -7,7 +7,7 @@ import compiler.ir.Ir.IrType;
 /** Emits the C-facing contract for one typed HashLink native library. */
 class CHeaderEmitter {
 	public static function emit(natives:Array<IrNative>, library:String):String {
-		if (library.length == 0)
+		if (library.isEmpty())
 			throw new InternalError("FFI library cannot be empty");
 		var selected = [for (native in natives) if (native.library == library) native];
 		if (selected.length == 0)
@@ -126,31 +126,29 @@ class CHeaderEmitter {
 
 	static function sanitize(value:String, uppercase:Bool = false):String {
 		var output = new StringBuf();
-		for (index in 0...value.length) {
-			var code = value.charCodeAt(index) ?? 0,
-				valid = (code >= "0".code && code <= "9".code) || (code >= "A".code && code <= "Z".code)
-					|| (code >= "a".code
-					&& code <= "z".code);
-			if (uppercase && code >= "a".code && code <= "z".code)
-				code = code - "a".code + "A".code;
-			output.addChar(valid ? code : "_".code);
+		for (code in value.codePoints()) {
+			var valid = (code >= "0".code && code <= "9".code) || (code >= "A".code && code <= "Z".code)
+				|| (code >= "a".code
+				&& code <= "z".code);
+			var written = uppercase && code >= "a".code && code <= "z".code ? code - "a".code + "A".code : code;
+			output.addChar(valid ? written : "_".code);
 		}
 		return output.toString();
 	}
 
 	static function fingerprint(value:String):Int {
 		var hash = 0x811C9DC5;
-		for (index in 0...value.length) {
-			hash = hash ^ (value.charCodeAt(index) ?? 0);
+		for (code in value.codePoints()) {
+			hash = hash ^ code;
 			hash = hash * 0x01000193;
 		}
 		return hash;
 	}
 
 	static function hex(value:Int):String {
-		var digits = "0123456789ABCDEF", output = "";
+		var digits = "0123456789ABCDEF".utf8Bytes(), output = "";
 		for (shift in 0...8)
-			output = digits.charAt((value >>> (shift * 4)) & 15) + output;
+			output = String.fromCharCode(digits.get((value >>> (shift * 4)) & 15)) + output;
 		return output;
 	}
 }

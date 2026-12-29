@@ -68,9 +68,11 @@ class IrArrayNatives {
 	public static function parse(name:String):Null<{operation:String, element:IrType}> {
 		if (!StringTools.startsWith(name, "__array_"))
 			return null;
-		var separator = name.lastIndexOf("_"),
-			operation = name.substring("__array_".length, separator),
-			kind = name.substr(separator + 1);
+		var separator = name.findLast("_");
+		if (separator == null)
+			return null;
+		var operation = name.slice(name.startIndex(), separator).removePrefix("__array_"),
+			kind = name.slice(name.indexAfter(separator));
 		if (OPERATIONS.indexOf(operation) < 0)
 			return null;
 		for (entry in KINDS)

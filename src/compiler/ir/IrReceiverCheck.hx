@@ -35,13 +35,13 @@ class IrReceiverCheck {
 	 * checks the array as a receiver. An allocation has no array yet and a cast passes null through.
 	 */
 	public static function readsArray(name:String):Bool
-		return name.length > 8 && StringTools.fastCodeAt(name, 0) == 95 && StringTools.fastCodeAt(name, 1) == 95
+		return name.byteLength() > 8 && StringTools.fastCodeAt(name, 0) == 95 && StringTools.fastCodeAt(name, 1) == 95
 			&& StringTools.fastCodeAt(name, 2) == 97 && StringTools.startsWith(name, "__array_")
 			&& !allocatesArray(name) && name != "__array_check_cast"
 			&& compiler.ir.passes.enums.IrArrayRuntimeNatives.isStorage(name);
 
 	/** Whether a call of `name` makes a new array, which is never null. */
 	public static function allocatesArray(name:String):Bool
-		return name.length > 14 && StringTools.fastCodeAt(name, 0) == 95 && StringTools.fastCodeAt(name, 1) == 95
+		return name.byteLength() > 14 && StringTools.fastCodeAt(name, 0) == 95 && StringTools.fastCodeAt(name, 1) == 95
 			&& StringTools.fastCodeAt(name, 2) == 97 && StringTools.startsWith(name, "__array_alloc_");
 }

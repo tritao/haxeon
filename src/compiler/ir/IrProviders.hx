@@ -17,19 +17,20 @@ import compiler.ir.IrFunction.IrFunctionKind;
 class IrProviders {
 	/** The operation without the detail words after its first colon. */
 	public static function base(operation:String):String {
-		var colon = operation.indexOf(":");
-		return colon < 0 ? operation : operation.substr(0, colon);
+		var colon = operation.find(":");
+		return colon == null ? operation : operation.slice(operation.startIndex(), colon);
 	}
 
 	/** Whether `operation`'s base is `base` (`base(operation) == base`), without making the base's text. */
 	public static function hasBase(operation:String, base:String):Bool
 		return StringTools.startsWith(operation, base)
-			&& (operation.length == base.length || StringTools.fastCodeAt(operation, base.length) == ":".code);
+			&& (operation.byteLength() == base.byteLength()
+			|| operation.utf8Bytes().get(base.byteLength()) == ":".code);
 
 	/** The detail words after the operation's base (`ProviderOperations.detailed`), or the empty text for none. */
 	public static function detail(operation:String):String {
-		var colon = operation.indexOf(":");
-		return colon < 0 ? "" : operation.substr(colon + 1);
+		var colon = operation.find(":");
+		return colon == null ? "" : operation.slice(operation.indexAfter(colon));
 	}
 
 	/** Whether a call to `fn` may pass an optional-scalar alias as an argument: `$` functions that do not keep it. */

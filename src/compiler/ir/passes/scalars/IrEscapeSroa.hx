@@ -101,7 +101,7 @@ class IrEscapeSroa extends IrFunctionPass {
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var stats = Sys.getEnv("HAXEON_IR_ESCAPE_SROA_STATS");
-		var statsEnabled = stats != null && stats.length > 0 && stats != "0";
+		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		var preserveBindings = context.developmentMetadata || context.livePatching;
 		return new IrEscapeSroa(objects, context.passScratch, context.stageMemos, context.stageMemos == null,
 			statsEnabled, preserveBindings);
@@ -315,7 +315,7 @@ class IrEscapeSroa extends IrFunctionPass {
 				buf.add(baseName);
 			} else if (depth + 1 < 64) {
 				var baseSig = objectLayoutSignatureCached(baseName, objects, cache, depth + 1);
-				if (baseSig.length > 0) {
+				if (!baseSig.isEmpty()) {
 					buf.add(";");
 					buf.add(baseSig);
 				}
@@ -1228,10 +1228,10 @@ class IrBodyEscapeSroa {
 							continue;
 						if (opcode == IrOpcode.Equal && isNullComparison(body, row, opIdx)) {
 							nullPhiHasEqualNull[p] = true;
-						} else if (opcode == IrOpcode.FieldGet && opIdx == 0 && nullPhiObjType[p].length > 0) {
+						} else if (opcode == IrOpcode.FieldGet && opIdx == 0 && !nullPhiObjType[p].isEmpty()) {
 							nullPhiHasFieldGet[p] = true;
 						} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && count == 1
-							&& opIdx == 0 && nullPhiObjType[p].length > 0) {
+							&& opIdx == 0 && !nullPhiObjType[p].isEmpty()) {
 							nullPhiHasCheck[p] = true;
 						} else {
 							nullPhiValid[p] = false;

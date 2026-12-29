@@ -176,7 +176,7 @@ class GenericSpecializationRegistry {
 	/** `request` spelled canonically: its types by `SemanticSignature.type`, its maps in key order. */
 	static function spellRequest(request:GenericSpecializationRequest):String {
 		function part(value:String):String
-			return value.length + ":" + value;
+			return value.byteLength() + ":" + value;
 		function sorted<T>(map:Map<String, T>, spell:(T) -> String):String {
 			var entries = [for (key => value in map) part(key) + part(spell(value))];
 			entries.sort(Reflect.compare);

@@ -99,11 +99,11 @@ class IrInterfaceDispatch {
 
 	/** The dispatch entry of `method` on `interfaceName`; the interface's name is counted, as it may contain a colon. */
 	public static function entryName(interfaceName:String, method:String):String
-		return PREFIX + interfaceName.length + ":" + interfaceName + ":" + method;
+		return PREFIX + interfaceName.byteLength() + ":" + interfaceName + ":" + method;
 
 	/** The dispatch entry of `method` on class `className` and the classes that extend it, counted as `entryName` is. */
 	public static function classEntryName(className:String, method:String):String
-		return CLASS_PREFIX + className.length + ":" + className + ":" + method;
+		return CLASS_PREFIX + className.byteLength() + ":" + className + ":" + method;
 
 	/**
 	 * The most classes an entry calls for call sites to splice it (its inline hint) in a build that is not live: the site then tests the
@@ -174,12 +174,18 @@ class IrInterfaceDispatch {
 	/** The interface or class, the method, and which of the two it is, of the entry `name` (`entryName`, `classEntryName`). */
 	static function parse(name:String):{owner:String, method:String, isClass:Bool} {
 		var isClass = StringTools.startsWith(name, CLASS_PREFIX),
-			rest = name.substr(isClass ? CLASS_PREFIX.length : PREFIX.length),
-			colon = rest.indexOf(":"),
-			length = colon < 0 ? null : Std.parseInt(rest.substr(0, colon));
-		if (length == null || rest.length < colon + 1 + length + 1 || rest.charAt(colon + 1 + length) != ":")
+			counted = name.removePrefix(isClass ? CLASS_PREFIX : PREFIX).splitOnce(":"),
+			length = counted == null ? null : Std.parseInt(counted.before);
+		if (counted == null || length == null || length < 0)
 			throw new InternalError('Invalid interface dispatch entry "$name"');
-		return {owner: rest.substr(colon + 1, length), method: rest.substr(colon + 2 + length), isClass: isClass};
+		var rest = counted.after, bytes = rest.utf8Bytes();
+		if (bytes.length < length + 1 || bytes.get(length) != ":".code)
+			throw new InternalError('Invalid interface dispatch entry "$name"');
+		return {
+			owner: rest.slice(rest.startIndex(), bytes.textIndex(length)),
+			method: rest.slice(bytes.textIndex(length + 1)),
+			isClass: isClass
+		};
 	}
 
 	/**
@@ -1092,9 +1098,9 @@ class IrInterfaceCalls extends IrFunctionPass {
 			var object = objects.get(key);
 			return object != null && object.isValue ? 1 : 0;
 		}
-		var separator = key.indexOf("\u0001"),
-			owner = key.substr(0, separator),
-			method = key.substr(separator + 1),
+		var parts = key.splitOnce("\u0001") ?? {before: "", after: key},
+			owner = parts.before,
+			method = parts.after,
 			object = objects.get(owner);
 		return (object != null && !object.isValue && resolution.find(owner, method) != null
 			&& resolution.uniqueImplementationReadOnly(owner, method) == null) ? 1 : 0;

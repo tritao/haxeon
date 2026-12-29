@@ -418,11 +418,10 @@ class IrGenerator {
 	inline function isUpcast(source:IrType, target:IrType):Bool
 		return IrTypeLowering.isUpcast(this, source, target);
 
-	static function lastSeparator(value:String):Int {
-		var index = value.length - 1;
-		while (index >= 0 && value.charCodeAt(index) != 46)
-			index--;
-		return index;
+	/** The part of `value` after its last dot, or all of it when it has none. */
+	static function lastSegment(value:String):String {
+		var dot = value.findLast(".");
+		return dot == null ? value : value.slice(value.indexAfter(dot));
 	}
 
 	static function retentionOf(fn:TypedFunction):compiler.ir.IrFunction.IrRetention

@@ -452,7 +452,8 @@ class IrTypeDescriptors {
 		var owners:Array<String> = [], called = new SymbolMap<Bool>();
 		for (native in natives)
 			if (isGeneratedSymbol(native.symbol)) {
-				var owner = native.name.substr(0, native.name.lastIndexOf(".") + 1);
+				var dot = native.name.findLast("."),
+					owner = dot == null ? "" : native.name.slice(native.name.startIndex(), native.name.indexAfter(dot));
 				if (owners.indexOf(owner) < 0)
 					owners.push(owner);
 			}
@@ -1011,7 +1012,9 @@ class IrTypeDescriptorsKept {
 			var owners:Array<String> = [];
 			for (native in natives)
 				if (IrTypeDescriptors.isGeneratedSymbol(native.symbol)) {
-					var owner = native.name.substr(0, native.name.lastIndexOf(".") + 1);
+					var dot = native.name.findLast("."),
+						owner = dot == null
+							? "" : native.name.slice(native.name.startIndex(), native.name.indexAfter(dot));
 					if (owners.indexOf(owner) < 0)
 						owners.push(owner);
 				}

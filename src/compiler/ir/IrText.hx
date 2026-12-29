@@ -215,7 +215,7 @@ class IrText {
 			return value > 0 ? "Infinity" : "-Infinity";
 		var text = Std.string(value);
 		if (Std.parseFloat(text) == value && !(value == 0 && 1 / value < 0))
-			return text.indexOf(".") >= 0 || text.indexOf("e") >= 0 ? text : text + ".0";
+			return text.contains(".") || text.contains("e") ? text : text + ".0";
 		var bits = haxe.io.FPHelper.doubleToI64(value);
 		return "bits(" + bits.high + ", " + bits.low + ")";
 	}
@@ -227,8 +227,7 @@ class IrText {
 	public static function quoted(text:String):String {
 		var result = new StringBuf();
 		result.add("\"");
-		for (index in 0...text.length) {
-			var code = StringTools.fastCodeAt(text, index);
+		for (code in text.codePoints()) {
 			switch code {
 				case "\"".code:
 					result.add("\\\"");
@@ -266,6 +265,8 @@ private class IrTextParser {
 	final builder = new IrBodyBuilder();
 	var lineIndex = 0;
 	var line = "";
+	/** `line`'s UTF-8 bytes; `at` counts in them. */
+	var bytes = "".utf8Bytes();
 	var at = 0;
 
 	public function new(text:String)
@@ -295,10 +296,11 @@ private class IrTextParser {
 		};
 
 	public static function plainName(text:String):Bool {
-		if (text.length == 0)
+		if (text.isEmpty())
 			return false;
-		for (index in 0...text.length)
-			if (!nameCode(StringTools.fastCodeAt(text, index), index == 0))
+		var bytes = text.utf8Bytes();
+		for (index in 0...bytes.length)
+			if (!nameCode(bytes.get(index), index == 0))
 				return false;
 		return true;
 	}
@@ -324,9 +326,10 @@ private class IrTextParser {
 	function nextLine():Bool {
 		while (lineIndex < lines.length) {
 			line = lines[lineIndex++];
+			bytes = line.utf8Bytes();
 			at = 0;
 			skipSpace();
-			if (at < line.length && StringTools.fastCodeAt(line, at) != ";".code)
+			if (at < bytes.length && bytes.get(at) != ";".code)
 				return true;
 		}
 		return false;
@@ -445,8 +448,7 @@ private class IrTextParser {
 				endOfLine();
 				break;
 			}
-			if (peek("b") && at + 1 < line.length && StringTools.fastCodeAt(line, at + 1) >= "0".code
-				&& StringTools.fastCodeAt(line, at + 1) <= "9".code) {
+			if (peek("b") && at + 1 < bytes.length && bytes.get(at + 1) >= "0".code && bytes.get(at + 1) <= "9".code) {
 				at++;
 				var id = int();
 				expect(":");
@@ -601,9 +603,13 @@ private class IrTextParser {
 			return haxe.io.FPHelper.i64ToDouble(low, high);
 		}
 		var start = at;
-		while (at < line.length && " ,)]".indexOf(line.charAt(at)) < 0)
+		while (at < bytes.length) {
+			var code = bytes.get(at);
+			if (code == " ".code || code == ",".code || code == ")".code || code == "]".code)
+				break;
 			at++;
-		var text = line.substring(start, at), value = Std.parseFloat(text);
+		}
+		var text = cut(start, at), value = Std.parseFloat(text);
 		if (Math.isNaN(value))
 			throw error('not a float: $text');
 		return value;
@@ -612,12 +618,11 @@ private class IrTextParser {
 	function int():Int {
 		skipSpace();
 		var start = at;
-		if (at < line.length && line.charAt(at) == "-")
+		if (at < bytes.length && bytes.get(at) == "-".code)
 			at++;
-		while (at < line.length && StringTools.fastCodeAt(line, at) >= "0".code
-			&& StringTools.fastCodeAt(line, at) <= "9".code)
+		while (at < bytes.length && bytes.get(at) >= "0".code && bytes.get(at) <= "9".code)
 			at++;
-		var value = Std.parseInt(line.substring(start, at));
+		var value = Std.parseInt(cut(start, at));
 		return value == null ? throw error("expected an integer") : value;
 	}
 
@@ -629,46 +634,54 @@ private class IrTextParser {
 	function identifier():String {
 		skipSpace();
 		var start = at;
-		while (at < line.length && nameCode(StringTools.fastCodeAt(line, at), at == start))
+		while (at < bytes.length && nameCode(bytes.get(at), at == start))
 			at++;
 		if (at == start)
 			throw error("expected a name");
-		return line.substring(start, at);
+		return cut(start, at);
 	}
 
 	function stringToken():String {
 		expect("\"");
 		var result = new StringBuf();
+		// The bytes from `run` are not yet appended: text is appended by whole runs, never byte by byte.
+		var run = at;
 		while (true) {
-			if (at >= line.length)
+			if (at >= bytes.length)
 				throw error("a string without its closing quote");
-			var code = StringTools.fastCodeAt(line, at++);
+			var code = bytes.get(at++);
+			if (code != "\"".code && code != "\\".code)
+				continue;
+			result.add(cut(run, at - 1));
 			if (code == "\"".code)
 				break;
-			if (code != "\\".code) {
-				result.addChar(code);
-				continue;
-			}
-			var escaped = at < line.length ? line.charAt(at++) : "";
+			var escaped = at < bytes.length ? bytes.get(at++) : -1;
 			switch escaped {
-				case "n":
+				case "n".code:
 					result.add("\n");
-				case "r":
+				case "r".code:
 					result.add("\r");
-				case "t":
+				case "t".code:
 					result.add("\t");
-				case "u":
-					var value = Std.parseInt("0x" + line.substr(at, 4));
+				case "u".code:
+					var digits = new StringBuf();
+					for (index in at...at + 4) {
+						if (index >= bytes.length || bytes.get(index) >= 0x80)
+							break;
+						digits.addChar(bytes.get(index));
+					}
+					var value = Std.parseInt("0x" + digits.toString());
 					if (value == null)
 						throw error("a bad \\u escape");
 					else
 						result.addChar(value);
 					at += 4;
-				case "\"" | "\\":
-					result.add(escaped);
+				case "\"".code | "\\".code:
+					result.addChar(escaped);
 				default:
-					throw error('a bad escape \\$escaped');
+					throw error('a bad escape \\${escaped < 0 ? "" : String.fromCharCode(escaped)}');
 			}
+			run = at;
 		}
 		return result.toString();
 	}
@@ -676,10 +689,10 @@ private class IrTextParser {
 	/** Whether the line goes on with the word `text` (not followed by a name's letter), taking it if so. */
 	function word(text:String):Bool {
 		skipSpace();
-		if (line.substr(at, text.length) != text)
+		if (!follows(text))
 			return false;
-		var after = at + text.length;
-		if (after < line.length && nameCode(StringTools.fastCodeAt(line, after), false))
+		var after = at + text.byteLength();
+		if (after < bytes.length && nameCode(bytes.get(after), false))
 			return false;
 		at = after;
 		return true;
@@ -693,13 +706,28 @@ private class IrTextParser {
 
 	function peek(text:String):Bool {
 		skipSpace();
-		return line.substr(at, text.length) == text;
+		return follows(text);
 	}
+
+	/** Whether the bytes at `at` are `text`'s. */
+	function follows(text:String):Bool {
+		var expected = text.utf8Bytes();
+		if (at + expected.length > bytes.length)
+			return false;
+		for (index in 0...expected.length)
+			if (bytes.get(at + index) != expected.get(index))
+				return false;
+		return true;
+	}
+
+	/** The line's text from byte `from` to byte `to`, both between code points. */
+	function cut(from:Int, to:Int):String
+		return line.slice(bytes.textIndex(from), bytes.textIndex(to));
 
 	function take(text:String):Bool {
 		if (!peek(text))
 			return false;
-		at += text.length;
+		at += text.byteLength();
 		return true;
 	}
 
@@ -709,12 +737,13 @@ private class IrTextParser {
 
 	function endOfLine():Void {
 		skipSpace();
-		if (at < line.length)
-			throw error("unexpected " + line.substr(at));
+		if (at < bytes.length)
+			throw error("unexpected " + line.slice(bytes.textIndex(at)));
 	}
 
 	function skipSpace():Void
-		while (at < line.length && (line.charAt(at) == " " || line.charAt(at) == "\t" || line.charAt(at) == "\r"))
+		while (at < bytes.length
+			&& (bytes.get(at) == " ".code || bytes.get(at) == "\t".code || bytes.get(at) == "\r".code))
 			at++;
 
 	function error(what:String):InternalError

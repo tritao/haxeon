@@ -91,7 +91,7 @@ class IrLicm extends IrFunctionPass {
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var stats = Sys.getEnv("HAXEON_IR_LICM_STATS");
-		var statsEnabled = stats != null && stats.length > 0 && stats != "0";
+		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		return new IrLicm(objects, context.passScratch, context.stageMemos, context.stageMemos == null, statsEnabled,
 			program);
 	}
@@ -216,14 +216,13 @@ class IrLicm extends IrFunctionPass {
 	}
 
 	static function evalMethodReceiver(table:IrObjectTable, key:String):Int {
-		var sep = key.indexOf("\n");
-		if (sep < 0)
+		var parts = key.splitOnce("\n");
+		if (parts == null)
 			return 0;
-		var className = key.substr(0, sep);
-		var obj = table.get(className);
+		var obj = table.get(parts.before);
 		if (obj == null || obj.isValue)
 			return 0;
-		return IrObjectTable.hasReceiver(obj, key.substr(sep + 1)) ? 1 : 0;
+		return IrObjectTable.hasReceiver(obj, parts.after) ? 1 : 0;
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {

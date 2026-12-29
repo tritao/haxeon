@@ -228,8 +228,10 @@ class CxxThunkGenerator {
 		};
 	}
 
-	static function thunkSymbol(kind:String, qualifiedName:String, symbol:String):String
-		return "haxeon_cxx_thunk_" + TextDigest.sha256('$kind\n$qualifiedName\n$symbol').substr(0, 20);
+	static function thunkSymbol(kind:String, qualifiedName:String, symbol:String):String {
+		var digest = TextDigest.sha256('$kind\n$qualifiedName\n$symbol');
+		return "haxeon_cxx_thunk_" + digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(20));
+	}
 
 	static function escape(value:String):String
 		return StringTools.replace(StringTools.replace(value, "\\", "\\\\"), '"', '\\"');

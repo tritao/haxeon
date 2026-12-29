@@ -127,8 +127,9 @@ class BuiltinMethods {
 	 * name is cut only when it starts with a built-in type's, so a call of any other allocates nothing here.
 	 */
 	public static function staticReceiverOf(name:String):Null<String> {
-		var dot = name.lastIndexOf(".");
-		return dot <= 0 || !startsWithType(name) ? null : staticOfPath(name.substr(0, dot));
+		var dot = name.findLast(".");
+		return dot == null || dot == name.startIndex()
+			|| !startsWithType(name) ? null : staticOfPath(name.slice(name.startIndex(), dot));
 	}
 
 	/** The statics of the built-in type `type`, or null when it is not one. */
@@ -174,8 +175,8 @@ class BuiltinMethods {
 	/** Whether `name` starts with a built-in type's name and a dot, read in place. */
 	static function startsWithType(name:String):Bool {
 		for (entry in MODULES) {
-			var length = entry.type.length;
-			if (name.length > length && StringTools.fastCodeAt(name, length) == ".".code
+			var length = entry.type.byteLength();
+			if (name.byteLength() > length && name.utf8Bytes().get(length) == ".".code
 				&& StringTools.startsWith(name, entry.type))
 				return true;
 		}
@@ -218,7 +219,7 @@ class BuiltinMethods {
 
 	/** The modules that give a method named as the last part of the dotted `path`, read in place. */
 	public static function modulesGivingLastOf(path:String):haxe.ds.ReadOnlyArray<String> {
-		if (path.indexOf(".") < 0)
+		if (!path.contains("."))
 			return EMPTY_MODULES;
 		var result:Null<Array<String>> = null;
 		for (entry in MODULES)
@@ -233,8 +234,8 @@ class BuiltinMethods {
 	/** Whether the last part of the dotted `path` is one of `members`, read in place. */
 	static function endsWithMember(path:String, members:Array<String>):Bool {
 		for (method in members) {
-			var dot = path.length - method.length - 1;
-			if (dot >= 0 && StringTools.fastCodeAt(path, dot) == ".".code && StringTools.endsWith(path, method))
+			var dot = path.byteLength() - method.byteLength() - 1;
+			if (dot >= 0 && path.utf8Bytes().get(dot) == ".".code && StringTools.endsWith(path, method))
 				return true;
 		}
 		return false;

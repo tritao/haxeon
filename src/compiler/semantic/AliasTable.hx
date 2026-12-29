@@ -135,7 +135,7 @@ class AliasTable {
 					var kind = kinds[i];
 					if (kind != LAYER_ANY) {
 						if (hasDot < 0)
-							hasDot = name.indexOf(".") >= 0 ? 1 : 0;
+							hasDot = name.contains(".") ? 1 : 0;
 						if ((kind == LAYER_DOTTED && hasDot == 0) || (kind == LAYER_PLAIN && hasDot == 1))
 							continue;
 					}
@@ -318,7 +318,7 @@ class AliasTable {
 	 * (`pack.Mod$fields.x`, `pack.Mod$fields.x.push`); `path` itself otherwise.
 	 */
 	public function moduleFieldPath(path:String):String {
-		if (path.indexOf(".") < 0)
+		if (!path.contains("."))
 			return path;
 		var storage = moduleFieldStorage, table = parent;
 		while (storage == null && table != null) {
@@ -327,12 +327,12 @@ class AliasTable {
 		}
 		if (storage == null)
 			return path;
-		var end = path.indexOf(".");
-		while (end >= 0) {
-			end = path.indexOf(".", end + 1);
-			var prefix = end < 0 ? path : path.substr(0, end), stored = storage.get(prefix);
+		var end = path.find(".");
+		while (end != null) {
+			end = path.find(".", path.indexAfter(end));
+			var prefix = end == null ? path : path.slice(path.startIndex(), end), stored = storage.get(prefix);
 			if (stored != null)
-				return end < 0 ? stored : stored + path.substr(end);
+				return end == null ? stored : stored + path.slice(end);
 		}
 		return path;
 	}

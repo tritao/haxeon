@@ -72,8 +72,9 @@ class IrTypeIdentity {
 	/** Stable runtime discriminator for an IR type. Exact type checks resolve collisions. */
 	public static function id(type:IrType):Int {
 		var text = text(type), hash:Int = -2128831035;
-		for (index in 0...text.length) {
-			hash = Std.int(hash ^ StringTools.fastCodeAt(text, index));
+		var bytes = text.utf8Bytes();
+		for (index in 0...bytes.length) {
+			hash = Std.int(hash ^ bytes.get(index));
 			hash = Std.int(hash * 16777619);
 		}
 		return hash;

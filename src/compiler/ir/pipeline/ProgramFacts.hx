@@ -334,7 +334,7 @@ class ProgramFacts {
 			keys.sort(Reflect.compare);
 			out.add(label + "{");
 			for (key in keys)
-				out.add(key.length + ":" + key + "=" + render(key) + ",");
+				out.add(key.byteLength() + ":" + key + "=" + render(key) + ",");
 			out.add("}\n");
 		}
 		function symbolSection(label:String, ids:Array<SymbolId>, render:(SymbolId) -> String):Void {
@@ -342,7 +342,7 @@ class ProgramFacts {
 			entries.sort((a, b) -> Reflect.compare(a.name, b.name));
 			out.add(label + "{");
 			for (entry in entries)
-				out.add(entry.name.length + ":" + entry.name + "=" + render(entry.id) + ",");
+				out.add(entry.name.byteLength() + ":" + entry.name + "=" + render(entry.id) + ",");
 			out.add("}\n");
 		}
 		function flag(value:Null<Bool>):String {
@@ -351,7 +351,7 @@ class ProgramFacts {
 			return value ? "1" : "0";
 		}
 		function text(value:Null<String>):String
-			return value == null ? "-" : value.length + ":" + value;
+			return value == null ? "-" : value.byteLength() + ":" + value;
 		symbolSection("enumConstructorCounts", [for (id in enumConstructorCounts.keys()) id],
 			id -> Std.string(enumConstructorCounts.get(id)));
 		symbolSection("enumEquatableTypes", [for (id in enumEquatableTypeIds.keys()) id],
@@ -449,11 +449,18 @@ class ProgramFacts {
 		if (label == null)
 			return null;
 		var mine = inputState(profile), theirs = other.inputState(profile), start = 0;
-		while (start < mine.length && start < theirs.length && mine.charCodeAt(start) == theirs.charCodeAt(start))
+		var mineBytes = mine.utf8Bytes(), theirBytes = theirs.utf8Bytes();
+		while (start < mineBytes.length && start < theirBytes.length && mineBytes.get(start) == theirBytes.get(start))
 			start++;
+		while (start > 0 && start < mineBytes.length && mineBytes.get(start) & 0xC0 == 0x80)
+			start--;
 		function from(text:String):String {
-			var end = text.indexOf("\n", start);
-			return text.substring(start, end < 0 || end - start > 160 ? start + 160 : end);
+			var bytes = text.utf8Bytes(), end = start;
+			while (end < bytes.length && end - start < 160 && bytes.get(end) != "\n".code)
+				end++;
+			while (end < bytes.length && bytes.get(end) & 0xC0 == 0x80)
+				end--;
+			return text.slice(bytes.textIndex(start), bytes.textIndex(end));
 		}
 		return '$label: "${from(mine)}" against "${from(theirs)}"';
 	}

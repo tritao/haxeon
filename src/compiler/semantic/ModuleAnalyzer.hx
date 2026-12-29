@@ -104,33 +104,39 @@ class ModuleAnalyzer {
 	 * editor asks it of every module at each edit while a name is unknown, and a common one is in most of them.
 	 */
 	static function mayDeclare(text:String, name:String):Bool {
-		var at = text.indexOf(name);
-		while (at >= 0) {
-			var before = at - 1, after = at + name.length;
-			while (before >= 0 && StringTools.isSpace(text, before))
-				before--;
-			if (before >= 0 && before < at - 1 && (after >= text.length || !isWordPart(text, after))) {
-				if (!isWordPart(text, before)) {
-					if (StringTools.fastCodeAt(text, before) == "/".code)
+		var start = text.startIndex(), textEnd = text.endIndex(), at = text.find(name);
+		while (at != null) {
+			var before = at;
+			while (before != start && isSpace(text.codePointAt(text.indexBefore(before))))
+				before = text.indexBefore(before);
+			var after = at;
+			for (_ in name.codePoints())
+				after = text.indexAfter(after);
+			if (before != start && before != at && (after == textEnd || !isWordPart(text.codePointAt(after)))) {
+				var last = text.codePointAt(text.indexBefore(before));
+				if (!isWordPart(last)) {
+					if (last == "/".code)
 						return true;
 				} else {
-					var start = before;
-					while (start > 0 && isWordPart(text, start - 1))
-						start--;
-					if (DECLARING_WORDS.indexOf(text.substring(start, before + 1)) >= 0)
+					var word = text.indexBefore(before);
+					while (word != start && isWordPart(text.codePointAt(text.indexBefore(word))))
+						word = text.indexBefore(word);
+					if (DECLARING_WORDS.indexOf(text.slice(word, before)) >= 0)
 						return true;
 					// The line may be a comment's end, between the word and the name.
-					if (text.substring(before + 1, at).indexOf("\n") >= 0)
+					if (text.slice(before, at).contains("\n"))
 						return true;
 				}
 			}
-			at = text.indexOf(name, at + 1);
+			at = at == textEnd ? null : text.find(name, text.indexAfter(at));
 		}
 		return false;
 	}
 
-	static function isWordPart(text:String, index:Int):Bool {
-		var code = StringTools.fastCodeAt(text, index);
+	static inline function isSpace(code:Int):Bool
+		return code == " ".code || (code > 8 && code < 14);
+
+	static function isWordPart(code:Int):Bool {
 		return (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
 			|| (code >= "0".code && code <= "9".code) || code == "_".code;
 	}
@@ -370,7 +376,7 @@ class ModuleAnalyzer {
 		for (typeName in scanned.optional.keys()) {
 			if (ownNames.exists(typeName) && !importedModules.exists(typeName))
 				continue;
-			var bare = typeName.indexOf(".") < 0,
+			var bare = !typeName.contains("."),
 				module = bare ? enclosingPackageModule(typeName, ast.packageName) : null;
 			if (module == null)
 				module = sourceModuleForDependency(typeName);
@@ -413,7 +419,7 @@ class ModuleAnalyzer {
 		for (alias in ast.aliases)
 			removeLocal(alias.name);
 		// So is each of its types by its path (`pkg.Widget`), which here names the module's own declaration, not a module.
-		if (ast.packageName != null && ast.packageName.length > 0)
+		if (ast.packageName != null && !ast.packageName.isEmpty())
 			for (typeName in declaredTypeNames(ast))
 				removeLocal(ast.packageName + "." + typeName);
 		for (imported in ast.imports) {
@@ -448,7 +454,7 @@ class ModuleAnalyzer {
 				dependencies.remove(dependency);
 				continue;
 			}
-			if (dependency.indexOf(".") < 0) {
+			if (!dependency.contains(".")) {
 				var packageModule = enclosingPackageModule(dependency, packageName);
 				if (packageModule != null) {
 					dependencies.remove(dependency);
@@ -457,7 +463,7 @@ class ModuleAnalyzer {
 				}
 			}
 			// `Module.Type` written inside a package names a module of that package, as in Haxe.
-			if (sourceModule == null && dependency.indexOf(".") >= 0 && packageName != null) {
+			if (sourceModule == null && dependency.contains(".") && packageName != null) {
 				var packageModule = sourceModuleForDependency(packageName + "." + dependency);
 				if (packageModule != null) {
 					dependencies.remove(dependency);
@@ -474,11 +480,11 @@ class ModuleAnalyzer {
 				dependencies.set(prelude, true);
 				continue;
 			}
-			if (sourceModule == null && dependency.indexOf(".") < 0 && hasSourceModuleImport(ast.imports)) {
+			if (sourceModule == null && !dependency.contains(".") && hasSourceModuleImport(ast.imports)) {
 				dependencies.remove(dependency);
 				continue;
 			}
-			if (sourceModule == null && dependency.indexOf(".") < 0 && packageName != null) {
+			if (sourceModule == null && !dependency.contains(".") && packageName != null) {
 				var packageCandidate = packageName + "." + dependency;
 				dependencies.remove(dependency);
 				dependencies.set(packageCandidate, true);
@@ -515,8 +521,9 @@ class ModuleAnalyzer {
 	 */
 	public static function resolutionReadKey(name:String):Int {
 		var hash:Int = cast 0x811C9DC5;
-		for (index in 0...name.length)
-			hash = (hash ^ StringTools.fastCodeAt(name, index)) * 16777619;
+		var bytes = name.utf8Bytes();
+		for (index in 0...bytes.length)
+			hash = (hash ^ bytes.get(index)) * 16777619;
 		return hash;
 	}
 
@@ -680,7 +687,7 @@ class ModuleAnalyzer {
 			.concat([for (decl in ast.aliases) decl.name]);
 
 	public static inline function importModulePath(path:String):String
-		return isWildcardImport(path) ? path.substring(0, path.length - 2) : path;
+		return isWildcardImport(path) ? path.removeSuffix(".*") : path;
 
 	function addModuleAliases(moduleName:String, aliases:Map<String, String>, ranks:Map<String, Int>,
 			includeFunctions:Bool, moduleAlias:String, bare:Bool, rank:Int):Void {
@@ -760,7 +767,7 @@ class ModuleAnalyzer {
 			parsed[index] = null;
 		// Schedule longest sources first (LPT) so large files start early instead of forming straggler tails.
 		var order = [for (index in 0...pending.length) index];
-		order.sort((left, right) -> pending[right].source.text.length - pending[left].source.text.length);
+		order.sort((left, right) -> pending[right].source.text.byteLength() - pending[left].source.text.byteLength());
 		compiler.core.Parallel.forEachWith(pending.length, threads, () -> new ParserScratch(), (slot, scratch) -> {
 			var index = order[slot];
 			try
@@ -1030,7 +1037,7 @@ class ModuleAnalyzer {
 		}
 		// A bare name names a type the module declares, which is no other module's; then a module's own type in this package or
 		// one around it, then a root module's, then the prelude's (`StdlibNames.PRELUDE`).
-		if (typeName.indexOf(".") < 0)
+		if (!typeName.contains("."))
 			return ownTypeNames != null && ownTypeNames.exists(typeName) ? null : enclosingPackageModule(typeName,
 				packageName) ?? sourceModuleForDependency(typeName) ?? preludeModule(typeName);
 		return sourceModuleForDependency(typeName) ?? preludeModule(typeName);
@@ -1044,7 +1051,7 @@ class ModuleAnalyzer {
 	 */
 	function enclosingPackageModule(name:String, packageName:Null<String>):Null<String> {
 		var current = packageName;
-		while (current != null && current.length > 0) {
+		while (current != null && !current.isEmpty()) {
 			var path = current + "." + name;
 			sourceLoader.load(path, modules);
 			if (modules.exists(path))
@@ -1131,12 +1138,12 @@ class ModuleAnalyzer {
 		if (sourceModule == null || sourceModule == modulePath)
 			return path;
 		var packageName = QualifiedName.parentOrEmpty(sourceModule),
-			nestedName = modulePath.substring(sourceModule.length + 1, modulePath.length);
+			nestedName = modulePath.removePrefix(sourceModule + ".");
 		// `import pkg.Module.member` names a function declared in the module or a static member of its main class (as in
 		// Haxe), which keeps its module qualifier so that a bare use resolves to it. Types are named by package instead.
-		if (nestedName.indexOf(".") < 0 && isImportedMember(sourceModule, nestedName))
+		if (!nestedName.contains(".") && isImportedMember(sourceModule, nestedName))
 			return sourceModule + "." + nestedName;
-		return packageName.length == 0 ? nestedName : packageName + "." + nestedName;
+		return packageName.isEmpty() ? nestedName : packageName + "." + nestedName;
 	}
 
 	/**
@@ -1195,7 +1202,7 @@ class ModuleAnalyzer {
 				return candidate;
 			recordRead(candidate);
 			var parent = QualifiedName.parentOrEmpty(candidate);
-			if (parent.length == 0)
+			if (parent.isEmpty())
 				return null;
 			candidate = parent;
 		}
@@ -1224,9 +1231,9 @@ class ModuleAnalyzer {
 
 	/** A dotted type path that starts with a module or type name (capitalised), not a package. */
 	static function isModuleRelativePath(path:String):Bool {
-		if (path.indexOf(".") < 0)
+		if (!path.contains("."))
 			return false;
-		var first = StringTools.fastCodeAt(path, 0);
+		var first = path.codePointAt(path.startIndex());
 		return first >= "A".code && first <= "Z".code;
 	}
 

@@ -367,7 +367,8 @@ class IrOverrideBridges extends IrFunctionPass {
 	static function callAdapterName(receiver:IrType, method:String, arguments:Array<IrType>, result:IrType):String {
 		var signature = IrTypeIdentity.text(receiver) + ":" + IrTypeIdentity.listText(arguments) + ":"
 			+ IrTypeIdentity.text(result);
-		return CALL_PREFIX + method + ":" + compiler.core.TextDigest.sha256(signature).substr(0, 32);
+		var digest = compiler.core.TextDigest.sha256(signature);
+		return CALL_PREFIX + method + ":" + digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(32));
 	}
 
 	static function sameSignature(implementation:IrFunction, root:IrFunction):Bool {

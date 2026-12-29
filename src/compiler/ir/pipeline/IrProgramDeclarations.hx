@@ -214,8 +214,8 @@ class IrProgramDeclarations {
 		for (methodDecl in classDecl.methods)
 			if (!methodDecl.isStatic && !methodDecl.isConstructor) {
 				var functionName = methodDecl.name;
-				var separator = lastSeparator(functionName);
-				var methodName = functionName.substring(separator + 1, functionName.length);
+				var dot = functionName.findLast(".");
+				var methodName = dot == null ? functionName : functionName.slice(functionName.indexAfter(dot));
 				// A method slot holds the method's dispatch entry when it has one (`DefaultArguments`).
 				methods.push({
 					name: dynamicSlots.exists(methodName)
@@ -442,16 +442,6 @@ class IrProgramDeclarations {
 			case GetAccess, SetAccess, NeverAccess: false;
 			default: true;
 		};
-
-	static function lastSeparator(value:String):Int
-		return lastSeparatorCode(value, 46);
-
-	static function lastSeparatorCode(value:String, separator:Int):Int {
-		var index = value.length - 1;
-		while (index >= 0 && value.charCodeAt(index) != separator)
-			index--;
-		return index;
-	}
 
 	/** The static fields of `typed`'s classes, and of the program's type descriptors (`IrTypeDescriptors.described`). */
 	public static function staticFieldsFrom(generator:IrGenerator, typed:TypedProgram,

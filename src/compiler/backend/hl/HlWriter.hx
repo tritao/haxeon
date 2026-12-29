@@ -403,11 +403,11 @@ class HlWriter {
 		var writer = new HlWriter(), names = code.functionNames;
 		writer.writeUnsignedIndex(code.functions.length);
 		for (position in 0...code.functions.length) {
-			var index = code.functions[position].functionIndex, name = names[position], dot = name.lastIndexOf(".");
+			var index = code.functions[position].functionIndex, name = names[position], dot = name.findLast(".");
 			writer.writeUnsignedIndex(index);
 			writer.writeUnsignedIndex(index);
 			writer.writeSizedString(name);
-			writer.writeSizedString(dot < 0 ? name : name.substr(dot + 1));
+			writer.writeSizedString(dot == null ? name : name.slice(name.indexAfter(dot)));
 			writer.writeSizedString("");
 			writer.writeIndex(0);
 			writer.writeIndex(0);
@@ -640,10 +640,11 @@ class HlWriter {
 
 	/** How many bytes `value` takes in a string table, which ends each with a zero and so can hold none with one. */
 	static function checkedLength(value:String):Int {
-		for (index in 0...value.length)
-			if (StringTools.fastCodeAt(value, index) == 0)
+		var bytes = value.utf8Bytes();
+		for (index in 0...bytes.length)
+			if (bytes.get(index) == 0)
 				throw new InternalError("HashLink String cannot contain NUL; use Bytes for binary data");
-		return value.byteLength();
+		return bytes.length;
 	}
 
 	function writeType(type:HlTypeDef):Void {

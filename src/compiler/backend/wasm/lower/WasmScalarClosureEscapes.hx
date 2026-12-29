@@ -272,7 +272,7 @@ class WasmScalarClosureEscapes {
 			existing = signatureChecks.get(key);
 		if (existing != null)
 			return existing;
-		var suffix = compiler.core.TextDigest.sha256(key).substr(0, 32),
+		var suffix = digest32(key),
 			name = "$wasm:closure-signature-check:" + suffix,
 			environment = "$wasm:closure-escape:" + suffix,
 			invoke = "$wasm:closure-escape-call:" + suffix,
@@ -317,7 +317,7 @@ class WasmScalarClosureEscapes {
 				}))
 					throw new InternalError("Nullable scalar closure escape requires a function");
 				var innerAdapter = adapter(inner),
-					maker = "$wasm:closure-escape-nullable:" + compiler.core.TextDigest.sha256(key).substr(0, 32),
+					maker = "$wasm:closure-escape-nullable:" + digest32(key),
 					b = new IrBuilder(),
 					closure = b.argument("closure", type),
 					missing = b.createBlock(),
@@ -335,7 +335,7 @@ class WasmScalarClosureEscapes {
 			default:
 				throw new InternalError("A scalar closure escape must have a function type");
 		}
-		var suffix = compiler.core.TextDigest.sha256(key).substr(0, 32),
+		var suffix = digest32(key),
 			environment = "$wasm:closure-escape:" + suffix,
 			invoke = "$wasm:closure-escape-call:" + suffix,
 			maker = "$wasm:closure-escape-make:" + suffix,
@@ -421,7 +421,7 @@ class WasmScalarClosureEscapes {
 				}))
 					throw new InternalError("Nullable scalar closure restoration requires a function");
 				var innerRestoration = restoration(inner),
-					maker = "$wasm:closure-restore-nullable:" + compiler.core.TextDigest.sha256(key).substr(0, 32),
+					maker = "$wasm:closure-restore-nullable:" + digest32(key),
 					b = new IrBuilder(),
 					closure = b.argument("closure", Dyn),
 					missing = b.createBlock(),
@@ -438,7 +438,7 @@ class WasmScalarClosureEscapes {
 			default:
 				throw new InternalError("A restored scalar closure must have a function type");
 		}
-		var suffix = compiler.core.TextDigest.sha256(key).substr(0, 32),
+		var suffix = digest32(key),
 			environment = "$wasm:closure-restored:" + suffix,
 			invoke = RESTORE_CALL_PREFIX + suffix,
 			maker = "$wasm:closure-restore-make:" + suffix,
@@ -512,5 +512,11 @@ class WasmScalarClosureEscapes {
 		make.returnValue(make.instanceClosure(invoke, captured, type));
 		generatedFunctions.push(make.finish(maker, type, GeneratedHelper));
 		return maker;
+	}
+
+	/** The first 32 hexadecimal digits of the SHA-256 of `text`. */
+	static function digest32(text:String):String {
+		var digest = compiler.core.TextDigest.sha256(text);
+		return digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(32));
 	}
 }

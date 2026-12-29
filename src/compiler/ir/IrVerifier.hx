@@ -264,9 +264,9 @@ class IrVerifier {
 				return;
 			if (original != fn.name) {
 				var helperEnum:Null<String> = if (StringTools.startsWith(original, "$inline-enum:helper:box:"))
-					original.substr(24);
+					original.removePrefix("$inline-enum:helper:box:");
 				else if (StringTools.startsWith(original, "$inline-enum:helper:unbox:"))
-					original.substr(26);
+					original.removePrefix("$inline-enum:helper:unbox:");
 				else
 					null;
 				if (helperEnum != null) {
@@ -3430,8 +3430,8 @@ class IrVerifyProgram {
 
 	/** The answer of the field fact `key` (`IrVerifyProgram.OBJECT_FIELDS`). */
 	public function objectField(key:String):Null<IrObjectField> {
-		var split = key.lastIndexOf(IrVerifyObjects.FIELD_OF);
-		return compiler.ir.Ir.IrObjectTools.declaredField(objects.answer(key.substr(0, split)), key.substr(split + 1));
+		var parts = key.splitOnceLast(IrVerifyObjects.FIELD_OF) ?? {before: "", after: key};
+		return compiler.ir.Ir.IrObjectTools.declaredField(objects.answer(parts.before), parts.after);
 	}
 
 	public function interfaceAnswer(key:String):Null<IrInterface>

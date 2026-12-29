@@ -122,7 +122,7 @@ class ClangAstTools {
 				spellingBegin = begin;
 			if (spellingEnd == null)
 				spellingEnd = end;
-			if (sourceRange(file, spellingBegin, spellingEnd).indexOf(expected) >= 0)
+			if (sourceRange(file, spellingBegin, spellingEnd).contains(expected))
 				return true;
 		}
 		return false;
@@ -167,7 +167,7 @@ class ClangAstTools {
 
 	/** Clang uses pseudo-files such as <built-in> and <scratch space> in locations. */
 	static function resolvedPath(path:Null<String>):Null<String> {
-		if (path == null || path.length == 0 || (StringTools.startsWith(path, "<") && StringTools.endsWith(path, ">")))
+		if (path == null || path.isEmpty() || (StringTools.startsWith(path, "<") && StringTools.endsWith(path, ">")))
 			return null;
 		try {
 			return FileSystem.fullPath(path);

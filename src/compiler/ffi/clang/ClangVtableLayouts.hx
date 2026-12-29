@@ -23,7 +23,7 @@ class ClangVtableLayouts {
 			adjustment = ~/this adjustment:\s*(-?[0-9]+)/,
 			entry = ~/^\s*([0-9]+) \|\s+.*\s+([A-Za-z_][A-Za-z0-9_:~]*)\([^)]*\)/;
 		for (rawLine in text.split("\n")) {
-			var line = StringTools.endsWith(rawLine, "\r") ? rawLine.substring(0, rawLine.length - 1) : rawLine;
+			var line = rawLine.removeSuffix("\r");
 			if (vtable.match(line)) {
 				if (current != null) {
 					var ownerName:String = current;
@@ -43,9 +43,9 @@ class ClangVtableLayouts {
 			}
 			if (entry.match(line)) {
 				var method = entry.matched(2),
-					separator = method.lastIndexOf("::"),
-					owner = separator < 0 ? currentOwner : method.substring(0, separator),
-					name = separator < 0 ? method : method.substring(separator + 2);
+					qualified = method.splitOnceLast("::"),
+					owner = qualified == null ? currentOwner : qualified.before,
+					name = qualified == null ? method : qualified.after;
 				entries.push({
 					owner: owner,
 					method: name,

@@ -48,9 +48,9 @@ class IrClassTypeTests extends IrFunctionPass {
 		if (!StringTools.startsWith(symbol, PREFIX))
 			return null;
 		if (StringTools.startsWith(symbol, CATCH_CLASS_PREFIX))
-			return symbol.substr(CATCH_CLASS_PREFIX.length);
+			return symbol.removePrefix(CATCH_CLASS_PREFIX);
 		if (StringTools.startsWith(symbol, INSTANCE_CLASS_PREFIX))
-			return symbol.substr(INSTANCE_CLASS_PREFIX.length);
+			return symbol.removePrefix(INSTANCE_CLASS_PREFIX);
 		return null;
 	}
 
@@ -174,10 +174,10 @@ class IrClassTypeTests extends IrFunctionPass {
 	override public function fact(kind:Int, key:String):Int {
 		if (kind == RANGE_LOW || kind == RANGE_HIGH) {
 			var exact = StringTools.startsWith(key, "exact:"),
-				inner = exact ? key.substr(6) : key,
-				colon = inner.indexOf(":"),
-				name = inner.substr(colon + 1);
-			var type:Null<IrType> = switch inner.substr(0, colon) {
+				inner = exact ? key.removePrefix("exact:") : key,
+				parts = inner.splitOnce(":") ?? {before: "", after: inner},
+				name = parts.after;
+			var type:Null<IrType> = switch parts.before {
 				case "class": Obj(SymbolTable.intern(name));
 				case "interface": Virtual(SymbolTable.intern(name));
 				default: null;
@@ -187,8 +187,8 @@ class IrClassTypeTests extends IrFunctionPass {
 			var ranges = covered(classIds, subtrees, index, exact, type);
 			return ranges.length == 2 ? (kind == RANGE_LOW ? ranges[0] : ranges[1]) : -1;
 		}
-		var colon = key.indexOf(":"), name = key.substr(colon + 1);
-		return switch key.substr(0, colon) {
+		var parts = key.splitOnce(":") ?? {before: "", after: key}, name = parts.after;
+		return switch parts.before {
 			case "class":
 				var object = objects.get(name);
 				object != null && !object.isValue && !IrClassIds.BUILTIN_CLASSES.contains(name) ? 1 : 0;

@@ -800,8 +800,9 @@ class IrDebugLocalTable {
 
 	static function hash(text:String):Int {
 		var h = 0x01000193;
-		for (i in 0...text.length)
-			h = (h ^ StringTools.fastCodeAt(text, i)) * 0x5bd1e995;
+		var bytes = text.utf8Bytes();
+		for (i in 0...bytes.length)
+			h = (h ^ bytes.get(i)) * 0x5bd1e995;
 		return h ^ (h >>> 15);
 	}
 

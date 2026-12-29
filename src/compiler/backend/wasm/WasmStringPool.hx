@@ -34,8 +34,12 @@ class WasmStringPool {
 			id = entries.length;
 			ids.set(value, id);
 			entries.push({bytes: utf8, offset: totalBytes});
-			if (utf8.length != value.length)
-				allAscii = false;
+			if (allAscii)
+				for (index in 0...utf8.length)
+					if (utf8.get(index) >= 0x80) {
+						allAscii = false;
+						break;
+					}
 			totalBytes += utf8.length;
 		}
 		return id;

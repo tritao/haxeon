@@ -364,10 +364,10 @@ class IrInlineEnumEligibility {
 				depend(node, fn.result);
 			}
 		for (field in program.staticFields) {
-			var separator = field.name.lastIndexOf(".");
-			if (separator < 0)
+			var separator = field.name.findLast(".");
+			if (separator == null)
 				continue;
-			var node = objectNodes.get(field.name.substr(0, separator));
+			var node = objectNodes.get(field.name.slice(field.name.startIndex(), separator));
 			if (node != null)
 				depend(node, IrTypeTools.valueType(field.type));
 		}

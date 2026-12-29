@@ -187,7 +187,7 @@ class RuntimeType {
 
 	/** The walk record operation `symbol` names, or null. */
 	public static function walkOperation(symbol:String):Null<String>
-		return StringTools.startsWith(symbol, WALK_PREFIX) ? symbol.substr(WALK_PREFIX.length) : null;
+		return StringTools.startsWith(symbol, WALK_PREFIX) ? symbol.removePrefix(WALK_PREFIX) : null;
 
 	static function isRuntimeReference(type:CompilerType):Bool
 		return switch type {

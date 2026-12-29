@@ -168,7 +168,7 @@ class FfiRegistry {
 	public function projectedFiles(name:String):Array<String>
 		return [
 			for (projection in projectionCache.get(name) ?? [])
-				if (projection.source.length > 0) projection.path + ".hx"
+				if (!projection.source.isEmpty()) projection.path + ".hx"
 		];
 
 	/** Validated ABI interfaces in deterministic interface-name order. */
@@ -234,7 +234,7 @@ class FfiRegistry {
 					name = callback.name;
 			if (name != null)
 				for (projection in projections)
-					if (projection.source.length > 0 && projection.origins.exists(name))
+					if (!projection.source.isEmpty() && projection.origins.exists(name))
 						return {interfaceName: model.name, module: projection.path, name: name};
 		}
 		return null;
@@ -246,18 +246,18 @@ class FfiRegistry {
 		if (origins == null)
 			return null;
 		var candidate = name;
-		while (candidate.length > 0) {
+		while (!candidate.isEmpty()) {
 			var origin = origins.get(candidate);
 			if (origin != null)
 				return origin;
-			var dot = candidate.indexOf(".");
-			if (dot < 0)
+			var qualified = candidate.splitOnce(".");
+			if (qualified == null)
 				break;
-			candidate = candidate.substr(dot + 1);
+			candidate = qualified.after;
 		}
 		// Synthesized methods such as SurfaceHandle.invalid() belong to their type.
-		var member = name.lastIndexOf(".");
-		return member < 0 ? null : sourceOrigin(path, name.substr(0, member));
+		var member = name.findLast(".");
+		return member == null ? null : sourceOrigin(path, name.slice(name.startIndex(), member));
 	}
 
 	function refreshProjection(model:HxiInterface, ?previous:Array<HxiProjectedModule>):Void {
@@ -272,7 +272,7 @@ class FfiRegistry {
 		if (previous != null) {
 			var currentPaths:Map<String, Bool> = [
 				for (projection in projections)
-					if (projection.source.length > 0) projection.path + ".hx" => true
+					if (!projection.source.isEmpty()) projection.path + ".hx" => true
 			];
 			for (old in previous) {
 				var oldPath = old.path + ".hx";
@@ -285,7 +285,7 @@ class FfiRegistry {
 			}
 		}
 		for (projection in projections) {
-			if (projection.source.length > 0)
+			if (!projection.source.isEmpty())
 				sourceOrigins.set(projection.path + ".hx", projection.origins);
 			projected(projection.path + ".hx", projection.source);
 		}

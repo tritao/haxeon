@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.QualifiedName;
 import compiler.core.InternalError;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.core.Source.SourceSpan;
@@ -342,7 +343,7 @@ class SemanticIndex {
 					declarationTypes.set(id, inferredResult);
 			}
 		if (StringTools.endsWith(key, ".new")) {
-			var owner = key.substr(0, key.length - 4);
+			var owner = key.removeSuffix(".new");
 			setDeclaredSignature(owner, owner + "(" + parameters.join(", ") + ")", parameters, owner);
 		}
 	}
@@ -1387,8 +1388,7 @@ class SemanticIndex {
 	}
 
 	static function sourceName(name:String):String {
-		var separator = name.lastIndexOf(".");
-		return separator < 0 ? name : name.substr(separator + 1);
+		return QualifiedName.last(name);
 	}
 
 	static inline function displayType(type:CompilerType):String

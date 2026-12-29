@@ -581,7 +581,7 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	}
 
 	static inline function part(text:StringBuf, value:String):Void {
-		text.add(value.length);
+		text.add(value.byteLength());
 		text.add(":");
 		text.add(value);
 	}

@@ -65,9 +65,8 @@ class IrOptionalValueFlow {
 
 	/** The value class an optional value helper of kind `kind` named `name` is for. */
 	public static function helperValue(kind:Int, name:String):String
-		return name.substr((kind == IrOptionalHelpers.COPY ? COPY_PREFIX : kind == IrOptionalHelpers.BOX
-			? BOX_PREFIX : UNBOX_PREFIX)
-			.length);
+		return name.removePrefix(kind == IrOptionalHelpers.COPY ? COPY_PREFIX : kind == IrOptionalHelpers.BOX
+			? BOX_PREFIX : UNBOX_PREFIX);
 
 	/**
 	 * `functions` followed by the helpers of `needed`, `boxes` and `unboxes` (value class names), in name order of each. With

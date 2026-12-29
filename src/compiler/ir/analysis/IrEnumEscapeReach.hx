@@ -245,9 +245,9 @@ class IrEnumEscapeReach {
 			declarations.set(SymbolTable.intern(entry.name), entry);
 		functions = new compiler.ir.pipeline.IrFunctionIndex("enum-escape-reach", program.functions);
 		for (field in program.staticFields) {
-			var separator = field.name.indexOf(".");
-			while (separator >= 0) {
-				var owner = field.name.substr(0, separator);
+			var separator = field.name.find(".");
+			while (separator != null) {
+				var owner = field.name.slice(field.name.startIndex(), separator);
 				var ownerId = SymbolTable.known(owner);
 				if (!ownerId.isNone() && objects.exists(ownerId)) {
 					var fields = staticFieldsByOwner.get(ownerId);
@@ -257,7 +257,7 @@ class IrEnumEscapeReach {
 					}
 					fields.push(field);
 				}
-				separator = field.name.indexOf(".", separator + 1);
+				separator = field.name.find(".", field.name.indexAfter(separator));
 			}
 		}
 		for (object in program.objects) {

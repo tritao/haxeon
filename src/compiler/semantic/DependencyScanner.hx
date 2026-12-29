@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.QualifiedName;
 import compiler.core.StdlibNames;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
@@ -296,7 +297,7 @@ class DependencyScanner {
 				} else {
 					referenced(name, dependencies);
 					scanQualifiedDependency(name, dependencies);
-					if (name.indexOf(".") < 0 && isTypeName(name))
+					if (!name.contains(".") && isTypeName(name))
 						scanTypeValue(name, dependencies, typeParameters);
 				}
 			case KMethodCall:
@@ -318,16 +319,16 @@ class DependencyScanner {
 					builtin = receiver == null ? compiler.runtime.BuiltinMethods.staticOfPath(name) : null;
 				if (receiver != null) {
 					builtinStatic(receiver, dependencies);
-					scanLibraryMethod(name.substr(name.lastIndexOf(".") + 1), dependencies);
+					scanLibraryMethod(QualifiedName.last(name), dependencies);
 				} else if (builtin != null) {
 					builtinStatic(builtin, dependencies);
 				} else {
 					for (module in compiler.runtime.BuiltinMethods.modulesGivingLastOf(name))
 						dependencies.optional.set(module, true);
-					var dot = name.lastIndexOf(".");
-					if (dot > 0)
-						scanEnumValueTool(name.substr(dot + 1), dependencies);
-					else if (dot < 0 && !dependencies.inPattern && isTypeName(name))
+					var dot = name.findLast(".");
+					if (dot != null && dot != name.startIndex())
+						scanEnumValueTool(name.slice(name.indexAfter(dot)), dependencies);
+					else if (dot == null && !dependencies.inPattern && isTypeName(name))
 						scanTypeValue(name, dependencies, typeParameters);
 					referenced(name, dependencies);
 					addQualifiedOwner(name, dependencies.required);
@@ -370,7 +371,7 @@ class DependencyScanner {
 				switch root {
 					case NamedType(name):
 						var candidate = name;
-						while (candidate.length > 0) {
+						while (!candidate.isEmpty()) {
 							dependencies.optional.set(candidate, true);
 							candidate = compiler.core.QualifiedName.parentOrEmpty(candidate);
 						}
@@ -419,7 +420,7 @@ class DependencyScanner {
 				?? compiler.runtime.BuiltinMethods.staticOf(owner, member);
 			if (builtin != null) {
 				builtinStatic(builtin, dependencies);
-			} else if (owner.indexOf(".") > 0 || isTypeName(owner)) {
+			} else if ((owner.contains(".") && !owner.startsWith(".")) || isTypeName(owner)) {
 				referenced(owner + "." + member, dependencies);
 				scanQualifiedDependency(owner, dependencies);
 			} else {
@@ -657,7 +658,7 @@ class DependencyScanner {
 					referenced(name, dependencies);
 					scanQualifiedDependency(name, dependencies);
 					// A type named as a value (`Std.isOfType(x, Lonely)`, `var c = Lonely`) may be named nowhere else.
-					if (name.indexOf(".") < 0 && isTypeName(name))
+					if (!name.contains(".") && isTypeName(name))
 						scanTypeValue(name, dependencies, typeParameters);
 				}
 			case MethodCall(object, name, args, _):
@@ -675,16 +676,16 @@ class DependencyScanner {
 					builtin = receiver == null ? compiler.runtime.BuiltinMethods.staticOfPath(name) : null;
 				if (receiver != null) {
 					builtinStatic(receiver, dependencies);
-					scanLibraryMethod(name.substr(name.lastIndexOf(".") + 1), dependencies);
+					scanLibraryMethod(QualifiedName.last(name), dependencies);
 				} else if (builtin != null) {
 					builtinStatic(builtin, dependencies);
 				} else {
 					for (module in compiler.runtime.BuiltinMethods.modulesGivingLastOf(name))
 						dependencies.optional.set(module, true);
-					var dot = name.lastIndexOf(".");
-					if (dot > 0)
-						scanEnumValueTool(name.substr(dot + 1), dependencies);
-					else if (dot < 0 && !dependencies.inPattern && isTypeName(name))
+					var dot = name.findLast(".");
+					if (dot != null && dot != name.startIndex())
+						scanEnumValueTool(name.slice(name.indexAfter(dot)), dependencies);
+					else if (dot == null && !dependencies.inPattern && isTypeName(name))
 						scanTypeValue(name, dependencies, typeParameters);
 					referenced(name, dependencies);
 					addQualifiedOwner(name, dependencies.required);
@@ -719,7 +720,7 @@ class DependencyScanner {
 				switch root {
 					case NamedType(name):
 						var candidate = name;
-						while (candidate.length > 0) {
+						while (!candidate.isEmpty()) {
 							dependencies.optional.set(candidate, true);
 							candidate = compiler.core.QualifiedName.parentOrEmpty(candidate);
 						}
@@ -763,7 +764,7 @@ class DependencyScanner {
 					?? compiler.runtime.BuiltinMethods.staticOf(owner, member);
 				if (builtin != null) {
 					builtinStatic(builtin, dependencies);
-				} else if (owner.indexOf(".") > 0 || isTypeName(owner)) {
+				} else if ((owner.contains(".") && !owner.startsWith(".")) || isTypeName(owner)) {
 					referenced(owner + "." + member, dependencies);
 					scanQualifiedDependency(owner, dependencies);
 				} else {
@@ -791,8 +792,8 @@ class DependencyScanner {
 			dependencies.optional.set(StdlibNames.TYPE_INFO, true);
 
 	static inline function isTypeName(name:String):Bool {
-		var first = name.charCodeAt(0);
-		return first != null && first >= 65 && first <= 90;
+		var first = name.isEmpty() ? -1 : name.codePointAt(name.startIndex());
+		return first >= 65 && first <= 90;
 	}
 
 	/**
@@ -914,20 +915,21 @@ class DependencyScanner {
 		};
 
 	static function addQualifiedOwner(name:String, modules:Map<String, Bool>):Void {
-		var length = name.length, segmentStart = 0, hasSeparator = false;
+		var bytes = name.utf8Bytes(), length = bytes.length, segmentStart = 0, hasSeparator = false;
 		for (cursor in 0...length)
-			if (name.charCodeAt(cursor) == 46) {
+			if (bytes.get(cursor) == 46) {
 				hasSeparator = true;
 				break;
 			}
 		if (!hasSeparator)
 			return;
 		for (cursor in 0...length + 1)
-			if (cursor == length || name.charCodeAt(cursor) == 46) {
+			if (cursor == length || bytes.get(cursor) == 46) {
 				if (cursor > segmentStart) {
-					var first = name.charCodeAt(segmentStart);
-					if (first != null && first >= 65 && first <= 90) {
-						modules.set(cursor == length ? name : name.substring(0, cursor), true);
+					var first = bytes.get(segmentStart);
+					if (first >= 65 && first <= 90) {
+						modules.set(cursor == length ? name : name.slice(name.startIndex(), bytes.textIndex(cursor)),
+							true);
 						return;
 					}
 				}
