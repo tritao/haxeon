@@ -83,7 +83,7 @@ one, and the policy turned itself off. What helps this server is a smaller live 
 half a second under every setting is worth a look of its own.
 
 Those figures leave out the collection between requests, which was most of a body edit's server CPU. After its first request a
-server now asks for young collections to stay on (`Collector.keepYoungCollections`, `ProcessMemory.betweenRequests`), in
+server now asks for young collections to stay on (`Collector.setPolicy(KeepYoung)`, `ProcessMemory.betweenRequests`), in
 place of concurrent marking: the collection after a small edit is a young one, and a full one comes once what survived passes
 max(64 MiB, 0.4 x what is alive), after a large request, or once the server is idle. On a 1,000-unit program compiled ahead of
 time, a body edit's server CPU went from 60–70 ms to about 15 ms with the same peak; resident memory during a long run of edits

@@ -160,21 +160,37 @@ class Collector {
 	@:only(hl) @:hlNative("std", "gc_get_concurrent_mark") public static extern function concurrentMark():Bool;
 
 	/**
-	 * Keeps young collections on from now, for a process that knows they pay, such as a server that keeps much alive
-	 * and collects between its requests: `collect` then costs what was allocated since the last collection, and a full
-	 * one comes once what survived them passes the trigger (`minimumTriggerBytes`, or `liveTriggerRatio` of what is
-	 * alive). Collects everything once. Returns whether they are on: not where the runtime or the program's code cannot
-	 * take them, and not with concurrent marking on, which is turned off first.
-	 */
-	@:only(hl) @:hlNative("std", "gc_keep_young") public static extern function keepYoungCollections():Bool;
-
-	/**
 	 * Turns concurrent marking on or off, and returns whether it is on. Turning it on collects once with the world
 	 * stopped; turning it off drops a mark under way. It stays off in a build without threads and alongside young
 	 * collections, evacuation or the collector's checking modes.
 	 */
 	@:only(hl) @:hlNative("std",
 		"gc_set_concurrent_mark") public static extern function setConcurrentMark(enabled:Bool):Bool;
+
+	/**
+	 * Arranges collections as `policy` says, and returns whether the collector now follows it. `FullOnly`, `AutoYoung` and
+	 * `KeepYoung` first turn concurrent marking off. False from `FullOnly` without `HL_GC_YOUNG=0` (see `CollectorPolicy`);
+	 * from `KeepYoung`, which collects everything once, where the runtime or the program's code cannot take young
+	 * collections; and from `ConcurrentMark`, which collects once with the world stopped, in a build without threads and
+	 * alongside evacuation or the collector's checking modes.
+	 */
+	@:only(hl) public static function setPolicy(policy:CollectorPolicy):Bool {
+		switch policy {
+			case FullOnly:
+				setConcurrentMark(false);
+				return Environment.variable("HL_GC_YOUNG") == "0";
+			case AutoYoung:
+				setConcurrentMark(false);
+				return true;
+			case KeepYoung:
+				setConcurrentMark(false);
+				return keepYoungCollections();
+			case ConcurrentMark:
+				return setConcurrentMark(true);
+		}
+	}
+
+	@:only(hl) @:hlNative("std", "gc_keep_young") static extern function keepYoungCollections():Bool;
 
 	/**
 	 * Applies a high-level tuning preset (`Throughput`, `Interactive` or `LowMemory`), configuring the trigger floor,

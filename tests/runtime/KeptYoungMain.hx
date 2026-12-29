@@ -1,4 +1,5 @@
 import std.memory.Collector;
+import std.memory.CollectorPolicy;
 
 private class Node {
 	public var next:Null<Node>;
@@ -9,13 +10,13 @@ private class Node {
 }
 
 /**
- * A process that keeps young collections on (`Collector.keepYoungCollections`), as a compile server does between its
+ * A process that keeps young collections on (`CollectorPolicy.KeepYoung`), as a compile server does between its
  * requests: what it stores into old blocks after they switch on survives the collections it asks for
  * (tests/integration/test-gc-young-jit.sh).
  */
 function main():Void {
 	final old = [for (i in 0...4096) new Node(i)];
-	Sys.println(Collector.keepYoungCollections() ? "young kept" : "young refused");
+	Sys.println(Collector.setPolicy(KeepYoung) ? "young kept" : "young refused");
 	for (round in 0...24) {
 		for (node in old)
 			node.next = new Node(node.value + round);

@@ -3,6 +3,7 @@ package compiler.driver;
 import compiler.core.Parallel;
 import std.memory.Collector;
 import std.memory.CollectorMode;
+import std.memory.CollectorPolicy;
 
 /**
  * The garbage collector's policy for a compiler process, chosen by what the process is.
@@ -22,7 +23,7 @@ import std.memory.CollectorMode;
  * nothing.
  *
  * A compile server, once its first request is answered, keeps young collections on where the runtime takes them
- * (`Collector.keepYoungCollections`): the collection after a small edit then marks what the edit allocated and not the whole
+ * (`CollectorPolicy.KeepYoung`): the collection after a small edit then marks what the edit allocated and not the whole
  * session, and a full one, with the world stopped, comes once what survived passes the trigger, after a large request, or
  * once idle. Elsewhere it marks concurrently, as a language server does: a full collection pauses only twice and briefly
  * while worker threads mark, for a write barrier while they do, so an edit never waits on a whole mark of the session. A
@@ -91,7 +92,7 @@ class ProcessMemory {
 		applyProfile("server");
 		if (Sys.getEnv("HAXEON_GC_PROFILE") == null && Sys.getEnv("HAXEON_GC_CONCURRENT_MARK") == null
 			&& Sys.getEnv("HL_GC_CONCURRENT_MARK") == null && Collector.concurrentMark()) {
-			Collector.setConcurrentMark(false);
+			Collector.setPolicy(AutoYoung);
 			concurrentMarkAfterRequest = true;
 		}
 	}
@@ -158,8 +159,8 @@ class ProcessMemory {
 			// Either way collects. Young collections, where the runtime takes them, leave the next requests' collections
 			// to what those requests allocate; concurrent marking, which they exclude, only moves a whole mark off the path.
 			concurrentMarkAfterRequest = false;
-			if (!Collector.keepYoungCollections())
-				Collector.setConcurrentMark(true);
+			if (!Collector.setPolicy(KeepYoung))
+				Collector.setPolicy(ConcurrentMark);
 		} else if (!large)
 			Collector.collect();
 		Collector.trim();
@@ -213,7 +214,7 @@ class ProcessMemory {
 		if (evacSparsity != null && evacSparsity >= 0.0)
 			Collector.setEvacuationSparsity(evacSparsity);
 		var concurrentMark = parseBoolEnv("HAXEON_GC_CONCURRENT_MARK");
-		if (concurrentMark != null && Collector.setConcurrentMark(concurrentMark) != concurrentMark)
+		if (concurrentMark != null && !Collector.setPolicy(concurrentMark ? ConcurrentMark : AutoYoung))
 			Sys.stderr()
 				.writeString("haxeon: HAXEON_GC_CONCURRENT_MARK=1 is ignored: this runtime keeps concurrent marking off (see HL_GC_CONCURRENT_MARK)\n");
 	}
