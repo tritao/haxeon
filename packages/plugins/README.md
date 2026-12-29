@@ -1,6 +1,7 @@
 # haxeon-plugins
 
-Generic live-reloading `.hx` source-plugin runtime and native host callback bridge for Haxeon applications.
+Generic live-reloading `.hx` source-plugin compiler and loader built on top of `haxeon-plugin-host`.
 
-- `haxeon.plugins.PluginBridge` installs a retained host dispatch callback across the C ABI (`haxeon_plugin_host`) so dynamically loaded HashLink modules can invoke host services with UTF-8 strings.
-- `haxeon.plugins.SourcePlugin` compiles `.hx` plugin sources in-process using the embedded Haxeon compiler, loads the resulting `LoadedModule`, applies live function `Patch`es when ABI-compatible, and falls back to stateful reload (`stateVersion` / `saveState` / `restoreState`) with rollback on failure.
+- `haxeon.plugins.SourcePlugin` compiles `.hx` plugin sources in-process using the embedded Haxeon compiler, loads the resulting `LoadedModule`, automatically binds per-plugin `PluginHostRouter` tokens into `haxeon.PluginRpc`, applies live function `Patch`es when ABI-compatible, and falls back to stateful reload (`stateVersion` / `saveState` / `restoreState`) with rollback on failure.
+- `haxeon.plugins.LivePluginReloader` provides debounced file-change polling and background off-thread recompilation.
+- Compiler-free manifests, ordering, RPC routing, SDK generation, and the native C bridge live in `haxeon-plugin-host`.

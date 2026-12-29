@@ -1,0 +1,10 @@
+version = 1
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "plugin-host-tests"
+
+[dependencies]
+haxeon-plugin-host = { path = ".." }

@@ -20,6 +20,7 @@
 | `agentkit` | `haxeon-agentkit` | `haxeon.agent.*` |
 | `agentkit-nativekit` | `haxeon-agentkit-nativekit` | `haxeon.agent.nativekit.*` |
 | `mcp` | `haxeon-mcp` | `haxeon.mcp.*` |
+| `plugin-host` | `haxeon-plugin-host` | `haxeon.plugins.*` without compiler |
 | `plugins` | `haxeon-plugins` | `haxeon.plugins.*` |
 | `nativekit` | `haxeon-nativekit` | none: NativeKit's native core, which the other native packages build on |
 

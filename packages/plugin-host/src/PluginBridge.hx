@@ -1,7 +1,9 @@
 package haxeon.plugins;
 
+#if !wasm
 import haxeon.plugins.ffi.PluginHostApi;
 import haxeon.plugins.ffi.PluginHostTypes.DispatchCallback;
+#end
 import std.Exception;
 
 /**
@@ -14,27 +16,38 @@ class PluginBridge {
 		+ 'extern fn hostCall(token: utf8, method: utf8, payload: utf8) -> utf8 '
 		+ '@symbol("haxeon_plugin_host_call") @borrowed; }';
 
+	#if !wasm
 	static var dispatchCallback:Null<DispatchCallback>;
+	#end
 
 	/** Installs `dispatch` as the active host callback, releasing any previously installed bridge callback. */
 	public static function install(dispatch:(String, String, String) -> String):Void {
+		#if wasm
+		throw Exception("Native plugin bridge is unavailable on WebAssembly");
+		#else
 		var replacement = DispatchCallback(dispatch);
 		PluginHostApi.haxeon_plugin_host_install(replacement);
 		var retired = dispatchCallback;
 		dispatchCallback = replacement;
 		retired?.close();
+		#end
 	}
 
 	/** Uninstalls the active host callback and releases its retained native closure. */
 	public static function close():Void {
+		#if !wasm
 		PluginHostApi.haxeon_plugin_host_install(null);
 		var retired = dispatchCallback;
 		dispatchCallback = null;
 		retired?.close();
+		#end
 	}
 
 	/** Invokes the installed host callback directly (primarily for host-side tests and in-process callers). */
 	public static function call(token:String, method:String, payload:String):String {
+		#if wasm
+		throw Exception("Native plugin bridge is unavailable on WebAssembly");
+		#else
 		var callback = dispatchCallback;
 		if (callback == null)
 			throw Exception("Haxeon plugin bridge is not installed");
@@ -43,5 +56,6 @@ class PluginBridge {
 		if (error != null)
 			throw Exception(error.toString());
 		return result;
+		#end
 	}
 }

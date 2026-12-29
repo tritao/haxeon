@@ -1,0 +1,25 @@
+rootPackage = "haxeon.plugins"
+
+[package]
+name = "haxeon-plugin-host"
+documentation = "required"
+
+[native]
+cmake = { target = "haxeon_plugin_host", inputs = ["native/CMakeLists.txt", "native/include/haxeon_plugin_host.h", "native/src/haxeon_plugin_host.c"], library = "haxeon_plugin_host", source = "native" }
+
+[ffi]
+interfaces = [
+  { path = "bindings/haxeon-plugin-host.hxi", platforms = ["linux", "windows", "macos", "android", "ios"] },
+]
+projections = ["bindings/haxeon-plugin-host.hxmap"]
+
+[[ffi.audit]]
+header = "native/include/haxeon_plugin_host.h"
+output = "bindings/haxeon-plugin-host.hxi"
+library = "haxeon_plugin_host"
+interface = "HaxeonPluginHost"
+profile = "portable-abi64"
+sourceLabel = "native/include/haxeon_plugin_host.h"
+
+[publish]
+exclude = ["tests"]
