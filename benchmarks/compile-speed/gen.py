@@ -1724,11 +1724,14 @@ import std/[sugar, tables]
 import ../common
 $IMPORTS
 type
-  Shape$I = ref object of RootObj
-  Rect$I = ref object of Shape$I
-    w, h: int
-  Circle$I = ref object of Shape$I
-    r: int
+  ShapeKind$I = enum
+    Rect$I, Circle$I
+  Shape$I = object
+    case kind: ShapeKind$I
+    of Rect$I:
+      w, h: int
+    of Circle$I:
+      r: int
   ExprKind$I = enum
     Lit$I, Add$I, Mul$I, Neg$I
   Expr$I = ref object
@@ -1740,23 +1743,15 @@ type
     of Neg$I:
       operand: Expr$I
 
-method area(shape: Shape$I): int {.base.} =
-  raiseAssert "abstract"
+proc area(shape: Shape$I): int =
+  case shape.kind
+  of Rect$I: shape.w * shape.h
+  of Circle$I: shape.r * shape.r * 3
 
-method label(shape: Shape$I): string {.base.} =
-  raiseAssert "abstract"
-
-method area(shape: Rect$I): int =
-  shape.w * shape.h
-
-method label(shape: Rect$I): string =
-  "rect" & $$I
-
-method area(shape: Circle$I): int =
-  shape.r * shape.r * 3
-
-method label(shape: Circle$I): string =
-  "circle" & $$I
+proc label(shape: Shape$I): string =
+  case shape.kind
+  of Rect$I: "rect" & $$I
+  of Circle$I: "circle" & $$I
 
 proc eval(e: Expr$I): int =
   case e.kind
@@ -1773,7 +1768,7 @@ proc helper$I*(x: int): int =
 
 proc run$I*(seed: int$STEPS): int =
   var acc = seed
-  let shapes = [Shape$I(Rect$I(w: seed mod 7 + 1, h: $H)), Circle$I(r: seed mod 3 + 1)]
+  let shapes = [Shape$I(kind: Rect$I, w: seed mod 7 + 1, h: $H), Shape$I(kind: Circle$I, r: seed mod 3 + 1)]
   var areas = initTable[string, int]()
   for shape in shapes:
     acc = (acc * 31 + shape.area() + shape.label().len) mod 1000003

@@ -53,8 +53,8 @@ which makes the per-unit line counts differ: about 80 lines a unit, Kotlin about
 language's own line count.
 
 Zig has neither interfaces nor closures: its shapes are a tagged union that dispatches with `inline else`, and `map` takes a
-function and the value it captures. Its `build.zig`, like Cargo's manifest, is not counted. Nim dispatches the shapes with
-`method`s and matches on an object variant.
+function and the value it captures. Its `build.zig`, like Cargo's manifest, is not counted. Nim's shapes are an object
+variant too: `nimsuggest`, which lsp-speed asks, reports a module's `method`s as errors when it checks it again.
 
 ## What is measured
 
