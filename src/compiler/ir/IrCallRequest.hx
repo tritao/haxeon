@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import compiler.core.ByteText;
 import compiler.ir.Ir.IrType;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
@@ -89,7 +90,7 @@ class IrCallRequests {
 
 	/** Decodes `name` into its structured `IrCallRequest`, or `None` when `name` is not a recognized request. */
 	public static function of(name:String):IrCallRequest {
-		if (name.byteLength() < 10 || StringTools.fastCodeAt(name, 0) != 36)
+		if (name.byteLength() < 10 || ByteText.at(name, 0) != 36)
 			return None;
 		if (StringTools.startsWith(name, IrTypedDispatch.PREFIX))
 			return decodeTypedDispatch(name);

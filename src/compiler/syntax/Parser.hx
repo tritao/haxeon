@@ -6548,7 +6548,7 @@ class Parser {
 			var expressionStart = index + 1, expressionEnd = expressionStart;
 			if (expressionStart < end && ByteText.at(text, expressionStart) == "{".code) {
 				expressionStart++;
-				expressionEnd = interpolationEndByte(text, expressionStart, end, spanOf(token));
+				expressionEnd = interpolationEnd(text, expressionStart, end, spanOf(token));
 				index = expressionEnd + 1;
 			} else {
 				while (expressionEnd < end
@@ -6574,33 +6574,8 @@ class Parser {
 			parts.push(b.emitStringLiteral(value, span));
 	}
 
-	/**
-	 * `interpolationEndByte` for `haxeon lint` (`ShadowedLocalRename`), which still counts `start`, `end` and the answer in
-	 * UTF-16 units. It goes when that caller reads bytes.
-	 */
-	public static function interpolationEnd(text:String, start:Int, end:Int, span:SourceSpan):Int {
-		var units = 0, offset = 0, from = 0, to = text.byteLength();
-		for (code in text.codePoints()) {
-			if (units == start)
-				from = offset;
-			if (units == end)
-				to = offset;
-			units += code >= 0x10000 ? 2 : 1;
-			offset += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-		}
-		var found = interpolationEndByte(text, from, to, span);
-		units = offset = 0;
-		for (code in text.codePoints()) {
-			if (offset >= found)
-				break;
-			units += code >= 0x10000 ? 2 : 1;
-			offset += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-		}
-		return units;
-	}
-
 	/** Where the `}` that closes an interpolated string's `${`, whose expression begins at byte `start`, is. */
-	static function interpolationEndByte(text:String, start:Int, end:Int, span:SourceSpan):Int {
+	public static function interpolationEnd(text:String, start:Int, end:Int, span:SourceSpan):Int {
 		var depth = 1, index = start;
 		while (index < end) {
 			var code = ByteText.at(text, index),
@@ -6636,7 +6611,7 @@ class Parser {
 					} else if (quote == "'".code && sc == "$".code && sn == "$".code) {
 						index += 2;
 					} else if (quote == "'".code && sc == "$".code && sn == "{".code) {
-						index = interpolationEndByte(text, index + 2, end, span) + 1;
+						index = interpolationEnd(text, index + 2, end, span) + 1;
 					} else if (sc == quote) {
 						index++;
 						break;

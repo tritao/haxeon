@@ -152,7 +152,7 @@ class ProfilerService {
 	function captureStart(options:Dynamic):Dynamic {
 		var current = requireSession(),
 			path = stringOption(options, "path", "");
-		if (path.length == 0)
+		if (path.isEmpty())
 			throw new InternalError("Profiler capture path must not be empty");
 		current.startCapture(path);
 		return snapshot(current);

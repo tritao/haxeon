@@ -72,7 +72,7 @@ class DiagnosticsClient {
 		}
 		hello = new DiagnosticsHello(version, capabilities, input.u32(), input.u32());
 		if (capabilities & CAP_AUTH_REQUIRED != 0) {
-			if (token == null || token.length == 0) {
+			if (token == null || token.isEmpty()) {
 				close();
 				throw new InternalError("HLDI endpoint requires authentication");
 			}

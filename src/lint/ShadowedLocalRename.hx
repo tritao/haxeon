@@ -1,6 +1,5 @@
 package lint;
 
-import std.text.TextCursor;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.formatter.FormatScanner;
@@ -448,7 +447,7 @@ class ShadowedLocalRename extends BindingWalker {
 				index += 2;
 			else if (next == "{".code) {
 				start++;
-				index = interpolationClose(text, start, new SourceSpan(file, shift, shift));
+				index = Parser.interpolationEnd(text, start, end, new SourceSpan(file, shift, shift));
 				collectMentions(file, text.slice(bytes.textIndex(start), bytes.textIndex(index)), shift + start, names,
 					mentions);
 				index++;
@@ -462,27 +461,6 @@ class ShadowedLocalRename extends BindingWalker {
 			} else
 				index++;
 		}
-	}
-
-	/**
-		The byte of the string literal `text` where the `${` expression that begins at byte `start` ends.
-		`Parser.interpolationEnd` takes and answers UTF-16 units, so the two are converted around it.
-	 **/
-	static function interpolationClose(text:String, start:Int, span:SourceSpan):Int {
-		var bytes = text.utf8Bytes(),
-			from = bytes.textIndex(start),
-			units = 0,
-			total = 0;
-		for (_ in text.slice(text.startIndex(), from).utf16Units())
-			units++;
-		for (_ in text.utf16Units())
-			total++;
-		// The literal's closing quote is one unit.
-		var close = Parser.interpolationEnd(text, units, total - 1, span),
-			cursor = new TextCursor(text, from);
-		while (units < close)
-			units += cursor.advance() >= 0x10000 ? 2 : 1;
-		return text.slice(text.startIndex(), cursor.index()).byteLength();
 	}
 
 	static function mention(name:String, start:Int, isOpaque:Bool):Mention

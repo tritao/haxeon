@@ -1,5 +1,6 @@
 package compiler.ir.gen;
 
+import compiler.core.ByteText;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolTable;
@@ -115,7 +116,7 @@ class IrBodyCallLowering {
 	static function lowerCall(gen:IrGenerator, body:TypedBody, base:Int, a0:Int, a1:Int, exprType:CompilerType,
 			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var name = body.strings[a0];
-		var firstChar = !name.isEmpty() ? StringTools.fastCodeAt(name, 0) : 0;
+		var firstChar = !name.isEmpty() ? ByteText.at(name, 0) : 0;
 		var argsStart = a1, argsCount = body.ints[base + 4];
 		var handledCall:Null<IrValue> = null;
 		if (firstChar == "$".code) {

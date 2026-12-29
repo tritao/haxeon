@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import compiler.core.ByteText;
 import compiler.ir.IrBody.IrBodyBlock;
 import compiler.ir.IrFunction;
 import haxe.io.Bytes;
@@ -591,7 +592,7 @@ class IrPackedBody implements IrBodySource {
 			var b = raw.get(pos + i);
 			if (b >= 0x80)
 				return raw.getString(pos, len) == expected;
-			if (b != StringTools.fastCodeAt(expected, i))
+			if (b != ByteText.at(expected, i))
 				return false;
 		}
 		return true;

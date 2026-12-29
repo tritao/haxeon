@@ -1,6 +1,7 @@
 package compiler.backend.hl;
 
 import compiler.backend.hl.lower.HlLoweringDecisions;
+import compiler.core.ByteText;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBody;
@@ -32,8 +33,8 @@ class IrSharedRuntimeCalls {
 
 	/** Whether `name` is a helper's: every runtime function it shares is named under `__`, as its helpers are. */
 	public static function isHelper(name:String):Bool {
-		if (name.byteLength() < 2 || StringTools.fastCodeAt(name, 0) != "_".code
-			|| StringTools.fastCodeAt(name, 1) != "_".code)
+		if (name.byteLength() < 2 || ByteText.at(name, 0) != "_".code
+			|| ByteText.at(name, 1) != "_".code)
 			return false;
 		var at = name.find(SUFFIX);
 		return at != null && name.startIndex().isBefore(at) && shared(name.slice(name.startIndex(), at));

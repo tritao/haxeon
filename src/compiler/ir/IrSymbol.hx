@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import compiler.core.ByteText;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
@@ -112,7 +113,7 @@ final class IrSymbol {
 		var len = name.byteLength();
 		if (len == 0)
 			return 0;
-		var first = StringTools.fastCodeAt(name, 0);
+		var first = ByteText.at(name, 0);
 		if (first == 36) {
 			var result = FLAG_SYNTHETIC;
 			if (StringTools.startsWith(name, "$type:"))
@@ -136,7 +137,7 @@ final class IrSymbol {
 				return result | FLAG_ENUM_DYNAMIC_VIEW;
 			return result;
 		}
-		if (len < 2 || first != 95 || StringTools.fastCodeAt(name, 1) != 95)
+		if (len < 2 || first != 95 || ByteText.at(name, 1) != 95)
 			return 0;
 		if (name == "__init" || StringTools.startsWith(name, "__init$"))
 			return FLAG_BOOT_INIT;

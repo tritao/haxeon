@@ -1,5 +1,6 @@
 package compiler.doc;
 
+import compiler.core.ByteText;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.doc.Documentation.DocumentationComment;
@@ -103,9 +104,9 @@ class DeclarationComments {
 		].join("\n"));
 
 	static function isTag(line:String):Bool {
-		if (line.byteLength() < 2 || StringTools.fastCodeAt(line, 0) != "@".code)
+		if (line.byteLength() < 2 || ByteText.at(line, 0) != "@".code)
 			return false;
-		var code = StringTools.fastCodeAt(line, 1);
+		var code = ByteText.at(line, 1);
 		return code >= "a".code && code <= "z".code;
 	}
 }

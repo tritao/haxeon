@@ -1,5 +1,7 @@
 package compiler.core;
 
+import compiler.core.ByteText;
+
 /**
  * A 128-bit digest of the parts fed in, in order: MurmurHash3's x86 128-bit mixing over 32-bit words. Wide enough that two
  * values with equal digests are taken to be equal without keeping either value, as a stored print is compared with a new
@@ -93,28 +95,28 @@ class WideDigest {
 	public inline function bool(value:Bool):Void
 		int(value ? 1 : 0);
 
-	/** A string, with its length first, so that consecutive strings cannot run into each other. */
+	/** A string, with its byte length first, so that consecutive strings cannot run into each other. */
 	public function string(value:String):Void
-		substring(value, 0, value.length);
+		substring(value, 0, value.byteLength());
 
 	/**
-	 * The characters of `value` from `start` to `end`, with their count first. Two characters make a word; whole blocks of four
-	 * words are mixed in place, which is the digest `int` gives each word in turn.
+	 * The UTF-8 bytes of `value` from byte `start` to byte `end`, with their count first. Four bytes make a word; whole blocks of
+	 * four words are mixed in place, which is the digest `int` gives each word in turn.
 	 */
 	public function substring(value:String, start:Int, end:Int):Void {
 		int(end - start);
 		var index = start;
-		while (pending != 0 && index + 1 < end) {
-			int(StringTools.fastCodeAt(value, index) | (StringTools.fastCodeAt(value, index + 1) << 16));
-			index += 2;
+		while (pending != 0 && index + 4 <= end) {
+			int(word(value, index));
+			index += 4;
 		}
-		if (index + 7 < end) {
+		if (index + 16 <= end) {
 			var h1 = first, h2 = second, h3 = third, h4 = fourth, blocks = 0;
-			while (index + 7 < end) {
-				var w1 = StringTools.fastCodeAt(value, index) | (StringTools.fastCodeAt(value, index + 1) << 16),
-					w2 = StringTools.fastCodeAt(value, index + 2) | (StringTools.fastCodeAt(value, index + 3) << 16),
-					w3 = StringTools.fastCodeAt(value, index + 4) | (StringTools.fastCodeAt(value, index + 5) << 16),
-					w4 = StringTools.fastCodeAt(value, index + 6) | (StringTools.fastCodeAt(value, index + 7) << 16);
+			while (index + 16 <= end) {
+				var w1 = word(value, index),
+					w2 = word(value, index + 4),
+					w3 = word(value, index + 8),
+					w4 = word(value, index + 12);
 				h1 ^= rotate(w1 * C1, 15) * C2;
 				h1 = rotate(h1, 19) + h2;
 				h1 = h1 * 5 + 0x561CCD1B;
@@ -127,7 +129,7 @@ class WideDigest {
 				h4 ^= rotate(w4 * C4, 18) * C1;
 				h4 = rotate(h4, 13) + h1;
 				h4 = h4 * 5 + 0x32AC3B17;
-				index += 8;
+				index += 16;
 				blocks++;
 			}
 			first = h1;
@@ -136,13 +138,24 @@ class WideDigest {
 			fourth = h4;
 			words += blocks << 2;
 		}
-		while (index + 1 < end) {
-			int(StringTools.fastCodeAt(value, index) | (StringTools.fastCodeAt(value, index + 1) << 16));
-			index += 2;
+		while (index + 4 <= end) {
+			int(word(value, index));
+			index += 4;
 		}
-		if (index < end)
-			int(StringTools.fastCodeAt(value, index));
+		if (index < end) {
+			var last = 0, shift = 0;
+			while (index < end) {
+				last |= ByteText.at(value, index++) << shift;
+				shift += 8;
+			}
+			int(last);
+		}
 	}
+
+	/** The four bytes of `value` from byte `at`, little-endian, as a word. */
+	static inline function word(value:String, at:Int):Int
+		return ByteText.at(value, at) | (ByteText.at(value, at + 1) << 8) | (ByteText.at(value, at + 2) << 16)
+			| (ByteText.at(value, at + 3) << 24);
 
 	/** The bytes of `value`, with their count first, four to a word. */
 	public function bytes(value:haxe.io.Bytes):Void
