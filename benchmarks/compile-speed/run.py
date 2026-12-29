@@ -7,7 +7,7 @@ records peak memory, then runs the built program once and checks it prints the e
   ./benchmarks/compile-speed/run.py                                  # sizes 100,1000; every installed toolchain
   ./benchmarks/compile-speed/run.py --sizes 2000 --only haxeon,haxe-hl,go --runs 5
   ./benchmarks/compile-speed/run.py --mode incremental --sizes 1000  # warm rebuilds only: no-op, body and signature edits
-  ./benchmarks/compile-speed/install-toolchains.sh                   # C#, Dart, Kotlin, Swift, TypeScript, tsrs, Blood into .tools/
+  ./benchmarks/compile-speed/install-toolchains.sh                   # C#, Dart, Kotlin, Swift, TypeScript, tsrs, Blood, Zig, Nim into .tools/
 
 A cold build (--mode cold, the default) removes outputs and compiler caches first, and each run happens in its own
 transient systemd scope (a cgroup), which is torn down afterwards, so a compile server or worker it started (the Haxeon compiler worker,
@@ -26,7 +26,7 @@ Every rebuilt program must print the checksum of its edit. See the README's "Edi
 Builds run unpinned on all cores, because several of these compilers are parallel. Compare runs only on a quiet
 machine; the load average is printed and saved.
 """
-import argparse, importlib.util, itertools, json, os, platform, select, shlex, shutil, socket, statistics, subprocess, sys, tempfile, threading, time
+import argparse, importlib.util, itertools, json, os, platform, select, shlex, shutil, socket, statistics, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 import gen
@@ -45,6 +45,8 @@ GO = TOOLS / "go" / "bin" / "go"
 TS_MODULES = TOOLS / "typescript" / "node_modules"
 TSRS = TOOLS / "tsrs" / "bin" / "tsrs"
 BLOOD = TOOLS / "blood" / "bin" / "blood"
+ZIG = TOOLS / "zig" / "zig"
+NIM = TOOLS / "nim" / "bin" / "nim"
 
 
 class Skip(Exception):
@@ -452,6 +454,78 @@ class Blood(Entry):
         return first_line([tool(BLOOD, "blood"), "version"]) + (f" ({commit.read_text()[:10]})" if commit.exists() else "")
 
 
+class Zig(Entry):
+    """`zig build-exe` in its default, Debug, mode: the self-hosted x86_64 backend, without LLVM. It compiles what a program
+    uses of the standard library with the program, and without `-fincremental` a new process compiles all of it again."""
+    source = "zig"
+
+    def __init__(self, mode):
+        self.mode = mode
+        self.name = "zig-check" if mode == "check" else "zig"
+
+    def setup(self, work):
+        zig = tool(ZIG, "zig")
+        # As for Go: each cold build starts from a global cache that holds what the toolchain builds once (compiler_rt).
+        seed = work.parent / "zig-seed-cache"
+        if not seed.exists():
+            probe = work.parent / "zig-seed"
+            probe.mkdir(exist_ok=True)
+            (probe / "main.zig").write_text("pub fn main() void {}\n")
+            subprocess.run([zig, "build-exe", "main.zig", "--cache-dir", "cache", "--global-cache-dir", str(seed)],
+                           cwd=probe, env=base_env(), check=True, capture_output=True)
+        self.seed = seed
+
+    def clean(self, work):
+        remove(work / "out", work / ".zig-cache", work / ".zig-global")
+        shutil.copytree(self.seed, work / ".zig-global")
+
+    def compile(self):
+        return [tool(ZIG, "zig"), "build-exe", "src/main.zig", "--name", "app", "--cache-dir", ".zig-cache",
+                "--global-cache-dir", ".zig-global"]
+
+    def command(self, work):
+        if self.mode == "check":
+            return self.compile() + ["-fno-emit-bin"]
+        (work / "out").mkdir(exist_ok=True)
+        return self.compile() + ["-femit-bin=out/app"]
+
+    def run_command(self, work):
+        return None if self.mode == "check" else ["out/app"]
+
+    def version(self):
+        return "zig " + first_line([tool(ZIG, "zig"), "version"])
+
+
+class Nim(Entry):
+    """`nim c` in its default, debug, mode: Nim to C, compiled by gcc on all cores. A rebuild runs the front end again and
+    reuses the objects in nimcache of the C files that did not change."""
+    source = "nim"
+
+    def __init__(self, mode):
+        self.mode = mode
+        self.name = "nim-check" if mode == "check" else "nim"
+
+    def setup(self, work):
+        tool(NIM, "nim")
+        if not shutil.which("gcc"):
+            raise Skip("gcc not installed, which Nim compiles with")
+
+    def clean(self, work):
+        remove(work / "out", work / "nimcache")
+
+    def command(self, work):
+        options = ["--mm:orc", "--hints:off"]
+        if self.mode == "check":
+            return [tool(NIM, "nim"), "check", *options, "src/main.nim"]
+        return [tool(NIM, "nim"), "c", *options, "--nimcache:nimcache", "--out:out/app", "src/main.nim"]
+
+    def run_command(self, work):
+        return None if self.mode == "check" else ["out/app"]
+
+    def version(self):
+        return first_line([tool(NIM, "nim"), "--version"])
+
+
 def check_size(entry, size):
     if entry.max_units and size > entry.max_units:
         raise Skip(f"measured up to {entry.max_units} units only (see the README)")
@@ -461,7 +535,7 @@ ENTRIES = [Haxeon(), Haxeon(one_shot=True), Haxeon("check"), Haxeon(self_hosted=
            Rust("check"), Java(), CSharp(), Dart("kernel"), Dart("exe"), Kotlin(), Swift("build"),
            TypeScript("tsc", "build"), TypeScript("tsc", "check"), TypeScript("tsc6", "build"),
            TypeScript("tsc6", "check"), Tsrs("build"), Tsrs("check"), Tsrs("build", fast=True), Tsrs("check", fast=True),
-           Blood("build"), Blood("check")]
+           Blood("build"), Blood("check"), Zig("build"), Zig("check"), Nim("build"), Nim("check")]
 
 SCOPES = itertools.count()
 
@@ -970,6 +1044,70 @@ class DartFrontendServer(EditMode):
             raise RuntimeError(f"program printed {r.stdout.strip()!r} (exit {r.returncode}), expected {want!r}: {r.stderr[-400:]}")
 
 
+class ZigServer(EditMode):
+    """The Zig compiler kept running with incremental compilation (`build-exe -fincremental --listen=-`, what `zig build
+    --watch -fincremental` runs). Each build is an `update` request of std.zig.Client's protocol; the compiler finds the
+    changed files itself, patches the executable in its cache and answers with its place and the errors."""
+    EXIT, UPDATE = 0, 1  # std.zig.Client.Message.Tag
+    ERROR_BUNDLE, EMIT_DIGEST = 1, 2  # std.zig.Server.Message.Tag
+
+    def __init__(self):
+        super().__init__(Zig("build"), "resident", "a debug executable, patched by the compiler's incremental compilation")
+
+    def start(self, scope, work, timeout):
+        fifo_in, fifo_out = work / "zig-in.fifo", work / "zig-out.fifo"
+        for fifo in (fifo_in, fifo_out):
+            remove(fifo)
+            os.mkfifo(fifo)
+        self.stdin, self.stdout = os.open(fifo_in, os.O_RDWR), os.open(fifo_out, os.O_RDWR)
+        self.buffer, self.executable = b"", None
+        cmd = self.entry.compile() + ["-fincremental", "--listen=-"]
+        scope.run(None, timeout, line=f"{shlex.join(cmd)} < zig-in.fifo > zig-out.fifo 2> zig-server.log &")
+
+    def build(self, scope, work, timeout, prepare=None):
+        before = read_kv(scope.cgroup / "cpu.stat")
+        started = time.time()
+        if prepare:
+            prepare()
+        os.write(self.stdin, struct.pack("<II", self.UPDATE, 0))
+        errors = None
+
+        def answered():
+            nonlocal errors
+            while select.select([self.stdout], [], [], 0)[0]:
+                self.buffer += os.read(self.stdout, 1 << 16)
+            while len(self.buffer) >= 8:
+                tag, size = struct.unpack_from("<II", self.buffer)
+                if len(self.buffer) < 8 + size:
+                    break
+                body, self.buffer = self.buffer[8:8 + size], self.buffer[8 + size:]
+                if tag == self.EMIT_DIGEST:
+                    # One byte of flags, then the name of the cache directory.
+                    self.executable = work / ".zig-cache" / "o" / body[1:17].hex() / "app"
+                elif tag == self.ERROR_BUNDLE:
+                    # It ends an update; its second word counts the errors.
+                    errors = struct.unpack_from("<II", body)[1]
+                    return True
+            return False
+        peak = scope.wait(answered, timeout)
+        end = time.time()
+        if errors or not self.executable:
+            raise RuntimeError(f"the compiler reported {errors} errors: "
+                               + (work / "zig-server.log").read_text(errors="replace")[-1500:])
+        return scope.sample(started, end, before, read_kv(scope.cgroup / "cpu.stat"), peak)
+
+    def verify(self, scope, work, want, timeout):
+        r = subprocess.run([str(self.executable)], capture_output=True, text=True, timeout=600)
+        if r.returncode or r.stdout.strip() != want:
+            raise RuntimeError(f"program printed {r.stdout.strip()!r} (exit {r.returncode}), expected {want!r}: {r.stderr[-400:]}")
+
+    def stop(self, scope):
+        os.write(self.stdin, struct.pack("<II", self.EXIT, 0))
+        scope.stop()
+        os.close(self.stdin)
+        os.close(self.stdout)
+
+
 class SwiftIncremental(EditMode):
     """`swiftc -incremental`: the driver's own incremental mode, given an output file map, which names each source's object and
     dependency record (what SwiftPM passes it). It recompiles the files an edit reaches and links."""
@@ -1005,7 +1143,9 @@ EDIT_MODES = [HaxeonServer(), HaxeonDirect(), HaxeonDirect(vm=True), HaxeonLive(
               Incremental(Tsrs("build"), "JavaScript for the changed files (--incremental, .tsbuildinfo)", ["--incremental"]),
               Incremental(Tsrs("build", fast=True), "JavaScript for the changed files (--incremental, .tsbuildinfo)",
                           ["--incremental"]),
-              Incremental(Blood("build"), "a debug executable; only a no-op reuses the cache, of the whole program's LLVM IR")]
+              Incremental(Blood("build"), "a debug executable; only a no-op reuses the cache, of the whole program's LLVM IR"),
+              ZigServer(),
+              Incremental(Nim("build"), "a debug executable; the front end runs again, and unchanged C files keep their objects")]
 # Compilers with no resident or incremental mode of their own; the edit mode reports them as n/a, with the reason.
 NO_EDIT_MODE = {"java": "javac has no incremental mode; Gradle's and Maven's are the build system's",
                 "kotlin": "kotlinc has no incremental mode; it is Gradle's and Maven's, through the build tools API"}

@@ -30,7 +30,7 @@ from pathlib import Path
 
 M = 1000003
 GROUP = 50
-LANGS = ["haxe", "go", "rust", "java", "csharp", "dart", "kotlin", "swift", "typescript", "blood"]
+LANGS = ["haxe", "go", "rust", "java", "csharp", "dart", "kotlin", "swift", "typescript", "blood", "zig", "nim"]
 EDITS = ["body", "parameter", "signature"]
 
 
@@ -1536,14 +1536,314 @@ impl<T> Holder<T> {{
     write(out / "src/main.blood", f"{mods}\nfn main() -> i32 {{\n    let mut acc: i32 = 0;\n{body}    println_int(acc);\n    0\n}}\n")
 
 
+# --- Zig ---
+
+# Zig has no interfaces: the shapes are a tagged union that dispatches with `inline else`. It has no closures either, so
+# `map` takes a function and what it captures. The unit that `run` calls into is imported as `prev`.
+ZIG_UNIT = """
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+const Holder = @import("../common.zig").Holder;
+$IMPORTS
+pub const Rect$I = struct {
+    w: u64,
+    h: u64,
+
+    pub fn area(self: Rect$I) u64 {
+        return self.w * self.h;
+    }
+
+    pub fn label(_: Rect$I, gpa: Allocator) Allocator.Error![]const u8 {
+        return std.fmt.allocPrint(gpa, "rect{d}", .{$I});
+    }
+};
+
+pub const Circle$I = struct {
+    r: u64,
+
+    pub fn area(self: Circle$I) u64 {
+        return self.r * self.r * 3;
+    }
+
+    pub fn label(_: Circle$I, gpa: Allocator) Allocator.Error![]const u8 {
+        return std.fmt.allocPrint(gpa, "circle{d}", .{$I});
+    }
+};
+
+pub const Shape$I = union(enum) {
+    rect: Rect$I,
+    circle: Circle$I,
+
+    pub fn area(self: Shape$I) u64 {
+        return switch (self) {
+            inline else => |shape| shape.area(),
+        };
+    }
+
+    pub fn label(self: Shape$I, gpa: Allocator) Allocator.Error![]const u8 {
+        return switch (self) {
+            inline else => |shape| shape.label(gpa),
+        };
+    }
+};
+
+pub const Expr$I = union(enum) {
+    lit: i64,
+    add: [2]*const Expr$I,
+    mul: [2]*const Expr$I,
+    neg: *const Expr$I,
+};
+
+fn eval(e: *const Expr$I) i64 {
+    return switch (e.*) {
+        .lit => |v| v,
+        .add => |pair| eval(pair[0]) + eval(pair[1]),
+        .mul => |pair| eval(pair[0]) * eval(pair[1]),
+        .neg => |a| -eval(a),
+    };
+}
+
+fn pick(comptime T: type, a: T, b: T, first: bool) T {
+    return if (first) a else b;
+}
+
+fn add(k: u64, x: u64) u64 {
+    return x + k;
+}
+
+fn tag(gpa: Allocator, x: u64) []const u8 {
+    return std.fmt.allocPrint(gpa, "v{d}", .{x}) catch @panic("out of memory");
+}
+
+pub fn helper(x: u64) u64 {
+    return (x * 7 + $I) % 1000003;
+}
+
+pub fn run(gpa: Allocator, seed: u64$STEPS) Allocator.Error!u64 {
+    var acc = seed;
+    const shapes = [_]Shape$I{
+        .{ .rect = .{ .w = seed % 7 + 1, .h = $H } },
+        .{ .circle = .{ .r = seed % 3 + 1 } },
+    };
+    var areas: std.StringHashMapUnmanaged(u64) = .empty;
+    for (shapes) |shape| {
+        acc = (acc * 31 + shape.area() + (try shape.label(gpa)).len) % 1000003;
+        try areas.put(gpa, try shape.label(gpa), shape.area());
+    }
+    var total: u64 = 0;
+    var values = areas.valueIterator();
+    while (values.next()) |v| {
+        total += v.*;
+    }
+    acc = (acc + total) % 1000003;
+    const k = $K;
+    const b = Holder(u64).init(acc).map(u64, @as(u64, k), add);
+    const s = b.map([]const u8, gpa, tag);
+    acc = (b.value + s.value.len) % 1000003;
+    acc = pick(u64, acc, seed, acc % 2 == 0);
+    const e: Expr$I = .{ .add = .{
+        &.{ .lit = @intCast(acc % 100) },
+        &.{ .mul = .{ &.{ .lit = $D }, &.{ .neg = &.{ .lit = 3 } } } },
+    } };
+    acc = @intCast(@rem(@as(i64, @intCast(acc)) + eval(&e) + 1000003, 1000003));
+    var sb: std.ArrayList(u8) = .empty;
+    for (0..4) |j| {
+        try sb.print(gpa, "{d}", .{j + $C});
+        try sb.append(gpa, ',');
+    }
+    acc = (acc + sb.items.len) % 1000003;
+$PREV    return acc;
+}
+"""
+
+ZIG_BUILD = """
+const std = @import("std");
+
+pub fn build(b: *std.Build) void {
+    const module = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .target = b.standardTargetOptions(.{}),
+        .optimize = b.standardOptimizeOption(.{}),
+    });
+    b.installArtifact(b.addExecutable(.{ .name = "bench", .root_module = module }));
+    // What an editor's ZLS runs on save, for the errors only the compiler finds.
+    const check = b.addExecutable(.{ .name = "bench", .root_module = module });
+    b.step("check", "Type-check the program").dependOn(&check.step);
+}
+"""
+
+
+def gen_zig(units, out, edit=None):
+    write(out / "build.zig", ZIG_BUILD)
+    write(out / "src/common.zig", f"""
+pub fn Holder(comptime T: type) type {{
+    return struct {{
+        value: T,
+{holder_field(edit, "        revision{n}: u64 = 0,\n")}
+        pub fn init(value: T) @This() {{
+            return .{{ .value = value }};
+        }}
+
+        pub fn map(self: @This(), comptime U: type, context: anytype, comptime f: fn (@TypeOf(context), T) U) Holder(U) {{
+            return Holder(U).init(f(context, self.value));
+        }}
+    }};
+}}
+""")
+    for i in range(units):
+        imports, prev = "", ""
+        if i:
+            pg = (i - 1) // GROUP
+            path = f"u{i - 1}.zig" if pg == i // GROUP else f"../g{pg}/u{i - 1}.zig"
+            imports = f'const prev = @import("{path}");\n'
+            prev = "    acc = prev.helper(acc);\n"
+        write(out / f"src/g{i // GROUP}/u{i}.zig",
+              subst(ZIG_UNIT, i, **edited_run(i, units, edit, "{p}: u64"), IMPORTS=imports, PREV=prev))
+    for g, members in enumerate(groups(units)):
+        # `u0` is a type in Zig, so the imports are not named after their files.
+        imports = "".join(f'const unit{i} = @import("u{i}.zig");\n' for i in members)
+        body = "".join(f"    acc = try unit{i}.run(gpa, acc{run_arguments(i, units, edit)});\n" for i in members)
+        write(out / f"src/g{g}/group.zig", f'const std = @import("std");\n{imports}\n'
+              f"pub fn runAll(gpa: std.mem.Allocator, start: u64) std.mem.Allocator.Error!u64 {{\n"
+              f"    var acc = start;\n{body}    return acc;\n}}\n")
+    n = len(groups(units))
+    imports = "".join(f'const g{g} = @import("g{g}/group.zig");\n' for g in range(n))
+    body = "".join(f"    acc = try g{g}.runAll(gpa, acc);\n" for g in range(n))
+    write(out / "src/main.zig", f'const std = @import("std");\n{imports}\n'
+          "pub fn main(init: std.process.Init) !void {\n    const gpa = init.arena.allocator();\n    var acc: u64 = 0;\n"
+          f"{body}    var buffer: [32]u8 = undefined;\n"
+          "    var out = std.Io.File.stdout().writerStreaming(init.io, &buffer);\n"
+          '    try out.interface.print("{d}\\n", .{acc});\n    try out.interface.flush();\n}\n')
+
+
+# --- Nim ---
+
+# A module is named after its file, so each group's is group<g>.nim.
+NIM_UNIT = """
+import std/[sugar, tables]
+import ../common
+$IMPORTS
+type
+  Shape$I = ref object of RootObj
+  Rect$I = ref object of Shape$I
+    w, h: int
+  Circle$I = ref object of Shape$I
+    r: int
+  ExprKind$I = enum
+    Lit$I, Add$I, Mul$I, Neg$I
+  Expr$I = ref object
+    case kind: ExprKind$I
+    of Lit$I:
+      v: int
+    of Add$I, Mul$I:
+      a, b: Expr$I
+    of Neg$I:
+      operand: Expr$I
+
+method area(shape: Shape$I): int {.base.} =
+  raiseAssert "abstract"
+
+method label(shape: Shape$I): string {.base.} =
+  raiseAssert "abstract"
+
+method area(shape: Rect$I): int =
+  shape.w * shape.h
+
+method label(shape: Rect$I): string =
+  "rect" & $$I
+
+method area(shape: Circle$I): int =
+  shape.r * shape.r * 3
+
+method label(shape: Circle$I): string =
+  "circle" & $$I
+
+proc eval(e: Expr$I): int =
+  case e.kind
+  of Lit$I: e.v
+  of Add$I: eval(e.a) + eval(e.b)
+  of Mul$I: eval(e.a) * eval(e.b)
+  of Neg$I: -eval(e.operand)
+
+proc pick[T](a, b: T, first: bool): T =
+  if first: a else: b
+
+proc helper$I*(x: int): int =
+  (x * 7 + $I) mod 1000003
+
+proc run$I*(seed: int$STEPS): int =
+  var acc = seed
+  let shapes = [Shape$I(Rect$I(w: seed mod 7 + 1, h: $H)), Circle$I(r: seed mod 3 + 1)]
+  var areas = initTable[string, int]()
+  for shape in shapes:
+    acc = (acc * 31 + shape.area() + shape.label().len) mod 1000003
+    areas[shape.label()] = shape.area()
+  var total = 0
+  for v in areas.values:
+    total += v
+  acc = (acc + total) mod 1000003
+  let k = $K
+  let b = newHolder(acc).map((x: int) => x + k)
+  let s = b.map((x: int) => "v" & $x)
+  acc = (b.value + s.value.len) mod 1000003
+  acc = pick(acc, seed, acc mod 2 == 0)
+  let e = Expr$I(kind: Add$I, a: Expr$I(kind: Lit$I, v: acc mod 100),
+    b: Expr$I(kind: Mul$I, a: Expr$I(kind: Lit$I, v: $D),
+      b: Expr$I(kind: Neg$I, operand: Expr$I(kind: Lit$I, v: 3))))
+  acc = (acc + eval(e) + 1000003) mod 1000003
+  var sb = ""
+  for j in 0 ..< 4:
+    sb.add($(j + $C))
+    sb.add(',')
+  acc = (acc + sb.len) mod 1000003
+$PREV  acc
+"""
+
+
+def gen_nim(units, out, edit=None):
+    write(out / "bench.nimble", 'version = "0.1.0"\nauthor = "bench"\ndescription = "bench"\nlicense = "MIT"\n'
+          'srcDir = "src"\nbin = @["main"]\n\nrequires "nim >= 2.2.0"\n')
+    write(out / "nim.cfg", "--mm:orc\n")
+    write(out / "src/common.nim", f"""
+type Holder*[T] = object
+  value*: T
+{holder_field(edit, "  revision{n}*: int\n")}
+proc newHolder*[T](value: T): Holder[T] =
+  Holder[T](value: value)
+
+proc map*[T, U](holder: Holder[T], f: proc (value: T): U): Holder[U] =
+  newHolder(f(holder.value))
+""")
+    for i in range(units):
+        imports, prev = "", ""
+        if i:
+            pg = (i - 1) // GROUP
+            path = f"u{i - 1}" if pg == i // GROUP else f"../g{pg}/u{i - 1}"
+            imports = f"import {path}\n"
+            prev = f"  acc = helper{i - 1}(acc)\n"
+        write(out / f"src/g{i // GROUP}/u{i}.nim",
+              subst(NIM_UNIT, i, **edited_run(i, units, edit, "{p}: int"), IMPORTS=imports, PREV=prev))
+    for g, members in enumerate(groups(units)):
+        imports = "".join(f"import u{i}\n" for i in members)
+        body = "".join(f"  acc = run{i}(acc{run_arguments(i, units, edit)})\n" for i in members)
+        write(out / f"src/g{g}/group{g}.nim",
+              f"{imports}\nproc runAll{g}*(start: int): int =\n  var acc = start\n{body}  acc\n")
+    n = len(groups(units))
+    imports = "".join(f"import g{g}/group{g}\n" for g in range(n))
+    body = "".join(f"acc = runAll{g}(acc)\n" for g in range(n))
+    write(out / "src/main.nim", f"{imports}\nvar acc = 0\n{body}echo acc\n")
+
+
 GENERATORS = dict(haxe=gen_haxe, go=gen_go, rust=gen_rust, java=gen_java, csharp=gen_csharp, dart=gen_dart,
-                  kotlin=gen_kotlin, swift=gen_swift, typescript=gen_typescript, blood=gen_blood)
+                  kotlin=gen_kotlin, swift=gen_swift, typescript=gen_typescript, blood=gen_blood, zig=gen_zig, nim=gen_nim)
 
 
 def source_lines(directory):
     count = 0
     for path in directory.rglob("*"):
-        if path.is_file() and path.suffix in (".hx", ".go", ".rs", ".java", ".cs", ".dart", ".kt", ".swift", ".ts", ".blood"):
+        # build.zig describes the build, as Cargo.toml does; it is not the program.
+        if path.is_file() and path.name != "build.zig" and path.suffix in (
+                ".hx", ".go", ".rs", ".java", ".cs", ".dart", ".kt", ".swift", ".ts", ".blood", ".zig", ".nim"):
             count += sum(1 for line in path.read_text().splitlines() if line.strip())
     return count
 

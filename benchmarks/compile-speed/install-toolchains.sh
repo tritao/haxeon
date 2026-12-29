@@ -4,7 +4,7 @@
 # subset: go dotnet dart kotlin swift typescript tsrs blood zig nim. Rust and Java come from the system. Nim compiles
 # through C, with the system's gcc.
 # tsrs and blood have no fixed release to follow, so each is pinned to a commit and installed again when its pin changes;
-# --pins prints the pins as name=commit lines, which the workflows key their caches by.
+# --pins prints the pins as name=commit (or, for Zig and Nim, name=version) lines, which the workflows key their caches by.
 set -euo pipefail
 
 # Zig and Nim are pinned releases, checked against their published SHA-256.
@@ -22,7 +22,7 @@ blood_commit=3ceccbd2d0a57d43bf6d45a197fdc90d553eddf2
 blood_seed_sha256=ad7067b6cb3024abcdb5f7c6b1dd121839690b82f2645e1a1051a260145ca822
 blood_runtime_sha256=b46bfbc68f268cec4dd4fd26ea4fe9772cf435adc4cfe4d52c75d0a9ffe91ae0
 if [[ ${1:-} == --pins ]]; then
-	printf 'tsrs=%s\nblood=%s\n' "$tsrs_commit" "$blood_commit"
+	printf 'tsrs=%s\nblood=%s\nzig=%s\nnim=%s\n' "$tsrs_commit" "$blood_commit" "$zig_version" "$nim_version"
 	exit 0
 fi
 

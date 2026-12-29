@@ -67,7 +67,7 @@ jobs:
       - name: Haxeon ahead of time
         run: scripts/haxeon dev aot
 
-      # tsrs takes minutes to build and Blood is a download, so both are kept by the commit they are pinned to.
+      # tsrs takes minutes to build and Blood, Zig and Nim are downloads, so each is kept by the commit or version it is pinned to.
       - name: Pinned commits
         id: pins
         run: benchmarks/compile-speed/install-toolchains.sh --pins >> "$GITHUB_OUTPUT"
@@ -79,6 +79,15 @@ jobs:
         with:
           path: .tools/blood
           key: blood-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.blood }}
+
+      - uses: actions/cache@v5
+        with:
+          path: .tools/zig
+          key: zig-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.zig }}
+      - uses: actions/cache@v5
+        with:
+          path: .tools/nim
+          key: nim-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.nim }}
 
       # Blood runs LLVM 18's llc and clang.
       - name: Toolchains

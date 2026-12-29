@@ -6,7 +6,7 @@ mode.
 
 ```sh
 ./benchmarks/compile-speed/run.py --mode incremental --sizes 1000   # warm rebuilds only, 5 runs per edit
-./benchmarks/compile-speed/install-toolchains.sh       # once: Go, .NET 9, Dart, Kotlin, Swift, TypeScript 7 and 6, tsrs, Blood into .tools/
+./benchmarks/compile-speed/install-toolchains.sh       # once: Go, .NET 9, Dart, Kotlin, Swift, TypeScript 7 and 6, tsrs, Blood, Zig, Nim into .tools/
 scripts/haxeon dev aot                                 # once: the CLI and compile server built ahead of time, as users run them
 ./benchmarks/compile-speed/run.py                      # 100, 1000 and 3000 units, every installed toolchain, 3 runs each
 ./benchmarks/compile-speed/run.py --mode both          # the same, then the edit sessions
@@ -34,7 +34,7 @@ machine it ran on.
 
 ## The program
 
-`gen.py` writes the same program in Haxe, Go, Rust, Java, C#, Dart, Kotlin, Swift, TypeScript and Blood. A *unit* is one
+`gen.py` writes the same program in Haxe, Go, Rust, Java, C#, Dart, Kotlin, Swift, TypeScript, Blood, Zig and Nim. A *unit* is one
 source file with:
 
 - an interface and two classes implementing it, used through a list of the interface type;
@@ -51,6 +51,10 @@ must print the checksum `gen.py` computes, so each run checks that the languages
 language uses its own idioms for these features (records in Java, primary constructors in C#, `object` in Kotlin),
 which makes the per-unit line counts differ: about 80 lines a unit, Kotlin about 60. The tables give each
 language's own line count.
+
+Zig has neither interfaces nor closures: its shapes are a tagged union that dispatches with `inline else`, and `map` takes a
+function and the value it captures. Its `build.zig`, like Cargo's manifest, is not counted. Nim dispatches the shapes with
+`method`s and matches on an object variant.
 
 ## What is measured
 
@@ -75,6 +79,8 @@ language's own line count.
 | tsrs-fast, tsrs-fast-check | the same with `--fast true` |
 | blood | [Blood](https://github.com/jkindrix/blood)'s self-hosted compiler: `blood build --no-parallel --build-dir build src/main.blood -o out/app`, unoptimized; up to 100 units |
 | blood-check | `blood check src/main.blood`: the front end only; up to 100 units |
+| zig, zig-check | `zig build-exe src/main.zig` (Debug, the self-hosted x86_64 backend), with and without `-fno-emit-bin`; from a global cache holding only `compiler_rt`, as Go's holds the standard packages |
+| nim, nim-check | `nim c --mm:orc` (debug), which compiles the generated C with `gcc` on all cores; `nim check`: the front end only |
 
 ### tsrs and Blood
 
@@ -209,6 +215,8 @@ sources.
 | tsc, tsc6 | incremental | `tsc -p . --incremental`: TypeScript 7 (native) and 6 (JavaScript), each a new process reading `tsconfig.tsbuildinfo` | JavaScript emitted for the changed files; every file is still read and hashed |
 | tsrs, tsrs-fast | incremental | `tsrs -p . --fast false --incremental` and `--fast true`: a new process reading `tsconfig.tsbuildinfo`, as `tsc` does | JavaScript emitted for the changed files |
 | blood | incremental | `blood build --no-parallel` with its cache (`BLOOD_CACHE`) kept with the project | the linked debug executable. The cache holds the whole program's LLVM IR, so a no-op runs `llc` and `clang` again and any edit compiles everything. `--split-modules`, which caches each module, writes IR `llc` rejects for this program (`use of undefined value '@blood_closure_…'`) |
+| zig | resident | the compiler kept running with incremental compilation (`zig build-exe -fincremental --listen=-`, what `zig build --watch -fincremental` runs), sent an `update` for each build over `std.zig.Client`'s protocol | the debug executable, patched in the compiler's cache. A `zig build-exe` without it would compile the whole program on every edit |
+| nim | incremental | `nim c` again, a new process, with `nimcache` kept | the linked debug executable; the front end runs over the whole program, and `gcc` compiles the C files that changed |
 
 Not measured, so the comparison stays like for like:
 
