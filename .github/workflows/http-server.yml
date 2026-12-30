@@ -1,0 +1,114 @@
+name: HTTP server
+
+# benchmarks/http-server: haxeon-http against NativeKit's C API and other runtimes' own servers, on a hosted runner. On
+# demand only: a shared runner's numbers are for trends and for the website, not for gating.
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Rounds of every target and workload
+        default: '3'
+      seconds:
+        description: Measured seconds of each load workload
+        default: '1.5'
+      warmup:
+        description: Seconds of load before it (the JIT-compiled servers need a few on one core)
+        default: '4'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: http-server-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+# The builds here test the compile server, which a build in a CI job otherwise does without (CompilerClient.serverMode).
+env:
+  HAXEON_COMPILER_SERVER: "1"
+  CCACHE_DISABLE: "1"
+
+jobs:
+  http-server:
+    name: HTTP server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ROUNDS: ${{ inputs.rounds || '3' }}
+      SECONDS_MEASURED: ${{ inputs.seconds || '1.5' }}
+      WARMUP: ${{ inputs.warmup || '4' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-host
+        with:
+          haxe: true
+
+      # The same Java and Node as compile-speed.yml.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: site/.nvmrc
+
+      # NativeKit's shared library, for the C server and the JIT, is built by run.py from the same checkout.
+      - name: Native build
+        run: scripts/build-native.sh
+
+      - name: Haxeon ahead of time
+        run: scripts/haxeon dev aot
+
+      - name: Pinned commits
+        id: pins
+        run: benchmarks/compile-speed/install-toolchains.sh --pins >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: .tools/zig
+          key: zig-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.zig }}
+      - uses: actions/cache@v5
+        with:
+          path: .tools/nim
+          key: nim-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.nim }}
+
+      # Rust comes with the runner image; printing its version fails the step if it ever stops doing so.
+      - name: Toolchains
+        run: |
+          benchmarks/compile-speed/install-toolchains.sh go dotnet dart zig nim
+          rustc --version
+
+      - name: Measure every server on one CPU, the driver on another
+        run: |
+          set -o pipefail
+          lscpu -e
+          python3 -u benchmarks/http-server/run.py --rounds "$ROUNDS" --seconds "$SECONDS_MEASURED" --warmup "$WARMUP" \
+            --json out/http-server.json | tee "$RUNNER_TEMP/http-server.md"
+
+      # A target the runner lacks is skipped by run.py rather than failing, so require them all here.
+      - name: Require every target
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          skipped = json.load(open("out/http-server.json"))["skipped"]
+          if skipped:
+              sys.exit(f"skipped: {skipped}")
+          PY
+
+      - name: Summary
+        if: always()
+        run: cat "$RUNNER_TEMP/http-server.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: http-server
+          path: out/http-server.json
+          if-no-files-found: ignore

@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """HTTP/1.1 server benchmark: haxeon-http against NativeKit's C API and other runtimes' own servers, one core each.
 
-    python3 benchmarks/http-server/run.py                                   # every target it can build, about 5 minutes
+    python3 benchmarks/http-server/run.py                                   # every target it can build, about 10 minutes
     python3 benchmarks/http-server/run.py --targets nativekit-c,haxeon-aot --workloads plaintext,json
     python3 benchmarks/http-server/run.py --compare before='/tmp/before/http-server-bench'
     python3 benchmarks/http-server/run.py --workloads plaintext,json --server-cpus 12-15 --workers 4 \\
         --driver-cpus 0-11 --driver-threads 8 --connections 1024             # four cores for each server
 
 README.md describes the workloads and what each number means. A target whose tools are missing is skipped with the reason.
+--json writes the run for to-site.py.
 """
 
 import argparse
 import contextlib
+import datetime
 import json
 import os
 import platform
@@ -30,7 +32,8 @@ ROOT = HERE.parents[1]
 BUILD = HERE / "build"
 SERVERS = HERE / "servers"
 DRIVER = BUILD / "driver"
-TARGETS = ["nativekit-c", "haxeon-aot", "haxeon-aot-async", "haxeon-jit", "node", "rust", "dotnet", "dart-aot", "dart-jit", "python"]
+TARGETS = ["nativekit-c", "haxeon-aot", "haxeon-aot-async", "haxeon-jit", "rust", "go", "zig", "nim", "java", "dotnet", "node",
+           "dart-aot", "dart-jit", "python"]
 WORKLOADS = ["plaintext", "json", "upload", "file", "sse_mixed"]
 MIB = 1 << 20
 
@@ -74,7 +77,6 @@ def build_haxeon(target):
         shutil.copytree(project / "build/linux/bin", output, symlinks=True)
         return [str(output / "http-server-bench")], None
     output.mkdir(parents=True)
-    # Its native libraries: the AOT build's, whose directory the program's own names.
     shutil.copy(project / "build/host/main.hl", output)
     libraries = ":".join([str(ROOT / "out/sdk/bin"), str(ROOT / "out"), str(nativekit_library())])
     return [str(ROOT / "out/sdk/bin/hl"), str(output / "main.hl")], dict(os.environ, LD_LIBRARY_PATH=libraries)
@@ -82,15 +84,22 @@ def build_haxeon(target):
 
 def build_haxeon_async(_):
     """The AOT server again, answering from `onRequestAsync`."""
-    return [str(nativekit_library() / "http-server-bench")], dict(os.environ, HTTP_BENCH_ASYNC="1")
+    command, _env = build_haxeon("haxeon-aot")
+    return command, dict(os.environ, HTTP_BENCH_ASYNC="1")
 
 
 def nativekit_library():
-    """The directory of the libnativekit.so the Haxeon server uses, so the C server runs the very same native code."""
-    directory = BUILD / "haxeon-aot"
-    if not (directory / "libnativekit.so").exists():
-        build_haxeon("haxeon-aot")
-    return directory
+    """The directory of a shared libnativekit.so for the C server and the JIT. The AOT server links NativeKit into its
+    executable; this is the same headless variant from the same sources, built as CMake's Release like that one."""
+    tree = BUILD / "nativekit"
+    library = tree / "lib"
+    cmake = tool("cmake/bin/cmake", "cmake")
+    env = dict(os.environ, CCACHE_DISABLE="1")
+    if not (tree / "CMakeCache.txt").is_file():
+        sh([cmake, "-S", ROOT / "packages/nativekit/headless", "-B", tree, "-DCMAKE_BUILD_TYPE=Release",
+            f"-DHAXEON_NATIVE_OUTPUT_DIR={library}"], env=env)
+    sh([cmake, "--build", tree, "--parallel", "--target", "haxeon_nativekit_headless"], env=env)
+    return library
 
 
 def build_nativekit_c(_):
@@ -129,19 +138,85 @@ def build_dart(target):
     return [str(output)] if kind == "exe" else [dart, str(output)], tool_env()
 
 
+def build_go(_):
+    go = tool("go/bin/go", "go")
+    sh([go, "build", "-o", BUILD / "go-server", "."], SERVERS / "go", dict(os.environ, GOTOOLCHAIN="local"))
+    return [str(BUILD / "go-server")], None
+
+
+def build_zig(_):
+    zig = tool("zig/zig", "zig")
+    sh([zig, "build-exe", "-OReleaseFast", SERVERS / "zig/main.zig", f"-femit-bin={BUILD / 'zig-server'}",
+        "--cache-dir", BUILD / "zig-cache"])
+    return [str(BUILD / "zig-server")], None
+
+
+def build_nim(_):
+    nim = tool("nim/bin/nim", "nim")
+    sh([nim, "c", "-d:release", "--mm:orc", "--hints:off", f"--nimcache:{BUILD / 'nim-cache'}",
+        f"--out:{BUILD / 'nim-server'}", SERVERS / "nim/server.nim"])
+    return [str(BUILD / "nim-server")], None
+
+
+def build_java(_):
+    javac, java = tool("jdk/bin/javac", "javac"), tool("jdk/bin/java", "java")
+    shutil.rmtree(BUILD / "java", ignore_errors=True)
+    # Virtual threads need 21.
+    found = re.search(r"\d+", output([javac, "-version"]))
+    if not found or int(found[0]) < 21:
+        raise Skip("Java 21 or later is not installed")
+    sh([javac, "--release", "21", "-d", BUILD / "java", SERVERS / "java/Main.java"])
+    return [java, "-cp", str(BUILD / "java"), "Main"], None
+
+
 def build_python(_):
     return [sys.executable, str(SERVERS / "python/server.py")], None
 
 
-BUILDERS = {"nativekit-c": build_nativekit_c, "haxeon-aot": build_haxeon, "haxeon-aot-async": build_haxeon_async, "haxeon-jit": build_haxeon,
-            "node": build_node, "rust": build_rust, "dotnet": build_dotnet, "dart-aot": build_dart,
-            "dart-jit": build_dart, "python": build_python}
+BUILDERS = {"nativekit-c": build_nativekit_c, "haxeon-aot": build_haxeon, "haxeon-aot-async": build_haxeon_async,
+            "haxeon-jit": build_haxeon, "rust": build_rust, "go": build_go, "zig": build_zig, "nim": build_nim,
+            "java": build_java, "dotnet": build_dotnet, "node": build_node, "dart-aot": build_dart, "dart-jit": build_dart,
+            "python": build_python}
+
+
+def output(command):
+    """The first line a tool answers, on either stream."""
+    text = subprocess.run([str(part) for part in command], text=True, timeout=60, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, env=tool_env()).stdout.strip()
+    return text.splitlines()[0] if text else "unknown"
+
+
+def version(name):
+    """What `name` was built with."""
+    if name == "nativekit-c":
+        compiler = output([os.environ.get("CXX", "c++"), "--version"])
+        return f"NativeKit {output(['git', '-C', ROOT / 'vendor/nativekit', 'rev-parse', '--short', 'HEAD'])}, {compiler}"
+    if name.startswith("haxeon"):
+        mode = "HashLink JIT" if name == "haxeon-jit" else "AOT"
+        return f"haxeon {output(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD'])} ({mode})"
+    if name == "rust":
+        return output([tool("rust/bin/rustc", "rustc"), "--version"])
+    if name == "go":
+        return output([tool("go/bin/go", "go"), "version"])
+    if name == "zig":
+        return f"Zig {output([tool('zig/zig', 'zig'), 'version'])}"
+    if name == "nim":
+        return output([tool("nim/bin/nim", "nim"), "--version"])
+    if name == "java":
+        return output([tool("jdk/bin/java", "java"), "--version"])
+    if name == "dotnet":
+        return f".NET {output([tool('dotnet/dotnet', 'dotnet'), '--version'])}"
+    if name == "node":
+        return f"Node {output([tool('node/bin/node', 'node'), '--version'])}"
+    if name.startswith("dart"):
+        return output([tool("dart-sdk/bin/dart", "dart"), "--version"])
+    return f"Python {platform.python_version()}"
 
 
 # --- Running ---
 
 # The servers that use several cores by themselves, told how many by HTTP_BENCH_WORKERS (Kestrel by the CPUs it may use).
-OWN_WORKERS = ["node", "rust", "dotnet"]
+OWN_WORKERS = ["node", "rust", "go", "zig", "java", "dotnet"]
 
 def fast_cores():
     """One CPU of each physical core, the fastest cores first and CPU 0's last: it takes most of the machine's interrupts."""
@@ -196,6 +271,8 @@ def running(name, command, env, options, file):
         env = dict(env or os.environ, HTTP_BENCH_WORKERS=str(options.workers))
         if name == "dotnet" and options.workers > 1:
             env["DOTNET_gcServer"] = "1"  # A heap for each core, ASP.NET Core's default.
+        if name == "go":
+            env["GOMAXPROCS"] = str(options.workers)
         with RunningServer(command, env, options.server_cpus, file) as server:
             yield server.port, server.pids
         return
@@ -311,8 +388,11 @@ def report(options, samples):
 
 def machine(options):
     cpu = re.search(r"model name\s*: (.*)", Path("/proc/cpuinfo").read_text())
-    return {"cpu": cpu[1] if cpu else platform.machine(), "kernel": platform.release(), "server_cpus": options.server_cpus,
-            "driver_cpus": options.driver_cpus, "workers": options.workers, "driver_threads": options.driver_threads, "load_average": os.getloadavg()}
+    memory = re.search(r"MemTotal:\s*(\d+)", Path("/proc/meminfo").read_text())
+    return {"cpu": cpu[1] if cpu else platform.machine(), "cores": os.cpu_count(),
+            "mem_gib": round(int(memory[1]) / MIB, 1) if memory else None, "kernel": platform.release(),
+            "server_cpus": options.server_cpus, "driver_cpus": options.driver_cpus, "workers": options.workers,
+            "driver_threads": options.driver_threads}
 
 
 def names(allowed):
@@ -358,26 +438,35 @@ def main():
     file = BUILD / "payload.bin"
     if not file.is_file() or file.stat().st_size != options.file_mib * MIB:
         file.write_bytes(os.urandom(options.file_mib * MIB))
-    commands = {}
-    # The AOT build first: the C server and the JIT use its native library.
-    for name in sorted(options.targets, key=lambda name: name != "haxeon-aot"):
+    commands, versions, skipped, failed = {}, {}, {}, {}
+    for name in options.targets:
         try:
             commands[name] = BUILDERS[name](name)
+            versions[name] = version(name)
         except Skip as reason:
+            skipped[name] = str(reason)
             print(f"skipping {name}: {reason}", file=sys.stderr)
-    commands = {name: commands[name] for name in options.targets if name in commands}
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            failed[name] = str(error)
+            print(f"{name} did not build: {error}", file=sys.stderr)
     for extra in options.compare:
         name, _, command = extra.partition("=")
         commands[name] = (shlex.split(command), dict(os.environ))
 
     about = machine(options)
+    date, load_start = datetime.date.today().isoformat(), os.getloadavg()[0]
     samples = measure(options, commands, file)
+    load_end = os.getloadavg()[0]
     print(report(options, samples))
     print(f"{about['cpu']}, Linux {about['kernel']}; server on CPU {about['server_cpus']} with "
-          f"{options.workers} worker(s), driver on CPU {about['driver_cpus']} with {options.driver_threads} thread(s); medians of {options.rounds} rounds; load average {about['load_average'][0]:.1f} at the start")
+          f"{options.workers} worker(s), driver on CPU {about['driver_cpus']} with {options.driver_threads} thread(s); medians of {options.rounds} rounds; load average {load_start:.1f} at the start")
     if options.json:
-        options.json.write_text(json.dumps({"machine": about, "workloads": samples}, indent=1) + "\n")
-    return 1 if any("failures" in entry for targets in samples.values() for entry in targets.values()) else 0
+        settings = {key: getattr(options, key) for key in ("rounds", "seconds", "warmup", "connections", "upload_mib", "file_mib")}
+        run = {"date": date, "machine": about, "load_start": load_start, "load_end": load_end, "settings": settings,
+               "versions": versions, "targets": list(commands), "skipped": skipped, "failed": failed, "workloads": samples}
+        options.json.parent.mkdir(parents=True, exist_ok=True)
+        options.json.write_text(json.dumps(run, indent=1) + "\n")
+    return 1 if failed or any("failures" in entry for targets in samples.values() for entry in targets.values()) else 0
 
 
 if __name__ == "__main__":

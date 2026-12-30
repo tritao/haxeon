@@ -5,29 +5,41 @@ of other runtimes. NativeKit's server is libuv and llhttp behind an event queue
 ([its ADR 0020](../../vendor/nativekit/docs/decisions/0020-native-io-loop-and-http-server.md)).
 
 ```sh
-python3 benchmarks/http-server/run.py                                         # everything, about 5 minutes
+python3 benchmarks/http-server/run.py                                         # everything, about 10 minutes
 python3 benchmarks/http-server/run.py --targets nativekit-c,haxeon-aot --workloads plaintext,json --rounds 5
 python3 benchmarks/http-server/run.py --compare before=/tmp/kept/http-server-bench    # beside a server built earlier
 python3 benchmarks/http-server/run.py --targets nativekit-c,haxeon-aot,rust --workloads plaintext,json \
     --server-cpus 12-15 --workers 4 --driver-cpus 0-11 --driver-threads 12 --connections 1024      # four cores for a server
 ```
 
-It needs Linux, `taskset`, a C++20 compiler and, for Haxeon's targets, `scripts/build-native.sh` done. A target whose tools are
-missing is skipped with the reason. Everything it builds goes to `build/`. The Rust server downloads hyper, at the versions
-`Cargo.lock` pins, the first time.
+It needs Linux, `taskset`, a C++20 compiler, CMake and, for Haxeon's targets, `scripts/build-native.sh` done. A target whose
+tools are missing is skipped with the reason. Tools are taken from `.tools/`, or else from `PATH`; Go, Zig and Nim install with
+`benchmarks/compile-speed/install-toolchains.sh go zig nim`, and Java must be 21 or later. Everything it builds goes to `build/`.
+The Rust server downloads hyper, at the versions `Cargo.lock` pins, the first time.
+
+The website's figures come from `--json` and `to-site.py`, and `.github/workflows/http-server.yml` makes such a run on a
+hosted runner:
+
+```sh
+python3 benchmarks/http-server/run.py --rounds 3 --seconds 1 --warmup 4 --json out/http-server.json
+python3 benchmarks/http-server/to-site.py --label "the machine it ran on"
+```
 
 ## Method
 
 - **One core each.** `taskset` pins the server, all its threads included, to one fast core, and the driver to another.
   NativeKit's server has two threads, the I/O loop and the program's; here they share that core.
 - **`--workers N`** gives a server N cores: N processes on one port for NativeKit's servers (`HttpServerOptions.reusePort`,
-  `NK_HTTP_SERVER_REUSE_PORT`), `node:cluster` for Node, and a runtime of N threads for hyper; Kestrel uses the CPUs it is given,
-  with the server collector. `--server-cpus` names the CPUs. CPU time and RSS are the sum of all processes.
+  `NK_HTTP_SERVER_REUSE_PORT`) and for Nim's, `node:cluster` for Node, a runtime of N threads for hyper, `GOMAXPROCS=N` for Go
+  and N carrier threads for Java; Zig's threads and Kestrel use the CPUs they are given, Kestrel with the server collector. `--server-cpus` names the CPUs. CPU time and RSS are the sum of all processes.
 - **`driver.cpp`** is an epoll thread, or `--driver-threads N` of them that share the connections evenly and start together. The
   tables' `busiest driver thread` tells whether the driver was the limit: it is not while that is well below 1. Each connection has one request in flight. It compares every answer's status and body
   with what it expects and fails the round on the first wrong one; a file's bytes are compared once, outside the timing.
 - **Fresh server for each workload and round.** Rounds are the outer loop, so a change in the machine's load falls on every
   target alike. Tables show medians, and `min-max` of the rates.
+- **Warm-up matters for a JIT.** A fresh server on one core is still compiling after a second: Java answered 26,000 `plaintext`
+  requests a second after 0.3 s of warm-up and 92,000 after 6 s. The default 0.7 s is enough for the ahead-of-time servers;
+  use `--warmup 4` or more to compare the others.
 - **Load** runs for a warm-up, then the measured time. **CPU µs/req** is the server's user and system time in `/proc` over
   the measured time. **RSS** is read with the connections open; peaks are `VmHWM`, reset before the transfer. MiB/s is one
   connection's.
@@ -43,17 +55,31 @@ missing is skipped with the reason. Everything it builds goes to `build/`. The R
 
 | Target | Server |
 |---|---|
-| `nativekit-c` | C++ on `nk_http_server` |
+| `nativekit-c` | C++ on `nk_http_server`, over a shared `libnativekit.so` that `run.py` builds as CMake's Release |
 | `haxeon-aot` | `HttpServer`, `haxeon build --build-mode=release` |
 | `haxeon-aot-async` | the same server, its handler an `async` one given to `onRequestAsync` |
 | `haxeon-jit` | the same program's release bytecode on the HashLink JIT |
 | `node` | Node 22 `node:http`: libuv and llhttp too; `node:cluster` with several workers |
 | `rust` | hyper 1 on tokio's current-thread runtime, or its multi-thread one with several workers |
+| `go` | `net/http`, a goroutine for each connection; `http.ServeContent` for the file |
+| `zig` | `std.http.Server` over `std.Io.Threaded`, a thread for each connection, `-OReleaseFast` |
+| `nim` | `std/asynchttpserver`, `-d:release --mm:orc`. It has no streaming request body: an upload is held whole in memory |
+| `java` | the JDK's `com.sun.net.httpserver` with a virtual thread for each request |
 | `dotnet` | Kestrel, ASP.NET Core 9 minimal API |
 | `dart-aot`, `dart-jit` | `dart:io` `HttpServer`, Dart 3.13 |
 | `python` | Python 3.12 `http.server`, a thread for each connection |
 
+NativeKit is linked statically into the `haxeon-aot` executable; `nativekit-c` and `haxeon-jit` use the shared build of the
+same sources. Two settings differ from a server's defaults, where the default would fail the driver or measure something
+else: Java keeps more than its 200 idle connections and sets `TCP_NODELAY`, and Zig sets `TCP_NODELAY` and gives its threads
+no 256 KiB signal stack. Nim's limit on a body is raised from 8 MiB.
+
+
 ## Results
+
+The current figures, for every target, are on the website's [benchmarks page](../../site/src/pages/benchmarks.astro), from
+`site/src/data/http-server.json`. The tables below are the history of the changes they measured; they predate the Go, Zig, Nim
+and Java servers.
 
 2026-12-28, Intel Core i5-13600K (server on CPU 2, driver on CPU 4, both performance cores), Linux 6.8. `plaintext`, `json` and
 `sse_mixed` are medians of 8 rounds of `--seconds 1 --warmup 0.5`, with NativeKit's faster server
