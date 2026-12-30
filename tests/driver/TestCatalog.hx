@@ -164,6 +164,7 @@ class TestCatalog {
 		"DeclarationChangesMain",
 		"IrStoreRestartMain",
 		"BackendUnitCacheRestartMain",
+		"WasmGcReleaseUnitCacheMain",
 		"WasmDispatcherRestartMain",
 		"HlcLeafOptMain",
 		"CBootConstantsMain",

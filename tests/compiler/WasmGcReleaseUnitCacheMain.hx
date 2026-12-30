@@ -1,0 +1,139 @@
+import compiler.CompileOptions;
+import compiler.Compiler;
+import compiler.backend.BackendTargets;
+import compiler.query.QueryStore.StoredQueries;
+import haxe.io.Bytes;
+
+using compiler.compilation.BackendArtifact.BackendArtifacts;
+
+/**
+ * A release Wasm GC build takes unchanged functions from the unit cache while `WasmGcHeaderElision` still drops the headers
+ * nobody reads. An edit that makes a class need its class id, or every class its identity hash, changes the layout of
+ * objects that unchanged functions use, and the module is still the one a fresh build makes.
+ */
+class WasmGcReleaseUnitCacheMain {
+	static inline final IDENTITY = "wasm-gc-release-unit-cache";
+
+	static final SOURCES:Map<String, String> = [
+		"Point.hx"
+			=> "class Point { public var x:Float; public var y:Float; public var z:Float; public var next:Null<Point>; "
+			+ "public function new(x:Float, y:Float, z:Float, next:Null<Point>) { this.x = x; this.y = y; this.z = z; "
+			+ "this.next = next; } }",
+		"Geometry.hx" => "class Geometry { "
+			+ "public static function make(n:Int):Point { var head = new Point(0, 0, 0, null); "
+			+ "for (i in 1...n) head = new Point(i, i * 2, i * 3, head); return head; } "
+			+ "public static function sum(head:Point):Float { var total = 0.0; var p:Null<Point> = head; "
+			+ "while (p != null) { total += p.x + p.y + p.z; p = p.next; } return total; } }",
+		"Other.hx" => "class Other { public function new() {} }",
+		"Probe.hx" => "class Probe { public static function probe(head:Point):Int { "
+			+ "var kept:Array<Point> = []; return kept.length; } }",
+		"Main.hx" => "function main():Int { var head = Geometry.make(5); "
+			+ "return Math.trunc(Geometry.sum(head)) + Probe.probe(head); }"
+	];
+
+	static final BODY_EDIT = "class Probe { public static function probe(head:Point):Int { "
+		+ "var kept:Array<Point> = []; return kept.length + 1; } }";
+
+	/** Element storage takes a `Point` as a general reference, so its class id stays; no type is new to the module. */
+	static final STORED = "class Probe { public static function probe(head:Point):Int { "
+		+ "var kept:Array<Point> = [head]; return kept.length; } }";
+
+	static final TYPE_TEST = "class Probe { public static function probe(head:Point):Int { "
+		+ "var value:Dynamic = head; return value is Point ? 1 : 0; } }";
+
+	static final IDENTITY_KEY = "class Probe { public static function probe(head:Point):Int { "
+		+ "var seen = new Map<Point, Int>(); seen.set(head, 1); return seen.get(head) ?? 0; } }";
+
+	/** How `Point`'s struct type starts: nothing, the class id, or the class id and identity hash before its fields. */
+	static final HEADERLESS = 0;
+
+	static final CLASS_ID = 1;
+	static final FULL_HEADER = 2;
+
+	static function main():Void {
+		var cold = makeCompiler();
+		var coldResult = build(cold, SOURCES);
+		expectHeader(coldResult.bytes, HEADERLESS, "base");
+		var store = cold.state.queries.save(IDENTITY, true).bytes();
+
+		var edited = check(store, "body edit", BODY_EDIT, HEADERLESS, true);
+		// `make` and `sum` are unchanged and reused, and lose the class id they were not the reason to keep.
+		var stored = check(edited, "array store", STORED, CLASS_ID, true);
+		check(stored, "array store dropped", BODY_EDIT, HEADERLESS, true);
+		// A first type test or identity key adds types and ids to the module, which every unit is fingerprinted with.
+		var tested = check(stored, "type test", TYPE_TEST, CLASS_ID, false);
+		var hashed = check(tested, "identity key", IDENTITY_KEY, FULL_HEADER, false);
+		check(hashed, "headers dropped again", BODY_EDIT, HEADERLESS, false);
+		Sys.println("WasmGcReleaseUnitCacheMain: OK");
+	}
+
+	/** Builds `SOURCES` with `probe` from `store` and afresh, and returns the store after the warm build. */
+	static function check(store:Bytes, label:String, probe:String, header:Int, reuses:Bool):Bytes {
+		var sources = SOURCES.copy();
+		sources.set("Probe.hx", probe);
+		var fresh = build(makeCompiler(), sources);
+		var warm = makeCompiler([store]);
+		expect(warm.storeLoaded, '$label: the store failed to load');
+		var result = build(warm, sources);
+		expect(!reuses || result.reused > 0, '$label: the warm build reused no units');
+		expect(result.bytes.compare(fresh.bytes) == 0,
+			'$label: warm output differs from a fresh build (${result.bytes.length} and ${fresh.bytes.length} bytes)');
+		expectHeader(result.bytes, header, label);
+		var checked = makeCompiler([store]);
+		checked.options = new CompileOptions({checkReuse: true});
+		expect(build(checked, sources).bytes.compare(fresh.bytes) == 0, '$label: --check-reuse output differs');
+		Sys.println('$label: reused ${result.reused} units');
+		return warm.state.queries.save(IDENTITY, true).bytes();
+	}
+
+	static function build(compiler:Compiler, sources:Map<String, String>):{bytes:Bytes, reused:Int} {
+		var keys = [for (key in sources.keys()) key];
+		keys.sort(Reflect.compare);
+		for (key in keys)
+			compiler.update(key, sources.get(key) ?? "");
+		var result = compiler.compile("Main");
+		return {bytes: result.artifact.wasm().bytes, reused: result.metrics.linkedFunctions};
+	}
+
+	static function makeCompiler(?segments:Array<Bytes>):Compiler {
+		var stored = segments == null ? null : new StoredQueries(IDENTITY, segments);
+		var result = new Compiler("stdlib", null, null, stored);
+		result.livePatching = false;
+		result.developmentMetadata = false;
+		result.configure(IDENTITY, IDENTITY, BackendTargets.defines("wasm-gc"));
+		return result;
+	}
+
+	/** Finds `Point`'s struct type, its three mutable f64 fields and `next`, by the header fields (mutable i32) before them. */
+	static function expectHeader(module:Bytes, header:Int, label:String):Void {
+		var found:Array<Int> = [];
+		for (fields in 0...3) {
+			var pattern = [0x5f, 4 + fields];
+			for (_ in 0...fields) {
+				pattern.push(0x7f);
+				pattern.push(1);
+			}
+			for (_ in 0...3) {
+				pattern.push(0x7c);
+				pattern.push(1);
+			}
+			for (start in 0...module.length - pattern.length + 1) {
+				var matches = true;
+				for (index in 0...pattern.length)
+					if (module.get(start + index) != pattern[index]) {
+						matches = false;
+						break;
+					}
+				if (matches)
+					found.push(fields);
+			}
+		}
+		expect(found.length == 1 && found[0] == header,
+			'$label: expected $header header fields on Point, found ${found.join(", ")}');
+	}
+
+	static function expect(condition:Bool, message:String):Void {
+		if (!condition)
+			throw "WasmGcReleaseUnitCacheMain: " + message;
+	}
+}

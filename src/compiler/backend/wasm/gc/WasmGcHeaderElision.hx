@@ -30,8 +30,9 @@ private typedef ElisionFrame = {
  * **Identity hash.** When no instruction reads or writes the hash field of any object (the program never asks
  * `runtime.IdentityHash`), no class struct needs it.
  *
- * Both rewrite field indices across the module, so this runs only where the whole module is here to read: not with bodies
- * reused from the unit cache, nor in development builds, whose patches must agree on layouts with the module they patch.
+ * Both rewrite field indices across the module, so this runs only where the whole module is here to read, as
+ * instructions: after the unit cache has stored the lowered bodies and read back those it reused, which therefore never
+ * depend on what is elided. Not in development builds, whose patches must agree on layouts with the module they patch.
  */
 class WasmGcHeaderElision {
 	final module:WasmModule;

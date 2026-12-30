@@ -340,9 +340,7 @@ class WasmGcModuleBuilder {
 				lowerEqualityThunk))
 				enumDynamicEqualDefined.set(enumEqualBody.name, true);
 
-		// A release module is lowered whole, without cached bodies, so `WasmGcHeaderElision` can rewrite every function.
-		var release = options.developmentMetadata == false;
-		var unitCache = unitStore == null || release ? null : new WasmUnitCache(unitStore,
+		var unitCache = unitStore == null ? null : new WasmUnitCache(unitStore,
 			WasmUnitCache.GC_FORMAT, options, program, module, gcContext.functions,
 			gcContext.globals, [], gcContext.methods, tableSlots, staticData.addresses, closureTypes, [
 				exceptionTag == null ? -1 : exceptionTag,
@@ -391,11 +389,23 @@ class WasmGcModuleBuilder {
 		module.start = startInit == null ? init : addGcStartFunction(module, startInit, init);
 		WasmModulePipeline.addStandardExports(module, functions, preferredEntry, exportedFunctions, exportAdapters,
 			" GC");
-		// The whole module is lowered here and nothing patches it: class structs may drop what nobody reads.
-		if (release)
+		// Nothing patches a release module, so its class structs may drop what nobody reads. That depends on the whole
+		// program, so the unit cache first stores the bodies as lowered, and reads back those it holds: a cached body then
+		// depends neither on what is elided nor on the passes after it.
+		var release = options.developmentMetadata == false;
+		if (release) {
+			if (unitCache != null)
+				unitCache.finalize(module);
 			WasmGcHeaderElision.run(module, program, plan);
-		return WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction, unitCache,
-			plan.runtimeTypeIds, "wasm-gc", options.wasmGcAllocationCount == true ? instrumentGcAllocations : null);
+		}
+		var compiled = WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction,
+			release ? null : unitCache, plan.runtimeTypeIds, "wasm-gc",
+			options.wasmGcAllocationCount == true ? instrumentGcAllocations : null);
+		return {
+			artifact: compiled.artifact,
+			runtimeTypeIds: compiled.runtimeTypeIds,
+			reusedFunctions: unitCache == null ? 0 : unitCache.reusedFunctions
+		};
 	}
 
 	static function instrumentGcAllocations(module:WasmModule):Void {
