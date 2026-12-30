@@ -433,6 +433,7 @@ class Server:
     configuration = None  # sent in workspace/didChangeConfiguration once initialized, for a server that waits for it
     saves = ()  # the scenarios whose edits are saved, for a server that looks at the files on the disk
     unsupported = {}  # scenarios the server cannot answer although no capability says so, each with why
+    torture_only = False  # omitted from default `--mode bench` runs (still selectable via --only and `--mode torture`)
     notes = ""
 
     def setup(self, work, state):
@@ -737,6 +738,7 @@ class NimLangServer(Server):
 
 class CMakeJosetr(Server):
     name, source, language_id = "cmake-josetr", "cmake", "cmake"
+    torture_only = True
     DLL = TOOLS / "cmake-josetr" / "extension" / "LSP" / "CMake.LSP.dll"
     PKG = TOOLS / "cmake-josetr" / "extension" / "package.json"
     unsupported = dict(signature_diag="emits syntax/structure diagnostics only, not undefined-command errors")
@@ -1134,12 +1136,15 @@ class Session:
             k = self.next_k()
             self.edit(self.unit, self.program.text(k))
             self.settle()
-            text = self.program.text(k, line="b.")
+            is_cmake = self.program.source == "cmake"
+            line = "Holder" if is_cmake else "b."
+            context = dict(triggerKind=1) if is_cmake else dict(triggerKind=2, triggerCharacter=".")
+            text = self.program.text(k, line=line)
             start = self.edit(self.unit, text)
             caret = text.index("\n", self.program.anchor.end())
             result, at = self.client.request("textDocument/completion", dict(
-                textDocument=self.document(self.unit), position=position(text, self.shifted(text, "b.\n")),
-                context=dict(triggerKind=2, triggerCharacter=".")), self.a.timeout)
+                textDocument=self.document(self.unit), position=position(text, self.shifted(text, line + "\n")),
+                context=context), self.a.timeout)
             items = result.get("items", []) if isinstance(result, dict) else result or []
             names = {re.match(r"\W*(\w*)", i.get("filterText") or i["label"])[1] for i in items} | {
                 re.match(r"\W*(\w*)", i["label"])[1] for i in items}
@@ -1160,16 +1165,20 @@ class Session:
         text = self.program.text(self.next_k())
         self.edit(self.unit, text)
         self.settle()
+        match = re.search(pattern, text)
+        if not match:
+            raise Failure(f"{method} target pattern {pattern!r} not found in {self.unit}")
         start = time.perf_counter()
         result, at = self.client.request(method, dict(textDocument=self.document(self.unit),
-                                                      position=position(text, re.search(pattern, text).start())), self.a.timeout)
+                                                      position=position(text, match.start())), self.a.timeout)
         return result, at - start
 
     def definition(self):
         want = os.path.realpath(self.work / self.program.callee)
+        pattern = r"helper_\d+(?=\(acc\b)" if self.program.source == "cmake" else r"[hH]elper\d*(?=\(acc\))"
 
         def once(measured):
-            result, seconds = self.at("textDocument/definition", r"[hH]elper\d*(?=\(acc\))")
+            result, seconds = self.at("textDocument/definition", pattern)
             places = [(path_of(p.get("targetUri") or p["uri"]), (p.get("targetSelectionRange") or p["range"])["start"]["line"])
                       for p in (result if isinstance(result, list) else [result] if result else [])]
             if (want, self.program.callee_line) not in places:
@@ -1178,8 +1187,10 @@ class Session:
         self.repeat(once)
 
     def hover(self):
+        pattern = r"HolderLocal_\d+(?=\(b\b)" if self.program.source == "cmake" else r"(?<=acc = \()b\."
+
         def once(measured):
-            result, seconds = self.at("textDocument/hover", r"(?<=acc = \()b\.")
+            result, seconds = self.at("textDocument/hover", pattern)
             contents = json.dumps((result or {}).get("contents") or "")
             if "Holder" not in contents:
                 raise Failure(f"hover over a Holder gave {contents[:120]}")
@@ -1375,7 +1386,7 @@ def main():
                 except Skip as e:
                     print(f"{server.name:16}({e})")
         return
-    servers = SERVERS
+    servers = [s for s in SERVERS if not s.torture_only]
     if a.only:
         names = [name for name in a.only.split(",") if name]
         unknown = set(names) - {s.name for s in SERVERS}

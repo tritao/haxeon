@@ -342,7 +342,7 @@ class Main {{
 		#elseif haxeon
 		println(acc);
 		#else
-		println(acc);
+		Sys.println(acc);
 		#end
 	}}
 }}
