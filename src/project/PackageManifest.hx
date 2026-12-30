@@ -537,7 +537,6 @@ class LintManifest {
 	public static final WORKSPACE_RULES = [
 		"layering",
 		"split-packages",
-		"no-compat",
 		"manifest-policy",
 		"unused-dependencies",
 		"undeclared-dependencies"

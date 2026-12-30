@@ -91,7 +91,7 @@ class LintExcludeFilesByRuleMain {
 		write(root, "kit/haxeon.toml", 'version = 1\n[package]\nname = "kit"\n');
 		for (entry => fragment in [
 			'shadowed-locals = ["A.hx"]' => '"shadowed-locals"',
-			'no-compat = ["A.hx"]' => '"no-compat"',
+			'split-packages = ["A.hx"]' => '"split-packages"',
 			'layering = ["A.hx"]' => '"layering"',
 			'shadowed-local = "A.hx"' => '"shadowed-local" must be an array of strings'
 		]) {

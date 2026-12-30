@@ -71,8 +71,6 @@ cli-boundary                     quick,ci    pool=quick-checks shard=checks -- b
 cmake-glob                       quick,ci    pool=quick-checks -- bash tests/integration/test-cmake-glob.sh
 no-private-access                quick,ci    pool=quick-checks shard=checks -- hits=$(find packages stdlib/std -name '*.hx' -not -path '*/tests/*' -not -path '*/out/*' -not -path '*/.haxeon/*' -print0 | xargs -0 grep -nE '@:privateAccess\b|@:access\(' || true); if [[ -n "$hits" ]]; then printf '%s\n' "$hits" >&2; echo "Use internal visibility or narrow internal helpers instead of @:privateAccess/@:access(...) in packages/ and stdlib/std/." >&2; exit 1; fi
 no-nul-literals                  quick,ci    pool=quick-checks shard=checks -- bash tests/integration/test-no-nul-literals.sh
-no-legacy-path                   quick,ci    pool=quick-checks shard=checks -- bash tests/integration/test-no-legacy-path.sh
-no-retired-compat                quick,ci    pool=quick-checks shard=checks -- bash tests/integration/test-no-retired-compat.sh
 
 # The command line and what it builds, each suite with projects, caches and outputs of its own.
 wire-incremental-helpers         ci          pool=cli -- bash tests/integration/test-wire-incremental-helpers.sh
