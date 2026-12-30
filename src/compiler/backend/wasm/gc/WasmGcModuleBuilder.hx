@@ -351,8 +351,21 @@ class WasmGcModuleBuilder {
 				scratchTop,
 				scratchAllocator,
 				scratchRestorer
-			].concat(plan.closureSignatureDigest()).concat(plan.enumIdsDigest()), gcContext.closureProbeQueryTargets);
+			].concat(plan.closureSignatureDigest()).concat(plan.enumIdsDigest()), gcContext.closureProbeQueryTargets,
+			gcContext.unitLiterals());
 		var deferredCompaction:Map<Int, Bool> = [];
+		if (unitCache != null) {
+			var bodies:Array<IrFunction> = [], indices:Array<Int> = [];
+			for (index in 0...program.functions.length) {
+				var fn = program.functions[index], body = lowered.bodies[index];
+				if (body == null || enumDynamicEqualDefined.exists(fn.name)
+					|| (valueDynamicEqualDefined && fn.name == WasmGcValueEquality.FUNCTION))
+					continue;
+				bodies.push(body);
+				indices.push(WasmModuleSupport.requiredFunctionIndex(functions, fn.name));
+			}
+			unitCache.prepareFingerprints(bodies, indices);
+		}
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index], loweredBody = lowered.bodies[index];
 			if (loweredBody == null)
@@ -365,12 +378,10 @@ class WasmGcModuleBuilder {
 			var body:IrFunction = loweredBody;
 			var functionIndex = WasmModuleSupport.requiredFunctionIndex(functions, fn.name);
 			try {
-				var beforeStrings = gcContext.stringLiteralTouches;
 				WasmModulePipeline.lowerFunctionWithCache(module, unitCache, deferredCompaction, body, functionIndex,
 					[], fnType -> WasmFunctionLower.lower(module, body, functionsById, fnType, (cast null:WasmLayout),
 					-1, 0, 0, globalsById, [], closureTypes, tableSlots, exceptionTag, [], program,
-					representation, staticData.addresses, false, false, null, null),
-					() -> gcContext.stringLiteralTouches == beforeStrings);
+					representation, staticData.addresses, false, false, null, null));
 			} catch (error:Exception) {
 				throw new InternalError('Wasm GC lowering failed in ${fn.name}: ${Std.string(error)}');
 			}

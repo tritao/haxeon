@@ -98,14 +98,7 @@ class WasmGcHeaderElision {
 							return;
 					default:
 				}
-		for (fn in module.functions) {
-			if (!headerless.keys().hasNext())
-				break;
-			var locals = fn.type.parameters.copy();
-			for (local in fn.locals)
-				locals.push(local.type);
-			check(fn.body, locals, fn.type.results);
-		}
+		checkFunctions();
 		for (global in module.globals)
 			check(global.init, [], [global.type]);
 		if (hashUsed && !headerless.keys().hasNext())
@@ -127,6 +120,55 @@ class WasmGcHeaderElision {
 					throw new InternalError('Wasm GC class type $type is not a struct');
 			}
 		}
+	}
+
+	static inline final PARALLEL_MIN_FUNCTIONS = 64;
+
+	/**
+	 * Types every function's body, on every worker thread: each drops candidates from its own copy of them, and a candidate
+	 * any of them dropped is dropped, which is what one pass over them all does.
+	 */
+	function checkFunctions():Void {
+		if (!headerless.keys().hasNext())
+			return;
+		var functions = module.functions,
+			threads = functions.length >= PARALLEL_MIN_FUNCTIONS
+				? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (threads <= 1) {
+			for (fn in functions)
+				checkFunction(fn);
+			return;
+		}
+		var workers:Array<WasmGcHeaderElision> = [];
+		for (_ in 0...threads) {
+			var worker = new WasmGcHeaderElision(module, rootType);
+			for (type in objectTypes.keys())
+				worker.objectTypes.set(type, true);
+			for (type in headerless.keys())
+				worker.headerless.set(type, true);
+			workers.push(worker);
+		}
+		// The functions are dealt in turn, so that each worker's copy is only ever its own.
+		compiler.core.Parallel.forEachWith(threads, threads, () -> 0, (share, _) -> {
+			var worker = workers[share], index = share;
+			while (index < functions.length) {
+				worker.checkFunction(functions[index]);
+				index += threads;
+			}
+		}, 1);
+		var dropped:Array<Int> = [
+			for (type in headerless.keys())
+				if (workers.any(worker -> !worker.headerless.exists(type))) type
+		];
+		for (type in dropped)
+			headerless.remove(type);
+	}
+
+	function checkFunction(fn:compiler.backend.wasm.WasmModule.WasmFunction):Void {
+		var locals = fn.type.parameters.copy();
+		for (local in fn.locals)
+			locals.push(local.type);
+		check(fn.body, locals, fn.type.results);
 	}
 
 	inline function hasHeader(type:Int):Bool

@@ -247,6 +247,21 @@ class WasmOptimizer {
 		return false;
 	}
 
+	/** Each instruction body's bytes, encoded on every worker thread, or null where one thread writes them in turn. */
+	static function encodeBodies(functions:Array<WasmFunction>):Null<Array<Null<std.bytes.Bytes>>> {
+		var count = functions.length,
+			threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (threads <= 1)
+			return null;
+		var encoded:Array<Null<std.bytes.Bytes>> = [for (_ in 0...count) null];
+		compiler.core.Parallel.forEachWith(count, threads, () -> new BytesBuffer(), (index, scratch) -> {
+			var fn = functions[index];
+			if (fn.encodedBody == null)
+				encoded[index] = WasmEncoder.encodeFunctionBody(fn, scratch);
+		}, 16);
+		return encoded;
+	}
+
 	/**
 	 * Folds defined functions that share the exact same Wasm signature and encoded body into one canonical
 	 * function, iterating to a fixed point so callers whose callees merged can also fold. Preserves all
@@ -275,12 +290,16 @@ class WasmOptimizer {
 			var buckets:Map<Int, Array<Int>> = [];
 			var canonical:Array<Int> = [for (i in 0...count) i];
 			var folded = 0;
+			var encoded = encodeBodies(module.functions);
 			for (i in 0...count) {
 				var fn = module.functions[i];
 				if (fn.encodedBody != null)
 					continue;
-				var start = scratch.length;
-				WasmEncoder.writeFunctionBody(scratch, fn);
+				var start = scratch.length, ready = encoded == null ? null : encoded[i];
+				if (ready == null)
+					WasmEncoder.writeFunctionBody(scratch, fn);
+				else
+					scratch.add(ready);
 				var end = scratch.length;
 				starts[i] = start;
 				ends[i] = end;

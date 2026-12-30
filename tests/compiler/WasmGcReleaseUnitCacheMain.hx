@@ -9,7 +9,8 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 /**
  * A release Wasm GC build takes unchanged functions from the unit cache while `WasmGcHeaderElision` still drops the headers
  * nobody reads. An edit that makes a class need its class id, or every class its identity hash, changes the layout of
- * objects that unchanged functions use, and the module is still the one a fresh build makes.
+ * objects that unchanged functions use, and the module is still the one a fresh build makes. So is one whose edit moves the
+ * ids of the string literals unchanged functions pass, which are reused all the same.
  */
 class WasmGcReleaseUnitCacheMain {
 	static inline final IDENTITY = "wasm-gc-release-unit-cache";
@@ -28,7 +29,11 @@ class WasmGcReleaseUnitCacheMain {
 		"Probe.hx" => "class Probe { public static function probe(head:Point):Int { "
 			+ "var kept:Array<Point> = []; return kept.length; } }",
 		"Main.hx" => "function main():Int { var head = Geometry.make(5); "
-			+ "return Math.trunc(Geometry.sum(head)) + Probe.probe(head); }"
+			+ "Labels.first(1); Labels.second(1); Labels.third(1); return Math.trunc(Geometry.sum(head)) + Probe.probe(head); }",
+		"Labels.hx" => "class Labels { "
+			+ "public static function first(n:Int):String { return n > 0 ? 'one' : 'two'; } "
+			+ "public static function second(n:Int):String { return n > 1 ? 'three' : 'one'; } "
+			+ "public static function third(n:Int):String { return n > 1 ? 'two' : 'four'; } }"
 	];
 
 	static final BODY_EDIT = "class Probe { public static function probe(head:Point):Int { "
@@ -43,6 +48,12 @@ class WasmGcReleaseUnitCacheMain {
 
 	static final IDENTITY_KEY = "class Probe { public static function probe(head:Point):Int { "
 		+ "var seen = new Map<Point, Int>(); seen.set(head, 1); return seen.get(head) ?? 0; } }";
+
+	/** A literal met before every other in `Labels`, which moves the ids the two functions after it pass. */
+	static final NEW_LITERAL = "class Labels { "
+		+ "public static function first(n:Int):String { return n > 0 ? 'zero' : 'two'; } "
+		+ "public static function second(n:Int):String { return n > 1 ? 'three' : 'one'; } "
+		+ "public static function third(n:Int):String { return n > 1 ? 'two' : 'four'; } }";
 
 	/** How `Point`'s struct type starts: nothing, the class id, or the class id and identity hash before its fields. */
 	static final HEADERLESS = 0;
@@ -64,6 +75,11 @@ class WasmGcReleaseUnitCacheMain {
 		var tested = check(stored, "type test", TYPE_TEST, CLASS_ID, false);
 		var hashed = check(tested, "identity key", IDENTITY_KEY, FULL_HEADER, false);
 		check(hashed, "headers dropped again", BODY_EDIT, HEADERLESS, false);
+		var relabelled = SOURCES.copy();
+		relabelled.set("Labels.hx", NEW_LITERAL);
+		var moved = compare(store, "literal ids moved", relabelled, HEADERLESS, true);
+		// The units written for the moved ids, and those still written for the old ones, both serve the sources as they were.
+		compare(moved, "literal ids moved back", SOURCES, HEADERLESS, true);
 		Sys.println("WasmGcReleaseUnitCacheMain: OK");
 	}
 
@@ -71,6 +87,10 @@ class WasmGcReleaseUnitCacheMain {
 	static function check(store:Bytes, label:String, probe:String, header:Int, reuses:Bool):Bytes {
 		var sources = SOURCES.copy();
 		sources.set("Probe.hx", probe);
+		return compare(store, label, sources, header, reuses);
+	}
+
+	static function compare(store:Bytes, label:String, sources:Map<String, String>, header:Int, reuses:Bool):Bytes {
 		var fresh = build(makeCompiler(), sources);
 		var warm = makeCompiler([store]);
 		expect(warm.storeLoaded, '$label: the store failed to load');
