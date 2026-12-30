@@ -19,6 +19,8 @@ import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
+import editor.lsp.LspWire.LspLocation;
+import editor.lsp.LspWire.LspRange;
 #if !wasm
 import profiler.ProfilerService;
 #end
@@ -228,6 +230,8 @@ class LspProtocol {
 				? [] : [error(id, -32600, "Invalid Request")];
 		if (shutdownRequested && method != "exit")
 			return id == null ? [] : [error(id, -32600, "Server has shut down")];
+		function feature(run:(LspProtocol, Dynamic, CancellationToken) -> Dynamic):Array<String>
+			return cancellable(id, token -> run(this, request, token));
 		return guarded(id, () -> {
 			#if !wasm
 			if (!hxonDetached && hxon.handles(method, request))
@@ -238,15 +242,11 @@ class LspProtocol {
 				case "initialized": [watcherRegistration()];
 				case "shutdown":
 					shutdownRequested = true;
-					#if !wasm
-					profiler.close();
-					#end
+					dispose();
 					[response(id, null)];
 				case "exit":
 					exitRequested = true;
-					#if !wasm
-					profiler.close();
-					#end
+					dispose();
 					[];
 				case "workspace/executeCommand": [response(id, executeCommand(request))];
 				case "textDocument/didOpen": documentSync.synchronize(this, request, true);
@@ -257,61 +257,46 @@ class LspProtocol {
 					.concat(hxonDetached ? [] : hxon.watchedFiles(this, request))
 					#end
 					;
-				case "workspace/willRenameFiles": cancellable(id,
-					token -> features.willRenameFiles(this, request, token));
+				case "workspace/willRenameFiles": feature(features.willRenameFiles);
 				case "workspace/didChangeConfiguration": changeConfiguration(request);
 				case "workspace/didChangeWorkspaceFolders": documentSync.changeWorkspaceFolders(this, request)
 					#if !wasm
 					.concat(hxonDetached ? [] : hxon.changeFolders(this, request))
 					#end
 					;
-				case "workspace/symbol": cancellable(id, token -> features.workspaceSymbols(this, request, token));
+				case "workspace/symbol": feature(features.workspaceSymbols);
 				case "workspace/diagnostic": workspaceDiagnostic(request, id);
-				case "workspaceSymbol/resolve": cancellable(id,
-					token -> features.resolveWorkspaceSymbol(this, request, token));
-				case "textDocument/documentSymbol": cancellable(id,
-					token -> features.documentSymbols(this, request, token));
-				case "textDocument/completion": cancellable(id, token -> features.completion(this, request, token));
-				case "completionItem/resolve": cancellable(id,
-					token -> features.resolveCompletion(this, request, token));
-				case "textDocument/documentHighlight": cancellable(id,
-					token -> features.documentHighlights(this, request, token));
-				case "textDocument/diagnostic": cancellable(id,
-					token -> documentSync.documentDiagnostic(this, request, token));
-				case "textDocument/semanticTokens/full": cancellable(id,
-					token -> features.semanticTokens(this, request, token));
-				case "textDocument/semanticTokens/range": cancellable(id,
-					token -> features.semanticTokenRange(this, request, token));
-				case "textDocument/semanticTokens/full/delta": cancellable(id,
-					token -> features.semanticTokenDelta(this, request, token));
-				case "textDocument/codeLens": cancellable(id, token -> features.codeLenses(this, request, token));
-				case "textDocument/codeAction": cancellable(id, token -> features.codeActions(this, request, token));
-				case "textDocument/inlayHint": cancellable(id, token -> features.inlayHints(this, request, token));
-				case "textDocument/prepareCallHierarchy": cancellable(id,
-					token -> features.prepareCallHierarchy(this, request, token));
+				case "workspaceSymbol/resolve": feature(features.resolveWorkspaceSymbol);
+				case "textDocument/documentSymbol": feature(features.documentSymbols);
+				case "textDocument/completion": feature(features.completion);
+				case "completionItem/resolve": feature(features.resolveCompletion);
+				case "textDocument/documentHighlight": feature(features.documentHighlights);
+				case "textDocument/diagnostic": feature(documentSync.documentDiagnostic);
+				case "textDocument/semanticTokens/full": feature(features.semanticTokens);
+				case "textDocument/semanticTokens/range": feature(features.semanticTokenRange);
+				case "textDocument/semanticTokens/full/delta": feature(features.semanticTokenDelta);
+				case "textDocument/codeLens": feature(features.codeLenses);
+				case "textDocument/codeAction": feature(features.codeActions);
+				case "textDocument/inlayHint": feature(features.inlayHints);
+				case "textDocument/prepareCallHierarchy": feature(features.prepareCallHierarchy);
 				case "callHierarchy/incomingCalls": cancellable(id,
 					token -> features.callHierarchyCalls(this, request, token, true));
 				case "callHierarchy/outgoingCalls": cancellable(id,
 					token -> features.callHierarchyCalls(this, request, token, false));
-				case "textDocument/prepareTypeHierarchy": cancellable(id,
-					token -> features.prepareTypeHierarchy(this, request, token));
+				case "textDocument/prepareTypeHierarchy": feature(features.prepareTypeHierarchy);
 				case "typeHierarchy/supertypes": cancellable(id,
 					token -> features.typeHierarchyTypes(this, request, token, true));
 				case "typeHierarchy/subtypes": cancellable(id,
 					token -> features.typeHierarchyTypes(this, request, token, false));
 				case _ if (LspSyntax.answers(method)): cancellable(id, token -> syntaxAnswer(method, request, token));
-				case "textDocument/hover": cancellable(id, token -> features.hover(this, request, token));
-				case "textDocument/signatureHelp": cancellable(id,
-					token -> features.signatureHelp(this, request, token));
-				case "textDocument/definition": cancellable(id, token -> features.definition(this, request, token));
-				case "textDocument/typeDefinition": cancellable(id,
-					token -> features.typeDefinition(this, request, token));
-				case "textDocument/implementation": cancellable(id,
-					token -> features.implementations(this, request, token));
-				case "textDocument/references": cancellable(id, token -> features.references(this, request, token));
-				case "textDocument/prepareRename": cancellable(id,
-					token -> features.prepareRename(this, request, token));
-				case "textDocument/rename": cancellable(id, token -> features.rename(this, request, token));
+				case "textDocument/hover": feature(features.hover);
+				case "textDocument/signatureHelp": feature(features.signatureHelp);
+				case "textDocument/definition": feature(features.definition);
+				case "textDocument/typeDefinition": feature(features.typeDefinition);
+				case "textDocument/implementation": feature(features.implementations);
+				case "textDocument/references": feature(features.references);
+				case "textDocument/prepareRename": feature(features.prepareRename);
+				case "textDocument/rename": feature(features.rename);
 				case "$/cancelRequest":
 					cancel(request);
 					[];
@@ -511,7 +496,7 @@ class LspProtocol {
 		if (settings != null && DynamicAccess.hasField(settings, "haxeon"))
 			selected = DynamicAccess.field(settings, "haxeon");
 		lint.invalidate();
-		var id:Dynamic = selected == null ? null : DynamicAccess.field(selected, "configuration");
+		var id:Dynamic = LspWire.field(selected, "configuration");
 		if (id != null && !(id is String))
 			return [
 				notification("window/showMessage", {
@@ -805,14 +790,8 @@ class LspProtocol {
 	}
 
 	/** A location an answer of a check session names, as the editor's location. */
-	function servedLocationJson(range:ServedRange):Dynamic
-		return {uri: documents.uri(range.path), range: servedRangeJson(range)};
-
-	static function servedRangeJson(range:ServedRange):Dynamic
-		return {
-			start: {line: range.startLine, character: range.startCharacter},
-			end: {line: range.endLine, character: range.endCharacter}
-		};
+	function servedLocationJson(range:ServedRange):LspLocation
+		return {uri: documents.uri(range.path), range: LspWire.servedRange(range)};
 
 	static inline function servedKey(configuration:Null<String>, module:String):String
 		return (configuration ?? "") + "\n" + module;
@@ -823,37 +802,18 @@ class LspProtocol {
 		var path = compilerPath(document),
 			module = ModulePath.fromFile(path),
 			local = localService();
-		if (documentSync.dirtyDiagnosticTargets.exists(module)) {
-			var started = Clock.unixTime();
-			if (documentSync.deferDiagnostics)
-				token.check();
-			try {
-				local.analyze(module, token);
-				documentSync.dirtyDiagnosticTargets.remove(module);
-			} catch (cancelled:CancellationError) {
-				throw cancelled;
-			} catch (error:CompileError) {
-				documentSync.dirtyDiagnosticTargets.remove(module);
-				foregroundAnalysisFailure = error.diagnostic.format();
-			} catch (error:Exception) {
-				documentSync.dirtyDiagnosticTargets.remove(module);
-				#if !wasm
-				std.thread.Thread.recoverStackOverflow();
-				#end
-				foregroundAnalysisFailure = '$error';
+		var dirty = documentSync.dirtyDiagnosticTargets.exists(module);
+		if (!dirty) {
+			if (local.isCurrent(path))
+				return;
+			switch local.cachedAnalysisOutcome(module) {
+				case Succeeded:
+					return;
+				case Failed(message):
+					foregroundAnalysisFailure = message;
+					return;
+				case null:
 			}
-			lastForegroundAnalysisMs = (Clock.unixTime() - started) * 1000.0;
-			return;
-		}
-		if (local.isCurrent(path))
-			return;
-		switch local.cachedAnalysisOutcome(module) {
-			case Succeeded:
-				return;
-			case Failed(message):
-				foregroundAnalysisFailure = message;
-				return;
-			case null:
 		}
 		var started = Clock.unixTime();
 		if (documentSync.deferDiagnostics)
@@ -865,8 +825,14 @@ class LspProtocol {
 		catch (error:CompileError) {
 			foregroundAnalysisFailure = error.diagnostic.format();
 		} catch (error:Exception) {
+			#if !wasm
+			if (dirty)
+				std.thread.Thread.recoverStackOverflow();
+			#end
 			foregroundAnalysisFailure = '$error';
 		}
+		if (dirty)
+			documentSync.dirtyDiagnosticTargets.remove(module);
 		lastForegroundAnalysisMs = (Clock.unixTime() - started) * 1000.0;
 	}
 
@@ -956,9 +922,7 @@ class LspProtocol {
 
 	/** The document parsed message `message` names, or null when it names none. */
 	static function namedDocument(message:Dynamic):Null<String> {
-		var params:Dynamic = message == null ? null : DynamicAccess.field(message, "params"),
-			textDocument:Dynamic = params == null ? null : DynamicAccess.field(params, "textDocument"),
-			uri:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "uri");
+		var uri:Dynamic = LspWire.dig(message, ["params", "textDocument", "uri"]);
 		return (uri is String) ? cast uri : null;
 	}
 
@@ -1012,7 +976,7 @@ class LspProtocol {
 	static function placeholderPath(path:String):Bool
 		return path.startsWith(compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX);
 
-	function locationJson(path:String, start:Int, end:Int, ?source:SourceFile):Dynamic {
+	function locationJson(path:String, start:Int, end:Int, ?source:SourceFile):LspLocation {
 		var target = source == null ? sourceForPath(path) : source;
 		return {uri: documents.uri(project.diskPath(path)), range: sourceRange(target, start, end)};
 	}
@@ -1034,7 +998,7 @@ class LspProtocol {
 		return state.source;
 	}
 
-	static function sourceRange(source:SourceFile, start:Int, end:Int):Dynamic
+	static function sourceRange(source:SourceFile, start:Int, end:Int):LspRange
 		return {start: source.lspPosition(start), end: source.lspPosition(end)};
 
 	function document(request:Dynamic):LspDocument
@@ -1213,30 +1177,16 @@ class LspProtocol {
 	static function positionOffset(document:LspDocument, position:Dynamic):ByteOffset
 		return document.clampedOffset(requiredInt(position, "line"), requiredInt(position, "character"));
 
-	static function clientCompletionSnippets(params:Dynamic):Bool {
-		var value:Dynamic = DynamicAccess.field(params, "capabilities");
-		for (name in ["textDocument", "completion", "completionItem"]) {
-			if (value == null)
-				return false;
-			value = DynamicAccess.field(value, name);
-		}
-		return value != null && DynamicAccess.field(value, "snippetSupport") == true;
-	}
+	static function clientCompletionSnippets(params:Dynamic):Bool
+		return LspWire.dig(params,
+			["capabilities", "textDocument", "completion", "completionItem", "snippetSupport"]) == true;
 
 	/** Whether the client colors words, literals and comments itself, and wants of the server only what a grammar cannot tell. */
-	static function clientAugmentsSyntax(params:Dynamic):Bool {
-		var capabilities:Dynamic = DynamicAccess.field(params, "capabilities"),
-			textDocument:Dynamic = capabilities == null ? null : DynamicAccess.field(capabilities, "textDocument"),
-			options:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "semanticTokens");
-		return options != null && DynamicAccess.field(options, "augmentsSyntaxTokens") == true;
-	}
+	static function clientAugmentsSyntax(params:Dynamic):Bool
+		return LspWire.dig(params, ["capabilities", "textDocument", "semanticTokens", "augmentsSyntaxTokens"]) == true;
 
-	static function clientRefreshSupport(params:Dynamic, feature:String):Bool {
-		var capabilities:Dynamic = DynamicAccess.field(params, "capabilities"),
-			workspace:Dynamic = capabilities == null ? null : DynamicAccess.field(capabilities, "workspace"),
-			options:Dynamic = workspace == null ? null : DynamicAccess.field(workspace, feature);
-		return options != null && DynamicAccess.field(options, "refreshSupport") == true;
-	}
+	static function clientRefreshSupport(params:Dynamic, feature:String):Bool
+		return LspWire.dig(params, ["capabilities", "workspace", feature, "refreshSupport"]) == true;
 
 	function refreshRequests(?only:String):Array<String> {
 		var result:Array<String> = [];

@@ -94,12 +94,10 @@ class LspDocumentSync {
 		diagnosticMutex.release();
 		if (active == null)
 			return false;
-		var params:Dynamic = DynamicAccess.field(request, "params"),
-			textDocument:Dynamic = params == null ? null : DynamicAccess.field(params, "textDocument"),
-			rawUri:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "uri");
-		if (!(rawUri is String))
+		var uri = LspProtocol.namedDocument(request);
+		if (uri == null)
 			return false;
-		var path = comparablePath(FileUri.toPath(cast rawUri));
+		var path = comparablePath(FileUri.toPath(uri));
 		diagnosticMutex.acquire();
 		var token = diagnosticToken,
 			joins = token != null && activeBackgroundPath == path;
@@ -118,14 +116,10 @@ class LspDocumentSync {
 		same, so it is not an edit, and does not cancel the pass (without doing synchronous disk I/O on the stdin reader thread).
 	 **/
 	function opensUnchangedDocument(protocol:LspProtocol, request:Dynamic):Bool {
-		if (request == null || DynamicAccess.field(request, "method") != "textDocument/didOpen")
+		if (LspWire.field(request, "method") != "textDocument/didOpen")
 			return false;
-		var params:Dynamic = DynamicAccess.field(request, "params"),
-			textDocument:Dynamic = params == null ? null : DynamicAccess.field(params, "textDocument");
-		if (textDocument == null)
-			return false;
-		var rawUri:Dynamic = DynamicAccess.field(textDocument, "uri"),
-			rawText:Dynamic = DynamicAccess.field(textDocument, "text");
+		var rawUri:Dynamic = LspWire.dig(request, ["params", "textDocument", "uri"]),
+			rawText:Dynamic = LspWire.dig(request, ["params", "textDocument", "text"]);
 		if (!(rawUri is String) || !(rawText is String))
 			return false;
 		var path = FileUri.toPath(cast rawUri),
@@ -273,8 +267,7 @@ class LspDocumentSync {
 		var currentId = protocol.activeConfigurationId;
 		if (currentId != null && protocol.project.configurationById(currentId) == null)
 			protocol.revalidateActiveConfiguration();
-		publishedDiagnostics.set(uri, "");
-		var result = [LspProtocol.notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []})];
+		var result = [clearPublished(uri)];
 		if (!restored) {
 			protocol.pruneUnusedConfigurations();
 			return result;
@@ -283,11 +276,7 @@ class LspDocumentSync {
 		if (targets.length == 0 && protocol.sourcePhysicalPath(module) != null)
 			targets.push(module);
 		if (deferDiagnostics) {
-			for (target in targets) {
-				pendingDiagnosticTargets.set(target, true);
-				if (contentChanged)
-					dirtyDiagnosticTargets.set(target, true);
-			}
+			queueDiagnostics(targets, contentChanged);
 			protocol.pruneUnusedConfigurations();
 		} else {
 			var analysed = analyzeTargetsByConfiguration(protocol, targets);
@@ -351,10 +340,7 @@ class LspDocumentSync {
 			return [];
 		var generation = ++analysisGeneration;
 		if (deferDiagnostics) {
-			for (target in targets.keys()) {
-				pendingDiagnosticTargets.set(target, true);
-				dirtyDiagnosticTargets.set(target, true);
-			}
+			queueDiagnostics([for (target in targets.keys()) target], true);
 			return protocol.refreshRequests();
 		}
 		var analysed = analyzeTargetsByConfiguration(protocol, [for (target in targets.keys()) target]);
@@ -390,18 +376,13 @@ class LspDocumentSync {
 		}
 		var result:Array<String> = [];
 		for (uri in previousUris.keys())
-			if (!currentUris.exists(uri)) {
-				publishedDiagnostics.set(uri, "");
-				result.push(LspProtocol.notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []}));
-			}
+			if (!currentUris.exists(uri))
+				result.push(clearPublished(uri));
 		var generation = ++analysisGeneration;
 		pendingDiagnosticTargets.clear();
 		dirtyDiagnosticTargets.clear();
 		if (deferDiagnostics) {
-			for (target in targets) {
-				pendingDiagnosticTargets.set(target, true);
-				dirtyDiagnosticTargets.set(target, true);
-			}
+			queueDiagnostics(targets, true);
 			for (message in protocol.refreshRequests())
 				result.push(message);
 			return result;
@@ -413,6 +394,28 @@ class LspDocumentSync {
 		for (message in protocol.refreshRequests())
 			result.push(message);
 		return result;
+	}
+
+	/** The notification that takes back what was published for `uri`. */
+	function clearPublished(uri:String):String {
+		publishedDiagnostics.set(uri, "");
+		return LspProtocol.notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []});
+	}
+
+	/** Leaves `targets` to the background pass; `dirty` when what was analysed of them no longer holds. */
+	function queueDiagnostics(targets:Array<String>, dirty:Bool):Void {
+		for (target in targets) {
+			pendingDiagnosticTargets.set(target, true);
+			if (dirty)
+				dirtyDiagnosticTargets.set(target, true);
+		}
+	}
+
+	/** The file of the module the background pass is analysing now (`activeBackgroundPath`). */
+	function setActiveBackground(path:Null<String>):Void {
+		diagnosticMutex.acquire();
+		activeBackgroundPath = path;
+		diagnosticMutex.release();
 	}
 
 	/**
@@ -578,19 +581,14 @@ class LspDocumentSync {
 							var state = local.compiler.modules.get(target),
 								targetPath = state == null
 									? null : comparablePath(state.source.physicalPath ?? state.source.path);
-							diagnosticMutex.acquire();
-							activeBackgroundPath = targetPath;
-							diagnosticMutex.release();
+							setActiveBackground(targetPath);
 						}
 						try {
 							local.analyze(target, token);
 							dirtyDiagnosticTargets.remove(target);
 						} catch (cancel:CancellationError) {
-							if (trackBackground) {
-								diagnosticMutex.acquire();
-								activeBackgroundPath = null;
-								diagnosticMutex.release();
-							}
+							if (trackBackground)
+								setActiveBackground(null);
 							throw cancel;
 						} catch (_:CompileError) {
 							dirtyDiagnosticTargets.remove(target);
@@ -600,11 +598,8 @@ class LspDocumentSync {
 							std.thread.Thread.recoverStackOverflow();
 							#end
 						}
-						if (trackBackground) {
-							diagnosticMutex.acquire();
-							activeBackgroundPath = null;
-							diagnosticMutex.release();
-						}
+						if (trackBackground)
+							setActiveBackground(null);
 					}
 					targetIndex++;
 					if (trackBackground && token != null) {

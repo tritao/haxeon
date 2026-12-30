@@ -9,11 +9,16 @@ import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQueryKind;
 import compiler.driver.CompilerServerProtocol.ServedHierarchyItem;
 import compiler.driver.CompilerServerProtocol.ServedSignature;
+import compiler.service.LanguageService;
+import compiler.service.LanguageService.SymbolLocation;
 import compiler.service.LanguageService.TextEdit;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.EncodedResult;
 import editor.lsp.LspProtocol.LocalRequirement;
 import editor.lsp.LspProtocol.LspRequestError;
+import editor.lsp.LspWire.FileEdit;
+import editor.lsp.LspWire.LspRange;
+import editor.lsp.LspWire.LspTextEdit;
 import runtime.DynamicAccess;
 import std.thread.Mutex;
 import workspace.ModuleRenames;
@@ -27,11 +32,45 @@ private typedef SemanticTokenSnapshot = {
 	final data:Array<Int>;
 }
 
-/** An edit of a code action or a rename: its file on disk, its range as LSP's, and its text. */
-private typedef ActionEdit = {
-	final path:String;
-	final range:Dynamic;
-	final newText:String;
+/**
+ * A request at a cursor or over a range of its document, which a check session answers, else the editor's own compiler
+ * (`LspProtocol.servedOrLocal`).
+ */
+private class DocumentQuery {
+	public final protocol:LspProtocol;
+	public final document:LspDocument;
+	public final start:ByteOffset;
+	public final end:ByteOffset;
+	public final token:CancellationToken;
+
+	function new(protocol:LspProtocol, document:LspDocument, start:ByteOffset, end:ByteOffset,
+			token:CancellationToken) {
+		this.protocol = protocol;
+		this.document = document;
+		this.start = start;
+		this.end = end;
+		this.token = token;
+	}
+
+	/** Of the `position` parameter of `request`. */
+	public static function at(protocol:LspProtocol, request:Dynamic, token:CancellationToken):DocumentQuery {
+		var document = protocol.document(request),
+			offset = LspProtocol.positionOffset(document, LspProtocol.position(request));
+		return new DocumentQuery(protocol, document, offset, offset, token);
+	}
+
+	/** Of the `range` parameter of `request`. */
+	public static function over(protocol:LspProtocol, request:Dynamic, token:CancellationToken):DocumentQuery {
+		var document = protocol.document(request),
+			range = LspWire.rangeParameter(document, request);
+		return new DocumentQuery(protocol, document, range.start, range.end, token);
+	}
+
+	/** `local` is given the compiler and the document's path in it. */
+	public function answer<T>(kind:EditorQueryKind, requirement:LocalRequirement, served:(EditorAnswer) -> T,
+			local:(LanguageService, String) -> T, ?text:String):T
+		return protocol.servedOrLocal(document, kind, start, end, token, requirement, served,
+			service -> local(service, protocol.compilerPath(document)), text);
 }
 
 /** Language feature request handlers (navigation, completion, symbols, actions, hierarchy, formatting, semantic tokens). */
@@ -95,22 +134,15 @@ class LspFeatureHandlers {
 	function documentSymbols(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
 		var document = protocol.document(request);
 		return protocol.servedOrLocal(document, DocumentSymbols, ByteOffset.ZERO, ByteOffset.ZERO, token, CurrentTypes,
-			served -> [for (symbol in served.symbols ?? [])
-			({
-				name: symbol.name,
-				kind: symbolKind(symbol.kind),
-				detail: symbol.detail,
-				range: LspProtocol.servedRangeJson(symbol.range),
-				selectionRange: LspProtocol.servedRangeJson(symbol.range)
-			}:Dynamic)],
-			local -> [for (symbol in local.documentSymbols(protocol.compilerPath(document)))
-			({
-				name: symbol.name,
-				kind: symbolKind(symbol.kind),
-				detail: symbol.detail,
-				range: document.spanRange(symbol.span),
-				selectionRange: document.spanRange(symbol.span)
-			}:Dynamic)]);
+			served -> [
+				for (symbol in served.symbols ?? [])
+					LspWire.documentSymbol(symbol.name, symbol.kind, symbol.detail, LspWire.servedRange(symbol.range))
+			],
+			local -> [
+				for (symbol in local.documentSymbols(protocol.compilerPath(document)))
+					LspWire.documentSymbol(symbol.name, symbol.kind, symbol.detail,
+					LspWire.range(document, symbol.span.start, symbol.span.end))
+			]);
 	}
 
 	function workspaceSymbols(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
@@ -121,23 +153,17 @@ class LspFeatureHandlers {
 				? null : protocol.servedProgramQuery(configuration, WorkspaceSymbols, token, query);
 		// A served symbol has its location whole, so it is not resolved again.
 		if (served != null)
-			return [for (symbol in served.workspaceSymbols ?? [])
-				{
-					name: symbol.name,
-					kind: symbolKind(symbol.kind),
-					containerName: symbol.container,
-					tags: symbol.deprecated ? [1] : null,
-					location: protocol.servedLocationJson(symbol.range)
-				}];
-		return [for (symbol in protocol.localService().workspaceSymbols(query, token))
-			{
-				name: symbol.name,
-				kind: symbolKind(symbol.kind),
-				containerName: symbol.container,
-				tags: symbol.deprecated ? [1] : null,
-				location: {uri: protocol.documents.uri(protocol.project.diskPath(symbol.path))},
-				data: {identity: symbol.identity, revision: symbol.revision}
-			}];
+			return [
+				for (symbol in served.workspaceSymbols ?? [])
+					LspWire.workspaceSymbol(symbol.name, symbol.kind, symbol.container, symbol.deprecated,
+					protocol.servedLocationJson(symbol.range))
+			];
+		return [for (symbol in protocol.localService().workspaceSymbols(query, token)) {
+			var item = LspWire.workspaceSymbol(symbol.name, symbol.kind, symbol.container, symbol.deprecated,
+				{uri: protocol.documents.uri(protocol.project.diskPath(symbol.path))});
+			DynamicAccess.setField(item, "data", {identity: symbol.identity, revision: symbol.revision});
+			item;
+		}];
 	}
 
 	function resolveWorkspaceSymbol(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
@@ -160,30 +186,27 @@ class LspFeatureHandlers {
 
 	function completion(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
 		// Triggers cannot differ by language: the ones for HXON start nothing in Haxeon source.
-		var context:Dynamic = DynamicAccess.field(LspProtocol.required(request, "params"), "context"),
-			trigger:Dynamic = context == null ? null : DynamicAccess.field(context, "triggerCharacter");
+		var trigger:Dynamic = LspWire.dig(LspProtocol.required(request, "params"), ["context", "triggerCharacter"]);
 		if (trigger == "\"" || trigger == "#")
 			return {isIncomplete: false, items: []};
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request)),
+		var query = DocumentQuery.at(protocol, request, token),
+			document = query.document,
+			offset = query.start,
 			start = identifierStart(document.snapshot, offset);
 		// A served item comes with the import it adds, so it is not resolved again: its revision is the session's.
-		return protocol.servedOrLocal(document, Completion, offset, offset, token, AnyAnalysis,
-			served -> ({isIncomplete: served.incomplete == true,
+		return query.answer(Completion, AnyAnalysis, served -> ({isIncomplete: served.incomplete == true,
 			items: [for (item in served.items ?? []) {
 				var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
 					item.sortText,
 					item.insertText);
 				if (item.edits.length > 0)
-					DynamicAccess.setField(result, "additionalTextEdits", [for (edit in item.edits)
-						{
-							range: LspProtocol.servedRangeJson(edit.range), newText: edit.text
-						}]);
+					DynamicAccess.setField(result, "additionalTextEdits", [
+						for (edit in item.edits)
+							LspWire.textEdit(LspWire.servedRange(edit.range), edit.text)
+					]);
 				result;
-			}]}:Dynamic),
-				local -> {
-			var completion = local.completeResult(protocol.compilerPath(document), offset.toInt(), token,
-				protocol.documentSync.deferDiagnostics);
+			}]}:Dynamic), (local, path) -> {
+			var completion = local.completeResult(path, offset.toInt(), token, protocol.documentSync.deferDiagnostics);
 			return ({isIncomplete: completion.isIncomplete,
 				items: [for (item in completion.items) {
 					var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
@@ -191,20 +214,24 @@ class LspFeatureHandlers {
 						item.insertText);
 					var itemImport = item.importPath, itemIdentity = item.identity, itemRev = item.revision;
 					if (itemImport != null && itemIdentity != null && itemRev != null) {
-						var resolved = local.resolveCompletion(protocol.compilerPath(document), itemIdentity,
-							itemRev, itemImport);
+						var resolved = local.resolveCompletion(path, itemIdentity, itemRev, itemImport);
 						if (resolved != null && resolved.edits.length > 0)
-							DynamicAccess.setField(result, "additionalTextEdits", [for (edit in resolved.edits)
-								if (edit.span.start >= 0 && edit.span.end >= edit.span.start
-								&& edit.span.end <= document.snapshot.byteLength)
-								{range: document.spanRange(edit.span), newText: edit.replacement}]);
+							DynamicAccess.setField(result, "additionalTextEdits", [
+								for (edit in resolved.edits)
+									if (edit.span.start >= 0
+									&& edit.span.end >= edit.span.start
+									&& edit.span.end <= document.snapshot.byteLength)
+									LspWire.textEdit(LspWire.range(document, edit.span.start, edit.span.end),
+									edit.replacement)
+							]);
 					}
-					if (item.identity != null) DynamicAccess.setField(result, "data", {
-						uri: document.uri,
-						identity: item.identity,
-						revision: item.revision,
-						importPath: item.importPath
-					});
+					if (item.identity != null)
+						DynamicAccess.setField(result, "data", {
+							uri: document.uri,
+							identity: item.identity,
+							revision: item.revision,
+							importPath: item.importPath
+						});
 					result;
 				}]}:Dynamic);
 		});
@@ -217,7 +244,7 @@ class LspFeatureHandlers {
 			snippet = completionSnippets && insertion.endsWith("(");
 		return {
 			label: label,
-			kind: completionKind(kind),
+			kind: LspWire.completionKind(kind),
 			detail: detail,
 			sortText: sortText,
 			insertTextFormat: snippet ? 2 : 1,
@@ -246,28 +273,24 @@ class LspFeatureHandlers {
 		if (resolved == null)
 			throw new LspRequestError(-32801, "Completion item no longer matches the current document version");
 		DynamicAccess.setField(item, "detail", resolved.detail);
-		DynamicAccess.setField(item, "documentation", {kind: "markdown", value: resolved.documentation});
-		DynamicAccess.setField(item, "additionalTextEdits", [for (edit in resolved.edits)
-			{
-				range: document.spanRange(edit.span), newText: edit.replacement
-			}]);
+		DynamicAccess.setField(item, "documentation", LspWire.markdown(resolved.documentation));
+		DynamicAccess.setField(item, "additionalTextEdits", [
+			for (edit in resolved.edits)
+				LspWire.textEdit(LspWire.range(document, edit.span.start, edit.span.end), edit.replacement)
+		]);
 		return item;
 	}
 
 	function documentHighlights(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request));
-		return protocol.servedOrLocal(document, DocumentHighlights, offset, offset, token, CurrentTypes,
-			served -> [for (highlight in served.highlights ?? [])
-			({
-				range: LspProtocol.servedRangeJson(highlight.range), kind: highlight.write ? 3 : 2
-			}:Dynamic)],
-			local -> [
-				for (highlight in local.documentHighlights(protocol.compilerPath(document), offset.toInt(), token))
-					({
-						range: document.spanRange(highlight.span), kind: highlight.write ? 3 : 2
-					}:Dynamic)
-			]);
+		var query = DocumentQuery.at(protocol, request, token), document = query.document;
+		return query.answer(DocumentHighlights, CurrentTypes, served -> [
+			for (highlight in served.highlights ?? [])
+				LspWire.documentHighlight(LspWire.servedRange(highlight.range), highlight.write)
+		], (local, path) -> [
+			for (highlight in local.documentHighlights(path, query.start.toInt(), token))
+				LspWire.documentHighlight(LspWire.range(document, highlight.span.start, highlight.span.end),
+				highlight.write)
+		]);
 	}
 
 	function semanticTokens(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
@@ -317,10 +340,11 @@ class LspFeatureHandlers {
 	 */
 	function semanticTokenRange(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
 		var document = protocol.document(request),
-			range = LspProtocol.required(LspProtocol.required(request, "params"), "range"),
-			start = LspProtocol.positionOffset(document, LspProtocol.required(range, "start")),
-			end = LspProtocol.positionOffset(document, LspProtocol.required(range, "end"));
-		return {data: end.toInt() <= start.toInt() ? [] : encodedSemanticTokens(protocol, document, token, start, end)};
+			range = LspWire.rangeParameter(document, request);
+		return {
+			data: range.end.toInt() <= range.start.toInt()
+				? [] : encodedSemanticTokens(protocol, document, token, range.start, range.end)
+		};
 	}
 
 	function semanticTokenDelta(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
@@ -383,28 +407,24 @@ class LspFeatureHandlers {
 	}
 
 	function codeActions(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = protocol.document(request),
-			params = LspProtocol.required(request, "params"),
-			range = LspProtocol.required(params, "range"),
-			start = LspProtocol.positionOffset(document, LspProtocol.required(range, "start")),
-			end = LspProtocol.positionOffset(document, LspProtocol.required(range, "end"));
+		var query = DocumentQuery.over(protocol, request, token),
+			document = query.document,
+			start = query.start.toInt(),
+			end = query.end.toInt();
 		token.check();
-		var actions = protocol.servedOrLocal(document, CodeActions, start, end, token, AnyAnalysis,
-			served -> [for (action in served.actions ?? []) {
-				var diag = action.diagnostic;
-				codeActionJson(protocol, action.title, action.preferred,
-					diag == null ? null : CheckSessions.diagnostics(document.snapshot, [diag])[0],
-					[for (edit in action.edits)
-					{
-						path: edit.range.path,
-						range: LspProtocol.servedRangeJson(edit.range),
-						newText: edit.text
-					}]);
-			}],
-				local -> [for (action in local.codeActions(protocol.compilerPath(document), start.toInt(), end.toInt()))
+		var actions = query.answer(CodeActions, AnyAnalysis, served -> [for (action in served.actions ?? []) {
+			var diag = action.diagnostic;
+			codeActionJson(protocol, action.title, action.preferred,
+				diag == null ? null : CheckSessions.diagnostics(document.snapshot, [diag])[0], [
+					for (edit in action.edits)
+						({path: edit.range.path, range: LspWire.servedRange(edit.range), newText: edit.text}:FileEdit)
+				]);
+		}], (local, path) -> [
+			for (action in local.codeActions(path, start, end))
 				codeActionJson(protocol, action.title, action.preferred, action.diagnostic,
-				[for (edit in action.edits) codeActionEdit(protocol, edit)], action.kind)]);
-		for (lintAction in protocol.lint.codeActions(document, start.toInt(), end.toInt(), token))
+				[for (edit in action.edits) codeActionEdit(protocol, edit)], action.kind)
+		]);
+		for (lintAction in protocol.lint.codeActions(document, start, end, token))
 			actions.push(lintAction);
 		return actions;
 	}
@@ -413,7 +433,7 @@ class LspFeatureHandlers {
 	 * An edit of the editor's own code action or rename, in the text of its file the editor holds: the open document's, else the
 	 * disk's.
 	 */
-	function codeActionEdit(protocol:LspProtocol, edit:TextEdit):ActionEdit {
+	function codeActionEdit(protocol:LspProtocol, edit:TextEdit):FileEdit {
 		var diskPath = protocol.project.diskPath(edit.path),
 			open = protocol.documents.forPath(diskPath),
 			target = open != null ? open.snapshot : protocol.closedSourceForPath(edit.path, diskPath);
@@ -426,7 +446,7 @@ class LspFeatureHandlers {
 
 	/** A quick fix of `diagnostic` whose edits (`path` on disk, `range` as LSP's) are versioned for the documents open. */
 	function codeActionJson(protocol:LspProtocol, title:String, preferred:Bool, diagnostic:Null<Diagnostic>,
-			edits:Array<ActionEdit>, ?kind:Null<String>):Dynamic
+			edits:Array<FileEdit>, ?kind:Null<String>):Dynamic
 		return {
 			title: title,
 			kind: kind ?? "quickfix",
@@ -440,8 +460,7 @@ class LspFeatureHandlers {
 	 * request names no files. A failure leaves the rename to go ahead unedited rather than failing it.
 	 */
 	function willRenameFiles(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
-		var params:Dynamic = DynamicAccess.field(request, "params"),
-			files:Dynamic = params == null ? null : DynamicAccess.field(params, "files");
+		var files:Dynamic = LspWire.dig(request, ["params", "files"]);
 		if (!(files is Array))
 			return null;
 		var renames:Array<PathRename> = [];
@@ -471,7 +490,7 @@ class LspFeatureHandlers {
 					texts.set(protocol.project.diskPath(path), document.source);
 			}
 			token.check();
-			var snapshots:Map<String, SourceFile> = [], result:Array<ActionEdit> = [];
+			var snapshots:Map<String, SourceFile> = [], result:Array<FileEdit> = [];
 			for (edit in new ModuleRenames(protocol.project, texts).plan(renames)) {
 				var source = snapshots.get(edit.path)
 					?? renamedSnapshot(protocol, edit.path, texts.get(edit.path) ?? "");
@@ -498,9 +517,9 @@ class LspFeatureHandlers {
 		return new SourceFile(path, text, false, path);
 	}
 
-	/** The workspace edit of `edits` (a code action's or a rename's), by file, versioned for those of `documents`. */
-	static function workspaceEditJson(documents:DocumentStore, edits:Array<ActionEdit>):Dynamic {
-		var changes:Map<String, Array<Dynamic>> = [],
+	/** The workspace edit of `edits`, by file, versioned for those of `documents`. */
+	static function workspaceEditJson(documents:DocumentStore, edits:Array<FileEdit>):Dynamic {
+		var changes:Map<String, Array<LspTextEdit>> = [],
 			versions:Map<String, Int> = [],
 			order:Array<String> = [];
 		for (edit in edits) {
@@ -513,7 +532,7 @@ class LspFeatureHandlers {
 			}
 			if (open != null)
 				versions.set(uri, open.version);
-			existing.push({range: edit.range, newText: edit.newText});
+			existing.push(LspWire.textEdit(edit.range, edit.newText));
 		}
 		return {documentChanges: [for (uri in order)
 			{
@@ -526,148 +545,117 @@ class LspFeatureHandlers {
 	}
 
 	function inlayHints(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = protocol.document(request),
-			range = LspProtocol.required(LspProtocol.required(request, "params"), "range"),
-			start = LspProtocol.positionOffset(document, LspProtocol.required(range, "start")),
-			end = LspProtocol.positionOffset(document, LspProtocol.required(range, "end"));
-		return protocol.servedOrLocal(document, InlayHints, start, end, token, CurrentTypes,
-			served -> [for (hint in served.hints ?? [])
-			if (hint.position >= 0 && hint.position <= document.snapshot.byteLength)
-			inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)],
-			local -> [
-				for (hint in local.inlayHints(protocol.compilerPath(document), start.toInt(), end.toInt(), token))
-					if (hint.position >= 0 && hint.position <= document.snapshot.byteLength)
-					inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)
-			]);
+		var query = DocumentQuery.over(protocol, request, token), document = query.document;
+		return query.answer(InlayHints, CurrentTypes, served -> [
+			for (hint in served.hints ?? [])
+				if (hint.position >= 0 && hint.position <= document.snapshot.byteLength)
+				LspWire.inlayHint(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)
+		], (local, path) -> [
+			for (hint in local.inlayHints(path, query.start.toInt(), query.end.toInt(), token))
+				if (hint.position >= 0 && hint.position <= document.snapshot.byteLength)
+				LspWire.inlayHint(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)
+		]);
 	}
 
-	static function inlayHintJson(document:LspDocument, position:Int, label:String, kind:String, paddingLeft:Bool,
-			paddingRight:Bool):Dynamic
-		return {
-			position: document.position(ByteOffset.of(position)),
-			label: label,
-			kind: kind == "type" ? 1 : 2,
-			paddingLeft: paddingLeft,
-			paddingRight: paddingRight
-		};
+	function prepareCallHierarchy(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic
+		return prepareHierarchy(protocol, request, token, PrepareCallHierarchy, (local, path, offset) -> {
+			var item = local.prepareCallHierarchy(path, offset);
+			return item == null || LspProtocol.placeholderPath(item.path) ? null : callHierarchyItem(protocol, item);
+		});
 
-	function prepareCallHierarchy(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request));
-		return protocol.servedOrLocal(document, PrepareCallHierarchy, offset, offset, token, CurrentTypes,
-			function(served):Dynamic {
-				var item = served.item;
-				return item == null ? null : [servedHierarchyItemJson(protocol, item, document.path)];
-			}, function(local):Dynamic {
-			var item = local.prepareCallHierarchy(protocol.compilerPath(document), offset.toInt());
-			return item == null || LspProtocol.placeholderPath(item.path) ? null : [callHierarchyItem(protocol, item)];
+	function prepareTypeHierarchy(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic
+		return prepareHierarchy(protocol, request, token, PrepareTypeHierarchy, (local, path, offset) -> {
+			var item = local.prepareTypeHierarchy(path, offset);
+			return item == null || LspProtocol.placeholderPath(item.path) ? null : typeHierarchyItem(protocol, item);
+		});
+
+	/** The hierarchy item at the cursor, as a list of one; null for none. `local` gives the editor's compiler's. */
+	function prepareHierarchy(protocol:LspProtocol, request:Dynamic, token:CancellationToken, kind:EditorQueryKind,
+			local:(LanguageService, String, Int) -> Dynamic):Dynamic {
+		var query = DocumentQuery.at(protocol, request, token);
+		return query.answer(kind, CurrentTypes, served -> {
+			var item = served.item;
+			return (item == null ? null : [servedHierarchyItemJson(protocol, item, query.document.path)]:Dynamic);
+		}, (service, path) -> {
+			var item:Dynamic = local(service, path, query.start.toInt());
+			return (item == null ? null : [item]:Dynamic);
 		});
 	}
 
 	function callHierarchyCalls(protocol:LspProtocol, request:Dynamic, token:CancellationToken,
 			incoming:Bool):Array<Dynamic> {
-		var item:Dynamic = LspProtocol.required(LspProtocol.required(request, "params"), "item"),
-			data = LspProtocol.required(item, "data"),
-			identity = LspProtocol.requiredString(data, "identity");
-		protocol.lastQueryServed = false;
+		var data = hierarchyData(protocol, request),
+			identity = LspProtocol.requiredString(data, "identity"),
+			stale = "Call hierarchy item no longer matches its source revision";
+		function call(item:Dynamic, ranges:Array<LspRange>):Dynamic
+			return incoming ? {from: item, fromRanges: ranges} : {to: item, fromRanges: ranges};
 		if (DynamicAccess.hasField(data, "servedFor")) {
 			var served = servedHierarchyQuery(protocol, data, incoming ? IncomingCalls : OutgoingCalls, identity, token,
-				"Call hierarchy item no longer matches its source revision"),
+				stale),
 				origin = LspProtocol.requiredString(data, "servedFor");
-			return [for (call in served.calls ?? [])
-				incoming ? {
-					from: servedHierarchyItemJson(protocol, call.item, origin),
-					fromRanges: [for (range in call.ranges) LspProtocol.servedRangeJson(range)]
-				} : {
-					to: servedHierarchyItemJson(protocol, call.item, origin),
-					fromRanges: [for (range in call.ranges) LspProtocol.servedRangeJson(range)]
-				}];
+			return [
+				for (related in served.calls ?? [])
+					call(servedHierarchyItemJson(protocol, related.item, origin),
+					[for (range in related.ranges) LspWire.servedRange(range)])
+			];
 		}
 		var revision = LspProtocol.requiredInt(data, "revision");
 		var local = protocol.localService();
 		if (!local.isCallHierarchyCurrent(identity, revision))
-			throw new LspRequestError(-32801, "Call hierarchy item no longer matches its source revision");
+			throw new LspRequestError(-32801, stale);
 		var relations = incoming ? local.incomingCalls(identity, revision, token) : local.outgoingCalls(identity,
 			revision, token);
-		relations = [for (relation in relations) if (!LspProtocol.placeholderPath(relation.item.path)) relation];
-		return incoming ? [for (relation in relations)
-			{
-				from: callHierarchyItem(protocol, relation.item),
-				fromRanges: [for (range in relation.ranges) LspProtocol.sourceRange(range.file, range.start, range.end)]
-			}] : [for (relation in relations)
-			{
-				to: callHierarchyItem(protocol, relation.item),
-				fromRanges: [for (range in relation.ranges) LspProtocol.sourceRange(range.file, range.start, range.end)]
-			}];
-	}
-
-	function callHierarchyItem(protocol:LspProtocol, item:compiler.service.LanguageService.CallHierarchyItem):Dynamic {
-		var range = LspProtocol.sourceRange(item.span.file, item.span.start, item.span.end);
-		return {
-			name: item.name,
-			kind: symbolKind(item.kind),
-			detail: item.detail,
-			uri: protocol.documents.uri(protocol.project.diskPath(item.path)),
-			range: range,
-			selectionRange: range,
-			data: {
-				identity: item.identity,
-				revision: item.revision
-			}
-		};
-	}
-
-	function prepareTypeHierarchy(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request));
-		return protocol.servedOrLocal(document, PrepareTypeHierarchy, offset, offset, token, CurrentTypes,
-			function(served):Dynamic {
-				var item = served.item;
-				return item == null ? null : [servedHierarchyItemJson(protocol, item, document.path)];
-			}, function(local):Dynamic {
-			var item = local.prepareTypeHierarchy(protocol.compilerPath(document), offset.toInt());
-			return item == null || LspProtocol.placeholderPath(item.path) ? null : [typeHierarchyItem(protocol, item)];
-		});
+		return [
+			for (relation in relations)
+				if (!LspProtocol.placeholderPath(relation.item.path))
+				call(callHierarchyItem(protocol, relation.item),
+				[for (range in relation.ranges) LspProtocol.sourceRange(range.file, range.start, range.end)])
+		];
 	}
 
 	function typeHierarchyTypes(protocol:LspProtocol, request:Dynamic, token:CancellationToken,
 			supertypes:Bool):Array<Dynamic> {
-		var item:Dynamic = LspProtocol.required(LspProtocol.required(request, "params"), "item"),
-			data = LspProtocol.required(item, "data"),
-			identity = LspProtocol.requiredString(data, "identity");
-		protocol.lastQueryServed = false;
+		var data = hierarchyData(protocol, request),
+			identity = LspProtocol.requiredString(data, "identity"),
+			stale = "Type hierarchy item no longer matches its source revision";
 		if (DynamicAccess.hasField(data, "servedFor")) {
 			var served = servedHierarchyQuery(protocol, data, supertypes ? Supertypes : Subtypes, identity, token,
-				"Type hierarchy item no longer matches its source revision"),
+				stale),
 				origin = LspProtocol.requiredString(data, "servedFor");
 			return [for (related in served.types ?? []) servedHierarchyItemJson(protocol, related, origin)];
 		}
 		var revision = LspProtocol.requiredInt(data, "revision");
 		var local = protocol.localService();
 		if (!local.isTypeHierarchyCurrent(identity, revision))
-			throw new LspRequestError(-32801, "Type hierarchy item no longer matches its source revision");
+			throw new LspRequestError(-32801, stale);
 		var related = supertypes ? local.typeSupertypes(identity, revision, token) : local.typeSubtypes(identity,
 			revision, token);
-		return [for (entry in related) if (!LspProtocol.placeholderPath(entry.path)) typeHierarchyItem(protocol,
-			entry)];
+		return [
+			for (entry in related)
+				if (!LspProtocol.placeholderPath(entry.path)) typeHierarchyItem(protocol, entry)
+		];
 	}
+
+	/** The `data` of the hierarchy item that `request` follows. */
+	static function hierarchyData(protocol:LspProtocol, request:Dynamic):Dynamic {
+		var data = LspProtocol.required(LspProtocol.required(LspProtocol.required(request, "params"), "item"), "data");
+		protocol.lastQueryServed = false;
+		return data;
+	}
+
+	function callHierarchyItem(protocol:LspProtocol, item:compiler.service.LanguageService.CallHierarchyItem):Dynamic
+		return LspWire.hierarchyItem(item.name, item.kind, item.detail,
+			protocol.documents.uri(protocol.project.diskPath(item.path)),
+			LspProtocol.sourceRange(item.span.file, item.span.start, item.span.end),
+			{identity: item.identity, revision: item.revision});
 
 	/**
 	 * A hierarchy item a check session answered, whose queries go to the session of the configuration of `origin`, the document it
 	 * was prepared in (`servedFor`): its identity holds there across edits, where its revision would not.
 	 */
-	function servedHierarchyItemJson(protocol:LspProtocol, item:ServedHierarchyItem, origin:String):Dynamic {
-		var range = LspProtocol.servedRangeJson(item.range);
-		return {
-			name: item.name,
-			kind: symbolKind(item.kind),
-			detail: item.detail,
-			uri: protocol.documents.uri(item.range.path),
-			range: range,
-			selectionRange: range,
-			data: {identity: item.identity, servedFor: origin}
-		};
-	}
+	function servedHierarchyItemJson(protocol:LspProtocol, item:ServedHierarchyItem, origin:String):Dynamic
+		return LspWire.hierarchyItem(item.name, item.kind, item.detail, protocol.documents.uri(item.range.path),
+			LspWire.servedRange(item.range), {identity: item.identity, servedFor: origin});
 
 	/**
 	 * `kind` of the hierarchy item a check session answered (`data`), in the session of the configuration of the document it was
@@ -685,33 +673,21 @@ class LspFeatureHandlers {
 		return served;
 	}
 
-	function typeHierarchyItem(protocol:LspProtocol, item:compiler.service.LanguageService.TypeHierarchyItem):Dynamic {
-		var range = LspProtocol.sourceRange(item.span.file, item.span.start, item.span.end);
-		return {
-			name: item.name,
-			kind: symbolKind(item.kind),
-			detail: item.detail,
-			uri: protocol.documents.uri(protocol.project.diskPath(item.path)),
-			range: range,
-			selectionRange: range,
-			data: {
-				identity: item.identity,
-				revision: item.revision
-			}
-		};
-	}
+	function typeHierarchyItem(protocol:LspProtocol, item:compiler.service.LanguageService.TypeHierarchyItem):Dynamic
+		return LspWire.hierarchyItem(item.name, item.kind, item.detail,
+			protocol.documents.uri(protocol.project.diskPath(item.path)),
+			LspProtocol.sourceRange(item.span.file, item.span.start, item.span.end),
+			{identity: item.identity, revision: item.revision});
 
 	function hover(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request));
-		return protocol.servedOrLocal(document, Hover, offset, offset, token, AnyAnalysis,
-			served -> hoverJson(served.hover, served.documentation),
-			local -> {
-				var path = protocol.compilerPath(document),
-					value = local.hover(path, offset.toInt()),
-					documentation = local.hoverDocumentation(path, offset.toInt());
+		var query = DocumentQuery.at(protocol, request, token);
+		return query.answer(Hover, AnyAnalysis, served -> hoverJson(served.hover, served.documentation),
+			(local, path) -> {
+				var offset = query.start.toInt(),
+					value = local.hover(path, offset),
+					documentation = local.hoverDocumentation(path, offset);
 				if (value == null)
-					value = local.importHover(path, offset.toInt());
+					value = local.importHover(path, offset);
 				return hoverJson(value, documentation == null ? null : documentation.markdown);
 			});
 	}
@@ -720,18 +696,13 @@ class LspFeatureHandlers {
 	static function hoverJson(value:Null<String>, documentation:Null<String>):Dynamic
 		return value == null ? null : documentation == null || documentation.isEmpty() ? {
 			contents: {kind: "plaintext", value: value}
-		} : {
-			contents: {kind: "markdown", value: "```haxe\n" + value + "\n```\n\n" + documentation}
-		};
+		} : {contents: LspWire.markdown("```haxe\n" + value + "\n```\n\n" + documentation)};
 
 	function signatureHelp(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request));
-		var signature = protocol.servedOrLocal(document, EditorQueryKind.SignatureHelp, offset, offset, token,
-			AnyAnalysis,
-			served -> served.signature,
-			local -> {
-				var value = local.signatureHelp(protocol.compilerPath(document), offset.toInt());
+		var query = DocumentQuery.at(protocol, request, token);
+		var signature = query.answer(EditorQueryKind.SignatureHelp, AnyAnalysis, served -> served.signature,
+			(local, path) -> {
+				var value = local.signatureHelp(path, query.start.toInt());
 				return (value == null ? null : {
 					label: value.label,
 					parameters: value.parameters,
@@ -747,18 +718,13 @@ class LspFeatureHandlers {
 		return value == null ? null : {
 			signatures: [{
 				label: value.label,
-				documentation: value.documentation == null ? null : {
-					kind: "markdown",
-					value: value.documentation
-				},
+				documentation: value.documentation == null ? null : LspWire.markdown(value.documentation),
 				parameters: [for (index in 0...value.parameters.length)
 					{
 						label: value.parameters[index],
 						documentation: (value.parameterDocumentation == null
-							|| value.parameterDocumentation[index] == null) ? null : {
-								kind: "markdown",
-								value: value.parameterDocumentation[index]
-							}
+							|| value.parameterDocumentation[index] == null)
+							? null : LspWire.markdown(value.parameterDocumentation[index])
 					}]
 			}],
 			activeSignature: 0,
@@ -768,19 +734,17 @@ class LspFeatureHandlers {
 
 	function definition(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
 		protocol.lastForegroundAnalysisMs = 0;
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request)),
+		var query = DocumentQuery.at(protocol, request, token),
+			document = query.document,
+			offset = query.start,
 			served = protocol.servedQuery(document, Definition, offset, offset, token);
-		if (served != null) {
-			var range = served.definition;
-			return range == null ? null : protocol.servedLocationJson(range);
-		}
+		if (served != null)
+			return servedDefinitionJson(protocol, served);
 		var path = protocol.compilerPath(document);
 		if (!protocol.localService().isCurrent(path)) {
 			var fastImport = protocol.localService().importDefinition(path, offset.toInt());
 			if (fastImport != null && fastImport.stale != true && !LspProtocol.placeholderPath(fastImport.path))
-				return protocol.locationJson(fastImport.path, fastImport.span.start, fastImport.span.end,
-					fastImport.span.file);
+				return locationJson(protocol, fastImport);
 		}
 		protocol.ensureAnalyzed(document, token);
 		var local = protocol.localService(),
@@ -794,89 +758,84 @@ class LspFeatureHandlers {
 					"Definition could not be resolved because analysis failed: " + protocol.foregroundAnalysisFailure);
 			return null;
 		}
-		return (location.stale == true
-			|| LspProtocol.placeholderPath(location.path)) ? null : protocol.locationJson(location.path,
-			location.span.start, location.span.end, location.span.file);
+		return currentLocationJson(protocol, location);
 	}
 
 	function typeDefinition(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request));
-		return protocol.servedOrLocal(document, TypeDefinition, offset, offset, token, NavigationSyntax,
-			function(served):Dynamic {
-				var range = served.definition;
-				return range == null ? null : protocol.servedLocationJson(range);
-			}, function(local):Dynamic {
-			var path = protocol.compilerPath(document),
-				location = local.typeDefinition(path, offset.toInt(), token);
-			if (location == null && !local.isCurrent(path) && protocol.foregroundAnalysisFailure != null)
-				throw new LspRequestError(-32801,
-					"Type information is unavailable because analysis failed: " + protocol.foregroundAnalysisFailure);
-			return (location == null || location.stale == true
-				|| LspProtocol.placeholderPath(location.path)) ? null : protocol.locationJson(location.path,
-				location.span.start, location.span.end, location.span.file);
-		});
+		var query = DocumentQuery.at(protocol, request, token);
+		return query.answer(TypeDefinition, NavigationSyntax, served -> servedDefinitionJson(protocol, served),
+			(local, path) -> {
+				var location = local.typeDefinition(path, query.start.toInt(), token);
+				if (location == null && !local.isCurrent(path) && protocol.foregroundAnalysisFailure != null)
+					throw new LspRequestError(-32801,
+						"Type information is unavailable because analysis failed: "
+						+ protocol.foregroundAnalysisFailure);
+				return currentLocationJson(protocol, location);
+			});
 	}
 
 	function implementations(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request));
-		return protocol.servedOrLocal(document, Implementations, offset, offset, token, CurrentTypes,
-			served -> [for (range in served.locations ?? []) protocol.servedLocationJson(range)],
-			local -> [
-				for (location in local.implementations(protocol.compilerPath(document), offset.toInt(), token))
-					if (!LspProtocol.placeholderPath(location.path))
-					protocol.locationJson(location.path, location.span.start, location.span.end, location.span.file)
-			]);
+		var query = DocumentQuery.at(protocol, request, token);
+		return query.answer(Implementations, CurrentTypes, served -> servedLocationsJson(protocol, served),
+			(local, path) -> locationsJson(protocol, local.implementations(path, query.start.toInt(), token)));
 	}
 
 	function references(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request));
-		return protocol.servedOrLocal(document, References, offset, offset, token, CurrentTypes,
-			served -> [for (range in served.locations ?? []) protocol.servedLocationJson(range)],
-			local -> [
-				for (location in local.references(protocol.compilerPath(document), offset.toInt(), token))
-					if (!LspProtocol.placeholderPath(location.path))
-					protocol.locationJson(location.path, location.span.start, location.span.end, location.span.file)
-			]);
+		var query = DocumentQuery.at(protocol, request, token);
+		return query.answer(References, CurrentTypes, served -> servedLocationsJson(protocol, served),
+			(local, path) -> locationsJson(protocol, local.references(path, query.start.toInt(), token)));
 	}
 
+	static function servedDefinitionJson(protocol:LspProtocol, served:EditorAnswer):Dynamic {
+		var range = served.definition;
+		return range == null ? null : protocol.servedLocationJson(range);
+	}
+
+	static function servedLocationsJson(protocol:LspProtocol, served:EditorAnswer):Array<Dynamic>
+		return [for (range in served.locations ?? []) protocol.servedLocationJson(range)];
+
+	static function locationJson(protocol:LspProtocol, location:SymbolLocation):Dynamic
+		return protocol.locationJson(location.path, location.span.start, location.span.end, location.span.file);
+
+	/** The location a definition request answers: null for none, a stale one, and a placeholder module's. */
+	static function currentLocationJson(protocol:LspProtocol, location:Null<SymbolLocation>):Dynamic
+		return location == null || location.stale == true || LspProtocol.placeholderPath(location.path)
+			? null : locationJson(protocol, location);
+
+	static function locationsJson(protocol:LspProtocol, locations:Array<SymbolLocation>):Array<Dynamic>
+		return [
+			for (location in locations)
+				if (!LspProtocol.placeholderPath(location.path)) locationJson(protocol, location)
+		];
+
 	function prepareRename(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request));
-		return protocol.servedOrLocal(document, PrepareRename, offset, offset, token, ResolvedNames,
-			function(served):Dynamic {
-				var target = served.target;
-				return target == null ? null : {
-					range: LspProtocol.servedRangeJson(target),
-					placeholder: served.placeholder ?? ""
-				};
-			}, function(local):Dynamic {
-			var target = local.renameTarget(protocol.compilerPath(document), offset.toInt());
-			return target == null ? null : {
-				range: document.spanRange(target.span),
+		var query = DocumentQuery.at(protocol, request, token), document = query.document;
+		return query.answer(PrepareRename, ResolvedNames, served -> {
+			var target = served.target;
+			return (target == null ? null : {
+				range: LspWire.servedRange(target),
+				placeholder: served.placeholder ?? ""
+			}:Dynamic);
+		}, (local, path) -> {
+			var target = local.renameTarget(path, query.start.toInt());
+			return (target == null ? null : {
+				range: LspWire.range(document, target.span.start, target.span.end),
 				placeholder: target.name
-			};
+			}:Dynamic);
 		});
 	}
 
 	function rename(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
-		var document = protocol.document(request),
-			offset = LspProtocol.positionOffset(document, LspProtocol.position(request)),
+		var query = DocumentQuery.at(protocol, request, token),
 			newName = LspProtocol.requiredString(LspProtocol.required(request, "params"), "newName");
-		var edits = protocol.servedOrLocal(document, Rename, offset, offset, token, ResolvedNames,
-			served -> [for (edit in served.edits ?? [])
-			({
-				path: edit.range.path,
-				range: LspProtocol.servedRangeJson(edit.range),
-				newText: edit.text
-			}:ActionEdit)],
-			local -> [for (edit in local.rename(protocol.compilerPath(document), offset.toInt(), newName, token)) {
-				if (edit.stale == true)
-					throw new LspRequestError(-32801, "Rename result is based on stale source");
-				codeActionEdit(protocol, edit);
-			}], newName);
+		var edits = query.answer(Rename, ResolvedNames, served -> [
+			for (edit in served.edits ?? [])
+				({path: edit.range.path, range: LspWire.servedRange(edit.range), newText: edit.text}:FileEdit)
+		], (local, path) -> [for (edit in local.rename(path, query.start.toInt(), newName, token)) {
+			if (edit.stale == true)
+				throw new LspRequestError(-32801, "Rename result is based on stale source");
+			codeActionEdit(protocol, edit);
+		}], newName);
 		return workspaceEditJson(protocol.documents, edits);
 	}
 
@@ -950,31 +909,6 @@ class LspFeatureHandlers {
 		return true;
 	}
 
-	static function symbolKind(kind:String):Int
-		return switch kind {
-			case "class": 5;
-			case "struct": 23;
-			case "method": 6;
-			case "field": 8;
-			case "function": 12;
-			case "enum": 10;
-			case "interface": 11;
-			case "type": 26;
-			default: 13;
-		};
-
-	static function completionKind(kind:String):Int
-		return switch kind {
-			case "method": 2;
-			case "function": 3;
-			case "field": 5;
-			case "class": 7;
-			case "struct": 22;
-			case "interface": 8;
-			case "enum": 13;
-			case "enumCase": 20;
-			default: 6;
-		};
 	function codeLenses(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
 		var document = protocol.document(request);
 		protocol.ensureAnalyzed(document, token);
@@ -986,7 +920,7 @@ class LspFeatureHandlers {
 				if (args.length > 0)
 					args[0] = document.path;
 				{
-					range: LspProtocol.sourceRange(document.snapshot, lens.span.start, lens.span.end),
+					range: LspWire.range(document, lens.span.start, lens.span.end),
 					command: {
 						title: lens.title,
 						command: lens.command,
@@ -995,5 +929,4 @@ class LspFeatureHandlers {
 				};
 			}];
 	}
-
 }
