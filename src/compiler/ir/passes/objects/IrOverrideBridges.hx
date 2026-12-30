@@ -10,7 +10,6 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -40,10 +39,16 @@ class IrOverrideBridges extends IrFunctionPass {
 	public static inline final CALL_PREFIX = "$override-call:";
 
 	/**
-	 * The program-wide fact a rewrite reads: 0 when no slot needs a bridge, so no call changes. With bridges it is not stated per
-	 * call (`IrStageFacts.UNKNOWN`): every function is rewritten again, and the call adapters are made as the rewrites meet the calls.
+	 * The facts a rewrite reads: whether any slot needs a bridge (no call changes when none does), and, per receiver class and
+	 * method a virtual call names, the signature of the slot it calls through, keyed `receiver\nmethod`: 0 for no slot, else the
+	 * number of the signature's text. A function is rewritten again only when one of those it read changes.
 	 */
 	static inline final BRIDGED = 0;
+
+	static inline final SLOT = 1;
+
+	/** The one helper a rewrite asks for: the call adapter of `Function([receiver].concat(arguments), result)` and a method. */
+	static inline final CALL_ADAPTER = 0;
 
 	/** The objects, with the slots of the bridged overrides pointing at their bridges after `prepare`. */
 	public var objects(default, null):Array<IrObject>;
@@ -86,10 +91,11 @@ class IrOverrideBridges extends IrFunctionPass {
 	override public function hasSummary():Bool
 		return false;
 
-	override public function makesRequests():Bool
-		return false;
-
 	override public function appendsOnly():Bool
+		return true;
+
+	// `finishAppended` says what is added, so a run hands its baseline on uncopied although rewrites make requests.
+	override public function finishAppends():Bool
 		return true;
 
 	override public function rewrites():Null<Array<IrOpcode>>
@@ -288,8 +294,22 @@ class IrOverrideBridges extends IrFunctionPass {
 		}
 	}
 
-	override public function fact(kind:Int, key:String):Int
-		return bridges.length == 0 ? 0 : IrStageFacts.UNKNOWN;
+	override public function fact(kind:Int, key:String):Int {
+		if (kind == BRIDGED)
+			return bridges.length == 0 ? 0 : 1;
+		var parts = key.split("\n"),
+			slot = signatureOf(byName.get(parts[0]), parts[1]);
+		if (slot == null)
+			return 0;
+		var memos = stageMemos;
+		// Without a session no value is compared with an earlier one.
+		if (memos == null)
+			return 1;
+		// What a call and its adapter take from the slot: everything of its signature but the receiver.
+		return memos.stageFacts
+			.intern(IrTypeIdentity.listText([for (index in 1...slot.arguments.length) slot.arguments[index].type])
+			+ ":" + IrTypeIdentity.text(slot.result));
+	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (reader.read(BRIDGED, "") == 0)
@@ -298,7 +318,7 @@ class IrOverrideBridges extends IrFunctionPass {
 		for (block in 0...source.blockCount()) {
 			var row = source.firstRow(block);
 			while (row >= 0) {
-				if (adapterOf(source, row) != null)
+				if (adapterOf(source, row, reader) != null)
 					found = true;
 				row = source.nextRow(row);
 			}
@@ -309,7 +329,7 @@ class IrOverrideBridges extends IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				var adapter = adapterOf(body, row);
+				var adapter = adapterOf(body, row, reader);
 				if (adapter != null)
 					body.setOperation(row, IrOpcode.Call, IrSymbol.of(adapter).id);
 				row = body.nextRow(row);
@@ -326,41 +346,56 @@ class IrOverrideBridges extends IrFunctionPass {
 		};
 
 	/**
-	 * The call adapter a virtual call in `row` goes through, made the first time it is met: one made with other types than its
+	 * The call adapter a virtual call in `row` goes through, asked for where it is met: one made with other types than its
 	 * slot's; null for any other row.
 	 */
-	function adapterOf(body:IrBody, row:Int):Null<String> {
+	function adapterOf(body:IrBody, row:Int, reader:IrFactReader):Null<String> {
 		if (body.opcode(row) != IrOpcode.MethodCall)
 			return null;
-		var receiver = body.valueType(body.operand(row, 0)),
-			method = body.symbol(row).name,
-			slot = slotSignature(receiver, method);
+		var receiver = body.valueType(body.operand(row, 0)), method = body.symbol(row).name;
+		switch receiver {
+			case Obj(nameSym):
+				reader.read(SLOT, nameSym.name() + "\n" + method);
+			default:
+		}
+		var slot = slotSignature(receiver, method);
 		if (slot == null)
 			return null;
 		var argumentTypes = [for (index in 1...body.operandCount(row)) body.valueType(body.operand(row, index))],
 			output = body.valueType(body.output(row));
 		if (callMatches(slot, argumentTypes, output))
 			return null;
-		var name = callAdapterName(receiver, method, argumentTypes, output),
-			id = SymbolTable.intern(name);
-		if (!adapters.exists(id))
-			adapters.set(id, callAdapter(name, receiver, method, argumentTypes, output, slot, rewrittenByName));
-		return name;
+		reader.request(CALL_ADAPTER, Function([receiver].concat(argumentTypes), output), method);
+		return callAdapterName(receiver, method, argumentTypes, output);
 	}
 
-	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}
+	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
+		var method = name;
+		if (method == null)
+			return;
+		switch type {
+			case Function(parameters, result):
+				var receiver = parameters[0],
+					argumentTypes = parameters.slice(1),
+					adapter = callAdapterName(receiver, method, argumentTypes, result),
+					id = SymbolTable.intern(adapter),
+					slot = slotSignature(receiver, method);
+				if (slot != null && !adapters.exists(id))
+					adapters.set(id,
+						callAdapter(adapter, receiver, method, argumentTypes, result, slot, rewrittenByName));
+			default:
+		}
+	}
 
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+	override public function finishAppended(functions:std.collections.ReadonlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		if (bridges.length == 0)
-			return functions;
+			return [];
 		var made = [for (adapter in adapters) adapter];
 		made.sort((a, b) -> std.Comparison.compare(a.name, b.name));
-		var result = functions.copy();
-		for (adapter in made)
-			result.push(adapter);
 		for (bridge in bridges)
-			result.push(bridge);
-		return result;
+			made.push(bridge);
+		return made;
 	}
 
 	/** One adapter per receiver class, method and caller signature. */

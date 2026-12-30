@@ -41,7 +41,7 @@ class Compiler extends CompilerBase {
 	 * compares them starts the fresh build so.
 	 *
 	 * Declared here alone: an override in this class that only narrowed the result would put a bridge in the compiler's own
-	 * method tables, and `IrOverrideBridges` makes every function again in a program with one, in each warm or restarted build.
+	 * method tables, which `IrOverrideBridges` would have to serve in every build of the compiler.
 	 */
 	public function withClassIdsOf(session:CompilerBase):Compiler {
 		if (state.compiledOnce)

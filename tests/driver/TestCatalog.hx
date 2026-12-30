@@ -172,6 +172,7 @@ class TestCatalog {
 		"WasmGcReleaseUnitCacheMain",
 		"WasmDispatcherRestartMain",
 		"HlcLeafOptMain",
+		"OverrideBridgeReuseMain",
 		"CBootConstantsMain",
 		"StoredModulesRestartMain",
 		"ClosureTargetRestartMain",
