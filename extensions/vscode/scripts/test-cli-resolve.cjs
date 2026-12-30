@@ -6,19 +6,19 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-function loadResolveCli() {
+function loadCli() {
   try {
-    return require(path.join(__dirname, "..", "src", "cli.ts")).resolveCli;
+    return require(path.join(__dirname, "..", "src", "cli.ts"));
   } catch (tsError) {
     try {
-      return require(path.join(__dirname, "..", "dist", "cli.js")).resolveCli;
+      return require(path.join(__dirname, "..", "dist", "cli.js"));
     } catch {
       throw tsError;
     }
   }
 }
 
-const resolveCli = loadResolveCli();
+const {resolveCli, resolveSymlinkTarget} = loadCli();
 
 function makeExists(files, caseInsensitive = false) {
   const normalized = new Set(files.map(file => (caseInsensitive ? file.toLowerCase() : file)));
@@ -221,6 +221,64 @@ test("Real OS resolve + spawn in path with spaces (no ENOENT)", () => {
       assert.equal(res.status, 0);
       assert.ok((res.stdout || "").includes("spawned:lsp"), `Unexpected stdout: ${res.stdout}`);
     }
+  } finally {
+    fs.rmSync(base, {recursive: true, force: true});
+  }
+});
+
+test("POSIX ~ inside PATH and darwin Homebrew fallback", () => {
+  const env = {
+    PATH: "~/.local/bin:/usr/bin:/bin",
+    HOME: "/Users/alice"
+  };
+  const localHit = resolveCli("haxeon", [], env, "darwin", makeExists(["/Users/alice/.local/bin/haxeon"]));
+  assert.equal(localHit.found, true);
+  assert.equal(localHit.command, "/Users/alice/.local/bin/haxeon");
+
+  const brewHit = resolveCli("haxeon", [], {PATH: "/usr/bin:/bin", HOME: "/Users/alice"}, "darwin", makeExists(["/opt/homebrew/bin/haxeon"]));
+  assert.equal(brewHit.found, true);
+  assert.equal(brewHit.command, "/opt/homebrew/bin/haxeon");
+  assert.equal(brewHit.needsShell, false);
+});
+
+test("POSIX does not expand Windows %VAR% or ~\\ syntax", () => {
+  const env = {HOME: "/Users/alice", FOO: "bar"};
+  const literalPercent = resolveCli("/tmp/%FOO%/haxeon", [], env, "darwin", makeExists(["/tmp/%FOO%/haxeon"]));
+  assert.equal(literalPercent.found, true);
+  assert.equal(literalPercent.command, "/tmp/%FOO%/haxeon");
+
+  const missingBackslash = resolveCli("~\\bin\\haxeon", [], env, "darwin", () => false);
+  assert.equal(missingBackslash.found, false);
+  assert.ok(!missingBackslash.searched.some(candidate => candidate.startsWith("/Users/alice")));
+});
+
+test("POSIX skips non-executable files and reports them when missing", () => {
+  if (process.platform === "win32") return;
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "haxeon-cli-perm-"));
+  const badDir = path.join(base, "bad");
+  const goodDir = path.join(base, "good");
+  fs.mkdirSync(badDir, {recursive: true});
+  fs.mkdirSync(goodDir, {recursive: true});
+  try {
+    const badBin = path.join(badDir, "haxeon");
+    fs.writeFileSync(badBin, "#!/bin/sh\necho no\n", {mode: 0o644});
+
+    const missing = resolveCli("haxeon", [], {PATH: badDir}, process.platform);
+    assert.equal(missing.found, false);
+    assert.deepEqual(missing.nonExecutable, [badBin]);
+
+    const goodBin = path.join(goodDir, "haxeon");
+    fs.writeFileSync(goodBin, "#!/bin/sh\necho ok\n", {mode: 0o755});
+    const linkBin = path.join(goodDir, "haxeon-link");
+    fs.symlinkSync(goodBin, linkBin);
+
+    const found = resolveCli("haxeon", [], {PATH: `${badDir}:${goodDir}`}, process.platform);
+    assert.equal(found.found, true);
+    assert.equal(found.command, goodBin);
+
+    const realTarget = resolveSymlinkTarget(linkBin);
+    assert.equal(realTarget, fs.realpathSync(goodBin));
+    assert.equal(resolveSymlinkTarget(goodBin), fs.realpathSync(goodBin) !== goodBin ? fs.realpathSync(goodBin) : undefined);
   } finally {
     fs.rmSync(base, {recursive: true, force: true});
   }

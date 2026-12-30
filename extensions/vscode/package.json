@@ -38,7 +38,7 @@
     "build": "npm run compile",
     "vscode:prepublish": "npm run build",
     "check": "tsc -p ./ --noEmit && tsc -p ./tsconfig.webview.json",
-    "test": "node scripts/test-cli-resolve.cjs && node scripts/test-explorer-parse.cjs && node scripts/test-grammar.cjs"
+    "test": "node scripts/test-cli-resolve.cjs && node scripts/test-explorer-parse.cjs && node scripts/test-lsp-status.cjs && node scripts/test-grammar.cjs"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"

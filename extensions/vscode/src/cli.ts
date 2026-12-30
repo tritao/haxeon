@@ -1,4 +1,4 @@
-import {statSync} from "node:fs";
+import {accessSync, constants, realpathSync, statSync} from "node:fs";
 import {homedir} from "node:os";
 import * as path from "node:path";
 
@@ -7,13 +7,35 @@ export interface ResolvedCli {
   needsShell: boolean;
   found: boolean;
   searched: string[];
+  nonExecutable?: string[];
 }
 
-function defaultExists(filePath: string): boolean {
+function isFile(filePath: string): boolean {
   try {
     return statSync(filePath).isFile();
   } catch {
     return false;
+  }
+}
+
+function defaultExists(filePath: string, platform: NodeJS.Platform): boolean {
+  if (!isFile(filePath)) return false;
+  if (platform !== "win32") {
+    try {
+      accessSync(filePath, constants.X_OK);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function resolveSymlinkTarget(filePath: string): string | undefined {
+  try {
+    const real = realpathSync(filePath);
+    return real !== filePath ? real : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -50,12 +72,14 @@ function expandPath(
   platform: NodeJS.Platform,
   pathMod: typeof path.posix | typeof path.win32
 ): string {
-  let expanded = raw.replace(/%([^%]+)%/g, (match, name: string) => getEnv(env, name, platform) ?? match);
+  let expanded = platform === "win32"
+    ? raw.replace(/%([^%]+)%/g, (match, name: string) => getEnv(env, name, platform) ?? match)
+    : raw;
   expanded = expanded.replace(
     /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g,
     (match, braced: string | undefined, bare: string | undefined) => getEnv(env, braced ?? bare ?? "", platform) ?? match
   );
-  if (expanded === "~" || expanded.startsWith("~/") || expanded.startsWith("~\\")) {
+  if (expanded === "~" || expanded.startsWith("~/") || (platform === "win32" && expanded.startsWith("~\\"))) {
     const home = getHomeDir(env, platform);
     if (home) {
       expanded = expanded === "~" ? home : pathMod.join(home, expanded.slice(2));
@@ -94,15 +118,18 @@ export function resolveCli(
   workspaceFolders: readonly string[] = [],
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
-  exists: (p: string) => boolean = defaultExists
+  exists?: (p: string) => boolean
 ): ResolvedCli {
   const pathMod = platform === "win32" ? path.win32 : path.posix;
+  const usingDefaultExists = exists === undefined;
+  const checkExists = exists ?? ((p: string) => defaultExists(p, platform));
   const trimmed = configuredPath.trim();
   const effective = trimmed || "haxeon";
   const expanded = expandPath(effective, env, platform, pathMod);
   const winExts = platform === "win32" ? getWindowsExtensions(env) : [];
 
   const searched: string[] = [];
+  const nonExecutable: string[] = [];
   const seen = new Set<string>();
 
   const tryCandidate = (candidate: string): ResolvedCli | undefined => {
@@ -110,13 +137,16 @@ export function resolveCli(
     if (seen.has(key)) return undefined;
     seen.add(key);
     searched.push(candidate);
-    if (exists(candidate)) {
+    if (checkExists(candidate)) {
       return {
         command: candidate,
         needsShell: isBatchScript(candidate, platform),
         found: true,
         searched
       };
+    }
+    if (usingDefaultExists && platform !== "win32" && isFile(candidate)) {
+      nonExecutable.push(candidate);
     }
     return undefined;
   };
@@ -157,7 +187,8 @@ export function resolveCli(
       command: configuredPath,
       needsShell: isBatchScript(configuredPath, platform),
       found: false,
-      searched
+      searched,
+      ...(nonExecutable.length > 0 ? {nonExecutable} : {})
     };
   }
 
@@ -171,6 +202,7 @@ export function resolveCli(
         dir = dir.slice(1, -1);
       }
       if (!dir) continue;
+      dir = expandPath(dir, env, platform, pathMod);
       const hit = tryWithExtensions(pathMod.join(dir, expanded), false);
       if (hit) return hit;
     }
@@ -216,6 +248,7 @@ export function resolveCli(
     command: configuredPath,
     needsShell: isBatchScript(configuredPath, platform),
     found: false,
-    searched
+    searched,
+    ...(nonExecutable.length > 0 ? {nonExecutable} : {})
   };
 }
