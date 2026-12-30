@@ -13,11 +13,10 @@ import haxeon.ui.widgets.text.TextEditorLayout.VisibleSegment;
  * Manages normalized collapsed code-folding ranges, hidden-line synchronization
  * on `SegmentMap`, and the cached inline `…` pill painted at folded headers.
  */
-@:access(haxeon.ui.widgets.text.TextEditorLayout)
 internal class TextEditorFolding implements Disposable {
-	static inline var pillGapX:Float = 6.0;
-	static inline var pillPadX:Float = 6.0;
-	static inline var pillLabel:String = "…";
+	static inline final pillGapX:Float = 6.0;
+	static inline final pillPadX:Float = 6.0;
+	static inline final pillLabel:String = "…";
 
 	var ranges:Array<TextFoldRange> = [];
 	var hasHiddenInMap:Bool = false;
@@ -226,8 +225,8 @@ internal class TextEditorFolding implements Disposable {
 		hasHiddenInMap = ranges.length > 0;
 		if (changed) {
 			owner.clearRangeGeometryCache();
-			owner.geometryRevision++;
-			owner.visualRowsRevision++;
+			owner.bumpGeometryRevision();
+			owner.bumpVisualRowsRevision();
 			owner.coveredTop = 1.0;
 			owner.coveredBottom = 0.0;
 		}
@@ -310,9 +309,10 @@ internal class TextEditorFolding implements Disposable {
 			if (rect.x > maxX || rect.x + rect.width < minX)
 				continue;
 			canvas.fillRoundedRect(rect, 3.5, border);
-			if (rect.width > 2.0 && rect.height > 2.0)
+			if (rect.width > 2.0 && rect.height > 2.0) {
 				canvas.fillRoundedRect(Rect(rect.x + 1.0, rect.y + 1.0, rect.width - 2.0, rect.height - 2.0),
 					2.5, bg);
+			}
 			final textY = rect.y + (rect.height - metricsH) * 0.5;
 			canvas.drawText(cached, rect.x + pillPadX, textY);
 		}
@@ -365,9 +365,10 @@ internal class TextEditorFolding implements Disposable {
 	static function sameRanges(a:Array<TextFoldRange>, b:Array<TextFoldRange>):Bool {
 		if (a.length != b.length)
 			return false;
-		for (i in 0...a.length)
+		for (i in 0...a.length) {
 			if (a[i] != b[i])
 				return false;
+		}
 		return true;
 	}
 

@@ -377,7 +377,9 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			} else {
 				Text(unit, null, context.theme.tokens.textSecondary, UnitTextStyle, TextRole.Caption);
 			}
-		} else null;
+		} else {
+			null;
+		};
 		return TextField(state.draftOrValue(descriptor, value), next -> state.setDraft(descriptor, next),
 			inlineUnit ? UnitInputStyle : FieldInputStyle, accessibleName(descriptor),
 			placeholder: isMixed(value) ? "Mixed" : null,
@@ -428,22 +430,11 @@ private struct NumericScrubUnit implements Stateful<NumericScrubState> implement
 	static final Kind = StyleType("numeric-scrub-unit");
 	static final UnitTextStyle = TextStyleOverride.paragraph(TextWrap.None);
 
-	public final unit:String;
-	public final value:Float;
-	public final integer:Bool;
-	public final step:Float;
-	public final minimum:Null<Float>;
-	public final maximum:Null<Float>;
 	public final onScrub:haxeon.ui.core.Handler<(Float) -> Void>;
 
-	public function new(unit:String, value:Float, integer:Bool, step:Float, minimum:Null<Float>,
-			maximum:Null<Float>, escaping onScrub:(Float) -> Void) {
-		this.unit = unit;
-		this.value = value;
-		this.integer = integer;
-		this.step = step;
-		this.minimum = minimum;
-		this.maximum = maximum;
+	public function new(public final unit:String, public final value:Float, public final integer:Bool,
+			public final step:Float, public final minimum:Null<Float>, public final maximum:Null<Float>,
+			escaping onScrub:(Float) -> Void) {
 		this.onScrub = haxeon.ui.core.Handler(onScrub);
 	}
 

@@ -11,7 +11,6 @@ import haxeon.ui.widgets.text.TextEditorState.TextSelection;
  * Paint-only renderer for invisible whitespace markers (spaces, tabs, and line breaks).
  * Keeps source offsets and shaping untouched.
  */
-@:access(haxeon.ui.widgets.text.TextEditorLayout)
 internal class TextEditorWhitespace {
 	/** Renders visible whitespace markers across `[minY, maxY]` and `[minX, maxX]`. */
 	internal static function paint(owner:TextEditorLayout, canvas:Canvas, mode:String,

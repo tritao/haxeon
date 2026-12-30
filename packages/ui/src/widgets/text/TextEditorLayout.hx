@@ -62,9 +62,9 @@ class TextEditorLayout implements Disposable {
 	static inline final defaultViewport:Float = 1000.0;
 
 	/** Shared global cap on live native text layouts across all editor instances. */
-	static inline final globalLayoutBudget:Int = 2800;
+	internal static inline final globalLayoutBudget:Int = 2800;
 
-	static var liveLayouts:Int = 0;
+	internal static var liveLayouts:Int = 0;
 	static final instances:Array<TextEditorLayout> = [];
 
 	/** Deterministic per-editor cap on live realized `TextLayout`s in virtualized mode. */
@@ -136,15 +136,15 @@ class TextEditorLayout implements Disposable {
 	/** Optional immediate callback invoked when viewport anchoring compensates for height changes above the viewport. */
 	public var onScrollAdjust:Null<(Float) -> Void>;
 
-	final map:SegmentMap;
-	final oracle:HeightOracle;
+	internal final map:SegmentMap;
+	internal final oracle:HeightOracle;
 	final realized:Array<LayoutSegment>;
 	final scratchColorBuffer:Array<Int> = [];
 	final segmentColorBuffer:Array<Int> = [];
 	final inlays:TextEditorInlays = TextEditorInlays();
 	final folding:TextEditorFolding = TextEditorFolding();
 	var rangeGeometryCache:Array<TextEditorRangeGeometryCache>;
-	var offsets:TextDocumentBuffer;
+	internal var offsets:TextDocumentBuffer;
 	var layoutRevision:Int = -1;
 	var exact:Bool = true;
 	var probed:Bool = false;
@@ -155,8 +155,8 @@ class TextEditorLayout implements Disposable {
 	var viewportTop:Float = 0.0;
 	var viewportHeight:Float = 0.0;
 	var scrollDirection:Int = 0;
-	var coveredTop:Float = 1.0;
-	var coveredBottom:Float = 0.0;
+	internal var coveredTop:Float = 1.0;
+	internal var coveredBottom:Float = 0.0;
 	var anchorOffset:Int = -1;
 	var anchorTop:Float = 0.0;
 	var heightsChanged:Bool = false;
@@ -167,7 +167,7 @@ class TextEditorLayout implements Disposable {
 	 * Creates a layout of `value` at `width`; `offsetMap` shares a document's buffer instead of copying.
 	 * Throws when `fonts` is disposed or arguments are invalid.
 	 */
-	public function new(final fonts:FontCollection, value:String, width:Float, textStyle:TextStyle,
+	public function new(internal final fonts:FontCollection, value:String, width:Float, textStyle:TextStyle,
 			paragraphStyle:ParagraphStyle, ?offsetMap:TextDocumentBuffer) {
 		if (fonts == null || fonts.isDisposed())
 			throw Exception("Editor layout requires a live font collection");
@@ -518,14 +518,14 @@ class TextEditorLayout implements Disposable {
 		evictUnused();
 	}
 
-	static inline function rawSegmentText(segment:LayoutSegment, segLayout:TextLayout):String {
+	internal static inline function rawSegmentText(segment:LayoutSegment, segLayout:TextLayout):String {
 		final proj = segment.inlayProjection;
 		return proj != null ? proj.rawText : segLayout.text;
 	}
 
 	@:allow(haxeon.ui.widgets.text.TextEditorInlays)
 	@:allow(haxeon.ui.widgets.text.TextEditorWhitespace)
-	static inline function segmentCaretAt(segLayout:TextLayout, offset:Int, affinity:Int):TextCaret
+	internal static inline function segmentCaretAt(segLayout:TextLayout, offset:Int, affinity:Int):TextCaret
 		return segLayout.caretAt(offset, affinity);
 
 	/** Synchronizes mid-line inlay projections for the active viewport immediately (e.g. when presentation changes). */
@@ -1729,7 +1729,7 @@ class TextEditorLayout implements Disposable {
 		realized.push(segment);
 	}
 
-	function styleFor(segment:LayoutSegment):ParagraphStyle
+	internal function styleFor(segment:LayoutSegment):ParagraphStyle
 		return segment.direction == TextDirection.Auto ? paragraphStyle
 			: paragraphStyle.withDirection(segment.direction);
 
@@ -1749,7 +1749,7 @@ class TextEditorLayout implements Disposable {
 		realized.remove(segment);
 	}
 
-	function measureSegment(segment:LayoutSegment, segLayout:TextLayout):Void {
+	internal function measureSegment(segment:LayoutSegment, segLayout:TextLayout):Void {
 		var metrics = segLayout.measure();
 		var measuredHeight = metrics.height.max(minimumRowHeight);
 		if ((measuredHeight - segment.height).abs() > 0.01)
@@ -1902,7 +1902,7 @@ class TextEditorLayout implements Disposable {
 		}
 	}
 
-	function visibleSegments(minY:Float, maxY:Float):Array<VisibleSegment> {
+	internal function visibleSegments(minY:Float, maxY:Float):Array<VisibleSegment> {
 		ensureRealized(minY, maxY);
 		if (heightsChanged)
 			settleAnchor();
@@ -2002,7 +2002,7 @@ class TextEditorLayout implements Disposable {
 		return offsets.codepointCount;
 	}
 
-	function segmentAtY(y:Float):VisibleSegment {
+	internal function segmentAtY(y:Float):VisibleSegment {
 		var found:Null<VisibleSegment> = null;
 		var attempts = 0;
 		while (found == null) {
@@ -2121,7 +2121,7 @@ class TextEditorLayout implements Disposable {
 		}
 	}
 
-	function releaseIdleLayouts():Void {
+	internal function releaseIdleLayouts():Void {
 		for (round in 0...2) {
 			for (other in instances) {
 				if (other != this && !other.disposed) {
@@ -2258,7 +2258,7 @@ class TextEditorLayout implements Disposable {
 
 	// --- Painting helpers ---
 
-	function groups(visible:Array<VisibleSegment>):Array<Array<VisibleSegment>> {
+	internal function groups(visible:Array<VisibleSegment>):Array<Array<VisibleSegment>> {
 		var result:Array<Array<VisibleSegment>> = [];
 		var index = 0;
 		while (index < visible.length) {
@@ -2481,8 +2481,14 @@ class TextEditorLayout implements Disposable {
 			throw Exception("Editor layout has been disposed");
 	}
 
-	function clearRangeGeometryCache():Void
+	internal function clearRangeGeometryCache():Void
 		rangeGeometryCache = [];
+
+	internal inline function bumpGeometryRevision():Void
+		geometryRevision++;
+
+	internal inline function bumpVisualRowsRevision():Void
+		visualRowsRevision++;
 }
 
 /** A realized segment paired with its document coordinates and live native layout. */

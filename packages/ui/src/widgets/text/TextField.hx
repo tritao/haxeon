@@ -346,7 +346,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		this.onTextPointerMove = onTextPointerMove == null ? null : Handler(onTextPointerMove);
 		this.onInlineHintPointerDown = onInlineHintPointerDown == null ? null : Handler(onInlineHintPointerDown);
 		this.onInlineHintPointerMove = onInlineHintPointerMove == null ? null : Handler(onInlineHintPointerMove);
-		this.foldedRanges = foldedRanges == null ? null : foldedRanges.copy();
+		this.foldedRanges = foldedRanges?.copy();
 		this.onUnfoldRange = onUnfoldRange == null ? null : Handler(onUnfoldRange);
 		this.selectionProvider = selectionProvider == null ? null : Builder(selectionProvider);
 		this.additionalSelectionProvider = additionalSelectionProvider == null
