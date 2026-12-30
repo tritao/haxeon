@@ -1354,32 +1354,7 @@ class FrontendIrAssemblyPhase {
 						ownPrints.set(fn.name, PositionalName.fingerprint(fn, cNativeNames, memos));
 				ir.positionalFingerprints = PositionalName.nested(ownPrints);
 			}
-			#if !wasm
-			if (context.livePatching) {
-				var texts:Map<String, String> =
-					[for (state in context.state.modules) state.source.path => state.source.text],
-					sources = context.sourceAnchors(),
-					abi = session == null
-						? null : {var c = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(session);
-				c == null ? null : c.hlFunctions.abi;
-				},
-					found:Map<String, compiler.abi.PositionalName.PositionalPlace> = [];
-				for (fn in cached)
-					if (PositionalName.is(fn.name)) {
-						var place = PositionalName.placeOf(fn, sources, abi == null ? null : abi.places, found),
-							parsed = PositionalName.parsePlace(place);
-						if (place == null || parsed == null)
-							continue;
-						var text = texts.get(parsed.path);
-						if (text == null)
-							continue;
-						ir.positionalPlaces.set(fn.name, place);
-						ir.positionalSources.set(parsed.path, text);
-					}
-				if (abi != null)
-					abi.places = found;
-			}
-			#end
+			context.state.backend.captureLivePositions(context, cached, ir);
 			var semantic = context.state.semanticProgram;
 			if (context.livePatching && !context.isWasmTarget() && semantic != null) {
 				var signatures = semantic.signatures;

@@ -1,6 +1,5 @@
 package compiler.compilation;
 
-import compiler.abi.RuntimeAbi;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
@@ -55,11 +54,6 @@ class WasmBackendSession implements BackendSession {
 
 	public function backendTarget():BackendTarget
 		return target;
-
-	#if !wasm
-	public function hashLink():Null<HashLinkBackendSession>
-		return null;
-	#end
 
 	public function wasm():Null<WasmBackendSession>
 		return this;
@@ -126,7 +120,7 @@ class WasmBackendSession implements BackendSession {
 			token:Null<CancellationToken>):BackendAssemblyResult {
 		var allocationAtStart = AllocationMeter.sample();
 		compiler.ir.analysis.IrReachability.IrReachabilityReport.report("final program", ir);
-		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Clock.unixTime() * 1000.0;
+		var abiPlanningDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
 		var opts = options(context);
 		var session = context.session;
@@ -147,14 +141,11 @@ class WasmBackendSession implements BackendSession {
 			var builtAt = Clock.unixTime() * 1000.0;
 			if (token != null)
 				token.check();
-			return {artifact: WasmBuild({bytes: bytes}),
+			return {
+				artifact: WasmBuild({bytes: bytes}),
 				backendState: null,
-			#if wasm
-			abi: null,
-			#else
-			abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
-			#end
-			reloadReasons: [],
+				abi: null,
+				reloadReasons: [],
 				changedFunctions: [],
 				requiresReload: false,
 				unchanged: unchanged,
@@ -173,7 +164,8 @@ class WasmBackendSession implements BackendSession {
 				allocationPhases: [
 					AllocationMeter.delta("abi", allocationAtStart, allocationAfterAbi),
 					AllocationMeter.delta("wasm-manifest-reuse", allocationAfterAbi, AllocationMeter.sample())
-				]};
+				]
+			};
 		}
 		var compiled = emitter(ir, opts,
 			{var wc: Null<WasmCacheProvider> = context.session != null
@@ -200,14 +192,11 @@ class WasmBackendSession implements BackendSession {
 		var builtAt = Clock.unixTime() * 1000.0;
 		if (token != null)
 			token.check();
-		return {artifact: WasmBuild({bytes: bytes}),
+		return {
+			artifact: WasmBuild({bytes: bytes}),
 			backendState: null,
-		#if wasm
-		abi: null,
-		#else
-		abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
-		#end
-		reloadReasons: [],
+			abi: null,
+			reloadReasons: [],
 			changedFunctions: [],
 			requiresReload: false,
 			unchanged: unchanged,
@@ -226,7 +215,8 @@ class WasmBackendSession implements BackendSession {
 			allocationPhases: [
 				AllocationMeter.delta("abi", allocationAtStart, allocationAfterAbi),
 				AllocationMeter.delta("wasm-module", allocationAfterAbi, AllocationMeter.sample())
-			]};
+			]
+		};
 	}
 
 	/** The last build's result for a build with its inputs: the module is the one this session built last, so it is unchanged. */
@@ -302,6 +292,7 @@ class WasmBackendSession implements BackendSession {
 	public function compacting():BackendSession throw new compiler.core.InternalError("Compacting a module is a HashLink operation");
 	public function liveInitializers(generator:compiler.ir.gen.IrGenerator,
 			typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.IrFunction> return [];
+	public function packLowered(scratch:compiler.core.Lz4Scratch):Void {}
 	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>,
 			ir:compiler.ir.Ir.IrProgram):Void {}
 }

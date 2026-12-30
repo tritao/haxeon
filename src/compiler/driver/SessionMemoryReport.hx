@@ -110,7 +110,8 @@ class SessionMemoryReport {
 				estimatedBytes: typed == null ? 0 : typedCount * 128
 			});
 
-			var hashLink = active.backend.hashLink();
+			var hashLink:Null<compiler.compilation.HashLinkBackendSession> =
+				active.backend is compiler.compilation.HashLinkBackendSession ? cast active.backend : null;
 			var backendFuncs = 0, backendBytes = 0;
 			if (hashLink != null) {
 				var lowered = hashLink.loweredTables;

@@ -23,6 +23,7 @@ mkdir -p "$lsp_work"
 if [[ "${SKIP_LSP:-0}" != "1" || ! -f "$lsp_work/haxeon-lsp.wasm" ]]; then
 (
     cd "$root"
+    # Note: WebLspMain.hx itself uses no Haxe 4 compat APIs, but src/compiler/** still requires --compat=haxe.
     LD_LIBRARY_PATH="$root/out/sdk/lib:$root/out/sdk/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
         "$root/out/sdk/bin/hl" "$root/bootstrap/compiler.hl" \
         --target=wasm-gc \

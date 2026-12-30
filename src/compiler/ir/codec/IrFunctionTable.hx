@@ -360,12 +360,11 @@ class IrFunctionTable extends QueryObjectTable {
 		output.int(pending.length);
 		IrBodyCodec.writeSharedCompressed(pendingBodies, identities, output);
 		var idBytes = identities.toBytes();
-		#if hl
-		if (idBytes.length >= 128) {
-			var maxPacked = std.compression.Lz4Block.maxCompressedSize(idBytes.length);
+		if (compiler.core.HostCompression.available && idBytes.length >= 128) {
+			var maxPacked = compiler.core.HostCompression.maxCompressedSize(idBytes.length);
 			var packed = std.bytes.Bytes.alloc((maxPacked + 3) & ~3);
-			var packedSize = std.compression.Lz4Block.compressInto(idBytes, idBytes.length, packed,
-				std.compression.Lz4Block.FAST);
+			var packedSize = compiler.core.HostCompression.compressInto(idBytes, idBytes.length, packed,
+				compiler.core.HostCompression.FAST);
 			if (packedSize > 0 && packedSize < idBytes.length) {
 				output.int(idBytes.length);
 				output.ownedBytes(packed, packedSize);
@@ -377,10 +376,6 @@ class IrFunctionTable extends QueryObjectTable {
 			output.int(0);
 			output.ownedBytes(idBytes, idBytes.length);
 		}
-		#else
-		output.int(0);
-		output.ownedBytes(idBytes, idBytes.length);
-		#end
 		output.ints(functionBodies, 0, functionBodies.length);
 		var mapped:Array<Int> = [];
 		for (version in versions)
@@ -506,15 +501,8 @@ class IrFunctionTable extends QueryObjectTable {
 		if (idUncompressedSize < 0)
 			throw new InternalError("invalid uncompressed IR identity table size in query store");
 		var idRaw = input.bytesInPlace();
-		var idBytes = if (idUncompressedSize > 0) {
-			#if hl
-			std.compression.Lz4Block.decompress(idRaw, 0, idRaw.length, idUncompressedSize);
-			#else
-			throw new InternalError("cannot decompress LZ4 IR identity table on this target");
-			#end
-		} else {
-			idRaw;
-		};
+		var idBytes = idUncompressedSize > 0
+			? compiler.core.HostCompression.decompress(idRaw, 0, idRaw.length, idUncompressedSize) : idRaw;
 		return IrIdentityReader.of(idBytes);
 	}
 
@@ -689,15 +677,8 @@ private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
 		var bytes = this.bytes, identities = this.identities;
 		if (bytes == null || identities == null)
 			throw new InternalError('query store body $number has neither its bytes nor a decoded form');
-		var raw = if (uncompressedSize > 0) {
-			#if hl
-			std.compression.Lz4Block.decompress(bytes, 0, bytes.length, uncompressedSize);
-			#else
-			throw new InternalError("cannot decompress LZ4 IR body on this target");
-			#end
-		} else {
-			bytes;
-		};
+		var raw = uncompressedSize > 0
+			? compiler.core.HostCompression.decompress(bytes, 0, bytes.length, uncompressedSize) : bytes;
 		var made = IrBodyCodec.decodeShared(raw, identities);
 		decoded = made;
 		this.bytes = null;
@@ -766,15 +747,8 @@ private class IrEvictedBody implements IrBodySource {
 
 	public function body():compiler.ir.IrBody {
 		var bytes = segment.bytes;
-		var raw = if (uncompressedSize > 0) {
-			#if hl
-			std.compression.Lz4Block.decompress(bytes, at, length, uncompressedSize);
-			#else
-			throw new InternalError("cannot decompress LZ4 IR body on this target");
-			#end
-		} else {
-			bytes.sub(at, length);
-		};
+		var raw = uncompressedSize > 0
+			? compiler.core.HostCompression.decompress(bytes, at, length, uncompressedSize) : bytes.sub(at, length);
 		var made = IrBodyCodec.decodeShared(raw, segment.identities);
 		made.storeEpoch = storeEpoch;
 		made.storeNumber = storeNumber;

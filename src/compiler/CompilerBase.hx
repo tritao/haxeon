@@ -601,26 +601,17 @@ class CompilerBase {
 	 * build. False when the compiler no longer holds that state.
 	 */
 	public function retractPublication(revision:Int):Bool {
-		#if wasm
-		return false;
-		#else
-		var current = (state.backend.hashLink());
-		if (current == null)
+		if (!state.backend.supportsRetraction())
 			return false;
-		var latest = current.assembler.lastRevision(),
+		var latest = state.backend.liveRevision(),
 			candidate = publication.retract(revision);
 		if (candidate == null)
 			return false;
 		restore(candidate.snapshot);
-		var retracted = (state.backend.hashLink());
-		if (retracted == null)
+		if (!state.backend.supportsRetraction())
 			return false;
-		var assembler = retracted.assembler.copy();
-		// The refused revisions were published; their numbers stay used.
-		assembler.continueRevisions(latest);
-		state.backend = retracted.over(assembler);
+		state.backend = state.backend.continueAfterRetraction(latest);
 		return true;
-		#end
 	}
 
 	public function registerNative(name:String, library:String, symbol:String, arguments:Array<CompilerType>,
@@ -754,20 +745,13 @@ class CompilerBase {
 	}
 
 	public function compact(entryModule:String):BaseCompileResult {
-		#if wasm
-		throw new InternalError("Compacting a module is a HashLink operation");
-		#else
 		if (analysisOnly)
 			throw new InternalError("an analysis-only session (Compiler.analysisOnly) does not build");
 		sessionUsed = true;
 		refreshInputs();
-		var hashLink = (state.backend.hashLink());
-		if (hashLink == null)
-			throw new InternalError("Compacting a module is a HashLink operation");
-		var result = new CompilationTransaction(this, entryModule, null, hashLink.compacting()).run();
+		var result = new CompilationTransaction(this, entryModule, null, state.backend.compacting()).run();
 		rememberCompile(entryModule, true, result);
 		return result;
-		#end
 	}
 
 	/**
@@ -1444,15 +1428,116 @@ class CompilerBase {
 	}
 
 	/**
-	 * The source of each module of the current state, of the modules it removed, and of the states a rejected or retracted
-	 * publication returns to.
+	 * The source of each module of the current state (including any `SourceFile` still referenced by live cached ASTs,
+	 * semantic models, diagnostics, or canonical declarations), of the modules it removed, and of the states a rejected or
+	 * retracted publication returns to.
 	 */
 	function heldSourcesNow():runtime.ObjectMap<SourceFile, Bool> {
 		var held = new runtime.ObjectMap<SourceFile, Bool>();
+		var lastHeld:Null<SourceFile> = null;
+		inline function holdOrigin(file:SourceFile):Void {
+			var origin = file.origin;
+			if (origin != lastHeld) {
+				lastHeld = origin;
+				held.set(origin, true);
+			}
+		}
+		function holdAst(program:Null<compiler.syntax.Ast.AstProgram>):Void {
+			if (program == null)
+				return;
+			if (program.classes.length > 0) {
+				holdOrigin(program.classes[0].span.file);
+				return;
+			}
+			if (program.functions.length > 0) {
+				holdOrigin(program.functions[0].span.file);
+				return;
+			}
+			if (program.enums.length > 0) {
+				holdOrigin(program.enums[0].span.file);
+				return;
+			}
+			if (program.interfaces.length > 0) {
+				holdOrigin(program.interfaces[0].span.file);
+				return;
+			}
+			if (program.abstracts.length > 0) {
+				holdOrigin(program.abstracts[0].span.file);
+				return;
+			}
+			if (program.aliases.length > 0) {
+				holdOrigin(program.aliases[0].span.file);
+				return;
+			}
+			var dims = program.dimensions;
+			if (dims != null && dims.length > 0) {
+				holdOrigin(dims[0].span.file);
+				return;
+			}
+			var fields = program.fields;
+			if (fields != null && fields.length > 0) {
+				holdOrigin(fields[0].span.file);
+				return;
+			}
+			for (imp in program.imports) {
+				var span = imp.span;
+				if (span != null) {
+					holdOrigin(span.file);
+					return;
+				}
+			}
+			var usings = program.usings;
+			if (usings != null && usings.length > 0)
+				holdOrigin(usings[0].span.file);
+		}
+		function holdCanonical(canonical:Null<compiler.semantic.CanonicalModule>):Void {
+			if (canonical == null)
+				return;
+			if (canonical.classes.length > 0)
+				holdOrigin(canonical.classes[0].span.file);
+			if (canonical.functions.length > 0)
+				holdOrigin(canonical.functions[0].span.file);
+			if (canonical.programFunctions.length > 0)
+				holdOrigin(canonical.programFunctions[0].span.file);
+			if (canonical.enums.length > 0)
+				holdOrigin(canonical.enums[0].span.file);
+			if (canonical.interfaces.length > 0)
+				holdOrigin(canonical.interfaces[0].span.file);
+			if (canonical.abstracts.length > 0)
+				holdOrigin(canonical.abstracts[0].span.file);
+			if (canonical.aliases.length > 0)
+				holdOrigin(canonical.aliases[0].span.file);
+			if (canonical.dimensions.length > 0)
+				holdOrigin(canonical.dimensions[0].span.file);
+		}
+		function holdModule(module:ModuleState):Void {
+			holdOrigin(module.source);
+			var ast = module.ast, lastGood = module.lastGoodAst, recovered = module.recoveredAst;
+			holdAst(ast);
+			if (lastGood != ast)
+				holdAst(lastGood);
+			if (recovered != ast && recovered != lastGood)
+				holdAst(recovered);
+			var model = module.semanticModel;
+			if (model != null && model.program != ast && model.program != lastGood && model.program != recovered)
+				holdAst(model.program);
+			var lastGoodModel = module.lastGoodSemanticModel;
+			if (lastGoodModel != null && lastGoodModel.program != ast && lastGoodModel.program != lastGood
+				&& lastGoodModel.program != recovered)
+				holdAst(lastGoodModel.program);
+			var recoveredModel = module.recoveredSemanticModel;
+			if (recoveredModel != null && recoveredModel.program != ast && recoveredModel.program != lastGood
+				&& recoveredModel.program != recovered)
+				holdAst(recoveredModel.program);
+			for (d in module.diagnostics)
+				holdOrigin(d.span.file);
+		}
 		function hold(modules:Map<String, ModuleState>):Void
 			for (module in modules)
-				held.set(module.source.origin, true);
+				holdModule(module);
 		hold(state.modules);
+		for (name in state.modules.keys())
+			holdCanonical(state.canonicalOf(name));
 		hold(state.removedModules);
 		for (snapshot in publication.snapshots()) {
 			hold(snapshot.modules);

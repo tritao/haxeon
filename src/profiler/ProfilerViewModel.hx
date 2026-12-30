@@ -236,7 +236,7 @@ class ProfilerViewModel {
 		var depth = fieldInt(left, "depth") - fieldInt(right, "depth");
 		if (depth != 0)
 			return depth;
-		var leftId:String = DynamicAccess.field(left, "id"), rightId:String = DynamicAccess.field(right, "id");
+		var leftId = stringField(left, "id") ?? "", rightId = stringField(right, "id") ?? "";
 		return std.Comparison.compare(leftId, rightId);
 	}
 

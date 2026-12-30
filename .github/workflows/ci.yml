@@ -284,6 +284,10 @@ jobs:
           CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: tests/wasm/test-wasm-gc-chrome.sh
 
+      - name: WebLspMain Wasm GC build gate
+        if: matrix.platform == 'linux-wasm'
+        run: bash tests/integration/test-web-lsp-build.sh
+
       - name: Set up Wasmtime GC runtime
         if: matrix.platform == 'linux-wasm'
         uses: bytecodealliance/actions/wasmtime/setup@v1

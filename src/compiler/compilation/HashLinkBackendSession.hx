@@ -68,11 +68,6 @@ class HashLinkBackendSession implements BackendSession {
 	public function backendTarget():BackendTarget
 		return HashLink;
 
-	#if !wasm
-	public function hashLink():Null<HashLinkBackendSession>
-		return this;
-	#end
-
 	public function wasm():Null<WasmBackendSession>
 		return null;
 
@@ -898,11 +893,10 @@ class HashLinkBackendSession implements BackendSession {
 		return assembler.lastRevision();
 
 	public function continueAfterRetraction(latest:Int):BackendSession {
-		assembler.continueRevisions(latest);
-		var next = new HashLinkBackendSession(assembler);
-		next.loweredTables = loweredTables;
-		next.sections = sections;
-		return next;
+		var copied = assembler.copy();
+		// The refused revisions were published; their numbers stay used.
+		copied.continueRevisions(latest);
+		return over(copied);
 	}
 
 	public function liveInitializers(generator:compiler.ir.gen.IrGenerator,
@@ -916,7 +910,31 @@ class HashLinkBackendSession implements BackendSession {
 	}
 
 	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>,
-			ir:compiler.ir.Ir.IrProgram):Void {}
+			ir:compiler.ir.Ir.IrProgram):Void {
+		if (!context.livePatching)
+			return;
+		var session = context.session,
+			texts:Map<String, String> = [for (state in context.state.modules) state.source.path => state.source.text],
+			sources = context.sourceAnchors(),
+			abi = session == null ? null : {var c = AllBackendSessionCaches.of(session);
+		c == null ? null : c.hlFunctions.abi;
+		},
+			found:Map<String, compiler.abi.PositionalName.PositionalPlace> = [];
+		for (fn in cached)
+			if (compiler.abi.PositionalName.is(fn.name)) {
+				var place = compiler.abi.PositionalName.placeOf(fn, sources, abi == null ? null : abi.places, found),
+					parsed = compiler.abi.PositionalName.parsePlace(place);
+				if (place == null || parsed == null)
+					continue;
+				var text = texts.get(parsed.path);
+				if (text == null)
+					continue;
+				ir.positionalPlaces.set(fn.name, place);
+				ir.positionalSources.set(parsed.path, text);
+			}
+		if (abi != null)
+			abi.places = found;
+	}
 	public function retainedBytes():Int return 0;
 }
 

@@ -22,6 +22,8 @@ interface BackendSessionCaches {
 	function registerWarmCaches():Void;
 	function clearWarmCaches():Void;
 	function clear():Void;
+	/** Drops backend-owned per-unit cache entries for a removed function key. */
+	function forgetUnit(key:Int):Void;
 }
 
 /** Initial session state decoded by a `BackendRegistry` for a new or resumed compiler. */
@@ -125,9 +127,7 @@ class AnalysisOnlyBackendSession implements BackendSession {
 
 	public function retainedBytes():Int return 0;
 
-	#if !wasm
-	public function hashLink():Null<HashLinkBackendSession> return null;
-	#end
+	public function packLowered(scratch:compiler.core.Lz4Scratch):Void {}
 
 	public function wasm():Null<WasmBackendSession> return null;
 

@@ -8,6 +8,9 @@ import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmLinearBackend.Wasm32OnlyBackendRegistry;
 import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import compiler.core.SourceAnchor;
 import compiler.core.StdlibNames;
 import compiler.ffi.hxi.HxiInterfaceOrder;
@@ -16,11 +19,8 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBody;
 import compiler.ir.IrText;
 import compiler.service.LanguageService;
-import haxe.Json;
-import haxe.io.Bytes;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import runtime.DynamicAccess;
+import std.bytes.Bytes;
 
 /**
  * WebAssembly entry point for running the Haxeon LSP and Wasm compiler inside a browser Web Worker.
@@ -105,14 +105,14 @@ class WebLspMain {
 					setOutputText('Truncated archive data for $path');
 					return -1;
 				}
-				ensureDirectory(Path.directory(path));
-				File.saveBytes(path, inputBytes.sub(pos, dataLen));
+				ensureDirectory(Paths.directory(path));
+				DiskFiles.writeBytes(path, inputBytes.sub(pos, dataLen));
 				pos += dataLen;
 			}
 			outputBytes = Bytes.alloc(0);
 			return count;
-		} catch (error:haxe.Exception) {
-			setOutputText(Std.string(error));
+		} catch (error:Exception) {
+			setOutputText('$error');
 			return -1;
 		}
 	}
@@ -134,12 +134,12 @@ class WebLspMain {
 			}
 			var path = inputBytes.getString(4, pathLen);
 			var data = inputBytes.sub(4 + pathLen, inputBytes.length - (4 + pathLen));
-			ensureDirectory(Path.directory(path));
-			File.saveBytes(path, data);
+			ensureDirectory(Paths.directory(path));
+			DiskFiles.writeBytes(path, data);
 			outputBytes = Bytes.alloc(0);
 			return 0;
-		} catch (error:haxe.Exception) {
-			setOutputText(Std.string(error));
+		} catch (error:Exception) {
+			setOutputText('$error');
 			return -1;
 		}
 	}
@@ -150,21 +150,21 @@ class WebLspMain {
 	 */
 	@:expose public static function readFile():Int {
 		try {
-			var path = Path.normalize(inputBytes.toString());
-			var allowed = StringTools.startsWith(path, stdlibPath + "/")
-				|| StringTools.startsWith(path, "/workspace/");
+			var path = Paths.normalize(inputBytes.toString());
+			var allowed = path.startsWith(stdlibPath + "/")
+				|| path.startsWith("/workspace/");
 			if (!allowed) {
 				setOutputText('Path not accessible: $path');
 				return -1;
 			}
-			if (!FileSystem.exists(path) || FileSystem.isDirectory(path)) {
+			if (!DiskFiles.exists(path) || DiskFiles.isDirectory(path)) {
 				setOutputText('File not found: $path');
 				return -1;
 			}
-			outputBytes = File.getBytes(path);
+			outputBytes = DiskFiles.readBytes(path);
 			return 0;
-		} catch (error:haxe.Exception) {
-			setOutputText(Std.string(error));
+		} catch (error:Exception) {
+			setOutputText('$error');
 			return -1;
 		}
 	}
@@ -176,14 +176,14 @@ class WebLspMain {
 	@:expose public static function removeFile():Int {
 		try {
 			var path = inputBytes.toString();
-			if (!path.isEmpty() && FileSystem.exists(path) && !FileSystem.isDirectory(path))
-				FileSystem.deleteFile(path);
+			if (!path.isEmpty() && DiskFiles.exists(path) && !DiskFiles.isDirectory(path))
+				DiskFiles.deleteFile(path);
 			runnerCompiler = null;
 			runnerFilesKey = "";
 			outputBytes = Bytes.alloc(0);
 			return 0;
-		} catch (error:haxe.Exception) {
-			setOutputText(Std.string(error));
+		} catch (error:Exception) {
+			setOutputText('$error');
 			return -1;
 		}
 	}
@@ -214,8 +214,8 @@ class WebLspMain {
 				() -> new LanguageService(stdlibPath, null, true, "off", "/unit-cache"), false);
 			outputBytes = Bytes.alloc(0);
 			return 0;
-		} catch (error:haxe.Exception) {
-			setOutputText(Std.string(error));
+		} catch (error:Exception) {
+			setOutputText('$error');
 			return -1;
 		}
 	}
@@ -234,10 +234,10 @@ class WebLspMain {
 			}
 			var request = inputBytes.toString();
 			var responses = active.handle(request);
-			setOutputText(Json.stringify(responses));
+			setOutputText(DynamicJson.stringify(responses));
 			return responses.length;
-		} catch (error:haxe.Exception) {
-			setOutputText(Std.string(error));
+		} catch (error:Exception) {
+			setOutputText('$error');
 			return -1;
 		}
 	}
@@ -253,16 +253,16 @@ class WebLspMain {
 	 */
 	@:expose public static function compileWasm():Int {
 		try {
-			var spec:Dynamic = Json.parse(inputBytes.toString());
-			var entryRaw:Null<String> = Reflect.field(spec, "entry");
-			var targetRaw:Null<String> = Reflect.field(spec, "target");
-			var nsRaw:Null<String> = Reflect.field(spec, "nullSafety");
-			var werrorRaw:Null<Bool> = Reflect.field(spec, "warningsAsErrors");
+			var spec:Dynamic = DynamicJson.parse(inputBytes.toString());
+			var entryRaw:Null<String> = DynamicAccess.field(spec, "entry");
+			var targetRaw:Null<String> = DynamicAccess.field(spec, "target");
+			var nsRaw:Null<String> = DynamicAccess.field(spec, "nullSafety");
+			var werrorRaw:Null<Bool> = DynamicAccess.field(spec, "warningsAsErrors");
 			var entry:String = entryRaw ?? "Main";
 			var targetName:String = targetRaw ?? "wasm32";
 			var werror:Bool = werrorRaw == true;
 			var nsMode = NullSafetyMode.parse(nsRaw ?? "strict") ?? Strict;
-			var files:Null<Array<Dynamic>> = Reflect.field(spec, "files");
+			var files:Null<Array<Dynamic>> = DynamicAccess.field(spec, "files");
 			var target:BackendTarget = targetName == "wasm-gc" ? WasmGc : Wasm32;
 			if (target == WasmGc) {
 				setOutputText("Target wasm-gc is disabled in this web LSP build");
@@ -273,11 +273,11 @@ class WebLspMain {
 			var userPathMap:Map<String, Bool> = [];
 			if (files != null) {
 				for (item in files) {
-					var path:Null<String> = Reflect.field(item, "path");
+					var path:Null<String> = DynamicAccess.field(item, "path");
 					if (path != null) {
 						filePaths.push(path);
 						userPathMap.set(path, true);
-						userPathMap.set(Path.normalize(path), true);
+						userPathMap.set(Paths.normalize(path), true);
 					}
 				}
 			}
@@ -315,8 +315,8 @@ class WebLspMain {
 			};
 			if (files != null) {
 				for (item in files) {
-					var path:Null<String> = Reflect.field(item, "path");
-					var text:Null<String> = Reflect.field(item, "text");
+					var path:Null<String> = DynamicAccess.field(item, "path");
+					var text:Null<String> = DynamicAccess.field(item, "text");
 					if (path != null && text != null)
 						compiler.update(path, text);
 				}
@@ -343,15 +343,15 @@ class WebLspMain {
 					file: d.span.file.path,
 					line: lineCol.line,
 					column: lineCol.column,
-					code: Std.string(d.code),
+					code: '${d.code}',
 					severity: d.severity == Warning ? "warning" : "error",
 					message: d.message
 				};
 			}];
-			setOutputText(Json.stringify({diagnostics: items}));
+			setOutputText(DynamicJson.stringify({diagnostics: items}));
 			return 1;
-		} catch (error:haxe.Exception) {
-			setOutputText(Std.string(error));
+		} catch (error:Exception) {
+			setOutputText('$error');
 			return 2;
 		}
 	}
@@ -375,11 +375,11 @@ class WebLspMain {
 	static function isUserPath(path:Null<String>, userPaths:Map<String, Bool>):Bool {
 		if (path == null || path.isEmpty())
 			return false;
-		if (userPaths.exists(path) || userPaths.exists(Path.normalize(path)))
+		if (userPaths.exists(path) || userPaths.exists(Paths.normalize(path)))
 			return true;
-		var norm = Path.normalize(path);
-		return !StringTools.startsWith(norm, stdlibPath + "/") && norm != stdlibPath
-			&& !StringTools.startsWith(norm, "<");
+		var norm = Paths.normalize(path);
+		return !norm.startsWith(stdlibPath + "/") && norm != stdlibPath
+			&& !norm.startsWith("<");
 	}
 
 	static function formatUserIr(program:IrProgram, userPaths:Map<String, Bool>):String {
@@ -438,20 +438,20 @@ class WebLspMain {
 	static function configureWasmHostFfi(compiler:CompilerBase, target:BackendTarget):Void {
 		var interfaces:Array<{path:String, text:String}> = [];
 		var projections:Array<{path:String, text:String}> = [];
-		var hostHxi = Path.join([stdlibPath, "runtime/wasm/HaxeonHost.hxi"]);
-		var hostMap = Path.join([stdlibPath, "runtime/wasm/HaxeonHost.hxmap"]);
-		if (FileSystem.exists(hostHxi))
-			interfaces.push({path: hostHxi, text: File.getContent(hostHxi)});
-		if (FileSystem.exists(hostMap))
-			projections.push({path: hostMap, text: File.getContent(hostMap)});
+		var hostHxi = Paths.join([stdlibPath, "runtime/wasm/HaxeonHost.hxi"]);
+		var hostMap = Paths.join([stdlibPath, "runtime/wasm/HaxeonHost.hxmap"]);
+		if (DiskFiles.exists(hostHxi))
+			interfaces.push({path: hostHxi, text: DiskFiles.readText(hostHxi)});
+		if (DiskFiles.exists(hostMap))
+			projections.push({path: hostMap, text: DiskFiles.readText(hostMap)});
 		for (file in WasmBuiltinRuntime.hostInterfaceFiles()) {
-			var full = Path.join([stdlibPath, "runtime/wasm/" + file]);
-			if (!FileSystem.exists(full))
+			var full = Paths.join([stdlibPath, "runtime/wasm/" + file]);
+			if (!DiskFiles.exists(full))
 				continue;
-			if (StringTools.endsWith(file, ".hxi"))
-				interfaces.push({path: full, text: File.getContent(full)});
+			if (file.endsWith(".hxi"))
+				interfaces.push({path: full, text: DiskFiles.readText(full)});
 			else
-				projections.push({path: full, text: File.getContent(full)});
+				projections.push({path: full, text: DiskFiles.readText(full)});
 		}
 		for (source in projections)
 			compiler.addFfiProjection(source.path, source.text);
@@ -469,13 +469,13 @@ class WebLspMain {
 	static function ensureDirectory(dir:String):Void {
 		if (dir == null || dir.isEmpty() || dir == "/")
 			return;
-		var normalized = Path.normalize(dir);
-		if (FileSystem.exists(normalized))
+		var normalized = Paths.normalize(dir);
+		if (DiskFiles.exists(normalized))
 			return;
-		var parent = Path.directory(normalized);
+		var parent = Paths.directory(normalized);
 		if (parent != normalized && !parent.isEmpty())
 			ensureDirectory(parent);
-		if (!FileSystem.exists(normalized))
-			FileSystem.createDirectory(normalized);
+		if (!DiskFiles.exists(normalized))
+			DiskFiles.createDirectory(normalized);
 	}
 }

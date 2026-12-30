@@ -35,9 +35,7 @@ import compiler.syntax.TokenTable;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
 import std.collections.ReadonlyArray;
-#if !wasm
-import std.memory.Collector;
-#end
+import compiler.core.HostGc;
 import runtime.DynamicAccess;
 
 /** Editor-facing declaration summary, optionally marked as stale. */
@@ -296,12 +294,7 @@ class LanguageService {
 		var limit = configurationCompilerLimit < 1 ? 1 : configurationCompilerLimit;
 		// The active configuration is the last.
 		if (configurationOrder.length > 1 && configurationOrder.length <= limit
-		#if !wasm
-		&& Collector.heapBytes() > configurationHeapBudget
-		#else
-		&& false
-		#end
-		)
+			&& HostGc.available && HostGc.heapBytes() > configurationHeapBudget)
 			dropConfiguration(configurationOrder[0]);
 		while (configurationOrder.length > limit)
 			dropConfiguration(configurationOrder[0]);

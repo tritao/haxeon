@@ -85,7 +85,7 @@ class WasmLinearBackend {
 			unitCache:Null<StoredBackendUnits>, ?sources:compiler.core.SourceAnchor.SourceAnchors):WasmCompilation {
 		var target = WasmTarget.forBackend(options.target, options.debugNames);
 		if (target.referenceModel != Linear32)
-			throw new InternalError("WasmLinearBackend only supports linear wasm32, not " + Std.string(options.target));
+			throw new InternalError('WasmLinearBackend only supports linear wasm32, not ${options.target}');
 		var passes = new IrPipelineContext(TargetProfile.wasm, IrValueLaneTarget.Wasm32);
 		passes.options = new compiler.CompileOptions({checkReuse: options.checkReuse == true});
 		program = logical.run(program, passes);
@@ -149,4 +149,5 @@ private class WasmOnlySessionCaches implements WasmCacheProvider {
 	public function registerWarmCaches():Void {}
 	public function clearWarmCaches():Void {}
 	public function clear():Void {}
+	public function forgetUnit(key:Int):Void {}
 }

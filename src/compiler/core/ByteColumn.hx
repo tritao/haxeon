@@ -252,6 +252,14 @@ abstract ByteColumn(ByteColumnStorage) {
 	public inline function assignRaw(source:RawPtr<UInt8>, at:Int, count:Int):Void
 		this.assignRaw(source, at, count);
 
+	/** Copies the column's bytes to `target` from byte `at`, which must have room for them. */
+	public inline function writeToSlab(target:AtomicSlab, at:Int):Void
+		this.writeToRaw(target.asBytes(), at);
+
+	/** Makes the column hold the `count` bytes of `source` from byte `at`, copying them. */
+	public inline function assignSlab(source:AtomicSlab, at:Int, count:Int):Void
+		this.assignRaw(source.asBytes(), at, count);
+
 	/** A byte column of the `count` bytes of `bytes` from byte `at`, which must hold them: a stored column read as it lies. */
 	public static function ofBytes(bytes:std.bytes.Bytes, at:Int, count:Int):ByteColumn {
 		if (at < 0 || count < 0 || at + count > bytes.length)

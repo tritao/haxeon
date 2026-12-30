@@ -829,7 +829,8 @@ class CompilerSession {
 		// Packed since the build, but not moved: every body is gone through again.
 		scope.bodiesToPack = true;
 		state.packBodies();
-		var hashLink = state.backend.hashLink();
+		var hashLink:Null<compiler.compilation.HashLinkBackendSession> =
+			state.backend is compiler.compilation.HashLinkBackendSession ? cast state.backend : null;
 		if (hashLink != null)
 			hashLink.keepLoweredCold();
 		functionMap.keepCold();

@@ -1,9 +1,6 @@
 package compiler.core;
 
 import compiler.core.ErrorStream;
-#if !wasm
-import std.memory.Collector;
-#end
 import std.time.Clock;
 
 /**
@@ -39,8 +36,6 @@ class PeakProbe {
 	}
 
 	static function census(name:String):Void {
-		#if !wasm
-		Collector.printLiveCensus(name);
-		#end
+		HostGc.printLiveCensus(name);
 	}
 }

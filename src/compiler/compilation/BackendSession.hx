@@ -127,9 +127,10 @@ interface BackendSession {
 
 	/** Captures positional source placements and texts for live lambda alignment (HashLink live builds only). */
 	function captureLivePositions(context:CompilationContext, cached:Array<IrFunction>, ir:IrProgram):Void;
+
+	/** Packs lowered function bodies held by this session between builds (no-op for backends without packed bodies). */
+	function packLowered(scratch:compiler.core.Lz4Scratch):Void;
+
 	function retainedBytes():Int;
-	#if !wasm
-	function hashLink():Null<HashLinkBackendSession>;
-	#end
 	function wasm():Null<WasmBackendSession>;
 }

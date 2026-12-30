@@ -14,6 +14,9 @@ abstract AtomicSlab(Null<Bytes>) from Null < Bytes > to Null<Bytes> {
 	public static inline function ofBytes(bytes:Bytes):AtomicSlab
 		return cast bytes;
 
+	public static inline function ofBytesAt(bytes:Bytes, byteOffset:Int):AtomicSlab
+		throw new InternalError("AtomicSlab.ofBytesAt is unavailable on Wasm");
+
 	public static inline function alloc(byteCount:Int):AtomicSlab
 		return cast Bytes.alloc(byteCount <= 0 ? 0 : byteCount);
 
@@ -50,8 +53,48 @@ abstract AtomicSlab(Null<Bytes>) from Null < Bytes > to Null<Bytes> {
 	public inline function getInt(index:Int):Int
 		return rawBytes().getInt32(index << 2);
 
+	public inline function getIntAtByte(byteOffset:Int):Int
+		return rawBytes().getInt32(byteOffset);
+
+	public inline function setUInt16(index:Int, value:Int):Void {
+		var data = rawBytes(), at = index << 1;
+		data.set(at, value & 0xff);
+		data.set(at + 1, (value >> 8) & 0xff);
+	}
+
 	public inline function setInt(index:Int, value:Int):Void
 		rawBytes().setInt32(index << 2, value);
+
+	public inline function setInt2(index:Int, a:Int, b:Int):Void {
+		var data = rawBytes(), at = index << 2;
+		data.setInt32(at, a);
+		data.setInt32(at + 4, b);
+	}
+
+	public inline function setInt3(index:Int, a:Int, b:Int, c:Int):Void {
+		var data = rawBytes(), at = index << 2;
+		data.setInt32(at, a);
+		data.setInt32(at + 4, b);
+		data.setInt32(at + 8, c);
+	}
+
+	public inline function setInt4(index:Int, a:Int, b:Int, c:Int, d:Int):Void {
+		var data = rawBytes(), at = index << 2;
+		data.setInt32(at, a);
+		data.setInt32(at + 4, b);
+		data.setInt32(at + 8, c);
+		data.setInt32(at + 12, d);
+	}
+
+	public inline function setInt6(index:Int, a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void {
+		var data = rawBytes(), at = index << 2;
+		data.setInt32(at, a);
+		data.setInt32(at + 4, b);
+		data.setInt32(at + 8, c);
+		data.setInt32(at + 12, d);
+		data.setInt32(at + 16, e);
+		data.setInt32(at + 20, f);
+	}
 
 	public inline function getInt64(index:Int):Int64
 		return rawBytes().getInt64(index << 3);
@@ -74,6 +117,32 @@ abstract AtomicSlab(Null<Bytes>) from Null < Bytes > to Null<Bytes> {
 		var data = rawBytes(), byte = value & 0xff;
 		for (i in 0...byteCount)
 			data.set(byteOffset + i, byte);
+	}
+}
+
+/**
+ * Base class for an `Int` span backed by an `AtomicSlab`: on HashLink it extends `runtime.memory.Span<Int>`
+ * directly (zero extra fields or indirection), and on Wasm it holds an `AtomicSlab` and bounds-checked `get`.
+ */
+@:allow(compiler.ir)
+class AtomicIntSpan {
+	var base:AtomicSlab = AtomicSlab.nullSlab();
+	public var length(default, null):Int = 0;
+
+	function new() {}
+
+	public inline function get(index:Int):Int {
+		if ((cast index:UInt32) >= (cast length:UInt32))
+			throw new InternalError('Slab span index $index is out of bounds for length $length');
+		return base.getInt(index);
+	}
+
+	public inline function currentBlock():AtomicSlab
+		return base;
+
+	inline function useBlock(block:AtomicSlab, words:Int):Void {
+		base = block;
+		length = words;
 	}
 }
 #else
@@ -103,6 +172,12 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 	public static inline function ofBytes(bytes:std.bytes.Bytes):AtomicSlab {
 		var p:RawPtr<UInt8> = cast bytes.getData();
 		return p;
+	}
+
+	/** Where the contents of `bytes` starting at `byteOffset` lie, which `bytes` keeps. */
+	public static inline function ofBytesAt(bytes:std.bytes.Bytes, byteOffset:Int):AtomicSlab {
+		var p:RawPtr<UInt8> = cast bytes.getData();
+		return p.offset(byteOffset);
 	}
 
 	/** Allocates a pointer-free collector block of `byteCount` bytes (uninitialized). */
@@ -166,10 +241,61 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 		return p.offset(index).load();
 	}
 
+	/** Loads a 32-bit `Int` starting at byte offset `byteOffset` (may be unaligned). */
+	public inline function getIntAtByte(byteOffset:Int):Int {
+		var p:RawPtr<Int> = this.offset(byteOffset).castTo();
+		return p.load();
+	}
+
+	/** Stores the low 16 bits of `value` at `index` (in 2-byte units from the slab start). */
+	public inline function setUInt16(index:Int, value:Int):Void {
+		var p:RawPtr<UInt16> = this.castTo();
+		p.offset(index).store(cast value);
+	}
+
 	/** Stores the 32-bit `Int` `value` at `index` (in 4-byte units from the slab start). */
 	public inline function setInt(index:Int, value:Int):Void {
 		var p:RawPtr<Int> = this.castTo();
 		p.offset(index).store(value);
+	}
+
+	/** Stores 2 consecutive 32-bit `Int` values starting at word `index`. */
+	public inline function setInt2(index:Int, a:Int, b:Int):Void {
+		var p:RawPtr<Int> = this.castTo();
+		p = p.offset(index);
+		p.store(a);
+		p.offset(1).store(b);
+	}
+
+	/** Stores 3 consecutive 32-bit `Int` values starting at word `index`. */
+	public inline function setInt3(index:Int, a:Int, b:Int, c:Int):Void {
+		var p:RawPtr<Int> = this.castTo();
+		p = p.offset(index);
+		p.store(a);
+		p.offset(1).store(b);
+		p.offset(2).store(c);
+	}
+
+	/** Stores 4 consecutive 32-bit `Int` values starting at word `index`. */
+	public inline function setInt4(index:Int, a:Int, b:Int, c:Int, d:Int):Void {
+		var p:RawPtr<Int> = this.castTo();
+		p = p.offset(index);
+		p.store(a);
+		p.offset(1).store(b);
+		p.offset(2).store(c);
+		p.offset(3).store(d);
+	}
+
+	/** Stores 6 consecutive 32-bit `Int` values starting at word `index`. */
+	public inline function setInt6(index:Int, a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void {
+		var p:RawPtr<Int> = this.castTo();
+		p = p.offset(index);
+		p.store(a);
+		p.offset(1).store(b);
+		p.offset(2).store(c);
+		p.offset(3).store(d);
+		p.offset(4).store(e);
+		p.offset(5).store(f);
 	}
 
 	/** Loads the 64-bit `Int64` at `index` (in 8-byte units from the slab start). */
@@ -196,5 +322,24 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 	/** Sets `byteCount` bytes starting at `byteOffset` to `value`. */
 	public inline function fillBytes(byteOffset:Int, byteCount:Int, value:Int):Void
 		CollectedBlocks.fill(this, byteOffset, byteCount, value);
+}
+
+/**
+ * Base class for an `Int` span backed by an `AtomicSlab`: on HashLink it extends `runtime.memory.Span<Int>`
+ * directly (zero extra fields or indirection), and on Wasm it holds an `AtomicSlab` and bounds-checked `get`.
+ */
+@:allow(compiler.ir)
+class AtomicIntSpan extends runtime.memory.Span<Int> {
+	function new()
+		super(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+
+	public inline function currentBlock():AtomicSlab
+		return AtomicSlab.fromInts(base);
+
+	inline function useBlock(block:AtomicSlab, words:Int):Void {
+		base = block.asInts();
+		owner = words == 0 ? AtomicSlab.nullSlab().asOwner() : block.asOwner();
+		length = words;
+	}
 }
 #end

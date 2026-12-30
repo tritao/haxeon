@@ -375,11 +375,7 @@ class SessionState {
 			if (canonical != null)
 				freed += canonical.packBodies(scratch, names);
 		}
-		#if !wasm
-		var hashLink = backend.hashLink();
-		if (hashLink != null)
-			hashLink.packLowered(scratch);
-		#end
+		backend.packLowered(scratch);
 		return freed;
 	}
 
@@ -669,29 +665,17 @@ class SessionState {
 			loweringFacts.forget(type);
 			irObjects.forget(IrSymbol.of(type).id);
 		}
-		#if !wasm
-		var hlCaches = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(sessionScope);
-		var hashLink = hlCaches == null ? null : hlCaches.hlFunctions;
-		if (hashLink != null)
-			for (symbol in units) {
-				var key = symbol.functionKey();
-				sessionScope.unitIrFacts.forget(key);
-				sessionScope.demandEdges.forget(key);
-				hashLink.natives.forget(key);
-				hashLink.sharedCalls.forget(key);
-				// A kind's sweep looks for memos no build uses only once the kind gained a key, which a deletion gives none.
-				irGeneration.forget(symbol.id);
-				staticReferences.forget(symbol.id);
-			}
-		#else
+		var backendCaches = sessionScope.backendCaches;
 		for (symbol in units) {
 			var key = symbol.functionKey();
 			sessionScope.unitIrFacts.forget(key);
 			sessionScope.demandEdges.forget(key);
+			if (backendCaches != null)
+				backendCaches.forgetUnit(key);
+			// A kind's sweep looks for memos no build uses only once the kind gained a key, which a deletion gives none.
 			irGeneration.forget(symbol.id);
 			staticReferences.forget(symbol.id);
 		}
-		#end
 	}
 
 	/** The names of the types `canonical` declares. */

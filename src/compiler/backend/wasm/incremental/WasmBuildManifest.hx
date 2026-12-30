@@ -71,15 +71,8 @@ class WasmBuildManifest {
 		var packed = payloadBytes;
 		if (packed == null)
 			return Bytes.alloc(0);
-		var raw = if (payloadCompressed) {
-			#if wasm
-			throw new compiler.core.InternalError("cannot decompress LZ4 Wasm build manifest on Wasm");
-			#else
-			std.compression.Lz4Block.decompress(packed, 0, packed.length, uncompressedSize);
-			#end
-		} else {
-			packed;
-		};
+		var raw = payloadCompressed
+			? compiler.core.HostCompression.decompress(packed, 0, packed.length, uncompressedSize) : packed;
 		cachedBytes = raw;
 		return raw;
 	}
@@ -201,14 +194,13 @@ class WasmBuildManifest {
 			return {bytes: held, compressed: payloadCompressed, uncompressedSize: uncompressedSize};
 		var raw = cachedBytes ?? Bytes.alloc(0);
 		uncompressedSize = raw.length;
-		#if !wasm
-		var block = raw.length == 0 ? null : std.compression.Lz4Block.compress(raw, std.compression.Lz4Block.FAST);
+		var block = raw.length == 0
+			? null : compiler.core.HostCompression.compress(raw, compiler.core.HostCompression.FAST);
 		if (block != null && block.length < raw.length) {
 			payloadBytes = block;
 			payloadCompressed = true;
 			return {bytes: block, compressed: true, uncompressedSize: uncompressedSize};
 		}
-		#end
 		payloadBytes = raw;
 		payloadCompressed = false;
 		return {bytes: raw, compressed: false, uncompressedSize: uncompressedSize};

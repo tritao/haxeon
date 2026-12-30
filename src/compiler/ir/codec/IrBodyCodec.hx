@@ -147,22 +147,19 @@ class IrBodyCodec {
 		}
 		#end
 		var codec = new IrBodyCodec(identities, true), fill = codec.fill;
-		#if hl
 		var rawScratch = std.bytes.Bytes.alloc(0), packedScratch = std.bytes.Bytes.alloc(0);
-		#end
 		var headers = headerBuffer(bodies);
 		for (body in bodies) {
 			var size = codec.measure(body);
-			#if hl
-			if (size >= COMPRESS_THRESHOLD) {
+			if (compiler.core.HostCompression.available && size >= COMPRESS_THRESHOLD) {
 				if (rawScratch.length < size)
 					rawScratch = std.bytes.Bytes.alloc(size + (size >> 2));
 				codec.fill(rawScratch, 0);
-				var maxPacked = std.compression.Lz4Block.maxCompressedSize(size);
+				var maxPacked = compiler.core.HostCompression.maxCompressedSize(size);
 				if (packedScratch.length < maxPacked)
 					packedScratch = std.bytes.Bytes.alloc(maxPacked + (maxPacked >> 2));
-				var packedSize = std.compression.Lz4Block.compressInto(rawScratch, size, packedScratch,
-					std.compression.Lz4Block.FAST);
+				var packedSize = compiler.core.HostCompression.compressInto(rawScratch, size, packedScratch,
+					compiler.core.HostCompression.FAST);
 				if (packedSize > 0 && packedSize < size) {
 					output.int(size);
 					var view = std.bytes.Bytes.view(packedScratch, 0, packedSize);
@@ -175,10 +172,6 @@ class IrBodyCodec {
 				output.int(0);
 				output.laidOut(size, fill);
 			}
-			#else
-			output.int(0);
-			output.laidOut(size, fill);
-			#end
 			headers.push(codec.meta[0]);
 			headers.push(codec.meta[1]);
 			headers.push(codec.meta[2]);
@@ -2184,20 +2177,18 @@ private class SharedCompressWorker {
 	}
 
 	function compressRaw(size:Int):Void {
-		#if hl
-		if (size >= IrBodyCodec.COMPRESS_THRESHOLD) {
-			var maxPacked = std.compression.Lz4Block.maxCompressedSize(size);
+		if (compiler.core.HostCompression.available && size >= IrBodyCodec.COMPRESS_THRESHOLD) {
+			var maxPacked = compiler.core.HostCompression.maxCompressedSize(size);
 			if (packedScratch.length < maxPacked)
 				packedScratch = std.bytes.Bytes.alloc(maxPacked + (maxPacked >> 2));
-			var packedSize = std.compression.Lz4Block.compressInto(rawScratch, size, packedScratch,
-				std.compression.Lz4Block.FAST);
+			var packedSize = compiler.core.HostCompression.compressInto(rawScratch, size, packedScratch,
+				compiler.core.HostCompression.FAST);
 			if (packedSize > 0 && packedSize < size) {
 				lastUncompressedSize = size;
 				emitIntoSlab(packedScratch, packedSize);
 				return;
 			}
 		}
-		#end
 		lastUncompressedSize = 0;
 		emitIntoSlab(rawScratch, size);
 	}

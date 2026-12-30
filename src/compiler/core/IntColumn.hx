@@ -481,6 +481,14 @@ abstract IntColumn(IntColumnStorage) {
 	public inline function assignRaw(source:RawPtr<Int>, at:Int, count:Int):Void
 		this.assignRaw(source, at, count);
 
+	/** Copies the column's entries to `target` from entry `at`, which must have room for them. */
+	public inline function writeToSlab(target:AtomicSlab, at:Int):Void
+		this.writeToRaw(target.asInts(), at);
+
+	/** Makes the column hold the `count` entries of `source` from entry `at`, copying them. */
+	public inline function assignSlab(source:AtomicSlab, at:Int, count:Int):Void
+		this.assignRaw(source.asInts(), at, count);
+
 	/**
 	 * A column of the `count` little-endian 32-bit integers of `bytes` from byte `at`, which must hold them: a stored column
 	 * read as it lies, in one copy.

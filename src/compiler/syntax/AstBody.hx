@@ -298,9 +298,8 @@ final class AstSpanSlab {
 	}
 
 	function packSlab(scratch:compiler.core.Lz4Scratch):Int {
-		#if wasm
-		return 0;
-		#else
+		if (!compiler.core.HostCompression.available)
+			return 0;
 		var at = raw;
 		if (at.isNull())
 			return 0;
@@ -311,10 +310,10 @@ final class AstSpanSlab {
 			var rawBytes = scratch.raw(size);
 			at.copyToBytes(rawBytes, 0, 0, size);
 			var transposed = scratch.extra(size);
-			std.compression.Lz4Block.transpose8(rawBytes, 0, transposed, 0, count);
-			var target = scratch.compressed(std.compression.Lz4Block.maxCompressedSize(size)),
-				made = std.compression.Lz4Block.compressInto(transposed, size, target,
-					std.compression.Lz4Block.COMPACT);
+			compiler.core.HostCompression.transpose8(rawBytes, 0, transposed, 0, count);
+			var target = scratch.compressed(compiler.core.HostCompression.maxCompressedSize(size)),
+				made = compiler.core.HostCompression.compressInto(transposed, size, target,
+					compiler.core.HostCompression.COMPACT);
 			if (made <= 0 || made > size - (size >> 2)) {
 				packsPoorly = true;
 				return 0;
@@ -324,7 +323,6 @@ final class AstSpanSlab {
 		at.free();
 		raw = AtomicSlab.nullSlab();
 		return size;
-		#end
 	}
 
 	inline function slab():AtomicSlab {
@@ -345,7 +343,7 @@ final class AstSpanSlab {
 			try {
 				var size = count << 3;
 				at = AtomicSlab.alloc(size);
-				std.compression.Lz4Block.decompressTranspose8To(stored, 0, stored.length, cast at.asBytes(), count);
+				compiler.core.HostCompression.decompressTranspose8ToSlab(stored, 0, stored.length, at, count);
 				MemoryFence.full();
 				raw = at;
 			} catch (error:Exception) {
@@ -557,11 +555,8 @@ final class AstBody {
 		if (spanBlock != null)
 			freed += spanBlock.pack(scratch);
 		var at = slab;
-		if (at.isNull())
+		if (at.isNull() || !compiler.core.HostCompression.available)
 			return freed;
-		#if wasm
-		return freed;
-		#else
 		var size = slabIntsEnd * 4;
 		if (packed == null) {
 			if (size < PACK_MIN || packsPoorly)
@@ -574,11 +569,12 @@ final class AstBody {
 				var transposed = scratch.extra(size);
 				if (prefixBytes > 0)
 					transposed.blit(0, raw, 0, prefixBytes);
-				std.compression.Lz4Block.transpose4(raw, prefixBytes, transposed, prefixBytes, wordCount, true);
+				compiler.core.HostCompression.transpose4(raw, prefixBytes, transposed, prefixBytes, wordCount, true);
 				source = transposed;
 			}
-			var target = scratch.compressed(std.compression.Lz4Block.maxCompressedSize(size)),
-				made = std.compression.Lz4Block.compressInto(source, size, target, std.compression.Lz4Block.COMPACT);
+			var target = scratch.compressed(compiler.core.HostCompression.maxCompressedSize(size)),
+				made = compiler.core.HostCompression.compressInto(source, size, target,
+					compiler.core.HostCompression.COMPACT);
 			if (made <= 0 || made > size - (size >> 2)) {
 				packsPoorly = true;
 				return freed;
@@ -588,7 +584,6 @@ final class AstBody {
 		at.free();
 		slab = AtomicSlab.nullSlab();
 		return freed + size;
-		#end
 	}
 
 	// Inline column accessors.
@@ -628,11 +623,11 @@ final class AstBody {
 				at = AtomicSlab.alloc(size);
 				var prefixBytes = intsBase * 4, wordCount = slabIntsEnd - intsBase;
 				if (wordCount > 0)
-					std.compression.Lz4Block.decompressTranspose4To(stored, 0, stored.length, cast at.asBytes(),
+					compiler.core.HostCompression.decompressTranspose4ToSlab(stored, 0, stored.length, at,
 						prefixBytes,
 						wordCount, true);
 				else
-					std.compression.Lz4Block.decompressTo(stored, 0, stored.length, cast at.asBytes(), size);
+					compiler.core.HostCompression.decompressToSlab(stored, 0, stored.length, at, size);
 				MemoryFence.full();
 				slab = at;
 			} catch (error:Exception) {
@@ -3172,14 +3167,7 @@ private final class AstIntBufferStorage {
 		var end = length + 2;
 		if (end > capacity)
 			grow(end);
-		#if wasm
-		slab.setInt(length, a);
-		slab.setInt(length + 1, b);
-		#else
-		var p = slab.asInts().offset(length);
-		p.store(a);
-		p.offset(1).store(b);
-		#end
+		slab.setInt2(length, a, b);
 		length = end;
 	}
 
@@ -3187,16 +3175,7 @@ private final class AstIntBufferStorage {
 		var end = length + 3;
 		if (end > capacity)
 			grow(end);
-		#if wasm
-		slab.setInt(length, a);
-		slab.setInt(length + 1, b);
-		slab.setInt(length + 2, c);
-		#else
-		var p = slab.asInts().offset(length);
-		p.store(a);
-		p.offset(1).store(b);
-		p.offset(2).store(c);
-		#end
+		slab.setInt3(length, a, b, c);
 		length = end;
 	}
 
@@ -3204,18 +3183,7 @@ private final class AstIntBufferStorage {
 		var end = length + 4;
 		if (end > capacity)
 			grow(end);
-		#if wasm
-		slab.setInt(length, a);
-		slab.setInt(length + 1, b);
-		slab.setInt(length + 2, c);
-		slab.setInt(length + 3, d);
-		#else
-		var p = slab.asInts().offset(length);
-		p.store(a);
-		p.offset(1).store(b);
-		p.offset(2).store(c);
-		p.offset(3).store(d);
-		#end
+		slab.setInt4(length, a, b, c, d);
 		length = end;
 	}
 
@@ -3223,22 +3191,7 @@ private final class AstIntBufferStorage {
 		var end = length + 6;
 		if (end > capacity)
 			grow(end);
-		#if wasm
-		slab.setInt(length, a);
-		slab.setInt(length + 1, b);
-		slab.setInt(length + 2, c);
-		slab.setInt(length + 3, d);
-		slab.setInt(length + 4, e);
-		slab.setInt(length + 5, f);
-		#else
-		var p = slab.asInts().offset(length);
-		p.store(a);
-		p.offset(1).store(b);
-		p.offset(2).store(c);
-		p.offset(3).store(d);
-		p.offset(4).store(e);
-		p.offset(5).store(f);
-		#end
+		slab.setInt6(length, a, b, c, d, e, f);
 		length = end;
 	}
 
