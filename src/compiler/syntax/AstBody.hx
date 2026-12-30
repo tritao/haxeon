@@ -1402,7 +1402,7 @@ final class AstBody {
 			case KCheckType:
 				CheckType(decodeExpression(exprArg0At(id)), decodeTypeAt(exprArg1At(id)), span);
 			case KIsType:
-				IsType(decodeExpression(exprArg0At(id)), decodeTypeAt(exprArg1At(id)), span);
+				IsType(decodeExpression(exprArg0At(id)), decodeTypeAt(exprArg1At(id)), span, exprNameSpanAt(id));
 			case KSafeCast:
 				SafeCast(decodeExpression(exprArg0At(id)), decodeTypeAt(exprArg1At(id)), span);
 			case KTextOf:
@@ -2788,8 +2788,11 @@ final class AstBodyBuilder {
 				emitExprRow(KCast, span, encodeExpression(expr), target == null ? -1 : internType(target), 0);
 			case CheckType(expr, type, span):
 				emitExprRow(KCheckType, span, encodeExpression(expr), internType(type), 0);
-			case IsType(expr, type, span):
-				emitExprRow(KIsType, span, encodeExpression(expr), internType(type), 0);
+			case IsType(expr, type, span, nameSpan):
+				var id = emitExprRow(KIsType, span, encodeExpression(expr), internType(type), 0);
+				if (nameSpan != null)
+					setExprNameSpan(id, nameSpan);
+				id;
 			case SafeCast(expr, type, span):
 				emitExprRow(KSafeCast, span, encodeExpression(expr), internType(type), 0);
 			case TextOf(expr, span):

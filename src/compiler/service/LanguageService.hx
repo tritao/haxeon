@@ -2,7 +2,6 @@ package compiler.service;
 
 import compiler.CompilerBase;
 import compiler.compilation.BackendRegistry;
-import compiler.CompilerBase.BaseBaseCompileResult;
 import compiler.backend.BackendTargets;
 import compiler.compilation.FailedBodies.KeptFailure;
 import compiler.core.CancellationToken;

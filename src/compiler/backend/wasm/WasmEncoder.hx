@@ -342,21 +342,23 @@ class WasmEncoder {
 	}
 
 	/** The code-section payload for one function, excluding its length prefix; written in `scratch`, as `encode` writes. */
-	public static function encodeFunctionBody(fn:WasmFunction, ?scratch:BytesBuffer, ?plan:WasmIndexPlan):Bytes {
+	public static function encodeFunctionBody(fn:WasmFunction, ?scratch:BytesBuffer, ?plan:WasmIndexPlan,
+			selfFunctionIndex:Int = -1, selfSentinel:Int = -1):Bytes {
 		if (fn.encodedBody != null && plan == null)
 			return fn.encodedBody;
 		var output = scratch ?? new BytesBuffer();
 		output.reset();
-		writeFunctionBody(output, fn, plan);
+		writeFunctionBody(output, fn, plan, false, selfFunctionIndex, selfSentinel);
 		return output.takeBytes();
 	}
 
 	/**
 	 * Writes what `encodeFunctionBody` encodes. With `constantsMasked` every `i32.const` is written as 0, so that functions which
-	 * differ only in those constants are written alike.
+	 * differ only in those constants are written alike. When `selfFunctionIndex >= 0`, direct self-calls (`Call(selfFunctionIndex)`)
+	 * are written with `selfSentinel` so structurally identical self-recursive functions encode alike for folding.
 	 */
 	public static function writeFunctionBody(output:BytesBuffer, fn:WasmFunction, ?plan:WasmIndexPlan,
-			constantsMasked = false):Void {
+			constantsMasked = false, selfFunctionIndex:Int = -1, selfSentinel:Int = -1):Void {
 		var held = fn.encodedBody;
 		if (held != null) {
 			if (plan == null)
@@ -374,7 +376,8 @@ class WasmEncoder {
 				break;
 			}
 		writeLocals(output, locals, plan);
-		writeInstructions(output, fn.body, plan, conversionLocal, constantsMasked, plan != null);
+		writeInstructions(output, fn.body, plan, conversionLocal, constantsMasked, plan != null, selfFunctionIndex,
+			selfSentinel);
 		output.writeByte(0x0b);
 	}
 
@@ -511,7 +514,8 @@ class WasmEncoder {
 	}
 
 	static function writeInstructions(output:BytesBuffer, instructions:Array<WasmInstruction>,
-			?plan:WasmIndexPlan, conversionLocal:Int = -1, constantsMasked = false, shortConstants = false):Void {
+			?plan:WasmIndexPlan, conversionLocal:Int = -1, constantsMasked = false, shortConstants = false,
+			selfFunctionIndex:Int = -1, selfSentinel:Int = -1):Void {
 		// How many control frames are open, and how many were at the outermost open loop, whose constants are left whole: an engine's
 		// baseline tier converts a short one each time round.
 		var depth = 0, loopDepth = -1;
@@ -585,7 +589,9 @@ class WasmEncoder {
 					writeU32(output, tag);
 				case Call(index):
 					output.writeByte(0x10);
-					writeU32(output, functionOf(index, plan));
+					var target = selfFunctionIndex >= 0 && index == selfFunctionIndex ? selfSentinel : functionOf(index,
+						plan);
+					writeU32(output, target);
 				case CallIndirect(typeIndex):
 					output.writeByte(0x11);
 					writeU32(output, typeOf(typeIndex, plan));
