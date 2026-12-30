@@ -1,6 +1,7 @@
 package compiler.backend.c;
 
 import compiler.backend.c.CEmitMemo.CBodyDigest;
+import compiler.backend.c.CEmitState.CNameIndexes;
 import compiler.backend.c.CTypes.HlcUsage;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.lower.HlLoweringDecisions;
@@ -10,7 +11,6 @@ import compiler.core.WideDigest;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
-import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.query.StoredBackendUnits;
 import std.bytes.Bytes;
@@ -46,29 +46,16 @@ class CUnitCache {
 	var envThird = 0;
 	var envFourth = 0;
 
-	final structIndexByName:Map<String, Int> = [];
-	final typeIndexByName:Map<String, Int> = [];
-	final globalIndexByName:Map<String, Int> = [];
-	final nativeSlotByName:Map<String, Int> = [];
-	final allocationIndexByName:Map<String, Int> = [];
+	/** Where each of the module's names is; the last build's when they are the same names. */
+	public final indexes:CNameIndexes;
 
-	public function new(module:CModule) {
+	/** The program declarations, encoded once by the caller. */
+	final declarations:Bytes;
+
+	public function new(module:CModule, declarations:Bytes, ?previous:CNameIndexes) {
 		this.module = module;
-		var structNames = module.types.structNames;
-		if (structNames != null)
-			for (index in 0...structNames.length)
-				structIndexByName.set(structNames[index], index);
-		for (index in 0...module.typeNames.length)
-			typeIndexByName.set(module.typeNames[index], index);
-		for (index in 0...module.globalNames.length)
-			globalIndexByName.set(module.globalNames[index], index);
-		for (index in 0...module.allocationNames.length)
-			allocationIndexByName.set(module.allocationNames[index], index);
-		for (slot in 0...module.nativeNames.length) {
-			var name = module.nativeNames[slot];
-			if (name != null)
-				nativeSlotByName.set(name, slot);
-		}
+		this.declarations = declarations;
+		indexes = previous ?? indexNames(module);
 
 		var digest = new WideDigest();
 		digest.reset();
@@ -79,6 +66,45 @@ class CUnitCache {
 		envThird = digest.third;
 		envFourth = digest.fourth;
 	}
+
+	static function indexNames(module:CModule):CNameIndexes {
+		var structs:Map<String, Int> = [],
+			types:Map<String, Int> = [],
+			globals:Map<String, Int> = [],
+			natives:Map<String, Int> = [],
+			allocations:Map<String, Int> = [];
+		var structNames = module.types.structNames;
+		if (structNames != null)
+			for (index in 0...structNames.length)
+				structs.set(structNames[index], index);
+		for (index in 0...module.typeNames.length)
+			types.set(module.typeNames[index], index);
+		for (index in 0...module.globalNames.length)
+			globals.set(module.globalNames[index], index);
+		for (index in 0...module.allocationNames.length)
+			allocations.set(module.allocationNames[index], index);
+		for (slot in 0...module.nativeNames.length) {
+			var name = module.nativeNames[slot];
+			if (name != null)
+				natives.set(name, slot);
+		}
+		return {
+			structs: structs,
+			types: types,
+			globals: globals,
+			natives: natives,
+			allocations: allocations
+		};
+	}
+
+	/** What the unit fingerprints take from the module as a whole. */
+	public function environment():BackendUnitFingerprint
+		return {
+			first: envFirst,
+			second: envSecond,
+			third: envThird,
+			fourth: envFourth
+		};
 
 	/**
 	 * The digest of `fn`'s encoded body (`body`): `previous`, the last build's, when it was made of this function and body,
@@ -263,35 +289,35 @@ class CUnitCache {
 	public function replayUsage(unit:HlcCachedUnit, target:HlcUsage):Bool {
 		var structs:Array<Int> = [];
 		for (name in unit.structs) {
-			var idx = structIndexByName.get(name);
+			var idx = indexes.structs.get(name);
 			if (idx == null)
 				return false;
 			structs.push(idx);
 		}
 		var types:Array<Int> = [];
 		for (name in unit.types) {
-			var idx = typeIndexByName.get(name);
+			var idx = indexes.types.get(name);
 			if (idx == null)
 				return false;
 			types.push(idx);
 		}
 		var globals:Array<Int> = [];
 		for (name in unit.globals) {
-			var idx = globalIndexByName.get(name);
+			var idx = indexes.globals.get(name);
 			if (idx == null)
 				return false;
 			globals.push(idx);
 		}
 		var natives:Array<Int> = [];
 		for (name in unit.natives) {
-			var slot = nativeSlotByName.get(name);
+			var slot = indexes.natives.get(name);
 			if (slot == null)
 				return false;
 			natives.push(slot);
 		}
 		var allocations:Array<Int> = [];
 		for (name in unit.allocations) {
-			var idx = allocationIndexByName.get(name);
+			var idx = indexes.allocations.get(name);
 			if (idx == null)
 				return false;
 			allocations.push(idx);
@@ -386,8 +412,7 @@ class CUnitCache {
 		for (name in pureNames)
 			d.string(name);
 		var program = module.program;
-		d.bytes(CanonicalIrCodec.encodeWalkTables(program.natives, program.cNatives, program.objects,
-			program.interfaces, program.enums, program.staticFields));
+		d.bytes(declarations);
 		var objectNames = [for (object in program.objects) object.name];
 		std.Comparison.sort(objectNames);
 		d.int(objectNames.length);

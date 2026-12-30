@@ -175,7 +175,7 @@ class CFunctionLower {
 				if (module.inlineAllocation && scalarLocals.get(output) == null) {
 					var type = collectValue(output);
 					if (types.kind(type) == HlType.Obj)
-						module.collectAllocation(type);
+						module.collectAllocation(type, body.valueTypeId(output));
 				}
 			case IrOpcode.StructureGet, IrOpcode.StructureSet:
 				switch body.valueType(body.operand(row, 0)) {

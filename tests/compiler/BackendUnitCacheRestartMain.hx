@@ -163,13 +163,18 @@ class BackendUnitCacheRestartMain {
 			warm.options = new CompileOptions({checkReuse: checkReuse});
 			updateAll(warm, SOURCES);
 			warm.compile("Main");
-			// Lines above functions whose bodies stay as they are, then a body edit, a signature edit and the sources as they were.
-			// From the second build on, the session keeps what HashLink lowering made of each function, so the later ones reuse it.
+			// Lines above functions whose bodies stay as they are, then body edits, String literals that change the globals, a
+			// signature edit and the sources as they were. From the second build on, the session keeps what HashLink lowering and
+			// C emission made, so the later ones take most of it again.
 			var moved = SOURCES.copy(), edited = SOURCES.copy();
 			moved.set("MathA.hx", "\n\n\n" + (SOURCES.get("MathA.hx") ?? ""));
 			edited.set("MathA.hx", moved.get("MathA.hx") ?? "");
 			edited.set("MathB.hx", EDITED_MATH_B);
-			for (sources in [moved, edited, SIG_EDITED_SOURCES, SOURCES]) {
+			var again = edited.copy(), literal = edited.copy(), renamed = edited.copy();
+			again.set("MathB.hx", EDITED_MATH_B.replace("+ 19", "+ 23"));
+			literal.set("MathB.hx", EDITED_MATH_B.replace("+ 19", '+ "alpha".byteLength()'));
+			renamed.set("MathB.hx", EDITED_MATH_B.replace("+ 19", '+ "be".byteLength()'));
+			for (sources in [moved, edited, again, edited, literal, renamed, edited, SIG_EDITED_SOURCES, SOURCES]) {
 				var cold = makeCompiler("hlc");
 				updateAll(cold, sources);
 				updateAll(warm, sources);
