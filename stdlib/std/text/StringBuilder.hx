@@ -51,7 +51,7 @@ class StringBuilder {
 	}
 
 	/** Appends `text` as a JSON string, in quotes; the digits of `\u00xx` are in upper case with `upper`. */
-	internal function appendJson(text:String, upper:Bool):Void {
+	public function appendJson(text:String, upper:Bool):Void {
 		buffer.addByte('"'.code);
 		// Every character JSON escapes is one byte of UTF-8: the text between two of them is appended whole.
 		final end = Storage.end(text);
@@ -155,7 +155,7 @@ class StringBuilder {
 		bufferAddChar(buffer, code);
 
 	/** Appends `text` as a JSON string, in quotes; the digits of `\u00xx` are in upper case with `upper`. */
-	internal inline function appendJson(text:String, upper:Bool):Void
+	public inline function appendJson(text:String, upper:Bool):Void
 		bufferAddJson(buffer, text, upper);
 
 	/** Appends `value` as `'$value'` gives it, without making that text. */

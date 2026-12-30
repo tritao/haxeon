@@ -50,7 +50,7 @@ internal function stringifyValue(value:TomlValue):String {
 }
 
 /** `name` as a key of a document: bare when TOML allows it, quoted otherwise. */
-internal function stringifyKey(name:String):String {
+function stringifyKey(name:String):String {
 	var writer = TomlWriter();
 	writer.key(name);
 	return writer.toString();
