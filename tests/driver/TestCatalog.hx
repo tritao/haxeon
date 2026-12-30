@@ -500,6 +500,7 @@ class TestCatalog {
 		"LintUnreachableLibraryMain",
 		"LintManifestPolicyMain",
 		"WorkspaceDefaultsMain",
+		"WorkspaceDiscoveryMain",
 		"WorkspaceFilesMain",
 		"LintExcludeFilesByRuleMain",
 		"CheckLibraryMain",

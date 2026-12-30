@@ -10,6 +10,7 @@ import build.WorkspaceManifest;
 import compiler.core.DynamicJson;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
+import compiler.core.Parallel;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
 import compiler.core.TextDigest;
@@ -25,6 +26,9 @@ import project.ProjectDiscovery;
 import project.ShaderInputs;
 import runtime.DynamicAccess;
 import std.collections.ReadonlyArray;
+import std.fs.Entry;
+import std.fs.EntryKind;
+import std.fs.Files;
 import std.fs.Path;
 import std.regex.Regex;
 
@@ -131,6 +135,12 @@ class HaxeProjectConfiguration {
 		std.Comparison.sort(result);
 		return result;
 	}
+}
+
+/** A source file a scan of a source root found (`ProjectWorkspace.loadSources`), before its text is read. */
+private typedef FoundSource = {
+	final path:String;
+	final pathKey:String;
 }
 
 /** Disk-backed project sources kept below open-document overlays. */
@@ -726,13 +736,14 @@ class ProjectWorkspace {
 
 	/**
 	 * The compiler's path of a file under a source root: relative to the root, under its package's directory for a package root
-	 * when the file declares the package (`SourceManifestLoader.packagePath`), as the build places it.
+	 * when the file declares the package (`SourceManifestLoader.packagePath`), as the build places it. `text` is the file's, when
+	 * the caller has read it.
 	 */
-	function modulePath(root:String, path:String):String {
+	function modulePath(root:String, path:String, ?text:String):String {
 		var relative = relativePath(root, path), packageName = packageRootNames.get(Paths.key(root));
 		if (packageName == null)
 			return relative;
-		var source:Null<String> = try HostFiles.exists(path)
+		var source:Null<String> = text != null ? text : try HostFiles.exists(path)
 			? HostFiles.readText(path) : null catch (_:Exception) null;
 		return SourceManifestLoader.packagePath(relative, packageName, source);
 	}
@@ -1056,6 +1067,8 @@ class ProjectWorkspace {
 			visitedDirCount = 0,
 			visitedEntryCount = 0,
 			capped = false,
+			// The files the walk found and has not read yet, in the order it found them.
+			found:Array<FoundSource> = [],
 			unconfigured = isUnconfiguredRoot(root),
 			presumeOutputs = presumedOutputRoots.exists(Paths.key(normalize(root))),
 			visitedDirs:Map<String, Bool> = [];
@@ -1077,9 +1090,11 @@ class ProjectWorkspace {
 				continue;
 			visitedDirs.set(canonicalDir, true);
 			visitedDirCount++;
-			var names = try HostFiles.readDirectory(directory) catch (_:Exception) continue;
-			std.Comparison.sort(names);
-			for (name in names) {
+			var entries = listEntries(directory);
+			if (entries == null)
+				continue;
+			for (entry in entries) {
+				var name = entry.name;
 				if (loaded >= MAX_SOURCE_FILES_PER_ROOT)
 					break;
 				if (unconfigured && visitedEntryCount >= UNCONFIGURED_MAX_ENTRIES) {
@@ -1093,39 +1108,78 @@ class ProjectWorkspace {
 					continue;
 				if (isIgnoredScanName(name, presumeOutputs) && !declaredSourceDirectories.exists(pathKey))
 					continue;
-				var isDir = try HostFiles.isDirectory(path) catch (_:Exception) continue;
+				// The listing knows what an entry is; only a link's target has to be asked for.
+				var isDir = entry.kind == EntryKind.Directory;
+				if (!isDir && entry.kind != EntryKind.File)
+					isDir = try HostFiles.isDirectory(path) catch (_:Exception) continue;
 				if (isDir)
 					pending.push(path);
 				else if (name.endsWith(".hx")) {
 					var preferred = preferredSourceRootByKey(pathKey);
 					if (preferred == null || !Paths.equals(preferred, root))
 						continue;
-					var source = try FileVersion.readSource(path) catch (_:Exception) continue;
-					var compilerPath = modulePath(root, path);
-					var existing = diskPathByCompiler.get(compilerPath);
-					if (existing != null && !Paths.equals(existing, path)) {
-						errors.push('Conflicting module identity $compilerPath: $existing and $path');
-						continue;
+					found.push({path: path, pathKey: pathKey});
+					// Read at the limit, so that only files that load count towards it.
+					if (found.length >= MAX_SOURCE_FILES_PER_ROOT - loaded) {
+						loaded += readFoundSources(root, found, sources, isOpen);
+						found.truncate(0);
 					}
-					var previous = compilerPathByDisk.get(pathKey);
-					if (previous != null && previous != compilerPath) {
-						diskPathByCompiler.remove(previous);
-						sources.remove(previous);
-					}
-					diskSources.set(pathKey, source);
-					compilerPathByDisk.set(pathKey, compilerPath);
-					diskPathByCompiler.set(compilerPath, path);
-					if (!isOpen(path))
-						sources.update(compilerPath, source, path);
-					loaded++;
 				}
 			}
 		}
+		loaded += readFoundSources(root, found, sources, isOpen);
 		if (PeakProbe.on())
 			PeakProbe.mark("lsp-loaded-sources",
 				"root=" + root + " files=" + loaded + " dirs=" + visitedDirCount + (capped ? " capped=1" : ""));
 		if (loaded >= MAX_SOURCE_FILES_PER_ROOT)
 			errors.push('Source scan limit reached below $root');
+	}
+
+	/** The entries of `directory` by name, or null when it cannot be listed. */
+	static function listEntries(directory:String):Null<Array<Entry>>
+		return switch Files.list(Path.of(directory)) {
+			case Ok(entries):
+				entries.sort((left, right) -> std.Comparison.compare(left.name, right.name));
+				entries;
+			case Err(_): null;
+		}
+
+	/**
+	 * Loads the files a scan of `root` found, returning how many it loaded: their texts are read on several threads where there
+	 * are any, and then taken in the order found, so what the workspace holds and reports does not depend on the scheduling.
+	 */
+	function readFoundSources(root:String, found:Array<FoundSource>, sources:EditorSources,
+			isOpen:(String) -> Bool):Int {
+		var texts:Array<Null<String>> = [for (_ in found) null];
+		Parallel.forEachWith(found.length, Parallel.defaultThreads(), () -> 0, (index, _) -> {
+			texts[index] = try FileVersion.readSource(found[index].path) catch (_:Exception) null;
+		});
+		var loaded = 0;
+		for (index in 0...found.length) {
+			var source = texts[index];
+			if (source == null)
+				continue;
+			var path = found[index].path,
+				pathKey = found[index].pathKey,
+				compilerPath = modulePath(root, path, source),
+				existing = diskPathByCompiler.get(compilerPath);
+			if (existing != null && !Paths.equals(existing, path)) {
+				errors.push('Conflicting module identity $compilerPath: $existing and $path');
+				continue;
+			}
+			var previous = compilerPathByDisk.get(pathKey);
+			if (previous != null && previous != compilerPath) {
+				diskPathByCompiler.remove(previous);
+				sources.remove(previous);
+			}
+			diskSources.set(pathKey, source);
+			compilerPathByDisk.set(pathKey, compilerPath);
+			diskPathByCompiler.set(compilerPath, path);
+			if (!isOpen(path))
+				sources.update(compilerPath, source, path);
+			loaded++;
+		}
+		return loaded;
 	}
 
 	function preferredSourceRoot(path:String):Null<String>
