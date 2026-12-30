@@ -486,8 +486,8 @@ BODY_EDIT = (
     '"haxeon compiler: internal error: " + error.message + std.StackTrace',
     '"haxeon compiler! internal error: " + error.message + std.StackTrace',
 )
-SIGNATURE_EDIT = ("src/compiler/core/InternalError.hx", "?previous:haxe.Exception) {",
-                  "?previous:haxe.Exception, ?guardEdit:Int) {")
+SIGNATURE_EDIT = ("src/compiler/core/InternalError.hx", "?previous:Exception) {",
+                  "?previous:Exception, ?guardEdit:Int) {")
 # A comment line inside a method: no code changes, and everything below it in the file is a line further down.
 LINE_EDIT = ("src/compiler/ir/passes/IrInliner.hx", "	static function isStraightLine(fn:IrBody):Bool {",
              "	static function isStraightLine(fn:IrBody):Bool {\n\t\t// guard edit")
