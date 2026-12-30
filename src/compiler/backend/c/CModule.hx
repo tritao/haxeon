@@ -26,13 +26,13 @@ import runtime.ValueText;
 import std.text.Format;
 
 /** The functions of one Haxe module, by index into `CModule.emit`'s function list, in slot order. */
-private typedef HlcModuleGroup = {
+typedef HlcModuleGroup = {
 	final module:String;
 	final indices:Array<Int>;
 }
 
 /** What every module group's lowering reads (`CModule.lowerModuleGroup`), shared by the threads and never written. */
-private typedef HlcEmitInputs = {
+typedef HlcEmitInputs = {
 	final functions:Array<compiler.ir.IrFunction>;
 	final bodies:Array<compiler.ir.IrBody>;
 	final slots:Array<Int>;
@@ -75,7 +75,7 @@ private typedef HlcEmitWorker = {
 }
 
 /** One module group's files and what they name, merged into the module in group order once every group is lowered. */
-private typedef HlcModuleGroupResult = {
+typedef HlcModuleGroupResult = {
 	final files:Array<{file:HlcFile, usage:HlcUsage}>;
 	final sourcePaths:SymbolMap<Bool>;
 	final readsValueArrays:Bool;
@@ -94,6 +94,7 @@ private typedef HlcModuleGroupResult = {
  */
 @:allow(compiler.backend.c.CFunctionLower)
 @:allow(compiler.backend.c.CImage)
+@:allow(compiler.backend.c.CModuleReuse)
 @:allow(compiler.backend.c.CUnitCache)
 class CModule {
 	public final code:HlCode;
@@ -574,14 +575,9 @@ class CModule {
 		if (code.types.length != typeLimit || code.globals.length != globalLimit)
 			throw new InternalError("C backend: the module's tables are not the symbol table's");
 		types.populateFieldCache();
-		var kept = previous != null && globalSymbols != null && typesSame && CEmitTables.sameNatives(previous.code,
-			code)
-			&& CEmitTables.sameBools(previous.slots.native, native)
-			&& CEmitTables.sameInts(previous.code.globals, code.globals)
-			&& CEmitTables.sameOptionalTexts(previous.globalSymbols, globalSymbols)
-			? previous.settled : null;
+		var kept = CModuleReuse.keptNames(this, previous, typesSame, globalSymbols);
 		var settled = kept != null && !checkReuse ? kept : deriveNames();
-		if (kept != null && checkReuse && !sameNames(kept, settled))
+		if (kept != null && checkReuse && !CModuleReuse.sameNames(kept, settled))
 			throw new InternalError("--check-reuse: kept HLC C names differ from fresh ones");
 		globalOffsets = settled.globalOffsets;
 		types.nameStructs(settled.structs);
@@ -606,14 +602,6 @@ class CModule {
 			globalOffsets: types.globalOffsets()
 		};
 	}
-
-	static function sameNames(left:CSettledNames, right:CSettledNames):Bool
-		return CEmitTables.sameTexts(left.structs, right.structs) && CEmitTables.sameTexts(left.types, right.types)
-			&& CEmitTables.sameTexts(left.globals, right.globals)
-			&& CEmitTables.sameTexts(left.allocations, right.allocations)
-			&& CEmitTables.sameOptionalTexts(left.natives, right.natives)
-			&& CEmitTables.sameOptionalTexts(left.pointers, right.pointers)
-			&& CEmitTables.sameInts(left.globalOffsets, right.globalOffsets);
 
 	/**
 	 * Writes the C declarator of the function in slot `slot` to `output`, its parameters named as the values `names` are (`v3`), or
@@ -742,10 +730,10 @@ class CModule {
 		var bootKeys:Map<String, String> = [for (name => value in bootConstants) name => CBootConstants.key(value)];
 		var slotsSame = previous != null && CEmitTables.sameSlots(previous.slots, slotTables);
 		var globals = previous == null || globalSymbols == null
-			? null : movedGlobals(previous, globalSymbols);
+			? null : CModuleReuse.movedGlobals(this, previous, globalSymbols);
 		var fingerprintsKept = previous != null && cache != null && globals != null && slotsSame
 			&& CUnitCache.sameFingerprint(previous.environment, cache.environment())
-			&& sameMap(previous.bootKeys, bootKeys);
+			&& CModuleReuse.sameMap(previous.bootKeys, bootKeys);
 		var inputs:HlcEmitInputs = {
 			functions: functions,
 			bodies: bodies,
@@ -898,7 +886,7 @@ class CModule {
 				catch (error:InternalError)
 					throw new InternalError('C backend, collecting ${body.name}: ${error.message}');
 				recorded = null;
-				if (before != null && ops != null && !sameOps(before, ops))
+				if (before != null && ops != null && !CModuleReuse.sameOps(before, ops))
 					throw new InternalError('--check-reuse: kept HLC collection of ${body.name} differs from a fresh one');
 			}
 			var source = functionSource(body, last, warm);
@@ -907,85 +895,6 @@ class CModule {
 				records.push(new CFunctionRecord(body, source, ops));
 		}
 		return {records: warm ? records : null, paths: paths};
-	}
-
-	static function sameOps(left:Array<CCollectOp>, right:Array<CCollectOp>):Bool {
-		if (left.length != right.length)
-			return false;
-		for (index in 0...left.length)
-			if (!sameOp(left[index], right[index]))
-				return false;
-		return true;
-	}
-
-	static function sameOp(left:CCollectOp, right:CCollectOp):Bool
-		return switch left {
-			case CollectType(id): switch right {
-					case CollectType(other): id == other;
-					default: false;
-				};
-			case CollectHeader(kind): switch right {
-					case CollectHeader(other): kind == other;
-					default: false;
-				};
-			case CollectText(value): switch right {
-					case CollectText(other): value == other;
-					default: false;
-				};
-			case CollectEnumConstant(name, constructor): switch right {
-					case CollectEnumConstant(otherName, otherConstructor): name == otherName
-						&& constructor == otherConstructor;
-					default: false;
-				};
-			case CollectAllocation(id): switch right {
-					case CollectAllocation(other): id == other;
-					default: false;
-				};
-		};
-
-	/**
-	 * Where the last build's globals are now, when each it had and still has keeps its type and C name, so what was made of
-	 * them stands; `moved` is null when none moved. Null when one changed.
-	 */
-	function movedGlobals(previous:CEmitState, globalSymbols:Array<Null<String>>):Null<{moved:Null<Map<Int, Int>>}> {
-		var before = previous.globalSymbols, names = previous.settled.globals, typesBefore = previous.code.globals;
-		if (CEmitTables.sameOptionalTexts(before, globalSymbols) && CEmitTables.sameInts(typesBefore, code.globals)
-			&& CEmitTables.sameTexts(names, globalNames))
-			return {moved: null};
-		var positions:Map<String, Int> = [];
-		for (index in 0...globalSymbols.length) {
-			var symbol = globalSymbols[index];
-			if (symbol != null)
-				positions.set(symbol, index);
-		}
-		var moved:Map<Int, Int> = [];
-		for (index in 0...before.length) {
-			var symbol = before[index], at:Null<Int> = null;
-			if (symbol != null)
-				at = positions.get(symbol);
-			else if (index < globalSymbols.length && globalSymbols[index] == null)
-				at = index;
-			else
-				return null;
-			if (at == null)
-				continue;
-			if (code.globals[at] != typesBefore[index] || globalNames[at] != names[index])
-				return null;
-			moved.set(index, at);
-		}
-		return {moved: moved};
-	}
-
-	static function sameMap(left:Map<String, String>, right:Map<String, String>):Bool {
-		var count = 0;
-		for (key => value in left) {
-			count++;
-			if (right.get(key) != value)
-				return false;
-		}
-		for (_ in right.keys())
-			count--;
-		return count == 0;
 	}
 
 	static function sortedKeys(set:Map<Int, Bool>):Array<Int> {
@@ -1006,17 +915,8 @@ class CModule {
 			allocations = sortedKeys(allocationTypes);
 		var paths = [for (pathId in sourcePaths.keys()) pathId.name()];
 		std.Comparison.sort(paths);
-		var last = previous == null ? null : previous.image;
-		var kept = previous != null && last != null && directory == null && tablesSame
-			&& CEmitTables.sameNatives(previous.code, code)
-			&& CEmitTables.sameImageTables(previous.code, code)
-			&& CEmitTables.sameInts(previous.functionSlots, CEmitTables.functionSlots(code))
-			&& (previous.settled == settled || sameNames(previous.settled, settled))
-			&& CEmitTables.sameInts(last.usedTypes, usedTypes) && CEmitTables.sameInts(last.usedGlobals, usedGlobals)
-			&& CEmitTables.sameInts(last.usedNatives, usedNatives)
-			&& CEmitTables.sameInts(last.allocationTypes, allocations)
-			&& CEmitTables.sameTexts(last.sourcePaths, paths)
-			? last : null;
+		var kept = CModuleReuse.keptImage(this, previous, tablesSame, settled, directory, usedTypes, usedGlobals,
+			usedNatives, allocations, paths);
 		if (kept != null && !checkReuse)
 			return kept;
 		var image = new CImage(this), usage = image.named();
@@ -1053,11 +953,11 @@ class CModule {
 				var encoded = CUnitCache.bodyDigest(fn, body, memo == null ? null : memo.bodies.get(fn.name),
 					worker.digest);
 				digests.push(encoded);
-				fingerprints.push(fingerprintOf(inputs, cache, index, encoded, worker));
+				fingerprints.push(CModuleReuse.fingerprintOf(this, inputs, cache, index, encoded, worker.digest));
 			}
-		var last = lastGroup(group, inputs, fingerprints);
+		var last = CModuleReuse.lastGroup(group, inputs, fingerprints);
 		if (last != null && !inputs.checkReuse)
-			return keptGroup(group, inputs, last, digests);
+			return CModuleReuse.keptGroup(group, last, digests);
 		var lastFiles:Map<String, HlcFile> = memo == null ? [] : memo.files;
 		var lower = worker.lower, buffer = worker.functions, fileUsage = new HlcUsage(), path = group.module, part = 1;
 		var files:Array<{file:HlcFile, usage:HlcUsage}> = [];
@@ -1136,7 +1036,7 @@ class CModule {
 			}
 		}
 		finish();
-		if (last != null && !sameFiles(last.files, files))
+		if (last != null && !CModuleReuse.sameFiles(last.files, files))
 			throw new InternalError('--check-reuse: kept HLC files of ${group.module} differ from fresh ones');
 		return {
 			files: files,
@@ -1154,105 +1054,6 @@ class CModule {
 				readsValueArrays: reads
 			}
 		};
-	}
-
-	/**
-	 * The fingerprint of the function at `index`: the last build's when its body, the places its `#line`s count from and all
-	 * else the fingerprint reads are the same.
-	 */
-	function fingerprintOf(inputs:HlcEmitInputs, cache:CUnitCache, index:Int, encoded:CEmitMemo.CBodyDigest,
-			worker:HlcEmitWorker):compiler.query.StoredBackendUnits.BackendUnitFingerprint {
-		var fn = inputs.functions[index],
-			body = inputs.bodies[index],
-			records = inputs.records,
-			memo = inputs.memo,
-			state = memo == null ? null : memo.state;
-		if (records == null)
-			return cache.fingerprint(fn, body, encoded, inputs.slots[index], worker.digest);
-		var record = records[index],
-			key = view.typedInterfaceKeyById(fn.symbol.symbolId()) ?? "",
-			last = state == null || !inputs.fingerprintsKept ? null : state.functions.get(fn.name);
-		var kept = last != null && last.body == body && body.frozen && last.source == record.source
-			&& last.interfaceKey == key ? last.fingerprint : null;
-		var fingerprint = kept != null && !inputs.checkReuse
-			? kept : cache.fingerprint(fn, body, encoded, inputs.slots[index], worker.digest);
-		if (kept != null && !CUnitCache.sameFingerprint(kept, fingerprint))
-			throw new InternalError('--check-reuse: kept HLC fingerprint of ${fn.name} differs from a fresh one');
-		record.interfaceKey = key;
-		record.fingerprint = fingerprint;
-		return fingerprint;
-	}
-
-	/**
-	 * The last build's record of `group` with its files' usage by where the globals are now, when every function replays the
-	 * unit it replayed or made then; null otherwise.
-	 */
-	function lastGroup(group:HlcModuleGroup, inputs:HlcEmitInputs,
-			fingerprints:Array<compiler.query.StoredBackendUnits.BackendUnitFingerprint>):Null<CGroupRecord> {
-		var memo = inputs.memo, state = memo == null ? null : memo.state;
-		if (!inputs.filesKept || state == null || inputs.records == null)
-			return null;
-		var last = state.groups.get(group.module);
-		if (last == null || last.names.length != group.indices.length || fingerprints.length != group.indices.length)
-			return null;
-		for (position in 0...group.indices.length) {
-			var name = inputs.functions[group.indices[position]].name, stored = inputs.cachedUnits.get(name);
-			if (name != last.names[position] || stored == null || stored != last.units[position]
-				|| !CUnitCache.sameFingerprint(stored.fingerprint, fingerprints[position]))
-				return null;
-		}
-		var moves = inputs.globalMoves;
-		if (moves == null)
-			return last;
-		var files:Array<{file:HlcFile, usage:HlcUsage}> = [];
-		for (entry in last.files) {
-			var usage = new HlcUsage();
-			CUnitCache.mergeUsage(entry.usage, usage);
-			usage.globals.clear();
-			for (global in entry.usage.globals.keys()) {
-				var at = moves.get(global);
-				if (at == null)
-					return null;
-				usage.globals.set(at, true);
-			}
-			files.push({file: entry.file, usage: usage});
-		}
-		return {
-			names: last.names,
-			units: last.units,
-			files: files,
-			sourcePaths: last.sourcePaths,
-			readsValueArrays: last.readsValueArrays
-		};
-	}
-
-	/** The result of a module whose files are the last build's (`lastGroup`). */
-	function keptGroup(group:HlcModuleGroup, inputs:HlcEmitInputs, last:CGroupRecord,
-			digests:Array<CEmitMemo.CBodyDigest>):HlcModuleGroupResult
-		return {
-			files: last.files,
-			sourcePaths: last.sourcePaths,
-			readsValueArrays: last.readsValueArrays,
-			units: [for (position in 0...last.names.length) {
-				name: last.names[position], unit: last.units[position]
-			}],
-			bodies: [for (position in 0...last.names.length) {
-				name: last.names[position], digest: digests[position]
-			}],
-			reusedCount: group.indices.length,
-			loweredCount: 0,
-			record: last
-		};
-
-	static function sameFiles(left:Array<{file:HlcFile, usage:HlcUsage}>,
-			right:Array<{file:HlcFile, usage:HlcUsage}>):Bool {
-		if (left.length != right.length)
-			return false;
-		for (index in 0...left.length)
-			if (!left[index].file.same(right[index].file)
-				|| !CUnitCache.sameUsage(left[index].usage, right[index].usage))
-				return false;
-		return true;
 	}
 
 	static function lowerFunction(lower:CFunctionLower, body:compiler.ir.IrBody, slot:Int, output:CText,
@@ -1285,26 +1086,9 @@ class CModule {
 	function functionSource(body:compiler.ir.IrBody, last:Null<CFunctionRecord>, recording:Bool):CFunctionSource {
 		var sources = code.sources;
 		if (last != null) {
-			var before = last.source, samePaths = true, sameLines = true;
-			for (index in 0...before.anchors.length) {
-				var anchor = before.anchors[index];
-				if (sources.path(anchor) != before.paths[index]) {
-					samePaths = false;
-					break;
-				}
-				if (sources.line(anchor) != before.lines[index])
-					sameLines = false;
-			}
-			if (samePaths) {
-				if (sameLines)
-					return before;
-				return {
-					anchors: before.anchors,
-					paths: before.paths,
-					lines: [for (anchor in before.anchors) sources.line(anchor)],
-					file: before.file
-				};
-			}
+			var kept = CModuleReuse.keptSource(sources, last);
+			if (kept != null)
+				return kept;
 		}
 		var counts = new SymbolMap<Int>(), best = "", bestCount = 0;
 		var anchors:Array<Int> = [], anchorPaths:Array<String> = [], lines:Array<Int> = [];
