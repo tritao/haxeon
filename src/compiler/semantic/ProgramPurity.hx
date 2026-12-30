@@ -1121,10 +1121,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				drafts[index] = role == 0 ? null : worker.draft(() -> worker.dependenciesOf(fn, key));
 			} else {
 				var name = classNames[index - functionCount],
-					declaration = classes.get(name),
-					fn = signatures.get(name + ".new"),
-					role = declaration == null || worker.freshConstructorKey(name) == null
-						|| (fn != null && fn.isExtern == true) ? 0 : FRESH;
+					fn = signatures.get(name + ".new");
+				final declaration = classes.get(name);
+				var role = declaration == null || worker.freshConstructorKey(name) == null
+					|| (fn != null && fn.isExtern == true) ? 0 : FRESH;
 				rolesOut[index] = role;
 				drafts[index] = declaration == null || role == 0
 					? null : worker.draft(() -> worker.constructionDependencies(name, declaration, fn));
@@ -1136,7 +1136,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				workNoReturn.set(key, true);
 			if (annotatedOut[index])
 				workAnnotatedPure.set(key, true);
-			var draft = drafts[index];
+			final draft = drafts[index];
 			if (draft != null)
 				setNode(key, rolesOut[index], [
 					FactAspect.Signature,
@@ -1146,7 +1146,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				], () -> currentInference.replay(draft), owners.get(key), null, true, unique);
 		}
 		for (index in functionCount...count) {
-			var draft = drafts[index], name = classNames[index - functionCount];
+			final draft = drafts[index];
+			var name = classNames[index - functionCount];
 			if (draft != null)
 				setNode(PurityInference.constructorFact(name), rolesOut[index], constructionReads(name),
 					() -> currentInference.replay(draft), owners.get(name + ".new"), null, true, unique);

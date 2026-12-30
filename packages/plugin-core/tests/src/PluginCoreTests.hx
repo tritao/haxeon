@@ -110,3 +110,63 @@ class CoreTypedServiceImpl implements CoreTypedService {
 	Expect.equal(source.contains("public static function lookup(id:String):Null<LookupResult>"), true);
 	Expect.equal(source.contains("public static function submit(items:Array<SubmitItemsInputItem>):Int"), true);
 }
+
+@:test function manifestRetainsRawTableAndResolvesAcrossMultiplePaths():Void {
+	var parsed = switch PluginManifest.parseToml([
+		'id = "demo.host-sections"',
+		'source = "Main.hx"',
+		'contributeTo = "cad"',
+		'[workbench]',
+		'id = "demo.wb"',
+		'title = "Demo Workbench"',
+		'[[commands]]',
+		'id = "demo.ping"',
+		'label = "Ping"',
+	].join("\n"), "/tmp/demo") {
+		case Ok(m): m;
+		case Err(err):
+			Expect.fail('parseToml failed: $err');
+			return;
+	};
+	Expect.equal(parsed.rawTable != null, true);
+	Expect.equal(parsed.hostString("contributeTo") ?? "", "cad");
+	Expect.equal(parsed.hostTable("workbench")?.string("title") ?? "", "Demo Workbench");
+	Expect.equal(parsed.hostArray("commands")?.length ?? -1, 1);
+
+	var rootA = Files.workingDirectory().join("packages/plugin-core/tests/build/tmp-multi-a");
+	var rootB = Files.workingDirectory().join("packages/plugin-core/tests/build/tmp-multi-b");
+	_ = Files.removeTree(rootA);
+	_ = Files.removeTree(rootB);
+	_ = Files.createDirectory(rootA);
+	_ = Files.createDirectory(rootB);
+	defer {
+		_ = Files.removeTree(rootA);
+		_ = Files.removeTree(rootB);
+	}
+	var appDir = rootA.join("app");
+	var baseDir = rootB.join("base");
+	_ = Files.createDirectory(appDir);
+	_ = Files.createDirectory(baseDir);
+	_ = Files.writeText(appDir.join("plugin.toml"),
+		'id = "ext.app"\nsource = "App.hx"\ndependsOn = ["ext.base"]\ntargets = ["editor"]\n');
+	_ = Files.writeText(appDir.join("App.hx"), "function main():Void {}\n");
+	_ = Files.writeText(baseDir.join("plugin.toml"),
+		'id = "ext.base"\nsource = "Base.hx"\ntargets = ["editor"]\n');
+	_ = Files.writeText(baseDir.join("Base.hx"), "function main():Void {}\n");
+
+	var discovered = switch PluginManifest.discoverPathsForTarget([rootA.toString(), rootB.toString()], "editor") {
+		case Ok(list): list;
+		case Err(err):
+			Expect.fail('discoverPathsForTarget failed: $err');
+			[];
+	};
+	var ordered = switch PluginOrder.resolveManifests(discovered, _ -> false) {
+		case Ok(list): list;
+		case Err(err):
+			Expect.fail('resolveManifests across multiple roots failed: ${err.describe()}');
+			[];
+	};
+	Expect.equal(ordered.length, 2);
+	Expect.equal(ordered[0].id, "ext.base");
+	Expect.equal(ordered[1].id, "ext.app");
+}
