@@ -57,25 +57,20 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     if (frame != NK_INVALID_HANDLE)
         render_cost_frame.set(frame);
     const uint64_t build_started_at_ns = nk_time_now_ns();
-    std::unique_lock<std::mutex> renderer_lock(renderers_mutex, std::defer_lock);
-    std::unique_lock<std::mutex> lists_lock(lists_mutex, std::defer_lock);
-    std::unique_lock<std::mutex> resources_lock(resources_mutex, std::defer_lock);
-    std::unique_lock<std::mutex> sessions_lock(layout_sessions_mutex, std::defer_lock);
-    std::lock(renderer_lock, lists_lock, resources_lock, sessions_lock);
-    std::unique_lock<std::mutex> cpu_lock(renderer_cpu_mutex);
-    auto *renderer_slot = resolve(renderer);
+    FrameScope scope(layout_sessions_mutex);
+    const bool renderer_valid = scope.bind_renderer(renderer);
     auto *session_state = resolve(session);
-    if (!renderer_slot || !session_state || !session_state->submitted) {
+    if (!renderer_valid || !session_state || !session_state->submitted) {
         // Name the failing check: a bare INVALID_HANDLE from a frame is otherwise impossible to trace.
         std::fprintf(stderr,
                      "UIKit render rejected the frame: renderer %s, session %s, submitted tree %s\n",
-                     renderer_slot ? "valid" : "INVALID", session_state ? "valid" : "INVALID",
+                     renderer_valid ? "valid" : "INVALID", session_state ? "valid" : "INVALID",
                      session_state && session_state->submitted ? "present" : "MISSING");
         return NKCANVAS_ERROR_INVALID_HANDLE;
     }
     if (!threaded) {
-        const nkcanvas_result renderer_result = ensure_inline_renderer(
-            *renderer_slot, surface, acquired_target, frame_target, headless);
+        const nkcanvas_result renderer_result =
+            scope.ensure_inline_renderer(surface, acquired_target, frame_target, headless);
         if (renderer_result != NKCANVAS_OK)
             return renderer_result;
     }
@@ -88,15 +83,15 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     bool has_backdrop = false;
     for (const auto &[node_id, list_handle] : session_state->custom_paints) {
         (void)node_id;
-        auto *list_slot = resolve(list_handle);
-        if (list_slot && list_slot->list)
-            has_backdrop = has_backdrop || list_slot->list->has_backdrop_effects();
+        const DisplayListView view = scope.display_list(list_handle);
+        if (view)
+            has_backdrop = has_backdrop || view.list->has_backdrop_effects();
     }
     for (const auto &[node_id, list_handle] : session_state->custom_paint_composites) {
         (void)node_id;
-        auto *list_slot = resolve(list_handle);
-        if (list_slot && list_slot->list)
-            has_backdrop = has_backdrop || list_slot->list->has_backdrop_effects();
+        const DisplayListView view = scope.display_list(list_handle);
+        if (view)
+            has_backdrop = has_backdrop || view.list->has_backdrop_effects();
     }
     const nkcanvas::ResourceId compile_target = has_backdrop ? backdrop_root_target() : main_target;
     uint64_t compiled_custom_count = 0;
@@ -113,13 +108,13 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         custom_composites.reserve(session_state->custom_paint_composites.size());
         for (const auto &[node_id, list_handle] : session_state->custom_paints) {
             const auto *item = session_state->scene->find(node_id);
-            auto *list_slot = resolve(list_handle);
-            if (!item || !list_slot) {
+            const DisplayListView view = scope.display_list(list_handle);
+            if (!item || !view) {
                 std::fprintf(stderr,
                              "UIKit render rejected the frame: custom paint for node %u has %s and %s "
                              "(display list %u)\n",
                              node_id, item ? "a layout item" : "NO layout item",
-                             list_slot ? "a live display list" : "a DESTROYED display list",
+                             view ? "a live display list" : "a DESTROYED display list",
                              list_handle.id);
                 return NKCANVAS_ERROR_INVALID_HANDLE;
             }
@@ -127,7 +122,7 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
             const bool cache_hit =
                 cached != session_state->custom_plan_cache.end() &&
                 cached->second.list_handle == list_handle.id &&
-                cached->second.list_revision == list_slot->revision &&
+                cached->second.list_revision == view.revision &&
                 cached->second.compile_target.value == compile_target.value;
             if (!cache_hit) {
                 nkcanvas::RenderPlan custom_plan;
@@ -135,17 +130,17 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
 #ifdef __EMSCRIPTEN__
                 const bool compiled = nkcanvas::compile_display_list_hook &&
                                       nkcanvas::compile_display_list_hook(
-                                          *list_slot->list, compile_target, custom_plan, &compositor_error);
+                                          *view.list, compile_target, custom_plan, &compositor_error);
 #else
                 nkcanvas::Compositor custom_compositor;
-                const bool compiled = custom_compositor.compile(*list_slot->list, compile_target,
+                const bool compiled = custom_compositor.compile(*view.list, compile_target,
                                                                 custom_plan, &compositor_error);
 #endif
                 if (!compiled)
                     return NKCANVAS_ERROR_INVALID_TRANSACTION;
                 auto &entry = session_state->custom_plan_cache[node_id];
                 entry.list_handle = list_handle.id;
-                entry.list_revision = list_slot->revision;
+                entry.list_revision = view.revision;
                 entry.compile_target = compile_target;
                 entry.plan = std::move(custom_plan);
                 ++compiled_custom_count;
@@ -164,15 +159,15 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
             custom_plans.emplace(node_id, custom_plan);
         }
         for (const auto &[node_id, list_handle] : session_state->custom_paint_composites) {
-            auto *list_slot = resolve(list_handle);
-            if (!list_slot || !list_slot->list) {
+            const DisplayListView view = scope.display_list(list_handle);
+            if (!view) {
                 std::fprintf(stderr,
                              "UIKit render rejected the frame: custom paint composite for node %u has a "
                              "DESTROYED display list (%u)\n",
                              node_id, list_handle.id);
                 return NKCANVAS_ERROR_INVALID_HANDLE;
             }
-            custom_composites.emplace(node_id, list_slot->list.get());
+            custom_composites.emplace(node_id, view.list);
         }
         for (const auto &[node_id, policy] : session_state->cache_policies)
             if (policy >= NKUI_LAYOUT_CACHE_AUTO)
@@ -182,19 +177,10 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     const auto submit_sealed = [&](std::shared_ptr<const nkcanvas::SealedRenderPlan> sealed_plan,
                                     std::vector<nkcanvas::TextEngine *> engines,
                                     std::vector<std::shared_ptr<nkcanvas::TextEngine>> owners) -> nkcanvas_result {
-        auto submission = std::unique_ptr<RenderSubmission>(new RenderSubmission{renderer,
-                                                surface,
-                                                frame,
-                                                frame_target,
-                                                std::move(sealed_plan),
-                                                std::move(engines),
-                                                std::move(owners),
-                                                session_state->shared_from_this(),
-                                                &session_state->mutex});
-        const nkcanvas_result result = dispatch_render_submission(
-            std::move(submission), *renderer_slot, frame_acquired_at_ns, build_started_at_ns,
-            {&renderer_lock, &lists_lock, &resources_lock, &sessions_lock, &cpu_lock}, frame_guard,
-            out_step);
+        const nkcanvas_result result = scope.submit(
+            {renderer, surface, frame, frame_target, std::move(sealed_plan), std::move(engines),
+             std::move(owners), session_state->shared_from_this(), &session_state->mutex},
+            frame_acquired_at_ns, build_started_at_ns, frame_guard, out_step);
         if (!out_step) {
             render_cost.mark(8);
             render_cost.success = result == NKCANVAS_OK;
@@ -204,37 +190,37 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     const bool verify_render = nkcanvas::render_verification_enabled();
     const auto execute_inline = [&](const nkcanvas::RenderPlan &plan, const nkcanvas::FrameResources &resources,
                                      const std::vector<nkcanvas::TextEngine *> &text_engines) -> nkcanvas_result {
-        const nkcanvas_result ready_result = ensure_inline_renderer_ready(*renderer_slot);
+        const nkcanvas_result ready_result = scope.ensure_inline_renderer_ready();
         if (ready_result != NKCANVAS_OK) {
             std::fprintf(stderr, "UIKit inline renderer ready failed (%d): %s\n",
                          static_cast<int>(ready_result),
-                         renderer_slot->renderer && renderer_slot->renderer->lastError()
-                             ? renderer_slot->renderer->lastError()
+                         scope.backend() && scope.backend()->lastError()
+                             ? scope.backend()->lastError()
                              : "no renderer");
             return ready_result;
         }
         if (auto *text = session_state->frame.text_engine()) {
-            if (!renderer_slot->renderer->uploadAtlases(*text)) {
+            if (!scope.backend()->uploadAtlases(*text)) {
                 std::fprintf(stderr, "UIKit session atlas upload failed: %s\n",
-                             renderer_slot->renderer->lastError()
-                                 ? renderer_slot->renderer->lastError()
+                             scope.backend()->lastError()
+                                 ? scope.backend()->lastError()
                                  : "unknown");
-                return map_renderer_failure(renderer_slot->renderer.get());
+                return map_renderer_failure(scope.backend());
             }
         }
         for (auto *text : text_engines) {
-            if (!renderer_slot->renderer->uploadAtlases(*text)) {
+            if (!scope.backend()->uploadAtlases(*text)) {
                 std::fprintf(stderr, "UIKit custom atlas upload failed: %s\n",
-                             renderer_slot->renderer->lastError()
-                                 ? renderer_slot->renderer->lastError()
+                             scope.backend()->lastError()
+                                 ? scope.backend()->lastError()
                                  : "unknown");
-                return map_renderer_failure(renderer_slot->renderer.get());
+                return map_renderer_failure(scope.backend());
             }
         }
         render_cost.mark(5);
         render_cost.mark(6);
         nkcanvas::RenderExecutionError error{};
-        const bool executed = nkcanvas::execute_render_plan(*renderer_slot->renderer, plan, resources, {main_target, frame_target}, &error);
+        const bool executed = nkcanvas::execute_render_plan(*scope.backend(), plan, resources, {main_target, frame_target}, &error);
         render_cost.mark(7);
         render_cost.success = executed;
         if (!executed) {
@@ -242,7 +228,7 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
             std::fprintf(stderr, "UIKit render execution failed: pass %u command %u: %s\n",
                          error.pass_index, error.command_index, error.message ? error.message : "unknown renderer failure");
         }
-        return executed ? NKCANVAS_OK : map_renderer_failure(renderer_slot->renderer.get());
+        return executed ? NKCANVAS_OK : map_renderer_failure(scope.backend());
     };
     /* A frame whose layout, display lists, text and targets are exactly those of the last one renders the same plan.
        Compiling it again and publishing every visible row's glyphs again only reproduces it. */
@@ -260,14 +246,14 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         /* Unordered maps iterate in no fixed order, so each entry is mixed on its own and the results are summed. */
         uint64_t entries = 0;
         for (const auto &[node_id, list_handle] : session_state->custom_paints) {
-            const auto *list_slot = resolve(list_handle);
-            entries += mix_render_key(mix_render_key(node_id, list_handle.id), list_slot ? list_slot->content_hash : 0);
+            entries += mix_render_key(mix_render_key(node_id, list_handle.id),
+                                      scope.display_list(list_handle).content_hash);
         }
         reuse_lists_key = mix_render_key(reuse_lists_key, entries);
         entries = 0;
         for (const auto &[node_id, list_handle] : session_state->custom_paint_composites) {
-            const auto *list_slot = resolve(list_handle);
-            entries += mix_render_key(mix_render_key(node_id, list_handle.id), list_slot ? list_slot->content_hash : 0);
+            entries += mix_render_key(mix_render_key(node_id, list_handle.id),
+                                      scope.display_list(list_handle).content_hash);
         }
         reuse_lists_key = mix_render_key(reuse_lists_key, entries);
         entries = 0;
@@ -312,8 +298,8 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
             render_cost.reused = true;
             render_cost.mark(2);
             ++session_state->stats.render_plan_reuses;
-            accumulate_render_plan_stats(renderer_slot->stats, previous.borrowed ? session_state->frame.plan() : previous.plan->plan());
-            renderer_slot->stats.compositor.render_plan_commands += previous.render_plan_commands;
+            accumulate_render_plan_stats(scope.stats(), previous.borrowed ? session_state->frame.plan() : previous.plan->plan());
+            scope.stats().compositor.render_plan_commands += previous.render_plan_commands;
             session_state->stats.custom_paint_bytes += previous.custom_paint_bytes;
             if (threaded) return submit_sealed(previous.plan, previous.text_engines, previous.text_engine_owners);
             render_cost.mark(4);
@@ -334,7 +320,7 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     session_state->reusable_plan.valid = false;
     session_state->reusable_plan.borrowed = false;
     ++session_state->stats.render_plan_compiles;
-    const uint64_t commands_before = renderer_slot->stats.compositor.render_plan_commands;
+    const uint64_t commands_before = scope.stats().compositor.render_plan_commands;
     const uint64_t custom_bytes_before = session_state->stats.custom_paint_bytes;
     std::vector<LayoutSessionState::PlanDependency> plan_dependencies;
     nkcanvas::LayoutRenderCompileError compile_error{};
@@ -361,17 +347,17 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     if (!finalize_frame_plan(plan, compile_target, main_target, load_existing != 0,
                              frame_info->pixel_scale))
         return NKCANVAS_ERROR_INVALID_ARGUMENT;
-    accumulate_render_plan_stats(renderer_slot->stats, plan);
+    accumulate_render_plan_stats(scope.stats(), plan);
     session_state->stats.custom_paint_nodes += compiled_custom_count;
     for (const auto &[node_id, custom_plan] : custom_plan_storage) {
         (void)custom_plan;
         const auto found = session_state->custom_paints.find(node_id);
         if (found != session_state->custom_paints.end())
-            if (auto *list_slot = resolve(found->second))
-                session_state->stats.custom_paint_bytes += list_slot->list->size();
+            if (const DisplayListView view = scope.display_list(found->second))
+                session_state->stats.custom_paint_bytes += view.list->size();
     }
     for (const auto &pass : plan.passes)
-        renderer_slot->stats.compositor.render_plan_commands += nkcanvas::command_count(pass);
+        scope.stats().compositor.render_plan_commands += nkcanvas::command_count(pass);
     auto &frame_resources = session_state->frame.resources();
     auto &owned_resources = session_state->frame.owned_resources();
     PlanResourcePrepareOptions prepare_options{};
@@ -391,8 +377,8 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     prepare_options.on_dependency_user = &plan_dependencies;
     PlanResourceStorage prepared;
     prepared.sealable = session_state->frame.sealable();
-    const nkcanvas_result prepare_result = prepare_plan_resources(
-        *renderer_slot, plan, *frame_info, frame_resources, owned_resources, prepare_options, prepared);
+    const nkcanvas_result prepare_result = scope.prepare_plan(
+        plan, *frame_info, frame_resources, owned_resources, prepare_options, prepared);
     if (prepare_result != NKCANVAS_OK) {
         if (prepare_result == NKCANVAS_ERROR_INVALID_HANDLE)
             std::fprintf(stderr, "UIKit render rejected the frame: %s (last step: %s)\n",
@@ -439,7 +425,7 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         reusable.text_engines = text_engines;
         reusable.text_engine_owners = text_engine_owners;
         reusable.dependencies = std::move(plan_dependencies);
-        reusable.render_plan_commands = renderer_slot->stats.compositor.render_plan_commands - commands_before;
+        reusable.render_plan_commands = scope.stats().compositor.render_plan_commands - commands_before;
         reusable.custom_paint_bytes = session_state->stats.custom_paint_bytes - custom_bytes_before;
         reusable.session_atlas_key = session_text_engine ? session_text_engine->atlas_generation_key() : 0;
         reusable.session_layout_generation = session_text_engine ? session_text_engine->layout_generation() : 0;

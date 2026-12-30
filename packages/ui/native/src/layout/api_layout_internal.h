@@ -1,12 +1,20 @@
 // State and handle-table helpers private to the retained layout-session bridge (api_layout_*.cpp).
 #pragma once
 
-#include "api_internal.h"
+#include "nativekit_canvas_ext.h"
 #include "nativekit_ui_layout.h"
 
 #include "layout/flat_id_map.h"
 #include "layout/layout_render_compiler.h"
 #include "layout/paint_scene.h"
+
+#include <array>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace nkcanvas_api {
 

@@ -321,18 +321,14 @@ bool read_scene_nodes(const SceneView &view, std::vector<nkcanvas::LayoutNode> &
     return true;
 }
 
-void release_custom_paints(LayoutSessionState &session) {
+void release_custom_paints(LayoutSessionState &session, DisplayListScope &lists) {
     for (const auto &[node_id, handle] : session.custom_paints) {
         (void)node_id;
-        auto *list = resolve(handle);
-        if (list && list->custom_refs)
-            --list->custom_refs;
+        lists.release(handle);
     }
     for (const auto &[node_id, handle] : session.custom_paint_composites) {
         (void)node_id;
-        auto *list = resolve(handle);
-        if (list && list->custom_refs)
-            --list->custom_refs;
+        lists.release(handle);
     }
     session.custom_paints.clear();
     session.custom_paint_composites.clear();
@@ -341,13 +337,11 @@ void release_custom_paints(LayoutSessionState &session) {
 }
 
 void release_custom_paint(std::unordered_map<uint32_t, nkcanvas_display_list> &paints,
-                          uint32_t node_id) {
+                          uint32_t node_id, DisplayListScope &lists) {
     const auto found = paints.find(node_id);
     if (found == paints.end())
         return;
-    auto *list = resolve(found->second);
-    if (list && list->custom_refs)
-        --list->custom_refs;
+    lists.release(found->second);
     paints.erase(found);
 }
 
@@ -392,13 +386,13 @@ extern "C" nkcanvas_result nkui_layout_session_create(nkui_layout_session *out_s
 }
 
 extern "C" nkcanvas_result nkui_layout_session_destroy(nkui_layout_session session) {
-    std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
+    DisplayListScope lists(layout_sessions_mutex);
     const uint16_t slot_index = static_cast<uint16_t>(session.id);
     auto *state = resolve(session);
     if (!state || !slot_index)
         return NKCANVAS_ERROR_INVALID_HANDLE;
     auto &slot = layout_sessions[slot_index - 1];
-    release_custom_paints(*state);
+    release_custom_paints(*state, lists);
     slot.session.reset();
     slot.generation = static_cast<uint16_t>(slot.generation + 1);
     if (!slot.generation)
@@ -408,15 +402,12 @@ extern "C" nkcanvas_result nkui_layout_session_destroy(nkui_layout_session sessi
 
 extern "C" nkcanvas_result nkui_layout_session_set_font_collection(nkui_layout_session session,
                                                                nkcanvas_resource fonts) {
-    std::scoped_lock lock(layout_sessions_mutex, resources_mutex);
+    const auto shared_fonts = acquire_font_collection(fonts);
+    std::lock_guard<std::mutex> lock(layout_sessions_mutex);
     auto *state = resolve(session);
-    auto *font_slot = resolve(fonts, nkcanvas::ResourceKind::FontCollection);
-    if (!state || !font_slot || state->fonts_configured)
+    if (!state || !shared_fonts || state->fonts_configured)
         return NKCANVAS_ERROR_INVALID_HANDLE;
     {
-        if (!font_slot->font_collection || !font_slot->font_collection->valid())
-            return NKCANVAS_ERROR_INVALID_HANDLE;
-        const auto shared_fonts = font_slot->font_collection;
         state->scene = std::make_unique<nkcanvas::PaintScene>(shared_fonts);
         if (!state->scene->valid())
             return NKCANVAS_ERROR_OUT_OF_MEMORY;
@@ -565,11 +556,11 @@ extern "C" nkcanvas_result nkui_layout_session_text_range_rects(
 }
 
 extern "C" nkcanvas_result nkui_layout_session_clear_custom_paints(nkui_layout_session session) {
-    std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
+    DisplayListScope lists(layout_sessions_mutex);
     auto *state = resolve(session);
     if (!state)
         return NKCANVAS_ERROR_INVALID_HANDLE;
-    release_custom_paints(*state);
+    release_custom_paints(*state, lists);
     return NKCANVAS_OK;
 }
 
@@ -577,11 +568,11 @@ extern "C" nkcanvas_result
 nkui_layout_session_clear_custom_paint(nkui_layout_session session, uint32_t node_id) {
     if (!node_id)
         return NKCANVAS_ERROR_INVALID_ARGUMENT;
-    std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
+    DisplayListScope lists(layout_sessions_mutex);
     auto *state = resolve(session);
     if (!state)
         return NKCANVAS_ERROR_INVALID_HANDLE;
-    release_custom_paint(state->custom_paints, node_id);
+    release_custom_paint(state->custom_paints, node_id, lists);
     state->custom_plan_cache.erase(node_id);
     return NKCANVAS_OK;
 }
@@ -590,11 +581,11 @@ extern "C" nkcanvas_result
 nkui_layout_session_clear_custom_paint_composite(nkui_layout_session session, uint32_t node_id) {
     if (!node_id)
         return NKCANVAS_ERROR_INVALID_ARGUMENT;
-    std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
+    DisplayListScope lists(layout_sessions_mutex);
     auto *state = resolve(session);
     if (!state)
         return NKCANVAS_ERROR_INVALID_HANDLE;
-    release_custom_paint(state->custom_paint_composites, node_id);
+    release_custom_paint(state->custom_paint_composites, node_id, lists);
     return NKCANVAS_OK;
 }
 
@@ -602,10 +593,9 @@ nkcanvas_result set_custom_paint_entry(nkui_layout_session session, uint32_t nod
                                        nkcanvas_display_list display_list, bool composite) {
     if (!node_id || !display_list.id)
         return NKCANVAS_ERROR_INVALID_ARGUMENT;
-    std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
+    DisplayListScope lists(layout_sessions_mutex);
     auto *state = resolve(session);
-    auto *list = resolve(display_list);
-    if (!state || !list)
+    if (!state || !lists.alive(display_list))
         return NKCANVAS_ERROR_INVALID_HANDLE;
     const auto *node = state->submitted ? state->scene->find(node_id) : nullptr;
     if (!node || node->record->visual_kind != nkcanvas::LayoutVisualKind::Custom)
@@ -616,18 +606,15 @@ nkcanvas_result set_custom_paint_entry(nkui_layout_session session, uint32_t nod
         return NKCANVAS_OK;
     const bool replacing = existing != table.end();
     const nkcanvas_display_list previous_handle = replacing ? existing->second : nkcanvas_display_list{};
-    if (list->custom_refs == std::numeric_limits<uint32_t>::max())
+    // The handle is alive, so only a full count refuses it.
+    if (!lists.retain(display_list))
         return NKCANVAS_ERROR_OUT_OF_MEMORY;
     if (!replacing)
         table.emplace(node_id, display_list);
     else
         existing->second = display_list;
-    ++list->custom_refs;
-    if (replacing) {
-        auto *previous = resolve(previous_handle);
-        if (previous && previous->custom_refs)
-            --previous->custom_refs;
-    }
+    if (replacing)
+        lists.release(previous_handle);
     return NKCANVAS_OK;
 }
 
@@ -1036,16 +1023,14 @@ extern "C" nkcanvas_result nkui_layout_session_commit(nkui_layout_session sessio
                      parse_finished - parse_started + index_seconds, index_started - parse_finished);
     if (!state->custom_paints.empty() || !state->custom_paint_composites.empty() ||
         !state->cache_policies.empty()) {
-        std::lock_guard<std::mutex> lists_lock(lists_mutex);
+        DisplayListScope lists;
         for (auto it = state->custom_paints.begin(); it != state->custom_paints.end();) {
             const auto *node = state->scene->find(it->first);
             if (node && node->record->visual_kind == nkcanvas::LayoutVisualKind::Custom) {
                 ++it;
                 continue;
             }
-            auto *list = resolve(it->second);
-            if (list && list->custom_refs)
-                --list->custom_refs;
+            lists.release(it->second);
             state->custom_plan_cache.erase(it->first);
             it = state->custom_paints.erase(it);
         }
@@ -1056,9 +1041,7 @@ extern "C" nkcanvas_result nkui_layout_session_commit(nkui_layout_session sessio
                 ++it;
                 continue;
             }
-            auto *list = resolve(it->second);
-            if (list && list->custom_refs)
-                --list->custom_refs;
+            lists.release(it->second);
             it = state->custom_paint_composites.erase(it);
         }
         for (auto it = state->cache_policies.begin(); it != state->cache_policies.end();) {
