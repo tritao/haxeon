@@ -9,6 +9,7 @@ import compiler.syntax.Ast;
 import compiler.types.analysis.NoReturnDeclarations;
 import compiler.types.analysis.PurityAnnotations;
 import compiler.types.analysis.PurityInference;
+import compiler.types.analysis.PurityInference.PurityDraft;
 import compiler.types.analysis.PurityInference.PurityTables;
 import compiler.types.analysis.ReceiverMutationInference;
 
@@ -983,7 +984,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 					attach(id);
 				}
 			}
-		} else {
+		} else if (!walkedColdInParallel(currentInference, owners, derived)) {
 			var useStore = unique;
 			var derivedSet:Null<Map<String, Bool>> = useStore && derivedMethods.length > 0
 				? [for (method in derivedMethods) method => true] : null;
@@ -1078,6 +1079,79 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		answersKind.write(0, new PurityAnswers(workPure, workNoReturn, workOutsidePure, workOutsideNoReturn,
 			workAnnotatedPure, false, null, workWalked, workReused, nextSolvedAt, nextVersion));
 		clearWork();
+	}
+
+	/**
+	 * `solveAnew` for a session's first build, which has no stored node to reuse: the walks are drafted on several threads, then
+	 * recorded and stored one at a time in the order `solveAnew` walks them, so that facts and nodes get the same ids. Returns
+	 * false, having done nothing, when there is a stored node or too little to share out.
+	 */
+	function walkedColdInParallel(currentInference:PurityInference, owners:Map<String, String>,
+			derived:Map<String, AstClass>):Bool {
+		if (stored.hasNodes())
+			return false;
+		var keys:Array<String> = [],
+			fns:Array<AstFunction> = [];
+		for (key => fn in signatures) {
+			keys.push(key);
+			fns.push(fn);
+		}
+		var threads = keys.length >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (threads <= 1)
+			return false;
+		var classNames = [for (name in classes.keys()) name],
+			functionCount = keys.length,
+			count = functionCount + classNames.length,
+			rolesOut:Array<Int> = [],
+			drafts:Array<Null<PurityDraft>> = [],
+			noRetOut:Array<Bool> = [],
+			annotatedOut:Array<Bool> = [];
+		rolesOut.resize(count);
+		drafts.resize(count);
+		noRetOut.resize(functionCount);
+		annotatedOut.resize(functionCount);
+		compiler.core.Parallel.forEachWith(count, threads, () -> currentInference.forWorker(), (index, worker) -> {
+			if (index < functionCount) {
+				var key = keys[index],
+					fn = fns[index],
+					role = worker.roleOf(key, fn, abstracts);
+				rolesOut[index] = role;
+				noRetOut[index] = NoReturnDeclarations.has(fn);
+				annotatedOut[index] = PurityAnnotations.hasPureAnnotation(key, signatures, classes);
+				drafts[index] = role == 0 ? null : worker.draft(() -> worker.dependenciesOf(fn, key));
+			} else {
+				var name = classNames[index - functionCount],
+					declaration = classes.get(name),
+					fn = signatures.get(name + ".new"),
+					role = declaration == null || worker.freshConstructorKey(name) == null
+						|| (fn != null && fn.isExtern == true) ? 0 : FRESH;
+				rolesOut[index] = role;
+				drafts[index] = declaration == null || role == 0
+					? null : worker.draft(() -> worker.constructionDependencies(name, declaration, fn));
+			}
+		});
+		for (index in 0...functionCount) {
+			var key = keys[index];
+			if (noRetOut[index])
+				workNoReturn.set(key, true);
+			if (annotatedOut[index])
+				workAnnotatedPure.set(key, true);
+			var draft = drafts[index];
+			if (draft != null)
+				setNode(key, rolesOut[index], [
+					FactAspect.Signature,
+					key,
+					FactAspect.Body,
+					defaultBody(fns[index]) ?? key
+				], () -> currentInference.replay(draft), owners.get(key), null, true, unique);
+		}
+		for (index in functionCount...count) {
+			var draft = drafts[index], name = classNames[index - functionCount];
+			if (draft != null)
+				setNode(PurityInference.constructorFact(name), rolesOut[index], constructionReads(name),
+					() -> currentInference.replay(draft), owners.get(name + ".new"), null, true, unique);
+		}
+		return true;
 	}
 
 	/**

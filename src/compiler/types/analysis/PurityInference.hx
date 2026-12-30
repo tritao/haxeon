@@ -57,6 +57,27 @@ class PurityDependencyEntry extends compiler.query.RecordedQueryKind.RecordedRes
 }
 
 /**
+ * A walk made on a worker thread (`PurityInference.draft`): what it found, and the facts it read, each once in the order read, for
+ * `replay` to record on the thread that owns the database.
+ */
+class PurityDraft {
+	public final aspects:Array<FactAspect> = [];
+	public final names:Array<String> = [];
+	public var found:Null<Map<String, Bool>> = null;
+
+	public function new() {}
+
+	public function add(aspect:FactAspect, name:String):Void {
+		// A walk reads few facts, and recording takes each once: the database's order is that of the first reads.
+		for (index in 0...names.length)
+			if (names[index] == name && aspects[index] == aspect)
+				return;
+		aspects.push(aspect);
+		names.push(name);
+	}
+}
+
+/**
  * Infers which static and module functions are pure: their bodies read state, allocate fresh
  * values, and call only pure functions, so calls to them keep mutable flow facts.
  *
@@ -131,16 +152,24 @@ class PurityInference {
 	/** The facts of the walk being recorded (`record`), which records its reads in a frame of their database; null otherwise. */
 	var recordedFacts:Null<DeclarationFacts> = null;
 
-	/** Records that the walk read fact `aspect` of `name`, when one is being recorded. */
+	/** The draft a worker's walk notes its reads in (`draft`); null otherwise. */
+	var drafted:Null<PurityDraft> = null;
+
+	/** Records that the walk read fact `aspect` of `name`, when one is being recorded or drafted. */
 	function note(aspect:FactAspect, name:String):Void {
 		var table = recordedFacts;
-		if (table != null)
+		if (table != null) {
 			table.database.record(table, table.id(aspect, name));
+			return;
+		}
+		var draft = drafted;
+		if (draft != null)
+			draft.add(aspect, name);
 	}
 
 	/** Records the facts `isAnnotatedPure` reads of `key`: its signature (its metadata), and its class's shape (the class's). */
 	function noteAnnotation(key:String):Void {
-		if (recordedFacts == null)
+		if (recordedFacts == null && drafted == null)
 			return;
 		note(FactAspect.Signature, key);
 		var owner = compiler.core.QualifiedName.parent(key);
@@ -172,6 +201,35 @@ class PurityInference {
 		var list = table.database.endRecording();
 		recordedFacts = outer;
 		return new PurityDependencyEntry(table.revision, list, PurityDependencyEntry.listed(found));
+	}
+
+	/**
+	 * An inference over the same declarations and tables for one worker thread to `draft` with: an inference notes one walk's
+	 * reads at a time, so threads cannot share one. Only for an inference made of the declarations themselves (`create`).
+	 */
+	public function forWorker():PurityInference
+		return new PurityInference(signatures, classes, [], names, indexes());
+
+	/**
+	 * What `compute` finds, with the facts it reads noted and not recorded. It touches no database, so walks can be drafted on
+	 * several threads, each with its own inference (`forWorker`).
+	 */
+	public function draft(compute:() -> Null<Map<String, Bool>>):PurityDraft {
+		var result = new PurityDraft();
+		drafted = result;
+		result.found = compute();
+		drafted = null;
+		return result;
+	}
+
+	/**
+	 * The `compute` of `record` for a walk already made: records the facts `draft` noted, in the order the walk read them, so that
+	 * they get the ids and the record the walk itself would have given them.
+	 */
+	public function replay(draft:PurityDraft):Null<Map<String, Bool>> {
+		for (index in 0...draft.names.length)
+			note(draft.aspects[index], draft.names[index]);
+		return draft.found;
 	}
 
 	/**
