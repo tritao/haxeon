@@ -19,11 +19,12 @@ class SemanticModel {
 	 */
 	public var index(get, never):SemanticIndex;
 
-	final module:String;
+	/** The module's name (`ModuleState.name`), which starts the ids of its symbols. */
+	public final module:String;
+
 	final tokens:TokenTable;
 	var built:Null<SemanticIndex> = null;
 
-	/** `module`: the module's name (`ModuleState.name`), which names its symbols. */
 	public function new(program:AstProgram, source:SourceFile, module:String, revision:Int, ?tokens:TokenTable) {
 		this.revision = revision;
 		this.program = program;

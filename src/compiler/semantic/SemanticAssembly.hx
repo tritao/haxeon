@@ -31,6 +31,9 @@ private typedef CanonicalModuleJob = {
 	final weight:Int;
 	final leftOut:Array<compiler.semantic.TargetOnly.LeftOutDeclaration>;
 	final revision:Int;
+
+	/** The module's file where its declarations are all new, so the job that canonicalizes it drafts its prints too; else null. */
+	var ?draftSource:Null<compiler.core.Source.SourceFile>;
 }
 
 typedef AssemblyModuleSlice = {
@@ -500,6 +503,7 @@ class SemanticAssembly {
 			}
 			return idx;
 		}
+		var prints:Map<String, DeclarationPrints> = [];
 		function makeCanonicalJob(name:String, state:ModuleState):CanonicalModuleJob {
 			var idx = requireNameIndex();
 			var ast = state.parsedAst();
@@ -547,7 +551,7 @@ class SemanticAssembly {
 				// Schedule largest modules first (LPT) with chunk=1 so big files start early and never form straggler tails.
 				var order = [for (index in 0...batch.length) index];
 				order.sort((left, right) -> batch[right].weight - batch[left].weight);
-				var buildersLock = new sys.thread.Mutex();
+				var buildersLock = new sys.thread.Mutex(), draftsLock = new sys.thread.Mutex();
 				var builders:Array<compiler.syntax.AstBody.AstBodyBuilder> = [];
 				compiler.core.Parallel.forEachWith(batch.length, threads, () -> {
 					var builder = new compiler.syntax.AstBody.AstBodyBuilder();
@@ -557,8 +561,16 @@ class SemanticAssembly {
 					builder;
 				}, (slot, bodyBuilder) -> {
 					var index = order[slot];
-					batchResults[index] = canonicalizeModule(batch[index], programNames, resolvedIndex,
-						aliasRevision, bodyBuilder);
+					var built = canonicalizeModule(batch[index], programNames, resolvedIndex, aliasRevision,
+						bodyBuilder),
+						source = batch[index].draftSource;
+					batchResults[index] = built;
+					if (source != null) {
+						var draft = DeclarationPrints.draft(facts, built.contribution(), source);
+						draftsLock.acquire();
+						prints.set(batch[index].name, draft);
+						draftsLock.release();
+					}
 				}, 1);
 				for (builder in builders)
 					builder.release();
@@ -594,8 +606,10 @@ class SemanticAssembly {
 				var reads = printReads(id);
 				if (context.options.checkReuse || !sameRestoredUniverse || owned == null
 					|| state.lastGoodRevision != state.revision) {
-					var update = DeclarationPrints.update(facts, before, built.contribution(), sameScope,
-						state.source, resolutions);
+					var draft = before == null ? prints.get(name) : null;
+					prints.remove(name);
+					var update = draft != null ? draft.commit(state.source) : DeclarationPrints.update(facts, before,
+						built.contribution(), sameScope, state.source, resolutions);
 					facts.prints.set(name, update.prints, reads);
 					for (added in update.addedFunctions)
 						addedFunctions.set(added, true);
@@ -641,7 +655,11 @@ class SemanticAssembly {
 			}
 			jobIndexForName[i] = jobs.length;
 			rebuiltIndices.push(i);
-			jobs.push(makeCanonicalJob(name, state));
+			var job = makeCanonicalJob(name, state), arrivingMap = arriving;
+			if (context.session != null && ((arrivingMap != null && arrivingMap.get(SymbolTable.known(name)) == true)
+				|| (facts.prints.of(name) == null && facts.prints.validationOf(name) == null)))
+				job.draftSource = state.source;
+			jobs.push(job);
 		}
 		var results = runCanonicalJobs(jobs);
 		if (jobs.length > 0)
