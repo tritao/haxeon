@@ -13,6 +13,8 @@ enum PanelTab {
 	Docs;
 	Ir;
 	Refs;
+	/** The live UI program the page runs in a frame over this panel; offered once a UI run succeeds. */
+	Preview;
 }
 
 /** Saved document snapshot for unified per-file Undo/Redo across typing and IDE commands. */

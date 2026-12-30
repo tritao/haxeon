@@ -13,9 +13,10 @@
     })();
   </script>
   <style>
-    :root { color-scheme: dark light; font: 14px system-ui, sans-serif; }
+    :root { color-scheme: dark; font: 14px system-ui, sans-serif; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #11151e; }
     html[data-theme="light"], html[data-theme="light"] body { background: #f8f9fc; }
+    html[data-theme="light"] { color-scheme: light; }
     canvas { display: block; width: 100%; height: 100%; outline: none; opacity: 0; }
     canvas[data-ready="1"] { opacity: 1; }
     #status {
@@ -37,43 +38,27 @@
       border-color: rgba(30, 36, 51, 0.16);
     }
     html[data-shell="1"] #status, #status[hidden] { display: none; }
+    /* The guest places this over the Preview panel body (`previewLayout`). Hidden by visibility, never `display`, so
+       the program keeps its size. */
     #preview {
       position: fixed;
-      right: 0;
-      top: 52px;
-      bottom: 26px;
-      width: min(42%, 520px);
-      display: flex;
-      flex-direction: column;
-      background: #11151e;
-      color: #c5d0e6;
-      border-top: 1px solid rgba(197, 208, 230, 0.2);
-      border-left: 1px solid rgba(197, 208, 230, 0.2);
+      left: 0;
+      top: 0;
+      width: 360px;
+      height: 480px;
+      overflow: hidden;
+      visibility: hidden;
       z-index: 10;
     }
-    #preview[hidden] { display: none; }
-    #preview header { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 12px; border-bottom: 1px solid rgba(197, 208, 230, 0.14); }
-    #preview header span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
-    #preview button { font: inherit; font-size: 12px; color: inherit; background: transparent; border: 1px solid rgba(197, 208, 230, 0.24); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
-    #preview .preview-stage { position: relative; flex: 1; width: 100%; }
+    #preview[data-visible="1"] { visibility: visible; }
     #preview iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
-    #preview iframe[data-ready="1"] { visibility: visible; }
-    html[data-theme="light"] #preview { background: #f8f9fc; color: #1e2433; border-color: rgba(30, 36, 51, 0.16); }
-    html[data-theme="light"] #preview header { border-bottom-color: rgba(30, 36, 51, 0.12); }
-    html[data-theme="light"] #preview button { border-color: rgba(30, 36, 51, 0.22); }
+    #preview iframe[data-ready="1"] { visibility: inherit; }
   </style>
 </head>
 <body>
   <canvas id="canvas" tabindex="0" aria-label="Haxeon Playground"></canvas>
   <p id="status" role="status">Loading Haxeon Playground…</p>
-  <section id="preview" aria-label="Live UI preview" hidden>
-    <header>
-      <span id="preview-title" role="status"></span>
-      <button type="button" id="preview-restart">Restart</button>
-      <button type="button" id="preview-close">Close</button>
-    </header>
-    <div class="preview-stage" id="preview-stage"></div>
-  </section>
+  <section id="preview" aria-label="Live UI preview"></section>
   <script src="haxeon-host.js"></script>
   <script type="module">
     import { module as guestUrl } from "./haxeon-build.js";
@@ -275,11 +260,32 @@
 
     // A UI program runs in its own frame with its own native host; double-buffer swaps so re-runs never flash black.
     const preview = document.querySelector("#preview");
-    const previewStage = document.querySelector("#preview-stage");
-    const previewTitle = document.querySelector("#preview-title");
     let previewFrame = null;
     let pendingPreviewFrame = null;
     let previewWasm = null;
+
+    function previewStatus(text) {
+      deliverToGuest({ type: "previewStatus", text });
+    }
+
+    function applyTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      previewFrame?.contentWindow?.postMessage({ type: "preview-theme", theme }, location.origin);
+      pendingPreviewFrame?.contentWindow?.postMessage({ type: "preview-theme", theme }, location.origin);
+    }
+
+    // The guest's units are CSS pixels.
+    function layoutPreview(msg) {
+      if (typeof msg.width === "number") {
+        preview.style.left = `${msg.x}px`;
+        preview.style.top = `${msg.y}px`;
+        preview.style.width = `${msg.width}px`;
+        preview.style.height = `${msg.height}px`;
+      }
+      preview.dataset.visible = msg.visible ? "1" : "0";
+      const theme = msg.light ? "light" : "dark";
+      if ((document.documentElement.dataset.theme || "dark") !== theme) applyTheme(theme);
+    }
 
     function bootPreview() {
       pendingPreviewFrame?.remove();
@@ -289,13 +295,12 @@
       frame.sandbox = "allow-scripts allow-same-origin";
       frame.src = `./preview.html?theme=${theme}`;
       pendingPreviewFrame = frame;
-      previewTitle.textContent = previewFrame ? "Restarting preview…" : "Starting preview…";
-      previewStage.append(frame);
-      preview.hidden = false;
+      previewStatus(previewFrame ? "Restarting preview…" : "Starting preview…");
+      preview.append(frame);
     }
 
     function closePreview() {
-      preview.hidden = true;
+      preview.dataset.visible = "0";
       pendingPreviewFrame?.remove();
       pendingPreviewFrame = null;
       previewFrame?.remove();
@@ -315,23 +320,32 @@
         pendingPreviewFrame = null;
         previewFrame.dataset.ready = "1";
         oldFrame?.remove();
-        previewTitle.textContent = "Live preview";
+        previewStatus("Live preview");
       } else if (data.state === "failed") {
         if (isPending) {
           pendingPreviewFrame.remove();
           pendingPreviewFrame = null;
         }
-        previewTitle.textContent = data.message || "The UI program failed";
-        previewTitle.title = previewTitle.textContent;
-        deliverToGuest({ type: "toast", text: previewTitle.textContent });
+        const message = data.message || "The UI program failed";
+        previewStatus(message);
+        deliverToGuest({ type: "toast", text: message });
       }
     }
 
-    document.querySelector("#preview-restart").onclick = bootPreview;
-    document.querySelector("#preview-close").onclick = closePreview;
-
     async function handleOutboundBridge(msg) {
       if (!msg || typeof msg !== "object") return;
+      if (msg.type === "previewLayout") {
+        layoutPreview(msg);
+        return;
+      }
+      if (msg.type === "previewRestart") {
+        bootPreview();
+        return;
+      }
+      if (msg.type === "previewClose") {
+        closePreview();
+        return;
+      }
       if (msg.type === "share") {
         try {
           const files = Array.isArray(msg.files) ? msg.files : [];
@@ -410,7 +424,7 @@
         previewWasm = data.wasmBytes;
         bootPreview();
         deliverToGuest({
-          type: "runResult", ok: true, stdout: ["Running in the live preview."], stderr: [],
+          type: "runResult", ok: true, preview: true, stdout: ["Running in the live preview."], stderr: [],
           compileMs: data.compileMs, runMs: 0, ir: data.ir,
         });
         return;
@@ -431,9 +445,7 @@
       if (event.data && event.data.type === "haxeon-theme" && guestExports) {
         const isLight = event.data.theme === "light";
         const theme = isLight ? "light" : "dark";
-        document.documentElement.dataset.theme = theme;
-        previewFrame?.contentWindow?.postMessage({ type: "preview-theme", theme }, location.origin);
-        pendingPreviewFrame?.contentWindow?.postMessage({ type: "preview-theme", theme }, location.origin);
+        applyTheme(theme);
         guestExports["Main.setTheme"](isLight ? 1 : 0);
         hostEmscripten?.haxeonWake?.();
       }

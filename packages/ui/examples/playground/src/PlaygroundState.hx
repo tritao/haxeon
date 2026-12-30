@@ -68,6 +68,12 @@ class PlaygroundState implements Observable {
 	public var fontSize:Float = 14.0;
 
 	public var activeTab:PanelTab = Output;
+	/** Whether the page holds a UI program's preview frame, which shows the `Preview` tab. */
+	public var previewActive:Bool = false;
+	public var previewStatus:String = "";
+	/** Where the preview body last resolved, in viewport units, and the last layout message sent. */
+	@:unobservable var previewRect:Null<Rect> = null;
+	@:unobservable var previewLayoutSent:String = "";
 	public var problemsCollapsed:Null<Bool> = null;
 	public var splitExtent:Float = 360.0;
 	public var running:Bool = false;
@@ -378,6 +384,7 @@ class PlaygroundState implements Observable {
 			case Docs: "docs";
 			case Ir: "ir";
 			case Refs: "refs";
+			case Preview: "preview";
 		};
 	}
 
@@ -541,6 +548,72 @@ class PlaygroundState implements Observable {
 			field("type", Text("copyCode")),
 			field("text", Text(workspace.activeDocument().text))
 		]));
+	}
+
+	// --- Live UI preview ---
+
+	public function setPreviewRect(rect:Rect):Void {
+		previewRect = rect;
+		syncPreviewLayout();
+	}
+
+	/**
+	 * Tells the page where to put the preview frame and whether to show it. The frame is DOM, above everything the canvas
+	 * draws, so it is hidden while a popup would reach into it.
+	 */
+	public function syncPreviewLayout():Void {
+		final rect = previewRect;
+		final visible = previewActive && (embedMode || activeTab == Preview) && rect != null && !popupCovers(rect.x);
+		final fields = [
+			field("type", Text("previewLayout")),
+			field("visible", Bool(visible)),
+			field("light", Bool(lightTheme))
+		];
+		if (rect != null) {
+			fields.push(field("x", Number(rect.x)));
+			fields.push(field("y", Number(rect.y)));
+			fields.push(field("width", Number(rect.width)));
+			fields.push(field("height", Number(rect.height)));
+		}
+		final message = obj(fields);
+		final encoded = Json.print(message);
+		if (encoded == previewLayoutSent)
+			return;
+		previewLayoutSent = encoded;
+		sendBridge(message);
+	}
+
+	/** Whether an open popup may draw right of `left`. Caret popups count only when their widest form reaches there. */
+	function popupCovers(left:Float):Bool {
+		if (popups.optionsOpen || popups.codeActionsOpen || popups.renameOpen || nav.outlineOpen)
+			return true;
+		final caretX = caretRect?.x ?? 120.0;
+		if (popups.completionOpen && (popups.completionItems.length > 0 || popups.completionLoading)
+			&& caretX + 460.0 > left)
+			return true;
+		if (popups.signatureHelp != null && caretX + 440.0 > left)
+			return true;
+		final hover = popups.hover;
+		return hover != null && !popups.pointerDown && workspace.selectionStart == workspace.selectionEnd
+			&& hover.x + 440.0 > left;
+	}
+
+	public function restartPreview():Void
+		sendBridge(obj([field("type", Text("previewRestart"))]));
+
+	public function closePreview():Void {
+		if (!previewActive)
+			return;
+		dropPreview();
+		sendBridge(obj([field("type", Text("previewClose"))]));
+		requestFrame();
+	}
+
+	function dropPreview():Void {
+		previewActive = false;
+		previewStatus = "";
+		if (activeTab == Preview)
+			activeTab = Output;
 	}
 
 	// --- Popup actions ---
@@ -1193,7 +1266,9 @@ class PlaygroundState implements Observable {
 		pendingStatus = status;
 		pendingLine = line;
 		popups.toastText = null;
-		activeTab = Output;
+		// A re-run keeps the preview on screen until the result says where to look.
+		if (activeTab != Preview)
+			activeTab = Output;
 		if (embedMode)
 			outputCollapsed = false;
 		watchRun(true);
@@ -1301,6 +1376,8 @@ class PlaygroundState implements Observable {
 					autoRun = false;
 					triggerRun();
 				}
+			case "previewStatus":
+				previewStatus = parsed.string("text") ?? "";
 			case "toast":
 				popups.toastText = parsed.string("text");
 			case "theme":
@@ -1312,6 +1389,7 @@ class PlaygroundState implements Observable {
 
 	function replaceWorkspaceFiles(nextSampleId:String, nextSampleFiles:Array<SampleFile>):Void {
 		dismissPopups();
+		closePreview();
 		final diff = workspace.replaceFiles(nextSampleId, nextSampleFiles);
 		lastDocsFile = "";
 		lastDocsOffset = -1;
@@ -1726,6 +1804,15 @@ class PlaygroundState implements Observable {
 			}
 		}
 		outputLines = lines;
+		if (ok && (msg.bool("preview") ?? false)) {
+			previewActive = true;
+			activeTab = Preview;
+		} else if (ok) {
+			// The page dropped its frame with this result.
+			dropPreview();
+		} else if (activeTab == Preview) {
+			activeTab = Output;
+		}
 	}
 
 	static function builtinDocsFor(sym:String):String {

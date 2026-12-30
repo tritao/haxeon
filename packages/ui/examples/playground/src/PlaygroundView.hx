@@ -85,12 +85,29 @@ struct PlaygroundView implements Component implements Equatable {
 			background = palette.editorBg
 		};
 
+		app.syncPreviewLayout();
 		final editorPane = buildEditorColumn(app, palette);
 		final shell = if (app.embedMode) {
 			final embedBar = buildEmbedBottomPanel(app, palette);
+			// Embeds have no side panel: a running preview takes the right of the editor.
+			final workPane:View = if (app.previewActive) {
+				SplitView(editorPane,
+					buildPreviewPanel(app, palette),
+					orientation: SplitOrientation.Horizontal,
+					resizableSide: SplitSide.Trailing,
+					extent: app.splitExtent,
+					minimumExtent: 260.0,
+					maximumExtent: 680.0,
+					style: LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()},
+					onResize: next -> {
+						app.splitExtent = next;
+					});
+			} else {
+				editorPane;
+			};
 			final centerView:View = if (app.outputCollapsed) {
 				Column([
-					Keyed("embed-editor", editorPane),
+					Keyed("embed-editor", workPane),
 					Keyed("embed-div", Divider()),
 					Keyed("embed-out-bar", embedBar)
 				], LayoutStyle {
@@ -98,7 +115,7 @@ struct PlaygroundView implements Component implements Equatable {
 					height = LayoutAxis.grow()
 				});
 			} else {
-				SplitView(editorPane,
+				SplitView(workPane,
 					embedBar,
 					orientation: SplitOrientation.Vertical,
 					resizableSide: SplitSide.Trailing,
@@ -962,10 +979,20 @@ struct PlaygroundView implements Component implements Equatable {
 		},
 			variant: ButtonVariant.Secondary,
 			selected: app.activeTab == Ir))];
+		if (app.previewActive) {
+			tabItems.push(Keyed("tab-preview", Button("Preview",
+				onClick: () -> {
+					app.activeTab = Preview;
+				},
+					variant: ButtonVariant.Secondary,
+					selected: app.activeTab == Preview)));
+		}
 
 		final tabBar = Row(tabItems, tabBarStyle);
 
 		final bodyView:View = switch app.activeTab {
+			// Not scrolled: the preview frame covers exactly this body.
+			case Preview: buildPreviewPanel(app, palette);
 			case Output: buildOutputBody(app, palette);
 			case Docs: buildDocsBody(app, palette);
 			case Ir: buildIrBody(app, palette);
@@ -980,7 +1007,7 @@ struct PlaygroundView implements Component implements Equatable {
 		return Column([
 			Keyed("panel-tabs", tabBar),
 			Keyed("panel-div", Divider()),
-			Keyed("panel-body", ScrollView(bodyView,
+			Keyed("panel-body", app.activeTab == Preview ? bodyView : ScrollView(bodyView,
 				LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()},
 				ScrollAxis.Vertical,
 				controller: app.outputScroll,
@@ -988,6 +1015,43 @@ struct PlaygroundView implements Component implements Equatable {
 			Keyed("problems-div", Divider()),
 			Keyed("problems-tray", buildProblemsTray(app, palette))
 		], panelStyle);
+	}
+
+	/** The preview's controls over the area the page's frame fills; the text there shows until the program presents. */
+	function buildPreviewPanel(app:PlaygroundState, palette:CodePalette):View {
+		final header = Row([
+			Keyed("pv-status", Text(app.previewStatus,
+				LayoutStyle {width = LayoutAxis.grow(), clipHorizontal = true},
+				palette.text,
+				TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.None))),
+			Keyed("pv-restart", Button("Restart",
+				onClick: () -> app.restartPreview(),
+				variant: ButtonVariant.Secondary)),
+			Keyed("pv-close", Button("Close",
+				onClick: () -> app.closePreview(),
+				variant: ButtonVariant.Secondary))
+		], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 6.0,
+			padding = Insets(10.0, 4.0, 10.0, 4.0),
+			background = palette.gutterBg
+		});
+		final stage = ResolvedTracker(Column([], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			background = palette.editorBg
+		}), rect -> app.setPreviewRect(rect));
+		return Column([
+			Keyed("pv-header", header),
+			Keyed("pv-div", Divider()),
+			Keyed("pv-stage", stage)
+		], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow()
+		});
 	}
 
 	function buildEmbedBottomPanel(app:PlaygroundState, palette:CodePalette):View {
@@ -1427,7 +1491,7 @@ struct PlaygroundView implements Component implements Equatable {
 	}
 }
 
-/** Tracks the resolved viewport rect of a toolbar trigger so popups anchor accurately at any window width. */
+/** Reports a child's resolved viewport rect: popups anchor to it, and the page places the preview frame by it. */
 private class ResolvedTracker implements View {
 	final child:View;
 	final onRect:Rect->Void;
