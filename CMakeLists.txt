@@ -402,8 +402,8 @@ add_custom_command(OUTPUT "${HAXEON_CLI_BYTECODE}"
 # in a third of the time of haxeon-aot, which holds the compiler too (build.AotCompiler). native/haxeon_main.c runs it while it is
 # no older than the bytecode. haxeon-native builds it; haxeon-command, which every launch brings up to date, does not, so an
 # edit waits for no C compiler. It is compiled to C and built by cmake/aot with the SDK's CMake package, as `haxeon dev aot`
-# builds haxeon-aot. The CLI-AOT exec path in native/haxeon_main.c is POSIX.
-if(UNIX AND NOT CMAKE_CROSSCOMPILING)
+# builds haxeon-aot.
+if(NOT CMAKE_CROSSCOMPILING)
   set(_haxeon_cli_aot_default ON)
 else()
   set(_haxeon_cli_aot_default OFF)
@@ -411,10 +411,30 @@ endif()
 option(HAXEON_CLI_AOT "Build the CLI ahead of time (haxeon-cli-aot)" ${_haxeon_cli_aot_default})
 if(HAXEON_CLI_AOT)
   set(_cli_aot_dir "${CMAKE_BINARY_DIR}/cli-aot")
-  set(HAXEON_CLI_AOT_EXECUTABLE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli-aot")
+  set(HAXEON_CLI_AOT_EXECUTABLE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli-aot${CMAKE_EXECUTABLE_SUFFIX}")
+  set(_cli_aot_built "${_cli_aot_dir}/haxeon-cli-aot${CMAKE_EXECUTABLE_SUFFIX}")
   set(_cli_aot_configure -G "${CMAKE_GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
     "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}" "-DHaxeon_DIR=${HAXEON_SDK_DIR}/cmake"
     "-DC_SOURCES=${_cli_aot_dir}/haxeon-cli-aot.c" "-DOUTPUT=${_cli_aot_dir}/haxeon-cli-aot")
+  # One configuration, whatever the generator: a single-config one takes the type, a multi-config one --config below.
+  list(APPEND _cli_aot_configure -DCMAKE_BUILD_TYPE=Release)
+  if(CMAKE_GENERATOR_PLATFORM)
+    list(APPEND _cli_aot_configure -A "${CMAKE_GENERATOR_PLATFORM}")
+  endif()
+  if(CMAKE_GENERATOR_TOOLSET)
+    list(APPEND _cli_aot_configure -T "${CMAKE_GENERATOR_TOOLSET}")
+  endif()
+  # For size: -Os takes a third off haxeon-cli-aot and leaves startup and stack traces as -O2 has them; lint, the CLI's
+  # most CPU-bound command, takes about 15% more. MSVC keeps /O2.
+  if(NOT MSVC)
+    list(APPEND _cli_aot_configure -DC_OPTIONS=-Os)
+  endif()
+  # MSVC's stack traces read the PDB beside the executable.
+  set(_cli_aot_publish_pdb)
+  if(MSVC)
+    set(_cli_aot_publish_pdb COMMAND "${CMAKE_COMMAND}" "-DFROM=${_cli_aot_dir}/haxeon-cli-aot.pdb"
+      "-DTO=${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli-aot.pdb" -P "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake")
+  endif()
   if(CMAKE_C_COMPILER_LAUNCHER)
     list(APPEND _cli_aot_configure "-DCMAKE_C_COMPILER_LAUNCHER=${CMAKE_C_COMPILER_LAUNCHER}")
   endif()
@@ -425,8 +445,9 @@ if(HAXEON_CLI_AOT)
   add_custom_command(OUTPUT "${HAXEON_CLI_AOT_EXECUTABLE}"
     COMMAND ${_haxeon_cli_compile} --target=hlc "--output=${_cli_aot_dir}/haxeon-cli-aot"
     COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}/cmake/aot" -B "${_cli_aot_dir}/build" ${_cli_aot_configure}
-    COMMAND "${CMAKE_COMMAND}" --build "${_cli_aot_dir}/build"
-    COMMAND "${CMAKE_COMMAND}" "-DFROM=${_cli_aot_dir}/haxeon-cli-aot" "-DTO=${HAXEON_CLI_AOT_EXECUTABLE}"
+    COMMAND "${CMAKE_COMMAND}" --build "${_cli_aot_dir}/build" --config Release
+    ${_cli_aot_publish_pdb}
+    COMMAND "${CMAKE_COMMAND}" "-DFROM=${_cli_aot_built}" "-DTO=${HAXEON_CLI_AOT_EXECUTABLE}"
       -P "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
     COMMAND "${CMAKE_COMMAND}" -E touch "${HAXEON_CLI_AOT_EXECUTABLE}"
     DEPENDS ${_haxeon_cli_inputs} "${HAXEON_CLI_BYTECODE}" ${_sdk_files} ${_sdk_cmake_files}

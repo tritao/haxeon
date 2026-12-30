@@ -43,6 +43,10 @@ typedef ReleasePackageOptions = {
  *   cache (`unit-cache/`, via `StdlibStoreBuild`, unless `--no-stdlib-cache`), LICENSE, NOTICE and README.md, and the
  *   manifest, which records that digest and names no `source`, which makes the directory a release (`project.Sdk`).
  *
+ * The CLI built ahead of time (`bin/haxeon-cli-aot`, CMakeLists.txt) is in the install when the native build made it, and the
+ * launcher runs it while it is no older than the CLI's bytecode: a stale one is an error, and the release's copy is dated after
+ * the bytecode's.
+ *
  * The compiler built ahead of time is in the install when `haxeon dev aot` built it from these sources; a stale one is an error,
  * as the release would never run it. The compiler's sources stay behind: every stamp must hold the digest the manifest records.
  */
@@ -55,6 +59,9 @@ class ReleasePackage {
 	 * the directory a release is unpacked in takes the rest.
 	 */
 	static final LONGEST_PATH = 170;
+
+	static inline final CLI_AOT = "haxeon-cli-aot";
+	static inline final CLI_BYTECODE = "haxeon-cli.hl";
 
 	/** The jobs the live hosts' builds run, as a build's default. */
 	static inline final BUILD_JOBS = 4;
@@ -113,6 +120,9 @@ class ReleasePackage {
 			throw new InternalError('Missing ${HashLinkPath.executable(sdk, "haxeon")}: build the native runtime first (haxeon dev native)');
 		if (HostFiles.exists(native) && AotCompiler.current(sdk) == null)
 			throw new InternalError('$native is stale: rebuild it with "haxeon dev aot", or remove it to package without it');
+		var cliAot = HashLinkPath.executable(sdk, CLI_AOT);
+		if (HostFiles.exists(cliAot) && isOlder(cliAot, Paths.join([HashLinkPath.directory(sdk), CLI_BYTECODE])))
+			throw new InternalError('$cliAot is stale: rebuild it with "haxeon dev native", or remove it to package without it');
 		var shipped = [
 			{
 				name: AotCompiler.BYTECODE,
@@ -153,6 +163,9 @@ class ReleasePackage {
 		for (entry in HostFiles.readDirectory(bin))
 			if (PUBLISHING_LEFTOVER.match(entry))
 				HostFiles.deleteFile(Paths.join([bin, entry]));
+		// The launcher compares their times, which a copy need not keep.
+		if (HostFiles.exists(cliAot))
+			cmake(home, ["-E", "touch", Paths.join([bin, Paths.withoutDirectory(cliAot)])]);
 		// The roots the checkout's SDK names, materialized in the release.
 		copyTree(Sdk.stdlib(sdk), Paths.join([root, "stdlib"]));
 		copyTree(Sdk.templates(sdk), Paths.join([root, "templates"]));
@@ -260,6 +273,13 @@ class ReleasePackage {
 		};
 		return '$system-$processor';
 	}
+
+	/** Whether `file` was last written before `other` was; false when either cannot be asked. */
+	static function isOlder(file:String, other:String):Bool
+		return switch [Files.metadata(file), Files.metadata(other)] {
+			case [Ok(built), Ok(source)]: built.modified < source.modified;
+			case _: false;
+		}
 
 	static function absolute(path:String):String
 		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Files.workingDirectory().toString(), path]));

@@ -58,6 +58,10 @@ foreach(_option IN ITEMS DEVELOPMENT EXPORTS)
   endif()
 endforeach()
 haxeon_add_c_executable(program SOURCES_DIR "${C_SOURCES}" ${_options})
+# Extra C flags of the program, after those haxeon_add_c_executable chose, so they win.
+if(C_OPTIONS)
+  target_compile_options(program PRIVATE ${C_OPTIONS})
+endif()
 # A development build links the whole program again after every edit, which GNU ld takes most of that time to do: mold or
 # lld instead, where the C compiler can use one, else its own linker. A release build keeps its own, whose executables are the
 # smallest. A linker chosen by the user (CMAKE_LINKER_TYPE, or -fuse-ld in the linker flags) is left as it is.
@@ -127,7 +131,8 @@ endif()
 get_filename_component(_output "${OUTPUT}" ABSOLUTE)
 get_filename_component(_directory "${_output}" DIRECTORY)
 get_filename_component(_name "${_output}" NAME)
-set_target_properties(program PROPERTIES OUTPUT_NAME "${_name}" RUNTIME_OUTPUT_DIRECTORY "${_directory}")
+# A generator expression, so that a multi-config generator adds no directory of its configuration's name.
+set_target_properties(program PROPERTIES OUTPUT_NAME "${_name}" RUNTIME_OUTPUT_DIRECTORY "$<1:${_directory}>")
 # Windows searches the executable's directory itself.
 if(APPLE)
   set_target_properties(program PROPERTIES BUILD_RPATH "@executable_path" INSTALL_RPATH "@executable_path")
