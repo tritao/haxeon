@@ -423,43 +423,29 @@ class WasmLinearGc {
 			value = builder.parameter("value", 0),
 			header = builder.local("header", I32),
 			flags = builder.local("flags", I32),
-			size = builder.local("size", I32);
+			size = builder.local("size", I32),
+			top = builder.local("top", I32);
 
-		builder.returnIfZero(value);
-
+		// Most words traced are null or not in the heap, so those leave first. A real block then costs one test of its
+		// flags, which also skips what is already marked, before the rest of its header is checked.
 		builder.returnIfI32LtS(value, heapStart + WasmLayout.GC_BLOCK_HEADER_SIZE);
-
 		builder.returnIfNotAligned(value, 8);
+		loadHeapTop(builder, context);
+		builder.localTee(top);
+		builder.localGet(value);
+		builder.emit(I32LtS);
+		builder.if_(builder -> builder.return_());
 
 		builder.localGet(value);
 		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
 		builder.i32Sub();
-		builder.localSet(header);
-		loadHeapTop(builder, context);
-		builder.localGet(header);
-		builder.emit(I32LeS);
-		builder.if_(builder -> builder.return_());
-
-		builder.localGet(value);
-		loadHeapTop(builder, context);
-		builder.emit(I32LeS);
-		builder.i32Eqz();
-		builder.if_(builder -> builder.return_());
-
-		builder.localGet(header);
+		builder.localTee(header);
 		builder.emit(I32Load(WasmLayout.GC_BLOCK_FLAGS_OFFSET));
-		builder.localSet(flags);
-		builder.localGet(flags);
-		builder.i32Const(WasmLayout.GC_BLOCK_MAGIC_MASK);
+		builder.localTee(flags);
+		builder.i32Const(WasmLayout.GC_BLOCK_MAGIC_MASK | WasmLayout.GC_BLOCK_ALLOCATED | WasmLayout.GC_BLOCK_MARKED);
 		builder.emit(I32And);
-		builder.i32Const(WasmLayout.GC_BLOCK_MAGIC);
+		builder.i32Const(WasmLayout.GC_BLOCK_MAGIC | WasmLayout.GC_BLOCK_ALLOCATED);
 		builder.emit(I32Eq);
-		builder.i32Eqz();
-		builder.if_(builder -> builder.return_());
-
-		builder.localGet(flags);
-		builder.i32Const(WasmLayout.GC_BLOCK_ALLOCATED);
-		builder.emit(I32And);
 		builder.i32Eqz();
 		builder.if_(builder -> builder.return_());
 
@@ -470,32 +456,21 @@ class WasmLinearGc {
 		builder.i32Eqz();
 		builder.if_(builder -> builder.return_());
 
+		// The size is a multiple of 8, holds the header and ends inside the heap: one unsigned test of each.
 		builder.localGet(header);
 		builder.emit(I32Load(WasmLayout.GC_BLOCK_SIZE_OFFSET));
 		builder.localSet(size);
+		builder.localGet(top);
+		builder.localGet(value);
+		builder.i32Sub();
 		builder.localGet(size);
 		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
-		builder.emit(I32LtS);
-		builder.if_(builder -> builder.return_());
-
+		builder.i32Sub();
+		builder.emit(I32LtU);
 		builder.localGet(size);
 		builder.i32Const(7);
 		builder.emit(I32And);
-		builder.i32Eqz();
-		builder.i32Eqz();
-		builder.if_(builder -> builder.return_());
-
-		builder.localGet(size);
-		loadHeapTop(builder, context);
-		builder.localGet(header);
-		builder.i32Sub();
-		builder.emit(I32LeS);
-		builder.i32Eqz();
-		builder.if_(builder -> builder.return_());
-
-		builder.localGet(flags);
-		builder.i32Const(WasmLayout.GC_BLOCK_MARKED);
-		builder.emit(I32And);
+		builder.emit(I32Or);
 		builder.if_(builder -> builder.return_());
 
 		builder.localGet(header);
@@ -558,7 +533,8 @@ class WasmLinearGc {
 			low = builder.local("low", I32),
 			high = builder.local("high", I32),
 			mid = builder.local("mid", I32),
-			key = builder.local("key", I32);
+			key = builder.local("key", I32),
+			child = builder.local("child", I32);
 		builder.localGet(value);
 		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
 		builder.i32Sub();
@@ -669,7 +645,7 @@ class WasmLinearGc {
 				builder.emit(I32Load16U(2));
 				builder.i32Add();
 				builder.emit(I32Load(0));
-				builder.call(builder.functionRef(mark));
+				emitMarkNonNull(builder, child, mark);
 				builder.localGet(entryIndex);
 				builder.i32Const(1);
 				builder.i32Add();
@@ -721,6 +697,15 @@ class WasmLinearGc {
 		builder.return_();
 		module.setFunction(index, builder.finish());
 		return index;
+	}
+
+	/** Marks the word on the stack unless it is null, as most reference fields of a small object are. */
+	static function emitMarkNonNull(builder:WasmFunctionBuilder, child:WasmLocalRef, mark:Int):Void {
+		builder.localTee(child);
+		builder.if_(builder -> {
+			builder.localGet(child);
+			builder.call(builder.functionRef(mark));
+		});
 	}
 
 	static function appendGcTraceCase(builder:WasmFunctionBuilder, value:WasmLocalRef, id:Int,
