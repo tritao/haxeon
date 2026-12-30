@@ -556,7 +556,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					var helpers:Array<RestoredUnit> = [];
 					try {
 						input.skipSection(); // the outline
-						StoredParse.read(input);
+						input.skipBytes(); // the parse record
 						input.text(); // canonical scope
 						var reader = new ModuleRecordReader(input, fileOf);
 						// What the bodies named before the edit: one that names less now may have been the last to reach a library body.
