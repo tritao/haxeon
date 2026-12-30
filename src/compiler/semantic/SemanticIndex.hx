@@ -772,6 +772,19 @@ class SemanticIndex {
 		return {locals: locals, receiver: receiver, expected: expected};
 	}
 
+	/**
+	 * The types recorded for exactly the source from `start` to `end`: an expression's own, those of the conversions to what
+	 * takes it, which come first, and those of what lowering wrote there.
+	 */
+	public function typesAcross(start:Int, end:Int):Array<CompilerType> {
+		indexDeclarations();
+		return [
+			for (candidate in completionTypes)
+				if (candidate.span.start == start && candidate.span.end == end)
+				candidate.type
+		];
+	}
+
 	public function typeAt(position:Int):Null<CompilerType> {
 		indexDeclarations();
 		var result:Null<CompilerType> = null, width = 0x3fffffff;

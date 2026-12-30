@@ -1905,6 +1905,135 @@ test("create-field: write, read, static and struct", async (opts) => {
 		(t) => assertIncludes(t.get(at), "\tpublic var column:Int = 0;", "struct default"));
 });
 
+// =============================================================================
+// UI WIDGET ASSISTS
+// =============================================================================
+
+const uiManifest = `entry = "Main"\n[dependencies]\nhaxeon-ui = { path = ${JSON.stringify(path.join(REPO_ROOT, "packages/ui"))} }\n`;
+
+function uiSource(...body) {
+	return [
+		"import haxeon.ui.core.View;",
+		"import haxeon.ui.widgets.text.Text;",
+		"",
+		"function screen(name:String):View {",
+		...body,
+		"}",
+		"",
+		"function main():Void {}",
+		"",
+	].join("\n");
+}
+
+// Applies the action titled `title` at `needle` and checks the result compiles; `check === null` requires no such action.
+async function uiCase(opts, src, needle, title, check, cursor = false) {
+	await withProjectLsp(opts, { "src/Main.hx": src }, async (lsp, dir) => {
+		const file = path.join(dir, "src/Main.hx");
+		await lsp.open(file, src);
+		const errors = await lsp.errorDiagnostics(file);
+		assertEqual(errors.length, 0, `source errors: ${errors.map((e) => e.message).join("; ")}`);
+		const range = findRange(src, needle);
+		const actions = await lsp.codeActions(file, cursor ? { start: range.start, end: range.start } : range);
+		if (check === null) {
+			assertTrue(!actions.some((a) => a.title === title), `must not offer "${title}" at ${needle}`);
+			return;
+		}
+		const updated = await lsp.applyActionAndCheck(file, findAction(actions, (a) => a.title === title, `${title} at ${needle} in:\n${src}`));
+		check(updated.get(file));
+	}, uiManifest);
+}
+
+test("ui-wrap: row, column, box and padding add imports and compile", async (opts) => {
+	const src = uiSource("\treturn Text(name);");
+	await uiCase(opts, src, "Text(name)", "Wrap with Row", (t) => {
+		assertIncludes(t, 'return Row([Keyed("child", Text(name))]);', "row");
+		assertIncludes(t, "import haxeon.ui.widgets.layout.Row;", "row import");
+		assertIncludes(t, "import haxeon.ui.widgets.Keyed;", "keyed import");
+	});
+	await uiCase(opts, src, "Text(name)", "Wrap with Column", (t) =>
+		assertIncludes(t, 'return Column([Keyed("child", Text(name))]);', "column"));
+	await uiCase(opts, src, "Text(name)", "Wrap with Box", (t) =>
+		assertIncludes(t, "return Box(LayoutAxis.fit(), LayoutAxis.fit(), Color.rgba(0.0, 0.0, 0.0, 0.0), 0.0, Text(name));", "box"));
+	await uiCase(opts, src, "Text(name)", "Wrap with Padding", (t) => {
+		assertIncludes(t, "return Padding(Text(name), Insets(8.0, 8.0, 8.0, 8.0));", "padding");
+		assertIncludes(t, "import haxeon.ui.Insets;", "insets import");
+	});
+	const plain = ["function size(a:String):Int", "\treturn a.byteLength();", "", "function main():Void {", '\tprintln(size("x"));', "}", ""].join("\n");
+	for (const title of ["Wrap with Row", "Wrap with Padding", "Extract widget", "Remove wrapper"])
+		await uiCase(opts, plain, 'size("x")', title, null);
+});
+
+test("ui-remove-wrapper: padding, single-child column, multiline indentation", async (opts) => {
+	const imports = ["import haxeon.ui.widgets.layout.Padding;", "import haxeon.ui.widgets.layout.Column;", "import haxeon.ui.widgets.Keyed;", ""].join("\n");
+	await uiCase(opts, imports + uiSource("\treturn Padding(Text(name));"), "Padding(Text", "Remove wrapper",
+		(t) => assertIncludes(t, "\treturn Text(name);", "padding"), true);
+	await uiCase(opts, imports + uiSource('\treturn Column([Keyed("a", Text(name))]);'), "Column([", "Remove wrapper",
+		(t) => assertIncludes(t, "\treturn Text(name);", "column"), true);
+	const nested = imports + uiSource("\treturn Padding(", "\t\tColumn([", '\t\t\tKeyed("a", Text(name)),', '\t\t\tKeyed("b", Text(name))', "\t\t])", "\t);");
+	await uiCase(opts, nested, "Padding(\n", "Remove wrapper",
+		(t) => assertIncludes(t, '\treturn Column([\n\t\tKeyed("a", Text(name)),\n\t\tKeyed("b", Text(name))\n\t]);', "dedented"), true);
+	await uiCase(opts, nested, "Column([", "Remove wrapper", null, true);
+	await uiCase(opts, imports + uiSource("\treturn Padding(Text(name));"), "Padding(Text", "Wrap with Row",
+		(t) => assertIncludes(t, 'return Row([Keyed("child", Padding(Text(name)))]);', "cursor wrap"), true);
+});
+
+test("ui-extract-widget: captures locals and places helper after the function", async (opts) => {
+	const src = uiSource("\tfinal title = name + \"!\";", "\tfinal view = Text(title);", "\treturn view;");
+	await uiCase(opts, src, "Text(title)", "Extract widget", (t) => {
+		assertIncludes(t, "final view = buildText(title);", "call");
+		assertIncludes(t, "}\n\nfunction buildText(title:String):Text {\n\treturn Text(title);\n}", "helper");
+	});
+});
+
+// The `.hxon` cases need no compiler: the server answers them on its own lane.
+async function hxonCase(opts, files, needle, title, expected) {
+	await withProjectLsp(opts, files, async (lsp, dir) => {
+		const file = path.join(dir, "ui.hxon");
+		await lsp.open(file, files["ui.hxon"]);
+		const res = await lsp.request("textDocument/codeAction", {
+			textDocument: { uri: pathToFileURL(file).href },
+			range: findRange(files["ui.hxon"], needle),
+			context: { diagnostics: [] },
+		});
+		const actions = res.result ?? [];
+		if (expected === null) {
+			assertTrue(!actions.some((a) => a.title === title), `must not offer "${title}" at ${needle}`);
+			return;
+		}
+		const action = findAction(actions, (a) => a.title === title, title);
+		const [edits] = extractWorkspaceEdits(action.edit).values();
+		assertEqual(applyTextEdits(files["ui.hxon"], edits), expected, title);
+	});
+}
+
+test("ui-hxon: wrap and remove wrapper, with and without a schema", async (opts) => {
+	const doc = 'screen "Main" {\n  row {\n    text "a" {\n      size = 1\n    }\n  }\n}\n';
+	await hxonCase(opts, { "ui.hxon": doc }, "text", "Wrap with Column",
+		'screen "Main" {\n  row {\n    column {\n      text "a" {\n        size = 1\n      }\n    }\n  }\n}\n');
+	await hxonCase(opts, { "ui.hxon": doc }, "row", "Remove wrapper",
+		'screen "Main" {\n  text "a" {\n    size = 1\n  }\n}\n');
+	await hxonCase(opts, { "ui.hxon": 'Building {\n  room "a" {\n  }\n}\n' }, "room", "Wrap with Row", null);
+	const schema = [
+		'schema "screen" {',
+		'  block "screen" {',
+		'    labels = 1',
+		'    children = ["Padding", "text"]',
+		'  }',
+		'  block "Padding" {',
+		'    children = ["text"]',
+		'  }',
+		'  block "text" {',
+		'    labels = 1',
+		'  }',
+		'}',
+		'',
+	].join("\n");
+	const typed = 'screen "Main" {\n  text "a" {\n  }\n}\n';
+	const files = { "ui.hxon": typed, "ui.schema.hxon": schema };
+	await hxonCase(opts, files, "text", "Wrap with Padding", 'screen "Main" {\n  Padding {\n    text "a" {\n    }\n  }\n}\n');
+	await hxonCase(opts, files, "text", "Wrap with Row", null);
+});
+
 // --- Runner ---
 
 async function main() {

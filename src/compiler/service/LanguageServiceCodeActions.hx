@@ -96,6 +96,7 @@ class LanguageServiceCodeActions {
 		CodeActionInline.addInlineVariableAction(service, state, start, end, result);
 		CodeActionInline.addInlineFunctionAction(service, state, start, end, result);
 		CodeActionRewrite.addRewriteActions(service, state, start, end, result);
+		CodeActionUi.addWidgetActions(service, state, start, end, result);
 		return result;
 	}
 

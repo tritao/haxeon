@@ -10,6 +10,8 @@ import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.LspRequestError;
 import project.PackageManifest;
 import std.bytes.Bytes;
+import std.collections.ReadonlyArray;
+import std.document.Block;
 import std.document.Document;
 import std.document.Problem;
 import std.document.SourceFile as HxonSource;
@@ -97,7 +99,7 @@ private typedef LspHxonDiagnostic = {
  *
  * Manages open buffers, workspace `.hxon` / `.schema.hxon` discovery, cross-root program caching,
  * and JSON-RPC protocol translation while delegating scanning, completion, hover, go-to-definition,
- * diagnostics, and rename to `std.schema.HxonAssist`.
+ * diagnostics, and rename to `std.schema.HxonAssist`. It adds the actions that wrap a block and remove a wrapper.
  */
 @:allow(editor.lsp)
 class LspHxon {
@@ -182,6 +184,7 @@ class LspHxon {
 			case "textDocument/rename": answer(() -> rename(document(request), request));
 			case "textDocument/hover": answer(() -> hover(document(request), request));
 			case "textDocument/completion": answer(() -> completion(document(request), request));
+			case "textDocument/codeAction": answer(() -> codeActions(document(request), request));
 			case "textDocument/formatting": answer(() -> formatting(document(request)));
 			// The server offers these for Haxeon sources, and a client asks for every document it sends.
 			default: id == null ? [] : answer(() -> null);
@@ -908,6 +911,159 @@ class LspHxon {
 				}
 		}
 		return result;
+	}
+
+	// ---- Code actions ----
+
+	static final WRAPPERS:ReadonlyArray<String> = ["Row", "Column", "Box", "Padding"];
+
+	/**
+	 * Wraps the block at the cursor in a container, or replaces a container of one block by that block. A schema says where a
+	 * container may stand; without one they are offered only in a document that already lays blocks out with them. No action
+	 * is offered that would give the document a new diagnostic.
+	 */
+	function codeActions(document:LspDocument, request:Dynamic):Array<Dynamic> {
+		var path = normalized(document.path),
+			range = LspProtocol.required(LspProtocol.required(request, "params"), "range"),
+			offset = LspProtocol.positionOffset(document, LspProtocol.required(range, "start")).toInt(),
+			current = file(path),
+			result:Array<Dynamic> = [];
+		if (current == null || isSchema(path))
+			return result;
+		final entry = current, parsed = current.document;
+		if (parsed == null)
+			return result;
+		var blocks:Array<Block> = [],
+			parents:Map<Block, Block> = [];
+		function collect(block:Block, parent:Null<Block>):Void {
+			// An imported block is its own file's to change.
+			if (block.file != parsed.files[0])
+				return;
+			blocks.push(block);
+			if (parent != null)
+				parents.set(block, parent);
+			for (child in block.children)
+				collect(child, block);
+		}
+		for (root in parsed.roots)
+			collect(root, null);
+		var target:Null<Block> = null;
+		for (block in blocks) {
+			var span = block.range();
+			// Blocks come outer first, so the last one holding the cursor is the innermost.
+			if (offset >= span.start && offset < span.end)
+				target = block;
+		}
+		if (target == null)
+			return result;
+		var found = contract(path, parsed.roots.length == 0 ? null : parsed.roots[0].kind),
+			schema = found == null ? null : found.schema,
+			parent = parents.get(target),
+			span = target.range(),
+			source = entry.source.slice(span.start, span.end),
+			lineStart = span.start;
+		while (lineStart > 0 && entry.source.slice(lineStart - 1, lineStart) != "\n")
+			lineStart--;
+		var before = entry.source.slice(lineStart, span.start),
+			ownLine = before.trim() == "",
+			newline = entry.text.contains("\r\n") ? "\r\n" : "\n",
+			step = indentStep(entry.text),
+			baseline = diagnosticCount(parsed, schema, path);
+		function offer(title:String, replacement:String):Void {
+			var text = entry.source.slice(0, span.start) + replacement
+				+ entry.source.slice(span.end, entry.source.bytes.length);
+			var changed = switch parsed.withSource(text) {
+				case Ok(next): next;
+				case Err(_): return;
+			};
+			if (diagnosticCount(changed, schema, path) > baseline)
+				return;
+			var edits = [
+				{path: path, range: LspProtocol.sourceRange(entry.source, span.start, span.end), newText: replacement}
+			];
+			result.push({
+				title: title,
+				kind: "refactor.rewrite",
+				edit: LspFeatureHandlers.workspaceEditJson(documents, edits)
+			});
+		}
+
+		for (wrapper in WRAPPERS) {
+			var kind = wrapper.toLowerCase(), labels = "";
+			if (schema == null) {
+				if (!blocks.exists(block -> isWrapper(block.kind)))
+					break;
+				if (blocks.exists(block -> WRAPPERS.indexOf(block.kind) >= 0))
+					kind = wrapper;
+			} else {
+				var declared = schema.kinds().find(candidate -> candidate.toLowerCase() == kind);
+				if (declared == null || parent == null)
+					continue;
+				var outer = schema.rule(parent.kind), rule = schema.rule(declared);
+				if (outer == null || rule == null || !outer.children.contains(declared)
+					|| !rule.children.contains(target.kind))
+					continue;
+				kind = declared;
+				for (_ in 0...(rule.labels ?? 0))
+					labels += ' "$declared"';
+			}
+			if (ownLine) {
+				var lines = source.split("\n");
+				for (index in 1...lines.length)
+					if (lines[index].trim() != "")
+						lines[index] = step + lines[index];
+				offer('Wrap with $wrapper', '$kind$labels {$newline$before$step${lines.join("\n")}$newline$before}');
+			} else
+				offer('Wrap with $wrapper', '$kind$labels { $source }');
+		}
+
+		var child = target.children.length == 1 ? target.children[0] : null;
+		if (child == null || child.file != target.file || target.defaults.length > 0
+			|| !(isWrapper(target.kind) || target.kind.toLowerCase() == "center"))
+			return result;
+		if (schema != null) {
+			var outer = parent == null ? null : schema.rule(parent.kind);
+			if (parent == null ? child.kind != schema.root : outer == null || !outer.children.contains(child.kind))
+				return result;
+		}
+		var inner = child.range(),
+			around = entry.source.slice(span.start, inner.start) + entry.source.slice(inner.end, span.end);
+		// A comment of the wrapper's would go with it.
+		if (around.contains("//") || around.contains("/*"))
+			return result;
+		var childStart = inner.start;
+		while (childStart > 0 && entry.source.slice(childStart - 1, childStart) != "\n")
+			childStart--;
+		var childIndent = entry.source.slice(childStart, inner.start),
+			lines = entry.source.slice(inner.start, inner.end).split("\n");
+		if (ownLine && childIndent.trim() == "" && childIndent.startsWith(before))
+			for (index in 1...lines.length)
+				if (lines[index].startsWith(childIndent))
+					lines[index] = before + lines[index].removePrefix(childIndent);
+		offer("Remove wrapper", lines.join("\n"));
+		return result;
+	}
+
+	static function isWrapper(kind:String):Bool {
+		var lower = kind.toLowerCase();
+		return WRAPPERS.exists(wrapper -> wrapper.toLowerCase() == lower);
+	}
+
+	/** The indentation of the first indented line, two spaces in a document with none. */
+	static function indentStep(text:String):String {
+		for (line in text.split("\n")) {
+			var content = line.trim();
+			if (content != "" && !line.startsWith(content))
+				return line.startsWith("\t") ? "\t" : line.startsWith("    ") ? "    " : "  ";
+		}
+		return "  ";
+	}
+
+	static function diagnosticCount(document:Document, schema:Null<Schema>, path:String):Int {
+		var count = 0;
+		for (_ in HxonAssist.diagnoseDocument(document, schema, null, false, path))
+			count++;
+		return count;
 	}
 
 	// ---- Formatting ----
