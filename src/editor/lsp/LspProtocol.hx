@@ -1171,11 +1171,8 @@ class LspProtocol {
 		return [for (folder in cast(raw, Array<Dynamic>)) requiredString(folder, "uri")];
 	}
 
-	static function position(request:Dynamic):Dynamic
-		return required(required(request, "params"), "position");
-
 	static function positionOffset(document:LspDocument, position:Dynamic):ByteOffset
-		return document.clampedOffset(requiredInt(position, "line"), requiredInt(position, "character"));
+		return LspWire.positionOffset(document, position);
 
 	static function clientCompletionSnippets(params:Dynamic):Bool
 		return LspWire.dig(params,
@@ -1228,26 +1225,14 @@ class LspProtocol {
 		return [beginRefresh(feature)];
 	}
 
-	static function required(value:Dynamic, name:String):Dynamic {
-		var field = DynamicAccess.field(value, name);
-		if (field == null)
-			throw new InternalError('Missing field "$name"');
-		return field;
-	}
+	static function required(value:Dynamic, name:String):Dynamic
+		return LspWire.required(value, name);
 
-	static function requiredString(value:Dynamic, name:String):String {
-		var field = required(value, name);
-		if (!(field is String))
-			throw new InternalError('Field "$name" must be a string');
-		return cast field;
-	}
+	static function requiredString(value:Dynamic, name:String):String
+		return LspWire.requiredString(value, name);
 
-	static function requiredInt(value:Dynamic, name:String):Int {
-		var field = required(value, name);
-		if (!(field is Int))
-			throw new InternalError('Field "$name" must be an integer');
-		return cast field;
-	}
+	static function requiredInt(value:Dynamic, name:String):Int
+		return LspWire.requiredInt(value, name);
 
 	static function response(id:Dynamic, result:Dynamic):String {
 		if (result is EncodedResult)

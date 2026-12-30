@@ -28,29 +28,6 @@ uint64_t float_key(float value) {
     return bits;
 }
 
-/* The state of a mutable resource that a built frame depends on, compared again before the frame is submitted twice. */
-std::array<uint64_t, 6> plan_dependency_state(const ResourceSlot &slot) {
-    std::array<uint64_t, 6> state{};
-    if (slot.kind == nkcanvas::ResourceKind::TextLayout) {
-        if (nkcanvas::TextEngine *text = slot.text()) {
-            state[0] = slot.text_content_revision;
-            state[1] = text->layout_generation();
-            state[2] = text->font_collection_generation();
-            state[3] = text->atlas_generation_key();
-            state[4] = reinterpret_cast<uintptr_t>(text);
-            state[5] = slot.text_layout_held;
-        }
-    } else if (slot.kind == nkcanvas::ResourceKind::RenderTarget) {
-        state[0] = slot.graphics_image.id;
-        if (slot.surface) {
-            const nk_graphics_image published = slot.surface->retained_image();
-            state[1] = published.id;
-            state[2] = static_cast<uint64_t>(slot.surface->generation());
-        }
-    }
-    return state;
-}
-
 } // namespace
 
 static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
@@ -334,11 +311,8 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         if (!miss) {
             bool dependencies_current = true;
             for (const auto &dependency : previous.dependencies) {
-                const auto *dependency_slot =
-                    resolve_retained(dependency.handle, nkcanvas::ResourceKind::TextLayout);
-                if (!dependency_slot)
-                    dependency_slot = resolve_retained(dependency.handle, nkcanvas::ResourceKind::RenderTarget);
-                if (!dependency_slot || plan_dependency_state(*dependency_slot) != dependency.state) {
+                ResourceDependencyState state{};
+                if (!resource_dependency_state(dependency.handle, state) || state != dependency.state) {
                     dependencies_current = false;
                     break;
                 }
@@ -434,9 +408,11 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     prepare_options.skip_empty_paths = true;
     prepare_options.promote_row_rasters = true;
     prepare_options.always_use_row_path = true;
-    prepare_options.on_dependency = [](nkcanvas_resource handle, const ResourceSlot &slot, void *user) {
+    prepare_options.on_dependency = [](nkcanvas_resource handle, void *user) {
         auto *deps = static_cast<std::vector<LayoutSessionState::PlanDependency> *>(user);
-        deps->push_back({handle, plan_dependency_state(slot)});
+        ResourceDependencyState state{};
+        resource_dependency_state(handle, state);
+        deps->push_back({handle, state});
     };
     prepare_options.on_dependency_user = &plan_dependencies;
     PlanResourceStorage prepared;
@@ -465,12 +441,9 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         auto &reusable = session_state->reusable_plan;
         /* Glyphs published for this frame move the atlas keys, so the states are taken once it is built. */
         for (auto &dependency : plan_dependencies) {
-            const auto *dependency_slot =
-                resolve_retained(dependency.handle, nkcanvas::ResourceKind::TextLayout);
-            if (!dependency_slot)
-                dependency_slot = resolve_retained(dependency.handle, nkcanvas::ResourceKind::RenderTarget);
-            if (dependency_slot)
-                dependency.state = plan_dependency_state(*dependency_slot);
+            ResourceDependencyState state{};
+            if (resource_dependency_state(dependency.handle, state))
+                dependency.state = state;
         }
         const bool same_inputs =
             reusable.epoch == session_state->render_epoch && reusable.frame_key == reuse_frame_key &&
