@@ -68,6 +68,7 @@ const entryMeta: Record<string, EntryMeta> = {
   'zig-check': { short: 'Zig', full: 'Zig (no emit)', checkOnly: true, tier: 'check', langKey: 'zig' },
   nim: { short: 'Nim', full: 'Nim', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'nim' },
   'nim-check': { short: 'Nim', full: 'Nim (check only)', checkOnly: true, tier: 'check', langKey: 'nim' },
+  porffor: { short: 'Porffor', full: 'Porffor', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'porffor' },
 };
 
 const metaOf = (entry: string): EntryMeta =>
@@ -130,6 +131,7 @@ const runtimeLangMap: Record<string, { label: string; langKey: string; headline:
   blood: { label: 'Blood', langKey: 'blood', headline: true },
   zig: { label: 'Zig', langKey: 'zig', headline: true, badge: 'ReleaseFast' },
   nim: { label: 'Nim', langKey: 'nim', headline: true, badge: 'ORC' },
+  porffor: { label: 'Porffor', langKey: 'porffor', headline: true, badge: 'JS AOT' },
   'haxeon-jit': { label: 'Haxeon', langKey: 'haxeon', headline: true, badge: 'JIT' },
   haxeon: { label: 'Haxeon (dev)', langKey: 'haxeon', headline: false, badge: 'dev JIT' },
   'haxe-hl': { label: 'Haxe', langKey: 'haxe', headline: true, badge: 'HL JIT' },
