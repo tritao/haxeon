@@ -4,6 +4,7 @@
 // - Find References (Shift+F12), Visual Code Folding (Ctrl+Shift+[ / ]), Outline (Ctrl+Shift+O / Esc)
 // - Ctrl+Enter compiles and runs the default sample in WebAssembly with IR
 // - @:test CodeLens detection and auto-import completion (additionalTextEdits) via #code=
+// - a built-in UI sample autoruns from its prebuilt module
 // - lazy IntersectionObserver embed mode on /language/#try
 import assert from 'node:assert/strict';
 import { existsSync, globSync, statSync } from 'node:fs';
@@ -354,7 +355,19 @@ try {
     `Expected auto-import toast to reference Helper.ZqToken, got: ${importSnap.toast}`,
   );
 
-  // --- 3. Embed Mode on /language/#try ---
+  // --- 3. A built-in UI sample runs from its prebuilt module, with no compile ---
+  const fetched = [];
+  page.on('request', (request) => fetched.push(new URL(request.url()).pathname));
+  const sampleStartMs = performance.now();
+  assert.equal((await page.goto(`${origin}/playground/app/index.html?sample=ui-counter&autorun=1`)).status(), 200);
+  await page.locator('#preview iframe[data-ready="1"]').waitFor({ timeout: 60_000 });
+  const sampleReadyMs = Math.round(performance.now() - sampleStartMs);
+  assert.ok(
+    fetched.includes('/playground/app/samples/ui-counter.wasm.gz'),
+    'ui-counter was not served prebuilt: samples/manifest.json does not match what the page runs',
+  );
+
+  // --- 4. Embed Mode on /language/#try ---
   assert.equal((await page.goto(`${origin}/language/`)).status(), 200);
   const embedHost = page.locator('#try haxeon-playground');
   await embedHost.waitFor();
@@ -399,6 +412,7 @@ try {
       `codeLens=${lensSnap.codeLensCount}`,
       `autoImport="${importSnap.toast}" (${cmpSnap.completions} item${cmpSnap.completions === 1 ? '' : 's'})`,
       `embed=${embedSnap.embedMode}`,
+      `prebuiltUiSample=${sampleReadyMs}ms`,
       `${runSnap.runStatus} (${runSnap.outputCount} output lines, IR ready).`,
     ].join(', '),
   );

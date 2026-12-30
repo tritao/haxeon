@@ -148,6 +148,7 @@ function schedulePrewarm(msg) {
   if (role !== "compiler") return;
   clearTimeout(prewarmTimer);
   prewarmTimer = null;
+  clearTimeout(backgroundWarmTimer);
   if (!Array.isArray(msg.files) || msg.files.length === 0 || !wantsUi(msg)) return;
   prewarmTimer = setTimeout(() => {
     prewarmTimer = null;
@@ -164,20 +165,27 @@ function compileKey(entry, nullSafety, warningsAsErrors, files) {
   return JSON.stringify([entry, nullSafety, warningsAsErrors, sources]);
 }
 
-function compileUserProgram(msg) {
-  const files = Array.isArray(msg.files) && msg.files.length > 0
-    ? msg.files
-    : [{ path: "Main.hx", text: msg.code || "" }];
+/** What a message asks to compile: its files and settings, with the worker's own for those it leaves out. */
+function compileRequest(msg) {
+  return {
+    files: Array.isArray(msg.files) && msg.files.length > 0
+      ? msg.files
+      : [{ path: "Main.hx", text: msg.code || "" }],
+    nullSafety: msg.nullSafety || activeNullSafety,
+    warningsAsErrors: typeof msg.warningsAsErrors === "boolean" ? msg.warningsAsErrors : activeWarningsAsErrors,
+    entry: msg.entry || "Main",
+  };
+}
+
+/** `recompile` passes over the kept module, for the IR and the warm compiler a prebuilt one comes without. */
+function compileUserProgram(msg, recompile = false) {
+  const { files, nullSafety, warningsAsErrors, entry } = compileRequest(msg);
   syncWorkspaceFiles(files);
-  const nullSafety = msg.nullSafety || activeNullSafety;
-  const warningsAsErrors = typeof msg.warningsAsErrors === "boolean"
-    ? msg.warningsAsErrors
-    : activeWarningsAsErrors;
-  const entry = msg.entry || "Main";
-  const ui = uiLoaded && wantsUi({ ...msg, files });
-  const key = ui ? compileKey(entry, nullSafety, warningsAsErrors, files) : null;
+  const key = wantsUi({ ...msg, files }) ? compileKey(entry, nullSafety, warningsAsErrors, files) : null;
+  // A kept module answers even before the UI SDK is loaded, which a prebuilt one never needs.
+  const ui = key !== null && (uiLoaded || (!recompile && uiCompiled !== null && uiCompiled.key === key));
   // The page takes the module's buffer, so each answer is a copy of the kept one.
-  if (ui && uiCompiled && uiCompiled.key === key) {
+  if (!recompile && ui && uiCompiled && uiCompiled.key === key) {
     return { rc: 0, wasm: uiCompiled.wasm.slice(), ir: uiCompiled.ir, ui };
   }
   writeInputText(JSON.stringify({ entry, target: "wasm32", nullSafety, warningsAsErrors, files, ui }));
@@ -217,18 +225,69 @@ function wantsUi(msg) {
   return texts.some((text) => typeof text === "string" && UI_IMPORT.test(text));
 }
 
+async function readGzipped(response) {
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  // A server that sends Content-Encoding has already inflated it.
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
 async function fetchUiSdk() {
   const gz = await fetch("./ui-sdk.hxpack.gz");
-  if (gz.ok) {
-    const bytes = new Uint8Array(await gz.arrayBuffer());
-    // A server that sends Content-Encoding has already inflated it.
-    if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  }
+  if (gz.ok) return readGzipped(gz);
   const raw = await fetch("./ui-sdk.hxpack");
   if (!raw.ok) throw new Error(`Failed to fetch the UI SDK (${raw.status})`);
   return new Uint8Array(await raw.arrayBuffer());
+}
+
+// The built-in UI samples come compiled (`site/scripts/build-playground-samples.mjs`), so running one unchanged answers
+// at once. The compiler is warmed on it afterwards, as a compile under way holds back every run behind it: soon after a run,
+// once its preview has booted; much later otherwise, as an autorun comes only when the language server is ready.
+const WARM_AFTER_RUN_MS = 2000;
+const WARM_BEFORE_RUN_MS = 15000;
+let backgroundWarmTimer = null;
+let sampleManifest = null;
+
+function loadSampleManifest() {
+  sampleManifest ||= fetch("./samples/manifest.json")
+    .then((response) => (response.ok ? response.json() : {}))
+    .catch(() => ({}));
+  return sampleManifest;
+}
+
+/** Keeps the prebuilt module of `msg`'s program as the last UI compile; false when there is none for it. */
+async function usePrebuilt(msg) {
+  if (!Array.isArray(msg.files) || !wantsUi(msg)) return false;
+  const { files, nullSafety, warningsAsErrors, entry } = compileRequest(msg);
+  const key = compileKey(entry, nullSafety, warningsAsErrors, files);
+  if (uiCompiled && uiCompiled.key === key) return uiCompiled.prebuilt === true;
+  try {
+    const candidates = Object.values(await loadSampleManifest()).filter((sample) =>
+      sample.entry === entry && sample.nullSafety === nullSafety && sample.warningsAsErrors === warningsAsErrors);
+    if (candidates.length === 0) return false;
+    // As `build-playground-samples.mjs` hashes a sample's files.
+    const digest = await crypto.subtle.digest("SHA-256", enc.encode(JSON.stringify(JSON.parse(key)[3])));
+    const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const sample = candidates.find((candidate) => candidate.sha256 === sha256);
+    if (!sample) return false;
+    const response = await fetch(`./${sample.file}`);
+    if (!response.ok) return false;
+    uiCompiled = { key, wasm: await readGzipped(response), ir: "", prebuilt: true };
+    return true;
+  } catch (error) {
+    console.warn("[haxeon-compiler] prebuilt sample unavailable", error);
+    return false;
+  }
+}
+
+/** Compiles a program that was answered from its prebuilt module, so the next edit of it compiles warm. */
+function scheduleBackgroundWarm(msg, delay) {
+  clearTimeout(backgroundWarmTimer);
+  backgroundWarmTimer = setTimeout(() => {
+    pendingQueue.push({ ...msg, type: "backgroundWarm" });
+    drainQueue();
+  }, delay);
 }
 
 /** Loads the UI SDK the first time it is wanted; true when it did, so the language server was initialized anew. */
@@ -259,8 +318,15 @@ function uriToPath(uri) {
 async function handleMessage(msg) {
   if (!msg || typeof msg !== "object") return;
 
+  // The compiler worker loads the UI SDK only for a compile it has to make, which a prebuilt sample is not.
+  let prebuilt = false;
+  if (role === "compiler" && (msg.type === "run" || msg.type === "warm" || msg.type === "prewarm")) {
+    prebuilt = await usePrebuilt(msg);
+  }
+  const needsSdk = !prebuilt && !(role === "compiler" && (msg.type === "syncFiles" || msg.type === "setConfig"));
+
   try {
-    if (await ensureUi(msg) && msg.type === "lsp") {
+    if (needsSdk && await ensureUi(msg) && msg.type === "lsp") {
       // The new server takes nothing before `initialize`; the reopened documents carry this text.
       if (msg.message.id !== undefined) {
         self.postMessage({ type: "lsp", message: { jsonrpc: "2.0", id: msg.message.id, result: null } });
@@ -351,6 +417,10 @@ async function handleMessage(msg) {
   }
 
   if (msg.type === "prewarm") {
+    if (prebuilt) {
+      scheduleBackgroundWarm(msg, WARM_BEFORE_RUN_MS);
+      return;
+    }
     try {
       // A program that does not compile is reported when it is run.
       compileUserProgram(msg);
@@ -360,7 +430,29 @@ async function handleMessage(msg) {
     return;
   }
 
+  if (msg.type === "backgroundWarm") {
+    // A waiting run goes first; it schedules the warm-up again if it needs one.
+    if (pendingQueue.some((next) => next && next.type === "run")) return;
+    try {
+      const tCompile = performance.now();
+      const compiled = compileUserProgram(msg, true);
+      if (compiled.rc === 0) {
+        const compileMs = Math.round(performance.now() - tCompile);
+        self.postMessage({ type: "warmResult", ok: true, compileMs, ir: compiled.ir });
+      }
+    } catch (error) {
+      console.warn("[haxeon-compiler] background warm-up failed", error);
+    }
+    return;
+  }
+
   if (msg.type === "warm") {
+    // A prebuilt module has no IR: it follows once the background compile has made it.
+    if (prebuilt) {
+      self.postMessage({ type: "warmResult", ok: true, compileMs: 0, ir: "" });
+      scheduleBackgroundWarm(msg, WARM_AFTER_RUN_MS);
+      return;
+    }
     const tCompile = performance.now();
     try {
       const compiled = compileUserProgram(msg);
@@ -379,6 +471,7 @@ async function handleMessage(msg) {
   if (msg.type === "run") {
     clearTimeout(prewarmTimer);
     prewarmTimer = null;
+    clearTimeout(backgroundWarmTimer);
     const tCompile = performance.now();
     try {
       const compiled = compileUserProgram(msg);
@@ -407,6 +500,7 @@ async function handleMessage(msg) {
         // A UI program needs a canvas and the native host: the page boots it in its preview frame.
         const wasmBytes = compiled.wasm.buffer;
         self.postMessage({ type: "run-ui", wasmBytes, compileMs, ir: compiled.ir }, [wasmBytes]);
+        if (prebuilt) scheduleBackgroundWarm(msg, WARM_AFTER_RUN_MS);
         return;
       }
 
@@ -594,6 +688,7 @@ async function bootWorker(config) {
       if (exp.init() !== 0) throw new Error(`LSP init failed: ${readOutputText()}`);
     }
 
+    if (role === "compiler") loadSampleManifest();
     ready = true;
     self.postMessage({ type: role === "lsp" ? "workerReady" : "compilerReady" });
     drainQueue();

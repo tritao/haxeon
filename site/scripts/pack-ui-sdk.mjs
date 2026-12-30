@@ -14,8 +14,33 @@ if (!repoDir || !contractPath || !outputPath) {
   process.exit(2);
 }
 
-// The UI package and what it depends on that has sources or bindings (haxeon-nativekit has neither).
-const PACKAGES = ["platform-core", "platform", "gpu", "canvas", "editor", "ui"];
+// Walk transitive local dependencies of `packages/ui/haxeon.toml` in dependency-first order so new UI deps
+// (such as `plugin-core`) are picked up automatically without maintaining a hardcoded package list.
+function resolveUiPackages(rootName) {
+  const packagesRoot = path.join(repoDir, "packages");
+  const visited = new Set();
+  const ordered = [];
+  function visit(dir) {
+    const abs = path.resolve(dir);
+    if (visited.has(abs)) return;
+    visited.add(abs);
+    const manifestPath = path.join(abs, "haxeon.toml");
+    if (!fs.existsSync(manifestPath)) return;
+    const manifest = fs.readFileSync(manifestPath, "utf8");
+    const depsBlock = /\[dependencies\]([\s\S]*?)(?:\n\[|$)/.exec(manifest)?.[1] ?? "";
+    for (const match of depsBlock.matchAll(/path\s*=\s*"([^"]+)"/g)) {
+      visit(path.resolve(abs, match[1]));
+    }
+    const rel = path.relative(packagesRoot, abs).split(path.sep).join("/");
+    if (fs.existsSync(path.join(abs, "src")) || fs.existsSync(path.join(abs, "bindings"))) {
+      ordered.push(rel);
+    }
+  }
+  visit(path.join(packagesRoot, rootName));
+  return ordered;
+}
+
+const PACKAGES = resolveUiPackages("ui");
 
 const enc = new TextEncoder();
 const files = [];

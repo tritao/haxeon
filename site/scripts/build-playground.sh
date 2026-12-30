@@ -57,5 +57,7 @@ cp "$app/web/preview.html" "$destination/preview.html"
 gzip -9 -c "$lsp_work/haxeon-lsp.wasm" > "$destination/haxeon-lsp.wasm.gz"
 gzip -9 -c "$lsp_work/stdlib.hxpack" > "$destination/stdlib.hxpack.gz"
 gzip -9 -c "$lsp_work/ui-sdk.hxpack" > "$destination/ui-sdk.hxpack.gz"
+# The built-in UI samples, already compiled, so running one unchanged costs no compile in the browser.
+node "$root/site/scripts/build-playground-samples.mjs" "$root" "$lsp_work/ui-sdk.hxpack" "$destination"
 
 echo "Staged Haxeon Playground -> $destination"
