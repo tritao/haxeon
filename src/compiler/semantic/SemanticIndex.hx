@@ -731,6 +731,10 @@ class SemanticIndex {
 		return result == null ? [] : result.copy();
 	}
 
+	/** Locals declared in typed bodies, with their declaration name spans and inferred/declared types. */
+	public function declaredLocals():Array<SemanticCompletionLocal>
+		return completionLocals;
+
 	public function completionContext(position:Int, ?qualifier:String):SemanticCompletionContext {
 		indexDeclarations();
 		var visible:Map<String, SemanticCompletionLocal> = [];
@@ -1046,9 +1050,15 @@ class SemanticIndex {
 			case KLocal:
 				var local = body.locals[body.exprArg0At(id)];
 				var sym = localId(fn, local.text);
-				var token = referenceToken(tokens, span, sourceLocalName(local.text));
-				if (symbols.exists(sym) && token != null)
-					bind(sym, token.span);
+				var localName = sourceLocalName(local.text);
+				var token = referenceToken(tokens, span, localName);
+				if (symbols.exists(sym)) {
+					if (token != null)
+						bind(sym, token.span);
+					else if (span.end - span.start == localName.byteLength()
+						&& span.file.slice(span.start, span.end) == localName)
+						bind(sym, span);
+				}
 			case KCaptured:
 				bindCapturedUse(fn, body.strings[body.exprArg0At(id)], span);
 			case KLambda:
@@ -1348,10 +1358,14 @@ class SemanticIndex {
 	function bindNamed(resolve:(String) -> Null<SemanticSymbolId>, name:String,
 			span:SourceSpan):Null<SemanticSymbolId> {
 		var id = symbolOf(resolve, name),
-			token = referenceToken(tokens, span, sourceName(name));
+			shortName = sourceName(name),
+			token = referenceToken(tokens, span, shortName);
 		if (id != null) {
 			if (token != null)
 				bind(id, token.span);
+			else if (span.end - span.start == shortName.byteLength()
+				&& span.file.slice(span.start, span.end) == shortName)
+				bind(id, span);
 		}
 		return id;
 	}

@@ -1,6 +1,6 @@
 package compiler.service;
 
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.Compiler.AnalysisResult;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
@@ -76,7 +76,7 @@ class UndisposedFields {
 	 * Every undisposed field of the classes in `result`, `compiler`'s latest analysis. The classes are those of each module's
 	 * canonical form, made from its current text: the index keeps a class an edit only moved, with the positions it had.
 	 */
-	public static function find(compiler:Compiler, result:AnalysisResult):Array<UndisposedField> {
+	public static function find(compiler:CompilerBase, result:AnalysisResult):Array<UndisposedField> {
 		var semantic = compiler.state.semanticProgram, typed = compiler.state.typedDeclarations;
 		if (semantic == null || typed == null
 			|| !semantic.declarations.interfaces.withoutReads().exists(StdlibNames.DISPOSABLE))
@@ -96,7 +96,7 @@ class UndisposedFields {
 	 * `find` in one module, whose own methods are read from its current text: an analysis that typed changed bodies alone
 	 * (`AnalysisTransaction`) leaves the canonical form, and the positions in it, as they were before the edit.
 	 */
-	public static function inModule(compiler:Compiler, module:ModuleState):Array<UndisposedField> {
+	public static function inModule(compiler:CompilerBase, module:ModuleState):Array<UndisposedField> {
 		var semantic = compiler.state.semanticProgram,
 			typed = compiler.state.typedDeclarations,
 			canonical = compiler.state.canonicalOf(module.name);

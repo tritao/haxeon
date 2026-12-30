@@ -180,7 +180,7 @@ class SessionState {
 	 * `Compiler.sessionScope`. Every copy shares it, as all of it is in the session's database, which rolls it back with the state.
 	 */
 	@:allow(compiler.Compiler)
-@:allow(compiler.CompilerBase)
+	@:allow(compiler.CompilerBase)
 	@:allow(compiler.compilation.CompilationContext)
 	@:allow(compiler.modules.UnitSelector)
 	public final sessionScope:SessionScope;
@@ -670,16 +670,16 @@ class SessionState {
 		var hlCaches = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(sessionScope);
 		var hashLink = hlCaches == null ? null : hlCaches.hlFunctions;
 		if (hashLink != null)
-		for (symbol in units) {
-			var key = symbol.functionKey();
-			sessionScope.unitIrFacts.forget(key);
-			sessionScope.demandEdges.forget(key);
-			hashLink.natives.forget(key);
-			hashLink.sharedCalls.forget(key);
-			// A kind's sweep looks for memos no build uses only once the kind gained a key, which a deletion gives none.
-			irGeneration.forget(symbol.id);
-			staticReferences.forget(symbol.id);
-		}
+			for (symbol in units) {
+				var key = symbol.functionKey();
+				sessionScope.unitIrFacts.forget(key);
+				sessionScope.demandEdges.forget(key);
+				hashLink.natives.forget(key);
+				hashLink.sharedCalls.forget(key);
+				// A kind's sweep looks for memos no build uses only once the kind gained a key, which a deletion gives none.
+				irGeneration.forget(symbol.id);
+				staticReferences.forget(symbol.id);
+			}
 	}
 
 	/** The names of the types `canonical` declares. */
@@ -711,7 +711,8 @@ class SessionState {
 	 * reuse check (`--check-reuse`) builds the program on it and compares.
 	 */
 	public function freshFromSources():SessionState {
-		var result = new SessionState(new TypeRegistry(), new GenericSpecializationRegistry(), backend.forCandidate(), null, backendRegistry);
+		var result = new SessionState(new TypeRegistry(), new GenericSpecializationRegistry(), backend.forCandidate(),
+			null, backendRegistry);
 		for (name => state in modules) {
 			var fresh = new ModuleState(name, state.source);
 			fresh.packageCode = state.packageCode;

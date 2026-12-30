@@ -480,12 +480,11 @@ class ApiModelBuilder {
 		typeEntries.sort((left, right) -> left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
 		for (entry in typeEntries)
 			entry.run();
-		moduleEntries.sort( (left, right) -> left.line - right.line);
+		moduleEntries.sort((left, right) -> left.line - right.line);
 		for (entry in moduleEntries)
 			result.push({what: entry.what, span: entry.span});
 		return result;
 	}
-
 
 	function model(described:Array<String>, filter:Null<Map<String, Bool>>):ApiModel {
 		var types:Array<ApiDeclaration> = [],

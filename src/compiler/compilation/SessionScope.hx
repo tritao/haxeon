@@ -55,7 +55,6 @@ typedef ReachabilityCache = {
 	final initializationClasses:Array<String>;
 }
 
-
 /**
  * What a session keeps for its next build and nothing else reads: the memos a warm build reuses instead of working again, and
  * the products a restarted session takes from a query store. The build scope is the rest of `SessionState` and the build's own
@@ -182,7 +181,6 @@ class SessionScope {
 	 * (`FrontendTypingPhase.collectAllOpenedStructures`). A written value (`openedStructures`).
 	 */
 	public var openedStructuresCache(get, set):Null<FrontendTypingPhase.OpenedStructuresCache>;
-
 
 	/**
 	 * The last committed non-lazy build's assembled declarations, owners and derived methods (`SemanticAssembly`): reused on

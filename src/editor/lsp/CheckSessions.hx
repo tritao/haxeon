@@ -1,6 +1,8 @@
 package editor.lsp;
 
+#if !wasm
 import platform.HostFiles;
+#end
 import build.execution.CompilerClient;
 import build.execution.CompilerClient.CheckSessionLink;
 import compiler.core.CancellationToken;

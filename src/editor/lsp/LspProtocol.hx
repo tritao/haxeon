@@ -62,6 +62,7 @@ enum LocalRequirement {
 /** Minimal standard LSP adapter over the compiler-owned language service. */
 @:allow(editor.lsp)
 class LspProtocol {
+	final warmedEntries:Map<String, Bool> = [];
 	/**
 	 * The editor's own compiler, which answers what no check session serves: made by `makeService` when it first answers
 	 * (`localService`), and given its configuration and sources only then. While a session serves every request it is never made,
@@ -257,6 +258,7 @@ class LspProtocol {
 					token -> features.semanticTokenRange(this, request, token));
 				case "textDocument/semanticTokens/full/delta": cancellable(id,
 					token -> features.semanticTokenDelta(this, request, token));
+				case "textDocument/codeLens": cancellable(id, token -> features.codeLenses(this, request, token));
 				case "textDocument/codeAction": cancellable(id, token -> features.codeActions(this, request, token));
 				case "textDocument/inlayHint": cancellable(id, token -> features.inlayHints(this, request, token));
 				case "textDocument/prepareCallHierarchy": cancellable(id,
@@ -461,6 +463,7 @@ class LspProtocol {
 							{globPattern: "**/*.hxml", kind: 7},
 							{globPattern: "**/haxe.json", kind: 7},
 							{globPattern: "**/haxeon.toml", kind: 7},
+							{globPattern: "**/*.workspace.toml", kind: 7},
 							{globPattern: "**/*.workspace.{toml,json}", kind: 7},
 							{globPattern: "**/haxeon.lock", kind: 7},
 							{globPattern: "**/*.hxi", kind: 7},
@@ -490,10 +493,18 @@ class LspProtocol {
 					range: true,
 					full: {delta: true}
 				},
-				codeActionProvider: {codeActionKinds: ["quickfix"]},
+				codeActionProvider: {codeActionKinds: [
+					"quickfix",
+					"refactor",
+					"refactor.extract",
+					"refactor.inline",
+					"refactor.rewrite",
+					"source.organizeImports"
+				]},
 				inlayHintProvider: true,
 				callHierarchyProvider: true,
 				typeHierarchyProvider: true,
+				codeLensProvider: {resolveProvider: false},
 				foldingRangeProvider: true,
 				documentFormattingProvider: true,
 				documentRangeFormattingProvider: true,
@@ -1152,4 +1163,9 @@ class LspProtocol {
 
 	static function error(id:Dynamic, code:Int, message:String):String
 		return DynamicJson.stringify({jsonrpc: "2.0", id: id, error: {code: code, message: message}});
+
+	public function preemptWorkspaceDiagnostics():Void {
+		for (id in [for (key in warmedEntries.keys()) key])
+			warmedEntries.remove(id);
+	}
 }

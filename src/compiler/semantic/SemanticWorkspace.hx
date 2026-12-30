@@ -792,8 +792,6 @@ class SemanticWorkspace {
 	}
 
 	function orderedStates():Array<ModuleState> {
-		if (cachedOrderedStates != null)
-			return cachedOrderedStates;
 		var names = [for (name in modules.keys()) name];
 		names.sort(Reflect.compare);
 		var result:Array<ModuleState> = [];
@@ -802,7 +800,6 @@ class SemanticWorkspace {
 			if (state != null)
 				result.push(state);
 		}
-		cachedOrderedStates = result;
 		return result;
 	}
 

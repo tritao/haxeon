@@ -7,9 +7,6 @@ import compiler.abi.PatchPlanner.AbiChange;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
-import compiler.backend.hl.incremental.HlModuleAssembler;
-import compiler.backend.hl.persistence.HlAssemblerStateCodec;
-import compiler.backend.hl.persistence.HlRuntimeIdentity;
 import compiler.compilation.AnalysisTransaction;
 import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession;
@@ -21,9 +18,7 @@ import compiler.compilation.CompilerPublication.PublicationStatus;
 import compiler.compilation.CompilerPublication.ReconnectDecision;
 import compiler.compilation.CompilerPublication.ReconnectReason;
 import compiler.compilation.FrontendCompilation;
-import compiler.compilation.HashLinkBackendSession;
 import compiler.compilation.SessionState;
-import compiler.compilation.WasmBackendSession;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -1521,6 +1516,8 @@ class CompilerBase {
 	public function moduleIdBytes():Bytes
 		return moduleId;
 
-	public function publicationPersistence():{final tracking:Bool; final revision:Int; final abi:Null<BackendAbiBaseline>;}
-		return publication.persistence();
+	public function publicationPersistence():{final tracking:Bool;
+	final revision:Int;
+	final abi:Null<BackendAbiBaseline>;
+	} return publication.persistence();
 }

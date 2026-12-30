@@ -135,6 +135,8 @@ class LspDispatcher {
 			protocol.cancelPendingDiagnostics();
 		// The tokens of the text before an edit are of no use after it: those asked for and not answered yet are given up, so
 		// quick typing leaves no backlog of them.
+		if (foregroundRequest || (changesDocument && !unchangedOpen))
+			protocol.preemptWorkspaceDiagnostics();
 		if (method == "textDocument/didChange")
 			protocol.supersedeColoring(parsed);
 		// Registered now rather than when the worker runs it, so a `$/cancelRequest` while it is queued is not lost.

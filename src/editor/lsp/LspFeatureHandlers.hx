@@ -185,6 +185,16 @@ class LspFeatureHandlers {
 					var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
 						item.sortText,
 						item.insertText);
+					var itemImport = item.importPath, itemIdentity = item.identity, itemRev = item.revision;
+					if (itemImport != null && itemIdentity != null && itemRev != null) {
+						var resolved = local.resolveCompletion(protocol.compilerPath(document), itemIdentity,
+							itemRev, itemImport);
+						if (resolved != null && resolved.edits.length > 0)
+							DynamicAccess.setField(result, "additionalTextEdits", [for (edit in resolved.edits)
+								if (edit.span.start >= 0 && edit.span.end >= edit.span.start
+								&& edit.span.end <= document.snapshot.byteLength)
+								{range: document.spanRange(edit.span), newText: edit.replacement}]);
+					}
 					if (item.identity != null) DynamicAccess.setField(result, "data", {
 						uri: document.uri,
 						identity: item.identity,
@@ -376,17 +386,20 @@ class LspFeatureHandlers {
 			end = LspProtocol.positionOffset(document, LspProtocol.required(range, "end"));
 		token.check();
 		var actions = protocol.servedOrLocal(document, CodeActions, start, end, token, AnyAnalysis,
-			served -> [for (action in served.actions ?? [])
-			codeActionJson(protocol, action.title, action.preferred,
-			CheckSessions.diagnostics(document.snapshot, [action.diagnostic])[0], [for (edit in action.edits)
-			{
-				path: edit.range.path,
-				range: LspProtocol.servedRangeJson(edit.range),
-				newText: edit.text
-			}])],
-			local -> [for (action in local.codeActions(protocol.compilerPath(document), start.toInt(), end.toInt()))
-			codeActionJson(protocol, action.title, action.preferred, action.diagnostic,
-			[for (edit in action.edits) codeActionEdit(protocol, edit)])]);
+			served -> [for (action in served.actions ?? []) {
+				var diag = action.diagnostic;
+				codeActionJson(protocol, action.title, action.preferred,
+					diag == null ? null : CheckSessions.diagnostics(document.snapshot, [diag])[0],
+					[for (edit in action.edits)
+					{
+						path: edit.range.path,
+						range: LspProtocol.servedRangeJson(edit.range),
+						newText: edit.text
+					}]);
+			}],
+				local -> [for (action in local.codeActions(protocol.compilerPath(document), start.toInt(), end.toInt()))
+				codeActionJson(protocol, action.title, action.preferred, action.diagnostic,
+				[for (edit in action.edits) codeActionEdit(protocol, edit)], action.kind)]);
 		for (lintAction in protocol.lint.codeActions(document, start.toInt(), end.toInt(), token))
 			actions.push(lintAction);
 		return actions;
@@ -408,12 +421,12 @@ class LspFeatureHandlers {
 	}
 
 	/** A quick fix of `diagnostic` whose edits (`path` on disk, `range` as LSP's) are versioned for the documents open. */
-	function codeActionJson(protocol:LspProtocol, title:String, preferred:Bool, diagnostic:Diagnostic,
-			edits:Array<ActionEdit>):Dynamic
+	function codeActionJson(protocol:LspProtocol, title:String, preferred:Bool, diagnostic:Null<Diagnostic>,
+			edits:Array<ActionEdit>, ?kind:Null<String>):Dynamic
 		return {
 			title: title,
-			kind: "quickfix",
-			diagnostics: [LspDocumentSync.diagnosticJson(diagnostic)],
+			kind: kind ?? "quickfix",
+			diagnostics: diagnostic == null ? [] : [LspDocumentSync.diagnosticJson(diagnostic)],
 			isPreferred: preferred,
 			edit: workspaceEditJson(protocol.documents, edits)
 		};
@@ -893,4 +906,25 @@ class LspFeatureHandlers {
 			case "enumCase": 20;
 			default: 6;
 		};
+	function codeLenses(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
+		var document = protocol.document(request);
+		protocol.ensureAnalyzed(document, token);
+		var local = protocol.localService();
+		return [for (lens in local.codeLenses(protocol.compilerPath(document)))
+			if (lens.span.start >= 0 && lens.span.end >= lens.span.start
+			&& lens.span.end <= document.snapshot.byteLength) {
+				var args:Array<String> = lens.arguments.copy();
+				if (args.length > 0)
+					args[0] = document.path;
+				{
+					range: LspProtocol.sourceRange(document.snapshot, lens.span.start, lens.span.end),
+					command: {
+						title: lens.title,
+						command: lens.command,
+						arguments: args
+					}
+				};
+			}];
+	}
+
 }

@@ -23,7 +23,8 @@ const {
   mayContainTests,
   submodulePaths,
   isExcludedFromScan,
-  forEachLimited
+  forEachLimited,
+  findMatchingTestCandidate
 } = loadTestExplorer();
 
 let passed = 0;
@@ -229,6 +230,76 @@ test("findNearestProjectDir finds nearest haxeon.toml or haxeon.json", () => {
   assert.equal(
     findNearestProjectDir("/other/src/Orphan.hx", "/other", exists),
     undefined
+  );
+
+  // Windows nested workspace project with case-insensitive stopAtDir
+  const winFiles = new Set([
+    "C:\\ws\\apps\\demo\\haxeon.toml",
+    "C:\\ws\\libs\\core\\haxeon.json"
+  ]);
+  const winExists = p => winFiles.has(p);
+  assert.equal(
+    findNearestProjectDir("C:\\ws\\apps\\demo\\src\\Main.hx", "c:\\ws", winExists),
+    "C:\\ws\\apps\\demo"
+  );
+  assert.equal(
+    findNearestProjectDir("C:\\ws\\libs\\core\\src\\Core.hx", "C:\\ws", winExists),
+    "C:\\ws\\libs\\core"
+  );
+  assert.equal(
+    findNearestProjectDir("C:\\ws\\orphan\\Main.hx", "c:\\ws", winExists),
+    undefined
+  );
+});
+
+test("findMatchingTestCandidate matches CodeLens file and qualifiedName arguments", () => {
+  const candidates = [
+    {
+      filePath: "/workspace/tests/src/parsing/Lines.hx",
+      test: {qualifiedName: "parsing.Lines.readsANumber", moduleName: "Lines", name: "readsANumber"},
+      value: "lines-reads"
+    },
+    {
+      filePath: "C:\\work\\tests\\src\\math\\MathTests.hx",
+      test: {qualifiedName: "math.MathTests.adds", moduleName: "MathTests", name: "adds"},
+      value: "math-adds"
+    },
+    {
+      filePath: "/workspace/pkg/tests/src/Other.hx",
+      test: {qualifiedName: "Other.adds", moduleName: "Other", name: "adds"},
+      value: "other-adds"
+    }
+  ];
+
+  // Exact path + qualified name
+  assert.equal(
+    findMatchingTestCandidate(candidates, "/workspace/tests/src/parsing/Lines.hx", "parsing.Lines.readsANumber"),
+    "lines-reads"
+  );
+  // Compiler-relative path (state.source.path) + qualified name
+  assert.equal(
+    findMatchingTestCandidate(candidates, "parsing/Lines.hx", "parsing.Lines.readsANumber"),
+    "lines-reads"
+  );
+  // Windows separator normalization + case-insensitive drive letter
+  assert.equal(
+    findMatchingTestCandidate(candidates, "c:/work/tests/src/math/MathTests.hx", "math.MathTests.adds"),
+    "math-adds"
+  );
+  // Qualified name fallback when path does not match
+  assert.equal(
+    findMatchingTestCandidate(candidates, undefined, "math.MathTests.adds"),
+    "math-adds"
+  );
+  // Ambiguous short name without file path returns undefined
+  assert.equal(
+    findMatchingTestCandidate(candidates, undefined, "adds"),
+    undefined
+  );
+  // Ambiguous short name scoped by compiler-relative path resolves cleanly
+  assert.equal(
+    findMatchingTestCandidate(candidates, "math/MathTests.hx", "adds"),
+    "math-adds"
   );
 });
 

@@ -52,6 +52,7 @@ private typedef MultiConfigAnalysis = {
 /** Document synchronization, watched files, workspace folder changes, and push/pull diagnostics for `LspProtocol`. */
 @:allow(editor.lsp)
 class LspDocumentSync {
+	final dirtyDiagnosticTargets:Map<String, Bool> = [];
 	static final EMPTY_DIAGNOSTICS:Array<Diagnostic> = [];
 
 	final publishedDiagnostics:Map<String, String> = [];

@@ -4,8 +4,8 @@ import platform.HostFiles;
 import build.LiveEntryPoints;
 import build.generator.GeneratorBuild;
 import compiler.CompileOptions;
-import compiler.Compiler;
-import compiler.Compiler.AnalysisResult;
+import compiler.CompilerBase;
+import compiler.CompilerBase.AnalysisResult;
 import compiler.SourcePackages;
 import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
@@ -274,7 +274,7 @@ class LintMember {
 			texts.set(source.path, source.source);
 
 	/** A compiler of the member alone, holding its sources: the one `warm` keeps for it, if any. */
-	public function compiler(stdlib:String, ?warm:LintCompilers):Compiler {
+	public function compiler(stdlib:String, ?warm:LintCompilers):CompilerBase {
 		if (warm == null)
 			return makeCompiler(stdlib);
 		var made = warm.take("member\n" + key(stdlib), readFile, () -> makeCompiler(stdlib));
@@ -283,12 +283,13 @@ class LintMember {
 		return made;
 	}
 
-	function addSources(compiler:Compiler):Void
+	function addSources(compiler:CompilerBase):Void
 		for (source in sources)
 			compiler.update(source.relPath, source.source, source.module, source.path, source.dependency);
 
-	function makeCompiler(stdlib:String):Compiler {
-		var made = new Compiler(stdlib, null, configuration(interfaces, projections));
+	function makeCompiler(stdlib:String):CompilerBase {
+		var made = new CompilerBase(stdlib, compiler.compilation.AllBackendsRegistry.instance, null,
+			configuration(interfaces, projections));
 		made.configure(name, name, defines);
 		made.options = options;
 		for (root in roots)
@@ -320,7 +321,7 @@ class LintMember {
 	}
 
 	/** Types the member's modules with `compiler`: its own (`compiler`), or one that has the sources of others too. */
-	public static function analyze(compiler:Compiler, modules:Array<String>):AnalysisResult
+	public static function analyze(compiler:CompilerBase, modules:Array<String>):AnalysisResult
 		return compiler.analyze(modules[0], null, {
 			requireEntry: false,
 			roots: modules,
@@ -473,7 +474,7 @@ class ModuleMentions {
 	/** By module: the capitalized names in its text. */
 	final mentioned:Map<String, Array<String>> = [];
 
-	public function new(compiler:Compiler) {
+	public function new(compiler:CompilerBase) {
 		for (name => state in compiler.modules) {
 			if (state.source.isStandardLibrarySource)
 				continue;
@@ -713,7 +714,7 @@ private class LintGroup {
 	public final reporting:Array<LintMember> = [];
 
 	/** The compiler the group last typed with. */
-	var typing:Null<Compiler> = null;
+	var typing:Null<CompilerBase> = null;
 
 	/** Takes the compiler back from `warm`: what stopped its analysis was no error in a source, so its state may be half made. */
 	public function abandon(warm:LintCompilers):Void {
@@ -729,10 +730,10 @@ private class LintGroup {
 	 * The compiler that holds the sources of every member, with the options they share: the one `warm` keeps for these members, if
 	 * any.
 	 */
-	function sharedCompiler(stdlib:String, ?warm:LintCompilers):{compiler:Compiler, options:SharedOptions} {
+	function sharedCompiler(stdlib:String, ?warm:LintCompilers):{compiler:CompilerBase, options:SharedOptions} {
 		var generatedRoots = [for (root in standIns) root],
 			options = SharedOptions.merge([for (member in members) member.options], generatedRoots);
-		function make():Compiler
+		function make():CompilerBase
 			return makeCompiler(stdlib, options, generatedRoots);
 		var compiler = warm == null ? make() : warm.take("group\n"
 			+ [for (member in members) member.key(stdlib)].join("\n"), members[0].readFile, make);
@@ -741,7 +742,7 @@ private class LintGroup {
 		return {compiler: compiler, options: options};
 	}
 
-	function makeCompiler(stdlib:String, options:SharedOptions, generatedRoots:Array<String>):Compiler {
+	function makeCompiler(stdlib:String, options:SharedOptions, generatedRoots:Array<String>):CompilerBase {
 		var texts:Map<String, String> = [], profiles:Map<String, String> = [];
 		for (shared in interfaces) {
 			var projection = shared.projectionPath;
@@ -752,14 +753,15 @@ private class LintGroup {
 					profiles.set(projection, member.projections.get(projection) ?? "");
 			}
 		}
-		var compiler = new Compiler(stdlib, null, LintMember.configuration(texts, profiles));
+		var compiler = new CompilerBase(stdlib, compiler.compilation.AllBackendsRegistry.instance, null,
+			LintMember.configuration(texts, profiles));
 		compiler.configure("workspace", "workspace", members[0].defines);
 		compiler.options = options.options;
 		addRoots(compiler, generatedRoots);
 		return compiler;
 	}
 
-	function addSources(compiler:Compiler):Void {
+	function addSources(compiler:CompilerBase):Void {
 		// Keep `packageCode = false` whenever any member in the group owns the module as a root source.
 		var moduleDependency:Map<String, Bool> = [],
 			sourceByModule:Map<String, LintSource> = [],
@@ -785,7 +787,7 @@ private class LintGroup {
 	 * The members whose own analysis would find nothing and fail on nothing. Every member's modules are typed at once: a member
 	 * is clean when its part of that program is the program it has alone (`isOwn`), and no finding `findings` gives is in it.
 	 */
-	public function clean(stdlib:String, findings:(Compiler, AnalysisResult) -> Array<String>,
+	public function clean(stdlib:String, findings:(CompilerBase, AnalysisResult) -> Array<String>,
 			?warm:LintCompilers):Array<LintMember> {
 		var built = sharedCompiler(stdlib, warm),
 			compiler = built.compiler,
@@ -950,7 +952,7 @@ private class LintGroup {
 	/**
 	 * The modules in `program` that would be non-`packageCode`, non-stdlib modules in `members[index]`'s own compiler.
 	 */
-	function ownModulesOf(index:Int, compiler:Compiler, program:Array<String>):Array<String> {
+	function ownModulesOf(index:Int, compiler:CompilerBase, program:Array<String>):Array<String> {
 		var member = members[index],
 			ownSources:Map<String, Bool> = [for (s in member.sources) if (!s.dependency) s.module => true],
 			projected:Map<String, Bool> = [],
@@ -986,7 +988,7 @@ private class LintGroup {
 	}
 
 	/** Adds every member's roots: as a dependency's only where each member that has the root has it as one, which types least of it. */
-	function addRoots(compiler:Compiler, generatedRoots:Array<String>):Void {
+	function addRoots(compiler:CompilerBase, generatedRoots:Array<String>):Void {
 		var dependency:Map<String, Bool> = [], order:Array<LintRoot> = [];
 		function key(root:LintRoot):String
 			return (root.packageName ?? "") + "=" + root.path;
@@ -1049,7 +1051,7 @@ private class LintGroup {
 	}
 
 	/** Takes the sources only members of `typed` outside `sound` lint out of `compiler`: one may be a file others read by another name. */
-	function leaveOut(compiler:Compiler, typed:Array<Int>, sound:Array<Int>,
+	function leaveOut(compiler:CompilerBase, typed:Array<Int>, sound:Array<Int>,
 			?specs:Array<Null<UnreachableMemberSpec>>):Void {
 		var kept:Map<String, Bool> = [];
 		for (index in sound) {
@@ -1077,7 +1079,7 @@ private class LintGroup {
 			}
 	}
 
-	static function anyFound(compiler:Compiler, program:Array<String>, found:Map<String, Bool>):Bool {
+	static function anyFound(compiler:CompilerBase, program:Array<String>, found:Map<String, Bool>):Bool {
 		for (name in program) {
 			var state = compiler.modules.get(name);
 			if (state != null && found.exists(SourcePackages.absolute(state.source.physicalPath)))
@@ -1091,7 +1093,7 @@ private class LintGroup {
 	 * one of its linted sources, one its FFI interfaces are projected into, or the only file its roots hold under the name, with the
 	 * settings its own options give it.
 	 */
-	function isOwn(index:Int, compiler:Compiler, options:SharedOptions, program:Array<String>,
+	function isOwn(index:Int, compiler:CompilerBase, options:SharedOptions, program:Array<String>,
 			holders:Map<String, Array<compiler.modules.ModuleSourceLoader.HeldModule>>):Bool {
 		var member = members[index],
 			linted:Map<String, String> = [for (source in member.sources) source.module => source.path],
@@ -1183,7 +1185,7 @@ class SharedLint {
 	 * them are left to `warm`, if given, for the next lint.
 	 */
 	public static function clean(members:Array<LintMember>, stdlib:String,
-			findings:(Compiler, AnalysisResult) -> Array<String>, ?warm:LintCompilers):Array<LintMember> {
+			findings:(CompilerBase, AnalysisResult) -> Array<String>, ?warm:LintCompilers):Array<LintMember> {
 		var proven:Array<LintMember> = [],
 			pending = [for (member in members) if (member.modules.length > 0) member],
 			tried = 0,

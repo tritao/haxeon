@@ -1,6 +1,6 @@
 package lint;
 
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.core.CancellationToken;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
@@ -46,7 +46,7 @@ class ModuleLint {
 	];
 
 	/** What `rules` find in `module` of `compiler`, by rule and then position. `token` gives up between two rules. */
-	public static function find(compiler:Compiler, module:ModuleState, rules:Array<String>,
+	public static function find(compiler:CompilerBase, module:ModuleState, rules:Array<String>,
 			?token:CancellationToken):Array<ModuleFinding> {
 		var found:Array<ModuleFinding> = [], facts:Null<Array<LintFact>> = null;
 		for (rule in rules) {

@@ -2055,7 +2055,6 @@ final class TypedBodyBuilder {
 		borrowedSource = null;
 	}
 
-
 	public function exprSemanticReferenceAt(id:TypedExprId):Null<String> {
 		var extraId = exprExtraAt(id);
 		if (extraId < 0 || extras == null)

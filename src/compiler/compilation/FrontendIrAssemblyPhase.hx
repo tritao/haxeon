@@ -1358,7 +1358,10 @@ class FrontendIrAssemblyPhase {
 				var texts:Map<String, String> =
 					[for (state in context.state.modules) state.source.path => state.source.text],
 					sources = context.sourceAnchors(),
-					abi = session == null ? null : { var c = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(session); c == null ? null : c.hlFunctions.abi; },
+					abi = session == null
+						? null : {var c = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(session);
+				c == null ? null : c.hlFunctions.abi;
+				},
 					found:Map<String, compiler.abi.PositionalName.PositionalPlace> = [];
 				for (fn in cached)
 					if (PositionalName.is(fn.name)) {

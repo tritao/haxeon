@@ -191,7 +191,7 @@ class LspWorkspaceManifestMain {
 		function close(relative:String):Void
 			notify("textDocument/didClose", {textDocument: {uri: FileUri.fromPath(base + "/" + relative)}});
 		/** The compiler that says what `run` of project `name` is. */
-		function hover(name:String):compiler.Compiler {
+		function hover(name:String):compiler.CompilerBase {
 			var found = ask("textDocument/hover", app(name),
 				{position: {line: 0, character: utf16Of(source(name), "run") + 1}});
 			if (found == null || !ValueText.of(found.contents.value).contains("Int"))
@@ -199,13 +199,13 @@ class LspWorkspaceManifestMain {
 			return service.compiler;
 		}
 		/** Whether project `name` has an error, in the compiler `kept`. */
-		function wrong(name:String, kept:compiler.Compiler):Bool {
+		function wrong(name:String, kept:compiler.CompilerBase):Bool {
 			var items:Array<Dynamic> = ask("textDocument/diagnostic", app(name), {}).items;
 			if (service.compiler != kept)
 				throw 'project $name was typed again from nothing after an edit of a library';
 			return items.exists(item -> item.severity == 1);
 		}
-		function expectWrong(expected:Bool, a:compiler.Compiler, b:compiler.Compiler, moment:String):Void {
+		function expectWrong(expected:Bool, a:compiler.CompilerBase, b:compiler.CompilerBase, moment:String):Void {
 			// The pass the dispatcher runs after a change: of the dependents too, in each compiler kept.
 			while (protocol.hasPendingDiagnostics())
 				_ = protocol.analyzePendingDiagnostics();

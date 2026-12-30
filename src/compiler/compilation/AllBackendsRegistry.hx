@@ -19,8 +19,8 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.query.QueryDatabase;
-import compiler.query.StoredBackendUnits;
 import compiler.query.QueryKind.QueryCategory;
+import compiler.query.StoredBackendUnits;
 import compiler.query.WrittenQueryKind;
 import std.bytes.Bytes;
 
@@ -183,7 +183,8 @@ class AllBackendsRegistry implements BackendRegistry {
 
 	public function exportIdentityState(compiler:compiler.CompilerBase):Bytes {
 		var persistence = compiler.publicationPersistence(),
-			hashLink:Null<HashLinkBackendSession> = compiler.backend is HashLinkBackendSession ? cast compiler.backend : null;
+			hashLink:Null<HashLinkBackendSession> = compiler.backend is HashLinkBackendSession
+				? cast compiler.backend : null;
 		// Live patching, and with it the identity a later session resumes, is HashLink's; another backend persists no layout.
 		var assembler = hashLink == null ? null : hashLink.assembler,
 			assemblerState = persistence.tracking && persistence.revision > 0

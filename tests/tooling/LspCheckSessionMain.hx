@@ -447,7 +447,8 @@ class LspCheckSessionMain {
 		var actions = query(statePath, check, CodeActions, mainFile, 0, [overlay(mainFile, unclosed)],
 			unclosed.join("\n").byteLength()).actions,
 			fixed = actions == null ? [] : [for (action in actions) if (action.title == "Close string literal") action];
-		expect(fixed.length == 1 && fixed[0].diagnostic.code == "E0001" && fixed[0].edits.length == 1
+		expect(fixed.length == 1 && fixed[0].diagnostic != null && fixed[0].diagnostic.code == "E0001"
+			&& fixed[0].edits.length == 1
 			&& fixed[0].edits[0].range.path == mainFile && fixed[0].edits[0].text == '"'
 			&& fixed[0].diagnostic.start == offsetAfter(unclosed, "trace("),
 			'the unclosed string of a buffer is fixed by a code action, got ${DynamicJson.stringify(actions)}');
@@ -1492,7 +1493,7 @@ class LspCheckSessionMain {
 	}
 
 	/** The editor's own compiler of `protocol`, which answered. */
-	static function localCompiler(protocol:LspProtocol):compiler.Compiler {
+	static function localCompiler(protocol:LspProtocol):compiler.CompilerBase {
 		var service = protocol.made;
 		if (service == null)
 			throw "the editor's own compiler was never made";

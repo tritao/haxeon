@@ -2,12 +2,17 @@ import {stat} from "node:fs/promises";
 import {join} from "node:path";
 import * as vscode from "vscode";
 import {resolveCli} from "./cli";
+import {findNearestProjectDir} from "./testExplorer";
 
 const type = "haxeon";
 const launch = {type, name: "Launch Haxeon", request: "launch"};
 
+async function isFile(filePath: string): Promise<boolean> {
+  return stat(filePath).then(file => file.isFile(), () => false);
+}
+
 async function hasProject(directory: string): Promise<boolean> {
-  return stat(join(directory, "haxeon.toml")).then(file => file.isFile(), () => false);
+  return (await isFile(join(directory, "haxeon.toml"))) || (await isFile(join(directory, "haxeon.json")));
 }
 
 export function registerDebugger(context: vscode.ExtensionContext): void {
@@ -20,15 +25,21 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
       async resolveDebugConfiguration(folder, configuration) {
         if (configuration.type) return configuration;
         const document = vscode.window.activeTextEditor?.document;
-        const project = folder ?? (document && vscode.workspace.getWorkspaceFolder(document.uri)) ??
+        const workspaceFolder = folder ?? (document && vscode.workspace.getWorkspaceFolder(document.uri)) ??
           vscode.workspace.workspaceFolders?.[0];
-        if (project && await hasProject(project.uri.fsPath)) return {...configuration, ...launch, cwd: project.uri.fsPath};
+        if (document?.uri.scheme === "file") {
+          const nearest = findNearestProjectDir(document.uri.fsPath, workspaceFolder?.uri.fsPath);
+          if (nearest) return {...configuration, ...launch, cwd: nearest};
+        }
+        if (workspaceFolder && await hasProject(workspaceFolder.uri.fsPath)) {
+          return {...configuration, ...launch, cwd: workspaceFolder.uri.fsPath};
+        }
         return undefined;
       },
       async resolveDebugConfigurationWithSubstitutedVariables(folder, configuration) {
         configuration.cwd ??= folder?.uri.fsPath;
         if (!configuration.cwd || (configuration.request === "launch" && !await hasProject(configuration.cwd))) {
-          void vscode.window.showErrorMessage("Open a project folder containing haxeon.toml or set the debug configuration's cwd.");
+          void vscode.window.showErrorMessage("Open a project folder containing haxeon.toml or haxeon.json, or set the debug configuration's cwd.");
           return undefined;
         }
         if (process.arch !== "x64" || !["linux", "darwin", "win32"].includes(process.platform)) {

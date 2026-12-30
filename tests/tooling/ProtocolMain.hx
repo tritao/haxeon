@@ -27,7 +27,8 @@ class CheckpointCancellationToken extends CancellationToken {
 
 class ProtocolMain {
 	static function main():Void {
-		var protocol = new LanguageServiceProtocol(new compiler.service.LanguageService("stdlib"));
+		var protocol = new LanguageServiceProtocol(new compiler.service.LanguageService("stdlib", null, false, null,
+			null, null, compiler.compilation.AllBackendsRegistry.instance));
 		assertOk(protocol.handle('{"id":1,"method":"update","path":"Main.hx","source":"class Editor { public var active:Int = 0; public function new() { } } function main():Int { std.time.Clock.unixTime(); var editor = new Editor(); editor.active; return 42; }"}'));
 		var compiled:Dynamic = DynamicJson.parse(protocol.handle('{"id":2,"method":"compile","entry":"Main"}'));
 		if (!compiled.ok
@@ -181,7 +182,9 @@ class ProtocolMain {
 	}
 
 	static function testConcurrentCancellation():Void {
-		var protocol = new LanguageServiceProtocol(new compiler.service.LanguageService("stdlib")), source = "";
+		var protocol = new LanguageServiceProtocol(new compiler.service.LanguageService("stdlib", null, false, null,
+			null, null, compiler.compilation.AllBackendsRegistry.instance)),
+			source = "";
 		for (index in 0...4000)
 			source += 'function value$index():Int { return $index; } ';
 		source += "function main():Int { return value3999(); }";

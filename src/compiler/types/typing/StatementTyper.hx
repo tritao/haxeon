@@ -892,7 +892,8 @@ class StatementTyper {
 		var objectName = qualifier,
 			fieldName = compiler.core.QualifiedName.last(name),
 			objRecvSpan = objectSpan != null && !objectName.contains(".") ? objectSpan : span,
-			declaredObjectId = bodyTyper.typeVariableExpressionId(objectName, objRecvSpan, null, scope, null, null, false, true);
+			declaredObjectId = bodyTyper.typeVariableExpressionId(objectName, objRecvSpan, null, scope, null, null,
+				false, true);
 		return typeFieldAssignmentOnReceiverId(declaredObjectId, fieldName, valueExpr, span, scope, assigned,
 			BodyTyper.referencePrefixSpan(name, span), name, nameSpan);
 	}

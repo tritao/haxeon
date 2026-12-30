@@ -1866,7 +1866,7 @@ class Parser {
 		if (position <= statementStart && !check(TokenKind.Eof))
 			advance();
 		while (!check(TokenKind.Eof)) {
-			if (braceDepth == 0 && check(TokenKind.RightBrace))
+			if (braceDepth == 0 && (check(TokenKind.RightBrace) || isStatementKeyword(kindOf(current()))))
 				return;
 			var consumed = kindOf(advance());
 			switch consumed {
@@ -2914,8 +2914,12 @@ class Parser {
 				consume(TokenKind.Colon);
 				var cMark = stmtStack.length;
 				while (!check(TokenKind.RightBrace) && !check(TokenKind.Case) && !check(TokenKind.Default)
-					&& !check(TokenKind.Eof))
+					&& !check(TokenKind.Eof)) {
+					var statementStart = position;
 					parseStatements();
+					if (recovering && position == statementStart)
+						fail(current(), 'Unexpected ${describeToken(current())}');
+				}
 				var cCount = stmtStack.length - cMark;
 				var cStart = b.pushPoolStmts(stmtStack, cMark);
 				var caseEnd = cCount == 0 ? b.exprSpanAt(b.poolAt(valStart + valCount - 1))
@@ -2926,8 +2930,12 @@ class Parser {
 			var defMark = stmtStack.length, hasDefault = match(TokenKind.Default);
 			if (hasDefault) {
 				consume(TokenKind.Colon);
-				while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof))
+				while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
+					var statementStart = position;
 					parseStatements();
+					if (recovering && position == statementStart)
+						fail(current(), 'Unexpected ${describeToken(current())}');
+				}
 			}
 			var defCount = stmtStack.length - defMark;
 			var defStart = b.pushPoolStmts(stmtStack, defMark);
@@ -4607,6 +4615,53 @@ class Parser {
 		return parsePostfix(b.emitNativeLayoutQuery(kind, type, field, spanOf(name).merge(end)));
 	}
 
+	static function isStatementKeyword(kind:TokenKind):Bool
+		return switch kind {
+			case TokenKind.Final, TokenKind.Var, TokenKind.Return, TokenKind.Defer, TokenKind.Throw,
+				TokenKind.Try, TokenKind.If, TokenKind.Else, TokenKind.While, TokenKind.Do, TokenKind.For,
+				TokenKind.Break, TokenKind.Continue, TokenKind.Switch, TokenKind.Case, TokenKind.Default,
+				TokenKind.Function, TokenKind.Class, TokenKind.Struct, TokenKind.Interface, TokenKind.Enum,
+				TokenKind.Typedef, TokenKind.Public, TokenKind.Private, TokenKind.Static, TokenKind.Inline,
+				TokenKind.Import, TokenKind.Package: true;
+			default: false;
+		}
+
+	static function describeTokenKind(kind:TokenKind):String
+		return switch kind {
+			case TokenKind.Identifier: "identifier";
+			case TokenKind.Integer: "integer";
+			case TokenKind.Float: "number";
+			case TokenKind.StringLiteral: "string";
+			case TokenKind.RegexLiteral: "regular expression";
+			case TokenKind.Eof: "end of file";
+			case TokenKind.Semicolon: '";"';
+			case TokenKind.Comma: '","';
+			case TokenKind.Colon: '":"';
+			case TokenKind.Dot: '"."';
+			case TokenKind.QuestionDot: '"?."';
+			case TokenKind.LeftParen: '"("';
+			case TokenKind.RightParen: '")"';
+			case TokenKind.LeftBrace: '"{"';
+			case TokenKind.RightBrace: '"}"';
+			case TokenKind.LeftBracket: '"["';
+			case TokenKind.RightBracket: '"]"';
+			case TokenKind.Assign: '"="';
+			case TokenKind.Arrow: '"->"';
+			case TokenKind.Less: '"<"';
+			case TokenKind.Greater: '">"';
+			default:
+				var text = tokenText(kind);
+				text.byteLength() > 0 ? '"' + text + '"' : '$kind';
+		}
+
+	function describeToken(token:TokenId):String {
+		var kind = kindOf(token);
+		if (kind == TokenKind.Eof)
+			return "end of file";
+		var raw = textOf(token);
+		return !raw.isEmpty() ? '"' + raw + '"' : describeTokenKind(kind);
+	}
+
 	static function isExpressionTerminator(kind:TokenKind):Bool
 		return switch kind {
 			case TokenKind.Semicolon, TokenKind.Comma, TokenKind.RightParen, TokenKind.RightBracket,
@@ -4803,7 +4858,10 @@ class Parser {
 		var start = spanOf(previous()), mark = stmtStack.length;
 		while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
 			if (atStatementOnlyStart()) {
+				var statementStart = position;
 				parseStatements();
+				if (recovering && position == statementStart)
+					fail(current(), 'Unexpected ${describeToken(current())}');
 				continue;
 			}
 			if (check(TokenKind.LeftBrace)
@@ -4846,6 +4904,8 @@ class Parser {
 			stmtStack.truncate(savedStmtLen);
 			exprStack.truncate(savedExprLen);
 			parseStatements();
+			if (recovering && position == saved)
+				fail(current(), 'Unexpected ${describeToken(current())}');
 		}
 		var sCount = stmtStack.length - mark;
 		var sStart = b.pushPoolStmts(stmtStack, mark);
@@ -5197,7 +5257,10 @@ class Parser {
 					statementTerminatesCol(b, last) ? b.emitUnreachable(end) : b.emitEmptyExpr(end), start.merge(end));
 			}
 			if (atStatementOnlyStart()) {
+				var statementStart = position;
 				parseStatements();
+				if (recovering && position == statementStart)
+					fail(current(), 'Unexpected ${describeToken(current())}');
 				continue;
 			}
 			if (check(TokenKind.LeftBrace)
@@ -5255,6 +5318,8 @@ class Parser {
 			stmtStack.truncate(savedStmtLen);
 			exprStack.truncate(savedExprLen);
 			parseStatements();
+			if (recovering && position == saved)
+				fail(current(), 'Unexpected ${describeToken(current())}');
 		}
 	}
 
@@ -5962,8 +6027,12 @@ class Parser {
 			lastSliceStart = b.pushPoolStmts(stmtStack, mark);
 			return count;
 		}
-		while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof))
+		while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
+			var statementStart = position;
 			parseStatements();
+			if (recovering && position == statementStart)
+				fail(current(), 'Unexpected ${describeToken(current())}');
+		}
 		consume(TokenKind.RightBrace);
 		var count = stmtStack.length - mark;
 		lastSliceStart = b.pushPoolStmts(stmtStack, mark);
@@ -6000,7 +6069,7 @@ class Parser {
 	 * value before the dot is what the expression is.
 	 */
 	function missingMemberName():Bool {
-		if (!recovering || !isExpressionTerminator(kindOf(current())))
+		if (!recovering || (!isExpressionTerminator(kindOf(current())) && !isStatementKeyword(kindOf(current()))))
 			return false;
 		var span = new SourceSpan(spanOf(current()).file, startOf(current()), startOf(current()));
 		recordRecoveryDiagnostic(new compiler.core.Diagnostic(DiagnosticCode.SYNTAX_ERROR, "Expected member name",

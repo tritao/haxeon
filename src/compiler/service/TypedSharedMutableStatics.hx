@@ -1,6 +1,6 @@
 package compiler.service;
 
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.Compiler.AnalysisResult;
 import compiler.compilation.ModuleFunctionEdges;
 import compiler.core.QualifiedName;
@@ -186,15 +186,15 @@ class TypedSharedMutableStatics {
 	 * Finds every typed static declaration in `compiler`'s latest analysis that holds mutable state without a
 	 * `@:processWide("reason")` or `@:threadScoped("reason")` annotation.
 	 */
-	public static function find(compiler:Compiler, result:AnalysisResult):Array<TypedSharedMutableStatic>
+	public static function find(compiler:CompilerBase, result:AnalysisResult):Array<TypedSharedMutableStatic>
 		return among(compiler, null);
 
 	/** `find` in one module, for positions that may be in its text before the edit the last analysis typed. */
-	public static function inModule(compiler:Compiler, module:ModuleState):Array<TypedSharedMutableStatic>
+	public static function inModule(compiler:CompilerBase, module:ModuleState):Array<TypedSharedMutableStatic>
 		return among(compiler, module.source.physicalPath);
 
 	/** The statics declared in the file at `path`, or in every file. */
-	static function among(compiler:Compiler, path:Null<String>):Array<TypedSharedMutableStatic> {
+	static function among(compiler:CompilerBase, path:Null<String>):Array<TypedSharedMutableStatic> {
 		var typedDeclarations = compiler.state.typedDeclarations,
 			lastProgram = compiler.state.lastTypedProgram;
 		var classes = typedDeclarations != null

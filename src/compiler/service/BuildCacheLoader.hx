@@ -99,7 +99,7 @@ class BuildCacheLoader {
 		if (stdlib != null && stdlib != "") {
 			try {
 				var sdkRoot = Paths.directory(DiskFiles.absolutePath(stdlib));
-				candidates.push(Paths.join([sdkRoot, "unit-cache"]));
+				candidates.push(sdkRoot.isEmpty() ? "/unit-cache" : Paths.join([sdkRoot, "unit-cache"]));
 			} catch (_:Exception) {}
 		}
 		var result:Array<String> = [];

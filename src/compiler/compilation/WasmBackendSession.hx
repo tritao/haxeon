@@ -4,10 +4,6 @@ import compiler.abi.RuntimeAbi;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
-import compiler.compilation.BackendRegistry.BackendAbiBaseline;
-import compiler.compilation.BackendRegistry.BackendBuildState;
-import compiler.query.QueryDatabase;
-import compiler.query.StoredBackendUnits;
 import compiler.backend.wasm.incremental.WasmBuildManifest;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchArtifact;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchState;
@@ -18,6 +14,7 @@ import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
+import compiler.query.StoredBackendUnits;
 import std.bytes.Bytes;
 import std.time.Clock;
 
@@ -130,7 +127,8 @@ class WasmBackendSession implements BackendSession {
 		var allocationAfterAbi = AllocationMeter.sample();
 		var opts = options(context);
 		var session = context.session;
-		var wasmCaches:Null<WasmCacheProvider> = session != null && session.backendCaches is WasmCacheProvider ? cast session.backendCaches : null;
+		var wasmCaches:Null<WasmCacheProvider> = session != null && session.backendCaches is WasmCacheProvider
+			? cast session.backendCaches : null;
 		var manifestStore = wasmCaches == null ? null : wasmCaches.storedWasmManifest;
 		var manifestDigest = manifestStore != null ? WasmBuildManifest.computeDigest(ir, opts,
 			opts.sources != null ? context.sourcesKey() : "", auditsNoGc(context)) : null;
@@ -173,7 +171,10 @@ class WasmBackendSession implements BackendSession {
 			};
 		}
 		var compiled = emitter(ir, opts,
-			{ var wc:Null<WasmCacheProvider> = context.session != null && context.session.backendCaches is WasmCacheProvider ? cast context.session.backendCaches : null; wc == null ? null : wc.storedWasmUnits; },
+			{var wc: Null<WasmCacheProvider> = context.session != null
+			&& context.session.backendCaches is WasmCacheProvider ? cast context.session.backendCaches : null;
+		wc == null ? null : wc.storedWasmUnits;
+		},
 			auditsNoGc(context) ? context.sourceAnchors() : null),
 			bytes = compiled.artifact.bytes;
 		if (manifestHit != null && context.options.checkReuse) {
@@ -292,6 +293,8 @@ class WasmBackendSession implements BackendSession {
 	public function liveRevision():Int return 0;
 	public function continueAfterRetraction(latest:Int):BackendSession return this;
 	public function compacting():BackendSession throw new compiler.core.InternalError("Compacting a module is a HashLink operation");
-	public function liveInitializers(generator:compiler.ir.gen.IrGenerator, typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.IrFunction> return [];
-	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>, ir:compiler.ir.Ir.IrProgram):Void {}
+	public function liveInitializers(generator:compiler.ir.gen.IrGenerator,
+			typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.IrFunction> return [];
+	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>,
+			ir:compiler.ir.Ir.IrProgram):Void {}
 }

@@ -7,8 +7,8 @@ import compiler.backend.c.CModule;
 import compiler.backend.c.HlcDirectory;
 import compiler.backend.c.HlcFile;
 import compiler.backend.hl.incremental.HlPlainBuild;
-import compiler.compilation.BackendArtifact;
 import compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches;
+import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.compilation.BackendSession.BackendTimings;
 import compiler.core.AllocationMeter;
@@ -49,7 +49,9 @@ class CBackendSession implements BackendSession {
 		var allocationAtStart = AllocationMeter.sample();
 		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
-		var session = context.session, hlCaches = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(session), manifestStore = hlCaches == null ? null : hlCaches.storedHlcManifest;
+		var session = context.session,
+			hlCaches = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(session),
+			manifestStore = hlCaches == null ? null : hlCaches.storedHlcManifest;
 		var manifestDigest = manifestStore != null ? CBuildManifest.computeDigest(ir,
 			context.options.inlineAllocation, context.sourcesKey(), context.state.lifetimeGroups) : null;
 		var previousManifest = manifestStore != null ? manifestStore.current() : null;
@@ -212,7 +214,9 @@ class CBackendSession implements BackendSession {
 	public function liveRevision():Int return 0;
 	public function continueAfterRetraction(latest:Int):BackendSession return this;
 	public function compacting():BackendSession throw new compiler.core.InternalError("Compacting a module is a HashLink operation");
-	public function liveInitializers(generator:compiler.ir.gen.IrGenerator, typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.IrFunction> return [];
-	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>, ir:compiler.ir.Ir.IrProgram):Void {}
+	public function liveInitializers(generator:compiler.ir.gen.IrGenerator,
+			typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.IrFunction> return [];
+	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>,
+			ir:compiler.ir.Ir.IrProgram):Void {}
 	public function retainedBytes():Int return 0;
 }

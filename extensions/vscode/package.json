@@ -24,7 +24,10 @@
     "onLanguage:hxi",
     "onLanguage:hxon",
     "workspaceContains:**/haxeon.toml",
+    "workspaceContains:**/*.workspace.toml",
+    "workspaceContains:**/haxeon.json",
     "onCommand:haxeon.profiler.open",
+    "onCommand:haxeon.runTest",
     "onDebugInitialConfigurations",
     "onDebugResolve:haxeon",
     "onDebugDynamicConfigurations:haxeon"
@@ -121,10 +124,16 @@
     ],
     "commands": [
       {"command": "haxeon.restartServer", "title": "Haxeon: Restart Language Server"},
+      {"command": "haxeon.runTest", "title": "Haxeon: Run Test"},
       {"command": "haxeon.profiler.open", "title": "Haxeon: Open Realtime Profiler"},
       {"command": "haxeon.profiler.setToken", "title": "Haxeon: Set Diagnostics Token"},
       {"command": "haxeon.profiler.clearToken", "title": "Haxeon: Clear Diagnostics Token"}
     ],
+    "menus": {
+      "commandPalette": [
+        {"command": "haxeon.runTest", "when": "false"}
+      ]
+    },
     "taskDefinitions": [
       {
         "type": "haxeon",

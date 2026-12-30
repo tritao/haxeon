@@ -1,7 +1,8 @@
 package compiler.service;
 
-import compiler.Compiler;
-import compiler.Compiler.CompileResult;
+import compiler.CompilerBase;
+import compiler.compilation.BackendRegistry;
+import compiler.CompilerBase.BaseBaseCompileResult;
 import compiler.backend.BackendTargets;
 import compiler.compilation.FailedBodies.KeptFailure;
 import compiler.core.CancellationToken;
@@ -86,14 +87,22 @@ typedef SemanticToken = {
 	final modifiers:Array<String>;
 }
 
+typedef CodeLensItem = {
+	final span:SourceSpan;
+	final title:String;
+	final command:String;
+	final arguments:Array<String>;
+}
+
 typedef CodeAction = {
 	final id:String;
 	final title:String;
-	final diagnostic:Diagnostic;
+	final diagnostic:Null<Diagnostic>;
 	final edits:Array<TextEdit>;
 
 	/** Whether the action is the one fix for its diagnostic, which an editor may apply without asking: not one of several imports. */
 	final preferred:Bool;
+	@:optional final kind:Null<String>;
 }
 
 typedef WorkspaceSymbol = {
@@ -226,13 +235,13 @@ enum AnalysisOutcome {
 /** Read-only editor queries backed by the persistent compiler state. */
 @:allow(compiler.service)
 class LanguageService {
-	public var compiler(default, null):Compiler;
+	public var compiler(default, null):CompilerBase;
 
 	final editorSources:Map<String, {text:String, physicalPath:Null<String>}> = [];
 	final compilerPathByPhysical:Map<String, String> = [];
 	final physicalPathByModule:Map<String, String> = [];
 	final editorSourcesMutex = new std.thread.Mutex();
-	final configurationCompilers:Map<String, Compiler> = [];
+	final configurationCompilers:Map<String, CompilerBase> = [];
 	final configurationScopes:Map<String, Null<Array<String>>> = [];
 	final configurationOrder:Array<String> = [];
 	var activeConfiguration:Null<String>;
@@ -309,7 +318,7 @@ class LanguageService {
 	public function dependentModulesAcrossConfigurations(module:String):Array<String> {
 		var seen:Map<String, Bool> = [],
 			result:Array<String> = [];
-		function addFrom(target:Compiler):Void {
+		function addFrom(target:CompilerBase):Void {
 			for (dependent in target.dependentModules(module))
 				if (!seen.exists(dependent)) {
 					seen.set(dependent, true);
@@ -470,6 +479,7 @@ class LanguageService {
 	 * (`project.Sdk.stdlib`), or the checkout's for its tools and tests.
 	 */
 	public final stdlib:String;
+	final backends:BackendRegistry;
 
 	/** Whether analyses record `TypedProgram.lambdaTrailingValues` (`CompileOptions.lambdaTrailingValues`), for the typed lint. */
 	public var recordsLambdaTrailingValues = false;
@@ -502,15 +512,17 @@ class LanguageService {
 	public final readsSession:Bool;
 
 	public function new(stdlib:String, ?identityState:std.bytes.Bytes, analysisOnly = false, ?buildCache:String,
-			?unitCache:String, ?session:Compiler) {
+			?unitCache:String, ?session:CompilerBase, ?backends:BackendRegistry) {
 		this.stdlib = stdlib;
+		this.backends = backends != null
+			? backends : compiler.compilation.BackendRegistry.AnalysisOnlyBackendRegistry.instance;
 		this.analysisOnly = analysisOnly;
 		this.buildCache = buildCache;
 		this.unitCache = unitCache;
 		readsSession = session != null;
 		compiler = session != null ? session : identityState == null
 			? createCompiler(null, null, BackendTargets.defines("hl"), null)
-			: new Compiler(stdlib, identityState);
+			: new CompilerBase(stdlib, this.backends, identityState);
 		if (session != null) {
 			editorDefines = session.defineValues();
 			session.enableEditorModels();
@@ -531,11 +543,11 @@ class LanguageService {
 			throw new compiler.core.InternalError("A language service over a build session does not change its compiler");
 
 	function createCompiler(identityState:Null<std.bytes.Bytes>, ffi:Null<compiler.ffi.FfiRegistry.FfiConfiguration>,
-			defines:Array<String>, projectCacheDirectories:Null<Array<String>>):Compiler {
+			defines:Array<String>, projectCacheDirectories:Null<Array<String>>):CompilerBase {
 		var stored = BuildCacheLoader.load(stdlib, defines, ffi, buildCache, unitCache, projectCacheDirectories);
 		if (stored != null) {
 			try {
-				var warm = new Compiler(stdlib, null, ffi, stored);
+				var warm = new CompilerBase(stdlib, this.backends, null, ffi, stored);
 				if (warm.storeLoaded) {
 					if (PeakProbe.on())
 						PeakProbe.mark("lsp-warm-boot-store-loaded");
@@ -543,7 +555,7 @@ class LanguageService {
 				}
 			} catch (_:compiler.query.QueryStore.StoreUnreadable) {}
 		}
-		return new Compiler(stdlib, identityState, ffi);
+		return new CompilerBase(stdlib, this.backends, identityState, ffi);
 	}
 
 	/**
@@ -611,7 +623,7 @@ class LanguageService {
 	 * Removes the module `name` at `path` from `target`, with what was read from it: `target`'s name resolution, and, for the
 	 * active compiler, the editor's own indexes of it (a module's indexes are keyed by name and revision alone).
 	 */
-	function removeFrom(target:Compiler, path:String, name:String):Bool {
+	function removeFrom(target:CompilerBase, path:String, name:String):Bool {
 		if (!target.remove(path))
 			return false;
 		target.semanticWorkspace.invalidateResolutionCache();
@@ -732,7 +744,7 @@ class LanguageService {
 			.withCompatHaxe(compatHaxe);
 	}
 
-	function replayScopedSources(target:Compiler, scope:Null<Array<String>>):Int {
+	function replayScopedSources(target:CompilerBase, scope:Null<Array<String>>):Int {
 		var changed = 0,
 			inScopeModules:Map<String, Bool> = [];
 		editorSourcesMutex.acquire();
@@ -836,7 +848,7 @@ class LanguageService {
 		return true;
 	}
 
-	public function compile(entryModule:String, ?token:CancellationToken):CompileResult
+	public function compile(entryModule:String, ?token:CancellationToken):BaseCompileResult
 		return compiler.compile(entryModule, token);
 
 	public function analyze(entryModule:String, ?token:CancellationToken,
@@ -866,6 +878,13 @@ class LanguageService {
 				auditsNoGc: true
 			});
 			lastAnalysisBodyOnly = keptSemanticProgram(previousSemantic);
+			var currentSemantic = compiler.state.semanticProgram;
+			if (apiBuilderProgram != null && currentSemantic != apiBuilderProgram
+				&& (currentSemantic == null || currentSemantic.declarations != apiBuilderDeclarations)) {
+				apiBuilderProgram = null;
+				apiBuilderDeclarations = null;
+				apiBuilder = null;
+			}
 			// The closure typed whole with it (the workspace's own modules, not package code) has its diagnostics too: a
 			// dependent queued for diagnostics after an edit is usually in it, and analysing each again cost 2-3 s apiece.
 			for (name in result.moduleNames) {
@@ -1149,8 +1168,11 @@ class LanguageService {
 	 * The fixes of the diagnostics of `path` from `start` to `end`: its module's, and `failed`, those of a typing that failed in a
 	 * session the service reads (`readsSession`), which its module need not hold.
 	 */
+	public function codeLenses(path:String):Array<CodeLensItem>
+		return LanguageServiceDocumentFeatures.codeLenses(this, path);
+
 	public function codeActions(path:String, start:Int, end:Int, ?failed:Array<Diagnostic>):Array<CodeAction>
-		return LanguageServiceDocumentFeatures.codeActions(this, path, start, end, failed);
+		return LanguageServiceCodeActions.codeActions(this, path, start, end, failed);
 
 	public function workspaceSymbols(query:String, ?token:CancellationToken):Array<WorkspaceSymbol>
 		return LanguageServiceReferences.workspaceSymbols(this, query, token);

@@ -7,8 +7,8 @@ import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.LiveEntryPoints;
 import build.WorkspaceManifest;
-import compiler.Compiler;
-import compiler.Compiler.AnalysisResult;
+import compiler.CompilerBase;
+import compiler.CompilerBase.AnalysisResult;
 import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
@@ -147,7 +147,7 @@ class TypedLint {
 	 * The compiler of the server session a lint reads (`findInSession`), whose spans name their files on disk; null for a lint
 	 * through the language service, whose spans name the workspace's compiler paths.
 	 */
-	final session:Null<Compiler>;
+	final session:Null<CompilerBase>;
 
 	final workspace = new ProjectWorkspace();
 	final stdlib:String;
@@ -186,7 +186,7 @@ class TypedLint {
 
 	var quiet = false;
 
-	/** True when `findWorkspace` drives `Compiler` instances directly so spans map straight via `physicalPath`. */
+	/** True when `findWorkspace` drives `CompilerBase` instances directly so spans map straight via `physicalPath`. */
 	var workspaceDirect = false;
 
 	/** For `missing-import`: each unresolved name of a linted file, by the file's absolute path, with the imports that would bring it in. */
@@ -201,7 +201,7 @@ class TypedLint {
 	/** For `function-lambda`: whether every typing of each lambda ending in an expression agrees with its arrow, by file and offset. */
 	final voidLambdas:Map<String, Map<Int, Bool>> = [];
 
-	function new(rule:String, stdlib:String, ?session:Compiler) {
+	function new(rule:String, stdlib:String, ?session:CompilerBase) {
 		if (RULES.indexOf(rule) < 0)
 			throw new InternalError('Unknown typed lint rule "$rule"');
 		this.rule = rule;
@@ -214,7 +214,8 @@ class TypedLint {
 	function service():LanguageService {
 		var made = languageService;
 		if (made == null) {
-			made = new LanguageService(stdlib);
+			made = new LanguageService(stdlib, null, false, null, null, null,
+				compiler.compilation.AllBackendsRegistry.instance);
 			made.recordsLambdaTrailingValues = rule == "function-lambda";
 			languageService = made;
 		}
@@ -587,7 +588,7 @@ class TypedLint {
 	 * of those an earlier one did, so a kept compiler is not used for a program that fails: the member is typed with a new one, and
 	 * neither is kept.
 	 */
-	function typeMember(member:LintMember, warm:Null<LintCompilers>):{compiler:Compiler, result:AnalysisResult} {
+	function typeMember(member:LintMember, warm:Null<LintCompilers>):{compiler:CompilerBase, result:AnalysisResult} {
 		if (warm != null) {
 			var kept = member.compiler(stdlib, warm), isNew = warm.isNew(kept);
 			try
@@ -665,7 +666,7 @@ class TypedLint {
 	 * not type again are those the session's modules keep (`AnalysisResult.unboundLocals`). Each error that is not a finding goes to
 	 * `error` as met, as a `cannot type` line. Null, without an analysis, when a file is not a source of the session's program.
 	 */
-	public static function findInSession(session:Compiler, entry:String, rule:String, files:Array<LintedFile>,
+	public static function findInSession(session:CompilerBase, entry:String, rule:String, files:Array<LintedFile>,
 			error:(String) -> Void):Null<TypedLintReport> {
 		var lint = new TypedLint(rule, "", session);
 		lint.quiet = true;
@@ -1268,7 +1269,7 @@ class TypedLint {
 				project = entry.project,
 				entryModule = project.manifest.entry;
 
-			var compiler:Null<Compiler> = null;
+			var compiler:Null<CompilerBase> = null;
 			try {
 				var member:LintMember;
 				if (prepared != null) {
@@ -1829,7 +1830,7 @@ class TypedLint {
 	}
 
 	/** What this run's rule finds in `result`. */
-	function findings(compiler:Compiler, result:AnalysisResult):Array<TypedFinding>
+	function findings(compiler:CompilerBase, result:AnalysisResult):Array<TypedFinding>
 		return switch rule {
 			case "unbound-local": unbound(result.unboundLocals);
 			case "throw-non-exception": nonExceptions(result.nonExceptionThrows);
@@ -1852,7 +1853,7 @@ class TypedLint {
 	 * Combines type-aware `TypedSharedMutableStatics` with token-based `SharedMutableStatics` (for inactive `#if`
 	 * branches), deduplicated by `(file, line, name)` so each mutable static is reported once.
 	 */
-	function sharedMutableStatics(compiler:Compiler, result:AnalysisResult):Array<TypedFinding> {
+	function sharedMutableStatics(compiler:CompilerBase, result:AnalysisResult):Array<TypedFinding> {
 		var out:Array<TypedFinding> = [];
 		var reported:Map<String, Bool> = [];
 		for (item in TypedSharedMutableStatics.find(compiler, result)) {

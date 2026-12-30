@@ -1,7 +1,7 @@
 package lint;
 
 import platform.HostFiles;
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.core.EmbeddedText;
 import compiler.core.EmbeddedText.EmbeddedInput;
 import compiler.service.UnreachableFunctions.UnreachableAnalysis;
@@ -10,7 +10,7 @@ import compiler.core.Paths;
 /** A compiler a lint left warm: what it was made for, and the request it was last used in. */
 private typedef WarmCompiler = {
 	final key:String;
-	final compiler:Compiler;
+	final compiler:CompilerBase;
 	var request:Int;
 }
 
@@ -62,7 +62,7 @@ class LintCompilers {
 	final answers:Array<KeptAnswer> = [];
 
 	/** The compiler `take` made last, when it made the one it gave last. */
-	var latest:Null<Compiler> = null;
+	var latest:Null<CompilerBase> = null;
 	var request = 0;
 
 	/** How many compilers were made and how many were found warm since the last `begin`. */
@@ -86,7 +86,7 @@ class LintCompilers {
 	}
 
 	/** The compiler kept for `key`, its sources as `read` gives them now, or else the one `make` makes, which is then kept. */
-	public function take(key:String, read:(path:String) -> String, make:() -> Compiler):Compiler {
+	public function take(key:String, read:(path:String) -> String, make:() -> CompilerBase):CompilerBase {
 		for (entry in kept)
 			if (entry.key == key) {
 				if (refresh(entry.compiler, read)) {
@@ -107,7 +107,7 @@ class LintCompilers {
 	}
 
 	/** Lets go of `compiler`, which its caller is done with, unless it is kept. */
-	public function release(compiler:Compiler):Void {
+	public function release(compiler:CompilerBase):Void {
 		for (entry in kept)
 			if (entry.compiler == compiler)
 				return;
@@ -115,11 +115,11 @@ class LintCompilers {
 	}
 
 	/** Whether `compiler`, the last one taken, was made then. */
-	public function isNew(compiler:Compiler):Bool
+	public function isNew(compiler:CompilerBase):Bool
 		return latest == compiler;
 
 	/** Drops `compiler`, which what it was asked last left in no state to be asked again. */
-	public function discard(compiler:Compiler):Void
+	public function discard(compiler:CompilerBase):Void
 		for (entry in kept)
 			if (entry.compiler == compiler) {
 				drop(entry);
@@ -142,7 +142,8 @@ class LintCompilers {
 	}
 
 	/** Keeps `answer` for `key`, as `compiler` read it from its modules and from `texts`, by path. */
-	public function remember(key:String, answer:ReachabilityAnswer, compiler:Compiler, texts:Map<String, String>):Void {
+	public function remember(key:String, answer:ReachabilityAnswer, compiler:CompilerBase,
+			texts:Map<String, String>):Void {
 		var embedded:Array<EmbeddedInput> = [];
 		for (state in compiler.modules) {
 			var path = state.source.physicalPath;
@@ -184,7 +185,7 @@ class LintCompilers {
 		close(entry.compiler);
 	}
 
-	static function close(compiler:Compiler):Void {
+	static function close(compiler:CompilerBase):Void {
 		compiler.retireSources();
 		compiler.close();
 	}
@@ -199,7 +200,7 @@ class LintCompilers {
 	}
 
 	/** Gives `compiler` the text its files have now; false when one is gone. */
-	static function refresh(compiler:Compiler, read:(path:String) -> String):Bool {
+	static function refresh(compiler:CompilerBase, read:(path:String) -> String):Bool {
 		for (name => state in compiler.modules) {
 			var path = state.source.physicalPath;
 			// A module projected from an FFI interface has no file: the interface is part of the key.

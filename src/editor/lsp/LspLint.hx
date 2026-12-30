@@ -2,7 +2,7 @@ package editor.lsp;
 
 import compiler.core.DiskFiles;
 import platform.HostFiles;
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
 import compiler.core.Source.SourceFile;
@@ -180,7 +180,7 @@ class LspLint {
 	 * What the document's typed rules find in what the last analysis of `compiler` left of `state`, its module, kept until another
 	 * analysis types it or `invalidate`. Nothing is typed for them: a module that does not hold the document's text has none.
 	 */
-	public function typedFindings(document:LspDocument, compiler:Compiler, state:ModuleState,
+	public function typedFindings(document:LspDocument, compiler:CompilerBase, state:ModuleState,
 			?token:CancellationToken):Array<LintFinding> {
 		var rules = typedRules(document);
 		if (rules.length == 0 || state.source.text != document.source)

@@ -1,5 +1,9 @@
 package compiler.service;
 
+import compiler.service.LanguageService.CodeLensItem;
+
+import compiler.syntax.AstFunctions;
+
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -232,4 +236,36 @@ class LanguageServiceDocumentFeatures {
 		});
 		return cached;
 	}
+	public static function codeLenses(service:LanguageService, path:String):Array<CodeLensItem> {
+		var state = service.stateFor(path);
+		if (state == null)
+			return [];
+		var ast = LanguageService.effectiveAst(state);
+		if (ast == null)
+			return [];
+		var result:Array<CodeLensItem> = [];
+		for (fn in ast.functions)
+			if (AstFunctions.hasMetadata(fn, "test"))
+				result.push({
+					span: fn.nameSpan != null ? fn.nameSpan : fn.span,
+					title: "▶ Run Test",
+					command: "haxeon.runTest",
+					arguments: [state.source.path, state.name + "." + fn.name]
+				});
+		for (cls in ast.classes)
+			for (method in cls.methods)
+				if (method.isStatic && AstFunctions.hasMetadata(method, "test")) {
+					var qualifiedClass = compiler.semantic.ModuleCanonicalizer.declaredTypePath(state.name, ast,
+						cls.name);
+					result.push({
+						span: method.nameSpan != null ? method.nameSpan : method.span,
+						title: "▶ Run Test",
+						command: "haxeon.runTest",
+						arguments: [state.source.path, qualifiedClass + "." + method.name]
+					});
+				}
+		result.sort((left, right) -> left.span.start - right.span.start);
+		return result;
+	}
+
 }

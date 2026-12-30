@@ -183,7 +183,8 @@ class NoGcScope {
 	 * Judges the islands of `moduleNames`, which `host` analysed without errors, in a program that exports `exports` and unboxes the
 	 * enums `unboxes` tells; `entry` is its entry point's function. Where not all of them pass, those nothing calls are left out.
 	 */
-	public static function judge(host:CompilerBase, moduleNames:Array<String>, entry:Null<String>, exports:Array<String>,
+	public static function judge(host:CompilerBase, moduleNames:Array<String>, entry:Null<String>,
+			exports:Array<String>,
 			@:escaping unboxes:(String) -> Null<Bool>, token:Null<CancellationToken>):NoGcScopeVerdict {
 		var typed = host.state.lastTypedProgram,
 			facts = host.state.lastProgramFacts,

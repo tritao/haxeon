@@ -68,7 +68,7 @@ function createTask(
   const configured = vscode.workspace.getConfiguration("haxeon", folder?.uri).get<string>("server.path", "haxeon");
   const resolved = resolveCli(configured, getWorkspaceFolderPaths(folder));
   const args = [definition.command, ...(definition.args ?? [])];
-  const execution = new vscode.ShellExecution(resolved.command, args);
+  const execution = new vscode.ShellExecution(resolved.command, args, folder ? {cwd: folder.uri.fsPath} : undefined);
   const task = new vscode.Task(definition, scope, label, "haxeon", execution, "$haxeon");
   if (group) task.group = group;
   return task;

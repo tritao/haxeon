@@ -32,6 +32,10 @@ class LspDocument {
 	public function offset(line:Int, character:Int):ByteOffset
 		return ByteOffset.of(snapshot.byteOffsetAt(line, character));
 
+	/** The offset of zero-based LSP position `line`:`character`, clamped to document bounds for read-only queries. */
+	public function clampedOffset(line:Int, character:Int):ByteOffset
+		return ByteOffset.of(snapshot.clampedByteOffsetAt(line, character));
+
 	/** The LSP position (zero-based line, UTF-16 character) of `offset`. */
 	public function position(offset:ByteOffset):Dynamic
 		return snapshot.lspPosition(offset.toInt());

@@ -673,7 +673,6 @@ final class AstBody {
 	public inline function typeAt(index:Int):AstType
 		return decodeTypeAt(index);
 
-
 	function findNameSpanInfoSlot(base:Int, count:Int, targetId:Int):Int {
 		var lo = 0, hi = count;
 		while (lo < hi) {

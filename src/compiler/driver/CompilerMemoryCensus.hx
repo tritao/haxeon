@@ -116,7 +116,8 @@ class CompilerMemoryCensus {
 		},
 			{name: "IR stage memos", release: () -> scope.stageMemos.clear()},
 			{name: "HashLink functions and assembler", release: () -> {
-				var hashLink:Null<HashLinkBackendSession> = compiler.backend is HashLinkBackendSession ? cast compiler.backend : null;
+				var hashLink:Null<HashLinkBackendSession> = compiler.backend is HashLinkBackendSession
+					? cast compiler.backend : null;
 				if (hashLink != null) {
 					hashLink.loweredTables = null;
 					hashLink.assembler = new HlModuleAssembler();
@@ -129,7 +130,8 @@ class CompilerMemoryCensus {
 			}
 		},
 			{name: "HashLink sections", release: () -> {
-				var hashLink:Null<HashLinkBackendSession> = compiler.backend is HashLinkBackendSession ? cast compiler.backend : null;
+				var hashLink:Null<HashLinkBackendSession> = compiler.backend is HashLinkBackendSession
+					? cast compiler.backend : null;
 				if (hashLink != null)
 					hashLink.clearSnapshotCache();
 			}

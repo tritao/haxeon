@@ -1,7 +1,8 @@
 package compiler.service;
 
-import compiler.Compiler.AnalysisResult;
-import compiler.Compiler.CompileResult;
+import compiler.CompilerBase;
+import compiler.CompilerBase.BaseAnalysisResult;
+import compiler.CompilerBase.BaseCompileResult;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.analysis.IrReachability;
@@ -75,7 +76,7 @@ private typedef IndexedClass = {
  * fast per-member reachability queries over a shared multi-member `TypedProgram` with strict module-set isolation.
  */
 class TypedReachabilityIndex {
-	public final compiler:Compiler;
+	public final compiler:CompilerBase;
 	public final typed:TypedProgram;
 	public final exactFunctions:Map<String, TypedFunction> = [];
 	public final functionModule:Map<String, Null<String>> = [];
@@ -100,7 +101,7 @@ class TypedReachabilityIndex {
 	final moduleByFilePath:Map<String, String> = [];
 	final alwaysRootsCache:Map<String, AlwaysModuleRoots> = [];
 
-	public function new(compiler:Compiler, typed:TypedProgram, checkedBodies:Array<TypedFunction>) {
+	public function new(compiler:CompilerBase, typed:TypedProgram, checkedBodies:Array<TypedFunction>) {
 		this.compiler = compiler;
 		this.typed = typed;
 		buildIndex(checkedBodies);
@@ -838,7 +839,7 @@ class UnreachableFunctions {
 	 * (`Compiler.setExportedFunctions`), as a live build does. When `libraryModules` is given, every `public` API
 	 * declaration of those modules is also treated as a reachability root.
 	 */
-	public static function find(compiler:Compiler, result:CompileResult, modules:Array<String>,
+	public static function find(compiler:CompilerBase, result:BaseCompileResult, modules:Array<String>,
 			?libraryModules:Map<String, Bool>):Array<UnreachableFunction> {
 		var extra = collectRoots(compiler, result.moduleNames, libraryModules);
 		var reached = reachedSources(result.ir, extra);
@@ -849,7 +850,7 @@ class UnreachableFunctions {
 	 * Builds a reusable `TypedReachabilityIndex` over `compiler.lastTypedProgram` and `analysis.checkedBodies` so
 	 * multiple workspace members sharing one compiler can query isolated reachability without re-indexing.
 	 */
-	public static function indexTyped(compiler:Compiler, analysis:AnalysisResult):Null<TypedReachabilityIndex> {
+	public static function indexTyped(compiler:CompilerBase, analysis:BaseAnalysisResult):Null<TypedReachabilityIndex> {
 		var typed = compiler.lastTypedProgram;
 		return typed == null ? null : new TypedReachabilityIndex(compiler, typed, analysis.checkedBodies);
 	}
@@ -865,7 +866,7 @@ class UnreachableFunctions {
 	 *   is treated as a reachability root.
 	 * - `@:keep`, `@:expose`, `@:native`, `@:test`, and `__init__` are rooted in all modules.
 	 */
-	public static function findInTyped(compiler:Compiler, analysis:AnalysisResult, modules:Array<String>,
+	public static function findInTyped(compiler:CompilerBase, analysis:BaseAnalysisResult, modules:Array<String>,
 			?libraryModules:Map<String, Bool>, ?entryModule:String,
 			?exported:Array<String>):UnreachableAnalysis {
 		var index = indexTyped(compiler, analysis);
@@ -876,7 +877,7 @@ class UnreachableFunctions {
 
 	/** Collects the declared non-extern functions in `modules` whose canonical name is not in `reached`. */
 	@:allow(compiler.service.TypedReachabilityIndex)
-	static function collectUnreached(compiler:Compiler, modules:Array<String>,
+	static function collectUnreached(compiler:CompilerBase, modules:Array<String>,
 			reached:Map<String, Bool>):Array<UnreachableFunction> {
 		var found:Array<UnreachableFunction> = [];
 		for (moduleName in modules) {
@@ -962,7 +963,7 @@ class UnreachableFunctions {
 	 * (if given). Class-level `@:allow(...)` is intentionally not rooted here so unused private helpers remain catchable
 	 * while actually-called cross-package members are marked reached by callers.
 	 */
-	static function collectRoots(compiler:Compiler, allModules:Array<String>,
+	static function collectRoots(compiler:CompilerBase, allModules:Array<String>,
 			libraryModules:Null<Map<String, Bool>>):CollectedRoots {
 		var functions:Array<String> = [],
 			functionSeen:Map<String, Bool> = [],

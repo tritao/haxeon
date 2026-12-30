@@ -160,7 +160,8 @@ class EditorQueries {
 						{
 							title: action.title,
 							preferred: action.preferred,
-							diagnostic: servedDiagnostic(action.diagnostic),
+							kind: action.kind,
+							diagnostic: action.diagnostic == null ? null : servedDiagnostic(action.diagnostic),
 							edits: [for (edit in action.edits) {range: range(edit.span), text: edit.replacement}]
 						}]
 				};

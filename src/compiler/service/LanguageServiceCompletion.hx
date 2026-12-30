@@ -164,9 +164,10 @@ class LanguageServiceCompletion {
 					&& module != state.name)
 					addMember(candidate.name, candidate.kind, candidate.detail, prefix, result, seen, 4, null,
 						"workspace|" + candidate.identity,
-						workspaceIndexIncomplete ? null : module);
+						counts.get(candidate.name) == 1 ? module : null);
 			}
 		}
+		addStdlibImportCompletions(service, state, ast, prefix, result, seen);
 		addDocumentCompletionSymbols(state, ast, prefix, result, seen);
 		sortCompletion(result);
 		LanguageService.tagResults(result, state);
@@ -178,6 +179,18 @@ class LanguageServiceCompletion {
 		var state = service.stateFor(path);
 		if (state == null || state.revision != revision)
 			return null;
+		if (identity.startsWith("stdlib|")) {
+			var modulePath = CodeActionText.substring(identity, "stdlib|".byteLength());
+			var edits:Array<TextEdit> = [],
+				edit = importPath == null ? null : importEdit(service, state, importPath);
+			if (edit != null)
+				edits.push(edit);
+			return {
+				detail: 'import $modulePath',
+				documentation: 'Standard library module `$modulePath`',
+				edits: edits
+			};
+		}
 		if (identity.startsWith("workspace|")) {
 			var candidate = LanguageServiceReferences.workspaceSymbolIdentity(service,
 				identity.removePrefix("workspace|"));
@@ -505,4 +518,74 @@ class LanguageServiceCompletion {
 			default: false;
 		};
 	}
+	/** Returns stdlib module paths (e.g. `std.fs.Files`) whose file name matches `name`. */
+	public static function stdlibModulePaths(stdlib:String, name:String):Array<String> {
+		var result:Array<String> = [];
+		#if !wasm
+		var target = name + ".hx";
+		function walk(dir:String, prefix:String):Void {
+			var entries = try compiler.core.DiskFiles.readDirectory(dir) catch (_:Exception) {
+				return;
+			}
+			if (entries == null) return;
+			for (entry in entries) {
+				var full = compiler.core.Paths.join([dir, entry]);
+				if (entry == target)
+					result.push(prefix.isEmpty() ? name : prefix + "." + name);
+				else if (!entry.contains(".") && compiler.core.DiskFiles.isDirectory(full))
+					walk(full, prefix.isEmpty() ? entry : prefix + "." + entry);
+			}
+		}
+		walk(stdlib, "");
+		#end
+		return result;
+	}
+
+	static function addStdlibImportCompletions(service:LanguageService, state:ModuleState,
+			ast:Null<compiler.syntax.Ast.AstProgram>,
+			prefix:String, result:Array<CompletionItem>, seen:Map<String, Bool>):Void {
+		if (prefix.byteLength() < 2)
+			return;
+		var imported:Map<String, Bool> = [];
+		if (ast != null)
+			for (imp in ast.imports)
+				imported.set(imp.path, true);
+		var currentPkg = ast == null || ast.packageName == null ? "" : '${ast.packageName}';
+		var entries:Array<{name:String, path:String}> = [];
+		#if !wasm
+		collectStdlibModules(service.stdlib, "", entries);
+		#end
+		for (entry in entries) {
+			if (!entry.name.startsWith(prefix) || seen.exists(entry.name))
+				continue;
+			if (imported.exists(entry.path) || entry.path == state.name)
+				continue;
+			var dot = CodeActionText.findLast(entry.path, ".");
+			var pkg = dot <= 0 ? "" : CodeActionText.substring(entry.path, 0, dot);
+			if (pkg == currentPkg)
+				continue;
+			var detail = !pkg.isEmpty() ? '${entry.name} ($pkg)' : entry.name;
+			addMember(entry.name, "type", detail, prefix, result, seen, 5, null, "stdlib|" + entry.path, entry.path);
+		}
+	}
+
+	#if !wasm
+	static function collectStdlibModules(dir:String, pkgPrefix:String,
+			out:Array<{name:String, path:String}>):Void {
+		var entries:Null<Array<String>> = try compiler.core.DiskFiles.readDirectory(dir) catch (_:Exception) null;
+		if (entries == null)
+			return;
+		for (entry in entries) {
+			var full = compiler.core.Paths.join([dir, entry]);
+			if (entry.endsWith(".hx") && entry != "import.hx") {
+				var modName = entry.removeSuffix(".hx");
+				var modPath = pkgPrefix.isEmpty() ? modName : pkgPrefix + "." + modName;
+				out.push({name: modName, path: modPath});
+			} else if (!entry.contains(".") && entry != "compat" && compiler.core.DiskFiles.isDirectory(full)) {
+				collectStdlibModules(full, pkgPrefix.isEmpty() ? entry : pkgPrefix + "." + entry, out);
+			}
+		}
+	}
+	#end
+
 }

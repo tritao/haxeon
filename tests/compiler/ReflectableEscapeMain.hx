@@ -128,16 +128,17 @@ class ReflectableEscapeMain {
 		];
 		for (name in expected)
 			if (!kept.exists(name))
-				throw new haxe.Exception('Expected "$name" to be reflectable, got: ${filtered.join(", ")}');
+				throw new Exception('Expected "$name" to be reflectable, got: ${filtered.join(", ")}');
 		for (name in ["NonEscaped", "ArgOnly"])
 			if (kept.exists(name))
-				throw new haxe.Exception('Expected "$name" NOT to be reflectable, got: ${filtered.join(", ")}');
+				throw new Exception('Expected "$name" NOT to be reflectable, got: ${filtered.join(", ")}');
 
 		var generated:Array<IrFunction> = [];
-		IrObjectReflection.generate(ProgramFacts.empty(), natives, objects, filtered, generated, true, null, true);
+		IrObjectReflection.generate(ProgramFacts.empty(), natives, objects, filtered, generated,
+			compiler.ir.pipeline.TargetProfile.hashLink, compiler.ir.IrProgramIndex.ofTables(objects, []), null, true);
 		for (fn in generated)
-			if (StringTools.endsWith(fn.name, ".NonEscaped"))
-				throw new haxe.Exception('NonEscaped must not have reflection helper ${fn.name}');
+			if (fn.name.endsWith(".NonEscaped"))
+				throw new Exception('NonEscaped must not have reflection helper ${fn.name}');
 	}
 
 	static function testDynamicClassCreationFallback():Void {
@@ -169,13 +170,13 @@ class ReflectableEscapeMain {
 		var withoutResolve = IrReflectableTypes.filter(objects, [], [], [mainFn], [createNative], [], "main",
 			names, null);
 		if (withoutResolve.length != 1 || withoutResolve[0] != "CreatedByValue")
-			throw new haxe.Exception('Expected only CreatedByValue without resolveClass, got: ${withoutResolve.join(", ")}');
+			throw new Exception('Expected only CreatedByValue without resolveClass, got: ${withoutResolve.join(", ")}');
 
 		// createInstance with resolveClass: conservative fallback keeps all reflectable layouts.
 		var withResolve = IrReflectableTypes.filter(objects, [], [], [mainFn], [createNative, resolveNative], [],
 			"main", names, null);
 		if (withResolve.length != 2)
-			throw new haxe.Exception('Expected conservative fallback with resolveClass, got: ${withResolve.join(", ")}');
+			throw new Exception('Expected conservative fallback with resolveClass, got: ${withResolve.join(", ")}');
 	}
 
 	static function testSameFunctionContribution():Void {
@@ -191,7 +192,7 @@ class ReflectableEscapeMain {
 		var f2 = b2.finish("helper", Obj(SymbolTable.intern("Foo")), Ordinary);
 
 		if (!IrReflectableTypes.sameFunctionContribution(f1, f2, "main"))
-			throw new haxe.Exception("Unrelated body edit should keep identical escape contribution");
+			throw new Exception("Unrelated body edit should keep identical escape contribution");
 
 		var b3 = new IrBuilder();
 		var a3 = b3.argument("x", Obj(SymbolTable.intern("Foo")));
@@ -200,14 +201,14 @@ class ReflectableEscapeMain {
 		var f3 = b3.finish("helper", Obj(SymbolTable.intern("Foo")), Ordinary);
 
 		if (IrReflectableTypes.sameFunctionContribution(f1, f3, "main"))
-			throw new haxe.Exception("Adding ToDyn must invalidate escape contribution");
+			throw new Exception("Adding ToDyn must invalidate escape contribution");
 	}
 
 	static function hasHelperFor(ir:IrProgram, className:String):Bool {
 		var suffix = '.$className';
 		for (fn in ir.functions)
-			if (fn.name.indexOf("runtime.DynamicAccess.object") >= 0
-				&& StringTools.endsWith(fn.name, suffix))
+			if (fn.name.contains("runtime.DynamicAccess.object")
+				&& fn.name.endsWith(suffix))
 				return true;
 		return false;
 	}
@@ -229,7 +230,7 @@ class ReflectableEscapeMain {
 				status = child.exitCode();
 			child.close();
 			if (status != 0)
-				throw new haxe.Exception('$label wasm-gc failed ($status): $output$error');
+				throw new Exception('$label wasm-gc failed ($status): $output$error');
 		} catch (e:haxe.Exception) {
 			if (sys.FileSystem.exists(path))
 				sys.FileSystem.deleteFile(path);
@@ -275,28 +276,28 @@ class ReflectableEscapeMain {
 		session.update("Main.hx", source(false));
 		var ir1 = session.compile("Main").ir;
 		if (hasHelperFor(ir1, "NonEscaped"))
-			throw new haxe.Exception("Rev 1: NonEscaped must not have reflection helpers");
+			throw new Exception("Rev 1: NonEscaped must not have reflection helpers");
 		if (hasHelperFor(ir1, "MaybeEscaped"))
-			throw new haxe.Exception("Rev 1: MaybeEscaped must not have reflection helpers");
+			throw new Exception("Rev 1: MaybeEscaped must not have reflection helpers");
 		for (name in ["EscapedBase", "EscapedSub", "Outer", "Inner"])
 			if (!hasHelperFor(ir1, name))
-				throw new haxe.Exception('Rev 1: expected reflection helper for $name');
+				throw new Exception('Rev 1: expected reflection helper for $name');
 		checkWasmGcExit(session, ir1, "Rev 1");
 
 		// Revision 2 (warm edit): MaybeEscaped NOW escapes.
 		session.update("Main.hx", source(true));
 		var ir2 = session.compile("Main").ir;
 		if (!hasHelperFor(ir2, "MaybeEscaped"))
-			throw new haxe.Exception("Rev 2 (warm edit): MaybeEscaped MUST gain reflection helpers after escaping");
+			throw new Exception("Rev 2 (warm edit): MaybeEscaped MUST gain reflection helpers after escaping");
 		if (hasHelperFor(ir2, "NonEscaped"))
-			throw new haxe.Exception("Rev 2: NonEscaped must remain non-reflectable");
+			throw new Exception("Rev 2: NonEscaped must remain non-reflectable");
 		checkWasmGcExit(session, ir2, "Rev 2");
 
 		// Revision 3 (warm edit): MaybeEscaped stops escaping again.
 		session.update("Main.hx", source(false));
 		var ir3 = session.compile("Main").ir;
 		if (hasHelperFor(ir3, "MaybeEscaped"))
-			throw new haxe.Exception("Rev 3 (warm edit): MaybeEscaped should drop reflection helpers after un-escaping");
+			throw new Exception("Rev 3 (warm edit): MaybeEscaped should drop reflection helpers after un-escaping");
 		checkWasmGcExit(session, ir3, "Rev 3");
 	}
 }

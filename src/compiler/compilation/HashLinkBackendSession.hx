@@ -235,7 +235,9 @@ class HashLinkBackendSession implements BackendSession {
 		PeakProbe.mark("backend-start");
 		compiler.ir.analysis.IrReachability.IrReachabilityReport.report("final program", ir);
 		// A compile that keeps no session builds once: nothing it would keep of each function is read again.
-		var session = context.session, hlCaches = AllBackendSessionCaches.of(session), queries = hlCaches == null ? null : hlCaches.hlFunctions;
+		var session = context.session,
+			hlCaches = AllBackendSessionCaches.of(session),
+			queries = hlCaches == null ? null : hlCaches.hlFunctions;
 		var previousAbi = HlAbiBaseline.unwrap(context.state.publishedAbi),
 			nextAbi = context.describesRuntimeAbi() ? RuntimeAbi.describe(ir,
 				queries == null ? null : queries.abi, previousAbi) : null,
@@ -449,7 +451,8 @@ class HashLinkBackendSession implements BackendSession {
 			}
 		}
 		// Linked as the sections the last indices were made from, they are those indices again.
-		var hlCaches = AllBackendSessionCaches.of(session), last = hlCaches == null ? null : hlCaches.hlLinkedIndices,
+		var hlCaches = AllBackendSessionCaches.of(session),
+			last = hlCaches == null ? null : hlCaches.hlLinkedIndices,
 			kept = last == null ? null : last.indices,
 			relinked = last == null || written.relinked || previousSections == null
 				|| last.sections != previousSections,

@@ -533,12 +533,14 @@ export function findNearestProjectDir(
   const pathMod = isWin ? path.win32 : path.posix;
   let current = pathMod.dirname(pathMod.resolve(filePath));
   const normalizedStop = stopAtDir ? pathMod.resolve(stopAtDir) : undefined;
+  const compareKey = (p: string): string => (isWin ? p.toLowerCase() : p);
+  const stopKey = normalizedStop ? compareKey(normalizedStop) : undefined;
 
   while (true) {
     if (exists(pathMod.join(current, "haxeon.toml")) || exists(pathMod.join(current, "haxeon.json"))) {
       return current;
     }
-    if (normalizedStop && current === normalizedStop) break;
+    if (stopKey && compareKey(current) === stopKey) break;
     const parent = pathMod.dirname(current);
     if (parent === current) break;
     current = parent;
@@ -562,6 +564,78 @@ export function matchFailureForTest(
     if (failure.name === test.name || failure.name.endsWith(fnSuffix)) return failure;
   }
   return undefined;
+}
+
+export interface TestMatchCandidate<T> {
+  filePath: string;
+  test: Pick<DiscoveredTest, "qualifiedName" | "moduleName" | "name">;
+  value: T;
+}
+
+function normalizeMatchPath(filePath: string): string {
+  const normalized = filePath.replace(/\\/g, "/");
+  return /^[A-Za-z]:\//.test(normalized) ? normalized.toLowerCase() : normalized;
+}
+
+function pathMatchesQuery(candidatePath: string, queryPath: string): "exact" | "suffix" | "none" {
+  const candidate = normalizeMatchPath(candidatePath);
+  const rawQuery = normalizeMatchPath(queryPath).replace(/^\.\//, "");
+  if (!rawQuery) return "none";
+  const query = /^[a-z]:\//.test(candidate) ? rawQuery.toLowerCase() : rawQuery;
+  if (candidate === query) return "exact";
+  if (candidate.endsWith(`/${query}`)) return "suffix";
+  return "none";
+}
+
+export function findMatchingTestCandidate<T>(
+  candidates: readonly TestMatchCandidate<T>[],
+  filePath?: string,
+  qualifiedName?: string
+): T | undefined {
+  if (!qualifiedName) return undefined;
+
+  const exactFileMatches: TestMatchCandidate<T>[] = [];
+  const suffixFileMatches: TestMatchCandidate<T>[] = [];
+  const qualifiedMatches: TestMatchCandidate<T>[] = [];
+
+  for (const entry of candidates) {
+    const fileMatch = filePath ? pathMatchesQuery(entry.filePath, filePath) : "none";
+    const nameExact = entry.test.qualifiedName === qualifiedName;
+    if (fileMatch === "exact" && nameExact) return entry.value;
+    if (fileMatch === "suffix" && nameExact) suffixFileMatches.push(entry);
+    if (nameExact) qualifiedMatches.push(entry);
+    if (fileMatch === "exact") exactFileMatches.push(entry);
+  }
+
+  if (suffixFileMatches.length > 0) return suffixFileMatches[0].value;
+  if (qualifiedMatches.length > 0) return qualifiedMatches[0].value;
+
+  const dot = qualifiedName.lastIndexOf(".");
+  const shortName = dot >= 0 ? qualifiedName.slice(dot + 1) : qualifiedName;
+  const suffixName = `.${qualifiedName}`;
+
+  const matchInScope = (scope: readonly TestMatchCandidate<T>[]): T | undefined => {
+    const bySuffix = scope.filter(entry => entry.test.qualifiedName.endsWith(suffixName));
+    if (bySuffix.length === 1) return bySuffix[0].value;
+    const byShort = scope.filter(entry => entry.test.name === shortName);
+    if (byShort.length === 1) return byShort[0].value;
+    return undefined;
+  };
+
+  if (exactFileMatches.length > 0) {
+    const hit = matchInScope(exactFileMatches);
+    if (hit !== undefined) return hit;
+  }
+
+  if (filePath) {
+    const suffixScoped = candidates.filter(entry => pathMatchesQuery(entry.filePath, filePath) === "suffix");
+    if (suffixScoped.length > 0) {
+      const hit = matchInScope(suffixScoped);
+      if (hit !== undefined) return hit;
+    }
+  }
+
+  return matchInScope(candidates);
 }
 
 // --- VS Code Test Explorer integration ---
@@ -1058,10 +1132,110 @@ export function registerTestExplorer(context: vscode.ExtensionContext): vscode.T
     await discoverAllTests();
   });
 
+  const runTestCommand = vscodeApi.commands.registerCommand(
+    "haxeon.runTest",
+    async (filePath?: string, qualifiedName?: string): Promise<void> => {
+      if (!qualifiedName) {
+        await vscodeApi.commands.executeCommand("testing.runCurrentFile");
+        return;
+      }
+
+      const resolveDiskPath = (rawPath?: string): string | undefined => {
+        if (!rawPath) return undefined;
+        if (path.isAbsolute(rawPath) && defaultFileExists(rawPath)) return rawPath;
+        const activePath = vscodeApi.window.activeTextEditor?.document.uri.fsPath;
+        if (activePath && pathMatchesQuery(activePath, rawPath) !== "none") return activePath;
+        for (const folder of vscodeApi.workspace.workspaceFolders ?? []) {
+          const direct = path.resolve(folder.uri.fsPath, rawPath);
+          if (defaultFileExists(direct)) return direct;
+          const underSrc = path.resolve(folder.uri.fsPath, "src", rawPath);
+          if (defaultFileExists(underSrc)) return underSrc;
+        }
+        return undefined;
+      };
+
+      const diskPath = resolveDiskPath(filePath);
+      if (diskPath && !fileToProjectId.has(diskPath)) {
+        await scanFileUri(vscodeApi.Uri.file(diskPath));
+      }
+
+      const collectCandidates = (): TestMatchCandidate<vscode.TestItem>[] => {
+        const out: TestMatchCandidate<vscode.TestItem>[] = [];
+        const walk = (item: vscode.TestItem): void => {
+          const data = itemData.get(item);
+          if (data?.kind === "test") {
+            out.push({filePath: data.filePath, test: data.test, value: item});
+            return;
+          }
+          item.children.forEach(child => walk(child));
+        };
+        controller.items.forEach(item => walk(item));
+        return out;
+      };
+
+      let targetItem = findMatchingTestCandidate(collectCandidates(), diskPath ?? filePath, qualifiedName);
+      if (!targetItem) {
+        await discoverAllTests();
+        targetItem = findMatchingTestCandidate(collectCandidates(), diskPath ?? filePath, qualifiedName);
+      }
+
+      if (targetItem) {
+        const cts = new vscodeApi.CancellationTokenSource();
+        try {
+          await runProfileHandler(
+            new vscodeApi.TestRunRequest([targetItem], undefined, runProfile),
+            cts.token
+          );
+        } finally {
+          cts.dispose();
+        }
+        return;
+      }
+
+      const fallbackFile = diskPath ?? vscodeApi.window.activeTextEditor?.document.uri.fsPath;
+      const folder = fallbackFile
+        ? vscodeApi.workspace.getWorkspaceFolder(vscodeApi.Uri.file(fallbackFile))
+        : vscodeApi.workspace.workspaceFolders?.[0];
+      const projectDir = (fallbackFile ? findNearestProjectDir(fallbackFile, folder?.uri.fsPath) : undefined)
+        ?? folder?.uri.fsPath;
+      if (!projectDir) {
+        void vscodeApi.window.showErrorMessage(`Could not locate a Haxeon project to run test "${qualifiedName}".`);
+        return;
+      }
+
+      const configured = vscodeApi.workspace.getConfiguration("haxeon", folder?.uri).get<string>("server.path", "haxeon");
+      const workspacePaths = (vscodeApi.workspace.workspaceFolders ?? []).map(entry => entry.uri.fsPath);
+      const resolved = resolveCli(configured, workspacePaths.length > 0 ? workspacePaths : [projectDir]);
+      if (!resolved.found) {
+        void vscodeApi.window.showErrorMessage(
+          `Could not find Haxeon executable "${configured}". Install Haxeon or configure "haxeon.server.path" in Settings.`
+        );
+        return;
+      }
+
+      const execution = new vscodeApi.ShellExecution(
+        resolved.command,
+        ["test", "--color=never", "--", "--filter", qualifiedName],
+        {cwd: projectDir}
+      );
+      const task = new vscodeApi.Task(
+        {type: "haxeon", command: "test", args: ["--color=never", "--", "--filter", qualifiedName]},
+        folder ?? vscodeApi.TaskScope.Workspace,
+        `test ${qualifiedName}`,
+        "haxeon",
+        execution,
+        "$haxeon"
+      );
+      task.group = vscodeApi.TaskGroup.Test;
+      await vscodeApi.tasks.executeTask(task);
+    }
+  );
+
   context.subscriptions.push(
     controller,
     runProfile,
     debugProfile,
+    runTestCommand,
     watcher,
     openDocListener,
     changeDocListener,

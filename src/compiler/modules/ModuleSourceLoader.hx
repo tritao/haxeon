@@ -375,35 +375,35 @@ class ModuleSourceLoader {
 		return switch len {
 			case 4:
 				bytes.get(start) == 'e'.code && bytes.get(start + 1) == 'n'.code
-				&& bytes.get(start + 2) == 'u'.code && bytes.get(start + 3) == 'm'.code;
+					&& bytes.get(start + 2) == 'u'.code && bytes.get(start + 3) == 'm'.code;
 			case 5:
 				bytes.get(start) == 'c'.code && bytes.get(start + 1) == 'l'.code
-				&& bytes.get(start + 2) == 'a'.code && bytes.get(start + 3) == 's'.code
-				&& bytes.get(start + 4) == 's'.code;
+					&& bytes.get(start + 2) == 'a'.code && bytes.get(start + 3) == 's'.code
+					&& bytes.get(start + 4) == 's'.code;
 			case 6:
 				bytes.get(start) == 's'.code && bytes.get(start + 1) == 't'.code
-				&& bytes.get(start + 2) == 'r'.code && bytes.get(start + 3) == 'u'.code
-				&& bytes.get(start + 4) == 'c'.code && bytes.get(start + 5) == 't'.code;
+					&& bytes.get(start + 2) == 'r'.code && bytes.get(start + 3) == 'u'.code
+					&& bytes.get(start + 4) == 'c'.code && bytes.get(start + 5) == 't'.code;
 			case 7:
 				bytes.get(start) == 't'.code && bytes.get(start + 1) == 'y'.code
-				&& bytes.get(start + 2) == 'p'.code && bytes.get(start + 3) == 'e'.code
-				&& bytes.get(start + 4) == 'd'.code && bytes.get(start + 5) == 'e'.code
-				&& bytes.get(start + 6) == 'f'.code;
+					&& bytes.get(start + 2) == 'p'.code && bytes.get(start + 3) == 'e'.code
+					&& bytes.get(start + 4) == 'd'.code && bytes.get(start + 5) == 'e'.code
+					&& bytes.get(start + 6) == 'f'.code;
 			case 8:
 				(bytes.get(start) == 'f'.code && bytes.get(start + 1) == 'u'.code
-				&& bytes.get(start + 2) == 'n'.code && bytes.get(start + 3) == 'c'.code
-				&& bytes.get(start + 4) == 't'.code && bytes.get(start + 5) == 'i'.code
-				&& bytes.get(start + 6) == 'o'.code && bytes.get(start + 7) == 'n'.code)
-				|| (bytes.get(start) == 'a'.code && bytes.get(start + 1) == 'b'.code
-				&& bytes.get(start + 2) == 's'.code && bytes.get(start + 3) == 't'.code
-				&& bytes.get(start + 4) == 'r'.code && bytes.get(start + 5) == 'a'.code
-				&& bytes.get(start + 6) == 'c'.code && bytes.get(start + 7) == 't'.code);
+					&& bytes.get(start + 2) == 'n'.code && bytes.get(start + 3) == 'c'.code
+					&& bytes.get(start + 4) == 't'.code && bytes.get(start + 5) == 'i'.code
+					&& bytes.get(start + 6) == 'o'.code && bytes.get(start + 7) == 'n'.code)
+					|| (bytes.get(start) == 'a'.code && bytes.get(start + 1) == 'b'.code
+					&& bytes.get(start + 2) == 's'.code && bytes.get(start + 3) == 't'.code
+					&& bytes.get(start + 4) == 'r'.code && bytes.get(start + 5) == 'a'.code
+					&& bytes.get(start + 6) == 'c'.code && bytes.get(start + 7) == 't'.code);
 			case 9:
 				bytes.get(start) == 'i'.code && bytes.get(start + 1) == 'n'.code
-				&& bytes.get(start + 2) == 't'.code && bytes.get(start + 3) == 'e'.code
-				&& bytes.get(start + 4) == 'r'.code && bytes.get(start + 5) == 'f'.code
-				&& bytes.get(start + 6) == 'a'.code && bytes.get(start + 7) == 'c'.code
-				&& bytes.get(start + 8) == 'e'.code;
+					&& bytes.get(start + 2) == 't'.code && bytes.get(start + 3) == 'e'.code
+					&& bytes.get(start + 4) == 'r'.code && bytes.get(start + 5) == 'f'.code
+					&& bytes.get(start + 6) == 'a'.code && bytes.get(start + 7) == 'c'.code
+					&& bytes.get(start + 8) == 'e'.code;
 			default: false;
 		};
 	}
