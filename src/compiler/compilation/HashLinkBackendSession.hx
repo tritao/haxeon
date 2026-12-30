@@ -68,8 +68,10 @@ class HashLinkBackendSession implements BackendSession {
 	public function backendTarget():BackendTarget
 		return HashLink;
 
+	#if !wasm
 	public function hashLink():Null<HashLinkBackendSession>
 		return this;
+	#end
 
 	public function wasm():Null<WasmBackendSession>
 		return null;

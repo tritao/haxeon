@@ -45,8 +45,8 @@ import compiler.types.Typer;
 import compiler.types.Typer.TyperPhaseMetrics;
 import std.bytes.Bytes;
 import std.time.Clock;
+import compiler.core.HostEnv;
 import runtime.ValueText;
-import std.process.Environment;
 
 /** Public alias for a host-native declaration accepted by the compiler. */
 typedef BaseNativeFunction = NativeDefinition;
@@ -601,6 +601,9 @@ class CompilerBase {
 	 * build. False when the compiler no longer holds that state.
 	 */
 	public function retractPublication(revision:Int):Bool {
+		#if wasm
+		return false;
+		#else
 		var current = (state.backend.hashLink());
 		if (current == null)
 			return false;
@@ -617,6 +620,7 @@ class CompilerBase {
 		assembler.continueRevisions(latest);
 		state.backend = retracted.over(assembler);
 		return true;
+		#end
 	}
 
 	public function registerNative(name:String, library:String, symbol:String, arguments:Array<CompilerType>,
@@ -750,6 +754,9 @@ class CompilerBase {
 	}
 
 	public function compact(entryModule:String):BaseCompileResult {
+		#if wasm
+		throw new InternalError("Compacting a module is a HashLink operation");
+		#else
 		if (analysisOnly)
 			throw new InternalError("an analysis-only session (Compiler.analysisOnly) does not build");
 		sessionUsed = true;
@@ -760,6 +767,7 @@ class CompilerBase {
 		var result = new CompilationTransaction(this, entryModule, null, hashLink.compacting()).run();
 		rememberCompile(entryModule, true, result);
 		return result;
+		#end
 	}
 
 	/**
@@ -1208,7 +1216,7 @@ class CompilerBase {
 			&& cachedCompileSettings == settings) {
 			if (token != null)
 				token.check();
-			if (Environment.variable("HAXEON_EXPLAIN_INVALIDATION") != null)
+			if (HostEnv.variable("HAXEON_EXPLAIN_INVALIDATION") != null)
 				CompilationPipeline.explainInvalidation([], [], []);
 			return {ir: cached.ir,
 				// The module is the one the last build delivered; there is nothing to patch.

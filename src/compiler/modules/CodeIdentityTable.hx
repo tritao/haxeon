@@ -2,12 +2,12 @@ package compiler.modules;
 
 import compiler.compilation.CompilationContext;
 import compiler.core.DiskFiles;
+import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.StdlibNames;
 import compiler.core.TextDigest;
-import std.process.Environment;
 import std.text.StringBuilder;
 
 /**
@@ -53,7 +53,7 @@ class CodeIdentityTable {
 	 */
 	static function dumpGraph(modules:Map<String, ModuleState>, names:Array<String>,
 			computed:Map<String, String>):Void {
-		var path = Environment.variable("HAXEON_IDENTITY_GRAPH");
+		var path = HostEnv.variable("HAXEON_IDENTITY_GRAPH");
 		if (path == null || path == "")
 			return;
 		var lines:Array<String> = [];
@@ -251,7 +251,7 @@ class CodeIdentityTable {
 			return version;
 		}
 		#end
-		var program = Environment.programPath().toString(), hashes = [];
+		var program = HostEnv.programPath(), hashes = [];
 		try {
 			if (DiskFiles.exists(program + TextDigest.PROGRAM_IDENTITY_SUFFIX))
 				hashes.push("identity:" + DiskFiles.readText(program + TextDigest.PROGRAM_IDENTITY_SUFFIX));

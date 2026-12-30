@@ -1,5 +1,364 @@
 package compiler.core;
 
+#if wasm
+import std.bytes.Bytes;
+
+/**
+ * A growable column of 32-bit integers backed by `std.bytes.Bytes` on Wasm.
+ */
+abstract IntColumn(IntColumnStorage) {
+	public var length(get, never):Int;
+
+	public inline function new()
+		this = new IntColumnStorage();
+
+	inline function get_length():Int
+		return this.length;
+
+	@:arrayAccess
+	public inline function get(index:Int):Int
+		return this.get(index);
+
+	@:arrayAccess
+	public inline function set(index:Int, value:Int):Int
+		return this.set(index, value);
+
+	public inline function push(value:Int):Int
+		return this.push(value);
+
+	public inline function push2(a:Int, b:Int):Void
+		this.push2(a, b);
+
+	public inline function push3(a:Int, b:Int, c:Int):Void
+		this.push3(a, b, c);
+
+	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void
+		this.push4(a, b, c, d);
+
+	public inline function push5(a:Int, b:Int, c:Int, d:Int, e:Int):Void
+		this.push5(a, b, c, d, e);
+
+	public inline function push6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void
+		this.push6(a, b, c, d, e, f);
+
+	public inline function appendFrom(from:IntColumn):Void
+		this.appendFrom(cast from);
+
+	public inline function resize(length:Int):Void
+		this.resize(length);
+
+	public inline function truncate(length:Int):Void
+		if (length < this.length)
+			this.resize(length);
+
+	public inline function reserve(capacity:Int):Void
+		this.reserve(capacity);
+
+	public inline function copy():IntColumn
+		return cast this.copy();
+
+	public inline function assign(from:IntColumn):Void
+		this.assign(cast from);
+
+	public inline function assignSlice(from:IntColumn, start:Int, count:Int):Void
+		this.assignSlice(cast from, start, count);
+
+	public inline function release():Void
+		this.release();
+
+	public inline function keepCold():Void {}
+
+	public inline function splice(start:Int, count:Int):Void
+		this.splice(start, count);
+
+	public inline function insert(at:Int, value:Int):Void
+		this.insert(at, value);
+
+	public inline function insert3(at:Int, a:Int, b:Int, c:Int):Void
+		this.insert3(at, a, b, c);
+
+	public inline function iterator():IntColumnIterator
+		return new IntColumnIterator(cast this);
+
+	public inline function writeTo(target:Bytes, at:Int):Void
+		this.writeTo(target, at);
+
+	public inline function writeSliceTo(start:Int, count:Int, target:Bytes, at:Int):Void
+		this.writeSliceTo(start, count, target, at);
+
+	public inline function writeToSlab(target:AtomicSlab, at:Int):Void
+		this.writeTo(target.rawBytes(), at << 2);
+
+	public inline function assignSlab(source:AtomicSlab, at:Int, count:Int):Void
+		this.assignBytes(source.rawBytes(), at << 2, count);
+
+	public static function ofBytes(bytes:Bytes, at:Int, count:Int):IntColumn {
+		if (at < 0 || count < 0 || at + count * 4 > bytes.length)
+			throw new InternalError('An integer column of $count entries from $at is outside its ${bytes.length} bytes');
+		var storage = new IntColumnStorage();
+		storage.take(bytes, at, count);
+		return cast storage;
+	}
+
+	public static function of(values:Array<Int>):IntColumn {
+		var column = new IntColumn();
+		column.resize(values.length);
+		for (index in 0...values.length)
+			column[index] = values[index];
+		return column;
+	}
+}
+
+private class IntColumnStorage {
+	static final EMPTY = Bytes.alloc(0);
+	static inline final MAX_ENTRIES = 0x1FFFFFFF;
+
+	var data:Bytes = EMPTY;
+	public var length = 0;
+	public var capacity = 0;
+
+	public function new() {}
+
+	public inline function get(index:Int):Int {
+		if ((cast index:UInt32) >= (cast length:UInt32))
+			throw new InternalError('An integer column of $length entries has no entry $index');
+		return data.getInt32(index << 2);
+	}
+
+	public inline function set(index:Int, value:Int):Int {
+		if ((cast index:UInt32) >= (cast length:UInt32))
+			lengthen(index);
+		data.setInt32(index << 2, value);
+		return value;
+	}
+
+	public inline function push(value:Int):Int {
+		if (length >= capacity)
+			grow(length + 1);
+		data.setInt32(length << 2, value);
+		return ++length;
+	}
+
+	public inline function push2(a:Int, b:Int):Void {
+		var end = length + 2;
+		if (end > capacity)
+			grow(end);
+		var at = length << 2;
+		data.setInt32(at, a);
+		data.setInt32(at + 4, b);
+		length = end;
+	}
+
+	public inline function push3(a:Int, b:Int, c:Int):Void {
+		var end = length + 3;
+		if (end > capacity)
+			grow(end);
+		var at = length << 2;
+		data.setInt32(at, a);
+		data.setInt32(at + 4, b);
+		data.setInt32(at + 8, c);
+		length = end;
+	}
+
+	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void {
+		var end = length + 4;
+		if (end > capacity)
+			grow(end);
+		var at = length << 2;
+		data.setInt32(at, a);
+		data.setInt32(at + 4, b);
+		data.setInt32(at + 8, c);
+		data.setInt32(at + 12, d);
+		length = end;
+	}
+
+	public inline function push5(a:Int, b:Int, c:Int, d:Int, e:Int):Void {
+		var end = length + 5;
+		if (end > capacity)
+			grow(end);
+		var at = length << 2;
+		data.setInt32(at, a);
+		data.setInt32(at + 4, b);
+		data.setInt32(at + 8, c);
+		data.setInt32(at + 12, d);
+		data.setInt32(at + 16, e);
+		length = end;
+	}
+
+	public inline function push6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void {
+		var end = length + 6;
+		if (end > capacity)
+			grow(end);
+		var at = length << 2;
+		data.setInt32(at, a);
+		data.setInt32(at + 4, b);
+		data.setInt32(at + 8, c);
+		data.setInt32(at + 12, d);
+		data.setInt32(at + 16, e);
+		data.setInt32(at + 20, f);
+		length = end;
+	}
+
+	public function appendFrom(from:IntColumnStorage):Void {
+		var count = from.length;
+		if (count == 0)
+			return;
+		var end = length + count;
+		if (end > capacity)
+			grow(end);
+		data.blit(length << 2, from.data, 0, count << 2);
+		length = end;
+	}
+
+	function grow(required:Int):Void {
+		if (required <= capacity)
+			return;
+		var current = capacity > length ? capacity : length;
+		var size = current < 4 ? 4 : current > MAX_ENTRIES - (current >> 1)
+			? MAX_ENTRIES : current + (current >> 1);
+		reserve(size < required ? required : size);
+	}
+
+	public function reserve(required:Int):Void {
+		if (required <= capacity)
+			return;
+		if (required > MAX_ENTRIES)
+			throw new InternalError('An integer column cannot hold $required entries');
+		var grown = Bytes.alloc(required << 2);
+		var kept = length < required ? length : required;
+		if (kept > 0)
+			grown.blit(0, data, 0, kept << 2);
+		data = grown;
+		capacity = required;
+	}
+
+	function lengthen(index:Int):Void {
+		if (index < 0)
+			throw new InternalError('An integer column of $length entries has no entry $index');
+		resize(index + 1);
+	}
+
+	public function resize(required:Int):Void {
+		if (required < 0)
+			throw new InternalError('An integer column cannot be $required long');
+		if (required > length) {
+			grow(required);
+			for (i in length...required)
+				data.setInt32(i << 2, 0);
+		}
+		length = required;
+	}
+
+	public function assign(from:IntColumnStorage):Void {
+		grow(from.length);
+		if (from.length > 0)
+			data.blit(0, from.data, 0, from.length << 2);
+		length = from.length;
+	}
+
+	public function assignSlice(from:IntColumnStorage, start:Int, count:Int):Void {
+		if (count == 0) {
+			length = 0;
+			return;
+		}
+		reserve(count);
+		data.blit(0, from.data, start << 2, count << 2);
+		length = count;
+	}
+
+	public function take(bytes:Bytes, at:Int, count:Int):Void {
+		reserve(count);
+		if (count > 0)
+			data.blit(0, bytes, at, count << 2);
+		length = count;
+	}
+
+	public function writeTo(target:Bytes, at:Int):Void
+		if (length > 0)
+			target.blit(at, data, 0, length << 2);
+
+	public function assignBytes(source:Bytes, at:Int, count:Int):Void {
+		if (count > capacity)
+			reserve(count);
+		if (count > 0)
+			data.blit(0, source, at, count << 2);
+		length = count;
+	}
+
+	public function writeSliceTo(start:Int, count:Int, target:Bytes, at:Int):Void
+		if (count > 0)
+			target.blit(at, data, start << 2, count << 2);
+
+	public function copy():IntColumnStorage {
+		var result = new IntColumnStorage();
+		if (length > 0) {
+			result.reserve(length);
+			result.data.blit(0, data, 0, length << 2);
+			result.length = length;
+		}
+		return result;
+	}
+
+	public function release():Void {
+		data = EMPTY;
+		length = 0;
+		capacity = 0;
+	}
+
+	public function splice(start:Int, count:Int):Void {
+		if (start < 0 || count < 0 || start + count > length)
+			throw new InternalError('An integer column of $length entries has no entries $start...${start + count}');
+		data.blit(start << 2, data, (start + count) << 2, (length - start - count) << 2);
+		length -= count;
+	}
+
+	public function insert(at:Int, value:Int):Void {
+		if (at < 0 || at > length)
+			throw new InternalError('An integer column of $length entries cannot take an entry at $at');
+		grow(length + 1);
+		data.blit((at + 1) << 2, data, at << 2, (length - at) << 2);
+		data.setInt32(at << 2, value);
+		length++;
+	}
+
+	public function insert3(at:Int, a:Int, b:Int, c:Int):Void {
+		if (at < 0 || at > length)
+			throw new InternalError('An integer column of $length entries cannot take 3 entries at $at');
+		grow(length + 3);
+		if (at < length)
+			data.blit((at + 3) << 2, data, at << 2, (length - at) << 2);
+		var pos = at << 2;
+		data.setInt32(pos, a);
+		data.setInt32(pos + 4, b);
+		data.setInt32(pos + 8, c);
+		length += 3;
+	}
+}
+
+class IntColumnPacker {
+	public function new(totalEntries:Int) {
+		if (totalEntries > 0x1FFFFFFF)
+			throw new InternalError('Packed integer columns cannot hold $totalEntries entries');
+	}
+
+	public function pack(source:IntColumn):IntColumn
+		return source.length == 0 ? new IntColumn() : source.copy();
+}
+
+class IntColumnIterator {
+	final column:IntColumn;
+	var index = 0;
+
+	public inline function new(column:IntColumn)
+		this.column = column;
+
+	public inline function hasNext():Bool
+		return index < column.length;
+
+	public inline function next():Int
+		return column[index++];
+}
+#else
 import runtime.memory.CollectedBlocks;
 import runtime.memory.RawPtr;
 import runtime.memory.Span;
@@ -355,6 +714,7 @@ private class IntColumnStorage extends Span<Int> {
 	}
 
 	public function keepCold():Void {
+		#if !wasm
 		var arena = ColdArena.active();
 		if (arena == null || length == 0 || runtime.StoreNatives.holds(base))
 			return;
@@ -369,6 +729,7 @@ private class IntColumnStorage extends Span<Int> {
 			CollectedBlocks.free(old);
 		// None is its own, so one more entry moves the column back.
 		capacity = 0;
+		#end
 	}
 
 	public function splice(start:Int, count:Int):Void {
@@ -452,3 +813,4 @@ class IntColumnIterator {
 	public inline function next():Int
 		return column[index++];
 }
+#end

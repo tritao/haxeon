@@ -1,6 +1,7 @@
 package compiler.modules;
 
 import compiler.core.DiskFiles;
+import compiler.core.HostEnv;
 import compiler.core.Paths;
 import compiler.core.WideDigest;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
@@ -9,8 +10,6 @@ import compiler.modules.CompilationUnitArtifact.NamedBlob;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import std.fs.Files;
-import std.process.Environment;
-import std.process.OperatingSystem;
 import std.text.StringBuilder;
 import std.time.Clock;
 
@@ -60,8 +59,8 @@ class CompilationUnitCache {
 	 * when the SDK ships a prebuilt stdlib unit cache.
 	 */
 	public static function defaultReadOnlyRoots(?writableRoot:String):Array<String> {
-		var roots = parseReadOnlyRoots(Environment.variable(READONLY_ENV), writableRoot);
-		var sdk = Environment.variable("HAXEON_SDK");
+		var roots = parseReadOnlyRoots(HostEnv.variable(READONLY_ENV), writableRoot);
+		var sdk = HostEnv.variable("HAXEON_SDK");
 		if (sdk != null && sdk.trim() != "") {
 			var sdkUnitCache = Paths.join([Paths.normalize(sdk.trim()), "unit-cache"]);
 			if (DiskFiles.exists(sdkUnitCache) && DiskFiles.isDirectory(sdkUnitCache))
@@ -78,7 +77,7 @@ class CompilationUnitCache {
 	public static function parseReadOnlyRoots(raw:Null<String>, ?writableRoot:String):Array<String> {
 		if (raw == null || raw.trim() == "")
 			return [];
-		var separator = Environment.operatingSystem() == OperatingSystem.Windows ? ";" : ":";
+		var separator = HostEnv.isWindows() ? ";" : ":";
 		return normalizeReadOnlyRoots(raw.split(separator), writableRoot);
 	}
 

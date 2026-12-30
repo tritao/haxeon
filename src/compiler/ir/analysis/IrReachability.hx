@@ -1,6 +1,7 @@
 package compiler.ir.analysis;
 
 import compiler.core.DiskFiles;
+import compiler.core.HostEnv;
 import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
@@ -14,7 +15,6 @@ import compiler.ir.analysis.IrEdges.IrEdgeGivers;
 import compiler.ir.analysis.IrEdges.IrEdgeKind;
 import compiler.ir.pipeline.IrColdReads;
 import compiler.ir.pipeline.IrFunctionIndex;
-import std.process.Environment;
 
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrObject;
@@ -1120,12 +1120,12 @@ class IrConstructed {
  */
 class IrReachabilityReport {
 	public static function enabled():Bool {
-		var path = Environment.variable("HAXEON_REACHABILITY_REPORT");
+		var path = HostEnv.variable("HAXEON_REACHABILITY_REPORT");
 		return path != null && path != "";
 	}
 
 	public static function report(point:String, program:IrProgram):Void {
-		var path = Environment.variable("HAXEON_REACHABILITY_REPORT");
+		var path = HostEnv.variable("HAXEON_REACHABILITY_REPORT");
 		if (path == null || path == "")
 			return;
 		var entries = [program.entryPoint];

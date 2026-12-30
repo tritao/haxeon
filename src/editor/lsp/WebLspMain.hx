@@ -176,7 +176,7 @@ class WebLspMain {
 	@:expose public static function removeFile():Int {
 		try {
 			var path = inputBytes.toString();
-			if (path.length > 0 && FileSystem.exists(path) && !FileSystem.isDirectory(path))
+			if (!path.isEmpty() && FileSystem.exists(path) && !FileSystem.isDirectory(path))
 				FileSystem.deleteFile(path);
 			runnerCompiler = null;
 			runnerFilesKey = "";
@@ -204,7 +204,7 @@ class WebLspMain {
 	@:expose public static function init():Int {
 		try {
 			var requested = inputBytes.length > 0 ? inputBytes.toString() : "/stdlib";
-			if (requested.length > 0)
+			if (!requested.isEmpty())
 				stdlibPath = requested;
 			runnerCompiler = null;
 			runnerTarget = "";
@@ -363,7 +363,7 @@ class WebLspMain {
 				var pos = body.position(row);
 				if (pos.located()) {
 					var path = SourceAnchor.at(pos.anchor()).path;
-					if (path.length > 0)
+					if (!path.isEmpty())
 						return path;
 				}
 				row = body.nextRow(row);
@@ -373,7 +373,7 @@ class WebLspMain {
 	}
 
 	static function isUserPath(path:Null<String>, userPaths:Map<String, Bool>):Bool {
-		if (path == null || path.length == 0)
+		if (path == null || path.isEmpty())
 			return false;
 		if (userPaths.exists(path) || userPaths.exists(Path.normalize(path)))
 			return true;
@@ -391,20 +391,20 @@ class WebLspMain {
 				case Ordinary | SourceLambda: true;
 				default: false;
 			};
-			if (!keepKind || fn.name.indexOf("$") >= 0)
+			if (!keepKind || fn.name.contains("$"))
 				continue;
 			var srcPath = bodySourcePath(fn.body);
 			if (!isUserPath(srcPath, userPaths))
 				continue;
 			userBodies.push(fn.body);
 			userFnNames.set(fn.name, true);
-			var dot = fn.name.lastIndexOf(".");
-			if (dot > 0)
-				userOwnerPrefixes.set(fn.name.substr(0, dot), true);
+			var dot = fn.name.findLast(".");
+			if (dot != null)
+				userOwnerPrefixes.set(fn.name.slice(fn.name.startIndex(), dot), true);
 		}
 		var userObjects:Array<IrObject> = [];
 		for (obj in program.objects) {
-			if (obj.name.indexOf("$") >= 0)
+			if (obj.name.contains("$"))
 				continue;
 			var isUser = userOwnerPrefixes.exists(obj.name);
 			if (!isUser) {
@@ -415,7 +415,7 @@ class WebLspMain {
 					}
 				}
 			}
-			if (!isUser && obj.isValue && obj.name.indexOf(".") < 0)
+			if (!isUser && obj.isValue && !obj.name.contains("."))
 				isUser = true;
 			if (isUser)
 				userObjects.push(obj);
@@ -424,8 +424,14 @@ class WebLspMain {
 			return "; (no user IR functions emitted)\n";
 		var text = "; Optimized Haxeon SSA IR (user types & functions)\n\n"
 			+ IrText.printModule(userObjects, userBodies);
-		if (text.length > 24000)
-			text = text.substr(0, 24000) + "\n; ... truncated ...\n";
+		if (text.byteLength() > 24000) {
+			var cut = text.startIndex(), end = text.endIndex(), count = 0;
+			while (count < 24000 && cut.isBefore(end)) {
+				cut = text.indexAfter(cut);
+				count++;
+			}
+			text = text.slice(text.startIndex(), cut) + "\n; ... truncated ...\n";
+		}
 		return text;
 	}
 
@@ -461,13 +467,13 @@ class WebLspMain {
 	}
 
 	static function ensureDirectory(dir:String):Void {
-		if (dir == null || dir.length == 0 || dir == "/")
+		if (dir == null || dir.isEmpty() || dir == "/")
 			return;
 		var normalized = Path.normalize(dir);
 		if (FileSystem.exists(normalized))
 			return;
 		var parent = Path.directory(normalized);
-		if (parent != normalized && parent.length > 0)
+		if (parent != normalized && !parent.isEmpty())
 			ensureDirectory(parent);
 		if (!FileSystem.exists(normalized))
 			FileSystem.createDirectory(normalized);

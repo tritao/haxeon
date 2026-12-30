@@ -2184,6 +2184,7 @@ private class SharedCompressWorker {
 	}
 
 	function compressRaw(size:Int):Void {
+		#if hl
 		if (size >= IrBodyCodec.COMPRESS_THRESHOLD) {
 			var maxPacked = std.compression.Lz4Block.maxCompressedSize(size);
 			if (packedScratch.length < maxPacked)
@@ -2196,6 +2197,7 @@ private class SharedCompressWorker {
 				return;
 			}
 		}
+		#end
 		lastUncompressedSize = 0;
 		emitIntoSlab(rawScratch, size);
 	}

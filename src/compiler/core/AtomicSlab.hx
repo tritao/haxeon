@@ -1,5 +1,82 @@
 package compiler.core;
 
+#if wasm
+import std.bytes.Bytes;
+
+/**
+ * WebAssembly backing for `AtomicSlab`: a GC-managed `Bytes` buffer (Wasm-GC `(array i8)`).
+ * Provides the exact same API as the HashLink `RawPtr<UInt8>` / `CollectedBlocks` implementation.
+ */
+abstract AtomicSlab(Null<Bytes>) from Null < Bytes > to Null<Bytes> {
+	public static inline function nullSlab():AtomicSlab
+		return cast null;
+
+	public static inline function ofBytes(bytes:Bytes):AtomicSlab
+		return cast bytes;
+
+	public static inline function alloc(byteCount:Int):AtomicSlab
+		return cast Bytes.alloc(byteCount <= 0 ? 0 : byteCount);
+
+	public static inline function align4(byteCount:Int):Int
+		return (byteCount + 3) & ~3;
+
+	public static inline function align8(byteCount:Int):Int
+		return (byteCount + 7) & ~7;
+
+	public static inline function intSlotsForBytes(byteCount:Int):Int
+		return (byteCount + 3) >> 2;
+
+	public inline function isNull():Bool
+		return this == null;
+
+	public inline function free():Void {}
+
+	public inline function freeIfNonNull():AtomicSlab
+		return cast null;
+
+	public inline function rawBytes():Bytes {
+		var value = this;
+		if (value == null)
+			throw new InternalError("Attempted to access a null AtomicSlab");
+		return value;
+	}
+
+	public inline function getByte(index:Int):Int
+		return rawBytes().get(index);
+
+	public inline function setByte(index:Int, value:Int):Void
+		rawBytes().set(index, value & 0xff);
+
+	public inline function getInt(index:Int):Int
+		return rawBytes().getInt32(index << 2);
+
+	public inline function setInt(index:Int, value:Int):Void
+		rawBytes().setInt32(index << 2, value);
+
+	public inline function getInt64(index:Int):Int64
+		return rawBytes().getInt64(index << 3);
+
+	public inline function setInt64(index:Int, value:Int64):Void
+		rawBytes().setInt64(index << 3, value);
+
+	public inline function copyFrom(destByteOffset:Int, source:AtomicSlab, sourceByteOffset:Int, byteCount:Int):Void {
+		if (byteCount > 0)
+			rawBytes().blit(destByteOffset, source.rawBytes(), sourceByteOffset, byteCount);
+	}
+
+	public inline function copyToBytes(target:Bytes, destByteOffset:Int, sourceByteOffset:Int,
+			byteCount:Int):Void {
+		if (byteCount > 0)
+			target.blit(destByteOffset, rawBytes(), sourceByteOffset, byteCount);
+	}
+
+	public inline function fillBytes(byteOffset:Int, byteCount:Int, value:Int):Void {
+		var data = rawBytes(), byte = value & 0xff;
+		for (i in 0...byteCount)
+			data.set(byteOffset + i, byte);
+	}
+}
+#else
 import runtime.memory.CollectedBlocks;
 import runtime.memory.RawPtr;
 
@@ -120,3 +197,4 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 	public inline function fillBytes(byteOffset:Int, byteCount:Int, value:Int):Void
 		CollectedBlocks.fill(this, byteOffset, byteCount, value);
 }
+#end

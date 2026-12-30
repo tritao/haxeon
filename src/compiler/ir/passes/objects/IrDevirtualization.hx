@@ -1,7 +1,7 @@
 package compiler.ir.passes.objects;
 
 import compiler.core.ErrorStream;
-import std.process.Environment;
+import compiler.core.HostEnv;
 import std.text.StringBuilder;
 import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
@@ -80,7 +80,7 @@ class IrDevirtualization extends IrFunctionPass {
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
-		var stats = Environment.variable("HAXEON_IR_DEVIRT_STATS");
+		var stats = HostEnv.variable("HAXEON_IR_DEVIRT_STATS");
 		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		return new IrDevirtualization(IrProgramIndex.of(program), context.passScratch, context.stageMemos,
 			true, statsEnabled, program);

@@ -89,6 +89,10 @@ class LspDispatcher {
 			method = parsedMethod(parsed);
 		if (method == "$/cancelRequest") {
 			protocol.handleParsed(parsed);
+			// Wake the worker so an already-cancelled queued workspace/diagnostic answers -32800 promptly.
+			available.acquire();
+			announce();
+			available.release();
 			return false;
 		}
 		var requestId:Dynamic = parsed == null ? null : DynamicAccess.field(parsed, "id");
@@ -118,7 +122,8 @@ class LspDispatcher {
 				|| method == "textDocument/didChange"
 				|| method == "textDocument/didClose"
 				|| method == "workspace/didChangeWatchedFiles",
-			foregroundRequest = requestId != null,
+			isSweep = method == "workspace/diagnostic",
+			foregroundRequest = requestId != null && !isSweep,
 			resumeDiagnostics = changesDocument
 				|| (foregroundRequest && hasDiagnosticsPending()),
 			workspaceChanged = method == "initialize"
@@ -154,7 +159,7 @@ class LspDispatcher {
 			stop: false,
 			generation: 0,
 			projects: projects
-		}, isColoring(method) ? coloring : interactive)) {
+		}, isColoring(method) ? coloring : isSweep ? background : interactive)) {
 			if (requestId != null && method != null)
 				protocol.retireRequest(requestId);
 			return false;
@@ -229,6 +234,12 @@ class LspDispatcher {
 		for (task in coloring)
 			protocol.retireRequest(task.requestId);
 		coloring.truncate(0);
+		var droppedIds:Array<Dynamic> = [];
+		for (task in background)
+			if (task.requestId != null && task.method != null) {
+				protocol.retireRequest(task.requestId);
+				droppedIds.push(task.requestId);
+			}
 		background.truncate(0);
 		protocol.cancelPendingDiagnostics();
 		interactive.push({
@@ -240,6 +251,14 @@ class LspDispatcher {
 		});
 		announce();
 		available.release();
+		for (droppedId in droppedIds)
+			try
+				emit(DynamicJson.stringify({
+					jsonrpc: "2.0",
+					id: droppedId,
+					error: {code: -32800, message: "Request cancelled"}
+				}))
+			catch (_:Exception) {}
 		stopped.acquire();
 		debounceStopped.acquire();
 		syntax.finish();
@@ -523,6 +542,20 @@ class LspDispatcher {
 					break;
 				}
 			}
+			// Fast-path cancelled queued workspace/diagnostic requests so they answer -32800 immediately.
+			var cancelledIndex = -1;
+			for (index in 0...background.length) {
+				var candidate = background[index];
+				if (candidate.requestId != null && candidate.method == "workspace/diagnostic"
+					&& protocol.isRequestCancelled(candidate.requestId)) {
+					cancelledIndex = index;
+					break;
+				}
+			}
+			if (cancelledIndex >= 0) {
+				task = background.splice(cancelledIndex, 1)[0];
+				break;
+			}
 			if (coloring.length > 0) {
 				// The visible lines' before a whole file's.
 				var first = 0;
@@ -551,8 +584,14 @@ class LspDispatcher {
 					_ = available.wait();
 				continue;
 			}
-			// Only workspace indexing is left: diagnostics were taken above.
-			var nextBg = background.shift();
+			// Preemptible workspace/diagnostic runs before background workspace indexing chunks.
+			var sweepIndex = -1;
+			for (index in 0...background.length)
+				if (!background[index].workspaceIndex) {
+					sweepIndex = index;
+					break;
+				}
+			var nextBg = sweepIndex < 0 ? background.shift() : background.splice(sweepIndex, 1)[0];
 			if (nextBg != null) {
 				task = nextBg;
 				break;

@@ -173,20 +173,26 @@ class QueryStoreFiles {
 			return null;
 		try {
 			var result = use(bytes);
+			#if hl
 			runtime.StoreNatives.unmap(bytes);
+			#end
 			return result;
 		} catch (error:Exception) {
+			#if hl
 			runtime.StoreNatives.unmap(bytes);
+			#end
 			throw error;
 		}
 	}
 
 	/** Deterministically releases any OS memory mappings backing `segments`. */
 	public static function unmapAll(segments:Null<Array<Bytes>>):Void {
+		#if hl
 		if (segments == null)
 			return;
 		for (bytes in segments)
 			runtime.StoreNatives.unmap(bytes);
+		#end
 	}
 
 	/**
@@ -399,11 +405,16 @@ class QueryStoreFiles {
 	}
 
 	/** Takes the lock of `file` without waiting; returns its release, or null when another process holds it. */
-	static function tryLock(file:String):Null<() -> Void>
+	static function tryLock(file:String):Null<() -> Void> {
+		#if wasm
+		return () -> {};
+		#else
 		return switch std.fs.FileLock.tryAcquire(file) {
 			case Ok(held) if (held != null): () -> held.release();
 			case _: null;
 		}
+		#end
+	}
 
 	/** Takes the store's lock, waiting while another process holds it; returns its release, or null after the wait. */
 	static function lock(directory:String):Null<() -> Void> {

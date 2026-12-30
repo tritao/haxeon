@@ -1,7 +1,7 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.ErrorStream;
-import std.process.Environment;
+import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -86,7 +86,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	}
 
 	static inline function envFlagEnabled(name:String):Bool {
-		var value = Environment.variable(name);
+		var value = HostEnv.variable(name);
 		return value != null && !value.isEmpty() && value != "0";
 	}
 

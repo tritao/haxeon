@@ -82,7 +82,7 @@ class WasmLinearBackend {
 		return WasmDynamicCalls.run(program);
 
 	public static function compileWithCache(program:IrProgram, options:BackendOptions,
-			unitCache:Null<StoredBackendUnits>):WasmCompilation {
+			unitCache:Null<StoredBackendUnits>, ?sources:compiler.core.SourceAnchor.SourceAnchors):WasmCompilation {
 		var target = WasmTarget.forBackend(options.target, options.debugNames);
 		if (target.referenceModel != Linear32)
 			throw new InternalError("WasmLinearBackend only supports linear wasm32, not " + Std.string(options.target));
@@ -106,7 +106,7 @@ class Wasm32OnlyBackendRegistry implements BackendRegistry {
 			throw new InternalError("Live identity state is not supported in a wasm32-only session");
 		return {
 			moduleId: Bytes.alloc(16),
-			backend: new WasmBackendSession(Wasm32, WasmLinearBackend.compileWithCache),
+			backend: new WasmBackendSession(Wasm32, null, null, WasmLinearBackend.compileWithCache),
 			publishedAbi: null,
 			classIds: null,
 			publicationTracking: false,
@@ -122,15 +122,31 @@ class Wasm32OnlyBackendRegistry implements BackendRegistry {
 	}
 
 	public function sessionForTarget(target:BackendTarget, current:BackendSession):BackendSession
-		return target == Wasm32 ? new WasmBackendSession(Wasm32, WasmLinearBackend.compileWithCache) : current;
+		return target == Wasm32 ? new WasmBackendSession(Wasm32, null, null, WasmLinearBackend.compileWithCache)
+			: current;
 
 	public function supportsTarget(target:BackendTarget):Bool
 		return target == Wasm32;
 
 	public function createSessionCaches(queries:QueryDatabase, stageMemos:IrStageMemos,
 			functions:IrFunctionTable):Null<BackendSessionCaches>
-		return new WasmSessionCaches(queries, functions);
+		return new WasmOnlySessionCaches(queries, functions);
 
 	public function exportIdentityState(compiler:compiler.CompilerBase):Bytes
 		return Bytes.alloc(0);
+}
+
+private class WasmOnlySessionCaches implements WasmCacheProvider {
+	public var storedWasmUnits(default, null):StoredBackendUnits;
+	public var storedWasmManifest(default, null):compiler.backend.wasm.incremental.StoredWasmManifest;
+
+	public function new(queries:QueryDatabase, functions:IrFunctionTable) {
+		storedWasmUnits = queries.register(new StoredBackendUnits("wasm-units", true), Output);
+		storedWasmManifest = queries.register(new compiler.backend.wasm.incremental.StoredWasmManifest(functions),
+			Output);
+	}
+
+	public function registerWarmCaches():Void {}
+	public function clearWarmCaches():Void {}
+	public function clear():Void {}
 }

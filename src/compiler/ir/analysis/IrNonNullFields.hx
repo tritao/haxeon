@@ -1,6 +1,7 @@
 package compiler.ir.analysis;
 
 import compiler.core.ErrorStream;
+import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.core.QualifiedName;
 import compiler.core.Symbol.SymbolId;
@@ -18,7 +19,6 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrNonNullFacts.IrNonNullFlowQuery;
 import compiler.ir.reuse.IrFunctionValues;
-import std.process.Environment;
 
 /**
  * The fields the contributions name, `Class.field` as the class the receiver's type names and the field, numbered the first time
@@ -1097,7 +1097,7 @@ class IrNonNullFields {
 			if (proven != null)
 				provenArguments.set(fnSym, proven);
 		}
-		if (Environment.variable("HAXEON_IR_NONNULL_STATS") == "1") {
+		if (HostEnv.variable("HAXEON_IR_NONNULL_STATS") == "1") {
 			var provenFields = 0, totalRefFields = 0;
 			for (i in 0...objects.length) {
 				var slot = slots[i];

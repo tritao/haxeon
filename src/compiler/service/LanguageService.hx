@@ -35,7 +35,9 @@ import compiler.syntax.TokenTable;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
 import std.collections.ReadonlyArray;
+#if !wasm
 import std.memory.Collector;
+#end
 import runtime.DynamicAccess;
 
 /** Editor-facing declaration summary, optionally marked as stale. */
@@ -294,7 +296,12 @@ class LanguageService {
 		var limit = configurationCompilerLimit < 1 ? 1 : configurationCompilerLimit;
 		// The active configuration is the last.
 		if (configurationOrder.length > 1 && configurationOrder.length <= limit
-			&& Collector.heapBytes() > configurationHeapBudget)
+		#if !wasm
+		&& Collector.heapBytes() > configurationHeapBudget
+		#else
+		&& false
+		#end
+		)
 			dropConfiguration(configurationOrder[0]);
 		while (configurationOrder.length > limit)
 			dropConfiguration(configurationOrder[0]);
@@ -534,7 +541,7 @@ class LanguageService {
 	 * A service that reads `session`, the compiler of a build session, as it is (`readsSession`): its queries describe what the
 	 * session's last analysis typed, with semantic models made on demand from then on (`Compiler.enableEditorModels`).
 	 */
-	public static function overSession(session:Compiler, stdlib:String):LanguageService
+	public static function overSession(session:CompilerBase, stdlib:String):LanguageService
 		return new LanguageService(stdlib, null, false, null, null, session);
 
 	/** A session's compiler is read as it is (`readsSession`): its owner analyses and edits it, never this service. */
@@ -852,7 +859,7 @@ class LanguageService {
 		return compiler.compile(entryModule, token);
 
 	public function analyze(entryModule:String, ?token:CancellationToken,
-			?roots:Array<String>):compiler.Compiler.AnalysisResult {
+			?roots:Array<String>):compiler.CompilerBase.BaseAnalysisResult {
 		requireOwnCompiler();
 		lastAnalysisBodyOnly = false;
 		var previousSemantic = compiler.state.semanticProgram;
@@ -1117,7 +1124,7 @@ class LanguageService {
 	}
 
 	public function validate(path:String, source:String, entryModule:String,
-			?token:CancellationToken):compiler.Compiler.ValidationResult
+			?token:CancellationToken):compiler.CompilerBase.BaseValidationResult
 		return compiler.validate(path, source, entryModule, token);
 
 	/** The document's diagnostics: its errors, and its warnings at the levels the warning rules give them (`Compiler.warnings`). */

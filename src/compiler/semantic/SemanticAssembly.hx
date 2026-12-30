@@ -1,7 +1,9 @@
 package compiler.semantic;
 
 import compiler.core.QualifiedName;
+#if !wasm
 import std.memory.Collector;
+#end
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Maps;
@@ -332,7 +334,11 @@ class SemanticAssembly {
 		var missing:Map<Int, compiler.semantic.DeclarationFacts.LostUnit> = [];
 		context.state.storedModules.restore(context.state, names, rollbackModules, missing,
 			context.forceDemandUnits);
+		#if wasm
+		var allocatedAtStart = 0.0;
+		#else
 		var allocatedAtStart = Collector.allocatedBytes().toFloat();
+		#end
 		var contributionReuseMs = 0.0, contributionRebuildMs = 0.0;
 		var modules = context.state.modules;
 		var functions:Array<AstFunction> = [],
@@ -2404,8 +2410,7 @@ class SemanticAssembly {
 			}
 			return fullProgram;
 		};
-		result = {
-			syntaxResolutions: syntaxResolutions,
+		result = {syntaxResolutions: syntaxResolutions,
 			canonicalProgram: canonicalProgram,
 			functions: functions,
 			derived: derived,
@@ -2420,8 +2425,8 @@ class SemanticAssembly {
 			invalidated: invalidated,
 			invalidDeclarations: declarationsChecked ? invalidDeclarations : null,
 			restoredDeclarationsValid: canReuseRestoredDeclarations
-				&& (stayLazy || facts.declarationsChangedAt < facts.buildRevision)
-				&& !reachMayDrop && declarationsAgain.length == 0,
+			&& (stayLazy || facts.declarationsChangedAt < facts.buildRevision)
+			&& !reachMayDrop && declarationsAgain.length == 0,
 			lazyRestart: stayLazy,
 			materializeName: materializeNameFn,
 			materializeAll: materializeAllFn,
@@ -2447,9 +2452,12 @@ class SemanticAssembly {
 			contributionReuseMs: contributionReuseMs,
 			contributionRebuildMs: contributionRebuildMs,
 			invalidationMs: invalidatedAt - canonicalizedAt,
-			allocatedBytes: Collector.allocatedBytes().toFloat() - allocatedAtStart,
-			scannedBodies: scannedBodies
-		};
+		#if wasm
+		allocatedBytes: 0.0,
+		#else
+		allocatedBytes: Collector.allocatedBytes().toFloat() - allocatedAtStart,
+		#end
+		scannedBodies: scannedBodies};
 		return result;
 	}
 

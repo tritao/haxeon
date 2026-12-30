@@ -1763,7 +1763,7 @@ async function runSection8(opts) {
 		'target = "host"',
 		'outputDir = "build"',
 		'defines = ["EXTRA_FLAG"]',
-		'nullSafety = "warn"',
+		'nullSafety = "off"',
 		"",
 		"[package]",
 		'name = "torture-disk"',

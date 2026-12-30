@@ -158,13 +158,15 @@ class LanguageServiceCompletion {
 					counts.set(candidate.name, (counts.get(candidate.name) ?? 0) + 1);
 			for (candidate in candidates) {
 				var module = ModulePath.fromFile(candidate.path);
+				var moduleShort = compiler.core.QualifiedName.last(module);
+				var importPath = candidate.name == moduleShort ? module : module + "." + candidate.name;
 				if (candidate.container == null
 					&& isImportableCompletionKind(candidate.kind)
 					&& (counts.get(candidate.name) == 1 || workspaceIndexIncomplete)
 					&& module != state.name)
 					addMember(candidate.name, candidate.kind, candidate.detail, prefix, result, seen, 4, null,
 						"workspace|" + candidate.identity,
-						counts.get(candidate.name) == 1 ? module : null);
+						counts.get(candidate.name) == 1 ? importPath : null);
 			}
 		}
 		addStdlibImportCompletions(service, state, ast, prefix, result, seen);

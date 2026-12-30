@@ -1,7 +1,7 @@
 package compiler.compilation;
 
 import compiler.CompilerBase;
-import compiler.Compiler.AnalysisResult;
+import compiler.CompilerBase.BaseAnalysisResult as AnalysisResult;
 import compiler.compilation.FailedBodies.KeptFailure;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
@@ -96,7 +96,7 @@ class AnalysisTransaction {
 	final defersBodies:Bool;
 
 	public function new(compiler:CompilerBase, entryModule:String, token:Null<CancellationToken>,
-			request:Compiler.AnalysisRequest) {
+			request:CompilerBase.BaseAnalysisRequest) {
 		this.requireEntry = request.requireEntry ?? false;
 		this.lowers = request.lowers ?? false;
 		this.indexSemantics = request.indexSemantics ?? true;

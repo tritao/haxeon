@@ -4,6 +4,7 @@ import compiler.backend.BackendTargets;
 import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.core.DiskFiles;
 import compiler.core.DynamicJson;
+import compiler.core.HostEnv;
 import compiler.core.Paths;
 import compiler.driver.QueryStoreFiles;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
@@ -16,7 +17,6 @@ import compiler.modules.CompilationUnitLoader;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.query.QueryStoreIdentity;
 import runtime.DynamicAccess;
-import std.process.Environment;
 
 private enum CacheSetting {
 	Off;
@@ -91,7 +91,7 @@ class BuildCacheLoader {
 			if (envUnit != null && envUnit != "on")
 				candidates.push(envUnit);
 		}
-		for (roRoot in CompilationUnitCache.parseReadOnlyRoots(Environment.variable(CompilationUnitCache.READONLY_ENV)))
+		for (roRoot in CompilationUnitCache.parseReadOnlyRoots(HostEnv.variable(CompilationUnitCache.READONLY_ENV)))
 			candidates.push(roRoot);
 		var sdkEnv = firstNonEmptyEnv("HAXEON_SDK");
 		if (sdkEnv != null)
@@ -199,11 +199,11 @@ class BuildCacheLoader {
 	}
 
 	static function firstNonEmptyEnv(primary:String, ?fallback:String):Null<String> {
-		var value = Environment.variable(primary);
+		var value = HostEnv.variable(primary);
 		if (value != null && value.trim() != "")
 			return value.trim();
 		if (fallback != null && fallback != "") {
-			value = Environment.variable(fallback);
+			value = HostEnv.variable(fallback);
 			if (value != null && value.trim() != "")
 				return value.trim();
 		}

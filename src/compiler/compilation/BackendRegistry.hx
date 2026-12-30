@@ -125,7 +125,9 @@ class AnalysisOnlyBackendSession implements BackendSession {
 
 	public function retainedBytes():Int return 0;
 
+	#if !wasm
 	public function hashLink():Null<HashLinkBackendSession> return null;
+	#end
 
 	public function wasm():Null<WasmBackendSession> return null;
 

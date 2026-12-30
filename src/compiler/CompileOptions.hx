@@ -3,9 +3,9 @@ package compiler;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.SourcePackages.SourcePackage;
 import compiler.WarningRule.WarningLevel;
+import compiler.core.HostEnv;
 import compiler.core.Paths;
 import runtime.NumberText;
-import std.process.Environment;
 
 /** The options a request sets, each left out for its default. */
 typedef CompileOptionsInit = {
@@ -535,7 +535,7 @@ class CompileOptions {
 			checkIrBody: arguments.indexOf(CHECK_IR_BODY) >= 0,
 			phaseCollections: arguments.indexOf(PHASE_COLLECTIONS) >= 0 ? true : arguments.indexOf(NO_PHASE_COLLECTIONS)
 				>= 0 ? false : null,
-			irCensus: arguments.indexOf(IR_CENSUS) >= 0 || Environment.variable("HAXEON_IR_CENSUS") == "1",
+			irCensus: arguments.indexOf(IR_CENSUS) >= 0 || HostEnv.variable("HAXEON_IR_CENSUS") == "1",
 			inlineAllocation: arguments.indexOf(INLINE_ALLOCATION) >= 0,
 			requireDocumentation: arguments.indexOf(REQUIRE_DOCS) >= 0,
 			lambdaTrailingValues: arguments.indexOf(LAMBDA_TRAILING_VALUES) >= 0,

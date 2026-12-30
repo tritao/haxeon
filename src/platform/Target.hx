@@ -1,8 +1,10 @@
 package platform;
 
 import compiler.core.InternalError;
+#if !wasm
 import platform.ProcessRunner;
 import std.process.Environment;
+#end
 
 enum TargetOs {
 	Windows;

@@ -42,7 +42,17 @@ typedef IrBodyBlock = AtomicSlab;
 @:allow(compiler.ir.IrBodyBuilder)
 @:allow(compiler.ir.codec.IrBodyCodec)
 @:allow(compiler.ir.IrPackedBody)
-class IrBody extends runtime.memory.Span<Int> {
+class IrBody #if !wasm extends runtime.memory.Span<Int> #end {
+	#if wasm
+	var base:IrBodyBlock = AtomicSlab.nullSlab();
+	var length:Int = 0;
+
+	inline function get(index:Int):Int {
+		if ((cast index:UInt32) >= (cast length:UInt32))
+			throw new InternalError('IR body index $index is out of bounds for length $length');
+		return base.getInt(index);
+	}
+	#end
 	/**
 	 * The auxiliary field of an `ArraySet` into storage its function has just made with the array's own element type (a
 	 * literal's, a comprehension's), which needs no conversion where an array of Dynamic or nullable elements may be a view of
@@ -287,7 +297,9 @@ class IrBody extends runtime.memory.Span<Int> {
 	function new(builder:Null<IrBodyBuilder>, name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
 			retention:IrRetention, ?shared:IrBody, ?draft:IrBodyBuilder, ?stored:IrBodyColumns, ?names:IrBody,
 			nonNullMask:Int = 0, ?packed:IrPackedBody) {
+		#if !wasm
 		super(EMPTY_BLOCK.asInts(), 0, AtomicSlab.nullSlab().asOwner());
+		#end
 		this.name = name;
 		this.kind = kind;
 		this.result = result;
@@ -485,7 +497,11 @@ class IrBody extends runtime.memory.Span<Int> {
 
 	// The block, as words and bytes.
 	inline function currentBlock():IrBodyBlock
-		return AtomicSlab.fromInts(base);
+	#if wasm
+		return base;
+	#else
+	return AtomicSlab.fromInts(base);
+	#end
 
 	static inline function allocateBlock(words:Int):IrBodyBlock
 		return AtomicSlab.alloc(words << 2);
@@ -510,10 +526,18 @@ class IrBody extends runtime.memory.Span<Int> {
 		target.copyFrom(targetAt, source, sourceAt, size);
 
 	static inline function writeColumn(block:IrBodyBlock, at:Int, from:IrColumn):Void
-		from.writeToRaw(block.asInts(), at);
+	#if wasm
+		from.writeToSlab(block, at);
+	#else
+	from.writeToRaw(block.asInts(), at);
+	#end
 
 	static inline function writeByteColumn(block:IrBodyBlock, at:Int, from:IrByteColumn):Void
-		from.writeToRaw(block.asBytes(), at);
+	#if wasm
+		from.writeToSlab(block, at);
+	#else
+	from.writeToRaw(block.asBytes(), at);
+	#end
 
 	/** Word `at` of the block, read in place as a span reads: checked against the block, so a read outside it raises. */
 	inline function word(at:Int):Int
@@ -521,15 +545,24 @@ class IrBody extends runtime.memory.Span<Int> {
 
 	/** Makes `block`, of `words` words, the block the columns lie in. */
 	inline function useBlock(block:IrBodyBlock, words:Int):Void {
+		#if wasm
+		base = block;
+		length = words;
+		#else
 		base = block.asInts();
 		owner = words == 0 ? AtomicSlab.nullSlab().asOwner() : block.asOwner();
 		length = words;
+		#end
 	}
 
 	/** `bytes` read and written as a block (`load`, `store`), for as long as they are. */
 	static inline function blockOf(bytes:std.bytes.Bytes):IrBodyBlock {
+		#if wasm
+		return AtomicSlab.ofBytes(bytes);
+		#else
 		var data:runtime.memory.RawPtr<UInt8> = cast bytes.getData();
 		return data;
+		#end
 	}
 
 	/**
@@ -960,12 +993,20 @@ class IrBody extends runtime.memory.Span<Int> {
 	/** Makes `into` hold what integer column `column` holds. */
 	function readColumn(column:Int, into:IrColumn):Void {
 		var count = columnLength(column), at = columnAt(column);
+		#if wasm
+		into.assignSlab(base, at, count);
+		#else
 		into.assignRaw(base, at, count);
+		#end
 	}
 
 	/** Makes `into` hold the opcodes. */
 	function readOpcodes(into:IrByteColumn):Void {
+		#if wasm
+		into.assignSlab(currentBlock(), opcodesAt << 2, opcodesLength);
+		#else
 		into.assignRaw(currentBlock().asBytes(), opcodesAt << 2, opcodesLength);
+		#end
 	}
 
 	/** Copies integer column `column` into `target` from byte `at`, as little-endian 32-bit integers. */

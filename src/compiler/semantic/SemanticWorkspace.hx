@@ -682,13 +682,15 @@ class SemanticWorkspace {
 			var model = effectiveModel(state);
 			if (model == null)
 				continue;
+			var moduleShort = compiler.core.QualifiedName.last(state.name);
 			for (symbol in model.index.symbols)
 				if (!symbol.name.contains(".")
 					&& (isTypeKind(symbol.kind) || symbol.kind == DeclarationKind.Function)) {
 					var matches = byName.get(symbol.name);
 					if (matches == null)
 						byName.set(symbol.name, matches = []);
-					matches.push({state: state, symbol: symbol, importPath: state.name});
+					var importPath = symbol.name == moduleShort ? state.name : state.name + "." + symbol.name;
+					matches.push({state: state, symbol: symbol, importPath: importPath});
 				}
 		}
 		var result:Array<ImportableSymbol> = [];

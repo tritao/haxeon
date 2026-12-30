@@ -375,9 +375,11 @@ class SessionState {
 			if (canonical != null)
 				freed += canonical.packBodies(scratch, names);
 		}
+		#if !wasm
 		var hashLink = backend.hashLink();
 		if (hashLink != null)
 			hashLink.packLowered(scratch);
+		#end
 		return freed;
 	}
 
@@ -667,6 +669,7 @@ class SessionState {
 			loweringFacts.forget(type);
 			irObjects.forget(IrSymbol.of(type).id);
 		}
+		#if !wasm
 		var hlCaches = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(sessionScope);
 		var hashLink = hlCaches == null ? null : hlCaches.hlFunctions;
 		if (hashLink != null)
@@ -680,6 +683,15 @@ class SessionState {
 				irGeneration.forget(symbol.id);
 				staticReferences.forget(symbol.id);
 			}
+		#else
+		for (symbol in units) {
+			var key = symbol.functionKey();
+			sessionScope.unitIrFacts.forget(key);
+			sessionScope.demandEdges.forget(key);
+			irGeneration.forget(symbol.id);
+			staticReferences.forget(symbol.id);
+		}
+		#end
 	}
 
 	/** The names of the types `canonical` declares. */

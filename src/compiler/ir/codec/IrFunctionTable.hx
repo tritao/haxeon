@@ -689,8 +689,15 @@ private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
 		var bytes = this.bytes, identities = this.identities;
 		if (bytes == null || identities == null)
 			throw new InternalError('query store body $number has neither its bytes nor a decoded form');
-		var raw = uncompressedSize > 0
-			? std.compression.Lz4Block.decompress(bytes, 0, bytes.length, uncompressedSize) : bytes;
+		var raw = if (uncompressedSize > 0) {
+			#if hl
+			std.compression.Lz4Block.decompress(bytes, 0, bytes.length, uncompressedSize);
+			#else
+			throw new InternalError("cannot decompress LZ4 IR body on this target");
+			#end
+		} else {
+			bytes;
+		};
 		var made = IrBodyCodec.decodeShared(raw, identities);
 		decoded = made;
 		this.bytes = null;
@@ -759,9 +766,16 @@ private class IrEvictedBody implements IrBodySource {
 
 	public function body():compiler.ir.IrBody {
 		var bytes = segment.bytes;
-		var made = IrBodyCodec.decodeShared(uncompressedSize > 0
-			? std.compression.Lz4Block.decompress(bytes, at, length, uncompressedSize) : bytes.sub(at, length),
-			segment.identities);
+		var raw = if (uncompressedSize > 0) {
+			#if hl
+			std.compression.Lz4Block.decompress(bytes, at, length, uncompressedSize);
+			#else
+			throw new InternalError("cannot decompress LZ4 IR body on this target");
+			#end
+		} else {
+			bytes.sub(at, length);
+		};
+		var made = IrBodyCodec.decodeShared(raw, segment.identities);
 		made.storeEpoch = storeEpoch;
 		made.storeNumber = storeNumber;
 		return made;

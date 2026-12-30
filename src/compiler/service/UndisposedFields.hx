@@ -1,7 +1,7 @@
 package compiler.service;
 
 import compiler.CompilerBase;
-import compiler.Compiler.AnalysisResult;
+import compiler.CompilerBase.BaseAnalysisResult as AnalysisResult;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.modules.ModuleState;

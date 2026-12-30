@@ -19,12 +19,14 @@ import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
+#if !wasm
 import profiler.ProfilerService;
+#end
+import runtime.DynamicAccess;
 import std.time.Clock;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
-import runtime.DynamicAccess;
 
 /** A request's result already written as JSON: a large one a handler writes faster than `DynamicJson`, which boxes each number. */
 class EncodedResult {
@@ -114,7 +116,9 @@ class LspProtocol {
 
 	final documents = new DocumentStore();
 	final openDocumentPaths:Map<String, Bool> = [];
+	#if !wasm
 	final profiler = new ProfilerService();
+	#end
 
 	public final project = new ProjectWorkspace();
 
@@ -126,13 +130,17 @@ class LspProtocol {
 
 	final lint:LspLint;
 
+	#if !wasm
 	/** What answers for `.hxon` documents, in place of `documentSync`, `features` and the compiler. */
 	final hxon:LspHxon;
 
 	/** Whether `hxon` is another thread's (`detachHxon`), and nothing here touches it. */
 	var hxonDetached = false;
+	#end
 
 	final activeRequests:Map<String, CancellationToken> = [];
+	final preemptedWorkspaceDiagnostics:Map<String, Bool> = [];
+	var activeWorkspaceDiagnosticKey:Null<String> = null;
 
 	/** The document of each request for semantic tokens not answered yet, by request (under `requestMutex`). */
 	final coloringDocuments:Map<String, String> = [];
@@ -167,7 +175,9 @@ class LspProtocol {
 			var open = documents.forPath(path);
 			return open == null ? null : open.source;
 		});
+		#if !wasm
 		this.hxon = new LspHxon();
+		#end
 		project.bundledPackages = bundledPackages(stdlib);
 	}
 
@@ -216,31 +226,62 @@ class LspProtocol {
 		if (shutdownRequested && method != "exit")
 			return id == null ? [] : [error(id, -32600, "Server has shut down")];
 		return guarded(id, () -> {
+			#if !wasm
 			if (!hxonDetached && hxon.handles(method, request))
 				return hxon.handle(this, method, request, id);
+			#end
 			return switch method {
 				case "initialize": initialize(request, id);
 				case "initialized": [watcherRegistration()];
 				case "shutdown":
 					shutdownRequested = true;
+					#if !wasm
 					profiler.close();
+					#end
 					[response(id, null)];
 				case "exit":
 					exitRequested = true;
+					#if !wasm
 					profiler.close();
+					#end
 					[];
 				case "workspace/executeCommand": [response(id, executeCommand(request))];
 				case "textDocument/didOpen": documentSync.synchronize(this, request, true);
 				case "textDocument/didChange": documentSync.synchronize(this, request, false);
 				case "textDocument/didClose": documentSync.closeDocument(this, request);
 				case "workspace/didChangeWatchedFiles": documentSync.watchedFiles(this, request)
-					.concat(hxonDetached ? [] : hxon.watchedFiles(this, request));
+					#if !wasm
+					.concat(hxonDetached ? [] : hxon.watchedFiles(this, request))
+					#end
+					;
 				case "workspace/didChangeConfiguration": changeConfiguration(request);
 				case "workspace/didChangeWorkspaceFolders": documentSync.changeWorkspaceFolders(this, request)
-					.concat(hxonDetached ? [] : hxon.changeFolders(this, request));
+					#if !wasm
+					.concat(hxonDetached ? [] : hxon.changeFolders(this, request))
+					#end
+					;
 				case "workspace/symbol": cancellable(id, token -> features.workspaceSymbols(this, request, token));
-				case "workspace/diagnostic": cancellable(id,
-					token -> documentSync.workspaceDiagnostic(this, request, token));
+				case "workspace/diagnostic": cancellable(id, token -> {
+						var key = requestKey(id);
+						requestMutex.acquire();
+						activeWorkspaceDiagnosticKey = key;
+						requestMutex.release();
+						try {
+							var report = documentSync.workspaceDiagnostic(this, request, token);
+							requestMutex.acquire();
+							if (activeWorkspaceDiagnosticKey == key)
+								activeWorkspaceDiagnosticKey = null;
+							preemptedWorkspaceDiagnostics.remove(key);
+							requestMutex.release();
+							return report;
+						} catch (failure:Exception) {
+							requestMutex.acquire();
+							if (activeWorkspaceDiagnosticKey == key)
+								activeWorkspaceDiagnosticKey = null;
+							requestMutex.release();
+							throw failure;
+						}
+					});
 				case "workspaceSymbol/resolve": cancellable(id,
 					token -> features.resolveWorkspaceSymbol(this, request, token));
 				case "textDocument/documentSymbol": cancellable(id,
@@ -308,7 +349,11 @@ class LspProtocol {
 		} catch (failure:LspRequestError) {
 			return id == null ? [] : [error(id, failure.code, failure.message)];
 		} catch (_:CancellationError) {
-			return id == null ? [] : [error(id, -32800, "Request cancelled")];
+			if (id == null)
+				return [];
+			if (takePreemptedWorkspaceDiagnostic(id))
+				return [error(id, -32802, "Server cancelled workspace diagnostics", {retriggerRequest: true})];
+			return [error(id, -32800, "Request cancelled")];
 		} catch (failure:Exception) {
 			return id == null ? [] : [error(id, -32603, '$failure')];
 		}
@@ -317,16 +362,22 @@ class LspProtocol {
 	public function shouldExit():Bool
 		return exitRequested;
 
-	public function enableProfilerNotifications(@:escaping emit:(String) -> Void):Void
+	public function enableProfilerNotifications(@:escaping emit:(String) -> Void):Void {
+		#if !wasm
 		profiler.setEmitter(message -> {
 			// The profiler names every message's method; one without is malformed, and dropped rather than sent.
 			var method:Null<String> = DynamicAccess.field(message, "method");
 			if (method != null)
 				emit(notification(method, DynamicAccess.field(message, "params")));
 		});
+		#end
+	}
 
-	public function dispose():Void
+	public function dispose():Void {
+		#if !wasm
 		profiler.close();
+		#end
+	}
 
 	public function enableDeferredDiagnostics():Void
 		documentSync.deferDiagnostics = true;
@@ -364,11 +415,13 @@ class LspProtocol {
 		return false;
 	}
 
+	#if !wasm
 	/** Leaves the `.hxon` documents to the caller, whose thread alone uses what this returns from then on (`LspHxonLane`). */
 	function detachHxon():LspHxon {
 		hxonDetached = true;
 		return hxon;
 	}
+	#end
 
 	/**
 	 * The projects as they are once message `sequence` is handled, for the syntax requests answered on another thread
@@ -386,13 +439,14 @@ class LspProtocol {
 
 	/** Whether deferred diagnostics still have queued targets waiting to be analysed. */
 	public function hasPendingDiagnostics():Bool
-		return (!hxonDetached && hxon.pending) || documentSync.hasPendingDiagnostics();
+		return #if !wasm (!hxonDetached && hxon.pending) || #end documentSync.hasPendingDiagnostics();
 
 	public function cancelPendingDiagnostics():Void
 		documentSync.cancelPendingDiagnostics();
 
 	public function analyzePendingDiagnostics():Array<String>
-		return (hxonDetached ? [] : hxon.diagnosePending()).concat(documentSync.analyzePendingDiagnostics(this));
+		return #if !wasm (hxonDetached
+			? [] : hxon.diagnosePending()).concat #end(documentSync.analyzePendingDiagnostics(this));
 
 	function initialize(request:Dynamic, id:Dynamic):Array<String> {
 		var params = required(request, "params");
@@ -401,8 +455,10 @@ class LspProtocol {
 		refreshSupported.set("diagnostic", clientRefreshSupport(params, "diagnostics"));
 		refreshSupported.set("inlayHint", clientRefreshSupport(params, "inlayHint"));
 		project.initialize(params, sources);
+		#if !wasm
 		if (!hxonDetached)
 			hxon.initialize(request);
+		#end
 		if (project.configurations.length > 0)
 			configure(project.configurations[0]);
 		else if (project.implicitConfiguration != null)
@@ -545,9 +601,13 @@ class LspProtocol {
 			arguments:Array<Dynamic> = rawArguments == null ? [] : cast rawArguments;
 		if (!(arguments is Array))
 			throw new InternalError('Field "arguments" must be an array');
+		#if wasm
+		throw new LspRequestError(-32602, 'Unsupported command "$command"');
+		#else
 		if (!command.startsWith("haxeon.profiler."))
 			throw new LspRequestError(-32602, 'Unsupported command "$command"');
 		return profiler.execute(command, arguments);
+		#end
 	}
 
 	function configurationForModule(module:String):Null<HaxeProjectConfiguration> {
@@ -722,6 +782,28 @@ class LspProtocol {
 		var path = compilerPath(document),
 			module = ModulePath.fromFile(path),
 			local = localService();
+		if (documentSync.dirtyDiagnosticTargets.exists(module)) {
+			var started = Clock.unixTime();
+			if (documentSync.deferDiagnostics)
+				token.check();
+			try {
+				local.analyze(module, token);
+				documentSync.dirtyDiagnosticTargets.remove(module);
+			} catch (cancelled:CancellationError) {
+				throw cancelled;
+			} catch (error:CompileError) {
+				documentSync.dirtyDiagnosticTargets.remove(module);
+				foregroundAnalysisFailure = error.diagnostic.format();
+			} catch (error:Exception) {
+				documentSync.dirtyDiagnosticTargets.remove(module);
+				#if !wasm
+				std.thread.Thread.recoverStackOverflow();
+				#end
+				foregroundAnalysisFailure = '$error';
+			}
+			lastForegroundAnalysisMs = (Clock.unixTime() - started) * 1000.0;
+			return;
+		}
 		if (local.isCurrent(path))
 			return;
 		switch local.cachedAnalysisOutcome(module) {
@@ -840,14 +922,45 @@ class LspProtocol {
 	}
 
 	/** Drops request `id`'s token (`admitRequest`): it was answered, or will never run. */
-	public function retireRequest(id:Dynamic):Void
-		removeRequest(requestKey(id));
+	public function retireRequest(id:Dynamic):Void {
+		var key = requestKey(id);
+		requestMutex.acquire();
+		activeRequests.remove(key);
+		coloringDocuments.remove(key);
+		supersededRequests.remove(key);
+		preemptedWorkspaceDiagnostics.remove(key);
+		if (activeWorkspaceDiagnosticKey == key)
+			activeWorkspaceDiagnosticKey = null;
+		requestMutex.release();
+	}
+
+	/** Whether queued request `id` has already been cancelled by `$/cancelRequest`. */
+	public function isRequestCancelled(id:Dynamic):Bool {
+		var key = requestKey(id);
+		requestMutex.acquire();
+		var token = activeRequests.get(key),
+			cancelled = token != null && token.cancelled;
+		requestMutex.release();
+		return cancelled;
+	}
+
+	function takePreemptedWorkspaceDiagnostic(id:Dynamic):Bool {
+		var key = requestKey(id);
+		requestMutex.acquire();
+		var preempted = preemptedWorkspaceDiagnostics.exists(key);
+		if (preempted)
+			preemptedWorkspaceDiagnostics.remove(key);
+		requestMutex.release();
+		return preempted;
+	}
 
 	function removeRequest(key:String):Void {
 		requestMutex.acquire();
 		activeRequests.remove(key);
 		coloringDocuments.remove(key);
 		supersededRequests.remove(key);
+		if (activeWorkspaceDiagnosticKey == key)
+			activeWorkspaceDiagnosticKey = null;
 		requestMutex.release();
 	}
 
@@ -1057,7 +1170,7 @@ class LspProtocol {
 		return required(required(request, "params"), "position");
 
 	static function positionOffset(document:LspDocument, position:Dynamic):ByteOffset
-		return document.offset(requiredInt(position, "line"), requiredInt(position, "character"));
+		return document.clampedOffset(requiredInt(position, "line"), requiredInt(position, "character"));
 
 	static function clientCompletionSnippets(params:Dynamic):Bool {
 		var value:Dynamic = DynamicAccess.field(params, "capabilities");
@@ -1161,11 +1274,27 @@ class LspProtocol {
 		return DynamicJson.stringify(request);
 	}
 
-	static function error(id:Dynamic, code:Int, message:String):String
-		return DynamicJson.stringify({jsonrpc: "2.0", id: id, error: {code: code, message: message}});
+	static function error(id:Dynamic, code:Int, message:String, ?data:Dynamic):String {
+		var payload:Dynamic = {code: code, message: message};
+		if (data != null)
+			DynamicAccess.setField(payload, "data", data);
+		return DynamicJson.stringify({jsonrpc: "2.0", id: id, error: payload});
+	}
 
+	/**
+		Preempts any currently running `workspace/diagnostic` request so interactive requests and edits do not wait behind a
+		workspace-wide sweep. The cancelled request answers with LSP `-32802` (`{retriggerRequest: true}`).
+	 **/
 	public function preemptWorkspaceDiagnostics():Void {
-		for (id in [for (key in warmedEntries.keys()) key])
-			warmedEntries.remove(id);
+		requestMutex.acquire();
+		var key = activeWorkspaceDiagnosticKey;
+		if (key != null) {
+			var token = activeRequests.get(key);
+			if (token != null && !token.cancelled) {
+				preemptedWorkspaceDiagnostics.set(key, true);
+				token.cancel();
+			}
+		}
+		requestMutex.release();
 	}
 }

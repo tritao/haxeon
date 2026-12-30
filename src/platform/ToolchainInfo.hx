@@ -1,10 +1,10 @@
 package platform;
 
+import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import platform.Target.TargetAbi;
 import platform.Target.TargetArch;
-import std.process.Environment;
 
 /** The C toolchain that builds native code for one target, and how it names what it makes. */
 class ToolchainInfo {
@@ -84,9 +84,9 @@ class ToolchainInfo {
 	}
 
 	static function androidToolchain(target:Target):ToolchainInfo {
-		var ndk = Environment.variable("ANDROID_NDK_HOME");
+		var ndk = HostEnv.variable("ANDROID_NDK_HOME");
 		if (ndk == null || ndk == "")
-			ndk = Environment.variable("ANDROID_NDK_ROOT");
+			ndk = HostEnv.variable("ANDROID_NDK_ROOT");
 		var hostTag = switch HostSystem.systemName() {
 			case "Windows": "windows-x86_64";
 			case "Mac": "darwin-arm64";

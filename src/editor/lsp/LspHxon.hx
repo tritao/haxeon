@@ -1,19 +1,21 @@
 package editor.lsp;
 
-import compiler.core.DiskFiles;
 import compiler.core.CancellationToken;
+import compiler.core.DiskFiles;
 import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
 import compiler.core.Source.SourceFile;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.LspRequestError;
-import std.bytes.Bytes;
 import project.PackageManifest;
+import std.bytes.Bytes;
 import std.document.Document;
 import std.document.Problem;
 import std.document.SourceFile as HxonSource;
+#if !wasm
 import std.fs.FileStamp;
+#end
 import std.fs.Path;
 import std.schema.HxonAssist;
 import std.schema.HxonAssist.HxonCompletionKind;
@@ -260,6 +262,13 @@ class LspHxon {
 				return known;
 			return remember(key, path, open.source, null, open.snapshot, known);
 		}
+		#if wasm
+		if (!DiskFiles.exists(path)) {
+			files.remove(key);
+			return null;
+		}
+		var stamp:Null<std.bytes.Bytes> = null;
+		#else
 		var stamp = FileStamp.read(path);
 		if (stamp == null) {
 			files.remove(key);
@@ -270,6 +279,7 @@ class LspHxon {
 			if (read != null && read.compare(stamp) == 0)
 				return known;
 		}
+		#end
 		var text:Null<String> = try DiskFiles.readText(path) catch (_:Exception) null;
 		return text == null ? null : remember(key, path, text, stamp, new SourceFile(path, text), known);
 	}

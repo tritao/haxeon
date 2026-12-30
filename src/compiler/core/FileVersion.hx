@@ -2,7 +2,9 @@ package compiler.core;
 
 import compiler.core.DiskFiles;
 import std.bytes.Bytes;
+#if !wasm
 import std.fs.FileStamp;
+#end
 
 /**
  * Reads of a file that one state of it answers: the file's stamp (`std.fs.FileStamp`), equal before and after a read, means
@@ -25,22 +27,30 @@ class FileVersion {
 	 * every attempt. A missing file fails as `read` fails on it.
 	 */
 	public static function unchangedRead<T>(path:String, read:(String) -> T, attempts:Int):Null<T> {
+		#if wasm
+		return read(path);
+		#else
 		for (_ in 0...attempts) {
 			var before = FileStamp.read(path), text = read(path), after = FileStamp.read(path);
 			if (before != null && after != null && before.compare(after) == 0)
 				return text;
 		}
 		return null;
+		#end
 	}
 
 	/** `readSource`, with the version the file held still at while it was read. */
 	public static function readVersionedSource(path:String):{text:String, version:Bytes} {
+		#if wasm
+		return {text: DiskFiles.readText(path), version: Bytes.alloc(0)};
+		#else
 		for (_ in 0...READ_ATTEMPTS) {
 			var before = FileStamp.read(path), text = DiskFiles.readText(path), after = FileStamp.read(path);
 			if (before != null && after != null && before.compare(after) == 0)
 				return {text: text, version: before};
 		}
 		throw new InternalError('Source changed while being read: $path');
+		#end
 	}
 
 	/**
@@ -48,6 +58,9 @@ class FileVersion {
 	 * write overlapped the read: what `readVersionedSource` finds of a file that did not change, without making its text again.
 	 */
 	public static function versionOfText(path:String, text:String):Null<Bytes> {
+		#if wasm
+		return null;
+		#else
 		if (std.fs.FileObservation.isRecording())
 			return null;
 		var before = FileStamp.read(path);
@@ -55,6 +68,7 @@ class FileVersion {
 			return null;
 		var after = FileStamp.read(path);
 		return after != null && before.compare(after) == 0 ? before : null;
+		#end
 	}
 
 	/** What `holds` reads a file through, one per thread, kept so that a build that reads every source again allocates none. */

@@ -1,8 +1,9 @@
 package compiler.core;
 
 import compiler.core.ErrorStream;
+#if !wasm
 import std.memory.Collector;
-import std.process.Environment;
+#end
 import std.time.Clock;
 
 /**
@@ -21,8 +22,8 @@ class PeakProbe {
 	/** Whether marks print: a caller that builds a mark's name checks this first. */
 	public static function on():Bool {
 		if (state < 0) {
-			censusAt = Environment.variable("HAXEON_PEAK_CENSUS");
-			state = Environment.variable("HAXEON_PEAK_MARKS") != null || censusAt != null ? 1 : 0;
+			censusAt = HostEnv.variable("HAXEON_PEAK_CENSUS");
+			state = HostEnv.variable("HAXEON_PEAK_MARKS") != null || censusAt != null ? 1 : 0;
 		}
 		return state == 1;
 	}
@@ -38,6 +39,8 @@ class PeakProbe {
 	}
 
 	static function census(name:String):Void {
+		#if !wasm
 		Collector.printLiveCensus(name);
+		#end
 	}
 }

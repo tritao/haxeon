@@ -1,6 +1,8 @@
 package compiler.core;
 
+#if !wasm
 import runtime.StoreNatives;
+#end
 import std.bytes.Bytes;
 
 /**
@@ -72,6 +74,9 @@ class ColdArena {
 
 	/** Room for `size` bytes in `chunk`: where they start, or -1 when the block stays where it is. */
 	public function place(size:Int):Int {
+		#if wasm
+		return -1;
+		#else
 		if (size < LEAST || full)
 			return -1;
 		var room = chunk;
@@ -90,15 +95,19 @@ class ColdArena {
 		used = at + size + 7 & ~7;
 		moved += size;
 		return at;
+		#end
 	}
 
 	/** Moves `text`'s storage, for all that hold the String or `over`, the Bytes over it. */
 	public static function keepText(text:String, ?over:Bytes):Void {
+		#if !wasm
 		var arena = current;
 		if (arena != null && !arena.full)
 			arena.placeText(text, over);
+		#end
 	}
 
+	#if !wasm
 	function placeText(text:String, over:Null<Bytes>):Void {
 		// The storage ends in a NUL.
 		var size = StoreNatives.textSize(text) + 1, count = textChunks.length;
@@ -116,6 +125,7 @@ class ColdArena {
 		textUsed += size;
 		moved += size;
 	}
+	#end
 
 	/**
 	 * What `bytes` holds, in Bytes over a copy out of the heap, or `bytes` when it stays: for a holder that then drops `bytes`, of
@@ -133,16 +143,23 @@ class ColdArena {
 	}
 
 	/** Whether `bytes` lie in a mapped file, a chunk or a stored segment. */
-	public static function holds(bytes:Bytes):Bool
+	public static function holds(bytes:Bytes):Bool {
+		#if wasm
+		return false;
+		#else
 		return StoreNatives.holds(AtomicSlab.ofBytes(bytes));
+		#end
+	}
 
 	/** Moves what `bytes` holds, for all its holders: bytes no view was made of, or none that is kept. */
 	public static function keep(bytes:Null<Bytes>):Void {
+		#if !wasm
 		var arena = current;
 		if (arena == null || bytes == null || bytes.length < LEAST || holds(bytes))
 			return;
 		var at = arena.place(bytes.length), room = arena.chunk;
 		if (at >= 0 && room != null)
 			StoreNatives.move(bytes, room, at);
+		#end
 	}
 }

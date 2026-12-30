@@ -298,6 +298,9 @@ final class AstSpanSlab {
 	}
 
 	function packSlab(scratch:compiler.core.Lz4Scratch):Int {
+		#if wasm
+		return 0;
+		#else
 		var at = raw;
 		if (at.isNull())
 			return 0;
@@ -321,6 +324,7 @@ final class AstSpanSlab {
 		at.free();
 		raw = AtomicSlab.nullSlab();
 		return size;
+		#end
 	}
 
 	inline function slab():AtomicSlab {
@@ -329,6 +333,9 @@ final class AstSpanSlab {
 	}
 
 	function unpacked():AtomicSlab {
+		#if wasm
+		throw new InternalError("A function body's span slab was read after release");
+		#else
 		var stored = packed;
 		if (stored == null)
 			throw new InternalError("A function body's span slab was read after release");
@@ -347,6 +354,7 @@ final class AstSpanSlab {
 			}
 		unpacking.release();
 		return at;
+		#end
 	}
 }
 
@@ -551,6 +559,9 @@ final class AstBody {
 		var at = slab;
 		if (at.isNull())
 			return freed;
+		#if wasm
+		return freed;
+		#else
 		var size = slabIntsEnd * 4;
 		if (packed == null) {
 			if (size < PACK_MIN || packsPoorly)
@@ -577,6 +588,7 @@ final class AstBody {
 		at.free();
 		slab = AtomicSlab.nullSlab();
 		return freed + size;
+		#end
 	}
 
 	// Inline column accessors.
@@ -600,6 +612,10 @@ final class AstBody {
 	}
 
 	function unpacked():AtomicSlab {
+		#if wasm
+		throw new InternalError(released
+			? "A function body was read after its owner released it" : "A function body without columns was read");
+		#else
 		var stored = packed;
 		if (stored == null)
 			throw new InternalError(released
@@ -625,6 +641,7 @@ final class AstBody {
 			}
 		unpacking.release();
 		return at;
+		#end
 	}
 
 	public inline function exprKindAt(id:AstExprId):AstExprKind
@@ -3155,9 +3172,14 @@ private final class AstIntBufferStorage {
 		var end = length + 2;
 		if (end > capacity)
 			grow(end);
+		#if wasm
+		slab.setInt(length, a);
+		slab.setInt(length + 1, b);
+		#else
 		var p = slab.asInts().offset(length);
 		p.store(a);
 		p.offset(1).store(b);
+		#end
 		length = end;
 	}
 
@@ -3165,10 +3187,16 @@ private final class AstIntBufferStorage {
 		var end = length + 3;
 		if (end > capacity)
 			grow(end);
+		#if wasm
+		slab.setInt(length, a);
+		slab.setInt(length + 1, b);
+		slab.setInt(length + 2, c);
+		#else
 		var p = slab.asInts().offset(length);
 		p.store(a);
 		p.offset(1).store(b);
 		p.offset(2).store(c);
+		#end
 		length = end;
 	}
 
@@ -3176,11 +3204,18 @@ private final class AstIntBufferStorage {
 		var end = length + 4;
 		if (end > capacity)
 			grow(end);
+		#if wasm
+		slab.setInt(length, a);
+		slab.setInt(length + 1, b);
+		slab.setInt(length + 2, c);
+		slab.setInt(length + 3, d);
+		#else
 		var p = slab.asInts().offset(length);
 		p.store(a);
 		p.offset(1).store(b);
 		p.offset(2).store(c);
 		p.offset(3).store(d);
+		#end
 		length = end;
 	}
 
@@ -3188,6 +3223,14 @@ private final class AstIntBufferStorage {
 		var end = length + 6;
 		if (end > capacity)
 			grow(end);
+		#if wasm
+		slab.setInt(length, a);
+		slab.setInt(length + 1, b);
+		slab.setInt(length + 2, c);
+		slab.setInt(length + 3, d);
+		slab.setInt(length + 4, e);
+		slab.setInt(length + 5, f);
+		#else
 		var p = slab.asInts().offset(length);
 		p.store(a);
 		p.offset(1).store(b);
@@ -3195,6 +3238,7 @@ private final class AstIntBufferStorage {
 		p.offset(3).store(d);
 		p.offset(4).store(e);
 		p.offset(5).store(f);
+		#end
 		length = end;
 	}
 

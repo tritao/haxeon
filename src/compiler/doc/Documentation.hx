@@ -83,6 +83,9 @@ class DocumentationTools {
 		}
 		var candidate:Null<DocumentationComment> = low == 0 ? null : comments[low - 1];
 		return (candidate != null
+			&& candidate.end >= 0
+			&& span.start >= candidate.end
+			&& span.start <= file.bytes.length
 			&& !crossesDeclaration(file, candidate.end, span.start)
 			&& isDocumentationGap(file.slice(candidate.end, span.start))) ? candidate.documentation : empty();
 	}

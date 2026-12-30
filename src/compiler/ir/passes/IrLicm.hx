@@ -1,7 +1,7 @@
 package compiler.ir.passes;
 
 import compiler.core.ErrorStream;
-import std.process.Environment;
+import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrEffectQueries;
 import compiler.ir.analysis.IrEffectQueries.IrHeldEffect;
@@ -92,7 +92,7 @@ class IrLicm extends IrFunctionPass {
 		var objects = context.scalarObjects;
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
-		var stats = Environment.variable("HAXEON_IR_LICM_STATS");
+		var stats = HostEnv.variable("HAXEON_IR_LICM_STATS");
 		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		return new IrLicm(objects, context.passScratch, context.stageMemos, context.stageMemos == null, statsEnabled,
 			program);

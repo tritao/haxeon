@@ -4,6 +4,7 @@ import compiler.abi.RuntimeAbi;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
+import compiler.backend.wasm.incremental.StoredWasmManifest;
 import compiler.backend.wasm.incremental.WasmBuildManifest;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchArtifact;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchState;
@@ -29,7 +30,7 @@ import std.time.Clock;
  */
 interface WasmCacheProvider extends BackendRegistry.BackendSessionCaches {
 	var storedWasmUnits(default, null):StoredBackendUnits;
-	var storedWasmManifest(default, null):compiler.backend.wasm.incremental.StoredWasmManifest;
+	var storedWasmManifest(default, null):StoredWasmManifest;
 }
 
 typedef WasmEmitter = (compiler.ir.Ir.IrProgram, compiler.backend.Backend.BackendOptions,
@@ -55,8 +56,10 @@ class WasmBackendSession implements BackendSession {
 	public function backendTarget():BackendTarget
 		return target;
 
+	#if !wasm
 	public function hashLink():Null<HashLinkBackendSession>
 		return null;
+	#end
 
 	public function wasm():Null<WasmBackendSession>
 		return this;
@@ -144,11 +147,14 @@ class WasmBackendSession implements BackendSession {
 			var builtAt = Clock.unixTime() * 1000.0;
 			if (token != null)
 				token.check();
-			return {
-				artifact: WasmBuild({bytes: bytes}),
+			return {artifact: WasmBuild({bytes: bytes}),
 				backendState: null,
-				abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
-				reloadReasons: [],
+			#if wasm
+			abi: null,
+			#else
+			abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
+			#end
+			reloadReasons: [],
 				changedFunctions: [],
 				requiresReload: false,
 				unchanged: unchanged,
@@ -167,8 +173,7 @@ class WasmBackendSession implements BackendSession {
 				allocationPhases: [
 					AllocationMeter.delta("abi", allocationAtStart, allocationAfterAbi),
 					AllocationMeter.delta("wasm-manifest-reuse", allocationAfterAbi, AllocationMeter.sample())
-				]
-			};
+				]};
 		}
 		var compiled = emitter(ir, opts,
 			{var wc: Null<WasmCacheProvider> = context.session != null
@@ -195,11 +200,14 @@ class WasmBackendSession implements BackendSession {
 		var builtAt = Clock.unixTime() * 1000.0;
 		if (token != null)
 			token.check();
-		return {
-			artifact: WasmBuild({bytes: bytes}),
+		return {artifact: WasmBuild({bytes: bytes}),
 			backendState: null,
-			abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
-			reloadReasons: [],
+		#if wasm
+		abi: null,
+		#else
+		abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
+		#end
+		reloadReasons: [],
 			changedFunctions: [],
 			requiresReload: false,
 			unchanged: unchanged,
@@ -218,8 +226,7 @@ class WasmBackendSession implements BackendSession {
 			allocationPhases: [
 				AllocationMeter.delta("abi", allocationAtStart, allocationAfterAbi),
 				AllocationMeter.delta("wasm-module", allocationAfterAbi, AllocationMeter.sample())
-			]
-		};
+			]};
 	}
 
 	/** The last build's result for a build with its inputs: the module is the one this session built last, so it is unchanged. */

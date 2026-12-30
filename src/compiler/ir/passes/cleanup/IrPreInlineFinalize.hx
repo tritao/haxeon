@@ -1,5 +1,6 @@
 package compiler.ir.passes.cleanup;
 
+import compiler.core.HostEnv;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
@@ -13,7 +14,6 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
-import std.process.Environment;
 
 /**
  * Fused pre-inliner per-function stage combining:
@@ -33,7 +33,7 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
 		var devirt:Null<IrDevirtualization> = null;
 		if (context.isRelease()) {
-			var stats = Environment.variable("HAXEON_IR_DEVIRT_STATS");
+			var stats = HostEnv.variable("HAXEON_IR_DEVIRT_STATS");
 			var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 			devirt = new IrDevirtualization(IrProgramIndex.of(program), context.passScratch, context.stageMemos,
 				context.stageMemos == null, statsEnabled, program);

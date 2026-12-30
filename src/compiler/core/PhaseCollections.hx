@@ -1,6 +1,8 @@
 package compiler.core;
 
+#if !wasm
 import std.memory.Collector;
+#end
 
 /**
  * Collections at the ends of a compile's phases. At the end of a phase its data is dead and the live set is smallest, so a
@@ -36,6 +38,7 @@ class PhaseCollections {
 	 */
 	public static function end(name:String, enabled:Bool, compactWhenLarge:Bool = false, coldBuild:Bool = false):Void {
 		Parallel.releaseWorkers();
+		#if !wasm
 		// The boundary's mark: a census there (`HAXEON_PEAK_CENSUS=ir-end`) is the phase's live data, which the performance guard gates.
 		if (PeakProbe.on())
 			PeakProbe.mark(name + "-end");
@@ -49,12 +52,15 @@ class PhaseCollections {
 		}
 		if (PeakProbe.on())
 			PeakProbe.mark("collected-" + name);
+		#end
 	}
 
+	#if !wasm
 	static function compactServerPhase():Bool {
 		if (Collector.heapBytes() < SERVER_MIN_HEAP_BYTES)
 			return false;
 		Collector.compactFreeing(SERVER_COPY_LIMIT_BYTES, SERVER_LEAST_FREED_BYTES, SERVER_LEAST_FREED_FRACTION);
 		return true;
 	}
+	#end
 }

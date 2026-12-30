@@ -465,9 +465,11 @@ class LspFeatureHandlers {
 			end = LspProtocol.positionOffset(document, LspProtocol.required(range, "end"));
 		return protocol.servedOrLocal(document, InlayHints, start, end, token, CurrentTypes,
 			served -> [for (hint in served.hints ?? [])
+			if (hint.position >= 0 && hint.position <= document.snapshot.byteLength)
 			inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)],
 			local -> [
 				for (hint in local.inlayHints(protocol.compilerPath(document), start.toInt(), end.toInt(), token))
+					if (hint.position >= 0 && hint.position <= document.snapshot.byteLength)
 					inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)
 			]);
 	}

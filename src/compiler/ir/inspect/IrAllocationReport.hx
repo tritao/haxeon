@@ -3,8 +3,8 @@ package compiler.ir.inspect;
 import compiler.core.DiskFiles;
 import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
+import compiler.core.HostEnv;
 import compiler.runtime.RuntimeType;
-import std.process.Environment;
 
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
@@ -59,7 +59,7 @@ class IrAllocationReport {
 	public static inline final FanOutLimit = 8;
 
 	public static function report(program:IrProgram, sources:compiler.core.SourceAnchor.SourceAnchors):Void {
-		var spec = Environment.variable("HAXEON_IR_ALLOC_ROOTS");
+		var spec = HostEnv.variable("HAXEON_IR_ALLOC_ROOTS");
 		if (spec == null || spec == "")
 			return;
 		// `@path` names a file of patterns, one per line, read on every compile: a compiler server reads its environment once.

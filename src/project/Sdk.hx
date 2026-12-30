@@ -1,11 +1,11 @@
 package project;
 
+import compiler.core.HostEnv;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.HostFiles;
 import platform.HostSystem;
 import project.ManifestSchema.ManifestObject;
-import std.process.Environment;
 
 /**
  * Haxeon's SDK (docs/design/SDK_LAYOUT.md), which is Haxeon's home: its VM and programs in `bin/`, libraries under `lib/<target>`,
@@ -28,7 +28,7 @@ class Sdk {
 
 	/** The SDK this process runs from (`HAXEON_SDK`, which the launcher sets from its own path), or null when none is set. */
 	public static function current():Null<String> {
-		var sdk = Environment.variable("HAXEON_SDK");
+		var sdk = HostEnv.variable("HAXEON_SDK");
 		return (sdk == null
 			|| sdk == "") ? null : Paths.normalize(HostFiles.exists(sdk) ? HostFiles.fullPath(sdk) : sdk);
 	}

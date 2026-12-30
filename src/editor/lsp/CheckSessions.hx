@@ -2,9 +2,9 @@ package editor.lsp;
 
 #if !wasm
 import platform.HostFiles;
-#end
 import build.execution.CompilerClient;
 import build.execution.CompilerClient.CheckSessionLink;
+#end
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
@@ -52,11 +52,15 @@ class CheckSessions {
 	 */
 	public function analyze(configuration:HaxeProjectConfiguration, files:Array<String>, overlays:Array<SourceOverlay>,
 			lint:Array<FileLint>, ?token:CancellationToken):Null<Map<String, Array<ServedDiagnostic>>> {
+		#if wasm
+		return null;
+		#else
 		if (files.length == 0)
 			return null;
 		var link = link(configuration, overlays);
 		return link == null ? null : CompilerClient.analyzeInCheckSession(link,
 			{files: files, overlays: overlays, lint: lint}, token);
+		#end
 	}
 
 	/**
@@ -68,10 +72,15 @@ class CheckSessions {
 	 */
 	public function query(configuration:HaxeProjectConfiguration, query:EditorQuery,
 			?token:CancellationToken):Null<EditorAnswer> {
+		#if wasm
+		return null;
+		#else
 		var link = link(configuration, query.overlays);
 		return link == null ? null : CompilerClient.queryInCheckSession(link, query, token);
+		#end
 	}
 
+	#if !wasm
 	/**
 	 * The session of `configuration`'s check, or null when none serves it: sessions are off, none is linked, the link is older
 	 * than the project's manifest (it describes a check of an earlier configuration), or `overlays` are too large to send. The
@@ -96,6 +105,7 @@ class CheckSessions {
 		}
 		return CompilerClient.checkSessionLink(linkPath);
 	}
+	#end
 
 	/**
 	 * `served` as diagnostics in `source`, the editor's text of the file, which is the text the session analysed: the overlay sent

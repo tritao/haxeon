@@ -887,15 +887,17 @@ class ApiModelBuilder {
 			isAbstract: method.isAbstract == true ? true : null,
 			hasDefault: method.isDefault == true ? true : null,
 			arguments: [for (index in 0...method.arguments.length) {
-				var argument = method.arguments[index], optional = AstPredicates.isOptionalArgument(argument);
+				var argument = method.arguments[index],
+					optional = AstPredicates.isOptionalArgument(argument),
+					defaultValue = argument.defaultValue;
 				{
 					name: argument.name,
 					type: typeOf(argument.type,
 						() -> optional ? declaredOptional(argumentTypes[index]) : argumentTypes[index], argument.span,
 						scope),
 					optional: optional,
-					defaultValue: argument.defaultValue == null ? null
-						: sourceText(argument.defaultValueSpan ?? Parser.expressionSpan(argument.defaultValue))
+					defaultValue: defaultValue == null ? null
+						: defaultValueText(defaultValue, argument.defaultValueSpan)
 				};
 			}],
 				result: typeOf(method.result, () -> types.resultType(signature, scope), method.span, scope),
@@ -1202,12 +1204,28 @@ class ApiModelBuilder {
 	function moduleName(span:SourceSpan):String
 		return modules.get(span.file.path) ?? ModulePath.fromFile(Paths.withoutDirectory(span.file.path));
 
+	static function defaultValueText(expression:AstExpression, ?explicitSpan:Null<SourceSpan>):String {
+		var span = explicitSpan ?? Parser.expressionSpan(expression);
+		return (span.start >= 0 && span.end >= span.start && span.end <= span.file.bytes.length) ? sourceText(span)
+			: expressionText(expression);
+	}
+
 	static function expressionText(expression:AstExpression):String {
-		return sourceText(Parser.expressionSpan(expression));
+		var text = sourceText(Parser.expressionSpan(expression));
+		return !text.isEmpty() ? text : switch expression {
+			case IntegerLiteral(value, _) | HexBitsLiteral(value, _): '$value';
+			case FloatLiteral(value, _): '$value';
+			case StringLiteral(value, _): DynamicJson.stringify(value);
+			case BoolLiteral(value, _): value ? "true" : "false";
+			case NullLiteral(_): "null";
+			case Variable(name, _, _, _, _): name;
+			default: "";
+		};
 	}
 
 	static function sourceText(span:SourceSpan):String
-		return span.file.slice(span.start, span.end);
+		return (span.start < 0 || span.end < span.start || span.end > span.file.bytes.length) ? ""
+			: span.file.slice(span.start, span.end);
 
 	static function has(metadata:Null<Array<AstMetadata>>, name:String):Bool {
 		for (entry in metadata ?? [])

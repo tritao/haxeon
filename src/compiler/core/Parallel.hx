@@ -2,9 +2,11 @@ package compiler.core;
 
 import compiler.core.ErrorStream;
 import runtime.NumberText;
+#if !wasm
 import std.process.Command;
 import std.process.Environment;
 import std.process.OperatingSystem;
+#end
 import std.regex.Regex;
 import std.thread.Mutex;
 import std.thread.Semaphore;
@@ -113,7 +115,7 @@ class Parallel {
 
 	/** Worker count for a phase: parses `envVar` if set to a positive integer (clamped to `1..256`), otherwise `defaultThreads()`. */
 	public static function configuredThreads(envVar:String):Int {
-		var parsed = parsePositiveInt(Environment.variable(envVar));
+		var parsed = parsePositiveInt(HostEnv.variable(envVar));
 		if (parsed != null)
 			return parsed > MAX_CONFIGURED_THREADS ? MAX_CONFIGURED_THREADS : parsed;
 		return defaultThreads();
@@ -207,6 +209,9 @@ class Parallel {
 	}
 
 	static function dispatch(workerCount:Int, @:escaping run:() -> Void):Void {
+		#if wasm
+		run();
+		#else
 		poolLock.acquire();
 		if (poolBusy) {
 			poolLock.release();
@@ -242,6 +247,7 @@ class Parallel {
 		poolLock.release();
 		if (thrown != null)
 			throw thrown;
+		#end
 	}
 
 	/**
@@ -249,6 +255,7 @@ class Parallel {
 	 * or keeps their TLS scratch: at memory boundaries, a phase's end, a request's.
 	 */
 	public static function releaseWorkers():Void {
+		#if !wasm
 		poolLock.acquire();
 		if (poolBusy || pool.length == 0) {
 			poolLock.release();
@@ -272,6 +279,7 @@ class Parallel {
 		poolLock.acquire();
 		poolBusy = false;
 		poolLock.release();
+		#end
 	}
 
 	/** `work` is marked escaping because the threads that run it hold it; they all end before this returns. */

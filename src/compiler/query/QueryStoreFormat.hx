@@ -202,8 +202,10 @@ class QueryStoreFormat {
 			return null;
 		return {first: output.getInt32(0), second: output.getInt32(4)};
 		#else
-		var bytes = try compiler.core.DiskFiles.readBytes(path) catch (_:Exception) null;
-		return bytes == null ? null : SegmentChecksum.of(bytes, 0);
+		var bytes:Null<Bytes> = try compiler.core.DiskFiles.readBytes(path) catch (_:Exception) null;
+		if (bytes == null)
+			return null;
+		return SegmentChecksum.of(bytes, 0);
 		#end
 	}
 

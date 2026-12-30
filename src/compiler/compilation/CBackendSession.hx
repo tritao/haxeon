@@ -28,8 +28,10 @@ class CBackendSession implements BackendSession {
 	public function backendTarget():BackendTarget
 		return HashLinkC;
 
+	#if !wasm
 	public function hashLink():Null<HashLinkBackendSession>
 		return null;
+	#end
 
 	public function wasm():Null<WasmBackendSession>
 		return null;

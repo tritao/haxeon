@@ -229,10 +229,14 @@ class HlFunction {
 		var size = packedSize;
 		if (size == 0)
 			return HlBody.readFrom(stored, 0, stored.length, true);
+		#if wasm
+		throw new InternalError("cannot decompress packed HashLink function body on Wasm");
+		#else
 		var prefix = packedPrefix;
 		var decoded = std.compression.Lz4Block.decompressTranspose4(stored, 0, stored.length, prefix,
 			(size - prefix) >> 2, true);
 		return HlBody.readFrom(decoded, 0, size, false);
+		#end
 	}
 
 	function get_debugLocations():std.collections.ReadonlyArray<HlDebugLocation> {
@@ -307,8 +311,10 @@ class HlFunction {
 		std.compression.Lz4Block.decompressTranspose4To(stored, 0, stored.length, buffer.getData(), 0, tablesSize >> 2,
 			true);
 		return buffer;
-		#else
+		#elseif !wasm
 		return std.compression.Lz4Block.decompressTranspose4(stored, 0, stored.length, 0, tablesSize >> 2, true);
+		#else
+		throw new InternalError("cannot decompress packed HashLink function tables on Wasm");
 		#end
 	}
 
@@ -378,6 +384,11 @@ class HlFunction {
 			var size = held.storedSize();
 			var raw = scratch.raw(size);
 			held.writeTo(raw, 0);
+			#if wasm
+			packed = raw.sub(0, size);
+			packedSize = 0;
+			packedPrefix = 0;
+			#else
 			var prefix = 4 + ((held.length + 3) & ~3), wordCount = (size - prefix) >> 2;
 			var transposed = scratch.extra(size);
 			transposed.blit(0, raw, 0, prefix);
@@ -396,6 +407,7 @@ class HlFunction {
 				packedSize = 0;
 				packedPrefix = 0;
 			}
+			#end
 		}
 		columns = null;
 	}
@@ -454,6 +466,10 @@ class HlFunction {
 			last = next;
 			at += 4;
 		}
+		#if wasm
+		tables = raw.sub(0, size);
+		tablesSize = 0;
+		#else
 		var transposed = scratch.extra(size);
 		std.compression.Lz4Block.transpose4(raw, 0, transposed, 0, words, true);
 		var target = scratch.compressed(std.compression.Lz4Block.maxCompressedSize(size)),
@@ -465,6 +481,7 @@ class HlFunction {
 			tables = raw.sub(0, size);
 			tablesSize = 0;
 		}
+		#end
 		heldRegisters = null;
 		heldAssignments = null;
 		knownDebugLocations = null;

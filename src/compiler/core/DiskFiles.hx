@@ -8,9 +8,6 @@ import std.fs.Files;
 import std.fs.Metadata;
 import std.fs.OpenMode;
 import std.io.IoError;
-#if !wasm
-import std.process.Environment;
-#end
 
 /**
  * The compiler's view of the filesystem: `std.fs` for callers that treat a failure as exceptional, with the path in the
@@ -33,12 +30,8 @@ class DiskFiles {
 	public static function fullPath(path:String):String {
 		if (path == "")
 			throw failed("resolve path", path, NotFound);
-		#if wasm
-		var windows = false, found = Files.absolute(path);
-		#else
-		var windows = Environment.operatingSystem() == Windows,
+		var windows = HostEnv.isWindows(),
 			found = windows ? Files.absolute(path) : Files.canonical(path);
-		#end
 		return switch found {
 			// The system spells a Windows path with `\\`, which the commands it is handed to may require.
 			case Ok(full): windows ? full.toString().replace("/", "\\") : full.toString();

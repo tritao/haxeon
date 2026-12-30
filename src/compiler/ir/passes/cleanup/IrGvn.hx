@@ -1,7 +1,7 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.ErrorStream;
-import std.process.Environment;
+import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -80,7 +80,7 @@ class IrGvn extends IrFunctionPass {
 		var objects = context.scalarObjects;
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
-		var stats = Environment.variable("HAXEON_IR_GVN_STATS");
+		var stats = HostEnv.variable("HAXEON_IR_GVN_STATS");
 		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		return new IrGvn(objects, context.passScratch, context.stageMemos, context.stageMemos == null, statsEnabled,
 			program);

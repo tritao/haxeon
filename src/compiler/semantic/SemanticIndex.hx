@@ -1056,7 +1056,7 @@ class SemanticIndex {
 					if (token != null)
 						bind(sym, token.span);
 					else if (span.end - span.start == localName.byteLength()
-						&& span.file.slice(span.start, span.end) == localName)
+						&& span.file.utf8LengthAt(span.start, localName) == localName.byteLength())
 						bind(sym, span);
 				}
 			case KCaptured:
@@ -1364,7 +1364,7 @@ class SemanticIndex {
 			if (token != null)
 				bind(id, token.span);
 			else if (span.end - span.start == shortName.byteLength()
-				&& span.file.slice(span.start, span.end) == shortName)
+				&& span.file.utf8LengthAt(span.start, shortName) == shortName.byteLength())
 				bind(id, span);
 		}
 		return id;

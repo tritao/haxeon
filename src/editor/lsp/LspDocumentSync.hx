@@ -54,6 +54,7 @@ private typedef MultiConfigAnalysis = {
 class LspDocumentSync {
 	final dirtyDiagnosticTargets:Map<String, Bool> = [];
 	static final EMPTY_DIAGNOSTICS:Array<Diagnostic> = [];
+	static inline final WORKSPACE_DIAGNOSTIC_BUDGET_SECONDS = 2.5;
 
 	final publishedDiagnostics:Map<String, String> = [];
 	final publishedNonEmptyPaths:Map<String, Bool> = [];
@@ -264,7 +265,9 @@ class LspDocumentSync {
 		protocol.documents.close(uri);
 		protocol.lint.invalidate();
 		protocol.openDocumentPaths.remove(document.path);
-		var restored = protocol.project.restore(document.path, protocol.sources);
+		var closedText = document.source,
+			restored = protocol.project.restore(document.path, protocol.sources),
+			contentChanged = protocol.sources.loadedText(document.path) != closedText;
 		if (protocol.configurationSource == document.path)
 			protocol.configurationSource = null;
 		var currentId = protocol.activeConfigurationId;
@@ -280,8 +283,11 @@ class LspDocumentSync {
 		if (targets.length == 0 && protocol.sourcePhysicalPath(module) != null)
 			targets.push(module);
 		if (deferDiagnostics) {
-			for (target in targets)
+			for (target in targets) {
 				pendingDiagnosticTargets.set(target, true);
+				if (contentChanged)
+					dirtyDiagnosticTargets.set(target, true);
+			}
 			protocol.pruneUnusedConfigurations();
 		} else {
 			var analysed = analyzeTargetsByConfiguration(protocol, targets);
@@ -296,7 +302,8 @@ class LspDocumentSync {
 		var changes:Array<Dynamic> = cast LspProtocol.required(LspProtocol.required(request, "params"), "changes"),
 			targets:Map<String, Bool> = [],
 			configurationChanged = false,
-			mutated = false;
+			mutated = false,
+			createdOrRestored = false;
 		protocol.lint.invalidate();
 		for (change in changes) {
 			var path = ProjectWorkspace.pathFromUri(LspProtocol.requiredString(change, "uri"));
@@ -308,15 +315,29 @@ class LspDocumentSync {
 				continue;
 			var open = protocol.documents.forPath(path) != null,
 				compilerPath = protocol.project.compilerPath(path),
-				module = ModulePath.fromFile(compilerPath);
+				module = ModulePath.fromFile(compilerPath),
+				changeType:Dynamic = DynamicAccess.field(change, "type"),
+				hadSource = protocol.sourcePhysicalPath(module) != null;
 			if (!open) {
 				for (dependent in protocol.dependentModulesAcrossConfigurations(module))
 					targets.set(dependent, true);
+				var local = protocol.answeredService();
+				if (changeType == 1 || (!hadSource && local != null && !local.compiler.modules.exists(module)))
+					createdOrRestored = true;
 				mutated = true;
 			}
 			protocol.project.refresh(path, protocol.sources, open);
 			if (!open && protocol.sourcePhysicalPath(module) != null)
 				targets.set(module, true);
+		}
+		if (createdOrRestored) {
+			var local = protocol.answeredService();
+			for (openPath in protocol.openDocumentPaths.keys()) {
+				var openModule = ModulePath.fromFile(protocol.project.compilerPath(openPath)),
+					state = local == null ? null : local.compiler.modules.get(openModule);
+				if (state == null || state.diagnostics.length > 0 || dirtyDiagnosticTargets.exists(openModule))
+					targets.set(openModule, true);
+			}
 		}
 		if (configurationChanged) {
 			protocol.project.reload(protocol.sources, path -> protocol.documents.forPath(path) != null,
@@ -330,8 +351,10 @@ class LspDocumentSync {
 			return [];
 		var generation = ++analysisGeneration;
 		if (deferDiagnostics) {
-			for (target in targets.keys())
+			for (target in targets.keys()) {
 				pendingDiagnosticTargets.set(target, true);
+				dirtyDiagnosticTargets.set(target, true);
+			}
 			return protocol.refreshRequests();
 		}
 		var analysed = analyzeTargetsByConfiguration(protocol, [for (target in targets.keys()) target]);
@@ -373,9 +396,12 @@ class LspDocumentSync {
 			}
 		var generation = ++analysisGeneration;
 		pendingDiagnosticTargets.clear();
+		dirtyDiagnosticTargets.clear();
 		if (deferDiagnostics) {
-			for (target in targets)
+			for (target in targets) {
 				pendingDiagnosticTargets.set(target, true);
+				dirtyDiagnosticTargets.set(target, true);
+			}
 			for (message in protocol.refreshRequests())
 				result.push(message);
 			return result;
@@ -396,7 +422,8 @@ class LspDocumentSync {
 	 */
 	function analyzeTargetsByConfiguration(protocol:LspProtocol, targets:Array<String>, ?token:CancellationToken,
 			trackBackground:Bool = false,
-			skipCached:Bool = false):MultiConfigAnalysis {
+			skipCached:Bool = false,
+			?deadline:Float):MultiConfigAnalysis {
 		var savedConfigurationId = protocol.activeConfigurationId,
 			savedConfiguration = savedConfigurationId == null
 				? null : protocol.project.configurationById(savedConfigurationId),
@@ -499,17 +526,36 @@ class LspDocumentSync {
 					var served = analyzeInCheckSession(protocol, configuration, group, modules, token);
 					if (token != null)
 						token.check();
+					for (target in served.keys())
+						dirtyDiagnosticTargets.remove(target);
 					var before = group.length;
 					group = [for (target in group) if (!served.exists(target)) target];
 					servedCount += before - group.length;
 					groups.set(key, group);
 				}
 				var groupTargets:Map<String, Bool> = [], yielded = false, analysedAnew = false;
+				function isOpenTarget(module:String):Bool {
+					var physical = protocol.sourcePhysicalPath(module);
+					return physical != null && protocol.documents.forPath(protocol.project.diskPath(physical)) != null;
+				}
+				// Prioritize open documents and declared entry modules before closed workspace files so a
+				// cooperative deadline never defers the active tab or app entry closure.
+				if (group.length > 1) {
+					var entrySet:Map<String, Bool> = [];
+					if (configuration != null)
+						for (entry in configuration.entries)
+							entrySet.set(entry, true);
+					group.sort((left, right) -> {
+						var lr = isOpenTarget(left) ? 0 : entrySet.exists(left) ? 1 : 2,
+							rr = isOpenTarget(right) ? 0 : entrySet.exists(right) ? 1 : 2;
+						return lr != rr ? lr - rr : std.Comparison.compare(left, right);
+					});
+				}
 				// Only what no session served makes the editor's own compiler answer, given its configuration and sources first.
 				var local = group.length == 0 ? null : protocol.localService();
 				// The documents waiting for colors stay first; the rest go dependents first, so most are answered by the
 				// closure of one analysis (`LanguageService.dependentsFirst`).
-				if (local != null && skipCached) {
+				if (local != null && skipCached && deadline == null) {
 					var rest = [for (target in group) if (!waiting.exists(target)) target];
 					group =
 						[for (target in group) if (waiting.exists(target)) target].concat(local.dependentsFirst(rest));
@@ -525,8 +571,9 @@ class LspDocumentSync {
 					var servedKey = LspProtocol.servedKey(protocol.activeConfigurationId, target);
 					protocol.servedDiagnostics.remove(servedKey);
 					protocol.servedLint.remove(servedKey);
-					if (!skipCached || local.cachedAnalysisOutcome(target) == null) {
-						analysedAnew = analysedAnew || local.cachedAnalysisOutcome(target) == null;
+					var dirty = dirtyDiagnosticTargets.exists(target);
+					if (!skipCached || dirty || local.cachedAnalysisOutcome(target) == null) {
+						analysedAnew = analysedAnew || dirty || local.cachedAnalysisOutcome(target) == null;
 						if (trackBackground) {
 							var state = local.compiler.modules.get(target),
 								targetPath = state == null
@@ -535,17 +582,23 @@ class LspDocumentSync {
 							activeBackgroundPath = targetPath;
 							diagnosticMutex.release();
 						}
-						try
-							local.analyze(target, token)
-						catch (cancel:CancellationError) {
+						try {
+							local.analyze(target, token);
+							dirtyDiagnosticTargets.remove(target);
+						} catch (cancel:CancellationError) {
 							if (trackBackground) {
 								diagnosticMutex.acquire();
 								activeBackgroundPath = null;
 								diagnosticMutex.release();
 							}
 							throw cancel;
-						} catch (_:CompileError) {} catch (_:Exception) {
+						} catch (_:CompileError) {
+							dirtyDiagnosticTargets.remove(target);
+						} catch (_:Exception) {
+							dirtyDiagnosticTargets.remove(target);
+							#if !wasm
 							std.thread.Thread.recoverStackOverflow();
+							#end
 						}
 						if (trackBackground) {
 							diagnosticMutex.acquire();
@@ -559,6 +612,15 @@ class LspDocumentSync {
 						var yieldNow = joinYieldToken == token || waiting.exists(target);
 						diagnosticMutex.release();
 						if (yieldNow && (targetIndex < group.length || groupIndex + 1 < order.length)) {
+							collectRemaining(groupIndex, targetIndex);
+							yielded = true;
+							break;
+						}
+					}
+					if (deadline != null && targetIndex > 0 && Clock.unixTime() >= deadline
+						&& (targetIndex < group.length || groupIndex + 1 < order.length)) {
+						var nextTarget = targetIndex < group.length ? group[targetIndex] : null;
+						if (nextTarget == null || !isOpenTarget(nextTarget)) {
 							collectRemaining(groupIndex, targetIndex);
 							yielded = true;
 							break;
@@ -823,9 +885,17 @@ class LspDocumentSync {
 			for (item in cast(rawPrevious, Array<Dynamic>))
 				previous.set(LspProtocol.requiredString(item, "uri"), LspProtocol.requiredString(item, "value"));
 		}
-		// The modules of a configuration whose check session runs are analysed there, as the background diagnostics are.
-		var analysed = analyzeTargetsByConfiguration(protocol, protocol.diagnosedModules(), token, false, false),
+		// Analyse only open documents and the workspace project's own sources (excluding stdlib and
+		// external dependency package roots whose unused modules would stall workspace/diagnostic).
+		// Under deferred desktop LSP, bound each sweep cooperatively and queue remaining closed files
+		// onto the cancellable background diagnostic lane.
+		var targets = workspaceDiagnosticTargets(protocol),
+			deadline:Null<Float> = deferDiagnostics ? Clock.unixTime() + WORKSPACE_DIAGNOSTIC_BUDGET_SECONDS : null,
+			analysed = analyzeTargetsByConfiguration(protocol, targets, token, false, false, deadline),
 			modules = analysedModules(protocol, analysed.modules, token);
+		if (deferDiagnostics && analysed.remaining.length > 0)
+			for (remaining in analysed.remaining)
+				pendingDiagnosticTargets.set(remaining, true);
 		protocol.lastQueryServed = analysed.served > 0 && analysed.analysedHere == 0;
 		modules.sort((left, right) -> std.Comparison.compare(protocol.project.diskPath(left.path),
 			protocol.project.diskPath(right.path)));
@@ -846,6 +916,38 @@ class LspDocumentSync {
 			items.push(report);
 		}
 		return {items: items};
+	}
+
+	static function workspaceDiagnosticTargets(protocol:LspProtocol):Array<String> {
+		var targets:Array<String> = [];
+		for (module in protocol.sources.modules())
+			if (isWorkspaceDiagnosticTarget(protocol, module))
+				targets.push(module);
+		return targets;
+	}
+
+	static function isWorkspaceDiagnosticTarget(protocol:LspProtocol, module:String):Bool {
+		var physical = protocol.sources.physicalPathOf(module);
+		if (physical == null)
+			return true;
+		var diskPath = protocol.project.diskPath(physical);
+		if (protocol.documents.forPath(diskPath) != null)
+			return true;
+		if (!protocol.isDiagnosed(diskPath))
+			return false;
+		var configuration = protocol.project.configurationFor(diskPath, protocol.activeConfigurationId);
+		if (configuration == null)
+			return true;
+		var projectDir = comparablePath(Paths.directory(configuration.file)),
+			pathKey = comparablePath(diskPath);
+		if (pathKey == projectDir || pathKey.startsWith(projectDir + "/"))
+			return true;
+		for (pkg in configuration.sourcePackages) {
+			var rootKey = comparablePath(pkg.root);
+			if (pathKey == rootKey || pathKey.startsWith(rootKey + "/"))
+				return false;
+		}
+		return true;
 	}
 
 	function diagnosticReport(uri:String, version:Null<Int>, context:String, diagnostics:Array<Diagnostic>,

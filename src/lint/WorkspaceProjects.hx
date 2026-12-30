@@ -21,7 +21,13 @@ typedef LintedProject = {
 class WorkspaceProjects {
 	final workspace:WorkspaceManifest;
 	final files:WorkspaceFiles;
-	final resolver = new PackageResolver(ProjectDiscovery.sourceAcquirer(false), true);
+	final resolver = new PackageResolver(
+	#if wasm
+	new project.sources.PathSourceAcquirer()
+	#else
+	ProjectDiscovery.sourceAcquirer(false)
+	#end
+	, true);
 
 	/** The sources each manifest's project and its packages hold, by the manifest's path. */
 	final sourcesByManifest:Map<String, Array<String>> = [];

@@ -2,7 +2,6 @@ package compiler.backend.hl;
 
 import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.InternalError;
-import std.compression.Lz4Block;
 
 /** In-memory representation of one complete HashLink bytecode module. */
 class HlCode {

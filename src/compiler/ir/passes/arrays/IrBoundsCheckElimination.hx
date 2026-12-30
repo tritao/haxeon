@@ -1,6 +1,7 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.ErrorStream;
+import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -17,7 +18,6 @@ import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.reuse.IrFactReader;
-import std.process.Environment;
 
 /**
  * Sound intra-procedural bounds-check elimination (BCE) for `ArrayGet` and `ArraySet`.
@@ -65,7 +65,7 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
-		var stats = Environment.variable("HAXEON_IR_BCE_STATS");
+		var stats = HostEnv.variable("HAXEON_IR_BCE_STATS");
 		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		// On Wasm, all array types emit inline bounds checks. On HashLink bytecode, only raw scalar
 		// arrays (`Array<I32>` / `Array<F64>`) lower with inline checks, so filtering to raw arrays

@@ -211,19 +211,24 @@ class IrPackedBody implements IrBodySource {
 			before = form;
 		}
 		text.pack(scratch);
-		var size = words << 2, prefix = opcodeWords << 2, planes = scratch.extra(size);
+		var size = words << 2, compressed = false, columns:Bytes;
+		#if !wasm
+		var prefix = opcodeWords << 2, planes = scratch.extra(size);
 		if (prefix > 0)
 			IrBody.copyBytes(IrBody.blockOf(planes), 0, IrBody.blockOf(raw), 0, prefix);
 		std.compression.Lz4Block.transpose4(raw, prefix, planes, prefix, words - opcodeWords, true);
 		var room = std.compression.Lz4Block.maxCompressedSize(size),
 			target = scratch.compressed(room + 4),
 			made = std.compression.Lz4Block.compressInto(planes, size, target, std.compression.Lz4Block.COMPACT);
-		var compressed = made > 0 && made + 4 < size, columns:Bytes;
+		compressed = made > 0 && made + 4 < size;
 		if (compressed) {
 			target.setInt32(made, opcodeWords);
 			columns = target.sub(0, made + 4);
 		} else
 			columns = raw.sub(0, size);
+		#else
+		columns = raw.sub(0, size);
+		#end
 		for (form in group) {
 			form.columns = columns;
 			form.flags |= words << GROUP_WORDS_SHIFT | (compressed ? FLAG_COMPRESSED_COLUMNS : 0);
@@ -379,6 +384,9 @@ class IrPackedBody implements IrBodySource {
 	 * words. A compressed group has those in 4 byte planes (`Lz4.transpose4`), and after it how many words of opcodes there are.
 	 */
 	function expanded():Bytes {
+		#if wasm
+		return columns;
+		#else
 		if ((flags & FLAG_COMPRESSED_COLUMNS) == 0)
 			return columns;
 		var cache = threadCache();
@@ -397,6 +405,7 @@ class IrPackedBody implements IrBodySource {
 			cache.group = columns;
 		}
 		return cache.groupBytes;
+		#end
 	}
 
 	inline function hasStrings():Bool
@@ -1053,11 +1062,16 @@ private class IrPackedText {
 	public function pack(scratch:compiler.core.Lz4Scratch):Void {
 		if (length == 0)
 			return;
+		#if !wasm
 		var target = scratch.compressed(std.compression.Lz4Block.maxCompressedSize(length)),
 			made = std.compression.Lz4Block.compressInto(bytes, length, target, std.compression.Lz4Block.COMPACT);
 		var compressed = made > 0 && made < length;
 		strings.bytes = compressed ? target.sub(0, made) : bytes.sub(0, length);
 		strings.size = compressed ? length : 0;
+		#else
+		strings.bytes = bytes.sub(0, length);
+		strings.size = 0;
+		#end
 	}
 }
 
@@ -1117,10 +1131,14 @@ private class IrPackedStringSlot {
 					scratch = Bytes.alloc(cap);
 				}
 				std.compression.Lz4Block.decompressTo(bytes, 0, bytes.length, scratch.getData(), size);
-				#else
+				#elseif !wasm
 				scratch = std.compression.Lz4Block.decompress(bytes, 0, bytes.length, size);
+				#else
+				throw new compiler.core.InternalError("cannot decompress LZ4 packed IR strings on Wasm");
 				#end
+				#if !wasm
 				expanded = packed;
+				#end
 			}
 			bytes = scratch;
 		}

@@ -1354,6 +1354,7 @@ class FrontendIrAssemblyPhase {
 						ownPrints.set(fn.name, PositionalName.fingerprint(fn, cNativeNames, memos));
 				ir.positionalFingerprints = PositionalName.nested(ownPrints);
 			}
+			#if !wasm
 			if (context.livePatching) {
 				var texts:Map<String, String> =
 					[for (state in context.state.modules) state.source.path => state.source.text],
@@ -1378,6 +1379,7 @@ class FrontendIrAssemblyPhase {
 				if (abi != null)
 					abi.places = found;
 			}
+			#end
 			var semantic = context.state.semanticProgram;
 			if (context.livePatching && !context.isWasmTarget() && semantic != null) {
 				var signatures = semantic.signatures;

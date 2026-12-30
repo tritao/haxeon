@@ -128,6 +128,8 @@ interface BackendSession {
 	/** Captures positional source placements and texts for live lambda alignment (HashLink live builds only). */
 	function captureLivePositions(context:CompilationContext, cached:Array<IrFunction>, ir:IrProgram):Void;
 	function retainedBytes():Int;
+	#if !wasm
 	function hashLink():Null<HashLinkBackendSession>;
+	#end
 	function wasm():Null<WasmBackendSession>;
 }

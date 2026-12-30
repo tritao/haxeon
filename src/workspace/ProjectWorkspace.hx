@@ -1,10 +1,12 @@
 package workspace;
 
+#if !wasm
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.ProjectBuild;
-import build.WorkspaceManifest;
 import build.generator.GeneratorBuild;
+#end
+import build.WorkspaceManifest;
 import compiler.core.DynamicJson;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
@@ -138,6 +140,10 @@ class HaxeProjectConfiguration {
 
 /** Disk-backed project sources kept below open-document overlays. */
 class ProjectWorkspace {
+	static inline final MAX_SOURCE_FILES_PER_ROOT = 10000;
+	static inline final UNCONFIGURED_MAX_DIRS = 512;
+	static inline final UNCONFIGURED_MAX_ENTRIES = 16384;
+
 	public final configurations:Array<HaxeProjectConfiguration> = [];
 	public final errors:Array<String> = [];
 
@@ -441,8 +447,12 @@ class ProjectWorkspace {
 			var files = nearestConfigurations(root);
 			if (files.length > 0)
 				configuredRoots.set(root, true);
-			else if (inWorkspaceFile(root))
+			else if (inWorkspaceFile(root)) {
 				packageFolders.push(root);
+				for (memberManifest in workspaceProjectManifests(root))
+					if (files.indexOf(memberManifest) < 0)
+						files.push(memberManifest);
+			}
 			for (file in files)
 				if (configFiles.indexOf(file) < 0)
 					configFiles.push(file);
@@ -519,8 +529,14 @@ class ProjectWorkspace {
 			var virtualFile = Paths.join([normalize(directory), "haxeon-language-server-implicit.json"]),
 				program = PackageManifest.program("haxeon-language-server-implicit", null, [], [], false, [], null,
 					dependencies),
-				resolved = new PackageResolver(ProjectDiscovery.sourceAcquirer(true)).resolve(virtualFile, null, false,
-					null, program);
+				resolved = new PackageResolver(
+			#if wasm
+			new project.sources.PathSourceAcquirer()
+			#else
+			ProjectDiscovery.sourceAcquirer(true)
+			#end
+			).resolve(virtualFile, null, false,
+				null, program);
 			return configurationFromResolved(virtualFile, resolved, false, roots);
 		} catch (_:Exception) {
 			return null;
@@ -603,6 +619,41 @@ class ProjectWorkspace {
 						return true;
 		}
 		return false;
+	}
+
+	/** Member project manifests listed in the nearest `*.workspace.toml` at or above `directory`. */
+	function workspaceProjectManifests(directory:String):Array<String> {
+		for (ancestor in ancestorsOf(directory)) {
+			var dir = ancestor.toString();
+			if (!HostFiles.exists(dir) || !HostFiles.isDirectory(dir))
+				continue;
+			var workspaceFiles:Array<String> = [];
+			for (name in HostFiles.readDirectory(dir))
+				if (WorkspaceManifest.isWorkspaceTomlName(name)) {
+					var full = normalize(Paths.join([dir, name]));
+					if (!HostFiles.isDirectory(full))
+						workspaceFiles.push(full);
+				}
+			if (workspaceFiles.length == 0)
+				continue;
+			std.Comparison.sort(workspaceFiles);
+			var spelling = new LinkSpelling(dir), result:Array<String> = [];
+			for (wsFile in workspaceFiles) {
+				try {
+					var manifest = WorkspaceManifest.load(wsFile);
+					for (member in manifest.projects) {
+						var manifestPath = spelling.respell(normalize(member.manifestPath));
+						if (HostFiles.exists(manifestPath) && result.indexOf(manifestPath) < 0)
+							result.push(manifestPath);
+					}
+				} catch (failure:Exception) {
+					errors.push('$wsFile: ${failure}');
+				}
+			}
+			std.Comparison.sort(result);
+			return result;
+		}
+		return [];
 	}
 
 	/**
@@ -801,6 +852,9 @@ class ProjectWorkspace {
 
 	function configurationFromResolved(file:String, resolved:project.ResolvedProject, recordGlobalState:Bool,
 			?extraRoots:ReadonlyArray<String>):HaxeProjectConfiguration {
+		#if wasm
+		throw new InternalError("Resolved project manifests are not supported on Wasm");
+		#else
 		var target = Target.parse(resolved.manifest.target),
 			layout = new TargetLayout(BuildEnvironment.ofProject(resolved, BuildProfile.Debug, target)),
 			inputs = CompilerInputs.of(resolved, layout),
@@ -905,9 +959,15 @@ class ProjectWorkspace {
 			recordGlobalState && inputs.entry != null ? [inputs.entry] : [],
 			defines, [], ffi, inputs.nullSafety, sourcePackages, documentedPackage, inputs.warnings([]),
 			inputs.escapingClosures, buildCacheDirectories,
-			recordGlobalState && (inputs.entry != null || documentedPackage != null)
+		#if wasm
+		null
+		#else
+		recordGlobalState && (inputs.entry != null || documentedPackage != null)
 			? build.execution.CompilerClient.checkSessionPath(ProjectBuild.outputDirectory(resolved,
-			false)) : null, inputs.compatHaxe, ownRoots);
+			false)) : null
+		#end
+		, inputs.compatHaxe, ownRoots);
+		#end
 	}
 
 	/** A class path that is its configuration's own directory is a project directory, where build and out are presumed outputs. */
@@ -920,17 +980,51 @@ class ProjectWorkspace {
 		}
 	}
 
+	function isUnconfiguredRoot(root:String):Bool {
+		var key = Paths.key(normalize(root));
+		for (unconfigured in unconfiguredSourceRoots)
+			if (Paths.key(normalize(unconfigured)) == key)
+				return true;
+		return false;
+	}
+
+	static function isIgnoredScanName(name:String, presumeOutputs:Bool):Bool {
+		// Dot-prefixed directories (`.git`, `.next`, `.venv`, `.cache`, `.haxeon`, etc.) cannot be Haxeon packages.
+		if (name.startsWith("."))
+			return true;
+		if (name == "node_modules" || name == "vendor" || name == "__pycache__" || name == "Pods"
+			|| name == "DerivedData")
+			return true;
+		if (presumeOutputs && (name == "build" || name == "out" || name == "target" || name == "dist"
+			|| name == "venv"))
+			return true;
+		return false;
+	}
+
 	function loadSources(root:String, sources:EditorSources, isOpen:(String) -> Bool):Void {
 		if (!HostFiles.exists(root) || !HostFiles.isDirectory(root)) {
 			errors.push('Source root does not exist: $root');
 			return;
 		}
 		var pending = [root],
+			pendingHead = 0,
 			loaded = 0,
+			visitedDirCount = 0,
+			visitedEntryCount = 0,
+			capped = false,
+			unconfigured = isUnconfiguredRoot(root),
 			presumeOutputs = presumedOutputRoots.exists(Paths.key(normalize(root))),
 			visitedDirs:Map<String, Bool> = [];
-		while (pending.length > 0 && loaded < 10000) {
-			var directory = pending.pop();
+		while (pendingHead < pending.length && loaded < MAX_SOURCE_FILES_PER_ROOT && !capped) {
+			if (unconfigured && visitedDirCount >= UNCONFIGURED_MAX_DIRS) {
+				capped = true;
+				break;
+			}
+			var directory = pending[pendingHead++];
+			if (pendingHead >= 128 && pendingHead * 2 >= pending.length) {
+				pending.splice(0, pendingHead);
+				pendingHead = 0;
+			}
 			if (directory == null)
 				break;
 			var canonicalDir = try Paths.key(normalize(HostFiles.fullPath(directory))) catch (_:Exception)
@@ -938,17 +1032,22 @@ class ProjectWorkspace {
 			if (visitedDirs.exists(canonicalDir))
 				continue;
 			visitedDirs.set(canonicalDir, true);
+			visitedDirCount++;
 			var names = try HostFiles.readDirectory(directory) catch (_:Exception) continue;
 			std.Comparison.sort(names);
 			for (name in names) {
+				if (loaded >= MAX_SOURCE_FILES_PER_ROOT)
+					break;
+				if (unconfigured && visitedEntryCount >= UNCONFIGURED_MAX_ENTRIES) {
+					capped = true;
+					break;
+				}
+				visitedEntryCount++;
 				var path = normalize(Paths.join([directory, name])),
 					pathKey = Paths.key(path);
-				if (name == ".git"
-					|| name == "node_modules"
-					|| name == "vendor"
-					|| outputDirectories.exists(pathKey)
-					|| (presumeOutputs && (name == "build" || name == "out")
-					&& !declaredSourceDirectories.exists(pathKey)))
+				if (outputDirectories.exists(pathKey))
+					continue;
+				if (isIgnoredScanName(name, presumeOutputs) && !declaredSourceDirectories.exists(pathKey))
 					continue;
 				var isDir = try HostFiles.isDirectory(path) catch (_:Exception) continue;
 				if (isDir)
@@ -979,8 +1078,9 @@ class ProjectWorkspace {
 			}
 		}
 		if (PeakProbe.on())
-			PeakProbe.mark("lsp-loaded-sources", "root=" + root + " files=" + loaded);
-		if (loaded >= 10000)
+			PeakProbe.mark("lsp-loaded-sources",
+				"root=" + root + " files=" + loaded + " dirs=" + visitedDirCount + (capped ? " capped=1" : ""));
+		if (loaded >= MAX_SOURCE_FILES_PER_ROOT)
 			errors.push('Source scan limit reached below $root');
 	}
 

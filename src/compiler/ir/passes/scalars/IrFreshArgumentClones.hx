@@ -1,6 +1,7 @@
 package compiler.ir.passes.scalars;
 
 import compiler.core.ErrorStream;
+import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -25,7 +26,6 @@ import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 import runtime.NumberText;
-import std.process.Environment;
 import std.text.StringBuilder;
 
 /**
@@ -445,7 +445,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		var objects = context.scalarObjects;
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
-		var stats = Environment.variable("HAXEON_IR_ESCAPE_SROA_STATS");
+		var stats = HostEnv.variable("HAXEON_IR_ESCAPE_SROA_STATS");
 		return new IrFreshArgumentClones(program.objects, objects, context.passScratch, context.stageMemos,
 			stats != null && !stats.isEmpty() && stats != "0", noGcOnly);
 	}

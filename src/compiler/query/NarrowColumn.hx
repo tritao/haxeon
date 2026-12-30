@@ -185,6 +185,18 @@ private class NarrowColumnStorage {
 	}
 
 	inline function runValueAt(index:Int):Int {
+		#if wasm
+		var bytes = block.rawBytes(),
+			head = index >> RUN_SHIFT << 1,
+			from = bytes.getInt32(head << 2),
+			place = bytes.getInt32((head + 1) << 2),
+			width = place & PLACE_WIDTH;
+		if (width == 0)
+			return from;
+		var at = (place >> PLACE_SHIFT) + (index & RUN - 1) * width,
+			code = bytes.getInt32(at) & (-1 >>> (32 - (width << 3)));
+		return code == 0 ? 0 : from + code;
+		#else
 		var bytes:RawPtr<UInt8> = block,
 			heads:RawPtr<Int> = bytes.castTo(),
 			head = index >> RUN_SHIFT << 1,
@@ -196,14 +208,20 @@ private class NarrowColumnStorage {
 		var entry:RawPtr<Int> = bytes.offset((place >> PLACE_SHIFT) + (index & RUN - 1) * width).castTo(),
 			code = entry.load() & (-1 >>> (32 - (width << 3)));
 		return code == 0 ? 0 : from + code;
+		#end
 	}
 
 	/** One load whatever the width, as reads are most of what a build does with a column; `alloc` leaves the bytes past the last. */
 	inline function valueAt(index:Int):Int {
+		#if wasm
+		var code = block.rawBytes().getInt32(index * width) & mask;
+		return code == 0 ? 0 : base + code;
+		#else
 		var bytes:RawPtr<UInt8> = block,
 			entry:RawPtr<Int> = bytes.offset(index * width).castTo(),
 			code = entry.load() & mask;
 		return code == 0 ? 0 : base + code;
+		#end
 	}
 
 	/** A block of `entries` entries of `width` bytes, with the bytes a read of the last one loads past it. */
@@ -213,19 +231,27 @@ private class NarrowColumnStorage {
 	inline function setCode(index:Int, code:Int):Void
 		if (width == 1)
 			block.setByte(index, code);
-		else if (width == 2)
+		else if (width == 2) {
+			#if wasm
+			var at = index << 1;
+			block.setByte(at, code & 0xFF);
+			block.setByte(at + 1, code >> 8 & 0xFF);
+			#else
 			halves(block).offset(index).store(cast code);
-		else {
+			#end
+		} else {
 			var at = index * 3;
 			block.setByte(at, code & 0xFF);
 			block.setByte(at + 1, code >> 8 & 0xFF);
 			block.setByte(at + 2, code >> 16 & 0xFF);
 		}
 
+	#if !wasm
 	static inline function halves(block:AtomicSlab):RawPtr<UInt16> {
 		var bytes:RawPtr<UInt8> = block;
 		return bytes.castTo();
 	}
+	#end
 
 	public inline function set(index:Int, value:Int):Void
 		if (width == 4 && (cast index:UInt32) < (cast length:UInt32))
@@ -466,6 +492,7 @@ private class NarrowColumnStorage {
 
 	/** Moves the block out of the heap when a waiting server does so (`ColdArena`), with the room it has. */
 	function keepCold():Void {
+		#if !wasm
 		var arena = ColdArena.active();
 		if (arena == null || cold != null || block.isNull())
 			return;
@@ -479,6 +506,7 @@ private class NarrowColumnStorage {
 		block = to;
 		old.free();
 		cold = chunk;
+		#end
 	}
 
 	public function narrow(expected:Int):Void {

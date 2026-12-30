@@ -1,8 +1,6 @@
 package compiler.core;
 
 import std.fs.Path as FsPath;
-import std.process.Environment;
-import std.process.OperatingSystem;
 import std.text.TextIndex;
 
 /**
@@ -10,7 +8,7 @@ import std.text.TextIndex;
  * Windows separator and drive-letter/case differences never cause map-key or lookup mismatches.
  */
 class Paths {
-	static final windows:Bool = Environment.operatingSystem() == OperatingSystem.Windows;
+	static final windows:Bool = HostEnv.isWindows();
 
 	/**
 	 * Normalizes separators to `/` and collapses `.`, `..`, and redundant slashes while preserving
