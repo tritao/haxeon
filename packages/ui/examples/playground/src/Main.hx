@@ -32,6 +32,10 @@ class PlaygroundApp implements UiApplication {
 		appliedLight = light;
 		state = PlaygroundState(light, sample, embedMode, autoRun, embedTitle);
 		state.requestFrame = () -> host.requestFrame();
+		state.watchRun = watching -> {
+			host.onPoll = watching ? () -> state.checkPendingRun() : null;
+			host.pollIntervalSeconds = watching ? 0.02 : 0.0;
+		};
 		ui = UiContext(null, host.fonts, light ? Theme.light() : Theme.dark());
 	}
 

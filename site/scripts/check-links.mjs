@@ -1,9 +1,14 @@
+// Checks every internal link of the built site, and every link into the repository on GitHub against this checkout.
+// `--check-remote` also requires each repository link to exist on origin, so a deploy ahead of a push fails.
+import { execFileSync } from 'node:child_process';
 import { glob, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load } from 'cheerio';
 
 const output = fileURLToPath(new URL('../dist/', import.meta.url));
+const repository = fileURLToPath(new URL('../../', import.meta.url));
+const checkRemote = process.argv.includes('--check-remote');
 const origin = 'https://haxeon.invalid';
 const pages = new Map();
 
@@ -40,13 +45,56 @@ function resolveTarget(pathname) {
   return targets.get(pathname);
 }
 
+const repositoryLink = /^\/tritao\/haxeon\/(blob|tree)\/([^/]+)\/?(.*)$/;
+const repositoryTargets = new Map();
+/** What is wrong with a GitHub link to `path` of the repository at `ref`, or undefined. */
+async function checkRepositoryLink(kind, ref, path, hash) {
+  const info = await stat(join(repository, path)).catch(() => null);
+  if (!info) return `${path} does not exist in the repository`;
+  const expected = info.isDirectory() ? 'tree' : 'blob';
+  if (kind !== expected) return `${path} needs /${expected}/, not /${kind}/`;
+  const lines = /^#L(\d+)(?:C\d+)?(?:-L(\d+)(?:C\d+)?)?$/.exec(hash);
+  if (lines) {
+    if (kind !== 'blob') return `${path} is a directory, which has no lines`;
+    const text = await readFile(join(repository, path), 'utf8');
+    const count = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+    const first = Number(lines[1]);
+    const last = Number(lines[2] ?? lines[1]);
+    if (first < 1 || last < first || last > count) return `${path} has ${count} lines, not ${hash}`;
+  }
+  if (checkRemote && path) return checkRemoteLink(kind, ref, path.replace(/\/$/, ''));
+}
+
+function checkRemoteLink(kind, ref, path) {
+  const revision = ref === 'main' ? 'origin/main' : ref;
+  const key = `${revision}:${path}`;
+  if (!repositoryTargets.has(key)) {
+    const entry = execFileSync('git', ['ls-tree', revision, '--', path], { cwd: repository, encoding: 'utf8' });
+    repositoryTargets.set(key, entry.split(/\s+/)[1]);
+  }
+  const type = repositoryTargets.get(key);
+  if (!type) return `${path} is not on ${revision}; push before deploying`;
+  if (type !== (kind === 'tree' ? 'tree' : 'blob')) return `${path} is a ${type} on ${revision}, not a ${kind}`;
+}
+
 const broken = [];
+let checkedRepository = 0;
 let checked = 0;
 for (const [file, { links }] of pages) {
   const url = new URL(file.replace(/(^|\/)index\.html$/, '$1'), `${origin}/`);
   for (const href of new Set(links)) {
     try {
       const target = new URL(href, url);
+      if (target.origin === 'https://github.com') {
+        const match = repositoryLink.exec(target.pathname);
+        if (match) {
+          const [, kind, ref, path] = match;
+          const problem = await checkRepositoryLink(kind, decodeURIComponent(ref), decodeURIComponent(path), target.hash);
+          if (problem) broken.push(`${file} → ${href} (${problem})`);
+          checkedRepository++;
+        }
+        continue;
+      }
       if (target.origin !== origin) continue;
       const path = decodeURIComponent(target.pathname);
       const fragment = decodeURIComponent(target.hash.slice(1).split(':~:text=')[0]);
@@ -66,5 +114,5 @@ if (broken.length) {
   console.error(broken.sort().join('\n'));
   process.exitCode = 1;
 } else {
-  console.log(`Checked ${checked} internal links across ${pages.size} pages.`);
+  console.log(`Checked ${checked} internal and ${checkedRepository} repository links across ${pages.size} pages.`);
 }

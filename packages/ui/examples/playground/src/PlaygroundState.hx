@@ -26,6 +26,7 @@ import std.json.Json;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
+import std.time.Instant;
 
 /**
  * Top-level reactive coordinator tying together `PlaygroundWorkspace`, `PlaygroundPopups`,
@@ -34,6 +35,7 @@ import std.json.JsonValue;
 class PlaygroundState implements Observable {
 	public static inline final WORKSPACE_URI = "file:///workspace";
 	public static inline final BRIDGE_PREFIX = LspClient.BRIDGE_PREFIX;
+	static inline final PENDING_RUN_SECONDS = 0.12;
 
 	@:unobservable public final workspace:PlaygroundWorkspace;
 	@:unobservable public final popups:PlaygroundPopups;
@@ -69,6 +71,8 @@ class PlaygroundState implements Observable {
 	public var problemsCollapsed:Null<Bool> = null;
 	public var splitExtent:Float = 360.0;
 	public var running:Bool = false;
+	/** Whether the run in flight has taken long enough for the page to say so. */
+	public var runPending:Bool = false;
 	public var runStatus:String = "Ready";
 	public var outputLines:Array<OutputLine> = [];
 
@@ -77,6 +81,11 @@ class PlaygroundState implements Observable {
 	@:unobservable public final problemsScroll = ScrollController();
 	@:unobservable public final completionScroll = ScrollController();
 	@:unobservable public var requestFrame:Void->Void = () -> {};
+	/** Asks the host to call `checkPendingRun` until told to stop. */
+	@:unobservable public var watchRun:(Bool) -> Void = _ -> {};
+	@:unobservable var runStartedAt:Instant = Instant.now();
+	@:unobservable var pendingStatus:String = "";
+	@:unobservable var pendingLine:String = "";
 
 	@:unobservable final lsp = LspClient(line -> println(line));
 	@:unobservable var lastDocsFile:String = "";
@@ -1058,13 +1067,7 @@ class PlaygroundState implements Observable {
 	}
 
 	function runTestLenses(lenses:Array<PlaygroundNavigation.LspCodeLensItem>, label:String):Void {
-		running = true;
-		popups.toastText = null;
-		runStatus = 'Running test: $label…';
-		activeTab = Output;
-		if (embedMode)
-			outputCollapsed = false;
-		outputLines = [OutputLine(System, 'Compiling test runner ($label) -> wasm32…')];
+		beginRun('Running test: $label…', 'Compiling test runner ($label) -> wasm32…');
 		final runnerCode = PlaygroundNavigation.buildTestRunnerSource(lenses);
 		final payloadFiles:Array<JsonValue> = [];
 		for (f in workspace.files) {
@@ -1168,13 +1171,7 @@ class PlaygroundState implements Observable {
 	public function triggerRun():Void {
 		if (running)
 			return;
-		running = true;
-		popups.toastText = null;
-		runStatus = "Compiling to WebAssembly…";
-		activeTab = Output;
-		if (embedMode)
-			outputCollapsed = false;
-		outputLines = [OutputLine(System, "Compiling workspace -> wasm32…")];
+		beginRun("Compiling to WebAssembly…", "Compiling workspace -> wasm32…");
 		sendBridge(obj([
 			field("type", Text("run")),
 			field("entry", Text("Main")),
@@ -1183,6 +1180,43 @@ class PlaygroundState implements Observable {
 			field("files", workspace.encodeFilesList())
 		]));
 		requestFrame();
+	}
+
+	/**
+		Marks a run in flight. The last run's status and output stay until `checkPendingRun` finds it slow, so a warm run
+		replaces them in one frame.
+	 **/
+	function beginRun(status:String, line:String):Void {
+		running = true;
+		runPending = false;
+		runStartedAt = Instant.now();
+		pendingStatus = status;
+		pendingLine = line;
+		popups.toastText = null;
+		activeTab = Output;
+		if (embedMode)
+			outputCollapsed = false;
+		watchRun(true);
+	}
+
+	public function checkPendingRun():Void {
+		if (!running || runPending) {
+			watchRun(false);
+			return;
+		}
+		if (runStartedAt.elapsed() < PENDING_RUN_SECONDS)
+			return;
+		runPending = true;
+		runStatus = pendingStatus;
+		outputLines = [OutputLine(System, pendingLine)];
+		watchRun(false);
+		requestFrame();
+	}
+
+	function endRun():Void {
+		running = false;
+		runPending = false;
+		watchRun(false);
 	}
 
 	/** Compiles on demand to populate the IR tab when the user opens it before clicking Run. */
@@ -1223,6 +1257,8 @@ class PlaygroundState implements Observable {
 				lsp.sendInitialize(WORKSPACE_URI);
 			case "workerError":
 				lspStatus = "LSP unavailable";
+				// The error below must outlive the pending state.
+				endRun();
 				outputLines = [OutputLine(Stderr, parsed.string("message") ?? "Unknown worker error")];
 			case "lsp":
 				final payload = parsed.object("message");
@@ -1649,7 +1685,7 @@ class PlaygroundState implements Observable {
 	}
 
 	function handleRunResult(msg:JsonObject):Void {
-		running = false;
+		endRun();
 		final ok = msg.bool("ok") ?? false;
 		final compileMs = msg.int("compileMs") ?? 0;
 		final runMs = msg.int("runMs") ?? 0;

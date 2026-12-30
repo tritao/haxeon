@@ -501,9 +501,9 @@ struct PlaygroundView implements Component implements Equatable {
 				Keyed("open-full-btn", Button("Open in Playground ↗",
 					onClick: () -> app.openInFullPlayground(),
 					variant: ButtonVariant.Secondary)),
-				Keyed("run-btn", Button(app.running ? "Running…" : "▶ Run",
+				Keyed("run-btn", Button(app.runPending ? "Compiling…" : "▶ Run",
 					onClick: () -> app.triggerRun(),
-					enabled: !app.running,
+					enabled: !app.runPending,
 					variant: ButtonVariant.Primary))
 			], LayoutStyle {
 				width = LayoutAxis.grow(),
@@ -583,9 +583,9 @@ struct PlaygroundView implements Component implements Equatable {
 			app.optionsAnchor = rect;
 		})));
 
-		items.push(Keyed("run-btn", Button(app.running ? "Running…" : "▶ Run",
+		items.push(Keyed("run-btn", Button(app.runPending ? "Compiling…" : "▶ Run",
 			onClick: () -> app.triggerRun(),
-			enabled: !app.running,
+			enabled: !app.runPending,
 			variant: ButtonVariant.Primary)));
 
 		return Row(items, barStyle);
@@ -622,7 +622,7 @@ struct PlaygroundView implements Component implements Equatable {
 		if (activeFile.codeLenses.length > 0) {
 			children.push(Keyed("codelens-bar", PlaygroundNavigation.buildCodeLensBar(palette,
 				activeFile.codeLenses,
-				app.running,
+				app.runPending,
 				idx -> app.runCodeLens(idx),
 				() -> app.runAllCodeLenses())));
 			children.push(Keyed("codelens-div", Divider()));

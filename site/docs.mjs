@@ -1,4 +1,4 @@
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
 import { posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { visit } from 'unist-util-visit';
@@ -42,8 +42,10 @@ export const projectRepo = 'https://github.com/tritao/haxeon';
 export const sourceRef = process.env.HAXEON_SITE_VERSION || 'main';
 
 export function repositorySource(path) {
-  if (!existsSync(new URL(path, repositoryRoot))) throw new Error(`repositorySource: ${path} does not exist in the repository`);
-  return `${projectRepo}/tree/${encodeURIComponent(sourceRef)}/${path}`;
+  const source = new URL(path, repositoryRoot);
+  if (!existsSync(source)) throw new Error(`repositorySource: ${path} does not exist in the repository`);
+  const kind = statSync(source).isDirectory() ? 'tree' : 'blob';
+  return `${projectRepo}/${kind}/${encodeURIComponent(sourceRef)}/${path}`;
 }
 
 function linkedDocs(page, directory, prefix = directory) {
