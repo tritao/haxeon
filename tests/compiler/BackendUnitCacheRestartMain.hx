@@ -15,6 +15,8 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
  *   - Body edit invalidates the manifest cleanly, falls back to `StoredBackendUnits` to reuse unchanged functions, produces
  *     byte-identical output (including under `--check-reuse`), and delta segments reload cleanly into a settled manifest hit.
  *   - Signature edit invalidates the manifest cleanly and produces byte-identical output (including under `--check-reuse`).
+ *   - A session's own next HLC builds, after lines move and after a body edit, produce the files a cold build does: `#line`s
+ *     follow the functions that only moved, and what the session keeps of its last build is not stale.
  *   - Lazy loading ensures a HashLink restart does not eagerly deserialize any HLC or Wasm manifest or unit cache.
  */
 class BackendUnitCacheRestartMain {
@@ -46,6 +48,7 @@ class BackendUnitCacheRestartMain {
 
 	static function main():Void {
 		testHlc();
+		testHlcSession();
 		testWasm("wasm32");
 		testWasm("wasm-gc");
 		testLazyLoadOnHashLink();
@@ -147,6 +150,27 @@ class BackendUnitCacheRestartMain {
 		updateAll(restartedSig, SIG_EDITED_SOURCES);
 		var sigResult = restartedSig.compile("Main");
 		expectSameCFiles(coldSigFiles, sigResult.artifact.c().files, "hlc signature edit --check-reuse");
+	}
+
+	static function testHlcSession():Void {
+		for (checkReuse in [false, true]) {
+			var warm = makeCompiler("hlc");
+			warm.options = new CompileOptions({checkReuse: checkReuse});
+			updateAll(warm, SOURCES);
+			warm.compile("Main");
+			// Lines above functions whose bodies stay as they are, then a body edit, then the sources as they were.
+			var moved = SOURCES.copy(), edited = SOURCES.copy();
+			moved.set("MathA.hx", "\n\n\n" + (SOURCES.get("MathA.hx") ?? ""));
+			edited.set("MathA.hx", moved.get("MathA.hx") ?? "");
+			edited.set("MathB.hx", EDITED_MATH_B);
+			for (sources in [moved, edited, SOURCES]) {
+				var cold = makeCompiler("hlc");
+				updateAll(cold, sources);
+				updateAll(warm, sources);
+				expectSameCFiles(cold.compile("Main").artifact.c().files, warm.compile("Main").artifact.c().files,
+					'hlc session build (checkReuse $checkReuse)');
+			}
+		}
 	}
 
 	static function testWasm(target:String):Void {

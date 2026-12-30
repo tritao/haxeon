@@ -58,6 +58,20 @@ foreach(_option IN ITEMS DEVELOPMENT EXPORTS)
   endif()
 endforeach()
 haxeon_add_c_executable(program SOURCES_DIR "${C_SOURCES}" ${_options})
+# A development build links the whole program again after every edit, which GNU ld takes most of that time to do: mold or
+# lld instead, where the C compiler can use one, else its own linker. A release build keeps its own, whose executables are the
+# smallest. A linker chosen by the user (CMAKE_LINKER_TYPE, or -fuse-ld in the linker flags) is left as it is.
+if(DEVELOPMENT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$"
+    AND NOT CMAKE_LINKER_TYPE AND NOT "${CMAKE_EXE_LINKER_FLAGS}" MATCHES "-fuse-ld=")
+  include(CheckLinkerFlag)
+  foreach(_linker IN ITEMS mold lld)
+    check_linker_flag(C "-fuse-ld=${_linker}" HAXEON_HAS_${_linker})
+    if(HAXEON_HAS_${_linker})
+      target_link_options(program PRIVATE "-fuse-ld=${_linker}")
+      break()
+    endif()
+  endforeach()
+endif()
 set(_registrations "")
 set(_registration_calls "")
 # `nm` reads a Mach-O archive's functions; the index of any other archive has their names (haxeon-static-symbols.cmake).

@@ -1,5 +1,6 @@
 package compiler.backend.c;
 
+import compiler.backend.c.CEmitMemo.CBodyDigest;
 import compiler.backend.c.CTypes.HlcUsage;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.lower.HlLoweringDecisions;
@@ -37,7 +38,7 @@ typedef HlcCachedUnit = {
  * cached functions replay cleanly across compiler restarts regardless of table numbering.
  */
 class CUnitCache {
-	public static inline final FORMAT = "hlc-unit-v4";
+	public static inline final FORMAT = "hlc-unit-v5";
 
 	final module:CModule;
 	var envFirst = 0;
@@ -80,10 +81,32 @@ class CUnitCache {
 	}
 
 	/**
-	 * The 128-bit process-independent fingerprint of lowering `fn` (`body`) in `slot`, computed in caller-owned `d`; it only
-	 * reads the module, so several threads may fingerprint at once, each with its own digest.
+	 * The digest of `fn`'s encoded body (`body`): `previous`, the last build's, when it was made of this function and body,
+	 * which nothing changes once frozen.
 	 */
-	public function fingerprint(fn:IrFunction, body:IrBody, slot:Int, d:WideDigest):BackendUnitFingerprint {
+	public static function bodyDigest(fn:IrFunction, body:IrBody, previous:Null<CBodyDigest>,
+			d:WideDigest):CBodyDigest {
+		if (previous != null && previous.fn == fn && previous.body == body && body.frozen)
+			return previous;
+		d.reset();
+		d.bytes(IrBodyCodec.encode(fn));
+		d.finish();
+		return {
+			fn: fn,
+			body: body,
+			first: d.first,
+			second: d.second,
+			third: d.third,
+			fourth: d.fourth
+		};
+	}
+
+	/**
+	 * The 128-bit process-independent fingerprint of lowering `fn` (`body`, whose digest is `encoded`) in `slot`, computed in
+	 * caller-owned `d`; it only reads the module, so several threads may fingerprint at once, each with its own digest.
+	 */
+	public function fingerprint(fn:IrFunction, body:IrBody, encoded:CBodyDigest, slot:Int,
+			d:WideDigest):BackendUnitFingerprint {
 		d.reset();
 		d.digest(envFirst, envSecond, envThird, envFourth);
 		d.string(fn.name);
@@ -91,7 +114,7 @@ class CUnitCache {
 		digestSignature(module.slotTypes[slot], d);
 		var interfaceKey = module.view.typedInterfaceKeyById(fn.symbol.symbolId());
 		d.string(interfaceKey == null ? "" : interfaceKey);
-		d.bytes(IrBodyCodec.encode(fn));
+		d.digest(encoded.first, encoded.second, encoded.third, encoded.fourth);
 		var sources = module.code.sources, seenAnchors:Map<Int, Bool> = [];
 		var reachable = [for (_ in 0...body.blockCount()) false];
 		var pending = [0];
@@ -121,6 +144,8 @@ class CUnitCache {
 					if (!seenAnchors.exists(anchor)) {
 						seenAnchors.set(anchor, true);
 						d.string(sources.path(anchor));
+						// The `#line`s count from the line the anchor starts on, which the body does not hold.
+						d.int(sources.line(anchor));
 					}
 				}
 				switch body.opcode(row) {
