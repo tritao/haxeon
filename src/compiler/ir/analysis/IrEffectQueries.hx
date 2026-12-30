@@ -111,6 +111,13 @@ class IrEffectQueries {
 	}
 
 	/**
+	 * A math native every backend computes in place (`sqrtsd`/`fsqrt`/`f64.sqrt` and the like), so no register is lost across
+	 * it. `floor` and `ceil` are not listed: the x86-64 JIT calls them on a CPU without SSE4.1.
+	 */
+	public static inline function isInlineScalarMath(name:String):Bool
+		return name == "__math_sqrt" || name == "__math_abs";
+
+	/**
 	 * `haxeon_runtime` C helpers guaranteed to run no user code, resize no existing array,
 	 * and write no Haxe object fields or globals.
 	 */
