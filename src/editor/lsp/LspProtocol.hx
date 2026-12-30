@@ -254,6 +254,8 @@ class LspProtocol {
 					.concat(hxonDetached ? [] : hxon.watchedFiles(this, request))
 					#end
 					;
+				case "workspace/willRenameFiles": cancellable(id,
+					token -> features.willRenameFiles(this, request, token));
 				case "workspace/didChangeConfiguration": changeConfiguration(request);
 				case "workspace/didChangeWorkspaceFolders": documentSync.changeWorkspaceFolders(this, request)
 					#if !wasm
@@ -590,7 +592,18 @@ class LspProtocol {
 						"haxeon.profiler.disconnect"
 					]
 				},
-				workspace: {workspaceFolders: {supported: true, changeNotifications: true}}
+				workspace: {
+					workspaceFolders: {supported: true, changeNotifications: true},
+					fileOperations: {
+						willRename: {
+							filters: [
+								{scheme: "file", pattern: {glob: "**/*.hx", matches: "file"}},
+								// A folder's rename moves the modules under it, and only a folder filter asks for it.
+								{scheme: "file", pattern: {glob: "**/*", matches: "folder"}}
+							]
+						}
+					}
+				}
 			},
 			serverInfo: {name: "haxeon", version: "0.1.0"}
 		};

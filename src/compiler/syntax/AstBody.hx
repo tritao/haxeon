@@ -331,9 +331,6 @@ final class AstSpanSlab {
 	}
 
 	function unpacked():AtomicSlab {
-		#if wasm
-		throw new InternalError("A function body's span slab was read after release");
-		#else
 		var stored = packed;
 		if (stored == null)
 			throw new InternalError("A function body's span slab was read after release");
@@ -352,7 +349,6 @@ final class AstSpanSlab {
 			}
 		unpacking.release();
 		return at;
-		#end
 	}
 }
 
@@ -607,10 +603,6 @@ final class AstBody {
 	}
 
 	function unpacked():AtomicSlab {
-		#if wasm
-		throw new InternalError(released
-			? "A function body was read after its owner released it" : "A function body without columns was read");
-		#else
 		var stored = packed;
 		if (stored == null)
 			throw new InternalError(released
@@ -636,7 +628,6 @@ final class AstBody {
 			}
 		unpacking.release();
 		return at;
-		#end
 	}
 
 	public inline function exprKindAt(id:AstExprId):AstExprKind

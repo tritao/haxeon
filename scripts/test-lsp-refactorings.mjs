@@ -1635,6 +1635,84 @@ test("workspace-toml: refactorings, auto-import, completion, rename, codelens in
 	}
 });
 
+// =============================================================================
+// workspace/willRenameFiles
+// =============================================================================
+
+/** Asks for the edits of `renames` ([oldRelative, newRelative]) and applies them to `files`, returning texts by relative path. */
+async function willRename(lsp, dir, files, renames) {
+	const uri = (rel) => pathToFileURL(path.join(dir, rel)).href;
+	const res = await lsp.request("workspace/willRenameFiles", {
+		files: renames.map(([from, to]) => ({ oldUri: uri(from), newUri: uri(to) })),
+	});
+	assertTrue(!res.error, `willRenameFiles failed: ${JSON.stringify(res.error)}`);
+	const texts = { ...files };
+	const versions = {};
+	const edits = extractWorkspaceEdits(res.result);
+	for (const change of res.result?.documentChanges ?? []) versions[change.textDocument.uri] = change.textDocument.version;
+	for (const [target, list] of edits) {
+		const rel = Object.keys(files).find((name) => uri(name) === target);
+		assertTrue(rel, `edit of unknown file ${target}`);
+		texts[rel] = applyTextEdits(files[rel], list);
+	}
+	return { texts, versions, result: res.result, uri };
+}
+
+test("will-rename-files: file rename, folder move, package update, cross-file imports", async (opts) => {
+	const files = {
+		"src/Main.hx": [
+			"import util.Text;",
+			"import util.Text.Extra as Other;",
+			"using util.Text;",
+			"#if never",
+			"import util.Text;",
+			"#end",
+			"import util.TextMore;",
+			"",
+			"function main():Void {}",
+			"",
+		].join("\n"),
+		"src/util/Text.hx": "/** Header. */\npackage util;\n\nimport util.TextMore;\n\nclass Text {}\n\nclass Extra {}\n",
+		"src/util/TextMore.hx": "package util;\r\n\r\nclass TextMore {}\r\n",
+		"src/Loose.hx": "class Loose {}\n",
+		"src/Wild.hx": "import util.*;\n\nclass Wild {}\n",
+		"notes.txt": "import util.Text;\n",
+	};
+	await withProjectLsp(opts, files, async (lsp, dir) => {
+		await lsp.open(path.join(dir, "src/Main.hx"), files["src/Main.hx"]);
+
+		// File rename within its package: imports follow, the package stays.
+		let { texts, versions, uri } = await willRename(lsp, dir, files, [["src/util/Text.hx", "src/util/Words.hx"]]);
+		const main = texts["src/Main.hx"];
+		assertIncludes(main, "import util.Words;\nimport util.Words.Extra as Other;\nusing util.Words;", "imports renamed");
+		assertIncludes(main, "#if never\nimport util.Words;", "inactive branch renamed");
+		assertIncludes(main, "import util.TextMore;", "a longer name is not a match");
+		assertEqual(versions[uri("src/Main.hx")], 1, "open document version");
+		assertEqual(texts["src/util/Text.hx"], files["src/util/Text.hx"], "package unchanged");
+
+		// Folder move: every module and package under it.
+		({ texts, versions, uri } = await willRename(lsp, dir, files, [["src/util", "src/core/strings"]]));
+		assertIncludes(texts["src/util/Text.hx"], "package core.strings;\n\nimport core.strings.TextMore;", "moved package and import");
+		assertIncludes(texts["src/util/TextMore.hx"], "package core.strings;\r\n", "CRLF kept");
+		assertIncludes(texts["src/Main.hx"], "using core.strings.Text;", "using follows folder");
+		assertIncludes(texts["src/Wild.hx"], "import core.strings.*;", "wildcard follows folder");
+		assertEqual(versions[uri("src/util/TextMore.hx")], null, "closed file version");
+
+		// Into and out of the root package, as a batch.
+		({ texts } = await willRename(lsp, dir, files, [
+			["src/util/Text.hx", "src/Text.hx"],
+			["src/Loose.hx", "src/util/Loose.hx"],
+		]));
+		assertNotIncludes(texts["src/util/Text.hx"], "package", "package removed");
+		assertIncludes(texts["src/Loose.hx"], "package util;\n\nclass Loose", "package inserted");
+		assertIncludes(texts["src/Main.hx"], "import Text.Extra as Other;", "root module import");
+
+		// Files that are not sources of the project are left alone.
+		const other = await willRename(lsp, dir, files, [["notes.txt", "more.txt"], ["gone/A.hx", "gone/B.hx"]]);
+		assertEqual((other.result?.documentChanges ?? []).length, 0, "no edits for non-project files");
+	});
+});
+
 // --- Runner ---
 
 async function main() {

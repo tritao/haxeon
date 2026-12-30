@@ -737,6 +737,41 @@ class ProjectWorkspace {
 		return known == null ? normalized : known;
 	}
 
+	/**
+	 * The module the file at `path` is, or would be, holding `source`: null outside every source root. The path need not exist.
+	 */
+	public function moduleAt(path:String, source:String):Null<String> {
+		var normalized = normalize(path), root = preferredSourceRoot(normalized);
+		if (root == null)
+			return null;
+		var relative = relativePath(root, normalized), packageName = packageRootNames.get(Paths.key(root));
+		if (packageName != null) {
+			// A source that declares the package is under its name wherever it moves to; its old declaration names the old place.
+			var declared = ModulePath.declaredPackage(source),
+				packaged = declared == packageName || declared.startsWith('$packageName.');
+			relative = SourceManifestLoader.packagePath(relative, packageName, packaged ? null : source);
+		}
+		return ModulePath.fromFile(relative);
+	}
+
+	/** The text on disk of every source the workspace may edit, by path: the SDK's bundled packages are not its to change. */
+	public function editableSources():Map<String, String> {
+		var result:Map<String, String> = [];
+		for (key => source in diskSources) {
+			var compiler = compilerPathByDisk.get(key);
+			if (compiler == null)
+				continue;
+			var path = diskPath(compiler);
+			if (!isBundledSource(path))
+				result.set(path, source);
+		}
+		return result;
+	}
+
+	/** What follows `directory` in `path`, a path inside it, starting with its separator. */
+	public static function pathBelow(path:String, directory:String):String
+		return afterKey(path, Paths.key(directory));
+
 	function parseConfiguration(file:String):HaxeProjectConfiguration {
 		return file.endsWith(".hxml") ? parseHxml(file) : parseJson(file);
 	}

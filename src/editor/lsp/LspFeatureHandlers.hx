@@ -1,5 +1,6 @@
 package editor.lsp;
 
+import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.DynamicJson;
@@ -15,6 +16,9 @@ import editor.lsp.LspProtocol.LocalRequirement;
 import editor.lsp.LspProtocol.LspRequestError;
 import runtime.DynamicAccess;
 import std.thread.Mutex;
+import workspace.ModuleRenames;
+import workspace.ModuleRenames.PathRename;
+import workspace.ProjectWorkspace;
 
 /** A whole document's tokens as they were answered under `id`, which a delta can be relative to. */
 private typedef SemanticTokenSnapshot = {
@@ -430,6 +434,69 @@ class LspFeatureHandlers {
 			isPreferred: preferred,
 			edit: workspaceEditJson(protocol.documents, edits)
 		};
+
+	/**
+	 * The edits to make before the files of a `workspace/willRenameFiles` request are renamed (`ModuleRenames`): null when the
+	 * request names no files. A failure leaves the rename to go ahead unedited rather than failing it.
+	 */
+	function willRenameFiles(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
+		var params:Dynamic = DynamicAccess.field(request, "params"),
+			files:Dynamic = params == null ? null : DynamicAccess.field(params, "files");
+		if (!(files is Array))
+			return null;
+		var renames:Array<PathRename> = [];
+		for (file in cast(files, Array<Dynamic>)) {
+			var oldUri:Dynamic = DynamicAccess.field(file, "oldUri"),
+				newUri:Dynamic = DynamicAccess.field(file, "newUri");
+			if ((oldUri is String) && (newUri is String) && cast(oldUri, String).startsWith("file://")
+				&& cast(newUri, String).startsWith("file://"))
+				renames.push({
+					oldPath: ProjectWorkspace.pathFromUri(cast oldUri),
+					newPath: ProjectWorkspace.pathFromUri(cast newUri)
+				});
+		}
+		if (renames.length == 0)
+			return null;
+		try {
+			var texts = protocol.project.editableSources();
+			for (path in [for (path in texts.keys()) path]) {
+				var document = protocol.documents.forPath(path);
+				if (document != null)
+					texts.set(path, document.source);
+			}
+			// Documents not saved yet have no source on disk.
+			for (document in protocol.documents) {
+				var path = ProjectWorkspace.pathFromUri(document.uri);
+				if (path.endsWith(".hx") && !protocol.project.isBundledSource(path))
+					texts.set(protocol.project.diskPath(path), document.source);
+			}
+			token.check();
+			var snapshots:Map<String, SourceFile> = [], result:Array<ActionEdit> = [];
+			for (edit in new ModuleRenames(protocol.project, texts).plan(renames)) {
+				var source = snapshots.get(edit.path)
+					?? renamedSnapshot(protocol, edit.path, texts.get(edit.path) ?? "");
+				snapshots.set(edit.path, source);
+				result.push({
+					path: edit.path,
+					range: LspProtocol.sourceRange(source, edit.start, edit.end),
+					newText: edit.newText
+				});
+			}
+			return workspaceEditJson(protocol.documents, result);
+		} catch (cancelled:CancellationError) {
+			throw cancelled;
+		} catch (_:Exception) {
+			return null;
+		}
+	}
+
+	/** The text a rename edits of the file at `path`: the open document's, else `text`, the file's. */
+	static function renamedSnapshot(protocol:LspProtocol, path:String, text:String):SourceFile {
+		var document = protocol.documents.forPath(path);
+		if (document != null)
+			return document.snapshot;
+		return new SourceFile(path, text, false, path);
+	}
 
 	/** The workspace edit of `edits` (a code action's or a rename's), by file, versioned for those of `documents`. */
 	static function workspaceEditJson(documents:DocumentStore, edits:Array<ActionEdit>):Dynamic {

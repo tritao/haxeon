@@ -356,9 +356,7 @@ class IrIdentityReader {
 	 * are decoded on several threads at once (`IrFunctionTable.evict`). Two that miss the same entry each store the same.
 	 */
 	static inline function publish():Void {
-		#if !wasm
 		runtime.memory.MemoryFence.full();
-		#end
 	}
 
 	/** Moves the texts and the positions out of the heap (`ColdArena`), for a table a waiting server keeps to read bodies by. */
