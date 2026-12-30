@@ -123,31 +123,63 @@ class LoweringFacts {
 	}
 
 	/**
-	 * The types whose owner only IR that is made again read: the memos of `generation` whose keys `remade` takes. A build does
-	 * not restore the alias of such a type from the last one (`TypeRepresentation.restoreGenericOwnerAliases`): its readers ask
-	 * for it again when they are typed, and one the edit no longer names would stay in the program for the life of the
+	 * The types whose owner only IR that is made again read: the memos of `generation` whose keys `reader` says are `Remade`, and
+	 * of the members of a specialization released so, which `aliases` (a type's owner specialization, by the type) names. A build
+	 * does not restore the alias of such a type from the last one (`TypeRepresentation.restoreGenericOwnerAliases`): its readers
+	 * ask for it again when they are typed, and one the edit no longer names would stay in the program for the life of the
 	 * session. A type kept IR read, or that no IR read, is not among them.
 	 */
-	public function releasedOwners(generation:ComputedQueryKind<IrFunction>, remade:(Int) -> Bool):Map<String, Bool> {
+	public function releasedOwners(generation:ComputedQueryKind<IrFunction>, aliases:Map<String, String>,
+			reader:(Int) -> OwnerReader):Map<String, Bool> {
 		var released:Map<Int, Bool> = [], kept:Map<Int, Bool> = [];
+		var ofMembers:Map<String, Array<Int>> = [], pending:Array<Int> = [];
+		function release(read:Int):Void
+			if (!released.exists(read)) {
+				released.set(read, true);
+				pending.push(read);
+			}
 		for (slot in 0...generation.capacity()) {
 			var key = generation.keyOf(slot);
 			if (key < 0)
 				continue;
-			var made = generation.readsMade(slot), into = made > 0 && remade(key) ? released : kept;
+			var made = generation.readsMade(slot);
+			if (made == 0)
+				continue;
+			var by = reader(key);
 			for (position in 0...made) {
 				var read = generation.readMade(slot, position);
-				if (QueryRead.kind(read) == owners.index)
-					into.set(QueryRead.key(read), true);
+				if (QueryRead.kind(read) != owners.index)
+					continue;
+				var type = QueryRead.key(read);
+				switch by {
+					case Remade:
+						release(type);
+					case Kept:
+						kept.set(type, true);
+					case MemberOf(owner):
+						var reads = ofMembers.get(owner);
+						if (reads == null) {
+							reads = [];
+							ofMembers.set(owner, reads);
+						}
+						reads.push(type);
+				}
 			}
 		}
 		var result:Map<String, Bool> = [];
-		for (read in released.keys())
-			if (!kept.exists(read)) {
-				var key = owners.keyOf(read);
-				if (key >= 0)
-					result.set(IrSymbol.at(key).name, true);
-			}
+		var head = 0;
+		while (head < pending.length) {
+			var read = pending[head++], key = owners.keyOf(read);
+			if (kept.exists(read) || key < 0)
+				continue;
+			var type = IrSymbol.at(key).name;
+			result.set(type, true);
+			var specialization = aliases.get(type),
+				reads = specialization == null ? null : ofMembers.get(specialization);
+			if (reads != null)
+				for (next in reads)
+					release(next);
+		}
 		return result;
 	}
 
@@ -252,4 +284,16 @@ class LoweringFacts {
 		}
 		return false;
 	}
+}
+
+/** Which memo read a type's owner (`LoweringFacts.releasedOwners`). */
+enum OwnerReader {
+	/** IR the build makes again. */
+	Remade;
+
+	/** IR the build keeps. */
+	Kept;
+
+	/** A member of the owner specialization of this name, which retention does not name. */
+	MemberOf(owner:String);
 }

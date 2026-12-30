@@ -2303,29 +2303,30 @@ class FrontendTypingPhase {
 	/**
 	 * `retained` without the aliases only IR that leaves or is made again read (`LoweringFacts.releasedOwners`): that of a unit
 	 * `selected` or `invalidated`, which this build types again, and of a member of an owner specialization it does not retain,
-	 * whose IR the session still holds.
+	 * whose IR the session still holds, once that specialization is released too. Retention alone does not tell a specialization
+	 * leaves: after a restart it names none that a unit which is not typed again still asks for.
 	 */
 	static function releasingAliases(context:CompilationContext, retained:Null<RetainedFromPrevious>,
 			selected:Map<String, Bool>, invalidated:Map<String, Bool>):Null<RetainedFromPrevious> {
 		if (retained == null)
 			return null;
 		var classes = retained.classes;
-		function remade(key:Int):Bool {
+		function reader(key:Int):compiler.compilation.LoweringFacts.OwnerReader {
 			var name = IrSymbol.at(key).name, unit = LambdaName.outermost(name);
 			if (selected.exists(unit) || invalidated.exists(unit) || invalidated.exists(name))
-				return true;
+				return Remade;
 			if (!compiler.semantic.GeneratedNames.inOwnerSpecialization(unit))
-				return false;
+				return Kept;
 			// The owner ends at the `>` before the member's name.
 			var member = unit.findLast(">.");
-			return !classes.exists(member == null
-				? unit : unit.slice(unit.utf8Bytes().textIndex(0), unit.indexAfter(member)));
+			var owner = member == null ? unit : unit.slice(unit.utf8Bytes().textIndex(0), unit.indexAfter(member));
+			return classes.exists(owner) ? Kept : MemberOf(owner);
 		}
 		retained.releasedAliases = context.session == null
 			|| (Maps.isEmpty(selected)
 			&& Maps.isEmpty(invalidated))
 			? null : context.state.loweringFacts.releasedOwners(context.state.irGeneration,
-			remade);
+			retained.declarations.genericOwnerAliases, reader);
 		return retained;
 	}
 
