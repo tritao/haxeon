@@ -8,7 +8,8 @@ compile server, and building a small project from a cold start.
                                                    the baseline (`raise_reason`); repeat it for each metric raised
     scripts/perf-guard.py --repin=REV=REASON       move both frozen inputs (input_revision, ui_input_revision) to REV, a commit
                                                    origin/main holds, and write the metrics measured on them that moved beyond
-                                                   their tolerance either way, the higher ones with the move and REASON beside them
+                                                   their tolerance either way, the higher ones with the move and REASON beside them;
+                                                   a REV whose inputs do not type-check leaves the baselines as they were
     scripts/perf-guard.py --only=incremental       only one part (self-compile, incremental, incremental-scenarios, small-project,
                                                    live, lsp or codegen); `--only incremental` is the same
     scripts/perf-guard.py --quick                  only the edit-cost session, without its signature edit, and the edit-scaling
@@ -19,8 +20,9 @@ compile server, and building a small project from a cold start.
     scripts/perf-guard.py --live-owners            also print the live part's live data by owner (a full census: slower)
     scripts/perf-guard.py --no-cache               measure every part though the cache holds it, and keep what was measured
     scripts/perf-guard.py --check-inputs           only type-check both frozen inputs with the checkout's compiler, measuring
-                                                   nothing (half a minute): a language rule their code breaks leaves every part
-                                                   that compiles them measuring nothing, so the push hook runs this
+                                                   nothing (half a minute): a language rule their code breaks, or a standard library
+                                                   API they use that is gone, leaves every part that compiles them measuring
+                                                   nothing, so the push hook and CI run this
 
 A baseline never moves up by itself: a metric that got worse within its tolerance is not written, so a series of updates
 cannot ratchet it, and one raised on purpose carries why. A metric written as an improvement drops the raise reason it had.
@@ -444,7 +446,8 @@ def measure(hl, compiler, tree, log_path):
         log = source.read()
     if process.returncode != 0 or "driver allocation phases:" not in log:
         sys.stderr.write(log[-4000:])
-        raise SystemExit(f"perf-guard: the measured compile failed (exit {process.returncode}); log: {log_path}")
+        raise SystemExit(f"perf-guard: the measured compile failed (exit {process.returncode}); log: {log_path}; "
+                         "if the error is in the frozen input, see scripts/perf-guard.py --check-inputs")
     line = next(line for line in log.splitlines() if line.startswith("driver allocation phases:"))
     fields = dict(field.split("=", 1) for field in line.split(":", 1)[1].split())
     metrics["allocated_bytes"] = sum(int(value) for key, value in fields.items() if key.endswith("-bytes"))
@@ -3279,9 +3282,11 @@ def baseline_metrics():
 
 def check_inputs(out):
     """Type-checks both frozen inputs with the checkout's compiler and writes nothing: the compiler's sources at the baseline's
-    `input_revision`, as the self-compile part compiles them, and the UI library's packages at `ui_input_revision`. A rule
-    that rejects code they hold leaves the self-compile, incremental and live ui parts compiling nothing, so the change
-    that adds it moves them (--repin) to a commit that follows it. Returns the exit status."""
+    `input_revision`, as the self-compile part compiles them, and the UI library's packages at `ui_input_revision`, both with
+    the checkout's standard library. A rule that rejects code they hold, or the removal of a library API they use, leaves the
+    self-compile, incremental and live ui parts compiling nothing, so the change that does it moves them (--repin) to a commit
+    that follows it. The library cannot be frozen with them: it changes together with the compiler, which rejects an older
+    one. Returns the exit status."""
     with open(BASELINE) as source:
         revision = json.load(source)["input_revision"]
     with open(LIVE_BASELINE) as source:
@@ -3322,9 +3327,9 @@ def check_inputs(out):
                 print(f"perf-guard: {name}, a frozen input, no longer type-checks ({len(errors)} errors; log: {log})",
                       file=sys.stderr)
     if status != 0:
-        print("perf-guard: the frozen inputs must follow the compiler's rules. Land the sources' migration first and move "
-              "the inputs to it (scripts/perf-guard.py --repin=REV=REASON), or push the rule with SKIP_PERF_INPUTS=1 and "
-              "repin to it at once", file=sys.stderr)
+        print("perf-guard: the frozen inputs must follow the compiler's rules and the standard library. Land the sources' "
+              "migration first and move the inputs to it (scripts/perf-guard.py --repin=REV=REASON), or push the change with "
+              "SKIP_PERF_INPUTS=1 and repin to it at once", file=sys.stderr)
     else:
         print(f"PASS: the frozen perf inputs ({revision[:12]}, ui {ui_revision[:12]}) type-check with this compiler")
     return status
@@ -3368,8 +3373,6 @@ def main(arguments):
                          "--update, --raise and --repin write them from theirs")
     if repin and (quick or len(parts) < len(ALL_PARTS)):
         raise SystemExit("perf-guard: --repin moves the inputs every part measures, so it runs them all: drop --only and --quick")
-    if repin:
-        repin = move_frozen_inputs(*repin)
     if quick:
         parts = ["edit-cost"]
     if platform.system() != "Linux" or platform.machine() != "x86_64":
@@ -3377,6 +3380,8 @@ def main(arguments):
         return 0
     out = os.environ.get("HAXEON_SUITE_OUT") or os.path.join(ROOT, "out", "perf-guard")
     os.makedirs(out, exist_ok=True)
+    if repin:
+        repin = move_frozen_inputs(*repin, out)
     # Every command the guard runs keeps its file digests in a store of the guard's, never the user's (build.execution.DigestStore);
     # the small project's modes each name one of their own.
     global MEASURED
@@ -3398,22 +3403,35 @@ def main(arguments):
             aot.stop()
 
 
-def move_frozen_inputs(revision, reason):
-    """Moves both frozen inputs to `revision`, which must be on origin/main (a commit a rebase cannot change), and returns the
-    reason a metric the move raises is written with."""
+def move_frozen_inputs(revision, reason, out):
+    """Moves both frozen inputs to `revision`, which must be on origin/main (a commit a rebase cannot change) and whose inputs
+    must type-check (check_inputs), else the baselines are left as they were; returns the reason a metric the move raises is
+    written with."""
     full = subprocess.run(["git", "rev-parse", "--verify", revision + "^{commit}"], cwd=ROOT, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True).stdout.strip()
     if not full:
         raise SystemExit(f"perf-guard: --repin names {revision!r}, which is no commit here")
     if subprocess.run(["git", "merge-base", "--is-ancestor", full, "origin/main"], cwd=ROOT).returncode != 0:
         raise SystemExit(f"perf-guard: --repin names {full[:12]}, which origin/main does not hold (fetch, or push it first)")
-    for path, field in ((BASELINE, "input_revision"), (LIVE_BASELINE, "ui_input_revision")):
-        with open(path) as source:
-            baseline = json.load(source)
-        baseline[field] = full
-        with open(path, "w") as target:
-            json.dump(baseline, target, indent="\t")
-            target.write("\n")
+    originals = {}
+    moved = False
+    try:
+        for path, field in ((BASELINE, "input_revision"), (LIVE_BASELINE, "ui_input_revision")):
+            with open(path) as source:
+                originals[path] = source.read()
+            baseline = json.loads(originals[path])
+            baseline[field] = full
+            with open(path, "w") as target:
+                json.dump(baseline, target, indent="\t")
+                target.write("\n")
+        moved = check_inputs(out) == 0
+    finally:
+        if not moved:
+            for path, text in originals.items():
+                with open(path, "w") as target:
+                    target.write(text)
+    if not moved:
+        raise SystemExit(f"perf-guard: --repin names {full[:12]}, whose inputs do not type-check: the baselines are unchanged")
     print(f"perf-guard: frozen inputs moved to {full[:12]}")
     return f"frozen inputs moved to {full[:12]}: {reason}"
 

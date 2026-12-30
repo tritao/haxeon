@@ -211,40 +211,29 @@ above the one-shot peak. They are marked `*` and summed up in the first line of 
 self-compile (instructions, wall, peak, allocation, live data) and the incremental allocation and function counts are regression
 guards.
 
-Each metric is compared with `tests/perf/self-compile-baseline.json`, `tests/perf/incremental-baseline.json`,
-`tests/perf/small-project-baseline.json`, `tests/perf/live-baseline.json`, `tests/perf/lsp-baseline.json` or
-`tests/perf/codegen-baseline.json`, which hold its
-value and tolerance and why the tolerance is what it is. Above the tolerance the suite fails; below it the suite passes and asks
-for the baseline to be updated, so a gain is locked in. A baseline never moves up by itself: `--update` writes only the
-metrics that improved beyond their tolerance, so a metric that got worse within it stays where it was and a series of updates
-cannot ratchet it up. A cost taken on purpose (a feature that costs memory) is raised by name, with its reason, which the
-baseline keeps beside the value (`raise_reason`) until the metric improves again. The frozen inputs move together, when a
-language rule rejects their old sources or to follow the compiler's growth: `scripts/perf-guard.py --repin=REV=REASON` sets both
-`input_revision` and `ui_input_revision` to REV, which must be on origin/main (an unpushed commit changes on a rebase), runs every
-part, and writes each metric measured on the inputs that moved beyond its tolerance either way, a higher one with the move and
-REASON as its `raise_reason`; one that moved within its tolerance stays, so a move cannot ratchet the baseline. The other metrics
-compare as on any run. Commit the baselines on their own. The push hook catches the first case before it lands: a push that
-changes the compiler's sources or the standard library type-checks both frozen inputs with the pushed compiler
-(`scripts/perf-guard.py --check-inputs`, about half a minute), and fails when a rule rejects them. Land the sources' migration
-first and repin to it, or push the rule with `SKIP_PERF_INPUTS=1` and repin to it at once. CI runs the guard on every push to
-main (`compiler-guards`); a push that changes the compiler, the standard library or the runtime fails in the hook while that
-workflow's latest finished run on main is red (`scripts/main-guards.sh`, through `gh`), naming the failing metrics, so the
-next push meets a failure instead of adding to it: fix it or find its owner, and push the fix, or a change it cannot concern,
-with `SKIP_MAIN_GUARDS=1`. A run is red only when one of its jobs failed: runs still queued, and runs that ended because a job
-never got a machine, are passed over for the run before them. The same holds for CI's NativeKit packages workflow, which builds every package with the compiler
-and runs the web showcase's visual suite: such a push, and one that changes `packages/`, fails while it is red. A build's instructions and memory follow the length of the paths it
-sees, so the guard writes the programs it measures and the trees they compile under `/var/tmp/haxeon-perf-guard/` and a digest of its
-output directory, whose path has the same length from every checkout; its logs stay in the output directory. The live part's
-trees are still in the output directory: compare it across checkouts with `HAXEON_SUITE_OUT` set to directories whose paths are
-as long as each other. The same compiler on the same input allocates the same blocks, in the same order, from one run to the
-next: the server allocates nothing while a build runs, timings stay numbers until a report prints them, and the runtime's shared
-one-character strings live outside the heap. One variation is left: the collector scans thread stacks conservatively, and stale
-words there keep a few blocks more or fewer from run to run, which can move a later collection by a few allocations. A compile
-server's heap after the cold build has two states, about 30 MB of resident pages apart, decided by whether one of the cold build's
-collections lands just before or just after a phase drops a large structure, so that shift, or a change that moves allocations,
-can tip it. The no-op, whose allocations fill the gaps that heap leaves, costs about a percent more in the denser state; the
-edit-cost lines print the peak, which tells the two apart. Measure from a quiet Linux
-x86-64 machine, and commit the baseline with the change:
+Each metric is compared with `tests/perf/self-compile-baseline.json`, `tests/perf/incremental-baseline.json`, `tests/perf/small-project-baseline.json`, `tests/perf/live-baseline.json`,
+`tests/perf/lsp-baseline.json` or `tests/perf/codegen-baseline.json`, which hold its value and tolerance and why the tolerance is what it is. Above the tolerance the suite fails; below it the suite
+passes and asks for the baseline to be updated, so a gain is locked in. A baseline never moves up by itself: `--update` writes only the metrics that improved beyond their tolerance, so a metric that
+got worse within it stays where it was and a series of updates cannot ratchet it up. A cost taken on purpose (a feature that costs memory) is raised by name, with its reason, which the baseline keeps
+beside the value (`raise_reason`) until the metric improves again. The frozen inputs move together, when a language rule rejects their old sources, the standard library drops an API they use, or to
+follow the compiler's growth: `scripts/perf-guard.py --repin=REV=REASON` sets both `input_revision` and `ui_input_revision` to REV, which must be on origin/main (an unpushed commit changes on a
+rebase), runs every part, and writes each metric measured on the inputs that moved beyond its tolerance either way, a higher one with the move and REASON as its `raise_reason`; one that moved within
+its tolerance stays, so a move cannot ratchet the baseline. The other metrics compare as on any run. A REV whose inputs do not type-check leaves the baselines as they were. Commit the baselines on
+their own. The push hook catches the first case before it lands: a push that changes the compiler's sources or the standard library type-checks both frozen inputs with the pushed compiler
+(`scripts/perf-guard.py --check-inputs`, about half a minute), and fails when they no longer type-check; a tree without a native build skips this, and `compiler-guards` runs the same check first. The
+inputs compile with the checkout's standard library, never their own: it changes together with the compiler, which rejects an older copy. Land the sources' migration first and repin to it, or push the
+rule with `SKIP_PERF_INPUTS=1` and repin to it at once. CI runs the guard on every push to main (`compiler-guards`); a push that changes the compiler, the standard library or the runtime fails in the
+hook while that workflow's latest finished run on main is red (`scripts/main-guards.sh`, through `gh`), naming the failing metrics, so the next push meets a failure instead of adding to it: fix it or
+find its owner, and push the fix, or a change it cannot concern, with `SKIP_MAIN_GUARDS=1`. A run is red only when one of its jobs failed: runs still queued, and runs that ended because a job never
+got a machine, are passed over for the run before them. The same holds for CI's NativeKit packages workflow, which builds every package with the compiler and runs the web showcase's visual suite: such
+a push, and one that changes `packages/`, fails while it is red. A build's instructions and memory follow the length of the paths it sees, so the guard writes the programs it measures and the trees
+they compile under `/var/tmp/haxeon-perf-guard/` and a digest of its output directory, whose path has the same length from every checkout; its logs stay in the output directory. The live part's trees
+are still in the output directory: compare it across checkouts with `HAXEON_SUITE_OUT` set to directories whose paths are as long as each other. The same compiler on the same input allocates the same
+blocks, in the same order, from one run to the next: the server allocates nothing while a build runs, timings stay numbers until a report prints them, and the runtime's shared one-character strings
+live outside the heap. One variation is left: the collector scans thread stacks conservatively, and stale words there keep a few blocks more or fewer from run to run, which can move a later collection
+by a few allocations. A compile server's heap after the cold build has two states, about 30 MB of resident pages apart, decided by whether one of the cold build's collections lands just before or just
+after a phase drops a large structure, so that shift, or a change that moves allocations, can tip it. The no-op, whose allocations fill the gaps that heap leaves, costs about a percent more in the
+denser state; the edit-cost lines print the peak, which tells the two apart. Measure from a quiet Linux x86-64 machine, and commit the baseline with the change:
 
 ```sh
 python3 scripts/perf-guard.py                                   # measure and compare
