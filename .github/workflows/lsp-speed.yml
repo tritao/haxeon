@@ -5,6 +5,13 @@ name: LSP speed
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Run mode (bench latency/memory benchmark or torture 6-scenario stress suite)
+        type: choice
+        options:
+          - bench
+          - torture
+        default: bench
       sizes:
         description: Comma list of unit counts (about 80 lines each), each above 50
         default: '1000'
@@ -34,6 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
+      MODE: ${{ inputs.mode || 'bench' }}
       SIZES: ${{ inputs.sizes || '1000' }}
       RUNS: ${{ inputs.runs || '3' }}
       ONLY: ${{ inputs.only }}
@@ -74,6 +82,7 @@ jobs:
             .tools/zig
             .tools/nim
             .tools/lsp
+            .tools/cmake-josetr
           key: lsp-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}-${{ hashFiles('benchmarks/compile-speed/install-toolchains.sh', 'benchmarks/lsp-speed/install-servers.sh') }}
 
       - name: Toolchains
@@ -95,8 +104,13 @@ jobs:
       - name: Language servers' answers
         run: |
           mkdir -p out
-          python3 -u benchmarks/lsp-speed/run.py --sizes "$SIZES" --runs "$RUNS" --only "$ONLY" \
-            --out out/lsp-speed.json --markdown out/summary.md 2>&1 | tee "$RUNNER_TEMP/lsp-speed.txt"
+          if [[ "$MODE" == "torture" ]]; then
+            python3 -u benchmarks/lsp-speed/run.py --mode torture --sizes "$SIZES" --only "$ONLY" --verbose \
+              --out out/lsp-torture.json --markdown out/summary.md 2>&1 | tee "$RUNNER_TEMP/lsp-speed.txt"
+          else
+            python3 -u benchmarks/lsp-speed/run.py --sizes "$SIZES" --runs "$RUNS" --only "$ONLY" \
+              --out out/lsp-speed.json --markdown out/summary.md 2>&1 | tee "$RUNNER_TEMP/lsp-speed.txt"
+          fi
 
       - name: Summary
         if: always()
@@ -115,8 +129,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: lsp-speed
+          name: ${{ env.MODE == 'torture' && 'lsp-torture' || 'lsp-speed' }}
           path: |
             out/lsp-speed.json
+            out/lsp-torture.json
             out/summary.md
           if-no-files-found: ignore

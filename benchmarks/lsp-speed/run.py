@@ -72,6 +72,124 @@ class Died(Failure):
     """The server left, so nothing after this can be measured in its session."""
 
 
+# --- Synthetic CMake project generator (for cmake-josetr, outside compile-speed/gen.py) ---
+
+def gen_cmake(units, out, edit=None):
+    """Generates a synthetic multi-file CMake project: CMakeLists.txt + cmake/common.cmake + N cmake/unit_<i>.cmake."""
+    target = out / "cmake"
+    if target.exists():
+        shutil.rmtree(target)
+    cmake_dir = target / "cmake"
+    cmake_dir.mkdir(parents=True, exist_ok=True)
+    extra_fn = (f"\nfunction(HolderRevision{edit[1]} out_var)\n"
+                f"  set(${{out_var}} \"{edit[1]}\" PARENT_SCOPE)\n"
+                f"endfunction()\n") if edit and edit[0] == "signature" else ""
+    (cmake_dir / "common.cmake").write_text(
+        "# Shared Holder module\n"
+        "function(HolderWrap out_var val)\n"
+        "  set(${out_var} \"${val}\" PARENT_SCOPE)\n"
+        "endfunction()\n\n"
+        "function(HolderMap out_var val delta)\n"
+        "  math(EXPR mapped \"${val} + ${delta}\")\n"
+        "  set(${out_var} \"${mapped}\" PARENT_SCOPE)\n"
+        "endfunction()\n" + extra_fn
+    )
+    includes = ["include(cmake/common.cmake)"]
+    calls = []
+    for i in range(units):
+        k_val = gen.k_literal(i, units, edit)
+        prev_inc = f"include(unit_{i - 1}.cmake)\n" if i > 0 else ""
+        prev_call = f"  helper_{i - 1}(acc \"${{b}}\")\n" if i > 0 else ""
+        (cmake_dir / f"unit_{i}.cmake").write_text(
+            f"include(common.cmake)\n{prev_inc}\n"
+            f"function(HolderLocal_{i} out_var val)\n"
+            f"  set(${{out_var}} \"${{val}}\" PARENT_SCOPE)\n"
+            f"endfunction()\n\n"
+            f"function(helper_{i} out_var x)\n"
+            f"  math(EXPR res \"(${{x}} * 7 + {i}) % 1000003\")\n"
+            f"  set(${{out_var}} \"${{res}}\" PARENT_SCOPE)\n"
+            f"endfunction()\n\n"
+            f"function(run_{i} out_var seed)\n"
+            f"  set(acc \"${{seed}}\")\n"
+            f"  set(k {k_val})\n"
+            f"  HolderLocal_{i}(b \"${{acc}}\")\n"
+            f"  HolderMap(b \"${{b}}\" \"${{k}}\")\n"
+            f"{prev_call}"
+            f"  set(${{out_var}} \"${{acc}}\" PARENT_SCOPE)\n"
+            f"endfunction()\n"
+        )
+        includes.append(f"include(cmake/unit_{i}.cmake)")
+        calls.append(f"run_{i}(acc \"${{acc}}\")")
+    (target / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(bench LANGUAGES NONE)\n"
+        + "\n".join(includes) + "\n\n"
+        "set(acc 0)\n"
+        + "\n".join(calls) + "\n"
+        "message(STATUS \"${acc}\")\n"
+    )
+    return sum(
+        sum(1 for line in p.read_text().splitlines() if line.strip())
+        for p in target.rglob("*") if p.is_file()
+    )
+
+
+def generate_projects(units, out, sources):
+    """Generates projects for compile-speed languages via gen.py and CMake via gen_cmake."""
+    lines = {}
+    gen_langs = [s for s in sources if s != "cmake"]
+    if gen_langs:
+        lines.update(gen.generate(units, out, gen_langs))
+    if "cmake" in sources:
+        lines["cmake"] = gen_cmake(units, out)
+    return lines
+
+
+# Tiny stdio-to-TCP-client bridge for servers that only speak --socket=<port> (such as CMake.LSP.dll).
+_SOCKET_BRIDGE = r"""
+import os, socket, subprocess, sys, threading
+srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+srv.bind(("127.0.0.1", 0))
+srv.listen(1)
+port = srv.getsockname()[1]
+proc = subprocess.Popen(sys.argv[1:] + [f"--socket={port}"], stdout=subprocess.DEVNULL)
+srv.settimeout(30.0)
+conn, _ = srv.accept()
+conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+srv.close()
+def pump_in():
+    try:
+        while True:
+            data = os.read(0, 65536)
+            if not data:
+                break
+            conn.sendall(data)
+    except OSError:
+        pass
+    finally:
+        try:
+            conn.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+t = threading.Thread(target=pump_in, daemon=True)
+t.start()
+try:
+    while True:
+        data = conn.recv(65536)
+        if not data:
+            break
+        os.write(1, data)
+except OSError:
+    pass
+finally:
+    try:
+        conn.close()
+    except OSError:
+        pass
+    sys.exit(proc.wait())
+"""
+
+
 # --- The program, as an editor sees it ---
 
 class Program:
@@ -81,6 +199,19 @@ class Program:
     def __init__(self, source, units, tree):
         self.source, middle = source, gen.middle(units)
         files = {p.stem.lower(): p.relative_to(tree) for p in sorted(tree.rglob("*")) if p.is_file()}
+        if source == "cmake":
+            self.unit, self.callee = files[f"unit_{middle}"], files[f"unit_{middle - 1}"]
+            self.holder = files["common"]
+            self.base = (tree / self.unit).read_text()
+            self.holder_base = (tree / self.holder).read_text()
+            self.k = self.find(r"set\(k (\d+)\)")
+            self.helper = self.find(r'math\(EXPR res "\(\$\{x\} \* 7 \+ \d+\) % 1000003"\)')
+            self.anchor = self.find(r"^([ \t]*)(HolderLocal_\d+)\(b .*\n", re.M)
+            callee = (tree / self.callee).read_text()
+            self.callee_line = callee[:re.search(r"function\(helper_\d+\b", callee).start()].count("\n")
+            self.helper_line = self.base[:self.helper.start()].count("\n")
+            self.members = [f"HolderLocal_{middle}", "HolderWrap"]
+            return
         self.unit, self.callee = files[f"u{middle}"], files[f"u{middle - 1}"]
         self.holder = files.get("holder") or files["common"]
         self.base = (tree / self.unit).read_text()
@@ -109,15 +240,22 @@ class Program:
             text = text[:self.anchor.end()] + self.anchor[1] + line + "\n" + text[self.anchor.end():]
         text = text[:self.k.start(1)] + str(int(self.k[1]) + k) + text[self.k.end(1):]
         if error is not None:
-            text = text[:self.helper.start()] + f'"type error {error}"' + text[self.helper.end():]
+            err_expr = f"if( # syntax error {error}" if self.source == "cmake" else f'"type error {error}"'
+            text = text[:self.helper.start()] + err_expr + text[self.helper.end():]
         return text
 
     def use(self, field):
+        if self.source == "cmake":
+            return f'{field}(acc "${{acc}}")'
         end = ";" if self.anchor[0].rstrip().endswith(";") else ""
         return f"acc = acc + b.{field}{end}"
 
     def holder_with_field(self, n, scratch):
         """The shared Holder<T> after gen.py's n-th signature edit, and the name of the field that adds."""
+        if self.source == "cmake":
+            gen_cmake(2, scratch, edit=("signature", n))
+            text = (scratch / "cmake" / self.holder).read_text()
+            return text, re.search(r"HolderRevision\d+", text)[0]
         gen.generate(2, scratch, [self.source], edit=("signature", n))
         text = (scratch / self.source / self.holder).read_text()
         return text, re.search(r"[rR]evision\d+", text)[0]
@@ -597,7 +735,41 @@ class NimLangServer(Server):
         return f"nimlangserver {cs.first_line([self.binary(), '--version'])}, {nim}"
 
 
-SERVERS = [Haxeon(), Tsgo(), Gopls(), RustAnalyzer(), Dart(), CSharp(), Swift(), Tsc6(), Haxe(), Zls(), NimLangServer()]
+class CMakeJosetr(Server):
+    name, source, language_id = "cmake-josetr", "cmake", "cmake"
+    DLL = TOOLS / "cmake-josetr" / "extension" / "LSP" / "CMake.LSP.dll"
+    PKG = TOOLS / "cmake-josetr" / "extension" / "package.json"
+    unsupported = dict(signature_diag="emits syntax/structure diagnostics only, not undefined-command errors")
+    notes = ("josetr.cmake-language-support-vscode (CMake.LSP.dll on .NET with DOTNET_ROLL_FORWARD=Major, "
+             "bridged from --socket=<port> to stdio). Pushed syntax diagnostics; range semantic tokens.")
+
+    def binary(self):
+        if not self.DLL.exists():
+            raise Skip("cmake-josetr not installed")
+        return cs.tool(cs.DOTNET, "dotnet")
+
+    def setup(self, work, state):
+        self.binary()
+
+    def command(self, work):
+        return [sys.executable, "-u", "-c", _SOCKET_BRIDGE, self.binary(), str(self.DLL)]
+
+    def env(self, state):
+        dotnet = Path(cs.tool(cs.DOTNET, "dotnet")).resolve().parent
+        return cs.base_env(
+            XDG_CACHE_HOME=str(state / "cache"),
+            DOTNET_ROOT=str(dotnet),
+            DOTNET_ROLL_FORWARD="Major",
+            PATH=f"{dotnet}:{os.environ['PATH']}",
+        )
+
+    def version(self):
+        pkg = json.loads(self.PKG.read_text()) if self.PKG.exists() else {}
+        return f"josetr.cmake-language-support {pkg.get('version', '?')}"
+
+
+SERVERS = [Haxeon(), Tsgo(), Gopls(), RustAnalyzer(), Dart(), CSharp(), Swift(), Tsc6(), Haxe(), Zls(), NimLangServer(),
+           CMakeJosetr()]
 
 
 # --- Processes and memory ---
@@ -1163,7 +1335,22 @@ def measure(server, size, tree, lines, work_root, scoped, a):
 
 
 def main():
+    # Delegate `--mode torture` directly to torture.py so both `run.py --mode torture ...`
+    # and `torture.py ...` share one CLI and one set of Server adapters.
+    raw_argv = sys.argv[1:]
+    for idx, arg in enumerate(raw_argv):
+        if arg == "--mode" and idx + 1 < len(raw_argv) and raw_argv[idx + 1] == "torture":
+            sys.modules.setdefault("run", sys.modules[__name__])
+            import torture
+            sys.exit(torture.run_cli(raw_argv[:idx] + raw_argv[idx + 2:]))
+        if arg == "--mode=torture":
+            sys.modules.setdefault("run", sys.modules[__name__])
+            import torture
+            sys.exit(torture.run_cli(raw_argv[:idx] + raw_argv[idx + 1:]))
+
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--mode", choices=("bench", "torture"), default="bench",
+                    help="bench (default latency/memory benchmark) or torture (6-scenario stress suite via torture.py)")
     ap.add_argument("--sizes", default="1000", help="comma list of unit counts (about 80 lines per unit), such as 100,1000")
     ap.add_argument("--only", help="comma list of server names; default every installed one")
     ap.add_argument("--runs", type=int, default=3, help="sessions per server, each with a new process and empty caches")
@@ -1211,7 +1398,7 @@ def main():
     try:
         for size in sizes:
             tree = work_root / f"gen-{size}"
-            lines = gen.generate(size, tree, sorted({s.source for s in servers}))
+            lines = generate_projects(size, tree, sorted({s.source for s in servers}))
             print(f"\n{size} units, load {os.getloadavg()[0]:.1f}\n{'server':15}" + "".join(
                 f"{name.replace('_tokens', '_tok').replace('signature', 'sig'):>14}" for name in LATENCIES + MEMORY), flush=True)
             for server in servers:

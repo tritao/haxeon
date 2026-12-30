@@ -11,6 +11,8 @@ scripts/build-native.sh && scripts/haxeon dev aot       # once: Haxeon's languag
 ./benchmarks/lsp-speed/run.py                           # 1000 units, every installed server, 3 sessions each
 ./benchmarks/lsp-speed/run.py --sizes 100 --runs 2 --only haxeon,gopls,tsgo
 ./benchmarks/lsp-speed/run.py --list                    # server names, and which are installed
+./benchmarks/lsp-speed/run.py --mode torture --sizes 100 --only haxeon,tsgo,dart
+./benchmarks/lsp-speed/torture.py --sizes 100           # 6-scenario cross-language LSP torture & stress suite
 ./benchmarks/lsp-speed/to-site.py --label "the machine" # the website's data file from out/lsp-speed.json
 ```
 
@@ -39,6 +41,7 @@ label it with the machine it ran on.
 | `haxe` | haxe-language-server, from the VS Code extension vshaxe, on stock Haxe | pushed | It diagnoses a file on save, so `body_diag` and `signature_diag` save it. It has no semantic tokens. |
 | `zls` | [ZLS](https://github.com/zigtools/zls), of Zig's release | pushed | Type errors come from its build-on-save (`enable_build_on_save`), which runs the `check` step of the project's `build.zig` in the Zig compiler, so the diagnostics scenarios save their edits. Its own are syntax errors only, which is why `cold_tokens` and `cold_ready` take so little. |
 | `nimlangserver` | [nimlangserver](https://github.com/nim-lang/langserver) over `nimsuggest` | pushed | `src/main.nim` is mapped as the project of every file. It has no semantic tokens. It checks the file that is saved and no other (its check of the whole project on save cancels that one, and is turned off), so `signature_diag` is n/a. |
+| `cmake-josetr` | [josetr/cmake-language-support](https://github.com/josetr/cmake-language-support) (`CMake.LSP.dll` on .NET with `DOTNET_ROLL_FORWARD=Major`) | pushed | Uses a synthetic multi-file CMake project (`CMakeLists.txt` + `cmake/common.cmake` + N `cmake/unit_*.cmake`). Bridged from `--socket=<port>` to stdio; syntax/structure diagnostics only (`signature_diag` is n/a) and range semantic tokens. |
 
 Settings other than those are each server's defaults.
 
@@ -109,3 +112,21 @@ The website sums each server up as a geometric mean of its times over Haxeon's (
 *warm* over `body_diag`, `completion`, `definition`, `hover` and `signature_diag`, which every server answers, and *full*
 over all nine timings, for the servers with semantic tokens. A server missing a timing of a set gets no figure for it.
 The page computes these from `site/src/data/lsp-speed.json`; `to-site.py` does not store them.
+
+## Torture & Stress Suite
+
+`torture.py` (also reachable via `run.py --mode torture`) reuses `run.py`'s 11-language `Server` adapters, stdio
+JSON-RPC harness, `compile-speed/gen.py` projects, and systemd scope RSS tracking to stress-test LSP 3.17 reliability
+and tail latency under adversarial editor workloads. Every request is capability-gated and accounted for by ID:
+
+| Scenario | Stress pattern | What is enforced / measured |
+|---|---|---|
+| `s1` | **Tab-Open Pipeline Storm**: `didOpen` + concurrent `documentSymbol`, `foldingRange`, `semanticTokens`, `inlayHint`, `textDocument/diagnostic`, `workspace/diagnostic`, `hover`, `completion` (cold tab + warm second tab) | 100% response-ID accounting, 0 hangs, 0 `-32603`, 0 crashes, storm hover p95 |
+| `s2` | **Preemption Under Load**: wide `Holder<T>` signature edit (+ `workspace/diagnostic` when offered) with 10 interactive `hover`/`completion` probes every 150 ms | Tail hover p95/max under load, 0 hangs/crashes/`-32603` |
+| `s3` | **`$/cancelRequest` + Broken-Syntax Storm**: 30 rapid cycles of unclosed `{`/`(`/`"`/`b.` + pipelined requests + immediate `$/cancelRequest` + clean revert | 0 hangs/`-32603`/crashes, clean recovery ms to valid hover + 0 diagnostics |
+| `s4` | **200-Edit Non-Stop Soak + RSS Curve**: 200 back-to-back edits interleaved with `hover`/`completion`/`references`/`semanticTokens` with zero idle pause | `hover` p50/p95/max, RSS sampled every 20 edits (20→200 growth, slope per 100 edits, peak MiB) |
+| `s5` | **Disk Storm (`git checkout` simulation)**: mutate and revert closed `Holder<T>` and peer unit on disk + `workspace/didChangeWatchedFiles` | Dependent errors appear and clear across both open and closed units |
+| `s6` | **UTF-16 Emoji + CRLF + OOB Fuzz**: astral emoji + accents + CRLF before target + incremental UTF-16 edit + mid-surrogate, EOF, huge, and negative position fuzzing | Exact UTF-16 post-emoji hover accuracy, 0 `-32603`/hangs/crashes |
+
+Results are written as JSON (`out/lsp-torture.json`, `--out`) and printed as a Markdown Stress Scorecard (`--markdown FILE`).
+Use `--scenarios s1,s2,...`, `--cycles N`, `--soak-edits N`, `--preempt-probes N`, and `--keep-work` to customize runs.
