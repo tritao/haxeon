@@ -22,6 +22,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.runtime.WasmCAbi;
 import compiler.backend.wasm.WasmModuleSupport;
+import compiler.backend.wasm.WasmBytesSupport;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmRepresentation.WasmAggregateRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmInteropRepresentation;
@@ -715,7 +716,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				default: false;
 			}) && scalar.size == 4) {
 				body.push(I32WrapI64);
-				body.push(I32Store(field.offset));
+				body.push(I32ScalarStore(field.offset));
 				return body;
 			}
 			if ((switch (IrTypeTools.valueType(field.type)) {
@@ -726,7 +727,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				return body;
 			}
 		}
-		body.push(store(IrTypeTools.valueType(field.type), field.offset));
+		body.push(WasmLinearWriteBarrier.store(IrTypeTools.valueType(field.type), field.offset));
 		return body;
 	}
 
@@ -753,7 +754,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			else
 				result = result.concat(destination).concat(source).concat([
 					load(IrTypeTools.valueType(field.type), field.offset),
-					store(IrTypeTools.valueType(field.type), field.offset)
+					WasmLinearWriteBarrier.store(IrTypeTools.valueType(field.type), field.offset)
 				]);
 		}
 		result.push(End);
@@ -1014,8 +1015,31 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				throw new InternalError("Invalid Wasm runtime memory.load i32 signature");
 			return [LocalGet(argumentLocals[0]), I32Load(0), LocalSet(outputLocal)];
 		}
+		if ((name == "__bytes_get" || name == "__bytes_try_set") && outputLocal >= 0)
+			return byteAccess(name == "__bytes_try_set", outputLocal, argumentLocals);
 		return compiler.backend.wasm.WasmRuntimeSupport.lowerFloatBitCall(name, output, arguments, outputLocal,
 			argumentLocals);
+	}
+
+	/**
+	 * `Bytes.get` and `set` in place of a call to their runtime functions (WasmLinearBytes), as Wasm GC has them: the
+	 * byte, or -1 outside the bytes; for a set, whether it stored.
+	 */
+	function byteAccess(set:Bool, outputLocal:Int, argumentLocals:Array<Int>):Array<WasmInstruction> {
+		var bytes = argumentLocals[0],
+			position = argumentLocals[1],
+			address = [
+				LocalGet(bytes),
+				Call(runtime.runtimeFunction("__haxeon_bytes_data_pointer")),
+				LocalGet(position),
+				I32Add
+			];
+		var access = set
+			? address.concat([LocalGet(argumentLocals[2]), I32Store8(0), I32Const(1)]) : address.concat([I32Load8U(0)]);
+		return WasmBytesSupport.byteIndexOutside(position, 1, WasmLinearBytes.loadBytesLength(bytes))
+			.concat([If(null), I32Const(set ? 0 : -1), LocalSet(outputLocal), Else])
+			.concat(access)
+			.concat([LocalSet(outputLocal), End]);
 	}
 
 	public function lowerCNativeCall(native:IrCNative, arguments:Array<IrValue>, outputLocal:Int,
@@ -1130,14 +1154,6 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			case F32: F32Load(offset);
 			case F64: F64Load(offset);
 			default: I32Load(offset);
-		};
-
-	static function store(type:IrType, offset:Int):WasmInstruction
-		return switch type {
-			case I64: I64Store(offset);
-			case F32: F32Store(offset);
-			case F64: F64Store(offset);
-			default: I32Store(offset);
 		};
 
 	function nativeArgument(body:Array<WasmInstruction>, argument:IrValue, argumentLocal:Int):Void {

@@ -115,6 +115,12 @@ enum WasmInstruction {
 	I32Store16(offset:Int);
 	I64Load(offset:Int);
 	I64Store(offset:Int);
+	/**
+	 * An `i32.store` or `i64.store` of a value that is never a heap reference, encoded as the plain store. The linear
+	 * backend's write barrier dirties no card for one (WasmLinearWriteBarrier).
+	 */
+	I32ScalarStore(offset:Int);
+	I64ScalarStore(offset:Int);
 	F32Load(offset:Int);
 	F32Store(offset:Int);
 	F64Load(offset:Int);

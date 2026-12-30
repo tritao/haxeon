@@ -17,6 +17,7 @@ bash "$root_dir/tests/wasm/test-wasm-shared-memory.sh"
 bash "$root_dir/tests/wasm/test-wasm-boundary.sh"
 bash "$root_dir/tests/wasm/test-wasm32-gc-reuse.sh"
 bash "$root_dir/tests/wasm/test-wasm32-gc-invariants.sh"
+bash "$root_dir/tests/wasm/test-wasm-host-output.sh"
 haxeon_compile_async \
 	--target=wasm32 --output="$out_dir/wasm-cli-backend.wasm" --entry=add \
 	--root=tests/programs tests/programs/add.hx

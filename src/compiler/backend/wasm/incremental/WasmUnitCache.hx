@@ -99,7 +99,7 @@ private typedef PendingWasmUnit = {
  * in the same order, and `finalize` passes the pool the ids of this build.
  */
 class WasmUnitCache {
-	public static inline final LINEAR_FORMAT = "wasm-linear-v5";
+	public static inline final LINEAR_FORMAT = "wasm-linear-v6";
 	public static inline final GC_FORMAT = "wasm-gc-v4";
 
 	final store:StoredBackendUnits;

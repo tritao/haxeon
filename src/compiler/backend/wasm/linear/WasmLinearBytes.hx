@@ -39,10 +39,10 @@ class WasmLinearBytes {
 			case "getF32": addBytesLoad(module, name, F64, F32Load(0), bytesDataPointer(), [F64PromoteF32]);
 			case "getF64": addBytesLoad(module, name, F64, F64Load(0), bytesDataPointer());
 			case "setI8", "setU8": addBytesStore(module, name, I32, I32Store8(0), bytesDataPointer());
-			case "setI32": addBytesStore(module, name, I32, I32Store(0), bytesDataPointer());
+			case "setI32": addBytesStore(module, name, I32, I32ScalarStore(0), bytesDataPointer());
 			case "__bytes_try_set": addBytesStore(module, name, I32, I32Store8(0), bytesDataPointer(), null, 1);
 			case "setI16", "setU16": addBytesStore(module, name, I32, I32Store16(0), bytesDataPointer());
-			case "setI64": addBytesStore(module, name, I64, I64Store(0), bytesDataPointer());
+			case "setI64": addBytesStore(module, name, I64, I64ScalarStore(0), bytesDataPointer());
 			case "setF32": addBytesStore(module, name, F64, F32Store(0), bytesDataPointer(), [F32DemoteF64]);
 			case "setF64": addBytesStore(module, name, F64, F64Store(0), bytesDataPointer());
 			case "__bytes_get_data": addBytesData(module, name, bytesDataPointer());
@@ -71,7 +71,7 @@ class WasmLinearBytes {
 		};
 	}
 
-	static inline function loadBytesLength(bytesLocal:Int):Array<WasmInstruction>
+	public static function loadBytesLength(bytesLocal:Int):Array<WasmInstruction>
 		return [LocalGet(bytesLocal), I32Load(WasmLayout.STRING_LENGTH_OFFSET)];
 
 	/** Allocates a linear `ManagedBytes` block of `lengthExpr` bytes and initializes its header in `resultLocal`. */

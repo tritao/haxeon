@@ -35,14 +35,7 @@ class WasmLinearArrays {
 		};
 
 	public static function arrayStore(element:IrType, offset:Int):WasmInstruction
-		return switch element {
-			case I8 | U8: I32Store8(offset);
-			case I16 | U16: I32Store16(offset);
-			case F64: F64Store(offset);
-			case F32: F32Store(offset);
-			case I64 | U64: I64Store(offset);
-			default: I32Store(offset);
-		};
+		return WasmLinearWriteBarrier.store(element, offset);
 
 	public static function arrayZero(element:IrType):WasmInstruction
 		return switch elementValue(element) {

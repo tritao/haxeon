@@ -657,7 +657,7 @@ class WasmEncoder {
 					output.writeByte(0x2f);
 					writeU32(output, 1);
 					writeU32(output, offset);
-				case I32Store(offset):
+				case I32Store(offset), I32ScalarStore(offset):
 					output.writeByte(0x36);
 					writeU32(output, 2);
 					writeU32(output, offset);
@@ -673,7 +673,7 @@ class WasmEncoder {
 					output.writeByte(0x29);
 					writeU32(output, 3);
 					writeU32(output, offset);
-				case I64Store(offset):
+				case I64Store(offset), I64ScalarStore(offset):
 					output.writeByte(0x37);
 					writeU32(output, 3);
 					writeU32(output, offset);

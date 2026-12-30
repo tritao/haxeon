@@ -56,8 +56,6 @@ const release = address => {
 (async () => {
   const module = new WebAssembly.Module(fs.readFileSync(process.argv[2]));
   const host = await HaxeonWasmHost.instantiate(module, {
-    print: line => process.stdout.write(line + "\n"),
-    printError: line => process.stderr.write(line + "\n"),
     allocate,
     release
   });

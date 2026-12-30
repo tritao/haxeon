@@ -252,7 +252,7 @@ class WasmLinearGc {
 		// that makes no call needs no frame at all.
 		var makesCalls = false;
 		for (instruction in fn.body)
-			if (isRuntimeCall(instruction) || isRuntimeIndirectCall(instruction)) {
+			if (mayCollectOrThrow(context, instruction)) {
 				makesCalls = true;
 				break;
 			}
@@ -290,7 +290,7 @@ class WasmLinearGc {
 			body = guardBuilder.body.copy();
 		}
 		for (instruction in fn.body) {
-			if (frame != null && (isRuntimeCall(instruction) || isRuntimeIndirectCall(instruction)))
+			if (frame != null && mayCollectOrThrow(context, instruction))
 				appendRuntimeRootSnapshot(body, frame, rootSlots);
 			if ((switch (instruction) {
 				case Return: true;
@@ -339,11 +339,36 @@ class WasmLinearGc {
 		return WasmFunctionBuilder.fromRaw(fn.name, fn.type, locals, body);
 	}
 
-	static function isRuntimeIndirectCall(instruction:WasmInstruction):Bool
+	/** Whether `instruction` calls something a shadow root frame must be current for: any call but one of a leaf. */
+	static function mayCollectOrThrow(context:WasmLinearContext, instruction:WasmInstruction):Bool
 		return switch instruction {
+			case Call(index): !isRuntimeLeaf(context, index);
 			case CallIndirect(_): true;
 			default: false;
 		};
+
+	/**
+	 * Whether the function at `index` is a runtime function that calls nothing and raises nothing, so it neither starts a
+	 * collection nor leaves a frame to unwind. Only runtime functions count: a lowered function may be a cached unit,
+	 * whose instructions are not here to read.
+	 */
+	static function isRuntimeLeaf(context:WasmLinearContext, index:Int):Bool {
+		var module = context.module,
+			position = index - module.imports.length;
+		if (position < 0 || context.runtimePositions.indexOf(position) < 0)
+			return false;
+		var fn = module.functions[position];
+		if (fn.encodedBody != null || fn.body.length == 0 || fn.name.startsWith("__haxeon_gc_")
+			|| fn.name == "__haxeon_alloc")
+			return false;
+		for (instruction in fn.body)
+			switch instruction {
+				case Call(_) | CallIndirect(_) | Throw(_) | GlobalSet(_):
+					return false;
+				default:
+			}
+		return true;
+	}
 
 	static function runtimeCallType(module:WasmModule, instruction:WasmInstruction):Null<WasmFunctionType>
 		return switch instruction {
@@ -394,12 +419,6 @@ class WasmLinearGc {
 		body.push(LocalGet(frame));
 		body.push(GlobalSet(rootTop));
 	}
-
-	static function isRuntimeCall(instruction:WasmInstruction):Bool
-		return switch instruction {
-			case Call(_): true;
-			default: false;
-		};
 
 	static function appendRuntimeRootSnapshot(body:Array<WasmInstruction>, frame:Int, slots:Array<Int>):Void {
 		for (index in 0...slots.length) {

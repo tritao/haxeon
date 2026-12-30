@@ -35,6 +35,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.linear.WasmLinearArrays;
 import compiler.backend.wasm.linear.WasmLinearRuntime;
+import compiler.backend.wasm.linear.WasmLinearWriteBarrier;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModuleSupport;
@@ -1067,7 +1068,7 @@ class WasmFunctionLower {
 					case F64:
 						[F64Store(0)];
 					case I64:
-						[I64Store(0)];
+						[I64ScalarStore(0)];
 					default:
 						switch size {
 							case 1:
@@ -1075,7 +1076,7 @@ class WasmFunctionLower {
 							case 2:
 								[I32Store16(0)];
 							case 4:
-								[I32Store(0)];
+								[WasmLinearWriteBarrier.store(value.type, 0)];
 							default:
 								throw new InternalError('Unsupported Wasm raw memory store size $size');
 						};
@@ -1570,7 +1571,7 @@ class WasmFunctionLower {
 								I32Const(offset),
 								I32Add,
 								LocalGet(requiredLocal(values, argument.id)),
-								store(argument.type, 0)
+								WasmLinearWriteBarrier.store(argument.type, 0)
 							]);
 						offset += WasmLayout.sizeOf(argument.type);
 					}
@@ -2612,7 +2613,7 @@ class WasmFunctionLower {
 			LocalGet(destination),
 			LocalGet(source)
 		].concat(widen ? [F64PromoteF32] : []).concat([
-			store(type, WasmLayout.DYN_PAYLOAD_OFFSET)
+			WasmLinearWriteBarrier.store(type, WasmLayout.DYN_PAYLOAD_OFFSET)
 		]);
 		return isHandleScalar(type)
 			? [LocalGet(source), I32Eqz, If(null), I32Const(0), LocalSet(destination), Else].concat(box).concat([End])
@@ -2667,17 +2668,6 @@ class WasmFunctionLower {
 			true;
 		default:
 			false;
-	};
-
-	static function store(type:IrType, offset:Int):WasmInstruction return switch type {
-		case I64:
-			I64Store(offset);
-		case F32:
-			F32Store(offset);
-		case F64:
-			F64Store(offset);
-		default:
-			I32Store(offset);
 	};
 
 	static function classVirtualTargets(program:IrProgram,

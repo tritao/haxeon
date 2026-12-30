@@ -457,12 +457,12 @@ class WasmValidator {
 						pop(stack, I32, fn);
 						stack.push(F64);
 					}
-				case I32Store(_), I32Store8(_), I32Store16(_):
+				case I32Store(_), I32ScalarStore(_), I32Store8(_), I32Store16(_):
 					if (reachable) {
 						pop(stack, I32, fn);
 						pop(stack, I32, fn);
 					}
-				case I64Store(_):
+				case I64Store(_), I64ScalarStore(_):
 					if (reachable) {
 						pop(stack, I64, fn);
 						pop(stack, I32, fn);

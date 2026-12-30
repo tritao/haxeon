@@ -957,7 +957,9 @@ class WasmOptimizer {
 			case Call(_) | CallIndirect(_): STRUCTS | ARRAYS | GLOBALS | MEMORY | TRAPS;
 			case ArraySet(_) | ArrayFill(_) | ArrayCopy(_, _): ARRAYS;
 			case GlobalSet(_): GLOBALS;
-			case I32Store(_) | I32Store8(_) | I32Store16(_) | I64Store(_) | F32Store(_) | F64Store(_) | MemoryCopy
+			case I32Store(_) | I32Store8(_) | I32Store16(_) | I64Store(_) | I32ScalarStore(_) | I64ScalarStore(_)
+				| F32Store(_) | F64Store(_)
+				| MemoryCopy
 				| MemoryFill | MemoryInit(_) | MemoryGrow:
 				MEMORY;
 			default: 0;
@@ -982,8 +984,8 @@ class WasmOptimizer {
 				| F32ReinterpretI32 | I64ReinterpretF64 | F64ReinterpretI64 | RefIsNull | RefTest(_) | RefCast(_)
 				| StructGet(_, _) | StructGetSigned(_, _) | StructGetUnsigned(_, _) | ArrayNewDefault(_) | ArrayLen:
 				effect(1, 1);
-			case I32Store(_) | I32Store8(_) | I32Store16(_) | I64Store(_) | F32Store(_) | F64Store(_)
-				| StructSet(_, _):
+			case I32Store(_) | I32Store8(_) | I32Store16(_) | I64Store(_) | I32ScalarStore(_) | I64ScalarStore(_)
+				| F32Store(_) | F64Store(_) | StructSet(_, _):
 				effect(2, 0);
 			case I32Add | I32Sub | I32Mul | I32DivS | I32RemS | I32DivU | I32RemU | I32And | I32Xor | I32Or | I32Shl
 				| I32ShrS | I32ShrU | I32Eq | I32LtS | I32LeS | I32LtU | I32LeU | I64Add | I64Sub | I64Mul | I64DivS
@@ -1180,7 +1182,14 @@ class WasmOptimizer {
 	static function zeroStorePair(body:Array<WasmInstruction>, index:Int):Null<WasmInstruction>
 		return switch [body[index], body[index + 1], body[index + 2], body[index + 3], body[index + 4],
 			body[index + 5]] {
-				case [LocalGet(base), I32Const(0), I32Store(first), LocalGet(same), I32Const(0), I32Store(second)]
+				case [
+					LocalGet(base),
+					I32Const(0),
+					I32Store(first) | I32ScalarStore(first),
+					LocalGet(same),
+					I32Const(0),
+					I32Store(second) | I32ScalarStore(second)
+				]
 					if (base == same && second == first + 4):
 					I64Store(first);
 				default: null;

@@ -100,12 +100,39 @@ var HaxeonWasmHost = (() => {
   }
 
   /**
+   * Under Node, process.stdout or process.stderr (`name`) as a sink of the guest's bytes; null elsewhere. As with
+   * console.log, which this stands in for, a reader that has gone away is not an error.
+   */
+  function nodeStream(name) {
+    const node = typeof process === "object" && process !== null && process.versions?.node;
+    const stream = node ? process[name] : null;
+    if (typeof stream?.write !== "function") return null;
+    const ignore = () => {};
+    const expectError = () => {
+      if (stream.listenerCount("error") === 0) stream.once("error", ignore);
+    };
+    const written = error => {
+      if (error) expectError();
+    };
+    return bytes => {
+      expectError();
+      try {
+        stream.write(bytes, written);
+      } finally {
+        stream.removeListener("error", ignore);
+      }
+    };
+  }
+
+  /**
    * Instantiates a guest module.
    *   emscripten  the initialized Emscripten Module whose memory, function table and C exports the guest uses
    *   memory      that module's WebAssembly.Memory
    *   contract    the host's memory contract; the guest's must match it field for field
-   *   print       receives each complete line the guest prints (default console.log)
-   *   printError  receives each stderr line (default console.error); stream flush emits partial lines
+   *   print       receives each complete line the guest prints (default console.log). Under Node, without it, the
+   *               guest's bytes go to process.stdout as they are written, neither decoded nor split into lines
+   *   printError  receives each stderr line (default console.error, or process.stderr's bytes as with print); stream
+   *               flush emits partial lines, and ends an unterminated one written as bytes
    *   args        the strings the guest's Sys.args() returns (default none); a wasm32 guest that reads them needs allocate
    *   wrap        optional (module, name, fn) => fn applied to each forwarded C function, e.g. to time calls
    *   allocate    optional size => address of shared memory for native arenas and host errors, with release(address);
@@ -114,7 +141,7 @@ var HaxeonWasmHost = (() => {
    * provide and flush() emits both streams' partial lines. Calling one of their functions throws runtime.wasm.HostError into the guest, which Haxe code catches
    * like its own exceptions; a guest without exceptions gets a JavaScript Error, which stops it.
    */
-  async function instantiate(source, {emscripten, memory, contract, print = line => console.log(line), printError = line => console.error(line), wrap = null,
+  async function instantiate(source, {emscripten, memory, contract, print, printError, wrap = null,
       args = [], allocate = emscripten && emscripten._malloc, release = emscripten && emscripten._free}) {
     const module = source instanceof WebAssembly.Module ? source
       : await WebAssembly.compileStreaming(source instanceof Response || source instanceof Promise ? source : fetch(source));
@@ -136,28 +163,49 @@ var HaxeonWasmHost = (() => {
       }
     }
     let exports = null;
-    const pending = ["", ""], sinks = [print, printError];
+    // A stream with no line callback takes bytes where it can; `open` says its last byte did not end a line.
+    const streams = [print === undefined ? nodeStream("stdout") : null,
+      printError === undefined ? nodeStream("stderr") : null];
+    const open = [false, false];
+    const pending = ["", ""], sinks = [print ?? (line => console.log(line)), printError ?? (line => console.error(line))];
     const decoder = new TextDecoder();
-    const cString = pointer => {
+    // The bytes of the NUL-terminated string at `pointer`, in place.
+    const cBytes = pointer => {
       const bytes = new Uint8Array(memory.buffer), start = pointer >>> 0;
-      if (start >= bytes.length) return "";
+      if (start >= bytes.length) return bytes.subarray(0, 0);
       // An unterminated string ends with the memory.
       const end = bytes.indexOf(0, start);
-      const stop = end < 0 ? bytes.length : end;
-      if (stop === start) return "";
+      return bytes.subarray(start, end < 0 ? bytes.length : end);
+    };
+    const cString = pointer => {
+      const bytes = cBytes(pointer);
+      if (bytes.length === 0) return "";
       // TextDecoder rejects SharedArrayBuffer-backed views, so shared memory is copied to a stable snapshot first;
       // other memory is decoded where it is.
       const shared = typeof SharedArrayBuffer !== "undefined" && bytes.buffer instanceof SharedArrayBuffer;
-      return decoder.decode(shared ? bytes.slice(start, stop) : bytes.subarray(start, stop));
+      return decoder.decode(shared ? bytes.slice() : bytes);
     };
     const writeOutput = (pointer, error) => {
       const stream = error ? 1 : 0;
+      const raw = streams[stream];
+      if (raw) {
+        const bytes = cBytes(pointer);
+        if (bytes.length === 0) return;
+        open[stream] = bytes[bytes.length - 1] !== 10;
+        // A copy: a stream may hold the bytes after the guest has reused their memory.
+        raw(bytes.slice());
+        return;
+      }
       const lines = (pending[stream] + cString(pointer)).split("\n");
       pending[stream] = lines.pop();
       for (const line of lines) sinks[stream](line);
     };
     const flushOutput = error => {
       const stream = error ? 1 : 0;
+      if (open[stream]) {
+        open[stream] = false;
+        streams[stream](new Uint8Array([10]));
+      }
       if (pending[stream].length) {
         sinks[stream](pending[stream]);
         pending[stream] = "";

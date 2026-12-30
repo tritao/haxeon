@@ -1,6 +1,7 @@
 package compiler.backend.wasm.linear;
 
 import compiler.backend.wasm.WasmLayout;
+import compiler.ir.Ir.IrType;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -11,13 +12,28 @@ import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 /**
  * The generational collector's write barrier: every `i32.store`, `i64.store` and `memory.copy` of the module dirties the
  * cards of what it wrote (native/wasm/heap.c). It is applied to the finished instructions, so lowered code and the
- * runtime's functions cannot miss a store. Three kinds of store need no card: a constant, which is no reference into
- * the heap; a write of a shadow root frame, which every collection reads whole; and a write into a block allocated
+ * runtime's functions cannot miss a store. Four kinds of store need no card: a constant, which is no reference into
+ * the heap; a value whose type is never a reference (`store`); a write of a shadow root frame, which every collection reads whole; and a write into a block allocated
  * since the last call, which is still young. The collector's own functions, and the linked C ones, store no reference
  * a minor collection would miss.
  */
 class WasmLinearWriteBarrier {
 	public static inline final RANGE_FUNCTION = "__haxeon_gc_cards";
+
+	/**
+	 * The store of a value of `type` at `offset`. One whose type is never a reference, as the collector's roots and
+	 * trace tables read it, is a scalar store; every other type keeps the barrier.
+	 */
+	public static function store(type:IrType, offset:Int):WasmInstruction
+		return switch type {
+			case I8, U8: I32Store8(offset);
+			case I16, U16: I32Store16(offset);
+			case I32, U32, Bool, EnumTag(_): I32ScalarStore(offset);
+			case I64, U64: I64ScalarStore(offset);
+			case F32: F32Store(offset);
+			case F64: F64Store(offset);
+			default: I32Store(offset);
+		};
 
 	/** Defines `__haxeon_gc_cards(address, length)`, which dirties the cards of a copied range. */
 	public static function addRangeFunction(module:WasmModule, cardTable:Int):Int {
