@@ -1,5 +1,6 @@
 package haxeon.ui.host;
 
+#if !wasm
 import std.memory.Collector;
 import std.memory.CollectorMode;
 
@@ -138,3 +139,4 @@ class FrameGcScheduler {
 		return trigger <= 0 ? 0.0 : Collector.allocatedBytesSinceCollection().toFloat() / trigger.toFloat();
 	}
 }
+#end

@@ -1,5 +1,6 @@
 package haxeon.ui.host;
 
+#if !wasm
 import haxeon.platform.app.PlatformClock;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
@@ -537,3 +538,4 @@ private typedef FrameRecord = {
 	nativeRenderSeconds:Null<Float>,
 	nodeCount:Null<Int>
 }
+#end

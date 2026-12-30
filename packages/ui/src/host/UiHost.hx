@@ -18,12 +18,16 @@ import haxeon.platform.window.Surface;
 import haxeon.platform.window.SurfaceFrame;
 import haxeon.platform.window.WindowOptions;
 import haxeon.ui.FontCollection;
+import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiDiagnostics;
+import haxeon.ui.core.View;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostError.UiHostStage;
 import haxeon.ui.host.UiHostOptions;
 import haxeon.ui.host.UiHostRuntime;
 import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
+import haxeon.ui.host.ViewApplication;
+import haxeon.ui.theme.Theme;
 import nativekit.ffi.NativeKitTypes.EventKind;
 import nativekit.ffi.NativeKitTypes.ResourceFlags;
 import nativekit.ffi.NativeKitTypes.ResourceValue;
@@ -52,6 +56,22 @@ class UiHost {
 	public static function run(escaping create:(DesktopUiHostContext) -> UiApplication, options:UiHostOptions):Void {
 		var runtimeOptions = configure(create, options);
 		Runtime.launch(runtime -> HostedUiApp(runtime, options, create), runtimeOptions);
+	}
+
+	/**
+	 * Runs one view function as an application titled `title`, as `run` runs a `UiApplication`:
+	 *
+	 *     final count = Signal(0);
+	 *     UiHost.runView("Counter", ui -> Button('Clicked ${count.value} times', null, () -> count.value++));
+	 *
+	 * The window is filled with the theme's surface color under the view, and `build` runs again when observed state it
+	 * read changes (`ViewApplication`). `title` replaces the title of `options`.
+	 */
+	public static function runView(title:String, escaping build:(UiContext) -> View, ?options:UiHostOptions,
+			?theme:Theme):Void {
+		var settings = options ?? UiHostOptions();
+		settings.title = title;
+		run(host -> ViewApplication(host, build, theme), settings);
 	}
 
 	/** Opens a UI application for a desktop runner that supplies ticks, such as live mode. */

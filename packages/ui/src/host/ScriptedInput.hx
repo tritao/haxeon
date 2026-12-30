@@ -1,5 +1,6 @@
 package haxeon.ui.host;
 
+#if !wasm
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.PlatformEvent;
 
@@ -274,3 +275,4 @@ private class TimedEvent {
 
 	public function new(public final at:Float, public final order:Int, public final event:ScriptedEvent) {}
 }
+#end
