@@ -1,5 +1,6 @@
 import importlib
 import io
+import json
 import sys
 import tempfile
 import tomllib
@@ -368,16 +369,16 @@ class ReportTest(unittest.TestCase):
     build = dict(revision="abc", vm_revision="def")
 
     def data(self, targets, seconds=1, **extra):
-        return dict(**self.build, runs=1, size=0, pinned_cpu=0, load_before=0, load_after=0, cpus=4,
-                    results=self.rows(targets, seconds), **extra)
+        return {**self.build, "runs": 1, "size": 0, "pinned_cpu": 0, "load_before": 0, "load_after": 0, "cpus": 4,
+                "results": self.rows(targets, seconds), **extra}
 
     def rows(self, langs, seconds):
         return [dict(problem=p, lang=l, status="ok", **run.summarize([(seconds, 2)]))
                 for p in run.PROBLEMS if p != run.STARTUP for l in langs]
 
-    def render(self, data):
+    def render(self, data, **kwargs):
         with patch("sys.stdout", new_callable=io.StringIO) as output:
-            return report.report(data), output.getvalue()
+            return report.report(data, **kwargs), output.getvalue()
 
     def test_grouped_tables(self):
         status, text = self.render(self.data(run.LANGS))
@@ -453,6 +454,116 @@ class ReportTest(unittest.TestCase):
         status, text = self.render(data)
         self.assertEqual(status, 0)
         self.assertNotIn("Median milliseconds", text)
+
+    def test_is_haxeon_target(self):
+        expected = {"haxeon-aot", "haxeon-jit", "haxeon", "haxeon-wasm-gc", "haxeon-wasm32"}
+        self.assertEqual({lang for lang in run.LANGS if run.is_haxeon_target(lang)}, expected)
+        for lang in expected:
+            self.assertTrue(run.is_haxeon_target("base-" + lang))
+        for peer in ("haxe-hlc", "haxe-hl", "zig", "nim", "blood", "porffor", "zig-wasm32"):
+            self.assertFalse(run.is_haxeon_target(peer))
+
+    def test_allow_skip_optional_peers_pass(self):
+        skipped_peers = {"zig", "zig-wasm32", "nim", "blood", "porffor"}
+        problems = [run.STARTUP, *(p for p in run.PROBLEMS if p != run.STARTUP)]
+        data = self.data([], langs=run.LANGS, problems=problems, startup_runs=1)
+        all_rows = self.rows(run.LANGS, 1) + [
+            dict(problem=run.STARTUP, lang=lang, status="ok", **run.summarize([(.001, 2)]),
+                 median_ms=1.0, p95_ms=1.0, rss_kib=2048, exe_bytes=2048, shipped_bytes=4096,
+                 runtime_bytes=1024, build_s=0.5)
+            for lang in run.LANGS
+        ]
+        data["results"] = [
+            dict(problem=r["problem"], lang=r["lang"], status="skip", detail=f"{r['lang']} not installed")
+            if r["lang"] in skipped_peers else r
+            for r in all_rows
+        ]
+        # Strict mode still rejects skipped peers.
+        self.assertEqual(self.render(data)[0], 1)
+        # --allow-skip passes, omits skipped columns, and reports skipped optional targets.
+        status, text = self.render(data, allow_skip=True)
+        self.assertEqual(status, 0)
+        self.assertIn("| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust |\n", text)
+        self.assertIn("| Problem | Haxeon Wasm GC | Haxeon Wasm32 | Dart Wasm GC | Rust Wasm32 |\n", text)
+        self.assertNotIn("TypeScript (Porffor)", text)
+        self.assertIn("Skipped optional targets: `zig`, `nim`, `blood`, `porffor`, `zig-wasm32`.", text)
+        # A peer skipped on just one problem renders a dash instead of crashing.
+        for row in data["results"]:
+            if row["problem"] == "nbody" and row["lang"] == "rust":
+                row.clear()
+                row.update(problem="nbody", lang="rust", status="skip", detail="skipped on nbody")
+        status, text = self.render(data, allow_skip=True)
+        self.assertEqual(status, 0)
+        self.assertIn("| nbody | 1000.00 (1.00×) | 1000.00 (1.00×) | 1000.00 (1.00×) | 1000.00 (1.00×) | 1000.00 (1.00×) | – |", text)
+
+    def test_allow_skip_still_fails_on_peer_failure(self):
+        for failure in (
+            dict(status="fail", detail="benchmark outputs disagree for input '1000'"),
+            dict(status="build-fail", detail="compile error"),
+            dict(status="ok", times=[]),  # incomplete sample count
+        ):
+            data = self.data(run.LANGS, langs=run.LANGS)
+            for row in data["results"]:
+                if row["problem"] == "nbody" and row["lang"] == "zig":
+                    row.update(failure)
+            status, text = self.render(data, allow_skip=True)
+            self.assertEqual(status, 1, failure)
+            self.assertIn("- nbody/zig ", text)
+
+    def test_allow_skip_still_fails_on_skipped_haxeon_target(self):
+        required = ["haxeon-aot", "haxeon-jit", "haxeon", "haxeon-wasm-gc", "haxeon-wasm32"]
+        for target in required:
+            data = self.data(run.LANGS, langs=run.LANGS)
+            for row in data["results"]:
+                if row["problem"] == "binarytrees" and row["lang"] == target:
+                    row.clear()
+                    row.update(problem="binarytrees", lang=target, status="skip", detail="missing")
+            status, text = self.render(data, allow_skip=True)
+            self.assertEqual(status, 1, target)
+            self.assertIn(f"- binarytrees/{target} skip: missing", text)
+        for base in ("base-" + lang for lang in run.BASELINE_LANGS):
+            data = self.data(run.LANGS, langs=run.LANGS, baseline=self.build)
+            data["results"].extend(self.rows(["base-" + lang for lang in run.BASELINE_LANGS], 0.5))
+            for row in data["results"]:
+                if row["problem"] == "binarytrees" and row["lang"] == base:
+                    row.clear()
+                    row.update(problem="binarytrees", lang=base, status="skip", detail="missing")
+            status, text = self.render(data, allow_skip=True)
+            self.assertEqual(status, 1, base)
+            self.assertIn(f"- binarytrees/{base} skip: missing", text)
+
+    def test_unpinned_cpu_on_macos_vs_linux(self):
+        linux = self.data(["haxeon-aot", "rust"], langs=["haxeon-aot", "rust"],
+                          system="Linux-6.8.0-aarch64-with-glibc2.39", pinned_cpu=None)
+        status, text = self.render(linux, allow_skip=True)
+        self.assertEqual(status, 1)
+        self.assertIn("- CPU pinning unavailable", text)
+        status, text = self.render(linux, allow_skip=True, allow_unpinned=True)
+        self.assertEqual(status, 0)
+        self.assertIn("unpinned.", text)
+
+        macos = self.data(["haxeon-aot", "rust"], langs=["haxeon-aot", "rust"],
+                          system="macOS-15.4-arm64-arm-64bit", pinned_cpu=None)
+        status, text = self.render(macos, allow_skip=True)
+        self.assertEqual(status, 0)
+        self.assertIn("unpinned.", text)
+
+    def test_report_cli_allow_skip(self):
+        data = self.data(["haxeon-aot", "zig"], langs=["haxeon-aot", "zig"],
+                         system="macOS-15.4-arm64-arm-64bit", pinned_cpu=None)
+        for row in data["results"]:
+            if row["lang"] == "zig":
+                problem = row["problem"]
+                row.clear()
+                row.update(problem=problem, lang="zig", status="skip", detail="zig not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cross-lang.json"
+            path.write_text(json.dumps(data))
+            with patch("sys.stdout", new_callable=io.StringIO):
+                self.assertEqual(report.main([str(path)]), 1)
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(report.main(["--allow-skip", str(path)]), 0)
+                self.assertIn("Skipped optional targets: `zig`.", out.getvalue())
 
     def test_site_data(self):
         langs = ["haxeon-aot", "go", "rust", "haxeon-jit"]

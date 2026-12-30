@@ -126,6 +126,12 @@ def canonical(langs):
     return list(dict.fromkeys(ALIASES.get(lang, lang) for lang in langs))
 
 
+def is_haxeon_target(label):
+    """True for Haxeon targets and their baseline counterparts."""
+    base = label.removeprefix("base-")
+    return base == "haxeon" or base.startswith("haxeon-")
+
+
 def is_x86_64():
     return platform.machine().lower() in ("x86_64", "amd64")
 
