@@ -47,11 +47,17 @@ jobs:
             test_jobs: 4
             submodules: recursive
             ui_deps: true
-          - name: linux-driver
-            platform: linux-driver
+          - name: linux-driver-core
+            platform: linux-driver-core
             os: linux
             runs_on: ubuntu-24.04
-            timeout: 75
+            timeout: 50
+            test_jobs: 4
+          - name: linux-driver-programs
+            platform: linux-driver-programs
+            os: linux
+            runs_on: ubuntu-24.04
+            timeout: 50
             test_jobs: 4
           - name: linux-wasm
             platform: linux-wasm
@@ -81,11 +87,17 @@ jobs:
             test_jobs: 4
             submodules: recursive
             ui_deps: true
-          - name: linux-arm64-driver
-            platform: linux-arm64-driver
+          - name: linux-arm64-driver-core
+            platform: linux-arm64-driver-core
             os: linux
             runs_on: ubuntu-24.04-arm
-            timeout: 90
+            timeout: 60
+            test_jobs: 4
+          - name: linux-arm64-driver-programs
+            platform: linux-arm64-driver-programs
+            os: linux
+            runs_on: ubuntu-24.04-arm
+            timeout: 60
             test_jobs: 4
           - name: linux-arm64-integration
             platform: linux-arm64-integration
@@ -115,12 +127,18 @@ jobs:
             timeout: 120
           # macOS is covered on Apple Silicon only. There are no Intel (macos-15-intel) jobs: Homebrew, which setup-host
           # installs from, no longer supports macOS on x86_64 ("You are using macOS on Intel x86_64. We do not provide
-          # support for this platform"), release.yml ships no Intel macOS build, and these two jobs run the same gates.
-          - name: macos-arm64-driver
-            platform: macos-arm64-driver
+          # support for this platform"), release.yml ships no Intel macOS build, and these jobs run the same gates.
+          - name: macos-arm64-driver-core
+            platform: macos-arm64-driver-core
             os: macos
             runs_on: macos-15
-            timeout: 120
+            timeout: 90
+            test_jobs: 3
+          - name: macos-arm64-driver-programs
+            platform: macos-arm64-driver-programs
+            os: macos
+            runs_on: macos-15
+            timeout: 90
             test_jobs: 3
           - name: macos-arm64-integration
             platform: macos-arm64-integration
@@ -145,11 +163,11 @@ jobs:
           submodules: ${{ matrix.submodules || false }}
 
       - name: Verify ARM64 runner
-        if: matrix.platform == 'linux-arm64-driver' || matrix.platform == 'linux-arm64-integration'
+        if: matrix.platform == 'linux-arm64-driver-core' || matrix.platform == 'linux-arm64-driver-programs' || matrix.platform == 'linux-arm64-integration'
         run: test "$(uname -m)" = aarch64
 
       - name: Verify Apple Silicon runner
-        if: matrix.platform == 'macos-arm64-driver' || matrix.platform == 'macos-arm64-integration'
+        if: matrix.platform == 'macos-arm64-driver-core' || matrix.platform == 'macos-arm64-driver-programs' || matrix.platform == 'macos-arm64-integration'
         run: test "$(uname -m)" = arm64
 
       # Stock Haxe only where a suite compares with it: the differential and integration suites.
@@ -337,9 +355,13 @@ jobs:
             ./out/cmake/gc-debug/native-tests/$test
           done
 
-      - name: Test driver (compiler, runtime, programs, tooling)
-        if: matrix.platform == 'linux-driver' || matrix.platform == 'linux-arm64-driver' || matrix.platform == 'macos-arm64-driver'
-        run: scripts/test.sh ci --shard driver
+      - name: Test driver (compiler, runtime, tooling)
+        if: matrix.platform == 'linux-driver-core' || matrix.platform == 'linux-arm64-driver-core' || matrix.platform == 'macos-arm64-driver-core'
+        run: scripts/test-driver.sh "$TEST_JOBS" --suite compiler,runtime,tooling
+
+      - name: Test driver (programs)
+        if: matrix.platform == 'linux-driver-programs' || matrix.platform == 'linux-arm64-driver-programs' || matrix.platform == 'macos-arm64-driver-programs'
+        run: scripts/test-driver.sh "$TEST_JOBS" --suite programs
 
       - name: Wasm parity and runtime suites
         if: matrix.platform == 'linux-wasm'
