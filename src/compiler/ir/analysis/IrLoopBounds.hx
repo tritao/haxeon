@@ -7,20 +7,28 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
+import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
 
 /**
- * Read-only proofs for unit-step counted loops, including ascending post/pre-increment loops, descending
- * post/pre-decrement loops, and small constant offsets (`i + k` / `i - k`): an index proven in `0 <= index < array.length`
- * while nothing in the loop can shrink an array or run arbitrary user code. Read from a body's rows and its graph
- * (`IrBodyGraph`), which the caller has made. The loops are found when a proof first needs them, and the tables are kept
- * from one body to the next (`IrLoopBoundsTables`), so a backend asks of every access at little cost.
+ * Shared read-only analysis for counted loops and array bounds: ascending constant-step post/pre-increment loops,
+ * descending unit-step post/pre-decrement loops, small constant offsets (`i + k` / `i - k`), non-negativity,
+ * dominating array-length guards, and path-wise array stability.
+ *
+ * Used by backend bounds proofs (`HlArrayBounds`), `IrOpportunityCensus`, `IrLicm`, `IrBoundsCheckElimination`, and
+ * `IrLoopBoundsVersioning`. Loops are found lazily from `graph` and scratch tables are reused across bodies via
+ * `IrLoopBoundsTables`.
  */
 class IrLoopBounds {
 	static inline final INT32_MAX = 0x7FFFFFFF;
 
+	/** Maximum constant ascending induction step recognized by `matchInduction`. */
+	public static inline final MAX_STEP = 1024;
+
 	final tables:IrLoopBoundsTables;
 	final body:IrBody;
 	final graph:IrBodyGraph;
+	final useCalleeEffects:Bool;
+	final callees:Null<IrCalleeEffects>;
 
 	/** The body's loops, once a proof has asked for them (`forest`). */
 	var loops:Null<IrLoopForest> = null;
@@ -28,21 +36,34 @@ class IrLoopBounds {
 	/** Whether `IrLoopBoundsTables.rowBlocks` holds this body's (`homeOf`). */
 	var rowsFound = false;
 
-	/** Where the induction variable `inductionStart` found starts: `startValue` plus `startOffset`. */
-	var startValue = IrValueId.of(-1);
+	/** Where the induction variable `matchInduction` / `descendingStart` found starts: `startValue` plus `startOffset`. */
+	public var startValue(default, null) = IrValueId.of(-1);
 
-	var startOffset = 0;
+	public var startOffset(default, null) = 0;
 
-	/** Induction variable phi found by `descendingStart`, along with its initial value and whether it is pre-decrement. */
+	/** Maximum positive step found by `matchInduction` (`1..MAX_STEP`). */
+	public var stepSize(default, null) = 1;
+
+	/** Loop guard branch details populated by `matchLoopGuardBranch`. */
+	public var guardTermRow(default, null) = -1;
+
+	public var guardArm(default, null) = -1;
+
+	public var guardNegated(default, null) = false;
+
+	/** Induction variable phi found by `descendingStart`, and whether it is pre-decrement. */
 	var descPhi = IrValueId.of(-1);
 
 	var descPredecrement = false;
 
 	/** Starts reading `body`, whose graph `graph` is, with the tables `tables` the previous body's proofs left. */
-	public function new(tables:IrLoopBoundsTables, body:IrBody, graph:IrBodyGraph, ?loops:IrLoopForest) {
+	public function new(tables:IrLoopBoundsTables, body:IrBody, graph:IrBodyGraph, ?loops:IrLoopForest,
+			useCalleeEffects:Bool = false, ?callees:IrCalleeEffects) {
 		this.tables = tables;
 		this.body = body;
 		this.graph = graph;
+		this.useCalleeEffects = useCalleeEffects;
+		this.callees = callees;
 		tables.blockKeepsArrays.truncate(0);
 		if (loops != null) {
 			this.loops = loops;
@@ -50,12 +71,17 @@ class IrLoopBounds {
 		}
 	}
 
+	/** Creates an `IrLoopBounds` for IR optimization passes using `IrEffectQueries.keepsArrays` with `callees`. */
+	public static inline function forPass(tables:IrLoopBoundsTables, body:IrBody, graph:IrBodyGraph,
+			?callees:IrCalleeEffects, ?loops:IrLoopForest):IrLoopBounds
+		return new IrLoopBounds(tables, body, graph, loops, true, callees);
+
 	/** The body's loops, found the first time they are asked for. */
-	function forest():IrLoopForest {
+	public function forest():IrLoopForest {
 		var known = loops;
 		if (known != null)
 			return known;
-		known = new IrLoopForest(body, graph);
+		known = graph.loopForest();
 		loops = known;
 		IrPassScratch.filledInts(tables.stableLoops, known.count(), 0);
 		return known;
@@ -98,7 +124,7 @@ class IrLoopBounds {
 			default:
 				return false;
 		}
-		if (!inductionStart(body.operand(test, 0), loop))
+		if (!matchInduction(body.operand(test, 0), loop, 1))
 			return false;
 		var first = body.definingRow(startValue);
 		if (first < 0 || body.opcode(first) != IrOpcode.ConstInt)
@@ -111,7 +137,7 @@ class IrLoopBounds {
 	}
 
 	/** The id of the block that links `row`, or -1; the blocks of every row are found the first time one is asked for. */
-	function homeOf(row:Int):Int {
+	public function homeOf(row:Int):Int {
 		if (!rowsFound) {
 			IrPassScratch.filledInts(tables.rowBlocks, body.rowLimit(), -1);
 			for (block in 0...body.blockCount()) {
@@ -127,7 +153,7 @@ class IrLoopBounds {
 	}
 
 	/** Whether `row` is one of the phis block `id` starts with. */
-	function leadingPhiOf(row:Int, id:Int):Bool {
+	public function leadingPhiOf(row:Int, id:Int):Bool {
 		var at = body.firstRow(graph.indexOf(id));
 		while (at >= 0 && body.opcode(at) == IrOpcode.Phi) {
 			if (at == row)
@@ -139,8 +165,8 @@ class IrLoopBounds {
 
 	/**
 	 * Whitelist by ABI binding, not by source function name: `haxeon_runtime` natives that run no user code and shrink no
-	 * array. Math natives require scalar arguments and result; string, bytes, map, and append-only/allocating array runtime
-	 * natives never shrink any existing array. The natives are keyed by the id of their name's symbol (`IrSymbol.id`), as a call
+	 * array. Math natives require scalar arguments and result; string, bytes, and non-shrinking array runtime natives
+	 * never shrink any existing array. The natives are keyed by the id of their name's symbol (`IrSymbol.id`), as a call
 	 * row names its target.
 	 */
 	public static function pureNativeCalls(natives:Array<IrNative>):Map<Int, Bool> {
@@ -166,23 +192,11 @@ class IrLoopBounds {
 
 	/**
 	 * Runtime symbols in `haxeon_runtime` guaranteed to run no user code and shrink no existing array:
-	 * string operations, bytes operations, and array allocation / append-only push.
+	 * string operations, bytes operations, and non-shrinking array runtime helpers.
 	 */
-	public static function isNonShrinkingRuntimeSymbol(symbol:String):Bool {
-		switch symbol {
-			case "__string_equal", "__string_compare_full", "__string_hash", "__string_from_char_code",
-				"__string_concat",
-				"__string_from_int", "__int64_to_string", "__string_from_f64", "__string_to_lower_case",
-				"__string_to_upper_case",
-				"__string_split", "__string_from_bytes", "__string_bytes",
-				"__bytes_length", "__bytes_get", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float",
-				"__bytes_get_double", "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float",
-				"__bytes_try_set_double", "__bytes_try_blit", "__bytes_compare", "__bytes_to_string", "__bytes_alloc":
-				return true;
-			default:
-		}
-		return symbol.startsWith("__array_push_") || symbol.startsWith("__array_alloc_");
-	}
+	public static function isNonShrinkingRuntimeSymbol(symbol:String):Bool
+		return IrEffectQueries.isLengthPreservingRuntimeCall(symbol, false)
+			|| IrEffectQueries.isNonShrinkingArrayRuntimeCall(symbol);
 
 	/** How many loops hold block `id`. */
 	public function depth(id:Int):Int
@@ -223,12 +237,11 @@ class IrLoopBounds {
 		var loops = forest(), loop = loops.loopOf(accessBlock);
 		while (loop >= 0) {
 			if (stable(loop)) {
-				// 1. Direct ascending unit-step induction variable `0 <= i < limit <= array.length`.
-				if (inductionStart(index, loop)) {
-					var value = startValue, offset = startOffset;
-					tables.stamp++;
-					if (startsNonnegative(value, offset, loops.header(loop))
-						&& guarded(array, index, accessBlock, loop, 0))
+				// 1. Direct ascending constant-step induction variable `0 <= i < limit <= array.length - (step - 1)`.
+				if (matchInduction(index, loop, MAX_STEP)) {
+					var value = startValue, offset = startOffset, step = stepSize;
+					if (checkStartsNonnegative(value, offset, loops.header(loop))
+						&& guarded(array, index, accessBlock, loop, step - 1))
 						return true;
 				}
 				// 2. Descending unit-step induction variable `array.length > start >= i >= 0`.
@@ -262,9 +275,9 @@ class IrLoopBounds {
 			if (op == IrOpcode.Add && isHeaderPhi(op1))
 				return true;
 			// Pre-increment counter `iv = Add(phi, 1)` used in `Add(iv, k)` or `Sub(iv, k)`.
-			if (integer(op1, 0) != null && isPreincrementHeaderPhi(op0))
+			if (integer(op1) != null && isPreincrementHeaderPhi(op0))
 				return true;
-			if (op == IrOpcode.Add && integer(op0, 0) != null && isPreincrementHeaderPhi(op1))
+			if (op == IrOpcode.Add && integer(op0) != null && isPreincrementHeaderPhi(op1))
 				return true;
 			return false;
 		}
@@ -304,8 +317,8 @@ class IrLoopBounds {
 	}
 
 	/**
-	 * Proves `index = iv + k` or `index = iv - k` (for constant `k >= 1`) where `iv` is an ascending unit-step induction
-	 * variable in `loop`.
+	 * Proves `index = iv + k` or `index = iv - k` (for constant `k >= 1`) where `iv` is an ascending constant-step
+	 * induction variable in `loop`.
 	 */
 	function provenOffset(array:IrValueId, index:IrValueId, accessBlock:Int, loop:Int):Bool {
 		var row = body.definingRow(index);
@@ -318,59 +331,63 @@ class IrLoopBounds {
 		var base = IrValueId.of(-1);
 		var delta = 0;
 		if (op == IrOpcode.Add) {
-			var c1 = integer(op1, 0);
+			var c1 = integer(op1);
 			if (c1 != null && c1 >= 1) {
 				base = op0;
 				delta = c1;
 			} else {
-				var c0 = integer(op0, 0);
+				var c0 = integer(op0);
 				if (c0 != null && c0 >= 1) {
 					base = op1;
 					delta = c0;
 				}
 			}
 		} else {
-			var c1 = integer(op1, 0);
+			var c1 = integer(op1);
 			if (c1 != null && c1 >= 1) {
 				base = op0;
 				delta = -c1;
 			}
 		}
-		if (!base.exists() || !inductionStart(base, loop))
+		if (!base.exists() || !matchInduction(base, loop, MAX_STEP))
 			return false;
-		var value = startValue, offset = startOffset;
+		var value = startValue, offset = startOffset, step = stepSize;
 		var header = forest().header(loop);
 		if (delta > 0) {
-			// `iv + delta`: need `iv >= 0` and either `iv < array.length - m` (m >= delta),
-			// or (for delta == 1) `iv` bounded by some length (so `iv + 1` cannot overflow) plus dominating `iv + 1 < array.length`.
-			tables.stamp++;
-			if (!startsNonnegative(value, offset, header))
+			// `iv + delta`: need `iv >= 0` and either `iv < array.length - m` (m >= max(delta, step - 1)),
+			// or (for step == 1, delta == 1) `iv` bounded by some length (so `iv + 1` cannot overflow)
+			// plus dominating `iv + 1 < array.length`.
+			if (!checkStartsNonnegative(value, offset, header))
 				return false;
-			if (guarded(array, base, accessBlock, loop, delta))
+			var reqMargin = delta > step - 1 ? delta : step - 1;
+			if (guarded(array, base, accessBlock, loop, reqMargin))
 				return true;
-			if (delta == 1 && testedAgainstLength(base, accessBlock, loop)
+			if (step == 1 && delta == 1 && testedAgainstLength(base, accessBlock, loop)
 				&& dominatingUpperBoundAddOne(array, index, base, accessBlock))
 				return true;
 			return false;
 		}
 		var k = -delta;
-		if (!guarded(array, base, accessBlock, loop, 0))
+		if (!guarded(array, base, accessBlock, loop, step - 1))
 			return false;
 		if (startsAtLeast(value, offset, k, header) || dominatingLowerBound(base, k, accessBlock))
 			return true;
 		return false;
 	}
 
-	function startsAtLeast(value:IrValueId, offset:Int, minVal:Int, header:Int):Bool {
-		var literal = integer(value, 0);
+	/** Whether `value + offset >= minVal` at `header` (by constant evaluation or optional dominating guard). */
+	public function startsAtLeast(value:IrValueId, offset:Int, minVal:Int, header:Int,
+			checkDominators:Bool = true):Bool {
+		var literal = integer(value);
 		if (literal != null)
 			return (offset == 0 || literal < INT32_MAX) && literal + offset >= minVal;
-		if (offset == 0)
+		if (checkDominators && offset == 0 && header >= 0)
 			return dominatingLowerBound(value, minVal, header);
 		return false;
 	}
 
-	function dominatingLowerBound(value:IrValueId, minVal:Int, atBlock:Int):Bool {
+	/** Whether a dominating single-entry branch proves `value >= minVal` at `atBlock`. */
+	public function dominatingLowerBound(value:IrValueId, minVal:Int, atBlock:Int):Bool {
 		var target = atBlock;
 		while (target >= 0) {
 			var guard = graph.immediateDominator(target);
@@ -382,7 +399,7 @@ class IrLoopBounds {
 				if (condRow >= 0 && body.operandCount(condRow) == 2) {
 					var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
 					if (isInt(a) && isInt(b)
-						&& branchProvesAtLeast(body.opcode(condRow), a, b, value, minVal, branch.negated))
+						&& branchProvesAtLeastOf(body, body.opcode(condRow), a, b, value, minVal, branch.negated))
 						return true;
 				}
 			}
@@ -434,41 +451,57 @@ class IrLoopBounds {
 	}
 
 	/**
+	 * Checks whether block `id` in `loop` ends in a single-exit `Branch` whose in-loop arm is distinct from `header`,
+	 * dominates `targetBlock` (when `targetBlock >= 0`), is entered exclusively through that branch edge, and dominates
+	 * every back-edge predecessor of `header`. On success populates `guardTermRow`, `guardArm`, and `guardNegated`.
+	 */
+	public function matchLoopGuardBranch(loop:Int, id:Int, targetBlock:Int):Bool {
+		var loops = forest(), header = loops.header(loop);
+		var termRow = body.terminatorRow(graph.indexOf(id));
+		if (termRow < 0 || body.opcode(termRow) != IrOpcode.Branch)
+			return false;
+		var yes = body.successor(termRow, 0), no = body.successor(termRow, 1);
+		if (yes == no)
+			return false;
+		var inLoopArm:Int;
+		var negated:Bool;
+		if (loops.contains(loop, yes) && !loops.contains(loop, no)) {
+			inLoopArm = yes;
+			negated = false;
+		} else if (loops.contains(loop, no) && !loops.contains(loop, yes)) {
+			inLoopArm = no;
+			negated = true;
+		} else {
+			return false;
+		}
+		if (inLoopArm == header)
+			return false;
+		if (targetBlock >= 0 && !graph.dominates(inLoopArm, targetBlock))
+			return false;
+		if (dominatingBranchEdge(id, inLoopArm) == null || !dominatesAllBackEdges(header, inLoopArm))
+			return false;
+		guardTermRow = termRow;
+		guardArm = inLoopArm;
+		guardNegated = negated;
+		return true;
+	}
+
+	/**
 	 * Verifies a branch in `loop` tests `index < limit` where `limit <= ArraySize(array) - minMargin`,
 	 * whose in-loop arm dominates both `accessBlock` and every back-edge predecessor of `header`.
 	 */
 	function guarded(array:IrValueId, index:IrValueId, accessBlock:Int, loop:Int, minMargin:Int):Bool {
-		var loops = forest(), header = loops.header(loop);
+		var loops = forest();
 		for (id in graph.order)
-			if (loops.contains(loop, id)) {
-				var row = body.terminatorRow(graph.indexOf(id));
-				if (row < 0 || body.opcode(row) != IrOpcode.Branch)
-					continue;
-				var yes = body.successor(row, 0), no = body.successor(row, 1);
-				if (yes == no)
-					continue;
-				var inLoopArm:Int;
-				var negated:Bool;
-				if (loops.contains(loop, yes) && !loops.contains(loop, no)) {
-					inLoopArm = yes;
-					negated = false;
-				} else if (loops.contains(loop, no) && !loops.contains(loop, yes)) {
-					inLoopArm = no;
-					negated = true;
-				} else {
-					continue;
-				}
-				if (inLoopArm == header || !graph.dominates(inLoopArm, accessBlock))
-					continue;
-				if (dominatingBranchEdge(id, inLoopArm) == null || !dominatesAllBackEdges(header, inLoopArm))
-					continue;
-				var condition = body.definingRow(body.operand(row, 0));
+			if (loops.contains(loop, id) && matchLoopGuardBranch(loop, id, accessBlock)) {
+				var termRow = guardTermRow, negated = guardNegated;
+				var condition = body.definingRow(body.operand(termRow, 0));
 				if (condition < 0)
 					continue;
 				var limit = extractUpperBound(condition, index, negated);
 				if (!limit.exists())
 					continue;
-				if (limitAtMostArraySize(array, limit, id, row, minMargin, 0))
+				if (limitAtMostArraySize(array, limit, id, termRow, minMargin, 0, useCalleeEffects))
 					return true;
 			}
 		return false;
@@ -515,6 +548,7 @@ class IrLoopBounds {
 			return false;
 		startValue = start;
 		startOffset = 0;
+		stepSize = 1;
 		descPhi = phi;
 		descPredecrement = predecrement;
 		return true;
@@ -533,47 +567,27 @@ class IrLoopBounds {
 			return false;
 		if (predecrement) {
 			// `start` must be in `0 <= start <= ArraySize(array)` so `start - 1` cannot underflow INT32_MIN and `index < ArraySize(array)`.
-			tables.stamp++;
-			if (!nonnegative(start, header) || !limitAtMostArraySize(array, start, header, headerFirst, 0, 0))
+			if (!checkNonnegative(start, header)
+				|| !limitAtMostArraySize(array, start, header, headerFirst, 0, 0, useCalleeEffects))
 				return false;
 		} else {
 			// `start` must satisfy `start <= ArraySize(array) - 1` (e.g. `ArraySize(array) - k` with `k >= 1`).
-			if (!limitAtMostArraySize(array, start, header, headerFirst, 1, 0))
+			if (!limitAtMostArraySize(array, start, header, headerFirst, 1, 0, useCalleeEffects))
 				return false;
 		}
 		for (id in graph.order)
-			if (loops.contains(loop, id)) {
-				var row = body.terminatorRow(graph.indexOf(id));
-				if (row < 0 || body.opcode(row) != IrOpcode.Branch)
-					continue;
-				var yes = body.successor(row, 0), no = body.successor(row, 1);
-				if (yes == no)
-					continue;
-				var inLoopArm:Int;
-				var negated:Bool;
-				if (loops.contains(loop, yes) && !loops.contains(loop, no)) {
-					inLoopArm = yes;
-					negated = false;
-				} else if (loops.contains(loop, no) && !loops.contains(loop, yes)) {
-					inLoopArm = no;
-					negated = true;
-				} else {
-					continue;
-				}
-				if (inLoopArm == header || !graph.dominates(inLoopArm, accessBlock))
-					continue;
-				if (dominatingBranchEdge(id, inLoopArm) == null || !dominatesAllBackEdges(header, inLoopArm))
-					continue;
-				var condRow = body.definingRow(body.operand(row, 0));
+			if (loops.contains(loop, id) && matchLoopGuardBranch(loop, id, accessBlock)) {
+				var termRow = guardTermRow, negated = guardNegated;
+				var condRow = body.definingRow(body.operand(termRow, 0));
 				if (condRow < 0 || body.operandCount(condRow) != 2)
 					continue;
 				var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
 				if (!isInt(a) || !isInt(b))
 					continue;
 				var op = body.opcode(condRow);
-				if (branchProvesAtLeast(op, a, b, index, 0, negated))
+				if (branchProvesAtLeastOf(body, op, a, b, index, 0, negated))
 					return true;
-				if (predecrement && branchProvesAtLeast(op, a, b, phi, 1, negated))
+				if (predecrement && branchProvesAtLeastOf(body, op, a, b, phi, 1, negated))
 					return true;
 			}
 		return false;
@@ -639,11 +653,171 @@ class IrLoopBounds {
 		return IrValueId.of(-1);
 	}
 
-	static inline function isIntValue(body:IrBody, value:IrValueId):Bool
+	public static inline function isIntValue(body:IrBody, value:IrValueId):Bool
 		return switch body.valueType(value) {
 			case I32: true;
 			default: false;
 		};
+
+	public static inline function isRawArrayType(type:IrType):Bool
+		return switch type {
+			case Array(I32), Array(F64): true;
+			default: false;
+		};
+
+	public static inline function isArraySizeOf(body:IrBody, value:IrValueId, array:IrValueId):Bool {
+		var row = body.definingRow(value);
+		return row >= 0 && body.opcode(row) == IrOpcode.ArraySize && body.operand(row, 0) == array;
+	}
+
+	/**
+	 * Matches `Sub(ArraySize(array), ConstInt(k))` with `k >= minK` (and `0 <= k <= INT32_MAX`).
+	 * Because `0 <= ArraySize(array) <= INT32_MAX` and `0 <= k <= INT32_MAX`, `ArraySize(array) - k` never overflows
+	 * or wraps in signed 32-bit arithmetic. Returns the `ArraySize(array)` value, or `-1` if no match.
+	 */
+	public static function arraySizeMinusAtLeastOf(body:IrBody, value:IrValueId, array:IrValueId, minK:Int):IrValueId {
+		var row = body.definingRow(value);
+		if (row < 0 || body.opcode(row) != IrOpcode.Sub)
+			return IrValueId.of(-1);
+		var lhs = body.operand(row, 0);
+		var k = evalConstInt(body, body.operand(row, 1), 0);
+		if (k != null && k >= 0 && k >= minK && isArraySizeOf(body, lhs, array))
+			return lhs;
+		return IrValueId.of(-1);
+	}
+
+	/** Evaluates `value` as a constant `I32`, folding constant `Add`/`Sub` trees up to `depth`. */
+	public static function evalConstInt(body:IrBody, value:IrValueId, depth:Int = 0):Null<Int> {
+		var row = body.definingRow(value);
+		if (row < 0 || depth > 32)
+			return null;
+		return switch body.opcode(row) {
+			case IrOpcode.ConstInt: body.aux(row);
+			case IrOpcode.Add, IrOpcode.Sub:
+				var a = evalConstInt(body, body.operand(row, 0), depth + 1),
+					b = evalConstInt(body, body.operand(row, 1), depth + 1);
+				if (a == null || b == null) null;
+				else body.opcode(row) == IrOpcode.Add ? a + b : a - b;
+			default: null;
+		};
+	}
+
+	public static inline function isOneOf(body:IrBody, value:IrValueId):Bool {
+		var n = evalConstInt(body, value, 0);
+		return n != null && n == 1;
+	}
+
+	public static function isTriviallyNonnegativeOf(body:IrBody, value:IrValueId):Bool {
+		var literal = evalConstInt(body, value, 0);
+		if (literal != null)
+			return literal >= 0;
+		var row = body.definingRow(value);
+		if (row < 0)
+			return false;
+		return switch body.opcode(row) {
+			case IrOpcode.ArraySize: true;
+			case IrOpcode.BitAnd:
+				var a = evalConstInt(body, body.operand(row, 0), 0);
+				if (a != null && a >= 0) true;
+				else {
+					var b = evalConstInt(body, body.operand(row, 1), 0);
+					b != null && b >= 0;
+				}
+			case IrOpcode.UnsignedShiftRight:
+				var s = evalConstInt(body, body.operand(row, 1), 0);
+				s != null && s >= 1 && s <= 31;
+			default: false;
+		};
+	}
+
+	public static function branchProvesAtLeastOf(body:IrBody, op:IrOpcode, a:IrValueId, b:IrValueId, value:IrValueId,
+			minVal:Int, negated:Bool):Bool {
+		if (!negated) {
+			if (op == IrOpcode.LessEqual && b == value) {
+				var c = evalConstInt(body, a, 0);
+				if (c != null && c >= minVal)
+					return true;
+			}
+			if (op == IrOpcode.Less && b == value) {
+				var c = evalConstInt(body, a, 0);
+				if (c != null && c >= minVal - 1)
+					return true;
+			}
+			if (op == IrOpcode.Equal) {
+				if (a == value) {
+					var c = evalConstInt(body, b, 0);
+					if (c != null && c >= minVal)
+						return true;
+				} else if (b == value) {
+					var c = evalConstInt(body, a, 0);
+					if (c != null && c >= minVal)
+						return true;
+				}
+			}
+		} else {
+			if (op == IrOpcode.Less && a == value) {
+				var c = evalConstInt(body, b, 0);
+				if (c != null && c >= minVal)
+					return true;
+			}
+			if (op == IrOpcode.LessEqual && a == value) {
+				var c = evalConstInt(body, b, 0);
+				if (c != null && c >= minVal - 1)
+					return true;
+			}
+		}
+		return false;
+	}
+
+	public static function matchLengthAtLeastOf(body:IrBody, op:IrOpcode, a:IrValueId, b:IrValueId, array:IrValueId,
+			minLen:Int, negated:Bool):IrValueId {
+		if (!negated) {
+			if ((op == IrOpcode.Less || op == IrOpcode.UnsignedLess) && isArraySizeOf(body, b, array)) {
+				var c = evalConstInt(body, a, 0);
+				if (c != null && (op == IrOpcode.Less ? c >= minLen - 1 : c >= 0 && c >= minLen - 1))
+					return b;
+			}
+			if ((op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLessEqual) && isArraySizeOf(body, b, array)) {
+				var c = evalConstInt(body, a, 0);
+				if (c != null && c >= minLen)
+					return b;
+			}
+			if (op == IrOpcode.Equal) {
+				if (isArraySizeOf(body, a, array)) {
+					var c = evalConstInt(body, b, 0);
+					if (c != null && c >= minLen)
+						return a;
+				} else if (isArraySizeOf(body, b, array)) {
+					var c = evalConstInt(body, a, 0);
+					if (c != null && c >= minLen)
+						return b;
+				}
+			}
+		} else {
+			if (minLen == 1 && op == IrOpcode.Equal) {
+				if (isArraySizeOf(body, a, array)) {
+					var c = evalConstInt(body, b, 0);
+					if (c != null && c == 0)
+						return a;
+				} else if (isArraySizeOf(body, b, array)) {
+					var c = evalConstInt(body, a, 0);
+					if (c != null && c == 0)
+						return b;
+				}
+			}
+			if ((op == IrOpcode.Less || op == IrOpcode.UnsignedLess) && isArraySizeOf(body, a, array)) {
+				var c = evalConstInt(body, b, 0);
+				if (c != null && c >= minLen)
+					return a;
+			}
+			if ((op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLessEqual) && isArraySizeOf(body, a, array)) {
+				var c = evalConstInt(body, b, 0);
+				if (c != null && (op == IrOpcode.LessEqual ? c >= minLen - 1 : c >= 0 && c >= minLen - 1))
+					return a;
+			}
+		}
+		return IrValueId.of(-1);
+	}
 
 	inline function dominatesAllBackEdges(header:Int, arm:Int):Bool
 		return dominatesAllBackEdgesOf(graph, header, arm);
@@ -658,19 +832,36 @@ class IrLoopBounds {
 	 * Proves `limit <= ArraySize(array) - minMargin` (with `minMargin >= 0`) at `(atBlock, atRow)` with no intervening
 	 * array-shrinking operations.
 	 */
-	function limitAtMostArraySize(array:IrValueId, limit:IrValueId, atBlock:Int, atRow:Int, minMargin:Int,
-			depth:Int):Bool {
+	public function limitAtMostArraySize(array:IrValueId, limit:IrValueId, atBlock:Int, atRow:Int, minMargin:Int = 0,
+			depth:Int = 0, skipNonRawAllocWrite:Bool = false):Bool {
 		// 1. Direct: `limit == ArraySize(array)` (when `minMargin == 0`).
-		if (minMargin == 0 && isArraySizeOf(limit, array))
+		if (minMargin == 0 && isArraySizeOf(body, limit, array))
 			return unchangedBetween(body.definingRow(limit), atBlock, atRow);
 
-		// 2. `Sub(ArraySize(array), k)` with `k >= minMargin` (never underflows I32 since `ArraySize >= 0` and `k <= INT32_MAX`).
+		// 2. `Sub(lhs, k)` with `k >= 0` (never underflows I32 when `lhs >= 0` and `k <= INT32_MAX`):
+		//    direct `Sub(ArraySize(array), k)`, `Sub(allocLen, k)`, or recursive `Sub(limit2, k)` when `limit2 >= 0`.
 		var def = body.definingRow(limit);
 		if (def >= 0 && body.opcode(def) == IrOpcode.Sub) {
 			var lhs = body.operand(def, 0);
-			var k = integer(body.operand(def, 1), 0);
-			if (k != null && k >= minMargin && isArraySizeOf(lhs, array))
-				return unchangedBetween(body.definingRow(lhs), atBlock, atRow);
+			var k = integer(body.operand(def, 1));
+			if (k != null && k >= 0) {
+				if (k >= minMargin && isArraySizeOf(body, lhs, array))
+					return unchangedBetween(body.definingRow(lhs), atBlock, atRow);
+				if (depth < 2) {
+					var arrDef2 = body.definingRow(array);
+					if (k >= minMargin && arrDef2 >= 0 && body.opcode(arrDef2) == IrOpcode.Call
+						&& body.operandCount(arrDef2) >= 1
+						&& body.symbol(arrDef2).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
+						&& body.operand(arrDef2, 0) == lhs && unchangedBetween(arrDef2, atBlock, atRow))
+						return true;
+					var remMargin = minMargin > k ? minMargin - k : 0;
+					if (isTriviallyNonnegativeOf(body, lhs) || dominatingLowerBound(lhs, 0, atBlock)) {
+						if (limitAtMostArraySize(array, lhs, atBlock, atRow, remMargin, depth + 1,
+							skipNonRawAllocWrite))
+							return true;
+					}
+				}
+			}
 		}
 
 		// 3. Array allocated with known length `__array_alloc_*(allocLen)` where `allocLen == limit` (when `minMargin == 0`).
@@ -682,16 +873,16 @@ class IrLoopBounds {
 		}
 
 		// 4. Constant limit `c`.
-		var c = integer(limit, 0);
+		var c = integer(limit);
 		if (c != null) {
 			if (minMargin == 0 && c <= 0)
 				return true;
 			if (c >= 0 && c <= INT32_MAX - minMargin)
-				return arrayLengthAtLeast(array, c + minMargin, atBlock, atRow);
+				return arrayLengthAtLeast(array, c + minMargin, atBlock, atRow, skipNonRawAllocWrite);
 		}
 
-		// 5. Dominating branch guard proving `limit <= ArraySize(array)` / `limit < ArraySize(array)` / `limit == ArraySize(array)`.
-		if (minMargin <= 1) {
+		// 5. Dominating branch guard proving `limit <= ArraySize(array) - minMargin`.
+		{
 			var target = atBlock;
 			while (target >= 0) {
 				var guard = graph.immediateDominator(target);
@@ -709,26 +900,38 @@ class IrLoopBounds {
 								if (!branch.negated) {
 									if ((op == IrOpcode.LessEqual || op == IrOpcode.Less || op == IrOpcode.UnsignedLess
 										|| op == IrOpcode.UnsignedLessEqual || op == IrOpcode.Equal)
-										&& a == limit && isArraySizeOf(b, array))
+										&& a == limit && isArraySizeOf(body, b, array))
 										sizeVal = b;
-									else if (op == IrOpcode.Equal && b == limit && isArraySizeOf(a, array))
+									else if (op == IrOpcode.Equal && b == limit && isArraySizeOf(body, a, array))
 										sizeVal = a;
+									else if ((op == IrOpcode.LessEqual || op == IrOpcode.Less) && a == limit)
+										sizeVal = arraySizeMinusAtLeastOf(body, b, array, 0);
 								} else {
 									if ((op == IrOpcode.Less || op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLess
 										|| op == IrOpcode.UnsignedLessEqual)
-										&& b == limit && isArraySizeOf(a, array))
+										&& b == limit && isArraySizeOf(body, a, array))
 										sizeVal = a;
+									else if ((op == IrOpcode.Less || op == IrOpcode.LessEqual) && b == limit)
+										sizeVal = arraySizeMinusAtLeastOf(body, a, array, 0);
 								}
 							} else {
-								// Strict `limit < ArraySize(array)` => `limit <= ArraySize(array) - 1`.
 								if (!branch.negated) {
-									if ((op == IrOpcode.Less || op == IrOpcode.UnsignedLess) && a == limit
-										&& isArraySizeOf(b, array))
+									if (minMargin == 1 && (op == IrOpcode.Less || op == IrOpcode.UnsignedLess)
+										&& a == limit && isArraySizeOf(body, b, array))
 										sizeVal = b;
+									else if (op == IrOpcode.LessEqual && a == limit)
+										sizeVal = arraySizeMinusAtLeastOf(body, b, array, minMargin);
+									else if (op == IrOpcode.Less && a == limit)
+										sizeVal = arraySizeMinusAtLeastOf(body, b, array, minMargin - 1);
 								} else {
-									if ((op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLessEqual) && b == limit
-										&& isArraySizeOf(a, array))
+									if (minMargin == 1
+										&& (op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLessEqual) && b == limit
+										&& isArraySizeOf(body, a, array))
 										sizeVal = a;
+									else if (op == IrOpcode.Less && b == limit)
+										sizeVal = arraySizeMinusAtLeastOf(body, a, array, minMargin);
+									else if (op == IrOpcode.LessEqual && b == limit)
+										sizeVal = arraySizeMinusAtLeastOf(body, a, array, minMargin - 1);
 								}
 							}
 							if (sizeVal.exists() && unchangedBetween(body.definingRow(sizeVal), atBlock, atRow))
@@ -758,8 +961,9 @@ class IrLoopBounds {
 					}
 					anyReachable = true;
 					var predTerm = body.terminatorRow(graph.indexOf(pred));
-					if (predTerm < 0 || !limitAtMostArraySize(array, body.operand(def, i), pred, predTerm, minMargin,
-						depth + 1)) {
+					if (predTerm < 0
+						|| !limitAtMostArraySize(array, body.operand(def, i), pred, predTerm, minMargin, depth + 1,
+						skipNonRawAllocWrite)) {
 						allOk = false;
 						break;
 					}
@@ -772,13 +976,20 @@ class IrLoopBounds {
 		return false;
 	}
 
-	function arrayLengthAtLeast(array:IrValueId, minLen:Int, atBlock:Int, atRow:Int):Bool {
+	/**
+	 * Proves `ArraySize(array) >= minLen` at `(atBlock, atRow)` from either a known-length `__array_alloc_*(len)`
+	 * or a dominating length guard, with no intervening array-shrinking operation.
+	 */
+	public function arrayLengthAtLeast(array:IrValueId, minLen:Int, atBlock:Int, atRow:Int,
+			skipNonRawAllocWrite:Bool = false):Bool {
 		if (minLen <= 0)
 			return true;
 		var arrDef = body.definingRow(array);
 		if (arrDef >= 0 && body.opcode(arrDef) == IrOpcode.Call && body.operandCount(arrDef) >= 1
-			&& body.symbol(arrDef).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)) {
-			var len = integer(body.operand(arrDef, 0), 0);
+			&& body.symbol(arrDef).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
+			&& (!skipNonRawAllocWrite || body.opcode(atRow) != IrOpcode.ArraySet
+			|| isRawArrayType(body.valueType(array)))) {
+			var len = integer(body.operand(arrDef, 0));
 			if (len != null && len >= minLen && unchangedBetween(arrDef, atBlock, atRow))
 				return true;
 		}
@@ -794,7 +1005,7 @@ class IrLoopBounds {
 					var op = body.opcode(condRow);
 					var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
 					if (isInt(a) && isInt(b)) {
-						var sizeVal = matchLengthAtLeast(op, a, b, array, minLen, branch.negated);
+						var sizeVal = matchLengthAtLeastOf(body, op, a, b, array, minLen, branch.negated);
 						if (sizeVal.exists() && unchangedBetween(body.definingRow(sizeVal), atBlock, atRow))
 							return true;
 					}
@@ -805,101 +1016,40 @@ class IrLoopBounds {
 		return false;
 	}
 
-	function matchLengthAtLeast(op:IrOpcode, a:IrValueId, b:IrValueId, array:IrValueId, minLen:Int,
-			negated:Bool):IrValueId {
-		if (!negated) {
-			if ((op == IrOpcode.Less || op == IrOpcode.UnsignedLess) && isArraySizeOf(b, array)) {
-				var c = integer(a, 0);
-				if (c != null && (op == IrOpcode.Less ? c >= minLen - 1 : c >= 0 && c >= minLen - 1))
-					return b;
-			}
-			if ((op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLessEqual) && isArraySizeOf(b, array)) {
-				var c = integer(a, 0);
-				if (c != null && c >= minLen)
-					return b;
-			}
-			if (op == IrOpcode.Equal) {
-				if (isArraySizeOf(a, array)) {
-					var c = integer(b, 0);
-					if (c != null && c >= minLen)
-						return a;
-				} else if (isArraySizeOf(b, array)) {
-					var c = integer(a, 0);
-					if (c != null && c >= minLen)
-						return b;
-				}
-			}
-		} else {
-			if ((op == IrOpcode.Less || op == IrOpcode.UnsignedLess) && isArraySizeOf(a, array)) {
-				var c = integer(b, 0);
-				if (c != null && c >= minLen)
-					return a;
-			}
-			if ((op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLessEqual) && isArraySizeOf(a, array)) {
-				var c = integer(b, 0);
-				if (c != null && (op == IrOpcode.LessEqual ? c >= minLen - 1 : c >= 0 && c >= minLen - 1))
-					return a;
-			}
-		}
-		return IrValueId.of(-1);
+	/**
+	 * Top-level entry point for checking whether `value + offset >= 0` at `header`.
+	 * When `allowAnySignedBound` is true (used by loop versioning), outer loop counters bounded by any signed `<`
+	 * guard (not just `ArraySize`) are accepted as overflow-free non-negative values.
+	 */
+	public function checkStartsNonnegative(value:IrValueId, offset:Int, header:Int,
+			allowAnySignedBound:Bool = false):Bool {
+		tables.stamp++;
+		return startsNonnegative(value, offset, header, allowAnySignedBound);
 	}
 
-	function branchProvesAtLeast(op:IrOpcode, a:IrValueId, b:IrValueId, value:IrValueId, minVal:Int,
-			negated:Bool):Bool {
-		if (!negated) {
-			if (op == IrOpcode.LessEqual && b == value) {
-				var c = integer(a, 0);
-				if (c != null && c >= minVal)
-					return true;
-			}
-			if (op == IrOpcode.Less && b == value) {
-				var c = integer(a, 0);
-				if (c != null && c >= minVal - 1)
-					return true;
-			}
-			if (op == IrOpcode.Equal) {
-				if (a == value) {
-					var c = integer(b, 0);
-					if (c != null && c >= minVal)
-						return true;
-				} else if (b == value) {
-					var c = integer(a, 0);
-					if (c != null && c >= minVal)
-						return true;
-				}
-			}
-		} else {
-			if (op == IrOpcode.Less && a == value) {
-				var c = integer(b, 0);
-				if (c != null && c >= minVal)
-					return true;
-			}
-			if (op == IrOpcode.LessEqual && a == value) {
-				var c = integer(b, 0);
-				if (c != null && c >= minVal - 1)
-					return true;
-			}
-		}
-		return false;
+	/** Top-level entry point for checking whether `value >= 0` at `atBlock`. */
+	public function checkNonnegative(value:IrValueId, atBlock:Int, allowAnySignedBound:Bool = false):Bool {
+		tables.stamp++;
+		return nonnegative(value, atBlock, allowAnySignedBound);
 	}
 
 	/** Whether the first index the loop tests, `value + offset`, is at least zero. */
-	function startsNonnegative(value:IrValueId, offset:Int, header:Int):Bool {
+	function startsNonnegative(value:IrValueId, offset:Int, header:Int, allowAnySignedBound:Bool):Bool {
 		if (offset == 0)
-			return nonnegative(value, header);
-		var literal = integer(value, 0);
+			return nonnegative(value, header, allowAnySignedBound);
+		var literal = integer(value);
 		if (literal != null)
 			return literal < INT32_MAX && literal + offset >= 0;
-		// An index below some array's length: one more is no overflow.
-		return boundedIndex(value, header);
+		// An index below some upper bound: one more is no overflow.
+		return boundedIndex(value, header, allowAnySignedBound);
 	}
 
 	/**
-	 * Where `index` starts in `loop` (`startValue` and `startOffset`), when it is an induction variable counting up by one from
-	 * a value before the loop, or that value plus one, tested before its first use (`index = i + 1` with `i` starting at
-	 * `start - 1`, or at a constant, as a for-in over an array counts from -1).
+	 * Matches an ascending constant-step counted loop induction variable in `loop`, either post-increment
+	 * (`index = phi(start, index + step)` with optional unchanged `index` / 1-level merge-phi back-edges) or
+	 * pre-increment (`index = phi(start - 1, index) + 1`). Populates `startValue`, `startOffset`, and `stepSize`.
 	 */
-	function inductionStart(index:IrValueId, loop:Int):Bool {
+	public function matchInduction(index:IrValueId, loop:Int, maxAllowedStep:Int = MAX_STEP):Bool {
 		var loops = forest();
 		var phi = index, preincrement = false, row = body.definingRow(index);
 		if (row >= 0 && body.opcode(row) == IrOpcode.Add) {
@@ -914,7 +1064,7 @@ class IrLoopBounds {
 		row = body.definingRow(phi);
 		if (row < 0 || body.opcode(row) != IrOpcode.Phi || !isInt(phi) || !leadingPhiOf(row, loops.header(loop)))
 			return false;
-		var start = IrValueId.of(-1), offset = 0, step = false;
+		var start = IrValueId.of(-1), offset = 0, maxStep = 0;
 		for (input in 0...body.operandCount(row)) {
 			var pred = body.auxInt(row, input);
 			if (!graph.isReachable(pred))
@@ -939,69 +1089,81 @@ class IrLoopBounds {
 			} else if (preincrement) {
 				if (value != index)
 					return false;
-				step = true;
+				if (maxStep < 1)
+					maxStep = 1;
 			} else {
-				var definition = body.definingRow(value);
-				if (definition < 0 || body.opcode(definition) != IrOpcode.Add)
+				var edgeStep = matchPostIncStep(loops, loop, index, value, maxAllowedStep, 0);
+				if (edgeStep < 0)
 					return false;
-				var op0 = body.operand(definition, 0), op1 = body.operand(definition, 1);
-				if (!((op0 == index && one(op1)) || (op1 == index && one(op0))))
-					return false;
-				step = true;
+				if (edgeStep > maxStep)
+					maxStep = edgeStep;
 			}
 		}
-		if (!step || !start.exists())
+		if (maxStep <= 0 || !start.exists())
 			return false;
 		startValue = start;
 		startOffset = offset;
+		stepSize = maxStep;
 		return true;
 	}
 
-	function one(value:IrValueId):Bool {
-		var n = integer(value, 0);
-		return n != null && n == 1;
+	/**
+	 * Returns the non-negative constant step (`0` for unchanged `index`, `1..maxAllowedStep` for `Add(index, k)`),
+	 * or `-1` if `value` is not a sound constant-step update of `index`. Allows a single level of non-header
+	 * in-loop merge `Phi` whose reachable inputs are all sound updates of `index`.
+	 */
+	function matchPostIncStep(loops:IrLoopForest, loop:Int, index:IrValueId, value:IrValueId, maxAllowedStep:Int,
+			depth:Int):Int {
+		if (value == index)
+			return 0;
+		var def = body.definingRow(value);
+		if (def < 0)
+			return -1;
+		var op = body.opcode(def);
+		if (op == IrOpcode.Add) {
+			var op0 = body.operand(def, 0), op1 = body.operand(def, 1);
+			if (op0 == index) {
+				var k = integer(op1);
+				return k != null && k >= 1 && k <= maxAllowedStep ? k : -1;
+			}
+			if (op1 == index) {
+				var k = integer(op0);
+				return k != null && k >= 1 && k <= maxAllowedStep ? k : -1;
+			}
+			return -1;
+		}
+		if (depth == 0 && op == IrOpcode.Phi && body.operandCount(def) >= 2) {
+			var phiBlock = homeOf(def);
+			if (phiBlock < 0 || phiBlock == loops.header(loop) || !loops.contains(loop, phiBlock))
+				return -1;
+			var best = 0;
+			var any = false;
+			for (i in 0...body.operandCount(def)) {
+				var pred = body.auxInt(def, i);
+				if (!graph.isReachable(pred))
+					continue;
+				if (graph.dominates(phiBlock, pred))
+					return -1;
+				any = true;
+				var s = matchPostIncStep(loops, loop, index, body.operand(def, i), maxAllowedStep, 1);
+				if (s < 0)
+					return -1;
+				if (s > best)
+					best = s;
+			}
+			return any ? best : -1;
+		}
+		return -1;
 	}
 
-	/** The constant `value` is, adding and subtracting constants; `depth` bounds the walk. */
-	function integer(value:IrValueId, depth:Int):Null<Int> {
-		var row = body.definingRow(value);
-		if (row < 0 || depth > 32)
-			return null;
-		return switch body.opcode(row) {
-			case IrOpcode.ConstInt: body.aux(row);
-			case IrOpcode.Add, IrOpcode.Sub:
-				var a = integer(body.operand(row, 0), depth + 1), b = integer(body.operand(row, 1), depth + 1);
-				if (a == null || b == null) null;
-				else body.opcode(row) == IrOpcode.Add ? a + b : a - b;
-			default: null;
-		};
-	}
+	inline function one(value:IrValueId):Bool
+		return isOneOf(body, value);
 
-	function isTriviallyNonnegative(value:IrValueId):Bool {
-		var literal = integer(value, 0);
-		if (literal != null)
-			return literal >= 0;
-		var row = body.definingRow(value);
-		if (row < 0)
-			return false;
-		return switch body.opcode(row) {
-			case IrOpcode.ArraySize: true;
-			case IrOpcode.BitAnd:
-				var a = integer(body.operand(row, 0), 0);
-				if (a != null && a >= 0) true;
-				else {
-					var b = integer(body.operand(row, 1), 0);
-					b != null && b >= 0;
-				}
-			case IrOpcode.UnsignedShiftRight:
-				var s = integer(body.operand(row, 1), 0);
-				s != null && s >= 1 && s <= 31;
-			default: false;
-		};
-	}
+	inline function integer(value:IrValueId):Null<Int>
+		return evalConstInt(body, value, 0);
 
-	function nonnegative(value:IrValueId, atBlock:Int):Bool {
-		if (isTriviallyNonnegative(value))
+	function nonnegative(value:IrValueId, atBlock:Int, allowAnySignedBound:Bool):Bool {
+		if (isTriviallyNonnegativeOf(body, value))
 			return true;
 		var id:Int = value, seenValues = tables.seenValues;
 		while (seenValues.length <= id)
@@ -1011,24 +1173,54 @@ class IrLoopBounds {
 		seenValues[id] = tables.stamp;
 		if (dominatingLowerBound(value, 0, atBlock))
 			return true;
-		// Nested i+1 is safe: its enclosing length guard proves i <= Int.MAX_VALUE-1.
+		// Non-loop Phi whose reachable incoming values are all non-negative at their predecessors.
 		var row = body.definingRow(value);
+		if (row >= 0 && body.opcode(row) == IrOpcode.Phi && body.operandCount(row) >= 2) {
+			var phiBlock = homeOf(row);
+			if (phiBlock >= 0 && graph.dominates(phiBlock, atBlock)) {
+				var allOk = true, any = false;
+				for (i in 0...body.operandCount(row)) {
+					var pred = body.auxInt(row, i);
+					if (!graph.isReachable(pred))
+						continue;
+					if (graph.dominates(phiBlock, pred)) {
+						allOk = false;
+						break;
+					}
+					any = true;
+					if (!nonnegative(body.operand(row, i), pred, allowAnySignedBound)) {
+						allOk = false;
+						break;
+					}
+				}
+				if (allOk && any)
+					return true;
+			}
+		}
+		// Nested i+1 is safe: its enclosing upper-bound guard proves i <= Int.MAX_VALUE - 1.
 		if (row >= 0 && body.opcode(row) == IrOpcode.Add) {
 			if (one(body.operand(row, 1)))
-				return boundedIndex(body.operand(row, 0), atBlock);
+				return boundedIndex(body.operand(row, 0), atBlock, allowAnySignedBound);
 			if (one(body.operand(row, 0)))
-				return boundedIndex(body.operand(row, 1), atBlock);
+				return boundedIndex(body.operand(row, 1), atBlock, allowAnySignedBound);
 		}
-		return boundedIndex(value, atBlock);
+		return boundedIndex(value, atBlock, allowAnySignedBound);
 	}
 
-	function boundedIndex(value:IrValueId, atBlock:Int):Bool {
+	function boundedIndex(value:IrValueId, atBlock:Int, allowAnySignedBound:Bool):Bool {
 		var loops = forest(), loop = loops.loopOf(atBlock);
 		while (loop >= 0) {
-			if (stable(loop) && inductionStart(value, loop)
-				&& startsNonnegative(startValue, startOffset, loops.header(loop))
-				&& testedAgainstLength(value, atBlock, loop))
-				return true;
+			if (allowAnySignedBound) {
+				if (matchInduction(value, loop, 1)
+					&& startsNonnegative(startValue, startOffset, loops.header(loop), true)
+					&& hasSignedUpperBound(value, atBlock, loop))
+					return true;
+			} else {
+				if (stable(loop) && matchInduction(value, loop, 1)
+					&& startsNonnegative(startValue, startOffset, loops.header(loop), false)
+					&& testedAgainstLength(value, atBlock, loop))
+					return true;
+			}
 			loop = loops.parent(loop);
 		}
 		return false;
@@ -1036,30 +1228,11 @@ class IrLoopBounds {
 
 	/** Whether a branch of `loop` that stays in it only while `value` is below some array's length dominates `atBlock` and all back-edges. */
 	function testedAgainstLength(value:IrValueId, atBlock:Int, loop:Int):Bool {
-		var loops = forest(), header = loops.header(loop);
+		var loops = forest();
 		for (id in graph.order)
-			if (loops.contains(loop, id)) {
-				var row = body.terminatorRow(graph.indexOf(id));
-				if (row < 0 || body.opcode(row) != IrOpcode.Branch)
-					continue;
-				var yes = body.successor(row, 0), no = body.successor(row, 1);
-				if (yes == no)
-					continue;
-				var inLoopArm:Int;
-				var negated:Bool;
-				if (loops.contains(loop, yes) && !loops.contains(loop, no)) {
-					inLoopArm = yes;
-					negated = false;
-				} else if (loops.contains(loop, no) && !loops.contains(loop, yes)) {
-					inLoopArm = no;
-					negated = true;
-				} else {
-					continue;
-				}
-				if (inLoopArm == header || !graph.dominates(inLoopArm, atBlock)
-					|| dominatingBranchEdge(id, inLoopArm) == null || !dominatesAllBackEdges(header, inLoopArm))
-					continue;
-				var condition = body.definingRow(body.operand(row, 0));
+			if (loops.contains(loop, id) && matchLoopGuardBranch(loop, id, atBlock)) {
+				var termRow = guardTermRow, negated = guardNegated;
+				var condition = body.definingRow(body.operand(termRow, 0));
 				if (condition < 0)
 					continue;
 				var limit = extractUpperBound(condition, value, negated);
@@ -1072,7 +1245,27 @@ class IrLoopBounds {
 		return false;
 	}
 
-	function stable(loop:Int):Bool {
+	/** Whether a branch of `loop` tests `value < someInt` (signed) and dominates `atBlock` and all back-edges. */
+	function hasSignedUpperBound(value:IrValueId, atBlock:Int, loop:Int):Bool {
+		var loops = forest();
+		for (id in graph.order)
+			if (loops.contains(loop, id) && matchLoopGuardBranch(loop, id, atBlock)) {
+				var termRow = guardTermRow, negated = guardNegated;
+				var condRow = body.definingRow(body.operand(termRow, 0));
+				if (condRow < 0 || body.operandCount(condRow) != 2)
+					continue;
+				var op = body.opcode(condRow);
+				var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
+				if (!isInt(a) || !isInt(b))
+					continue;
+				if ((!negated && op == IrOpcode.Less && a == value)
+					|| (negated && op == IrOpcode.LessEqual && b == value))
+					return true;
+			}
+		return false;
+	}
+
+	public function stable(loop:Int):Bool {
 		var stableLoops = tables.stableLoops;
 		if (stableLoops[loop] == 0)
 			stableLoops[loop] = resizesNothing(loop) ? 1 : 2;
@@ -1097,7 +1290,7 @@ class IrLoopBounds {
 	 * Verifies that `defRow` dominates `accessBlock` (or precedes `accessRow` in `accessBlock`) and that
 	 * every instruction on every path from `defRow` to `accessRow` satisfies `keepsArrays`.
 	 */
-	function unchangedBetween(defRow:Int, accessBlock:Int, accessRow:Int):Bool {
+	public function unchangedBetween(defRow:Int, accessBlock:Int, accessRow:Int):Bool {
 		if (defRow < 0)
 			return false;
 		var home = homeOf(defRow);
@@ -1177,12 +1370,10 @@ class IrLoopBounds {
 	 * Whether row `row` of the body being read leaves every array at least as long as it is: it runs no code of the
 	 * program's and shrinks no array. Only the rows named here do; anything else, every other call included, may. Both the
 	 * loops' proofs and the HashLink backends' proofs within a block (`HlArrayBounds`) ask this.
-	 *
-	 * Arithmetic and ordering comparisons run no code on scalars only; `Equal` also runs no code when comparing against
-	 * `ConstNull` or between non-object/non-dynamic types that cannot define `__compare`. A write of an array element or of
-	 * a class's field only ever grows an array, and a throw leaves the proofs with the code it leaves.
 	 */
 	public function keepsArrays(row:Int):Bool {
+		if (useCalleeEffects)
+			return IrEffectQueries.keepsArrays(body, row, callees);
 		if (body.opcode(row) == IrOpcode.Call) {
 			var sym = body.symbol(row);
 			return sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
@@ -1192,21 +1383,13 @@ class IrLoopBounds {
 		return IrEffectQueries.keepsArraysNonCall(body, row);
 	}
 
-	inline function isArraySizeOf(value:IrValueId, array:IrValueId):Bool {
-		var row = body.definingRow(value);
-		return row >= 0 && body.opcode(row) == IrOpcode.ArraySize && body.operand(row, 0) == array;
-	}
-
-	function isInt(value:IrValueId):Bool
-		return switch body.valueType(value) {
-			case I32: true;
-			default: false;
-		};
+	inline function isInt(value:IrValueId):Bool
+		return isIntValue(body, value);
 }
 
 /**
  * What the loop proofs (`IrLoopBounds`) of one body after another share: the native calls that resize no array, and tables each
- * body's proofs fill again, kept so a backend that reads every function allocates them once.
+ * body's proofs fill again, kept so a backend or pass that reads every function allocates them once.
  */
 class IrLoopBoundsTables {
 	/** The calls of natives that resize no array, by symbol id (`IrLoopBounds.pureNativeCalls`). */

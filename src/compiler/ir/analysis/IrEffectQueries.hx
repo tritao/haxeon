@@ -171,6 +171,27 @@ class IrEffectQueries {
 	}
 
 	/**
+	 * Verified `haxeon_runtime` array helpers that run no user code and never shrink any existing array
+	 * (they read, allocate, or only grow/preserve length).
+	 */
+	public static function isNonShrinkingArrayRuntimeCall(name:String):Bool {
+		if (!name.startsWith("__array_"))
+			return false;
+		if (name.startsWith("__array_index_of_"))
+			return name != "__array_index_of_any";
+		return name.startsWith("__array_push_")
+			|| name.startsWith("__array_alloc_")
+			|| name.startsWith("__array_copy_")
+			|| name.startsWith("__array_concat_")
+			|| name.startsWith("__array_slice_")
+			|| name.startsWith("__array_reverse_")
+			|| name.startsWith("__array_insert_")
+			|| name.startsWith("__array_unshift_")
+			|| name == "__array_get_any"
+			|| name == "__array_set_any";
+	}
+
+	/**
 	 * Calls that leave every array's size as it is: the runtime's value array reads and checks, and the conversions of a
 	 * scalar to and from its storage word (`IrScalarWordBits`).
 	 */
@@ -200,12 +221,19 @@ class IrEffectQueries {
 	}
 
 	/**
-	 * Returns true ONLY if `row` cannot run arbitrary user code and cannot resize (shrink OR grow) any array.
-	 * Only BCE-proven in-bounds `ArraySet` (`aux == UNCHECKED_AUX`) is length-preserving. With `callees`, a call of a function of
-	 * the program is judged by what it does.
+	 * Single source of truth for non-`Call` instructions that cannot run arbitrary user code and cannot shrink any array.
+	 * Returns `false` for `IrOpcode.Call`; callers check `IrOpcode.Call` against their own safe-call set.
+	 *
+	 * Subtle semantic flags:
+	 * - `allowSafeCast`: `SafeCast` never runs user code or resizes arrays, but may throw `InvalidCast`; callers that
+	 *   permit trapping casts across the analyzed span (e.g. GVN, non-try BCE/versioning) pass `true`.
+	 * - `allowCheckedArraySet`: checked `ArraySet` (without `UNCHECKED_AUX`) never shrinks an array (and throws on
+	 *   out-of-bounds per ADR 0031), so bounds-preservation queries (`IrLoopBounds`, `IrBoundsCheckElimination`,
+	 *   `IrLoopBoundsVersioning`) pass `true`. `keepsArrayLengths` passes `false` so LICM/GVN/callee-effects remain
+	 *   conservative on unverified array writes.
 	 */
-	public static function keepsArrayLengths(body:IrBody, row:Int, allowSafeCast:Bool = true, allowMap:Bool = true,
-			?callees:IrCalleeEffects):Bool
+	public static function keepsArraysNonCall(body:IrBody, row:Int, allowSafeCast:Bool = false,
+			allowCheckedArraySet:Bool = true):Bool
 		return switch body.opcode(row) {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
 				IrOpcode.ConstString, IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue,
@@ -223,7 +251,7 @@ class IrEffectQueries {
 			case IrOpcode.SafeCast:
 				allowSafeCast;
 			case IrOpcode.ArraySet:
-				IrBoundsCheckElimination.unchecked(body.aux(row));
+				allowCheckedArraySet || IrBoundsCheckElimination.unchecked(body.aux(row));
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
 				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
@@ -236,17 +264,42 @@ class IrEffectQueries {
 					case Obj(_), Nullable(Obj(_)): true;
 					default: false;
 				}
-			case IrOpcode.Call:
-				var sym = body.symbol(row);
-				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
-					|| isPureScalarMathCall(body, row, sym.name)
-					|| readsValueArray(sym)
-					|| isLengthPreservingRuntimeCall(sym.name, allowMap)
-					|| (callees != null && !callees.mayResize(body, row));
 			default:
 				false;
 		};
+
+	/**
+	 * Returns true ONLY if `row` cannot run arbitrary user code and cannot resize (shrink OR grow) any array.
+	 * Only BCE-proven in-bounds `ArraySet` (`aux == UNCHECKED_AUX`) is treated as length-preserving here. With `callees`,
+	 * a call of a function of the program is judged by what it does.
+	 */
+	public static function keepsArrayLengths(body:IrBody, row:Int, allowSafeCast:Bool = true, allowMap:Bool = true,
+			?callees:IrCalleeEffects):Bool {
+		if (body.opcode(row) == IrOpcode.Call) {
+			var sym = body.symbol(row);
+			return sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+				| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
+				|| isPureScalarMathCall(body, row, sym.name)
+				|| readsValueArray(sym)
+				|| isLengthPreservingRuntimeCall(sym.name, allowMap)
+				|| (callees != null && !callees.mayResize(body, row));
+		}
+		return keepsArraysNonCall(body, row, allowSafeCast, false);
+	}
+
+	/**
+	 * Returns true ONLY if `row` cannot run arbitrary user code and cannot shrink any array (arrays may still grow,
+	 * e.g. via `__array_push_*`). Used by non-try bounds-check elimination and loop bounds versioning.
+	 * With `callees`, direct calls whose whole-program callee effects prove `!callees.mayResize` are also allowed.
+	 */
+	public static function keepsArrays(body:IrBody, row:Int, ?callees:IrCalleeEffects):Bool {
+		if (body.opcode(row) == IrOpcode.Call) {
+			var sym = body.symbol(row);
+			return keepsArrayLengths(body, row, true, true, callees)
+				|| isNonShrinkingArrayRuntimeCall(sym.name);
+		}
+		return keepsArraysNonCall(body, row, true, true);
+	}
 
 	/** Whether `row` asks the runtime where a `Bytes` is while it has its first `end` bytes (`__bytes_held`), which never traps. */
 	public static inline function isBytesHeld(body:IrBody, row:Int):Bool
@@ -381,40 +434,4 @@ class IrEffectQueries {
 				false;
 		};
 
-	/**
-	 * Non-`Call` part of `keepsArrays`: returns true ONLY if `row` cannot run arbitrary user code and cannot shrink
-	 * any array (`ArraySet` and `FieldSet` on `Obj(_)` can only grow an array). Returns `false` for `IrOpcode.Call`;
-	 * callers check `IrOpcode.Call` against their own safe-call set.
-	 */
-	public static function keepsArraysNonCall(body:IrBody, row:Int):Bool
-		return switch body.opcode(row) {
-			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
-				IrOpcode.ConstString, IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue,
-				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
-				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
-				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
-				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
-				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
-				IrOpcode.FieldGet, IrOpcode.StructureGet, IrOpcode.StructureSet, IrOpcode.ArrayGet, IrOpcode.ArraySet,
-				IrOpcode.ArraySize, IrOpcode.MakeEnum,
-				IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch,
-				IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Jump,
-				IrOpcode.Branch, IrOpcode.Switch:
-				true;
-			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
-				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
-				IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
-				isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)));
-			case IrOpcode.Equal:
-				isPureEqual(body, row);
-			case IrOpcode.FieldSet:
-				switch body.valueType(body.operand(row, 0)) {
-					case Obj(_): true;
-					default: false;
-				}
-			default:
-				false;
-		};
 }
