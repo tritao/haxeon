@@ -486,12 +486,8 @@ class FrontendLoweringPhase {
 				heldIr = unit == null || unit.irPending ? null : unit.ir,
 				factsChanged = loweringFactsChanged && heldIr != null
 					&& lowering.staleIr(queries, generation, heldIr.symbol.id, heldIr),
-				// A shared helper is made for no function (`HelperRequests.subjectOrigin`): it was typed again when this build made
-				// it anew rather than keeping the last build's.
-				semanticallyInvalidated = (hasInvalidated && (invalidated.exists(fn.name)
-					|| (semanticOrigin != null && invalidated.exists(semanticOrigin))))
-					|| (compiler.types.typing.HelperRequests.originSubject(semanticOrigin) != null
-					&& (unit == null || unit.typed != fn));
+				semanticallyInvalidated = hasInvalidated && (invalidated.exists(fn.name)
+					|| (semanticOrigin != null && invalidated.exists(semanticOrigin)));
 			if (semanticallyInvalidated)
 				retyped.push(fn.name);
 			// A function kept as the last build made it, already published at this module's current revision with its IR
@@ -588,8 +584,11 @@ class FrontendLoweringPhase {
 				var made = generation.put(queries, key, ir, reads);
 				state.units.setIr(fn.name, made);
 				keepIrFacts(context, made);
-				if (made != previous)
+				if (made != previous) {
 					regenerated.push(fn.name);
+					if (!semanticallyInvalidated && sharedHelper(fn))
+						retyped.push(fn.name);
+				}
 			} else
 				state.units.setIrPending(fn.name, true);
 		}
@@ -738,6 +737,8 @@ class FrontendLoweringPhase {
 		var context = build.context;
 		if (canDemandLower(build)) {
 			generateDemandIr(build);
+			// It adds the helpers it found changed.
+			build.retyped = FrontendCompilation.uniqueSorted(build.retyped);
 			return;
 		}
 		var modules = context.state.modules,
@@ -927,8 +928,12 @@ class FrontendLoweringPhase {
 			state.units.setIrPending(fn.name, false);
 			state.units.setIr(fn.name, made);
 			keepIrFacts(context, made);
-			if (made != previous)
+			if (made != previous) {
 				regenerated.push(fn.name);
+				// An invalidated one was counted as it was published.
+				if (sharedHelper(fn) && !build.semanticAssembly.invalidated.exists(fn.name))
+					build.retyped.push(fn.name);
+			}
 			return made;
 		}
 
@@ -1710,6 +1715,13 @@ class FrontendLoweringPhase {
 		if (named != kind || (kind && fn.origin == null))
 			throw new InternalError('Typed function "${fn.name}" disagrees about being a lambda: named like one: $named, origin kind lambda: $kind, origin: ${fn.origin}');
 	}
+
+	/**
+	 * Whether `fn` is a helper made for no function (`HelperRequests.subjectOrigin`). A build that keeps none from the last makes
+	 * each anew, as a restarted session does, so it counts as retyped only when its IR changes.
+	 */
+	static inline function sharedHelper(fn:compiler.types.TypedAst.TypedFunction):Bool
+		return compiler.types.typing.HelperRequests.originSubject(fn.origin) != null;
 
 	/**
 	 * The module of typed function `fn`: its declaration's, or for a generated function its origin's (`FrontendBuild.subjectModule`
