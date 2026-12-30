@@ -26,7 +26,12 @@ def main():
         (project / "src").mkdir()
         def compile_body(body, extra=""):
             (project / "src/Main.hx").write_text(
-                extra + '\nclass Main { static function main():Void { ' + body + ' } }\n')
+                'import std.bytes.Bytes;\n'
+                'import std.io.Stdio;\n'
+                'import std.process.Command;\n'
+                'import std.process.Environment;\n'
+                'import std.time.Clock;\n'
+                + extra + '\nclass Main { static function main():Void { ' + body + ' } }\n')
             bytecode = project / "main.hl"
             subprocess.run([str(ROOT / "scripts/haxeon"), "-cp", str(project / "src"),
                 "-main", "Main", "--hl", str(bytecode)], check=True, capture_output=True, text=True)
@@ -61,27 +66,25 @@ def main():
         assert b"FATAL ERROR" in result.stdout, result
 
         for body, code in [
-            ('Sys.print("tail");', 0),
-            ('Sys.print("tail"); Sys.exit(7);', 7),
-            ('Sys.print("tail"); throw "boom";', 1),
+            ('print("tail");', 0),
+            ('print("tail"); Environment.exit(7);', 7),
+            ('print("tail"); throw Exception("boom");', 1),
         ]:
             result = subprocess.run(compile_body(body), env=environment,
                 capture_output=True, timeout=5)
             assert result.returncode == code and result.stdout == b"tail", result
 
-        result = subprocess.run(compile_body('Sys.print("parent\\n"); Sys.command("printf child");'),
+        result = subprocess.run(compile_body('print("parent\\n"); Command.shell("printf child").status().unwrap();'),
             env=environment, capture_output=True, timeout=5)
         assert result.returncode == 0 and result.stdout == b"parent\nchild", result
 
         # Each program stays alive at stdin so readiness proves a timely flush.
         for body, override in [
-            ('Sys.print("prompt"); Sys.stdin().readByte();', False),
-            ('Sys.print("prompt"); Sys.getChar(false);', False),
-            ('Sys.print("prompt"); Sys.stdin().readBytes(haxe.io.Bytes.alloc(1), 0, 1);', False),
-            ('Sys.print("prompt"); Sys.stdout().flush(); while (true) {}', False),
-            ('Sys.print("prompt"); Sys.sleep(30);', False),
-            ('Sys.print("prompt"); while (true) {}', True),
-            ('Sys.print("prompt"); var p = new sys.io.Process("/bin/true", []); while (true) {}', False),
+            ('print("prompt"); _ = Stdio.stdin().read(Bytes.alloc(1));', False),
+            ('print("prompt"); Stdio.stdout().flush().unwrap(); while (true) {}', False),
+            ('print("prompt"); Clock.sleep(30);', False),
+            ('print("prompt"); while (true) {}', True),
+            ('print("prompt"); var p = new Command("/bin/true").spawn().unwrap(); while (true) {}', False),
         ]:
             env = environment.copy()
             if override:
@@ -97,7 +100,7 @@ def main():
 
         # Terminal output remains immediately visible, even without a newline.
         master, slave = pty.openpty()
-        process = subprocess.Popen(compile_body('Sys.print("terminal"); while (true) {}'),
+        process = subprocess.Popen(compile_body('print("terminal"); while (true) {}'),
             env=environment, stdout=slave, stderr=subprocess.PIPE)
         os.close(slave)
         try:
@@ -109,13 +112,13 @@ def main():
             os.close(master)
 
         with (project / "stdout.txt").open("wb") as output:
-            result = subprocess.run(compile_body('Sys.print("file-tail");'), env=environment,
+            result = subprocess.run(compile_body('print("file-tail");'), env=environment,
                 stdout=output, stderr=subprocess.PIPE, timeout=5)
         assert result.returncode == 0
         assert (project / "stdout.txt").read_bytes() == b"file-tail"
 
         # No implicit flush for redirected output during ordinary computation.
-        process = subprocess.Popen(compile_body('Sys.println("buffered"); while (true) {}'),
+        process = subprocess.Popen(compile_body('println("buffered"); while (true) {}'),
             env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             assert not select.select([process.stdout], [], [], 0.3)[0]
