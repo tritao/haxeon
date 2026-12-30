@@ -12,6 +12,7 @@ import compiler.ir.IrPassScratch;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrEffectQueries;
+import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopForest;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -40,6 +41,7 @@ import compiler.ir.reuse.IrFactReader;
  *    block with no intervening array-shrinking operation.
  */
 @:allow(compiler.ir.passes.arrays.IrBodyBoundsCheckElimination)
+@:allow(compiler.ir.passes.arrays.IrLoopBoundsVersioning)
 @:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
 class IrBoundsCheckElimination extends IrFunctionPass {
 	public static inline final STAGE = "bounds-check-elim";
@@ -67,18 +69,17 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
 		var stats = HostEnv.variable("HAXEON_IR_BCE_STATS");
 		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
-		// On Wasm, all array types emit inline bounds checks. On HashLink bytecode, only raw scalar
-		// arrays (`Array<I32>` / `Array<F64>`) lower with inline checks, so filtering to raw arrays
-		// avoids thawing and retaining duplicate `IrBody` copies in stage memos for reference arrays.
-		var allArrayTypes = context.profile.kind == Wasm;
+		// All backends (C AOT, Wasm, and HashLink unchecked RefData+RefOffset+Unref/Setref lowering)
+		// benefit from `UNCHECKED_AUX` across every array element type.
+		var allArrayTypes = true;
 		return new IrBoundsCheckElimination(context.passScratch, context.stageMemos == null, statsEnabled,
 			allArrayTypes);
 	}
 
 	/** Runs BCE on `body` in place. Returns the number of newly eliminated bounds checks. */
-	public static function runBody(body:IrBody, allArrayTypes:Bool = true):Int {
+	public static function runBody(body:IrBody, allArrayTypes:Bool = true, ?callees:IrCalleeEffects):Int {
 		var engine = worker();
-		var count = engine.analyze(body, allArrayTypes);
+		var count = engine.analyze(body, allArrayTypes, null, callees);
 		if (count == 0)
 			return 0;
 		engine.applyMarks(body);
@@ -86,17 +87,18 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 	}
 
 	/** Rewrites `fn` if any bounds checks can be eliminated; returns `fn` unchanged without copying otherwise. */
-	public static function rewriteBody(fn:IrFunction, scratch:IrPassScratch, allArrayTypes:Bool = true):IrFunction {
+	public static function rewriteBody(fn:IrFunction, scratch:IrPassScratch, allArrayTypes:Bool = true,
+			?callees:IrCalleeEffects):IrFunction {
 		if (!mayHaveCandidates(fn))
 			return fn;
 		var body = fn.encodedBody();
 		var engine = worker();
-		var count = engine.analyze(body, allArrayTypes);
+		var count = engine.analyze(body, allArrayTypes, null, callees);
 		if (count == 0)
 			return fn;
 		var edited = body.forEditing(scratch.bodyBuilder), before = edited.edits;
 		if (edited != body && body.edited)
-			engine.analyze(edited, allArrayTypes);
+			engine.analyze(edited, allArrayTypes, null, callees);
 		engine.applyMarks(edited);
 		if (edited.edits == before)
 			return fn;
@@ -201,6 +203,9 @@ class IrBodyBoundsCheckElimination {
 
 	/** The graph of the body under analysis: `ownGraph`, or the one the caller shares (`analyze`). */
 	var graph:IrBodyGraph;
+
+	/** Whole-program callee effects for the current analysis, or null when unavailable. */
+	var callees:Null<IrCalleeEffects> = null;
 	final markedRows:Array<Int> = [];
 	final rowBlocks:Array<Int> = [];
 	final stableLoops:Array<Int> = [];
@@ -255,7 +260,14 @@ class IrBodyBoundsCheckElimination {
 	 * whose bounds check is statically proven redundant, and returns `markedRows.length`.
 	 * A graph the caller shares is left holding the body, and is not reset when it does already (`IrBodyGraph.holds`).
 	 */
-	public function analyze(body:IrBody, allArrayTypes:Bool, ?shared:IrBodyGraph):Int {
+	public function analyze(body:IrBody, allArrayTypes:Bool, ?shared:IrBodyGraph, ?callees:IrCalleeEffects):Int {
+		this.callees = callees;
+		var result = analyzeBody(body, allArrayTypes, shared);
+		this.callees = null;
+		return result;
+	}
+
+	function analyzeBody(body:IrBody, allArrayTypes:Bool, shared:Null<IrBodyGraph>):Int {
 		graph = shared ?? ownGraph;
 		markedRows.truncate(0);
 		blockKeepsArrays.truncate(0);
@@ -504,7 +516,7 @@ class IrBodyBoundsCheckElimination {
 		return markedRows.length;
 	}
 
-	static function unchangedInSingleBlock(body:IrBody, defRow:Int, accessRow:Int):Bool {
+	function unchangedInSingleBlock(body:IrBody, defRow:Int, accessRow:Int):Bool {
 		var row = body.nextRow(defRow);
 		while (row >= 0 && row != accessRow) {
 			if (!keepsArrays(body, row))
@@ -1133,8 +1145,9 @@ class IrBodyBoundsCheckElimination {
 				return arrayLengthAtLeast(body, array, c + minMargin, atBlock, atRow);
 		}
 
-		// Dominated guard proving `limit <= ArraySize(array)` or `limit < ArraySize(array)`
-		if (minMargin <= 1) {
+		// Dominated guard proving `limit <= ArraySize(array) - minMargin`
+		// (including `limit <= ArraySize(array)`, `limit < ArraySize(array)`, or `limit <= ArraySize(array) - k`).
+		{
 			var target = atBlock;
 			while (target >= 0) {
 				var guard = graph.immediateDominator(target);
@@ -1156,21 +1169,34 @@ class IrBodyBoundsCheckElimination {
 										sizeVal = b;
 									else if (op == IrOpcode.Equal && b == limit && isArraySizeOf(body, a, array))
 										sizeVal = a;
+									else if ((op == IrOpcode.LessEqual || op == IrOpcode.Less) && a == limit)
+										sizeVal = arraySizeMinusAtLeast(body, b, array, 0);
 								} else {
 									if ((op == IrOpcode.Less || op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLess
 										|| op == IrOpcode.UnsignedLessEqual)
 										&& b == limit && isArraySizeOf(body, a, array))
 										sizeVal = a;
+									else if ((op == IrOpcode.Less || op == IrOpcode.LessEqual) && b == limit)
+										sizeVal = arraySizeMinusAtLeast(body, a, array, 0);
 								}
 							} else {
 								if (!branch.negated) {
-									if ((op == IrOpcode.Less || op == IrOpcode.UnsignedLess) && a == limit
-										&& isArraySizeOf(body, b, array))
+									if (minMargin == 1 && (op == IrOpcode.Less || op == IrOpcode.UnsignedLess)
+										&& a == limit && isArraySizeOf(body, b, array))
 										sizeVal = b;
+									else if (op == IrOpcode.LessEqual && a == limit)
+										sizeVal = arraySizeMinusAtLeast(body, b, array, minMargin);
+									else if (op == IrOpcode.Less && a == limit)
+										sizeVal = arraySizeMinusAtLeast(body, b, array, minMargin - 1);
 								} else {
-									if ((op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLessEqual) && b == limit
+									if (minMargin == 1
+										&& (op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLessEqual) && b == limit
 										&& isArraySizeOf(body, a, array))
 										sizeVal = a;
+									else if (op == IrOpcode.Less && b == limit)
+										sizeVal = arraySizeMinusAtLeast(body, a, array, minMargin);
+									else if (op == IrOpcode.LessEqual && b == limit)
+										sizeVal = arraySizeMinusAtLeast(body, a, array, minMargin - 1);
 								}
 							}
 							if (sizeVal.exists() && unchangedBetween(body, body.definingRow(sizeVal), atBlock, atRow))
@@ -1756,6 +1782,22 @@ class IrBodyBoundsCheckElimination {
 		return row >= 0 && body.opcode(row) == IrOpcode.ArraySize && body.operand(row, 0) == array;
 	}
 
+	/**
+	 * Matches `Sub(ArraySize(array), ConstInt(k))` with `k >= minK` (and `0 <= k <= INT32_MAX`).
+	 * Because `0 <= ArraySize(array) <= INT32_MAX` and `0 <= k <= INT32_MAX`, `ArraySize(array) - k` never overflows
+	 * or wraps in signed 32-bit arithmetic. Returns the `ArraySize(array)` value, or `-1` if no match.
+	 */
+	static function arraySizeMinusAtLeast(body:IrBody, value:IrValueId, array:IrValueId, minK:Int):IrValueId {
+		var row = body.definingRow(value);
+		if (row < 0 || body.opcode(row) != IrOpcode.Sub)
+			return IrValueId.of(-1);
+		var lhs = body.operand(row, 0);
+		var k = constInt(body, body.operand(row, 1));
+		if (k != null && k >= 0 && k >= minK && isArraySizeOf(body, lhs, array))
+			return lhs;
+		return IrValueId.of(-1);
+	}
+
 	static inline function isOne(body:IrBody, value:IrValueId):Bool {
 		var c = constInt(body, value);
 		return c != null && c == 1;
@@ -1780,12 +1822,16 @@ class IrBodyBoundsCheckElimination {
 			default: false;
 		};
 
+	inline function keepsArrays(body:IrBody, row:Int):Bool
+		return keepsArraysWithCallees(body, row, callees);
+
 	/**
 	 * Returns true ONLY if `row` cannot run arbitrary user code and cannot shrink any array.
-	 * 100% conservative on all calls (except whitelisted pure scalar math / read-only or append-only runtime helpers),
+	 * 100% conservative on all calls (except whitelisted pure scalar math / read-only or append-only runtime helpers,
+	 * or direct calls whose whole-program callee effects prove `!callees.mayResize`),
 	 * `MethodCall`, `CallClosure`, `CNativeCall`, `MemoryStore`, `IteratorNext`, etc.
 	 */
-	static function keepsArrays(body:IrBody, row:Int):Bool {
+	public static function keepsArraysWithCallees(body:IrBody, row:Int, ?callees:IrCalleeEffects):Bool {
 		var op = body.opcode(row);
 		if (op == IrOpcode.Call) {
 			var sym = body.symbol(row);
@@ -1796,7 +1842,8 @@ class IrBodyBoundsCheckElimination {
 				|| IrEffectQueries.readsValueArray(sym)
 				|| IrLoopBounds.isNonShrinkingRuntimeSymbol(name)
 				|| IrEffectQueries.isLengthPreservingRuntimeCall(name, true)
-				|| isNonShrinkingArrayRuntimeCall(name);
+				|| isNonShrinkingArrayRuntimeCall(name)
+				|| (callees != null && !callees.mayResize(body, row));
 		}
 		// In non-try functions (guaranteed by `analyze`), `SafeCast` only checks runtime types and either
 		// produces the cast value or unwinds out of the function; it never runs user code or shrinks arrays.

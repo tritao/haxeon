@@ -7,9 +7,12 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrPosition;
 import compiler.ir.IrVerifier;
+import compiler.ir.analysis.IrFunctionEffects;
+import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
+import compiler.ir.passes.arrays.IrLoopBoundsVersioning;
 
 class IrBoundsCheckEliminationMain {
 	static function expect(condition:Bool, message:String):Void {
@@ -85,8 +88,18 @@ class IrBoundsCheckEliminationMain {
 		return out;
 	}
 
-	static function runPass(fn:IrFunction):IrFunction
-		return IrBoundsCheckElimination.rewriteBody(fn, new IrPassScratch());
+	static function runPass(fn:IrFunction, ?callees:IrCalleeEffects):IrFunction
+		return IrBoundsCheckElimination.rewriteBody(fn, new IrPassScratch(), true, callees);
+
+	static function runVersionAndBce(fn:IrFunction, ?callees:IrCalleeEffects):{fn:IrFunction, versioned:Int} {
+		var scratch = new IrPassScratch();
+		var edited = fn.encodedBody().forEditing(scratch.bodyBuilder);
+		IrBoundsCheckElimination.runBody(edited, true, callees);
+		var versioned = IrLoopBoundsVersioning.runBody(edited, true, callees);
+		if (versioned > 0)
+			IrBoundsCheckElimination.runBody(edited, true, callees);
+		return {fn: IrFunction.ofOwnedBody(edited, fn), versioned: versioned};
+	}
 
 	static function makeHelperOpaque():IrFunction {
 		var b = new IrBuilder();
@@ -1241,7 +1254,437 @@ class IrBoundsCheckEliminationMain {
 		}
 	}
 
+	static function testStructureAccessInsideCountedLoop():Void {
+		// `nbody` shape: `Array<Structure(Planet)>` with `StructureGet` / `StructureSet` inside nested `0...bodies.length` loops.
+		var planetSym = SymbolTable.intern("Planet");
+		var planetStruct = IrType.Structure(planetSym);
+
+		var b = new IrBuilder();
+		var bodies = b.argument("bodies", Array(planetStruct));
+		var entry = b.currentBlock();
+		var outerH = b.createBlock();
+		var outerB = b.createBlock();
+		var innerH = b.createBlock();
+		var innerB = b.createBlock();
+		var outerLatch = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0), one = b.constInt(1), len = b.arraySize(bodies);
+		b.jump(outerH);
+
+		b.select(outerH);
+		var iIn:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iIn);
+		b.branch(b.less(i, len), outerB, exit);
+
+		b.select(outerB);
+		var p = b.arrayGet(bodies, i, planetStruct);
+		var px = b.fieldGet(p, "x", I32);
+		var jStart = b.add(i, one);
+		b.jump(innerH);
+
+		b.select(innerH);
+		var jIn:Array<IrPhiInput> = [{block: outerB.id, value: jStart}];
+		var accIn:Array<IrPhiInput> = [{block: outerB.id, value: px}];
+		var j = b.phi(I32, jIn);
+		var acc = b.phi(I32, accIn);
+		b.branch(b.less(j, len), innerB, outerLatch);
+
+		b.select(innerB);
+		var p2 = b.arrayGet(bodies, j, planetStruct);
+		var p2x = b.fieldGet(p2, "x", I32);
+		var nextAcc = b.add(acc, p2x);
+		b.fieldSet(p2, "x", b.add(p2x, one));
+		jIn.push({block: innerB.id, value: b.add(j, one)});
+		accIn.push({block: innerB.id, value: nextAcc});
+		b.jump(innerH);
+
+		b.select(outerLatch);
+		b.fieldSet(p, "x", acc);
+		iIn.push({block: outerLatch.id, value: b.add(i, one)});
+		b.jump(outerH);
+
+		b.select(exit);
+		b.returnValue(len);
+
+		var fn = runPass(b.finish("advance_planets", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 0 && c.unchecked == 2,
+			'StructureGet/StructureSet counted loop: expected 0 checked / 2 unchecked, got $c');
+
+		// Verify IR + execute in interpreter.
+		var drv = new IrBuilder();
+		var arr = drv.call("__array_alloc_ref", [drv.constInt(2)], Array(planetStruct));
+		var obj0 = drv.newObject("Planet");
+		drv.fieldSet(obj0, "x", drv.constInt(10));
+		var obj1 = drv.newObject("Planet");
+		drv.fieldSet(obj1, "x", drv.constInt(20));
+		drv.arraySet(arr, drv.constInt(0), drv.safeCast(drv.toDyn(obj0), planetStruct));
+		drv.arraySet(arr, drv.constInt(1), drv.safeCast(drv.toDyn(obj1), planetStruct));
+		drv.call("advance_planets", [arr], I32);
+		var r0 = drv.fieldGet(drv.arrayGet(arr, drv.constInt(0), planetStruct), "x", I32);
+		var r1 = drv.fieldGet(drv.arrayGet(arr, drv.constInt(1), planetStruct), "x", I32);
+		drv.returnValue(drv.add(r0, r1));
+
+		var prog = makeProgram([drv.finish("main", I32, Ordinary), fn]);
+		prog.natives.push({
+			name: "__array_alloc_ref",
+			library: "haxeon_runtime",
+			symbol: "__array_alloc_ref",
+			arguments: [I32],
+			result: Array(planetStruct)
+		});
+		prog.natives.push({
+			name: "__struct_get_i32",
+			library: "haxeon_runtime",
+			symbol: "__struct_get_i32",
+			arguments: [Dyn, Dyn],
+			result: I32
+		});
+		prog.natives.push({
+			name: "__struct_set_i32",
+			library: "haxeon_runtime",
+			symbol: "__struct_set_i32",
+			arguments: [Dyn, Dyn, I32],
+			result: Void
+		});
+		prog.objects.push({
+			name: "Planet",
+			base: null,
+			interfaces: [],
+			isValue: false,
+			fields: [{name: "x", type: I32}],
+			methods: []
+		});
+		IrVerifier.verify(prog);
+		var got:Dynamic = new IrInterpreter(prog).run("main", []);
+		// obj0.x becomes 10 + 20 = 30; obj1.x becomes 20 + 1 = 21; total = 51.
+		expect(got == 51, 'StructureGet/StructureSet counted loop result: expected 51, got $got');
+	}
+
+	static function testCalleeEffectsInLoop():Void {
+		// Helper that does NOT resize any array.
+		var bp = new IrBuilder();
+		var px = bp.argument("x", I32);
+		bp.returnValue(bp.add(px, bp.constInt(1)));
+		var pureHelper = bp.finish("pure_inc", I32, Ordinary);
+
+		// Helper that shrinks an array.
+		var bs = new IrBuilder();
+		var sa = bs.argument("a", Array(I32));
+		bs.returnValue(bs.call("__array_pop_i32", [sa], I32));
+		var shrinkHelper = bs.finish("shrink_arr", I32, Ordinary);
+
+		function buildCaller(name:String, callee:String, passArr:Bool):IrFunction {
+			var b = new IrBuilder();
+			var arr = b.argument("arr", Array(I32));
+			var entry = b.currentBlock(), header = b.createBlock(), bodyB = b.createBlock(), exit = b.createBlock();
+			var zero = b.constInt(0), one = b.constInt(1), len = b.arraySize(arr);
+			b.jump(header);
+			b.select(header);
+			var iIn:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var sumIn:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var i = b.phi(I32, iIn), sum = b.phi(I32, sumIn);
+			b.branch(b.less(i, len), bodyB, exit);
+			b.select(bodyB);
+			var extra = passArr ? b.call(callee, [arr], I32) : b.call(callee, [i], I32);
+			var v = b.arrayGet(arr, i, I32);
+			iIn.push({block: bodyB.id, value: b.add(i, one)});
+			sumIn.push({block: bodyB.id, value: b.add(sum, b.add(v, extra))});
+			b.jump(header);
+			b.select(exit);
+			b.returnValue(sum);
+			return b.finish(name, I32, Ordinary);
+		}
+
+		var goodRaw = buildCaller("loop_pure_call", "pure_inc", false);
+		var badRaw = buildCaller("loop_shrink_call", "shrink_arr", true);
+		var effects = IrFunctionEffects.solve([pureHelper, shrinkHelper, goodRaw, badRaw]);
+		var callees = new IrCalleeEffects(effects);
+
+		var goodFn = runPass(goodRaw, callees);
+		var badFn = runPass(badRaw, callees);
+		var cg = countChecks(goodFn);
+		var cb = countChecks(badFn);
+		expect(cg.checked == 0 && cg.unchecked == 1, 'non-resizing callee in loop: expected 0/1, got $cg');
+		expect(cb.checked == 1 && cb.unchecked == 0, 'resizing callee in loop MUST keep check: got $cb');
+		verifyAndRun(goodFn, [pureHelper], makeDriver("loop_pure_call", []), 110, "loop_pure_call");
+	}
+
+	static function buildCopySumN():IrFunction {
+		// `for (i in 0...n) { var v = arr[i]; out[i] = v + 1; sum += v; } return sum;`
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var out = b.argument("out", Array(I32));
+		var n = b.argument("n", I32);
+		var entry = b.currentBlock(), header = b.createBlock(), bodyB = b.createBlock(), exit = b.createBlock();
+		var zero = b.constInt(0), one = b.constInt(1);
+		b.jump(header);
+		b.select(header);
+		var iIn:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumIn:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iIn), sum = b.phi(I32, sumIn);
+		b.branch(b.less(i, n), bodyB, exit);
+		b.select(bodyB);
+		var v = b.arrayGet(arr, i, I32);
+		b.arraySet(out, i, b.add(v, one));
+		iIn.push({block: bodyB.id, value: b.add(i, one)});
+		sumIn.push({block: bodyB.id, value: b.add(sum, v)});
+		b.jump(header);
+		b.select(exit);
+		b.returnValue(sum);
+		return b.finish("copy_sum_n", I32, Ordinary);
+	}
+
+	static function testLoopVersioningCountedN():Void {
+		// 1. Valid `N <= a.length` + partial writes before OOB + `N <= 0` with null + `N > 0` with null.
+		var res = runVersionAndBce(buildCopySumN());
+		expect(res.versioned == 1, 'copy_sum_n should version 1 loop, got ${res.versioned}');
+		var fn = res.fn;
+		var c = countChecks(fn);
+		expect(c.checked == 2 && c.unchecked == 2,
+			'copy_sum_n versioned: expected 2 checked (slow) / 2 unchecked (fast), got $c');
+
+		// 1a. Valid N = 3 on 4-element arrays -> fast path.
+		var dValid = new IrBuilder();
+		var a1 = dValid.call("__array_alloc_i32", [dValid.constInt(4)], Array(I32));
+		var o1 = dValid.call("__array_alloc_i32", [dValid.constInt(4)], Array(I32));
+		for (k in 0...4) {
+			dValid.arraySet(a1, dValid.constInt(k), dValid.constInt((k + 1) * 10));
+			dValid.arraySet(o1, dValid.constInt(k), dValid.constInt(0));
+		}
+		var s1 = dValid.call("copy_sum_n", [a1, o1, dValid.constInt(3)], I32);
+		var checkOut = dValid.add(dValid.arrayGet(o1, dValid.constInt(2), I32),
+			dValid.arrayGet(o1, dValid.constInt(3), I32));
+		dValid.returnValue(dValid.add(s1, checkOut));
+		// s1 = 10+20+30 = 60, o1[2] = 31, o1[3] = 0 -> 91.
+		verifyAndRun(fn, [], dValid.finish("main", I32, Ordinary), 91, "version_valid_n");
+
+		// 1b. N > a.length with partial side-effects before OOB (must preserve partial writes AND throw OOB!).
+		var dOob = new IrBuilder();
+		var a2 = dOob.call("__array_alloc_i32", [dOob.constInt(2)], Array(I32));
+		var o2 = dOob.call("__array_alloc_i32", [dOob.constInt(4)], Array(I32));
+		dOob.arraySet(a2, dOob.constInt(0), dOob.constInt(10));
+		dOob.arraySet(a2, dOob.constInt(1), dOob.constInt(20));
+		for (k in 0...4)
+			dOob.arraySet(o2, dOob.constInt(k), dOob.constInt(0));
+		var tryBlock = dOob.createBlock();
+		var catchBlock = dOob.createBlock();
+		var afterTry = dOob.createBlock();
+		dOob.beginTry(catchBlock, afterTry);
+		dOob.jump(tryBlock);
+		dOob.select(tryBlock);
+		dOob.call("copy_sum_n", [a2, o2, dOob.constInt(4)], I32);
+		dOob.endTry(catchBlock);
+		dOob.jump(afterTry);
+		dOob.select(catchBlock);
+		dOob.caught(Dyn);
+		dOob.jump(afterTry);
+		dOob.select(afterTry);
+		// Partial writes o2[0]=11, o2[1]=21 must have happened; o2[2]=0 untouched!
+		var partialSum = dOob.add(dOob.arrayGet(o2, dOob.constInt(0), I32),
+			dOob.add(dOob.arrayGet(o2, dOob.constInt(1), I32), dOob.arrayGet(o2, dOob.constInt(2), I32)));
+		dOob.returnValue(partialSum);
+		verifyAndRun(fn, [], dOob.finish("main", I32, Ordinary), 32, "version_oob_partial_writes");
+
+		// 1c. N <= 0 with null arrays -> must NOT throw!
+		for (zeroOrNeg in [0, -5]) {
+			var dZero = new IrBuilder();
+			var res0 = dZero.call("copy_sum_n", [
+				dZero.constNull(Array(I32)),
+				dZero.constNull(Array(I32)),
+				dZero.constInt(zeroOrNeg)
+			], I32);
+			dZero.returnValue(res0);
+			verifyAndRun(fn, [], dZero.finish("main", I32, Ordinary), 0, 'version_nonpos_null_$zeroOrNeg');
+		}
+
+		// 1d. N > 0 with null array -> must throw null access (NOT out of bounds!).
+		var dNull = new IrBuilder();
+		var o3 = dNull.call("__array_alloc_i32", [dNull.constInt(4)], Array(I32));
+		dNull.returnValue(dNull.call("copy_sum_n", [dNull.constNull(Array(I32)), o3, dNull.constInt(2)], I32));
+		var nullProg = makeProgram([dNull.finish("main", I32, Ordinary), fn]);
+		IrVerifier.verify(nullProg);
+		var nullMsg = "";
+		try {
+			new IrInterpreter(nullProg).run("main", []);
+		} catch (e:Exception) {
+			nullMsg = e.message;
+		}
+		expect(nullMsg.toLowerCase().contains("null"), 'N > 0 with null array must throw NullAccess, got "$nullMsg"');
+
+		// 2. Early `break` before OOB -> must NOT throw even when N > arr.length!
+		var bBrk = new IrBuilder();
+		var bArr = bBrk.argument("arr", Array(I32));
+		var bN = bBrk.argument("n", I32);
+		var bEntry = bBrk.currentBlock(),
+			bHeader = bBrk.createBlock(),
+			bCheck = bBrk.createBlock(),
+			bBody = bBrk.createBlock(),
+			bExit = bBrk.createBlock();
+		var bZero = bBrk.constInt(0), bOne = bBrk.constInt(1), bTwo = bBrk.constInt(2);
+		bBrk.jump(bHeader);
+		bBrk.select(bHeader);
+		var biIn:Array<IrPhiInput> = [{block: bEntry.id, value: bZero}];
+		var bsIn:Array<IrPhiInput> = [{block: bEntry.id, value: bZero}];
+		var bi = bBrk.phi(I32, biIn), bsum = bBrk.phi(I32, bsIn);
+		bBrk.branch(bBrk.less(bi, bN), bCheck, bExit);
+		bBrk.select(bCheck);
+		bBrk.branch(bBrk.equal(bi, bTwo), bExit, bBody);
+		bBrk.select(bBody);
+		var bv = bBrk.arrayGet(bArr, bi, I32);
+		biIn.push({block: bBody.id, value: bBrk.add(bi, bOne)});
+		bsIn.push({block: bBody.id, value: bBrk.add(bsum, bv)});
+		bBrk.jump(bHeader);
+		bBrk.select(bExit);
+		bBrk.returnValue(bsum);
+
+		var brkRes = runVersionAndBce(bBrk.finish("early_break_n", I32, Ordinary));
+		expect(brkRes.versioned == 1, 'early_break_n should version, got ${brkRes.versioned}');
+		var brkC = countChecks(brkRes.fn);
+		expect(brkC.checked == 1 && brkC.unchecked == 1, 'early_break_n: expected 1/1, got $brkC');
+		// Run with arr length 2 and N = 10 -> must break at i == 2 without throwing and return 30!
+		var dBrk = new IrBuilder();
+		var ba = dBrk.call("__array_alloc_i32", [dBrk.constInt(2)], Array(I32));
+		dBrk.arraySet(ba, dBrk.constInt(0), dBrk.constInt(10));
+		dBrk.arraySet(ba, dBrk.constInt(1), dBrk.constInt(20));
+		dBrk.returnValue(dBrk.call("early_break_n", [ba, dBrk.constInt(10)], I32));
+		verifyAndRun(brkRes.fn, [], dBrk.finish("main", I32, Ordinary), 30, "version_early_break_no_oob");
+
+		// 3. Aliased shrink inside loop -> MUST NOT version, and MUST still throw OOB!
+		var bShr = new IrBuilder();
+		var sArr = bShr.argument("arr", Array(I32));
+		var sAlias = bShr.argument("alias", Array(I32));
+		var sN = bShr.argument("n", I32);
+		var sE = bShr.currentBlock(), sH = bShr.createBlock(), sB = bShr.createBlock(), sX = bShr.createBlock();
+		var s0 = bShr.constInt(0), s1 = bShr.constInt(1);
+		bShr.jump(sH);
+		bShr.select(sH);
+		var siIn:Array<IrPhiInput> = [{block: sE.id, value: s0}];
+		var ssIn:Array<IrPhiInput> = [{block: sE.id, value: s0}];
+		var si = bShr.phi(I32, siIn), ssum = bShr.phi(I32, ssIn);
+		bShr.branch(bShr.less(si, sN), sB, sX);
+		bShr.select(sB);
+		bShr.call("__array_pop_i32", [sAlias], I32);
+		var sv = bShr.arrayGet(sArr, si, I32);
+		siIn.push({block: sB.id, value: bShr.add(si, s1)});
+		ssIn.push({block: sB.id, value: bShr.add(ssum, sv)});
+		bShr.jump(sH);
+		bShr.select(sX);
+		bShr.returnValue(ssum);
+
+		var shrRes = runVersionAndBce(bShr.finish("aliased_shrink_n", I32, Ordinary));
+		expect(shrRes.versioned == 0, 'aliased_shrink_n MUST NOT version, got ${shrRes.versioned}');
+		var shrC = countChecks(shrRes.fn);
+		expect(shrC.checked == 1 && shrC.unchecked == 0, 'aliased_shrink_n: expected 1/0, got $shrC');
+		var dShr = new IrBuilder();
+		var sa = dShr.call("__array_alloc_i32", [dShr.constInt(4)], Array(I32));
+		for (k in 0...4)
+			dShr.arraySet(sa, dShr.constInt(k), dShr.constInt(k));
+		dShr.returnValue(dShr.call("aliased_shrink_n", [sa, sa, dShr.constInt(4)], I32));
+		var shrProg = makeProgram([dShr.finish("main", I32, Ordinary), shrRes.fn]);
+		IrVerifier.verify(shrProg);
+		var shrMsg = "";
+		try {
+			new IrInterpreter(shrProg).run("main", []);
+		} catch (e:Exception) {
+			shrMsg = e.message;
+		}
+		expect(shrMsg.contains("out of bounds"), 'aliased shrink must throw OOB, got "$shrMsg"');
+
+		// 4. Nested loops sharing `N` (`spectral-norm` shape) & margin offset `a[i + 2]`.
+		var bNest = new IrBuilder();
+		var nu = bNest.argument("u", Array(I32));
+		var nau = bNest.argument("au", Array(I32));
+		var nn = bNest.argument("n", I32);
+		var ne = bNest.currentBlock(),
+			noh = bNest.createBlock(),
+			nob = bNest.createBlock(),
+			nih = bNest.createBlock(),
+			nib = bNest.createBlock(),
+			nol = bNest.createBlock(),
+			nx = bNest.createBlock();
+		var n0 = bNest.constInt(0), n1 = bNest.constInt(1);
+		bNest.jump(noh);
+		bNest.select(noh);
+		var niIn:Array<IrPhiInput> = [{block: ne.id, value: n0}];
+		var ni = bNest.phi(I32, niIn);
+		bNest.branch(bNest.less(ni, nn), nob, nx);
+		bNest.select(nob);
+		bNest.jump(nih);
+		bNest.select(nih);
+		var njIn:Array<IrPhiInput> = [{block: nob.id, value: n0}];
+		var nsIn:Array<IrPhiInput> = [{block: nob.id, value: n0}];
+		var nj = bNest.phi(I32, njIn), nsum = bNest.phi(I32, nsIn);
+		bNest.branch(bNest.less(nj, nn), nib, nol);
+		bNest.select(nib);
+		var nv = bNest.arrayGet(nu, nj, I32);
+		njIn.push({block: nib.id, value: bNest.add(nj, n1)});
+		nsIn.push({block: nib.id, value: bNest.add(nsum, nv)});
+		bNest.jump(nih);
+		bNest.select(nol);
+		bNest.arraySet(nau, ni, nsum);
+		niIn.push({block: nol.id, value: bNest.add(ni, n1)});
+		bNest.jump(noh);
+		bNest.select(nx);
+		bNest.returnValue(nn);
+
+		var nestRes = runVersionAndBce(bNest.finish("nested_n", I32, Ordinary));
+		expect(nestRes.versioned == 1, 'nested_n should version outer loop once, got ${nestRes.versioned}');
+		var nestC = countChecks(nestRes.fn);
+		expect(nestC.checked == 2 && nestC.unchecked == 2, 'nested_n: expected 2/2, got $nestC');
+		var dNest = new IrBuilder();
+		var du = dNest.call("__array_alloc_i32", [dNest.constInt(3)], Array(I32));
+		var dau = dNest.call("__array_alloc_i32", [dNest.constInt(3)], Array(I32));
+		for (k in 0...3) {
+			dNest.arraySet(du, dNest.constInt(k), dNest.constInt(k + 1));
+			dNest.arraySet(dau, dNest.constInt(k), dNest.constInt(0));
+		}
+		dNest.call("nested_n", [du, dau, dNest.constInt(3)], I32);
+		dNest.returnValue(dNest.add(dNest.arrayGet(dau, dNest.constInt(0), I32),
+			dNest.arrayGet(dau, dNest.constInt(2), I32)));
+		verifyAndRun(nestRes.fn, [], dNest.finish("main", I32, Ordinary), 12, "version_nested_n");
+
+		// 5. Offset margin `arr[i + 2]` on `0...N`.
+		var bOff = new IrBuilder();
+		var oa = bOff.argument("arr", Array(I32));
+		var on = bOff.argument("n", I32);
+		var oe = bOff.currentBlock(), oh = bOff.createBlock(), ob = bOff.createBlock(), ox = bOff.createBlock();
+		var o0 = bOff.constInt(0), o1 = bOff.constInt(1), o2c = bOff.constInt(2);
+		bOff.jump(oh);
+		bOff.select(oh);
+		var oiIn:Array<IrPhiInput> = [{block: oe.id, value: o0}];
+		var osIn:Array<IrPhiInput> = [{block: oe.id, value: o0}];
+		var oi = bOff.phi(I32, oiIn), osum = bOff.phi(I32, osIn);
+		bOff.branch(bOff.less(oi, on), ob, ox);
+		bOff.select(ob);
+		var ov = bOff.arrayGet(oa, bOff.add(oi, o2c), I32);
+		oiIn.push({block: ob.id, value: bOff.add(oi, o1)});
+		osIn.push({block: ob.id, value: bOff.add(osum, ov)});
+		bOff.jump(oh);
+		bOff.select(ox);
+		bOff.returnValue(osum);
+
+		var offRes = runVersionAndBce(bOff.finish("offset_plus_two_n", I32, Ordinary));
+		expect(offRes.versioned == 1, 'offset_plus_two_n should version, got ${offRes.versioned}');
+		var offC = countChecks(offRes.fn);
+		expect(offC.checked == 1 && offC.unchecked == 1, 'offset_plus_two_n: expected 1/1, got $offC');
+		verifyAndRun(offRes.fn, [], makeDriver("offset_plus_two_n", [2]), 70, "version_offset_plus_2_ok");
+		var offOobProg = makeProgram([makeDriver("offset_plus_two_n", [3]), offRes.fn]);
+		IrVerifier.verify(offOobProg);
+		var offOobMsg = "";
+		try {
+			new IrInterpreter(offOobProg).run("main", []);
+		} catch (e:Exception) {
+			offOobMsg = e.message;
+		}
+		expect(offOobMsg.contains("out of bounds"), 'offset_plus_two_n with N=3 must throw OOB, got "$offOobMsg"');
+	}
+
 	public static function main():Void {
+		testStructureAccessInsideCountedLoop();
+		testCalleeEffectsInLoop();
+		testLoopVersioningCountedN();
 		testInnerLoopFromNextIndex();
 		testCountedLoopPostIncrement();
 		testCountedLoopPreIncrement();

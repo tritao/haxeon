@@ -509,11 +509,17 @@ class HlRowLower {
 					index = body.operand(row, 1),
 					destination = HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
 					narrow = HlArrayLower.narrowArrayStorage(lower, body.valueType(array));
-				if (narrow == null)
-					instructions.emit(HlOp.ArrayGet, destination,
-						HlSymbolLower.requireRegister(lower, array, registers),
-						HlSymbolLower.requireRegister(lower, index, registers));
-				else {
+				if (narrow == null) {
+					if (IrBoundsCheckElimination.unchecked(body.aux(row)) || lower.arrayBounds.isProven(array, index))
+						HlArrayLower.lowerUncheckedArrayRead(lower, array, index, destination, body.valueType(output),
+							instructions, registers, registerTypes);
+					else {
+						instructions.emit(HlOp.ArrayGet, destination,
+							HlSymbolLower.requireRegister(lower, array, registers),
+							HlSymbolLower.requireRegister(lower, index, registers));
+						lower.arrayBounds.prove(array, index);
+					}
+				} else {
 					// HashLink reads an element at the register's width: read it narrow, then extend it as its type says.
 					var stored = HlSymbolLower.temporaryRegisterType(lower, narrow, registerTypes),
 						element = HlArrayLower.arrayStorageElement(body.valueType(array));
@@ -528,8 +534,6 @@ class HlRowLower {
 						instructions.emit(HlOp.ShiftRight, destination, destination, shift);
 					}
 				}
-				if (HlArrayLower.rawArrayShift(body.valueType(array)) != null)
-					lower.arrayBounds.prove(array, index);
 			case IrOpcode.ArraySet:
 				var array = body.operand(row, 0), index = body.operand(row, 1), value = body.operand(row, 2);
 				var narrow = HlArrayLower.narrowArrayStorage(lower, body.valueType(array));
@@ -539,14 +543,17 @@ class HlRowLower {
 					instructions.emit(HlOp.ToInt, stored, HlSymbolLower.requireRegister(lower, value, registers));
 					instructions.emit(HlOp.ArraySet, HlSymbolLower.requireRegister(lower, array, registers),
 						HlSymbolLower.requireRegister(lower, index, registers), stored);
-				} else if (HlArrayLower.rawArrayShift(body.valueType(array)) != null)
-					HlArrayLower.lowerRawArrayWrite(lower, array, index,
-						HlSymbolLower.requireRegister(lower, value, registers),
-						IrBoundsCheckElimination.unchecked(body.aux(row)), instructions, registers, registerTypes);
-				else
+				} else if (IrBoundsCheckElimination.unchecked(body.aux(row))
+					|| lower.arrayBounds.isProven(array, index))
+					HlArrayLower.lowerUncheckedArrayWrite(lower, array, index,
+						HlSymbolLower.requireRegister(lower, value, registers), body.valueType(value), instructions,
+						registers, registerTypes);
+				else {
 					instructions.emit(HlOp.ArraySet, HlSymbolLower.requireRegister(lower, array, registers),
 						HlSymbolLower.requireRegister(lower, index, registers),
 						HlSymbolLower.requireRegister(lower, value, registers));
+					lower.arrayBounds.prove(array, index);
+				}
 			case IrOpcode.ArraySize:
 				instructions.emit(HlOp.ArraySize, HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
 					HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers));
