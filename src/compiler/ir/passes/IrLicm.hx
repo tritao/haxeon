@@ -352,6 +352,9 @@ class IrBodyLicm {
 	// stack reload while inflating registers and Wasm-GC locals).
 	static inline final INTEGER_LIVE_BUDGET = 8;
 	static inline final FLOAT_LIVE_BUDGET = 8;
+	// A float load is cheap to repeat, so it stops earlier and leaves registers to the loop body's temporaries: past this the
+	// x86-64 JIT spills the values the loop carries (nbody's velocities), which costs more than the loads did.
+	static inline final FLOAT_LOAD_BUDGET = 6;
 	static inline final REF_TO_DYN_BUDGET = 4;
 	var seen = new IrValueMarks();
 	var reads:Array<Int> = [];
@@ -657,10 +660,13 @@ class IrBodyLicm {
 			default: false;
 		};
 
+	/** Whether `row` leaves the loop's code for a callee, which keeps no float register for the caller. */
 	static inline function isLoopCall(body:IrBody, row:Int):Bool
 		return switch body.opcode(row) {
 			case IrOpcode.Call:
-				!body.symbol(row).hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY);
+				var symbol = body.symbol(row);
+				!symbol.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
+					&& !IrEffectQueries.isInlineScalarMath(symbol.name);
 			case IrOpcode.CNativeCall | IrOpcode.MethodCall | IrOpcode.CallClosure:
 				true;
 			default:
@@ -720,7 +726,7 @@ class IrBodyLicm {
 		if (floatValue(body, out)) {
 			if (cheapLoad && loopCalls > 0)
 				return true;
-			return liveFloats >= FLOAT_LIVE_BUDGET && !consumesLiveFloat(body, row);
+			return liveFloats >= (cheapLoad ? FLOAT_LOAD_BUDGET : FLOAT_LIVE_BUDGET) && !consumesLiveFloat(body, row);
 		}
 		return false;
 	}
