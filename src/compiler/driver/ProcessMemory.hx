@@ -75,7 +75,7 @@ class ProcessMemory {
 	static inline final LSP_MIN_TRIGGER_BYTES:Int64 = 32 * MEGABYTE;
 	static inline final LSP_LIVE_TRIGGER_RATIO = 0.45;
 	static inline final LSP_TRIM_ALLOC_BYTES:Int64 = 64 * MEGABYTE;
-	static inline final LSP_COMPACT_ALLOC_BYTES:Int64 = 768 * MEGABYTE;
+	static inline final LSP_COMPACT_ALLOC_BYTES:Int64 = 256 * MEGABYTE;
 	static inline final LSP_COMPACT_HEAP_GROWTH_BYTES:Int64 = 48 * MEGABYTE;
 	static inline final LSP_COMPACT_COPY_LIMIT_BYTES:Int64 = 64 * MEGABYTE;
 	static inline final LSP_COMPACT_MIN_FREED_BYTES:Int64 = 48 * MEGABYTE;

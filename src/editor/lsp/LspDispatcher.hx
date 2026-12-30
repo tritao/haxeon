@@ -339,6 +339,7 @@ class LspDispatcher {
 					if (protocol.workspaceSymbolsIndexNeedsWork())
 						scheduleWorkspaceIndexFromWorker();
 				}
+				ProcessMemory.maintainLanguageServer();
 			}
 		} catch (_:Exception) {}
 		stopped.release();
