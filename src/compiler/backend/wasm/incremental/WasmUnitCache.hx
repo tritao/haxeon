@@ -98,8 +98,8 @@ private typedef PendingWasmUnit = {
  * in the same order, and `finalize` passes the pool the ids of this build.
  */
 class WasmUnitCache {
-	public static inline final LINEAR_FORMAT = "wasm-linear-v4";
-	public static inline final GC_FORMAT = "wasm-gc-v3";
+	public static inline final LINEAR_FORMAT = "wasm-linear-v5";
+	public static inline final GC_FORMAT = "wasm-gc-v4";
 
 	final store:StoredBackendUnits;
 	final format:String;
@@ -172,12 +172,13 @@ class WasmUnitCache {
 		}
 		digest.bool(module.importMemory);
 		digest.bool(module.sharedMemory);
-		digest.int(module.memoryMin == null ? -1 : module.memoryMin);
 		digest.int(module.memoryMax == null ? -1 : module.memoryMax);
-		if (module.globals.length > 0) {
-			tables.reset();
-			WasmEncoder.writeGlobals(tables, module.globals);
-			digest.byteRange(tables.rawBytes(), 0, tables.length);
+		// A body names a global by index. What the global starts as is not in it: the string arena's cursor starts where the
+		// literals end.
+		digest.int(module.globals.length);
+		for (global in module.globals) {
+			digest.bool(global.mutable);
+			digestValueType(global.type, digest);
 		}
 		digest.int(module.imports.length);
 		digest.int(module.functions.length);

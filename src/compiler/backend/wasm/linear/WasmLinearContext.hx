@@ -3,6 +3,7 @@ package compiler.backend.wasm.linear;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.incremental.WasmUnitCache.WasmUnitLiterals;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrNative;
@@ -80,6 +81,9 @@ class WasmLinearContext {
 	public var stringPool:Null<compiler.backend.wasm.WasmStringPool>;
 	public var stringPoolFn:Int = -1;
 
+	/** Every literal a lowered body passes to the pool by id, repeats included, for the unit cache. */
+	final literalLog:Array<String> = [];
+
 	/** The natives the program declares, by name, for the runtime functions built from them. */
 	public final natives:Map<String, IrNative> = [];
 
@@ -115,6 +119,25 @@ class WasmLinearContext {
 		for (native in program.natives)
 			natives.set(native.name, native);
 	}
+
+	/** The id a lowered body passes the pool for `value`, or null when the pool does not hold it. */
+	public function literalId(value:String):Null<Int> {
+		var pool = stringPool, id = pool == null ? null : pool.idOf(value);
+		if (id != null)
+			literalLog.push(value);
+		return id;
+	}
+
+	/** What the unit cache needs of the string pool to reuse the functions that pass it literals. */
+	public function unitLiterals():WasmUnitLiterals
+		return {log: literalLog,
+			intern: value -> {
+				var id = literalId(value);
+				if (id == null)
+					throw new InternalError('A cached Wasm unit passes a literal the module does not pool: $value');
+				return id;
+			},
+				poolFunction: () -> stringPoolFn};
 
 	/**
 	 * The index of runtime function `name`, built with what it calls on the first request (WasmLinearRuntime.define).

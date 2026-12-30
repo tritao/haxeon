@@ -246,10 +246,9 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public function constantString(value:String, destination:Int, strings:Map<String, Int>):WasmLoweringResult {
 		if (strings.exists(value))
 			return UseDefault;
-		var pool = runtime.stringPool;
-		if (pool == null || runtime.stringPoolFn < 0)
+		if (runtime.stringPoolFn < 0)
 			return UseDefault;
-		var id = pool.idOf(value);
+		var id = runtime.literalId(value);
 		return id == null ? UseDefault : Handled([I32Const(id), Call(runtime.stringPoolFn), LocalSet(destination)]);
 	}
 

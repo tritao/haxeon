@@ -11,6 +11,9 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
  * nobody reads. An edit that makes a class need its class id, or every class its identity hash, changes the layout of
  * objects that unchanged functions use, and the module is still the one a fresh build makes. So is one whose edit moves the
  * ids of the string literals unchanged functions pass, which are reused all the same.
+ *
+ * Wasm32 packs the literals' data in linear memory, so it must reuse those functions too when an edit changes how much
+ * data there is.
  */
 class WasmGcReleaseUnitCacheMain {
 	static inline final IDENTITY = "wasm-gc-release-unit-cache";
@@ -55,6 +58,22 @@ class WasmGcReleaseUnitCacheMain {
 		+ "public static function second(n:Int):String { return n > 1 ? 'three' : 'one'; } "
 		+ "public static function third(n:Int):String { return n > 1 ? 'two' : 'four'; } }";
 
+	/**
+	 * `NEW_LITERAL` with a literal of the replaced one's length, so the functions after it keep their source positions, which
+	 * their Wasm32 stack traces name.
+	 */
+	static final MOVED_LITERAL = "class Labels { "
+		+ "public static function first(n:Int):String { return n > 0 ? 'nil' : 'two'; } "
+		+ "public static function second(n:Int):String { return n > 1 ? 'three' : 'one'; } "
+		+ "public static function third(n:Int):String { return n > 1 ? 'two' : 'four'; } }";
+
+	/** A longer literal in the last function, so the packed data and the arena strings are made in are larger. */
+	static final LONG_LITERAL = "class Labels { "
+		+ "public static function first(n:Int):String { return n > 0 ? 'one' : 'two'; } "
+		+ "public static function second(n:Int):String { return n > 1 ? 'three' : 'one'; } "
+		+ "public static function third(n:Int):String { return n > 1 ? 'two' : 'a literal long enough to move what "
+		+ "follows the literals'; } }";
+
 	/** How `Point`'s struct type starts: nothing, the class id, or the class id and identity hash before its fields. */
 	static final HEADERLESS = 0;
 
@@ -80,7 +99,42 @@ class WasmGcReleaseUnitCacheMain {
 		var moved = compare(store, "literal ids moved", relabelled, HEADERLESS, true);
 		// The units written for the moved ids, and those still written for the old ones, both serve the sources as they were.
 		compare(moved, "literal ids moved back", SOURCES, HEADERLESS, true);
+		checkLinear();
 		Sys.println("WasmGcReleaseUnitCacheMain: OK");
+	}
+
+	static function checkLinear():Void {
+		var cold = makeCompiler("wasm32");
+		build(cold, SOURCES);
+		var store = cold.state.queries.save(IDENTITY, true).bytes();
+		var baseline = warmLinear(store, "wasm32 unchanged literals", SOURCES);
+		for (edit in [
+			{label: "wasm32 literal ids moved", labels: MOVED_LITERAL},
+			{label: "wasm32 literal data grown", labels: LONG_LITERAL}
+		]) {
+			var sources = SOURCES.copy();
+			sources.set("Labels.hx", edit.labels);
+			var edited = warmLinear(store, edit.label, sources);
+			// Only the edited function is lowered again.
+			expect(edited.reused >= baseline.reused - 2,
+				'${edit.label}: reused ${edited.reused} units of ${baseline.reused}');
+			warmLinear(edited.store, '${edit.label} back', SOURCES);
+		}
+	}
+
+	static function warmLinear(store:Bytes, label:String, sources:Map<String, String>):{store:Bytes, reused:Int} {
+		var fresh = build(makeCompiler("wasm32"), sources);
+		var warm = makeCompiler("wasm32", [store]);
+		expect(warm.storeLoaded, '$label: the store failed to load');
+		var result = build(warm, sources);
+		expect(result.reused > 0, '$label: the warm build reused no units');
+		expect(result.bytes.compare(fresh.bytes) == 0,
+			'$label: warm output differs from a fresh build (${result.bytes.length} and ${fresh.bytes.length} bytes)');
+		var checked = makeCompiler("wasm32", [store]);
+		checked.options = new CompileOptions({checkReuse: true});
+		expect(build(checked, sources).bytes.compare(fresh.bytes) == 0, '$label: --check-reuse output differs');
+		Sys.println('$label: reused ${result.reused} units');
+		return {store: warm.state.queries.save(IDENTITY, true).bytes(), reused: result.reused};
 	}
 
 	/** Builds `SOURCES` with `probe` from `store` and afresh, and returns the store after the warm build. */
@@ -92,14 +146,14 @@ class WasmGcReleaseUnitCacheMain {
 
 	static function compare(store:Bytes, label:String, sources:Map<String, String>, header:Int, reuses:Bool):Bytes {
 		var fresh = build(makeCompiler(), sources);
-		var warm = makeCompiler([store]);
+		var warm = makeCompiler("wasm-gc", [store]);
 		expect(warm.storeLoaded, '$label: the store failed to load');
 		var result = build(warm, sources);
 		expect(!reuses || result.reused > 0, '$label: the warm build reused no units');
 		expect(result.bytes.compare(fresh.bytes) == 0,
 			'$label: warm output differs from a fresh build (${result.bytes.length} and ${fresh.bytes.length} bytes)');
 		expectHeader(result.bytes, header, label);
-		var checked = makeCompiler([store]);
+		var checked = makeCompiler("wasm-gc", [store]);
 		checked.options = new CompileOptions({checkReuse: true});
 		expect(build(checked, sources).bytes.compare(fresh.bytes) == 0, '$label: --check-reuse output differs');
 		Sys.println('$label: reused ${result.reused} units');
@@ -115,12 +169,12 @@ class WasmGcReleaseUnitCacheMain {
 		return {bytes: result.artifact.wasm().bytes, reused: result.metrics.linkedFunctions};
 	}
 
-	static function makeCompiler(?segments:Array<Bytes>):Compiler {
+	static function makeCompiler(target = "wasm-gc", ?segments:Array<Bytes>):Compiler {
 		var stored = segments == null ? null : new StoredQueries(IDENTITY, segments);
 		var result = new Compiler("stdlib", null, null, stored);
 		result.livePatching = false;
 		result.developmentMetadata = false;
-		result.configure(IDENTITY, IDENTITY, BackendTargets.defines("wasm-gc"));
+		result.configure(IDENTITY, IDENTITY, BackendTargets.defines(target));
 		return result;
 	}
 

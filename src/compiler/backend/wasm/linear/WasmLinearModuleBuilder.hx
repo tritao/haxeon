@@ -143,13 +143,9 @@ class WasmLinearModuleBuilder {
 		finishDeclarations();
 		var store = unitStore;
 		if (store != null) {
-			var cacheStrings:Map<String, Int> = [for (k => v in strings) k => v];
-			if (stringPool != null)
-				for (k => id in stringPool.entriesMap())
-					cacheStrings.set(k, -(id + 1));
 			unitCache = new WasmUnitCache(store,
 				WasmUnitCache.LINEAR_FORMAT, options, program, module, functions, globals,
-				cacheStrings, methods, tableSlots, staticDataAddresses, closureTypes, [
+				strings, methods, tableSlots, staticDataAddresses, closureTypes, [
 					allocator,
 					cardTable,
 					rootTop,
@@ -159,7 +155,7 @@ class WasmLinearModuleBuilder {
 					pendingExceptionValue == null ? -1 : pendingExceptionValue,
 					fuelChargeFunction == null ? -1 : fuelChargeFunction,
 					hasHaxeExceptions ? 1 : 0
-				]);
+				], null, requiredLinear().unitLiterals());
 		}
 		var gcRootMetadata = lowerFunctions();
 		publishMetadata(gcRootMetadata);
@@ -234,33 +230,6 @@ class WasmLinearModuleBuilder {
 		for (value in usage.constStrings)
 			if (!strings.exists(value))
 				pool.intern(value);
-		stringPool = null;
-		stringPoolBytesAddr = 0;
-		stringPoolOffsetsAddr = 0;
-		stringPoolCacheAddr = 0;
-		stringPoolCacheBytes = 0;
-		stringPoolArenaCursor = -1;
-		if (pool.count > 0) {
-			var packed = pool.pack();
-			stringPool = pool;
-			stringPoolNarrow = packed.narrow;
-			if (packed.bytes.length > 0) {
-				stringPoolBytesAddr = nextData;
-				module.data.push({offset: stringPoolBytesAddr, bytes: packed.bytes, censusCategory: "strings"});
-				nextData = WasmModuleSupport.align(stringPoolBytesAddr + packed.bytes.length, 4);
-			}
-			stringPoolOffsetsAddr = nextData;
-			module.data.push({offset: stringPoolOffsetsAddr, bytes: packed.offsets, censusCategory: "strings"});
-			nextData = WasmModuleSupport.align(stringPoolOffsetsAddr + packed.offsets.length, 4);
-			stringPoolCacheAddr = nextData;
-			stringPoolCacheBytes = packed.count * 4;
-			nextData = WasmModuleSupport.align(stringPoolCacheAddr + stringPoolCacheBytes, 8);
-			var poolArenaAddr = nextData;
-			nextData = WasmModuleSupport.align(poolArenaAddr
-				+ pool.linearMaterializedBytes(WasmLayout.STRING_DATA_OFFSET, 8), 8);
-			stringPoolArenaCursor = module.globals.length;
-			module.globals.push({type: I32, mutable: true, init: [I32Const(poolArenaAddr)]});
-		}
 		var liveTraceObjects:Null<Map<String, Bool>> = reflectsClasses ? null : constructedObjects,
 			liveTraceEnums:Null<Map<String, Bool>> = reflectsClasses ? null : constructedEnums;
 		var gcTrace = WasmLinearGc.placeTraceTable(module, program, layout, nextData, liveTraceObjects, liveTraceEnums);
@@ -321,7 +290,9 @@ class WasmLinearModuleBuilder {
 		rootBase = WasmModuleSupport.align(Std.int(Math.max(1024, nextData)), 8);
 		var rootReserve = WasmLayout.ROOT_RESERVE;
 		rootLimit = rootBase + rootReserve;
-		heapStart = rootLimit;
+		// The literals' data comes after everything a function's body holds the address of, so an edit to a literal moves
+		// none of it and the other functions are still reused from the unit cache.
+		heapStart = placeStringPool(pool, rootLimit);
 		if (contract != null && heapStart > contract.guestLimit)
 			throw new InternalError('Wasm guest layout exceeds memory contract guest limit ${contract.guestLimit}');
 		module.memoryMin = contract == null
@@ -398,6 +369,42 @@ class WasmLinearModuleBuilder {
 		context.pendingExceptionFlag = pendingExceptionFlag;
 		context.pendingExceptionValue = pendingExceptionValue;
 		linear = context;
+	}
+
+	/**
+	 * Places the data of the pooled literals from `start`, and the arena they are materialized into, and answers where the
+	 * heap may begin.
+	 */
+	function placeStringPool(pool:WasmStringPool, start:Int):Int {
+		var nextData = start;
+		stringPool = null;
+		stringPoolBytesAddr = 0;
+		stringPoolOffsetsAddr = 0;
+		stringPoolCacheAddr = 0;
+		stringPoolCacheBytes = 0;
+		stringPoolArenaCursor = -1;
+		if (pool.count > 0) {
+			var packed = pool.pack();
+			stringPool = pool;
+			stringPoolNarrow = packed.narrow;
+			if (packed.bytes.length > 0) {
+				stringPoolBytesAddr = nextData;
+				module.data.push({offset: stringPoolBytesAddr, bytes: packed.bytes, censusCategory: "strings"});
+				nextData = WasmModuleSupport.align(stringPoolBytesAddr + packed.bytes.length, 4);
+			}
+			stringPoolOffsetsAddr = nextData;
+			module.data.push({offset: stringPoolOffsetsAddr, bytes: packed.offsets, censusCategory: "strings"});
+			nextData = WasmModuleSupport.align(stringPoolOffsetsAddr + packed.offsets.length, 4);
+			stringPoolCacheAddr = nextData;
+			stringPoolCacheBytes = packed.count * 4;
+			nextData = WasmModuleSupport.align(stringPoolCacheAddr + stringPoolCacheBytes, 8);
+			var poolArenaAddr = nextData;
+			nextData = WasmModuleSupport.align(poolArenaAddr
+				+ pool.linearMaterializedBytes(WasmLayout.STRING_DATA_OFFSET, 8), 8);
+			stringPoolArenaCursor = module.globals.length;
+			module.globals.push({type: I32, mutable: true, init: [I32Const(poolArenaAddr)]});
+		}
+		return nextData;
 	}
 
 	function requiredLinear():WasmLinearContext {
