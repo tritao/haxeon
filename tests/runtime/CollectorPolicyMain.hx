@@ -99,7 +99,7 @@ function youngCollections():Int {
 	switch Files.readText(Path.of(path)) {
 		case Ok(text):
 			for (line in text.split("\n"))
-				if (line.startsWith("GC-YOUNG,") && line.indexOf(",full=0,") >= 0)
+				if (line.startsWith("GC-YOUNG,") && line.contains(",full=0,"))
 					count++;
 		case Err(_):
 	}

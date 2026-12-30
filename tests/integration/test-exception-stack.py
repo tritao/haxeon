@@ -89,7 +89,7 @@ class Main {
     } catch (_:Exception) {
       var frames = StackTrace.format(StackTrace.exceptionStack()).trim().split("\\n");
       for (frame in frames)
-        if (frame.indexOf("Main.hx") >= 0)
+        if (frame.contains("Main.hx"))
           return frame;
       return frames.join(" | ");
     }
@@ -100,7 +100,7 @@ class Main {
     try { fail(); return 2; }
     catch (_:Exception) {
       var stack = StackTrace.format(StackTrace.exceptionStack());
-      if (stack.indexOf("Main.fail") < 0 || stack.indexOf("Main.hx line ") < 0) {
+      if (!stack.contains("Main.fail") || !stack.contains("Main.hx line ")) {
         println("FAIL_THROW => " + stack);
         return 1;
       }
