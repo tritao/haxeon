@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust, Zig, Nim and Blood, ahead of time and on their JITs.
+"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust, Zig, Nim, Blood and Porffor, ahead of time and on their JITs.
 
 Targets come in three groups, compared like with like (GROUPS): release native executables, programs a JIT or VM runs, and
 Wasm modules under Node: Haxeon's two backends, Dart, Rust and Zig.
 
-Sources live in <problem>/<variant>.{hx,cs,dart,go,rs,zig,nim,blood}; expected outputs in
+Sources live in <problem>/<variant>.{hx,cs,dart,go,rs,zig,nim,blood,js}; expected outputs in
 <problem>/<input>_out. Problems and variants are adapted from
 hanabi1224/Programming-Language-Benchmarks (see NOTICE.md).
 
@@ -42,6 +42,7 @@ GO = TOOLS / "go" / "bin" / "go"
 BLOOD = TOOLS / "blood" / "bin" / "blood"
 ZIG = TOOLS / "zig" / "zig"
 NIM = TOOLS / "nim" / "bin" / "nim"
+PORFFOR = TOOLS / "porffor" / "bin" / "porf"
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -81,26 +82,26 @@ def tool_env():
 STARTUP = "hello"
 # variant file per language, unit-test inputs (with expected-output file) and bench inputs.
 PROBLEMS = {
-    STARTUP: dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
+    STARTUP: dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
                   tests=[("", "expected_out")], bench=["", ""]),
-    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
+    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
                         tests=[("10", "10_out")], bench=["18", "20"]),
     # The C# source calls AVX intrinsics unconditionally. The .NET JIT compiles for the host, but NativeAOT's default x64
     # baseline has no AVX, so this one program asks for it.
-    "nbody": dict(haxe="1.hx", csharp="2.cs", dart="3.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", csharp_aot_isa="avx",
+    "nbody": dict(haxe="1.hx", csharp="2.cs", dart="3.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", csharp_aot_isa="avx",
                   tests=[("1000", "1000_out")], bench=["5000000", "20000000"]),
-    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
+    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
                           tests=[("100", "100_out")], bench=["2000", "4000"]),
-    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
+    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
                   tests=[("1000", "1000_out")], bench=["2500000", "10000000"]),
-    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
+    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
                         tests=[("10", "10_out")], bench=["16", "18"]),
-    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
+    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
                 tests=[("10 1000", "10_1000_out")], bench=["100 1000000", "1000 3000000"]),
 }
 # Report groups: targets are compared within their group.
 GROUPS = [
-    ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "zig", "nim", "blood"]),
+    ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "zig", "nim", "blood", "porffor"]),
     ("JIT / VM vs. JIT / VM", ["haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"]),
     ("WebAssembly (Node / V8)", ["haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "rust-wasm32", "zig-wasm32"]),
 ]
@@ -111,6 +112,7 @@ TITLES = {
     "haxeon-aot": "Haxeon AOT", "haxe-hlc": "Haxe HL/C", "csharp-aot": "C# NativeAOT", "dart-aot": "Dart AOT",
     "haxeon-jit": "Haxeon JIT", "haxeon": "Haxeon JIT (dev)", "haxe-hl": "Haxe/HL JIT", "csharp": "C# JIT",
     "dart-jit": "Dart JIT", "go": "Go", "rust": "Rust", "zig": "Zig", "nim": "Nim", "blood": "Blood",
+    "porffor": "Porffor",
     "haxeon-wasm-gc": "Haxeon Wasm GC", "haxeon-wasm32": "Haxeon Wasm32",
     "dart-wasm": "Dart Wasm GC", "rust-wasm32": "Rust Wasm32", "zig-wasm32": "Zig Wasm32",
 }
@@ -449,6 +451,19 @@ def build_blood(src, work):
     return [exe], None
 
 
+def build_porffor(src, work):
+    porf = find(PORFFOR, "porf")
+    if not porf:
+        raise Skip("porffor not installed (.tools/porffor)")
+    if not (shutil.which("clang") or shutil.which("cc")):
+        raise Skip("Porffor compiles through C and needs clang or cc")
+    shutil.copy(src, work / "app.js")
+    exe = bin_app(work)
+    # Isolated HOME keeps Porffor's C-unit cache (~/.cache/porffor/build) inside the work directory.
+    sh([porf, "native", "-O3", "-s", "app.js", "-o", exe], work, dict(os.environ, HOME=str(work / "home")))
+    return [exe], None
+
+
 def build(lang, problem, spec, work, root=ROOT):
     """Build one target in `work`; returns its command and environment."""
     if lang not in LANGS:
@@ -477,6 +492,8 @@ def build(lang, problem, spec, work, root=ROOT):
         return build_nim(src, work)
     if lang == "blood":
         return build_blood(src, work)
+    if lang == "porffor":
+        return build_porffor(src, work)
     return build_dart(lang, src, work)
 
 

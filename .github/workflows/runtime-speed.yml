@@ -77,12 +77,17 @@ jobs:
         with:
           path: .tools/blood
           key: blood-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.blood }}
+      - uses: actions/cache@v5
+        with:
+          path: .tools/porffor
+          key: porffor-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.porffor }}
       - name: Install comparison toolchains
-        # .NET NativeAOT (csharp-aot) links with clang and zlib. Blood runs LLVM 18's llc and clang. Go and Rust
-        # come with the runner image; printing their versions fails the step if they ever stop doing so.
+        # .NET NativeAOT (csharp-aot) links with clang and zlib. Blood runs LLVM 18's llc and clang. Porffor compiles
+        # through C with clang (or cc). Go and Rust come with the runner image; printing their versions fails the step
+        # if they ever stop doing so.
         run: |
           sudo apt-get install -y clang zlib1g-dev llvm-18 clang-18
-          benchmarks/compile-speed/install-toolchains.sh dotnet dart blood zig nim
+          benchmarks/compile-speed/install-toolchains.sh dotnet dart blood zig nim porffor
           # rust-wasm32's standard library; dart-wasm needs only the Dart SDK, and zig-wasm32 only Zig. Nim links with gcc.
           rustup target add wasm32-wasip1
           {
@@ -94,6 +99,7 @@ jobs:
             rustc --version
             .tools/zig/zig version | sed 's/^/Zig /'
             .tools/nim/bin/nim --version | sed -n '1s/.*Version \([^ ]*\).*/Nim \1/p'
+            .tools/porffor/bin/porf --version | sed 's/^/Porffor /'
             node --version | sed 's/^v/Node /'
             echo "Blood $(cat .tools/blood/COMMIT)"
             llc-18 --version | sed -n 's/^ *\(LLVM version\)/\1/p'
