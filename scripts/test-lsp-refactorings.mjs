@@ -1839,6 +1839,72 @@ test("inline-function: precedence, statement call, unsafe refusals", async (opts
 	await rewriteCase(opts, lines(early, ["\tprintln(pos(3));"]), "pos(3", "Inline function", null);
 });
 
+// =============================================================================
+// CALL-SITE GENERATION
+// =============================================================================
+
+// Applies `title` in the file holding `needle`, then requires every edited file and Main to compile cleanly.
+async function generateCase(opts, files, needle, title, check) {
+	const sources = Object.fromEntries(Object.entries(files).map(([rel, lines]) => [rel, [...lines, ""].join("\n")]));
+	await withProjectLsp(opts, sources, async (lsp, dir) => {
+		const main = path.join(dir, "src/Main.hx");
+		for (const rel in sources) await lsp.open(path.join(dir, rel), sources[rel]);
+		const actions = await lsp.codeActions(main, findRange(sources["src/Main.hx"], needle));
+		if (check === null) {
+			assertTrue(!actions.some((a) => a.title.startsWith(title)), `must not offer "${title}" at ${needle}`);
+			return;
+		}
+		const updated = await lsp.applyActionAndCheck(main, findAction(actions, (a) => a.title === title, title));
+		const errors = await lsp.errorDiagnostics(main);
+		assertEqual(errors.length, 0, `Main errors: ${errors.map((e) => e.message).join("; ")}`);
+		const texts = new Map([...updated].map(([file, text]) => [path.relative(dir, file), text]));
+		check(texts);
+	});
+}
+
+const mainBody = (...body) => ["function main():Void {", ...body, "}"];
+
+test("create-function: statement, typed var, return, condition and class methods", async (opts) => {
+	const at = "src/Main.hx";
+	await generateCase(opts, { [at]: mainBody("\tfinal name = \"x\";", "\tfoo(1, name, 2.5, [1], name);") }, "foo(", "Create function 'foo'",
+		(t) => assertIncludes(t.get(at), "}\n\nfunction foo(arg0:Int, name:String, arg2:Float, arg3:Array<Int>, arg4:String):Void {\n\tthrow Exception(\"Not implemented\");\n}", "statement"));
+	await generateCase(opts, { [at]: mainBody("\tfinal n:Int = measure(1 + 2, true);", "\tprintln(n);") }, "measure(", "Create function 'measure'",
+		(t) => assertIncludes(t.get(at), "function measure(arg0:Int, arg1:Bool):Int {", "typed var"));
+	await generateCase(opts, { [at]: ["function label(id:Int):String {", "\treturn describe(id);", "}", ...mainBody("\tprintln(label(1));")] }, "describe(", "Create function 'describe'",
+		(t) => assertIncludes(t.get(at), "}\n\nfunction describe(id:Int):String {", "return"));
+	await generateCase(opts, { [at]: mainBody("\tif (ready())", "\t\tprintln(1);") }, "ready(", "Create function 'ready'",
+		(t) => assertIncludes(t.get(at), "function ready():Bool {", "condition"));
+	const cls = (modifier) => ["class Job {", "\tpublic function new() {}", "", `\tpublic ${modifier}function run():Void {`, "\t\tstep(3);", "\t}", "}", ...mainBody()];
+	await generateCase(opts, { [at]: cls("") }, "step(", "Create function 'step'",
+		(t) => assertIncludes(t.get(at), "\tfunction step(arg0:Int):Void {\n\t\tthrow Exception(\"Not implemented\");\n\t}\n}", "instance"));
+	await generateCase(opts, { [at]: cls("static ") }, "step(", "Create function 'step'",
+		(t) => assertIncludes(t.get(at), "\tstatic function step(arg0:Int):Void {", "static"));
+});
+
+test("create-method: instance and static receivers, other file, stdlib refused", async (opts) => {
+	const box = ["class Box {", "\tpublic function new() {}", "}"];
+	const at = "src/Box.hx";
+	const use = (line) => ["import Box;", "", ...mainBody("\tfinal b = new Box();", line)];
+	await generateCase(opts, { "src/Main.hx": use("\tfinal n:Int = b.compute(2.5);\n\tprintln(n);"), [at]: box }, "compute", "Create method 'compute'",
+		(t) => assertIncludes(t.get(at), "\tpublic function compute(arg0:Float):Int {\n\t\tthrow Exception(\"Not implemented\");\n\t}\n}", "instance"));
+	await generateCase(opts, { "src/Main.hx": use("\tBox.reset(b);"), [at]: box }, "reset", "Create method 'reset'",
+		(t) => assertIncludes(t.get(at), "\tpublic static function reset(b:Box):Void {", "static"));
+	await generateCase(opts, { "src/Main.hx": mainBody("\tfinal s = \"x\";", "\ts.shout();") }, "shout", "Create method", null);
+});
+
+test("create-field: write, read, static and struct", async (opts) => {
+	const at = "src/Main.hx";
+	const box = ["class Box {", "\tpublic function new() {}", "}"];
+	await generateCase(opts, { [at]: [...box, ...mainBody("\tfinal b = new Box();", "\tb.score = 10;")] }, "score", "Create field 'score'",
+		(t) => assertIncludes(t.get(at), "\tpublic var score:Int = 0;\n}", "write"));
+	await generateCase(opts, { [at]: [...box, ...mainBody("\tfinal b = new Box();", "\tfinal x:String = b.title;", "\tprintln(x);")] }, "title", "Create field 'title'",
+		(t) => assertIncludes(t.get(at), "\tpublic var title:String = \"\";", "read"));
+	await generateCase(opts, { [at]: [...box, ...mainBody("\tBox.total = 3;")] }, "total", "Create field 'total'",
+		(t) => assertIncludes(t.get(at), "\tpublic static var total:Int = 0;", "static"));
+	await generateCase(opts, { [at]: ["struct Cell {", "\tpublic var row:Int;", "}", ...mainBody("\tfinal c = new Cell(1);", "\tprintln(c.column + 1);")] }, "column", "Create field 'column'",
+		(t) => assertIncludes(t.get(at), "\tpublic var column:Int = 0;", "struct default"));
+});
+
 // --- Runner ---
 
 async function main() {

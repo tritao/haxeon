@@ -26,7 +26,8 @@ import compiler.types.Monomorphs;
  * Code-action and quick-fix coordinator for `LanguageService`.
  * Dispatches switch coverage (`CodeActionSwitch`), auto-imports and import organization
  * (`CodeActionImports`), extract refactorings (`CodeActionExtract`), variable and function
- * inlining (`CodeActionInline`) and everyday rewrites (`CodeActionRewrite`), and implements lightweight diagnostic quick fixes directly.
+ * inlining (`CodeActionInline`), everyday rewrites (`CodeActionRewrite`) and declarations generated from a use
+ * (`CodeActionGenerate`), and implements lightweight diagnostic quick fixes directly.
  */
 @:allow(compiler.service)
 class LanguageServiceCodeActions {
@@ -77,6 +78,7 @@ class LanguageServiceCodeActions {
 				addUnusedPrivateFix(state, diagnostic, result);
 			else if (diagnostic.code == DiagnosticCode.DECLARATION_OR_MODIFIER)
 				addMissingInterfaceMethodFixes(service, state, diagnostic, result);
+			CodeActionGenerate.addGenerateFixes(service, state, diagnostic, result);
 			if (diagnostic.importCandidates.length > 0) {
 				CodeActionImports.addDiagnosticImportFixes(service, state, diagnostic, result);
 			} else {
@@ -390,8 +392,8 @@ class LanguageServiceCodeActions {
 		if (closeBrace < 0)
 			return;
 
-		var insertion = formatStubMethodsInsertion(file, declSpan.start, closeBrace, existingFields, existingMethods,
-			missing);
+		var insertion = memberInsertion(file, declSpan.start, closeBrace, existingFields, existingMethods,
+			[for (entry in missing) formatStubMethod(entry.method, entry.subst)]);
 		var title = missing.length == 1
 			? 'Implement missing interface method \'${missing[0].method.name}\''
 			: 'Implement missing interface methods';
@@ -582,16 +584,17 @@ class LanguageServiceCodeActions {
 		return -1;
 	}
 
-	static function formatStubMethodsInsertion(file:SourceFile, declStart:Int, closeBrace:Int,
+	/** Where `stubs` go before a declaration's closing brace, indented as its members; a stub's lines nest by tabs. */
+	static function memberInsertion(file:SourceFile, declStart:Int, closeBrace:Int,
 			existingFields:Array<compiler.syntax.Ast.AstField>,
 			existingMethods:Array<AstFunction>,
-			methods:Array<{method:AstFunction, subst:Map<String, String>}>):{
+			members:Array<String>):{
 				offset:Int,
 				text:String
 			} {
 		var isMultiline = file.slice(declStart, closeBrace).contains("\n");
-		var stubs = [for (entry in methods) formatStubMethod(entry.method, entry.subst)];
 		if (!isMultiline) {
+			var stubs = [for (member in members) member.replace("\n\t", " ").replace("\n", " ")];
 			var joined = stubs.join(" ");
 			var prevByte = closeBrace > 0 ? file.bytes.get(closeBrace - 1) : 0;
 			if (prevByte == "{".code)
@@ -638,6 +641,10 @@ class LanguageServiceCodeActions {
 		if (memberIndent == null)
 			memberIndent = closeIndent + stepIndent;
 
+		var stubs = [
+			for (member in members)
+				member.replace("\n\t", newline + memberIndent + stepIndent).replace("\n}", newline + memberIndent + "}")
+		];
 		var buf = new std.text.StringBuilder();
 		if (!closeOnOwnLine)
 			buf.append(newline);
