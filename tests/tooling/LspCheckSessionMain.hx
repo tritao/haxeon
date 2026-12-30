@@ -3,6 +3,7 @@ import LspTestSupport.utf16Length;
 import LspTestSupport.utf16Of;
 import build.execution.CompilerClient;
 import compiler.core.DynamicJson;
+import compiler.core.Parallel;
 import compiler.core.Paths;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.EditorAnswer;
@@ -11,6 +12,7 @@ import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import compiler.driver.CompilerServerResponses;
 import compiler.service.LanguageService;
+import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import platform.HostFiles;
 import runtime.SystemRandom;
@@ -934,15 +936,26 @@ class LspCheckSessionMain {
 		expectUnclosedStringFix("the language server", protocol, uri, 3, unsaved, true);
 		expectStatus("a check while the editor holds an unclosed string", request(statePath, Compile(check)), 0);
 		// The session answered every request: the editor's own compiler never loaded, let alone analysed, a module.
+		expect(!protocol.workspaceSymbolsIndexNeedsWork(),
+			"a delegated language server does not need local workspace symbol indexing");
+		expect(!protocol.indexWorkspaceSymbolsChunk(4),
+			"background workspace symbol indexing does not construct the local compiler when delegated");
 		expectLocalModules("a language server whose check session answers", protocol, false);
+		expectDispatchedDelegationKeepsLocalUnmade(app, mainFile);
 		outsideTheProgram(protocol, mainFile);
 
 		// With `--no-server` the same edit is reported by the editor's own compiler.
 		var local = openProject(app, false);
+		expect(!local.indexWorkspaceSymbolsChunk(4),
+			"--no-server does not construct the local compiler on background workspace indexing before a request");
 		expectLocalModules("--no-server before a request", local, false);
 		open(local, uri, MAIN.join("\n"));
 		local.analyzePendingDiagnostics();
 		expectLocalModules("--no-server", local, true);
+		expect(local.workspaceSymbolsIndexNeedsWork(),
+			"--no-server schedules workspace symbol indexing once the local compiler has answered");
+		while (local.indexWorkspaceSymbolsChunk(4)) {}
+		expect(!local.workspaceSymbolsIndexNeedsWork(), "--no-server finishes workspace symbol indexing");
 		expectEditorFeatures("--no-server with the saved text", local, uri, MAIN, util, false);
 		expectWorkspaceFeatures("--no-server with the saved text", local, uri, 1, util, false);
 		expectPublishedError("the editor's own analysis", change(local, uri, 2, unsaved.join("\n")), uri, unsaved,
@@ -1664,6 +1677,65 @@ class LspCheckSessionMain {
 		check session serves.
 	 **/
 	static final servicesMade:Map<LspProtocol, Array<Int>> = new Map();
+
+	/**
+	 * Drives `LspDispatcher` through `initialize`, `didOpen`, debounced delegated diagnostics and an idle pause, verifying that
+	 * background workspace indexing never constructs the local `LanguageService` and that parked worker threads are released.
+	 */
+	static function expectDispatchedDelegationKeepsLocalUnmade(app:String, mainFile:String):Void {
+		var made = [0],
+			protocol = new LspProtocol("stdlib", () -> {
+				made[0]++;
+				return new LanguageService("stdlib", null, true);
+			}, true),
+				responses:Array<String> = [],
+				mutex = new std.thread.Mutex();
+		servicesMade.set(protocol, made);
+		var dispatcher = new LspDispatcher(protocol, message -> {
+			mutex.acquire();
+			responses.push(message);
+			mutex.release();
+		}, 64, 20);
+		try {
+			dispatcher.dispatch(DynamicJson.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "initialize",
+				params: {rootUri: FileUri.fromPath(app)}
+			}));
+			dispatcher.dispatch(DynamicJson.stringify({
+				jsonrpc: "2.0",
+				method: "textDocument/didOpen",
+				params: {textDocument: {
+					uri: FileUri.fromPath(mainFile),
+					languageId: "haxe",
+					version: 1,
+					text: MAIN.join("\n")
+				}}
+			}));
+			var deadline = Clock.unixTime() + 10;
+			while (Clock.unixTime() < deadline) {
+				mutex.acquire();
+				var published =
+					responses.any(raw -> DynamicJson.parse(raw).method == "textDocument/publishDiagnostics");
+				mutex.release();
+				if (published)
+					break;
+				Clock.sleep(0.01);
+			}
+			// Let the dispatcher settle past its idle timeout (`LspDispatcher.IDLE_SECONDS`).
+			Clock.sleep(0.12);
+			expect(!Parallel.hasWorkers(), "an idle dispatched language server releases parked worker threads");
+		} catch (error:Exception) {
+			dispatcher.finish();
+			throw error;
+		}
+		dispatcher.finish();
+		expect(served(protocol), "the dispatched open document is analysed in the check session");
+		expect(!protocol.workspaceSymbolsIndexNeedsWork(),
+			"a dispatched delegated server does not schedule local workspace indexing");
+		expectLocalModules("a dispatched language server whose check session answers", protocol, false);
+	}
 
 	static function openProject(app:String, checkSessions:Bool):LspProtocol {
 		var made = [0],
