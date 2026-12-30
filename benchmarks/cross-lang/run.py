@@ -86,9 +86,9 @@ PROBLEMS = {
                   tests=[("", "expected_out")], bench=["", ""]),
     "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
                         tests=[("10", "10_out")], bench=["18", "20"]),
-    # The C# source calls AVX intrinsics unconditionally. The .NET JIT compiles for the host, but NativeAOT's default x64
-    # baseline has no AVX, so this one program asks for it.
-    "nbody": dict(haxe="1.hx", csharp="2.cs", dart="3.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", csharp_aot_isa="avx",
+    # 2.cs calls x86 AVX intrinsics unconditionally; NativeAOT's default x64 baseline lacks AVX so x64 asks for it,
+    # while non-x64 hosts (e.g. ARM64) use the portable scalar 8.cs variant.
+    "nbody": dict(haxe="1.hx", csharp="2.cs", csharp_portable="8.cs", dart="3.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", csharp_aot_isa="avx",
                   tests=[("1000", "1000_out")], bench=["5000000", "20000000"]),
     "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
                           tests=[("100", "100_out")], bench=["2000", "4000"]),
@@ -126,11 +126,18 @@ def canonical(langs):
     return list(dict.fromkeys(ALIASES.get(lang, lang) for lang in langs))
 
 
+def is_x86_64():
+    return platform.machine().lower() in ("x86_64", "amd64")
+
+
 def source_name(lang, spec):
     if lang.startswith("haxeon"):
         # Haxeon's own API; `spec["haxe"]` beside it is what stock Haxe compiles.
         return spec["haxe"].removesuffix(".hx") + ".haxeon.hx"
-    return spec["haxe" if lang.startswith("haxe") else lang.partition("-")[0]]
+    key = "haxe" if lang.startswith("haxe") else lang.partition("-")[0]
+    if key == "csharp" and "csharp_portable" in spec and not is_x86_64():
+        return spec["csharp_portable"]
+    return spec[key]
 
 
 class Skip(Exception):
@@ -345,7 +352,7 @@ def build_csharp(lang, src, work, spec):
     mode = "<TieredPGO>true</TieredPGO>"
     if aot:
         mode = "<PublishAot>true</PublishAot>"
-        if "csharp_aot_isa" in spec and platform.machine().lower() in ("x86_64", "amd64"):
+        if "csharp_aot_isa" in spec and is_x86_64():
             mode += f"<IlcInstructionSet>{spec['csharp_aot_isa']}</IlcInstructionSet>"
     (work / "app.csproj").write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
