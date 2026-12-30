@@ -2,13 +2,16 @@ name: compiler-and-runtime
 
 on:
   push:
+    branches: [main]
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
+      - 'site/**'
   pull_request:
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
+      - 'site/**'
   # A complete run on main every night, and on demand: pushes cancel the run they supersede, which on a busy main can mean
   # no run finishes on every platform for a whole day.
   schedule:
@@ -42,6 +45,8 @@ jobs:
             runs_on: ubuntu-24.04
             timeout: 45
             test_jobs: 4
+            submodules: recursive
+            ui_deps: true
           - name: linux-driver
             platform: linux-driver
             os: linux
@@ -74,13 +79,23 @@ jobs:
             runs_on: ubuntu-24.04
             timeout: 75
             test_jobs: 4
-          - name: linux-arm64
-            platform: linux-arm64
+            submodules: recursive
+            ui_deps: true
+          - name: linux-arm64-driver
+            platform: linux-arm64-driver
+            os: linux
+            runs_on: ubuntu-24.04-arm
+            timeout: 90
+            test_jobs: 4
+          - name: linux-arm64-integration
+            platform: linux-arm64-integration
             haxe: true
             os: linux
             runs_on: ubuntu-24.04-arm
-            timeout: 150
+            timeout: 120
             test_jobs: 4
+            submodules: recursive
+            ui_deps: true
           - name: windows
             platform: windows
             os: windows
@@ -92,6 +107,7 @@ jobs:
             runs_on: windows-2022
             # With room for the project templates step, which builds the app's native packages twice.
             timeout: 90
+            submodules: recursive
           - name: windows-debug-crt
             platform: windows-debug-crt
             os: windows
@@ -113,6 +129,7 @@ jobs:
             runs_on: macos-15
             timeout: 120
             test_jobs: 3
+            submodules: recursive
     runs-on: ${{ matrix.runs_on }}
     timeout-minutes: ${{ matrix.timeout }}
     env:
@@ -121,12 +138,14 @@ jobs:
       SKIP_COMPILER_GUARDS: 1
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
+      # Only jobs that build NativeKit packages, templates, or guides need recursive submodules;
+      # Bootstrap.cmake initializes vendor/hashlink and vendor/libffi for the core VM/compiler jobs.
       - uses: actions/checkout@v5
         with:
-          submodules: recursive
+          submodules: ${{ matrix.submodules || false }}
 
       - name: Verify ARM64 runner
-        if: matrix.platform == 'linux-arm64'
+        if: matrix.platform == 'linux-arm64-driver' || matrix.platform == 'linux-arm64-integration'
         run: test "$(uname -m)" = aarch64
 
       - name: Verify Apple Silicon runner
@@ -134,9 +153,11 @@ jobs:
         run: test "$(uname -m)" = arm64
 
       # Stock Haxe only where a suite compares with it: the differential and integration suites.
+      # Desktop UI apt packages only on Linux jobs that build UI apps or capture windows.
       - uses: ./.github/actions/setup-host
         with:
           haxe: ${{ matrix.haxe || false }}
+          ui-deps: ${{ matrix.ui_deps || false }}
 
       - name: Restore compilation unit cache
         uses: actions/cache@v5
@@ -317,7 +338,7 @@ jobs:
           done
 
       - name: Test driver (compiler, runtime, programs, tooling)
-        if: matrix.platform == 'linux-driver' || matrix.platform == 'macos-arm64-driver'
+        if: matrix.platform == 'linux-driver' || matrix.platform == 'linux-arm64-driver' || matrix.platform == 'macos-arm64-driver'
         run: scripts/test.sh ci --shard driver
 
       - name: Wasm parity and runtime suites
@@ -336,20 +357,12 @@ jobs:
         if: matrix.platform == 'linux-integration'
         run: scripts/test.sh ci --exclude-shard checks,driver,wasm,aot,self-hosting,packages,nativekit-packages
 
-      - name: Compiler, differential, and runtime gates (full on schedule/dispatch)
-        if: matrix.platform == 'linux-arm64' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        run: scripts/test.sh ci
-
-      - name: macOS non-driver gates (full on schedule/dispatch)
-        if: matrix.platform == 'macos-arm64-integration' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      - name: Non-driver gates (full on schedule/dispatch)
+        if: (matrix.platform == 'linux-arm64-integration' || matrix.platform == 'macos-arm64-integration') && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: scripts/test.sh ci --exclude-shard driver
 
       - name: Platform runtime, AOT, and native gates
-        if: matrix.platform == 'linux-arm64' && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-        run: scripts/test.sh ci --exclude-shard one-platform
-
-      - name: macOS runtime, AOT, and native gates
-        if: matrix.platform == 'macos-arm64-integration' && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        if: (matrix.platform == 'linux-arm64-integration' || matrix.platform == 'macos-arm64-integration') && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
         run: scripts/test.sh ci --exclude-shard one-platform,driver
 
       # The haxeon-cli suite, which scripts/test.sh runs on the other platforms.
@@ -374,7 +387,7 @@ jobs:
         run: node tests/integration/test-lsp-e2e.mjs
 
       - name: Hot reload and GDB metadata gate
-        if: matrix.platform == 'linux-integration' || matrix.platform == 'linux-arm64'
+        if: matrix.platform == 'linux-integration' || matrix.platform == 'linux-arm64-integration'
         run: ./tests/integration/test-gdb-hot-reload.sh
 
   # The language server under pipelined requests, cancellations, refactorings and random broken edits, over real stdio. A job
@@ -384,9 +397,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      # Bootstrap.cmake initializes vendor/hashlink and vendor/libffi; the LSP never builds NativeKit native libraries.
       - uses: actions/checkout@v5
-        with:
-          submodules: recursive
 
       - uses: ./.github/actions/setup-host
 

@@ -3,11 +3,45 @@ name: Website
 on:
   push:
     branches: [main]
+    paths:
+      - '**'
+      - '!docs/adr/**'
+      - '!docs/design/**'
+      - '!docs/reports/**'
+      - '!tests/**'
+      - 'tests/ffi/**'
+      - '!benchmarks/**'
+      - 'benchmarks/**/README.md'
+      - '!extensions/**'
+      - 'extensions/vscode/syntaxes/**'
+      - 'extensions/vscode/README.md'
+      - '!.github/workflows/**'
+      - '.github/workflows/site.yml'
+      - '.github/workflows/release.yml'
   pull_request:
+    paths:
+      - '**'
+      - '!docs/adr/**'
+      - '!docs/design/**'
+      - '!docs/reports/**'
+      - '!tests/**'
+      - 'tests/ffi/**'
+      - '!benchmarks/**'
+      - 'benchmarks/**/README.md'
+      - '!extensions/**'
+      - 'extensions/vscode/syntaxes/**'
+      - 'extensions/vscode/README.md'
+      - '!.github/workflows/**'
+      - '.github/workflows/site.yml'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: site-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -24,6 +58,8 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-host
+        with:
+          ui-deps: true
       - uses: actions/setup-node@v5
         with:
           node-version-file: site/.nvmrc
@@ -34,7 +70,6 @@ jobs:
         with:
           chrome-version: stable
           install-dependencies: true
-      - run: sudo apt-get install -y python3-fonttools
       - run: nice -n 10 npm ci
       # The GPU page quotes a shader module the SDK generates, so the SDK builds first.
       - run: nice -n 10 scripts/build-native.sh
