@@ -56,22 +56,30 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
                                                const nkcanvas_frame_info *frame_info,
                                                nk_bool load_existing,
                                                const nk_surface_frame_target *acquired_target,
-                                               nk_surface_frame_step *out_step = nullptr) {
+                                               nk_surface_frame_step *out_step = nullptr,
+                                               bool headless = false) {
     nkcanvas::RenderCostFrame render_cost_frame;
     nkcanvas::RenderCostProbe render_cost("frontend", {"acquire", "custom_plans", "reuse_check",
         "layout_plan", "resources", "atlas_upload", "seal", "execute", "enqueue"});
     if (!valid_frame_info(frame_info))
         return NKCANVAS_ERROR_INVALID_ARGUMENT;
-    const bool threaded = out_step || (!acquired_target && nk::core::render_executor_physical());
+    const bool threaded =
+        !headless && (out_step || (!acquired_target && nk::core::render_executor_physical()));
     nk_surface_frame frame = NK_INVALID_HANDLE;
     uint64_t frame_acquired_at_ns = 0;
     AcquiredFrameGuard frame_guard;
     nk_surface_frame_target frame_target{};
-    const nkcanvas_result acquire_result =
-        acquire_render_surface(surface, frame_info, acquired_target, threaded, frame, frame_target,
-                               frame_guard, frame_acquired_at_ns);
-    if (acquire_result != NKCANVAS_OK)
-        return acquire_result;
+    if (headless) {
+        frame_target.struct_size = sizeof(frame_target);
+        frame_target.width = frame_info->framebuffer_width;
+        frame_target.height = frame_info->framebuffer_height;
+    } else {
+        const nkcanvas_result acquire_result =
+            acquire_render_surface(surface, frame_info, acquired_target, threaded, frame,
+                                   frame_target, frame_guard, frame_acquired_at_ns);
+        if (acquire_result != NKCANVAS_OK)
+            return acquire_result;
+    }
     if (frame != NK_INVALID_HANDLE)
         render_cost_frame.set(frame);
     const uint64_t build_started_at_ns = nk_time_now_ns();
@@ -92,10 +100,15 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         return NKCANVAS_ERROR_INVALID_HANDLE;
     }
     if (!threaded) {
-        const nkcanvas_result renderer_result =
-            ensure_inline_renderer(*renderer_slot, surface, acquired_target, frame_target);
-        if (renderer_result != NKCANVAS_OK)
-            return renderer_result;
+        if (headless) {
+            if (!renderer_slot->headless || !renderer_slot->renderer)
+                return NKCANVAS_ERROR_RENDERING;
+        } else {
+            const nkcanvas_result renderer_result =
+                ensure_inline_renderer(*renderer_slot, surface, acquired_target, frame_target);
+            if (renderer_result != NKCANVAS_OK)
+                return renderer_result;
+        }
     }
     if (render_cost.enabled()) {
         render_cost.nodes = session_state->scene->size();
@@ -234,15 +247,31 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     const auto execute_inline = [&](const nkcanvas::RenderPlan &plan, const nkcanvas::FrameResources &resources,
                                      const std::vector<nkcanvas::TextEngine *> &text_engines) -> nkcanvas_result {
         const nkcanvas_result ready_result = ensure_inline_renderer_ready(*renderer_slot);
-        if (ready_result != NKCANVAS_OK)
+        if (ready_result != NKCANVAS_OK) {
+            std::fprintf(stderr, "UIKit inline renderer ready failed (%d): %s\n",
+                         static_cast<int>(ready_result),
+                         renderer_slot->renderer && renderer_slot->renderer->lastError()
+                             ? renderer_slot->renderer->lastError()
+                             : "no renderer");
             return ready_result;
+        }
         if (auto *text = session_state->frame.text_engine()) {
-            if (!renderer_slot->renderer->uploadAtlases(*text))
+            if (!renderer_slot->renderer->uploadAtlases(*text)) {
+                std::fprintf(stderr, "UIKit session atlas upload failed: %s\n",
+                             renderer_slot->renderer->lastError()
+                                 ? renderer_slot->renderer->lastError()
+                                 : "unknown");
                 return map_renderer_failure(renderer_slot->renderer.get());
+            }
         }
         for (auto *text : text_engines) {
-            if (!renderer_slot->renderer->uploadAtlases(*text))
+            if (!renderer_slot->renderer->uploadAtlases(*text)) {
+                std::fprintf(stderr, "UIKit custom atlas upload failed: %s\n",
+                             renderer_slot->renderer->lastError()
+                                 ? renderer_slot->renderer->lastError()
+                                 : "unknown");
                 return map_renderer_failure(renderer_slot->renderer.get());
+            }
         }
         render_cost.mark(5);
         render_cost.mark(6);
@@ -496,6 +525,14 @@ extern "C" nkcanvas_result nkui_layout_session_render_frame(nkcanvas_renderer re
                                                         const nkcanvas_frame_info *frame_info,
                                                         nk_bool load_existing) {
     return layout_session_render_frame(renderer, session, surface, frame_info, load_existing, nullptr);
+}
+
+extern "C" nkcanvas_result nkui_layout_session_render_headless(nkcanvas_renderer renderer,
+                                                           nkui_layout_session session,
+                                                           const nkcanvas_frame_info *frame_info,
+                                                           nk_bool load_existing) {
+    return layout_session_render_frame(renderer, session, NK_INVALID_HANDLE, frame_info, load_existing,
+                                       nullptr, nullptr, true);
 }
 
 extern "C" nkcanvas_result nkui_frame_step_layout(nkcanvas_renderer renderer, nkui_layout_session session,

@@ -25,6 +25,17 @@ class SurfaceFrameStep implements Disposable {
 	@:allow(haxeon.platform.window.SurfaceFrame)
 	function submitted():Void consumed = true;
 
+	/**
+	 * Executes this frame step synchronously on the current thread without a window surface, then marks it consumed.
+	 * Intended for headless offscreen hosts sharing a headless NativeKit GPU renderer.
+	 */
+	public function runHeadless():Void {
+		if (consumed)
+			throw BindingError.invalidState("SurfaceFrameStep", "Frame step was already consumed");
+		consumed = true;
+		NativeKitWindow.nk_surface_frame_step_run_headless_checked(handle);
+	}
+
 	public function dispose():Void {
 		if (consumed)
 			return;

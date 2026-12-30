@@ -8,13 +8,19 @@ import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.controls.Button;
 
+import haxeon.ui.Insets;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 import haxeon.ui.widgets.Icon;
 
 /** Accessible icon-only button with a required non-visual label. */
@@ -27,6 +33,20 @@ struct IconButton implements Component implements Equatable {
 
 	/** The class an icon button adds to `Button.Kind`. */
 	public static final IconButtonClass = StyleClass("icon-button");
+
+	/** The theme's rules for icon-only utility buttons, over its tokens. */
+	@:processWide("the theme's rules, only ever read")
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(Button.Kind, IconButtonClass), [
+			StyleValue.background(ThemeRules.Clear),
+			StyleValue.borderWidth(0.0),
+			StyleValue.padding(Insets(0.25, 0.25, 0.25, 0.25), Rem)
+		]),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, IconButtonClass, StyleState.Hovered),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceSunken, IconButtonClass, StyleState.Pressed),
+		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, IconButtonClass, StyleState.FocusVisible),
+		ThemeRules.clearBackground(Button.Kind, IconButtonClass, StyleState.Disabled)
+	];
 
 	static final IconClasses = [IconButtonClass];
 
@@ -70,6 +90,7 @@ struct IconButton implements Component implements Equatable {
 		context.rootId("icon-button"));
 
 	function buildButton(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
+		var _ = Rules;
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var identity = StyleIdentity(Button.Kind, styleId, IconClasses);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
@@ -87,7 +108,9 @@ struct IconButton implements Component implements Equatable {
 			};
 			node.onActivate(activate);
 		}
-		var foreground = context.theme.buttonLabelColor(enabled, node.style.background);
+		var preferred = node.states.contains(StyleState.Hovered) || node.states.contains(StyleState.Pressed)
+			? context.theme.tokens.textPrimary : context.theme.tokens.textSecondary;
+		var foreground = context.theme.buttonLabelColor(enabled, node.style.background, preferred);
 		node.add(Icon(icon, null, foreground).build(context));
 		return node;
 	}

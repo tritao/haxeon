@@ -617,6 +617,22 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 	 */
 	extern fn nkcanvas_renderer_prepare(renderer: nkcanvas_renderer, surface: nk_surface) -> nkcanvas_result;
 	/**
+	 * Initializes the renderer for windowless offscreen rendering backed by a headless NativeKit GPU
+	 * renderer (EGL, Metal, or D3D11). After NKCANVAS_OK, nkcanvas_renderer_get_gpu_renderer() returns
+	 * the headless GPU handle so 3D viewports can share the same device.
+	 */
+	extern fn nkcanvas_renderer_prepare_headless(renderer: nkcanvas_renderer) -> nkcanvas_result;
+	/**
+	 * Reads back the last frame rendered by a headless canvas renderer as tightly packed top-left
+	 * RGBA8 pixels (`framebuffer_width * framebuffer_height * 4` bytes) into caller-owned memory.
+	 */
+	extern fn nkcanvas_renderer_read_headless_rgba(
+		renderer: nkcanvas_renderer,
+		out_rgba: ptr<u8>,
+		out_rgba_bytes: u32,
+		out_written: ptr<u32> @out
+	) -> nkcanvas_result;
+	/**
 	 * Registers one native-owned custom effect implementation.
 	 *
 	 * The supplied fragment source must use the standard NativeKit effect
@@ -657,6 +673,15 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		renderer: nkcanvas_renderer,
 		list: nkcanvas_display_list,
 		surface: nk_surface,
+		frame_info: ptr<const<nkcanvas_frame_info>>
+	) -> nkcanvas_result;
+	/**
+	 * Renders a display list into the renderer's offscreen headless framebuffer. Requires a prior
+	 * nkcanvas_renderer_prepare_headless() call on `renderer`.
+	 */
+	extern fn nkcanvas_renderer_render_frame_headless(
+		renderer: nkcanvas_renderer,
+		list: nkcanvas_display_list,
 		frame_info: ptr<const<nkcanvas_frame_info>>
 	) -> nkcanvas_result;
 	/**

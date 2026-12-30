@@ -175,6 +175,17 @@ interface NativeKitUI @target("portable") @library("nativekit_ui")
 		load_existing: nk_bool
 	) -> nkcanvas_result;
 	/**
+	 * Executes the submitted layout into a headless offscreen canvas renderer (prepared via
+	 * nkcanvas_renderer_prepare_headless) with no window surface. Follow with
+	 * nkcanvas_renderer_read_headless_rgba() to read back top-left RGBA8 pixels.
+	 */
+	extern fn nkui_layout_session_render_headless(
+		renderer: nkcanvas_renderer,
+		session: nkui_layout_session,
+		frame_info: ptr<const<nkcanvas_frame_info>>,
+		load_existing: nk_bool
+	) -> nkcanvas_result;
+	/**
 	 * Makes the session's scene store hold at least `nodes` records, `words` words, `text_bytes` bytes of text and
 	 * `run_words` words of run tables, keeping what it holds. It may move: every address taken from
 	 * nkui_layout_session_scene before is invalid after.

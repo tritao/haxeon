@@ -340,6 +340,18 @@ class LayoutSession implements Disposable {
 		if (RenderCost.enabled) RenderCost.nativeCall += PlatformClock.now() - nativeStarted;
 	}
 
+	/** Executes the last submitted tree into a headless offscreen renderer with no window surface. */
+	public function renderHeadless(renderer:Renderer, frame:FrameInfo, loadExisting:Bool = false):Void {
+		ensureLive();
+		var started = RenderCost.time();
+		updateRenderablePaints();
+		if (RenderCost.enabled) RenderCost.renderable += PlatformClock.now() - started;
+		var nativeStarted = RenderCost.time();
+		UiResult.check(NativeKitUI.nkui_layout_session_render_headless(renderer.nativeHandle(), value,
+			frame.nativeValue(), loadExisting), "layoutSession.renderHeadless");
+		if (RenderCost.enabled) RenderCost.nativeCall += PlatformClock.now() - nativeStarted;
+	}
+
 	/** Composites the last submitted tree over the current surface contents. */
 	public function renderOverlay(renderer:Renderer, surface:Surface, frame:FrameInfo):Void {
 		ensureLive();

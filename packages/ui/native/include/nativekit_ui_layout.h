@@ -488,6 +488,15 @@ NKUI_API nkcanvas_result NK_CALL nkui_layout_session_render_frame(nkcanvas_rende
                                                               const nkcanvas_frame_info *frame_info,
                                                               nk_bool load_existing);
 
+/**
+ * Executes the submitted layout into a headless offscreen canvas renderer (prepared via
+ * nkcanvas_renderer_prepare_headless) with no window surface. Follow with
+ * nkcanvas_renderer_read_headless_rgba() to read back top-left RGBA8 pixels.
+ */
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_render_headless(
+    nkcanvas_renderer renderer, nkui_layout_session session, const nkcanvas_frame_info *frame_info,
+    nk_bool load_existing);
+
 /** Seals the submitted layout as a step for this acquired frame on the platform executor. */
 NKUI_API nkcanvas_result NK_CALL nkui_frame_step_layout(
     nkcanvas_renderer renderer, nkui_layout_session session, nk_surface_frame frame,

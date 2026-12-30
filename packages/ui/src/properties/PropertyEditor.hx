@@ -12,6 +12,7 @@ import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.IconButton;
 import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.Slider;
+import haxeon.ui.widgets.layout.Box;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
@@ -81,7 +82,12 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final SliderStyle:LayoutStyle = makeInputStyle(40.0);
 	@:processWide("a template, only ever read: whoever shows it copies it")
+	static final UnitInputStyle:LayoutStyle = makeInputStyle(64.0);
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final NumericRowStyle:LayoutStyle = makeNumericRowStyle();
+	@:processWide("a template, only ever read: whoever shows it copies it")
+	static final UnitFieldRowStyle:LayoutStyle = makeUnitFieldRowStyle();
+	static final UnitTextStyle = TextStyleOverride.paragraph(TextWrap.None);
 
 	static function makeInputStyle(min:Float):LayoutStyle {
 		var result = LayoutStyle();
@@ -95,6 +101,16 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			direction = LayoutDirection.LeftToRight,
 			childAlignY = LayoutAlignmentY.Center,
 			childGap = 6.0
+		};
+		return result;
+	}
+
+	static function makeUnitFieldRowStyle():LayoutStyle {
+		var result = LayoutStyle {
+			width = LayoutAxis.grow(88.0),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 4.0
 		};
 		return result;
 	}
@@ -195,6 +211,12 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	/** The row's visible label, which also names its control for assistive technology. */
 	public static function accessibleName(descriptor:PropertyDescriptor):String return descriptor.unit
 		== null ? descriptor.label : descriptor.label + " (" + descriptor.unit + ")";
+
+	/** Whether a numeric property displays its unit inline beside its input rather than in the left label. */
+	@:allow(haxeon.ui.properties)
+	static inline function hasInlineUnit(descriptor:PropertyDescriptor):Bool
+		return descriptor.unit != null && !descriptor.unit.isEmpty()
+			&& (descriptor.type == PropertyType.Int || descriptor.type == PropertyType.Float);
 
 	@:allow(haxeon.ui.properties)
 	function editorView(context:BuildContext, state:PropertyEditorState, descriptor:PropertyDescriptor,
@@ -339,10 +361,17 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			value:PropertyValue,
 			editorKey:String,
 			writable:Bool):View {
-		return TextField(state.draftOrValue(descriptor, value), next -> state.setDraft(descriptor, next),
-			FieldInputStyle, accessibleName(descriptor), placeholder: isMixed(value) ? "Mixed" : null,
+		var unit = descriptor.unit;
+		var inlineUnit = hasInlineUnit(descriptor) && unit != null;
+		var input = TextField(state.draftOrValue(descriptor, value), next -> state.setDraft(descriptor, next),
+			inlineUnit ? UnitInputStyle : FieldInputStyle, accessibleName(descriptor),
+			placeholder: isMixed(value) ? "Mixed" : null,
 			enabled: writable,
 			classes: [InputClass], onSubmit: next -> state.commitText(context, descriptor, next));
+		if (!inlineUnit || unit == null) return input;
+		var unitLabel = Text(unit, null, context.theme.tokens.textSecondary, UnitTextStyle,
+			TextRole.Caption);
+		return Row([Keyed("field", input), Keyed("unit", unitLabel)], UnitFieldRowStyle);
 	}
 
 	static function isMixed(value:PropertyValue):Bool {
@@ -416,6 +445,8 @@ private class PropertyEditorRowContent {
 	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final ControlCenter:LayoutStyle = makeControl(MinControlWidth, false);
 	@:processWide("a template, only ever read: whoever shows it copies it")
+	static final ControlUnitCenter:LayoutStyle = makeControl(136.0, false);
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final ControlStart:LayoutStyle = makeControl(MinControlWidth, true);
 	/** A checkbox needs no more than its own width, so it stays beside its label. */
 	@:processWide("a template, only ever read: whoever shows it copies it")
@@ -461,8 +492,6 @@ private class PropertyEditorRowContent {
 		return result;
 	}
 
-	static final ModifiedTextStyle = TextStyleOverride.paragraph(TextWrap.None);
-
 	public function new(final owner:PropertyEditor, final state:PropertyEditorState,
 			final descriptor:PropertyDescriptor,
 			final value:PropertyValue) {}
@@ -491,8 +520,10 @@ private class PropertyEditorRowContent {
 		};
 		var rowStyle = owner.stackedRows
 			? (custom ? ColumnStart : ColumnCenter) : (custom ? RowStart : RowCenter);
+		var displayLabel = PropertyEditor.hasInlineUnit(descriptor)
+			? descriptor.label : PropertyEditor.accessibleName(descriptor);
 		var label = Keyed("label",
-			haxeon.ui.widgets.text.HighlightedText(PropertyEditor.accessibleName(descriptor),
+			haxeon.ui.widgets.text.HighlightedText(displayLabel,
 			owner.searchQuery,
 			labelStyle));
 		var controls:Array<Keyed> = [Keyed("value", owner.editorView(context, state, descriptor, value))];
@@ -502,7 +533,7 @@ private class PropertyEditorRowContent {
 			descriptor.defaultValue);
 		if (descriptor.modified != null && modified) {
 			controls.push(Keyed("modified",
-				Text("Modified", null, null, ModifiedTextStyle, TextRole.Caption)));
+				Box(LayoutAxis.fixed(6.0), LayoutAxis.fixed(6.0), context.theme.tokens.accent, 3.0)));
 		}
 		if (descriptor.defaultValue != null && !descriptor.readOnly && modified) {
 			var reset = IconButton(IconName.Reset,
@@ -518,12 +549,17 @@ private class PropertyEditorRowContent {
 		}
 		else {
 			var controlStyle = custom ? ControlStart
-				: descriptor.type == PropertyType.Bool ? ControlCompact : ControlCenter;
+				: descriptor.type == PropertyType.Bool ? ControlCompact
+				: PropertyEditor.hasInlineUnit(descriptor) ? ControlUnitCenter : ControlCenter;
 			children.push(Keyed("control", Row(controls, controlStyle)));
 		}
 		var error = state.errorFor(descriptor.id);
-		if (error == null && descriptor.description == null
-			&& !descriptor.restartRequired && owner.searchQuery.trim().isEmpty()) {
+		var hasSearch = !owner.searchQuery.trim().isEmpty();
+		var desc = descriptor.description;
+		var showDescription = desc != null && !desc.isEmpty()
+			&& (hasSearch || desc != "Schema default");
+		if (error == null && !showDescription
+			&& !descriptor.restartRequired && !hasSearch) {
 			var result = buildRoot(context, id, children, rowStyle);
 			if (observed) context.reportBuild("property:" + descriptor.id, 0.0, PlatformClock.now() - started, result);
 			return result;
@@ -532,17 +568,16 @@ private class PropertyEditorRowContent {
 			rowStyle);
 		var errorStyle = DetailTextStyle;
 		var details:Array<Keyed> = [Keyed("field", row)];
-		if (descriptor.description != null
-			&& !descriptor.description.isEmpty()) {
+		if (showDescription && desc != null) {
 			details.push(Keyed("description",
-				haxeon.ui.widgets.text.HighlightedText(descriptor.description,
+				haxeon.ui.widgets.text.HighlightedText(desc,
 				owner.searchQuery,
 				errorStyle,
 				context.theme.tokens.textSecondary,
 				TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter),
 				haxeon.ui.theme.TextRole.Caption)));
 		}
-		if (!owner.searchQuery.trim().isEmpty()) {
+		if (hasSearch) {
 			details.push(Keyed("path",
 				haxeon.ui.widgets.text.HighlightedText(descriptor.id,
 				owner.searchQuery,

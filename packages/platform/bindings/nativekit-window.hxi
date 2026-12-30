@@ -1778,6 +1778,12 @@ interface NativeKitWindow @target("portable") @library("nativekit") @depends("Na
 	 */
 	extern fn nk_surface_frame_step_destroy(step: nk_surface_frame_step) -> nk_result;
 	/**
+	 * Executes a registered frame step synchronously on the current thread without a window surface,
+	 * then releases it. Intended for headless offscreen rendering where steps share a headless
+	 * NativeKit GPU renderer (nkgpu_renderer_create_headless) instead of a platform surface.
+	 */
+	extern fn nk_surface_frame_step_run_headless(step: nk_surface_frame_step) -> nk_result;
+	/**
 	 * Submits module-prepared steps in order. Call on the platform executor.
 	 * Success consumes the frame and every step. On failure, ownership stays with
 	 * the caller. Handle NK_EVENT_SURFACE_FRAME_COMPLETE for the render or present result.

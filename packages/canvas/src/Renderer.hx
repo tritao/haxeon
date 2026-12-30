@@ -6,6 +6,7 @@ import haxeon.platform.window.SurfaceFrameStep;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitCanvas;
 import nativekit.ffi.NativeKitTypes;
+import std.bytes.Bytes;
 
 /** Typed renderer facade for retained UI display lists. */
 class Renderer implements Disposable {
@@ -30,6 +31,33 @@ class Renderer implements Disposable {
 		var borrowed = NativeKitCanvas.nkcanvas_renderer_get_gpu_renderer(value);
 		CanvasResult.check(borrowed.status, "renderer.gpuRenderer");
 		return borrowed.out_gpu_renderer_id;
+	}
+
+	/** Prepares the native backend for windowless offscreen rendering and returns its borrowed GPU renderer ID. */
+	public function prepareHeadless():Int {
+		ensureLive();
+		CanvasResult.check(NativeKitCanvas.nkcanvas_renderer_prepare_headless(value), "renderer.prepareHeadless");
+		var borrowed = NativeKitCanvas.nkcanvas_renderer_get_gpu_renderer(value);
+		CanvasResult.check(borrowed.status, "renderer.gpuRenderer");
+		return borrowed.out_gpu_renderer_id;
+	}
+
+	/** Draws `list` into this headless renderer's offscreen framebuffer with the sizes `frame` gives. */
+	public function renderFrameHeadless(list:DisplayList, frame:FrameInfo):Void {
+		ensureLive();
+		CanvasResult.check(NativeKitCanvas.nkcanvas_renderer_render_frame_headless(value, list.nativeHandle(),
+			frame.nativeValue()), "renderer.renderFrameHeadless");
+	}
+
+	/**
+	 * Reads back the last frame rendered by this headless renderer as tightly packed top-left RGBA8 pixels into
+	 * `destination`, returning the number of bytes written.
+	 */
+	public function readHeadlessRgba(destination:Bytes):Int {
+		ensureLive();
+		var result = NativeKitCanvas.nkcanvas_renderer_read_headless_rgba(value, destination, destination.length);
+		CanvasResult.check(result.status, "renderer.readHeadlessRgba");
+		return result.out_written;
 	}
 
 	/** Draws `list` into `surface`, at the surface's own size. */

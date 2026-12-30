@@ -41,21 +41,21 @@ class Theme {
 
 	static function palette(light:Bool):Theme {
 		var tokens = ThemeTokens {
-			accent = light ? rgba(0.12, 0.37, 0.72) : rgba(0.25, 0.61, 0.89),
-			accentHover = light ? rgba(0.16, 0.38, 0.69) : rgba(0.22, 0.48, 0.82),
-			accentPressed = light ? rgba(0.11, 0.29, 0.54) : rgba(0.13, 0.34, 0.67),
+			accent = light ? rgba(0.11, 0.35, 0.69) : rgba(0.25, 0.61, 0.89),
+			accentHover = light ? rgba(0.14, 0.37, 0.68) : rgba(0.32, 0.67, 0.94),
+			accentPressed = light ? rgba(0.10, 0.28, 0.54) : rgba(0.20, 0.54, 0.84),
 			textPrimary = light ? rgba(0.10, 0.14, 0.21) : rgba(0.91, 0.94, 0.98),
-			textSecondary = light ? rgba(0.32, 0.38, 0.47) : rgba(0.62, 0.68, 0.77),
+			textSecondary = light ? rgba(0.28, 0.34, 0.43) : rgba(0.67, 0.73, 0.82),
 			textDisabled = light ? rgba(0.38, 0.42, 0.49) : rgba(0.53, 0.55, 0.59),
-			textOnAccent = rgba(1.0, 1.0, 1.0),
+			textOnAccent = light ? rgba(1.0, 1.0, 1.0) : rgba(0.04, 0.08, 0.14),
 			surface = light ? rgba(0.98, 0.98, 1.0) : rgba(0.14, 0.16, 0.20),
 			surfaceRaised = light ? rgba(0.87, 0.90, 0.95) : rgba(0.075, 0.10, 0.16),
 			surfaceSunken = light ? rgba(0.93, 0.95, 0.98) : rgba(0.12, 0.15, 0.20),
-			surfaceHover = light ? rgba(0.79, 0.85, 0.94) : rgba(0.12, 0.18, 0.28),
+			surfaceHover = light ? rgba(0.86, 0.90, 0.96) : rgba(0.12, 0.18, 0.28),
 			border = light ? rgba(0.67, 0.72, 0.80) : rgba(0.32, 0.38, 0.48),
 			borderStrong = light ? rgba(0.78, 0.81, 0.86) : rgba(0.45, 0.50, 0.58),
 			focusRing = light ? rgba(0.22, 0.43, 0.73) : rgba(0.27, 0.52, 0.91),
-			selection = light ? rgba(0.70, 0.82, 0.98) : rgba(0.16, 0.29, 0.50)
+			selection = light ? rgba(0.81, 0.89, 0.98) : rgba(0.13, 0.24, 0.42)
 		};
 		tokens.info = tokens.accent;
 		tokens.success = light ? rgba(0.09, 0.47, 0.29) : rgba(0.35, 0.85, 0.69);

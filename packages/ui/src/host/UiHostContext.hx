@@ -114,7 +114,7 @@ class UiHostContext {
 	public private(set) var gpuRendererId:Int = 0;
 
 	/** The frame steps queued for the frame being drawn; the host submits them ahead of the UI's own. */
-	@:allow(haxeon.ui.host.UiHostRuntime)
+	@:allow(haxeon.ui.host.UiHostRuntime, haxeon.ui.host.HeadlessUiHost)
 	final frameSteps:Array<SurfaceFrameStep> = [];
 
 	/** A context over `fonts` and `events`; `close` closes the window, `scheduleFrame` asks the host for a frame. */
@@ -172,11 +172,11 @@ class UiHostContext {
 		return current?.stats();
 	}
 
-	@:allow(haxeon.ui.host.UiHostRuntime)
+	@:allow(haxeon.ui.host.UiHostRuntime, haxeon.ui.host.HeadlessUiHost)
 	function setRenderer(value:Null<Renderer>):Void
 		renderer = value;
 
-	@:allow(haxeon.ui.host.UiHostRuntime)
+	@:allow(haxeon.ui.host.UiHostRuntime, haxeon.ui.host.HeadlessUiHost)
 	function setGpuRenderer(value:Int):Void gpuRendererId = value;
 
 	/**

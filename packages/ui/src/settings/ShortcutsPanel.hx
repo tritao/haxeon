@@ -4,17 +4,28 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.Shortcut;
+import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.settings.SettingDefinition;
+import haxeon.ui.style.StyleClass;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.TextRole;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 import haxeon.ui.widgets.Keyed;
+import haxeon.ui.widgets.commands.ShortcutKeycaps;
 import haxeon.ui.widgets.controls.Button;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.controls.IconButton;
 import haxeon.ui.widgets.controls.SearchField;
 import haxeon.ui.widgets.layout.Column;
@@ -31,10 +42,27 @@ import haxeon.ui.widgets.text.Text;
  * scope used is moved to this one, and the panel says so.
  */
 struct ShortcutsPanel implements View implements Equatable {
+	/** The class of a quiet shortcut capture button whose keycaps or hint sit on a clean row. */
+	public static final ShortcutButtonClass = StyleClass("shortcut-capture");
+
+	/** The theme's rules for shortcut capture buttons, over its tokens. */
+	@:processWide("the theme's rules, only ever read")
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(Button.Kind, ShortcutButtonClass), [
+			StyleValue.background(ThemeRules.Clear),
+			StyleValue.borderWidth(0.0)
+		]),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, ShortcutButtonClass, StyleState.Hovered),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceSunken, ShortcutButtonClass, StyleState.Pressed),
+		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, ShortcutButtonClass, StyleState.FocusVisible)
+	];
+
+	static final UnboundTextStyle = TextStyleOverride.paragraph(TextWrap.None);
+
 	/** The commands' shortcuts and the user's search and recording, kept by the caller while the panel shows. */
 	public final controller:Shared<ShortcutsPanelController>;
 
-	/** Width of each row's shortcut button. */
+	/** Preferred width of the recording prompt button. */
 	public final shortcutWidth:Float;
 
 	/** A panel over `controller`. */
@@ -44,18 +72,21 @@ struct ShortcutsPanel implements View implements Equatable {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
+		var _ = Rules;
 		var panel = controller.value;
+		var tokens = context.theme.tokens;
 		var searchStyle = LayoutStyle();
 		searchStyle.width = LayoutAxis.grow();
 		var rows:Array<Keyed> = [];
 		var shared = panel.sharedLabels();
 		for (group in panel.groups()) {
 			var headingStyle = LayoutStyle();
-			headingStyle.padding = Insets(0.0, 10.0, 0.0, 2.0);
+			headingStyle.padding = Insets(4.0, rows.length == 0 ? 4.0 : 12.0, 4.0, 4.0);
 			rows.push(Keyed("group:" + group.name,
-				Text(SettingDefinition.labelFor(group.name), headingStyle)));
+				Text(SettingDefinition.labelFor(group.name).toUpperCase(), headingStyle, tokens.textSecondary,
+				null, TextRole.Caption)));
 			for (id in group.ids)
-				rows.push(Keyed("command:" + id, row(panel, id, group.name, shared)));
+				rows.push(Keyed("command:" + id, row(context, panel, id, group.name, shared)));
 		}
 		if (rows.length == 0)
 			rows.push(Keyed("empty", Text("No commands match \"" + panel.filter + "\".")));
@@ -82,27 +113,50 @@ struct ShortcutsPanel implements View implements Equatable {
 		return Column(children, columnStyle).build(context);
 	}
 
-	function row(panel:ShortcutsPanelController, id:String, group:String, shared:Map<String, Bool>):View {
+	function row(context:BuildContext, panel:ShortcutsPanelController, id:String, group:String,
+			shared:Map<String, Bool>):View {
 		var labelStyle = LayoutStyle();
 		labelStyle.width = LayoutAxis.grow();
 		var label = panel.labelOf(id);
 		// What the row's buttons are named after. Two groups can each have an "Undo".
 		var name = shared.exists(label) ? label + " (" + SettingDefinition.labelFor(group) + ")" : label;
 		var children:Array<Keyed> = [Keyed("label", Text(label, labelStyle))];
-		var recording = panel.recordingId == id;
-		var captureStyle = LayoutStyle();
-		captureStyle.width = LayoutAxis.fixed(shortcutWidth);
-		var shortcut = recording ? "Press a shortcut... (Esc cancels)" : panel.shortcutText(id);
-		// Named by its command too: the visible keys alone would call every unbound command's button "None".
-		var capture = Button(shortcut, captureStyle, () -> panel.record(id),
-			accessibilityLabel: name + " shortcut: " + shortcut);
-		children.push(Keyed("capture", ShortcutCapture(capture, recording, panel)));
 		var commands = panel.bindings.commands;
+		var hasShortcut = commands.shortcutsFor(id).length > 0;
+		var recording = panel.recordingId == id;
+		var shortcut = recording ? "Press a shortcut... (Esc cancels)" : panel.shortcutText(id);
+		var capture:Button = if (recording) {
+			var recordingStyle = LayoutStyle();
+			recordingStyle.width = LayoutAxis.fit(shortcutWidth);
+			Button(shortcut, recordingStyle, () -> panel.record(id),
+				variant: ButtonVariant.Primary,
+				accessibilityLabel: name + " shortcut: " + shortcut);
+		} else if (hasShortcut) {
+			var captureStyle = LayoutStyle {
+				padding = Insets(6.0, 3.0, 6.0, 3.0)
+			};
+			Button(shortcut, captureStyle, () -> panel.record(id),
+				variant: ButtonVariant.Secondary,
+				classes: [ShortcutButtonClass],
+				labelView: ShortcutKeycaps(shortcut),
+				accessibilityLabel: name + " shortcut: " + shortcut);
+		} else {
+			var captureStyle = LayoutStyle {
+				padding = Insets(8.0, 4.0, 8.0, 4.0)
+			};
+			Button(shortcut, captureStyle, () -> panel.record(id),
+				variant: ButtonVariant.Secondary,
+				classes: [ShortcutButtonClass],
+				labelView: Text("Add shortcut…", null, context.theme.tokens.textSecondary, UnboundTextStyle,
+				TextRole.Caption),
+				accessibilityLabel: name + " shortcut: " + shortcut);
+		};
+		children.push(Keyed("capture", ShortcutCapture(capture, recording, panel)));
 		if (commands.hasCustomShortcuts(id)) {
 			children.push(Keyed("reset", IconButton(IconName.Reset,
 				"Reset " + name + " to its default shortcut", () -> panel.reset(id))));
 		}
-		if (commands.shortcutsFor(id).length > 0) {
+		if (hasShortcut) {
 			children.push(Keyed("clear", IconButton(IconName.Close,
 				"Remove the shortcuts of " + name, () -> panel.clear(id))));
 		}
@@ -111,8 +165,8 @@ struct ShortcutsPanel implements View implements Equatable {
 			height = LayoutAxis.fit(),
 			direction = LayoutDirection.LeftToRight,
 			childAlignY = LayoutAlignmentY.Center,
-			childGap = 8.0,
-			padding = Insets(12.0, 0.0, 0.0, 0.0)
+			childGap = 6.0,
+			padding = Insets(8.0, 2.0, 4.0, 2.0)
 		};
 		return Row(children, rowStyle);
 	}

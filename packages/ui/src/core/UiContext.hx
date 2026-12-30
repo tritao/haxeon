@@ -1150,13 +1150,18 @@ class UiContext implements Disposable {
 
 	/** Builds, lays out and draws the UI into `surface` for `frame`. */
 	public function render(renderer:Renderer, surface:Surface, frame:FrameInfo):Void {
-		prepareRender(renderer, surface, null, frame);
+		prepareRender(renderer, surface, null, frame, false);
+	}
+
+	/** Draws the last submitted UI into a headless offscreen renderer with no window surface. */
+	public function renderHeadless(renderer:Renderer, frame:FrameInfo):Void {
+		prepareRender(renderer, null, null, frame, true);
 	}
 
 	/** Seals the retained UI over earlier work in the same surface frame. */
 	public function frameStep(renderer:Renderer, acquired:haxeon.platform.window.SurfaceFrame,
 			frame:FrameInfo):haxeon.platform.window.SurfaceFrameStep {
-		var step = prepareRender(renderer, null, acquired, frame);
+		var step = prepareRender(renderer, null, acquired, frame, false);
 		if (step == null) throw Exception("Surface frame step unavailable");
 		return step;
 	}
@@ -1179,7 +1184,7 @@ class UiContext implements Disposable {
 	}
 
 	function prepareRender(renderer:Renderer, surface:Null<Surface>, acquired:Null<haxeon.platform.window.SurfaceFrame>,
-			frame:FrameInfo):Null<haxeon.platform.window.SurfaceFrameStep> {
+			frame:FrameInfo, headless:Bool):Null<haxeon.platform.window.SurfaceFrameStep> {
 		RenderCost.begin();
 		var recordTimings = measureFrameTimings || RenderCost.enabled;
 		var renderStartedAt = recordTimings ? PlatformClock.now() : 0.0;
@@ -1198,7 +1203,9 @@ class UiContext implements Disposable {
 		diagnosticStage = 24;
 		var nativeRenderStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		var step = null;
-		if (acquired == null) {
+		if (headless) {
+			session.renderHeadless(renderer, frame, false);
+		} else if (acquired == null) {
 			if (surface == null) throw Exception("Render surface is required");
 			session.render(renderer, surface, frame);
 		} else {

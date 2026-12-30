@@ -23,6 +23,7 @@ import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyEditor.PropertyEditorState;
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleValue;
@@ -46,8 +47,9 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 	/** The theme's rules for section headers, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Button.Kind, SectionHeaderClass), [
-			StyleValue.background(ThemeRules.Clear),
-			StyleValue.borderWidth(0.0)
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
+			StyleValue.borderWidth(0.0),
+			StyleValue.radiusToken(\ThemeTokens.radiusSmall)
 		]),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, SectionHeaderClass, StyleState.Hovered),
 		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, SectionHeaderClass, StyleState.FocusVisible)
