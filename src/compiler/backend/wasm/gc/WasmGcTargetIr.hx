@@ -60,7 +60,8 @@ class WasmGcTargetIr {
 			exportAdapters, WasmGcClosureAdapters.argumentConversions(program));
 		// Closure escapes need their explicit logical adapters before the verifier
 		// checks that inline values do not cross Dynamic boundaries unadapted.
-		IrVerifier.verify(program);
+		if (WasmModuleSupport.checksTargetIr(options))
+			IrVerifier.verify(program);
 		var exportRoots:Array<String> = [
 			for (name in boundaryExports)
 				exportAdapters.get(name) ?? name

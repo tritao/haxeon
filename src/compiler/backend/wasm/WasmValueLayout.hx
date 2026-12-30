@@ -17,6 +17,9 @@ class WasmValueLayout {
 	final objects:SymbolMap<IrObject>;
 	final layout:IrInlineValueLayout;
 
+	/** The leaves of each value type asked for: every field path a pass translates reads them, and the declarations are fixed. */
+	final slots = new SymbolMap<Array<IrInlineValueSlot>>();
+
 	public function new(program:IrProgram) {
 		objects = new SymbolMap<IrObject>();
 		for (object in program.objects)
@@ -32,16 +35,22 @@ class WasmValueLayout {
 	/** Optional values retain their existing reference representation at value boundaries. */
 	public function isValue(type:IrType):Bool
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name();
-				var object = objectOf(name);
+			case Obj(nameSym): var object = objects.get(nameSym);
 				object != null && object.isValue;
 			default: false;
 		};
 
-	/** Leaves are in declaration order and contain the complete path from the value root. */
+	/** Leaves are in declaration order and contain the complete path from the value root. The array is shared: read it only. */
 	public function leaves(type:IrType):Array<IrInlineValueSlot> {
 		if (!isValue(type)) throw new InternalError('Not a Wasm GC value type: $type');
-		return layout.slots(type);
+		var symbol = switch type {
+			case Obj(nameSym): nameSym;
+			default: throw new InternalError('Not a Wasm GC value type: $type');
+		};
+		var known = slots.get(symbol);
+		if (known == null)
+			slots.set(symbol, known = layout.slots(type));
+		return known;
 	}
 
 	/** Physical field declarations preserve inherited prefixes and source declaration order. */

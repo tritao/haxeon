@@ -64,9 +64,11 @@ class WasmLinearTargetIr {
 			exportAdapters:Map<String, String> = [];
 		logical = WasmScalarClosureEscapes.rewrite(logical, boundaryPlan.scalarClosures,
 			boundaryExports, exportAdapters);
+		var checked = WasmModuleSupport.checksTargetIr(options);
 		// Keep the inline-value Dynamic-boundary invariant while verifying the
 		// explicit closure adapters generated for this target.
-		IrVerifier.verify(logical);
+		if (checked)
+			IrVerifier.verify(logical);
 		var roots = exportRoots(boundaryExports, exportAdapters);
 		if (WasmModuleSupport.hasFunction(logical, "__init"))
 			roots.push("__init");
@@ -98,15 +100,18 @@ class WasmLinearTargetIr {
 				arguments: [Dyn, TypeRef],
 				result: Bool
 			});
-		IrVerifier.verify(logical);
+		if (checked)
+			IrVerifier.verify(logical);
 		// The flatten is checked on its own, before the scalar ABI: what the ABI makes (its result fields) is not IR the verifier
 		// reads, and `abi.validate` checks it instead. That flatten, the ABI and the module's layout each read `logical`, and
 		// none may edit what another reads.
 		logical.freezeBodies();
-		var values = new WasmValueLayout(logical),
-			verified = new WasmFlattenValueFields(logical).rewrite();
-		verified.objects = valueObjects(logical, values);
-		IrVerifier.verify(verified);
+		var values = new WasmValueLayout(logical);
+		if (checked) {
+			var verified = new WasmFlattenValueFields(logical).rewrite();
+			verified.objects = valueObjects(logical, values);
+			IrVerifier.verify(verified);
+		}
 		var abi = new WasmScalarAbi(logical, exportRoots(boundaryExports, exportAdapters), false, true),
 			fields = new WasmFlattenValueFields(abi.rewrite(), name -> {
 				var id = compiler.core.Symbol.SymbolTable.known(name);

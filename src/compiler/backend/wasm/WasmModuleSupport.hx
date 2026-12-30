@@ -53,6 +53,14 @@ class WasmModuleSupport {
 	public static inline final IDENTITY_HASH = "__identity_hash";
 
 	/**
+	 * Whether the target layer checks the IR its own rewrites make (`IrVerifier`). Development builds and `--check-reuse` do; a
+	 * release build does not, as with the final IR (`CompileOptions.verifyIr`), since it verifies the whole program again on
+	 * every build and the module is validated anyway (`WasmValidator`).
+	 */
+	public static function checksTargetIr(options:compiler.backend.Backend.BackendOptions):Bool
+		return options.developmentMetadata != false || options.checkReuse == true;
+
+	/**
 	 * Mixes the `I32` in `local` (an address, or a counter's value) into an identity hash, left on the stack: murmur3's
 	 * finalizer, which maps 0 to 0 and every other value to a different nonzero one.
 	 */
