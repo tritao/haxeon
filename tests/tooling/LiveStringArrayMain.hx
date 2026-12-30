@@ -1,8 +1,11 @@
+import compiler.core.DynamicJson;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * Under the live host, the host and the loaded app each declare String, and arrays the runtime creates natively
@@ -11,10 +14,10 @@ import sys.io.File;
  */
 class LiveStringArrayMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/live-string-array-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/live-string-array-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var main = root + "/Main.hx";
-		File.saveContent(main,
+		HostFiles.writeText(main,
 			"class Main {\n"
 			+ "  static var status = 1;\n"
 			+ "  @:keep public static function start(arguments:String):Void {\n"
@@ -38,8 +41,8 @@ class LiveStringArrayMain {
 			"--output=" + output,
 			main
 		]), _ -> {}, new CompilerSession());
-		var description:Dynamic = haxe.Json.parse(File.getContent(output + ".live.json"));
-		expect(File.getContent(output + ".live.stamp") == description.moduleIdentity + ":" + description.revision,
+		var description:Dynamic = DynamicJson.parse(HostFiles.readText(output + ".live.json"));
+		expect(HostFiles.readText(output + ".live.stamp") == description.moduleIdentity + ":" + description.revision,
 			"a live build must stamp its publication key for the host to poll");
 		CompilerDriver.compile(CompilerArguments.parse([
 			"--target=hl",
@@ -49,15 +52,15 @@ class LiveStringArrayMain {
 			"--output=" + host,
 			"src/cli/live/LiveHost.hx"
 		]), _ -> {}, new CompilerSession());
-		expect(FileSystem.exists(host), "the live host must build");
-		var status = Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [host, output, "Main", "[]"]);
+		expect(HostFiles.exists(host), "the live host must build");
+		var status = ProcessStatus.run(Environment.variable("HAXEON_SDK") + "/bin/hl", [host, output, "Main", "[]"]);
 		expect(status == 0,
 			'string arrays from the host and the app must concatenate under the live host; it exited with $status');
 
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: host-created string arrays concatenate with app string arrays under the live host");
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
+		println("PASS: host-created string arrays concatenate with app string arrays under the live host");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

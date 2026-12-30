@@ -1,8 +1,10 @@
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import sys.FileSystem;
-import sys.io.File;
+import platform.Console;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * An API description made in a session that kept its last analysis (a compile server's) is the one a fresh session makes. An
@@ -11,8 +13,8 @@ import sys.io.File;
  */
 class WarmApiModelMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/warm-api-model-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/warm-api-model-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var source = root + "/Source.hx", reader = root + "/Reader.hx", other = root + "/Other.hx";
 		function describe(session:Null<CompilerSession>, name:String):String {
 			var output = root + "/" + name + ".json";
@@ -26,7 +28,7 @@ class WarmApiModelMain {
 				reader,
 				other
 			]), _ -> {}, session);
-			return File.getContent(output);
+			return HostFiles.readText(output);
 		}
 		var session = new CompilerSession();
 		function expectFresh(what:String):String {
@@ -35,30 +37,30 @@ class WarmApiModelMain {
 				'$what: the kept session describes it as a fresh one does');
 			return warm;
 		}
-		File.saveContent(source, 'class Source { public static inline final FLAG = "--flag="; }');
+		HostFiles.writeText(source, 'class Source { public static inline final FLAG = "--flag="; }');
 		// No field but inline ones, and one with another field: a kept class of either kind gives its types.
-		File.saveContent(reader,
+		HostFiles.writeText(reader,
 			"class Reader { public static inline final FLAG = Source.FLAG; public static function read():Bool return FLAG == Source.FLAG; }");
-		File.saveContent(other,
+		HostFiles.writeText(other,
 			"class Other { public static inline final FLAG = Reader.FLAG; public static final made = [FLAG]; public static function count():Int return 1; }");
 		var first = expectFresh("the first analysis");
 		expect(expectFresh("nothing changed") == first,
 			"describing the same sources again must give the same description");
-		File.saveContent(other,
+		HostFiles.writeText(other,
 			"class Other { public static inline final FLAG = Reader.FLAG; public static final made = [FLAG]; public static function count():Int return 2; }");
 		expectFresh("a body edited");
-		File.saveContent(source, "class Source { public static inline final FLAG = 7; }");
+		HostFiles.writeText(source, "class Source { public static inline final FLAG = 7; }");
 		expect(expectFresh("the constant's type changed") != first, "the constants must take the new type");
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: a kept session describes inline constants as a fresh one does");
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
+		println("PASS: a kept session describes inline constants as a fresh one does");
 	}
 
 	static function expect(condition:Bool, message:String):Void {
 		if (!condition) {
-			Sys.stderr().writeString("FAIL: " + message + "\n");
-			Sys.exit(1);
+			Console.writeError("FAIL: " + message + "\n");
+			Environment.exit(1);
 		}
 	}
 }

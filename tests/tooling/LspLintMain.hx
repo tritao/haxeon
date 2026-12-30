@@ -1,17 +1,21 @@
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import compiler.service.LanguageService;
 import editor.lsp.ByteOffset;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspLint;
 import editor.lsp.LspProtocol;
-import haxe.Json;
-import haxe.io.Path;
 import lint.ModuleLint;
 import lint.TypedLint;
+import platform.HostFiles;
+import runtime.DynamicAccess;
+import runtime.ValueText;
+import std.bytes.Bytes;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.process.Environment;
+import std.time.Clock;
 import workspace.FileUri;
 
 /** A token cancelled by the request itself at its check number `at`; never when negative. */
@@ -50,15 +54,15 @@ class LspLintMain {
 		typedFindingsMoved();
 		typedRulesTurnedOff();
 		throwShownOnce();
-		Sys.println("PASS: LspLintMain");
+		println("PASS: LspLintMain");
 	}
 
 	static function defaultPresetAndUnusedImportFix():Void {
 		var root = createTempDir("lsp-lint-default");
 		try {
-			File.saveContent(Path.join([root, "haxeon.toml"]), '[package]\nname = "demo"\nversion = "0.1.0"\n');
-			FileSystem.createDirectory(Path.join([root, "src"]));
-			var filePath = Path.join([root, "src", "Main.hx"]);
+			HostFiles.writeText(Paths.join([root, "haxeon.toml"]), '[package]\nname = "demo"\nversion = "0.1.0"\n');
+			HostFiles.createDirectory(Paths.join([root, "src"]));
+			var filePath = Paths.join([root, "src", "Main.hx"]);
 			var uri = FileUri.fromPath(filePath);
 			var source =
 				"import std.text.StringBuilder;\n\nclass Box {\n\tpublic function new() {}\n}\n\nclass Main {\n\tstatic function main():Void {\n\t\tfinal b = new Box();\n\t\ttrace(b);\n\t}\n}\n";
@@ -68,7 +72,7 @@ class LspLintMain {
 			var pushed = findPublishedDiagnostics(messages, uri);
 			var unusedDiag = findLintDiagnostic(pushed, "unused-imports");
 			if (unusedDiag == null)
-				throw new haxe.Exception("Expected unused-imports in push diagnostics under default preset");
+				throw new Exception("Expected unused-imports in push diagnostics under default preset");
 			assertEqual(unusedDiag.source, "haxeon-lint", "unused-imports source");
 			assertEqual(unusedDiag.severity, 4, "unused-imports severity should be Hint (4)");
 			var unusedTags = unusedDiag.tags;
@@ -92,7 +96,7 @@ class LspLintMain {
 			assertTrue(!fixed.contains("import std.text.StringBuilder;"),
 				"Applying unused-imports quickfix should remove the unused import");
 			assertTrue(fixed.contains("class Box"), "Applying unused-imports quickfix should preserve the rest");
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
@@ -102,10 +106,10 @@ class LspLintMain {
 	static function allPresetAndQuickFixes():Void {
 		var root = createTempDir("lsp-lint-all");
 		try {
-			File.saveContent(Path.join([root, "haxeon.toml"]),
+			HostFiles.writeText(Paths.join([root, "haxeon.toml"]),
 				'[package]\nname = "demo-all"\nversion = "0.1.0"\n\n[lint]\npreset = "all"\n');
-			FileSystem.createDirectory(Path.join([root, "src"]));
-			var filePath = Path.join([root, "src", "App.hx"]);
+			HostFiles.createDirectory(Paths.join([root, "src"]));
+			var filePath = Paths.join([root, "src", "App.hx"]);
 			var uri = FileUri.fromPath(filePath);
 			var source = "import std.text.StringBuilder;\n\n"
 				+ "class Box {\n"
@@ -136,11 +140,11 @@ class LspLintMain {
 			var newDiag = findLintDiagnostic(pushed, "redundant-new");
 			var tryDiag = findLintDiagnostic(pushed, "result-try");
 			if (unusedDiag == null)
-				throw new haxe.Exception("Expected unused-imports under preset = all");
+				throw new Exception("Expected unused-imports under preset = all");
 			if (newDiag == null)
-				throw new haxe.Exception("Expected redundant-new under preset = all");
+				throw new Exception("Expected redundant-new under preset = all");
 			if (tryDiag == null)
-				throw new haxe.Exception("Expected result-try under preset = all");
+				throw new Exception("Expected result-try under preset = all");
 			assertEqual(newDiag.severity, 2, "redundant-new severity should be Warning (2)");
 			assertEqual(tryDiag.severity, 2, "result-try severity should be Warning (2)");
 			assertEqual(newDiag.source, "haxeon-lint", "redundant-new source");
@@ -187,7 +191,7 @@ class LspLintMain {
 				"result-try should disappear after didChange");
 			assertTrue(findLintDiagnostic(afterChange, "unused-imports") == null,
 				"unused-imports should disappear after didChange");
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
@@ -197,10 +201,10 @@ class LspLintMain {
 	static function lintOffDirective():Void {
 		var root = createTempDir("lsp-lint-off");
 		try {
-			File.saveContent(Path.join([root, "haxeon.toml"]),
+			HostFiles.writeText(Paths.join([root, "haxeon.toml"]),
 				'[package]\nname = "demo-off"\nversion = "0.1.0"\n\n[lint]\npreset = "all"\n');
-			FileSystem.createDirectory(Path.join([root, "src"]));
-			var filePath = Path.join([root, "src", "Suppressed.hx"]);
+			HostFiles.createDirectory(Paths.join([root, "src"]));
+			var filePath = Paths.join([root, "src", "Suppressed.hx"]);
 			var uri = FileUri.fromPath(filePath);
 			var source = "// @lint:off redundant-new: intentional test\n"
 				+ "class Box {\n\tpublic function new() {}\n}\n"
@@ -231,7 +235,7 @@ class LspLintMain {
 				"Suppressed redundant-new must not offer a quickfix");
 			assertTrue(findQuickFix(actions, "result-try") != null,
 				"Active result-try must still offer a quickfix");
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
@@ -241,10 +245,10 @@ class LspLintMain {
 	static function shadowedLocalRename():Void {
 		var root = createTempDir("lsp-lint-shadow");
 		try {
-			File.saveContent(Path.join([root, "haxeon.toml"]),
+			HostFiles.writeText(Paths.join([root, "haxeon.toml"]),
 				'[package]\nname = "demo-shadow"\nversion = "0.1.0"\n\n[lint]\npreset = "all"\n');
-			FileSystem.createDirectory(Path.join([root, "src"]));
-			var uri = FileUri.fromPath(Path.join([root, "src", "Shadow.hx"]));
+			HostFiles.createDirectory(Paths.join([root, "src"]));
+			var uri = FileUri.fromPath(Paths.join([root, "src", "Shadow.hx"]));
 			var source = "function f(x:Int, r:Int):Void {\n\tprintln([x].map(x -> '$x'));\n"
 				+ "\tswitch Some(r) {\n\t\tcase Some(r): println(r);\n\t\tdefault:\n\t}\n}\n";
 			var protocol = makeProtocol(root);
@@ -260,7 +264,7 @@ class LspLintMain {
 				start: {line: 3, character: 0},
 				end: {line: 4, character: 0}
 			}), "shadowed-local") == null, "a case pattern must not offer a rename");
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
@@ -270,10 +274,10 @@ class LspLintMain {
 	static function incompleteBufferGraceful():Void {
 		var root = createTempDir("lsp-lint-broken");
 		try {
-			File.saveContent(Path.join([root, "haxeon.toml"]),
+			HostFiles.writeText(Paths.join([root, "haxeon.toml"]),
 				'[package]\nname = "demo-broken"\nversion = "0.1.0"\n\n[lint]\npreset = "all"\n');
-			FileSystem.createDirectory(Path.join([root, "src"]));
-			var filePath = Path.join([root, "src", "Broken.hx"]);
+			HostFiles.createDirectory(Paths.join([root, "src"]));
+			var filePath = Paths.join([root, "src", "Broken.hx"]);
 			var uri = FileUri.fromPath(filePath);
 			var source =
 				'class Broken {\n\tstatic function main() {\n\t\tfinal s = "unterminated\n\t\tfinal b = new Box(\n';
@@ -290,7 +294,7 @@ class LspLintMain {
 				end: {line: 4, character: 0}
 			});
 			assertTrue(actions != null, "codeAction on incomplete buffer must succeed without error");
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
@@ -327,7 +331,7 @@ class LspLintMain {
 				"\t}",
 				"};"
 			]);
-			var long = '"${StringTools.rpad("", "w", 60)}"';
+			var long = '"${"".padEnd(60, "w")}"';
 			rewrites("a line too long", ["final x = new Box();", 'x.a = $long;', 'x.b = $long;'],
 				["final x = new Box {", '\ta = $long,', '\tb = $long', "};"]);
 			rewrites("what comes before a reference to the local", [
@@ -435,7 +439,7 @@ class LspLintMain {
 					start: {line: 4, character: 0},
 					end: {line: 4, character: 9}
 				}))
-					if (StringTools.startsWith(action.title, "Convert switch")) action
+					if ((cast action.title:String).startsWith("Convert switch")) action
 			];
 			assertEqual(offered.length, 1, "the else rewrite is offered once");
 			assertEqual(offered[0].title, 'Convert switch to "if (o is Some(v))" with an "else"', "else rewrite title");
@@ -492,21 +496,21 @@ class LspLintMain {
 	/** A file whose class has one method of the statements `lines`. */
 	static function method(lines:Array<String>):String
 		return "import units.Length;\n\nclass Sample<Item> {\n\tfunction run() {\n" + [for (line in lines)
-			(line == "two');" || StringTools.startsWith(line, "#") ? "" : "\t\t") + line + "\n"].join("")
+			(line == "two');" || line.startsWith("#") ? "" : "\t\t") + line + "\n"].join("")
 			+ "\t}\n}\n\ntypedef Shape = {x:Int};\n\nabstract Metres(Float) {}\n";
 
 	/** Runs `test` with a server for a project whose only lint rule is `rule`, and a file of it. */
 	static function withRule(name:String, rule:String, test:(LspProtocol, String, String) -> Void):Void {
 		var root = createTempDir("lsp-lint-" + name);
 		try {
-			File.saveContent(Path.join([root, "haxeon.toml"]),
+			HostFiles.writeText(Paths.join([root, "haxeon.toml"]),
 				'[package]\nname = "demo"\nversion = "0.1.0"\n\n[lint]\nenable = ["$rule"]\ndisable = ["default"]\n');
-			FileSystem.createDirectory(Path.join([root, "src", "units"]));
-			File.saveContent(Path.join([root, "src", "units", "Length.hx"]),
+			HostFiles.createDirectory(Paths.join([root, "src", "units"]));
+			HostFiles.writeText(Paths.join([root, "src", "units", "Length.hx"]),
 				"package units;\n\nabstract Length(Float) {}\n");
-			var path = Path.join([root, "src", "Sample.hx"]);
+			var path = Paths.join([root, "src", "Sample.hx"]);
 			test(makeProtocol(root), FileUri.fromPath(path), path);
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
@@ -530,7 +534,7 @@ class LspLintMain {
 					actions: [
 						for (action in requestCodeActions(protocol, 1000 + version, uri, whole(source)))
 							if (findQuickFix([action], rule) != null
-							|| StringTools.startsWith(action.title, "Convert switch"))
+							|| (cast action.title: String).startsWith("Convert switch"))
 							action
 					]
 				};
@@ -550,7 +554,7 @@ class LspLintMain {
 
 	static function makeProtocol(root:String):LspProtocol {
 		var protocol = new LspProtocol("stdlib", () -> new LanguageService("stdlib"), false);
-		var init = request(protocol, Json.stringify({
+		var init = request(protocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 1,
 			method: "initialize",
@@ -564,7 +568,7 @@ class LspLintMain {
 	}
 
 	static function openDocument(protocol:LspProtocol, uri:String, text:String):Array<Dynamic> {
-		var raw = protocol.handle(Json.stringify({
+		var raw = protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -576,11 +580,11 @@ class LspLintMain {
 				}
 			}
 		}));
-		return [for (msg in raw) Json.parse(msg)];
+		return [for (msg in raw) DynamicJson.parse(msg)];
 	}
 
 	static function changeDocument(protocol:LspProtocol, uri:String, version:Int, text:String):Array<Dynamic> {
-		var raw = protocol.handle(Json.stringify({
+		var raw = protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didChange",
 			params: {
@@ -588,17 +592,17 @@ class LspLintMain {
 				contentChanges: [{text: text}]
 			}
 		}));
-		return [for (msg in raw) Json.parse(msg)];
+		return [for (msg in raw) DynamicJson.parse(msg)];
 	}
 
 	static function pullDiagnostics(protocol:LspProtocol, id:Int, uri:String):Array<Dynamic> {
-		var res = request(protocol, Json.stringify({
+		var res = request(protocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: id,
 			method: "textDocument/diagnostic",
 			params: {textDocument: {uri: uri}}
 		}));
-		assertTrue(res.error == null, 'textDocument/diagnostic failed: ${Json.stringify(res)}');
+		assertTrue(res.error == null, 'textDocument/diagnostic failed: ${DynamicJson.stringify(res)}');
 		assertEqual(res.result.kind, "full", "Expected full diagnostic report");
 		return cast res.result.items;
 	}
@@ -610,14 +614,14 @@ class LspLintMain {
 	static function findingsKeptByText():Void {
 		var root = createTempDir("lsp-lint-cache");
 		try {
-			var manifest = Path.join([root, "haxeon.toml"]),
+			var manifest = Paths.join([root, "haxeon.toml"]),
 				source = "import std.text.StringBuilder;\n\nclass Main {}\n",
-				path = Path.join([root, "src", "Main.hx"]),
+				path = Paths.join([root, "src", "Main.hx"]),
 				uri = FileUri.fromPath(path),
-				otherUri = FileUri.fromPath(Path.join([root, "src", "Other.hx"]));
-			FileSystem.createDirectory(Path.join([root, "src"]));
-			File.saveContent(manifest, '[package]\nname = "demo"\n');
-			File.saveContent(path, source);
+				otherUri = FileUri.fromPath(Paths.join([root, "src", "Other.hx"]));
+			HostFiles.createDirectory(Paths.join([root, "src"]));
+			HostFiles.writeText(manifest, '[package]\nname = "demo"\n');
+			HostFiles.writeText(path, source);
 			var protocol = makeProtocol(root),
 				lint = @:privateAccess protocol.lint,
 				everywhere = whole(source),
@@ -653,12 +657,12 @@ class LspLintMain {
 				unusedImports();
 				requestCodeActions(protocol, id++, otherUri, whole("class Other {}\n"));
 			}), 0, "two documents side by side");
-			File.saveContent(manifest, '[package]\nname = "demo"\n\n[lint]\ndisable = ["unused-imports"]\n');
+			HostFiles.writeText(manifest, '[package]\nname = "demo"\n\n[lint]\ndisable = ["unused-imports"]\n');
 			protocol.handle(LspTestSupport.watchedFileMessage(FileUri.fromPath(manifest), 2));
 			assertEqual(unusedImports(), 0, "fixes once the manifest turned the rule off");
 
 			for (closed in [uri, otherUri])
-				protocol.handle(Json.stringify({
+				protocol.handle(DynamicJson.stringify({
 					jsonrpc: "2.0",
 					method: "textDocument/didClose",
 					params: {textDocument: {uri: closed}}
@@ -667,7 +671,7 @@ class LspLintMain {
 			for (index in 0...40)
 				lint.findings(new LspDocument('file:///many/M$index.hx', '/many/M$index.hx', 1, source));
 			assertTrue(@:privateAccess lint.cached.length <= 16, "the texts kept are bounded");
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			_ = FileTree.removeAll(root);
 			throw e;
 		}
@@ -683,13 +687,14 @@ class LspLintMain {
 		try {
 			var source = "import std.text.StringBuilder;\n\nclass Main {\n\tstatic function main():Void {\n"
 				+ "\t\tvar box = new Main();\n\t\ttrace(box == null ? null : box);\n\t}\n}\n",
-				path = Path.join([root, "src", "Main.hx"]),
+				path = Paths.join([root, "src", "Main.hx"]),
 				uri = FileUri.fromPath(path);
-			FileSystem.createDirectory(Path.join([root, "src"]));
-			File.saveContent(Path.join([root, "haxeon.toml"]), '[package]\nname = "demo"\n\n[lint]\npreset = "all"\n');
-			File.saveContent(path, source);
+			HostFiles.createDirectory(Paths.join([root, "src"]));
+			HostFiles.writeText(Paths.join([root, "haxeon.toml"]),
+				'[package]\nname = "demo"\n\n[lint]\npreset = "all"\n');
+			HostFiles.writeText(path, source);
 			var document = new LspDocument(uri, path, 1, source),
-				expected = Json.stringify(new LspLint("stdlib").findings(document)),
+				expected = DynamicJson.stringify(new LspLint("stdlib").findings(document)),
 				counting = new StepToken(-1);
 			var counted = new LspLint("stdlib");
 			counted.findings(document, counting);
@@ -704,13 +709,13 @@ class LspLintMain {
 					cancelled = true;
 				assertTrue(cancelled, 'a pass cancelled at step $step ended');
 				assertEqual(@:privateAccess lint.cached.length, 0, 'findings kept of a pass cancelled at step $step');
-				assertEqual(Json.stringify(lint.findings(document)), expected,
+				assertEqual(DynamicJson.stringify(lint.findings(document)), expected,
 					'findings after one cancelled at step $step');
 			}
 			// What is known already is answered to a request cancelled meanwhile, as it costs nothing.
 			var lint = new LspLint("stdlib");
 			lint.findings(document);
-			assertEqual(Json.stringify(lint.findings(document, new StepToken(0))), expected, "kept findings");
+			assertEqual(DynamicJson.stringify(lint.findings(document, new StepToken(0))), expected, "kept findings");
 			assertEqual(lint.analyses, 1, "passes over a linted text");
 
 			// Diagnostics given up while they lint are published by the pass after.
@@ -722,10 +727,10 @@ class LspLintMain {
 			assertTrue(protocol.hasPendingDiagnostics(), "a pass given up is to be done again");
 			@:privateAccess protocol.lint.beforeRules = null;
 			var published = findPublishedDiagnostics([
-				for (message in protocol.analyzePendingDiagnostics()) Json.parse(message)
+				for (message in protocol.analyzePendingDiagnostics()) DynamicJson.parse(message)
 			], uri);
 			assertTrue(findLintDiagnostic(published, "unused-imports") != null, "the lint of the pass after");
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			_ = FileTree.removeAll(root);
 			throw e;
 		}
@@ -735,10 +740,10 @@ class LspLintMain {
 	static function qualityRuleQuickFixes():Void {
 		var root = createTempDir("lsp-lint-quality");
 		try {
-			File.saveContent(Path.join([root, "haxeon.toml"]),
+			HostFiles.writeText(Paths.join([root, "haxeon.toml"]),
 				'[package]\nname = "demo-quality"\nversion = "0.1.0"\n\n[lint]\nenable = ["prefer-null-coalesce", "prefer-safe-navigation", "prefer-inline-final", "orphaned-doc-comment", "unused-parameter"]\n');
-			FileSystem.createDirectory(Path.join([root, "src"]));
-			var filePath = Path.join([root, "src", "Quality.hx"]);
+			HostFiles.createDirectory(Paths.join([root, "src"]));
+			var filePath = Paths.join([root, "src", "Quality.hx"]);
 			var uri = FileUri.fromPath(filePath);
 			var source = [
 				'/** Orphaned doc. */',
@@ -761,11 +766,11 @@ class LspLintMain {
 			var safeNavDiag = findLintDiagnostic(pushed, "prefer-safe-navigation");
 			var inlineFinalDiag = findLintDiagnostic(pushed, "prefer-inline-final");
 			if (coalesceDiag == null)
-				throw new haxe.Exception("Expected prefer-null-coalesce diagnostic in LSP");
+				throw new Exception("Expected prefer-null-coalesce diagnostic in LSP");
 			if (safeNavDiag == null)
-				throw new haxe.Exception("Expected prefer-safe-navigation diagnostic in LSP");
+				throw new Exception("Expected prefer-safe-navigation diagnostic in LSP");
 			if (inlineFinalDiag == null)
-				throw new haxe.Exception("Expected prefer-inline-final diagnostic in LSP");
+				throw new Exception("Expected prefer-inline-final diagnostic in LSP");
 			assertTrue(findLintDiagnostic(pushed, "orphaned-doc-comment") != null,
 				"Expected orphaned-doc-comment diagnostic in LSP");
 			assertTrue(findLintDiagnostic(pushed, "unused-parameter") != null,
@@ -774,25 +779,25 @@ class LspLintMain {
 			var coalesceActions = requestCodeActions(protocol, 90, uri, coalesceDiag.range);
 			var coalesceFix = findQuickFix(coalesceActions, "prefer-null-coalesce");
 			if (coalesceFix == null)
-				throw new haxe.Exception("Expected quickfix for prefer-null-coalesce");
+				throw new Exception("Expected quickfix for prefer-null-coalesce");
 			var fixedCoalesce = applyLspEdits(source, uri, filePath, workspaceChangesFor(coalesceFix, uri));
 			assertTrue(fixedCoalesce.contains('a ?? "def"'), "Expected prefer-null-coalesce quickfix rewrite");
 
 			var safeNavActions = requestCodeActions(protocol, 91, uri, safeNavDiag.range);
 			var safeNavFix = findQuickFix(safeNavActions, "prefer-safe-navigation");
 			if (safeNavFix == null)
-				throw new haxe.Exception("Expected quickfix for prefer-safe-navigation");
+				throw new Exception("Expected quickfix for prefer-safe-navigation");
 			var fixedSafeNav = applyLspEdits(source, uri, filePath, workspaceChangesFor(safeNavFix, uri));
 			assertTrue(fixedSafeNav.contains("a?.length"), "Expected prefer-safe-navigation quickfix rewrite");
 
 			var inlineFinalActions = requestCodeActions(protocol, 92, uri, inlineFinalDiag.range);
 			var inlineFinalFix = findQuickFix(inlineFinalActions, "prefer-inline-final");
 			if (inlineFinalFix == null)
-				throw new haxe.Exception("Expected quickfix for prefer-inline-final");
+				throw new Exception("Expected quickfix for prefer-inline-final");
 			var fixedInline = applyLspEdits(source, uri, filePath, workspaceChangesFor(inlineFinalFix, uri));
 			assertTrue(fixedInline.contains("static inline final LIMIT = 10;"),
 				"Expected prefer-inline-final quickfix rewrite");
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
@@ -872,12 +877,12 @@ class LspLintMain {
 	static function registryFindings():Void {
 		var root = createTempDir("lsp-lint-registry");
 		try {
-			var path = Path.join([root, "src", "app", "Shown.hx"]), source = SHOWN.join("\n");
-			FileSystem.createDirectory(Path.directory(path));
-			File.saveContent(Path.join([root, "haxeon.toml"]),
+			var path = Paths.join([root, "src", "app", "Shown.hx"]), source = SHOWN.join("\n");
+			HostFiles.createDirectory(Paths.directory(path));
+			HostFiles.writeText(Paths.join([root, "haxeon.toml"]),
 				'[package]\nname = "app"\n\n[lint]\npreset = "strict"\nenable = ["object-initializer", '
 				+ '"shared-mutable-static", "single-declarator-per-var", "unused-parameter"]\n');
-			File.saveContent(path, source);
+			HostFiles.writeText(path, source);
 			var document = new LspDocument(FileUri.fromPath(path), path, 1, source),
 				shown = [for (finding in new LspLint("stdlib").findings(document))
 					[
@@ -886,11 +891,11 @@ class LspLintMain {
 						finding.fixTitle ?? "",
 						[for (edit in finding.edits) edit.newText].join("|")
 					].join(" ~ ")];
-			if (Sys.getEnv("LSP_LINT_SHOW") != null)
+			if (Environment.variable("LSP_LINT_SHOW") != null)
 				for (line in shown)
-					Sys.println(Json.stringify(line));
+					println(DynamicJson.stringify(line));
 			assertEqual(shown.join("\n"), SHOWN_FINDINGS.join("\n"), "what the editor shows of the registry's rules");
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			_ = FileTree.removeAll(root);
 			throw e;
 		}
@@ -950,15 +955,15 @@ class LspLintMain {
 	/** A project whose rules are `ModuleLint.RULES` by its workspace's default, with `Handle` and `source` as `Main` on disk. */
 	static function typedProject(source:String, manifest = "", workspace = ""):{root:String, path:String, uri:String} {
 		var root = createTempDir("lsp-lint-typed"),
-			path = Path.join([root, "app", "src", "app", "Main.hx"]);
-		FileSystem.createDirectory(Path.directory(path));
-		File.saveContent(Path.join([root, "demo.workspace.toml"]),
+			path = Paths.join([root, "app", "src", "app", "Main.hx"]);
+		HostFiles.createDirectory(Paths.directory(path));
+		HostFiles.writeText(Paths.join([root, "demo.workspace.toml"]),
 			'version = 1\nmembers = ["app"]\n\n[defaults.lint]\nenable = ['
 			+ [for (rule in ModuleLint.RULES) '"$rule"'].join(", ") + ']\ndisable = ["default"]\n$workspace');
-		File.saveContent(Path.join([root, "app", "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([root, "app", "haxeon.toml"]),
 			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "app"\n$manifest');
-		File.saveContent(Path.join([root, "app", "src", "app", "Handle.hx"]), HANDLE.join("\n"));
-		File.saveContent(path, source);
+		HostFiles.writeText(Paths.join([root, "app", "src", "app", "Handle.hx"]), HANDLE.join("\n"));
+		HostFiles.writeText(path, source);
 		return {root: root, path: path, uri: FileUri.fromPath(path)};
 	}
 
@@ -978,8 +983,8 @@ class LspLintMain {
 
 	static function same(actual:Array<String>, expected:Array<String>, message:String):Void {
 		var left = actual.copy(), right = expected.copy();
-		left.sort(Reflect.compare);
-		right.sort(Reflect.compare);
+		std.Comparison.sort(left);
+		std.Comparison.sort(right);
 		assertEqual(left.join("\n"), right.join("\n"), message);
 	}
 
@@ -1039,8 +1044,7 @@ class LspLintMain {
 			lines.insert(broken, "\tvar wrong:Int = \"text\";");
 			var beside = lintLines(edited());
 			for (rule in ["no-typedef-mutation", "mutex-defer-release", "throw-non-exception"])
-				assertTrue(beside.contains(Lambda.find(commentedLines(lines),
-					line -> StringTools.startsWith(line, rule))
+				assertTrue(beside.contains(commentedLines(lines).find(line -> line.startsWith(rule))
 					?? rule), 'no $rule beside an error, got $beside');
 			lines.splice(broken, 1);
 			same(lintLines(edited()), commentedLines(lines), "once the error is gone");
@@ -1067,7 +1071,7 @@ class LspLintMain {
 				assertTrue(cancelled, 'typed rules cancelled at step $step ended');
 				assertEqual(@:privateAccess lint.cachedTyped.length, 0, "typed findings kept of a pass given up");
 			}
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			_ = FileTree.removeAll(project.root);
 			throw e;
 		}
@@ -1096,7 +1100,7 @@ class LspLintMain {
 					lines.join("\n")),
 					project.uri)), commentedLines(lines), 'a long document moved by edit $version');
 			}
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			_ = FileTree.removeAll(project.root);
 			throw e;
 		}
@@ -1110,7 +1114,7 @@ class LspLintMain {
 			try
 				found = lintLines(findPublishedDiagnostics(openDocument(makeProtocol(project.root), project.uri, text),
 					project.uri))
-			catch (e:haxe.Exception) {
+			catch (e:Exception) {
 				_ = FileTree.removeAll(project.root);
 				throw e;
 			}
@@ -1133,7 +1137,7 @@ class LspLintMain {
 		off.insert(3, "// @lint:off undisposed-field");
 		same(shown(off, "", ""),
 			without(off,
-			["throw-non-exception", "undisposed-field"]).filter(line -> !StringTools.startsWith(line, "@lint")),
+			["throw-non-exception", "undisposed-field"]).filter(line -> !line.startsWith("@lint")),
 			"rules the file turns off");
 	}
 
@@ -1154,7 +1158,7 @@ class LspLintMain {
 							if (diagnostic.code == "W1010" || diagnostic.code == "throw-non-exception")
 							'${diagnostic.source}:${diagnostic.code}:${diagnostic.severity}'
 					].join(" "));
-			} catch (e:haxe.Exception) {
+			} catch (e:Exception) {
 				_ = FileTree.removeAll(project.root);
 				throw e;
 			}
@@ -1175,7 +1179,7 @@ class LspLintMain {
 	}
 
 	static function requestCodeActions(protocol:LspProtocol, id:Int, uri:String, range:Dynamic):Array<Dynamic> {
-		var res = request(protocol, Json.stringify({
+		var res = request(protocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: id,
 			method: "textDocument/codeAction",
@@ -1185,14 +1189,14 @@ class LspLintMain {
 				context: {diagnostics: []}
 			}
 		}));
-		assertTrue(res.error == null, 'textDocument/codeAction failed: ${Json.stringify(res)}');
+		assertTrue(res.error == null, 'textDocument/codeAction failed: ${DynamicJson.stringify(res)}');
 		return cast res.result;
 	}
 
 	static function request(protocol:LspProtocol, message:String):Dynamic {
 		var responses = protocol.handle(message);
 		assertTrue(responses.length >= 1, "Expected at least one JSON-RPC response");
-		return Json.parse(responses[0]);
+		return DynamicJson.parse(responses[0]);
 	}
 
 	static function findPublishedDiagnostics(messages:Array<Dynamic>, uri:String):Array<Dynamic> {
@@ -1223,7 +1227,7 @@ class LspLintMain {
 
 	static function workspaceChangesFor(action:Dynamic, uri:String):Array<Dynamic> {
 		assertTrue(action.edit != null && action.edit.changes != null, "Expected WorkspaceEdit.changes");
-		var edits:Null<Array<Dynamic>> = Reflect.field(action.edit.changes, uri);
+		var edits:Null<Array<Dynamic>> = DynamicAccess.field(action.edit.changes, uri);
 		if (edits == null)
 			throw 'Assertion failed: Expected WorkspaceEdit.changes entry for $uri';
 		return edits;
@@ -1240,7 +1244,7 @@ class LspLintMain {
 				}
 		];
 		resolved.sort((a, b) -> a.start - b.start);
-		var bytes = haxe.io.Bytes.ofString(source);
+		var bytes = Bytes.ofString(source);
 		var out = new std.text.StringBuilder(), cursor = 0;
 		for (edit in resolved) {
 			if (edit.start > cursor)
@@ -1254,8 +1258,8 @@ class LspLintMain {
 	}
 
 	static function createTempDir(prefix:String):String {
-		var dir = Path.join(["/tmp", prefix + "-" + Std.string(Std.int(Sys.time() * 1000000))]);
-		FileSystem.createDirectory(dir);
+		var dir = Paths.join(["/tmp", prefix + "-" + ValueText.of(Math.trunc(Clock.unixTime() * 1000000))]);
+		HostFiles.createDirectory(dir);
 		return dir;
 	}
 

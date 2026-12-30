@@ -10,6 +10,11 @@ import compiler.ir.reuse.IrStageMemos;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.QuerySummary;
+import platform.Console;
+import runtime.NumberText;
+import std.io.BufferedReader;
+import std.io.Stdio;
+import std.process.Environment;
 
 /**
  * What one per-function stage costs per function on a warm build, the stage driver (`IrFunctionStages.run`: a computed kind per
@@ -39,16 +44,16 @@ class StageCostMain {
 	static inline final FACT_KEYS = 64;
 
 	static function main() {
-		var args = Sys.args();
+		var args = Environment.arguments();
 		if (args.length != 5) {
-			Sys.println("usage: StageCostMain driver|engine|access CASE STAGES FUNCTIONS BUILDS");
-			Sys.exit(2);
+			println("usage: StageCostMain driver|engine|access CASE STAGES FUNCTIONS BUILDS");
+			Environment.exit(2);
 		}
 		var driver = args[0],
 			scenario = args[1],
-			stages = Std.parseInt(args[2]) ?? 0,
-			count = Std.parseInt(args[3]) ?? 0,
-			builds = Std.parseInt(args[4]) ?? 0;
+			stages = NumberText.parseIntPrefix(args[2]) ?? 0,
+			count = NumberText.parseIntPrefix(args[3]) ?? 0,
+			builds = NumberText.parseIntPrefix(args[4]) ?? 0;
 		var reads = switch scenario {
 			case _ if (driver == "access" || driver == "inliner" || driver == "value-arrays"): 0;
 			case "held": 0;
@@ -73,14 +78,15 @@ class StageCostMain {
 		}
 		run(0);
 		run(1);
-		Sys.println("ready");
-		Sys.stdout().flush();
-		Sys.stdin().readLine();
+		var input = new BufferedReader(Stdio.stdin());
+		println("ready");
+		Console.flush();
+		_ = input.readLine().unwrap();
 		for (build in 2...builds + 2)
 			run(build);
-		Sys.println("done");
-		Sys.stdout().flush();
-		Sys.stdin().readLine();
+		println("done");
+		Console.flush();
+		_ = input.readLine().unwrap();
 	}
 
 	/** The stage driver: the input put into the session's database, then each stage run through its kind. */
@@ -357,7 +363,7 @@ class BenchPass extends IrFunctionPass {
 	}
 
 	override public function fact(kind:Int, key:String):Int
-		return key == keys[64] ? build % 2 : counts[Std.parseInt(key.utf8Bytes().drop(4)) ?? 0];
+		return key == keys[64] ? build % 2 : counts[NumberText.parseIntPrefix(key.utf8Bytes().drop(4)) ?? 0];
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return functions;

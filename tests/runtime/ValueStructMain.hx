@@ -4,7 +4,9 @@ import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.persistence.HlTypeDefStateCodec;
 import compiler.core.Diagnostic.CompileError;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.ValueText;
+import std.process.Environment;
 
 class ValueStructMain {
 	static function main():Void {
@@ -28,7 +30,7 @@ class ValueStructMain {
 			throw "value structures must emit HSTRUCT and packed embedded fields";
 		// The standard library's value classes are structures too: every one must survive the round trip, as it was.
 		function structures(types:Array<HlTypeDef>):Array<String>
-			return [for (type in types) if (type.match(Structure(_, _, _, _, _, _))) Std.string(type)];
+			return [for (type in types) if (type.match(Structure(_, _, _, _, _, _))) ValueText.of(type)];
 		var module = result.artifact.hashLink().module,
 			restored = HlTypeDefStateCodec.decode(HlTypeDefStateCodec.encode(module.types), module.strings.length,
 				module.globals.length);
@@ -59,7 +61,7 @@ class ValueStructMain {
 		var nativeResult = nativeValue.compile("Main");
 		if ([for (object in nativeResult.ir.objects) if (object.name == "Point") object].length != 0)
 			throw "C-represented values must not produce HashLink object declarations";
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 
 	static function expectCompileError(source:String, expected:String):Void {

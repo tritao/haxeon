@@ -1,3 +1,5 @@
+import std.process.Environment;
+
 @:hlNative("jit_native_properties")
 extern class NativeProperties {
 	static function flagged_throw():Void;
@@ -17,13 +19,13 @@ class JitNativePropertiesMain {
 
 	static function main():Void {
 		if (rotate(1, 2, 3, 0.25, 0.75, false) != 320.5)
-			Sys.exit(4);
+			Environment.exit(4);
 		try {
 			rotate(1, 2, 3, 0.25, 0.75, true);
-			Sys.exit(5);
+			Environment.exit(5);
 		} catch (_:Dynamic) {
 			if (!NativeProperties.rotation_ok())
-				Sys.exit(6);
+				Environment.exit(6);
 		}
 		var caught = 0;
 		var live = 3.25;
@@ -32,14 +34,14 @@ class JitNativePropertiesMain {
 		} catch (_:Dynamic) {
 			caught++;
 			if (live != 3.25)
-				Sys.exit(1);
+				Environment.exit(1);
 		}
 		try {
 			NativeProperties.unflagged_throw();
 		} catch (_:Dynamic) {
 			caught++;
 			if (live != 3.25)
-				Sys.exit(2);
+				Environment.exit(2);
 		}
 		var total = 0.0;
 		for (i in 0...1000) {
@@ -48,7 +50,7 @@ class JitNativePropertiesMain {
 			total += before + result;
 		}
 		if (caught != 2 || total != 1000000.0)
-			Sys.exit(3);
-		Sys.println("PASS: external native noreturn declarations and ordinary loop calls");
+			Environment.exit(3);
+		println("PASS: external native noreturn declarations and ordinary loop calls");
 	}
 }

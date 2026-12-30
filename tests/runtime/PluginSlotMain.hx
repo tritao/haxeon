@@ -1,5 +1,5 @@
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.code.PluginSlot;
 import std.code.PluginSlot.PluginSlotStatus;
 import std.code.PluginState;
@@ -76,7 +76,7 @@ class PluginSlotMain {
 		testRestoreFailure(events);
 		testCandidateCleanupFailure(events);
 		testRecoveryFailure(events);
-		Sys.println("PASS: plugin slot lifecycle and state migration contract");
+		println("PASS: plugin slot lifecycle and state migration contract");
 	}
 
 	static function testStateEnvelope():Void {

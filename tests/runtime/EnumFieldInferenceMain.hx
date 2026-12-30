@@ -33,6 +33,6 @@ class EnumFieldInferenceMain {
 		live.dispose();
 		if (value != 100 + 40 + 2 + 1000 + 5 + 70000 + 300000)
 			throw 'Enum constructor fields were typed or initialized wrongly: $value';
-		Sys.println("PASS: fields initialized with enum constructors or enum abstract values infer their type");
+		println("PASS: fields initialized with enum constructors or enum abstract values infer their type");
 	}
 }

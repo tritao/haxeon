@@ -1,8 +1,10 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
+import runtime.NumberText;
 import std.bytes.SegmentedBytes;
 import std.memory.Collector;
+import std.process.Environment;
 
 /** Repeatedly add and remove the last root of two specializations in one plain compiler session. */
 class GenericChurnMain {
@@ -20,7 +22,7 @@ class GenericChurnMain {
 		var result = compiler.compile("Main", null, false);
 		var count = 0;
 		for (fn in result.ir.functions)
-			if (StringTools.startsWith(fn.name, "$generic:Lib.pick["))
+			if (fn.name.startsWith("$generic:Lib.pick["))
 				count++;
 		if (count != expected)
 			throw 'edit $edit expected $expected specializations and found $count';
@@ -28,8 +30,8 @@ class GenericChurnMain {
 	}
 
 	static function main():Void {
-		var args = Sys.args();
-		var cycles = args.length == 0 ? 500 : Std.parseInt(args[0]) ?? 0;
+		var args = Environment.arguments();
+		var cycles = args.length == 0 ? 500 : NumberText.parseIntPrefix(args[0]) ?? 0;
 		if (cycles < 1 || args.length > 2 || (args.length == 2 && args[1] != "--check-reuse"))
 			throw "usage: GenericChurnMain [CYCLES [--check-reuse]]";
 		var expressions = [
@@ -52,6 +54,6 @@ class GenericChurnMain {
 			if (edit % 100 == 0 || edit == edits)
 				Collector.printLiveCensus('churn-$edit');
 		}
-		Sys.println('PASS: $edits edits in $cycles cycles matched fresh output and specialization counts');
+		println('PASS: $edits edits in $cycles cycles matched fresh output and specialization counts');
 	}
 }

@@ -3,8 +3,10 @@ import compiler.Compiler.CompileResult;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.bytes.Bytes;
 
 /**
  * The files a request names are the program's, not the session's identity: a session takes a file added to the manifest, one
@@ -17,17 +19,17 @@ class SourceManifestChangeMain {
 	static var root:String = "";
 
 	static function main():Void {
-		root = FileSystem.fullPath(".") + "/out/source-manifest-change-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		root = HostFiles.fullPath(".") + "/out/source-manifest-change-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		testWarmSession();
 		testQueryStore();
-		Sys.println("PASS: adding, removing and renaming source files keeps the session warm and builds what a new session builds");
+		println("PASS: adding, removing and renaming source files keeps the session warm and builds what a new session builds");
 	}
 
 	static function testWarmSession():Void {
 		var dir = root + "/warm";
-		FileSystem.createDirectory(dir);
-		FileSystem.createDirectory(dir + "/tools");
+		HostFiles.createDirectory(dir);
+		HostFiles.createDirectory(dir + "/tools");
 		save(dir, "Main.hx", "class Main { public static function main():Int return Util.value() + Helper.value(); }");
 		save(dir, "Util.hx", "class Util { public static function value():Int return 1; }");
 		save(dir, "Helper.hx", "class Helper { public static function value():Int return 2; }");
@@ -53,7 +55,7 @@ class SourceManifestChangeMain {
 		expectUntyped(used.result, "Util.value", "a use of the added file");
 
 		// A file that leaves the manifest and the disk while something reads it fails the build, and the session stays as it was.
-		FileSystem.deleteFile(dir + "/Extra.hx");
+		HostFiles.deleteFile(dir + "/Extra.hx");
 		files.remove("Extra.hx");
 		var broken = build(session, dir, files, roots);
 		expect(broken.failure != null, "a build without a file its program reads fails");
@@ -66,14 +68,14 @@ class SourceManifestChangeMain {
 			"the build after the failed one is the build before it");
 
 		// Removing the file with its reader's use.
-		FileSystem.deleteFile(dir + "/Extra.hx");
+		HostFiles.deleteFile(dir + "/Extra.hx");
 		files.remove("Extra.hx");
 		save(dir, "Main.hx", "class Main { public static function main():Int return Util.value() + Helper.value(); }");
 		var removed = buildSame(session, dir, files, "a removed file", roots);
 		expectUntyped(removed.result, "Util.value", "a removed file");
 
 		// A renamed file: its module goes, the new one comes, and its reader is typed against it.
-		FileSystem.rename(dir + "/Util.hx", dir + "/Utility.hx");
+		HostFiles.rename(dir + "/Util.hx", dir + "/Utility.hx");
 		save(dir, "Utility.hx", "class Utility { public static function value():Int return 1; }");
 		files.remove("Util.hx");
 		files.push("Utility.hx");
@@ -83,7 +85,7 @@ class SourceManifestChangeMain {
 		expectUntyped(renamed.result, "Helper.value", "a renamed file");
 
 		// A file moved to another root keeps its module: nothing reads it as another.
-		FileSystem.rename(dir + "/Helper.hx", dir + "/tools/Helper.hx");
+		HostFiles.rename(dir + "/Helper.hx", dir + "/tools/Helper.hx");
 		files.remove("Helper.hx");
 		files.push("tools/Helper.hx");
 		var moved = buildSame(session, dir, files, "a file moved between roots", roots);
@@ -92,7 +94,7 @@ class SourceManifestChangeMain {
 		expect(movedBack.result.retyped.length == 0, "the same files again type nothing: " + movedBack.result.retyped);
 
 		// A file left on disk under a root but gone from the manifest is found there, as a new session finds it.
-		FileSystem.rename(dir + "/tools/Helper.hx", dir + "/Helper.hx");
+		HostFiles.rename(dir + "/tools/Helper.hx", dir + "/Helper.hx");
 		files.remove("tools/Helper.hx");
 		files.push("Helper.hx");
 		buildSame(session, dir, files, "the file moved back", roots);
@@ -102,14 +104,14 @@ class SourceManifestChangeMain {
 
 		// A file loaded from a root that is deleted leaves the program; one that reads it fails as in a new session, and the
 		// session goes on once it is back.
-		FileSystem.rename(dir + "/Helper.hx", dir + "/Helper.saved");
+		HostFiles.rename(dir + "/Helper.hx", dir + "/Helper.saved");
 		var deleted = build(session, dir, files, roots);
 		expect(deleted.failure != null && deleted.reused,
 			"a deleted file read from a root fails the build in the warm session");
-		File.copy(dir + "/Helper.saved", dir + "/Helper.hx");
+		HostFiles.copy(dir + "/Helper.saved", dir + "/Helper.hx");
 		buildSame(session, dir, files, "a file read from a root, back after its deletion", roots);
 		save(dir, "Main.hx", "class Main { public static function main():Int return Utility.value(); }");
-		FileSystem.deleteFile(dir + "/Helper.hx");
+		HostFiles.deleteFile(dir + "/Helper.hx");
 		var unread = buildSame(session, dir, files, "a deleted file read from a root, no longer read", roots);
 		expectUntyped(unread.result, "Utility.value", "a deleted file read from a root");
 	}
@@ -120,12 +122,12 @@ class SourceManifestChangeMain {
 	 */
 	static function testQueryStore():Void {
 		var dir = root + "/store";
-		FileSystem.createDirectory(dir);
+		HostFiles.createDirectory(dir);
 		save(dir, "Main.hx", "class Main { public static function main():Int return Util.value(); }");
 		save(dir, "Util.hx", "class Util { public static function value():Int return 1; }");
 		save(dir, "Extra.hx", "class Extra { public static function value():Int return 4; }");
 		var store = ["--build-cache=" + dir + "/cache"];
-		function stored(files:Array<String>):{answered:Bool, restored:Bool, bytes:haxe.io.Bytes} {
+		function stored(files:Array<String>):{answered:Bool, restored:Bool, bytes:Bytes} {
 			// As a one-shot build (`CompilerDriver.compileOnce`), keeping the result to see what the store restored.
 			var request = CompilerArguments.parse(arguments(dir, files, "main.hl", store)),
 				session = new CompilerSession(),
@@ -139,14 +141,14 @@ class SourceManifestChangeMain {
 			session.saveOneShotQueryStore(request);
 			return {
 				answered: answer != null,
-				restored: restored != null && !StringTools.startsWith(restored, "0 "),
-				bytes: File.getBytes(dir + "/main.hl")
+				restored: restored != null && !restored.startsWith("0 "),
+				bytes: HostFiles.readBytes(dir + "/main.hl")
 			};
 		}
-		function same(files:Array<String>, label:String):{answered:Bool, restored:Bool, bytes:haxe.io.Bytes} {
+		function same(files:Array<String>, label:String):{answered:Bool, restored:Bool, bytes:Bytes} {
 			var built = stored(files), expected = fresh(dir, files);
 			expect(expected.failure == null, label + ": a new session builds: " + expected.failure);
-			expect(built.bytes.compare(File.getBytes(dir + "/fresh.hl")) == 0,
+			expect(built.bytes.compare(HostFiles.readBytes(dir + "/fresh.hl")) == 0,
 				label + ": the store's build is a new session's");
 			return built;
 		}
@@ -163,8 +165,8 @@ class SourceManifestChangeMain {
 		expect(!removed.answered,
 			"a removed file, still on disk, is not answered by the stored result of the files with it");
 		expect(removed.restored, "a removed file restores the unchanged modules from the store");
-		var stores = [for (entry in FileSystem.readDirectory(dir + "/cache"))
-			if (FileSystem.isDirectory(dir + "/cache/" + entry)) entry];
+		var stores = [for (entry in HostFiles.readDirectory(dir + "/cache"))
+			if (HostFiles.isDirectory(dir + "/cache/" + entry)) entry];
 		expect(stores.length == 1, "one store serves every set of files: " + stores);
 	}
 
@@ -202,7 +204,7 @@ class SourceManifestChangeMain {
 		} catch (error:compiler.core.InternalError) {
 			throw error;
 		} catch (error:Dynamic) {
-			return {result: null, failure: Std.string(error), reused: reused};
+			return {result: null, failure: ValueText.of(error), reused: reused};
 		}
 	}
 
@@ -233,7 +235,7 @@ class SourceManifestChangeMain {
 			label + ": " + name + " is not typed again: " + result.retyped);
 
 	static function save(dir:String, file:String, text:String):Void
-		File.saveContent(dir + "/" + file, text);
+		HostFiles.writeText(dir + "/" + file, text);
 
 	static function expect(condition:Bool, message:String):Void
 		if (!condition)

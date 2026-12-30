@@ -2,7 +2,8 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
  * A type named only as a cast's target loads its module, even when nothing else references it and
@@ -24,6 +25,6 @@ class CastTypeMain {
 		compiler.update("app/Measure.hx", MEASURE);
 		compiler.update("app/Main.hx", MAIN);
 		var result = compiler.compile("app.Main");
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

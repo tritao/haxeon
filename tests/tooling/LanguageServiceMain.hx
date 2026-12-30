@@ -2,9 +2,14 @@ import LspTestSupport.byteOf;
 import LspTestSupport.byteOfLast;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.Paths;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.Formatter;
 import compiler.service.LanguageService;
+import platform.HostFiles;
+import runtime.ValueText;
+import std.fs.Files;
+import std.time.Clock;
 
 class LanguageServiceMain {
 	static function main():Void {
@@ -44,7 +49,7 @@ class LanguageServiceMain {
 		try
 			library.compile("Helper")
 		catch (error:Dynamic)
-			rejectedExecutable = Std.string(error).contains("entry point");
+			rejectedExecutable = ValueText.of(error).contains("entry point");
 		if (!rejectedExecutable)
 			throw "executable compilation accepted a library without main";
 
@@ -73,7 +78,7 @@ class LanguageServiceMain {
 		if (rangeFormatted == null || !rangeFormatted.contains("\nvar text")
 			|| !rangeFormatted.contains("\n    return 42;"))
 			throw "range formatting changed text outside the selected syntax line";
-		var crlfSource = StringTools.replace(formatSource, "\n", "\r\n"),
+		var crlfSource = formatSource.replace("\n", "\r\n"),
 			crlfFormatted = Formatter.format(crlfSource, FormatConfigTools.make(2, true));
 		if (crlfFormatted == null || !crlfFormatted.contains("\r\n")
 			|| byteOf(crlfFormatted, "\n") != byteOf(crlfFormatted, "\r\n") + 1)
@@ -162,7 +167,7 @@ class LanguageServiceMain {
 			|| values.indexOf("base") >= 0
 			|| [for (label in statics.concat(values)) if (label.contains("$")) label].length > 0)
 			throw 'language service did not complete enum members: statics $statics, values $values';
-		Sys.println("PASS: enum statics, constants and methods complete, and constant getters stay hidden");
+		println("PASS: enum statics, constants and methods complete, and constant getters stay hidden");
 		var classPosition = byteOf(source, "Editor.make") + "Editor.".byteLength(),
 			classCompletion = service.complete("Main.hx", classPosition),
 			hasMake = false;
@@ -253,7 +258,7 @@ class LanguageServiceMain {
 			|| oneIndex <= candidateIndex
 			|| twoIndex <= candidateIndex
 			|| expectedCompletion[twoIndex].insertText != "Two("
-			|| !StringTools.startsWith(Needed.present(expectedCompletion[candidateIndex].sortText, "sortText"), "0_"))
+			|| !Needed.present(expectedCompletion[candidateIndex].sortText, "sortText").startsWith("0_"))
 			throw "expected-type completion ranking or enum insertion failed";
 		var methodPosition = byteOfLast(source, "open") + 2,
 			definition = service.definition("Main.hx", methodPosition);
@@ -421,10 +426,9 @@ class LanguageServiceMain {
 			|| !definesAt("lib/Source.hx", defaultSource, "next(); return", 1, nextDeclaration)
 			|| defaultHover("lib/Source.hx", defaultSource, "visit(value)", 7) != "value:T"
 			|| defaultHover("lib/Lonely.hx", lonelySource, "return twice", 8) != "twice:Int"
-			|| !Lambda.exists(firstCompletion, item -> item.label == "first" && item.detail == "first:T"))
+			|| !firstCompletion.exists(item -> item.label == "first" && item.detail == "first:T"))
 			throw "language service did not index interface default bodies in the interface's terms";
-		var editedDefault = StringTools.replace(defaultSource, "var first = next();",
-			"var first = next(); var second = first;");
+		var editedDefault = defaultSource.replace("var first = next();", "var first = next(); var second = first;");
 		defaultService.update("lib/Source.hx", editedDefault);
 		defaultService.compile("app.Main");
 		if (defaultHover("lib/Source.hx", editedDefault, "first;", 1) != "first:T"
@@ -445,8 +449,7 @@ class LanguageServiceMain {
 			throw 'language service did not index the bodies typed for their errors alone: $loudHover, $bothHover';
 		// A type error elsewhere in the interface's module leaves its default typed and indexed.
 		var brokenService = new LanguageService("stdlib"),
-			brokenSource = "function broken():Int return \"text\";\n" + StringTools.replace(lonelySource,
-				"package lib; ", "");
+			brokenSource = "function broken():Int return \"text\";\n" + lonelySource.replace("package lib; ", "");
 		brokenService.update("Broken.hx", brokenSource);
 		try {
 			brokenService.analyze("Broken");
@@ -716,7 +719,7 @@ class LanguageServiceMain {
 		var largeService = new LanguageService("stdlib"),
 			largeSource = new std.text.StringBuilder();
 		for (index in 0...260)
-			largeSource.append('function candidate${StringTools.lpad(Std.string(index), "0", 3)}():Int return $index; ');
+			largeSource.append('function candidate${ValueText.of(index).padStart(3, "0")}():Int return $index; ');
 		largeSource.append("function main():Int return 0;");
 		var largeText = largeSource.toString();
 		largeService.update("Large.hx", largeText);
@@ -761,7 +764,7 @@ class LanguageServiceMain {
 		// A module removed while another configuration is active leaves no name resolution behind in the one that waits.
 		var removalService = new LanguageService("stdlib");
 		// The waiting compiler must be kept whatever the heap holds: a process that ran other work is past the default budget.
-		removalService.configurationHeapBudget = haxe.Int64.make(0x7FFFFFFF, 0);
+		removalService.configurationHeapBudget = Int64.fromHalves(0x7FFFFFFF, 0);
 		removalService.configure("removal-a", "removal-scope-a", []);
 		removalService.update("first/Twin.hx", "package first; class Twin { public function new() {} }");
 		removalService.update("second/Twin.hx", "package second; class Twin { public function new() {} }");
@@ -993,15 +996,15 @@ class LanguageServiceMain {
 		];
 		if (failedLocals.indexOf("count") < 0)
 			throw 'completion in the failed function lost its locals: $failedLocals';
-		var discoveredRoot = haxe.io.Path.join([
-			Sys.getCwd(),
+		var discoveredRoot = Paths.join([
+			Files.workingDirectory().toString(),
 			"out",
-			"language-service-index-" + Std.int(Sys.time() * 1000)
+			"language-service-index-" + Math.trunc(Clock.unixTime() * 1000)
 		]),
 			discoveredPath = discoveredRoot + "/workspace/lib/Loaded.hx",
 			discoveredService = new LanguageService("stdlib");
-		sys.FileSystem.createDirectory(discoveredRoot + "/workspace/lib");
-		sys.io.File.saveContent(discoveredPath,
+		HostFiles.createDirectory(discoveredRoot + "/workspace/lib");
+		HostFiles.writeText(discoveredPath,
 			"package workspace.lib; class Loaded { public static function discoveredSlate():Int return 42; }");
 		discoveredService.update("Entry.hx",
 			"import workspace.lib.Loaded; function main():Int return Loaded.discoveredSlate();");
@@ -1019,10 +1022,10 @@ class LanguageServiceMain {
 		var discovered = discoveredService.cachedWorkspaceSymbols("discoveredSlate");
 		if (discovered.isIncomplete || discovered.symbols.length != 1)
 			throw "incremental workspace indexing missed a module loaded during analysis";
-		sys.FileSystem.deleteFile(discoveredPath);
-		sys.FileSystem.deleteDirectory(discoveredRoot + "/workspace/lib");
-		sys.FileSystem.deleteDirectory(discoveredRoot + "/workspace");
-		sys.FileSystem.deleteDirectory(discoveredRoot);
+		HostFiles.deleteFile(discoveredPath);
+		HostFiles.deleteDirectory(discoveredRoot + "/workspace/lib");
+		HostFiles.deleteDirectory(discoveredRoot + "/workspace");
+		HostFiles.deleteDirectory(discoveredRoot);
 		// An open document is analysed as its own entry. Here it reaches host.Application only through the `extends`
 		// clause of the interface it imports, as exosuit's app reaches UiApplication through DesktopUiApplication.
 		var headerService = new LanguageService("stdlib"),
@@ -1048,7 +1051,7 @@ class LanguageServiceMain {
 		deferredImportedBodies();
 		dependentsAnalyzedFirst();
 		reusedDeclarations();
-		Sys.println("PASS: compiler-backed language service snapshot works");
+		println("PASS: compiler-backed language service snapshot works");
 	}
 
 	static function wireAndRpcDeclarations():Void {
@@ -1102,7 +1105,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 			if (hover == null || !hover.contains(call.parameter) || documentation == null
 				|| !documentation.markdown.contains("Haxeon generates"))
 				throw '${call.name}: hover omitted the declaration signature or documentation ($hover)';
-			if (definition == null || !StringTools.endsWith(definition.path, "/" + call.module + ".hx")
+			if (definition == null || !definition.path.endsWith("/" + call.module + ".hx")
 				|| !definition.span.file.slice(definition.span.start, definition.span.end).contains(call.name))
 				throw '${call.name}: definition did not reach the stdlib declaration';
 			if (signature == null || !signature.label.contains(call.parameter))
@@ -1153,7 +1156,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		}
 		check("after a build");
 		// Another body of the module fails: the declarations that typed keep their types next to the error.
-		var broken = StringTools.replace(lib, "return Lib.scale(2) * 2;", "return Lib.scale(2) * missing;");
+		var broken = lib.replace("return Lib.scale(2) * 2;", "return Lib.scale(2) * missing;");
 		service.update("Lib.hx", broken);
 		var rejected = try {
 			service.analyze("Main");
@@ -1188,7 +1191,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 			return found == null ? null : found.span.file.path;
 		}
 		for (edit in 0...3) {
-			text = StringTools.replace(main, "return size;", 'return size + $edit;');
+			text = main.replace("return size;", 'return size + $edit;');
 			service.update("Main.hx", text);
 			var found = declaredIn();
 			if (found != "Shape.hx")
@@ -1248,7 +1251,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 					service.analyze("Main")
 				catch (_:CompileError) {}
 				var found = [for (diagnostic in service.diagnostics("Main.hx")) diagnostic.message];
-				found.sort(Reflect.compare);
+				std.Comparison.sort(found);
 				return found.join("\n");
 			}
 			var expected = errors();
@@ -1256,7 +1259,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 				throw 'retyped caller (deferred: $defers): the first analysis reports [$expected]';
 			// A comment in one body retypes that body, then those it moved.
 			for (name in ["labelled", "counted", "sized", "made"]) {
-				text = StringTools.replace(text, 'var $name:', '/* edited */ var $name:');
+				text = text.replace('var $name:', '/* edited */ var $name:');
 				service.update("Main.hx", text);
 				var actual = errors();
 				if (actual != expected)
@@ -1289,34 +1292,32 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 			{
 				label: "a field missing from an inferred return",
 				changed: [
-					"Main" => StringTools.replace(StringTools.replace(main, "Lib.ready()", "Lib.inferred()"),
-						"+ lib.size",
-						"+ lib.missing")
+					"Main" => main.replace("Lib.ready()", "Lib.inferred()").replace("+ lib.size", "+ lib.missing")
 				]
 			},
 			{
 				label: "an error in the open file",
-				changed: ["Main" => StringTools.replace(main, "held.value + lib.size", "held.value + lib.missing")]
+				changed: ["Main" => main.replace("held.value + lib.size", "held.value + lib.missing")]
 			},
 			{
 				label: "a wrong type from an inferred return",
-				changed: ["Main" => StringTools.replace(main, "total:Int = held.value", "total:String = held.value")]
+				changed: ["Main" => main.replace("total:Int = held.value", "total:String = held.value")]
 			},
 			{
 				label: "an unknown name in the open file",
-				changed: ["Main" => StringTools.replace(main, "new Holder(", "new Missing(")]
+				changed: ["Main" => main.replace("new Holder(", "new Missing(")]
 			},
 			{
 				label: "an error in an imported body",
-				changed: ["Deep" => StringTools.replace(deep, "value * 2", "value * absent")]
+				changed: ["Deep" => deep.replace("value * 2", "value * absent")]
 			},
 			{
 				label: "a type error in an imported body",
-				changed: ["Lib" => StringTools.replace(lib, "return new Lib(1)", 'return new Lib("one")')]
+				changed: ["Lib" => lib.replace("return new Lib(1)", 'return new Lib("one")')]
 			},
 			{
 				label: "an unknown type in an imported declaration",
-				changed: ["Deep" => StringTools.replace(deep, "class Deep {", "class Deep { public var lost:Nothing;")]
+				changed: ["Deep" => deep.replace("class Deep {", "class Deep { public var lost:Nothing;")]
 			}
 		];
 		function service(texts:Map<String, String>):LanguageService {
@@ -1346,7 +1347,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		}
 		function errors(result:LanguageService, name:String):String {
 			var found = [for (diagnostic in result.diagnostics(name + ".hx")) diagnostic.format()];
-			found.sort(Reflect.compare);
+			std.Comparison.sort(found);
 			return found.join("\n");
 		}
 		function same(label:String, deferring:LanguageService, full:LanguageService, name:String):Void {
@@ -1381,7 +1382,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 				{name: "Main", text: texts.get("Main") + " // edited"},
 				{
 					name: "Holder",
-					text: StringTools.replace(Needed.present(texts.get("Holder"), "Holder"), "public var value:T;",
+					text: Needed.present(texts.get("Holder"), "Holder").replace("public var value:T;",
 						"public var value:T; public var added:Int = 0;")
 				},
 				{name: "Deep", text: deep}
@@ -1425,7 +1426,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		}
 		function errors(result:LanguageService, name:String):String {
 			var found = [for (diagnostic in result.diagnostics(name + ".hx")) diagnostic.format()];
-			found.sort(Reflect.compare);
+			std.Comparison.sort(found);
 			return found.join("\n");
 		}
 		for (name => text in texts)
@@ -1435,27 +1436,26 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 			// A shared type gains a field: the other declarations are kept.
 			{
 				name: "Holder",
-				text: StringTools.replace(holder, "public var value:T;", "public var value:T; public var more:T;")
+				text: holder.replace("public var value:T;", "public var value:T; public var more:T;")
 			},
 			// A type an unedited module declares a field of goes, and comes back.
-			{name: "Shapes", text: StringTools.replace(shapes, "class Shape ", "class Square ")},
+			{name: "Shapes", text: shapes.replace("class Shape ", "class Square ")},
 			{name: "Holder", text: holder},
 			{name: "Shapes", text: shapes},
 			// A declaration names a type there is not, and then there is.
 			{
 				name: "Other",
-				text: StringTools.replace(other, "public var count:Int = 0;",
-					"public var count:Int = 0; public var later:Later;")
+				text: other.replace("public var count:Int = 0;", "public var count:Int = 0; public var later:Later;")
 			},
-			{name: "Holder", text: StringTools.replace(holder, "class Holder<T>", "class Later {} class Holder<T>")},
+			{name: "Holder", text: holder.replace("class Holder<T>", "class Later {} class Holder<T>")},
 			{
 				name: "Other",
-				text: StringTools.replace(other, "public var count:Int = 0;",
+				text: other.replace("public var count:Int = 0;",
 					"public var count:Int = 0; public var found:Holder<Int>;")
 			},
 			{
 				name: "Holder",
-				text: StringTools.replace(holder, "public var value:T;", "public var value:T; public var last:Int = 0;")
+				text: holder.replace("public var value:T;", "public var value:T; public var last:Int = 0;")
 			}
 		];
 		for (index => step in steps) {

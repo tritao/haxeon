@@ -1,7 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Final fields on anonymous types remain read-only through nested access. */
 class FinalAnonymousMain {
@@ -31,6 +32,7 @@ class FinalAnonymousMain {
 		compiler.update("Main.hx",
 			'typedef Frame = { final x:Float; }
 	function main():Int { var value:Frame = {x: 2.0}; return value.x == 2.0 ? 42 : 1; }');
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0],
+			compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

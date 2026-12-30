@@ -2,9 +2,9 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import compiler.driver.QueryStoreFiles;
-import haxe.io.Bytes;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.bytes.Bytes;
 
 /**
  * Sessions that share a query store with others, which may discard it, or write it anew, between two of their builds: a segment of
@@ -13,9 +13,9 @@ import sys.io.File;
  */
 class QueryStoreSharedMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/query-store-shared-test-" + Std.random(0x3fffffff),
+		var root = HostFiles.fullPath(".") + "/out/query-store-shared-test-" + SystemRandom.next(0x3fffffff),
 			stores = root + "/stores";
-		FileSystem.createDirectory(root);
+		HostFiles.createDirectory(root);
 
 		// `first` wrote segment 1; the store goes, and `second`, which called its functions otherwise, writes another segment 1.
 		var first = new CompilerSession(), second = new CompilerSession();
@@ -40,7 +40,7 @@ class QueryStoreSharedMain {
 
 	/** The module a build writes whose helper is `name`, and what it is called with `value`; `stores` null keeps no store. */
 	static function build(root:String, stores:Null<String>, session:CompilerSession, name:String, value:Int):Bytes {
-		File.saveContent(root + "/Main.hx", "class Main {\n"
+		HostFiles.writeText(root + "/Main.hx", "class Main {\n"
 			+ '  static function $name(by:Int):Int { var sum = 0; for (i in 0...by) sum += i * $value; return sum; }\n'
 			+ '  public static function main():Void println($name(${value + 7}));\n'
 			+ "}\n");
@@ -50,7 +50,7 @@ class QueryStoreSharedMain {
 		var request = CompilerArguments.parse(arguments.concat([root + "/Main.hx"]));
 		CompilerDriver.compile(request, _ -> {}, session);
 		session.saveQueryStore(request);
-		return File.getBytes(root + "/main.hl");
+		return HostFiles.readBytes(root + "/main.hl");
 	}
 
 	static function expect(value:Bool, message:String):Void

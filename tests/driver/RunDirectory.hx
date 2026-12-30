@@ -1,8 +1,10 @@
 package driver;
 
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.Process;
+import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import std.process.Child;
 
 /**
  * The directory a program or test main runs in: a fresh one under out/cases, holding a link to every entry of the repository root
@@ -27,10 +29,10 @@ class RunDirectory {
 	}
 
 	/** Runs `command` in a run directory made for it and removed when it ends. Windows, which has no such links, uses the tree. */
-	public static function run(root:String, command:Array<String>):Process {
-		if (Sys.systemName() == "Windows")
-			return new Process(command[0], command.slice(1));
-		return new Process("sh", [
+	public static function run(root:String, command:Array<String>):Child {
+		if (HostSystem.systemName() == "Windows")
+			return ProcessStatus.start(command[0], command.slice(1));
+		return ProcessStatus.start("sh", [
 			"-c",
 			"r=$1; shift; " + CREATE + "(cd \"$d\" && \"$@\"); s=$?; rm -rf \"$d\"; exit $s",
 			"sh",
@@ -40,34 +42,34 @@ class RunDirectory {
 
 	/** A run directory for several programs in turn, or null on Windows, where they run in the tree. */
 	public static function create(root:String):Null<RunDirectory> {
-		if (Sys.systemName() == "Windows")
+		if (HostSystem.systemName() == "Windows")
 			return null;
-		var made = new Process("sh", ["-c", "r=$1; " + CREATE + "printf %s \"$d\"", "sh", root]),
-			path = made.stdout.readAll().toString(),
-			status = (made.exitCode() ?? throw new Exception("A process waited for has no exit code"));
+		var made = ProcessStatus.start("sh", ["-c", "r=$1; " + CREATE + "printf %s \"$d\"", "sh", root]),
+			path = ProcessStatus.readAll(ProcessStatus.output(made)).toString(),
+			status = ProcessStatus.wait(made);
 		made.close();
 		if (status != 0 || path == "")
-			throw new haxe.Exception('cannot make a run directory under $root/out/cases (exit $status)');
+			throw new Exception('cannot make a run directory under $root/out/cases (exit $status)');
 		return new RunDirectory(path);
 	}
 
 	/** Starts `command` here; it is the process itself, not a shell around it, so ending the process ends the command. */
-	public function start(command:Array<String>):Process
-		return new Process("sh", ["-c", "cd \"$1\" && shift && exec \"$@\"", "sh", path].concat(command));
+	public function start(command:Array<String>):Child
+		return ProcessStatus.start("sh", ["-c", "cd \"$1\" && shift && exec \"$@\"", "sh", path].concat(command));
 
 	function list():Array<String>
-		return FileSystem.readDirectory(path).concat([
-			for (entry in FileSystem.readDirectory(Path.join([path, "out"]))) "out/" + entry
+		return HostFiles.readDirectory(path).concat([
+			for (entry in HostFiles.readDirectory(Paths.join([path, "out"]))) "out/" + entry
 		]);
 
 	/** Removes what a program added. False when the directory cannot be made as it was. */
 	public function restore():Bool {
 		// A program that removed its `out` leaves no directory to list.
-		var current = try list() catch (_:haxe.Exception) [];
+		var current = try list() catch (_:Exception) [];
 		for (entry in entries)
 			if (!current.contains(entry))
 				return false;
-		var added = [for (entry in current) if (!entries.contains(entry)) Path.join([path, entry])];
+		var added = [for (entry in current) if (!entries.contains(entry)) Paths.join([path, entry])];
 		return added.length == 0 || delete(added);
 	}
 
@@ -76,5 +78,5 @@ class RunDirectory {
 
 	/** Deletes with `rm`, which removes a link itself, never what it links to. */
 	static function delete(paths:Array<String>):Bool
-		return Sys.command("rm", ["-rf", "--"].concat(paths)) == 0;
+		return ProcessStatus.run("rm", ["-rf", "--"].concat(paths)) == 0;
 }

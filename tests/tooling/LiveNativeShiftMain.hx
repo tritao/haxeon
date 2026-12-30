@@ -1,8 +1,10 @@
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * A live session appends to its function slots, but the runtime natives come first in the slot order, so
@@ -11,8 +13,8 @@ import sys.io.File;
  */
 class LiveNativeShiftMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/live-native-shift-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/live-native-shift-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var main = root + "/Main.hx";
 		var shape =
 			"class Box { final v:Int; public function new(v:Int) this.v = v; public function get():Int return v; public function twice():Int return v * 2; public function negated():Int return -v; }\n"
@@ -25,14 +27,14 @@ class LiveNativeShiftMain {
 		var args = ["--target=hl", "--entry=Main", "--root=" + root];
 
 		function compile(session:CompilerSession, source:String, extra:Array<String>, name:String):String {
-			File.saveContent(main, source);
+			HostFiles.writeText(main, source);
 			var output = root + "/" + name + ".hl";
 			CompilerDriver.compile(CompilerArguments.parse(args.concat(extra).concat(["--output=" + output, main])),
 				_ -> {}, session);
 			return output;
 		}
 		function run(output:String):Int {
-			return Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [output]);
+			return ProcessStatus.run(Environment.variable("HAXEON_SDK") + "/bin/hl", [output]);
 		}
 
 		var expected = run(compile(new CompilerSession(), second, [], "cold"));
@@ -47,10 +49,10 @@ class LiveNativeShiftMain {
 				'$label: the incremental build of the second revision returned $actual, a cold build returns $expected');
 		}
 
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: a new runtime native does not leave stale method slots in a live module");
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
+		println("PASS: a new runtime native does not leave stale method slots in a live module");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

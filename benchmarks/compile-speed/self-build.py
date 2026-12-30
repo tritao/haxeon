@@ -128,7 +128,7 @@ def compare(base, runs, temp, out):
     meta = dict(cpu=cpu, runs=runs, vm=digest(VM), bootstrap=digest(BOOT), outputs={})
     meta["cpu_model"] = re.search(r"^model name\s+: (.*)", Path("/proc/cpuinfo").read_text(), re.M)[1]
     smoke = temp / "Smoke.hx"
-    smoke.write_text('class Smoke { static function main() { Sys.println([for (i in 0...4) i * i].join(",")); } }')
+    smoke.write_text('class Smoke { static function main() { println([for (i in 0...4) i * i].join(",")); } }')
     commands = {}
     product = temp / "product.hl"
     workload = compiler_args(base)

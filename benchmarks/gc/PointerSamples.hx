@@ -8,9 +8,9 @@ class PointerSample {
 	public var margin:Null<Float>;
 	public var width:Float;
 	public var height:Float;
-	public var next:PointerSample;
+	public var next:Null<PointerSample>;
 
-	public inline function new(i:Int, link:PointerSample) {
+	public inline function new(i:Int, link:Null<PointerSample>) {
 		this.revision = i;
 		this.pointer = (i & 1) == 0 ? i : null;
 		this.x = i + 0.5;
@@ -24,7 +24,7 @@ class PointerSample {
 
 class PointerSamples {
 	public static function main() {
-		var head:PointerSample = null;
+		var head:Null<PointerSample> = null;
 		for (i in 0...1000000)
 			head = new PointerSample(i, head);
 		var length = 0;
@@ -39,6 +39,6 @@ class PointerSamples {
 		}
 		if (length != 1000000)
 			throw "Unexpected list length";
-		Sys.println(length);
+		println(length);
 	}
 }

@@ -26,7 +26,7 @@ class UnusedImportsMain {
 	static function expect(actual:Array<String>, wanted:Array<String>, label:String):Void {
 		if (actual.join(",") != wanted.join(","))
 			throw '$label: expected [${wanted.join(", ")}], found [${actual.join(", ")}]';
-		Sys.println('PASS: $label');
+		println('PASS: $label');
 	}
 
 	static function main():Void {
@@ -69,6 +69,6 @@ class UnusedImportsMain {
 			"an alias counts when mentioned");
 		expect(unused(modules, "package app; import kit.Shapes as S; function main() { new Circle(); }"),
 			["kit.Shapes"], "the original name does not count behind an alias");
-		Sys.println("PASS: unused import analysis");
+		println("PASS: unused import analysis");
 	}
 }

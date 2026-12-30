@@ -1,14 +1,18 @@
 import build.execution.ActionFingerprint;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
+import compiler.core.Paths;
 import driver.NamedMains;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
 import project.PackageManifest;
 import project.ProjectDiscovery;
+import runtime.SystemRandom;
+import runtime.ValueText;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import std.process.Child;
+import std.process.Environment;
 
 /**
  * Projects that share a directory build apart: an alternate manifest (`haxeon.checks.toml`, `haxeon-checks.toml`) that names no
@@ -18,11 +22,11 @@ class VariantBuildDirectoryMain {
 	static function main():Void {
 		var restore = NamedMains.keeping(["HAXEON_COMPILER_SERVER"]);
 		checkNames();
-		var base = Path.join([FileSystem.absolutePath("out"), "variant-build-" + Std.random(0x7fffffff)]);
-		checkFingerprint(Path.join([base, "fingerprint"]));
-		checkBuilds(Path.join([base, "builds"]));
+		var base = Paths.join([HostFiles.absolutePath("out"), "variant-build-" + SystemRandom.next(0x7fffffff)]);
+		checkFingerprint(Paths.join([base, "fingerprint"]));
+		checkBuilds(Paths.join([base, "builds"]));
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: alternate manifests in one directory build into directories of their own");
+		println("PASS: alternate manifests in one directory build into directories of their own");
 		restore();
 	}
 
@@ -44,7 +48,7 @@ class VariantBuildDirectoryMain {
 		])
 			for (directory in ["app/", "/work/app/"]) {
 				equal(PackageManifest.defaultOutputDir(directory + name), expected, directory + name);
-				var toml = Path.extension(name) == "toml";
+				var toml = Paths.extension(name) == "toml";
 				equal(PackageManifest.parse(directory + name, toml ? "version = 1\n" : '{"version":1}').outputDir,
 					expected, 'the outputDir of $directory$name');
 				equal(PackageManifest.parse(directory + name,
@@ -57,7 +61,7 @@ class VariantBuildDirectoryMain {
 	static function checkFingerprint(root:String):Void {
 		write(root, "haxeon.one.toml", "version = 1\n");
 		write(root, "haxeon.two.toml", "version = 1\n");
-		var buildRoot = Path.join([root, "build/one"]),
+		var buildRoot = Paths.join([root, "build/one"]),
 			action = new ExecutionAction(new ActionId("probe"), [], [root], [], "Probe", Process("true", [], root, []));
 		function fingerprint():String
 			return ActionFingerprint.compute(action, buildRoot, "host", []);
@@ -74,41 +78,42 @@ class VariantBuildDirectoryMain {
 			write(root, names[index],
 				'version = 1\nentry = "Main$index"\nsourceRoots = ["src$index"]\n\n[package]\nname = "demo"\n');
 			write(root, 'src$index/Main$index.hx', 'function main():Void\n\tprintln("program $index");\n');
-			equal(ProjectDiscovery.discover(Path.join([root, names[index]])).buildDirectory,
-				Path.normalize(Path.join([root, directories[index]])), 'the build directory of ${names[index]}');
+			equal(ProjectDiscovery.discover(Paths.join([root, names[index]])).buildDirectory,
+				Paths.normalize(Paths.join([root, directories[index]])), 'the build directory of ${names[index]}');
 		}
 		// All at once: each writes its own module, though they are one package name in one directory.
 		for (command in ["check", "build"]) {
-			var running = [for (name in names) start([command, "--project", Path.join([root, name])])];
+			var running = [for (name in names) start([command, "--project", Paths.join([root, name])])];
 			for (index in 0...running.length)
 				finish(running[index], '$command ${names[index]}');
 		}
 		for (index in 0...names.length) {
-			if (!FileSystem.exists(Path.join([root, directories[index], "host/main.hl"])))
+			if (!HostFiles.exists(Paths.join([root, directories[index], "host/main.hl"])))
 				throw '${names[index]} wrote no module in ${directories[index]}';
-			var output = finish(start(["run", "--project", Path.join([root, names[index]])]), 'run ${names[index]}');
+			var output = finish(start(["run", "--project", Paths.join([root, names[index]])]), 'run ${names[index]}');
 			if (!output.contains('program $index'))
 				throw 'Expected the program of ${names[index]}, got:\n$output';
 		}
 		// Cleaning a variant leaves the others' builds.
-		finish(start(["clean", "--project", Path.join([root, names[2]])]), "clean");
+		finish(start(["clean", "--project", Paths.join([root, names[2]])]), "clean");
 		for (index in 0...names.length)
-			equal(Std.string(FileSystem.exists(Path.join([root, directories[index]]))), Std.string(index != 2),
+			equal(ValueText.of(HostFiles.exists(Paths.join([root, directories[index]]))), ValueText.of(index != 2),
 				'${directories[index]} after cleaning build/checks');
 	}
 
-	static function start(arguments:Array<String>):Process {
-		Sys.putEnv("HAXEON_COMPILER_SERVER", "0");
-		return new Process(Path.join([
-			Needed.present(Sys.getEnv("HAXEON_SDK"), "HAXEON_SDK"),
+	static function start(arguments:Array<String>):Child {
+		Environment.setVariable("HAXEON_COMPILER_SERVER", "0");
+		return ProcessStatus.start(Paths.join([
+			Needed.present(Environment.variable("HAXEON_SDK"), "HAXEON_SDK"),
 			"bin",
-			Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
+			HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]), arguments);
 	}
 
-	static function finish(process:Process, what:String):String {
-		var output = process.stdout.readAll().toString() + process.stderr.readAll().toString(),
-			status = process.exitCode();
+	static function finish(process:Child, what:String):String {
+		var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
+			+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
+			status = ProcessStatus.wait(process);
 		process.close();
 		if (status != 0)
 			throw 'haxeon $what: status $status and:\n$output';
@@ -120,8 +125,8 @@ class VariantBuildDirectoryMain {
 			throw 'Expected $what to be "$expected", got "$actual"';
 
 	static function write(root:String, relative:String, text:String):Void {
-		var path = Path.join([root, relative]);
-		FileSystem.createDirectory(Path.directory(path));
-		File.saveContent(path, text);
+		var path = Paths.join([root, relative]);
+		HostFiles.createDirectory(Paths.directory(path));
+		HostFiles.writeText(path, text);
 	}
 }

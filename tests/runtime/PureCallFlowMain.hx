@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** `@:pure` calls keep nullable field refinements that other calls invalidate. */
 class PureCallFlowMain {
@@ -18,7 +19,8 @@ class PureCallFlowMain {
 			+ "}\n"
 			+ "function main():Int return !invalid({lower: 3.0, upper: 50.0}) && invalid({lower: 0.5, upper: null})\n"
 			+ "  && invalid({lower: null, upper: 500.0}) && !invalid(null) ? 42 : 1;");
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
-		Sys.println("PASS: @:pure calls preserve nullable field refinements");
+		HostFiles.writeBytes(Environment.arguments()[0],
+			compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		println("PASS: @:pure calls preserve nullable field refinements");
 	}
 }

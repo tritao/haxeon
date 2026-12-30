@@ -45,6 +45,8 @@ import cli.live.LiveHostBuild;
 import cli.live.WatchEventLines;
 import cli.live.WatchEvents;
 import cli.live.WatchRun;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import compiler.core.UsageError;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerServerProtocol;
@@ -52,13 +54,13 @@ import compiler.driver.CompilerServerResponses;
 import compiler.driver.ResponseFile;
 import compiler.driver.Verbosity;
 import driver.NamedMains;
-import haxe.Json;
-import haxe.crypto.Sha256;
-import haxe.io.Path;
 import lint.LintCommand;
 import platform.BuildOutput;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.OutputCapture;
 import platform.ProcessRunner;
+import platform.ProcessStatus;
 import platform.Target;
 import platform.TargetLayout;
 import platform.ToolchainInfo;
@@ -80,23 +82,27 @@ import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceAcquirer;
+import runtime.NumberText;
+import runtime.ValueText;
+import std.bytes.Bytes;
 import std.fs.FileTree;
 import std.fs.Files;
 import std.fs.PublishedFile;
-import sys.FileSystem;
-import sys.io.File;
+import std.process.Environment;
+import std.regex.Regex;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
+import std.time.Clock;
 #if (target.threaded && !eval)
-import sys.thread.Lock;
-import sys.thread.Mutex;
-import sys.thread.Thread;
 #end
 
 class BuildSystemMain {
 	static function main():Void {
 		// testWatchBuildsSavesMadeDuringABuild launches this program as its watched app.
-		var args = Sys.args();
+		var args = Environment.arguments();
 		if (args.length == 2 && args[0] == "--watch-test-app") {
-			Sys.sleep(Std.parseFloat(args[1]));
+			Clock.sleep(NumberText.parseFloat(args[1]));
 			return;
 		}
 		// The watch these tests run in this process names its events file to what it launches.
@@ -152,14 +158,14 @@ class BuildSystemMain {
 		testZigToolchain();
 		testCMakeInvocation();
 		testRootPackage();
-		Sys.println("PASS: build model, executor, fingerprints, watch, target toolchains, and demand-driven native outputs");
+		println("PASS: build model, executor, fingerprints, watch, target toolchains, and demand-driven native outputs");
 		restore();
 	}
 
 	static function testZigToolchain():Void {
 		var restore = NamedMains.keeping(["HAXEON_ZIG_HOME"]);
 		var dir = temporaryDirectory("zig-toolchain");
-		Sys.putEnv("HAXEON_ZIG_HOME", dir);
+		Environment.setVariable("HAXEON_ZIG_HOME", dir);
 		try {
 			expect(!build.native.ZigToolchain.isInstalled(sdk()), "empty HAXEON_ZIG_HOME must not report installed");
 			var threw = false;
@@ -170,17 +176,17 @@ class BuildSystemMain {
 			}
 			expect(threw, "missing Zig toolchain must tell user to run haxeon setup zig");
 			var zigExe = build.native.ZigToolchain.executable(sdk());
-			File.saveContent(zigExe, "#!/bin/sh\necho 0.14.1\n");
+			HostFiles.writeText(zigExe, "#!/bin/sh\necho 0.14.1\n");
 			expect(build.native.ZigToolchain.isInstalled(sdk()), "present zig binary must report installed");
 			var wrappers = build.native.ZigToolchain.ensureWrappers(sdk());
 			expect(wrappers != null, "ensureWrappers must return wrappers when zig exists");
 			if (wrappers != null) {
-				expect(FileSystem.exists(wrappers.cc), "zig-cc wrapper must exist");
-				expect(FileSystem.exists(wrappers.cxx), "zig-cxx wrapper must exist");
-				expect(FileSystem.exists(wrappers.ar), "zig-ar wrapper must exist");
-				expect(FileSystem.exists(wrappers.ranlib), "zig-ranlib wrapper must exist");
-				expect(FileSystem.exists(wrappers.nm), "zig-nm wrapper must exist");
-				expect(FileSystem.exists(wrappers.objcopy), "zig-objcopy wrapper must exist");
+				expect(HostFiles.exists(wrappers.cc), "zig-cc wrapper must exist");
+				expect(HostFiles.exists(wrappers.cxx), "zig-cxx wrapper must exist");
+				expect(HostFiles.exists(wrappers.ar), "zig-ar wrapper must exist");
+				expect(HostFiles.exists(wrappers.ranlib), "zig-ranlib wrapper must exist");
+				expect(HostFiles.exists(wrappers.nm), "zig-nm wrapper must exist");
+				expect(HostFiles.exists(wrappers.objcopy), "zig-objcopy wrapper must exist");
 			}
 			var args = build.native.ZigToolchain.cmakeArguments(sdk(), true);
 			expect(args.length == 6, "cmakeArguments(true) must emit C, CXX, AR, RANLIB, NM, and OBJCOPY");
@@ -197,31 +203,31 @@ class BuildSystemMain {
 	static function testCMakeInvocation():Void {
 		var restore = NamedMains.keeping(["HAXEON_ZIG_HOME", "HAXEON_TOOLCHAIN"]),
 			directory = temporaryDirectory("cmake-invocation"),
-			tree = Path.join([directory, "tree"]),
-			cache = Path.join([tree, "CMakeCache.txt"]),
+			tree = Paths.join([directory, "tree"]),
+			cache = Paths.join([tree, "CMakeCache.txt"]),
 			linux = Target.parse("linux-x86_64");
-		FileSystem.createDirectory(tree);
+		HostFiles.createDirectory(tree);
 		try {
-			Sys.putEnv("HAXEON_TOOLCHAIN", "");
-			Sys.putEnv("HAXEON_ZIG_HOME", directory);
-			File.saveContent(build.native.ZigToolchain.executable(sdk()), "#!/bin/sh\necho 0.14.1\n");
+			Environment.setVariable("HAXEON_TOOLCHAIN", "");
+			Environment.setVariable("HAXEON_ZIG_HOME", directory);
+			HostFiles.writeText(build.native.ZigToolchain.executable(sdk()), "#!/bin/sh\necho 0.14.1\n");
 			var plain = CMakeInvocation.forTree(linux, sdk(), [directory], true);
 			expect(plain.generator.slice(0, 2).join(" ") == "-G Ninja", "a Ninja tree must name its generator");
 			for (argument in plain.generator)
-				if (StringTools.startsWith(argument, "-DCMAKE_MAKE_PROGRAM="))
-					expect(Path.isAbsolute(argument.removePrefix("-DCMAKE_MAKE_PROGRAM=")),
+				if (argument.startsWith("-DCMAKE_MAKE_PROGRAM="))
+					expect(Paths.isAbsolute(argument.removePrefix("-DCMAKE_MAKE_PROGRAM=")),
 						"CMake must be told of a Ninja only by its path");
 			expect(CMakeInvocation.forTree(linux, sdk(), [directory], false).generator.length == 0,
 				"a tree without Ninja must keep CMake's generator");
-			expect(!Lambda.exists(plain.toolchain, argument -> StringTools.startsWith(argument, "-DCMAKE_C_COMPILER=")),
+			expect(!plain.toolchain.exists(argument -> argument.startsWith("-DCMAKE_C_COMPILER=")),
 				"the compiler must be CMake's choice unless one is asked for");
 			var windows = CMakeInvocation.forTree(Target.parse("windows-x86_64-msvc"), sdk(), [directory], true);
 			expect(windows.toolchain.contains("-DCMAKE_C_COMPILER=cl")
 				&& windows.toolchain.contains("-DCMAKE_CXX_COMPILER=cl"),
 				"Ninja on Windows must build with MSVC");
 			for (invocation in [plain, windows]) {
-				var launched = Lambda.exists(invocation.toolchain,
-					argument -> StringTools.startsWith(argument, "-DCMAKE_C_COMPILER_LAUNCHER="));
+				var launched =
+					invocation.toolchain.exists(argument -> argument.startsWith("-DCMAKE_C_COMPILER_LAUNCHER="));
 				// Windows has no base directory (`NativeCompilerCache.environment`).
 				expect(launched == invocation.environment.exists("CCACHE_NOHASHDIR"),
 					"a tree compiled through ccache must have ccache's environment");
@@ -229,33 +235,33 @@ class BuildSystemMain {
 			expect(CMakeInvocation.forCompiler("clang-cl", sdk(),
 				[directory]).toolchain.contains("-DCMAKE_C_COMPILER=clang-cl"),
 				"a named compiler must be the one used");
-			Sys.putEnv("HAXEON_TOOLCHAIN", "zig");
+			Environment.setVariable("HAXEON_TOOLCHAIN", "zig");
 			var zig = CMakeInvocation.forTree(linux, sdk(), [directory], true);
 			for (invocation in [zig, CMakeInvocation.forCompiler(null, sdk(), [directory])])
-				expect(Lambda.exists(invocation.toolchain, argument -> argument.contains("zig-cc")),
+				expect(invocation.toolchain.exists(argument -> argument.contains("zig-cc")),
 					"HAXEON_TOOLCHAIN=zig must reach every tree");
 			var setting = "-DCMAKE_C_COMPILER=",
 				zigCompiler = [
 					for (argument in zig.toolchain)
-						if (StringTools.startsWith(argument, setting)) argument.removePrefix(setting)
+						if (argument.startsWith(setting)) argument.removePrefix(setting)
 				][0];
 			for (configured in [
 				{compiler: "/usr/bin/cc", kept: plain, dropped: zig},
 				{compiler: zigCompiler, kept: zig, dropped: plain}
 			]) {
-				File.saveContent(cache, 'CMAKE_C_COMPILER:FILEPATH=${configured.compiler}\n');
+				HostFiles.writeText(cache, 'CMAKE_C_COMPILER:FILEPATH=${configured.compiler}\n');
 				configured.kept.discardCacheOfOtherToolchain(tree);
-				expect(FileSystem.exists(cache),
+				expect(HostFiles.exists(cache),
 					'a tree of ${configured.compiler} must be kept for the same toolchain');
 				configured.dropped.discardCacheOfOtherToolchain(tree);
-				expect(!FileSystem.exists(cache),
+				expect(!HostFiles.exists(cache),
 					'a tree of ${configured.compiler} must not be kept for another toolchain');
 			}
 			var environment = new BuildEnvironment(directory, tree, BuildProfile.Debug, linux),
 				probe = () -> NativeCache.toolchainProbe(directory, new TargetLayout(environment), environment, [],
 					"ninja").key;
 			var withZig = probe();
-			Sys.putEnv("HAXEON_TOOLCHAIN", "");
+			Environment.setVariable("HAXEON_TOOLCHAIN", "");
 			expect(probe() != withZig, "HAXEON_TOOLCHAIN must be in the key of the shared native cache");
 		} catch (e:Dynamic) {
 			restore();
@@ -295,28 +301,28 @@ class BuildSystemMain {
 
 		// 2. CompilerInputs.of & CompilerProvider.unitAction mapping with rootPackage and unscopedSourceRoots.
 		var root = temporaryDirectory("root-package"),
-			lib = Path.join([root, "acme-ui"]),
-			app = Path.join([root, "app"]);
+			lib = Paths.join([root, "acme-ui"]),
+			app = Paths.join([root, "app"]);
 		writePackage(lib,
 			'{"version":1,"package":{"name":"acme-ui"},"sourceRoots":["src","extras"],"unscopedSourceRoots":["extras"],"scopeSourceRoots":false,"rootPackage":"acme.ui"}',
 			["src/Widget.hx", "src/layout/Box.hx", "src/acme/ui/Legacy.hx", "extras/Helper.hx"]);
-		File.saveContent(Path.join([lib, "src/Widget.hx"]),
+		HostFiles.writeText(Paths.join([lib, "src/Widget.hx"]),
 			"package acme.ui;\n\nimport acme.ui.layout.Box;\n\nclass Widget {\n\tpublic static function label():String {\n\t\treturn \"widget:\" + Box.size();\n\t}\n}\n");
-		File.saveContent(Path.join([lib, "src/layout/Box.hx"]),
+		HostFiles.writeText(Paths.join([lib, "src/layout/Box.hx"]),
 			"package acme.ui.layout;\n\nclass Box {\n\tpublic static function size():Int {\n\t\treturn 42;\n\t}\n}\n");
-		File.saveContent(Path.join([lib, "src/acme/ui/Legacy.hx"]),
+		HostFiles.writeText(Paths.join([lib, "src/acme/ui/Legacy.hx"]),
 			"package acme.ui;\n\nclass Legacy {\n\tpublic static final tag = \"legacy\";\n}\n");
-		File.saveContent(Path.join([lib, "extras/Helper.hx"]),
+		HostFiles.writeText(Paths.join([lib, "extras/Helper.hx"]),
 			"class Helper {\n\tpublic static final ok = true;\n}\n");
 
 		writePackage(app,
 			'{"version":1,"package":{"name":"demo-app"},"entry":"Main","sourceRoots":["src"],"scopeSourceRoots":false,"rootPackage":"demo.app","dependencies":{"acme-ui":{"path":"../acme-ui"}}}',
 			["src/Main.hx"]);
-		File.saveContent(Path.join([app, "src/Main.hx"]),
+		HostFiles.writeText(Paths.join([app, "src/Main.hx"]),
 			"package demo.app;\n\nimport acme.ui.Widget;\n\nclass Main {\n\tpublic static function main():Void {\n\t\tSys.println(Widget.label());\n\t}\n}\n");
 
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
-			layout = new TargetLayout(new BuildEnvironment(project.root, Path.join([project.root, "build"]))),
+		var project = ProjectDiscovery.discover(Paths.join([app, "haxeon.toml"])),
+			layout = new TargetLayout(new BuildEnvironment(project.root, Paths.join([project.root, "build"]))),
 			inputs = CompilerInputs.of(project, layout),
 			libPkg = Needed.present(project.packages.get("acme-ui"), "acme-ui"),
 			appPkg = Needed.present(project.packages.get("demo-app"), "demo-app");
@@ -333,7 +339,7 @@ class BuildSystemMain {
 			'scanPackageUnit must map rootPackage files without double-prefixing (got ${scan.moduleNames.join(",")})');
 
 		// 4. CompilerProvider.unitAction emits --package-root=acme.ui=<src> for dependency units.
-		var env = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+		var env = new BuildEnvironment(project.root, Paths.join([project.root, "build"])),
 			unitAct = build.provider.CompilerProvider.unitAction(libPkg, project,
 				new LoweringContext(env, {project: project, compilerHome: sdk()}),
 				new ActionId("compile-unit:acme-ui"), []),
@@ -352,18 +358,18 @@ class BuildSystemMain {
 				project: project,
 				output: layout.hashLinkModulePath("main"),
 				compilerHome: sdk(),
-				nativeCache: () -> throw new haxe.Exception("asked for the native cache")
+				nativeCache: () -> throw new Exception("asked for the native cache")
 			}));
 
 		// 5. LintCommand resolves imports across rootPackage (both own and path dependency).
-		var widgetPath = Path.join([lib, "src/Widget.hx"]),
-			appMainPath = Path.join([app, "src/Main.hx"]),
-			unusedPath = Path.join([app, "src/UnusedCheck.hx"]);
+		var widgetPath = Paths.join([lib, "src/Widget.hx"]),
+			appMainPath = Paths.join([app, "src/Main.hx"]),
+			unusedPath = Paths.join([app, "src/UnusedCheck.hx"]);
 		expect(LintCommand.run([widgetPath]) == 0,
 			"lint must accept used rootPackage import acme.ui.layout.Box");
 		expect(LintCommand.run([appMainPath]) == 0,
 			"lint must accept used dependency rootPackage import acme.ui.Widget");
-		File.saveContent(unusedPath,
+		HostFiles.writeText(unusedPath,
 			"package demo.app;\n\nimport acme.ui.layout.Box;\n\nclass UnusedCheck {\n\tpublic static final x = 1;\n}\n");
 		expect(LintCommand.run([unusedPath]) == 1,
 			"lint must detect unused import resolved through rootPackage");
@@ -376,7 +382,7 @@ class BuildSystemMain {
 		var manifest = '{"version":1,"package":{"name":"aggregate"},"entry":"Main","sourceRoots":["src"],'
 			+ '"native":{"cmake":{"source":"native","target":"aggregate_native","libraries":["alpha","beta"]}}}';
 		writePackage(root, manifest, ["src/Main.hx", "native/CMakeLists.txt"]);
-		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.toml"]));
+		var project = ProjectDiscovery.discover(Paths.join([root, "haxeon.toml"]));
 		for (triple in ["linux-x86_64-gnu", "macos-arm64", "windows-x86_64-msvc"])
 			for (shared in [false, true]) {
 				var target = Target.parse(triple),
@@ -394,17 +400,17 @@ class BuildSystemMain {
 				for (name in ["alpha", "beta"])
 					expect([
 						for (output in action.outputs)
-							if (Path.withoutDirectory(output)
+							if (Paths.withoutDirectory(output)
 							== prefix + name + environment.toolchain.sharedLibrarySuffix) output
 					].length == 1, "aggregate outputs must use the target's real library filenames");
 				expect(!action.outputs.join("\n").contains(".hdll"),
 					"aggregate outputs must not include a synthetic HDLL");
 				for (output in action.outputs) {
-					ensureDirectory(Path.directory(output));
-					File.saveContent(output, "library");
+					ensureDirectory(Paths.directory(output));
+					HostFiles.writeText(output, "library");
 				}
 				expect(ActionFingerprint.outputsExist(action), "all declared outputs complete the action");
-				FileSystem.deleteFile(action.outputs[1]);
+				HostFiles.deleteFile(action.outputs[1]);
 				expect(!ActionFingerprint.outputsExist(action), "a missing secondary library invalidates the action");
 			}
 		for (declaration in [
@@ -429,7 +435,7 @@ class BuildSystemMain {
 		var message = result.actions[0].message;
 		expect(result.exitCode != 0 && message != null && message.contains(output),
 			"a successful command missing a declared output must fail with its path");
-		if (Sys.systemName() != "Windows") {
+		if (HostSystem.systemName() != "Windows") {
 			var ran = false,
 				process = new ExecutionAction(new ActionId("missing-process-output"), [], [], [output],
 					"missing process output",
@@ -477,20 +483,20 @@ class BuildSystemMain {
 		expect(status == 7, "the status of the launched process is returned");
 		// `@not-a-file` is a line of the file, which is not expanded again.
 		expect(expanded.join("\n") == long.join("\n"), "a response file gives back every argument as it was");
-		expect(!FileSystem.exists(response), "the response file is removed after the launch");
+		expect(!HostFiles.exists(response), "the response file is removed after the launch");
 		var threw = false;
 		try
 			ResponseFile.launch(long, arguments -> {
 				response = arguments[0].removePrefix("@");
-				throw new haxe.Exception("could not start");
+				throw new Exception("could not start");
 			})
-			catch (_:haxe.Exception)
+			catch (_:Exception)
 				threw = true;
-		expect(threw && !FileSystem.exists(response), "the response file is removed when the launch fails");
+		expect(threw && !HostFiles.exists(response), "the response file is removed when the launch fails");
 		expect(expandFails("@" + response), "a missing response file is a usage error");
 
 		var root = temporaryDirectory("response-file"), file = root + "/a file with spaces.rsp";
-		File.saveContent(file, "--define=crlf\r\n\r\nsrc/Main.hx");
+		HostFiles.writeText(file, "--define=crlf\r\n\r\nsrc/Main.hx");
 		var request = CompilerArguments.parse(ResponseFile.expand(["--define", "before", "@" + file]));
 		expect(request.defines.join(",") == "before,crlf" && request.paths.join(",") == "src/Main.hx",
 			"the compiler reads a written response file among other arguments");
@@ -513,7 +519,7 @@ class BuildSystemMain {
 			var action = new ExecutionAction(new ActionId("compile-project:unstartable"), [], [], [],
 				"Compile unstartable",
 				Compiler("fixture", [], root, new Map(),
-				() -> throw new haxe.Exception("Could not start hl.exe: too long")));
+				() -> throw new Exception("Could not start hl.exe: too long")));
 			BuildOutput.capture();
 			new Executor(environment, 1, null, null, verbosity).execute(new ExecutionPlan([action]));
 			var printed = BuildOutput.release().join("\n"), kept = BuildOutput.takeFailures();
@@ -553,7 +559,7 @@ class BuildSystemMain {
 		expect(!ArtifactCache.isShareable(processAction),
 			"directory outputs are excluded from the portable file artifact cache");
 		FileTree.removeAll(directory).unwrap();
-		File.saveContent(directory, "wrong kind");
+		HostFiles.writeText(directory, "wrong kind");
 		expect(!ActionFingerprint.outputsExist(action), "a file cannot satisfy a directory output");
 		var wrongKind = new ExecutionAction(new ActionId("wrong-output-kind"), [], [], [directory], "directory output",
 			Compiler("fixture", [], root, new Map(), () -> 0), true, true, false, [directory]);
@@ -582,7 +588,7 @@ class BuildSystemMain {
 		try {
 			Target.parse("wasm64");
 		} catch (error:Dynamic) {
-			wasm64Error = Std.string(error);
+			wasm64Error = ValueText.of(error);
 		}
 		expect(wasm64Error != null && wasm64Error.contains("not implemented"),
 			"wasm64 should be rejected as not implemented");
@@ -594,14 +600,14 @@ class BuildSystemMain {
 		expect(wasmToolchain.targetTriple == "wasm32-wasi" && wasmToolchain.compileFlags[0] == "--target=wasm32-wasi",
 			"Wasm toolchains should centralize their target flags");
 		var root = temporaryDirectory("target-layout"),
-			environment = new BuildEnvironment(root, Path.join([root, "build"]), BuildProfile.Debug, android),
+			environment = new BuildEnvironment(root, Paths.join([root, "build"]), BuildProfile.Debug, android),
 			layout = new TargetLayout(environment);
 		expect(layout.targetDirectory() == "android-arm64" && layout.packageRoot("foo").contains("android-arm64"),
 			"non-host artifacts should be isolated by target");
-		var msvcToolchain = new NativeToolchain(new BuildEnvironment(root, Path.join([root, "build-msvc"]),
+		var msvcToolchain = new NativeToolchain(new BuildEnvironment(root, Paths.join([root, "build-msvc"]),
 			BuildProfile.Debug, windows)),
 			gnuWindows = Target.parse("windows-x86_64-gnu"),
-			gnuToolchain = new NativeToolchain(new BuildEnvironment(root, Path.join([root, "build-gnu"]),
+			gnuToolchain = new NativeToolchain(new BuildEnvironment(root, Paths.join([root, "build-gnu"]),
 				BuildProfile.Debug, gnuWindows)),
 			msvcCompile = msvcToolchain.compileArguments("fixture.cpp", "fixture.obj", [], "c++20"),
 			gnuCompile = gnuToolchain.compileArguments("fixture.cpp", "fixture.o", [], "c++20"),
@@ -623,7 +629,7 @@ class BuildSystemMain {
 			scope = new InstrumentManifest(null, null, ["native/**"], ["native/vendor/skipped.c"]);
 		function toolchain(clang:Bool, ?instrument:InstrumentManifest, ?home:String):NativeToolchain {
 			var info = new ToolchainInfo("cc", "c++", "ar", ".o", ".a", ".so", null, null, null, null, null, clang);
-			return new NativeToolchain(new BuildEnvironment(root, Path.join([root, "build-linux"]), BuildProfile.Debug,
+			return new NativeToolchain(new BuildEnvironment(root, Paths.join([root, "build-linux"]), BuildProfile.Debug,
 				linux, info, instrument), home);
 		}
 		var home = sdk(),
@@ -649,7 +655,7 @@ class BuildSystemMain {
 			"sources outside the native scope, or excluded from it, are left alone");
 		expect(clang.compileArguments("native/a.c", "a.o", []).indexOf("-finstrument-functions-after-inlining") < 0,
 			"a source without an instrument root is left alone");
-		var hooks = Path.join([build.HashLinkPath.libraryDirectory(home), "libhlprof_hooks.a"]),
+		var hooks = Paths.join([build.HashLinkPath.libraryDirectory(home), "libhlprof_hooks.a"]),
 			link = clang.sharedArguments("a.so", ["a.o"], ["-lm"]);
 		expect(clang.instrumentHooks() == hooks && link.indexOf(hooks) > link.indexOf("a.o")
 			&& link.indexOf(hooks) > link.indexOf("-lm"),
@@ -687,7 +693,7 @@ class BuildSystemMain {
 
 	static function testExecutorOrderingAndFailure():Void {
 		var root = temporaryDirectory("executor"),
-			environment = new BuildEnvironment(root, Path.join([root, "build"])),
+			environment = new BuildEnvironment(root, Paths.join([root, "build"])),
 			order:Array<String> = [];
 		#if (target.threaded && !eval)
 		var orderMutex = new Mutex();
@@ -747,7 +753,7 @@ class BuildSystemMain {
 
 	static function testExecutorBackendSelection():Void {
 		var root = temporaryDirectory("executor-backend"),
-			environment = new BuildEnvironment(root, Path.join([root, "build"])),
+			environment = new BuildEnvironment(root, Paths.join([root, "build"])),
 			backend = ExecutionBackendFactory.create(environment, 1, _ -> {});
 		expect(backend.name() == "native",
 			"the native executor should be selected behind a replaceable backend boundary");
@@ -760,15 +766,15 @@ class BuildSystemMain {
 	 */
 	static function testLaunchEnvironmentCopies():Void {
 		var name = "HAXEON_TEST_LAUNCH_ENVIRONMENT", restore = NamedMains.keeping([name]);
-		Sys.putEnv(name, "original value");
+		Environment.setVariable(name, "original value");
 		var saved = ProcessRunner.environmentValue(name);
-		Sys.putEnv(name, "a replacement long enough to need new storage for the variable");
+		Environment.setVariable(name, "a replacement long enough to need new storage for the variable");
 		expect(saved == "original value",
 			'a value read through ProcessRunner should outlive the variable being set again, got "$saved"');
-		Sys.putEnv(name, "original value");
+		Environment.setVariable(name, "original value");
 		// HashLink itself is a program that is sure to start on Windows, where cmd's quoting rules get in the way.
-		var windows = Sys.systemName() == "Windows",
-			status = ProcessRunner.run(windows ? Sys.executablePath() : "sh",
+		var windows = HostSystem.systemName() == "Windows",
+			status = ProcessRunner.run(windows ? Environment.executablePath().toString() : "sh",
 				windows ? ["--version"] : ["-c", "exit 0"], null, [name => "launch override"],
 				false);
 		expect(status == 0, 'the launch should succeed, got $status');
@@ -778,14 +784,14 @@ class BuildSystemMain {
 	}
 
 	static function testIndependentProcessActionsRunConcurrently():Void {
-		if (Sys.systemName() != "Linux" && Sys.systemName() != "Mac")
+		if (HostSystem.systemName() != "Linux" && HostSystem.systemName() != "Mac")
 			return;
 		var root = temporaryDirectory("parallel-processes"),
-			environment = new BuildEnvironment(root, Path.join([root, "build"])),
-			leftStarted = Path.join([root, "left.started"]),
-			rightStarted = Path.join([root, "right.started"]),
-			leftDone = Path.join([root, "left.done"]),
-			rightDone = Path.join([root, "right.done"]),
+			environment = new BuildEnvironment(root, Paths.join([root, "build"])),
+			leftStarted = Paths.join([root, "left.started"]),
+			rightStarted = Paths.join([root, "right.started"]),
+			leftDone = Paths.join([root, "left.done"]),
+			rightDone = Paths.join([root, "right.done"]),
 			leftScript =
 				'touch "$leftStarted"; for unused in 1 2 3 4 5 6 7 8 9 10; do if [ -f "$rightStarted" ]; then break; fi; sleep 0.05; done; test -f "$rightStarted" || exit 17; touch "$leftDone"',
 			rightScript =
@@ -801,16 +807,16 @@ class BuildSystemMain {
 					rightScript
 				], root, new Map())),
 			result = new Executor(environment, 2, _ -> {}).execute(new ExecutionPlan([left, right]));
-		expect(result.exitCode == 0 && FileSystem.exists(leftDone) && FileSystem.exists(rightDone),
+		expect(result.exitCode == 0 && HostFiles.exists(leftDone) && HostFiles.exists(rightDone),
 			'independent external process actions should overlap on host targets (exit ${result.exitCode}, action statuses ${[for (action in result.actions) action.exitCode].join(",")}, '
-			+ 'markers: left=${FileSystem.exists(leftDone)}, right=${FileSystem.exists(rightDone)})');
+			+ 'markers: left=${HostFiles.exists(leftDone)}, right=${HostFiles.exists(rightDone)})');
 		FileTree.removeAll(root).unwrap();
 	}
 
 	#if (target.threaded && !eval)
 	static function testIndependentActionsRunConcurrently():Void {
 		var root = temporaryDirectory("parallel"),
-			environment = new BuildEnvironment(root, Path.join([root, "build"])),
+			environment = new BuildEnvironment(root, Paths.join([root, "build"])),
 			mutex = new Mutex(),
 			active = 0,
 			peakActive = 0;
@@ -820,7 +826,7 @@ class BuildSystemMain {
 			if (active > peakActive)
 				peakActive = active;
 			mutex.release();
-			Sys.sleep(0.15);
+			Clock.sleep(0.15);
 			mutex.acquire();
 			active--;
 			mutex.release();
@@ -836,16 +842,16 @@ class BuildSystemMain {
 
 	static function testDependentStartsWithoutWaitingForSlowSibling():Void {
 		var root = temporaryDirectory("work-queue"),
-			environment = new BuildEnvironment(root, Path.join([root, "build"])),
+			environment = new BuildEnvironment(root, Paths.join([root, "build"])),
 			slowFinished = false,
 			slowFinishedWhenDependentStarted = true,
 			slow = action("slow", [], "slow", () -> {
-				Sys.sleep(0.4);
+				Clock.sleep(0.4);
 				slowFinished = true;
 				0;
 			}),
 				quick = action("quick", [], "quick", () -> {
-			Sys.sleep(0.02);
+			Clock.sleep(0.02);
 			0;
 		}),
 			dependent = action("dependent", [quick.id], "dependent", () -> {
@@ -860,44 +866,44 @@ class BuildSystemMain {
 	}
 
 	static function testJobServerTokens():Void {
-		if (Sys.systemName() == "Windows")
+		if (HostSystem.systemName() == "Windows")
 			return;
 		var root = temporaryDirectory("jobserver"),
 			server = Needed.present(JobServer.start(root, 2), "a job server on a host with FIFOs");
 		expect(server.makeFlags.contains("--jobserver-auth=fifo:" + server.path),
 			"clients find the pool through MAKEFLAGS");
 		expect(server.acquire() && server.acquire(), "a pool of two tokens hands out two tokens");
-		var third = false, finished = new Lock();
-		Thread.create(function() {
+		var third = false, finished = new Semaphore();
+		Thread.spawn("test", function() {
 			third = server.acquire();
 			finished.release();
 		});
-		expect(!finished.wait(0.4), "a third acquire must block while both tokens are held");
+		expect(!finished.tryAcquire(0.4), "a third acquire must block while both tokens are held");
 		server.release();
-		expect(finished.wait(5) && third, "releasing a token should wake the blocked acquire");
+		expect(finished.tryAcquire(5) && third, "releasing a token should wake the blocked acquire");
 		server.release();
 		server.release();
 		expect(server.acquire() && server.acquire(), "returned tokens are usable again");
-		var waiting = new Lock();
-		Thread.create(function() {
+		var waiting = new Semaphore();
+		Thread.spawn("test", function() {
 			server.acquire();
 			waiting.release();
 		});
-		expect(!waiting.wait(0.2), "an acquire with every token held must block");
+		expect(!waiting.tryAcquire(0.2), "an acquire with every token held must block");
 		if (server != null)
 			server.stop();
-		expect(waiting.wait(5), "stopping the server should let a blocked acquire leave");
+		expect(waiting.tryAcquire(5), "stopping the server should let a blocked acquire leave");
 		expect(!server.acquire(), "a stopped server hands out no tokens");
 		server.release();
-		expect(!FileSystem.exists(Needed.present(server, "server").path), "stopping the server removes its FIFO");
+		expect(!HostFiles.exists(Needed.present(server, "server").path), "stopping the server removes its FIFO");
 		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testExecutorSharesJobServerTokens():Void {
-		if (Sys.systemName() == "Windows")
+		if (HostSystem.systemName() == "Windows")
 			return;
 		var root = temporaryDirectory("jobserver-executor"),
-			environment = new BuildEnvironment(root, Path.join([
+			environment = new BuildEnvironment(root, Paths.join([
 				root,
 				"build"
 			])),
@@ -911,7 +917,7 @@ class BuildSystemMain {
 				if (active > peakActive)
 					peakActive = active;
 				mutex.release();
-				Sys.sleep(0.1);
+				Clock.sleep(0.1);
 				mutex.acquire();
 				active--;
 				mutex.release();
@@ -933,7 +939,7 @@ class BuildSystemMain {
 
 	static function testCompilerConcurrencyLimit():Void {
 		var root = temporaryDirectory("compiler-limit"),
-			environment = new BuildEnvironment(root, Path.join([
+			environment = new BuildEnvironment(root, Paths.join([
 				root,
 				"build"
 			])),
@@ -946,7 +952,7 @@ class BuildSystemMain {
 				if (active > peakActive)
 					peakActive = active;
 				mutex.release();
-				Sys.sleep(0.05);
+				Clock.sleep(0.05);
 				mutex.acquire();
 				active--;
 				mutex.release();
@@ -965,33 +971,33 @@ class BuildSystemMain {
 	#end
 
 	static function testFingerprintsAndSkipping():Void {
-		expect(std.crypto.Sha256.digest(haxe.io.Bytes.ofString("")).toHex()
+		expect(std.crypto.Sha256.digest(Bytes.ofString("")).toHex()
 			== "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
 			"empty content digest must retain the canonical lowercase SHA-256 identity");
-		expect(std.crypto.Sha256.digest(haxe.io.Bytes.ofString("abc")).toHex()
+		expect(std.crypto.Sha256.digest(Bytes.ofString("abc")).toHex()
 			== "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
 			"content digest must preserve the published SHA-256 test vector");
 		var root = temporaryDirectory("fingerprints"),
-			buildRoot = Path.join([root, "build"]),
-			source = Path.join([root, "source.c"]),
-			includeDirectory = Path.join([root, "include"]),
-			header = Path.join([includeDirectory, "first.h"]),
-			output = Path.join([root, "artifact"]);
-		FileSystem.createDirectory(includeDirectory);
-		File.saveContent(source, "int value(void) { return 42; }\n");
-		File.saveContent(header, "#define VALUE 42\n");
-		var generatedDirectory = Path.join([includeDirectory, "cmake-build-generated"]),
-			toolsDirectory = Path.join([includeDirectory, ".tools"]);
-		FileSystem.createDirectory(generatedDirectory);
-		FileSystem.createDirectory(toolsDirectory);
-		File.saveContent(Path.join([generatedDirectory, "generated.o"]), "first generated output\n");
-		File.saveContent(Path.join([toolsDirectory, "tool.bin"]), "first installed tool\n");
-		File.saveContent(output, "artifact\n");
+			buildRoot = Paths.join([root, "build"]),
+			source = Paths.join([root, "source.c"]),
+			includeDirectory = Paths.join([root, "include"]),
+			header = Paths.join([includeDirectory, "first.h"]),
+			output = Paths.join([root, "artifact"]);
+		HostFiles.createDirectory(includeDirectory);
+		HostFiles.writeText(source, "int value(void) { return 42; }\n");
+		HostFiles.writeText(header, "#define VALUE 42\n");
+		var generatedDirectory = Paths.join([includeDirectory, "cmake-build-generated"]),
+			toolsDirectory = Paths.join([includeDirectory, ".tools"]);
+		HostFiles.createDirectory(generatedDirectory);
+		HostFiles.createDirectory(toolsDirectory);
+		HostFiles.writeText(Paths.join([generatedDirectory, "generated.o"]), "first generated output\n");
+		HostFiles.writeText(Paths.join([toolsDirectory, "tool.bin"]), "first installed tool\n");
+		HostFiles.writeText(output, "artifact\n");
 		var digests = new build.execution.ContentDigestCache();
-		expect(digests.file(source) == Sha256.make(File.getBytes(source)).toHex(),
+		expect(digests.file(source) == std.crypto.Sha256.digest(HostFiles.readBytes(source)).toHex(),
 			"memoized digests preserve SHA-256 identity");
-		File.saveContent(source, "int value(void) { return 420; }\n");
-		expect(digests.file(source) == Sha256.make(File.getBytes(source)).toHex(),
+		HostFiles.writeText(source, "int value(void) { return 420; }\n");
+		expect(digests.file(source) == std.crypto.Sha256.digest(HostFiles.readBytes(source)).toHex(),
 			"a changed tool/input must invalidate its memoized digest");
 
 		var environment = new BuildEnvironment(root, buildRoot),
@@ -1012,19 +1018,19 @@ class BuildSystemMain {
 		expect(ActionFingerprint.compute(actionValue, buildRoot, environment.target.toString(), ["dependency-a"])
 			!= baseline,
 			"changed dependencies should invalidate the action");
-		File.saveContent(Path.join([generatedDirectory, "generated.o"]), "changed generated output\n");
-		File.saveContent(Path.join([toolsDirectory, "tool.bin"]), "changed installed tool\n");
+		HostFiles.writeText(Paths.join([generatedDirectory, "generated.o"]), "changed generated output\n");
+		HostFiles.writeText(Paths.join([toolsDirectory, "tool.bin"]), "changed installed tool\n");
 		expect(ActionFingerprint.compute(actionValue, buildRoot, environment.target.toString(), []) == baseline,
 			"generated build and tool directories should not invalidate source inputs");
-		var renamedHeader = Path.join([includeDirectory, "renamed.h"]);
-		FileSystem.rename(header, renamedHeader);
+		var renamedHeader = Paths.join([includeDirectory, "renamed.h"]);
+		HostFiles.rename(header, renamedHeader);
 		expect(ActionFingerprint.compute(actionValue, buildRoot, environment.target.toString(), []) != baseline,
 			"renamed headers should invalidate a directory input");
-		File.saveContent(source, "int value(void) { return 43; }\n");
+		HostFiles.writeText(source, "int value(void) { return 43; }\n");
 		expect(ActionFingerprint.compute(actionValue, buildRoot, environment.target.toString(), []) != baseline,
 			"changed source contents should invalidate the action");
 
-		var compilerOutput = Path.join([root, "compiled.hl"]),
+		var compilerOutput = Paths.join([root, "compiled.hl"]),
 			compilerInvocations = 0,
 			compilerAction = new ExecutionAction(new ActionId("compile-haxe"), [], [source], [compilerOutput],
 				"compile Haxe",
@@ -1033,7 +1039,7 @@ class BuildSystemMain {
 					"--entry=Main"
 				], root, new Map(), () -> {
 					compilerInvocations++;
-					File.saveContent(compilerOutput, "compiled\n");
+					HostFiles.writeText(compilerOutput, "compiled\n");
 					return 0;
 				}));
 		var firstCompile = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([compilerAction])),
@@ -1042,17 +1048,17 @@ class BuildSystemMain {
 			&& secondCompile.actions[0].skipped
 			&& compilerInvocations == 1,
 			"unchanged compiler actions with existing outputs should be skipped");
-		var discovered = Path.join([root, "Discovered.hx"]), report = compilerOutput + ".inputs.json";
-		File.saveContent(discovered, "first");
+		var discovered = Paths.join([root, "Discovered.hx"]), report = compilerOutput + ".inputs.json";
+		HostFiles.writeText(discovered, "first");
 		var reportedAction = new ExecutionAction(new ActionId("compile-discovered"), [], [source], [
 			compilerOutput,
 			report
 		], "compile discovered Haxe",
 			Compiler("haxeon-compiler", ["--inputs-output=" + report], root, new Map(), () -> {
 				compilerInvocations++;
-				File.saveContent(compilerOutput, File.getContent(discovered));
-				File.saveContent(report, haxe.Json.stringify([
-					["Discovered", discovered, std.crypto.Sha256.digest(File.getBytes(discovered)).toHex()],
+				HostFiles.writeText(compilerOutput, HostFiles.readText(discovered));
+				HostFiles.writeText(report, DynamicJson.stringify([
+					["Discovered", discovered, std.crypto.Sha256.digest(HostFiles.readBytes(discovered)).toHex()],
 					["Generated", "ffi/Generated.hx", "generated digest"]
 				]));
 				return 0;
@@ -1061,39 +1067,39 @@ class BuildSystemMain {
 			_ -> {}).execute(new ExecutionPlan([reportedAction]));
 		expect(executeReported().exitCode == 0 && executeReported().actions[0].skipped,
 			"discovered dependencies are cached after the first compile");
-		File.saveContent(discovered, "second");
-		expect(!executeReported().actions[0].skipped && File.getContent(compilerOutput) == "second",
+		HostFiles.writeText(discovered, "second");
+		expect(!executeReported().actions[0].skipped && HostFiles.readText(compilerOutput) == "second",
 			"editing an unlisted loaded module rebuilds the binary");
 		expect(executeReported().actions[0].skipped, "rebuilt discovered inputs become clean");
 		var compiledFingerprint = ActionFingerprint.compute(reportedAction, buildRoot, environment.target.toString(),
 			[], null, true);
-		File.saveContent(discovered, "saved during compilation");
+		HostFiles.writeText(discovered, "saved during compilation");
 		expect(ActionFingerprint.compute(reportedAction, buildRoot, environment.target.toString(), [])
 			!= compiledFingerprint,
 			"an edit made after the compiler read a module must not be saved as clean");
-		FileSystem.deleteFile(report);
+		HostFiles.deleteFile(report);
 		expect(!executeReported().actions[0].skipped, "missing dependency reports force compilation");
 		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testPersistentDigestCache():Void {
 		var root = temporaryDirectory("persistent-digests"),
-			source = Path.join([root, "input.txt"]);
-		File.saveContent(source, "first contents
+			source = Paths.join([root, "input.txt"]);
+		HostFiles.writeText(source, "first contents
 ");
 		// A store of its own: the clock this test moves would otherwise put its digests in the user's.
-		var store = new DigestStore(Path.join([root, "content-digests"])),
+		var store = new DigestStore(Paths.join([root, "content-digests"])),
 			cache = new ContentDigestCache(true, store),
-			now = Sys.time();
+			now = Clock.unixTime();
 		cache.clock = () -> now;
 		var first = cache.file(source);
-		expect(first == Sha256.make(File.getBytes(source)).toHex() && cache.hashes == 1,
+		expect(first == std.crypto.Sha256.digest(HostFiles.readBytes(source)).toHex() && cache.hashes == 1,
 			"a persistent cache hashes a file once");
 		// Just written, so its timestamps are within the margin of the hash: the entry is racily clean and must not be trusted.
-		File.saveContent(source, "other contents
+		HostFiles.writeText(source, "other contents
 ");
 		var second = cache.file(source);
-		expect(second == Sha256.make(File.getBytes(source)).toHex() && second != first,
+		expect(second == std.crypto.Sha256.digest(HostFiles.readBytes(source)).toHex() && second != first,
 			"a same-size rewrite within the timestamp resolution must not return the stale digest");
 		expect(cache.hashes == 2, "a racily clean entry is hashed again");
 		// A clock far enough ahead makes the file old relative to the hash, so the entry is trusted from then on.
@@ -1102,12 +1108,12 @@ class BuildSystemMain {
 		expect(third == second && cache.hashes == 3, "the lookup after the margin hashes once more and settles");
 		expect(cache.file(source) == second && cache.file(source) == second && cache.hashes == 3,
 			"a settled entry is served without reading the file");
-		File.saveContent(source, "a longer replacement
+		HostFiles.writeText(source, "a longer replacement
 ");
-		expect(cache.file(source) == Sha256.make(File.getBytes(source)).toHex()
+		expect(cache.file(source) == std.crypto.Sha256.digest(HostFiles.readBytes(source)).toHex()
 			&& cache.hashes == 4, "a changed size invalidates a settled entry");
 		// One cache per execution keeps its old behaviour: it trusts the signature without a margin.
-		var local = new ContentDigestCache(false, new DigestStore(Path.join([root, "local-digests"])));
+		var local = new ContentDigestCache(false, new DigestStore(Paths.join([root, "local-digests"])));
 		local.file(source);
 		local.file(source);
 		expect(local.hashes == 1, "a per-execution cache serves a freshly written file from memory");
@@ -1117,17 +1123,18 @@ class BuildSystemMain {
 	/** A value worked out from many files' contents is kept as one digest is, and by the same rule (`ContentDigestCache.derived`). */
 	static function testDerivedDigests():Void {
 		var root = temporaryDirectory("derived-digests"),
-			storePath = Path.join([root, "digests"]),
-			paths = [for (index in 0...3) Path.join([root, 'input-$index.txt'])],
+			storePath = Paths.join([root, "digests"]),
+			paths = [for (index in 0...3) Paths.join([root, 'input-$index.txt'])],
 			made = 0;
 		for (index in 0...paths.length)
-			File.saveContent(paths[index], 'contents $index\n');
+			HostFiles.writeText(paths[index], 'contents $index\n');
 		function derive(cache:ContentDigestCache, inputs:String, files:Array<String>):String
 			return cache.derived("a value", inputs, files, digests -> {
 				made++;
-				return Sha256.encode([for (digest in digests) digest ?? "missing"].join(" "));
+				return std.crypto.Sha256.digest(Bytes.ofString([for (digest in digests) digest ?? "missing"].join(" ")))
+					.toHex();
 			});
-		var now = Sys.time() + 60.0, young = new ContentDigestCache(false, new DigestStore(storePath));
+		var now = Clock.unixTime() + 60.0, young = new ContentDigestCache(false, new DigestStore(storePath));
 		var value = derive(young, "one", paths);
 		expect(derive(young, "one", paths) == value && made == 2, "a value of files still young is made each time");
 		// The cache trusts what it hashed while the file was young, but only for its own life: nothing is stored from it.
@@ -1148,21 +1155,21 @@ class BuildSystemMain {
 		derive(other, "one", [paths[1], paths[0], paths[2]]);
 		derive(other, "one", paths.slice(0, 2));
 		expect(made == 8, "other inputs, another order and fewer files each make the value again");
-		File.saveContent(paths[1], "longer contents\n");
+		HostFiles.writeText(paths[1], "longer contents\n");
 		expect(derive(other, "one", paths) != value && made == 9, "a changed file makes the value again");
-		var changedLast = new ContentDigestCache(false, new DigestStore(Path.join([root, "unused"])));
+		var changedLast = new ContentDigestCache(false, new DigestStore(Paths.join([root, "unused"])));
 		var asked = -1;
 		expect(changedLast.derived("a value", "one", paths, _ -> "all", (index, digest) -> {
 			asked = index;
 			return digest;
-		}) == Sha256.make(File.getBytes(paths[asked])).toHex() && changedLast.hashes == 1,
+		}) == std.crypto.Sha256.digest(HostFiles.readBytes(paths[asked])).toHex() && changedLast.hashes == 1,
 			"one file can decide the value alone");
 		for (path in paths)
-			expect(FileSystem.stat(path).ctime.getTime() <= FileSystem.stat(paths[asked]).ctime.getTime(),
+			expect(HostFiles.status(path).changedMilliseconds <= HostFiles.status(paths[asked]).changedMilliseconds,
 				"the file asked first is one that changed last");
 		expect(changedLast.derived("a value", "one", paths, _ -> "all", (_, _) -> null) == "all",
 			"a file that decides nothing leaves the value to all of them");
-		FileSystem.deleteFile(paths[2]);
+		HostFiles.deleteFile(paths[2]);
 		var without = derive(other, "one", paths);
 		expect(derive(other, "one", paths) == without && made == 11, "a value of a missing file is never kept");
 		FileTree.removeAll(root).unwrap();
@@ -1171,43 +1178,43 @@ class BuildSystemMain {
 	/** A published file replaces the one before it as a rename does, whatever is at the destination. */
 	static function testPublishedFile():Void {
 		var root = temporaryDirectory("published-file"),
-			from = Path.join([root, "staged"]),
-			to = Path.join([root, "module"]);
+			from = Paths.join([root, "staged"]),
+			to = Paths.join([root, "module"]);
 		for (content in ["first", "second", ""]) {
-			File.saveContent(from, content);
+			HostFiles.writeText(from, content);
 			PublishedFile.replace(from, to);
 			PublishedFile.startWriting(to);
-			expect(File.getContent(to) == content && !FileSystem.exists(from),
+			expect(HostFiles.readText(to) == content && !HostFiles.exists(from),
 				"a published file takes the destination's name and leaves nothing under its own");
 		}
 		expectThrows(() -> PublishedFile.replace(from, to), "publishing a missing file fails");
-		expect(File.getContent(to) == "", "a failed publication leaves the destination as it was");
+		expect(HostFiles.readText(to) == "", "a failed publication leaves the destination as it was");
 		PublishedFile.startWriting(from);
-		var directory = Path.join([root, "directory"]);
-		FileSystem.createDirectory(directory);
-		File.saveContent(from, "staged");
+		var directory = Paths.join([root, "directory"]);
+		HostFiles.createDirectory(directory);
+		HostFiles.writeText(from, "staged");
 		expectThrows(() -> PublishedFile.replace(from, directory), "a file is not published over a directory");
-		expect(File.getContent(from) == "staged" && FileSystem.isDirectory(directory),
+		expect(HostFiles.readText(from) == "staged" && HostFiles.isDirectory(directory),
 			"a refused publication leaves both in place");
 		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testDigestStore():Void {
 		var root = temporaryDirectory("digest-store"),
-			source = Path.join([root, "input.txt"]),
-			unused = Path.join([root, "unused.txt"]),
-			other = Path.join([root, "other.txt"]),
-			storePath = Path.join([root, "store", "content-digests"]);
-		File.saveContent(source, "first contents\n");
-		File.saveContent(unused, "unused\n");
-		File.saveContent(other, "other\n");
+			source = Paths.join([root, "input.txt"]),
+			unused = Paths.join([root, "unused.txt"]),
+			other = Paths.join([root, "other.txt"]),
+			storePath = Paths.join([root, "store", "content-digests"]);
+		HostFiles.writeText(source, "first contents\n");
+		HostFiles.writeText(unused, "unused\n");
+		HostFiles.writeText(other, "other\n");
 		// Just written: a hash now is within the margin of the file's times, so the store keeps nothing.
 		var racy = new ContentDigestCache(false, new DigestStore(storePath));
 		racy.file(source);
 		racy.save();
-		expect(!FileSystem.exists(storePath), "a digest of a file changed within the margin is not stored");
+		expect(!HostFiles.exists(storePath), "a digest of a file changed within the margin is not stored");
 		// A clock far enough ahead makes the files old relative to the hash, as files last changed long ago are.
-		var first = new ContentDigestCache(false, new DigestStore(storePath)), now = Sys.time() + 60.0;
+		var first = new ContentDigestCache(false, new DigestStore(storePath)), now = Clock.unixTime() + 60.0;
 		first.clock = () -> now;
 		var digest = first.file(source);
 		first.file(unused);
@@ -1215,9 +1222,9 @@ class BuildSystemMain {
 		var second = new ContentDigestCache(false, new DigestStore(storePath));
 		expect(second.file(source) == digest && second.hashes == 0,
 			"another process reads a settled digest from the store without reading the file");
-		File.saveContent(source, "a longer replacement\n");
+		HostFiles.writeText(source, "a longer replacement\n");
 		var third = new ContentDigestCache(false, new DigestStore(storePath));
-		expect(third.file(source) == Sha256.make(File.getBytes(source)).toHex() && third.hashes == 1,
+		expect(third.file(source) == std.crypto.Sha256.digest(HostFiles.readBytes(source)).toHex() && third.hashes == 1,
 			"a changed file is hashed again, not served from the store");
 		// A year on, a process that hashes another file drops the entry it neither used nor made.
 		var later = now + 365 * 24 * 3600.0,
@@ -1232,22 +1239,23 @@ class BuildSystemMain {
 		expect(after.hashes == 0, "a save keeps the digests it made");
 		after.file(unused);
 		expect(after.hashes == 1, "a save drops the entries that are old and unused");
-		File.saveContent(storePath, "not a digest store\n");
+		HostFiles.writeText(storePath, "not a digest store\n");
 		var corrupt = new ContentDigestCache(false, new DigestStore(storePath));
-		expect(corrupt.file(source) == Sha256.make(File.getBytes(source)).toHex() && corrupt.hashes == 1,
+		expect(corrupt.file(source) == std.crypto.Sha256.digest(HostFiles.readBytes(source)).toHex()
+			&& corrupt.hashes == 1,
 			"an unreadable store is an empty one");
 		// Parallel resolveAll produces identical digests in input order, deduplicates repeats, and persists settled entries.
-		var batchDir = Path.join([root, "batch"]),
+		var batchDir = Paths.join([root, "batch"]),
 			batchPaths:Array<String> = [],
 			expected:Array<String> = [],
-			batchStorePath = Path.join([root, "store", "batch-digests"]);
-		FileSystem.createDirectory(batchDir);
+			batchStorePath = Paths.join([root, "store", "batch-digests"]);
+		HostFiles.createDirectory(batchDir);
 		for (i in 0...40) {
-			var file = Path.join([batchDir, 'file-$i.txt']),
-				content = 'entry-$i-' + StringTools.lpad("", "x", i * 17);
-			File.saveContent(file, content);
+			var file = Paths.join([batchDir, 'file-$i.txt']),
+				content = 'entry-$i-' + "".padStart(i * 17, "x");
+			HostFiles.writeText(file, content);
 			batchPaths.push(file);
-			expected.push(Sha256.make(haxe.io.Bytes.ofString(content)).toHex());
+			expected.push(std.crypto.Sha256.digest(Bytes.ofString(content)).toHex());
 		}
 		batchPaths.push(batchPaths[0]);
 		expected.push(expected[0]);
@@ -1273,9 +1281,9 @@ class BuildSystemMain {
 		var merging = new ContentDigestCache(false, new DigestStore(batchStorePath));
 		merging.clock = () -> now;
 		for (i in 0...40) {
-			var file = Path.join([batchDir, i % 3 == 0 ? 'file-$i.txt' : 'more-$i.txt']),
+			var file = Paths.join([batchDir, i % 3 == 0 ? 'file-$i.txt' : 'more-$i.txt']),
 				content = 'changed entry $i, longer';
-			File.saveContent(file, content + StringTools.lpad("", "y", 700));
+			HostFiles.writeText(file, content + "".padStart(700, "y"));
 			if (i % 3 != 0)
 				batchPaths.push(file);
 		}
@@ -1290,13 +1298,13 @@ class BuildSystemMain {
 		var longPaths:Array<String> = [],
 			longExpected:Array<Null<String>> = [];
 		for (i in 0...1100) {
-			var file = Path.join([batchDir, 'long-$i.txt']);
+			var file = Paths.join([batchDir, 'long-$i.txt']);
 			if (i != 700)
-				File.saveContent(file, 'long $i');
+				HostFiles.writeText(file, 'long $i');
 			longPaths.push(file);
-			longExpected.push(i == 700 ? null : Sha256.make(haxe.io.Bytes.ofString('long $i')).toHex());
+			longExpected.push(i == 700 ? null : std.crypto.Sha256.digest(Bytes.ofString('long $i')).toHex());
 		}
-		var long = new ContentDigestCache(false, new DigestStore(Path.join([root, "store", "long-digests"]))),
+		var long = new ContentDigestCache(false, new DigestStore(Paths.join([root, "store", "long-digests"]))),
 			longResolved = long.resolveAll(longPaths),
 			longMatch = longResolved.length == longExpected.length && long.hashes == 1099;
 		for (i in 0...longExpected.length)
@@ -1304,7 +1312,7 @@ class BuildSystemMain {
 				longMatch = false;
 		expect(longMatch, "a long list keeps its digests in order, with a missing file left null");
 		// Past its limit a store keeps the newest digests, those its process used, and its own.
-		var fullPath = Path.join([root, "store", "full-digests"]),
+		var fullPath = Paths.join([root, "store", "full-digests"]),
 			full = new DigestStore(fullPath),
 			content = expected[0];
 		for (i in 0...60001)
@@ -1323,7 +1331,7 @@ class BuildSystemMain {
 
 	/** Responses that arrive together, or in pieces, are read one by one. */
 	static function testServerResponses():Void {
-		var output = new CollectedBytes(), long = StringTools.lpad("", "é", 9000);
+		var output = new CollectedBytes(), long = "".padStart(9000, "é");
 		for (response in [Message("first"), Diagnostics(long), Status(3)])
 			CompilerServerProtocol.writeResponse(output, response);
 		var responses = new CompilerServerResponses(new BytesSource(output.bytes.getBytes()));
@@ -1341,65 +1349,66 @@ class BuildSystemMain {
 
 	static function testTreeRemoval():Void {
 		var root = temporaryDirectory("tree-removal");
-		FileSystem.createDirectory(Path.join([root, "directory"]));
-		File.saveContent(Path.join([root, "file"]), "file");
-		if (Sys.systemName() != "Windows")
+		HostFiles.createDirectory(Paths.join([root, "directory"]));
+		HostFiles.writeText(Paths.join([root, "file"]), "file");
+		if (HostSystem.systemName() != "Windows")
 			for (link => target in ["file-link" => "file", "broken-link" => "missing", "directory-link" => "directory"])
-				expect(Sys.command("ln", ["-s", target, Path.join([root, link])]) == 0, 'cannot link $link');
+				expect(ProcessStatus.run("ln", ["-s", target, Paths.join([root, link])]) == 0, 'cannot link $link');
 		// A link in the tree is deleted, not what it points to.
-		var outside = temporaryDirectory("tree-removal-outside"), kept = Path.join([outside, "kept"]);
-		File.saveContent(kept, "kept");
-		if (Sys.systemName() != "Windows")
-			expect(Sys.command("ln", ["-s", outside, Path.join([root, "directory", "outside"])]) == 0,
+		var outside = temporaryDirectory("tree-removal-outside"), kept = Paths.join([outside, "kept"]);
+		HostFiles.writeText(kept, "kept");
+		if (HostSystem.systemName() != "Windows")
+			expect(ProcessStatus.run("ln", ["-s", outside, Paths.join([root, "directory", "outside"])]) == 0,
 				"cannot link outside");
 		FileTree.removeAll(root).unwrap();
-		expect(!FileSystem.exists(root) && FileSystem.exists(kept), "removing a tree leaves what its links point to");
-		if (Sys.systemName() != "Windows") {
-			expect(Sys.command("ln", ["-s", outside, root]) == 0, "cannot link the root");
+		expect(!HostFiles.exists(root) && HostFiles.exists(kept), "removing a tree leaves what its links point to");
+		if (HostSystem.systemName() != "Windows") {
+			expect(ProcessStatus.run("ln", ["-s", outside, root]) == 0, "cannot link the root");
 			FileTree.removeAll(root).unwrap();
-			expect(!FileSystem.exists(root) && FileSystem.exists(kept), "removing a link leaves what it points to");
+			expect(!HostFiles.exists(root) && HostFiles.exists(kept), "removing a link leaves what it points to");
 		}
 		// Read-only entries, as Git writes its objects: POSIX deletes them, and Windows only once the attribute is cleared.
-		var objects = Path.join([root, "objects"]),
-			object = Path.join([objects, "object"]),
-			empty = Path.join([root, "empty"]),
-			linked = Path.join([outside, "linked"]);
+		var objects = Paths.join([root, "objects"]),
+			object = Paths.join([objects, "object"]),
+			empty = Paths.join([root, "empty"]),
+			linked = Paths.join([outside, "linked"]);
 		for (directory in [root, objects, empty])
-			FileSystem.createDirectory(directory);
-		File.saveContent(object, "object");
-		File.saveContent(linked, "linked");
-		var windows = Sys.systemName() == "Windows",
-			native = (path:String) -> StringTools.replace(path, "/", "\\"),
-			link = Path.join([objects, "linked"]);
-		expect((windows ? Sys.command("cmd", ["/c", "mklink", "/H", native(link), native(linked)]) : Sys.command("ln",
+			HostFiles.createDirectory(directory);
+		HostFiles.writeText(object, "object");
+		HostFiles.writeText(linked, "linked");
+		var windows = HostSystem.systemName() == "Windows",
+			native = (path:String) -> path.replace("/", "\\"),
+			link = Paths.join([objects, "linked"]);
+		expect((windows
+			? ProcessStatus.run("cmd", ["/c", "mklink", "/H", native(link), native(linked)]) : ProcessStatus.run("ln",
 			[linked, link])) == 0, "cannot make a hard link");
 		for (path in [object, linked, empty])
-			expect((windows ? Sys.command("attrib", ["+R", native(path)]) : Sys.command("chmod",
+			expect((windows ? ProcessStatus.run("attrib", ["+R", native(path)]) : ProcessStatus.run("chmod",
 				[path == empty ? "555" : "444", path])) == 0, 'cannot make $path read-only');
 		FileTree.removeAll(root).unwrap();
-		expect(!FileSystem.exists(root), "a tree holding read-only files and directories is removed");
-		expect((FileSystem.stat(linked).mode & 0x80) == 0,
+		expect(!HostFiles.exists(root), "a tree holding read-only files and directories is removed");
+		expect((HostFiles.status(linked).mode & 0x80) == 0,
 			"removing a hard link leaves the file's other names read-only");
 		if (windows)
-			expect(Sys.command("attrib", ["-R", native(linked)]) == 0, "cannot make the file writable");
+			expect(ProcessStatus.run("attrib", ["-R", native(linked)]) == 0, "cannot make the file writable");
 		FileTree.removeAll(root).unwrap();
 		FileTree.removeAll(outside).unwrap();
-		expect(!FileSystem.exists(outside), "a tree is removed whole, and a missing one is no error");
+		expect(!HostFiles.exists(outside), "a tree is removed whole, and a missing one is no error");
 	}
 
 	static function testSharedDigestsAcrossExecutions():Void {
 		var root = temporaryDirectory("shared-digests"),
-			buildRoot = Path.join([root, "build"]),
-			source = Path.join([root, "input.txt"]),
-			output = Path.join([root, "output.txt"]);
-		File.saveContent(source, "version one
+			buildRoot = Paths.join([root, "build"]),
+			source = Paths.join([root, "input.txt"]),
+			output = Paths.join([root, "output.txt"]);
+		HostFiles.writeText(source, "version one
 ");
 		var environment = new BuildEnvironment(root, buildRoot),
 			runs = 0,
 			action = new ExecutionAction(new ActionId("shared-digests"), [], [source], [output], "write output",
 				Compiler("compiler", [], root, new Map(), () -> {
 					runs++;
-					File.saveContent(output, "built
+					HostFiles.writeText(output, "built
 ");
 					return 0;
 				}));
@@ -1412,14 +1421,14 @@ class BuildSystemMain {
 		expect(ActionFingerprint.compute(action, buildRoot, environment.target.toString(), [],
 			session.digests) == ActionFingerprint.compute(action, buildRoot, environment.target.toString(), []),
 			"a shared cache yields the fingerprint a fresh one does");
-		File.saveContent(source, "version two
+		HostFiles.writeText(source, "version two
 ");
 		var edited = executor().execute(new ExecutionPlan([action]));
 		expect(edited.exitCode == 0 && !edited.actions[0].skipped && runs == 2,
 			"an edited input reruns the action through a shared cache");
-		File.saveContent(source, "version 333
+		HostFiles.writeText(source, "version 333
 ");
-		File.saveContent(source, "version 444
+		HostFiles.writeText(source, "version 444
 ");
 		expect(!executor().execute(new ExecutionPlan([action])).actions[0].skipped && runs == 3,
 			"a same-size edit right after a build still reruns the action");
@@ -1441,16 +1450,16 @@ class BuildSystemMain {
 		expect(ran.join(",") == "a2,b",
 			'idle work runs the latest under each key, in first order, once: ${ran.join(",")}');
 		var root = temporaryDirectory("idle-work"),
-			buildRoot = Path.join([root, "build"]),
-			source = Path.join([root, "input.txt"]),
-			output = Path.join([root, "output.txt"]),
+			buildRoot = Paths.join([root, "build"]),
+			source = Paths.join([root, "input.txt"]),
+			output = Paths.join([root, "output.txt"]),
 			runs = 0;
-		File.saveContent(source, "input\n");
+		HostFiles.writeText(source, "input\n");
 		var environment = new BuildEnvironment(root, buildRoot),
 			action = new ExecutionAction(new ActionId("idle-work"), [], [source], [output], "write output",
 				Compiler("compiler", [], root, new Map(), () -> {
 					runs++;
-					File.saveContent(output, "built\n");
+					HostFiles.writeText(output, "built\n");
 					return 0;
 				}));
 		var execute = () -> new Executor(environment, 1, _ -> {}, session.digests).execute(new ExecutionPlan([action]));
@@ -1470,16 +1479,16 @@ class BuildSystemMain {
 		expect(session.workerVersion("identity-b", compute) == "version-2"
 			&& session.workerVersionsComputed == 2, "a different identity gets its own version");
 		var root = temporaryDirectory("worker-memo"),
-			source = Path.join([root, "compiler"]),
-			home = Path.join([root, "home"]);
-		FileSystem.createDirectory(Path.join([home, "stdlib"]));
-		File.saveContent(Path.join([home, Sdk.MANIFEST]), '[roots]\nstdlib = "stdlib"\n');
-		FileSystem.createDirectory(source);
-		File.saveContent(Path.join([source, "A.hx"]), "class A {}
+			source = Paths.join([root, "compiler"]),
+			home = Paths.join([root, "home"]);
+		HostFiles.createDirectory(Paths.join([home, "stdlib"]));
+		HostFiles.writeText(Paths.join([home, Sdk.MANIFEST]), '[roots]\nstdlib = "stdlib"\n');
+		HostFiles.createDirectory(source);
+		HostFiles.writeText(Paths.join([source, "A.hx"]), "class A {}
 ");
 		var one = CompilerClient.workerVersion("haxe", source, home, root, null, session),
 			baseline = session.workerVersionsComputed;
-		File.saveContent(Path.join([source, "A.hx"]), "class A { var x:Int; }
+		HostFiles.writeText(Paths.join([source, "A.hx"]), "class A { var x:Int; }
 ");
 		expect(CompilerClient.workerVersion("haxe", source, home, root, null, session) == one
 			&& session.workerVersionsComputed == baseline,
@@ -1490,31 +1499,31 @@ class BuildSystemMain {
 			"a profile port selects a different worker");
 
 		var executable = build.AotCompiler.executable(home), stamp = build.AotCompiler.stamp(home);
-		FileSystem.createDirectory(Path.directory(executable));
-		File.saveContent(executable, "first compiler binary");
+		HostFiles.createDirectory(Paths.directory(executable));
+		HostFiles.writeText(executable, "first compiler binary");
 		function prebuiltVersion():String {
-			File.saveContent(stamp, build.AotCompiler.sourcesDigest(home, source) + "\n");
+			HostFiles.writeText(stamp, build.AotCompiler.sourcesDigest(home, source) + "\n");
 			var program = build.AotCompiler.program(home, source);
 			if (program == null)
 				throw "expected a current prebuilt compiler";
 			return CompilerClient.workerVersion("haxe", source, home, root, null, null, program);
 		}
 		var prebuilt = prebuiltVersion();
-		File.saveContent(Path.join([home, "stdlib", "Library.hx"]), "class Library {}\n");
+		HostFiles.writeText(Paths.join([home, "stdlib", "Library.hx"]), "class Library {}\n");
 		var newLibrary = prebuiltVersion();
 		expect(newLibrary != prebuilt,
 			"a prebuilt worker follows a changed standard library even if its binary is identical");
-		File.saveContent(executable, "replacement compiler binary");
+		HostFiles.writeText(executable, "replacement compiler binary");
 		expect(prebuiltVersion() != newLibrary,
 			"a replacement binary selects a new worker even with the same source stamp");
 		// Large (>128 KiB) prebuilt binaries use sampled head+tail identity and still detect replacement.
-		var largeA = haxe.io.Bytes.alloc(160 * 1024), largeB = haxe.io.Bytes.alloc(160 * 1024);
+		var largeA = Bytes.alloc(160 * 1024), largeB = Bytes.alloc(160 * 1024);
 		largeA.set(0, 1);
 		largeB.set(0, 1);
 		largeB.set(largeB.length - 1, 2);
-		File.saveBytes(executable, largeA);
+		HostFiles.writeBytes(executable, largeA);
 		var largeVersionA = prebuiltVersion();
-		File.saveBytes(executable, largeB);
+		HostFiles.writeBytes(executable, largeB);
 		expect(prebuiltVersion() != largeVersionA,
 			"a large replacement binary with changed tail selects a new worker");
 		FileTree.removeAll(root).unwrap();
@@ -1527,12 +1536,12 @@ class BuildSystemMain {
 	static function testLiveEntryPoints():Void {
 		var root = temporaryDirectory("live-entry-points");
 		writePackage(root, '{"version":1,"package":{"name":"entry"},"entry":"app.Main","sourceRoots":["src"]}', []);
-		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.toml"])),
-			main = Path.join([root, "src", "app", "Main.hx"]);
+		var project = ProjectDiscovery.discover(Paths.join([root, "haxeon.toml"])),
+			main = Paths.join([root, "src", "app", "Main.hx"]);
 		function missing(source:Null<String>):String {
 			if (source != null) {
-				ensureDirectory(Path.directory(main));
-				File.saveContent(main, source);
+				ensureDirectory(Paths.directory(main));
+				HostFiles.writeText(main, source);
 			}
 			return LiveHostBuild.missingEntryPoints(project).join(",");
 		}
@@ -1543,15 +1552,15 @@ class BuildSystemMain {
 			+ "\tstatic function close():Int return 0;\n";
 		expect(missing('package app;\nclass Main {\n\tstatic function main() {}\n\t$points}\n') == "",
 			"an entry class with every entry point can be patched live");
-		expect(missing('package app;\nclass Main {\n\tstatic function main() {}\n\t${StringTools.replace(points, "tick", "step")}}\n')
+		expect(missing('package app;\nclass Main {\n\tstatic function main() {}\n\t${points.replace("tick", "step")}}\n')
 			== "tick", "an entry class without tick is relaunched, and tick is named");
 		expect(missing('package app;\nclass Main {\n\tfunction new() {}\n\tstatic function main() {}\n\t'
-			+ StringTools.replace(points, "static function close", "function close") + '}\n') == "close",
+			+ points.replace("static function close", "function close") + '}\n') == "close",
 			"an instance close is not the entry point");
 		expect(missing('package app;\nclass Other {\n\t$points}\nclass Main {\n\tstatic function main() {}\n}\n')
 			== all,
 			"another class's entry points are not the entry class's");
-		expect(missing('package app;\nfunction main() {}\n' + StringTools.replace(points, "static ", "") + '\n') == "",
+		expect(missing('package app;\nfunction main() {}\n' + points.replace("static ", "") + '\n') == "",
 			"module-level functions are the entry class's static functions");
 		expect(missing('package app;\nclass Main {\n\tstatic function main() {}\n#if never\n\t$points#end\n}\n') == all,
 			"entry points left out by conditional compilation are missing");
@@ -1562,19 +1571,19 @@ class BuildSystemMain {
 		// Scoped package-name flat layout: `[package] name = "app"`, `sourceRoots = ["src"]`, `entry = "app.Main"` -> `src/Main.hx`.
 		var flatRoot = temporaryDirectory("live-entry-points-flat");
 		writePackage(flatRoot, '{"version":1,"package":{"name":"app"},"entry":"app.Main","sourceRoots":["src"]}', []);
-		var flatProject = ProjectDiscovery.discover(Path.join([flatRoot, "haxeon.toml"])),
-			flatMain = Path.join([flatRoot, "src", "Main.hx"]);
+		var flatProject = ProjectDiscovery.discover(Paths.join([flatRoot, "haxeon.toml"])),
+			flatMain = Paths.join([flatRoot, "src", "Main.hx"]);
 		function missingFlat(source:Null<String>):String {
 			if (source != null) {
-				ensureDirectory(Path.directory(flatMain));
-				File.saveContent(flatMain, source);
+				ensureDirectory(Paths.directory(flatMain));
+				HostFiles.writeText(flatMain, source);
 			}
 			return LiveHostBuild.missingEntryPoints(flatProject).join(",");
 		}
 		expect(missingFlat(null) == all, "a flat scoped project without src/Main.hx has none of the entry points");
 		expect(missingFlat('package app;\nclass Main {\n\tstatic function main() {}\n\t$points}\n') == "",
 			"a flat scoped project's src/Main.hx with all live entry points can be patched live");
-		expect(missingFlat('package app;\nclass Main {\n\tstatic function main() {}\n\t${StringTools.replace(points, "tick", "step")}}\n')
+		expect(missingFlat('package app;\nclass Main {\n\tstatic function main() {}\n\t${points.replace("tick", "step")}}\n')
 			== "tick", "a flat scoped project's src/Main.hx without tick reports tick as missing");
 		expect(missingFlat('class Main {\n\tstatic function main() {}\n\t$points}\n') == all,
 			"a flat src/Main.hx declaring no package is module Main, not app.Main");
@@ -1587,14 +1596,15 @@ class BuildSystemMain {
 		writePackage(rooted,
 			'{"version":1,"package":{"name":"studio"},"rootPackage":"acme.studio","scopeSourceRoots":false,"entry":"acme.studio.Main","sourceRoots":["src"]}',
 			[]);
-		var rootedProject = ProjectDiscovery.discover(Path.join([rooted, "haxeon.toml"])),
-			rootedMain = Path.join([rooted, "src", "Main.hx"]);
-		ensureDirectory(Path.directory(rootedMain));
-		File.saveContent(rootedMain, 'package acme.studio;\nclass Main {\n\tstatic function main() {}\n\t$points}\n');
+		var rootedProject = ProjectDiscovery.discover(Paths.join([rooted, "haxeon.toml"])),
+			rootedMain = Paths.join([rooted, "src", "Main.hx"]);
+		ensureDirectory(Paths.directory(rootedMain));
+		HostFiles.writeText(rootedMain,
+			'package acme.studio;\nclass Main {\n\tstatic function main() {}\n\t$points}\n');
 		expect(LiveHostBuild.missingEntryPoints(rootedProject).join(",") == "",
 			"rootPackage flat src/Main.hx resolves acme.studio.Main regardless of scopeSourceRoots");
-		File.saveContent(rootedMain,
-			'package acme.studio;\nclass Main {\n\tstatic function main() {}\n\t${StringTools.replace(points, "close", "finish")}}\n');
+		HostFiles.writeText(rootedMain,
+			'package acme.studio;\nclass Main {\n\tstatic function main() {}\n\t${points.replace("close", "finish")}}\n');
 		expect(LiveHostBuild.missingEntryPoints(rootedProject).join(",") == "close",
 			"rootPackage flat src/Main.hx reports missing entry points");
 		FileTree.removeAll(rooted).unwrap();
@@ -1603,10 +1613,10 @@ class BuildSystemMain {
 		writePackage(rootedSub,
 			'{"version":1,"package":{"name":"studio"},"rootPackage":"acme.studio","entry":"acme.studio.app.Main","sourceRoots":["src"]}',
 			[]);
-		var rootedSubProject = ProjectDiscovery.discover(Path.join([rootedSub, "haxeon.toml"])),
-			rootedSubMain = Path.join([rootedSub, "src", "app", "Main.hx"]);
-		ensureDirectory(Path.directory(rootedSubMain));
-		File.saveContent(rootedSubMain,
+		var rootedSubProject = ProjectDiscovery.discover(Paths.join([rootedSub, "haxeon.toml"])),
+			rootedSubMain = Paths.join([rootedSub, "src", "app", "Main.hx"]);
+		ensureDirectory(Paths.directory(rootedSubMain));
+		HostFiles.writeText(rootedSubMain,
 			'package acme.studio.app;\nclass Main {\n\tstatic function main() {}\n\t$points}\n');
 		expect(LiveHostBuild.missingEntryPoints(rootedSubProject).join(",") == "",
 			"rootPackage subpackage src/app/Main.hx resolves acme.studio.app.Main");
@@ -1617,10 +1627,10 @@ class BuildSystemMain {
 		writePackage(unscoped,
 			'{"version":1,"package":{"name":"app"},"scopeSourceRoots":false,"entry":"app.Main","sourceRoots":["src"]}',
 			[]);
-		var unscopedProject = ProjectDiscovery.discover(Path.join([unscoped, "haxeon.toml"])),
-			unscopedMain = Path.join([unscoped, "src", "Main.hx"]);
-		ensureDirectory(Path.directory(unscopedMain));
-		File.saveContent(unscopedMain, 'package app;\nclass Main {\n\tstatic function main() {}\n\t$points}\n');
+		var unscopedProject = ProjectDiscovery.discover(Paths.join([unscoped, "haxeon.toml"])),
+			unscopedMain = Paths.join([unscoped, "src", "Main.hx"]);
+		ensureDirectory(Paths.directory(unscopedMain));
+		HostFiles.writeText(unscopedMain, 'package app;\nclass Main {\n\tstatic function main() {}\n\t$points}\n');
 		expect(LiveHostBuild.missingEntryPoints(unscopedProject).join(",") == all,
 			"an unscoped source root does not resolve app.Main from flat src/Main.hx");
 		FileTree.removeAll(unscoped).unwrap();
@@ -1637,29 +1647,29 @@ class BuildSystemMain {
 				"src/notes.txt",
 				"src/folder.hx/C.hx"
 			]);
-		ensureDirectory(Path.join([root, "src", "empty"]));
-		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.toml"])),
+		ensureDirectory(Paths.join([root, "src", "empty"]));
+		var project = ProjectDiscovery.discover(Paths.join([root, "haxeon.toml"])),
 			files = WatchRun.snapshot(project),
 			names = [
 				for (path in files.keys())
 					path.split("\\").join("/").removePrefix(root.split("\\").join("/") + "/")
 			];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		expect(names.join(",") == "haxeon.toml,src/Main.hx,src/deep/er/B.hx,src/folder.hx/C.hx",
 			"the snapshot holds the manifest and the Haxe files, not directories or other files: " + names.join(","));
 		for (path => stamp in files) {
-			var stat = FileSystem.stat(path);
-			expect(StringTools.startsWith(stamp, '${stat.mtime.getTime()}:${stat.size}'),
+			var stat = HostFiles.status(path);
+			expect(stamp.startsWith('${stat.modifiedMilliseconds}:${stat.size}'),
 				"a snapshot entry is the file's modification time and size");
 		}
 		expect(WatchRun.same(files, WatchRun.snapshot(project)), "files nobody wrote keep their snapshot");
 		// The time has a resolution of a second: a same-size save just after the snapshot differs only in its content.
-		var main = Path.join([root, "src", "Main.hx"]), text = File.getContent(main);
-		File.saveContent(main,
+		var main = Paths.join([root, "src", "Main.hx"]), text = HostFiles.readText(main);
+		HostFiles.writeText(main,
 			text.slice(text.startIndex(), text.indexBefore(text.endIndex())) + (text.endsWith("x") ? "y" : "x"));
 		expect(!WatchRun.same(files, WatchRun.snapshot(project)), "a same-size save right after a snapshot changes it");
-		File.saveContent(main, text);
-		File.saveContent(Path.join([root, "src", "Main.hx"]), "class Main { static function main() {} }
+		HostFiles.writeText(main, text);
+		HostFiles.writeText(Paths.join([root, "src", "Main.hx"]), "class Main { static function main() {} }
 ");
 		expect(!WatchRun.same(files, WatchRun.snapshot(project)), "an edit changes the snapshot");
 		FileTree.removeAll(root).unwrap();
@@ -1674,25 +1684,26 @@ class BuildSystemMain {
 		var root = temporaryDirectory("watch-during-build");
 		writePackage(root, '{"version":1,"package":{"name":"watched"},"entry":"Main","sourceRoots":["src"]}',
 			["src/Main.hx"]);
-		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.toml"])),
-			source = Path.join([
+		var project = ProjectDiscovery.discover(Paths.join([root, "haxeon.toml"])),
+			source = Paths.join([
 				root,
 				"src",
 				"Main.hx"
 			]);
 		var saves = 1;
-		function save():Void File.saveContent(source,
-			"class Main { static function main() {} }" + StringTools.lpad("", " ", saves++) + "\n");
-		Thread.create(function() {
-			Sys.sleep(1.0);
+		function save():Void HostFiles.writeText(source,
+			"class Main { static function main() {} }" + "".padStart(saves++, " ") + "\n");
+		Thread.spawn("test", function() {
+			Clock.sleep(1.0);
 			save();
 		});
 		var builds:Array<String> = [];
-		var program = Sys.programPath();
+		var program = Environment.programPath().toString();
 		// The app sleeps long enough for every build; each successful build relaunches it.
-		var status = WatchRun.run(project, Sys.executablePath(), program, ["--watch-test-app", "6"], null, "Main", null,
+		var status = WatchRun.run(project, Environment.executablePath().toString(), program, ["--watch-test-app", "6"],
+			null, "Main", null,
 			function(_) {
-				builds.push(File.getContent(source));
+				builds.push(HostFiles.readText(source));
 				switch builds.length {
 					case 1:
 						// Saved during the first build, which fails.
@@ -1708,17 +1719,17 @@ class BuildSystemMain {
 			}, compiler.driver.Verbosity.Minimal);
 		expect(status == 0, "the watched app exits normally");
 		expect(builds.length == 3, 'every save made during a build is built: ${builds.length} builds for 3 saves');
-		expect(builds[2] == File.getContent(source), "the last build saw the last save");
+		expect(builds[2] == HostFiles.readText(source), "the last build saw the last save");
 		var kinds:Array<String> = [];
-		for (line in File.getContent(WatchEvents.pathFor(program)).split("\n"))
+		for (line in HostFiles.readText(WatchEvents.pathFor(program)).split("\n"))
 			if (!line.isEmpty())
-				kinds.push(haxe.Json.parse(line).kind);
+				kinds.push(DynamicJson.parse(line).kind);
 		expect(kinds.join(",")
 			== "rebuild-started,build-failed,rebuild-started,build-ok,reload,rebuild-started,build-failed",
 			"the events file records each rebuild and its result: " + kinds.join(","));
-		expect(Sys.getEnv(WatchEvents.ENVIRONMENT) == WatchEvents.pathFor(program),
+		expect(Environment.variable(WatchEvents.ENVIRONMENT) == WatchEvents.pathFor(program),
 			"the watched app learns the events file from its environment");
-		FileSystem.deleteFile(WatchEvents.pathFor(program));
+		HostFiles.deleteFile(WatchEvents.pathFor(program));
 		FileTree.removeAll(root).unwrap();
 	}
 	#end
@@ -1735,15 +1746,15 @@ class BuildSystemMain {
 		OutputCapture.record("not captured\n");
 		expect(lines.join("|") == "src/A.hx:4:2: E1005: Missing return|second half|compiler: 12 ms|unterminated",
 			"each printed line is delivered once, whole: " + lines.join("|"));
-		var root = temporaryDirectory("watch-events"), path = WatchEvents.pathFor(Path.join([root, "live.hl"]));
-		File.saveContent(path, "stale\n");
+		var root = temporaryDirectory("watch-events"), path = WatchEvents.pathFor(Paths.join([root, "live.hl"]));
+		HostFiles.writeText(path, "stale\n");
 		WatchEvents.reset(path);
 		WatchEvents.emit(path, "rebuild-started", 1, null, null, ["src/A.hx"]);
 		WatchEvents.emit(path, "output-line", 1, null, "src/A.hx:4:2: E1005: \"quoted\"");
 		WatchEvents.emit(path, "patch-rejected", null, 3, null, null, null, "refused");
 		WatchEvents.emit(null, "ignored");
 		var events:Array<Dynamic> =
-			[for (line in File.getContent(path).split("\n")) if (!line.isEmpty()) haxe.Json.parse(line)];
+			[for (line in HostFiles.readText(path).split("\n")) if (!line.isEmpty()) DynamicJson.parse(line)];
 		expect(events.length == 3, "a new watch starts the file empty, one line per event: " + events.length);
 		expect(events[0].kind == "rebuild-started" && events[0].build == 1 && events[0].changedFiles[0] == "src/A.hx"
 			&& events[0].time > 0,
@@ -1759,18 +1770,18 @@ class BuildSystemMain {
 		for (index in 0...500)
 			OutputCapture.record('line $index\n');
 		var waited = 0.0;
-		while (File.getContent(path).split("\n").length - 1 < 500 && waited < 10.0) {
-			Sys.sleep(0.05);
+		while (HostFiles.readText(path).split("\n").length - 1 < 500 && waited < 10.0) {
+			Clock.sleep(0.05);
 			waited += 0.05;
 		}
-		expect(File.getContent(path).split("\n").length - 1 == 500,
+		expect(HostFiles.readText(path).split("\n").length - 1 == 500,
 			"queued lines reach the file while the build still runs");
 		OutputCapture.record("last\n");
 		OutputCapture.end();
 		batch.close();
 		WatchEvents.emit(path, "build-failed", 2);
 		var batched:Array<Dynamic> =
-			[for (line in File.getContent(path).split("\n")) if (!line.isEmpty()) haxe.Json.parse(line)];
+			[for (line in HostFiles.readText(path).split("\n")) if (!line.isEmpty()) DynamicJson.parse(line)];
 		expect(batched.length == 502, "every output line is written once, then the result: " + batched.length);
 		var ordered = batched.length == 502 && batched[500].line == "last" && batched[501].kind == "build-failed";
 		if (ordered)
@@ -1817,22 +1828,22 @@ class BuildSystemMain {
 
 	static function testDelegatedNativeInvalidation():Void {
 		var root = temporaryDirectory("delegated-native"),
-			buildRoot = Path.join([root, "build"]),
-			nativeSource = Path.join([root, "native.c"]),
-			binding = Path.join([root, "api.hxi"]),
-			stamp = Path.join([root, "native.stamp"]),
-			output = Path.join([root, "app.hl"]),
+			buildRoot = Paths.join([root, "build"]),
+			nativeSource = Paths.join([root, "native.c"]),
+			binding = Paths.join([root, "api.hxi"]),
+			stamp = Paths.join([root, "native.stamp"]),
+			output = Paths.join([root, "app.hl"]),
 			nativeRuns = 0,
 			compilerRuns = 0,
 			failNative = false;
-		File.saveContent(nativeSource, "first native implementation");
-		File.saveContent(binding, "first binding");
+		HostFiles.writeText(nativeSource, "first native implementation");
+		HostFiles.writeText(binding, "first binding");
 		var nativeAction = new ExecutionAction(new ActionId("native-cmake-build:fixture"), [], [nativeSource], [stamp],
 			"native",
 			Compiler("fixture-native", [], root, new Map(),
 			() -> {
 				nativeRuns++;
-				File.saveContent(stamp, Std.string(nativeRuns));
+				HostFiles.writeText(stamp, ValueText.of(nativeRuns));
 				return failNative ? 1 : 0;
 			}),
 				true, true),
@@ -1840,17 +1851,17 @@ class BuildSystemMain {
 				[output], "compile",
 				Compiler("fixture-compiler", [], root, new Map(), () -> {
 			compilerRuns++;
-			File.saveContent(output, "bytecode");
+			HostFiles.writeText(output, "bytecode");
 			return 0;
 		}), false),
 			plan = new ExecutionPlan([nativeAction, compileAction]),
 			environment = new BuildEnvironment(root, buildRoot);
 		expect(new Executor(environment, 1, _ -> {}).execute(plan).exitCode == 0, "initial delegated build succeeds");
-		File.saveContent(nativeSource, "changed native implementation");
+		HostFiles.writeText(nativeSource, "changed native implementation");
 		expect(new Executor(environment, 1, _ -> {}).execute(plan).exitCode == 0 && nativeRuns == 2
 			&& compilerRuns == 1,
 			"native changes run the delegate without recompiling independent bytecode");
-		File.saveContent(binding, "changed FFI binding");
+		HostFiles.writeText(binding, "changed FFI binding");
 		expect(new Executor(environment, 1, _ -> {}).execute(plan).exitCode == 0 && compilerRuns == 2,
 			"binding changes still recompile bytecode");
 		failNative = true;
@@ -1875,30 +1886,30 @@ class BuildSystemMain {
 	 **/
 	static function testAlwaysRunFingerprintsWhatItProduced():Void {
 		var root = temporaryDirectory("always-run-produced"),
-			buildRoot = Path.join([root, "build"]),
-			source = Path.join([root, "source"]),
-			library = Path.join([root, "out", "library.dll"]),
-			beside = Path.join([root, "out", "beside.dll"]),
-			linked = Path.join([root, "linked.txt"]),
+			buildRoot = Paths.join([root, "build"]),
+			source = Paths.join([root, "source"]),
+			library = Paths.join([root, "out", "library.dll"]),
+			beside = Paths.join([root, "out", "beside.dll"]),
+			linked = Paths.join([root, "linked.txt"]),
 			rewrite = true,
 			version = "A",
 			links = 0;
-		FileSystem.createDirectory(source);
-		FileSystem.createDirectory(Path.join([root, "out"]));
+		HostFiles.createDirectory(source);
+		HostFiles.createDirectory(Paths.join([root, "out"]));
 		for (name in ["a", "b", "c", "d", "e"])
-			File.saveContent(Path.join([source, name + ".c"]), name);
+			HostFiles.writeText(Paths.join([source, name + ".c"]), name);
 		// Persistent, as a watch session's is: the cache an execution shares with the next one.
-		var digests = new ContentDigestCache(true, new DigestStore(Path.join([root, "digests"]))),
+		var digests = new ContentDigestCache(true, new DigestStore(Paths.join([root, "digests"]))),
 			delegated = new ExecutionAction(new ActionId("native-cmake-build:produced"), [], [source], [library],
 				"delegated", Compiler("fixture-native", [], root, new Map(), () -> {
 					if (rewrite)
-						File.saveContent(library, "library " + version);
+						HostFiles.writeText(library, "library " + version);
 					return 0;
 				}), true, true),
 					link = new ExecutionAction(new ActionId("link:produced"), [delegated.id], [], [linked], "link",
 					Compiler("fixture-link", [], root, new Map(), () -> {
 			links++;
-			File.saveContent(linked, Std.string(links));
+			HostFiles.writeText(linked, ValueText.of(links));
 			return 0;
 		})),
 			plan = new ExecutionPlan([delegated, link]),
@@ -1907,7 +1918,7 @@ class BuildSystemMain {
 		expect(execute().exitCode == 0 && links == 1, "the first build links");
 		var hashed = digests.hashes;
 		rewrite = false;
-		File.saveContent(Path.join([source, "a.c"]), "edited, but the delegate decides");
+		HostFiles.writeText(Paths.join([source, "a.c"]), "edited, but the delegate decides");
 		expect(execute().exitCode == 0 && links == 1,
 			"outputs the delegate left alone keep the next actions up to date");
 		expect(digests.hashes - hashed <= 1,
@@ -1917,9 +1928,9 @@ class BuildSystemMain {
 		version = "B";
 		expect(execute().exitCode == 0 && links == 2, "outputs the delegate rewrote rerun the next actions");
 		rewrite = false;
-		File.saveContent(beside, "a library a CMake target left beside the declared one");
+		HostFiles.writeText(beside, "a library a CMake target left beside the declared one");
 		expect(execute().exitCode == 0 && links == 3, "a library beside the declared outputs counts as produced");
-		File.saveContent(Path.join([root, "out", "notes.txt"]), "other extension");
+		HostFiles.writeText(Paths.join([root, "out", "notes.txt"]), "other extension");
 		expect(execute().exitCode == 0 && links == 3, "files of other kinds beside the outputs do not");
 		FileTree.removeAll(root).unwrap();
 	}
@@ -1932,13 +1943,13 @@ class BuildSystemMain {
 	static function testSharedLockSlots():Void {
 		if (!cmakeAvailable())
 			return;
-		var root = Path.normalize(temporaryDirectory("shared-lock-slots")),
+		var root = Paths.normalize(temporaryDirectory("shared-lock-slots")),
 			script = checkoutScript("haxeon-locked.cmake"),
-			environment = new BuildEnvironment(root, Path.join([root, "build"])),
-			log = Path.join([root, "log.txt"]),
-			append = Path.join([root, "append.cmake"]);
-		File.saveContent(log, "");
-		File.saveContent(append,
+			environment = new BuildEnvironment(root, Paths.join([root, "build"])),
+			log = Paths.join([root, "log.txt"]),
+			append = Paths.join([root, "append.cmake"]);
+		HostFiles.writeText(log, "");
+		HostFiles.writeText(append,
 			'file(APPEND "${log}" "$${NAME}+")\nif(SLEEP)\n  execute_process(COMMAND "$${CMAKE_COMMAND}" -E sleep $${SLEEP})\nendif()\n'
 			+ 'file(APPEND "${log}" "$${NAME}-")\n');
 		function step(name:String, lock:Null<String>, sleep:String):ActionKind {
@@ -1955,16 +1966,16 @@ class BuildSystemMain {
 				new Map());
 		}
 		var first = ExecutionAction.create(new ActionId("a-first"), [], [], [], "first",
-			step("a", Path.join([root, "one.lock"]), "0.4"), new ActionFlags().underSharedLock()),
+			step("a", Paths.join([root, "one.lock"]), "0.4"), new ActionFlags().underSharedLock()),
 			second = ExecutionAction.create(new ActionId("b-second"), [], [], [], "second",
-				step("b", Path.join([root, "two.lock"]), "0.4"), new ActionFlags().underSharedLock());
+				step("b", Paths.join([root, "two.lock"]), "0.4"), new ActionFlags().underSharedLock());
 		var result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([first, second]));
-		expect(result.exitCode == 0 && File.getContent(log) == "a+a-b+b-",
-			'with one worker, steps under the locks of different trees run one at a time: ${File.getContent(log)}');
+		expect(result.exitCode == 0 && HostFiles.readText(log) == "a+a-b+b-",
+			'with one worker, steps under the locks of different trees run one at a time: ${HostFiles.readText(log)}');
 
-		File.saveContent(log, "");
-		var held = Path.join([root, "held.lock"]), holderDone = new Lock();
-		Thread.create(() -> {
+		HostFiles.writeText(log, "");
+		var held = Paths.join([root, "held.lock"]), holderDone = new Semaphore();
+		Thread.spawn("test", () -> {
 			ProcessRunner.run("cmake", [
 				"-DLOCK=" + held,
 				"-DHOLDER=another build",
@@ -1978,29 +1989,30 @@ class BuildSystemMain {
 			], root, new Map());
 			holderDone.release();
 		});
-		var deadline = Sys.time() + 30;
-		while (!FileSystem.exists(held + ".holder") && Sys.time() < deadline)
-			Sys.sleep(0.02);
+		var deadline = Clock.unixTime() + 30;
+		while (!HostFiles.exists(held + ".holder") && Clock.unixTime() < deadline)
+			Clock.sleep(0.02);
 		var waiting = ExecutionAction.create(new ActionId("a-waiting"), [], [], [], "waiting", step("w", held, "0"),
 			new ActionFlags().underSharedLock()),
 			quick = ExecutionAction.create(new ActionId("b-quick"), [], [], [], "quick", step("q", null, "0"),
 				new ActionFlags());
 		result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([waiting, quick]));
-		holderDone.wait();
-		expect(result.exitCode == 0 && File.getContent(log) == "q+q-w+w-",
-			'with one worker, a step waiting for another build\'s lock gives its slot to a ready action: ${File.getContent(log)}');
+		holderDone.acquire();
+		expect(result.exitCode == 0 && HostFiles.readText(log) == "q+q-w+w-",
+			'with one worker, a step waiting for another build\'s lock gives its slot to a ready action: ${HostFiles.readText(log)}');
 		FileTree.removeAll(root).unwrap();
 	}
 
 	/** A compile, the long action at the end of a short chain, starts before the steps of longer chains. */
 	static function testCompilesStartFirst():Void {
 		var root = temporaryDirectory("compiles-first"),
-			environment = new BuildEnvironment(root, Path.join([root, "build"])),
+			environment = new BuildEnvironment(root, Paths.join([root, "build"])),
 			// The order depends on the kind of action, so the configure is a process: HashLink itself, as in
 			// testLaunchEnvironmentCopies, is sure to start on Windows, and `sh` elsewhere.
-			windows = Sys.systemName() == "Windows",
+			windows = HostSystem.systemName() == "Windows",
 			configure = ExecutionAction.create(new ActionId("a-configure"), [], [], [], "configure",
-				Process(windows ? Sys.executablePath() : "sh", windows ? ["--version"] : ["-c", "true"], root,
+				Process(windows ? Environment.executablePath().toString() : "sh",
+				windows ? ["--version"] : ["-c", "true"], root,
 				new Map()),
 				new ActionFlags().delegated()),
 			build = ExecutionAction.create(new ActionId("a-build"), [configure.id], [], [], "build",
@@ -2024,28 +2036,28 @@ class BuildSystemMain {
 	 */
 	static function testNativeAndCompileOverlap():Void {
 		var root = temporaryDirectory("native-compile-overlap");
-		writePackage(Path.join([root, "lib"]),
+		writePackage(Paths.join([root, "lib"]),
 			'{"version":1,"package":{"name":"lib"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"lib_native","library":"lib_native"}}}',
 			["src/Lib.hx", "native/CMakeLists.txt"]);
-		writePackage(Path.join([root, "app"]),
+		writePackage(Paths.join([root, "app"]),
 			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lib":{"path":"../lib"}}}',
 			["src/Main.hx"]);
-		var project = ProjectDiscovery.discover(Path.join([root, "app", "haxeon.toml"])),
-			env = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+		var project = ProjectDiscovery.discover(Paths.join([root, "app", "haxeon.toml"])),
+			env = new BuildEnvironment(project.root, Paths.join([project.root, "build"])),
 			plan = BuildPlanner.project(project, BuildIntent.Build, env.target, NativeArtifactDemand.Shared),
 			execution = PlanLowerer.lower(plan, new LoweringContext(env, {
 				project: project,
-				output: Path.join([project.buildDirectory, "host", "main.hl"]),
+				output: Paths.join([project.buildDirectory, "host", "main.hl"]),
 				compilerHome: sdk()
 			})),
 			compile = Needed.present(compilerAction(execution), "compile-project action"),
 			compileDeps = [for (dep in compile.dependencies) dep.key()];
 		for (dep in compileDeps)
-			expect(!StringTools.startsWith(dep, "native-cmake-"),
+			expect(!dep.startsWith("native-cmake-"),
 				'HL compile-project must not wait on native CMake action "$dep"');
 		var cmakeActions = [
 			for (item in execution.actions)
-				if (StringTools.startsWith(item.id.key(), "native-cmake-")) item
+				if (item.id.key().startsWith("native-cmake-")) item
 		];
 		expect(cmakeActions.length >= 2, "expected native CMake configure and build actions in lowered plan");
 		expect(cli.AppRunner.nativeTargets(project).join(",") == "lib_native",
@@ -2053,17 +2065,17 @@ class BuildSystemMain {
 
 		// With 2 workers and 2 ready compiler actions plus 1 ready native process action, the process action must overlap
 		// with the first compiler instead of starving behind both compilers.
-		var marker = Path.join([root, "native-started"]),
+		var marker = Paths.join([root, "native-started"]),
 			overlapped = false,
-			windows = Sys.systemName() == "Windows",
+			windows = HostSystem.systemName() == "Windows",
 			waitForMarker = () -> {
-				var deadline = Sys.time() + 1.5;
-				while (Sys.time() < deadline) {
-					if (FileSystem.exists(marker))
+				var deadline = Clock.unixTime() + 1.5;
+				while (Clock.unixTime() < deadline) {
+					if (HostFiles.exists(marker))
 						return true;
-					Sys.sleep(0.01);
+					Clock.sleep(0.01);
 				}
-				return FileSystem.exists(marker);
+				return HostFiles.exists(marker);
 			},
 				unitA = ExecutionAction.create(new ActionId("compile-unit:a"), [], [], [], "unit A",
 				Compiler("fixture-a", [], root, new Map(), () -> {
@@ -2077,7 +2089,7 @@ class BuildSystemMain {
 				overlapped = true;
 			return 0;
 		}), new ActionFlags().delegated()),
-			nativeCmd = windows ? Sys.executablePath() : "sh",
+			nativeCmd = windows ? Environment.executablePath().toString() : "sh",
 			nativeArgs = windows ? ["--version"] : [
 				"-c",
 				'echo ok > "${marker}"'
@@ -2087,7 +2099,7 @@ class BuildSystemMain {
 		var execResult = new Executor(env, 2, _ -> {}).execute(new ExecutionPlan([unitA, unitB, nativeProc]));
 		expect(execResult.exitCode == 0, "overlap execution must succeed");
 		if (!windows)
-			expect(overlapped && FileSystem.exists(marker),
+			expect(overlapped && HostFiles.exists(marker),
 				"with 2 workers, a ready native process action must not starve behind 2 ready compiler actions");
 		FileTree.removeAll(root).unwrap();
 	}
@@ -2101,15 +2113,15 @@ class BuildSystemMain {
 	static function testLockedStepsCoalesce():Void {
 		if (!cmakeAvailable())
 			return;
-		var root = Path.normalize(temporaryDirectory("locked-coalesce")),
+		var root = Paths.normalize(temporaryDirectory("locked-coalesce")),
 			script = checkoutScript("haxeon-locked.cmake"),
-			lock = Path.join([root, "tree.lock"]),
-			counter = Path.join([root, "runs.txt"]),
-			output = Path.join([root, "output.txt"]),
-			epoch = Path.join([root, "epoch.txt"]),
-			bump = Path.join([root, "bump.cmake"]);
-		File.saveContent(counter, "");
-		File.saveContent(bump, 'file(APPEND "${counter}" "x")\nfile(WRITE "${output}" "made")\n'
+			lock = Paths.join([root, "tree.lock"]),
+			counter = Paths.join([root, "runs.txt"]),
+			output = Paths.join([root, "output.txt"]),
+			epoch = Paths.join([root, "epoch.txt"]),
+			bump = Paths.join([root, "bump.cmake"]);
+		HostFiles.writeText(counter, "");
+		HostFiles.writeText(bump, 'file(APPEND "${counter}" "x")\nfile(WRITE "${output}" "made")\n'
 			+ 'file(WRITE "${epoch}" "$$ENV{SOURCE_DATE_EPOCH}")\n'
 			+ 'if("$$ENV{FAIL}")\n  message(FATAL_ERROR "failing")\nendif()\n');
 		function variables(started:Null<String>, fail:Bool, ?extra:Map<String, String>):Map<String, String> {
@@ -2142,7 +2154,7 @@ class BuildSystemMain {
 			], root, variables(started, fail, extra));
 		}
 		function runs():Int
-			return File.getContent(counter).byteLength();
+			return HostFiles.readText(counter).byteLength();
 		var before = millisecondsFromNow(-60);
 		expect(run(millisecondsFromNow(-60)) == 0 && runs() == 1, "a first run of a step runs it");
 		expect(run(before) == 0 && runs() == 1, "a build that began before the last run skips the step");
@@ -2152,7 +2164,7 @@ class BuildSystemMain {
 		expect(run(before) == 0 && runs() == 5,
 			"a later run of another command of the step replaces the stamp, so the first command runs again");
 		expect(run(before) == 0 && runs() == 5, "and is then up to date again");
-		FileSystem.deleteFile(output);
+		HostFiles.deleteFile(output);
 		expect(run(before) == 0 && runs() == 6, "a step whose output is gone runs again");
 		expect(run(millisecondsFromNow(0), true) != 0 && runs() == 7, "a failing run fails");
 		expect(run(before) == 0 && runs() == 8, "a failed run leaves nothing to skip to");
@@ -2166,16 +2178,16 @@ class BuildSystemMain {
 		// SOURCE_DATE_EPOCH fixes string(TIMESTAMP): the stamps must still carry the clock, and the command still sees it.
 		var fixed = ["SOURCE_DATE_EPOCH" => "1"];
 		expect(run(millisecondsFromNow(0), false, "c", "build", fixed) == 0 && runs() == 13
-			&& File.getContent(epoch) == "1", "the command sees SOURCE_DATE_EPOCH");
+			&& HostFiles.readText(epoch) == "1", "the command sees SOURCE_DATE_EPOCH");
 		expect(run(before, false, "c", "build", fixed) == 0 && runs() == 13,
 			"with SOURCE_DATE_EPOCH set, a run after this build began is still recognised");
 
 		// A CMake cache of another source is dropped before the step is checked, so the step runs and configures the tree anew.
-		var tree = Path.join([root, "tree"]),
-			cache = Path.join([tree, "CMakeCache.txt"]),
-			writeCache = Path.join([root, "write-cache.cmake"]);
-		FileSystem.createDirectory(tree);
-		File.saveContent(writeCache,
+		var tree = Paths.join([root, "tree"]),
+			cache = Paths.join([tree, "CMakeCache.txt"]),
+			writeCache = Paths.join([root, "write-cache.cmake"]);
+		HostFiles.createDirectory(tree);
+		HostFiles.writeText(writeCache,
 			'file(APPEND "${counter}" "x")\nfile(WRITE "${cache}" "CMAKE_HOME_DIRECTORY:INTERNAL=${root}\\n")\n');
 		function configure(started:String):Int
 			return ProcessRunner.run("cmake", [
@@ -2194,14 +2206,14 @@ class BuildSystemMain {
 			], root, variables(started, false));
 		expect(configure(millisecondsFromNow(0)) == 0 && runs() == 14 && configure(before) == 0 && runs() == 14,
 			"a configure is skipped like any step");
-		File.saveContent(cache, "CMAKE_HOME_DIRECTORY:INTERNAL=" + Path.join([root, "elsewhere"]) + "\n");
-		expect(configure(before) == 0 && runs() == 15 && !File.getContent(cache).contains("elsewhere"),
+		HostFiles.writeText(cache, "CMAKE_HOME_DIRECTORY:INTERNAL=" + Paths.join([root, "elsewhere"]) + "\n");
+		expect(configure(before) == 0 && runs() == 15 && !HostFiles.readText(cache).contains("elsewhere"),
 			"a cache that another source generated is not taken for this build's configure");
 
 		#if (target.threaded && !eval)
 		// Two builds of one step at once: the second waits for the first, then skips the step.
-		var slow = Path.join([root, "slow.cmake"]), slowOutput = Path.join([root, "slow.txt"]);
-		File.saveContent(slow,
+		var slow = Paths.join([root, "slow.cmake"]), slowOutput = Paths.join([root, "slow.txt"]);
+		HostFiles.writeText(slow,
 			'file(APPEND "${counter}" "x")\nexecute_process(COMMAND "$${CMAKE_COMMAND}" -E sleep 1.5)\n'
 			+ 'file(APPEND "${slowOutput}" "made")\n');
 		function runSlow(lockFile:String, started:String, ?extra:Map<String, String>):Int
@@ -2216,34 +2228,34 @@ class BuildSystemMain {
 				"-P",
 				slow
 			], root, variables(started, false, extra));
-		function holding(lockFile:String, started:String):Lock {
-			var done = new Lock();
-			Thread.create(() -> {
+		function holding(lockFile:String, started:String):Semaphore {
+			var done = new Semaphore();
+			Thread.spawn("test", () -> {
 				runSlow(lockFile, started);
 				done.release();
 			});
-			var deadline = Sys.time() + 30;
-			while (!FileSystem.exists(lockFile + ".holder") && Sys.time() < deadline)
-				Sys.sleep(0.02);
+			var deadline = Clock.unixTime() + 30;
+			while (!HostFiles.exists(lockFile + ".holder") && Clock.unixTime() < deadline)
+				Clock.sleep(0.02);
 			return done;
 		}
 		var started = millisecondsFromNow(0),
-			together = Path.join([root, "together.lock"]),
+			together = Paths.join([root, "together.lock"]),
 			first = holding(together, started);
 		expect(runSlow(together, started) == 0, "the second build of a step waits for the first");
-		first.wait();
+		first.acquire();
 		expect(runs() == 16, "two builds that start one step together run it once");
 
 		// Told where to report a held lock, a run reports it instead of waiting; a wait-only run then waits and runs nothing.
-		var busy = Path.join([root, "busy"]), reported = Path.join([root, "reported.lock"]);
+		var busy = Paths.join([root, "busy"]), reported = Paths.join([root, "reported.lock"]);
 		started = millisecondsFromNow(0);
 		FileTree.removeAll(slowOutput).unwrap();
 		var holder = holding(reported, started);
-		expect(runSlow(reported, started, ["HAXEON_LOCK_BUSY" => busy]) == 0 && FileSystem.exists(busy),
+		expect(runSlow(reported, started, ["HAXEON_LOCK_BUSY" => busy]) == 0 && HostFiles.exists(busy),
 			"a held lock is reported to the executor rather than waited for");
-		expect(runSlow(reported, started, ["HAXEON_LOCK_WAIT_ONLY" => "1"]) == 0 && FileSystem.exists(slowOutput),
+		expect(runSlow(reported, started, ["HAXEON_LOCK_WAIT_ONLY" => "1"]) == 0 && HostFiles.exists(slowOutput),
 			"a wait-only run returns once the other build is done");
-		holder.wait();
+		holder.acquire();
 		expect(runs() == 17, "neither the report nor the wait runs the step");
 		#end
 		FileTree.removeAll(root).unwrap();
@@ -2256,24 +2268,24 @@ class BuildSystemMain {
 	static function testToolchainProbeRetries():Void {
 		if (!cmakeAvailable())
 			return;
-		var root = Path.normalize(temporaryDirectory("probe-retry")),
+		var root = Paths.normalize(temporaryDirectory("probe-retry")),
 			script = checkoutScript("haxeon-locked.cmake"),
 			version = cmakeVersion(),
-			counter = Path.join([root, "runs.txt"]),
-			probe = Path.join([root, "probe"]),
-			mark = Path.join([probe, "probed"]),
-			initialCache = Path.join([probe, "initial-cache.cmake"]),
-			command = Path.join([root, "command.cmake"]);
-		File.saveContent(counter, "");
-		File.saveContent(command,
+			counter = Paths.join([root, "runs.txt"]),
+			probe = Paths.join([root, "probe"]),
+			mark = Paths.join([probe, "probed"]),
+			initialCache = Paths.join([probe, "initial-cache.cmake"]),
+			command = Paths.join([root, "command.cmake"]);
+		HostFiles.writeText(counter, "");
+		HostFiles.writeText(command,
 			'file(APPEND "${counter}" "x")\nif("$$ENV{FAIL}")\n  message(FATAL_ERROR "failing")\nendif()\n');
 		function run(fail:Bool):Int
 			return ProcessRunner.run("cmake", [
 				"-DLOCK=" + probe + ".lock",
 				"-DHOLDER=test",
 				"-DSTEP=probe",
-				"-DPROBE_SOURCE=" + Path.join([probe, "source"]),
-				"-DPROBE_BUILD=" + Path.join([probe, "build"]),
+				"-DPROBE_SOURCE=" + Paths.join([probe, "source"]),
+				"-DPROBE_BUILD=" + Paths.join([probe, "build"]),
 				"-DPROBE_CACHE=" + initialCache,
 				"-DPROBE_ENTRIES=FIRST=one;SECOND=two",
 				"-DPROBE_MARK=" + mark,
@@ -2289,39 +2301,39 @@ class BuildSystemMain {
 				"FAIL" => (fail ? "1" : "")
 			]);
 		function runs():Int
-			return File.getContent(counter).byteLength();
+			return HostFiles.readText(counter).byteLength();
 		function recorded():String
-			return StringTools.trim(File.getContent(mark));
-		expect(run(true) == 0 && runs() == 1 && StringTools.startsWith(recorded(), "1 "),
+			return HostFiles.readText(mark).trim();
+		expect(run(true) == 0 && runs() == 1 && recorded().startsWith("1 "),
 			'a failed probe does not fail the build, and its mark records the failure: ${recorded()}');
 		expect(run(true) == 0 && runs() == 2, "a failed probe leaves nothing to skip to");
 		expect(run(false) == 0 && runs() == 3 && recorded() == "0 " + version,
 			'a successful probe records the CMake version that ran it: ${recorded()}');
 		expect(run(false) == 0 && runs() == 3, "a successful probe is not repeated");
-		expect(File.getContent(initialCache).contains('set(SECOND [==[two]==] CACHE STRING "")'),
+		expect(HostFiles.readText(initialCache).contains('set(SECOND [==[two]==] CACHE STRING "")'),
 			"the probe writes the initial cache from its entries");
 
 		var restore = NamedMains.keeping(["HAXEON_NATIVE_CACHE"]);
-		Sys.putEnv("HAXEON_NATIVE_CACHE", Path.join([root, "cache"]));
-		var environment = new BuildEnvironment(root, Path.join([root, "build"])),
+		Environment.setVariable("HAXEON_NATIVE_CACHE", Paths.join([root, "cache"]));
+		var environment = new BuildEnvironment(root, Paths.join([root, "build"])),
 			cacheRoot = NativeCache.root(sdk(), environment);
 		restore();
 		var layout = new TargetLayout(environment),
 			resolvedCacheRoot = Needed.present(cacheRoot, "NativeCache.root"),
 			lowered = () -> NativeCache.toolchainProbe(resolvedCacheRoot, layout, environment, ["FIRST=one"], "ninja"),
 			marker = lowered().marker;
-		ensureDirectory(Path.directory(marker));
+		ensureDirectory(Paths.directory(marker));
 		for (content in ["1 " + version, "0 0.0.1", "0"]) {
-			File.saveContent(marker, content + "\n");
+			HostFiles.writeText(marker, content + "\n");
 			lowered();
-			expect(!FileSystem.exists(marker), 'lowering forgets a probe recorded as "$content", so it runs again');
+			expect(!HostFiles.exists(marker), 'lowering forgets a probe recorded as "$content", so it runs again');
 		}
-		expect([for (name in FileSystem.readDirectory(Path.directory(marker))) if (name.contains(".unusable-"))
+		expect([for (name in HostFiles.readDirectory(Paths.directory(marker))) if (name.contains(".unusable-"))
 			name].length == 0,
 			"a forgotten probe's mark leaves no copy behind");
-		File.saveContent(marker, "0 " + version + "\n");
+		HostFiles.writeText(marker, "0 " + version + "\n");
 		lowered();
-		expect(FileSystem.exists(marker), "lowering keeps a successful probe of this CMake version");
+		expect(HostFiles.exists(marker), "lowering keeps a successful probe of this CMake version");
 		FileTree.removeAll(root).unwrap();
 	}
 
@@ -2330,28 +2342,28 @@ class BuildSystemMain {
 		detection of its own; a seed from another CMake version is not used.
 	 **/
 	static function testSeededTreeSkipsDetection():Void {
-		if (Sys.systemName() != "Windows" || !cmakeAvailable()
+		if (HostSystem.systemName() != "Windows" || !cmakeAvailable()
 			|| !build.native.MsvcEnvironment.ensure(TargetArch.X64))
 			return;
 		var ninja = NativeCMakeProvider.ninjaExecutable(sdk());
 		if (ProcessRunner.capture(ninja, ["--version"]).status != 0)
 			return;
-		var root = Path.normalize(temporaryDirectory("seeded-tree")),
+		var root = Paths.normalize(temporaryDirectory("seeded-tree")),
 			script = checkoutScript("haxeon-locked.cmake"),
 			version = cmakeVersion(),
-			probe = Path.join([root, "probe"]),
-			mark = Path.join([probe, "probed"]),
-			initialCache = Path.join([probe, "initial-cache.cmake"]),
-			seed = Path.join([probe, "build", "CMakeFiles"]),
-			source = Path.join([root, "source"]),
+			probe = Paths.join([root, "probe"]),
+			mark = Paths.join([probe, "probed"]),
+			initialCache = Paths.join([probe, "initial-cache.cmake"]),
+			seed = Paths.join([probe, "build", "CMakeFiles"]),
+			source = Paths.join([root, "source"]),
 			generator = ["-G", "Ninja",
-				"-DCMAKE_BUILD_TYPE=Release"].concat(Path.isAbsolute(ninja) ? ["-DCMAKE_MAKE_PROGRAM=" + ninja] : []);
+				"-DCMAKE_BUILD_TYPE=Release"].concat(Paths.isAbsolute(ninja) ? ["-DCMAKE_MAKE_PROGRAM=" + ninja] : []);
 		var status = ProcessRunner.run("cmake", [
 			"-DLOCK=" + probe + ".lock",
 			"-DHOLDER=test",
 			"-DSTEP=probe",
-			"-DPROBE_SOURCE=" + Path.join([probe, "source"]),
-			"-DPROBE_BUILD=" + Path.join([probe, "build"]),
+			"-DPROBE_SOURCE=" + Paths.join([probe, "source"]),
+			"-DPROBE_BUILD=" + Paths.join([probe, "build"]),
 			"-DPROBE_CACHE=" + initialCache,
 			"-DPROBE_ENTRIES=CMAKE_C_COMPILER=cl;CMAKE_CXX_COMPILER=cl;CMAKE_TRY_COMPILE_CONFIGURATION=Release",
 			"-DPROBE_MARK=" + mark,
@@ -2363,18 +2375,18 @@ class BuildSystemMain {
 			"-C",
 			initialCache,
 			"-S",
-			Path.join([probe, "source"]),
+			Paths.join([probe, "source"]),
 			"-B",
-			Path.join([probe, "build"])
+			Paths.join([probe, "build"])
 		].concat(generator), root, new Map());
-		expect(status == 0 && StringTools.trim(File.getContent(mark)) == "0 " + version,
+		expect(status == 0 && HostFiles.readText(mark).trim() == "0 " + version,
 			"the probe detects the toolchain");
-		expect(FileSystem.exists(Path.join([seed, version, "CompilerIdC"])),
+		expect(HostFiles.exists(Paths.join([seed, version, "CompilerIdC"])),
 			"the probe identified the C compiler itself");
 		ensureDirectory(source);
 		// The project reports the compiler it configured with: a seeded tree's cache keeps the initial cache's `cl`, and the
 		// compiler CMake uses comes from the probe's CMakeCCompiler.cmake.
-		File.saveContent(Path.join([source, "CMakeLists.txt"]),
+		HostFiles.writeText(Paths.join([source, "CMakeLists.txt"]),
 			"cmake_minimum_required(VERSION 3.19)\nproject(seeded LANGUAGES C)\n"
 			+ 'file(WRITE "$${CMAKE_BINARY_DIR}/compiler.txt" "$${CMAKE_C_COMPILER}")\n');
 		function configure(tree:String):Int
@@ -2382,11 +2394,11 @@ class BuildSystemMain {
 				"-DLOCK=" + tree + ".lock",
 				"-DHOLDER=test",
 				"-DSTEP=configure",
-				"-DCACHE_FILE=" + Path.join([tree, "CMakeCache.txt"]),
+				"-DCACHE_FILE=" + Paths.join([tree, "CMakeCache.txt"]),
 				"-DSOURCE=" + source,
 				"-DSEED=" + seed,
 				"-DSEED_MARK=" + mark,
-				"-DEXPECT=" + Path.join([tree, "CMakeCache.txt"]),
+				"-DEXPECT=" + Paths.join([tree, "CMakeCache.txt"]),
 				"-P",
 				script,
 				"--",
@@ -2399,26 +2411,26 @@ class BuildSystemMain {
 				tree
 			].concat(generator), root, new Map());
 		function cacheEntry(tree:String, name:String):Null<String> {
-			for (line in File.getContent(Path.join([tree, "CMakeCache.txt"])).split("\n"))
-				if (StringTools.startsWith(line, name + ":"))
-					return StringTools.trim(line.splitOnce("=")?.after ?? line);
+			for (line in HostFiles.readText(Paths.join([tree, "CMakeCache.txt"])).split("\n"))
+				if (line.startsWith(name + ":"))
+					return (line.splitOnce("=")?.after ?? line).trim();
 			return null;
 		}
 		function detected(tree:String):Bool {
-			var log = Path.join([tree, "CMakeFiles", "CMakeConfigureLog.yaml"]);
-			return FileSystem.exists(Path.join([tree, "CMakeFiles", version, "CompilerIdC"]))
-				|| (FileSystem.exists(log) && File.getContent(log).contains("Detecting C compiler ABI info"));
+			var log = Paths.join([tree, "CMakeFiles", "CMakeConfigureLog.yaml"]);
+			return HostFiles.exists(Paths.join([tree, "CMakeFiles", version, "CompilerIdC"]))
+				|| (HostFiles.exists(log) && HostFiles.readText(log).contains("Detecting C compiler ABI info"));
 		}
-		var seeded = Path.join([root, "seeded"]);
+		var seeded = Paths.join([root, "seeded"]);
 		expect(configure(seeded) == 0, "a seeded tree configures");
-		var probeCompiler = cacheEntry(Path.join([probe, "build"]), "CMAKE_C_COMPILER"),
-			seededCompiler = StringTools.trim(File.getContent(Path.join([seeded, "compiler.txt"])));
-		expect(probeCompiler != null && Path.isAbsolute(probeCompiler) && seededCompiler == probeCompiler
+		var probeCompiler = cacheEntry(Paths.join([probe, "build"]), "CMAKE_C_COMPILER"),
+			seededCompiler = HostFiles.readText(Paths.join([seeded, "compiler.txt"])).trim();
+		expect(probeCompiler != null && Paths.isAbsolute(probeCompiler) && seededCompiler == probeCompiler
 			&& cacheEntry(seeded, "CMAKE_PLATFORM_INFO_INITIALIZED") == "1",
 			'a seeded tree configures with the compiler the probe found: $seededCompiler, probe $probeCompiler');
 		expect(!detected(seeded), "a seeded tree runs no compiler detection");
-		File.saveContent(mark, "0 0.0.1\n");
-		var unseeded = Path.join([root, "unseeded"]);
+		HostFiles.writeText(mark, "0 0.0.1\n");
+		var unseeded = Paths.join([root, "unseeded"]);
 		expect(configure(unseeded) == 0 && detected(unseeded),
 			"a seed that another CMake version recorded is not used");
 		FileTree.removeAll(root).unwrap();
@@ -2432,11 +2444,11 @@ class BuildSystemMain {
 	static function testNativePackagePrune():Void {
 		if (!cmakeAvailable())
 			return;
-		var root = Path.normalize(temporaryDirectory("native-prune")),
-			app = Path.join([root, "app"]),
-			lost = Path.join([root, "lost"]),
+		var root = Paths.normalize(temporaryDirectory("native-prune")),
+			app = Paths.join([root, "app"]),
+			lost = Paths.join([root, "lost"]),
 			publish = checkoutScript("haxeon-publish.cmake"),
-			built = Path.join([root, "built"]);
+			built = Paths.join([root, "built"]);
 		writePackage(app,
 			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lost":{"path":"../lost"}}}',
 			["src/Main.hx"]);
@@ -2444,34 +2456,34 @@ class BuildSystemMain {
 		writePackage(lost,
 			'{"version":1,"package":{"name":"lost"},"sourceRoots":["src"],"native":{"sources":["native/lost.c"]}}',
 			["src/Lost.hx", "native/lost.c"]);
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
-			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+		var project = ProjectDiscovery.discover(Paths.join([app, "haxeon.toml"])),
+			environment = new BuildEnvironment(project.root, Paths.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
 			context = new LoweringContext(environment, {
 				project: project,
 				output: layout.hashLinkModulePath("main"),
 				compilerHome: sdk(),
-				nativeCache: () -> Path.join([root, "cache"])
+				nativeCache: () -> Paths.join([root, "cache"])
 			}),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared);
 		function prune():Array<ExecutionAction>
 			return [
 				for (action in PlanLowerer.lower(plan, context).actions)
-					if (StringTools.startsWith(action.id.key(), "native-prune:")) action
+					if (action.id.key().startsWith("native-prune:")) action
 			];
 		expect(prune().length == 0, "a project that never published native libraries prunes nothing");
 		// What earlier builds published, when the project still had these native packages.
 		ensureDirectory(built);
-		File.saveContent(Path.join([built, "library.dll"]), "library");
+		HostFiles.writeText(Paths.join([built, "library.dll"]), "library");
 		for (name in ["app", "kept", "lost"])
 			expect(ProcessRunner.run("cmake", ["-DFROM=" + built, "-DTO=" + layout.packageRoot(name), "-P", publish],
 				root,
 				new Map()) == 0, 'the package $name publishes');
 		// A file of the package's own, not published (an FFI library): it stays.
-		File.saveContent(Path.join([layout.packageRoot("lost"), "liblost-ffi.dll"]), "ffi");
+		HostFiles.writeText(Paths.join([layout.packageRoot("lost"), "liblost-ffi.dll"]), "ffi");
 		var foreign = layout.packageRoot("foreign");
 		ensureDirectory(foreign);
-		File.saveContent(Path.join([foreign, "notes.txt"]), "not made by haxeon-publish.cmake");
+		HostFiles.writeText(Paths.join([foreign, "notes.txt"]), "not made by haxeon-publish.cmake");
 		var target = environment.target.toString(),
 			publishing = ExecutionAction.create(new ActionId('native-cmake-publish:kept:$target'), [], [], [],
 				"publish kept",
@@ -2485,7 +2497,7 @@ class BuildSystemMain {
 			&& direct.description.contains("no longer published to " + layout.packageRoot("lost")),
 			"a package the plan writes but no longer publishes loses its published libraries");
 		// An action that writes into such a directory runs after the prune: what it builds may have a published name.
-		var writer = ExecutionAction.create(new ActionId("write-lost"), [], [], [Path.join([
+		var writer = ExecutionAction.create(new ActionId("write-lost"), [], [], [Paths.join([
 			layout.packageRoot("lost"),
 			"lost.hdll"
 		])],
@@ -2512,19 +2524,19 @@ class BuildSystemMain {
 			case Process(command, arguments, cwd, variables):
 				ExecutionAction.create(actions[0].id, [], [], [], actions[0].description, Process(command, [
 					for (argument in arguments)
-						StringTools.endsWith(argument, "haxeon-publish.cmake") ? publish : argument
+						argument.endsWith("haxeon-publish.cmake") ? publish : argument
 				], cwd, variables), new ActionFlags().delegated());
 			case Compiler(_, _, _, _, _) | InProcess(_, _): throw "the prune step is a process";
 		}
 		expect(new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([action])).exitCode == 0,
 			"the prune step succeeds");
-		expect(!FileSystem.exists(layout.packageRoot("app")) && !FileSystem.exists(layout.packageRoot("kept"))
-			&& FileSystem.exists(Path.join([foreign, "notes.txt"])),
+		expect(!HostFiles.exists(layout.packageRoot("app")) && !HostFiles.exists(layout.packageRoot("kept"))
+			&& HostFiles.exists(Paths.join([foreign, "notes.txt"])),
 			"published directories of packages the project no longer builds are gone, other directories stay");
 		var lostRoot = layout.packageRoot("lost");
-		expect(!FileSystem.exists(Path.join([lostRoot, "library.dll"]))
-			&& !FileSystem.exists(Path.join([lostRoot, ".haxeon-published"]))
-			&& FileSystem.exists(Path.join([lostRoot, "liblost-ffi.dll"])),
+		expect(!HostFiles.exists(Paths.join([lostRoot, "library.dll"]))
+			&& !HostFiles.exists(Paths.join([lostRoot, ".haxeon-published"]))
+			&& HostFiles.exists(Paths.join([lostRoot, "liblost-ffi.dll"])),
 			"a package that lost its CMake project loses the libraries it published and their record, nothing else");
 		expect(prune().length == 0, "the next build has nothing to prune");
 		FileTree.removeAll(root).unwrap();
@@ -2535,9 +2547,9 @@ class BuildSystemMain {
 		plan merges the actions several packages lower (the toolchain probe) into one, and refuses ones that differ.
 	 **/
 	static function testNativeConfigureOrderingAndDedupe():Void {
-		var root = Path.normalize(temporaryDirectory("native-ordering")),
-			app = Path.join([root, "app"]),
-			lib = Path.join([root, "lib"]);
+		var root = Paths.normalize(temporaryDirectory("native-ordering")),
+			app = Paths.join([root, "app"]),
+			lib = Paths.join([root, "lib"]);
 		writePackage(lib,
 			'{"version":1,"package":{"name":"lib"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"lib_native"}}}',
 			["native/CMakeLists.txt"]);
@@ -2545,19 +2557,19 @@ class BuildSystemMain {
 			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lib":{"path":"../lib"}},'
 			+ '"native":{"cmake":{"source":"native","target":"app_native"}}}',
 			["src/Main.hx", "native/CMakeLists.txt"]);
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
-			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+		var project = ProjectDiscovery.discover(Paths.join([app, "haxeon.toml"])),
+			environment = new BuildEnvironment(project.root, Paths.join([project.root, "build"])),
 			context = new LoweringContext(environment, {
 				project: project,
 				output: new TargetLayout(environment).hashLinkModulePath("main"),
 				compilerHome: sdk(),
-				nativeCache: () -> Path.join([root, "cache"])
+				nativeCache: () -> Paths.join([root, "cache"])
 			}),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
 			execution = PlanLowerer.lower(plan, context);
 		function find(prefix:String):ExecutionAction {
 			for (action in execution.actions)
-				if (StringTools.startsWith(action.id.key(), prefix))
+				if (action.id.key().startsWith(prefix))
 					return action;
 			throw 'no action $prefix in ${[for (action in execution.actions) action.id.key()].join(", ")}';
 		}
@@ -2575,10 +2587,10 @@ class BuildSystemMain {
 		for (key in keys)
 			unique.set(key, true);
 		expect([for (key in unique.keys()) key].length == keys.length, "the plan holds every action once");
-		var probes = [for (action in execution.actions) if (StringTools.startsWith(action.id.key(),
-			"native-cmake-toolchain:")) action];
+		var probes =
+			[for (action in execution.actions) if (action.id.key().startsWith("native-cmake-toolchain:")) action];
 		// Shared MSVC trees with Ninja have a probe; elsewhere there is none.
-		var probed = Sys.systemName() == "Windows" && build.native.MsvcEnvironment.ensure(TargetArch.X64)
+		var probed = HostSystem.systemName() == "Windows" && build.native.MsvcEnvironment.ensure(TargetArch.X64)
 			&& ProcessRunner.capture(NativeCMakeProvider.ninjaExecutable(sdk()), ["--version"]).status == 0;
 		expect(probes.length == (probed ? 1 : 0),
 			'every package lowers the toolchain probe; the plan keeps one: ${probes.length}');
@@ -2612,8 +2624,8 @@ class BuildSystemMain {
 
 	/** The checkout's copy of a script in `cmake/`, the one under test, rather than an SDK's copy of it. */
 	static function checkoutScript(name:String):String {
-		var checkout = Path.join([Sys.getCwd(), "cmake", name]);
-		return FileSystem.exists(checkout) ? checkout : Path.join([Sdk.cmakeDirectory(sdk()), name]);
+		var checkout = Paths.join([Files.workingDirectory().toString(), "cmake", name]);
+		return HostFiles.exists(checkout) ? checkout : Paths.join([Sdk.cmakeDirectory(sdk()), name]);
 	}
 
 	static function cmakeAvailable():Bool
@@ -2621,30 +2633,31 @@ class BuildSystemMain {
 
 	/** CMake's `CMAKE_VERSION`, as `cmake --version` reports it. */
 	static function cmakeVersion():String {
-		var pattern = new EReg("version ([0-9][^ \t\r\n]*)", "");
-		return pattern.match(ProcessRunner.capture("cmake", ["--version"]).output) ? pattern.matched(1) : "";
+		var pattern = Regex.compile("version ([0-9][^ \\t\\r\\n]*)").unwrap();
+		var found = pattern.find(ProcessRunner.capture("cmake", ["--version"]).output);
+		return found == null ? "" : found.group(1) ?? "";
 	}
 
 	/** Milliseconds since the epoch, `offsetSeconds` from now, as the executor hands them to haxeon-locked.cmake. */
 	static function millisecondsFromNow(offsetSeconds:Float):String {
-		var now = Sys.time() + offsetSeconds, seconds = Math.ffloor(now);
-		return Std.string(Std.int(seconds)) + StringTools.lpad(Std.string(Std.int((now - seconds) * 1000.0)), "0", 3);
+		var now = Clock.unixTime() + offsetSeconds, seconds = Math.ffloor(now);
+		return ValueText.of(Math.trunc(seconds)) + ValueText.of(Math.trunc((now - seconds) * 1000.0)).padStart(3, "0");
 	}
 
 	static function testArtifactCache():Void {
 		var cache = temporaryDirectory("artifact-cache-store"),
 			firstRoot = temporaryDirectory("artifact-cache-first"),
 			secondRoot = temporaryDirectory("artifact-cache-second"),
-			firstSource = Path.join([firstRoot, "source.txt"]),
-			firstOutput = Path.join([firstRoot, "output.txt"]),
-			secondSource = Path.join([secondRoot, "source.txt"]),
-			secondOutput = Path.join([secondRoot, "output.txt"]);
-		File.saveContent(firstSource, "same input\n");
-		File.saveContent(secondSource, "same input\n");
-		if (Sys.systemName() != "Windows" && Sys.command("chmod", ["751", firstSource]) != 0)
+			firstSource = Paths.join([firstRoot, "source.txt"]),
+			firstOutput = Paths.join([firstRoot, "output.txt"]),
+			secondSource = Paths.join([secondRoot, "source.txt"]),
+			secondOutput = Paths.join([secondRoot, "output.txt"]);
+		HostFiles.writeText(firstSource, "same input\n");
+		HostFiles.writeText(secondSource, "same input\n");
+		if (HostSystem.systemName() != "Windows" && ProcessStatus.run("chmod", ["751", firstSource]) != 0)
 			throw "Could not prepare executable artifact-cache fixture";
 		var restore = NamedMains.keeping(["HAXEON_ARTIFACT_CACHE"]);
-		Sys.putEnv("HAXEON_ARTIFACT_CACHE", cache);
+		Environment.setVariable("HAXEON_ARTIFACT_CACHE", cache);
 		var firstAction = new ExecutionAction(new ActionId("portable-copy"), [], [firstSource], [firstOutput],
 			"portable copy",
 			Process("sh", [
@@ -2657,15 +2670,15 @@ class BuildSystemMain {
 					"-c",
 					'cp "$secondSource" "$secondOutput"'
 				], secondRoot, new Map())),
-			firstEnvironment = new BuildEnvironment(firstRoot, Path.join([firstRoot, "build"])),
-			secondEnvironment = new BuildEnvironment(secondRoot, Path.join([secondRoot, "build"]));
+			firstEnvironment = new BuildEnvironment(firstRoot, Paths.join([firstRoot, "build"])),
+			secondEnvironment = new BuildEnvironment(secondRoot, Paths.join([secondRoot, "build"]));
 		var firstResult = new Executor(firstEnvironment, 1, _ -> {}).execute(new ExecutionPlan([firstAction]));
 		var secondResult = new Executor(secondEnvironment, 1, _ -> {}).execute(new ExecutionPlan([secondAction]));
 		expect(firstResult.exitCode == 0
 			&& secondResult.exitCode == 0
 			&& secondResult.actions[0].skipped
-			&& File.getContent(secondOutput) == "same input\n"
-			&& (Sys.systemName() == "Windows" || (FileSystem.stat(secondOutput).mode & 0x40) != 0),
+			&& HostFiles.readText(secondOutput) == "same input\n"
+			&& (HostSystem.systemName() == "Windows" || (HostFiles.status(secondOutput).mode & 0x40) != 0),
 			"portable process artifacts should restore from the global cache with executable permissions");
 		FileTree.removeAll(cache).unwrap();
 		FileTree.removeAll(firstRoot).unwrap();

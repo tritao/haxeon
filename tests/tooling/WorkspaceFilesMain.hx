@@ -1,13 +1,14 @@
 import cli.CliDocAndFormatCommands;
 import cli.CliHelp;
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
 import lint.TypedLint.TypedLintReport;
+import platform.HostFiles;
 import project.PathGlob;
+import runtime.SystemRandom;
+import runtime.ValueText;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 import workspace.WorkspaceFiles;
 
 /**
@@ -22,16 +23,16 @@ class WorkspaceFilesMain {
 	static function main():Void {
 		checkGlobs();
 		checkPathSpellings();
-		var base = Path.join([FileSystem.absolutePath("out"), "workspace-files-" + Std.random(0x7fffffff)]);
-		checkDiscovery(Path.join([base, "discovery"]));
-		checkLint(Path.join([base, "lint"]));
-		checkImports(Path.join([base, "imports"]));
-		checkTypedRules(Path.join([base, "typed"]));
-		checkProjectRules(Path.join([base, "projects"]));
-		checkFormat(Path.join([base, "format"]));
+		var base = Paths.join([HostFiles.absolutePath("out"), "workspace-files-" + SystemRandom.next(0x7fffffff)]);
+		checkDiscovery(Paths.join([base, "discovery"]));
+		checkLint(Paths.join([base, "lint"]));
+		checkImports(Paths.join([base, "imports"]));
+		checkTypedRules(Paths.join([base, "typed"]));
+		checkProjectRules(Paths.join([base, "projects"]));
+		checkFormat(Paths.join([base, "format"]));
 		checkHelp();
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: lint --workspace and fmt --workspace cover a workspace's files in one pass");
+		println("PASS: lint --workspace and fmt --workspace cover a workspace's files in one pass");
 	}
 
 	static function checkGlobs():Void {
@@ -124,20 +125,20 @@ class WorkspaceFilesMain {
 		]);
 		// `excludeFiles` leaves out sources, never a manifest.
 		expectPaths(root, files.manifests(), ["kit/haxeon.live.toml", "kit/haxeon.toml", "schemas/haxeon.toml"]);
-		expectPaths(root, files.sources([Path.join([root, "kit"]), Path.join([root, "legacy.hx"])]),
+		expectPaths(root, files.sources([Paths.join([root, "kit"]), Paths.join([root, "legacy.hx"])]),
 			["kit/src/A.hx", "legacy.hx"]);
-		expectPaths(root, files.sources([Path.join([root, "kit/src/Imported.hx"])]), []);
+		expectPaths(root, files.sources([Paths.join([root, "kit/src/Imported.hx"])]), []);
 		for (path in ["kit/src/Imported.hx", "tools/old/Old.hx", "schemas/deep/S.hx"])
-			if (!files.excludes(StringTools.replace(Path.join([root, path]), "/", "\\")))
+			if (!files.excludes(Paths.join([root, path]).replace("/", "\\")))
 				throw 'Expected the backslash spelling of $path to be left out';
-		expectError(() -> files.sources([Path.join([root, "kit/src/None.hx"])]), "not found");
+		expectError(() -> files.sources([Paths.join([root, "kit/src/None.hx"])]), "not found");
 
 		// A policy file's [lint] section stands for the workspace's; without one the workspace's applies.
 		write(root, "policy.toml", '[lint]\nexclude = ["kit", "tools", "schemas", "other"]\n');
 		write(root, "bare.toml", "[layering]\nlayers = []\n");
-		expectPaths(root, WorkspaceFiles.load(file(root), Path.join([root, "policy.toml"])).sources(),
+		expectPaths(root, WorkspaceFiles.load(file(root), Paths.join([root, "policy.toml"])).sources(),
 			["Loose.hx", "legacy.hx"]);
-		expectPaths(root, WorkspaceFiles.load(file(root), Path.join([root, "bare.toml"])).sources(), [
+		expectPaths(root, WorkspaceFiles.load(file(root), Paths.join([root, "bare.toml"])).sources(), [
 			"Loose.hx",
 			"kit/src/A.hx",
 			"legacy.hx",
@@ -159,8 +160,8 @@ class WorkspaceFilesMain {
 
 		write(root, "strict/src/Cast.hx", CAST);
 		expectStatus(["--workspace", file(root)], 1, "an inherited rule");
-		expectStatus(["--workspace", file(root), Path.join([root, "lenient"])], 0, "a path without findings");
-		expectStatus(["--workspace", file(root), Path.join([root, "strict"])], 1, "a path with one");
+		expectStatus(["--workspace", file(root), Paths.join([root, "lenient"])], 0, "a path without findings");
+		expectStatus(["--workspace", file(root), Paths.join([root, "strict"])], 1, "a path with one");
 		expectStatus(["--workspace", file(root), "--exclude", "no-unsafe-cast"], 0, "--exclude");
 		expectStatus(["--workspace", file(root), "--only", "no-dynamic"], 0, "--only a rule without findings");
 		expectStatus(["--workspace", file(root), "--only", "no-dynamic,no-unsafe-cast"], 1, "--only a rule with one");
@@ -173,7 +174,7 @@ class WorkspaceFilesMain {
 		expectStatus(["--workspace", file(root)], 0, "exclude");
 		workspace(root, rules, "", "strict");
 		write(root, "policy.toml", '[lint]\nexclude = ["strict"]\n');
-		expectStatus(["--workspace", file(root), "--layering", Path.join([root, "policy.toml"])], 0, "--layering");
+		expectStatus(["--workspace", file(root), "--layering", Paths.join([root, "policy.toml"])], 0, "--layering");
 
 		// --fix rewrites the workspace's files, but not an excluded one.
 		var redundant =
@@ -183,9 +184,9 @@ class WorkspaceFilesMain {
 		write(root, "strict/src/Kept.hx", redundant);
 		expectStatus(["--workspace", file(root)], 1, "a default rule");
 		expectStatus(["--fix", "--workspace", file(root)], 0, "--fix");
-		if (!File.getContent(Path.join([root, "strict/src/Fixed.hx"])).contains("first(left:)"))
+		if (!HostFiles.readText(Paths.join([root, "strict/src/Fixed.hx"])).contains("first(left:)"))
 			throw "lint --fix --workspace did not fix a file";
-		if (File.getContent(Path.join([root, "strict/src/Kept.hx"])) != redundant)
+		if (HostFiles.readText(Paths.join([root, "strict/src/Kept.hx"])) != redundant)
 			throw "lint --fix --workspace changed an excluded file";
 
 		// What was an error stays one.
@@ -208,8 +209,8 @@ class WorkspaceFilesMain {
 		library(root, "app");
 		var source = "import demo.kit.Tool;\n\nclass App {}\n";
 		write(root, "app/src/App.hx", source);
-		expectStatus([Path.join([root, "app/src/App.hx"])], 0, "an import no manifest resolves");
-		expectStatus(["--manifest", Path.join([root, "kit/haxeon.toml"]), Path.join([root, "app/src/App.hx"])], 1,
+		expectStatus([Paths.join([root, "app/src/App.hx"])], 0, "an import no manifest resolves");
+		expectStatus(["--manifest", Paths.join([root, "kit/haxeon.toml"]), Paths.join([root, "app/src/App.hx"])], 1,
 			"an unused import --manifest resolves");
 		expectStatus(["--workspace", file(root)], 1, "an unused import of another package");
 		write(root, "app/src/App.hx", source.split("{}").join("{\n\tvar tool:Tool;\n}"));
@@ -230,10 +231,10 @@ class WorkspaceFilesMain {
 		function run(arguments:Array<String>):Int {
 			calls = [];
 			return LintCommand.run(arguments, null, (rule, files, fix) -> {
-				calls.push('$rule ${[for (path in files) Path.withoutDirectory(path)].join(",")}');
+				calls.push('$rule ${[for (path in files) Paths.withoutDirectory(path)].join(",")}');
 				return status;
 			}, (rule, workspaceFile, paths, policy) -> {
-				calls.push('$rule workspace${[for (path in paths) " " + Path.withoutDirectory(path)].join("")}');
+				calls.push('$rule workspace${[for (path in paths) " " + Paths.withoutDirectory(path)].join("")}');
 				return status;
 			});
 		}
@@ -261,7 +262,7 @@ class WorkspaceFilesMain {
 		workspace(root, "", "", "two");
 		var count = 300;
 		for (index in 0...count)
-			write(root, 'one/src/Generated${StringTools.lpad(Std.string(index), "0", 70)}.hx', "class G {}\n");
+			write(root, 'one/src/Generated${ValueText.of(index).padStart(70, "0")}.hx', "class G {}\n");
 		run(["--workspace", file(root)]);
 		var given:Map<String, Bool> = [];
 		for (call in calls)
@@ -312,7 +313,7 @@ class WorkspaceFilesMain {
 				used.split("package demo.PACKAGE;\n\n").join("").split("NAME").join("Helper"));
 		}
 
-		var found:Array<String> = [], full = Path.normalize(FileSystem.fullPath(root));
+		var found:Array<String> = [], full = Paths.normalize(HostFiles.fullPath(root));
 		function add(rule:String, report:TypedLintReport):Int {
 			if (report.failed)
 				throw 'lint --workspace did not type for $rule: ${report.lines.join("\n")}';
@@ -335,9 +336,9 @@ class WorkspaceFilesMain {
 		];
 		expectFound([], ["discarded-result quiet/src/Dropped.hx"].concat(statics));
 		expectFound(["--exclude", "discarded-result"], statics);
-		expectFound([Path.join([root, "first"]), Path.join([root, "quiet/src/Quiet.hx"])],
+		expectFound([Paths.join([root, "first"]), Paths.join([root, "quiet/src/Quiet.hx"])],
 			["shared-mutable-static first/src/Helper.hx"]);
-		expectFound(["--exclude", "shared-mutable-static", Path.join([root, "app/src/Use.hx"])], []);
+		expectFound(["--exclude", "shared-mutable-static", Paths.join([root, "app/src/Use.hx"])], []);
 	}
 
 	/** `--only` with rules of several kinds: each goes to its own pass, and a finding of any gives status 1. */
@@ -345,7 +346,7 @@ class WorkspaceFilesMain {
 			setStatus:(status:Int) -> Void):Void {
 		function mixed(rules:String, more:Array<String>):Array<String>
 			return ["--only", rules, "--workspace", file(root)].concat(more);
-		var typed = "no-typedef-mutation workspace", shadow = Path.join([root, "one/src/Shadow.hx"]);
+		var typed = "no-typedef-mutation workspace", shadow = Paths.join([root, "one/src/Shadow.hx"]);
 		for (rules in ["shadowed-local", "class-view", "split-packages", "split-packages,shadowed-local"])
 			for (found in [0, 1]) {
 				setStatus(found);
@@ -354,7 +355,7 @@ class WorkspaceFilesMain {
 		setStatus(0);
 		expectCalls(mixed("shared-mutable-static,no-typedef-mutation", []), [typed, "shared-mutable-static workspace"]);
 		// `missing-import` is typed too, but file by file.
-		expectCalls(mixed("no-typedef-mutation,missing-import", [Path.join([root, "one"])]),
+		expectCalls(mixed("no-typedef-mutation,missing-import", [Paths.join([root, "one"])]),
 			["missing-import One.hx", '$typed one']);
 		expectCalls(mixed("split-packages,shadowed-local", ["--exclude", "shadowed-local"]), []);
 
@@ -369,22 +370,22 @@ class WorkspaceFilesMain {
 				return 0;
 			});
 			if (got != expected || ran != expectedRuns)
-				throw new haxe.Exception('lint ${arguments.join(" ")}: expected status $expected and $expectedRuns typed run(s), got $got and $ran');
+				throw new Exception('lint ${arguments.join(" ")}: expected status $expected and $expectedRuns typed run(s), got $got and $ran');
 		}
 		write(root, "one/src/Shadow.hx", source);
 		status(mixed("shadowed-local,no-typedef-mutation", []), 1);
-		status(mixed("shadowed-local,no-typedef-mutation", [Path.join([root, "two"])]), 0);
+		status(mixed("shadowed-local,no-typedef-mutation", [Paths.join([root, "two"])]), 0);
 		status(mixed("shared-mutable-static,no-typedef-mutation", []), 0, 2);
 		status(mixed("split-packages,shadowed-local,no-typedef-mutation", []), 1);
 		workspace(root, "", '[lint.excludeFilesByRule]\nshadowed-local = ["one/src/Shadow.hx"]\n', "one");
 		status(mixed("shadowed-local,no-typedef-mutation", []), 0);
 		workspace(root, "", "", "one");
 		status(["--fix"].concat(mixed("shadowed-local,no-typedef-mutation", [])), 0);
-		if (File.getContent(shadow) == source)
-			throw new haxe.Exception("lint --fix with a typed rule beside shadowed-local did not fix the file");
+		if (HostFiles.readText(shadow) == source)
+			throw new Exception("lint --fix with a typed rule beside shadowed-local did not fix the file");
 		expectError(() -> LintCommand.run(["--fix"].concat(mixed("split-packages,no-typedef-mutation", []))),
 			"has no fix");
-		FileSystem.deleteFile(shadow);
+		HostFiles.deleteFile(shadow);
 	}
 
 	static function checkFormat(root:String):Void {
@@ -393,7 +394,7 @@ class WorkspaceFilesMain {
 		for (path in ["kit/src/A.hx", "kit/src/Imported.hx", "legacy/L.hx", "other/B.hx"])
 			write(root, path, UNFORMATTED);
 		function text(path:String):String
-			return File.getContent(Path.join([root, path]));
+			return HostFiles.readText(Paths.join([root, path]));
 		function fmt(arguments:Array<String>, expected:Int):Void {
 			var status = CliDocAndFormatCommands.fmt(arguments);
 			if (status != expected)
@@ -402,7 +403,7 @@ class WorkspaceFilesMain {
 		fmt(["--check", "--workspace", file(root)], 1);
 		if (text("kit/src/A.hx") != UNFORMATTED)
 			throw "fmt --check --workspace wrote a file";
-		fmt(["--workspace", file(root), Path.join([root, "kit"])], 0);
+		fmt(["--workspace", file(root), Paths.join([root, "kit"])], 0);
 		if (text("kit/src/A.hx") == UNFORMATTED || text("other/B.hx") != UNFORMATTED)
 			throw "fmt --workspace FILE PATH did not format the files of PATH alone";
 		fmt(["--workspace=" + file(root)], 0);
@@ -417,8 +418,8 @@ class WorkspaceFilesMain {
 		for (path in [house, "legacy/old.hxon"])
 			write(root, path, loose);
 		fmt(["--check", "--workspace", file(root)], 1);
-		fmt(["--check", Path.join([root, house])], 1);
-		fmt(["--check", Path.join([root, "kit"])], 1);
+		fmt(["--check", Paths.join([root, house])], 1);
+		fmt(["--check", Paths.join([root, "kit"])], 1);
 		if (text(house) != loose)
 			throw "fmt --check wrote an HXON document";
 		fmt(["--workspace", file(root)], 0);
@@ -427,10 +428,10 @@ class WorkspaceFilesMain {
 			throw 'fmt --workspace gave an HXON document the layout ${text(house)}';
 		if (text("legacy/old.hxon") != loose)
 			throw "fmt --workspace changed an excluded HXON document";
-		fmt(["--check", Path.join([root, house])], 0);
+		fmt(["--check", Paths.join([root, house])], 0);
 		write(root, "kit/broken.hxon", "house \"One\" {\n  width = \n}\n");
-		fmt([Path.join([root, "kit/broken.hxon"])], 2);
-		fmt(["--check", Path.join([root, "kit/broken.hxon"]), Path.join([root, house])], 2);
+		fmt([Paths.join([root, "kit/broken.hxon"])], 2);
+		fmt(["--check", Paths.join([root, "kit/broken.hxon"]), Paths.join([root, house])], 2);
 		if (text("kit/broken.hxon") != "house \"One\" {\n  width = \n}\n")
 			throw "fmt changed a document that does not parse";
 		expectError(() -> CliDocAndFormatCommands.fmt(["--stdin", "--workspace", file(root)]), "cannot be combined");
@@ -447,7 +448,7 @@ class WorkspaceFilesMain {
 	}
 
 	static function file(root:String):String
-		return Path.join([root, "demo.workspace.toml"]);
+		return Paths.join([root, "demo.workspace.toml"]);
 
 	/** The workspace file, with `top` before its tables, or as one of them. Its project is a library the tests add. */
 	static function workspace(root:String, top:String, lint:String, project:String = "kit"):Void
@@ -465,8 +466,8 @@ class WorkspaceFilesMain {
 	}
 
 	static function expectPaths(root:String, found:Array<String>, expected:Array<String>):Void {
-		var full = FileSystem.fullPath(root),
-			relative = [for (path in found) path.removePrefix(Path.normalize(full) + "/")];
+		var full = HostFiles.fullPath(root),
+			relative = [for (path in found) path.removePrefix(Paths.normalize(full) + "/")];
 		if (relative.join("\n") != expected.join("\n"))
 			throw 'Expected the files\n${expected.join("\n")}\ngot\n${relative.join("\n")}';
 	}
@@ -475,15 +476,15 @@ class WorkspaceFilesMain {
 		var message = "";
 		try
 			action()
-		catch (error:haxe.Exception)
+		catch (error:Exception)
 			message = error.message;
 		if (!message.contains(fragment))
 			throw 'Expected an error mentioning "$fragment", got "$message"';
 	}
 
 	static function write(root:String, relative:String, text:String):Void {
-		var path = Path.join([root, relative]);
-		FileSystem.createDirectory(Path.directory(path));
-		File.saveContent(path, text);
+		var path = Paths.join([root, relative]);
+		HostFiles.createDirectory(Paths.directory(path));
+		HostFiles.writeText(path, text);
 	}
 }

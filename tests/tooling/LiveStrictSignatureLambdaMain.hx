@@ -2,9 +2,13 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import driver.NamedMains;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import platform.Console;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * Under `--strict-live` the host refuses any edit that cannot patch. Two common edits patch: a parameter added to a
@@ -14,13 +18,13 @@ import sys.io.Process;
 class LiveStrictSignatureLambdaMain {
 	static function main():Void {
 		var restore = NamedMains.keeping(["HAXEON_LIVE_STRICT"]);
-		var root = FileSystem.fullPath(".") + "/out/live-strict-signature-lambda-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/live-strict-signature-lambda-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var main = root + "/Main.hx",
 			output = root + "/live.hl",
 			host = root + "/live-host.hl";
 		function write(edited:Bool):Void
-			File.saveContent(
+			HostFiles.writeText(
 				main,
 				"class Item {\n"
 					+ "  public var v:Int;\n"
@@ -60,27 +64,27 @@ class LiveStrictSignatureLambdaMain {
 		write(false);
 		build(output, "Main", root, [main], true);
 		build(host, "cli.live.LiveHost", "src", ["src/cli/live/LiveHost.hx"], false);
-		var hl = FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin/hl"
-			+ (Sys.systemName() == "Windows" ? ".exe" : ""));
-		Sys.putEnv("HAXEON_LIVE_STRICT", "1");
-		var process = new Process(hl, [host, output, "Main", "[]"]);
-		Sys.sleep(1.5);
+		var hl = HostFiles.fullPath(Environment.variable("HAXEON_SDK") + "/bin/hl"
+			+ (HostSystem.systemName() == "Windows" ? ".exe" : ""));
+		Environment.setVariable("HAXEON_LIVE_STRICT", "1");
+		var process = ProcessStatus.start(hl, [host, output, "Main", "[]"]);
+		Clock.sleep(1.5);
 		write(true);
 		build(output, "Main", root, [main], true);
-		var log = process.stdout.readAll().toString();
-		var status = process.exitCode();
+		var log = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
+		var status = ProcessStatus.wait(process);
 		process.close();
-		Sys.print(log);
+		Console.write(log);
 		expect(!log.contains("LIVE PATCH REFUSED"),
 			"the strict host must not refuse a constructor parameter or a renumbered lambda");
 		expect(log.contains("patched live module to revision 2"), "the host must patch the edit");
 		expect(!log.contains("reloading"), "strict mode must not reload the module");
 		expect(status == 0,
 			'stored handlers must keep their functions and the new constructor must run; the host exited with $status');
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: a strict live host patches a constructor parameter and a lambda inserted before its siblings");
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
+		println("PASS: a strict live host patches a constructor parameter and a lambda inserted before its siblings");
 		restore();
 	}
 

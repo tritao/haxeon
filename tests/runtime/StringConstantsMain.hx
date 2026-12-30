@@ -1,7 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.types.Type.CompilerType;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
  * A literal is a String object created once when the module loads, not a new one at each evaluation. A live module holds
@@ -37,6 +38,6 @@ class StringConstantsMain {
 		for (text in texts(fixedResult.artifact.hashLink().module))
 			if (liveTexts.filter(other -> other == text).length != 1)
 				throw 'A live module should hold the literal "$text" as one constant, as a fixed one does: $liveTexts';
-		File.saveBytes(Sys.args()[0], fixedResult.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0], fixedResult.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

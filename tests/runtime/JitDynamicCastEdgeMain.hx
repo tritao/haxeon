@@ -1,3 +1,5 @@
+import std.process.Environment;
+
 /**
  * A cast from Dynamic to a class has a fast path for null and for a value of exactly that class, and calls the runtime
  * for the rest. A class's `__cast` can answer that call with another object, which the cast must give: the fast path's
@@ -27,8 +29,8 @@ class View {
 
 class JitDynamicCastEdgeMain {
 	static function fail(message:String):Void {
-		Sys.println("FAIL: " + message);
-		Sys.exit(1);
+		println("FAIL: " + message);
+		Environment.exit(1);
 	}
 
 	@:nullSafety(Off)
@@ -46,6 +48,6 @@ class JitDynamicCastEdgeMain {
 			if (sizeOf(null) != -1)
 				fail("null cast to View was not null");
 		}
-		Sys.println("PASS: a cast from Dynamic gives what __cast returns");
+		println("PASS: a cast from Dynamic gives what __cast returns");
 	}
 }

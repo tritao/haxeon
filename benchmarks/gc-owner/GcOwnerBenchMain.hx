@@ -1,7 +1,11 @@
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
+import runtime.NumberText;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.memory.Collector;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
 	Allocation-heavy loop with a realistic live set, run once as ordinary program code (unowned allocations) and once
@@ -22,8 +26,9 @@ class GcOwnerBenchMain {
 		for (i in 0...iterations) {
 			var slot = ((i & 0x3FFFFF) * 31) % liveNodes;
 			var temp = new Node(i);
-			temp.next = live[slot];
-			sum += temp.next.value & 1;
+			var older = live[slot];
+			temp.next = older;
+			sum += older.value & 1;
 			if (i % 8 == 0) {
 				var fresh = new Node(i);
 				fresh.payload = [i, i + 1];
@@ -34,7 +39,7 @@ class GcOwnerBenchMain {
 	}
 
 	static final moduleSource =
-		"class Node { public var next:Node; public var value:Int; public var tag:Int; public var payload:Array<Int>; public function new(value:Int) { this.value = value; } }
+		"class Node { public var next:Null<Node>; public var value:Int; public var tag:Int = 0; public var payload:Null<Array<Int>>; public function new(value:Int) { this.value = value; } }
 function bench(iterations:Int, liveNodes:Int):Int {
 	var live = new Array<Node>();
 	for (i in 0...liveNodes) {
@@ -46,8 +51,9 @@ function bench(iterations:Int, liveNodes:Int):Int {
 	for (i in 0...iterations) {
 		var slot = ((i & 0x3FFFFF) * 31) % liveNodes;
 		var temp = new Node(i);
-		temp.next = live[slot];
-		sum += temp.next.value & 1;
+		var older = live[slot];
+		temp.next = older;
+		sum += older.value & 1;
 		if (i % 8 == 0) {
 			var fresh = new Node(i);
 			fresh.payload = [i, i + 1];
@@ -65,30 +71,30 @@ function main():Int { return 0; }";
 		var collections = Collector.collections().toFloat() - c0;
 		var markMs = (Collector.markingSeconds() - m0) * 1000.0;
 		var allocated = (Collector.allocatedBytes().toFloat() - a0) / (1024.0 * 1024.0);
-		Sys.println(label
-			+ ': ${Math.round(seconds * 1000)} ms, ${Math.round(iterations * 1.125 / seconds / 1e5) / 10} M allocs/s, ${Std.int(collections)} collections, '
+		println(label
+			+ ': ${Math.round(seconds * 1000)} ms, ${Math.round(iterations * 1.125 / seconds / 1e5) / 10} M allocs/s, ${Math.trunc(collections)} collections, '
 			+ 'mean pause ${Math.round(markMs / Math.max(collections, 1) * 100) / 100} ms, max pause ${Math.round(Collector.longestPauseSeconds() * 100000) / 100} ms, '
 			+ '${Math.round(allocated)} MB allocated');
 	}
 
 	static function main() {
-		var args = Sys.args();
-		var iterations = args.length > 0 ? Std.parseInt(args[0]) : 20000000;
-		var liveNodes = args.length > 1 ? Std.parseInt(args[1]) : 300000;
+		var args = Environment.arguments();
+		var iterations = args.length > 0 ? NumberText.parseIntPrefix(args[0]) ?? 20000000 : 20000000;
+		var liveNodes = args.length > 1 ? NumberText.parseIntPrefix(args[1]) ?? 300000 : 300000;
 		var mode = args.length > 2 ? args[2] : "both";
 		if (mode != "module") {
 			var c0 = Collector.collections().toFloat(),
 				m0 = Collector.markingSeconds(),
 				a0 = Collector.allocatedBytes().toFloat();
-			var t0 = haxe.Timer.stamp();
+			var t0 = Clock.unixTime();
 			var result = bench(iterations, liveNodes);
-			report("unowned (program code)", haxe.Timer.stamp() - t0, iterations, c0, m0, a0);
-			Sys.println('  result $result');
+			report("unowned (program code)", Clock.unixTime() - t0, iterations, c0, m0, a0);
+			println('  result $result');
 		}
 		if (mode != "program") {
 			var compiler = new Compiler("stdlib");
-			compiler.update("Main.hx", StringTools.replace(StringTools.replace(moduleSource, "ITER",
-				Std.string(iterations)), "LIVE", Std.string(liveNodes)));
+			compiler.update("Main.hx",
+				moduleSource.replace("ITER", ValueText.of(iterations)).replace("LIVE", ValueText.of(liveNodes)));
 			var compiled = compiler.compile("Main");
 			var module = LoadedModule.load(BackendArtifacts.hashLink(compiled.artifact).sections.toBytes(),
 				BackendArtifacts.hashLink(compiled.artifact).runtimeIdentity).unwrap();
@@ -96,20 +102,20 @@ function main():Int { return 0; }";
 			var c0 = Collector.collections().toFloat(),
 				m0 = Collector.markingSeconds(),
 				a0 = Collector.allocatedBytes().toFloat();
-			var t0 = haxe.Timer.stamp();
+			var t0 = Clock.unixTime();
 			var result = module.callInt(run);
-			report("owned (patchable module)", haxe.Timer.stamp() - t0, iterations, c0, m0, a0);
-			Sys.println('  result $result');
+			report("owned (patchable module)", Clock.unixTime() - t0, iterations, c0, m0, a0);
+			println('  result $result');
 			module.dispose();
 		}
 	}
 }
 
 class Node {
-	public var next:Node;
+	public var next:Null<Node>;
 	public var value:Int;
-	public var tag:Int;
-	public var payload:Array<Int>;
+	public var tag:Int = 0;
+	public var payload:Null<Array<Int>>;
 
 	public function new(value:Int) {
 		this.value = value;

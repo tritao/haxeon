@@ -1,12 +1,11 @@
 import compiler.Compiler;
+import compiler.core.Paths;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
-import haxe.Exception;
-import haxe.io.Path;
 import lint.LintCommand;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * `haxeon lint --fix --only shadowed-local` renames the inner local, and every use of it but nothing else: uses in interpolated
@@ -35,9 +34,9 @@ class LintShadowedLocalFixMain {
 	static var path = "";
 
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-shadowed-fix-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
-		path = Path.join([base, "Main.hx"]);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-shadowed-fix-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(base);
+		path = Paths.join([base, "Main.hx"]);
 		try {
 			interpolation();
 			fieldsAndKeys();
@@ -51,7 +50,7 @@ class LintShadowedLocalFixMain {
 			throw e;
 		}
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: shadowed-local --fix renames the uses of the inner local only, and leaves what it cannot prove");
+		println("PASS: shadowed-local --fix renames the uses of the inner local only, and leaves what it cannot prove");
 	}
 
 	/** Wraps `body` in `function f(<parameters>)`, whose parameters its locals shadow. */
@@ -84,11 +83,11 @@ class LintShadowedLocalFixMain {
 	}
 
 	static function fix(source:String, status:Int):String {
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 		var found = LintCommand.run(["--fix", "--only", "shadowed-local", path]);
 		if (found != status)
 			throw new Exception('shadowed-local --fix returned $found, wanted $status, for:\n$source');
-		return File.getContent(path);
+		return HostFiles.readText(path);
 	}
 
 	static function compiles(source:String):Void {

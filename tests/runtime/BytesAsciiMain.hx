@@ -2,8 +2,10 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.types.Type.CompilerType;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import std.process.Environment;
 
 /**
  * The malformed sequences use stock Haxe/HL results; NUL rejection is the native String contract. The program reads through
@@ -15,7 +17,7 @@ class BytesAsciiMain {
 		var hashlink = TestHashLink.directory();
 		// The VM loads the guard library, which takes the VM's API from it: hl.lib, the executable's import library, with MSVC
 		// (the VM is built with MSVC on Windows, from the Visual Studio environment CI sets up), and nothing elsewhere.
-		var built = Sys.systemName() == "Windows" ? Sys.command("cl", [
+		var built = HostSystem.systemName() == "Windows" ? ProcessStatus.run("cl", [
 			"-nologo",
 			"-LD",
 			"-Ivendor/hashlink/src",
@@ -25,12 +27,12 @@ class BytesAsciiMain {
 			"-link",
 			"-LIBPATH:" + hashlink,
 			"hl.lib"
-		]) : Sys.command("cc", [
+		]) : ProcessStatus.run("cc", [
 			"-shared",
 			"-fPIC",
 			"-Ivendor/hashlink/src",
 			"tests/native/bytes_decode_guards.c"
-		].concat(Sys.systemName() == "Mac" ? ["-Wl,-undefined,dynamic_lookup"] : []).concat([
+		].concat(HostSystem.systemName() == "Mac" ? ["-Wl,-undefined,dynamic_lookup"] : []).concat([
 			"-o",
 			nativePath
 		]));
@@ -78,12 +80,12 @@ function main():Int {
  return 42;
 }');
 		var path = "out/bytes-ascii-edge.hl";
-		File.saveBytes(path, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
-		var status = Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
-		FileSystem.deleteFile(path);
-		FileSystem.deleteFile(nativePath);
+		HostFiles.writeBytes(path, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		var status = ProcessStatus.run(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
+		HostFiles.deleteFile(path);
+		HostFiles.deleteFile(nativePath);
 		if (status != 42)
 			throw 'byte decoder edge checks failed: $status';
-		Sys.println("PASS: malformed UTF-8 fallback, NUL rejection, byte-range bounds and allocation-time snapshots");
+		println("PASS: malformed UTF-8 fallback, NUL rejection, byte-range bounds and allocation-time snapshots");
 	}
 }

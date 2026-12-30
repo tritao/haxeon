@@ -34,6 +34,6 @@ class NativeClosurePatchMain {
 		if (live.callInt(mainId) != 6)
 			throw "The patched function kept its old body";
 		live.dispose();
-		Sys.println("PASS: a function that takes a native as a value is patchable");
+		println("PASS: a function that takes a native as a value is patchable");
 	}
 }

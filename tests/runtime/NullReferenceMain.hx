@@ -3,7 +3,8 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
 import compiler.core.Diagnostic.CompileError;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Covers Haxe-compatible null values for reference-like types. */
 class NullReferenceMain {
@@ -21,7 +22,8 @@ class NullReferenceMain {
 			+ "  return text == null && nullString() == null && nullArray() == null && nullMap() == null\n"
 			+ "    && nullFunction() == null && nullObject() == null ? 42 : 1;\n"
 			+ "}");
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0],
+			compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 
 		for (primitive in ["Int", "Bool", "Float"]) {
 			var rejectedPrimitive = false;

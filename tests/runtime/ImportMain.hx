@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 class ImportMain {
 	static function main():Void {
@@ -9,6 +10,6 @@ class ImportMain {
 		compiler.update("editor/Main.hx",
 			"package editor; import editor.util.Math; function main():Int { return Math.add(20, 22); }");
 		var result = compiler.compile("editor.Main");
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

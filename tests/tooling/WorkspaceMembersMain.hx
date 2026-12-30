@@ -1,8 +1,9 @@
 import build.WorkspaceManifest;
 import cli.CliProjectCommands;
+import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.io.Path;
 import lint.ManifestPolicyLint;
+import platform.HostFiles;
 import project.PackageManifest;
 import project.PackageManifest.ClosureParameters;
 import project.PackageManifest.LintManifest;
@@ -11,8 +12,8 @@ import project.sources.PackageSource;
 import project.sources.PathSourceAcquirer;
 import project.sources.RegistryIndex.RegistryPackage;
 import project.sources.RegistryPublisher;
-import sys.FileSystem;
-import sys.io.File;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * Verifies what keeps workspace and package manifests short:
@@ -25,25 +26,25 @@ import sys.io.File;
  */
 class WorkspaceMembersMain {
 	static function main():Void {
-		var tmpRoot = Sys.getEnv("TMPDIR") ?? Sys.getEnv("TEMP") ?? "/tmp",
-			base = Path.join([tmpRoot, "haxeon-workspace-members-" + Std.random(0x7fffffff)]);
-		testDiscovery(Path.join([base, "discovery"]));
-		testPatterns(Path.join([base, "patterns"]));
-		testDuplicates(Path.join([base, "duplicates"]));
-		testNewMember(Path.join([base, "new"]));
-		testVersion(Path.join([base, "version"]));
-		testShorthand(Path.join([base, "shorthand"]));
-		testAddDependency(Path.join([base, "add"]));
-		testDefaults(Path.join([base, "defaults"]));
-		testPublish(Path.join([base, "publish"]));
+		var tmpRoot = Environment.variable("TMPDIR") ?? Environment.variable("TEMP") ?? "/tmp",
+			base = Paths.join([tmpRoot, "haxeon-workspace-members-" + SystemRandom.next(0x7fffffff)]);
+		testDiscovery(Paths.join([base, "discovery"]));
+		testPatterns(Paths.join([base, "patterns"]));
+		testDuplicates(Paths.join([base, "duplicates"]));
+		testNewMember(Paths.join([base, "new"]));
+		testVersion(Paths.join([base, "version"]));
+		testShorthand(Paths.join([base, "shorthand"]));
+		testAddDependency(Paths.join([base, "add"]));
+		testDefaults(Paths.join([base, "defaults"]));
+		testPublish(Paths.join([base, "publish"]));
 		testAuditLabel();
-		testRedundantDefaults(Path.join([base, "redundant"]));
+		testRedundantDefaults(Paths.join([base, "redundant"]));
 		removeTree(base);
-		Sys.println("PASS: workspace members, manifest shorthands and shared defaults work cleanly");
+		println("PASS: workspace members, manifest shorthands and shared defaults work cleanly");
 	}
 
 	static function testDiscovery(base:String):Void {
-		var workspacePath = Path.join([base, "all.workspace.toml"]);
+		var workspacePath = Paths.join([base, "all.workspace.toml"]);
 		function load(extra:String):WorkspaceManifest {
 			write(base, "all.workspace.toml",
 				'members = ["core/**", "app", "libs/*"]\nexclude = ["**/vendor/**"]\n$extra');
@@ -79,16 +80,16 @@ class WorkspaceMembersMain {
 		var geo = workspace.projects[0];
 		check("[test] settings", geo.hasTag("slow") && geo.shards == 4 && !geo.cacheTests
 			&& geo.manifestPath
-			== Path.normalize(Path.join([FileSystem.fullPath(base), "core/geo/tests/haxeon.toml"])));
+			== Paths.normalize(Paths.join([HostFiles.fullPath(base), "core/geo/tests/haxeon.toml"])));
 		same("[test] inputs", geo.testInputs, [
-			for (input in ["core/geo/data", "shared"]) Path.normalize(Path.join([FileSystem.fullPath(base), input]))
+			for (input in ["core/geo/data", "shared"]) Paths.normalize(Paths.join([HostFiles.fullPath(base), input]))
 		]);
 		var mesh = workspace.projects[1];
 		check("[test] defaults",
 			mesh.tags.length == 0 && mesh.shards == 1 && mesh.cacheTests && mesh.testInputs.length == 0);
 
 		// The libraries resolve through the graph, each relative to who names it.
-		var resolved = new PackageResolver(new PathSourceAcquirer()).resolve(Path.join([base, "app/haxeon.toml"]));
+		var resolved = new PackageResolver(new PathSourceAcquirer()).resolve(Paths.join([base, "app/haxeon.toml"]));
 		check("transitive members",
 			resolved.packages.get("geokit") != null && resolved.packages.get("meshkit") != null);
 
@@ -119,10 +120,10 @@ class WorkspaceMembersMain {
 
 	static function testPatterns(base:String):Void {
 		for (directory in ["", "a", "a/b", "a/b/c", "a/skip/d", "ab", "target/t"])
-			write(base, Path.join([directory, "haxeon.toml"]), "");
+			write(base, Paths.join([directory, "haxeon.toml"]), "");
 		function found(patterns:String):String {
 			write(base, "p.workspace.toml", patterns);
-			var workspace = WorkspaceManifest.load(Path.join([base, "p.workspace.toml"]));
+			var workspace = WorkspaceManifest.load(Paths.join([base, "p.workspace.toml"]));
 			return [for (member in workspace.members) member.directory].join(" ");
 		}
 		// `**` stands for any number of directories, none too.
@@ -152,7 +153,7 @@ class WorkspaceMembersMain {
 		write(base, "app/haxeon.toml", 'name = "app"\nentry = "Main"\ndependencies = ["kit"]\n');
 		write(base, "d.workspace.toml", 'members = ["*"]\n');
 		function load():WorkspaceManifest
-			return WorkspaceManifest.load(Path.join([base, "d.workspace.toml"]));
+			return WorkspaceManifest.load(Paths.join([base, "d.workspace.toml"]));
 		function expectBoth(attempt:() -> Void):Void {
 			var message = expectError("duplicate library", 'two members named "kit"', attempt).message;
 			check("both paths are named",
@@ -176,7 +177,7 @@ class WorkspaceMembersMain {
 		expectError("no such member", "nor a library its members match", () -> parse(base, "app/haxeon.toml"));
 		write(base, "second/haxeon.toml", 'name = "second"\n');
 		check("added member", parse(base, "app/haxeon.toml").dependencies.exists("second"));
-		FileSystem.rename(Path.join([base, "first"]), Path.join([base, "moved"]));
+		HostFiles.rename(Paths.join([base, "first"]), Paths.join([base, "moved"]));
 		switch sourceOf(parse(base, "app/haxeon.toml"), "first") {
 			case Workspace("../moved"):
 			case other: throw 'Expected the moved member, got $other';
@@ -189,7 +190,7 @@ class WorkspaceMembersMain {
 		write(base, "pkg/haxeon.toml", "");
 		function load(content:String):WorkspaceManifest {
 			write(base, "v.workspace.toml", content);
-			return WorkspaceManifest.load(Path.join([base, "v.workspace.toml"]));
+			return WorkspaceManifest.load(Paths.join([base, "v.workspace.toml"]));
 		}
 		var projects = '[[projects]]\npath = "pkg/haxeon.toml"\n';
 		check("version left out", load(projects).projects.length == 1);
@@ -210,7 +211,7 @@ class WorkspaceMembersMain {
 		}
 		function sources(content:String):String {
 			var dependencies = pkg(content).dependencies, names = [for (name in dependencies.keys()) name];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			return [for (name in names) '$name=${dependencies.get(name).source}'].join(" ");
 		}
 		var long =
@@ -228,7 +229,7 @@ class WorkspaceMembersMain {
 		expectError("array of tables", "only names", () -> pkg('dependencies = [{ path = "../a" }]\n'));
 		write(base, "s.workspace.toml", '[dependencies]\na = "workspace"\n');
 		expectError("keyword in a workspace file", "only valid inside a package manifest",
-			() -> WorkspaceManifest.load(Path.join([base, "s.workspace.toml"])));
+			() -> WorkspaceManifest.load(Paths.join([base, "s.workspace.toml"])));
 
 		check("top-level name", pkg('name = "short"\n').packageName == "short");
 		check("directory's name", pkg("").packageName == "pkg");
@@ -246,10 +247,10 @@ class WorkspaceMembersMain {
 		write(base, "a.workspace.toml", 'members = ["*"]\n');
 		write(base, "kit/haxeon.toml", 'name = "kit"\n');
 		write(base, "app/haxeon.toml", content);
-		var manifest = Path.join([base, "app/haxeon.toml"]);
+		var manifest = Paths.join([base, "app/haxeon.toml"]);
 		expectError("add to an array", "[dependencies] table",
 			() -> CliProjectCommands.add(["ext", "--version", "^1.0", "--project", manifest]));
-		check("manifest left as it was", File.getContent(manifest) == content);
+		check("manifest left as it was", HostFiles.readText(manifest) == content);
 	}
 
 	static function testDefaults(base:String):Void {
@@ -308,7 +309,7 @@ class WorkspaceMembersMain {
 			'[defaults.lint]\ndisable = ["no-such-rule"]\n' => "defaults.lint.disable"
 		].keyValueIterator()) {
 			write(base, "d.workspace.toml", bad.key);
-			expectError(bad.key, bad.value, () -> WorkspaceManifest.load(Path.join([base, "d.workspace.toml"])));
+			expectError(bad.key, bad.value, () -> WorkspaceManifest.load(Paths.join([base, "d.workspace.toml"])));
 		}
 	}
 
@@ -320,9 +321,10 @@ class WorkspaceMembersMain {
 		write(base, "b/haxeon.toml",
 			'name = "b"\nnullSafety = "strict"\n[dependencies]\na = "workspace"\next = { workspace = true, platforms = ["linux"] }\nrepo = "workspace"\n');
 		var packages:Map<String, RegistryPackage> = [
-			Path.normalize(FileSystem.fullPath(Path.join([base, "a"]))) => {name: "a", version: "0.3.1"}
+			Paths.normalize(HostFiles.fullPath(Paths.join([base, "a"]))) => {name: "a", version: "0.3.1"}
 		],
-			text = RegistryPublisher.publishedManifest(Path.normalize(Path.join([base, "b/haxeon.toml"])), "b", "0.3.1",
+			text = RegistryPublisher.publishedManifest(Paths.normalize(Paths.join([base, "b/haxeon.toml"])), "b",
+				"0.3.1",
 				packages),
 			// No workspace file is above this path.
 			published = PackageManifest.parse("/nowhere/b/haxeon.toml", text);
@@ -395,10 +397,10 @@ class WorkspaceMembersMain {
 			return 'repeats/haxeon.toml:$line: manifest repeats the default $setting; omit it';
 		function inherits(line:Int, setting:String, section:String):String
 			return 'repeats/haxeon.toml:$line: manifest repeats the workspace default $setting; omit it to inherit [$section]';
-		var root = Path.addTrailingSlash(Path.normalize(FileSystem.fullPath(base)));
+		var root = Paths.addTrailingSlash(Paths.normalize(HostFiles.fullPath(base)));
 		same("redundant-defaults", [
-			for (finding in ManifestPolicyLint.check(Path.join([base, "r.workspace.toml"])))
-				StringTools.replace(finding, root, "")
+			for (finding in ManifestPolicyLint.check(Paths.join([base, "r.workspace.toml"])))
+				finding.replace(root, "")
 		], [
 			own(1, "version = 1"),
 			own(2, 'sourceRoots = ["src"]'),
@@ -416,8 +418,8 @@ class WorkspaceMembersMain {
 	static final WS = "$" + "{workspace}";
 
 	static function parse(base:String, path:String):PackageManifest {
-		var full = Path.join([base, path]);
-		return PackageManifest.parse(full, File.getContent(full));
+		var full = Paths.join([base, path]);
+		return PackageManifest.parse(full, HostFiles.readText(full));
 	}
 
 	static function sourceOf(manifest:PackageManifest, name:String):PackageSource {
@@ -433,7 +435,7 @@ class WorkspaceMembersMain {
 				case Path(path): '$name=$path';
 				case other: '$name: $other';
 			}];
-		described.sort(Reflect.compare);
+		std.Comparison.sort(described);
 		return described;
 	}
 
@@ -445,10 +447,10 @@ class WorkspaceMembersMain {
 		if (actual.join("\n") != expected.join("\n"))
 			throw '$label: expected\n${expected.join("\n")}\ngot\n${actual.join("\n")}';
 
-	static function expectError(label:String, text:String, fn:() -> Void):haxe.Exception {
+	static function expectError(label:String, text:String, fn:() -> Void):Exception {
 		try
 			fn()
-		catch (error:haxe.Exception) {
+		catch (error:Exception) {
 			if (!error.message.contains(text))
 				throw '$label: expected an error with "$text", got ${error.message}';
 			return error;
@@ -457,20 +459,20 @@ class WorkspaceMembersMain {
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

@@ -2,11 +2,12 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.compilation.CompilerPublication.ReconnectDecision;
 import compiler.core.Diagnostic.CompileError;
+import platform.HostFiles;
 import std.code.LoadedModule;
 import std.code.LoadedPlugin;
 import std.code.Patch;
 import std.code.PluginSlot;
-import sys.io.File;
+import std.process.Environment;
 
 class PluginMain {
 	static final fixtureRoot = "tests/fixtures/pragtical/";
@@ -19,7 +20,7 @@ class PluginMain {
 	];
 
 	static function main():Void {
-		var output = Sys.args()[0], compiler = new Compiler("stdlib");
+		var output = Environment.arguments()[0], compiler = new Compiler("stdlib");
 		compiler.livePatching = true;
 		compiler.setExportedFunctions(hostFunctions);
 		compiler.enablePublicationTracking();
@@ -31,7 +32,7 @@ class PluginMain {
 		var mainSource = loadFixture(compiler, "Main.hx", "pragtical/app/Main.hx");
 
 		var first = compiler.compile("Main");
-		File.saveBytes(output, first.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(output, first.artifact.hashLink().hashLinkBytes().toBytes());
 		// The program's modules: the six fixtures and the standard library modules they reach.
 		if (first.metrics.modules <= 6 || first.requiresReload || first.artifact.hashLink().patchBytes != null)
 			throw "Initial plugin workload did not compile as a stable module";
@@ -50,7 +51,7 @@ class PluginMain {
 			|| call(live, "Main.runCommand") != 5)
 			throw "Initial plugin did not open a document and execute its command callback";
 
-		var patchedSource = StringTools.replace(pluginSource, "state.cursor + 1", "state.cursor + 2");
+		var patchedSource = pluginSource.replace("state.cursor + 1", "state.cursor + 2");
 		compiler.update("pragtical/plugins/SearchPlugin.hx", patchedSource);
 		var bodyEdit = compiler.compile("Main");
 		if (bodyEdit.requiresReload || bodyEdit.artifact.hashLink().patchBytes == null
@@ -65,8 +66,8 @@ class PluginMain {
 		for (name in bodyEdit.retyped)
 			if (bodyEdit.regenerated.indexOf(name) < 0)
 				throw 'Plugin body edit did not regenerate invalidated function "$name"';
-			else if (!StringTools.startsWith(name, pluginPrefix)
-				&& !StringTools.startsWith(name, "$lambda:" + pluginPrefix))
+			else if (!name.startsWith(pluginPrefix)
+				&& !name.startsWith("$lambda:" + pluginPrefix))
 				throw 'Plugin body edit invalidated another module function "$name"';
 		live.apply(new Patch(first.revision, bodyEdit.revision,
 			Needed.present(bodyEdit.artifact.hashLink().patchBytes, "patch bytes"),
@@ -97,7 +98,7 @@ class PluginMain {
 		compiler = resumed;
 
 		compiler.update("pragtical/plugins/SearchPlugin.hx",
-			StringTools.replace(patchedSource, "public function find():Int", "public function find():Bool"));
+			patchedSource.replace("public function find():Int", "public function find():Bool"));
 		try {
 			compiler.compile("Main");
 			throw "Invalid plugin edit unexpectedly compiled";
@@ -106,17 +107,15 @@ class PluginMain {
 			throw "Invalid plugin edit replaced the last good generation";
 		compiler.update("pragtical/plugins/SearchPlugin.hx", patchedSource);
 
-		var structuralEditor = StringTools.replace(editorSource, "public var documents:Array<Document>;",
+		var structuralEditor = editorSource.replace("public var documents:Array<Document>;",
 			"public var documents:Array<Document>; public var generation:Int;");
-		structuralEditor = StringTools.replace(structuralEditor,
-			"this.documents = new Array<pragtical.api.Document>(0);",
+		structuralEditor = structuralEditor.replace("this.documents = new Array<pragtical.api.Document>(0);",
 			"this.documents = new Array<pragtical.api.Document>(0); this.generation = 2;");
 		// An added field alone patches into a reserved slot; a new base class changes the layout every subclass field sits at.
-		structuralEditor = StringTools.replace(structuralEditor, "class Editor {",
+		structuralEditor = structuralEditor.replace("class Editor {",
 			"class EditorBase {}\n\nclass Editor extends EditorBase {");
 		compiler.update("pragtical/api/Editor.hx", structuralEditor);
-		var activationFailureSource = StringTools.replace(mainSource, "searchPlugin.activate();",
-			"throw \"activation failed\";");
+		var activationFailureSource = mainSource.replace("searchPlugin.activate();", "throw \"activation failed\";");
 		compiler.update("Main.hx", activationFailureSource);
 		var activationFailure = compiler.compile("Main"),
 			activationCandidate = LoadedModule.load(activationFailure.artifact.hashLink().hashLinkBytes().toBytes(),
@@ -131,8 +130,7 @@ class PluginMain {
 			throw "Plugin activation failure did not recover the previous generation";
 		compiler.rejectPublication(activationFailure.revision);
 
-		var restoreFailureSource = StringTools.replace(mainSource, "searchPlugin.restoreState(value);",
-			"throw \"restore failed\";");
+		var restoreFailureSource = mainSource.replace("searchPlugin.restoreState(value);", "throw \"restore failed\";");
 		compiler.update("Main.hx", restoreFailureSource);
 		var restoreFailure = compiler.compile("Main"),
 			restoreCandidate = LoadedModule.load(restoreFailure.artifact.hashLink().hashLinkBytes().toBytes(),
@@ -163,7 +161,7 @@ class PluginMain {
 			throw "Structural reload did not restore observable editor/plugin state";
 
 		compiler.update("pragtical/plugins/SearchPlugin.hx",
-			StringTools.replace(patchedSource, "state.cursor + 2", "state.cursor + 3"));
+			patchedSource.replace("state.cursor + 2", "state.cursor + 3"));
 		var afterReloadPatch = compiler.compile("Main");
 		if (afterReloadPatch.requiresReload || afterReloadPatch.artifact.hashLink().patchBytes == null)
 			throw "Post-reload plugin body edit did not produce a patch";
@@ -176,11 +174,11 @@ class PluginMain {
 		domain.deactivate();
 		if (domain.active || disposedModules != 4)
 			throw "Plugin domain remained active after callback unregistration and shutdown";
-		Sys.println("PASS: stateful Pragtical facade patched, reloaded, restored, and retired callbacks");
+		println("PASS: stateful Pragtical facade patched, reloaded, restored, and retired callbacks");
 	}
 
 	static function loadFixture(compiler:Compiler, modulePath:String, ?sourcePath:String):String {
-		var source = File.getContent(fixtureRoot + (sourcePath == null ? modulePath : sourcePath));
+		var source = HostFiles.readText(fixtureRoot + (sourcePath == null ? modulePath : sourcePath));
 		compiler.update(modulePath, source);
 		return source;
 	}

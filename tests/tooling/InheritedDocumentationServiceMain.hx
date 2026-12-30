@@ -19,13 +19,13 @@ class InheritedDocumentationServiceMain {
 			"an override of an implementation shows the comment from further up");
 		expect(markdown(service, main, "special.sides") == "Its own count.",
 			"a comment of the member's own comes first");
-		Sys.println("PASS: inherited documentation in the language service");
+		println("PASS: inherited documentation in the language service");
 	}
 
 	static function markdown(service:LanguageService, source:String, call:String):String {
 		var documentation = service.hoverDocumentation("Main.hx",
 			source.utf8Bytes().indexOf(call) + call.utf8Bytes().indexOf(".") + 2);
-		return documentation == null ? "(none)" : StringTools.trim(documentation.markdown);
+		return documentation == null ? "(none)" : documentation.markdown.trim();
 	}
 
 	static function expect(condition:Bool, message:String):Void {

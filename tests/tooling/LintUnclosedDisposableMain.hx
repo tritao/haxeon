@@ -1,12 +1,13 @@
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import haxe.io.Path;
 import lint.LintCommand;
 import lint.TypedLint;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
 
 /**
  * `haxeon lint --only unclosed-disposable` flags local variables initialized from freshly constructed or call-returned
@@ -15,7 +16,10 @@ import sys.io.File;
  */
 class LintUnclosedDisposableMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-unclosed-disposable-" + Std.random(0x7fffffff)]);
+		var base = Paths.join([
+			HostFiles.absolutePath("out"),
+			"lint-unclosed-disposable-" + SystemRandom.next(0x7fffffff)
+		]);
 		write(base, "app/haxeon.toml",
 			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
 		write(base, "app/src/app/Main.hx", [
@@ -125,7 +129,7 @@ class LintUnclosedDisposableMain {
 			'}',
 			''
 		].join("\n"));
-		var mainPath = Path.join([base, "app/src/app/Main.hx"]);
+		var mainPath = Paths.join([base, "app/src/app/Main.hx"]);
 
 		var report = TypedLint.find("unclosed-disposable", [mainPath], "/");
 		if (report.failed)
@@ -141,7 +145,7 @@ class LintUnclosedDisposableMain {
 		for (i in 0...expected.length) {
 			var line = report.lines[i];
 			var prefix = '$mainPath:${expected[i].line}: local "${expected[i].name}" of Disposable type ';
-			if (!StringTools.startsWith(line, prefix))
+			if (!line.startsWith(prefix))
 				throw 'Finding $i expected prefix "$prefix", got "$line"';
 		}
 
@@ -189,21 +193,21 @@ class LintUnclosedDisposableMain {
 			'}',
 			''
 		].join("\n"));
-		var cleanReport = TypedLint.find("unclosed-disposable", [Path.join([base, "clean/src/clean/Main.hx"])], "/");
+		var cleanReport = TypedLint.find("unclosed-disposable", [Paths.join([base, "clean/src/clean/Main.hx"])], "/");
 		if (cleanReport.failed || cleanReport.lines.length != 0)
 			throw 'Expected clean file to pass, got failed=${cleanReport.failed}:\n${cleanReport.lines.join("\n")}';
 
 		checkBorrowed(base);
 
 		removeTree(base);
-		Sys.println("PASS: haxeon lint --only unclosed-disposable flags leaked Disposables with zero false positives");
+		println("PASS: haxeon lint --only unclosed-disposable flags leaked Disposables with zero false positives");
 	}
 
 	/** `@:borrowed` declarations, downcasts and fields handed on; each line of `leaks` that ends in `// leak: NAME` is reported. */
 	static function checkBorrowed(base:String):Void {
 		write(base, "borrowed/haxeon.toml",
 			'version = 1\nentry = "borrowed.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "borrowed"\n');
-		var path = Path.join([base, "borrowed/src/borrowed/Main.hx"]);
+		var path = Paths.join([base, "borrowed/src/borrowed/Main.hx"]);
 		var source = [
 			'package borrowed;',
 			'',
@@ -440,26 +444,26 @@ class LintUnclosedDisposableMain {
 		try
 			action()
 		catch (error:Dynamic)
-			message = Std.string(error);
+			message = ValueText.of(error);
 		if (message == null || !message.contains(fragment))
 			throw 'Expected an error mentioning "$fragment", got ${message == null ? "none" : message}';
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

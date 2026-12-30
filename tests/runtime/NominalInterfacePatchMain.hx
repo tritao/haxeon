@@ -2,6 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import std.code.LoadedModule;
 import std.code.Patch;
+import std.memory.Collector;
 
 class NominalInterfacePatchMain {
 	static function configuredCompiler():Compiler {
@@ -69,7 +70,7 @@ class NominalInterfacePatchMain {
 		var fresh = freshCompiler.compile("Main"),
 			reloaded = LoadedModule.load(fresh.artifact.hashLink().hashLinkBytes().toBytes(),
 				fresh.artifact.hashLink().runtimeIdentity).unwrap();
-		hl.Gc.major();
+		Collector.collectFully();
 		LoadedModule.retryRetirements();
 		var result = reloaded.callIntObject(reloaded.requireFunctionId("Main.probe"), retained);
 		if (result != 42) throw "Old object lost conformance after reload: " + result;
@@ -88,11 +89,11 @@ class NominalInterfacePatchMain {
 		reloaded.dispose();
 		replacement.dispose();
 		for (_ in 0...3) {
-			hl.Gc.major();
+			Collector.collectFully();
 			LoadedModule.retryRetirements();
 		}
 		if (LoadedModule.retryRetirements() != 0)
 			throw "Interface identity retained a retired module: " + LoadedModule.describeBlockedRetirements();
-		Sys.println("PASS: interface identity survives patches, appended implementations and reloads");
+		println("PASS: interface identity survives patches, appended implementations and reloads");
 	}
 }

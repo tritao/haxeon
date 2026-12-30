@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.LoadedModule;
 
 /**
@@ -69,10 +70,10 @@ class EnumAbstractDeclaredTypeMain {
 		try {
 			compiler.compile("Main");
 		} catch (error:Dynamic) {
-			rejected = Std.string(error).contains('Unknown variable "Shared"');
+			rejected = ValueText.of(error).contains('Unknown variable "Shared"');
 		}
 		if (!rejected)
 			throw "An Int-typed position cannot choose between two enum abstracts that declare the value";
-		Sys.println("PASS: a declared enum abstract type decides which abstract a bare value name belongs to");
+		println("PASS: a declared enum abstract type decides which abstract a bare value name belongs to");
 	}
 }

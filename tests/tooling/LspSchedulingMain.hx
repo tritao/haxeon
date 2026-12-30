@@ -6,34 +6,36 @@ import LspTestClient.request;
 import LspTestSupport.utf16Length;
 import LspTestSupport.utf16OfLast;
 import compiler.core.CancellationToken;
+import compiler.core.DynamicJson;
 import compiler.service.LanguageService;
 import compiler.service.LanguageService.CompletionItem;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
-import haxe.Json;
+import std.thread.Semaphore;
+import std.time.Clock;
 
 class BlockingLanguageService extends LanguageService {
-	public final entered = new sys.thread.Lock();
-	public final resume = new sys.thread.Lock();
+	public final entered = new Semaphore();
+	public final resume = new Semaphore();
 
 	public override function complete(path:String, position:Int, ?token:CancellationToken):Array<CompletionItem> {
 		entered.release();
-		resume.wait();
+		resume.acquire();
 		return super.complete(path, position, token);
 	}
 
 	public override function completeResult(path:String, position:Int, ?token:CancellationToken,
 			allowPartialWorkspaceIndex:Bool = false):compiler.service.LanguageService.CompletionResult {
 		entered.release();
-		resume.wait();
+		resume.acquire();
 		return super.completeResult(path, position, token, allowPartialWorkspaceIndex);
 	}
 }
 
 class CancellableBlockingDiagnosticLanguageService extends LanguageService {
-	public final entered = new sys.thread.Lock();
-	public final cancellationObserved = new sys.thread.Lock();
-	public final blockedAnalysisFinished = new sys.thread.Lock();
+	public final entered = new Semaphore();
+	public final cancellationObserved = new Semaphore();
+	public final blockedAnalysisFinished = new Semaphore();
 	public var block = false;
 	public var cancelled = false;
 
@@ -43,7 +45,7 @@ class CancellableBlockingDiagnosticLanguageService extends LanguageService {
 		if (blocked) {
 			entered.release();
 			while (block && (token == null || !token.cancelled))
-				Sys.sleep(0.001);
+				Clock.sleep(0.001);
 			block = false;
 			if (token != null && token.cancelled) {
 				cancelled = true;
@@ -76,13 +78,13 @@ class LspSchedulingMain {
 		var blockingService = new BlockingLanguageService("stdlib"),
 			blockingProtocol = LspProtocol.over(blockingService),
 			cancelledResponse:Null<String> = null,
-			cancelledDone = new sys.thread.Lock(),
-			navigationDone = new sys.thread.Lock(),
-			coloringDone = new sys.thread.Lock(),
+			cancelledDone = new Semaphore(),
+			navigationDone = new Semaphore(),
+			coloringDone = new Semaphore(),
 			priorityOrder:Array<Int> = [],
 			navigationTiming:Dynamic = null;
 		var dispatcher = new LspDispatcher(blockingProtocol, response -> {
-			var parsed:Dynamic = Json.parse(response);
+			var parsed:Dynamic = DynamicJson.parse(response);
 			if (parsed.id == 881 || parsed.id == 882)
 				priorityOrder.push(parsed.id);
 			if (parsed.id == 881)
@@ -96,7 +98,7 @@ class LspSchedulingMain {
 				cancelledDone.release();
 			}
 		}, 4);
-		dispatch(dispatcher, Json.stringify({
+		dispatch(dispatcher, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -108,20 +110,20 @@ class LspSchedulingMain {
 				}
 			}
 		}));
-		dispatch(dispatcher, Json.stringify({
+		dispatch(dispatcher, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 88,
 			method: "textDocument/completion",
 			params: {textDocument: {uri: uri}, position: {line: 0, character: utf16Length(source)}}
 		}));
 		expectSignal(blockingService.entered, "the blocked completion to start");
-		dispatch(dispatcher, Json.stringify({
+		dispatch(dispatcher, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 881,
 			method: "textDocument/semanticTokens/full",
 			params: {textDocument: {uri: uri}}
 		}));
-		dispatch(dispatcher, Json.stringify({
+		dispatch(dispatcher, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 882,
 			method: "textDocument/definition",
@@ -133,7 +135,7 @@ class LspSchedulingMain {
 		dispatch(dispatcher, '{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":88}}');
 		blockingService.resume.release();
 		expectSignal(cancelledDone, "the cancelled completion's response");
-		if (!navigationDone.wait(10) || !coloringDone.wait(10))
+		if (!navigationDone.tryAcquire(10) || !coloringDone.tryAcquire(10))
 			throw "navigation/color priority test timed out";
 		finish(dispatcher);
 		if (priorityOrder.length != 2
@@ -142,20 +144,20 @@ class LspSchedulingMain {
 			|| navigationTiming.analysisMs < 0
 			|| navigationTiming.executionMs < navigationTiming.analysisMs)
 			throw "navigation did not outrank coloring or report valid queue/analysis timing";
-		if (Json.parse(Needed.present(cancelledResponse, "cancelledResponse")).error.code != -32800)
+		if (DynamicJson.parse(Needed.present(cancelledResponse, "cancelledResponse")).error.code != -32800)
 			throw "LSP did not cancel an active completion request";
 		var foregroundService = new LanguageService("stdlib", null, true),
 			foregroundProtocol = LspProtocol.over(foregroundService),
 			foregroundResponse:Null<String> = null,
-			foregroundDone = new sys.thread.Lock(),
+			foregroundDone = new Semaphore(),
 			foregroundDispatcher = new LspDispatcher(foregroundProtocol, response -> {
-				var parsed:Dynamic = Json.parse(response);
+				var parsed:Dynamic = DynamicJson.parse(response);
 				if (parsed.id == 89) {
 					foregroundResponse = response;
 					foregroundDone.release();
 				}
 			}, 4, 5000);
-		dispatch(foregroundDispatcher, Json.stringify({
+		dispatch(foregroundDispatcher, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -167,7 +169,7 @@ class LspSchedulingMain {
 				}
 			}
 		}));
-		dispatch(foregroundDispatcher, Json.stringify({
+		dispatch(foregroundDispatcher, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 89,
 			method: "textDocument/completion",
@@ -175,7 +177,7 @@ class LspSchedulingMain {
 		}));
 		expectSignal(foregroundDone, "the first-open completion");
 		finish(foregroundDispatcher);
-		var foregroundCompletion:Dynamic = Json.parse(Needed.present(foregroundResponse, "foregroundResponse")),
+		var foregroundCompletion:Dynamic = DynamicJson.parse(Needed.present(foregroundResponse, "foregroundResponse")),
 			foregroundHasMain = false;
 		for (item in cast(foregroundCompletion.result.items, Array<Dynamic>))
 			if (item.label == "main")
@@ -185,11 +187,11 @@ class LspSchedulingMain {
 		var interruptedService = new CancellableBlockingDiagnosticLanguageService("stdlib"),
 			interruptedProtocol = LspProtocol.over(interruptedService),
 			interruptedCompletion:Dynamic = null,
-			resumedDiagnostics = new sys.thread.Lock(),
-			interruptedDone = new sys.thread.Lock();
+			resumedDiagnostics = new Semaphore(),
+			interruptedDone = new Semaphore();
 		interruptedService.block = true;
 		var interruptedDispatcher = new LspDispatcher(interruptedProtocol, response -> {
-			var parsed:Dynamic = Json.parse(response);
+			var parsed:Dynamic = DynamicJson.parse(response);
 			if (parsed.id == 883) {
 				interruptedCompletion = parsed;
 				interruptedDone.release();
@@ -198,7 +200,7 @@ class LspSchedulingMain {
 				resumedDiagnostics.release();
 		}, 4, 20);
 		function edit(version:Int, method:String):Void
-			dispatch(interruptedDispatcher, Json.stringify({
+			dispatch(interruptedDispatcher, DynamicJson.stringify({
 				jsonrpc: "2.0",
 				method: method,
 				params: method == "textDocument/didOpen" ? {
@@ -215,21 +217,21 @@ class LspSchedulingMain {
 				}
 			}));
 		edit(1, "textDocument/didOpen");
-		if (!interruptedService.entered.wait(10))
+		if (!interruptedService.entered.tryAcquire(10))
 			throw "background analysis did not start";
 		// An edit cancels the background pass: its sources are stale.
 		edit(2, "textDocument/didChange");
-		if (!interruptedService.cancellationObserved.wait(10))
+		if (!interruptedService.cancellationObserved.tryAcquire(10))
 			throw "an edit did not cancel background diagnostics";
-		if (!resumedDiagnostics.wait(10))
+		if (!resumedDiagnostics.tryAcquire(10))
 			throw "diagnostics did not resume after an edit cancelled them";
 		// A request on a document the pass still has to analyse waits for the pass instead of cancelling it.
 		interruptedService.cancelled = false;
 		interruptedService.block = true;
 		edit(3, "textDocument/didChange");
-		if (!interruptedService.entered.wait(10))
+		if (!interruptedService.entered.tryAcquire(10))
 			throw "background analysis did not start after the edit";
-		dispatch(interruptedDispatcher, Json.stringify({
+		dispatch(interruptedDispatcher, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 883,
 			method: "textDocument/completion",
@@ -239,9 +241,9 @@ class LspSchedulingMain {
 			}
 		}));
 		interruptedService.block = false;
-		if (!interruptedDone.wait(10))
+		if (!interruptedDone.tryAcquire(10))
 			throw "completion did not finish after joining background diagnostics";
-		if (!interruptedService.blockedAnalysisFinished.wait(10))
+		if (!interruptedService.blockedAnalysisFinished.tryAcquire(10))
 			throw "the joined background pass did not finish";
 		if (interruptedService.cancelled)
 			throw "completion on a document the background pass analyses cancelled the pass";
@@ -256,15 +258,15 @@ class LspSchedulingMain {
 			|| interruptedCompletion.error != null
 			|| !interruptedCompletionHasAnswer)
 			throw "completion did not return locals after joining background diagnostics";
-		Sys.println("PASS: an edit cancels background diagnostics, a completion on the analysed document joins them");
+		println("PASS: an edit cancels background diagnostics, a completion on the analysed document joins them");
 		var otherInterruptedService = new CancellableBlockingDiagnosticLanguageService("stdlib"),
 			otherInterruptedProtocol = LspProtocol.over(otherInterruptedService),
 			otherInterruptedCompletion:Dynamic = null,
-			otherResumedDiagnostics = new sys.thread.Lock(),
-			otherInterruptedDone = new sys.thread.Lock(),
+			otherResumedDiagnostics = new Semaphore(),
+			otherInterruptedDone = new Semaphore(),
 			otherUri = "file:///workspace/Other.hx",
 			otherSource = "function other():Int return 1;";
-		handle(otherInterruptedProtocol, Json.stringify({
+		handle(otherInterruptedProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -278,7 +280,7 @@ class LspSchedulingMain {
 		}));
 		otherInterruptedService.block = true;
 		var otherInterruptedDispatcher = new LspDispatcher(otherInterruptedProtocol, response -> {
-			var parsed:Dynamic = Json.parse(response);
+			var parsed:Dynamic = DynamicJson.parse(response);
 			if (parsed.id == 8831) {
 				otherInterruptedCompletion = parsed;
 				otherInterruptedDone.release();
@@ -286,7 +288,7 @@ class LspSchedulingMain {
 			if (parsed.method == "textDocument/publishDiagnostics" && parsed.params.uri == otherUri)
 				otherResumedDiagnostics.release();
 		}, 4, 20);
-		dispatch(otherInterruptedDispatcher, Json.stringify({
+		dispatch(otherInterruptedDispatcher, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -298,9 +300,9 @@ class LspSchedulingMain {
 				}
 			}
 		}));
-		if (!otherInterruptedService.entered.wait(10))
+		if (!otherInterruptedService.entered.tryAcquire(10))
 			throw "background analysis on another file did not start";
-		dispatch(otherInterruptedDispatcher, Json.stringify({
+		dispatch(otherInterruptedDispatcher, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 8831,
 			method: "textDocument/completion",
@@ -309,11 +311,11 @@ class LspSchedulingMain {
 				position: {line: 0, character: utf16OfLast(source, "answer") + 3}
 			}
 		}));
-		if (!otherInterruptedService.cancellationObserved.wait(10))
+		if (!otherInterruptedService.cancellationObserved.tryAcquire(10))
 			throw "completion did not cancel background diagnostics on another file";
-		if (!otherInterruptedDone.wait(10))
+		if (!otherInterruptedDone.tryAcquire(10))
 			throw "completion did not finish after interrupting background diagnostics on another file";
-		if (!otherResumedDiagnostics.wait(10))
+		if (!otherResumedDiagnostics.tryAcquire(10))
 			throw "completion interruption did not resume diagnostics on another file";
 		finish(otherInterruptedDispatcher);
 		var otherInterruptedCompletionHasAnswer = false;
@@ -326,20 +328,20 @@ class LspSchedulingMain {
 			|| otherInterruptedCompletion.error != null
 			|| !otherInterruptedCompletionHasAnswer)
 			throw "completion did not return locals after interrupting background diagnostics";
-		Sys.println("PASS: foreground completion interrupts background diagnostics on another file and they resume afterward");
+		println("PASS: foreground completion interrupts background diagnostics on another file and they resume afterward");
 		var syntaxTokenService = new CountingDiagnosticLanguageService("stdlib"),
 			syntaxTokenProtocol = LspProtocol.over(syntaxTokenService),
 			syntaxTokenUri = "file:///workspace/SyntaxTokens.hx",
 			syntaxTokenSource =
 				'class SyntaxTokens { static function value():Int { var answer = 42; var wrong:String = "bad"; return answer; } }';
 		syntaxTokenProtocol.enableDeferredDiagnostics();
-		request(syntaxTokenProtocol, Json.stringify({
+		request(syntaxTokenProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 884,
 			method: "initialize",
 			params: {}
 		}));
-		handle(syntaxTokenProtocol, Json.stringify({
+		handle(syntaxTokenProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -351,7 +353,7 @@ class LspSchedulingMain {
 				}
 			}
 		}));
-		var syntaxTokens = request(syntaxTokenProtocol, Json.stringify({
+		var syntaxTokens = request(syntaxTokenProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 885,
 			method: "textDocument/semanticTokens/full",
@@ -361,7 +363,7 @@ class LspSchedulingMain {
 		}));
 		if (syntaxTokens.result.data.length == 0 || syntaxTokenService.analyzeCalls != 1)
 			throw "semantic tokens did not use the recovered current syntax snapshot";
-		request(syntaxTokenProtocol, Json.stringify({
+		request(syntaxTokenProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 886,
 			method: "textDocument/semanticTokens/full",
@@ -371,7 +373,7 @@ class LspSchedulingMain {
 		}));
 		if (syntaxTokenService.analyzeCalls != 1)
 			throw "repeated semantic tokens reanalyzed an unchanged broken document";
-		Sys.println("PASS: semantic tokens reuse recovered syntax while diagnostics are deferred");
-		Sys.println("PASS: LSP requests are prioritized over and cancel background work");
+		println("PASS: semantic tokens reuse recovered syntax while diagnostics are deferred");
+		println("PASS: LSP requests are prioritized over and cancel background work");
 	}
 }

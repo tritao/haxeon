@@ -1,11 +1,12 @@
-import haxe.Exception;
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
+import platform.HostFiles;
 import project.PackageManifest.LintManifest;
+import runtime.SystemRandom;
+import runtime.ValueText;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.regex.Regex;
 
 /**
  * `haxeon lint --only undisposed-field` names the stored fields of a `std.Disposable` class that hold a `Disposable` (or a
@@ -17,7 +18,8 @@ class LintUndisposedFieldMain {
 	static inline final MARK = "// undisposed";
 
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-undisposed-field-" + Std.random(0x7fffffff)]);
+		var base = Paths.join([HostFiles.absolutePath("out"),
+			"lint-undisposed-field-" + SystemRandom.next(0x7fffffff)]);
 		try {
 			testDisposed(base);
 			testForgotten(base);
@@ -30,7 +32,7 @@ class LintUndisposedFieldMain {
 			throw error;
 		}
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: haxeon lint --only undisposed-field names the Disposable fields dispose() forgets, and no others");
+		println("PASS: haxeon lint --only undisposed-field names the Disposable fields dispose() forgets, and no others");
 	}
 
 	/** Every way a `dispose()` mentions its fields. */
@@ -237,12 +239,12 @@ class LintUndisposedFieldMain {
 
 	/** The rule over a workspace's projects finds what it finds in the file. */
 	static function testWorkspace(base:String):Void {
-		var path = project(base, "forgotten"), root = Path.join([base, "forgotten"]);
+		var path = project(base, "forgotten"), root = Paths.join([base, "forgotten"]);
 		write(root, "demo.workspace.toml", 'version = 1\n\n[[projects]]\nname = "forgotten"\npath = "haxeon.toml"\n');
 		var alone = TypedLint.find("undisposed-field", [path], "/"),
-			whole = TypedLint.findWorkspace("undisposed-field", Path.join([root, "demo.workspace.toml"]), [], root,
+			whole = TypedLint.findWorkspace("undisposed-field", Paths.join([root, "demo.workspace.toml"]), [], root,
 				"stdlib");
-		expectEqual("the workspace's findings", [Std.string(whole.failed)].concat(whole.lines).join("\n"),
+		expectEqual("the workspace's findings", [ValueText.of(whole.failed)].concat(whole.lines).join("\n"),
 			["false"].concat(alone.lines).join("\n"));
 	}
 
@@ -260,22 +262,22 @@ class LintUndisposedFieldMain {
 		expectEqual("the rules run by default", run([]), "");
 		for (group in LintManifest.PRESETS)
 			expectEqual('whether "$group" holds the rule',
-				Std.string((LintManifest.expandRuleOrGroup(group) ?? []).indexOf("undisposed-field") >= 0), "false");
+				ValueText.of((LintManifest.expandRuleOrGroup(group) ?? []).indexOf("undisposed-field") >= 0), "false");
 		expectEqual("the rule named", run(["--only", "undisposed-field"]), "undisposed-field");
 		var message = "";
 		try
 			run(["--fix", "--only", "undisposed-field"])
 		catch (error:Exception)
 			message = error.message;
-		expectEqual("whether --fix is refused", Std.string(message.contains("has no fix")), "true");
-		var manifest = Path.join([base, "forgotten/haxeon.toml"]), text = File.getContent(manifest);
-		File.saveContent(manifest, text + '\n[lint]\nenable = ["undisposed-field"]\n');
+		expectEqual("whether --fix is refused", ValueText.of(message.contains("has no fix")), "true");
+		var manifest = Paths.join([base, "forgotten/haxeon.toml"]), text = HostFiles.readText(manifest);
+		HostFiles.writeText(manifest, text + '\n[lint]\nenable = ["undisposed-field"]\n');
 		expectEqual("the rule enabled in a manifest", run([]), "undisposed-field");
-		File.saveContent(manifest, text);
+		HostFiles.writeText(manifest, text);
 	}
 
 	static function project(base:String, name:String):String
-		return Path.join([base, name, "src", name, "Main.hx"]);
+		return Paths.join([base, name, "src", name, "Main.hx"]);
 
 	/** Lints `source`, after a `Handle` to hold, and expects a finding on each line that ends in `MARK` and on no other. */
 	static function expectMarked(base:String, name:String, source:Array<String>):Void {
@@ -299,16 +301,17 @@ class LintUndisposedFieldMain {
 			''
 		]);
 		write(base, '$name/src/$name/Main.hx', lines.join("\n"));
-		var declared = ~/(?:var|final) (\w+)/, expected:Array<String> = [];
+		var declared = Regex.compile("(?:var|final) (\\w+)").unwrap(), expected:Array<String> = [];
 		for (index => line in lines)
-			if (StringTools.endsWith(line, MARK)) {
-				if (!declared.match(line))
+			if (line.endsWith(MARK)) {
+				var field = declared.find(line);
+				if (field == null)
 					throw new Exception('No field on the marked line "$line"');
-				expected.push('$path:${index + 1}: field "${declared.matched(1)}" implements Disposable but is not disposed in '
+				expected.push('$path:${index + 1}: field "${field.group(1) ?? ""}" implements Disposable but is not disposed in '
 					+ 'dispose(); dispose it or mark it @:borrowed if not owned');
 			}
 		var report = TypedLint.find("undisposed-field", [path], "/");
-		expectEqual('$name does not type', Std.string(report.failed), "false");
+		expectEqual('$name does not type', ValueText.of(report.failed), "false");
 		expectEqual(name, report.lines.join("\n"), expected.join("\n"));
 	}
 
@@ -317,8 +320,8 @@ class LintUndisposedFieldMain {
 			throw new Exception('$what: expected\n$expected\ngot\n$actual');
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 }

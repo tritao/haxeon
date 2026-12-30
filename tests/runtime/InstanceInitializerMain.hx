@@ -22,6 +22,6 @@ class InstanceInitializerMain {
 		var added = compiler.compile("Main");
 		if (!added.regenerated.contains("Box.new"))
 			throw "Adding an instance initializer did not rebuild the constructor that runs it";
-		Sys.println("PASS: instance initializer constructor invalidation");
+		println("PASS: instance initializer constructor invalidation");
 	}
 }

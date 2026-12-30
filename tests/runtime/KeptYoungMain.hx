@@ -16,7 +16,7 @@ private class Node {
  */
 function main():Void {
 	final old = [for (i in 0...4096) new Node(i)];
-	Sys.println(Collector.setPolicy(KeepYoung) ? "young kept" : "young refused");
+	println(Collector.setPolicy(KeepYoung) ? "young kept" : "young refused");
 	for (round in 0...24) {
 		for (node in old)
 			node.next = new Node(node.value + round);
@@ -26,8 +26,8 @@ function main():Void {
 		for (node in old) {
 			final next = node.next;
 			if (next == null || next.value != node.value + round)
-				throw new haxe.Exception('round $round lost a block');
+				throw new Exception('round $round lost a block');
 		}
 	}
-	Sys.println("PASS: kept young collections");
+	println("PASS: kept young collections");
 }

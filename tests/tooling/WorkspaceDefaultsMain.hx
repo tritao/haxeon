@@ -1,9 +1,12 @@
 import build.WorkspaceManifest;
 import compiler.NullSafetyRule.NullSafetyMode;
-import haxe.io.Path;
+import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
 import project.PackageManifest;
-import sys.FileSystem;
-import sys.io.File;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * Verifies workspace `[defaults]` inheritance when loading `haxeon.toml` manifests:
@@ -14,8 +17,8 @@ import sys.io.File;
  */
 class WorkspaceDefaultsMain {
 	static function main():Void {
-		var tmpRoot = Sys.getEnv("TMPDIR") ?? Sys.getEnv("TEMP") ?? "/tmp";
-		var base = Path.join([tmpRoot, "haxeon-workspace-defaults-" + Std.random(0x7fffffff)]);
+		var tmpRoot = Environment.variable("TMPDIR") ?? Environment.variable("TEMP") ?? "/tmp";
+		var base = Paths.join([tmpRoot, "haxeon-workspace-defaults-" + SystemRandom.next(0x7fffffff)]);
 
 		write(base, "ws/test.workspace.toml", [
 			'version = 1',
@@ -32,11 +35,11 @@ class WorkspaceDefaultsMain {
 		].join("\n"));
 
 		// Package omitting fields inherits all workspace defaults.
-		var inheritPath = Path.join([base, "ws/pkg_inherit/haxeon.toml"]);
+		var inheritPath = Paths.join([base, "ws/pkg_inherit/haxeon.toml"]);
 		var inheritContent = 'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "pkg_inherit"\n';
 		write(base, "ws/pkg_inherit/haxeon.toml", inheritContent);
 
-		var ws = WorkspaceManifest.load(Path.join([base, "ws/test.workspace.toml"]));
+		var ws = WorkspaceManifest.load(Paths.join([base, "ws/test.workspace.toml"]));
 		if (ws.defaults == null || ws.defaults.warningsAsErrors != true
 			|| ws.defaults.nullSafety != NullSafetyMode.StrictThreaded || ws.defaults.scopeSourceRoots != false)
 			throw 'Unexpected parsed WorkspaceManifest.defaults: ${ws.defaults}';
@@ -48,7 +51,7 @@ class WorkspaceDefaultsMain {
 				+ '(werr=${inherited.warningsAsErrors}, ns=${inherited.nullSafety}, scope=${inherited.scopeSourceRoots})';
 
 		// Package explicitly overriding fields wins over workspace defaults.
-		var overridePath = Path.join([base, "ws/pkg_override/haxeon.toml"]);
+		var overridePath = Paths.join([base, "ws/pkg_override/haxeon.toml"]);
 		var overrideContent = [
 			'version = 1',
 			'sourceRoots = ["src"]',
@@ -68,25 +71,25 @@ class WorkspaceDefaultsMain {
 				+ '(werr=${overridden.warningsAsErrors}, ns=${overridden.nullSafety}, scope=${overridden.scopeSourceRoots})';
 
 		// A directory anyone may write to (/tmp) is no one's workspace: its files configure no build.
-		if (Sys.systemName() != "Windows") {
+		if (HostSystem.systemName() != "Windows") {
 			write(base, "shared/planted.workspace.toml", 'version = 1\n[defaults]\nwarningsAsErrors = true\n');
 			write(base, "shared/pkg/haxeon.toml", "version = 1\n" + '\n[package]\nname = "pkg"\n');
-			var shared = Path.join([base, "shared"]), sharedPkg = Path.join([shared, "pkg/haxeon.toml"]);
-			if (Sys.command("chmod", ["1777", shared]) != 0)
+			var shared = Paths.join([base, "shared"]), sharedPkg = Paths.join([shared, "pkg/haxeon.toml"]);
+			if (ProcessStatus.run("chmod", ["1777", shared]) != 0)
 				throw "Cannot mark the shared directory fixture";
 			if (PackageManifest.workspaceFileOf(sharedPkg) != null)
 				throw "Expected a workspace file in a shared directory to be ignored";
-			if (Sys.command("chmod", ["755", shared]) != 0 || PackageManifest.workspaceFileOf(sharedPkg) == null)
+			if (ProcessStatus.run("chmod", ["755", shared]) != 0 || PackageManifest.workspaceFileOf(sharedPkg) == null)
 				throw "Expected the workspace file of an ordinary directory to be found";
 		}
 
 		// `target` is inherited, and set by the manifest that names one, `host` too.
 		var targetWs = 'version = 1\n[defaults]\ntarget = "wasm-gc"\n[[projects]]\npath = "pkg/haxeon.toml"\n',
-			targetPath = Path.join([base, "target_ws/pkg/haxeon.toml"]),
+			targetPath = Paths.join([base, "target_ws/pkg/haxeon.toml"]),
 			targetContent = '\n[package]\nname = "pkg"\n';
 		write(base, "target_ws/target.workspace.toml", targetWs);
 		write(base, "target_ws/pkg/haxeon.toml", "version = 1\n" + targetContent);
-		var targetDefaults = WorkspaceManifest.load(Path.join([base, "target_ws/target.workspace.toml"])).defaults;
+		var targetDefaults = WorkspaceManifest.load(Paths.join([base, "target_ws/target.workspace.toml"])).defaults;
 		if (targetDefaults == null || targetDefaults.target != "wasm-gc")
 			throw 'Expected [defaults] target to be parsed, got $targetDefaults';
 		if (PackageManifest.parse(targetPath, "version = 1\n" + targetContent).target != "wasm-gc")
@@ -98,12 +101,12 @@ class WorkspaceDefaultsMain {
 		// A manifest's `version` is its own format's: it may be left out anywhere, and no workspace has to state it.
 		if (PackageManifest.parse(targetPath, targetContent).version != 1)
 			throw "Expected an omitted version to mean version 1";
-		write(base, "bad_target/bad.workspace.toml", StringTools.replace(targetWs, "wasm-gc", "toaster"));
+		write(base, "bad_target/bad.workspace.toml", targetWs.replace("wasm-gc", "toaster"));
 		write(base, "bad_target/pkg/haxeon.toml", targetContent);
 		var targetError = "";
 		try
-			WorkspaceManifest.load(Path.join([base, "bad_target/bad.workspace.toml"]))
-		catch (error:haxe.Exception)
+			WorkspaceManifest.load(Paths.join([base, "bad_target/bad.workspace.toml"]))
+		catch (error:Exception)
 			targetError = error.message;
 		if (!targetError.contains('invalid target "toaster"'))
 			throw 'Expected an invalid [defaults] target to be refused, got "$targetError"';
@@ -117,7 +120,7 @@ class WorkspaceDefaultsMain {
 			'name = "pkg"',
 			''
 		].join("\n"));
-		var nestedPath = Path.join([base, "ws/nested/pkg/haxeon.toml"]);
+		var nestedPath = Paths.join([base, "ws/nested/pkg/haxeon.toml"]);
 		var nestedContent = 'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "pkg"\n';
 		write(base, "ws/nested/pkg/haxeon.toml", nestedContent);
 		var nested = PackageManifest.parse(nestedPath, nestedContent);
@@ -126,7 +129,7 @@ class WorkspaceDefaultsMain {
 				+ '(werr=${nested.warningsAsErrors}, ns=${nested.nullSafety}, scope=${nested.scopeSourceRoots})';
 
 		// Manifest outside any workspace uses standard defaults.
-		var outsidePath = Path.join([base, "outside/haxeon.toml"]);
+		var outsidePath = Paths.join([base, "outside/haxeon.toml"]);
 		var outsideContent = 'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "outside"\n';
 		write(base, "outside/haxeon.toml", outsideContent);
 		var outside = PackageManifest.parse(outsidePath, outsideContent);
@@ -136,7 +139,7 @@ class WorkspaceDefaultsMain {
 
 		// A directory's TOML workspace file wins over its JSON ones, however many, and two TOML files name no workspace.
 		var werr = 'version = 1\n\n[defaults]\nwarningsAsErrors = true\n',
-			choicePath = Path.join([base, "choice/pkg/haxeon.toml"]);
+			choicePath = Paths.join([base, "choice/pkg/haxeon.toml"]);
 		write(base, "choice/a.workspace.json", '{"version": 1}');
 		write(base, "choice/z.workspace.json", '{"version": 1}');
 		write(base, "choice/m.workspace.toml", werr);
@@ -157,31 +160,31 @@ class WorkspaceDefaultsMain {
 				''
 			].join("\n"));
 			var threw = false;
-			try WorkspaceManifest.load(Path.join([base, 'bad_ws_$bad/bad.workspace.toml'])) catch (_:haxe.Exception)
+			try WorkspaceManifest.load(Paths.join([base, 'bad_ws_$bad/bad.workspace.toml'])) catch (_:Exception)
 				threw = true;
 			if (!threw)
 				throw 'Expected invalid [defaults].nullSafety = "$bad" to throw';
 		}
 
 		removeTree(base);
-		Sys.println("PASS: workspace [defaults] inheritance works cleanly");
+		println("PASS: workspace [defaults] inheritance works cleanly");
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

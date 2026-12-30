@@ -1,8 +1,8 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * `haxeon lint` resolves each file's imports against its own project, so a file gets the same answer alone or listed after files
@@ -11,9 +11,9 @@ import sys.io.File;
  */
 class LintProjectRootsMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-project-roots-" + Std.random(0x7fffffff)]);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-project-roots-" + SystemRandom.next(0x7fffffff)]);
 		for (directory in ["dep/src/kit", "app/src/app", "app/src/other"])
-			FileSystem.createDirectory(Path.join([base, directory]));
+			HostFiles.createDirectory(Paths.join([base, directory]));
 		write(base, "dep/haxeon.toml", 'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "kit"\n');
 		write(base, "dep/src/kit/Shapes.hx",
 			"package kit; class Circle { public function new() {} } class Square { public function new() {} }");
@@ -22,21 +22,21 @@ class LintProjectRootsMain {
 		write(base, "app/src/other/Circle.hx", "package other; class Circle { public function new() {} }");
 		var main = "package app;\n\nimport other.Circle;\nimport kit.Shapes;\n\nfunction main() {}\n";
 		write(base, "app/src/app/Main.hx", main);
-		var mainPath = Path.join([base, "app/src/app/Main.hx"]),
-			dependencyFile = Path.join([
+		var mainPath = Paths.join([base, "app/src/app/Main.hx"]),
+			dependencyFile = Paths.join([
 				base,
 				"dep/src/kit/Shapes.hx"
 			]);
 		for (arguments in [[mainPath], [dependencyFile, mainPath], [mainPath, dependencyFile]]) {
 			var status = LintCommand.run(["--fix", "--only", "import-order"].concat(arguments));
-			if (status != 0 || File.getContent(mainPath) != main)
+			if (status != 0 || HostFiles.readText(mainPath) != main)
 				throw 'lint sorted a run whose order decides what Circle means (files: ${arguments.length})';
 		}
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: lint resolves each file against its own project, whatever else is listed");
+		println("PASS: lint resolves each file against its own project, whatever else is listed");
 	}
 
 	static function write(base:String, relative:String, text:String):Void
-		File.saveContent(Path.join([base, relative]), text);
+		HostFiles.writeText(Paths.join([base, relative]), text);
 
 }

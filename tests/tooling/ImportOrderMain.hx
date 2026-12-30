@@ -37,7 +37,7 @@ class ImportOrderMain {
 	static function expect(actual:String, wanted:String, label:String):Void {
 		if (actual != wanted)
 			throw '$label: expected\n$wanted\nfound\n$actual';
-		Sys.println('PASS: $label');
+		println('PASS: $label');
 	}
 
 	static function main():Void {
@@ -77,6 +77,6 @@ class ImportOrderMain {
 			"a package wildcard is never sorted");
 		expect(sorted("import kit.Shapes.*;\nimport a.A;" + tail), "import a.A;\nimport kit.Shapes.*;" + tail,
 			"a module wildcard binds the module's names and can be sorted");
-		Sys.println("PASS: import order");
+		println("PASS: import order");
 	}
 }

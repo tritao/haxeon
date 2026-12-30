@@ -5,19 +5,23 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import driver.NamedMains;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
+import std.time.Clock;
 
 class CompilerSessionMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/compiler-session-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/compiler-session-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var main = root + "/Main.hx",
 			value = root + "/Value.hx",
 			output = root + "/main.hl",
 			fresh = root + "/fresh.hl";
-		File.saveContent(main, "class Main { public static function main():Int { return Value.get(); } }");
-		File.saveContent(value, "class Value { public static function get():Int { return 7; } }");
+		HostFiles.writeText(main, "class Main { public static function main():Int { return Value.get(); } }");
+		HostFiles.writeText(value, "class Value { public static function get():Int { return 7; } }");
 		var modeSession = new CompilerSession(),
 			modeArgs = [
 				"--target=hl",
@@ -62,19 +66,19 @@ class CompilerSessionMain {
 		expect(reused.artifact.hashLink().hashLinkBytes().toBytes()
 			.compare(freshStart.artifact.hashLink().hashLinkBytes().toBytes()) == 0,
 			"a fresh session builds the same module");
-		if (Sys.systemName() != "Windows") {
+		if (HostSystem.systemName() != "Windows") {
 			// Settle a regular file, then replace it with a link to a different file of the same size.
 			function buildValue():CompileResult
 				return CompilerDriver.compile(CompilerArguments.parse(sessionArgs), _ -> {}, modeSession);
 			buildValue();
 			expect(buildValue().unchanged, "the source version must be reusable before replacement");
-			var original = File.getContent(value), target = root + "/replacement.txt";
-			File.saveContent(target, StringTools.replace(original, "return 7;", "return 8;"));
-			FileSystem.deleteFile(value);
-			expect(Sys.command("ln", ["-s", target, value]) == 0, "could not link the replacement source");
+			var original = HostFiles.readText(value), target = root + "/replacement.txt";
+			HostFiles.writeText(target, original.replace("return 7;", "return 8;"));
+			HostFiles.deleteFile(value);
+			expect(ProcessStatus.run("ln", ["-s", target, value]) == 0, "could not link the replacement source");
 			expect(!buildValue().unchanged, "a link replacing a settled source must be followed");
-			FileSystem.deleteFile(value);
-			File.saveContent(value, original);
+			HostFiles.deleteFile(value);
+			HostFiles.writeText(value, original);
 			expect(!buildValue().unchanged, "restoring a regular source must discard the link's text");
 		}
 		var rejectedMode = false;
@@ -91,54 +95,55 @@ class CompilerSessionMain {
 				session);
 		function compareFresh(expected:Int):Void {
 			CompilerDriver.compile(CompilerArguments.parse(args.concat(["--output=" + fresh])), _ -> {});
-			var variable = Sys.systemName() == "Windows" ? "PATH" : Sys.systemName() == "Mac"
+			var variable = HostSystem.systemName() == "Windows" ? "PATH" : HostSystem.systemName() == "Mac"
 				? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
-				separator = Sys.systemName() == "Windows" ? ";" : ":",
-				previousPath = Sys.getEnv(variable),
+				separator = HostSystem.systemName() == "Windows" ? ";" : ":",
+				previousPath = Environment.variable(variable),
 				restorePath = NamedMains.keeping([variable]),
-				runtime = FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin/hl"
-					+ (Sys.systemName() == "Windows" ? ".exe" : ""));
-			Sys.putEnv(variable,
-				FileSystem.fullPath("out")
+				runtime = HostFiles.fullPath(Environment.variable("HAXEON_SDK") + "/bin/hl"
+					+ (HostSystem.systemName() == "Windows" ? ".exe" : ""));
+			Environment.setVariable(variable,
+				HostFiles.fullPath("out")
 				+ separator
-				+ FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin")
+				+ HostFiles.fullPath(Environment.variable("HAXEON_SDK") + "/bin")
 				+ (previousPath == null ? "" : separator + previousPath));
-			expect(Sys.command(runtime, [output]) == expected, "incremental bytecode must execute the edited program");
-			expect(Sys.command(runtime, [fresh]) == expected, "fresh bytecode must execute the same program");
+			expect(ProcessStatus.run(runtime, [output]) == expected,
+				"incremental bytecode must execute the edited program");
+			expect(ProcessStatus.run(runtime, [fresh]) == expected, "fresh bytecode must execute the same program");
 			restorePath();
-			expect(Sys.getEnv(variable) == previousPath, "runtime library path must be restored exactly");
-			expect(File.getContent(output + ".functions").contains("\tMain.main\n"),
+			expect(Environment.variable(variable) == previousPath, "runtime library path must be restored exactly");
+			expect(HostFiles.readText(output + ".functions").contains("\tMain.main\n"),
 				"incremental bytecode must publish its stable function map");
-			expect(File.getContent(fresh + ".functions").contains("\tMain.main\n"),
+			expect(HostFiles.readText(fresh + ".functions").contains("\tMain.main\n"),
 				"fresh bytecode must publish its function map");
 		}
 		var initial = compile();
-		var initialManifest = File.getContent(output + ".live.json"),
-			initialStamp = File.getContent(output + ".live.stamp");
+		var initialManifest = HostFiles.readText(output + ".live.json"),
+			initialStamp = HostFiles.readText(output + ".live.stamp");
 		var unchanged = compile();
 		expect(unchanged.retyped.length == 0, "unchanged compilation reuses semantic state");
 		expect(unchanged.unchanged && unchanged.revision == initial.revision,
 			"unchanged live compilation must not advance the runtime revision");
-		expect(File.getContent(output + ".live.json") == initialManifest
-			&& File.getContent(output + ".live.stamp") == initialStamp,
+		expect(HostFiles.readText(output + ".live.json") == initialManifest
+			&& HostFiles.readText(output + ".live.stamp") == initialStamp,
 			"an unchanged build must preserve the last runtime publication");
 		// Once the request has captured its inputs, even removing a file must not cause another lookup.
-		var saved = File.getContent(value), removed = false;
+		var saved = HostFiles.readText(value), removed = false;
 		var captured = CompilerDriver.compile(CompilerArguments.parse(args.concat(["--output=" + output])),
 			message -> {
 				if (message == "reusing compiler session" && !removed) {
-					FileSystem.deleteFile(value);
+					HostFiles.deleteFile(value);
 					removed = true;
 				}
 			}, session);
 		expect(removed && captured.unchanged, "a request must keep its source snapshot after a file disappears");
-		File.saveContent(value, saved);
+		HostFiles.writeText(value, saved);
 		var modified = false;
 		var snapshotBuild = CompilerDriver.compile(CompilerArguments.parse(args.concat(["--output=" + output])),
 			message -> {
 				if (message == "reusing compiler session" && !modified) {
 					modified = true;
-					File.saveContent(value, "class Value { public static function get():Int { return 8; } }");
+					HostFiles.writeText(value, "class Value { public static function get():Int { return 8; } }");
 				}
 			}, session);
 		expect(modified && snapshotBuild.unchanged,
@@ -147,13 +152,13 @@ class CompilerSessionMain {
 		expect(!afterSnapshotWrite.unchanged
 			&& afterSnapshotWrite.baseRevision == initial.revision, "the next request must see the mid-request write");
 		compareFresh(8);
-		var pendingPatch = File.getBytes(output + ".hlp"),
-			patchManifest = File.getContent(output + ".live.json");
+		var pendingPatch = HostFiles.readBytes(output + ".hlp"),
+			patchManifest = HostFiles.readText(output + ".live.json");
 		expect(compile().unchanged
-			&& File.getBytes(output + ".hlp").compare(pendingPatch) == 0
-			&& File.getContent(output + ".live.json") == patchManifest,
+			&& HostFiles.readBytes(output + ".hlp").compare(pendingPatch) == 0
+			&& HostFiles.readText(output + ".live.json") == patchManifest,
 			"an unchanged build must not delete a patch a live host has yet to consume");
-		File.saveContent(value, 'class Value { public static function get():Int { return "unterminated; } }');
+		HostFiles.writeText(value, 'class Value { public static function get():Int { return "unterminated; } }');
 		var invalidSnapshot = false;
 		try
 			compile()
@@ -162,9 +167,9 @@ class CompilerSessionMain {
 			expect(error.diagnostic.span.file.path == "Value.hx", "a syntax error must name the module's source");
 		}
 		expect(invalidSnapshot, "a malformed source snapshot must be reported");
-		File.saveContent(value, "class Value { public static function get():Int { return 8; } }");
+		HostFiles.writeText(value, "class Value { public static function get():Int { return 8; } }");
 		expect(compile().unchanged, "a failed source read must not poison the next request");
-		File.saveContent(value, "class Value { public static function get():Int { return 6; } }");
+		HostFiles.writeText(value, "class Value { public static function get():Int { return 6; } }");
 		// The compiler creates a missing output folder, so the write fails under a file, where none can be made.
 		var writeFailed = false;
 		try
@@ -175,18 +180,18 @@ class CompilerSessionMain {
 		expect(writeFailed, "artifact-write errors must be reported");
 		// The failed build changed no state the next one starts from: it builds the module for 6 again, and an identical rebuild
 		// after the failure still writes the output.
-		FileSystem.deleteFile(output);
+		HostFiles.deleteFile(output);
 		compile();
-		expect(FileSystem.exists(output), "a rebuild after a failed write must write the output");
+		expect(HostFiles.exists(output), "a rebuild after a failed write must write the output");
 		compareFresh(6);
 
-		File.saveContent(value, "class Value { public static function get():Int { return 9; } }");
+		HostFiles.writeText(value, "class Value { public static function get():Int { return 9; } }");
 		var edited = compile();
 		expect(edited.retyped.length > 0, "a source edit must retype affected modules");
 		expect(edited.metrics.declarationMs == 0.0 && edited.metrics.shapeConnectionMs == 0.0
 			&& edited.metrics.signatureTypingMs == 0.0,
 			"an explicitly typed class-method body edit must reuse validated declarations");
-		expect(File.getBytes(output).compare(edited.artifact.hashLink().hashLinkBytes().toBytes()) == 0,
+		expect(HostFiles.readBytes(output).compare(edited.artifact.hashLink().hashLinkBytes().toBytes()) == 0,
 			"cached HashLink function encoding must match canonical serialization");
 		// With inlining, Main.main contains Value.get, so it must be rebuilt when Value.get changes.
 		var mainReused = functionByName(initial, "Main.main") == functionByName(edited, "Main.main");
@@ -194,19 +199,19 @@ class CompilerSessionMain {
 			"backend assembly must reuse functions from unchanged source files, except callers that inlined an edited callee");
 		compareFresh(9);
 		var lazy = root + "/Lazy.hx";
-		File.saveContent(lazy, "class Lazy { public static function value():Int { return 23; } }");
-		File.saveContent(main, "class Main { public static function main():Int { return Lazy.value(); } }");
+		HostFiles.writeText(lazy, "class Lazy { public static function value():Int { return 23; } }");
+		HostFiles.writeText(main, "class Main { public static function main():Int { return Lazy.value(); } }");
 		compile();
-		var beforeLazy = File.getBytes(output);
-		File.saveContent(lazy, "class Lazy { public static function value():Int { return 29; } }");
+		var beforeLazy = HostFiles.readBytes(output);
+		HostFiles.writeText(lazy, "class Lazy { public static function value():Int { return 29; } }");
 		compile();
-		expect(beforeLazy.compare(File.getBytes(output)) != 0,
+		expect(beforeLazy.compare(HostFiles.readBytes(output)) != 0,
 			"lazily loaded imports must be refreshed by module identity");
 		compareFresh(29);
 		// Removing a lazy import and its last reference together leaves the module out of the program in the same session.
-		FileSystem.deleteFile(lazy);
-		File.saveContent(main, "class Main { public static function main():Int { return Value.get(); } }");
-		File.saveContent(value,
+		HostFiles.deleteFile(lazy);
+		HostFiles.writeText(main, "class Main { public static function main():Int { return Value.get(); } }");
+		HostFiles.writeText(value,
 			"class Value { public static function extra():Int { return 3; } public static function get():Int { return extra(); } }");
 		var reusedMissing = false;
 		CompilerDriver.compile(CompilerArguments.parse(args.concat(["--output=" + output])), message -> {
@@ -215,7 +220,7 @@ class CompilerSessionMain {
 		}, session);
 		expect(reusedMissing, "a deleted lazy import must leave the program without starting the session over");
 		compareFresh(3);
-		File.saveContent(value, "class Value { public static function get():Int { return missing; } }");
+		HostFiles.writeText(value, "class Value { public static function get():Int { return missing; } }");
 		var failed = false;
 		try
 			compile()
@@ -224,10 +229,10 @@ class CompilerSessionMain {
 			session.reset();
 		}
 		expect(failed, "compile errors must be reported");
-		File.saveContent(value, "class Value { public static function get():Int { return 11; } }");
+		HostFiles.writeText(value, "class Value { public static function get():Int { return 11; } }");
 		compile();
 		compareFresh(11);
-		FileSystem.deleteFile(value);
+		HostFiles.deleteFile(value);
 		args.remove(value);
 		failed = false;
 		try
@@ -237,32 +242,34 @@ class CompilerSessionMain {
 			session.reset();
 		}
 		expect(failed, "removed sources must not survive in the session");
-		File.saveContent(main,
+		HostFiles.writeText(main,
 			"class Main { public static function main():Int { #if feature return 13; #else return 0; #end } }");
 		args.push("--define=feature");
 		compile();
 		compareFresh(13);
 		var hxi = root + "/fixture.hxi";
-		File.saveContent(hxi, 'interface fixture @target("portable-abi64") @library("fixture") { const VALUE = 17; }');
+		HostFiles.writeText(hxi,
+			'interface fixture @target("portable-abi64") @library("fixture") { const VALUE = 17; }');
 		args.push("--ffi-interface=" + hxi);
-		File.saveContent(main,
+		HostFiles.writeText(main,
 			"import fixture; import fixture.FixtureConstants; class Main { public static function main():Int { return FixtureConstants.VALUE; } }");
 		compile();
-		var beforeFfi = File.getBytes(output);
-		File.saveContent(hxi, 'interface fixture @target("portable-abi64") @library("fixture") { const VALUE = 19; }');
+		var beforeFfi = HostFiles.readBytes(output);
+		HostFiles.writeText(hxi,
+			'interface fixture @target("portable-abi64") @library("fixture") { const VALUE = 19; }');
 		compile();
-		expect(beforeFfi.compare(File.getBytes(output)) != 0, "FFI edits must replace projected modules");
+		expect(beforeFfi.compare(HostFiles.readBytes(output)) != 0, "FFI edits must replace projected modules");
 		compareFresh(19);
 		var generic = root + "/Generic.hx";
-		File.saveContent(generic,
+		HostFiles.writeText(generic,
 			"class Generic { static function identity<T>(v:T):Int { return 7; } public static function get():Int { var f = () -> identity(7); return f(); } }");
 		args.push(generic);
-		File.saveContent(main, "class Main { public static function main():Int { return Generic.get(); } }");
+		HostFiles.writeText(main, "class Main { public static function main():Int { return Generic.get(); } }");
 		compile();
-		File.saveContent(main, "class Main { public static function main():Int { return Generic.get() + 1; } }");
+		HostFiles.writeText(main, "class Main { public static function main():Int { return Generic.get() + 1; } }");
 		compile();
 		compareFresh(8);
-		File.saveContent(generic, File.getContent(generic).split("return 7;").join("return 11;"));
+		HostFiles.writeText(generic, HostFiles.readText(generic).split("return 7;").join("return 11;"));
 		compile();
 		compareFresh(12);
 		// A typedef, enum or abstract that changes shape changes the layout or the lowering of the classes that use it, though their
@@ -272,14 +279,14 @@ class CompilerSessionMain {
 			meters = root + "/Meters.hx",
 			holder = root + "/Holder.hx",
 			shapeMain = root + "/ShapeMain.hx";
-		File.saveContent(shape, "typedef Shape = { var x:Int; }");
-		File.saveContent(kind,
+		HostFiles.writeText(shape, "typedef Shape = { var x:Int; }");
+		HostFiles.writeText(kind,
 			"enum Kind { Small; Large; } class Kinds { public static function large():Kind return Large; }");
-		File.saveContent(meters,
+		HostFiles.writeText(meters,
 			"abstract Meters(Int) { public inline function new(value:Int) this = value; public function toInt():Int return this; }");
-		File.saveContent(holder,
+		HostFiles.writeText(holder,
 			"class Holder { public var values:Array<Shape> = []; public var kind:Kind = Kind.Kinds.large(); public var distance:Meters = new Meters(5); public function new() values.push({x: 3}); public function size():Int return values.length + values[0].x + distance.toInt() + switch kind { case Large: 20; case _: 10; }; }");
-		File.saveContent(shapeMain,
+		HostFiles.writeText(shapeMain,
 			"class ShapeMain { public static function main():Int return new Holder().size(); }");
 		var shapeArgs = [
 			"--target=hl",
@@ -294,51 +301,52 @@ class CompilerSessionMain {
 		],
 			shapeSession = new CompilerSession(),
 			shapeMessages:Array<String> = [];
-		var runtime = FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin/hl"
-			+ (Sys.systemName() == "Windows" ? ".exe" : ""));
-		var variable = Sys.systemName() == "Windows" ? "PATH" : Sys.systemName() == "Mac"
+		var runtime = HostFiles.fullPath(Environment.variable("HAXEON_SDK") + "/bin/hl"
+			+ (HostSystem.systemName() == "Windows" ? ".exe" : ""));
+		var variable = HostSystem.systemName() == "Windows" ? "PATH" : HostSystem.systemName() == "Mac"
 			? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
-		var previousPath = Sys.getEnv(variable),
+		var previousPath = Environment.variable(variable),
 			restorePath = NamedMains.keeping([variable]);
-		Sys.putEnv(variable, FileSystem.fullPath("out")
-			+ (Sys.systemName() == "Windows" ? ";" : ":")
-			+ FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin")
-			+ (previousPath == null ? "" : (Sys.systemName() == "Windows" ? ";" : ":") + previousPath));
+		Environment.setVariable(variable, HostFiles.fullPath("out")
+			+ (HostSystem.systemName() == "Windows" ? ";" : ":")
+			+ HostFiles.fullPath(Environment.variable("HAXEON_SDK") + "/bin")
+			+ (previousPath == null ? "" : (HostSystem.systemName() == "Windows" ? ";" : ":") + previousPath));
 		function shapeBuild(label:String):Void {
 			shapeMessages = [];
 			CompilerDriver.compile(CompilerArguments.parse(shapeArgs.concat(["--output=" + root + "/shape.hl"])),
 				shapeMessages.push, shapeSession);
 			CompilerDriver.compile(CompilerArguments.parse(shapeArgs.concat(["--output=" + root + "/shape-fresh.hl"])),
 				_ -> {});
-			expect(Sys.command(runtime, [root + "/shape-fresh.hl"]) == 29, '$label: the fresh program must execute');
-			expect(Sys.command(runtime, [root + "/shape.hl"]) == 29,
+			expect(ProcessStatus.run(runtime, [root + "/shape-fresh.hl"]) == 29,
+				'$label: the fresh program must execute');
+			expect(ProcessStatus.run(runtime, [root + "/shape.hl"]) == 29,
 				'$label: the warm program must run as the fresh one');
 		}
 		shapeBuild("the initial build");
-		File.saveContent(shape, "typedef Shape = { var x:Int; @:optional var y:Int; }");
+		HostFiles.writeText(shape, "typedef Shape = { var x:Int; @:optional var y:Int; }");
 		shapeBuild("a typedef shape edit");
 		expect(shapeMessages.indexOf("reusing compiler session") >= 0,
 			"a typedef shape edit must keep the compiler session");
-		File.saveContent(kind,
+		HostFiles.writeText(kind,
 			"enum Kind { Tiny; Small; Large; } class Kinds { public static function large():Kind return Large; }");
 		shapeBuild("an enum shape edit");
 		expect(shapeMessages.indexOf("reusing compiler session") >= 0,
 			"an enum shape edit must keep the compiler session");
-		File.saveContent(meters,
+		HostFiles.writeText(meters,
 			"abstract Meters(Float) { public inline function new(value:Int) this = value; public function toInt():Int return Math.trunc(this); }");
 		shapeBuild("an abstract shape edit");
 		expect(shapeMessages.indexOf("reusing compiler session") >= 0,
 			"an abstract shape edit must keep the compiler session");
-		File.saveContent(shape, "// enum in a comment\ntypedef Shape = { var x:Int; @:optional var y:Int; }");
+		HostFiles.writeText(shape, "// enum in a comment\ntypedef Shape = { var x:Int; @:optional var y:Int; }");
 		shapeBuild("a comment edit");
 		expect(shapeMessages.indexOf("reusing compiler session") >= 0, "a comment edit must keep the compiler session");
 		restorePath();
 		checkReadGuard(root + "/Guarded-é.hx");
 		checkPhaseCollectionOptions();
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: compiler session reuse, edits, failure recovery, source removal, FFI/lazy imports, generic invalidation, typedef, enum and abstract shape edits, and the source read guard");
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
+		println("PASS: compiler session reuse, edits, failure recovery, source removal, FFI/lazy imports, generic invalidation, typedef, enum and abstract shape edits, and the source read guard");
 	}
 
 	/** Phase-end collections are on for a compile that keeps no session, off for one that does, and either can be asked for. */
@@ -366,31 +374,31 @@ class CompilerSessionMain {
 
 	/** A source read once is kept only when no write overlapped the read: the file's version must not move across it. */
 	static function checkReadGuard(path:String):Void {
-		File.saveContent(path, "class Guarded {}");
+		HostFiles.writeText(path, "class Guarded {}");
 		expect(FileVersion.readSource(path) == "class Guarded {}", "a source nothing writes is read once");
 		var writes = 0;
 		var settled = FileVersion.unchangedRead(path, file -> {
-			var text = File.getContent(file);
+			var text = HostFiles.readText(file);
 			if (writes++ == 0)
-				File.saveContent(file, "class Guarded { static var edited = 1; }");
+				HostFiles.writeText(file, "class Guarded { static var edited = 1; }");
 			return text;
 		}, 4);
 		expect(writes == 2 && settled == "class Guarded { static var edited = 1; }",
 			"a source written during its read must be read again");
 		// The same size, written after the clock moved on: only a fine modification time tells the versions apart.
 		var sameSize = FileVersion.unchangedRead(path, file -> {
-			var text = File.getContent(file);
+			var text = HostFiles.readText(file);
 			if (text == "class Guarded { static var edited = 1; }") {
-				Sys.sleep(0.02);
-				File.saveContent(file, "class Guarded { static var edited = 2; }");
+				Clock.sleep(0.02);
+				HostFiles.writeText(file, "class Guarded { static var edited = 2; }");
 			}
 			return text;
 		}, 4);
 		expect(sameSize == "class Guarded { static var edited = 2; }",
 			"a same-size write during a read must be detected");
 		var always = FileVersion.unchangedRead(path, file -> {
-			var text = File.getContent(file);
-			File.saveContent(file, text + " ");
+			var text = HostFiles.readText(file);
+			HostFiles.writeText(file, text + " ");
 			return text;
 		}, 4);
 		expect(always == null, "a source written during every read must be refused");

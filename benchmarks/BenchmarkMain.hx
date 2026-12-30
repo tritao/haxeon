@@ -1,14 +1,21 @@
 import compiler.Compiler;
 import compiler.Compiler.CompileMetrics;
 import compiler.backend.hl.HlWriter;
-import haxe.Json;
-import haxe.io.Bytes;
+import compiler.core.DynamicJson;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.DynamicAccess;
+import runtime.NumberText;
+import runtime.ValueText;
+import std.bytes.Bytes;
 import std.code.LoadedModule;
 import std.code.Patch;
 import std.memory.Collector;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import std.process.Child;
+import std.process.Environment;
+import std.time.Clock;
+import std.time.DateTime;
 
 typedef Sample = {
 	final totalMs:Float;
@@ -73,7 +80,7 @@ class BenchmarkMain {
 	];
 
 	static function main():Void {
-		var args = Sys.args(),
+		var args = Environment.arguments(),
 			iterations = intArg(args, "--iterations", 100),
 			warmup = intArg(args, "--warmup", 10),
 			soakIterations = intArg(args, "--soak", 1000),
@@ -100,31 +107,31 @@ class BenchmarkMain {
 				for (_ in 0...warmup)
 					scenario.run();
 				var samples = [for (_ in 0...iterations) scenario.run()];
-				Reflect.setField(results, scenario.name, summarize(samples));
+				DynamicAccess.setField(results, scenario.name, summarize(samples));
 			}
 		if (!onlyScale)
-			Reflect.setField(results, soakMode + "_patch_soak", patchSoak(soakIterations, soakMode));
+			DynamicAccess.setField(results, soakMode + "_patch_soak", patchSoak(soakIterations, soakMode));
 		if (onlyScale)
 			for (size in parseSizes(stringArg(args, "--scales", "10,100,1000")))
-				Reflect.setField(results, "scale_" + size, scaleBenchmark(size, scaleIterations));
+				DynamicAccess.setField(results, "scale_" + size, scaleBenchmark(size, scaleIterations));
 		var report = {
 			version: 1,
-			generatedAt: Date.now().toString(),
+			generatedAt: DateTime.now().toIso(),
 			iterations: iterations,
 			warmup: warmup,
 			soakIterations: soakIterations,
 			soakMode: soakMode,
 			scaleIterations: onlyScale ? scaleIterations : 0,
-			platform: Sys.systemName(),
+			platform: HostSystem.systemName(),
 			results: results
 		};
 		var slash = output.utf8Bytes().lastIndexOf("/");
 		var directory = slash < 0 ? "." : output.utf8Bytes().take(slash);
-		if (!FileSystem.exists(directory))
-			FileSystem.createDirectory(directory);
-		File.saveContent(output, Json.stringify(report, null, "  ") + "\n");
+		if (!HostFiles.exists(directory))
+			HostFiles.createDirectory(directory);
+		HostFiles.writeText(output, DynamicJson.stringify(report, "  ") + "\n");
 		printSummary(results);
-		Sys.println('JSON: $output');
+		println('JSON: $output');
 	}
 
 	static function coldCompileLoad():Sample {
@@ -153,7 +160,7 @@ class BenchmarkMain {
 			module = LoadedModule.load(HlWriter.encode(initial.module), initial.runtimeIdentity).unwrap(),
 			source = fixture("pragtical/plugins/SearchPlugin.hx");
 		compiler.update("pragtical/plugins/SearchPlugin.hx",
-			StringTools.replace(source, "state.cursor + 1", "state.cursor + 2"));
+			source.replace("state.cursor + 1", "state.cursor + 2"));
 		var started = stamp(),
 			build = compiler.compile("Main"),
 			compileDone = stamp();
@@ -169,9 +176,9 @@ class BenchmarkMain {
 			initial = compiler.compile("Main"),
 			module = LoadedModule.load(HlWriter.encode(initial.module), initial.runtimeIdentity).unwrap(),
 			plugin = fixture("pragtical/plugins/SearchPlugin.hx");
-		plugin = StringTools.replace(plugin, "public function find():Int", "public function find(step:Int):Int");
-		plugin = StringTools.replace(plugin, "state.cursor + 1", "state.cursor + step");
-		plugin = StringTools.replace(plugin, "this.find()", "this.find(1)");
+		plugin = plugin.replace("public function find():Int", "public function find(step:Int):Int");
+		plugin = plugin.replace("state.cursor + 1", "state.cursor + step");
+		plugin = plugin.replace("this.find()", "this.find(1)");
 		compiler.update("pragtical/plugins/SearchPlugin.hx", plugin);
 		return compileReload(compiler, module);
 	}
@@ -182,7 +189,7 @@ class BenchmarkMain {
 			module = LoadedModule.load(HlWriter.encode(initial.module), initial.runtimeIdentity).unwrap(),
 			editor = fixture("pragtical/api/Editor.hx");
 		compiler.update("pragtical/api/Editor.hx",
-			StringTools.replace(editor, "public var documents:Array<Document>;",
+			editor.replace("public var documents:Array<Document>;",
 			"public var documents:Array<Document>; public var generation:Int;"));
 		return compileReload(compiler, module);
 	}
@@ -219,7 +226,7 @@ class BenchmarkMain {
 			for (i in 0...iterations) {
 				var replacement = i % 2 == 0 ? "state.cursor + 2" : "state.cursor + 3";
 				compiler.update("pragtical/plugins/SearchPlugin.hx",
-					StringTools.replace(source, "state.cursor + 1", replacement));
+					source.replace("state.cursor + 1", replacement));
 				var build = compiler.compile("Main");
 				patches.push({
 					base: revision,
@@ -242,7 +249,7 @@ class BenchmarkMain {
 		for (i in 0...iterations) {
 			var replacement = i % 2 == 0 ? "state.cursor + 2" : "state.cursor + 3";
 			compiler.update("pragtical/plugins/SearchPlugin.hx",
-				StringTools.replace(source, "state.cursor + 1", replacement));
+				source.replace("state.cursor + 1", replacement));
 			var started = stamp(),
 				build = compiler.compile("Main"),
 				compileDone = stamp();
@@ -259,15 +266,15 @@ class BenchmarkMain {
 	static function finishSoak(samples:Array<Sample>, module:LoadedModule, rssBefore:Int, heapBefore:Float):Dynamic {
 		Collector.collectFully();
 		var rssAfter = residentKb(), result:Dynamic = summarize(samples);
-		Reflect.setField(result, "rssBeforeKb", rssBefore);
-		Reflect.setField(result, "rssAfterKb", rssAfter);
-		Reflect.setField(result, "rssGrowthKb", rssAfter - rssBefore);
-		Reflect.setField(result, "heapBeforeBytes", heapBefore);
-		Reflect.setField(result, "heapAfterBytes", Collector.heapBytes().toFloat());
-		Reflect.setField(result, "heapGrowthBytes", Collector.heapBytes().toFloat() - heapBefore);
-		Reflect.setField(result, "patchJitCount", module.stats().patchJits);
-		Reflect.setField(result, "liveCodeAllocations", module.stats().liveAllocations);
-		Reflect.setField(result, "retiredCodeAllocations", module.stats().retiredCodeAllocations);
+		DynamicAccess.setField(result, "rssBeforeKb", rssBefore);
+		DynamicAccess.setField(result, "rssAfterKb", rssAfter);
+		DynamicAccess.setField(result, "rssGrowthKb", rssAfter - rssBefore);
+		DynamicAccess.setField(result, "heapBeforeBytes", heapBefore);
+		DynamicAccess.setField(result, "heapAfterBytes", Collector.heapBytes().toFloat());
+		DynamicAccess.setField(result, "heapGrowthBytes", Collector.heapBytes().toFloat() - heapBefore);
+		DynamicAccess.setField(result, "patchJitCount", module.stats().patchJits);
+		DynamicAccess.setField(result, "liveCodeAllocations", module.stats().liveAllocations);
+		DynamicAccess.setField(result, "retiredCodeAllocations", module.stats().retiredCodeAllocations);
 		module.dispose();
 		return result;
 	}
@@ -290,8 +297,9 @@ class BenchmarkMain {
 			"central_body_edit",
 			"broad_signature_edit"
 		])
-			Reflect.setField(result, scenario, summarize([for (_ in 0...iterations) scaleSample(size, scenario)]));
-		Reflect.setField(result, "memory", scaleMemory(size));
+			DynamicAccess.setField(result, scenario,
+				summarize([for (_ in 0...iterations) scaleSample(size, scenario)]));
+		DynamicAccess.setField(result, "memory", scaleMemory(size));
 		return result;
 	}
 
@@ -371,7 +379,7 @@ class BenchmarkMain {
 	static function parseSizes(value:String):Array<Int> {
 		var result:Array<Int> = [];
 		for (part in value.split(",")) {
-			var size = Std.parseInt(StringTools.trim(part));
+			var size = NumberText.parseIntPrefix(part.trim());
 			if (size == null || size < 3)
 				throw 'invalid scale size "$part"';
 			result.push(size);
@@ -381,7 +389,7 @@ class BenchmarkMain {
 
 	static function fixture(path:String):String {
 		var diskPath = path == "Main.hx" ? fixtureRoot + "pragtical/app/Main.hx" : fixtureRoot + path;
-		return File.getContent(diskPath);
+		return HostFiles.readText(diskPath);
 	}
 
 	static function sample(started:Float, compileDone:Float, done:Float, bytes:Int, retyped:Int, regenerated:Int,
@@ -443,15 +451,15 @@ class BenchmarkMain {
 		return values[Math.ceil(quantile * values.length) - 1];
 
 	static function printSummary(results:Dynamic):Void {
-		Sys.println("scenario                    median ms    p95 ms    p99 ms    bytes");
-		for (name in Reflect.fields(results)) {
-			var result:Dynamic = Reflect.field(results, name),
-				total:Dynamic = Reflect.field(result, "totalMs"),
-				bytes:Dynamic = Reflect.field(result, "artifactBytes");
+		println("scenario                    median ms    p95 ms    p99 ms    bytes");
+		for (name in DynamicAccess.fields(results)) {
+			var result:Dynamic = DynamicAccess.field(results, name),
+				total:Dynamic = DynamicAccess.field(result, "totalMs"),
+				bytes:Dynamic = DynamicAccess.field(result, "artifactBytes");
 			if (total == null) {
-				for (scenario in Reflect.fields(result))
-					if (Reflect.hasField(Reflect.field(result, scenario), "totalMs"))
-						printSummaryRow(name + "/" + scenario, Reflect.field(result, scenario));
+				for (scenario in DynamicAccess.fields(result))
+					if (DynamicAccess.hasField(DynamicAccess.field(result, scenario), "totalMs"))
+						printSummaryRow(name + "/" + scenario, DynamicAccess.field(result, scenario));
 				continue;
 			}
 			printSummaryRow(name, result);
@@ -459,36 +467,36 @@ class BenchmarkMain {
 	}
 
 	static function printSummaryRow(name:String, result:Dynamic):Void {
-		var total:Dynamic = Reflect.field(result, "totalMs"),
-			bytes:Dynamic = Reflect.field(result, "artifactBytes");
-		Sys.println(StringTools.rpad(name, " ", 28) + StringTools.lpad(format(total.median), " ",
-			10) + StringTools.lpad(format(total.p95), " ", 10)
-			+ StringTools.lpad(format(total.p99), " ", 10) + StringTools.lpad(format(bytes.median), " ", 9));
+		var total:Dynamic = DynamicAccess.field(result, "totalMs"),
+			bytes:Dynamic = DynamicAccess.field(result, "artifactBytes");
+		println(name.padEnd(28, " ") + format(total.median).padStart(10, " ") + format(total.p95).padStart(10, " ")
+			+ format(total.p99).padStart(10, " ") + format(bytes.median).padStart(9, " "));
 	}
 
 	static function format(value:Float):String
-		return Std.string(Math.round(value * 100.0) / 100.0);
+		return ValueText.of(Math.round(value * 100.0) / 100.0);
 
 	static function stamp():Float
-		return Sys.time();
+		return Clock.unixTime();
 
 	static function residentKb():Int {
-		var process:Process = null;
+		var process:Null<Child> = null;
 		try {
-			process = new Process("sh", ["-c", "ps -o rss= -p $PPID"]);
-			var value = Std.parseInt(StringTools.trim(process.stdout.readAll().toString()));
-			process.close();
+			var started = ProcessStatus.start("sh", ["-c", "ps -o rss= -p $PPID"]);
+			process = started;
+			var value =
+				NumberText.parseIntPrefix(ProcessStatus.readAll(ProcessStatus.output(started)).toString().trim());
+			started.close();
 			return value == null ? -1 : value;
-		} catch (_:Dynamic) {
-			if (process != null)
-				process.close();
+		} catch (_:Exception) {
+			process?.close();
 			return -1;
 		}
 	}
 
 	static function intArg(args:Array<String>, name:String, fallback:Int):Int {
 		var value = stringArg(args, name, null);
-		return value == null ? fallback : Std.parseInt(value);
+		return value == null ? fallback : NumberText.parseIntPrefix(value);
 	}
 
 	static function stringArg(args:Array<String>, name:String, fallback:String):String {

@@ -15,7 +15,7 @@ class PackedValuePatchMain {
 	static function main():Void {
 		for (inlining in [false, true])
 			check(inlining);
-		Sys.println('PASS: live patches with packed value fields');
+		println('PASS: live patches with packed value fields');
 	}
 
 	static function check(inlining:Bool):Void {
@@ -43,7 +43,7 @@ class PackedValuePatchMain {
 			var id = live.requireFunctionId('Main.main');
 			if (live.callInt(id) != 40)
 				throw 'wrong initial value';
-			compiler.update('Point.hx', StringTools.replace(point, 'this.value=value;', 'this.value=value+2;'));
+			compiler.update('Point.hx', point.replace('this.value=value;', 'this.value=value+2;'));
 			compiler.addSourceRoot('stdlib');
 			var next = compiler.compile('Main');
 			if (next.requiresReload || next.artifact.hashLink().patchBytes == null)

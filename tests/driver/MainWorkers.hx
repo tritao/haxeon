@@ -1,11 +1,15 @@
 package driver;
 
-import haxe.io.Bytes;
-import haxe.io.BytesBuffer;
-import haxe.io.Input;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.Process;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
+import std.io.Reader;
+import std.process.Child;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
+import std.time.Clock;
 
 /** What a test main did: its exit status, and what it wrote. */
 typedef MainOutcome = {
@@ -23,19 +27,22 @@ private typedef StreamAnswer = {
 private class AnswerStream {
 	final token:Bytes;
 	final answers:Array<StreamAnswer> = [];
-	final lock = new sys.thread.Mutex();
-	final answered = new sys.thread.Lock();
+	final lock = new Mutex();
+	final answered = new Semaphore();
 	var unanswered = new BytesBuffer();
 
-	public function new(input:Input, token:String) {
+	public function new(input:Reader, token:String) {
 		this.token = Bytes.ofString(token);
-		sys.thread.Thread.create(() -> read(input));
+		Thread.spawn("test", () -> read(input));
 	}
 
-	function read(input:Input):Void {
+	function read(input:Reader):Void {
 		var chunk = Bytes.alloc(1 << 14), held = Bytes.alloc(0);
 		while (true) {
-			var count = try input.readBytes(chunk, 0, chunk.length) catch (_:haxe.Exception) 0;
+			var count = switch input.read(chunk) {
+				case Ok(got): got;
+				case Err(_): 0;
+			}
 			if (count == 0)
 				break;
 			var joined = Bytes.alloc(held.length + count);
@@ -96,7 +103,7 @@ private class AnswerStream {
 
 	/** The next answer, or null when none comes before `deadline`. */
 	public function next(deadline:Float):Null<StreamAnswer> {
-		if (!answered.wait(Math.max(0, deadline - Sys.time())))
+		if (!answered.tryAcquire(Math.max(0, deadline - Clock.unixTime())))
 			return null;
 		lock.acquire();
 		var answer = answers.shift();
@@ -107,7 +114,7 @@ private class AnswerStream {
 
 /** A process that runs test mains one after another (`NamedMains`), in a run directory of its own (`RunDirectory`). */
 private class MainWorker {
-	final process:Process;
+	final process:Child;
 	final directory:Null<RunDirectory>;
 	final stdout:AnswerStream;
 	final stderr:AnswerStream;
@@ -119,40 +126,41 @@ private class MainWorker {
 	public var usable(default, null) = true;
 
 	public function new(root:String, hl:String, program:String) {
-		var token = 'haxeon-main-returned-${Std.random(0x3fffffff)}-${Std.random(0x3fffffff)}',
+		var token = 'haxeon-main-returned-${SystemRandom.next(0x3fffffff)}-${SystemRandom.next(0x3fffffff)}',
 			made = RunDirectory.create(root);
 		directory = made;
 		process = NamedMains.start(NamedMains.WORKER,
-			() -> made == null ? new Process(hl, [program]) : made.start([hl, program]));
-		stdout = new AnswerStream(process.stdout, token);
-		stderr = new AnswerStream(process.stderr, token);
+			() -> made == null ? ProcessStatus.start(hl, [program]) : made.start([hl, program]));
+		stdout = new AnswerStream(ProcessStatus.output(process), token);
+		stderr = new AnswerStream(ProcessStatus.errors(process), token);
 		send(token);
 	}
 
 	/** Writes a line to the worker. One that already ended does not read it; its streams have ended too, which says so. */
 	function send(line:String):Void
 		try {
-			process.stdin.writeString(line + "\n");
-			process.stdin.flush();
-		} catch (_:haxe.Exception) {}
+			var input = process.stdin ?? throw new Exception("The worker's standard input is not piped");
+			_ = input.writeText(line + "\n").unwrap();
+			_ = input.flush().unwrap();
+		} catch (_:Exception) {}
 
 	/** Runs the main `name` and waits for it, `seconds` at most. */
 	public function run(name:String, seconds:Float):MainOutcome {
-		var deadline = Sys.time() + seconds;
+		var deadline = Clock.unixTime() + seconds;
 		send(name);
 		var output = stdout.next(deadline), errors = stderr.next(deadline);
 		if (output == null || errors == null) {
 			usable = false;
 			process.kill();
-			var drained = Sys.time() + 5, text = output?.text ?? stdout.next(drained)?.text ?? stdout.written();
+			var drained = Clock.unixTime() + 5, text = output?.text ?? stdout.next(drained)?.text ?? stdout.written();
 			text += errors?.text ?? stderr.next(drained)?.text ?? stderr.written();
-			return {status: 124, output: text + '\nTIMEOUT: $name exceeded ${Std.int(seconds)}s and was killed\n'};
+			return {status: 124, output: text + '\nTIMEOUT: $name exceeded ${Math.trunc(seconds)}s and was killed\n'};
 		}
 		var text = output.text + errors.text;
 		if (output.ended || errors.ended) {
 			usable = false;
 			return {
-				status: (process.exitCode() ?? throw new Exception("A process waited for has no exit code")),
+				status: ProcessStatus.wait(process),
 				output: text
 			};
 		}
@@ -164,8 +172,8 @@ private class MainWorker {
 	/** Ends the process, which exits once its input ends, and removes its directory. */
 	public function close():Void {
 		if (usable) {
-			process.stdin.close();
-			if (stdout.next(Sys.time() + 10) == null)
+			process.stdin?.close();
+			if (stdout.next(Clock.unixTime() + 10) == null)
 				process.kill();
 		} else
 			process.kill();
@@ -186,7 +194,7 @@ class MainWorkers {
 	final hl:String;
 	final program:String;
 	final idle:Array<MainWorker> = [];
-	final lock = new sys.thread.Mutex();
+	final lock = new Mutex();
 
 	public function new(root:String, hl:String, program:String) {
 		this.root = root;

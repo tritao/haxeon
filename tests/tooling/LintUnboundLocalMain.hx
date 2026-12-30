@@ -1,9 +1,10 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * `haxeon lint --only unbound-local` names each local whose type nothing fixes, which settles to Dynamic, typing the file's project
@@ -13,8 +14,8 @@ import sys.io.File;
  */
 class LintUnboundLocalMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-unbound-local-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(Path.join([base, "app/src/app"]));
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-unbound-local-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(Paths.join([base, "app/src/app"]));
 		write(base, "app/haxeon.toml",
 			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
 		write(base, "app/src/app/Main.hx", [
@@ -69,9 +70,9 @@ class LintUnboundLocalMain {
 			'}',
 			''
 		].join("\n"));
-		var mainPath = Path.join([base, "app/src/app/Main.hx"]),
-			otherPath = Path.join([base, "app/src/app/Other.hx"]),
-			brokenPath = Path.join([base, "app/src/app/Broken.hx"]);
+		var mainPath = Paths.join([base, "app/src/app/Main.hx"]),
+			otherPath = Paths.join([base, "app/src/app/Other.hx"]),
+			brokenPath = Paths.join([base, "app/src/app/Broken.hx"]);
 
 		// Each local named once, at its declaration; Other.hx is typed as Main's dependency and reported only when listed.
 		var report = TypedLint.find("unbound-local", [mainPath], "/");
@@ -99,7 +100,7 @@ class LintUnboundLocalMain {
 
 		// A project's file outside its source roots (a test beside src) is typed with the root its package implies, so the
 		// modules beside it resolve.
-		FileSystem.createDirectory(Path.join([base, "app/tests"]));
+		HostFiles.createDirectory(Paths.join([base, "app/tests"]));
 		write(base, "app/tests/AppTest.hx", [
 			'function main() {',
 			'	var loose;',
@@ -109,7 +110,7 @@ class LintUnboundLocalMain {
 		].join("\n"));
 		write(base, "app/tests/TestHelper.hx",
 			'class TestHelper {\n\tpublic static function value():Int\n\t\treturn 1;\n}\n');
-		var testPath = Path.join([base, "app/tests/AppTest.hx"]);
+		var testPath = Paths.join([base, "app/tests/AppTest.hx"]);
 		report = TypedLint.find("unbound-local", [testPath], "/");
 		expect("AppTest.hx", report.lines,
 			['$testPath:2: local "loose" is Dynamic: nothing fixes the type of local "loose"']);
@@ -125,7 +126,7 @@ class LintUnboundLocalMain {
 		var status = LintCommand.run([mainPath], null, typedRules);
 		if (ran != null || status != 0)
 			throw 'A plain lint ran the opt-in rule (status $status)';
-		status = LintCommand.run(["--only", "unbound-local", Path.join([base, "app/src/app"])], null, typedRules);
+		status = LintCommand.run(["--only", "unbound-local", Paths.join([base, "app/src/app"])], null, typedRules);
 		if (status != 1 || ran == null || ran.length != 3)
 			throw '--only unbound-local did not run the rule on the directory\'s files (status $status)';
 		expectThrows(() -> LintCommand.run(["--fix", "--only", "unbound-local", mainPath], null, typedRules),
@@ -133,7 +134,7 @@ class LintUnboundLocalMain {
 		expectThrows(() -> LintCommand.run(["--only", "unbound-local", mainPath]), "needs the typed lint tool");
 		expectThrows(() -> LintCommand.run(["--only", "nothing", mainPath]), "unbound-local");
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: lint names the locals that settle to Dynamic, only when asked, and none of a failed body");
+		println("PASS: lint names the locals that settle to Dynamic, only when asked, and none of a failed body");
 	}
 
 	static function expect(label:String, actual:Array<String>, expected:Array<String>):Void
@@ -145,11 +146,11 @@ class LintUnboundLocalMain {
 		try
 			action()
 		catch (error:Dynamic)
-			message = Std.string(error);
+			message = ValueText.of(error);
 		if (message == null || !message.contains(fragment))
 			throw 'Expected an error mentioning "$fragment", got ${message == null ? "none" : message}';
 	}
 
 	static function write(base:String, relative:String, text:String):Void
-		File.saveContent(Path.join([base, relative]), text);
+		HostFiles.writeText(Paths.join([base, relative]), text);
 }

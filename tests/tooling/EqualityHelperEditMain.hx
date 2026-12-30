@@ -1,8 +1,10 @@
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * Declared equality helpers reached only through another helper (the comparison of a nested value's field
@@ -11,8 +13,8 @@ import sys.io.File;
  */
 class EqualityHelperEditMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/equality-helper-edit-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/equality-helper-edit-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var point =
 			"struct Point implements Equatable { public var x:Int; public var y:Int; public function new(x:Int, y:Int) { this.x = x; this.y = y; } }";
 		var shape =
@@ -31,22 +33,22 @@ class EqualityHelperEditMain {
 		}
 		var args = ["--target=hl", "--entry=Main", "--root=" + root];
 		var paths = [root + "/Main.hx", root + "/Point.hx", root + "/Shape.hx", root + "/Shapes.hx"];
-		File.saveContent(root + "/Point.hx", point);
-		File.saveContent(root + "/Shape.hx", shape);
-		File.saveContent(root + "/Shapes.hx", shapes);
+		HostFiles.writeText(root + "/Point.hx", point);
+		HostFiles.writeText(root + "/Shape.hx", shape);
+		HostFiles.writeText(root + "/Shapes.hx", shapes);
 		var session = new CompilerSession();
 		for (literal in [1, 2, 3]) {
-			File.saveContent(root + "/Main.hx", main(literal));
+			HostFiles.writeText(root + "/Main.hx", main(literal));
 			var output = root + "/main.hl";
 			CompilerDriver.compile(CompilerArguments.parse(args.concat(["--output=" + output]).concat(paths)), _ -> {},
 				session);
-			var status = Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [output]);
+			var status = ProcessStatus.run(Environment.variable("HAXEON_SDK") + "/bin/hl", [output]);
 			if (status != 18)
 				throw 'build with literal $literal returned $status, expected 18';
 		}
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: nested declared equality helpers survive incremental edits of other callers");
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
+		println("PASS: nested declared equality helpers survive incremental edits of other callers");
 	}
 }

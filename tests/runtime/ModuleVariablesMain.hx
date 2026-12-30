@@ -33,7 +33,7 @@ class ModuleVariablesMain {
 			null);
 		// The convenience frontend compiles its source as a module, so it takes a module-level variable as a build does.
 		Frontend.compile("var x = 1; function main():Int return x;");
-		Sys.println("PASS: module-level variables are typed, ordered and enforced as static fields of their module");
+		println("PASS: module-level variables are typed, ordered and enforced as static fields of their module");
 	}
 
 	static function compiled(sources:Map<String, String>):Compiler {

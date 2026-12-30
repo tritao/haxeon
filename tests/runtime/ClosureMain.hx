@@ -4,7 +4,8 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 class ClosureMain {
 	static function main():Void {
@@ -35,6 +36,6 @@ class ClosureMain {
 			exited = entryBuilder.call("__exit", [mainResult], IrType.Void);
 		entryBuilder.returnValue(exited);
 		program.functions.push(entryBuilder.finish("__entry", IrType.Void, Ordinary));
-		File.saveBytes(Sys.args()[0], HlWriter.encode(HlLower.lower(program)));
+		HostFiles.writeBytes(Environment.arguments()[0], HlWriter.encode(HlLower.lower(program)));
 	}
 }

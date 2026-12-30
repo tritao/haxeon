@@ -1,51 +1,56 @@
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionPlan;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import driver.TestPaths;
-import haxe.Json;
-import haxe.io.Path;
+import platform.HostFiles;
 import project.PackageManifest;
 import project.Sdk;
 import project.sources.PathSourceAcquirer;
 import project.sources.SourceAcquirer;
+import runtime.SystemRandom;
+import runtime.ValueText;
 import std.fs.FileTree;
 import std.fs.Files;
-import sys.FileSystem;
-import sys.io.File;
+import std.time.Clock;
 
 /** Shared helpers for the split build-system tooling suites (`BuildSystemMain`, `PackageRegistryMain`, `WorkspaceGeneratorMain`). */
 class BuildSystemTestSupport {
 	/** The SDK the builds lower against: the test driver's (`HAXEON_SDK`), else the checkout's. */
 	public static function sdk():String {
 		var current = Sdk.current();
-		return current != null ? current : Sdk.ofCheckout(Sys.getCwd());
+		return current != null ? current : Sdk.ofCheckout(Files.workingDirectory().toString());
 	}
 
 	public static function action(id:String, dependencies:Array<ActionId>, description:String,
 			@:escaping invoke:Void->Int):ExecutionAction
 		return new ExecutionAction(new ActionId(id), dependencies, [], [], description,
-			Compiler("test-compiler", [description], Sys.getCwd(), new Map(), invoke));
+			Compiler("test-compiler", [description], Files.workingDirectory().toString(), new Map(), invoke));
 
 	public static function temporaryDirectory(name:String):String {
 		var base = TestPaths.tempRoot();
-		if (!FileSystem.exists(base))
+		if (!HostFiles.exists(base))
 			base = ".";
 		// The epoch in milliseconds does not fit in an Int, so the timestamp stays a Float; a stale directory
 		// left by an interrupted run is removed rather than making createDirectory fail.
-		var path = Path.join([base, 'haxeon-build-$name-${Std.string(Date.now().getTime())}-${Std.random(1000000)}']);
+		var path = Paths.join([
+			base,
+			'haxeon-build-$name-${ValueText.of(Clock.unixTime() * 1000)}-${SystemRandom.next(1000000)}'
+		]);
 		FileTree.removeAll(path).unwrap();
-		FileSystem.createDirectory(path);
+		HostFiles.createDirectory(path);
 		return TestPaths.fullPath(path);
 	}
 
 	public static function writePackage(root:String, manifest:String, files:Array<String>):Void {
 		ensureDirectory(root);
-		ensureDirectory(Path.join([root, "src"]));
-		File.saveContent(Path.join([root, "haxeon.toml"]), PackageManifest.toToml(Json.parse(manifest)));
+		ensureDirectory(Paths.join([root, "src"]));
+		HostFiles.writeText(Paths.join([root, "haxeon.toml"]), PackageManifest.toToml(DynamicJson.parse(manifest)));
 		for (path in files) {
-			var absolute = Path.join([root, path]);
-			ensureDirectory(Path.directory(absolute));
-			File.saveContent(absolute, path + "\n");
+			var absolute = Paths.join([root, path]);
+			ensureDirectory(Paths.directory(absolute));
+			HostFiles.writeText(absolute, path + "\n");
 		}
 	}
 
@@ -56,7 +61,7 @@ class BuildSystemTestSupport {
 		var threw = false;
 		try {
 			invoke();
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			threw = true;
 		}
 		expect(threw, message);
@@ -64,7 +69,7 @@ class BuildSystemTestSupport {
 
 	public static function compilerAction(plan:ExecutionPlan):Null<ExecutionAction> {
 		for (action in plan.actions)
-			if (StringTools.startsWith(action.id.key(), "compile-project:"))
+			if (action.id.key().startsWith("compile-project:"))
 				return action;
 		for (action in plan.actions)
 			switch action.action {
@@ -77,7 +82,7 @@ class BuildSystemTestSupport {
 
 	public static function expect(condition:Bool, message:String):Void {
 		if (!condition)
-			throw new haxe.Exception(message);
+			throw new Exception(message);
 	}
 }
 

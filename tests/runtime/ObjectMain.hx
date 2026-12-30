@@ -4,7 +4,8 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 class ObjectMain {
 	static function main():Void {
@@ -38,7 +39,7 @@ class ObjectMain {
 		program.functions.push(entry.finish("__entry", IrType.Void, Ordinary));
 		program.entryPoint = "__entry";
 		var lowered = HlLower.lower(program);
-		var output = Sys.args()[0];
-		File.saveBytes(output, HlWriter.encode(lowered));
+		var output = Environment.arguments()[0];
+		HostFiles.writeBytes(output, HlWriter.encode(lowered));
 	}
 }

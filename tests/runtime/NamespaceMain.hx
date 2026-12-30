@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 class NamespaceMain {
 	static function main():Void {
@@ -16,6 +17,6 @@ class NamespaceMain {
 		if (!result.artifact.hashLink().functionIndices.exists("left.Item.new")
 			|| !result.artifact.hashLink().functionIndices.exists("right.Item.new"))
 			throw "qualified nominal declarations collided";
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

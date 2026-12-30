@@ -1,5 +1,6 @@
 import build.execution.CompilerMemory;
-import sys.FileSystem;
+import platform.HostFiles;
+import runtime.SystemRandom;
 
 /**
  * A compile starts when what it still takes fits beside what the compiles under way still take, and what is under way is known
@@ -22,9 +23,9 @@ class CompilerMemoryMain {
 			expect(CompilerMemory.idleExcess(5, 1) >= 4, "idle workers give back what is beyond the limit");
 		}
 
-		var directory = FileSystem.fullPath(".") + "/out/compiler-memory-test-" + Std.random(0x3fffffff),
+		var directory = HostFiles.fullPath(".") + "/out/compiler-memory-test-" + SystemRandom.next(0x3fffffff),
 			output = "0123456789abcdef";
-		FileSystem.createDirectory(directory);
+		HostFiles.createDirectory(directory);
 		var megabyte = 1048576.0,
 			first = CompilerMemory.reserve(directory, output, 10 * megabyte),
 			second = CompilerMemory.reserve(directory, output, 30 * megabyte);
@@ -34,9 +35,9 @@ class CompilerMemoryMain {
 		expect(CompilerMemory.running(directory).get(output) == 10 * megabyte, "a compile that ended is gone");
 		first();
 		expect(!CompilerMemory.running(directory).exists(output), "no compile is left");
-		expect(FileSystem.readDirectory(directory).length == 0, "reservations leave no files");
-		FileSystem.deleteDirectory(directory);
-		Sys.println("compiler memory passed");
+		expect(HostFiles.readDirectory(directory).length == 0, "reservations leave no files");
+		HostFiles.deleteDirectory(directory);
+		println("compiler memory passed");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

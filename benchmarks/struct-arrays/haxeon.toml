@@ -3,7 +3,6 @@ entry = "StructArrays"
 sources = ["src/StructArrays.hx"]
 sourceRoots = ["src"]
 target = "host"
-compat = ["haxe"]
 outputDir = "build"
 
 [package]

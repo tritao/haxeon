@@ -1,7 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Exercises metadata-driven arithmetic and comparisons on numeric abstracts. */
 class AbstractOperatorsMain {
@@ -41,7 +42,8 @@ function main():Int {
   if (((x + y) : Int) != 42 || ((-x) : Int) != -20 || !(x < y)) return 6;
   return 42;
 }');
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0],
+			compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 		rejectBadComparison();
 		rejectAmbiguousOperator();
 	}

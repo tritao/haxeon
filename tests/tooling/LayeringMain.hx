@@ -1,9 +1,9 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LayeringLint;
 import lint.LintCommand;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * `haxeon lint --only layering` checks a workspace's units against the `layering` policy of its workspace file. The fixture is a
@@ -16,7 +16,7 @@ class LayeringMain {
 		'[layering]\nlayers = [\n  ["low", "app"],\n  ["mid"],\n  ["high*"],\n]\napplicationOnly = ["umbrella"]\n';
 
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-layering-" + Std.random(0x7fffffff)]);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-layering-" + SystemRandom.next(0x7fffffff)]);
 		expect(base, "clean", _ -> {}, []);
 		expect(base, "a dependency on a higher layer", root -> {
 			library(root, "mid", ["low", "high"]);
@@ -74,7 +74,7 @@ class LayeringMain {
 		checkSplitPackagesRule(base);
 		checkCombinedWorkspaceCli(base);
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: lint layering, forbid, forbid-transitive, unused-dependencies, undeclared-dependencies, and split-packages report each check cleanly");
+		println("PASS: lint layering, forbid, forbid-transitive, unused-dependencies, undeclared-dependencies, and split-packages report each check cleanly");
 	}
 
 	/** Layer entries by path, over `core/a`, `core/deep/b` and `edge/c`, where `a` depends on `c` and `c` on `b`. */
@@ -83,7 +83,7 @@ class LayeringMain {
 			write(root, '$directory/haxeon.toml',
 				'version = 1\n[package]\nname = "$name"\n[dependencies]\n${dependencies.join("\n")}\n');
 		function findings(name:String, policy:String):Array<String> {
-			var root = Path.join([base, "paths-" + name]), workspace = Path.join([root, "workspace.json"]);
+			var root = Paths.join([base, "paths-" + name]), workspace = Paths.join([root, "workspace.json"]);
 			unit(root, "core/a", "a", ['c = { path = "../../edge/c" }']);
 			unit(root, "core/deep/b", "b", []);
 			unit(root, "edge/c", "c", ['b = { path = "../../core/deep/b" }']);
@@ -141,7 +141,7 @@ class LayeringMain {
 				'version = 1\n$entryLine${rpLine}[package]\nname = "$name"\n[dependencies]\n${deps.join("\n")}\n');
 		}
 		function makeWorkspace(name:String, policyToml:String, withBadDep:Bool, withScopedImport:Bool = false):String {
-			var root = Path.join([base, "forbid-" + name]);
+			var root = Paths.join([base, "forbid-" + name]);
 			unit(root, "core/math", "math", []);
 			source(root, "core/math", "math/Math.hx", "package math;\nclass Math {}\n");
 			unit(root, "aec/bimkit", "bimkit", [], null, withScopedImport ? "bimkit" : null);
@@ -173,7 +173,7 @@ class LayeringMain {
 				: "package app;\nimport engine.Engine;\nfunction main() {}\n");
 			write(root, "demo.workspace.toml",
 				'version = 1\n\n$policyToml\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-			return Path.join([root, "demo.workspace.toml"]);
+			return Paths.join([root, "demo.workspace.toml"]);
 		}
 
 		var forbidPolicy =
@@ -198,14 +198,13 @@ class LayeringMain {
 		if (badFound.length != expectedFragments.length)
 			throw 'forbid bad: expected ${expectedFragments.length} findings, got:\n${badFound.join("\n")}';
 		for (fragment in expectedFragments)
-			if (!Lambda.exists(badFound, line -> line.contains(fragment)))
+			if (!badFound.exists(line -> line.contains(fragment)))
 				throw 'forbid bad: missing "$fragment" in:\n${badFound.join("\n")}';
 
 		// Transitive import into a rootPackage-scoped forbidden dependency from an application unit.
 		var importWs = makeWorkspace("scoped-import", forbidPolicy, true, true);
 		var importFound = LayeringLint.check(importWs, importWs);
-		if (!Lambda.exists(importFound,
-			line -> line.contains('app imports bimkit.Bim from bimkit, forbidden by [layering.forbid] "app" -> "bimkit"')))
+		if (!importFound.exists(line -> line.contains('app imports bimkit.Bim from bimkit, forbidden by [layering.forbid] "app" -> "bimkit"')))
 			throw 'forbid scoped import: expected app import violation, got:\n${importFound.join("\n")}';
 
 		// Invalid non-trailing wildcard in [layering.forbid] is rejected.
@@ -235,7 +234,7 @@ class LayeringMain {
 			write(root, '$dir/haxeon.toml',
 				'version = 1\n$entryLine[package]\nname = "$name"\n[dependencies]\n${deps.join("\n")}\n');
 		}
-		var root = Path.join([base, "forbid-transitive"]);
+		var root = Paths.join([base, "forbid-transitive"]);
 		// Graph: app (program) -> ui -> mid -> forbidden-leaf, plus app -> bridge -> forbidden-leaf (3-hop vs 4-hop),
 		// and core/engine (library) -> mid -> forbidden-leaf.
 		unit(root, "leaf/bad", "forbidden-leaf", []);
@@ -253,7 +252,7 @@ class LayeringMain {
 		write(root, "clean.workspace.toml",
 			'version = 1\n\n[layering.forbid-transitive]\napp = ["ghost*"]\n"core/*" = ["nonexistent/**"]\n\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		var cleanWs = Path.join([root, "clean.workspace.toml"]);
+		var cleanWs = Paths.join([root, "clean.workspace.toml"]);
 		var cleanFound = lint.LayeringLint.check(cleanWs, cleanWs);
 		if (cleanFound.length != 0)
 			throw 'forbid-transitive clean: expected none, got:\n${cleanFound.join("\n")}';
@@ -263,7 +262,7 @@ class LayeringMain {
 		write(root, "bad.workspace.toml",
 			'version = 1\n\n[layering.forbid-transitive]\napp = ["forbidden-*"]\n"core/*" = ["leaf/**"]\n\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		var badWs = Path.join([root, "bad.workspace.toml"]);
+		var badWs = Paths.join([root, "bad.workspace.toml"]);
 		var badFound = lint.LayeringLint.check(badWs, badWs);
 		var expectedFragments = [
 			'app/haxeon.toml:7: app transitively depends on forbidden-leaf (via app -> mid -> forbidden-leaf), forbidden by [layering.forbid-transitive] "app" -> "forbidden-*"',
@@ -273,7 +272,7 @@ class LayeringMain {
 		if (badFound.length != expectedFragments.length)
 			throw 'forbid-transitive bad: expected ${expectedFragments.length} findings, got:\n${badFound.join("\n")}';
 		for (fragment in expectedFragments)
-			if (!Lambda.exists(badFound, line -> line.contains(fragment)))
+			if (!badFound.exists(line -> line.contains(fragment)))
 				throw 'forbid-transitive bad: missing "$fragment" in:\n${badFound.join("\n")}';
 
 		// Invalid non-trailing wildcard is rejected.
@@ -282,8 +281,8 @@ class LayeringMain {
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var patErr = "";
 		try
-			lint.LayeringLint.check(Path.join([root, "bad-pattern.workspace.toml"]),
-				Path.join([root, "bad-pattern.workspace.toml"]))
+			lint.LayeringLint.check(Paths.join([root, "bad-pattern.workspace.toml"]),
+				Paths.join([root, "bad-pattern.workspace.toml"]))
 		catch (e:compiler.core.InternalError)
 			patErr = e.message;
 		if (!patErr.contains('may hold "*" only at its end'))
@@ -295,7 +294,7 @@ class LayeringMain {
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var shapeErr = "";
 		try
-			build.WorkspaceManifest.load(Path.join([root, "bad-shape.workspace.toml"]))
+			build.WorkspaceManifest.load(Paths.join([root, "bad-shape.workspace.toml"]))
 		catch (e:compiler.core.InternalError)
 			shapeErr = e.message;
 		if (!shapeErr.contains("[layering.forbid-transitive]"))
@@ -303,7 +302,7 @@ class LayeringMain {
 	}
 
 	static function checkUnusedDependenciesRule(base:String):Void {
-		var root = Path.join([base, "unused-deps"]);
+		var root = Paths.join([base, "unused-deps"]);
 		// Used via import.
 		library(root, "used-import", []);
 		source(root, "used-import", "used/Imp.hx", "package used;\nclass Imp {}\n");
@@ -352,7 +351,7 @@ class LayeringMain {
 		write(root, "demo.workspace.toml",
 			'version = 1\n\n[lint.allowUnusedDependencies]\napp = ["allowed-ws"]\n\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		var ws = Path.join([root, "demo.workspace.toml"]);
+		var ws = Paths.join([root, "demo.workspace.toml"]);
 		var found = LayeringLint.checkUnusedDependenciesOnly(ws);
 		if (found.length != 1 || !found[0].contains('app declares dependency "unused-lib"'))
 			throw 'unused-dependencies: expected only unused-lib finding, got:\n${found.join("\n")}';
@@ -381,14 +380,14 @@ class LayeringMain {
 		write(root, "clean.workspace.toml",
 			'version = 1\n\n[lint.allowUnusedDependencies]\napp = ["allowed-ws"]\n"app/" = ["unused-lib"]\n\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		var cleanWs = Path.join([root, "clean.workspace.toml"]);
+		var cleanWs = Paths.join([root, "clean.workspace.toml"]);
 		if (LintCommand.run(["--only", "unused-dependencies", "--workspace", cleanWs]) != 0)
 			throw "expected --only unused-dependencies to exit 0 after allowlisting";
 
 		// Dependencies inside [lint] exclude directories (`./sub` and `vendor`) are not reported for their own unused
 		// deps, while non-excluded units (including ones in a nested `sub/` dir) and dependencies pointing INTO excluded
 		// dirs are still checked.
-		var exRoot = Path.join([base, "unused-deps-exclude"]);
+		var exRoot = Paths.join([base, "unused-deps-exclude"]);
 		library(exRoot, "leaf-unused", []);
 		source(exRoot, "leaf-unused", "leaf/Leaf.hx", "package leaf;\nclass Leaf {}\n");
 		write(exRoot, "sub/pkg/haxeon.toml",
@@ -410,7 +409,7 @@ class LayeringMain {
 		write(exRoot, "ex.workspace.toml",
 			'version = 1\n[lint]\nexclude = ["./sub", "vendor"]\n'
 			+ '[[projects]]\npath = "consumer/haxeon.toml"\nname = "consumer"\n');
-		var exWs = Path.join([exRoot, "ex.workspace.toml"]);
+		var exWs = Paths.join([exRoot, "ex.workspace.toml"]);
 		var exFound = LayeringLint.checkUnusedDependenciesOnly(exWs);
 		if (exFound.length != 2
 			|| !exFound[0].contains('consumer declares dependency "vendor-dep"')
@@ -419,7 +418,7 @@ class LayeringMain {
 	}
 
 	static function checkUndeclaredDependenciesRule(base:String):Void {
-		var root = Path.join([base, "undeclared-deps"]);
+		var root = Paths.join([base, "undeclared-deps"]);
 		// Transitive leaf with rootPackage (files directly under src/, like haxeon-editor).
 		write(root, "trans-rp/haxeon.toml",
 			'version = 1\nrootPackage = "trans.editor"\n[package]\nname = "trans-rp"\n');
@@ -470,7 +469,7 @@ class LayeringMain {
 			'version = 1\n\n[lint]\nexclude = ["vendor"]\n\n'
 			+ '[lint.allowUndeclaredDependencies]\n"app-core" = ["trans-allow-ws"]\n\n'
 			+ '[[projects]]\npath = "app-core/haxeon.toml"\nname = "app-core"\n');
-		var ws = Path.join([root, "demo.workspace.toml"]);
+		var ws = Paths.join([root, "demo.workspace.toml"]);
 		var found = lint.LayeringLint.checkUndeclaredDependenciesOnly(ws);
 		var expectedFragments = [
 			'app-core/src/Settings.hx:7: app-core references tlib.Tool from trans-lib, which is not declared in [dependencies] (only reached transitively)',
@@ -481,7 +480,7 @@ class LayeringMain {
 		if (found.length != expectedFragments.length)
 			throw 'undeclared-dependencies: expected ${expectedFragments.length} findings, got:\n${found.join("\n")}';
 		for (fragment in expectedFragments)
-			if (!Lambda.exists(found, line -> line.contains(fragment)))
+			if (!found.exists(line -> line.contains(fragment)))
 				throw 'undeclared-dependencies: missing "$fragment" in:\n${found.join("\n")}';
 
 		// CLI wiring returns 1 on violations, rejects --fix and path filters.
@@ -509,7 +508,7 @@ class LayeringMain {
 			'version = 1\n\n[lint]\nexclude = ["vendor"]\n\n'
 			+ '[lint.allowUndeclaredDependencies]\n"app-*" = ["trans-*"]\n\n'
 			+ '[[projects]]\npath = "app-core/haxeon.toml"\nname = "app-core"\n');
-		var cleanWs = Path.join([root, "clean.workspace.toml"]);
+		var cleanWs = Paths.join([root, "clean.workspace.toml"]);
 		if (lint.LintCommand.run(["--only", "undeclared-dependencies", "--workspace", cleanWs]) != 0)
 			throw "expected --only undeclared-dependencies to exit 0 after allowlisting";
 	}
@@ -517,7 +516,7 @@ class LayeringMain {
 		// Standalone split-packages works without any [layering] section at all.
 		var cleanRoot = fixture(base, "split-only-clean", POLICY);
 		write(cleanRoot, "bare.workspace.toml", 'version = 1\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		var bareWs = Path.join([cleanRoot, "bare.workspace.toml"]);
+		var bareWs = Paths.join([cleanRoot, "bare.workspace.toml"]);
 		var foundClean = LayeringLint.checkSplitPackagesOnly(bareWs);
 		if (foundClean.length != 0)
 			throw 'split-packages clean: expected none, got ${foundClean.join("\n")}';
@@ -533,7 +532,7 @@ class LayeringMain {
 		write(headerRoot, "bare.workspace.toml", 'version = 1\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		source(headerRoot, "high", "FlatExtra.hx", "/* comment */\npackage low;\n\nclass FlatExtra {}\n");
 		var headerFindings =
-			LayeringLint.checkSplitPackagesOnly(Path.join([headerRoot, "bare.workspace.toml"]));
+			LayeringLint.checkSplitPackagesOnly(Paths.join([headerRoot, "bare.workspace.toml"]));
 		if (headerFindings.length != 1 || !headerFindings[0].contains("package low is split across"))
 			throw 'split-packages header violation: unexpected findings: ${headerFindings.join("\n")}';
 
@@ -541,14 +540,14 @@ class LayeringMain {
 		write(cleanRoot, "allowed.workspace.toml",
 			'version = 1\n[lint]\nallowSplitPackages = ["low"]\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var foundAllowed =
-			LayeringLint.checkSplitPackagesOnly(Path.join([cleanRoot, "allowed.workspace.toml"]));
+			LayeringLint.checkSplitPackagesOnly(Paths.join([cleanRoot, "allowed.workspace.toml"]));
 		if (foundAllowed.length != 0)
 			throw 'split-packages allowlist [lint]: expected none, got ${foundAllowed.join("\n")}';
 
 		write(cleanRoot, "allowed-layering.workspace.toml",
 			'version = 1\n$TOML_POLICY'
 			+ 'allowSplitPackages = ["low"]\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		var allowedLayeringWs = Path.join([cleanRoot, "allowed-layering.workspace.toml"]);
+		var allowedLayeringWs = Paths.join([cleanRoot, "allowed-layering.workspace.toml"]);
 		var foundAllowedLayering = LayeringLint.check(allowedLayeringWs, allowedLayeringWs);
 		if (foundAllowedLayering.length != 0)
 			throw 'split-packages allowlist [layering]: expected none, got ${foundAllowedLayering.join("\n")}';
@@ -557,7 +556,7 @@ class LayeringMain {
 		function policy(tables:String, splits:Int):Void {
 			write(cleanRoot, "tables.workspace.toml",
 				'version = 1\n$TOML_POLICY$tables\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-			var path = Path.join([cleanRoot, "tables.workspace.toml"]);
+			var path = Paths.join([cleanRoot, "tables.workspace.toml"]);
 			for (found in [
 				LayeringLint.checkSplitPackagesOnly(path),
 				LayeringLint.check(path, path)
@@ -585,7 +584,7 @@ class LayeringMain {
 
 		// Units inside [lint] exclude directories (`./sub`, `vendor`) are skipped by split-packages, while
 		// non-excluded units (including ones in a nested `sub/` dir) are still checked.
-		var exSplitRoot = Path.join([base, "split-exclude"]);
+		var exSplitRoot = Paths.join([base, "split-exclude"]);
 		write(exSplitRoot, "sub/a/haxeon.toml", 'version = 1\n[package]\nname = "sub-a"\n');
 		source(exSplitRoot, "sub/a", "shared/A.hx", "package shared;\nclass A {}\n");
 		write(exSplitRoot, "sub/b/haxeon.toml", 'version = 1\n[package]\nname = "sub-b"\n');
@@ -605,7 +604,7 @@ class LayeringMain {
 		write(exSplitRoot, "ex.workspace.toml",
 			'version = 1\n[lint]\nexclude = ["./sub", "vendor"]\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		var exSplitWs = Path.join([exSplitRoot, "ex.workspace.toml"]);
+		var exSplitWs = Paths.join([exSplitRoot, "ex.workspace.toml"]);
 		var exSplitFound = LayeringLint.checkSplitPackagesOnly(exSplitWs);
 		if (exSplitFound.length != 1 || !exSplitFound[0].contains("package real is split across"))
 			throw 'split-packages exclude: expected only real split, got:\n${exSplitFound.join("\n")}';
@@ -613,7 +612,7 @@ class LayeringMain {
 		write(exSplitRoot, "ex-layering.workspace.toml",
 			'version = 1\n[layering]\nlayers = [["app"]]\n[lint]\nexclude = ["./sub", "vendor"]\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		var exLayerWs = Path.join([exSplitRoot, "ex-layering.workspace.toml"]);
+		var exLayerWs = Paths.join([exSplitRoot, "ex-layering.workspace.toml"]);
 		var exLayerFound = LayeringLint.check(exLayerWs, exLayerWs);
 		if (exLayerFound.length != 1 || !exLayerFound[0].contains("package real is split across"))
 			throw 'layering split-packages exclude: expected only real split, got:\n${exLayerFound.join("\n")}';
@@ -621,7 +620,7 @@ class LayeringMain {
 
 	static function checkCombinedWorkspaceCli(base:String):Void {
 		var root = fixture(base, "cli-combined", POLICY);
-		var ws = Path.join([root, "demo.workspace.toml"]);
+		var ws = Paths.join([root, "demo.workspace.toml"]);
 		write(root, "demo.workspace.toml",
 			'version = 1\n\n$TOML_POLICY\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		if (LintCommand.run(["--only", "layering,split-packages", "--workspace", ws]) != 0)
@@ -637,11 +636,11 @@ class LayeringMain {
 		// A rule that reads files runs beside it: the finding of either alone is the command's status.
 		var mixed = ["--only", "split-packages,shadowed-local", "--workspace", ws];
 		if (LintCommand.run(mixed) != 0)
-			throw new haxe.Exception("expected split-packages,shadowed-local to exit 0 on a clean workspace");
+			throw new Exception("expected split-packages,shadowed-local to exit 0 on a clean workspace");
 		write(root, "app/src/Shadow.hx",
 			"function shadow():Int {\n\tfinal x = 1;\n\t{\n\t\tfinal x = 2;\n\t\ttrace(x);\n\t}\n\treturn x;\n}\n");
 		if (LintCommand.run(mixed) != 1)
-			throw new haxe.Exception("expected split-packages,shadowed-local to exit 1 for the shadowed local");
+			throw new Exception("expected split-packages,shadowed-local to exit 1 for the shadowed local");
 	}
 
 	static function expectToml(base:String, name:String, change:String->Void, expected:Array<String>):Void {
@@ -650,12 +649,12 @@ class LayeringMain {
 			'version = 1\n\n$TOML_POLICY\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		write(root, "policy.toml", TOML_POLICY);
 		change(root);
-		var expanded = [for (line in expected) Path.join([root, StringTools.replace(line, "$" + "{root}", root)])];
-		var ws = Path.join([root, "demo.workspace.toml"]);
+		var expanded = [for (line in expected) Paths.join([root, line.replace("$" + "{root}", root)])];
+		var ws = Paths.join([root, "demo.workspace.toml"]);
 		var foundEmbedded = LayeringLint.check(ws, ws);
 		if (foundEmbedded.join("\n") != expanded.join("\n"))
 			throw 'layering TOML embedded, $name: expected\n${expanded.join("\n")}\nfound\n${foundEmbedded.join("\n")}';
-		var foundSeparate = LayeringLint.check(ws, Path.join([root, "policy.toml"]));
+		var foundSeparate = LayeringLint.check(ws, Paths.join([root, "policy.toml"]));
 		if (foundSeparate.join("\n") != expanded.join("\n"))
 			throw 'layering TOML policy, $name: expected\n${expanded.join("\n")}\nfound\n${foundSeparate.join("\n")}';
 	}
@@ -663,15 +662,15 @@ class LayeringMain {
 	static function expect(base:String, name:String, change:String->Void, expected:Array<String>):Void {
 		var root = fixture(base, name, POLICY);
 		change(root);
-		var expanded = [for (line in expected) Path.join([root, StringTools.replace(line, "$" + "{root}", root)])];
-		var found = LayeringLint.check(Path.join([root, "workspace.json"]),
-			Path.join([root, "workspace.json"]));
+		var expanded = [for (line in expected) Paths.join([root, line.replace("$" + "{root}", root)])];
+		var found = LayeringLint.check(Paths.join([root, "workspace.json"]),
+			Paths.join([root, "workspace.json"]));
 		if (found.join("\n") != expanded.join("\n"))
 			throw 'layering, $name: expected\n${expanded.join("\n")}\nfound\n${found.join("\n")}';
 	}
 
 	static function expectError(base:String, name:String, policy:String, message:String):Void {
-		var root = fixture(base, name, policy), workspace = Path.join([root, "workspace.json"]);
+		var root = fixture(base, name, policy), workspace = Paths.join([root, "workspace.json"]);
 		var error = try {
 			LayeringLint.check(workspace, workspace);
 			null;
@@ -682,7 +681,7 @@ class LayeringMain {
 
 	/** The clean workspace, in its own directory. */
 	static function fixture(base:String, name:String, policy:String):String {
-		var root = Path.join([base, StringTools.replace(name, " ", "-")]);
+		var root = Paths.join([base, name.replace(" ", "-")]);
 		library(root, "low", []);
 		source(root, "low", "low/Low.hx", "package low;\n\n@:access(Sibling) class Low {}\n");
 		source(root, "low", "low/Sibling.hx", "package low;\n\nclass Sibling {}\n");
@@ -714,8 +713,8 @@ class LayeringMain {
 		write(root, '$unit/src/$relative', text);
 
 	static function write(root:String, relative:String, text:String):Void {
-		var path = Path.join([root, relative]);
-		FileSystem.createDirectory(Path.directory(path));
-		File.saveContent(path, text);
+		var path = Paths.join([root, relative]);
+		HostFiles.createDirectory(Paths.directory(path));
+		HostFiles.writeText(path, text);
 	}
 }

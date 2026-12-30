@@ -2,6 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.abi.PatchPlanner.AbiChange;
 import compiler.types.Type.CompilerType;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -66,7 +67,7 @@ class LiveStringConstantsPatchMain {
 			compiler.update("Main.hx", edit.source);
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-				throw '${edit.label} required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
+				throw '${edit.label} required a reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ")}';
 			for (reason in changed.reloadReasons)
 				switch reason {
 					case GlobalLayoutChanged(name):
@@ -110,7 +111,7 @@ class LiveStringConstantsPatchMain {
 			}
 		expect(layoutChanged, "A new static variable should be reported as a global layout change");
 		live.dispose();
-		Sys.println("PASS: literals in live modules are constants, and patches add the ones they introduce");
+		println("PASS: literals in live modules are constants, and patches add the ones they introduce");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

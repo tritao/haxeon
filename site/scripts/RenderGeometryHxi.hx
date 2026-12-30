@@ -1,10 +1,12 @@
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiWriter;
-import sys.io.File;
+import platform.Console;
+import platform.HostFiles;
+import std.process.Environment;
 
 class RenderGeometryHxi {
 	static function main():Void {
-		var path = Sys.args()[0];
-		Sys.print(HxiWriter.write(HxiParser.parse(path, File.getContent(path)), null, null, 38));
+		var path = Environment.arguments()[0];
+		Console.write(HxiWriter.write(HxiParser.parse(path, HostFiles.readText(path)), null, null, 38));
 	}
 }

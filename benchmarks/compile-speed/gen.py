@@ -285,10 +285,9 @@ class Holder<T> {{
         write(out / f"src/g{g}/Group.hx",
               f"package g{g};\n\nclass Group {{\n\tpublic static function runAll(acc:Int):Int {{\n{body}\t\treturn acc;\n\t}}\n}}\n")
     write(out / "src/Main.hx", haxe_main(len(groups(units))))
-    # The live entry points (haxe_main with `live`) use Sys, from the haxe compatibility layer. The rest of
-    # the program must not need the layer: `--self-hosted` builds do not pass `compat` on to bootstrap/compiler.hl.
+    # The program needs no compatibility layer: `--self-hosted` builds do not pass `compat` on to bootstrap/compiler.hl.
     write(out / "haxeon.toml", 'version = 1\nentry = "Main"\nsources = ["src/Main.hx"]\nsourceRoots = ["src"]\n'
-          'target = "host"\ncompat = ["haxe"]\noutputDir = "build"\n\n[package]\nname = "bench"\n')
+          'target = "host"\noutputDir = "build"\n\n[package]\nname = "bench"\n')
 
 
 
@@ -309,14 +308,14 @@ class Main {{
 	}}
 
 	public static function start(arguments:String):Void
-		Sys.println(checksum());
+		println(checksum());
 
 	public static function tick():Int {{
 		if (patched) {{
 			patched = false;
-			Sys.println(checksum());
+			println(checksum());
 		}}
-		Sys.sleep(0.005);
+		std.time.Clock.sleep(0.005);
 		return 1;
 	}}
 
@@ -343,7 +342,7 @@ class Main {{
 		#elseif haxeon
 		println(acc);
 		#else
-		Sys.println(acc);
+		println(acc);
 		#end
 	}}
 }}

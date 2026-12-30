@@ -1,15 +1,17 @@
 import cli.dev.SuiteRunner;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import compiler.core.Paths;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** A failed native setup must make the gate itself fail, before running any suite. */
 class SuiteRunnerBuildFailureMain {
 	static function main():Void {
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null || temp == "") throw "TMPDIR is required";
-		var work = Path.join([temp, 'suite-build-failure-${Std.random(0x3fffffff)}']);
-		FileSystem.createDirectory(work);
+		var work = Paths.join([temp, 'suite-build-failure-${SystemRandom.next(0x3fffffff)}']);
+		HostFiles.createDirectory(work);
 		try {
 			check(work);
 		} catch (error:Dynamic) {
@@ -17,31 +19,31 @@ class SuiteRunnerBuildFailureMain {
 			throw error;
 		}
 		remove(work);
-		Sys.println("PASS: a failed gate build returns a failure status");
+		println("PASS: a failed gate build returns a failure status");
 	}
 
 	static function check(work:String):Void {
-		FileSystem.createDirectory(Path.join([work, "tests"]));
-		FileSystem.createDirectory(Path.join([work, "scripts"]));
-		File.saveContent(Path.join([work, "tests", "suites.txt"]), "dummy quick -- exit 0\n");
-		var build = Path.join([work, "scripts", "build-native.sh"]);
-		File.saveContent(build, "#!/bin/sh\nexit 73\n");
-		if (Sys.command("chmod", ["+x", build]) != 0) throw "Cannot mark build fixture executable";
-		if (Sys.command("git", ["init", "-q", work]) != 0) throw "Cannot initialize gate fixture";
+		HostFiles.createDirectory(Paths.join([work, "tests"]));
+		HostFiles.createDirectory(Paths.join([work, "scripts"]));
+		HostFiles.writeText(Paths.join([work, "tests", "suites.txt"]), "dummy quick -- exit 0\n");
+		var build = Paths.join([work, "scripts", "build-native.sh"]);
+		HostFiles.writeText(build, "#!/bin/sh\nexit 73\n");
+		if (ProcessStatus.run("chmod", ["+x", build]) != 0) throw "Cannot mark build fixture executable";
+		if (ProcessStatus.run("git", ["init", "-q", work]) != 0) throw "Cannot initialize gate fixture";
 		var status = SuiteRunner.run(work, {mode: "quick", jobs: 1, gate: true});
 		if (status == 0) throw "Gate returned success after native setup failed";
-		var gate = Path.join([work, "out", "gate"]), runs = FileSystem.readDirectory(gate);
+		var gate = Paths.join([work, "out", "gate"]), runs = HostFiles.readDirectory(gate);
 		if (runs.length != 1) throw "Expected one gate report";
-		var summary = File.getContent(Path.join([gate, runs[0], "summary.txt"]));
+		var summary = HostFiles.readText(Paths.join([gate, runs[0], "summary.txt"]));
 		if (!summary.contains("build: FAILED") || !summary.contains("exit: 1"))
 			throw "Gate report did not record the build failure";
 	}
 
 	static function remove(path:String):Void {
-		if (!FileSystem.exists(path)) return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path)) remove(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
-		} else FileSystem.deleteFile(path);
+		if (!HostFiles.exists(path)) return;
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path)) remove(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
+		} else HostFiles.deleteFile(path);
 	}
 }

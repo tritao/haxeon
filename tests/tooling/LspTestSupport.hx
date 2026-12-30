@@ -1,4 +1,5 @@
 import compiler.core.CancellationToken;
+import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.service.LanguageService;
 import compiler.service.LanguageService.CompletionItem;
@@ -7,8 +8,7 @@ import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
-import haxe.Json;
-import haxe.io.Path;
+import runtime.DynamicAccess;
 import workspace.FileUri;
 
 /** Shared helpers for the LSP tooling suites. The focused ones call the server through `LspTestClient`, which limits each call. */
@@ -60,28 +60,28 @@ class LspTestSupport {
 		var responses = protocol.handle(message);
 		if (responses.length != 1)
 			throw 'Expected one LSP response to ${head(message, 200)}, got ${responses.length}; after the first: ${head(responses.slice(1).join(" | "), 1200)}';
-		var result:Dynamic = Json.parse(responses[0]);
+		var result:Dynamic = DynamicJson.parse(responses[0]);
 		if (result.error != null)
 			throw result.error.message;
 		return result;
 	}
 
 	public static function watchedFileMessage(uri:String, type:Int):String
-		return Json.stringify({
+		return DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "workspace/didChangeWatchedFiles",
 			params: {changes: [{uri: uri, type: type}]}
 		});
 
 	public static function workspaceFolderChange(added:Array<Dynamic>, removed:Array<Dynamic>):String
-		return Json.stringify({
+		return DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "workspace/didChangeWorkspaceFolders",
 			params: {event: {added: added, removed: removed}}
 		});
 
 	public static function documentChangeMessage(uri:String, version:Int, source:String):String
-		return Json.stringify({
+		return DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didChange",
 			params: {textDocument: {uri: uri, version: version}, contentChanges: [{text: source}]}
@@ -90,7 +90,7 @@ class LspTestSupport {
 	public static function definitionTargets(protocol:LspProtocol, uri:String, document:LspDocument, symbol:String,
 			id:Int,
 			expectedUri:String):Bool {
-		var responses = protocol.handle(Json.stringify({
+		var responses = protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: id,
 			method: "textDocument/definition",
@@ -101,7 +101,7 @@ class LspTestSupport {
 		}));
 		if (responses.length != 1)
 			return false;
-		var response:Dynamic = Json.parse(responses[0]);
+		var response:Dynamic = DynamicJson.parse(responses[0]);
 		return response.error == null && response.result != null && response.result.uri == expectedUri;
 	}
 
@@ -143,7 +143,7 @@ class LspTestSupport {
 		var depth = 0;
 		while (value != null) {
 			depth++;
-			value = Reflect.field(value, "parent");
+			value = DynamicAccess.field(value, "parent");
 		}
 		return depth;
 	}

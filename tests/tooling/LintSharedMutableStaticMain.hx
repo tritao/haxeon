@@ -1,12 +1,11 @@
+import compiler.core.Paths;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.service.SharedMutableStatics;
-import haxe.Exception;
-import haxe.io.Path;
 import lint.LintCommand;
 import lint.TypedLint;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * `haxeon lint --only shared-mutable-static` names each static that can change and does not say why it may be shared:
@@ -22,7 +21,7 @@ class LintSharedMutableStaticMain {
 	static function main():Void {
 		testTokenPass();
 		testTypedPass();
-		Sys.println("PASS: lint names the statics that can change (token and type-aware) without duplicates, and leaves the rest");
+		println("PASS: lint names the statics that can change (token and type-aware) without duplicates, and leaves the rest");
 	}
 
 	static function testTokenPass():Void {
@@ -78,11 +77,14 @@ class LintSharedMutableStaticMain {
 		]);
 		expect(kept, []);
 
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-shared-mutable-static-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
+		var base = Paths.join([
+			HostFiles.absolutePath("out"),
+			"lint-shared-mutable-static-" + SystemRandom.next(0x7fffffff)
+		]);
+		HostFiles.createDirectory(base);
 		try {
-			var path = Path.join([base, "Store.hx"]);
-			File.saveContent(path, "class Store {\n\tstatic var count = 0;\n}\n");
+			var path = Paths.join([base, "Store.hx"]);
+			HostFiles.writeText(path, "class Store {\n\tstatic var count = 0;\n}\n");
 			if (LintCommand.run(["--only", "shared-mutable-static", path]) != 1)
 				throw new Exception("lint did not report a shared static var");
 			if (LintCommand.run([path]) != 0)
@@ -93,12 +95,12 @@ class LintSharedMutableStaticMain {
 			} catch (_:compiler.core.InternalError) true;
 			if (!refused)
 				throw new Exception("lint --fix accepted a rule that has no fix");
-			var off = Path.join([base, "Off.hx"]);
-			File.saveContent(off,
+			var off = Paths.join([base, "Off.hx"]);
+			HostFiles.writeText(off,
 				"// @lint:off shared-mutable-static: the subject of this test\nclass Off {\n\tstatic var count = 0;\n}\n");
 			if (LintCommand.run(["--only", "shared-mutable-static", off]) != 0)
 				throw new Exception("lint reported a static in a file that turns the rule off");
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			FileTree.removeAll(base).unwrap();
 			throw error;
 		}
@@ -106,9 +108,9 @@ class LintSharedMutableStaticMain {
 	}
 
 	static function testTypedPass():Void {
-		var base = Path.join([
-			FileSystem.absolutePath("out"),
-			"lint-typed-shared-mutable-static-" + Std.random(0x7fffffff)
+		var base = Paths.join([
+			HostFiles.absolutePath("out"),
+			"lint-typed-shared-mutable-static-" + SystemRandom.next(0x7fffffff)
 		]);
 		try {
 			write(base, "demo.workspace.toml", [
@@ -448,7 +450,7 @@ class LintSharedMutableStaticMain {
 			expectReason(report, "badOnceNested", "(Set)");
 			expectReason(report, "badOnceField", "(Array)");
 
-			var wsReport = TypedLint.findWorkspace("shared-mutable-static", Path.join([base, "demo.workspace.toml"]),
+			var wsReport = TypedLint.findWorkspace("shared-mutable-static", Paths.join([base, "demo.workspace.toml"]),
 				[], base, "stdlib");
 			assertTypedFindings("TypedLint.findWorkspace", mainPath, wsReport, expectedNames);
 
@@ -469,7 +471,7 @@ class LintSharedMutableStaticMain {
 				});
 			if (status != 1 || typedCalls != 1)
 				throw new Exception('Expected LintCommand status=1 and typedCalls=1, got status=$status calls=$typedCalls');
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			FileTree.removeAll(base).unwrap();
 			throw error;
 		}
@@ -483,12 +485,12 @@ class LintSharedMutableStaticMain {
 		var actualNames:Array<String> = [];
 		var seenLines:Map<String, Bool> = [];
 		for (line in report.lines) {
-			if (!StringTools.startsWith(line, mainPath + ":"))
+			if (!line.startsWith(mainPath + ":"))
 				throw new Exception('$label reported unexpected file: $line');
 			var rest = line.removePrefix(mainPath + ":");
 			var located = Needed.present(rest.splitOnce(":"), rest);
 			var lineNo = located.before;
-			var msg = StringTools.trim(located.after);
+			var msg = located.after.trim();
 			var name = extractStaticName(msg);
 			var lineKey = lineNo + ":" + name;
 			if (seenLines.exists(lineKey))
@@ -518,11 +520,11 @@ class LintSharedMutableStaticMain {
 	}
 
 	static function write(base:String, rel:String, content:String):String {
-		var full = Path.join([base, rel]);
-		var dir = Path.directory(full);
-		if (!FileSystem.exists(dir))
-			FileSystem.createDirectory(dir);
-		File.saveContent(full, content);
+		var full = Paths.join([base, rel]);
+		var dir = Paths.directory(full);
+		if (!HostFiles.exists(dir))
+			HostFiles.createDirectory(dir);
+		HostFiles.writeText(full, content);
 		return full;
 	}
 

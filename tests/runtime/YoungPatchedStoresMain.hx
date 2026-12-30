@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.Compiler;
+import runtime.ValueText;
 import std.Exception;
 import std.code.LoadedModule;
 import std.code.Patch;
@@ -86,7 +87,7 @@ class YoungPatchedStoresMain {
 			compiler.update("Main.hx", program(version, version >= 3));
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-				throw new Exception('Edit $version required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}');
+				throw new Exception('Edit $version required a reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ")}');
 			live.apply(new Patch(build.revision, changed.revision,
 				Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 				changed.changedFunctions)).unwrap();
@@ -96,7 +97,7 @@ class YoungPatchedStoresMain {
 		if (Collector.collections() == before)
 			throw new Exception("No collection ran, so nothing was tested");
 		live.dispose();
-		Sys.println("PASS: values patched code stored into older objects survive collections");
+		println("PASS: values patched code stored into older objects survive collections");
 	}
 
 	static function check(live:LoadedModule, label:String):Void {

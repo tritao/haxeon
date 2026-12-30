@@ -1,14 +1,16 @@
 import build.execution.CompilerClient;
 import cli.dev.ReleasePackage;
 import cli.dev.StdlibStoreBuild;
+import compiler.core.Paths;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import driver.NamedMains;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.ProcessStatus;
 import platform.UserCache;
-import sys.FileSystem;
-import sys.io.File;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * A one-shot build with a query store keeps its result (`BuildResults`, ADR 0025 F3 d): the same build in a later process is
@@ -20,41 +22,43 @@ class StoredBuildResultMain {
 		+ "return Lib.value(); } }";
 
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/stored-build-result-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
-		File.saveContent(root + "/Main.hx", MAIN);
-		File.saveContent(root + "/Lib.hx", "class Lib { public static function value():Int return 1; }");
+		var root = HostFiles.fullPath(".") + "/out/stored-build-result-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
+		HostFiles.writeText(root + "/Main.hx", MAIN);
+		HostFiles.writeText(root + "/Lib.hx", "class Lib { public static function value():Int return 1; }");
 
 		var cold = build(root, "main.hl");
 		expect(!cold.answered, "the first build is built");
 		expect(cold.warnings != "", "the first build warns");
-		var built = File.getBytes(root + "/main.hl");
+		var built = HostFiles.readBytes(root + "/main.hl");
 
 		var again = build(root, "main.hl");
 		expect(again.answered, "the same build in a new session is answered by the store");
 		expect(again.warnings == cold.warnings, "the stored result warns as the build did:\n" + again.warnings);
-		expect(File.getBytes(root + "/main.hl").compare(built) == 0, "the stored result leaves the output as it was");
+		expect(HostFiles.readBytes(root + "/main.hl").compare(built) == 0,
+			"the stored result leaves the output as it was");
 
 		// The store keeps the last build's result: one to another output takes its place.
 		expect(!build(root, "other.hl").answered, "a build to another output is built");
 		expect(!build(root, "main.hl").answered, "the build of the first output is built again after another output's");
 		expect(build(root, "main.hl").answered, "the build after it is answered");
 
-		File.saveContent(root + "/main.hl.functions", "edited");
+		HostFiles.writeText(root + "/main.hl.functions", "edited");
 		expect(!build(root, "main.hl").answered, "a build whose output was edited is built");
 		expect(build(root, "main.hl").answered, "the build after it is answered");
 
-		File.saveContent(root + "/Lib.hx", "class Lib { public static function value():Int return 2; }");
+		HostFiles.writeText(root + "/Lib.hx", "class Lib { public static function value():Int return 2; }");
 		var edited = build(root, "main.hl");
 		expect(!edited.answered, "a build whose source was edited is built");
-		expect(Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [root + "/main.hl"]) == 2, "the edited build runs");
+		expect(ProcessStatus.run(Environment.variable("HAXEON_SDK") + "/bin/hl", [root + "/main.hl"]) == 2,
+			"the edited build runs");
 		expect(build(root, "main.hl").answered, "the build after the edit is answered");
 		expect(!build(root, "main.hl", ["--session=fresh"]).answered,
 			"a fresh-session build is not answered from the store");
 		testWithQueryStoreAutoDetection(root);
 		testStdlibStoreBuildSeeding(root);
 		testReleasePackageStdlibCache();
-		Sys.println("PASS: a query store answers an unchanged one-shot build, and builds again once an input or output changed");
+		println("PASS: a query store answers an unchanged one-shot build, and builds again once an input or output changed");
 	}
 
 	/**
@@ -63,18 +67,18 @@ class StoredBuildResultMain {
 	 * - unit cache: explicit `--unit-cache=` > `HAXEON_UNIT_CACHE` > `UserCache.directory("unit-cache")`
 	 */
 	static function testWithQueryStoreAutoDetection(root:String):Void {
-		var buildRoot = Path.join([root, "client-build"]),
-			sdkDir = Path.join([root, "sdk-dir"]),
+		var buildRoot = Paths.join([root, "client-build"]),
+			sdkDir = Paths.join([root, "sdk-dir"]),
 			restoreEnv = NamedMains.keeping(["HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE", "HAXEON_UNIT_CACHE"]);
-		FileSystem.createDirectory(sdkDir);
+		HostFiles.createDirectory(sdkDir);
 		function cacheFlags(args:Array<String>):Array<String>
-			return [for (arg in args) if (StringTools.startsWith(arg, "--build-cache=")) arg];
+			return [for (arg in args) if (arg.startsWith("--build-cache=")) arg];
 		function unitFlags(args:Array<String>):Array<String>
-			return [for (arg in args) if (StringTools.startsWith(arg, "--unit-cache=")) arg];
+			return [for (arg in args) if (arg.startsWith("--unit-cache=")) arg];
 		function clearEnv():Void {
-			Sys.putEnv("HAXEON_BUILD_CACHE", "");
-			Sys.putEnv("HAXEON_QUERY_STORE", "");
-			Sys.putEnv("HAXEON_UNIT_CACHE", "");
+			Environment.setVariable("HAXEON_BUILD_CACHE", "");
+			Environment.setVariable("HAXEON_QUERY_STORE", "");
+			Environment.setVariable("HAXEON_UNIT_CACHE", "");
 		}
 		try {
 			clearEnv();
@@ -90,13 +94,13 @@ class StoredBuildResultMain {
 				"defaults to UserCache unit-cache directory: " + defaultUnit.join(", "));
 
 			// Build cache env vars: HAXEON_BUILD_CACHE > HAXEON_QUERY_STORE.
-			Sys.putEnv("HAXEON_QUERY_STORE", "/legacy/env/cache");
+			Environment.setVariable("HAXEON_QUERY_STORE", "/legacy/env/cache");
 			var fromLegacyStoreEnv = cacheFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkDir));
 			expect(fromLegacyStoreEnv.length == 1 && fromLegacyStoreEnv[0] == "--build-cache=/legacy/env/cache",
 				"HAXEON_QUERY_STORE sets build cache when HAXEON_BUILD_CACHE is unset: "
 				+ fromLegacyStoreEnv.join(", "));
 
-			Sys.putEnv("HAXEON_BUILD_CACHE", "/primary/env/cache");
+			Environment.setVariable("HAXEON_BUILD_CACHE", "/primary/env/cache");
 			var fromPrimaryStoreEnv = cacheFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkDir));
 			expect(fromPrimaryStoreEnv.length == 1 && fromPrimaryStoreEnv[0] == "--build-cache=/primary/env/cache",
 				"HAXEON_BUILD_CACHE takes precedence over HAXEON_QUERY_STORE: " + fromPrimaryStoreEnv.join(", "));
@@ -116,7 +120,7 @@ class StoredBuildResultMain {
 				"explicit --build-cache=<dir> takes precedence over env: " + explicitCacheDir.join(", "));
 
 			// Unit cache env var and explicit flag.
-			Sys.putEnv("HAXEON_UNIT_CACHE", "/env/unit-cache");
+			Environment.setVariable("HAXEON_UNIT_CACHE", "/env/unit-cache");
 			var fromUnitEnv = unitFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkDir));
 			expect(fromUnitEnv.length == 1 && fromUnitEnv[0] == "--unit-cache=/env/unit-cache",
 				"HAXEON_UNIT_CACHE sets unit cache: " + fromUnitEnv.join(", "));
@@ -198,24 +202,24 @@ class StoredBuildResultMain {
 			&& normalizedOptions.buildModes.join(",") == "development",
 			"StdlibStoreBuild normalizes wasmgc and deduplicates targets");
 
-		var seedDir = Path.join([root, "stdlib-seed"]),
-			unitCache = Path.join([root, "stdlib-unit-cache"]),
-			seedSource = Path.join([seedDir, "StdlibSeed.hx"]),
-			coldAppDir = Path.join([root, "cold-seeded-app"]),
-			coldAppSource = Path.join([coldAppDir, "ColdApp.hx"]);
-		FileSystem.createDirectory(seedDir);
-		FileSystem.createDirectory(unitCache);
-		FileSystem.createDirectory(coldAppDir);
-		File.saveContent(seedSource, StdlibStoreBuild.SEED_SOURCE);
-		File.saveContent(coldAppSource,
+		var seedDir = Paths.join([root, "stdlib-seed"]),
+			unitCache = Paths.join([root, "stdlib-unit-cache"]),
+			seedSource = Paths.join([seedDir, "StdlibSeed.hx"]),
+			coldAppDir = Paths.join([root, "cold-seeded-app"]),
+			coldAppSource = Paths.join([coldAppDir, "ColdApp.hx"]);
+		HostFiles.createDirectory(seedDir);
+		HostFiles.createDirectory(unitCache);
+		HostFiles.createDirectory(coldAppDir);
+		HostFiles.writeText(seedSource, StdlibStoreBuild.SEED_SOURCE);
+		HostFiles.writeText(coldAppSource,
 			"class ColdApp { public static function main():Int { var text = \"  ok  \".trim(); "
 			+ "var map = new Map<String, Int>(); map.set(text, text.byteLength()); return (map.get(text) ?? 0) + 5; } }\n");
 
-		var previousSdk = Sys.getEnv("HAXEON_SDK"),
+		var previousSdk = Environment.variable("HAXEON_SDK"),
 			restoreEnv = NamedMains.keeping(["HAXEON_SDK", "HAXEON_UNIT_CACHE_READONLY"]);
 		try {
-			Sys.putEnv("HAXEON_SDK", "");
-			Sys.putEnv("HAXEON_UNIT_CACHE_READONLY", "");
+			Environment.setVariable("HAXEON_SDK", "");
+			Environment.setVariable("HAXEON_UNIT_CACHE_READONLY", "");
 			for (target in StdlibStoreBuild.ALL_TARGETS) {
 				var seedArgs = StdlibStoreBuild.seedCompileArguments(target, "release", seedDir, "stdlib", unitCache,
 					seedSource);
@@ -228,17 +232,17 @@ class StoredBuildResultMain {
 				CompilerDriver.compileOnce(seedRequest, _ -> {}, seedSession, _ -> {});
 				seedSession.saveUnitCache(seedRequest);
 			}
-			var stdlibUnitDir = Path.join([unitCache, "stdlib"]);
-			expect(FileSystem.exists(stdlibUnitDir) && FileSystem.isDirectory(stdlibUnitDir),
+			var stdlibUnitDir = Paths.join([unitCache, "stdlib"]);
+			expect(HostFiles.exists(stdlibUnitDir) && HostFiles.isDirectory(stdlibUnitDir),
 				"multi-target stdlib unit cache writes stdlib/ unit directory");
 			var unitFiles = [
-				for (entry in FileSystem.readDirectory(stdlibUnitDir))
-					if (StringTools.endsWith(entry, ".hxcu")) entry
+				for (entry in HostFiles.readDirectory(stdlibUnitDir))
+					if (entry.endsWith(".hxcu")) entry
 			];
 			expect(unitFiles.length == StdlibStoreBuild.ALL_TARGETS.length,
 				'multi-target stdlib unit cache keeps one stdlib .hxcu per target (expected ${StdlibStoreBuild.ALL_TARGETS.length}, got ${unitFiles.length})');
 
-			var relocatedStdlib = FileSystem.fullPath("stdlib");
+			var relocatedStdlib = HostFiles.fullPath("stdlib");
 			function compileColdApp(target:String, output:String, extra:Array<String>):Array<String> {
 				var args = [
 					"--target=" + target,
@@ -264,8 +268,8 @@ class StoredBuildResultMain {
 					case "hlc": "";
 					default: ".wasm";
 				};
-				var coldOutput = Path.join([coldAppDir, 'cold-$target$suffix']),
-					seededOutput = Path.join([coldAppDir, 'seeded-$target$suffix']);
+				var coldOutput = Paths.join([coldAppDir, 'cold-$target$suffix']),
+					seededOutput = Paths.join([coldAppDir, 'seeded-$target$suffix']);
 				var coldLines = compileColdApp(target, coldOutput, [
 					"--build-cache=off",
 					"--unit-cache=off"
@@ -287,21 +291,21 @@ class StoredBuildResultMain {
 					'cold $target project seeds from StdlibStoreBuild unit cache:\n' + joined);
 				if (target == "hlc") {
 					var coldDir = coldOutput + ".c", seededDir = seededOutput + ".c";
-					var coldFiles = FileSystem.readDirectory(coldDir),
-						seededFiles = FileSystem.readDirectory(seededDir);
-					coldFiles.sort(Reflect.compare);
-					seededFiles.sort(Reflect.compare);
+					var coldFiles = HostFiles.readDirectory(coldDir),
+						seededFiles = HostFiles.readDirectory(seededDir);
+					std.Comparison.sort(coldFiles);
+					std.Comparison.sort(seededFiles);
 					expect(coldFiles.join("\n") == seededFiles.join("\n") && coldFiles.length > 0,
 						'seeded hlc build emits the same C file set as a cold build');
 					for (name in coldFiles)
-						expect(File.getBytes(Path.join([seededDir, name]))
-							.compare(File.getBytes(Path.join([coldDir, name]))) == 0,
+						expect(HostFiles.readBytes(Paths.join([seededDir, name]))
+							.compare(HostFiles.readBytes(Paths.join([coldDir, name]))) == 0,
 							'seeded hlc build C file $name is byte-identical to a cold build');
 				} else {
-					expect(File.getBytes(seededOutput).compare(File.getBytes(coldOutput)) == 0,
+					expect(HostFiles.readBytes(seededOutput).compare(HostFiles.readBytes(coldOutput)) == 0,
 						'seeded $target build output is byte-identical to a cold build');
 					if (target == "hl")
-						expect(Sys.command((previousSdk ?? "") + "/bin/hl", [seededOutput]) == 7,
+						expect(ProcessStatus.run((previousSdk ?? "") + "/bin/hl", [seededOutput]) == 7,
 							"seeded hl build runs with expected exit code");
 				}
 			}
@@ -319,7 +323,7 @@ class StoredBuildResultMain {
 	static function testReleasePackageStdlibCache():Void {
 		var home = "/checkout/haxeon";
 		var defaults = ReleasePackage.parseArguments([], home);
-		expect(defaults.output == Path.join([home, "out", "release"])
+		expect(defaults.output == Paths.join([home, "out", "release"])
 			&& defaults.archive
 			&& defaults.stdlibCache,
 			"ReleasePackage defaults to archiving and building stdlib unit-cache");
@@ -360,7 +364,7 @@ class StoredBuildResultMain {
 		var releaseRoot = "/tmp/rel/haxeon-0.4.0-linux-x86_64";
 		var cacheArgs = ReleasePackage.stdlibCacheArguments(releaseRoot);
 		var cacheOptions = StdlibStoreBuild.parseArguments(cacheArgs, "/ignored");
-		expect(cacheOptions.output == Path.join([releaseRoot, "unit-cache"])
+		expect(cacheOptions.output == Paths.join([releaseRoot, "unit-cache"])
 			&& cacheOptions.targets.join(",") == StdlibStoreBuild.ALL_TARGETS.join(",")
 			&& cacheOptions.buildModes.join(",") == StdlibStoreBuild.ALL_BUILD_MODES.join(","),
 			"ReleasePackage stdlibCacheArguments builds <release>/unit-cache for all targets and build modes");
@@ -387,7 +391,7 @@ class StoredBuildResultMain {
 		CompilerDriver.compileOnce(request, line -> lines.push(line), session, text -> warnings.append(text));
 		session.saveOneShotQueryStore(request);
 		return {
-			answered: [for (line in lines) if (StringTools.endsWith(line, "(stored result)")) line].length > 0,
+			answered: [for (line in lines) if (line.endsWith("(stored result)")) line].length > 0,
 			warnings: warnings.toString()
 		};
 	}

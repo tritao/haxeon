@@ -1,11 +1,12 @@
 import cli.TestEntry;
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
+import platform.HostFiles;
 import platform.Target;
 import project.ProjectDiscovery;
-import sys.FileSystem;
-import sys.io.File;
+import runtime.SystemRandom;
+import runtime.ValueText;
 
 /**
  * Tests workspace support for typed lint rules (`haxeon lint --only no-typedef-mutation --workspace FILE`) across
@@ -14,11 +15,11 @@ import sys.io.File;
  */
 class LintWorkspaceTypedMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-workspace-typed-" + Std.random(0x7fffffff)]);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-workspace-typed-" + SystemRandom.next(0x7fffffff)]);
 		try {
 			runTests(base);
-			Sys.println("PASS: workspace typed lint and entry-less test discovery work across transitive dependencies");
-		} catch (error:haxe.Exception) {
+			println("PASS: workspace typed lint and entry-less test discovery work across transitive dependencies");
+		} catch (error:Exception) {
 			removeTree(base);
 			throw error;
 		}
@@ -55,7 +56,7 @@ class LintWorkspaceTypedMain {
 			'base = { path = "../base" }',
 			''
 		].join("\n"));
-		var midPath = Path.join([base, "mid/src/mid/Mover.hx"]);
+		var midPath = Paths.join([base, "mid/src/mid/Mover.hx"]);
 		write(base, "mid/src/mid/Mover.hx", [
 			'package mid;',
 			'',
@@ -110,7 +111,7 @@ class LintWorkspaceTypedMain {
 			''
 		].join("\n"));
 
-		var wsPath = Path.join([base, "demo.workspace.toml"]);
+		var wsPath = Paths.join([base, "demo.workspace.toml"]);
 		write(base, "demo.workspace.toml", [
 			'version = 1',
 			'buildDir = "build/workspace"',
@@ -129,37 +130,37 @@ class LintWorkspaceTypedMain {
 		].join("\n"));
 
 		// 1. TestEntry.writeIfAny returns null for a pure library and synthesizes an entry for an @:test project.
-		var libResolved = ProjectDiscovery.resolve(Path.join([base, "base/haxeon.toml"]), null, false, null, false);
-		if (TestEntry.writeIfAny(libResolved, Path.join([libResolved.buildDirectory, "test-entry"]), [],
+		var libResolved = ProjectDiscovery.resolve(Paths.join([base, "base/haxeon.toml"]), null, false, null, false);
+		if (TestEntry.writeIfAny(libResolved, Paths.join([libResolved.buildDirectory, "test-entry"]), [],
 			Target.detectHost(), "") != null)
-			throw new haxe.Exception("Expected TestEntry.writeIfAny to return null for a pure library without @:test functions");
+			throw new Exception("Expected TestEntry.writeIfAny to return null for a pure library without @:test functions");
 
-		var testResolved = ProjectDiscovery.resolve(Path.join([base, "mid/tests/haxeon.toml"]), null, false, null,
+		var testResolved = ProjectDiscovery.resolve(Paths.join([base, "mid/tests/haxeon.toml"]), null, false, null,
 			false);
-		var entryRoot = TestEntry.writeIfAny(testResolved, Path.join([testResolved.buildDirectory, "test-entry"]), [],
+		var entryRoot = TestEntry.writeIfAny(testResolved, Paths.join([testResolved.buildDirectory, "test-entry"]), [],
 			Target.detectHost(), "");
-		if (entryRoot == null || !FileSystem.exists(Path.join([entryRoot, TestEntry.MODULE + ".hx"])))
-			throw new haxe.Exception("Expected TestEntry.writeIfAny to synthesize TestEntry.hx for entry-less @:test project");
-		var withEntry = ProjectDiscovery.resolve(Path.join([base, "mid/tests/haxeon.toml"]), null, false,
+		if (entryRoot == null || !HostFiles.exists(Paths.join([entryRoot, TestEntry.MODULE + ".hx"])))
+			throw new Exception("Expected TestEntry.writeIfAny to synthesize TestEntry.hx for entry-less @:test project");
+		var withEntry = ProjectDiscovery.resolve(Paths.join([base, "mid/tests/haxeon.toml"]), null, false,
 			testResolved.manifest.withGeneratedEntry(TestEntry.MODULE, entryRoot), false);
 		if (withEntry.manifest.entry != TestEntry.MODULE)
-			throw new haxe.Exception('Expected generated entry "${TestEntry.MODULE}", got "${withEntry.manifest.entry}"');
+			throw new Exception('Expected generated entry "${TestEntry.MODULE}", got "${withEntry.manifest.entry}"');
 
 		// 2. TypedLint.findWorkspace catches the typedef mutation in transitive dep `mid`, ignores `excluded_pkg`, and types cleanly.
 		var report = TypedLint.findWorkspace("no-typedef-mutation", wsPath, [], base, "stdlib");
 		if (report.failed)
-			throw new haxe.Exception('Expected workspace lint to type cleanly, got failed=true:\n${report.lines.join("\n")}');
+			throw new Exception('Expected workspace lint to type cleanly, got failed=true:\n${report.lines.join("\n")}');
 		if (report.lines.length != 1)
-			throw new haxe.Exception('Expected exactly 1 no-typedef-mutation finding, got ${report.lines.length}:\n${report.lines.join("\n")}');
+			throw new Exception('Expected exactly 1 no-typedef-mutation finding, got ${report.lines.length}:\n${report.lines.join("\n")}');
 		var expectedPrefix = '$midPath:6: mutating field "x" on anonymous typedef "';
-		if (!StringTools.startsWith(report.lines[0], expectedPrefix))
-			throw new haxe.Exception('Expected finding starting with "$expectedPrefix", got "${report.lines[0]}"');
+		if (!report.lines[0].startsWith(expectedPrefix))
+			throw new Exception('Expected finding starting with "$expectedPrefix", got "${report.lines[0]}"');
 
 		// 3. Optional path filter narrows findings strictly to matching files/directories.
 		var filteredOut = TypedLint.findWorkspace("no-typedef-mutation", wsPath,
-			[Path.join([base, "mid/tests"])], base, "stdlib");
+			[Paths.join([base, "mid/tests"])], base, "stdlib");
 		if (filteredOut.failed || filteredOut.lines.length != 0)
-			throw new haxe.Exception('Expected path-filtered workspace lint to report 0 findings, got failed=${filteredOut.failed}:\n${filteredOut.lines.join("\n")}');
+			throw new Exception('Expected path-filtered workspace lint to report 0 findings, got failed=${filteredOut.failed}:\n${filteredOut.lines.join("\n")}');
 
 		// Clean workspace reports 0 findings and failed == false.
 		write(base, "mid/src/mid/Mover.hx", [
@@ -173,7 +174,7 @@ class LintWorkspaceTypedMain {
 		].join("\n"));
 		var cleanReport = TypedLint.findWorkspace("no-typedef-mutation", wsPath, [], base, "stdlib");
 		if (cleanReport.failed || cleanReport.lines.length != 0)
-			throw new haxe.Exception('Expected clean workspace to pass, got failed=${cleanReport.failed}:\n${cleanReport.lines.join("\n")}');
+			throw new Exception('Expected clean workspace to pass, got failed=${cleanReport.failed}:\n${cleanReport.lines.join("\n")}');
 
 		// 4b. Flat-layout rootPackage library (`flatlib/src/Roof.hx` declaring `package demo.flat;`) resolves its module name cleanly.
 		write(base, "flatlib/haxeon.toml", [
@@ -185,7 +186,7 @@ class LintWorkspaceTypedMain {
 			'name = "demo-flat"',
 			''
 		].join("\n"));
-		var roofPath = Path.join([base, "flatlib/src/Roof.hx"]);
+		var roofPath = Paths.join([base, "flatlib/src/Roof.hx"]);
 		write(base, "flatlib/src/Roof.hx", [
 			'package demo.flat;',
 			'',
@@ -206,7 +207,7 @@ class LintWorkspaceTypedMain {
 			'	return Roof.flatten(s);',
 			''
 		].join("\n"));
-		var flatWsPath = Path.join([base, "flat.workspace.toml"]);
+		var flatWsPath = Paths.join([base, "flat.workspace.toml"]);
 		write(base, "flat.workspace.toml", [
 			'version = 1',
 			'buildDir = "build/flat"',
@@ -218,14 +219,14 @@ class LintWorkspaceTypedMain {
 		].join("\n"));
 		var flatReport = TypedLint.findWorkspace("no-typedef-mutation", flatWsPath, [], base, "stdlib");
 		if (flatReport.failed)
-			throw new haxe.Exception('Expected flat-layout workspace lint to type cleanly, got failed=true:\n${flatReport.lines.join("\n")}');
+			throw new Exception('Expected flat-layout workspace lint to type cleanly, got failed=true:\n${flatReport.lines.join("\n")}');
 		if (flatReport.lines.length != 1)
-			throw new haxe.Exception('Expected exactly 1 finding in flat-layout package, got ${flatReport.lines.length}:\n${flatReport.lines.join("\n")}');
+			throw new Exception('Expected exactly 1 finding in flat-layout package, got ${flatReport.lines.length}:\n${flatReport.lines.join("\n")}');
 		var expectedRoofPrefix = '$roofPath:7: mutating field "pitch" on anonymous typedef "';
-		if (!StringTools.startsWith(flatReport.lines[0], expectedRoofPrefix))
-			throw new haxe.Exception('Expected flat-layout finding starting with "$expectedRoofPrefix", got "${flatReport.lines[0]}"');
+		if (!flatReport.lines[0].startsWith(expectedRoofPrefix))
+			throw new Exception('Expected flat-layout finding starting with "$expectedRoofPrefix", got "${flatReport.lines[0]}"');
 
-		sharedAsAlone(Path.join([base, "shared"]));
+		sharedAsAlone(Paths.join([base, "shared"]));
 
 		// 5. LintCommand CLI routing checks.
 		var calls:Array<String> = [];
@@ -236,17 +237,17 @@ class LintWorkspaceTypedMain {
 		if (LintCommand.run(["--only", "no-typedef-mutation", "--workspace", wsPath], null, null, wsTyped) != 0
 			|| calls.length != 1
 			|| calls[0] != 'no-typedef-mutation|$wsPath||')
-			throw new haxe.Exception('Unexpected workspace lint dispatch: $calls');
+			throw new Exception('Unexpected workspace lint dispatch: $calls');
 		calls = [];
 		if (LintCommand.run(["--only", "no-typedef-mutation,throw-non-exception", "--workspace", wsPath, "mid/src"],
 			null, null, wsTyped) != 0
 			|| calls.length != 2)
-			throw new haxe.Exception('Expected two typed workspace rule dispatches, got $calls');
+			throw new Exception('Expected two typed workspace rule dispatches, got $calls');
 		calls = [];
 		if (LintCommand.run(["--only", "no-typedef-mutation,unused-imports", "--workspace", wsPath], null, null,
 			wsTyped) != 0
 			|| calls.length != 1)
-			throw new haxe.Exception('Expected one typed dispatch beside the file rules, got $calls');
+			throw new Exception('Expected one typed dispatch beside the file rules, got $calls');
 		expectThrows(() -> LintCommand.run(["--fix", "--only", "no-typedef-mutation", "--workspace", wsPath], null,
 			null, wsTyped), "has no fix");
 		expectThrows(() -> LintCommand.run(["--only", "layering", "--exclude", "shadowed-local", "--workspace", wsPath],
@@ -281,11 +282,11 @@ class LintWorkspaceTypedMain {
 		write(base, "press/src/Press.hx",
 			"class Press {\n	public static function kind():shapes.Kind\n		return shapes.Kind.Lathe;\n}\n");
 		var listed = ["first", "first/tests", "second/tests", "third/tests", "press"],
-			workspace = Path.join([base, "shared.workspace.toml"]);
+			workspace = Paths.join([base, "shared.workspace.toml"]);
 		function writeWorkspace():Void
 			write(base, "shared.workspace.toml", 'version = 1\nbuildDir = "build/workspace"\n\n'
 				+ [for (path in listed)
-				'[[projects]]\npath = "$path/haxeon.toml"\nname = "${StringTools.replace(path, "/", "-")}"\n']
+				'[[projects]]\npath = "$path/haxeon.toml"\nname = "${path.replace("/", "-")}"\n']
 				.join("\n"));
 		writeWorkspace();
 
@@ -295,20 +296,20 @@ class LintWorkspaceTypedMain {
 				together = TypedLint.findWorkspace("no-typedef-mutation", workspace, [], base, "stdlib"),
 				names = together.cleared ?? [];
 			if (alone.failed != failed || alone.lines.length != findings || (alone.cleared ?? []).length != 0)
-				throw new haxe.Exception('$label: expected $findings findings and failed=$failed, got failed=${alone.failed}:\n${alone.lines.join("\n")}');
+				throw new Exception('$label: expected $findings findings and failed=$failed, got failed=${alone.failed}:\n${alone.lines.join("\n")}');
 			if (together.failed != alone.failed || together.lines.join("\n") != alone.lines.join("\n"))
-				throw new haxe.Exception('$label: typed together, failed=${together.failed} and:\n${together.lines.join("\n")}\nalone, failed=${alone.failed} and:\n${alone.lines.join("\n")}');
-			names.sort(Reflect.compare);
+				throw new Exception('$label: typed together, failed=${together.failed} and:\n${together.lines.join("\n")}\nalone, failed=${alone.failed} and:\n${alone.lines.join("\n")}');
+			std.Comparison.sort(names);
 			return names;
 		}
 		var clean = cleared("clean", 0, false);
 		if (clean.length < 2)
-			throw new haxe.Exception('Expected clean projects to be typed together, got $clean');
+			throw new Exception('Expected clean projects to be typed together, got $clean');
 
 		write(base, "second/src/second/Use.hx",
 			"package second;\n\ntypedef Counter = { n:Int }\n\nfunction use():Bool {\n	var counter:Counter = {n: 0};\n	counter.n = 1;\n	return true;\n}\n");
 		if (cleared("a finding", 1, false).indexOf("second-tests") >= 0)
-			throw new haxe.Exception("A project with a finding was cleared");
+			throw new Exception("A project with a finding was cleared");
 
 		write(base, "wrong/haxeon.toml", 'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "wrong"\n');
 		write(base, "wrong/src/wrong/Wrong.hx",
@@ -316,34 +317,34 @@ class LintWorkspaceTypedMain {
 		listed.push("wrong");
 		writeWorkspace();
 		if (cleared("a project that does not type", 1, true).indexOf("wrong") >= 0)
-			throw new haxe.Exception("A project that does not type was cleared");
+			throw new Exception("A project that does not type was cleared");
 	}
 
 	static function expectThrows(action:() -> Int, fragment:String):Void {
 		var message:Null<String> = null;
 		try
 			action()
-		catch (error:haxe.Exception)
-			message = Std.string(error);
+		catch (error:Exception)
+			message = ValueText.of(error);
 		if (message == null || !message.contains(fragment))
-			throw new haxe.Exception('Expected an error mentioning "$fragment", got ${message == null ? "none" : message}');
+			throw new Exception('Expected an error mentioning "$fragment", got ${message == null ? "none" : message}');
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

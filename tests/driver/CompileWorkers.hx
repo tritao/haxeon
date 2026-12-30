@@ -1,12 +1,16 @@
 package driver;
 
+import compiler.core.Paths;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerResponses;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.ProcessStatus;
 import std.net.TcpStream;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import std.process.Child;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
+import std.time.Clock;
 
 /** What one compile request answered: the status a one-shot compile would have exited with, and the messages it reported. */
 typedef CompileOutcome = {
@@ -22,9 +26,9 @@ class CompileWorker {
 	/** How long a server may say nothing before it counts as hung: longer than a slow machine's largest compile takes. */
 	static inline final SILENCE_SECONDS = 900;
 
-	final process:Process;
+	final process:Child;
 	final rendezvous:String;
-	final drained = new sys.thread.Lock();
+	final drained = new Semaphore();
 	var stdoutText = "";
 	var stderrText = "";
 
@@ -41,13 +45,14 @@ class CompileWorker {
 		this.rendezvous = rendezvous;
 		// Owned by this driver: a worker exits once the driver is gone, even in the middle of a compile that never ends.
 		// Drain stdout and stderr concurrently so the worker can never block on a full OS pipe buffer (4 KB on Windows).
-		process = new Process(command[0], command.slice(1).concat([rendezvous, '--owner=${driverProcessId()}']));
-		sys.thread.Thread.create(() -> {
-			stdoutText = try process.stdout.readAll().toString() catch (_:haxe.Exception) "";
+		process = ProcessStatus.start(command[0],
+			command.slice(1).concat([rendezvous, '--owner=${driverProcessId()}']));
+		Thread.spawn("test", () -> {
+			stdoutText = try ProcessStatus.readAll(ProcessStatus.output(process)).toString() catch (_:Exception) "";
 			drained.release();
 		});
-		sys.thread.Thread.create(() -> {
-			stderrText = try process.stderr.readAll().toString() catch (_:haxe.Exception) "";
+		Thread.spawn("test", () -> {
+			stderrText = try ProcessStatus.readAll(ProcessStatus.errors(process)).toString() catch (_:Exception) "";
 			drained.release();
 		});
 	}
@@ -57,7 +62,7 @@ class CompileWorker {
 		#if haxeon
 		return std.process.Environment.id();
 		#else
-		throw new haxe.Exception("The test driver runs only as Haxeon built it");
+		throw new Exception("The test driver runs only as Haxeon built it");
 		#end
 	}
 
@@ -66,15 +71,15 @@ class CompileWorker {
 		var known = port;
 		if (known != null)
 			return known;
-		var deadline = Sys.time() + 300;
-		while (!FileSystem.exists(rendezvous)) {
-			if (process.exitCode(false) != null || Sys.time() > deadline)
-				throw new haxe.Exception('the compile server did not start: ${printed()}');
-			Sys.sleep(0.02);
+		var deadline = Clock.unixTime() + 300;
+		while (!HostFiles.exists(rendezvous)) {
+			if (ProcessStatus.poll(process) != null || Clock.unixTime() > deadline)
+				throw new Exception('the compile server did not start: ${printed()}');
+			Clock.sleep(0.02);
 		}
-		var state = CompilerServerProtocol.decodeState(File.getContent(rendezvous));
+		var state = CompilerServerProtocol.decodeState(HostFiles.readText(rendezvous));
 		if (state == null)
-			throw new haxe.Exception('the compile server published an unreadable rendezvous file: $rendezvous');
+			throw new Exception('the compile server published an unreadable rendezvous file: $rendezvous');
 		token = state.token;
 		port = state.port;
 		return state.port;
@@ -85,7 +90,7 @@ class CompileWorker {
 		var port = ready();
 		var auth = token;
 		if (auth == null)
-			throw new haxe.Exception("compile server missing auth token");
+			throw new Exception("compile server missing auth token");
 		var socket = TcpStream.connectTo("127.0.0.1", port).unwrap();
 		socket.setReadTimeout(SILENCE_SECONDS).unwrap();
 		socket.setWriteTimeout(SILENCE_SECONDS).unwrap();
@@ -110,11 +115,11 @@ class CompileWorker {
 						_ = socket.close();
 						return {status: code, output: output.toString()};
 				}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			_ = socket.close();
 			if (alive())
 				process.kill();
-			process.exitCode();
+			ProcessStatus.wait(process);
 			return {status: 1,
 				output: output.toString() + 'the compile server stopped answering: $error\n${printed()}'};
 		}
@@ -129,18 +134,18 @@ class CompileWorker {
 	 * (`CompilerDriver.compile`). False when the marker does not appear while the server runs, which logs why.
 	 */
 	public function awaitLiveModule(output:String):Bool {
-		var marker = output + ".live.full", deadline = Sys.time() + 600;
-		while (!FileSystem.exists(marker)) {
-			if (!alive() || Sys.time() > deadline)
+		var marker = output + ".live.full", deadline = Clock.unixTime() + 600;
+		while (!HostFiles.exists(marker)) {
+			if (!alive() || Clock.unixTime() > deadline)
 				return false;
-			Sys.sleep(0.01);
+			Clock.sleep(0.01);
 		}
 		return true;
 	}
 
 	/** Whether the server is still running; one that stopped is not used again. */
 	public function alive():Bool
-		return process.exitCode(false) == null;
+		return ProcessStatus.poll(process) == null;
 
 	public function shutdown():Void {
 		var listening = port, auth = token;
@@ -149,10 +154,10 @@ class CompileWorker {
 				var socket = TcpStream.connectTo("127.0.0.1", listening).unwrap();
 				CompilerServerProtocol.writeRequest(socket, auth, Shutdown);
 				_ = socket.close();
-			} catch (_:haxe.Exception) {}
-		process.exitCode();
-		drained.wait();
-		drained.wait();
+			} catch (_:Exception) {}
+		ProcessStatus.wait(process);
+		drained.acquire();
+		drained.acquire();
 		process.close();
 	}
 
@@ -172,14 +177,14 @@ class CompileWorkers {
 	final command:Array<String>;
 	final directory:String;
 	final idle:Array<CompileWorker> = [];
-	final lock = new sys.thread.Mutex();
+	final lock = new Mutex();
 	var started = 0;
 
 	/** `command` starts a compile server once the rendezvous path is appended; rendezvous files go in `directory`. */
 	public function new(command:Array<String>, directory:String) {
 		this.command = command;
 		this.directory = directory;
-		FileSystem.createDirectory(directory);
+		HostFiles.createDirectory(directory);
 	}
 
 	/** Starts servers until `count` are idle, all at once, so the requests that follow do not wait for them one by one. */
@@ -192,7 +197,7 @@ class CompileWorkers {
 
 	/** The rendezvous path of the next server started; the caller holds `lock`. */
 	function rendezvous():String
-		return Path.join([directory, 'compile-worker-${started++}.json']);
+		return Paths.join([directory, 'compile-worker-${started++}.json']);
 
 	function acquire():CompileWorker {
 		lock.acquire();
@@ -243,7 +248,7 @@ class CompileWorkers {
 		lock.release();
 		var worker = new CompileWorker(command, path);
 		return {finish: () -> {
-			var outcome = try worker.compile(arguments) catch (error:haxe.Exception) {
+			var outcome = try worker.compile(arguments) catch (error:Exception) {
 				status: 1, output: 'the isolated compile server failed: $error\n'
 			};
 			worker.shutdown();
@@ -259,7 +264,7 @@ class CompileWorkers {
 			var result = use(worker);
 			release(worker);
 			return result;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			release(worker);
 			throw error;
 		}

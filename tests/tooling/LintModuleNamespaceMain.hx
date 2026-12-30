@@ -1,8 +1,9 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
 
 /**
  * `haxeon lint --only module-namespace` names each module-level variable or function reached through its module's name
@@ -12,8 +13,9 @@ import sys.io.File;
  */
 class LintModuleNamespaceMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-module-namespace-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(Path.join([base, "app/src/app"]));
+		var base = Paths.join([HostFiles.absolutePath("out"),
+			"lint-module-namespace-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(Paths.join([base, "app/src/app"]));
 		write(base, "app/haxeon.toml",
 			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
 		write(base, "app/src/app/Settings.hx", [
@@ -51,7 +53,7 @@ class LintModuleNamespaceMain {
 			'}',
 			''
 		].join("\n"));
-		var mainPath = Path.join([base, "app/src/app/Main.hx"]);
+		var mainPath = Paths.join([base, "app/src/app/Main.hx"]);
 
 		var report = TypedLint.find("module-namespace", [mainPath], "/");
 		function use(line:Int, written:String, member:String):String
@@ -80,7 +82,7 @@ class LintModuleNamespaceMain {
 			throw '--only module-namespace did not run the rule (status $status, ran $ran)';
 		expectThrows(() -> LintCommand.run(["--fix", "--only", "module-namespace", mainPath], null, typedRules),
 			"has no fix");
-		Sys.println("PASS: haxeon lint --only module-namespace names module members reached through their module's name");
+		println("PASS: haxeon lint --only module-namespace names module members reached through their module's name");
 	}
 
 	static function expect(label:String, actual:Array<String>, expected:Array<String>):Void
@@ -92,14 +94,14 @@ class LintModuleNamespaceMain {
 		try
 			action()
 		catch (error:Dynamic)
-			message = Std.string(error);
+			message = ValueText.of(error);
 		if (message == null || !message.contains(fragment))
 			throw 'Expected an error mentioning "$fragment", got ${message == null ? "none" : message}';
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 }

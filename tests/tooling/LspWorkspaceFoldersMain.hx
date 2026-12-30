@@ -4,50 +4,57 @@ import LspTestClient.request;
 import LspTestSupport.documentChangeMessage;
 import LspTestSupport.watchedFileMessage;
 import LspTestSupport.workspaceFolderChange;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol;
-import haxe.Json;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.HostSystem;
+import runtime.DynamicAccess;
+import runtime.SystemRandom;
+import runtime.ValueText;
 import std.fs.FileTree;
+import std.process.Environment;
+import std.time.Clock;
 import workspace.FileUri;
 
 /** Watched files, build configurations and workspace folders. */
 class LspWorkspaceFoldersMain {
 	static function main():Void {
 		// Outside the checkout: its build.hxml would make every folder below it part of the compiler's own project.
-		var temporaryRoot = Sys.getEnv(Sys.systemName() == "Windows" ? "TEMP" : "TMPDIR");
+		var temporaryRoot = Environment.variable(HostSystem.systemName() == "Windows" ? "TEMP" : "TMPDIR");
 		if (temporaryRoot == null || temporaryRoot.isEmpty())
 			temporaryRoot = "/tmp";
 		// Sys.time() in microseconds overflows Int on HashLink; a random suffix keeps concurrent runs apart.
-		var runId = Std.string(Math.floor(Sys.time() * 1000)) + "-" + Std.random(1000000);
-		var watchRoot = Path.join([temporaryRoot, "haxeon-lsp-watch-" + runId]),
-			watchSourceRoot = Path.join([watchRoot, "src"]),
-			watchAppRoot = Path.join([watchSourceRoot, "app"]),
-			watchLibRoot = Path.join([watchSourceRoot, "lib"]),
-			watchMainPath = Path.join([watchAppRoot, "Main.hx"]),
-			watchHelperPath = Path.join([watchLibRoot, "Helper.hx"]),
-			watchConfigPath = Path.join([watchRoot, "haxe.json"]),
+		var runId = ValueText.of(Math.floor(Clock.unixTime() * 1000)) + "-" + SystemRandom.next(1000000);
+		var watchRoot = Paths.join([temporaryRoot, "haxeon-lsp-watch-" + runId]),
+			watchSourceRoot = Paths.join([watchRoot, "src"]),
+			watchAppRoot = Paths.join([watchSourceRoot, "app"]),
+			watchLibRoot = Paths.join([watchSourceRoot, "lib"]),
+			watchMainPath = Paths.join([watchAppRoot, "Main.hx"]),
+			watchHelperPath = Paths.join([watchLibRoot, "Helper.hx"]),
+			watchConfigPath = Paths.join([watchRoot, "haxe.json"]),
 			watchMainSource =
 				"package app; import lib.Helper;\n#if watcher && !missing\nfunction buildSelected():Int return 1;\n#else\nfunction wrongBuild():Int return 0;\n#end\nstruct BuildPoint { public var x:Int; }\nfunction main():Int { var helper = new Helper(); return helper.answer(); }";
-		sys.FileSystem.createDirectory(watchRoot);
-		sys.FileSystem.createDirectory(watchSourceRoot);
-		sys.FileSystem.createDirectory(watchAppRoot);
-		sys.FileSystem.createDirectory(watchLibRoot);
-		sys.io.File.saveContent(watchConfigPath, '{"classPath":["src"],"main":"app.Main","defines":["watcher"]}');
-		sys.io.File.saveContent(watchMainPath, watchMainSource);
-		sys.io.File.saveContent(watchHelperPath,
+		HostFiles.createDirectory(watchRoot);
+		HostFiles.createDirectory(watchSourceRoot);
+		HostFiles.createDirectory(watchAppRoot);
+		HostFiles.createDirectory(watchLibRoot);
+		HostFiles.writeText(watchConfigPath, '{"classPath":["src"],"main":"app.Main","defines":["watcher"]}');
+		HostFiles.writeText(watchMainPath, watchMainSource);
+		HostFiles.writeText(watchHelperPath,
 			"package lib; class Helper { public function new() {} public function answer():Int return 1; }");
 		var watchProtocol = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
 			watchMainUri = FileUri.fromPath(watchMainPath),
 			watchHelperUri = FileUri.fromPath(watchHelperPath),
 			watchDocument = new LspDocument(watchMainUri, watchMainPath, 1, watchMainSource);
-		request(watchProtocol, Json.stringify({
+		request(watchProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 43,
 			method: "initialize",
 			params: {rootUri: FileUri.fromPath(watchRoot)}
 		}));
-		handle(watchProtocol, Json.stringify({
+		handle(watchProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -59,7 +66,7 @@ class LspWorkspaceFoldersMain {
 				}
 			}
 		}));
-		var buildSymbols = handle(watchProtocol, Json.stringify({
+		var buildSymbols = handle(watchProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 430,
 			method: "textDocument/documentSymbol",
@@ -68,7 +75,7 @@ class LspWorkspaceFoldersMain {
 			hasSelectedBuild = false,
 			hasWrongBuild = false,
 			hasStruct = false;
-		for (symbol in cast(Json.parse(buildSymbols[0]).result, Array<Dynamic>)) {
+		for (symbol in cast(DynamicJson.parse(buildSymbols[0]).result, Array<Dynamic>)) {
 			if (symbol.name == "buildSelected")
 				hasSelectedBuild = true;
 			if (symbol.name == "wrongBuild")
@@ -79,7 +86,7 @@ class LspWorkspaceFoldersMain {
 		if (!hasSelectedBuild || hasWrongBuild || !hasStruct)
 			throw "selected build defines did not control LSP symbols";
 		var firstWorkspaceDiagnostics = request(watchProtocol,
-			Json.stringify({
+			DynamicJson.stringify({
 				jsonrpc: "2.0",
 				id: 431,
 				method: "workspace/diagnostic",
@@ -90,7 +97,7 @@ class LspWorkspaceFoldersMain {
 			openedDiagnostic:Dynamic = null,
 			previousDiagnosticUri = "";
 		for (report in cast(firstWorkspaceDiagnostics.result.items, Array<Dynamic>)) {
-			if (previousDiagnosticUri != "" && Reflect.compare(previousDiagnosticUri, report.uri) > 0)
+			if (previousDiagnosticUri != "" && std.Comparison.compare(previousDiagnosticUri, report.uri) > 0)
 				throw "workspace diagnostics were not ordered deterministically";
 			previousDiagnosticUri = report.uri;
 			previousWorkspaceDiagnostics.push({uri: report.uri, value: report.resultId});
@@ -103,7 +110,7 @@ class LspWorkspaceFoldersMain {
 			|| openedDiagnostic == null
 			|| openedDiagnostic.version != 1)
 			throw "workspace diagnostics omitted open or indexed unopened sources";
-		var unchangedWorkspaceDiagnostics = request(watchProtocol, Json.stringify({
+		var unchangedWorkspaceDiagnostics = request(watchProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 432,
 			method: "workspace/diagnostic",
@@ -112,9 +119,9 @@ class LspWorkspaceFoldersMain {
 		for (report in cast(unchangedWorkspaceDiagnostics.result.items, Array<Dynamic>))
 			if (report.kind != "unchanged")
 				throw "workspace diagnostics did not reuse unchanged document results";
-		sys.io.File.saveContent(watchHelperPath, "package lib; class Helper {");
+		HostFiles.writeText(watchHelperPath, "package lib; class Helper {");
 		handle(watchProtocol, watchedFileMessage(watchHelperUri, 2));
-		var changedWorkspaceDiagnostics = request(watchProtocol, Json.stringify({
+		var changedWorkspaceDiagnostics = request(watchProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 433,
 			method: "workspace/diagnostic",
@@ -129,17 +136,17 @@ class LspWorkspaceFoldersMain {
 			|| changedUnopened.items.length == 0
 			|| changedUnopened.resultId == unopenedDiagnostic.resultId)
 			throw "workspace diagnostics did not invalidate an edited unopened source";
-		sys.io.File.saveContent(watchHelperPath,
+		HostFiles.writeText(watchHelperPath,
 			"package lib; class Helper { public function new() {} public function answer():Int return 2; public function diskOnly():Int return 3; }");
 		handle(watchProtocol, watchedFileMessage(watchHelperUri, 2));
-		watchMainSource = StringTools.replace(watchMainSource, "helper.answer", "helper.diskOnly");
+		watchMainSource = watchMainSource.replace("helper.answer", "helper.diskOnly");
 		watchDocument = watchDocument.replaced(2, watchMainSource) ?? watchDocument;
 		handle(watchProtocol, documentChangeMessage(watchMainUri, 2, watchMainSource));
 		if (!definitionTargets(watchProtocol, watchMainUri, watchDocument, "diskOnly", 44, watchHelperUri))
 			throw "external source edit did not refresh unopened navigation";
 		var overlaySource =
 			"package lib; class Helper { public function new() {} public function answer():Int return 4; public function overlayOnly():Int return 5; }";
-		handle(watchProtocol, Json.stringify({
+		handle(watchProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -151,71 +158,71 @@ class LspWorkspaceFoldersMain {
 				}
 			}
 		}));
-		watchMainSource = StringTools.replace(watchMainSource, "helper.diskOnly", "helper.overlayOnly");
+		watchMainSource = watchMainSource.replace("helper.diskOnly", "helper.overlayOnly");
 		watchDocument = watchDocument.replaced(3, watchMainSource) ?? watchDocument;
 		handle(watchProtocol, documentChangeMessage(watchMainUri, 3, watchMainSource));
-		sys.io.File.saveContent(watchHelperPath,
+		HostFiles.writeText(watchHelperPath,
 			"package lib; class Helper { public function new() {} public function answer():Int return 6; public function newestDisk():Int return 7; }");
 		handle(watchProtocol, watchedFileMessage(watchHelperUri, 2));
 		if (!definitionTargets(watchProtocol, watchMainUri, watchDocument, "overlayOnly", 45, watchHelperUri))
 			throw "disk watcher overrode an open document overlay";
-		handle(watchProtocol, Json.stringify({
+		handle(watchProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didClose",
 			params: {textDocument: {uri: watchHelperUri}}
 		}));
-		watchMainSource = StringTools.replace(watchMainSource, "helper.overlayOnly", "helper.newestDisk");
+		watchMainSource = watchMainSource.replace("helper.overlayOnly", "helper.newestDisk");
 		watchDocument = watchDocument.replaced(4, watchMainSource) ?? watchDocument;
 		handle(watchProtocol, documentChangeMessage(watchMainUri, 4, watchMainSource));
 		if (!definitionTargets(watchProtocol, watchMainUri, watchDocument, "newestDisk", 47, watchHelperUri))
 			throw "closing an overlay did not restore the newest disk source";
-		sys.FileSystem.deleteFile(watchHelperPath);
+		HostFiles.deleteFile(watchHelperPath);
 		handle(watchProtocol, watchedFileMessage(watchHelperUri, 3));
 		if (definitionTargets(watchProtocol, watchMainUri, watchDocument, "newestDisk", 48, watchHelperUri))
 			throw "deleted source remained in semantic completion";
-		var alternateRoot = Path.join([watchRoot, "alternate"]);
-		sys.FileSystem.createDirectory(alternateRoot);
-		sys.io.File.saveContent(Path.join([alternateRoot, "Alternate.hx"]), "class Alternate {}");
-		sys.io.File.saveContent(watchConfigPath, '{"classPath":["alternate"]}');
+		var alternateRoot = Paths.join([watchRoot, "alternate"]);
+		HostFiles.createDirectory(alternateRoot);
+		HostFiles.writeText(Paths.join([alternateRoot, "Alternate.hx"]), "class Alternate {}");
+		HostFiles.writeText(watchConfigPath, '{"classPath":["alternate"]}');
 		handle(watchProtocol, watchedFileMessage(FileUri.fromPath(watchConfigPath), 2));
-		if (!watchProtocol.project.hasDiskSource(Path.join([alternateRoot, "Alternate.hx"])))
+		if (!watchProtocol.project.hasDiskSource(Paths.join([alternateRoot, "Alternate.hx"])))
 			throw "Haxe configuration change did not refresh source roots";
-		var secondRoot = Path.join([watchRoot, "second"]),
-			secondConfigPath = Path.join([watchRoot, "second.hxml"]);
-		sys.FileSystem.createDirectory(secondRoot);
-		sys.io.File.saveContent(Path.join([secondRoot, "Second.hx"]), "class Second {}");
-		sys.io.File.saveContent(secondConfigPath, "-cp second\n-main Second\n");
+		var secondRoot = Paths.join([watchRoot, "second"]),
+			secondConfigPath = Paths.join([watchRoot, "second.hxml"]);
+		HostFiles.createDirectory(secondRoot);
+		HostFiles.writeText(Paths.join([secondRoot, "Second.hx"]), "class Second {}");
+		HostFiles.writeText(secondConfigPath, "-cp second\n-main Second\n");
 		handle(watchProtocol, watchedFileMessage(FileUri.fromPath(secondConfigPath), 1));
 		if (watchProtocol.project.configurations.length != 2
 			|| watchProtocol.project.configurations[0].id == watchProtocol.project.configurations[1].id)
 			throw "discovered Haxe builds did not receive stable distinct identities";
-		handle(watchProtocol, Json.stringify({
+		handle(watchProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "workspace/didChangeConfiguration",
 			params: {settings: {haxeon: {configuration: secondConfigPath}}}
 		}));
-		if (Needed.present(watchProtocol.project.configurationFor(Path.join([alternateRoot, "Alternate.hx"])),
+		if (Needed.present(watchProtocol.project.configurationFor(Paths.join([alternateRoot, "Alternate.hx"])),
 			"watchProtocol.project.configurationFor(Path.join([alternateRoot, \"Alternate.hx\"]))").file
 			!= secondConfigPath)
 			throw "explicit Haxe build selection did not override path ownership";
 		FileTree.removeAll(watchRoot).unwrap();
-		var folderRoot = Path.join([temporaryRoot, "haxeon-lsp-folders-" + runId]),
-			folderA = Path.join([folderRoot, "folder-a"]),
-			folderB = Path.join([folderRoot, "folder-b"]),
-			folderASource = Path.join([folderA, "src"]),
-			folderBSource = Path.join([folderB, "src"]),
-			folderAPath = Path.join([folderASource, "FolderA.hx"]),
-			folderBPath = Path.join([folderBSource, "FolderB.hx"]),
+		var folderRoot = Paths.join([temporaryRoot, "haxeon-lsp-folders-" + runId]),
+			folderA = Paths.join([folderRoot, "folder-a"]),
+			folderB = Paths.join([folderRoot, "folder-b"]),
+			folderASource = Paths.join([folderA, "src"]),
+			folderBSource = Paths.join([folderB, "src"]),
+			folderAPath = Paths.join([folderASource, "FolderA.hx"]),
+			folderBPath = Paths.join([folderBSource, "FolderB.hx"]),
 			folderAUri = FileUri.fromPath(folderAPath),
 			folderBUri = FileUri.fromPath(folderBPath);
 		for (path in [folderRoot, folderA, folderB, folderASource, folderBSource])
-			sys.FileSystem.createDirectory(path);
-		sys.io.File.saveContent(Path.join([folderA, "build.hxml"]), "-cp src\n-main FolderA\n");
-		sys.io.File.saveContent(Path.join([folderB, "build.hxml"]), "-cp src\n-main FolderB\n");
-		sys.io.File.saveContent(folderAPath, "function main():Int return 1;");
-		sys.io.File.saveContent(folderBPath, "function main():Int return 2;");
+			HostFiles.createDirectory(path);
+		HostFiles.writeText(Paths.join([folderA, "build.hxml"]), "-cp src\n-main FolderA\n");
+		HostFiles.writeText(Paths.join([folderB, "build.hxml"]), "-cp src\n-main FolderB\n");
+		HostFiles.writeText(folderAPath, "function main():Int return 1;");
+		HostFiles.writeText(folderBPath, "function main():Int return 2;");
 		var folderProtocol = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true));
-		request(folderProtocol, Json.stringify({
+		request(folderProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 434,
 			method: "initialize",
@@ -223,7 +230,7 @@ class LspWorkspaceFoldersMain {
 		}));
 		if (!folderProtocol.project.hasDiskSource(folderAPath) || folderProtocol.project.hasDiskSource(folderBPath))
 			throw "initial workspace folders were not indexed independently";
-		handle(folderProtocol, Json.stringify({
+		handle(folderProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -231,11 +238,11 @@ class LspWorkspaceFoldersMain {
 					uri: folderAUri,
 					languageId: "haxe",
 					version: 1,
-					text: sys.io.File.getContent(folderAPath)
+					text: HostFiles.readText(folderAPath)
 				}
 			}
 		}));
-		var initialFolderTokens = request(folderProtocol, Json.stringify({
+		var initialFolderTokens = request(folderProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 4341,
 			method: "textDocument/semanticTokens/full",
@@ -247,7 +254,7 @@ class LspWorkspaceFoldersMain {
 		}]));
 		if (folderProtocol.project.hasDiskSource(folderAPath) || !folderProtocol.project.hasDiskSource(folderBPath))
 			throw "workspace folder replacement did not update indexed disk sources";
-		var retainedSymbols = request(folderProtocol, Json.stringify({
+		var retainedSymbols = request(folderProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 435,
 			method: "textDocument/documentSymbol",
@@ -255,20 +262,20 @@ class LspWorkspaceFoldersMain {
 		}));
 		if (retainedSymbols.result.length == 0)
 			throw "removing a workspace folder discarded its open document overlay";
-		var refreshedFolderTokens = request(folderProtocol, Json.stringify({
+		var refreshedFolderTokens = request(folderProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 4351,
 			method: "textDocument/semanticTokens/full/delta",
 			params: {textDocument: {uri: folderAUri}, previousResultId: initialFolderTokens.result.resultId}
 		}));
-		if (!Reflect.hasField(refreshedFolderTokens.result, "data"))
+		if (!DynamicAccess.hasField(refreshedFolderTokens.result, "data"))
 			throw "workspace folder changes did not invalidate semantic token history";
-		handle(folderProtocol, Json.stringify({
+		handle(folderProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didClose",
 			params: {textDocument: {uri: folderAUri}}
 		}));
-		var folderDiagnostics = request(folderProtocol, Json.stringify({
+		var folderDiagnostics = request(folderProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 436,
 			method: "workspace/diagnostic",
@@ -291,7 +298,7 @@ class LspWorkspaceFoldersMain {
 		// No folder is a project any more, so names resolve in the SDK's packages; diagnosing those took two minutes.
 		if (folderProtocol.project.implicitConfiguration == null)
 			throw "an unconfigured workspace did not get the SDK's packages";
-		var unconfiguredDiagnostics = request(folderProtocol, Json.stringify({
+		var unconfiguredDiagnostics = request(folderProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 437,
 			method: "workspace/diagnostic",
@@ -301,11 +308,11 @@ class LspWorkspaceFoldersMain {
 				[for (report in cast(unconfiguredDiagnostics.result.items, Array<Dynamic>))(report.uri:String)];
 		if (unconfiguredUris.indexOf(folderAUri) < 0 || unconfiguredUris.indexOf(folderBUri) < 0)
 			throw "workspace diagnostics omitted the files of an unconfigured folder";
-		var packagesUri = FileUri.fromPath(sys.FileSystem.absolutePath("packages")) + "/";
+		var packagesUri = FileUri.fromPath(HostFiles.absolutePath("packages")) + "/";
 		for (reported in unconfiguredUris)
-			if (StringTools.startsWith(reported, packagesUri))
+			if (reported.startsWith(packagesUri))
 				throw 'workspace diagnostics analysed a package of the SDK: $reported';
 		FileTree.removeAll(folderRoot).unwrap();
-		Sys.println("PASS: LSP follows watched files, build configurations and workspace folders");
+		println("PASS: LSP follows watched files, build configurations and workspace folders");
 	}
 }

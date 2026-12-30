@@ -32,6 +32,6 @@ class TryExitPatchMain {
 		if (live.callInt(mainId) != 304)
 			throw "The patched function kept its old body";
 		live.dispose();
-		Sys.println("PASS: a function that leaves a try body early is patchable");
+		println("PASS: a function that leaves a try body early is patchable");
 	}
 }

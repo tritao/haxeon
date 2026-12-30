@@ -24,6 +24,6 @@ class MapValuesMain {
 		live.dispose();
 		if (code != 0)
 			throw 'Map value iteration or nested capture failed: $code';
-		Sys.println("PASS: map value iteration and nested capture");
+		println("PASS: map value iteration and nested capture");
 	}
 }

@@ -4,11 +4,11 @@ import LspTestSupport.applyLspEdit;
 import LspTestSupport.hasSemanticToken;
 import LspTestSupport.semanticTokenLength;
 import LspTestSupport.utf16Of;
+import compiler.core.DynamicJson;
 import editor.lsp.ByteOffset;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol;
-import haxe.Json;
 
 /** Document positions, incremental synchronization and formatting edits. */
 class LspDocumentsMain {
@@ -52,7 +52,7 @@ class LspDocumentsMain {
 			incrementalUri = "file:///workspace/ProtocolIncremental.hx",
 			incrementalSource = "function main():Int return 1;";
 		request(incrementalProtocol, '{"jsonrpc":"2.0","id":8921,"method":"initialize","params":{}}');
-		handle(incrementalProtocol, Json.stringify({
+		handle(incrementalProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -65,7 +65,7 @@ class LspDocumentsMain {
 			}
 		}));
 		var numberOffset = utf16Of(incrementalSource, "1");
-		handle(incrementalProtocol, Json.stringify({
+		handle(incrementalProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didChange",
 			params: {
@@ -79,7 +79,7 @@ class LspDocumentsMain {
 				]
 			}
 		}));
-		var incrementallyUpdatedTokens = request(incrementalProtocol, Json.stringify({
+		var incrementallyUpdatedTokens = request(incrementalProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 8922,
 			method: "textDocument/semanticTokens/full",
@@ -94,7 +94,7 @@ class LspDocumentsMain {
 				"function main():Int {\nvar text = \"{ literal }\"; // }\nif (true) {\nreturn 42;   \n}\n}\n",
 			formattingDocument = new LspDocument(formattingUri, "/workspace/Formatting.hx", 1, formattingSource);
 		request(formattingProtocol, '{"jsonrpc":"2.0","id":8923,"method":"initialize","params":{}}');
-		handle(formattingProtocol, Json.stringify({
+		handle(formattingProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -106,7 +106,7 @@ class LspDocumentsMain {
 				}
 			}
 		}));
-		var formattingResponse = request(formattingProtocol, Json.stringify({
+		var formattingResponse = request(formattingProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 8924,
 			method: "textDocument/formatting",
@@ -116,7 +116,7 @@ class LspDocumentsMain {
 		if (formattingResponse.result.length != 1
 			|| !applyLspEdit(formattingDocument, formattingResponse.result[0]).contains("\n\t\treturn 42;\n"))
 			throw "LSP document formatting did not map the compiler edit";
-		var rangeFormattingResponse = request(formattingProtocol, Json.stringify({
+		var rangeFormattingResponse = request(formattingProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 8925,
 			method: "textDocument/rangeFormatting",
@@ -129,6 +129,6 @@ class LspDocumentsMain {
 			rangeFormattedSource = applyLspEdit(formattingDocument, rangeFormattingResponse.result[0]);
 		if (!rangeFormattedSource.contains("\nvar text") || !rangeFormattedSource.contains("\n\t\treturn 42;\n"))
 			throw "LSP range formatting changed lines outside its requested range";
-		Sys.println("PASS: LSP documents synchronize incrementally and format through the compiler");
+		println("PASS: LSP documents synchronize incrementally and format through the compiler");
 	}
 }

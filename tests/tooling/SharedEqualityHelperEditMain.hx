@@ -1,8 +1,11 @@
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 /**
  * A structural equality helper reached from two comparisons is needed by both helpers that call it, though it has
@@ -12,8 +15,8 @@ import sys.io.File;
  */
 class SharedEqualityHelperEditMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/shared-equality-helper-edit-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/shared-equality-helper-edit-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		// Left and Right both contain an Inner, so the helper for Inner is shared by the helpers for Left and Right.
 		var files = [
 			"Inner.hx"
@@ -36,30 +39,29 @@ class SharedEqualityHelperEditMain {
 			try {
 				CompilerDriver.compile(CompilerArguments.parse(args.concat(paths)), _ -> {}, session);
 			} catch (error:Dynamic) {
-				throw '$label: ${Std.string(error).split("\n")[0]}';
+				throw '$label: ${ValueText.of(error).split("\n")[0]}';
 			}
-			return Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [root + "/main.hl"]);
+			return ProcessStatus.run(Environment.variable("HAXEON_SDK") + "/bin/hl", [root + "/main.hl"]);
 		}
 		// Whichever of the two comparisons has the shared helper's origin, stop comparing in each in turn.
 		for (edited in ["P.hx", "Q.hx"]) {
 			for (name => text in files)
-				File.saveContent(root + "/" + name, text);
+				HostFiles.writeText(root + "/" + name, text);
 			var session = new CompilerSession();
 			var first = build(session, '$edited, first build');
 			if (first != 11)
 				throw '$edited: the first build returned $first, expected 11';
-			File.saveContent(root + "/" + edited,
-				StringTools.replace(Needed.present(files.get(edited), edited), "return std.Equality.equals(a, b);",
-				"return true;"));
+			HostFiles.writeText(root + "/" + edited,
+				Needed.present(files.get(edited), edited).replace("return std.Equality.equals(a, b);", "return true;"));
 			// P.same(l, l) is true either way; Q.same(r, other) is false until Q stops comparing.
 			var expected = edited == "Q.hx" ? 111 : 11;
 			var second = build(session, '$edited stops comparing');
 			if (second != expected)
 				throw '$edited stops comparing: the build returned $second, expected $expected';
 		}
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: an equality helper shared by two comparisons survives an edit of one of them");
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
+		println("PASS: an equality helper shared by two comparisons survives an edit of one of them");
 	}
 }

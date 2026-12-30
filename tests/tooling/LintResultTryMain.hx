@@ -1,14 +1,13 @@
 import compiler.Compiler;
+import compiler.core.Paths;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
-import haxe.Exception;
-import haxe.io.Path;
 import lint.LintCommand;
 import lint.ResultTryLint;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Verifies the opt-in `result-try` lint rule and its `--fix` auto-migrator:
@@ -19,17 +18,17 @@ import sys.io.File;
  */
 class LintResultTryMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-result-try-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-result-try-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(base);
 		try {
 			testResultTry(base);
 			testPlacement(base);
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: result-try lint rule detects, auto-fixes idempotently, respects @lint:off, and skips unsafe cases");
+		println("PASS: result-try lint rule detects, auto-fixes idempotently, respects @lint:off, and skips unsafe cases");
 	}
 
 	/**
@@ -37,7 +36,7 @@ class LintResultTryMain {
 	 * compiles, is formatted, and has no finding left, a switch in another's subject included.
 	 */
 	static function testPlacement(base:String):Void {
-		var path = Path.join([base, "Placement.hx"]);
+		var path = Paths.join([base, "Placement.hx"]);
 		function propagating(indent:String, subject:String):String
 			return 'switch $subject {\n$indent\tcase Ok(v): v;\n$indent\tcase Err(e): return Err(e);\n$indent}';
 		function source(statement:(indent:String, subject:String) -> String,
@@ -72,17 +71,17 @@ class LintResultTryMain {
 				'function main():Void {}',
 				''
 			].join("\n");
-		File.saveContent(path, source(propagating, propagating, propagating("\t", '(${propagating("\t", "all")})')));
+		HostFiles.writeText(path, source(propagating, propagating, propagating("\t", '(${propagating("\t", "all")})')));
 		var wanted = source((_, subject) -> subject == "await f" ? "(await f)?;" : '$subject?;',
 			(_, subject) -> '($subject?)', "(all?)?"),
 			config = new ProjectFormat().forFile(path);
-		var unformatted = File.getContent(path), formatted = Formatter.format(unformatted, config);
+		var unformatted = HostFiles.readText(path), formatted = Formatter.format(unformatted, config);
 		if (formatted == null)
 			throw new Exception("the placement sample does not format");
-		File.saveContent(path, formatted);
+		HostFiles.writeText(path, formatted);
 		if (LintCommand.run(["--fix", "--only", "result-try", path]) != 0)
 			throw new Exception("result-try --fix returned non-zero on the placement sample");
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		if (fixed != wanted)
 			throw new Exception('result-try --fix wrote:\n$fixed\nwanted:\n$wanted');
 		if (Formatter.format(fixed, config) != fixed)
@@ -95,7 +94,7 @@ class LintResultTryMain {
 	}
 
 	static function testResultTry(base:String):Void {
-		var path = Path.join([base, "ResultTry.hx"]);
+		var path = Paths.join([base, "ResultTry.hx"]);
 		var source = [
 			'function demo(cond:Bool, a:Result<Int, String>, b:Result<Int, String>):Result<Int, String> {',
 			'\tfinal x = switch parse("42") {',
@@ -134,7 +133,7 @@ class LintResultTryMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		// Opt-in isolation: default lint must not fire.
 		if (LintCommand.run([path]) != 0)
@@ -150,7 +149,7 @@ class LintResultTryMain {
 		if (LintCommand.run(["--fix", "--only", "result-try", path]) != 0)
 			throw new Exception("result-try --fix returned non-zero");
 
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		var expected = [
 			'function demo(cond:Bool, a:Result<Int, String>, b:Result<Int, String>):Result<Int, String> {',
 			'\tfinal x = parse("42")?;',
@@ -172,17 +171,17 @@ class LintResultTryMain {
 			throw new Exception('result-try still flagged fixed file:\n$fixed');
 		if (LintCommand.run(["--fix", "--only", "result-try", path]) != 0)
 			throw new Exception("second result-try --fix returned non-zero");
-		if (File.getContent(path) != fixed)
-			throw new Exception('result-try --fix was not idempotent:\n${File.getContent(path)}');
+		if (HostFiles.readText(path) != fixed)
+			throw new Exception('result-try --fix was not idempotent:\n${HostFiles.readText(path)}');
 
 		// @lint:off suppression.
-		var offPath = Path.join([base, "ResultTryOff.hx"]);
-		File.saveContent(offPath, "// @lint:off result-try: keep explicit switch\n" + source);
+		var offPath = Paths.join([base, "ResultTryOff.hx"]);
+		HostFiles.writeText(offPath, "// @lint:off result-try: keep explicit switch\n" + source);
 		if (LintCommand.run(["--only", "result-try", offPath]) != 0)
 			throw new Exception("result-try ignored @lint:off");
 
 		// Safe skips: wrapped Err, extra statements, transformed Ok, guards, comments, mismatched var, default arm, #if.
-		var skipPath = Path.join([base, "ResultTrySkip.hx"]);
+		var skipPath = Paths.join([base, "ResultTrySkip.hx"]);
 		var skipSource = [
 			'function skips(expr:Result<Int, String>, other:String):Result<Int, String> {',
 			'\tfinal wrapped = switch expr {',
@@ -232,7 +231,7 @@ class LintResultTryMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(skipPath, skipSource);
+		HostFiles.writeText(skipPath, skipSource);
 		var skipFindings = ResultTryLint.find(skipPath, skipSource, FormatTokenTools.code(skipPath, skipSource));
 		if (skipFindings.length != 0)
 			throw new Exception('expected 0 findings on result-try safe-skip file, got $skipFindings');
@@ -240,7 +239,7 @@ class LintResultTryMain {
 			throw new Exception("result-try flagged safe-skip file");
 		if (LintCommand.run(["--fix", "--only", "result-try", skipPath]) != 0)
 			throw new Exception("result-try --fix returned non-zero on safe-skip file");
-		if (File.getContent(skipPath) != skipSource)
-			throw new Exception('result-try --fix modified safe-skip file:\n${File.getContent(skipPath)}');
+		if (HostFiles.readText(skipPath) != skipSource)
+			throw new Exception('result-try --fix modified safe-skip file:\n${HostFiles.readText(skipPath)}');
 	}
 }

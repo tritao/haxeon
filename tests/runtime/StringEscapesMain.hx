@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.LoadedModule;
 
 /**
@@ -157,11 +158,11 @@ class StringEscapesMain {
 				checker.update("Main.hx", 'function main():Int { var s = $literal; return s.byteLength(); }');
 				checker.compile("Main");
 			} catch (error:Dynamic) {
-				rejected = Std.string(error).contains("Invalid escape sequence");
+				rejected = ValueText.of(error).contains("Invalid escape sequence");
 			}
 			if (!rejected)
 				throw 'The malformed escape in $literal was not rejected';
 		}
-		Sys.println("PASS: string escapes decode \\x, \\u, \\u{...}, octal and \\' in both literal forms");
+		println("PASS: string escapes decode \\x, \\u, \\u{...}, octal and \\' in both literal forms");
 	}
 }

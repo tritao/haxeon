@@ -1,10 +1,11 @@
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.ffi.AbiType;
 import std.ffi.Library;
+import std.process.Environment;
 
 class NativeCallMain {
 	static function main():Void {
-		var library = Library.open(Sys.args()[0]).unwrap();
+		var library = Library.open(Environment.arguments()[0]).unwrap();
 		var add = library.resolve("native_fixture_add", [AbiType.I32, AbiType.I32], AbiType.I32).unwrap();
 		if (add.callI32([19, 23]) != 42)
 			throw "native integer call returned the wrong value";
@@ -28,6 +29,6 @@ class NativeCallMain {
 			closedRejected = true;
 		if (!closedRejected)
 			throw "closed native library resolved a new function";
-		Sys.println("PASS: ordinary C symbols load and invoke through the native call bridge");
+		println("PASS: ordinary C symbols load and invoke through the native call bridge");
 	}
 }

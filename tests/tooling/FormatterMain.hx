@@ -202,7 +202,7 @@ class FormatterMain {
 			throw 'A leading #! line changed:\n$source\nbecame\n$once';
 		var spaced = Needed.present(Formatter.format("#!/usr/bin/env haxeon\nfunction main(){Sys.println(1);}\n",
 			FormatConfigTools.make(4, false)), "shebang format");
-		if (!StringTools.startsWith(spaced, "#!/usr/bin/env haxeon\nfunction main() {"))
+		if (!spaced.startsWith("#!/usr/bin/env haxeon\nfunction main() {"))
 			throw 'Code after a #! line was not formatted:\n$spaced';
 	}
 
@@ -496,7 +496,7 @@ class FormatterMain {
 		if (markerInString != expectedMarkerInString)
 			throw "formatter markers inside strings changed formatting state";
 
-		var crlf = Formatter.format(StringTools.replace(source, "\n", "\r\n"), FormatConfigTools.make(2, true));
+		var crlf = Formatter.format(source.replace("\n", "\r\n"), FormatConfigTools.make(2, true));
 		if (crlf == null || !crlf.contains("\r\n")
 			|| crlf.utf8Bytes().indexOf("\n") != crlf.utf8Bytes().indexOf("\r\n") + 1)
 			throw "formatter did not preserve CRLF output";
@@ -517,7 +517,7 @@ class FormatterMain {
 		assertAsyncAwaitSyntaxAndFormatting();
 		assertWave1Fixes();
 
-		Sys.println("PASS: lossless width-aware formatter");
+		println("PASS: lossless width-aware formatter");
 	}
 
 	static function assertAsyncAwaitSyntaxAndFormatting():Void {

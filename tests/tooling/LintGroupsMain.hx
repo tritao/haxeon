@@ -1,9 +1,8 @@
 import cli.CliHelp;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.UsageError;
 import compiler.driver.CompilerServerProtocol;
-import haxe.Exception;
-import haxe.io.Path;
 import lint.CatchCleanupDeferLint;
 import lint.CatchStringLint;
 import lint.LintCommand;
@@ -11,11 +10,12 @@ import lint.LintRegistry;
 import lint.SilentCatchLint;
 import lint.TypedLint;
 import lint.UnwrapInTryLint;
+import platform.HostFiles;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.fs.Files;
 
 /**
  * Verifies lint rule groups (`default`, `style`, `correctness`, `all`), CLI flags (`--all`, comma-separated and
@@ -24,8 +24,8 @@ import sys.io.File;
  */
 class LintGroupsMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-groups-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-groups-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(base);
 		try {
 			testStyleGroupAndMultiRuleFix(base);
 			testCorrectnessGroupAndAll(base);
@@ -38,18 +38,18 @@ class LintGroupsMain {
 			testCatchCleanupDeferOptInRule(base);
 			testRuleRegistryAndCliHelpSync(base);
 			testValidationErrors(base);
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: lint groups, --all, --only, --exclude, multi-rule --fix, and [lint] manifest config work");
+		println("PASS: lint groups, --all, --only, --exclude, multi-rule --fix, and [lint] manifest config work");
 	}
 
 	static function testStyleGroupAndMultiRuleFix(base:String):Void {
-		var dir = Path.join([base, "style"]);
-		FileSystem.createDirectory(dir);
-		var path = Path.join([dir, "StyleSample.hx"]);
+		var dir = Paths.join([base, "style"]);
+		HostFiles.createDirectory(dir);
+		var path = Paths.join([dir, "StyleSample.hx"]);
 		var source = [
 			'class Box {',
 			'\tpublic var value:Int;',
@@ -69,15 +69,15 @@ class LintGroupsMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		// Default lint (without [lint] manifest) runs only the 5 universal stock-Haxe-safe syntax rules.
 		if (LintCommand.run([path]) != 0)
 			throw new Exception("default lint should not report style-only rules without [lint] manifest");
 
 		// `prefer-final` remains opt-in under `style`, not in `default`.
-		var finalOnlyPath = Path.join([dir, "FinalOnly.hx"]);
-		File.saveContent(finalOnlyPath, 'function f():Int {\n\tvar x = 1;\n\treturn x;\n}\n');
+		var finalOnlyPath = Paths.join([dir, "FinalOnly.hx"]);
+		HostFiles.writeText(finalOnlyPath, 'function f():Int {\n\tvar x = 1;\n\treturn x;\n}\n');
 		if (LintCommand.run([finalOnlyPath]) != 0)
 			throw new Exception("default lint should not report opt-in prefer-final");
 		if (LintCommand.run(["--only", "style", finalOnlyPath]) != 1)
@@ -91,7 +91,7 @@ class LintGroupsMain {
 		if (LintCommand.run(["--fix", "--only", "style", path]) != 0)
 			throw new Exception("--fix --only style returned non-zero");
 
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		if (!fixed.contains("escaping cb"))
 			throw new Exception('expected escaping-metadata fix:\n$fixed');
 		if (!fixed.contains("final b = flag;"))
@@ -109,13 +109,13 @@ class LintGroupsMain {
 	}
 
 	static function testCorrectnessGroupAndAll(base:String):Void {
-		var projDir = Path.join([base, "correctness-proj"]);
-		var srcDir = Path.join([projDir, "src"]);
-		FileSystem.createDirectory(projDir);
-		FileSystem.createDirectory(srcDir);
-		File.saveContent(Path.join([projDir, "haxeon.toml"]), 'version = 1\nentry = "Main"\n');
-		var mainPath = Path.join([srcDir, "Main.hx"]);
-		File.saveContent(mainPath, [
+		var projDir = Paths.join([base, "correctness-proj"]);
+		var srcDir = Paths.join([projDir, "src"]);
+		HostFiles.createDirectory(projDir);
+		HostFiles.createDirectory(srcDir);
+		HostFiles.writeText(Paths.join([projDir, "haxeon.toml"]), 'version = 1\nentry = "Main"\n');
+		var mainPath = Paths.join([srcDir, "Main.hx"]);
+		HostFiles.writeText(mainPath, [
 			'class Main {',
 			'\tstatic var sharedState:Array<Int> = [];',
 			'\tstatic function helper():Void {',
@@ -136,7 +136,7 @@ class LintGroupsMain {
 		var seenTyped:Array<String> = [];
 		var recordTyped = (rule:String, files:Array<String>, fix:Bool) -> {
 			seenTyped.push(rule);
-			return TypedLint.run(rule, files, Sys.getCwd(), "stdlib", fix);
+			return TypedLint.run(rule, files, Files.workingDirectory().toString(), "stdlib", fix);
 		};
 
 		// `--only correctness` runs shadowed-local + all 4 typed correctness rules.
@@ -158,8 +158,8 @@ class LintGroupsMain {
 			allTyped.push(rule);
 			return 0;
 		};
-		var cleanStaticPath = Path.join([srcDir, "OnlyStatic.hx"]);
-		File.saveContent(cleanStaticPath, [
+		var cleanStaticPath = Paths.join([srcDir, "OnlyStatic.hx"]);
+		HostFiles.writeText(cleanStaticPath, [
 			'class OnlyStatic {',
 			'\tstatic var cache:Array<Int> = [];',
 			'}',
@@ -187,10 +187,10 @@ class LintGroupsMain {
 	}
 
 	static function testRepeatableAndExcludeFlags(base:String):Void {
-		var dir = Path.join([base, "flags"]);
-		FileSystem.createDirectory(dir);
-		var path = Path.join([dir, "Flags.hx"]);
-		File.saveContent(path, [
+		var dir = Paths.join([base, "flags"]);
+		HostFiles.createDirectory(dir);
+		var path = Paths.join([dir, "Flags.hx"]);
+		HostFiles.writeText(path, [
 			'class Foo {',
 			'\tpublic function new() {}',
 			'}',
@@ -259,11 +259,11 @@ class LintGroupsMain {
 			throw new Exception("expected disabled rules removed from resolved set");
 
 		// End-to-end: LintCommand loads `[lint]` from nearest `haxeon.toml` when CLI has no `--only`/`--all`.
-		var projDir = Path.join([base, "manifest-proj"]);
-		var srcDir = Path.join([projDir, "src"]);
-		FileSystem.createDirectory(projDir);
-		FileSystem.createDirectory(srcDir);
-		File.saveContent(Path.join([projDir, "haxeon.toml"]), [
+		var projDir = Paths.join([base, "manifest-proj"]);
+		var srcDir = Paths.join([projDir, "src"]);
+		HostFiles.createDirectory(projDir);
+		HostFiles.createDirectory(srcDir);
+		HostFiles.writeText(Paths.join([projDir, "haxeon.toml"]), [
 			'version = 1',
 			'[lint]',
 			'preset = "style"',
@@ -272,8 +272,8 @@ class LintGroupsMain {
 			''
 		].join("\n"));
 
-		var preferFinalOnly = Path.join([srcDir, "PreferFinalOnly.hx"]);
-		File.saveContent(preferFinalOnly, 'function f():Int {\n\tvar x = 1;\n\treturn x;\n}\n');
+		var preferFinalOnly = Paths.join([srcDir, "PreferFinalOnly.hx"]);
+		HostFiles.writeText(preferFinalOnly, 'function f():Int {\n\tvar x = 1;\n\treturn x;\n}\n');
 		// Disabled by manifest `[lint]` -> passes with plain `haxeon lint`.
 		if (LintCommand.run([preferFinalOnly]) != 0)
 			throw new Exception("manifest [lint] disable did not disable prefer-final");
@@ -281,8 +281,8 @@ class LintGroupsMain {
 		if (LintCommand.run(["--only", "prefer-final", preferFinalOnly]) != 1)
 			throw new Exception("CLI --only prefer-final did not override manifest disable");
 
-		var staticAndNew = Path.join([srcDir, "StaticAndNew.hx"]);
-		File.saveContent(staticAndNew, [
+		var staticAndNew = Paths.join([srcDir, "StaticAndNew.hx"]);
+		HostFiles.writeText(staticAndNew, [
 			'class A {',
 			'\tstatic var s:Array<Int> = [];',
 			'\tpublic function new() {}',
@@ -299,10 +299,10 @@ class LintGroupsMain {
 	}
 
 	static function testCatchExceptionOptInRule(base:String):Void {
-		var dir = Path.join([base, "catch-exception"]);
-		FileSystem.createDirectory(dir);
-		var sample = Path.join([dir, "Sample.hx"]);
-		File.saveContent(sample, [
+		var dir = Paths.join([base, "catch-exception"]);
+		HostFiles.createDirectory(dir);
+		var sample = Paths.join([dir, "Sample.hx"]);
+		HostFiles.writeText(sample, [
 			'function handle(work:() -> Void):String {',
 			'\ttry {',
 			'\t\twork();',
@@ -351,7 +351,7 @@ class LintGroupsMain {
 		// `--fix --only catch-exception` rewrites eligible catches and skips the sibling-Exception catch.
 		if (LintCommand.run(["--fix", "--only", "catch-exception", sample]) != 0)
 			throw new Exception("--fix --only catch-exception returned non-zero");
-		var fixed = File.getContent(sample);
+		var fixed = HostFiles.readText(sample);
 		if (!fixed.contains("catch (e:Exception)"))
 			throw new Exception('expected catch (e:Exception):\n$fixed');
 		if (!fixed.contains("catch (_:Exception)"))
@@ -368,8 +368,8 @@ class LintGroupsMain {
 			throw new Exception('--only catch-exception still reported findings after --fix:\n$fixed');
 
 		// When a file shadows `Exception`, `--fix` qualifies the replacement as `std.Exception`.
-		var shadowed = Path.join([dir, "Shadowed.hx"]);
-		File.saveContent(shadowed, [
+		var shadowed = Paths.join([dir, "Shadowed.hx"]);
+		HostFiles.writeText(shadowed, [
 			'class Exception {}',
 			'function run(work:() -> Void):Void {',
 			'\ttry work() catch (e:Dynamic) {}',
@@ -378,25 +378,25 @@ class LintGroupsMain {
 		].join("\n"));
 		if (LintCommand.run(["--fix", "--only", "catch-exception", shadowed]) != 0)
 			throw new Exception("--fix --only catch-exception failed on shadowed Exception");
-		var shadowedFixed = File.getContent(shadowed);
+		var shadowedFixed = HostFiles.readText(shadowed);
 		if (!shadowedFixed.contains("catch (e:std.Exception)"))
 			throw new Exception('expected std.Exception when Exception is shadowed:\n$shadowedFixed');
 		if (LintCommand.run(["--only", "catch-exception", shadowed]) != 0)
 			throw new Exception("expected idempotency on shadowed Exception file");
 
 		// Respects `// @lint:off catch-exception`.
-		var suppressed = Path.join([dir, "Suppressed.hx"]);
-		File.saveContent(suppressed,
+		var suppressed = Paths.join([dir, "Suppressed.hx"]);
+		HostFiles.writeText(suppressed,
 			'// @lint:off catch-exception\nfunction f():Void { try {} catch (e:Dynamic) {} }\n');
 		if (LintCommand.run(["--only", "catch-exception", suppressed]) != 0)
 			throw new Exception("expected @lint:off catch-exception to suppress rule");
 	}
 
 	static function testCatchStringOptInRule(base:String):Void {
-		var dir = Path.join([base, "catch-string"]);
-		FileSystem.createDirectory(dir);
-		var sample = Path.join([dir, "Sample.hx"]);
-		File.saveContent(sample, [
+		var dir = Paths.join([base, "catch-string"]);
+		HostFiles.createDirectory(dir);
+		var sample = Paths.join([dir, "Sample.hx"]);
+		HostFiles.writeText(sample, [
 			'function report(code:String, msg:String):Void {}',
 			'function named(err:String):Void {}',
 			'function handle(work:() -> Void, obj:{err:String}):Bool {',
@@ -435,7 +435,7 @@ class LintGroupsMain {
 		// `--fix --only catch-string` safely rewrites header + simple body references.
 		if (LintCommand.run(["--fix", "--only", "catch-string", sample]) != 0)
 			throw new Exception("--fix --only catch-string returned non-zero on safe file");
-		var fixed = File.getContent(sample);
+		var fixed = HostFiles.readText(sample);
 		if (!fixed.contains("catch (_:Exception)"))
 			throw new Exception('expected catch (_:Exception):\n$fixed');
 		if (!fixed.contains('catch (err:Exception) report("cycle", err.message);'))
@@ -458,7 +458,7 @@ class LintGroupsMain {
 			throw new Exception('--only catch-string still reported findings after --fix:\n$fixed');
 
 		// Unsafe cases: sibling Exception catch, reassignment, and shadowing are reported but NOT corrupted by `--fix`.
-		var unsafePath = Path.join([dir, "Unsafe.hx"]);
+		var unsafePath = Paths.join([dir, "Unsafe.hx"]);
 		var unsafeSource = [
 			'function tricky(work:() -> Void):String {',
 			'\ttry {',
@@ -484,44 +484,44 @@ class LintGroupsMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(unsafePath, unsafeSource);
+		HostFiles.writeText(unsafePath, unsafeSource);
 		if (LintCommand.run(["--fix", "--only", "catch-string", unsafePath]) != 1)
 			throw new Exception("--fix --only catch-string should return 1 when unsafe catches remain");
-		if (File.getContent(unsafePath) != unsafeSource)
+		if (HostFiles.readText(unsafePath) != unsafeSource)
 			throw new Exception("unsafe catch-string cases must not be modified by --fix");
 
 		// Shadowed `Exception` uses `std.Exception`.
-		var shadowed = Path.join([dir, "Shadowed.hx"]);
-		File.saveContent(shadowed,
+		var shadowed = Paths.join([dir, "Shadowed.hx"]);
+		HostFiles.writeText(shadowed,
 			'class Exception {}\nfunction f(w:() -> Void):Void { try w() catch (_:String) {} }\n');
 		if (LintCommand.run(["--fix", "--only", "catch-string", shadowed]) != 0)
 			throw new Exception("--fix --only catch-string failed on shadowed Exception");
-		if (!File.getContent(shadowed).contains("catch (_:std.Exception)"))
+		if (!HostFiles.readText(shadowed).contains("catch (_:std.Exception)"))
 			throw new Exception("expected std.Exception when Exception is shadowed");
 
 		// `compat = ["haxe"]` project is exempt from `catch-string`.
-		var compatDir = Path.join([dir, "compat-proj"]);
-		var compatSrc = Path.join([compatDir, "src"]);
-		FileSystem.createDirectory(compatDir);
-		FileSystem.createDirectory(compatSrc);
-		File.saveContent(Path.join([compatDir, "haxeon.toml"]), 'version = 1\ncompat = ["haxe"]\n');
-		var compatFile = Path.join([compatSrc, "Legacy.hx"]);
-		File.saveContent(compatFile, 'function f(w:() -> Void):Void { try w() catch (s:String) {} }\n');
+		var compatDir = Paths.join([dir, "compat-proj"]);
+		var compatSrc = Paths.join([compatDir, "src"]);
+		HostFiles.createDirectory(compatDir);
+		HostFiles.createDirectory(compatSrc);
+		HostFiles.writeText(Paths.join([compatDir, "haxeon.toml"]), 'version = 1\ncompat = ["haxe"]\n');
+		var compatFile = Paths.join([compatSrc, "Legacy.hx"]);
+		HostFiles.writeText(compatFile, 'function f(w:() -> Void):Void { try w() catch (s:String) {} }\n');
 		if (LintCommand.run(["--only", "catch-string", compatFile]) != 0)
 			throw new Exception('expected compat = ["haxe"] project to be exempt from catch-string');
 
 		// Respects `// @lint:off catch-string`.
-		var suppressed = Path.join([dir, "Suppressed.hx"]);
-		File.saveContent(suppressed,
+		var suppressed = Paths.join([dir, "Suppressed.hx"]);
+		HostFiles.writeText(suppressed,
 			'// @lint:off catch-string\nfunction f(w:() -> Void):Void { try w() catch (s:String) {} }\n');
 		if (LintCommand.run(["--only", "catch-string", suppressed]) != 0)
 			throw new Exception("expected @lint:off catch-string to suppress rule");
 	}
 
 	static function testUnwrapInTryOptInRule(base:String):Void {
-		var dir = Path.join([base, "unwrap-in-try"]);
-		FileSystem.createDirectory(dir);
-		var sample = Path.join([dir, "Sample.hx"]);
+		var dir = Paths.join([base, "unwrap-in-try"]);
+		HostFiles.createDirectory(dir);
+		var sample = Paths.join([dir, "Sample.hx"]);
 		var source = [
 			'function bad(r:Result<Int, String>):Int {',
 			'\ttry {',
@@ -554,7 +554,7 @@ class LintGroupsMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(sample, source);
+		HostFiles.writeText(sample, source);
 
 		// Opt-in: NOT enabled by default, `--only style`, or `--all`.
 		var mockTyped = (_:String, _:Array<String>, _:Bool) -> 0;
@@ -572,8 +572,8 @@ class LintGroupsMain {
 			throw new Exception("--only unwrap-in-try did not report findings");
 
 		// Clean file with only safe patterns passes.
-		var clean = Path.join([dir, "Clean.hx"]);
-		File.saveContent(clean, [
+		var clean = Paths.join([dir, "Clean.hx"]);
+		HostFiles.writeText(clean, [
 			'function ok(r:Result<Int, String>):Result<Int, String> {',
 			'\tvar v = try r;',
 			'\ttry {',
@@ -593,8 +593,8 @@ class LintGroupsMain {
 			throw new Exception("expected clean file to pass unwrap-in-try");
 
 		// Respects `// @lint:off unwrap-in-try`.
-		var suppressed = Path.join([dir, "Suppressed.hx"]);
-		File.saveContent(suppressed,
+		var suppressed = Paths.join([dir, "Suppressed.hx"]);
+		HostFiles.writeText(suppressed,
 			'// @lint:off unwrap-in-try\nfunction f(r:Result<Int, String>):Int { try return r.unwrap() catch (_:Exception) return 0; }\n');
 		if (LintCommand.run(["--only", "unwrap-in-try", suppressed]) != 0)
 			throw new Exception("expected @lint:off unwrap-in-try to suppress rule");
@@ -603,9 +603,9 @@ class LintGroupsMain {
 	}
 
 	static function testSilentCatchOptInRule(base:String):Void {
-		var dir = Path.join([base, "silent-catch"]);
-		FileSystem.createDirectory(dir);
-		var sample = Path.join([dir, "Sample.hx"]);
+		var dir = Paths.join([base, "silent-catch"]);
+		HostFiles.createDirectory(dir);
+		var sample = Paths.join([dir, "Sample.hx"]);
 		var source = [
 			'function makeObj():Dynamic return { a: 1 };',
 			'function f(work:() -> Void, h:{close:() -> Void, dispose:() -> Void, cancel:() -> Void, stop:() -> Void}):Void {',
@@ -642,7 +642,7 @@ class LintGroupsMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(sample, source);
+		HostFiles.writeText(sample, source);
 
 		// Opt-in: NOT enabled by default, `--only style`, or `--all`.
 		var mockTyped = (_:String, _:Array<String>, _:Bool) -> 0;
@@ -660,8 +660,8 @@ class LintGroupsMain {
 			throw new Exception("--only silent-catch did not report findings");
 
 		// Respects `// @lint:off silent-catch`.
-		var suppressed = Path.join([dir, "Suppressed.hx"]);
-		File.saveContent(suppressed,
+		var suppressed = Paths.join([dir, "Suppressed.hx"]);
+		HostFiles.writeText(suppressed,
 			'// @lint:off silent-catch\nfunction f(w:() -> Void):Void { try w() catch (_:Exception) {} }\n');
 		if (LintCommand.run(["--only", "silent-catch", suppressed]) != 0)
 			throw new Exception("expected @lint:off silent-catch to suppress rule");
@@ -670,9 +670,9 @@ class LintGroupsMain {
 	}
 
 	static function testCatchCleanupDeferOptInRule(base:String):Void {
-		var dir = Path.join([base, "catch-cleanup-defer"]);
-		FileSystem.createDirectory(dir);
-		var sample = Path.join([dir, "Sample.hx"]);
+		var dir = Paths.join([base, "catch-cleanup-defer"]);
+		HostFiles.createDirectory(dir);
+		var sample = Paths.join([dir, "Sample.hx"]);
 		var source = [
 			'function patterns(work:() -> Int, h:{close:() -> Void}, lock:{release:() -> Void}, a:{dispose:() -> Void}, b:{dispose:() -> Void}):Int {',
 			'\t// Pattern A: duplicated cleanup immediately after try/catch.',
@@ -737,7 +737,7 @@ class LintGroupsMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(sample, source);
+		HostFiles.writeText(sample, source);
 
 		// Opt-in: NOT enabled by default, `--only style`, or `--all`.
 		var mockTyped = (_:String, _:Array<String>, _:Bool) -> 0;
@@ -755,8 +755,8 @@ class LintGroupsMain {
 			throw new Exception("--only catch-cleanup-defer did not report findings");
 
 		// Respects `// @lint:off catch-cleanup-defer`.
-		var suppressed = Path.join([dir, "Suppressed.hx"]);
-		File.saveContent(suppressed, [
+		var suppressed = Paths.join([dir, "Suppressed.hx"]);
+		HostFiles.writeText(suppressed, [
 			'// @lint:off catch-cleanup-defer',
 			'function f(w:() -> Void, h:{close:() -> Void}):Void {',
 			'\ttry { w(); } catch (e:Exception) { h.close(); throw e; }',
@@ -782,8 +782,8 @@ class LintGroupsMain {
 	}
 
 	static function testRuleRegistryAndCliHelpSync(base:String):Void {
-		var emptyPath = Path.join([base, "SyncEmpty.hx"]);
-		File.saveContent(emptyPath, "function ok():Void {}\n");
+		var emptyPath = Paths.join([base, "SyncEmpty.hx"]);
+		HostFiles.writeText(emptyPath, "function ok():Void {}\n");
 
 		// Partition check: FILE_RULES must equal the disjoint union of DEFAULT, STYLE, CORRECTNESS, and OPT_IN.
 		var grouped:Map<String, String> = [];
@@ -877,8 +877,8 @@ class LintGroupsMain {
 	}
 
 	static function testValidationErrors(base:String):Void {
-		var path = Path.join([base, "Empty.hx"]);
-		File.saveContent(path, "function ok():Void {}\n");
+		var path = Paths.join([base, "Empty.hx"]);
+		HostFiles.writeText(path, "function ok():Void {}\n");
 
 		expectUsageError(() -> LintCommand.run(["--all", "--only", "style", path]), "Cannot combine");
 		expectUsageError(() -> LintCommand.run(["--only", "not-a-rule", path]), "Unknown lint rule");

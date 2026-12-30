@@ -64,17 +64,17 @@ w("""
 	static function best(run:Void->Int):Float {
 		var bestTime = 1e30, sink = 0;
 		for (_ in 0...RUNS) {
-			var start = Sys.time();
+			var start = std.time.Clock.unixTime();
 			sink += run();
-			var elapsed = Sys.time() - start;
+			var elapsed = std.time.Clock.unixTime() - start;
 			if (elapsed < bestTime) bestTime = elapsed;
 		}
-		if (sink == 42) Sys.println("");
+		if (sink == 42) println("");
 		return bestTime * 1e9 / CALLS;
 	}
 
 	static function show(name:String, value:Float):Void
-		Sys.println(StringTools.rpad(name, " ", 11) + Math.round(value * 100) / 100);
+		println(name.padEnd(11, " ") + Math.round(value * 100) / 100);
 
 	static function main():Int {
 		var objects:Array<Base> = [], views:Array<Reader> = [], direct:Array<C0> = [];
@@ -84,7 +84,7 @@ w("""
 			views.push(o);
 			direct.push(new C0(i));
 		}
-		Sys.println("implementors %(n)d (ns per call)");
+		println("implementors %(n)d (ns per call)");
 		show("direct", best(() -> { var s = 0; for (i in 0...CALLS) s += direct[i & (COUNT - 1)].read(); return s; }));
 		show("virtual", best(() -> { var s = 0; for (i in 0...CALLS) s += objects[i & (COUNT - 1)].read(); return s; }));
 		show("today", best(() -> { var s = 0; for (i in 0...CALLS) s += views[i & (COUNT - 1)].read(); return s; }));

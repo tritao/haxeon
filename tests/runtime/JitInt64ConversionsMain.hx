@@ -1,3 +1,5 @@
+import std.process.Environment;
+
 /**
  * 64-bit integer conversions the x86-64 JIT once got wrong: a 64-bit integer converts to Float from all 64 bits (the
  * conversion read only the low 32), and to Int as its low 32 bits. Values pass through functions so the conversions are
@@ -12,8 +14,8 @@ class JitInt64ConversionsMain {
 
 	static function check(ok:Bool, message:String):Void {
 		if (!ok) {
-			Sys.println("FAIL: " + message);
-			Sys.exit(1);
+			println("FAIL: " + message);
+			Environment.exit(1);
 		}
 	}
 
@@ -24,6 +26,6 @@ class JitInt64ConversionsMain {
 		check(toFloat(high) == 4294967296.0, "2^32 converts to " + toFloat(high));
 		check(toInt(negative) == -5 && toInt(high) == 0 && toInt(wide) == 1294967296,
 			'Int conversions gave ${toInt(negative)}, ${toInt(high)} and ${toInt(wide)}');
-		Sys.println("PASS: 64-bit integers convert to Float and Int from all their bits");
+		println("PASS: 64-bit integers convert to Float and Int from all their bits");
 	}
 }

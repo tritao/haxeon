@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -50,7 +51,7 @@ class GeneratedFunctionRenumberingMain {
 			"plusOne",
 			"timesTwenty"
 		]), 210);
-		Sys.println("PASS: edits that renumber lambdas or function adapters never reroute stored closures");
+		println("PASS: edits that renumber lambdas or function adapters never reroute stored closures");
 	}
 
 	static final bodies = [
@@ -64,7 +65,7 @@ class GeneratedFunctionRenumberingMain {
 	static function program(handlerType:String, handlers:Array<String>):String {
 		var stored = [
 			for (handler in handlers)
-				'    handlers.push(${StringTools.startsWith(handler, "Ui.") ? handler : "x -> " + bodies.get(handler)});\n'
+				'    handlers.push(${handler.startsWith("Ui.") ? handler : "x -> " + bodies.get(handler)});\n'
 		].join("");
 		return "class Ui {\n" + '  public static var handlers:$handlerType = [];\n' + [
 			for (name => body in bodies)
@@ -125,13 +126,13 @@ class GeneratedFunctionRenumberingMain {
 			var now = session.live.callInt(session.mainId);
 			if (now != stored)
 				throw '$label: the edit was offered as a patch, and stored handlers now return $now instead of $stored';
-			Sys.println(refusal == null
+			println(refusal == null
 				? '$label: patched; stored handlers kept their behaviour' : '$label: refused; $refusal');
 		} else {
-			var reasons = [for (reason in changed.reloadReasons) Std.string(reason)];
-			if (reasons.filter(reason -> StringTools.startsWith(reason, "GeneratedFunctionsRenumbered(")).length == 0)
+			var reasons = [for (reason in changed.reloadReasons) ValueText.of(reason)];
+			if (reasons.filter(reason -> reason.startsWith("GeneratedFunctionsRenumbered(")).length == 0)
 				throw '$label: reloaded, but not because generated functions were renumbered: ${reasons.join(", ")}';
-			Sys.println('$label: reloaded because generated functions were renumbered');
+			println('$label: reloaded because generated functions were renumbered');
 		}
 		session.live.dispose();
 	}
@@ -142,7 +143,7 @@ class GeneratedFunctionRenumberingMain {
 		session.compiler.update("Main.hx", after);
 		var changed = session.compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
+			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ")}';
 		session.live.apply(new Patch(session.build.revision, changed.revision,
 			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();

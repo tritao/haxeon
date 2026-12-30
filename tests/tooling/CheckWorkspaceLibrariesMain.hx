@@ -1,9 +1,14 @@
+import compiler.core.Paths;
 import driver.NamedMains;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import std.fs.Files;
+import std.fs.Path;
+import std.process.Environment;
+import std.regex.Regex;
 
 /**
  * `haxeon check --workspace FILE --libraries` checks every library below a workspace file, listed among its projects or not, and
@@ -16,8 +21,8 @@ class CheckWorkspaceLibrariesMain {
 
 	static function main():Void {
 		var restore = NamedMains.keeping(["HAXEON_COMPILER_SERVER"]);
-		root = Path.join([FileSystem.absolutePath("out"), "check-libraries-" + Std.random(0x7fffffff)]);
-		var file = Path.join([root, "demo.workspace.toml"]), all = ["--workspace", file, "--libraries"];
+		root = Paths.join([HostFiles.absolutePath("out"), "check-libraries-" + SystemRandom.next(0x7fffffff)]);
+		var file = Paths.join([root, "demo.workspace.toml"]), all = ["--workspace", file, "--libraries"];
 		workspace('exclude = ["legacy"]\n');
 		write("app/haxeon.toml",
 			'version = 1\nentry = "Main"\n\n[package]\nname = "app"\n\n[dependencies]\nbase = { path = "../base" }\n');
@@ -52,12 +57,15 @@ class CheckWorkspaceLibrariesMain {
 			if (output.contains(absent))
 				throw 'Expected no "$absent" in:\n$output';
 		for (jobs in [["-j", "1"], ["--jobs", "2"], ["--jobs=4"]])
-			expect(all.concat(jobs), 0, ['${~/[^0-9]/g.replace(jobs.join(""), "")} at once', "3 passed"]);
+			expect(all.concat(jobs), 0, [
+				'${Regex.compile("[^0-9]").unwrap().replace(jobs.join(""), "")} at once',
+				"3 passed"
+			]);
 		// The workspace file of the directory the command runs in.
-		var previous = Sys.getCwd();
-		Sys.setCwd(root);
+		var previous = Files.workingDirectory().toString();
+		_ = Files.setWorkingDirectory(Path.of(root)).unwrap();
 		expect(["--libraries"], 0, ["3 passed"]);
-		Sys.setCwd(previous);
+		_ = Files.setWorkingDirectory(Path.of(previous)).unwrap();
 
 		// A type error in a library no project reaches fails it alone; the check of the workspace's projects does not see it.
 		library("broken");
@@ -74,7 +82,7 @@ class CheckWorkspaceLibrariesMain {
 		expect(all.concat(["-j", "1"]), 1, failing);
 		expect(["--workspace", file], 0, ["Workspace check: 1 projects", "OK"]);
 		expect(['--workspace=$file', "--only", "app", "-j", "2"], 0, ["1 projects", "2 jobs"]);
-		FileTree.removeAll(Path.join([root, "broken"])).unwrap();
+		FileTree.removeAll(Paths.join([root, "broken"])).unwrap();
 
 		// A manifest that does not parse, and one that does not resolve, fail in their own names too.
 		write("invalid/haxeon.toml", 'version = 1\nnullSafety = "maybe"\n\n[package]\nname = "invalid"\n');
@@ -86,15 +94,15 @@ class CheckWorkspaceLibrariesMain {
 			"FAIL  unresolved (unresolved/haxeon.toml)",
 			"3 passed, 2 failed, 2 skipped"
 		]);
-		FileTree.removeAll(Path.join([root, "invalid"])).unwrap();
-		FileTree.removeAll(Path.join([root, "unresolved"])).unwrap();
+		FileTree.removeAll(Paths.join([root, "invalid"])).unwrap();
+		FileTree.removeAll(Paths.join([root, "unresolved"])).unwrap();
 
 		// The options of a check reach each library's.
 		write("base/src/Unused.hx", "package base;\n\nfunction side():Void {\n\tvar unused = 1;\n}\n");
 		expect(all, 0, ["pass  base", "W1005", "3 passed"]);
 		expect(all.concat(["--warnings-as-errors"]), 1, ["FAIL  base", "2 passed, 1 failed"]);
 		expect(all.concat(["-W", "error"]), 1, ["FAIL  base"]);
-		FileSystem.deleteFile(Path.join([root, "base/src/Unused.hx"]));
+		HostFiles.deleteFile(Paths.join([root, "base/src/Unused.hx"]));
 
 		// Libraries that name one outputDir are checked in turn, not over each other.
 		for (name in ["one", "two"]) {
@@ -117,20 +125,21 @@ class CheckWorkspaceLibrariesMain {
 		expect(all, 2, ["has no library to check"]);
 		expect(["--help"], 0, ["--libraries", "--workspace FILE"]);
 		FileTree.removeAll(root).unwrap();
-		Sys.println("PASS: haxeon check --workspace --libraries checks each library of a workspace");
+		println("PASS: haxeon check --workspace --libraries checks each library of a workspace");
 		restore();
 	}
 
 	/** Runs `haxeon check` and returns what it printed, which must hold each of `fragments`. */
 	static function expect(arguments:Array<String>, status:Int, fragments:Array<String>):String {
-		Sys.putEnv("HAXEON_COMPILER_SERVER", "0");
-		var process = new Process(Path.join([
-			Needed.present(Sys.getEnv("HAXEON_SDK"), "HAXEON_SDK"),
+		Environment.setVariable("HAXEON_COMPILER_SERVER", "0");
+		var process = ProcessStatus.start(Paths.join([
+			Needed.present(Environment.variable("HAXEON_SDK"), "HAXEON_SDK"),
 			"bin",
-			Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
+			HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]), ["check"].concat(arguments)),
-			output = process.stdout.readAll().toString() + process.stderr.readAll().toString(),
-			exited = process.exitCode();
+			output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
+				+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
+			exited = ProcessStatus.wait(process);
 		process.close();
 		for (fragment in fragments)
 			if (exited != status || !output.contains(fragment))
@@ -144,11 +153,11 @@ class CheckWorkspaceLibrariesMain {
 
 	static function library(name:String, settings:String = "", tables:String = ""):Void
 		write('$name/haxeon.toml',
-			'version = 1\n$settings\n[package]\nname = "${Path.withoutDirectory(name)}"\n\n$tables');
+			'version = 1\n$settings\n[package]\nname = "${Paths.withoutDirectory(name)}"\n\n$tables');
 
 	static function write(relative:String, text:String):Void {
-		var path = Path.join([root, relative]);
-		FileSystem.createDirectory(Path.directory(path));
-		File.saveContent(path, text);
+		var path = Paths.join([root, relative]);
+		HostFiles.createDirectory(Paths.directory(path));
+		HostFiles.writeText(path, text);
 	}
 }

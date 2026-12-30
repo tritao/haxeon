@@ -1,8 +1,9 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
 
 /**
  * `haxeon lint --only mutex-defer-release` flags zero-argument `<receiver>.acquire()` calls on `std.thread.Mutex`
@@ -12,7 +13,10 @@ import sys.io.File;
  */
 class LintMutexDeferReleaseMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-mutex-defer-release-" + Std.random(0x7fffffff)]);
+		var base = Paths.join([
+			HostFiles.absolutePath("out"),
+			"lint-mutex-defer-release-" + SystemRandom.next(0x7fffffff)
+		]);
 		write(base, "materia.workspace.toml", [
 			'version = 1',
 			'',
@@ -205,8 +209,8 @@ class LintMutexDeferReleaseMain {
 			'}',
 			''
 		].join("\n"));
-		var mainPath = Path.join([base, "app/src/app/Main.hx"]);
-		var workspacePath = Path.join([base, "materia.workspace.toml"]);
+		var mainPath = Paths.join([base, "app/src/app/Main.hx"]);
+		var workspacePath = Paths.join([base, "materia.workspace.toml"]);
 
 		var report = TypedLint.find("mutex-defer-release", [mainPath], "/");
 		assertFindings("TypedLint.find", mainPath, report);
@@ -260,12 +264,12 @@ class LintMutexDeferReleaseMain {
 			'}',
 			''
 		].join("\n"));
-		var cleanReport = TypedLint.find("mutex-defer-release", [Path.join([base, "clean/src/clean/Main.hx"])], "/");
+		var cleanReport = TypedLint.find("mutex-defer-release", [Paths.join([base, "clean/src/clean/Main.hx"])], "/");
 		if (cleanReport.failed || cleanReport.lines.length != 0)
 			throw 'Expected clean file to pass, got failed=${cleanReport.failed}:\n${cleanReport.lines.join("\n")}';
 
 		removeTree(base);
-		Sys.println("PASS: haxeon lint --only mutex-defer-release flags only unreleased std.thread.Mutex acquires");
+		println("PASS: haxeon lint --only mutex-defer-release flags only unreleased std.thread.Mutex acquires");
 	}
 
 	static function assertFindings(label:String, mainPath:String,
@@ -287,7 +291,7 @@ class LintMutexDeferReleaseMain {
 		for (i in 0...expected.length) {
 			var line = report.lines[i];
 			var prefix = '$mainPath:${expected[i].line}: "${expected[i].receiver}.acquire()" has no matching ';
-			if (!StringTools.startsWith(line, prefix))
+			if (!line.startsWith(prefix))
 				throw '$label: Finding $i expected prefix "$prefix", got "$line"';
 		}
 	}
@@ -297,26 +301,26 @@ class LintMutexDeferReleaseMain {
 		try
 			action()
 		catch (error:Dynamic)
-			message = Std.string(error);
+			message = ValueText.of(error);
 		if (message == null || !message.contains(fragment))
 			throw 'Expected an error mentioning "$fragment", got ${message == null ? "none" : message}';
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

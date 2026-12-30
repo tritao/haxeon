@@ -9,15 +9,17 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.WarningRule;
 import compiler.core.Diagnostic;
-import haxe.io.Path;
+import compiler.core.Paths;
+import platform.HostFiles;
 import platform.TargetLayout;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.Sdk;
+import runtime.ValueText;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.process.Environment;
+import std.time.Clock;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace;
 
@@ -30,7 +32,7 @@ class WarningSettingMain {
 		testManifest();
 		testCompilerInputs();
 		testExceptionWarnings();
-		Sys.println("PASS: warning settings are read, derived per package, ordered with -W, and passed to the compiler");
+		println("PASS: warning settings are read, derived per package, ordered with -W, and passed to the compiler");
 	}
 
 	static function testManifest():Void {
@@ -58,8 +60,8 @@ class WarningSettingMain {
 
 	static function testCompilerInputs():Void {
 		var root = temporaryDirectory("warning-inputs"),
-			app = Path.join([root, "app"]),
-			lib = Path.join([root, "lib"]);
+			app = Paths.join([root, "app"]),
+			lib = Paths.join([root, "lib"]);
 		// A package's rules cover the packages its files declare (CompilerInputs): a file that declares none is its own module.
 		write(app, "haxeon.toml",
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[warnings]\nunused-local = "off"\n\n[package]\nname = "app"\n\n'
@@ -70,8 +72,8 @@ class WarningSettingMain {
 		write(lib, "haxeon.toml",
 			'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "lib"\n\n[warnings]\nall = "error"\n');
 		write(lib, "src/Value.hx", "package lib;\n");
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
-			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+		var project = ProjectDiscovery.discover(Paths.join([app, "haxeon.toml"])),
+			environment = new BuildEnvironment(project.root, Paths.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
 			inputs = CompilerInputs.of(project, layout),
 			commandLine = [Needed.present(WarningRule.parse("all=warn"), "warning rule")];
@@ -95,7 +97,7 @@ class WarningSettingMain {
 		for (action in plan.actions)
 			switch action.action {
 				case Compiler(_, arguments, _, _, _):
-					flags = [for (argument in arguments) if (StringTools.startsWith(argument, CompileOptions.WARNING))
+					flags = [for (argument in arguments) if (argument.startsWith(CompileOptions.WARNING))
 						argument];
 				default:
 			}
@@ -106,7 +108,7 @@ class WarningSettingMain {
 		// The editor's compiler gets the project's rules, so it reports what the build reports.
 		var workspace = new ProjectWorkspace();
 		workspace.initialize({rootUri: "file://" + app}, new EditorSources());
-		var configuration = workspace.configurationFor(Path.join([app, "src", "Main.hx"]));
+		var configuration = workspace.configurationFor(Paths.join([app, "src", "Main.hx"]));
 		expect(configuration != null && spell(configuration.warnings.copy()) == spell(inputs.warnings([])),
 			"the language server's configuration has the build's rules");
 		FileTree.removeAll(root).unwrap();
@@ -196,26 +198,26 @@ class WarningSettingMain {
 		try {
 			run();
 		} catch (error:Dynamic)
-			return Std.string(error);
+			return ValueText.of(error);
 		return "";
 	}
 
 	static function write(root:String, path:String, content:String):Void {
-		var absolute = Path.join([root, path]);
-		FileSystem.createDirectory(Path.directory(absolute));
-		File.saveContent(absolute, content);
+		var absolute = Paths.join([root, path]);
+		HostFiles.createDirectory(Paths.directory(absolute));
+		HostFiles.writeText(absolute, content);
 	}
 
 	static function temporaryDirectory(name:String):String {
-		var base = Sys.getEnv("TMPDIR");
+		var base = Environment.variable("TMPDIR");
 		if (base == null || base == "")
-			base = Sys.getEnv("TEMP");
+			base = Environment.variable("TEMP");
 		if (base == null || base == "")
 			base = ".";
-		var path = Path.join([base, 'haxeon-$name-${Std.string(Date.now().getTime())}']);
+		var path = Paths.join([base, 'haxeon-$name-${ValueText.of(Clock.unixTime() * 1000)}']);
 		FileTree.removeAll(path).unwrap();
-		FileSystem.createDirectory(path);
-		return FileSystem.fullPath(path);
+		HostFiles.createDirectory(path);
+		return HostFiles.fullPath(path);
 	}
 
 	static function expect(condition:Bool, message:String):Void {

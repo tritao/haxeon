@@ -1,9 +1,9 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LayeringLint;
 import lint.LintCommand;
 import lint.ManifestPolicyLint;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
 
 /**
  * `haxeon lint --only manifest-policy --workspace FILE` flags explicit manifest downgrades/opt-outs
@@ -12,8 +12,8 @@ import sys.io.File;
  */
 class LintManifestPolicyMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-manifest-policy-" + Std.random(0x7fffffff)]);
-		var wsPath = Path.join([base, "test.workspace.toml"]);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-manifest-policy-" + SystemRandom.next(0x7fffffff)]);
+		var wsPath = Paths.join([base, "test.workspace.toml"]);
 
 		// Clean package omitting defaults passes all three policies.
 		write(base, "clean/haxeon.toml",
@@ -151,21 +151,21 @@ class LintManifestPolicyMain {
 			throw 'Expected status 1 from --only manifest-policy,split-packages, got $status';
 
 		// Separate --layering policy file that disables all policies returns 0.
-		var permissive = Path.join([base, "permissive.toml"]);
-		File.saveContent(permissive, '[lint]\nforbidNullSafetyDowngrade = false\n');
+		var permissive = Paths.join([base, "permissive.toml"]);
+		HostFiles.writeText(permissive, '[lint]\nforbidNullSafetyDowngrade = false\n');
 		var cleanStatus = LintCommand.run(["--only", "manifest-policy", "--workspace", wsPath, "--layering",
 			permissive]);
 		if (cleanStatus != 0)
 			throw 'Expected status 0 with permissive --layering policy, got $cleanStatus';
 
-		checkUniformity(Path.join([base, "uniform"]));
-		checkOverlappingAndRedundantDirs(Path.join([base, "roots-and-dirs"]));
-		checkKebabCasePackageNames(Path.join([base, "kebab-names"]));
-		checkTables(Path.join([base, "tables"]));
-		checkOlderKeys(Path.join([base, "older"]));
+		checkUniformity(Paths.join([base, "uniform"]));
+		checkOverlappingAndRedundantDirs(Paths.join([base, "roots-and-dirs"]));
+		checkKebabCasePackageNames(Paths.join([base, "kebab-names"]));
+		checkTables(Paths.join([base, "tables"]));
+		checkOlderKeys(Paths.join([base, "older"]));
 
 		removeTree(base);
-		Sys.println("PASS: haxeon lint --only manifest-policy enforces downgrade/opt-out policies cleanly");
+		println("PASS: haxeon lint --only manifest-policy enforces downgrade/opt-out policies cleanly");
 	}
 
 	/** `overlapping-source-roots` and `redundant-package-dirs`: positive, negative, allowlist, and `[lint] exclude`. */
@@ -180,12 +180,12 @@ class LintManifestPolicyMain {
 				'path = "clean/haxeon.toml"',
 				''
 			].join("\n"));
-			return Path.join([base, "test.workspace.toml"]);
+			return Paths.join([base, "test.workspace.toml"]);
 		}
 		function expect(lint:String, expected:Array<String>):Void {
 			var found = ManifestPolicyLint.check(workspace(lint)),
 				full =
-					[for (line in expected) Path.normalize(Path.join([FileSystem.fullPath(base), line.split(":")[0]]))
+					[for (line in expected) Paths.normalize(Paths.join([HostFiles.fullPath(base), line.split(":")[0]]))
 					+ line.removePrefix(line.split(":")[0])];
 			if (found.join("\n") != full.join("\n"))
 				throw 'manifest-policy roots/dirs with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
@@ -290,12 +290,12 @@ class LintManifestPolicyMain {
 				'path = "valid_app/haxeon.toml"',
 				''
 			].join("\n"));
-			return Path.join([base, "test.workspace.toml"]);
+			return Paths.join([base, "test.workspace.toml"]);
 		}
 		function expect(lint:String, expected:Array<String>):Void {
 			var found = ManifestPolicyLint.check(workspace(lint)),
 				full =
-					[for (line in expected) Path.normalize(Path.join([FileSystem.fullPath(base), line.split(":")[0]]))
+					[for (line in expected) Paths.normalize(Paths.join([HostFiles.fullPath(base), line.split(":")[0]]))
 					+ line.removePrefix(line.split(":")[0])];
 			if (found.join("\n") != full.join("\n"))
 				throw 'manifest-policy kebab-case-package-names with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
@@ -360,12 +360,12 @@ class LintManifestPolicyMain {
 				'path = "good/haxeon.toml"',
 				''
 			].join("\n"));
-			return Path.join([base, "test.workspace.toml"]);
+			return Paths.join([base, "test.workspace.toml"]);
 		}
 		function expect(lint:String, expected:Array<String>):Void {
 			var found = ManifestPolicyLint.check(workspace(lint)),
 				full =
-					[for (line in expected) Path.normalize(Path.join([FileSystem.fullPath(base), line.split(":")[0]]))
+					[for (line in expected) Paths.normalize(Paths.join([HostFiles.fullPath(base), line.split(":")[0]]))
 					+ line.removePrefix(line.split(":")[0])];
 			if (found.join("\n") != full.join("\n"))
 				throw 'manifest-policy with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
@@ -449,7 +449,7 @@ class LintManifestPolicyMain {
 		var error = "";
 		try
 			ManifestPolicyLint.check(workspace('requireRootPackage = "yes"'))
-		catch (caught:haxe.Exception)
+		catch (caught:Exception)
 			error = caught.message;
 		if (!error.contains('"requireRootPackage" must be a boolean'))
 			throw 'Expected a flag that is no boolean to be refused, got "$error"';
@@ -457,7 +457,7 @@ class LintManifestPolicyMain {
 
 	/** `lint-disable`, a downgrade from `strict-threaded`, and what `[lint.deny]` and `[lint.allow]` refuse. */
 	static function checkTables(base:String):Void {
-		var path = Path.join([base, "test.workspace.toml"]);
+		var path = Paths.join([base, "test.workspace.toml"]);
 		function check(lint:String):Array<String> {
 			write(base, "test.workspace.toml",
 				'version = 1\n[defaults]\nnullSafety = "strict-threaded"\n$lint\n[[projects]]\npath = "clean/haxeon.toml"\n');
@@ -465,7 +465,7 @@ class LintManifestPolicyMain {
 		}
 		function expect(lint:String, expected:Array<String>):Void {
 			var found = check(lint),
-				full = [for (line in expected) Path.normalize(Path.join([FileSystem.fullPath(base), line]))];
+				full = [for (line in expected) Paths.normalize(Paths.join([HostFiles.fullPath(base), line]))];
 			if (found.join("\n") != full.join("\n"))
 				throw 'manifest-policy with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
 		}
@@ -473,7 +473,7 @@ class LintManifestPolicyMain {
 			var error = "";
 			try
 				check(lint)
-			catch (caught:haxe.Exception)
+			catch (caught:Exception)
 				error = caught.message;
 			for (message in messages)
 				if (!error.contains(message))
@@ -585,7 +585,7 @@ class LintManifestPolicyMain {
 		manifest("second", "");
 		for (library in ["first", "second"])
 			write(base, '$library/src/twice/In$library.hx', 'package twice;\n\nclass In$library {}\n');
-		var workspace = Path.join([base, "test.workspace.toml"]), policy = Path.join([base, "policy.toml"]);
+		var workspace = Paths.join([base, "test.workspace.toml"]), policy = Paths.join([base, "policy.toml"]);
 		function configure(inWorkspace:String, inPolicy:String):Void {
 			write(base, "test.workspace.toml",
 				'version = 1\n[defaults]\ntarget = "host"\n$inWorkspace\n[[projects]]\npath = "first/haxeon.toml"\n[[projects]]\npath = "second/haxeon.toml"\n');
@@ -658,20 +658,20 @@ class LintManifestPolicyMain {
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

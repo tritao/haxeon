@@ -1,16 +1,17 @@
 import build.HashLinkPath;
 import cli.TestEntry;
+import compiler.core.Paths;
 import compiler.core.UsageError;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
-import haxe.Exception;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.ProcessStatus;
 import platform.Target;
 import project.ProjectDiscovery;
 import project.Sdk;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import runtime.SystemRandom;
+import std.fs.Files;
+import std.process.Environment;
 
 /**
  * Verifies `@:test` runner upgrades: `Result<Void, E>` return types with postfix `?`,
@@ -19,9 +20,9 @@ import sys.io.Process;
  */
 class TestEntryUpgradesMain {
 	static function main():Void {
-		var temp = Sys.getEnv("TMPDIR") ?? "/tmp",
-			work = Path.join([temp, 'haxeon-test-entry-upgrades-${Std.random(0x3fffffff)}']);
-		FileSystem.createDirectory(work);
+		var temp = Environment.variable("TMPDIR") ?? "/tmp",
+			work = Paths.join([temp, 'haxeon-test-entry-upgrades-${SystemRandom.next(0x3fffffff)}']);
+		HostFiles.createDirectory(work);
 		try {
 			verifyGenerationAndExecution(work);
 			verifyInvalidMetadataRejected(work);
@@ -30,20 +31,20 @@ class TestEntryUpgradesMain {
 			throw error;
 		}
 		remove(work);
-		Sys.println("PASS: @:test runner supports Result<Void, E>, custom names, skip, and per-test timeout");
+		println("PASS: @:test runner supports Result<Void, E>, custom names, skip, and per-test timeout");
 	}
 
 	static function verifyGenerationAndExecution(work:String):Void {
-		var projectDir = Path.join([work, "proj"]),
-			srcDir = Path.join([projectDir, "src"]),
-			entryDir = Path.join([projectDir, "build", "test-entry"]),
-			manifestPath = Path.join([projectDir, "haxeon.toml"]),
-			suitePath = Path.join([srcDir, "Suite.hx"]),
-			outputHl = Path.join([projectDir, "build", "tests.hl"]);
-		FileSystem.createDirectory(srcDir);
-		File.saveContent(manifestPath,
+		var projectDir = Paths.join([work, "proj"]),
+			srcDir = Paths.join([projectDir, "src"]),
+			entryDir = Paths.join([projectDir, "build", "test-entry"]),
+			manifestPath = Paths.join([projectDir, "haxeon.toml"]),
+			suitePath = Paths.join([srcDir, "Suite.hx"]),
+			outputHl = Paths.join([projectDir, "build", "tests.hl"]);
+		HostFiles.createDirectory(srcDir);
+		HostFiles.writeText(manifestPath,
 			'[package]\nname = "test-entry-upgrades"\nversion = "0.1.0"\n\n[build]\nsourceRoots = ["src"]\n');
-		File.saveContent(suitePath, [
+		HostFiles.writeText(suitePath, [
 			'import std.test.Expect;',
 			'',
 			'var skippedRan = false;',
@@ -94,8 +95,8 @@ class TestEntryUpgradesMain {
 		var target = Target.detectHost(),
 			resolved = ProjectDiscovery.resolve(manifestPath, target, false),
 			writtenRoot = TestEntry.write(resolved, entryDir, [], target, ""),
-			entryPath = Path.join([writtenRoot, TestEntry.MODULE + ".hx"]),
-			generated = File.getContent(entryPath);
+			entryPath = Paths.join([writtenRoot, TestEntry.MODULE + ".hx"]),
+			generated = HostFiles.readText(entryPath);
 
 		expect(generated.contains("import std.test.Expect;"),
 			'Expected Expect import in generated entry:\n$generated');
@@ -126,9 +127,9 @@ class TestEntryUpgradesMain {
 			suitePath
 		];
 		CompilerDriver.compile(CompilerArguments.parse(compileArgs), _ -> {});
-		expect(FileSystem.exists(outputHl), 'Compiled test bytecode was not written to $outputHl');
+		expect(HostFiles.exists(outputHl), 'Compiled test bytecode was not written to $outputHl');
 
-		var sdk = Sdk.current() ?? Sdk.ofCheckout(Sys.getCwd()),
+		var sdk = Sdk.current() ?? Sdk.ofCheckout(Files.workingDirectory().toString()),
 			hl = HashLinkPath.executable(sdk);
 
 		var all = runProcess(hl, [outputHl]);
@@ -158,8 +159,8 @@ class TestEntryUpgradesMain {
 	}
 
 	static function verifyInvalidMetadataRejected(work:String):Void {
-		var badDir = Path.join([work, "bad"]);
-		FileSystem.createDirectory(badDir);
+		var badDir = Paths.join([work, "bad"]);
+		HostFiles.createDirectory(badDir);
 		var cases = [
 			{name: "BadTimeoutZero.hx", code: '@:test(timeout = 0) function t():Void {}'},
 			{name: "BadOption.hx", code: '@:test(unknown = 1) function t():Void {}'},
@@ -167,8 +168,8 @@ class TestEntryUpgradesMain {
 			{name: "BadResultValue.hx", code: '@:test function t():Result<Int, String> return Ok(1);'}
 		];
 		for (item in cases) {
-			var path = Path.join([badDir, item.name]);
-			File.saveContent(path, item.code + "\n");
+			var path = Paths.join([badDir, item.name]);
+			HostFiles.writeText(path, item.code + "\n");
 			var rejected = false;
 			try TestEntry.discover([path], ["hl"]) catch (_:UsageError) rejected = true;
 			expect(rejected, 'Expected UsageError for ${item.name}');
@@ -176,10 +177,10 @@ class TestEntryUpgradesMain {
 	}
 
 	static function runProcess(program:String, args:Array<String>):{code:Int, output:String} {
-		var process = new Process(program, args),
-			stdout = process.stdout.readAll().toString(),
-			stderr = process.stderr.readAll().toString(),
-			code = process.exitCode() ?? -1;
+		var process = ProcessStatus.start(program, args),
+			stdout = ProcessStatus.readAll(ProcessStatus.output(process)).toString(),
+			stderr = ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
+			code = ProcessStatus.wait(process) ?? -1;
 		process.close();
 		return {code: code, output: (stdout + stderr).split("\r\n").join("\n")};
 	}
@@ -189,13 +190,13 @@ class TestEntryUpgradesMain {
 			throw new Exception(message);
 
 	static function remove(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				remove(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				remove(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 	}
 }

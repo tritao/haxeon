@@ -1,5 +1,7 @@
+import std.memory.Collector;
+import std.process.Environment;
 import std.thread.Channel;
-import sys.thread.Thread;
+import std.thread.Thread;
 
 /**
  * Stress for GC threads that start and hand values over through channels while collections run: each worker captures its
@@ -25,7 +27,7 @@ class GcThreadHandoffMain {
 		var threads = 16, items = 400;
 		for (t in 0...threads) {
 			var captured = [for (k in 0...64) t * 1000 + k];
-			Thread.create(() -> {
+			Thread.spawn("test", () -> {
 				churn(200);
 				var sum = 0;
 				while (true)
@@ -38,23 +40,23 @@ class GcThreadHandoffMain {
 					}
 				results.send(sum).unwrap();
 			});
-			hl.Gc.major();
+			Collector.collectFully();
 		}
 		var expected = 0;
 		for (i in 0...items) {
 			work.send([i]).unwrap();
 			expected += i;
 			if (i % 50 == 0)
-				hl.Gc.major();
+				Collector.collectFully();
 		}
 		work.close();
 		var total = 0;
 		for (_ in 0...threads)
 			total += results.receive().unwrap();
 		if (total != expected) {
-			Sys.println('FAIL: workers summed $total instead of $expected');
-			Sys.exit(1);
+			println('FAIL: workers summed $total instead of $expected');
+			Environment.exit(1);
 		}
-		Sys.println("PASS: GC threads start and hand values over through channels while collections run");
+		println("PASS: GC threads start and hand values over through channels while collections run");
 	}
 }

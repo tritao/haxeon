@@ -1,11 +1,15 @@
+import compiler.core.DynamicJson;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import driver.NamedMains;
-import haxe.Json;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import platform.Console;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * `--strict-live` refuses an edit that cannot patch, and the app keeps the revision it runs. The refused revision must not
@@ -16,14 +20,14 @@ import sys.io.Process;
 class LiveStrictRefusalMain {
 	static function main():Void {
 		var restore = NamedMains.keeping(["HAXEON_LIVE_STRICT"]);
-		var root = FileSystem.fullPath(".") + "/out/live-strict-refusal-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/live-strict-refusal-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var main = root + "/Main.hx",
 			output = root + "/live.hl",
 			host = root + "/live-host.hl",
 			stop = root + "/stop";
 		function write(value:Int, extraGlobal:Bool):Void
-			File.saveContent(
+			HostFiles.writeText(
 				main,
 				"class Main {\n"
 					+ "  static var ticks = 0;\n"
@@ -33,7 +37,7 @@ class LiveStrictRefusalMain {
 					// 30 s, so the test fails instead of hanging.
 					+ "  @:keep public static function tick():Int { std.time.Clock.sleep(0.01); "
 					+ (extraGlobal ? "counted++; " : "")
-					+ "return value() == 3 && std.fs.Files.metadata(\"" + StringTools.replace(stop, "\\",
+					+ "return value() == 3 && std.fs.Files.metadata(\"" + stop.replace("\\",
 					"/") + "\").isOk() || ++ticks > 3000 ? 0 : 1; }\n"
 					+ "  @:keep public static function close():Int return 0;\n"
 					+ "  @:keep public static function saveState():String return \"\";\n"
@@ -53,37 +57,37 @@ class LiveStrictRefusalMain {
 			].concat(live ? ["--live"] : ["--compat=haxe"]).concat(sources)),
 				_ -> {}, live ? session : new CompilerSession());
 		function revision():Int {
-			var description:Dynamic = Json.parse(File.getContent(output + ".live.json"));
+			var description:Dynamic = DynamicJson.parse(HostFiles.readText(output + ".live.json"));
 			return description.revision;
 		}
 		write(1, false);
 		build(output, "Main", root, [main], true);
 		build(host, "cli.live.LiveHost", "src", ["src/cli/live/LiveHost.hx"], false);
-		var hl = FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin/hl"
-			+ (Sys.systemName() == "Windows" ? ".exe" : ""));
-		Sys.putEnv("HAXEON_LIVE_STRICT", "1");
-		var process = new Process(hl, [host, output, "Main", "[]"]);
-		Sys.sleep(1.5);
+		var hl = HostFiles.fullPath(Environment.variable("HAXEON_SDK") + "/bin/hl"
+			+ (HostSystem.systemName() == "Windows" ? ".exe" : ""));
+		Environment.setVariable("HAXEON_LIVE_STRICT", "1");
+		var process = ProcessStatus.start(hl, [host, output, "Main", "[]"]);
+		Clock.sleep(1.5);
 		// A new static variable is a global the running module cannot take, so the build reloads and strict mode refuses it.
 		write(2, true);
 		build(output, "Main", root, [main], true);
 		var refusedRevision = revision();
 		var waited = 0;
-		while (!FileSystem.exists(output + ".live.refused") && waited++ < 2000)
-			Sys.sleep(0.01);
-		expect(FileSystem.exists(output + ".live.refused"), "the strict host must record the refusal for the compiler");
-		var record = File.getContent(output + ".live.refused");
+		while (!HostFiles.exists(output + ".live.refused") && waited++ < 2000)
+			Clock.sleep(0.01);
+		expect(HostFiles.exists(output + ".live.refused"), "the strict host must record the refusal for the compiler");
+		var record = HostFiles.readText(output + ".live.refused");
 		// Undoing the global and editing again patches the revision the host still runs.
 		write(3, false);
 		build(output, "Main", root, [main], true);
 		var patchedRevision = revision();
-		var summary:Dynamic = Json.parse(File.getContent(output + ".live.patch.json"));
-		var consumed = !FileSystem.exists(output + ".live.refused");
-		Sys.sleep(1.5);
+		var summary:Dynamic = DynamicJson.parse(HostFiles.readText(output + ".live.patch.json"));
+		var consumed = !HostFiles.exists(output + ".live.refused");
+		Clock.sleep(1.5);
 		// A new compiler session (a crashed worker's replacement, say) has a module identity of its own and cannot patch.
 		write(4, false);
-		if (FileSystem.exists(output + ".live.state"))
-			FileSystem.deleteFile(output + ".live.state");
+		if (HostFiles.exists(output + ".live.state"))
+			HostFiles.deleteFile(output + ".live.state");
 		CompilerDriver.compile(CompilerArguments.parse([
 			"--target=hl",
 			"--entry=Main",
@@ -93,15 +97,15 @@ class LiveStrictRefusalMain {
 			main
 		]), _ -> {},
 			new CompilerSession());
-		Sys.sleep(1.5);
-		File.saveContent(stop, "");
-		var log = process.stdout.readAll().toString();
-		var status = process.exitCode();
+		Clock.sleep(1.5);
+		HostFiles.writeText(stop, "");
+		var log = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
+		var status = ProcessStatus.wait(process);
 		process.close();
-		Sys.print(log);
+		Console.write(log);
 		expect(refusedRevision == 2,
 			'a build that needs a fresh layout must keep numbering revisions; it was revision $refusedRevision');
-		expect(StringTools.endsWith(record, ":1:2"),
+		expect(record.endsWith(":1:2"),
 			'the refusal record must name the running and the refused revision: $record');
 		expect(consumed, "the compiler must consume the refusal record");
 		expect(patchedRevision == 3,
@@ -112,15 +116,15 @@ class LiveStrictRefusalMain {
 			"the host must refuse the edit that cannot patch and the new session's build, and nothing else");
 		expect(log.contains("the compiler no longer has the history of the running module"),
 			"the host must say why it refuses the new session's build");
-		expect(!FileSystem.exists(output + ".live.refused"),
+		expect(!HostFiles.exists(output + ".live.refused"),
 			"a build the compiler cannot fix must not leave a refusal record");
 		expect(log.contains("patched live module to revision 3"), "the host must patch the edit after the refusal");
 		expect(!log.contains("reloading"), "strict mode must not reload the module");
 		expect(status == 0, 'the host must exit cleanly after applying the edit; it exited with $status');
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: a strict live host refuses an edit, patches the next one against the revision it runs, and refuses a new compiler session's build");
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
+		println("PASS: a strict live host refuses an edit, patches the next one against the revision it runs, and refuses a new compiler session's build");
 		restore();
 	}
 

@@ -1,8 +1,8 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
 
 /**
  * `haxeon lint --only missing-import` names each name that does not resolve and that an import would bring in: a type declared
@@ -14,7 +14,7 @@ import sys.io.File;
  */
 class LintMissingImportMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-missing-import-" + Std.random(0x7fffffff)]);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-missing-import-" + SystemRandom.next(0x7fffffff)]);
 		write(base, "app/haxeon.toml",
 			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
 		write(base, "app/src/app/Controls.hx", [
@@ -69,7 +69,7 @@ class LintMissingImportMain {
 		write(base, "app/src/app/Panel.hx", panel);
 		write(base, "app/src/app/Main.hx",
 			['package app;', '', 'function main():Int', '	return Panel.make();', ''].join("\n"));
-		var panelPath = Path.join([base, "app/src/app/Panel.hx"]);
+		var panelPath = Paths.join([base, "app/src/app/Panel.hx"]);
 
 		var report = TypedLint.find("missing-import", [panelPath], "/");
 		if (report.lines.length == 0 || !report.lines[0].contains('needs an import: import app.') || report.failed)
@@ -78,8 +78,8 @@ class LintMissingImportMain {
 		// Each name one import brings in gets it, in order, over as many analyses as the errors take.
 		if (TypedLint.run("missing-import", [panelPath], "/", "stdlib", true) != 0)
 			throw "--fix left something unresolved";
-		var fixed = File.getContent(panelPath),
-			expected = StringTools.replace(panel, 'import util.Other;',
+		var fixed = HostFiles.readText(panelPath),
+			expected = panel.replace('import util.Other;',
 				'import app.Controls.Widget;\nimport app.Parts.Gadget;\nimport util.Other;');
 		if (fixed != expected)
 			throw 'Unexpected imports after --fix:\n$fixed';
@@ -89,9 +89,9 @@ class LintMissingImportMain {
 		// Two modules declare a Knob: the author chooses, so nothing is added.
 		var ambiguous = ['package app;', '', 'function knob():Int', '	return Knob.size;', ''].join("\n");
 		write(base, "app/src/app/Dial.hx", ambiguous);
-		var dialPath = Path.join([base, "app/src/app/Dial.hx"]);
+		var dialPath = Paths.join([base, "app/src/app/Dial.hx"]);
 		if (TypedLint.run("missing-import", [dialPath], "/", "stdlib", true) != 1
-			|| File.getContent(dialPath) != ambiguous)
+			|| HostFiles.readText(dialPath) != ambiguous)
 			throw "--fix chose between two imports";
 
 		// The import goes outside any conditional block, whose imports exist only under its condition, at a byte offset that
@@ -113,18 +113,17 @@ class LintMissingImportMain {
 			''
 		].join("\n");
 		write(base, "app/src/app/Gauge.hx", gauge);
-		var gaugePath = Path.join([base, "app/src/app/Gauge.hx"]);
+		var gaugePath = Paths.join([base, "app/src/app/Gauge.hx"]);
 		if (TypedLint.run("missing-import", [gaugePath], "/", "stdlib", true) != 0)
 			throw "--fix left something unresolved beside a conditional block";
-		var expectedGauge = StringTools.replace(gauge, 'package app;\n',
-			'package app;\n\nimport app.Controls.Widget;\n');
-		if (File.getContent(gaugePath) != expectedGauge)
-			throw 'Unexpected imports beside a conditional block:\n${File.getContent(gaugePath)}';
+		var expectedGauge = gauge.replace('package app;\n', 'package app;\n\nimport app.Controls.Widget;\n');
+		if (HostFiles.readText(gaugePath) != expectedGauge)
+			throw 'Unexpected imports beside a conditional block:\n${HostFiles.readText(gaugePath)}';
 
 		// The editor offers each candidate as a code action, preferred only when it is the only one.
 		var service = new compiler.service.LanguageService("stdlib");
-		service.update("app/Controls.hx", File.getContent(Path.join([base, "app/src/app/Controls.hx"])));
-		service.update("util/Other.hx", File.getContent(Path.join([base, "app/src/util/Other.hx"])));
+		service.update("app/Controls.hx", HostFiles.readText(Paths.join([base, "app/src/app/Controls.hx"])));
+		service.update("util/Other.hx", HostFiles.readText(Paths.join([base, "app/src/util/Other.hx"])));
 		service.update("app/Dial.hx", ambiguous);
 		try
 			service.analyze("app.Dial")
@@ -132,7 +131,7 @@ class LintMissingImportMain {
 		var actions = service.codeActions("app/Dial.hx", 0, ambiguous.byteLength());
 		var titles = [for (action in actions) action.title];
 		if (titles.join(", ") != "Import app.Controls.Knob, Import util.Other.Knob"
-			|| Lambda.exists(actions, action -> action.preferred))
+			|| actions.exists(action -> action.preferred))
 			throw 'Unexpected code actions for an ambiguous name: $titles';
 		var insertion = actions[0].edits[0];
 		if (insertion.replacement != "\n\nimport app.Controls.Knob;"
@@ -150,12 +149,12 @@ class LintMissingImportMain {
 			|| ran != "missing-import"
 			|| !fixRequested)
 			throw '--fix --only missing-import did not run the fix (ran $ran, fix $fixRequested)';
-		Sys.println("PASS: haxeon lint --only missing-import names and adds the imports unresolved names need");
+		println("PASS: haxeon lint --only missing-import names and adds the imports unresolved names need");
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 }

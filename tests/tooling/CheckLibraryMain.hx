@@ -1,9 +1,11 @@
+import compiler.core.Paths;
 import driver.NamedMains;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import std.process.Environment;
 
 /**
  * `haxeon check` of a library, a manifest that names no `entry`: it types every module under the package's `sourceRoots`, with the
@@ -17,9 +19,9 @@ class CheckLibraryMain {
 
 	static function main():Void {
 		var restore = NamedMains.keeping(["HAXEON_COMPILER_SERVER"]);
-		var base = Path.join([FileSystem.absolutePath("out"), "check-library-" + Std.random(0x7fffffff)]),
-			library = Path.join([base, "shapes"]),
-			manifest = Path.join([library, "haxeon.toml"]);
+		var base = Paths.join([HostFiles.absolutePath("out"), "check-library-" + SystemRandom.next(0x7fffffff)]),
+			library = Paths.join([base, "shapes"]),
+			manifest = Paths.join([library, "haxeon.toml"]);
 		write(base, "base/haxeon.toml", 'version = 1\nrootPackage = "demo.base"\n\n[package]\nname = "base"\n');
 		write(base, "base/src/Base.hx",
 			"package demo.base;\n\nclass Base {\n\tpublic static function one():Int\n\t\treturn 1;\n}\n");
@@ -38,7 +40,7 @@ class CheckLibraryMain {
 		var errors = expect(["check", "--project", manifest], 1, "Bad.hx:5:");
 		if (!errors.contains("Square.hx:5:"))
 			throw 'Expected an error in each source root, got:\n$errors';
-		FileSystem.deleteFile(Path.join([library, "src/Bad.hx"]));
+		HostFiles.deleteFile(Paths.join([library, "src/Bad.hx"]));
 		write(base, "shapes/more/sub/Square.hx",
 			"package demo.shapes.sub;\n\nclass Square {\n\tstatic function side():Void {\n\t\tvar unused = 1;\n\t}\n}\n");
 		expect(["check", "--project", manifest], 1, "W1005");
@@ -47,25 +49,26 @@ class CheckLibraryMain {
 		for (command in ["build", "run"])
 			expect([command, "--project", library], 1, 'must declare an "entry"');
 		write(base, "empty/haxeon.toml", 'version = 1\n\n[package]\nname = "empty"\n');
-		FileSystem.createDirectory(Path.join([base, "empty/src"]));
-		expect(["check", "--project", Path.join([base, "empty"])], 1, "has nothing to check");
-		expect(["check", "--project", Path.join([base, "absent"])], 2, "Project file not found");
+		HostFiles.createDirectory(Paths.join([base, "empty/src"]));
+		expect(["check", "--project", Paths.join([base, "empty"])], 1, "has nothing to check");
+		expect(["check", "--project", Paths.join([base, "absent"])], 2, "Project file not found");
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: haxeon check types every module of a library without an entry");
+		println("PASS: haxeon check types every module of a library without an entry");
 		restore();
 	}
 
 	/** Runs `haxeon` and returns what it printed, which must hold `fragment`. */
 	static function expect(arguments:Array<String>, status:Int, fragment:String):String {
-		var launcher = Path.join([
-			Needed.present(Sys.getEnv("HAXEON_SDK"), "HAXEON_SDK"),
+		var launcher = Paths.join([
+			Needed.present(Environment.variable("HAXEON_SDK"), "HAXEON_SDK"),
 			"bin",
-			Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
+			HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]);
-		Sys.putEnv("HAXEON_COMPILER_SERVER", "0");
-		var process = new Process(launcher, arguments),
-			output = process.stdout.readAll().toString() + process.stderr.readAll().toString(),
-			exited = process.exitCode();
+		Environment.setVariable("HAXEON_COMPILER_SERVER", "0");
+		var process = ProcessStatus.start(launcher, arguments),
+			output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
+				+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
+			exited = ProcessStatus.wait(process);
 		process.close();
 		if (exited != status || !output.contains(fragment))
 			throw 'haxeon ${arguments.join(" ")}: expected status $status and "$fragment", got $exited and:\n$output';
@@ -73,8 +76,8 @@ class CheckLibraryMain {
 	}
 
 	static function write(base:String, relative:String, text:String):Void {
-		var path = Path.join([base, relative]);
-		FileSystem.createDirectory(Path.directory(path));
-		File.saveContent(path, text);
+		var path = Paths.join([base, relative]);
+		HostFiles.createDirectory(Paths.directory(path));
+		HostFiles.writeText(path, text);
 	}
 }

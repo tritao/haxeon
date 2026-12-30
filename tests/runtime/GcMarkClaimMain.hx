@@ -1,7 +1,10 @@
+import platform.ProcessStatus;
+import std.process.Environment;
+
 class GcMarkClaimMain {
 	static function main():Void {
-		var status = Sys.command("bash", ["tests/integration/test-gc-mark-claim.sh"]);
+		var status = ProcessStatus.run("bash", ["tests/integration/test-gc-mark-claim.sh"]);
 		if (status != 0)
-			Sys.exit(status);
+			Environment.exit(status);
 	}
 }

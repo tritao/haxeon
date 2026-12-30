@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -35,7 +36,7 @@ class AddedStaticCallerMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw 'The edit required a reload (requiresReload ${changed.requiresReload}, patch ${changed.artifact.hashLink().patchBytes != null}): '
-				+ [for (reason in changed.reloadReasons) Std.string(reason)].join(", ");
+				+ [for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ");
 		live.apply(new Patch(build.revision, changed.revision,
 			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
@@ -48,7 +49,7 @@ class AddedStaticCallerMain {
 		var undone = compiler.compile("Main");
 		if (undone.requiresReload || undone.artifact.hashLink().patchBytes == null)
 			throw 'Removing the function required a reload: '
-				+ [for (reason in undone.reloadReasons) Std.string(reason)].join(", ");
+				+ [for (reason in undone.reloadReasons) ValueText.of(reason)].join(", ");
 		live.apply(new Patch(changed.revision, undone.revision,
 			Needed.present(undone.artifact.hashLink().patchBytes, "patch bytes"),
 			undone.changedFunctions)).unwrap();
@@ -62,6 +63,6 @@ class AddedStaticCallerMain {
 		if (result != 14)
 			throw 'After removing the function the full module returned $result instead of 14';
 		live.dispose();
-		Sys.println("PASS: adding a static function that existing methods call, and removing it again, patch the running module");
+		println("PASS: adding a static function that existing methods call, and removing it again, patch the running module");
 	}
 }

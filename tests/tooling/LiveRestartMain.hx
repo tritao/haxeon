@@ -1,8 +1,10 @@
+import compiler.core.DynamicJson;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
 
 /**
  * A live session that starts after another one published the module (the compile server started after the editor
@@ -12,11 +14,11 @@ import sys.io.File;
  */
 class LiveRestartMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/live-restart-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/live-restart-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var main = root + "/Main.hx", output = root + "/live.hl";
 		function build(session:CompilerSession, value:Int):Dynamic {
-			File.saveContent(main,
+			HostFiles.writeText(main,
 				"class Main {\n"
 				+ "  @:keep public static function start(arguments:String):Void {}\n"
 				+ "  @:keep public static function tick():Int return "
@@ -39,7 +41,7 @@ class LiveRestartMain {
 				"--output=" + output,
 				main
 			]), _ -> {}, session);
-			return haxe.Json.parse(File.getContent(output + ".live.json"));
+			return DynamicJson.parse(HostFiles.readText(output + ".live.json"));
 		}
 		var original = new CompilerSession(), first = build(original, 1);
 		// The same edit made in a session that kept its history, which the restarted session must match.
@@ -62,11 +64,11 @@ class LiveRestartMain {
 		expect(edit.revision == warmup.revision + 1, "a restarted session must continue the published revisions");
 		expect(edit.patchAvailable == true && edit.requiresReload == false,
 			"the first edit after a restart must patch, not reload");
-		expect(Std.string(edit.changedFunctions) == Std.string(warm.changedFunctions),
+		expect(ValueText.of(edit.changedFunctions) == ValueText.of(warm.changedFunctions),
 			"the first edit after a restart must patch what a warm session patches: "
-			+ Std.string(edit.changedFunctions)
+			+ ValueText.of(edit.changedFunctions)
 			+ " against "
-			+ Std.string(warm.changedFunctions));
+			+ ValueText.of(warm.changedFunctions));
 		var next = build(restarted, 3);
 		expect(next.moduleIdentity == first.moduleIdentity && next.patchAvailable == true
 			&& next.requiresReload == false,
@@ -95,13 +97,13 @@ class LiveRestartMain {
 		expect(rebuilt.moduleIdentity != first.moduleIdentity,
 			"history recorded by another build of the compiler must not be resumed");
 		// A module the history does not describe (here, one whose marker names another revision) starts a new module.
-		File.saveContent(output + ".live.full", next.moduleIdentity + ":" + Std.string(next.revision + 7));
+		HostFiles.writeText(output + ".live.full", next.moduleIdentity + ":" + ValueText.of(next.revision + 7));
 		var stale = build(new CompilerSession(), 6);
 		expect(stale.moduleIdentity != first.moduleIdentity, "history recorded for another module must not be resumed");
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: a restarted live session patches the module the previous session published");
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
+		println("PASS: a restarted live session patches the module the previous session published");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

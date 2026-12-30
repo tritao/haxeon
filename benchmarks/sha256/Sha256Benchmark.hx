@@ -1,18 +1,19 @@
-import haxe.crypto.Sha256;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
+import std.crypto.Sha256;
+import std.time.Clock;
 
 class Sha256Benchmark {
-	static var input:Bytes;
+	static var input:Bytes = Bytes.alloc(0);
 
 	static function main():Int {
 		#if !wasm
 		initialize(17000000);
-		var start = Sys.time();
+		var start = Clock.unixTime();
 		fast(3);
-		var fastSeconds = Sys.time() - start;
-		start = Sys.time();
+		var fastSeconds = Clock.unixTime() - start;
+		start = Clock.unixTime();
 		portable(3);
-		Sys.println("sha256-benchmark fast=" + fastSeconds + " portable=" + (Sys.time() - start));
+		println("sha256-benchmark fast=" + fastSeconds + " portable=" + (Clock.unixTime() - start));
 		#end
 		return 42;
 	}
@@ -27,14 +28,14 @@ class Sha256Benchmark {
 	@:expose public static function fast(rounds:Int):Int {
 		var result = 0;
 		for (_ in 0...rounds)
-			result ^= Sha256.make(input).get(0);
+			result ^= Sha256.digest(input).get(0);
 		return result;
 	}
 
 	@:expose public static function portable(rounds:Int):Int {
 		var result = 0;
 		for (_ in 0...rounds)
-			result ^= Sha256.portableMake(input).get(0);
+			result ^= Sha256.portableDigest(input).get(0);
 		return result;
 	}
 }

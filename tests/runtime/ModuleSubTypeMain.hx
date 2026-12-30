@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
  * A module's secondary type named through its module (`Robot.Part`) resolves in the referring
@@ -28,6 +29,6 @@ class ModuleSubTypeMain {
 		flat.update("Stock.hx", STOCK);
 		flat.update("Main.hx", MAIN);
 		var result = flat.compile("Main");
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

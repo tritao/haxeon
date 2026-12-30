@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -127,7 +128,7 @@ class LambdaRenumberPatchMain {
 			"nestedOne"
 		]), 102, 201);
 		session.live.dispose();
-		Sys.println("PASS: inserting, deleting and reordering lambdas at one anchor patches, and stored closures keep their functions");
+		println("PASS: inserting, deleting and reordering lambdas at one anchor patches, and stored closures keep their functions");
 	}
 
 	static function program(bodies:Map<String, String>, handlers:Array<String>):String {
@@ -185,7 +186,7 @@ class LambdaRenumberPatchMain {
 		session.compiler.update("Main.hx", after);
 		var changed = session.compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
+			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ")}';
 		session.live.apply(new Patch(session.build.revision, changed.revision,
 			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
@@ -199,7 +200,7 @@ class LambdaRenumberPatchMain {
 		if (value != fresh)
 			throw '$label: the full module returned $value instead of $fresh';
 		session.build = changed;
-		Sys.println('$label: patched');
+		println('$label: patched');
 	}
 
 	/** The edit compiles to a patch, which the runtime refuses: a stored closure still reaches a lambda the edit deleted. */
@@ -212,13 +213,13 @@ class LambdaRenumberPatchMain {
 		session.compiler.update("Main.hx", after);
 		var changed = session.compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
+			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ")}';
 		switch session.live.apply(new Patch(session.build.revision, changed.revision,
 			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)) {
 			case Ok(_):
 			case Err(ClosuresHeld(message)) if (message.contains("Ui.stored[")):
-				Sys.println('$label: refused, $message');
+				println('$label: refused, $message');
 				return;
 			case Err(error):
 				throw '$label: refused, but not for the stored closure: ${error.describe()}';
@@ -234,11 +235,11 @@ class LambdaRenumberPatchMain {
 	}, after:String):Void {
 		session.compiler.update("Main.hx", after);
 		var changed = session.compiler.compile("Main");
-		var reasons = [for (reason in changed.reloadReasons) Std.string(reason)];
+		var reasons = [for (reason in changed.reloadReasons) ValueText.of(reason)];
 		if (!changed.requiresReload && changed.artifact.hashLink().patchBytes != null)
 			throw '$label: patched, but nothing tells which function each name stands for';
-		if (reasons.filter(reason -> StringTools.startsWith(reason, "GeneratedFunctionsRenumbered(")).length == 0)
+		if (reasons.filter(reason -> reason.startsWith("GeneratedFunctionsRenumbered(")).length == 0)
 			throw '$label: reloaded, but not because generated functions were renumbered: ${reasons.join(", ")}';
-		Sys.println('$label: reloaded because generated functions were renumbered');
+		println('$label: reloaded because generated functions were renumbered');
 	}
 }

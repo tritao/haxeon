@@ -1,8 +1,8 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * `haxeon lint --fix` edits at token offsets, which count UTF-8 bytes, while a Haxe string index counts characters. With
@@ -11,24 +11,24 @@ import sys.io.File;
  */
 class LintFixNonAsciiMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-fix-non-ascii-" + Std.random(0x7fffffff)]);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-fix-non-ascii-" + SystemRandom.next(0x7fffffff)]);
 		for (module in ["a.Alpha", "a.Unused", "zz.Zed"]) {
 			var parts = module.split(".");
-			FileSystem.createDirectory(Path.join([base, parts[0]]));
-			File.saveContent(Path.join([base, parts[0], parts[1] + ".hx"]),
+			HostFiles.createDirectory(Paths.join([base, parts[0]]));
+			HostFiles.writeText(Paths.join([base, parts[0], parts[1] + ".hx"]),
 				'package ${parts[0]};\nclass ${parts[1]} {}\n');
 		}
-		var path = Path.join([base, "Main.hx"]);
+		var path = Paths.join([base, "Main.hx"]);
 		var body = 'function main() { Zed(); Alpha(); make("é", enabled: enabled); }\n';
-		File.saveContent(path, '// Größe → ü\nimport zz.Zed;\nimport a.Unused;\nimport a.Alpha;\n\n$body');
+		HostFiles.writeText(path, '// Größe → ü\nimport zz.Zed;\nimport a.Unused;\nimport a.Alpha;\n\n$body');
 		if (LintCommand.run(["--fix", path]) != 0)
 			throw "lint --fix failed";
-		var fixed = File.getContent(path),
+		var fixed = HostFiles.readText(path),
 			wanted =
-				'// Größe → ü\nimport a.Alpha;\nimport zz.Zed;\n\n${StringTools.replace(body, "enabled: enabled", "enabled:")}';
+				'// Größe → ü\nimport a.Alpha;\nimport zz.Zed;\n\n${body.replace("enabled: enabled", "enabled:")}';
 		if (fixed != wanted)
 			throw 'lint --fix wrote:\n$fixed';
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: lint --fix removes, sorts and shortens at the right place after non-ASCII text");
+		println("PASS: lint --fix removes, sorts and shortens at the right place after non-ASCII text");
 	}
 }

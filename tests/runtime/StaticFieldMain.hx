@@ -26,6 +26,6 @@ class StaticFieldMain {
 		if (live.callInt(mainId) != 43)
 			throw "Static global state was not retained across a body patch";
 		live.dispose();
-		Sys.println("PASS: static fields lower to persistent HashLink globals");
+		println("PASS: static fields lower to persistent HashLink globals");
 	}
 }

@@ -3,9 +3,10 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import driver.NamedMains;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.process.Environment;
 
 /**
  * `haxeon identity-path`: the import graph the compiler makes identities from (written when `HAXEON_IDENTITY_GRAPH` is set) and
@@ -18,8 +19,8 @@ class IdentityPathMain {
 
 	static function main():Void {
 		var restore = NamedMains.keeping(["HAXEON_IDENTITY_GRAPH"]);
-		var root = FileSystem.fullPath(".") + "/out/identity-path-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/identity-path-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var files = [
 			"Main"
 				=> 'import std.build.CodeIdentity;
@@ -40,9 +41,9 @@ class Main {
 		];
 		var names = [for (name in files.keys()) name];
 		for (name => text in files)
-			File.saveContent(root + "/" + name + ".hx", text);
+			HostFiles.writeText(root + "/" + name + ".hx", text);
 		var graph = root + "/graph.txt";
-		Sys.putEnv("HAXEON_IDENTITY_GRAPH", graph);
+		Environment.setVariable("HAXEON_IDENTITY_GRAPH", graph);
 		CompilerDriver.compile(CompilerArguments.parse([
 			"--target=hl",
 			"--entry=Main",
@@ -50,12 +51,12 @@ class Main {
 			"--output=" + root + "/out.hl"
 		]
 			.concat([for (name in names) root + "/" + name + ".hx"])), _ -> {}, new CompilerSession());
-		expect(FileSystem.exists(graph), "the compiler wrote the import graph");
-		var text = File.getContent(graph);
+		expect(HostFiles.exists(graph), "the compiler wrote the import graph");
+		var text = HostFiles.readText(graph);
 		var lines = [for (line in text.split("\n")) if (line != "") line];
 		// The graph also holds the standard-library modules the program reaches.
 		expect(lines.length >= 9, "one line per module: " + lines.length);
-		var mainLine = [for (line in lines) if (StringTools.startsWith(line, "Main\t")) line][0];
+		var mainLine = [for (line in lines) if (line.startsWith("Main\t")) line][0];
 		expect(mainLine.utf8Bytes().indexOf("A,D,E") > 0 && mainLine.utf8Bytes().indexOf("Z") > 0,
 			"Main's imports: " + mainLine);
 		expect(lines.indexOf("C\t") >= 0, "a leaf has no imports");
@@ -86,7 +87,7 @@ class Main {
 			"a module reaches itself in zero edges");
 
 		FileTree.removeAll(root).unwrap();
-		Sys.println("PASS: identity-path (" + checks + " checks)");
+		println("PASS: identity-path (" + checks + " checks)");
 		restore();
 	}
 

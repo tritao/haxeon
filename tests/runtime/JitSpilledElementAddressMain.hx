@@ -4,7 +4,8 @@ import compiler.backend.hl.HlFunction;
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.HlWriter;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
  * Emits element addresses whose base, index and result all live in the frame, for elements of 1, 2, 4 and 8 bytes. The
@@ -114,6 +115,6 @@ class JitSpilledElementAddressMain {
 			code.functions.push(address(size));
 		code.functions.push(entry());
 		code.entryPoint = ENTRY;
-		File.saveBytes(Sys.args()[0], HlWriter.encode(code));
+		HostFiles.writeBytes(Environment.arguments()[0], HlWriter.encode(code));
 	}
 }

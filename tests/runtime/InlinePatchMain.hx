@@ -43,6 +43,6 @@ class InlinePatchMain {
 		if (live.callInt(mainId) != 48)
 			throw "The inlined caller kept the old callee body after the patch";
 		live.dispose();
-		Sys.println("PASS: a callee edit patches every function that inlined it");
+		println("PASS: a callee edit patches every function that inlined it");
 	}
 }

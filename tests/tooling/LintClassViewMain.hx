@@ -1,10 +1,10 @@
+import compiler.core.Paths;
 import compiler.formatter.FormatToken.FormatTokenTools;
-import haxe.io.Path;
 import lint.ClassViewLint;
 import lint.LintCommand;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * `haxeon lint --only class-view` names each class that implements `View`, `ScopedView`, `Component` or `Stateful`, by
@@ -38,10 +38,10 @@ class LintClassViewMain {
 		]);
 		expect(kept, []);
 
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-class-view-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
-		var path = Path.join([base, "Label.hx"]);
-		File.saveContent(path, "class Label implements View {}\n");
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-class-view-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(base);
+		var path = Paths.join([base, "Label.hx"]);
+		HostFiles.writeText(path, "class Label implements View {}\n");
 		if (LintCommand.run(["--only", "class-view", path]) != 1)
 			throw "lint did not report a class description";
 		if (LintCommand.run([path]) != 0)
@@ -52,12 +52,12 @@ class LintClassViewMain {
 		} catch (_:compiler.core.InternalError) true;
 		if (!refused)
 			throw "lint --fix accepted a rule that has no fix";
-		var off = Path.join([base, "Off.hx"]);
-		File.saveContent(off, "// @lint:off class-view: the subject of this test\nclass Off implements View {}\n");
+		var off = Paths.join([base, "Off.hx"]);
+		HostFiles.writeText(off, "// @lint:off class-view: the subject of this test\nclass Off implements View {}\n");
 		if (LintCommand.run(["--only", "class-view", off]) != 0)
 			throw "lint reported a class in a file that turns the rule off";
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: lint names the classes that implement a description interface, and leaves the rest");
+		println("PASS: lint names the classes that implement a description interface, and leaves the rest");
 	}
 
 	static function names(lines:Array<String>):Array<String>

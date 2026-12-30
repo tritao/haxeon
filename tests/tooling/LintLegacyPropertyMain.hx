@@ -1,12 +1,11 @@
 import compiler.Frontend;
+import compiler.core.Paths;
 import compiler.formatter.FormatToken.FormatTokenTools;
-import haxe.Exception;
-import haxe.io.Path;
 import lint.LegacyPropertyLint;
 import lint.LintCommand;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Verifies the opt-in `legacy-property` lint rule flags legacy Haxe 4 property syntax (`(default, null)`, `(get, never)`,
@@ -16,23 +15,23 @@ import sys.io.File;
  */
 class LintLegacyPropertyMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-legacy-property-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-legacy-property-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(base);
 		try {
 			testLegacyFlagged(base);
 			testAutoFixAllFourForms(base);
 			testSafeSkips(base);
 			testModernSilent(base);
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: legacy-property lint flags, auto-fixes all 4 forms idempotently, and safely skips non-trivial cases");
+		println("PASS: legacy-property lint flags, auto-fixes all 4 forms idempotently, and safely skips non-trivial cases");
 	}
 
 	static function testLegacyFlagged(base:String):Void {
-		var path = Path.join([base, "Legacy.hx"]);
+		var path = Paths.join([base, "Legacy.hx"]);
 		var source = [
 			'class Legacy {',
 			'\tpublic var x(default, null):Int = 0;',
@@ -48,7 +47,7 @@ class LintLegacyPropertyMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		// Opt-in rule must NOT fire on default lint (keeps pre-push clean on existing codebases).
 		if (LintCommand.run([path]) != 0)
@@ -71,13 +70,13 @@ class LintLegacyPropertyMain {
 			throw new Exception('unexpected finding[3]: ${findings[3]}');
 
 		// Respects @lint:off legacy-property.
-		File.saveContent(path, "// @lint:off legacy-property: kept for compat\n" + source);
+		HostFiles.writeText(path, "// @lint:off legacy-property: kept for compat\n" + source);
 		if (LintCommand.run(["--only", "legacy-property", path]) != 0)
 			throw new Exception("legacy-property ignored @lint:off");
 	}
 
 	static function testAutoFixAllFourForms(base:String):Void {
-		var path = Path.join([base, "Fixable.hx"]);
+		var path = Paths.join([base, "Fixable.hx"]);
 		var source = [
 			'class Fixable {',
 			'\t/** Current count. */',
@@ -114,12 +113,12 @@ class LintLegacyPropertyMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		if (LintCommand.run(["--fix", "--only", "legacy-property", path]) != 0)
 			throw new Exception("legacy-property --fix returned non-zero");
 
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		for (expected in [
 			'/** Current count. */',
 			'public private(set) var count:Int = 1;',
@@ -168,12 +167,12 @@ class LintLegacyPropertyMain {
 			throw new Exception('legacy-property still flagged fixed file:\n$fixed');
 		if (LintCommand.run(["--fix", "--only", "legacy-property", path]) != 0)
 			throw new Exception("second legacy-property --fix returned non-zero");
-		if (File.getContent(path) != fixed)
-			throw new Exception('legacy-property --fix was not idempotent:\n${File.getContent(path)}');
+		if (HostFiles.readText(path) != fixed)
+			throw new Exception('legacy-property --fix was not idempotent:\n${HostFiles.readText(path)}');
 	}
 
 	static function testSafeSkips(base:String):Void {
-		var path = Path.join([base, "Tricky.hx"]);
+		var path = Paths.join([base, "Tricky.hx"]);
 		var source = [
 			'extern class ExternThing {',
 			'\tpublic var len(default, null):Int;',
@@ -196,7 +195,7 @@ class LintLegacyPropertyMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		// Should report all 7 legacy properties before --fix.
 		var before = LegacyPropertyLint.find(FormatTokenTools.code(path, source));
@@ -207,7 +206,7 @@ class LintLegacyPropertyMain {
 		if (LintCommand.run(["--fix", "--only", "legacy-property", path]) != 0)
 			throw new Exception("legacy-property --fix returned non-zero on tricky file");
 
-		var afterText = File.getContent(path);
+		var afterText = HostFiles.readText(path);
 		if (!afterText.contains("public private(set) var ok:Int = 7;"))
 			throw new Exception('expected safe property "ok" to be fixed:\n$afterText');
 		for (kept in [
@@ -232,7 +231,7 @@ class LintLegacyPropertyMain {
 	}
 
 	static function testModernSilent(base:String):Void {
-		var path = Path.join([base, "Modern.hx"]);
+		var path = Paths.join([base, "Modern.hx"]);
 		var source = [
 			'interface Sized {',
 			'\tvar length:Int {',
@@ -263,7 +262,7 @@ class LintLegacyPropertyMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		if (LintCommand.run(["--only", "legacy-property", path]) != 0)
 			throw new Exception("legacy-property flagged modern property syntax");

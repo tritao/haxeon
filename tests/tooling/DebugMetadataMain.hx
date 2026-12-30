@@ -8,9 +8,9 @@ import compiler.backend.hl.lower.HlLower;
 import compiler.core.Source.SourceFile;
 import compiler.ir.IrFunction;
 import compiler.ir.codec.IrBodyCodec;
-import haxe.io.Bytes;
-import haxe.io.BytesOutput;
+import std.bytes.Bytes;
 import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
 
 /** Focused regression coverage for the source-local debug metadata pipeline. */
 class DebugMetadataMain {
@@ -38,12 +38,12 @@ class DebugMetadataMain {
 				throw 'Internal SSA local leaked into debugger metadata: $name';
 			if (name == "result")
 				resultBindingCount++;
-			if (StringTools.startsWith(valueName, "$operand"))
+			if (valueName.startsWith("$operand"))
 				throw 'Compiler operand temporary became a source binding: $valueName';
 		}
 		if (resultBindingCount != 2)
 			throw 'Expected two result assignments, got $resultBindingCount';
-		Sys.println("PASS: SSA preserves source local names and filters compiler temporaries");
+		println("PASS: SSA preserves source local names and filters compiler temporaries");
 
 		var encodedIr = IrBodyCodec.encode(ir),
 			restored = IrBodyCodec.decode(encodedIr);
@@ -60,7 +60,7 @@ class DebugMetadataMain {
 				throw "IR cache round trip changed a debug binding";
 		if (encodedIr.compare(IrBodyCodec.encode(restored)) != 0)
 			throw "IR debug binding encoding is not deterministic";
-		Sys.println("PASS: IR cache round trip preserves debug bindings deterministically");
+		println("PASS: IR cache round trip preserves debug bindings deterministically");
 
 		var code = HlLower.lower(program),
 			fn = code.functions[irIndex],
@@ -85,7 +85,7 @@ class DebugMetadataMain {
 			throw 'HL lowering lost or reordered argument/local assignments: arguments=$argumentAssignments, result positions=$resultPositions, all=${[for (assignment in fn.debugAssignments) code.strings[assignment.name] + "@" + assignment.position].join(",")}';
 		if (!hasLabelBefore(fn.opcodes, resultPositions[0]))
 			throw "Fixture did not verify assignment positions in the presence of encoded labels";
-		Sys.println("PASS: HL assignments use encoded opcode positions, including labels");
+		println("PASS: HL assignments use encoded opcode positions, including labels");
 
 		var bytes = HlWriter.encode(code),
 			suffix = encodedAssignmentSuffix(fn);
@@ -109,7 +109,7 @@ class DebugMetadataMain {
 			throw "HLB debug section encoding is not deterministic";
 		if (!contains(bytes, suffix))
 			throw "HLB output did not serialize canonical debug assignment triples";
-		Sys.println("PASS: HLB serializes deterministic local and function debug metadata");
+		println("PASS: HLB serializes deterministic local and function debug metadata");
 
 		var spans = opcodeSpans(code.debugSections[0].payload);
 		for (compiledFunction in code.functions) {
@@ -141,7 +141,7 @@ class DebugMetadataMain {
 					throw "The opcode source spans changed a location";
 			}
 		}
-		Sys.println("PASS: the opcode source spans place each location precisely");
+		println("PASS: the opcode source spans place each location precisely");
 
 		testSourceSnapshots();
 		testShadowedScopes();
@@ -173,7 +173,7 @@ class DebugMetadataMain {
 		if (result.artifact.hashLink().hashLinkBytes().toBytes()
 			.compare(result.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 			throw "HLB source snapshot encoding is not deterministic";
-		Sys.println("PASS: compiler emits deterministic content-addressed source snapshots");
+		println("PASS: compiler emits deterministic content-addressed source snapshots");
 	}
 
 	static function testShadowedScopes():Void {
@@ -213,7 +213,7 @@ class DebugMetadataMain {
 			}
 		if (bounded != 2 || open != 1)
 			throw 'Expected two bounded inner assignments and one function-scoped assignment, got bounded=$bounded open=$open';
-		Sys.println("PASS: shadowed locals retain distinct identities and lexical opcode lifetimes");
+		println("PASS: shadowed locals retain distinct identities and lexical opcode lifetimes");
 	}
 
 	/** By function index, the spans of an opcode source-span section (version 2, `HlWriter.encodeOpcodeSourceSpanGroups`). */
@@ -291,14 +291,14 @@ class DebugMetadataMain {
 
 	/** `fn`'s debug assignments as HlWriter writes them: each position is where its instruction lands (HlWriter.layout). */
 	static function encodedAssignmentSuffix(fn:compiler.backend.hl.HlFunction):Bytes {
-		var output = new BytesOutput(), positions = HlWriter.layout(fn.opcodes);
-		output.write(HlWriter.encodeIndex(fn.debugAssignments.length));
+		var output = new BytesWriter(), positions = HlWriter.layout(fn.opcodes);
+		output.writeBytes(HlWriter.encodeIndex(fn.debugAssignments.length));
 		for (assignment in fn.debugAssignments) {
-			output.write(HlWriter.encodeIndex(assignment.name));
-			output.write(HlWriter.encodeIndex(assignment.position < 0 ? 0 : positions[assignment.position] + 1));
-			output.write(HlWriter.encodeIndex(assignment.scopeEnd < 0 ? 0 : positions[assignment.scopeEnd] + 1));
+			output.writeBytes(HlWriter.encodeIndex(assignment.name));
+			output.writeBytes(HlWriter.encodeIndex(assignment.position < 0 ? 0 : positions[assignment.position] + 1));
+			output.writeBytes(HlWriter.encodeIndex(assignment.scopeEnd < 0 ? 0 : positions[assignment.scopeEnd] + 1));
 		}
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	static function contains(bytes:Bytes, expected:Bytes):Bool {

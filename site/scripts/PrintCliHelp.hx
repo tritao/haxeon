@@ -1,5 +1,5 @@
 import cli.CliHelp;
-import haxe.Json;
+import compiler.core.DynamicJson;
 
 class PrintCliHelp {
 	static function main() {
@@ -7,11 +7,11 @@ class PrintCliHelp {
 			final commands = group.commands.map(name -> {
 				final help = CliHelp.command(name);
 				if (help == null)
-					throw 'No help for $name';
+					throw new Exception('No help for $name');
 				return {name: name, help: help};
 			});
 			return {title: group.title, commands: commands};
 		});
-		Sys.println(Json.stringify({overview: CliHelp.overview(), groups: groups}));
+		println(DynamicJson.stringify({overview: CliHelp.overview(), groups: groups}));
 	}
 }

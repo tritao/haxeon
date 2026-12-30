@@ -37,6 +37,6 @@ class PatchUnwindMain {
 		if (after != 7)
 			throw 'The exception stack lost frames after a patch: $after';
 		live.dispose();
-		Sys.println("PASS: exception stacks walk through patched code and the frames below it");
+		println("PASS: exception stacks walk through patched code and the frames below it");
 	}
 }

@@ -1,12 +1,11 @@
 import compiler.Frontend;
+import compiler.core.Paths;
 import compiler.formatter.FormatToken.FormatTokenTools;
-import haxe.Exception;
-import haxe.io.Path;
 import lint.LintCommand;
 import lint.RedundantNewLint;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Verifies the opt-in `redundant-new` lint rule detects `new Type(...)`, `new pack.Type(...)`, `new Type<T>(...)`, and
@@ -16,22 +15,22 @@ import sys.io.File;
  */
 class LintRedundantNewMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-redundant-new-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-redundant-new-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(base);
 		try {
 			testDetectAndFix(base);
 			testLintOff(base);
 			testSafeSkips(base);
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: redundant-new lint detects, auto-fixes idempotently, respects @lint:off, and skips unsafe cases");
+		println("PASS: redundant-new lint detects, auto-fixes idempotently, respects @lint:off, and skips unsafe cases");
 	}
 
 	static function testDetectAndFix(base:String):Void {
-		var path = Path.join([base, "Sample.hx"]);
+		var path = Paths.join([base, "Sample.hx"]);
 		var source = [
 			'class Point {',
 			'\tpublic final x:Int;',
@@ -66,7 +65,7 @@ class LintRedundantNewMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		// Opt-in rule must NOT fire under default lint.
 		if (LintCommand.run([path]) != 0)
@@ -84,7 +83,7 @@ class LintRedundantNewMain {
 		if (LintCommand.run(["--fix", "--only", "redundant-new", path]) != 0)
 			throw new Exception("redundant-new --fix returned non-zero");
 
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		for (expected in [
 			'public function new(x:Int, y:Int)',
 			'// new Point(0, 0) in comment',
@@ -106,12 +105,12 @@ class LintRedundantNewMain {
 			throw new Exception('redundant-new still flagged fixed file:\n$fixed');
 		if (LintCommand.run(["--fix", "--only", "redundant-new", path]) != 0)
 			throw new Exception("second redundant-new --fix returned non-zero");
-		if (File.getContent(path) != fixed)
-			throw new Exception('redundant-new --fix was not idempotent:\n${File.getContent(path)}');
+		if (HostFiles.readText(path) != fixed)
+			throw new Exception('redundant-new --fix was not idempotent:\n${HostFiles.readText(path)}');
 	}
 
 	static function testLintOff(base:String):Void {
-		var path = Path.join([base, "Suppressed.hx"]);
+		var path = Paths.join([base, "Suppressed.hx"]);
 		var source = [
 			'// @lint:off redundant-new: kept for stock Haxe compatibility',
 			'function make():Array<Int> {',
@@ -119,7 +118,7 @@ class LintRedundantNewMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		// Raw finder sees `new pack.Foo(1)`.
 		var findings = RedundantNewLint.find(FormatTokenTools.code(path, source), source);
@@ -132,7 +131,7 @@ class LintRedundantNewMain {
 	}
 
 	static function testSafeSkips(base:String):Void {
-		var path = Path.join([base, "SafeSkips.hx"]);
+		var path = Paths.join([base, "SafeSkips.hx"]);
 		var source = [
 			'class Base {',
 			'\tpublic function new() {}',
@@ -157,7 +156,7 @@ class LintRedundantNewMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		var findings = RedundantNewLint.find(FormatTokenTools.code(path, source), source);
 		if (findings.length != 0)
@@ -166,7 +165,7 @@ class LintRedundantNewMain {
 			throw new Exception("redundant-new flagged safe-skip file");
 		if (LintCommand.run(["--fix", "--only", "redundant-new", path]) != 0)
 			throw new Exception("redundant-new --fix returned non-zero on safe-skip file");
-		if (File.getContent(path) != source)
-			throw new Exception('redundant-new --fix modified safe-skip file:\n${File.getContent(path)}');
+		if (HostFiles.readText(path) != source)
+			throw new Exception('redundant-new --fix modified safe-skip file:\n${HostFiles.readText(path)}');
 	}
 }

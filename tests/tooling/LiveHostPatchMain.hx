@@ -1,20 +1,24 @@
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import platform.Console;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
+import std.time.Clock;
 
 /** A running live host applies an edit published after it started, from the small patch summary, without reloading. */
 class LiveHostPatchMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/live-host-patch-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/live-host-patch-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var main = root + "/Main.hx",
 			output = root + "/live.hl",
 			host = root + "/live-host.hl";
 		function write(value:Int):Void
-			File.saveContent(
+			HostFiles.writeText(
 				main,
 				"class Main {\n"
 					+ "  static var ticks = 0;\n"
@@ -43,25 +47,25 @@ class LiveHostPatchMain {
 		write(1);
 		build(output, "Main", root, [main], true);
 		build(host, "cli.live.LiveHost", "src", ["src/cli/live/LiveHost.hx"], false);
-		var hl = FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin/hl"
-			+ (Sys.systemName() == "Windows" ? ".exe" : ""));
-		var process = new Process(hl, [host, output, "Main", "[]"]);
-		Sys.sleep(1.5);
+		var hl = HostFiles.fullPath(Environment.variable("HAXEON_SDK") + "/bin/hl"
+			+ (HostSystem.systemName() == "Windows" ? ".exe" : ""));
+		var process = ProcessStatus.start(hl, [host, output, "Main", "[]"]);
+		Clock.sleep(1.5);
 		write(2);
 		build(output, "Main", root, [main], true);
-		var summarized = FileSystem.exists(output + ".live.patch.json");
-		var log = process.stdout.readAll().toString();
-		var status = process.exitCode();
+		var summarized = HostFiles.exists(output + ".live.patch.json");
+		var log = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
+		var status = ProcessStatus.wait(process);
 		process.close();
-		Sys.print(log);
+		Console.write(log);
 		expect(summarized, "the edit must publish a patch summary for the host to read");
 		expect(status == 0, 'the host must exit cleanly after applying the edit; it exited with $status');
 		expect(log.contains("patched live module"), "the host must patch the edit in place");
 		expect(!log.contains("reloading"), "the edit must not reload the module");
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: a running live host patches an edit from the summary");
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
+		println("PASS: a running live host patches an edit from the summary");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

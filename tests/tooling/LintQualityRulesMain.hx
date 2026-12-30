@@ -1,10 +1,9 @@
 import compiler.core.InternalError;
-import haxe.Exception;
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Verifies the Wave 2 & Wave 3 opt-in style, stdlib, bug-prevention, policy, and maintainability lint rules,
@@ -12,8 +11,8 @@ import sys.io.File;
  */
 class LintQualityRulesMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-quality-rules-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-quality-rules-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(base);
 		try {
 			testNullIdioms(base);
 			testStyleIdioms(base);
@@ -26,7 +25,7 @@ class LintQualityRulesMain {
 			throw e;
 		}
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: LintQualityRulesMain");
+		println("PASS: LintQualityRulesMain");
 	}
 
 	static function assertOptIn(rule:String, dir:String, samplePath:String, source:String):String {
@@ -37,8 +36,8 @@ class LintQualityRulesMain {
 			throw new Exception('--all must not run opt-in rule "$rule"');
 		if (LintCommand.run(["--only", rule, samplePath]) != 1)
 			throw new Exception('--only $rule did not report findings on $samplePath');
-		var suppressed = Path.join([dir, 'Suppressed_${StringTools.replace(rule, "-", "_")}.hx']);
-		File.saveContent(suppressed, '// @lint:off $rule\n$source');
+		var suppressed = Paths.join([dir, 'Suppressed_${rule.replace("-", "_")}.hx']);
+		HostFiles.writeText(suppressed, '// @lint:off $rule\n$source');
 		if (LintCommand.run(["--only", rule, suppressed]) != 0)
 			throw new Exception('expected @lint:off $rule to suppress findings');
 		return suppressed;
@@ -57,12 +56,12 @@ class LintQualityRulesMain {
 
 	static function assertFix(rule:String, dir:String, name:String, source:String, mustContain:Array<String>,
 			mustNotContain:Array<String>):String {
-		var path = Path.join([dir, name]);
-		File.saveContent(path, source);
+		var path = Paths.join([dir, name]);
+		HostFiles.writeText(path, source);
 		assertOptIn(rule, dir, path, source);
 		if (LintCommand.run(["--fix", "--only", rule, path]) != 0)
 			throw new Exception('--fix --only $rule returned non-zero on $name');
-		var after = File.getContent(path);
+		var after = HostFiles.readText(path);
 		for (expected in mustContain)
 			if (!after.contains(expected))
 				throw new Exception('rule "$rule" fix output missing "$expected":\n$after');
@@ -76,8 +75,8 @@ class LintQualityRulesMain {
 	}
 
 	static function testNullIdioms(base:String):Void {
-		var dir = Path.join([base, "null-idioms"]);
-		FileSystem.createDirectory(dir);
+		var dir = Paths.join([base, "null-idioms"]);
+		HostFiles.createDirectory(dir);
 
 		assertFix("prefer-null-coalesce", dir, "Coalesce.hx", [
 			'function f(a:Null<String>, b:Null<Int>):String {',
@@ -144,8 +143,8 @@ class LintQualityRulesMain {
 	}
 
 	static function testStyleIdioms(base:String):Void {
-		var dir = Path.join([base, "style-idioms"]);
-		FileSystem.createDirectory(dir);
+		var dir = Paths.join([base, "style-idioms"]);
+		HostFiles.createDirectory(dir);
 
 		assertFix("single-declarator-per-var", dir, "MultiVar.hx", [
 			'function f():Int {',
@@ -160,12 +159,12 @@ class LintQualityRulesMain {
 		], ['a = 1, b = 2']);
 
 		// Verify splitting unlocks `prefer-final` in a combined `--fix` pass.
-		var combined = Path.join([dir, "SplitAndFinal.hx"]);
-		File.saveContent(combined,
+		var combined = Paths.join([dir, "SplitAndFinal.hx"]);
+		HostFiles.writeText(combined,
 			'function f():Int {\n\tvar kept = 1, changed = 2;\n\tchanged = 3;\n\treturn kept + changed;\n}\n');
 		if (LintCommand.run(["--fix", "--only", "single-declarator-per-var,prefer-final", combined]) != 0)
 			throw new Exception("expected combined single-declarator-per-var + prefer-final --fix to succeed");
-		var combinedOut = File.getContent(combined);
+		var combinedOut = HostFiles.readText(combined);
 		if (!combinedOut.contains("final kept = 1;") || !combinedOut.contains("var changed = 2;"))
 			throw new Exception('expected kept -> final and changed -> var, got:\n$combinedOut');
 
@@ -210,9 +209,9 @@ class LintQualityRulesMain {
 			'?b:Float = 1.5'
 		]);
 
-		File.saveContent(Path.join([dir, "Helper.hx"]), 'package demo.sub;\nclass Helper {}\n');
-		File.saveContent(Path.join([dir, "Multi.hx"]), 'package demo.sub;\nclass Multi {}\ntypedef Sub = Int;\n');
-		File.saveContent(Path.join([dir, "Kind.hx"]), 'package demo.sub;\nenum Kind { A; B; }\n');
+		HostFiles.writeText(Paths.join([dir, "Helper.hx"]), 'package demo.sub;\nclass Helper {}\n');
+		HostFiles.writeText(Paths.join([dir, "Multi.hx"]), 'package demo.sub;\nclass Multi {}\ntypedef Sub = Int;\n');
+		HostFiles.writeText(Paths.join([dir, "Kind.hx"]), 'package demo.sub;\nenum Kind { A; B; }\n');
 		assertFix("redundant-same-package-import", dir, "SamePkg.hx", [
 			'package demo.sub;',
 			'',
@@ -265,8 +264,8 @@ class LintQualityRulesMain {
 	}
 
 	static function testStdlibIdioms(base:String):Void {
-		var dir = Path.join([base, "stdlib-idioms"]);
-		FileSystem.createDirectory(dir);
+		var dir = Paths.join([base, "stdlib-idioms"]);
+		HostFiles.createDirectory(dir);
 
 		assertFix("prefer-stdlib-methods", dir, "StdlibMethods.hx", [
 			'function f(xs:Array<String>, s:String):Bool {',
@@ -325,7 +324,7 @@ class LintQualityRulesMain {
 			'Math.sqrt(x * x + (a * b) * (a * b));'
 		], ['Math.pow(']);
 
-		var mapKvPath = Path.join([dir, "MapKv.hx"]);
+		var mapKvPath = Paths.join([dir, "MapKv.hx"]);
 		var mapKvSrc = [
 			'function f(m:Map<String, Int>):Int {',
 			'\tvar sum = 0;',
@@ -337,7 +336,7 @@ class LintQualityRulesMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(mapKvPath, mapKvSrc);
+		HostFiles.writeText(mapKvPath, mapKvSrc);
 		assertOptIn("prefer-map-key-value-iter", dir, mapKvPath, mapKvSrc);
 		// Safe `for (k in m.keys()) { final v = m.get(k); ... }` without null check or reassignment auto-fixes.
 		assertFix("prefer-map-key-value-iter", dir, "MapKvFix.hx", [
@@ -358,7 +357,7 @@ class LintQualityRulesMain {
 		]);
 
 		// std.collections.HashMap and SortedMap do not implement keyValueIterator(), so keys()+get() must not be flagged.
-		var hashMapPath = Path.join([dir, "HashMapKv.hx"]);
+		var hashMapPath = Paths.join([dir, "HashMapKv.hx"]);
 		var hashMapSrc = [
 			'function f(m:std.collections.HashMap<String, Int>):Int {',
 			'\tvar local = new HashMap<String, Int>();',
@@ -375,11 +374,11 @@ class LintQualityRulesMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(hashMapPath, hashMapSrc);
+		HostFiles.writeText(hashMapPath, hashMapSrc);
 		if (LintCommand.run(["--only", "prefer-map-key-value-iter", hashMapPath]) != 0)
 			throw new Exception("prefer-map-key-value-iter should skip HashMap (no keyValueIterator)");
 
-		var dblLookupPath = Path.join([dir, "DoubleLookup.hx"]);
+		var dblLookupPath = Paths.join([dir, "DoubleLookup.hx"]);
 		var dblLookupSrc = [
 			'function f(m:Map<String, Int>, k:String):Null<Int> {',
 			'\tif (!m.exists(k)) return null;',
@@ -387,11 +386,11 @@ class LintQualityRulesMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(dblLookupPath, dblLookupSrc);
+		HostFiles.writeText(dblLookupPath, dblLookupSrc);
 		var supDbl = assertOptIn("map-double-lookup", dir, dblLookupPath, dblLookupSrc);
 		assertUnfixable("map-double-lookup", supDbl);
-		var dblCacheOk = Path.join([dir, "DoubleLookupCache.hx"]);
-		File.saveContent(dblCacheOk, [
+		var dblCacheOk = Paths.join([dir, "DoubleLookupCache.hx"]);
+		HostFiles.writeText(dblCacheOk, [
 			'function f(cache:Map<String, Null<Int>>, k:String, compute:() -> Null<Int>):Null<Int> {',
 			'\tif (!cache.exists(k)) cache.set(k, compute());',
 			'\treturn cache.get(k);',
@@ -415,22 +414,22 @@ class LintQualityRulesMain {
 	}
 
 	static function testBugPrevention(base:String):Void {
-		var dir = Path.join([base, "bug-prevention"]);
-		FileSystem.createDirectory(dir);
+		var dir = Paths.join([base, "bug-prevention"]);
+		HostFiles.createDirectory(dir);
 
-		var docPath = Path.join([dir, "OrphanDoc.hx"]);
+		var docPath = Paths.join([dir, "OrphanDoc.hx"]);
 		var docSrc = '/** Detached doc. */\n/** Attached doc. */\nclass Foo {}\n';
-		File.saveContent(docPath, docSrc);
+		HostFiles.writeText(docPath, docSrc);
 		var supDoc = assertOptIn("orphaned-doc-comment", dir, docPath, docSrc);
 		assertUnfixable("orphaned-doc-comment", supDoc);
 
-		var unusedPath = Path.join([dir, "UnusedParam.hx"]);
+		var unusedPath = Paths.join([dir, "UnusedParam.hx"]);
 		var unusedSrc = 'function helper(used:Int, unused:Int, _ignored:Int):Int {\n\treturn used + 1;\n}\n';
-		File.saveContent(unusedPath, unusedSrc);
+		HostFiles.writeText(unusedPath, unusedSrc);
 		var supUnused = assertOptIn("unused-parameter", dir, unusedPath, unusedSrc);
 		assertUnfixable("unused-parameter", supUnused);
-		var unusedOk = Path.join([dir, "UnusedParamOk.hx"]);
-		File.saveContent(unusedOk, [
+		var unusedOk = Paths.join([dir, "UnusedParamOk.hx"]);
+		HostFiles.writeText(unusedOk, [
 			'function mutateField(opts:{x:Int}, reason:String):Void {',
 			'\topts.x = 1;',
 			'\t#if wasm',
@@ -442,24 +441,24 @@ class LintQualityRulesMain {
 		if (LintCommand.run(["--only", "unused-parameter", unusedOk]) != 0)
 			throw new Exception("expected dotted field write and #if-guarded use to pass unused-parameter");
 
-		var mutPath = Path.join([dir, "MutateIter.hx"]);
+		var mutPath = Paths.join([dir, "MutateIter.hx"]);
 		var mutSrc = 'function f(m:Map<String, Int>):Void {\n\tfor (k in m.keys()) {\n\t\tm.remove(k);\n\t}\n}\n';
-		File.saveContent(mutPath, mutSrc);
+		HostFiles.writeText(mutPath, mutSrc);
 		var supMut = assertOptIn("mutate-collection-during-iteration", dir, mutPath, mutSrc);
 		assertUnfixable("mutate-collection-during-iteration", supMut);
-		var mutExit = Path.join([dir, "MutateExit.hx"]);
-		File.saveContent(mutExit,
+		var mutExit = Paths.join([dir, "MutateExit.hx"]);
+		HostFiles.writeText(mutExit,
 			'function f(xs:Array<Int>):Void {\n\tfor (x in xs) {\n\t\txs.remove(x);\n\t\tbreak;\n\t}\n}\n');
 		if (LintCommand.run(["--only", "mutate-collection-during-iteration", mutExit]) != 0)
 			throw new Exception("expected remove followed immediately by break to pass mutate-collection-during-iteration");
 
-		var idTernPath = Path.join([dir, "IdTernary.hx"]);
+		var idTernPath = Paths.join([dir, "IdTernary.hx"]);
 		var idTernSrc = 'function f(a:Int):Int return a == -1 ? -1 : a;\n';
-		File.saveContent(idTernPath, idTernSrc);
+		HostFiles.writeText(idTernPath, idTernSrc);
 		var supId = assertOptIn("identity-ternary", dir, idTernPath, idTernSrc);
 		assertUnfixable("identity-ternary", supId);
-		var negZero = Path.join([dir, "NegZero.hx"]);
-		File.saveContent(negZero, 'function f(v:Float):Float return v == 0.0 ? 0.0 : v;\n');
+		var negZero = Paths.join([dir, "NegZero.hx"]);
+		HostFiles.writeText(negZero, 'function f(v:Float):Float return v == 0.0 ? 0.0 : v;\n');
 		if (LintCommand.run(["--only", "identity-ternary", negZero]) != 0)
 			throw new Exception("expected v == 0.0 ? 0.0 : v to pass identity-ternary");
 
@@ -475,8 +474,8 @@ class LintQualityRulesMain {
 			'a || (b && c)',
 			'(a\n\t\t|| b) ? 1 : 0'
 		], ['a || b && c']);
-		var cleanMix = Path.join([dir, "CleanMix.hx"]);
-		File.saveContent(cleanMix, 'function f(a:Bool, b:Bool, c:Bool):Bool return a || (b && c);\n');
+		var cleanMix = Paths.join([dir, "CleanMix.hx"]);
+		HostFiles.writeText(cleanMix, 'function f(a:Bool, b:Bool, c:Bool):Bool return a || (b && c);\n');
 		if (LintCommand.run(["--only", "mixed-logical-operators", cleanMix]) != 0)
 			throw new Exception("expected parenthesized a || (b && c) to pass mixed-logical-operators");
 
@@ -517,14 +516,14 @@ class LintQualityRulesMain {
 			'for (x in xs) {'
 		], []);
 		// Ensure `final v = ...` was NOT swallowed into the `if (a)` block wrapping `try cleanup() catch`.
-		var edgeAfter = File.getContent(Path.join([dir, "BracesEdge.hx"]));
+		var edgeAfter = HostFiles.readText(Paths.join([dir, "BracesEdge.hx"]));
 		if (!edgeAfter.contains("try cleanup() catch (_:haxe.Exception) {}\n\t}\n\tfinal v"))
 			throw new Exception('consistent-control-braces swallowed statement after try/catch:\n$edgeAfter');
 	}
 
 	static function testPolicyAndMaintainability(base:String):Void {
-		var dir = Path.join([base, "policy"]);
-		FileSystem.createDirectory(dir);
+		var dir = Paths.join([base, "policy"]);
+		HostFiles.createDirectory(dir);
 
 		var cases:Array<{rule:String, name:String, src:String}> = [
 			{
@@ -560,36 +559,36 @@ class LintQualityRulesMain {
 			{rule: "sentinel-extrema-literal", name: "Extrema.hx", src: 'function f():Float return 1e300;\n'}
 		];
 		for (c in cases) {
-			var p = Path.join([dir, c.name]);
-			File.saveContent(p, c.src);
+			var p = Paths.join([dir, c.name]);
+			HostFiles.writeText(p, c.src);
 			var sup = assertOptIn(c.rule, dir, p, c.src);
 			assertUnfixable(c.rule, sup);
 		}
 		// `no-allow-escape` ignores comments/strings and respects [lint] enable and [lint.excludeFilesByRule].
-		var allowClean = Path.join([dir, "AllowClean.hx"]);
-		File.saveContent(allowClean,
+		var allowClean = Paths.join([dir, "AllowClean.hx"]);
+		HostFiles.writeText(allowClean,
 			'// @:allow(foo.Bar)\nclass AllowClean { static final s = "@:allow(foo.Bar)"; }\n');
 		if (LintCommand.run(["--only", "no-allow-escape", allowClean]) != 0)
 			throw new Exception("no-allow-escape must ignore comments and string literals");
-		var wsDir = Path.join([base, "allow-escape-ws"]);
-		var wsSrc = Path.join([wsDir, "pkg", "src"]);
-		FileSystem.createDirectory(wsSrc);
-		File.saveContent(Path.join([wsDir, "pkg", "haxeon.toml"]),
+		var wsDir = Paths.join([base, "allow-escape-ws"]);
+		var wsSrc = Paths.join([wsDir, "pkg", "src"]);
+		HostFiles.createDirectory(wsSrc);
+		HostFiles.writeText(Paths.join([wsDir, "pkg", "haxeon.toml"]),
 			'version = 1\n[package]\nname = "pkg"\n[lint]\nenable = ["no-allow-escape"]\n');
-		File.saveContent(Path.join([wsSrc, "Hit.hx"]), '@:allow(foo.Bar)\nclass Hit {}\n');
-		var wsFile = Path.join([wsDir, "demo.workspace.toml"]);
-		File.saveContent(wsFile, 'version = 1\n[[projects]]\npath = "pkg/haxeon.toml"\n');
+		HostFiles.writeText(Paths.join([wsSrc, "Hit.hx"]), '@:allow(foo.Bar)\nclass Hit {}\n');
+		var wsFile = Paths.join([wsDir, "demo.workspace.toml"]);
+		HostFiles.writeText(wsFile, 'version = 1\n[[projects]]\npath = "pkg/haxeon.toml"\n');
 		if (LintCommand.run(["--workspace", wsFile]) != 1)
 			throw new Exception("expected [lint] enable = [\"no-allow-escape\"] to report @:allow");
-		File.saveContent(wsFile,
+		HostFiles.writeText(wsFile,
 			'version = 1\n[lint.excludeFilesByRule]\nno-allow-escape = ["pkg/src/Hit.hx"]\n'
 			+ '[[projects]]\npath = "pkg/haxeon.toml"\n');
 		if (LintCommand.run(["--workspace", wsFile]) != 0)
 			throw new Exception("expected [lint.excludeFilesByRule] to exclude Hit.hx from no-allow-escape");
 
 		// `else if` chains must stay flat and NOT trip `max-nesting-depth`.
-		var flatElseIf = Path.join([dir, "FlatElseIf.hx"]);
-		File.saveContent(flatElseIf, [
+		var flatElseIf = Paths.join([dir, "FlatElseIf.hx"]);
+		HostFiles.writeText(flatElseIf, [
 			'function pick(x:Int):Int {',
 			'\tif (x == 0) return 0;',
 			'\telse if (x == 1) return 1;',
@@ -606,21 +605,21 @@ class LintQualityRulesMain {
 			throw new Exception("expected flat else-if chain to pass max-nesting-depth");
 
 		// `no-wildcard-import`: expands resolvable wildcard package imports into explicit imports.
-		var wildRoot = Path.join([dir, "wildpkg"]);
-		var wildPkg = Path.join([wildRoot, "demo", "geo"]);
-		FileSystem.createDirectory(wildPkg);
-		File.saveContent(Path.join([wildPkg, "Vec.hx"]), 'package demo.geo;\nclass Vec {}\n');
-		File.saveContent(Path.join([wildPkg, "Mat.hx"]), 'package demo.geo;\nclass Mat {}\nclass Extra {}\n');
-		File.saveContent(Path.join([wildPkg, "Guarded.hx"]),
+		var wildRoot = Paths.join([dir, "wildpkg"]);
+		var wildPkg = Paths.join([wildRoot, "demo", "geo"]);
+		HostFiles.createDirectory(wildPkg);
+		HostFiles.writeText(Paths.join([wildPkg, "Vec.hx"]), 'package demo.geo;\nclass Vec {}\n');
+		HostFiles.writeText(Paths.join([wildPkg, "Mat.hx"]), 'package demo.geo;\nclass Mat {}\nclass Extra {}\n');
+		HostFiles.writeText(Paths.join([wildPkg, "Guarded.hx"]),
 			'package demo.geo;\n#if true\nclass Guarded {}\n#end\n');
-		File.saveContent(Path.join([wildPkg, "Unused.hx"]), 'package demo.geo;\nclass Unused {}\n');
-		var wildUser = Path.join([wildRoot, "UseWild.hx"]);
+		HostFiles.writeText(Paths.join([wildPkg, "Unused.hx"]), 'package demo.geo;\nclass Unused {}\n');
+		var wildUser = Paths.join([wildRoot, "UseWild.hx"]);
 		var wildSrc = 'import demo.geo.*;\nclass UseWild { var v:Vec; var e:Extra; var g:Guarded; }\n';
-		File.saveContent(wildUser, wildSrc);
+		HostFiles.writeText(wildUser, wildSrc);
 		assertOptIn("no-wildcard-import", dir, wildUser, wildSrc);
 		if (LintCommand.run(["--fix", "--only", "no-wildcard-import", wildUser]) != 0)
 			throw new Exception("expected no-wildcard-import --fix to succeed");
-		var wildOut = File.getContent(wildUser);
+		var wildOut = HostFiles.readText(wildUser);
 		if (!wildOut.contains("import demo.geo.Vec;") || !wildOut.contains("import demo.geo.Mat.Extra;")
 			|| !wildOut.contains("import demo.geo.Guarded;")
 			|| wildOut.contains("demo.geo.*") || wildOut.contains("Unused"))
@@ -642,12 +641,12 @@ class LintQualityRulesMain {
 	}
 
 	static function testEnhancedExistingRules(base:String):Void {
-		var dir = Path.join([base, "enhanced"]);
-		FileSystem.createDirectory(dir);
+		var dir = Paths.join([base, "enhanced"]);
+		HostFiles.createDirectory(dir);
 
 		// Enhanced `redundant-boolean`: `if (cond) return true; return false;` and `cond ? false : true`.
-		var rbPath = Path.join([dir, "RedBool.hx"]);
-		File.saveContent(rbPath, [
+		var rbPath = Paths.join([dir, "RedBool.hx"]);
+		HostFiles.writeText(rbPath, [
 			'function f(a:Bool):Bool {',
 			'\tif (a) return true;',
 			'\treturn false;',
@@ -657,11 +656,11 @@ class LintQualityRulesMain {
 		].join("\n"));
 		if (LintCommand.run(["--fix", "--only", "redundant-boolean", rbPath]) != 0)
 			throw new Exception("expected enhanced redundant-boolean --fix to succeed");
-		var rbOut = File.getContent(rbPath);
+		var rbOut = HostFiles.readText(rbPath);
 		if (!rbOut.contains("return a;") || !rbOut.contains("return !a;"))
 			throw new Exception('expected enhanced redundant-boolean rewrite, got:\n$rbOut');
 		// Guard: `redundant-boolean` must NOT collapse unbraced loop/branch `if (c) return bool; return !bool;`.
-		var rbSafePath = Path.join([dir, "RedBoolSafe.hx"]);
+		var rbSafePath = Paths.join([dir, "RedBoolSafe.hx"]);
 		var rbSafeSrc = [
 			'function anyZero(xs:Array<Int>):Bool {',
 			'\tfor (x in xs) if (x == 0) return true;',
@@ -683,24 +682,24 @@ class LintQualityRulesMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(rbSafePath, rbSafeSrc);
+		HostFiles.writeText(rbSafePath, rbSafeSrc);
 		if (LintCommand.run(["--only", "redundant-boolean", rbSafePath]) != 0)
 			throw new Exception("redundant-boolean falsely flagged unbraced loop/branch return-bool");
 
 		// Enhanced `nan-comparison`: `x != x` self-comparison.
-		var nanPath = Path.join([dir, "SelfCmp.hx"]);
-		File.saveContent(nanPath, 'function f(x:Float):Bool return x != x;\n');
+		var nanPath = Paths.join([dir, "SelfCmp.hx"]);
+		HostFiles.writeText(nanPath, 'function f(x:Float):Bool return x != x;\n');
 		if (LintCommand.run(["--only", "nan-comparison", nanPath]) != 1)
 			throw new Exception("expected nan-comparison to flag self-comparison x != x");
 
 		// Enhanced `duplicate-branch`: chained ternary duplicating fallback.
-		var dupPath = Path.join([dir, "DupTern.hx"]);
-		File.saveContent(dupPath,
+		var dupPath = Paths.join([dir, "DupTern.hx"]);
+		HostFiles.writeText(dupPath,
 			'function f(role:String):String return role == "cap" ? "out" : role == "gland" ? "sleeve" : "out";\n');
 		if (LintCommand.run(["--only", "duplicate-branch", dupPath]) != 1)
 			throw new Exception("expected duplicate-branch to flag chained ternary duplicating fallback");
-		var guardTern = Path.join([dir, "GuardTern.hx"]);
-		File.saveContent(guardTern, 'function f(a:Bool, b:Bool):Int return a ? -1 : b ? 1 : -1;\n');
+		var guardTern = Paths.join([dir, "GuardTern.hx"]);
+		HostFiles.writeText(guardTern, 'function f(a:Bool, b:Bool):Int return a ? -1 : b ? 1 : -1;\n');
 		if (LintCommand.run(["--only", "duplicate-branch", guardTern]) != 0)
 			throw new Exception("expected non-exclusive guard ternary to pass duplicate-branch");
 	}

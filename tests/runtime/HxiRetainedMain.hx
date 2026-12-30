@@ -1,14 +1,15 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Compiles a minimal HXI program whose generated struct is retained in an object field. */
 class HxiRetainedMain {
 	static function main():Void {
-		var output = Sys.args()[0],
-			library = Sys.args()[1],
+		var output = Environment.arguments()[0],
+			library = Environment.arguments()[1],
 			compiler = new Compiler("stdlib");
-		var target = Sys.getEnv("HAXEON_GC_BOUNDARY_TARGET");
+		var target = Environment.variable("HAXEON_GC_BOUNDARY_TARGET");
 		if (target == null)
 			target = "x86_64-linux-gnu";
 		compiler.addFfiInterface("retained.hxi",
@@ -22,6 +23,6 @@ class HxiRetainedMain {
 		compiler.update("Main.hx",
 			'import FixtureRetained; function makeOptions():fixture_options { var item = new fixture_item(); item.set_name("retained-entry"); var options = new fixture_options(); options.set_items([item]); options.set_paths(["alpha", "beta"]); options.set_data_bytes(std.bytes.Bytes.ofString("buffer!")); return options; } function makeContainer():fixture_container { var options = makeOptions(); var container = new fixture_container(); container.set_value(options); container.set_options([options]); return container; } function main():Int { var container = makeContainer(); var index = 0; while (index < 30000) { var garbage = std.bytes.Bytes.alloc(256); var transient = [index, index + 1, index + 2, index + 3]; if (garbage == null || transient[0] != index) return 1; index = index + 1; } return FixtureRetained.check(container, container.get_value()); }');
 		var result = compiler.compile("Main");
-		File.saveBytes(output, result.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(output, result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

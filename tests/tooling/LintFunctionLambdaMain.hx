@@ -1,9 +1,9 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * `haxeon lint` reports a lambda written `function(...)` that an arrow can write (rule `function-lambda`), and `--fix` writes it
@@ -14,11 +14,11 @@ import sys.io.File;
  */
 class LintFunctionLambdaMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-function-lambda-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(Path.join([base, "app/src/app"]));
-		File.saveContent(Path.join([base, "app/haxeon.toml"]),
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-function-lambda-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(Paths.join([base, "app/src/app"]));
+		HostFiles.writeText(Paths.join([base, "app/haxeon.toml"]),
 			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
-		var path = Path.join([base, "app/src/app/Main.hx"]);
+		var path = Paths.join([base, "app/src/app/Main.hx"]);
 		function source(lines:Array<String>):String
 			return [
 				"package app;",
@@ -37,7 +37,7 @@ class LintFunctionLambdaMain {
 			"\tapply(function(x):Int return x);",
 			"\tfunction named(x:Int) { list.push(x); }"
 		];
-		File.saveContent(path, source([
+		HostFiles.writeText(path, source([
 			"\tapply(function(x) return x + 1);",
 			"\tapply(function(x:Int) { return x; });",
 			"\teach(function(x) { list.push(x); });",
@@ -56,29 +56,29 @@ class LintFunctionLambdaMain {
 			"\teach(_ -> {});",
 			"\tvar quiet = () -> { each(_ -> {}); };"
 		].concat(kept));
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		if (fixed != wanted)
 			throw 'lint --fix wrote:\n$fixed';
 		// The two whose type does not return Void stay reported.
 		if (LintCommand.run(["--only", "function-lambda", path]) != 1)
 			throw "lint no longer reports the lambdas an arrow would change";
-		File.saveContent(path, fixed + "// @lint:off function-lambda\n");
+		HostFiles.writeText(path, fixed + "// @lint:off function-lambda\n");
 		if (LintCommand.run(["--only", "function-lambda", path]) != 0)
 			throw "@lint:off function-lambda did not turn the rule off";
 		// A file with conditional compilation, which the raw lexer rejects, is still read for its lambdas.
-		var conditional = Path.join([base, "app/src/app/Conditional.hx"]);
-		File.saveContent(conditional,
+		var conditional = Paths.join([base, "app/src/app/Conditional.hx"]);
+		HostFiles.writeText(conditional,
 			"package app;\n\n#if debug\nfunction debugOnly() {}\n#end\nfunction run(f:Void->Void) f();\n"
 			+ "function main() run(function() trace(1));\n");
 		if (LintCommand.run(["--only", "function-lambda", conditional]) != 1)
 			throw "--only function-lambda skipped a file with conditional compilation";
 		// An `@:overload` form is a signature written with `function`, not a lambda.
-		var overload = Path.join([base, "app/src/app/Forms.hx"]);
-		File.saveContent(overload, "package app;\n\nclass Forms {\n\t@:overload(function(x:Int, y:Int) {})\n"
+		var overload = Paths.join([base, "app/src/app/Forms.hx"]);
+		HostFiles.writeText(overload, "package app;\n\nclass Forms {\n\t@:overload(function(x:Int, y:Int) {})\n"
 			+ "\tpublic static extern function shown(x:Int):Void;\n}\n");
 		if (LintCommand.run(["--only", "function-lambda", overload]) != 0)
 			throw "lint reported an @:overload form as a function lambda";
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: lint writes a function lambda as an arrow where the two mean the same, and reports the rest");
+		println("PASS: lint writes a function lambda as an arrow where the two mean the same, and reports the rest");
 	}
 }

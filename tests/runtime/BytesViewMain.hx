@@ -1,7 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.backend.hl.HlOp;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Managed byte views alias their source. A loop writes directly but still checks the view's own bounds. */
 class BytesViewMain {
@@ -36,6 +37,6 @@ class BytesViewMain {
 				stores++;
 		if (stores != 1)
 			throw 'Expected only the loop byte store inline, found $stores';
-		File.saveBytes(Sys.args()[0], artifact.hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0], artifact.hashLinkBytes().toBytes());
 	}
 }

@@ -4,7 +4,8 @@ import compiler.backend.hl.HlFunction;
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.HlWriter;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Emits consecutive EndTrap opcodes on an early return from nested handlers. */
 class NestedTrapMain {
@@ -56,6 +57,6 @@ class NestedTrapMain {
 			])
 		];
 		code.entryPoint = 2;
-		File.saveBytes(Sys.args()[0], HlWriter.encode(code));
+		HostFiles.writeBytes(Environment.arguments()[0], HlWriter.encode(code));
 	}
 }

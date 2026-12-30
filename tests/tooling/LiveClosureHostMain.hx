@@ -2,9 +2,13 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import driver.NamedMains;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import platform.Console;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * A live host given a patch that deletes a lambda the app stored: the runtime refuses it, because the closure would be
@@ -46,7 +50,7 @@ class LiveClosureHostMain {
 		expect(releaseThrew.contains("app: rebuilt 1 handler"),
 			"the host must run liveRebuild after a throwing liveRelease");
 		expect(!releaseThrew.contains("LIVE PATCH REFUSED"), "a throwing liveRelease must not refuse the patch");
-		Sys.println("PASS: a live host refuses or reloads a patch that strands a stored closure, and patches it when the app rebuilds its handlers");
+		println("PASS: a live host refuses or reloads a patch that strands a stored closure, and patches it when the app rebuilds its handlers");
 		restore();
 	}
 
@@ -56,14 +60,14 @@ class LiveClosureHostMain {
 	 * ("throwingRebuild", "throwingRelease"); with throwing ones a third edit follows, which the host must patch too.
 	 */
 	static function run(strict:Bool, hooks:String):String {
-		var root = FileSystem.fullPath(".") + "/out/live-closure-host-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/live-closure-host-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var main = root + "/Main.hx",
 			output = root + "/live.hl",
 			host = root + "/live-host.hl",
-			stop = StringTools.replace(root + "/stop", "\\", "/");
+			stop = (root + "/stop").replace("\\", "/");
 		function write(handlers:Array<String>):Void
-			File.saveContent(
+			HostFiles.writeText(
 				main,
 				"class Main {\n"
 					+ "  static var ticks = 0;\n"
@@ -101,27 +105,27 @@ class LiveClosureHostMain {
 		write(["x -> x + 1", "x -> x * 10"]);
 		build(output, "Main", root, [main], true);
 		build(host, "cli.live.LiveHost", "src", ["src/cli/live/LiveHost.hx"], false);
-		var hl = FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin/hl"
-			+ (Sys.systemName() == "Windows" ? ".exe" : ""));
-		Sys.putEnv("HAXEON_LIVE_STRICT", strict ? "1" : "0");
-		var process = new Process(hl, [host, output, "Main", "[]"]);
-		Sys.sleep(1.5);
+		var hl = HostFiles.fullPath(Environment.variable("HAXEON_SDK") + "/bin/hl"
+			+ (HostSystem.systemName() == "Windows" ? ".exe" : ""));
+		Environment.setVariable("HAXEON_LIVE_STRICT", strict ? "1" : "0");
+		var process = ProcessStatus.start(hl, [host, output, "Main", "[]"]);
+		Clock.sleep(1.5);
 		write(["x -> x * 10"]);
 		build(output, "Main", root, [main], true);
-		Sys.sleep(2.5);
-		if (StringTools.startsWith(hooks, "throwing")) {
+		Clock.sleep(2.5);
+		if (hooks.startsWith("throwing")) {
 			write(["x -> x * 20"]);
 			build(output, "Main", root, [main], true);
-			Sys.sleep(2.5);
+			Clock.sleep(2.5);
 		}
-		File.saveContent(stop, "");
-		var log = process.stdout.readAll().toString();
-		process.exitCode();
+		HostFiles.writeText(stop, "");
+		var log = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
+		ProcessStatus.wait(process);
 		process.close();
-		Sys.print(log);
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
+		Console.write(log);
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
 		return log;
 	}
 

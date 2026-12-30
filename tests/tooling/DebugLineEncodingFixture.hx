@@ -4,7 +4,8 @@ import compiler.backend.hl.HlFunction.HlDebugLocation;
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.HlWriter;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Exercise line runs, file changes, forward deltas and absolute line records. */
 class DebugLineEncodingFixture {
@@ -22,6 +23,6 @@ class DebugLineEncodingFixture {
 		}];
 		code.functions = [new HlFunction(1, 0, [0], operations, locations)];
 		HlWriter.reportSize(code);
-		File.saveBytes(Sys.args()[0], HlWriter.encode(code));
+		HostFiles.writeBytes(Environment.arguments()[0], HlWriter.encode(code));
 	}
 }

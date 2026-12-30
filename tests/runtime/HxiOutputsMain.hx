@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
 	Several outputs in one call: queried typed arrays and buffers (with and
@@ -10,8 +11,8 @@ import sys.io.File;
  **/
 class HxiOutputsMain {
 	static function main():Void {
-		var output = Sys.args()[0],
-			library = Sys.args()[1],
+		var output = Environment.arguments()[0],
+			library = Environment.arguments()[1],
 			compiler = new Compiler("stdlib");
 		compiler.addFfiInterface("outputs.hxi",
 			'interface Outputs @target("x86_64-linux-gnu") @library("$library") {\n'
@@ -78,6 +79,6 @@ function main():Int {
 	return 42;
 }
 ');
-		File.saveBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

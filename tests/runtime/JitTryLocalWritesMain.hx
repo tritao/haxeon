@@ -1,3 +1,5 @@
+import std.process.Environment;
+
 /**
  * A local assigned inside `try` reaches `catch` with its latest value, whatever path reached the `try`: a value merged from
  * two branches, a loop-carried value, or nested trys. The JIT stores such writes to the slot `catch` reads, found from the
@@ -80,9 +82,9 @@ class JitTryLocalWritesMain {
 		];
 		var want = [10, 10, 14, 14, 6, 10, 12];
 		if (got.join(",") != want.join(",")) {
-			Sys.println("FAIL: catch saw " + got.join(",") + " instead of " + want.join(","));
-			Sys.exit(1);
+			println("FAIL: catch saw " + got.join(",") + " instead of " + want.join(","));
+			Environment.exit(1);
 		}
-		Sys.println("PASS: locals written in try reach catch on every path into the try");
+		println("PASS: locals written in try reach catch on every path into the try");
 	}
 }

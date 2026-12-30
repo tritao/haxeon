@@ -3,7 +3,9 @@ import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import sys.io.File;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import std.process.Environment;
 
 class NullableEnumPatternMain {
 	static function main():Void {
@@ -13,30 +15,31 @@ class NullableEnumPatternMain {
 				target: target,
 				compiler: wasmCompiler(target, "nullable-enum-pattern")
 			}];
-		var source = File.getContent("tests/programs/nullable-enum-array-pattern.hx");
+		var source = HostFiles.readText("tests/programs/nullable-enum-array-pattern.hx");
 		for (incremental in [false, true]) {
-			var edited = incremental ? StringTools.replace(source, "return 42;", "return 43;") : source;
+			var edited = incremental ? source.replace("return 42;", "return 43;") : source;
 			compiler.update("Main.hx", edited);
 			for (wasm in wasmCompilers)
 				wasm.compiler.update("Main.hx", edited);
 			var result = compiler.compile("Main"),
 				build = incremental ? "incremental" : "clean";
 			var path = SuiteOutput.path('nullable-enum-pattern-$build.hl');
-			File.saveBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
-			var child = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
-			var output = child.stdout.readAll().toString() + child.stderr.readAll().toString(),
-				code = child.exitCode();
+			HostFiles.writeBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
+			var child = ProcessStatus.start(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
+			var output = ProcessStatus.readAll(ProcessStatus.output(child)).toString()
+				+ ProcessStatus.readAll(ProcessStatus.errors(child)).toString(),
+				code = ProcessStatus.wait(child);
 			child.close();
 			if (code != (incremental ? 43 : 42))
 				throw 'Nullable enum patterns ($build) returned $code: $output';
 			for (wasm in wasmCompilers)
-				File.saveBytes(SuiteOutput.path('nullable-enum-pattern-${wasm.target}-$build.wasm'),
+				HostFiles.writeBytes(SuiteOutput.path('nullable-enum-pattern-${wasm.target}-$build.wasm'),
 					new WasmBackend().compile(wasm.compiler.compile("Main").ir, {
 						target: wasm.target,
 						debugNames: true
 					}).bytes);
 		}
-		Sys.println("PASS: nullable tuple and payload enum patterns, clean and incremental");
+		println("PASS: nullable tuple and payload enum patterns, clean and incremental");
 	}
 
 	/** A compiler that types a program for Wasm target `target`, as a build for it does. */

@@ -1,12 +1,22 @@
 package driver;
 
+import compiler.core.Paths;
 import driver.TestCatalog;
-import sys.FileSystem;
+import platform.Console;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.NumberText;
+import runtime.SystemRandom;
+import std.fs.Files;
+import std.process.Environment;
+import std.regex.Regex;
+import std.time.Clock;
 
 private typedef DriverOptions = {
 	var root:String;
 	var suites:Array<String>;
-	var filter:Null<EReg>;
+	var filter:Null<Regex>;
 	var listOnly:Bool;
 	var jobs:Int;
 
@@ -25,25 +35,25 @@ private typedef DriverOptions = {
 
 class TestDriver {
 	static function main():Void {
-		var previous = Sys.getEnv("TMPDIR"),
+		var previous = Environment.variable("TMPDIR"),
 			temporary = createTemporaryDirectory();
-		Sys.putEnv("TMPDIR", temporary);
+		Environment.setVariable("TMPDIR", temporary);
 		var status:Int;
 		try
 			status = run()
-		catch (error:haxe.Exception) {
+		catch (error:Exception) {
 			removeTemporaryDirectory(temporary);
-			Sys.putEnv("TMPDIR", previous == null ? "" : previous);
+			Environment.setVariable("TMPDIR", previous == null ? "" : previous);
 			throw error;
 		}
 		removeTemporaryDirectory(temporary);
-		Sys.putEnv("TMPDIR", previous == null ? "" : previous);
+		Environment.setVariable("TMPDIR", previous == null ? "" : previous);
 		// Sys.exit does not flush, and on Windows CI stdout is a pipe: without this a failing run printed nothing past the
 		// named cases, not even which case failed.
-		Sys.stdout().flush();
-		Sys.stderr().flush();
+		Console.flush();
+		Console.flushError();
 		if (status != 0)
-			Sys.exit(status);
+			Environment.exit(status);
 	}
 
 	/** The test mains the selected cases run. */
@@ -62,7 +72,7 @@ class TestDriver {
 	}
 
 	static function run():Int {
-		var options = parseOptions(Sys.args());
+		var options = parseOptions(Environment.arguments());
 		var runner = new TestRunner(options.root);
 		runner.checkReuse = options.checkReuse;
 		runner.checkIsolation = options.checkIsolation;
@@ -70,20 +80,20 @@ class TestDriver {
 		runner.freshMains = options.freshMains;
 		var failures = 0;
 		var selected = 0;
-		var phaseStarted = Sys.time();
+		var phaseStarted = Clock.unixTime();
 
 		var namedCases = TestCatalog.namedCases(), executableCases = TestCatalog.executableCases();
 		if (!options.listOnly) {
 			runner.buildMains(selectedMains(options, namedCases, executableCases), options.jobs);
 			printTiming("test mains build", phaseStarted);
-			phaseStarted = Sys.time();
+			phaseStarted = Clock.unixTime();
 		}
 		for (entry in namedCases) {
 			if (!matches(options, entry.suite, entry.name))
 				continue;
 			selected++;
 			if (options.listOnly)
-				Sys.println('${entry.suite}\t${entry.name}');
+				println('${entry.suite}\t${entry.name}');
 		}
 		if (!options.listOnly) {
 			failures += runner.runNamedMains(namedCases.filter(entry -> matches(options, entry.suite, entry.name)),
@@ -91,13 +101,13 @@ class TestDriver {
 			printTiming("named cases", phaseStarted);
 		}
 
-		phaseStarted = Sys.time();
+		phaseStarted = Clock.unixTime();
 		for (test in executableCases) {
 			if (!matches(options, test.suite, test.name))
 				continue;
 			selected++;
 			if (options.listOnly)
-				Sys.println('${test.suite}\t${test.name}');
+				println('${test.suite}\t${test.name}');
 		}
 		if (!options.listOnly) {
 			var selectedExecutableCases = executableCases.filter(test -> matches(options, test.suite, test.name));
@@ -106,14 +116,14 @@ class TestDriver {
 			printTiming("executable cases", phaseStarted);
 		}
 
-		phaseStarted = Sys.time();
+		phaseStarted = Clock.unixTime();
 		var programs = [];
 		for (test in TestCatalog.loadPrograms(options.root)) {
 			if (!matches(options, "programs", test.name))
 				continue;
 			selected++;
 			if (options.listOnly)
-				Sys.println('programs\t${test.name}');
+				println('programs\t${test.name}');
 			else
 				programs.push(test);
 		}
@@ -122,13 +132,13 @@ class TestDriver {
 			printTiming("program cases", phaseStarted);
 		}
 
-		phaseStarted = Sys.time();
+		phaseStarted = Clock.unixTime();
 		var wasmOnly = [];
 		for (program in TestCatalog.loadWasmOnlyPrograms(options.root))
 			if (matches(options, "programs", program.name)) {
 				selected++;
 				if (options.listOnly)
-					Sys.println('programs\t${program.name}');
+					println('programs\t${program.name}');
 				else
 					wasmOnly.push(program);
 			}
@@ -137,13 +147,13 @@ class TestDriver {
 			printTiming("Wasm-only program compiles", phaseStarted);
 		}
 
-		phaseStarted = Sys.time();
+		phaseStarted = Clock.unixTime();
 		for (test in TestCatalog.customCases()) {
 			if (!matches(options, test.suite, test.name))
 				continue;
 			selected++;
 			if (options.listOnly)
-				Sys.println('${test.suite}\t${test.name}');
+				println('${test.suite}\t${test.name}');
 			else if (!runner.runSourceLocation())
 				failures++;
 		}
@@ -151,55 +161,58 @@ class TestDriver {
 			printTiming("custom cases", phaseStarted);
 
 		if (selected == 0)
-			throw new haxe.Exception("No tests matched the requested suite and filter");
+			throw new Exception("No tests matched the requested suite and filter");
 		if (options.listOnly)
 			return 0;
-		Sys.println('Test driver: ${selected - failures} passed, $failures failed, $selected total');
+		println('Test driver: ${selected - failures} passed, $failures failed, $selected total');
 		return failures == 0 ? 0 : 1;
 	}
 
 	/** Every driver run owns its scratch directory, including direct Windows invocations. */
 	static function createTemporaryDirectory():String {
 		var parent = TestPaths.tempRoot();
-		if (!FileSystem.exists(parent) || !FileSystem.isDirectory(parent))
-			throw new haxe.Exception("No system temporary directory was found");
+		if (!HostFiles.exists(parent) || !HostFiles.isDirectory(parent))
+			throw new Exception("No system temporary directory was found");
 		for (_ in 0...100) {
-			var path = haxe.io.Path.join([parent, 'haxeon-test-${Std.random(1000000000)}-${Std.random(1000000000)}']);
+			var path = Paths.join([
+				parent,
+				'haxeon-test-${SystemRandom.next(1000000000)}-${SystemRandom.next(1000000000)}'
+			]);
 			// mkdir must claim the name atomically; another driver may choose the same name.
-			var status = Sys.systemName() == "Windows" ? Sys.command("cmd",
-				["/c", "mkdir", path]) : Sys.command("mkdir", [path]);
+			var status = HostSystem.systemName() == "Windows" ? ProcessStatus.run("cmd",
+				["/c", "mkdir", path]) : ProcessStatus.run("mkdir", [path]);
 			if (status == 0)
 				return path;
 		}
-		throw new haxe.Exception("Cannot create a unique test temporary directory");
+		throw new Exception("Cannot create a unique test temporary directory");
 	}
 
 	static function removeTemporaryDirectory(path:String):Void {
 		// Native recursive deletion removes links themselves, never their targets.
-		var status = Sys.systemName() == "Windows" ? Sys.command("cmd",
-			["/c", "rmdir", "/s", "/q", path]) : Sys.command("rm", [
+		var status = HostSystem.systemName() == "Windows" ? ProcessStatus.run("cmd",
+			["/c", "rmdir", "/s", "/q", path]) : ProcessStatus.run("rm", [
 				"-rf",
 				"--",
 				path
 			]);
 		if (status != 0)
-			throw new haxe.Exception('Cannot remove test temporary directory "$path"');
+			throw new Exception('Cannot remove test temporary directory "$path"');
 	}
 
 	static function printTiming(phase:String, started:Float):Void {
-		Sys.println('TIMING: test-driver $phase: ${Std.int((Sys.time() - started) * 1000)}ms');
+		println('TIMING: test-driver $phase: ${Math.trunc((Clock.unixTime() - started) * 1000)}ms');
 	}
 
 	static function matches(options:DriverOptions, suite:String, name:String):Bool {
 		if (options.suites.indexOf("all") == -1 && options.suites.indexOf(suite) == -1)
 			return false;
-		return options.filter == null || options.filter.match(name);
+		return options.filter == null || options.filter.isMatch(name);
 	}
 
 	static function parseOptions(args:Array<String>):DriverOptions {
-		var root = Sys.getCwd();
+		var root = Files.workingDirectory().toString();
 		var suites = ["all"];
-		var filter:Null<EReg> = null;
+		var filter:Null<Regex> = null;
 		var listOnly = false;
 		var checkReuse = false, checkIsolation = false, release = false, freshMains = false;
 		var jobs = 1;
@@ -208,16 +221,16 @@ class TestDriver {
 			switch args[index++] {
 				case "--root":
 					if (index == args.length)
-						throw new haxe.Exception("--root requires a path");
+						throw new Exception("--root requires a path");
 					root = args[index++];
 				case "--suite":
 					if (index == args.length)
-						throw new haxe.Exception("--suite requires a name");
+						throw new Exception("--suite requires a name");
 					suites = args[index++].split(",");
 				case "--test":
 					if (index == args.length)
-						throw new haxe.Exception("--test requires a regular expression");
-					filter = new EReg(args[index++], "i");
+						throw new Exception("--test requires a regular expression");
+					filter = Regex.compile("(?i)" + args[index++]).unwrap();
 				case "--list":
 					listOnly = true;
 				case "--check-reuse":
@@ -230,17 +243,17 @@ class TestDriver {
 					freshMains = true;
 				case "--jobs":
 					if (index == args.length)
-						throw new haxe.Exception("--jobs requires a positive integer");
-					var parsed:Null<Int> = Std.parseInt(args[index++]);
+						throw new Exception("--jobs requires a positive integer");
+					var parsed:Null<Int> = NumberText.parseIntPrefix(args[index++]);
 					if (parsed == null || parsed < 1)
-						throw new haxe.Exception("--jobs requires a positive integer");
+						throw new Exception("--jobs requires a positive integer");
 					jobs = parsed;
 				case argument:
-					throw new haxe.Exception('Unknown test driver argument: $argument');
+					throw new Exception('Unknown test driver argument: $argument');
 			}
 		}
 		return {
-			root: FileSystem.fullPath(root),
+			root: HostFiles.fullPath(root),
 			suites: suites,
 			filter: filter,
 			listOnly: listOnly,

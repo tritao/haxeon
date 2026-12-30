@@ -1,7 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.types.Type.CompilerType;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
  * An enum constructor without fields denotes one value: it is made the first time it is evaluated and kept, not made
@@ -35,6 +36,6 @@ function main():Int {
 	static function main():Void {
 		var fixed = build(false).compile("Main");
 		build(true).compile("Main");
-		File.saveBytes(Sys.args()[0], fixed.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0], fixed.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

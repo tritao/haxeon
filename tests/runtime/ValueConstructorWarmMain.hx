@@ -2,13 +2,14 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
+import runtime.ValueText;
 import std.code.LoadedModule;
 
 class ValueConstructorWarmMain {
 	static final five =
 		'struct Point { public var a:Int; public var b:Int; public var c:Int; public var d:Int; public var e:Int; public var f:Int; public function new(items:Array<Int>) { a=items==null?0:items[0]; b=items==null?0:items[0]; c=items==null?0:items[0]; d=items==null?0:items[0]; e=items==null?0:items[0]; f=items[0]; } }';
-	static final six = StringTools.replace(five, 'f=items[0];', 'f=items==null?0:items[0];');
-	static final changed = StringTools.replace(six, 'public var f:Int;', 'public var f:Int; public var g:Int = 0;');
+	static final six = five.replace('f=items[0];', 'f=items==null?0:items[0];');
+	static final changed = six.replace('public var f:Int;', 'public var f:Int; public var g:Int = 0;');
 	static final mainSource =
 		'class Holder { public var p:Point; public function new() { p=new Point([0]); } } class Main { static var items:Null<Array<Int>> = null; static var holder:Null<Holder> = null; static function main():Int { var items = Main.items; if(items==null) { items=[7]; Main.items=items; } var holder = Main.holder; if(holder==null) { holder=new Holder(); Main.holder=holder; } var before=std.memory.Collector.allocatedBytes(); var sum=0; for(i in 0...1024) { holder.p=new Point(items); sum+=holder.p.a+holder.p.b+holder.p.c+holder.p.d+holder.p.e+holder.p.f; } if(sum!=43008) return 2; if(std.memory.Collector.allocatedBytes()!=before) return 3; return 42; } }';
 	static var useInlining:Bool = false;
@@ -39,7 +40,7 @@ class ValueConstructorWarmMain {
 		if (result.artifact.hashLink().hashLinkBytes().toBytes()
 			.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 			throw 'warm module differs';
-		if (StringTools.startsWith(result.metrics.reuse, 'ir'))
+		if (result.metrics.reuse.startsWith('ir'))
 			throw 'reused IR after constructor edit';
 	}
 
@@ -52,7 +53,7 @@ class ValueConstructorWarmMain {
 			}
 			liveCheck();
 		}
-		Sys.println('PASS: constructor warm edits and value layout change');
+		println('PASS: constructor warm edits and value layout change');
 	}
 
 	static function liveCheck():Void {
@@ -84,7 +85,7 @@ class ValueConstructorWarmMain {
 		var result = live.compile('Main');
 		if (!result.requiresReload || result.artifact.hashLink().patchBytes != null)
 			throw 'value layout change did not refuse a live patch';
-		var reasons = [for (reason in result.reloadReasons) Std.string(reason)].join(',');
+		var reasons = [for (reason in result.reloadReasons) ValueText.of(reason)].join(',');
 		if (!reasons.contains('Point'))
 			throw 'layout reload did not name Point: ' + reasons;
 		if (module.callInt(id) != 42)

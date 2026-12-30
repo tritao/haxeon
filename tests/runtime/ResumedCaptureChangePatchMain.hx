@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -62,7 +63,7 @@ class ResumedCaptureChangePatchMain {
 		patch(again, live, changed.revision, "deletion");
 		check(live, mainId, -1, "deletion");
 		live.dispose();
-		Sys.println("PASS: a resumed live compiler patches a lambda whose captures changed, and its deletion");
+		println("PASS: a resumed live compiler patches a lambda whose captures changed, and its deletion");
 	}
 
 	static function patch(compiler:Compiler, live:std.code.LoadedModule, baseRevision:Int, label:String) {
@@ -70,7 +71,7 @@ class ResumedCaptureChangePatchMain {
 		var patchBytes = result.artifact.hashLink().patchBytes;
 		if (result.requiresReload || patchBytes == null)
 			throw 'The resumed $label did not patch (requiresReload ${result.requiresReload}, patch ${patchBytes != null}): '
-				+ [for (reason in result.reloadReasons) Std.string(reason)].join(", ");
+				+ [for (reason in result.reloadReasons) ValueText.of(reason)].join(", ");
 		live.apply(new Patch(baseRevision, result.revision, patchBytes, result.changedFunctions)).unwrap();
 		return result;
 	}

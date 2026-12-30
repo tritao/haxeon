@@ -1,14 +1,16 @@
 import LspTestSupport.byteOf;
 import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.Paths;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import compiler.driver.QueryStoreFiles;
 import compiler.service.LanguageService;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * Verifies that `LanguageService` warm-boots read-only from a disk build cache (`<project>/.haxeon/queries`,
@@ -28,18 +30,18 @@ class LanguageServiceBuildCacheMain {
 		]);
 		for (variable in ["HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE", "HAXEON_UNIT_CACHE",
 			"HAXEON_UNIT_CACHE_READONLY"])
-			Sys.putEnv(variable, "");
-		var root = Path.join([
-			FileSystem.fullPath("."),
+			Environment.setVariable(variable, "");
+		var root = Paths.join([
+			HostFiles.fullPath("."),
 			"out",
-			"lsp-build-cache-test-" + Std.random(0x3fffffff)
+			"lsp-build-cache-test-" + SystemRandom.next(0x3fffffff)
 		]);
-		FileSystem.createDirectory(root);
-		var srcDir = Path.join([root, "src"]);
-		FileSystem.createDirectory(srcDir);
-		var stores = Path.join([root, ".haxeon", "queries"]);
-		var unitCache = Path.join([root, ".haxeon", "unit-cache"]);
-		var stdlib = FileSystem.fullPath("stdlib");
+		HostFiles.createDirectory(root);
+		var srcDir = Paths.join([root, "src"]);
+		HostFiles.createDirectory(srcDir);
+		var stores = Paths.join([root, ".haxeon", "queries"]);
+		var unitCache = Paths.join([root, ".haxeon", "unit-cache"]);
+		var stdlib = HostFiles.fullPath("stdlib");
 
 		var mathSource = [
 			"class MathUtil {",
@@ -68,12 +70,12 @@ class LanguageServiceBuildCacheMain {
 			"}"
 		].join("\n") + "\n";
 
-		var mathPath = Path.join([srcDir, "MathUtil.hx"]);
-		var helperPath = Path.join([srcDir, "Helper.hx"]);
-		var mainPath = Path.join([srcDir, "Main.hx"]);
-		File.saveContent(mathPath, mathSource);
-		File.saveContent(helperPath, helperSource);
-		File.saveContent(mainPath, mainSource);
+		var mathPath = Paths.join([srcDir, "MathUtil.hx"]);
+		var helperPath = Paths.join([srcDir, "Helper.hx"]);
+		var mainPath = Paths.join([srcDir, "Main.hx"]);
+		HostFiles.writeText(mathPath, mathSource);
+		HostFiles.writeText(helperPath, helperSource);
+		HostFiles.writeText(mainPath, mainSource);
 
 		try {
 			// 1. Build the multi-module project once with a build cache, just like `haxeon build`.
@@ -83,7 +85,7 @@ class LanguageServiceBuildCacheMain {
 				"--entry=Main",
 				"--stdlib=" + stdlib,
 				"--root=" + srcDir,
-				"--output=" + Path.join([root, "app.hl"]),
+				"--output=" + Paths.join([root, "app.hl"]),
 				"--build-cache=" + stores,
 				"--unit-cache=" + unitCache,
 				mathPath,
@@ -244,23 +246,23 @@ class LanguageServiceBuildCacheMain {
 				"unit-cache warm LanguageService should type fewer functions than cold");
 
 			// The environment's build cache stands for the project's, which is what the clearing above is for.
-			Sys.putEnv("HAXEON_BUILD_CACHE", Path.join([root, "elsewhere"]));
+			Environment.setVariable("HAXEON_BUILD_CACHE", Paths.join([root, "elsewhere"]));
 			var overridden = new LanguageService(stdlib, null, true, null, "off");
 			loadSources(overridden);
 			overridden.configure("test-project", "test-scope", defines, null, "", null, null, null, null, null, null,
 				[stores]);
 			expect(!overridden.storeLoaded, "HAXEON_BUILD_CACHE should override the project build cache");
-			Sys.putEnv("HAXEON_BUILD_CACHE", stores);
+			Environment.setVariable("HAXEON_BUILD_CACHE", stores);
 			var named = new LanguageService(stdlib, null, true, null, "off");
 			loadSources(named);
 			named.configure("test-project", "test-scope", defines);
 			expect(named.storeLoaded, "LanguageService should load the build cache HAXEON_BUILD_CACHE names");
-			Sys.putEnv("HAXEON_BUILD_CACHE", "");
+			Environment.setVariable("HAXEON_BUILD_CACHE", "");
 
 			// 6. Fast single-file body-only edit accuracy, fallback, and latency on a multi-module workspace.
 			verifyFastBodyEdits(stdlib, defines);
 
-			Sys.println('LanguageServiceBuildCacheMain ok (coldTyped=$coldTyped, warmTyped=$warmTyped, restored=${warmResult.storedModulesRestored})');
+			println('LanguageServiceBuildCacheMain ok (coldTyped=$coldTyped, warmTyped=$warmTyped, restored=${warmResult.storedModulesRestored})');
 			removeTree(root);
 			restoreEnv();
 		} catch (error:Dynamic) {
@@ -329,11 +331,11 @@ class LanguageServiceBuildCacheMain {
 
 		// Single-file body edit in core module (40+ dependents): must hit fast path, preserve warm SemanticProgram,
 		// and keep hover/completion/definition/references 100% accurate.
-		var coreEdit1 = StringTools.replace(coreSource, "var result = n * 2;", "var result = n * 3;");
+		var coreEdit1 = coreSource.replace("var result = n * 2;", "var result = n * 3;");
 		fast.update("Core.hx", coreEdit1);
-		var tEdit = Sys.time();
+		var tEdit = Clock.unixTime();
 		var coreRes = fast.analyze("Core");
-		var coreEditMs = (Sys.time() - tEdit) * 1000.0;
+		var coreEditMs = (Clock.unixTime() - tEdit) * 1000.0;
 		expect(fast.lastAnalysisBodyOnly, "body-only edit in Core.hx should take the fast path");
 		expect((coreRes.frontendTypedFunctions ?? 0) == 1,
 			"body-only edit should type only the 1 changed function, got " + coreRes.frontendTypedFunctions);
@@ -366,7 +368,7 @@ class LanguageServiceBuildCacheMain {
 		expect(refs.length == 2, "references for Core.doubleIt should find declaration + call, got " + refs.length);
 
 		// Body-only type error must report accurate diagnostics and recover cleanly when fixed.
-		var coreBroken = StringTools.replace(coreSource, "var result = n * 2;", "var result:Int = \"oops\";");
+		var coreBroken = coreSource.replace("var result = n * 2;", "var result:Int = \"oops\";");
 		fast.update("Core.hx", coreBroken);
 		var threw = false;
 		try
@@ -377,7 +379,7 @@ class LanguageServiceBuildCacheMain {
 		expect(threw && brokenState != null && brokenState.diagnostics.length > 0,
 			"fast body edit with type error must report diagnostics");
 
-		var coreEdit2 = StringTools.replace(coreSource, "var result = n * 2;", "var result = n * 4;");
+		var coreEdit2 = coreSource.replace("var result = n * 2;", "var result = n * 4;");
 		fast.update("Core.hx", coreEdit2);
 		var fixedRes = fast.analyze("Core");
 		var fixedState = fast.compiler.modules.get("Core");
@@ -388,8 +390,8 @@ class LanguageServiceBuildCacheMain {
 			+ fixedRes.frontendTypedFunctions);
 
 		// Signature edit (Int -> String) MUST fall back to full analysis and report error in dependent Mod0!
-		var coreSigChange = StringTools.replace(coreEdit1, "doubleIt(n:Int):Int", "doubleIt(n:Int):String");
-		coreSigChange = StringTools.replace(coreSigChange, "return result;", "return '$result';");
+		var coreSigChange = coreEdit1.replace("doubleIt(n:Int):Int", "doubleIt(n:Int):String");
+		coreSigChange = coreSigChange.replace("return result;", "return '$result';");
 		fast.update("Core.hx", coreSigChange);
 		var sigFailed = false;
 		try
@@ -399,7 +401,7 @@ class LanguageServiceBuildCacheMain {
 		expect(!fast.lastAnalysisBodyOnly && sigFailed,
 			"signature edit must fall back to full analysis and catch type mismatch in dependent Mod0");
 
-		Sys.println('verifyFastBodyEdits ok (coreEditMs=${Math.round(coreEditMs * 10) / 10}ms)');
+		println('verifyFastBodyEdits ok (coreEditMs=${Math.round(coreEditMs * 10) / 10}ms)');
 	}
 
 	static function expect(condition:Bool, message:String):Void {
@@ -412,18 +414,18 @@ class LanguageServiceBuildCacheMain {
 	}
 
 	static function removeTreeInner(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTreeInner(Path.join([path, entry]));
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTreeInner(Paths.join([path, entry]));
 			try
-				FileSystem.deleteDirectory(path)
-			catch (_:haxe.Exception) {}
+				HostFiles.deleteDirectory(path)
+			catch (_:Exception) {}
 		} else {
 			try
-				FileSystem.deleteFile(path)
-			catch (_:haxe.Exception) {}
+				HostFiles.deleteFile(path)
+			catch (_:Exception) {}
 		}
 	}
 }

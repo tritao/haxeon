@@ -3,12 +3,12 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
+import platform.HostFiles;
 import std.code.LoadedModule;
-import sys.io.File;
 
 class StructuralIterationMain {
 	static function main():Void {
-		var source = File.getContent("tests/programs/structural-iteration.hx");
+		var source = HostFiles.readText("tests/programs/structural-iteration.hx");
 		var collectionStart = Needed.present(source.find("class Collection"), "the Collection class"),
 			functionsStart = Needed.present(source.find("function sum"), "the functions");
 		var counter = source.slice(source.startIndex(), collectionStart);
@@ -19,7 +19,7 @@ class StructuralIterationMain {
 			compiler.options = new CompileOptions({compatHaxe: true});
 			if (target != null)
 				compiler.configure('structural-iteration-$target', "structural-iteration", ["wasm", 'target=$target']);
-			compiler.update("Lambda.hx", File.getContent("stdlib/compat/Lambda.hx"));
+			compiler.update("Lambda.hx", HostFiles.readText("stdlib/compat/Lambda.hx"));
 			compiler.update("Counter.hx", counter);
 			compiler.update("Collection.hx", source.slice(collectionStart, functionsStart));
 			compiler.update("Main.hx", "import Counter; import Collection;\n" + source.slice(functionsStart));
@@ -32,7 +32,7 @@ class StructuralIterationMain {
 		for (incremental in [false, true]) {
 			if (incremental)
 				for (each in [compiler, wasm32Session, wasmGcSession])
-					each.update("Counter.hx", StringTools.replace(counter, "return 4;", "return 5;"));
+					each.update("Counter.hx", counter.replace("return 4;", "return 5;"));
 			var result = compiler.compile("Main");
 			var checked = 0;
 			for (fn in result.ir.functions)
@@ -50,7 +50,7 @@ class StructuralIterationMain {
 				throw "Allocation regression checks did not inspect both concrete loops: "
 					+ [for (fn in result.ir.functions) fn.name].join(", ");
 			for (target in [Wasm32, WasmGc]) {
-				File.saveBytes(SuiteOutput.path('structural-iteration-$target-'
+				HostFiles.writeBytes(SuiteOutput.path('structural-iteration-$target-'
 					+ (incremental ? "incremental" : "clean") + ".wasm"),
 					new WasmBackend().compile(Needed.present(wasmSessions[target], "wasm session").compile("Main").ir, {
 						target: target,
@@ -86,6 +86,6 @@ class StructuralIterationMain {
 			if (!rejected)
 				throw "Malformed iteration protocol was accepted";
 		}
-		Sys.println("PASS: structural iteration");
+		println("PASS: structural iteration");
 	}
 }

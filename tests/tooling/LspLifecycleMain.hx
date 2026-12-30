@@ -1,8 +1,9 @@
 import LspTestClient.handle;
 import LspTestClient.request;
+import compiler.core.DynamicJson;
 import compiler.service.LanguageService;
 import editor.lsp.LspProtocol;
-import haxe.Json;
+import runtime.ValueText;
 
 /** Initialization and its capabilities, the client registrations and refresh requests, cancellation, shutdown and exit. */
 class LspLifecycleMain {
@@ -37,13 +38,13 @@ class LspLifecycleMain {
 			throw "LSP initialization capabilities are incomplete";
 		var watcherRegistration = handle(protocol, '{"jsonrpc":"2.0","method":"initialized","params":{}}');
 		if (watcherRegistration.length != 1
-			|| Json.parse(watcherRegistration[0]).method != "client/registerCapability"
-			|| Json.parse(watcherRegistration[0]).params.registrations[0].registerOptions.watchers.length != 9)
+			|| DynamicJson.parse(watcherRegistration[0]).method != "client/registerCapability"
+			|| DynamicJson.parse(watcherRegistration[0]).params.registrations[0].registerOptions.watchers.length != 9)
 			throw "LSP did not register project and source file watchers";
 		if (handle(protocol, '{"jsonrpc":"2.0","id":"haxeon/register-watchers","result":null}').length != 0)
 			throw "LSP did not accept the client watcher-registration response";
 		var refreshProtocol = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true));
-		request(refreshProtocol, Json.stringify({
+		request(refreshProtocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 11,
 			method: "initialize",
@@ -57,7 +58,7 @@ class LspLifecycleMain {
 				}
 			}
 		}));
-		var refreshChange = Json.stringify({
+		var refreshChange = DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "workspace/didChangeConfiguration",
 			params: {settings: {}}
@@ -65,8 +66,8 @@ class LspLifecycleMain {
 			firstRefreshes = handle(refreshProtocol, refreshChange),
 			refreshMethods:Map<String, String> = [];
 		for (message in firstRefreshes) {
-			var parsed:Dynamic = Json.parse(message);
-			refreshMethods.set(parsed.method, Std.string(parsed.id));
+			var parsed:Dynamic = DynamicJson.parse(message);
+			refreshMethods.set(parsed.method, ValueText.of(parsed.id));
 		}
 		if (firstRefreshes.length != 3
 			|| !refreshMethods.exists("workspace/semanticTokens/refresh")
@@ -76,11 +77,16 @@ class LspLifecycleMain {
 		if (handle(refreshProtocol, refreshChange).length != 0)
 			throw "LSP did not coalesce in-flight workspace refresh requests";
 		for (method => refreshId in refreshMethods) {
-			var repeated = handle(refreshProtocol, Json.stringify({jsonrpc: "2.0", id: refreshId, result: null}));
-			if (repeated.length != 1 || Json.parse(repeated[0]).method != method
-				|| Std.string(Json.parse(repeated[0]).id) == refreshId)
+			var repeated = handle(refreshProtocol,
+				DynamicJson.stringify({jsonrpc: "2.0", id: refreshId, result: null}));
+			if (repeated.length != 1 || DynamicJson.parse(repeated[0]).method != method
+				|| ValueText.of(DynamicJson.parse(repeated[0]).id) == refreshId)
 				throw "LSP did not replay a coalesced refresh after its response";
-			if (handle(refreshProtocol, Json.stringify({jsonrpc: "2.0", id: Json.parse(repeated[0]).id, result: null}))
+			if (handle(refreshProtocol, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				id: DynamicJson.parse(repeated[0]).id,
+				result: null
+			}))
 				.length != 0)
 				throw "LSP retained a completed refresh request";
 		}
@@ -93,13 +99,13 @@ class LspLifecycleMain {
 			throw "LSP cancellation notification produced a response";
 		var lifecycle = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
 			shutdown = handle(lifecycle, '{"jsonrpc":"2.0","id":20,"method":"shutdown"}');
-		if (shutdown.length != 1 || Json.parse(shutdown[0]).result != null)
+		if (shutdown.length != 1 || DynamicJson.parse(shutdown[0]).result != null)
 			throw "LSP shutdown did not return a null result";
 		var afterShutdown = handle(lifecycle, '{"jsonrpc":"2.0","id":21,"method":"textDocument/hover","params":{}}');
-		if (afterShutdown.length != 1 || Json.parse(afterShutdown[0]).error.code != -32600)
+		if (afterShutdown.length != 1 || DynamicJson.parse(afterShutdown[0]).error.code != -32600)
 			throw "LSP accepted a request after shutdown";
 		if (handle(lifecycle, '{"jsonrpc":"2.0","method":"exit"}').length != 0 || !lifecycle.shouldExit())
 			throw "LSP exit lifecycle was not recorded";
-		Sys.println("PASS: LSP initialization, client requests and shutdown follow the protocol");
+		println("PASS: LSP initialization, client requests and shutdown follow the protocol");
 	}
 }

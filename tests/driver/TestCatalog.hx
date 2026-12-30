@@ -1,8 +1,9 @@
 package driver;
 
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import compiler.core.Paths;
+import platform.HostFiles;
+import runtime.NumberText;
+import std.regex.Regex;
 
 typedef NamedCase = {
 	var suite:String;
@@ -830,22 +831,22 @@ class TestCatalog {
 	}
 
 	public static function loadPrograms(root:String):Array<ProgramCase> {
-		var path = Path.join([root, "tests", "programs", "expected-exits.tsv"]);
+		var path = Paths.join([root, "tests", "programs", "expected-exits.tsv"]);
 		var result = [];
 		var seen = new Map<String, Bool>();
-		for (line in File.getContent(path).split("\n")) {
-			line = StringTools.trim(line);
-			if (line == "" || StringTools.startsWith(line, "#"))
+		for (line in HostFiles.readText(path).split("\n")) {
+			line = line.trim();
+			if (line == "" || line.startsWith("#"))
 				continue;
 			var fields = line.split("\t");
 			if (fields.length != 2)
-				throw new haxe.Exception('Invalid program manifest row: $line');
+				throw new Exception('Invalid program manifest row: $line');
 			var name = fields[0];
-			var expectedExit = Std.parseInt(fields[1]);
+			var expectedExit = NumberText.parseIntPrefix(fields[1]);
 			if (expectedExit == null)
-				throw new haxe.Exception('Invalid expected exit code for $name');
+				throw new Exception('Invalid expected exit code for $name');
 			if (seen.exists(name))
-				throw new haxe.Exception('Duplicate program manifest entry: $name');
+				throw new Exception('Duplicate program manifest entry: $name');
 			seen.set(name, true);
 			result.push({name: name, expectedExit: expectedExit});
 		}
@@ -857,18 +858,18 @@ class TestCatalog {
 	/** The rows of tests/programs/wasm-only.tsv, each checked against the scripts it names as running it. */
 	public static function loadWasmOnlyPrograms(root:String):Array<WasmOnlyProgram> {
 		var result:Array<WasmOnlyProgram> = [];
-		for (line in File.getContent(Path.join([root, "tests", "programs", "wasm-only.tsv"])).split("\n")) {
-			line = StringTools.trim(line);
-			if (line == "" || StringTools.startsWith(line, "#"))
+		for (line in HostFiles.readText(Paths.join([root, "tests", "programs", "wasm-only.tsv"])).split("\n")) {
+			line = line.trim();
+			if (line == "" || line.startsWith("#"))
 				continue;
 			var fields = line.split("\t");
 			if (fields.length < 2 || fields.length > 3)
-				throw new haxe.Exception('Invalid Wasm-only program row: $line');
-			var name = fields[0], mention = new EReg("\\b" + EReg.escape(name) + "\\b", "");
+				throw new Exception('Invalid Wasm-only program row: $line');
+			var name = fields[0], mention = Regex.compile("\\b" + name + "\\b").unwrap();
 			for (runner in fields[1].split(",")) {
-				var path = Path.join([root, runner]);
-				if (!FileSystem.exists(path) || !mention.match(File.getContent(path)))
-					throw new haxe.Exception('wasm-only.tsv says $runner runs $name, but it does not name it');
+				var path = Paths.join([root, runner]);
+				if (!HostFiles.exists(path) || !mention.isMatch(HostFiles.readText(path)))
+					throw new Exception('wasm-only.tsv says $runner runs $name, but it does not name it');
 			}
 			result.push({name: name, roots: fields.length == 3 ? fields[2].split(",") : []});
 		}
@@ -880,16 +881,16 @@ class TestCatalog {
 		var expected = new Map<String, Bool>();
 		for (name in listed) {
 			if (expected.exists(name + ".hx"))
-				throw new haxe.Exception('Program fixture is listed twice: $name');
+				throw new Exception('Program fixture is listed twice: $name');
 			expected.set(name + ".hx", true);
 		}
-		var directory = Path.join([root, "tests", "programs"]);
-		for (file in FileSystem.readDirectory(directory))
-			if (StringTools.endsWith(file, ".hx") && !expected.exists(file))
-				throw new haxe.Exception('Program fixture is in neither expected-exits.tsv nor wasm-only.tsv: $file');
+		var directory = Paths.join([root, "tests", "programs"]);
+		for (file in HostFiles.readDirectory(directory))
+			if (file.endsWith(".hx") && !expected.exists(file))
+				throw new Exception('Program fixture is in neither expected-exits.tsv nor wasm-only.tsv: $file');
 		for (file in expected.keys())
-			if (!FileSystem.exists(Path.join([directory, file])))
-				throw new haxe.Exception('Program manifest references missing fixture: $file');
+			if (!HostFiles.exists(Paths.join([directory, file])))
+				throw new Exception('Program manifest references missing fixture: $file');
 	}
 
 	static function generatorCase(suite:String, name:String, main:String, output:String, expectedExit:Null<Int>,

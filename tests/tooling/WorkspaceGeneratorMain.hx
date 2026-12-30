@@ -44,9 +44,10 @@ import cli.live.LiveHostBuild;
 import cli.live.WatchEventLines;
 import cli.live.WatchEvents;
 import cli.live.WatchRun;
-import haxe.Json;
-import haxe.crypto.Sha256;
-import haxe.io.Path;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.OutputCapture;
 import platform.ProcessRunner;
 import platform.Target;
@@ -70,12 +71,10 @@ import project.sources.RegistryPublisher;
 import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceAcquirer;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
 #if (target.threaded && !eval)
-import sys.thread.Lock;
-import sys.thread.Mutex;
-import sys.thread.Thread;
 #end
 
 class WorkspaceGeneratorMain {
@@ -90,34 +89,34 @@ class WorkspaceGeneratorMain {
 		testWorkspaceCheckSubcommand();
 		testCheckSkipsMissingNativeInputs();
 		testWasmSkipsHostOnlyNativeCmake();
-		Sys.println("PASS: workspace manifests, canonical units, CMake prefix scope, HXON schema codegen, and workspace check");
+		println("PASS: workspace manifests, canonical units, CMake prefix scope, HXON schema codegen, and workspace check");
 	}
 
 	static function testWorkspaceUnitCanonicalOrdering():Void {
 		var root = temporaryDirectory("workspace-unit-order");
-		writePackage(Path.join([root, "gpu"]), '{"version":1,"package":{"name":"gpu"}}', ["src/Gpu.hx"]);
-		writePackage(Path.join([root, "spatial"]), '{"version":1,"package":{"name":"spatial"}}', ["src/Spatial.hx"]);
-		writePackage(Path.join([root, "alpha"]),
+		writePackage(Paths.join([root, "gpu"]), '{"version":1,"package":{"name":"gpu"}}', ["src/Gpu.hx"]);
+		writePackage(Paths.join([root, "spatial"]), '{"version":1,"package":{"name":"spatial"}}', ["src/Spatial.hx"]);
+		writePackage(Paths.join([root, "alpha"]),
 			'{"version":1,"package":{"name":"alpha"},"dependencies":{"spatial":{"path":"../spatial"}}}',
 			["src/Alpha.hx"]);
-		writePackage(Path.join([root, "scene"]),
+		writePackage(Paths.join([root, "scene"]),
 			'{"version":1,"package":{"name":"scene"},"dependencies":{"gpu":{"path":"../gpu"},"spatial":{"path":"../spatial"}}}',
 			["src/Scene.hx"]);
 		// app1 visits gpu before spatial; app2 visits alpha -> spatial before scene -> gpu.
-		writePackage(Path.join([root, "app1"]),
+		writePackage(Paths.join([root, "app1"]),
 			'{"version":1,"package":{"name":"app1"},"entry":"Main","dependencies":{"gpu":{"path":"../gpu"},"scene":{"path":"../scene"}}}',
 			["src/Main.hx"]);
-		writePackage(Path.join([root, "app2"]),
+		writePackage(Paths.join([root, "app2"]),
 			'{"version":1,"package":{"name":"app2"},"entry":"Main","dependencies":{"alpha":{"path":"../alpha"},"scene":{"path":"../scene"}}}',
 			["src/Main.hx"]);
-		var wsPath = Path.join([root, "order.workspace.toml"]);
-		File.saveContent(wsPath,
+		var wsPath = Paths.join([root, "order.workspace.toml"]);
+		HostFiles.writeText(wsPath,
 			'version = 1\nbuildDir = "ws-build"\n[[projects]]\nname = "app1"\npath = "app1/haxeon.toml"\n[[projects]]\nname = "app2"\npath = "app2/haxeon.toml"\n');
 		var wsManifest = build.WorkspaceManifest.load(wsPath);
 		var lowered = WorkspaceBuild.lower(wsManifest, wsManifest.projects, ProjectDiscovery.discover, sdk(), []);
 		var sceneUnits = [
 			for (a in lowered.plan.actions)
-				if (StringTools.startsWith(a.id.key(), "compile-unit:scene:")) a
+				if (a.id.key().startsWith("compile-unit:scene:")) a
 		];
 		expect(sceneUnits.length == 1,
 			'WorkspaceBuild.lower must deduplicate shared scene CompilationUnit despite opposite root DFS orders (got ${sceneUnits.length})');
@@ -127,11 +126,11 @@ class WorkspaceGeneratorMain {
 		};
 		var gpuIdx = -1, spatialIdx = -1, sceneIdx = -1;
 		for (i in 0...sceneArgs.length) {
-			if (StringTools.startsWith(sceneArgs[i], "--source-package=gpu="))
+			if (sceneArgs[i].startsWith("--source-package=gpu="))
 				gpuIdx = i;
-			else if (StringTools.startsWith(sceneArgs[i], "--source-package=spatial="))
+			else if (sceneArgs[i].startsWith("--source-package=spatial="))
 				spatialIdx = i;
-			else if (StringTools.startsWith(sceneArgs[i], "--source-package=scene="))
+			else if (sceneArgs[i].startsWith("--source-package=scene="))
 				sceneIdx = i;
 		}
 		expect(gpuIdx >= 0 && spatialIdx > gpuIdx && sceneIdx > spatialIdx,
@@ -147,39 +146,39 @@ class WorkspaceGeneratorMain {
 	 */
 	static function testWorkspaceSharedCMakePrefixPathScope():Void {
 		var root = temporaryDirectory("workspace-cmake-prefix-scope");
-		writePackage(Path.join([root, "base"]),
+		writePackage(Paths.join([root, "base"]),
 			'{"version":1,"package":{"name":"base"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"base_lib","library":"base_lib"}}}',
 			["src/Base.hx", "native/CMakeLists.txt"]);
-		writePackage(Path.join([root, "common"]),
+		writePackage(Paths.join([root, "common"]),
 			'{"version":1,"package":{"name":"common"},"sourceRoots":["src"],"dependencies":{"base":{"path":"../base"}},"native":{"cmake":{"source":"native","target":"common_lib","library":"common_lib"}}}',
 			["src/Common.hx", "native/CMakeLists.txt"]);
-		writePackage(Path.join([root, "extra1"]),
+		writePackage(Paths.join([root, "extra1"]),
 			'{"version":1,"package":{"name":"extra1"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"extra1_lib","library":"extra1_lib"}}}',
 			["src/Extra1.hx", "native/CMakeLists.txt"]);
-		writePackage(Path.join([root, "extra2"]),
+		writePackage(Paths.join([root, "extra2"]),
 			'{"version":1,"package":{"name":"extra2"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"extra2_lib","library":"extra2_lib"}}}',
 			["src/Extra2.hx", "native/CMakeLists.txt"]);
-		ensureDirectory(Path.join([root, "shared-native"]));
-		File.saveContent(Path.join([root, "shared-native", "CMakeLists.txt"]),
+		ensureDirectory(Paths.join([root, "shared-native"]));
+		HostFiles.writeText(Paths.join([root, "shared-native", "CMakeLists.txt"]),
 			"cmake_minimum_required(VERSION 3.21)\n");
 		// app1 and app2 both point at ../shared-native (shared_target) and depend on common -> base,
 		// while each also pulls in a different unrelated CMake package (extra1 vs extra2).
-		writePackage(Path.join([root, "app1"]),
+		writePackage(Paths.join([root, "app1"]),
 			'{"version":1,"package":{"name":"app1"},"entry":"Main","sourceRoots":["src"],"dependencies":{"common":{"path":"../common"},"extra1":{"path":"../extra1"}},"native":{"cmake":{"source":"../shared-native","target":"shared_target","libraries":["shared_target"]}}}',
 			["src/Main.hx"]);
-		writePackage(Path.join([root, "app2"]),
+		writePackage(Paths.join([root, "app2"]),
 			'{"version":1,"package":{"name":"app2"},"entry":"Main","sourceRoots":["src"],"dependencies":{"common":{"path":"../common"},"extra2":{"path":"../extra2"}},"native":{"cmake":{"source":"../shared-native","target":"shared_target","libraries":["shared_target"]}}}',
 			["src/Main.hx"]);
 		// daemon and integration both point at daemon/native (daemon_target), and integration depends on daemon + extra1.
-		writePackage(Path.join([root, "daemon"]),
+		writePackage(Paths.join([root, "daemon"]),
 			'{"version":1,"package":{"name":"daemon"},"sourceRoots":["src"],"dependencies":{"base":{"path":"../base"}},"native":{"cmake":{"source":"native","target":"daemon_target","libraries":["daemon_target"]}}}',
 			["src/Daemon.hx", "native/CMakeLists.txt"]);
-		writePackage(Path.join([root, "integration"]),
+		writePackage(Paths.join([root, "integration"]),
 			'{"version":1,"package":{"name":"integration"},"entry":"Main","sourceRoots":["src"],"dependencies":{"daemon":{"path":"../daemon"},"extra1":{"path":"../extra1"}},"native":{"cmake":{"source":"../daemon/native","target":"daemon_target","libraries":["daemon_target"]}}}',
 			["src/Main.hx"]);
 
-		var wsPath = Path.join([root, "cmake.workspace.toml"]);
-		File.saveContent(wsPath,
+		var wsPath = Paths.join([root, "cmake.workspace.toml"]);
+		HostFiles.writeText(wsPath,
 			'version = 1\nbuildDir = "ws-build"\n'
 			+ '[[projects]]\nname = "app1"\npath = "app1/haxeon.toml"\n'
 			+ '[[projects]]\nname = "app2"\npath = "app2/haxeon.toml"\n'
@@ -190,7 +189,7 @@ class WorkspaceGeneratorMain {
 		function findConfigure(identity:String):ExecutionAction {
 			var matches = [
 				for (a in lowered.plan.actions)
-					if (StringTools.startsWith(a.id.key(), 'native-cmake-configure:$identity:')) a
+					if (a.id.key().startsWith('native-cmake-configure:$identity:')) a
 			];
 			expect(matches.length == 1,
 				'expected exactly one native-cmake-configure for $identity, got ${matches.length}');
@@ -202,7 +201,7 @@ class WorkspaceGeneratorMain {
 				case _: [];
 			};
 			for (arg in args)
-				if (StringTools.startsWith(arg, "-DCMAKE_PREFIX_PATH="))
+				if (arg.startsWith("-DCMAKE_PREFIX_PATH="))
 					return arg.removePrefix("-DCMAKE_PREFIX_PATH=");
 			return "";
 		}
@@ -238,19 +237,19 @@ class WorkspaceGeneratorMain {
 
 		// Single-project lowering of integration alone (sharedNative: true without WorkspaceBuild) must also succeed
 		// cleanly without self-dependency or ActionMerge conflict.
-		var integrationProject = ProjectDiscovery.discover(Path.join([root, "integration", "haxeon.toml"])),
-			singleEnv = new BuildEnvironment(root, Path.join([root, "ws-build-single"])),
+		var integrationProject = ProjectDiscovery.discover(Paths.join([root, "integration", "haxeon.toml"])),
+			singleEnv = new BuildEnvironment(root, Paths.join([root, "ws-build-single"])),
 			singlePlan = BuildPlanner.project(integrationProject, BuildIntent.Build, singleEnv.target,
 				NativeArtifactDemand.Shared),
 			singleLowered = PlanLowerer.lower(singlePlan, new LoweringContext(singleEnv, {
 				project: integrationProject,
-				output: Path.join([integrationProject.buildDirectory, "host", "main.hl"]),
+				output: Paths.join([integrationProject.buildDirectory, "host", "main.hl"]),
 				compilerHome: sdk(),
 				sharedNative: true
 			})),
 			singleDaemon = [
 				for (a in singleLowered.actions)
-					if (StringTools.startsWith(a.id.key(), "native-cmake-configure:daemon-native--daemon_target:")) a
+					if (a.id.key().startsWith("native-cmake-configure:daemon-native--daemon_target:")) a
 			];
 		expect(singleDaemon.length == 1
 			&& [for (dep in singleDaemon[0].dependencies) dep.key()].indexOf(singleDaemon[0].id.key()) < 0,
@@ -261,14 +260,14 @@ class WorkspaceGeneratorMain {
 
 	static function testWorkspaceManifestToml():Void {
 		var root = temporaryDirectory("workspace-toml");
-		writePackage(Path.join([root, "kit/tests"]), '{"version":1,"package":{"name":"kit-tests"},"entry":"Main"}',
+		writePackage(Paths.join([root, "kit/tests"]), '{"version":1,"package":{"name":"kit-tests"},"entry":"Main"}',
 			["src/Main.hx"]);
-		writePackage(Path.join([root, "sim/tests"]), '{"version":1,"package":{"name":"sim-tests"},"entry":"Main"}',
+		writePackage(Paths.join([root, "sim/tests"]), '{"version":1,"package":{"name":"sim-tests"},"entry":"Main"}',
 			["src/Main.hx"]);
 
-		var tomlPath = Path.join([root, "demo.workspace.toml"]),
-			jsonPath = Path.join([root, "demo.workspace.json"]);
-		var jsonContent = Json.stringify({
+		var tomlPath = Paths.join([root, "demo.workspace.toml"]),
+			jsonPath = Paths.join([root, "demo.workspace.json"]);
+		var jsonContent = DynamicJson.stringify({
 			version: 1,
 			buildDir: "out/ws",
 			format: {indent: "spaces", indentWidth: 2, lineWidth: 100},
@@ -285,7 +284,7 @@ class WorkspaceGeneratorMain {
 				{path: "sim/tests/haxeon.toml"}
 			]
 		});
-		File.saveContent(jsonPath, jsonContent);
+		HostFiles.writeText(jsonPath, jsonContent);
 		var migratedToml = build.WorkspaceManifest.migrateToToml(jsonPath, jsonContent);
 		expect(migratedToml.contains("version = 1\nbuildDir = \"out/ws\"\n")
 			&& migratedToml.contains("[format]\nindent = \"spaces\"\nindentWidth = 2\nlineWidth = 100\n")
@@ -293,7 +292,7 @@ class WorkspaceGeneratorMain {
 			&& migratedToml.contains("[[projects]]\npath = \"kit/tests/haxeon.toml\"\nname = \"kit\"\ntags = [\"fast\", \"core\"]\ncache = false\ninputs = [\"../fixtures\"]\nshards = 3\n")
 			&& migratedToml.contains("[[projects]]\npath = \"sim/tests/haxeon.toml\"\n"),
 			'migrated workspace TOML must preserve schema in idiomatic TOML:\n$migratedToml');
-		File.saveContent(tomlPath, migratedToml);
+		HostFiles.writeText(tomlPath, migratedToml);
 
 		// Equivalence between .workspace.toml and .workspace.json.
 		var fromToml = build.WorkspaceManifest.load(tomlPath),
@@ -310,15 +309,15 @@ class WorkspaceGeneratorMain {
 		}
 		expect(fromToml.projects[0].name == "kit" && fromToml.projects[0].hasTag("core")
 			&& !fromToml.projects[0].cacheTests && fromToml.projects[0].shards == 3
-			&& fromToml.projects[0].testInputs[0] == Path.normalize(Path.join([root, "kit/fixtures"]))
+			&& fromToml.projects[0].testInputs[0] == Paths.normalize(Paths.join([root, "kit/fixtures"]))
 			&& fromToml.projects[1].name == "sim/tests" && fromToml.projects[1].cacheTests
 			&& fromToml.projects[1].shards == 1,
 			"TOML workspace project fields and defaults must parse accurately");
 
 		// Error cases on .workspace.toml.
 		function expectWorkspaceError(name:String, content:String, expected:String):Void {
-			var badPath = Path.join([root, '$name.workspace.toml']);
-			File.saveContent(badPath, content);
+			var badPath = Paths.join([root, '$name.workspace.toml']);
+			HostFiles.writeText(badPath, content);
 			var message:Null<String> = null;
 			try {
 				build.WorkspaceManifest.load(badPath);
@@ -327,7 +326,7 @@ class WorkspaceGeneratorMain {
 			}
 			expect(message != null && message.contains(expected),
 				'workspace error "$name": expected "$expected", got $message');
-			FileSystem.deleteFile(badPath);
+			HostFiles.deleteFile(badPath);
 		}
 		expectWorkspaceError("syntax", "version = [1\n", "Invalid workspace file");
 		expectWorkspaceError("version-other", 'version = 2\n[[projects]]\npath = "kit/tests/haxeon.toml"\n',
@@ -346,14 +345,14 @@ class WorkspaceGeneratorMain {
 			'"shards" must be a whole number of at least 1');
 
 		// WorkspaceManifest.find prefers *.workspace.toml over *.workspace.json, falls back to JSON, and rejects duplicates.
-		expect(build.WorkspaceManifest.find(root) == Path.normalize(tomlPath),
+		expect(build.WorkspaceManifest.find(root) == Paths.normalize(tomlPath),
 			"WorkspaceManifest.find must prefer *.workspace.toml over *.workspace.json");
-		FileSystem.deleteFile(tomlPath);
-		expect(build.WorkspaceManifest.find(root) == Path.normalize(jsonPath),
+		HostFiles.deleteFile(tomlPath);
+		expect(build.WorkspaceManifest.find(root) == Paths.normalize(jsonPath),
 			"WorkspaceManifest.find must fall back to *.workspace.json");
-		File.saveContent(tomlPath, migratedToml);
-		var secondToml = Path.join([root, "other.workspace.toml"]);
-		File.saveContent(secondToml, migratedToml);
+		HostFiles.writeText(tomlPath, migratedToml);
+		var secondToml = Paths.join([root, "other.workspace.toml"]);
+		HostFiles.writeText(secondToml, migratedToml);
 		var ambiguousError:Null<String> = null;
 		try {
 			build.WorkspaceManifest.find(root);
@@ -362,21 +361,21 @@ class WorkspaceGeneratorMain {
 		}
 		expect(ambiguousError != null && ambiguousError.contains("Multiple workspace files"),
 			'multiple *.workspace.toml files must be a usage error, got $ambiguousError');
-		FileSystem.deleteFile(secondToml);
+		HostFiles.deleteFile(secondToml);
 
 		// ProjectFormat prefers *.workspace.toml over *.workspace.json in the same directory.
-		File.saveContent(jsonPath,
+		HostFiles.writeText(jsonPath,
 			'{"version":1,"projects":[{"path":"kit/tests/haxeon.toml"}],"format":{"indent":"tabs","indentWidth":4,"lineWidth":120}}\n');
-		var formatterConfig = new compiler.formatter.ProjectFormat().forFile(Path.join([root, "Loose.hx"]));
+		var formatterConfig = new compiler.formatter.ProjectFormat().forFile(Paths.join([root, "Loose.hx"]));
 		expect(!formatterConfig.useTabs && formatterConfig.indentWidth == 2 && formatterConfig.lineWidth == 100,
 			"ProjectFormat must prefer *.workspace.toml over *.workspace.json in the same directory");
 
 		// ProjectFormat stops at a repository root (.git file or dir), so a git submodule does not inherit its parent's style.
-		var submoduleDir = Path.join([root, "submodule", "src"]);
-		FileSystem.createDirectory(Path.join([root, "submodule"]));
-		FileSystem.createDirectory(submoduleDir);
-		File.saveContent(Path.join([root, "submodule", ".git"]), "gitdir: ../.git/modules/submodule\n");
-		var subConfig = new compiler.formatter.ProjectFormat().forFile(Path.join([submoduleDir, "Sub.hx"]));
+		var submoduleDir = Paths.join([root, "submodule", "src"]);
+		HostFiles.createDirectory(Paths.join([root, "submodule"]));
+		HostFiles.createDirectory(submoduleDir);
+		HostFiles.writeText(Paths.join([root, "submodule", ".git"]), "gitdir: ../.git/modules/submodule\n");
+		var subConfig = new compiler.formatter.ProjectFormat().forFile(Paths.join([submoduleDir, "Sub.hx"]));
 		expect(subConfig.useTabs && subConfig.indentWidth == 4 && subConfig.lineWidth == 120,
 			"ProjectFormat must stop at a .git boundary instead of inheriting an enclosing superproject's format");
 
@@ -606,40 +605,40 @@ schema "rig" {
 
 	static function testGeneratorBuildGraphIncrementalAndWorkspaceMerge():Void {
 		var root = temporaryDirectory("generator-build-graph"),
-			repoRoot = FileSystem.fullPath("."),
-			exprPkg = Path.join([repoRoot, "packages", "expression"]),
-			docPkg = Path.join([repoRoot, "packages", "document"]),
-			schemaPkg = Path.join([repoRoot, "packages", "schema"]),
-			libDir = Path.join([root, "schemalib"]),
-			app1Dir = Path.join([root, "app1"]),
-			app2Dir = Path.join([root, "app2"]);
+			repoRoot = HostFiles.fullPath("."),
+			exprPkg = Paths.join([repoRoot, "packages", "expression"]),
+			docPkg = Paths.join([repoRoot, "packages", "document"]),
+			schemaPkg = Paths.join([repoRoot, "packages", "schema"]),
+			libDir = Paths.join([root, "schemalib"]),
+			app1Dir = Paths.join([root, "app1"]),
+			app2Dir = Paths.join([root, "app2"]);
 
-		ensureDirectory(Path.join([libDir, "schemas"]));
-		ensureDirectory(Path.join([libDir, "src"]));
-		var schemaPath = Path.join([libDir, "schemas", "widget.schema.hxon"]);
-		File.saveContent(schemaPath,
+		ensureDirectory(Paths.join([libDir, "schemas"]));
+		ensureDirectory(Paths.join([libDir, "src"]));
+		var schemaPath = Paths.join([libDir, "schemas", "widget.schema.hxon"]);
+		HostFiles.writeText(schemaPath,
 			'schema "widget" {\n  block "widget" {\n    labels = 1\n    children = ["part"]\n    field "title" { type = "String" default = "Box" }\n    field "note" { type = "String" required = false }\n  }\n  block "part" {\n    labels = 1\n    field "width" { type = "quantity:length" }\n    field "meta" { type = "Any" required = false }\n  }\n}\n');
-		File.saveContent(Path.join([libDir, "haxeon.toml"]),
-			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "schemalib"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxon-schema"\ninput = "schemas/widget.schema.hxon"\npackage = "schemalib.gen"\nname = "WidgetHxonGenerated"\n');
+		HostFiles.writeText(Paths.join([libDir, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "schemalib"\n\n[dependencies]\nhaxeon-expression = { path = ${DynamicJson.stringify(exprPkg)} }\nhaxeon-document = { path = ${DynamicJson.stringify(docPkg)} }\nhaxeon-schema = { path = ${DynamicJson.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxon-schema"\ninput = "schemas/widget.schema.hxon"\npackage = "schemalib.gen"\nname = "WidgetHxonGenerated"\n');
 
 		var mainSource =
 			'import schemalib.gen.WidgetHxonGenerated;\nimport std.expression.Units;\nclass Main {\n  public static function main():Void {\n    final src = \'widget "Panel" #a0 { part "Rib" #a1 { width = 25mm } }\';\n    final session = WidgetHxonGenerated.openSession(src, Units.metricMm()).unwrap();\n    if (session.value.title != "Box" || session.value.part[0].width.amount != 25.0) throw "bad bind";\n    session.editField("a1", "width", Units.lengthMm(40)).unwrap();\n    if (session.value.part[0].width.amount != 40.0) throw "bad edit";\n    final merged = WidgetHxonGenerated.bindWithImports(\'widget "Panel" { import "ribs.hxon" }\', Units.metricMm(), _ -> Ok(\'part "Rib" #rib-1 { width = 5mm }\')).unwrap();\n    if (merged.value.part[0].header.id != "rib-1") throw "bad import";\n  }\n}\n';
 		for (appInfo in [{dir: app1Dir, name: "app1"}, {dir: app2Dir, name: "app2"}]) {
-			ensureDirectory(Path.join([appInfo.dir, "src"]));
-			File.saveContent(Path.join([appInfo.dir, "src", "Main.hx"]), mainSource);
-			File.saveContent(Path.join([appInfo.dir, "haxeon.toml"]),
-				'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "${appInfo.name}"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\nschemalib = { path = "../schemalib" }\n');
+			ensureDirectory(Paths.join([appInfo.dir, "src"]));
+			HostFiles.writeText(Paths.join([appInfo.dir, "src", "Main.hx"]), mainSource);
+			HostFiles.writeText(Paths.join([appInfo.dir, "haxeon.toml"]),
+				'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "${appInfo.name}"\n\n[dependencies]\nhaxeon-expression = { path = ${DynamicJson.stringify(exprPkg)} }\nhaxeon-document = { path = ${DynamicJson.stringify(docPkg)} }\nhaxeon-schema = { path = ${DynamicJson.stringify(schemaPkg)} }\nschemalib = { path = "../schemalib" }\n');
 		}
 
 		// 1. Workspace lowering deduplicates the shared generator action across app1 and app2.
-		var wsPath = Path.join([root, "gen.workspace.toml"]);
-		File.saveContent(wsPath,
+		var wsPath = Paths.join([root, "gen.workspace.toml"]);
+		HostFiles.writeText(wsPath,
 			'version = 1\nbuildDir = "ws-build"\n[[projects]]\nname = "app1"\npath = "app1/haxeon.toml"\n[[projects]]\nname = "app2"\npath = "app2/haxeon.toml"\n');
 		var wsManifest = build.WorkspaceManifest.load(wsPath);
 		var lowered = WorkspaceBuild.lower(wsManifest, wsManifest.projects, ProjectDiscovery.discover, sdk(), []);
 		var genActions = [
 			for (a in lowered.plan.actions)
-				if (StringTools.startsWith(a.id.key(), "generate:schemalib:")) a
+				if (a.id.key().startsWith("generate:schemalib:")) a
 		];
 		expect(genActions.length == 1,
 			'WorkspaceBuild.lower must deduplicate shared generator action across members (got ${genActions.length})');
@@ -648,10 +647,10 @@ schema "rig" {
 			"shared generator action must be requested by both app1 and app2");
 		var libUnits = [
 			for (a in lowered.plan.actions)
-				if (StringTools.startsWith(a.id.key(), "compile-unit:schemalib:")) a
+				if (a.id.key().startsWith("compile-unit:schemalib:")) a
 		];
 		expect(libUnits.length == 1
-			&& Lambda.exists(libUnits[0].dependencies, dep -> dep.key() == genActions[0].id.key()),
+			&& libUnits[0].dependencies.exists(dep -> dep.key() == genActions[0].id.key()),
 			"schemalib CompilationUnit must depend on its GeneratedSource action");
 
 		// 2. Execute generator action, verify incremental cache skip on second run, and invalidation on input edit.
@@ -662,9 +661,9 @@ schema "rig" {
 			"first generator run must execute");
 		var emittedHx = genActions[0].outputs[0];
 		for (out in genActions[0].outputs)
-			if (StringTools.endsWith(out, ".hx"))
+			if (out.endsWith(".hx"))
 				emittedHx = out;
-		expect(FileSystem.exists(emittedHx) && File.getContent(emittedHx).contains("struct HxonWidgetPart {"),
+		expect(HostFiles.exists(emittedHx) && HostFiles.readText(emittedHx).contains("struct HxonWidgetPart {"),
 			"generator must emit typed HxonWidgetPart struct");
 
 		var secondRun = executor.execute(genOnlyPlan);
@@ -672,22 +671,22 @@ schema "rig" {
 			"unchanged generator input must skip via fingerprint cache");
 
 		// Modify .schema.hxon -> fingerprint invalidates and regenerates with new field.
-		File.saveContent(schemaPath,
-			File.getContent(schemaPath).split('field "note"')
+		HostFiles.writeText(schemaPath,
+			HostFiles.readText(schemaPath).split('field "note"')
 			.join('field "revision" { type = "Int" default = 1 }\n    field "note"'));
 		var thirdRun = executor.execute(genOnlyPlan);
 		expect(thirdRun.exitCode == 0 && thirdRun.actions[0].succeeded() && !thirdRun.actions[0].skipped,
 			"edited .schema.hxon must invalidate cache and re-run generator");
-		expect(File.getContent(emittedHx).contains("public final revision:Int;"),
+		expect(HostFiles.readText(emittedHx).contains("public final revision:Int;"),
 			"regenerated .hx must include newly added schema field");
 
 		// 3. Full ProjectBuild.build under strict null safety + run compiled HL module.
-		var resolvedApp1 = ProjectDiscovery.discover(Path.join([app1Dir, "haxeon.toml"]));
-		var appOutput = Path.join([app1Dir, "build", "host", "main.hl"]);
+		var resolvedApp1 = ProjectDiscovery.discover(Paths.join([app1Dir, "haxeon.toml"]));
+		var appOutput = Paths.join([app1Dir, "build", "host", "main.hl"]);
 		var status = ProjectBuild.build(resolvedApp1, sdk(), appOutput, {jobs: 2});
-		expect(status == 0 && FileSystem.exists(appOutput),
+		expect(status == 0 && HostFiles.exists(appOutput),
 			'ProjectBuild.build with [[generate]] must compile cleanly under strict null safety (status=$status)');
-		var hl = Path.join([build.HashLinkPath.directory(sdk()), "hl"]);
+		var hl = Paths.join([build.HashLinkPath.directory(sdk()), "hl"]);
 		var runStatus = ProcessRunner.run(hl, [appOutput], app1Dir, CompilerClient.runtimeLibraryEnvironment(sdk()));
 		expect(runStatus == 0,
 			'Compiled module using generated WidgetHxonGenerated must run cleanly (exit=$runStatus)');
@@ -696,33 +695,33 @@ schema "rig" {
 
 	static function testWorkspaceCheckSubcommand():Void {
 		var root = temporaryDirectory("workspace-check"),
-			repoRoot = FileSystem.fullPath("."),
-			exprPkg = Path.join([repoRoot, "packages", "expression"]),
-			docPkg = Path.join([repoRoot, "packages", "document"]),
-			schemaPkg = Path.join([repoRoot, "packages", "schema"]),
-			genLibDir = Path.join([root, "genlib"]),
-			nativeLibDir = Path.join([root, "nativelib"]),
-			okDir = Path.join([root, "app_ok"]),
-			taggedDir = Path.join([root, "app_tagged"]),
-			badDir = Path.join([root, "app_bad"]),
-			launcher = Path.join([sdk(), "bin", Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]);
+			repoRoot = HostFiles.fullPath("."),
+			exprPkg = Paths.join([repoRoot, "packages", "expression"]),
+			docPkg = Paths.join([repoRoot, "packages", "document"]),
+			schemaPkg = Paths.join([repoRoot, "packages", "schema"]),
+			genLibDir = Paths.join([root, "genlib"]),
+			nativeLibDir = Paths.join([root, "nativelib"]),
+			okDir = Paths.join([root, "app_ok"]),
+			taggedDir = Paths.join([root, "app_tagged"]),
+			badDir = Paths.join([root, "app_bad"]),
+			launcher = Paths.join([sdk(), "bin", HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]);
 
 		// Shared library with [[generate]] hxon-schema.
-		ensureDirectory(Path.join([genLibDir, "schemas"]));
-		ensureDirectory(Path.join([genLibDir, "src"]));
-		File.saveContent(Path.join([genLibDir, "schemas", "item.schema.hxon"]),
+		ensureDirectory(Paths.join([genLibDir, "schemas"]));
+		ensureDirectory(Paths.join([genLibDir, "src"]));
+		HostFiles.writeText(Paths.join([genLibDir, "schemas", "item.schema.hxon"]),
 			'schema "item" {\n  block "item" {\n    labels = 1\n    field "count" { type = "Int" default = 1 }\n  }\n}\n');
-		File.saveContent(Path.join([genLibDir, "haxeon.toml"]),
-			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "genlib"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxon-schema"\ninput = "schemas/item.schema.hxon"\npackage = "genlib.gen"\nname = "ItemHxonGenerated"\n');
+		HostFiles.writeText(Paths.join([genLibDir, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "genlib"\n\n[dependencies]\nhaxeon-expression = { path = ${DynamicJson.stringify(exprPkg)} }\nhaxeon-document = { path = ${DynamicJson.stringify(docPkg)} }\nhaxeon-schema = { path = ${DynamicJson.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxon-schema"\ninput = "schemas/item.schema.hxon"\npackage = "genlib.gen"\nname = "ItemHxonGenerated"\n');
 
 		// Native CMake package whose CMakeLists.txt fails if ever configured (workspace check must skip it).
-		ensureDirectory(Path.join([nativeLibDir, "src", "nativelib"]));
-		ensureDirectory(Path.join([nativeLibDir, "native"]));
-		File.saveContent(Path.join([nativeLibDir, "src", "nativelib", "NativeHelper.hx"]),
+		ensureDirectory(Paths.join([nativeLibDir, "src", "nativelib"]));
+		ensureDirectory(Paths.join([nativeLibDir, "native"]));
+		HostFiles.writeText(Paths.join([nativeLibDir, "src", "nativelib", "NativeHelper.hx"]),
 			"package nativelib;\nclass NativeHelper {\n\tpublic static function answer():Int return 7;\n}\n");
-		File.saveContent(Path.join([nativeLibDir, "native", "CMakeLists.txt"]),
+		HostFiles.writeText(Paths.join([nativeLibDir, "native", "CMakeLists.txt"]),
 			'cmake_minimum_required(VERSION 3.21)\nmessage(FATAL_ERROR "workspace check must not configure CMake")\n');
-		File.saveContent(Path.join([nativeLibDir, "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([nativeLibDir, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n[package]\nname = "nativelib"\n\n[native.cmake]\nsource = "native"\ntarget = "nativelib_lib"\nlibrary = "nativelib_lib"\n');
 
 		var okSource =
@@ -732,19 +731,19 @@ schema "rig" {
 			{dir: taggedDir, name: "app_tagged",
 				source: okSource}
 		]) {
-			ensureDirectory(Path.join([info.dir, "src"]));
-			File.saveContent(Path.join([info.dir, "src", "Main.hx"]), info.source);
-			File.saveContent(Path.join([info.dir, "haxeon.toml"]),
-				'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "${info.name}"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\ngenlib = { path = "../genlib" }\nnativelib = { path = "../nativelib" }\n');
+			ensureDirectory(Paths.join([info.dir, "src"]));
+			HostFiles.writeText(Paths.join([info.dir, "src", "Main.hx"]), info.source);
+			HostFiles.writeText(Paths.join([info.dir, "haxeon.toml"]),
+				'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "${info.name}"\n\n[dependencies]\nhaxeon-expression = { path = ${DynamicJson.stringify(exprPkg)} }\nhaxeon-document = { path = ${DynamicJson.stringify(docPkg)} }\nhaxeon-schema = { path = ${DynamicJson.stringify(schemaPkg)} }\ngenlib = { path = "../genlib" }\nnativelib = { path = "../nativelib" }\n');
 		}
-		ensureDirectory(Path.join([badDir, "src"]));
-		File.saveContent(Path.join([badDir, "src", "Main.hx"]),
+		ensureDirectory(Paths.join([badDir, "src"]));
+		HostFiles.writeText(Paths.join([badDir, "src", "Main.hx"]),
 			'class Main {\n\tpublic static function main():Void {\n\t\tvar x:Int = "type-error";\n\t}\n}\n');
-		File.saveContent(Path.join([badDir, "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([badDir, "haxeon.toml"]),
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n[package]\nname = "app_bad"\n');
 
-		var wsPath = Path.join([root, "check.workspace.toml"]);
-		File.saveContent(wsPath,
+		var wsPath = Paths.join([root, "check.workspace.toml"]);
+		HostFiles.writeText(wsPath,
 			'version = 1\nbuildDir = "ws-build"\n'
 			+ '[[projects]]\nname = "app_ok"\npath = "app_ok/haxeon.toml"\n'
 			+ '[[projects]]\nname = "app_tagged"\npath = "app_tagged/haxeon.toml"\ntags = ["slow"]\n'
@@ -756,23 +755,23 @@ schema "rig" {
 				ProjectDiscovery.discover, sdk(), [], true),
 			genActions = [
 				for (a in lowered.plan.actions)
-					if (StringTools.startsWith(a.id.key(), "generate:genlib:")) a
+					if (a.id.key().startsWith("generate:genlib:")) a
 			];
 		expect(genActions.length == 1,
 			'workspace check must deduplicate shared [[generate]] action (got ${genActions.length})');
 		for (a in lowered.plan.actions) {
-			expect(!StringTools.startsWith(a.id.key(), "native-cmake-"),
+			expect(!a.id.key().startsWith("native-cmake-"),
 				'workspace check must not emit native CMake action ${a.id.key()}');
-			expect(!StringTools.startsWith(a.id.key(), "compile-unit:"),
+			expect(!a.id.key().startsWith("compile-unit:"),
 				'workspace check must not emit compilation unit action ${a.id.key()}');
-			if (StringTools.startsWith(a.id.key(), "compile-project:")) {
+			if (a.id.key().startsWith("compile-project:")) {
 				var args = switch a.action {
 					case Compiler(_, aargs, _, _, _): aargs;
 					case _: [];
 				};
 				expect(args.indexOf("--no-output") >= 0,
 					'workspace check compile action ${a.id.key()} must pass --no-output');
-				expect(Lambda.exists(a.dependencies, dep -> dep.key() == genActions[0].id.key()),
+				expect(a.dependencies.exists(dep -> dep.key() == genActions[0].id.key()),
 					'workspace check compile action ${a.id.key()} must depend on shared [[generate]] action');
 			}
 		}
@@ -824,24 +823,24 @@ schema "rig" {
 
 	static function testCheckSkipsMissingNativeInputs():Void {
 		var root = temporaryDirectory("check-skip-native-inputs"),
-			cmakeLib = Path.join([root, "cmake_lib"]),
-			cargoLib = Path.join([root, "cargo_lib"]),
-			sourcesLib = Path.join([root, "sources_lib"]),
-			appDir = Path.join([root, "app"]),
-			badHaxeDir = Path.join([root, "bad_haxe"]),
-			badGenDir = Path.join([root, "bad_gen"]),
-			badFfiDir = Path.join([root, "bad_ffi"]),
-			launcher = Path.join([sdk(), "bin", Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]),
+			cmakeLib = Paths.join([root, "cmake_lib"]),
+			cargoLib = Paths.join([root, "cargo_lib"]),
+			sourcesLib = Paths.join([root, "sources_lib"]),
+			appDir = Paths.join([root, "app"]),
+			badHaxeDir = Paths.join([root, "bad_haxe"]),
+			badGenDir = Paths.join([root, "bad_gen"]),
+			badFfiDir = Paths.join([root, "bad_ffi"]),
+			launcher = Paths.join([sdk(), "bin", HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]),
 			resolver = new PackageResolver(new PathSourceAcquirer());
 
 		// CMake package with missing source directory and uninitialized vendor input, plus valid Haxe source and .hxi.
-		ensureDirectory(Path.join([cmakeLib, "src", "cmakelib"]));
-		ensureDirectory(Path.join([cmakeLib, "ffi"]));
-		File.saveContent(Path.join([cmakeLib, "src", "cmakelib", "CmakeApi.hx"]),
+		ensureDirectory(Paths.join([cmakeLib, "src", "cmakelib"]));
+		ensureDirectory(Paths.join([cmakeLib, "ffi"]));
+		HostFiles.writeText(Paths.join([cmakeLib, "src", "cmakelib", "CmakeApi.hx"]),
 			"package cmakelib;\nclass CmakeApi {\n\tpublic static function value():Int return 10;\n}\n");
-		File.saveContent(Path.join([cmakeLib, "ffi", "cmakelib.hxi"]),
+		HostFiles.writeText(Paths.join([cmakeLib, "ffi", "cmakelib.hxi"]),
 			'interface CmakeLib @target("portable") @library("cmakelib_native") {\n\textern fn value() -> i32 @symbol("cmakelib_value");\n}\n');
-		File.saveContent(Path.join([cmakeLib, "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([cmakeLib, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
 			+ '[package]\nname = "cmakelib"\n\n'
 			+ '[native.cmake]\nsource = "native/missing-dir"\ntarget = "cmakelib_native"\nlibrary = "cmakelib_native"\n'
@@ -849,33 +848,33 @@ schema "rig" {
 			+ '[ffi]\ninterfaces = ["ffi/cmakelib.hxi"]\n');
 
 		// Cargo package with missing Cargo.toml and inputs.
-		ensureDirectory(Path.join([cargoLib, "src", "cargolib"]));
-		File.saveContent(Path.join([cargoLib, "src", "cargolib", "CargoApi.hx"]),
+		ensureDirectory(Paths.join([cargoLib, "src", "cargolib"]));
+		HostFiles.writeText(Paths.join([cargoLib, "src", "cargolib", "CargoApi.hx"]),
 			"package cargolib;\nclass CargoApi {\n\tpublic static function value():Int return 20;\n}\n");
-		File.saveContent(Path.join([cargoLib, "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([cargoLib, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
 			+ '[package]\nname = "cargolib"\n\n'
 			+ '[native.cargo]\nmanifest = "rust/Cargo.toml"\nlibrary = "cargolib_native"\n'
 			+ 'inputs = ["rust/src/lib.rs"]\n');
 
 		// Native sources package with missing C file and include directory.
-		ensureDirectory(Path.join([sourcesLib, "src", "sourceslib"]));
-		File.saveContent(Path.join([sourcesLib, "src", "sourceslib", "SourcesApi.hx"]),
+		ensureDirectory(Paths.join([sourcesLib, "src", "sourceslib"]));
+		HostFiles.writeText(Paths.join([sourcesLib, "src", "sourceslib", "SourcesApi.hx"]),
 			"package sourceslib;\nclass SourcesApi {\n\tpublic static function value():Int return 12;\n}\n");
-		File.saveContent(Path.join([sourcesLib, "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([sourcesLib, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
 			+ '[package]\nname = "sourceslib"\n\n'
 			+ '[native]\nsources = ["native/missing.c"]\nincludeDirs = ["native/include"]\n');
 
 		// App depending on all three native packages.
-		ensureDirectory(Path.join([appDir, "src"]));
-		File.saveContent(Path.join([appDir, "src", "Main.hx"]),
+		ensureDirectory(Paths.join([appDir, "src"]));
+		HostFiles.writeText(Paths.join([appDir, "src", "Main.hx"]),
 			'import cmakelib.CmakeApi;\nimport cargolib.CargoApi;\nimport sourceslib.SourcesApi;\n'
 			+ 'class Main {\n\tpublic static function main():Void {\n'
 			+ '\t\tif (CmakeApi.value() + CargoApi.value() + SourcesApi.value() != 42) throw "bad";\n'
 			+ '\t}\n}\n');
-		var appManifest = Path.join([appDir, "haxeon.toml"]);
-		File.saveContent(appManifest,
+		var appManifest = Paths.join([appDir, "haxeon.toml"]);
+		HostFiles.writeText(appManifest,
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
 			+ '[package]\nname = "native_check_app"\n\n'
 			+ '[dependencies]\ncmakelib = { path = "../cmake_lib" }\ncargolib = { path = "../cargo_lib" }\n'
@@ -883,19 +882,19 @@ schema "rig" {
 
 		// 1. PackageResolver: default (true) rejects missing native inputs; false accepts them and preserves normalized paths.
 		expectThrows(() -> resolver.resolve(appManifest), "native");
-		expectThrows(() -> resolver.resolve(Path.join([cmakeLib, "haxeon.toml"])), "native CMake");
-		expectThrows(() -> resolver.resolve(Path.join([cargoLib, "haxeon.toml"])), "native Cargo");
-		expectThrows(() -> resolver.resolve(Path.join([sourcesLib, "haxeon.toml"])), "native source");
+		expectThrows(() -> resolver.resolve(Paths.join([cmakeLib, "haxeon.toml"])), "native CMake");
+		expectThrows(() -> resolver.resolve(Paths.join([cargoLib, "haxeon.toml"])), "native Cargo");
+		expectThrows(() -> resolver.resolve(Paths.join([sourcesLib, "haxeon.toml"])), "native source");
 
 		var resolved = resolver.resolve(appManifest, null, false, null, null, false, false);
 		var resolvedCmake = resolved.packages.get("cmakelib"),
 			resolvedCargo = resolved.packages.get("cargolib"),
 			resolvedSources = resolved.packages.get("sourceslib");
 		expect(resolvedCmake != null && resolvedCmake.nativeCMakeInputs.length == 1
-			&& StringTools.endsWith(resolvedCmake.nativeCMakeInputs[0], "native/vendor/proxsuite/include"),
+			&& resolvedCmake.nativeCMakeInputs[0].endsWith("native/vendor/proxsuite/include"),
 			"requireNativeInputs=false should preserve normalized nativeCMakeInputs");
 		expect(resolvedCargo != null && resolvedCargo.nativeCargoManifest != null
-			&& StringTools.endsWith(resolvedCargo.nativeCargoManifest, "rust/Cargo.toml")
+			&& resolvedCargo.nativeCargoManifest.endsWith("rust/Cargo.toml")
 			&& resolvedCargo.nativeCargoInputs.length == 1,
 			"requireNativeInputs=false should preserve normalized Cargo manifest and inputs");
 		expect(resolvedSources != null && resolvedSources.nativeSources.length == 1
@@ -904,39 +903,39 @@ schema "rig" {
 
 		// 2. Even with requireNativeInputs=false, Haxe sourceRoots, [[generate]] inputs, and checked-in .hxi must still exist.
 		ensureDirectory(badHaxeDir);
-		File.saveContent(Path.join([badHaxeDir, "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([badHaxeDir, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["missing-src"]\n\n[package]\nname = "bad_haxe"\n');
-		expectThrows(() -> resolver.resolve(Path.join([badHaxeDir, "haxeon.toml"]), null, false, null, null, false,
+		expectThrows(() -> resolver.resolve(Paths.join([badHaxeDir, "haxeon.toml"]), null, false, null, null, false,
 			false), "source root");
 
-		ensureDirectory(Path.join([badGenDir, "src"]));
-		File.saveContent(Path.join([badGenDir, "haxeon.toml"]),
+		ensureDirectory(Paths.join([badGenDir, "src"]));
+		HostFiles.writeText(Paths.join([badGenDir, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "bad_gen"\n\n'
 			+ '[[generate]]\nkind = "hxon-schema"\ninput = "schemas/missing.schema.hxon"\npackage = "bad"\nname = "Missing"\n');
-		expectThrows(() -> resolver.resolve(Path.join([badGenDir, "haxeon.toml"]), null, false, null, null, false,
+		expectThrows(() -> resolver.resolve(Paths.join([badGenDir, "haxeon.toml"]), null, false, null, null, false,
 			false), "generator input");
 
-		ensureDirectory(Path.join([badFfiDir, "src"]));
-		File.saveContent(Path.join([badFfiDir, "haxeon.toml"]),
+		ensureDirectory(Paths.join([badFfiDir, "src"]));
+		HostFiles.writeText(Paths.join([badFfiDir, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "bad_ffi"\n\n'
 			+ '[ffi]\ninterfaces = ["ffi/missing.hxi"]\n');
-		expectThrows(() -> resolver.resolve(Path.join([badFfiDir, "haxeon.toml"]), null, false, null, null, false,
+		expectThrows(() -> resolver.resolve(Paths.join([badFfiDir, "haxeon.toml"]), null, false, null, null, false,
 			false), "FFI interface");
 
 		// 3. Only missing native.cmake.inputs (existing CMake source dir) — realistic uninitialized submodule case.
-		var cmakeSubmoduleDir = Path.join([cmakeLib, "native"]);
+		var cmakeSubmoduleDir = Paths.join([cmakeLib, "native"]);
 		ensureDirectory(cmakeSubmoduleDir);
-		File.saveContent(Path.join([cmakeSubmoduleDir, "CMakeLists.txt"]),
+		HostFiles.writeText(Paths.join([cmakeSubmoduleDir, "CMakeLists.txt"]),
 			'cmake_minimum_required(VERSION 3.21)\nmessage(FATAL_ERROR "check must not configure CMake")\n');
-		File.saveContent(Path.join([cmakeLib, "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([cmakeLib, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
 			+ '[package]\nname = "cmakelib"\n\n'
 			+ '[native.cmake]\nsource = "native"\ntarget = "cmakelib_native"\nlibrary = "cmakelib_native"\n'
 			+ 'inputs = ["native/vendor/proxsuite/include"]\n\n'
 			+ '[ffi]\ninterfaces = ["ffi/cmakelib.hxi"]\n');
 
-		var wsPath = Path.join([root, "native-inputs.workspace.toml"]);
-		File.saveContent(wsPath,
+		var wsPath = Paths.join([root, "native-inputs.workspace.toml"]);
+		HostFiles.writeText(wsPath,
 			'version = 1\nbuildDir = "ws-build"\n'
 			+ '[[projects]]\nname = "native_check_app"\npath = "app/haxeon.toml"\n');
 
@@ -973,11 +972,11 @@ schema "rig" {
 			'haxeon workspace plan must fail with missing native Cargo manifest error (exit=${wsPlanCargo.status}):\n$wsPlanCargoErr');
 
 		// Restore Cargo and C-source placeholders so the next plan/build checks hit the missing native CMake input directly.
-		ensureDirectory(Path.join([cargoLib, "rust", "src"]));
-		File.saveContent(Path.join([cargoLib, "rust", "Cargo.toml"]), "");
-		File.saveContent(Path.join([cargoLib, "rust", "src", "lib.rs"]), "");
-		ensureDirectory(Path.join([sourcesLib, "native", "include"]));
-		File.saveContent(Path.join([sourcesLib, "native", "missing.c"]), "");
+		ensureDirectory(Paths.join([cargoLib, "rust", "src"]));
+		HostFiles.writeText(Paths.join([cargoLib, "rust", "Cargo.toml"]), "");
+		HostFiles.writeText(Paths.join([cargoLib, "rust", "src", "lib.rs"]), "");
+		ensureDirectory(Paths.join([sourcesLib, "native", "include"]));
+		HostFiles.writeText(Paths.join([sourcesLib, "native", "missing.c"]), "");
 
 		// haxeon workspace plan still fails with clear missing native CMake input error.
 		var wsPlan = ProcessRunner.captureBytes(launcher, [
@@ -1021,26 +1020,26 @@ schema "rig" {
 	 */
 	static function testWasmSkipsHostOnlyNativeCmake():Void {
 		var root = temporaryDirectory("wasm-skip-host-native"),
-			nativeDep = Path.join([root, "collisionkit_native"]),
-			missingDirDep = Path.join([root, "missing_cmake_dir"]),
-			midLib = Path.join([root, "mid"]),
-			appDir = Path.join([root, "app"]),
-			wasmNativeDep = Path.join([root, "wasm_native"]),
-			wasmAppDir = Path.join([root, "wasm_app"]),
-			launcher = Path.join([sdk(), "bin", Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]),
+			nativeDep = Paths.join([root, "collisionkit_native"]),
+			missingDirDep = Paths.join([root, "missing_cmake_dir"]),
+			midLib = Paths.join([root, "mid"]),
+			appDir = Paths.join([root, "app"]),
+			wasmNativeDep = Paths.join([root, "wasm_native"]),
+			wasmAppDir = Paths.join([root, "wasm_app"]),
+			launcher = Paths.join([sdk(), "bin", HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]),
 			resolver = new PackageResolver(new PathSourceAcquirer());
 
 		// Transitive host-only CMake package with a CMakeLists that fails if configured and missing vendor submodule inputs.
-		ensureDirectory(Path.join([nativeDep, "src", "collisionkit"]));
-		ensureDirectory(Path.join([nativeDep, "native"]));
-		ensureDirectory(Path.join([nativeDep, "ffi"]));
-		File.saveContent(Path.join([nativeDep, "src", "collisionkit", "NativeApi.hx"]),
+		ensureDirectory(Paths.join([nativeDep, "src", "collisionkit"]));
+		ensureDirectory(Paths.join([nativeDep, "native"]));
+		ensureDirectory(Paths.join([nativeDep, "ffi"]));
+		HostFiles.writeText(Paths.join([nativeDep, "src", "collisionkit", "NativeApi.hx"]),
 			"package collisionkit;\nclass NativeApi {\n\tpublic static function unused():Int return 7;\n}\n");
-		File.saveContent(Path.join([nativeDep, "native", "CMakeLists.txt"]),
+		HostFiles.writeText(Paths.join([nativeDep, "native", "CMakeLists.txt"]),
 			'cmake_minimum_required(VERSION 3.21)\nmessage(FATAL_ERROR "wasm build must not configure host CMake")\n');
-		File.saveContent(Path.join([nativeDep, "ffi", "collisionkit.hxi"]),
+		HostFiles.writeText(Paths.join([nativeDep, "ffi", "collisionkit.hxi"]),
 			'interface CollisionKit @target("portable") @library("collisionkit_core") {\n\textern fn ck_ping() -> i32;\n}\n');
-		File.saveContent(Path.join([nativeDep, "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([nativeDep, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
 			+ '[package]\nname = "collisionkit_native"\n\n'
 			+ '[native.cmake]\nsource = "native"\ntarget = "collisionkit_core"\nlibrary = "collisionkit_core"\n'
@@ -1048,32 +1047,32 @@ schema "rig" {
 			+ '[ffi]\ninterfaces = ["ffi/collisionkit.hxi"]\n');
 
 		// Second host-only CMake package whose CMake source directory itself does not exist.
-		ensureDirectory(Path.join([missingDirDep, "src", "missingdir"]));
-		File.saveContent(Path.join([missingDirDep, "src", "missingdir", "Helper.hx"]),
+		ensureDirectory(Paths.join([missingDirDep, "src", "missingdir"]));
+		HostFiles.writeText(Paths.join([missingDirDep, "src", "missingdir", "Helper.hx"]),
 			"package missingdir;\nclass Helper {\n\tpublic static function value():Int return 1;\n}\n");
-		File.saveContent(Path.join([missingDirDep, "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([missingDirDep, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
 			+ '[package]\nname = "missing_cmake_dir"\n\n'
 			+ '[native]\ntargets = ["host"]\n\n'
 			+ '[native.cmake]\nsource = "native/absent"\ntarget = "absent_native"\nlibrary = "absent_native"\n');
 
 		// Intermediate pure-Haxeon library depending on both host-only native packages.
-		ensureDirectory(Path.join([midLib, "src", "mid"]));
-		File.saveContent(Path.join([midLib, "src", "mid", "Math.hx"]),
+		ensureDirectory(Paths.join([midLib, "src", "mid"]));
+		HostFiles.writeText(Paths.join([midLib, "src", "mid", "Math.hx"]),
 			"package mid;\nclass Math {\n\tpublic static function answer():Int return 42;\n}\n");
-		File.saveContent(Path.join([midLib, "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([midLib, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
 			+ '[package]\nname = "mid"\n\n'
 			+ '[dependencies]\ncollisionkit_native = { path = "../collisionkit_native" }\n'
 			+ 'missing_cmake_dir = { path = "../missing_cmake_dir" }\n');
 
 		// Pure-Haxeon entry app using only `mid.Math`.
-		ensureDirectory(Path.join([appDir, "src"]));
-		File.saveContent(Path.join([appDir, "src", "Main.hx"]),
+		ensureDirectory(Paths.join([appDir, "src"]));
+		HostFiles.writeText(Paths.join([appDir, "src", "Main.hx"]),
 			'import mid.Math;\nclass Main {\n\tpublic static function main():Void {\n'
 			+ '\t\tif (Math.answer() != 42) throw "bad";\n\t}\n}\n');
-		var appManifest = Path.join([appDir, "haxeon.toml"]);
-		File.saveContent(appManifest,
+		var appManifest = Paths.join([appDir, "haxeon.toml"]);
+		HostFiles.writeText(appManifest,
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
 			+ '[package]\nname = "pure_wasm_app"\n\n'
 			+ '[dependencies]\nmid = { path = "../mid" }\n');
@@ -1083,7 +1082,7 @@ schema "rig" {
 		var resolvedWasmGc = resolver.resolve(appManifest, null, false, wasmGc);
 		var resolvedCmake = resolvedWasmGc.packages.get("collisionkit_native");
 		expect(resolvedCmake != null && resolvedCmake.nativeCMakeInputs.length == 1
-			&& StringTools.endsWith(resolvedCmake.nativeCMakeInputs[0], "native/vendor/coal/CMakeLists.txt"),
+			&& resolvedCmake.nativeCMakeInputs[0].endsWith("native/vendor/coal/CMakeLists.txt"),
 			"wasm-gc resolution should skip missing host-only CMake inputs while keeping normalized paths");
 		var resolvedWasm32 = resolver.resolve(appManifest, null, false, wasm32);
 		expect(resolvedWasm32.packages.get("missing_cmake_dir") != null,
@@ -1091,7 +1090,7 @@ schema "rig" {
 		expectThrows(() -> resolver.resolve(appManifest), "native CMake");
 
 		// 2. BuildPlanner + PlanLowerer skip host-only native artifacts/actions on wasm-gc when requested.
-		var wasmEnv = new BuildEnvironment(resolvedWasmGc.root, Path.join([resolvedWasmGc.root, "build"]),
+		var wasmEnv = new BuildEnvironment(resolvedWasmGc.root, Paths.join([resolvedWasmGc.root, "build"]),
 			BuildProfile.Release, wasmGc),
 			wasmPlan = BuildPlanner.project(resolvedWasmGc, BuildIntent.Build, wasmGc, NativeArtifactDemand.Shared,
 				false, false, false, true),
@@ -1105,22 +1104,22 @@ schema "rig" {
 		expect(!wasmPlan.toDebugString().contains("NativeSharedLibrary"),
 			"wasm-gc plan must not include host-only NativeSharedLibrary artifacts");
 		for (act in wasmExecution.actions)
-			expect(!StringTools.startsWith(act.id.key(), "native-cmake-"),
+			expect(!act.id.key().startsWith("native-cmake-"),
 				'wasm-gc lowered plan must not include host-only CMake action ${act.id.key()}');
 
 		// 3. A package explicitly targeting wasm32 still validates inputs and plans native artifacts for wasm32.
-		ensureDirectory(Path.join([wasmNativeDep, "src", "wasmnative"]));
-		File.saveContent(Path.join([wasmNativeDep, "src", "wasmnative", "Api.hx"]),
+		ensureDirectory(Paths.join([wasmNativeDep, "src", "wasmnative"]));
+		HostFiles.writeText(Paths.join([wasmNativeDep, "src", "wasmnative", "Api.hx"]),
 			"package wasmnative;\nclass Api {\n\tpublic static function ok():Int return 1;\n}\n");
-		File.saveContent(Path.join([wasmNativeDep, "haxeon.toml"]),
+		HostFiles.writeText(Paths.join([wasmNativeDep, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
 			+ '[package]\nname = "wasm_native"\n\n'
 			+ '[native]\ntargets = ["host", "wasm32"]\nsources = ["native/missing_wasm.c"]\n');
-		ensureDirectory(Path.join([wasmAppDir, "src"]));
-		File.saveContent(Path.join([wasmAppDir, "src", "Main.hx"]),
+		ensureDirectory(Paths.join([wasmAppDir, "src"]));
+		HostFiles.writeText(Paths.join([wasmAppDir, "src", "Main.hx"]),
 			'import wasmnative.Api;\nclass Main {\n\tpublic static function main():Void { Api.ok(); }\n}\n');
-		var wasmAppManifest = Path.join([wasmAppDir, "haxeon.toml"]);
-		File.saveContent(wasmAppManifest,
+		var wasmAppManifest = Paths.join([wasmAppDir, "haxeon.toml"]);
+		HostFiles.writeText(wasmAppManifest,
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
 			+ '[package]\nname = "explicit_wasm_native_app"\n\n'
 			+ '[dependencies]\nwasm_native = { path = "../wasm_native" }\n');
@@ -1160,7 +1159,7 @@ schema "rig" {
 			"--project",
 			appDir
 		], root);
-		expect(buildGc.status == 0 && FileSystem.exists(Path.join([appDir, "build", "wasm-gc", "main.wasm"])),
+		expect(buildGc.status == 0 && HostFiles.exists(Paths.join([appDir, "build", "wasm-gc", "main.wasm"])),
 			'haxeon build --target wasm-gc must produce main.wasm (exit=${buildGc.status}):\n${buildGc.stderr.toString()}\n${buildGc.stdout.toString()}');
 
 		var buildWasm32 = ProcessRunner.captureBytes(launcher, [
@@ -1170,7 +1169,7 @@ schema "rig" {
 			"--project",
 			appDir
 		], root);
-		expect(buildWasm32.status == 0 && FileSystem.exists(Path.join([appDir, "build", "wasm32", "main.wasm"])),
+		expect(buildWasm32.status == 0 && HostFiles.exists(Paths.join([appDir, "build", "wasm32", "main.wasm"])),
 			'haxeon build --target wasm32 must produce main.wasm (exit=${buildWasm32.status}):\n${buildWasm32.stderr.toString()}\n${buildWasm32.stdout.toString()}');
 
 		var hostPlan = ProcessRunner.captureBytes(launcher, [

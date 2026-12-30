@@ -3,13 +3,13 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import compiler.driver.LiveRefusal;
-import haxe.Json;
-import haxe.crypto.Base64;
+import std.encoding.Base64;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.core.DynamicJson;
+import platform.HostFiles;
+import runtime.SystemRandom;
 
 /**
  * An Android module's baseline and the edits compiled against it (docs/design/ANDROID_BUILD.md): the build writes the identity
@@ -18,9 +18,9 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
  */
 class AndroidBaselineMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/android-baseline-test-" + Std.random(0x3fffffff);
+		var root = HostFiles.fullPath(".") + "/out/android-baseline-test-" + SystemRandom.next(0x3fffffff);
 		for (directory in [root, root + "/edit", root + "/cold"])
-			FileSystem.createDirectory(directory);
+			HostFiles.createDirectory(directory);
 		var main = root + "/Main.hx", module = root + "/app.hl", baseline = module + ".hcs";
 		function arguments(output:String, ?from:String):Array<String> {
 			var result = [
@@ -43,43 +43,43 @@ class AndroidBaselineMain {
 					target.push(message);
 			}, session);
 		function description(output:String):Dynamic
-			return Json.parse(File.getContent(output + ".live.json"));
+			return DynamicJson.parse(HostFiles.readText(output + ".live.json"));
 
-		File.saveContent(main, "function main():Void trace(value());\nfunction value():Int return 1;\n");
+		HostFiles.writeText(main, "function main():Void trace(value());\nfunction value():Int return 1;\n");
 		var session = new CompilerSession(), built = compile(module, null, session);
-		expect(FileSystem.exists(baseline), "a build writes its baseline");
+		expect(HostFiles.exists(baseline), "a build writes its baseline");
 
 		// A body edit against the baseline the session wrote builds on the session and patches the module.
-		File.saveContent(main, "function main():Void trace(value());\nfunction value():Int return 2;\n");
+		HostFiles.writeText(main, "function main():Void trace(value());\nfunction value():Int return 2;\n");
 		var edit = root + "/edit/app.hl", messages = [], warm = compile(edit, baseline, session, messages);
 		expect(messages.indexOf("reusing compiler session") >= 0,
 			"an edit against the baseline the session wrote reuses the session");
-		expect(!warm.requiresReload && description(edit).patchAvailable == true && FileSystem.exists(edit + ".hlp"),
+		expect(!warm.requiresReload && description(edit).patchAvailable == true && HostFiles.exists(edit + ".hlp"),
 			"a body edit is a patch");
 		expect(warm.baseRevision == built.revision, "the patch applies to the built revision");
-		expect(FileSystem.exists(edit + ".hcs"), "an edit writes the baseline that follows it");
+		expect(HostFiles.exists(edit + ".hcs"), "an edit writes the baseline that follows it");
 
 		// Another session loads the baseline and compiles the same edit to the same patch.
 		var cold = root + "/cold/app.hl", coldMessages = [];
 		compile(cold, baseline, new CompilerSession(), coldMessages);
 		expect(coldMessages.indexOf("compiling against the baseline " + baseline) >= 0,
 			"a session that did not write the baseline loads it");
-		expect(File.getBytes(cold + ".hlp").compare(File.getBytes(edit + ".hlp")) == 0,
+		expect(HostFiles.readBytes(cold + ".hlp").compare(HostFiles.readBytes(edit + ".hlp")) == 0,
 			"a loaded baseline patches as the session that wrote it does");
 
 		// When the device rejects an edit and reports its running revision in `.live.refused`, the session retracts and stays warm.
-		var identity = Base64.encode(File.getBytes(edit + ".hli").sub(4, 16));
-		File.saveContent(LiveRefusal.path(edit), new LiveRefusal(identity, built.revision, warm.revision).encode());
-		File.saveContent(main, "function main():Void trace(value());\nfunction value():Int return 3;\n");
+		var identity = Base64.encode(HostFiles.readBytes(edit + ".hli").sub(4, 16));
+		HostFiles.writeText(LiveRefusal.path(edit), new LiveRefusal(identity, built.revision, warm.revision).encode());
+		HostFiles.writeText(main, "function main():Void trace(value());\nfunction value():Int return 3;\n");
 		var warmRetried = [], warmAgain = compile(edit, baseline, session, warmRetried);
 		expect(warmRetried.indexOf("reusing compiler session") >= 0,
 			"a refused edit with the device revision retracts and reuses the warm session");
 		expect(warmAgain.baseRevision == built.revision && !warmAgain.requiresReload,
 			"a warm retry after refusal patches the revision the device runs");
-		expect(!FileSystem.exists(LiveRefusal.path(edit)), "the refusal file is removed once taken back");
+		expect(!HostFiles.exists(LiveRefusal.path(edit)), "the refusal file is removed once taken back");
 
 		// Without a refusal record, a baseline other than the one the session last wrote is loaded cold.
-		File.saveContent(main, "function main():Void trace(value());\nfunction value():Int return 4;\n");
+		HostFiles.writeText(main, "function main():Void trace(value());\nfunction value():Int return 4;\n");
 		var retried = [], again = compile(edit, baseline, session, retried);
 		expect(retried.indexOf("compiling against the baseline " + baseline) >= 0,
 			"a baseline other than the one the session last wrote is loaded");
@@ -87,7 +87,7 @@ class AndroidBaselineMain {
 			"an edit after a rejected one patches the revision the device runs");
 
 		// Adding a module variable changes global layout and requires a reload.
-		File.saveContent(main,
+		HostFiles.writeText(main,
 			"var state:Int = 1;\nfunction main():Void trace(value() + state);\nfunction value():Int return 1;\n");
 		var reload = compile(edit, baseline, session);
 		expect(reload.requiresReload && description(edit).requiresReload == true, "a structural edit is a reload");
@@ -99,7 +99,7 @@ class AndroidBaselineMain {
 			unlive = true;
 		expect(unlive, "a baseline requires a live compile");
 		FileTree.removeAll(root).unwrap();
-		Sys.println("Android baseline tests passed");
+		println("Android baseline tests passed");
 	}
 
 	static function expect(condition:Bool, message:String):Void

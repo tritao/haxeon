@@ -1,7 +1,10 @@
+import platform.ProcessStatus;
+import std.process.Environment;
+
 class GcEmptyPagesMain {
 	static function main():Void {
-		var status = Sys.command("bash", ["tests/integration/test-gc-empty-pages.sh"]);
+		var status = ProcessStatus.run("bash", ["tests/integration/test-gc-empty-pages.sh"]);
 		if (status != 0)
-			Sys.exit(status);
+			Environment.exit(status);
 	}
 }

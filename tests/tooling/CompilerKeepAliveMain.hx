@@ -1,7 +1,12 @@
 import build.BuildSession;
 import driver.NamedMains;
-import sys.FileSystem;
-import sys.thread.Thread;
+import platform.Console;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
+import std.thread.Thread;
+import std.time.Clock;
 
 /**
  * A watch session keeps its compiler worker however long it pauses: its keepalive pings count as activity. Once the
@@ -13,9 +18,9 @@ class CompilerKeepAliveMain {
 
 	static function main():Void {
 		var restore = NamedMains.keeping(["HAXEON_COMPILER_IDLE_SECONDS"]);
-		Sys.putEnv("HAXEON_COMPILER_IDLE_SECONDS", Std.string(IDLE_SECONDS));
-		var root = FileSystem.fullPath(".") + "/out/compiler-keepalive-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		Environment.setVariable("HAXEON_COMPILER_IDLE_SECONDS", ValueText.of(IDLE_SECONDS));
+		var root = HostFiles.fullPath(".") + "/out/compiler-keepalive-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 
 		// Without a session the worker idles out.
 		var unused = root + "/unused.json";
@@ -26,12 +31,12 @@ class CompilerKeepAliveMain {
 		var kept = root + "/kept.json", session = new BuildSession();
 		start(kept);
 		session.workerPings.set(kept, 0);
-		var pauseEnd = Sys.time() + IDLE_SECONDS * 3;
-		while (Sys.time() < pauseEnd) {
+		var pauseEnd = Clock.unixTime() + IDLE_SECONDS * 3;
+		while (Clock.unixTime() < pauseEnd) {
 			session.keepWorkersAlive();
-			Sys.sleep(0.05);
+			Clock.sleep(0.05);
 		}
-		expect(FileSystem.exists(kept), "a worker the session pings must not idle out during a long pause");
+		expect(HostFiles.exists(kept), "a worker the session pings must not idle out during a long pause");
 		expect(session.workerPings.exists(kept), "the session must still know its worker");
 
 		// The session ends: no more pings, and the worker exits within a bounded time.
@@ -40,30 +45,30 @@ class CompilerKeepAliveMain {
 		// A gone worker is forgotten, so the session does not keep trying it.
 		session.keepWorkersAlive();
 		expect(!session.workerPings.exists(kept), "a session must forget a worker that is gone");
-		Sys.println("compiler keepalive passed");
+		println("compiler keepalive passed");
 		restore();
 	}
 
 	static function start(statePath:String):Void {
-		Thread.create(() -> cli.CompilerServer.serve(statePath));
-		var deadline = Sys.time() + 30;
-		while (!FileSystem.exists(statePath) && Sys.time() < deadline)
-			Sys.sleep(0.01);
-		expect(FileSystem.exists(statePath), "the worker must publish its state file");
+		Thread.spawn("test", () -> cli.CompilerServer.serve(statePath));
+		var deadline = Clock.unixTime() + 30;
+		while (!HostFiles.exists(statePath) && Clock.unixTime() < deadline)
+			Clock.sleep(0.01);
+		expect(HostFiles.exists(statePath), "the worker must publish its state file");
 	}
 
 	/** The worker removes its state file as it exits. */
 	static function exitsWithin(statePath:String, seconds:Float):Bool {
-		var deadline = Sys.time() + seconds;
-		while (FileSystem.exists(statePath) && Sys.time() < deadline)
-			Sys.sleep(0.05);
-		return !FileSystem.exists(statePath);
+		var deadline = Clock.unixTime() + seconds;
+		while (HostFiles.exists(statePath) && Clock.unixTime() < deadline)
+			Clock.sleep(0.05);
+		return !HostFiles.exists(statePath);
 	}
 
 	static function expect(condition:Bool, message:String):Void {
 		if (!condition) {
-			Sys.stderr().writeString(message + "\n");
-			Sys.exit(1);
+			Console.writeError(message + "\n");
+			Environment.exit(1);
 		}
 	}
 }

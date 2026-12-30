@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 class InstanceModuleMain {
 	static function main():Void {
@@ -12,7 +13,7 @@ class InstanceModuleMain {
 		if (!result.artifact.hashLink().functionIndices.exists("Box.new")
 			|| !result.artifact.hashLink().functionIndices.exists("Box.get"))
 			throw "Incremental compiler did not retain instance methods";
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
-		Sys.println("PASS: incremental instance class compiled");
+		HostFiles.writeBytes(Environment.arguments()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
+		println("PASS: incremental instance class compiled");
 	}
 }

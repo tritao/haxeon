@@ -1,3 +1,8 @@
+import compiler.core.DynamicJson;
+import std.process.Environment;
+import std.thread.Semaphore;
+import std.thread.Thread;
+
 /**
  * A nullable comparison is lowered into several jumps (the same box, then both null tests, then the values). The one
  * that leaves at once when both sides are the same box must still run the moves on the edge it takes: once small Ints
@@ -7,8 +12,8 @@
  */
 class JitNullableJumpEdgeMain {
 	static function fail(code:Int, message:String):Void {
-		Sys.println("FAIL: " + message);
-		Sys.exit(code);
+		println("FAIL: " + message);
+		Environment.exit(code);
 	}
 
 	/** Calls `declaredPackage` from `depth` frames down, so each call finds other stale values on the stack. */
@@ -16,9 +21,9 @@ class JitNullableJumpEdgeMain {
 		return depth == 0 ? compiler.modules.ModulePath.declaredPackage(text) : nested(depth - 1, text);
 
 	static function main():Void {
-		var done = new sys.thread.Lock();
-		sys.thread.Thread.create(() -> {
-			if (!done.wait(30))
+		var done = new Semaphore();
+		Thread.spawn("test", () -> {
+			if (!done.tryAcquire(30))
 				fail(9, "declaredPackage did not return: a jump skipped the moves on its edge");
 		});
 		var cases = [
@@ -31,9 +36,9 @@ class JitNullableJumpEdgeMain {
 			for (entry in cases) {
 				var answer = nested(round % 17, entry.text);
 				if (answer != entry.expected)
-					fail(1, 'declaredPackage(${haxe.Json.stringify(entry.text)}) answered "$answer"');
+					fail(1, 'declaredPackage(${DynamicJson.stringify(entry.text)}) answered "$answer"');
 			}
 		done.release();
-		Sys.println("PASS: a nullable comparison's jumps take the moves on their edges");
+		println("PASS: a nullable comparison's jumps take the moves on their edges");
 	}
 }

@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -93,7 +94,7 @@ class LiveSignaturePatchMain {
 
 		// A reload lays the module out afresh, and the functions the moves above retired go with the old module.
 		compiler.update("Main.hx",
-			StringTools.replace(program(3), "class Holder {", "enum Shape { Dot; }\nclass Holder {"));
+			program(3).replace("class Holder {", "enum Shape { Dot; }\nclass Holder {"));
 		var reloaded = compiler.compile("Main");
 		if (!reloaded.requiresReload)
 			throw 'Adding an enum must reload';
@@ -113,19 +114,19 @@ class LiveSignaturePatchMain {
 		methods.livePatching = true;
 		methods.update("Main.hx", program(1));
 		methods.compile("Main");
-		methods.update("Main.hx", StringTools.replace(StringTools.replace(program(1), "sum():Int return a + y;",
-			"sum(extra:Int):Int return a + y + extra;"),
-			"kept.sum()", "kept.sum(0)").split(".sum() * 1000").join(".sum(0) * 1000"));
+		methods.update("Main.hx", program(1).replace("sum():Int return a + y;",
+			"sum(extra:Int):Int return a + y + extra;").replace("kept.sum()",
+			"kept.sum(0)").split(".sum() * 1000").join(".sum(0) * 1000"));
 		var refused = methods.compile("Main");
-		var reasons = [for (reason in refused.reloadReasons) Std.string(reason)];
+		var reasons = [for (reason in refused.reloadReasons) ValueText.of(reason)];
 		if (!refused.requiresReload || reasons.indexOf("FunctionSignatureChanged(Point.sum)") < 0)
 			throw 'A method signature change must reload with FunctionSignatureChanged(Point.sum); reasons: ${reasons.join(", ")}';
-		Sys.println("PASS: changed constructor and function signatures patch, and a changed method signature reloads");
+		println("PASS: changed constructor and function signatures patch, and a changed method signature reloads");
 	}
 
 	static function apply(live:std.code.LoadedModule, build:Dynamic, changed:Dynamic, label:String):Dynamic {
 		if (changed.requiresReload || BackendArtifacts.hashLink(changed.artifact).patchBytes == null)
-			throw '$label: required a reload: ${[for (reason in (changed.reloadReasons : Array<Dynamic>)) Std.string(reason)].join(", ")}';
+			throw '$label: required a reload: ${[for (reason in (changed.reloadReasons : Array<Dynamic>)) ValueText.of(reason)].join(", ")}';
 		live.apply(new Patch(build.revision, changed.revision,
 			Needed.present(BackendArtifacts.hashLink(changed.artifact).patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();

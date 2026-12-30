@@ -1,8 +1,9 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
 
 /**
  * `haxeon lint --only discarded-result` reports `std.Result` (and `Null<std.Result>`) values dropped in statement position
@@ -11,7 +12,8 @@ import sys.io.File;
  */
 class LintDiscardedResultMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-discarded-result-" + Std.random(0x7fffffff)]);
+		var base = Paths.join([HostFiles.absolutePath("out"),
+			"lint-discarded-result-" + SystemRandom.next(0x7fffffff)]);
 		write(base, "app/haxeon.toml",
 			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
 		write(base, "app/src/app/Main.hx", [
@@ -71,7 +73,7 @@ class LintDiscardedResultMain {
 			'}',
 			''
 		].join("\n"));
-		var mainPath = Path.join([base, "app/src/app/Main.hx"]);
+		var mainPath = Paths.join([base, "app/src/app/Main.hx"]);
 
 		var report = TypedLint.find("discarded-result", [mainPath], "/");
 		if (report.failed)
@@ -82,7 +84,7 @@ class LintDiscardedResultMain {
 		for (i in 0...expectedLines.length) {
 			var line = report.lines[i];
 			var prefix = '$mainPath:${expectedLines[i]}: discarded Result value';
-			if (!StringTools.startsWith(line, prefix))
+			if (!line.startsWith(prefix))
 				throw 'Finding $i expected prefix "$prefix", got "$line"';
 		}
 
@@ -150,12 +152,12 @@ class LintDiscardedResultMain {
 			'}',
 			''
 		].join("\n"));
-		var cleanReport = TypedLint.find("discarded-result", [Path.join([base, "clean/src/clean/Main.hx"])], "/");
+		var cleanReport = TypedLint.find("discarded-result", [Paths.join([base, "clean/src/clean/Main.hx"])], "/");
 		if (cleanReport.failed || cleanReport.lines.length != 0)
 			throw 'Expected clean file to pass, got failed=${cleanReport.failed}:\n${cleanReport.lines.join("\n")}';
 
 		removeTree(base);
-		Sys.println("PASS: haxeon lint --only discarded-result flags dropped Results with zero false positives");
+		println("PASS: haxeon lint --only discarded-result flags dropped Results with zero false positives");
 	}
 
 	static function expectThrows(action:() -> Int, fragment:String):Void {
@@ -163,26 +165,26 @@ class LintDiscardedResultMain {
 		try
 			action()
 		catch (error:Dynamic)
-			message = Std.string(error);
+			message = ValueText.of(error);
 		if (message == null || !message.contains(fragment))
 			throw 'Expected an error mentioning "$fragment", got ${message == null ? "none" : message}';
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

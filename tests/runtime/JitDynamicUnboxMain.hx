@@ -1,3 +1,5 @@
+import std.process.Environment;
+
 /**
  * Unboxing a dynamic value into a register that a nested try block then assigns. The JIT remembers the last value stored
  * to each register for the code inside try blocks, so the unbox must leave that record naming a value that exists on every
@@ -5,8 +7,8 @@
  */
 class JitDynamicUnboxMain {
 	static function fail(code:Int, message:String):Void {
-		Sys.println("FAIL: " + message);
-		Sys.exit(code);
+		println("FAIL: " + message);
+		Environment.exit(code);
 	}
 
 	static function catchInt():Int {
@@ -51,6 +53,6 @@ class JitDynamicUnboxMain {
 			fail(3, "unboxed Int updated inside a try");
 		if (unboxThenAssign(null) != 1)
 			fail(4, "null unboxed to zero, then updated inside a try");
-		Sys.println("PASS: unboxed dynamic values survive assignment in nested try blocks");
+		println("PASS: unboxed dynamic values survive assignment in nested try blocks");
 	}
 }

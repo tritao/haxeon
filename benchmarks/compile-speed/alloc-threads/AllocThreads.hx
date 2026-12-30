@@ -1,5 +1,8 @@
+import runtime.NumberText;
 import std.memory.Collector;
+import std.process.Environment;
 import std.thread.Thread;
+import std.time.Clock;
 
 /** A tree node: a small object with pointers, as a compiler's syntax and IR are made of. */
 class Node {
@@ -50,12 +53,12 @@ class AllocThreads {
 
 	static function time(threads:Int, @:escaping work:Int->Int):{ms:Float, collections:Int} {
 		Collector.collect();
-		var before = Collector.collections(), started = Sys.time();
+		var before = Collector.collections(), started = Clock.unixTime();
 		var running = [for (index in 1...threads) Thread.spawn("alloc", () -> work(index))];
 		work(0);
 		for (thread in running)
 			thread.join();
-		return {ms: (Sys.time() - started) * 1000, collections: Std.int(Collector.collections() - before)};
+		return {ms: (Clock.unixTime() - started) * 1000, collections: (Collector.collections() - before).toInt()};
 	}
 
 	static function best(name:String, @:escaping work:Int->Int):Void {
@@ -74,22 +77,23 @@ class AllocThreads {
 			line +=
 				'  ${threads}T ${Math.round(ms)}ms x${Math.round(one * threads / ms * 100) / 100} (${collections}gc)';
 		}
-		Sys.println(line);
+		println(line);
 	}
 
 	static function main():Void {
 		// The policy of a one-shot compile (`ProcessMemory.oneShotCompile`), or a collection every so many megabytes: a small number
 		// allocates in memory the process has touched before, so what is left is the collector's part and not the kernel's.
-		var megabytes = Sys.args().length == 0 ? null : Std.parseInt(Sys.args()[0]);
+		var megabytes = Environment.arguments().length == 0
+			? null : NumberText.parseIntPrefix(Environment.arguments()[0]);
 		Collector.setMode(Throughput);
-		Collector.setHeapTargetBytes(megabytes == null ? 440.0 * 1024 * 1024 : 0);
-		Collector.setMinimumTriggerBytes((megabytes ?? 192) * 1024.0 * 1024);
+		Collector.setHeapTargetBytes(((megabytes == null ? 440.0 * 1024 * 1024 : 0.0)).toInt64());
+		Collector.setMinimumTriggerBytes(((megabytes ?? 192) * 1024.0 * 1024).toInt64());
 		Collector.setLiveTriggerRatio(0.5);
 		best("compute      ", compute);
 		best("allocate     ", allocate);
 		var live = tree(21);
 		best("allocate+live", allocate);
 		if (live.value != 21)
-			throw new haxe.Exception("the live tree was lost");
+			throw new Exception("the live tree was lost");
 	}
 }

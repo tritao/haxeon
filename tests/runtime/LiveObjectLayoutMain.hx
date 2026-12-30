@@ -3,9 +3,11 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
 import compiler.abi.PatchPlanner.AbiChange;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 import std.memory.Collector;
+import std.time.Clock;
 
 /**
  * Edits that add fields to running classes patch the module: objects made before the patch get the fields, with their
@@ -39,7 +41,7 @@ class LiveObjectLayoutMain {
 		refuses("more fields are added than the class reserves", original(),
 			added("Model", "var first:Int = 1;\n  var second:Int = 2;"),
 			ObjectFieldReserveExhausted("Model"), 1);
-		Sys.println("PASS: added and removed fields patch running objects, and the edits a patch cannot make reload with their reasons");
+		println("PASS: added and removed fields patch running objects, and the edits a patch cannot make reload with their reasons");
 	}
 
 	/** The program before the edits; `ticks`, `tag`, `saved` and `bonus` are what the edits add. */
@@ -334,16 +336,16 @@ class LiveObjectLayoutMain {
 
 	/** Waits until the worker of `migratesWhileThreadsRun` has done `count` rounds, failing if it stops or takes over 10 s. */
 	static function waitForRounds(live:LoadedModule, count:Int):Void {
-		var startedAt = Sys.time();
+		var startedAt = Clock.unixTime();
 		while (true) {
 			var done = live.callInt(live.requireFunctionId("Main.rounds"));
 			if (done < 0)
 				throw 'the worker stopped: ' + live.callString(live.requireFunctionId("Main.failure"));
 			if (done >= count)
 				return;
-			if (Sys.time() - startedAt > 10)
+			if (Clock.unixTime() - startedAt > 10)
 				throw 'the worker did $done rounds in 10 s, not $count';
-			Sys.sleep(0.001);
+			Clock.sleep(0.001);
 		}
 	}
 
@@ -352,7 +354,7 @@ class LiveObjectLayoutMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw '$label required a reload (requiresReload ${changed.requiresReload}, patch ${changed.artifact.hashLink().patchBytes != null}): '
-				+ [for (reason in changed.reloadReasons) Std.string(reason)].join(", ")
+				+ [for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ")
 				+ ' revision ${changed.revision} base ${changed.baseRevision} changed ${changed.changedFunctions.length} regenerated ${changed.regenerated.length}';
 		live.apply(new Patch(revision, changed.revision,
 			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
@@ -369,10 +371,10 @@ class LiveObjectLayoutMain {
 		compiler.compile("Main");
 		compiler.update("Main.hx", source);
 		var changed = compiler.compile("Main"),
-			reasons = [for (reason in changed.reloadReasons) Std.string(reason)];
+			reasons = [for (reason in changed.reloadReasons) ValueText.of(reason)];
 		if (!changed.requiresReload || changed.artifact.hashLink().patchBytes != null)
 			throw 'When $label the build should reload, but it patches';
-		if (reasons.indexOf(Std.string(expected)) < 0)
+		if (reasons.indexOf(ValueText.of(expected)) < 0)
 			throw 'When $label the reasons should include $expected: ${reasons.join(", ")}';
 	}
 

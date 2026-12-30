@@ -1,9 +1,9 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.Files;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Library-aware `unreachable` lint rule:
@@ -16,18 +16,21 @@ import sys.io.File;
  */
 class LintUnreachableLibraryMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-unreachable-library-" + Std.random(0x7fffffff)]);
-		testStandaloneLibrary(Path.join([base, "standalone-lib"]));
-		testStandaloneExecutable(Path.join([base, "standalone-app"]));
-		testWorkspaceAppAndLibrary(Path.join([base, "workspace"]), false);
-		testWorkspaceAppAndLibrary(Path.join([base, "workspace-dep-only"]), true);
-		testMemberLevelAllow(Path.join([base, "member-allow"]));
-		testReceiverFromDependency(Path.join([base, "given-receiver"]));
-		testWorkspaceCrossManifestCallers(Path.join([base, "workspace-cross-manifest"]));
-		testWorkspaceMultiEntryRoot(Path.join([base, "workspace-multi-entry"]));
-		testSharedMatchesStandalone(Path.join([base, "workspace-shared"]));
+		var base = Paths.join([
+			HostFiles.absolutePath("out"),
+			"lint-unreachable-library-" + SystemRandom.next(0x7fffffff)
+		]);
+		testStandaloneLibrary(Paths.join([base, "standalone-lib"]));
+		testStandaloneExecutable(Paths.join([base, "standalone-app"]));
+		testWorkspaceAppAndLibrary(Paths.join([base, "workspace"]), false);
+		testWorkspaceAppAndLibrary(Paths.join([base, "workspace-dep-only"]), true);
+		testMemberLevelAllow(Paths.join([base, "member-allow"]));
+		testReceiverFromDependency(Paths.join([base, "given-receiver"]));
+		testWorkspaceCrossManifestCallers(Paths.join([base, "workspace-cross-manifest"]));
+		testWorkspaceMultiEntryRoot(Paths.join([base, "workspace-multi-entry"]));
+		testSharedMatchesStandalone(Paths.join([base, "workspace-shared"]));
 		removeTree(base);
-		Sys.println("PASS: library-aware unreachable lint catches dead private/app code without false positives on library public APIs");
+		println("PASS: library-aware unreachable lint catches dead private/app code without false positives on library public APIs");
 	}
 
 	static function testStandaloneLibrary(root:String):Void {
@@ -125,8 +128,8 @@ class LintUnreachableLibraryMain {
 			''
 		].join("\n"));
 
-		var apiPath = Path.join([root, "src/Api.hx"]);
-		var internalPath = Path.join([root, "src/InternalTools.hx"]);
+		var apiPath = Paths.join([root, "src/Api.hx"]);
+		var internalPath = Paths.join([root, "src/InternalTools.hx"]);
 
 		var report = TypedLint.find("unreachable", [apiPath, internalPath], "/");
 		if (report.failed)
@@ -170,7 +173,7 @@ class LintUnreachableLibraryMain {
 			''
 		].join("\n"));
 
-		var mainPath = Path.join([root, "src/Main.hx"]);
+		var mainPath = Paths.join([root, "src/Main.hx"]);
 		var report = TypedLint.find("unreachable", [mainPath], "/");
 		if (report.failed)
 			throw 'standalone executable unreachable lint failed: ${report.lines}';
@@ -234,9 +237,9 @@ class LintUnreachableLibraryMain {
 			''
 		].join("\n"));
 
-		var wsPath = Path.join([root, "demo.workspace.toml"]);
-		var appPath = Path.join([root, "app/src/Main.hx"]);
-		var libPath = Path.join([root, "lib/src/Lib.hx"]);
+		var wsPath = Paths.join([root, "demo.workspace.toml"]);
+		var appPath = Paths.join([root, "app/src/Main.hx"]);
+		var libPath = Paths.join([root, "lib/src/Lib.hx"]);
 		var expected = [
 			'function Main.deadAppPublic is never run from the entry (Main)',
 			'function Main.deadAppPrivate is never run from the entry (Main)',
@@ -250,7 +253,7 @@ class LintUnreachableLibraryMain {
 		assertExactFindings(label + " findWorkspace", wsReport.lines, expected);
 
 		// Filtering to only the library directory still checks the library without app false positives.
-		var libFiltered = TypedLint.findWorkspace("unreachable", wsPath, [Path.join([root, "lib/src"])], root,
+		var libFiltered = TypedLint.findWorkspace("unreachable", wsPath, [Paths.join([root, "lib/src"])], root,
 			"stdlib");
 		if (libFiltered.failed)
 			throw '$label filtered lib failed: ${libFiltered.lines}';
@@ -303,7 +306,7 @@ class LintUnreachableLibraryMain {
 			''
 		].join("\n"));
 
-		var path = Path.join([root, "src/PickResult.hx"]);
+		var path = Paths.join([root, "src/PickResult.hx"]);
 		var report = TypedLint.find("unreachable", [path], "/");
 		if (report.failed)
 			throw 'member-level @:allow unreachable lint failed: ${report.lines}';
@@ -351,8 +354,8 @@ class LintUnreachableLibraryMain {
 			''
 		].join("\n"));
 		var report = TypedLint.find("unreachable", [
-			Path.join([root, "pump/src/Pump.hx"]),
-			Path.join([root, "client/src/Client.hx"])
+			Paths.join([root, "pump/src/Pump.hx"]),
+			Paths.join([root, "client/src/Client.hx"])
 		], "/");
 		if (report.failed)
 			throw 'receiver from a dependency: unreachable lint failed: ${report.lines}';
@@ -464,10 +467,10 @@ class LintUnreachableLibraryMain {
 			''
 		].join("\n"));
 
-		var wsPath = Path.join([root, "demo.workspace.toml"]);
-		var artifactPath = Path.join([root, "kit/src/Artifact.hx"]);
-		var codecPath = Path.join([root, "kit/src/ArtifactCodec.hx"]);
-		var framePath = Path.join([root, "kit/src/MillFrame.hx"]);
+		var wsPath = Paths.join([root, "demo.workspace.toml"]);
+		var artifactPath = Paths.join([root, "kit/src/Artifact.hx"]);
+		var codecPath = Paths.join([root, "kit/src/ArtifactCodec.hx"]);
+		var framePath = Paths.join([root, "kit/src/MillFrame.hx"]);
 
 		// Linting ONLY Artifact.hx still discovers @:privateAccess callers from kit-tests.
 		var artifactReport = TypedLint.findWorkspace("unreachable", wsPath, [artifactPath], root, "stdlib");
@@ -536,9 +539,9 @@ class LintUnreachableLibraryMain {
 			''
 		].join("\n"));
 
-		var wsPath = Path.join([root, "demo.workspace.toml"]);
-		var srcDir = Path.join([root, "app/src"]);
-		var sharedPath = Path.join([root, "app/src/Shared.hx"]);
+		var wsPath = Paths.join([root, "demo.workspace.toml"]);
+		var srcDir = Paths.join([root, "app/src"]);
+		var sharedPath = Paths.join([root, "app/src/Shared.hx"]);
 
 		// Linting the whole shared src/ directory keeps MainA and MainB callers alive.
 		var dirReport = TypedLint.findWorkspace("unreachable", wsPath, [srcDir], root, "stdlib");
@@ -772,7 +775,7 @@ class LintUnreachableLibraryMain {
 			''
 		].join("\n"));
 
-		var wsPath = Path.join([root, "demo.workspace.toml"]);
+		var wsPath = Paths.join([root, "demo.workspace.toml"]);
 		var alone = TypedLint.findWorkspace("unreachable", wsPath, [], root, "stdlib", null, false);
 		var shared = TypedLint.findWorkspace("unreachable", wsPath, [], root, "stdlib", null, true);
 
@@ -808,7 +811,7 @@ class LintUnreachableLibraryMain {
 			'}',
 			''
 		].join("\n"));
-		write(root, "demo.workspace.toml", File.getContent(wsPath) + [
+		write(root, "demo.workspace.toml", HostFiles.readText(wsPath) + [
 			'',
 			'[[projects]]',
 			'name = "broken"',
@@ -831,9 +834,9 @@ class LintUnreachableLibraryMain {
 			var named = line.splitOnce(": function ");
 			named != null ? "function " + named.after : line;
 		}];
-		actual.sort(Reflect.compare);
+		std.Comparison.sort(actual);
 		var expected = expectedSubstrings.copy();
-		expected.sort(Reflect.compare);
+		std.Comparison.sort(expected);
 		if (actual.length != expected.length)
 			throw '$label: expected ${expected.length} findings:\n  ${expected.join("\n  ")}\ngot ${actual.length}:\n  ${actual.join("\n  ")}';
 		for (i in 0...expected.length)
@@ -842,19 +845,19 @@ class LintUnreachableLibraryMain {
 	}
 
 	static function write(root:String, rel:String, content:String):Void {
-		var path = Path.join([root, rel]);
-		Files.createDirectory(Path.directory(path)).unwrap();
-		File.saveContent(path, content);
+		var path = Paths.join([root, rel]);
+		Files.createDirectory(Paths.directory(path)).unwrap();
+		HostFiles.writeText(path, content);
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 	}
 }

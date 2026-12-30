@@ -6,8 +6,11 @@ import compiler.backend.BackendTargets;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
 import compiler.backend.wasm.WasmBackend;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import std.bytes.Bytes;
 import std.code.LoadedModule;
-import sys.io.File;
+import std.process.Environment;
 
 class StaticInitOrderMain {
 	static function main():Void {
@@ -35,7 +38,7 @@ class StaticInitOrderMain {
 		var chunked = compiler.compile("Main");
 		var helpers = [
 			for (fn in chunked.ir.functions)
-				if (StringTools.startsWith(fn.name, "__init$part")) fn
+				if (fn.name.startsWith("__init$part")) fn
 		];
 		if (helpers.length < 10)
 			throw "Static initialization was not split into bounded functions";
@@ -114,7 +117,7 @@ class StaticInitOrderMain {
 			var result = compiler.compile("Main");
 			var writes:Array<String> = [];
 			for (fn in result.ir.functions)
-				if (StringTools.startsWith(fn.name, "__init$part"))
+				if (fn.name.startsWith("__init$part"))
 					for (row in fn.body.rows())
 						if (fn.body.opcode(row) == compiler.ir.IrOpcode.GlobalSet)
 							writes.push(fn.body.symbol(row).name);
@@ -130,7 +133,8 @@ class StaticInitOrderMain {
 			for (wasm in wasmCompilers) {
 				var ir = wasm.compiler.compile("Main").ir,
 					bytes = new WasmBackend().compile(ir, {target: wasm.target, debugNames: true}).bytes;
-				File.saveBytes(SuiteOutput.path('static-init-${wasm.target}-' + (incremental ? "incremental" : "clean")
+				HostFiles.writeBytes(SuiteOutput.path('static-init-${wasm.target}-' + (incremental
+					? "incremental" : "clean")
 					+ ".wasm"), bytes);
 			}
 		}
@@ -142,14 +146,15 @@ class StaticInitOrderMain {
 			nullResult.artifact.hashLink().hashLinkBytes().toBytes());
 		if (failed.status == 0 || !failed.output.contains('Cannot dereference null static "Missing.values"'))
 			throw "Null static dereference at startup did not report an error: " + failed.output;
-		Sys.println("PASS: static initializers run in Haxe's order");
+		println("PASS: static initializers run in Haxe's order");
 	}
 
-	static function runBytecode(path:String, bytes:haxe.io.Bytes):{status:Int, output:String} {
-		File.saveBytes(path, bytes);
-		var child = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
-		var output = child.stdout.readAll().toString() + child.stderr.readAll().toString(),
-			status = Needed.present(child.exitCode(), "child exit code");
+	static function runBytecode(path:String, bytes:Bytes):{status:Int, output:String} {
+		HostFiles.writeBytes(path, bytes);
+		var child = ProcessStatus.start(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
+		var output = ProcessStatus.readAll(ProcessStatus.output(child)).toString()
+			+ ProcessStatus.readAll(ProcessStatus.errors(child)).toString(),
+			status = Needed.present(ProcessStatus.wait(child), "child exit code");
 		child.close();
 		return {status: status, output: output};
 	}

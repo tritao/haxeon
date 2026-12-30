@@ -9,8 +9,13 @@ import compiler.backend.hl.persistence.HlSymbolStateCodec;
 import compiler.backend.hl.persistence.HlTypeDefStateCodec;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrType;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
 import std.code.LoadedModule;
 import std.code.Patch;
+import std.memory.Collector;
+import std.process.Environment;
 
 /** Scalar enum metadata survives symbol persistence and live body patches. */
 @:access(compiler.backend.hl.HlWriter)
@@ -88,16 +93,16 @@ class EnumTagPatchMain {
 		var uncheckedWriter = new HlWriter();
 		uncheckedWriter.writeCode(first.artifact.hashLink().module);
 		first.artifact.hashLink().module.types[tagIndex] = saved;
-		var directory = Sys.getEnv("TMPDIR");
+		var directory = Environment.variable("TMPDIR");
 		if (directory == null) directory = "out";
-		var invalidPath = directory + "/invalid-enum-cache-" + Std.random(0x7fffffff) + ".hl";
-		sys.io.File.saveBytes(invalidPath, uncheckedWriter.bytes());
-		var child = new sys.io.Process(TestHashLink.vm(), [invalidPath]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
-			status = child.exitCode();
+		var invalidPath = directory + "/invalid-enum-cache-" + SystemRandom.next(0x7fffffff) + ".hl";
+		HostFiles.writeBytes(invalidPath, uncheckedWriter.bytes());
+		var child = ProcessStatus.start(TestHashLink.vm(), [invalidPath]);
+		var output = ProcessStatus.readAll(ProcessStatus.output(child)).toString(),
+			error = ProcessStatus.readAll(ProcessStatus.errors(child)).toString(),
+			status = ProcessStatus.wait(child);
 		child.close();
-		sys.FileSystem.deleteFile(invalidPath);
+		HostFiles.deleteFile(invalidPath);
 		if (status == 0 || !(output + error).contains("Invalid scalar enum cache global"))
 			throw "VM did not reject a forged scalar enum cache global: " + output + error;
 		var live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
@@ -112,7 +117,7 @@ class EnumTagPatchMain {
 		live.apply(new Patch(first.revision, changed.revision,
 			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
-		hl.Gc.major();
+		Collector.collectFully();
 		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42)
 			throw "A retained object lost scalar enum metadata after patching";
 		var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().toBytes(),
@@ -122,6 +127,6 @@ class EnumTagPatchMain {
 		retained.release();
 		live.dispose();
 		fresh.dispose();
-		Sys.println("PASS: scalar enum metadata, cached boxes and retained fields survive persistence, patching and reload");
+		println("PASS: scalar enum metadata, cached boxes and retained fields survive persistence, patching and reload");
 	}
 }

@@ -2,14 +2,15 @@ import build.FfiAuditSync;
 import build.WorkspaceManifest;
 import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.io.Path;
 import lint.LintCommand;
+import platform.HostFiles;
 import project.PackageManifest;
 import project.PackageResolver;
 import project.sources.PathSourceAcquirer;
 import project.sources.RegistryPublisher;
-import sys.FileSystem;
-import sys.io.File;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 /**
  * Verifies `${workspace}/` paths in package manifests and `[defaults.lint]` inheritance from the enclosing workspace file:
@@ -23,15 +24,15 @@ class WorkspacePathsMain {
 	static inline final WS = "${workspace}";
 
 	static function main():Void {
-		var tmpRoot = Sys.getEnv("TMPDIR") ?? Sys.getEnv("TEMP") ?? "/tmp";
-		var base = Path.normalize(Path.join([tmpRoot, "haxeon-workspace-paths-" + Std.random(0x7fffffff)]));
+		var tmpRoot = Environment.variable("TMPDIR") ?? Environment.variable("TEMP") ?? "/tmp";
+		var base = Paths.normalize(Paths.join([tmpRoot, "haxeon-workspace-paths-" + SystemRandom.next(0x7fffffff)]));
 		testDriveRoots();
 		testPathSettings(base);
 		testFailures(base);
 		testConsumers(base);
 		testLintDefaults(base);
 		removeTree(base);
-		Sys.println("PASS: workspace paths and [defaults.lint] inheritance work cleanly");
+		println("PASS: workspace paths and [defaults.lint] inheritance work cleanly");
 	}
 
 	/** A trimmed root keeps its separator, and what is built beneath it has just one. */
@@ -54,7 +55,7 @@ class WorkspacePathsMain {
 
 	static function testPathSettings(base:String):Void {
 		write(base, "ws/test.workspace.toml", 'version = 1\n[[projects]]\npath = "kits/robot/haxeon.toml"\n');
-		var path = Path.join([base, "ws/kits/robot/haxeon.toml"]);
+		var path = Paths.join([base, "ws/kits/robot/haxeon.toml"]);
 
 		var manifest = PackageManifest.parse(path, [
 			'version = 1',
@@ -132,21 +133,21 @@ class WorkspacePathsMain {
 
 		// The nearest workspace file wins.
 		write(base, "ws/nested/inner.workspace.toml", 'version = 1\n[[projects]]\npath = "pkg/haxeon.toml"\n');
-		same("nested workspace", PackageManifest.parse(Path.join([base, "ws/nested/pkg/haxeon.toml"]),
+		same("nested workspace", PackageManifest.parse(Paths.join([base, "ws/nested/pkg/haxeon.toml"]),
 			'version = 1\nsourceRoots = ["$WS/src"]\n').sourceRoots, ["../src"]);
 	}
 
 	static function testFailures(base:String):Void {
-		var inside = Path.join([base, "ws/kits/robot/haxeon.toml"]);
+		var inside = Paths.join([base, "ws/kits/robot/haxeon.toml"]);
 		expectUsageError("outside a workspace", "no enclosing *.workspace.toml",
-			() -> PackageManifest.parse(Path.join([base, "outside/haxeon.toml"]),
+			() -> PackageManifest.parse(Paths.join([base, "outside/haxeon.toml"]),
 			'version = 1\nsourceRoots = ["$WS/src"]\n'));
 		expectUsageError("variable below the first directory", "only as its first directory",
 			() -> PackageManifest.parse(inside, 'version = 1\nsourceRoots = ["src/$WS"]\n'));
 		expectUsageError("variable without a separator", "only as its first directory",
 			() -> PackageManifest.parse(inside, 'version = 1\nsourceRoots = ["${WS}src"]\n'));
 		write(base, "broken/bad.workspace.toml", 'version = 1\n[defaults]\nnullSafety = "bogus"\n');
-		expectError("broken workspace file", "nullSafety", () -> PackageManifest.parse(Path.join([
+		expectError("broken workspace file", "nullSafety", () -> PackageManifest.parse(Paths.join([
 			base,
 			"broken/pkg/haxeon.toml"
 		]), 'version = 1\nsourceRoots = ["$WS/src"]\n'));
@@ -170,13 +171,13 @@ class WorkspacePathsMain {
 		write(base, "use/apps/deep/haxeon.toml", manifest);
 		// `Shared` is imported and unused: the import lint only reports an import it can resolve.
 		write(base, "use/apps/deep/src/Main.hx", "import Shared;\n\nclass Main { static function main() {} }\n");
-		var manifestPath = Path.join([base, "use/apps/deep/haxeon.toml"]);
+		var manifestPath = Paths.join([base, "use/apps/deep/haxeon.toml"]);
 
-		var audits = FfiAuditSync.discoverFromWorkspace(Path.join([base, "use/test.workspace.toml"]))[0].ffiAudits;
-		same("FFI sync header", [Path.normalize(audits[0].header)],
-			[Path.normalize(FileSystem.fullPath(Path.join([base, "use/shared/include/shared.h"])))]);
+		var audits = FfiAuditSync.discoverFromWorkspace(Paths.join([base, "use/test.workspace.toml"]))[0].ffiAudits;
+		same("FFI sync header", [Paths.normalize(audits[0].header)],
+			[Paths.normalize(HostFiles.fullPath(Paths.join([base, "use/shared/include/shared.h"])))]);
 
-		if (LintCommand.run(["--only", "unused-imports", Path.join([base, "use/apps/deep/src/Main.hx"])]) == 0)
+		if (LintCommand.run(["--only", "unused-imports", Paths.join([base, "use/apps/deep/src/Main.hx"])]) == 0)
 			throw 'Expected unused-imports to resolve Shared through a $WS source root';
 
 		var published = RegistryPublisher.publishedManifest(manifestPath, "deep", "1.0.0", []);
@@ -187,8 +188,7 @@ class WorkspacePathsMain {
 			'version = 1\nsourceRoots = ["src", "$WS/shared/src"]\n[package]\nname = "deep"\n');
 		var resolved = new PackageResolver(new PathSourceAcquirer()).resolve(manifestPath).packages.get("deep");
 		if (resolved == null
-			|| !Lambda.exists(resolved.sources,
-			source -> StringTools.endsWith(Path.normalize(source), "shared/src/Shared.hx")))
+			|| !resolved.sources.exists(source -> Paths.normalize(source).endsWith("shared/src/Shared.hx")))
 			throw 'Expected PackageResolver to collect sources below $WS';
 	}
 
@@ -196,7 +196,7 @@ class WorkspacePathsMain {
 		write(base, "lint/test.workspace.toml",
 			'version = 1\n[defaults.lint]\nenable = ["no-dynamic", "no-untyped"]\n[[projects]]\npath = "pkg/haxeon.toml"\n');
 		write(base, "lint/pkg/haxeon.toml", "version = 1\n");
-		var path = Path.join([base, "lint/pkg/haxeon.toml"]);
+		var path = Paths.join([base, "lint/pkg/haxeon.toml"]);
 		function rules(content:String):Map<String, Bool> {
 			var lint = PackageManifest.parseLint(path, content), parsed = PackageManifest.parse(path, content).lint;
 			if (lint == null || parsed == null)
@@ -205,7 +205,7 @@ class WorkspacePathsMain {
 			return lint.resolveRules();
 		}
 
-		var defaults = WorkspaceManifest.load(Path.join([base, "lint/test.workspace.toml"])).defaults;
+		var defaults = WorkspaceManifest.load(Paths.join([base, "lint/test.workspace.toml"])).defaults;
 		same("defaults.lintEnable", defaults == null ? [] : defaults.lintEnable ?? [], ["no-dynamic", "no-untyped"]);
 
 		var bare = rules("version = 1\n");
@@ -220,7 +220,7 @@ class WorkspacePathsMain {
 			["no-dynamic"]);
 
 		// The command line reads the inherited rules, and the package's opt-out.
-		var file = Path.join([base, "lint/pkg/src/Main.hx"]);
+		var file = Paths.join([base, "lint/pkg/src/Main.hx"]);
 		write(base, "lint/pkg/src/Main.hx", "class Main {\n\tpublic static var value:Dynamic = 1;\n}\n");
 		if (LintCommand.run([file]) == 0)
 			throw "Expected haxeon lint to apply the inherited no-dynamic rule";
@@ -229,7 +229,7 @@ class WorkspacePathsMain {
 			throw "Expected [lint] disable to turn the inherited no-dynamic rule off";
 
 		// Without [defaults.lint] a package that says nothing still has no lint configuration.
-		if (PackageManifest.parseLint(Path.join([base, "ws/kits/robot/haxeon.toml"]), "version = 1\n") != null)
+		if (PackageManifest.parseLint(Paths.join([base, "ws/kits/robot/haxeon.toml"]), "version = 1\n") != null)
 			throw "Expected no lint configuration without [lint] and [defaults.lint]";
 
 		for (bad in ['enable = ["no-such-rule"]', 'preset = "no-such-preset"']) {
@@ -237,7 +237,7 @@ class WorkspacePathsMain {
 				'version = 1\n[defaults.lint]\n$bad\n[[projects]]\npath = "pkg/haxeon.toml"\n');
 			write(base, "badlint/pkg/haxeon.toml", "version = 1\n");
 			expectUsageError('[defaults.lint] $bad', "defaults.lint",
-				() -> WorkspaceManifest.load(Path.join([base, "badlint/bad.workspace.toml"])));
+				() -> WorkspaceManifest.load(Paths.join([base, "badlint/bad.workspace.toml"])));
 		}
 	}
 
@@ -260,11 +260,11 @@ class WorkspacePathsMain {
 			throw '$label: expected a usage error';
 	}
 
-	static function expectError(label:String, text:String, fn:() -> Void):haxe.Exception {
+	static function expectError(label:String, text:String, fn:() -> Void):Exception {
 		try {
 			fn();
-		} catch (error:haxe.Exception) {
-			if (!Std.string(error).contains(text))
+		} catch (error:Exception) {
+			if (!ValueText.of(error).contains(text))
 				throw '$label: expected an error with "$text", got $error';
 			return error;
 		}
@@ -272,20 +272,20 @@ class WorkspacePathsMain {
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

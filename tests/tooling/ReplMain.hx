@@ -15,6 +15,6 @@ class ReplMain {
 		loaded.dispose();
 		if (compiler.modules.exists("__repl__"))
 			throw "REPL compilation mutated the live compiler modules";
-		Sys.println("PASS: compiler-backed integer REPL expression executed");
+		println("PASS: compiler-backed integer REPL expression executed");
 	}
 }

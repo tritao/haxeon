@@ -33,6 +33,6 @@ class LiveOptionalScalarMain {
 			if (live.callInt(id) != 42) throw "live optional scalar clone retained its old body";
 			live.dispose();
 		}
-		Sys.println("PASS: live scalar optional calls follow their edited functions with and without inlining");
+		println("PASS: live scalar optional calls follow their edited functions with and without inlining");
 	}
 }

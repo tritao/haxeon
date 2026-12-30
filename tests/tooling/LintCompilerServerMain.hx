@@ -1,12 +1,13 @@
+import compiler.core.Paths;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.LintedFile;
 import compiler.driver.CompilerServerResponses;
-import haxe.io.Path;
 import lint.TypedLint;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.net.TcpStream;
-import sys.FileSystem;
-import sys.io.File;
-import sys.thread.Thread;
+import std.thread.Thread;
+import std.time.Clock;
 
 /**
  * A compile server lints a project's files with a read-only typed rule (`CompilerServerProtocol.Lint`) in the session its check of
@@ -34,9 +35,9 @@ class LintCompilerServerMain {
 	];
 
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-compiler-server-" + Std.random(0x7fffffff)]),
-			app = Path.join([base, "app"]);
-		FileSystem.createDirectory(Path.join([app, "src/app"]));
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-compiler-server-" + SystemRandom.next(0x7fffffff)]),
+			app = Paths.join([base, "app"]);
+		HostFiles.createDirectory(Paths.join([app, "src/app"]));
 		write(app, "haxeon.toml", [
 			'version = 1',
 			'entry = "app.Main"',
@@ -127,7 +128,7 @@ class LintCompilerServerMain {
 			'}',
 			''
 		]);
-		var sources = [for (name in ["Main", "Settings", "Locals", "Text", "Owners", "Handles"]) Path.join([
+		var sources = [for (name in ["Main", "Settings", "Locals", "Text", "Owners", "Handles"]) Paths.join([
 			app,
 			'src/app/$name.hx'
 		])],
@@ -137,11 +138,11 @@ class LintCompilerServerMain {
 				"--compat=haxe",
 				"--entry=app.Main",
 				"--no-output",
-				"--root=" + Path.join([app, "src"]),
-				"--stdlib=" + FileSystem.absolutePath("stdlib")
+				"--root=" + Paths.join([app, "src"]),
+				"--stdlib=" + HostFiles.absolutePath("stdlib")
 			].concat(sources);
 
-		var statePath = Path.join([base, "server.json"]);
+		var statePath = Paths.join([base, "server.json"]);
 		start(statePath);
 
 		// Each rule finds something here, so an empty answer from a warm session cannot pass for agreement.
@@ -256,7 +257,7 @@ class LintCompilerServerMain {
 
 		// A file outside the session's program is not linted there, nor added to the check's session: the command lints it in a
 		// process of its own.
-		var outside = Path.join([base, "Outside.hx"]);
+		var outside = Paths.join([base, "Outside.hx"]);
 		write(base, "Outside.hx", ['function outside():Int {', '	var never;', '	return 1;', '}', '']);
 		var refused = lintThrough(statePath, check, "unbound-local",
 			files.concat([{absolute: outside, display: outside}]));
@@ -267,10 +268,10 @@ class LintCompilerServerMain {
 		expectAnswer("a check after a refused lint", request(statePath, Compile(check)), 0);
 
 		// A server started on the query store a check wrote reads the facts its modules were stored with.
-		var stored = check.concat(["--build-cache=" + Path.join([base, "store"])]);
+		var stored = check.concat(["--build-cache=" + Paths.join([base, "store"])]);
 		expectAnswer("a check that writes the query store", request(statePath, Compile(stored)), 0);
 		expectAnswer("shutdown", request(statePath, Shutdown), 0);
-		var restartedPath = Path.join([base, "restarted.json"]);
+		var restartedPath = Paths.join([base, "restarted.json"]);
 		start(restartedPath);
 		agree("a session restored from the query store", restartedPath, stored, files);
 		expectAnswer("a check of the restored session", request(restartedPath, Compile(stored)), 0);
@@ -278,20 +279,20 @@ class LintCompilerServerMain {
 		expectAnswer("shutdown of the restarted server", request(restartedPath, Shutdown), 0);
 
 		// As the command does: a check prepares a new session, which keeps no tokens of what it parsed, and the lint reads it.
-		var checkedPath = Path.join([base, "checked.json"]);
+		var checkedPath = Paths.join([base, "checked.json"]);
 		start(checkedPath);
 		expectAnswer("the check of a new server", request(checkedPath, Compile(check)), 0);
 		agree("a new session a check prepared", checkedPath, check, files);
 		expectAnswer("shutdown of the checked server", request(checkedPath, Shutdown), 0);
-		Sys.println("PASS: a compile server lints a project's files in its check's session, as the one-shot lint does");
+		println("PASS: a compile server lints a project's files in its check's session, as the one-shot lint does");
 	}
 
 	/** A file's `// @lint:off` silences a typed rule in the session as in the one-shot lint, and no other rule. */
 	static function turnedOff(statePath:String, check:Array<String>, files:Array<LintedFile>):Void {
-		var sources = [for (file in files) File.getContent(file.absolute)];
+		var sources = [for (file in files) HostFiles.readText(file.absolute)];
 		for (rule in RULES) {
 			for (index in 0...files.length)
-				File.saveContent(files[index].absolute, '// @lint:off $rule: a test\n' + sources[index]);
+				HostFiles.writeText(files[index].absolute, '// @lint:off $rule: a test\n' + sources[index]);
 			var alone = TypedLint.find(rule, [for (file in files) file.absolute], "/");
 			expect(alone.lines.length == 0 && !alone.failed, '@lint:off $rule, one-shot: ${alone.lines}');
 			var served = lintThrough(statePath, check, rule, files);
@@ -299,7 +300,7 @@ class LintCompilerServerMain {
 			expectStatus('@lint:off $rule, served', served.status, 0);
 		}
 		for (index in 0...files.length)
-			File.saveContent(files[index].absolute, sources[index]);
+			HostFiles.writeText(files[index].absolute, sources[index]);
 		agree("the session once no file turns a rule off", statePath, check, files);
 	}
 
@@ -329,11 +330,11 @@ class LintCompilerServerMain {
 
 	/** Starts a compile server in this process that publishes its state at `statePath`, and waits for it. */
 	static function start(statePath:String):Void {
-		Thread.create(() -> cli.CompilerServer.serve(statePath));
-		var deadline = Sys.time() + 30;
-		while (!FileSystem.exists(statePath) && Sys.time() < deadline)
-			Sys.sleep(0.01);
-		expect(FileSystem.exists(statePath), "the server must publish its state file");
+		Thread.spawn("test", () -> cli.CompilerServer.serve(statePath));
+		var deadline = Clock.unixTime() + 30;
+		while (!HostFiles.exists(statePath) && Clock.unixTime() < deadline)
+			Clock.sleep(0.01);
+		expect(HostFiles.exists(statePath), "the server must publish its state file");
 	}
 
 	/** Each rule through the server agrees with the one-shot lint: its lines, and its status. */
@@ -352,7 +353,7 @@ class LintCompilerServerMain {
 	/** A one-shot line names its file by the absolute path it was given; the server's by the display path. */
 	static function displayed(line:String, files:Array<LintedFile>):String {
 		for (file in files)
-			if (StringTools.startsWith(line, file.absolute + ":"))
+			if (line.startsWith(file.absolute + ":"))
 				return file.display + line.removePrefix(file.absolute);
 		return line;
 	}
@@ -368,7 +369,7 @@ class LintCompilerServerMain {
 	}
 
 	static function request(statePath:String, request:CompilerServerRequest):Answer {
-		var state = CompilerServerProtocol.decodeState(File.getContent(statePath));
+		var state = CompilerServerProtocol.decodeState(HostFiles.readText(statePath));
 		if (state == null)
 			throw "the server's state file does not describe it";
 		var socket = TcpStream.connectTo("127.0.0.1", state.port).unwrap();
@@ -403,8 +404,8 @@ class LintCompilerServerMain {
 			throw message;
 
 	static function write(base:String, path:String, lines:Array<String>):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, lines.join("\n"));
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, lines.join("\n"));
 	}
 }

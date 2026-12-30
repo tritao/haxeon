@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -50,7 +51,7 @@ class StableLambdaPatchMain {
 			compiler.update("Main.hx", edit.source);
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-				throw 'Adding ${edit.label} required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
+				throw 'Adding ${edit.label} required a reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ")}';
 			live.apply(new Patch(build.revision, changed.revision,
 				Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 				changed.changedFunctions)).unwrap();
@@ -59,6 +60,6 @@ class StableLambdaPatchMain {
 			build = changed;
 		}
 		live.dispose();
-		Sys.println("PASS: lambdas keep their names when code around them moves");
+		println("PASS: lambdas keep their names when code around them moves");
 	}
 }

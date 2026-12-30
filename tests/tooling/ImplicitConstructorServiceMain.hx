@@ -34,7 +34,7 @@ class ImplicitConstructorServiceMain {
 		expect(edited != null && edited.label == "new(n:Int, k:Int = 0)",
 			"editing the base constructor updates the derived signature");
 
-		Sys.println("PASS: implicit constructors in the language service");
+		println("PASS: implicit constructors in the language service");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

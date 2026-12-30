@@ -1,12 +1,13 @@
 import build.WorkspaceManifest;
 import cli.CliDocAndFormatCommands;
 import cli.CliHelp;
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 import workspace.WorkspaceFiles;
 
 /**
@@ -23,17 +24,17 @@ class LintExcludeFilesByRuleMain {
 		"import std.thread.Mutex;\n\nfunction hold(mutex:Mutex):Void {\n\tmutex.acquire();\n}\n";
 
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "exclude-by-rule-" + Std.random(0x7fffffff)]);
-		checkMatching(Path.join([base, "matching"]));
-		checkErrors(Path.join([base, "errors"]));
-		checkFileRules(Path.join([base, "files"]));
-		checkFix(Path.join([base, "fix"]));
-		checkTypedFileRules(Path.join([base, "typed-files"]));
-		checkTypedWorkspace(Path.join([base, "typed-workspace"]));
+		var base = Paths.join([HostFiles.absolutePath("out"), "exclude-by-rule-" + SystemRandom.next(0x7fffffff)]);
+		checkMatching(Paths.join([base, "matching"]));
+		checkErrors(Paths.join([base, "errors"]));
+		checkFileRules(Paths.join([base, "files"]));
+		checkFix(Paths.join([base, "fix"]));
+		checkTypedFileRules(Paths.join([base, "typed-files"]));
+		checkTypedWorkspace(Paths.join([base, "typed-workspace"]));
 		if (!(CliHelp.command("lint") ?? "").contains("[lint.excludeFilesByRule]"))
 			throw "haxeon lint --help does not mention [lint.excludeFilesByRule]";
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: [lint.excludeFilesByRule] leaves files out of single lint rules");
+		println("PASS: [lint.excludeFilesByRule] leaves files out of single lint rules");
 	}
 
 	/** The entries match as those of `excludeFiles` do: each pattern leaves out the same files in either place. */
@@ -60,7 +61,7 @@ class LintExcludeFilesByRuleMain {
 			if (files.sources().length != paths.length)
 				throw '"$pattern" took files from the workspace, not only from a rule';
 			for (path in paths) {
-				var full = Path.join([FileSystem.fullPath(root), path]),
+				var full = Paths.join([HostFiles.fullPath(root), path]),
 					rules = files.excludedRules(full).join(",");
 				equal(rules, expected.indexOf(path) >= 0 ? "shadowed-local" : "",
 					'the rules "$pattern" keeps from $path');
@@ -70,18 +71,18 @@ class LintExcludeFilesByRuleMain {
 			workspace(root, '[lint]\nexcludeFiles = ["$pattern"]\n');
 			var global = WorkspaceFiles.load(file(root));
 			for (path in paths)
-				equal(Std.string(global.excludes(Path.join([FileSystem.fullPath(root), path]))),
-					Std.string(expected.indexOf(path) >= 0), 'whether excludeFiles "$pattern" excludes $path');
+				equal(ValueText.of(global.excludes(Paths.join([HostFiles.fullPath(root), path]))),
+					ValueText.of(expected.indexOf(path) >= 0), 'whether excludeFiles "$pattern" excludes $path');
 		}
 		// A group stands for its rules, and adds to what a rule of it lists.
 		workspace(root,
 			'[lint.excludeFilesByRule]\ncorrectness = ["kit/src/A.hx"]\nshadowed-local = ["gen/H.hx"]\n');
 		var files = WorkspaceFiles.load(file(root)),
-			grouped = files.excludedRules(Path.join([FileSystem.fullPath(root), "kit/src/A.hx"]));
+			grouped = files.excludedRules(Paths.join([HostFiles.fullPath(root), "kit/src/A.hx"]));
 		for (rule in ["shadowed-local", "unbound-local", "missing-import"])
 			if (grouped.indexOf(rule) < 0)
 				throw 'Expected "correctness" to stand for "$rule", got $grouped';
-		equal(files.excludedRules(Path.join([FileSystem.fullPath(root), "gen/H.hx"])).join(","), "shadowed-local",
+		equal(files.excludedRules(Paths.join([HostFiles.fullPath(root), "gen/H.hx"])).join(","), "shadowed-local",
 			"the rules of gen/H.hx");
 		equal(files.excludedRules("/elsewhere/kit/src/A.hx").join(","), "",
 			"the rules of a file outside the workspace");
@@ -99,7 +100,7 @@ class LintExcludeFilesByRuleMain {
 			var message = "";
 			try
 				WorkspaceManifest.load(file(root))
-			catch (error:haxe.Exception)
+			catch (error:Exception)
 				message = error.message;
 			if (!message.contains("[lint.excludeFilesByRule]") || !message.contains(fragment))
 				throw 'Expected an error on "$entry" naming $fragment, got "$message"';
@@ -112,7 +113,7 @@ class LintExcludeFilesByRuleMain {
 			'version = 1\n[package]\nname = "kit"\n\n[lint]\nenable = ["no-unsafe-cast", "no-dynamic", "shadowed-local"]\n');
 		write(root, "kit/src/Mixed.hx", MIXED);
 		function status(arguments:Array<String>, expected:Int, what:String):Void
-			equal(Std.string(LintCommand.run(arguments.concat(["--workspace", file(root)]))), Std.string(expected),
+			equal(ValueText.of(LintCommand.run(arguments.concat(["--workspace", file(root)]))), ValueText.of(expected),
 				'the status of lint with $what');
 		function each(casts:Int, dynamics:Int, shadows:Int, what:String):Void {
 			status(["--only", "no-unsafe-cast"], casts, '$what: no-unsafe-cast');
@@ -129,7 +130,7 @@ class LintExcludeFilesByRuleMain {
 		status([], 1, "the manifest's rules, one excluded");
 		write(root, "kit/src/Other.hx", MIXED);
 		each(1, 1, 1, "another file");
-		FileSystem.deleteFile(Path.join([root, "kit/src/Other.hx"]));
+		HostFiles.deleteFile(Paths.join([root, "kit/src/Other.hx"]));
 
 		workspace(root,
 			'[lint.excludeFilesByRule]\nshadowed-local = ["Mixed.hx"]\nno-dynamic = ["kit/**"]\nno-unsafe-cast = ["*.hx"]\n');
@@ -150,14 +151,14 @@ class LintExcludeFilesByRuleMain {
 		// The [lint] section of a policy file stands for the workspace's.
 		workspace(root, "");
 		write(root, "policy.toml", '[lint.excludeFilesByRule]\nshadowed-local = ["kit/**"]\n');
-		status(["--only", "shadowed-local", "--layering", Path.join([root, "policy.toml"])], 0, "a policy file");
-		status(["--only", "no-dynamic", "--layering", Path.join([root, "policy.toml"])], 1,
+		status(["--only", "shadowed-local", "--layering", Paths.join([root, "policy.toml"])], 0, "a policy file");
+		status(["--only", "no-dynamic", "--layering", Paths.join([root, "policy.toml"])], 1,
 			"another rule and a policy file");
 
 		// The formatter has no lint rules, so it still reads the file.
 		workspace(root, '[lint.excludeFilesByRule]\nall = ["Mixed.hx"]\n');
 		write(root, "kit/src/Mixed.hx", "function  spaced( ):Void {}\n");
-		equal(Std.string(CliDocAndFormatCommands.fmt(["--check", "--workspace", file(root)])), "1", "fmt --check");
+		equal(ValueText.of(CliDocAndFormatCommands.fmt(["--check", "--workspace", file(root)])), "1", "fmt --check");
 	}
 
 	/** `--fix` applies the other rules' fixes to the file, and none of the excluded rule. */
@@ -167,9 +168,9 @@ class LintExcludeFilesByRuleMain {
 		write(root, "kit/haxeon.toml", 'version = 1\n[package]\nname = "kit"\n');
 		write(root, "kit/src/Fixed.hx", source);
 		workspace(root, '[lint.excludeFilesByRule]\nredundant-argument-name = ["Fixed.hx"]\n');
-		equal(Std.string(LintCommand.run(["--fix", "--workspace", file(root)])), "0", "the status of --fix");
-		equal(File.getContent(Path.join([root, "kit/src/Fixed.hx"])),
-			StringTools.replace(source, "resize(0)", "truncate(0)"),
+		equal(ValueText.of(LintCommand.run(["--fix", "--workspace", file(root)])), "0", "the status of --fix");
+		equal(HostFiles.readText(Paths.join([root, "kit/src/Fixed.hx"])),
+			source.replace("resize(0)", "truncate(0)"),
 			"the fixed file");
 	}
 
@@ -182,7 +183,7 @@ class LintExcludeFilesByRuleMain {
 		workspace(root, '[lint.excludeFilesByRule]\nmutex-defer-release = ["One.hx"]\n');
 		var calls:Array<String> = [];
 		LintCommand.run(["--workspace", file(root)], null, (rule, files, fix) -> {
-			calls.push('$rule ${[for (path in files) Path.withoutDirectory(path)].join(",")}');
+			calls.push('$rule ${[for (path in files) Paths.withoutDirectory(path)].join(",")}');
 			return 0;
 		});
 		equal(calls.join("; "), "discarded-result One.hx,Two.hx; mutex-defer-release Two.hx", "the typed runs");
@@ -202,7 +203,7 @@ class LintExcludeFilesByRuleMain {
 			if (report.failed)
 				throw 'The workspace does not type: ${report.lines.join("\n")}';
 			// Up to the extension, not the first colon: a Windows path has one after its drive.
-			return [for (line in report.lines) Path.withoutDirectory(Needed.present(line.splitOnce(".hx:"),
+			return [for (line in report.lines) Paths.withoutDirectory(Needed.present(line.splitOnce(".hx:"),
 				line).before + ".hx")]
 				.join(",");
 		}
@@ -220,7 +221,7 @@ class LintExcludeFilesByRuleMain {
 	}
 
 	static function file(root:String):String
-		return Path.join([root, "demo.workspace.toml"]);
+		return Paths.join([root, "demo.workspace.toml"]);
 
 	static function workspace(root:String, lint:String):Void
 		write(root, "demo.workspace.toml", 'version = 1\n\n[[projects]]\npath = "kit/haxeon.toml"\n\n$lint');
@@ -230,8 +231,8 @@ class LintExcludeFilesByRuleMain {
 			throw 'Expected $what to be "$expected", got "$actual"';
 
 	static function write(root:String, relative:String, text:String):Void {
-		var path = Path.join([root, relative]);
-		FileSystem.createDirectory(Path.directory(path));
-		File.saveContent(path, text);
+		var path = Paths.join([root, relative]);
+		HostFiles.createDirectory(Paths.directory(path));
+		HostFiles.writeText(path, text);
 	}
 }

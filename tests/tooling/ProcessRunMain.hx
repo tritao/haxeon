@@ -1,7 +1,10 @@
-import haxe.io.Path;
+import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.ProcessStatus;
-import sys.FileSystem;
-import sys.io.File;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 /**
  * `ProcessStatus.run`, which the CLI starts its children with (the CLI's bytecode while the executable built ahead of time is
@@ -11,31 +14,34 @@ import sys.io.File;
  */
 class ProcessRunMain {
 	static function main():Void {
-		if (Sys.systemName() == "Windows") {
-			Sys.println("SKIP: the cases run /bin/sh");
+		if (HostSystem.systemName() == "Windows") {
+			println("SKIP: the cases run /bin/sh");
 			return;
 		}
 		var awkward = ["a b", "it's", "\"quoted\"", "$HOME", "`id`", "; exit 9", "back\\slash", "", "*", "line\nbreak"];
 		// The program writes back each argument it got, ended by \x01 (a HashLink string may not hold NUL).
-		var written = Path.join([Sys.getEnv("TMPDIR") ?? "/tmp", 'haxeon-process-run-${Std.random(1000000)}']);
+		var written = Paths.join([
+			Environment.variable("TMPDIR") ?? "/tmp",
+			'haxeon-process-run-${SystemRandom.next(1000000)}'
+		]);
 		expect(ProcessStatus.run("/bin/sh", ["-c", 'printf "%s\\001" "$$@" > "$$0"', written].concat(awkward)), 0,
 			"arguments that a shell would reread");
-		var echoed = File.getContent(written).split("\x01");
-		FileSystem.deleteFile(written);
+		var echoed = HostFiles.readText(written).split("\x01");
+		HostFiles.deleteFile(written);
 		echoed.pop();
 		if (echoed.join("|") != awkward.join("|") || echoed.length != awkward.length)
-			throw new haxe.Exception('the arguments arrived as ${echoed.map(item -> '[$item]').join(" ")}');
+			throw new Exception('the arguments arrived as ${echoed.map(item -> '[$item]').join(" ")}');
 		// 4000 arguments of 64 characters: 256 KB, twice what one shell command line may hold.
-		var many = [for (index in 0...4000) StringTools.lpad(Std.string(index), "0", 64)];
+		var many = [for (index in 0...4000) ValueText.of(index).padStart(64, "0")];
 		expect(ProcessStatus.run("/bin/sh",
 			["-c", '[ $$# -eq 4000 ] && [ "$${4000}" = "${many[3999]}" ]', "sh"].concat(many)), 0,
 			"256 KB of arguments");
 		expect(ProcessStatus.run("/bin/sh", ["-c", "exit 7"]), 7, "an exit code");
 		expect(ProcessStatus.run("/nonexistent/haxeon-process-run", []), 127, "a program that is not there");
-		Sys.println("PASS: ProcessStatus.run passes each argument as given, 256 KB of them too, and returns the exit code");
+		println("PASS: ProcessStatus.run passes each argument as given, 256 KB of them too, and returns the exit code");
 	}
 
 	static function expect(actual:Int, expected:Int, what:String):Void
 		if (actual != expected)
-			throw new haxe.Exception('$what: exit $actual, expected $expected');
+			throw new Exception('$what: exit $actual, expected $expected');
 }

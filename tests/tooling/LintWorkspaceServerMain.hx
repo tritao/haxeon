@@ -1,16 +1,16 @@
+import compiler.core.Paths;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.LintedFile;
 import compiler.driver.CompilerServerResponses;
-import haxe.Exception;
-import haxe.io.Path;
 import lint.LintCompilers;
 import lint.TypedLint;
 import lint.TypedLint.TypedLintReport;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
 import std.net.TcpStream;
-import sys.FileSystem;
-import sys.io.File;
-import sys.thread.Thread;
+import std.thread.Thread;
+import std.time.Clock;
 
 private typedef Answer = {
 	final lines:Array<String>;
@@ -30,7 +30,8 @@ class LintWorkspaceServerMain {
 	static final CHANGED = ["unbound-local", "no-typedef-mutation", "unreachable"];
 
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-workspace-server-" + Std.random(0x7fffffff)]);
+		var base = Paths.join([HostFiles.absolutePath("out"),
+			"lint-workspace-server-" + SystemRandom.next(0x7fffffff)]);
 		try
 			test(base)
 		catch (error:Exception) {
@@ -38,7 +39,7 @@ class LintWorkspaceServerMain {
 			throw error;
 		}
 		_ = FileTree.removeAll(base);
-		Sys.println("PASS: a compile server lints across a workspace's projects with warm compilers, as a cold lint does");
+		println("PASS: a compile server lints across a workspace's projects with warm compilers, as a cold lint does");
 	}
 
 	static function test(base:String):Void {
@@ -61,7 +62,7 @@ class LintWorkspaceServerMain {
 			''
 		]);
 		write(base, "alone/Script.hx", ['function script():Int {', '	var never;', '	return 1;', '}', '']);
-		var workspace = Path.join([base, "demo.workspace.toml"]);
+		var workspace = Paths.join([base, "demo.workspace.toml"]);
 		write(base, "demo.workspace.toml", ['version = 1'].concat([
 			for (name in ["base", "mid", "top"])
 				'\n[[projects]]\npath = "$name/haxeon.toml"\nname = "$name"'
@@ -73,11 +74,11 @@ class LintWorkspaceServerMain {
 			"mid/src/mid/Mover.hx",
 			"top/src/top/Clean.hx"
 		];
-		var state = Path.join([base, "server.json"]);
-		Thread.create(() -> cli.CompilerServer.serve(state));
-		var deadline = Sys.time() + 30;
-		while (!FileSystem.exists(state) && Sys.time() < deadline)
-			Sys.sleep(0.01);
+		var state = Paths.join([base, "server.json"]);
+		Thread.spawn("test", () -> cli.CompilerServer.serve(state));
+		var deadline = Clock.unixTime() + 30;
+		while (!HostFiles.exists(state) && Clock.unixTime() < deadline)
+			Clock.sleep(0.01);
 
 		agree("a new server", state, base, workspace, names, "Loose.hx:4:", CompilerServerProtocol.PROJECT_LINT_RULES);
 		agree("a warm server", state, base, workspace, names, "Loose.hx:4:");
@@ -107,7 +108,7 @@ class LintWorkspaceServerMain {
 		write(base, "mid/src/mid/Added.hx", ['package mid;', '', 'function added():Void {', '	var fresh;', '}', '']);
 		names.push("mid/src/mid/Added.hx");
 		agree("an added file", state, base, workspace, names, "Added.hx:4:");
-		FileSystem.deleteFile(Path.join([base, "mid/src/mid/Added.hx"]));
+		HostFiles.deleteFile(Paths.join([base, "mid/src/mid/Added.hx"]));
 		names.pop();
 		agree("a removed file", state, base, workspace, names, "Loose.hx:5:");
 
@@ -141,9 +142,9 @@ class LintWorkspaceServerMain {
 		// What does not load is left to the command, which says why.
 		var refused = request(state, LintWorkspace({
 			rule: "unbound-local",
-			stdlib: FileSystem.absolutePath(STDLIB),
+			stdlib: HostFiles.absolutePath(STDLIB),
 			files: null,
-			workspace: {file: Path.join([base, "none.toml"]), paths: [], policy: null}
+			workspace: {file: Paths.join([base, "none.toml"]), paths: [], policy: null}
 		}));
 		expect(refused.status == CompilerServerProtocol.LINT_OUTSIDE_PROGRAM && refused.lines.length == 0
 			&& refused.errors.length == 0,
@@ -181,7 +182,7 @@ class LintWorkspaceServerMain {
 				'$label: got ${found.lines.join("\n")}');
 		}
 		for (name in ["mid/src/mid/Caller.hx", "base/src/base/Helper.hx"]) {
-			FileSystem.deleteFile(Path.join([base, name]));
+			HostFiles.deleteFile(Paths.join([base, name]));
 			names.pop();
 		}
 	}
@@ -209,7 +210,7 @@ class LintWorkspaceServerMain {
 				'many/src/many/$name.hx'
 		];
 		for (left in [[], ["Syntax"], ["Syntax", "Lost"], ["Syntax", "Lost", "Signature"], ["Wrong"]]) {
-			var names = [for (name in all) if (!Lambda.exists(left, out -> name.contains('/$out.hx'))) name],
+			var names = [for (name in all) if (!left.exists(out -> name.contains('/$out.hx'))) name],
 				lines:Array<String> = [],
 				errors:Array<String> = [];
 			for (name in names) {
@@ -225,12 +226,12 @@ class LintWorkspaceServerMain {
 			// Of a file that is not linted itself, a name that needs an import is an error, and not a finding.
 			errors = [
 				for (error in errors)
-					if (!Lambda.exists(lines,
-					line -> error.contains("/" + Needed.present(line.splitOnce(": "), line).before + ":")))
+					if (!lines.exists(line -> error.contains("/" + Needed.present(line.splitOnce(": "),
+					line).before + ":")))
 					error
 			];
-			errors.sort(Reflect.compare);
-			met.sort(Reflect.compare);
+			std.Comparison.sort(errors);
+			std.Comparison.sort(met);
 			expect(lines.length > 0 && together.lines.join("\n") == lines.join("\n"),
 				'without $left: expected\n${lines.join("\n")}\ngot\n${together.lines.join("\n")}');
 			expect(met.join("\n") == errors.join("\n"),
@@ -255,7 +256,7 @@ class LintWorkspaceServerMain {
 				"a kept answer is a cold lint's");
 			expect((warm.recalled > 0) == (step % 2 == 1), 'step $step recalled ${warm.recalled} answers');
 		}
-		FileSystem.deleteFile(Path.join([base, "top/src/top/Text.hx"]));
+		HostFiles.deleteFile(Paths.join([base, "top/src/top/Text.hx"]));
 		for (rule in ["unbound-local", "throw-non-exception"]) {
 			warm.begin();
 			TypedLint.findFiles(rule, filesOf(base, names), STDLIB, warm);
@@ -277,7 +278,7 @@ class LintWorkspaceServerMain {
 					'$label: expected "$unbound" and Script.hx in\n${served.lines.join("\n")}');
 			same('$label, $rule over the workspace', request(state, LintWorkspace({
 				rule: rule,
-				stdlib: FileSystem.absolutePath(STDLIB),
+				stdlib: HostFiles.absolutePath(STDLIB),
 				files: null,
 				workspace: {file: workspace, paths: [], policy: null}
 			})), answerOf(TypedLint.findWorkspace(rule, workspace, [], base, STDLIB)));
@@ -286,7 +287,7 @@ class LintWorkspaceServerMain {
 	static function lint(state:String, rule:String, base:String, names:Array<String>):Answer
 		return request(state, LintWorkspace({
 			rule: rule,
-			stdlib: FileSystem.absolutePath(STDLIB),
+			stdlib: HostFiles.absolutePath(STDLIB),
 			files: filesOf(base, names),
 			workspace: null
 		}));
@@ -302,7 +303,7 @@ class LintWorkspaceServerMain {
 		};
 
 	static function filesOf(base:String, names:Array<String>):Array<LintedFile>
-		return [for (name in names) {absolute: Path.join([base, name]), display: name}];
+		return [for (name in names) {absolute: Paths.join([base, name]), display: name}];
 
 	static function same(label:String, served:Answer, expected:Answer):Void {
 		expect(served.lines.join("\n") == expected.lines.join("\n"),
@@ -313,7 +314,7 @@ class LintWorkspaceServerMain {
 	}
 
 	static function request(statePath:String, request:CompilerServerRequest):Answer {
-		var state = CompilerServerProtocol.decodeState(File.getContent(statePath));
+		var state = CompilerServerProtocol.decodeState(HostFiles.readText(statePath));
 		if (state == null)
 			throw new Exception("the server's state file does not describe it");
 		var socket = TcpStream.connectTo("127.0.0.1", state.port).unwrap();
@@ -340,9 +341,9 @@ class LintWorkspaceServerMain {
 		].concat([for (dependency in dependencies) '$dependency = { path = "../$dependency" }']).concat(['']));
 
 	static function write(base:String, path:String, lines:Array<String>):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, lines.join("\n"));
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, lines.join("\n"));
 	}
 
 	static function expect(condition:Bool, message:String):Void

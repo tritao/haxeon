@@ -3,8 +3,9 @@ import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerRequest.QueryStoreMode;
 import compiler.driver.CompilerSession;
 import compiler.driver.QueryStoreFiles;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.DynamicAccess;
+import runtime.SystemRandom;
 
 /**
  * A compile session's query store on disk (`--build-cache`, ADR 0025): a session writes it after a build it answered (the compile
@@ -14,13 +15,13 @@ import sys.io.File;
  */
 class QueryStoreSessionMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/query-store-session-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/query-store-session-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var main = root + "/Main.hx", stores = root + "/stores";
 		// A build of `value`, which writes the store unless `stored` is false, or only reads it when `readOnly`.
 		function build(session:CompilerSession, value:Int, ?define:String,
 				?stored:Bool, readOnly:Bool = false, deferred:Bool = false):compiler.Compiler.CompileResult {
-			File.saveContent(main, "class Main {\n"
+			HostFiles.writeText(main, "class Main {\n"
 				+ "  static function scale(by:Int):Int return by * " + value + ";\n"
 				+ "  public static function main():Void println(scale(2));\n"
 				+ "}\n");
@@ -31,10 +32,10 @@ class QueryStoreSessionMain {
 				arguments.push("--define=" + define);
 			var request = CompilerArguments.parse(arguments.concat([main]));
 			if (stored != false && readOnly) {
-				var copy = Reflect.copy(request);
+				var copy = DynamicAccess.copy(request);
 				if (copy != null) {
 					request = copy;
-					Reflect.setField(request, "queryStore", QueryStoreMode.Read(stores));
+					DynamicAccess.setField(request, "queryStore", QueryStoreMode.Read(stores));
 				}
 			}
 			var result = CompilerDriver.compile(request, _ -> {}, session);
@@ -68,9 +69,9 @@ class QueryStoreSessionMain {
 		expect(QueryStoreFiles.count(store) == segments + 1, "a restarted session adds to the store it loaded");
 		expect(segmentSize(store, segments) < whole, "a restarted session writes a segment, not the whole store");
 		// An edit built from a loaded store writes the module a fresh session writes for the edited sources.
-		var edited = File.getBytes(root + "/main.hl");
+		var edited = HostFiles.readBytes(root + "/main.hl");
 		build(new CompilerSession(), 3, null, false);
-		expect(File.getBytes(root + "/main.hl").compare(edited) == 0,
+		expect(HostFiles.readBytes(root + "/main.hl").compare(edited) == 0,
 			"an edit built after a restart writes another module than a fresh build of the same sources");
 
 		// A store read only is loaded and never written: the edit lowers only what changed, and the store keeps its segments.
@@ -119,9 +120,9 @@ class QueryStoreSessionMain {
 
 	/** The size of the store's segment at `index`, oldest first. */
 	static function segmentSize(store:String, index:Int):Int {
-		var names = [for (name in FileSystem.readDirectory(store)) if (StringTools.endsWith(name, ".segment")) name];
-		names.sort(Reflect.compare);
-		return File.getBytes(store + "/" + names[index]).length;
+		var names = [for (name in HostFiles.readDirectory(store)) if (name.endsWith(".segment")) name];
+		std.Comparison.sort(names);
+		return HostFiles.readBytes(store + "/" + names[index]).length;
 	}
 
 	static function expect(value:Bool, message:String):Void

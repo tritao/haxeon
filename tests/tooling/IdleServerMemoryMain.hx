@@ -1,6 +1,6 @@
 import compiler.core.Parallel;
 import compiler.driver.ProcessMemory;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.memory.Collector;
 
 /**
@@ -17,15 +17,15 @@ class IdleServerMemoryMain {
 		var before = Collector.heapBytes();
 		var sum = work();
 		if (sum != BLOCKS)
-			throw new haxe.Exception('the pool ran $sum of $BLOCKS pieces');
+			throw new Exception('the pool ran $sum of $BLOCKS pieces');
 		var during = (Collector.heapBytes() - before).toFloat();
 		if (during < BLOCKS * BLOCK_BYTES / 2)
-			throw new haxe.Exception('the job held only $during bytes, too few to tell');
+			throw new Exception('the job held only $during bytes, too few to tell');
 		ProcessMemory.whileIdle();
 		var kept = (Collector.heapBytes() - before).toFloat();
 		if (kept > BLOCKS * BLOCK_BYTES / 4)
-			throw new haxe.Exception('an idle server keeps ${Math.round(kept / BLOCK_BYTES)} MB of a finished ${BLOCKS} MB job');
-		Sys.println("idle server memory: OK");
+			throw new Exception('an idle server keeps ${Math.round(kept / BLOCK_BYTES)} MB of a finished ${BLOCKS} MB job');
+		println("idle server memory: OK");
 	}
 
 	/** A job of the pool over blocks only it holds, as the store's writer runs one over the bodies it decoded. */

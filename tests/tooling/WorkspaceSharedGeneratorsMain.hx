@@ -12,18 +12,22 @@ import build.execution.ExecutionAction;
 import build.execution.ExecutionPlan;
 import build.execution.Executor;
 import build.provider.GeneratorProvider;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import driver.NamedMains;
-import haxe.Json;
-import haxe.io.Path;
 import lint.SharedLint.LintMember;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
 import platform.Target;
 import platform.TargetLayout;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
+import runtime.NumberText;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import std.fs.Files;
+import std.fs.Path;
+import std.process.Environment;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace;
 
@@ -41,16 +45,16 @@ class WorkspaceSharedGeneratorsMain {
 	static function main():Void {
 		var restore = NamedMains.keeping(["HAXEON_COMPILER_IDLE_SECONDS"]);
 		// The projects' compile servers answer every check here after the first; then they are not needed.
-		Sys.putEnv("HAXEON_COMPILER_IDLE_SECONDS", "20");
+		Environment.setVariable("HAXEON_COMPILER_IDLE_SECONDS", "20");
 		var test = new WorkspaceSharedGeneratorsMain();
 		try {
 			test.run();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			FileTree.removeAll(test.root).unwrap();
 			throw error;
 		}
 		FileTree.removeAll(test.root).unwrap();
-		Sys.println("PASS: a workspace's projects share the modules [[generate]] items make");
+		println("PASS: a workspace's projects share the modules [[generate]] items make");
 		restore();
 	}
 
@@ -72,11 +76,11 @@ class WorkspaceSharedGeneratorsMain {
 	/** Every reader and maker of the module names one file, for each target. */
 	function testOnePath():Void {
 		var alpha = resolve("alpha"), beta = resolve("beta"), shared = moduleOf(alpha);
-		expect(StringTools.startsWith(shared, Path.join([root, "build/workspace/generators/genlib-"])),
+		expect(shared.startsWith(Paths.join([root, "build/workspace/generators/genlib-"])),
 			'the workspace\'s build root holds the module, not $shared');
 		same(shared, moduleOf(beta), "the other project's build");
 		same(shared, moduleOf(alpha, Target.parse("wasm32")), "a build for another target");
-		var workspace = WorkspaceManifest.load(Path.join([root, "demo.workspace.toml"]));
+		var workspace = WorkspaceManifest.load(Paths.join([root, "demo.workspace.toml"]));
 		for (checkOnly in [true, false]) {
 			var lowered = WorkspaceBuild.lower(workspace, workspace.projects, ProjectDiscovery.discover, sdk, [],
 				checkOnly),
@@ -85,8 +89,8 @@ class WorkspaceSharedGeneratorsMain {
 				"a workspace plan has one action for both projects");
 			same(shared, moduleIn(actions[0]), "a workspace plan");
 			for (action in lowered.plan.actions)
-				if (StringTools.startsWith(action.id.key(), "compile-"))
-					expect(StringTools.startsWith(action.id.key(), "compile-project:") == false
+				if (action.id.key().startsWith("compile-"))
+					expect(action.id.key().startsWith("compile-project:") == false
 						|| action.inputs.indexOf(shared) >= 0, '${action.id} reads the shared module');
 		}
 
@@ -101,8 +105,8 @@ class WorkspaceSharedGeneratorsMain {
 		onlyModule(shared);
 		for (name in ["alpha", "beta"]) {
 			var editor = new ProjectWorkspace();
-			editor.initialize({rootUri: "file://" + Path.join([root, name])}, new EditorSources());
-			var configuration = editor.configurationFor(Path.join([root, name, "src/Main.hx"]));
+			editor.initialize({rootUri: "file://" + Paths.join([root, name])}, new EditorSources());
+			var configuration = editor.configurationFor(Paths.join([root, name, "src/Main.hx"]));
 			expect(configuration != null && configuration.classPaths.contains(sourceRoot),
 				'the language server reads $name\'s module from $sourceRoot');
 		}
@@ -120,7 +124,7 @@ class WorkspaceSharedGeneratorsMain {
 		schema("genlib", 2);
 		expect(!generate(alpha).skipped && defaultIn(shared) == 2,
 			"a build whose own last input is back does not take another's module for its own");
-		File.saveContent(shared, "damaged");
+		HostFiles.writeText(shared, "damaged");
 		expect(!generate(beta).skipped && defaultIn(shared) == 2,
 			"a module that is not what the schema makes is replaced");
 		schema("genlib", 1);
@@ -136,28 +140,28 @@ class WorkspaceSharedGeneratorsMain {
 		expect(own != shared, "two packages of one name have two modules");
 		expect(!generate(gamma).skipped && defaultIn(own) == 9 && defaultIn(shared) == 1 && generate(alpha).skipped,
 			"neither package's module replaces the other's");
-		FileTree.removeAll(Path.join([root, "gamma"])).unwrap();
-		FileTree.removeAll(Path.join([root, "other"])).unwrap();
-		FileTree.removeAll(Path.join([root, "build"])).unwrap();
+		FileTree.removeAll(Paths.join([root, "gamma"])).unwrap();
+		FileTree.removeAll(Paths.join([root, "other"])).unwrap();
+		FileTree.removeAll(Paths.join([root, "build"])).unwrap();
 	}
 
 	/** Without a workspace, a project's module is in its own build directory, whatever the target. */
 	function testOutsideWorkspace():Void {
-		var workspaceFile = Path.join([root, "demo.workspace.toml"]), content = File.getContent(workspaceFile);
-		FileSystem.deleteFile(workspaceFile);
+		var workspaceFile = Paths.join([root, "demo.workspace.toml"]), content = HostFiles.readText(workspaceFile);
+		HostFiles.deleteFile(workspaceFile);
 		for (name in ["alpha", "beta"])
-			expect(StringTools.startsWith(moduleOf(resolve(name)), Path.join([root, name, "build/generators/genlib-"])),
+			expect(moduleOf(resolve(name)).startsWith(Paths.join([root, name, "build/generators/genlib-"])),
 				'$name alone keeps its module in its build directory');
-		File.saveContent(workspaceFile, content);
+		HostFiles.writeText(workspaceFile, content);
 	}
 
 	/** The commands, several at once on a workspace nothing has built yet. */
 	function testCommands():Void {
 		var shared = moduleOf(resolve("alpha")),
-			elsewhere = Path.join([
+			elsewhere = Paths.join([
 				root,
 				"../",
-				Path.withoutDirectory(root) + "-elsewhere"
+				Paths.withoutDirectory(root) + "-elsewhere"
 			]);
 		// `--build-dir` first, while there is no module in the workspace that it could have made or read.
 		try {
@@ -167,7 +171,7 @@ class WorkspaceSharedGeneratorsMain {
 			var isolated = found(elsewhere);
 			expect(isolated.length == 1 && isolated[0].contains("/generators/genlib-"),
 				"a build with --build-dir makes the module there: " + isolated.join(", "));
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			FileTree.removeAll(elsewhere).unwrap();
 			throw error;
 		}
@@ -182,7 +186,7 @@ class WorkspaceSharedGeneratorsMain {
 		for (name in ["alpha", "beta"])
 			program(name, 5, "revision");
 		// Workspace tests do not run on Windows (`WorkspaceBuild.withTests`).
-		succeed(Sys.systemName() == "Windows" ? [check]
+		succeed(HostSystem.systemName() == "Windows" ? [check]
 			: [check, ["workspace", "test", "--workspace", "demo.workspace.toml", "--jobs", "4"]]);
 		onlyModule(shared);
 		expect(defaultIn(shared) == 5, "the edited schema's module replaced the first");
@@ -194,16 +198,17 @@ class WorkspaceSharedGeneratorsMain {
 
 	/** Runs the `haxeon` commands at once, in the workspace; each must succeed. */
 	function succeed(commands:Array<Array<String>>):Void {
-		var launcher = Path.join([sdk, "bin", Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]),
-			previous = Sys.getCwd();
-		Sys.setCwd(root);
-		var running = [for (command in commands) new Process(launcher, command)];
-		Sys.setCwd(previous);
+		var launcher = Paths.join([sdk, "bin", HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]),
+			previous = Files.workingDirectory().toString();
+		_ = Files.setWorkingDirectory(Path.of(root)).unwrap();
+		var running = [for (command in commands) ProcessStatus.start(launcher, command)];
+		_ = Files.setWorkingDirectory(Path.of(previous)).unwrap();
 		var failures:Array<String> = [];
 		for (index in 0...running.length) {
 			var process = running[index],
-				output = process.stdout.readAll().toString() + process.stderr.readAll().toString(),
-				status = process.exitCode();
+				output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
+					+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
+				status = ProcessStatus.wait(process);
 			process.close();
 			if (status != 0)
 				failures.push('haxeon ${commands[index].join(" ")} exited with $status:\n$output');
@@ -230,7 +235,7 @@ class WorkspaceSharedGeneratorsMain {
 		return PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, environment.target,
 			NativeArtifactDemand.None), new LoweringContext(environment, {
 				project: project,
-				output: Path.join([project.buildDirectory, "check", "main"]),
+				output: Paths.join([project.buildDirectory, "check", "main"]),
 				compilerHome: sdk,
 				checkOnly: true,
 				nativesFromHost: true
@@ -241,19 +246,19 @@ class WorkspaceSharedGeneratorsMain {
 
 	static function moduleIn(action:ExecutionAction):String {
 		for (output in action.outputs)
-			if (StringTools.endsWith(output, ".hx"))
+			if (output.endsWith(".hx"))
 				return output;
-		throw new haxe.Exception('${action.id} makes no module');
+		throw new Exception('${action.id} makes no module');
 	}
 
 	function resolve(name:String):ResolvedProject
-		return ProjectDiscovery.discover(Path.join([root, name, "haxeon.toml"]));
+		return ProjectDiscovery.discover(Paths.join([root, name, "haxeon.toml"]));
 
 	/** The default of the schema the module at `path` was made from. */
 	static function defaultIn(path:String):Int {
-		var text = File.getContent(path), declared = text.splitOnce("default = ");
+		var text = HostFiles.readText(path), declared = text.splitOnce("default = ");
 		return declared == null || declared.after.isEmpty() ? -1
-			: Std.parseInt(declared.after.utf8Bytes().slice(0, 1)) ?? -1;
+			: NumberText.parseIntPrefix(declared.after.utf8Bytes().slice(0, 1)) ?? -1;
 	}
 
 	function onlyModule(path:String):Void
@@ -263,13 +268,13 @@ class WorkspaceSharedGeneratorsMain {
 	function found(?directory:String):Array<String> {
 		var copies:Array<String> = [];
 		function search(path:String):Void {
-			if (!FileSystem.isDirectory(path)) {
-				if (Path.withoutDirectory(path) == MODULE)
+			if (!HostFiles.isDirectory(path)) {
+				if (Paths.withoutDirectory(path) == MODULE)
 					copies.push(path);
 				return;
 			}
-			for (name in FileSystem.readDirectory(path))
-				search(Path.join([path, name]));
+			for (name in HostFiles.readDirectory(path))
+				search(Paths.join([path, name]));
 		}
 		search(directory ?? root);
 		return copies;
@@ -303,10 +308,10 @@ class WorkspaceSharedGeneratorsMain {
 
 	/** The packages of this checkout that a generated module imports. */
 	static function schemaPackages():String {
-		var packages = Path.join([FileSystem.fullPath("."), "packages"]);
+		var packages = Paths.join([HostFiles.fullPath("."), "packages"]);
 		return [
 			for (name in ["expression", "document", "schema"])
-				'haxeon-$name = { path = ${Json.stringify(Path.join([packages, name]))} }\n'
+				'haxeon-$name = { path = ${DynamicJson.stringify(Paths.join([packages, name]))} }\n'
 		].join("");
 	}
 
@@ -317,8 +322,8 @@ class WorkspaceSharedGeneratorsMain {
 		BuildSystemTestSupport.expect(condition, message);
 
 	function write(relative:String, text:String):Void {
-		var path = Path.join([root, relative]);
-		FileSystem.createDirectory(Path.directory(path));
-		File.saveContent(path, text);
+		var path = Paths.join([root, relative]);
+		HostFiles.createDirectory(Paths.directory(path));
+		HostFiles.writeText(path, text);
 	}
 }

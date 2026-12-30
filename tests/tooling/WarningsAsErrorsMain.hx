@@ -11,18 +11,21 @@ import cli.CliBuildOptions;
 import cli.CliHelp;
 import compiler.CompileOptions;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.Paths;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.TargetLayout;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.Sdk;
+import runtime.ValueText;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * `--warnings-as-errors` (CLI flag) and `warningsAsErrors = true` (haxeon.toml):
@@ -42,7 +45,7 @@ class WarningsAsErrorsMain {
 		testCliOptionsAndHelp();
 		testDriverWarmAndStored();
 		testInputsAndWorkspaceLowering();
-		Sys.println("PASS: --warnings-as-errors and manifest warningsAsErrors work across compiler, warm sessions, stored builds, and workspace check");
+		println("PASS: --warnings-as-errors and manifest warningsAsErrors work across compiler, warm sessions, stored builds, and workspace check");
 	}
 
 	static function testManifest():Void {
@@ -95,18 +98,18 @@ class WarningsAsErrorsMain {
 		try {
 			// 1. Clean project with --warnings-as-errors: PASS.
 			write(root, "clean/Main.hx", CLEAN_MAIN);
-			var cleanOut = Path.join([root, "clean/main"]);
+			var cleanOut = Paths.join([root, "clean/main"]);
 			var cleanMessages:Array<String> = [];
 			CompilerDriver.check(CompilerArguments.parse([
 				"--no-output",
 				"--target=hl",
 				"--stdlib=stdlib",
 				"--entry=Main",
-				"--root=" + Path.join([root, "clean"]),
+				"--root=" + Paths.join([root, "clean"]),
 				"--output=" + cleanOut,
 				"--warnings-as-errors",
 				"--diagnostic-format=short",
-				Path.join([root, "clean/Main.hx"])
+				Paths.join([root, "clean/Main.hx"])
 			]), null, new CompilerSession(), null, text -> cleanMessages.push(text));
 			expect(cleanMessages.length == 0,
 				"clean project with --warnings-as-errors emits nothing: " + cleanMessages.join("\n"));
@@ -117,9 +120,9 @@ class WarningsAsErrorsMain {
 			//    - without flag again: PASS, warning printed
 			//    - with --warning=unused-local=off and --warnings-as-errors: PASS, nothing emitted
 			write(root, "warn/Main.hx", WARNING_MAIN);
-			var warnFile = Path.join([root, "warn/Main.hx"]);
-			var warnRoot = Path.join([root, "warn"]);
-			var warnOut = Path.join([root, "warn/main"]);
+			var warnFile = Paths.join([root, "warn/Main.hx"]);
+			var warnRoot = Paths.join([root, "warn"]);
+			var warnOut = Paths.join([root, "warn/main"]);
 			var warmSession = new CompilerSession();
 
 			function checkArgs(extra:Array<String>):Array<String>
@@ -167,8 +170,8 @@ class WarningsAsErrorsMain {
 
 			// 3. Stored build result: first compile without flag succeeds and stores W1005;
 			//    second compile answered from the store WITH --warnings-as-errors fails with error W1005.
-			var storeDir = Path.join([root, "store"]);
-			var buildOut = Path.join([root, "warn/main.hl"]);
+			var storeDir = Paths.join([root, "store"]);
+			var buildOut = Paths.join([root, "warn/main.hl"]);
 			function buildArgs(extra:Array<String>):Array<String>
 				return [
 					"--target=hl",
@@ -195,7 +198,7 @@ class WarningsAsErrorsMain {
 				&& storedFailure.diagnostics[0].code == "W1005"
 				&& storedFailure.diagnostics[0].severity.match(Error),
 				"stored build answered with --warnings-as-errors fails with error W1005");
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			FileTree.removeAll(root).unwrap();
 			throw error;
 		}
@@ -205,9 +208,9 @@ class WarningsAsErrorsMain {
 	static function testInputsAndWorkspaceLowering():Void {
 		var root = temporaryDirectory("warnings-as-errors-ws");
 		try {
-			var strictApp = Path.join([root, "strict_app"]);
-			var warnApp = Path.join([root, "warn_app"]);
-			var cleanApp = Path.join([root, "clean_app"]);
+			var strictApp = Paths.join([root, "strict_app"]);
+			var warnApp = Paths.join([root, "warn_app"]);
+			var cleanApp = Paths.join([root, "clean_app"]);
 
 			write(strictApp, "haxeon.toml",
 				'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nwarningsAsErrors = true\n\n[warnings]\nunused-private = "off"\n\n[package]\nname = "strict_app"\n');
@@ -222,8 +225,8 @@ class WarningsAsErrorsMain {
 			write(cleanApp, "src/Main.hx", CLEAN_MAIN);
 
 			// Manifest warningsAsErrors sets CompilerInputs.warningsAsErrors and prepends all=error:<path>
-			var strictProject = ProjectDiscovery.discover(Path.join([strictApp, "haxeon.toml"]));
-			var env = new BuildEnvironment(strictProject.root, Path.join([strictProject.root, "build"]));
+			var strictProject = ProjectDiscovery.discover(Paths.join([strictApp, "haxeon.toml"]));
+			var env = new BuildEnvironment(strictProject.root, Paths.join([strictProject.root, "build"]));
 			var layout = new TargetLayout(env);
 			var inputs = CompilerInputs.of(strictProject, layout);
 			expect(inputs.warningsAsErrors, "CompilerInputs.warningsAsErrors reflects manifest");
@@ -235,7 +238,7 @@ class WarningsAsErrorsMain {
 				env.target, NativeArtifactDemand.None),
 				new LoweringContext(env, {
 					project: strictProject,
-					output: Path.join([strictProject.buildDirectory, "check", "main"]),
+					output: Paths.join([strictProject.buildDirectory, "check", "main"]),
 					compilerHome: Sdk.current(),
 					checkOnly: true
 				}));
@@ -245,10 +248,10 @@ class WarningsAsErrorsMain {
 			// Workspace check lowering with and without --warnings-as-errors
 			write(root, "ws.workspace.toml",
 				'version = 1\nprojects = [\n  { name = "strict_app", path = "strict_app/haxeon.toml" },\n  { name = "warn_app", path = "warn_app/haxeon.toml" },\n  { name = "clean_app", path = "clean_app/haxeon.toml" }\n]\n');
-			var ws = WorkspaceManifest.load(Path.join([root, "ws.workspace.toml"]));
+			var ws = WorkspaceManifest.load(Paths.join([root, "ws.workspace.toml"]));
 			var sdkHome = Sdk.current();
 			if (sdkHome == null)
-				throw new haxe.Exception("missing SDK");
+				throw new Exception("missing SDK");
 
 			var loweredDefault = WorkspaceBuild.lower(ws, ws.projects, ProjectDiscovery.discover, sdkHome,
 				[], true, false);
@@ -265,7 +268,7 @@ class WarningsAsErrorsMain {
 				expect(hasFlag,
 					'workspace check --warnings-as-errors: ${member.name} must have --warnings-as-errors');
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			FileTree.removeAll(root).unwrap();
 			throw error;
 		}
@@ -309,30 +312,31 @@ class WarningsAsErrorsMain {
 	static function failure(run:() -> Void):String {
 		try {
 			run();
-		} catch (error:haxe.Exception)
+		} catch (error:Exception)
 			return error.message;
 		return "";
 	}
 
 	static function write(root:String, path:String, content:String):Void {
-		var absolute = Path.join([root, path]);
-		FileSystem.createDirectory(Path.directory(absolute));
-		File.saveContent(absolute, content);
+		var absolute = Paths.join([root, path]);
+		HostFiles.createDirectory(Paths.directory(absolute));
+		HostFiles.writeText(absolute, content);
 	}
 
 	static function temporaryDirectory(name:String):String {
-		var rawBase = Sys.getEnv("TMPDIR");
+		var rawBase = Environment.variable("TMPDIR");
 		if (rawBase == null || rawBase == "")
-			rawBase = Sys.getEnv("TEMP");
-		var base:String = rawBase != null && rawBase != "" ? rawBase : (Sys.systemName() == "Windows" ? "." : "/tmp");
-		var path = Path.join([base, 'haxeon-$name-${Std.string(Date.now().getTime())}']);
+			rawBase = Environment.variable("TEMP");
+		var base:String = rawBase != null && rawBase != ""
+			? rawBase : (HostSystem.systemName() == "Windows" ? "." : "/tmp");
+		var path = Paths.join([base, 'haxeon-$name-${ValueText.of(Clock.unixTime() * 1000)}']);
 		FileTree.removeAll(path).unwrap();
-		FileSystem.createDirectory(path);
-		return FileSystem.fullPath(path);
+		HostFiles.createDirectory(path);
+		return HostFiles.fullPath(path);
 	}
 
 	static function expect(condition:Bool, message:String):Void {
 		if (!condition)
-			throw new haxe.Exception(message);
+			throw new Exception(message);
 	}
 }

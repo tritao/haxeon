@@ -53,8 +53,13 @@ def sources(program, work):
         entry, roots = "Main", [str(base)]
     listing = work / "sources.txt"
     listing.write_text("\n".join(files) + "\n")
-    return [f"--entry={entry}", "--compat=haxe", *[f"--root={r}" for r in [*roots, "stdlib", "stdlib/compat"]],
-            f"--sources-file={listing}"]
+    # The compiler's own sources still import the haxe compatibility layer; a generated program does not.
+    compat = ["--compat=haxe"] if program == "self" else []
+    if compat:
+        roots = [*roots, "stdlib", "stdlib/compat"]
+    else:
+        roots = [*roots, "stdlib"]
+    return [f"--entry={entry}", *compat, *[f"--root={r}" for r in roots], f"--sources-file={listing}"]
 
 
 def main():

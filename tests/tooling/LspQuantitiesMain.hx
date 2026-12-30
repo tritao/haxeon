@@ -3,10 +3,11 @@ import LspTestClient.request;
 import LspTestSupport.byteOf;
 import LspTestSupport.hasSemanticToken;
 import LspTestSupport.semanticTokenLength;
+import compiler.core.DynamicJson;
 import editor.lsp.ByteOffset;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol;
-import haxe.Json;
+import runtime.ValueText;
 
 /** Hovers, semantic tokens and diagnostics of physical quantities. */
 class LspQuantitiesMain {
@@ -39,7 +40,7 @@ class LspQuantitiesMain {
 			].join("\n"),
 			document = new LspDocument(uri, "/workspace/QuantitiesLsp.hx", 1, source);
 		request(protocol, '{"jsonrpc":"2.0","id":910,"method":"initialize","params":{}}');
-		handle(protocol, Json.stringify({
+		handle(protocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {textDocument: {uri: uri, languageId: "haxe", version: 1, text: source}}
@@ -49,7 +50,7 @@ class LspQuantitiesMain {
 			var idx = byteOf(source, needle);
 			if (idx < 0)
 				throw 'Missing needle "$needle"';
-			var response = request(protocol, Json.stringify({
+			var response = request(protocol, DynamicJson.stringify({
 				jsonrpc: "2.0",
 				id: nextId++,
 				method: "textDocument/hover",
@@ -60,7 +61,7 @@ class LspQuantitiesMain {
 			}));
 			if (response.result == null || response.result.contents == null)
 				throw 'Expected hover for "$needle", got null';
-			return Std.string(response.result.contents.value);
+			return ValueText.of(response.result.contents.value);
 		}
 		function expectContains(label:String, actual:String, expected:String):Void
 			if (!actual.contains(expected))
@@ -100,7 +101,7 @@ class LspQuantitiesMain {
 
 		// 4. Semantic tokens classify quantity literals as "number" (index 19), dimension/unit keywords as "keyword" (15),
 		// dimension name as "type" (1) + declaration (1), and unit name as "property" (9) + declaration|readonly (5).
-		var tokensResponse = request(protocol, Json.stringify({
+		var tokensResponse = request(protocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: nextId++,
 			method: "textDocument/semanticTokens/full",
@@ -137,12 +138,12 @@ class LspQuantitiesMain {
 		function expectDiagnostic(label:String, badBody:String, expectedParts:Array<String>):Void {
 			var badUri = 'file:///workspace/BadQuant_$nextId.hx',
 				badSource = "import std.units.*;\nfunction bad(w:Length, h:Length):Void {\n" + badBody + "\n}\n";
-			handle(protocol, Json.stringify({
+			handle(protocol, DynamicJson.stringify({
 				jsonrpc: "2.0",
 				method: "textDocument/didOpen",
 				params: {textDocument: {uri: badUri, languageId: "haxe", version: 1, text: badSource}}
 			}));
-			var report = request(protocol, Json.stringify({
+			var report = request(protocol, DynamicJson.stringify({
 				jsonrpc: "2.0",
 				id: nextId++,
 				method: "textDocument/diagnostic",
@@ -151,7 +152,7 @@ class LspQuantitiesMain {
 			var items:Array<Dynamic> = cast report.result.items;
 			if (items.length == 0)
 				throw 'Expected diagnostic for "$label", got none';
-			var message = Std.string(items[0].message);
+			var message = ValueText.of(items[0].message);
 			for (part in expectedParts)
 				if (!message.contains(part))
 					throw 'Diagnostic for "$label" missing "$part": $message';
@@ -162,6 +163,6 @@ class LspQuantitiesMain {
 		expectDiagnostic("Torque + Energy", "\tfinal x = 1.27Nm + 1.27J;", ["Torque", "Energy"]);
 		expectDiagnostic("Length^4 + Length",
 			"\tfinal inertia = w * h * h * h / 12.0;\n\tfinal x = inertia + 14mm;", ["Length^4", "Length"]);
-		Sys.println("PASS: LSP answers for physical quantities");
+		println("PASS: LSP answers for physical quantities");
 	}
 }

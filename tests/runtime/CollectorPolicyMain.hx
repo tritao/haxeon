@@ -19,7 +19,7 @@ private class Node {
  * process was started to allow: `default`, `static`, `off` or `barred`.
  */
 function main():Void {
-	final process = Sys.args()[0];
+	final process = Environment.arguments()[0];
 	final young = process == "default" || process == "static";
 	final old = [for (i in 0...4096) new Node(i)];
 	var round = 0;
@@ -36,18 +36,18 @@ function main():Void {
 			for (node in old) {
 				final next = node.next;
 				if (next == null || next.value != node.value + round)
-					throw new haxe.Exception('round $round lost a block');
+					throw new Exception('round $round lost a block');
 			}
 		}
 		return youngCollections() - before;
 	}
 	function set(policy:CollectorPolicy, followed:Bool):Void {
 		if (Collector.setPolicy(policy) != followed)
-			throw new haxe.Exception('after round $round: setPolicy($policy) did not return $followed');
+			throw new Exception('after round $round: setPolicy($policy) did not return $followed');
 	}
 	function expect(what:String, ran:Int, wanted:Bool):Void {
 		if ((ran > 0) != wanted)
-			throw new haxe.Exception('$what ran $ran young collections');
+			throw new Exception('$what ran $ran young collections');
 	}
 
 	for (_ in 0...3) {
@@ -70,12 +70,12 @@ function main():Void {
 		// The code of HL_GC_YOUNG=1 has no barrier for concurrent marking: refused, and the policy stays.
 		set(ConcurrentMark, process != "static");
 		if (Collector.concurrentMark() != (process != "static"))
-			throw new haxe.Exception("concurrent marking is not as ConcurrentMark left it");
+			throw new Exception("concurrent marking is not as ConcurrentMark left it");
 		expect("ConcurrentMark", churn(), false);
 
 		set(AutoYoung, process != "off");
 		if (Collector.concurrentMark())
-			throw new haxe.Exception("AutoYoung left concurrent marking on");
+			throw new Exception("AutoYoung left concurrent marking on");
 		final ran = churn();
 		if (process == "static")
 			expect("AutoYoung with HL_GC_YOUNG=1", ran, true);
@@ -85,16 +85,16 @@ function main():Void {
 		churn();
 		set(KeepYoung, young);
 		if (Collector.concurrentMark())
-			throw new haxe.Exception("KeepYoung left concurrent marking on");
+			throw new Exception("KeepYoung left concurrent marking on");
 		expect("KeepYoung after ConcurrentMark", churn(), young);
 	}
-	Sys.println("PASS: every collector policy");
+	println("PASS: every collector policy");
 }
 
 function youngCollections():Int {
 	final path = Environment.variable("HL_GC_YOUNG_LOG");
 	if (path == null)
-		throw new haxe.Exception("HL_GC_YOUNG_LOG is not set");
+		throw new Exception("HL_GC_YOUNG_LOG is not set");
 	var count = 0;
 	switch Files.readText(Path.of(path)) {
 		case Ok(text):

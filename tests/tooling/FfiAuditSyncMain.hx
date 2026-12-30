@@ -3,16 +3,17 @@ import build.provider.FfiProvider;
 import cli.FfiSyncCommand;
 import cli.ffi.AuditMain;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.UsageError;
 import compiler.ffi.hxi.HxiParser;
-import haxe.Exception;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
 import project.PackageManifest;
 import project.PackageManifest.FfiAuditManifest;
 import project.ProjectDiscovery;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Verifies declarative `[[ffi.audit]]` manifest parsing, recursive local C header hashing,
@@ -21,20 +22,20 @@ import sys.io.File;
  */
 class FfiAuditSyncMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "ffi-audit-sync-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
+		var base = Paths.join([HostFiles.absolutePath("out"), "ffi-audit-sync-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(base);
 		try {
 			testManifestParsing();
 			testRecursiveHeaderClosureAndHash(base);
 			testSymlinkedDependencyHash(base);
 			testSyncCheckTopologicalAndAutoDiscover(base);
 			testBuildAutoCheckHook(base);
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: [[ffi.audit]], content-hashed .hxi stamps, haxeon ffi sync, and build auto-check work");
+		println("PASS: [[ffi.audit]], content-hashed .hxi stamps, haxeon ffi sync, and build auto-check work");
 	}
 
 	static function testManifestParsing():Void {
@@ -108,21 +109,21 @@ class FfiAuditSyncMain {
 	}
 
 	static function testRecursiveHeaderClosureAndHash(base:String):Void {
-		var dir = Path.join([base, "closure"]);
-		var incDir = Path.join([dir, "include"]);
-		FileSystem.createDirectory(dir);
-		FileSystem.createDirectory(incDir);
+		var dir = Paths.join([base, "closure"]);
+		var incDir = Paths.join([dir, "include"]);
+		HostFiles.createDirectory(dir);
+		HostFiles.createDirectory(incDir);
 
-		var rootH = Path.join([dir, "root.h"]);
-		var localH = Path.join([incDir, "local.h"]);
-		var nestedH = Path.join([incDir, "nested.h"]);
-		File.saveContent(nestedH, [
+		var rootH = Paths.join([dir, "root.h"]);
+		var localH = Paths.join([incDir, "local.h"]);
+		var nestedH = Paths.join([incDir, "nested.h"]);
+		HostFiles.writeText(nestedH, [
 			'#pragma once',
 			'#include "local.h" // circular include must terminate',
 			'typedef struct { int32_t v; } NestedVal;',
 			''
 		].join("\n"));
-		File.saveContent(localH, [
+		HostFiles.writeText(localH, [
 			'#pragma once',
 			'#include <stdint.h>',
 			'/* #include "commented_out.h" */',
@@ -131,13 +132,13 @@ class FfiAuditSyncMain {
 			'int32_t local_fn(NestedVal v);',
 			''
 		].join("\n"));
-		File.saveContent(rootH, '#include "local.h"\n');
+		HostFiles.writeText(rootH, '#include "local.h"\n');
 
 		var headers = FfiAuditSync.collectLocalHeaders(rootH, [incDir]);
 		if (headers.length != 3)
 			throw new Exception('expected 3 headers in recursive closure, got ${headers.length}: $headers');
 
-		var manifest = PackageManifest.parse(Path.join([dir, "haxeon.toml"]), [
+		var manifest = PackageManifest.parse(Paths.join([dir, "haxeon.toml"]), [
 			'version = 1',
 			'[[ffi.audit]]',
 			'header = "root.h"',
@@ -148,7 +149,7 @@ class FfiAuditSyncMain {
 		var ffi = manifest.ffi;
 		if (ffi == null || ffi.audits.length != 1)
 			throw new Exception("expected 1 [[ffi.audit]] entry in closure fixture");
-		var resolved = project.FfiManifest.ResolvedFfiAudit.resolve("closure", dir, Path.join([dir, "haxeon.toml"]),
+		var resolved = project.FfiManifest.ResolvedFfiAudit.resolve("closure", dir, Paths.join([dir, "haxeon.toml"]),
 			ffi.audits[0]);
 		var hash1 = FfiAuditSync.computeInputHash(resolved, []);
 		var hash2 = FfiAuditSync.computeInputHash(resolved, []);
@@ -156,7 +157,7 @@ class FfiAuditSyncMain {
 			throw new Exception('expected deterministic 64-hex hash, got $hash1 vs $hash2');
 
 		// Editing a deeply nested included header changes the hash.
-		File.saveContent(nestedH, [
+		HostFiles.writeText(nestedH, [
 			'#pragma once',
 			'#include "local.h"',
 			'typedef struct { int32_t v; int32_t w; } NestedVal;',
@@ -184,16 +185,16 @@ class FfiAuditSyncMain {
 	 * that holds the directory itself, both as `haxeon ffi sync` and as the build hook plan them.
 	 */
 	static function testSymlinkedDependencyHash(base:String):Void {
-		if (Sys.systemName() == "Windows")
+		if (HostSystem.systemName() == "Windows")
 			return;
-		var realRoot = Path.join([base, "links", "real", "ws"]),
-			linkedRoot = Path.join([base, "links", "linked", "ws"]),
+		var realRoot = Paths.join([base, "links", "real", "ws"]),
+			linkedRoot = Paths.join([base, "links", "linked", "ws"]),
 			// Neither as deep as the link nor under the same names, so a path that follows the link cannot look the same.
-			target = Path.join([base, "links", "elsewhere", "other", "checkout"]),
-			link = Path.join([linkedRoot, "dep"]);
-		writeLinkedWorkspace(realRoot, Path.join([realRoot, "dep"]));
+			target = Paths.join([base, "links", "elsewhere", "other", "checkout"]),
+			link = Paths.join([linkedRoot, "dep"]);
+		writeLinkedWorkspace(realRoot, Paths.join([realRoot, "dep"]));
 		writeLinkedWorkspace(linkedRoot, target);
-		if (Sys.command("ln", ["-s", target, link]) != 0)
+		if (ProcessStatus.run("ln", ["-s", target, link]) != 0)
 			throw new Exception('could not link $link');
 
 		var expected = auditHashes(realRoot);
@@ -208,27 +209,27 @@ class FfiAuditSyncMain {
 		// The stamps of the workspace with the real directory are up to date in the linked one.
 		for (hash in (expected.get("ffi sync") ?? "").split("\n")) {
 			var parts = hash.split("="),
-				output = Path.join([linkedRoot, parts[0] == "App" ? "app/app.hxi" : "dep/packages/kit/kit.hxi"]);
-			File.saveContent(output,
-				FfiAuditSync.STAMP_PREFIX + parts[1] + "\n" + FfiAuditSync.stripStamp(File.getContent(output)));
+				output = Paths.join([linkedRoot, parts[0] == "App" ? "app/app.hxi" : "dep/packages/kit/kit.hxi"]);
+			HostFiles.writeText(output,
+				FfiAuditSync.STAMP_PREFIX + parts[1] + "\n" + FfiAuditSync.stripStamp(HostFiles.readText(output)));
 		}
-		var check = ["--check", "--workspace", Path.join([linkedRoot, "demo.workspace.toml"])];
+		var check = ["--check", "--workspace", Paths.join([linkedRoot, "demo.workspace.toml"])];
 		if (FfiSyncCommand.run(check, _ -> 1) != 0)
 			throw new Exception("expected the real workspace's stamps to be up to date in the linked one");
 
 		// The bytes are read through the link.
-		File.saveContent(Path.join([target, "vendor/native/include/version.h"]), "#define VERSION 2\n");
+		HostFiles.writeText(Paths.join([target, "vendor/native/include/version.h"]), "#define VERSION 2\n");
 		if (auditHashes(linkedRoot).get("ffi sync") == expected.get("ffi sync"))
 			throw new Exception("expected an edit behind the symlink to change the hashes");
 		if (FfiSyncCommand.run(check, _ -> 1) != 1)
 			throw new Exception("expected an edit behind the symlink to make the stamps stale");
-		FileSystem.deleteFile(link);
+		HostFiles.deleteFile(link);
 	}
 
 	/** The input hash of each audit of the workspace at `root`, as `INTERFACE=HASH` lines, by what planned them. */
 	static function auditHashes(root:String):Map<String, String> {
-		var discovered = FfiAuditSync.discoverFromWorkspace(Path.join([root, "demo.workspace.toml"])),
-			project = ProjectDiscovery.discover(Path.join([root, "app", "haxeon.toml"]));
+		var discovered = FfiAuditSync.discoverFromWorkspace(Paths.join([root, "demo.workspace.toml"])),
+			project = ProjectDiscovery.discover(Paths.join([root, "app", "haxeon.toml"]));
 		return [for (planned in [
 			{name: "ffi sync", audits: FfiAuditSync.plan(discovered)},
 			{name: "build hook", audits: FfiAuditSync.planFromResolvedProjects([project])}
@@ -245,13 +246,13 @@ class FfiAuditSyncMain {
 	/** Writes a workspace of one project at `root`, and at `dependency` the checkout it reaches as its `dep` directory. */
 	static function writeLinkedWorkspace(root:String, dependency:String):Void {
 		for (directory in [
-			Path.join([root, "app/src"]),
-			Path.join([dependency, "vendor/native/include/detail"]),
-			Path.join([dependency, "packages/kit/src"])
+			Paths.join([root, "app/src"]),
+			Paths.join([dependency, "vendor/native/include/detail"]),
+			Paths.join([dependency, "packages/kit/src"])
 		])
-			FileSystem.createDirectory(directory);
-		File.saveContent(Path.join([root, "demo.workspace.toml"]), '[[projects]]\npath = "app/haxeon.toml"\n');
-		File.saveContent(Path.join([root, "app/haxeon.toml"]), [
+			HostFiles.createDirectory(directory);
+		HostFiles.writeText(Paths.join([root, "demo.workspace.toml"]), '[[projects]]\npath = "app/haxeon.toml"\n');
+		HostFiles.writeText(Paths.join([root, "app/haxeon.toml"]), [
 			'[package]',
 			'name = "app"',
 			'[dependencies]',
@@ -266,15 +267,16 @@ class FfiAuditSyncMain {
 			'dependencyHxi = ["../dep/packages/kit/kit.hxi"]',
 			''
 		].join("\n"));
-		File.saveContent(Path.join([root, "app/app.h"]),
+		HostFiles.writeText(Paths.join([root, "app/app.h"]),
 			'#include <native.h>\n#include "../dep/vendor/direct.h"\nint app_value(void);\n');
-		File.saveContent(Path.join([root, "app/app.hxi"]), 'interface App @target("portable") {\n}\n');
-		File.saveContent(Path.join([dependency, "vendor/direct.h"]), "int direct_value(void);\n");
-		var include = Path.join([dependency, "vendor/native/include"]);
-		File.saveContent(Path.join([include, "native.h"]), '#include "detail/types.h"\nint native_value(void);\n');
-		File.saveContent(Path.join([include, "detail/types.h"]), '#include "../version.h"\ntypedef int native_t;\n');
-		File.saveContent(Path.join([include, "version.h"]), "#define VERSION 1\n");
-		File.saveContent(Path.join([dependency, "packages/kit/haxeon.toml"]), [
+		HostFiles.writeText(Paths.join([root, "app/app.hxi"]), 'interface App @target("portable") {\n}\n');
+		HostFiles.writeText(Paths.join([dependency, "vendor/direct.h"]), "int direct_value(void);\n");
+		var include = Paths.join([dependency, "vendor/native/include"]);
+		HostFiles.writeText(Paths.join([include, "native.h"]), '#include "detail/types.h"\nint native_value(void);\n');
+		HostFiles.writeText(Paths.join([include, "detail/types.h"]),
+			'#include "../version.h"\ntypedef int native_t;\n');
+		HostFiles.writeText(Paths.join([include, "version.h"]), "#define VERSION 1\n");
+		HostFiles.writeText(Paths.join([dependency, "packages/kit/haxeon.toml"]), [
 			'[package]',
 			'name = "kit"',
 			'[ffi]',
@@ -285,24 +287,24 @@ class FfiAuditSyncMain {
 			'interface = "Kit"',
 			''
 		].join("\n"));
-		File.saveContent(Path.join([dependency, "packages/kit/kit.hxi"]),
+		HostFiles.writeText(Paths.join([dependency, "packages/kit/kit.hxi"]),
 			'interface Kit @target("portable") {\n}\n');
 	}
 
 	static function testSyncCheckTopologicalAndAutoDiscover(base:String):Void {
-		var wsDir = Path.join([base, "ws"]);
-		var pkgADir = Path.join([wsDir, "pkg_a"]);
-		var pkgBDir = Path.join([wsDir, "pkg_b"]);
-		FileSystem.createDirectory(wsDir);
-		FileSystem.createDirectory(pkgADir);
-		FileSystem.createDirectory(Path.join([pkgADir, "include"]));
-		FileSystem.createDirectory(Path.join([pkgADir, "bindings"]));
-		FileSystem.createDirectory(pkgBDir);
-		FileSystem.createDirectory(Path.join([pkgBDir, "include"]));
-		FileSystem.createDirectory(Path.join([pkgBDir, "bindings"]));
+		var wsDir = Paths.join([base, "ws"]);
+		var pkgADir = Paths.join([wsDir, "pkg_a"]);
+		var pkgBDir = Paths.join([wsDir, "pkg_b"]);
+		HostFiles.createDirectory(wsDir);
+		HostFiles.createDirectory(pkgADir);
+		HostFiles.createDirectory(Paths.join([pkgADir, "include"]));
+		HostFiles.createDirectory(Paths.join([pkgADir, "bindings"]));
+		HostFiles.createDirectory(pkgBDir);
+		HostFiles.createDirectory(Paths.join([pkgBDir, "include"]));
+		HostFiles.createDirectory(Paths.join([pkgBDir, "bindings"]));
 
-		var baseH = Path.join([pkgADir, "include", "base_api.h"]);
-		File.saveContent(baseH, [
+		var baseH = Paths.join([pkgADir, "include", "base_api.h"]);
+		HostFiles.writeText(baseH, [
 			'#pragma once',
 			'#include <stdint.h>',
 			'typedef struct BasePoint {',
@@ -312,7 +314,7 @@ class FfiAuditSyncMain {
 			'int32_t base_sum(BasePoint p);',
 			''
 		].join("\n"));
-		File.saveContent(Path.join([pkgADir, "haxeon.toml"]), [
+		HostFiles.writeText(Paths.join([pkgADir, "haxeon.toml"]), [
 			'version = 1',
 			'[package]',
 			'name = "pkg_a"',
@@ -329,15 +331,15 @@ class FfiAuditSyncMain {
 			''
 		].join("\n"));
 
-		var derivedH = Path.join([pkgBDir, "include", "derived_api.h"]);
-		File.saveContent(derivedH, [
+		var derivedH = Paths.join([pkgBDir, "include", "derived_api.h"]);
+		HostFiles.writeText(derivedH, [
 			'#pragma once',
 			'#include "base_api.h"',
 			'int32_t derived_scale(BasePoint p, int32_t factor);',
 			''
 		].join("\n"));
 		// Note: pkg_b omits `dependencyHxi` — FfiAuditSync auto-discovers pkg_a's output via `depends = ["BaseApi"]`!
-		File.saveContent(Path.join([pkgBDir, "haxeon.toml"]), [
+		HostFiles.writeText(Paths.join([pkgBDir, "haxeon.toml"]), [
 			'version = 1',
 			'[package]',
 			'name = "pkg_b"',
@@ -363,7 +365,7 @@ class FfiAuditSyncMain {
 		var runner = (args:Array<String>) -> {
 			auditCalls++;
 			for (arg in args)
-				if (StringTools.startsWith(arg, "--interface="))
+				if (arg.startsWith("--interface="))
 					runOrder.push(arg.removePrefix("--interface="));
 			return AuditMain.run(args);
 		};
@@ -382,10 +384,10 @@ class FfiAuditSyncMain {
 		if (auditCalls != 2 || runOrder.join(",") != "BaseApi,DerivedApi")
 			throw new Exception('expected BaseApi then DerivedApi, got $runOrder ($auditCalls calls)');
 
-		var baseHxiPath = Path.join([pkgADir, "bindings", "base_api.hxi"]);
-		var derivedHxiPath = Path.join([pkgBDir, "bindings", "derived_api.hxi"]);
-		var baseHxi = File.getContent(baseHxiPath);
-		var derivedHxi = File.getContent(derivedHxiPath);
+		var baseHxiPath = Paths.join([pkgADir, "bindings", "base_api.hxi"]);
+		var derivedHxiPath = Paths.join([pkgBDir, "bindings", "derived_api.hxi"]);
+		var baseHxi = HostFiles.readText(baseHxiPath);
+		var derivedHxi = HostFiles.readText(derivedHxiPath);
 		if (FfiAuditSync.readStamp(baseHxi) == null || FfiAuditSync.readStamp(derivedHxi) == null)
 			throw new Exception("expected both generated .hxi files to contain @hxi-inputs-sha256 stamps");
 		// Verify HxiParser parses stamped .hxi files cleanly.
@@ -402,7 +404,7 @@ class FfiAuditSyncMain {
 			throw new Exception('expected fresh --check to pass with 0 clang calls, got $auditCalls calls');
 
 		// 4. Editing a header triggers `--check` failure (0 clang calls) and incremental regeneration on `sync`.
-		File.saveContent(baseH, [
+		HostFiles.writeText(baseH, [
 			'#pragma once',
 			'#include <stdint.h>',
 			'typedef struct BasePoint {',
@@ -422,7 +424,7 @@ class FfiAuditSyncMain {
 			throw new Exception("expected sync after header edit to succeed");
 		if (runOrder.join(",") != "BaseApi,DerivedApi")
 			throw new Exception('expected BaseApi then DerivedApi to regenerate after ABI change, got $runOrder');
-		if (!File.getContent(baseHxiPath).contains("z: i32"))
+		if (!HostFiles.readText(baseHxiPath).contains("z: i32"))
 			throw new Exception("expected regenerated base_api.hxi to contain new field z");
 
 		// 5. `--force` regenerates even when up-to-date.
@@ -431,8 +433,8 @@ class FfiAuditSyncMain {
 			throw new Exception('expected --force to regenerate all 2 entries, got $auditCalls calls');
 
 		// 6. `--workspace` mode discovers workspace projects.
-		var wsFile = Path.join([wsDir, "demo.workspace.toml"]);
-		File.saveContent(wsFile, [
+		var wsFile = Paths.join([wsDir, "demo.workspace.toml"]);
+		HostFiles.writeText(wsFile, [
 			'version = 1',
 			'[[projects]]',
 			'path = "pkg_b/haxeon.toml"',
@@ -445,23 +447,23 @@ class FfiAuditSyncMain {
 	}
 
 	static function testBuildAutoCheckHook(base:String):Void {
-		var projDir = Path.join([base, "build-hook"]);
-		FileSystem.createDirectory(projDir);
-		FileSystem.createDirectory(Path.join([projDir, "src"]));
-		FileSystem.createDirectory(Path.join([projDir, "include"]));
-		FileSystem.createDirectory(Path.join([projDir, "bindings"]));
+		var projDir = Paths.join([base, "build-hook"]);
+		HostFiles.createDirectory(projDir);
+		HostFiles.createDirectory(Paths.join([projDir, "src"]));
+		HostFiles.createDirectory(Paths.join([projDir, "include"]));
+		HostFiles.createDirectory(Paths.join([projDir, "bindings"]));
 
-		var headerPath = Path.join([projDir, "include", "hook.h"]);
-		var hxiPath = Path.join([projDir, "bindings", "hook.hxi"]);
-		var manifestPath = Path.join([projDir, "haxeon.toml"]);
-		File.saveContent(headerPath, [
+		var headerPath = Paths.join([projDir, "include", "hook.h"]);
+		var hxiPath = Paths.join([projDir, "bindings", "hook.hxi"]);
+		var manifestPath = Paths.join([projDir, "haxeon.toml"]);
+		HostFiles.writeText(headerPath, [
 			'#pragma once',
 			'#include <stdint.h>',
 			'int32_t hook_add(int32_t a, int32_t b);',
 			''
 		].join("\n"));
-		File.saveContent(Path.join([projDir, "src", "Main.hx"]), "class Main { static function main() {} }\n");
-		File.saveContent(manifestPath, [
+		HostFiles.writeText(Paths.join([projDir, "src", "Main.hx"]), "class Main { static function main() {} }\n");
+		HostFiles.writeText(manifestPath, [
 			'version = 1',
 			'entry = "Main"',
 			'[package]',
@@ -495,7 +497,7 @@ class FfiAuditSyncMain {
 			throw new Exception('expected 0 audit calls on fresh tree, got $calls');
 
 		// 2. Edit header -> frozen mode fails fast!
-		File.saveContent(headerPath, [
+		HostFiles.writeText(headerPath, [
 			'#pragma once',
 			'#include <stdint.h>',
 			'int32_t hook_add(int32_t a, int32_t b);',
@@ -529,7 +531,7 @@ class FfiAuditSyncMain {
 		}, null, true, () -> true);
 		if (calls != 1)
 			throw new Exception('expected 1 automatic regeneration call, got $calls');
-		if (!File.getContent(hxiPath).contains("hook_sub"))
+		if (!HostFiles.readText(hxiPath).contains("hook_sub"))
 			throw new Exception("expected auto-regenerated .hxi to include hook_sub");
 
 		// 5. Subsequent build hook is instant again (0 calls).

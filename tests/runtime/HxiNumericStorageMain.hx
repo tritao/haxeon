@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Numeric records need only owned byte storage, including inside pointer-bearing parents. */
 class HxiNumericStorageMain {
@@ -126,14 +127,14 @@ function main():Int {
 		compiler.update("Main.hx", programSource);
 		var result = compiler.compile("Main");
 		for (object in result.ir.objects)
-			if (StringTools.endsWith(object.name, "PointBuffer") || StringTools.endsWith(object.name, "BatchBuffer"))
+			if (object.name.endsWith("PointBuffer") || object.name.endsWith("BatchBuffer"))
 				throw "Typed buffers must not introduce per-record runtime object types";
 		for (fn in result.ir.functions)
 			if (fn.name.contains("BatchBuffer."))
 				throw "Unused buffer helpers must not reach the final program";
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 		// A later compile can demand a previously unused buffer and its methods.
-		var replacement = Sys.args().indexOf("--replace-program") >= 0;
+		var replacement = Environment.arguments().indexOf("--replace-program") >= 0;
 		// The replacement adds a static variable, which a running module cannot take, so it reloads: added methods alone
 		// would patch.
 		compiler.update("Main.hx", replacement
@@ -145,7 +146,7 @@ function main():Int {
  var buffer = new BatchBuffer(1); buffer.set(0,batch);
  return buffer.copy(0).get_points(0).get_x();
 }'
-			: StringTools.replace(programSource, " if (bounds != 2) return 7;",
+			: programSource.replace(" if (bounds != 2) return 7;",
 			'
  if (bounds != 2) return 7;
  var batchBuffer = new BatchBuffer(1); batchBuffer.set(0,batch);
@@ -157,7 +158,7 @@ function main():Int {
 			>= result.artifact.hashLink().module.natives.length))
 			throw "Program replacement must exercise a reload with fewer runtime imports (reasons: "
 				+ incremental.reloadReasons.join(", ") + ")";
-		if (!Lambda.exists(incremental.ir.functions, fn -> fn.name.contains("BatchBuffer.")))
+		if (!incremental.ir.functions.exists(fn -> fn.name.contains("BatchBuffer.")))
 			throw "A previously unused buffer must become available on demand";
 		// Reloads can remove runtime imports, moving every user-function slot.
 		// Check the method tables as well as executing the replacement artifact.
@@ -170,9 +171,9 @@ function main():Int {
 							throw "Reload retained a stale object method slot";
 				default:
 			}
-		File.saveBytes(Sys.args()[0] + ".incremental.hl",
+		HostFiles.writeBytes(Environment.arguments()[0] + ".incremental.hl",
 			incremental.artifact.hashLink().hashLinkBytes().toBytes());
 		if (replacement)
-			File.saveBytes(Sys.args()[0], incremental.artifact.hashLink().hashLinkBytes().toBytes());
+			HostFiles.writeBytes(Environment.arguments()[0], incremental.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

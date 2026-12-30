@@ -3,9 +3,9 @@ class Record {
 	public var temperature:Null<Float>;
 	public var count:Null<Int>;
 	public var ready:Null<Bool>;
-	public var next:Record;
+	public var next:Null<Record>;
 
-	public inline function new(i:Int, link:Record) {
+	public inline function new(i:Int, link:Null<Record>) {
 		this.temperature = i * 0.5;
 		this.count = i;
 		this.ready = i % 2 == 0 ? false : null;
@@ -15,7 +15,7 @@ class Record {
 
 class NullableRecords {
 	public static function main() {
-		var head:Record = null;
+		var head:Null<Record> = null;
 		for (i in 0...1000000)
 			head = new Record(i, head);
 		var length = 0;
@@ -29,6 +29,6 @@ class NullableRecords {
 		}
 		if (length != 1000000)
 			throw "Unexpected list length";
-		Sys.println(length);
+		println(length);
 	}
 }

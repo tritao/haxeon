@@ -1,17 +1,16 @@
 import compiler.Compiler;
+import compiler.core.Paths;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
-import haxe.Exception;
-import haxe.io.Path;
 import lint.ConstructorParamsLint;
 import lint.EscapingMetadataLint;
 import lint.LintCommand;
 import lint.ObjectInitShorthandLint;
 import lint.SingleArmSwitchLint;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Verifies the four opt-in modern-syntax lint rules and their `--fix` auto-migrators:
@@ -25,8 +24,8 @@ import sys.io.File;
  */
 class LintModernSyntaxMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-modern-syntax-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-modern-syntax-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(base);
 		try {
 			testEscapingMetadata(base);
 			testObjectInitShorthand(base);
@@ -37,16 +36,16 @@ class LintModernSyntaxMain {
 			testSingleArmPayloadless(base);
 			testSingleArmSubjectPrecedence(base);
 			testSingleArmBeforeElse(base);
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: modern-syntax lint rules detect, auto-fix idempotently, respect @lint:off, and skip unsafe cases");
+		println("PASS: modern-syntax lint rules detect, auto-fix idempotently, respect @lint:off, and skip unsafe cases");
 	}
 
 	static function testEscapingMetadata(base:String):Void {
-		var path = Path.join([base, "Escaping.hx"]);
+		var path = Paths.join([base, "Escaping.hx"]);
 		var source = [
 			'// @lint:off function-lambda',
 			'class Escaping {',
@@ -62,7 +61,7 @@ class LintModernSyntaxMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		// Opt-in isolation: default lint must not fire.
 		if (LintCommand.run([path]) != 0)
@@ -78,7 +77,7 @@ class LintModernSyntaxMain {
 		if (LintCommand.run(["--fix", "--only", "escaping-metadata", path]) != 0)
 			throw new Exception("escaping-metadata --fix returned non-zero");
 
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		for (expected in [
 			'// @:escaping ignored in comment',
 			'"@:escaping ignored in string"',
@@ -95,17 +94,17 @@ class LintModernSyntaxMain {
 			throw new Exception('escaping-metadata still flagged fixed file:\n$fixed');
 		if (LintCommand.run(["--fix", "--only", "escaping-metadata", path]) != 0)
 			throw new Exception("second escaping-metadata --fix returned non-zero");
-		if (File.getContent(path) != fixed)
-			throw new Exception('escaping-metadata --fix was not idempotent:\n${File.getContent(path)}');
+		if (HostFiles.readText(path) != fixed)
+			throw new Exception('escaping-metadata --fix was not idempotent:\n${HostFiles.readText(path)}');
 
 		// @lint:off suppression.
-		var offPath = Path.join([base, "EscapingOff.hx"]);
-		File.saveContent(offPath, "// @lint:off escaping-metadata: kept for compat\n" + source);
+		var offPath = Paths.join([base, "EscapingOff.hx"]);
+		HostFiles.writeText(offPath, "// @lint:off escaping-metadata: kept for compat\n" + source);
 		if (LintCommand.run(["--only", "escaping-metadata", offPath]) != 0)
 			throw new Exception("escaping-metadata ignored @lint:off");
 
 		// Safe skips: @:escaping on non-parameter positions or with arguments.
-		var skipPath = Path.join([base, "EscapingSkip.hx"]);
+		var skipPath = Paths.join([base, "EscapingSkip.hx"]);
 		var skipSource = [
 			'@:escaping',
 			'class NotAParam {',
@@ -114,7 +113,7 @@ class LintModernSyntaxMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(skipPath, skipSource);
+		HostFiles.writeText(skipPath, skipSource);
 		if (EscapingMetadataLint.find(FormatTokenTools.code(skipPath, skipSource)).length != 0)
 			throw new Exception("escaping-metadata flagged non-parameter @:escaping");
 		if (LintCommand.run(["--only", "escaping-metadata", skipPath]) != 0)
@@ -122,7 +121,7 @@ class LintModernSyntaxMain {
 	}
 
 	static function testObjectInitShorthand(base:String):Void {
-		var path = Path.join([base, "ObjInit.hx"]);
+		var path = Paths.join([base, "ObjInit.hx"]);
 		var source = [
 			'function demo(width:Int, height:Int, x:Int, y:Int):Void {',
 			'\tvar a = LayoutStyle { width = width, height = height };',
@@ -134,7 +133,7 @@ class LintModernSyntaxMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		if (LintCommand.run([path]) != 0)
 			throw new Exception("default lint reported opt-in rule object-init-shorthand");
@@ -149,7 +148,7 @@ class LintModernSyntaxMain {
 		if (LintCommand.run(["--fix", "--only", "object-init-shorthand", path]) != 0)
 			throw new Exception("object-init-shorthand --fix returned non-zero");
 
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		for (expected in [
 			'var a = LayoutStyle { width, height };',
 			'var b = new LayoutStyle { width, other = height };',
@@ -166,17 +165,17 @@ class LintModernSyntaxMain {
 			throw new Exception('object-init-shorthand still flagged fixed file:\n$fixed');
 		if (LintCommand.run(["--fix", "--only", "object-init-shorthand", path]) != 0)
 			throw new Exception("second object-init-shorthand --fix returned non-zero");
-		if (File.getContent(path) != fixed)
-			throw new Exception('object-init-shorthand --fix was not idempotent:\n${File.getContent(path)}');
+		if (HostFiles.readText(path) != fixed)
+			throw new Exception('object-init-shorthand --fix was not idempotent:\n${HostFiles.readText(path)}');
 
 		// @lint:off suppression.
-		var offPath = Path.join([base, "ObjInitOff.hx"]);
-		File.saveContent(offPath, "// @lint:off object-init-shorthand\n" + source);
+		var offPath = Paths.join([base, "ObjInitOff.hx"]);
+		HostFiles.writeText(offPath, "// @lint:off object-init-shorthand\n" + source);
 		if (LintCommand.run(["--only", "object-init-shorthand", offPath]) != 0)
 			throw new Exception("object-init-shorthand ignored @lint:off");
 
 		// Safe skips: return type block, class body, regular assignment block.
-		var skipPath = Path.join([base, "ObjInitSkip.hx"]);
+		var skipPath = Paths.join([base, "ObjInitSkip.hx"]);
 		var skipSource = [
 			'class LayoutStyle {',
 			'\tpublic var width:Int = 0;',
@@ -187,7 +186,7 @@ class LintModernSyntaxMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(skipPath, skipSource);
+		HostFiles.writeText(skipPath, skipSource);
 		if (ObjectInitShorthandLint.find(FormatTokenTools.code(skipPath, skipSource), skipSource).length != 0)
 			throw new Exception("object-init-shorthand flagged non-initializer blocks");
 		if (LintCommand.run(["--only", "object-init-shorthand", skipPath]) != 0)
@@ -195,7 +194,7 @@ class LintModernSyntaxMain {
 	}
 
 	static function testConstructorParams(base:String):Void {
-		var path = Path.join([base, "CtorParams.hx"]);
+		var path = Paths.join([base, "CtorParams.hx"]);
 		var source = [
 			'class Point {',
 			'\tpublic final x:Int;',
@@ -221,7 +220,7 @@ class LintModernSyntaxMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		if (LintCommand.run([path]) != 0)
 			throw new Exception("default lint reported opt-in rule constructor-params");
@@ -236,7 +235,7 @@ class LintModernSyntaxMain {
 		if (LintCommand.run(["--fix", "--only", "constructor-params", path]) != 0)
 			throw new Exception("constructor-params --fix returned non-zero");
 
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		for (expected in [
 			'public final computed:Int;',
 			'public final x:Int, public var y:String = "ok", public private(set) var z:Bool,',
@@ -269,17 +268,17 @@ class LintModernSyntaxMain {
 			throw new Exception('constructor-params still flagged fixed file:\n$fixed');
 		if (LintCommand.run(["--fix", "--only", "constructor-params", path]) != 0)
 			throw new Exception("second constructor-params --fix returned non-zero");
-		if (File.getContent(path) != fixed)
-			throw new Exception('constructor-params --fix was not idempotent:\n${File.getContent(path)}');
+		if (HostFiles.readText(path) != fixed)
+			throw new Exception('constructor-params --fix was not idempotent:\n${HostFiles.readText(path)}');
 
 		// @lint:off suppression.
-		var offPath = Path.join([base, "CtorParamsOff.hx"]);
-		File.saveContent(offPath, "// @lint:off constructor-params\n" + source);
+		var offPath = Paths.join([base, "CtorParamsOff.hx"]);
+		HostFiles.writeText(offPath, "// @lint:off constructor-params\n" + source);
 		if (LintCommand.run(["--only", "constructor-params", offPath]) != 0)
 			throw new Exception("constructor-params ignored @lint:off");
 
 		// Safe skips: doc comment, metadata, mismatched type, extern, abstract, #if, conditional/complex assignment, mutated param.
-		var skipPath = Path.join([base, "CtorParamsSkip.hx"]);
+		var skipPath = Paths.join([base, "CtorParamsSkip.hx"]);
 		var skipSource = [
 			'extern class Ext {',
 			'\tpublic final x:Int;',
@@ -318,7 +317,7 @@ class LintModernSyntaxMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(skipPath, skipSource);
+		HostFiles.writeText(skipPath, skipSource);
 		var skipFindings = ConstructorParamsLint.find(skipPath, skipSource,
 			FormatTokenTools.code(skipPath, skipSource));
 		if (skipFindings.length != 0)
@@ -327,12 +326,12 @@ class LintModernSyntaxMain {
 			throw new Exception("constructor-params flagged safe-skip file");
 		if (LintCommand.run(["--fix", "--only", "constructor-params", skipPath]) != 0)
 			throw new Exception("constructor-params --fix returned non-zero on safe-skip file");
-		if (File.getContent(skipPath) != skipSource)
-			throw new Exception('constructor-params --fix modified safe-skip file:\n${File.getContent(skipPath)}');
+		if (HostFiles.readText(skipPath) != skipSource)
+			throw new Exception('constructor-params --fix modified safe-skip file:\n${HostFiles.readText(skipPath)}');
 	}
 
 	static function testSingleArmSwitch(base:String):Void {
-		var path = Path.join([base, "SingleArm.hx"]);
+		var path = Paths.join([base, "SingleArm.hx"]);
 		var source = [
 			'function demo(result:Result<Int, String>, status:Status):Void {',
 			'\tswitch result {',
@@ -354,7 +353,7 @@ class LintModernSyntaxMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		if (LintCommand.run([path]) != 0)
 			throw new Exception("default lint reported opt-in rule single-arm-switch");
@@ -369,7 +368,7 @@ class LintModernSyntaxMain {
 		if (LintCommand.run(["--fix", "--only", "single-arm-switch", path]) != 0)
 			throw new Exception("single-arm-switch --fix returned non-zero");
 
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		var expected = [
 			'function demo(result:Result<Int, String>, status:Status):Void {',
 			'\tif (result is Ok(value)) {',
@@ -393,17 +392,17 @@ class LintModernSyntaxMain {
 			throw new Exception('single-arm-switch still flagged fixed file:\n$fixed');
 		if (LintCommand.run(["--fix", "--only", "single-arm-switch", path]) != 0)
 			throw new Exception("second single-arm-switch --fix returned non-zero");
-		if (File.getContent(path) != fixed)
-			throw new Exception('single-arm-switch --fix was not idempotent:\n${File.getContent(path)}');
+		if (HostFiles.readText(path) != fixed)
+			throw new Exception('single-arm-switch --fix was not idempotent:\n${HostFiles.readText(path)}');
 
 		// @lint:off suppression.
-		var offPath = Path.join([base, "SingleArmOff.hx"]);
-		File.saveContent(offPath, "// @lint:off single-arm-switch\n" + source);
+		var offPath = Paths.join([base, "SingleArmOff.hx"]);
+		HostFiles.writeText(offPath, "// @lint:off single-arm-switch\n" + source);
 		if (LintCommand.run(["--only", "single-arm-switch", offPath]) != 0)
 			throw new Exception("single-arm-switch ignored @lint:off");
 
 		// Safe skips: switch expressions, or-patterns, guards, non-empty second arm, tuple switch, comments in empty arm.
-		var skipPath = Path.join([base, "SingleArmSkip.hx"]);
+		var skipPath = Paths.join([base, "SingleArmSkip.hx"]);
 		var skipSource = [
 			'function skips(result:Result<Int, String>, a:Status, b:Status):Int {',
 			'\tvar expr = switch result {',
@@ -444,7 +443,7 @@ class LintModernSyntaxMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(skipPath, skipSource);
+		HostFiles.writeText(skipPath, skipSource);
 		var skipFindings = SingleArmSwitchLint.find(skipPath, skipSource, FormatTokenTools.code(skipPath, skipSource));
 		if (skipFindings.length != 0)
 			throw new Exception('expected 0 findings on single-arm-switch safe-skip file, got $skipFindings');
@@ -452,8 +451,8 @@ class LintModernSyntaxMain {
 			throw new Exception("single-arm-switch flagged safe-skip file");
 		if (LintCommand.run(["--fix", "--only", "single-arm-switch", skipPath]) != 0)
 			throw new Exception("single-arm-switch --fix returned non-zero on safe-skip file");
-		if (File.getContent(skipPath) != skipSource)
-			throw new Exception('single-arm-switch --fix modified safe-skip file:\n${File.getContent(skipPath)}');
+		if (HostFiles.readText(skipPath) != skipSource)
+			throw new Exception('single-arm-switch --fix modified safe-skip file:\n${HostFiles.readText(skipPath)}');
 	}
 
 	static final SINGLE_ARM_TYPES = [
@@ -483,22 +482,22 @@ class LintModernSyntaxMain {
 				+ 'function demo(state:State, other:State, cond:Bool, level:Level, all:Result<State, String>):Void {\n'
 				+ [for (line in body) '\t$line\n'].join("")
 				+ '}\n\nfunction main():Void {}\n';
-		var path = Path.join([base, name + ".hx"]), source = program(lines), expected = program(wanted);
-		File.saveContent(path, source);
+		var path = Paths.join([base, name + ".hx"]), source = program(lines), expected = program(wanted);
+		HostFiles.writeText(path, source);
 		var found = SingleArmSwitchLint.find(path, source, FormatTokenTools.code(path, source));
 		if (found.length != count)
 			throw new Exception('$name: expected $count findings, got ${found.length}');
 		for (item in found)
-			if (!StringTools.startsWith(item.replacement, 'if (${item.condition}) {'))
+			if (!item.replacement.startsWith('if (${item.condition}) {'))
 				throw new Exception('$name: the message says "${item.condition}", the fix writes:\n${item.replacement}');
 		if (LintCommand.run(["--fix", "--only", "single-arm-switch", path]) != 0)
 			throw new Exception('$name: --fix returned non-zero');
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		if (fixed != expected)
 			throw new Exception('$name: --fix wrote:\n$fixed\nwanted:\n$expected');
 		if (LintCommand.run(["--only", "single-arm-switch", path]) != 0)
 			throw new Exception('$name: still reported after --fix:\n$fixed');
-		if (LintCommand.run(["--fix", "--only", "single-arm-switch", path]) != 0 || File.getContent(path) != fixed)
+		if (LintCommand.run(["--fix", "--only", "single-arm-switch", path]) != 0 || HostFiles.readText(path) != fixed)
 			throw new Exception('$name: --fix is not idempotent');
 		if (count > 0 && Formatter.format(fixed, new ProjectFormat().forFile(path)) != fixed)
 			throw new Exception('$name: --fix is not formatted:\n$fixed');

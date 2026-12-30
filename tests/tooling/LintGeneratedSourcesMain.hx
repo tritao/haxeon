@@ -1,15 +1,16 @@
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
-import haxe.Json;
-import haxe.io.Path;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import lint.TypedLint;
+import platform.HostFiles;
 import platform.Target;
 import platform.TargetLayout;
 import project.CompilerInputs;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
-import sys.FileSystem;
-import sys.io.File;
+import runtime.SystemRandom;
+import runtime.ValueText;
 
 /**
  * `TypedLint` materializes `[[generate]]` source outputs declared by a project and its transitive path dependencies
@@ -19,13 +20,14 @@ import sys.io.File;
  */
 class LintGeneratedSourcesMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-generated-sources-" + Std.random(0x7fffffff)]),
-			repoRoot = FileSystem.fullPath("."),
-			exprPkg = Path.join([repoRoot, "packages", "expression"]),
-			docPkg = Path.join([repoRoot, "packages", "document"]),
-			schemaPkg = Path.join([repoRoot, "packages", "schema"]),
-			libDir = Path.join([base, "schemalib"]),
-			appDir = Path.join([base, "app"]);
+		var base = Paths.join([HostFiles.absolutePath("out"),
+			"lint-generated-sources-" + SystemRandom.next(0x7fffffff)]),
+			repoRoot = HostFiles.fullPath("."),
+			exprPkg = Paths.join([repoRoot, "packages", "expression"]),
+			docPkg = Paths.join([repoRoot, "packages", "document"]),
+			schemaPkg = Paths.join([repoRoot, "packages", "schema"]),
+			libDir = Paths.join([base, "schemalib"]),
+			appDir = Paths.join([base, "app"]);
 
 		try {
 			// Transitive dependency library declaring its own [[generate]] hxon-schema (no entry point).
@@ -58,9 +60,9 @@ class LintGeneratedSourcesMain {
 				'name = "schemalib"',
 				'',
 				'[dependencies]',
-				'haxeon-expression = { path = ${Json.stringify(exprPkg)} }',
-				'haxeon-document = { path = ${Json.stringify(docPkg)} }',
-				'haxeon-schema = { path = ${Json.stringify(schemaPkg)} }',
+				'haxeon-expression = { path = ${DynamicJson.stringify(exprPkg)} }',
+				'haxeon-document = { path = ${DynamicJson.stringify(docPkg)} }',
+				'haxeon-schema = { path = ${DynamicJson.stringify(schemaPkg)} }',
 				'',
 				'[[generate]]',
 				'kind = "hxon-schema"',
@@ -71,7 +73,7 @@ class LintGeneratedSourcesMain {
 			].join("\n"));
 
 			// Consumer library (no entry point) declaring its own prefixed [[generate]] hxon-schema and depending on schemalib.
-			var appSchemaPath = Path.join([appDir, "schemas/doc.schema.hxon"]);
+			var appSchemaPath = Paths.join([appDir, "schemas/doc.schema.hxon"]);
 			write(appDir, "schemas/doc.schema.hxon", [
 				'schema "doc" {',
 				'  block "doc" {',
@@ -81,7 +83,7 @@ class LintGeneratedSourcesMain {
 				'}',
 				''
 			].join("\n"));
-			var docPath = Path.join([appDir, "src/app/DocView.hx"]);
+			var docPath = Paths.join([appDir, "src/app/DocView.hx"]);
 			write(appDir, "src/app/DocView.hx", [
 				'package app;',
 				'',
@@ -109,9 +111,9 @@ class LintGeneratedSourcesMain {
 				'name = "app"',
 				'',
 				'[dependencies]',
-				'haxeon-expression = { path = ${Json.stringify(exprPkg)} }',
-				'haxeon-document = { path = ${Json.stringify(docPkg)} }',
-				'haxeon-schema = { path = ${Json.stringify(schemaPkg)} }',
+				'haxeon-expression = { path = ${DynamicJson.stringify(exprPkg)} }',
+				'haxeon-document = { path = ${DynamicJson.stringify(docPkg)} }',
+				'haxeon-schema = { path = ${DynamicJson.stringify(schemaPkg)} }',
 				'schemalib = { path = "../schemalib" }',
 				'',
 				'[[generate]]',
@@ -130,7 +132,7 @@ class LintGeneratedSourcesMain {
 			if (first.lines.length != 1)
 				throw 'Expected 1 no-typedef-mutation finding, got ${first.lines.length}:\n${first.lines.join("\n")}';
 			var expectedPrefix = '$docPath:11: mutating field "count"';
-			if (!StringTools.startsWith(first.lines[0], expectedPrefix))
+			if (!first.lines[0].startsWith(expectedPrefix))
 				throw 'Expected finding starting with "$expectedPrefix", got "${first.lines[0]}"';
 
 			var generated = CompilerInputs.of(project(appDir), layoutOf(appDir)).generatedSources,
@@ -138,14 +140,14 @@ class LintGeneratedSourcesMain {
 			if (paths.length != 2)
 				throw 'Expected a module of the project and one of its dependency, got ${paths.join(", ")}';
 			for (path in paths)
-				if (!StringTools.startsWith(path, Path.join([appDir, "build/generators/"])) || !FileSystem.exists(path))
+				if (!path.startsWith(Paths.join([appDir, "build/generators/"])) || !HostFiles.exists(path))
 					throw 'Expected materialized generator artifact "$path" to exist in the project\'s build directory';
-			var appGenHx = Lambda.find(paths, path -> StringTools.endsWith(path, "/src/app/gen/AppHxonSchema.hx"));
+			var appGenHx = paths.find(path -> path.endsWith("/src/app/gen/AppHxonSchema.hx"));
 			if (appGenHx == null)
 				throw 'Expected AppHxonSchema.hx among ${paths.join(", ")}';
 
 			// 2. Warm run: modules that are up to date are left untouched. A file that is replaced is another inode.
-			var appModuleBefore = File.getContent(appGenHx),
+			var appModuleBefore = HostFiles.readText(appGenHx),
 				appInodesBefore = inodes(paths);
 			var second = TypedLint.find("no-typedef-mutation", [docPath], "/");
 			if (second.failed || second.lines.length != 1)
@@ -154,7 +156,7 @@ class LintGeneratedSourcesMain {
 				throw 'Expected warm run not to rewrite the generated modules';
 
 			// 3. A schema edit regenerates AppHxonSchema.hx, and types the new field cleanly.
-			File.saveContent(appSchemaPath, [
+			HostFiles.writeText(appSchemaPath, [
 				'schema "doc" {',
 				'  block "doc" {',
 				'    labels = 1',
@@ -164,7 +166,7 @@ class LintGeneratedSourcesMain {
 				'}',
 				''
 			].join("\n"));
-			File.saveContent(docPath, [
+			HostFiles.writeText(docPath, [
 				'package app;',
 				'',
 				'import app.gen.AppHxonSchema.GenDoc;',
@@ -183,12 +185,12 @@ class LintGeneratedSourcesMain {
 			var third = TypedLint.find("no-typedef-mutation", [docPath], "/");
 			if (third.failed)
 				throw 'Expected DocView.hx to type cleanly after schema edit, got failed=true:\n${third.lines.join("\n")}';
-			if (third.lines.length != 1 || !StringTools.startsWith(third.lines[0], expectedPrefix))
+			if (third.lines.length != 1 || !third.lines[0].startsWith(expectedPrefix))
 				throw 'Expected 1 finding after schema edit, got:\n${third.lines.join("\n")}';
-			if (File.getContent(appGenHx) == appModuleBefore)
+			if (HostFiles.readText(appGenHx) == appModuleBefore)
 				throw 'Expected AppHxonSchema.hx to change after schema edit';
 
-			Sys.println("PASS: TypedLint materializes own and transitive [[generate]] sources and rewrites only what changed");
+			println("PASS: TypedLint materializes own and transitive [[generate]] sources and rewrites only what changed");
 		}
 		catch (error:Dynamic) {
 			removeTree(base);
@@ -198,30 +200,30 @@ class LintGeneratedSourcesMain {
 	}
 
 	static function project(directory:String):ResolvedProject
-		return ProjectDiscovery.discover(Path.join([directory, "haxeon.toml"]));
+		return ProjectDiscovery.discover(Paths.join([directory, "haxeon.toml"]));
 
 	static function layoutOf(directory:String):TargetLayout
 		return new TargetLayout(BuildEnvironment.ofProject(project(directory), BuildProfile.Debug,
 			Target.detectHost()));
 
 	static function inodes(paths:Array<String>):String
-		return [for (path in paths) Std.string(FileSystem.stat(path).ino)].join(" ");
+		return [for (path in paths) ValueText.of(HostFiles.status(path).ino)].join(" ");
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

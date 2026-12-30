@@ -1,7 +1,9 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
+import std.memory.Collector;
 
 /** Private class entries survive appended classes and subsequent redirects of their implementations. */
 class TypedInterfacePatchMain {
@@ -26,7 +28,7 @@ class TypedInterfacePatchMain {
 		compiler.update("Main.hx", source(true, 9));
 		var appended = compiler.compile("Main");
 		if (appended.requiresReload || appended.artifact.hashLink().patchBytes == null)
-			throw "Adding a typed interface implementation required a reload: " + Std.string(appended.reloadReasons);
+			throw "Adding a typed interface implementation required a reload: " + ValueText.of(appended.reloadReasons);
 		live.apply(new Patch(first.revision, appended.revision,
 			Needed.present(appended.artifact.hashLink().patchBytes, "patch bytes"),
 			appended.changedFunctions)).unwrap();
@@ -45,10 +47,10 @@ class TypedInterfacePatchMain {
 		exercise();
 		// Cached entry closures belong to the class arena; the slot registry must not retain their module.
 		for (_ in 0...3) {
-			hl.Gc.major();
+			Collector.collectFully();
 			LoadedModule.retryRetirements();
 		}
 		if (LoadedModule.retryRetirements() != 0) throw "Typed method metadata retained a disposed module";
-		Sys.println("PASS: appended typed method tables and cached entries remain patchable and retire");
+		println("PASS: appended typed method tables and cached entries remain patchable and retire");
 	}
 }

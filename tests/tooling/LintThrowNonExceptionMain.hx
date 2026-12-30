@@ -1,8 +1,9 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
 
 /**
  * `haxeon lint --only throw-non-exception` names each `throw` whose value is not statically an Exception (a String, Dynamic, an
@@ -11,8 +12,11 @@ import sys.io.File;
  */
 class LintThrowNonExceptionMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-throw-non-exception-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(Path.join([base, "app/src/app"]));
+		var base = Paths.join([
+			HostFiles.absolutePath("out"),
+			"lint-throw-non-exception-" + SystemRandom.next(0x7fffffff)
+		]);
+		HostFiles.createDirectory(Paths.join([base, "app/src/app"]));
 		write(base, "app/haxeon.toml",
 			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
 		write(base, "app/src/app/Main.hx", [
@@ -34,7 +38,7 @@ class LintThrowNonExceptionMain {
 			'}',
 			''
 		].join("\n"));
-		var mainPath = Path.join([base, "app/src/app/Main.hx"]);
+		var mainPath = Paths.join([base, "app/src/app/Main.hx"]);
 
 		var report = TypedLint.find("throw-non-exception", [mainPath], "/");
 		function thrown(line:Int, type:String):String
@@ -46,10 +50,10 @@ class LintThrowNonExceptionMain {
 			throw "Main.hx types, but the rule says it failed";
 
 		// Under compat = ["haxe"], raw String throws are preserved and still reported.
-		var compatBase = Path.join([base, "compat-app"]);
+		var compatBase = Paths.join([base, "compat-app"]);
 		write(compatBase, "haxeon.toml",
 			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "compat_app"\n');
-		var compatMainPath = Path.join([compatBase, "src/app/Main.hx"]);
+		var compatMainPath = Paths.join([compatBase, "src/app/Main.hx"]);
 		write(compatBase, "src/app/Main.hx", [
 			'package app;',
 			'function main() {',
@@ -76,7 +80,7 @@ class LintThrowNonExceptionMain {
 			throw '--only throw-non-exception did not run the rule (status $status, ran $ran)';
 		expectThrows(() -> LintCommand.run(["--fix", "--only", "throw-non-exception", mainPath], null, typedRules),
 			"has no fix");
-		Sys.println("PASS: haxeon lint --only throw-non-exception names the throws of a value that is not an Exception");
+		println("PASS: haxeon lint --only throw-non-exception names the throws of a value that is not an Exception");
 	}
 
 	static function expect(label:String, actual:Array<String>, expected:Array<String>):Void
@@ -88,14 +92,14 @@ class LintThrowNonExceptionMain {
 		try
 			action()
 		catch (error:Dynamic)
-			message = Std.string(error);
+			message = ValueText.of(error);
 		if (message == null || !message.contains(fragment))
 			throw 'Expected an error mentioning "$fragment", got ${message == null ? "none" : message}';
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 }

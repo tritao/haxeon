@@ -1,31 +1,34 @@
 import cli.CliHelp;
+import compiler.core.Paths;
 import driver.NamedMains;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import std.process.Environment;
+import std.regex.Regex;
 
 /**
  * `haxeon workspace check` type-checks each project of a workspace, reports each as pass, FAIL or not run, and fails when one does.
  * It takes the options of `haxeon check` that say which warnings count and how they are printed.
  */
 class WorkspaceCheckMain {
-	final root = Path.join([FileSystem.absolutePath("out"), "workspace-check-" + Std.random(0x7fffffff)]);
+	final root = Paths.join([HostFiles.absolutePath("out"), "workspace-check-" + SystemRandom.next(0x7fffffff)]);
 
 	static function main():Void {
 		var restore = NamedMains.keeping(["HAXEON_COMPILER_IDLE_SECONDS"]);
 		// The projects' compile servers answer every check here after the first, as they do a user's; then they are not needed.
-		Sys.putEnv("HAXEON_COMPILER_IDLE_SECONDS", "20");
+		Environment.setVariable("HAXEON_COMPILER_IDLE_SECONDS", "20");
 		var test = new WorkspaceCheckMain();
 		try {
 			test.run();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			FileTree.removeAll(test.root).unwrap();
 			throw error;
 		}
 		FileTree.removeAll(test.root).unwrap();
-		Sys.println("PASS: haxeon workspace check reports each project, its warnings and its failures");
+		println("PASS: haxeon workspace check reports each project, its warnings and its failures");
 		restore();
 	}
 
@@ -55,12 +58,13 @@ class WorkspaceCheckMain {
 		]);
 		absent(output, ["FAIL", "cached", "main.hl"]);
 		for (name in ["alpha", "gamma"])
-			if (FileSystem.exists(Path.join([root, name, "build", "host", "main.hl"])))
+			if (HostFiles.exists(Paths.join([root, name, "build", "host", "main.hl"])))
 				throw 'workspace check wrote a module of $name';
 		absent(expect(["--only", "gamma"], 0, ["1 projects", "pass  gamma", "1 passed, 0 failed"]), ["alpha"]);
 		absent(expect(["-v", "minimal"], 0, ["pass  alpha", "2 passed"]), ["compile-project", "Slowest"]);
 		// On a machine short of memory a check says that it waits for the other compiles, however quiet it is.
-		var quiet = ~/^Waiting for memory: [^\n]*\n/gm.replace(expect(["--verbosity=quiet"], 0, []), "");
+		var quiet = Regex.compile("(?m)^Waiting for memory: [^\\n]*\\n").unwrap().replace(expect(["--verbosity=quiet"],
+			0, []), "");
 		if (quiet != "")
 			throw 'Expected no output of a quiet check that passes, got:\n$quiet';
 	}
@@ -130,14 +134,15 @@ class WorkspaceCheckMain {
 
 	/** Runs `haxeon workspace check` on the workspace and returns what it printed, which must hold each of `fragments`. */
 	function expect(arguments:Array<String>, status:Int, fragments:Array<String>):String {
-		var process = new Process(Path.join([
-			Needed.present(Sys.getEnv("HAXEON_SDK"), "HAXEON_SDK"),
+		var process = ProcessStatus.start(Paths.join([
+			Needed.present(Environment.variable("HAXEON_SDK"), "HAXEON_SDK"),
 			"bin",
-			Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
+			HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]),
-			["workspace", "check", "--workspace", Path.join([root, "demo.workspace.toml"])].concat(arguments)),
-			output = process.stdout.readAll().toString() + process.stderr.readAll().toString(),
-			exited = process.exitCode();
+			["workspace", "check", "--workspace", Paths.join([root, "demo.workspace.toml"])].concat(arguments)),
+			output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
+				+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
+			exited = ProcessStatus.wait(process);
 		process.close();
 		var missing = [for (fragment in fragments) if (!output.contains(fragment)) '"$fragment"'];
 		if (exited != status || missing.length > 0)
@@ -161,8 +166,8 @@ class WorkspaceCheckMain {
 	}
 
 	function write(relative:String, text:String):Void {
-		var path = Path.join([root, relative]);
-		FileSystem.createDirectory(Path.directory(path));
-		File.saveContent(path, text);
+		var path = Paths.join([root, relative]);
+		HostFiles.createDirectory(Paths.directory(path));
+		HostFiles.writeText(path, text);
 	}
 }

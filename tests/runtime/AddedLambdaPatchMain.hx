@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -48,7 +49,7 @@ class AddedLambdaPatchMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw 'Adding a lambda required a reload (requiresReload ${changed.requiresReload}, patch ${changed.artifact.hashLink().patchBytes != null}): '
-				+ [for (reason in changed.reloadReasons) Std.string(reason)].join(", ");
+				+ [for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ");
 		live.apply(new Patch(build.revision, changed.revision,
 			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
@@ -63,6 +64,6 @@ class AddedLambdaPatchMain {
 		if (clean != 4848)
 			throw 'The full module returned $clean instead of 4848';
 		live.dispose();
-		Sys.println("PASS: adding a lambda beside others patches the running module and keeps stored closures");
+		println("PASS: adding a lambda beside others patches the running module and keeps stored closures");
 	}
 }

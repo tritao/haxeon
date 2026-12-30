@@ -4,23 +4,25 @@ import LspTestSupport.sameInts;
 import LspTestSupport.utf16Length;
 import LspTestSupport.utf16Of;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.DynamicJson;
 import compiler.core.Source.SourceFile;
 import compiler.service.LanguageService;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspFeatureHandlers;
 import editor.lsp.LspProtocol;
-import haxe.Json;
-import sys.thread.Lock;
-import sys.thread.Mutex;
+import runtime.ValueText;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
 
 /** A language service whose hover waits for the test, to hold the server's worker while messages queue behind it. */
 private class HeldLanguageService extends LanguageService {
-	public final entered = new Lock();
-	public final resume = new Lock();
+	public final entered = new Semaphore();
+	public final resume = new Semaphore();
 
 	public override function hover(path:String, position:Int):Null<String> {
 		entered.release();
-		resume.wait();
+		resume.acquire();
 		return super.hover(path, position);
 	}
 }
@@ -34,12 +36,12 @@ private class HeldServer {
 	final mutex = new Mutex();
 	final order:Array<String> = [];
 	final answers:Map<String, Dynamic> = [];
-	final arrived = new Lock();
+	final arrived = new Semaphore();
 	var version = 1;
 
 	public function new() {
 		dispatcher = new LspDispatcher(LspProtocol.over(service), response -> {
-			var message:Dynamic = Json.parse(response), name = Std.string(message.id ?? message.method);
+			var message:Dynamic = DynamicJson.parse(response), name = ValueText.of(message.id ?? message.method);
 			mutex.acquire();
 			order.push(name);
 			answers.set(name, message);
@@ -61,7 +63,7 @@ private class HeldServer {
 
 	public function hold():Void {
 		ask(1, "textDocument/hover", {position: {line: 0, character: 10}});
-		if (!service.entered.wait(20))
+		if (!service.entered.tryAcquire(20))
 			throw "the hover that holds the server did not start";
 		// The diagnostics of the open may have come before the hover: only what comes from here on counts.
 		mutex.acquire();
@@ -101,7 +103,7 @@ private class HeldServer {
 
 	public function ask(id:Int, method:String, parameters:Dynamic, uri:String = URI):Void {
 		parameters.textDocument = {uri: uri};
-		dispatcher.dispatch(Json.stringify({
+		dispatcher.dispatch(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: id,
 			method: method,
@@ -110,7 +112,7 @@ private class HeldServer {
 	}
 
 	public function notify(method:String, parameters:Dynamic):Void
-		dispatcher.dispatch(Json.stringify({jsonrpc: "2.0", method: method, params: parameters}));
+		dispatcher.dispatch(DynamicJson.stringify({jsonrpc: "2.0", method: method, params: parameters}));
 
 	/** The answer to request or the notification `name`, once it came. */
 	public function answer(name:String):Dynamic {
@@ -120,7 +122,7 @@ private class HeldServer {
 			mutex.release();
 			if (found != null)
 				return found;
-			if (!arrived.wait(20))
+			if (!arrived.tryAcquire(20))
 				throw 'the server did not send $name; it sent ${order.join(", ")}';
 		}
 	}
@@ -153,7 +155,7 @@ class LspSemanticTokensMain {
 		syntaxWaitsForItsProject();
 		syntaxOnShutdown();
 		transientSources();
-		Sys.println("PASS: semantic tokens of a range, ahead of diagnostics, given up on an edit, and at once beside errors and before an analysis");
+		println("PASS: semantic tokens of a range, ahead of diagnostics, given up on an edit, and at once beside errors and before an analysis");
 	}
 
 	/** A range's tokens are those of the whole file that touch it, encoded from the start of the file as a whole file's are. */
@@ -174,7 +176,7 @@ class LspSemanticTokensMain {
 		if (!initialized.capabilities.semanticTokensProvider.range
 			|| !initialized.capabilities.semanticTokensProvider.full.delta)
 			throw "the server does not announce the tokens of a range beside a file's and their changes";
-		protocol.handle(Json.stringify({
+		protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {
@@ -199,8 +201,8 @@ class LspSemanticTokensMain {
 					expected = [for (token in all) if (token.line >= first && token.line <= last) token],
 					// A comment that starts above the range is whole, as every token that touches it is.
 					given = [for (token in absolute(found.data)) if (token.line >= first && token.line <= last) token];
-				if (Json.stringify(given) != Json.stringify(expected))
-					throw 'lines $first to $last have ${Json.stringify(given)}, not ${Json.stringify(expected)}';
+				if (DynamicJson.stringify(given) != DynamicJson.stringify(expected))
+					throw 'lines $first to $last have ${DynamicJson.stringify(given)}, not ${DynamicJson.stringify(expected)}';
 			}
 		var within = utf16Of(lines[7], "point = "),
 			one = ask(protocol, "textDocument/semanticTokens/range", {
@@ -213,9 +215,9 @@ class LspSemanticTokensMain {
 			}),
 			token = absolute(one.data);
 		if (token.length != 1 || token[0].character != within || token[0].length != utf16Length("point"))
-			throw 'a range inside one token has ${Json.stringify(token)}';
-		if (Json.stringify(none) != '{"data":[]}')
-			throw 'an empty range has ${Json.stringify(none)}';
+			throw 'a range inside one token has ${DynamicJson.stringify(token)}';
+		if (DynamicJson.stringify(none) != '{"data":[]}')
+			throw 'an empty range has ${DynamicJson.stringify(none)}';
 		// The whole file's later tokens are still relative to its own answer, not to a range's.
 		var delta = ask(protocol, "textDocument/semanticTokens/full/delta",
 			{textDocument: {uri: uri}, previousResultId: full.resultId});
@@ -232,7 +234,7 @@ class LspSemanticTokensMain {
 			uris = ["file:///workspace/First.hx", "file:///workspace/Second.hx"];
 		ask(protocol, "initialize", {});
 		function notify(method:String, params:Dynamic):Void
-			protocol.handle(Json.stringify({jsonrpc: "2.0", method: method, params: params}));
+			protocol.handle(DynamicJson.stringify({jsonrpc: "2.0", method: method, params: params}));
 		function source(count:Int):String
 			return [for (index in 0...count) 'function f$index():Int return $index;'].join("\n");
 		for (uri in uris)
@@ -259,7 +261,7 @@ class LspSemanticTokensMain {
 				changes = delta(uris[0], last.resultId),
 				whole = full(uris[0]);
 			if (changes.edits == null || !sameInts(applySemanticEdits(last.data, changes.edits), whole.data))
-				throw 'the delta of edit $version is ${Json.stringify(changes)}';
+				throw 'the delta of edit $version is ${DynamicJson.stringify(changes)}';
 			answers.push(whole);
 		}
 		var kept = protocol.features.semanticTokenSnapshotCount(uris[0]);
@@ -267,7 +269,7 @@ class LspSemanticTokensMain {
 			throw 'a document keeps $kept answers';
 		var forgotten = delta(uris[0], answers[0].resultId);
 		if (forgotten.edits != null || forgotten.data.length == 0)
-			throw 'a delta relative to a forgotten answer was ${Json.stringify(forgotten)}';
+			throw 'a delta relative to a forgotten answer was ${DynamicJson.stringify(forgotten)}';
 		if (delta(uris[1], other.resultId).edits == null)
 			throw "one document's edits dropped another's answers";
 		notify("textDocument/didClose", {textDocument: {uri: uris[0]}});
@@ -306,14 +308,14 @@ class LspSemanticTokensMain {
 		server.ask(20, "textDocument/semanticTokens/full", {});
 		server.release();
 		var latest = server.answer("20"),
-			stale = [for (id in 10...14) server.answer(Std.string(id))],
+			stale = [for (id in 10...14) server.answer(ValueText.of(id))],
 			hover = server.answer("1");
 		server.finish();
 		for (answer in stale)
 			if (answer.error == null || answer.error.code != -32801)
-				throw 'tokens of text edited since were answered ${Json.stringify(answer)}';
+				throw 'tokens of text edited since were answered ${DynamicJson.stringify(answer)}';
 		if (latest.error != null || latest.result.data.length == 0)
-			throw 'the tokens of the latest text were answered ${Json.stringify(latest)}';
+			throw 'the tokens of the latest text were answered ${DynamicJson.stringify(latest)}';
 		if (hover.error != null)
 			throw "an edit gave up a request other than for tokens";
 	}
@@ -331,9 +333,9 @@ class LspSemanticTokensMain {
 			// Each text has one more function to fold than the one before.
 			server.edit([for (index in 0...count) 'function f$index():Int {\nreturn $index;\n}\n'].join(""));
 			server.ask(100 + count, "textDocument/foldingRange", {});
-			var folds = server.answer(Std.string(100 + count));
+			var folds = server.answer(ValueText.of(100 + count));
 			if (folds.error != null || folds.result.length != count)
-				throw 'the text of edit $count folds as ${Json.stringify(folds)}';
+				throw 'the text of edit $count folds as ${DynamicJson.stringify(folds)}';
 		}
 		server.edit("import std.Missing;\nfunction f():Int {\nreturn 1;\n}\n");
 		server.ask(200, "textDocument/formatting", {options: {tabSize: 4, insertSpaces: false}});
@@ -345,7 +347,7 @@ class LspSemanticTokensMain {
 		server.edit("function f():Int return 1;\n");
 		server.ask(205, "textDocument/foldingRange", {});
 		for (id in [200, 201]) {
-			var newText:String = server.answer(Std.string(id)).result[0].newText;
+			var newText:String = server.answer(ValueText.of(id)).result[0].newText;
 			if (!newText.contains("\t"))
 				throw "formatting did not indent the latest text";
 		}
@@ -357,7 +359,7 @@ class LspSemanticTokensMain {
 		server.ask(206, "textDocument/formatting", {}, plan);
 		server.ask(207, "textDocument/hover", {position: {line: 0, character: 1}}, plan);
 		if (server.answer("206").error != null || server.answer("207").error != null)
-			throw 'an HXON document was answered ${Json.stringify(server.answer("206"))}';
+			throw 'an HXON document was answered ${DynamicJson.stringify(server.answer("206"))}';
 		server.ask(208, "textDocument/foldingRange", {}, "file:///workspace/NotOpen.hx");
 		if (server.answer("208").error == null)
 			throw "a document that is not open was folded";
@@ -366,7 +368,7 @@ class LspSemanticTokensMain {
 		server.release();
 		server.answer("1");
 		server.finish();
-		Sys.println("PASS: syntax requests and HXON documents are answered beside a busy worker");
+		println("PASS: syntax requests and HXON documents are answered beside a busy worker");
 	}
 
 	/** Where conditional compilation decides the answer, a document's request waits for the worker to open it, and no other does. */
@@ -390,10 +392,10 @@ class LspSemanticTokensMain {
 		server.release();
 		// The conditional block and `f`; not `g`, which the defines leave out.
 		if (server.answer("300").result.length != 2)
-			throw 'a conditional document folds as ${Json.stringify(server.answer("300"))}';
+			throw 'a conditional document folds as ${DynamicJson.stringify(server.answer("300"))}';
 		var cancelled = server.answer("301");
 		if (cancelled.error == null || cancelled.error.code != -32800)
-			throw 'a cancelled fold was answered ${Json.stringify(cancelled)}';
+			throw 'a cancelled fold was answered ${DynamicJson.stringify(cancelled)}';
 		server.finish();
 	}
 
@@ -410,7 +412,7 @@ class LspSemanticTokensMain {
 		server.release();
 		server.finish();
 		for (id in 400...420)
-			if (!server.answered(Std.string(id)) || server.answer(Std.string(id)).error != null)
+			if (!server.answered(ValueText.of(id)) || server.answer(ValueText.of(id)).error != null)
 				throw 'a fold asked before the shutdown was not answered: $id';
 		if (!server.answered("420") || server.answer("421").error.code != -32600)
 			throw "a request after the shutdown was not refused";
@@ -420,15 +422,15 @@ class LspSemanticTokensMain {
 	static function transientSources():Void {
 		var ours = new SourceFile("Ours.hx", "ours"),
 			theirs = new SourceFile("Theirs.hx", "theirs"),
-			done = new Lock();
+			done = new Semaphore();
 		SourceFile.trackTransients();
 		_ = ours.span(0, 1);
 		var kept:Array<compiler.core.Source.SourceSpan> = [];
-		sys.thread.Thread.create(() -> {
+		Thread.spawn("test", () -> {
 			kept.push(theirs.span(1, 3));
 			done.release();
 		});
-		done.wait();
+		done.acquire();
 		SourceFile.discardTransients();
 		// Another file takes an id after: it must not be the other thread's.
 		_ = new SourceFile("Later.hx", "later").span(0, 1);
@@ -490,7 +492,7 @@ class LspSemanticTokensMain {
 					for (diagnostic in state.diagnostics)
 						'$path ${diagnostic.span.start}-${diagnostic.span.end} ${diagnostic.code} ${diagnostic.message}'
 				];
-				found.sort(Reflect.compare);
+				std.Comparison.sort(found);
 				for (line in found)
 					lines.push(line);
 				for (token in of.semanticTokens(path))
@@ -555,11 +557,11 @@ class LspSemanticTokensMain {
 		var service = new HeldLanguageService("stdlib"),
 			answers:Map<String, Dynamic> = [],
 			mutex = new Mutex(),
-			arrived = new Lock(),
+			arrived = new Semaphore(),
 			dispatcher = new LspDispatcher(LspProtocol.over(service), response -> {
-				var message:Dynamic = Json.parse(response);
+				var message:Dynamic = DynamicJson.parse(response);
 				mutex.acquire();
-				answers.set(Std.string(message.method ?? message.id), message);
+				answers.set(ValueText.of(message.method ?? message.id), message);
 				mutex.release();
 				arrived.release();
 			}, 64, NO_PAUSE_MS),
@@ -568,7 +570,7 @@ class LspSemanticTokensMain {
 				"class Cold {\n\tfinal size:Int = #if haxeon 4 #else 5 #end; // a note\n\tfunction twice(by:Int):Int return size * by;\n}\n";
 		function send(message:Dynamic):Void {
 			message.jsonrpc = "2.0";
-			dispatcher.dispatch(Json.stringify(message));
+			dispatcher.dispatch(DynamicJson.stringify(message));
 		}
 		function answer(name:String):Dynamic {
 			while (true) {
@@ -578,7 +580,7 @@ class LspSemanticTokensMain {
 				mutex.release();
 				if (found != null)
 					return found;
-				if (!arrived.wait(20))
+				if (!arrived.tryAcquire(20))
 					throw 'the server did not send $name';
 			}
 		}
@@ -615,7 +617,7 @@ class LspSemanticTokensMain {
 			method: "textDocument/hover",
 			params: {textDocument: {uri: before}, position: {line: 0, character: 10}}
 		});
-		if (!service.entered.wait(20))
+		if (!service.entered.tryAcquire(20))
 			throw "the hover that holds the server did not start";
 		open(cold, text);
 		tokens(2, cold);
@@ -627,7 +629,7 @@ class LspSemanticTokensMain {
 		dispatcher.finish();
 		// The names alone: the editor's grammar colors the words, the number and the comment.
 		if (last.length != 9)
-			throw 'an editor with a grammar was given ${last.length} tokens: ${Json.stringify(last)}';
+			throw 'an editor with a grammar was given ${last.length} tokens: ${DynamicJson.stringify(last)}';
 		var plain = (found:Array<{line:Int, character:Int, length:Int, type:Int, modifiers:Int}>) -> [
 			for (token in found) '${token.line}:${token.character}+${token.length} ${token.type}'
 		].join("\n");
@@ -636,7 +638,7 @@ class LspSemanticTokensMain {
 	}
 
 	static function ask(protocol:LspProtocol, method:String, params:Dynamic):Dynamic
-		return request(protocol, Json.stringify({
+		return request(protocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 1,
 			method: method,
@@ -648,7 +650,7 @@ class LspSemanticTokensMain {
 			line = 0,
 			character = 0,
 			tokens:Array<{line:Int, character:Int, length:Int, type:Int, modifiers:Int}> = [];
-		for (token in 0...Std.int(data.length / 5)) {
+		for (token in 0...Math.trunc(data.length / 5)) {
 			var index = token * 5;
 			line += data[index];
 			character = data[index] == 0 ? character + data[index + 1] : data[index + 1];

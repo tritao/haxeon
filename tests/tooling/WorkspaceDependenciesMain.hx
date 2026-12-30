@@ -1,11 +1,12 @@
 import build.WorkspaceManifest;
-import haxe.io.Path;
+import compiler.core.Paths;
+import platform.HostFiles;
 import project.PackageManifest;
 import project.PackageResolver;
 import project.sources.PackageSource;
 import project.sources.PathSourceAcquirer;
-import sys.FileSystem;
-import sys.io.File;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * Verifies workspace `[dependencies]` declaration in `*.workspace.toml` and `{ workspace = true }`
@@ -19,8 +20,8 @@ import sys.io.File;
  */
 class WorkspaceDependenciesMain {
 	static function main():Void {
-		var tmpRoot = Sys.getEnv("TMPDIR") ?? Sys.getEnv("TEMP") ?? "/tmp";
-		var base = Path.join([tmpRoot, "haxeon-workspace-deps-" + Std.random(0x7fffffff)]);
+		var tmpRoot = Environment.variable("TMPDIR") ?? Environment.variable("TEMP") ?? "/tmp";
+		var base = Paths.join([tmpRoot, "haxeon-workspace-deps-" + SystemRandom.next(0x7fffffff)]);
 
 		write(base, "ws/test.workspace.toml", [
 			'version = 1',
@@ -60,7 +61,7 @@ class WorkspaceDependenciesMain {
 		write(base, "ws/domain/mid_lib/src/Mid.hx",
 			"class Mid { public static function v():Int return Core.v() + 1; }\n");
 
-		var appManifestPath = Path.join([base, "ws/app/haxeon.toml"]);
+		var appManifestPath = Paths.join([base, "ws/app/haxeon.toml"]);
 		var appContent = [
 			'version = 1',
 			'entry = "Main"',
@@ -78,7 +79,7 @@ class WorkspaceDependenciesMain {
 		write(base, "ws/app/src/Main.hx", "class Main { static function main() Sys.println(Mid.v()); }\n");
 
 		// WorkspaceManifest.load parses [dependencies].
-		var ws = WorkspaceManifest.load(Path.join([base, "ws/test.workspace.toml"]));
+		var ws = WorkspaceManifest.load(Paths.join([base, "ws/test.workspace.toml"]));
 		if (!ws.dependencies.exists("core_lib") || !ws.dependencies.exists("mid_lib")
 			|| !ws.dependencies.exists("ext_reg"))
 			throw 'Expected workspace dependencies core_lib, mid_lib, ext_reg';
@@ -108,7 +109,7 @@ class WorkspaceDependenciesMain {
 		}
 
 		// Transitive resolution through PackageResolver works without ext_reg.
-		var appLocalPath = Path.join([base, "ws/app/haxeon.local.toml"]);
+		var appLocalPath = Paths.join([base, "ws/app/haxeon.local.toml"]);
 		var appLocalContent = [
 			'version = 1',
 			'entry = "Main"',
@@ -128,7 +129,7 @@ class WorkspaceDependenciesMain {
 			throw "Expected PackageResolver to resolve transitive workspace dependencies";
 
 		// Missing entry in workspace [dependencies] fails cleanly.
-		var missingPath = Path.join([base, "ws/missing/haxeon.toml"]);
+		var missingPath = Paths.join([base, "ws/missing/haxeon.toml"]);
 		var missingContent =
 			'version = 1\nsourceRoots = ["src"]\n[package]\nname = "missing"\n[dependencies]\nno_such = { workspace = true }\n';
 		write(base, "ws/missing/haxeon.toml", missingContent);
@@ -136,14 +137,14 @@ class WorkspaceDependenciesMain {
 
 		// Nested workspace without [dependencies] shadows outer workspace.
 		write(base, "ws/nested/inner.workspace.toml", 'version = 1\n[[projects]]\npath = "pkg/haxeon.toml"\n');
-		var nestedPath = Path.join([base, "ws/nested/pkg/haxeon.toml"]);
+		var nestedPath = Paths.join([base, "ws/nested/pkg/haxeon.toml"]);
 		var nestedContent =
 			'version = 1\nsourceRoots = ["src"]\n[package]\nname = "pkg"\n[dependencies]\ncore_lib = { workspace = true }\n';
 		write(base, "ws/nested/pkg/haxeon.toml", nestedContent);
 		expectThrows("nested workspace shadow", () -> PackageManifest.parse(nestedPath, nestedContent));
 
 		// Manifest outside any workspace fails cleanly.
-		var outsidePath = Path.join([base, "outside/haxeon.toml"]);
+		var outsidePath = Paths.join([base, "outside/haxeon.toml"]);
 		var outsideContent =
 			'version = 1\nsourceRoots = ["src"]\n[package]\nname = "outside"\n[dependencies]\ncore_lib = { workspace = true }\n';
 		write(base, "outside/haxeon.toml", outsideContent);
@@ -153,11 +154,11 @@ class WorkspaceDependenciesMain {
 		var badFalse =
 			'version = 1\nsourceRoots = ["src"]\n[package]\nname = "bad"\n[dependencies]\ncore_lib = { workspace = false }\n';
 		expectThrows("workspace = false",
-			() -> PackageManifest.parse(Path.join([base, "ws/bad/haxeon.toml"]), badFalse));
+			() -> PackageManifest.parse(Paths.join([base, "ws/bad/haxeon.toml"]), badFalse));
 		var badCombo =
 			'version = 1\nsourceRoots = ["src"]\n[package]\nname = "bad"\n[dependencies]\ncore_lib = { workspace = true, path = "../core/core_lib" }\n';
 		expectThrows("combined workspace + path",
-			() -> PackageManifest.parse(Path.join([base, "ws/bad/haxeon.toml"]), badCombo));
+			() -> PackageManifest.parse(Paths.join([base, "ws/bad/haxeon.toml"]), badCombo));
 
 		// Missing workspace dependency path fails on WorkspaceManifest.load.
 		write(base, "bad_ws/bad.workspace.toml", [
@@ -169,7 +170,7 @@ class WorkspaceDependenciesMain {
 			''
 		].join("\n"));
 		write(base, "bad_ws/pkg/haxeon.toml", 'version = 1\nsourceRoots = ["src"]\n[package]\nname = "pkg"\n');
-		expectThrows("missing workspace dep path", () -> WorkspaceManifest.load(Path.join([
+		expectThrows("missing workspace dep path", () -> WorkspaceManifest.load(Paths.join([
 			base,
 			"bad_ws/bad.workspace.toml"
 		])));
@@ -184,37 +185,37 @@ class WorkspaceDependenciesMain {
 			''
 		].join("\n"));
 		write(base, "bad_ws2/pkg/haxeon.toml", 'version = 1\nsourceRoots = ["src"]\n[package]\nname = "pkg"\n');
-		expectThrows("workspace = true in workspace file", () -> WorkspaceManifest.load(Path.join([
+		expectThrows("workspace = true in workspace file", () -> WorkspaceManifest.load(Paths.join([
 			base,
 			"bad_ws2/bad.workspace.toml"
 		])));
 
 		removeTree(base);
-		Sys.println("PASS: workspace [dependencies] inheritance works cleanly");
+		println("PASS: workspace [dependencies] inheritance works cleanly");
 	}
 
 	static function expectThrows(label:String, fn:() -> Void):Void {
 		var threw = false;
-		try fn() catch (_:haxe.Exception) threw = true;
+		try fn() catch (_:Exception) threw = true;
 		if (!threw)
 			throw 'Expected $label to throw';
 	}
 
 	static function write(base:String, path:String, content:String):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

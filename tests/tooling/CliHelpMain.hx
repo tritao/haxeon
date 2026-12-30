@@ -1,44 +1,51 @@
 import build.AotCompiler;
 import compiler.core.Paths;
 import compiler.driver.CompilerServerProtocol;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
 import project.PackageManifest.LintManifest;
 import std.fs.Files;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import std.process.Environment;
+import std.regex.Regex;
+import std.time.Clock;
 
 class CliHelpMain {
 	static function main():Void {
-		var launcher = Path.join([
-			Needed.present(Sys.getEnv("HAXEON_SDK"), "HAXEON_SDK"),
+		var launcher = Paths.join([
+			Needed.present(Environment.variable("HAXEON_SDK"), "HAXEON_SDK"),
 			"bin",
-			Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
+			HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]);
 		function help(words:Array<String>):String {
-			var process = new Process(launcher, words.concat(["--help"]));
-			var output = process.stdout.readAll().toString();
-			var errors = process.stderr.readAll().toString();
-			var status = process.exitCode();
+			var process = ProcessStatus.start(launcher, words.concat(["--help"]));
+			var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
+			var errors = ProcessStatus.readAll(ProcessStatus.errors(process)).toString();
+			var status = ProcessStatus.wait(process);
 			process.close();
 			if (status != 0 || !output.contains("Usage:") || errors != "")
 				throw 'haxeon ${words.join(" ")} --help exited $status:\n$output$errors';
 			return output;
 		}
-		var listed = ~/^  ([a-z][a-z-]+) +\S/;
-		var usage = ~/^ *(?:Usage: +)?haxeon ([a-z][a-z-]+) ([a-z][a-z-]*(?:\|[a-z][a-z-]*)*)(?: +|$)/;
-		var dev = ~/^  ([a-z][a-z-]+)( |$)/;
+		var listed = Regex.compile("^  ([a-z][a-z-]+) +\\S").unwrap();
+		var usage =
+			Regex.compile("^ *(?:Usage: +)?haxeon ([a-z][a-z-]+) ([a-z][a-z-]*(?:\\|[a-z][a-z-]*)*)(?: +|$)").unwrap();
+		var dev = Regex.compile("^  ([a-z][a-z-]+)( |$)").unwrap();
 		for (line in help([]).split("\n")) {
-			if (!listed.match(line))
+			var entry = listed.find(line);
+			if (entry == null)
 				continue;
-			var command = listed.matched(1);
+			var command = entry.group(1) ?? "";
 			for (detail in help([command]).split("\n")) {
 				if (command == "dev") {
-					if (dev.match(detail))
-						help([command, dev.matched(1)]);
-				} else if (usage.match(detail) && usage.matched(1) == command) {
-					for (subcommand in usage.matched(2).split("|"))
-						help([command, subcommand]);
+					var subcommand = dev.find(detail);
+					if (subcommand != null)
+						help([command, subcommand.group(1) ?? ""]);
+				} else {
+					var found = usage.find(detail);
+					if (found != null && found.group(1) == command)
+						for (subcommand in (found.group(2) ?? "").split("|"))
+							help([command, subcommand]);
 				}
 			}
 		}
@@ -78,9 +85,10 @@ class CliHelpMain {
 	/** When help and the version may be printed without walking the sources (`AotCompiler.informationCurrent`). */
 	static function informationFreshness():Void {
 		// Help's constants come from these imports: each must be among the sources whose change makes it stale.
-		var sources = Needed.present(AotCompiler.sources(Needed.present(Sys.getEnv("HAXEON_SDK"), "HAXEON_SDK")),
+		var sources =
+			Needed.present(AotCompiler.sources(Needed.present(Environment.variable("HAXEON_SDK"), "HAXEON_SDK")),
 			"sources");
-		for (line in File.getContent(Paths.join([sources, "cli", "CliHelp.hx"])).split("\n")) {
+		for (line in HostFiles.readText(Paths.join([sources, "cli", "CliHelp.hx"])).split("\n")) {
 			if (!line.startsWith("import "))
 				continue;
 			var module = line.removePrefix("import ").removeSuffix(";").split(".");
@@ -98,32 +106,32 @@ class CliHelpMain {
 		}
 
 		var home = Paths.join([
-			Needed.present(Sys.getEnv("HAXEON_SDK"), "HAXEON_SDK"),
+			Needed.present(Environment.variable("HAXEON_SDK"), "HAXEON_SDK"),
 			"..",
-			'help-freshness-${Sys.time()}'
+			'help-freshness-${Clock.unixTime()}'
 		]),
 			help = Paths.join([home, "src", "cli", "CliHelp.hx"]),
 			stamp = AotCompiler.stamp(home);
 		for (directory in ["src/cli/nested", "src/project", "src/compiler/driver", "bin"])
-			FileSystem.createDirectory(Paths.join([home, directory]));
-		File.saveContent(Paths.join([home, "haxeon-sdk.toml"]), 'source = "$home"\n');
-		File.saveContent(help, "a");
-		File.saveContent(Paths.join([home, "src", "compiler", "driver", "CompilerServerProtocol.hx"]), "a");
+			HostFiles.createDirectory(Paths.join([home, directory]));
+		HostFiles.writeText(Paths.join([home, "haxeon-sdk.toml"]), 'source = "$home"\n');
+		HostFiles.writeText(help, "a");
+		HostFiles.writeText(Paths.join([home, "src", "compiler", "driver", "CompilerServerProtocol.hx"]), "a");
 		function expect(current:Bool, when:String):Void
 			if (AotCompiler.informationCurrent(home) != current)
 				throw 'informationCurrent should be $current $when';
 		expect(false, "without a stamp");
 		// Times are whole seconds: a source must have changed in a second before the stamp's.
-		Sys.sleep(1.1);
-		File.saveContent(stamp, "digest\n");
+		Clock.sleep(1.1);
+		HostFiles.writeText(stamp, "digest\n");
 		expect(true, "with a stamp newer than every source");
-		File.saveContent(Paths.join([home, "src", "compiler", "driver", "Other.hx"]), "a");
+		HostFiles.writeText(Paths.join([home, "src", "compiler", "driver", "Other.hx"]), "a");
 		expect(true, "after an edit outside the printed sources");
-		File.saveContent(help, "b");
+		HostFiles.writeText(help, "b");
 		expect(false, "after an edit to the help");
-		Sys.sleep(1.1);
-		File.saveContent(stamp, "digest\n");
-		File.saveContent(Paths.join([home, "src", "cli", "nested", "Added.hx"]), "a");
+		Clock.sleep(1.1);
+		HostFiles.writeText(stamp, "digest\n");
+		HostFiles.writeText(Paths.join([home, "src", "cli", "nested", "Added.hx"]), "a");
 		expect(false, "after a file is added below src/cli");
 		Files.removeTree(home).unwrap();
 	}

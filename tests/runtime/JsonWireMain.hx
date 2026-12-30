@@ -1,7 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
  * Builds a native JSON wire round-trip fixture using the compiler under test. Its `Frozen` record keeps the codecs' coverage
@@ -76,6 +77,7 @@ function main():Int {
 	  if (onlyJsonAgain.get(1) != "one") return 12;
   return 42;
 }');
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0],
+			compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

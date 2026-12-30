@@ -21,7 +21,7 @@ class ModuleExceptionStackMain {
 		var pumped = failure("Pump.run()");
 		expectFrames(pumped, ["Pump.run:run#dispatch", "Pump.dispatch(Main.hx:", "Pump.run(Main.hx:"],
 			"a listener's failure a pump and a loop throw again");
-		Sys.println("PASS: a module's exception names the module's frames where it was made");
+		println("PASS: a module's exception names the module's frames where it was made");
 	}
 
 	/** The message of what the module whose `main` returns `body` throws to the host. */
@@ -47,7 +47,7 @@ class ModuleExceptionStackMain {
 		var message:Null<String> = null;
 		try {
 			live.callInt(live.requireFunctionId("Main.main"));
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			message = error.message;
 		}
 		live.dispose();

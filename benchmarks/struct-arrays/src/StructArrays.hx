@@ -1,4 +1,6 @@
 import std.memory.Collector;
+import std.process.Environment;
+import std.time.Clock;
 
 // One workload per process, so peak RSS is the workload's own: `struct-arrays WORKLOAD LAYOUT ROUNDS`. The layouts run the
 // same arithmetic and must print the same checksum; run.py checks it.
@@ -137,11 +139,11 @@ function measure(rounds:Int, setupBytes:Int64, body:() -> Float):Void {
 	final collections = Collector.collections(),
 		allocations = Collector.allocations(),
 		bytes = Collector.allocatedBytes(),
-		start = Sys.time();
+		start = Clock.unixTime();
 	for (_ in 0...rounds)
 		checksum += body();
-	final elapsed = (Sys.time() - start) * 1000.0 / rounds;
-	Sys.println('ms=$elapsed setupBytes=$setupBytes allocations=${Collector.allocations() - allocations} '
+	final elapsed = (Clock.unixTime() - start) * 1000.0 / rounds;
+	println('ms=$elapsed setupBytes=$setupBytes allocations=${Collector.allocations() - allocations} '
 		+ 'bytes=${Collector.allocatedBytes() - bytes} collections=${Collector.collections() - collections} checksum=$checksum');
 }
 
@@ -463,7 +465,7 @@ function refsObjects(rounds:Int):Void {
 }
 
 function main():Void {
-	final arguments = Sys.args(), rounds = Int.parse(arguments[2]).unwrap();
+	final arguments = Environment.arguments(), rounds = Int.parse(arguments[2]).unwrap();
 	switch arguments[0] + "/" + arguments[1] {
 		case "vec3/struct": vec3Structs(rounds);
 		case "vec3/class": vec3Objects(rounds);

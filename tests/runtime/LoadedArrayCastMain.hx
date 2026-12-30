@@ -1,23 +1,26 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import platform.HostFiles;
+import platform.ProcessStatus;
 import std.code.LoadedModule;
-import sys.io.File;
+import std.process.Environment;
 
 /** Native arrays and module-local arrays must agree on String storage without copying. */
 class LoadedArrayCastMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
-		var source = File.getContent("tests/fixtures/loaded-array-cast/Main.hx");
+		var source = HostFiles.readText("tests/fixtures/loaded-array-cast/Main.hx");
 		for (incremental in [false, true]) {
-			compiler.update("Main.hx", incremental ? StringTools.replace(source, "return 42;", "return 43;") : source);
+			compiler.update("Main.hx", incremental ? source.replace("return 42;", "return 43;") : source);
 			var result = compiler.compile("Main"),
 				bytes = result.artifact.hashLink().hashLinkBytes().toBytes();
 			var expected = incremental ? 43 : 42;
 			var path = "out/loaded-array-cast-" + (incremental ? "incremental" : "clean") + ".hl";
-			File.saveBytes(path, bytes);
-			var child = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
-			var output = child.stdout.readAll().toString() + child.stderr.readAll().toString();
-			var code = child.exitCode();
+			HostFiles.writeBytes(path, bytes);
+			var child = ProcessStatus.start(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
+			var output = ProcessStatus.readAll(ProcessStatus.output(child)).toString()
+				+ ProcessStatus.readAll(ProcessStatus.errors(child)).toString();
+			var code = ProcessStatus.wait(child);
 			child.close();
 			if (code != expected)
 				throw 'Standalone array cast returned $code: $output';
@@ -30,6 +33,6 @@ class LoadedArrayCastMain {
 					throw 'Loaded array cast returned $code (incremental=$incremental)';
 			}
 		}
-		Sys.println("PASS: loaded String array casts and concatenation, clean and incremental");
+		println("PASS: loaded String array casts and concatenation, clean and incremental");
 	}
 }

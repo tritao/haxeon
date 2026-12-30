@@ -1,10 +1,13 @@
 import cli.RuntimeLibrary;
+import compiler.core.Paths;
 import driver.NamedMains;
-import haxe.io.Bytes;
-import haxe.io.Path;
+import platform.HostFiles;
 import project.Sdk;
-import sys.FileSystem;
-import sys.io.File;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.bytes.Bytes;
+import std.bytes.BytesWriter;
+import std.process.Environment;
 
 /**
  * `cli.RuntimeLibrary`: finding that the built VM (`hl`, with the runtime compiled in) lacks natives the runtime sources define, before a program
@@ -26,26 +29,26 @@ class RuntimeLibraryMain {
 
 	/** A fake library: NUL-separated symbol names, as a symbol table holds them. */
 	static function library(symbols:Array<String>):Bytes {
-		var out = new haxe.io.BytesOutput();
-		out.writeByte(0);
+		var out = new BytesWriter();
+		out.writeUInt8(0);
 		for (symbol in symbols) {
 			out.writeString(symbol);
-			out.writeByte(0);
+			out.writeUInt8(0);
 		}
-		return out.getBytes();
+		return out.toBytes();
 	}
 
 	static function write(path:String, text:String):Void {
-		FileSystem.createDirectory(Path.directory(path));
-		File.saveContent(path, text);
+		HostFiles.createDirectory(Paths.directory(path));
+		HostFiles.writeText(path, text);
 	}
 
 	static function directories(path:String):Void {
-		var parent = Path.directory(path);
-		if (parent != path && parent != "" && !FileSystem.exists(parent))
+		var parent = Paths.directory(path);
+		if (parent != path && parent != "" && !HostFiles.exists(parent))
 			directories(parent);
-		if (!FileSystem.exists(path))
-			FileSystem.createDirectory(path);
+		if (!HostFiles.exists(path))
+			HostFiles.createDirectory(path);
 	}
 
 	static function main():Void {
@@ -86,8 +89,8 @@ class RuntimeLibraryMain {
 
 		// The whole check on a temporary checkout.
 		// Normalized: the messages name paths with forward slashes, and Windows gives the working directory with back ones.
-		var root = haxe.io.Path.normalize(FileSystem.fullPath(".")) + "/out/runtime-library-test-"
-			+ Std.random(0x3fffffff);
+		var root = Paths.normalize(HostFiles.fullPath(".")) + "/out/runtime-library-test-"
+			+ SystemRandom.next(0x3fffffff);
 		// Its SDK, whose manifest names the checkout as its source, as the native build writes it.
 		var sdk = Sdk.ofCheckout(root);
 		write(sdk + "/" + Sdk.MANIFEST, 'version = "0.0.0"\nsource = "$root"\n');
@@ -99,8 +102,8 @@ class RuntimeLibraryMain {
 		same(RuntimeLibrary.definedNatives(sdk).join(","), "__a,__b,__c",
 			"runtime/*.c in name order, .c files only");
 		check(RuntimeLibrary.missing(sdk).length == 0, "sources but no library built yet: nothing to compare");
-		directories(Path.directory(hdll));
-		File.saveBytes(hdll, library(["hlp___a", "hlp___b"]));
+		directories(Paths.directory(hdll));
+		HostFiles.writeBytes(hdll, library(["hlp___a", "hlp___b"]));
 		var lacking = RuntimeLibrary.missing(sdk);
 		same(lacking.join(","), "__c", "an older library lacks the newer native");
 		var text = RuntimeLibrary.describe(sdk, lacking);
@@ -115,14 +118,14 @@ class RuntimeLibraryMain {
 		try
 			RuntimeLibrary.requireCurrent(sdk)
 		catch (error:Dynamic)
-			thrown = Std.string(error);
+			thrown = ValueText.of(error);
 		check(thrown.contains("out of date"), "requireCurrent refuses an older library");
-		Sys.putEnv("HAXEON_SKIP_RUNTIME_CHECK", "1");
+		Environment.setVariable("HAXEON_SKIP_RUNTIME_CHECK", "1");
 		RuntimeLibrary.requireCurrent(sdk);
 		check(RuntimeLibrary.skipped(), "HAXEON_SKIP_RUNTIME_CHECK=1 turns the check off");
-		Sys.putEnv("HAXEON_SKIP_RUNTIME_CHECK", "");
+		Environment.setVariable("HAXEON_SKIP_RUNTIME_CHECK", "");
 		check(!RuntimeLibrary.skipped(), "an empty value does not");
-		File.saveBytes(hdll, library(["hlp___a", "hlp___b", "hlp___c", "hlp___extra_not_in_sources"]));
+		HostFiles.writeBytes(hdll, library(["hlp___a", "hlp___b", "hlp___c", "hlp___extra_not_in_sources"]));
 		check(RuntimeLibrary.missing(sdk).length == 0, "a library with extra natives is current");
 		RuntimeLibrary.requireCurrent(sdk);
 		checks++;
@@ -130,13 +133,13 @@ class RuntimeLibraryMain {
 		// The real sources against the real library, with one native taken out: exactly that one is reported.
 		var home = Sdk.current();
 		if (home == null)
-			home = Sdk.ofCheckout(FileSystem.fullPath("."));
+			home = Sdk.ofCheckout(HostFiles.fullPath("."));
 		var real = RuntimeLibrary.libraryPath(home);
-		if (FileSystem.exists(real) && RuntimeLibrary.definedNatives(home).length > 0) {
+		if (HostFiles.exists(real) && RuntimeLibrary.definedNatives(home).length > 0) {
 			var realDefined = RuntimeLibrary.definedNatives(home);
 			check(realDefined.length > 600 && realDefined.indexOf("__reflect_class_name") >= 0,
 				"the real sources define their natives: " + realDefined.length);
-			var bytes = File.getBytes(real);
+			var bytes = HostFiles.readBytes(real);
 			var current = RuntimeLibrary.missingFrom(realDefined, bytes);
 			if (current.length == 0) {
 				var needle = Bytes.ofString("hlp___reflect_class_name");
@@ -158,12 +161,12 @@ class RuntimeLibraryMain {
 				same(RuntimeLibrary.missingFrom(realDefined, damaged).join(","), "__reflect_class_name",
 					"the real library with that symbol taken out lacks exactly it");
 			} else
-				Sys.println("note: the library at " + real + " is out of date (lacks " + current.join(", ")
+				println("note: the library at " + real + " is out of date (lacks " + current.join(", ")
 					+ "); the real-library check was skipped");
 		} else
-			Sys.println("note: no built runtime library or no runtime sources here; the real-library check was skipped");
+			println("note: no built runtime library or no runtime sources here; the real-library check was skipped");
 
-		Sys.println("runtime library tests: " + checks + " checks passed");
+		println("runtime library tests: " + checks + " checks passed");
 		restore();
 	}
 }

@@ -1,8 +1,10 @@
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * Editing an instance field initializer must reach the program in an incremental build. The initializer is typed
@@ -11,8 +13,8 @@ import sys.io.File;
  */
 class FieldInitializerEditMain {
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/field-initializer-edit-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		var root = HostFiles.fullPath(".") + "/out/field-initializer-edit-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var tool =
 			"class Tool { public final flute:Int; public final shank:Int; public function new(flute:Int, shank:Int) { this.flute = flute; this.shank = shank; } }";
 		var base = "class Base { public function new() {} }";
@@ -31,16 +33,16 @@ class FieldInitializerEditMain {
 		var args = ["--target=hl", "--entry=Main", "--root=" + root];
 		var paths = [for (name in ["Main", "Router", "Tool", "Base"]) root + "/" + name + ".hx"];
 		function write(router:String):Void {
-			File.saveContent(root + "/Main.hx", main);
-			File.saveContent(root + "/Tool.hx", tool);
-			File.saveContent(root + "/Base.hx", base);
-			File.saveContent(root + "/Router.hx", router);
+			HostFiles.writeText(root + "/Main.hx", main);
+			HostFiles.writeText(root + "/Tool.hx", tool);
+			HostFiles.writeText(root + "/Base.hx", base);
+			HostFiles.writeText(root + "/Router.hx", router);
 		}
 		function build(session:CompilerSession, name:String):Int {
 			var output = root + "/" + name + ".hl";
 			CompilerDriver.compile(CompilerArguments.parse(args.concat(["--output=" + output]).concat(paths)), _ -> {},
 				session);
-			return Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [output]);
+			return ProcessStatus.run(Environment.variable("HAXEON_SDK") + "/bin/hl", [output]);
 		}
 		for (shape => router in shapes) {
 			var session = new CompilerSession();
@@ -54,10 +56,10 @@ class FieldInitializerEditMain {
 					'$shape: after editing the initializer to ($literal) the incremental build returned $actual, expected $expected');
 			}
 		}
-		for (path in FileSystem.readDirectory(root))
-			FileSystem.deleteFile(root + "/" + path);
-		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: edits to instance field initializers reach incremental builds");
+		for (path in HostFiles.readDirectory(root))
+			HostFiles.deleteFile(root + "/" + path);
+		HostFiles.deleteDirectory(root);
+		println("PASS: edits to instance field initializers reach incremental builds");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

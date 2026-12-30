@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -45,7 +46,7 @@ class AddedFunctionPatchMain {
 			compiler.update("Main.hx", edit.source);
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-				throw '${edit.label} required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
+				throw '${edit.label} required a reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ")}';
 			live.apply(new Patch(build.revision, changed.revision,
 				Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 				changed.changedFunctions)).unwrap();
@@ -62,6 +63,6 @@ class AddedFunctionPatchMain {
 			build = changed;
 		}
 		live.dispose();
-		Sys.println("PASS: edits that add functions patch the running module");
+		println("PASS: edits that add functions patch the running module");
 	}
 }

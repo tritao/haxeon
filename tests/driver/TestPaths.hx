@@ -1,7 +1,9 @@
 package driver;
 
-import haxe.io.Path;
-import sys.FileSystem;
+import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
+import std.process.Environment;
 
 /**
  * Single normalized path and portable temp-directory boundary for tests and the test driver,
@@ -10,9 +12,9 @@ import sys.FileSystem;
 class TestPaths {
 	/** Portable normalized temporary root (`TMPDIR`, then `TEMP` on Windows, then `/tmp`). */
 	public static function tempRoot():String {
-		var parent = Sys.getEnv("TMPDIR");
+		var parent = Environment.variable("TMPDIR");
 		if (parent == null || parent == "")
-			parent = Sys.systemName() == "Windows" ? Sys.getEnv("TEMP") : "/tmp";
+			parent = HostSystem.systemName() == "Windows" ? Environment.variable("TEMP") : "/tmp";
 		if (parent == null || parent == "")
 			parent = "/tmp";
 		return normalize(parent);
@@ -20,13 +22,13 @@ class TestPaths {
 
 	/** Normalizes path separators to `/` and collapses redundant segments. */
 	public static inline function normalize(path:String):String
-		return Path.normalize(path);
+		return Paths.normalize(path);
 
 	/** Resolves `path` via `FileSystem.fullPath` and normalizes separators to `/`. */
 	public static inline function fullPath(path:String):String
-		return Path.normalize(FileSystem.fullPath(path));
+		return Paths.normalize(HostFiles.fullPath(path));
 
 	/** Whether two paths refer to the same normalized location. */
 	public static inline function same(a:String, b:String):Bool
-		return Path.normalize(a) == Path.normalize(b);
+		return Paths.normalize(a) == Paths.normalize(b);
 }

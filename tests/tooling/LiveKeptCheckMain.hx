@@ -4,6 +4,7 @@ import compiler.backend.hl.incremental.HlLoweredFunction;
 import compiler.backend.hl.incremental.HlPublishedFunctions;
 import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.backend.hl.lower.HlLower;
+import runtime.ValueText;
 
 /**
  * A compile that checks its reuse lowers every function a live build keeps again and compares it with the kept one. This shows the check can
@@ -19,7 +20,7 @@ class LiveKeptCheckMain {
 		HlLower.lowerStableMeasured(program, symbols, layout, [], null, 0, true, cache, false, true);
 		HlLower.lowerStableMeasured(program, symbols, layout, [], null, 0, true, cache, false, true, null,
 			true);
-		Sys.println("PASS: kept functions lower to the same code again");
+		println("PASS: kept functions lower to the same code again");
 		var entry = cache.entries.get(Frontend.functionName("value"));
 		if (entry == null)
 			throw "missing entry";
@@ -42,10 +43,10 @@ class LiveKeptCheckMain {
 			HlLower.lowerStableMeasured(program, symbols, layout, [], null, 0, true, cache, false, true,
 				null, true)
 		catch (error:Dynamic)
-			message = Std.string(error);
+			message = ValueText.of(error);
 		if (message == null || !message.contains('kept function $name') || !message.contains("opcode"))
 			throw 'a wrong kept opcode must be reported by name, got: $message';
-		Sys.println("PASS: a wrong kept function is reported by name");
+		println("PASS: a wrong kept function is reported by name");
 	}
 	static function checkOpcodeComparison():Void {
 		var left:Array<HlInstruction> = [Jump(0), Label(0), CallN(0, 3, [1, 2]), LoadBool(0, true)];
@@ -75,7 +76,7 @@ class LiveKeptCheckMain {
 				Label(4)
 			])) == null)
 			throw "Label renaming must be one-to-one";
-		Sys.println("PASS: typed opcode comparison preserves operands and label bijections");
+		println("PASS: typed opcode comparison preserves operands and label bijections");
 	}
 
 }

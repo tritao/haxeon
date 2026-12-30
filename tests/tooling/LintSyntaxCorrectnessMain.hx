@@ -1,9 +1,8 @@
 import compiler.Compiler;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
-import haxe.Exception;
-import haxe.io.Path;
 import lint.DisposableInterfaceLint;
 import lint.DuplicateBranchLint;
 import lint.LintCommand;
@@ -13,9 +12,9 @@ import lint.NoDynamicLint;
 import lint.NoNullSafetyOffLint;
 import lint.NoUnsafeCastLint;
 import lint.NoUntypedLint;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Verifies the 7 opt-in syntax/correctness lint rules:
@@ -24,8 +23,11 @@ import sys.io.File;
  */
 class LintSyntaxCorrectnessMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-syntax-correctness-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
+		var base = Paths.join([
+			HostFiles.absolutePath("out"),
+			"lint-syntax-correctness-" + SystemRandom.next(0x7fffffff)
+		]);
+		HostFiles.createDirectory(base);
 		try {
 			testNoUnsafeCast(base);
 			testNoDynamic(base);
@@ -40,7 +42,7 @@ class LintSyntaxCorrectnessMain {
 			throw e;
 		}
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: LintSyntaxCorrectnessMain");
+		println("PASS: LintSyntaxCorrectnessMain");
 	}
 
 	static function assertOptInAndUnfixable(rule:String, dir:String, samplePath:String, suppressedSource:String):Void {
@@ -66,17 +68,17 @@ class LintSyntaxCorrectnessMain {
 		if (LintCommand.run(["--only", rule, samplePath]) != 1)
 			throw new Exception('--only $rule did not report findings');
 
-		var suppressed = Path.join([dir, 'Suppressed_${StringTools.replace(rule, "-", "_")}.hx']);
-		File.saveContent(suppressed, '// @lint:off $rule\n$suppressedSource');
+		var suppressed = Paths.join([dir, 'Suppressed_${rule.replace("-", "_")}.hx']);
+		HostFiles.writeText(suppressed, '// @lint:off $rule\n$suppressedSource');
 		if (LintCommand.run(["--only", rule, suppressed]) != 0)
 			throw new Exception('expected @lint:off $rule to suppress findings');
 		return suppressed;
 	}
 
 	static function testNoUnsafeCast(base:String):Void {
-		var dir = Path.join([base, "unsafe-cast"]);
-		FileSystem.createDirectory(dir);
-		var path = Path.join([dir, "Sample.hx"]);
+		var dir = Paths.join([base, "unsafe-cast"]);
+		HostFiles.createDirectory(dir);
+		var path = Paths.join([dir, "Sample.hx"]);
 		var source = [
 			'class Foo {}',
 			'function check(x:Dynamic, y:Dynamic):Foo {',
@@ -92,7 +94,7 @@ class LintSyntaxCorrectnessMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		var findings = NoUnsafeCastLint.find(path, source);
 		// Two in `bad3`, whose casts nest: the type written around an untyped cast does not check it.
@@ -101,18 +103,18 @@ class LintSyntaxCorrectnessMain {
 			throw new Exception('expected no-unsafe-cast on lines 3, 4, 5 (twice), 7, 8 and 9, got ${lines.join(",")}');
 		assertOptInAndUnfixable("no-unsafe-cast", dir, path, source);
 
-		var clean = Path.join([dir, "Clean.hx"]);
+		var clean = Paths.join([dir, "Clean.hx"]);
 		var cleanSrc =
 			'class Foo {}\nfunction f(x:Any, y:Foo):Foo { final a = cast(x, Foo); final b = x as? Foo; return (b ?? a : Foo); }\n';
-		File.saveContent(clean, cleanSrc);
+		HostFiles.writeText(clean, cleanSrc);
 		if (NoUnsafeCastLint.find(clean, cleanSrc).length != 0)
 			throw new Exception("expected 0 no-unsafe-cast findings on clean file");
 	}
 
 	static function testNoDynamic(base:String):Void {
-		var dir = Path.join([base, "no-dynamic"]);
-		FileSystem.createDirectory(dir);
-		var path = Path.join([dir, "Sample.hx"]);
+		var dir = Paths.join([base, "no-dynamic"]);
+		HostFiles.createDirectory(dir);
+		var path = Paths.join([dir, "Sample.hx"]);
 		var source = [
 			'typedef Holder = { value:Dynamic };',
 			'class Box {',
@@ -126,25 +128,25 @@ class LintSyntaxCorrectnessMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		var findings = NoDynamicLint.find(path, source);
 		if (findings.length != 7)
 			throw new Exception('expected 7 no-dynamic findings, got ${findings.length}');
 		assertOptInAndUnfixable("no-dynamic", dir, path, source);
 
-		var clean = Path.join([dir, "Clean.hx"]);
+		var clean = Paths.join([dir, "Clean.hx"]);
 		var cleanSrc =
 			'class Box {\n\tpublic var items:Array<Int> = [];\n\tpublic var other:my.pkg.Dynamic = null;\n}\n';
-		File.saveContent(clean, cleanSrc);
+		HostFiles.writeText(clean, cleanSrc);
 		if (NoDynamicLint.find(clean, cleanSrc).length != 0)
 			throw new Exception("expected 0 no-dynamic findings on clean file");
 	}
 
 	static function testNoUntyped(base:String):Void {
-		var dir = Path.join([base, "no-untyped"]);
-		FileSystem.createDirectory(dir);
-		var reflectPath = Path.join([dir, "ReflectSample.hx"]);
+		var dir = Paths.join([base, "no-untyped"]);
+		HostFiles.createDirectory(dir);
+		var reflectPath = Paths.join([dir, "ReflectSample.hx"]);
 		var reflectSource = [
 			'import Reflect;',
 			'using Reflect;',
@@ -155,14 +157,14 @@ class LintSyntaxCorrectnessMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(reflectPath, reflectSource);
+		HostFiles.writeText(reflectPath, reflectSource);
 
 		var reflectFindings = NoUntypedLint.find(reflectPath, reflectSource);
 		if (reflectFindings.length != 4)
 			throw new Exception('expected 4 no-untyped Reflect findings, got ${reflectFindings.length}');
 		assertOptInAndUnfixable("no-untyped", dir, reflectPath, reflectSource);
 
-		var untypedPath = Path.join([dir, "UntypedSample.hx"]);
+		var untypedPath = Paths.join([dir, "UntypedSample.hx"]);
 		var untypedSource = [
 			'import Reflect;',
 			'function raw():Int {',
@@ -172,12 +174,12 @@ class LintSyntaxCorrectnessMain {
 			'function r(o:Any):Any return Reflect.field(o, "k");',
 			''
 		].join("\n");
-		File.saveContent(untypedPath, untypedSource);
+		HostFiles.writeText(untypedPath, untypedSource);
 		var untypedFindings = NoUntypedLint.find(untypedPath, untypedSource);
 		if (untypedFindings.length != 4)
 			throw new Exception('expected 4 no-untyped (untyped+Reflect) findings, got ${untypedFindings.length}');
 
-		var clean = Path.join([dir, "Clean.hx"]);
+		var clean = Paths.join([dir, "Clean.hx"]);
 		var cleanSrc = [
 			'class Sample {',
 			'\tpublic var untyped:Bool = false;',
@@ -191,16 +193,16 @@ class LintSyntaxCorrectnessMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(clean, cleanSrc);
+		HostFiles.writeText(clean, cleanSrc);
 		var cleanFindings = NoUntypedLint.find(clean, cleanSrc);
 		if (cleanFindings.length != 0)
 			throw new Exception('expected 0 no-untyped findings on clean file, got ${cleanFindings.length}: ${cleanFindings[0].message}');
 	}
 
 	static function testNoNullSafetyOff(base:String):Void {
-		var dir = Path.join([base, "no-null-safety-off"]);
-		FileSystem.createDirectory(dir);
-		var path = Path.join([dir, "Sample.hx"]);
+		var dir = Paths.join([base, "no-null-safety-off"]);
+		HostFiles.createDirectory(dir);
+		var path = Paths.join([dir, "Sample.hx"]);
 		var source = [
 			'@:nullSafety(Off)',
 			'class BadClass {',
@@ -216,14 +218,14 @@ class LintSyntaxCorrectnessMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		var findings = NoNullSafetyOffLint.find(path, source);
 		if (findings.length != 6)
 			throw new Exception('expected 6 no-null-safety-off findings, got ${findings.length}');
 		assertOptInAndUnfixable("no-null-safety-off", dir, path, source);
 
-		var clean = Path.join([dir, "Clean.hx"]);
+		var clean = Paths.join([dir, "Clean.hx"]);
 		var cleanSrc = [
 			'@:nullSafety(Strict)',
 			'class GoodClass {',
@@ -235,15 +237,15 @@ class LintSyntaxCorrectnessMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(clean, cleanSrc);
+		HostFiles.writeText(clean, cleanSrc);
 		if (NoNullSafetyOffLint.find(clean, cleanSrc).length != 0)
 			throw new Exception("expected 0 no-null-safety-off findings on clean file");
 	}
 
 	static function testDisposableInterface(base:String):Void {
-		var dir = Path.join([base, "disposable"]);
-		FileSystem.createDirectory(dir);
-		var path = Path.join([dir, "Sample.hx"]);
+		var dir = Paths.join([base, "disposable"]);
+		HostFiles.createDirectory(dir);
+		var path = Paths.join([dir, "Sample.hx"]);
 		var source = [
 			'import std.Disposable as D;',
 			'class Missing1 {',
@@ -287,23 +289,23 @@ class LintSyntaxCorrectnessMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		var findings = DisposableInterfaceLint.find(path, source);
 		if (findings.length != 2)
 			throw new Exception('expected 2 disposable-interface findings, got ${findings.length}: ${[for (f in findings) f.className].join(", ")}');
 		if (findings[0].className != "Missing1" || findings[1].className != "Missing2")
 			throw new Exception('unexpected disposable-interface class names: ${[for (f in findings) f.className].join(", ")}');
-		var suppressed = assertOptIn("disposable-interface", dir, path, source), kept = File.getContent(suppressed);
+		var suppressed = assertOptIn("disposable-interface", dir, path, source), kept = HostFiles.readText(suppressed);
 		if (LintCommand.run(["--fix", "--only", "disposable-interface", suppressed]) != 0
-			|| File.getContent(suppressed) != kept)
+			|| HostFiles.readText(suppressed) != kept)
 			throw new Exception("disposable-interface --fix ignored @lint:off");
 		testDisposableInterfaceFix(dir);
 	}
 
 	/** `--fix` ends each header with `implements std.Disposable`, and the result compiles, is formatted and has no finding left. */
 	static function testDisposableInterfaceFix(dir:String):Void {
-		var path = Path.join([dir, "Fix.hx"]);
+		var path = Paths.join([dir, "Fix.hx"]);
 		function source(added:String, note:Array<String>):String
 			return [
 				'interface Named<T> {}',
@@ -347,10 +349,10 @@ class LintSyntaxCorrectnessMain {
 				'// é',
 				'class Noted extends Base implements std.Disposable {'
 			]);
-		File.saveContent(path, before);
+		HostFiles.writeText(path, before);
 		if (LintCommand.run(["--fix", "--only", "disposable-interface", path]) != 0)
 			throw new Exception("disposable-interface --fix left a finding");
-		var fixed = File.getContent(path);
+		var fixed = HostFiles.readText(path);
 		if (fixed != wanted)
 			throw new Exception('disposable-interface --fix wrote:\n$fixed\nwanted:\n$wanted');
 		var config = new ProjectFormat().forFile(path);
@@ -359,7 +361,8 @@ class LintSyntaxCorrectnessMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", fixed);
 		compiler.compile("Main");
-		if (LintCommand.run(["--fix", "--only", "disposable-interface", path]) != 0 || File.getContent(path) != fixed)
+		if (LintCommand.run(["--fix", "--only", "disposable-interface", path]) != 0
+			|| HostFiles.readText(path) != fixed)
 			throw new Exception("disposable-interface --fix is not idempotent");
 
 		// A `dispose` that is not the interface's, a type that implements none, and a header `#if` divides are only reported.
@@ -378,15 +381,15 @@ class LintSyntaxCorrectnessMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, left);
-		if (LintCommand.run(["--fix", "--only", "disposable-interface", path]) != 1 || File.getContent(path) != left)
-			throw new Exception('disposable-interface --fix changed what it cannot fix:\n${File.getContent(path)}');
+		HostFiles.writeText(path, left);
+		if (LintCommand.run(["--fix", "--only", "disposable-interface", path]) != 1 || HostFiles.readText(path) != left)
+			throw new Exception('disposable-interface --fix changed what it cannot fix:\n${HostFiles.readText(path)}');
 	}
 
 	static function testNanComparison(base:String):Void {
-		var dir = Path.join([base, "nan"]);
-		FileSystem.createDirectory(dir);
-		var path = Path.join([dir, "Sample.hx"]);
+		var dir = Paths.join([base, "nan"]);
+		HostFiles.createDirectory(dir);
+		var path = Paths.join([dir, "Sample.hx"]);
 		var source = [
 			'function check(x:Float):Bool {',
 			'\tfinal a = x == Math.NaN;',
@@ -401,7 +404,7 @@ class LintSyntaxCorrectnessMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		var findings = NanComparisonLint.find(path, source);
 		if (findings.length != 5)
@@ -410,9 +413,9 @@ class LintSyntaxCorrectnessMain {
 	}
 
 	static function testDuplicateBranch(base:String):Void {
-		var dir = Path.join([base, "dup-branch"]);
-		FileSystem.createDirectory(dir);
-		var path = Path.join([dir, "Sample.hx"]);
+		var dir = Paths.join([base, "dup-branch"]);
+		HostFiles.createDirectory(dir);
+		var path = Paths.join([dir, "Sample.hx"]);
 		var source = [
 			'class Box {',
 			'\tpublic var x:Int = 0;',
@@ -446,7 +449,7 @@ class LintSyntaxCorrectnessMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		var findings = DuplicateBranchLint.find(path, source);
 		if (findings.length != 5)
@@ -455,9 +458,9 @@ class LintSyntaxCorrectnessMain {
 	}
 
 	static function testMathRoundOverflow(base:String):Void {
-		var dir = Path.join([base, "math-round-overflow"]);
-		FileSystem.createDirectory(dir);
-		var path = Path.join([dir, "Sample.hx"]);
+		var dir = Paths.join([base, "math-round-overflow"]);
+		HostFiles.createDirectory(dir);
+		var path = Paths.join([dir, "Sample.hx"]);
 		var source = [
 			'function check(x:Float, dt:Float):Float {',
 			'\tfinal a = Math.round(x * 1000.0) / 1000.0;',
@@ -475,7 +478,7 @@ class LintSyntaxCorrectnessMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 
 		var findings = MathRoundOverflowLint.find(path, source);
 		if (findings.length != 5)

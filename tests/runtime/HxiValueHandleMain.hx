@@ -1,11 +1,12 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 class HxiValueHandleMain {
 	static function main():Void {
-		var output = Sys.args()[0],
-			library = Sys.args()[1],
+		var output = Environment.arguments()[0],
+			library = Environment.arguments()[1],
 			compiler = new Compiler("stdlib");
 		compiler.addFfiInterface("value-handles.hxi",
 			'interface ValueHandles @target("x86_64-linux-gnu") @library("$library") {\n'
@@ -19,6 +20,6 @@ class HxiValueHandleMain {
 		compiler.update("Main.hx",
 			'import ValueHandles; function main():Int { var first = ValueHandles.createOwned(); var borrowed:value_handle = ValueHandles.borrowed(); if (borrowed.rawValue != first.rawValue || first.isClosed()) return 1; if (!first.close() || first.close() || !first.isClosed() || ValueHandles.releaseCount() != 1) return 2; var second = ValueHandles.createOut(); if (second.rawValue != 2 || !second.close() || ValueHandles.releaseCount() != 2) return 3; return 42; }');
 		compiler.compile("Main");
-		File.saveBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

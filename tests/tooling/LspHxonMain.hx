@@ -1,14 +1,17 @@
 import LspTestSupport.request;
 import LspTestSupport.watchedFileMessage;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
-import haxe.Json;
-import haxe.io.Path;
+import platform.HostFiles;
+import runtime.DynamicAccess;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.thread.Mutex;
+import std.time.Clock;
 import workspace.FileUri;
 
 /**
@@ -33,7 +36,7 @@ class LspHxonMain {
 	static var sequence = 100;
 
 	static function main():Void {
-		root = Path.join([FileSystem.absolutePath("out"), "lsp-hxon-" + Std.random(0x7fffffff)]);
+		root = Paths.join([HostFiles.absolutePath("out"), "lsp-hxon-" + SystemRandom.next(0x7fffffff)]);
 		diagnostics();
 		schemaDiscovery();
 		definitions();
@@ -47,23 +50,23 @@ class LspHxonMain {
 		otherRequests();
 		deferred();
 		FileTree.removeAll(root).unwrap();
-		Sys.println("PASS: HXON documents have diagnostics, definitions, renames, hovers, completion and formatting");
+		println("PASS: HXON documents have diagnostics, definitions, renames, hovers, completion and formatting");
 	}
 
 	// ---- Support ----
 
 	static function write(path:String, text:String):Void {
-		var file = Path.join([root, path]);
-		FileSystem.createDirectory(Path.directory(file));
-		File.saveContent(file, text);
+		var file = Paths.join([root, path]);
+		HostFiles.createDirectory(Paths.directory(file));
+		HostFiles.writeText(file, text);
 	}
 
 	static function uri(path:String):String
-		return FileUri.fromPath(Path.join([root, path]));
+		return FileUri.fromPath(Paths.join([root, path]));
 
 	/** A server over the workspace, written afresh. */
 	static function workspace():LspProtocol {
-		if (FileSystem.exists(root))
+		if (HostFiles.exists(root))
 			FileTree.removeAll(root).unwrap();
 		write("plans/house.hxon", HOUSE);
 		write("plans/other.hxon", OTHER);
@@ -74,7 +77,7 @@ class LspHxonMain {
 
 	static function serve():LspProtocol {
 		var protocol = new LspProtocol("stdlib", () -> throw "an HXON request asked for a compiler", false);
-		request(protocol, Json.stringify({
+		request(protocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 1,
 			method: "initialize",
@@ -84,7 +87,7 @@ class LspHxonMain {
 	}
 
 	static function openMessage(path:String, text:String):String
-		return Json.stringify({
+		return DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {textDocument: {uri: uri(path), languageId: "hxon", version: 1, text: text}}
@@ -94,13 +97,13 @@ class LspHxonMain {
 	static function publications(messages:Array<String>):Map<String, Array<String>> {
 		var result:Map<String, Array<String>> = [];
 		for (message in messages) {
-			var parsed:Dynamic = Json.parse(message);
+			var parsed:Dynamic = DynamicJson.parse(message);
 			if (parsed.method != "textDocument/publishDiagnostics")
 				throw 'Unexpected message $message';
 			var target:String = parsed.params.uri,
 				prefix = uri("") + "/",
 				items:Array<Dynamic> = parsed.params.diagnostics;
-			if (!StringTools.startsWith(target, prefix))
+			if (!target.startsWith(prefix))
 				prefix = uri("");
 			result.set(target.removePrefix(prefix), [for (item in items) described(item)]);
 		}
@@ -139,7 +142,7 @@ class LspHxonMain {
 			params.position = position;
 		if (newName != null)
 			params.newName = newName;
-		return request(protocol, Json.stringify({
+		return request(protocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: sequence++,
 			method: "textDocument/" + method,
@@ -148,7 +151,7 @@ class LspHxonMain {
 	}
 
 	static function refusal(protocol:LspProtocol, path:String, position:Dynamic, newName:String):String {
-		var answer:Dynamic = Json.parse(protocol.handle(Json.stringify({
+		var answer:Dynamic = DynamicJson.parse(protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: sequence++,
 			method: "textDocument/rename",
@@ -166,11 +169,11 @@ class LspHxonMain {
 	static function ordered(value:Dynamic):String {
 		if (value is Array)
 			return "[" + [for (item in (value:Array<Dynamic>)) ordered(item)].join(",") + "]";
-		if (value == null || value is String || !Reflect.isObject(value))
-			return Json.stringify(value);
-		var names = Reflect.fields(value);
-		names.sort(Reflect.compare);
-		return "{" + [for (name in names) name + ":" + ordered(Reflect.field(value, name))].join(",") + "}";
+		if (value == null || value is String || !DynamicAccess.isObject(value))
+			return DynamicJson.stringify(value);
+		var names = DynamicAccess.fields(value);
+		std.Comparison.sort(names);
+		return "{" + [for (name in names) name + ":" + ordered(DynamicAccess.field(value, name))].join(",") + "}";
 	}
 
 	static function same(actual:Dynamic, expected:Dynamic, what:String):Void {
@@ -189,27 +192,27 @@ class LspHxonMain {
 		var protocol = workspace(), found = open(protocol, "plans/house.hxon", HOUSE);
 		same(found.get("plans/house.hxon"), [], "a sound document");
 		same([for (path in found.keys()) path].length, 1, "sound imports are not published");
-		found = change(protocol, "plans/house.hxon", 2, StringTools.replace(HOUSE, '"power"', '"watr"'));
+		found = change(protocol, "plans/house.hxon", 2, HOUSE.replace('"power"', '"watr"'));
 		same(found.get("plans/house.hxon"), [
 			'1 4:31-4:37 Wrong value of pipe.main.system: "watr" is not allowed, expected one of "power", "water", "drainage"'
 		], "a value that is not listed");
-		found = change(protocol, "plans/house.hxon", 3, StringTools.replace(HOUSE, "= #north-wall", "= #hall"));
+		found = change(protocol, "plans/house.hxon", 3, HOUSE.replace("= #north-wall", "= #hall"));
 		contains((found.get("plans/house.hxon") ?? [])[0], "#hall is a space, expected wall",
 			"a reference to another kind");
 		found = change(protocol, "plans/house.hxon", 4,
-			StringTools.replace(HOUSE, "height = 2m", "heigth = 2m wide = 1"));
+			HOUSE.replace("height = 2m", "heigth = 2m wide = 1"));
 		same((found.get("plans/house.hxon") ?? []).length, 2, "every unknown field");
-		found = change(protocol, "plans/house.hxon", 5, StringTools.replace(HOUSE, "[#north-wall", "[north-"));
+		found = change(protocol, "plans/house.hxon", 5, HOUSE.replace("[#north-wall", "[north-"));
 		same((found.get("plans/house.hxon") ?? []).length, 1, "a syntax error");
-		found = change(protocol, "plans/house.hxon", 6, StringTools.replace(HOUSE, "walls.hxon", "gone.hxon"));
+		found = change(protocol, "plans/house.hxon", 6, HOUSE.replace("walls.hxon", "gone.hxon"));
 		same(found.get("plans/house.hxon"),
-			['1 0:7-0:26 Cannot import "${Path.join([root, "plans/catalog/gone.hxon"])}": no such file'],
+			['1 0:7-0:26 Cannot import "${Paths.join([root, "plans/catalog/gone.hxon"])}": no such file'],
 			"an import of nothing");
 		same(change(protocol, "plans/house.hxon", 7, HOUSE).get("plans/house.hxon"), [], "a mended document");
 		same(change(protocol, "plans/house.hxon", 7, "nothing").keys().hasNext(), false, "a stale version is dropped");
 
 		// An open catalog is what the house imports, and a mistake in it is reported there.
-		var broken = StringTools.replace(CATALOG, '= "oak"', '= 3 colour = 1');
+		var broken = CATALOG.replace('= "oak"', '= 3 colour = 1');
 		found = open(protocol, "plans/catalog/walls.hxon", broken);
 		same((found.get("plans/catalog/walls.hxon") ?? []).length, 2, "mistakes in a catalog, once for both houses");
 		same(found.exists("plans/house.hxon"), false, "the house itself did not change");
@@ -221,7 +224,7 @@ class LspHxonMain {
 		found = change(protocol, "plans/catalog/walls.hxon", 3, CATALOG + "}");
 		same(found.get("plans/catalog/walls.hxon"), ['1 2:0-2:1 Unmatched "}": no block is open here'],
 			"a syntax error in a catalog");
-		var closed = publications(protocol.handle(Json.stringify({
+		var closed = publications(protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didClose",
 			params: {textDocument: {uri: uri("plans/catalog/walls.hxon")}}
@@ -301,8 +304,8 @@ class LspHxonMain {
 
 		// `#id.field` go-to-definition: `#id` jumps to the block, `.field` jumps to the referenced field (explicit, inherited, or fallback block).
 		var withRefPath = HOUSE + "";
-		withRefPath = StringTools.replace(withRefPath, "height = 2m", "height = #hall.height");
-		withRefPath = StringTools.replace(withRefPath, 'system = "power"', 'system = #north-wall.material');
+		withRefPath = withRefPath.replace("height = 2m", "height = #hall.height");
+		withRefPath = withRefPath.replace('system = "power"', 'system = #north-wall.material');
 		change(protocol, "plans/catalog/walls.hxon", 3, CATALOG);
 		change(protocol, "plans/house.hxon", 2, withRefPath);
 		same(ask(protocol, "definition", "plans/house.hxon", where(withRefPath, "material", "#north-wall.").start),
@@ -321,7 +324,7 @@ class LspHxonMain {
 		var result:Map<String, String> = [], changes:Array<Dynamic> = edit.documentChanges;
 		for (item in changes) {
 			var path = FileUri.toPath(item.textDocument.uri),
-				text = File.getContent(path),
+				text = HostFiles.readText(path),
 				edits:Array<Dynamic> = item.edits,
 				source = new SourceFile(path, text),
 				ordered = edits.copy();
@@ -349,11 +352,11 @@ class LspHxonMain {
 		same(ask(protocol, "prepareRename", "plans/house.hxon", where(HOUSE, "Attic").start), null, "a label");
 		function expect(path:String, position:Dynamic, name:String):Void {
 			var edit:Dynamic = ask(protocol, "rename", path, position, name), files = applied(protocol, edit);
-			same(files.get("plans/house.hxon"), StringTools.replace(HOUSE, "#north-wall", "#n1"),
+			same(files.get("plans/house.hxon"), HOUSE.replace("#north-wall", "#n1"),
 				"references in the document");
-			same(files.get("plans/other.hxon"), StringTools.replace(OTHER, "#north-wall", "#n1"),
+			same(files.get("plans/other.hxon"), OTHER.replace("#north-wall", "#n1"),
 				"references in another document");
-			same(files.get("plans/catalog/walls.hxon"), StringTools.replace(CATALOG, "#north-wall", "#n1"),
+			same(files.get("plans/catalog/walls.hxon"), CATALOG.replace("#north-wall", "#n1"),
 				"the block in its catalog");
 			for (item in (edit.documentChanges:Array<Dynamic>))
 				same(item.textDocument.version, item.textDocument.uri == uri("plans/house.hxon") ? 1 : null,
@@ -364,7 +367,7 @@ class LspHxonMain {
 		open(protocol, "plans/catalog/walls.hxon", CATALOG);
 		same(applied(protocol,
 			ask(protocol, "rename", "plans/catalog/walls.hxon", where(CATALOG, "#north-wall").start, "north"))
-			.get("plans/other.hxon"), StringTools.replace(OTHER, "#north-wall", "#north"),
+			.get("plans/other.hxon"), OTHER.replace("#north-wall", "#north"),
 			"from the block's own header");
 		contains(refusal(protocol, "plans/house.hxon", used.start, "south"), "Duplicate block ID",
 			"an ID that is taken");
@@ -381,7 +384,7 @@ class LspHxonMain {
 		open(protocol, "free.hxon", formula);
 		same(applied(protocol,
 			ask(protocol, "rename", "free.hxon", where(formula, "#a1", "part #c").start, "a12")).get("free.hxon"),
-			StringTools.replace(formula, "a1", "a12"), "paths and #id.field references in formulas");
+			formula.replace("a1", "a12"), "paths and #id.field references in formulas");
 	}
 
 	static function hoverText(protocol:LspProtocol, path:String, position:Dynamic):String {
@@ -419,8 +422,8 @@ class LspHxonMain {
 		same(hoverText(protocol, "plans/house.hxon", {line: 1, character: 0}), "", "an empty line");
 
 		// `#id.field` hover: explicit field in catalog, inherited field from defaults, and schema-default field.
-		var refHover = StringTools.replace(HOUSE, "height = 2m", "height = #hall.height");
-		refHover = StringTools.replace(refHover, 'system = "power"', 'system = #north-wall.material');
+		var refHover = HOUSE.replace("height = 2m", "height = #hall.height");
+		refHover = refHover.replace('system = "power"', 'system = #north-wall.material');
 		change(protocol, "plans/house.hxon", 2, refHover);
 		text = hoverText(protocol, "plans/house.hxon", where(refHover, "material", "#north-wall.").start);
 		contains(text, 'material = "oak"', "hover on #id.field shows explicit value");
@@ -428,7 +431,7 @@ class LspHxonMain {
 		text = hoverText(protocol, "plans/house.hxon", where(refHover, "height", "#hall.").start);
 		contains(text, "height = 2600mm", "hover on #id.field shows inherited value");
 		contains(text, "Inherited from `defaults space`", "hover on #id.field shows defaults provenance");
-		var refDefault = StringTools.replace(HOUSE, 'system = "power"', 'system = #south.material');
+		var refDefault = HOUSE.replace('system = "power"', 'system = #south.material');
 		change(protocol, "plans/house.hxon", 3, refDefault);
 		text = hoverText(protocol, "plans/house.hxon", where(refDefault, "material", "#south.").start);
 		contains(text, "#south.material", "hover on unset #id.field shows path");
@@ -625,7 +628,7 @@ class LspHxonMain {
 			+ 'wall "Timber" #timber { material = "oak" thickness = 220mm coat = #oil }\n'
 			+ 'wall "Cedar" #cedar { material = "cedar" thickness = 240mm }\n';
 		open(protocol, "site/kits/kit.hxon", kitUnsaved);
-		var siteWithCedar = StringTools.replace(siteDoc, "through = #timber clear = #timber.thickness",
+		var siteWithCedar = siteDoc.replace("through = #timber clear = #timber.thickness",
 			"through = #cedar clear = #cedar.thickness");
 		change(protocol, "site/site.hxon", 2, siteWithCedar);
 
@@ -799,13 +802,13 @@ class LspHxonMain {
 		])
 			same(ask(protocol, method, "plans/house.hxon", {line: 0, character: 0}), null, method);
 		// An unsaved document is known by its language.
-		var untitled = protocol.handle(Json.stringify({
+		var untitled = protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {textDocument: {uri: "untitled:Untitled-1", languageId: "hxon", version: 1, text: "Building {"}}
 		}));
 		same(untitled.length, 1, "an unsaved document");
-		var trigger:Dynamic = request(protocol, Json.stringify({
+		var trigger:Dynamic = request(protocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: sequence++,
 			method: "textDocument/completion",
@@ -823,22 +826,22 @@ class LspHxonMain {
 		workspace();
 		var protocol = LspProtocol.over(new compiler.service.LanguageService("stdlib"), false),
 			messages:Array<String> = [],
-			mutex = new sys.thread.Mutex(),
+			mutex = new Mutex(),
 			dispatcher = new LspDispatcher(protocol, message -> {
 				mutex.acquire();
 				messages.push(message);
 				mutex.release();
 			}, 64, 20);
-		dispatcher.dispatch(Json.stringify({
+		dispatcher.dispatch(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 1,
 			method: "initialize",
 			params: {rootUri: FileUri.fromPath(root)}
 		}));
-		dispatcher.dispatch(openMessage("plans/house.hxon", StringTools.replace(HOUSE, '"power"', '"watr"')));
-		var found:Null<String> = null, deadline = Sys.time() + 30;
-		while (found == null && Sys.time() < deadline) {
-			Sys.sleep(0.01);
+		dispatcher.dispatch(openMessage("plans/house.hxon", HOUSE.replace('"power"', '"watr"')));
+		var found:Null<String> = null, deadline = Clock.unixTime() + 30;
+		while (found == null && Clock.unixTime() < deadline) {
+			Clock.sleep(0.01);
 			mutex.acquire();
 			for (message in messages)
 				if (message.contains("publishDiagnostics") && message.contains("house.hxon"))

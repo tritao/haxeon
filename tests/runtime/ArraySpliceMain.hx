@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Compiles Array.splice across the compiler-owned array ABI specializations. */
 class ArraySpliceMain {
@@ -26,6 +27,7 @@ class ArraySpliceMain {
 			+ "  var shiftedStrings = [\"first\", \"second\"]; if (shiftedStrings.shift() != \"first\" || shiftedStrings[0] != \"second\") return 8;\n"
 			+ "  return 42;\n"
 			+ "}");
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0],
+			compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

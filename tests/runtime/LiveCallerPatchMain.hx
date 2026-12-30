@@ -2,6 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.backend.hl.HlFunction;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -33,7 +34,7 @@ class LiveCallerPatchMain {
 			compiler.update("Main.hx", source(version));
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-				throw 'version $version: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
+				throw 'version $version: required a reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ")}';
 			live.apply(new Patch(build.revision, changed.revision,
 				Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 				changed.changedFunctions)).unwrap();
@@ -44,7 +45,7 @@ class LiveCallerPatchMain {
 		live.dispose();
 		assemblerRecompilesCallers();
 		adaptersAreVerified();
-		Sys.println("PASS: callers of a function whose signature changed call its new code, from files the edit did not touch too");
+		println("PASS: callers of a function whose signature changed call its new code, from files the edit did not touch too");
 	}
 
 	/**

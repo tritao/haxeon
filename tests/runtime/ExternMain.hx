@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import platform.HostFiles;
 
 /** Focused semantic coverage for source-declared HashLink bindings. */
 class ExternMain {
@@ -36,15 +37,15 @@ class ExternMain {
 		if (!inherited || !overridden)
 			throw "Extern class native library inheritance or method override was not preserved";
 		var bytesCompiler = new Compiler("stdlib");
-		bytesCompiler.update("runtime/RawBytes.hx", sys.io.File.getContent("stdlib/runtime/RawBytes.hx"));
+		bytesCompiler.update("runtime/RawBytes.hx", HostFiles.readText("stdlib/runtime/RawBytes.hx"));
 		bytesCompiler.update("Main.hx",
 			"function identity(value:runtime.RawBytes):runtime.RawBytes return value; function main():Int return 42;");
 		bytesCompiler.compile("Main");
 		var handleCompiler = new Compiler("stdlib");
-		handleCompiler.update("runtime/NativeHandle.hx", sys.io.File.getContent("stdlib/runtime/NativeHandle.hx"));
+		handleCompiler.update("runtime/NativeHandle.hx", HostFiles.readText("stdlib/runtime/NativeHandle.hx"));
 		handleCompiler.update("Main.hx",
 			'import runtime.NativeHandle; function identity(value:NativeHandle<"module">):NativeHandle<"module"> return value; function main():Int return 42;');
 		handleCompiler.compile("Main");
-		Sys.println("PASS: extern abstract receivers lower as native ABI argument zero");
+		println("PASS: extern abstract receivers lower as native ABI argument zero");
 	}
 }

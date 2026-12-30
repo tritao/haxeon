@@ -1,10 +1,11 @@
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import std.process.Environment;
 
 /**
  * Code identities (`std.build.CodeIdentity.ofModule`): editing a module changes its identity and its dependants' and
@@ -46,7 +47,7 @@ class Main {
 
 	static function write(files:Map<String, String>):Void
 		for (name => text in files)
-			File.saveContent(root + "/" + name + ".hx", text);
+			HostFiles.writeText(root + "/" + name + ".hx", text);
 
 	static function build(session:CompilerSession, tag:String, ?extra:Array<String>):Map<String, String> {
 		var output = root + "/" + tag + ".hl";
@@ -54,15 +55,15 @@ class Main {
 			"--output=" + output].concat(extra == null ? [] : extra);
 		CompilerDriver.compile(CompilerArguments.parse(args.concat([for (name in all) root + "/" + name + ".hx"])),
 			_ -> {}, session);
-		var process = new Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [output]);
-		var text = process.stdout.readAll().toString();
-		var code = process.exitCode();
+		var process = ProcessStatus.start(Environment.variable("HAXEON_SDK") + "/bin/hl", [output]);
+		var text = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
+		var code = ProcessStatus.wait(process);
 		process.close();
 		expect(code == 0, '$tag: the program exited with $code: $text');
 		var identities = new Map<String, String>();
 		// Trimmed: on Windows the program's standard output ends its lines with \r\n.
 		for (rawLine in text.split("\n")) {
-			var line = StringTools.trim(rawLine), cut = line.splitOnce("=");
+			var line = rawLine.trim(), cut = line.splitOnce("=");
 			if (cut != null && !cut.before.isEmpty())
 				identities.set(cut.before, cut.after);
 		}
@@ -78,8 +79,8 @@ class Main {
 		expect(changed(a, b) == "", '$message: differs in ' + changed(a, b));
 
 	static function main():Void {
-		root = FileSystem.fullPath(".") + "/out/code-identity-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(root);
+		root = HostFiles.fullPath(".") + "/out/code-identity-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(root);
 		var base = sources([]);
 		write(base);
 		var session = new CompilerSession();
@@ -168,7 +169,7 @@ class Main {
 			"a session rebuild with a new compiler version");
 
 		FileTree.removeAll(root).unwrap();
-		Sys.println("PASS: code identities (" + checks + " checks)");
+		println("PASS: code identities (" + checks + " checks)");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

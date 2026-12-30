@@ -1,7 +1,10 @@
-import haxe.io.Path;
+import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
 import project.MissingPath;
-import sys.FileSystem;
-import sys.io.File;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * A missing path a manifest names is reported with its cause when it lies in a git submodule that was never initialized: an empty
@@ -9,37 +12,37 @@ import sys.io.File;
  */
 class MissingPathMain {
 	static function main():Void {
-		var root = Path.join([
-			Sys.getEnv("TMPDIR") ?? "/tmp",
-			'haxeon-missing-path-${Std.random(1000000)}'
+		var root = Paths.join([
+			Environment.variable("TMPDIR") ?? "/tmp",
+			'haxeon-missing-path-${SystemRandom.next(1000000)}'
 		]),
-			repository = Path.join([root, "repository"]);
-		FileSystem.createDirectory(Path.join([repository, "vendor", "kit"]));
-		FileSystem.createDirectory(Path.join([repository, "vendor", "filled"]));
-		File.saveContent(Path.join([repository, "vendor", "filled", "present.txt"]), "x");
-		File.saveContent(Path.join([repository, ".gitmodules"]),
+			repository = Paths.join([root, "repository"]);
+		HostFiles.createDirectory(Paths.join([repository, "vendor", "kit"]));
+		HostFiles.createDirectory(Paths.join([repository, "vendor", "filled"]));
+		HostFiles.writeText(Paths.join([repository, "vendor", "filled", "present.txt"]), "x");
+		HostFiles.writeText(Paths.join([repository, ".gitmodules"]),
 			'[submodule "vendor/kit"]\n\tpath = vendor/kit\n\turl = https://example.invalid/kit.git\n'
 			+ '[submodule "vendor/filled"]\n\tpath = vendor/filled\n\turl = https://example.invalid/filled.git\n');
-		var plain = MissingPath.describe("Native input", Path.join([repository, "elsewhere", "CMakeLists.txt"]));
+		var plain = MissingPath.describe("Native input", Paths.join([repository, "elsewhere", "CMakeLists.txt"]));
 		if (plain.contains("not initialized"))
 			throw 'A path outside any submodule was reported as one: $plain';
-		var inKit = MissingPath.describe("Native input", Path.join([repository, "vendor", "kit", "CMakeLists.txt"]));
+		var inKit = MissingPath.describe("Native input", Paths.join([repository, "vendor", "kit", "CMakeLists.txt"]));
 		if (!inKit.contains("vendor/kit is a git submodule that is not initialized")
 			|| !inKit.contains("git submodule update --init vendor/kit"))
 			throw 'An uninitialized submodule was not named: $inKit';
-		var filled = MissingPath.describe("Native input", Path.join([repository, "vendor", "filled", "missing.txt"]));
+		var filled = MissingPath.describe("Native input", Paths.join([repository, "vendor", "filled", "missing.txt"]));
 		if (filled.contains("not initialized"))
 			throw 'A missing file in an initialized submodule was blamed on it: $filled';
 		// The example builds link the checkout's vendor/ into a tree of their own.
-		var tree = Path.join([root, "tree"]);
-		FileSystem.createDirectory(tree);
-		if (Sys.systemName() != "Windows") {
-			Sys.command("ln", ["-s", Path.join([repository, "vendor"]), Path.join([tree, "vendor"])]);
-			var linked = MissingPath.describe("Native input", Path.join([tree, "vendor", "kit", "CMakeLists.txt"]));
+		var tree = Paths.join([root, "tree"]);
+		HostFiles.createDirectory(tree);
+		if (HostSystem.systemName() != "Windows") {
+			ProcessStatus.run("ln", ["-s", Paths.join([repository, "vendor"]), Paths.join([tree, "vendor"])]);
+			var linked = MissingPath.describe("Native input", Paths.join([tree, "vendor", "kit", "CMakeLists.txt"]));
 			if (!linked.contains("vendor/kit is a git submodule that is not initialized"))
 				throw 'An uninitialized submodule reached through a symlink was not named: $linked';
 		}
-		Sys.command("rm", ["-rf", root]);
-		Sys.println("PASS: a missing path in an uninitialized submodule names the submodule and the command that initializes it");
+		ProcessStatus.run("rm", ["-rf", root]);
+		println("PASS: a missing path in an uninitialized submodule names the submodule and the command that initializes it");
 	}
 }

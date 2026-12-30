@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Builds a native fixture for equality selected by declared conformance. */
 class EqualityMain {
@@ -47,6 +48,7 @@ function main():Int {
   if (Hashing.hash(new Point(0.0, 2.0)) != Hashing.hash(new Point(-0.0, 2.0))) return 11;
   return 42;
 }');
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0],
+			compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

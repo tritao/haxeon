@@ -1,7 +1,12 @@
+import compiler.core.DynamicJson;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
-import haxe.Json;
+import platform.Console;
+import runtime.DynamicAccess;
+import std.process.Environment;
+import std.thread.Semaphore;
+import std.thread.Thread;
 
 /**
  * How the focused LSP suites talk to the server: every call into it, and every wait for an answer from it, has a hard deadline,
@@ -15,28 +20,28 @@ class LspTestClient {
 
 	/** Runs `work`, ending the process with a report of `what` if it has not returned within the deadline. */
 	static function within<T>(what:String, work:Void->T):T {
-		var done = new sys.thread.Lock(),
+		var done = new Semaphore(),
 			report = 'FAIL: LSP call exceeded its ${DEADLINE_SECONDS}s deadline: $what\n';
-		sys.thread.Thread.create(() -> {
-			if (!done.wait(DEADLINE_SECONDS)) {
-				Sys.stderr().writeString(report);
-				Sys.stderr().flush();
-				Sys.exit(1);
+		Thread.spawn("test", () -> {
+			if (!done.tryAcquire(DEADLINE_SECONDS)) {
+				Console.writeError(report);
+				Console.flushError();
+				Environment.exit(1);
 			}
 		});
 		try {
 			var result = work();
 			done.release();
 			return result;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			done.release();
 			throw error;
 		}
 	}
 
 	static function describe(message:String):String {
-		var parsed:Dynamic = Json.parse(message);
-		return '${Reflect.field(parsed, "method")} (id ${Reflect.field(parsed, "id")})';
+		var parsed:Dynamic = DynamicJson.parse(message);
+		return '${DynamicAccess.field(parsed, "method")} (id ${DynamicAccess.field(parsed, "id")})';
 	}
 
 	/** Every message the server sends back for `message`. */
@@ -68,7 +73,7 @@ class LspTestClient {
 		});
 
 	/** Waits for `signal`, which a response callback or a test service releases. */
-	public static function expectSignal(signal:sys.thread.Lock, what:String):Void
-		if (!signal.wait(DEADLINE_SECONDS))
+	public static function expectSignal(signal:Semaphore, what:String):Void
+		if (!signal.tryAcquire(DEADLINE_SECONDS))
 			throw 'timed out after ${DEADLINE_SECONDS}s waiting for $what';
 }

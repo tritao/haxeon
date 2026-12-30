@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Compiles language features required by the self-hosted FFI implementation. */
 class LanguageFeaturesMain {
@@ -20,6 +21,7 @@ class LanguageFeaturesMain {
 			+ "    + (Constants.names.length == 2 && 'ffi'.toUpperCase() == 'FFI' && Math.min(2, 3) == 2 && Math.max(2, 3) == 3 ? 0 : -100)\n"
 			+ "    + (grid.length == 2 && grid[0].length == 2 && grid[1][1] == 11.0 ? 0 : -100);\n"
 			+ "}");
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0],
+			compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

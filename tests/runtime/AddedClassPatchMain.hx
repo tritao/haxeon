@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.backend.hl.HlCode.HlTypeDef;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -65,7 +66,7 @@ class AddedClassPatchMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw 'Adding classes required a reload (requiresReload ${changed.requiresReload}, patch ${changed.artifact.hashLink().patchBytes != null}): '
-				+ [for (reason in changed.reloadReasons) Std.string(reason)].join(", ");
+				+ [for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ");
 		var objects = 0, virtuals = 0;
 		var types = changed.artifact.hashLink().module.types;
 		for (index in build.artifact.hashLink().module.types.length...types.length)
@@ -109,7 +110,7 @@ class AddedClassPatchMain {
 		var edited = compiler.compile("Main");
 		if (edited.requiresReload || edited.artifact.hashLink().patchBytes == null)
 			throw 'Editing an added class required a reload: '
-				+ [for (reason in edited.reloadReasons) Std.string(reason)].join(", ");
+				+ [for (reason in edited.reloadReasons) ValueText.of(reason)].join(", ");
 		live.apply(new Patch(changed.revision, edited.revision,
 			Needed.present(edited.artifact.hashLink().patchBytes, "patch bytes"),
 			edited.changedFunctions)).unwrap();
@@ -125,6 +126,6 @@ class AddedClassPatchMain {
 		if (clean != expected)
 			throw 'The full module returned $clean instead of $expected';
 		live.dispose();
-		Sys.println("PASS: adding classes and closure environments patches the running module");
+		println("PASS: adding classes and closure environments patches the running module");
 	}
 }

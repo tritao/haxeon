@@ -1,7 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.types.Type.CompilerType;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 class ArrayBoundsMain {
 	static function main():Void {
@@ -11,6 +12,6 @@ class ArrayBoundsMain {
 		compiler.update("Main.hx",
 			"function main():Int { var values:Array<Int> = array_int_alloc(1); return values[1]; }");
 		var result = compiler.compile("Main");
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

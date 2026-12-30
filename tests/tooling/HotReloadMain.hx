@@ -13,15 +13,23 @@ import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.backend.hl.persistence.HlAssemblerStateCodec;
 import compiler.backend.hl.persistence.HlFunctionCacheStateCodec;
 import compiler.backend.hl.persistence.HlSymbolStateCodec;
+import compiler.compilation.BackendArtifact;
 import compiler.compilation.CompilerPublication.ReconnectDecision;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.codec.IrBodyCodec;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.bytes.Bytes;
 import std.code.LoadedModule;
 import std.code.Patch;
 import std.code.RetirementStatus.RetirementFlag;
-import sys.FileSystem;
-import sys.io.File;
+import std.process.Environment;
+import std.thread.Semaphore;
+import std.thread.Thread;
+import std.time.Clock;
 
 class HotReloadMain {
 	static final stdlib = TestStdlib.root();
@@ -88,7 +96,7 @@ class HotReloadMain {
 		compiler.update("Value.hx",
 			"function value():Int { var ratio:Float = 2.75; var label:String = \"patched source\"; var result = 0; while (result < 43) { result = result + 1; } return (result * 2) >> 1; }");
 		var changed = compiler.compile("Main");
-		var patch = changed.artifact.hashLink().patchBytes;
+		var patch = patchOf(changed.artifact);
 		if (patch == null)
 			throw "the edit made no patch";
 		var decoded = HlSectionPatch.decode(patch);
@@ -149,7 +157,7 @@ class HotReloadMain {
 			hasSafeCast = false,
 			hasRethrow = false,
 			hasType = false;
-		if ([for (section in HlSectionPatch.decode(exceptionPatch.artifact.hashLink().patchBytes).content.replaced)
+		if ([for (section in HlSectionPatch.decode(patchOf(exceptionPatch.artifact)).content.replaced)
 			section.path]
 			.indexOf("ExceptionProbe") < 0)
 			throw "typed exception HLP did not replace the edited section";
@@ -165,7 +173,7 @@ class HotReloadMain {
 			}
 		if (!hasTrap || !hasThrow || !hasSafeCast || !hasRethrow || !hasType)
 			throw "typed exception HLP omitted trap, throw, type, cast, or rethrow opcodes";
-		loaded.apply(new Patch(liveRevision, exceptionPatch.revision, exceptionPatch.artifact.hashLink().patchBytes,
+		loaded.apply(new Patch(liveRevision, exceptionPatch.revision, patchOf(exceptionPatch.artifact),
 			exceptionPatch.changedFunctions)).unwrap();
 		liveRevision = exceptionPatch.revision;
 		if (loaded.callInt(exceptionIndex) != 42)
@@ -176,7 +184,7 @@ class HotReloadMain {
 			var expected = 44 + (i & 1);
 			compiler.update("Value.hx", 'function value():Int { return $expected; }');
 			var iteration = compiler.compile("Main");
-			loaded.apply(new Patch(liveRevision, iteration.revision, iteration.artifact.hashLink().patchBytes,
+			loaded.apply(new Patch(liveRevision, iteration.revision, patchOf(iteration.artifact),
 				iteration.changedFunctions)).unwrap();
 			liveRevision = iteration.revision;
 			if (loaded.callInt(readIndex) != expected)
@@ -193,7 +201,7 @@ class HotReloadMain {
 		var pair = compiler.compile("Main");
 		if (pair.changedFunctions.join(",") != "Main.main,Probe.read,Value.value")
 			throw "two-function edit did not produce an atomic pair";
-		loaded.apply(new Patch(liveRevision, pair.revision, pair.artifact.hashLink().patchBytes,
+		loaded.apply(new Patch(liveRevision, pair.revision, patchOf(pair.artifact),
 			pair.changedFunctions)).unwrap();
 		liveRevision = pair.revision;
 		if (loaded.stats().patchJits - beforePair != pair.changedFunctions.length)
@@ -201,50 +209,50 @@ class HotReloadMain {
 		if (loaded.callInt(readIndex) != 46)
 			throw "two-function patch was not committed together";
 
-		var started = new sys.thread.Lock(), finished = new sys.thread.Lock();
+		var started = new Semaphore(), finished = new Semaphore();
 		var workerResult = 0;
-		sys.thread.Thread.create(() -> {
+		Thread.spawn("test", () -> {
 			started.release();
 			workerResult = loaded.callInt(workIndex);
 			finished.release();
 		});
-		started.wait();
-		Sys.sleep(0.01);
+		started.acquire();
+		Clock.sleep(0.01);
 		compiler.update("Value.hx", "function value():Int { return 47; }");
 		var concurrentPatch = compiler.compile("Main");
-		loaded.apply(new Patch(liveRevision, concurrentPatch.revision, concurrentPatch.artifact.hashLink().patchBytes,
+		loaded.apply(new Patch(liveRevision, concurrentPatch.revision, patchOf(concurrentPatch.artifact),
 			concurrentPatch.changedFunctions)).unwrap();
 		liveRevision = concurrentPatch.revision;
-		if (!finished.wait(5.0) || workerResult != 39088169)
+		if (!finished.tryAcquire(5.0) || workerResult != 39088169)
 			throw "concurrent call did not finish safely";
 		if (loaded.callInt(readIndex) != 47)
 			throw "concurrent patch was not committed";
 
 		compiler.update("Value.hx", "function value():Int { return 48; }");
 		var competingPatch = compiler.compile("Main"),
-			ready = new sys.thread.Lock(),
-			gate = new sys.thread.Lock(),
-			doneA = new sys.thread.Lock(),
-			doneB = new sys.thread.Lock(),
+			ready = new Semaphore(),
+			gate = new Semaphore(),
+			doneA = new Semaphore(),
+			doneB = new Semaphore(),
 			outcomeA = "",
 			outcomeB = "";
-		sys.thread.Thread.create(() -> {
+		Thread.spawn("test", () -> {
 			ready.release();
-			gate.wait();
+			gate.acquire();
 			outcomeA = applyCompetingPatch(loaded, competingPatch, liveRevision);
 			doneA.release();
 		});
-		sys.thread.Thread.create(() -> {
+		Thread.spawn("test", () -> {
 			ready.release();
-			gate.wait();
+			gate.acquire();
 			outcomeB = applyCompetingPatch(loaded, competingPatch, liveRevision);
 			doneB.release();
 		});
-		ready.wait();
-		ready.wait();
+		ready.acquire();
+		ready.acquire();
 		gate.release();
 		gate.release();
-		if (!doneA.wait(5.0) || !doneB.wait(5.0))
+		if (!doneA.tryAcquire(5.0) || !doneB.tryAcquire(5.0))
 			throw "competing patch workers did not finish";
 		if (!((outcomeA == "ok" && outcomeB == "stale") || (outcomeA == "stale" && outcomeB == "ok")))
 			throw 'competing patches produced incoherent outcomes: $outcomeA/$outcomeB';
@@ -260,7 +268,7 @@ class HotReloadMain {
 		for (stage in 1...4) {
 			loaded.injectPatchFailure(stage);
 			if (!loaded.apply(new Patch(liveRevision, failurePatch.revision,
-				failurePatch.artifact.hashLink().patchBytes,
+				patchOf(failurePatch.artifact),
 				failurePatch.changedFunctions)).match(Err(Incompatible(_))))
 				throw 'injected patch failure $stage unexpectedly succeeded';
 			if (loaded.revision != liveRevision
@@ -270,7 +278,7 @@ class HotReloadMain {
 				|| loaded.callInt(readIndex) != 48)
 				throw 'injected patch failure $stage changed published state';
 		}
-		loaded.apply(new Patch(liveRevision, failurePatch.revision, failurePatch.artifact.hashLink().patchBytes,
+		loaded.apply(new Patch(liveRevision, failurePatch.revision, patchOf(failurePatch.artifact),
 			failurePatch.changedFunctions)).unwrap();
 		liveRevision = failurePatch.revision;
 		if (loaded.revision != liveRevision || loaded.callInt(readIndex) != 49)
@@ -284,13 +292,13 @@ class HotReloadMain {
 		if (loaded.callInt(valueIndex) != 49)
 			throw "compile failure damaged the live generation";
 
-		if (!loaded.apply(new Patch(liveRevision, liveRevision + 1, haxe.io.Bytes.ofString("not HLP"),
+		if (!loaded.apply(new Patch(liveRevision, liveRevision + 1, Bytes.ofString("not HLP"),
 			["Value.value"])).match(Err(BadFormat(_))))
 			throw "malformed patch unexpectedly succeeded";
 		if (loaded.callInt(valueIndex) != 49)
 			throw "rejected patch damaged the live generation";
 
-		if (!loaded.apply(new Patch(liveRevision - 1, liveRevision, failurePatch.artifact.hashLink().patchBytes,
+		if (!loaded.apply(new Patch(liveRevision - 1, liveRevision, patchOf(failurePatch.artifact),
 			failurePatch.changedFunctions)).match(Err(StalePatch(_))))
 			throw "stale patch unexpectedly succeeded";
 		if (loaded.callInt(valueIndex) != 49)
@@ -303,7 +311,7 @@ class HotReloadMain {
 		foreign.compile("Main");
 		foreign.update("Value.hx", "function value():Int { return 99; }");
 		var foreignPatch = foreign.compile("Main");
-		if (!loaded.apply(new Patch(liveRevision, liveRevision + 1, foreignPatch.artifact.hashLink().patchBytes,
+		if (!loaded.apply(new Patch(liveRevision, liveRevision + 1, patchOf(foreignPatch.artifact),
 			foreignPatch.changedFunctions)).match(Err(Incompatible(_))))
 			throw "foreign-module patch unexpectedly succeeded";
 		if (loaded.callInt(valueIndex) != 49)
@@ -333,12 +341,12 @@ class HotReloadMain {
 			throw "disposed runtime module remained callable";
 		testAppendedFloatAndStringSymbols();
 		testNonMovingTypeArena();
-		Sys.println("PASS: selective HLP patches are atomic and retain bounded JIT code");
+		println("PASS: selective HLP patches are atomic and retain bounded JIT code");
 	}
 
 	static function applyCompetingPatch(loaded:LoadedModule, patch:CompileResult, baseRevision:Int):String {
 		try {
-			return switch loaded.apply(new Patch(baseRevision, patch.revision, patch.artifact.hashLink().patchBytes,
+			return switch loaded.apply(new Patch(baseRevision, patch.revision, patchOf(patch.artifact),
 				patch.changedFunctions)) {
 					case Ok(_): "ok";
 					case Err(StalePatch(_)): "stale";
@@ -381,7 +389,7 @@ class HotReloadMain {
 		compiler.update("Main.hx",
 			"class Box { public var value:Int; public function new(value:Int):Void { this.value = value; } } function make():Box { return new Box(40); } function read(box:Box):Int { return box.value + 2; } function fail():Int { throw new Box(1); } function main():Int { return read(make()); }");
 		var changed = compiler.compile("Main");
-		loaded.apply(new Patch(initial.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+		loaded.apply(new Patch(initial.revision, changed.revision, patchOf(changed.artifact),
 			changed.changedFunctions)).unwrap();
 		if (loaded.callIntObject(loaded.requireFunctionId("Main.read"), retained) != 42)
 			throw "patched code could not consume a retained object with the same layout";
@@ -405,7 +413,7 @@ class HotReloadMain {
 		compiler.update("Main.hx",
 			"function value():Int { return 41; } function make():() -> Int { var marker = 1; return value; } function main():Int { return value(); }");
 		var first = compiler.compile("Main");
-		loaded.apply(new Patch(initial.revision, first.revision, first.artifact.hashLink().patchBytes,
+		loaded.apply(new Patch(initial.revision, first.revision, patchOf(first.artifact),
 			first.changedFunctions)).unwrap();
 		if (initialClosure.callInt() != 41)
 			throw "initial static closure did not follow its stable function slot";
@@ -417,7 +425,7 @@ class HotReloadMain {
 		compiler.update("Main.hx",
 			"function value():Int { return 42; } function make():() -> Int { var marker = 2; return value; } function main():Int { return value(); }");
 		var second = compiler.compile("Main");
-		loaded.apply(new Patch(first.revision, second.revision, second.artifact.hashLink().patchBytes,
+		loaded.apply(new Patch(first.revision, second.revision, patchOf(second.artifact),
 			second.changedFunctions)).unwrap();
 		if (initialClosure.callInt() != 42 || retained.callInt() != 42)
 			throw "retained closure did not follow its stable function slot";
@@ -432,11 +440,11 @@ class HotReloadMain {
 	}
 
 	static function testJitSupportModuleRetirement():Void {
-		var test = Sys.getEnv("HAXEON_SDK") + "/bin/haxeon-jit-support-lifetime";
+		var test = Environment.variable("HAXEON_SDK") + "/bin/haxeon-jit-support-lifetime";
 		#if windows
 		test += ".exe";
 		#end
-		if (!FileSystem.exists(test))
+		if (!HostFiles.exists(test))
 			return;
 		var owner = liveCompiler();
 		owner.update("Main.hx", "function main():Int { return 41; }");
@@ -444,32 +452,32 @@ class HotReloadMain {
 		var survivor = liveCompiler();
 		survivor.update("Main.hx", "function main():Int { return 42; }");
 		var survivorResult = survivor.compile("Main");
-		var tmp = Sys.getEnv("TMPDIR"),
+		var tmp = Environment.variable("TMPDIR"),
 			directory = (tmp == null || tmp == "" ? "/tmp" : tmp)
 				+ "/haxeon-jit-support-lifetime-"
-				+ Std.int(Sys.time() * 1000)
+				+ Math.trunc(Clock.unixTime() * 1000)
 				+ "-"
-				+ Std.random(1000000);
-		FileSystem.createDirectory(directory);
+				+ SystemRandom.next(1000000);
+		HostFiles.createDirectory(directory);
 		var prefix = directory + "/jit-support-lifetime";
-		File.saveBytes(prefix + "-owner.hl", ownerResult.artifact.hashLink().hashLinkBytes().toBytes());
-		File.saveBytes(prefix + "-owner.hli", ownerResult.artifact.hashLink().runtimeIdentity);
-		File.saveBytes(prefix + "-survivor.hl", survivorResult.artifact.hashLink().hashLinkBytes().toBytes());
-		File.saveBytes(prefix + "-survivor.hli", survivorResult.artifact.hashLink().runtimeIdentity);
-		var status = Sys.command(test, [prefix + "-owner", prefix + "-survivor"]);
-		for (name in FileSystem.readDirectory(directory))
-			FileSystem.deleteFile(directory + "/" + name);
-		FileSystem.deleteDirectory(directory);
+		HostFiles.writeBytes(prefix + "-owner.hl", ownerResult.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(prefix + "-owner.hli", ownerResult.artifact.hashLink().runtimeIdentity);
+		HostFiles.writeBytes(prefix + "-survivor.hl", survivorResult.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(prefix + "-survivor.hli", survivorResult.artifact.hashLink().runtimeIdentity);
+		var status = ProcessStatus.run(test, [prefix + "-owner", prefix + "-survivor"]);
+		for (name in HostFiles.readDirectory(directory))
+			HostFiles.deleteFile(directory + "/" + name);
+		HostFiles.deleteDirectory(directory);
 		if (status != 0)
 			throw 'JIT support trampoline did not survive owner-module retirement (exit $status)';
 	}
 
 	static function testIsolatedReloadAndPostReloadPatch():Void {
-		var test = Sys.getEnv("HAXEON_SDK") + "/bin/haxeon-jit-support-lifetime";
+		var test = Environment.variable("HAXEON_SDK") + "/bin/haxeon-jit-support-lifetime";
 		#if windows
 		test += ".exe";
 		#end
-		if (!FileSystem.exists(test))
+		if (!HostFiles.exists(test))
 			return;
 		var initial = liveCompiler();
 		initial.update("Main.hx",
@@ -484,7 +492,7 @@ class HotReloadMain {
 		reloaded.update("Main.hx",
 			"var kept:String = ''; function main():Int { kept = '${3.5}'; var parts = 'ef'.split(''); return kept.length + parts.length + 26; }");
 		var patchedResult = reloaded.compile("Main");
-		var patchBytes = patchedResult.artifact.hashLink().patchBytes;
+		var patchBytes = patchOf(patchedResult.artifact);
 		if (patchBytes == null)
 			throw "expected body patch for isolated reload test";
 
@@ -493,31 +501,31 @@ class HotReloadMain {
 			"function main():Int { var s = '${4.5}'; throw s; }");
 		var failingResult = failing.compile("Main");
 
-		var tmp = Sys.getEnv("TMPDIR"),
+		var tmp = Environment.variable("TMPDIR"),
 			directory = (tmp == null || tmp == "" ? "/tmp" : tmp)
 				+ "/haxeon-isolated-reload-patch-"
-				+ Std.int(Sys.time() * 1000)
+				+ Math.trunc(Clock.unixTime() * 1000)
 				+ "-"
-				+ Std.random(1000000);
-		FileSystem.createDirectory(directory);
+				+ SystemRandom.next(1000000);
+		HostFiles.createDirectory(directory);
 		var prefix = directory + "/reload-patch";
-		File.saveBytes(prefix + "-initial.hl", initialResult.artifact.hashLink().hashLinkBytes().toBytes());
-		File.saveBytes(prefix + "-initial.hli", initialResult.artifact.hashLink().runtimeIdentity);
-		File.saveBytes(prefix + "-reloaded.hl", reloadedResult.artifact.hashLink().hashLinkBytes().toBytes());
-		File.saveBytes(prefix + "-reloaded.hli", reloadedResult.artifact.hashLink().runtimeIdentity);
-		File.saveBytes(prefix + "-patch.hlp", patchBytes);
-		File.saveBytes(prefix + "-failing.hl", failingResult.artifact.hashLink().hashLinkBytes().toBytes());
-		File.saveBytes(prefix + "-failing.hli", failingResult.artifact.hashLink().runtimeIdentity);
-		var status = Sys.command(test, [
+		HostFiles.writeBytes(prefix + "-initial.hl", initialResult.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(prefix + "-initial.hli", initialResult.artifact.hashLink().runtimeIdentity);
+		HostFiles.writeBytes(prefix + "-reloaded.hl", reloadedResult.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(prefix + "-reloaded.hli", reloadedResult.artifact.hashLink().runtimeIdentity);
+		HostFiles.writeBytes(prefix + "-patch.hlp", patchBytes);
+		HostFiles.writeBytes(prefix + "-failing.hl", failingResult.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(prefix + "-failing.hli", failingResult.artifact.hashLink().runtimeIdentity);
+		var status = ProcessStatus.run(test, [
 			"--reload-patch",
 			prefix + "-initial",
 			prefix + "-reloaded",
 			prefix + "-patch.hlp",
 			prefix + "-failing"
 		]);
-		for (name in FileSystem.readDirectory(directory))
-			FileSystem.deleteFile(directory + "/" + name);
-		FileSystem.deleteDirectory(directory);
+		for (name in HostFiles.readDirectory(directory))
+			HostFiles.deleteFile(directory + "/" + name);
+		HostFiles.deleteDirectory(directory);
 		if (status != 0)
 			throw 'isolated domain reload + post-reload patch failed (exit $status)';
 	}
@@ -535,7 +543,7 @@ class HotReloadMain {
 		}
 	}
 
-	static function runDisposableGeneration(bytes:haxe.io.Bytes, identity:haxe.io.Bytes):Void {
+	static function runDisposableGeneration(bytes:Bytes, identity:Bytes):Void {
 		var loaded = LoadedModule.load(bytes, identity).unwrap();
 		if (loaded.callInt(loaded.requireFunctionId("Main.main")) != 42)
 			throw "disposable generation returned the wrong value";
@@ -550,7 +558,7 @@ class HotReloadMain {
 	}
 
 	static function produceFailedInitializer():Void {
-		var moduleId = haxe.io.Bytes.alloc(16), code = new HlCode();
+		var moduleId = Bytes.alloc(16), code = new HlCode();
 		moduleId.set(0, 37);
 		code.types = [Simple(HlType.Void), Simple(HlType.Dyn), Function([], 0)];
 		code.functions = [new HlFunction(2, 0, [1], [LoadNull(0), Throw(0)])];
@@ -567,13 +575,13 @@ class HotReloadMain {
 	}
 
 	static function testPatchContract():Void {
-		var names = ["main"], patch = new Patch(1, 2, haxe.io.Bytes.ofString("HLP"), names);
+		var names = ["main"], patch = new Patch(1, 2, Bytes.ofString("HLP"), names);
 		names[0] = "other";
 		if (patch.changedFunctions[0] != "main")
 			throw "patch contract retained caller-owned function identities";
 		var threw = false;
 		try
-			new Patch(2, 2, haxe.io.Bytes.ofString("HLP"), ["main"])
+			new Patch(2, 2, Bytes.ofString("HLP"), ["main"])
 		catch (_:Exception)
 			threw = true;
 		if (!threw)
@@ -604,9 +612,9 @@ class HotReloadMain {
 			step++;
 			compiler.update("Main.hx", source);
 			var changed = compiler.compile("Main");
-			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-				throw 'step $step: making a class used or unused must patch, not reload: ${[for (reason in changed.reloadReasons) Std.string(reason)]}';
-			loaded.apply(new Patch(baseRevision, changed.revision, changed.artifact.hashLink().patchBytes,
+			if (changed.requiresReload || patchOf(changed.artifact) == null)
+				throw 'step $step: making a class used or unused must patch, not reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)]}';
+			loaded.apply(new Patch(baseRevision, changed.revision, patchOf(changed.artifact),
 				changed.changedFunctions)).unwrap();
 			baseRevision = changed.revision;
 			if (loaded.callInt(loaded.requireFunctionId("Main.main")) != 42)
@@ -657,11 +665,11 @@ class HotReloadMain {
 		expectLine(4, "at load");
 		compiler.update("Shift.hx", "// One.\n// Two.\n// Three.\n" + shift);
 		var moved = compiler.compile("Main");
-		if (!moved.unchanged || moved.artifact.hashLink().patchBytes != null)
+		if (!moved.unchanged || patchOf(moved.artifact) != null)
 			throw "a comment made a patch";
 		compiler.update("Main.hx", "function main():Int { return Shift.line() + 100; }");
 		var edited = compiler.compile("Main"), jits = loaded.stats().patchJits;
-		loaded.apply(new Patch(first.revision, edited.revision, edited.artifact.hashLink().patchBytes,
+		loaded.apply(new Patch(first.revision, edited.revision, patchOf(edited.artifact),
 			edited.changedFunctions)).unwrap();
 		if (loaded.stats().patchJits != jits + 1)
 			throw "a moved function was compiled again";
@@ -719,13 +727,13 @@ class HotReloadMain {
 		]) {
 			compiler.update("Main.hx", program(step.body));
 			var changed = compiler.compile("Main");
-			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-				throw '${step.label}: a reach change must patch, not reload: ${[for (reason in changed.reloadReasons) Std.string(reason)]}';
+			if (changed.requiresReload || patchOf(changed.artifact) == null)
+				throw '${step.label}: a reach change must patch, not reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)]}';
 			if (step.expected == 3 && !changed.artifact.hashLink().functionIndices.exists("std.text.Format.hex"))
 				throw '${step.label}: the patched module has no std.text.Format.hex';
 			if (changed.artifact.hashLink().functionIndices.get("Shape.area") != areaSlot)
 				throw '${step.label}: Shape.area moved';
-			loaded.apply(new Patch(revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			loaded.apply(new Patch(revision, changed.revision, patchOf(changed.artifact),
 				changed.changedFunctions)).unwrap();
 			revision = changed.revision;
 			var actual = loaded.callInt(main);
@@ -797,10 +805,10 @@ class HotReloadMain {
 				mainId = loaded.requireFunctionId("Main.main");
 			compiler.update("Main.hx", fixture.after);
 			var changed = compiler.compile("Main");
-			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null
+			if (changed.requiresReload || patchOf(changed.artifact) == null
 				|| changed.changedFunctions.length == 0)
 				throw '${fixture.name}: compiler did not emit a body patch';
-			loaded.apply(new Patch(initial.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			loaded.apply(new Patch(initial.revision, changed.revision, patchOf(changed.artifact),
 				changed.changedFunctions)).unwrap();
 			if (loaded.callInt(mainId) != 42)
 				throw '${fixture.name}: live runtime did not execute the patched behavior';
@@ -835,9 +843,9 @@ class HotReloadMain {
 			|| changed.changedFunctions.length != 1
 			|| changed.changedFunctions.indexOf("Main.main") < 0
 			|| changed.changedFunctions.indexOf("Main.helper") >= 0
-			|| changed.artifact.hashLink().patchBytes == null)
+			|| patchOf(changed.artifact) == null)
 			throw 'Restarted compiler did not emit the revision-2 patch of main alone: ${changed.changedFunctions}';
-		loaded.apply(new Patch(initial.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+		loaded.apply(new Patch(initial.revision, changed.revision, patchOf(changed.artifact),
 			changed.changedFunctions)).unwrap();
 		resumed.acknowledgePublication(changed.revision);
 		if (loaded.callInt(runningMain) != 42)
@@ -873,7 +881,7 @@ class HotReloadMain {
 		try
 			HlAssemblerStateCodec.decode(legacyBytes)
 		catch (error:Dynamic)
-			legacyRejected = Std.string(error).contains("Unsupported HashLink assembler state version");
+			legacyRejected = ValueText.of(error).contains("Unsupported HashLink assembler state version");
 		if (!legacyRejected)
 			throw "An assembler baseline of another version was accepted";
 		var uninterruptedAssembler = assembler.copy(),
@@ -890,7 +898,7 @@ class HotReloadMain {
 		if (uninterrupted.revision != restored.revision
 			|| uninterrupted.changedFunctions.join(",") != restored.changedFunctions.join(",")
 			|| encodedFunctions(uninterrupted.module) != encodedFunctions(restored.module)
-			|| Std.string(uninterrupted.module.types) != Std.string(restored.module.types))
+			|| ValueText.of(uninterrupted.module.types) != ValueText.of(restored.module.types))
 			throw "Restored assembler output disagreed with uninterrupted assembly";
 		probeCompiler("mutated restored assembler");
 	}
@@ -946,9 +954,9 @@ class HotReloadMain {
 		for (arity in 1...8) {
 			compiler.update("Main.hx", source(arity));
 			var changed = compiler.compile("Main");
-			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
+			if (changed.requiresReload || patchOf(changed.artifact) == null)
 				throw 'arity $arity: a new function type must patch, not reload';
-			loaded.apply(new Patch(revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			loaded.apply(new Patch(revision, changed.revision, patchOf(changed.artifact),
 				changed.changedFunctions)).unwrap();
 			revision = changed.revision;
 			if (loaded.callInt(mainId) != 42)
@@ -973,9 +981,9 @@ class HotReloadMain {
 		for (step in 1...21) {
 			compiler.update("Main.hx", source(step));
 			var changed = compiler.compile("Main");
-			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
+			if (changed.requiresReload || patchOf(changed.artifact) == null)
 				throw 'step $step: new constants must patch, not reload';
-			loaded.apply(new Patch(revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			loaded.apply(new Patch(revision, changed.revision, patchOf(changed.artifact),
 				changed.changedFunctions)).unwrap();
 			revision = changed.revision;
 			if (loaded.callInt(mainId) != step + 'symbol-$step'.byteLength() + 1000 + step)
@@ -983,4 +991,8 @@ class HotReloadMain {
 		}
 		loaded.dispose();
 	}
+
+	/** The HLP patch a live revision's artifact holds; a revision that changed something has one. */
+	static function patchOf(artifact:BackendArtifact):Bytes
+		return artifact.hashLink().patchBytes ?? throw new Exception("the revision has no patch");
 }

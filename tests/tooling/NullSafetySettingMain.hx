@@ -8,20 +8,22 @@ import build.execution.ExecutionPlan;
 import cli.HaxeArguments;
 import compiler.CompileOptions;
 import compiler.NullSafetyRule.NullSafetyMode;
+import compiler.core.Paths;
 import compiler.driver.CompilationUnitSession;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import compiler.service.LanguageService;
-import haxe.io.Path;
+import platform.HostFiles;
 import platform.TargetLayout;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.Sdk;
+import runtime.ValueText;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.process.Environment;
+import std.time.Clock;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace;
 
@@ -37,7 +39,7 @@ class NullSafetySettingMain {
 		testUnits();
 		testUndeclaredPackageModules();
 		testHaxeMacro();
-		Sys.println("PASS: null-safety settings are read, derived per package, and passed to the compiler");
+		println("PASS: null-safety settings are read, derived per package, and passed to the compiler");
 	}
 
 	static function testManifest():Void {
@@ -61,10 +63,10 @@ class NullSafetySettingMain {
 
 	static function testCompilerInputs():Void {
 		var root = temporaryDirectory("null-safety-inputs"),
-			app = Path.join([root, "app"]),
-			lib = Path.join([root, "lib"]),
-			plain = Path.join([root, "plain"]),
-			native = Path.join([root, "native"]);
+			app = Paths.join([root, "app"]),
+			lib = Paths.join([root, "lib"]),
+			plain = Paths.join([root, "plain"]),
+			native = Paths.join([root, "native"]);
 		// The root package is unscoped (its entry is outside it): a rule per top-level entry of its root.
 		write(app, "haxeon.toml",
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nnullSafety = "strict"\n\n[package]\nname = "app"\n\n'
@@ -87,8 +89,8 @@ class NullSafetySettingMain {
 		// A native provider has no sources, so no paths of its own, though its name is no dot path.
 		write(native, "haxeon.toml", 'version = 1\nsourceRoots = ["."]\n\n[package]\nname = "app-native"\n');
 		write(native, "CMakeLists.txt", "\n");
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
-			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+		var project = ProjectDiscovery.discover(Paths.join([app, "haxeon.toml"])),
+			environment = new BuildEnvironment(project.root, Paths.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
 			inputs = CompilerInputs.of(project, layout),
 			rules = [for (rule in inputs.nullSafety) rule.argument()];
@@ -107,7 +109,7 @@ class NullSafetySettingMain {
 					selfHosted: selfHosted
 				}));
 			for (action in plan.actions)
-				if (StringTools.startsWith(action.id.value, "compile-project:"))
+				if (action.id.value.startsWith("compile-project:"))
 					switch action.action {
 						case Compiler(_, arguments, _, _, _):
 							return arguments;
@@ -116,8 +118,7 @@ class NullSafetySettingMain {
 			throw "the plan has no compile";
 		}
 		function nullSafetyFlags(selfHosted:Bool):Array<String>
-			return [for (argument in compileArguments(selfHosted)) if (StringTools.startsWith(argument,
-				"--null-safety=")) argument];
+			return [for (argument in compileArguments(selfHosted)) if (argument.startsWith("--null-safety=")) argument];
 		var flags = nullSafetyFlags(false);
 		expect(flags.join(" ")
 			== "--null-safety=strict-threaded:Example --null-safety=strict-threaded:Value --null-safety=strict-threaded:lib.ui --null-safety=off:Plain",
@@ -128,7 +129,7 @@ class NullSafetySettingMain {
 		// The editor's compiler gets the same rules, so it reports what the build reports.
 		var service = new LanguageService("stdlib"), workspace = new ProjectWorkspace();
 		workspace.initialize({rootUri: "file://" + app}, new EditorSources());
-		var configuration = Needed.present(workspace.configurationFor(Path.join([app, "src", "Main.hx"])),
+		var configuration = Needed.present(workspace.configurationFor(Paths.join([app, "src", "Main.hx"])),
 			"the language server's configuration of the build");
 		expect([for (rule in configuration.nullSafety) rule.argument()].join(" ") == rules.join(" "),
 			"the language server's configuration has the build's rules");
@@ -145,8 +146,8 @@ class NullSafetySettingMain {
 	 */
 	static function testUnits():Void {
 		var root = temporaryDirectory("null-safety-units"),
-			app = Path.join([root, "app"]),
-			lib = Path.join([root, "lib"]);
+			app = Paths.join([root, "app"]),
+			lib = Paths.join([root, "lib"]);
 		write(app, "haxeon.toml",
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n[dependencies]\nlib = { path = "../lib" }\n');
 		write(app, "src/Main.hx", "\n");
@@ -154,8 +155,8 @@ class NullSafetySettingMain {
 			'version = 1\nsourceRoots = ["src", "examples"]\nunscopedSourceRoots = ["examples"]\nnullSafety = "off"\n\n[package]\nname = "lib"\n\n[warnings]\nunused-local = "off"\n');
 		write(lib, "src/Value.hx", "\n");
 		write(lib, "examples/Example.hx", "\n");
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
-			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+		var project = ProjectDiscovery.discover(Paths.join([app, "haxeon.toml"])),
+			environment = new BuildEnvironment(project.root, Paths.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
 			plan:ExecutionPlan = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, environment.target,
 				NativeArtifactDemand.Shared),
@@ -167,7 +168,7 @@ class NullSafetySettingMain {
 				})),
 			unit:Null<Array<String>> = null;
 		for (action in plan.actions)
-			if (StringTools.startsWith(action.id.value, "compile-unit:lib:"))
+			if (action.id.value.startsWith("compile-unit:lib:"))
 				switch action.action {
 					case Compiler(_, arguments, _, _, _):
 						unit = arguments;
@@ -175,7 +176,7 @@ class NullSafetySettingMain {
 				}
 		var arguments = Needed.present(unit, "lib's unit compile");
 		function flags(prefix:String):String
-			return [for (argument in arguments) if (StringTools.startsWith(argument, prefix)) argument].join(" ");
+			return [for (argument in arguments) if (argument.startsWith(prefix)) argument].join(" ");
 		expect(flags("--null-safety=") == "--null-safety=off:Example --null-safety=off:Value",
 			"the unit passes its package's null-safety rules: " + flags("--null-safety="));
 		expect(flags("--warning=") == "--warning=unused-local=off:Example --warning=unused-local=off:Value",
@@ -190,8 +191,8 @@ class NullSafetySettingMain {
 	 */
 	static function testUndeclaredPackageModules():Void {
 		var root = temporaryDirectory("null-safety-undeclared"),
-			app = Path.join([root, "app"]),
-			kit = Path.join([root, "kit"]);
+			app = Paths.join([root, "app"]),
+			kit = Paths.join([root, "kit"]);
 		write(app, "haxeon.toml",
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n'
 			+ '[dependencies]\n"value-kit" = { path = "../kit" }\n');
@@ -208,8 +209,8 @@ class NullSafetySettingMain {
 			+ "\tstatic function maybe():Null<String>\n"
 			+ "\t\treturn null;\n"
 			+ "}\n");
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
-			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+		var project = ProjectDiscovery.discover(Paths.join([app, "haxeon.toml"])),
+			environment = new BuildEnvironment(project.root, Paths.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
 			plan:ExecutionPlan = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, environment.target,
 				NativeArtifactDemand.Shared),
@@ -224,32 +225,32 @@ class NullSafetySettingMain {
 		for (action in plan.actions)
 			switch action.action {
 				case Compiler(_, arguments, _, _, _):
-					if (StringTools.startsWith(action.id.value, "compile-unit:value-kit:"))
+					if (action.id.value.startsWith("compile-unit:value-kit:"))
 						unit = arguments;
-					else if (StringTools.startsWith(action.id.value, "compile-project:"))
+					else if (action.id.value.startsWith("compile-project:"))
 						program = arguments;
 				default:
 			}
 		var unitArguments = Needed.present(unit, "the kit's unit compile"),
 			programArguments = Needed.present(program, "the program's compile");
 		// The build writes each compile's list of sources as it runs it.
-		var kitSources = [Path.join([kit, "src/Value2.hx"])];
+		var kitSources = [Paths.join([kit, "src/Value2.hx"])];
 		function writeSources(arguments:Array<String>, sources:Array<String>):Void
 			for (argument in arguments)
-				if (StringTools.startsWith(argument, "--sources-file=")) {
+				if (argument.startsWith("--sources-file=")) {
 					var manifest = argument.removePrefix("--sources-file=");
-					FileSystem.createDirectory(Path.directory(manifest));
-					File.saveContent(manifest, sources.join("\n") + "\n");
+					HostFiles.createDirectory(Paths.directory(manifest));
+					HostFiles.writeText(manifest, sources.join("\n") + "\n");
 				}
 		writeSources(unitArguments, kitSources);
-		writeSources(programArguments, [Path.join([app, "src/Main.hx"])].concat(kitSources));
+		writeSources(programArguments, [Paths.join([app, "src/Main.hx"])].concat(kitSources));
 		var discovered = CompilationUnitSession.discoverDependencyPackages(CompilerArguments.parse(unitArguments));
 		expect(discovered.length == 1 && discovered[0].moduleNames.join(" ") == "Value2",
 			"the unit names the file that declares no package by its declaration: "
 			+ [for (unit in discovered) unit.moduleNames.join(" ")].join(", "));
 		var uncached = [
 			for (argument in programArguments)
-				if (!StringTools.startsWith(argument, "--unit-")) argument
+				if (!argument.startsWith("--unit-")) argument
 		].concat(["--unit-cache=off"]);
 		for (what in [
 			"the unit compile",
@@ -268,7 +269,7 @@ class NullSafetySettingMain {
 					CompilerDriver.compile(CompilerArguments.parse(what == "the program's compile with the unit cache"
 						? programArguments : uncached), null, new CompilerSession(), null, null, diagnostics);
 			} catch (error:Dynamic)
-				throw '$what failed: ' + Std.string(error);
+				throw '$what failed: ' + ValueText.of(error);
 			var text = printed.join("\n");
 			expect(!text.contains("Null safety"), '$what respects the kit\'s off null-safety rule: $text');
 			expect(!text.contains("W1005"), '$what leaves out the unused local the kit turns off: $text');
@@ -281,17 +282,17 @@ class NullSafetySettingMain {
 	 * package's setting covers what the roots hold, and not only the files listed.
 	 */
 	static function testListedSources():Void {
-		var root = temporaryDirectory("null-safety-listed"), app = Path.join([root, "app"]);
+		var root = temporaryDirectory("null-safety-listed"), app = Paths.join([root, "app"]);
 		write(app, "haxeon.toml",
 			'version = 1\nentry = "Main"\nsources = ["src/Main.hx"]\nsourceRoots = ["src", "../shared"]\nnullSafety = "off"\n\n[package]\nname = "app"\n');
 		write(app, "src/Main.hx", "\n");
 		write(app, "src/Helper.hx", "\n");
 		write(root, "shared/Fixture.hx", "\n");
 		write(root, "shared/parts/Part.hx", "package parts;\n");
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
-			layout = new TargetLayout(new BuildEnvironment(project.root, Path.join([project.root, "build"]))),
+		var project = ProjectDiscovery.discover(Paths.join([app, "haxeon.toml"])),
+			layout = new TargetLayout(new BuildEnvironment(project.root, Paths.join([project.root, "build"]))),
 			rules = [for (rule in CompilerInputs.of(project, layout).nullSafety) rule.argument()];
-		rules.sort(Reflect.compare);
+		std.Comparison.sort(rules);
 		expect(rules.join(" ") == "off:Fixture off:Helper off:Main off:parts",
 			"a listed package's rules cover what its roots hold: " + rules.join(" "));
 		FileTree.removeAll(root).unwrap();
@@ -338,26 +339,26 @@ class NullSafetySettingMain {
 		try {
 			run();
 		} catch (error:Dynamic)
-			return Std.string(error);
+			return ValueText.of(error);
 		return "";
 	}
 
 	static function write(root:String, path:String, content:String):Void {
-		var absolute = Path.join([root, path]);
-		FileSystem.createDirectory(Path.directory(absolute));
-		File.saveContent(absolute, content);
+		var absolute = Paths.join([root, path]);
+		HostFiles.createDirectory(Paths.directory(absolute));
+		HostFiles.writeText(absolute, content);
 	}
 
 	static function temporaryDirectory(name:String):String {
-		var base = Sys.getEnv("TMPDIR");
+		var base = Environment.variable("TMPDIR");
 		if (base == null || base == "")
-			base = Sys.getEnv("TEMP");
+			base = Environment.variable("TEMP");
 		if (base == null || base == "")
 			base = ".";
-		var path = Path.join([base, 'haxeon-$name-${Std.string(Date.now().getTime())}']);
+		var path = Paths.join([base, 'haxeon-$name-${ValueText.of(Clock.unixTime() * 1000)}']);
 		FileTree.removeAll(path).unwrap();
-		FileSystem.createDirectory(path);
-		return FileSystem.fullPath(path);
+		HostFiles.createDirectory(path);
+		return HostFiles.fullPath(path);
 	}
 
 	static function expect(condition:Bool, message:String):Void {

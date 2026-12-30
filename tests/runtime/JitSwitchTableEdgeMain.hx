@@ -1,3 +1,5 @@
+import std.process.Environment;
+
 enum abstract Token(Int) {
 	var Open;
 	var Close;
@@ -42,9 +44,9 @@ class JitSwitchTableEdgeMain {
 		// Three names, the last of three letters, before the outer bracket closes.
 		if (balanced(tokens, ["a", "bb", "ccc"]) != 33 || balanced([Open, End], []) != -1
 			|| balanced([Open], []) != -2) {
-			Sys.println("FAIL: a switch's jump table lost a value on the way to its cases");
-			Sys.exit(1);
+			println("FAIL: a switch's jump table lost a value on the way to its cases");
+			Environment.exit(1);
 		}
-		Sys.println("PASS: a switch's jump table takes the moves on the edge to each target");
+		println("PASS: a switch's jump table takes the moves on the edge to each target");
 	}
 }

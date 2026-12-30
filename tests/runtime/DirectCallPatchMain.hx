@@ -2,6 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.ir.passes.IrInliner;
+import runtime.ValueText;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -106,7 +107,7 @@ class DirectCallPatchMain {
 			compiler.update("Main.hx", program(edit.v, edit.extra));
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-				throw 'The edit for ${edit.label} required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
+				throw 'The edit for ${edit.label} required a reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ")}';
 			live.apply(new Patch(build.revision, changed.revision,
 				Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 				changed.changedFunctions)).unwrap();
@@ -125,6 +126,6 @@ class DirectCallPatchMain {
 		if (reloaded != expected(1, true).get("Main.callLeaf"))
 			throw 'The full module returned $reloaded';
 		live.dispose();
-		Sys.println("PASS: direct calls in a patchable module follow patches of their callees");
+		println("PASS: direct calls in a patchable module follow patches of their callees");
 	}
 }

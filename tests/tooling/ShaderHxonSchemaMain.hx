@@ -2,17 +2,19 @@ import LspTestSupport.request;
 import build.generator.HxonSchemaGenerator;
 import build.shader.ShaderHxonSchema;
 import build.shader.ShaderSchema;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import compiler.core.UsageError;
 import editor.lsp.LspProtocol;
-import haxe.Json;
-import haxe.io.Path;
+import platform.HostFiles;
+import runtime.DynamicAccess;
+import runtime.SystemRandom;
+import runtime.ValueText;
 import std.document.Block;
 import std.document.Document;
 import std.expression.Context;
 import std.fs.FileTree;
 import std.schema.Schema;
-import sys.FileSystem;
-import sys.io.File;
 import workspace.FileUri;
 
 /**
@@ -27,7 +29,7 @@ class ShaderHxonSchemaMain {
 		testSingleProgramDefaultsAndComputeStorage();
 		testCollisionAvoidanceAndConflictDetection();
 		testLspAutoDiscoveryForGeneratedShaderSchema();
-		Sys.println("PASS: shader reflection generates valid deterministic .schema.hxon and validates .material.hxon");
+		println("PASS: shader reflection generates valid deterministic .schema.hxon and validates .material.hxon");
 	}
 
 	static function testFullReflectionAndMaterialValidation():Void {
@@ -224,7 +226,7 @@ class ShaderHxonSchemaMain {
 	}
 
 	static function testSingleProgramDefaultsAndComputeStorage():Void {
-		var computeJson = Json.stringify({
+		var computeJson = DynamicJson.stringify({
 			schema: "nkgpu-shader-reflection/1",
 			sources: {
 				shader_step_glsl430_compute: "#version 430\nvoid main() {}\n"
@@ -282,7 +284,7 @@ class ShaderHxonSchemaMain {
 
 	static function testCollisionAvoidanceAndConflictDetection():Void {
 		// Uniform block literally named "textures" must not collide with the texture slot block.
-		var collidingJson = Json.stringify({
+		var collidingJson = DynamicJson.stringify({
 			schema: "nkgpu-shader-reflection/1",
 			sources: {
 				v: "#version 410\nvoid main() {}\n",
@@ -340,7 +342,7 @@ class ShaderHxonSchemaMain {
 			"Expected uniform block 'textures' and fallback 'shader_textures' block without collision");
 
 		// Conflicting uniform layouts across variants must fail with UsageError.
-		var conflictingJson = Json.stringify({
+		var conflictingJson = DynamicJson.stringify({
 			schema: "nkgpu-shader-reflection/1",
 			sources: {
 				v: "#version 410\nvoid main() {}\n",
@@ -419,11 +421,11 @@ class ShaderHxonSchemaMain {
 	}
 
 	static function testLspAutoDiscoveryForGeneratedShaderSchema():Void {
-		var root = FileSystem.absolutePath(SuiteOutput.path("shader-hxon-lsp-" + Std.random(0x7fffffff)));
+		var root = HostFiles.absolutePath(SuiteOutput.path("shader-hxon-lsp-" + SystemRandom.next(0x7fffffff)));
 		try {
 			var schemaText = ShaderHxonSchema.fromReflectionJson("shaders.Pbr", pbrReflectionJson(), "glsl410");
 			writeFile(root, "haxeon.toml", 'version = 1\n[package]\nname = "shader-lsp-test"\n');
-			FileSystem.createDirectory(Path.join([root, "src"]));
+			HostFiles.createDirectory(Paths.join([root, "src"]));
 			writeFile(root, "build/host/generated/shaders/Pbr.schema.hxon", schemaText);
 
 			var validSource = 'PbrMaterial "Floor" {\n  program = "pbr"\n  material_params { roughness = 0.25 }\n}\n';
@@ -433,20 +435,20 @@ class ShaderHxonSchemaMain {
 			writeFile(root, "materials/broken.material.hxon", brokenSource);
 
 			var protocol = new LspProtocol("stdlib", () -> throw "HXON LSP must not start compiler", false);
-			request(protocol, Json.stringify({
+			request(protocol, DynamicJson.stringify({
 				jsonrpc: "2.0",
 				id: 1,
 				method: "initialize",
 				params: {rootUri: FileUri.fromPath(root)}
 			}));
 
-			var validUri = FileUri.fromPath(Path.join([root, "materials/floor.material.hxon"]));
-			protocol.handle(Json.stringify({
+			var validUri = FileUri.fromPath(Paths.join([root, "materials/floor.material.hxon"]));
+			protocol.handle(DynamicJson.stringify({
 				jsonrpc: "2.0",
 				method: "textDocument/didOpen",
 				params: {textDocument: {uri: validUri, languageId: "hxon", version: 1, text: validSource}}
 			}));
-			var validDiagResp = request(protocol, Json.stringify({
+			var validDiagResp = request(protocol, DynamicJson.stringify({
 				jsonrpc: "2.0",
 				id: 2,
 				method: "textDocument/diagnostic",
@@ -454,37 +456,37 @@ class ShaderHxonSchemaMain {
 			}));
 			var validItems:Array<Dynamic> = cast validDiagResp.result.items;
 			expect(validItems.length == 0,
-				'Expected 0 LSP diagnostics on valid .material.hxon, got ${Json.stringify(validItems)}');
+				'Expected 0 LSP diagnostics on valid .material.hxon, got ${DynamicJson.stringify(validItems)}');
 
-			var brokenUri = FileUri.fromPath(Path.join([root, "materials/broken.material.hxon"]));
-			protocol.handle(Json.stringify({
+			var brokenUri = FileUri.fromPath(Paths.join([root, "materials/broken.material.hxon"]));
+			protocol.handle(DynamicJson.stringify({
 				jsonrpc: "2.0",
 				method: "textDocument/didOpen",
 				params: {textDocument: {uri: brokenUri, languageId: "hxon", version: 1, text: brokenSource}}
 			}));
-			var brokenDiagResp = request(protocol, Json.stringify({
+			var brokenDiagResp = request(protocol, DynamicJson.stringify({
 				jsonrpc: "2.0",
 				id: 3,
 				method: "textDocument/diagnostic",
 				params: {textDocument: {uri: brokenUri}}
 			}));
 			var brokenItems:Array<Dynamic> = cast brokenDiagResp.result.items;
-			var messages = [for (item in brokenItems) Std.string(Reflect.field(item, "message"))].join(" | ");
+			var messages = [for (item in brokenItems) ValueText.of(DynamicAccess.field(item, "message"))].join(" | ");
 			expect(brokenItems.length >= 2, 'Expected >=2 LSP diagnostics on broken .material.hxon, got: $messages');
 			expect(messages.contains("nope") && messages.contains("roughnes"),
 				'Expected LSP diagnostics to flag invalid variant and typo uniform, got: $messages');
 			FileTree.removeAll(root).unwrap();
-		} catch (error:haxe.Exception) {
-			if (FileSystem.exists(root))
+		} catch (error:Exception) {
+			if (HostFiles.exists(root))
 				FileTree.removeAll(root).unwrap();
 			throw error;
 		}
 	}
 
 	static function writeFile(root:String, relative:String, content:String):Void {
-		var full = Path.join([root, relative]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, content);
+		var full = Paths.join([root, relative]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, content);
 	}
 
 	static function blockPath(block:Block):String
@@ -566,7 +568,7 @@ class ShaderHxonSchemaMain {
 				fragment: {entry_point: "main", source: "shader_pbr_glsl410_fragment"}
 			}
 		};
-		return Json.stringify({
+		return DynamicJson.stringify({
 			schema: "nkgpu-shader-reflection/1",
 			sources: {
 				shader_pbr_glsl410_vertex: "#version 410\nvoid main() {}\n",

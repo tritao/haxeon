@@ -1,8 +1,8 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.TypedLint;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
 
 /**
  * `// @lint:off` silences a typed rule in `haxeon lint` as it does in the editor: over files, over a workspace's projects
@@ -10,10 +10,10 @@ import sys.io.File;
  */
 class LintOffTypedMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-off-typed-" + Std.random(0x7fffffff)]),
-			workspace = Path.join([base, "haxeon.workspace.toml"]),
-			path = Path.join([base, "app/src/app/Main.hx"]),
-			stdlib = FileSystem.absolutePath("stdlib");
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-off-typed-" + SystemRandom.next(0x7fffffff)]),
+			workspace = Paths.join([base, "haxeon.workspace.toml"]),
+			path = Paths.join([base, "app/src/app/Main.hx"]),
+			stdlib = HostFiles.absolutePath("stdlib");
 		write(base, "haxeon.workspace.toml", ['version = 1', 'members = ["app"]', '']);
 		write(base, "app/haxeon.toml",
 			['version = 1', 'entry = "app.Main"', 'sourceRoots = ["src"]', '', '[package]', 'name = "app"', '']);
@@ -29,7 +29,7 @@ class LintOffTypedMain {
 			''
 		];
 		write(base, "app/src/app/Main.hx", lines);
-		var source = File.getContent(path);
+		var source = HostFiles.readText(path);
 
 		function typedRules(rule:String, files:Array<String>, fix:Bool):Int
 			return TypedLint.run(rule, files, base, stdlib, fix);
@@ -39,11 +39,11 @@ class LintOffTypedMain {
 			return LintCommand.run(arguments, stdlib, typedRules, workspaceRules);
 
 		for (rule in ["throw-non-exception", "unreachable"]) {
-			File.saveContent(path, source);
+			HostFiles.writeText(path, source);
 			expect(TypedLint.find(rule, [path], base, stdlib).lines.length == 1, '$rule must find something');
 			expect(lint(["--only", rule, path]) == 1, 'haxeon lint --only $rule');
 			for (directive in [rule, "correctness"]) {
-				File.saveContent(path, '// @lint:off $directive: a test\n' + source);
+				HostFiles.writeText(path, '// @lint:off $directive: a test\n' + source);
 				var label = '@lint:off $directive, $rule';
 				expect(TypedLint.find(rule, [path], base, stdlib).lines.length == 0, '$label: one-shot');
 				expect(TypedLint.findFiles(rule, [{absolute: path, display: path}], stdlib).lines.length == 0,
@@ -60,16 +60,16 @@ class LintOffTypedMain {
 			['package app;', '', 'class Other {}', '', 'class Declared {', '	public function new() {}', '}', '']);
 		var missing =
 			'// @lint:off missing-import\npackage app;\n\nfunction main() {\n\tvar declared:Null<Declared> = null;\n\ttrace(declared);\n}\n';
-		File.saveContent(path, missing);
+		HostFiles.writeText(path, missing);
 		expect(TypedLint.find("missing-import", [path], base, stdlib).lines.length == 0, "@lint:off missing-import");
-		expect(lint(["--fix", "--only", "missing-import", path]) == 0 && File.getContent(path) == missing,
+		expect(lint(["--fix", "--only", "missing-import", path]) == 0 && HostFiles.readText(path) == missing,
 			"--fix imports into a file that turns missing-import off");
 		var on = missing.splitOnce("\n")?.after ?? missing;
-		File.saveContent(path, on);
+		HostFiles.writeText(path, on);
 		expect(TypedLint.find("missing-import", [path], base, stdlib).lines.length == 1,
 			"missing-import must find something");
 
-		Sys.println("PASS: // @lint:off silences typed lint rules in haxeon lint");
+		println("PASS: // @lint:off silences typed lint rules in haxeon lint");
 	}
 
 	static function expect(condition:Bool, message:String):Void
@@ -77,8 +77,8 @@ class LintOffTypedMain {
 			throw message;
 
 	static function write(base:String, path:String, lines:Array<String>):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, lines.join("\n"));
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, lines.join("\n"));
 	}
 }

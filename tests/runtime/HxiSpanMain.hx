@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
  * Pointer results declared with `@span` are read in place as NativeSpans, and functions with counted
@@ -9,8 +10,8 @@ import sys.io.File;
  */
 class HxiSpanMain {
 	static function main():Void {
-		var output = Sys.args()[0],
-			library = Sys.args()[1],
+		var output = Environment.arguments()[0],
+			library = Environment.arguments()[1],
 			compiler = new Compiler("stdlib");
 		compiler.addFfiInterface("spans.hxi",
 			'interface Spans @target("x86_64-linux-gnu") @library("$library") {\n'
@@ -27,7 +28,7 @@ class HxiSpanMain {
 			+ '\textern fn pick(bias: ptr<const<fixture_bias>>, values: ptr<const<f64>> @in_array("count"), count: u32, picks: ptr<const<fixture_pick>> @in_array("pickCount"), pickCount: u32) -> f64 @symbol("native_fixture_span_pick");\n'
 			+ '}');
 		compiler.update("Main.hx", MAIN);
-		File.saveBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 
 	static final MAIN =

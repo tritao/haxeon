@@ -1,8 +1,9 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import hl.Gc;
+import std.bytes.Bytes;
 import std.code.LoadedModule;
 import std.code.RetainedValue;
+import std.memory.Collector;
 
 /**
 	A module is retired only once nothing it allocated is reachable. Its objects live in pages of its own, and the
@@ -10,7 +11,7 @@ import std.code.RetainedValue;
 	are loaded at once than there are slots, the extra ones share pages and wait for each other.
  **/
 class GcOwnerRetirementMain {
-	static function load(bytes:haxe.io.Bytes, identity:haxe.io.Bytes, make:String, loaded:Array<LoadedModule>,
+	static function load(bytes:Bytes, identity:Bytes, make:String, loaded:Array<LoadedModule>,
 			retained:Array<RetainedValue>) {
 		var module = LoadedModule.load(bytes, identity).unwrap();
 		var closure = module.retainClosure(module.requireFunctionId(make));
@@ -24,7 +25,7 @@ class GcOwnerRetirementMain {
 	 * Holds an object of a new module past the module's disposal, which then cannot retire, and drops it. The frame that held
 	 * it is gone once this returns, so the collector, which scans frames conservatively, finds the object through nothing.
 	 */
-	static function holdBox(bytes:haxe.io.Bytes, identity:haxe.io.Bytes, generation:Int):Void {
+	static function holdBox(bytes:Bytes, identity:Bytes, generation:Int):Void {
 		var module = LoadedModule.load(bytes, identity).unwrap();
 		var box = module.retainObject(module.requireFunctionId("Main.makeBox"));
 		module.dispose();
@@ -35,8 +36,8 @@ class GcOwnerRetirementMain {
 	}
 
 	static function collect() {
-		Gc.major();
-		Gc.major();
+		Collector.collectFully();
+		Collector.collectFully();
 	}
 
 	static function main() {
@@ -111,6 +112,6 @@ function make():() -> Int { var values = [40, 2]; return function() return value
 			if (LoadedModule.retryRetirements() != 0)
 				throw 'module retirement blocked after the overflow, generation $generation';
 		}
-		Sys.println("PASS: module retirement follows what each module's own pages hold across slot reuse and overflow");
+		println("PASS: module retirement follows what each module's own pages hold across slot reuse and overflow");
 	}
 }

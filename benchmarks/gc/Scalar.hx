@@ -19,6 +19,6 @@ class Scalar {
 			for (point in points)
 				sum += point.x + point.y;
 		}
-		Sys.println(sum);
+		println(sum);
 	}
 }

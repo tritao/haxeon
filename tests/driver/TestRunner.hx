@@ -8,10 +8,18 @@ import driver.TestCatalog.ExecutableCase;
 import driver.TestCatalog.NamedCase;
 import driver.TestCatalog.ProgramCase;
 import driver.TestCatalog.WasmOnlyProgram;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import compiler.core.Paths;
+import platform.Console;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
+import std.time.Clock;
+import std.process.Child;
 
 private typedef CommandResult = {
 	var status:Int;
@@ -91,14 +99,14 @@ class TestRunner {
 
 	public function new(root:String) {
 		this.root = root;
-		var suffix = Sys.systemName() == "Windows" ? ".exe" : "";
-		var sdk = Sys.getEnv("HAXEON_SDK");
+		var suffix = HostSystem.systemName() == "Windows" ? ".exe" : "";
+		var sdk = Environment.variable("HAXEON_SDK");
 		if (sdk == null || sdk == "")
-			throw new haxe.Exception("HAXEON_SDK is not set");
-		hl = Path.join([sdk, "bin", "hl" + suffix]);
-		var server = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
-		if (server == null || !FileSystem.exists(server))
-			throw new haxe.Exception('HAXEON_COMPILER_SERVER_HL names no compile server build ($server); run the driver through `haxeon dev test-driver`');
+			throw new Exception("HAXEON_SDK is not set");
+		hl = Paths.join([sdk, "bin", "hl" + suffix]);
+		var server = Environment.variable("HAXEON_COMPILER_SERVER_HL");
+		if (server == null || !HostFiles.exists(server))
+			throw new Exception('HAXEON_COMPILER_SERVER_HL names no compile server build ($server); run the driver through `haxeon dev test-driver`');
 		serverCommand = [hl, "--gc-full-only", server];
 		configureRuntimeLibraryPath();
 	}
@@ -109,9 +117,9 @@ class TestRunner {
 	function compileWorkers():CompileWorkers {
 		var current = workers;
 		if (current == null) {
-			current = new CompileWorkers(serverCommand, Path.join([
+			current = new CompileWorkers(serverCommand, Paths.join([
 				TestPaths.tempRoot(),
-				'haxeon-compile-workers-${Std.random(0x3fffffff)}'
+				'haxeon-compile-workers-${SystemRandom.next(0x3fffffff)}'
 			]));
 			workers = current;
 		}
@@ -129,7 +137,7 @@ class TestRunner {
 	function programRequest(source:String, output:String, run:ProgramRun, roots:Array<String>):Array<String> {
 		var arguments = [
 			"--target=hl",
-			"--entry=" + Path.withoutExtension(Path.withoutDirectory(source)),
+			"--entry=" + Paths.withoutExtension(Paths.withoutDirectory(source)),
 			"--compat=haxe",
 			"--output=" + output
 		];
@@ -156,20 +164,20 @@ class TestRunner {
 	function compileProgram(source:String, output:String, run:ProgramRun):RunningCommand {
 		if (run.warm) {
 			compileWorkers();
-			var result:Null<CommandResult> = null, done = new sys.thread.Lock();
-			sys.thread.Thread.create(() -> {
-				result = try warmEdit(source, output, run) catch (error:haxe.Exception) {
+			var result:Null<CommandResult> = null, done = new Semaphore();
+			Thread.spawn("test", () -> {
+				result = try warmEdit(source, output, run) catch (error:Exception) {
 					status: 1, output: 'the warm edit rebuilds of $source failed: $error\n'
 				};
 				done.release();
 			});
 			return {finish: () -> {
-				done.wait();
-				return result ?? throw new haxe.Exception('the warm edit rebuilds of $source gave no result');
+				done.acquire();
+				return result ?? throw new Exception('the warm edit rebuilds of $source gave no result');
 			}
 			};
 		}
-		var roots = [Path.directory(source)],
+		var roots = [Paths.directory(source)],
 			pending = compileWorkers().start(programRequest(source, output, run, roots).concat(["--session=fresh"]));
 		// One build per program is checked, the live one, which keeps the most of a compile's state.
 		if (!checkIsolation || run.plain)
@@ -186,16 +194,16 @@ class TestRunner {
 						+ '$source compiled in the shared compile server but not in one of its own\n'
 				};
 			else if (shared.status == 0
-				&& (!FileSystem.exists(alone) || File.getBytes(output).compare(File.getBytes(alone)) != 0))
+				&& (!HostFiles.exists(alone) || HostFiles.readBytes(output).compare(HostFiles.readBytes(alone)) != 0))
 				result = {
 					status: 1,
 					output: shared.output
 						+ '$source compiles differently in a compile server that compiled other programs before it than in one of its own: '
 						+ 'an earlier compile left state in the process\n'
 				};
-			for (name in FileSystem.readDirectory(Path.directory(alone)))
-				if (StringTools.startsWith(name, Path.withoutDirectory(alone)))
-					FileSystem.deleteFile(Path.join([Path.directory(alone), name]));
+			for (name in HostFiles.readDirectory(Paths.directory(alone)))
+				if (name.startsWith(Paths.withoutDirectory(alone)))
+					HostFiles.deleteFile(Paths.join([Paths.directory(alone), name]));
 			return result;
 		}
 		};
@@ -209,20 +217,20 @@ class TestRunner {
 	 * The edits are made to a copy of the program, so the other builds of it never see them; the program's own directory stays a root.
 	 */
 	function warmEdit(source:String, output:String, run:ProgramRun):CommandResult {
-		var original = File.getContent(source),
-			name = Path.withoutDirectory(source),
-			temp = Sys.getEnv("TMPDIR");
+		var original = HostFiles.readText(source),
+			name = Paths.withoutDirectory(source),
+			temp = Environment.variable("TMPDIR");
 		if (temp == null || temp == "")
-			temp = Sys.systemName() == "Windows" ? Sys.getEnv("TEMP") : "/tmp";
+			temp = HostSystem.systemName() == "Windows" ? Environment.variable("TEMP") : "/tmp";
 		if (temp == null || temp == "")
 			temp = "/tmp";
-		var directory = Path.join([
+		var directory = Paths.join([
 			temp,
-			'haxeon-warm-edit-${run.test.name}${run.plain ? "" : "-live"}-${Std.random(0x3fffffff)}'
+			'haxeon-warm-edit-${run.test.name}${run.plain ? "" : "-live"}-${SystemRandom.next(0x3fffffff)}'
 		]);
-		FileSystem.createDirectory(directory);
-		var copy = Path.join([directory, name]),
-			roots = [directory, Path.directory(source)];
+		HostFiles.createDirectory(directory);
+		var copy = Paths.join([directory, name]),
+			roots = [directory, Paths.directory(source)];
 		var unused = "\nfunction __warmEditUnused():Int return 1;\n";
 		// The third edit lands inside the file, after the last top-level closing brace before the middle of the file, so the declarations
 		// before it keep their ranges and the ones after it move: both kinds of function must come out as a fresh build has them.
@@ -243,18 +251,18 @@ class TestRunner {
 			labels = ["a function nothing reaches, appended", "a kept function, appended", "functions inside the file"];
 		function build(worker:CompileWorker, text:String, into:String, session:String,
 				?flags:Array<String>):CommandResult {
-			File.saveContent(copy, text);
+			HostFiles.writeText(copy, text);
 			return worker.compile(programRequest(copy, into, run, roots).concat(["--session=" + session])
 				.concat(flags == null ? [] : flags));
 		}
 		var log = new std.text.StringBuilder();
 		var result = compileWorkers().with(worker -> {
-			var first = build(worker, original, Path.join([directory, "warm-0.hl"]), "fresh");
+			var first = build(worker, original, Paths.join([directory, "warm-0.hl"]), "fresh");
 			log.append(first.output);
 			if (first.status != 0)
 				return first;
 			for (index in 0...edits.length) {
-				var warm = build(worker, edits[index], Path.join([directory, 'warm-${index + 1}.hl']), "reuse");
+				var warm = build(worker, edits[index], Paths.join([directory, 'warm-${index + 1}.hl']), "reuse");
 				log.append(warm.output);
 				if (warm.status != 0)
 					return warm;
@@ -262,23 +270,23 @@ class TestRunner {
 			// A live session's builds patch one module, whose layout keeps what earlier builds published, so its bytes are not a
 			// fresh build's: its reuse checks compare each warm program with a fresh one (`--check-reuse`), and its last module runs.
 			if (!run.plain) {
-				var last = Path.join([directory, 'warm-${edits.length}.hl']);
+				var last = Paths.join([directory, 'warm-${edits.length}.hl']);
 				if (!worker.awaitLiveModule(last))
 					return {
 						status: 1,
 						output: 'the compile server answered the live rebuild of $source but never wrote its whole module (no $last.live.full)\n'
 					};
-				File.saveBytes(output, File.getBytes(last));
+				HostFiles.writeBytes(output, HostFiles.readBytes(last));
 				return {status: 0, output: 'compiled $source (live warm edit rebuilds) -> $output\n'};
 			}
 			// The fresh builds come last: each starts the session over.
 			for (index in 0...edits.length) {
-				var fresh = build(worker, edits[index], Path.join([directory, 'fresh-${index + 1}.hl']), "fresh");
+				var fresh = build(worker, edits[index], Paths.join([directory, 'fresh-${index + 1}.hl']), "fresh");
 				log.append(fresh.output);
 				if (fresh.status != 0)
 					return fresh;
-				var warmBytes = File.getBytes(Path.join([directory, 'warm-${index + 1}.hl'])),
-					freshBytes = File.getBytes(Path.join([directory, 'fresh-${index + 1}.hl']));
+				var warmBytes = HostFiles.readBytes(Paths.join([directory, 'warm-${index + 1}.hl'])),
+					freshBytes = HostFiles.readBytes(Paths.join([directory, 'fresh-${index + 1}.hl']));
 				if (warmBytes.compare(freshBytes) != 0)
 					return {
 						status: 1,
@@ -286,18 +294,18 @@ class TestRunner {
 					};
 			}
 			// Typing a body depends only on the program and the body: typing them in reverse order must give the same bytes.
-			var reversed = build(worker, original, Path.join([directory, "reversed-0.hl"]), "fresh",
+			var reversed = build(worker, original, Paths.join([directory, "reversed-0.hl"]), "fresh",
 				["--reverse-typing-order"]);
 			log.append(reversed.output);
 			if (reversed.status != 0)
 				return reversed;
-			if (File.getBytes(Path.join([directory, "warm-0.hl"]))
-				.compare(File.getBytes(Path.join([directory, "reversed-0.hl"]))) != 0)
+			if (HostFiles.readBytes(Paths.join([directory, "warm-0.hl"]))
+				.compare(HostFiles.readBytes(Paths.join([directory, "reversed-0.hl"]))) != 0)
 				return {
 					status: 1,
 					output: 'a build of $source that types its bodies in reverse order (--reverse-typing-order) differs from one in declaration order\n'
 				};
-			File.saveBytes(output, File.getBytes(Path.join([directory, 'warm-${edits.length}.hl'])));
+			HostFiles.writeBytes(output, HostFiles.readBytes(Paths.join([directory, 'warm-${edits.length}.hl'])));
 			return {status: 0, output: 'compiled $source (warm edit rebuilds) -> $output\n'};
 		});
 		removeDirectory(directory);
@@ -305,16 +313,16 @@ class TestRunner {
 	}
 
 	static function removeDirectory(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		for (entry in FileSystem.readDirectory(path)) {
-			var child = Path.join([path, entry]);
-			if (FileSystem.isDirectory(child))
+		for (entry in HostFiles.readDirectory(path)) {
+			var child = Paths.join([path, entry]);
+			if (HostFiles.isDirectory(child))
 				removeDirectory(child);
 			else
-				FileSystem.deleteFile(child);
+				HostFiles.deleteFile(child);
 		}
-		FileSystem.deleteDirectory(path);
+		HostFiles.deleteDirectory(path);
 	}
 
 	/**
@@ -345,12 +353,12 @@ class TestRunner {
 	}
 
 	/** Starts a program in a directory of its own (`RunDirectory`). */
-	function startProgram(compiled:String, ?arguments:Array<String>):Process
+	function startProgram(compiled:String, ?arguments:Array<String>):Child
 		return RunDirectory.run(root, [hl, compiled].concat(arguments == null ? [] : arguments));
 
 	/** Programs must not name the shared tree: relative paths resolve in the run's own directory, absolute ones would escape it. */
 	function sharedTreeReference(source:String):Bool
-		return File.getContent(source).contains(root);
+		return HostFiles.readText(source).contains(root);
 
 	static function runName(run:ProgramRun):String
 		return run.test.name
@@ -358,7 +366,7 @@ class TestRunner {
 			? " (plain build)" : "");
 
 	static function runOutput(root:String, run:ProgramRun):String
-		return Path.join([
+		return Paths.join([
 			root,
 			"out",
 			run.test.name + (run.warm ? (run.plain ? ".warm" : ".live.warm") : run.plain ? ".plain" : "") + ".hl"
@@ -370,7 +378,7 @@ class TestRunner {
 	/** The processes that run the mains of `mainsProgram`, from the first that needs one until `closeMainWorkers`. */
 	var mainWorkers:Null<MainWorkers> = null;
 
-	final mainWorkersLock = new sys.thread.Mutex();
+	final mainWorkersLock = new Mutex();
 
 	/** The TestCatalog.ownProgramMains `buildMains` built, each alone: their paths. One that did not compile is absent. */
 	final ownPrograms:Map<String, String> = [];
@@ -399,7 +407,7 @@ class TestRunner {
 			});
 		}
 		for (main in own)
-			start(Path.join(["own", main]), main + "Program", [main], output -> ownPrograms.set(main, output));
+			start(Paths.join(["own", main]), main + "Program", [main], output -> ownPrograms.set(main, output));
 		if (shared.length > 0)
 			start("shared", SHARED_MAINS, shared, output -> mainsProgram = output);
 		while (running.length > 0)
@@ -437,11 +445,11 @@ class TestRunner {
 	 * path, or null, after saying why, when it does not compile.
 	 */
 	function startMainsBuild(directory:String, name:String, mains:Array<String>):{finish:Void->Null<String>} {
-		var directory = Path.join([root, "out", "test-mains", directory]),
-			source = Path.join([directory, name + ".hx"]),
-			output = Path.join([directory, name + ".hl"]);
-		FileSystem.createDirectory(directory);
-		File.saveContent(source, mainsSource(name, mains));
+		var directory = Paths.join([root, "out", "test-mains", directory]),
+			source = Paths.join([directory, name + ".hx"]),
+			output = Paths.join([directory, name + ".hl"]);
+		HostFiles.createDirectory(directory);
+		HostFiles.writeText(source, mainsSource(name, mains));
 		var arguments = [
 			"--target=hl",
 			"--entry=" + name,
@@ -457,13 +465,13 @@ class TestRunner {
 			"tests/tooling",
 			"tests/profiler"
 		])
-			arguments.push("--root=" + Path.join([root, path]));
+			arguments.push("--root=" + Paths.join([root, path]));
 		arguments = arguments.concat(build.CompilerSources.packageArguments(root));
 		var pending = compileWorkers().start(arguments.concat([source, "--session=fresh"]));
 		return {finish: () -> {
 			var compiled = pending.finish();
 			if (compiled.status != 0)
-				Sys.println(compiled.output + 'FAIL: $name does not compile');
+				println(compiled.output + 'FAIL: $name does not compile');
 			compiled.status == 0 ? output : null;
 		}
 		};
@@ -515,7 +523,7 @@ class TestRunner {
 		return runPipelines([for (test in tests) executablePipeline(test)], jobs);
 
 	function executablePipeline(test:ExecutableCase):Pipeline {
-		var output = Path.join([root, "out", test.output]),
+		var output = Paths.join([root, "out", test.output]),
 			setupFailure = (status:Int) -> status == 0 ? null : 'FAIL: ${test.name} setup failed',
 			steps:Array<PipelineStep> = switch test.compile {
 				case Generator(main, arguments):
@@ -541,8 +549,8 @@ class TestRunner {
 	function runPipelines(pipelines:Array<Pipeline>, jobs:Int):Int {
 		var results:Array<Null<ProgramResult>> = [],
 			next = 0,
-			lock = new sys.thread.Mutex(),
-			ended = new sys.thread.Lock(),
+			lock = new Mutex(),
+			ended = new Semaphore(),
 			took:Array<{name:String, seconds:Float}> = [];
 		results.resize(pipelines.length);
 		function runNext():Bool {
@@ -551,29 +559,29 @@ class TestRunner {
 			lock.release();
 			if (index >= pipelines.length)
 				return false;
-			var started = Sys.time(),
+			var started = Clock.unixTime(),
 				pipeline = pipelines[index],
-				result = try runPipeline(pipeline, index) catch (error:haxe.Exception) {
+				result = try runPipeline(pipeline, index) catch (error:Exception) {
 					index: index, passed: false, output: 'FAIL: ${pipeline.name} did not run: $error\n'
 				};
 			lock.acquire();
 			results[index] = result;
-			took.push({name: pipeline.name, seconds: Sys.time() - started});
+			took.push({name: pipeline.name, seconds: Clock.unixTime() - started});
 			lock.release();
 			return true;
 		}
-		var threads = Std.int(Math.min(jobs, pipelines.length));
+		var threads = Math.trunc(Math.min(jobs, pipelines.length));
 		for (_ in 0...threads)
-			sys.thread.Thread.create(() -> {
+			Thread.spawn("test", () -> {
 				while (runNext()) {}
 				ended.release();
 			});
 		for (_ in 0...threads)
-			ended.wait();
+			ended.acquire();
 		var failures = reportResults(finished(results));
 		took.sort((a, b) -> a.seconds < b.seconds ? 1 : a.seconds > b.seconds ? -1 : 0);
 		if (took.length > 1)
-			Sys.println('TIMING: test-driver slowest cases: ' + [
+			println('TIMING: test-driver slowest cases: ' + [
 				for (entry in took.slice(0, SLOWEST_SHOWN)) '${entry.name} ${Math.round(entry.seconds * 1000)}ms'
 			].join(", "));
 		return failures;
@@ -597,13 +605,13 @@ class TestRunner {
 
 	/** `results` once every job wrote its own, by the index of the job: jobs finish in any order. */
 	static function finished(results:Array<Null<ProgramResult>>):Array<ProgramResult>
-		return [for (result in results) result ?? throw new haxe.Exception("a job wrote no result")];
+		return [for (result in results) result ?? throw new Exception("a job wrote no result")];
 
 	public function runProgram(test:ProgramCase):Bool {
 		var failed = false;
 		for (run in runsOf(test)) {
 			var result = runProgramCaptured(run, 0);
-			Sys.print(result.output);
+			Console.write(result.output);
 			failed = failed || !result.passed;
 		}
 		closeCompileWorkers();
@@ -635,27 +643,27 @@ class TestRunner {
 			return 0;
 		var named = [
 			for (test in tests)
-				if (sharedTreeReference(Path.join([root, "tests", "programs", test.name + ".hx"]))) test.name
+				if (sharedTreeReference(Paths.join([root, "tests", "programs", test.name + ".hx"]))) test.name
 		];
 		if (named.length > 0) {
-			Sys.print([
+			Console.write([
 				for (name in named)
 					'FAIL: $name names the shared tree ($root); a program reaches files by relative path, which resolves in its own directory\n'
 			].join(""));
 			return named.length;
 		}
 		var runs:Array<ProgramRun> = [for (test in tests) for (run in runsOf(test)) run];
-		compileWorkers().prestart(Std.int(Math.max(1, Math.min(jobs, runs.length))));
+		compileWorkers().prestart(Math.trunc(Math.max(1, Math.min(jobs, runs.length))));
 		var failures = 0;
 		if (jobs == 1) {
 			for (run in runs) {
 				var result = runProgramCaptured(run, 0);
-				Sys.print(result.output);
+				Console.write(result.output);
 				if (!result.passed)
 					failures++;
 			}
 		} else
-			failures = reportResults(runProgramsParallel(runs, Std.int(Math.min(jobs, runs.length))));
+			failures = reportResults(runProgramsParallel(runs, Math.trunc(Math.min(jobs, runs.length))));
 		closeCompileWorkers();
 		return failures;
 	}
@@ -669,8 +677,8 @@ class TestRunner {
 			target: target}];
 		if (builds.length == 0)
 			return 0;
-		var directory = Path.join([root, "out", "test-wasm-only"]);
-		FileSystem.createDirectory(directory);
+		var directory = Paths.join([root, "out", "test-wasm-only"]);
+		HostFiles.createDirectory(directory);
 		var running:Array<{name:String, pending:{finish:Void->CompileOutcome}}> = [], failures = 0;
 		function finishOldest():Void {
 			var oldest = running.shift();
@@ -678,26 +686,26 @@ class TestRunner {
 				return;
 			var outcome = oldest.pending.finish();
 			if (outcome.status == 0)
-				Sys.println('PASS: ${oldest.name} compiles');
+				println('PASS: ${oldest.name} compiles');
 			else {
-				Sys.print(outcome.output);
-				Sys.println('FAIL: ${oldest.name} does not compile');
+				Console.write(outcome.output);
+				println('FAIL: ${oldest.name} does not compile');
 				failures++;
 			}
 		}
 		for (build in builds) {
 			if (running.length >= jobs)
 				finishOldest();
-			var name = build.program.name, source = Path.join([root, "tests", "programs", name + ".hx"]);
+			var name = build.program.name, source = Paths.join([root, "tests", "programs", name + ".hx"]);
 			var arguments = [
 				"--target=" + build.target,
 				"--entry=" + name,
 				"--compat=haxe",
-				"--output=" + Path.join([directory, '$name-${build.target}.wasm']),
-				"--root=" + Path.join([root, "tests", "programs"])
+				"--output=" + Paths.join([directory, '$name-${build.target}.wasm']),
+				"--root=" + Paths.join([root, "tests", "programs"])
 			];
 			for (extra in build.program.roots)
-				arguments.push("--root=" + Path.join([root, extra]));
+				arguments.push("--root=" + Paths.join([root, extra]));
 			running.push({
 				name: '$name (${build.target})',
 				pending: compileWorkers().start(arguments.concat([source, "--session=fresh"]))
@@ -712,7 +720,7 @@ class TestRunner {
 	function reportResults(results:Array<ProgramResult>):Int {
 		var failures = 0;
 		for (result in results) {
-			Sys.print(result.output);
+			Console.write(result.output);
 			if (!result.passed)
 				failures++;
 		}
@@ -727,29 +735,29 @@ class TestRunner {
 		var compiled:Array<Int> = [];
 		var next = 0;
 		var compiling:Array<ActiveCompile> = [];
-		var compileStarted = Sys.time();
-		var progressLock = new sys.thread.Mutex();
+		var compileStarted = Clock.unixTime();
+		var progressLock = new Mutex();
 		var waitingOn = "starting program compiles";
-		var stopWatch = new sys.thread.Lock();
+		var stopWatch = new Semaphore();
 		function setWaiting(label:String):Void {
 			progressLock.acquire();
 			waitingOn = label;
 			progressLock.release();
 		}
-		sys.thread.Thread.create(() -> {
-			while (!stopWatch.wait(60)) {
+		Thread.spawn("test", () -> {
+			while (!stopWatch.tryAcquire(60)) {
 				progressLock.acquire();
 				var label = waitingOn;
 				progressLock.release();
-				Sys.println('PROGRESS: test-driver programs waiting on: $label');
-				Sys.stdout().flush();
+				println('PROGRESS: test-driver programs waiting on: $label');
+				Console.flush();
 			}
 		});
 		try {
 			while (next < runs.length || compiling.length > 0) {
 				while (next < runs.length && compiling.length < jobs) {
 					var run = runs[next];
-					var source = Path.join([root, "tests", "programs", run.test.name + ".hx"]);
+					var source = Paths.join([root, "tests", "programs", run.test.name + ".hx"]);
 					compiling.push({
 						index: next,
 						run: run,
@@ -757,7 +765,7 @@ class TestRunner {
 					});
 					next++;
 				}
-				var job = compiling.shift() ?? throw new haxe.Exception("no program is compiling");
+				var job = compiling.shift() ?? throw new Exception("no program is compiling");
 				setWaiting('compile ${runName(job.run)} (${job.index + 1}/${runs.length})');
 				var compilation = job.compile.finish();
 				compileOutput[job.index] = compilation.output;
@@ -773,8 +781,8 @@ class TestRunner {
 						output: compilation.output + 'FAIL: ${runName(job.run)} failed to compile\n'
 					};
 			}
-			Sys.println('TIMING: test-driver program compiles: ${Math.round((Sys.time() - compileStarted) * 1000)}ms (${compiled.length}/${runs.length})');
-			Sys.stdout().flush();
+			println('TIMING: test-driver program compiles: ${Math.round((Clock.unixTime() - compileStarted) * 1000)}ms (${compiled.length}/${runs.length})');
+			Console.flush();
 
 			// A program's builds run one at a time: a program writes the files it names (out/<name>...), and on Windows its runs
 			// share one directory, where they would race on them; other programs run alongside.
@@ -785,7 +793,7 @@ class TestRunner {
 					var position = -1;
 					for (candidate in 0...pending.length) {
 						var name = runs[pending[candidate]].test.name;
-						if (!Lambda.exists(active, running -> running.run.test.name == name)) {
+						if (!active.exists(running -> running.run.test.name == name)) {
 							position = candidate;
 							break;
 						}
@@ -800,7 +808,7 @@ class TestRunner {
 						command: drain(startProgram(runOutput(root, run)), PROGRAM_TIMEOUT_SECONDS)
 					});
 				}
-				var job = active.shift() ?? throw new haxe.Exception("no program is running");
+				var job = active.shift() ?? throw new Exception("no program is running");
 				setWaiting('run ${runName(job.run)} (${executed + 1}/${compiled.length})');
 				var execution = job.command.finish();
 				executed++;
@@ -811,11 +819,11 @@ class TestRunner {
 				results[job.index] = {
 					index: job.index,
 					passed: passed,
-					output: (compileOutput[job.index] ?? throw new haxe.Exception("a program ran before it compiled"))
+					output: (compileOutput[job.index] ?? throw new Exception("a program ran before it compiled"))
 						+ execution.output + message
 				};
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			stopWatch.release();
 			throw error;
 		}
@@ -824,7 +832,7 @@ class TestRunner {
 	}
 
 	function runProgramCaptured(run:ProgramRun, index:Int):ProgramResult {
-		var source = Path.join([root, "tests", "programs", run.test.name + ".hx"]);
+		var source = Paths.join([root, "tests", "programs", run.test.name + ".hx"]);
 		var output = runOutput(root, run), test = run.test;
 		var compilation = compileProgram(source, output, run).finish();
 		var known = knownWarmFailure(run, compilation);
@@ -858,10 +866,10 @@ class TestRunner {
 	static inline final PROGRAM_TIMEOUT_SECONDS = 180.0;
 
 	function runCommand(command:String, arguments:Array<String>):CommandResult {
-		return finishCommand(new Process(command, arguments));
+		return finishCommand(ProcessStatus.start(command, arguments));
 	}
 
-	function finishCommand(process:Process, timeoutSeconds:Float = DEFAULT_PROCESS_TIMEOUT_SECONDS):CommandResult
+	function finishCommand(process:Child, timeoutSeconds:Float = DEFAULT_PROCESS_TIMEOUT_SECONDS):CommandResult
 		return drain(process, timeoutSeconds).finish();
 
 	/**
@@ -869,22 +877,22 @@ class TestRunner {
 	 * would wait forever once that pipe is full (on Windows a pipe holds 4 KB), and so would a process started alongside
 	 * others whose streams are read only when the driver comes to collect it. Kills the process if it exceeds `timeoutSeconds`.
 	 */
-	static function drain(process:Process, timeoutSeconds:Float = DEFAULT_PROCESS_TIMEOUT_SECONDS):RunningCommand {
-		var stdout = "", stderr = "", drained = new sys.thread.Lock();
-		var deadline = Sys.time() + timeoutSeconds;
-		sys.thread.Thread.create(() -> {
-			stdout = try process.stdout.readAll().toString() catch (_:haxe.Exception) "";
+	static function drain(process:Child, timeoutSeconds:Float = DEFAULT_PROCESS_TIMEOUT_SECONDS):RunningCommand {
+		var stdout = "", stderr = "", drained = new Semaphore();
+		var deadline = Clock.unixTime() + timeoutSeconds;
+		Thread.spawn("test", () -> {
+			stdout = try ProcessStatus.readAll(ProcessStatus.output(process)).toString() catch (_:Exception) "";
 			drained.release();
 		});
-		sys.thread.Thread.create(() -> {
-			stderr = try process.stderr.readAll().toString() catch (_:haxe.Exception) "";
+		Thread.spawn("test", () -> {
+			stderr = try ProcessStatus.readAll(ProcessStatus.errors(process)).toString() catch (_:Exception) "";
 			drained.release();
 		});
 		return {finish: () -> {
 			var timedOut = false;
 			for (_ in 0...2) {
-				var remaining = deadline - Sys.time();
-				if (!drained.wait(remaining > 0 ? remaining : 0)) {
+				var remaining = deadline - Clock.unixTime();
+				if (!drained.tryAcquire(remaining > 0 ? remaining : 0)) {
 					timedOut = true;
 					break;
 				}
@@ -892,19 +900,19 @@ class TestRunner {
 			if (timedOut) {
 				try
 					process.kill()
-				catch (_:haxe.Exception) {}
-				drained.wait(5);
-				drained.wait(5);
+				catch (_:Exception) {}
+				drained.tryAcquire(5);
+				drained.tryAcquire(5);
 				try
 					process.close()
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 				return {
 					status: 124,
 					output: stdout + stderr
-						+ '\nTIMEOUT: test process exceeded ${Std.int(timeoutSeconds)}s and was killed\n'
+						+ '\nTIMEOUT: test process exceeded ${Math.trunc(timeoutSeconds)}s and was killed\n'
 				};
 			}
-			var status = (process.exitCode() ?? throw new Exception("A process waited for has no exit code"));
+			var status = ProcessStatus.wait(process);
 			process.close();
 			{
 				status: status,
@@ -918,37 +926,37 @@ class TestRunner {
 	public static inline final SOURCE_LOCATION_MAIN = "SourceLocationMain";
 
 	public function runSourceLocation():Bool {
-		var initialOutput = Path.join([root, "out", "source-location-initial.hl"]);
-		var editedOutput = Path.join([root, "out", "source-location-edited.hl"]);
+		var initialOutput = Paths.join([root, "out", "source-location-initial.hl"]);
+		var editedOutput = Paths.join([root, "out", "source-location-edited.hl"]);
 		var setup = runMain(SOURCE_LOCATION_MAIN, [initialOutput, editedOutput]);
 		if (setup.status != 0) {
-			Sys.stderr().writeString(setup.output + "FAIL: source-location setup failed\n");
+			Console.writeError(setup.output + "FAIL: source-location setup failed\n");
 			return false;
 		}
 		for (fixture in [{output: initialOutput, expected: 3}, {output: editedOutput, expected: 4}]) {
-			var status = Sys.command(hl, [fixture.output]);
+			var status = ProcessStatus.run(hl, [fixture.output]);
 			if (status != fixture.expected) {
-				Sys.stderr().writeString('FAIL: source-location expected line ${fixture.expected}, got $status\n');
+				Console.writeError('FAIL: source-location expected line ${fixture.expected}, got $status\n');
 				return false;
 			}
 		}
-		Sys.println("PASS: SourceLocation call-site lines refresh after source edits");
+		println("PASS: SourceLocation call-site lines refresh after source edits");
 		return true;
 	}
 
 	function configureRuntimeLibraryPath():Void {
 		// "out" is relative, so a run finds the out of the directory it starts in first; the checkout's own out follows, for a
 		// program a test starts in another directory (a watched app in its project).
-		var sdk = Sys.getEnv("HAXEON_SDK");
-		var paths = ["out", Path.join([root, "out"])];
+		var sdk = Environment.variable("HAXEON_SDK");
+		var paths = ["out", Paths.join([root, "out"])];
 		if (sdk != null && sdk != "")
-			paths.push(Path.join([sdk, "bin"]));
-		var variable = Sys.systemName() == "Windows"
-			? "PATH" : (Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH");
-		var existing = Sys.getEnv(variable);
+			paths.push(Paths.join([sdk, "bin"]));
+		var variable = HostSystem.systemName() == "Windows"
+			? "PATH" : (HostSystem.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH");
+		var existing = Environment.variable(variable);
 		if (existing != null && existing != "")
 			paths.push(existing);
-		Sys.putEnv(variable, paths.join(Sys.systemName() == "Windows" ? ";" : ":"));
+		Environment.setVariable(variable, paths.join(HostSystem.systemName() == "Windows" ? ";" : ":"));
 	}
 
 	function resolveArguments(output:String, arguments:Array<String>):Array<String> {

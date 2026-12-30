@@ -1,23 +1,25 @@
+import std.process.Environment;
+
 // Deterministic heap traffic. The Python runner checks the numeric result of each workload.
 class Cell {
-	public var next:Cell;
+	public var next:Null<Cell>;
 	public var value:Int;
 
-	public function new(next:Cell, value:Int) {
+	public function new(next:Null<Cell>, value:Int) {
 		this.next = next;
 		this.value = value;
 	}
 }
 
 class Workloads {
-	static function chain(n:Int, seed:Int):Cell {
-		var head:Cell = null;
+	static function chain(n:Int, seed:Int):Null<Cell> {
+		var head:Null<Cell> = null;
 		for (i in 0...n)
 			head = new Cell(head, (seed + i) & 255);
 		return head;
 	}
 
-	static function check(head:Cell):Int {
+	static function check(head:Null<Cell>):Int {
 		var sum = 0;
 		while (head != null) {
 			sum += head.value;
@@ -58,6 +60,6 @@ class Workloads {
 	}
 
 	public static function main() {
-		Sys.println(run(Sys.args()[0]));
+		println(run(Environment.arguments()[0]));
 	}
 }

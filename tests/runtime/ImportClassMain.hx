@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 class ImportClassMain {
 	static function main():Void {
@@ -13,6 +14,6 @@ class ImportClassMain {
 		compiler.update("Main.hx",
 			"import editor.widgets.SearchPlugin; import editor.widgets.*; function main():Int { var plugin:SearchPlugin = new SearchPlugin(2); var options:SearchPluginOptions = new SearchPluginOptions(); var palette:SearchPalette = new SearchPalette(); var filesystemPalette:FilesystemPalette = new FilesystemPalette(); return plugin.score(40) + options.bias + palette.bias + filesystemPalette.bias; }");
 		var result = compiler.compile("Main");
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(Environment.arguments()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

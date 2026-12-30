@@ -2,6 +2,8 @@ import LspTestSupport.byteOf;
 import LspTestSupport.utf16Length;
 import LspTestSupport.utf16Of;
 import build.execution.CompilerClient;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQueryKind;
@@ -10,12 +12,12 @@ import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import compiler.driver.CompilerServerResponses;
 import compiler.service.LanguageService;
 import editor.lsp.LspProtocol;
-import haxe.Json;
-import haxe.io.Path;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
 import std.net.TcpStream;
-import sys.FileSystem;
-import sys.io.File;
-import sys.thread.Thread;
+import std.thread.Thread;
+import std.time.Clock;
 import workspace.FileUri;
 
 /**
@@ -189,9 +191,9 @@ class LspCheckSessionMain {
 	static final MOVED_SHAPE = ['package app;', '', '/** What a square is. */', 'interface Shape {}', ''];
 
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lsp-check-session-" + Std.random(0x7fffffff)]),
-			app = Path.join([base, "app"]);
-		FileSystem.createDirectory(Path.join([app, "src/app"]));
+		var base = Paths.join([HostFiles.absolutePath("out"), "lsp-check-session-" + SystemRandom.next(0x7fffffff)]),
+			app = Paths.join([base, "app"]);
+		HostFiles.createDirectory(Paths.join([app, "src/app"]));
 		var manifest =
 			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "app"\n';
 		write(app, "haxeon.toml", [manifest]);
@@ -199,18 +201,18 @@ class LspCheckSessionMain {
 		write(app, "src/app/Main.hx", MAIN);
 		write(app, "src/app/Shape.hx", SHAPE);
 		write(app, "src/app/Square.hx", SQUARE);
-		var util = Path.join([app, "src/app/Util.hx"]),
-			mainFile = Path.join([app, "src/app/Main.hx"]),
+		var util = Paths.join([app, "src/app/Util.hx"]),
+			mainFile = Paths.join([app, "src/app/Main.hx"]),
 			files = [mainFile, util],
 			check = [
 				"--target=hl",
 				"--compat=haxe",
 				"--entry=app.Main",
 				"--no-output",
-				"--root=" + Path.join([app, "src"]),
-				"--stdlib=" + FileSystem.absolutePath("stdlib")
+				"--root=" + Paths.join([app, "src"]),
+				"--stdlib=" + HostFiles.absolutePath("stdlib")
 			].concat(files);
-		var statePath = Path.join([base, "server.json"]);
+		var statePath = Paths.join([base, "server.json"]);
 		start(statePath);
 
 		// A session no check prepared yet: the analysis prepares it as the check would.
@@ -283,17 +285,17 @@ class LspCheckSessionMain {
 
 		// The query store holds what is on disk: one owed before an overlay is written first, none is owed after, and a session
 		// restarted from it reads the files.
-		var stored = check.concat(["--build-cache=" + Path.join([base, "store"])]);
+		var stored = check.concat(["--build-cache=" + Paths.join([base, "store"])]);
 		expectStatus("a check that writes the query store", request(statePath, Compile(stored)), 0);
 		expectErrorAt("an overlay in the stored session",
 			analyze(statePath, stored, files, [overlay(util, BROKEN_UTIL)]), util,
 			BROKEN_UTIL, '"long"');
-		var written = storeFiles(Path.join([base, "store"]));
+		var written = storeFiles(Paths.join([base, "store"]));
 		expect(written.length > 0, "the store the check owed is written before the overlay goes in");
 		expectStatus("shutdown", request(statePath, Shutdown), 0);
-		expect(storeFiles(Path.join([base, "store"])).join("\n") == written.join("\n"),
+		expect(storeFiles(Paths.join([base, "store"])).join("\n") == written.join("\n"),
 			"no store is owed after an overlaid analysis, so the server writes none as it stops");
-		var restartedPath = Path.join([base, "restarted.json"]);
+		var restartedPath = Paths.join([base, "restarted.json"]);
 		start(restartedPath);
 		expectClean("a session restored from the query store", analyze(restartedPath, stored, files, []), files);
 		expectSavedQueries("a session restored from the query store", restartedPath, stored, mainFile, util);
@@ -303,13 +305,13 @@ class LspCheckSessionMain {
 		documentedLibrary(base);
 		checkedPackageRoots(base);
 		lintedProject(base);
-		Sys.println("PASS: the language server analyses in the check's warm session, and its unsaved buffers never reach it");
+		println("PASS: the language server analyses in the check's warm session, and its unsaved buffers never reach it");
 	}
 
 	/** A file beside the project, which its program does not load. */
 	static function outsideOf(base:String):String {
-		var outside = Path.join([base, "Outside.hx"]);
-		if (!FileSystem.exists(outside))
+		var outside = Paths.join([base, "Outside.hx"]);
+		if (!HostFiles.exists(outside))
 			write(base, "Outside.hx", ['function outside():Int', '	return "text";', '']);
 		return outside;
 	}
@@ -339,7 +341,7 @@ class LspCheckSessionMain {
 				buffers).definition;
 		expect(defined != null && defined.path == util && defined.startLine >= lineOf(TWICE_UTIL, "/** Twice")
 			&& defined.startLine <= lineOf(TWICE_UTIL, "function twice"),
-			'the definition of a function a buffer declares is in that buffer, got ${Json.stringify(defined)}');
+			'the definition of a function a buffer declares is in that buffer, got ${DynamicJson.stringify(defined)}');
 		var documented = query(statePath, check, Hover, mainFile, offsetAfter(TWICE_MAIN, "Util.tw"), buffers);
 		expectText("the hover of a function a buffer declares", documented.hover, "twice");
 		expectText("the documentation of a function a buffer declares", documented.documentation, "Twice the size.");
@@ -347,17 +349,17 @@ class LspCheckSessionMain {
 			offsetAfter(TWICE_MAIN, "trace(doub"), buffers).hover, "doubled");
 		var completed = query(statePath, check, Completion, mainFile, offsetAfter(TWICE_MAIN, "Util.si"), buffers);
 		expect(completed.items != null && [for (item in completed.items) item.label].indexOf("size") >= 0,
-			'the completion of a module\'s members lists them, got ${Json.stringify(completed.items)}');
+			'the completion of a module\'s members lists them, got ${DynamicJson.stringify(completed.items)}');
 		var symbols = query(statePath, check, DocumentSymbols, util, 0, buffers).symbols;
 		expect(symbols != null && [for (symbol in symbols) symbol.name].indexOf("twice") >= 0,
-			'the symbols of a buffer are its own, got ${Json.stringify(symbols)}');
+			'the symbols of a buffer are its own, got ${DynamicJson.stringify(symbols)}');
 		// Without the buffer of `Util` its file is read: it declares no `twice`.
 		expect(query(statePath, check, Definition, mainFile, offsetAfter(TWICE_MAIN, "Util.tw"),
 			[overlay(mainFile, TWICE_MAIN)]).definition == null,
 			"a function only a buffer declared is gone with the buffer");
 		var diskSymbols = query(statePath, check, DocumentSymbols, util, 0, []).symbols;
 		expect(diskSymbols != null && [for (symbol in diskSymbols) symbol.name].indexOf("twice") < 0,
-			'the symbols of the file on disk are its own, got ${Json.stringify(diskSymbols)}');
+			'the symbols of the file on disk are its own, got ${DynamicJson.stringify(diskSymbols)}');
 		expectStatus("a check after the buffers", request(statePath, Compile(check)), 0);
 		expectClean("the session after the buffers", analyze(statePath, check, [mainFile, util], []), [mainFile, util]);
 
@@ -373,29 +375,29 @@ class LspCheckSessionMain {
 		expectText('$label: the hover of a call', query(statePath, check, Hover, mainFile, at, []).hover, ":Int");
 		var defined = query(statePath, check, Definition, mainFile, at, []).definition;
 		expect(defined != null && defined.path == util && defined.startLine == lineOf(UTIL, "function size"),
-			'$label: the definition of a call is its function, got ${Json.stringify(defined)}');
+			'$label: the definition of a call is its function, got ${DynamicJson.stringify(defined)}');
 		var completed = query(statePath, check, Completion, mainFile, at, []).items;
 		expect(completed != null && [for (item in completed) item.label].indexOf("size") >= 0,
-			'$label: the completion of a module\'s members lists them, got ${Json.stringify(completed)}');
+			'$label: the completion of a module\'s members lists them, got ${DynamicJson.stringify(completed)}');
 		var symbols = query(statePath, check, DocumentSymbols, util, 0, []).symbols;
 		expect(symbols != null && [for (symbol in symbols) symbol.name].indexOf("size") >= 0,
-			'$label: the symbols of a file are its declarations, got ${Json.stringify(symbols)}');
+			'$label: the symbols of a file are its declarations, got ${DynamicJson.stringify(symbols)}');
 		var signature = query(statePath, check, SignatureHelp, mainFile, offsetAfter(MAIN, "Util.size("), []).signature;
 		expect(signature != null && signature.label.contains("size") && signature.parameters.length == 1
 			&& signature.activeParameter == 0,
-			'$label: the signature help of a call is its function\'s, got ${Json.stringify(signature)}');
+			'$label: the signature help of a call is its function\'s, got ${DynamicJson.stringify(signature)}');
 		var highlights = query(statePath, check, DocumentHighlights, mainFile, offsetAfter(MAIN, "var cou"),
 			[]).highlights;
 		expect(highlights != null && highlights.length == 2 && highlights[0].write && !highlights[1].write
 			&& highlights[1].range.startLine == lineOf(MAIN, "var copy"),
-			'$label: the highlights of a local are its declaration and use, got ${Json.stringify(highlights)}');
+			'$label: the highlights of a local are its declaration and use, got ${DynamicJson.stringify(highlights)}');
 		expectToken('$label: the semantic tokens of a file', query(statePath, check, SemanticTokens, mainFile, 0, []),
 			MAIN,
 			"size");
 		expectTypeHint('$label: the inlay hints of a file', statePath, check, mainFile, MAIN, [], "copy", ": Int");
 		var actions = query(statePath, check, CodeActions, mainFile, 0, [], MAIN.join("\n").byteLength()).actions;
 		expect(actions != null && actions.length == 0,
-			'$label: a file without diagnostics has no fixes, got ${Json.stringify(actions)}');
+			'$label: a file without diagnostics has no fixes, got ${DynamicJson.stringify(actions)}');
 	}
 
 	/**
@@ -408,7 +410,7 @@ class LspCheckSessionMain {
 			call = offsetAfter(TWICE_MAIN, "Util.twice(");
 		var signature = query(statePath, check, SignatureHelp, mainFile, call, buffers).signature;
 		expect(signature != null && signature.label.contains("twice") && signature.activeParameter == 0,
-			'the signature help of a function a buffer declares is its own, got ${Json.stringify(signature)}');
+			'the signature help of a function a buffer declares is its own, got ${DynamicJson.stringify(signature)}');
 		expectText("the signature documentation of a function a buffer declares",
 			signature == null ? null : signature.documentation,
 			"Twice the size.");
@@ -421,7 +423,7 @@ class LspCheckSessionMain {
 		expect(highlights != null && highlights.length == 2 && highlights[0].write
 			&& highlights[1].range.startLine == lineOf(TWICE_MAIN, "trace(doubled")
 			&& highlights[0].range.path == mainFile,
-			'the highlights of a local a buffer declares are in that buffer, got ${Json.stringify(highlights)}');
+			'the highlights of a local a buffer declares are in that buffer, got ${DynamicJson.stringify(highlights)}');
 
 		expectToken("the semantic tokens of a buffer", query(statePath, check, SemanticTokens, mainFile, 0, buffers),
 			TWICE_MAIN, "twice");
@@ -448,10 +450,10 @@ class LspCheckSessionMain {
 		expect(fixed.length == 1 && fixed[0].diagnostic.code == "E0001" && fixed[0].edits.length == 1
 			&& fixed[0].edits[0].range.path == mainFile && fixed[0].edits[0].text == '"'
 			&& fixed[0].diagnostic.start == offsetAfter(unclosed, "trace("),
-			'the unclosed string of a buffer is fixed by a code action, got ${Json.stringify(actions)}');
+			'the unclosed string of a buffer is fixed by a code action, got ${DynamicJson.stringify(actions)}');
 		var diskActions = query(statePath, check, CodeActions, mainFile, 0, [], MAIN.join("\n").byteLength()).actions;
 		expect(diskActions != null && diskActions.length == 0,
-			'the file on disk has no fixes after a buffer that needed one, got ${Json.stringify(diskActions)}');
+			'the file on disk has no fixes after a buffer that needed one, got ${DynamicJson.stringify(diskActions)}');
 
 		expectStatus("a check after the single-file queries' buffers", request(statePath, Compile(check)), 0);
 		expectClean("the session after the single-file queries' buffers",
@@ -466,9 +468,9 @@ class LspCheckSessionMain {
 	 * it, and a check after them reads the disk.
 	 */
 	static function workspaceQueries(statePath:String, check:Array<String>, mainFile:String, util:String):Void {
-		var directory = Path.directory(util),
-			square = Path.join([directory, "Square.hx"]),
-			shape = Path.join([directory, "Shape.hx"]),
+		var directory = Paths.directory(util),
+			square = Paths.join([directory, "Square.hx"]),
+			shape = Paths.join([directory, "Shape.hx"]),
 			call = offsetAfter(MAIN, "Util.si");
 		var references = query(statePath, check, References, mainFile, call, []).locations;
 		expectRanges("the references of a function on disk", references, [
@@ -493,7 +495,7 @@ class LspCheckSessionMain {
 
 		var prepared = query(statePath, check, PrepareRename, mainFile, call, []), target = prepared.target;
 		expect(prepared.placeholder == "size" && target != null && target.startLine == lineOf(MAIN, "Util.size"),
-			'a rename is prepared on the name, got ${Json.stringify(prepared)}');
+			'a rename is prepared on the name, got ${DynamicJson.stringify(prepared)}');
 		var renamed = query(statePath, check, Rename, mainFile, offsetAfter(TWICE_MAIN, "Util.si"), buffers, null,
 			"measure").edits;
 		expectRanges("the edits of a rename across buffers",
@@ -503,57 +505,57 @@ class LspCheckSessionMain {
 				{path: mainFile, line: lineOf(TWICE_MAIN, "Util.size")}
 			]);
 		expect(renamed != null && [for (edit in renamed) if (edit.text != "measure") edit].length == 0,
-			'a rename replaces each name with the new one, got ${Json.stringify(renamed)}');
+			'a rename replaces each name with the new one, got ${DynamicJson.stringify(renamed)}');
 		var refused = query(statePath, check, Rename, mainFile, call, [overlay(util, BROKEN_UTIL)], null, "measure");
 		expect(refused.refused != null && refused.edits == null,
-			'a rename of a program that does not type is refused, got ${Json.stringify(refused)}');
+			'a rename of a program that does not type is refused, got ${DynamicJson.stringify(refused)}');
 
 		var symbols = programQuery(statePath, check, WorkspaceSymbols, buffers, "twi").workspaceSymbols,
 			found = symbols == null ? [] : [for (symbol in symbols) if (symbol.name == "twice") symbol];
 		expect(found.length == 1 && found[0].range.path == util
 			&& found[0].range.startLine == lineOf(TWICE_UTIL, "function twice"),
-			'the workspace symbols include what a buffer declares, got ${Json.stringify(symbols)}');
+			'the workspace symbols include what a buffer declares, got ${DynamicJson.stringify(symbols)}');
 		var diskSymbols = programQuery(statePath, check, WorkspaceSymbols, [], "twi").workspaceSymbols;
 		expect(diskSymbols != null && [for (symbol in diskSymbols) if (symbol.name == "twice") symbol].length == 0,
-			'the workspace symbols without the buffer are the disk\'s, got ${Json.stringify(diskSymbols)}');
+			'the workspace symbols without the buffer are the disk\'s, got ${DynamicJson.stringify(diskSymbols)}');
 		var squares = programQuery(statePath, check, WorkspaceSymbols, [], "Squ").workspaceSymbols;
 		expect(squares != null && [for (symbol in squares) if (symbol.name == "Square" && symbol.range.path == square)
 			symbol].length == 1,
-			'the workspace symbols include a class of the program, got ${Json.stringify(squares)}');
+			'the workspace symbols include a class of the program, got ${DynamicJson.stringify(squares)}');
 
 		var item = query(statePath, check, PrepareCallHierarchy, util, twice, buffers).item;
 		expect(item != null && item.name == "twice",
-			'a call hierarchy is prepared on a function, got ${Json.stringify(item)}');
+			'a call hierarchy is prepared on a function, got ${DynamicJson.stringify(item)}');
 		if (item == null)
 			return;
 		var incoming = programQuery(statePath, check, IncomingCalls, buffers, null, item.identity).calls;
 		expect(incoming != null && incoming.length == 1 && incoming[0].item.name == "main"
 			&& incoming[0].ranges[0].path == mainFile
 			&& incoming[0].ranges[0].startLine == lineOf(TWICE_MAIN, "Util.twice"),
-			'the incoming calls of a function a buffer declares are its callers, got ${Json.stringify(incoming)}');
+			'the incoming calls of a function a buffer declares are its callers, got ${DynamicJson.stringify(incoming)}');
 		var outgoing = programQuery(statePath, check, OutgoingCalls, buffers, null, item.identity).calls;
 		expect(outgoing != null && [for (call in outgoing) if (call.item.name == "size"
 			&& call.ranges[0].startLine == lineOf(TWICE_UTIL, "return size")) call].length == 1,
-			'the outgoing calls of a function are its callees, got ${Json.stringify(outgoing)}');
+			'the outgoing calls of a function are its callees, got ${DynamicJson.stringify(outgoing)}');
 		var gone = programQuery(statePath, check, IncomingCalls, [], null, item.identity);
 		expect(gone.refused != null && gone.calls == null,
-			'a call hierarchy item only a buffer declared is gone with it, got ${Json.stringify(gone)}');
+			'a call hierarchy item only a buffer declared is gone with it, got ${DynamicJson.stringify(gone)}');
 
 		var shapeItem = query(statePath, check, PrepareTypeHierarchy, square, offsetAfter(SQUARE, "implements Sha"),
 			[]).item;
 		expect(shapeItem != null && shapeItem.name == "Shape" && shapeItem.range.path == shape,
-			'a type hierarchy is prepared on an interface, got ${Json.stringify(shapeItem)}');
+			'a type hierarchy is prepared on an interface, got ${DynamicJson.stringify(shapeItem)}');
 		if (shapeItem == null)
 			return;
 		var subtypes = programQuery(statePath, check, Subtypes, [], null, shapeItem.identity).types;
 		expect(subtypes != null && subtypes.length == 1 && subtypes[0].name == "Square"
 			&& subtypes[0].range.path == square,
-			'the subtypes of an interface are its implementations, got ${Json.stringify(subtypes)}');
+			'the subtypes of an interface are its implementations, got ${DynamicJson.stringify(subtypes)}');
 		var supertypes = subtypes == null
 			|| subtypes.length == 0 ? null : programQuery(statePath, check, Supertypes, [],
 			null, subtypes[0].identity).types;
 		expect(supertypes != null && supertypes.length == 1 && supertypes[0].name == "Shape",
-			'the supertypes of a class are what it implements, got ${Json.stringify(supertypes)}');
+			'the supertypes of a class are what it implements, got ${DynamicJson.stringify(supertypes)}');
 		expectRanges("the implementations of an interface",
 			query(statePath, check, Implementations, square, offsetAfter(SQUARE, "implements Sha"), []).locations,
 			[{path: square, line: lineOf(SQUARE, "class Square")}]);
@@ -561,7 +563,7 @@ class LspCheckSessionMain {
 			[]).definition;
 		expect(typeDefinition != null && typeDefinition.path == square
 			&& typeDefinition.startLine == lineOf(SQUARE, "class Square"),
-			'the type definition of a local is its class, got ${Json.stringify(typeDefinition)}');
+			'the type definition of a local is its class, got ${DynamicJson.stringify(typeDefinition)}');
 
 		expectStatus("a check after the workspace queries' buffers", request(statePath, Compile(check)), 0);
 		expectClean("the session after the workspace queries' buffers", analyze(statePath, check, [mainFile, util], []),
@@ -573,10 +575,10 @@ class LspCheckSessionMain {
 			expected:Array<{path:String, line:Int}>):Void {
 		var given = ranges == null ? [] : [for (range in ranges) range.path + ":" + range.startLine],
 			wanted = [for (entry in expected) entry.path + ":" + entry.line];
-		given.sort(Reflect.compare);
-		wanted.sort(Reflect.compare);
+		std.Comparison.sort(given);
+		std.Comparison.sort(wanted);
 		expect(ranges != null && given.join("\n") == wanted.join("\n"),
-			'$label: expected ${wanted.join(", ")}, got ${Json.stringify(ranges)}');
+			'$label: expected ${wanted.join(", ")}, got ${DynamicJson.stringify(ranges)}');
 	}
 
 	/** A semantic token of `answer` spans the first `word` of `lines`. */
@@ -584,7 +586,7 @@ class LspCheckSessionMain {
 		var at = offsetAfter(lines, word) - word.byteLength(), tokens = answer.tokens;
 		expect(tokens != null
 			&& [for (token in tokens) if (token.start == at && token.end == at + word.byteLength()) token].length == 1,
-			'$label: a token spans "$word", got ${Json.stringify(tokens)}');
+			'$label: a token spans "$word", got ${DynamicJson.stringify(tokens)}');
 	}
 
 	/** The inlay hints of `lines`, `file`'s text, have the type hint `hint` after the local `local`. */
@@ -595,7 +597,7 @@ class LspCheckSessionMain {
 			at = offsetAfter(lines, "var " + local);
 		expect(hints != null && [for (given in hints) if (given.position == at && given.label == hint
 			&& given.kind == "type") given].length == 1,
-			'$label: expected "$hint" after $local, got ${Json.stringify(hints)}');
+			'$label: expected "$hint" after $local, got ${DynamicJson.stringify(hints)}');
 	}
 
 	/**
@@ -637,7 +639,7 @@ class LspCheckSessionMain {
 				overlays: []
 			}, []).locations;
 			expect(references != null && references.length == 2,
-				'references in the session find the declaration and the call, got ${Json.stringify(references)}');
+				'references in the session find the declaration and the call, got ${DynamicJson.stringify(references)}');
 			counts = active.state.editorModels.counts();
 			var program = compiler.service.EditorQueries.programModules(active);
 			expect(counts.full == program.length && program.length == 4,
@@ -648,7 +650,7 @@ class LspCheckSessionMain {
 		});
 		expectText("the hover in the session", hover, ":Int");
 
-		var util = Path.join([Path.directory(mainFile), "Util.hx"]), call = offsetAfter(MAIN, "Util.si");
+		var util = Paths.join([Paths.directory(mainFile), "Util.hx"]), call = offsetAfter(MAIN, "Util.si");
 		// `Util`'s buffer makes `size` a class's method: `Main`'s call binds to it, from the tokens `Main` was lexed into before.
 		var buffer = [overlay(util, CLASS_UTIL)];
 		var served = overlaidQuery(session, request, queries, References, mainFile, call, buffer);
@@ -674,13 +676,13 @@ class LspCheckSessionMain {
 		var item = overlaidQuery(session, request, queries, PrepareCallHierarchy, util,
 			offsetAfter(CLASS_UTIL, "function si"), buffer).answer.item;
 		expect(item != null && item.name == "size",
-			'a call hierarchy is prepared on the method, got ${Json.stringify(item)}');
+			'a call hierarchy is prepared on the method, got ${DynamicJson.stringify(item)}');
 		served = overlaidQuery(session, request, queries, IncomingCalls, "", 0, buffer, null,
 			item == null ? "" : item.identity);
 		var incoming = served.answer.calls;
 		expect(incoming != null && incoming.length == 1 && incoming[0].item.name == "main"
 			&& incoming[0].ranges[0].startLine == lineOf(MAIN, "Util.size"),
-			'the incoming calls of the method are `Main`\'s, got ${Json.stringify(incoming)}');
+			'the incoming calls of the method are `Main`\'s, got ${DynamicJson.stringify(incoming)}');
 		expect(served.lexes == 1 && served.indexings == 1,
 			'incoming calls with the buffer lex and index its module alone, got ${served.lexes} and ${served.indexings}');
 
@@ -697,8 +699,8 @@ class LspCheckSessionMain {
 			'a request lexes and indexes again the modules whose text changed, got ${served.lexes} and ${served.indexings}');
 
 		// A buffer of the interface `Square` implements: `Square`'s use of it binds to it where the buffer declares it.
-		var shape = Path.join([Path.directory(mainFile), "Shape.hx"]),
-			square = Path.join([Path.directory(mainFile), "Square.hx"]);
+		var shape = Paths.join([Paths.directory(mainFile), "Shape.hx"]),
+			square = Paths.join([Paths.directory(mainFile), "Square.hx"]);
 		served = overlaidQuery(session, request, queries, References, square, offsetAfter(SQUARE, "implements Sha"),
 			[overlay(shape, MOVED_SHAPE)]);
 		expectRanges("the references of an interface a buffer moves", served.answer.locations, [
@@ -727,8 +729,8 @@ class LspCheckSessionMain {
 	 * after it still fails on a saved error.
 	 */
 	static function bodyErrorsStayFast(base:String):Void {
-		var project = Path.join([base, "beside"]);
-		FileSystem.createDirectory(Path.join([project, "src/app"]));
+		var project = Paths.join([base, "beside"]);
+		HostFiles.createDirectory(Paths.join([project, "src/app"]));
 		function utilText(broken:String, size:String):Array<String>
 			return [
 				'package app;', '', 'function broken():Int', '	return $broken;', '', 'function size(text:String):Int',
@@ -747,21 +749,22 @@ class LspCheckSessionMain {
 		];
 		write(project, "src/app/Util.hx", utilText("1", "text.byteLength()"));
 		write(project, "src/app/Main.hx", mainLines);
-		var util = Path.join([project, "src/app/Util.hx"]),
-			mainFile = Path.join([project, "src/app/Main.hx"]),
+		var util = Paths.join([project, "src/app/Util.hx"]),
+			mainFile = Paths.join([project, "src/app/Main.hx"]),
 			files = [mainFile, util],
 			check = compiler.driver.CompilerArguments.parse([
 				"--target=hl",
 				"--compat=haxe",
 				"--entry=app.Main",
 				"--no-output",
-				"--root=" + Path.join([project, "src"]),
-				"--stdlib=" + FileSystem.absolutePath("stdlib")
+				"--root=" + Paths.join([project, "src"]),
+				"--stdlib=" + HostFiles.absolutePath("stdlib")
 			].concat(files)),
 			session = new compiler.driver.CompilerSession();
 		compiler.driver.CompilerDriver.check(check, null, session);
 		function diagnosed(in_:compiler.driver.CompilerSession, overlays:Array<SourceOverlay>):String
-			return Json.stringify(cli.CompilerServer.editorDiagnostics(check, {files: files, overlays: overlays}, in_));
+			return DynamicJson.stringify(cli.CompilerServer.editorDiagnostics(check, {files: files, overlays: overlays},
+				in_));
 		function program():Dynamic {
 			var found:Dynamic = null;
 			session.withOverlays([], active -> found = active.state.semanticProgram);
@@ -894,7 +897,7 @@ class LspCheckSessionMain {
 
 	static function expectText(label:String, text:Null<String>, part:String):Void
 		if (text == null || !text.contains(part))
-			throw '$label: expected "$part", got ${Json.stringify(text)}';
+			throw '$label: expected "$part", got ${DynamicJson.stringify(text)}';
 
 	/**
 	 * The language server finds the session through the link the check leaves, sends its open buffers as overlays, and publishes
@@ -907,14 +910,14 @@ class LspCheckSessionMain {
 			configuration = protocol.project.configurations[0],
 			linkPath = Needed.present(configuration.checkSession, "check session path");
 		expectLocalModules("a language server that has only found its project", protocol, false);
-		CompilerClient.linkCheckSession(Path.directory(Path.directory(linkPath)), statePath, check);
-		expect(CompilerClient.checkSessionPath(Path.directory(Path.directory(linkPath))) == linkPath,
+		CompilerClient.linkCheckSession(Paths.directory(Paths.directory(linkPath)), statePath, check);
+		expect(CompilerClient.checkSessionPath(Paths.directory(Paths.directory(linkPath))) == linkPath,
 			"the language server and the check agree on where the link is");
 		var uri = FileUri.fromPath(mainFile);
 		open(protocol, uri, MAIN.join("\n"));
 		protocol.analyzePendingDiagnostics();
 		expect(served(protocol), "the open document is analysed in the check's session");
-		var util = Path.join([Path.directory(mainFile), "Util.hx"]);
+		var util = Paths.join([Paths.directory(mainFile), "Util.hx"]);
 		expectEditorFeatures("the language server", protocol, uri, MAIN, util, true);
 		expectWorkspaceFeatures("the language server", protocol, uri, 1, util, true);
 
@@ -953,7 +956,7 @@ class LspCheckSessionMain {
 		expectLocalModules("--no-server after every request", local, true);
 
 		// A manifest edited after the check: the link describes another configuration until a check writes it again.
-		Sys.sleep(1.1);
+		Clock.sleep(1.1);
 		write(app, "haxeon.toml", [manifest]);
 		// Each edit moves the error, so the pass publishes it again.
 		unsaved[7] = '	var caption:String = count;';
@@ -962,7 +965,7 @@ class LspCheckSessionMain {
 		// The editor's own compiler analysed nothing of this document before the buffer with the error, and from that alone it
 		// completes no module's members.
 		expectEditorFeatures("a stale link", protocol, uri, unsaved, util, false, false);
-		CompilerClient.linkCheckSession(Path.directory(Path.directory(linkPath)), statePath, check);
+		CompilerClient.linkCheckSession(Paths.directory(Paths.directory(linkPath)), statePath, check);
 		unsaved[7] = '	var tag:String = count;';
 		expectPublishedError("a link written again", change(protocol, uri, 5, unsaved.join("\n")), uri, unsaved,
 			"String");
@@ -985,7 +988,7 @@ class LspCheckSessionMain {
 	 * rules a file is not asked for are not reported.
 	 */
 	static function lintedProject(base:String):Void {
-		var project = Path.join([base, "linted"]),
+		var project = Paths.join([base, "linted"]),
 			source = [
 				'package app;',
 				'',
@@ -1003,18 +1006,18 @@ class LspCheckSessionMain {
 			'[lint]\nenable = ["discarded-result"]\ndisable = ["default"]\n'
 		]);
 		write(project, "src/app/Main.hx", source);
-		var file = Path.join([project, "src/app/Main.hx"]),
+		var file = Paths.join([project, "src/app/Main.hx"]),
 			uri = FileUri.fromPath(file),
 			check = [
 				"--target=hl",
 				"--compat=haxe",
 				"--entry=app.Main",
 				"--no-output",
-				"--root=" + Path.join([project, "src"]),
-				"--stdlib=" + FileSystem.absolutePath("stdlib"),
+				"--root=" + Paths.join([project, "src"]),
+				"--stdlib=" + HostFiles.absolutePath("stdlib"),
 				file
 			],
-			statePath = Path.join([base, "linted.json"]);
+			statePath = Paths.join([base, "linted.json"]);
 		start(statePath);
 		expectStatus("the check of a project with typed lint rules", request(statePath, Compile(check)), 0);
 		expect(analyze(statePath, check, [file], []).files.get(file)?.length == 0,
@@ -1031,7 +1034,7 @@ class LspCheckSessionMain {
 			if (checkSessions) {
 				var linkPath = Needed.present(protocol.project.configurations[0].checkSession,
 					"linted check session path");
-				CompilerClient.linkCheckSession(Path.directory(Path.directory(linkPath)), statePath, check);
+				CompilerClient.linkCheckSession(Paths.directory(Paths.directory(linkPath)), statePath, check);
 			}
 			open(protocol, uri, source.join("\n"));
 			expectLint('$label of an opened file', protocol.analyzePendingDiagnostics(), uri,
@@ -1056,7 +1059,7 @@ class LspCheckSessionMain {
 			?others:Array<String>):Void {
 		var found:Null<Array<String>> = null, beside:Array<String> = [];
 		for (line in published) {
-			var message:Dynamic = Json.parse(line);
+			var message:Dynamic = DynamicJson.parse(line);
 			if (message.method == "textDocument/publishDiagnostics" && message.params.uri == uri) {
 				var diagnostics:Array<Dynamic> = message.params.diagnostics;
 				found = [
@@ -1064,7 +1067,7 @@ class LspCheckSessionMain {
 						if (diagnostic.source == "haxeon-lint")
 						diagnostic.code + ":" + (diagnostic.range.start.line + 1)
 				];
-				found.sort(Reflect.compare);
+				std.Comparison.sort(found);
 				beside = [
 					for (diagnostic in diagnostics)
 						if (diagnostic.source != "haxeon-lint")
@@ -1084,23 +1087,23 @@ class LspCheckSessionMain {
 	 * publishes and pulls them from that session; with `--no-server` its own compiler reports the same.
 	 */
 	static function documentedLibrary(base:String):Void {
-		var library = Path.join([base, "lib"]);
+		var library = Paths.join([base, "lib"]);
 		write(library, "haxeon.toml",
 			['version = 1', 'sourceRoots = ["src"]', '[package]', 'name = "lib"', 'documentation = "required"']);
 		write(library, "src/lib/Tool.hx", UNDOCUMENTED_TOOL);
 		write(library, "src/lib/Uses.hx", USES);
-		var tool = Path.join([library, "src/lib/Tool.hx"]),
-			uses = Path.join([library, "src/lib/Uses.hx"]),
+		var tool = Paths.join([library, "src/lib/Tool.hx"]),
+			uses = Paths.join([library, "src/lib/Uses.hx"]),
 			files = [tool, uses],
 			check = [
 				"--target=hl",
 				"--no-output",
 				"--require-docs",
-				"--api-source=" + Path.join([library, "src"]),
-				"--root=" + Path.join([library, "src"]),
-				"--stdlib=" + FileSystem.absolutePath("stdlib")
+				"--api-source=" + Paths.join([library, "src"]),
+				"--root=" + Paths.join([library, "src"]),
+				"--stdlib=" + HostFiles.absolutePath("stdlib")
 			].concat(files),
-			statePath = Path.join([base, "library.json"]);
+			statePath = Paths.join([base, "library.json"]);
 		start(statePath);
 		var checked = request(statePath, Compile(check));
 		expectStatus("the check of an undocumented library", checked, 1);
@@ -1125,7 +1128,7 @@ class LspCheckSessionMain {
 
 		var protocol = openProject(library, true),
 			linkPath = Needed.present(protocol.project.configurations[0].checkSession, "library check session path");
-		CompilerClient.linkCheckSession(Path.directory(Path.directory(linkPath)), statePath, check);
+		CompilerClient.linkCheckSession(Paths.directory(Paths.directory(linkPath)), statePath, check);
 		var uri = FileUri.fromPath(tool);
 		open(protocol, uri, DOCUMENTED_TOOL.join("\n"));
 		expectPublished("the language server with the documented file", protocol.analyzePendingDiagnostics(), uri, []);
@@ -1156,9 +1159,9 @@ class LspCheckSessionMain {
 	 * no-return facts of unreachable dependency modules, and a body-only edit uses the fast check path without retyping them.
 	 */
 	static function checkedPackageRoots(base:String):Void {
-		var root = Path.join([base, "with-check-root"]),
-			depSrc = Path.join([root, "dep", "src"]),
-			appSrc = Path.join([root, "app", "src"]);
+		var root = Paths.join([base, "with-check-root"]),
+			depSrc = Paths.join([root, "dep", "src"]),
+			appSrc = Paths.join([root, "app", "src"]);
 		write(root, "dep/src/dep/Used.hx", [
 			'package dep;',
 			'',
@@ -1200,9 +1203,9 @@ class LspCheckSessionMain {
 			''
 		];
 		write(root, "app/src/app/Main.hx", mainLines);
-		var usedFile = Path.join([depSrc, "dep", "Used.hx"]),
-			extraFile = Path.join([depSrc, "dep", "Extra.hx"]),
-			mainFile = Path.join([appSrc, "app", "Main.hx"]),
+		var usedFile = Paths.join([depSrc, "dep", "Used.hx"]),
+			extraFile = Paths.join([depSrc, "dep", "Extra.hx"]),
+			mainFile = Paths.join([appSrc, "app", "Main.hx"]),
 			check = [
 				"--target=hl",
 				"--compat=haxe",
@@ -1213,12 +1216,12 @@ class LspCheckSessionMain {
 				"--root=" + appSrc,
 				"--dependency-root=" + depSrc,
 				"--check-root=" + depSrc,
-				"--stdlib=" + FileSystem.absolutePath("stdlib"),
+				"--stdlib=" + HostFiles.absolutePath("stdlib"),
 				usedFile,
 				extraFile,
 				mainFile
 			],
-			statePath = Path.join([root, "server.json"]);
+			statePath = Paths.join([root, "server.json"]);
 		start(statePath);
 		expectStatus("cold check with --check-root", request(statePath, Compile(check)), 0);
 
@@ -1231,7 +1234,7 @@ class LspCheckSessionMain {
 		var defined = query(statePath, check, Definition, mainFile, offsetAfter(edited, "Used.gr"),
 			overlays).definition;
 		expect(defined != null && defined.path == usedFile,
-			'definition should resolve to Used.hx, got ${Json.stringify(defined)}');
+			'definition should resolve to Used.hx, got ${DynamicJson.stringify(defined)}');
 
 		// Save the edited body and run a warm check: the session kept --check-root intact, so zero dependency functions retype.
 		write(root, "app/src/app/Main.hx", edited);
@@ -1267,10 +1270,10 @@ class LspCheckSessionMain {
 	static function expectPublished(label:String, published:Array<String>, uri:String, codes:Array<String>):Void {
 		var found:Null<Array<String>> = null;
 		for (message in published) {
-			var notification:Dynamic = Json.parse(message);
+			var notification:Dynamic = DynamicJson.parse(message);
 			if (notification.method == "textDocument/publishDiagnostics" && notification.params.uri == uri) {
 				var diagnostics:Array<Dynamic> = notification.params.diagnostics;
-				found = [for (diagnostic in diagnostics) Std.string(diagnostic.code)];
+				found = [for (diagnostic in diagnostics) ValueText.of(diagnostic.code)];
 			}
 		}
 		expect(found != null && found.join(",") == codes.join(","),
@@ -1282,8 +1285,8 @@ class LspCheckSessionMain {
 			served:Bool):Void {
 		var pulled:Dynamic = ask(label, protocol, "textDocument/diagnostic", 401, {textDocument: {uri: uri}}, served),
 			items:Array<Dynamic> = pulled.items;
-		expect([for (item in items) Std.string(item.code)].join(",") == codes.join(","),
-			'$label: expected [${codes.join(",")}] pulled for $uri, got ${Json.stringify(pulled)}');
+		expect([for (item in items) ValueText.of(item.code)].join(",") == codes.join(","),
+			'$label: expected [${codes.join(",")}] pulled for $uri, got ${DynamicJson.stringify(pulled)}');
 	}
 
 	/**
@@ -1306,48 +1309,48 @@ class LspCheckSessionMain {
 			};
 		var atCall:Dynamic = {textDocument: {uri: uri}, position: {line: line, character: character}};
 		function ask(method:String, id:Int, params:Dynamic):Dynamic {
-			var answers = protocol.handle(Json.stringify({
+			var answers = protocol.handle(DynamicJson.stringify({
 				jsonrpc: "2.0",
 				id: id,
 				method: method,
 				params: params
 			}));
 			expect(answers.length == 1, '$label: $method answered ${answers.length} messages');
-			var answer:Dynamic = Json.parse(answers[0]);
-			expect(answer.error == null, '$label: $method failed: ${Json.stringify(answer.error)}');
+			var answer:Dynamic = DynamicJson.parse(answers[0]);
+			expect(answer.error == null, '$label: $method failed: ${DynamicJson.stringify(answer.error)}');
 			expect(protocol.lastQueryServed == served,
 				'$label: $method was ${served ? "not " : ""}answered by the check\'s session');
 			return answer.result;
 		}
 		var hover:Dynamic = ask("textDocument/hover", 101, atCall);
-		expect(hover != null && Std.string(hover.contents.value).contains("size"),
-			'$label: the hover names the function, got ${Json.stringify(hover)}');
+		expect(hover != null && ValueText.of(hover.contents.value).contains("size"),
+			'$label: the hover names the function, got ${DynamicJson.stringify(hover)}');
 		var definition:Dynamic = ask("textDocument/definition", 102, atCall);
 		expect(definition != null && definition.uri == FileUri.fromPath(util)
 			&& definition.range.start.line == lineOf(UTIL, "function size"),
-			'$label: the definition is the function in its file, got ${Json.stringify(definition)}');
+			'$label: the definition is the function in its file, got ${DynamicJson.stringify(definition)}');
 		var completion:Dynamic = ask("textDocument/completion", 103, atCall), items:Array<Dynamic> = completion.items;
 		expect(!completesMembers || [for (item in items) item.label].indexOf("size") >= 0,
-			'$label: the completion lists the module\'s function, got ${Json.stringify(completion)}');
+			'$label: the completion lists the module\'s function, got ${DynamicJson.stringify(completion)}');
 		// The editor's own compiler answers document symbols from an analysis that succeeds, and these buffers have an error.
 		if (served) {
 			var symbols:Array<Dynamic> = ask("textDocument/documentSymbol", 104, atCall);
 			expect([for (symbol in symbols) symbol.name].indexOf("main") >= 0,
-				'$label: the document symbols list the document\'s function, got ${Json.stringify(symbols)}');
+				'$label: the document symbols list the document\'s function, got ${DynamicJson.stringify(symbols)}');
 		}
 		var signature:Dynamic = ask("textDocument/signatureHelp", 105, {
 			textDocument: {uri: uri},
 			position: {line: line, character: utf16Of(lines[line], "Util.size(") + utf16Length("Util.size(")}
 		});
-		expect(signature != null && Std.string(signature.signatures[0].label).contains("size")
+		expect(signature != null && ValueText.of(signature.signatures[0].label).contains("size")
 			&& signature.activeParameter == 0,
-			'$label: the signature help is the called function\'s, got ${Json.stringify(signature)}');
+			'$label: the signature help is the called function\'s, got ${DynamicJson.stringify(signature)}');
 		var pulled:Dynamic = ask("textDocument/diagnostic", 106, {textDocument: {uri: uri}}),
 			pulledItems:Array<Dynamic> = pulled.items,
-			errorLines = [for (item in pulledItems) if (item.severity == 1) Std.int(item.range.start.line)];
+			errorLines = [for (item in pulledItems) if (item.severity == 1) Math.trunc(item.range.start.line)];
 		expect(pulled.kind == "full"
 			&& (broken ? errorLines.indexOf(lineOf(lines, ":String = count")) >= 0 : errorLines.length == 0),
-			'$label: the pulled diagnostics are the document\'s, got ${Json.stringify(pulled)}');
+			'$label: the pulled diagnostics are the document\'s, got ${DynamicJson.stringify(pulled)}');
 		ask("textDocument/codeAction", 107, {textDocument: {uri: uri}, range: whole, context: {diagnostics: []}});
 		if (!typed)
 			return;
@@ -1357,10 +1360,10 @@ class LspCheckSessionMain {
 				position: {line: countLine, character: utf16Of(lines[countLine], "count") + 2}
 			});
 		expect(highlights.length >= 2 && highlights[0].range.start.line == countLine && highlights[0].kind == 3,
-			'$label: the highlights of a local start at its declaration, got ${Json.stringify(highlights)}');
+			'$label: the highlights of a local start at its declaration, got ${DynamicJson.stringify(highlights)}');
 		var tokens:Dynamic = ask("textDocument/semanticTokens/full", 109, {textDocument: {uri: uri}});
 		expect(hasToken(tokens.data, line, utf16Of(lines[line], "size"), utf16Length("size")),
-			'$label: the semantic tokens span the called function, got ${Json.stringify(tokens)}');
+			'$label: the semantic tokens span the called function, got ${DynamicJson.stringify(tokens)}');
 		var ranged:Dynamic = ask("textDocument/semanticTokens/range", 111, {
 			textDocument: {uri: uri},
 			range: {start: {line: line, character: 0}, end: {line: line, character: utf16Length(lines[line])}}
@@ -1368,7 +1371,7 @@ class LspCheckSessionMain {
 			rangedData:Array<Int> = ranged.data;
 		expect(hasToken(rangedData, line, utf16Of(lines[line], "size"), utf16Length("size"))
 			&& rangedData.length < cast(tokens.data, Array<Dynamic>).length,
-			'$label: the semantic tokens of a line are the line\'s, got ${Json.stringify(ranged)}');
+			'$label: the semantic tokens of a line are the line\'s, got ${DynamicJson.stringify(ranged)}');
 		var hints:Array<Dynamic> = ask("textDocument/inlayHint", 110, {textDocument: {uri: uri}, range: whole}),
 			copyLine = lineOf(lines, "var copy");
 		expect([
@@ -1376,7 +1379,7 @@ class LspCheckSessionMain {
 				if (hint.label == ": Int" && hint.position.line == copyLine
 				&& hint.position.character == utf16Of(lines[copyLine], "copy") + utf16Length("copy")) hint
 		].length == 1,
-			'$label: the inlay hints type the inferred local, got ${Json.stringify(hints)}');
+			'$label: the inlay hints type the inferred local, got ${DynamicJson.stringify(hints)}');
 	}
 
 	/**
@@ -1392,22 +1395,22 @@ class LspCheckSessionMain {
 				position: {line: line, character: utf16Of(MAIN[line], "Util.si") + utf16Length("Util.si")}
 			},
 			utilUri = FileUri.fromPath(util),
-			squareUri = FileUri.fromPath(Path.join([Path.directory(util), "Square.hx"]));
+			squareUri = FileUri.fromPath(Paths.join([Paths.directory(util), "Square.hx"]));
 		var references:Array<Dynamic> = ask(label, protocol, "textDocument/references", 201, {
 			textDocument: atCall.textDocument,
 			position: atCall.position,
 			context: {includeDeclaration: true}
 		}, served),
 			found = [for (reference in references) reference.uri + ":" + reference.range.start.line];
-		found.sort(Reflect.compare);
+		std.Comparison.sort(found);
 		var wanted = [utilUri + ":" + lineOf(UTIL, "function size"), uri + ":" + line];
-		wanted.sort(Reflect.compare);
+		std.Comparison.sort(wanted);
 		expect(found.join(" ") == wanted.join(" "),
-			'$label: the references are the declaration and the call, got ${Json.stringify(references)}');
+			'$label: the references are the declaration and the call, got ${DynamicJson.stringify(references)}');
 
 		var prepared:Dynamic = ask(label, protocol, "textDocument/prepareRename", 202, atCall, served);
 		expect(prepared != null && prepared.placeholder == "size" && prepared.range.start.line == line,
-			'$label: a rename is prepared on the name, got ${Json.stringify(prepared)}');
+			'$label: a rename is prepared on the name, got ${DynamicJson.stringify(prepared)}');
 		var renamed:Dynamic = ask(label, protocol, "textDocument/rename", 203, {
 			textDocument: atCall.textDocument,
 			position: atCall.position,
@@ -1420,24 +1423,24 @@ class LspCheckSessionMain {
 			&& mainChange.textDocument.version == version && utilChange.textDocument.version == null
 			&& mainChange.edits[0].newText == "measure" && mainChange.edits[0].range.start.line == line
 			&& utilChange.edits[0].range.start.line == lineOf(UTIL, "function size"),
-			'$label: the rename edits the open document at its version and the closed file, got ${Json.stringify(renamed)}');
+			'$label: the rename edits the open document at its version and the closed file, got ${DynamicJson.stringify(renamed)}');
 
 		var symbols:Array<Dynamic> = ask(label, protocol, "workspace/symbol", 204, {query: "Squ"}, served);
 		expect([for (symbol in symbols) if (symbol.name == "Square" && symbol.location.uri == squareUri) symbol].length
 			== 1,
-			'$label: the workspace symbols include the program\'s class, got ${Json.stringify(symbols)}');
+			'$label: the workspace symbols include the program\'s class, got ${DynamicJson.stringify(symbols)}');
 
 		var items:Array<Dynamic> = ask(label, protocol, "textDocument/prepareCallHierarchy", 205, atCall, served);
 		expect(items != null && items.length == 1 && items[0].name == "size" && items[0].uri == utilUri,
-			'$label: a call hierarchy is prepared on the called function, got ${Json.stringify(items)}');
+			'$label: a call hierarchy is prepared on the called function, got ${DynamicJson.stringify(items)}');
 		var incoming:Array<Dynamic> = ask(label, protocol, "callHierarchy/incomingCalls", 206, {item: items[0]},
 			served);
 		expect(incoming.length == 1 && incoming[0].from.name == "main" && incoming[0].fromRanges[0].start.line == line,
-			'$label: the incoming calls are the caller\'s, got ${Json.stringify(incoming)}');
+			'$label: the incoming calls are the caller\'s, got ${DynamicJson.stringify(incoming)}');
 		var outgoing:Array<Dynamic> = ask(label, protocol, "callHierarchy/outgoingCalls", 207, {item: incoming[0].from},
 			served);
 		expect([for (call in outgoing) if (call.to.name == "size") call].length == 1,
-			'$label: the outgoing calls of the caller include the function, got ${Json.stringify(outgoing)}');
+			'$label: the outgoing calls of the caller include the function, got ${DynamicJson.stringify(outgoing)}');
 
 		var squareLine = lineOf(MAIN, "function square"),
 			atSquare:Dynamic = {
@@ -1446,14 +1449,14 @@ class LspCheckSessionMain {
 			};
 		var types:Array<Dynamic> = ask(label, protocol, "textDocument/prepareTypeHierarchy", 208, atSquare, served);
 		expect(types != null && types.length == 1 && types[0].name == "Square" && types[0].uri == squareUri,
-			'$label: a type hierarchy is prepared on a class, got ${Json.stringify(types)}');
+			'$label: a type hierarchy is prepared on a class, got ${DynamicJson.stringify(types)}');
 		var supertypes:Array<Dynamic> = ask(label, protocol, "typeHierarchy/supertypes", 209, {item: types[0]}, served);
 		expect(supertypes.length == 1 && supertypes[0].name == "Shape",
-			'$label: the supertypes of the class are its interface, got ${Json.stringify(supertypes)}');
+			'$label: the supertypes of the class are its interface, got ${DynamicJson.stringify(supertypes)}');
 		var subtypes:Array<Dynamic> = ask(label, protocol, "typeHierarchy/subtypes", 210, {item: supertypes[0]},
 			served);
 		expect(subtypes.length == 1 && subtypes[0].name == "Square",
-			'$label: the subtypes of the interface are the class, got ${Json.stringify(subtypes)}');
+			'$label: the subtypes of the interface are the class, got ${DynamicJson.stringify(subtypes)}');
 
 		var madeLine = lineOf(MAIN, "return made"),
 			typeDefinition:Dynamic = ask(label, protocol, "textDocument/typeDefinition", 211, {
@@ -1462,13 +1465,13 @@ class LspCheckSessionMain {
 			}, served);
 		expect(typeDefinition != null && typeDefinition.uri == squareUri
 			&& typeDefinition.range.start.line == lineOf(SQUARE, "class Square"),
-			'$label: the type definition of a local is its class, got ${Json.stringify(typeDefinition)}');
+			'$label: the type definition of a local is its class, got ${DynamicJson.stringify(typeDefinition)}');
 
 		var report:Dynamic = ask(label, protocol, "workspace/diagnostic", 212, {previousResultIds: []}, served),
 			reports:Array<Dynamic> = report.items;
 		expect([for (item in reports) if (item.uri == uri && item.kind == "full" && item.version == version) item]
 			.length == 1,
-			'$label: the workspace diagnostics report the open document, got ${Json.stringify(report)}');
+			'$label: the workspace diagnostics report the open document, got ${DynamicJson.stringify(report)}');
 	}
 
 	/**
@@ -1502,7 +1505,7 @@ class LspCheckSessionMain {
 	 * buffer's text. Closing it leaves the rest served as before.
 	 */
 	static function outsideTheProgram(protocol:LspProtocol, mainFile:String):Void {
-		var extra = Path.join([Path.directory(mainFile), "Extra.hx"]), extraUri = FileUri.fromPath(extra);
+		var extra = Paths.join([Paths.directory(mainFile), "Extra.hx"]), extraUri = FileUri.fromPath(extra);
 		open(protocol, extraUri, EXTRA.join("\n"));
 		expectPublishedError("a document outside the program", protocol.analyzePendingDiagnostics(), extraUri, EXTRA,
 			"return extra");
@@ -1516,10 +1519,10 @@ class LspCheckSessionMain {
 				textDocument: {uri: extraUri},
 				position: {line: line, character: utf16Of(EXTRA[line], "twice") + 2}
 			}, false);
-		expect(hover != null && Std.string(hover.contents.value).contains("twice(value:Int)")
-			&& Std.string(hover.contents.value).contains("Twice"),
-			'the hover of a function only the buffer declares, got ${Json.stringify(hover)}');
-		protocol.handle(Json.stringify({
+		expect(hover != null && ValueText.of(hover.contents.value).contains("twice(value:Int)")
+			&& ValueText.of(hover.contents.value).contains("Twice"),
+			'the hover of a function only the buffer declares, got ${DynamicJson.stringify(hover)}');
+		protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didClose",
 			params: {textDocument: {uri: extraUri}}
@@ -1533,21 +1536,21 @@ class LspCheckSessionMain {
 	static function expectSyntaxFeatures(label:String, protocol:LspProtocol, uri:String, lines:Array<String>,
 			util:String):Void {
 		function answer(method:String, id:Int, params:Dynamic):Dynamic {
-			var answers = protocol.handle(Json.stringify({
+			var answers = protocol.handle(DynamicJson.stringify({
 				jsonrpc: "2.0",
 				id: id,
 				method: method,
 				params: params
 			}));
 			expect(answers.length == 1, '$label: $method answered ${answers.length} messages');
-			var answer:Dynamic = Json.parse(answers[0]);
-			expect(answer.error == null, '$label: $method failed: ${Json.stringify(answer.error)}');
+			var answer:Dynamic = DynamicJson.parse(answers[0]);
+			expect(answer.error == null, '$label: $method failed: ${DynamicJson.stringify(answer.error)}');
 			return answer.result;
 		}
 		var mainLine = lineOf(lines, "function main"),
 			folds:Array<Dynamic> = answer("textDocument/foldingRange", 240, {textDocument: {uri: uri}});
 		expect([for (fold in folds) if (fold.startLine == mainLine && fold.kind == "region") fold].length == 1,
-			'$label: the body of main folds, got ${Json.stringify(folds)}');
+			'$label: the body of main folds, got ${DynamicJson.stringify(folds)}');
 		var countLine = lineOf(lines, "var count"),
 			selections:Array<Dynamic> = answer("textDocument/selectionRange", 241, {
 				textDocument: {uri: uri},
@@ -1560,24 +1563,24 @@ class LspCheckSessionMain {
 			selection = selection.parent;
 		}
 		expect(selections.length == 1 && selections[0].range.start.line == countLine && depth >= 4,
-			'$label: a selection grows from the name through the body and the function to the file, got ${Json.stringify(selections)}');
+			'$label: a selection grows from the name through the body and the function to the file, got ${DynamicJson.stringify(selections)}');
 		var edits:Array<Dynamic> = answer("textDocument/formatting", 242, {
 			textDocument: {uri: uri},
 			options: {tabSize: 4, insertSpaces: false}
 		});
-		expect(edits.length == 0, '$label: the formatted buffer needs no edit, got ${Json.stringify(edits)}');
+		expect(edits.length == 0, '$label: the formatted buffer needs no edit, got ${DynamicJson.stringify(edits)}');
 		var importLine = lineOf(lines, "import app.Util"),
 			links:Array<Dynamic> = answer("textDocument/documentLink", 243, {textDocument: {uri: uri}});
 		expect(links.length == 1 && links[0].target == FileUri.fromPath(util)
 			&& links[0].range.start.line == importLine,
-			'$label: the import links to its module, got ${Json.stringify(links)}');
+			'$label: the import links to its module, got ${DynamicJson.stringify(links)}');
 	}
 
 	/** A rename while the open document `uri` holds `lines`, which do not type, fails as content modified. */
 	static function expectRenameRefused(label:String, protocol:LspProtocol, uri:String, lines:Array<String>,
 			served:Bool):Void {
 		var line = lineOf(lines, "Util.size"),
-			answers = protocol.handle(Json.stringify({
+			answers = protocol.handle(DynamicJson.stringify({
 				jsonrpc: "2.0",
 				id: 220,
 				method: "textDocument/rename",
@@ -1587,9 +1590,9 @@ class LspCheckSessionMain {
 					newName: "measure"
 				}
 			})),
-			answer:Dynamic = Json.parse(answers[0]);
+			answer:Dynamic = DynamicJson.parse(answers[0]);
 		expect(answer.error != null && answer.error.code == -32801,
-			'$label: a rename of a program that does not type is refused, got ${Json.stringify(answer)}');
+			'$label: a rename of a program that does not type is refused, got ${DynamicJson.stringify(answer)}');
 		expect(protocol.lastQueryServed == served,
 			'$label: the rename was ${served ? "not " : ""}refused by the session');
 	}
@@ -1597,15 +1600,15 @@ class LspCheckSessionMain {
 	/** `method` with `params` answered without an error, by the check's session when `served`. */
 	static function ask(label:String, protocol:LspProtocol, method:String, id:Int, params:Dynamic,
 			served:Bool):Dynamic {
-		var answers = protocol.handle(Json.stringify({
+		var answers = protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: id,
 			method: method,
 			params: params
 		}));
 		expect(answers.length == 1, '$label: $method answered ${answers.length} messages');
-		var answer:Dynamic = Json.parse(answers[0]);
-		expect(answer.error == null, '$label: $method failed: ${Json.stringify(answer.error)}');
+		var answer:Dynamic = DynamicJson.parse(answers[0]);
+		expect(answer.error == null, '$label: $method failed: ${DynamicJson.stringify(answer.error)}');
 		expect(protocol.lastQueryServed == served,
 			'$label: $method was ${served ? "not " : ""}answered by the check\'s session');
 		return answer.result;
@@ -1635,7 +1638,7 @@ class LspCheckSessionMain {
 		var unclosed = lines.copy(), at = lineOf(lines, "trace(copy)");
 		unclosed[at] = '	trace("open);';
 		change(protocol, uri, version, unclosed.join("\n"));
-		var answers = protocol.handle(Json.stringify({
+		var answers = protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 120,
 			method: "textDocument/codeAction",
@@ -1648,7 +1651,7 @@ class LspCheckSessionMain {
 				context: {diagnostics: []}
 			}
 		})),
-			answer:Dynamic = Json.parse(answers[0]),
+			answer:Dynamic = DynamicJson.parse(answers[0]),
 			actions:Array<Dynamic> = answer.result ?? [];
 		expect(protocol.lastQueryServed == served, '$label: the code actions were ${served ? "not " : ""}served');
 		var fixes = [for (action in actions) if (action.title == "Close string literal") action];
@@ -1656,7 +1659,7 @@ class LspCheckSessionMain {
 			&& fixes[0].edit.documentChanges[0].textDocument.version == version
 			&& fixes[0].edit.documentChanges[0].edits[0].newText == '"'
 			&& fixes[0].diagnostics[0].code == "E0001" && fixes[0].diagnostics[0].range.start.line == at,
-			'$label: the unclosed string is fixed, got ${Json.stringify(answer)}');
+			'$label: the unclosed string is fixed, got ${DynamicJson.stringify(answer)}');
 	}
 
 	/**
@@ -1673,20 +1676,20 @@ class LspCheckSessionMain {
 			}, checkSessions);
 		servicesMade.set(protocol, made);
 		protocol.enableDeferredDiagnostics();
-		var answer = protocol.handle(Json.stringify({
+		var answer = protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 1,
 			method: "initialize",
 			params: {rootUri: FileUri.fromPath(app)}
 		}));
-		expect(answer.length == 1 && Json.parse(answer[0]).error == null, 'initialize failed: $answer');
+		expect(answer.length == 1 && DynamicJson.parse(answer[0]).error == null, 'initialize failed: $answer');
 		expect(protocol.project.configurations.length == 1,
 			'the project is configured, got ${protocol.project.errors}');
 		return protocol;
 	}
 
 	static function open(protocol:LspProtocol, uri:String, text:String):Void
-		protocol.handle(Json.stringify({
+		protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",
 			params: {textDocument: {uri: uri, languageId: "haxe", version: 1, text: text}}
@@ -1694,7 +1697,7 @@ class LspCheckSessionMain {
 
 	/** Edits the document and runs the background pass, returning what it published. */
 	static function change(protocol:LspProtocol, uri:String, version:Int, text:String):Array<String> {
-		protocol.handle(Json.stringify({
+		protocol.handle(DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didChange",
 			params: {textDocument: {uri: uri, version: version}, contentChanges: [{text: text}]}
@@ -1705,7 +1708,7 @@ class LspCheckSessionMain {
 	/** Whether the last pass took `module`'s diagnostics from a check session. */
 	static function served(protocol:LspProtocol, module = "app.Main"):Bool {
 		for (key in protocol.servedDiagnostics.keys())
-			if (StringTools.endsWith(key, "\n" + module))
+			if (key.endsWith("\n" + module))
 				return true;
 		return false;
 	}
@@ -1713,14 +1716,14 @@ class LspCheckSessionMain {
 	static function expectPublishedError(label:String, published:Array<String>, uri:String, lines:Array<String>,
 			word:String):Void {
 		for (message in published) {
-			var notification:Dynamic = Json.parse(message);
+			var notification:Dynamic = DynamicJson.parse(message);
 			if (notification.method != "textDocument/publishDiagnostics" || notification.params.uri != uri)
 				continue;
 			var diagnostics:Array<Dynamic> = notification.params.diagnostics;
 			for (diagnostic in diagnostics)
 				if (diagnostic.severity == 1 && diagnostic.range.start.line == lineOf(lines, word))
 					return;
-			throw '$label: no error published on the line with "$word": ${Json.stringify(diagnostics)}';
+			throw '$label: no error published on the line with "$word": ${DynamicJson.stringify(diagnostics)}';
 		}
 		throw '$label: nothing published for $uri: $published';
 	}
@@ -1769,35 +1772,36 @@ class LspCheckSessionMain {
 	}
 
 	static function describe(answer:Answer):String
-		return Json.stringify([for (file => diagnostics in answer.files) {file: file, diagnostics: diagnostics}]);
+		return DynamicJson.stringify([for (file => diagnostics in answer.files) {file: file,
+			diagnostics: diagnostics}]);
 
 	/** The files under a query store directory with their sizes, sorted. */
 	static function storeFiles(directory:String):Array<String> {
 		var found:Array<String> = [];
 		function walk(path:String):Void
-			for (name in FileSystem.readDirectory(path)) {
-				var child = Path.join([path, name]);
-				if (FileSystem.isDirectory(child))
+			for (name in HostFiles.readDirectory(path)) {
+				var child = Paths.join([path, name]);
+				if (HostFiles.isDirectory(child))
 					walk(child);
 				else
-					found.push(child + " " + FileSystem.stat(child).size);
+					found.push(child + " " + HostFiles.status(child).size);
 			}
-		if (FileSystem.exists(directory))
+		if (HostFiles.exists(directory))
 			walk(directory);
-		found.sort(Reflect.compare);
+		std.Comparison.sort(found);
 		return found;
 	}
 
 	static function start(statePath:String):Void {
-		Thread.create(() -> cli.CompilerServer.serve(statePath));
-		var deadline = Sys.time() + 30;
-		while (!FileSystem.exists(statePath) && Sys.time() < deadline)
-			Sys.sleep(0.01);
-		expect(FileSystem.exists(statePath), "the server must publish its state file");
+		Thread.spawn("test", () -> cli.CompilerServer.serve(statePath));
+		var deadline = Clock.unixTime() + 30;
+		while (!HostFiles.exists(statePath) && Clock.unixTime() < deadline)
+			Clock.sleep(0.01);
+		expect(HostFiles.exists(statePath), "the server must publish its state file");
 	}
 
 	static function request(statePath:String, request:CompilerServerRequest):Answer {
-		var state = CompilerServerProtocol.decodeState(File.getContent(statePath));
+		var state = CompilerServerProtocol.decodeState(HostFiles.readText(statePath));
 		if (state == null)
 			throw "the server's state file does not describe it";
 		var socket = TcpStream.connectTo("127.0.0.1", state.port).unwrap();
@@ -1836,8 +1840,8 @@ class LspCheckSessionMain {
 			throw message;
 
 	static function write(base:String, path:String, lines:Array<String>):Void {
-		var full = Path.join([base, path]);
-		FileSystem.createDirectory(Path.directory(full));
-		File.saveContent(full, lines.join("\n"));
+		var full = Paths.join([base, path]);
+		HostFiles.createDirectory(Paths.directory(full));
+		HostFiles.writeText(full, lines.join("\n"));
 	}
 }

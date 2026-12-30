@@ -52,6 +52,6 @@ class ArrayWritePatchMain {
 		if (fastLive.callInt(fastMain) != 42)
 			throw "Patched inline runtime operations failed";
 		fastLive.dispose();
-		Sys.println("PASS: array writes and inline array/byte operations are patchable");
+		println("PASS: array writes and inline array/byte operations are patchable");
 	}
 }

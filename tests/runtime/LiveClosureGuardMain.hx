@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import runtime.ValueText;
 import std.code.CodeError;
 import std.code.LoadedModule;
 import std.code.Patch;
@@ -28,7 +29,7 @@ class LiveClosureGuardMain {
 		refusesDeletingManyStoredHandlers();
 		refusesDeletingAHandlerANativeRootHolds();
 		refusesDeletingAHandlerAThreadHolds();
-		Sys.println("PASS: stored closures run adapted code, and a patch that would strand them is refused with what holds them");
+		println("PASS: stored closures run adapted code, and a patch that would strand them is refused with what holds them");
 	}
 
 	/** A closure to `scale`, stored before two edits that each add a defaulted parameter, runs the latest code each time. */
@@ -452,7 +453,7 @@ class LiveClosureGuardMain {
 		session.compiler.update("Main.hx", source);
 		var changed = session.compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
+			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)].join(", ")}';
 		return changed;
 	}
 

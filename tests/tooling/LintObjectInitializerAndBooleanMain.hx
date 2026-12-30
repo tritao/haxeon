@@ -1,8 +1,8 @@
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
+import platform.HostFiles;
+import runtime.SystemRandom;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Tests the `object-initializer` (opt-in) and `redundant-boolean` (default) lint rules and their `--fix` rewrites,
@@ -10,11 +10,11 @@ import sys.io.File;
  */
 class LintObjectInitializerAndBooleanMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "lint-objinit-bool-" + Std.random(0x7fffffff)]);
-		FileSystem.createDirectory(base);
+		var base = Paths.join([HostFiles.absolutePath("out"), "lint-objinit-bool-" + SystemRandom.next(0x7fffffff)]);
+		HostFiles.createDirectory(base);
 
 		// 1. object-initializer: detect & --fix, while skipping self-ref, duplicate field, and comments.
-		var objPath = Path.join([base, "Obj.hx"]);
+		var objPath = Paths.join([base, "Obj.hx"]);
 		var objSource = [
 			'class Box {',
 			'\tpublic var a:Int = 0;',
@@ -42,7 +42,7 @@ class LintObjectInitializerAndBooleanMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(objPath, objSource);
+		HostFiles.writeText(objPath, objSource);
 		// Opt-in: default lint does not report object-initializer (exclude redundant-new on the `new Box()` fixture).
 		if (LintCommand.run(["--exclude", "redundant-new", objPath]) != 0)
 			throw "default lint should not report opt-in object-initializer";
@@ -50,7 +50,7 @@ class LintObjectInitializerAndBooleanMain {
 			throw "lint --only object-initializer did not report candidate";
 		if (LintCommand.run(["--fix", "--only", "object-initializer", objPath]) != 0)
 			throw "lint --fix --only object-initializer failed";
-		var fixedObj = File.getContent(objPath);
+		var fixedObj = HostFiles.readText(objPath);
 		if (!fixedObj.contains("new Box {a = 1, b = 2};"))
 			throw 'object-initializer --fix did not rewrite make():\n$fixedObj';
 		if (!fixedObj.contains("box.b = box.a + 1;"))
@@ -61,7 +61,7 @@ class LintObjectInitializerAndBooleanMain {
 			throw "lint --only object-initializer still reported after --fix";
 
 		// 2. redundant-boolean: default rule, --fix, and Null<Bool> `== true` left untouched.
-		var boolPath = Path.join([base, "BoolCheck.hx"]);
+		var boolPath = Paths.join([base, "BoolCheck.hx"]);
 		var boolSource = [
 			'function f(a:Bool, b:Bool, nb:Null<Bool>):Bool {',
 			'\tvar x = a ? true : false;',
@@ -70,12 +70,12 @@ class LintObjectInitializerAndBooleanMain {
 			'}',
 			''
 		].join("\n");
-		File.saveContent(boolPath, boolSource);
+		HostFiles.writeText(boolPath, boolSource);
 		if (LintCommand.run(["--only", "redundant-boolean", boolPath]) != 1)
 			throw "lint --only redundant-boolean did not report findings";
 		if (LintCommand.run(["--fix", "--only", "redundant-boolean", boolPath]) != 0)
 			throw "lint --fix --only redundant-boolean failed";
-		var fixedBool = File.getContent(boolPath);
+		var fixedBool = HostFiles.readText(boolPath);
 		if (!fixedBool.contains("var x = a;") || !fixedBool.contains("return !b;"))
 			throw 'redundant-boolean --fix wrote unexpected output:\n$fixedBool';
 		if (!fixedBool.contains("if (nb == true)"))
@@ -84,6 +84,6 @@ class LintObjectInitializerAndBooleanMain {
 			throw "lint --only redundant-boolean still reported after --fix";
 
 		FileTree.removeAll(base).unwrap();
-		Sys.println("PASS: object-initializer and redundant-boolean lint rules and --fix work cleanly");
+		println("PASS: object-initializer and redundant-boolean lint rules and --fix work cleanly");
 	}
 }
