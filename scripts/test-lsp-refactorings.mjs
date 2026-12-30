@@ -1713,6 +1713,132 @@ test("will-rename-files: file rename, folder move, package update, cross-file im
 	});
 });
 
+// =============================================================================
+// REWRITE ASSISTS
+// =============================================================================
+
+async function rewriteCase(opts, lines, needle, title, check, occurrence = 0) {
+	const src = [...lines, ""].join("\n");
+	await withProjectLsp(opts, { "src/Main.hx": src }, async (lsp, dir) => {
+		const file = path.join(dir, "src/Main.hx");
+		await lsp.open(file, src);
+		const actions = await lsp.codeActions(file, findRange(src, needle, occurrence));
+		if (check === null) {
+			assertTrue(!actions.some((a) => a.title.startsWith(title)), `must not offer "${title}" at ${needle}`);
+			return;
+		}
+		const act = findAction(actions, (a) => a.title.startsWith(title), title);
+		const updated = await lsp.applyActionAndCheck(file, act);
+		check(updated.get(file));
+	});
+}
+
+test("fill-fields: class initializer, struct, typed literal", async (opts) => {
+	const decls = [
+		"enum Mode { Fast; Slow; }",
+		"class Config {",
+		"\tpublic var name:String;",
+		"\tpublic var port:Int;",
+		"\tpublic var ratio:Float;",
+		"\tpublic var on:Bool;",
+		"\tpublic var tags:Array<String>;",
+		"\tpublic var mode:Mode;",
+		"\tpublic var note:Null<String>;",
+		"\tpublic var retries:Int = 3;",
+		"\tpublic function new() {",
+		"\t\tname = \"\"; port = 0; ratio = 0; on = false; tags = []; mode = Fast;",
+		"\t}",
+		"}",
+	];
+	await rewriteCase(opts, [...decls, "function main():Void {", "\tfinal c = new Config { port = 1 };", "\tprintln(c.port);", "}"],
+		"new Config", "Fill missing fields", (text) => {
+			assertIncludes(text, 'new Config { port = 1, name = "", ratio = 0.0, on = false, tags = [], mode = Mode.Fast, note = null };', "filled");
+		});
+	await rewriteCase(opts, [...decls, "function main():Void {", "\tfinal c = new Config {", "\t\tport = 1,", "\t};", "\tprintln(c.port);", "}"],
+		"port = 1", "Fill missing fields", (text) => {
+			assertIncludes(text, '\t\tport = 1,\n\t\tname = "",', "multiline");
+		});
+});
+
+test("fill-fields: struct and structure typedef literal", async (opts) => {
+	const main = (decl, line) => [...decl, "function main():Void {", line, "\tprintln(p.x);", "}"];
+	await rewriteCase(opts, main(["struct Point {", "\tpublic var x:Int;", "\tpublic var y:Int;", "\tpublic function new() {", "\t\tx = 0;", "\t\ty = 0;", "\t}", "}"], "\tfinal p = new Point {};"),
+		"new Point", "Fill missing fields", (text) => assertIncludes(text, "new Point {x = 0, y = 0};", "struct"));
+	await rewriteCase(opts, main(["typedef Point = {", "\tvar x:Int;", "\tvar y:String;", "}"], "\tfinal p:Point = {x: 1};"),
+		"x: 1", "Fill missing fields", (text) => assertIncludes(text, 'final p:Point = {x: 1, y: ""};', "typedef"));
+});
+
+test("expand-result: statement, declaration and parameter", async (opts) => {
+	const load = ["function load():Result<Int, String>", "\treturn Ok(1);", ""];
+	await rewriteCase(opts, [...load, "function main():Void {", "\tload();", "}"], "load", "Expand Result switch",
+		(text) => assertIncludes(text, "\tswitch (load()) {\n\t\tcase Ok(value):\n\t\tcase Err(error):\n\t}", "replaced"), 1);
+	await rewriteCase(opts, [...load, "function main():Void {", "\tfinal value = load();", "}"], "value", "Expand Result switch",
+		(text) => assertIncludes(text, "final value = load();\n\tswitch (value) {\n\t\tcase Ok(value2):", "after decl"));
+});
+
+test("null-check and coalesce", async (opts) => {
+	const base = ["function find():Null<String>", "\treturn null;", "", "function main():Void {", "\tfinal name = find();", "\tprintln(name);", "}"];
+	await rewriteCase(opts, base, "name", "Wrap in null check",
+		(text) => assertIncludes(text, "\tif (name != null) {\n\t\tprintln(name);\n\t}", "wrapped"), 1);
+	await rewriteCase(opts, base, "name", "Coalesce",
+		(text) => assertIncludes(text, 'println(name ?? "");', "coalesced"), 1);
+	await rewriteCase(opts, base, "name", "Wrap in null check",
+		(text) => assertIncludes(text, "final name = find();\n\tif (name != null) {\n\t}", "after decl"));
+});
+
+test("var/final: convert both ways and refuse reassigned", async (opts) => {
+	const main = (body) => ["function main():Void {", ...body, "}"];
+	await rewriteCase(opts, main(["\tvar a = 1;", "\tprintln(a);"]), "a = 1", "Convert var to final",
+		(text) => assertIncludes(text, "final a = 1;", "to final"));
+	await rewriteCase(opts, main(["\tfinal a = 1;", "\tprintln(a);"]), "a = 1", "Convert final to var",
+		(text) => assertIncludes(text, "var a = 1;", "to var"));
+	await rewriteCase(opts, main(["\tvar a = 1;", "\ta += 1;", "\tprintln(a);"]), "a = 1", "Convert var to final", null);
+});
+
+test("invert-if: comparisons, negation, compound, float, else-if", async (opts) => {
+	const fn = (cond, type = "Int", tail = "else {") => [
+		`function pick(a:${type}, b:${type}, ok:Bool):String {`,
+		`\tif (${cond}) {`,
+		"\t\treturn \"yes\";",
+		`\t} ${tail}`,
+		"\t\treturn \"no\";",
+		"\t}",
+		"}",
+		"function main():Void {}",
+	];
+	const cases = [
+		["a == b", "a != b", "Int"],
+		["a < b", "a >= b", "Int"],
+		["!ok", "ok", "Int"],
+		["ok", "!ok", "Int"],
+		["ok && a > b", "!(ok && a > b)", "Int"],
+		["a < b", "!(a < b)", "Float"],
+	];
+	for (const [cond, expected, type] of cases) {
+		await rewriteCase(opts, fn(cond, type), "if", "Invert if condition", (text) => {
+			assertIncludes(text, `if (${expected}) {\n\t\treturn "no";\n\t} else {\n\t\treturn "yes";`, cond);
+		});
+	}
+	await rewriteCase(opts, fn("ok", "Int", "else if (a > b) {\n\t\treturn \"mid\";\n\t} else {"), "if", "Invert if condition",
+		(text) => assertIncludes(text, "if (!ok) {\n\t\tif (a > b) {", "else-if wrapped"));
+});
+
+test("inline-function: precedence, statement call, unsafe refusals", async (opts) => {
+	const lines = (helper, body) => [...helper, "", "function main():Void {", ...body, "}"];
+	const sum = ["function sum(a:Int, b:Int):Int {", "\treturn a + b;", "}"];
+	await rewriteCase(opts, lines(sum, ["\tfinal x = 2;", "\tprintln(sum(x * 2, x > 1 ? 1 : 0) * 3);"]), "sum(x", "Inline function",
+		(text) => assertIncludes(text, "println((x * 2 + (x > 1 ? 1 : 0)) * 3);", "parens"));
+	const twice = ["function twice(a:Int):Int", "\treturn a * 2;"];
+	await rewriteCase(opts, lines(twice, ["\tfinal y = 10 - twice(1 + 2);", "\tprintln(y);"]), "twice(1", "Inline function",
+		(text) => assertIncludes(text, "final y = 10 - ((1 + 2) * 2);", "arg parens"));
+	const dup = ["function square(a:Int):Int", "\treturn a * a;", "function next():Int", "\treturn 4;"];
+	await rewriteCase(opts, lines(dup, ["\tprintln(square(next()));"]), "square(next", "Inline function", null);
+	const rec = ["function fact(n:Int):Int", "\treturn n <= 1 ? 1 : n * fact(n - 1);"];
+	await rewriteCase(opts, lines(rec, ["\tprintln(fact(3));"]), "fact(3", "Inline function", null);
+	const early = ["function pos(n:Int):Int {", "\tif (n < 0)", "\t\treturn 0;", "\treturn n;", "}"];
+	await rewriteCase(opts, lines(early, ["\tprintln(pos(3));"]), "pos(3", "Inline function", null);
+});
+
 // --- Runner ---
 
 async function main() {

@@ -7,7 +7,7 @@ import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable;
 
 /**
- * `Inline variable` refactoring code action with operator-precedence parenthesization,
+ * `Inline variable` and `Inline function` refactoring code actions with operator-precedence parenthesization,
  * shadowing, mutation, side-effect, interpolation, and shorthand named-argument safety checks.
  */
 @:allow(compiler.service)
@@ -210,6 +210,279 @@ class CodeActionInline {
 		});
 	}
 
+	static function addInlineFunctionAction(service:LanguageService, state:ModuleState, start:Int, end:Int,
+			result:Array<CodeAction>):Void {
+		if (end - start > 256 || state.ast == null)
+			return;
+		state = service.ensureBodiesIndexed(state, null, start);
+		var model = service.modelOf(state),
+			tokens = LanguageService.effectiveTokens(state),
+			ast = LanguageService.effectiveAst(state);
+		if (model == null || tokens == null || ast == null)
+			return;
+		var file = state.source;
+
+		// `name(…)`, unqualified, with the cursor on the name or the selection within the call.
+		var callTok = -1, closeTok = -1;
+		for (i in 1...tokens.length - 1) {
+			var tok = TokenId.ofRow(i);
+			if (tokens.start(tok) > start)
+				break;
+			if (tokens.kind(tok) != TokenKind.Identifier || tokens.kind(TokenId.ofRow(i + 1)) != TokenKind.LeftParen)
+				continue;
+			var previous = tokens.kind(TokenId.ofRow(i - 1));
+			if (previous == TokenKind.Dot || previous == TokenKind.QuestionDot || previous == TokenKind.Function
+				|| previous == TokenKind.New)
+				continue;
+			var close = CodeActionSyntax.findMatchingRightParen(tokens, i + 1, tokens.length - 1);
+			if (close < 0 || end > tokens.end(TokenId.ofRow(close)))
+				continue;
+			if (start <= tokens.end(tok) || (start == tokens.start(tok) && end == tokens.end(TokenId.ofRow(close)))) {
+				callTok = i;
+				closeTok = close;
+				break;
+			}
+		}
+		if (callTok < 0)
+			return;
+		var name = tokens.text(TokenId.ofRow(callTok));
+		var callStart = tokens.start(TokenId.ofRow(callTok));
+		var visible = model.index.completionContext(callStart).locals;
+		for (local in visible)
+			if (local.name == name)
+				return;
+
+		var enclosing:Null<compiler.syntax.Ast.AstClass> = null;
+		for (cls in ast.classes)
+			if (callStart >= cls.span.start && callStart <= cls.span.end)
+				enclosing = cls;
+		var fn:Null<compiler.syntax.Ast.AstFunction> = null;
+		if (enclosing != null)
+			for (method in enclosing.methods)
+				if (method.name == name) {
+					// A method a subclass may override is not the one that runs.
+					if (!method.isStatic && method.visibility != Private && method.visibility != Unwritten)
+						return;
+					if (!method.isStatic && isOverridden(service, name))
+						return;
+					fn = method;
+				}
+		if (fn == null)
+			for (candidate in ast.functions)
+				if (candidate.name == name)
+					fn = candidate;
+		if (fn == null || fn.isDynamic == true || fn.isAsync == true || fn.isExtern == true
+			|| (fn.typeParameters != null && fn.typeParameters.length > 0))
+			return;
+
+		var declTok = -1;
+		for (i in 1...tokens.length) {
+			var tok = TokenId.ofRow(i);
+			if (tokens.start(tok) > fn.span.end)
+				break;
+			if (tokens.start(tok) >= fn.span.start && tokens.kind(tok) == TokenKind.Identifier
+				&& tokens.text(tok) == name
+				&& tokens.kind(TokenId.ofRow(i - 1)) == TokenKind.Function) {
+				declTok = i;
+				break;
+			}
+		}
+		if (declTok < 0)
+			return;
+		var body = returnedExpression(tokens, declTok);
+		if (body == null || (callTok >= body.first && callTok <= body.last))
+			return;
+
+		var args = callArguments(tokens, callTok + 1, closeTok);
+		if (args == null || args.length != fn.arguments.length)
+			return;
+
+		// The body's names must mean at the call what they mean in the function.
+		var uses:Array<{token:Int, argument:Int}> = [];
+		for (i in body.first...body.last + 1) {
+			var tok = TokenId.ofRow(i);
+			switch tokens.kind(tok) {
+				case Arrow, Function, Switch, LeftBrace, Assign, PlusAssign, MinusAssign, StarAssign, SlashAssign,
+					PercentAssign, AndAssign, OrAssign, XorAssign, Increment, Decrement:
+					return;
+				default:
+			}
+			var text = tokens.text(tok);
+			if (text.startsWith("'") && text.contains("$"))
+				return;
+			if (tokens.kind(tok) == TokenKind.Dollar)
+				return;
+			if (tokens.kind(tok) != TokenKind.Identifier)
+				continue;
+			var previous = tokens.kind(TokenId.ofRow(i - 1));
+			if (previous == TokenKind.Dot || previous == TokenKind.QuestionDot)
+				continue;
+			if (text == name)
+				return;
+			var parameter = -1;
+			for (index in 0...fn.arguments.length)
+				if (fn.arguments[index].name == text)
+					parameter = index;
+			if (parameter >= 0) {
+				uses.push({token: i, argument: parameter});
+				continue;
+			}
+			for (local in visible)
+				if (local.name == text)
+					return;
+			if (enclosing != null && !enclosing.methods.contains(fn)) {
+				for (field in enclosing.fields)
+					if (field.name == text)
+						return;
+				for (method in enclosing.methods)
+					if (method.name == text)
+						return;
+			}
+		}
+
+		// An argument that does something runs once and before the rest of the body, as it did before the call.
+		var effects = 0;
+		for (index in 0...args.length) {
+			var arg = args[index];
+			if (!hasPotentialSideEffects(tokens, arg.first, arg.last))
+				continue;
+			effects++;
+			var count = uses.filter(use -> use.argument == index).length;
+			if (effects > 1 || count != 1 || uses[0].argument != index || uses[0].token != body.first)
+				return;
+		}
+
+		var from = tokens.start(TokenId.ofRow(body.first)), to = tokens.end(TokenId.ofRow(body.last));
+		var replacement = new std.text.StringBuilder();
+		var copied = from;
+		for (use in uses) {
+			var arg = args[use.argument];
+			var tok = TokenId.ofRow(use.token);
+			var argText = file.slice(tokens.start(TokenId.ofRow(arg.first)), tokens.end(TokenId.ofRow(arg.last)));
+			var precedence = expressionPrecedence(tokens, arg.first, arg.last);
+			replacement.append(file.slice(copied, tokens.start(tok)));
+			replacement.append(needsParensForInline(tokens, use.token, precedence) ? '($argText)' : argText);
+			copied = tokens.end(tok);
+		}
+		replacement.append(file.slice(copied, to));
+		var text = replacement.toString();
+
+		var statement = tokens.kind(TokenId.ofRow(closeTok + 1)) == TokenKind.Semicolon
+			&& switch tokens.kind(TokenId.ofRow(callTok - 1)) {
+				case LeftBrace, RightBrace, Semicolon: true;
+				default: false;
+			};
+		var isCall = tokens.kind(TokenId.ofRow(body.last)) == TokenKind.RightParen
+			&& tokens.kind(TokenId.ofRow(body.first)) == TokenKind.Identifier;
+		if (statement && !isCall)
+			return;
+		var bodyPrecedence = expressionPrecedence(tokens, body.first, body.last);
+		if (needsParensBetween(tokens, callTok - 1, closeTok + 1, bodyPrecedence))
+			text = '($text)';
+
+		result.push({
+			id: "refactor.inline:function:" + callStart,
+			title: 'Inline function \'$name\'',
+			diagnostic: null,
+			preferred: false,
+			kind: "refactor.inline",
+			edits: [
+				{
+					path: file.path,
+					span: new SourceSpan(file, callStart, tokens.end(TokenId.ofRow(closeTok))),
+					replacement: text,
+					revision: state.revision,
+					stale: false
+				}
+			]
+		});
+	}
+
+	static function isOverridden(service:LanguageService, name:String):Bool {
+		for (module in service.compiler.modules) {
+			var ast = LanguageService.effectiveAst(module);
+			if (ast == null)
+				continue;
+			for (cls in ast.classes)
+				for (method in cls.methods)
+					if (method.name == name && method.isOverride == true)
+						return true;
+		}
+		return false;
+	}
+
+	/** The expression of a function whose body is one `return`, written with or without braces. */
+	static function returnedExpression(tokens:TokenTable, declTok:Int):Null<{first:Int, last:Int}> {
+		if (declTok + 1 >= tokens.length || tokens.kind(TokenId.ofRow(declTok + 1)) != TokenKind.LeftParen)
+			return null;
+		var cursor = CodeActionSyntax.findMatchingRightParen(tokens, declTok + 1, tokens.length - 1);
+		if (cursor < 0)
+			return null;
+		var braced = false;
+		// Past the return type, whose own braces open after `:`, `<`, `>` or `,`.
+		while (++cursor < tokens.length) {
+			var kind = tokens.kind(TokenId.ofRow(cursor));
+			if (kind == TokenKind.Return)
+				break;
+			if (kind == TokenKind.LeftBrace) {
+				var previous = tokens.kind(TokenId.ofRow(cursor - 1));
+				if (previous != TokenKind.Colon && previous != TokenKind.Less && previous != TokenKind.Comma) {
+					braced = true;
+					cursor++;
+					break;
+				}
+			}
+			if (kind == TokenKind.Function || kind == TokenKind.Eof)
+				return null;
+		}
+		if (cursor + 1 >= tokens.length || tokens.kind(TokenId.ofRow(cursor)) != TokenKind.Return)
+			return null;
+		var first = cursor + 1, depth = 0;
+		for (i in first...tokens.length) {
+			switch tokens.kind(TokenId.ofRow(i)) {
+				case LeftParen, LeftBracket, LeftBrace:
+					depth++;
+				case RightParen, RightBracket, RightBrace:
+					if (--depth < 0)
+						return null;
+				case Semicolon if (depth == 0):
+					if (i == first
+						|| (braced
+						&& (i + 1 >= tokens.length || tokens.kind(TokenId.ofRow(i + 1)) != TokenKind.RightBrace)))
+						return null;
+					return {first: first, last: i - 1};
+				default:
+			}
+		}
+		return null;
+	}
+
+	/** The token ranges of a call's arguments, or null when one is named. */
+	static function callArguments(tokens:TokenTable, open:Int, close:Int):Null<Array<{first:Int, last:Int}>> {
+		var args:Array<{first:Int, last:Int}> = [], depth = 0, first = open + 1;
+		for (i in open + 1...close + 1) {
+			var kind = tokens.kind(TokenId.ofRow(i));
+			if (i == close || (kind == TokenKind.Comma && depth == 0)) {
+				if (i == first)
+					return i == close ? args : null;
+				if (tokens.kind(TokenId.ofRow(first)) == TokenKind.Identifier && first + 1 < i
+					&& tokens.kind(TokenId.ofRow(first + 1)) == TokenKind.Colon)
+					return null;
+				args.push({first: first, last: i - 1});
+				first = i + 1;
+				continue;
+			}
+			switch kind {
+				case LeftParen, LeftBracket, LeftBrace:
+					depth++;
+				case RightParen, RightBracket, RightBrace:
+					depth--;
+				default:
+			}
+		}
+		return args;
+	}
+
 	static function parseSingleVarInitializer(tokens:TokenTable,
 			nameTok:Int):Null<{
 				initStartTok:Int,
@@ -369,11 +642,15 @@ class CodeActionInline {
 		return minPrec;
 	}
 
-	static function needsParensForInline(tokens:TokenTable, refTok:Int, initPrec:Int):Bool {
+	static function needsParensForInline(tokens:TokenTable, refTok:Int, initPrec:Int):Bool
+		return needsParensBetween(tokens, refTok - 1, refTok + 1, initPrec);
+
+	/** Whether an expression of precedence `initPrec` needs parentheses between the tokens `prevTok` and `nextTok`. */
+	static function needsParensBetween(tokens:TokenTable, prevTok:Int, nextTok:Int, initPrec:Int):Bool {
 		if (initPrec >= 10)
 			return false;
-		if (refTok + 1 < tokens.length) {
-			var next = TokenId.ofRow(refTok + 1);
+		if (nextTok < tokens.length) {
+			var next = TokenId.ofRow(nextTok);
 			var nextKind = tokens.kind(next);
 			if (nextKind == TokenKind.Dot || nextKind == TokenKind.QuestionDot || nextKind == TokenKind.LeftBracket
 				|| nextKind == TokenKind.LeftParen)
@@ -386,8 +663,8 @@ class CodeActionInline {
 					return true;
 			}
 		}
-		if (refTok > 0) {
-			var prev = TokenId.ofRow(refTok - 1);
+		if (prevTok >= 0) {
+			var prev = TokenId.ofRow(prevTok);
 			var prevKind = tokens.kind(prev);
 			if (prevKind == TokenKind.Not || prevKind == TokenKind.BitNot || prevKind == TokenKind.Increment
 				|| prevKind == TokenKind.Decrement)

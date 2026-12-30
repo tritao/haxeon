@@ -25,8 +25,8 @@ import compiler.types.Monomorphs;
 /**
  * Code-action and quick-fix coordinator for `LanguageService`.
  * Dispatches switch coverage (`CodeActionSwitch`), auto-imports and import organization
- * (`CodeActionImports`), extract refactorings (`CodeActionExtract`), and variable inlining
- * (`CodeActionInline`), and implements lightweight diagnostic quick fixes directly.
+ * (`CodeActionImports`), extract refactorings (`CodeActionExtract`), variable and function
+ * inlining (`CodeActionInline`) and everyday rewrites (`CodeActionRewrite`), and implements lightweight diagnostic quick fixes directly.
  */
 @:allow(compiler.service)
 class LanguageServiceCodeActions {
@@ -92,6 +92,8 @@ class LanguageServiceCodeActions {
 		CodeActionExtract.addExtractLocalVariableAction(service, state, start, end, result);
 		CodeActionExtract.addExtractFunctionAction(service, state, start, end, result);
 		CodeActionInline.addInlineVariableAction(service, state, start, end, result);
+		CodeActionInline.addInlineFunctionAction(service, state, start, end, result);
+		CodeActionRewrite.addRewriteActions(service, state, start, end, result);
 		return result;
 	}
 
