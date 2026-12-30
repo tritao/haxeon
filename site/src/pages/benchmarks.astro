@@ -1997,12 +1997,14 @@ const strippedNote =
         const cy = sy(p.runtimeNorm);
         const r = p.isHaxeon ? 6.5 : 5;
         const exclR = p.isHaxeon ? 16 : 12;
+        const ownExclR = p.isHaxeon ? 15 : r + 3;
         return {
           p,
           cx,
           cy,
           r,
           dotBox: { x0: cx - exclR, y0: cy - exclR, x1: cx + exclR, y1: cy + exclR } as Box,
+          ownDotBox: { x0: cx - ownExclR, y0: cy - ownExclR, x1: cx + ownExclR, y1: cy + ownExclR } as Box,
           w: Math.max(28, p.label.length * (p.isHaxeon ? 9.0 : 8.2) + 12),
           h: p.isHaxeon ? 18 : 16,
         };
@@ -2081,7 +2083,7 @@ const strippedNote =
           // Dot collision penalty against EVERY dot, plus ownership clarity (don't sit closer to another dot).
           const dOwn = boxDistToPoint(box, cx, cy);
           for (const other of plotted) {
-            const a = overlapArea(box, other.dotBox);
+            const a = overlapArea(box, other === item ? other.ownDotBox : other.dotBox);
             if (a > 0) score += 6000 + a * 80;
             if (other !== item) {
               const dOther = boxDistToPoint(box, other.cx, other.cy);
