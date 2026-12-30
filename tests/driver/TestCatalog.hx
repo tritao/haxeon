@@ -94,6 +94,7 @@ class TestCatalog {
 		"WarmStageFactsMain",
 		"CalleeEffectsWarmEditMain",
 		"OwnerAliasWarmEditMain",
+		"SignaturePatchWarmEditMain",
 		"IrPackedBodyMain",
 		"RetainedColumnsMain",
 		"KeptTablesWarmMain",

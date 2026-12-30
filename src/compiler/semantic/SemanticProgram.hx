@@ -2,9 +2,11 @@ package compiler.semantic;
 
 import compiler.core.InternalError;
 import compiler.core.QualifiedName;
+import compiler.core.Source.SourceSpan;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
+import compiler.core.WideDigest;
 import compiler.semantic.DeclarationLifecycle.DeclarationStage;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstArgument;
@@ -13,6 +15,8 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstInterface;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstFunctions;
+import compiler.syntax.CanonicalDigest;
+import compiler.syntax.CanonicalDigest.PositionsCount;
 import compiler.types.AccessorSignatures;
 import compiler.types.DeclarationIndex;
 import compiler.types.TypeRelations;
@@ -40,6 +44,9 @@ typedef SemanticMethodInfo = {
 
 /** Validated global semantic facts for one canonical, assembled program. */
 class SemanticProgram {
+	/** How many classes `patchClasses` patches without asking how large a part of the program they are. */
+	static inline final MANY_PATCHES = 32;
+
 	public final program:AstProgram;
 
 	/**
@@ -268,13 +275,7 @@ class SemanticProgram {
 		if (isLazy || toleratesInDeclarations() || declarations.revision != declarationsRevision
 			|| !declarations.sameLeftOut(leftOut))
 			return null;
-		if (!sameObjectArray(program.aliases, current.aliases)
-			|| !sameObjectArray(program.enums, current.enums)
-			|| !sameObjectArray(program.abstracts, current.abstracts)
-			|| !sameNullableObjectArray(program.dimensions, current.dimensions)
-			|| !sameObjectArray(program.interfaces, current.interfaces)
-			|| !sameObjectArray(program.functions, current.functions)
-			|| program.classes.length != current.classes.length)
+		if (program.classes.length != current.classes.length || !sameDeclarationsAsWritten(current))
 			return null;
 		var patches:Array<{index:Int, prev:AstClass, next:AstClass, raw:AstClass}> = [];
 		var hasExternChange = false, hasGenericPatch = false, hasParallelMeta = false, hasStructPatch = false;
@@ -299,7 +300,8 @@ class SemanticProgram {
 				hasParallelMeta = true;
 			patches.push({index: index, prev: prev, next: inferred, raw: cur});
 		}
-		if (patches.length == 0)
+		// Patching most of the program costs more than analysing it.
+		if (patches.length == 0 || (patches.length > MANY_PATCHES && patches.length * 2 > current.classes.length))
 			return null;
 		var nextClasses = program.classes.copy();
 		var nextClassSources:Array<Null<AstClass>> = [
@@ -403,23 +405,73 @@ class SemanticProgram {
 		};
 	}
 
-	static function sameObjectArray<T>(left:Array<T>, right:Array<T>):Bool {
+	/**
+	 * Whether every declaration but the classes is written as this program has it, positions included: the same object, or
+	 * one parsed again from text that says the same at the same place, as an edit of a body below it leaves it. This program
+	 * then stays on its own objects.
+	 */
+	function sameDeclarationsAsWritten(current:AstProgram):Bool {
+		var digest = new WideDigest(), canonical = new CanonicalDigest(digest);
+		if (!sameWritten(program.aliases, current.aliases, digest, decl -> decl.span,
+			decl -> canonical.alias(decl, Offsets)))
+			return false;
+		if (!sameWritten(program.enums, current.enums, digest, decl -> decl.span, decl -> {
+			nameAt(digest, decl.nameSpan);
+			canonical.enumDeclaration(decl, Offsets);
+		}))
+			return false;
+		if (!sameWritten(program.abstracts, current.abstracts, digest, decl -> decl.span, decl -> {
+			nameAt(digest, decl.nameSpan);
+			canonical.abstractDeclaration(decl, Offsets);
+		}))
+			return false;
+		var dimensions = program.dimensions, currentDimensions = current.dimensions;
+		if (dimensions == null || currentDimensions == null) {
+			if (dimensions != currentDimensions)
+				return false;
+		} else if (!sameWritten(dimensions, currentDimensions, digest, decl -> decl.span,
+			decl -> canonical.dimensionDeclaration(decl, Offsets)))
+			return false;
+		if (!sameWritten(program.interfaces, current.interfaces, digest, decl -> decl.span, decl -> {
+			nameAt(digest, decl.nameSpan);
+			canonical.interfaceDeclaration(decl, Offsets);
+		}))
+			return false;
+		return sameWritten(program.functions, current.functions, digest, decl -> decl.span,
+			decl -> canonical.functionDeclaration(decl, Offsets));
+	}
+
+	static function nameAt(digest:WideDigest, span:Null<SourceSpan>):Void {
+		digest.int(span == null ? -1 : span.start);
+		digest.int(span == null ? -1 : span.end);
+	}
+
+	/**
+	 * Whether `left` and `right` hold, in order, the same declarations or ones on the same lines that `write` digests the
+	 * same into `digest`. The lines are compared by themselves: a digest counts none for a text that was released.
+	 */
+	static function sameWritten<T>(left:Array<T>, right:Array<T>, digest:WideDigest, spanOf:(T) -> SourceSpan,
+			write:(T) -> Void):Bool {
 		if (left == right)
 			return true;
 		if (left.length != right.length)
 			return false;
-		for (i in 0...left.length)
-			if (left[i] != right[i])
+		for (i in 0...left.length) {
+			if (left[i] == right[i])
+				continue;
+			var before = spanOf(left[i]), after = spanOf(right[i]);
+			if (before.file.lineAt(before.start) != after.file.lineAt(after.start)
+				|| before.file.lineAt(before.end) != after.file.lineAt(after.end))
 				return false;
+			write(left[i]);
+			digest.finish();
+			var first = digest.first, second = digest.second, third = digest.third, fourth = digest.fourth;
+			write(right[i]);
+			digest.finish();
+			if (first != digest.first || second != digest.second || third != digest.third || fourth != digest.fourth)
+				return false;
+		}
 		return true;
-	}
-
-	static function sameNullableObjectArray<T>(left:Null<Array<T>>, right:Null<Array<T>>):Bool {
-		if (left == right)
-			return true;
-		if (left == null || right == null)
-			return false;
-		return sameObjectArray(left, right);
 	}
 
 	static function sameClassHeader(a:AstClass, b:AstClass):Bool

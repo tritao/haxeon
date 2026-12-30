@@ -182,8 +182,9 @@ class FrontendPrunePhase {
 			reached:ProgramUnits.ProgramUnitsMark):Bool {
 		var moduleId = build.context.state.inputs.moduleId(state.name),
 			record = build.context.state.modulePrunes.kept(moduleId);
+		// Only a build that lowers keeps a function for its pending IR (`pruneModule`); an analysis leaves it pending.
 		if (record == null || record.prunedIn != count - 1 || record.parseVersion != state.parseVersion
-			|| record.unitsVersion != state.units.version || state.units.anyPending())
+			|| record.unitsVersion != state.units.version || (build.lowerToIr && state.units.anyPending()))
 			return false;
 		// A module that joined the program only for the shared helpers it holds (`ProgramUnits`) was not assembled: none of its
 		// declarations' functions are the program's, and a prune made while it was assembled kept them.
