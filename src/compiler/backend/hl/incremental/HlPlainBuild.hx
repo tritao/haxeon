@@ -17,7 +17,8 @@ class HlPlainBuild {
 	 * `plainTableUses` summary so settled restarts decode no stored bodies (`IrReachability.trimTablesFromSummary`); otherwise scans
 	 * the kept functions directly (`IrReachability.trimTablesFromProgram`). When `program` was not pruned by `IrPipeline`
 	 * (`program.reachedNatives == null`, e.g. standalone `HlBackend` tests), prunes from `program.entryPoint` first.
-	 * `program` itself keeps everything (other backends and tools read it).
+	 * `program` itself keeps everything (other backends and tools read it). With `queries`, the result carries them
+	 * (`HlSessionProgram`).
 	 */
 	public static function trim(program:IrProgram, checkReuse:Bool = false, ?queries:HlFunctionQueries,
 			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):IrProgram {
@@ -39,7 +40,7 @@ class HlPlainBuild {
 		}
 		if (checkReuse)
 			IrReachability.checkTables(trimmed);
-		return trimmed;
+		return queries == null ? trimmed : new HlSessionProgram(trimmed, queries);
 	}
 
 	/** Trims `program`'s tables to `uses`, taking those of the session's last build when the trim would read the same. */

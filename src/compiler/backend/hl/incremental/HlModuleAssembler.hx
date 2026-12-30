@@ -1060,6 +1060,20 @@ class HlModuleAssembler {
 	}
 
 	/**
+	 * Gives every function of `module` that was kept from an earlier build (`HlCode.relocations`) the indices this build's tables
+	 * give it. Each one whose indices did not move stays the object it was.
+	 */
+	static function materialize(module:HlCode):Void {
+		var relocations = module.relocations;
+		if (relocations == null)
+			return;
+		var remap = new HlSymbolRequest.HlRemap(), functions = module.functions;
+		for (position in 0...functions.length)
+			functions[position] = relocations.materialize(position, remap);
+		module.relocations = null;
+	}
+
+	/**
 	 * `movesSlot`: whether a function whose signature changed takes a new slot (`PatchPlanner.movesOnSignatureChange`), told from
 	 * `program` alone when not given. `resumed`: the
 	 * functions of the module a session resumed from (`SessionState.rehydrationBaseline`), encoded as this assembler's cache held
@@ -1072,6 +1086,16 @@ class HlModuleAssembler {
 			?verified:IrVerifyProgram,
 			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange):HlAssemblyResult {
 		var startedAt = Clock.unixTime() * 1000.0, sources = this.sources ?? new SourceAnchors([]);
+		// An assembly for another backend to lower again keeps what its session's plain builds lowered (`HlSessionProgram`), from the
+		// process's second one.
+		var forBackend = keepsProgram && !livePatching && !initialized;
+		if (forBackend && queries == null && program is HlSessionProgram) {
+			var held = (cast program:HlSessionProgram).queries;
+			if (held.backendAssemblies++ > 0) {
+				queries = held;
+				checkReuse = held.database.checkReuse;
+			}
+		}
 		// Runtime calls the lowering writes a fast path for go through one helper each (`IrSharedRuntimeCalls`); a helper this module
 		// has not published yet is new code, which a patch must carry. A function that is the same object keeps the form the last
 		// build gave it, so the states a live session keeps to take back share it instead of each holding its own.
@@ -1386,6 +1410,9 @@ class HlModuleAssembler {
 			consumes ? IrFunction.soleBodies(ordered.functions) : null,
 			livePatching ? null : manifestInputs, slots, plain ? activeChange : null),
 			module = lowered.code;
+		// A backend that reads the module reads dense functions, with the indices this build's tables give them.
+		if (forBackend && queries != null)
+			materialize(module);
 		if (!livePatching)
 			loweredTables = lowered.tables;
 		reusedFunctions = lowered.reusedFunctions;

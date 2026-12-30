@@ -60,6 +60,12 @@ class HlFunctionQueries {
 	public var trimmedTables:Null<HlTrimmedTables> = null;
 
 	/**
+	 * How many programs this process assembled for a backend that lowers them again (`HlSessionProgram`). The first keeps nothing: a
+	 * process that builds once records no requests and holds no memos.
+	 */
+	public var backendAssemblies = 0;
+
+	/**
 	 * By the number of a function's name, what a plain build's lowering made of it: its code and requests, kept while the function is
 	 * its source or equal to it and every fact the lowering read (`HlLoweringView`) has the value it read. Nothing reads a memo through
 	 * the database, so a value made again is not compared. A query store keeps them (`HlLoweredStore`).
