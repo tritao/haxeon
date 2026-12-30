@@ -1,8 +1,8 @@
 package compiler.core;
 
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.DynamicJson;
 import compiler.core.Source.SourceFile;
-import haxe.Json;
 import std.bytes.Bytes;
 
 /** One HXON expression. */
@@ -193,7 +193,7 @@ class HxonParser {
 		var raw = slice(start);
 		var decoded:Dynamic;
 		try {
-			decoded = Json.parse(raw);
+			decoded = DynamicJson.parse(raw);
 		} catch (_:Exception) {
 			fail("Invalid string");
 			return "";

@@ -1,5 +1,6 @@
 package compiler.doc;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.doc.ApiModel.ApiArgument;
 import compiler.doc.ApiModel.ApiDeclaration;
@@ -9,7 +10,6 @@ import compiler.doc.ApiModel.ApiModule;
 import compiler.doc.ApiModel.ApiSource;
 import compiler.doc.ApiModel.ApiType;
 import compiler.doc.ApiModel.ApiTypeParameter;
-import haxe.Json;
 import std.text.StringBuilder;
 
 /**
@@ -248,7 +248,7 @@ private class JsonOutput {
 
 	public function field(name:String, write:() -> Void):Void {
 		separate();
-		buffer.append(Json.stringify(name));
+		buffer.append(DynamicJson.stringify(name));
 		buffer.append(":");
 		// The value follows its name: it is not an item of the object.
 		first.push(true);
@@ -286,7 +286,7 @@ private class JsonOutput {
 
 	public function scalar(value:Dynamic):Void {
 		separate();
-		buffer.append(Json.stringify(value));
+		buffer.append(DynamicJson.stringify(value));
 	}
 
 	public function nothing():Void {

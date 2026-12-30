@@ -2,10 +2,10 @@ package cli.live;
 
 import build.ProjectBuild;
 import cli.ProfileCapture;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.driver.Verbosity;
-import haxe.Json;
 import platform.Console;
 import platform.FileStatus;
 import platform.HostFiles;
@@ -416,7 +416,7 @@ class WatchRun {
 			liveHost,
 			output,
 			entry,
-			Json.stringify(arguments)
+			DynamicJson.stringify(arguments)
 		];
 		// An app's runner (docs/design/PROJECT_BUILDS.md) runs the module it is given by its option, the rest as its arguments.
 		if (runner)
@@ -764,7 +764,7 @@ class WatchRun {
 	/** The revision and reload reasons of the live publication the compiler just wrote, or null without one. */
 	static function publication(output:String):Null<{revision:Int, reloadReasons:Array<String>}> {
 		try {
-			var value:Dynamic = Json.parse(HostFiles.readText(output + ".live.patch.json"));
+			var value:Dynamic = DynamicJson.parse(HostFiles.readText(output + ".live.patch.json"));
 			if (!(value.revision is Int))
 				return null;
 			var reasons:Null<Array<Dynamic>> = value.reloadReasons;

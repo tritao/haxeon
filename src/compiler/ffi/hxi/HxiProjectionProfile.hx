@@ -1,7 +1,7 @@
 package compiler.ffi.hxi;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
-import haxe.Json;
 
 typedef HxiResultErrorProjection = {
 	final successValue:String;
@@ -86,7 +86,7 @@ class HxiProjectionProfile {
 	static function object(path:String, source:String):Dynamic {
 		var value:Dynamic;
 		try {
-			value = Json.parse(source);
+			value = DynamicJson.parse(source);
 		} catch (error:Exception) {
 			throw new InternalError('Invalid Haxe projection profile "$path": ${Std.string(error)}');
 		}

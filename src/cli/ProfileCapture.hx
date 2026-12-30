@@ -1,8 +1,8 @@
 package cli;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import haxe.Json;
 import platform.Console;
 import platform.HostFiles;
 import platform.HostSystem;
@@ -61,7 +61,7 @@ class ProfileCapture {
 		// capture.json describes one capture, so a directory holds one capture; recording the same path again replaces it.
 		var manifest = Paths.join([directory, "capture.json"]);
 		if (HostFiles.exists(manifest)) {
-			var artifacts:Dynamic = Reflect.field(Json.parse(HostFiles.readText(manifest)), "artifacts");
+			var artifacts:Dynamic = Reflect.field(DynamicJson.parse(HostFiles.readText(manifest)), "artifacts");
 			if (artifacts == null || Reflect.field(artifacts, "profile") != Paths.withoutDirectory(capture))
 				throw new InternalError('Capture directory $directory already holds another capture; choose an empty directory');
 		}
@@ -285,11 +285,11 @@ class ProfileCapture {
 			artifacts.perfetto = Paths.withoutDirectory(trace);
 		else
 			Console.writeError('haxeon: Perfetto export failed (status $status): $errors\n');
-		HostFiles.writeText(Paths.join([directory, "capture.json"]), Json.stringify({
+		HostFiles.writeText(Paths.join([directory, "capture.json"]), DynamicJson.stringify({
 			schemaVersion: 1,
 			kind: "haxeon.capture",
 			artifacts: artifacts
-		}, null, "  ") + "\n");
+		}, "  ") + "\n");
 		return status == 0 ? trace : null;
 	}
 

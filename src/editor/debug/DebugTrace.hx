@@ -1,5 +1,6 @@
 package editor.debug;
 
+import compiler.core.DynamicJson;
 import std.fs.Files;
 import std.process.Environment;
 import std.time.Clock;
@@ -18,7 +19,7 @@ class DebugTrace {
 			fields: fields
 		};
 		try {
-			_ = Files.appendText(path, haxe.Json.stringify(record) + "\n");
+			_ = Files.appendText(path, DynamicJson.stringify(record) + "\n");
 		} catch (_:Exception) {}
 	}
 }

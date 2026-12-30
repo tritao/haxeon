@@ -1,6 +1,7 @@
 package compiler.ffi.clang;
 
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import std.process.Environment;
 import std.process.OperatingSystem;
 import std.time.Clock;
@@ -11,7 +12,6 @@ import compiler.ffi.ProcessOutputCapture.ProcessCaptureResult;
 import compiler.ffi.clang.ClangInvocation.ClangInvocationOptions;
 import compiler.ffi.clang.ClangRecordLayouts.RecordLayout;
 import compiler.ffi.clang.ClangVtableLayouts.VtableLayout;
-import haxe.Json;
 import compiler.core.Paths;
 
 typedef ClangFrontendResult = {
@@ -39,7 +39,7 @@ class ClangFrontend {
 				ProcessOutputCapture.defaultDiagnosticLimit);
 		if (astProcess.exitCode != 0)
 			throw new InternalError('Clang could not import ${options.header}:\n${diagnostics(astProcess.stderr, astProcess.stderrTruncated)}');
-		var ast = Json.parse(astProcess.stdout),
+		var ast = DynamicJson.parse(astProcess.stdout),
 			layoutInput = options.language == "c++" ? cxxLayoutProbe(options.header, ast,
 				options.includes) : options.header,
 			layoutProcess:ProcessCaptureResult;

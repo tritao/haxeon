@@ -1,5 +1,6 @@
 package cli;
 
+import compiler.core.DynamicJson;
 import std.process.Child;
 import std.io.Reader;
 import std.io.Stdio;
@@ -31,7 +32,6 @@ import cli.live.WatchRun.WatchProfiling;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import compiler.driver.Verbosity;
-import haxe.Json;
 import std.bytes.Bytes;
 import compiler.core.Paths;
 import platform.BuildOutput;
@@ -441,7 +441,7 @@ class CliBuildCommands {
 				var planEnvironment:Dynamic = {};
 				for (key => value in environment)
 					Reflect.setField(planEnvironment, key, value);
-				HostFiles.writeText(Cli.resolvePath(launchPlan, Cli.invokedFrom), Json.stringify({
+				HostFiles.writeText(Cli.resolvePath(launchPlan, Cli.invokedFrom), DynamicJson.stringify({
 					command: hashlink,
 					arguments: arguments,
 					cwd: cwd,

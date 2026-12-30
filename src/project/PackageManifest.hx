@@ -2,11 +2,11 @@ package project;
 
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import compiler.core.UsageError;
-import haxe.Json;
 import platform.FileStatus;
 import platform.HostFiles;
 import platform.Target;
@@ -1047,7 +1047,7 @@ class PackageManifest {
 	public static function decode(path:String, content:String):Dynamic {
 		var raw:Dynamic;
 		try {
-			raw = isToml(path) ? TomlDocument.parse(content) : Json.parse(content);
+			raw = isToml(path) ? TomlDocument.parse(content) : DynamicJson.parse(content);
 		} catch (error:Exception) {
 			throw new InternalError('Could not parse $path: ${Std.string(error)}');
 		}
@@ -2056,7 +2056,7 @@ class PackageManifest {
 		var root = Paths.directory(wsFile);
 		var context:WorkspaceContext = try {
 			var content = HostFiles.readText(wsFile),
-				parsed:Dynamic = isToml(wsFile) ? TomlDocument.parse(content) : Json.parse(content),
+				parsed:Dynamic = isToml(wsFile) ? TomlDocument.parse(content) : DynamicJson.parse(content),
 				document = ManifestObject.tryOf(parsed, wsFile);
 			if (document == null) {
 				({

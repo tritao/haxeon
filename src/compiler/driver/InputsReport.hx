@@ -1,12 +1,12 @@
 package compiler.driver;
 
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import compiler.core.EmbeddedText.EmbeddedInput;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.driver.SourceManifestLoader.SourcePlaces;
 import compiler.modules.ModuleState;
-import haxe.Json;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
 
@@ -64,7 +64,7 @@ class InputsReport {
 		return report.getBytes();
 	}
 
-	/** The module's rows, each as `Json.stringify` writes it, joined as it joins the elements of an array. */
+	/** The module's rows, each as `DynamicJson.stringify` writes it, joined as it joins the elements of an array. */
 	static function rows(name:String, state:ModuleState, request:CompilerRequest, places:SourcePlaces):String {
 		// Explicit manifests use root-relative diagnostic paths; reports must name the physical input files.
 		var file = places.file(state.source.path), path = file == null ? state.source.path : DiskFiles.fullPath(file);
@@ -79,10 +79,10 @@ class InputsReport {
 			}
 		}
 		// The identity table's text is generated from every other module during the compile; its file is the input.
-		var rows = [Json.stringify([name, path, state.loadedDigest()])], embedded = state.embeddedInputs.copy();
+		var rows = [DynamicJson.stringify([name, path, state.loadedDigest()])], embedded = state.embeddedInputs.copy();
 		embedded.sort((left, right) -> Reflect.compare(left.path, right.path));
 		for (input in embedded)
-			rows.push(Json.stringify([name + ":embed", input.path, input.digest]));
+			rows.push(DynamicJson.stringify([name + ":embed", input.path, input.digest]));
 		return rows.join(",");
 	}
 

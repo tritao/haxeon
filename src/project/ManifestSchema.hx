@@ -1,5 +1,6 @@
 package project;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 
 /** Checks shared by the parsers of manifests, lockfiles and registry indexes. */
@@ -79,7 +80,7 @@ class ManifestObject {
 	public static function parseJson(content:String, path:String, ?kind:String):ManifestObject {
 		var parsed:Dynamic;
 		try {
-			parsed = haxe.Json.parse(content);
+			parsed = DynamicJson.parse(content);
 		} catch (error:Exception) {
 			throw new InternalError('Could not parse ${kind == null ? "" : kind + " "}$path: ${Std.string(error)}');
 		}

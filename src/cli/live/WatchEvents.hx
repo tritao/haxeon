@@ -1,6 +1,6 @@
 package cli.live;
 
-import haxe.Json;
+import compiler.core.DynamicJson;
 import platform.Console;
 import platform.HostFiles;
 import std.process.Environment;
@@ -70,7 +70,7 @@ class WatchEvents {
 	public static function encode(kind:String, ?build:Int, ?revision:Int, ?line:String, ?changedFiles:Array<String>,
 			?reloadReasons:Array<String>,
 			?message:String):String
-		return Json.stringify({
+		return DynamicJson.stringify({
 			kind: kind,
 			time: Math.ffloor(Clock.unixTime() * 1000.0),
 			build: build,

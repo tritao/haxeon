@@ -3,10 +3,10 @@ package cli.live;
 import build.BuildScope;
 import build.BuildSession;
 import build.ProjectBuild;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.driver.LiveRefusal;
-import haxe.Json;
 import platform.Console;
 import platform.HostFiles;
 import platform.ProcessStatus;
@@ -120,7 +120,7 @@ class AndroidWatch {
 			println("haxeon: the edit did not compile; fix it and save again");
 			return null;
 		}
-		var description:Dynamic = Json.parse(HostFiles.readText(output + ".live.json")),
+		var description:Dynamic = DynamicJson.parse(HostFiles.readText(output + ".live.json")),
 			identity = Base64.encode(HostFiles.readBytes(output + ".hli").sub(4, 16)),
 			revision:Int = description.revision;
 		if (description.requiresReload == true) {

@@ -1,8 +1,8 @@
 package project;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import haxe.Json;
 import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 import project.sources.PackageSource;
@@ -95,7 +95,7 @@ class PackageLockfile {
 				Reflect.setField(value, "checksum", entry.checksum);
 			packages.push(value);
 		}
-		return Json.stringify({version: VERSION, packages: packages}, null, "\t") + "\n";
+		return DynamicJson.stringify({version: VERSION, packages: packages}, "\t") + "\n";
 	}
 
 	public function save(path:String):Void {

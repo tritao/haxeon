@@ -1,6 +1,7 @@
 package compiler.driver;
 
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import std.time.Clock;
 import compiler.Compiler.CompileResult;
 import compiler.abi.AbiChangeSchema;
@@ -24,7 +25,6 @@ import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.Ir.IrProgram;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
-import haxe.Json;
 import std.encoding.Base64;
 import std.bytes.Bytes;
 import compiler.core.Paths;
@@ -235,7 +235,7 @@ class CompilerDriver {
 					deleteIfExists(request.output + ".hlp");
 				// The host applies a patch from this summary alone and finds functions by name in the module it runs.
 				var summary = request.output + ".live.patch.json";
-				DiskFiles.writeText(summary + ".tmp", Json.stringify({
+				DiskFiles.writeText(summary + ".tmp", DynamicJson.stringify({
 					revision: result.revision,
 					baseRevision: result.baseRevision,
 					moduleIdentity: Base64.encode(build.runtimeIdentity.sub(4, 16)),
@@ -247,7 +247,7 @@ class CompilerDriver {
 				replaceFile(summary + ".tmp", summary);
 				var manifest = request.output + ".live.json";
 				var temporary = manifest + ".tmp";
-				DiskFiles.writeText(temporary, Json.stringify({
+				DiskFiles.writeText(temporary, DynamicJson.stringify({
 					revision: result.revision,
 					baseRevision: result.baseRevision,
 					unchanged: result.unchanged,

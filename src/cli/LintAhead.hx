@@ -1,10 +1,10 @@
 package cli;
 
+import compiler.core.DynamicJson;
 import std.thread.Semaphore;
 import build.execution.CompilerClient;
 import build.execution.CompilerClient.ServedLint;
 import compiler.driver.CompilerServerProtocol.WorkspaceLintRequest;
-import haxe.Json;
 import platform.BuildOutput;
 
 /** A line a lint printed, and whether it goes to standard error. */
@@ -42,7 +42,7 @@ class LintAhead {
 	public function start(requests:Array<WorkspaceLintRequest>):Void {
 		for (request in requests)
 			started.push({
-				key: Json.stringify(request),
+				key: DynamicJson.stringify(request),
 				request: request,
 				lines: [],
 				done: new Semaphore(),
@@ -64,7 +64,7 @@ class LintAhead {
 
 	/** Prints what `request` found, once it has, and gives its status as `serve` does; asks now if it was not started. */
 	public function take(request:WorkspaceLintRequest):Null<Int> {
-		var key = Json.stringify(request);
+		var key = DynamicJson.stringify(request);
 		for (entry in started)
 			if (entry.key == key) {
 				started.remove(entry);

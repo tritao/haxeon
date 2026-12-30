@@ -1,6 +1,6 @@
 package editor.debug;
 
-import haxe.Json;
+import compiler.core.DynamicJson;
 import std.bytes.Bytes;
 import std.io.BufferedReader;
 import std.io.IoError;
@@ -33,7 +33,7 @@ class DapConnection {
 				var message:Null<String> = try receive() catch (_:EndOfInput) null;
 				if (message == null)
 					break;
-				var request:Dynamic = Json.parse(message);
+				var request:Dynamic = DynamicJson.parse(message);
 				if (request.type == "request") {
 					var received:DapRequest = {seq: request.seq,
 						command: (request.command: Null<String>) ?? "",
@@ -71,7 +71,7 @@ class DapConnection {
 	function send(message:Dynamic):Void {
 		var record:Dynamic = withoutNulls(message);
 		record.seq = ++sequence;
-		var bytes = Bytes.ofString(Json.stringify(record));
+		var bytes = Bytes.ofString(DynamicJson.stringify(record));
 		check(output.writeText('Content-Length: ${bytes.length}\r\n\r\n'));
 		check(output.write(bytes));
 		check(output.flush());

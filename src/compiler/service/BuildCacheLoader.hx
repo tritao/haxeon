@@ -3,6 +3,7 @@ package compiler.service;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.driver.QueryStoreFiles;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
@@ -14,7 +15,6 @@ import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitLoader;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.query.QueryStoreIdentity;
-import haxe.Json;
 
 private enum CacheSetting {
 	Off;
@@ -266,7 +266,7 @@ class BuildCacheLoader {
 			return false;
 		var base:Dynamic;
 		try {
-			base = Json.parse(project.before);
+			base = DynamicJson.parse(project.before);
 		} catch (_:Exception) {
 			return false;
 		}

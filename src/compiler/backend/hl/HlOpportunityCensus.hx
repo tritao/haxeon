@@ -1,5 +1,6 @@
 package compiler.backend.hl;
 
+import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
 import compiler.ir.inspect.IrOpportunityCensus;
 
@@ -34,7 +35,7 @@ class HlOpportunityCensus {
 				IrOpportunityCensus.addOpcode(histogram, IrOpportunityCensus.constructorName(Std.string(op)));
 			var name = names.get(index);
 			ErrorStream.write("EMITTED_CENSUS {\"target\":\"hl\",\"name\":"
-				+ haxe.Json.stringify(name == null ? "#" + index : name)
+				+ DynamicJson.stringify(name == null ? "#" + index : name)
 				+ ",\"index\":"
 				+ index
 				+ ",\"instructions\":"
@@ -54,7 +55,7 @@ class HlOpportunityCensus {
 		var parts = HlStaticLink.linkWithParts(bytes).parts;
 		var fields = [
 			for (index in 0...parts.length)
-				haxe.Json.stringify(parts[index].name) + ":" + (parts[index].bytes + (index == 0 ? 4 : 0))
+				DynamicJson.stringify(parts[index].name) + ":" + (parts[index].bytes + (index == 0 ? 4 : 0))
 		];
 		ErrorStream.write('SIZE_CENSUS {"target":"hl",' + fields.join(",")
 			+ ',"sections":[],"topTypes":[],"topStrings":[],"topStringUses":[],"topFunctionDebug":[]}\n');

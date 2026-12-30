@@ -1,5 +1,6 @@
 package compiler.ir.passes.arrays;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
@@ -94,7 +95,7 @@ class IrValueArrayPlaceMethods {
 		var observe = observer;
 		if (observe != null)
 			observe.valueSetter(type, path);
-		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(haxe.Json.stringify([
+		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(DynamicJson.stringify([
 			std.encoding.Base64.encode(IrTypeCodec.encode(type)),
 			path
 		]))),
@@ -112,7 +113,7 @@ class IrValueArrayPlaceMethods {
 		var observe = observer;
 		if (observe != null)
 			observe.scalarGetter(type, path);
-		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(haxe.Json.stringify([
+		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(DynamicJson.stringify([
 			std.encoding.Base64.encode(IrTypeCodec.encode(type)),
 			path
 		]))),
@@ -746,7 +747,7 @@ class IrValueArrayPlaceMethods {
 		var observe = observer;
 		if (observe != null)
 			observe.method(receiverType, method, path);
-		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(haxe.Json.stringify([method, path]))),
+		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(DynamicJson.stringify([method, path]))),
 			name = PREFIX + std.encoding.Base64.encode(IrTypeCodec.encode(element)) + ":" + encoded;
 		if (!requested.exists(name)) {
 			requested.set(name, true);
@@ -766,7 +767,7 @@ class IrValueArrayPlaceMethods {
 			return null;
 		var colon = name.findLast(":"),
 			encoded = colon == null ? name : name.slice(name.indexAfter(colon)),
-			parts:Null<Array<Dynamic>> = haxe.Json.parse(std.encoding.Base64.decode(encoded).unwrap().toString());
+			parts:Null<Array<Dynamic>> = DynamicJson.parse(std.encoding.Base64.decode(encoded).unwrap().toString());
 		return parts == null ? null : parts[0];
 	}
 

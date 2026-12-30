@@ -1,11 +1,11 @@
 package build.execution;
 
+import compiler.core.DynamicJson;
 import std.process.Command;
 import platform.HostSystem;
 import platform.HostFiles;
 import std.text.StringBuilder;
 import compiler.core.InternalError;
-import haxe.Json;
 import std.crypto.Sha256;
 import compiler.core.Paths;
 import platform.ProcessRunner;
@@ -93,7 +93,7 @@ class ArtifactCache {
 				});
 			}
 			AtomicFile.writeText(Paths.join([temporary, "manifest.json"]),
-				Json.stringify({version: 2, outputs: outputs}) + "\n");
+				DynamicJson.stringify({version: 2, outputs: outputs}) + "\n");
 			Files.createDirectory(cacheRoot).unwrap();
 			if (!HostFiles.exists(directory))
 				HostFiles.rename(temporary, directory);

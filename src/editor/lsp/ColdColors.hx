@@ -1,5 +1,6 @@
 package editor.lsp;
 
+import compiler.core.DynamicJson;
 import compiler.service.LanguageServiceReferences;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
@@ -7,7 +8,6 @@ import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspSyntax.SyntaxProjects;
-import haxe.Json;
 import std.thread.Mutex;
 import workspace.FileUri;
 

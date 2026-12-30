@@ -2,6 +2,7 @@ package compiler.backend;
 
 import compiler.core.ByteWriter;
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import std.bytes.Bytes;
 
@@ -30,7 +31,7 @@ class MemoryContractCodec {
 	public static function load(path:String):MemoryContract {
 		var parsed:Dynamic;
 		try {
-			parsed = haxe.Json.parse(DiskFiles.readText(path));
+			parsed = DynamicJson.parse(DiskFiles.readText(path));
 		} catch (error:Exception) {
 			throw new InternalError('Invalid Wasm memory contract "$path": $error');
 		}

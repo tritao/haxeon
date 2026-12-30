@@ -1,6 +1,7 @@
 package editor.lsp;
 
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import std.thread.Mutex;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
@@ -18,13 +19,12 @@ import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
-import haxe.Json;
 import profiler.ProfilerService;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
 
-/** A request's result already written as JSON: a large one a handler writes faster than `haxe.Json`, which boxes each number. */
+/** A request's result already written as JSON: a large one a handler writes faster than `DynamicJson`, which boxes each number. */
 class EncodedResult {
 	public final json:String;
 
@@ -192,7 +192,7 @@ class LspProtocol {
 	public function handle(message:String):Array<String> {
 		var request:Dynamic;
 		try {
-			request = Json.parse(message);
+			request = DynamicJson.parse(message);
 		} catch (_:Exception) {
 			return [error(null, -32700, "Parse error")];
 		}
@@ -839,7 +839,7 @@ class LspProtocol {
 	}
 
 	static function requestKey(id:Dynamic):String
-		return Json.stringify(id);
+		return DynamicJson.stringify(id);
 
 	/** Whether `path` is a placeholder module's (`ModuleReachability.placeholder`), which no client can open. */
 	static function placeholderPath(path:String):Bool
@@ -1134,20 +1134,20 @@ class LspProtocol {
 
 	static function response(id:Dynamic, result:Dynamic):String {
 		if (result is EncodedResult)
-			return '{"jsonrpc":"2.0","id":${Json.stringify(id)},"result":${(cast result : EncodedResult).json}}';
-		return Json.stringify({jsonrpc: "2.0", id: id, result: result});
+			return '{"jsonrpc":"2.0","id":${DynamicJson.stringify(id)},"result":${(cast result : EncodedResult).json}}';
+		return DynamicJson.stringify({jsonrpc: "2.0", id: id, result: result});
 	}
 
 	static function notification(method:String, params:Dynamic):String
-		return Json.stringify({jsonrpc: "2.0", method: method, params: params});
+		return DynamicJson.stringify({jsonrpc: "2.0", method: method, params: params});
 
 	static function serverRequest(id:String, method:String, params:Dynamic):String {
 		var request:Dynamic = {jsonrpc: "2.0", id: id, method: method};
 		if (params != null)
 			Reflect.setField(request, "params", params);
-		return Json.stringify(request);
+		return DynamicJson.stringify(request);
 	}
 
 	static function error(id:Dynamic, code:Int, message:String):String
-		return Json.stringify({jsonrpc: "2.0", id: id, error: {code: code, message: message}});
+		return DynamicJson.stringify({jsonrpc: "2.0", id: id, error: {code: code, message: message}});
 }

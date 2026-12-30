@@ -1,11 +1,11 @@
 package compiler.formatter;
 
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import compiler.formatter.FormatConfig.FormatConfigTools;
-import haxe.Json;
 
 /**
  * The formatting of a source file, from its project: the nearest `format` section above it, else the standard style (tabs, 120
@@ -143,7 +143,8 @@ class ProjectFormat {
 	public static function read(manifest:String):Null<FormatConfig> {
 		var isToml = Paths.extension(manifest).toLowerCase() == "toml", raw:Dynamic;
 		try
-			raw = isToml ? TomlDocument.parse(DiskFiles.readText(manifest)) : Json.parse(DiskFiles.readText(manifest))
+			raw = isToml
+				? TomlDocument.parse(DiskFiles.readText(manifest)) : DynamicJson.parse(DiskFiles.readText(manifest))
 		catch (error:Exception)
 			throw new InternalError('$manifest: not valid ${isToml ? "TOML" : "JSON"}: $error');
 		var section:Dynamic = Reflect.field(raw, "format");

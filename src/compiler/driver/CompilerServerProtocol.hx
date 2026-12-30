@@ -1,8 +1,8 @@
 package compiler.driver;
 
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
-import haxe.Json;
 import std.bytes.Bytes;
 import std.io.Reader;
 import std.io.Writer;
@@ -503,7 +503,7 @@ class CompilerServerProtocol {
 	public static inline final LINT_OUTSIDE_PROGRAM = 3;
 
 	public static function encodeState(state:CompilerServerState):String
-		return Json.stringify({
+		return DynamicJson.stringify({
 			port: state.port,
 			token: state.token,
 			pid: state.pid,
@@ -513,7 +513,7 @@ class CompilerServerProtocol {
 
 	/** The state a rendezvous file holds, or null when it does not describe a server a client can reach. */
 	public static function decodeState(text:String):Null<CompilerServerState> {
-		var value:Dynamic = try Json.parse(text) catch (_:Exception) null;
+		var value:Dynamic = try DynamicJson.parse(text) catch (_:Exception) null;
 		if (value == null || !(value.port is Int) || !(value.token is String))
 			return null;
 		var port:Int = value.port, token:String = cast value.token;
@@ -531,7 +531,7 @@ class CompilerServerProtocol {
 	}
 
 	public static function writeRequest(output:Writer, token:String, request:CompilerServerRequest):Void {
-		var bytes = Bytes.ofString(Json.stringify(switch request {
+		var bytes = Bytes.ofString(DynamicJson.stringify(switch request {
 			case Compile(arguments): {token: token, arguments: arguments};
 			case Background(arguments): {token: token, arguments: arguments, background: true};
 			case Lint(arguments, lint): {token: token, arguments: arguments, lint: lint};
@@ -555,7 +555,7 @@ class CompilerServerProtocol {
 		var length = readExactly(input, 4).getInt32(0);
 		if (length <= 0 || length > MAX_REQUEST_BYTES)
 			throw new InternalError("Invalid compiler request length");
-		var value:Dynamic = Json.parse(readExactly(input, length).toString());
+		var value:Dynamic = DynamicJson.parse(readExactly(input, length).toString());
 		if (value.token != token)
 			throw new InternalError("Invalid compiler session token");
 		if (value.retire == true)
@@ -890,7 +890,7 @@ class CompilerServerProtocol {
 	}
 
 	public static function writeResponse(output:Writer, response:CompilerServerResponse):Void {
-		DiskFiles.written(output.writeText(Json.stringify(switch response {
+		DiskFiles.written(output.writeText(DynamicJson.stringify(switch response {
 			case Message(text): {message: text};
 			case Diagnostics(text): {diagnostics: text};
 			case FileDiagnostics(file, diagnostics): {file: file, fileDiagnostics: diagnostics};
@@ -903,7 +903,7 @@ class CompilerServerProtocol {
 	/** What a response line says; throws when it is neither a message nor a status. */
 	@:allow(compiler.driver.CompilerServerResponses)
 	static function parseResponse(line:String):CompilerServerResponse {
-		var value:Dynamic = Json.parse(line);
+		var value:Dynamic = DynamicJson.parse(line);
 		if (value.status != null)
 			return Status(value.status);
 		if (value.message != null)

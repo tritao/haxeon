@@ -3,6 +3,7 @@ package compiler.types;
 import compiler.core.ByteReader;
 import compiler.core.ByteReader.EndOfBytes;
 import compiler.core.ByteWriter;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationArgument;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationData;
@@ -10,7 +11,6 @@ import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationValue;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorDefault;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorField;
-import haxe.Json;
 import std.bytes.Bytes;
 import std.text.StringBuilder;
 
@@ -87,13 +87,13 @@ class NativeTypeDescriptorCodec {
 	/** Stable JSON companion for tests and tooling that inspect the binary artifact. */
 	public static function toJson(descriptors:Array<NativeTypeDescriptorData>):String {
 		var replacements:Array<{marker:String, number:String}> = [],
-			json = Json.stringify({
+			json = DynamicJson.stringify({
 				formatVersion: FORMAT_VERSION,
 				descriptors: [
 					for (descriptor in orderedDescriptors(descriptors))
 						descriptorJson(descriptor, replacements)
 				]
-			}, null, "  ");
+			}, "  ");
 		if (replacements.length == 0)
 			return json + "\n";
 		var numbers:Map<String, String> = [for (replacement in replacements) replacement.marker => replacement.number];

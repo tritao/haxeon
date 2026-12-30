@@ -1,9 +1,9 @@
 package build;
 
+import compiler.core.DynamicJson;
 import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
-import haxe.Json;
 import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import project.ManifestSchema;
@@ -402,7 +402,7 @@ class WorkspaceManifest {
 	/** The objects and arrays a workspace file holds: TOML for a `.toml` file, else JSON. */
 	public static function decode(path:String, content:String):Dynamic {
 		try {
-			return isToml(path) ? TomlDocument.parse(content) : Json.parse(content);
+			return isToml(path) ? TomlDocument.parse(content) : DynamicJson.parse(content);
 		} catch (error:Exception) {
 			throw new InternalError('Invalid workspace file $path: $error');
 		}

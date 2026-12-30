@@ -1,9 +1,9 @@
 package lint;
 
+import compiler.core.DynamicJson;
 import platform.HostFiles;
 import build.WorkspaceManifest;
 import build.WorkspaceManifest.WorkspaceLintPolicy;
-import haxe.Json;
 import compiler.core.TomlDocument;
 import workspace.WorkspaceFiles;
 
@@ -68,7 +68,7 @@ class NoCompatLint {
 			return;
 		}
 		var doc:Dynamic = try {
-			manifest.endsWith(".toml") ? TomlDocument.parse(content) : Json.parse(content);
+			manifest.endsWith(".toml") ? TomlDocument.parse(content) : DynamicJson.parse(content);
 		} catch (error:Exception) {
 			findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 			return;

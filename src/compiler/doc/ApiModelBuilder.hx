@@ -1,5 +1,6 @@
 package compiler.doc;
 
+import compiler.core.DynamicJson;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.SourcePackages;
 import compiler.core.Source.SourceFile;
@@ -308,7 +309,7 @@ class ApiModelBuilder {
 				// An omitted code is a literal the parser made at the case's name, so it prints from its value.
 				rawValue: switch value.value {
 					case IntegerLiteral(code, _) | HexBitsLiteral(code, _): Std.string(code);
-					case StringLiteral(code, _): haxe.Json.stringify(code);
+					case StringLiteral(code, _): DynamicJson.stringify(code);
 					default: expressionText(value.value);
 				}
 			}];

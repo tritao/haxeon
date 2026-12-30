@@ -1,8 +1,8 @@
 package editor.lsp;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.driver.ProcessMemory;
-import haxe.Json;
 import std.thread.Condition;
 import std.thread.Semaphore;
 import std.thread.Thread;
@@ -297,7 +297,7 @@ class LspDispatcher {
 						emit(response);
 					var method = task.method;
 					if (method == "textDocument/definition" || method == "textDocument/typeDefinition") {
-						emit(Json.stringify({
+						emit(DynamicJson.stringify({
 							jsonrpc: "2.0",
 							method: "$/haxeon/requestTiming",
 							params: {
@@ -567,7 +567,7 @@ class LspDispatcher {
 	}
 
 	static function parseMessage(message:String):Dynamic {
-		return try Json.parse(message) catch (_:Exception) null;
+		return try DynamicJson.parse(message) catch (_:Exception) null;
 	}
 
 	static function parsedMethod(parsed:Dynamic):Null<String> {

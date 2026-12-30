@@ -1,5 +1,6 @@
 package compiler.ir.passes.nullability;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -78,19 +79,19 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 
 	/** The call of `method` on the value object at the place of `field` and `path`, from the owner and the arguments. */
 	public static function callName(field:String, method:String, path:Array<String>):String
-		return CALL + haxe.Json.stringify([field, method].concat(path));
+		return CALL + DynamicJson.stringify([field, method].concat(path));
 
 	/** The copy of `sourceOwner`'s optional field `sourceField` to `targetOwner`'s `targetField`, from the target and the source. */
 	public static function copyName(targetOwner:String, targetField:String, sourceOwner:String,
 			sourceField:String):String
-		return COPY + haxe.Json.stringify([targetOwner, targetField, sourceOwner, sourceField]);
+		return COPY + DynamicJson.stringify([targetOwner, targetField, sourceOwner, sourceField]);
 
 	/** Whether `name` names an operation on an optional field's place, which its stage resolves. */
 	public static inline function isLogicalOperation(name:String):Bool
 		return name.startsWith(PREFIX);
 
 	static function place(field:String, path:Array<String>):String
-		return haxe.Json.stringify([field].concat(path));
+		return DynamicJson.stringify([field].concat(path));
 
 	override public function rewrites():Null<Array<IrOpcode>>
 		return [IrOpcode.Call, IrOpcode.FieldGet, IrOpcode.FieldSet];
@@ -132,7 +133,7 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 
 	override public function fact(kind:Int, key:String):Int {
 		var pair = key.splitOnce("\n") ?? {before: "", after: key},
-			parts:Array<String> = cast haxe.Json.parse(pair.before);
+			parts:Array<String> = cast DynamicJson.parse(pair.before);
 		return switch declaredType(parts[0], parts[1], parts.slice(2)) {
 			case Nullable(Obj(nameSym)) if (IrTypeIdentity.text(Obj(nameSym)) == pair.after): 1;
 			default: 0;
@@ -217,7 +218,7 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 	static function getter(owner:String, field:String, path:Array<String>, type:IrType, reader:IrFactReader):String {
 		return (path.length > 0
 			&& reader.read(UNWRAPPED,
-			haxe.Json.stringify([owner, field].concat(path)) + "\n" + IrTypeIdentity.text(type))
+			DynamicJson.stringify([owner, field].concat(path)) + "\n" + IrTypeIdentity.text(type))
 			== 1)
 			? IrOptionalFieldStorage.placeUnwrappedGetterName(owner, field,
 			path) : IrOptionalFieldStorage.placeGetterName(owner, field, path);

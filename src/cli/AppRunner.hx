@@ -3,6 +3,7 @@ package cli;
 import build.ProjectBuild;
 import build.native.CMakeInvocation;
 import build.native.MsvcEnvironment;
+import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.HostFiles;
@@ -330,7 +331,7 @@ class AppRunner {
 		if (release && (targetName == "wasm32" || targetName == "wasm-gc"))
 			optimizeWasmModule(home, bundledModule, project.root, targetName == "wasm-gc");
 		if (host != null && builtByRunner(project, target, host)) {
-			writeIfChanged(webExports(project), haxe.Json.stringify(hostExports(project, bundledModule)) + "\n");
+			writeIfChanged(webExports(project), DynamicJson.stringify(hostExports(project, bundledModule)) + "\n");
 			var invocation = CMakeInvocation.forEmscripten(home, sourceDirectories(project));
 			if (ProcessRunner.run("cmake", ["--build", binary], project.root, invocation.environment, !quiet) != 0)
 				throw new UsageError('Building the web app\'s native host in $binary failed');

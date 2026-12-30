@@ -2,6 +2,7 @@ package editor.lsp;
 
 import compiler.core.DiskFiles;
 import compiler.core.CancellationToken;
+import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
 import compiler.core.Source.SourceFile;
@@ -681,7 +682,7 @@ class LspHxon {
 			var uri = documents.uri(path),
 				open = documents.forPath(path),
 				items = diagnosticsJson(entry, found.get(path) ?? []),
-				fingerprint = haxe.Json.stringify(items);
+				fingerprint = DynamicJson.stringify(items);
 			current.set(uri, true);
 			if (published.get(uri) == fingerprint)
 				continue;
