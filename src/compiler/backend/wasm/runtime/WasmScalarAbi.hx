@@ -1,5 +1,6 @@
 package compiler.backend.wasm.runtime;
 
+import compiler.backend.wasm.WasmFunctionMemo;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
@@ -26,6 +27,7 @@ import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValuePhiScalarization;
 import runtime.NumberText;
 import runtime.ValueText;
+import std.text.StringBuilder;
 
 /** Source signature retained while a direct function uses scalar Wasm parameters and results. */
 typedef WasmScalarSignature = {
@@ -943,22 +945,49 @@ class WasmScalarAbi {
 		return copied;
 	}
 
-	public function rewrite():IrProgram {
+	/** The methods planned onto this ABI, for a cache of rewrites to tell whether the plan is the one it was made under. */
+	public function writeMethodPlan(out:StringBuilder):Void {
+		for (id => clone in directClones) {
+			out.append("D");
+			out.append(id.name());
+			out.append("=");
+			out.append(clone);
+		}
+		for (id => clone in methodClones) {
+			out.append("M");
+			out.append(id.name());
+			out.append("=");
+			out.append(clone);
+		}
+		for (id in receiverSafe.keys()) {
+			out.append("R");
+			out.append(id.name());
+		}
+		for (id in valueMethods.keys()) {
+			out.append("A");
+			out.append(id.name());
+		}
+	}
+
+	/**
+	 * The program on this ABI. With memos, a function, and each scalar copy of it, that the last build made under the same plan
+	 * is taken from them.
+	 */
+	public function rewrite(?bodies:WasmFunctionMemo, ?directs:WasmFunctionMemo, ?methods:WasmFunctionMemo):IrProgram {
 		var result = new IrProgram(program.entryPoint), builder = new IrBodyBuilder();
 		result.natives = program.natives;
 		result.cNatives = program.cNatives;
 		result.functions = [for (fn in program.functions) {
-			var direct = directClones.get(fn.symbol.symbolId());
-			direct == null ? rewriteFunction(fn, builder) : forwarder(fn, direct, builder);
+			bodies?.find(fn) ?? entry(fn, bodies, builder);
 		}];
 		for (fn in program.functions) {
 			var fnId = fn.symbol.symbolId();
 			var direct = directClones.get(fnId);
 			if (direct != null)
-				result.functions.push(rewriteClone(fn, direct, builder));
-			var clone = methodClones.get(fnId);
-			if (clone != null)
-				result.functions.push(rewriteClone(fn, clone, builder));
+				result.functions.push(clone(fn, direct, directs, builder));
+			var method = methodClones.get(fnId);
+			if (method != null)
+				result.functions.push(clone(fn, method, methods, builder));
 		}
 		result.objects = program.objects;
 		result.interfaces = program.interfaces;
@@ -966,6 +995,21 @@ class WasmScalarAbi {
 		result.staticFields = program.staticFields;
 		result.keepFacts(program);
 		return result;
+	}
+
+	/** What stands for `fn` under its own name: its forwarder to its direct clone, or itself on this ABI. */
+	function entry(fn:IrFunction, memo:Null<WasmFunctionMemo>, builder:IrBodyBuilder):IrFunction {
+		var direct = directClones.get(fn.symbol.symbolId()),
+			made = direct == null ? rewriteFunction(fn, builder) : forwarder(fn, direct, builder);
+		return memo == null ? made : memo.keep(fn, made);
+	}
+
+	function clone(fn:IrFunction, name:String, memo:Null<WasmFunctionMemo>, builder:IrBodyBuilder):IrFunction {
+		var known = memo?.find(fn);
+		if (known != null)
+			return known;
+		var made = rewriteClone(fn, name, builder);
+		return memo == null ? made : memo.keep(fn, made);
 	}
 
 	/** `fn` with its calls on the scalar ABI: itself when nothing changes, else a copy, so the program planned from stays as it is. */

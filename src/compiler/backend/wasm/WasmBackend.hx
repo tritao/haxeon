@@ -9,8 +9,6 @@ import compiler.backend.Backend.BackendResult;
 import compiler.core.InternalError;
 import compiler.core.SourceAnchor.SourceAnchors;
 import compiler.ir.Ir.IrProgram;
-import compiler.ir.IrBodyBuilder;
-import compiler.ir.IrFunction;
 import compiler.backend.wasm.lower.IrDynamicErasure;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.pipeline.IrStage;
@@ -23,6 +21,7 @@ import compiler.backend.wasm.incremental.WasmPatch;
 import compiler.backend.wasm.gc.WasmGcModuleBuilder;
 import compiler.backend.wasm.gc.WasmGcTargetIr;
 import compiler.backend.wasm.linear.WasmLinearModuleBuilder;
+import compiler.backend.wasm.linear.WasmLinearTargetCache;
 import compiler.backend.wasm.linear.WasmLinearTargetIr;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import runtime.ValueText;
@@ -62,22 +61,11 @@ class WasmBackend implements Backend {
 		return result;
 	}
 
-	/**
-	 * Every function with a body renumbered in the order its values first appear (`IrBodyBuilder.renumbered`): the Wasm passes
-	 * order locals, root slots and the values they add by id, so their output then follows the code alone.
-	 */
-	static function canonicalValues(program:IrProgram, context:IrPipelineContext):IrProgram {
-		var result = program.copy(), builder:Null<IrBodyBuilder> = null;
-		for (index in 0...result.functions.length) {
-			var body = result.functions[index].body;
-			if (body == null)
-				continue;
-			if (builder == null)
-				builder = new IrBodyBuilder();
-			result.functions[index] = IrFunction.ofBody(IrBodyBuilder.renumbered(body, builder).freeze(false));
-		}
-		return result;
-	}
+	/** The session's cache of the build running its stages, or null (`WasmLinearTargetCache.canonicalValues`). */
+	static var targetCache:Null<WasmLinearTargetCache> = null;
+
+	static function canonicalValues(program:IrProgram, context:IrPipelineContext):IrProgram
+		return WasmLinearTargetCache.canonicalValues(program, targetCache, context.options.checkReuse);
 
 	static function arrayFactory(program:IrProgram, context:IrPipelineContext):IrProgram
 		return compiler.ir.passes.arrays.IrArrayFactory.physical(program);
@@ -178,6 +166,8 @@ class WasmBackend implements Backend {
 			passes = new IrPipelineContext(TargetProfile.wasm,
 				target.referenceModel == Gc ? IrValueLaneTarget.WasmGc : IrValueLaneTarget.Wasm32);
 		passes.options = new compiler.CompileOptions({checkReuse: options.checkReuse == true});
+		var cache = target.referenceModel == Linear32 ? WasmLinearTargetCache.of(unitCache) : null;
+		targetCache = cache;
 		program = logical.run(program, passes);
 		// Capture lane shapes while nullable element/field types still retain their logical layout.
 		var scalarAccessors = target.referenceModel == Gc
@@ -188,7 +178,7 @@ class WasmBackend implements Backend {
 			return WasmGcModuleBuilder.compile(new WasmGcTargetIr(program, options, audited), options, patchChanged,
 				scalarAccessors.accesses, unitCache);
 		if (target.referenceModel == Linear32)
-			return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options, audited), options,
+			return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options, audited, cache), options,
 				patchChanged,
 				target, unitCache);
 		throw new InternalError("Wasm backend target " + ValueText.of(options.target) + " is not implemented yet");

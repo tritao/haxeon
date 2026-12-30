@@ -4,6 +4,7 @@ import compiler.backend.Backend.BackendOptions;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmCompilation;
 import compiler.backend.wasm.linear.WasmLinearModuleBuilder;
+import compiler.backend.wasm.linear.WasmLinearTargetCache;
 import compiler.backend.wasm.linear.WasmLinearTargetIr;
 import compiler.backend.wasm.lower.IrDynamicErasure;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
@@ -14,8 +15,6 @@ import compiler.compilation.BackendSession;
 import compiler.compilation.WasmBackendSession;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
-import compiler.ir.IrBodyBuilder;
-import compiler.ir.IrFunction;
 import compiler.ir.IrRuntimeFailure;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.ir.passes.objects.IrStructureAccess;
@@ -56,18 +55,11 @@ class WasmLinearBackend {
 		return result;
 	}
 
-	static function canonicalValues(program:IrProgram, context:IrPipelineContext):IrProgram {
-		var result = program.copy(), builder:Null<IrBodyBuilder> = null;
-		for (index in 0...result.functions.length) {
-			var body = result.functions[index].body;
-			if (body == null)
-				continue;
-			if (builder == null)
-				builder = new IrBodyBuilder();
-			result.functions[index] = IrFunction.ofBody(IrBodyBuilder.renumbered(body, builder).freeze(false));
-		}
-		return result;
-	}
+	/** The session's cache of the build running its stages, or null (`WasmLinearTargetCache.canonicalValues`). */
+	static var targetCache:Null<WasmLinearTargetCache> = null;
+
+	static function canonicalValues(program:IrProgram, context:IrPipelineContext):IrProgram
+		return WasmLinearTargetCache.canonicalValues(program, targetCache, context.options.checkReuse);
 
 	static function arrayFactory(program:IrProgram, context:IrPipelineContext):IrProgram
 		return compiler.ir.passes.arrays.IrArrayFactory.physical(program);
@@ -88,9 +80,12 @@ class WasmLinearBackend {
 			throw new InternalError('WasmLinearBackend only supports linear wasm32, not ${options.target}');
 		var passes = new IrPipelineContext(TargetProfile.wasm, IrValueLaneTarget.Wasm32);
 		passes.options = new compiler.CompileOptions({checkReuse: options.checkReuse == true});
+		var cache = WasmLinearTargetCache.of(unitCache);
+		targetCache = cache;
 		program = logical.run(program, passes);
 		program = erased.run(program, passes);
-		return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options), options, null, target,
+		return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options, null, cache), options, null,
+			target,
 			unitCache);
 	}
 }

@@ -48,7 +48,8 @@ class WasmLinearTargetIr {
 	public final usedCNatives:compiler.core.Symbol.SymbolMap<Bool>;
 
 	/** `audited` are the sources the build's `@:noGc` functions are audited against (`WasmNoGcAudit`); null for no audit. */
-	public function new(source:IrProgram, options:BackendOptions, ?audited:SourceAnchors) {
+	public function new(source:IrProgram, options:BackendOptions, ?audited:SourceAnchors,
+			?cache:WasmLinearTargetCache) {
 		var logical = new IrProgram(source.entryPoint);
 		logical.functions = source.functions.copy();
 		logical.objects = source.objects.copy();
@@ -64,7 +65,7 @@ class WasmLinearTargetIr {
 			exportAdapters:Map<String, String> = [];
 		logical = WasmScalarClosureEscapes.rewrite(logical, boundaryPlan.scalarClosures,
 			boundaryExports, exportAdapters);
-		var checked = WasmModuleSupport.checksTargetIr(options);
+		var checked = WasmModuleSupport.checksTargetIr(options), checking = options.checkReuse == true;
 		// Keep the inline-value Dynamic-boundary invariant while verifying the
 		// explicit closure adapters generated for this target.
 		if (checked)
@@ -106,28 +107,46 @@ class WasmLinearTargetIr {
 		// reads, and `abi.validate` checks it instead. That flatten, the ABI and the module's layout each read `logical`, and
 		// none may edit what another reads.
 		logical.freezeBodies();
-		var values = new WasmValueLayout(logical);
+		var values = new WasmValueLayout(logical),
+			declarations = cache == null ? "" : WasmLinearTargetCache.declarations(logical);
 		if (checked) {
-			var verified = new WasmFlattenValueFields(logical).rewrite();
+			if (cache != null) {
+				cache.checkedReplaced.begin(declarations, checking);
+				cache.checkedFlattened.begin(declarations, checking);
+			}
+			var verified = new WasmFlattenValueFields(logical).rewrite(cache?.checkedReplaced, cache?.checkedFlattened);
 			verified.objects = valueObjects(logical, values);
-			IrVerifier.verify(verified);
+			if (cache == null)
+				IrVerifier.verify(verified);
+			else
+				cache.verifyFlattened(verified, declarations, checking);
 		}
-		var abi = new WasmScalarAbi(logical, exportRoots(boundaryExports, exportAdapters), false, true),
-			fields = new WasmFlattenValueFields(abi.rewrite(), name -> {
+		var abi = new WasmScalarAbi(logical, exportRoots(boundaryExports, exportAdapters), false, true);
+		if (cache != null) {
+			var key = declarations + WasmLinearTargetCache.plan(abi);
+			for (memo in [
+				cache.abiBodies,
+				cache.abiDirectClones,
+				cache.abiMethodClones,
+				cache.replaced,
+				cache.flattened,
+				cache.scalarReplaced
+			])
+				memo.begin(key, checking);
+		}
+		var rewritten = abi.rewrite(cache?.abiBodies, cache?.abiDirectClones, cache?.abiMethodClones),
+			fields = new WasmFlattenValueFields(rewritten, name -> {
 				var id = compiler.core.Symbol.SymbolTable.known(name);
 				var signature = id.isNone() ? null : abi.signatures.get(id);
 				return signature != null && signature.throwsReceiver;
-			}), flattened = fields.rewrite();
+			}), flattened = fields.rewrite(cache?.replaced, cache?.flattened);
 		flattened.objects = valueObjects(logical, values);
 		var physicalObjects =
 			compiler.ir.IrObjectTable.of([for (object in flattened.objects) object.name => object]);
 		var scalarScratch = new compiler.ir.IrPassScratch();
-		flattened.functions = [for (fn in flattened.functions) {
-			var signature = abi.signatures.get(fn.symbol.symbolId());
-			(signature != null
-				&& signature.throwsReceiver) ? fn : compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
-				physicalObjects, scalarScratch, true);
-		}];
+		var scalarMemo = cache?.scalarReplaced;
+		flattened.functions = [for (fn in flattened.functions)
+			scalarMemo?.find(fn) ?? scalarReplace(fn, abi, physicalObjects, scalarScratch, scalarMemo)];
 		abi.validate(flattened);
 		enumDeclarations = logical.enums;
 		if (options.developmentMetadata == false) {
@@ -153,6 +172,15 @@ class WasmLinearTargetIr {
 		closureAdapters = adapters;
 		scalarAbi = abi;
 		fieldLowering = fields;
+	}
+
+	static function scalarReplace(fn:compiler.ir.IrFunction, abi:WasmScalarAbi,
+			objects:compiler.ir.IrObjectTable, scratch:compiler.ir.IrPassScratch,
+			memo:Null<compiler.backend.wasm.WasmFunctionMemo>):compiler.ir.IrFunction {
+		var signature = abi.signatures.get(fn.symbol.symbolId()),
+			made = signature != null && signature.throwsReceiver
+				? fn : compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects, scratch, true);
+		return memo == null ? made : memo.keep(fn, made);
 	}
 
 	static function exportRoots(exports:Array<String>, adapters:Map<String, String>):Array<String>

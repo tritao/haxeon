@@ -8,6 +8,7 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 
+import compiler.backend.wasm.WasmFunctionMemo;
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
@@ -44,6 +45,9 @@ class WasmFlattenValueFields {
 	final requested:Map<String, Bool> = [];
 	final throwsReceiver:(String) -> Bool;
 
+	/** How many times a rewritten row asked for a place method: a function that asks is rewritten in every build. */
+	var placeRequests = 0;
+
 	public function new(program:IrProgram, ?throwsReceiver:(String) -> Bool) {
 		this.program = program;
 		declarations = new SymbolMap<IrObject>();
@@ -62,18 +66,20 @@ class WasmFlattenValueFields {
 		return id.isNone() ? null : declarations.get(id);
 	}
 
-	public function rewrite():IrProgram {
+	/**
+	 * With memos, a function the last build flattened under the same declarations is taken from them, unless it calls a place
+	 * method, which this build has to make.
+	 */
+	public function rewrite(?replacements:WasmFunctionMemo, ?flattenings:WasmFunctionMemo):IrProgram {
 		var functions:Array<IrFunction> = [],
 			replaced = new SymbolMap<IrFunction>(),
 			scratch = new compiler.ir.IrPassScratch(),
 			builder = new IrBodyBuilder(),
 			edges = new PhiEdges();
 		for (original in program.functions) {
-			var fn = throwsReceiver(original.name) ? original : IrScalarReplacement.rewriteBody(original, objects,
-				scratch,
-				true);
+			var fn = replacements?.find(original) ?? replace(original, scratch, replacements);
 			replaced.set(original.symbol.symbolId(), fn);
-			functions.push(rewriteFunction(fn, fn.encodedBody(), null, edges, builder));
+			functions.push(flattenings?.find(fn) ?? flatten(fn, edges, builder, flattenings));
 		}
 		// A place method is the method as scalar replacement left it, its receiver an owner and a path in the owner.
 		var methodIndex = 0;
@@ -105,6 +111,18 @@ class WasmFlattenValueFields {
 		result.staticFields = program.staticFields;
 		result.keepFacts(program);
 		return result;
+	}
+
+	function replace(original:IrFunction, scratch:compiler.ir.IrPassScratch,
+			memo:Null<WasmFunctionMemo>):IrFunction {
+		var fn = throwsReceiver(original.name) ? original : IrScalarReplacement.rewriteBody(original, objects, scratch,
+			true);
+		return memo == null ? fn : memo.keep(original, fn);
+	}
+
+	function flatten(fn:IrFunction, edges:PhiEdges, builder:IrBodyBuilder, memo:Null<WasmFunctionMemo>):IrFunction {
+		var requestsBefore = placeRequests, flat = rewriteFunction(fn, fn.encodedBody(), null, edges, builder);
+		return memo == null || placeRequests != requestsBefore ? flat : memo.keep(fn, flat);
 	}
 
 	public function retainOriginals(reachable:compiler.core.Symbol.SymbolMap<Bool>, roots:Array<String>):Bool {
@@ -339,6 +357,7 @@ class WasmFlattenValueFields {
 		for (part in place.path)
 			name += ":" + part.byteLength() + ":" + part;
 		name += ":method:" + original.byteLength() + ":" + original;
+		placeRequests++;
 		if (!requested.exists(name)) {
 			requested.set(name, true);
 			methods.push({
