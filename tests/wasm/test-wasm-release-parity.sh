@@ -14,7 +14,9 @@ haxeon_compile_options=(--compat=haxe --build-mode=release)
 haxeon_export_library_path
 
 # Each prints what it checks (the `printed` ones) or exits as tests/programs/expected-exits.tsv says.
-printed=(wasm-release-parity wasm-gc-header-elision)
+printed=(wasm-release-parity wasm-gc-header-elision wasm-quiet-functions)
+# Those of them also built for wasm32 with a collection on every allocation.
+stressed=(wasm-quiet-functions)
 programs=(
 	counted-array-loops
 	proven-view-checks
@@ -40,6 +42,11 @@ for name in "${printed[@]}" "${programs[@]}"; do
 			--entry="$name" --root="$source_root" "$source_root/$name.hx"
 	done
 done
+for name in "${stressed[@]}"; do
+	rm -f "$output_dir/wasm32-stress-$name.wasm"
+	haxeon_compile_async --target=wasm32 --wasm-gc-stress --output="$output_dir/wasm32-stress-$name.wasm" \
+		--entry="$name" --root=tests/fixtures/wasm-release-parity "tests/fixtures/wasm-release-parity/$name.hx"
+done
 haxeon_compile_wait
 
 for name in "${printed[@]}" "${programs[@]}"; do
@@ -48,12 +55,12 @@ for name in "${printed[@]}" "${programs[@]}"; do
 	echo "$status" > "$output_dir/$name.status"
 done
 
-node - "$root_dir" "$output_dir" "${printed[*]}" "${programs[@]}" <<'JS'
+node - "$root_dir" "$output_dir" "${printed[*]}" "${stressed[*]}" "${programs[@]}" <<'JS'
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const [root, outputDir, printedNames, ...programs] = process.argv.slice(2);
-const printed = printedNames.split(" ");
+const [root, outputDir, printedNames, stressedNames, ...programs] = process.argv.slice(2);
+const printed = printedNames.split(" "), stressed = stressedNames.split(" ");
 const context = vm.createContext({WebAssembly, TextDecoder, TextEncoder, Uint8Array, Date, performance, console});
 vm.runInContext(fs.readFileSync(path.join(root, "stdlib/runtime/wasm/haxeon-host.js"), "utf8")
   + "\nglobalThis.adapter = HaxeonWasmHost;", context);
@@ -69,7 +76,7 @@ const lines = text => text.split("\n").filter(line => line !== "");
     const hlStatus = Number(read(`${name}.status`)), hlLines = lines(read(`${name}.stdout`));
     if (hlStatus !== expected) failures.push(`${name} on HL: exit ${hlStatus}, expected ${expected}`);
     if (printed.includes(name) && hlLines.length === 0) failures.push(`${name} printed nothing on HL`);
-    for (const target of ["wasm32", "wasm-gc"]) {
+    for (const target of ["wasm32", "wasm-gc", ...(stressed.includes(name) ? ["wasm32-stress"] : [])]) {
       const output = [];
       let status;
       try {
