@@ -69,14 +69,14 @@ class RunnerTest(unittest.TestCase):
 
     def test_targets(self):
         self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "zig", "nim",
-                                     "blood", "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit",
+                                     "blood", "porffor", "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit",
                                      "haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "rust-wasm32", "zig-wasm32"])
         self.assertEqual(set(run.TITLES), set(run.LANGS))
         for lang in run.LANGS:
             for spec in run.PROBLEMS.values():
                 self.assertTrue(run.source_name(lang, spec).endswith(
                     {"h": ".hx", "c": ".cs", "d": ".dart", "g": ".go", "r": ".rs", "b": ".blood",
-                     "z": ".zig", "n": ".nim"}[lang[0]]), lang)
+                     "z": ".zig", "n": ".nim", "p": ".js"}[lang[0]]), lang)
         with self.assertRaises(ValueError):
             run.build("cobol", "nbody", run.PROBLEMS["nbody"], Path("."))
 
@@ -239,6 +239,25 @@ class RunnerTest(unittest.TestCase):
         with self.assertRaisesRegex(run.Skip, "llvm-18"):
             attempt(lambda name: None if name == "llc-18" else name)
 
+    def test_porffor_build(self):
+        def execute(cmd, cwd, env=None):
+            exe = str(cwd / "bin" / f"app{run.EXE}")
+            self.assertEqual(cmd, ["porf", "native", "-O3", "-s", "app.js", "-o", exe])
+            self.assertEqual(Path(env["HOME"]).parent, cwd)  # not the user's
+            Path(exe).write_bytes(b"exe")
+
+        def attempt(porf="porf", which=lambda name: name):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(run, "find", return_value=porf), \
+                    patch.object(run.shutil, "which", side_effect=which), patch.object(run, "sh", side_effect=execute):
+                cmd, _ = run.build("porffor", "nbody", run.PROBLEMS["nbody"], Path(tmp))
+                self.assertEqual(cmd, [str(Path(tmp) / "bin" / f"app{run.EXE}")])
+                return run.sizes("porffor", cmd)
+        self.assertEqual(attempt(), dict(exe_bytes=3, shipped_bytes=3))
+        with self.assertRaisesRegex(run.Skip, "not installed"):
+            attempt(porf=None)
+        with self.assertRaisesRegex(run.Skip, "clang or cc"):
+            attempt(which=lambda name: None)
+
     def test_sizes(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
@@ -355,8 +374,8 @@ class ReportTest(unittest.TestCase):
         status, text = self.render(self.data(run.LANGS))
         self.assertEqual(status, 0)
         self.assertIn("### AOT vs. AOT (Release)\n\n"
-                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust | Zig | Nim | Blood |\n"
-                      "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n"
+                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust | Zig | Nim | Blood | TypeScript (Porffor) |\n"
+                      "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n"
                       "| binarytrees | 1000.00 (1.00×) |", text)
         self.assertIn("### JIT / VM vs. JIT / VM\n\n"
                       "| Problem | Haxeon JIT | Haxeon JIT (dev) | Haxe/HL JIT | C# JIT | Dart JIT |\n"
@@ -368,7 +387,8 @@ class ReportTest(unittest.TestCase):
             row["median"] = {"haxeon-aot": 2, "dart-aot": 1, "haxeon-jit": 4, "dart-jit": 6}.get(row["lang"], 1)
         _, text = self.render(data)
         self.assertIn("| lru | 2000.00 (1.00×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | "
-                      "1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) |", text)
+                      "1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | "
+                      "1000.00 (0.50×) |", text)
         self.assertIn("| 6000.00 (1.50×) |", text)
 
     def test_requested_targets_only(self):

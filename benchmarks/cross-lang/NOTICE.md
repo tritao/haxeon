@@ -7,13 +7,15 @@ The `*.hx`, `*.cs`, `*.dart` programs and `*_out` expected outputs here (except
 originate from The Computer Language Benchmarks Game keep their Revised BSD
 header. Not vendored: `json-serde` (needs input files and NuGet/pub packages).
 
-## Go, Rust, Zig, Nim and Blood programs
+## Go, Rust, Zig, Nim, Blood and JavaScript/TypeScript (Porffor) programs
 
-The `*.go`, `*.rs`, `*.zig`, `*.nim` and `*.blood` programs were written for this repository after the
+The `*.go`, `*.rs`, `*.zig`, `*.nim`, `*.blood` and `*.js` programs were written for this repository after the
 algorithms of the same problems. They follow the Haxe sources: single-threaded,
 the same data structures where the language has them, and only the standard
 library. `lru/1.rs` links its entries by index in a vector, since the standard
-linked list cannot move an entry. `nbody` derives from Christoph Bauer's
+linked list cannot move an entry; `lru/1.js` uses JavaScript's insertion-ordered
+`Map`, mirroring `lru/1.dart`'s `LinkedHashMap`, with `Math.imul` for exact
+32-bit LCG wraparound. `nbody` derives from Christoph Bauer's
 Computer Language Benchmarks Game program, as `nbody/1.hx` does.
 
 The Zig and Nim programs follow the Rust ones.

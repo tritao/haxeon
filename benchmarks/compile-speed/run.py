@@ -7,7 +7,7 @@ records peak memory, then runs the built program once and checks it prints the e
   ./benchmarks/compile-speed/run.py                                  # sizes 100,1000; every installed toolchain
   ./benchmarks/compile-speed/run.py --sizes 2000 --only haxeon,haxe-hl,go --runs 5
   ./benchmarks/compile-speed/run.py --mode incremental --sizes 1000  # warm rebuilds only: no-op, body and signature edits
-  ./benchmarks/compile-speed/install-toolchains.sh                   # C#, Dart, Kotlin, Swift, TypeScript, tsrs, Blood, Zig, Nim into .tools/
+  ./benchmarks/compile-speed/install-toolchains.sh                   # C#, Dart, Kotlin, Swift, TypeScript, tsrs, Blood, Zig, Nim, Porffor into .tools/
 
 A cold build (--mode cold, the default) removes outputs and compiler caches first, and each run happens in its own
 transient systemd scope (a cgroup), which is torn down afterwards, so a compile server or worker it started (the Haxeon compiler worker,
@@ -47,6 +47,7 @@ TSRS = TOOLS / "tsrs" / "bin" / "tsrs"
 BLOOD = TOOLS / "blood" / "bin" / "blood"
 ZIG = TOOLS / "zig" / "zig"
 NIM = TOOLS / "nim" / "bin" / "nim"
+PORFFOR = TOOLS / "porffor" / "bin" / "porf"
 
 
 class Skip(Exception):
@@ -526,6 +527,34 @@ class Nim(Entry):
         return first_line([tool(NIM, "nim"), "--version"])
 
 
+class Porffor(Entry):
+    """`porf native -O0`: TypeScript/JavaScript compiled ahead of time to split C units and linked by clang (or cc).
+    A rebuild reuses the objects in `$HOME/.cache/porffor/build/` of the C units that did not change."""
+    name, source = "porffor", "typescript"
+
+    def setup(self, work):
+        tool(PORFFOR, "porf")
+        if not (shutil.which("clang") or shutil.which("cc")):
+            raise Skip("clang or cc not installed, which Porffor compiles with")
+
+    def clean(self, work):
+        remove(work / "out", work / ".porf-home")
+
+    def command(self, work):
+        (work / "out").mkdir(exist_ok=True)
+        return [tool(PORFFOR, "porf"), "native", "-O0", "src/main.ts", "-o", "out/app"]
+
+    def env(self, work):
+        # Its cache of compiled C units (~/.cache/porffor/build), kept with the project instead of in the user's HOME.
+        return base_env(HOME=str(work / ".porf-home"))
+
+    def run_command(self, work):
+        return ["out/app"]
+
+    def version(self):
+        return "porffor " + first_line([tool(PORFFOR, "porf"), "--version"])
+
+
 def check_size(entry, size):
     if entry.max_units and size > entry.max_units:
         raise Skip(f"measured up to {entry.max_units} units only (see the README)")
@@ -535,7 +564,7 @@ ENTRIES = [Haxeon(), Haxeon(one_shot=True), Haxeon("check"), Haxeon(self_hosted=
            Rust("check"), Java(), CSharp(), Dart("kernel"), Dart("exe"), Kotlin(), Swift("build"),
            TypeScript("tsc", "build"), TypeScript("tsc", "check"), TypeScript("tsc6", "build"),
            TypeScript("tsc6", "check"), Tsrs("build"), Tsrs("check"), Tsrs("build", fast=True), Tsrs("check", fast=True),
-           Blood("build"), Blood("check"), Zig("build"), Zig("check"), Nim("build"), Nim("check")]
+           Blood("build"), Blood("check"), Zig("build"), Zig("check"), Nim("build"), Nim("check"), Porffor()]
 
 SCOPES = itertools.count()
 
@@ -1145,7 +1174,8 @@ EDIT_MODES = [HaxeonServer(), HaxeonDirect(), HaxeonDirect(vm=True), HaxeonLive(
                           ["--incremental"]),
               Incremental(Blood("build"), "a debug executable; only a no-op reuses the cache, of the whole program's LLVM IR"),
               ZigServer(),
-              Incremental(Nim("build"), "a debug executable; the front end runs again, and unchanged C files keep their objects")]
+              Incremental(Nim("build"), "a debug executable; the front end runs again, and unchanged C files keep their objects"),
+              Incremental(Porffor(), "a native executable; TypeScript types are stripped without type-checking, compiled to C, and unchanged C units keep their objects")]
 # Compilers with no resident or incremental mode of their own; the edit mode reports them as n/a, with the reason.
 NO_EDIT_MODE = {"java": "javac has no incremental mode; Gradle's and Maven's are the build system's",
                 "kotlin": "kotlinc has no incremental mode; it is Gradle's and Maven's, through the build tools API"}

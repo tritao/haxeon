@@ -68,6 +68,7 @@ const entryMeta: Record<string, EntryMeta> = {
   'zig-check': { short: 'Zig', full: 'Zig (no emit)', checkOnly: true, tier: 'check', langKey: 'zig' },
   nim: { short: 'Nim', full: 'Nim', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'nim' },
   'nim-check': { short: 'Nim', full: 'Nim (check only)', checkOnly: true, tier: 'check', langKey: 'nim' },
+  porffor: { short: 'TypeScript (Porffor)', full: 'TypeScript (Porffor)', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'porffor' },
 };
 
 const metaOf = (entry: string): EntryMeta =>
@@ -130,6 +131,7 @@ const runtimeLangMap: Record<string, { label: string; langKey: string; headline:
   blood: { label: 'Blood', langKey: 'blood', headline: true },
   zig: { label: 'Zig', langKey: 'zig', headline: true, badge: 'ReleaseFast' },
   nim: { label: 'Nim', langKey: 'nim', headline: true, badge: 'ORC' },
+  porffor: { label: 'TypeScript (Porffor)', langKey: 'porffor', headline: true, badge: 'AOT' },
   'haxeon-jit': { label: 'Haxeon', langKey: 'haxeon', headline: true, badge: 'JIT' },
   haxeon: { label: 'Haxeon (dev)', langKey: 'haxeon', headline: false, badge: 'dev JIT' },
   'haxe-hl': { label: 'Haxe', langKey: 'haxe', headline: true, badge: 'HL JIT' },
@@ -840,7 +842,8 @@ const strippedNote =
           <span class="mode-pill">VM</span> <span class="mode-pill">AOT</span> <span class="mode-pill">check</span>):
           TypeScript (<code>tsgo</code>, <code>tsrs</code>, <code>tsc</code>) only erases types to JavaScript text, with
           no IR, code generation or linking, so its closest like-for-like comparison with compiled languages is the{' '}
-          <strong>Check only</strong> view.
+          <strong>Check only</strong> view. TypeScript (Porffor) goes the other way: it strips type annotations without
+          type-checking and compiles the resulting JavaScript ahead of time to C.
         </p>
         {run.note && <p class="note"><strong>Preliminary.</strong> {run.note}</p>}
       </div>
@@ -1969,26 +1972,33 @@ const strippedNote =
         `<text x="16" y="${pad.t + ph / 2}" text-anchor="middle" transform="rotate(-90 16 ${pad.t + ph / 2})" class="axis-title">Runtime geomean (lower is faster)</text>`,
       );
 
-      // Compute non-overlapping label positions cleanly.
-      const placed: { x: number; y: number }[] = [];
+      // Compute non-overlapping label positions cleanly, accounting for label width.
+      const placed: { x0: number; x1: number; y: number }[] = [];
       const sortedPts = [...pts].sort((a: any, b: any) => (a.isHaxeon ? 1 : 0) - (b.isHaxeon ? 1 : 0));
       for (const p of sortedPts) {
         const cx = sx(p.xVal);
         const cy = sy(p.runtimeNorm);
+        const labelW = Math.max(48, p.label.length * 7.2);
         let dx = 11;
-        let dy = 4;
         let anchor = 'start';
-        if (cx > W - 110) {
+        if (cx + dx + labelW > W - 6 && cx - 11 - labelW >= pad.l) {
           dx = -11;
           anchor = 'end';
         }
-        // Simple collision nudge if near a previous label
-        for (const prev of placed) {
-          if (Math.abs(cx + dx - prev.x) < 58 && Math.abs(cy + dy - prev.y) < 18) {
-            dy = cy > pad.t + 36 ? -13 : 18;
+        const x0 = anchor === 'start' ? cx + dx : cx + dx - labelW;
+        const x1 = x0 + labelW;
+        const candidates = [4, -13, 18, -26, 31];
+        let dy = candidates[0];
+        for (const cand of candidates) {
+          const y = cy + cand;
+          if (y < pad.t + 12 || y > pad.t + ph - 6) continue;
+          const overlaps = placed.some((prev) => x0 < prev.x1 + 6 && x1 + 6 > prev.x0 && Math.abs(y - prev.y) < 16);
+          if (!overlaps) {
+            dy = cand;
+            break;
           }
         }
-        placed.push({ x: cx + dx, y: cy + dy });
+        placed.push({ x0, x1, y: cy + dy });
 
         const cls = p.isHaxeon ? 'pt-own' : 'pt-other';
         parts.push(`<g class="scatter-pt ${cls}" data-entry="${esc(p.entry)}" tabindex="0">`);
@@ -2785,7 +2795,7 @@ const strippedNote =
     color: var(--sl-color-gray-3);
   }
   .bar-chart.compact :global(.bar-row) {
-    grid-template-columns: minmax(4.8rem, 5.8rem) minmax(0, 1fr) minmax(4.2rem, 5rem);
+    grid-template-columns: minmax(4.8rem, 8.8rem) minmax(0, 1fr) minmax(4.2rem, 5rem);
     gap: var(--hx-space-2);
     padding: 2px 4px;
   }
@@ -2995,7 +3005,8 @@ const strippedNote =
     color: var(--sl-color-gray-3);
   }
   #compile-bars :global(.bar-row),
-  #lsp-bars :global(.bar-row) {
+  #lsp-bars :global(.bar-row),
+  #rt-bars :global(.bar-row) {
     grid-template-columns: minmax(7.5rem, 16rem) minmax(0, 1fr) minmax(5.5rem, 7.2rem);
   }
   .row-title {
@@ -3171,16 +3182,19 @@ const strippedNote =
   }
   @media (max-width: 36rem) {
     /* Too narrow for a name and its badges side by side. */
-    #compile-bars :global(.bar-label) {
+    #compile-bars :global(.bar-label),
+    #rt-bars :global(.bar-label) {
       flex-wrap: wrap;
       row-gap: 2px;
     }
     #compile-bars :global(.bar-row),
-    #lsp-bars :global(.bar-row) {
+    #lsp-bars :global(.bar-row),
+    #rt-bars :global(.bar-row) {
       grid-template-columns: minmax(5.5rem, 8.5rem) minmax(0, 1fr) minmax(4.5rem, 5.5rem);
     }
     #compile-bars :global(.bar-name),
-    #lsp-bars :global(.bar-name) {
+    #lsp-bars :global(.bar-name),
+    #rt-bars :global(.bar-name) {
       white-space: normal;
     }
     .bar-chart :global(.bar-row) {

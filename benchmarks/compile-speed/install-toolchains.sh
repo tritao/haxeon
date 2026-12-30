@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
 # Installs competitor toolchains for compile-speed and cross-lang into .tools/ (git-ignored).
 # Each one is skipped when present. Pass names to install a
-# subset: go dotnet dart kotlin swift typescript tsrs blood zig nim. Rust and Java come from the system. Nim compiles
-# through C, with the system's gcc.
+# subset: go dotnet dart kotlin swift typescript tsrs blood zig nim porffor. Rust and Java come from the system. Nim compiles
+# through C, with the system's gcc; Porffor compiles through C, with clang or cc.
 # tsrs and blood have no fixed release to follow, so each is pinned to a commit and installed again when its pin changes;
-# --pins prints the pins as name=commit (or, for Zig and Nim, name=version) lines, which the workflows key their caches by.
+# --pins prints the pins as name=commit (or, for Zig, Nim and Porffor, name=version) lines, which the workflows key their caches by.
 set -euo pipefail
 
-# Zig and Nim are pinned releases, checked against their published SHA-256.
+# Zig, Nim and Porffor are pinned releases, checked against their published SHA-256.
 zig_version=0.17.1
 zig_sha256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
 nim_version=2.4.4
 nim_sha256=8b6b8f7c633d2dd90051dbf22ab3b7cbac24a59d33dcf9a6426dceac2ac4ecd2
+porffor_version=alpha-31
+porffor_linux_x64_sha256=38ddfb49bd26735e923c2e39e93d2b894d257c887abfb9ebbe084f0ffb399377
+porffor_linux_arm64_sha256=6e61afe32b49184a8b0a1bd49f20ec081a3f79bc4b4c1d064d8c25a53723ed20
+porffor_darwin_arm64_sha256=92c88aa5e30a4551e5ee235c04b39f7af8659aa314ba7a3ba7db8f05dc6973ab
+porffor_darwin_x64_sha256=9295250745469582252348e7e5d1c77344f21e3cd508c84c7363190156e19f5f
 
 # oxc-project/tsrs v7.1.0, built with cargo; its rust-toolchain.toml names the Rust version, which rustup installs.
 tsrs_commit=a65767fabed748f84e7293abfa4c853a02f560be
@@ -22,19 +27,28 @@ blood_commit=3ceccbd2d0a57d43bf6d45a197fdc90d553eddf2
 blood_seed_sha256=ad7067b6cb3024abcdb5f7c6b1dd121839690b82f2645e1a1051a260145ca822
 blood_runtime_sha256=b46bfbc68f268cec4dd4fd26ea4fe9772cf435adc4cfe4d52c75d0a9ffe91ae0
 if [[ ${1:-} == --pins ]]; then
-	printf 'tsrs=%s\nblood=%s\nzig=%s\nnim=%s\n' "$tsrs_commit" "$blood_commit" "$zig_version" "$nim_version"
+	printf 'tsrs=%s\nblood=%s\nzig=%s\nnim=%s\nporffor=%s\n' "$tsrs_commit" "$blood_commit" "$zig_version" "$nim_version" "$porffor_version"
 	exit 0
 fi
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tools=$root/.tools
 mkdir -p "$tools"
-want=${*:-go dotnet dart kotlin swift typescript tsrs blood zig nim}
+want=${*:-go dotnet dart kotlin swift typescript tsrs blood zig nim porffor}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # Whether the tool in .tools/$1 is the one built from commit (or, for a release, of version) $2.
 pinned() { [[ -f $tools/$1/COMMIT && $(<"$tools/$1/COMMIT") == "$2" ]]; }
+check_sha256() {
+	local actual
+	if command -v sha256sum >/dev/null; then
+		actual=$(sha256sum "$2" | awk '{print $1}')
+	else
+		actual=$(shasum -a 256 "$2" | awk '{print $1}')
+	fi
+	[[ $actual == "$1" ]] || { echo "sha256 mismatch for $2: got $actual, expected $1" >&2; return 1; }
+}
 
 for name in $want; do
 	case $name in
@@ -116,6 +130,23 @@ for name in $want; do
 		mkdir -p "$tools/nim"
 		tar -xJf "$tmp/nim.tar.xz" -C "$tools/nim" --strip-components=1
 		echo "$nim_version" > "$tools/nim/COMMIT"
+		;;
+	porffor)
+		pinned porffor "$porffor_version" && continue
+		case "$(uname -s)-$(uname -m)" in
+		Linux-x86_64)  porffor_target=linux-x64;    porffor_sha256=$porffor_linux_x64_sha256 ;;
+		Linux-aarch64) porffor_target=linux-arm64;  porffor_sha256=$porffor_linux_arm64_sha256 ;;
+		Darwin-arm64)  porffor_target=darwin-arm64; porffor_sha256=$porffor_darwin_arm64_sha256 ;;
+		Darwin-x86_64) porffor_target=darwin-x64;   porffor_sha256=$porffor_darwin_x64_sha256 ;;
+		*) echo "unsupported platform for porffor: $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+		esac
+		curl -fsSL "https://github.com/CanadaHonk/porffor/releases/download/$porffor_version/porffor-$porffor_target.tar.gz" -o "$tmp/porffor.tar.gz"
+		check_sha256 "$porffor_sha256" "$tmp/porffor.tar.gz"
+		rm -rf "$tools/porffor"
+		mkdir -p "$tools/porffor/bin"
+		tar -xzf "$tmp/porffor.tar.gz" -C "$tools/porffor/bin"
+		chmod 0755 "$tools/porffor/bin/porf"
+		echo "$porffor_version" > "$tools/porffor/COMMIT"
 		;;
 	*) echo "unknown toolchain: $name" >&2; exit 1 ;;
 	esac
