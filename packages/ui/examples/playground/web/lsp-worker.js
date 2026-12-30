@@ -144,6 +144,26 @@ function syncWorkspaceFiles(files) {
   for (const name of nextNames) workspaceFiles.add(name);
 }
 
+function schedulePrewarm(msg) {
+  if (role !== "compiler") return;
+  clearTimeout(prewarmTimer);
+  prewarmTimer = null;
+  if (!Array.isArray(msg.files) || msg.files.length === 0 || !wantsUi(msg)) return;
+  prewarmTimer = setTimeout(() => {
+    prewarmTimer = null;
+    // A waiting run compiles the program itself.
+    if (pendingQueue.some((next) => next && next.type === "run")) return;
+    pendingQueue.push({ type: "prewarm", files: msg.files });
+    drainQueue();
+  }, PREWARM_DELAY_MS);
+}
+
+/** Everything a compile's result depends on, the UI SDK being loaded once. */
+function compileKey(entry, nullSafety, warningsAsErrors, files) {
+  const sources = files.map((f) => [f.path, f.text || ""]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return JSON.stringify([entry, nullSafety, warningsAsErrors, sources]);
+}
+
 function compileUserProgram(msg) {
   const files = Array.isArray(msg.files) && msg.files.length > 0
     ? msg.files
@@ -153,13 +173,14 @@ function compileUserProgram(msg) {
   const warningsAsErrors = typeof msg.warningsAsErrors === "boolean"
     ? msg.warningsAsErrors
     : activeWarningsAsErrors;
-  writeInputText(JSON.stringify({
-    entry: msg.entry || "Main",
-    target: "wasm32",
-    nullSafety,
-    warningsAsErrors,
-    files,
-  }));
+  const entry = msg.entry || "Main";
+  const ui = uiLoaded && wantsUi({ ...msg, files });
+  const key = ui ? compileKey(entry, nullSafety, warningsAsErrors, files) : null;
+  // The page takes the module's buffer, so each answer is a copy of the kept one.
+  if (ui && uiCompiled && uiCompiled.key === key) {
+    return { rc: 0, wasm: uiCompiled.wasm.slice(), ir: uiCompiled.ir, ui };
+  }
+  writeInputText(JSON.stringify({ entry, target: "wasm32", nullSafety, warningsAsErrors, files, ui }));
   const rc = exp.compileWasm();
   if (rc === 0) {
     const wasm = readOutputBytes();
@@ -168,9 +189,65 @@ function compileUserProgram(msg) {
       exp.lastIr();
       ir = readOutputText();
     }
-    return { rc: 0, wasm, ir };
+    if (ui) uiCompiled = { key, wasm: wasm.slice(), ir };
+    return { rc: 0, wasm, ir, ui };
   }
   return { rc, text: readOutputText() };
+}
+
+const UI_IMPORT = /^\s*(?:import|using)\s+haxeon\.(?:ui|canvas|platform)\b/m;
+let uiLoaded = false;
+let lspInitialized = false;
+
+// A cold UI compile takes seconds, so the compiler worker starts one as soon as it is given a UI program, and keeps the
+// last module a UI compile made so that running the same program again costs nothing.
+const PREWARM_DELAY_MS = 250;
+let prewarmTimer = null;
+let uiCompiled = null;
+
+/** Whether a message's sources import a UI package, or ask for UI mode. */
+function wantsUi(msg) {
+  if (msg.uiMode) return true;
+  const texts = [msg.code, ...(Array.isArray(msg.files) ? msg.files.map((f) => f && f.text) : [])];
+  if (msg.type === "lsp" && msg.message && msg.message.params) {
+    const params = msg.message.params;
+    texts.push(params.textDocument && params.textDocument.text);
+    for (const change of params.contentChanges || []) texts.push(change.text);
+  }
+  return texts.some((text) => typeof text === "string" && UI_IMPORT.test(text));
+}
+
+async function fetchUiSdk() {
+  const gz = await fetch("./ui-sdk.hxpack.gz");
+  if (gz.ok) {
+    const bytes = new Uint8Array(await gz.arrayBuffer());
+    // A server that sends Content-Encoding has already inflated it.
+    if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  const raw = await fetch("./ui-sdk.hxpack");
+  if (!raw.ok) throw new Error(`Failed to fetch the UI SDK (${raw.status})`);
+  return new Uint8Array(await raw.arrayBuffer());
+}
+
+/** Loads the UI SDK the first time it is wanted; true when it did, so the language server was initialized anew. */
+async function ensureUi(msg) {
+  if (uiLoaded || !wantsUi(msg)) return false;
+  writeInputBytes(await fetchUiSdk());
+  if (exp.loadArchive() < 0) throw new Error(`Failed to load the UI SDK: ${readOutputText()}`);
+  writeInputText("/ui-sdk/config.json");
+  if (exp.enableUi() !== 0) throw new Error(`Failed to enable the UI SDK: ${readOutputText()}`);
+  uiLoaded = true;
+  if (role !== "lsp") return false;
+  writeInputText("/stdlib");
+  if (exp.init() !== 0) throw new Error(`LSP re-init failed: ${readOutputText()}`);
+  // The page answers by initializing again and reopening its documents.
+  // Before the page's first `initialize`, that request meets the new server and nothing needs repeating.
+  if (!lspInitialized) return false;
+  lspInitialized = false;
+  self.postMessage({ type: "workerReinitialized", nullSafety: activeNullSafety });
+  return true;
 }
 
 function uriToPath(uri) {
@@ -182,9 +259,22 @@ function uriToPath(uri) {
 async function handleMessage(msg) {
   if (!msg || typeof msg !== "object") return;
 
+  try {
+    if (await ensureUi(msg) && msg.type === "lsp") {
+      // The new server takes nothing before `initialize`; the reopened documents carry this text.
+      if (msg.message.id !== undefined) {
+        self.postMessage({ type: "lsp", message: { jsonrpc: "2.0", id: msg.message.id, result: null } });
+      }
+      return;
+    }
+  } catch (error) {
+    self.postMessage({ type: "workerError", message: String(error && error.message || error) });
+  }
+
   if (msg.type === "syncFiles") {
     try {
       syncWorkspaceFiles(msg.files || []);
+      schedulePrewarm(msg);
     } catch (error) {
       self.postMessage({ type: "workerError", message: String(error && error.message || error) });
     }
@@ -207,6 +297,7 @@ async function handleMessage(msg) {
         }
         self.postMessage({ type: "workerReinitialized", nullSafety: activeNullSafety });
       }
+      schedulePrewarm(msg);
     } catch (error) {
       self.postMessage({ type: "workerError", message: String(error && error.message || error) });
     }
@@ -241,6 +332,7 @@ async function handleMessage(msg) {
   }
 
   if (msg.type === "lsp") {
+    if (msg.message && msg.message.method === "initialize") lspInitialized = true;
     try {
       writeInputText(JSON.stringify(msg.message));
       const count = exp.handleLsp();
@@ -254,6 +346,16 @@ async function handleMessage(msg) {
       }
     } catch (error) {
       self.postMessage({ type: "workerError", message: String(error && error.message || error) });
+    }
+    return;
+  }
+
+  if (msg.type === "prewarm") {
+    try {
+      // A program that does not compile is reported when it is run.
+      compileUserProgram(msg);
+    } catch (error) {
+      console.warn("[haxeon-compiler] pre-warm failed", error);
     }
     return;
   }
@@ -275,6 +377,8 @@ async function handleMessage(msg) {
   }
 
   if (msg.type === "run") {
+    clearTimeout(prewarmTimer);
+    prewarmTimer = null;
     const tCompile = performance.now();
     try {
       const compiled = compileUserProgram(msg);
@@ -296,6 +400,13 @@ async function handleMessage(msg) {
           compileMs,
           error: compiled.text,
         });
+        return;
+      }
+
+      if (compiled.ui) {
+        // A UI program needs a canvas and the native host: the page boots it in its preview frame.
+        const wasmBytes = compiled.wasm.buffer;
+        self.postMessage({ type: "run-ui", wasmBytes, compileMs, ir: compiled.ir }, [wasmBytes]);
         return;
       }
 

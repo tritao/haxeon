@@ -37,6 +37,7 @@ class WebLspMain {
 	static var runnerTarget:String = "";
 	static var runnerFilesKey:String = "";
 	static var lastIrText:String = "";
+	static var uiSdk:Null<UiSdk> = null;
 
 	static function main():Void {}
 
@@ -118,6 +119,23 @@ class WebLspMain {
 	}
 
 	/**
+	 * Reads the UI SDK's `config.json` (path UTF-8 in `inputBytes`) once `loadArchive` has unpacked it: from the next
+	 * `init`, the language server answers with its packages, and `compileWasm` compiles a `"ui": true` program against
+	 * them. Returns `0`, or `-1` on error.
+	 */
+	@:expose public static function enableUi():Int {
+		try {
+			uiSdk = UiSdk.load(inputBytes.toString());
+			runnerCompiler = null;
+			outputBytes = Bytes.alloc(0);
+			return 0;
+		} catch (error:Exception) {
+			setOutputText('$error');
+			return -1;
+		}
+	}
+
+	/**
 	 * Writes one file into the in-memory filesystem from `inputBytes`:
 	 * `[pathLen:u32, pathUtf8, contentBytes...]`.
 	 */
@@ -152,7 +170,8 @@ class WebLspMain {
 		try {
 			var path = Paths.normalize(inputBytes.toString());
 			var allowed = path.startsWith(stdlibPath + "/")
-				|| path.startsWith("/workspace/");
+				|| path.startsWith("/workspace/")
+				|| path.startsWith("/ui-sdk/");
 			if (!allowed) {
 				setOutputText('Path not accessible: $path');
 				return -1;
@@ -210,8 +229,7 @@ class WebLspMain {
 			runnerTarget = "";
 			runnerFilesKey = "";
 			lastIrText = "";
-			protocol = new LspProtocol(stdlibPath,
-				() -> new LanguageService(stdlibPath, null, true, "off", "/unit-cache"), false);
+			protocol = createProtocol();
 			outputBytes = Bytes.alloc(0);
 			return 0;
 		} catch (error:Exception) {
@@ -228,8 +246,7 @@ class WebLspMain {
 		try {
 			var active = protocol;
 			if (active == null) {
-				active = new LspProtocol(stdlibPath,
-					() -> new LanguageService(stdlibPath, null, true, "off", "/unit-cache"), false);
+				active = createProtocol();
 				protocol = active;
 			}
 			var request = inputBytes.toString();
@@ -244,7 +261,8 @@ class WebLspMain {
 
 	/**
 	 * Compiles a playground program to WebAssembly (`wasm32` by default) from JSON in `inputBytes`:
-	 * `{ "entry": "Main", "target": "wasm32", "files": [{ "path": "Main.hx", "text": "..." }] }`.
+	 * `{ "entry": "Main", "target": "wasm32", "files": [{ "path": "Main.hx", "text": "..." }] }`. With `"ui": true` (after
+	 * `enableUi`) the program is a browser app: it runs beside the UI's native host, sharing its memory.
 	 *
 	 * Return codes:
 	 * - `0`: success; `outputBytes` holds the compiled `.wasm` binary.
@@ -263,6 +281,12 @@ class WebLspMain {
 			var werror:Bool = werrorRaw == true;
 			var nsMode = NullSafetyMode.parse(nsRaw ?? "strict") ?? Strict;
 			var files:Null<Array<Dynamic>> = DynamicAccess.field(spec, "files");
+			var uiRaw:Null<Bool> = DynamicAccess.field(spec, "ui");
+			var ui = uiRaw == true ? uiSdk : null;
+			if (uiRaw == true && ui == null) {
+				setOutputText("The UI SDK is not loaded");
+				return 2;
+			}
 			var target:BackendTarget = targetName == "wasm-gc" ? WasmGc : Wasm32;
 			if (target == WasmGc) {
 				setOutputText("Target wasm-gc is disabled in this web LSP build");
@@ -282,12 +306,14 @@ class WebLspMain {
 				}
 			}
 			filePaths.sort((a, b) -> a < b ? -1 : (a > b ? 1 : 0));
-			var filesKey = filePaths.join("|");
+			var filesKey = (ui == null ? "" : "ui|") + filePaths.join("|");
 
 			var compiler = runnerCompiler;
 			if (compiler == null || runnerTarget != targetName || runnerFilesKey != filesKey) {
 				var defines = BackendTargets.defines(targetName);
-				var stored = compiler.service.BuildCacheLoader.load(stdlibPath, defines, null, "off", "/unit-cache");
+				// The stored base holds no UI package, so a UI program's compiler starts from the sources.
+				var stored = ui == null ? compiler.service.BuildCacheLoader.load(stdlibPath, defines, null, "off",
+					"/unit-cache") : null;
 				if (stored != null) {
 					try {
 						compiler = new CompilerBase(stdlibPath, Wasm32OnlyBackendRegistry.instance, null, null, stored);
@@ -299,31 +325,50 @@ class WebLspMain {
 				}
 				compiler.developmentMetadata = false;
 				compiler.configure(targetName, targetName, defines);
-				configureWasmHostFfi(compiler, target);
+				configureWasmHostFfi(compiler, target, ui);
+				if (ui != null) {
+					for (entry in ui.packages)
+						compiler.addSourceRoot(entry.root, true);
+					compiler.options = compiler.options.withSourcePackages(ui.packages)
+						.withEscapingClosures(["/workspace/src"]);
+				}
 				runnerCompiler = compiler;
 				runnerTarget = targetName;
 				runnerFilesKey = filesKey;
 			}
 			var nsRules = nsMode == Off ? [] : [new NullSafetyRule("", nsMode, true)];
 			compiler.options = compiler.options.withNullSafety(nsRules).withWarningsAsErrors(werror);
+			var exports = ui == null ? [] : [
+				"haxeon.platform.app.BrowserHost.tick",
+				"haxeon.platform.app.BrowserHost.wakeDelay",
+				"haxeon.platform.app.BrowserHost.frameCount"
+			];
+			compiler.setExportedFunctions(exports);
+			// A preview's wait is its compile: inlining triples a cold one in the browser.
+			if (ui != null)
+				compiler.options = compiler.options.withInlining(false);
 			compiler.backendOptions = {
 				target: target,
 				debugNames: true,
 				developmentMetadata: false,
 				wasmHostStacks: false,
-				standardLibrary: stdlibPath
+				standardLibrary: stdlibPath,
+				importMemory: ui != null,
+				memoryContract: ui?.memoryContract,
+				exports: exports
 			};
 			if (files != null) {
 				for (item in files) {
 					var path:Null<String> = DynamicAccess.field(item, "path");
 					var text:Null<String> = DynamicAccess.field(item, "text");
 					if (path != null && text != null)
-						compiler.update(path, text);
+						compiler.update(path, text, null, ui == null ? null : '/workspace/src/$path');
 				}
 			}
 			var result = compiler.compile(entry, null, false);
 			if (werror) {
-				var warns = compiler.warnings(result.moduleNames);
+				var warns = compiler.warnings(result.moduleNames)
+					.filter(warning -> isUserPath(warning.span.file.path, userPathMap));
 				if (warns.length > 0)
 					throw new CompileError(warns[0], warns.slice(1));
 			}
@@ -378,6 +423,8 @@ class WebLspMain {
 		if (userPaths.exists(path) || userPaths.exists(Paths.normalize(path)))
 			return true;
 		var norm = Paths.normalize(path);
+		if (norm.startsWith("/ui-sdk/"))
+			return false;
 		return !norm.startsWith(stdlibPath + "/") && norm != stdlibPath
 			&& !norm.startsWith("<");
 	}
@@ -435,9 +482,24 @@ class WebLspMain {
 		return text;
 	}
 
-	static function configureWasmHostFfi(compiler:CompilerBase, target:BackendTarget):Void {
+	static function createProtocol():LspProtocol {
+		var created = new LspProtocol(stdlibPath,
+			() -> new LanguageService(stdlibPath, null, true, "off", "/unit-cache"), false);
+		var ui = uiSdk;
+		if (ui != null)
+			created.project.providedConfigurations.push(ui.configuration());
+		return created;
+	}
+
+	static function configureWasmHostFfi(compiler:CompilerBase, target:BackendTarget, ui:Null<UiSdk>):Void {
 		var interfaces:Array<{path:String, text:String}> = [];
 		var projections:Array<{path:String, text:String}> = [];
+		if (ui != null) {
+			for (source in ui.interfaces)
+				interfaces.push(source);
+			for (source in ui.projections)
+				projections.push(source);
+		}
 		var hostHxi = Paths.join([stdlibPath, "runtime/wasm/HaxeonHost.hxi"]);
 		var hostMap = Paths.join([stdlibPath, "runtime/wasm/HaxeonHost.hxmap"]);
 		if (DiskFiles.exists(hostHxi))

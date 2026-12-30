@@ -195,6 +195,12 @@ class ProjectWorkspace {
 	public var implicitConfiguration(default, null):Null<HaxeProjectConfiguration>;
 
 	/**
+	 * Configurations the host resolved itself, as the browser playground does where manifests are not resolved. With any,
+	 * the workspace's own project files are not read.
+	 */
+	public final providedConfigurations:Array<HaxeProjectConfiguration> = [];
+
+	/**
 	 * When true, `configurationFromResolved` brings `[[generate]]` outputs up to date before collecting
 	 * generated source roots, so typed linting can analyze packages with generated modules without a prior build.
 	 */
@@ -456,6 +462,14 @@ class ProjectWorkspace {
 			if (HostFiles.exists(file) && configFiles.indexOf(file) < 0)
 				configFiles.push(file);
 		std.Comparison.sort(configFiles);
+		if (providedConfigurations.length > 0) {
+			configFiles.truncate(0);
+			for (configuration in providedConfigurations) {
+				configurations.push(configuration);
+				for (root in workspaceRootPaths)
+					configuredRoots.set(root, true);
+			}
+		}
 		for (file in configFiles)
 			try
 				configurations.push(parseConfiguration(file))

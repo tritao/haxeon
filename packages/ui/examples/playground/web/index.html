@@ -37,11 +37,38 @@
       border-color: rgba(30, 36, 51, 0.16);
     }
     html[data-shell="1"] #status, #status[hidden] { display: none; }
+    #preview {
+      position: fixed;
+      right: 12px;
+      top: 56px;
+      bottom: 12px;
+      width: min(560px, calc(100% - 24px));
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #11151e;
+      color: #c5d0e6;
+      border: 1px solid rgba(197, 208, 230, 0.24);
+      border-radius: 8px;
+    }
+    #preview[hidden] { display: none; }
+    #preview header { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; }
+    #preview header span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    #preview button { font: inherit; color: inherit; background: transparent; border: 1px solid rgba(197, 208, 230, 0.24); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+    #preview iframe { flex: 1; width: 100%; border: 0; }
+    html[data-theme="light"] #preview { background: #f8f9fc; color: #1e2433; border-color: rgba(30, 36, 51, 0.2); }
   </style>
 </head>
 <body>
   <canvas id="canvas" tabindex="0" aria-label="Haxeon Playground"></canvas>
   <p id="status" role="status">Loading Haxeon Playground…</p>
+  <section id="preview" aria-label="Live UI preview" hidden>
+    <header>
+      <span id="preview-title" role="status"></span>
+      <button type="button" id="preview-restart">Restart</button>
+      <button type="button" id="preview-close">Close</button>
+    </header>
+  </section>
   <script src="haxeon-host.js"></script>
   <script type="module">
     import { module as guestUrl } from "./haxeon-build.js";
@@ -241,6 +268,45 @@
       }
     })();
 
+    // A UI program runs in its own frame with its own native host; a fresh frame per boot leaves nothing behind.
+    const preview = document.querySelector("#preview");
+    const previewTitle = document.querySelector("#preview-title");
+    let previewFrame = null;
+    let previewWasm = null;
+
+    function bootPreview() {
+      previewFrame?.remove();
+      previewFrame = document.createElement("iframe");
+      previewFrame.title = "Running UI program";
+      previewFrame.sandbox = "allow-scripts allow-same-origin";
+      previewFrame.src = "./preview.html";
+      previewTitle.textContent = "Starting preview…";
+      preview.append(previewFrame);
+      preview.hidden = false;
+    }
+
+    function closePreview() {
+      preview.hidden = true;
+      previewFrame?.remove();
+      previewFrame = null;
+    }
+
+    function handlePreviewMessage(data) {
+      if (data.state === "listening") {
+        const theme = document.documentElement.dataset.theme || "dark";
+        previewFrame.contentWindow.postMessage({ type: "boot-ui", wasmBytes: previewWasm, theme }, location.origin);
+      } else if (data.state === "ready") {
+        previewTitle.textContent = "Live preview";
+      } else if (data.state === "failed") {
+        previewTitle.textContent = data.message || "The UI program failed";
+        previewTitle.title = previewTitle.textContent;
+        deliverToGuest({ type: "toast", text: previewTitle.textContent });
+      }
+    }
+
+    document.querySelector("#preview-restart").onclick = bootPreview;
+    document.querySelector("#preview-close").onclick = closePreview;
+
     async function handleOutboundBridge(msg) {
       if (!msg || typeof msg !== "object") return;
       if (msg.type === "share") {
@@ -316,7 +382,18 @@
       deliverToGuest({ type: "workerError", message: event.message || "LSP worker failed" });
     };
     compilerWorker.onmessage = (event) => {
-      deliverToGuest(event.data);
+      const data = event.data;
+      if (data.type === "run-ui") {
+        previewWasm = data.wasmBytes;
+        bootPreview();
+        deliverToGuest({
+          type: "runResult", ok: true, stdout: ["Running in the live preview."], stderr: [],
+          compileMs: data.compileMs, runMs: 0, ir: data.ir,
+        });
+        return;
+      }
+      if (data.type === "runResult" && data.ok) closePreview();
+      deliverToGuest(data);
     };
     compilerWorker.onerror = (event) => {
       deliverToGuest({ type: "runResult", ok: false, error: event.message || "Compiler worker failed" });
@@ -324,6 +401,10 @@
 
     window.addEventListener("message", (event) => {
       if (event.origin !== location.origin) return;
+      if (previewFrame && event.source === previewFrame.contentWindow) {
+        if (event.data && event.data.type === "ui-preview") handlePreviewMessage(event.data);
+        return;
+      }
       if (event.data && event.data.type === "haxeon-theme" && guestExports) {
         const isLight = event.data.theme === "light";
         document.documentElement.dataset.theme = isLight ? "light" : "dark";

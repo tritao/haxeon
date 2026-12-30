@@ -39,6 +39,9 @@ fi
 # Note: bundling the full 366-module stdlib `.hxcu` adds ~1 MiB gzipped and ~600 ms on cold didOpen
 # (hashing all 407 stdlib files + deserializing ~340 unused modules vs lazily loading ~25 reachable ones).
 node "$root/site/scripts/pack-stdlib.mjs" "$root/stdlib" "$lsp_work/stdlib.hxpack"
+# The UI packages, which the worker fetches only for a program that imports them; their memory contract is the host's.
+node "$root/site/scripts/pack-ui-sdk.mjs" "$root" "$app/build/web/wasm32/host/haxeon_memory_contract.json" \
+    "$lsp_work/ui-sdk.hxpack"
 
 # 4. Stage everything into site/public/playground/app/ for Astro (pre-gzipped so every asset stays < 6 MiB).
 rm -rf "$destination"
@@ -50,7 +53,9 @@ for font in IBMPlexSans-Regular.ttf IBMPlexSans-Bold.ttf IBMPlexMono-Regular.ttf
     cp "$font_src/$font" "$destination/host/fonts/$font"
 done
 cp "$app/web/lsp-worker.js" "$destination/lsp-worker.js"
+cp "$app/web/preview.html" "$destination/preview.html"
 gzip -9 -c "$lsp_work/haxeon-lsp.wasm" > "$destination/haxeon-lsp.wasm.gz"
 gzip -9 -c "$lsp_work/stdlib.hxpack" > "$destination/stdlib.hxpack.gz"
+gzip -9 -c "$lsp_work/ui-sdk.hxpack" > "$destination/ui-sdk.hxpack.gz"
 
 echo "Staged Haxeon Playground -> $destination"
