@@ -1,5 +1,6 @@
 package compiler.compilation;
 
+import compiler.compilation.LoweringFacts.OwnerReader;
 import compiler.core.ErrorStream;
 import compiler.semantic.UnitKind;
 import compiler.compilation.FrontendCompilation.FrontendBuild;
@@ -2311,16 +2312,16 @@ class FrontendTypingPhase {
 		if (retained == null)
 			return null;
 		var classes = retained.classes;
-		function reader(key:Int):compiler.compilation.LoweringFacts.OwnerReader {
+		function reader(key:Int):OwnerReader {
 			var name = IrSymbol.at(key).name, unit = LambdaName.outermost(name);
 			if (selected.exists(unit) || invalidated.exists(unit) || invalidated.exists(name))
-				return Remade;
+				return OwnerReader.Remade;
 			if (!compiler.semantic.GeneratedNames.inOwnerSpecialization(unit))
-				return Kept;
+				return OwnerReader.Kept;
 			// The owner ends at the `>` before the member's name.
 			var member = unit.findLast(">.");
 			var owner = member == null ? unit : unit.slice(unit.utf8Bytes().textIndex(0), unit.indexAfter(member));
-			return classes.exists(owner) ? Kept : MemberOf(owner);
+			return classes.exists(owner) ? OwnerReader.Kept : OwnerReader.MemberOf(owner);
 		}
 		retained.releasedAliases = context.session == null
 			|| (Maps.isEmpty(selected)
