@@ -481,16 +481,16 @@ class HotReloadMain {
 			return;
 		var initial = liveCompiler();
 		initial.update("Main.hx",
-			"var kept:String = ''; function main():Int { kept = '${1.5}'; var parts = 'ab'.split(''); return kept.length + parts.length + 6; }");
+			"var kept:String = ''; function main():Int { kept = '${1.5}'; var parts = 'ab'.split(''); return kept.byteLength() + parts.length + 6; }");
 		var initialResult = initial.compile("Main");
 
 		var reloaded = liveCompiler();
 		reloaded.update("Main.hx",
-			"var kept:String = ''; function main():Int { kept = '${2.5}'; var parts = 'cd'.split(''); return kept.length + parts.length + 16; }");
+			"var kept:String = ''; function main():Int { kept = '${2.5}'; var parts = 'cd'.split(''); return kept.byteLength() + parts.length + 16; }");
 		var reloadedResult = reloaded.compile("Main");
 
 		reloaded.update("Main.hx",
-			"var kept:String = ''; function main():Int { kept = '${3.5}'; var parts = 'ef'.split(''); return kept.length + parts.length + 26; }");
+			"var kept:String = ''; function main():Int { kept = '${3.5}'; var parts = 'ef'.split(''); return kept.byteLength() + parts.length + 26; }");
 		var patchedResult = reloaded.compile("Main");
 		var patchBytes = patchOf(patchedResult.artifact);
 		if (patchBytes == null)

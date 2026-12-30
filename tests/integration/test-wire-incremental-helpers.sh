@@ -66,7 +66,11 @@ build_from_unit() {
 }
 build_from_unit 0
 build_from_unit once
-sed -i 's/second generation/third generation/' "$project_dir/src/Main.hx"
+python3 - "$project_dir/src/Main.hx" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+path.write_text(path.read_text().replace('second generation', 'third generation'))
+PY
 build_from_unit once
 echo 'PASS: a restarted worker builds on a store made over a loaded compilation unit'
 

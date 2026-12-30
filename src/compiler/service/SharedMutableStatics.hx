@@ -152,7 +152,7 @@ class SharedMutableStatics {
 					typeName = code[at].text;
 				at++;
 			}
-			if (typeName.startsWith("ReadOnly"))
+			if (typeName.startsWith("ReadOnly") || typeName.startsWith("Readonly"))
 				return false;
 			var nesting = 0;
 			while (at < code.length) {

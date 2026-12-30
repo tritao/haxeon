@@ -28,8 +28,10 @@ if(STATIC_PACKAGES)
   enable_language(CXX)
   set(HAXEON_STATIC_LIBRARIES ON)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-  # The C runtime of the SDK's libraries, whatever the configuration.
-  set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+  # The C runtime of the SDK's libraries, whatever the configuration (unless overridden for Debug CRT builds).
+  if(NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY OR CMAKE_MSVC_RUNTIME_LIBRARY STREQUAL "")
+    set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+  endif()
   # So the program's link drops what it does not use of them (haxeon_add_c_executable).
   if(MSVC)
     add_compile_options(/Gy /Gw)

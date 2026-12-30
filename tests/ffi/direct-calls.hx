@@ -150,7 +150,7 @@ class DirectCallsCheck {
 			MissingCalls.absent(1);
 			"";
 		} catch (error:Dynamic) '$error';
-		check("missing library", missing.indexOf("direct_call_missing") >= 0, 0);
+		check("missing library", missing.contains("direct_call_missing"), 0);
 		return failures;
 	}
 }

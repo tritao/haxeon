@@ -1527,13 +1527,14 @@ async function run(name, target, program = name) {
 	      failures.push(`scalar closure census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
 	    else console.log(`PASS: scalar closure census on ${target}, inline=${inline}, n=${n}`);
 	  }
-	  const exportedRead = closure.exports["ClosureCensus.expose"]();
-	  const exportedNumber = closure.exports["ClosureCensus.exposeNumber"]();
 	  const missingClosure = target === "wasm32" ? 0 : null;
-	  if (closure.exports["ClosureCensus.apply"](exportedRead) !== 11
+	  const exportedRead = closure.exports["ClosureCensus.expose"]();
+	  const readOk = closure.exports["ClosureCensus.apply"](exportedRead) === 11
+	      && closure.exports["ClosureCensus.isMissing"](exportedRead) === 0;
+	  const exportedNumber = closure.exports["ClosureCensus.exposeNumber"]();
+	  if (!readOk
 	      || closure.exports["ClosureCensus.applyNumber"](exportedNumber) !== 11
-	      || closure.exports["ClosureCensus.isMissing"](missingClosure) !== 1
-	      || closure.exports["ClosureCensus.isMissing"](exportedRead) !== 0)
+	      || closure.exports["ClosureCensus.isMissing"](missingClosure) !== 1)
 	    failures.push(`exported scalar closure round trip (${target}, inline=${inline})`);
 	  else console.log(`PASS: exported scalar closures on ${target}, inline=${inline}`);
 	  if (target === "wasm32" && closure.exports["ClosureCensus.stress"](256) !== 35456)
