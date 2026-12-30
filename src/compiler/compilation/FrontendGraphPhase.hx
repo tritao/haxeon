@@ -134,7 +134,8 @@ class FrontendGraphPhase {
 							if (state.ast == null && tryRestoreOutline(build, state, addedNames, addedKeys) == null)
 							state
 					];
-					if (unparsed.length >= 24) {
+					// The prediction misses modules the walk itself loads, such as the standard library's, which come in small waves.
+					if (unparsed.length >= 4) {
 						var prefetchStarted = now();
 						context.moduleAnalyzer.prefetchParses(unparsed, parseThreads);
 						build.graphParseMs += now() - prefetchStarted;

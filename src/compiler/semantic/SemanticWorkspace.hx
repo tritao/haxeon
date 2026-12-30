@@ -304,14 +304,6 @@ class SemanticWorkspace {
 	}
 
 	function indexEnumCases(model:SemanticModel, packagePrefix:String, adding:Bool):Void {
-		var byName:Map<String, Array<SemanticSymbolId>> = [];
-		for (symbol in model.declarations.symbols) {
-			var id = new SemanticSymbolId(model.module, symbol.id), named = byName.get(symbol.name);
-			if (named == null)
-				byName.set(symbol.name, [id]);
-			else
-				named.push(id);
-		}
 		for (declaration in model.program.enums) {
 			var names = packagePrefix == "" ? [declaration.name] : [declaration.name, packagePrefix + declaration.name];
 			for (name in names) {
@@ -323,13 +315,15 @@ class SemanticWorkspace {
 				for (index in 0...declaration.cases.length) {
 					if (cases.length <= index)
 						cases.push([]);
-					var symbols = byName.get(declaration.name + "." + declaration.cases[index].name);
-					if (symbols != null)
-						for (id in symbols)
-							if (adding)
-								cases[index].push(id);
-							else
-								cases[index].remove(id);
+					var symbol = model.declarations.symbols
+						.get('${DeclarationKind.EnumCase}:${declaration.name}.${declaration.cases[index].name}');
+					if (symbol != null) {
+						var id = new SemanticSymbolId(model.module, symbol.id);
+						if (adding)
+							cases[index].push(id);
+						else
+							cases[index].remove(id);
+					}
 				}
 			}
 		}

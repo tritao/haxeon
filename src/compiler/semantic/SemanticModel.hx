@@ -25,13 +25,22 @@ class SemanticModel {
 	final tokens:TokenTable;
 	var built:Null<SemanticIndex> = null;
 
-	public function new(program:AstProgram, source:SourceFile, module:String, revision:Int, ?tokens:TokenTable) {
+	/** `declarations`, when given, is the index already made of `program`. */
+	public function new(program:AstProgram, source:SourceFile, module:String, revision:Int, ?tokens:TokenTable,
+			?declarations:DeclarationIndex) {
 		this.revision = revision;
 		this.program = program;
 		this.module = module;
-		this.declarations = DeclarationIndex.forModule(program, source);
+		this.declarations = declarations ?? DeclarationIndex.forModule(program, source);
 		this.tokens = tokens == null ? new Lexer(source).tokenizeTable() : tokens;
 	}
+
+	/**
+	 * This model's declarations for another model of `program` at `revision`, or null when they are of another tree or this
+	 * model's index, which adds locals to them, has been made.
+	 */
+	public function declarationsFor(program:AstProgram, revision:Int):Null<DeclarationIndex>
+		return this.program == program && this.revision == revision && built == null ? declarations : null;
 
 	// Pure to its readers: it gives the same index at every read, so what they narrowed before it stays so.
 	@:pure function get_index():SemanticIndex {

@@ -1917,8 +1917,10 @@ class FrontendTypingPhase {
 		if (build.indexSemantics) {
 			for (module in reindexedModules.keys()) {
 				var state = context.state.writableState(module, build.rollbackModules);
+				var previous = state.semanticModel;
 				state.semanticModel = new compiler.semantic.SemanticModel(state.parsedAst(), state.source, state.name,
-					state.revision, state.keptTokens());
+					state.revision, state.keptTokens(),
+					previous == null ? null : previous.declarationsFor(state.parsedAst(), state.revision));
 				state.clearUnindexedBodies();
 			}
 			context.state.semanticWorkspace.invalidateResolutionCache();

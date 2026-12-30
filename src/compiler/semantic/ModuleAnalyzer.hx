@@ -28,6 +28,12 @@ class ModuleAnalyzer {
 	final natives:NativeRegistry;
 	final buildSemanticModels:Bool;
 
+	/**
+	 * Whether parallel parses make each model's symbol table too (`indexedDeclarations`). Only an editor's analysis reads every
+	 * one; a build would keep tables it never reads.
+	 */
+	public var prefetchesSymbols = false;
+
 	/** The serial graph walk borrows these buffers for one module at a time. Prefetch workers own their own. */
 	var parseScratch:Null<ParserScratch> = null;
 
@@ -247,6 +253,7 @@ class ModuleAnalyzer {
 			return;
 		}
 		var preScanned:Null<ScannedDependencies> = null;
+		var preIndexed:Null<compiler.types.DeclarationIndex> = null;
 		var preDeclared:Null<Array<PrecomputedClassDecl>> = null;
 		try {
 			var repairs:Array<compiler.core.Diagnostic> = [];
@@ -271,6 +278,7 @@ class ModuleAnalyzer {
 				? parsed.warningSuppressions : compiler.WarningRule.WarningSuppressions.of(parsed.ast);
 			preScanned = parsed.scanned;
 			preDeclared = parsed.declaredClasses;
+			preIndexed = parsed.declarations;
 			declarationOwners.release(state.name);
 			if (!state.source.isStandardLibrarySource)
 				checkStandardTypeNames(state.name, state.parsedAst());
@@ -281,7 +289,7 @@ class ModuleAnalyzer {
 					indexDeclaration(declaration.type, state.name);
 			if (buildSemanticModels)
 				state.semanticModel = new compiler.semantic.SemanticModel(state.parsedAst(), state.source, state.name,
-					state.revision, state.tokens);
+					state.revision, state.tokens, preIndexed);
 			state.parseVersion++;
 		} catch (error:CompileError) {
 			state.diagnostics.push(error.diagnostic);
@@ -724,6 +732,23 @@ class ModuleAnalyzer {
 	}
 
 	/**
+	 * The declaration index of `program`'s semantic model, with its symbol table made when `symbols`, so a parallel parse does both
+	 * off the thread that walks the modules; null for a program that fails to index, which `parse` indexes again to report it.
+	 */
+	static function indexedDeclarations(program:compiler.syntax.Ast.AstProgram, source:compiler.core.Source.SourceFile,
+			symbols:Bool):Null<compiler.types.DeclarationIndex> {
+		try {
+			var declarations = compiler.types.DeclarationIndex.forModule(program, source);
+			// Reading the table makes it.
+			if (symbols)
+				var _ = declarations.symbols;
+			return declarations;
+		} catch (_:Exception) {
+			return null;
+		}
+	}
+
+	/**
 	 * Parses every module of `states` that has neither a syntax tree nor a parse of its current source, on `threads` threads, into
 	 * the cache `parse` reads first. Parses read their own source and embedded assets, and the results are kept in the
 	 * modules' order, so the program is the same whatever the scheduling. A module whose parse fails is left to `parse`, which
@@ -838,6 +863,7 @@ class ModuleAnalyzer {
 		program = ModuleFields.fold(TypeStatics.fold(EnumConstants.fold(program)), state.name);
 		declareAnchors(state.source, program);
 		var scanned:Null<ScannedDependencies> = null,
+			declarations:Null<compiler.types.DeclarationIndex> = null,
 			warningSuppressions:Null<compiler.WarningRule.WarningSuppressions> = null,
 			declaredClasses:Null<Array<PrecomputedClassDecl>> = null;
 		if (preScan) {
@@ -845,9 +871,12 @@ class ModuleAnalyzer {
 			scanBodyDependenciesInto(program, scanned);
 			warningSuppressions = compiler.WarningRule.WarningSuppressions.of(program);
 			declaredClasses = buildDeclaredClasses(state.name, program);
+			if (buildSemanticModels)
+				declarations = indexedDeclarations(program, state.source, prefetchesSymbols);
 		}
 		return new LookupParse(state.source, testedDefines, keepTokens ? tokens : TokenTable.empty, program,
-			embedded.inputs(), parser.warnings, leftOut, scanned, warningSuppressions, declaredClasses);
+			embedded.inputs(), parser.warnings, leftOut, scanned, warningSuppressions, declaredClasses,
+			declarations);
 	}
 
 	static function scanBodyDependenciesInto(ast:compiler.syntax.Ast.AstProgram, scanned:ScannedDependencies):Void {
@@ -1298,9 +1327,13 @@ private class LookupParse {
 	/** Precomputed `TypeRegistry.declareClass` payloads from parallel `prefetchParses`. */
 	public final declaredClasses:Null<Array<PrecomputedClassDecl>>;
 
+	/** The declarations of `ast`, indexed by parallel `prefetchParses` for its semantic model. */
+	public final declarations:Null<compiler.types.DeclarationIndex>;
+
 	public function new(source, defines, tokens, ast, embeddedInputs, warnings, leftOut,
 			?scanned:ScannedDependencies, ?warningSuppressions:compiler.WarningRule.WarningSuppressions,
-			?declaredClasses:Array<PrecomputedClassDecl>) {
+			?declaredClasses:Array<PrecomputedClassDecl>, ?declarations:compiler.types.DeclarationIndex) {
+		this.declarations = declarations;
 		this.source = source;
 		this.defines = defines;
 		this.tokens = tokens;

@@ -202,6 +202,7 @@ class CompilationContext {
 			owner.backendTarget, owner.sourceLoader.copy(), buildSemanticModels,
 			state.declarationOwners, buildSemanticModels, options.scriptModule, options, ffi, session);
 		moduleAnalyzer.repairsSyntax = repairsSyntax;
+		moduleAnalyzer.prefetchesSymbols = analysisOnly;
 	}
 
 	/**
