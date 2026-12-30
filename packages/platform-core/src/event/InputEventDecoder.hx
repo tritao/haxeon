@@ -13,6 +13,7 @@ import nativekit.ffi.NativeKitTypes.KeyEvent;
 import nativekit.ffi.NativeKitTypes.PointerButtonEvent;
 import nativekit.ffi.NativeKitTypes.PointerMoveEvent;
 import nativekit.ffi.NativeKitTypes.PointerScrollEvent;
+import nativekit.ffi.NativeKitTypes.ScrollSource;
 import nativekit.ffi.NativeKitTypes.TextEditEvent;
 import nativekit.ffi.NativeKitTypes.TextInputEvent;
 import nativekit.ffi.NativeKitTypes.TouchEvent;
@@ -67,9 +68,15 @@ internal class InputEventDecoder {
 		case EventKind.PointerButton: EventBytes.requireSize(c.data, 32);
 			var v:PointerButtonEvent = c.data;
 			PointerButton(c.source, v.get_button(), v.get_action(), v.get_modifiers(), v.get_x(), v.get_y());
-		case EventKind.PointerScroll: EventBytes.requireSize(c.data, 24);
-			var v:PointerScrollEvent = c.data;
-			PointerScroll(c.source, v.get_x(), v.get_y(), v.get_source());
+		case EventKind.PointerScroll:
+			if (c.data.length == 16) {
+				var v:PointerMoveEvent = c.data;
+				PointerScroll(c.source, v.get_x(), v.get_y(), ScrollSource.Unknown);
+			} else {
+				EventBytes.requireSize(c.data, 24);
+				var v:PointerScrollEvent = c.data;
+				PointerScroll(c.source, v.get_x(), v.get_y(), v.get_source());
+			}
 		case EventKind.PointerEnter: PointerEnter(c.source, c.flags != 0);
 		case EventKind.Touch: EventBytes.requireSize(c.data, 48);
 			var v:TouchEvent = c.data;

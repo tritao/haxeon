@@ -1,0 +1,19 @@
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
+
+[package]
+name = "haxeon-playground"
+
+[app]
+version = "0.1.0"
+name = "Haxeon Playground"
+id = "dev.haxeon.playground"
+platforms = ["linux", "macos", "web", "windows"]
+
+[dependencies]
+haxeon-editor = { path = "../../../editor" }
+haxeon-ui = { path = "../.." }

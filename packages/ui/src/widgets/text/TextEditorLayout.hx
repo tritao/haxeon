@@ -18,6 +18,8 @@ import haxeon.ui.widgets.text.SegmentMap.HeightOracle;
 import haxeon.ui.widgets.text.SegmentMap.LayoutSegment;
 import haxeon.ui.widgets.text.SegmentMap.SegmentSummary;
 import haxeon.ui.widgets.text.SegmentMap.SegmentVisualRow;
+import haxeon.ui.widgets.text.TextDecoration.TextFoldRange;
+import haxeon.ui.widgets.text.TextDecoration.TextInlineHint;
 import haxeon.ui.widgets.text.TextEditorState;
 
 /**
@@ -125,6 +127,9 @@ class TextEditorLayout implements Disposable {
 	/** Supplies decorations of a range of the text, queried at paint time. */
 	public var decorationProvider:Null<(Int, Int) -> Array<TextDecoration>>;
 
+	/** Supplies inline ghost annotations (e.g. LSP inlay hints) painted at the end of visible lines. */
+	public var inlineHintProvider:Null<(Int, Int) -> Array<TextInlineHint>>;
+
 	/** Where a view's content starts (its scroll offset); height changes above it accumulate into `takeScrollShift`. */
 	public var scrollAnchorY:Float = 0.0;
 
@@ -136,6 +141,8 @@ class TextEditorLayout implements Disposable {
 	final realized:Array<LayoutSegment>;
 	final scratchColorBuffer:Array<Int> = [];
 	final segmentColorBuffer:Array<Int> = [];
+	final inlays:TextEditorInlays = TextEditorInlays();
+	final folding:TextEditorFolding = TextEditorFolding();
 	var rangeGeometryCache:Array<TextEditorRangeGeometryCache>;
 	var offsets:TextDocumentBuffer;
 	var layoutRevision:Int = -1;
@@ -172,6 +179,7 @@ class TextEditorLayout implements Disposable {
 		paintRunProvider = null;
 		colorRunBufferProvider = null;
 		decorationProvider = null;
+		inlineHintProvider = null;
 		onScrollAdjust = null;
 		map = SegmentMap();
 		oracle = HeightOracle();
@@ -224,7 +232,7 @@ class TextEditorLayout implements Disposable {
 					return "piece " + index + " is longer than the cut threshold";
 				var itemLayout = item.layout;
 				if (itemLayout != null
-					&& itemLayout.text != offsets.sliceCodepoints(start, start + item.characters)) {
+					&& rawSegmentText(item, itemLayout) != offsets.sliceCodepoints(start, start + item.characters)) {
 					return "piece " + index + " holds stale text";
 				}
 			}
@@ -374,6 +382,11 @@ class TextEditorLayout implements Disposable {
 		var top = 0.0;
 		var line = 0;
 		for (item in items) {
+			if (item.hidden) {
+				start += item.characters + item.breaks;
+				line += item.lines;
+				continue;
+			}
 			if (item.gap) {
 				var perLine = item.height / item.lines;
 				for (offsetIndex in 0...item.lines) {
@@ -454,145 +467,8 @@ class TextEditorLayout implements Disposable {
 	public function paintWhitespace(canvas:Canvas, mode:String, selections:Array<TextSelection>,
 			color:Color, selectedColor:Color, minY:Float, maxY:Float, minX:Float, maxX:Float):Void {
 		ensureLive();
-		if (mode == "off")
-			return;
-		var ranges = [
-			for (selection in selections)
-				if (selection.anchor != selection.focus)
-				{
-					start: selection.anchor.min(selection.focus),
-					end: selection.anchor.max(selection.focus)
-				}
-		];
-		ranges.sort((a, b) -> std.Comparison.compare(a.start, b.start));
-		var merged:Array<{start:Int, end:Int}> = [];
-		for (range in ranges) {
-			if (merged.length > 0 && merged[merged.length - 1].end >= range.start)
-				merged[merged.length - 1].end = merged[merged.length - 1].end.max(range.end);
-			else
-				merged.push(range);
-		}
-		if (mode != "all" && merged.length == 0)
-			return;
-		var dots = [haxeon.ui.Path.PathBuilder(), haxeon.ui.Path.PathBuilder()];
-		var arrows = [haxeon.ui.Path.PathBuilder(), haxeon.ui.Path.PathBuilder()];
-		var dotCounts = [0, 0];
-		var arrowCounts = [0, 0];
-		var rangeIndex = 0;
-		var probeLeft = minX.max(0.0);
-		var probeRight = maxX.min(map.summary().width.max(width));
-		if (probeRight < probeLeft)
-			probeRight = probeLeft;
-		for (visible in visibleSegments(minY, maxY)) {
-			var segment = visible.segment;
-			var segLayout = visible.layout;
-			var visibleTop = (minY - visible.top).max(0.0);
-			var visibleBottom = (visible.bottom - visible.top).min(maxY - visible.top);
-			var a = segLayout.hitTest(probeLeft, visibleTop).offset;
-			var b = segLayout.hitTest(probeRight, visibleTop).offset;
-			var c = segLayout.hitTest(probeLeft, visibleTop.max(visibleBottom - 0.01)).offset;
-			var d = segLayout.hitTest(probeRight, visibleTop.max(visibleBottom - 0.01)).offset;
-			var first = (a.min(b).min(c.min(d)) - 2).max(0);
-			var last = segment.characters.min(a.max(b).max(c.max(d)) + 2);
-			var drewTrailingBreak = false;
-			for (token in segment.whitespaceTokens(segLayout.text)) {
-				if (token.end <= first)
-					continue;
-				if (token.start >= last)
-					break;
-				if (token.kind == 2 && mode != "all")
-					continue;
-				var absolute = visible.start + token.start;
-				while (rangeIndex < merged.length && merged[rangeIndex].end <= absolute)
-					rangeIndex++;
-				var selected = rangeIndex < merged.length
-					&& merged[rangeIndex].start < visible.start + token.end;
-				if (mode != "all" && !selected)
-					continue;
-				if (token.kind == 2 && token.end == segment.characters)
-					drewTrailingBreak = true;
-				var caret = segLayout.caretAt(token.start, 0);
-				var top = visible.top + caret.y + caret.ascender.min(caret.descender);
-				var height = (caret.descender - caret.ascender).abs();
-				var left = caret.x;
-				var right = caret.x;
-				if (token.kind == 2) {
-					var rects = segLayout.selectionRects(TextPosition(token.start, 0),
-						TextPosition(token.end, 0));
-					if (rects.length == 0)
-						continue;
-					left = rects[0].x;
-					right = left + (textStyle.fontSize * 0.6).max(7.0);
-				} else {
-					var endCaret = segLayout.caretAt(token.end, 0);
-					left = caret.x.min(endCaret.x);
-					right = caret.x.max(endCaret.x);
-				}
-				if (top + height <= minY || top >= maxY || right < minX || left > maxX)
-					continue;
-				var target = selected ? 1 : 0;
-				var y = top + height * 0.55;
-				if (token.kind == 0) {
-					var diameter = (textStyle.fontSize * 0.1).max(1.2);
-					dots[target].roundRect((left + right - diameter) / 2, y - diameter / 2, diameter,
-						diameter, diameter / 2);
-					dotCounts[target]++;
-				} else {
-					var padding = token.kind == 2 ? 0.0 : ((right - left) * 0.15).min(2.0);
-					var from = left + padding;
-					var to = right - padding;
-					if (token.kind == 1) {
-						var markerWidth = (to - from).min(textStyle.fontSize * 0.5);
-						var center = (left + right) / 2;
-						from = center - markerWidth / 2;
-						to = center + markerWidth / 2;
-					}
-					var size = (textStyle.fontSize * (token.kind == 2 ? 0.2 : 0.14)).min((to - from) * 0.3);
-					if (size <= 0.0)
-						continue;
-					var path = arrows[target];
-					if (token.kind == 2) {
-						path.moveTo(to, y - textStyle.fontSize * 0.4).lineTo(to, y).lineTo(from, y);
-						path.moveTo(from + size, y - size).lineTo(from, y).lineTo(from + size, y + size);
-					} else {
-						path.moveTo(from, y).lineTo(to, y);
-						path.moveTo(to - size, y - size).lineTo(to, y).lineTo(to - size, y + size);
-					}
-					arrowCounts[target]++;
-				}
-			}
-			// Each logical line ending with a newline (`breaks == 1` and not EOF) also gets a line-break glyph in "all" mode.
-			if (mode == "all" && !drewTrailingBreak && segment.breaks == 1
-				&& visible.end < offsets.codepointCount) {
-				var absolute = visible.end;
-				while (rangeIndex < merged.length && merged[rangeIndex].end <= absolute)
-					rangeIndex++;
-				var selected = rangeIndex < merged.length && merged[rangeIndex].start < absolute + 1;
-				var caret = segLayout.caretAt(segment.characters, 0);
-				var top = visible.top + caret.y + caret.ascender.min(caret.descender);
-				var height = (caret.descender - caret.ascender).abs();
-				var left = caret.x;
-				var right = left + (textStyle.fontSize * 0.6).max(7.0);
-				if (top + height > minY && top < maxY && right >= minX && left <= maxX) {
-					var target = selected ? 1 : 0;
-					var y = top + height * 0.55;
-					var size = (textStyle.fontSize * 0.2).min((right - left) * 0.3);
-					if (size > 0.0) {
-						var path = arrows[target];
-						path.moveTo(right, y - textStyle.fontSize * 0.4).lineTo(right, y).lineTo(left, y);
-						path.moveTo(left + size, y - size).lineTo(left, y).lineTo(left + size, y + size);
-						arrowCounts[target]++;
-					}
-				}
-			}
-		}
-		for (index in 0...2) {
-			var ink = index == 1 ? selectedColor : color;
-			if (dotCounts[index] > 0)
-				canvas.fillTransient(dots[index].build(), ink);
-			if (arrowCounts[index] > 0)
-				canvas.strokeTransient(arrows[index].build(), ink, (textStyle.fontSize / 18.0).max(0.7));
-		}
+		TextEditorWhitespace.paint(this, canvas, mode, selections, color, selectedColor,
+			minY, maxY, minX, maxX);
 	}
 
 	/** Paints retained segments intersecting the visible document range. */
@@ -602,9 +478,11 @@ class TextEditorLayout implements Disposable {
 		if (canvas == null)
 			throw Exception("Editor layout paint arguments are invalid");
 		frame++;
+		var visibleList = visibleSegments(minY, maxY);
+		if (inlays.syncForVisible(this, visibleList))
+			visibleList = visibleSegments(minY, maxY);
 		if (includeBackground)
 			paintDecorations(canvas, true, minY, maxY, minX, maxX);
-		var visibleList = visibleSegments(minY, maxY);
 		var bufferProvider = colorRunBufferProvider;
 		var runProvider = paintRunProvider;
 		for (group in groups(visibleList)) {
@@ -615,7 +493,7 @@ class TextEditorLayout implements Disposable {
 				var rangeIndex = 0;
 				for (visible in group) {
 					var segment = visible.segment;
-					if (segment.characters == 0)
+					if (segment.characters == 0 && segment.inlayProjection == null)
 						continue;
 					updateSegmentColor(visible, color);
 					while (rangeIndex < ranges.length && ranges[rangeIndex].end <= visible.start)
@@ -626,7 +504,7 @@ class TextEditorLayout implements Disposable {
 			} else {
 				for (visible in group) {
 					var segment = visible.segment;
-					if (segment.characters == 0)
+					if (segment.characters == 0 && segment.inlayProjection == null)
 						continue;
 					updateSegmentColor(visible, color);
 					clearForegroundRanges(visible);
@@ -635,7 +513,83 @@ class TextEditorLayout implements Disposable {
 			}
 		}
 		paintDecorations(canvas, false, minY, maxY, minX, maxX);
+		inlays.paintPills(this, canvas, visibleList, minX, maxX);
+		folding.paintPills(this, canvas, color, visibleList, minX, maxX);
 		evictUnused();
+	}
+
+	static inline function rawSegmentText(segment:LayoutSegment, segLayout:TextLayout):String {
+		final proj = segment.inlayProjection;
+		return proj != null ? proj.rawText : segLayout.text;
+	}
+
+	@:allow(haxeon.ui.widgets.text.TextEditorInlays)
+	@:allow(haxeon.ui.widgets.text.TextEditorWhitespace)
+	static inline function segmentCaretAt(segLayout:TextLayout, offset:Int, affinity:Int):TextCaret
+		return segLayout.caretAt(offset, affinity);
+
+	/** Synchronizes mid-line inlay projections for the active viewport immediately (e.g. when presentation changes). */
+	public function syncInlineHints():Void {
+		ensureLive();
+		if (map.length == 0)
+			return;
+		final minY = viewportHeight > 0.0 ? viewportTop : 0.0;
+		final maxY = viewportHeight > 0.0 ? viewportTop + viewportHeight : map.summary().height;
+		inlays.syncForVisible(this, visibleSegments(minY, maxY));
+	}
+
+	/** Returns the mid-line inline hint pill at `(x, y)` in document layout coordinates, or null. */
+	public function inlineHintAt(x:Float, y:Float):Null<TextInlineHint> {
+		ensureLive();
+		return inlays.inlineHintAt(this, x, y);
+	}
+
+	/** Replaces active collapsed code-folding ranges, normalizing overlapping or nested spans. */
+	public function setFoldedRanges(ranges:Null<Array<TextFoldRange>>):Bool {
+		ensureLive();
+		return folding.setRanges(this, ranges);
+	}
+
+	/** Returns a copy of the active normalized collapsed code-folding ranges. */
+	public function foldedRanges():Array<TextFoldRange> {
+		ensureLive();
+		return folding.activeRanges();
+	}
+
+	/** Removes the given collapsed fold range (or any overlapping fold). Returns whether anything changed. */
+	public function unfoldRange(range:TextFoldRange):Bool {
+		ensureLive();
+		return folding.unfoldRange(this, range);
+	}
+
+	/** Returns whether logical line `line` is hidden inside a collapsed code-folding range. */
+	public function isLineHidden(line:Int):Bool {
+		ensureLive();
+		return folding.isLineHidden(line);
+	}
+
+	/** Returns the collapsed fold range whose header is logical line `line`, or null. */
+	public function foldStartingAt(line:Int):Null<TextFoldRange> {
+		ensureLive();
+		return folding.foldStartingAt(line);
+	}
+
+	/** Returns the collapsed fold range hiding logical line `line` (`startLine < line <= endLine`), or null. */
+	public function foldContaining(line:Int):Null<TextFoldRange> {
+		ensureLive();
+		return folding.foldContaining(line);
+	}
+
+	/** Returns the collapsed fold range whose inline `…` pill intersects `(x, y)` in document coordinates, or null. */
+	public function foldedPillAt(x:Float, y:Float):Null<TextFoldRange> {
+		ensureLive();
+		return folding.pillAt(this, x, y);
+	}
+
+	/** Returns the next visible logical line index in `direction` (`-1` or `1`), skipping hidden blocks. */
+	public function nextVisibleLine(line:Int, direction:Int):Int {
+		ensureLive();
+		return folding.nextVisibleLine(line, direction, offsets.paragraphCount());
 	}
 
 	/** Paints one decoration layer using cached measured range geometry. */
@@ -703,20 +657,27 @@ class TextEditorLayout implements Disposable {
 				if (top >= maxY || span >= last)
 					break;
 				var segSpan = segment.characters + segment.breaks;
+				if (segment.hidden) {
+					span += segSpan;
+					index++;
+					continue;
+				}
 				var segLimit = (span + segSpan).min(offsets.codepointCount);
 				if (top + segment.height > minY && segLimit > first) {
 					var segLayout = segment.layout;
 					if (segment.gap || segLayout == null
-						|| segment.hasRightToLeftText(segLayout.text)) {
+						|| segment.hasRightToLeftText(rawSegmentText(segment, segLayout))) {
 						return null;
 					}
+					var proj = segment.inlayProjection;
 					var localFirst = first.max(span) - span;
 					var localLast = last.min(segLimit) - span;
 					if (localLast > localFirst) {
 						var textEnd = segment.endsWithCr && segment.characters > 0
 							? segment.characters - 1 : segment.characters;
 						if (localFirst >= textEnd) {
-							var eolCaret = segLayout.caretAt(textEnd, 0);
+							var visEol = proj != null ? proj.docToVisual(textEnd, true) : textEnd;
+							var eolCaret = segLayout.caretAt(visEol, 0);
 							if (eolCaret.direction == TextDirection.Rtl)
 								return null;
 							var topX = eolCaret.x + eolCaret.ascender * eolCaret.slope;
@@ -731,8 +692,10 @@ class TextEditorLayout implements Disposable {
 							}
 						} else {
 							var endPos = localLast.min(textEnd);
-							var startCaret = segLayout.caretAt(localFirst, 0);
-							var endCaret = segLayout.caretAt(endPos, 0);
+							var visFirst = proj != null ? proj.docToVisual(localFirst, true) : localFirst;
+							var visEnd = proj != null ? proj.docToVisual(endPos, false) : endPos;
+							var startCaret = segLayout.caretAt(visFirst, 0);
+							var endCaret = segLayout.caretAt(visEnd, 0);
 							if (startCaret.direction == TextDirection.Rtl
 								|| endCaret.direction == TextDirection.Rtl) {
 								return null;
@@ -772,7 +735,10 @@ class TextEditorLayout implements Disposable {
 				continue;
 			var localStart = start.max(visible.start) - visible.start;
 			var localEnd = end.min(visible.end) - visible.start;
-			var records = visible.layout.lineRectBuffer(localStart, localEnd,
+			var proj = visible.segment.inlayProjection;
+			var visStart = proj != null ? proj.docToVisual(localStart, true) : localStart;
+			var visEnd = proj != null ? proj.docToVisual(localEnd, false).max(visStart) : localEnd;
+			var records = visible.layout.lineRectBuffer(visStart, visEnd,
 				minY - visible.top, maxY - visible.top);
 			var lineCount = (records.length / TextLayout.lineRectRecordBytes).toInt();
 			for (lineIndex in 0...lineCount) {
@@ -789,10 +755,12 @@ class TextEditorLayout implements Disposable {
 		if (map.length == 0)
 			return TextPosition(0, 0);
 		if (y >= map.summary().height)
-			return TextPosition(offsets.codepointCount, 0);
+			return TextPosition(lastVisibleEndOffset(), 0);
 		var visible = segmentAtY(y);
 		var hit = visible.layout.hitTest(x, y - visible.top);
-		return TextPosition((hit.offset + visible.start).clamp(visible.start, visible.end),
+		var proj = visible.segment.inlayProjection;
+		var localDoc = proj != null ? proj.visualToDoc(hit.offset) : hit.offset;
+		return TextPosition((localDoc + visible.start).clamp(visible.start, visible.end),
 			hit.affinity);
 	}
 
@@ -803,8 +771,11 @@ class TextEditorLayout implements Disposable {
 			throw Exception("Text position cannot be null");
 		var visible = segmentAtOffset(position.offset, attachesBefore(position.affinity));
 		var local = (position.offset - visible.start).clamp(0, visible.segment.characters);
-		return (visible.layout.offsetFromPosition(TextPosition(local, position.affinity))
-			+ visible.start).clamp(visible.start, visible.end);
+		var proj = visible.segment.inlayProjection;
+		var visLocal = proj != null ? proj.docToVisual(local, false) : local;
+		var resolved = visible.layout.offsetFromPosition(TextPosition(visLocal, position.affinity));
+		var docLocal = proj != null ? proj.visualToDoc(resolved) : resolved;
+		return (docLocal + visible.start).clamp(visible.start, visible.end);
 	}
 
 	/** Where the caret at `position` is drawn. */
@@ -822,7 +793,9 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		var visible = segmentAtOffset(offset, attachesBefore(affinity));
 		var local = (offset - visible.start).clamp(0, visible.segment.characters);
-		var value = visible.layout.caretAt(local, affinity);
+		var proj = visible.segment.inlayProjection;
+		var visLocal = proj != null ? proj.docToVisual(local, false) : local;
+		var value = visible.layout.caretAt(visLocal, affinity);
 		return TextCaret(value.x, value.y + visible.top, value.ascender, value.descender,
 			value.slope, value.direction);
 	}
@@ -869,9 +842,14 @@ class TextEditorLayout implements Disposable {
 		while (index <= endIdx && top < maxY) {
 			var batchEnd = (index + 64).min(endIdx + 1);
 			for (item in map.slice(index, batchEnd)) {
+				var itemSpan = item.characters + item.breaks;
+				if (item.hidden) {
+					segmentStart += itemSpan;
+					index++;
+					continue;
+				}
 				var itemHeight = item.height;
 				var itemBottom = top + itemHeight;
-				var itemSpan = item.characters + item.breaks;
 				if (top >= maxY)
 					break;
 				if (itemBottom > minY) {
@@ -897,10 +875,14 @@ class TextEditorLayout implements Disposable {
 								&& firstPosition.offset < segEnd;
 							var useLast = localEnd == last && lastPosition.offset >= segmentStart
 								&& lastPosition.offset <= segEnd;
-							var rects = itemLayout.selectionRects(TextPosition((useFirst
-								? firstPosition.offset : localStart) - segmentStart,
+							var proj = item.inlayProjection;
+							var docStart = (useFirst ? firstPosition.offset : localStart) - segmentStart;
+							var docEnd = (useLast ? lastPosition.offset : localEnd) - segmentStart;
+							var visStart = proj != null ? proj.docToVisual(docStart, true) : docStart;
+							var visEnd = proj != null ? proj.docToVisual(docEnd, false) : docEnd;
+							var rects = itemLayout.selectionRects(TextPosition(visStart,
 								useFirst ? firstPosition.affinity : 0),
-								TextPosition((useLast ? lastPosition.offset : localEnd) - segmentStart,
+								TextPosition(visEnd,
 								useLast ? lastPosition.affinity : 0));
 							for (rect in rects) {
 								if (rect.y + top < maxY && rect.y + top + rect.height > minY)
@@ -958,6 +940,7 @@ class TextEditorLayout implements Disposable {
 				if (localEnd <= localStart)
 					continue;
 				var segLayout = visible.layout;
+				var proj = visible.segment.inlayProjection;
 				var segHeight = visible.bottom - visible.top;
 				if (minY > visible.top || maxY < visible.bottom) {
 					var visibleTop = (minY - visible.top).max(0.0);
@@ -970,15 +953,18 @@ class TextEditorLayout implements Disposable {
 					var topRight = segLayout.hitTest(probeWidth, sampleTop).offset;
 					var bottomLeft = segLayout.hitTest(0.0, sampleBottom).offset;
 					var bottomRight = segLayout.hitTest(probeWidth, sampleBottom).offset;
-					var visibleStart = topLeft.min(topRight).min(bottomLeft.min(bottomRight)).clamp(0,
-						visible.segment.characters);
-					var visibleEnd = topLeft.max(topRight).max(bottomLeft.max(bottomRight)).clamp(0,
-						visible.segment.characters);
+					var visLen = proj != null ? proj.projectedLength : visible.segment.characters;
+					var visibleStart = topLeft.min(topRight).min(bottomLeft.min(bottomRight)).clamp(0, visLen);
+					var visibleEnd = topLeft.max(topRight).max(bottomLeft.max(bottomRight)).clamp(0, visLen);
 					for (_ in 0...2) {
 						if (visibleStart > 0)
 							visibleStart = segLayout.previousGrapheme(visibleStart);
-						if (visibleEnd < visible.segment.characters)
+						if (visibleEnd < visLen)
 							visibleEnd = segLayout.nextGrapheme(visibleEnd);
+					}
+					if (proj != null) {
+						visibleStart = proj.visualToDoc(visibleStart);
+						visibleEnd = proj.visualToDoc(visibleEnd);
 					}
 					var clippedStart = visible.start + visibleStart;
 					var clippedEnd = visible.start + visibleEnd;
@@ -993,12 +979,17 @@ class TextEditorLayout implements Disposable {
 					&& firstPosition.offset < visible.end;
 				var useLast = localEnd == last && lastPosition.offset >= visible.start
 					&& lastPosition.offset <= visible.end;
-				for (rect in segLayout.selectionRangeRects(TextPosition((useFirst ? firstPosition.offset : localStart)
-					- visible.start,
+				var docStart = (useFirst ? firstPosition.offset : localStart) - visible.start;
+				var docEnd = (useLast ? lastPosition.offset : localEnd) - visible.start;
+				var visStart = proj != null ? proj.docToVisual(docStart, true) : docStart;
+				var visEnd = proj != null ? proj.docToVisual(docEnd, false) : docEnd;
+				for (rect in segLayout.selectionRangeRects(TextPosition(visStart,
 					useFirst ? firstAffinity : 0),
-					TextPosition((useLast ? lastPosition.offset : localEnd) - visible.start,
+					TextPosition(visEnd,
 					useLast ? lastAffinity : 0))) {
-					result.push(TextRangeRect(rect.start + visible.start, rect.end + visible.start,
+					var rStart = proj != null ? proj.visualToDoc(rect.start) : rect.start;
+					var rEnd = proj != null ? proj.visualToDoc(rect.end) : rect.end;
+					result.push(TextRangeRect(rStart + visible.start, rEnd + visible.start,
 						rect.x, rect.y + visible.top, rect.width, rect.height, rect.visualLeftIsStart));
 				}
 			}
@@ -1015,7 +1006,13 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		var visible = segmentAtOffset(offset);
 		var local = (offset - visible.start).clamp(0, visible.segment.characters);
-		var next = visible.layout.nextGrapheme(local);
+		var proj = visible.segment.inlayProjection;
+		var next = if (proj != null) {
+			var vis = proj.docToVisual(local, true);
+			proj.visualToDoc(visible.layout.nextGrapheme(vis));
+		} else {
+			visible.layout.nextGrapheme(local);
+		};
 		if (next == local && local >= visible.segment.characters && visible.segment.breaks == 1
 			&& visible.end < offsets.codepointCount) {
 			return visible.end + 1;
@@ -1028,7 +1025,13 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		var visible = segmentAtOffset(offset, true);
 		var local = (offset - visible.start).clamp(0, visible.segment.characters);
-		var previous = visible.layout.previousGrapheme(local);
+		var proj = visible.segment.inlayProjection;
+		var previous = if (proj != null) {
+			var vis = proj.docToVisual(local, false);
+			proj.visualToDoc(visible.layout.previousGrapheme(vis));
+		} else {
+			visible.layout.previousGrapheme(local);
+		};
 		if (previous == local && local == 0 && visible.start > 0)
 			return visible.start - 1;
 		return (visible.start + previous).clamp(visible.start, visible.end);
@@ -1039,7 +1042,13 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		var visible = segmentAtOffset(offset);
 		var local = (offset - visible.start).clamp(0, visible.segment.characters);
-		return (visible.start + visible.layout.alignGrapheme(local)).clamp(visible.start, visible.end);
+		var proj = visible.segment.inlayProjection;
+		var aligned = if (proj != null) {
+			proj.visualToDoc(visible.layout.alignGrapheme(proj.docToVisual(local, false)));
+		} else {
+			visible.layout.alignGrapheme(local);
+		};
+		return (visible.start + aligned).clamp(visible.start, visible.end);
 	}
 
 	/** Start and end offsets of the word at `position`. */
@@ -1049,9 +1058,13 @@ class TextEditorLayout implements Disposable {
 			throw Exception("Word lookup requires a text position");
 		var visible = segmentAtOffset(position.offset, attachesBefore(position.affinity));
 		var local = (position.offset - visible.start).clamp(0, visible.segment.characters);
+		var proj = visible.segment.inlayProjection;
+		var visLocal = proj != null ? proj.docToVisual(local, false) : local;
 		visible.layout.setCodeWordBoundaries(codeWordBoundaries);
-		var range = visible.layout.wordRange(TextPosition(local, position.affinity));
-		return [visible.start + range[0], visible.start + range[1]];
+		var range = visible.layout.wordRange(TextPosition(visLocal, position.affinity));
+		var docStart = proj != null ? proj.visualToDoc(range[0]) : range[0];
+		var docEnd = proj != null ? proj.visualToDoc(range[1]) : range[1];
+		return [visible.start + docStart, visible.start + docEnd];
 	}
 
 	/** The word range containing code-point `offset`. */
@@ -1059,9 +1072,13 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		var visible = segmentAtOffset(offset);
 		var local = (offset - visible.start).clamp(0, visible.segment.characters);
+		var proj = visible.segment.inlayProjection;
+		var visLocal = proj != null ? proj.docToVisual(local, false) : local;
 		visible.layout.setCodeWordBoundaries(codeWordBoundaries);
-		var range = visible.layout.wordRangeAt(local);
-		return TextRange(visible.start + range.start, visible.start + range.end);
+		var range = visible.layout.wordRangeAt(visLocal);
+		var docStart = proj != null ? proj.visualToDoc(range.start) : range.start;
+		var docEnd = proj != null ? proj.visualToDoc(range.end) : range.end;
+		return TextRange(visible.start + docStart, visible.start + docEnd);
 	}
 
 	/** The visual line containing code-point `offset`, as wrapped or cut. */
@@ -1069,11 +1086,39 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		var visible = segmentAtOffset(offset);
 		var local = (offset - visible.start).clamp(0, visible.segment.characters);
-		var range = visible.layout.lineRangeAt(local);
-		var end = visible.start + range.end;
+		var proj = visible.segment.inlayProjection;
+		var visLocal = proj != null ? proj.docToVisual(local, false) : local;
+		var range = visible.layout.lineRangeAt(visLocal);
+		var docStart = proj != null ? proj.visualToDoc(range.start) : range.start;
+		var docEnd = proj != null ? proj.visualToDoc(range.end) : range.end;
+		var end = visible.start + docEnd;
 		if (end == visible.end && visible.segment.breaks == 1 && end < offsets.codepointCount)
 			end++;
-		return TextRange(visible.start + range.start, end);
+		return TextRange(visible.start + docStart, end);
+	}
+
+	function moveWordInSegment(visible:VisibleSegment, local:Int, direction:Int, macStyle:Bool):Int {
+		visible.layout.setCodeWordBoundaries(codeWordBoundaries);
+		var proj = visible.segment.inlayProjection;
+		if (proj == null)
+			return visible.layout.moveWord(local, direction, macStyle);
+		var vis = proj.docToVisual(local, direction > 0);
+		var moved = visible.layout.moveWord(vis, direction, macStyle);
+		var docMoved = proj.visualToDoc(moved);
+		var guard = proj.entries.length + 2;
+		while (docMoved == local && guard > 0) {
+			if (direction > 0 && moved >= proj.projectedLength)
+				break;
+			if (direction < 0 && moved <= 0)
+				break;
+			var nextMoved = visible.layout.moveWord(moved, direction, macStyle);
+			if (nextMoved == moved)
+				break;
+			moved = nextMoved;
+			docMoved = proj.visualToDoc(moved);
+			guard--;
+		}
+		return docMoved;
 	}
 
 	/**
@@ -1086,15 +1131,13 @@ class TextEditorLayout implements Disposable {
 			throw Exception("Text word movement arguments are invalid");
 		var visible = segmentAtOffset(offset, direction < 0);
 		var local = (offset - visible.start).clamp(0, visible.segment.characters);
-		visible.layout.setCodeWordBoundaries(codeWordBoundaries);
-		var moved = visible.layout.moveWord(local, direction, macStyle);
+		var moved = moveWordInSegment(visible, local, direction, macStyle);
 		if (moved == local && local >= visible.segment.characters && direction > 0) {
 			if (visible.segment.breaks == 1 && visible.end < offsets.codepointCount)
 				return visible.end + 1;
 			if (visible.segment.breaks == 0 && visible.index + 1 < map.length) {
 				var nextSeg = segmentAtIndex(visible.index + 1);
-				nextSeg.layout.setCodeWordBoundaries(codeWordBoundaries);
-				var nextMoved = nextSeg.layout.moveWord(0, 1, macStyle);
+				var nextMoved = moveWordInSegment(nextSeg, 0, 1, macStyle);
 				return (nextSeg.start + nextMoved).clamp(nextSeg.start, nextSeg.end);
 			}
 		}
@@ -1103,8 +1146,7 @@ class TextEditorLayout implements Disposable {
 				return visible.start - 1;
 			if (visible.segment.lines == 0 && visible.index > 0) {
 				var prevSeg = segmentAtIndex(visible.index - 1);
-				prevSeg.layout.setCodeWordBoundaries(codeWordBoundaries);
-				var prevMoved = prevSeg.layout.moveWord(prevSeg.segment.characters, -1, macStyle);
+				var prevMoved = moveWordInSegment(prevSeg, prevSeg.segment.characters, -1, macStyle);
 				return (prevSeg.start + prevMoved).clamp(prevSeg.start, prevSeg.end);
 			}
 		}
@@ -1155,12 +1197,15 @@ class TextEditorLayout implements Disposable {
 			if (segLayout != null) {
 				segLayout.dispose();
 				segment.layout = null;
+				segment.inlayProjection = null;
 				liveLayouts--;
 			}
 		}
 		realized.truncate(0);
 		instances.remove(this);
 		clearRangeGeometryCache();
+		inlays.dispose();
+		folding.dispose();
 		scratchColorBuffer.truncate(0);
 		segmentColorBuffer.truncate(0);
 		map.reset([]);
@@ -1181,7 +1226,9 @@ class TextEditorLayout implements Disposable {
 				continue;
 			if (fitsWidth(segment, segLayout, nextWidth))
 				continue;
-			segLayout.update(segLayout.text, nextWidth, textStyle, styleFor(segment));
+			var raw = rawSegmentText(segment, segLayout);
+			segment.inlayProjection = null;
+			segLayout.update(raw, nextWidth, textStyle, styleFor(segment));
 			segment.renderRanges = null;
 			segment.hasRenderPackedRanges = false;
 			segment.rowsCache = null;
@@ -1212,6 +1259,7 @@ class TextEditorLayout implements Disposable {
 				if (segLayout != null) {
 					segLayout.dispose();
 					segment.layout = null;
+					segment.inlayProjection = null;
 					liveLayouts--;
 				}
 			}
@@ -1281,6 +1329,7 @@ class TextEditorLayout implements Disposable {
 			if (viewportHeight > 0.0)
 				realizeViewport();
 		}
+		folding.reclampAndSync(this);
 	}
 
 	function shapeAll():Void {
@@ -1315,7 +1364,9 @@ class TextEditorLayout implements Disposable {
 		for (segment in items) {
 			var segLayout = segment.layout;
 			if (segLayout != null) {
-				segLayout.update(segLayout.text, width, textStyle, styleFor(segment));
+				var raw = rawSegmentText(segment, segLayout);
+				segment.inlayProjection = null;
+				segLayout.update(raw, width, textStyle, styleFor(segment));
 				segment.renderRanges = null;
 				segment.hasRenderPackedRanges = false;
 				segment.rowsCache = null;
@@ -1397,12 +1448,13 @@ class TextEditorLayout implements Disposable {
 
 	function editInPlace(index:Int, segment:LayoutSegment, itemStart:Int, linesBefore:Int,
 			segTop:Float, oldStart:Int, oldEnd:Int, newEnd:Int):Void {
-		var oldHeight = segment.height;
+		var oldHeight = segment.effectiveHeight();
 		var characters = segment.characters + (newEnd - oldStart) - (oldEnd - oldStart);
 		var content = offsets.sliceCodepoints(itemStart, itemStart + characters);
 		var segLayout = segment.layout;
 		if (segLayout == null)
 			return;
+		segment.inlayProjection = null;
 		segLayout.update(content, width, textStyle, styleFor(segment));
 		segment.renderRanges = null;
 		segment.hasRenderPackedRanges = false;
@@ -1413,7 +1465,7 @@ class TextEditorLayout implements Disposable {
 		measureSegment(segment, segLayout);
 		segment.usedFrame = frame;
 		map.refresh(index);
-		var delta = segment.height - oldHeight;
+		var delta = segment.effectiveHeight() - oldHeight;
 		if (delta != 0.0 && segTop + oldHeight <= scrollAnchorY + scrollShift + 0.01)
 			scrollShift += delta;
 		if (linesBefore == 0 && segment.lines == 1)
@@ -1474,12 +1526,12 @@ class TextEditorLayout implements Disposable {
 		var removedItems = map.slice(startIndex, endIndex + 1);
 		var oldBlockHeight = 0.0;
 		for (removed in removedItems) {
-			oldBlockHeight += removed.height;
+			oldBlockHeight += removed.effectiveHeight();
 			detach(removed);
 		}
 		var newBlockHeight = 0.0;
 		for (added in items)
-			newBlockHeight += added.height;
+			newBlockHeight += added.effectiveHeight();
 		map.replace(startIndex, endIndex + 1, items);
 		var heightDelta = newBlockHeight - oldBlockHeight;
 		if (heightDelta != 0.0) {
@@ -1487,6 +1539,7 @@ class TextEditorLayout implements Disposable {
 			if (startCursor.start.height + oldBlockHeight <= scrollAnchorY + scrollShift + 0.01)
 				scrollShift += heightDelta;
 		}
+		folding.reclampAndSync(this);
 	}
 
 	function replacePieces(startIndex:Int, endIndex:Int, first:LayoutSegment, last:LayoutSegment,
@@ -1686,6 +1739,7 @@ class TextEditorLayout implements Disposable {
 			return;
 		segLayout.dispose();
 		segment.layout = null;
+		segment.inlayProjection = null;
 		segment.renderColor = null;
 		segment.renderRanges = null;
 		segment.hasRenderPackedRanges = false;
@@ -1704,26 +1758,29 @@ class TextEditorLayout implements Disposable {
 		segment.width = metrics.width;
 		segment.measured = true;
 		segment.rows = (measuredHeight / oracle.rowHeight).round().toInt().max(1);
-		if (segment.rows == 1 && oracle.wantsSamples() && segment.characters >= 4)
-			oracle.learn(segLayout.caretAt(segment.characters, 0).x.abs(), segment.characters);
+		if (segment.rows == 1 && oracle.wantsSamples() && segment.characters >= 4) {
+			var endOffset = segment.inlayProjection != null
+				? segment.inlayProjection.projectedLength : segment.characters;
+			oracle.learn(segLayout.caretAt(endOffset, 0).x.abs(), segment.characters);
+		}
 	}
 
 	function realizeAt(index:Int, segment:LayoutSegment, start:Int, line:Int, segTop:Float):Void {
-		var oldHeight = segment.height;
+		var oldHeight = segment.effectiveHeight();
 		var oldMapWidth = map.summary().width;
 		attach(segment, offsets.sliceCodepoints(start, start + segment.characters));
 		map.refresh(index);
 		var segLayout = segment.layout;
 		if (line == 0 && segment.lines == 1 && segLayout != null)
 			captureBaseline(segLayout);
-		var delta = segment.height - oldHeight;
+		var delta = segment.effectiveHeight() - oldHeight;
 		if (delta != 0.0) {
 			if (segTop + oldHeight <= scrollAnchorY + scrollShift + 0.01)
 				scrollShift += delta;
 			geometryRevision++;
 			visualRowsRevision++;
 			clearRangeGeometryCache();
-		} else if (segment.width > oldMapWidth) {
+		} else if (!segment.hidden && segment.width > oldMapWidth) {
 			geometryRevision++;
 		}
 	}
@@ -1816,6 +1873,12 @@ class TextEditorLayout implements Disposable {
 				for (segment in batch) {
 					if (top >= maxY)
 						break;
+					if (segment.hidden) {
+						span += segment.characters + segment.breaks;
+						line += segment.lines;
+						index++;
+						continue;
+					}
 					if (segment.gap) {
 						var perLine = segment.height / segment.lines;
 						var firstLocal = ((minY.max(top) - top) / perLine).floor().toInt().clamp(0,
@@ -1855,12 +1918,12 @@ class TextEditorLayout implements Disposable {
 				if (top >= maxY)
 					break;
 				var segLayout = segment.layout;
-				if (!segment.gap && segLayout != null) {
+				if (!segment.gap && !segment.hidden && segLayout != null) {
 					segment.usedFrame = frame;
 					result.push(VisibleSegment(segment, segLayout, index, top, span,
 						segment.lines == 0 ? line - 1 : line));
 				}
-				top += segment.height;
+				top += segment.effectiveHeight();
 				span += segment.characters + segment.breaks;
 				line += segment.lines;
 				index++;
@@ -1925,6 +1988,20 @@ class TextEditorLayout implements Disposable {
 	static inline function attachesBefore(affinity:Int):Bool
 		return affinity != 2 && affinity != 3;
 
+	function lastVisibleEndOffset():Int {
+		if (folding.isEmpty() || map.length == 0)
+			return offsets.codepointCount;
+		var index = map.length - 1;
+		while (index >= 0) {
+			final cursor = map.at(index);
+			final seg = cursor.item;
+			if (seg != null && !seg.hidden)
+				return (cursor.start.span + seg.characters).clamp(0, offsets.codepointCount);
+			index--;
+		}
+		return offsets.codepointCount;
+	}
+
 	function segmentAtY(y:Float):VisibleSegment {
 		var found:Null<VisibleSegment> = null;
 		var attempts = 0;
@@ -1938,6 +2015,22 @@ class TextEditorLayout implements Disposable {
 			}
 			if (segment == null)
 				throw Exception("Segment map is unexpectedly empty");
+			if (segment.hidden) {
+				var scan = cursor.index;
+				while (scan < map.length && map.get(scan).hidden)
+					scan++;
+				if (scan >= map.length) {
+					scan = cursor.index - 1;
+					while (scan >= 0 && map.get(scan).hidden)
+						scan--;
+				}
+				if (scan >= 0 && scan < map.length) {
+					cursor = map.at(scan);
+					segment = cursor.item;
+				}
+				if (segment == null)
+					throw Exception("Segment map is unexpectedly empty");
+			}
 			if (segment.gap) {
 				var perLine = segment.height / segment.lines;
 				var local = ((y - cursor.start.height) / perLine).floor().toInt().clamp(0, segment.lines - 1);
@@ -2031,8 +2124,12 @@ class TextEditorLayout implements Disposable {
 	function releaseIdleLayouts():Void {
 		for (round in 0...2) {
 			for (other in instances) {
-				if (other != this && !other.exact && !other.disposed)
-					other.evictOlderThan(other.frame + round, 1000000);
+				if (other != this && !other.disposed) {
+					if (!other.exact)
+						other.evictOlderThan(other.frame + round, 1000000);
+					if (liveLayouts >= globalLayoutBudget && other.inlays.hasCachedLayouts())
+						other.inlays.clear();
+				}
 			}
 		}
 		if (liveLayouts >= globalLayoutBudget && !exact)
@@ -2047,6 +2144,17 @@ class TextEditorLayout implements Disposable {
 		var segment = cursor.item;
 		if (segment == null)
 			return;
+		if (segment.hidden) {
+			var scan = cursor.index;
+			while (scan < map.length && map.get(scan).hidden)
+				scan++;
+			if (scan < map.length) {
+				cursor = map.at(scan);
+				segment = cursor.item;
+			}
+			if (segment == null)
+				return;
+		}
 		if (!segment.gap) {
 			anchorOffset = cursor.start.span;
 			anchorTop = cursor.start.height;
@@ -2069,7 +2177,7 @@ class TextEditorLayout implements Disposable {
 		if (segment == null)
 			return 0.0;
 		var top = cursor.start.height;
-		if (segment.gap) {
+		if (segment.gap && !segment.hidden) {
 			var line = offsets.paragraphIndexAtOffset(value);
 			top += (line - cursor.start.lines) * (segment.height / segment.lines);
 		}
@@ -2120,14 +2228,18 @@ class TextEditorLayout implements Disposable {
 			segment.rowsCache = single;
 			return single;
 		}
-		var records = segLayout.lineRectBuffer(0, length, -1.0e30, 1.0e30);
+		var proj = segment.inlayProjection;
+		var visLen = proj != null ? proj.projectedLength : length;
+		var records = segLayout.lineRectBuffer(0, visLen, -1.0e30, 1.0e30);
 		var lineCount = (records.length / TextLayout.lineRectRecordBytes).toInt();
 		var rows:Array<SegmentVisualRow> = [];
 		for (index in 0...lineCount) {
 			var rect = TextLayout.lineRectAt(records, index * TextLayout.lineRectRecordBytes);
 			var hit = segLayout.hitTest(rect.x + rect.width / 2, rect.y + rect.height / 2);
 			var range = segLayout.lineRangeAt(hit.offset);
-			rows.push(SegmentVisualRow(range.start, range.end, rect.y, rect.y + rect.height));
+			var docStart = proj != null ? proj.visualToDoc(range.start) : range.start;
+			var docEnd = proj != null ? proj.visualToDoc(range.end) : range.end;
+			rows.push(SegmentVisualRow(docStart, docEnd, rect.y, rect.y + rect.height));
 		}
 		if (rows.length == 0) {
 			rows.push(SegmentVisualRow(0, span, 0.0, segment.height));
@@ -2210,6 +2322,7 @@ class TextEditorLayout implements Disposable {
 	function applyForegroundRanges(visible:VisibleSegment, ranges:Array<TextPaintRun>,
 			firstRange:Int):Void {
 		var segment = visible.segment;
+		var proj = segment.inlayProjection;
 		segment.hasRenderPackedRanges = false;
 		var local:Array<TextPaintRun> = [];
 		var index = firstRange;
@@ -2218,7 +2331,12 @@ class TextEditorLayout implements Disposable {
 			var start = range.start.max(visible.start);
 			var end = range.end.min(visible.end);
 			if (start < end) {
-				if (visible.start == 0 && start == range.start && end == range.end)
+				if (proj != null) {
+					var vs = proj.docToVisual(start - visible.start, true);
+					var ve = proj.docToVisual(end - visible.start, false);
+					if (ve > vs)
+						local.push(range.withRange(vs, ve));
+				} else if (visible.start == 0 && start == range.start && end == range.end)
 					local.push(range);
 				else
 					local.push(range.withRange(start - visible.start, end - visible.start));
@@ -2270,7 +2388,8 @@ class TextEditorLayout implements Disposable {
 		var rangePos = 0;
 		for (visible in group) {
 			var segment = visible.segment;
-			if (segment.characters == 0)
+			var proj = segment.inlayProjection;
+			if (segment.characters == 0 && proj == null)
 				continue;
 			updateSegmentColor(visible, color);
 			segment.renderRanges = null;
@@ -2283,9 +2402,17 @@ class TextEditorLayout implements Disposable {
 				var start = buffer[scan] > visible.start ? buffer[scan] : visible.start;
 				var end = buffer[scan + 1] < visible.end ? buffer[scan + 1] : visible.end;
 				if (start < end) {
-					localBuffer.push(start - visible.start);
-					localBuffer.push(end - visible.start);
-					localBuffer.push(buffer[scan + 2]);
+					var ls = start - visible.start;
+					var le = end - visible.start;
+					if (proj != null) {
+						ls = proj.docToVisual(ls, true);
+						le = proj.docToVisual(le, false);
+					}
+					if (le > ls) {
+						localBuffer.push(ls);
+						localBuffer.push(le);
+						localBuffer.push(buffer[scan + 2]);
+					}
 				}
 				scan += 3;
 			}
@@ -2334,7 +2461,7 @@ class TextEditorLayout implements Disposable {
 		return switch paragraphStyle.direction {
 			case TextDirection.Ltr: true;
 			case TextDirection.Rtl: false;
-			case _: !segment.hasRightToLeftText(segLayout.text);
+			case _: !segment.hasRightToLeftText(rawSegmentText(segment, segLayout));
 		};
 	}
 
@@ -2359,14 +2486,14 @@ class TextEditorLayout implements Disposable {
 }
 
 /** A realized segment paired with its document coordinates and live native layout. */
-private class VisibleSegment {
+internal class VisibleSegment {
 	public final bottom:Float;
 	public final end:Int;
 
 	public function new(public final segment:LayoutSegment, public final layout:TextLayout, public final index:Int,
 			public final top:Float, public final start:Int,
 			public final line:Int) {
-		bottom = top + segment.height;
+		bottom = top + segment.effectiveHeight();
 		end = start + segment.characters;
 	}
 }

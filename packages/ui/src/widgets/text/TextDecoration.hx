@@ -129,3 +129,30 @@ enum TextDecorationKind {
 	/** A wavy line under the range, as a spelling or compile error is marked. */
 	WavyUnderline;
 }
+
+/** Inline ghost annotation inserted mid-line into the editor layout (e.g. LSP type and parameter inlay hints). */
+struct TextInlineHint implements Equatable {
+	/** Document codepoint offset where the inline hint is inserted. */
+	public final offset:Int;
+	/** Display text for the inline pill (e.g. `: Cell` or `row:`). */
+	public final text:String;
+	/** Foreground color of the hint text. */
+	public final color:Color;
+	/** Pill background fill color (alpha 0 draws bare ghost text). */
+	public final background:Color;
+	/** Whether to add extra visual breathing room before the pill. */
+	public final paddingLeft:Bool = false;
+	/** Whether to add extra visual breathing room after the pill. */
+	public final paddingRight:Bool = false;
+	/** Optional caller-defined target identifier for interactive inline hints (e.g. Ctrl+Click navigation). */
+	public final targetId:Int = -1;
+}
+
+/** Collapsed code-folding range in 0-based logical line coordinates (`startLine` stays visible; lines `startLine + 1 ... endLine + 1` are hidden). */
+struct TextFoldRange implements Equatable {
+	/** 0-based logical line index of the fold header (remains visible with an inline `…` pill). */
+	public final startLine:Int;
+
+	/** 0-based logical line index of the last hidden line (inclusive; must be greater than `startLine`). */
+	public final endLine:Int;
+}

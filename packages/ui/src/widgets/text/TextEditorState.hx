@@ -21,6 +21,8 @@ import nativekit.ffi.NativeKitTypes.TextEditAction;
 import haxeon.editor.CodepointOffset;
 import haxeon.platform.app.PlatformClock;
 import haxeon.ui.core.TextInputBridge;
+import haxeon.ui.widgets.text.TextDecoration.TextFoldRange;
+import haxeon.ui.widgets.text.TextDecoration.TextInlineHint;
 
 /** Persistent editable text, selection and IME composition state for one widget ID. */
 class TextEditorState implements SemanticsValueSource implements Disposable {
@@ -96,6 +98,10 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	/** How the text is laid out: hit testing, carets and word and line ranges. */
 	public final layout:TextEditorLayout;
+
+	/** Optional callback invoked when editing, navigation, or clicking a `…` pill unfolds a range. */
+	public var onUnfoldRange:Null<(TextFoldRange) -> Void> = null;
+	var unfoldingRange:Bool = false;
 	internal final renderContent:LayoutRenderableContent;
 	var presentationRevision:Int = -1;
 	var surroundingWindow:Null<TextInputWindow>;
@@ -323,15 +329,64 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	/** Presentation callbacks may change without text or measurement changing. */
 	public function configurePresentation(foreground:Null<(Int, Int) -> Array<TextPaintRun>>,
-			decorations:Null<(Int, Int) -> Array<TextDecoration>>, revision:Int):Void {
+			decorations:Null<(Int, Int) -> Array<TextDecoration>>, revision:Int,
+			?inlineHints:Null<(Int, Int) -> Array<TextInlineHint>>):Void {
 		ensureLive();
-		if (revision != presentationRevision || foreground != layout.paintRunProvider
+		final hintsChanged = revision != presentationRevision || inlineHints != layout.inlineHintProvider;
+		if (hintsChanged || foreground != layout.paintRunProvider
 			|| decorations != layout.decorationProvider) {
 			renderContent.invalidatePaint();
 		}
 		layout.paintRunProvider = foreground;
 		layout.decorationProvider = decorations;
+		layout.inlineHintProvider = inlineHints;
 		presentationRevision = revision;
+		if (hintsChanged)
+			layout.syncInlineHints();
+	}
+
+	/** Replaces the editor's active collapsed code-folding ranges. Returns whether layout geometry changed. */
+	public function setFoldedRanges(ranges:Null<Array<TextFoldRange>>):Bool {
+		ensureLive();
+		if (!layout.setFoldedRanges(ranges))
+			return false;
+		renderMeasurement.invalidate();
+		renderContent.invalidatePaint();
+		clampScrollOffset();
+		return true;
+	}
+
+	/** Unfolds a single collapsed range immediately and notifies `onUnfoldRange` when present. */
+	public function unfoldRange(range:TextFoldRange):Bool {
+		ensureLive();
+		if (!layout.unfoldRange(range))
+			return false;
+		renderMeasurement.invalidate();
+		renderContent.invalidatePaint();
+		clampScrollOffset();
+		notifyUnfoldRange(range);
+		return true;
+	}
+
+	function notifyUnfoldRange(range:TextFoldRange):Void {
+		if (unfoldingRange)
+			return;
+		final cb = onUnfoldRange;
+		if (cb == null)
+			return;
+		unfoldingRange = true;
+		defer unfoldingRange = false;
+		cb(range);
+	}
+
+	function revealOffsetIfFolded(offset:Int):Bool {
+		if (layout.foldedRanges().length == 0)
+			return false;
+		final line = offsets.paragraphIndexAtOffset(offset.clamp(0, offsets.codepointCount));
+		final hiddenFold = layout.foldContaining(line);
+		if (hiddenFold == null)
+			return false;
+		return unfoldRange(hiddenFold);
 	}
 
 	internal function syncDocument(document:TextDocument, ?deferHistoryClear:Bool = false):Bool {
@@ -494,6 +549,9 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		var previousAnchorAffinity = selectionAnchorAffinity;
 		var previousFocusAffinity = selectionFocusAffinity;
 		if (textChanged) {
+			revealOffsetIfFolded(first);
+			if (last > first)
+				revealOffsetIfFolded(last);
 			var oldDocumentLength = offsets.codepointCount;
 			cancelPointerClick();
 			replaceOffsets(first, last, replacement);
@@ -689,6 +747,12 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		selectionAnchorAffinity = first == last ? focusAffinity : 0;
 		selectionFocusAffinity = focusAffinity;
 		resetVerticalNavigation();
+		if (first == last) {
+			revealOffsetIfFolded(first);
+		} else {
+			revealOffsetIfFolded(last);
+			revealOffsetIfFolded(first);
+		}
 		return changed;
 	}
 
@@ -754,6 +818,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		changed = changed || first != selectionStart || last != selectionEnd;
 		selectionStart = first;
 		selectionEnd = last;
+		revealOffsetIfFolded(next);
 		return changed;
 	}
 
@@ -785,16 +850,24 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		return moveFocusTo(next, extend);
 	}
 
-	/** Moves by paragraph for Control+Up/Down or macOS Option+Up/Down. */
+	/** Moves by paragraph for Control+Up/Down or macOS Option+Up/Down, skipping hidden folded lines. */
 	public function moveCaretByParagraph(direction:Int, extend:Bool,
 			macStyle:Bool = false):Bool {
 		ensureLive();
 		if (direction == 0)
 			return false;
 		resetVerticalNavigation();
-		var next = !extend && selectionStart != selectionEnd
-			? (direction < 0 ? selectionStart : selectionEnd)
-			: layout.moveParagraph(selectionFocus, direction, macStyle);
+		var next:Int;
+		if (!extend && selectionStart != selectionEnd) {
+			next = direction < 0 ? selectionStart : selectionEnd;
+		} else if (macStyle || layout.foldedRanges().length == 0) {
+			next = layout.moveParagraph(selectionFocus, direction, macStyle);
+		} else {
+			var line = offsets.paragraphIndexAtOffset(selectionFocus.clamp(0, offsets.codepointCount));
+			var targetLine = layout.nextVisibleLine(line, direction);
+			var range = offsets.paragraphRangeAtIndex(targetLine);
+			next = direction > 0 && targetLine == offsets.paragraphCount() - 1 ? range.end : range.start;
+		}
 		cancelPointerClick();
 		return moveFocusTo(next, extend);
 	}
@@ -1050,6 +1123,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		}
 		selectionStart = first;
 		selectionEnd = last;
+		revealOffsetIfFolded(next);
 		return changed;
 	}
 

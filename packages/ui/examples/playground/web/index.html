@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Haxeon Playground</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%233b3fd8'/%3E%3Ctext x='16' y='24' fill='white' font-family='system-ui,sans-serif' font-size='23' font-weight='800' text-anchor='middle'%3EH%3C/text%3E%3C/svg%3E">
+  <script>
+    (function () {
+      const p = new URLSearchParams(location.search);
+      if (p.get("theme") === "light") document.documentElement.dataset.theme = "light";
+      if (p.get("shell") === "1") document.documentElement.dataset.shell = "1";
+    })();
+  </script>
+  <style>
+    :root { color-scheme: dark light; font: 14px system-ui, sans-serif; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #11151e; }
+    html[data-theme="light"], html[data-theme="light"] body { background: #f8f9fc; }
+    canvas { display: block; width: 100%; height: 100%; outline: none; opacity: 0; }
+    canvas[data-ready="1"] { opacity: 1; }
+    #status {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      color: #c5d0e6;
+      background: rgba(17, 21, 30, 0.92);
+      padding: 12px 18px;
+      border-radius: 8px;
+      border: 1px solid rgba(197, 208, 230, 0.16);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+    }
+    html[data-theme="light"] #status {
+      color: #1e2433;
+      background: rgba(248, 249, 252, 0.94);
+      border-color: rgba(30, 36, 51, 0.16);
+    }
+    html[data-shell="1"] #status, #status[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="0" aria-label="Haxeon Playground"></canvas>
+  <p id="status" role="status">Loading Haxeon Playground…</p>
+  <script src="haxeon-host.js"></script>
+  <script type="module">
+    import { module as guestUrl } from "./haxeon-build.js";
+
+    const canvas = document.querySelector("#canvas");
+    const status = document.querySelector("#status");
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+    const BRIDGE_PREFIX = "__HAXEON_PLAYGROUND__:";
+    const SNAPSHOT_PREFIX = "__HAXEON_SNAPSHOT__:";
+
+    const query = new URLSearchParams(location.search);
+    const hasShellOverlay = query.get("shell") === "1";
+
+    const announce = (state) => {
+      if (window.parent !== window && location.origin !== "null") {
+        window.parent.postMessage({ type: "haxeon-app", state }, location.origin);
+      }
+    };
+
+    const fail = (error) => {
+      console.error("[playground fatal]", error, window.__lastHostStderr || "");
+      if (!hasShellOverlay) {
+        status.hidden = false;
+        status.textContent = error && error.message ? error.message : String(error);
+      }
+      announce("failed");
+    };
+
+    function bytesToBase64Url(bytes) {
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    }
+
+    function base64UrlToBytes(b64) {
+      const padded = b64.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((b64.length + 3) % 4);
+      const bin = atob(padded);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    async function encodeSharedPayload(payload) {
+      const raw = enc.encode(JSON.stringify(payload));
+      if (typeof CompressionStream === "function") {
+        const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+        const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
+        return bytesToBase64Url(compressed);
+      }
+      return "u:" + bytesToBase64Url(raw);
+    }
+
+    async function decodeCodePayload(body) {
+      if (!body) return null;
+      try {
+        let jsonText;
+        if (body.startsWith("u:")) {
+          jsonText = dec.decode(base64UrlToBytes(body.slice(2)));
+        } else if (typeof DecompressionStream === "function") {
+          const compressed = base64UrlToBytes(body);
+          const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+          jsonText = await new Response(stream).text();
+        } else {
+          return null;
+        }
+        const parsed = JSON.parse(jsonText);
+        if (parsed && Array.isArray(parsed.f) && parsed.f.length > 0) {
+          return {
+            sampleId: typeof parsed.s === "string" ? parsed.s : "shared",
+            files: parsed.f
+              .filter((item) => item && typeof item.p === "string" && typeof item.c === "string")
+              .map((item) => ({ path: item.p, text: item.c })),
+          };
+        }
+      } catch (error) {
+        console.warn("[playground share decode]", error);
+      }
+      return null;
+    }
+
+    async function decodeSharedHash(hash) {
+      if (!hash || !hash.startsWith("#code=")) return null;
+      return await decodeCodePayload(hash.slice("#code=".length));
+    }
+
+    async function decodeQueryCode(rawCode) {
+      if (!rawCode) return null;
+      if (rawCode.startsWith("u:")) {
+        const decoded = await decodeCodePayload(rawCode);
+        if (decoded) return decoded;
+      }
+      return {
+        sampleId: query.get("sample") || "custom",
+        files: [{ path: "Main.hx", text: rawCode }],
+      };
+    }
+
+    async function copyToClipboard(text) {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (_) {}
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    const embedParam = query.get("embed");
+    const isEmbed = embedParam === "1" || embedParam === "true";
+    const autorunParam = query.get("autorun");
+    const isAutorun = autorunParam === "1" || autorunParam === "true";
+    const sampleParam = query.get("sample") || "";
+    const titleParam = query.get("title") || "";
+    const queryCodePromise = decodeQueryCode(query.get("code"));
+    const sharedInitialPromise = decodeSharedHash(location.hash);
+
+    // Separate LSP worker (always responsive for typing/completions/hover) and Compiler worker
+    // (dedicated to Wasm compile/Run/IR warm-up so Run never stalls LSP). Both share one compiled
+    // WebAssembly.Module fetched and compiled once.
+    const lspWorker = new Worker("./lsp-worker.js");
+    const compilerWorker = new Worker("./lsp-worker.js");
+    const earlyMessages = [];
+    let guestExports = null;
+    let hostEmscripten = null;
+    let lastSnapshot = null;
+
+    function deliverToGuest(payload) {
+      if (!guestExports) {
+        earlyMessages.push(payload);
+        return;
+      }
+      const bytes = enc.encode(JSON.stringify(payload));
+      guestExports["Main.bridgeInputBegin"](bytes.length);
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      let off = 0;
+      for (; off + 4 <= bytes.length; off += 4) {
+        guestExports["Main.bridgeInputWriteInt32"](off, view.getInt32(off, true));
+      }
+      for (; off < bytes.length; off++) {
+        guestExports["Main.bridgeInputWriteByte"](off, bytes[off]);
+      }
+      guestExports["Main.bridgeDeliver"]();
+      hostEmscripten?.haxeonWake?.();
+    }
+
+    async function fetchMaybeGzipped(gzUrl, rawUrl) {
+      const gzResp = await fetch(gzUrl);
+      if (gzResp.ok) {
+        const buf = await gzResp.arrayBuffer();
+        const head = new Uint8Array(buf, 0, Math.min(3, buf.byteLength));
+        if (head.length === 3 && head[0] === 0x1f && head[1] === 0x8b && head[2] === 0x08) {
+          if (typeof DecompressionStream !== "function") {
+            throw new Error(`Browser does not support DecompressionStream("gzip") for ${gzUrl}`);
+          }
+          return await new Response(
+            new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))
+          ).arrayBuffer();
+        }
+        return buf;
+      }
+      const rawResp = await fetch(rawUrl);
+      if (!rawResp.ok) throw new Error(`Failed to fetch ${rawUrl} (${rawResp.status})`);
+      return await rawResp.arrayBuffer();
+    }
+
+    // Fetch & compile haxeon-lsp.wasm(.gz) + stdlib.hxpack(.gz) once, then boot both workers in parallel.
+    (async () => {
+      try {
+        const [wasmBuf, packBuf] = await Promise.all([
+          fetchMaybeGzipped("./haxeon-lsp.wasm.gz", "./haxeon-lsp.wasm"),
+          fetchMaybeGzipped("./stdlib.hxpack.gz", "./stdlib.hxpack"),
+        ]);
+        const wasmModule = await WebAssembly.compile(wasmBuf);
+        lspWorker.postMessage({ type: "boot", role: "lsp", wasmModule, stdlibPack: packBuf });
+        compilerWorker.postMessage({
+          type: "boot",
+          role: "compiler",
+          wasmModule,
+          stdlibPack: packBuf.slice(0),
+        });
+      } catch (error) {
+        deliverToGuest({ type: "workerError", message: String(error && error.message || error) });
+      }
+    })();
+
+    async function handleOutboundBridge(msg) {
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "share") {
+        try {
+          const files = Array.isArray(msg.files) ? msg.files : [];
+          const encoded = await encodeSharedPayload({
+            v: 1,
+            s: msg.sampleId || "custom",
+            f: files.map((f) => ({ p: f.path, c: f.text })),
+          });
+          const hash = "#code=" + encoded;
+          history.replaceState(null, "", hash);
+          let shareUrl = location.href;
+          if (window.parent !== window && location.origin !== "null") {
+            window.parent.postMessage({ type: "haxeon-hash", hash }, location.origin);
+            try {
+              const parentUrl = new URL(window.parent.location.href);
+              parentUrl.hash = hash;
+              shareUrl = parentUrl.href;
+            } catch (_) {}
+          }
+          const copied = await copyToClipboard(shareUrl);
+          deliverToGuest({
+            type: "toast",
+            text: copied ? "Share link copied to clipboard" : "Share link saved in URL",
+          });
+        } catch (error) {
+          deliverToGuest({ type: "toast", text: "Could not create share link" });
+          console.error("[playground share]", error);
+        }
+        return;
+      }
+      if (msg.type === "openFull") {
+        try {
+          const files = Array.isArray(msg.files) ? msg.files : [];
+          const encoded = await encodeSharedPayload({
+            v: 1,
+            s: msg.sampleId || "custom",
+            f: files.map((f) => ({ p: f.path, c: f.text })),
+          });
+          const target = new URL("/playground/", location.origin);
+          target.hash = "#code=" + encoded;
+          window.open(target.href, "_blank", "noopener");
+        } catch (error) {
+          console.error("[playground openFull]", error);
+        }
+        return;
+      }
+      if (msg.type === "copyCode") {
+        const copied = await copyToClipboard(String(msg.text || ""));
+        deliverToGuest({
+          type: "toast",
+          text: copied ? "Copied code to clipboard" : "Clipboard copy unavailable",
+        });
+        return;
+      }
+      if (msg.type === "run" || msg.type === "warm") {
+        compilerWorker.postMessage(msg);
+        return;
+      }
+      if (msg.type === "syncFiles" || msg.type === "setConfig") {
+        lspWorker.postMessage(msg);
+        compilerWorker.postMessage(msg);
+        return;
+      }
+      lspWorker.postMessage(msg);
+    }
+
+    lspWorker.onmessage = (event) => {
+      deliverToGuest(event.data);
+    };
+    lspWorker.onerror = (event) => {
+      deliverToGuest({ type: "workerError", message: event.message || "LSP worker failed" });
+    };
+    compilerWorker.onmessage = (event) => {
+      deliverToGuest(event.data);
+    };
+    compilerWorker.onerror = (event) => {
+      deliverToGuest({ type: "runResult", ok: false, error: event.message || "Compiler worker failed" });
+    };
+
+    window.addEventListener("message", (event) => {
+      if (event.origin !== location.origin) return;
+      if (event.data && event.data.type === "haxeon-theme" && guestExports) {
+        const isLight = event.data.theme === "light";
+        document.documentElement.dataset.theme = isLight ? "light" : "dark";
+        guestExports["Main.setTheme"](isLight ? 1 : 0);
+        hostEmscripten?.haxeonWake?.();
+      }
+    });
+
+    window.haxeonPlayground = {
+      snapshot() {
+        if (!guestExports || typeof guestExports["Main.snapshot"] !== "function") return null;
+        lastSnapshot = null;
+        guestExports["Main.snapshot"]();
+        return lastSnapshot;
+      },
+      sendWorkerMessage(msg) {
+        handleOutboundBridge(msg);
+      },
+    };
+
+    try {
+      const hostUrl = new URL("./host/host.js", document.baseURI);
+      let memory;
+      const emscripten = await new Promise((resolve, reject) => {
+        window.Module = {
+          canvas,
+          printErr(line) {
+            console.error("[native host stderr]", line);
+            window.__lastHostStderr = (window.__lastHostStderr ? window.__lastHostStderr + "\n" : "") + line;
+          },
+          instantiateWasm(imports, receiveInstance) {
+            HaxeonWasmHost.instantiateEmscripten(new URL("host.wasm", hostUrl), imports)
+              .then((result) => {
+                memory = result.memory;
+                receiveInstance(result.instance);
+              })
+              .catch(reject);
+            return {};
+          },
+          onRuntimeInitialized() { resolve(window.Module); },
+          onAbort(reason) {
+            console.error("[native host abort]", reason, window.__lastHostStderr || "");
+            reject(new Error(reason));
+          },
+        };
+        const script = document.createElement("script");
+        script.src = hostUrl;
+        script.onerror = () => reject(new Error(`Could not load native host (${hostUrl})`));
+        document.head.append(script);
+      });
+      hostEmscripten = emscripten;
+
+      const contract = HaxeonWasmHost.emscriptenContract(emscripten, memory);
+      const guest = await HaxeonWasmHost.instantiate(guestUrl, {
+        emscripten,
+        memory,
+        contract,
+        args: HaxeonWasmHost.queryArguments(),
+        print(line) {
+          if (line.startsWith(BRIDGE_PREFIX)) {
+            try {
+              handleOutboundBridge(JSON.parse(line.slice(BRIDGE_PREFIX.length)));
+            } catch (error) {
+              console.error("[playground bridge]", error);
+            }
+            return;
+          }
+          if (line.startsWith(SNAPSHOT_PREFIX)) {
+            try {
+              lastSnapshot = JSON.parse(line.slice(SNAPSHOT_PREFIX.length));
+            } catch (_) {}
+            return;
+          }
+          console.log(line);
+        },
+        printError(line) {
+          console.error("[playground]", line);
+        },
+      });
+      guestExports = guest.exports;
+      guest.exports.main();
+
+      const sharedInitial = await sharedInitialPromise;
+      const queryCode = await queryCodePromise;
+      const initialCode = sharedInitial || queryCode;
+      if (isEmbed || isAutorun || sampleParam || titleParam || initialCode) {
+        const configMsg = {
+          type: "configure",
+          embed: isEmbed,
+          autorun: isAutorun,
+        };
+        if (sampleParam) configMsg.sample = sampleParam;
+        if (titleParam) configMsg.title = titleParam;
+        if (initialCode && initialCode.files.length > 0) {
+          configMsg.sampleId = initialCode.sampleId;
+          configMsg.files = initialCode.files;
+        }
+        deliverToGuest(configMsg);
+      }
+
+      while (earlyMessages.length > 0) {
+        deliverToGuest(earlyMessages.shift());
+      }
+
+      HaxeonWasmHost.runApp(
+        guest.exports,
+        {
+          wakeOnDemand: true,
+          onPresented() {
+            canvas.dataset.ready = "1";
+            status.hidden = true;
+            announce("ready");
+          },
+          onError: fail,
+        },
+        emscripten
+      );
+    } catch (error) {
+      fail(error);
+    }
+  </script>
+</body>
+</html>

@@ -11,6 +11,8 @@ import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.text.Text as Text;
+import haxeon.ui.widgets.text.TextDecoration.TextFoldRange;
+import haxeon.ui.widgets.text.TextDecoration.TextInlineHint;
 
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextLayout.TextRangeRect;
@@ -143,6 +145,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	public final paintRunProvider:Null<Builder<(Int, Int) -> Array<TextPaintRun>>>;
 	/** Backgrounds and underlines in absolute document codepoint coordinates. */
 	public final decorationProvider:Null<Builder<(Int, Int) -> Array<TextDecoration>>>;
+	/** Inline ghost annotations painted at the end of visible code lines (e.g. LSP inlay hints). */
+	public final inlineHintProvider:Null<Builder<(Int, Int) -> Array<TextInlineHint>>>;
 	/** Increment when state captured by presentation providers changes. */
 	public final presentationRevision:Int;
 	/**
@@ -181,6 +185,14 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	public final onTextPointerDown:Null<Handler<(Int, UiEvent) -> Bool>>;
 	/** Hit-tested pointer movement, independent of selection dragging. */
 	public final onTextPointerMove:Null<Handler<(Int, UiEvent) -> Void>>;
+	/** Optional pointer-down action when clicking a mid-line inline hint pill; true consumes handling. */
+	public final onInlineHintPointerDown:Null<Handler<(TextInlineHint, UiEvent) -> Bool>>;
+	/** Optional pointer-move notification reporting the inline hint pill under the pointer (or null). */
+	public final onInlineHintPointerMove:Null<Handler<(Null<TextInlineHint>, UiEvent) -> Void>>;
+	/** Optional normalized or raw collapsed code-folding ranges (`startLine` stays visible with a `…` pill). */
+	public final foldedRanges:Null<Array<TextFoldRange>>;
+	/** Optional callback invoked when clicking a fold pill or editing/navigating into a hidden line unfolds it. */
+	public final onUnfoldRange:Null<Handler<(TextFoldRange) -> Void>>;
 	/** Typed selector classes used by composite fields such as ComboBox. */
 	public final classes:Array<StyleClass>;
 
@@ -278,9 +290,14 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			?selectionTextProvider:() -> Null<String>,
 			?paintRunProvider:(Int, Int) -> Array<TextPaintRun>,
 			?decorationProvider:(Int, Int) -> Array<TextDecoration>,
+			?inlineHintProvider:(Int, Int) -> Array<TextInlineHint>,
 			?pageHeightProvider:() -> Float,
 			?leading:View,
-			?trailing:View, ?styleId:String, lineNumbers:Bool = false, ?revealOffset:Int) {
+			?trailing:View, ?styleId:String, lineNumbers:Bool = false, ?revealOffset:Int,
+			?onInlineHintPointerDown:(TextInlineHint, UiEvent) -> Bool,
+			?onInlineHintPointerMove:(Null<TextInlineHint>, UiEvent) -> Void,
+			?foldedRanges:Array<TextFoldRange>,
+			?onUnfoldRange:(TextFoldRange) -> Void) {
 		this.styleId = styleId;
 		if (onEdit != null
 			&& document == null) {
@@ -327,12 +344,17 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		this.onEditIntent = onEditIntent == null ? null : Handler(onEditIntent);
 		this.onTextPointerDown = onTextPointerDown == null ? null : Handler(onTextPointerDown);
 		this.onTextPointerMove = onTextPointerMove == null ? null : Handler(onTextPointerMove);
+		this.onInlineHintPointerDown = onInlineHintPointerDown == null ? null : Handler(onInlineHintPointerDown);
+		this.onInlineHintPointerMove = onInlineHintPointerMove == null ? null : Handler(onInlineHintPointerMove);
+		this.foldedRanges = foldedRanges == null ? null : foldedRanges.copy();
+		this.onUnfoldRange = onUnfoldRange == null ? null : Handler(onUnfoldRange);
 		this.selectionProvider = selectionProvider == null ? null : Builder(selectionProvider);
 		this.additionalSelectionProvider = additionalSelectionProvider == null
 			? null : Builder(additionalSelectionProvider);
 		this.selectionTextProvider = selectionTextProvider == null ? null : Handler(selectionTextProvider);
 		this.paintRunProvider = paintRunProvider == null ? null : Builder(paintRunProvider);
 		this.decorationProvider = decorationProvider == null ? null : Builder(decorationProvider);
+		this.inlineHintProvider = inlineHintProvider == null ? null : Builder(inlineHintProvider);
 		this.pageHeightProvider = pageHeightProvider == null ? null : Handler(pageHeightProvider);
 	}
 
@@ -362,7 +384,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var additionalSelections = readAdditionalSelections(editor);
 		var hasAdditionalCaret = containsAdditionalCaret(additionalSelections);
 		editor.updateStyle(resolvedTextStyle, paragraph);
-		editor.configurePresentation(paintRunProvider?.call, decorationProvider?.call, presentationRevision);
+		editor.configurePresentation(paintRunProvider?.call, decorationProvider?.call, presentationRevision,
+			inlineHintProvider?.call);
 
 		var computed = resolveRootStyle(context, id);
 		var node = buildRootNode(context, id, editor, computed);
@@ -431,6 +454,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			editor.resetCaretBlink(PlatformClock.now());
 			if (editor.tailFollowing) editor.scrollToEnd();
 		}
+		editor.onUnfoldRange = onUnfoldRange?.call;
+		editor.setFoldedRanges(foldedRanges);
 		var provider = selectionProvider?.call;
 		var imposed = provider == null ? null : provider();
 		if (imposed != null) editor.setAnchoredSelection(imposed, true);
@@ -511,7 +536,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var showsPlaceholder = editor.documentLength() == 0 && placeholder != null && !placeholder.isEmpty();
 		// Single-line fields use the text node so their full value and theme
 		// foreground update together as the editor content changes.
-		var useTextNode = showsPlaceholder || (!multiline && !hasPaintRuns && !hasDecorations);
+		var hasInlineHints = inlineHintProvider != null;
+		var useTextNode = showsPlaceholder || (!multiline && !hasPaintRuns && !hasDecorations && !hasInlineHints);
 		var textNode = buildTextNode(context, editor, computed, resolvedTextColor, showsPlaceholder, useTextNode,
 			showEllipsis);
 		editorContent.add(textNode);
@@ -882,6 +908,29 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			touchPan:Null<ReadOnlyTouchPanController>, event:UiEvent):Void {
 		touchPan?.stopFling();
 		var geometry = textNode.resolved;
+		if (enabled && geometry != null && editor.layout.foldedRanges().length > 0) {
+			var point = geometry.viewportToLayout(event.x, event.y);
+			var pill = editor.layout.foldedPillAt(point.x - geometry.x + editor.scrollOffsetX,
+				point.y - geometry.y + editor.scrollOffsetY);
+			if (pill != null) {
+				editor.unfoldRange(pill);
+				editor.changed();
+				event.preventDefault();
+				event.stopPropagation();
+				return;
+			}
+		}
+		var inlineHintAction = onInlineHintPointerDown?.call;
+		if (enabled && inlineHintAction != null && geometry != null) {
+			var point = geometry.viewportToLayout(event.x, event.y);
+			var hint = editor.layout.inlineHintAt(point.x - geometry.x + editor.scrollOffsetX,
+				point.y - geometry.y + editor.scrollOffsetY);
+			if (hint != null && inlineHintAction(hint, event)) {
+				event.preventDefault();
+				event.stopPropagation();
+				return;
+			}
+		}
 		var pointerAction = onTextPointerDown?.call;
 		if (enabled && pointerAction != null && geometry != null) {
 			var point = geometry.viewportToLayout(event.x, event.y);
@@ -919,6 +968,13 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	function handlePointerMove(state:TextFieldState, editor:TextEditorState, textNode:RenderNode,
 			touchPan:Null<ReadOnlyTouchPanController>, event:UiEvent):Void {
 		var geometry = textNode.resolved;
+		var inlineHintMove = onInlineHintPointerMove?.call;
+		if (enabled && inlineHintMove != null && geometry != null) {
+			var point = geometry.viewportToLayout(event.x, event.y);
+			var hint = editor.layout.inlineHintAt(point.x - geometry.x + editor.scrollOffsetX,
+				point.y - geometry.y + editor.scrollOffsetY);
+			inlineHintMove(hint, event);
+		}
 		var pointerMove = onTextPointerMove?.call;
 		if (enabled && pointerMove != null && geometry != null) {
 			var point = geometry.viewportToLayout(event.x, event.y);

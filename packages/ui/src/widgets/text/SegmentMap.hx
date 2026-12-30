@@ -5,8 +5,10 @@ import haxeon.editor.SumTree.SeekBias;
 import haxeon.editor.SumTree.SumTreeCursor;
 import haxeon.ui.Color;
 import haxeon.ui.TextLayout;
+import haxeon.ui.TextStyle;
 import haxeon.ui.TextStyle.TextDirection;
 import haxeon.ui.TextStyle.TextPaintRun;
+import haxeon.ui.widgets.text.TextDecoration.TextInlineHint;
 
 /**
  * Flat value-type display summary summed over a run of lines in a `SegmentMap`.
@@ -120,8 +122,14 @@ class LayoutSegment {
 	/** True once this segment has been shaped at least once for the current width/style (retained across eviction). */
 	public var measured:Bool;
 
+	/** True when this segment is visually hidden inside a collapsed code-folding range. */
+	public var hidden:Bool;
+
 	/** Live native shaped layout, or null while unrealized or evicted. */
 	public var layout:Null<TextLayout>;
+
+	/** Optional mid-line inlay projection when inline hints are shaped into `layout` as inline objects. */
+	public var inlayProjection:Null<SegmentInlayProjection>;
 
 	/** Shared base direction for pieces of a cut line; `Auto` for ordinary lines. */
 	public var direction:TextDirection;
@@ -168,7 +176,9 @@ class LayoutSegment {
 		this.height = height;
 		width = 0.0;
 		measured = false;
+		hidden = false;
 		layout = null;
+		inlayProjection = null;
 		direction = TextDirection.Auto;
 		usedFrame = 0;
 		renderColor = null;
@@ -185,9 +195,14 @@ class LayoutSegment {
 		rightToLeft = false;
 	}
 
+	/** Returns the effective vertical height contributed to layout (`0.0` while hidden). */
+	public inline function effectiveHeight():Float
+		return hidden ? 0.0 : height;
+
 	/** Returns the flat value `SegmentSummary` for this item. */
 	public function summary():SegmentSummary
-		return SegmentSummary(lines, characters + breaks, rows, height, width, layout == null ? 0 : 1,
+		return SegmentSummary(lines, characters + breaks, hidden ? 0 : rows,
+			hidden ? 0.0 : height, hidden ? 0.0 : width, layout == null ? 0 : 1,
 			measured ? 1 : 0);
 
 	/**
@@ -393,4 +408,127 @@ class SegmentMap {
 
 	static function newTree(items:Array<LayoutSegment>):SumTree<LayoutSegment, SegmentSummary>
 		return SumTree.fromArray(items, summarize, SegmentSummary.combine, SegmentSummary.zero);
+}
+
+/** One mid-line inline hint injected as a 1-codepoint (`U+FFFC`) inline object into a segment's `TextLayout`. */
+class SegmentInlayEntry {
+	/** Document codepoint offset within the owning segment. */
+	public final localDocOffset:Int;
+
+	/** Visual codepoint offset of the `U+FFFC` placeholder inside `projectedText`. */
+	public final visualIndex:Int;
+
+	/** Original inline hint descriptor. */
+	public final hint:TextInlineHint;
+
+	/** Rendered pill width in logical pixels. */
+	public final pillWidth:Float;
+
+	/** Leading margin in logical pixels before the pill. */
+	public final marginLeft:Float;
+
+	/** Trailing margin in logical pixels after the pill. */
+	public final marginRight:Float;
+
+	/** Total reserved inline-object width in logical pixels. */
+	public final objectWidth:Float;
+
+	/** Reserved inline-object height in logical pixels. */
+	public final objectHeight:Float;
+
+	/** Creates an inlay entry mapping a segment-local offset to a shaped placeholder. */
+	public function new(localDocOffset:Int, visualIndex:Int, hint:TextInlineHint,
+			pillWidth:Float, marginLeft:Float, marginRight:Float,
+			objectWidth:Float, objectHeight:Float) {
+		this.localDocOffset = localDocOffset;
+		this.visualIndex = visualIndex;
+		this.hint = hint;
+		this.pillWidth = pillWidth;
+		this.marginLeft = marginLeft;
+		this.marginRight = marginRight;
+		this.objectWidth = objectWidth;
+		this.objectHeight = objectHeight;
+	}
+}
+
+/**
+ * Bidirectional `localDocOffset <-> visualOffset` mapping for a single `LayoutSegment` that contains
+ * mid-line inline hints shaped via NativeKit inline-object `TextShapingRun`s.
+ *
+ * Each hint inserts exactly one `U+FFFC` codepoint at `localDocOffset`. Plain segments keep
+ * `inlayProjection == null` and pay zero mapping cost.
+ */
+class SegmentInlayProjection {
+	/** Unprojected segment source text without `U+FFFC` placeholders. */
+	public final rawText:String;
+
+	/** Codepoint length of `rawText`. */
+	public final rawLength:Int;
+
+	/** Projected text containing one `U+FFFC` placeholder per inline hint. */
+	public final projectedText:String;
+
+	/** Codepoint length of `projectedText`. */
+	public final projectedLength:Int;
+
+	/** Sorted inlay entries embedded in this segment. */
+	public final entries:Array<SegmentInlayEntry>;
+
+	/** Resolved hint `TextStyle` used when measuring these entries. */
+	public final style:TextStyle;
+
+	/** Creates a bidirectional inlay projection for one segment. */
+	public function new(rawText:String, rawLength:Int, projectedText:String,
+			entries:Array<SegmentInlayEntry>, style:TextStyle) {
+		this.rawText = rawText;
+		this.rawLength = rawLength;
+		this.projectedText = projectedText;
+		this.projectedLength = rawLength + entries.length;
+		this.entries = entries;
+		this.style = style;
+	}
+
+	/**
+	 * Maps a segment-local document codepoint offset to a visual codepoint offset inside `projectedText`.
+	 * When `biasAfter` is false, offsets at an inlay land before it (caret / range end);
+	 * when `biasAfter` is true, offsets at an inlay land after it (range start / forward step).
+	 */
+	public inline function docToVisual(localDoc:Int, biasAfter:Bool = false):Int {
+		var shift = 0;
+		for (entry in entries) {
+			if (biasAfter ? entry.localDocOffset <= localDoc : entry.localDocOffset < localDoc)
+				shift++;
+			else
+				break;
+		}
+		return localDoc + shift;
+	}
+
+	/** Maps a visual codepoint offset inside `projectedText` back to a segment-local document offset. */
+	public inline function visualToDoc(visual:Int):Int {
+		var before = 0;
+		for (entry in entries) {
+			if (entry.visualIndex < visual)
+				before++;
+			else
+				break;
+		}
+		var doc = visual - before;
+		return doc < 0 ? 0 : (doc > rawLength ? rawLength : doc);
+	}
+
+	/** Returns true when this projection already matches `hints[startIdx .. startIdx + count)` for `style`. */
+	public function matches(hints:Array<TextInlineHint>, startIdx:Int, count:Int, segStart:Int,
+			textEnd:Int, hintStyle:TextStyle):Bool {
+		if (entries.length != count || style != hintStyle)
+			return false;
+		for (i in 0...count) {
+			final hint = hints[startIdx + i];
+			final entry = entries[i];
+			final localDoc = (hint.offset - segStart).clamp(0, textEnd);
+			if (entry.localDocOffset != localDoc || entry.hint != hint)
+				return false;
+		}
+		return true;
+	}
 }
