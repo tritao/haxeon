@@ -124,6 +124,15 @@ function main():Int {
 	if (large.field("k0")?.asInteger() != 0 || large.field("k19")?.asInteger() != 19 || large.field("k20") != null
 		|| error('{$many, "k7": 0}') == "Ok" || !error('{$many, "k7": 0}').startsWith("DuplicateField(k7,"))
 		return 8;
+	var repeating = new JsonReader('{"a": 1, "a": 2}', 512, true), seen = [];
+	while (true) {
+		var token = repeating.next();
+		seen.push('$token');
+		if (token.match(End) || token.match(Failed(_)))
+			break;
+	}
+	if (seen.join(" ") != "ObjectStart Name(a) Integer(1) Name(a) Integer(2) ObjectEnd End")
+		return 9;
 	var value = JsonValue.Object(JsonObject.of([
 		new JsonField("text", Text("a\u0001")),
 		new JsonField("items", List([Integer(1), Number(0.5), JsonValue.Null])),
