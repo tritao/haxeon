@@ -35,6 +35,22 @@ class DependencyScanner {
 		dependencies.required.set(StdlibNames.FUTURE_STATE, true);
 		dependencies.required.set(StdlibNames.ASYNC_TASK, true);
 		dependencies.required.set(StdlibNames.OUTCOME, true);
+		var references = dependencies.references;
+		if (references != null) {
+			references.types.set(StdlibNames.FUTURE, true);
+			references.types.set(StdlibNames.FUTURE_STATE, true);
+			references.types.set(StdlibNames.ASYNC_TASK, true);
+			references.types.set(StdlibNames.OUTCOME, true);
+			// AsyncLowerer synthesizes calls on AsyncTask / FutureState / Future that do not appear in the unlowered AST.
+			references.methods.set("waitsFor", true);
+			references.methods.set("start", true);
+			references.methods.set("defers", true);
+			references.methods.set("depth", true);
+			references.methods.set("unwind", true);
+			references.methods.set("resolved", true);
+			references.methods.set("resolvedVoid", true);
+			references.methods.set("failed", true);
+		}
 	}
 
 	static function scanColumnarBlock(body:AstBody, start:Int, count:Int, dependencies:ScannedDependencies,

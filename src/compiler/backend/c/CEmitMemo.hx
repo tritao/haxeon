@@ -24,6 +24,7 @@ typedef CBodyDigest = {
  * holds nothing of those that are gone.
  */
 class CEmitMemo {
+	@:processWide("caches one immutable C emit memo keyed by StoredBackendUnits owner")
 	static var held:Null<CEmitMemo>;
 
 	final owner:StoredBackendUnits;

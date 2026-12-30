@@ -28,7 +28,6 @@ warningsAsErrors = true
 exclude = ["third_party", "vendor"]
 
 [lint.deny]
-compat = ["haxe"]
 split-packages = true
 null-safety-downgrade = true
 warnings-as-errors-opt-out = true

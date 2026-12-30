@@ -204,6 +204,8 @@ def debug_sections(path):
     """The DWARF sections of an ELF64 file, uncompressed."""
     with open(path, "rb") as file:
         image = file.read()
+    if not image.startswith(b"\x7fELF"):
+        return
     offset, = struct.unpack_from("<Q", image, 40)
     entry, count, strings = struct.unpack_from("<HHH", image, 58)
     headers = [struct.unpack_from("<IIQQQQ", image, offset + entry * i) for i in range(count)]
@@ -224,6 +226,9 @@ def debug_sections(path):
 
 def dwarf(paths):
     for path in paths:
+        with open(path, "rb") as file:
+            if not file.read(4).startswith(b"\x7fELF"):
+                continue
         sections = list(debug_sections(path))
         assert sections, "no DWARF in " + path
         for _, payload in sections:

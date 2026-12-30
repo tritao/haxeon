@@ -481,16 +481,16 @@ class HotReloadMain {
 			return;
 		var initial = liveCompiler();
 		initial.update("Main.hx",
-			"var kept:String = ''; function main():Int { kept = '${1.5}'; var parts = 'ab'.split(''); return kept.length + parts.length + 6; }");
+			"var kept:String = ''; function main():Int { kept = '${1.5}'; var parts = 'ab'.split(''); return kept.byteLength() + parts.length + 6; }");
 		var initialResult = initial.compile("Main");
 
 		var reloaded = liveCompiler();
 		reloaded.update("Main.hx",
-			"var kept:String = ''; function main():Int { kept = '${2.5}'; var parts = 'cd'.split(''); return kept.length + parts.length + 16; }");
+			"var kept:String = ''; function main():Int { kept = '${2.5}'; var parts = 'cd'.split(''); return kept.byteLength() + parts.length + 16; }");
 		var reloadedResult = reloaded.compile("Main");
 
 		reloaded.update("Main.hx",
-			"var kept:String = ''; function main():Int { kept = '${3.5}'; var parts = 'ef'.split(''); return kept.length + parts.length + 26; }");
+			"var kept:String = ''; function main():Int { kept = '${3.5}'; var parts = 'ef'.split(''); return kept.byteLength() + parts.length + 26; }");
 		var patchedResult = reloaded.compile("Main");
 		var patchBytes = patchOf(patchedResult.artifact);
 		if (patchBytes == null)
@@ -711,7 +711,7 @@ class HotReloadMain {
 		for (step in [
 			{
 				label: "reaching Format.hex",
-				body: "if (Keep.shape == null) Keep.shape = new Shape(); return Keep.shape.area() + Format.hex(255).length;",
+				body: "if (Keep.shape == null) Keep.shape = new Shape(); return Keep.shape.area() + Format.hex(255).byteLength();",
 				expected: 3
 			},
 			{
@@ -971,7 +971,7 @@ class HotReloadMain {
 	static function testAppendedFloatAndStringSymbols():Void {
 		var compiler = liveCompiler();
 		function source(step:Int):String
-			return 'function main():Int { var f:Float = ${step}.25; var s = "symbol-$step"; return (f > $step ? $step : 0) + s.length + ${1000 + step}; }';
+			return 'function main():Int { var f:Float = ${step}.25; var s = "symbol-$step"; return (f > $step ? $step : 0) + s.byteLength() + ${1000 + step}; }';
 		compiler.update("Main.hx", source(0));
 		var initial = compiler.compile("Main"),
 			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().toBytes(),

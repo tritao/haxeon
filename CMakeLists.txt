@@ -421,9 +421,11 @@ if(HAXEON_CLI_AOT)
   if(NOT MSVC)
     list(APPEND _cli_aot_configure -DC_OPTIONS=-Os)
   endif()
-  # MSVC's stack traces read the PDB beside the executable.
+  # MSVC's stack traces read the PDB beside the executable. Match the outer build's CRT (Debug preset uses /MDd).
   set(_cli_aot_publish_pdb)
   if(MSVC)
+    list(APPEND _cli_aot_configure
+      "-DCMAKE_MSVC_RUNTIME_LIBRARY=$<IF:$<CONFIG:Debug>,MultiThreadedDebugDLL,MultiThreadedDLL>")
     set(_cli_aot_publish_pdb COMMAND "${CMAKE_COMMAND}" "-DFROM=${_cli_aot_dir}/haxeon-cli-aot.pdb"
       "-DTO=${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli-aot.pdb" -P "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake")
   endif()

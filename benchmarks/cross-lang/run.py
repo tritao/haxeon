@@ -341,7 +341,7 @@ def build_csharp(lang, src, work, spec):
     mode = "<TieredPGO>true</TieredPGO>"
     if aot:
         mode = "<PublishAot>true</PublishAot>"
-        if "csharp_aot_isa" in spec:
+        if "csharp_aot_isa" in spec and platform.machine().lower() in ("x86_64", "amd64"):
             mode += f"<IlcInstructionSet>{spec['csharp_aot_isa']}</IlcInstructionSet>"
     (work / "app.csproj").write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'

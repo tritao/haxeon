@@ -667,11 +667,14 @@ class LanguageService {
 		if (activeConfiguration != key) {
 			// Typed declarations and frozen FFI models belong to one configuration.
 			// `trimConfigurations` bounds how many are kept; updates reach every cached scope that owns the path.
+			var cacheDefines = compatHaxe && defines.indexOf("compat_haxe") < 0
+				? defines.concat(["compat_haxe"]) : defines;
 			var selected = configurationCompilers.get(key);
 			if (selected == null) {
-				if (activeConfiguration == null && key == "default\n" && ffi == null && nextScope == null) {
+				if (activeConfiguration == null && key == "default\n" && ffi == null && nextScope == null
+					&& !compatHaxe) {
 					if (!compiler.storeLoaded && buildCacheDirectories != null && buildCacheDirectories.length > 0) {
-						var warm = createCompiler(null, null, defines, buildCacheDirectories);
+						var warm = createCompiler(null, null, cacheDefines, buildCacheDirectories);
 						if (warm.storeLoaded) {
 							warm.analysisOnly = analysisOnly;
 							replayScopedSources(warm, null);
@@ -683,7 +686,7 @@ class LanguageService {
 						selected = compiler;
 				} else {
 					PeakProbe.mark("lsp-configure-new-compiler");
-					selected = createCompiler(compiler.exportIdentityState(), ffi, defines, buildCacheDirectories);
+					selected = createCompiler(compiler.exportIdentityState(), ffi, cacheDefines, buildCacheDirectories);
 					selected.analysisOnly = analysisOnly;
 					var replayed = replayScopedSources(selected, nextScope);
 					if (PeakProbe.on())

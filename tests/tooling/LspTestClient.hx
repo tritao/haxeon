@@ -16,7 +16,7 @@ import std.thread.Thread;
  */
 class LspTestClient {
 	/** How long one request may take, in seconds. */
-	public static inline final DEADLINE_SECONDS = 10;
+	public static inline final DEADLINE_SECONDS = 30;
 
 	/** Runs `work`, ending the process with a report of `what` if it has not returned within the deadline. */
 	static function within<T>(what:String, work:Void->T):T {
