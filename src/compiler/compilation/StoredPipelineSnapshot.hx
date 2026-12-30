@@ -1,6 +1,8 @@
 package compiler.compilation;
 
 import compiler.compilation.PipelineSnapshot.PipelineInputs;
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
@@ -14,8 +16,6 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.StoredBytes;
 import std.bytes.Bytes;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
 
 /** The large parts of a snapshot, which an edit changes little of and a segment holds as what changed (`StoredBytes`). */
 private enum abstract SnapshotPart(Int) to Int {
@@ -285,8 +285,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		return [for (_ in 0...input.count()) table.loadedAt(input.int())];
 
 	static function encodeClasses(ir:IrProgram):Bytes {
-		var output = new BytesOutput();
-		output.bigEndian = false;
+		var output = new ByteWriter();
 		writeRows(output, ir.classIds.parents, parent -> writeName(output, parent));
 		writeRows(output, ir.classIds.subtrees, range -> {
 			output.writeInt32(range.first);
@@ -298,8 +297,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 
 	/** Sets what `encodeClasses` wrote in `ir`. */
 	static function decodeClasses(bytes:Bytes, ir:IrProgram):Void {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		var parents:Map<String, String> = [],
 			subtrees:Map<String, {final first:Int;
 		final end:Int;
@@ -322,7 +320,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	/** Writes each name of `rows`, in order, followed by what `row` writes of its value, or that there is no table. */
-	static function writeRows<V>(output:BytesOutput, rows:Null<Map<String, V>>, row:(V) -> Void):Void {
+	static function writeRows<V>(output:ByteWriter, rows:Null<Map<String, V>>, row:(V) -> Void):Void {
 		if (rows == null) {
 			output.writeInt32(-1);
 			return;
@@ -336,20 +334,20 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		}
 	}
 
-	static function readRows(input:BytesInput, row:(String) -> Void):Bool {
+	static function readRows(input:ByteReader, row:(String) -> Void):Bool {
 		var count = input.readInt32();
 		for (_ in 0...count)
 			row(readName(input));
 		return count >= 0;
 	}
 
-	static function writeName(output:BytesOutput, name:String):Void {
+	static function writeName(output:ByteWriter, name:String):Void {
 		var bytes = Bytes.ofString(name);
 		output.writeInt32(bytes.length);
 		output.write(bytes);
 	}
 
-	static function readName(input:BytesInput):String
+	static function readName(input:ByteReader):String
 		return input.readString(input.readInt32());
 
 	static function writeStringMap(values:Map<String, String>, output:QueryStoreWriter):Void {

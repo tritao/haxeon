@@ -1,6 +1,7 @@
 package compiler.compilation;
 
 import compiler.core.Diagnostic;
+import compiler.core.DiskFiles;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.WideDigest;
@@ -9,8 +10,6 @@ import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
 import compiler.modules.ModuleRecordCodec.StaleRecord;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * The root result of the last build a query store's session wrote its output from (ADR 0025, F3 d, `build-result`): what it
@@ -110,7 +109,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 				hash = input.scalar(),
 				second = input.scalar(),
 				length = input.count();
-			var text:Null<String> = try File.getContent(physicalPath) catch (_:Exception) null;
+			var text:Null<String> = try DiskFiles.readText(physicalPath) catch (_:Exception) null;
 			if (text == null)
 				return null;
 			var file = new SourceFile(path, text, standardLibrary, physicalPath);
@@ -127,8 +126,8 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		}
 		for (_ in 0...input.count()) {
 			var path = input.text(), digest = [for (_ in 0...4) input.scalar()];
-			var now = try ((FileSystem.exists(path)
-				&& !FileSystem.isDirectory(path)) ? fileDigest(path) : null) catch (_:Exception) null;
+			var now = try ((DiskFiles.exists(path)
+				&& !DiskFiles.isDirectory(path)) ? fileDigest(path) : null) catch (_:Exception) null;
 			if (now == null || [for (index in 0...4) if (now[index] != digest[index]) index].length > 0)
 				return null;
 		}
@@ -203,7 +202,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	/** The files a build leaves at `output`: the output itself and those named after it (`<output>.<suffix>`). */
 	static function filesAt(output:String):Array<String> {
 		var directory = Paths.directory(output), name = Paths.withoutDirectory(output);
-		var listed = try FileSystem.readDirectory(directory == "" ? "." : directory) catch (_:Exception) [];
+		var listed = try DiskFiles.readDirectory(directory == "" ? "." : directory) catch (_:Exception) [];
 		var result = [
 			for (entry in listed)
 				if (entry == name || entry.startsWith(name + ".")) directory == "" ? entry : Paths.join([
@@ -212,12 +211,12 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 				])
 		];
 		result.sort(Reflect.compare);
-		return [for (path in result) if (!FileSystem.isDirectory(path)) path];
+		return [for (path in result) if (!DiskFiles.isDirectory(path)) path];
 	}
 
 	static function fileDigest(path:String):Array<Int> {
 		var digest = new WideDigest();
-		digest.bytes(File.getBytes(path));
+		digest.bytes(DiskFiles.readBytes(path));
 		digest.finish();
 		return [digest.first, digest.second, digest.third, digest.fourth];
 	}

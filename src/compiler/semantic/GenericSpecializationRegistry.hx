@@ -1,9 +1,9 @@
 package compiler.semantic;
 
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 import compiler.core.InternalError;
 import compiler.types.Type.CompilerType;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
 import std.bytes.Bytes;
 
 /** Structured identity and deterministic naming for generated generic ABI bodies. */
@@ -200,8 +200,7 @@ class GenericSpecializationRegistry {
 	public function exportState():Bytes {
 		var keys = [for (key in names.keys()) key];
 		keys.sort(Reflect.compare);
-		var output = new BytesOutput();
-		output.bigEndian = false;
+		var output = new ByteWriter();
 		output.writeString("GSR");
 		output.writeByte(1);
 		output.writeInt32(keys.length);
@@ -216,9 +215,8 @@ class GenericSpecializationRegistry {
 	}
 
 	function restore(state:Bytes):Void {
-		var input = new BytesInput(state);
+		var input = new ByteReader(state);
 		var restoredNames:Map<String, Bool> = [];
-		input.bigEndian = false;
 		try {
 			if (input.readString(3) != "GSR" || input.readByte() != 1)
 				throw new InternalError("Invalid generic specialization state");
@@ -236,18 +234,18 @@ class GenericSpecializationRegistry {
 			}
 			if (input.position != state.length)
 				throw new InternalError("Trailing generic specialization state");
-		} catch (_:haxe.io.Eof) {
+		} catch (_:compiler.core.ByteReader.EndOfBytes) {
 			throw new InternalError("Truncated generic specialization state");
 		}
 	}
 
-	static function writeString(output:BytesOutput, value:String):Void {
+	static function writeString(output:ByteWriter, value:String):Void {
 		var bytes = Bytes.ofString(value);
 		output.writeInt32(bytes.length);
 		output.write(bytes);
 	}
 
-	static function readString(input:BytesInput):String {
+	static function readString(input:ByteReader):String {
 		var length = input.readInt32();
 		if (length < 0 || length > 0x100000)
 			throw new InternalError("Invalid generic specialization string");
