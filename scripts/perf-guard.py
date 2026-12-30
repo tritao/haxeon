@@ -753,7 +753,8 @@ def copy_frozen(frozen, tree):
     shutil.rmtree(tree, ignore_errors=True)
     os.makedirs(tree)
     for directory in PROGRAM_DIRECTORIES:
-        shutil.copytree(os.path.join(frozen, directory), os.path.join(tree, directory))
+        if os.path.isdir(os.path.join(frozen, directory)):
+            shutil.copytree(os.path.join(frozen, directory), os.path.join(tree, directory))
     return tree
 
 
