@@ -68,6 +68,6 @@ class UiSdk {
 			BackendTargets.defines("wasm32"), [],
 			new FfiConfiguration(HxiInterfaceOrder.dependenciesFirst(interfaces), projections), null, packages, null,
 			null,
-			["/workspace/src"], null, null, false, ["/workspace/src"]);
+			["/workspace/src"], null, null, ["/workspace/src"]);
 	}
 }
