@@ -505,6 +505,14 @@ class LspDocumentSync {
 				var groupTargets:Map<String, Bool> = [], yielded = false, analysedAnew = false;
 				// Only what no session served makes the editor's own compiler answer, given its configuration and sources first.
 				var local = group.length == 0 ? null : protocol.localService();
+				// The documents waiting for colors stay first; the rest go dependents first, so most are answered by the
+				// closure of one analysis (`LanguageService.dependentsFirst`).
+				if (local != null && skipCached) {
+					var rest = [for (target in group) if (!waiting.exists(target)) target];
+					group =
+						[for (target in group) if (waiting.exists(target)) target].concat(local.dependentsFirst(rest));
+					groups.set(key, group);
+				}
 				targetIndex = 0;
 				while (local != null && targetIndex < group.length) {
 					if (token != null)

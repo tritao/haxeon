@@ -323,6 +323,41 @@ class LanguageService {
 	}
 
 	/**
+		`modules` with each one before the ones it reaches through what it depends on: analysed in that order, one analysis types
+		the closure of what comes after and records their outcomes (`cachedAnalysisOutcome`), where the other order types a
+		growing closure once for each of them. Modules of a cycle, and ones no analysis has read, keep no particular order.
+	 **/
+	public function dependentsFirst(modules:Array<String>):Array<String> {
+		var wanted:Map<String, Bool> = [for (name in modules) name => true],
+			visited:Map<String, Bool> = [],
+			ordered:Array<String> = [],
+			pending:Array<{name:String, expanded:Bool}> = [];
+		for (module in modules) {
+			// Depth first without recursion, as a chain of imports is as long as the workspace.
+			pending.push({name: module, expanded: false});
+			while (pending.length > 0) {
+				var next = pending.pop() ?? break;
+				if (next.expanded) {
+					if (wanted.exists(next.name))
+						ordered.push(next.name);
+					continue;
+				}
+				if (visited.exists(next.name))
+					continue;
+				visited.set(next.name, true);
+				pending.push({name: next.name, expanded: true});
+				var state = compiler.modules.get(next.name);
+				if (state != null)
+					for (dependency in state.dependencies)
+						if (!visited.exists(dependency))
+							pending.push({name: dependency, expanded: false});
+			}
+		}
+		ordered.reverse();
+		return ordered;
+	}
+
+	/**
 		Recorded analysis outcomes per configuration key at the compiler's `inputRevision`: any source edit, removal,
 		embedded-input refresh, define or configuration change advances `inputRevision`, so stale entries miss automatically.
 	 **/
