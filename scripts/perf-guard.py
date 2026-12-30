@@ -362,6 +362,9 @@ def extract(repository, revision, paths, tree):
     """Writes `paths` of `repository` at `revision` into `tree` (git archive), without the submodules in them. A shallow clone
     (CI's) lacks the revision: it is fetched alone, without the submodules, whose pins it may not reach."""
     fetch_revision(repository, revision)
+    # A revision need not have each path (`lib` left the compiler's sources), which git archive refuses to be asked for.
+    paths = subprocess.run(["git", "ls-tree", "--name-only", revision, "--"] + paths, cwd=repository, check=True, text=True,
+                           stdout=subprocess.PIPE).stdout.splitlines()
     archive = subprocess.run(["git", "archive", revision, "--"] + paths, cwd=repository, check=True,
                              stdout=subprocess.PIPE).stdout
     subprocess.run(["tar", "-x", "-C", tree], input=archive, check=True)
