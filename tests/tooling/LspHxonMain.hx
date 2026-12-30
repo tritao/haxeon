@@ -796,7 +796,6 @@ class LspHxonMain {
 			"semanticTokens/full",
 			"documentSymbol",
 			"foldingRange",
-			"codeAction",
 			"inlayHint",
 			"references"
 		])
