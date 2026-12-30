@@ -85,7 +85,8 @@ function main():Int {
 			JsonWire.decode<WireHolder>(jsonMissing.getString()).unwrap();
 		return 5;
 	} catch (error:Dynamic) {
-		if (Std.string(error).indexOf('Missing required JsonWire field "WireHolder.frame" at $') < 0) return 6;
+		if (Std.string(error).utf8Bytes().indexOf('Missing required JsonWire field "WireHolder.frame" at $') < 0)
+			return 6;
 	}
 	var missing = new MessagePackWriter();
 	missing.writeMapHeader(0);
@@ -94,7 +95,8 @@ function main():Int {
 			MessagePack.decode<WireHolder>(missing.getBytes()).unwrap();
 		return 7;
 	} catch (error:Dynamic) {
-		if (Std.string(error).indexOf('Missing required MessagePack field "WireHolder.frame"') < 0) return 8;
+		if (Std.string(error).utf8Bytes().indexOf('Missing required MessagePack field "WireHolder.frame"') < 0)
+			return 8;
 	}
 	return 42;
 }

@@ -83,7 +83,7 @@ class CompatHaxeMain {
 			"runtime.NativeHandle");
 		testRejectedWithoutCompat('import hl.Abstract;\nfunction id(h:Abstract<"m">):Abstract<"m"> return h;\nfunction main():Void {}\n',
 			"runtime.NativeHandle");
-		testStringIntegerApiNeedsCompat();
+		testStringIntegerApiRemoved();
 		testAllowedWithCompat();
 		testLegacyNamesFreeWithoutCompat();
 		testCompatPrefixNotExposed();
@@ -133,7 +133,7 @@ class CompatHaxeMain {
 	}
 
 	/** ADR 0012: `String`'s UTF-16 members are Haxe's, so a program built without the compat profile does not have them. */
-	static function testStringIntegerApiNeedsCompat():Void {
+	static function testStringIntegerApiRemoved():Void {
 		var uses = [
 			{name: "length", body: "return text.length;"},
 			{name: "charCodeAt", body: "return text.charCodeAt(0) ?? 0;"},
@@ -147,24 +147,21 @@ class CompatHaxeMain {
 		for (use in uses) {
 			var source = "function measure(text:String):Int { " + use.body
 				+ " }\nfunction main():Int return measure(\"ab\");\n";
-			var compiler = new Compiler("stdlib");
-			compiler.update("Main.hx", source);
-			var message:Null<String> = null;
-			try {
-				compiler.compile("Main");
-			} catch (error:CompileError) {
-				if (error.diagnostic.code != DiagnosticCode.NAME_OR_MEMBER)
-					throw new haxe.Exception('Expected ${DiagnosticCode.NAME_OR_MEMBER}, got ${error.diagnostic.message}');
-				message = error.diagnostic.message;
+			for (compatHaxe in [false, true]) {
+				var compiler = new Compiler("stdlib");
+				compiler.options = new CompileOptions({compatHaxe: compatHaxe});
+				compiler.update("Main.hx", source);
+				var message:Null<String> = null;
+				try {
+					compiler.compile("Main");
+				} catch (error:CompileError) {
+					if (error.diagnostic.code != DiagnosticCode.NAME_OR_MEMBER)
+						throw new haxe.Exception('Expected ${DiagnosticCode.NAME_OR_MEMBER}, got ${error.diagnostic.message}');
+					message = error.diagnostic.message;
+				}
+				if (message == null || !message.contains('String has no field ${use.name}: use '))
+					throw new haxe.Exception('Expected String.${use.name} to be refused with --compat=haxe $compatHaxe, got: $message\n$source');
 			}
-			if (message == null || !message.contains('String has no field ${use.name}')
-				|| !message.contains("--compat=haxe"))
-				throw new haxe.Exception('Expected String.${use.name} to need --compat=haxe, got: $message\n$source');
-
-			var compatible = new Compiler("stdlib");
-			compatible.options = new CompileOptions({compatHaxe: true});
-			compatible.update("Main.hx", source);
-			compatible.compile("Main");
 		}
 		// What every program has: the views and searches, which answer the same without the profile.
 		var compiler = new Compiler("stdlib");

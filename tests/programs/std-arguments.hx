@@ -29,8 +29,9 @@ function main():Int {
 		|| !parser().parse(["a", "b", "c"]).match(Err(Extra("c"))))
 		return 4;
 	var help = parser().help();
-	if (help.indexOf("Usage: tool [options] <input> [mode]") != 0 || help.indexOf("-o, --output <value>") < 0
-		|| help.indexOf("(default: out.txt)") < 0 || help.indexOf("-h, --help") < 0)
+	if (help.utf8Bytes().indexOf("Usage: tool [options] <input> [mode]") != 0
+		|| help.utf8Bytes().indexOf("-o, --output <value>") < 0
+		|| help.utf8Bytes().indexOf("(default: out.txt)") < 0 || help.utf8Bytes().indexOf("-h, --help") < 0)
 		return 5;
 	return 42;
 }

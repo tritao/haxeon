@@ -27,11 +27,26 @@ class MissingMember extends CompileError {
 
 	/**
 	 * Haxe's error for a member `owner` lacks (`haxe.io.Bytes has no field fill`, `Class<Foo> has no field make`), with the code
-	 * of a missing field, at the member's name in `span`.
+	 * of a missing field, at the member's name in `span`. For a `String`, a name of Haxe's UTF-16 API says what to use instead.
 	 */
-	public static function field(owner:String, name:String, span:SourceSpan):MissingMember
-		return new MissingMember(DiagnosticCode.NAME_OR_MEMBER, '$owner has no field $name', span,
+	public static function field(owner:String, name:String, span:SourceSpan):MissingMember {
+		var replacement = owner == "String" ? stringReplacement(name) : null;
+		return new MissingMember(DiagnosticCode.NAME_OR_MEMBER,
+			replacement == null ? '$owner has no field $name' : '$owner has no field $name: $replacement', span,
 			AbstractProperties.nameSpan(span, name, true));
+	}
+
+	/** What a program uses for a member of Haxe's `String`, which counted UTF-16 units, or null for any other name. */
+	public static function stringReplacement(name:String):Null<String>
+		return switch name {
+			case "length": "use byteLength(), codePointCount() or isEmpty(), or std.text.Utf16.unitCount for UTF-16 units";
+			case "charCodeAt": "use codePointAt(index), codePoints() or utf8Bytes()";
+			case "charAt": "use slice(from, to), view() or graphemes()";
+			case "substr" | "substring": "use slice(from, to) or view() between TextIndex positions";
+			case "indexOf": "use find(needle, from) or contains(needle)";
+			case "lastIndexOf": "use findLast(needle, before)";
+			default: null;
+		};
 
 	/** The error for a use of a member `@:only` left out of this build (`TargetOnly`). */
 	public static function leftOut(declaration:compiler.semantic.TargetOnly.LeftOutDeclaration,

@@ -14,7 +14,7 @@ class Main {
 		catch (e:Fail) {
 			var stack = e.stack;
 			Sys.println(stack.length > 0);
-			Sys.println(Std.string(stack[0]).indexOf("inner") >= 0);
+			Sys.println(Std.string(stack[0]).utf8Bytes().indexOf("inner") >= 0);
 			var count = 0;
 			for (i in 0...stack.length)
 				if (stack[i] != null)
@@ -22,8 +22,8 @@ class Main {
 			Sys.println(count == stack.length);
 			var arr:Array<StackItem> = CallStack.callStack();
 			Sys.println(arr.length > 0);
-			Sys.println(CallStack.toString(CallStack.exceptionStack()).indexOf("Called from") >= 0);
-			Sys.println(e.details().indexOf("Exception: boom") == 0);
+			Sys.println(CallStack.toString(CallStack.exceptionStack()).utf8Bytes().indexOf("Called from") >= 0);
+			Sys.println(e.details().utf8Bytes().indexOf("Exception: boom") == 0);
 		}
 	}
 }

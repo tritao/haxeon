@@ -15,26 +15,28 @@ class DateTools {
 	 */
 	public static function format(d:Date, f:String):String {
 		var text = new StringBuilder(), index = 0;
-		while (index < f.length) {
-			var percent = f.indexOf("%", index);
+		var bytes = f.utf8Bytes();
+		while (index < bytes.length) {
+			var percent = bytes.indexOf("%", index);
 			if (percent < 0) {
-				text.append(f.substr(index));
+				text.append(bytes.drop(index));
 				break;
 			}
-			text.append(f.substr(index, percent - index));
-			if (percent + 1 >= f.length)
+			text.append(bytes.slice(index, percent));
+			if (percent + 1 >= bytes.length)
 				throw new Exception("Date.format: a lone % ends the format");
-			text.append(conversion(d, f.charAt(percent + 1)));
-			index = percent + 2;
+			var next = bytes.offsetAfter(percent + 1);
+			text.append(conversion(d, bytes.slice(percent + 1, next)));
+			index = next;
 		}
 		return text.toString();
 	}
 
 	static function conversion(d:Date, code:String):String
 		return switch code {
-			case "a": dayNames[d.getDay()].substr(0, 3);
+			case "a": dayNames[d.getDay()].utf8Bytes().take(3);
 			case "A": dayNames[d.getDay()];
-			case "b", "h": monthNames[d.getMonth()].substr(0, 3);
+			case "b", "h": monthNames[d.getMonth()].utf8Bytes().take(3);
 			case "B": monthNames[d.getMonth()];
 			case "C": pad(Std.int(d.getFullYear() / 100), "0");
 			case "d": pad(d.getDate(), "0");

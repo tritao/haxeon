@@ -317,9 +317,9 @@ internal inline function isDigit(code:Int):Bool
 	return code >= "0".code && code <= "9".code;
 
 internal function hasWord(text:String, length:Int, at:Int, word:String):Bool {
-	for (index in 0...word.length) {
+	for (index in 0...word.byteLength()) {
 		var code = at + index < length ? byteAt(text, at + index) : -1;
-		if ((code >= "A".code && code <= "Z".code ? code + 32 : code) != word.charCodeAt(index))
+		if ((code >= "A".code && code <= "Z".code ? code + 32 : code) != word.utf8Bytes().get(index))
 			return false;
 	}
 	return true;

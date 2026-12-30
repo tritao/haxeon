@@ -110,7 +110,7 @@ class SpanCensus {
 			return 2;
 		var letters = 0;
 		for (word in ReadonlySpan.of(words, 2, 3))
-			letters += word.length;
+			letters += word.byteLength();
 		if (letters != 6)
 			return 3;
 		final path = Span.of(points, 1);
@@ -123,7 +123,7 @@ class SpanCensus {
 			return 4;
 		var weight = 0.0;
 		for (named in Span.of(names))
-			weight += named.weight + named.name.length;
+			weight += named.weight + named.name.byteLength();
 		if (weight != n * 3)
 			return 5;
 		all.fill(1.5);

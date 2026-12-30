@@ -68,7 +68,7 @@ function main():Int {
 	var values:Array<Payload<Pair>> = [Item(new Pair(39, "abc")), Empty];
 	var score = 0;
 	for (value in values.iterator()) switch value {
-		case Item(pair): score += pair.count + pair.label.length;
+		case Item(pair): score += pair.count + pair.label.byteLength();
 		case Empty:
 		default: return 3;
 	}

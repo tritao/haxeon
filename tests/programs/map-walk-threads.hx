@@ -60,7 +60,7 @@ class Round {
 		for (step in 0...MAPS) {
 			var index = backwards ? MAPS - 1 - step : step, sum = 0, count = 0;
 			for (key => value in strings[index]) {
-				sum += value + key.length;
+				sum += value + key.byteLength();
 				count++;
 			}
 			if (sum != EXPECTED + KEY_LENGTHS || count != ENTRIES)

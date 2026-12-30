@@ -594,9 +594,9 @@ hx_child_process *hx_child_platform_spawn(vstring *command, varray *arguments, v
 	int count = arguments == NULL ? 0 : arguments->size;
 	bool verbatim = (flags & HX_CHILD_VERBATIM) != 0;
 	wchar_t *program = hx_child_wide(command);
-	wchar_t *directory = hx_string_length(cwd) == 0 ? NULL : hx_child_wide(cwd);
+	wchar_t *directory = hx_string_units(cwd) == 0 ? NULL : hx_child_wide(cwd);
 	wchar_t **argv = calloc((size_t)count + 1, sizeof(wchar_t *));
-	if (program == NULL || (hx_string_length(cwd) > 0 && directory == NULL) || argv == NULL) {
+	if (program == NULL || (hx_string_units(cwd) > 0 && directory == NULL) || argv == NULL) {
 		free(program); free(directory); free(argv); hl_error("Could not allocate process launch configuration");
 	}
 	/* The program's own path when it is looked up on the PATH; its command line keeps the name as given. */

@@ -7,7 +7,8 @@ class Report {
 	public static function render(stock:Stock):String {
 		var items = stock.list();
 		items.sort((a, b) -> Reflect.compare(b.value(), a.value()));
-		var width = Lambda.fold(items, (item, widest) -> item.name.length > widest ? item.name.length : widest, 4);
+		var width = Lambda.fold(items,
+			(item, widest) -> item.name.byteLength() > widest ? item.name.byteLength() : widest, 4);
 		var out = new std.text.StringBuilder();
 		out.append("name".rpad(" ", width) + "  count     value\n");
 		for (item in items) {

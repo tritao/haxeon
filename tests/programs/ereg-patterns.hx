@@ -1,10 +1,12 @@
+import std.text.Utf16;
+
 // EReg over the pattern forms applications use, on std.regex everywhere; the parity suite holds the targets to the same
 // answers.
 function anchoredClasses():Int {
 	var hash = ~/^[0-9a-f]{64}$/;
 	var digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
-	if (!hash.match(digest) || hash.match(digest + "0") || hash.match(digest.substr(1))
-		|| hash.match("Z" + digest.substr(1)))
+	if (!hash.match(digest) || hash.match(digest + "0") || hash.match(digest.utf8Bytes().drop(1))
+		|| hash.match("Z" + digest.utf8Bytes().drop(1)))
 		return 1;
 	var ifc = ~/^Ifc[A-Za-z0-9]+$/;
 	if (!ifc.match("IfcWallStandardCase") || ifc.match("IfcWall_Case") || ifc.match("Ifc") || ifc.match("xIfcWall"))
@@ -88,7 +90,7 @@ function flags():Int {
 	var lines = ~/^\w+$/m;
 	if (!lines.match("first line\nsecond\nthird line") || lines.matched(0) != "second")
 		return 8;
-	var mapped = ~/\d+/g.map("a1b22c333", expression -> "<" + expression.matched(0).length + ">");
+	var mapped = ~/\d+/g.map("a1b22c333", expression -> "<" + expression.matched(0).byteLength() + ">");
 	return mapped == "a<1>b<2>c<3>" ? 0 : 8;
 }
 
@@ -97,7 +99,9 @@ function positions(expression:EReg, text:String, position:Int):String {
 	var found:Array<String> = [];
 	while (expression.matchSub(text, position)) {
 		var at = expression.matchedPos();
-		if (text.substr(at.pos, at.len) != expression.matched(0) || expression.matchedPos().pos != at.pos)
+		if (text.slice(Utf16.indexAtUnit(text, at.pos),
+			Utf16.indexAtUnit(text, at.pos + at.len)) != expression.matched(0)
+			|| expression.matchedPos().pos != at.pos)
 			return "wrong position";
 		found.push(expression.matched(0) + at.pos);
 		position = at.pos + at.len;
@@ -114,7 +118,7 @@ function textPositions():Int {
 		|| word.matchedPos().pos != 5)
 		return 16;
 	// Another text of the same length, then a part that ends inside a word.
-	if (!word.matchSub("é" + mixed.substr(1), 4) || word.matchedPos().pos != 5 || !word.matchSub(mixed, 10, 2)
+	if (!word.matchSub("é" + mixed.utf8Bytes().drop(1), 4) || word.matchedPos().pos != 5 || !word.matchSub(mixed, 10, 2)
 		|| word.matched(0) != "e" || word.matchedPos().pos != 11 || word.matchedPos().len != 1)
 		return 16;
 	if (word.matchSub(mixed, 16) || !word.match(mixed) || word.matchedPos().pos != 0)

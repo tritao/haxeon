@@ -22,7 +22,7 @@ class Shadow {
 	static var calls = 0;
 
 	static function println(text:String):Void
-		calls += text.length;
+		calls += text.byteLength();
 
 	public static function run():Int {
 		println("four");
@@ -46,6 +46,6 @@ function main():Int {
 	// The same values interpolated print the same text.
 	println('$total ${1.5} ${true} ${new Point(1, 2)} ${Circle(2.5)} ${Square} ${[1, 2, 3]} $missing');
 	function print(text:String):Int
-		return text.length;
+		return text.byteLength();
 	return Shadow.run() == 4 && print("ab") == 2 ? total : 1;
 }

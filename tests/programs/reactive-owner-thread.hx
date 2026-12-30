@@ -28,7 +28,8 @@ function main():Int {
 		} catch (error:Dynamic) earlyError[0] = Std.string(error);
 	};
 	Thread.spawn("reactive.owner.early", subscribeEarly).join();
-	if (earlyError[0].indexOf("subscribe") < 0 || earlyError[0].indexOf("non-owner thread") < 0) return 8;
+	if (earlyError[0].utf8Bytes().indexOf("subscribe") < 0 || earlyError[0].utf8Bytes().indexOf("non-owner thread") < 0)
+		return 8;
 	#end
 	var effect = new Effect(() -> {
 		observedModel = model.count;
@@ -50,9 +51,12 @@ function main():Int {
 		workerPassed[0] = model.unread == 7 && unobserved.value == "ready";
 	}).join();
 	if (!workerPassed[0] || model.count != 0 || signal.value != 0 || effect.dirty) return 1;
-	if (failures[0].indexOf("OwnerModel.count") < 0 || failures[0].indexOf("non-owner thread") < 0) return 2;
-	if (failures[1].indexOf("Signal.value") < 0 || failures[1].indexOf("non-owner thread") < 0) return 3;
-	if (failures[2].indexOf("subscribe") < 0 || failures[2].indexOf("non-owner thread") < 0) return 4;
+	if (failures[0].utf8Bytes().indexOf("OwnerModel.count") < 0
+		|| failures[0].utf8Bytes().indexOf("non-owner thread") < 0) return 2;
+	if (failures[1].utf8Bytes().indexOf("Signal.value") < 0 || failures[1].utf8Bytes().indexOf("non-owner thread") < 0)
+		return 3;
+	if (failures[2].utf8Bytes().indexOf("subscribe") < 0 || failures[2].utf8Bytes().indexOf("non-owner thread") < 0)
+		return 4;
 	#end
 	model.count = 2;
 	signal.value = 2;

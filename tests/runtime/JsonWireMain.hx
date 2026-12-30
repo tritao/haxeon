@@ -36,7 +36,7 @@ function main():Int {
   if (distanceAgain != distance) return 19;
   var item = new Item(); item.name = "motor"; item.state = Moving([2, 3]); item.note = null; item.scores = ["b" => 2, "a" => 1];
   var json = JsonWire.encode(item);
-  if (json.indexOf("1:name") < 0 || json.indexOf("2:Moving") < 0) return 1;
+  if (json.utf8Bytes().indexOf("1:name") < 0 || json.utf8Bytes().indexOf("2:Moving") < 0) return 1;
   var decoded:Item = JsonWire.decode<Item>(json).unwrap();
   var packed = MessagePack.encode(item);
   var unpacked:Item = MessagePack.decode<Item>(packed).unwrap();

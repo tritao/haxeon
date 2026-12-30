@@ -105,7 +105,7 @@ function closures():String {
 	var add = (by:Int) -> count += by;
 	for (i in 1...11)
 		add(i);
-	var box = new Box<Int>(count).map(v -> "n" + v).map(s -> s.length);
+	var box = new Box<Int>(count).map(v -> "n" + v).map(s -> s.byteLength());
 	return '$count ${box.value}';
 }
 
@@ -117,7 +117,7 @@ function thrown(limit:Int):String {
 			if (i % 3 == 0)
 				throw new haxe.Exception('at $i');
 		} catch (error:haxe.Exception) {
-			caught += error.message.length;
+			caught += error.message.byteLength();
 		}
 	}
 	return '$caught $cleaned';

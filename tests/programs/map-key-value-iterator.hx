@@ -24,7 +24,7 @@ class Main {
 	static function weigh(entries:KeyValueIterable<String, Int>):Int {
 		var total = 0;
 		for (key => value in entries)
-			total += key.length * value;
+			total += key.byteLength() * value;
 		return total;
 	}
 

@@ -18,7 +18,7 @@ struct ImmutableLabel {
 		this.text = text;
 		this.at = at;
 	}
-	public function weight():Int return text.length + sum(at);
+	public function weight():Int return text.byteLength() + sum(at);
 	public function words():Array<String> return [text, Std.string(sum(at))];
 }
 
@@ -33,6 +33,6 @@ function main():Int {
 	var holder = new LabelHolder(new ImmutableLabel("ab", new ImmutablePoint(3, 4)));
 	if (holder.weight() != 9) return 2;
 	var total = 0;
-	for (word in holder.label.words()) total += word.length;
+	for (word in holder.label.words()) total += word.byteLength();
 	return total == 3 ? 42 : 3;
 }

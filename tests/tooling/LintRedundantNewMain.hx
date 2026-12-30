@@ -62,7 +62,7 @@ class LintRedundantNewMain {
 			'\t\tcase 6: 6;',
 			'\t\tdefault: 0;',
 			'\t};',
-			'\treturn p.x + p.y + b.value + s.width + g.value + sw + msg.length;',
+			'\treturn p.x + p.y + b.value + s.width + g.value + sw + msg.byteLength();',
 			'}',
 			''
 		].join("\n");

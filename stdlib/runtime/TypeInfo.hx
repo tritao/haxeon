@@ -308,7 +308,7 @@ private class TableRow {
 
 	public function defaultValue():Null<TypeInfoDefault> {
 		final value = cell();
-		return value == "" ? null : {type: switch value.charAt(0) {
+		return value == "" ? null : {type: switch value.utf8Bytes().take(1) {
 			case "i": "Int";
 			case "f": "Float";
 			case "s": "String";
@@ -320,8 +320,8 @@ private class TableRow {
 
 	/** A constant: a letter for its type, then its value. A Float is its 64 bits, so it is exact on every target. */
 	static function constant(value:String):Dynamic {
-		final written = value.substr(1);
-		return switch value.charAt(0) {
+		final written = value.utf8Bytes().drop(1);
+		return switch value.utf8Bytes().take(1) {
 			case "i": Int.parse(written).unwrap();
 			case "f": FloatBits.fromInt64(Int64.parse(written).unwrap());
 			case "s": unescaped(written);
@@ -338,12 +338,12 @@ private class TableRow {
 		text.append(parts[0]);
 		for (index in 1...parts.length) {
 			final part = parts[index];
-			text.append(switch part.charAt(0) {
+			text.append(switch part.utf8Bytes().take(1) {
 				case "n": "\n";
 				case "p": "|";
 				default: "\\";
 			});
-			text.append(part.substr(1));
+			text.append(part.utf8Bytes().drop(1));
 		}
 		return text.toString();
 	}

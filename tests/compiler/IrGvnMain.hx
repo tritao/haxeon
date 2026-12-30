@@ -112,13 +112,6 @@ class IrGvnMain {
 				result: I32
 			},
 			{
-				name: "__string_length",
-				library: "haxeon_runtime",
-				symbol: "__string_length",
-				arguments: [Bytes],
-				result: I32
-			},
-			{
 				name: "__string_equal",
 				library: "haxeon_runtime",
 				symbol: "__string_equal",
@@ -747,7 +740,6 @@ class IrGvnMain {
 		var thenB = b.createBlock();
 		var elseB = b.createBlock();
 
-		var len1 = b.call("__string_length", [s1], I32);
 		var eq1 = b.call("__string_equal", [s1, s2], Bool);
 		var ef0a = b.enumField(e, 0, 0, I32);
 		var ef1 = b.enumField(e, 0, 1, I32);
@@ -758,24 +750,23 @@ class IrGvnMain {
 		b.branch(cond, thenB, elseB);
 
 		b.select(thenB);
-		var len2 = b.call("__string_length", [s1], I32);
 		var eq2 = b.call("__string_equal", [s2, s1], Bool); // commutative!
 		var ef0b = b.enumField(e, 0, 0, I32);
 		var g2 = b.globalGet("g_const", I32);
 		var eqInt = b.createBlock();
-		var sum = b.add(b.add(b.add(len1, len2), b.add(ef0a, ef0b)), b.add(b.add(ef1, g1), b.add(g2, b.add(gm1, gm2))));
+		var sum = b.add(b.add(ef0a, ef0b), b.add(b.add(ef1, g1), b.add(g2, b.add(gm1, gm2))));
 		b.branch(eq2, eqInt, elseB);
 
 		b.select(eqInt);
 		b.returnValue(sum);
 
 		b.select(elseB);
-		b.returnValue(b.add(len1, b.add(ef0a, b.add(g1, gm1))));
+		b.returnValue(b.add(ef0a, b.add(g1, gm1)));
 
 		var fn = runPass(b.finish("pure_calls_enum_global", I32, Ordinary));
 		var body = fn.encodedBody();
-		expect(countOpcode(body, IrOpcode.Call) == 2,
-			"duplicate __string_length and commutative __string_equal should be deduplicated");
+		expect(countOpcode(body, IrOpcode.Call) == 1,
+			"commutative __string_equal should be deduplicated");
 		expect(countOpcode(body, IrOpcode.EnumField) == 2,
 			"duplicate EnumField(e,0,0) should be deduplicated while EnumField(e,0,1) remains");
 		expect(countOpcode(body, IrOpcode.GlobalGet) == 3,
@@ -787,8 +778,8 @@ class IrGvnMain {
 		var pair = driver.makeEnum("Pair", 0, [driver.constInt(10), driver.constInt(20)]);
 		var str = driver.constString("abc");
 		driver.returnValue(driver.call("pure_calls_enum_global", [str, str, pair, driver.constBool(true)], I32));
-		// len1=3, len2=3, ef0a=10, ef0b=10, ef1=20, g1=5, g2=5, gm1=3, gm2=77 -> 6+20 + 25+85 = 136
-		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 136, "pure_calls_enum_global");
+		// ef0a=10, ef0b=10, ef1=20, g1=5, g2=5, gm1=3, gm2=77 -> 20 + 25+85 = 130
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 130, "pure_calls_enum_global");
 	}
 
 	static function testImpureEqualAndStructureSetSoundness():Void {

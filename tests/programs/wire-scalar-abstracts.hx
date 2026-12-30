@@ -160,7 +160,7 @@ function main():Int {
 		Flag.of(false), Label.of("empty"), Stamp.of(Int64.ofInt(0)),
 		[], [], [], [], []);
 	final omittedJson = Json.encode(omitted);
-	if (omittedJson.indexOf("optLen") >= 0 || omittedJson.indexOf("optCount") >= 0) return 10;
+	if (omittedJson.utf8Bytes().indexOf("optLen") >= 0 || omittedJson.utf8Bytes().indexOf("optCount") >= 0) return 10;
 	final omittedBack = Json.decode<FullScalarAbstracts>(omittedJson).unwrap();
 	final omittedMp = MessagePack.decode<FullScalarAbstracts>(MessagePack.encode(omitted)).unwrap();
 	if (omittedBack.optLen != null || omittedBack.optCount != null || omittedMp.optLen != null) return 11;

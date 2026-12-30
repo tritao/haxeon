@@ -16,7 +16,7 @@ class Main {
 		}
 		{
 			var x = "three";
-			out.push(x.length);
+			out.push(x.byteLength());
 		}
 		out.push(x);
 		return out.join(",");

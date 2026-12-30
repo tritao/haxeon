@@ -12,7 +12,7 @@ class Main {
 	static function name(s:String):String
 		return switch (s) {
 			case "a": "A";
-			case other if (other.length > 2): "long " + other;
+			case other if (other.byteLength() > 2): "long " + other;
 			default: "short " + s;
 		};
 

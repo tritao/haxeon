@@ -65,7 +65,7 @@ function main():Int {
 	var empty:Null<Int> = first([]);
 	var firstInt:Null<Int> = first(singleton(42));
 	var firstText:Null<String> = first(singleton("array"));
-	var mapped = apply((s:String) -> s.length, "abc");
+	var mapped = apply((s:String) -> s.byteLength(), "abc");
 	var echoed = apply((n:Int) -> n, 42);
 	var field = record({value: 42}).value;
 	// Values whose type a later statement fixes, read in lambdas typed before it, whose bodies are encoded as typed.

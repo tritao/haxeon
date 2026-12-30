@@ -77,11 +77,6 @@ The four benchmark programs used below (nbody, spectral-norm, binarytrees, lru) 
 
 - **HashLink modules are tiny** because the standard library's natives (strings, maps, regular expressions, the GC)
   live in the VM. A Wasm module has to carry its own copy.
-- **wasm32 is 11× larger than wasm-gc** because of emitted string helpers. In `Script.wasm`, six UTF-16 index and
-  substring functions (`__string_substring`, `__string_index_of`, `__string_last_index_of` and their variants) are
-  46–55 KB each, about 300 KB of the 446 KB code section. Each is emitted inline Wasm for UTF-16 coordinates over UTF-8
-  storage. Moving them into the C linear runtime ([WASM_LINEAR_RUNTIME.md](WASM_LINEAR_RUNTIME.md)) or sharing one
-  decoder loop would bring wasm32 close to wasm-gc. Until then, wasm32 is the fallback target.
 - In wasm-gc the float formatter `runtime.FloatText.format` and the functions it calls take about 5 KB (Ryu, which it
   replaced, took 9.9 KB), with an 11 KB power-of-ten table shared with parsing. A script that never formats a `Float`
   drops them; they are pulled in by `'$n'` interpolation of numbers.

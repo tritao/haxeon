@@ -117,7 +117,8 @@ function sockets():Int {
 	client.close();
 	server.close();
 	// Hosts: the IPv4 address in network byte order, as Haxe has it, and the machine's own name.
-	if (loopback.ip != 0x0100007F || new Host("localhost").toString() != "127.0.0.1" || Host.localhost().length == 0)
+	if (loopback.ip != 0x0100007F || new Host("localhost").toString() != "127.0.0.1"
+		|| Host.localhost().byteLength() == 0)
 		return 21;
 	return 0;
 }

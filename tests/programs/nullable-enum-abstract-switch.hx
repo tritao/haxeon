@@ -107,7 +107,7 @@ function main():Int {
 	try
 		kind(9)
 	catch (error:std.UnmatchedValue)
-		unmatched = error.message.indexOf("Unmatched") >= 0;
+		unmatched = error.message.utf8Bytes().indexOf("Unmatched") >= 0;
 	if (!unmatched)
 		return 6;
 	return 42;

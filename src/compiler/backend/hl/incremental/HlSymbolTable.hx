@@ -589,8 +589,7 @@ class HlSymbolTable {
 	public static inline final STRING_BYTES_FIELD = 0;
 
 	/**
-	 * The field of a String, and of `StringHeader`, that keeps its UTF-8 byte length, where `hx_bytes` keeps its own. It is not
-	 * Haxe's `length`, which counts UTF-16 units and is counted when asked for (`__string_utf16_length`).
+	 * The field of a String, and of `StringHeader`, that keeps its UTF-8 byte length, where `hx_bytes` keeps its own.
 	 */
 	public static inline final STRING_BYTE_LENGTH_FIELD = 1;
 

@@ -333,7 +333,7 @@ class LintUnclosedDisposableMain {
 			'		owned.push(made);',
 			'		return made;',
 			'	}',
-			'	@:borrowed function inferred(id:String) return owned[id.length];',
+			'	@:borrowed function inferred(id:String) return owned[id.byteLength()];',
 			'	@:borrowed function maybe(?id:String):Null<Handle> return id == null ? null : document.open();',
 			'	@:borrowed function again(count:Int):Handle return count == 0 ? make() : again(count - 1);',
 			'	@:borrowed function generic<T>(value:T):Handle return make();',

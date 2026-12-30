@@ -26,7 +26,7 @@ function element(texts:Array<Null<String>>):Int
 	};
 
 function main():Int {
-	var built = "de" + "stroyed".substr(0, 5);
+	var built = "de" + "stroyed".utf8Bytes().slice(0, 5);
 	if (released(Handle("r", "destroy")) != 1 || released(Handle("r", built)) != 1 || released(Handle("r", null)) != 2
 		|| released(Handle("r", "other")) != 0)
 		return 1;

@@ -2987,19 +2987,10 @@ class HlLower {
 			lowerNative(native, includeTypes);
 	}
 
-	/**
-	 * The name a native has in HashLink's table. HashLink's JIT reads the word at a stock String's `length` in place of calling
-	 * `__string_length`, and a UTF-8 String keeps its byte length there (ADR 0012), so the runtime's counting read goes by
-	 * another name.
-	 */
-	static function hashLinkSymbol(native:IrNative):String
-		return native.library == "haxeon_runtime" && native.symbol == "__string_length"
-			? "__string_utf16_length" : native.symbol;
-
 	function lowerNative(native:IrNative, includeTypes:Bool):Void {
 		code.natives.push({
 			library: internString(native.library),
-			name: internString(hashLinkSymbol(native)),
+			name: internString(native.symbol),
 			type: includeTypes ? internFunctionType(isReceiverQuery(native) ? [Dyn, Dyn] : native.arguments,
 				native.result) : 0,
 			functionIndex: requireFunction(native.name)
@@ -4016,18 +4007,6 @@ class HlLower {
 				// A previous successful dereference or check may already have proved this SSA receiver non-null.
 				if (!nonNull.has(row))
 					instructions.emit(HlOp.NullCheck, requireRegister(body.operand(row, 0), registers));
-			case StringLength:
-				// UTF-16 units, which the runtime counts (`__string_utf16_length`). The field read before the call is what makes a
-				// null string fail naming `length`, unless a dereference before it already proved the string.
-				var value = requireRegister(body.operand(row, 0), registers),
-					header = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes);
-				instructions.emit(HlOp.UnsafeCast, header, value);
-				if (!nonNull.has(row))
-					instructions.emit(HlOp.NullCheck, header);
-				var result = defineRegister(output, registers, registerTypes);
-				instructions.emit(HlOp.FieldGet, result, header,
-					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
-				instructions.emit(HlOp.Call1, result, requireFunction(functionName), value);
 			case StringEqual:
 				lowerStringEqual(row, output, functionName, registers, registerTypes, instructions, nonNull);
 			case StringHash:

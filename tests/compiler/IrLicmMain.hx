@@ -79,13 +79,6 @@ class IrLicmMain {
 				result: I32
 			},
 			{
-				name: "__string_length",
-				library: "haxeon_runtime",
-				symbol: "__string_length",
-				arguments: [Bytes],
-				result: I32
-			},
-			{
 				name: "__bytes_length",
 				library: "haxeon_runtime",
 				symbol: "__bytes_length",
@@ -890,9 +883,8 @@ class IrLicmMain {
 		b.branch(isNull, latch, addBlock);
 
 		b.select(addBlock);
-		var slen = b.call("__string_length", [b.constString("abc")], I32);
 		var elem = b.arrayGet(arr, i, I32);
-		var added = b.add(b.add(sum, elem), slen);
+		var added = b.add(sum, elem);
 		b.jump(latch);
 
 		b.select(latch);
@@ -909,9 +901,7 @@ class IrLicmMain {
 		var fn = runPass(b.finish("hoist_arr_null_rt", I32, Ordinary));
 		var body = fn.encodedBody();
 		expect(countOpcodeInBlock(body, entry.id, IrOpcode.ArraySize) == 1,
-			"ArraySize should be hoisted even with Equal(obj, null) and __string_length in loop");
-		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Call) == 1,
-			"__string_length on non-null ConstString should be hoisted to preheader");
+			"ArraySize should be hoisted even with Equal(obj, null) in loop");
 
 		var driver = new IrBuilder();
 		var a = driver.call("__array_alloc_i32", [driver.constInt(4)], Array(I32));
@@ -921,7 +911,7 @@ class IrLicmMain {
 		driver.arraySet(a, driver.constInt(3), driver.constInt(40));
 		var obj = driver.newObject("Box");
 		driver.returnValue(driver.call("hoist_arr_null_rt", [a, obj, driver.constString("hi")], I32));
-		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 100 + 12, "hoist_arr_null_rt");
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 100, "hoist_arr_null_rt");
 	}
 
 	static function testHoistFieldGetWithArrayPushAndRuntimeCalls():Void {
@@ -1080,7 +1070,7 @@ class IrLicmMain {
 
 	static function testNoHoistNullableStringLengthInBody():Void {
 		var b = new IrBuilder();
-		var s = b.argument("s", Bytes);
+		var s = b.argument("s", ManagedBytes);
 		var n = b.argument("n", I32);
 		var entry = b.currentBlock();
 		var header = b.createBlock();
@@ -1099,7 +1089,7 @@ class IrLicmMain {
 		b.branch(b.less(i, n), bodyBlock, exit);
 
 		b.select(bodyBlock);
-		var slen = b.call("__string_length", [s], I32);
+		var slen = b.call("__bytes_length", [s], I32);
 		var nextSum = b.add(sum, slen);
 		var nextI = b.add(i, one);
 		b.jump(header);
@@ -1113,11 +1103,12 @@ class IrLicmMain {
 		var fn = runPass(b.finish("no_hoist_null_strlen", I32, Ordinary));
 		var body = fn.encodedBody();
 		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Call) == 0,
-			"__string_length on possibly-null string in loop body must NOT be hoisted");
+			"__bytes_length on possibly-null bytes in loop body must NOT be hoisted");
 
 		// Calling with s=null and n=0 MUST return 0 without trapping!
 		var driver = new IrBuilder();
-		driver.returnValue(driver.call("no_hoist_null_strlen", [driver.constNull(Bytes), driver.constInt(0)], I32));
+		driver.returnValue(driver.call("no_hoist_null_strlen", [driver.constNull(ManagedBytes), driver.constInt(0)],
+			I32));
 		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 0, "no_hoist_null_strlen");
 	}
 

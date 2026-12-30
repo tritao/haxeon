@@ -20,5 +20,5 @@ class Named extends Holder<String> implements Readable {
 
 function main():Int {
 	var readable:Readable = new Named();
-	return readable.get(0).length + 40;
+	return readable.get(0).byteLength() + 40;
 }

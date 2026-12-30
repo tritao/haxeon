@@ -30,9 +30,9 @@ once, when `toString` is called.
 Strings store UTF-8 on every target. A position is a `std.text.TextIndex`: a boundary between code points that only
 makes sense in the string it came from.
 
-Haxe's `length`, `charCodeAt`, `charAt`, `substr`, `substring`, `indexOf` and `lastIndexOf` count UTF-16 code units.
-They are part of Haxe's API, so they compile only with `--compat=haxe` (`compat = ["haxe"]` in `haxeon.toml`). On Wasm
-`length` and `charCodeAt` count from the start of the string on each call.
+A `String` has none of Haxe's `length`, `charAt`, `charCodeAt`, `substr`, `substring`, `indexOf` and `lastIndexOf`, which
+count UTF-16 code units, also with `--compat=haxe`: each is E1005, naming what to use instead. Code that needs UTF-16
+positions, to agree with a host or a protocol that counts them, uses `std.text.Utf16`.
 
 | Call | Answers |
 | --- | --- |

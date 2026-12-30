@@ -237,7 +237,7 @@ async function functions():Future<Int> {
 		return 9;
 	if (await firstOf(null, 3) != 3 || await firstOf(4, 3) != 4 || await firstOf(null, "f") != "f")
 		return 10;
-	final sizes = await mapped(["a", "bcd"], async text -> text.length);
+	final sizes = await mapped(["a", "bcd"], async text -> text.byteLength());
 	return sizes.join(",") == "1,3" ? 0 : 11;
 }
 

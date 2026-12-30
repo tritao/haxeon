@@ -59,7 +59,7 @@ class NullDereferenceProbe {
 			case Dot: sink += 1;
 			case Line(length): sink += length;
 		}) << 8;
-		mask |= caught(() -> sink += text().length) << 9;
+		mask |= caught(() -> sink += text().byteLength()) << 9;
 		mask |= caught(() -> ints().push(1)) << 10;
 		mask |= caught(() -> {
 			var target = box();

@@ -34,12 +34,12 @@ function main():Int {
 	try {
 		bytes.set(bytes.length, 1);
 	} catch (error:haxe.Exception) {
-		boundsCaught = error.message.indexOf("outside the bytes") >= 0;
+		boundsCaught = error.message.contains("outside the bytes");
 	}
 	try {
 		_ = bytes.get(bytes.length);
 	} catch (error:haxe.Exception) {
-		readCaught = error.message.indexOf("outside the bytes") >= 0;
+		readCaught = error.message.contains("outside the bytes");
 	}
 	return bytes.length == 6 && bytes.get(2) == 7 && bytes.get(3) == 42 && copy.get(0) == 9
 		&& copy.compare(expected) == 0

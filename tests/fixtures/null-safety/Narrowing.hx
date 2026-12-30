@@ -6,10 +6,10 @@ class Main {
 	function narrowing() {
 		if (f != null) {
 			sideEffect();
-			trace(f.length);
+			trace(f.byteLength());
 		}
 		if (f == null) return;
-		trace(f.length);
+		trace(f.byteLength());
 	}
 	static function main() {
 		var o:Dynamic = new Main();
@@ -17,7 +17,7 @@ class Main {
 		var c = 0;
 		var arr = ["a"];
 		var s:String = arr[10];
-		trace(s.length);
+		trace(s.byteLength());
 		var k:Main = cast o;
 	}
 }

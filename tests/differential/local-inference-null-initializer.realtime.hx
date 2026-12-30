@@ -14,7 +14,7 @@ class Main {
 		var box = null;
 		Sys.println(box == null);
 		box = make("abcd");
-		Sys.println(box.label.length);
+		Sys.println(box.label.byteLength());
 
 		var found = null;
 		for (i in 0...10)

@@ -551,9 +551,7 @@ out-of-range byte access use the existing runtime functions. Reference pushes re
 `sys.io.File` supports `read`, `write`, `append` and `update` as well as whole-file operations. Streams use
 binary mode even when `binary` is false. On Wasm these files are in the session's in-memory filesystem.
 
-HashLink strings use HashLink's standard `String` object layout: zero
-terminated UTF-16 data plus its length in code units, so `.length` and
-`charCodeAt` take constant time. Haxeon rejects NUL code units when creating a
+Strings are UTF-8 on every target ([TEXT.md](TEXT.md)). Haxeon rejects NUL code units when creating a
 `String` from a character code or byte buffer, and rejects NUL in compiled
 string constants. Use `Bytes` for binary data.
 

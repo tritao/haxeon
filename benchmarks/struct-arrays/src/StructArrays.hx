@@ -300,7 +300,7 @@ function bboxObjects(rounds:Int):Void {
 		nodes[i].frame.x = single(nodes[parent].frame.x + style.padding);
 		nodes[i].frame.y = single(nodes[parent].frame.y + style.gap);
 		nodes[i].frame.width = single((nodes[parent].frame.width - 2.0 * style.padding) * nodes[i].grow);
-		nodes[i].frame.height = single(16.0 + nodes[i].label.length);
+		nodes[i].frame.height = single(16.0 + nodes[i].label.byteLength());
 		total += nodes[i].frame.width + nodes[i].frame.height;
 	}
 	return total;
@@ -327,7 +327,7 @@ function uiStructs(rounds:Int):Void {
 		nodes[i].frame.x = single(nodes[parent].frame.x + style.padding);
 		nodes[i].frame.y = single(nodes[parent].frame.y + style.gap);
 		nodes[i].frame.width = single((nodes[parent].frame.width - 2.0 * style.padding) * nodes[i].grow);
-		nodes[i].frame.height = single(16.0 + nodes[i].label.length);
+		nodes[i].frame.height = single(16.0 + nodes[i].label.byteLength());
 		total += nodes[i].frame.width + nodes[i].frame.height;
 	}
 	return total;
@@ -427,7 +427,7 @@ function iterationObjects(rounds:Int, body:(Array<Vec3Object>) -> Float):Void {
 		nodes[i].label = labels[(i + turn) & 15];
 		nodes[i].style = styles[(i + turn) & 15];
 	}
-	return nodes[turn & 15].label.length + nodes[turn & 15].style.gap;
+	return nodes[turn & 15].label.byteLength() + nodes[turn & 15].style.gap;
 }
 
 @:noInline function relabelObjects(nodes:Array<UiNodeObject>, labels:Array<String>, styles:Array<Style>,
@@ -436,7 +436,7 @@ function iterationObjects(rounds:Int, body:(Array<Vec3Object>) -> Float):Void {
 		nodes[i].label = labels[(i + turn) & 15];
 		nodes[i].style = styles[(i + turn) & 15];
 	}
-	return nodes[turn & 15].label.length + nodes[turn & 15].style.gap;
+	return nodes[turn & 15].label.byteLength() + nodes[turn & 15].style.gap;
 }
 
 function refsStructs(rounds:Int):Void {

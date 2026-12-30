@@ -31,7 +31,7 @@ function caught():Int {
 	try {
 		throw "xy";
 	} catch (values:String) {
-		length = values.length;
+		length = values.byteLength();
 	}
 	return length + values(0);
 }

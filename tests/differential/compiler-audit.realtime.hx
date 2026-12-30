@@ -172,15 +172,15 @@ function main():Int {
 	if (a[1] != 19 || index != 2)
 		return 8;
 	var position = 0;
-	if ("abc".substring(position++, position++).length != 1)
+	if ("abc".utf8Bytes().slice(position++, position++).byteLength() != 1)
 		return 9;
-	if ("abc".substring(true ? 0 : 1, 2).length != 2)
+	if ("abc".utf8Bytes().slice(true ? 0 : 1, 2).byteLength() != 2)
 		return 10;
-	if ("abc".substring(1, true ? 3 : 2).length != 2)
+	if ("abc".utf8Bytes().slice(1, true ? 3 : 2).byteLength() != 2)
 		return 11;
-	if ("abc".charAt(true ? 0 : 1) != "a")
+	if ("abc".utf8Bytes().slice(true ? 0 : 1, true ? 1 : 2) != "a")
 		return 12;
-	if ("abc".indexOf(true ? "b" : "c") != 1)
+	if ("abc".utf8Bytes().indexOf(true ? "b" : "c") != 1)
 		return 13;
 	var values = [42];
 	if (values[true ? 0 : 0]++ != 42)

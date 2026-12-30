@@ -23,7 +23,7 @@ function overflows(allocating:Bool):Bool {
 			deep(1 << 30);
 		return false;
 	} catch (error:Dynamic) {
-		return Std.string(error).indexOf("Stack overflow") >= 0;
+		return Std.string(error).utf8Bytes().indexOf("Stack overflow") >= 0;
 	}
 }
 

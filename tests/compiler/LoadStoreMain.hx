@@ -154,8 +154,6 @@ class LoadStoreMain {
 			(b, o, a) -> b.equal(b.argument("d1", Dyn), b.argument("d2", Dyn)), 2);
 
 		// haxeon_runtime helpers preserve block-local FieldGet.
-		fieldCase("__string_length preserves fields",
-			(b, o, a) -> b.call("__string_length", [b.argument("s", Bytes)], I32), 1);
 		fieldCase("__string_concat preserves fields",
 			(b, o, a) -> b.call("__string_concat", [b.argument("s1", Bytes), b.argument("s2", Bytes)], Bytes), 1);
 		fieldCase("__bytes_length preserves fields",
@@ -180,11 +178,11 @@ class LoadStoreMain {
 			(b, o, a) -> b.fieldSet(b.argument("s", Structure(SymbolTable.intern("S"))), "n", b.constInt(9)), 2);
 
 		// Block-local ArrayGet across runtime calls:
-		// __string_length preserves ArrayGet, whereas __array_push_i32 MUST invalidate ArrayGet!
+		// __bytes_length preserves ArrayGet, whereas __array_push_i32 MUST invalidate ArrayGet!
 		for (mutatesArray in [false, true]) {
 			var b = new IrBuilder(),
 				arr = b.argument("arr", Array(I32)),
-				s = b.argument("s", Bytes),
+				s = b.argument("s", ManagedBytes),
 				idx = b.constInt(0);
 			var first = new IrValue(100, "first", I32),
 				second = new IrValue(101, "second", I32);
@@ -193,7 +191,7 @@ class LoadStoreMain {
 			if (mutatesArray)
 				b.call("__array_push_i32", [arr, b.constInt(7)], I32);
 			else
-				b.call("__string_length", [s], I32);
+				b.call("__bytes_length", [s], I32);
 			b.rowsIn(compiler.ir.IrBlockId.of(0)).binary(IrOpcode.ArrayGet, second, arr, idx,
 				IrPosition.generated("test"));
 			expect(loads(forward(finish(b, b.add(first, second)))) == (mutatesArray ? 2 : 1),

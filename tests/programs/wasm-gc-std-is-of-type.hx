@@ -17,7 +17,7 @@ enum State {
 
 function stringLength(value:Dynamic):Int {
 	if (Std.isOfType(value, String))
-		return value.length;
+		return value.byteLength();
 	return 0;
 }
 

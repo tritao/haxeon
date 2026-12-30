@@ -56,7 +56,7 @@ class LintWorkspaceServerMain {
 			'',
 			'function loose():Int {',
 			'	var never;',
-			'	return "a/b".indexOf("/");',
+			'	return "a/b".utf8Bytes().indexOf("/");',
 			'}',
 			''
 		]);
@@ -163,7 +163,7 @@ class LintWorkspaceServerMain {
 				'package base;', '', 'interface Named {', '	function label():String;', '}', '', 'class Helper {',
 				'	public static function each<T:Named>(items:Array<T>):Int {', '		var total = 0;',
 				'		for (item in items)',
-				called ? '			total += item.label().length + once();' : '			total += item.label().length;',
+				called ? '			total += item.label().byteLength() + once();' : '			total += item.label().byteLength();',
 				'		return total;', '	}', '', '	static function once():Int', '		return 1;', '}', ''
 			]);
 		write(base, "mid/src/mid/Caller.hx", [

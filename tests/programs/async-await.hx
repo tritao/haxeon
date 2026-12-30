@@ -376,7 +376,7 @@ async function nestedLocalAndSwitch(scheduler:TrampolineScheduler, kind:Int):Fut
 		case Ok(v):
 			swRes = await deferredInt(scheduler, v);
 		case Err(msg):
-			var len = await deferredInt(scheduler, msg.length);
+			var len = await deferredInt(scheduler, msg.byteLength());
 			swRes = len;
 	}
 	return outerAcc + recSum + swRes; // 10 + 10 + 22 = 42

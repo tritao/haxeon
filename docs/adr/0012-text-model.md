@@ -124,6 +124,9 @@ that confusion enters.
      long string by integers is quadratic.
 
    None of this is a shim: the methods are now part of Haxe's API, which a program asks for.
+6. **The integer API is removed** *(landed)*: `String` has none of the seven members, with `--compat=haxe` or without it.
+   The UTF-16 runtime functions, their per-thread caches and the Wasm coordinate layer are deleted, so steps 4 and 5
+   describe history. `std.text.Utf16` converts for code that needs UTF-16 positions.
 
 ## Consequences
 

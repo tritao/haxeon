@@ -63,7 +63,7 @@ function main():Int {
 	if (buffer.toString() != "")
 		return 8;
 	buffer.append("é水🙂");
-	buffer.append("ab\nc".substr(1, 2));
+	buffer.append("ab\nc".utf8Bytes().slice(1, 3));
 	buffer.appendChar(65);
 	if (buffer.toString() != "é水🙂b\nA" || buffer.toString() != "é水🙂b\nA")
 		return 9;

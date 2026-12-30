@@ -209,7 +209,7 @@ function main():Int {
 	if (anonymousSum != 6)
 		return 11;
 	var inherited = [for (x in new InheritedIterator()) x];
-	var generic = [for (x in new GenericIterator<String>(["a", "bb"])) x.length];
+	var generic = [for (x in new GenericIterator<String>(["a", "bb"])) x.byteLength()];
 	if (inherited.length != 4 || generic[1] != 2)
 		return 12;
 	var nested = [
@@ -231,16 +231,16 @@ function main():Int {
 	var heterogeneous:Array<Iterable<Int>> = [[1, 2], new Collection()];
 	if (sum(heterogeneous[0]) + sum(heterogeneous[1]) != 13)
 		return 16;
-	if (!Lambda.has(["one", "two"], "two") || Lambda.find(["one", "two"], x -> x.length == 3) != "one")
+	if (!Lambda.has(["one", "two"], "two") || Lambda.find(["one", "two"], x -> x.byteLength() == 3) != "one")
 		return 17;
 	if (reassign([1], new Collection()) != 4 || rebind([1], new Collection()) != 4
 		|| storedAlias([1], new Collection()) != 4)
 		return 18;
-	var fieldValues = [for (x in new GenericFields<String>(["a", "bb"])) x.length];
+	var fieldValues = [for (x in new GenericFields<String>(["a", "bb"])) x.byteLength()];
 	if (fieldValues[1] != 2 || interfaceLoop(new NamedCounter()) != 10)
 		return 19;
 	var strings:Map<Int, String> = [1 => "a", 2 => "bb"];
-	if (!Lambda.has(strings, "bb") || Lambda.count(strings, x -> x.length == 1) != 1)
+	if (!Lambda.has(strings, "bb") || Lambda.count(strings, x -> x.byteLength() == 1) != 1)
 		return 20;
 	var mutations:Map<String, Int> = ["a" => 1, "b" => 2];
 	if (Lambda.count(mutations, x -> {

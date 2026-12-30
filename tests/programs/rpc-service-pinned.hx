@@ -18,7 +18,7 @@ class PinnedImpl implements Pinned {
 	public function new() {}
 
 	public function length(request:String):Int
-		return request.length;
+		return request.byteLength();
 
 	public function next(request:Int):Int
 		return request + 1;

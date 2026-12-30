@@ -3,7 +3,7 @@ import haxe.io.Bytes;
 
 function main():Int {
 	var text = Utf8Result.text();
-	if (text.length != 3 || text.charCodeAt(0) != 233 || text.substring(1) != "🙂")
+	if (text.byteLength() != 6 || text.utf8Bytes().codePointAt(0) != 233 || text.utf8Bytes().drop(2) != "🙂")
 		return 1;
 	var optional = Utf8Result.optional(1);
 	if (optional == null || optional != text || Utf8Result.optional(0) != null)
@@ -15,13 +15,13 @@ function main():Int {
 	var made = "";
 	for (length in 1...64) {
 		made += "a";
-		var sliced = ("é" + made).substring(1);
+		var sliced = ("é" + made).utf8Bytes().drop(2);
 		var number = Std.string(length * 1000003);
 		if (Utf8Result.byteLength(made) != length)
 			return 4;
 		if (Utf8Result.byteLength(sliced) != length)
 			return 5;
-		if (Utf8Result.byteLength(number) != number.length)
+		if (Utf8Result.byteLength(number) != number.byteLength())
 			return 6;
 	}
 	return 42;

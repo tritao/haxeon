@@ -8,7 +8,7 @@ import compiler.core.StdlibNames;
  */
 class BuiltinStaticsMain {
 	static function main():Void {
-		Frontend.compile("function main():Int { var f = String.fromCharCode; return Int.MAX + Int.MIN.abs() + f(65).length; }");
+		Frontend.compile("function main():Int { var f = String.fromCharCode; return Int.MAX + Int.MIN.abs() + f(65).byteLength(); }");
 		expectError("a read", "return Int.LARGEST;", 'Int has no static "LARGEST"',
 			"the statics of Int are MIN, MAX, parse");
 		expectError("a call", "return Int.largest(1);", 'Int has no static "largest"',

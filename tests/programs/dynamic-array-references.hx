@@ -37,7 +37,7 @@ function fails(action:() -> Void, fragment:String):Bool {
 	try
 		action()
 	catch (error:Dynamic)
-		return Std.string(error).indexOf(fragment) >= 0;
+		return Std.string(error).utf8Bytes().indexOf(fragment) >= 0;
 	return false;
 }
 

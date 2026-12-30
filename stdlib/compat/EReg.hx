@@ -13,7 +13,7 @@ private typedef ERegMatch = {
  * A regular expression, written `~/pattern/options` or made with `new EReg`, matched by `std.regex` on every target (ADR
  * 0012): in time linear in the text, with that engine's syntax, so a pattern with a backreference or lookaround throws. It
  * remembers its last match, which `matched` and the others read. With the `g` option, `replace`, `split` and `map` act on
- * every match, not the first. Positions count UTF-16 units, as `String.length` does.
+ * every match, not the first. Positions count UTF-16 code units, as in Haxe (`std.text.Utf16`).
  */
 @:noWarning("throw-non-exception")
 class EReg {
@@ -39,11 +39,11 @@ class EReg {
 	 * point always. Throws for another option or a pattern `std.regex` refuses.
 	 */
 	public function new(pattern:String, options:String) {
-		global = options.indexOf("g") >= 0;
+		global = options.contains("g");
 		var flags = "";
-		for (index in 0...options.length) {
-			var option = options.charAt(index);
-			if ("gismu".indexOf(option) < 0)
+		for (code in options.codePoints()) {
+			var option = String.fromCharCode(code);
+			if (!"gismu".contains(option))
 				throw new Exception('Unsupported regular-expression option "$option"');
 			if (option != "g" && option != "u")
 				flags += option;
@@ -64,15 +64,15 @@ class EReg {
 	 * `length` is negative). Positions the match reports are in `value`, which ends, for its anchors, where the part does.
 	 */
 	public function matchSub(value:String, position:Int, length:Int = -1):Bool {
-		if (position < 0 || position > value.length)
+		if (position < 0)
 			return remember(value, null);
-		var available = value.length - position;
-		if (length < 0 || length > available)
-			length = available;
 		if (last != value || position < knownPosition)
 			know(0, 0);
-		var start = Utf16.offsetOfUnits(value, position, knownPosition, knownOffset),
-			end = Utf16.offsetOfUnits(value, position + length, position, start);
+		var start = Utf16.offsetOfUnits(value, position, knownPosition, knownOffset);
+		if (start == Storage.end(value)
+			&& position > Utf16.unitsOfOffset(value, start, knownPosition, knownOffset))
+			return remember(value, null);
+		var end = length < 0 ? Storage.end(value) : Utf16.offsetOfUnits(value, position + length, position, start);
 		last = value;
 		know(position, start);
 		return remember(value, search(value, start, end));
@@ -217,37 +217,36 @@ class EReg {
 	}
 
 	function expandReplacement(replacement:String):String {
-		var output = new StringBuilder(), index = 0, groups = matchedNum();
-		while (index < replacement.length) {
-			if (replacement.charAt(index) != "$" || index + 1 >= replacement.length) {
-				output.append(replacement.charAt(index++));
+		var output = new StringBuilder(), bytes = replacement.utf8Bytes(), groups = matchedNum(), start = 0, index = 0;
+		while (index + 1 < bytes.length) {
+			if (bytes.get(index) != "$".code) {
+				index++;
 				continue;
 			}
-			var code = replacement.charCodeAt(index + 1);
-			if (code == 36) {
-				output.append("$");
-				index += 2;
-			} else if (code >= 49 && code <= 57) {
-				var group = code - 48;
-				if (group < groups)
-					output.append(Std.string(matched(group)));
-				else
-					output.append("$" + replacement.charAt(index + 1));
-				index += 2;
-			} else
-				output.append(replacement.charAt(index++));
+			var code = bytes.get(index + 1);
+			if (code == "$".code) {
+				output.append(bytes.slice(start, index + 1));
+			} else if (code >= "1".code && code <= "9".code && code - "0".code < groups) {
+				output.append(bytes.slice(start, index));
+				output.append(matched(code - "0".code));
+			} else {
+				index++;
+				continue;
+			}
+			index += 2;
+			start = index;
 		}
+		output.append(bytes.drop(start));
 		return output.toString();
 	}
 
 	/** `value` with each character that is special in a pattern escaped, so the expression matches it literally. */
 	public static function escape(value:String):String {
 		var output = new StringBuilder();
-		for (index in 0...value.length) {
-			var character = value.charAt(index);
-			if ("\\^$.*+?()[]{}|".indexOf(character) >= 0)
+		for (code in value.codePoints()) {
+			if ("\\^$.*+?()[]{}|".contains(String.fromCharCode(code)))
 				output.append("\\");
-			output.append(character);
+			output.appendChar(code);
 		}
 		return output.toString();
 	}

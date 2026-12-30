@@ -903,9 +903,6 @@ class WasmFunctionLower {
 				ir.value(ir.operand(row, 0));
 			case IrOpcode.EnumIndex:
 				ir.valueType(ir.operand(row, 0)).match(EnumTag(_)) ? null : ir.value(ir.operand(row, 0));
-			case IrOpcode.Call if (ir.operandCount(row) == 1
-				&& ir.symbol(row).name == compiler.ir.IrReceiverCheck.STRING_LENGTH):
-				ir.value(ir.operand(row, 0));
 			case IrOpcode.Call if (ir.operandCount(row) > 0
 				&& compiler.ir.IrReceiverCheck.readsArray(ir.symbol(row).name)):
 				ir.value(ir.operand(row, 0));

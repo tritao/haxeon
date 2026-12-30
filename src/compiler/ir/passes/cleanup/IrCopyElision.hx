@@ -34,7 +34,6 @@ class IrCopyElision {
 		"__string_concat6",
 		"__string_concat7",
 		"__string_concat8",
-		"__string_length",
 		"__string_equal",
 		"__string_hash",
 		"__string_from_int",

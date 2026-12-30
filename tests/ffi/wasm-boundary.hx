@@ -55,10 +55,10 @@ function main():Int {
 	for (index in 0...count) {
 		var text = readUtf8(table, 4 + 4 * index, false) ?? "?";
 		println(text);
-		units.setInt32(8 * index, text.length);
-		// The same text as bytes, which counts its units again on its own.
+		units.setInt32(8 * index, text.byteLength());
+		// The same text made from bytes, which finds its length on its own.
 		var bytes = fromLinear(table.getInt32(4 + 4 * index), table.getInt32(4 + 4 * (count + index)));
-		units.setInt32(8 * index + 4, bytes.toString().length);
+		units.setInt32(8 * index + 4, bytes.toString().byteLength());
 	}
 	toLinear(units, Layout.UNITS, units.length);
 	return 42;
@@ -76,7 +76,7 @@ function benchText(rounds:Int):Int {
 	var table = fromLinear(Layout.TABLE, 4 + 4 * count);
 	var total = 0;
 	for (round in 0...rounds)
-		total += (readUtf8(table, 4 * count, false) ?? "").length;
+		total += (readUtf8(table, 4 * count, false) ?? "").byteLength();
 	return total;
 }
 

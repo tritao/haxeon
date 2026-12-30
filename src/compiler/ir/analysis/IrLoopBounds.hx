@@ -170,9 +170,8 @@ class IrLoopBounds {
 	 */
 	public static function isNonShrinkingRuntimeSymbol(symbol:String):Bool {
 		switch symbol {
-			case "__string_length", "__string_equal", "__string_compare_full", "__string_hash", "__string_index_of",
-				"__string_index_of_from", "__string_last_index_of", "__string_last_index_of_from", "__string_substring",
-				"__string_from_char_code", "__string_char_at", "__string_char_code_at", "__string_concat",
+			case "__string_equal", "__string_compare_full", "__string_hash", "__string_from_char_code",
+				"__string_concat",
 				"__string_from_int", "__int64_to_string", "__string_from_f64", "__string_to_lower_case",
 				"__string_to_upper_case",
 				"__string_split", "__string_from_bytes", "__string_bytes",
@@ -1187,7 +1186,7 @@ class IrLoopBounds {
 		if (body.opcode(row) == IrOpcode.Call) {
 			var sym = body.symbol(row);
 			return sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-				| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH)
+				| IrSymbol.FLAG_ALLOCATES_ARRAY)
 				|| tables.pureCalls.exists(sym.id) || IrEffectQueries.keepsValueArrayElements(sym);
 		}
 		return IrEffectQueries.keepsArraysNonCall(body, row);

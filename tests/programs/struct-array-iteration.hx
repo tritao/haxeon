@@ -277,7 +277,7 @@ function references():Int {
 			setOwner(items, i, new Owner(round * 1000 + i));
 			setLabel(items, i, "label" + (round + i));
 			setSpare(items, i, i % 2 == round % 2 ? new Owner(-i) : null);
-			for (n in 0...10) garbage += new Owner(n).name.length;
+			for (n in 0...10) garbage += new Owner(n).name.byteLength();
 		}
 		collect();
 		for (i => item in items) {

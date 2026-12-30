@@ -17,7 +17,7 @@ function main():Int {
 	var third = legacy();
 	if (second.lineNumber != first.lineNumber + 1 || third != first.lineNumber + 2 || first.lineNumber <= 0)
 		return 1;
-	if (first.methodName != "main" || first.fileName.indexOf("source-location-arguments.hx") < 0)
+	if (first.methodName != "main" || first.fileName.utf8Bytes().indexOf("source-location-arguments.hx") < 0)
 		return 2;
 	var given = where({fileName: "given.hx", lineNumber: 7, className: "Given", methodName: "run"});
 	return given.lineNumber == 7 ? 42 : 3;

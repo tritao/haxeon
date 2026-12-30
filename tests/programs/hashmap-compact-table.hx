@@ -246,7 +246,7 @@ function smallMaps():Bool {
 function smallMapWalks():Bool {
 	var scores = new Map<String, Score>();
 	for (name in ["a", "b", "c", "d"])
-		scores.set(name, new Score(name.charCodeAt(0)));
+		scores.set(name, new Score(name.utf8Bytes().get(0)));
 	var seen = [];
 	for (name => score in scores) {
 		seen.push('$name=${score.points}');

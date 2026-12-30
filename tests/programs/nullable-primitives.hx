@@ -95,8 +95,8 @@ function checksum():Int {
 	var nothing:Dynamic = passThrough(null);
 	var noInt:Null<Int> = nothing;
 	h = mix(h, noInt == null ? 1 : 0);
-	h = mix(h, Std.string(chosen).length);
-	h = mix(h, Std.string(holder.ratio).length);
+	h = mix(h, Std.string(chosen).byteLength());
+	h = mix(h, Std.string(holder.ratio).byteLength());
 	return h;
 }
 

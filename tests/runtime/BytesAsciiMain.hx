@@ -51,8 +51,8 @@ function main():Int {
   var bytes = Bytes.alloc(4);
   for (i in 0...4) bytes.set(i,cases[index][i]);
   var text = bytes.toString();
-  if (text.length != lengths[index]) return 1;
-  if (text.length == 1 && text.charCodeAt(0) != 65) return 2;
+  if (text.byteLength() != lengths[index]) return 1;
+  if (text.byteLength() == 1 && text.utf8Bytes().get(0) != 65) return 2;
  }
  var bytes = Bytes.alloc(4);
  for (i in 0...4) bytes.set(i,65+i);
@@ -73,7 +73,7 @@ function main():Int {
   armSnapshot(mutable);
   var snapshot = mutable.toString();
   var calls = disarmSnapshot();
-  if (calls != 1 || mutable.get(0) != 90 || snapshot.charCodeAt(0) != 65) return 6;
+  if (calls != 1 || mutable.get(0) != 90 || snapshot.utf8Bytes().get(0) != 65) return 6;
  }
  return 42;
 }');

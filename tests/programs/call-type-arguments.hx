@@ -73,7 +73,7 @@ function main():Int {
 		return [value];
 	if (local<Int>(5)[0] != 5)
 		return 5;
-	var lengths = ["ab", "c"].map<Int>(text -> text.length);
+	var lengths = ["ab", "c"].map<Int>(text -> text.byteLength());
 	if (lengths[0] != 2 || lengths[1] != 1)
 		return 6;
 	// The array's own `fold<T, R>` and the extension `Lambda.foldi<A, B>` take their first type parameter from the receiver,

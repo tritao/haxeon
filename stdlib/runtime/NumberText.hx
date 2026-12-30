@@ -51,19 +51,19 @@ inline function parseFloat(value:String):Float
 function parseIntPrefix(value:Null<String>):Null<Int> {
 	if (value == null)
 		return null;
-	var position = skipSpace(value, 0), negative = false;
-	if (position < value.length && (value.charCodeAt(position) == "+".code || value.charCodeAt(position) == "-".code))
-		negative = value.charCodeAt(position++) == "-".code;
+	var bytes = value.utf8Bytes(), position = skipSpace(value, 0), negative = false;
+	if (position < bytes.length && (bytes.get(position) == "+".code || bytes.get(position) == "-".code))
+		negative = bytes.get(position++) == "-".code;
 	var base = 10;
-	if (position + 2 < value.length && value.charCodeAt(position) == "0".code
-		&& (value.charCodeAt(position + 1) == "x".code || value.charCodeAt(position + 1) == "X".code)
-		&& digitValue(value.charCodeAt(position + 2)) < 16) {
+	if (position + 2 < bytes.length && bytes.get(position) == "0".code
+		&& (bytes.get(position + 1) == "x".code || bytes.get(position + 1) == "X".code)
+		&& digitValue(bytes.get(position + 2)) < 16) {
 		base = 16;
 		position += 2;
 	}
 	var start = position, result = 0;
-	while (position < value.length) {
-		var digit = digitValue(value.charCodeAt(position));
+	while (position < bytes.length) {
+		var digit = digitValue(bytes.get(position));
 		if (digit >= base)
 			break;
 		result = result * base + digit;
@@ -75,8 +75,9 @@ function parseIntPrefix(value:Null<String>):Null<Int> {
 }
 
 internal function skipSpace(value:String, position:Int):Int {
-	while (position < value.length) {
-		var code = value.charCodeAt(position);
+	var bytes = value.utf8Bytes();
+	while (position < bytes.length) {
+		var code = bytes.get(position);
 		if (code != 32 && (code < 9 || code > 13))
 			break;
 		position++;

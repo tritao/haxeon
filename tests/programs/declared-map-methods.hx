@@ -31,7 +31,7 @@ class Main {
 		for (value in scores.values())
 			total += value;
 		for (key in scores.keys())
-			total += key.length;
+			total += key.byteLength();
 		if (total != 1 + 2 + 3 + 0 + 1 + 5)
 			return 6;
 		var single:Map<String, Int> = ["only" => 7];

@@ -116,14 +116,14 @@ class Derived extends Middle {
 			await tick();
 			sum += super.scaled(index);
 		}
-		final inner = () -> super.name().length;
+		final inner = () -> super.name().byteLength();
 		await tick();
 		sum += inner();
 		try {
 			await tick();
 			super.fail();
 		} catch (error:Exception) {
-			sum += error.message.length;
+			sum += error.message.byteLength();
 		}
 		final pair = super.pair(await later(4));
 		return sum + pair.a;
@@ -208,7 +208,7 @@ function closures():Int {
 	if (derived.caught() != "base failed")
 		return 6;
 	final text = new Counted("one"), number = new Counted(1.5);
-	if (text.swap("four").length != 3 || text.swap("").length != 4 || text.swaps != 2)
+	if (text.swap("four").byteLength() != 3 || text.swap("").byteLength() != 4 || text.swaps != 2)
 		return 7;
 	if (number.swap(2.5) != 1.5 || number.swap(0) != 2.5)
 		return 8;
@@ -226,7 +226,7 @@ async function awaits():Future<Int> {
 	if (await leaf.wait(5) != 25 || leaf.total != 13)
 		return 22;
 	final text = new Counted("one");
-	if ((await text.swapLater("four")).length != 3 || (await text.swapLater("")).length != 4)
+	if ((await text.swapLater("four")).byteLength() != 3 || (await text.swapLater("")).byteLength() != 4)
 		return 23;
 	return 42;
 }

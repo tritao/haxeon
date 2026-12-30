@@ -26,7 +26,6 @@ import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.TypeRelations;
 import compiler.semantic.SemanticSignature;
 import compiler.core.StdlibNames;
-import compiler.types.typing.HaxeStringApi;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.GenericInstantiation;
 import compiler.types.typing.generators.ValueEqualityGenerator;
@@ -65,53 +64,6 @@ class BuiltinMethodCalls {
 			case TMap(_, _): typeMapMethodId(receiverId, name, AstExprList.empty(), span, scope);
 			default: throw new InternalError("Expected a collection receiver");
 		};
-	}
-
-	/**
-	 * `receiver.substr(position, length)` over the `substring` primitive. A negative position counts from the end of
-	 * the string and a negative length selects nothing, as in Haxe. Unless the position and length are constants that
-	 * need no adjustment, the receiver, position and length are evaluated once, in order, into temporaries. `lengthId` is
-	 * `TypedExprId.NONE` when omitted.
-	 */
-	function typeSubstrId(receiverId:TypedExprId, positionId:TypedExprId, lengthId:TypedExprId,
-			span:SourceSpan):TypedExprId {
-		var b = bodyTyper.activeBuilder;
-		inline function nonNegativeConstant(id:TypedExprId):Bool
-			return b.exprKindAt(id) == KIntLiteral && b.exprArg0At(id) >= 0;
-		if (nonNegativeConstant(positionId) && (lengthId == TypedExprId.NONE || nonNegativeConstant(lengthId))) {
-			var endId = lengthId == TypedExprId.NONE ? TypedExprId.NONE : b.emitBinary(KAdd, positionId, lengthId, TInt,
-				span);
-			return emitStringSubstringId(receiverId, positionId, endId, span);
-		}
-		var contextName = session.currentContext.name,
-			id = session.counters.nextBuiltinTemporary(contextName);
-		var receiverName = new TypedLocal('$' + 'substr-receiver:$contextName:$id'),
-			positionName = new TypedLocal('$' + 'substr-position:$contextName:$id'),
-			lengthName = new TypedLocal('$' + 'substr-length:$contextName:$id'),
-			startName = new TypedLocal('$' + 'substr-start:$contextName:$id');
-		var stmtMark = b.markStmts();
-		b.pushStmt(b.emitVarId(receiverName, receiverId, span));
-		b.pushStmt(b.emitVarId(positionName, positionId, span));
-		if (lengthId != TypedExprId.NONE)
-			b.pushStmt(b.emitVarId(lengthName, lengthId, span));
-		var receiverLocal = b.emitLocal(receiverName, TString, span),
-			positionLocal = b.emitLocal(positionName, TInt, span),
-			zero = b.emitIntLiteral(0, TInt, span),
-			fromEnd = b.emitBinary(KAdd, b.emitStringLength(receiverLocal, span), positionLocal, TInt, span),
-			normalized = b.emitConditional(b.emitBinary(KLess, positionLocal, zero, TBool, span),
-				b.emitConditional(b.emitBinary(KLess, fromEnd, zero, TBool, span), zero, fromEnd, TInt, span),
-				positionLocal, TInt, span);
-		b.pushStmt(b.emitVarId(startName, normalized, span));
-		var startLocal = b.emitLocal(startName, TInt, span),
-			endId = TypedExprId.NONE;
-		if (lengthId != TypedExprId.NONE) {
-			var lengthLocal = b.emitLocal(lengthName, TInt, span);
-			endId = b.emitBinary(KAdd, startLocal,
-				b.emitConditional(b.emitBinary(KLess, lengthLocal, zero, TBool, span), zero, lengthLocal, TInt, span),
-				TInt,
-				span);
-		}
-		return b.emitBlockSince(stmtMark, emitStringSubstringId(receiverLocal, startLocal, endId, span), TString, span);
 	}
 
 	static function isEnumValue(type:CompilerType):Bool
@@ -233,7 +185,6 @@ class BuiltinMethodCalls {
 			span:SourceSpan, scope:Scope):TypedExprId {
 		if (!TypeRelations.equals(bodyTyper.activeBuilder.exprTypeAt(receiverId), TString))
 			return TypedExprId.NONE;
-		HaxeStringApi.require(session, name, span);
 		var build = STRING_INTRINSICS.get(name);
 		if (build != null)
 			return build(this,
@@ -316,32 +267,12 @@ class BuiltinMethodCalls {
 	 * declares exactly these as `extern` functions.
 	 */
 	static final STRING_INTRINSICS:Map<String, (BuiltinMethodCalls, BuiltinCall) -> TypedExprId> =
-		["charAt" => (methods, call) -> methods.emitStringCharAtId(call.receiverId, call.argumentIds[0], call.span),
-		"charCodeAt" => (methods, call) -> methods.bodyTyper.activeBuilder.emitBinary(KStringCharCodeAt,
-		call.receiverId, call.argumentIds[0], TInt, call.span),
-		"indexOf" => (methods, call) -> methods.withOptionalId(call, 1, false,
-		(textId, needleId, startId) -> methods.emitStringIndexOfId(textId, needleId, startId, call.span)),
-		"lastIndexOf" => (methods, call) -> methods.withOptionalId(call, 1, false,
-		(textId, needleId, startId) -> {
-			var wasm = methods.wasmStringCallId(StdlibNames.WASM_STRINGS_LAST_INDEX_OF, [
-				textId,
-				needleId,
-				startId == TypedExprId.NONE ? methods.bodyTyper.activeBuilder.emitIntLiteral(0x7fffffff, TInt,
-					call.span) : startId
-			], TInt, call.span);
-			wasm != TypedExprId.NONE ? wasm : startId == TypedExprId.NONE
-				? methods.callId("__string_last_index_of", [textId, needleId], TInt, call.span)
-				: methods.callId("__string_last_index_of_from", [textId, needleId, startId], TInt, call.span);
-		}),
-			"substr" => (methods, call) -> methods.withOptionalId(call, 1, false,
-			(textId, positionId, lengthId) -> methods.typeSubstrId(textId, positionId, lengthId, call.span)),
-			"substring" => (methods, call) -> methods.substringId(call),
-			"split" => (methods, call) -> {
-		var wasm = methods.wasmStringCallId(StdlibNames.WASM_STRINGS_SPLIT, [call.receiverId, call.argumentIds[0]],
-			CompilerTypes.ARRAY_STRING, call.span);
-		wasm != TypedExprId.NONE ? wasm : methods.callId("__string_split", [call.receiverId, call.argumentIds[0]],
-			CompilerTypes.ARRAY_STRING, call.span);
-	}];
+		["split" => (methods, call) -> {
+			var wasm = methods.wasmStringCallId(StdlibNames.WASM_STRINGS_SPLIT, [call.receiverId, call.argumentIds[0]],
+				CompilerTypes.ARRAY_STRING, call.span);
+			wasm != TypedExprId.NONE ? wasm : methods.callId("__string_split", [call.receiverId, call.argumentIds[0]],
+				CompilerTypes.ARRAY_STRING, call.span);
+		}];
 
 	/**
 	 * Whether the compiler expands each call of the function `name` instead of calling it: an intrinsic (`StdlibNames`), or a
@@ -586,54 +517,6 @@ class BuiltinMethodCalls {
 		}
 		requestArrayValueEquality(element, call.span);
 		return arraySearchId(name, call.receiverId, valueId, call.span, false, call.scope);
-	}
-
-	/**
-	 * `text.substring(start, end)` of columnar operands, as through `std.builtin.StringMethods.substring`: `end` converts to its
-	 * optional parameter, so one null at run time means the end of the text.
-	 */
-	public function stringSubstringId(textId:TypedExprId, startId:TypedExprId, endId:TypedExprId, span:SourceSpan,
-			scope:Scope):TypedExprId
-		return substringId({
-			receiverId: textId,
-			argumentIds: [
-				startId,
-				bodyTyper.coerceArgumentId(endId, CompilerTypes.nullable(TInt), "String.substring", 2)
-			],
-			written: AstExprList.empty(),
-			span: span,
-			scope: scope
-		});
-
-	function substringId(call:BuiltinCall):TypedExprId
-		return withOptionalId(call, 1, false,
-			(textId, startId, endId) -> emitStringSubstringId(textId, startId, endId, call.span));
-
-	public function emitStringCharAtId(textId:TypedExprId, indexId:TypedExprId, span:SourceSpan):TypedExprId {
-		var wasm = wasmStringCallId(StdlibNames.WASM_STRINGS_CHAR_AT, [textId, indexId], TString, span);
-		return wasm != TypedExprId.NONE ? wasm : bodyTyper.activeBuilder.emitBinary(KStringCharAt, textId, indexId,
-			TString, span);
-	}
-
-	public function emitStringIndexOfId(textId:TypedExprId, needleId:TypedExprId, startId:TypedExprId,
-			span:SourceSpan):TypedExprId {
-		var wasm = wasmStringCallId(StdlibNames.WASM_STRINGS_INDEX_OF, [
-			textId,
-			needleId,
-			startId == TypedExprId.NONE ? bodyTyper.activeBuilder.emitIntLiteral(0, TInt, span) : startId
-		], TInt, span);
-		return wasm != TypedExprId.NONE ? wasm : startId == TypedExprId.NONE
-			? bodyTyper.activeBuilder.emitBinary(KStringIndexOf, textId, needleId, TInt, span)
-			: callId("__string_index_of_from", [textId, needleId, startId], TInt, span);
-	}
-
-	public function emitStringSubstringId(textId:TypedExprId, startId:TypedExprId, endId:TypedExprId,
-			span:SourceSpan):TypedExprId {
-		var wasm = endId == TypedExprId.NONE ? wasmStringCallId(StdlibNames.WASM_STRINGS_SUBSTRING_TO_END,
-			[textId, startId], TString, span) : wasmStringCallId(StdlibNames.WASM_STRINGS_SUBSTRING,
-			[textId, startId, endId], TString, span);
-		return wasm != TypedExprId.NONE ? wasm : bodyTyper.activeBuilder.emitExprDirect(KStringSubstring, TString,
-			span, textId, startId, endId);
 	}
 
 	function wasmStringCallId(functionName:String, argumentIds:Array<TypedExprId>, resultType:CompilerType,

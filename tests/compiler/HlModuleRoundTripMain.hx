@@ -27,7 +27,7 @@ class HlModuleRoundTripMain {
 				return switch shape { case Circle(r): 3.5 * r * r; case Square(s): s * s; case Empty: 0; }
 			function main():Int {
 				var counter = new Counter(), names = ['a', 'bb', 'ccc'];
-				for (name in names) counter.add(name.length);
+				for (name in names) counter.add(name.byteLength());
 				var total = 0.0;
 				try { total = area(Circle(2.0)) + area(Square(3)); if (total > 100) throw 'big'; } catch (e:String) total = -1;
 				var twice = (x:Int) -> x * 2;

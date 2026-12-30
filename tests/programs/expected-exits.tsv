@@ -299,7 +299,6 @@ std-is-of-type-interface-array	42
 # Strings cross runtime boundaries as String objects carrying their length.
 string-object-layout	42
 # String lengths count UTF-16 code units, including literals outside the BMP.
-string-utf16-length	42
 # Reflect reads and writes compiled class and anonymous record fields by name.
 reflect-typed-objects	42
 # Std.parseInt/parseFloat follow C strtol/strtod on every target.
@@ -373,7 +372,6 @@ array-enum-lookup	42
 terminated-assignment	42
 interface-optional-arguments	42
 generic-callable-abi	42
-string-utf16-slices	42
 string-ordering	42
 bytes-buffer-snapshot	42
 try-typed-interface	42
@@ -405,10 +403,7 @@ std-downcast	42
 static-field-arithmetic	42
 comprehension-null-narrowing	42
 generic-property-setter	42
-string-substr-negative	42
-string-unit-cache	42
 string-case-mapping	42
-string-substring-reversed	42
 array-iterator-typed	42
 loop-break-array-bounds	42
 loop-jump-expressions	42

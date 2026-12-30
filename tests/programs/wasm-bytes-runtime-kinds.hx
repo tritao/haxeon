@@ -62,7 +62,8 @@ function main():Int {
 	if (!checkBytes(haxe.io.Bytes.alloc(4)) || !checkBytes(original) || !checkBytes(slice)
 		|| !checkBytes(view) || !checkBytes(read) || !checkBytes(produced)) return 1;
 	if (!checkString("literal") || !checkString(original.toString()) || !checkString(original.getString(1, 3))
-		|| !checkString(readString) || !checkString("hel" + "lo") || !checkString("hello".substr(1, 3))) return 2;
+		|| !checkString(readString) || !checkString("hel" + "lo") || !checkString("hello".utf8Bytes().slice(1, 4)))
+		return 2;
 	for (i in 0...64) haxe.io.Bytes.alloc(i);
 	if (view.get(0) != 101 || view.get(2) != 108 || read.toString() != "he" || readString != "llo") return 3;
 	return 42;

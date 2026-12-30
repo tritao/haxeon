@@ -68,14 +68,14 @@ class InlineEnumPayloadsMain {
 			return Leaf(value, span);
 
 		function spanWidth(span:Span):Int
-			return span.width() + span.file.length;
+			return span.width() + span.file.byteLength();
 
 		function eval(node:AstNode):Int
 			return switch node {
 				case Empty: 0;
 				case Leaf(value, span): value + spanWidth(span);
 				case Pair(span, left, right): span.start + span.end + eval(left) + eval(right);
-				case Nested(outer, label): outer.tag + outer.span.width() + label.length;
+				case Nested(outer, label): outer.tag + outer.span.width() + label.byteLength();
 			};
 
 		function buildAndEval():Int {
@@ -143,23 +143,23 @@ class InlineEnumPayloadsMain {
 			var t2 = Std.string(dynNode);
 			if (t1 != t2)
 				return -10;
-			if (t1.indexOf("EscLeaf(9,") != 0 || t1.indexOf("e.hx,1,3") >= 0)
+			if (t1.utf8Bytes().indexOf("EscLeaf(9,") != 0 || t1.utf8Bytes().indexOf("e.hx,1,3") >= 0)
 				return -11;
 			var pair = EscPair(node, EscLeaf(10, new Span("f.hx", 2, 5)));
 			var tPair = Std.string(pair);
-			if (tPair.indexOf("EscPair(EscLeaf(9,") != 0 || tPair.indexOf("e.hx,1,3") >= 0)
+			if (tPair.utf8Bytes().indexOf("EscPair(EscLeaf(9,") != 0 || tPair.utf8Bytes().indexOf("e.hx,1,3") >= 0)
 				return -12;
 			var arr:Array<Dynamic> = [node];
 			var tArr = Std.string(arr);
-			if (tArr.indexOf("[EscLeaf(9,") != 0 || tArr.indexOf("e.hx,1,3") >= 0)
+			if (tArr.utf8Bytes().indexOf("[EscLeaf(9,") != 0 || tArr.utf8Bytes().indexOf("e.hx,1,3") >= 0)
 				return -13;
 			var wrapped = Wrap(node);
 			var tWrap = Std.string(wrapped);
-			if (tWrap.indexOf("Wrap(EscLeaf(9,") != 0 || tWrap.indexOf("e.hx,1,3") >= 0)
+			if (tWrap.utf8Bytes().indexOf("Wrap(EscLeaf(9,") != 0 || tWrap.utf8Bytes().indexOf("e.hx,1,3") >= 0)
 				return -14;
 			var nested = EscNested(new Outer(7, new Span("g.hx", 0, 4)), "ok");
 			var tNested = Std.string(nested);
-			if (tNested.indexOf("EscNested(") != 0 || tNested.indexOf(",ok)") < 0 || tNested.indexOf("7,g.hx,0,4") >= 0)
+			if (tNested.utf8Bytes().indexOf("EscNested(") != 0 || tNested.utf8Bytes().indexOf(",ok)") < 0 || tNested.utf8Bytes().indexOf("7,g.hx,0,4") >= 0)
 				return -15;
 
 			return makeAndEvalEscaping(9);

@@ -172,15 +172,15 @@ function main():Int {
 	if (a[1] != 19 || index != 2)
 		return 8;
 	var position = 0;
-	if ("abc".substring(position++, position++).length != 1)
+	if ("abc".utf8Bytes().slice(position++, position++).byteLength() != 1)
 		return 9;
-	if ("abc".substring(true ? 0 : 1, 2).length != 2)
+	if ("abc".utf8Bytes().slice(true ? 0 : 1, 2).byteLength() != 2)
 		return 10;
-	if ("abc".substring(1, true ? 3 : 2).length != 2)
+	if ("abc".utf8Bytes().slice(1, true ? 3 : 2).byteLength() != 2)
 		return 11;
-	if ("abc".charAt(true ? 0 : 1) != "a")
+	if ("abc".utf8Bytes().slice(true ? 0 : 1, (true ? 0 : 1) + 1) != "a")
 		return 12;
-	if ("abc".indexOf(true ? "b" : "c") != 1)
+	if ("abc".utf8Bytes().indexOf(true ? "b" : "c") != 1)
 		return 13;
 	var values = [42];
 	if (values[true ? 0 : 0]++ != 42)
@@ -209,13 +209,14 @@ function main():Int {
 		return 19;
 	if (auditRepresentative(Text) != DynamicValue)
 		return 20;
-	if ("abcabc".indexOf("bc", 2) != 4 || "abcabc".indexOf("bc", 5) != -1)
+	if ("abcabc".utf8Bytes().indexOf("bc", 2) != 4 || "abcabc".utf8Bytes().indexOf("bc", 5) != -1)
 		return 21;
-	if ("abc".indexOf("", 0) != 0 || "abc".indexOf("", 3) != 3 || "abc".indexOf("", 4) != -1)
+	if ("abc".utf8Bytes().indexOf("", 0) != 0 || "abc".utf8Bytes().indexOf("", 3) != 3
+		|| "abc".utf8Bytes().indexOf("", 4) != -1)
 		return 22;
-	if ("abc".indexOf("a", -3) != 0 || "abc".indexOf("z") != -1)
+	if ("abc".utf8Bytes().indexOf("a", -3) != 0 || "abc".utf8Bytes().indexOf("z") != -1)
 		return 23;
-	if ("xabcx".substring(1, 4).indexOf("b") != 1)
+	if ("xabcx".utf8Bytes().slice(1, 4).utf8Bytes().indexOf("b") != 1)
 		return 24;
 	var nullable:Null<String> = null;
 	if (nullable != null || !(nullable == null))

@@ -8,7 +8,7 @@ function main():Int {
 	map.set("b", 7);
 	var keyLength = 0;
 	for (key in map.keys())
-		keyLength += key.length; // 2
+		keyLength += key.byteLength(); // 2
 	var mapTotal = 0;
 	for (value in map.values())
 		mapTotal += value; // 12

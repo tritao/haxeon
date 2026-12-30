@@ -6,7 +6,7 @@ class Main {
 		Sys.println(Lambda.flatten(words).join("-"));
 		Sys.println(Lambda.flatMap(["ab", "c"], text -> text.split("")));
 		Sys.println(Lambda.flatMap([1, 2, 3], count -> [for (_ in 0...count) count]));
-		var lengths = Lambda.flatMap(["one", "three"], word -> [word.length, -word.length]);
+		var lengths = Lambda.flatMap(["one", "three"], word -> [word.byteLength(), -word.byteLength()]);
 		lengths.push(0);
 		Sys.println(lengths);
 	}

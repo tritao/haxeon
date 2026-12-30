@@ -135,7 +135,7 @@ function references(base:Base, any:Any):Int {
 		return 0;
 	var total = base.size();
 	if ((base is Named))
-		total += base.name().length;
+		total += base.name().byteLength();
 	if (any is Point)
 		total += any.x;
 	if (any is Shape)

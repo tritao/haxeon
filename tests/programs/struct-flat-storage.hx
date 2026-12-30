@@ -86,7 +86,7 @@ function shiftInHandler(value:Offset):Offset {
 }
 
 function adjustLabel(value:Label):Label {
-	value.frame.width += value.text.length;
+	value.frame.width += value.text.byteLength();
 	return value;
 }
 

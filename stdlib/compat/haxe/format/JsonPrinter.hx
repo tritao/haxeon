@@ -112,7 +112,7 @@ class JsonPrinter {
 			line();
 			var field = fields[index];
 			output.appendJson(field, true);
-			output.append(indent.length == 0 ? ":" : ": ");
+			output.append(indent.isEmpty() ? ":" : ": ");
 			write(field, Reflect.field(value, field));
 		}
 		depth--;
@@ -129,7 +129,7 @@ class JsonPrinter {
 	}
 
 	function line():Void {
-		if (indent.length == 0)
+		if (indent.isEmpty())
 			return;
 		output.append("\n");
 		for (_ in 0...depth)

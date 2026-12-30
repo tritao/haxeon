@@ -66,7 +66,7 @@ internal class MemoryFileSystem {
 		var names:Array<String> = [];
 		for (entry in entries.keys())
 			if (entry != "/" && parentOf(entry) == target)
-				names.push(entry.substr(entry.lastIndexOf("/") + 1));
+				names.push(entry.utf8Bytes().drop(entry.utf8Bytes().lastIndexOf("/") + 1));
 		names.sort((first, second) -> first < second ? -1 : first > second ? 1 : 0);
 		return names;
 	}
@@ -127,7 +127,9 @@ internal class MemoryFileSystem {
 		var prefix = source + "/";
 		var inside = [for (entry in entries.keys()) if (entry.startsWith(prefix)) entry];
 		for (entry in inside) {
-			entries.set(target + entry.substr(source.length), entries.get(entry));
+			var held = entries.get(entry);
+			if (held != null)
+				entries.set(target + entry.utf8Bytes().drop(source.byteLength()), held);
 			entries.remove(entry);
 		}
 		entries.remove(source);
@@ -246,8 +248,8 @@ internal class MemoryFileSystem {
 	}
 
 	static function parentOf(target:String):String {
-		var separator = target.lastIndexOf("/");
-		return separator <= 0 ? "/" : target.substr(0, separator);
+		var separator = target.utf8Bytes().lastIndexOf("/");
+		return separator <= 0 ? "/" : target.utf8Bytes().take(separator);
 	}
 }
 

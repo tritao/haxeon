@@ -25,7 +25,7 @@ function churn(seed:Int):Int {
 	var total = 0;
 	for (i in 0...200000) {
 		var values = [seed + i, i + 1, i + 2];
-		total += values.length + ("x" + i).length;
+		total += values.length + ("x" + i).byteLength();
 	}
 	return total;
 }

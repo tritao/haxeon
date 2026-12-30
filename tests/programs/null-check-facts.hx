@@ -45,7 +45,7 @@ class Held {
 	}
 
 	public function length():Int
-		return name.length + leaf.value;
+		return name.byteLength() + leaf.value;
 }
 
 class Lambdas {

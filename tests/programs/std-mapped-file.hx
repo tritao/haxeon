@@ -181,11 +181,11 @@ function edges(directory:Path):Int {
 		file.adviseSequential();
 	}
 	switch MappedFile.openRead(directory.join("missing.bin")) {
-		case Err(Io(_, message)) if (message.length > 0):
+		case Err(Io(_, message)) if (message.byteLength() > 0):
 		case _: return 33;
 	}
 	switch MappedFile.openRead(directory) {
-		case Err(Io(_, message)) if (message.length > 0):
+		case Err(Io(_, message)) if (message.byteLength() > 0):
 		case _: return 34;
 	}
 	return 0;

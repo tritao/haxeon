@@ -16,7 +16,7 @@ class NullSafetyMain {
 
 	static function main():Void {
 		var probe = File.getContent(FIXTURES + "Probe.hx");
-		// What every mode reports of the probe; it checks before reading `l.length` where Haxe's probe used `?.`.
+		// What every mode reports of the probe; it checks before reading `l.byteLength()` where Haxe's probe used `?.`.
 		var common = [
 			"16:10 Cannot use \"this\" until all instance fields are initialized.",
 			"20:45 Cannot return nullable value of Null<String> as String",
@@ -24,7 +24,7 @@ class NullSafetyMain {
 			"24:7 Cannot pass nullable value to not-nullable argument \"s\" of function \"arg\".",
 			"32:19 Cannot cast nullable value to not nullable type.",
 			"34:15 Cannot pass nullable value to not-nullable argument \"s\" of function \"take\".",
-			"37:13 Cannot access \"length\" of a nullable value.",
+			"37:13 Cannot access \"byteLength\" of a nullable value.",
 			"42:3 Cannot assign nullable value here.",
 			"44:3 Cannot assign nullable value here.",
 			"46:3 Cannot call a nullable value."
@@ -44,12 +44,15 @@ class NullSafetyMain {
 		var narrowing = File.getContent(FIXTURES + "Narrowing.hx");
 		// Legacy `@:nullSafety(Loose)` upgrades to Strict: a call forgets field narrowing; StrictThreaded narrows no mutable field at all.
 		expectFindings("field narrowing, Loose (upgraded to Strict)", mode(narrowing, "Loose"),
-			["9:10 Cannot access \"length\" of a nullable value."]);
+			["9:10 Cannot access \"byteLength\" of a nullable value."]);
 		expectFindings("field narrowing, Strict", mode(narrowing, "Strict"),
-			["9:10 Cannot access \"length\" of a nullable value."]);
+			["9:10 Cannot access \"byteLength\" of a nullable value."]);
 		expectFindings("field narrowing, StrictThreaded", mode(narrowing, "StrictThreaded"),
-			["9:10 Cannot access \"length\" of a nullable value.",
-			"12:9 Cannot access \"length\" of a nullable value."]);
+			[
+				"9:10 Cannot access \"byteLength\" of a nullable value.",
+				"12:9 Cannot access \"byteLength\" of a nullable value.",
+				"12:9 Cannot pass nullable value to not-nullable argument \"text\" of function \"byteLength\"."
+			]);
 
 		expectFindings("fields, constructors and conversions", File.getContent(FIXTURES + "Initialization.hx"), [
 			"15:3 Cannot call method helper until all instance fields are initialized.",
@@ -153,7 +156,7 @@ class NullSafetyMain {
 			[new NullSafetyRule("", Strict)]);
 		// Loose cannot lower Strict: a call still forgets the field's narrowing.
 		expectFindings("Loose metadata under a Strict rule", StringTools.replace(narrowing, "@:nullSafety(MODE)",
-			"@:nullSafety(Loose)"), ["9:10 Cannot access \"length\" of a nullable value."],
+			"@:nullSafety(Loose)"), ["9:10 Cannot access \"byteLength\" of a nullable value."],
 			[new NullSafetyRule("", Strict)]);
 		// `warn` mode is retired: NullSafetyMode.parse and NullSafetyRule.parse refuse it.
 		if (compiler.NullSafetyRule.NullSafetyMode.parse("warn") != null
@@ -199,7 +202,7 @@ class NullSafetyMain {
 		// W1009: strict code converting a Dynamic to a type that is not nullable rejects a null there at run time, and says so; a
 		// Null<...> target, a type with a natural default, an explicit cast and code that is not strict do not warn.
 		var dynamicUses = "@:nullSafety(MODE) class Main {\n"
-			+ "\tstatic function len(s:String):Int return s.length;\n"
+			+ "\tstatic function len(s:String):Int return s.byteLength();\n"
 			+ "\tstatic function main() {\n"
 			+ "\t\tvar d:Dynamic = {};\n"
 			+ "\t\tvar x:String = d;\n"

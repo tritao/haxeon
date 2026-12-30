@@ -7,7 +7,7 @@ struct Child {
 	}
 	public function observe(callback:Void->Void):Int {
 		callback();
-		return x * 10 + label.length;
+		return x * 10 + label.byteLength();
 	}
 	public function change(callback:Void->Void):Int {
 		x++;

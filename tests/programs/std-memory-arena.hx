@@ -306,9 +306,9 @@ function viewReadsAround(arena:Arena, kind:Int, end:Arena->Void):Int {
 			end(arena);
 			return before + view.toBytes().length;
 		case 8:
-			var before = view.getString(4, 1).length;
+			var before = view.getString(4, 1).byteLength();
 			end(arena);
-			return before + view.getString(4, 1).length;
+			return before + view.getString(4, 1).byteLength();
 		default:
 			var target = Bytes.alloc(8);
 			view.copyTo(0, target, 0, 8);

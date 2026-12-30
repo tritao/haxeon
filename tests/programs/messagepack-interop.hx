@@ -196,12 +196,12 @@ class MessagePackInterop {
 	}
 
 	static function bytesFromHex(text:String):Bytes {
-		if ((text.length & 1) != 0)
+		if ((text.byteLength() & 1) != 0)
 			fail(text, "hex vector has odd length");
-		var result = Bytes.alloc(text.length >> 1);
+		var result = Bytes.alloc(text.byteLength() >> 1);
 		for (index in 0...result.length) {
-			var high = hexDigit(text.charCodeAt(index * 2));
-			var low = hexDigit(text.charCodeAt(index * 2 + 1));
+			var high = hexDigit(text.utf8Bytes().get(index * 2));
+			var low = hexDigit(text.utf8Bytes().get(index * 2 + 1));
 			result.set(index, (high << 4) | low);
 		}
 		return result;

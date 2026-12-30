@@ -16,7 +16,7 @@ function main():Int {
 	if (values.get(build(["a", "b"])) != 1 || values.get(build(["a", "b", "c"])) != 2 || values.get(build(["a"])) != 3
 		|| values.get(build([])) != 4)
 		return 1;
-	if (values.exists("abcd") || values.exists("b") || values.get("ab".substr(0, 1)) != 3)
+	if (values.exists("abcd") || values.exists("b") || values.get("ab".utf8Bytes().slice(0, 1)) != 3)
 		return 2;
 	values.set(build(["a", "bc"]), 20);
 	if (values.get("abc") != 20 || values.size() != 4)
@@ -36,7 +36,7 @@ function main():Int {
 			return 6;
 	var count = 0;
 	for (key in many.keys()) {
-		if (many.get(key) != Std.parseInt(key.substr(3)))
+		if (many.get(key) != Std.parseInt(key.utf8Bytes().drop(3)))
 			return 7;
 		count++;
 	}

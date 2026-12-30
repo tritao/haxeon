@@ -21,40 +21,22 @@ class JsonParser {
 	public static function parse(text:String):Dynamic
 		return new JsonParser(text).parseDocument();
 
+	/** The text, read by its bytes: JSON's structural characters are all ASCII. */
 	final text:String;
-	#if wasm
-	// Wasm strings are UTF-8: charCodeAt walks from the beginning to find a character.
-	// Scan bytes once instead; JSON structural characters are all ASCII.
-	final bytes:haxe.io.Bytes;
-	#end
+
 	final inputLength:Int;
 	var position:Int = 0;
 
 	function new(text:String) {
 		this.text = text;
-		#if wasm
-		bytes = haxe.io.Bytes.ofString(text);
-		inputLength = bytes.length;
-		#else
-		inputLength = text.length;
-		#end
+		inputLength = text.byteLength();
 	}
 
-	inline function codeAt(offset:Int):Int {
-		#if wasm
-		return bytes.get(offset);
-		#else
-		return text.charCodeAt(offset);
-		#end
-	}
+	inline function codeAt(offset:Int):Int
+		return text.utf8Bytes().get(offset);
 
-	inline function slice(offset:Int, length:Int):String {
-		#if wasm
-		return bytes.getString(offset, length);
-		#else
-		return text.substr(offset, length);
-		#end
-	}
+	inline function slice(offset:Int, length:Int):String
+		return text.utf8Bytes().slice(offset, offset + length);
 
 	function parseDocument():Dynamic {
 		var result = parseValue();
@@ -179,8 +161,8 @@ class JsonParser {
 	}
 
 	function literal(name:String, value:Dynamic):Dynamic {
-		if (slice(position, name.length) != name) throw invalid("invalid literal");
-		position += name.length;
+		if (!text.utf8Bytes().startsAt(position, name)) throw invalid("invalid literal");
+		position += name.byteLength();
 		return value;
 	}
 

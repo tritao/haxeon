@@ -9,7 +9,7 @@ import haxe.Exception;
 class Failure extends Exception {
 	public function new(message:String, ?previous:Exception) {
 		super(message, previous);
-		if (message.length == 0)
+		if (message.byteLength() == 0)
 			throw "empty";
 	}
 }
@@ -18,10 +18,10 @@ class Main {
 	static function normalize(text:String):String {
 		var lines = [];
 		for (line in text.split("\n")) {
-			var open = line.indexOf(" (");
+			var open = line.utf8Bytes().indexOf(" (");
 			if (StringTools.startsWith(line, "Called from ") && open > 0) {
 				// The class and method, without a module path (Haxeon's class here lives in a module of another name).
-				var name = line.substring("Called from ".length, open).split(".");
+				var name = line.utf8Bytes().slice("Called from ".byteLength(), open).split(".");
 				line = "Called from " + name.slice(name.length - 2).join(".") + " (FILE line N)";
 			}
 			lines.push(StringTools.replace(line, "$", ""));
@@ -36,7 +36,7 @@ class Main {
 	}
 
 	static function fail(message:String):Void {
-		if (message.length > 0)
+		if (message.byteLength() > 0)
 			throw new Failure(message);
 	}
 
@@ -44,7 +44,7 @@ class Main {
 		try {
 			fail("first");
 		} catch (e:Exception) {
-			if (e.message.length > 0)
+			if (e.message.byteLength() > 0)
 				return new Failure("second", e);
 		}
 		return null;

@@ -1191,48 +1191,9 @@ class IrBodyLowering {
 				IrMapLowering.lowerMapGet(gen, builder, v0, v1, mapType.key, mapType.value, exprType);
 			case KArrayLength:
 				builder.arraySize(lowerExpr(gen, body, a0, builder, localTypes));
-			case KStringLength:
-				builder.call("__string_length", [lowerExpr(gen, body, a0, builder, localTypes)], I32);
-			case KStringIndexOf:
-				var v0 = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
-				if (builder.isTerminated())
-					return v0;
-				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
-				if (builder.isTerminated())
-					return v1;
-				builder.call("__string_index_of", [v0, v1], I32);
-			case KStringCharCodeAt:
-				var v0 = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
-				if (builder.isTerminated())
-					return v0;
-				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
-				if (builder.isTerminated())
-					return v1;
-				builder.call("__string_char_code_at", [v0, v1], I32);
-			case KStringCharAt:
-				var v0 = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
-				if (builder.isTerminated())
-					return v0;
-				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
-				if (builder.isTerminated())
-					return v1;
-				builder.call("__string_char_at", [v0, v1], Bytes);
 			case KStringFromCharCode:
 				builder.call("__string_from_char_code",
 					[lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes)], Bytes);
-			case KStringSubstring:
-				var v0 = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
-				if (builder.isTerminated())
-					return v0;
-				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
-				if (builder.isTerminated())
-					return v1;
-				var endId:TypedExprId = body.exprAuxAt(id);
-				var v2 = endId == TypedExprId.NONE ? builder.call("__string_length", [v0],
-					I32) : lowerExpr(gen, body, endId, builder, localTypes);
-				if (builder.isTerminated())
-					return v2;
-				builder.call("__string_substring", [v0, v1, v2], Bytes);
 			case KArrayPush:
 				var arrId:TypedExprId = body.exprArg0At(id);
 				var element = switch body.types[body.exprTypeAt(arrId)] {

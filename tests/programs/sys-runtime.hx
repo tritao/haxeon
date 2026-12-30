@@ -7,11 +7,11 @@ function main():Int {
 	if (!Math.isFinite(start) || !Math.isFinite(elapsed) || elapsed <= 0.0)
 		return 15;
 	var systemName = Sys.systemName();
-	if (cwd.length == 0
+	if (cwd.byteLength() == 0
 		|| ["Windows", "Mac", "Linux", "BSD", "Unknown"].indexOf(systemName) < 0
 		|| !sys.FileSystem.exists(cwd)
 		|| !sys.FileSystem.isDirectory(cwd)
-		|| sys.FileSystem.fullPath(".").length == 0
+		|| sys.FileSystem.fullPath(".").byteLength() == 0
 		|| now < 0.0)
 		return 0;
 	var directory = "out/sys-runtime-é";
@@ -102,7 +102,7 @@ function main():Int {
 	if (sys.FileSystem.exists(fsRenamed))
 		sys.FileSystem.deleteDirectory(fsRenamed);
 	sys.FileSystem.createDirectory(fsDirectory);
-	if (!sys.FileSystem.isDirectory(fsDirectory) || sys.FileSystem.absolutePath(fsDirectory).length == 0)
+	if (!sys.FileSystem.isDirectory(fsDirectory) || sys.FileSystem.absolutePath(fsDirectory).byteLength() == 0)
 		return 8;
 	sys.FileSystem.rename(fsDirectory, fsRenamed);
 	sys.io.File.saveContent(fsFile, "filesystem");

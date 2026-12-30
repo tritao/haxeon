@@ -279,7 +279,7 @@ function references():Int {
 	collect();
 	for (i in 0...200) all.push(all[i]);
 	var garbage = 0;
-	for (i in 0...20000) garbage += new Owner(i).name.length;
+	for (i in 0...20000) garbage += new Owner(i).name.byteLength();
 	collect();
 	for (i in 0...400) {
 		final n = i % 200, id = n % 4 == 0 ? n + 1000 : n;
@@ -289,7 +289,7 @@ function references():Int {
 	final kept = all[7].owner;
 	all.truncate(0);
 	collect();
-	for (i in 0...20000) garbage += new Owner(i).name.length;
+	for (i in 0...20000) garbage += new Owner(i).name.byteLength();
 	return kept.id == 7 && kept.name == "owner7" && garbage > 0 ? 0 : 2;
 }
 

@@ -23,7 +23,7 @@ class Main {
 				return 3;
 			if (length > 0) {
 				bytes.set(1, 42);
-				if (text.charCodeAt(0) != 1)
+				if (text.utf8Bytes().get(0) != 1)
 					return 4;
 			}
 		}

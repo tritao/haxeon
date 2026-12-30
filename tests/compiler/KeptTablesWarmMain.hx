@@ -25,7 +25,7 @@ class KeptTablesWarmMain {
 	static function steps():Array<{name:String, files:Map<String, Null<String>>}> {
 		var extra =
 			"class Extra { static var made = 0; var text:String; public function new(text:String) { this.text = text; made++; } "
-			+ "public function length():Int return text.length + made; }";
+			+ "public function length():Int return text.byteLength() + made; }";
 		function calls(expression:String):String
 			return swap(MAIN, "return Lib.kept", 'return $expression + Lib.kept');
 		return [
@@ -39,7 +39,7 @@ class KeptTablesWarmMain {
 				files: [
 					"Extra.hx" => swap(swap(extra, "var text:String", "var more = 2.5; var text:String"), "made = 0",
 						"made = 'none'").split("made++").join("made = text").split("+ made")
-						.join("+ made.length + Std.int(more)"),
+						.join("+ made.byteLength() + Std.int(more)"),
 					"Main.hx" => calls("new Extra('a').length()")
 				]
 			},

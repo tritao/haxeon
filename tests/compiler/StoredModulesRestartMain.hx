@@ -958,7 +958,7 @@ class StoredModulesRestartMain {
 				"Zone.hx"
 					=> "class Zone { public static function text(n:Int):String return n > 0 ? 'fifth' : 'sixth'; }",
 				"Main.hx"
-					=> "function main():Int return Aside.text(1).length + User.text(2).length + Zone.text(3).length "
+					=> "function main():Int return Aside.text(1).byteLength() + User.text(2).byteLength() + Zone.text(3).byteLength() "
 					+ "+ Lib.own();"
 			];
 		var first = compiler(sources);
@@ -992,7 +992,7 @@ class StoredModulesRestartMain {
 				"Near.hx" => "class Near { public static function run():Int "
 					+ "return Lib.pick(1, 2, true) + Lib.Shape.Box(3).area(); }",
 				"Text.hx"
-					=> "class Text { public static function run():Int return Lib.pick('ab', 'c', false).length; }",
+					=> "class Text { public static function run():Int return Lib.pick('ab', 'c', false).byteLength(); }",
 				"Main.hx" => "function main():Int return Near.run() + Text.run();"
 			];
 		for (index in 0...12)
@@ -1028,7 +1028,7 @@ class StoredModulesRestartMain {
 	static function editedPurityAfterRestart():Void {
 		var user = "class Box { public var text:Null<String>; public function new() text = 'a'; }\n"
 			+ "@:nullSafety(Strict) class User { public static function run():Int { var box = new Box(); "
-			+ "if (box.text != null) { Lib.touch(box); new Made().visit(box); return box.text.length; } return 0; } }",
+			+ "if (box.text != null) { Lib.touch(box); new Made().visit(box); return box.text.byteLength(); } return 0; } }",
 			mid = "class Mid { public static function writes(box:User.Box):Void box.text = null;\n"
 				+ "public static function reads(box:User.Box):Void { var text = box.text; } }",
 			entry = "function main():Int { Mid.writes(new User.Box()); Mid.reads(new User.Box()); return User.run(); }";
@@ -1090,7 +1090,7 @@ class StoredModulesRestartMain {
 			"Sub.hx" => "class Sub extends Base { public function other():Int return 1; }",
 			"User.hx"
 				=> "@:nullSafety(Strict) class User { public static function run(base:Base):Int { var box = new Box(); "
-				+ "if (box.text != null) { base.visit(box); return box.text.length; } return 0; } }",
+				+ "if (box.text != null) { base.visit(box); return box.text.byteLength(); } return 0; } }",
 			"Main.hx" => "function main():Int return User.run(new Sub()) + new Sub().other();"
 		];
 		function rejected(target:Compiler):Bool {

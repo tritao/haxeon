@@ -22,7 +22,7 @@ struct Word implements Comparable {
 		this.text = text;
 
 	public function compare(other:Word):Int
-		return text.length - other.text.length;
+		return text.byteLength() - other.text.byteLength();
 }
 
 enum Priority implements Comparable {

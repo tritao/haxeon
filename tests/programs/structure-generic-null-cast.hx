@@ -23,5 +23,5 @@ function main():Int {
 		return 1;
 	slots.set(at, {count: 40, name: "ab"});
 	var held = slots.get(at);
-	return held.count + held.name.length;
+	return held.count + held.name.byteLength();
 }

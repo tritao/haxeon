@@ -541,10 +541,6 @@ class IrInterpreter {
 				interpArray(arguments[0]).values[Std.int(arguments[1])];
 			case "__array_set_any":
 				interpArray(arguments[0]).values[Std.int(arguments[1])] = arguments[2];
-			case "__string_length":
-				if (arguments[0] == null)
-					throw new Exception("Null access .length");
-				utf16Units(Std.string(arguments[0])).length;
 			case "__string_concat": [for (part in arguments) Std.string(part)].join("");
 			case "__string_concat3": Std.string(arguments[0]) + Std.string(arguments[1]) + Std.string(arguments[2]);
 			case "__string_equal": arguments[0] == null || arguments[1] == null ? arguments[0]
@@ -561,8 +557,6 @@ class IrInterpreter {
 			case "__string_byte_slice": std.bytes.Bytes.ofString(Std.string(arguments[0]))
 				.getString(Std.int(arguments[1]), Std.int(arguments[2]) - Std.int(arguments[1]));
 			case "__string_compare_full": compareUtf8(Std.string(arguments[0]), Std.string(arguments[1]));
-			case "__string_index_of": utf16IndexOf(Std.string(arguments[0]), Std.string(arguments[1]));
-			case "__string_char_code_at": utf16Units(Std.string(arguments[0]))[Std.int(arguments[1])];
 			case "__string_to_lower_case": Std.string(arguments[0]).toLowerCase();
 			case "__string_to_upper_case": Std.string(arguments[0]).toUpperCase();
 			case "__f32_to_i32_bits", "__float_to_f32_bits": runtime.FloatBits.toInt32(arguments[0]);
@@ -1096,16 +1090,6 @@ class IrInterpreter {
 	}
 
 	/** `__string_hash`: any hash of the text does, as nothing outside one run sees it; null hashes to 0. */
-	/** The UTF-16 units of `value`, which the runtime's Haxe-compatible natives count. */
-	static function utf16Units(value:String):Array<Int>
-		return [for (unit in value.utf16Units()) unit];
-
-	/** `__string_index_of`: the UTF-16 position of the first `needle` in `value`, or -1. */
-	static function utf16IndexOf(value:String, needle:String):Int {
-		var found = value.find(needle);
-		return found == null ? -1 : utf16Units(value.slice(value.startIndex(), found)).length;
-	}
-
 	/** `__string_byte_find_last`: where the last `needle` that ends at `before` or earlier starts, or -1. */
 	static function utf8FindLast(value:String, needle:String, before:Int):Int {
 		var length = needle.byteLength(),

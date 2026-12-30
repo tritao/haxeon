@@ -26,6 +26,6 @@ function main():Int {
 	if (rich.fields[0].size == null || rich.fields[0].alignment == null || rich.fields[0].offset != null) return 4;
 	if (rich.fields[0].fields[0].offset != offsetof<FlatRecord>("x")
 		|| rich.fields[0].fields[1].offset != offsetof<FlatRecord>("y")) return 5;
-	if (flat.hash.length != 64 || rich.hash.length != 64) return 6;
+	if (flat.hash.byteLength() != 64 || rich.hash.byteLength() != 64) return 6;
 	return 42;
 }

@@ -51,6 +51,7 @@ class App {
 			vBv += u[i] * v[i];
 			vv += v[i] * v[i];
 		}
-		Sys.println('${Std.string(Math.sqrt(vBv / vv)).substring(0, 11)}\n');
+		var digits = haxe.io.Bytes.ofString(Std.string(Math.sqrt(vBv / vv)));
+		Sys.println(digits.getString(0, digits.length < 11 ? digits.length : 11) + "\n");
 	}
 }

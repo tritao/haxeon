@@ -27,7 +27,7 @@ class Checks {
 		return cast value;
 
 	public static function stage(value = Limits.STAGE):Int
-		return value.length;
+		return value.byteLength();
 
 	public static function offset(value = OFFSET):Int
 		return value;

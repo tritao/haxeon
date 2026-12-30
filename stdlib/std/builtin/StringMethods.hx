@@ -47,8 +47,7 @@ internal function asciiUpperCase(text:String):String {
 	`text.name(arguments)`, is typed as `StringMethods.name(text, arguments)`, so adding a string method means adding a function
 	here.
 
-	The Haxe-style methods, which count UTF-16 code units, are Haxe's API: only a program built with `--compat=haxe` calls
-	them (`compiler.types.typing.HaxeStringApi`). Every other method takes and answers `TextIndex` positions (ADR 0012). Whitespace is a space, a tab, a line feed, a vertical tab, a form feed or a carriage
+	Methods take and answer `TextIndex` positions (ADR 0012); UTF-16 offsets are `std.text.Utf16`'s. Whitespace is a space, a tab, a line feed, a vertical tab, a form feed or a carriage
 	return.
  **/
 class StringMethods {
@@ -58,33 +57,6 @@ class StringMethods {
 	 **/
 	@:onType public static function fromCharCode(code:Int):String
 		return String.fromCharCode(code);
-
-	/** `text.charAt(index)`: the code unit at `index` as a String, empty when `index` is outside `text`. */
-	public static extern function charAt(text:String, index:Int):String;
-
-	/** `text.charCodeAt(index)`: the code unit at `index`. */
-	public static extern function charCodeAt(text:String, index:Int):Int;
-
-	/**
-		`text.indexOf(str, startIndex)`: the position of the first occurrence of `str` at or after `startIndex` (the start when
-		omitted), or -1.
-	 **/
-	public static extern function indexOf(text:String, str:String, ?startIndex:Int):Int;
-
-	/**
-		`text.lastIndexOf(str, startIndex)`: the position of the last occurrence of `str` at or before `startIndex` (the end
-		when omitted), or -1.
-	 **/
-	public static extern function lastIndexOf(text:String, str:String, ?startIndex:Int):Int;
-
-	/**
-		`text.substr(pos, len)`: the `len` code units from `pos` (to the end when omitted). A negative `pos` counts from the end
-		and a negative `len` selects nothing.
-	 **/
-	public static extern function substr(text:String, pos:Int, ?len:Int):String;
-
-	/** `text.substring(startIndex, endIndex)`: the code units from `startIndex` up to `endIndex` (the end when omitted). */
-	public static extern function substring(text:String, startIndex:Int, ?endIndex:Int):String;
 
 	/** `text.split(delimiter)`: the parts of `text` between the occurrences of `delimiter`. */
 	public static extern function split(text:String, delimiter:String):Array<String>;

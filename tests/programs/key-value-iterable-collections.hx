@@ -57,7 +57,7 @@ class Main {
 		for (key => value in ints)
 			total += key * value;
 		for (key => value in strings)
-			total += key.length * value;
+			total += key.byteLength() * value;
 		for (key => value in enums)
 			total += key == Left ? value : -value;
 		for (key => value in payloads)

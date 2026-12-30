@@ -1,8 +1,8 @@
 // `for (index => element in array)` inside a comprehension binds each element to its index, as it does in a for loop.
 function main():Int {
 	var names = ["a", "bb", "ccc"];
-	var lengths = [for (index => name in names) index * 10 + name.length];
-	var evens = [for (index => name in names) if (index % 2 == 0) name.length];
+	var lengths = [for (index => name in names) index * 10 + name.byteLength()];
+	var evens = [for (index => name in names) if (index % 2 == 0) name.byteLength()];
 	var positions:Map<String, Int> = [for (index => name in names) name => index];
 	var shifted:Map<Int, String> = [for (index => name in names) if (index > 0) index => name + "!"];
 	var nested = [for (index => row in [[1, 2], [3]]) for (value in row) index + value];

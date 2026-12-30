@@ -15,7 +15,7 @@ function main():Int {
 		lengthBefore == 8,
 		buffer.length == 12,
 		bytes.length == 12,
-		bytes.toString().substr(0, 8) == "ABCDEFGH",
+		bytes.toString().utf8Bytes().slice(0, 8) == "ABCDEFGH",
 		bytes.get(8) == 4,
 		bytes.get(11) == 1
 	];

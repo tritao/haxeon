@@ -95,7 +95,7 @@ class Worker {
 	public function managed(value:Managed, callback:Void->Void):Int {
 		try {
 			callback();
-			return value.number + value.text.length;
+			return value.number + value.text.byteLength();
 		}
 		catch (error:Dynamic) {
 			if (error != "expected") throw error;

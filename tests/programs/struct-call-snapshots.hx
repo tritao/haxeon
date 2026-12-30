@@ -124,7 +124,7 @@ function combine(value:Value, amount:Int):Value {
 
 function nestedRead(value:Value, amount:Int):Int {
 	value.inner.count += amount;
-	return value.inner.count + value.extra + value.inner.label.length;
+	return value.inner.count + value.extra + value.inner.label.byteLength();
 }
 
 function callThenThrow(value:Value, callback:Void->Void):Value {

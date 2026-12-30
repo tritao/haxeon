@@ -91,7 +91,7 @@ class Printer {
 				}
 			case PCData:
 				var nodeValue:String = value.nodeValue;
-				if (nodeValue.length != 0) {
+				if (nodeValue.byteLength() != 0) {
 					write(tabs + StringTools.htmlEscape(nodeValue));
 					newline();
 				}
@@ -120,7 +120,7 @@ class Printer {
 				case Element, PCData:
 					return true;
 				case CData, Comment:
-					if (StringTools.ltrim(child.nodeValue).length != 0) {
+					if (StringTools.ltrim(child.nodeValue).byteLength() != 0) {
 						return true;
 					}
 				case _:

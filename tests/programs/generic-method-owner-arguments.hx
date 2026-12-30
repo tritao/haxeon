@@ -122,5 +122,6 @@ function main():Int {
 		case Circle(radius): radius;
 		case Square: 0;
 	};
-	return walk.calls + escape.tags + first.tags + level + radius + words.items.length + words.items[1].length + 11;
+	return walk.calls + escape.tags + first.tags + level + radius + words.items.length + words.items[1].byteLength()
+		+ 11;
 }

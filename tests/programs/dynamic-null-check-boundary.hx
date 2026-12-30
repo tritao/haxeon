@@ -10,7 +10,7 @@ class Strict {
 	public static function length(s:String, depth:Int):Int {
 		if (depth > 0)
 			return length(s, depth - 1);
-		return s.length;
+		return s.byteLength();
 	}
 
 	public static function describe(s:Null<String>, depth:Int):String {

@@ -194,9 +194,9 @@ class Sys {
 	public static function environment():Map<String, String> {
 		var result:Map<String, String> = new Map();
 		for (entry in sysEnvironment()) {
-			var separator = entry.indexOf("=");
+			var separator = entry.utf8Bytes().indexOf("=");
 			if (separator > 0)
-				result.set(entry.substr(0, separator), entry.substr(separator + 1));
+				result.set(entry.utf8Bytes().take(separator), entry.utf8Bytes().drop(separator + 1));
 		}
 		return result;
 	}

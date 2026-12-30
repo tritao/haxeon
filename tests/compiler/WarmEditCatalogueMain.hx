@@ -64,7 +64,7 @@ class WarmEditCatalogueMain {
 		var animal = "class Animal { public function new() {} public function legs():Int return 4; }";
 		var pet = "class Pet { public function new() {} public function legs():Int return 2; }";
 		var dog = "class Dog { public function new() {} public function name():String return \"rex\"; }";
-		var kennel = "class Kennel { public static function hold(d:Dog):Int return d.name().length; }";
+		var kennel = "class Kennel { public static function hold(d:Dog):Int return d.name().byteLength(); }";
 		var named = "interface Named { function name():String; }";
 		var labeled = "interface Labeled { function name():String; }";
 		var cat =
@@ -250,7 +250,7 @@ class WarmEditCatalogueMain {
 				files: [
 					"Data.hx"
 						=> "class Data { public static var dropped = [7, 8]; public static var kept = \"kept\"; }",
-					"Reader.hx" => "class Reader { public static function read():Int return Data.kept.length; }",
+					"Reader.hx" => "class Reader { public static function read():Int return Data.kept.byteLength(); }",
 					"Main.hx" => "class Main { static function main():Int return Reader.read() + Data.dropped.length; }"
 				],
 				edit: [
@@ -310,30 +310,30 @@ class WarmEditCatalogueMain {
 			{
 				kind: "remove the last call by name of a method a module's using answers",
 				files: ["Main.hx"
-					=> "using std.text.Format; class Main { static function main():Int return 'a'.center(3).length; }"],
+					=> "using std.text.Format; class Main { static function main():Int return 'a'.center(3).byteLength(); }"],
 				edit: ["Main.hx"
-					=> "using std.text.Format; class Main { static function main():Int return 'a'.center(3).length + (1000).grouped().length; }"]
+					=> "using std.text.Format; class Main { static function main():Int return 'a'.center(3).byteLength() + (1000).grouped().byteLength(); }"]
 			},
 			{
 				kind: "remove a module whose function was the last caller of a library function",
 				files: [
 					"Extra.hx"
-						=> "class Extra { public static function f():Int return std.text.Format.grouped(1000).length; }",
+						=> "class Extra { public static function f():Int return std.text.Format.grouped(1000).byteLength(); }",
 					"Main.hx"
-						=> "class Main { static function main():Int return Extra.f() + std.text.Format.center('a', 3).length; }"
+						=> "class Main { static function main():Int return Extra.f() + std.text.Format.center('a', 3).byteLength(); }"
 				],
 				edit: [
 					"Main.hx"
-						=> "class Main { static function main():Int return std.text.Format.center('a', 3).length; }",
+						=> "class Main { static function main():Int return std.text.Format.center('a', 3).byteLength(); }",
 					"Extra.hx" => null
 				]
 			},
 			{
 				kind: "remove the last call of a library function whose module the program still loads",
 				files: ["Main.hx"
-					=> "class Main { static function main():Int return std.text.Format.center('a', 3).length; }"],
+					=> "class Main { static function main():Int return std.text.Format.center('a', 3).byteLength(); }"],
 				edit: ["Main.hx"
-					=> "class Main { static function main():Int return std.text.Format.center('a', 3).length + std.text.Format.grouped(1000).length; }"]
+					=> "class Main { static function main():Int return std.text.Format.center('a', 3).byteLength() + std.text.Format.grouped(1000).byteLength(); }"]
 			},
 			{
 				kind: "turn a field into a property with a getter, which an unchanged module reads",
@@ -504,7 +504,7 @@ class WarmEditCatalogueMain {
 					"Dog.hx" => swap(swap(dog, "class Dog", "class Dog extends Animal"), "public function new() {}",
 						"public function new() super();"),
 					"Kennel.hx"
-						=> "class Kennel { public static function hold(d:Dog):Int return d.name().length + d.legs(); }",
+						=> "class Kennel { public static function hold(d:Dog):Int return d.name().byteLength() + d.legs(); }",
 					"Main.hx"
 						=> "class Main { static function main():Int return Kennel.hold(new Dog()) + new Pet().legs(); }"
 				],
@@ -595,7 +595,7 @@ class WarmEditCatalogueMain {
 					"Labeled.hx" => labeled,
 					"Cat.hx" => cat,
 					"Caller.hx"
-						=> "class Caller { public static function length(n:Named):Int return n.name().length; }",
+						=> "class Caller { public static function length(n:Named):Int return n.name().byteLength(); }",
 					"Main.hx" => "class Main { static function main():Int return Caller.length(new Cat()); }"
 				],
 				edit: [
@@ -706,7 +706,7 @@ class WarmEditCatalogueMain {
 					"Limits.hx"
 						=> "class Limits { public static inline final COUNT = 64; public static inline final LABEL = \"n=\" + COUNT; }",
 					"Main.hx"
-						=> "class Main { static function main():Int return (\"v\" + (Limits.COUNT - 1)).length + Limits.LABEL.length; }"
+						=> "class Main { static function main():Int return (\"v\" + (Limits.COUNT - 1)).byteLength() + Limits.LABEL.byteLength(); }"
 				],
 				edit: [
 					"Limits.hx"
@@ -717,8 +717,9 @@ class WarmEditCatalogueMain {
 				kind: "remove the function that first asked for an enum helper, which a kept function in another module still uses",
 				files: [
 					"Color.hx" => "enum Color { Red(level:Int); Green; }",
-					"First.hx" => "class First { public static function of(c:Color):Int return '$c'.length; }",
-					"Second.hx" => "class Second { public static function of(c:Color):Int return '$c'.length + 1; }",
+					"First.hx" => "class First { public static function of(c:Color):Int return '$c'.byteLength(); }",
+					"Second.hx"
+						=> "class Second { public static function of(c:Color):Int return '$c'.byteLength() + 1; }",
 					"Main.hx" => "class Main { static function main():Int return First.of(Red(1)) + Second.of(Green); }"
 				],
 				edit: [
@@ -736,7 +737,7 @@ class WarmEditCatalogueMain {
 				files: ["Slot.hx" => slot, "Main.hx" => slotMain],
 				edit: [
 					"Main.hx"
-						=> "class Main { static function main():Int { var s:Slot<Int> = Full(20); return s.map(n -> n * 2).or(0) + s.map(n -> \"n\" + n).or(\"\").length; } }"
+						=> "class Main { static function main():Int { var s:Slot<Int> = Full(20); return s.map(n -> n * 2).or(0) + s.map(n -> \"n\" + n).or(\"\").byteLength(); } }"
 				]
 			},
 			{
@@ -1059,7 +1060,7 @@ class WarmEditCatalogueMain {
 					"Gen.hx"
 						=> "class Gen { @:generic public static function counter<T>(x:T):Void->T { var n = 0; return () -> { n++; return x; }; } }",
 					"Main.hx"
-						=> "class Main { static function main():Int { var a = Gen.counter(3); var b = Gen.counter(\"ab\"); return a() + b().length; } }"
+						=> "class Main { static function main():Int { var a = Gen.counter(3); var b = Gen.counter(\"ab\"); return a() + b().byteLength(); } }"
 				],
 				edit: ["Main.hx" => "class Main { static function main():Int return Gen.counter(3)(); }"]
 			},
@@ -1139,7 +1140,7 @@ class WarmEditCatalogueMain {
 				files: [
 					"Slot.hx" => slot,
 					"Asker.hx"
-						=> "class Asker { public static function ask():Int { var s:Slot<Int> = Full(2); return s.map(n -> \"a\" + n).or(\"\").length; } }",
+						=> "class Asker { public static function ask():Int { var s:Slot<Int> = Full(2); return s.map(n -> \"a\" + n).or(\"\").byteLength(); } }",
 					"Other.hx"
 						=> "class Other { static var calls = 0; public static function ask():Int { calls++; return 2; } }",
 					"Main.hx" => "class Main { static function main():Int return Asker.ask() + Other.ask(); }"
@@ -1148,7 +1149,7 @@ class WarmEditCatalogueMain {
 					"Asker.hx"
 						=> "class Asker { static var calls = 0; public static function ask():Int { calls++; return 1; } }",
 					"Other.hx"
-						=> "class Other { public static function ask():Int { var s:Slot<Int> = Full(3); return s.map(n -> \"o\" + n).or(\"\").length; } }"
+						=> "class Other { public static function ask():Int { var s:Slot<Int> = Full(3); return s.map(n -> \"o\" + n).or(\"\").byteLength(); } }"
 				]
 			},
 			{
@@ -1198,7 +1199,8 @@ class WarmEditCatalogueMain {
 				kind: "change a method's signature so it no longer converts its class to a string, which an unchanged module does",
 				files: [
 					"Label.hx" => label,
-					"Show.hx" => "class Show { public static function of(l:Label):Int return Std.string(l).length; }",
+					"Show.hx"
+						=> "class Show { public static function of(l:Label):Int return Std.string(l).byteLength(); }",
 					"Main.hx" => "class Main { static function main():Int return Show.of(new Label()); }"
 				],
 				edit: [
@@ -1222,7 +1224,7 @@ class WarmEditCatalogueMain {
 					"Dist.hx" => "abstract Dist(Int) from Int to Int {}",
 					"Maker.hx" => "class Maker { public static function make():{d:Dist} return {d: 3}; }",
 					"Printer.hx"
-						=> "class Printer { public static function of():Int return Std.string(Maker.make()).length; }",
+						=> "class Printer { public static function of():Int return Std.string(Maker.make()).byteLength(); }",
 					"Main.hx" => "class Main { static function main():Int return Printer.of(); }"
 				],
 				edit: ["Dist.hx" => "abstract Dist(Float) from Float to Float {}"]
@@ -1310,11 +1312,12 @@ class WarmEditCatalogueMain {
 					"Shelf.hx"
 						=> "class Shelf { public static function show():String { var o:Opt<Int> = Opt.Some(1); return Std.string(o); } }",
 					"User.hx" => "class User { public static function n():Int return 0; }",
-					"Main.hx" => "class Main { static function main():Int return Shelf.show().length + User.n(); }"
+					"Main.hx"
+						=> "class Main { static function main():Int return Shelf.show().byteLength() + User.n(); }"
 				],
 				edit: ["User.hx"
 					=> "class User { public static function n():Int { var o:Opt<String> = Opt.Some(\"ab\"); "
-					+ "return switch o { case Some(v): v.length; case None: 0; } } }"]
+					+ "return switch o { case Some(v): v.byteLength(); case None: 0; } } }"]
 			},
 			{
 				kind: "retype a structure whose old shape only a specialization nothing asks for any more met",
@@ -1323,12 +1326,12 @@ class WarmEditCatalogueMain {
 					"Pick.hx" => "class Pick { public static function first<T>(xs:Array<T>):T return xs[0]; }",
 					"Lib.hx" => "typedef Rec = {name:String, size:Size, extra:Int}; "
 						+ "class Lib { public static function total():Int { var xs:Array<Rec> = [{name: \"a\", size: Small, extra: 1}]; "
-						+ "return Pick.first(xs).name.length; } }",
+						+ "return Pick.first(xs).name.byteLength(); } }",
 					"Main.hx" => "class Main { static function main():Int return Lib.total(); }"
 				],
 				edit: ["Lib.hx" => "typedef Rec = {name:String, size:Size}; "
 					+ "class Lib { public static function total():Int { var xs:Array<Rec> = [{name: \"a\", size: Small}]; "
-					+ "return Pick.first(xs).name.length; } }"]
+					+ "return Pick.first(xs).name.byteLength(); } }"]
 			},
 			{
 				kind: "add a field to a typedef a generic function's signature reaches through another",

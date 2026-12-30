@@ -12,7 +12,7 @@ function describe(shape:Shape):Int
 		case Group([Group([Circle(r)]), _]): 10 + r;
 		case Group([]): 2;
 		case Tagged({name: "t", shape: Group([Circle(r), _])}): 20 + r;
-		case Tagged({name: n, shape: Circle(r)}): n.length + r * 100;
+		case Tagged({name: n, shape: Circle(r)}): n.byteLength() + r * 100;
 		case Group(_): 3;
 		case _: 4;
 	};

@@ -11,14 +11,14 @@ class Main {
 
 	static function length(text:String):Int {
 		calls++;
-		return text.length;
+		return text.byteLength();
 	}
 
 	static function describe(value:Maybe<String>):String {
 		return switch value {
 			case Some(length(_) => 3): "three";
 			case Some(text = length(_) => 4): "four " + text;
-			case Some(_.charAt(0) => "x"): "x word";
+			case Some(_.utf8Bytes().take(1) => "x"): "x word";
 			case Some(_): "some";
 			case None: "none";
 		};
@@ -26,7 +26,7 @@ class Main {
 
 	static function size(value:Maybe<String>):Int {
 		return switch value {
-			case Some(_.length => n): n;
+			case Some(_.byteLength() => n): n;
 			case None: -1;
 		};
 	}
@@ -36,16 +36,17 @@ class Main {
 			Sys.println(describe(value));
 		Sys.println("calls " + calls);
 		Sys.println(size(Some("four")) + " " + size(None));
-		Sys.println(Some("ab").match(Some(_.length => 2)) + " " + Some("abc").match(Some(_.length => 2) | None));
+		Sys.println(Some("ab").match(Some(_.byteLength() => 2)) + " "
+			+ Some("abc").match(Some(_.byteLength() => 2) | None));
 		var tuple = switch [1, "ab"] {
-			case [_ * 2 => 2, _.length => 2]: "both";
+			case [_ * 2 => 2, _.byteLength() => 2]: "both";
 			case [_ * 2 => 2, _]: "first";
 			case _: "none";
 		};
 		Sys.println(tuple);
 		var person = {name: "bob", age: 3};
 		Sys.println(switch person {
-			case {name: _.length => 3, age: age}: "three letters, " + age;
+			case {name: _.byteLength() => 3, age: age}: "three letters, " + age;
 			case _: "other";
 		});
 		Sys.println(switch [Some("ab")] {
@@ -53,7 +54,7 @@ class Main {
 			case _: "no";
 		});
 		switch Some("q") {
-			case Some(_.length => 1):
+			case Some(_.byteLength() => 1):
 				Sys.println("statement one");
 			case _:
 				Sys.println("statement other");

@@ -7,15 +7,17 @@ struct StringPoint {
 function main():Int {
 	var points:Array<StringPoint> = [new StringPoint(42), new StringPoint(7)];
 	var rendered = Std.string(points);
-	if (rendered.length < 2 || rendered.charAt(0) != "[" || rendered.charAt(rendered.length - 1) != "]") return 1;
+	if (rendered.byteLength() < 2 || rendered.utf8Bytes().slice(0, 1) != "["
+		|| rendered.utf8Bytes().slice(rendered.byteLength() - 1, rendered.byteLength() - 1 + 1) != "]") return 1;
 	#if !wasm
-	if (rendered.indexOf("point:42") < 0 || rendered.indexOf("point:7") < 0) return 3;
+	if (rendered.utf8Bytes().indexOf("point:42") < 0 || rendered.utf8Bytes().indexOf("point:7") < 0) return 3;
 	#end
 	var nested:Array<Dynamic> = [points];
 	var nestedRendered = Std.string(nested);
-	if (nestedRendered.length < 4 || nestedRendered.charAt(0) != "[") return 2;
+	if (nestedRendered.byteLength() < 4 || nestedRendered.utf8Bytes().slice(0, 1) != "[") return 2;
 	#if !wasm
-	if (nestedRendered.indexOf("point:42") < 0 || nestedRendered.indexOf("point:7") < 0) return 4;
+	if (nestedRendered.utf8Bytes().indexOf("point:42") < 0 || nestedRendered.utf8Bytes().indexOf("point:7") < 0)
+		return 4;
 	trace(Std.string(points));
 	#end
 	return 42;

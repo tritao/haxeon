@@ -105,7 +105,7 @@ internal function nativeCopy(object:Dynamic):Dynamic {
 @:hlNative("haxeon_runtime", "__reflect_is_function")
 internal extern function nativeIsFunction(value:Dynamic):Bool;
 
-/** `object.name`: a string's or an array's `length` and a string's methods too, as they are fields of them in Haxe. */
+/** `object.name`: an array's `length` and a string's methods too, as they are fields of them in Haxe. */
 inline function field(object:Dynamic, name:String):Dynamic {
 	if (name == Hidden.OBSERVABLE_STATE)
 		return null;
@@ -176,22 +176,14 @@ private class Hidden {
 @:hlNative("std", "make_var_args")
 internal extern function makeStringMethod(callback:Array<Dynamic>->Dynamic):Dynamic;
 
-/** Whether `name` is a field or method on `String` (`length` or one of its bound methods). */
+/** Whether `name` is one of the methods a `String` bound dynamically has. */
 internal inline function hasStringField(name:String):Bool
-	return name == "length" || name == "charAt" || name == "charCodeAt" || name == "indexOf"
-		|| name == "lastIndexOf" || name == "split" || name == "substr" || name == "substring"
-		|| name == "toLowerCase" || name == "toUpperCase" || name == "toString";
+	return name == "split" || name == "toLowerCase" || name == "toUpperCase" || name == "toString";
 
-/**
- * The field `name` of the string `value`, read dynamically: its length, or one of its methods bound to it; null for
- * another name.
- */
+/** The method `name` of the string `value`, read dynamically and bound to it; null for another name. */
 internal function stringField(value:String, name:String):Dynamic {
-	if (name == "length")
-		return value.length;
 	switch name {
-		case "charAt", "charCodeAt", "indexOf", "lastIndexOf", "split", "substr", "substring", "toLowerCase",
-			"toUpperCase", "toString":
+		case "split", "toLowerCase", "toUpperCase", "toString":
 			return makeStringMethod(arguments -> invokeStringMethod(value, name, arguments));
 		default:
 			return null;
@@ -200,41 +192,12 @@ internal function stringField(value:String, name:String):Dynamic {
 
 /** Calls the String method `name` with the arguments a bound method value was given. */
 internal function invokeStringMethod(value:String, name:String, arguments:Array<Dynamic>):Dynamic {
-	var required = name == "toLowerCase" || name == "toUpperCase" || name == "toString" ? 0 : 1;
-	if (arguments.length < required)
-		throw new std.RuntimeError(InvalidState, 'Missing argument to String.$name');
 	switch name {
-		case "charAt":
-			var index:Int = arguments[0];
-			return value.charAt(index);
-		case "charCodeAt":
-			var index:Int = arguments[0];
-			return index < 0 || index >= value.length ? null : value.charCodeAt(index);
-		case "indexOf":
-			var needle:String = cast arguments[0];
-			var start:Int = arguments.length < 2 || arguments[1] == null ? 0 : arguments[1];
-			return value.indexOf(needle, start);
-		case "lastIndexOf":
-			var needle:String = cast arguments[0];
-			if (arguments.length < 2 || arguments[1] == null)
-				return value.lastIndexOf(needle);
-			var start:Int = arguments[1];
-			return value.lastIndexOf(needle, start);
 		case "split":
+			if (arguments.length < 1)
+				throw new std.RuntimeError(InvalidState, 'Missing argument to String.$name');
 			var separator:String = cast arguments[0];
 			return value.split(separator);
-		case "substr":
-			var start:Int = arguments[0];
-			if (arguments.length < 2 || arguments[1] == null)
-				return value.substr(start);
-			var length:Int = arguments[1];
-			return value.substr(start, length);
-		case "substring":
-			var start:Int = arguments[0];
-			if (arguments.length < 2 || arguments[1] == null)
-				return value.substring(start);
-			var end:Int = arguments[1];
-			return value.substring(start, end);
 		case "toLowerCase":
 			return value.toLowerCase();
 		case "toUpperCase":

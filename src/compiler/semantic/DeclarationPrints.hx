@@ -535,7 +535,7 @@ class DeclarationPrints {
 		for (local in 0...named.names.length) {
 			var owner = named.owners[local], name = named.names[local], aspect = named.aspects[local];
 			ids.push(owner == null ? facts.id(aspect, name) : facts.memberId(aspect, owner,
-				name.substr(owner.length + 1)));
+				name.utf8Bytes().drop(owner.byteLength() + 1)));
 		}
 		for (index in 0...named.dependents.length) {
 			var through = named.dependencies[index];

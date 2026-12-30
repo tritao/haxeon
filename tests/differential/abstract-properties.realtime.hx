@@ -45,6 +45,6 @@ class Main {
 		Sys.println(stack.top);
 		Sys.println(stack.describe());
 		var box:Box<String> = ["abc"];
-		Sys.println(box.first.length);
+		Sys.println(box.first.byteLength());
 	}
 }

@@ -17,7 +17,7 @@ class CompilerGapsMain {
 		'function main():Int {var d:Dynamic=haxe.Json.parse(haxe.Json.stringify({items:[{value:42}]}));var x:{items:Array<{value:Int}>}=d;return x.items[0].value;}',
 		'function main():Int {var d:Dynamic={value:"bad"};try {var x:{value:Int}=d;return x.value;}catch(e:RuntimeError){return e.kind==InvalidCast?42:2;}}',
 		'function main():Int {var d:Dynamic={value:null};var x:{value:Int}=d;return x.value==0?42:1;}',
-		'function main():Int {var d:Dynamic={value:42};try {var x:{value:String}=d;return x.value.length;}catch(e:RuntimeError){return e.kind==InvalidCast?42:2;}}',
+		'function main():Int {var d:Dynamic={value:42};try {var x:{value:String}=d;return x.value.byteLength();}catch(e:RuntimeError){return e.kind==InvalidCast?42:2;}}',
 		'import haxe.Json; function main():Int {var d:Dynamic=Json.parse("{\\"value\\":42}");var x:{value:Int}=d;return x.value;}',
 		'function main():Int {var a:Array<Dynamic>=[{value:42},"hello",true];var d=a[0];return d.value;}',
 		'function main():Int { var d:Dynamic={value:42}; var x:{value:Int}=d; return x.value; }',
@@ -41,7 +41,7 @@ class CompilerGapsMain {
 		'function main():Int { var d:Dynamic={f:(x:Int)->x+1};var x:{f:Int->Int}=d;return x.f(41); }',
 		// A built-in array method forgets no null check, whichever function a target implements it with.
 		'typedef Rule={?names:Array<String>};function main():Int {var r:Rule={names:["a"]};return r.names!=null && r.names.indexOf("b")<0 && r.names.indexOf("a")==0?42:1;}',
-		'typedef Rule={?name:String,values:Array<Int>};@:pure function count<T>(values:Array<T>):Int return values.length;function main():Int {var r:Rule={name:"ab",values:[1]};return r.name!=null && count(r.values)==1 && r.values.contains(1) && r.name.length==2?42:1;}',
+		'typedef Rule={?name:String,values:Array<Int>};@:pure function count<T>(values:Array<T>):Int return values.length;function main():Int {var r:Rule={name:"ab",values:[1]};return r.name!=null && count(r.values)==1 && r.values.contains(1) && r.name.byteLength()==2?42:1;}',
 		'import std.thread.ThreadLocal;function main():Int {var a=new ThreadLocal<Int>(),b=new ThreadLocal<Int>();var unset=a.value==null;a.value=42;return unset && b.value==null && a.value==42?42:1;}'
 	];
 

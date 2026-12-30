@@ -121,10 +121,8 @@ class IrEffectQueries {
 			return true;
 		if (name.startsWith("__string_"))
 			return switch name {
-				case "__string_length", "__string_equal", "__string_compare_full", "__string_hash",
-					"__string_index_of", "__string_index_of_from", "__string_last_index_of",
-					"__string_last_index_of_from", "__string_substring", "__string_substr", "__string_byte_slice",
-					"__string_from_char_code", "__string_char_at", "__string_char_code_at", "__string_concat",
+				case "__string_equal", "__string_compare_full", "__string_hash", "__string_byte_slice",
+					"__string_from_char_code", "__string_concat",
 					"__string_concat3", "__string_concat4", "__string_concat5", "__string_concat6",
 					"__string_concat7", "__string_concat8", "__string_from_int", "__string_from_f64",
 					"__string_to_lower_case", "__string_to_upper_case", "__string_ltrim", "__string_rtrim",
@@ -241,7 +239,7 @@ class IrEffectQueries {
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
 					|| isPureScalarMathCall(body, row, sym.name)
 					|| readsValueArray(sym)
 					|| isLengthPreservingRuntimeCall(sym.name, allowMap)
@@ -288,7 +286,7 @@ class IrEffectQueries {
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				if (sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+					| IrSymbol.FLAG_STRING_EQUAL)
 					|| isBytesHeld(body, row) || isBytesAccess(sym.name) || isPureScalarMathCall(body, row, sym.name))
 					IrHeldEffect.Keeps;
 				else if (sym.hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY) || keepsValueArrayElements(sym)

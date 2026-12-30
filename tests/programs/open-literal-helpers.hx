@@ -24,7 +24,7 @@ function main():Int {
 	var total = kept[0].x + first(kept).y;
 	var bag = new Bag<{x:Int, y:Int}>();
 	var tag = {name: "t"};
-	total += bag.add(point, tag).name.length + bag.items.length;
+	total += bag.add(point, tag).name.byteLength() + bag.items.length;
 	var listed = [{k: 3}];
 	total += first(listed).k;
 	var a = {x: 1, y: "a"};

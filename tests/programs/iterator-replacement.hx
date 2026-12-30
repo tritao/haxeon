@@ -96,7 +96,7 @@ function overStrings(words:Array<String>):String {
 	var iterator = words.iterator();
 	while (iterator.hasNext()) {
 		var word = iterator.next();
-		joined += word.length > 1 ? word.charAt(0) + word.charAt(1) : word;
+		joined += word.byteLength() > 1 ? word.utf8Bytes().slice(0, 1) + word.utf8Bytes().slice(1, 2) : word;
 	}
 	return joined;
 }

@@ -35,7 +35,7 @@ function assignedLater(flag:Bool):Int {
 	else
 		name = "right";
 	box = make(name);
-	return box.label.length;
+	return box.label.byteLength();
 }
 
 // `row` is fixed by its push, and `rows` by pushing `row` into it: one empty array's element is another's type.
@@ -72,7 +72,7 @@ function grouped():Int {
 	var total = 0;
 	for (boxes in groups)
 		for (box in boxes)
-			total += box.label.length;
+			total += box.label.byteLength();
 	return total;
 }
 

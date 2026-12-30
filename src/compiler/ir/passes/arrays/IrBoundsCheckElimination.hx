@@ -1791,7 +1791,7 @@ class IrBodyBoundsCheckElimination {
 			var sym = body.symbol(row);
 			var name = sym.name;
 			return sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-				| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+				| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
 				|| IrEffectQueries.isPureScalarMathCall(body, row, name)
 				|| IrEffectQueries.readsValueArray(sym)
 				|| IrLoopBounds.isNonShrinkingRuntimeSymbol(name)

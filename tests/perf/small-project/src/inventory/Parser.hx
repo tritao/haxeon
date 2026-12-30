@@ -11,7 +11,7 @@ class Parser {
 		var separator = ~/\s*,\s*/g;
 		for (line in text.split("\n")) {
 			line = line.trim();
-			if (line.length == 0 || line.startsWith("#"))
+			if (line.isEmpty() || line.startsWith("#"))
 				continue;
 			var fields = separator.split(line);
 			if (fields.length != 4)

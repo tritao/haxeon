@@ -29,7 +29,7 @@ class JsonMain {
 			+ "  var arrayCycle = false; try Json.stringify(ring) catch (_:Dynamic) arrayCycle = true;\n"
 			+ "  if (!arrayCycle) return 7;\n"
 			+ "  var again = Json.stringify({ x: shared, y: shared });\n"
-			+ "  return again.length == 25 ? 42 : 8;\n"
+			+ "  return again.byteLength() == 25 ? 42 : 8;\n"
 			+ "}");
 		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}

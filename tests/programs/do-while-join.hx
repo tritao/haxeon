@@ -6,7 +6,7 @@ function label(count:Int):Int {
 		text = 'item $i';
 		i++;
 	} while (i < count);
-	return text.length;
+	return text.byteLength();
 }
 
 function main():Int

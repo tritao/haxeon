@@ -20,6 +20,7 @@
  * IN THE SOFTWARE.
  */
 import std.text.StringBuilder;
+import std.text.Utf16;
 
 #if !wasm
 @:pure
@@ -75,28 +76,28 @@ internal function stringToolsEndsWith(s:String, end:String):Bool {
 }
 
 internal function stringToolsReplace(s:String, sub:String, by:String):String
-	return sub.length == 0 ? s.split("").join(by) : s.split(sub).join(by);
+	return sub.byteLength() == 0 ? s.split("").join(by) : s.split(sub).join(by);
 
 internal function stringToolsLtrim(s:String):String {
-	var start = 0;
-	while (start < s.length && s.charCodeAt(start) <= 32)
+	var bytes = s.utf8Bytes(), start = 0;
+	while (start < bytes.length && bytes.get(start) <= 32)
 		start++;
-	return s.substring(start);
+	return bytes.drop(start);
 }
 
 internal function stringToolsTrim(s:String):String {
-	var start = 0, end = s.length;
-	while (start < end && s.charCodeAt(start) <= 32)
+	var bytes = s.utf8Bytes(), start = 0, end = bytes.length;
+	while (start < end && bytes.get(start) <= 32)
 		start++;
-	while (end > start && s.charCodeAt(end - 1) <= 32)
+	while (end > start && bytes.get(end - 1) <= 32)
 		end--;
-	return s.substring(start, end);
+	return bytes.slice(start, end);
 }
 
 internal function stringToolsIsSpace(s:String, pos:Int):Bool {
-	if (pos < 0 || pos >= s.length)
+	if (pos < 0 || pos >= s.byteLength())
 		return false;
-	var code = s.charCodeAt(pos);
+	var code = s.utf8Bytes().get(pos);
 	return (code > 8 && code < 14) || code == 32;
 }
 #end
@@ -108,7 +109,7 @@ internal function stringToolsIsSpace(s:String, pos:Int):Bool {
 class StringTools {
 	/** Whether `value` occurs in `s`. */
 	public static inline function contains(s:String, value:String):Bool {
-		return s.indexOf(value) != -1;
+		return s.find(value) != null;
 	}
 
 	/** Whether `s` begins with `start`. */
@@ -136,11 +137,11 @@ class StringTools {
 
 	/** `s` without its trailing whitespace, as `isSpace` defines it. */
 	public static function rtrim(s:String):String {
-		var length = s.length;
+		var length = s.byteLength();
 		var removed = 0;
 		while (removed < length && isSpace(s, length - removed - 1))
 			removed++;
-		return removed == 0 ? s : s.substr(0, length - removed);
+		return removed == 0 ? s : s.utf8Bytes().take(length - removed);
 	}
 
 	/** `s` without its leading and trailing characters up to space (code 32 and below). */
@@ -148,31 +149,34 @@ class StringTools {
 		return stringToolsTrim(s);
 	}
 
-	/** `s` with `c` repeated before it until it is at least `length` long; `s` itself when `c` is empty. */
+	/**
+	 * `s` with `c` repeated before it until it is at least `length` UTF-16 units long, as Haxe counts it; `s` itself when
+	 * `c` is empty.
+	 */
 	public static function lpad(s:String, c:String, length:Int):String {
-		if (c.length == 0)
+		if (c.isEmpty())
 			return s;
 		var buffer = new StringBuilder();
-		var padding = length - s.length;
+		var padding = length - Utf16.unitCount(s), width = Utf16.unitCount(c);
 		var added = 0;
 		while (added < padding) {
 			buffer.append(c);
-			added += c.length;
+			added += width;
 		}
 		buffer.append(s);
 		return buffer.toString();
 	}
 
-	/** `s` with `c` repeated after it until it is at least `length` long; `s` itself when `c` is empty. */
+	/** As `lpad`, with the copies of `c` after `s`. */
 	public static function rpad(s:String, c:String, length:Int):String {
-		if (c.length == 0)
+		if (c.isEmpty())
 			return s;
 		var buffer = new StringBuilder();
 		buffer.append(s);
-		var written = s.length;
+		var written = Utf16.unitCount(s), width = Utf16.unitCount(c);
 		while (written < length) {
 			buffer.append(c);
-			written += c.length;
+			written += width;
 		}
 		return buffer.toString();
 	}
@@ -185,17 +189,17 @@ class StringTools {
 		var result = "";
 		var characters = "0123456789ABCDEF";
 		do {
-			result = characters.charAt(n & 15) + result;
+			result = characters.utf8Bytes().slice(n & 15, (n & 15) + 1) + result;
 			n = n >>> 4;
 		} while (n > 0);
 		if (digits != null)
-			while (result.length < digits)
+			while (result.byteLength() < digits)
 				result = "0" + result;
 		return result;
 	}
 
 	/**
-	 * Whether the character at `pos` of `s` is whitespace: a tab, line feed, vertical tab, form feed, carriage return
+	 * Whether the byte at `pos` of `s` is whitespace: a tab, line feed, vertical tab, form feed, carriage return
 	 * or space. False outside `s`.
 	 */
 	public static inline function isSpace(s:String, pos:Int):Bool {
@@ -204,12 +208,13 @@ class StringTools {
 
 	/**
 		Escapes `&`, `<` and `>` as HTML entities, plus `"` and `'` when `quotes` is true.
-		Characters are copied as UTF-16 code units, so non-ASCII text passes through unchanged.
+		Every other character passes through unchanged.
 	 **/
 	public static function htmlEscape(s:String, ?quotes:Bool):String {
 		var escapeQuotes = quotes == true, buf = new StringBuilder(), start = 0;
-		for (index in 0...s.length) {
-			var entity = switch s.charCodeAt(index) {
+		var bytes = s.utf8Bytes();
+		for (index in 0...bytes.length) {
+			var entity = switch bytes.get(index) {
 				case '&'.code: "&amp;";
 				case '<'.code: "&lt;";
 				case '>'.code: "&gt;";
@@ -218,12 +223,12 @@ class StringTools {
 				default: null;
 			};
 			if (entity != null) {
-				buf.append(s.substr(start, index - start));
+				buf.append(bytes.slice(start, index));
 				buf.append(entity);
 				start = index + 1;
 			}
 		}
-		buf.append(s.substr(start, s.length - start));
+		buf.append(bytes.drop(start));
 		return buf.toString();
 	}
 
@@ -241,20 +246,23 @@ class StringTools {
 			.join("&");
 	}
 
-	/** Returns the UTF-16 code unit at `index`, or `-1` when `index` is outside the string. */
+	/**
+	 * The UTF-8 byte at `index`, or `-1` when `index` is outside the string: `index` counts bytes, as `byteLength()` does.
+	 * For code points use `s.codePoints()`, for UTF-16 code units `s.utf16Units()`.
+	 */
 	public static inline function fastCodeAt(s:String, index:Int):Int {
-		return s.charCodeAt(index);
+		return index >= 0 && index < s.byteLength() ? s.utf8Bytes().get(index) : -1;
 	}
 
-	/** Returns the UTF-16 code unit at `index`; `index` must be inside the string. */
+	/** The UTF-8 byte at `index`; `index` must be inside the string. */
 	public static inline function unsafeCodeAt(s:String, index:Int):Int {
-		return s.charCodeAt(index);
+		return s.utf8Bytes().get(index);
 	}
 
-	/** Each index of `s` with its UTF-16 code unit, as Haxe's `haxe.iterators.StringKeyValueIterator`. */
+	/** Each UTF-16 code unit of `s` with its index in units, as Haxe's `haxe.iterators.StringKeyValueIterator`. */
 	public static function keyValueIterator(s:String):KeyValueIterator<Int, Int> {
-		var offset = 0;
-		return {hasNext: () -> offset < s.length, next: () -> {key: offset, value: unsafeCodeAt(s, offset++)}};
+		var offset = 0, units = s.utf16Units();
+		return {hasNext: () -> units.hasNext(), next: () -> {key: offset++, value: units.next()}};
 	}
 
 	/** Tells whether `c`, as returned by `fastCodeAt`, marks the end of the string. */

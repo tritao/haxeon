@@ -27,20 +27,20 @@ static void hx_child_check(hx_child_process *p) {
 
 /* Whether `directory` names a directory: a missing one is told apart from a missing program before starting. */
 static bool hx_child_directory_exists(vstring *directory) {
-	if (hx_string_length(directory) == 0) return true;
+	if (hx_string_units(directory) == 0) return true;
 	return hx_child_platform_directory_exists(directory);
 }
 
 static void hx_child_validate(vstring *command, varray *arguments, varray *keys, varray *values) {
-	if (hx_string_length(command) == 0) hl_error("Process command cannot be empty");
+	if (hx_string_units(command) == 0) hl_error("Process command cannot be empty");
 	if ((keys == NULL ? 0 : keys->size) != (values == NULL ? 0 : values->size))
 		hl_error("Process environment keys/values differ in length");
 	for (int i = 0; keys != NULL && i < keys->size; i++) {
 		vstring *key = hl_aptr(keys, vstring *)[i], *value = hl_aptr(values, vstring *)[i];
-		if (hx_string_length(key) == 0) hl_error("An environment variable needs a name");
+		if (hx_string_units(key) == 0) hl_error("An environment variable needs a name");
 		const uchar *name = hx_string_ustr(key);
 		int first = hx_child_platform_name_start();
-		int name_length = hx_string_length(key);
+		int name_length = (int)ustrlen(name);
 		for (int at = first; at < name_length; at++)
 			if (name[at] == '=') hl_error("An environment variable name holds '='");
 		if (value == NULL) hl_error("An environment variable's value is null");

@@ -13,5 +13,5 @@ function main():Int {
 		return 5;
 	if (Float.POSITIVE_INFINITY != -Float.NEGATIVE_INFINITY || (Float.PI * 1e6).round() != 3141593 || Float.E <= 2.7)
 		return 6;
-	return text.charCodeAt(0) == 72 && text.substr(1) == f(0x263A) ? 42 : 2;
+	return text.utf8Bytes().get(0) == 72 && text.utf8Bytes().drop(1) == f(0x263A) ? 42 : 2;
 }

@@ -70,7 +70,7 @@ function fromCatch():Int {
 	} catch (error:Dynamic) {
 		errors.push(Std.string(error));
 	}
-	return errors[0].length;
+	return errors[0].byteLength();
 }
 
 function fromUnshift():Int {

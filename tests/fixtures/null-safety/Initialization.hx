@@ -13,11 +13,11 @@ class Ctor {
 	public function new() {
 		a = "a";
 		helper(); // method call before b set
-		var r = a.length;
-		var q = b.length; // read before init
+		var r = a.byteLength();
+		var q = b.byteLength(); // read before init
 		b = "b";
 	}
-	function helper() trace(b.length);
+	function helper() trace(b.byteLength());
 }
 @:nullSafety(Strict)
 class Main {
@@ -37,7 +37,7 @@ class Main {
 		var it:String = [for (i in 0...1) null][0];
 		var n:Null<Int> = null;
 		var i:Int = n;
-		Unsafe2.cb((s:String) -> trace(s.length)); // callback from unsafe passes null
+		Unsafe2.cb((s:String) -> trace(s.byteLength())); // callback from unsafe passes null
 		var sw:String = switch (n) {
 			case null: null;
 			case _: "a";

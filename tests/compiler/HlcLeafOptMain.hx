@@ -57,7 +57,7 @@ class Main {
 		if (StringTools.startsWith(a, "hx")) score += 2;
 		if (StringTools.endsWith(b, "on")) score += 4;
 		if (StringTools.isSpace(a, i)) score += 8;
-		return score + (a.charCodeAt(i) ?? 0);
+		return score + a.utf8Bytes().get(i);
 	}
 
 	static function mathAndInt64(x:Float, y:Float, hi:Int, lo:Int):Int {
@@ -103,10 +103,7 @@ class Main {
 			"Main.c should emit inline __string_equal fast path");
 		expectNoCall(body, "hlc_native_haxeon_runtime___string_starts_with");
 		expectNoCall(body, "hlc_native_haxeon_runtime___string_ends_with");
-		// charCodeAt stays a call: an index counts UTF-16 units, which UTF-8 bytes give directly only for ASCII, and out of range
-		// it is null, not an Int (97a6cb274 removed its inline form).
-		// isSpace stays a call for the same reason: its position counts UTF-16 units, and a String no longer stores the count
-		// that told an ASCII one apart (760b0b8794), so no byte can be read at that position without a scan.
+		// isSpace stays a call.
 		expect(body.contains("__string_is_space("), "Main.c should call the runtime for __string_is_space");
 
 		// Leaf math, Std.int, and Int64.make are completely inlined.

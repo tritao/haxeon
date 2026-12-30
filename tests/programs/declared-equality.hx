@@ -165,7 +165,7 @@ function main():Int {
 	var pairKeyTotal = 0;
 	for (key in pairMap.keys()) pairKeyTotal += key.x;
 	var pairValueTotal = 0;
-	for (value in pairMap.values()) pairValueTotal += value.length;
+	for (value in pairMap.values()) pairValueTotal += value.byteLength();
 	var customValueMap = new Map<Hashed, Int>();
 	customValueMap.set(new Hashed(2), 20);
 	customValueMap.set(new Hashed(12), 30);

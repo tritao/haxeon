@@ -39,8 +39,7 @@ HX_INTERNAL void hx_clear_dead_stack( void );
 
 /* Strings. A Haxe String is a HashLink String object: its UTF-8 storage, NUL-terminated so C can read it directly,
    its UTF-8 byte count (`length`) and its cached hash (`hash`), so it starts as `hx_bytes` does: the header word, the
-   data, the length (ADR 0012). UTF-16 code units, which only Haxe's API (`--compat=haxe`) counts, are not stored:
-   `hx_string_length` scans for them, and remembers a long String's count per thread.
+   data, the length (ADR 0012).
    Only strings.c reads or writes the storage as text; the rest of the runtime copies it whole (as join and equality do,
    through hx_unit) or converts it through the functions below, which say the encoding they give or take. */
 typedef vbyte hx_unit;
@@ -52,9 +51,6 @@ _Static_assert(sizeof(void*) != 8 || (sizeof(vstring) == 24 && offsetof(vstring,
 static inline int hx_string_units( vstring *value ) {
 	return value == NULL ? 0 : value->length;
 }
-
-/* `value`'s length in UTF-16 units, 0 for null (strings.c). */
-HX_INTERNAL int hx_string_length( vstring *value );
 
 static inline const hx_unit *hx_string_data( vstring *value ) {
 	return value == NULL ? NULL : (const hx_unit *)value->bytes;

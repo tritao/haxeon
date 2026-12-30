@@ -10,10 +10,10 @@ function main():Int {
 		return 2;
 	buf.appendChar(65);
 	buf.appendChar(66);
-	buf.append("hello".substr(1, 3));
-	buf.append("world".substr(2));
+	buf.append("hello".utf8Bytes().slice(1, 4));
+	buf.append("world".utf8Bytes().drop(2));
 	var expected = "abc121.5trueABellrld";
-	if (buf.toString() != expected || buf.byteLength() != expected.length)
+	if (buf.toString() != expected || buf.byteLength() != expected.byteLength())
 		return 3;
 
 	// toString is a snapshot: the buffer keeps accepting pieces afterwards.
@@ -27,36 +27,35 @@ function main():Int {
 	for (i in 0...100000)
 		big.append("xy");
 	var joined = big.toString();
-	if (big.byteLength() != 200000 || joined.length != 200000 || joined.charAt(199999) != "y"
-		|| joined.charAt(0) != "x")
+	if (big.byteLength() != 200000 || joined.byteLength() != 200000 || joined.utf8Bytes().drop(199999) != "y"
+		|| joined.utf8Bytes().take(1) != "x")
 		return 5;
 
-	// charAt: in range, out of range, and repeated.
-	var text = "hello";
-	if (text.charAt(1) != "e" || text.charAt(4) != "o" || text.charAt(5) != "" || text.charAt(-1) != ""
-		|| text.charAt(0) + text.charAt(0) != "hh")
+	// One-byte slices: in range, at the end, and repeated.
+	var text = "hello", bytes = text.utf8Bytes();
+	if (bytes.slice(1, 2) != "e" || bytes.slice(4, 5) != "o" || bytes.slice(5, 5) != ""
+		|| bytes.slice(0, 1) + bytes.slice(0, 1) != "hh")
 		return 6;
 
-	// Characters from fromCharCode and charAt are ordinary strings: they compare, concatenate and index normally.
+	// Characters from fromCharCode and slices are ordinary strings: they compare, concatenate and index normally.
 	var a = String.fromCharCode(97);
-	if (a != "a" || a + a != "aa" || (a + "b").charAt(1) != "b")
+	if (a != "a" || a + a != "aa" || (a + "b").utf8Bytes().drop(1) != "b")
 		return 7;
 	var line = new std.text.StringBuilder();
 	for (i in 0...60)
-		line.append("ACGT".charAt(i % 4));
-	if (line.toString().length != 60 || line.toString().charAt(59) != "T")
+		line.append("ACGT".utf8Bytes().slice(i % 4, i % 4 + 1));
+	if (line.byteLength() != 60 || line.toString().utf8Bytes().drop(59) != "T")
 		return 8;
 
-	// addSub edge cases: negative pos, negative/zero/oversized len, out-of-bounds pos, empty source.
-	var sub = new std.text.StringBuilder();
-	sub.append("abcdef".substr(-2));
-	sub.append("abcdef".substr(-3, 2));
-	sub.append("abcdef".substr(-100, 2));
-	sub.append("abcdef".substr(1, 0));
-	sub.append("abcdef".substr(1, -5));
-	sub.append("abcdef".substr(10, 2));
-	sub.append("abcdef".substr(4, 100));
-	sub.append("".substr(0, 5));
+	// Appending parts of a string, empty ones included.
+	var sub = new std.text.StringBuilder(), source = "abcdef".utf8Bytes();
+	sub.append(source.drop(4));
+	sub.append(source.slice(3, 5));
+	sub.append(source.take(2));
+	sub.append(source.slice(1, 1));
+	sub.append(source.drop(10));
+	sub.append(source.drop(4));
+	sub.append("".utf8Bytes().take(5));
 	if (sub.toString() != "efdeabef")
 		return 9;
 

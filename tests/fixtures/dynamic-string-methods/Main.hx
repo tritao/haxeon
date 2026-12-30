@@ -5,7 +5,7 @@ class DynamicStringPeer {
 		return value + 1;
 
 	public function indexOf(value:String):Int
-		return value.length + 99;
+		return value.byteLength() + 99;
 }
 
 class DynamicStringDerived extends DynamicStringPeer {
@@ -14,7 +14,7 @@ class DynamicStringDerived extends DynamicStringPeer {
 	}
 
 	public override function indexOf(value:String):Int
-		return value.length + 199;
+		return value.byteLength() + 199;
 }
 
 function main():Int {
@@ -28,34 +28,25 @@ function main():Int {
 	if (callbackValue(1.5) != 2.0)
 		return 25;
 	var text:Dynamic = "ababc";
-	if (text.length != 5 || text.charAt(1) != "b" || text.indexOf("ab") != 0 || text.indexOf("ab", 1) != 2)
-		return 2;
-	var method:Dynamic = Reflect.field(text, "indexOf");
+	var method:Dynamic = Reflect.field(text, "split");
 	if (method == null || !Reflect.isFunction(method))
 		return 3;
-	if (method("ab") != 0 || method("ab", 1) != 2)
-		return 18;
-	var index:String->Int = method;
-	var indexFrom:(String, Int) -> Int = method;
+	var split:String->Array<String> = method;
 	text = "other";
-	if (index("ab") != 0 || indexFrom("ab", 1) != 2)
+	if (split("b").length != 3 || split("b")[2] != "c")
 		return 13;
 	text = "ababc";
-	if (text.indexOf("ab", null) != 0 || text.substring(2, null) != "abc" || text.substr(2, null) != "abc")
-		return 14;
-	if (text.lastIndexOf("ab") != 2 || text.lastIndexOf("ab", 1) != 0)
-		return 4;
-	if (text.substring(1) != "babc" || text.substring(1, 3) != "ba" || text.substr(-2) != "bc")
-		return 5;
 	if (text.toUpperCase() != "ABABC" || text.toLowerCase() != "ababc" || text.toString() != "ababc")
 		return 6;
-	if (text.charCodeAt(0) != 97 || text.charCodeAt(20) != null || text.charAt(20) != "")
-		return 7;
+	// A string has no `length` and none of the UTF-16 members: dynamic access finds none.
+	for (name in ["length", "charAt", "charCodeAt", "substr", "substring", "indexOf", "lastIndexOf"])
+		if (Reflect.field(text, name) != null)
+			return 2;
 	var missingArgument = false;
 	try {
-		text.charAt();
+		text.split();
 	} catch (error:Dynamic) {
-		missingArgument = Std.string(error).indexOf("Missing argument") >= 0;
+		missingArgument = Std.string(error).contains("Missing argument");
 	}
 	if (!missingArgument)
 		return 26;
@@ -63,7 +54,8 @@ function main():Int {
 	if (parts.length != 3 || parts[2] != "c")
 		return 8;
 	var record:Dynamic = {rule: "fabrication.insert.drawing.test"};
-	if (record.rule.indexOf("fabrication.insert.drawing.") != 0)
+	var rule:String = record.rule;
+	if (!rule.startsWith("fabrication.insert.drawing."))
 		return 9;
 	if (Reflect.field(text, "missing") != null)
 		return 10;
@@ -76,7 +68,7 @@ function main():Int {
 	try {
 		text.missing(argument());
 	} catch (error:Dynamic) {
-		caught = Std.string(error).indexOf("Null") >= 0;
+		caught = Std.string(error).contains("Null");
 	}
 	if (!caught || evaluated != 1)
 		return 11;
@@ -85,41 +77,16 @@ function main():Int {
 	try {
 		callback();
 	} catch (error:Dynamic) {
-		caught = Std.string(error).indexOf("Null") >= 0;
+		caught = Std.string(error).contains("Null");
 	}
 	if (!caught)
 		return 12;
-	var empty:Dynamic = "";
-	if (empty.charAt(0) != "" || empty.charCodeAt(0) != null || empty.indexOf("") != 0)
-		return 15;
-	var unicode:Dynamic = "😀x";
-	if (unicode.length != 3)
-		return 16;
-	if (unicode.charCodeAt(0) != 0xD83D)
-		return 21;
-	if (unicode.charAt(2) != "x")
-		return 22;
-	if (unicode.indexOf("x") != 2)
-		return 23;
-	var unicodeSearch:Dynamic = "😀x😀";
-	if (unicodeSearch.indexOf("😀", 1) != 3 || unicodeSearch.lastIndexOf("😀", 2) != 0
-		|| unicodeSearch.lastIndexOf("x") != 2)
-		return 27;
-	if (unicodeSearch.indexOf("", 1) != 1 || unicodeSearch.lastIndexOf("", 1) != 1)
-		return 28;
-	var high:String = unicodeSearch.charAt(0),
-		low:String = unicodeSearch.charAt(1);
-	if (unicodeSearch.indexOf(high) != 0 || unicodeSearch.indexOf(low) != 1 || unicodeSearch.lastIndexOf(low) != 4)
-		return 29;
-	var typedSearch = "😀x😀";
-	if (typedSearch.indexOf("x") != 2 || typedSearch.lastIndexOf("😀", 2) != 0)
-		return 30;
 	var absent:Dynamic = null;
 	caught = false;
 	try {
-		absent.charAt(0);
+		absent.split("");
 	} catch (error:Dynamic) {
-		caught = Std.string(error).indexOf("Null") >= 0;
+		caught = Std.string(error).contains("Null");
 	}
 	if (!caught)
 		return 17;
@@ -128,7 +95,7 @@ function main():Int {
 	try {
 		nonFunction();
 	} catch (error:Dynamic) {
-		caught = Std.string(error).indexOf("non-function") >= 0;
+		caught = Std.string(error).contains("non-function");
 	}
 	if (!caught)
 		return 19;
@@ -137,7 +104,7 @@ function main():Int {
 	try {
 		invalid.method();
 	} catch (error:Dynamic) {
-		caught = Std.string(error).indexOf("non-function") >= 0;
+		caught = Std.string(error).contains("non-function");
 	}
 	if (!caught)
 		return 20;

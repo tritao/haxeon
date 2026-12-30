@@ -12,8 +12,8 @@ class Main {
 		var arguments = [];
 		for (name in names) {
 			var optional = StringTools.startsWith(name, "?"),
-				equals = name.indexOf("="),
-				defaultValue:Null<String> = equals > 0 ? name.substr(equals + 1) : null;
+				equals = name.utf8Bytes().indexOf("="),
+				defaultValue:Null<String> = equals > 0 ? name.utf8Bytes().drop(equals + 1) : null;
 			arguments.push({name: name, optional: optional, defaultValue: defaultValue});
 		}
 		return arguments;
