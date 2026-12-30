@@ -93,6 +93,11 @@ jobs:
       - name: Native build
         run: scripts/build-native.sh
 
+      # Half a minute, and names the cause: a frozen input the compiler or the standard library has left behind, which every
+      # part below would otherwise fail on as a compile error in code the change never touched.
+      - name: Frozen inputs type-check
+        run: python3 -u scripts/perf-guard.py --check-inputs
+
       - name: Generic edit work counts
         run: |
           out/sdk/bin/hl bootstrap/compiler.hl --target=hl --entry=GenericEditMain \
