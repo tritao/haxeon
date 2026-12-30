@@ -30,6 +30,9 @@ haxeon install
 haxeon install --locked
 ```
 
+Manifest fields (`[package]`, `[dependencies]`, `[native]`, `[compatibility]`, `[publish]`) are documented in
+[MANIFEST.md](../MANIFEST.md). Below are the key dependency workflows.
+
 ### Local path dependencies
 
 Host builds resolve local path dependencies declared by package name. A
@@ -111,41 +114,48 @@ unsupported settings fail with an explicit import diagnostic.
 
 ## update
 
+Re-resolves dependency references (Git refs and compatible registry version ranges) and rewrites `haxeon.lock`.
+
 ```sh
-haxeon update
+haxeon update [--project PATH]
 ```
 
 ## tree
 
+Prints the resolved package dependency graph for the project.
+
 ```sh
-haxeon tree
+haxeon tree [--project PATH]
 ```
 
 ## why
 
+Explains which dependency path(s) pull `PACKAGE` into the project's resolved graph.
+
 ```sh
-haxeon why foo
+haxeon why PACKAGE [--project PATH]
 ```
 
 ## publish
 
-For local development, `publish` writes an immutable
-release and index below `~/.haxeon/cache/sources/registry`; projects then use
-`core = { registry = "local", version = "^1.0" }` and resolve through the normal
-package graph. A dependency on the `haxeon` registry is written as its range alone,
-`core = "^1.0"`; that registry is the SDK's first, then the cache's. See the [manifest reference](../MANIFEST.md#the-haxeon-registry).
-`publish` turns path dependencies on packages of the registry into version ranges and refuses others, and copies the
-files Git tracks (submodules included) or, outside a repository, every file, less the manifest's
-`publish.exclude`.
+Writes an immutable release and index below `~/.haxeon/cache/sources/registry` for local development. Projects then
+reference it as `core = { registry = "local", version = "^1.0" }` (or `core = "^1.0"` for the `haxeon` registry — see
+[MANIFEST.md](../MANIFEST.md#the-haxeon-registry)).
+
+`publish` converts path dependencies on packages in the same registry into version ranges, rejects other path
+dependencies, and copies Git-tracked files (including submodules) or, outside Git, every file except `publish.exclude`.
 
 ```sh
-haxeon publish --registry local --version 1.0.0
+haxeon publish --registry NAME --version VERSION [--project PATH]
 ```
 
 ## package
 
 ### check
 
+Validates the resolved package graph (manifest settings, dependency edges, target providers and compatibility rules)
+without building artifacts.
+
 ```sh
-haxeon package check
+haxeon package check [--project PATH]
 ```

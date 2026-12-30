@@ -3,7 +3,6 @@ interface Named {
 }
 
 class Book implements Named {
-	final title:String;
 	public private(set) var loans:Int = 0;
 	public var width:Float = 0 {
 		get;
@@ -15,9 +14,7 @@ class Book implements Named {
 		get return '$title ($loans)';
 	}
 
-	public function new(title:String) {
-		this.title = title;
-	}
+	public function new(public final title:String) {}
 
 	public function name():String {
 		return title;
@@ -27,6 +24,8 @@ class Book implements Named {
 		loans++;
 	}
 }
+
+typedef Shelf = {label:String, count:Int};
 
 class Box<T> {
 	var stored:T;
@@ -42,8 +41,6 @@ class Box<T> {
 		stored = initial;
 	}
 }
-
-typedef Shelf = {label:String, count:Int};
 
 function first<T>(items:Array<T>):T {
 	return items[0];
@@ -61,5 +58,5 @@ function main():Void {
 	box.value = "Chart";
 	println('${shelf.label} (${shelf.count}): ${named.name()}');
 	println('${book.label}, width ${book.width}, ${box.value}, loans ${counts.get(book.label) ?? 0}');
-	println(first(tags));
+	println(first<String>(tags));
 }

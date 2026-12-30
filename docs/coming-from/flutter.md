@@ -1,24 +1,64 @@
 # Coming from Flutter
 
-You can describe a UI in code, run the app in development and edit it while it runs. Flutter hot reload rebuilds the
-widget tree after updating the Dart runtime. Haxeon patches compatible changes in the running VM. In the Haxeon UI
-package, reading a `Signal<T>` in a view records a dependency, and a change marks the dependent view for an update.
-A patch preserves live state when compatible. An edit that changes stored layout can force a module reload.
+You describe UI in code, run fast in development, and edit while the app stays open. Flutter hot reload updates the Dart
+runtime and rebuilds widgets; Haxeon patches compatible code in the running VM while keeping live state, and reloads the
+module (via `saveState`/`restoreState`) when stored layout changes.
 [Flutter hot reload](https://docs.flutter.dev/tools/hot-reload) · [Live editing](../guides/02-live-editing.md) · [UI basics](../guides/03-ui-basics.md)
 
-You rewrite widgets and plugins against Haxeon's APIs. The UI guide covers layouts, controls, lists, forms and navigation.
-For native APIs, you can call supported C or C++ interfaces from headers. For deployment, Haxeon can build desktop
-executables, Android debug APKs and web app bundles. Web UI apps use a WebGL2 host; a standalone Wasm module needs its
-own host. There is no iOS shipping workflow. [C and C++ interop](../guides/04-calling-c-and-cpp.md) · [Platform status](../guides/01-first-app.md) · [Shipping](../guides/05-shipping.md)
+UI views rebuild from state on each frame: plain mutable fields on your `App` class (as in
+[UI basics](../guides/03-ui-basics.md)) work whenever the host redraws, and `Signal<T>` triggers automatic redraws when
+shared reactive state changes (as in [Your first app](../guides/01-first-app.md)).
+
+Widgets and plugins are rewritten against Haxeon's APIs. For native libraries, import C or C++ headers or bind a Rust
+`cdylib`. For deployment, Haxeon ships desktop AOT executables, Android debug APKs, and two web bundles: `wasm32`
+(linear memory, broad browser support) and `wasm-gc` (uses the browser's Wasm GC). There is no iOS shipping workflow yet.
+[C and C++ interop](../guides/04-calling-c-and-cpp.md) · [Platform status](../guides/01-first-app.md) · [Shipping](../guides/05-shipping.md)
+
+## Counter view (`build()` → `view()`)
+
+```dart
+class CounterState extends State<Counter> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(children: [
+      Text('Count: $count'),
+      ElevatedButton(
+        onPressed: () => setState(() => count++),
+        child: const Text('Increment'),
+      ),
+    ]);
+  }
+}
+```
+
+```haxe
+var count = 0;
+
+function view():View {
+	return Column([
+		Keyed("count", Text('Count: $count')),
+		Keyed("inc", Button("Increment", onClick: () -> count++))
+	]);
+}
+```
+
+## Quick reference
 
 | In Flutter or Dart | In Haxeon |
 |---|---|
-| `Widget` and `build()` | Describe the view with the `ui` package's controls and layouts. |
-| State fields and `setState` | Store reactive values in `Signal<T>` and assign to their `value` property. |
-| `flutter run` and hot reload | Use `haxeon run --watch` for compatible desktop app patches. |
-| `pubspec.yaml` and pub dependencies | Declare dependencies in `haxeon.toml` and resolve them with `haxeon install`. |
-| `String?` and `??` | Use `Null<String>`, `?.` and `??`. Project manifests default to strict checks. |
-| Platform channels or `dart:ffi` | Bind a supported C or C++ interface with the header importer. Flutter plugin APIs need a port. |
-| `flutter build` for a desktop app | Use a desktop runner and `haxeon build --build-mode=release`. |
+| `Widget` and `build()` | Views from the `ui` package (`Column`, `Row`, `Text`, `Button`). |
+| `setState` / `ValueNotifier<T>` | Plain mutable fields on `App`, or `Signal<T>` for reactive updates. |
+| `ListView.builder` | `VirtualList` for fixed-height virtualized rows. |
+| `Key` | `Keyed(id, child)` to preserve focus, scroll, and identity across frames. |
+| `ThemeData` | `Theme` (`Theme.light()`, `Theme.dark()`, `theme.tokens`). |
+| `Navigator` | `NavigationStack` and `NavigationController` (`push`, `pop`). |
+| `StatelessWidget` skipping equal subtrees | A `struct` implementing `Component` and `Equatable`. |
+| `flutter run` and hot reload | `haxeon run --watch` for live patches on desktop (and Android debug host). |
+| `pubspec.yaml` and pub | `haxeon.toml` and `haxeon install`. |
+| `String?` and `??` | `Null<String>`, `?.`, and `??` under strict null safety. |
+| Platform channels or `dart:ffi` | [C/C++ header import](../guides/04-calling-c-and-cpp.md) or [Rust `.hxi`](../guides/07-calling-rust.md). |
+| `flutter build` (desktop / web) | `haxeon build --build-mode=release` (desktop) or `--target wasm32` / `wasm-gc` (web). |
 
 [Null safety](../learn/null-safety.md) · [Dart null safety](https://dart.dev/null-safety/understanding-null-safety) · [Project manifest](../reference/MANIFEST.md)

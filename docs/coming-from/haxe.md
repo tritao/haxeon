@@ -20,37 +20,51 @@ the underlying value, where Haxe calls the `toString`. Interpolation knows the t
 
 Arrays, strings and iterators have more methods than in Haxe, and a type's own method comes before a `using` extension of
 the same name. With `using Lambda`, `values.fold(combine, initial)` fails to type, because an array's own `fold` takes
-`(initial, combine)`. Write `Lambda.fold(values, combine, initial)` to keep the Haxe callback order, or
-`values.fold(initial, (acc, item) -> combine(item, acc))`. The array method passes the accumulator first.
+`(initial, combine)` with the accumulator first:
+
+```haxe
+final sum = values.fold(0, (acc, item) -> acc + item);
+```
+
+To keep stock Haxe's callback order, call `Lambda.fold(values, combine, initial)` explicitly. Likewise, `Std.string(price)`
+ignores an abstract's `toString` and can print the underlying value; use string interpolation (`'$price'`) or
+`println(price)` instead.
 
 Guard both bounds before reading an array: `i >= 0 && i < a.length ? a[i] : null`. An out-of-range read or
 write throws, even a write at `a.length`. Append with `push`. For elements without a natural default, such as
 `String`, grow with `resize(length, fill)` and shrink with `truncate(length)`.
 
-Haxeon keeps Haxe's `new Type(...)` and `(get, set)` property syntax for compatibility, and adds shorter idiomatic forms:
-- **Optional `new` and field punning:** omit `new` when constructing a type — `Point(1, 2)`, `Map<String, Int>()`, or an
-  object initializer such as `LayoutStyle { childGap = 12 }`. When a local or parameter matches the field name, write
-  `LayoutStyle { width, height }` instead of `LayoutStyle { width = width, height = height }`.
-- **Constructor parameter properties:** prefix constructor parameters with `var` or `final` (and optional visibility) to
-  declare and assign fields in one place — `public function new(public final id:Int, final title:String)`.
-- **Pattern `is` conditions:** test a single enum variant and bind its payload without a single-arm `switch` —
-  `if (result is Ok(value))`.
-- **`escaping` parameter modifier:** mark callbacks that outlive a call with `escaping` (`function listen(escaping cb:() -> Void)`)
-  instead of `@:escaping`.
-- **Modern properties:** write `public private(set) var count:Int = 0;` instead of `(default, null)`,
-  `public var length:Int { get return items.length; }` for computed getters,
-  `public var value:T { get return stored; set(v) { stored = v; } }` for read-write accessors, and
-  `public var width:Float = 0 { get; set(v) { width = v < 0 ? 0 : v; } }` for a backing-field property with a custom
-  setter. See [Classes, interfaces and structures](../learn/types.md).
-- **Postfix `?` error propagation:** propagate `Result<T, E>` errors with `expr?` (alongside prefix `try expr`), and
-  migrate boilerplate propagation switches with `haxeon lint --only result-try --fix`. See [Errors as values](../learn/errors.md).
-- **Inclusive ranges and numeric literals:** iterate inclusive ranges with `1..=3`, write binary literals (`0b1010_0110`)
-  and `_` digit separators (`1_000_000`), and call methods directly on `Float32`. See [Values and functions](../learn/basics.md)
-  and [Iteration](../learn/iteration.md).
-- **Numeric generic constraints and unboxed generic structs:** constrain type parameters with `Numeric`, `Signed`,
-  `Integer`, or `Floating` and specialize structs such as `Vec2<T:Numeric>` without boxing. See [Structs and value equality](../learn/value-types.md).
-- **Read-only reflection with `Mirror`:** inspect values safely via `std.reflect.Mirror.of(v)` returning `MirrorKind`
-  and `MirrorField` entries with `Null<Any>` values instead of untyped `Reflect`. See [Runtime inspection with Mirror](../learn/reflection.md).
+## Optional Haxeon shorthands
+
+Haxeon keeps Haxe's `new Type(...)` and `(get, set)` property syntax for compatibility, and adds optional shorthands
+such as omitted `new`, constructor parameter properties, `private(set)`, postfix `?` (and prefix `try`), and pattern
+`is` conditions:
+
+```haxe
+class Item {
+	public private(set) var count:Int = 0;
+
+	public function new(public final id:Int, final label:String) {}
+
+	public function bump():Void
+		count++;
+}
+
+function parsePositive(text:String):Result<Int, String> {
+	final n = Int.parse(text).mapErr(e -> '$e')?;
+	return n > 0 ? Ok(n) : Err("must be positive");
+}
+
+function summarize(text:String):String {
+	final result = parsePositive(text);
+	if (result is Ok(total))
+		return 'ok: $total';
+	return "invalid";
+}
+```
+
+See [Learn the language](../learn/README.md) for the full tour (including inclusive ranges `1..=3`, `escaping`
+callbacks, numeric generic constraints, and `Mirror` reflection).
 
 ## Macros and generated code
 
@@ -81,20 +95,13 @@ Haxeon translates its `haxelib.json` to a manifest. The adapter needs exact vers
 such as `extraParams`, macros and HXML compiler settings require manual translation. The CLI documents the supported
 flags and the cache layout. [CLI reference](../reference/CLI.md) · [Manifest reference](../reference/MANIFEST.md#settings)
 
-## Libraries and frameworks by output
+## Libraries and frameworks
 
-The checks below used Haxeon at `017a8f078` on Linux x86-64 and Node for Wasm32. A tested row covers the
-operation named in its scope. Wasm GC is untested here.
+Pure-Haxe libraries that avoid macros and target-specific `sys`/`js`/`cpp` APIs are the best candidates to migrate to
+Haxeon across host JIT, native AOT, `wasm32`, and `wasm-gc`. Frameworks that supply their own platform layer and native
+backends—such as Lime, OpenFL, HaxeFlixel, Heaps, and HaxeUI—still rely on their own toolchains and have not been ported
+to Haxeon's runners.
 
-| Library or framework | Host JIT | Native AOT | Wasm32 | Scope |
-|---|---|---|---|---|
-| `utest.Dispatcher`, upstream `2.0.0-alpha` at `a055e05e` | Tested | Tested | Tested | Add one `Int` handler and dispatch 7. This covers the dispatcher module. |
-| Lime and OpenFL | Untested | Untested | Untested | Port or verify the Lime platform layer and runner before testing OpenFL content. |
-| HaxeFlixel | Untested | Untested | Untested | Its OpenFL and Lime dependencies need to work on your chosen output. |
-| Heaps with HashLink or HTML5 | Untested | Untested | Untested | Verify the renderer, shader tooling and native dependencies for your backend. |
-| HaxeUI with OpenFL, HTML or another backend | Untested | Untested | Untested | Verify `haxeui-core` and the selected backend together. |
-
-The existing framework build commands and target-specific outputs remain part of their own toolchains.
 [OpenFL targets](https://www.openfl.org/learn/haxelib/docs/targets/) · [Lime docs](https://lime.openfl.org/docs/home/) · [HaxeFlixel installation](https://haxeflixel.com/documentation/install-haxeflixel/) · [Heaps installation](https://heaps.io/documentation/installation.html) · [HaxeUI backends](https://www.haxeui.org/api/guides/backends.html)
 
 ## What changes at runtime?
@@ -163,6 +170,9 @@ sourceRoots = ["src"]
 defines = ["verbose"]
 compat = ["haxe"]
 ```
+
+`compat = ["haxe"]` enables legacy Haxe 4 compatibility modules (`haxe.*` and `sys.*`, such as `Sys.println`) and sets
+the `compat_haxe` define. It is the manifest equivalent of `--compat=haxe`; HXML invocations enable it automatically.
 
 Check the program in the JIT.
 

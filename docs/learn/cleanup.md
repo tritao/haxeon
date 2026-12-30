@@ -37,6 +37,4 @@ leave
 done
 ```
 
-[Example project](examples/cleanup/)
-
-[Scoped cleanup](../reference/SCOPED_CLEANUP.md)
+[Example project](examples/cleanup/) · [Try in Playground](/playground/?sample=cleanup) · [Scoped cleanup](../reference/SCOPED_CLEANUP.md)

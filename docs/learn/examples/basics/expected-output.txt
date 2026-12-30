@@ -1,2 +1,2 @@
 3 × notebook = 3000 credits
-mask=197 scale=2
+mask=197

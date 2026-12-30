@@ -35,10 +35,13 @@ Haxeon and the C and C++ toolchain:
 4. [Calling a C or C++ library](guides/04-calling-c-and-cpp.md): import headers and link a native library.
 5. [Shipping](guides/05-shipping.md): package desktop, Android and web apps.
 6. [GPU basics](guides/06-gpu-basics.md): draw, run a compute shader and integrate with the UI.
+7. [Calling a Rust library](guides/07-calling-rust.md): export a C ABI from Cargo and bind it with HXI.
 
 ## Reference
 
-See the [Reference index](reference/README.md) for language features, tools, libraries, targets and interop.
+See the [Reference index](reference/README.md) for language features, tools (including
+[Editor, LSP, and Playground](reference/EDITOR_AND_LSP.md)), libraries,
+[first-party packages](reference/PACKAGES.md), targets and interop.
 For Haxe 4 developers and coding agents, the [Haxeon skill](../skills/haxeon/SKILL.md) collects the idioms and traps that differ from Haxe.
 
 ## Internals

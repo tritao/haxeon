@@ -11,6 +11,7 @@ npm run dev
 npm run build
 npm run check:commands
 npm run check:embeds
+npm run check:playground
 npm run check:download
 npm run check:links
 npm run check:template-web
@@ -19,7 +20,7 @@ npm run check:examples
 ```
 
 The Website workflow (`.github/workflows/site.yml`) runs these after `npm run build:gpu-modules`, `npm run build:api`,
-`npm run build:showcase`, `npm run build:circuit-run` and `npm run build`; run the same list before pushing a site change.
+`npm run build:showcase`, `npm run build:circuit-run`, `npm run build:playground` and `npm run build`; run the same list before pushing a site change.
 
 `npm run build:gpu-modules`, before `npm run build`, generates the shader module the GPU page
 quotes from the Triangle example into the git-ignored `generated/`. It needs the native Haxeon
@@ -38,7 +39,11 @@ WebGL2 Circuit Run example on /gpu/ into `public/gpu/circuit-run/` with the same
 Haxeon CLI from `scripts/build-native.sh`. The site build copies both into `dist/` and shows a start button for
 each embed it finds; without one, its page shows the preview image only. `npm run dev` serves them too.
 After a change to the Showcase's look, `npm run capture:posters` retakes its light and dark preview images from
-that build.
+that build. `npm run build:playground`, also before `npm run build`, builds the WebGL2 Haxeon Playground UI app,
+the WebAssembly language server and compiler worker (`editor.lsp.WebLspMain`), and the packed standard library
+into `public/playground/app/` (with `haxeon-lsp.wasm.gz` and `stdlib.hxpack.gz` pre-compressed). `npm run check:playground`
+verifies `/playground/` in Chrome: every staged asset fits under 25 MiB, the LSP initializes with semantic tokens,
+and `Ctrl+Enter` compiles and runs the default sample in WebAssembly.
 
 Open the URL printed by Astro. The production build is static HTML in `dist/`. Use
 `npm run preview` to serve it locally. Set `ASTRO_TELEMETRY_DISABLED=1` in environments with a

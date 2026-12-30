@@ -52,7 +52,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			background = theme.tokens.surface
 		};
 		return Column([
-			Keyed("title", Text("Tasks", null, null, null, TextRole.Heading)),
+			Keyed("title", Text("Tasks", role: TextRole.Heading)),
 			Keyed("tabs", tabs())
 		], style);
 	}
@@ -103,12 +103,12 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 
 	function detail():View {
 		if (tasks.length == 0)
-			return Text("No tasks yet.", null, null, null, TextRole.Caption);
+			return Text("No tasks yet.", role: TextRole.Caption);
 		var task = tasks[selected];
 		return Column([
-			Keyed("title", Text(task.title, null, null, null, TextRole.Heading)),
+			Keyed("title", Text(task.title, role: TextRole.Heading)),
 			Keyed("done", Checkbox("Done", task.done, value -> task.done = value)),
-			Keyed("remove", Button("Remove", null, () -> remove(selected)))
+			Keyed("remove", Button("Remove", onClick: () -> remove(selected)))
 		], column(0));
 	}
 

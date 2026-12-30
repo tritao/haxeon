@@ -1,0 +1,6 @@
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+
+[package]
+name = "dotnet-example"

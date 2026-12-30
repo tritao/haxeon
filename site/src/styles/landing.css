@@ -97,8 +97,13 @@
   margin-top: var(--hx-space-4);
 }
 :where(.landing-content .cmd) {
-  font: var(--sl-text-xs) / normal var(--sl-font-mono);
-  background: var(--sl-color-accent-low);
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  font: var(--sl-text-xs) / 1.45 var(--sl-font-mono);
+  background: var(--hx-code-bg);
+  color: var(--hx-code-fg);
+  border: 1px solid var(--hx-code-border);
   border-radius: var(--hx-radius-s);
   padding: var(--hx-space-2) 10px;
   overflow-wrap: anywhere;

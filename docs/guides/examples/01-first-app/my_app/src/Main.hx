@@ -36,8 +36,8 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 		return Column([
 			Keyed("title", Text("My first app")),
 			Keyed("count", Text('You clicked ${Main.count.value} times')),
-			Keyed("button", Button("Click me", null, () -> Main.count.value = Main.count.value + 1)),
-			Keyed("reset", Button("Reset", null, () -> Main.count.value = 0))
+			Keyed("button", Button("Click me", onClick: () -> Main.count.value = Main.count.value + 1)),
+			Keyed("reset", Button("Reset", onClick: () -> Main.count.value = 0))
 		], style);
 	}
 

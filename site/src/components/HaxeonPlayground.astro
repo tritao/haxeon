@@ -1,0 +1,277 @@
+---
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+interface Props {
+  /** Curated playground sample id (e.g. "structs", "enums", "result", "collections", "json", "cleanup", "multifile"). */
+  sample?: string;
+  /** Inline Haxeon source code to load into Main.hx (encoded into `#code=`). */
+  code?: string;
+  /** Container height CSS value (default: "420px"). */
+  height?: string;
+  /** Header & accessible iframe title. */
+  title?: string;
+  /** Automatically compile and run once the LSP worker finishes booting. */
+  autorun?: boolean;
+}
+
+const {
+  sample,
+  code,
+  height = '420px',
+  title = 'Haxeon Playground',
+  autorun = false,
+} = Astro.props;
+
+function encodeInlineCode(source: string, sampleId: string): string {
+  const payload = JSON.stringify({
+    v: 1,
+    s: sampleId,
+    f: [{ p: 'Main.hx', c: source }],
+  });
+  return 'u:' + Buffer.from(payload, 'utf8').toString('base64url');
+}
+
+const built = existsSync(join(__SITE_ROOT__, 'public', 'playground', 'app', 'index.html'));
+const sampleId = sample ?? (code ? 'custom' : 'structs');
+const encodedHash = code ? `#code=${encodeInlineCode(code, sampleId)}` : '';
+
+const embedParams = new URLSearchParams({ embed: '1', shell: '1' });
+if (sample) embedParams.set('sample', sample);
+if (title && title !== 'Haxeon Playground') embedParams.set('title', title);
+if (autorun) embedParams.set('autorun', '1');
+const embedSrc = `/playground/app/index.html?${embedParams.toString()}${encodedHash}`;
+
+const openParams = new URLSearchParams();
+if (sample) openParams.set('sample', sample);
+const openQuery = openParams.toString();
+const openHref = `/playground/${openQuery ? `?${openQuery}` : ''}${encodedHash}`;
+---
+
+<haxeon-playground class="hx-pg-embed" data-src={embedSrc} style={`--hx-pg-height: ${height}`}>
+  <div class="hx-pg-bar">
+    <span class="hx-pg-title">{title}</span>
+    <a class="hx-pg-open" href={openHref} target="_blank" rel="noopener">
+      Open in Playground ↗
+    </a>
+  </div>
+
+  {built ? (
+    <div class="hx-pg-stage">
+      <div class="hx-pg-skeleton" aria-hidden="true" data-pg-skeleton>
+        <div class="hx-pg-skel-line w-60"></div>
+        <div class="hx-pg-skel-line w-85"></div>
+        <div class="hx-pg-skel-line w-45"></div>
+        <div class="hx-pg-skel-line w-70"></div>
+      </div>
+      <iframe
+        title={title}
+        loading="lazy"
+        allow="clipboard-read; clipboard-write"
+        data-pg-frame
+        data-src={embedSrc}
+      />
+      <p class="hx-pg-status" role="status" data-pg-status>Loading Haxeon Playground…</p>
+    </div>
+  ) : (
+    <div class="hx-pg-fallback">
+      {code ? (
+        <pre><code>{code}</code></pre>
+      ) : (
+        <p>
+          Interactive playground sample <code>{sampleId}</code> — run <code>npm run build:playground</code> in{' '}
+          <code>site/</code> to enable live embeds.
+        </p>
+      )}
+    </div>
+  )}
+</haxeon-playground>
+
+<script>
+  class HaxeonPlaygroundEmbed extends HTMLElement {
+    connectedCallback() {
+      const frame = this.querySelector<HTMLIFrameElement>('[data-pg-frame]');
+      const status = this.querySelector<HTMLElement>('[data-pg-status]');
+      const skeleton = this.querySelector<HTMLElement>('[data-pg-skeleton]');
+      if (!frame || frame.dataset.initialized === '1') return;
+      frame.dataset.initialized = '1';
+
+      const currentTheme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+      const resolveSrc = () => {
+        const raw = frame.dataset.src ?? '';
+        const url = new URL(raw, location.href);
+        url.searchParams.set('theme', currentTheme());
+        return url.href;
+      };
+
+      const startLoading = () => {
+        if (frame.getAttribute('src')) return;
+        frame.src = resolveSrc();
+      };
+
+      if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver(
+          (entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) {
+              observer.disconnect();
+              startLoading();
+            }
+          },
+          { rootMargin: '200px 0px' },
+        );
+        observer.observe(this);
+      } else {
+        startLoading();
+      }
+
+      const onMessage = (event: MessageEvent) => {
+        if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
+        if (event.data?.type === 'haxeon-app') {
+          if (event.data.state === 'ready') {
+            frame.dataset.ready = '1';
+            if (status) status.hidden = true;
+            if (skeleton) skeleton.hidden = true;
+          } else if (event.data.state === 'failed') {
+            if (skeleton) skeleton.hidden = true;
+            if (status) {
+              status.hidden = false;
+              status.textContent = 'Could not load playground in this browser.';
+            }
+          }
+        }
+      };
+      window.addEventListener('message', onMessage);
+
+      const themeObserver = new MutationObserver(() => {
+        if (!frame.contentWindow) return;
+        frame.contentWindow.postMessage({ type: 'haxeon-theme', theme: currentTheme() }, location.origin);
+      });
+      themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme'],
+      });
+    }
+  }
+
+  if (!customElements.get('haxeon-playground')) {
+    customElements.define('haxeon-playground', HaxeonPlaygroundEmbed);
+  }
+</script>
+
+<style>
+  .hx-pg-embed {
+    display: block;
+    margin-block: var(--hx-space-4, 1.25rem);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-m);
+    overflow: hidden;
+    background: var(--sl-color-bg-nav);
+  }
+  .hx-pg-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.45rem 0.75rem;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+    background: var(--sl-color-bg-nav);
+    font-size: var(--sl-text-xs);
+  }
+  .hx-pg-title {
+    color: var(--sl-color-text);
+    font-weight: 600;
+    font-family: var(--sl-font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hx-pg-open {
+    color: var(--sl-color-text-accent);
+    text-decoration: none;
+    white-space: nowrap;
+    font-size: var(--sl-text-xs);
+  }
+  .hx-pg-open:hover {
+    text-decoration: underline;
+  }
+  .hx-pg-stage {
+    position: relative;
+    width: 100%;
+    height: var(--hx-pg-height, 420px);
+    min-height: 260px;
+    background: var(--sl-color-bg);
+  }
+  .hx-pg-stage iframe {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    opacity: 0;
+    transition: opacity 140ms ease-out;
+    z-index: 1;
+  }
+  .hx-pg-stage iframe[data-ready='1'] {
+    opacity: 1;
+  }
+  .hx-pg-skeleton {
+    position: absolute;
+    inset: 0;
+    padding: 1.25rem;
+    display: grid;
+    align-content: start;
+    gap: 0.75rem;
+    pointer-events: none;
+  }
+  .hx-pg-skeleton[hidden],
+  .hx-pg-status[hidden] {
+    display: none;
+  }
+  .hx-pg-skel-line {
+    height: 0.85rem;
+    border-radius: 4px;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--sl-color-gray-5) 55%, transparent) 25%,
+      color-mix(in srgb, var(--sl-color-gray-4) 45%, transparent) 50%,
+      color-mix(in srgb, var(--sl-color-gray-5) 55%, transparent) 75%
+    );
+    background-size: 200% 100%;
+    animation: hx-pg-shimmer 1.6s ease-in-out infinite;
+  }
+  .hx-pg-skel-line.w-45 { width: 45%; }
+  .hx-pg-skel-line.w-60 { width: 60%; }
+  .hx-pg-skel-line.w-70 { width: 70%; }
+  .hx-pg-skel-line.w-85 { width: 85%; }
+  @keyframes hx-pg-shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+  .hx-pg-status {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-s, 6px);
+    background: color-mix(in srgb, var(--sl-color-bg) 92%, transparent);
+    color: var(--sl-color-gray-2);
+    font-family: var(--sl-font-mono);
+    font-size: var(--sl-text-xs);
+    pointer-events: none;
+    z-index: 2;
+  }
+  .hx-pg-fallback {
+    padding: 0.9rem 1rem;
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+  }
+  .hx-pg-fallback pre {
+    margin: 0;
+    overflow-x: auto;
+    font-family: var(--sl-font-mono);
+    font-size: var(--sl-text-xs);
+    line-height: 1.5;
+  }
+</style>

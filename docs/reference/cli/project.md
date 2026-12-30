@@ -43,7 +43,7 @@ looks for `haxeon.json` in the current directory and falls back to a `*.workspac
 haxeon migrate --dry-run
 haxeon migrate
 haxeon migrate --project app/haxeon.live.json
-haxeon migrate --workspace materia.workspace.json
+haxeon migrate --workspace app.workspace.json
 ```
 
 ## clean
@@ -55,27 +55,37 @@ cache, the package source cache and a workspace's `buildDir`, with the modules o
 
 ## doctor
 
-The `doctor` command checks Haxeon's own installation (the compiler, the HashLink runtime), the C and C++ toolchain
-that an app, a package with C or C++ code and a build ahead of time need, and the Android SDK tools. It
-prints one `ok:` or `missing:` line for each. The toolchain is looked up as the builds find it: on Linux and macOS the
-C and C++ compilers (`CC` and `CXX`, else `cc` and `c++`, `gcc` and `g++` or `clang` and `clang++`), on macOS the Xcode
-command line tools first, on Windows MSVC through `vswhere` (Visual Studio or its Build Tools with the C++ tools); then
-CMake 3.24 or later, Ninja or Make (not on Windows), and on Linux `pkg-config` with the development files of GTK 3,
-OpenGL and Fontconfig, which the UI package's window needs. When a tool is missing it prints the command that installs
-the toolchain on this system (`apt-get` on Debian and Ubuntu, `dnf` on Fedora, `xcode-select --install` and Homebrew on
-macOS, `winget` on Windows). It exits with 1 only when Haxeon's own installation is incomplete: a program builds without
-the toolchain.
+`haxeon doctor` checks Haxeon's own installation, the native C/C++ toolchain, and Android tools, printing one `ok:` or
+`missing:` line per check.
+
+- **Haxeon installation:** compiler and HashLink runtime (missing items cause exit status 1).
+- **C and C++ compilers:** `CC`/`CXX`, falling back to `cc`/`c++`, `gcc`/`g++` or `clang`/`clang++` on Linux and macOS
+  (Xcode command line tools first on macOS), and MSVC with C++ tools via `vswhere` on Windows.
+- **Build tools:** CMake 3.24 or later, plus Ninja or Make on Linux and macOS.
+- **Linux desktop libraries:** `pkg-config` with GTK 3, OpenGL and Fontconfig development headers for the UI window host.
+- **Android SDK tools:** reported when present or missing.
+
+When a tool is missing, `doctor` prints the install command for the current system (`apt-get` on Debian/Ubuntu, `dnf`
+on Fedora, `xcode-select --install` and Homebrew on macOS, `winget` on Windows). It exits with 1 only when Haxeon's own
+installation is incomplete; pure Haxe programs build without the native toolchain.
 
 ## setup
 
-`haxeon setup android` installs the Android toolchain that Android builds use: the pinned command-line tools (downloaded
-when absent), then the pinned platform-tools, Android platform, build-tools, NDK and CMake. They go into `ANDROID_HOME`
-(or `ANDROID_SDK_ROOT`), else into an Android SDK directory inside the Haxeon installation.
+Installs an optional target toolchain:
+
+- `haxeon setup android` — downloads the pinned Android command-line tools (if absent) and installs platform-tools,
+  Android platform, build-tools, NDK and CMake into `ANDROID_HOME` (or `ANDROID_SDK_ROOT`), or else into the Haxeon
+  installation's Android SDK directory.
+- `haxeon setup zig` — downloads the pinned Zig C/C++ toolchain (`zig cc` / `zig c++`) with SHA-256 verification into
+  `HAXEON_ZIG_HOME` (or the Haxeon installation's Zig directory) and creates CMake wrappers.
 
 ## platforms
 
-`haxeon platforms` lists the targets with the backend each builds. See [Targets and backends](build-run.md#targets-and-backends).
+`haxeon platforms` lists every target this CLI builds for together with the backend each target selects (`hl`, `hlc`,
+`wasm32` or `wasm-gc`), highlighting the current machine's host target. See
+[Targets and backends](build-run.md#targets-and-backends).
 
 ## devices
 
-`haxeon devices` reports connected Android devices.
+`haxeon devices` queries connected Android devices via `adb` and prints their serial numbers and states. Pass a serial
+to `haxeon run --target android --device SERIAL` when more than one device is attached.

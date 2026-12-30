@@ -1,5 +1,5 @@
 import RustDemo;
-import Vec2;
+import RustDemo.Vec2;
 import std.bytes.Bytes;
 
 function main() {

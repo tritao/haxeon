@@ -95,12 +95,23 @@ import Command from '../Command.astro';
 </section>
 
 <style>
+  .tools {
+    row-gap: var(--hx-space-6);
+  }
   .tools > div {
     border-top: 2px solid var(--sl-color-gray-5);
     padding-top: var(--hx-space-4);
     display: grid;
-    gap: var(--hx-space-2);
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: var(--hx-space-2);
     align-content: start;
     min-width: 0;
+  }
+  .tools > div > :global(.command-strip) {
+    display: flex;
+  }
+  .tools > div > :global(.command-strip .frame) {
+    width: 100%;
   }
 </style>

@@ -1,7 +1,5 @@
 function label(name:Null<String>):String {
-	if (name == null)
-		return "anonymous";
-	return name.toUpperCase();
+	return name?.toUpperCase() ?? "anonymous";
 }
 
 function main():Void {

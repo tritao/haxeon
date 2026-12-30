@@ -23,14 +23,11 @@ const output = `- Buy milk
       <h1 id="_top" tabindex="-1">{title}</h1>
       <p class="lede">{description}</p>
       <div class="ctas">
-        <a class="btn primary" href={docsUrl('guides/00-get-started.md')}>Get started</a><a
-          class="btn ghost"
-          href={docsUrl('guides/02-live-editing.md')}
-        >
-          See live editing
-        </a>
+        <a class="btn primary" href={docsUrl('guides/00-get-started.md')}>Get started</a>
+        <a class="btn ghost" href="/playground/">Try in browser</a>
+        <a class="btn ghost" href={docsUrl('guides/02-live-editing.md')}>See live editing</a>
       </div>
-      <p class="maturity">Pre-1.0 and changing fast. <a href="/download/">Download or build from source</a></p>
+      <p class="maturity">Pre-1.0 and changing fast. <a href="/download/">Download or build from source</a> · <a href={docsUrl('coming-from/README.md')}>Migration guides</a></p>
     </div>
     <CodeCard
       lang="haxe"

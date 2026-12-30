@@ -1,24 +1,11 @@
 # Null safety
 
-Use `Null<T>` when a value can be absent. `pop()` returns `null` when you call it on an empty array.
-After the early return in `label`, the remaining path has a present string. Use `??` to supply a default,
-as with the missing map entry here. You can also write the whole body of `label` as
-`return name?.toUpperCase() ?? "anonymous";`. The call is skipped when `name` is null.
-
-Haxeon checks a package in strict mode by default. This example spells out the setting in `haxeon.toml`.
-
-```toml
-entry = "Main"
-nullSafety = "strict"
-```
-
-See the [null safety reference](../reference/LANGUAGE_SUPPORT.md#null-safety) for the modes and the checks they apply.
+Use `Null<T>` when a value can be absent. `pop()` returns `null` on an empty array, and `map.get` returns `null` for a
+missing key. Optional chaining `?.` skips the call when the receiver is `null`, and `??` supplies a default:
 
 ```haxe
 function label(name:Null<String>):String {
-	if (name == null)
-		return "anonymous";
-	return name.toUpperCase();
+	return name?.toUpperCase() ?? "anonymous";
 }
 
 function main():Void {
@@ -37,4 +24,13 @@ anonymous
 Lin: 0
 ```
 
-[Example project](examples/null-safety/)
+Haxeon checks packages in strict mode by default. This example spells out the setting in `haxeon.toml`:
+
+```toml
+entry = "Main"
+nullSafety = "strict"
+```
+
+See the [null safety reference](../reference/LANGUAGE_SUPPORT.md#null-safety) for the modes and the checks they apply.
+
+[Example project](examples/null-safety/) · [Try in Playground](/playground/?sample=result)

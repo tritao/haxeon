@@ -125,17 +125,19 @@ samp {
   --ec-codePadBlk: 0px;
   --ec-codePadInl: 0px;
   --ec-codeFontSize: var(--sl-text-xs);
-  --ec-codeLineHt: normal;
+  --ec-codeLineHt: 1.45;
   min-width: 0;
 }
 
 .command-strip .frame {
   display: flex;
   align-items: center;
+  min-height: 2.25rem;
   gap: var(--hx-space-2);
   background: var(--hx-code-bg);
   border: 1px solid var(--hx-code-border);
   border-radius: var(--hx-radius-s);
+  box-shadow: none;
   padding: var(--hx-space-2) 10px;
 }
 

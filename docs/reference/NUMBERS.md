@@ -19,12 +19,23 @@ function main():Int {
 | `Int` | `abs()`, `min(other)`, `max(other)`, `clamp(low, high)`, `sign()` |
 | `Int64` | `abs()`, `min(other)`, `max(other)`, `clamp(low, high)`, `sign()`, `toInt()`, `toFloat()`, and the fields `high` and `low` |
 | `Float` | `abs()`, `min(other)`, `max(other)`, `clamp(low, high)`, `floor()`, `ceil()`, `round()`, `truncate()`, `toInt()`, `toInt64()`, `sqrt()`, `pow(exponent)`, `exp()`, `log()`, `sin()`, `cos()`, `tan()`, `atan2(x)`, `isNaN()`, `isFinite()` |
+| `Float32` | `abs()`, `min(other)`, `max(other)`, `clamp(low, high)`, `floor()`, `ceil()`, `round()`, `truncate()`, `isNaN()`, `isFinite()`, `toFloat()`, `toInt()` |
 
 Each sized integer type names its bounds the same way: `Int8.MIN`, `UInt8.MAX`, and likewise for `Int16`, `UInt16`,
 `UInt32` and `UInt64`.
 
-`clamp` with its low bound above its high bound throws. A `Float`'s `min` and `max` answer NaN when either value is NaN,
-and put `-0.0` below `0.0`.
+`clamp` with its low bound above its high bound throws. A `Float` or `Float32`'s `min` and `max` answer NaN when either
+value is NaN, and put `-0.0` below `0.0`.
+
+## Numeric literals
+
+Integer literals accept decimal, hexadecimal (`0x`), and binary (`0b`) prefixes. Any numeric literal may include `_`
+separators between digits for readability:
+
+- Decimal: `1_000`, `5_000_000_000`
+- Hexadecimal: `0xFF_00`
+- Binary: `0b1010_0110`
+- Floating-point: `1_250.5`
 
 ## Rounding and converting
 
@@ -40,9 +51,14 @@ becomes one where an `Int64` is expected, and a literal beyond the 32-bit range 
 `var big = 5000000000;`. The other way is said: `value.toInt()` keeps the low 32 bits, `value.toFloat()` is exact below
 2^53. `Int64.parse` reads one from text, as `Int.parse` does an `Int`.
 
-| Constant | Value |
-| --- | --- |
-| `Float.PI` | π |
-| `Float.E` | e, the base of the natural logarithm |
-| `Float.POSITIVE_INFINITY`, `Float.NEGATIVE_INFINITY` | the values beyond every finite one |
-| `Float.NaN` | not a number, the one value not equal to itself |
+| Constant | `Float` | `Float32` |
+| --- | --- | --- |
+| `MIN` | — | Greatest-magnitude negative finite value (`≈ -3.4028235e38`) |
+| `MAX` | — | Largest finite value (`≈ 3.4028235e38`) |
+| `PI` | π | π rounded to `Float32` |
+| `E` | e, base of the natural logarithm | e rounded to `Float32` |
+| `POSITIVE_INFINITY`, `NEGATIVE_INFINITY` | Values beyond every finite `Float` | Values beyond every finite `Float32` |
+| `NaN` | Not a number (`NaN != NaN`) | Not a number (`NaN != NaN`) |
+
+`Float32.toFloat()` widens to 64-bit `Float` without loss. `Float32.toInt()` truncates toward zero, saturates at
+`Int.MIN`/`Int.MAX`, and returns `0` for `NaN`.

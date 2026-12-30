@@ -41,14 +41,18 @@ jobs:
         working-directory: .
       - run: nice -n 10 npm run build:gpu-modules
       - run: nice -n 10 npm run build:api
-      # The live embeds on /ui/ and /gpu/: Emscripten and Wasm builds into public/, which the site build copies.
+      # The live embeds on /ui/, /gpu/ and /playground/: Emscripten and Wasm builds into public/, which the site build copies.
       - run: nice -n 10 npm run build:showcase
       - run: nice -n 10 npm run build:circuit-run
+      - run: nice -n 10 npm run build:playground
       - run: nice -n 10 npm run build
       - run: nice -n 10 npm run check:commands
         env:
           CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
       - run: nice -n 10 npm run check:embeds
+        env:
+          CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
+      - run: nice -n 10 npm run check:playground
         env:
           CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
       - run: nice -n 10 npm run check:download

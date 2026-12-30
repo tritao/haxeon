@@ -1,0 +1,298 @@
+// Verifies the built /playground/ page, standalone /playground/app/ bundle, and /language/#try embed:
+// - every asset stays under the static host file-size ceiling
+// - the WebGL2 editor boots with zero errors and Wasm LSP produces semantic tokens
+// - Find References (Shift+F12), Visual Code Folding (Ctrl+Shift+[ / ]), Outline (Ctrl+Shift+O / Esc)
+// - Ctrl+Enter compiles and runs the default sample in WebAssembly with IR
+// - @:test CodeLens detection and auto-import completion (additionalTextEdits) via #code=
+// - lazy IntersectionObserver embed mode on /language/#try
+import assert from 'node:assert/strict';
+import { existsSync, globSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launchChrome, origin, screenshot, serveDirectory } from './browser.mjs';
+
+const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+const appDir = join(dist, 'playground', 'app');
+const maxAssetBytes = 25 * 1024 * 1024;
+
+assert.ok(
+  existsSync(join(dist, 'playground', 'index.html')),
+  'dist/playground/index.html is missing: run npm run build first',
+);
+assert.ok(
+  existsSync(join(appDir, 'index.html')),
+  'dist/playground/app/index.html is missing: run npm run build:playground before npm run build',
+);
+assert.ok(
+  existsSync(join(dist, 'language', 'index.html')),
+  'dist/language/index.html is missing: run npm run build first',
+);
+
+for (const rel of globSync('**/*', { cwd: appDir }).sort()) {
+  const full = join(appDir, rel);
+  const info = statSync(full);
+  if (!info.isFile()) continue;
+  assert.ok(
+    info.size < maxAssetBytes,
+    `playground/app/${rel} is ${(info.size / (1024 * 1024)).toFixed(1)} MiB (must stay under 25 MiB)`,
+  );
+}
+
+function encodeCodeHash(files, sampleId = 'e2e-features') {
+  const payload = JSON.stringify({
+    v: 1,
+    s: sampleId,
+    f: files.map((f) => ({ p: f.path, c: f.code })),
+  });
+  return '#code=u:' + Buffer.from(payload, 'utf8').toString('base64url');
+}
+
+async function readSnapshot(frame) {
+  return await frame.evaluate(() => window.haxeonPlayground?.snapshot?.() ?? null).catch(() => null);
+}
+
+async function waitForSnapshot(frame, predicate, label, timeoutMs = 90_000) {
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  while (Date.now() < deadline) {
+    last = await readSnapshot(frame);
+    if (last && predicate(last)) return last;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error(`Timed out waiting for ${label}; last snapshot: ${JSON.stringify(last)}`);
+}
+
+async function waitForFold(page, frame, timeoutMs = 30_000) {
+  // foldingRange is fetched asynchronously right after LSP initialize; retry Ctrl+Shift+[ until it lands.
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  while (Date.now() < deadline) {
+    last = await readSnapshot(frame);
+    if (last && last.collapsedFoldCount >= 1) return last;
+    if (last && last.collapsedFoldCount === 0) {
+      await page.keyboard.press('Control+Shift+BracketLeft');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  }
+  throw new Error(`Timed out waiting for visual code fold; last snapshot: ${JSON.stringify(last)}`);
+}
+
+const browser = await launchChrome();
+try {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await serveDirectory(context, dist);
+  const page = await context.newPage();
+
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+  });
+
+  // --- 1. Core /playground/ boot, Find References, Folding, Outline, and Run ---
+  assert.equal((await page.goto(`${origin}/playground/`)).status(), 200);
+
+  const fullScreen = page.locator('[data-playground-fullscreen]');
+  await fullScreen.waitFor();
+  assert.ok(
+    (await fullScreen.getAttribute('href'))?.includes('/playground/app/'),
+    'Full-screen link points to /playground/app/',
+  );
+
+  const iframeEl = page.locator('#haxeon-playground-frame');
+  await iframeEl.waitFor();
+  const status = page.locator('[data-playground-status]');
+  await status.waitFor({ state: 'hidden', timeout: 60_000 });
+
+  const frame = await iframeEl.elementHandle().then((h) => h?.contentFrame());
+  assert.ok(frame, 'Playground iframe contentFrame is available');
+  assert.equal(
+    await frame.locator('#status').isVisible(),
+    false,
+    'Inner iframe #status stays hidden when outer shell overlay is active',
+  );
+  await frame.locator('#canvas').waitFor({ state: 'visible', timeout: 30_000 });
+
+  const readySnap = await waitForSnapshot(
+    frame,
+    (s) => s.lspReady === true && s.semanticTokens > 0 && s.diagnostics === 0,
+    'LSP ready with semantic tokens',
+  );
+
+  // Focus the canvas and place caret inside `Cell` on line 1 (`struct Cell implements Hashable {`).
+  const box = await iframeEl.boundingBox();
+  assert.ok(box && box.width > 400 && box.height > 400, 'Playground iframe has desktop dimensions');
+  await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.45);
+
+  await page.keyboard.press('Control+Home');
+  await waitForSnapshot(frame, (s) => s.cursorLine === 1 && s.cursorCol === 1, 'caret at line 1 col 1', 10_000);
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
+  await waitForSnapshot(frame, (s) => s.cursorLine === 1 && s.cursorCol === 9, 'caret inside Cell identifier', 10_000);
+
+  // Find References (Shift+F12): `Cell` appears 4 times in the default structs sample.
+  await page.keyboard.press('Shift+F12');
+  const refsSnap = await waitForSnapshot(
+    frame,
+    (s) => s.activeTab === 'refs' && s.referencesCount >= 2,
+    'Shift+F12 Find References for Cell',
+    30_000,
+  );
+
+  // Visual Code Folding (Ctrl+Shift+[ / Ctrl+Shift+]): caret is on `struct Cell ... {` header line.
+  const foldedSnap = await waitForFold(page, frame, 30_000);
+  await page.keyboard.press('Control+Shift+BracketRight');
+  const unfoldedSnap = await waitForSnapshot(
+    frame,
+    (s) => s.collapsedFoldCount === 0,
+    'Ctrl+Shift+] unfold',
+    15_000,
+  );
+
+  // Go to Symbol / Outline (Ctrl+Shift+O / Escape).
+  await page.keyboard.press('Control+Shift+O');
+  const outlineSnap = await waitForSnapshot(
+    frame,
+    (s) => s.outlineOpen === true && s.outlineCount >= 2,
+    'Ctrl+Shift+O Outline open with symbols',
+    30_000,
+  );
+  await page.keyboard.press('Escape');
+  await waitForSnapshot(frame, (s) => s.outlineOpen === false, 'Escape closes Outline', 10_000);
+
+  // Compile and Run with Ctrl+Enter.
+  await page.keyboard.press('Control+Enter');
+  const runSnap = await waitForSnapshot(
+    frame,
+    (s) => typeof s.runStatus === 'string' && s.runStatus.startsWith('Ran in ') && s.outputCount > 0 && s.hasIr === true,
+    'Ctrl+Enter WebAssembly run + IR',
+  );
+
+  await screenshot(page, 'playground-desktop');
+
+  // --- 2. @:test CodeLens + Auto-Import Completion (+imp / additionalTextEdits) ---
+  const featureFiles = [
+    {
+      path: 'Main.hx',
+      code: [
+        'import std.test.Expect;',
+        '',
+        '@:test',
+        'function adds():Void {',
+        '\tExpect.equal(1 + 1, 2);',
+        '}',
+        '',
+        'function main():Void {',
+        '\tfinal t = ZqT;',
+        '}',
+        '',
+      ].join('\n'),
+    },
+    {
+      path: 'Helper.hx',
+      code: [
+        'struct ZqToken implements Equatable {',
+        '\tpublic final id:Int;',
+        '}',
+        '',
+      ].join('\n'),
+    },
+  ];
+  const featureUrl = `${origin}/playground/app/index.html?shell=1${encodeCodeHash(featureFiles, 'e2e-features')}`;
+  assert.equal((await page.goto(featureUrl)).status(), 200);
+  await page.locator('#canvas').waitFor({ state: 'visible', timeout: 30_000 });
+
+  await waitForSnapshot(
+    page,
+    (s) => s.lspReady === true && s.sampleId === 'e2e-features' && s.fileCount === 2 && s.semanticTokens > 0,
+    'feature snippet LSP ready',
+  );
+
+  const lensSnap = await waitForSnapshot(
+    page,
+    (s) => s.codeLensCount >= 1,
+    '@:test Run Test CodeLens',
+    30_000,
+  );
+
+  // Move caret to right after `ZqT` on line 9 (`\tfinal t = ZqT;`).
+  const canvasBox = await page.locator('#canvas').boundingBox();
+  assert.ok(canvasBox && canvasBox.width > 400 && canvasBox.height > 400, 'Standalone canvas has desktop dimensions');
+  await page.mouse.click(canvasBox.x + canvasBox.width * 0.35, canvasBox.y + canvasBox.height * 0.45);
+  await page.keyboard.press('Control+End');
+  const endSnap = await waitForSnapshot(page, (s) => s.cursorLine >= 10, 'caret at end of feature snippet', 10_000);
+  for (let line = endSnap.cursorLine; line > 9; line--) {
+    await page.keyboard.press('ArrowUp');
+  }
+  await waitForSnapshot(page, (s) => s.cursorLine === 9, 'caret on ZqT line', 10_000);
+  await page.keyboard.press('End');
+  await waitForSnapshot(page, (s) => s.cursorLine === 9 && s.cursorCol === 16, 'caret at end of ZqT line', 10_000);
+  await page.keyboard.press('ArrowLeft');
+  await waitForSnapshot(page, (s) => s.cursorLine === 9 && s.cursorCol === 15, 'caret after ZqT prefix', 10_000);
+
+  await page.keyboard.press('Control+Space');
+  const cmpSnap = await waitForSnapshot(
+    page,
+    (s) => s.completionOpen === true && s.completionLoading === false && s.completions >= 1,
+    'auto-import completion popup for ZqT',
+    30_000,
+  );
+  await page.keyboard.press('Enter');
+  const importSnap = await waitForSnapshot(
+    page,
+    (s) => s.completionOpen === false && typeof s.toast === 'string' && s.toast.startsWith('Auto-imported '),
+    'auto-import toast after accepting ZqToken',
+    15_000,
+  );
+  assert.ok(
+    importSnap.toast.includes('Helper.ZqToken'),
+    `Expected auto-import toast to reference Helper.ZqToken, got: ${importSnap.toast}`,
+  );
+
+  // --- 3. Embed Mode on /language/#try ---
+  assert.equal((await page.goto(`${origin}/language/`)).status(), 200);
+  const embedHost = page.locator('#try haxeon-playground');
+  await embedHost.waitFor();
+  await embedHost.scrollIntoViewIfNeeded();
+
+  const embedIframeEl = embedHost.locator('iframe[data-pg-frame]');
+  await embedIframeEl.waitFor();
+  const deadline = Date.now() + 15_000;
+  let embedSrc = '';
+  while (Date.now() < deadline) {
+    embedSrc = (await embedIframeEl.getAttribute('src')) ?? '';
+    if (embedSrc) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok(embedSrc.includes('/playground/app/index.html'), `Embed iframe src missing app path: ${embedSrc}`);
+  assert.ok(embedSrc.includes('embed=1'), `Embed iframe src missing embed=1: ${embedSrc}`);
+
+  await embedHost.locator('iframe[data-pg-frame][data-ready="1"]').waitFor({ timeout: 60_000 });
+  await embedHost.locator('[data-pg-status]').waitFor({ state: 'hidden', timeout: 30_000 });
+
+  const embedFrame = await embedIframeEl.elementHandle().then((h) => h?.contentFrame());
+  assert.ok(embedFrame, 'Embed iframe contentFrame is available');
+  const embedSnap = await waitForSnapshot(
+    embedFrame,
+    (s) => s.embedMode === true && s.lspReady === true && s.semanticTokens > 0 && s.diagnostics === 0,
+    'embedMode LSP ready on /language/#try',
+  );
+  await screenshot(page, 'playground-embed');
+
+  assert.deepEqual(errors, [], `Playground emitted console/page errors:\n${errors.join('\n')}`);
+  console.log(
+    [
+      `Playground verified:`,
+      `LSP ready (${readySnap.semanticTokens} semantic tokens, 0 diagnostics)`,
+      `refs=${refsSnap.referencesCount}`,
+      `fold=${foldedSnap.collapsedFoldCount}->${unfoldedSnap.collapsedFoldCount}`,
+      `outline=${outlineSnap.outlineCount}`,
+      `codeLens=${lensSnap.codeLensCount}`,
+      `autoImport="${importSnap.toast}" (${cmpSnap.completions} item${cmpSnap.completions === 1 ? '' : 's'})`,
+      `embed=${embedSnap.embedMode}`,
+      `${runSnap.runStatus} (${runSnap.outputCount} output lines, IR ready).`,
+    ].join(', '),
+  );
+  await context.close();
+} finally {
+  await browser.close();
+}

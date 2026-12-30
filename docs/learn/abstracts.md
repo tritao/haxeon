@@ -1,8 +1,7 @@
 # Abstracts
 
-Use an abstract to give an underlying value a distinct type and its own operations. `Metres` wraps a
-`Float`. Inside the abstract, `this` is the underlying value. Callers construct `Metres` explicitly and
-use its method to convert to centimetres.
+Use an `abstract` to give an existing value a distinct type and its own operations with zero runtime wrapper cost.
+Inside the abstract, `this` is the underlying `Float`:
 
 ```haxe
 abstract Metres(Float) {
@@ -25,6 +24,7 @@ function main():Void {
 150 cm
 ```
 
-[Example project](examples/abstracts/)
+Reach for an `abstract` when you want a zero-cost unit or ID type over a primitive; use a single-field `struct` when
+you need a distinct runtime type that implements interfaces like `Hashable` or carries its own reflection metadata.
 
-[Language support](../reference/LANGUAGE_SUPPORT.md)
+[Example project](examples/abstracts/) · [Language support](../reference/LANGUAGE_SUPPORT.md)

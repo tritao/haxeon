@@ -1,0 +1,200 @@
+---
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import SplashPage from '../layouts/SplashPage.astro';
+import Card from '../components/Card.astro';
+import { docsUrl, repositorySource } from '../../docs.mjs';
+
+const built = existsSync(join(__SITE_ROOT__, 'public', 'playground', 'app', 'index.html'));
+const playgroundSource = repositorySource('packages/ui/examples/playground');
+const lspSource = repositorySource('src/editor/lsp/WebLspMain.hx');
+const tourUrl = docsUrl('guides/00-get-started.md');
+---
+
+<SplashPage
+  title="Playground"
+  description="Write, inspect, and run Haxeon directly in the browser with Haxeon’s UI toolkit, language server, and WebAssembly compiler."
+>
+  <section class="page-intro playground-section">
+    <div class="wrap playground-wrap">
+      <div class="playground-head">
+        <div>
+          <h1 id="_top" tabindex="-1">Haxeon Playground</h1>
+          <p class="lede">
+            Both the code editor and the Haxeon language server run locally in your browser via WebAssembly — live diagnostics,
+            completions, hover types, semantic highlighting, formatting, and one-click WebAssembly execution.
+          </p>
+        </div>
+        <div class="ctas">
+          {built && (
+            <a class="btn primary" href="/playground/app/" target="_blank" rel="noopener" data-playground-fullscreen>
+              Open full screen ↗
+            </a>
+          )}
+          <a class="btn ghost" href={playgroundSource}>Editor source</a>
+          <a class="btn ghost" href={lspSource}>Wasm LSP entry</a>
+        </div>
+      </div>
+
+      {built ? (
+        <div class="playground-shell" data-playground-shell>
+          <iframe
+            id="haxeon-playground-frame"
+            title="Haxeon Playground"
+            data-src="/playground/app/index.html"
+            allow="clipboard-read; clipboard-write"
+          />
+          <p class="playground-status" role="status" data-playground-status>Loading Haxeon Playground…</p>
+        </div>
+      ) : (
+        <div class="playground-unbuilt">
+          <Card>
+            <h2>Playground bundle not built yet</h2>
+            <p>
+              Run <code>npm run build:playground</code> in <code>site/</code> before building or serving the site to compile the
+              WebGL2 Haxeon UI editor, the Wasm language server, and the bundled standard library into <code>site/public/playground/app/</code>.
+            </p>
+            <p><a href={tourUrl}>Get started locally →</a></p>
+          </Card>
+        </div>
+      )}
+
+      <div class="grid three playground-notes">
+        <Card>
+          <h3>Haxeon UI + EditorKit</h3>
+          <p>
+            The editor is built with <code>haxeon-ui</code> and <code>haxeon-editor</code> (SumTree rope, virtualized text layout,
+            retained line-number gutter, wavy diagnostic underlines, completion and hover popups) compiled to WebGL2/WebAssembly.
+          </p>
+        </Card>
+        <Card>
+          <h3>Real Haxeon LSP in a Web Worker</h3>
+          <p>
+            The exact same <code>LspProtocol</code> and <code>LanguageService</code> behind <code>haxeon lsp</code> run in a
+            background Web Worker with the standard library loaded into an in-memory filesystem.
+          </p>
+        </Card>
+        <Card>
+          <h3>Compile &amp; Run in the Browser</h3>
+          <p>
+            Clicking <strong>Run</strong> (or pressing <kbd>Ctrl</kbd>+<kbd>Enter</kbd>) compiles your code to a standalone
+            <code>wasm32</code> module inside the worker and runs it immediately — no server round-trip.
+          </p>
+        </Card>
+      </div>
+    </div>
+  </section>
+</SplashPage>
+
+<script>
+  const frame = document.querySelector<HTMLIFrameElement>('#haxeon-playground-frame');
+  const status = document.querySelector<HTMLElement>('[data-playground-status]');
+  const fullScreen = document.querySelector<HTMLAnchorElement>('[data-playground-fullscreen]');
+  if (frame) {
+    const currentTheme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+    const url = new URL(frame.dataset.src!, location.href);
+    const pageParams = new URLSearchParams(location.search);
+    for (const key of ['sample', 'embed', 'autorun']) {
+      const val = pageParams.get(key);
+      if (val !== null) url.searchParams.set(key, val);
+    }
+    url.searchParams.set('theme', currentTheme());
+    if (location.hash) url.hash = location.hash;
+    if (fullScreen) fullScreen.href = url.href;
+    url.searchParams.set('shell', '1');
+    frame.src = url.href;
+
+    window.addEventListener('message', (event) => {
+      if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
+      if (event.data?.type === 'haxeon-app') {
+        if (event.data.state === 'ready') {
+          frame.dataset.ready = '1';
+          if (status) status.hidden = true;
+        } else if (event.data.state === 'failed' && status) {
+          status.hidden = false;
+          status.textContent = 'The playground could not load in this browser.';
+        }
+      } else if (event.data?.type === 'haxeon-hash' && typeof event.data.hash === 'string') {
+        history.replaceState(null, '', event.data.hash);
+        if (fullScreen) {
+          const next = new URL(fullScreen.href, location.href);
+          next.hash = event.data.hash;
+          fullScreen.href = next.href;
+        }
+      }
+    });
+
+    const observer = new MutationObserver(() => {
+      const theme = currentTheme();
+      frame.contentWindow?.postMessage({ type: 'haxeon-theme', theme }, location.origin);
+      if (fullScreen) {
+        const next = new URL(fullScreen.href, location.href);
+        next.searchParams.set('theme', theme);
+        fullScreen.href = next.href;
+      }
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
+</script>
+
+<style>
+  .playground-section {
+    padding-block-start: var(--hx-space-5);
+  }
+  .playground-wrap {
+    display: grid;
+    gap: var(--hx-space-5);
+  }
+  .playground-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--hx-space-4);
+  }
+  .playground-head .lede {
+    max-width: 68ch;
+    margin-block-start: var(--hx-space-2);
+  }
+  .playground-shell {
+    position: relative;
+    width: 100%;
+    height: min(76vh, 760px);
+    min-height: 520px;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-m);
+    overflow: hidden;
+    background: var(--sl-color-bg-nav);
+  }
+  .playground-shell iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+  .playground-shell iframe[data-ready='1'] {
+    opacity: 1;
+  }
+  .playground-status {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    padding: 0.6rem 1rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-s);
+    background: color-mix(in srgb, var(--sl-color-bg) 92%, transparent);
+    color: var(--sl-color-gray-2);
+    font-family: var(--sl-font-mono);
+    font-size: var(--sl-text-xs);
+    pointer-events: none;
+  }
+  .playground-status[hidden] {
+    display: none;
+  }
+  .playground-notes {
+    margin-block-start: var(--hx-space-2);
+  }
+</style>

@@ -130,3 +130,25 @@ reader.next(); // Integer(1)
 `ObjectStart`, a field's `Name` and `ObjectEnd`, then `End` once the one value is read and only white space follows.
 When the text is not JSON it answers `Failed(error)`, and the same from then on. `skipValue(token)` moves past the value
 a token starts. The reader refuses the same things `parse` does, as it reaches them.
+
+## Typed JSON and TOML serialization
+
+For concrete models, Haxeon generates codecs directly from your declarations without a version envelope, using the
+same schema model as [JsonWire](JSON_WIRE.md) and [MessagePack](MESSAGEPACK.md):
+
+| Entry point | Signature / behavior |
+| --- | --- |
+| `std.json.Json.encode(value)` | Encodes a concrete value as plain JSON text. `Int64` emits as a JSON number; `Map<String, V>` and `Map<Int, V>` emit as objects; classes, structs, and typedefs emit as objects keyed by field name. |
+| `std.json.Json.decode<T>(text)` | Returns `Result<T, WireError>`. Unknown fields are ignored, missing `Null<T>` fields decode as `null`, and fields with default initializers keep their defaults when omitted. |
+| `std.toml.Toml.decode<T>(text)` | Decodes TOML tables, nested `[sections]`, and `[[arrays]]` of tables into the same typed models, returning `Result<T, WireError>`. |
+
+Supported mapping rules and metadata:
+
+- **Raw-value enums** (`enum Role:String`, `enum StatusCode:Int`) serialize directly as their underlying string or
+  integer values and reject unknown raw values on decode.
+- **`@:rename("name")`** overrides the serialized key of a field or the wire name of an enum case.
+- **`@:omitNull`** on a nullable field — or on an entire class, typedef, or enum — omits `null` fields during encoding.
+- **`@:wire(tag = "type")`** on an enum encodes cases as internally tagged objects
+  (`{"type":"user_joined","user":"Ada"}`), accepting the tag field in any position on decode.
+- **`JsonValue` passthrough:** a field typed as `JsonValue` embeds or captures arbitrary untyped JSON inside an
+  otherwise typed model.

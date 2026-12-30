@@ -1,48 +1,29 @@
-enum ParseError {
-	Empty;
-	BadDigit(at:Int);
+import std.text.ParseError;
+
+enum PortError {
+	BadNumber(cause:ParseError);
+	OutOfRange(value:Int);
 }
 
-enum ConfigError {
-	Unreadable(cause:ParseError);
-	OutOfRange(port:Int);
+function parsePort(text:String):Result<Int, PortError> {
+	final value = Int.parse(text).mapErr(PortError.BadNumber)?;
+	return value < 1 || value > 65535 ? Err(OutOfRange(value)) : Ok(value);
 }
 
-function parsePort(text:String):Result<Int, ParseError> {
-	if (text.isEmpty())
-		return Err(Empty);
-	var value = 0, at = 0;
-	for (code in text.codePoints()) {
-		if (code < "0".code || code > "9".code)
-			return Err(BadDigit(at));
-		value = value * 10 + code - "0".code;
-		at++;
-	}
-	return Ok(value);
-}
-
-function port(text:String):Result<Int, ConfigError> {
-	var value = parsePort(text).mapErr(ConfigError.Unreadable)?;
-	if (value > 65535)
-		return Err(OutOfRange(value));
-	return Ok(value);
-}
-
-function check(text:String):Result<Void, ConfigError> {
-	port(text)?;
+function check(text:String):Result<Void, PortError> {
+	parsePort(text)?;
 	return Ok();
 }
 
 function describe(text:String):String
-	return switch port(text) {
+	return switch parsePort(text) {
 		case Ok(value): 'port $value';
-		case Err(Unreadable(Empty)): "no port given";
-		case Err(Unreadable(BadDigit(at))): 'not a digit at $at';
+		case Err(BadNumber(_)): 'not a number: "$text"';
 		case Err(OutOfRange(value)): '$value is out of range';
 	}
 
 function main():Void {
-	for (text in ["8080", "", "80a", "70000"])
+	for (text in ["8080", "abc", "70000"])
 		println(describe(text));
 	println(parsePort("41").map(value -> value + 1).unwrapOr(0));
 	println(check("443").isOk());

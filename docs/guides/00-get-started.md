@@ -1,15 +1,15 @@
 # Get started
 
-This page installs what you need to build apps with Haxeon: a C and C++ toolchain with CMake, then Haxeon itself from a
-release archive. No checkout of Haxeon's sources is needed. Then [Your first app](01-first-app.md) makes an app with it.
+This guide installs everything you need to build Haxeon apps from a release archive: a C and C++ toolchain, CMake, and the
+`haxeon` CLI. You do not need a source checkout. Next, [Your first app](01-first-app.md) creates and runs a counter app.
 
 Haxeon is pre-1.0: the language, the CLI and the packages may change between releases.
 
 ## Install a C and C++ toolchain and CMake
 
-The app template uses Haxeon's UI package, which is partly written in C and C++. A desktop build needs a C and C++
-compiler, CMake 3.24 or later and Ninja. A pure Haxe console program can run in development mode without these tools;
-its ahead-of-time release build needs a native toolchain.
+The app template uses Haxeon's UI package, which includes C and C++ code. Desktop app builds need a C and C++
+compiler, CMake 3.24 or later (required by the SDK's desktop runners), and Ninja. Pure Haxe console programs run in
+development mode without these tools; ahead-of-time release builds need a native toolchain.
 
 On Debian, Ubuntu and their derivatives, which also installs the development files of GTK, OpenGL and Fontconfig that an
 app's window needs:
@@ -41,8 +41,8 @@ winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --ad
 winget install Kitware.CMake
 ```
 
-A full Visual Studio with the "Desktop development with C++" workload serves as well. Haxeon finds it by itself: there
-is no need to start a developer prompt.
+Full Visual Studio with the "Desktop development with C++" workload works too. Haxeon detects it automatically—no
+developer prompt required.
 
 ## Install Haxeon
 
@@ -100,23 +100,18 @@ ok: Fontconfig development files (pkg-config fontconfig)
 A `missing:` line names what it did not find, and the end of the report prints the command above that installs it on
 your system. [The doctor reference](../reference/cli/project.md#doctor) says what each check looks at.
 
-## Debug in VS Code
+## Editor and debugging
 
-Download `haxeon-vscode-VERSION.vsix` from the [releases page](https://github.com/tritao/haxeon/releases) and install
-it:
+Install `haxeon-vscode-VERSION.vsix` from the [releases page](https://github.com/tritao/haxeon/releases) for diagnostics,
+completion, and integrated debugging:
 
 ```sh
 code --install-extension haxeon-vscode-VERSION.vsix
 ```
 
-Open a folder containing `haxeon.toml`, set a breakpoint in a `.hx` file,
-and press **F5**. If prompted, choose **Haxeon**. The extension builds and starts the host development target
-with its bundled debugger so you can step through the code and inspect the call stack and variables.
-
-The debugger supports x64 Linux, Windows, and Intel macOS. If VS Code cannot find the CLI on its `PATH`,
-set `haxeon.server.path` to the Haxeon executable. To attach to a local application instead, start it with
-`haxeon run --debug-port 6112` and add a **Haxeon: Attach** configuration with the same port. Attaching to
-an already running process requires the OS's native debugging permissions.
+Open a folder containing `haxeon.toml`, set a breakpoint in a `.hx` file, and press **F5**. The debugger supports x64
+Linux, Windows, and Intel macOS; Apple Silicon macOS is not supported yet. See
+[Editor, LSP, and debugging](../reference/EDITOR_AND_LSP.md) for attach configurations, permissions, and LSP features.
 
 ## Next
 

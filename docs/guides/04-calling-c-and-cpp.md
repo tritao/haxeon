@@ -7,10 +7,12 @@ toolchain through CMake, as part of the project's build.
 
 In this guide you wrap a tiny C library and a small C++ class in a project and call them from Haxe. The finished
 project is in [examples/04-calling-c-and-cpp/geometry-demo](examples/04-calling-c-and-cpp/geometry-demo/). It builds
-and runs on Linux.
+and runs on Linux. On macOS and Windows, install Clang (`clang` on `PATH`—via Xcode/Homebrew on macOS or LLVM on
+Windows) and pass the matching `--target` triple when running `haxeon ffi import` manually (for example
+`arm64-apple-darwin` or `x86_64-pc-windows-msvc`).
 
 You need the C and C++ toolchain and CMake that [Get started](00-get-started.md) installs (`haxeon doctor` checks them),
-and Clang as `clang` on `PATH` for the importer.
+plus `clang` on `PATH` for the importer. For calling a Rust crate, see [Calling a Rust crate](07-calling-rust.md).
 
 ## The project
 
@@ -217,6 +219,8 @@ function main() {
 	Geometry.pathAdd(path.borrow(), corner);
 	println('path length: ${Geometry.pathLength(path.borrow())}');
 	path.close();
+	// ...
+}
 ```
 
 - `Point()` makes a zeroed `geo_point` in memory Haxe manages. The `x` and `y` properties read and write its
@@ -268,18 +272,17 @@ Its recipe selects the class, asks for its constructor and destructor (`cxxLifet
 }
 ```
 
-The `direct` profile calls the compiled C++ functions themselves, so every method must be `noexcept`. For methods that
-can throw, leave out `profile` and set `"cxxThunks": true`: the build then generates and compiles small C++ wrappers
-that turn an exception into a Haxe exception.
-The generated `Circle` class has `create()` for the constructor, the methods, and `close()` for the destructor:
+The `direct` profile calls the compiled C++ functions directly, so every method must be `noexcept`. For methods that
+can throw, omit `profile` and set `"cxxThunks": true`: the build then generates C++ wrappers that translate C++
+exceptions into Haxe exceptions. The generated `Circle` class exposes `create()` for the constructor, its methods, and
+`close()` for the destructor. Add these calls to `main()`:
 
 ```haxe
-	// A C++ class: create() runs its constructor, close() its destructor.
-	var circle = Circle.create(1.0);
-	circle.scale(2.0);
-	println('circle area: ${circle.area()}');
-	circle.close();
-}
+// A C++ class: create() runs its constructor, close() its destructor.
+var circle = Circle.create(1.0);
+circle.scale(2.0);
+println('circle area: ${circle.area()}');
+circle.close();
 ```
 
 ## Run it
@@ -306,124 +309,9 @@ them, are packaged this way. The desktop runner adds each `[native.cmake]` proje
 that lists `sources` in `[native]` instead, it builds a shared library named after the package with the `.hdll`
 suffix. Ship the native libraries with the executable ([Shipping](05-shipping.md)).
 
-## Calling a Rust crate
-
-You can also build a Rust crate as a shared library (`cdylib`) and call it through a handwritten `.hxi` interface—no C
-header or Clang import needed. The finished project is in
-[examples/04-calling-c-and-cpp/rust-demo](examples/04-calling-c-and-cpp/rust-demo/), and requires `cargo` on `PATH`.
-
-Configure `native/Cargo.toml` to emit a `cdylib`:
-
-```toml
-[package]
-name = "rust_demo"
-version = "0.1.0"
-edition = "2021"
-
-[lib]
-name = "rust_demo"
-crate-type = ["cdylib"]
-```
-
-Export C-ABI records with `#[repr(C)]` and functions with `#[no_mangle] pub extern "C" fn` in `native/src/lib.rs`:
-
-```rust
-#[repr(C)]
-pub struct Vec2 {
-    pub x: f64,
-    pub y: f64,
-}
-
-#[no_mangle]
-pub extern "C" fn rust_demo_add(a: i32, b: i32) -> i32 {
-    a.wrapping_add(b)
-}
-
-#[no_mangle]
-pub extern "C" fn rust_demo_dot(a: *const Vec2, b: *const Vec2) -> f64 {
-    if a.is_null() || b.is_null() {
-        return 0.0;
-    }
-    let a = unsafe { &*a };
-    let b = unsafe { &*b };
-    a.x * b.x + a.y * b.y
-}
-
-#[no_mangle]
-pub extern "C" fn rust_demo_fnv1a(ptr: *const u8, len: i32) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    if ptr.is_null() || len <= 0 {
-        return hash;
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
-    for &byte in bytes {
-        hash ^= byte as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
-}
-```
-
-Describe those symbols in `ffi/rust_demo.hxi`:
-
-```hxi
-interface RustDemo @target("portable") @library("rust_demo") {
-	struct Vec2 {
-		x: f64;
-		y: f64;
-	}
-
-	extern fn add(a: i32, b: i32) -> i32 @symbol("rust_demo_add");
-	extern fn dot(a: ptr<const<Vec2>>, b: ptr<const<Vec2>>) -> f64 @symbol("rust_demo_dot");
-	extern fn fnv1a(ptr: ptr<const<u8>> @in_array("len"), len: u32) -> u64 @symbol("rust_demo_fnv1a");
-}
-```
-
-Point `haxeon.toml` at the crate with `[native] cargo` and list the `.hxi` file under `[ffi]`:
-
-```toml
-[native]
-cargo = { manifest = "native/Cargo.toml", library = "rust_demo" }
-
-[ffi]
-interfaces = ["ffi/rust_demo.hxi"]
-```
-
-Import `RustDemo` and `Vec2` in `src/Main.hx` and call them:
-
-```haxe
-import RustDemo;
-import Vec2;
-import std.bytes.Bytes;
-
-function main() {
-	println('add(19, 23) = ${RustDemo.add(19, 23)}');
-
-	var a = Vec2();
-	a.x = 3.0;
-	a.y = 4.0;
-	var b = Vec2();
-	b.x = 2.0;
-	b.y = -1.0;
-	println('dot((3, 4), (2, -1)) = ${RustDemo.dot(a, b)}');
-
-	var payload = Bytes.ofString("hello from haxeon");
-	var hash = RustDemo.fnv1a(payload);
-	println('fnv1a("hello from haxeon") = $hash');
-}
-```
-
-`haxeon run` builds the crate with `cargo build` (passing `--release` for release builds), copies the shared library
-into place, and prints:
-
-```text title="Output"
-add(19, 23) = 42
-dot((3, 4), (2, -1)) = 2
-fnv1a("hello from haxeon") = 1818943992655426218
-```
-
 ## Reference
 
+- [Calling a Rust crate](07-calling-rust.md): build a `cdylib` with Cargo and bind it with a handwritten `.hxi` file.
 - [C_HEADER_FFI.md](../reference/C_HEADER_FFI.md): the importer, the recipe and projection-map fields, the annotations
   (out-parameters, arrays, callbacks, byte buffers, spans), and the C++ profiles.
 - [NATIVE_MEMORY.md](../reference/NATIVE_MEMORY.md): records declared in Haxe with a C layout (`@:value @:repr("C")`),

@@ -10,10 +10,10 @@ import { docsUrl } from '../../../docs.mjs';
       <span class="eyebrow">What else you can build</span>
       <h2>The same language, beyond apps.</h2>
     </div>
-    <div class="grid four">
+    <div class="grid four other-uses">
       <Card>
         <h3><a href={docsUrl('reference/cli/project.md') + '#create'}>Tools</a></h3><Command
-          command="haxeon create my_tool -t console"
+          command="haxeon create cli -t console"
         /><p class="detail">Command-line programs, built into one executable.</p>
       </Card>
       <Card>
@@ -34,3 +34,17 @@ import { docsUrl } from '../../../docs.mjs';
     </div>
   </div>
 </section>
+
+<style>
+  .other-uses > :global(.card) {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: var(--hx-space-3);
+  }
+  .other-uses > :global(.card > .command-strip) {
+    display: flex;
+  }
+  .other-uses > :global(.card > .command-strip .frame) {
+    width: 100%;
+  }
+</style>

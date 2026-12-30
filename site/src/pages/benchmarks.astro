@@ -1972,42 +1972,171 @@ const strippedNote =
         `<text x="16" y="${pad.t + ph / 2}" text-anchor="middle" transform="rotate(-90 16 ${pad.t + ph / 2})" class="axis-title">Runtime geomean (lower is faster)</text>`,
       );
 
-      // Compute non-overlapping label positions cleanly, accounting for label width.
-      const placed: { x0: number; x1: number; y: number }[] = [];
-      const sortedPts = [...pts].sort((a: any, b: any) => (a.isHaxeon ? 1 : 0) - (b.isHaxeon ? 1 : 0));
-      for (const p of sortedPts) {
+      // Compute non-overlapping label positions against all dots, previously placed labels,
+      // the sweet-spot caption, and the plot bounds.
+      type Box = { x0: number; y0: number; x1: number; y1: number };
+      const overlapArea = (a: Box, b: Box) => {
+        const dx = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+        const dy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+        return dx > 0 && dy > 0 ? dx * dy : 0;
+      };
+      const padded = (b: Box, mx: number, my: number = mx): Box => ({
+        x0: b.x0 - mx,
+        y0: b.y0 - my,
+        x1: b.x1 + mx,
+        y1: b.y1 + my,
+      });
+      const boxDistToPoint = (b: Box, px: number, py: number) => {
+        const dx = px < b.x0 ? b.x0 - px : px > b.x1 ? px - b.x1 : 0;
+        const dy = py < b.y0 ? b.y0 - py : py > b.y1 ? py - b.y1 : 0;
+        return Math.hypot(dx, dy);
+      };
+
+      const plotted = pts.map((p: any) => {
         const cx = sx(p.xVal);
         const cy = sy(p.runtimeNorm);
-        const labelW = Math.max(48, p.label.length * 7.2);
-        let dx = 11;
-        let anchor = 'start';
-        if (cx + dx + labelW > W - 6 && cx - 11 - labelW >= pad.l) {
-          dx = -11;
-          anchor = 'end';
-        }
-        const x0 = anchor === 'start' ? cx + dx : cx + dx - labelW;
-        const x1 = x0 + labelW;
-        const candidates = [4, -13, 18, -26, 31];
-        let dy = candidates[0];
-        for (const cand of candidates) {
-          const y = cy + cand;
-          if (y < pad.t + 12 || y > pad.t + ph - 6) continue;
-          const overlaps = placed.some((prev) => x0 < prev.x1 + 6 && x1 + 6 > prev.x0 && Math.abs(y - prev.y) < 16);
-          if (!overlaps) {
-            dy = cand;
-            break;
+        const r = p.isHaxeon ? 6.5 : 5;
+        const exclR = p.isHaxeon ? 16 : 12;
+        return {
+          p,
+          cx,
+          cy,
+          r,
+          dotBox: { x0: cx - exclR, y0: cy - exclR, x1: cx + exclR, y1: cy + exclR } as Box,
+          w: Math.max(28, p.label.length * (p.isHaxeon ? 9.0 : 8.2) + 12),
+          h: p.isHaxeon ? 18 : 16,
+        };
+      });
+
+      // Place Haxeon first, then points in the densest local clusters first so crowded dots get clean slots.
+      const density = (item: (typeof plotted)[number]) =>
+        plotted.reduce((acc, o) => acc + (o !== item && Math.hypot(o.cx - item.cx, o.cy - item.cy) < 75 ? 1 : 0), 0);
+      const order = [...plotted].sort((a, b) => {
+        if (a.p.isHaxeon !== b.p.isHaxeon) return a.p.isHaxeon ? -1 : 1;
+        return density(b) - density(a) || a.cx - b.cx;
+      });
+
+      const sweetCaptionBox: Box = { x0: pad.l + 6, y0: pad.t + ph - 26, x1: pad.l + 186, y1: pad.t + ph - 2 };
+      const plotBounds: Box = { x0: pad.l + 4, y0: pad.t + 4, x1: W - pad.r - 4, y1: pad.t + ph - 4 };
+      const placedBoxes: Box[] = [];
+      const placements = new Map<
+        string,
+        { tx: number; ty: number; anchor: 'start' | 'middle' | 'end'; box: Box; leader: boolean }
+      >();
+
+      const makeBox = (tx: number, ty: number, anchor: 'start' | 'middle' | 'end', w: number, h: number): Box => {
+        const y0 = ty - h * 0.78;
+        const y1 = ty + h * 0.22;
+        if (anchor === 'end') return { x0: tx - w, y0, x1: tx + 2, y1 };
+        if (anchor === 'middle') return { x0: tx - w / 2, y0, x1: tx + w / 2, y1 };
+        return { x0: tx - 2, y0, x1: tx + w, y1 };
+      };
+
+      for (const item of order) {
+        const { cx, cy, r, w, h } = item;
+        const ownR = item.p.isHaxeon ? 14 : r;
+        const gap = ownR + 7;
+        const diag = ownR + 6;
+        type Cand = { tx: number; ty: number; anchor: 'start' | 'middle' | 'end'; bias: number; leader: boolean };
+        const candidates: Cand[] = [
+          // Ring 1: direct adjacent placements (no leader line).
+          { tx: cx + gap, ty: cy + 4, anchor: 'start', bias: 0, leader: false },
+          { tx: cx - gap, ty: cy + 4, anchor: 'end', bias: 2, leader: false },
+          { tx: cx, ty: cy - gap - 3, anchor: 'middle', bias: 3, leader: false },
+          { tx: cx, ty: cy + gap + 12, anchor: 'middle', bias: 4, leader: false },
+          { tx: cx + diag, ty: cy - diag - 3, anchor: 'start', bias: 5, leader: false },
+          { tx: cx - diag, ty: cy - diag - 3, anchor: 'end', bias: 6, leader: false },
+          { tx: cx + diag, ty: cy + diag + 12, anchor: 'start', bias: 7, leader: false },
+          { tx: cx - diag, ty: cy + diag + 12, anchor: 'end', bias: 8, leader: false },
+        ];
+        // Ring 2 & 3: offset callouts with subtle leader line for tight multi-dot clusters.
+        const angles = [-Math.PI / 4, -Math.PI * 0.75, Math.PI / 4, Math.PI * 0.75, -Math.PI / 2, Math.PI / 2, 0, Math.PI];
+        for (const dist of [28, 44, 60]) {
+          for (const ang of angles) {
+            const cos = Math.cos(ang);
+            const sin = Math.sin(ang);
+            const anchor: 'start' | 'middle' | 'end' = cos > 0.3 ? 'start' : cos < -0.3 ? 'end' : 'middle';
+            candidates.push({
+              tx: cx + cos * dist,
+              ty: cy + sin * dist + 4,
+              anchor,
+              bias: 20 + dist * 0.65,
+              leader: true,
+            });
           }
         }
-        placed.push({ x0, x1, y: cy + dy });
 
+        let best = candidates[0];
+        let bestBox = makeBox(best.tx, best.ty, best.anchor, w, h);
+        let bestScore = Infinity;
+
+        for (const c of candidates) {
+          const box = makeBox(c.tx, c.ty, c.anchor, w, h);
+          let score = c.bias;
+          // Out-of-bounds penalty.
+          if (box.x0 < plotBounds.x0) score += 10000 + (plotBounds.x0 - box.x0) * 100;
+          if (box.x1 > plotBounds.x1) score += 10000 + (box.x1 - plotBounds.x1) * 100;
+          if (box.y0 < plotBounds.y0) score += 10000 + (plotBounds.y0 - box.y0) * 100;
+          if (box.y1 > plotBounds.y1) score += 10000 + (box.y1 - plotBounds.y1) * 100;
+          // Dot collision penalty against EVERY dot, plus ownership clarity (don't sit closer to another dot).
+          const dOwn = boxDistToPoint(box, cx, cy);
+          for (const other of plotted) {
+            const a = overlapArea(box, other.dotBox);
+            if (a > 0) score += 6000 + a * 80;
+            if (other !== item) {
+              const dOther = boxDistToPoint(box, other.cx, other.cy);
+              if (dOther < dOwn + 10) score += 700 + (dOwn + 10 - dOther) * 45;
+            }
+          }
+          // Label-vs-label collision penalty (generous 6px horizontal, 5px vertical breathing room).
+          const paddedBox = padded(box, 6, 5);
+          for (const prev of placedBoxes) {
+            const a = overlapArea(paddedBox, prev);
+            if (a > 0) score += 5000 + a * 70;
+          }
+          // Avoid covering the sweet-zone caption.
+          const sc = overlapArea(box, sweetCaptionBox);
+          if (sc > 0) score += 450 + sc * 6;
+          if (score < bestScore) {
+            bestScore = score;
+            best = c;
+            bestBox = box;
+          }
+        }
+
+        placedBoxes.push(padded(bestBox, 3, 2));
+        placements.set(item.p.entry, { tx: best.tx, ty: best.ty, anchor: best.anchor, box: bestBox, leader: best.leader });
+      }
+
+      // Draw non-Haxeon points first so Haxeon always sits cleanly on top.
+      const drawOrder = [...plotted].sort((a, b) => (a.p.isHaxeon ? 1 : 0) - (b.p.isHaxeon ? 1 : 0));
+      for (const item of drawOrder) {
+        const { p, cx, cy, r } = item;
+        const placed = placements.get(p.entry)!;
         const cls = p.isHaxeon ? 'pt-own' : 'pt-other';
         parts.push(`<g class="scatter-pt ${cls}" data-entry="${esc(p.entry)}" tabindex="0">`);
+        if (placed.leader) {
+          const lx = Math.max(placed.box.x0, Math.min(cx, placed.box.x1));
+          const ly = Math.max(placed.box.y0, Math.min(cy, placed.box.y1));
+          const dist = Math.hypot(lx - cx, ly - cy);
+          if (dist > r + 4) {
+            const ux = (lx - cx) / dist;
+            const uy = (ly - cy) / dist;
+            const x1 = cx + ux * (r + 2);
+            const y1 = cy + uy * (r + 2);
+            const x2 = lx - ux * 2;
+            const y2 = ly - uy * 2;
+            parts.push(
+              `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="pt-leader" />`,
+            );
+          }
+        }
         if (p.isHaxeon) {
           parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="13" class="pt-halo" />`);
         }
-        parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${p.isHaxeon ? 6.5 : 5}" class="pt-dot" />`);
+        parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" class="pt-dot" />`);
         parts.push(
-          `<text x="${(cx + dx).toFixed(1)}" y="${(cy + dy).toFixed(1)}" text-anchor="${anchor}" class="pt-label">${esc(p.label)}</text>`,
+          `<text x="${placed.tx.toFixed(1)}" y="${placed.ty.toFixed(1)}" text-anchor="${placed.anchor}" class="pt-label">${esc(p.label)}</text>`,
         );
         parts.push('</g>');
       }
@@ -2885,6 +3014,11 @@ const strippedNote =
   #scatter-svg :global(.pt-halo) {
     fill: var(--sl-color-accent);
     opacity: 0.18;
+  }
+  #scatter-svg :global(.pt-leader) {
+    stroke: var(--sl-color-gray-3);
+    stroke-width: 1;
+    opacity: 0.55;
   }
   #scatter-svg :global(.pt-other .pt-label) {
     fill: var(--sl-color-white);

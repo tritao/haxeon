@@ -67,36 +67,30 @@ Direct and constrained generic calls on an enum conformance use statically gener
 interface-typed value creates an adapter at that ordinary interface boundary. This conversion is separate from scoped
 cleanup and from inline enum layout.
 
-## Lowering and targets
+## Target guarantees
 
-Represent registrations and scope exits explicitly in typed control flow. Lower each lexical scope to protected body and
-cleanup paths, or equivalent direct exit edges, with saved exit kind/value and primary exception as needed. Generate a
-cleanup chain in reverse registration order, guarding conditional registrations. Each action has an exception edge that
-continues the chain while preserving the primary failure. An exception handler outside the scope sees the exception only
-after the chain finishes. Cleanup bodies are ordinary code, not callbacks; no closure, per-scope object, boxed value or
-heap-allocated cleanup stack is introduced. Each syntactic registration can use compiler locals and branches; repeated
-loop execution uses the loop body's fresh dynamic extent. Preserve source positions for debugging and perform the
-transformation independently of inlining.
+Cleanup actions are emitted directly as structured control flow in the enclosing function, not as closures or
+heap-allocated stacks. Regardless of target or whether inlining is enabled, scoped cleanup carries these guarantees:
 
-HashLink lowers protected regions and rethrow through its exception machinery and direct control-flow edges. Its cleanup
-handler saves an in-flight exception's native stack trace in the handler's own stack frame and restores it before
-rethrowing; a nested throw, even one caught within cleanup, cannot overwrite the primary trace. Ordinary handlers do not
-reserve this storage. Wasm32 and Wasm GC use their existing exception/control-flow lowering, with typed locals for exit
-state and the nullable value's native representation. Backends must preserve the same ordering and exception identity; neither interface dispatch nor
-nullable checking may introduce a box for a concrete struct. Allocation censuses on all three targets, with inlining
-on and off, must measure repeated scope entry and exit, including mixed registrations. Tests also cover exceptions,
-nested exits, conditional registration, null, loops and compile-time escape errors.
+- **No hidden allocation.** Neither `defer` nor `scoped var` creates a closure, per-scope object, interface box for a
+  concrete struct, or heap-allocated cleanup stack.
+- **Exact order and identity.** Host JIT, host release AOT, Wasm32, and Wasm GC all run registered cleanups in reverse
+  order and preserve the primary exception's identity and stack trace.
+- **HashLink stack preservation.** When an exception unwinds a scope on HashLink (JIT or AOT), its native stack trace is
+  saved on the scope's own stack frame and restored before rethrowing, so a nested throw inside a cleanup cannot
+  overwrite the primary trace. Ordinary `try`/`catch` handlers do not reserve this storage.
+- **Wasm lowering.** Wasm32 and Wasm GC use their standard exception and control-flow instructions with typed locals
+  for exit state and nullable values.
+
+Source positions are preserved inside cleanup blocks for debugging, and cleanup ordering behaves identically with
+inlining on or off.
 
 ## Functions, iterators and scope
 
-A function call has its own lexical scopes. Capturing an ordinary local in a deferred body does not extend its lifetime
-past the containing block, because the body executes before that block exits. A closure cannot capture a `scoped var`
-binding, even when invoked locally or passed to a borrowed callback parameter. Iterator objects are ordinary
-objects and do not by themselves keep a block active; normal cleanup occurs when the block exits. If suspension or
-generators are introduced, their suspended frame and cancellation cleanup need a separate design; this feature does not
-promise cleanup on an abandoned suspended frame.
+A function call has its own lexical scopes. Referencing an ordinary local inside a `defer` body does not extend its
+lifetime past the enclosing block, because the deferred code runs before that block exits. A closure cannot capture a
+`scoped var` binding, even when invoked immediately or passed to a borrowed callback parameter.
 
-Owner scopes for UI resources, finalizers, `inout`, move-only types, general borrow checking and async cancellation are
-out of scope. The reactive runtime and retained UI machinery are not changed by this feature. No dependency on changes
-to generic specialization or inline enums is intended; allocation requirements must nevertheless be verified for the
-representations supported by each backend.
+Iterator objects are ordinary objects and do not keep a lexical block active; cleanup runs when the block exits.
+Scoped cleanup is a synchronous lexical mechanism: it does not model suspended frames, generator cancellation,
+finalizers, move-only ownership, or general borrow checking.

@@ -6,17 +6,18 @@
 - `wasm-gc` uses the engine's WebAssembly GC. It exports `main` and only needs
   linear memory when native bindings require it.
 
-Build either target from your project directory. For an app, enable `web` in `[app].platforms`.
-
-**Counter template:** run `haxeon create . --eject web` once before building. The SDK supplies a page by default,
-but its counter reads `Main.renderedCount` from the module. The compiler reads extra exports only from
-`web/exports.txt` in the project, not the SDK-managed copy. Ejecting supplies that list alongside `web/index.html`.
-When replacing the counter, update both files together.
+Build either target from your project directory. For an app, enable `web` in `[app].platforms`:
 
 ```sh
 haxeon build --target wasm32
 haxeon build --target wasm-gc
 ```
+
+Normal `haxeon build` runs for `wasm32` and `wasm-gc` automatically supply the SDK-managed web runner and its
+exports. Run `haxeon create . --eject web` only when using `--compiler-only` or customizing `web/index.html` and
+`web/exports.txt` (for example, when your page reads additional exported symbols such as `Main.renderedCount`). When
+customizing the page, keep `web/index.html` and `web/exports.txt` in sync; the compiler reads extra exports only from
+your project's `web/exports.txt`, not from the SDK-managed copy.
 
 For an app, serve `build/web/wasm32/` or `build/web/wasm-gc/`
 over HTTP and open its `index.html`; `haxeon run` does not launch a Wasm target. The Wasm GC bundle needs a
@@ -72,7 +73,7 @@ under `#if wasm`, shared by both targets:
   `haxeon-host.js` throws `HaxeonWasmHost.HaxeonExit` carrying the status; the
   guest's own `try`/`catch` never sees it.
 - An exception that escapes the guest reaches the host as the guest's exception
-  tag (`__haxeon_exception`). Every guest exports `haxeon.wasm.Uncaught`'s
+  tag (`__haxeon_exception`). Every guest exports `runtime.wasm.Uncaught`'s
   `text`, `byteLength` and `byteAt`, so a host reads an exception's message or a
   thrown string without imports; `HaxeonWasmHost.uncaughtText(exports, error)`
   gives what HashLink prints, `Uncaught exception: <message>`. The test runner
@@ -117,7 +118,7 @@ the wasm32 and wasm-gc targets.
   a leading result address, and C floats as `f32`. Wasm32 passes addresses of
   its own data; Wasm GC uses scratch memory for supported transfers, including strings and byte slices.
 - Native callbacks: each HXI callback type gets an `@:expose`d entry function
-  taking a closure id and the C arguments. `haxeon.wasm.Callbacks` keeps the
+  taking a closure id and the C arguments. `runtime.wasm.Callbacks` keeps the
   closures and asks the host for a function-table entry through
   `HaxeonHost.callback_create(entry, signature, id)`; the table entry forwards
   native calls to the entry with the id. A callback handle is that table

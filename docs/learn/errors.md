@@ -1,66 +1,50 @@
 # Errors as values
 
-A failure that the caller is meant to handle, such as input that does not parse, is returned as a `Result<T, E>`:
-`Ok(value)` when it worked, `Err(error)` when it did not. `E` is usually an enum whose cases name each failure and carry
-its data, so a `switch` over the result is checked for every case. A failure that is a bug, such as an index out of
-range, still throws.
+Use `Result<T, E>` for expected failures callers should handle, like bad input or missing files. Keep exceptions for
+bugs like out-of-range indices.
 
-Postfix `value?` (or prefix `try value`, with no `catch`) gives the `Ok` value of a `Result`, and returns its `Err` from
-the enclosing function. The function must return a `Result` with the same error type, so `port` converts `ParseError`
-with `mapErr`, where the case `ConfigError.Unreadable` serves as the function that wraps it. Postfix `?` chains cleanly
-with method calls and field access (`parsePort(text)?.toString()`); a `try` that a `catch` follows is still an exception
-handler. To migrate boilerplate `switch` propagation to postfix `?`, run `haxeon lint --only result-try --fix`.
-
-A `Result<Void, E>` is an operation that succeeds with no value: `Ok()` makes one, and `case Ok():` matches it. A
-`Result` must be used. Leaving one unhandled in a statement is error E1033, so `main` writes `_ = check("oops");` to
-drop the result on purpose.
+An enum makes a clear error type, because `switch` checks that callers handle every case:
 
 ```haxe
-enum ParseError {
-	Empty;
-	BadDigit(at:Int);
+import std.text.ParseError;
+
+enum PortError {
+	BadNumber(cause:ParseError);
+	OutOfRange(value:Int);
 }
 
-enum ConfigError {
-	Unreadable(cause:ParseError);
-	OutOfRange(port:Int);
+function parsePort(text:String):Result<Int, PortError> {
+	final value = Int.parse(text).mapErr(PortError.BadNumber)?;
+	return value < 1 || value > 65535 ? Err(OutOfRange(value)) : Ok(value);
 }
+```
 
-function parsePort(text:String):Result<Int, ParseError> {
-	if (text.isEmpty())
-		return Err(Empty);
-	var value = 0, at = 0;
-	for (code in text.codePoints()) {
-		if (code < "0".code || code > "9".code)
-			return Err(BadDigit(at));
-		value = value * 10 + code - "0".code;
-		at++;
-	}
-	return Ok(value);
-}
+Postfix `?` unwraps `Ok(value)` or returns `Err(...)` early from the enclosing function. Because `Int.parse` fails with
+`ParseError`, `.mapErr(PortError.BadNumber)` wraps it into `PortError` before `?` returns it. Prefix `try expr` does the
+same when no `catch` follows.
 
-function port(text:String):Result<Int, ConfigError> {
-	var value = parsePort(text).mapErr(ConfigError.Unreadable)?;
-	if (value > 65535)
-		return Err(OutOfRange(value));
-	return Ok(value);
-}
+Use `Result<Void, E>` for operations that succeed with no value, returning `Ok()`:
 
-function check(text:String):Result<Void, ConfigError> {
-	port(text)?;
+```haxe
+function check(text:String):Result<Void, PortError> {
+	parsePort(text)?;
 	return Ok();
 }
+```
 
+Match all cases with `switch`, or transform values with `.map` and `.unwrapOr`. Dropping a `Result` without handling it
+is error [E1033](../reference/ERRORS.md#e1033-must-use-value-dropped), so discard intentionally with `_ =`:
+
+```haxe
 function describe(text:String):String
-	return switch port(text) {
+	return switch parsePort(text) {
 		case Ok(value): 'port $value';
-		case Err(Unreadable(Empty)): "no port given";
-		case Err(Unreadable(BadDigit(at))): 'not a digit at $at';
+		case Err(BadNumber(_)): 'not a number: "$text"';
 		case Err(OutOfRange(value)): '$value is out of range';
 	}
 
 function main():Void {
-	for (text in ["8080", "", "80a", "70000"])
+	for (text in ["8080", "abc", "70000"])
 		println(describe(text));
 	println(parsePort("41").map(value -> value + 1).unwrapOr(0));
 	println(check("443").isOk());
@@ -70,13 +54,10 @@ function main():Void {
 
 ```text title="Output"
 port 8080
-no port given
-not a digit at 2
+not a number: "abc"
 70000 is out of range
 42
 true
 ```
 
-[Example project](examples/errors/)
-
-[Language support](../reference/LANGUAGE_SUPPORT.md)
+[Example project](examples/errors/) · [Try in Playground](/playground/?sample=result) · [Language support](../reference/LANGUAGE_SUPPORT.md)

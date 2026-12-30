@@ -34,13 +34,13 @@ import { docsUrl } from '../../../docs.mjs';
       </Card>
     </ol>
     <div class="ctas">
-      <a class="btn primary" href={docsUrl('guides/00-get-started.md')}>Get started</a><a
-        class="btn ghost"
-        href="/examples/"
-      >
-        Browse examples
-      </a>
+      <a class="btn primary" href={docsUrl('guides/00-get-started.md')}>Get started</a>
+      <a class="btn ghost" href={docsUrl('guides/README.md')}>Build guides</a>
+      <a class="btn ghost" href="/examples/">Browse examples</a>
     </div>
+    <p class="coming-from">
+      Coming from Haxe, Flutter, Go or .NET? <a href={docsUrl('coming-from/README.md')}>Migration guides</a>.
+    </p>
   </div>
 </section>
 
@@ -70,5 +70,10 @@ import { docsUrl } from '../../../docs.mjs';
     background: var(--sl-color-accent);
     color: var(--sl-color-text-invert);
     font: 700 var(--sl-text-sm)/1 var(--sl-font-mono);
+  }
+  .coming-from {
+    margin: var(--hx-space-4) 0 0;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
   }
 </style>

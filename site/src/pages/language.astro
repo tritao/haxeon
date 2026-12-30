@@ -4,6 +4,7 @@ import Card from '../components/Card.astro';
 import CodeCard from '../components/CodeCard.astro';
 import FeatureList, { type Feature } from '../components/FeatureList.astro';
 import LanguageTour from '../components/sections/LanguageTour.astro';
+import HaxeonPlayground from '../components/HaxeonPlayground.astro';
 import learnReadme from '../../../docs/learn/README.md?raw';
 import comingFromReadme from '../../../docs/coming-from/README.md?raw';
 import { docsUrl } from '../../docs.mjs';
@@ -16,10 +17,6 @@ const reference = (page: string) => docsUrl('reference/' + page);
 const overview = `struct Size implements Equatable {
 	public final w:Float;
 	public final h:Float;
-	public function new(w:Float, h:Float) {
-		this.w = w;
-		this.h = h;
-	}
 }
 
 enum Shape {
@@ -34,9 +31,9 @@ function area(shape:Null<Shape>):Float
 		case Rect(s): s.w * s.h;
 	}
 
-println(area(Rect(new Size(2, 3))));
+println(area(Rect(Size(2, 3))));
 println(area(null));
-println(new Size(2, 3) == new Size(2, 3));`;
+println(Size(2, 3) == Size(2, 3));`;
 
 const beyond: Feature[] = [
   { title: 'Iteration', text: 'Loop over ranges, arrays, maps and any type with hasNext() and next().', href: reference('ITERATION.md') },
@@ -55,14 +52,14 @@ const lessons = withSummaries(listedPages(learnReadme, 'docs/learn/README.md'), 
   'types.md': 'Objects with methods, interfaces, and anonymous structures.',
   'enums-and-patterns.md': 'Enums that carry data, and switch to take them apart.',
   'null-safety.md': 'Null<T> for values that can be absent, checked by the compiler.',
-  'value-types.md': 'Values that copy on assignment and compare by content.',
-  'cleanup.md': 'Cleanup with defer that runs on every way out of a block.',
-  'iteration.md': 'Loops over ranges, collections and your own iterators.',
-  'wire-and-rpc.md': 'Serialize your types and call services across a connection.',
-  'abstracts.md': 'Distinct types over an existing value, at no runtime cost.',
   'errors.md': 'Failures returned as a Result, propagated with postfix ?, and matched case by case.',
+  'value-types.md': 'Values that copy on assignment and compare by content.',
+  'abstracts.md': 'Distinct types over an existing value, at no runtime cost.',
+  'iteration.md': 'Loops over ranges, collections and your own iterators.',
+  'cleanup.md': 'Cleanup with defer that runs on every way out of a block.',
   'reflection.md': 'Inspect fields, methods and annotations at runtime with Mirror.',
   'serialization.md': 'Typed JSON and TOML codecs generated from your types, without reflection.',
+  'wire-and-rpc.md': 'Serialize your types and call services across a connection.',
   'linting.md': 'Built-in syntax, style and correctness rules, configured by rule group.',
 }, 'docs/learn/README.md');
 
@@ -85,6 +82,7 @@ const comingFrom = withSummaries(listedPages(comingFromReadme, 'docs/coming-from
         <p class="lede">Static types with inference, values that compare by content, pattern matching, null safety and deterministic cleanup, compiled fast enough to change a program while it runs.</p>
         <div class="ctas">
           <a class="btn primary" href={learn('README.md')}>Learn the language</a>
+          <a class="btn ghost" href="/playground/">Try in Playground</a>
           <a class="btn ghost" href={docsUrl('coming-from/README.md')}>Coming from another platform</a>
         </div>
       </div>
@@ -116,6 +114,16 @@ const comingFrom = withSummaries(listedPages(comingFromReadme, 'docs/coming-from
   </section>
 
   <LanguageTour title="See it in code" lede="Short programs and their output. The site compiles and runs each one when it builds." />
+
+  <section id="try">
+    <div class="wrap">
+      <div class="head">
+        <h2>Try it live</h2>
+        <p class="lede">Edit a Haxeon program in the browser, with full type checking, diagnostics and execution.</p>
+      </div>
+      <HaxeonPlayground sample="structs" title="Try Haxeon in your browser" height="440px" />
+    </div>
+  </section>
 
   <section>
     <div class="wrap">

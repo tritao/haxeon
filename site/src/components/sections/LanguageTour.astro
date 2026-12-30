@@ -28,9 +28,9 @@ const examples = [
 	}
 }
 
-final names = [new Point(0, 0) => "origin"];
-println(new Point(1, 2) == new Point(1, 2));
-println(names[new Point(0, 0)]);`,
+final names = [Point(0, 0) => "origin"];
+println(Point(1, 2) == Point(1, 2));
+println(names[Point(0, 0)]);`,
     output: `true
 origin`,
   },
@@ -128,10 +128,10 @@ class Hello implements Greeter {
 }
 
 final pair = MemoryTransport.pair();
-final time = new ManualTime();
+final time = ManualTime();
 final server = new RpcConnection(pair.server, time);
 final client = new RpcConnection(pair.client, time);
-server.serve<Greeter>(new Hello());
+server.serve<Greeter>(Hello());
 
 client.of<Greeter>().greet({name: "Ada"}).onComplete(outcome -> switch outcome {
 	case Success(Ok(answer)): println(answer.text);

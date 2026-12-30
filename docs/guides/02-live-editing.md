@@ -24,7 +24,7 @@ Open `src/Main.hx` and change the count's text and what the button does, in `vie
 
 ```haxe
 Keyed("count", Text('Count: ${Main.count.value}')),
-Keyed("button", Button("Add 2", null, () -> Main.count.value = Main.count.value + 2)),
+Keyed("button", Button("Add 2", onClick: () -> Main.count.value = Main.count.value + 2)),
 ```
 
 Save the file. Within a few seconds the window shows the new text and the new button, and the count is still the
@@ -61,7 +61,7 @@ Then show it, and call `add` from the button:
 ```haxe
 Keyed("count", Text('Count: ${Main.count.value}')),
 Keyed("best", Text('Best: $best')),
-Keyed("button", Button("Add 2", null, () -> add(2))),
+Keyed("button", Button("Add 2", onClick: () -> add(2))),
 ```
 
 Save, and the window shows `Best: 0`: the `App` object that was already running got the new field, set to its initial
@@ -81,7 +81,7 @@ public static var step = 3;
 and use it in the button:
 
 ```haxe
-Keyed("button", Button('Add ${Main.step}', null, () -> add(Main.step))),
+Keyed("button", Button('Add ${Main.step}', onClick: () -> add(Main.step))),
 ```
 
 Save. The window closes and opens again, and the terminal says why:
@@ -123,11 +123,11 @@ These edits reload, and the app keeps what `saveState` returns:
 - A field whose type changed, or a change to a class's base class or the interfaces it implements.
 - A changed parameter list of a method used in object dispatch, and a method added that overrides another or is
   overridden.
-- More than a few fields added to one class: each class has room for a few new fields, and a reload makes room again.
+- More than four new fields added to one class: each class reserves four extra field slots, and a reload resets them.
 - A call to a native function that no code of the app called before.
 
-Changes to anything other than Haxe code, such as `haxeon.toml` or the C and C++ code of a package, rebuild the whole
-project and restart the app. A restart starts the app afresh in a new process, and nothing is carried across.
+Changes to anything other than Haxe code, such as `haxeon.toml` or a package's C/C++ code, rebuild the whole project and
+restart the app in a new process with no carried state.
 
 ## When an edit is wrong
 
@@ -162,15 +162,11 @@ callback to that function. A refused patch leaves the app exactly as it was, and
 carrying the state across through `saveState` and `restoreState`. To be told instead, run with `--strict-live`: an
 edit that cannot patch is then refused with the reason, and the app keeps running the code it had.
 
-Keep the template's `liveRelease` and `liveRebuild` functions in `Main`. Haxeon calls `liveRelease` before every
-runtime patch attempt, so the UI lets go of its handlers and cached drawing state. Afterward `liveRebuild` requests
-a fresh frame, even if the runtime refused the patch and the frame will use the old code.
-
 ## How an app takes part
 
-`haxeon run` calls `main`, which runs until the window closes. `haxeon run --watch` does not when `Main` has the static
-functions `start`, `tick`, `close`, `saveState` and `restoreState`: it keeps the process, calls `start` once, then `tick`
-for each step of the app until it returns 0, and `close` at the end. The template's `Main` has all of them:
+`haxeon run` calls `main`, which runs until the window closes. `haxeon run --watch` skips `main` when `Main` defines
+`start`, `tick`, `close`, `saveState`, and `restoreState`. It keeps the process alive, calls `start` once, calls `tick`
+on each iteration until it returns `0`, and calls `close` on exit. The template's `Main` defines all five:
 
 ```haxe
 static var launch:Null<AppLaunch>;
@@ -188,9 +184,23 @@ public static function close():Int {
 }
 ```
 
-Patches apply between calls to `tick`. A call already running on another thread can finish with the old code.
-Keep these functions outside conditional compilation: the watch checks their names before setting any defines.
-If you need launch arguments, `start` receives them as a JSON array encoded in a string.
+Keep the optional `liveRelease` and `liveRebuild` hooks as well. Haxeon calls `liveRelease` before each runtime patch
+attempt so the UI releases cached handlers and drawing state, then calls `liveRebuild` afterward to request a fresh frame
+even if the patch was refused:
+
+```haxe
+public static function liveRelease():Void
+	if (app != null)
+		app.release();
+
+public static function liveRebuild():Void
+	if (app != null)
+		app.rebuild();
+```
+
+Patches apply between calls to `tick` (calls already running on another thread can finish on the old code). **Keep all
+live entry functions outside `#if` blocks**—the watch inspects their names before applying any defines. If you need
+launch arguments, `start` receives them as a JSON array encoded in a string.
 
 A program whose `Main` lacks any of them is rebuilt and restarted on each save instead, and the watch says so when it
 starts. To restart an app that has them all, run `haxeon run --watch --restart`.

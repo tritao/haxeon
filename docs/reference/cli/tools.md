@@ -2,19 +2,33 @@
 
 ## lsp
 
-`haxeon lsp` is the Language Server Protocol server, over standard input and output; the VS Code extension starts it
-(`haxeon.server.path` and `haxeon.server.args`).
+`haxeon lsp` runs the Language Server Protocol server over standard input and output. The VS Code extension starts it
+using `haxeon.server.path` and `haxeon.server.args` (see [Editor and LSP](../EDITOR_AND_LSP.md)).
 
-Its diagnostics of a project's files (published, and pulled for a document or the workspace), and every request that reads the
-typed program (hover, completion, definitions and type definitions, document and workspace symbols, signature help, highlights,
-semantic tokens, code actions, inlay hints, references, implementations, rename, and call and type hierarchies) come from the
-compile server of the project's last `haxeon check` while that server runs: the warm session the check keeps answers them, with
-the editor's unsaved text sent along for that request only, so a check or build afterwards still reads the files on disk. For a
-package that requires its documentation (`package.documentation = "required"`), those diagnostics include each undocumented
-public declaration (E1032), as the check reports it. A rename is refused while the program, with that text, does not type. The
-language server never starts a compile server; without one, for a project whose manifest changed since the check, and for a file
-outside the check's program, it analyses in its own process, with the same diagnostics. The features that read only syntax
-(folding, selection ranges, formatting, document links) always do. `--no-server` keeps every request in its process.
+```sh
+haxeon lsp
+haxeon lsp --no-server
+```
+
+| Option | Effect |
+| --- | --- |
+| `--no-server` | Answer every request in the language server's own process instead of reusing the compile server from `haxeon check`. |
+
+### Warm check-session reuse
+
+- **Served from `haxeon check`:** while the compile server from the project's last `haxeon check` is running, it answers
+  diagnostics (published and pulled) and typed requests: hover, completion, definitions and type definitions, document
+  and workspace symbols, signature help, highlights, semantic tokens, code actions, inlay hints, references,
+  implementations, rename, and call and type hierarchies. Unsaved editor text is sent as an overlay for that request
+  only, so later checks and builds still read files on disk.
+- **Required documentation:** when `package.documentation = "required"`, diagnostics include undocumented public
+  declarations (`E1032`), matching `haxeon check`.
+- **Rename safety:** rename is refused while the program with the unsaved text fails to type.
+- **Fallback:** `haxeon lsp` never starts a compile server. If none is running, if the manifest changed since the last
+  check, or if a file sits outside the checked program, `haxeon lsp` analyses in its own process with the same
+  diagnostics.
+- **Syntax-only features:** folding ranges, selection ranges, formatting and document links always run in the language
+  server's process.
 
 Those features, and everything for `.hxon` documents, answer on threads of their own, each of the text with every edit sent before
 the request, so they do not wait while the server analyses. Only where the answer depends on the project, a link or a text with
@@ -57,14 +71,55 @@ Windows and Intel macOS, and debugs programs on the VM, not executables built ah
 
 ### import
 
-`haxeon ffi import ...` imports C and C++ headers as HXI ([C_HEADER_FFI.md](../C_HEADER_FFI.md)); a project's `ffi`
-recipes run it during the build.
+Imports C or C++ headers as HXI ([C_HEADER_FFI.md](../C_HEADER_FFI.md)); project `ffi` recipes run this during builds.
+Relative paths resolve against the current working directory.
 
-`haxeon ffi import` resolves relative paths against the directory it is run from, like every other command.
+```sh
+haxeon ffi import [--manifest=<file>] --target=<triple> --output=<file> [options] <header>
+```
+
+Common options: `--language=c|c++`, `--cxx-profile=default|direct|virtual`, `--std=<standard>`, `--clang=<path>`,
+`--cxx-trivial-values`, `--cxx-lifetimes`, `--cxx-virtual`, `--cxx-thunks=<file>`, `--cxx-owned=<factory>=<release>`,
+`--cxx-select=<qualified-declaration>`, `--library=<name>`, `--interface=<name>`, `--haxe-output-dir=<dir>`,
+`--haxe-source-manifest=<file>`, `--depends=<interface>`, `--include=<dir>`, `--define=<name[=value]>`,
+`--compile-commands=<path>`, `--source-label=<path>`, `--exclude-header=<path>`.
 
 ### audit
 
-`haxeon ffi audit ...` imports one public header for several targets and compares their C ABIs.
+Imports one public header for multiple targets and compares their C ABIs.
+
+```sh
+haxeon ffi audit --target=<triple> --target=<triple> [options] <header>
+```
+
+Key options: `--profile=portable|portable-abi64|portable-abi32`, `--format=text|json`, `--output=<file>`,
+`--library=<name>`, `--interface=<name>`, `--depends=<interface>`, `--dependency-hxi=<path>`, `--include=<dir>`,
+`--define=<name[=value]>`, `--source-label=<path>`, `--exclude-header=<path>`, `--inputs-sha256=<hex>`.
+
+### sync
+
+Regenerates or checks `[[ffi.audit]]` HXI outputs across a project or workspace.
+
+```sh
+haxeon ffi sync [--check] [--force] [--project PATH | --workspace PATH]
+```
+
+### check
+
+Validates one or more `.hxi` interface files against a target ABI profile.
+
+```sh
+haxeon ffi check [--profile=portable-abi64|portable-abi32] <interface.hxi>...
+```
+
+### project
+
+Prints the Haxe declarations projected from `.hxi` interfaces (and optional `.hxmap` projections); `--calls` includes
+generated dispatch details.
+
+```sh
+haxeon ffi project [--profile=portable-abi64|portable-abi32] [--projection=FILE.hxmap]... [--module=NAME] [--calls] <interface.hxi>...
+```
 
 ## heap
 
@@ -95,6 +150,22 @@ haxeon hl-stat out/app.hl --dump Main.main
 ```
 
 ## identity-path
+
+Reports why the code identity of module `FROM` depends on module `TO`.
+
+```sh
+haxeon identity-path [--project PATH] [build options] FROM TO
+```
+
+It compiles the project to a temporary output with `HAXEON_IDENTITY_GRAPH` set so the compiler writes the import graph
+used to compute code identities, then prints:
+
+- how many modules `FROM`'s identity closure covers (including itself),
+- the shortest import path from `FROM` to `TO` (edge count and `A -> B` chain), and
+- every module reachable from `FROM` that imports `TO` directly.
+
+Accepted build options: `--project`, `--target`, `--build-mode`, `--define`, `--device`, and `--jobs`. If the program
+does not read code identities (`std.build.CodeIdentity`), no graph is produced and the command exits with status 1.
 
 ## dev
 

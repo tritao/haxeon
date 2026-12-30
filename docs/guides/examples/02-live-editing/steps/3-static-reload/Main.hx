@@ -46,8 +46,8 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			Keyed("title", Text("My first app")),
 			Keyed("count", Text('Count: ${Main.count.value}')),
 			Keyed("best", Text('Best: $best')),
-			Keyed("button", Button('Add ${Main.step}', null, () -> add(Main.step))),
-			Keyed("reset", Button("Reset", null, () -> Main.count.value = 0))
+			Keyed("button", Button('Add ${Main.step}', onClick: () -> add(Main.step))),
+			Keyed("reset", Button("Reset", onClick: () -> Main.count.value = 0))
 		], style);
 	}
 

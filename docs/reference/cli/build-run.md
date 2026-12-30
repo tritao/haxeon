@@ -327,7 +327,7 @@ process, say) records it as `run --profile` would, without knowing which executa
 
 `run --debug-port PORT` builds a host development project and waits for a debugger on a loopback port
 before entering the program. The VS Code extension provides F5 launch and a local attach configuration.
-See [Debug in VS Code](../../guides/00-get-started.md#debug-in-vs-code).
+See [Editor and debugging](../../guides/00-get-started.md#editor-and-debugging).
 
 A build for a debugger compiles without inlining, as `--no-inline` does: every function, `inline` ones included, stays a
 function that takes breakpoints and that stepping enters. It applies to the root project's compilation, including

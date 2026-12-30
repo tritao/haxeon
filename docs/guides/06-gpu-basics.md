@@ -28,9 +28,17 @@ which owns the GPU work, so replace it.
 ## Open a window and a surface
 
 An app implements `App`. `Runtime.launch` creates it and drives its frames from a surface, the part of a window the GPU
-draws into:
+draws into. Replace `src/Main.hx` with:
 
 ```haxe
+import haxeon.gpu.SurfaceOptions;
+import haxeon.platform.app.App;
+import haxeon.platform.app.Runtime;
+import haxeon.platform.window.FrameTick;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrame;
+import haxeon.platform.window.WindowOptions;
+
 function main():Void
 	Runtime.launch(runtime -> TriangleApp(runtime));
 
@@ -59,6 +67,17 @@ class TriangleApp implements App {
 		var scene = this.scene;
 		if (scene != null) scene.draw(tick, frame);
 	}
+
+	public function afterFrame():Void {}
+
+	public function shouldQuit():Bool
+		return !open;
+
+	public function dispose():Void {
+		var scene = this.scene;
+		if (scene != null) scene.dispose();
+	}
+}
 ```
 
 `ready` runs once, when the surface can render; that is when the GPU resources can be made, so the `Scene` is created
@@ -102,51 +121,71 @@ the dialect, uniforms, includes and variants.
 
 ## Set up once
 
-`Scene.create` makes everything the frames reuse:
+`Scene.create` goes in `src/Scene.hx` and creates everything the frames reuse:
 
 ```haxe
-public static function create(surface:Surface):Result<Scene, GpuError> {
-	var renderer = try Renderer.create(surface);
-	var shader = try Triangle.create(renderer);
-	var pipeline = try Pipeline.begin(renderer, shader, Triangle.Vertex.layout).build();
-	var vertices = Buffer.vertexFloats(renderer, [
-		// x, y, r, g, b
-		0.0, 0.6, 1.0, 0.4, 0.5,
-		-0.6, -0.5, 0.3, 0.9, 0.6,
-		0.6, -0.5, 0.4, 0.5, 1.0
-	]);
-	var commands = renderer.commandBuffer(4);
-	commands.applyPipeline(pipeline);
-	commands.applyVertexBuffer(0, vertices, 0);
-	commands.draw(0, 3, 1);
-	return Ok(Scene(renderer, commands));
+import haxeon.gpu.Buffer;
+import haxeon.gpu.CommandBuffer;
+import haxeon.gpu.GpuError;
+import haxeon.gpu.Pipeline;
+import haxeon.gpu.Renderer;
+import haxeon.platform.window.FrameTick;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrame;
+
+import shaders.Triangle;
+
+/** The GPU resources, created once the surface is ready, and the draw each frame. */
+class Scene {
+	final renderer:Renderer;
+	final commands:CommandBuffer;
+
+	function new(renderer:Renderer, commands:CommandBuffer) {
+		this.renderer = renderer;
+		this.commands = commands;
+	}
+
+	/** The scene drawn to `surface`, or why the GPU cannot draw it. */
+	public static function create(surface:Surface):Result<Scene, GpuError> {
+		var renderer = try Renderer.create(surface);
+		var shader = try Triangle.create(renderer);
+		var pipeline = try Pipeline.begin(renderer, shader, Triangle.Vertex.layout).build();
+		var vertices = Buffer.vertexFloats(renderer, [
+			// x, y, r, g, b
+			0.0, 0.6, 1.0, 0.4, 0.5,
+			-0.6, -0.5, 0.3, 0.9, 0.6,
+			0.6, -0.5, 0.4, 0.5, 1.0
+		]);
+		var commands = renderer.commandBuffer(4);
+		commands.applyPipeline(pipeline);
+		commands.applyVertexBuffer(0, vertices, 0);
+		commands.draw(0, 3, 1);
+		return Ok(Scene(renderer, commands));
+	}
+
+	public function draw(tick:FrameTick, frame:SurfaceFrame):Void {
+		scoped var batch = renderer.batch()
+			.windowPass(tick.width, tick.height)
+			.commands(commands)
+			.seal();
+		var step = batch.frameStep();
+		defer step.dispose();
+		frame.submit([step]);
+	}
+
+	public function dispose():Void
+		renderer.dispose();
 }
 ```
 
-Creating the renderer, the shader and the pipeline is where the device decides: each returns a `Result` whose `Err`
-is a `GpuError` (`Unsupported`, `DeviceLost`, `OutOfMemory`), and `try` returns that error from `create` as it is.
+Creating the renderer, shader, and pipeline can fail when a backend or feature is unavailable. Each returns a `Result`
+with a `GpuError` (`Unsupported`, `DeviceLost`, or `OutOfMemory`), which `try` propagates from `create`.
 The `Renderer` belongs to the surface. A `Pipeline` combines the shader with its vertex layout and render state. The
-vertex buffer holds three vertices of five floats each, in the order `Triangle.Vertex` gives: a position and a colour.
+vertex buffer holds three vertices of five floats each, matching `Triangle.Vertex`: position and color.
 
-A `CommandBuffer` records GPU commands to replay later. The triangle never changes, so its draw is recorded here, once.
-
-## Draw each frame
-
-```haxe
-public function draw(tick:FrameTick, frame:SurfaceFrame):Void {
-	scoped var batch = renderer.batch()
-		.windowPass(tick.width, tick.height)
-		.commands(commands)
-		.seal();
-	var step = batch.frameStep();
-	defer step.dispose();
-	frame.submit([step]);
-}
-```
-
-A `Batch` lists passes and the commands to run in each. This one has a single pass that clears the window and draws the
-triangle. `seal` freezes it, `frameStep` turns it into a step of this frame, and `frame.submit` hands the frame's steps
-to the surface, which presents them. `scoped` and `defer` release the batch and the step when `draw` returns.
+A `CommandBuffer` records GPU commands to replay later. Because the triangle never changes, its draw is recorded once.
+Each frame, `draw` wraps it in a single window pass (`Batch`), seals the batch, submits its `FrameStep`, and disposes
+both with `scoped` and `defer`.
 
 ## Run it
 
@@ -161,8 +200,9 @@ The surface draws continuously. An app that changes only on input can call
 
 ## Compute: a particle fountain
 
-The `particles` project moves 8,192 particles on the GPU. Each frame a compute shader updates them in a storage buffer,
-and a draw reads the same buffer, so nothing goes back to the CPU.
+The `particles` project ([examples/06-gpu-basics/particles](examples/06-gpu-basics/particles/)) moves 8,192 particles on
+the GPU. Each frame a compute shader updates them in a storage buffer, and a draw reads the same buffer, so nothing goes
+back to the CPU. The snippets below are excerpts from `src/shaders/Particles.glsl` and `src/Scene.hx`.
 
 Both programs live in `src/shaders/Particles.glsl`. A `@block` holds the struct they share, and a compute stage moves
 each particle:
@@ -236,9 +276,9 @@ function new(renderer:Renderer, step:Pipeline, points:Pipeline) {
 }
 ```
 
-`features()` says what the renderer supports; WebGL2 and OpenGL drivers older than 4.3 have no compute, which `create`
-answers as `Unsupported`, as the device would. Each frame
-records the step with this frame's uniforms and runs it in a compute pass before the window pass:
+`features()` reports what the renderer supports. WebGL2 and OpenGL drivers older than 4.3 lack compute shaders, so
+`create` returns `Err(Unsupported(...))`. Each frame records the step with this frame's uniforms and runs it in a
+compute pass before the window pass:
 
 ```haxe
 public function draw(tick:FrameTick, frame:SurfaceFrame):Void {
@@ -264,8 +304,9 @@ was allocated with. `dispatch` runs one group of 64 invocations per 64 particles
 
 ## GPU drawing inside a UI
 
-The `viewport` project shows the fountain in a UI layout: a sidebar with sliders, a switch and a button, beside a
-`GpuViewport`. It depends on both packages:
+The `viewport` project ([examples/06-gpu-basics/viewport](examples/06-gpu-basics/viewport/)) shows the fountain in a UI
+layout: a sidebar with sliders, a switch, and a button beside a `GpuViewport`. The snippets below are excerpts from
+`src/Main.hx`, `src/Scene.hx`, and `src/FountainView.hx`. It depends on both packages:
 
 ```toml
 [dependencies]
@@ -294,8 +335,16 @@ var row = Row([
 ], rootStyle());
 ```
 
-A `UiOverlay` draws the UI on the window's surface. Each frame submits the GPU work first, then the UI that composites
-its result:
+A `UiOverlay` draws the UI on the window's surface. Attach it in `ViewportApp`'s constructor
+([src/Main.hx](examples/06-gpu-basics/viewport/src/Main.hx)):
+
+```haxe
+surface = window.createSurface(SurfaceOptions.forGpu(960, 600));
+overlay = UiOverlay.attach(window, surface, runtime.events);
+runtime.drive(surface);
+```
+
+Each frame submits the GPU work first, then the UI that composites its result:
 
 ```haxe
 public function draw(tick:FrameTick, frame:SurfaceFrame, overlay:UiOverlay):Void {
@@ -312,8 +361,25 @@ public function draw(tick:FrameTick, frame:SurfaceFrame, overlay:UiOverlay):Void
 
 `content.invalidate()` tells the viewport its image changed, and `overlay.invalidate()` asks the UI to draw again.
 
-The UI's `GraphicsSurface` and `picture` each hold a reference to the image, and the window's surface cannot close while
-one remains. `Scene.dispose` releases the UI's surface, then `picture`, then the renderer.
+The UI's `GraphicsSurface` and `picture` each hold a reference to the offscreen image, and the window's surface cannot
+close while one remains. Dispose in exact reverse ownership order: `overlay` first (in `ViewportApp.dispose`), then
+`content.surface`, `picture`, and `renderer` (in `Scene.dispose`):
+
+```haxe
+public function dispose():Void {
+	overlay.dispose();
+	var scene = this.scene;
+	if (scene != null) scene.dispose();
+}
+```
+
+```haxe
+public function dispose():Void {
+	content.surface.dispose();
+	picture.dispose();
+	renderer.dispose();
+}
+```
 
 ## Next
 

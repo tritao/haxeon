@@ -21,6 +21,37 @@ See the [CLI reference](CLI.md) for build and check options.
 A warning can be turned off or made an error, per package or for one build: see
 [Warnings](MANIFEST.md#warnings) and `@:noWarning`.
 
+| Code | Title | Code | Title |
+| --- | --- | --- | --- |
+| [E0000](#e0000-editor-request-failed) | Editor request failed | [E1025](#e1025-invalid-or-missing-conformance) | Invalid or missing conformance |
+| [E0001](#e0001-invalid-source-token) | Invalid source token | [E1026](#e1026-read-only-binding-or-field) | Read-only binding or field |
+| [E0002](#e0002-invalid-source-syntax) | Invalid source syntax | [E1027](#e1027-writable-value-storage-required) | Writable value storage required |
+| [E1000](#e1000-conflicting-declarations) | Conflicting declarations | [E1028](#e1028-generic-specialization-is-too-complex) | Generic specialization is too complex |
+| [E1001](#e1001-duplicate-parameter-or-object-field) | Duplicate parameter or object field | [E1029](#e1029-ambiguous-imported-name) | Ambiguous imported name |
+| [E1002](#e1002-invalid-assignment-or-binding) | Invalid assignment or binding | [E1030](#e1030-inaccessible-member) | Inaccessible member |
+| [E1003](#e1003-unsatisfied-type-requirement) | Unsatisfied type requirement | [E1031](#e1031-internal-declaration-used-or-exposed-outside-its-package) | Internal declaration used/exposed outside package |
+| [E1004](#e1004-condition-must-be-bool) | Condition must be Bool | [E1032](#e1032-public-declaration-without-a-doc-comment) | Public declaration without a doc comment |
+| [E1005](#e1005-invalid-name-or-member-access) | Invalid name or member access | [E1033](#e1033-must-use-value-dropped) | Must-use value dropped |
+| [E1006](#e1006-invalid-function-completion) | Invalid function completion | [E1034](#e1034-closure-parameter-escapes) | Closure parameter escapes |
+| [E1007](#e1007-invalid-declaration-or-modifier) | Invalid declaration or modifier | [E1035](#e1035-array-grown-without-a-value) | Array grown without a value |
+| [E1008](#e1008-invalid-call-or-arguments) | Invalid call or arguments | [E1036](#e1036-scoped-span-escapes) | Scoped span escapes |
+| [E1009](#e1009-invalid-argument-or-conversion) | Invalid argument or conversion | [E2001](#e2001-missing-module-or-type) | Missing module or type |
+| [E1010](#e1010-invalid-operator-operands-or-string-conversion) | Invalid operator operands or string conversion | [E3001](#e3001-invalid-hxi-declaration) | Invalid HXI declaration |
+| [E1011](#e1011-invalid-logical-operation-or-comparison) | Invalid logical operation or comparison | [E4001](#e4001-shader-compilation-failed) | Shader compilation failed |
+| [E1012](#e1012-unreachable-statement) | Unreachable statement | [E9001](#e9001-internal-map-analysis-error) | Internal map analysis error |
+| [E1013](#e1013-unsupported-mutable-capture) | Unsupported mutable capture | [W1001](#w1001-implicit-default-for-null) | Implicit default for null |
+| [E1014](#e1014-invalid-index-or-iteration) | Invalid index or iteration | [W1002](#w1002-static-initialization-cycle) | Static initialization cycle |
+| [E1015](#e1015-array-value-required) | Array value required | W1003 | Null safety warning (see `nullSafety = "warn"`) |
+| [E1016](#e1016-unsupported-runtime-operation) | Unsupported runtime operation | [W1004](#w1004-change-to-a-struct-value-is-lost) | Change to a struct value is lost |
+| [E1017](#e1017-loop-control-outside-a-loop) | Loop control outside a loop | [W1005](#w1005-unused-local) | Unused local |
+| [E1018](#e1018-invalid-increment-target) | Invalid increment target | [W1006](#w1006-unused-private-declaration) | Unused private declaration |
+| [E1019](#e1019-invalid-pattern-or-deferred-control-flow) | Invalid pattern or deferred control flow | [W1007](#w1007-unreachable-statement-after-a-try) | Unreachable statement after a try |
+| [E1020](#e1020-invalid-lookup-or-declaration) | Invalid lookup or declaration | [W1008](#w1008-local-hides-a-built-in-type) | Local hides a built-in type |
+| [E1021](#e1021-incomplete-switch-invalid-throw-or-invalid-extern) | Incomplete switch, invalid throw, or invalid extern | [W1009](#w1009-dynamic-to-a-type-that-is-not-nullable) | Dynamic to a type that is not nullable |
+| [E1022](#e1022-invalid-native-layout-or-catch-clause) | Invalid native layout or catch clause | [W1010](#w1010-throwing-a-value-that-is-not-an-exception) | Throwing a value that is not an Exception |
+| [E1023](#e1023-value-may-be-uninitialized) | Value may be uninitialized | [W1011](#w1011-catching-dynamic) | Catching Dynamic |
+| [E1024](#e1024-invalid-annotation-schema-or-field-write) | Invalid annotation, schema, or field write | [W4001](#w4001-shader-compilation-warning) | Shader compilation warning |
+
 ## E0000: Editor request failed
 
 The editor service could not read or handle a request. Check that the editor integration sends valid JSON with a method name. For a valid request, the message gives the underlying failure.

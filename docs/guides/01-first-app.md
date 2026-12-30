@@ -1,7 +1,7 @@
 # Your first app
 
-In this guide you create an app, run it, change it, and build an executable you can give to someone
-else, on Linux, macOS or Windows. [Other platforms](#other-platforms) says where Android and the web stand.
+In this guide you create an app, run it, change it, and build a standalone release executable on Linux, macOS, or
+Windows. [Other platforms](#other-platforms) covers Android and the web.
 
 ## Before you start
 
@@ -32,7 +32,7 @@ my_app/
   shaders/Quad.glsl  an example shader
 ```
 
-`haxeon.toml` says what the project is and what it uses:
+`haxeon.toml` defines the project. The keys you need first are:
 
 ```toml
 version = 1
@@ -51,21 +51,17 @@ platforms = ["android", "linux", "macos", "web", "windows"]
 [dependencies]
 ui = { registry = "haxeon", version = "^0.3", platforms = ["linux", "macos", "web", "windows"] }
 
-[compatibility]
-haxeon = "^0.3"
-
-[lint]
-preset = "all"
-disable = ["prefer-final"]
+# ...
 ```
 
-- `entry` is the class whose `main` starts the program, and `sourceRoots` the directories that hold the code.
-- Null safety is strict unless the manifest says otherwise (`nullSafety`): the compiler rejects code that could use a
-  `null` where a value is required.
-- The `[app]` section makes the project an app rather than a command-line program: its display name, its identifier
-  (`--org` on `haxeon create` sets the part before the name), its version and the platforms it is built for.
-- The desktop and web runners use the SDK’s UI package. The same `UiApplication` receives a `UiHostContext` on both,
-  and `UiHost.run(create, options())` selects the host.
+- `entry` names the entry module or class whose `main` starts the program (module-level `function main()` is supported
+  too), and `sourceRoots` lists the source directories.
+- Null safety is strict by default (`nullSafety`): the compiler rejects code that could pass `null` where a value is
+  required.
+- `[app]` marks the project as an app rather than a CLI program: its display name, identifier (`--org` on `haxeon create`
+  sets the prefix), version, and target platforms.
+- The generated file also includes `[compatibility]` and `[lint]` defaults. The desktop and web runners use the SDK's
+  UI package; the same `UiApplication` runs under `UiHost.run(create, options())` on both.
 
 [The manifest reference](../reference/MANIFEST.md) describes every field.
 
@@ -97,8 +93,8 @@ function view():View {
 	return Column([
 		Keyed("title", Text("My first app")),
 		Keyed("count", Text('You clicked ${Main.count.value} times')),
-		Keyed("button", Button("Click me", null, () -> Main.count.value = Main.count.value + 1)),
-		Keyed("reset", Button("Reset", null, () -> Main.count.value = 0))
+		Keyed("button", Button("Click me", onClick: () -> Main.count.value = Main.count.value + 1)),
+		Keyed("reset", Button("Reset", onClick: () -> Main.count.value = 0))
 	], style);
 }
 ```
@@ -112,19 +108,18 @@ the count, run it with `haxeon run --watch` instead: [Live editing](02-live-edit
 
 ## Build it for shipping
 
-`haxeon run` builds a development version: your code is compiled to bytecode that the Haxeon runtime runs, so it can be
-changed while it runs. To build the version you give to people, compile it ahead of time:
+`haxeon run` builds a development bytecode module that the Haxeon runtime executes and can patch live. To distribute
+the app, compile it ahead of time:
 
 ```sh
 haxeon build --build-mode=release
 haxeon run --build-mode=release
 ```
 
-A release build compiles your code to C and builds it with your C compiler into one executable, in `build/linux/app/`
-on Linux with the libraries it uses beside it: ship that directory. On macOS the app is the bundle
-`build/macos/app/my_app.app`, and on Windows `build/windows/app/` holds `my_app.exe` and its DLLs. A release build cannot
-be edited while it runs; for that, go back to `haxeon run --watch`. [Shipping](05-shipping.md) says what to give people on each
-platform.
+A release build compiles your code to C and produces a native executable: `build/linux/app/` on Linux (ship the whole
+directory with its shared libraries), `build/macos/app/my_app.app` on macOS, or `build/windows/app/` on Windows
+(`my_app.exe` and its DLLs). Release builds cannot be live-edited; use `haxeon run --watch` during development. See
+[Shipping](05-shipping.md) for packaging details on each platform.
 
 ## Other platforms
 
@@ -133,12 +128,10 @@ platform.
 - **Android** uses a Gradle runner. The template's Android entry point prints a greeting instead of opening the counter.
   Use `haxeon build --target android` to make a debug APK, or
   `haxeon run --target android --watch` to edit live on a connected device. See [Android](../reference/ANDROID.md).
-- **The web:** for this counter, run `haxeon create . --eject web` once so the compiler sees
-  [the page's export list](../reference/WASM_BACKEND.md#executable-targets). Then run
-  `haxeon build --target wasm32` or `haxeon build --target wasm-gc` to make a bundle.
-  Serve `build/web/wasm32/` (or `build/web/wasm-gc/`) over HTTP and open its `index.html` in a browser with WebGL2.
-  The page runs the same counter in `src/Main.hx` using the WebGL2 host and fonts from the SDK.
-  Edit `web/index.html` to customize the page and rebuild to see changes.
+- **The web:** run `haxeon build --target wasm32` or `haxeon build --target wasm-gc` to make a bundle. The build
+  automatically includes the template's `web/exports.txt` from the managed runner. Serve `build/web/wasm32/` (or
+  `build/web/wasm-gc/`) over HTTP and open `index.html` in a browser with WebGL2. Run `haxeon create . --eject web`
+  only if you want to customize `web/index.html` or `web/exports.txt`, or when building with `--compiler-only`.
   See [WebAssembly](../reference/WASM_BACKEND.md) for the two targets.
 - **iOS** is planned.
 

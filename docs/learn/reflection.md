@@ -1,17 +1,7 @@
 # Runtime inspection with Mirror
 
-`std.reflect.Mirror` provides read-only runtime inspection of any value without exposing dynamic mutation, method
-invocation, or global type lookup.
-
-Call `Mirror.of(value)` to inspect a value. The returned `Mirror` exposes:
-- `typeName:String` — the runtime type name (such as `"Int"`, `"String"`, `"Array"`, `"Object"`, or a class or enum path)
-- `kind:MirrorKind` — `Class`, `Enum(caseName)`, `Array`, `Object` (structs and anonymous records), `Function`,
-  `Primitive`, or `Null`
-- `fields():Array<MirrorField>` — each `MirrorField` carries `name:String` and `value:Null<Any>` (stored fields for
-  classes, structs, and records; `"arg0"`, `"arg1"`, ... for enum payloads; `"0"`, `"1"`, ... for arrays)
-- `field(name:String):Null<Any>` and `hasField(name:String):Bool` — look up a single field by name
-
-Field values come back as `Null<Any>`, so callers narrow explicitly with `is` or `cast` rather than untyped `Dynamic`.
+Use `std.reflect.Mirror` for read-only inspection of any value at runtime — without dynamic mutation, method calls, or
+global type lookup:
 
 ```haxe
 import std.reflect.Mirror;
@@ -30,7 +20,13 @@ enum Status {
 	Open;
 	Assigned(owner:String);
 }
+```
 
+Call `Mirror.of(value)` to read `typeName`, `kind` (`Class`, `Enum(caseName)`, `Object`, `Array`, `Primitive`,
+`Function`, or `Null`), `fields()` (`{name, value}`), `field(name)`, and `hasField(name)`. Field values come back as
+`Null<Any>`, so narrow explicitly with `is`. Because `Any` boxes primitives, narrowing `Int` requires `cast value`:
+
+```haxe
 function formatAny(value:Null<Any>):String {
 	if (value == null)
 		return "null";
@@ -71,6 +67,7 @@ enum Status.Assigned { arg0="Ada" }
 array { 0=10, 1=20 }
 ```
 
-[Example project](examples/reflection/)
+Use `Mirror` for generic debuggers or formatters; prefer compile-time generated codecs ([serialization](serialization.md))
+for JSON/TOML I/O and `typeInfo<T>()` for static type metadata.
 
-[Language support](../reference/LANGUAGE_SUPPORT.md)
+[Example project](examples/reflection/) · [Language support](../reference/LANGUAGE_SUPPORT.md)

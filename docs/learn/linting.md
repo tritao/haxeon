@@ -1,7 +1,7 @@
 # Linting and rule groups
 
-`haxeon lint` checks Haxeon source files for unused imports, style cleanups, and semantic issues, and applies safe
-automatic rewrites with `--fix`. Rules are organized into named groups:
+`haxeon lint` checks source files for unused imports, style cleanups, and correctness issues, and applies safe rewrites
+with `--fix`. Rules are grouped into three presets:
 
 - **`default`**: fast, stock-Haxe-safe syntax rules (`unused-imports`, `import-order`, `redundant-argument-name`,
   `function-lambda`, `resize-to-empty`).
@@ -110,7 +110,7 @@ compiler's warning [`W1010`](../reference/ERRORS.md#w1010-throwing-a-value-that-
 is off, by the manifest or by `// @lint:off`, the warning remains; it is turned off by the warning settings or
 `@:noWarning`.
 
-Select or exclude rules and groups on the command line:
+Pass `--all` to run all three groups, or select rules with `--only` and `--exclude`:
 
 ```sh
 haxeon lint src/Main.hx
@@ -119,9 +119,7 @@ haxeon lint --only style --fix src/
 haxeon lint --only correctness --exclude unreachable src/
 ```
 
-To configure defaults for an entire project, add a `[lint]` section to `haxeon.toml`. When neither `--only` nor
-`--all` is passed on the command line, `haxeon lint` resolves `preset` (`"default"`, `"style"`, `"correctness"`, or
-`"all"`), adds any rules or groups in `enable`, and removes any in `disable` (as well as any CLI `--exclude`):
+Configure project defaults in `haxeon.toml`:
 
 ```toml
 entry = "Main"
@@ -137,8 +135,21 @@ modern Haxeon conventions (constructor parameters, no `new`, postfix `?`, `final
 passes `haxeon lint` with the `[lint]` configuration above:
 
 ```haxe
-enum ParseError {
+// @lint:off prefer-final: kept as var to demonstrate file-level suppression
+function exampleCount():Int {
+	var total = 1;
+	return total;
+}
+```
+
+This program follows modern Haxeon conventions and passes `haxeon lint src/Main.hx` with the `[lint]` config above:
+
+```haxe
+import std.text.ParseError;
+
+enum QuantityError {
 	Empty;
+	BadNumber(cause:ParseError);
 	NotPositive(value:Int);
 }
 
@@ -148,27 +159,25 @@ class Order {
 	public function describe():String
 		return '$quantity × $item';
 
-	public static function parseQuantity(text:String):Result<Int, ParseError> {
+	public static function parseQuantity(text:String):Result<Int, QuantityError> {
 		if (text.trim().isEmpty())
 			return Err(Empty);
-		final value = switch Int.parse(text) {
-			case Ok(number): number;
-			case Err(_): return Err(NotPositive(0));
-		};
+		final value = Int.parse(text).mapErr(QuantityError.BadNumber)?;
 		return value > 0 ? Ok(value) : Err(NotPositive(value));
 	}
 
-	public static function build(item:String, rawQuantity:String):Result<Order, ParseError> {
+	public static function build(item:String, rawQuantity:String):Result<Order, QuantityError> {
 		final quantity = parseQuantity(rawQuantity)?;
 		return Ok(Order(item, quantity));
 	}
 }
 
 function main():Void {
-	final quantities = ["3", "0", ""];
+	final quantities = ["3", "0", "abc", ""];
 	final descriptions = quantities.map(raw -> switch Order.build("notebook", raw) {
 		case Ok(order): order.describe();
 		case Err(Empty): "missing quantity";
+		case Err(BadNumber(_)): 'not a number: "$raw"';
 		case Err(NotPositive(value)): 'invalid quantity: $value';
 	});
 	for (line in descriptions)
@@ -179,10 +188,11 @@ function main():Void {
 ```text title="Output"
 3 × notebook
 invalid quantity: 0
+not a number: "abc"
 missing quantity
 ```
 
-[Example project](examples/linting/)
+For the full rule list and CLI flags, see the [CLI reference for `haxeon lint`](../reference/cli/test-quality.md#lint).
 
 ## Opt-in typed and workspace policy rules
 
@@ -386,4 +396,4 @@ To keep a file out of one rule while the others still check it, list it under th
 shadowed-local = ["kit/src/kit/Registration.hx"]
 ```
 
-[CLI reference for `haxeon lint`](../reference/cli/test-quality.md#lint)
+[Example project](examples/linting/) · [CLI reference for `haxeon lint`](../reference/cli/test-quality.md#lint)

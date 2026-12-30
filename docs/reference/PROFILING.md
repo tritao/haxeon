@@ -73,16 +73,11 @@ stops in one shows as `<function> [entry]` in `[hashlink-jit-entries m<module>]`
   by then, of the oldest input when moves were merged. A `resize polled window` or
   `resize polled surface` instant (new width and height as arguments) marks each
   resize the application took from the queue.
-  The stamp has 1 ms resolution on GTK. On Windows NativeKit stamps each
-  input from low-level mouse and keyboard hooks on a thread of its own, with
-  QueryPerformanceCounter, within tens of microseconds of the system taking
-  it; an input the hooks missed falls back to the system tick (about 16 ms).
-  `NK_INPUT_STAMP_HOOK=0` turns the hooks off, and they are removed when the
-  trace stops. While they are installed every input on the desktop passes
-  through them, so pausing a traced process in a debugger stalls the desktop's
-  input until Windows times the hook out and removes it; NativeKit reinstalls
-  it within about a second of the next button or key, and input in between
-  has the tick stamp.
+  The stamp has 1 ms resolution on GTK. On Windows, NativeKit stamps input from low-level hooks on a dedicated
+  thread with `QueryPerformanceCounter` (tens of microseconds); missed events fall back to the ~16 ms system tick.
+  Set `NK_INPUT_STAMP_HOOK=0` to disable the hooks. While hooks are active, pausing the traced process in a debugger
+  can stall desktop input until Windows times out and removes them (NativeKit reinstalls them on the next key or
+  button event).
 - **Counters.** HashLink GC counters (heap, allocated bytes, collections, mark
   time and allocation rate), "Short calls dropped per frame" when short calls
   are dropped (see below), app counters from
@@ -155,7 +150,7 @@ recording.
 The desktop UI host also marks each pump step's event wait and dispatch with
 `ui.events`, which contains the `ui.frame` of any frame the events trigger.
 `ui.frame` contains `ui.prepare`, `ui.submit`, `ui.render` and `ui.frame.gc`.
-The exosuit editor also records the `ui.frame.allocated_bytes` counter.
+An interactive app can also emit custom counters such as `ui.frame.allocated_bytes`.
 `ProfileSpan` and `ProfileCounter` skip their work when nothing is recording,
 so they can stay in shipped code.
 
@@ -315,13 +310,12 @@ program starts it:
 haxeon.ProfileRecording.start();   // or pause(), toggle(), recording()
 ```
 
-so a program can record from a hotkey, a menu command or the moment a problem
-appears. In the exosuit editor, the **Profiler: Toggle Recording** command
-does this. Calls that span a pause end at the pause in the trace, and frames
-end there too; the trace marks each pause and resume with an instant. If the
-editor fails to start a recording, it stops the runtime's session, closes the
-capture as partial and tries again at the next toggle; a malformed frame from
-the runtime is counted and skipped rather than ending the session.
+so an interactive app can record from a hotkey, a menu command, or the moment a
+problem appears. Calls that span a pause end at the pause in the trace, and
+frames end there too; the trace marks each pause and resume with an instant.
+If starting a recording fails, stop the runtime's session and close the capture
+as partial before retrying; malformed frames from the runtime should be counted
+and skipped rather than aborting the session.
 
 Example exclude lists, for a smaller capture of an editor-sized program:
 
@@ -337,16 +331,20 @@ libraries to the boundary.
 
 ## Spans and counters
 
-Applications can mark a measured operation with `haxeon.ProfileSpan.begin(name)`
-and `haxeon.ProfileSpan.end(name)`. Markers use the same clock and thread IDs as
-the stack samples. Names may be UTF-8 text. A span records its name at `begin`;
-`end` closes the innermost open span on the thread, so keep begin and end
-calls properly nested. Export the capture with the SDK's `hlprof-live`, then open it in Perfetto
-to view spans alongside stack samples.
+Applications can mark measured operations with `haxeon.ProfileSpan.begin(name)`
+and `haxeon.ProfileSpan.end(name)`. Markers share the same clock and thread IDs
+as stack samples and accept UTF-8 names. A span records its name at `begin`;
+`end` closes the innermost open span on the thread, so keep calls properly
+nested. Export the capture as a native Perfetto trace (`--format pftrace`) with
+the SDK's `hlprof-live` and open it at https://ui.perfetto.dev:
 
 ```sh
-hlprof-live export --format perfetto --output editor.perfetto.json editor.hlpc
+hlprof-live export --format pftrace --output app.pftrace app.hlpc
 ```
+
+If a tool requires Chrome trace JSON instead of native Perfetto format, pass
+`--format perfetto` (`app.perfetto.json`). JSON export keeps samples, spans,
+calls, counters, and instants, but omits frame tracks and the `Startup` layout.
 
 ## hlprof-live
 
@@ -388,9 +386,9 @@ and v2 captures:
 
 ```sh
 hlprof-live report [--top N] [--lines] [--all|--waiting|--alloc [--types]] [--start-ms N] [--end-ms N] CAPTURE
+hlprof-live export --format pftrace [--process-name NAME] [--cpu|--waiting] [--start-ms N] [--end-ms N] --output FILE CAPTURE
 hlprof-live export --format folded [--lines] [--cpu|--waiting] [--start-ms N] [--end-ms N] CAPTURE
 hlprof-live export --format perfetto [--lines] [--cpu|--waiting] [--start-ms N] [--end-ms N] --output FILE CAPTURE
-hlprof-live export --format pftrace [--process-name NAME] [--cpu|--waiting] [--start-ms N] [--end-ms N] --output FILE CAPTURE
 ```
 
 `report` ranks Haxe and native functions together (native ones marked
