@@ -350,7 +350,10 @@ The release flags are
 through each other's structs; `-g1` keeps the line tables and inline records the stack traces read and leaves out the
 variables and types, most of the debug information's compile time. `-ffp-contract=off` keeps each `Float` operation
 rounded by itself, as the JIT does: `gnu11` would otherwise fuse a multiply and an add, across statements too, on targets
-with FMA (arm64, x86-64-v3). What the executable has of the VM library and of the
+with FMA (arm64, x86-64-v3). GCC also gets `-fno-tree-slp-vectorize` and, for AArch64,
+`-fno-schedule-fusion`: both of its ways of joining neighbouring fields into one load can make that load span fields that
+separate stores have just written, which the processor cannot forward to it. In nbody on x86-64 (GCC 13, 2026-12-30) the
+first costs 12% more cycles than without it. The second is judged from the generated code, not yet timed on AArch64. What the executable has of the VM library and of the
 libraries linked into it is what it uses (see "What an executable links"). On Linux a release build
 then links with `--compress-debug-sections=zlib` and drops the symbol table (`objcopy`, see Debug information); with MinGW
 the entry point is `wmain` (`-municode`) and the main thread gets an 8 MB stack. A configuration with a build type other than
