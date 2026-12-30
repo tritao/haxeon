@@ -84,7 +84,7 @@ class WorkspaceFiles {
 		for (project in workspace.projects)
 			collectProjectManifests(Paths.normalize(HostFiles.absolutePath(project.manifestPath)), visited, result);
 		var sorted = [for (path in result.keys()) path];
-		sorted.sort(Reflect.compare);
+		std.Comparison.sort(sorted);
 		return sorted;
 	}
 
@@ -197,8 +197,8 @@ class WorkspaceFiles {
 		walked = true;
 		if (HostFiles.exists(root) && HostFiles.isDirectory(root))
 			walkDirectory(root);
-		foundSources.sort(Reflect.compare);
-		foundDocuments.sort(Reflect.compare);
+		std.Comparison.sort(foundSources);
+		std.Comparison.sort(foundDocuments);
 	}
 
 	function walkDirectory(directory:String):Void {

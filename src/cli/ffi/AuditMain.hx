@@ -104,7 +104,7 @@ class AuditMain {
 		if (!report.identical)
 			return 1;
 		if (output != null) {
-			var temporary = output + ".tmp." + Std.int(Clock.unixTime() * 1000000);
+			var temporary = output + ".tmp." + (Clock.unixTime() * 1000000).toInt();
 			HostFiles.writeText(temporary,
 				HxiAudit.canonical(paths[0], targets[0], includes, library, interfaceName, sourceLabel, excludedHeaders,
 				dependencies, profile == null ? "portable-abi64" : profile, defines, inputsSha256, filter));

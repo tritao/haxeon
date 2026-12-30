@@ -24,6 +24,7 @@ import std.time.Clock;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
+import runtime.DynamicAccess;
 
 /** A request's result already written as JSON: a large one a handler writes faster than `DynamicJson`, which boxes each number. */
 class EncodedResult {
@@ -204,12 +205,12 @@ class LspProtocol {
 	public function handleParsed(request:Dynamic):Array<String> {
 		if (request == null)
 			return [error(null, -32600, "Invalid Request")];
-		var method:Null<String> = Reflect.field(request, "method"),
-			id:Dynamic = Reflect.field(request, "id");
+		var method:Null<String> = DynamicAccess.field(request, "method"),
+			id:Dynamic = DynamicAccess.field(request, "id");
 		if (method == null)
 			return (id != null
-				&& (Reflect.hasField(request,
-				"result") || Reflect.hasField(request, "error"))) ? serverResponse(id) : id == null
+				&& (DynamicAccess.hasField(request,
+				"result") || DynamicAccess.hasField(request, "error"))) ? serverResponse(id) : id == null
 				? [] : [error(id, -32600, "Invalid Request")];
 		if (shutdownRequested && method != "exit")
 			return id == null ? [] : [error(id, -32600, "Server has shut down")];
@@ -307,7 +308,7 @@ class LspProtocol {
 		} catch (_:CancellationError) {
 			return id == null ? [] : [error(id, -32800, "Request cancelled")];
 		} catch (failure:Exception) {
-			return id == null ? [] : [error(id, -32603, Std.string(failure))];
+			return id == null ? [] : [error(id, -32603, '$failure')];
 		}
 	}
 
@@ -317,9 +318,9 @@ class LspProtocol {
 	public function enableProfilerNotifications(@:escaping emit:(String) -> Void):Void
 		profiler.setEmitter(message -> {
 			// The profiler names every message's method; one without is malformed, and dropped rather than sent.
-			var method:Null<String> = Reflect.field(message, "method");
+			var method:Null<String> = DynamicAccess.field(message, "method");
 			if (method != null)
-				emit(notification(method, Reflect.field(message, "params")));
+				emit(notification(method, DynamicAccess.field(message, "params")));
 		});
 
 	public function dispose():Void
@@ -350,12 +351,12 @@ class LspProtocol {
 	 * configuration, or a source made or deleted. Safe on the reader thread.
 	 */
 	function changesProjects(request:Dynamic):Bool {
-		var changes:Dynamic = Reflect.field(Reflect.field(request, "params"), "changes");
+		var changes:Dynamic = DynamicAccess.field(DynamicAccess.field(request, "params"), "changes");
 		if (!(changes is Array))
 			return false;
 		for (change in cast(changes, Array<Dynamic>)) {
-			var uri:Dynamic = Reflect.field(change, "uri");
-			if ((uri is String) && (Reflect.field(change, "type") != 2 || project.isConfiguration(uri)))
+			var uri:Dynamic = DynamicAccess.field(change, "uri");
+			if ((uri is String) && (DynamicAccess.field(change, "type") != 2 || project.isConfiguration(uri)))
 				return true;
 		}
 		return false;
@@ -418,12 +419,12 @@ class LspProtocol {
 
 	function changeConfiguration(request:Dynamic):Array<String> {
 		var params = required(request, "params"),
-			settings:Dynamic = Reflect.field(params, "settings"),
+			settings:Dynamic = DynamicAccess.field(params, "settings"),
 			selected:Dynamic = settings;
-		if (settings != null && Reflect.hasField(settings, "haxeon"))
-			selected = Reflect.field(settings, "haxeon");
+		if (settings != null && DynamicAccess.hasField(settings, "haxeon"))
+			selected = DynamicAccess.field(settings, "haxeon");
 		lint.invalidate();
-		var id:Dynamic = selected == null ? null : Reflect.field(selected, "configuration");
+		var id:Dynamic = selected == null ? null : DynamicAccess.field(selected, "configuration");
 		if (id != null && !(id is String))
 			return [
 				notification("window/showMessage", {
@@ -529,7 +530,7 @@ class LspProtocol {
 	function executeCommand(request:Dynamic):Dynamic {
 		var params = required(request, "params"),
 			command = requiredString(params, "command"),
-			rawArguments:Dynamic = Reflect.field(params, "arguments"),
+			rawArguments:Dynamic = DynamicAccess.field(params, "arguments"),
 			arguments:Array<Dynamic> = rawArguments == null ? [] : cast rawArguments;
 		if (!(arguments is Array))
 			throw new InternalError('Field "arguments" must be an array');
@@ -555,7 +556,7 @@ class LspProtocol {
 		for (module in local.knownModules())
 			if (!seen.exists(module))
 				known.push(module);
-		known.sort(Reflect.compare);
+		std.Comparison.sort(known);
 		return known;
 	}
 
@@ -730,7 +731,7 @@ class LspProtocol {
 		catch (error:CompileError) {
 			foregroundAnalysisFailure = error.diagnostic.format();
 		} catch (error:Exception) {
-			foregroundAnalysisFailure = Std.string(error);
+			foregroundAnalysisFailure = '$error';
 		}
 		lastForegroundAnalysisMs = (Clock.unixTime() - started) * 1000.0;
 	}
@@ -773,7 +774,7 @@ class LspProtocol {
 	}
 
 	function cancel(request:Dynamic):Void {
-		var id = Reflect.field(required(request, "params"), "id");
+		var id = DynamicAccess.field(required(request, "params"), "id");
 		if (id == null)
 			return;
 		requestMutex.acquire();
@@ -821,9 +822,9 @@ class LspProtocol {
 
 	/** The document parsed message `message` names, or null when it names none. */
 	static function namedDocument(message:Dynamic):Null<String> {
-		var params:Dynamic = message == null ? null : Reflect.field(message, "params"),
-			textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument"),
-			uri:Dynamic = textDocument == null ? null : Reflect.field(textDocument, "uri");
+		var params:Dynamic = message == null ? null : DynamicAccess.field(message, "params"),
+			textDocument:Dynamic = params == null ? null : DynamicAccess.field(params, "textDocument"),
+			uri:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "uri");
 		return (uri is String) ? cast uri : null;
 	}
 
@@ -907,7 +908,7 @@ class LspProtocol {
 			for (name => state in modules)
 				if (name != currentName && state.isSourceFile()) name
 		];
-		others.sort(Reflect.compare);
+		std.Comparison.sort(others);
 		for (name in others) {
 			var state = modules.get(name);
 			if (state != null)
@@ -1014,7 +1015,7 @@ class LspProtocol {
 					if (owner != null && owner.id == configuration.id && scope.indexOf(openPath) < 0)
 						scope.push(openPath);
 				}
-				scope.sort(Reflect.compare);
+				std.Comparison.sort(scope);
 				service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(),
 					configuration.ffi, configuration.ffiIdentity, configuration.nullSafety.copy(),
 					configuration.sourcePackages.copy(), configuration.documentedPackage, configuration.warnings.copy(),
@@ -1048,28 +1049,28 @@ class LspProtocol {
 		return document.offset(requiredInt(position, "line"), requiredInt(position, "character"));
 
 	static function clientCompletionSnippets(params:Dynamic):Bool {
-		var value:Dynamic = Reflect.field(params, "capabilities");
+		var value:Dynamic = DynamicAccess.field(params, "capabilities");
 		for (name in ["textDocument", "completion", "completionItem"]) {
 			if (value == null)
 				return false;
-			value = Reflect.field(value, name);
+			value = DynamicAccess.field(value, name);
 		}
-		return value != null && Reflect.field(value, "snippetSupport") == true;
+		return value != null && DynamicAccess.field(value, "snippetSupport") == true;
 	}
 
 	/** Whether the client colors words, literals and comments itself, and wants of the server only what a grammar cannot tell. */
 	static function clientAugmentsSyntax(params:Dynamic):Bool {
-		var capabilities:Dynamic = Reflect.field(params, "capabilities"),
-			textDocument:Dynamic = capabilities == null ? null : Reflect.field(capabilities, "textDocument"),
-			options:Dynamic = textDocument == null ? null : Reflect.field(textDocument, "semanticTokens");
-		return options != null && Reflect.field(options, "augmentsSyntaxTokens") == true;
+		var capabilities:Dynamic = DynamicAccess.field(params, "capabilities"),
+			textDocument:Dynamic = capabilities == null ? null : DynamicAccess.field(capabilities, "textDocument"),
+			options:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "semanticTokens");
+		return options != null && DynamicAccess.field(options, "augmentsSyntaxTokens") == true;
 	}
 
 	static function clientRefreshSupport(params:Dynamic, feature:String):Bool {
-		var capabilities:Dynamic = Reflect.field(params, "capabilities"),
-			workspace:Dynamic = capabilities == null ? null : Reflect.field(capabilities, "workspace"),
-			options:Dynamic = workspace == null ? null : Reflect.field(workspace, feature);
-		return options != null && Reflect.field(options, "refreshSupport") == true;
+		var capabilities:Dynamic = DynamicAccess.field(params, "capabilities"),
+			workspace:Dynamic = capabilities == null ? null : DynamicAccess.field(capabilities, "workspace"),
+			options:Dynamic = workspace == null ? null : DynamicAccess.field(workspace, feature);
+		return options != null && DynamicAccess.field(options, "refreshSupport") == true;
 	}
 
 	function refreshRequests(?only:String):Array<String> {
@@ -1113,7 +1114,7 @@ class LspProtocol {
 	}
 
 	static function required(value:Dynamic, name:String):Dynamic {
-		var field = Reflect.field(value, name);
+		var field = DynamicAccess.field(value, name);
 		if (field == null)
 			throw new InternalError('Missing field "$name"');
 		return field;
@@ -1145,7 +1146,7 @@ class LspProtocol {
 	static function serverRequest(id:String, method:String, params:Dynamic):String {
 		var request:Dynamic = {jsonrpc: "2.0", id: id, method: method};
 		if (params != null)
-			Reflect.setField(request, "params", params);
+			DynamicAccess.setField(request, "params", params);
 		return DynamicJson.stringify(request);
 	}
 

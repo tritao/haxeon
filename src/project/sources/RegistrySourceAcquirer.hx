@@ -10,8 +10,10 @@ import project.PackageCompatibility;
 import project.PackageId;
 import project.PackageManifest;
 import project.sources.RegistryIndex.MissingRelease;
+import runtime.SystemRandom;
 import std.crypto.Sha256;
 import std.fs.Files;
+import std.time.Clock;
 
 /**
  * Resolves registry releases: immutable ones, unpacked below their registry's index and checked against its checksum, and live
@@ -111,7 +113,8 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		if (Sha256.digest(bytes).toHex() != checksum)
 			throw new InternalError('Registry release "$packageId" failed checksum verification');
 		Files.createDirectory(Paths.directory(destination)).unwrap();
-		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
+		var temporary = destination
+			+ '.extract-${Math.ffloor(Clock.unixTime() * 1000)}-${SystemRandom.next(0x7FFFFFFF)}';
 		Files.createDirectory(temporary).unwrap();
 		var command = archive.endsWith(".zip") ? "unzip" : "tar",
 			arguments = command == "unzip" ? ["-q", archive, "-d", temporary] : ["-xzf", archive, "-C", temporary],

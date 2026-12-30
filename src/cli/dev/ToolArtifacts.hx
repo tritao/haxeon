@@ -8,6 +8,7 @@ import platform.HostFiles;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.Sdk;
+import runtime.SystemRandom;
 import std.bytes.Bytes;
 import std.crypto.Sha256;
 import std.fs.FileTree;
@@ -15,6 +16,7 @@ import std.fs.Files;
 import std.io.Reader;
 import std.io.Stdio;
 import std.io.Writer;
+import std.regex.Regex;
 import std.text.StringBuilder;
 import std.thread.Mutex;
 import std.thread.Semaphore;
@@ -173,7 +175,7 @@ class ToolArtifacts {
 		var source = mainSource(request),
 			work = Paths.join([
 				directory,
-				'.${Paths.withoutDirectory(output)}.${Std.int(Clock.unixTime() * 1000) % 100000000}-${Std.random(1000000)}'
+				'.${Paths.withoutDirectory(output)}.${(Clock.unixTime() * 1000).toInt() % 100000000}-${SystemRandom.next(1000000)}'
 			]),
 			built = Paths.join([work, "tool.hl"]),
 			arguments = [
@@ -301,7 +303,7 @@ class ToolArtifacts {
 		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([home, path]));
 
 	static function validateMain(main:String):Void {
-		if (!~/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(main))
+		if (!Regex.compile("^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$").unwrap().isMatch(main))
 			throw new InternalError('Not a main class path: "$main"');
 	}
 

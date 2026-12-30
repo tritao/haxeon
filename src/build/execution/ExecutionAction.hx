@@ -89,15 +89,15 @@ class ExecutionAction {
 		this.sharedLock = sharedLock;
 		this.id = id;
 		this.dependencies = dependencies.copy();
-		this.dependencies.sort((left, right) -> Reflect.compare(left.key(), right.key()));
+		this.dependencies.sort((left, right) -> std.Comparison.compare(left.key(), right.key()));
 		this.inputs = inputs.copy();
-		this.inputs.sort(Reflect.compare);
+		std.Comparison.sort(this.inputs);
 		this.contentInputs = contentInputs == null ? [] : contentInputs.copy();
-		this.contentInputs.sort(Reflect.compare);
+		std.Comparison.sort(this.contentInputs);
 		this.outputs = outputs.copy();
-		this.outputs.sort(Reflect.compare);
+		std.Comparison.sort(this.outputs);
 		this.directoryOutputs = directoryOutputs == null ? [] : directoryOutputs.copy();
-		this.directoryOutputs.sort(Reflect.compare);
+		std.Comparison.sort(this.directoryOutputs);
 		for (directory in this.directoryOutputs)
 			if (this.outputs.indexOf(directory) < 0)
 				throw new InternalError('Directory output $directory is not a declared action output');

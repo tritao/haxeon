@@ -12,6 +12,7 @@ import project.PackageManifest;
 import project.PackageManifest.ClosureParameters;
 import project.PackageManifest.LintManifest;
 import workspace.WorkspaceFiles;
+import runtime.DynamicAccess;
 
 private typedef ManifestPolicies = {
 	final denyNullSafetyDowngrade:Bool;
@@ -126,8 +127,9 @@ class ManifestPolicyLint {
 			checkOverlappingSourceRoots(libraryRoots, findings);
 		findings.sort((left, right) -> {
 			if (left.path != right.path)
-				return Reflect.compare(left.path, right.path);
-			return left.line != right.line ? left.line - right.line : Reflect.compare(left.message, right.message);
+				return std.Comparison.compare(left.path, right.path);
+			return left.line != right.line
+				? left.line - right.line : std.Comparison.compare(left.message, right.message);
 		});
 		return [for (finding in findings) '${finding.path}:${finding.line}: ${finding.message}'];
 	}
@@ -174,7 +176,7 @@ class ManifestPolicyLint {
 				findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 				return;
 			};
-		if (doc == null || !Reflect.isObject(doc))
+		if (doc == null || !DynamicAccess.isObject(doc))
 			return;
 
 		var packageName = extractPackageName(doc);
@@ -183,8 +185,8 @@ class ManifestPolicyLint {
 
 		if (config.denyNullSafetyDowngrade
 			&& !allowed(config.allowNullSafetyDowngrade)
-			&& Reflect.hasField(doc, "nullSafety")) {
-			var raw:Dynamic = Reflect.field(doc, "nullSafety");
+			&& DynamicAccess.hasField(doc, "nullSafety")) {
+			var raw:Dynamic = DynamicAccess.field(doc, "nullSafety");
 			if (raw is String) {
 				var mode:String = cast raw;
 				if (mode == "off"
@@ -200,8 +202,8 @@ class ManifestPolicyLint {
 
 		if (config.denyWarningsAsErrorsOptOut
 			&& !allowed(config.allowWarningsAsErrorsOptOut)
-			&& Reflect.hasField(doc, "warningsAsErrors")) {
-			var raw:Dynamic = Reflect.field(doc, "warningsAsErrors");
+			&& DynamicAccess.hasField(doc, "warningsAsErrors")) {
+			var raw:Dynamic = DynamicAccess.field(doc, "warningsAsErrors");
 			if ((raw is Bool) && !(cast raw:Bool))
 				findings.push({
 					path: manifest,
@@ -212,8 +214,8 @@ class ManifestPolicyLint {
 
 		if (config.denyUnscopedSourceRoots
 			&& !allowed(config.allowUnscopedSourceRoots)
-			&& Reflect.hasField(doc, "scopeSourceRoots")) {
-			var raw:Dynamic = Reflect.field(doc, "scopeSourceRoots");
+			&& DynamicAccess.hasField(doc, "scopeSourceRoots")) {
+			var raw:Dynamic = DynamicAccess.field(doc, "scopeSourceRoots");
 			if ((raw is Bool) && !(cast raw:Bool))
 				findings.push({
 					path: manifest,
@@ -227,8 +229,8 @@ class ManifestPolicyLint {
 
 		if (config.denyMissingRootPackage
 			&& !allowed(config.allowMissingRootPackage)
-			&& Reflect.field(doc, "package") != null && Reflect.field(doc, "entry") == null
-			&& Reflect.field(doc, "rootPackage") == null)
+			&& DynamicAccess.field(doc, "package") != null && DynamicAccess.field(doc, "entry") == null
+			&& DynamicAccess.field(doc, "rootPackage") == null)
 			findings.push({
 				path: manifest,
 				line: sectionLine(content, "package"),
@@ -241,12 +243,12 @@ class ManifestPolicyLint {
 
 		if (config.denyOverlappingSourceRoots
 			&& !allowed(config.allowOverlappingSourceRoots)
-			&& Reflect.field(doc, "package") != null && Reflect.field(doc, "entry") == null)
+			&& DynamicAccess.field(doc, "package") != null && DynamicAccess.field(doc, "entry") == null)
 			collectLibrarySourceRoots(manifest, doc, content, root, packageName, libraryRoots);
 
 		if (config.denyRedundantPackageDirs
 			&& !allowed(config.allowRedundantPackageDirs)
-			&& Reflect.field(doc, "package") != null && Reflect.field(doc, "entry") == null)
+			&& DynamicAccess.field(doc, "package") != null && DynamicAccess.field(doc, "entry") == null)
 			checkRedundantPackageDirs(manifest, doc, content, findings);
 
 		if (config.denyKebabCasePackageNames
@@ -261,13 +263,13 @@ class ManifestPolicyLint {
 	/** The entries of `[lint] disable` that turn off a rule of `denied`, by its name or by a group that holds it. */
 	static function checkLintDisable(manifest:String, doc:Dynamic, content:String, denied:Array<String>,
 			findings:Array<{path:String, line:Int, message:String}>):Void {
-		var lint:Dynamic = Reflect.field(doc, "lint");
+		var lint:Dynamic = DynamicAccess.field(doc, "lint");
 		if (!ManifestSchema.isObject(lint))
 			return;
 		var rules:Array<String> = [];
 		for (name in denied)
 			rules = rules.concat(LintManifest.expandRuleOrGroup(name) ?? []);
-		for (name in strings(Reflect.field(lint, "disable"))) {
+		for (name in strings(DynamicAccess.field(lint, "disable"))) {
 			var disabled = [
 				for (rule in LintManifest.expandRuleOrGroup(name) ?? []) if (rules.indexOf(rule) >= 0) rule
 			];
@@ -285,11 +287,11 @@ class ManifestPolicyLint {
 	/** The entries of `sourceRoots` that name a directory outside the manifest's own. */
 	static function checkSourceRoots(manifest:String, doc:Dynamic, content:String,
 			findings:Array<{path:String, line:Int, message:String}>):Void {
-		var written = strings(Reflect.field(doc, "sourceRoots"));
+		var written = strings(DynamicAccess.field(doc, "sourceRoots"));
 		if (written.length == 0)
 			return;
 		// With each `${workspace}` replaced; a manifest that uses it wrongly does not load at all, which its build reports.
-		var resolved = try strings(Reflect.field(PackageManifest.decodeResolved(manifest, content),
+		var resolved = try strings(DynamicAccess.field(PackageManifest.decodeResolved(manifest, content),
 			"sourceRoots")) catch (_:Exception) written;
 		var directory = Paths.removeTrailingSlashes(Paths.normalize(Paths.directory(manifest)));
 		for (index in 0...written.length) {
@@ -310,11 +312,11 @@ class ManifestPolicyLint {
 				absPaths:Array<String>,
 				explicit:Bool
 			} {
-		var explicit = Reflect.hasField(doc, field);
-		var written = explicit ? strings(Reflect.field(doc, field)) : defaultEntries;
+		var explicit = DynamicAccess.hasField(doc, field);
+		var written = explicit ? strings(DynamicAccess.field(doc, field)) : defaultEntries;
 		if (written.length == 0)
 			return {written: [], absPaths: [], explicit: explicit};
-		var resolved = explicit ? (try strings(Reflect.field(PackageManifest.decodeResolved(manifest, content),
+		var resolved = explicit ? (try strings(DynamicAccess.field(PackageManifest.decodeResolved(manifest, content),
 			field)) catch (_:Exception) written) : written;
 		if (resolved.length != written.length)
 			resolved = written;
@@ -410,13 +412,13 @@ class ManifestPolicyLint {
 	/** Reports scoped `sourceRoots` that redundantly nest `<rootPackage>` subdirectories containing `.hx` files. */
 	static function checkRedundantPackageDirs(manifest:String, doc:Dynamic, content:String,
 			findings:Array<{path:String, line:Int, message:String}>):Void {
-		var rawRootPackage:Dynamic = Reflect.field(doc, "rootPackage");
+		var rawRootPackage:Dynamic = DynamicAccess.field(doc, "rootPackage");
 		if (!(rawRootPackage is String))
 			return;
 		var rootPackage = (cast rawRootPackage:String).trim();
 		if (rootPackage == "")
 			return;
-		var rawScope:Dynamic = Reflect.field(doc, "scopeSourceRoots");
+		var rawScope:Dynamic = DynamicAccess.field(doc, "scopeSourceRoots");
 		if ((rawScope is Bool) && !(cast rawScope:Bool))
 			return;
 		var resolved = resolveManifestRoots(manifest, doc, content, "sourceRoots", ["src"]);
@@ -457,10 +459,10 @@ class ManifestPolicyLint {
 	/** Reports a manifest whose `[package] name` is not kebab-case. */
 	static function checkKebabCasePackageName(manifest:String, doc:Dynamic, content:String,
 			findings:Array<{path:String, line:Int, message:String}>):Void {
-		var pkg:Dynamic = Reflect.field(doc, "package");
-		if (pkg == null || !Reflect.isObject(pkg) || !Reflect.hasField(pkg, "name"))
+		var pkg:Dynamic = DynamicAccess.field(doc, "package");
+		if (pkg == null || !DynamicAccess.isObject(pkg) || !DynamicAccess.hasField(pkg, "name"))
 			return;
-		var raw:Dynamic = Reflect.field(pkg, "name");
+		var raw:Dynamic = DynamicAccess.field(pkg, "name");
 		if (!(raw is String))
 			return;
 		var name:String = cast raw;
@@ -514,12 +516,12 @@ class ManifestPolicyLint {
 				line: line,
 				message: 'manifest repeats the default $setting; omit it'
 			});
-		if (Reflect.field(doc, "version") == 1)
+		if (DynamicAccess.field(doc, "version") == 1)
 			repeats(keyLine(content, "version"), "version = 1");
-		var sourceRoots = strings(Reflect.field(doc, "sourceRoots"));
+		var sourceRoots = strings(DynamicAccess.field(doc, "sourceRoots"));
 		if (sourceRoots.length == 1 && sourceRoots[0] == "src")
 			repeats(keyLine(content, "sourceRoots"), 'sourceRoots = ["src"]');
-		var outputDir:Dynamic = Reflect.field(doc, "outputDir");
+		var outputDir:Dynamic = DynamicAccess.field(doc, "outputDir");
 		if ((outputDir is String) && (cast outputDir:String) == PackageManifest.defaultOutputDir(manifest))
 			repeats(keyLine(content, "outputDir"), 'outputDir = "$outputDir"');
 
@@ -529,7 +531,7 @@ class ManifestPolicyLint {
 				line: line,
 				message: 'manifest repeats the workspace default $setting; omit it to inherit [$section]'
 			});
-		if (repeatsFormat(manifest, Reflect.field(doc, "format")))
+		if (repeatsFormat(manifest, DynamicAccess.field(doc, "format")))
 			findings.push({
 				path: manifest,
 				line: sectionLine(content, "format"),
@@ -538,29 +540,29 @@ class ManifestPolicyLint {
 		var defaults = PackageManifest.inheritedDefaults(manifest);
 		if (defaults == null)
 			return;
-		var nullSafety:Dynamic = Reflect.field(doc, "nullSafety");
+		var nullSafety:Dynamic = DynamicAccess.field(doc, "nullSafety");
 		if ((nullSafety is String) && defaults.nullSafety != null
 			&& NullSafetyMode.parse(nullSafety) == defaults.nullSafety)
 			redundant(keyLine(content, "nullSafety"), 'nullSafety = "$nullSafety"', "defaults");
-		var warningsAsErrors:Dynamic = Reflect.field(doc, "warningsAsErrors");
+		var warningsAsErrors:Dynamic = DynamicAccess.field(doc, "warningsAsErrors");
 		if ((warningsAsErrors is Bool) && defaults.warningsAsErrors != null
 			&& (cast warningsAsErrors:Bool) == defaults.warningsAsErrors)
 			redundant(keyLine(content, "warningsAsErrors"), 'warningsAsErrors = $warningsAsErrors', "defaults");
-		var target:Dynamic = Reflect.field(doc, "target");
+		var target:Dynamic = DynamicAccess.field(doc, "target");
 		if ((target is String) && defaults.target != null && (cast target:String) == defaults.target)
 			redundant(keyLine(content, "target"), 'target = "$target"', "defaults");
-		var closureParameters:Dynamic = Reflect.field(doc, "closureParameters");
+		var closureParameters:Dynamic = DynamicAccess.field(doc, "closureParameters");
 		if ((closureParameters is String) && defaults.closureParameters != null
 			&& ClosureParameters.parse(closureParameters) == defaults.closureParameters)
 			redundant(keyLine(content, "closureParameters"), 'closureParameters = "$closureParameters"', "defaults");
-		var lint:Dynamic = Reflect.field(doc, "lint");
+		var lint:Dynamic = DynamicAccess.field(doc, "lint");
 		if (!ManifestSchema.isObject(lint))
 			return;
-		var preset:Dynamic = Reflect.field(lint, "preset");
+		var preset:Dynamic = DynamicAccess.field(lint, "preset");
 		if ((preset is String) && defaults.lintPreset != null && (cast preset:String) == defaults.lintPreset)
 			redundant(keyLine(content, "preset", "lint"), '[lint] preset = "$preset"', "defaults.lint");
-		var enabled = strings(Reflect.field(lint, "enable")),
-			disabled = strings(Reflect.field(lint, "disable")),
+		var enabled = strings(DynamicAccess.field(lint, "enable")),
+			disabled = strings(DynamicAccess.field(lint, "disable")),
 			off = expandRules(defaults.lintDisable ?? []);
 		// A rule the workspace disables too is on only because the package enables it.
 		if (sameRules(enabled, defaults.lintEnable)
@@ -611,14 +613,14 @@ class ManifestPolicyLint {
 	}
 
 	public static function extractPackageName(doc:Dynamic):Null<String> {
-		var pkg:Dynamic = Reflect.field(doc, "package");
-		if (pkg != null && Reflect.isObject(pkg) && Reflect.hasField(pkg, "name")) {
-			var name:Dynamic = Reflect.field(pkg, "name");
+		var pkg:Dynamic = DynamicAccess.field(doc, "package");
+		if (pkg != null && DynamicAccess.isObject(pkg) && DynamicAccess.hasField(pkg, "name")) {
+			var name:Dynamic = DynamicAccess.field(pkg, "name");
 			if (name is String)
 				return cast name;
 		}
-		if (Reflect.hasField(doc, "name")) {
-			var name:Dynamic = Reflect.field(doc, "name");
+		if (DynamicAccess.hasField(doc, "name")) {
+			var name:Dynamic = DynamicAccess.field(doc, "name");
 			if (name is String)
 				return cast name;
 		}

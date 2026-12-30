@@ -5,6 +5,7 @@ import profiler.ProfilerSession.ProfileAggregate;
 import profiler.ProfilerSession.ProfileLeaf;
 import profiler.ProfilerSession.ProfileStack;
 import profiler.ProfilerSession.ProfilerSessionState;
+import runtime.DynamicAccess;
 import std.Int64;
 import std.thread.Mutex;
 import std.thread.Semaphore;
@@ -93,9 +94,9 @@ class ProfilerService {
 		var created = new ProfilerSession(new DiagnosticsClient(host, port, timeout, token));
 		session = created;
 		resetStreams();
-		if (Reflect.hasField(options, "leafCapacity"))
+		if (DynamicAccess.hasField(options, "leafCapacity"))
 			created.leafCapacity = requiredInt(options, "leafCapacity");
-		if (Reflect.hasField(options, "eventCapacity"))
+		if (DynamicAccess.hasField(options, "eventCapacity"))
 			created.eventCapacity = requiredInt(options, "eventCapacity");
 		maxEntries = requestedMaxEntries;
 		ensureWorker();
@@ -203,7 +204,7 @@ class ProfilerService {
 						}
 					} catch (error:Exception) {
 						message = snapshot(current, true);
-						Reflect.setField(message, "error", Std.string(error));
+						DynamicAccess.setField(message, "error", '$error');
 					}
 				mutex.release();
 				if (message != null && output != null) {
@@ -240,7 +241,7 @@ class ProfilerService {
 			metadata = current.metadata;
 		var result:Dynamic = {
 			sequence: ++notificationSequence,
-			state: Std.string(current.state),
+			state: '${current.state}',
 			samples: current.samples,
 			instrumentedCalls: current.instrumentedCalls,
 			unresolvedFrames: current.unresolvedFrames,
@@ -282,21 +283,21 @@ class ProfilerService {
 				}
 		];
 		if (!incremental) {
-			Reflect.setField(result, "metadataChanges", markers);
-			Reflect.setField(result, "functions", [
+			DynamicAccess.setField(result, "metadataChanges", markers);
+			DynamicAccess.setField(result, "functions", [
 				for (aggregate in current.functionAggregates().slice(0, maxEntries))
 					aggregateValue(aggregate)
 			]);
-			Reflect.setField(result, "lines", [
+			DynamicAccess.setField(result, "lines", [
 				for (aggregate in current.lineAggregates().slice(0, maxEntries))
 					aggregateValue(aggregate)
 			]);
-			Reflect.setField(result, "stacks", [
+			DynamicAccess.setField(result, "stacks", [
 				for (stack in current.stackAggregates().slice(0, maxEntries))
 					stackValue(stack)
 			]);
-			Reflect.setField(result, "leaves", [for (leaf in current.leaves) leafValue(leaf)]);
-			Reflect.setField(result, "events", [
+			DynamicAccess.setField(result, "leaves", [for (leaf in current.leaves) leafValue(leaf)]);
+			DynamicAccess.setField(result, "events", [
 				for (event in current.events)
 					{
 						timestamp: event.timestamp,
@@ -306,13 +307,13 @@ class ProfilerService {
 					}
 			]);
 		}
-		Reflect.setField(result, "captureActive", current.captureActive());
+		DynamicAccess.setField(result, "captureActive", current.captureActive());
 		// Every stack reaches the view model, however many the serialized list keeps.
 		viewModel.mergeStacks(current.samples, current.stacksSince(viewSequence));
 		viewSequence = current.timelineSequence;
 		if (!incremental)
-			Reflect.setField(result, "view", viewModel.state(result, markers));
-		Reflect.setField(result, "viewDelta", viewModel.delta(result, markers, incremental));
+			DynamicAccess.setField(result, "view", viewModel.state(result, markers));
+		DynamicAccess.setField(result, "viewDelta", viewModel.delta(result, markers, incremental));
 		return result;
 	}
 
@@ -486,37 +487,37 @@ class ProfilerService {
 		};
 
 	static function requiredInt(options:Dynamic, name:String):Int {
-		var value:Dynamic = Reflect.field(options, name);
+		var value:Dynamic = DynamicAccess.field(options, name);
 		if (!(value is Int))
 			throw new InternalError('Profiler option "$name" must be an integer');
 		return cast value;
 	}
 
 	static function intOption(options:Dynamic, name:String, fallback:Int):Int
-		return Reflect.hasField(options, name) ? requiredInt(options, name) : fallback;
+		return DynamicAccess.hasField(options, name) ? requiredInt(options, name) : fallback;
 
 	static function floatOption(options:Dynamic, name:String, fallback:Float):Float {
-		if (!Reflect.hasField(options, name))
+		if (!DynamicAccess.hasField(options, name))
 			return fallback;
-		var value:Dynamic = Reflect.field(options, name);
+		var value:Dynamic = DynamicAccess.field(options, name);
 		if (!(value is Float) && !(value is Int))
 			throw new InternalError('Profiler option "$name" must be numeric');
 		return cast value;
 	}
 
 	static function stringOption(options:Dynamic, name:String, fallback:String):String {
-		if (!Reflect.hasField(options, name))
+		if (!DynamicAccess.hasField(options, name))
 			return fallback;
-		var value:Dynamic = Reflect.field(options, name);
+		var value:Dynamic = DynamicAccess.field(options, name);
 		if (!(value is String))
 			throw new InternalError('Profiler option "$name" must be a string');
 		return cast value;
 	}
 
 	static function optionalString(options:Dynamic, name:String):Null<String> {
-		if (!Reflect.hasField(options, name) || Reflect.field(options, name) == null)
+		if (!DynamicAccess.hasField(options, name) || DynamicAccess.field(options, name) == null)
 			return null;
-		var value:Dynamic = Reflect.field(options, name);
+		var value:Dynamic = DynamicAccess.field(options, name);
 		if (!(value is String))
 			throw new InternalError('Profiler option "$name" must be a string');
 		return cast value;

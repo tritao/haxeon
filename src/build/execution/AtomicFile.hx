@@ -3,6 +3,7 @@ package build.execution;
 import compiler.core.Paths;
 import platform.HostFiles;
 import platform.HostSystem;
+import runtime.SystemRandom;
 import std.bytes.Bytes;
 import std.fs.Files;
 import std.time.Clock;
@@ -17,7 +18,7 @@ class AtomicFile {
 	 * milliseconds since 1970 overflow a 32-bit `Int`.
 	 */
 	public static function uniqueTemp(path:String, tag:String):String
-		return '$path.$tag.${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
+		return '$path.$tag.${Math.ffloor(Clock.unixTime() * 1000)}-${SystemRandom.next(0x7FFFFFFF)}';
 
 	/**
 	 * Moves `source` to `destination`, replacing it. Windows does not rename over an existing file, so it is deleted first. For

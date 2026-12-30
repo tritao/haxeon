@@ -26,6 +26,7 @@ import platform.TargetLayout;
 import project.CompilerInputs;
 import project.ResolvedProject;
 import project.ShaderInputs;
+import std.regex.Regex;
 
 /** One member scheduled into a shared `unreachable` lint pass (`SharedLint.analyzeUnreachable`). */
 typedef UnreachableMemberSpec = {
@@ -235,7 +236,7 @@ class LintMember {
 			return known;
 		var parts = [stdlib, name];
 		function section(entries:Array<String>):Void {
-			parts.push(Std.string(entries.length));
+			parts.push('${entries.length}');
 			for (entry in entries)
 				parts.push(entry);
 		}
@@ -247,7 +248,7 @@ class LintMember {
 		]);
 		for (files in [held(), interfaces, projections]) {
 			var entries = [for (key => value in files) key + "=" + value];
-			entries.sort(Reflect.compare);
+			std.Comparison.sort(entries);
 			section(entries);
 		}
 		for (root in generatedRoots)
@@ -309,8 +310,8 @@ class LintMember {
 			projections:Map<String, String>):FfiConfiguration {
 		var interfacePaths = [for (path in interfaces.keys()) path],
 			projectionPaths = [for (path in projections.keys()) path];
-		interfacePaths.sort(Reflect.compare);
-		projectionPaths.sort(Reflect.compare);
+		std.Comparison.sort(interfacePaths);
+		std.Comparison.sort(projectionPaths);
 		return new FfiConfiguration(HxiInterfaceOrder.dependenciesFirst([
 			for (path in interfacePaths)
 				{path: path, text: interfaces.get(path) ?? ""}
@@ -478,12 +479,10 @@ class ModuleMentions {
 				continue;
 			var text = state.source.text, declared = [compiler.core.QualifiedName.last(name)];
 			mentioned.set(name, NameUses.capitalized(text, true));
-			var types = ~/\b(class|enum|interface|typedef|abstract|struct)\s+([A-Z][A-Za-z0-9_]*)/, at = 0;
-			while (types.matchSub(text, at)) {
-				declared.push(types.matched(2));
-				var found = types.matchedPos();
-				at = found.pos + found.len;
-			}
+			var types =
+				Regex.compile("\\b(class|enum|interface|typedef|abstract|struct)\\s+([A-Z][A-Za-z0-9_]*)").unwrap();
+			for (found in types.findAll(text))
+				declared.push(found.group(2) ?? "");
 			for (type in declared) {
 				var modules = declaring.get(type);
 				if (modules == null)
@@ -653,7 +652,7 @@ private class LintGroup {
 		if (!HostFiles.exists(root) || !HostFiles.isDirectory(root))
 			return result;
 		var entries = HostFiles.readDirectory(root);
-		entries.sort(Reflect.compare);
+		std.Comparison.sort(entries);
 		for (entry in entries) {
 			var path = Paths.join([root, entry]);
 			if (HostFiles.isDirectory(path)) {

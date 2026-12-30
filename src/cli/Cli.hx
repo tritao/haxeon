@@ -147,7 +147,7 @@ class Cli {
 			DigestStore.saveShared();
 			Environment.exit(status);
 		} catch (error:Exception) {
-			Console.writeError("haxeon: " + (expectedFailure(error) ? "" : "internal error: ") + Std.string(error)
+			Console.writeError("haxeon: " + (expectedFailure(error) ? "" : "internal error: ") + '$error'
 				+ "\n");
 			Environment.exit(exitStatus(error));
 		}
@@ -158,7 +158,7 @@ class Cli {
 	 * the CLI's own errors and the runtime's I/O errors. Any other exception (a haxe.exceptions one, say) is a bug.
 	 */
 	static function expectedFailure(error:Exception):Bool
-		return (error is haxe.ValueException) || (error is UsageError)
+		return (error is ValueException) || (error is UsageError)
 			|| (error is InternalError)
 			|| (error is compiler.core.Diagnostic.CompileError)
 			|| (error is compiler.formatter.TokenPreservation.TokenMismatch);

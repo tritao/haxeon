@@ -9,6 +9,7 @@ import platform.Target;
 import platform.TargetLayout;
 import project.PackageManifest.ClosureParameters;
 import project.ResolvedPackage.ResolvedGenerator;
+import std.regex.Regex;
 
 /** A source root whose files belong to a package: `X.hx` directly under it is the module `<packageName>.X`. */
 typedef PackageSourceRoot = {
@@ -217,7 +218,7 @@ class CompilerInputs {
 				generatedSources.push(generated);
 			}
 		}
-		sources.sort(Reflect.compare);
+		std.Comparison.sort(sources);
 		var defines = buildTarget.isAndroid() ? ["android"] : [];
 		for (define in project.manifest.defines)
 			defines.push(define);
@@ -385,13 +386,13 @@ class CompilerInputs {
 			var declared = compiler.modules.ModulePath.declaredPackage(HostFiles.readText(source));
 			if (declared == "") {
 				var module = Paths.withoutExtension(Paths.withoutDirectory(source));
-				if (entries.indexOf(module) < 0 && ~/^[A-Za-z_][A-Za-z0-9_]*$/.match(module))
+				if (entries.indexOf(module) < 0 && Regex.compile("^[A-Za-z_][A-Za-z0-9_]*$").unwrap().isMatch(module))
 					entries.push(module);
 				continue;
 			}
 			var parts = declared.split("."), valid = true;
 			for (part in parts)
-				if (!~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part)) {
+				if (!Regex.compile("^[A-Za-z_][A-Za-z0-9_]*$").unwrap().isMatch(part)) {
 					valid = false;
 					break;
 				}
@@ -417,7 +418,7 @@ class CompilerInputs {
 			if (entries.indexOf(dotted) < 0)
 				entries.push(dotted);
 		}
-		entries.sort(Reflect.compare);
+		std.Comparison.sort(entries);
 		return entries;
 	}
 

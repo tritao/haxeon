@@ -80,7 +80,7 @@ class EditorSources {
 	/** Every module with a source, by name, sorted. */
 	public function modules():Array<String> {
 		var names = [for (module in pathByModule.keys()) module];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
@@ -119,7 +119,7 @@ class EditorSources {
 			return;
 		var paths = [for (path in pending.keys()) path];
 		pending.clear();
-		paths.sort(Reflect.compare);
+		std.Comparison.sort(paths);
 		// Removals first: a module that moved to another compiler path is removed by its name, which the new path shares.
 		for (path in paths)
 			if (!sources.exists(path))

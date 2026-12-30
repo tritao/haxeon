@@ -414,7 +414,7 @@ class DuplicateBranchLint {
 				k == null ? null : 'ann($meta,$k)';
 			case IntegerLiteral(v, _): 'i($v)';
 			case HexBitsLiteral(b, _): 'h($b)';
-			case Int64Literal(v, _): 'i64(${Std.string(v)})';
+			case Int64Literal(v, _): 'i64(${v})';
 			case FloatLiteral(v, _): 'f($v)';
 			case QuantityLiteral(sp, sf, _): 'q($sp$sf)';
 			case StringLiteral(v, _): 's($v)';

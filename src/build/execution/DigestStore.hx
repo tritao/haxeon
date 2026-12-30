@@ -11,7 +11,7 @@ import std.time.Clock;
 /**
  * Content digests kept on disk across processes, behind every `ContentDigestCache`, so a build does not read and hash the files
  * an earlier one already did: above all the compiler's own inputs (the checked-in compiler and the compiler's sources), which every
- * project's build fingerprints. One store per user, under the build cache (`~/.haxeon/cache/file-digests`), keyed by
+ * project's build fingerprints. One store per user, under the build cache (`Regex.compile(".haxeon").unwrap()/file-digests`), keyed by
  * absolute path, so every project and checkout shares it.
  *
  * An entry is the file's stat signature (device, inode, size, modification and status change times), the digest of its bytes and
@@ -319,7 +319,7 @@ class DigestStore {
 		var records = (read != null && read.length >= HEADER_BYTES && (read.length - HEADER_BYTES) % RECORD_BYTES == 0
 			&& read.getString(0, HEADER_BYTES) == HEADER) ? read : Bytes.alloc(HEADER_BYTES);
 		stored = records;
-		storedCount = Std.int((records.length - HEADER_BYTES) / RECORD_BYTES);
+		storedCount = ((records.length - HEADER_BYTES) / RECORD_BYTES).toInt();
 		used = Bytes.alloc(storedCount);
 		return records;
 	}

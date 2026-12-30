@@ -45,6 +45,7 @@ import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
 import project.Sdk;
+import runtime.DynamicAccess;
 
 /** Build, run, test, script, Haxe-CLI and profiling commands and helpers. */
 class CliBuildCommands {
@@ -111,7 +112,7 @@ class CliBuildCommands {
 			return;
 		var color = options.style.color,
 			tenths = Math.round((Clock.unixTime() - started) * 10),
-			seconds = paint(color, ANSI_DIM, ' (${Std.int(tenths / 10)}.${tenths % 10} s)');
+			seconds = paint(color, ANSI_DIM, ' (${(tenths / 10).toInt()}.${tenths % 10} s)');
 		if (status != 0) {
 			BuildOutput.error(paint(color, ANSI_BOLD_RED, "\u2718") + " "
 				+ paint(color, ANSI_RED, '${done == null ? "Build" : "Check"} failed') + seconds);
@@ -415,13 +416,13 @@ class CliBuildCommands {
 			var cwd = scriptRun ? Cli.invokedFrom : project.root,
 				arguments:Array<String> = [];
 			if (options.debugPort != null)
-				arguments = runner == null ? ["--debug-wait", "--debug", Std.string(options.debugPort)]
+				arguments = runner == null ? ["--debug-wait", "--debug", '${options.debugPort}']
 					: ['--vm-debug-port=${options.debugPort}'];
 			if (options.gcConcurrentMark && runner == null)
 				arguments.push("--gc-concurrent-mark");
 			if (options.diagnosticsPort != null)
 				arguments = arguments.concat(runner == null
-					? ["--diagnostics", Std.string(options.diagnosticsPort), "--diagnostics-wait"]
+					? ["--diagnostics", '${options.diagnosticsPort}', "--diagnostics-wait"]
 					: ['--vm-diagnostics-port=${options.diagnosticsPort}']);
 			if (runner == null)
 				arguments.push(output);
@@ -440,7 +441,7 @@ class CliBuildCommands {
 					: pathDirectories.concat([Paths.directory(runner)]);
 				var planEnvironment:Dynamic = {};
 				for (key => value in environment)
-					Reflect.setField(planEnvironment, key, value);
+					DynamicAccess.setField(planEnvironment, key, value);
 				HostFiles.writeText(Cli.resolvePath(launchPlan, Cli.invokedFrom), DynamicJson.stringify({
 					command: hashlink,
 					arguments: arguments,
@@ -539,9 +540,9 @@ class CliBuildCommands {
 						} catch (error:Exception) {
 							if (windows && savedRunPath != null)
 								Environment.setVariable("PATH", savedRunPath);
-							Console.writeError("haxeon: " + Std.string(error) + "\n");
+							Console.writeError("haxeon: " + '$error' + "\n");
 							// The watch loop reports the failure from what the build printed.
-							OutputCapture.record("haxeon: " + Std.string(error) + "\n");
+							OutputCapture.record("haxeon: " + '$error' + "\n");
 							return null;
 						}
 					}, options.verbosity, session, runner != null, instrument, options.gcConcurrentMark,
@@ -783,7 +784,7 @@ class CliBuildCommands {
 
 	/**
 	 * One compilation of a Haxe command line, as a program project (ProgramProject) built in the CLI's `hxml` cache
-	 * (`HAXEON_HXML_CACHE`, else `~/.haxeon/cache/hxml`), in a directory named by the compilation's working directory, entry and
+	 * (`HAXEON_HXML_CACHE`, else `Regex.compile(".haxeon").unwrap()/hxml`), in a directory named by the compilation's working directory, entry and
 	 * output: the entry and the dot paths given are its sources, the class paths its source roots, and each `-lib NAME:VERSION`
 	 * a Haxelib dependency. It builds in release mode (development with `--debug`), and its module is copied to `--hl FILE`;
 	 * with no target, or `--no-output`, the program is only checked, as Haxe then only types it. Its `--macro nullSafety(...)`

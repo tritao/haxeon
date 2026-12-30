@@ -26,5 +26,5 @@ class BuildTimings {
 	}
 
 	static function format(milliseconds:Float):String
-		return Std.string(Math.round(milliseconds * 100) / 100);
+		return '${Math.round(milliseconds * 100) / 100}';
 }

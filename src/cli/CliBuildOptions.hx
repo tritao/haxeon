@@ -5,8 +5,10 @@ import compiler.driver.DiagnosticFormat;
 import compiler.driver.ReportStyle;
 import compiler.driver.Verbosity;
 import platform.Target;
+import runtime.NumberText;
 import std.fs.Files;
 import std.process.Environment;
+import std.regex.Regex;
 
 typedef BuildOptions = {
 	/** `--project`: a manifest, or a directory holding one (`.`, this directory's, by default). */
@@ -160,7 +162,7 @@ class CliBuildOptions {
 		var count = logicalProcessors();
 		if (count == null)
 			return minimumBuildJobs;
-		var share = Std.int(count / buildsSideBySide);
+		var share = (count / buildsSideBySide).toInt();
 		return share < minimumBuildJobs ? minimumBuildJobs : share > maximumBuildJobs ? maximumBuildJobs : share;
 	}
 
@@ -375,17 +377,20 @@ class CliBuildOptions {
 					case "--device":
 						device = value;
 					case "--debug-port":
-						debugPort = Std.parseInt(value);
-						if (!~/^[0-9]+$/.match(value) || debugPort == null || debugPort < 1 || debugPort > 65535)
+						debugPort = NumberText.parseIntPrefix(value);
+						if (!Regex.compile("^[0-9]+$").unwrap().isMatch(value) || debugPort == null || debugPort < 1
+							|| debugPort > 65535)
 							throw new UsageError('Option "--debug-port" requires a port from 1 to 65535');
 					case "--compiler-profile-port":
-						compilerProfilePort = Std.parseInt(value);
-						if (!~/^[0-9]+$/.match(value) || compilerProfilePort == null || compilerProfilePort < 1
+						compilerProfilePort = NumberText.parseIntPrefix(value);
+						if (!Regex.compile("^[0-9]+$").unwrap().isMatch(value) || compilerProfilePort == null
+							|| compilerProfilePort < 1
 							|| compilerProfilePort > 65535)
 							throw new UsageError('Option "--compiler-profile-port" requires a port from 1 to 65535');
 					case "--diagnostics-port":
-						diagnosticsPort = Std.parseInt(value);
-						if (!~/^[0-9]+$/.match(value) || diagnosticsPort == null || diagnosticsPort < 1
+						diagnosticsPort = NumberText.parseIntPrefix(value);
+						if (!Regex.compile("^[0-9]+$").unwrap().isMatch(value) || diagnosticsPort == null
+							|| diagnosticsPort < 1
 							|| diagnosticsPort > 65535)
 							throw new UsageError('Option "--diagnostics-port" requires a port from 1 to 65535');
 					case "--launch-plan":
@@ -395,7 +400,7 @@ class CliBuildOptions {
 					case "--gradle-inputs":
 						gradleInputs = Cli.resolvePath(value, Files.workingDirectory().toString());
 					case "--jobs" | "-j":
-						var parsedJobs = Std.parseInt(value);
+						var parsedJobs = NumberText.parseIntPrefix(value);
 						if (parsedJobs == null || parsedJobs < 1)
 							throw new UsageError('Option "--jobs" requires a positive integer');
 						jobs = parsedJobs;
@@ -416,7 +421,7 @@ class CliBuildOptions {
 			else if (argument.startsWith("--device="))
 				device = argument.removePrefix("--device=");
 			else if (argument.startsWith("--jobs=")) {
-				var parsedJobs = Std.parseInt(argument.removePrefix("--jobs="));
+				var parsedJobs = NumberText.parseIntPrefix(argument.removePrefix("--jobs="));
 				if (parsedJobs == null || parsedJobs < 1)
 					throw new UsageError('Option "--jobs" requires a positive integer');
 				jobs = parsedJobs;
@@ -602,8 +607,8 @@ class CliBuildOptions {
 	}
 
 	static function nonNegativeInteger(value:String, option:String):Int {
-		var parsed = Std.parseInt(value);
-		if (parsed == null || parsed < 0 || Std.string(parsed) != value.trim())
+		var parsed = NumberText.parseIntPrefix(value);
+		if (parsed == null || parsed < 0 || '$parsed' != value.trim())
 			throw new UsageError('Option "$option" takes a whole number of at least 0');
 		return parsed;
 	}

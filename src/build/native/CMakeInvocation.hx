@@ -6,6 +6,7 @@ import compiler.core.Paths;
 import platform.Target;
 import platform.Target.TargetOs;
 import project.Sdk;
+import std.regex.Regex;
 
 /**
  * How Haxeon runs CMake on a tree, whichever command builds it: the generator, the compilers, ccache with the environment it
@@ -112,7 +113,7 @@ class CMakeInvocation {
 	}
 
 	static function isZig(compiler:String):Bool
-		return ~/[\/\\]zig-cc(\.cmd)?$/.match(compiler);
+		return Regex.compile("[/\\\\]zig-cc(\\.cmd)?$").unwrap().isMatch(compiler);
 
 	/** The value of `name` in the CMake cache of `buildDirectory`, or null without the entry or the cache. */
 	public static function cacheEntry(buildDirectory:String, name:String):Null<String> {

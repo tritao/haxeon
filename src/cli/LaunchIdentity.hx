@@ -24,7 +24,7 @@ class LaunchIdentity {
 				continue;
 			seen.set(directory, true);
 			var names = [for (name in HostFiles.readDirectory(directory)) if (isSharedLibrary(name)) name];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			for (name in names) {
 				var path = Paths.join([directory, name]);
 				if (!HostFiles.isDirectory(path))

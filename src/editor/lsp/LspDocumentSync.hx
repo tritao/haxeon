@@ -16,6 +16,7 @@ import std.time.Clock;
 import workspace.FileUri;
 import workspace.ProjectWorkspace;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
+import runtime.DynamicAccess;
 
 private typedef DiagnosticSnapshot = {
 	final context:String;
@@ -91,9 +92,9 @@ class LspDocumentSync {
 		diagnosticMutex.release();
 		if (active == null)
 			return false;
-		var params:Dynamic = Reflect.field(request, "params"),
-			textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument"),
-			rawUri:Dynamic = textDocument == null ? null : Reflect.field(textDocument, "uri");
+		var params:Dynamic = DynamicAccess.field(request, "params"),
+			textDocument:Dynamic = params == null ? null : DynamicAccess.field(params, "textDocument"),
+			rawUri:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "uri");
 		if (!(rawUri is String))
 			return false;
 		var path = comparablePath(FileUri.toPath(cast rawUri));
@@ -115,14 +116,14 @@ class LspDocumentSync {
 		same, so it is not an edit, and does not cancel the pass (without doing synchronous disk I/O on the stdin reader thread).
 	 **/
 	function opensUnchangedDocument(protocol:LspProtocol, request:Dynamic):Bool {
-		if (request == null || Reflect.field(request, "method") != "textDocument/didOpen")
+		if (request == null || DynamicAccess.field(request, "method") != "textDocument/didOpen")
 			return false;
-		var params:Dynamic = Reflect.field(request, "params"),
-			textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument");
+		var params:Dynamic = DynamicAccess.field(request, "params"),
+			textDocument:Dynamic = params == null ? null : DynamicAccess.field(params, "textDocument");
 		if (textDocument == null)
 			return false;
-		var rawUri:Dynamic = Reflect.field(textDocument, "uri"),
-			rawText:Dynamic = Reflect.field(textDocument, "text");
+		var rawUri:Dynamic = DynamicAccess.field(textDocument, "uri"),
+			rawText:Dynamic = DynamicAccess.field(textDocument, "text");
 		if (!(rawUri is String) || !(rawText is String))
 			return false;
 		var path = FileUri.toPath(cast rawUri),
@@ -414,7 +415,7 @@ class LspDocumentSync {
 					waiting.set(target, true);
 		// The documents the editor shows without their analysis' colors come first.
 		sorted.sort((left, right) -> waiting.exists(left) != waiting.exists(right) ? (waiting.exists(left) ? -1 : 1)
-			: Reflect.compare(left, right));
+			: std.Comparison.compare(left, right));
 		for (target in sorted) {
 			var configuration = protocol.configurationForModule(target),
 				key = configuration == null ? "" : configuration.id,
@@ -428,7 +429,7 @@ class LspDocumentSync {
 			group.push(target);
 		}
 		var active = savedConfigurationId ?? "";
-		order.sort((left, right) -> left == active ? -1 : right == active ? 1 : Reflect.compare(left, right));
+		order.sort((left, right) -> left == active ? -1 : right == active ? 1 : std.Comparison.compare(left, right));
 		var modules:Map<String, AnalysedModule> = [],
 			remaining:Array<String> = [],
 			cancelled = false,
@@ -725,7 +726,7 @@ class LspDocumentSync {
 			}
 			candidates.push(module);
 		}
-		candidates.sort((left, right) -> Reflect.compare(left.path, right.path));
+		candidates.sort((left, right) -> std.Comparison.compare(left.path, right.path));
 		for (module in candidates) {
 			if (generation != analysisGeneration)
 				return [];
@@ -750,7 +751,7 @@ class LspDocumentSync {
 				diagnostics: items
 			};
 			if (open != null)
-				Reflect.setField(params, "version", open.version);
+				DynamicAccess.setField(params, "version", open.version);
 			pending.push({
 				uri: uri,
 				path: module.path,
@@ -790,7 +791,7 @@ class LspDocumentSync {
 
 	function documentDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
 		var document = protocol.document(request),
-			previous:Dynamic = Reflect.field(LspProtocol.required(request, "params"), "previousResultId");
+			previous:Dynamic = DynamicAccess.field(LspProtocol.required(request, "params"), "previousResultId");
 		if (previous != null && !(previous is String))
 			throw new LspRequestError(-32602, 'Field "previousResultId" must be a string');
 		var lintFindings = protocol.lint.findings(document, token);
@@ -813,7 +814,7 @@ class LspDocumentSync {
 
 	function workspaceDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
 		var params = LspProtocol.required(request, "params"),
-			rawPrevious:Dynamic = Reflect.field(params, "previousResultIds"),
+			rawPrevious:Dynamic = DynamicAccess.field(params, "previousResultIds"),
 			previous:Map<String, String> = [];
 		if (rawPrevious != null) {
 			if (!(rawPrevious is Array))
@@ -825,7 +826,7 @@ class LspDocumentSync {
 		var analysed = analyzeTargetsByConfiguration(protocol, protocol.diagnosedModules(), token, false, false),
 			modules = analysedModules(protocol, analysed.modules, token);
 		protocol.lastQueryServed = analysed.served > 0 && analysed.analysedHere == 0;
-		modules.sort((left, right) -> Reflect.compare(protocol.project.diskPath(left.path),
+		modules.sort((left, right) -> std.Comparison.compare(protocol.project.diskPath(left.path),
 			protocol.project.diskPath(right.path)));
 		var items:Array<Dynamic> = [];
 		for (module in modules) {
@@ -839,8 +840,8 @@ class LspDocumentSync {
 					: LspLint.EMPTY_FINDINGS,
 				report:Dynamic = diagnosticReport(uri, version, protocol.diagnosticContext(diskPath), diagnostics,
 					previous.get(uri), open != null ? open.snapshot : null, lintFindings);
-			Reflect.setField(report, "uri", uri);
-			Reflect.setField(report, "version", version);
+			DynamicAccess.setField(report, "uri", uri);
+			DynamicAccess.setField(report, "version", version);
 			items.push(report);
 		}
 		return {items: items};
@@ -855,7 +856,7 @@ class LspDocumentSync {
 			&& snapshot.fingerprint == fingerprint)
 			resultId = snapshot.resultId;
 		else {
-			resultId = context + ":" + (version == null ? "disk" : Std.string(version)) + ":"
+			resultId = context + ":" + (version == null ? "disk" : '$version') + ":"
 				+ pullDiagnosticSequence++;
 			pullDiagnosticSnapshots.set(uri, {
 				context: context,
@@ -918,7 +919,7 @@ class LspDocumentSync {
 	static function diagnosticJson(diagnostic:Diagnostic):Dynamic {
 		var json:Dynamic = {
 			range: LspProtocol.sourceRange(diagnostic.span.file, diagnostic.span.start, diagnostic.span.end),
-			severity: Std.string(diagnostic.severity) == "Warning" ? 2 : 1,
+			severity: '${diagnostic.severity}' == "Warning" ? 2 : 1,
 			code: diagnostic.code,
 			source: "haxeon",
 			message: diagnostic.message

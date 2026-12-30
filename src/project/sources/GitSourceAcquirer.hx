@@ -6,6 +6,7 @@ import compiler.core.TextDigest;
 import platform.HostFiles;
 import platform.ProcessRunner;
 import project.PackageId;
+import runtime.SystemRandom;
 import std.fs.Files;
 
 /**
@@ -61,7 +62,7 @@ class GitSourceAcquirer implements SourceAcquirer {
 		Files.createDirectory(parent).unwrap();
 		// A short temporary sibling keeps paths under Windows' 260-character limit during clone before renaming to the 64-character
 		// hash; `-c core.longpaths=true` before `clone` enables long paths during `.git` initialization as well as in the new repo.
-		var temporary = Paths.join([parent, '.tmp-${Std.random(0x7FFFFFFF)}']);
+		var temporary = Paths.join([parent, '.tmp-${SystemRandom.next(0x7FFFFFFF)}']);
 		if (HostFiles.exists(temporary))
 			throw new InternalError('Temporary Git checkout already exists: $temporary');
 		validateGitArg(url, "URL");

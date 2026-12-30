@@ -10,6 +10,7 @@ import platform.Target;
 import project.ResolvedPackage;
 import project.ResolvedProject;
 import project.Sdk;
+import std.regex.Regex;
 
 /**
  * A console program's release build: the executable compiled ahead of time with the libraries of its native packages beside
@@ -63,7 +64,7 @@ class ConsoleProgram {
 			if (cmake == null)
 				continue;
 			var libraries = [for (library => target in cmake.staticTargets) '$library=$target'];
-			libraries.sort(Reflect.compare);
+			std.Comparison.sort(libraries);
 			entries.push([
 				resolved.name,
 				Paths.normalize(Paths.join([resolved.root, cmake.source]))
@@ -106,14 +107,14 @@ class ConsoleProgram {
 		}
 		// The libraries are whatever those actions declare; one action can also declare an import library or a stamp.
 		var libraries:Array<String> = [],
-			library = ~/\.(so(\.[0-9]+)*|dylib|dll|hdll)$/,
+			library = Regex.compile("\\.(so(\\.[0-9]+)*|dylib|dll|hdll)$").unwrap(),
 			libraryKeys = [for (id in libraryActions) id.key()];
 		for (action in lowered)
 			if (libraryKeys.indexOf(action.id.key()) >= 0)
 				for (file in action.outputs)
-					if (library.match(file) && libraries.indexOf(file) < 0)
+					if (library.isMatch(file) && libraries.indexOf(file) < 0)
 						libraries.push(file);
-		libraries.sort(Reflect.compare);
+		std.Comparison.sort(libraries);
 		var from:Array<String> = [];
 		for (file in libraries)
 			if (from.indexOf(Paths.directory(file)) < 0)

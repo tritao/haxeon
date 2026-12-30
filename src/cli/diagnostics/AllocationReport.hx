@@ -3,6 +3,8 @@ package cli.diagnostics;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import platform.HostFiles;
+import runtime.NumberText;
+import std.regex.Regex;
 import std.text.StringBuilder;
 
 /** An allocation census as the runtime writes it (`std.memory.Collector.writeCensus`). */
@@ -52,7 +54,7 @@ class AllocationReport {
 			switch argument {
 				case "--top":
 					var raw = arguments.shift();
-					var value = raw == null ? null : Std.parseInt(raw);
+					var value = raw == null ? null : NumberText.parseIntPrefix(raw);
 					if (value == null || value <= 0)
 						throw new InternalError("--top requires a positive count");
 					top = value;
@@ -110,36 +112,36 @@ class AllocationReport {
 			+ 'stack sample every ${grouped(every)} bytes; ${stacks.length} distinct stacks\n');
 
 		out.append("\n== top sites by sampled bytes (share of the sampled bytes) ==\n");
-		siteRows.sort((a, b) -> Reflect.compare(b.entry.bytes, a.entry.bytes));
+		siteRows.sort((a, b) -> std.Comparison.compare(b.entry.bytes, a.entry.bytes));
 		for (row in siteRows.slice(0, top))
 			out.append('${percent(row.entry.bytes, sampled)}  ${mebibytes(row.entry.bytes)} MiB  '
-				+ '${StringTools.lpad(grouped(row.entry.samples), " ", 9)} samples  ${phaseColumn(row.entry.phases, compiler)}'
+				+ '${grouped(row.entry.samples).padStart(9, " ")} samples  ${phaseColumn(row.entry.phases, compiler)}'
 				+ '${shortName(row.site)}\n');
 
 		out.append("\n== top sites by samples (stacks are sampled by bytes: the same ranking by hits) ==\n");
-		siteRows.sort((a, b) -> Reflect.compare(b.entry.samples, a.entry.samples));
+		siteRows.sort((a, b) -> std.Comparison.compare(b.entry.samples, a.entry.samples));
 		for (row in siteRows.slice(0, top))
-			out.append('${StringTools.lpad(grouped(row.entry.samples), " ", 9)}  ${phaseColumn(row.entry.phases, compiler)}'
+			out.append('${grouped(row.entry.samples).padStart(9, " ")}  ${phaseColumn(row.entry.phases, compiler)}'
 				+ '${shortName(row.site)}\n');
 
 		out.append("\n== exact counts by type ==\n");
 		var byCount = types.copy();
-		byCount.sort((a, b) -> Reflect.compare(b.count, a.count));
+		byCount.sort((a, b) -> std.Comparison.compare(b.count, a.count));
 		for (type in byCount.slice(0, top))
-			out.append('${percent(type.count, totalCount)}  ${StringTools.lpad(grouped(type.count), " ", 13)}  '
+			out.append('${percent(type.count, totalCount)}  ${grouped(type.count).padStart(13, " ")}  '
 				+ '${mebibytes(type.bytes)} MiB  ${type.type}\n');
 
 		out.append("\n== exact bytes by type ==\n");
 		var byBytes = types.copy();
-		byBytes.sort((a, b) -> Reflect.compare(b.bytes, a.bytes));
+		byBytes.sort((a, b) -> std.Comparison.compare(b.bytes, a.bytes));
 		for (type in byBytes.slice(0, top))
 			out.append('${percent(type.bytes, totalBytes)}  ${mebibytes(type.bytes)} MiB  '
-				+ '${StringTools.lpad(grouped(type.count), " ", 13)}  ${type.type}\n');
+				+ '${grouped(type.count).padStart(13, " ")}  ${type.type}\n');
 
 		if (compiler) {
 			out.append("\n== sampled bytes by compiler phase ==\n");
 			var phases = [for (phase => bytes in byPhase) {phase: phase, bytes: bytes}];
-			phases.sort((a, b) -> Reflect.compare(b.bytes, a.bytes));
+			phases.sort((a, b) -> std.Comparison.compare(b.bytes, a.bytes));
 			for (row in phases)
 				out.append('${percent(row.bytes, sampled)}  ${row.phase}\n');
 		}
@@ -149,7 +151,7 @@ class AllocationReport {
 	/** The site of a stack: its innermost frame of the program's own code, else its innermost frame. */
 	static function siteOf(frames:Array<String>):String {
 		for (frame in frames) {
-			var name = ~/^(\$[^:]*:)+/.replace(frame, "");
+			var name = Regex.compile("^(\\$[^:]*:)+").unwrap().replace(frame, "");
 			if (!LIBRARY_PREFIXES.any(prefix -> name.startsWith(prefix))
 				&& !name.contains("(<generated>"))
 				return frame;
@@ -177,36 +179,35 @@ class AllocationReport {
 				best = phase;
 				most = bytes;
 			}
-		return StringTools.rpad(best, " ", 15);
+		return best.padEnd(15, " ");
 	}
 
 	static function shortName(frame:String):String
-		return ~/^compiler\./.replace(frame, "");
+		return Regex.compile("^compiler\\.").unwrap().replace(frame, "");
 
 	static function percent(part:Float, whole:Float):String
-		return StringTools.lpad(fixed(100 * part / whole, 1), " ", 5) + "%";
+		return fixed(100 * part / whole, 1).padStart(5, " ") + "%";
 
 	static function mebibytes(bytes:Float):String
-		return StringTools.lpad(fixed(bytes / (1 << 20), 1), " ", 9);
+		return fixed(bytes / (1 << 20), 1).padStart(9, " ");
 
 	/** `value` with `digits` decimals, rounded half away from zero. */
 	static function fixed(value:Float, digits:Int):String {
 		var scale = Math.pow(10, digits),
 			scaled = Math.fround(Math.abs(value) * scale),
 			whole = Math.ffloor(scaled / scale),
-			fraction = Std.string(Std.int(scaled - whole * scale));
-		return (value < 0 && scaled > 0 ? "-" : "") + grouped(whole, "") + "." + StringTools.lpad(fraction, "0",
-			digits);
+			fraction = '${(scaled - whole * scale).toInt()}';
+		return (value < 0 && scaled > 0 ? "-" : "") + grouped(whole, "") + "." + fraction.padStart(digits, "0");
 	}
 
 	/** `value`, a whole number, with `separator` between each group of three digits. */
 	static function grouped(value:Float, separator = ","):String {
 		var groups = [], rest = Math.ffloor(Math.abs(value));
 		while (rest >= 1000) {
-			groups.unshift(StringTools.lpad(Std.string(Std.int(rest % 1000)), "0", 3));
+			groups.unshift('${(rest % 1000).toInt()}'.padStart(3, "0"));
 			rest = Math.ffloor(rest / 1000);
 		}
-		groups.unshift(Std.string(Std.int(rest)));
+		groups.unshift('${rest.toInt()}');
 		return (value < 0 ? "-" : "") + groups.join(separator);
 	}
 }

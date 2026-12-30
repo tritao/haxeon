@@ -9,8 +9,10 @@ import platform.Console;
 import platform.HostFiles;
 import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
+import runtime.NumberText;
 import std.crypto.Sha256;
 import std.fs.Files;
+import std.regex.Regex;
 import std.time.Clock;
 
 /** What a module's last generation produced, which `ShaderBuild.generate` keeps beside its cache. */
@@ -38,7 +40,7 @@ class ShaderBuild {
 			if (!sources.exists(name))
 				throw new UsageError("shaderVariants names an unknown module: " + name);
 		var names = [for (name in sources.keys()) name], paths = [], dependencies:Map<String, Bool> = [];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		if (names.length > 0) {
 			var driver = shaderDriver(home);
 			var compiler = resolveCompiler(driver);
@@ -80,8 +82,8 @@ class ShaderBuild {
 
 	/** Compute needs GLSL 4.3 or GLSL ES 3.1, so a file with a compute stage compiles for those on GL. */
 	static function targetFor(source:String, target:String):String {
-		var content = ~/\/\*[\s\S]*?\*\//g.replace(HostFiles.readText(source), "");
-		if (!~/^\s*@cs(?:\s|$)/m.match(content))
+		var content = Regex.compile("/\\*[\\s\\S]*?\\*/").unwrap().replace(HostFiles.readText(source), "");
+		if (!Regex.compile("(?m)^\\s*@cs(?:\\s|$)").unwrap().isMatch(content))
 			return target;
 		return switch target {
 			case "glsl410": "glsl430";
@@ -99,13 +101,13 @@ class ShaderBuild {
 			}
 			if (Paths.extension(path) != "glsl")
 				continue;
-			var content = ~/\/\*[\s\S]*?\*\//g.replace(HostFiles.readText(path), "");
-			if (!~/^\s*@program(?:\s|$)/m.match(content))
+			var content = Regex.compile("/\\*[\\s\\S]*?\\*/").unwrap().replace(HostFiles.readText(path), "");
+			if (!Regex.compile("(?m)^\\s*@program(?:\\s|$)").unwrap().isMatch(content))
 				continue;
 			var parts =
 				Paths.withoutExtension(path.slice(path.utf8Bytes().textIndex(root.byteLength() + 1))).split("/");
-			if (!~/^[A-Z]/.match(parts[parts.length - 1])
-				|| parts.any(part -> !~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part)))
+			if (!Regex.compile("^[A-Z]").unwrap().isMatch(parts[parts.length - 1])
+				|| parts.any(part -> !Regex.compile("^[A-Za-z_][A-Za-z0-9_]*$").unwrap().isMatch(part)))
 				throw new UsageError(path + ": shader paths must use Haxe identifiers with an uppercase filename");
 			var name = "shaders." + parts.join("."), canonical = Paths.normalize(HostFiles.fullPath(path));
 			if (sources.exists(name) && sources.get(name) != canonical)
@@ -151,7 +153,7 @@ class ShaderBuild {
 			}
 			var files = [for (path in HostFiles.readText(Paths.join([directory, "dependencies"])).split("\n")) if (path
 				!= "") path];
-			files.sort(Reflect.compare);
+			std.Comparison.sort(files);
 			var programs = ShaderSchema.read(Paths.join([directory, "reflection.json"]), target);
 			var text = ShaderModule.generate(name, target, programs);
 			var schemaText = ShaderHxonSchema.generate(name, programs);
@@ -199,20 +201,21 @@ class ShaderBuild {
 	}
 
 	static function diagnostics(text:String, project:String, style:String):Void {
-		var pattern = ~/^(.+):(\d+):(\d+): (error|warning): (.*)$/;
+		var pattern = Regex.compile("^(.+):(\\d+):(\\d+): (error|warning): (.*)$").unwrap();
 		var seen:Map<String, Bool> = [];
 		for (row in text.split("\n")) {
 			var line = row.trim();
-			if (!pattern.match(line)) {
+			var found = pattern.find(line);
+			if (found == null) {
 				if (line != "")
 					Console.writeError(line + "\n");
 				continue;
 			}
-			var path = Paths.normalize(HostFiles.fullPath(pattern.matched(1))),
-				number = Std.parseInt(pattern.matched(2)) ?? 0;
-			var column = Std.parseInt(pattern.matched(3)) ?? 0,
-				warning = pattern.matched(4) == "warning",
-				message = pattern.matched(5);
+			var path = Paths.normalize(HostFiles.fullPath(found.group(1) ?? "")),
+				number = NumberText.parseIntPrefix(found.group(2)) ?? 0;
+			var column = NumberText.parseIntPrefix(found.group(3)) ?? 0,
+				warning = found.group(4) == "warning",
+				message = found.group(5) ?? "";
 			var base = Paths.addTrailingSlash(Paths.normalize(project)),
 				name = path.startsWith(base) ? path.removePrefix(base) : path;
 			var code = warning ? DiagnosticCode.SHADER_WARNING : DiagnosticCode.SHADER_ERROR,
@@ -230,7 +233,7 @@ class ShaderBuild {
 				var source = HostFiles.readText(path).split("\n");
 				if (number <= source.length) {
 					Console.writeError(' $number | ${source[number - 1]}\n');
-					Console.writeError(' ${StringTools.lpad("", " ", Std.string(number).byteLength())} | ${StringTools.lpad("^", " ", column < 1 ? 1 : column)}\n');
+					Console.writeError(' ${(" ").repeat('$number'.byteLength())} | ${"^".padStart(column < 1 ? 1 : column, " ")}\n');
 				}
 			}
 		}
@@ -277,7 +280,7 @@ class ShaderBuild {
 	}
 
 	static function lines(values:Array<String>):String {
-		values.sort(Reflect.compare);
+		std.Comparison.sort(values);
 		return [for (value in values) value + "\n"].join("");
 	}
 

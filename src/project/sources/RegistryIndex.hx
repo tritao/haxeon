@@ -8,6 +8,8 @@ import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 import project.PackageCompatibility;
 import project.PackageManifest.NativeManifest;
+import runtime.DynamicAccess;
+import runtime.NumberText;
 
 /** Immutable release metadata used by the registry source adapter. */
 class RegistryVersion {
@@ -152,43 +154,44 @@ class RegistryIndex {
 			try {
 				raw = DynamicJson.parse(HostFiles.readText(path));
 			} catch (error:Exception) {
-				throw new InternalError('Could not parse registry index $path: ${Std.string(error)}');
+				throw new InternalError('Could not parse registry index $path: ${error}');
 			}
 		} else {
 			raw = {version: 1, packages: {}};
 		}
-		var rawPackages:Dynamic = Reflect.field(raw, "packages");
+		var rawPackages:Dynamic = DynamicAccess.field(raw, "packages");
 		if (!ManifestSchema.isObject(rawPackages))
 			throw new InternalError('$path "packages" must be an object');
-		var packageData:Dynamic = Reflect.field(rawPackages, name);
+		var packageData:Dynamic = DynamicAccess.field(rawPackages, name);
 		if (packageData == null) {
 			packageData = {versions: []};
-			Reflect.setField(rawPackages, name, packageData);
+			DynamicAccess.setField(rawPackages, name, packageData);
 		}
-		var rawVersions:Dynamic = Reflect.field(packageData, "versions");
+		var rawVersions:Dynamic = DynamicAccess.field(packageData, "versions");
 		if (!(rawVersions is Array))
 			throw new InternalError('$path package "$name" requires a versions array');
 		for (existing in (cast rawVersions:Array<Dynamic>))
-			if (Reflect.field(existing, "version") == version)
+			if (DynamicAccess.field(existing, "version") == version)
 				throw new InternalError('Registry release "$name@$version" is already published');
 		var release:Dynamic = {version: version, checksum: checksum, yanked: false};
 		if (compatibility.haxeon != null)
-			Reflect.setField(release, "haxeon", compatibility.haxeon);
+			DynamicAccess.setField(release, "haxeon", compatibility.haxeon);
 		if (compatibility.targets.length > 0)
-			Reflect.setField(release, "targets", compatibility.targets);
+			DynamicAccess.setField(release, "targets", compatibility.targets);
 		if (compatibility.runtimeAbi != null)
-			Reflect.setField(release, "runtimeAbi", compatibility.runtimeAbi);
+			DynamicAccess.setField(release, "runtimeAbi", compatibility.runtimeAbi);
 		if (native != null)
-			Reflect.setField(release, "native", nativeMetadata(native));
+			DynamicAccess.setField(release, "native", nativeMetadata(native));
 		(cast rawVersions:Array<Dynamic>).push(release);
-		var names = Reflect.fields(rawPackages);
-		names.sort(Reflect.compare);
+		var names = DynamicAccess.fields(rawPackages);
+		std.Comparison.sort(names);
 		for (packageName in names) {
-			var versions:Null<Array<Dynamic>> = Reflect.field(Reflect.field(rawPackages, packageName), "versions");
+			var versions:Null<Array<Dynamic>> = DynamicAccess.field(DynamicAccess.field(rawPackages, packageName),
+				"versions");
 			if (versions == null)
 				continue;
-			versions.sort((left, right) -> compareVersions(cast Reflect.field(left, "version"),
-				cast Reflect.field(right, "version")));
+			versions.sort((left, right) -> compareVersions(cast DynamicAccess.field(left, "version"),
+				cast DynamicAccess.field(right, "version")));
 		}
 		var directory = Paths.directory(path);
 		if (directory != "" && directory != "." && !HostFiles.exists(directory))
@@ -199,22 +202,22 @@ class RegistryIndex {
 	static function nativeMetadata(native:NativeManifest):Dynamic {
 		var value:Dynamic = {targets: native.supportedTargets};
 		if (native.sources.length > 0)
-			Reflect.setField(value, "provider", "sources");
+			DynamicAccess.setField(value, "provider", "sources");
 		if (native.cmake != null) {
 			var cmake:Dynamic = {source: native.cmake.source, target: native.cmake.target};
 			if (native.cmake.library != null)
-				Reflect.setField(cmake, "library", native.cmake.library);
+				DynamicAccess.setField(cmake, "library", native.cmake.library);
 			else if (native.cmake.libraries.length > 0)
-				Reflect.setField(cmake, "libraries", native.cmake.libraries);
-			Reflect.setField(value, "cmake", cmake);
+				DynamicAccess.setField(cmake, "libraries", native.cmake.libraries);
+			DynamicAccess.setField(value, "cmake", cmake);
 		}
 		if (native.cargo != null) {
 			var cargo:Dynamic = {manifest: native.cargo.manifest, library: native.cargo.library};
 			if (native.cargo.cratePackage != null)
-				Reflect.setField(cargo, "package", native.cargo.cratePackage);
+				DynamicAccess.setField(cargo, "package", native.cargo.cratePackage);
 			if (native.cargo.features.length > 0)
-				Reflect.setField(cargo, "features", native.cargo.features);
-			Reflect.setField(value, "cargo", cargo);
+				DynamicAccess.setField(cargo, "features", native.cargo.features);
+			DynamicAccess.setField(value, "cargo", cargo);
 		}
 		return value;
 	}
@@ -237,7 +240,7 @@ class RegistryIndex {
 		for (index in 0...3) {
 			if (index >= fields.length)
 				continue;
-			var parsed = Std.parseInt(fields[index]);
+			var parsed = NumberText.parseIntPrefix(fields[index]);
 			if (parsed == null)
 				throw new InternalError('Invalid registry version "$value"');
 			result[index] = parsed;

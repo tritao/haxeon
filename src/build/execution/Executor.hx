@@ -10,6 +10,7 @@ import compiler.driver.Verbosity;
 import platform.BuildOutput;
 import platform.HostFiles;
 import platform.ProcessRunner;
+import runtime.SystemRandom;
 import std.fs.Files;
 import std.thread.Mutex;
 import std.thread.Semaphore;
@@ -110,7 +111,7 @@ class Executor implements ExecutionBackend {
 		if (failure == null)
 			return;
 		var keys = [for (key in pending.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		for (key in keys) {
 			var action = pending.get(key);
 			if (action == null)
@@ -169,7 +170,7 @@ class Executor implements ExecutionBackend {
 					if (failure != null)
 						newlyBlocked.push({action: action, failure: failure});
 				}
-				newlyBlocked.sort((left, right) -> Reflect.compare(left.action.id.key(), right.action.id.key()));
+				newlyBlocked.sort((left, right) -> std.Comparison.compare(left.action.id.key(), right.action.id.key()));
 				propagated = newlyBlocked.length > 0;
 				for (blocked in newlyBlocked) {
 					var result = new ActionResult(blocked.action.id, blocked.failure.exitCode, false, true, null,
@@ -188,7 +189,7 @@ class Executor implements ExecutionBackend {
 				if (compilers != 0)
 					return compilers;
 				var difference = depthOf(depth, right.id.key()) - depthOf(depth, left.id.key());
-				return difference != 0 ? difference : Reflect.compare(left.id.key(), right.id.key());
+				return difference != 0 ? difference : std.Comparison.compare(left.id.key(), right.id.key());
 			});
 			mutex.acquire();
 			while (slotRequests.length > 0 && slotted < workerCount) {
@@ -258,7 +259,7 @@ class Executor implements ExecutionBackend {
 					var actionStarted = Clock.unixTime() * 1000.0;
 					var result = try executeAction(currentAction, dependencyFingerprints, null, false,
 						outsideSlot) catch (error:Exception)
-						new ActionResult(currentAction.id, 1, false, false, null, Std.string(error));
+						new ActionResult(currentAction.id, 1, false, false, null, '$error');
 					result.elapsedMs = Clock.unixTime() * 1000.0 - actionStarted;
 					if (holdsToken && server != null)
 						server.release();
@@ -278,7 +279,7 @@ class Executor implements ExecutionBackend {
 			var batch = finished.splice(0, finished.length);
 			mutex.release();
 			// One release per finished action, but a batch may hold several: the surplus wakes are harmless.
-			batch.sort((left, right) -> Reflect.compare(left.action.id.key(), right.action.id.key()));
+			batch.sort((left, right) -> std.Comparison.compare(left.action.id.key(), right.action.id.key()));
 			for (item in batch) {
 				var result = item.result;
 				running--;
@@ -323,7 +324,7 @@ class Executor implements ExecutionBackend {
 		var launch = withBuildStart(action, withJobServer(action, variables));
 		if (!action.sharedLock || outsideSlot == null)
 			return ProcessRunner.run(command, arguments, cwd, launch);
-		var digest = TextDigest.sha256(action.id.key() + "\n" + startedMs + "\n" + Std.random(0x3fffffff)),
+		var digest = TextDigest.sha256(action.id.key() + "\n" + startedMs + "\n" + SystemRandom.next(0x3fffffff)),
 			busy = Paths.join([
 				environment.buildRoot,
 				".haxeon",
@@ -378,10 +379,10 @@ class Executor implements ExecutionBackend {
 			return "0";
 		var chunk = 1000000000.0,
 			high = Math.ffloor(ms / chunk),
-			low = Std.int(ms - high * chunk);
+			low = (ms - high * chunk).toInt();
 		if (high <= 0.0)
-			return Std.string(low);
-		return Std.string(Std.int(high)) + StringTools.lpad(Std.string(low), "0", 9);
+			return '$low';
+		return '${high.toInt()}' + '$low'.padStart(9, "0");
 	}
 
 	/** Length of the longest chain of dependents below each action, counting itself. */
@@ -491,7 +492,7 @@ class Executor implements ExecutionBackend {
 			return new ActionResult(action.id, status, unchanged, false, fingerprint,
 				status == 0 ? null : 'Action exited with status $status');
 		} catch (error:Exception) {
-			return new ActionResult(action.id, 1, false, false, null, Std.string(error));
+			return new ActionResult(action.id, 1, false, false, null, '$error');
 		}
 	}
 

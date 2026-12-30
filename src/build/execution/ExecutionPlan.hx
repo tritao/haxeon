@@ -61,7 +61,7 @@ class ExecutionPlan {
 			var ready = [for (action in pending) if (dependenciesEmitted(action, emitted)) action];
 			if (ready.length == 0)
 				throw new InternalError("Execution plan contains a dependency cycle");
-			ready.sort((left, right) -> Reflect.compare(left.id.key(), right.id.key()));
+			ready.sort((left, right) -> std.Comparison.compare(left.id.key(), right.id.key()));
 			for (action in ready) {
 				result.push(action);
 				emitted.set(action.id.key(), true);

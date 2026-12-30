@@ -13,6 +13,7 @@ import project.Sdk;
 import std.bytes.Bytes;
 import std.crypto.Sha256;
 import std.fs.TempDir;
+import std.regex.Regex;
 import std.text.StringBuilder;
 
 private typedef CreateOptions = {
@@ -145,7 +146,7 @@ class ProjectCreator {
 			"platforms" => "[" + [for (platform in platforms) '"$platform"'].join(", ") + "]",
 			// The major and minor version the runner finds the SDK at (find_package(Haxeon 0.3)).
 			"haxeon_version" => project.PackageCompatibility.CURRENT_HAXEON.split(".").slice(0, 2).join("."),
-			"runner_version" => Std.string(AppRunner.RUNNER_VERSION)
+			"runner_version" => '${AppRunner.RUNNER_VERSION}'
 		];
 
 	static function appTemplateValues(packageName:String, app:AppManifest):Map<String, String> {
@@ -336,7 +337,7 @@ class ProjectCreator {
 		var result:Array<RenderedFile> = [];
 		function collect(source:String, relative:String):Void {
 			var names = HostFiles.readDirectory(source);
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			for (name in names) {
 				var from = Paths.join([source, name]),
 					targetName = name.endsWith(".template") ? name.removeSuffix(".template") : name,
@@ -480,7 +481,7 @@ class ProjectCreator {
 	static function copy(source:String, target:String, relative:String, values:Map<String, String>,
 			created:Array<String>, kept:Array<String>, skipRunners:Bool):Void {
 		var names = HostFiles.readDirectory(source);
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var from = Paths.join([source, name]),
 				targetName = name.endsWith(".template") ? name.removeSuffix(".template") : name,
@@ -525,7 +526,8 @@ class ProjectCreator {
 			if (value == null)
 				throw new UsageError('Template file $file has an unknown placeholder {{$key}}');
 			result.append(text.slice(position, start));
-			result.append(html ? StringTools.htmlEscape(value, true) : value);
+			result.append(html ? value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"',
+				"&quot;").replace("'", "&#039;") : value);
 			position = text.indexAfter(text.indexAfter(end));
 		}
 		result.append(text.slice(position));
@@ -541,14 +543,14 @@ class ProjectCreator {
 					name
 				]))) name
 		];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
 	/** `my_app` and `my-app` as "My App". */
 	static function displayName(packageName:String):String
 		return [
-			for (word in ~/[-_]+/g.split(packageName))
+			for (word in Regex.compile("[-_]+").unwrap().split(packageName))
 				if (!word.isEmpty()) word.slice(word.startIndex(), word.indexAfter(word.startIndex())).toUpperCase()
 				+ word.slice(word.indexAfter(word.startIndex()))
 		].join(" ");
@@ -558,8 +560,8 @@ class ProjectCreator {
 		return packageName.split("-").join("_").toLowerCase();
 
 	static function isPackageName(name:String):Bool
-		return ~/^[A-Za-z][A-Za-z0-9_-]*$/.match(name);
+		return Regex.compile("^[A-Za-z][A-Za-z0-9_-]*$").unwrap().isMatch(name);
 
 	static function isOrg(org:String):Bool
-		return ~/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$/.match(org);
+		return Regex.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$").unwrap().isMatch(org);
 }

@@ -3,6 +3,7 @@ package profiler;
 import compiler.core.InternalError;
 import profiler.ProfilerSession.ProfileStack;
 import profiler.ProfilerSession.ProfileStackFrame;
+import runtime.DynamicAccess;
 
 private class ProfilerViewNode {
 	public final id:String;
@@ -180,7 +181,7 @@ class ProfilerViewModel {
 			// The path is built from the keys; a frame without one ends it, its callers keeping the samples.
 			if (stableKey == null)
 				break;
-			var lineValue:Dynamic = Reflect.field(frame, "line"),
+			var lineValue:Dynamic = DynamicAccess.field(frame, "line"),
 				line:Null<Int> = (lineValue is Int) ? cast lineValue : null;
 			frames.push(new ProfileStackFrame(stringField(frame, "key") ?? stableKey, stableKey,
 				stringField(frame, "name") ?? stableKey, fieldInt(frame, "revision"), stringField(frame, "file"),
@@ -235,38 +236,39 @@ class ProfilerViewModel {
 		var depth = fieldInt(left, "depth") - fieldInt(right, "depth");
 		if (depth != 0)
 			return depth;
-		return Reflect.compare(Reflect.field(left, "id"), Reflect.field(right, "id"));
+		var leftId:String = DynamicAccess.field(left, "id"), rightId:String = DynamicAccess.field(right, "id");
+		return std.Comparison.compare(leftId, rightId);
 	}
 
 	static function health(snapshot:Dynamic):Dynamic
 		return {
-			bufferCapacity: Reflect.field(snapshot, "bufferCapacity"),
-			bufferUsed: Reflect.field(snapshot, "bufferUsed"),
-			bufferUtilization: Reflect.field(snapshot, "bufferUtilization"),
-			requestedSampleRate: Reflect.field(snapshot, "requestedSampleRate"),
-			metadataRefreshMs: Reflect.field(snapshot, "metadataRefreshMs"),
-			stalls: Reflect.field(snapshot, "stalls"),
-			sentBytes: Reflect.field(snapshot, "sentBytes"),
-			malformedSegments: Reflect.field(snapshot, "malformedSegments"),
-			generatedBytes: Reflect.field(snapshot, "generatedBytes"),
-			gcSamples: Reflect.field(snapshot, "gcSamples"),
-			threads: Reflect.field(snapshot, "threads"),
-			gcStats: Reflect.field(snapshot, "gcStats"),
-			nativeSymbolCount: Reflect.field(snapshot, "nativeSymbolCount")
+			bufferCapacity: DynamicAccess.field(snapshot, "bufferCapacity"),
+			bufferUsed: DynamicAccess.field(snapshot, "bufferUsed"),
+			bufferUtilization: DynamicAccess.field(snapshot, "bufferUtilization"),
+			requestedSampleRate: DynamicAccess.field(snapshot, "requestedSampleRate"),
+			metadataRefreshMs: DynamicAccess.field(snapshot, "metadataRefreshMs"),
+			stalls: DynamicAccess.field(snapshot, "stalls"),
+			sentBytes: DynamicAccess.field(snapshot, "sentBytes"),
+			malformedSegments: DynamicAccess.field(snapshot, "malformedSegments"),
+			generatedBytes: DynamicAccess.field(snapshot, "generatedBytes"),
+			gcSamples: DynamicAccess.field(snapshot, "gcSamples"),
+			threads: DynamicAccess.field(snapshot, "threads"),
+			gcStats: DynamicAccess.field(snapshot, "gcStats"),
+			nativeSymbolCount: DynamicAccess.field(snapshot, "nativeSymbolCount")
 		};
 
 	static function dynamicArray(value:Dynamic, field:String):Array<Dynamic> {
-		var result:Dynamic = Reflect.field(value, field);
+		var result:Dynamic = DynamicAccess.field(value, field);
 		return result == null ? [] : cast result;
 	}
 
 	static function stringField(value:Dynamic, field:String):Null<String> {
-		var result:Dynamic = Reflect.field(value, field);
+		var result:Dynamic = DynamicAccess.field(value, field);
 		return (result is String) ? result : null;
 	}
 
 	static function fieldInt(value:Dynamic, field:String):Int {
-		var result:Dynamic = Reflect.field(value, field);
+		var result:Dynamic = DynamicAccess.field(value, field);
 		return result == null ? 0 : cast result;
 	}
 }

@@ -1,9 +1,11 @@
 package runtime;
 
-import haxe.Constraints.IMap;
-import haxe.iterators.MapKeyValueIterator;
 import runtime.IdentityHash;
 import runtime.ValueText;
+#if compat_haxe
+import haxe.Constraints.IMap;
+#end
+import std.builtin.MapMethods.MapKeyValueIterator;
 import std.collections.MapWalkRecord;
 
 /**
@@ -26,7 +28,7 @@ internal inline final FIRST_OBJECT_BUCKETS = 8;
  */
 @:generic
 @:noWarning("throw-non-exception")
-class ObjectMap<K, V> implements IMap<K, V> {
+class ObjectMap<K, V> #if compat_haxe implements IMap<K, V> #end {
 	var keySlots:Null<Array<K>>;
 	var valueSlots:Null<Array<V>>;
 
@@ -259,7 +261,7 @@ class ObjectMap<K, V> implements IMap<K, V> {
 
 	/** Each key with its value, for `for (key => value in map)`: the keys when it was called, each value when reached. */
 	public function keyValueIterator():KeyValueIterator<K, V>
-		return new MapKeyValueIterator(this);
+		return MapKeyValueIterator(keys(), (key:K) -> (cast get(key):V));
 
 	/**
 	 * Whether the entries are where they were when a walk took `record`. A walk holds the map's record unless the map

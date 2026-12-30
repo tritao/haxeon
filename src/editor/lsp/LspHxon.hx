@@ -23,6 +23,7 @@ import std.schema.HxonAssist.HxonScanPart;
 import std.schema.Schema;
 import workspace.FileUri;
 import workspace.ProjectWorkspace;
+import runtime.DynamicAccess;
 
 /** A `.hxon` file as the editor sees it: an open document's text, else the disk's. */
 private typedef HxonFile = {
@@ -152,7 +153,8 @@ class LspHxon {
 	/** Whether `message` names an HXON document at `uri`, by its file or by the language it is opened with. */
 	static function isHxon(uri:String, message:Dynamic):Bool
 		return FileUri.toPath(uri).endsWith(EXTENSION)
-			|| Reflect.field(Reflect.field(Reflect.field(message, "params"), "textDocument"), "languageId") == "hxon";
+			|| DynamicAccess.field(DynamicAccess.field(DynamicAccess.field(message, "params"), "textDocument"),
+			"languageId") == "hxon";
 
 	function document(request:Dynamic):LspDocument
 		return documents.get(LspProtocol.documentUri(request));
@@ -360,7 +362,7 @@ class LspHxon {
 				continue;
 			visited.set(resolved, true);
 			var names = try DiskFiles.readDirectory(directory) catch (_:Exception) continue;
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			for (name in names) {
 				var path = Paths.normalize(Paths.join([directory, name]));
 				if (name.endsWith(EXTENSION))
@@ -437,7 +439,7 @@ class LspHxon {
 		// A cycle has no end; the parser reports it in any file of it.
 		if (found.length == 0)
 			found.push(path);
-		found.sort(Reflect.compare);
+		std.Comparison.sort(found);
 		return found;
 	}
 
@@ -557,7 +559,8 @@ class LspHxon {
 			if (nearer != 0)
 				return nearer;
 			var leftDeclared = declared.exists(Paths.key(left));
-			return leftDeclared == declared.exists(Paths.key(right)) ? Reflect.compare(left, right) : leftDeclared
+			return leftDeclared == declared.exists(Paths.key(right))
+				? std.Comparison.compare(left, right) : leftDeclared
 				? -1 : 1;
 		});
 		var result:Array<HxonFile> = [];
@@ -674,7 +677,7 @@ class LspHxon {
 				found.set(path, []);
 		}
 		var paths = [for (path in found.keys()) path];
-		paths.sort(Reflect.compare);
+		std.Comparison.sort(paths);
 		for (path in paths) {
 			var entry = file(path);
 			if (entry == null)
@@ -689,7 +692,7 @@ class LspHxon {
 			published.set(uri, fingerprint);
 			var params:Dynamic = {uri: uri, diagnostics: items};
 			if (open != null)
-				Reflect.setField(params, "version", open.version);
+				DynamicAccess.setField(params, "version", open.version);
 			result.push(LspProtocol.notification("textDocument/publishDiagnostics", params));
 		}
 		for (uri in [for (uri in published.keys()) uri])
@@ -866,14 +869,14 @@ class LspHxon {
 					kind: completionKindCode(candidate.kind),
 					// Clients compare with what is typed, which has the quote or the "#".
 					filterText: candidate.insertText,
-					sortText: StringTools.lpad(Std.string(items.length), "0", 4),
+					sortText: '${items.length}'.padStart(4, "0"),
 					insertTextFormat: 1,
 					textEdit: {range: range, newText: candidate.insertText}
 				};
 				if (candidate.detail != null)
-					Reflect.setField(item, "detail", candidate.detail);
+					DynamicAccess.setField(item, "detail", candidate.detail);
 				if (candidate.doc != null)
-					Reflect.setField(item, "documentation", {kind: "markdown", value: candidate.doc});
+					DynamicAccess.setField(item, "documentation", {kind: "markdown", value: candidate.doc});
 				items.push(item);
 			}
 		}

@@ -28,6 +28,7 @@ import lint.ModuleLint.ModuleFinding;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
 import workspace.WorkspaceFiles;
+import runtime.DynamicAccess;
 
 /** One byte-offset text edit belonging to a lint quick fix. */
 typedef LintEdit = {
@@ -363,7 +364,7 @@ class LspLint {
 				}
 		];
 		var changes:Dynamic = {};
-		Reflect.setField(changes, uri, textEdits);
+		DynamicAccess.setField(changes, uri, textEdits);
 		return {
 			title: finding.fixTitle,
 			kind: "quickfix",
@@ -406,7 +407,7 @@ class LspLint {
 	}
 
 	static function inSourceOrder(left:LintFinding, right:LintFinding):Int
-		return left.start != right.start ? left.start - right.start : Reflect.compare(left.rule, right.rule);
+		return left.start != right.start ? left.start - right.start : std.Comparison.compare(left.rule, right.rule);
 
 	/** `finding` of `rule` as an editor shows it: over the text it is about, with its fix when that has `edits`. */
 	static function shown(rule:String, finding:RuleFinding, edits:Array<LintEdit>, file:SourceFile):LintFinding {
@@ -513,8 +514,9 @@ class LspLint {
 			}
 			var dependencies:Dynamic = raw.dependencies;
 			if (dependencies != null)
-				for (name in Reflect.fields(dependencies)) {
-					var location = PackageManifest.dependencyDirectory(Reflect.field(dependencies, name), name, key);
+				for (name in DynamicAccess.fields(dependencies)) {
+					var location = PackageManifest.dependencyDirectory(DynamicAccess.field(dependencies, name), name,
+						key);
 					if (location != null) {
 						var dependencyManifest = PackageManifest.find(Paths.isAbsolute(location)
 							? location : Paths.join([

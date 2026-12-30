@@ -13,6 +13,7 @@ import platform.Target;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
 import project.Sdk;
+import runtime.NumberText;
 import std.process.Environment;
 import std.text.StringBuilder;
 
@@ -83,9 +84,9 @@ class AppRunner {
 		if (!HostFiles.exists(versionPath))
 			return;
 		var raw = HostFiles.readText(versionPath).trim(),
-			parsed = Std.parseInt(raw);
+			parsed = NumberText.parseIntPrefix(raw);
 		if (parsed == null || parsed < MIN_RUNNER_VERSION)
-			throw new UsageError('This app\'s $platform runner is version ${parsed == null ? '"$raw"' : Std.string(parsed)}, '
+			throw new UsageError('This app\'s $platform runner is version ${parsed == null ? '"$raw"' : '$parsed'}, '
 				+ 'but this Haxeon requires at least version $MIN_RUNNER_VERSION; '
 				+ 'update it in place with: haxeon create . --update-runner --platforms $platform '
 				+ '(or remove $platform/ to use the SDK-managed runner)');
@@ -392,7 +393,7 @@ class AppRunner {
 		for (entry in wasmImports(HostFiles.readBytes(module)))
 			if (entry.isFunction && names.exists(entry.module) && exports.indexOf("_" + entry.name) < 0)
 				exports.push("_" + entry.name);
-		exports.sort(Reflect.compare);
+		std.Comparison.sort(exports);
 		return exports;
 	}
 

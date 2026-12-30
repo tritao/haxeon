@@ -58,7 +58,7 @@ class SourceFiles {
 			case Err(error):
 				throw new InternalError('Could not read source directory $directory: $error');
 		}
-		found.sort(Reflect.compare);
+		std.Comparison.sort(found);
 		for (path in found)
 			into.push(path);
 	}

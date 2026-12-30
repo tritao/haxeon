@@ -56,7 +56,7 @@ class WatchEvents {
 		try
 			HostFiles.writeText(path, "")
 		catch (error:Exception)
-			Console.writeError('haxeon: could not start $path: ${Std.string(error)}\n');
+			Console.writeError('haxeon: could not start $path: ${error}\n');
 	}
 
 	public static function emit(path:Null<String>, kind:String, ?build:Int, ?revision:Int, ?line:String,

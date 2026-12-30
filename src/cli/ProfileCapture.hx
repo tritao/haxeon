@@ -7,13 +7,18 @@ import platform.Console;
 import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessStatus;
+import runtime.DynamicAccess;
+import runtime.NumberText;
+import runtime.SystemRandom;
 import std.fs.Files;
 import std.net.IpAddress;
 import std.net.SocketAddress;
 import std.net.TcpListener;
 import std.process.Child;
 import std.process.ShellQuote;
+import std.regex.Regex;
 import std.time.Clock;
+import std.time.DateTime;
 
 /** How a profiled run records: when recording starts, when it stops, and what part of the capture is exported. */
 typedef ProfileControls = {
@@ -61,8 +66,8 @@ class ProfileCapture {
 		// capture.json describes one capture, so a directory holds one capture; recording the same path again replaces it.
 		var manifest = Paths.join([directory, "capture.json"]);
 		if (HostFiles.exists(manifest)) {
-			var artifacts:Dynamic = Reflect.field(DynamicJson.parse(HostFiles.readText(manifest)), "artifacts");
-			if (artifacts == null || Reflect.field(artifacts, "profile") != Paths.withoutDirectory(capture))
+			var artifacts:Dynamic = DynamicAccess.field(DynamicJson.parse(HostFiles.readText(manifest)), "artifacts");
+			if (artifacts == null || DynamicAccess.field(artifacts, "profile") != Paths.withoutDirectory(capture))
 				throw new InternalError('Capture directory $directory already holds another capture; choose an empty directory');
 		}
 	}
@@ -136,7 +141,8 @@ class ProfileCapture {
 	/** A plain non-negative decimal number, all of value (so "1ms" is refused, not read as 1); null otherwise. */
 	static function number(value:String):Null<Float> {
 		var text = value.trim();
-		return ~/^([0-9]+(\.[0-9]*)?|\.[0-9]+)$/.match(text) ? Std.parseFloat(text) : null;
+		return Regex.compile("^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)$").unwrap().isMatch(text)
+			? NumberText.parseFloat(text) : null;
 	}
 
 	/** The exporter's arguments for a window, in milliseconds. */
@@ -155,7 +161,7 @@ class ProfileCapture {
 				throw new InternalError('Option "--profile-window" takes START:END in seconds, not "$window"');
 			bounds[index] = seconds;
 			arguments.push(index == 0 ? "--start-ms" : "--end-ms");
-			arguments.push(Std.string(Math.round(seconds * 1000)));
+			arguments.push('${Math.round(seconds * 1000)}');
 		}
 		var start = bounds[0], end = bounds[1];
 		if (start != null && end != null && start >= end)
@@ -163,9 +169,15 @@ class ProfileCapture {
 		return arguments;
 	}
 
+	/** The current UTC time as `YYYYMMDD-HHMMSS`, to name what a run writes. */
+	public static function timestamp():String {
+		var iso = DateTime.now().toIso().replace("-", "").replace(":", "").replace("T", "-");
+		return iso.splitOnce(".")?.before ?? iso.removeSuffix("Z");
+	}
+
 	/** A new capture directory under root, named by its start time. */
 	public static function nextCapture(root:String):String {
-		var stamp = DateTools.format(Date.now(), "%Y%m%d-%H%M%S"),
+		var stamp = timestamp(),
 			directory = Paths.join([root, 'profile-$stamp']),
 			suffix = 2;
 		while (HostFiles.exists(directory))
@@ -175,7 +187,7 @@ class ProfileCapture {
 
 	/** HashLink arguments that hold the program before its entry point until the recorder attaches. */
 	public function runtimeArguments():Array<String>
-		return ["--diagnostics", Std.string(port), "--diagnostics-wait"];
+		return ["--diagnostics", '$port', "--diagnostics-wait"];
 
 	public function recorderArguments():Array<String> {
 		var arguments = ["--connect-timeout", "15", "--sources", sources.join(","), "--rate", "1000"];
@@ -184,12 +196,12 @@ class ProfileCapture {
 		if (controls.start == "manual")
 			arguments.push("--paused");
 		if (controls.durationSeconds > 0)
-			arguments = arguments.concat(["--duration", Std.string(controls.durationSeconds)]);
+			arguments = arguments.concat(["--duration", '${controls.durationSeconds}']);
 		if (controls.maxSizeMiB > 0)
-			arguments = arguments.concat(["--max-size", Std.string(controls.maxSizeMiB)]);
+			arguments = arguments.concat(["--max-size", '${controls.maxSizeMiB}']);
 		if (sources.indexOf("instrument") >= 0 && minCallMicros > 0)
-			arguments = arguments.concat(["--min-call-us", Std.string(minCallMicros)]);
-		return arguments.concat(["--interval", "2000", "--output", capture, Std.string(port)]);
+			arguments = arguments.concat(["--min-call-us", '$minCallMicros']);
+		return arguments.concat(["--interval", "2000", "--output", capture, '$port']);
 	}
 
 	/** Copies the bytecode the program is launched with into the capture. Call it before the launch, while the file is that build. */
@@ -223,7 +235,7 @@ class ProfileCapture {
 		if (status == null) {
 			// On Windows the process runs under cmd.exe, so the whole tree must be stopped.
 			if (HostSystem.isWindows()) {
-				var taskkill = ProcessStatus.start("taskkill", ["/T", "/F", "/PID", Std.string(process.pid)]);
+				var taskkill = ProcessStatus.start("taskkill", ["/T", "/F", "/PID", '${process.pid}']);
 				ProcessStatus.wait(taskkill);
 				taskkill.close();
 			} else
@@ -295,7 +307,7 @@ class ProfileCapture {
 
 	static function allocatePort():Int {
 		for (_ in 0...20) {
-			var port = 20000 + Std.random(40000);
+			var port = 20000 + SystemRandom.next(40000);
 			switch TcpListener.bind(new SocketAddress(IpAddress.loopback(), port)) {
 				case Ok(listener):
 					_ = listener.close();

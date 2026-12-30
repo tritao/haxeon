@@ -29,7 +29,7 @@ class Artifact {
 	public function new(id:ArtifactId, ?dependencies:Array<ArtifactId>, ?details:Map<String, String>) {
 		this.id = id;
 		this.dependencies = dependencies == null ? [] : dependencies.copy();
-		this.dependencies.sort((a, b) -> Reflect.compare(a.key(), b.key()));
+		this.dependencies.sort((a, b) -> std.Comparison.compare(a.key(), b.key()));
 		this.details = new Map();
 		if (details != null)
 			for (key => value in details)

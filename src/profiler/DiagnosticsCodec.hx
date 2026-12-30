@@ -306,7 +306,7 @@ class DiagnosticsFrames {
 					input.skip(8);
 				case RECORD_SPAN_BEGIN:
 					var units = input.u32(), encoding = input.u32(), stride = encoding == 1 ? 1 : 2;
-					if (units < 0 || units > Std.int(input.remaining() / stride))
+					if (units < 0 || units > (input.remaining() / stride).toInt())
 						throw new InternalError('Invalid HLDI span name length $units');
 					input.skip(padded(units * stride));
 				case RECORD_EVENT:
@@ -318,7 +318,7 @@ class DiagnosticsFrames {
 				case RECORD_COUNTER:
 					input.skip(8);
 					var units = input.u32(), encoding = input.u32(), stride = encoding == 1 ? 1 : 2;
-					if (units < 0 || units > Std.int(input.remaining() / stride))
+					if (units < 0 || units > (input.remaining() / stride).toInt())
 						throw new InternalError('Invalid HLDI counter name length $units');
 					input.skip(padded(units * stride));
 				case RECORD_SAMPLE:

@@ -6,6 +6,7 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import platform.Console;
 import project.Sdk;
+import runtime.NumberText;
 import std.process.Environment;
 
 /**
@@ -131,7 +132,7 @@ class DevCommand {
 
 	static function test(arguments:Array<String>, home:String):Int {
 		var mode:Null<String> = null,
-			jobs = Std.parseInt(Environment.variable("TEST_JOBS") ?? ""),
+			jobs = NumberText.parseIntPrefix(Environment.variable("TEST_JOBS") ?? ""),
 			gate = false,
 			list = false,
 			only:Array<String> = [],
@@ -153,7 +154,7 @@ class DevCommand {
 					var names = value.split(",").filter(name -> name != "");
 					switch argument {
 						case "--jobs":
-							jobs = Std.parseInt(value);
+							jobs = NumberText.parseIntPrefix(value);
 							if (jobs == null || jobs < 1)
 								throw new InternalError("--jobs takes a whole number of at least 1");
 						case "--only":

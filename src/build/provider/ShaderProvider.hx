@@ -9,6 +9,7 @@ import platform.HostFiles;
 import platform.Target.TargetOs;
 import project.ResolvedProject;
 import project.ShaderInputs;
+import runtime.DynamicAccess;
 
 class ShaderProvider {
 	static inline final ACTION_PREFIX = "compile-shaders:";
@@ -20,7 +21,7 @@ class ShaderProvider {
 			output:String):Null<ExecutionAction> {
 		var roots = ShaderInputs.roots(project), variants = projectVariants(project);
 		var manifest = ShaderInputs.sources(output);
-		if (roots.length == 0 && Reflect.fields(variants).length == 0
+		if (roots.length == 0 && DynamicAccess.fields(variants).length == 0
 			&& (!HostFiles.exists(manifest) || HostFiles.readText(manifest) == ""))
 			return null;
 		var target = switch context.environment.target.os {
@@ -37,7 +38,7 @@ class ShaderProvider {
 			project.root,
 			output,
 			target,
-			Std.string(context.reportStyle.diagnosticFormat),
+			'${context.reportStyle.diagnosticFormat}',
 			DynamicJson.stringify(variants),
 			DynamicJson.stringify(roots)
 		];
@@ -55,10 +56,10 @@ class ShaderProvider {
 			for (module => entries in item.manifest.shaderVariants) {
 				var rows = {};
 				for (name => defines in entries)
-					Reflect.setField(rows, name, defines);
-				if (Reflect.hasField(value, module))
+					DynamicAccess.setField(rows, name, defines);
+				if (DynamicAccess.hasField(value, module))
 					throw new UsageError('Multiple packages declare shader variants for $module');
-				Reflect.setField(value, module, rows);
+				DynamicAccess.setField(value, module, rows);
 			}
 		}
 		return value;

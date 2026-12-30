@@ -71,7 +71,7 @@ class PackageResolver {
 			for (path in cached)
 				result.push(path);
 		}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -255,16 +255,16 @@ class PackageResolver {
 					"FFI interface"),
 					[for (ffiImport in ffiImports) ffiImport.interfaceName()]);
 			}
-			ffiImports.sort((left, right) -> Reflect.compare(left.config.name, right.config.name));
+			ffiImports.sort((left, right) -> std.Comparison.compare(left.config.name, right.config.name));
 			var generators:Array<ResolvedGenerator> = [];
 			for (gen in manifest.generators) {
 				var inputPath = resolveFiles(resolvedRoot, [gen.input], manifest.packageName, "generator input")[0];
 				generators.push({config: gen, inputPath: inputPath});
 			}
-			generators.sort((left, right) -> Reflect.compare(left.config.name, right.config.name));
+			generators.sort((left, right) -> std.Comparison.compare(left.config.name, right.config.name));
 
 			var dependencyNames = [for (name in manifest.dependencies.keys()) name];
-			dependencyNames.sort(Reflect.compare);
+			std.Comparison.sort(dependencyNames);
 			var resolvedDependencies:Array<String> = [], lockedDependencies:Array<PackageId> = [];
 			for (dependencyName in dependencyNames) {
 				var dependency = manifest.dependencies.get(dependencyName);
@@ -361,7 +361,7 @@ class PackageResolver {
 		var rootPackage = resolvePackage(new AcquiredSource(projectRoot, project.sources.PackageSource.Path(".")),
 			logicalProjectRoot, project.sources.PackageSource.Path("."), absoluteManifest, program);
 		var workspaceNames = [for (name in workspaceMembers.keys()) name];
-		workspaceNames.sort(Reflect.compare);
+		std.Comparison.sort(workspaceNames);
 		for (workspaceName in workspaceNames) {
 			var member = workspaceMembers.get(workspaceName);
 			if (member != null && !nameToManifest.exists(workspaceName)) {
@@ -541,7 +541,7 @@ class PackageResolver {
 				filePaths.set(path, resolved);
 			result.push(resolved);
 		}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -569,7 +569,7 @@ class PackageResolver {
 
 	function resolveOptionalPaths(root:String, paths:Array<String>):Array<String> {
 		var result = [for (relative in paths) resolveOptionalPath(root, relative)];
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -578,13 +578,13 @@ class PackageResolver {
 		var result:Array<String> = [];
 		for (sourceRoot in sourceRoots)
 			collect(sourceRoot, result);
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
 	static function collect(directory:String, result:Array<String>):Void {
 		var entries = HostFiles.readDirectory(directory);
-		entries.sort(Reflect.compare);
+		std.Comparison.sort(entries);
 		for (entry in entries) {
 			var path = Paths.join([directory, entry]);
 			if (HostFiles.isDirectory(path))

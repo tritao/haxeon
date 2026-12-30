@@ -7,6 +7,7 @@ import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 import project.sources.PackageSource;
 import project.sources.PackageSourceCodec;
+import runtime.DynamicAccess;
 
 class PackageLockEntry {
 	public final id:PackageId;
@@ -22,7 +23,7 @@ class PackageLockEntry {
 		this.resolvedRevision = resolvedRevision;
 		this.checksum = checksum;
 		this.dependencies = dependencies == null ? [] : dependencies.copy();
-		this.dependencies.sort((left, right) -> Reflect.compare(left.name, right.name));
+		this.dependencies.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 	}
 
 	public function resolvedSource():PackageSource
@@ -49,7 +50,7 @@ class PackageLockfile {
 
 	public function new(entries:Array<PackageLockEntry>) {
 		this.entries = entries.copy();
-		this.entries.sort((left, right) -> Reflect.compare(left.id.name, right.id.name));
+		this.entries.sort((left, right) -> std.Comparison.compare(left.id.name, right.id.name));
 		byName = new Map();
 		for (entry in this.entries) {
 			if (byName.exists(entry.id.name))
@@ -90,9 +91,9 @@ class PackageLockfile {
 				dependencies: [for (dependency in entry.dependencies) dependency.name]
 			};
 			if (entry.resolvedRevision != null)
-				Reflect.setField(value, "resolvedRevision", entry.resolvedRevision);
+				DynamicAccess.setField(value, "resolvedRevision", entry.resolvedRevision);
 			if (entry.checksum != null)
-				Reflect.setField(value, "checksum", entry.checksum);
+				DynamicAccess.setField(value, "checksum", entry.checksum);
 			packages.push(value);
 		}
 		return DynamicJson.stringify({version: VERSION, packages: packages}, "\t") + "\n";
@@ -121,7 +122,7 @@ class PackageLockfile {
 				resolvedRevision = entry.optionalNullableString("resolvedRevision"),
 				checksum = entry.optionalNullableString("checksum"),
 				dependencies = entry.stringArray("dependencies", []);
-			dependencies.sort(Reflect.compare);
+			std.Comparison.sort(dependencies);
 			entries.push(new PackageLockEntry(new PackageId(name), source, resolvedRevision, checksum,
 				[for (dependency in dependencies) new PackageId(dependency)]));
 		}

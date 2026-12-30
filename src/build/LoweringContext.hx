@@ -160,7 +160,7 @@ class LoweringContext {
 		var given:LoweringOptions = options == null ? {} : options;
 		this.environment = environment;
 		this.layout = new TargetLayout(environment);
-		this.cmakePreset = given.cmakePreset == null ? Std.string(environment.profile) : given.cmakePreset;
+		this.cmakePreset = given.cmakePreset == null ? '${environment.profile}' : given.cmakePreset;
 		this.vmOnly = given.vmOnly == true;
 		this.project = given.project;
 		this.output = given.output;

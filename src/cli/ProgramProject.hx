@@ -4,6 +4,7 @@ import compiler.core.Paths;
 import platform.HostFiles;
 import platform.UserCache;
 import project.PackageManifest;
+import runtime.NumberText;
 import std.fs.FileTree;
 import std.time.Clock;
 
@@ -36,7 +37,7 @@ class ProgramProject {
 		return Paths.join([root, PackageManifest.TOML_NAME]);
 
 	/**
-	 * The directory of the program `key` names in the cache `name` (`~/.haxeon/cache/NAME`, or the directory `variable` gives),
+	 * The directory of the program `key` names in the cache `name` (`Regex.compile(".haxeon").unwrap()/NAME`, or the directory `variable` gives),
 	 * created and marked as used now. The cache's other programs that have not been used for `UNUSED_SECONDS` are removed.
 	 */
 	public static function directory(name:String, variable:Null<String>, key:String):String {
@@ -44,7 +45,7 @@ class ProgramProject {
 		// Parents too: the first program makes its cache.
 		if (!HostFiles.exists(directory))
 			HostFiles.createDirectory(directory);
-		HostFiles.writeText(Paths.join([directory, LAST_RUN]), Std.string(Clock.unixTime()));
+		HostFiles.writeText(Paths.join([directory, LAST_RUN]), '${Clock.unixTime()}');
 		prune(root, directory);
 		return directory;
 	}
@@ -63,7 +64,7 @@ class ProgramProject {
 				continue;
 			var stamp = Paths.join([directory, LAST_RUN]),
 				lastRun = HostFiles.exists(stamp)
-					? Std.parseFloat(HostFiles.readText(stamp))
+					? NumberText.parseFloat(HostFiles.readText(stamp))
 					: HostFiles.status(directory).modifiedMilliseconds / 1000;
 			if (Math.isNaN(lastRun) || now - lastRun > UNUSED_SECONDS)
 				try

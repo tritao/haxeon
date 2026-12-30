@@ -77,7 +77,7 @@ class ActionFingerprint {
 		for (content in action.contentInputs)
 			fields.add('content:$content');
 		var orderedDependencies = action.fingerprintDependencies ? dependencies.copy() : [];
-		orderedDependencies.sort(Reflect.compare);
+		std.Comparison.sort(orderedDependencies);
 		for (dependency in orderedDependencies)
 			fields.push('dependency:$dependency');
 		return fields.digest();
@@ -131,7 +131,7 @@ class ActionFingerprint {
 				|| !HostFiles.isDirectory(directory))
 				continue;
 			var entries = HostFiles.readDirectory(directory);
-			entries.sort(Reflect.compare);
+			std.Comparison.sort(entries);
 			for (entry in entries) {
 				var sibling = Paths.normalize(Paths.join([directory, entry])), siblingKey = outputKey(sibling);
 				if (producedExtension(entry) != extension || seen.exists(siblingKey)
@@ -143,7 +143,7 @@ class ActionFingerprint {
 			}
 		}
 		var orderedDependencies = action.fingerprintDependencies ? dependencies.copy() : [];
-		orderedDependencies.sort(Reflect.compare);
+		std.Comparison.sort(orderedDependencies);
 		for (dependency in orderedDependencies)
 			fields.push('dependency:$dependency');
 		return fields.digest();
@@ -198,7 +198,7 @@ class ActionFingerprint {
 		fields.add('cwd:$cwd');
 		appendArguments(fields, arguments);
 		var keys = [for (key in environment.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		for (key in keys)
 			fields.add('environment:$key=${environment.get(key)}');
 	}
@@ -296,7 +296,7 @@ class ActionFingerprint {
 		for (content in action.contentInputs)
 			fields.push('content:$content');
 		var orderedDependencies = action.fingerprintDependencies ? dependencies.copy() : [];
-		orderedDependencies.sort(Reflect.compare);
+		std.Comparison.sort(orderedDependencies);
 		for (dependency in orderedDependencies)
 			fields.push('dependency:$dependency');
 		return fields.digest();
@@ -361,7 +361,7 @@ class ActionFingerprint {
 			if (git != null)
 				tokens.push(Field('git:$git'));
 			var entries = HostFiles.readDirectory(path);
-			entries.sort(Reflect.compare);
+			std.Comparison.sort(entries);
 			for (entry in entries) {
 				var child = Paths.join([path, entry]);
 				if (ignoredDirectoryEntry(entry, child, buildRoot)) {
@@ -395,7 +395,7 @@ class ActionFingerprint {
 			visitedDirectories.set(canonicalDirectory, true);
 			appendGitIdentity(fields, path);
 			var entries = HostFiles.readDirectory(path);
-			entries.sort(Reflect.compare);
+			std.Comparison.sort(entries);
 			for (entry in entries) {
 				var child = Paths.join([path, entry]);
 				if (ignoredDirectoryEntry(entry, child, "")) {
@@ -441,7 +441,7 @@ class ActionFingerprint {
 				fields.add('inherited:$name=$value');
 		}
 		var keys = [for (key in environment.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		for (key in keys)
 			fields.add('environment:$key=${environment.get(key)}');
 	}
@@ -456,7 +456,7 @@ class ActionFingerprint {
 		for (argument in arguments)
 			fields.add('argument:${portableArgument(argument, action)}');
 		var keys = [for (key in environment.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		for (key in keys) {
 			var value = environment.get(key);
 			if (value != null)

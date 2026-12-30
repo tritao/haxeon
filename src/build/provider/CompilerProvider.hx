@@ -458,7 +458,7 @@ class CompilerProvider {
 			arguments.push(CompileOptions.WARNING + rule.argument());
 		if (context.warningsAsErrors && !context.selfHosted)
 			arguments.push(CompileOptions.WARNINGS_AS_ERRORS);
-		sourcePaths.sort(Reflect.compare);
+		std.Comparison.sort(sourcePaths);
 		arguments.push("--sources-file=" + sourceManifest);
 		var defines:Array<String> = [];
 		for (pkg in unitPackages)
@@ -524,7 +524,7 @@ class CompilerProvider {
 			if (pkg == null)
 				return;
 			var dependencies = pkg.dependencies.copy();
-			dependencies.sort(Reflect.compare);
+			std.Comparison.sort(dependencies);
 			for (dep in dependencies)
 				visit(dep);
 			ordered.push(pkg);

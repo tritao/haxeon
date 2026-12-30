@@ -13,8 +13,10 @@ import platform.Target;
 import project.ManifestSchema.ManifestObject;
 import project.WorkspaceMembers.WorkspaceMember;
 import project.sources.PackageSourceCodec;
+import runtime.DynamicAccess;
 import std.fs.Files;
 import std.fs.Path;
+import std.regex.Regex;
 import std.time.Clock;
 
 class NativeManifest {
@@ -62,7 +64,7 @@ class NativeManifest {
 		var names = [for (name in variants.keys()) name],
 			chosen:Null<String> = null,
 			size = 0;
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var variant = variants.get(name);
 			if (variant == null || variant.features.length == 0
@@ -989,8 +991,9 @@ class PackageManifest {
 	 */
 	public static function variantOf(path:String):Null<String> {
 		var name = Paths.withoutDirectory(path),
-			pattern = ~/^haxeon[.-]([A-Za-z0-9_][A-Za-z0-9_.-]*)\.(toml|json)$/;
-		return name != Sdk.MANIFEST && pattern.match(name) ? pattern.matched(1) : null;
+			pattern = Regex.compile("^haxeon[.-]([A-Za-z0-9_][A-Za-z0-9_.-]*)\\.(toml|json)$").unwrap();
+		var found = name == Sdk.MANIFEST ? null : pattern.find(name);
+		return found == null ? null : found.group(1);
 	}
 
 	/**
@@ -1048,7 +1051,7 @@ class PackageManifest {
 		try {
 			raw = isToml(path) ? TomlDocument.parse(content) : DynamicJson.parse(content);
 		} catch (error:Exception) {
-			throw new InternalError('Could not parse $path: ${Std.string(error)}');
+			throw new InternalError('Could not parse $path: ${error}');
 		}
 		if (!ManifestSchema.isObject(raw))
 			throw new InternalError('$path must contain a JSON object');
@@ -1128,12 +1131,12 @@ class PackageManifest {
 		try {
 			Target.parse(target);
 		} catch (error:Exception) {
-			throw new InternalError('$path has an invalid target "$target": ${Std.string(error)}');
+			throw new InternalError('$path has an invalid target "$target": ${error}');
 		}
 		var rawDependencies = raw.optionalObject("dependencies");
 		if (rawDependencies != null) {
 			var dependencyNames = rawDependencies.keys();
-			dependencyNames.sort(Reflect.compare);
+			std.Comparison.sort(dependencyNames);
 			for (name in dependencyNames) {
 				var dependency:Dynamic = rawDependencies.rawField(name),
 					dependencyPath = '$path dependency "$name"',
@@ -1180,7 +1183,7 @@ class PackageManifest {
 				try {
 					Target.parse(supportedTarget);
 				} catch (error:Exception) {
-					throw new InternalError('$path "native.targets" contains an invalid target "$supportedTarget": ${Std.string(error)}');
+					throw new InternalError('$path "native.targets" contains an invalid target "$supportedTarget": ${error}');
 				}
 			native = new NativeManifest(nativeSources, includeDirs, standard, cmake, supportedTargets, cargo,
 				parseNativeVariants(nativeData, path), nativeData.stringArray("features", []));
@@ -1344,12 +1347,12 @@ class PackageManifest {
 			var name = try table.requiredString("name") catch (error:InternalError) {
 				throw new UsageError(error.message);
 			};
-			if (!~/^[A-Z][A-Za-z0-9_]*$/.match(name))
+			if (!Regex.compile("^[A-Z][A-Za-z0-9_]*$").unwrap().isMatch(name))
 				throw new UsageError('$context "name" must be a valid uppercase Haxe type name, not "$name"');
 			var prefix = try table.optionalNullableString("prefix") catch (error:InternalError) {
 				throw new UsageError(error.message);
 			};
-			if (prefix != null && !~/^[A-Z][A-Za-z0-9_]*$/.match(prefix))
+			if (prefix != null && !Regex.compile("^[A-Z][A-Za-z0-9_]*$").unwrap().isMatch(prefix))
 				throw new UsageError('$context "prefix" must be a valid uppercase Haxe identifier prefix, not "$prefix"');
 			var unitTypes = new Map<String, String>();
 			var rawUnits = try table.optionalObject("unitTypes", context) catch (error:InternalError) {
@@ -1357,12 +1360,12 @@ class PackageManifest {
 			};
 			if (rawUnits != null) {
 				for (unitKind in rawUnits.keys()) {
-					if (!~/^[A-Za-z_][A-Za-z0-9_]*$/.match(unitKind))
+					if (!Regex.compile("^[A-Za-z_][A-Za-z0-9_]*$").unwrap().isMatch(unitKind))
 						throw new UsageError('$context "unitTypes" key "$unitKind" must be a valid quantity kind identifier');
 					var unitType = try rawUnits.requiredString(unitKind) catch (error:InternalError) {
 						throw new UsageError(error.message);
 					};
-					if (!~/^(?:[a-z][a-z0-9_]*\.)*[A-Z][A-Za-z0-9_]*$/.match(unitType))
+					if (!Regex.compile("^(?:[a-z][a-z0-9_]*\\.)*[A-Z][A-Za-z0-9_]*$").unwrap().isMatch(unitType))
 						throw new UsageError('$context "unitTypes.$unitKind" must be a valid Haxe type path, not "$unitType"');
 					unitTypes.set(unitKind, unitType);
 				}
@@ -1412,7 +1415,7 @@ class PackageManifest {
 		if (rawPreset != null) {
 			if (!(rawPreset is String) || LintManifest.PRESETS.indexOf(cast rawPreset) < 0)
 				throw new UsageError('$path "lint.preset" must be one of '
-					+ [for (p in LintManifest.PRESETS) '"$p"'].join(", ") + ', not "${Std.string(rawPreset)}"');
+					+ [for (p in LintManifest.PRESETS) '"$p"'].join(", ") + ', not "${rawPreset}"');
 			preset = cast rawPreset;
 		}
 		var enable = try table.stringArray("enable", []) catch (error:InternalError) {
@@ -1501,7 +1504,7 @@ class PackageManifest {
 		var rules:Array<compiler.WarningRule> = [], names = value.keys();
 		// `all` first, so a named warning's own level refines it.
 		names.sort((left, right) -> left == right ? 0 : left == compiler.WarningRule.ALL ? -1 : right
-			== compiler.WarningRule.ALL ? 1 : Reflect.compare(left, right));
+			== compiler.WarningRule.ALL ? 1 : std.Comparison.compare(left, right));
 		for (name in names) {
 			var levelText:Dynamic = value.rawField(name),
 				level = (levelText is String) ? compiler.WarningRule.WarningLevel.parse(levelText) : null;
@@ -1715,7 +1718,7 @@ class PackageManifest {
 			try {
 				Target.parse(target);
 			} catch (error:Exception) {
-				throw new InternalError('$path defaults has an invalid target "$target": ${Std.string(error)}');
+				throw new InternalError('$path defaults has an invalid target "$target": ${error}');
 			}
 		var lint = parseWorkspaceLint(defaults, path);
 		return {
@@ -1763,7 +1766,7 @@ class PackageManifest {
 		var preset:Dynamic = table.rawField("preset");
 		if (preset != null && (!(preset is String) || LintManifest.PRESETS.indexOf(cast preset) < 0))
 			throw new UsageError('$path "defaults.lint.preset" must be one of '
-				+ [for (name in LintManifest.PRESETS) '"$name"'].join(", ") + ', not "${Std.string(preset)}"');
+				+ [for (name in LintManifest.PRESETS) '"$name"'].join(", ") + ', not "${preset}"');
 		function rules(field:String):Array<String> {
 			var names = table.stringArray(field, []);
 			for (name in names)
@@ -1783,7 +1786,7 @@ class PackageManifest {
 		if (rawDependencies == null)
 			return result;
 		var names = rawDependencies.keys();
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var rawEntry:Dynamic = rawDependencies.rawField(name),
 				entryPath = '$path dependency "$name"';
@@ -1835,41 +1838,41 @@ class PackageManifest {
 	 * `dependencies` as a table that takes each from the workspace.
 	 */
 	public static function expandShorthand(raw:Dynamic, path:String):Dynamic {
-		var name:Dynamic = Reflect.field(raw, "name");
+		var name:Dynamic = DynamicAccess.field(raw, "name");
 		if (name != null) {
 			if (!(name is String) || (cast name:String).isEmpty())
 				throw new UsageError('$path "name" must be a non-empty string');
-			var packageData:Dynamic = Reflect.field(raw, "package");
+			var packageData:Dynamic = DynamicAccess.field(raw, "package");
 			if (packageData == null) {
 				packageData = {};
-				Reflect.setField(raw, "package", packageData);
+				DynamicAccess.setField(raw, "package", packageData);
 			}
 			if (ManifestSchema.isObject(packageData)) {
-				if (Reflect.field(packageData, "name") != null)
+				if (DynamicAccess.field(packageData, "name") != null)
 					throw new UsageError('$path sets both "name" and "package.name"; keep one');
-				Reflect.setField(packageData, "name", name);
-				Reflect.deleteField(raw, "name");
+				DynamicAccess.setField(packageData, "name", name);
+				DynamicAccess.deleteField(raw, "name");
 			}
 		}
-		var dependencies:Dynamic = Reflect.field(raw, "dependencies");
+		var dependencies:Dynamic = DynamicAccess.field(raw, "dependencies");
 		if (dependencies is Array) {
 			var table:Dynamic = {};
 			for (dependency in (cast dependencies:Array<Dynamic>)) {
 				if (!(dependency is String) || (cast dependency:String).isEmpty())
 					throw new UsageError('$path "dependencies" written as an array must hold only names of workspace dependencies');
 				var dependencyName:String = cast dependency;
-				if (Reflect.hasField(table, dependencyName))
+				if (DynamicAccess.hasField(table, dependencyName))
 					throw new UsageError('$path "dependencies" lists "$dependencyName" twice');
-				Reflect.setField(table, dependencyName, {workspace: true});
+				DynamicAccess.setField(table, dependencyName, {workspace: true});
 			}
-			Reflect.setField(raw, "dependencies", table);
+			DynamicAccess.setField(raw, "dependencies", table);
 		}
 		return raw;
 	}
 
 	/** Whether the manifest objects `raw` (`decode`) describe a package: they have a `[package]` section, or its short form `name`. */
 	public static function declaresPackage(raw:Dynamic):Bool
-		return Reflect.field(raw, "package") != null || (Reflect.field(raw, "name") is String);
+		return DynamicAccess.field(raw, "package") != null || (DynamicAccess.field(raw, "name") is String);
 
 	/**
 	 * The directory the entry `raw` of a manifest's dependencies names, relative to the manifest's, or null when it comes from
@@ -1893,8 +1896,8 @@ class PackageManifest {
 		if (defaults == null)
 			return;
 		function inherit(field:String, value:Dynamic):Void
-			if (value != null && !Reflect.hasField(raw, field))
-				Reflect.setField(raw, field, value);
+			if (value != null && !DynamicAccess.hasField(raw, field))
+				DynamicAccess.setField(raw, field, value);
 		inherit("nullSafety", defaults.nullSafety);
 		inherit("warningsAsErrors", defaults.warningsAsErrors);
 		inherit("scopeSourceRoots", defaults.scopeSourceRoots);
@@ -1911,9 +1914,9 @@ class PackageManifest {
 			if (!ManifestSchema.isObject(table))
 				return;
 			for (key in keys) {
-				var value:Dynamic = Reflect.field(table, key);
+				var value:Dynamic = DynamicAccess.field(table, key);
 				if (value is String)
-					Reflect.setField(table, key, resolveWorkspacePath(value, manifestPath, wsContext));
+					DynamicAccess.setField(table, key, resolveWorkspacePath(value, manifestPath, wsContext));
 				else if (value is Array) {
 					var items:Array<Dynamic> = cast value;
 					for (index in 0...items.length) {
@@ -1930,26 +1933,26 @@ class PackageManifest {
 					resolve(entry, keys);
 		}
 		resolve(raw, ["sourceRoots", "unscopedSourceRoots", "sources"]);
-		resolveEach(Reflect.field(raw, "generate"), ["input"]);
-		var native:Dynamic = Reflect.field(raw, "native");
+		resolveEach(DynamicAccess.field(raw, "generate"), ["input"]);
+		var native:Dynamic = DynamicAccess.field(raw, "native");
 		if (ManifestSchema.isObject(native)) {
 			resolve(native, ["sources", "includeDirs"]);
-			resolve(Reflect.field(native, "cmake"), ["source", "inputs"]);
-			resolve(Reflect.field(native, "cargo"), ["manifest", "inputs"]);
-			var variants:Dynamic = Reflect.field(native, "variants");
+			resolve(DynamicAccess.field(native, "cmake"), ["source", "inputs"]);
+			resolve(DynamicAccess.field(native, "cargo"), ["manifest", "inputs"]);
+			var variants:Dynamic = DynamicAccess.field(native, "variants");
 			if (ManifestSchema.isObject(variants))
-				for (name in Reflect.fields(variants)) {
-					var variant:Dynamic = Reflect.field(variants, name);
+				for (name in DynamicAccess.fields(variants)) {
+					var variant:Dynamic = DynamicAccess.field(variants, name);
 					if (ManifestSchema.isObject(variant))
-						resolve(Reflect.field(variant, "cmake"), ["source", "inputs"]);
+						resolve(DynamicAccess.field(variant, "cmake"), ["source", "inputs"]);
 				}
 		}
-		resolve(Reflect.field(raw, "test"), ["inputs"]);
-		var ffi:Dynamic = Reflect.field(raw, "ffi");
+		resolve(DynamicAccess.field(raw, "test"), ["inputs"]);
+		var ffi:Dynamic = DynamicAccess.field(raw, "ffi");
 		if (ManifestSchema.isObject(ffi)) {
 			resolve(ffi, ["imports", "interfaces", "projections"]);
-			resolveEach(Reflect.field(ffi, "interfaces"), ["path"]);
-			resolveEach(Reflect.field(ffi, "audit"),
+			resolveEach(DynamicAccess.field(ffi, "interfaces"), ["path"]);
+			resolveEach(DynamicAccess.field(ffi, "audit"),
 				["header", "output", "includes", "excludeHeaders", "dependencyHxi"]);
 		}
 		return raw;
@@ -2096,7 +2099,7 @@ class PackageManifest {
 				dependencies: new Map(),
 				members: [],
 				exclude: [],
-				error: Std.string(error)
+				error: '$error'
 			}:WorkspaceContext);
 		};
 		workspaceContextCache.set(wsFile, {mtime: mtime, size: size, context: context});
@@ -2228,17 +2231,17 @@ class PackageManifest {
 		for (module in data.keys()) {
 			var context = '$path shaderVariants.$module',
 				value = ManifestObject.tryOf(data.rawField(module), context);
-			if (!~/^shaders(\.[A-Za-z_][A-Za-z0-9_]*)+$/.match(module) || value == null)
+			if (!Regex.compile("^shaders(\\.[A-Za-z_][A-Za-z0-9_]*)+$").unwrap().isMatch(module) || value == null)
 				throw new UsageError('$path invalid shaderVariants module "$module"');
 			var variants:Map<String, Array<String>> = [];
 			for (name in value.keys()) {
-				if (!~/^[A-Za-z][A-Za-z0-9_]*$/.match(name) || value.rawField(name) == null)
+				if (!Regex.compile("^[A-Za-z][A-Za-z0-9_]*$").unwrap().isMatch(name) || value.rawField(name) == null)
 					throw new UsageError('$context invalid variant "$name"');
 				var defines = try value.stringArray(name, []) catch (error:InternalError) {
 					throw new UsageError(error.message);
 				};
 				for (define in defines)
-					if (!~/^[A-Za-z_][A-Za-z0-9_]*$/.match(define))
+					if (!Regex.compile("^[A-Za-z_][A-Za-z0-9_]*$").unwrap().isMatch(define))
 						throw new UsageError('$context invalid shader define "$define"');
 				variants.set(name, defines);
 			}

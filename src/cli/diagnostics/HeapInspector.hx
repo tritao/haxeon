@@ -8,6 +8,7 @@ import platform.HostFiles;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.Sdk;
+import runtime.DynamicAccess;
 import std.fs.Files;
 import std.fs.TempDir;
 import std.process.Child;
@@ -47,9 +48,10 @@ class HeapInspector {
 			if (!HostFiles.exists(manifestPath))
 				throw new InternalError('Capture manifest is missing: $manifestPath');
 			var manifest:Dynamic = DynamicJson.parse(HostFiles.readText(manifestPath));
-			if (Reflect.field(manifest, "kind") != "haxeon.capture" || Reflect.field(manifest, "schemaVersion") != 1)
+			if (DynamicAccess.field(manifest, "kind") != "haxeon.capture"
+				|| DynamicAccess.field(manifest, "schemaVersion") != 1)
 				throw new InternalError("Unsupported capture manifest");
-			var artifacts:Dynamic = Reflect.field(manifest, "artifacts");
+			var artifacts:Dynamic = DynamicAccess.field(manifest, "artifacts");
 			paths = [
 				captureArtifact(directory, artifacts, "bytecode"),
 				captureArtifact(directory, artifacts, "heap")
@@ -133,7 +135,7 @@ class HeapInspector {
 	static function captureArtifact(directory:String, artifacts:Dynamic, name:String):String {
 		if (artifacts == null)
 			throw new InternalError("Capture manifest has no artifacts");
-		var relative:Dynamic = Reflect.field(artifacts, name);
+		var relative:Dynamic = DynamicAccess.field(artifacts, name);
 		if (!(relative is String) || relative == "" || Paths.isAbsolute(relative)
 			|| relative.contains(".."))
 			throw new InternalError('Capture manifest has no valid $name artifact');

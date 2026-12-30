@@ -132,7 +132,7 @@ class LiveHost {
 									held = error.match(ClosuresHeld(_));
 							}
 						} catch (error:Exception) {
-							failure = Std.string(error);
+							failure = '$error';
 						}
 						ProfileSpan.end("live.patch");
 						for (error in hookErrors)
@@ -244,7 +244,7 @@ class LiveHost {
 		var state = try current.callString(entryPoint(current, entry + "." + LiveEntryPoints.SAVE_STATE))
 			catch (error:Exception) {
 				reportStyled(YELLOW,
-					'could not save live state; keeping revision ${previous.revision}: ${Std.string(error)}');
+					'could not save live state; keeping revision ${previous.revision}: ${error}');
 				return null;
 			}
 		if (state == null) {
@@ -257,7 +257,7 @@ class LiveHost {
 			replacement = LoadedModule.load(bytes.module, bytes.identity).unwrap();
 		} catch (error:Exception) {
 			reportStyled(YELLOW,
-				'could not load replacement; keeping revision ${previous.revision}: ${Std.string(error)}');
+				'could not load replacement; keeping revision ${previous.revision}: ${error}');
 			return null;
 		}
 		var oldClosed = false;
@@ -270,7 +270,7 @@ class LiveHost {
 			try
 				current.dispose()
 			catch (error:Exception)
-				reportStyled(YELLOW, 'previous module retirement is pending: ${Std.string(error)}');
+				reportStyled(YELLOW, 'previous module retirement is pending: ${error}');
 			reportStyled(YELLOW, 'reloaded live module to revision ${next.revision}');
 			return replacement;
 		} catch (error:Exception) {
@@ -285,7 +285,7 @@ class LiveHost {
 				current.callStringArg(entryPoint(current, entry + "." + LiveEntryPoints.RESTORE_STATE),
 					state);
 			}
-			reportStyled(YELLOW, 'reload failed; restored revision ${previous.revision}: ${Std.string(error)}');
+			reportStyled(YELLOW, 'reload failed; restored revision ${previous.revision}: ${error}');
 			return null;
 		}
 	}
@@ -412,9 +412,9 @@ class LiveHost {
 			moduleIdentity: identity,
 			requiresReload: value.requiresReload,
 			reloadReasons: reasons == null
-				? [] : [for (reason in reasons) Std.string(reason.code) + " " + Std.string(reason.entityId)],
+				? [] : [for (reason in reasons) '${reason.code}' + " " + '${reason.entityId}'],
 			patchAvailable: value.patchAvailable,
-			changedFunctions: [for (name in changed) Std.string(name)]
+			changedFunctions: [for (name in changed) '$name']
 		};
 	}
 

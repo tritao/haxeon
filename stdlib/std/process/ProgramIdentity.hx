@@ -5,6 +5,7 @@ package std.process;
 #end
 import std.fs.Files;
 import std.fs.Path;
+import std.regex.Regex;
 
 @:hlNative("haxeon_runtime", "__sys_program_build_id")
 internal extern function nativeBuildId():Null<String>;
@@ -36,6 +37,6 @@ class ProgramIdentity {
 			case Err(_): return null;
 		};
 		// A digest is 64 lowercase hex digits; anything else is not an id the build wrote.
-		return ~/^[0-9a-f]{64}$/.match(identity) ? identity : null;
+		return Regex.compile("^[0-9a-f]{64}$").unwrap().isMatch(identity) ? identity : null;
 	}
 }

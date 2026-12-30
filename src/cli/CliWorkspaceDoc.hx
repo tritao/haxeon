@@ -18,8 +18,11 @@ import project.PackageManifest;
 import project.ResolvedPackage;
 import project.ResolvedProject;
 import project.sources.PackageSource;
+import runtime.NumberText;
+import runtime.SystemRandom;
 import std.fs.FileTree;
 import std.fs.Files;
+import std.text.Format;
 import std.time.Clock;
 
 /** A package `haxeon doc --workspace` describes. */
@@ -126,7 +129,7 @@ class CliWorkspaceDoc {
 		var work = Paths.join([
 			ProjectBuild.outputDirectory(packages[0].project, false),
 			"doc",
-			"batch-" + StringTools.hex(Std.random(0x3fffffff), 8)
+			"batch-" + Format.hex(SystemRandom.next(0x3fffffff), 8).toUpperCase()
 		]);
 		Files.createDirectory(work).unwrap();
 		var status = try answer(options, packages, work, minimal) catch (error:Exception) {
@@ -136,7 +139,7 @@ class CliWorkspaceDoc {
 		FileTree.removeAll(work).unwrap();
 		if (minimal && status == 0) {
 			var tenths = Math.round((Clock.unixTime() - started) * 10);
-			BuildOutput.line('Described ${packages.length} packages in ${Std.int(tenths / 10)}.${tenths % 10} s');
+			BuildOutput.line('Described ${packages.length} packages in ${(tenths / 10).toInt()}.${tenths % 10} s');
 		}
 		return status;
 	}
@@ -181,7 +184,7 @@ class CliWorkspaceDoc {
 				throw new InternalError('The compiler ended with status $ended before it described every package');
 			for (position in 0...requests.length) {
 				var request = requests[position],
-					status = Std.parseInt(statuses[position]) ?? 1,
+					status = NumberText.parseIntPrefix(statuses[position]) ?? 1,
 					output = HostFiles.exists(request.log) ? HostFiles.readText(request.log).trimEnd() : "";
 				if (output != "")
 					BuildOutput.error(output);
@@ -223,7 +226,7 @@ private class DocPackages {
 	public function addWorkspace(workspace:WorkspaceManifest):Void {
 		var listed:Array<String> = [for (member in workspace.projects) Paths.normalize(member.manifestPath)],
 			names = [for (name in workspace.dependencies.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names)
 			switch workspace.dependencies.get(name) {
 				case Path(path) | Workspace(path):
@@ -298,7 +301,7 @@ private class DocPackages {
 				output: Paths.join([outputDirectory, fileName(name) + ".json"])
 			});
 		}
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var result:Array<DescribedPackage> = [];
 		for (name in names) {
 			var described = byName.get(name);

@@ -99,10 +99,10 @@ class ShaderSchema {
 			throw new UsageError("Unsupported NativeKit shader reflection schema");
 		var programs = object(root, "programs"), sources = object(root, "sources"), result = [];
 		var names = programs.keys();
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var named = object(programs, name), variants = named.keys();
-			variants.sort(Reflect.compare);
+			std.Comparison.sort(variants);
 			for (variant in variants)
 				result.push(program(name, variant, target, object(object(object(named, variant), "targets"), target),
 					sources));

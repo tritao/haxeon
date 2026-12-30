@@ -9,6 +9,7 @@ import profiler.DiagnosticsTypes.DiagnosticsMetadata;
 import profiler.DiagnosticsTypes.DiagnosticsRecord;
 import profiler.DiagnosticsTypes.DiagnosticsSourceLine;
 import profiler.DiagnosticsTypes.DiagnosticsSymbol;
+import runtime.NumberText;
 import std.Int64;
 import std.bytes.Bytes;
 import std.text.StringBuilder;
@@ -417,7 +418,7 @@ class ProfilerSession {
 					throw new InternalError("The runtime did not push symbol metadata");
 			}
 		} catch (error:Exception) {
-			lastError = Std.string(error);
+			lastError = '$error';
 			state = Failed;
 			// The runtime's session is stopped, and the capture file closed incomplete; the capture stays requested, so the
 			// next start records it again. Neither hides the error.
@@ -442,7 +443,7 @@ class ProfilerSession {
 			updateStatus(client.stop());
 			drainQueued();
 		} catch (error:Exception) {
-			lastError = Std.string(error);
+			lastError = '$error';
 			state = Failed;
 			throw error;
 		}
@@ -470,7 +471,7 @@ class ProfilerSession {
 			lastError = null;
 			return records;
 		} catch (error:Exception) {
-			lastError = Std.string(error);
+			lastError = '$error';
 			state = Failed;
 			throw error;
 		}
@@ -590,7 +591,7 @@ class ProfilerSession {
 				applyMetadata(frame.payload);
 			case DiagnosticsFrames.PUSH_SESSION:
 				var info = DiagnosticsFrames.session(frame.payload);
-				clock.nominalHz = Std.parseFloat(Int64.toStr(info.nominalHz));
+				clock.nominalHz = NumberText.parseFloat(Int64.toStr(info.nominalHz));
 				sessionFrame = frame;
 			case DiagnosticsFrames.PUSH_CLOCK:
 				clock.add(DiagnosticsFrames.clock(frame.payload));
@@ -781,7 +782,7 @@ class ProfilerSession {
 				typeKind = input.u32(),
 				count = input.u32();
 			input.u32();
-			if (count == Std.int(input.remaining() / 8)) {
+			if (count == (input.remaining() / 8).toInt()) {
 				var frames = [for (_ in 0...count) input.u64()];
 				allocationSamples.push(new ProfileAllocationSample(++allocationSequence, record.timestamp,
 					record.threadId, requested, allocated,

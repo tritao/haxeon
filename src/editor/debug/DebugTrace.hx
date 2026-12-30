@@ -4,6 +4,7 @@ import compiler.core.DynamicJson;
 import std.fs.Files;
 import std.process.Environment;
 import std.time.Clock;
+import std.time.DateTime;
 
 /** Opt-in diagnostics of the debugger and its adapter: one JSON object a line, appended to the file `HL_DEBUG_TRACE` names. */
 class DebugTrace {
@@ -12,7 +13,7 @@ class DebugTrace {
 		if (path == null || path.isEmpty())
 			return;
 		var record:Dynamic = {
-			timestamp: Date.now().toString(),
+			timestamp: DateTime.now().toIso(),
 			monotonic: Clock.unixTime(),
 			component: component,
 			event: event,

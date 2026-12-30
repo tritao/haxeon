@@ -3,6 +3,7 @@ package editor.lsp;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.driver.ProcessMemory;
+import runtime.DynamicAccess;
 import std.thread.Condition;
 import std.thread.Semaphore;
 import std.thread.Thread;
@@ -90,7 +91,7 @@ class LspDispatcher {
 			protocol.handleParsed(parsed);
 			return false;
 		}
-		var requestId:Dynamic = parsed == null ? null : Reflect.field(parsed, "id");
+		var requestId:Dynamic = parsed == null ? null : DynamicAccess.field(parsed, "id");
 		if (method == "shutdown")
 			shuttingDown = true;
 		if (!shuttingDown && method != null) {
@@ -574,7 +575,7 @@ class LspDispatcher {
 	static function parsedMethod(parsed:Dynamic):Null<String> {
 		if (parsed == null)
 			return null;
-		var method:Dynamic = Reflect.field(parsed, "method");
+		var method:Dynamic = DynamicAccess.field(parsed, "method");
 		return (method is String) ? cast method : null;
 	}
 }

@@ -5,6 +5,7 @@ import editor.debug.bytecode.Data;
 import std.bytes.BytesReader;
 import std.time.Clock;
 using editor.debug.bytecode.Tools;
+import std.text.Format;
 
 enum StepMode {
 	Out;
@@ -417,7 +418,7 @@ class Debugger {
 
 	public function getThreads() {
 		var tl = [for (t in threads) t.id];
-		tl.sort(Reflect.compare);
+		std.Comparison.sort(tl);
 		return tl;
 	}
 
@@ -550,7 +551,7 @@ class Debugger {
 		if (to > f.ops.length) to = f.ops.length;
 		for (i in from...to) {
 			var s = module.resolveSymbol(fidx, i);
-			out.push('@$i [${s.line}] +0x${StringTools.hex(jit.getCodePos(fidx,i).sub(start))} ${f.ops[i]}');
+			out.push('@$i [${s.line}] +0x${Format.hex(jit.getCodePos(fidx,i).sub(start)).toUpperCase()} ${f.ops[i]}');
 		}
 		return out;
 	}
@@ -587,7 +588,7 @@ class Debugger {
 		while (true) {
 			cmd = api.wait(customTimeout == null ? 1000 : Math.ceil(customTimeout * 1000));
 			if (cmd.r != Timeout && cmd.r != Handled) DebugTrace.write("debugger", "native_wait", {
-				result: Std.string(cmd.r),
+				result: '${cmd.r}',
 				thread: cmd.tid
 			});
 
@@ -1487,7 +1488,7 @@ class Debugger {
 
 	function findReadableBase(addr:Pointer, size:Int) {
 		var ptr = jit.align.ptr;
-		var min = 0, max = Std.int(size / ptr);
+		var min = 0, max = (size / ptr).toInt();
 		while (min < max) {
 			var mid = (min + max) >> 1;
 			if (tryReadMem(addr.offset(mid * ptr), size - mid * ptr) != null) max = mid else min = mid + 1;
@@ -1677,7 +1678,7 @@ class Debugger {
 		if (matches.length == 0) return {verified: false, message: 'Function "$name" was not found'};
 		if (exact.length == 0 && matches.length > 1) {
 			var names = [for (match in matches) match.candidate.name];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			return {verified: false, message: 'Function "$name" is ambiguous: ' + names.join(", ")};
 		}
 		var installed = false;

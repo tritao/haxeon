@@ -2,6 +2,8 @@ package cli;
 
 import build.WorkspaceManifest.WorkspaceProject;
 import compiler.core.UsageError;
+import runtime.NumberText;
+import std.regex.Regex;
 
 /** What `haxeon workspace plan|build|test|check` was asked for, and which members of the workspace that selects. */
 class WorkspaceOptions {
@@ -103,7 +105,7 @@ class WorkspaceOptions {
 	}
 
 	static function count(name:String, value:String):Int {
-		var parsed = ~/^[0-9]+$/.match(value) ? Std.parseInt(value) : null;
+		var parsed = Regex.compile("^[0-9]+$").unwrap().isMatch(value) ? NumberText.parseIntPrefix(value) : null;
 		if (parsed == null || parsed < 1)
 			throw new UsageError('Option "$name" requires a positive integer');
 		return parsed;

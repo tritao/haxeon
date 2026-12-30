@@ -365,7 +365,7 @@ class WorkspaceManifest {
 		if (!HostFiles.exists(directory) || !HostFiles.isDirectory(directory))
 			return [];
 		var names = HostFiles.readDirectory(directory);
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var result:Array<String> = [];
 		for (name in names) {
 			if (!name.endsWith(suffix))
@@ -506,7 +506,7 @@ class WorkspaceManifest {
 			dependencies.set(name, project.sources.PackageSource.Path(member.directory));
 		if (validatePaths) {
 			var depNames = [for (name in dependencies.keys()) name];
-			depNames.sort(Reflect.compare);
+			std.Comparison.sort(depNames);
 			for (name in depNames) {
 				switch dependencies.get(name) {
 					case project.sources.PackageSource.Path(relPath) | project.sources.PackageSource.Workspace(relPath):
@@ -524,7 +524,7 @@ class WorkspaceManifest {
 	static function isVersionOne(version:Dynamic):Bool {
 		var numeric:Float = if (version is Int)(cast version:Int) else if (version is Float)(cast version:Float)
 			else Math.NaN;
-		return !Math.isNaN(numeric) && Math.ffloor(numeric) == numeric && Std.int(numeric) == 1;
+		return !Math.isNaN(numeric) && Math.ffloor(numeric) == numeric && numeric.toInt() == 1;
 	}
 
 	/** Parses and validates `[layering.forbid]`, mapping unit name/path patterns to forbidden target patterns. */
@@ -555,7 +555,7 @@ class WorkspaceManifest {
 			return [];
 		var scoped = table.within('$path [layering.$key]');
 		var keys = scoped.keys();
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		var rules:Array<{source:String, targets:Array<String>}> = [];
 		for (source in keys) {
 			if (source == "")

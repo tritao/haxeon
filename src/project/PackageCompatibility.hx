@@ -3,6 +3,7 @@ package project;
 import compiler.core.InternalError;
 import platform.Target;
 import project.ManifestSchema.ManifestObject;
+import runtime.NumberText;
 
 /** Resolution-time compatibility requirements carried by a package manifest. */
 class PackageCompatibility {
@@ -54,7 +55,7 @@ class PackageCompatibility {
 			try {
 				Target.parse(target);
 			} catch (error:Exception) {
-				throw new InternalError('$path "compatibility.targets" contains an invalid target "$target": ${Std.string(error)}');
+				throw new InternalError('$path "compatibility.targets" contains an invalid target "$target": ${error}');
 			}
 		return new PackageCompatibility(haxeon, targets, runtimeAbi, nativeRequirements, features);
 	}
@@ -110,7 +111,7 @@ class PackageCompatibility {
 		for (index in 0...3) {
 			if (index >= parts.length || parts[index] == "")
 				continue;
-			var parsed = Std.parseInt(parts[index]);
+			var parsed = NumberText.parseIntPrefix(parts[index]);
 			if (parsed == null)
 				throw new InternalError('Invalid semantic version "$value"');
 			result[index] = parsed;

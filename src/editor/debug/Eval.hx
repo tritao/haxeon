@@ -4,6 +4,9 @@ import editor.debug.bytecode.Data;
 using editor.debug.bytecode.Tools;
 import editor.debug.Value;
 import editor.debug.WatchExpression;
+import runtime.NumberText;
+import std.regex.Regex;
+import std.text.Format;
 
 enum abstract NativeReg(Int) from Int {
 	var Eax = 0;
@@ -682,7 +685,7 @@ class Eval {
 			case [VPointer(_) | VNull, VPointer(_) | VNull]:
 				return (getPtr(a) ?? Pointer.NULL).sub(getPtr(b) ?? Pointer.NULL);
 			case [VString(as, _), VString(bs, _)]:
-				return Reflect.compare(as, bs);
+				return std.Comparison.compare(as, bs);
 			case [VString(_, _), VNull]:
 				return 1;
 			case [VNull, VString(_, _)]:
@@ -717,7 +720,7 @@ class Eval {
 			var f1 = getNum(v1);
 			var f2 = getNum(v2);
 			var ret = f(f1, f2);
-			var iret = Std.int(ret);
+			var iret = ret.toInt();
 			return iret == ret ? new Value(VInt(iret), HI32) : new Value(VFloat(ret), HF64);
 		}
 		inline function iop(f:Int->Int->Int):Value {
@@ -790,7 +793,7 @@ class Eval {
 			case VInt(i):
 				return i;
 			case VFloat(f):
-				return Std.int(f);
+				return f.toInt();
 			default:
 				throw new Exception("Can't cast " + valueStr(v) + " to int");
 		}
@@ -886,8 +889,8 @@ class Eval {
 			return ANone;
 
 		// register
-		if (~/^\$[0-9]+$/.match(name))
-			return readRegAddress(Std.parseInt(name.removePrefix("$")) ?? 0);
+		if (Regex.compile("^\\$[0-9]+$").unwrap().isMatch(name))
+			return readRegAddress(NumberText.parseIntPrefix(name.removePrefix("$")) ?? 0);
 
 		// this variable
 		if (module.getGraph(funIndex).getLocal("this", codePos) != null && !globalContext) {
@@ -1002,7 +1005,7 @@ class Eval {
 				return typeStr(t);
 			default:
 				var s = t.toString();
-				return s == "" ? "<" + Type.enumConstructor(t) + ">" : s;
+				return s == "" ? "<" + runtime.EnumOf.enumConstructor(t) + ">" : s;
 		}
 	}
 
@@ -1323,7 +1326,7 @@ class Eval {
 	}
 
 	function hexOffset(v:Int) {
-		return (v < 0 ? "-0x" : "+0x") + StringTools.hex(v < 0 ? -v : v);
+		return (v < 0 ? "-0x" : "+0x") + Format.hex(v < 0 ? -v : v).toUpperCase();
 	}
 
 	function nativeLocStr(reg:Int):String {
@@ -1380,7 +1383,7 @@ class Eval {
 				else if (a.position < -1)
 					out.push('capture "$name" in R${ -a.position - 2 }');
 				else {
-					var op = a.position < f.ops.length ? " " + Std.string(f.ops[a.position]) : " <out of range>";
+					var op = a.position < f.ops.length ? " " + '${f.ops[a.position]}' : " <out of range>";
 					out.push('"$name" @op ${a.position}$op');
 				}
 			}
@@ -1418,8 +1421,8 @@ class Eval {
 		for (i in 0...recs.length) {
 			var rec = recs[i];
 			var over = getRegOverwritePos(recs, i, rec.end - 1);
-			var overStr = over < 0 ? "" : ' overwritten @+0x${StringTools.hex(over)}';
-			out.push('${varIdStr(f, rec.id)} [+0x${StringTools.hex(rec.start)},+0x${StringTools.hex(rec.end)}) = ${nativeLocStr(rec.reg)}$overStr');
+			var overStr = over < 0 ? "" : ' overwritten @+0x${Format.hex(over).toUpperCase()}';
+			out.push('${varIdStr(f, rec.id)} [+0x${Format.hex(rec.start).toUpperCase()},+0x${Format.hex(rec.end).toUpperCase()}) = ${nativeLocStr(rec.reg)}$overStr');
 		}
 		var saved = getSavedRegs(fidx);
 		if (saved.keys().hasNext()) {
@@ -1732,7 +1735,7 @@ class Eval {
 				if (size != null)
 					alen = evalInt(size);
 				else if (length >= 0)
-					alen = Std.int(length / tsize);
+					alen = (length / tsize).toInt();
 				else
 					throw new Exception("Missing Array size or pos");
 				var varr = VArray(t, alen, function(i) return readBytesAt(length, read, t, i * tsize), null);
@@ -1795,10 +1798,10 @@ class Eval {
 	public function readField(v:Value, name:String):Null<Value> {
 		switch (v.v) {
 			case VEnum(_, values, _) if (name.startsWith("$")):
-				var index = Std.parseInt(name.removePrefix("$"));
+				var index = NumberText.parseIntPrefix(name.removePrefix("$"));
 				return index == null || index < 0 || index >= values.length ? null : values[index];
 			case VMap(t, len, readKey, readValue, _) if (name.startsWith("$")):
-				var i = Std.parseInt(name.removePrefix("$"));
+				var i = NumberText.parseIntPrefix(name.removePrefix("$"));
 				if (i == null) return null;
 				var key = readKey(i);
 				var value = readValue(i);
@@ -1938,7 +1941,7 @@ class Eval {
 				var values = readPointer(ptr.offset(align.ptr * 3));
 				var nfields = readI32(ptr.offset(align.ptr * 4));
 				// lookup, similar to hl_lookup_find
-				var hash = name.startsWith(HASH_PREFIX) ? Std.parseInt(name.removePrefix(HASH_PREFIX))
+				var hash = name.startsWith(HASH_PREFIX) ? NumberText.parseIntPrefix(name.removePrefix(HASH_PREFIX))
 					?? 0 : name.hash();
 				var min = 0;
 				var max = nfields;
@@ -2114,7 +2117,7 @@ class Eval {
 	}
 
 	function typeFromAddr(p:Pointer):Null<HLType> {
-		var tid = Std.int(p.sub(jit.allTypes) / typeStructSize()), types = module.code.types;
+		var tid = (p.sub(jit.allTypes) / typeStructSize()).toInt(), types = module.code.types;
 		return tid < 0 || tid >= types.length ? null : types[tid];
 	}
 

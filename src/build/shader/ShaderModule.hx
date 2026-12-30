@@ -6,6 +6,7 @@ import build.shader.ShaderSchema.Program;
 import build.shader.ShaderSchema.ShaderImage;
 import compiler.core.DynamicJson;
 import compiler.core.UsageError;
+import std.regex.Regex;
 
 class ShaderModule {
 	static final targets = [
@@ -80,7 +81,7 @@ class ShaderModule {
 			declarations.push('public static final Vertex = {\n\t\tstride: $offset,\n\t\t${fields.join(",\n\t\t")},\n\t\tlayout: new VertexLayout($offset, [\n\t\t\t${attributes.join(",\n\t\t\t")}\n\t\t])\n\t};');
 		}
 		var names = [for (key in programs.keys()) key];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (key in names) {
 			var field = camel(key),
 				programEntries = programs.get(key),
@@ -134,7 +135,7 @@ class ShaderModule {
 	}
 
 	static function uniformRecord(name:String, size:Int, fields:Array<Member>):String {
-		var declarations = [], assertions = [Std.string(size)], cursor = 0;
+		var declarations = [], assertions = ['$size'], cursor = 0;
 		for (field in fields) {
 			var member = camel(field.name), width = components(field.type);
 			var scalar = field.type.startsWith("i") ? "Int" : "Float32";
@@ -149,7 +150,7 @@ class ShaderModule {
 				}
 				var label = index == 0 ? member : member + "_" + index;
 				assertions.push(DynamicJson.stringify(label));
-				assertions.push(Std.string(offset));
+				assertions.push('$offset');
 				for (component in 0...width)
 					declarations.push('public var ${component == 0 ? label : label + "_c" + component}:$scalar;');
 				cursor += width * 4;
@@ -175,7 +176,7 @@ class ShaderModule {
 		};
 
 	static function pascal(name:String):String {
-		if (name == null || !~/^[A-Za-z][A-Za-z0-9_]*$/.match(name))
+		if (name == null || !Regex.compile("^[A-Za-z][A-Za-z0-9_]*$").unwrap().isMatch(name))
 			throw new UsageError('Invalid shader identifier "$name"');
 		return [
 			for (part in name.split("_"))

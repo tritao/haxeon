@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.HostFiles;
+import std.regex.Regex;
 
 /** A Haxe library a compilation uses (`-lib NAME:VERSION`), resolved through the Haxelib adapter. */
 typedef HaxeLibrary = {
@@ -95,7 +96,7 @@ class HaxeArguments {
 	/** The arguments of an `.hxml` file's text, as Haxe reads them. */
 	public static function hxmlArguments(text:String):Array<String> {
 		var result = [];
-		for (rawLine in ~/[\r\n]+/g.split(text)) {
+		for (rawLine in Regex.compile("[\\r\\n]+").unwrap().split(text)) {
 			var line = unquote(rawLine.trim());
 			if (line == "" || line.startsWith("#"))
 				continue;
@@ -287,7 +288,8 @@ class HaxeArguments {
 					unsupported.push('${argument.value} $value: Haxeon generates HashLink (--hl FILE) only');
 				case _ if (flag.startsWith("-")):
 					unsupported.push(argument.value + (value == null ? "" : " " + value));
-				case _ if (~/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(argument.value)):
+				case _ if (Regex.compile("^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$").unwrap()
+					.isMatch(argument.value)):
 					modules.push(argument.value);
 				case _:
 					unsupported.push('${argument.value}: not a Haxe option, a dot path or an .hxml file');
@@ -324,13 +326,14 @@ class HaxeArguments {
 	 */
 	public static function nullSafetyMacro(call:String):Null<compiler.NullSafetyRule> {
 		var pattern =
-			~/^\s*(?:haxe\.macro\.Compiler\.)?nullSafety\s*\(\s*(?:"([^"\\]*)"|'([^'\\]*)')\s*(?:,\s*(?:(?:haxe\.macro\.Compiler\.)?NullSafetyMode\.)?([A-Za-z]+)\s*(?:,\s*(true|false)\s*)?)?\)\s*;?\s*$/;
-		if (!pattern.match(call))
+			Regex.compile("^\\s*(?:haxe\\.macro\\.Compiler\\.)?nullSafety\\s*\\(\\s*(?:\"([^\"\\\\]*)\"|'([^'\\\\]*)')\\s*(?:,\\s*(?:(?:haxe\\.macro\\.Compiler\\.)?NullSafetyMode\\.)?([A-Za-z]+)\\s*(?:,\\s*(true|false)\\s*)?)?\\)\\s*;?\\s*$")
+			.unwrap();
+		var found = pattern.find(call);
+		if (found == null)
 			return null;
-		// A group that took no part reads as null on some targets and as "" on others.
-		var doubleQuoted = pattern.matched(1),
-			path = doubleQuoted != null && doubleQuoted != "" ? doubleQuoted : pattern.matched(2),
-			mode:Null<compiler.NullSafetyRule.NullSafetyMode> = switch pattern.matched(3) {
+		var doubleQuoted = found.group(1),
+			path = doubleQuoted != null && doubleQuoted != "" ? doubleQuoted : found.group(2),
+			mode:Null<compiler.NullSafetyRule.NullSafetyMode> = switch found.group(3) {
 				case null, "", "Loose", "Strict": Strict;
 				case "Off": Off;
 				case "StrictThreaded": StrictThreaded;
@@ -338,9 +341,10 @@ class HaxeArguments {
 			};
 		if (path == null)
 			path = "";
-		if (mode == null || (path != "" && !~/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(path)))
+		if (mode == null || (path != ""
+			&& !Regex.compile("^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$").unwrap().isMatch(path)))
 			return null;
-		return new compiler.NullSafetyRule(path, mode, pattern.matched(4) != "false");
+		return new compiler.NullSafetyRule(path, mode, found.group(4) != "false");
 	}
 
 	static function requireValue(option:String, value:Null<String>):String {

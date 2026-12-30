@@ -21,6 +21,8 @@ import project.FfiManifest.ResolvedFfiImport;
 import project.ResolvedPackage;
 import project.ResolvedProject;
 import project.Sdk;
+import runtime.NumberText;
+import std.regex.Regex;
 
 /** Resolved identity and directories of a package's CMake tree. */
 typedef CMakeTree = {
@@ -484,8 +486,8 @@ class NativeCMakeProvider {
 		}
 		if ((stale.length == 0 && unpublished.length == 0) || context.nativeCache == null)
 			return null;
-		stale.sort(Reflect.compare);
-		unpublished.sort(Reflect.compare);
+		std.Comparison.sort(stale);
+		std.Comparison.sort(unpublished);
 		var home = NativeCache.canonical(context.compilerHome),
 			id = new ActionId('native-prune:${context.environment.target.toString()}'),
 			removes = (stale.length == 0
@@ -564,7 +566,7 @@ class NativeCMakeProvider {
 		var result = new Map<String, Array<CMakeTree>>();
 		for (identity => depSet in commonByIdentity) {
 			var depIds = [for (depId in depSet.keys()) depId];
-			depIds.sort(Reflect.compare);
+			std.Comparison.sort(depIds);
 			var trees:Array<CMakeTree> = [];
 			for (depId in depIds) {
 				var depTree = treeByIdentity.get(depId);
@@ -602,7 +604,7 @@ class NativeCMakeProvider {
 		}
 		visit(resolvedPackage.dependencies);
 		var names = [for (name in found.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var result:Array<ResolvedPackage> = [];
 		for (name in names) {
 			var dependency = found.get(name);
@@ -689,7 +691,7 @@ class NativeCMakeProvider {
 	static function sharedName(source:String, target:String, root:String):String {
 		var normalizedRoot = Paths.addTrailingSlash(Paths.normalize(root)),
 			relative = source.startsWith(normalizedRoot) ? source.removePrefix(normalizedRoot) : source,
-			name = new EReg("[^A-Za-z0-9_]+", "g").replace(relative, "-");
+			name = Regex.compile("[^A-Za-z0-9_]+").unwrap().replace(relative, "-");
 		while (name.startsWith("-"))
 			name = name.removePrefix("-");
 		while (name.endsWith("-"))
@@ -733,8 +735,8 @@ class NativeCMakeProvider {
 		if (version == null)
 			return false;
 		var parts = version.split("."),
-			major = Std.parseInt(parts[0]),
-			minor = parts.length > 1 ? Std.parseInt(parts[1]) : 0;
+			major = NumberText.parseIntPrefix(parts[0]),
+			minor = parts.length > 1 ? NumberText.parseIntPrefix(parts[1]) : 0;
 		return major != null && minor != null && (major > 1 || (major == 1 && minor >= 13));
 	}
 

@@ -12,7 +12,7 @@ import std.crypto.Sha256;
  * `haxeon script.hx [arguments]` (or `haxeon run script.hx ...`): build and run one Haxe file, as `dotnet run app.cs` does.
  *
  * A script is a program the CLI makes a project for in memory (ProgramProject), built in a cache directory of its own
- * (`HAXEON_SCRIPT_CACHE`, else `~/.haxeon/cache/scripts/<digest of the script's path>`), and then built and run like any
+ * (`HAXEON_SCRIPT_CACHE`, else `Regex.compile(".haxeon").unwrap()/scripts/<digest of the script's path>`), and then built and run like any
  * other: the file is the project's one source and its directory the source root its imports resolve in (the folder its package
  * starts in, when the script declares one and lives in its folders), so modules beside it
  * can be imported but other scripts there are not compiled. A manifest (`haxeon.toml`) beside the script makes

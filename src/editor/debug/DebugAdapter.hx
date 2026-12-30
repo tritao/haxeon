@@ -12,6 +12,9 @@ import editor.debug.DapProtocol;
 import editor.debug.bytecode.Data;
 import std.process.ExitStatus;
 using editor.debug.bytecode.Tools;
+import runtime.DynamicAccess;
+import runtime.NumberText;
+import std.regex.Regex;
 
 enum VarValue {
 	VScope(k:Int);
@@ -444,8 +447,8 @@ class DebugAdapter {
 		return null;
 	}
 
-	static final r_trace = ~/^([A-Za-z0-9_.\/]+):([0-9]+): /;
-	static final r_call = ~/^Called from [^(]+\(([A-Za-z0-9_.\/\\:]+) line ([0-9]+)\)/;
+	static final r_trace = Regex.compile("^([A-Za-z0-9_./]+):([0-9]+): ").unwrap();
+	static final r_call = Regex.compile("^Called from [^(]+\\(([A-Za-z0-9_./\\\\:]+) line ([0-9]+)\\)").unwrap();
 
 	/** What the program printed that is not a whole line yet. **/
 	var partialLine = "";
@@ -472,16 +475,17 @@ class DebugAdapter {
 	}
 
 	function processLine(str:String) {
-		var reg = r_trace.match(str) ? r_trace : r_call.match(str) ? r_call : null;
-		var path = reg == null ? null : getFilePath(reg.matched(1));
+		var reg = r_trace.find(str) ?? r_call.find(str);
+		var file = reg == null ? "" : reg.group(1) ?? "";
+		var path = reg == null ? null : getFilePath(file);
 		if (reg == null || path == null)
 			output(str + "\n", "stdout");
 		else
 			client.event("output", {
 				category: "stdout",
 				output: str + "\n",
-				source: {name: reg.matched(1), path: path},
-				line: Std.parseInt(reg.matched(2)),
+				source: {name: file, path: path},
+				line: NumberText.parseIntPrefix(reg.group(2)),
 				column: 1
 			});
 	}
@@ -492,8 +496,8 @@ class DebugAdapter {
 	function launch(request:DapRequest, plan:LaunchPlan, debugging:Bool, port:Int) {
 		setProgram(plan.cwd, plan.program, plan.classPaths);
 		var environment = new Map<String, String>();
-		for (name in Reflect.fields(plan.environment)) {
-			var value:Null<String> = Reflect.field(plan.environment, name);
+		for (name in DynamicAccess.fields(plan.environment)) {
+			var value:Null<String> = DynamicAccess.field(plan.environment, name);
 			if (value != null)
 				environment.set(name, value);
 		}
@@ -562,7 +566,7 @@ class DebugAdapter {
 			if (disconnected) return;
 			if (!connected) {
 				var reason = proc != null && proc.exited
-					? "process has exited" : "no answer after " + Std.int(Clock.unixTime() - connectStart) + "s";
+					? "process has exited" : "no answer after " + (Clock.unixTime() - connectStart).toInt() + "s";
 				done("Failed to connect on debug port " + port + " (" + reason + ")");
 				return;
 			}
@@ -640,7 +644,7 @@ class DebugAdapter {
 		var count = 0;
 		while (true) {
 			var msg = dbg.run();
-			DebugTrace.write("adapter", "wait_result", {result: Std.string(msg)});
+			DebugTrace.write("adapter", "wait_result", {result: '$msg'});
 			handleWait(msg);
 			switch (msg) {
 				case Timeout:
@@ -1507,7 +1511,7 @@ class DebugAdapter {
 				path: primary ? programPath : null,
 				isOptimized: false,
 				isUserCode: true,
-				version: Std.string(info.revision),
+				version: '${info.revision}',
 				symbolStatus: info.sourceSnapshots > 0
 					? "Debug symbols and compiled sources loaded" : "Debug symbols loaded",
 				addressRange: info.addressRange,
@@ -1563,7 +1567,7 @@ class DebugAdapter {
 		dbg.currentStackFrame = args.frameId ?? 0;
 		try {
 			// ?ident => hover on optional param (most likely)
-			if (~/^\?[A-Za-z0-9_]+$/.match(args.expression))
+			if (Regex.compile("^\\?[A-Za-z0-9_]+$").unwrap().isMatch(args.expression))
 				args.expression = args.expression.removePrefix("?");
 			if (KEYWORDS.exists(args.expression)) {
 				// Do nothing
@@ -1708,7 +1712,7 @@ class DebugAdapter {
 				return dbg.getRef(name);
 			case VValue(v, _) | VObjFields(v, _, _):
 				if (v.v.match(VArray(_, _, _, _)))
-					dbg.eval.readArrayAddress(v, Std.parseInt(name) ?? -1);
+					dbg.eval.readArrayAddress(v, NumberText.parseIntPrefix(name) ?? -1);
 				else
 					dbg.eval.readFieldAddress(v, name);
 			case VStatics(cl):

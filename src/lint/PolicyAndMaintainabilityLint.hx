@@ -205,7 +205,7 @@ class PolicyAndMaintainabilityLint {
 						}
 					}
 				}
-				neededPaths.sort(Reflect.compare);
+				std.Comparison.sort(neededPaths);
 				replacements[idx] = neededPaths.length == 0 ? ""
 					: [for (p in neededPaths) 'import $p;'].join("\n");
 			}

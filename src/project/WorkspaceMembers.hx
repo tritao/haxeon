@@ -93,7 +93,7 @@ class WorkspaceMembers {
 			search.expand("", normalized == "" ? [] : normalized.split("/"), 0, normalized);
 		}
 		var directories = [for (directory in search.found.keys()) directory];
-		directories.sort(Reflect.compare);
+		std.Comparison.sort(directories);
 		return [for (directory in directories) read(root, directory)];
 	}
 
@@ -157,7 +157,7 @@ class WorkspaceMembers {
 		if (recursive)
 			expand(directory, segments, index + 1, pattern);
 		var glob = new PathGlob(segment), names = HostFiles.readDirectory(absolute);
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names)
 			if (!name.startsWith(".") && SKIPPED.indexOf(name) < 0 && (recursive || glob.matches(name))
 				&& HostFiles.isDirectory(Paths.join([absolute, name])))

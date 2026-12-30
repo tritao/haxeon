@@ -13,6 +13,7 @@ import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.EncodedResult;
 import editor.lsp.LspProtocol.LocalRequirement;
 import editor.lsp.LspProtocol.LspRequestError;
+import runtime.DynamicAccess;
 import std.thread.Mutex;
 
 /** A whole document's tokens as they were answered under `id`, which a delta can be relative to. */
@@ -144,19 +145,19 @@ class LspFeatureHandlers {
 		var symbol = protocol.localService().resolveWorkspaceSymbol(identity, revision);
 		if (symbol == null)
 			throw new LspRequestError(-32801, "Workspace symbol no longer matches its source revision");
-		Reflect.setField(item, "location", {
+		DynamicAccess.setField(item, "location", {
 			uri: protocol.documents.uri(protocol.project.diskPath(symbol.path)),
 			range: LspProtocol.sourceRange(symbol.span.file, symbol.span.start, symbol.span.end)
 		});
 		if (symbol.deprecated)
-			Reflect.setField(item, "tags", [1]);
+			DynamicAccess.setField(item, "tags", [1]);
 		return item;
 	}
 
 	function completion(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
 		// Triggers cannot differ by language: the ones for HXON start nothing in Haxeon source.
-		var context:Dynamic = Reflect.field(LspProtocol.required(request, "params"), "context"),
-			trigger:Dynamic = context == null ? null : Reflect.field(context, "triggerCharacter");
+		var context:Dynamic = DynamicAccess.field(LspProtocol.required(request, "params"), "context"),
+			trigger:Dynamic = context == null ? null : DynamicAccess.field(context, "triggerCharacter");
 		if (trigger == "\"" || trigger == "#")
 			return {isIncomplete: false, items: []};
 		var document = protocol.document(request),
@@ -170,7 +171,7 @@ class LspFeatureHandlers {
 					item.sortText,
 					item.insertText);
 				if (item.edits.length > 0)
-					Reflect.setField(result, "additionalTextEdits", [for (edit in item.edits)
+					DynamicAccess.setField(result, "additionalTextEdits", [for (edit in item.edits)
 						{
 							range: LspProtocol.servedRangeJson(edit.range), newText: edit.text
 						}]);
@@ -184,7 +185,7 @@ class LspFeatureHandlers {
 					var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
 						item.sortText,
 						item.insertText);
-					if (item.identity != null) Reflect.setField(result, "data", {
+					if (item.identity != null) DynamicAccess.setField(result, "data", {
 						uri: document.uri,
 						identity: item.identity,
 						revision: item.revision,
@@ -215,14 +216,14 @@ class LspFeatureHandlers {
 
 	function resolveCompletion(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
 		var item:Dynamic = LspProtocol.required(request, "params"),
-			data:Dynamic = Reflect.field(item, "data");
+			data:Dynamic = DynamicAccess.field(item, "data");
 		if (data == null)
 			return item;
 		var uri = LspProtocol.requiredString(data, "uri"),
 			document = protocol.documents.get(uri),
 			identity = LspProtocol.requiredString(data, "identity"),
 			revision = LspProtocol.requiredInt(data, "revision"),
-			importPath:Dynamic = Reflect.field(data, "importPath");
+			importPath:Dynamic = DynamicAccess.field(data, "importPath");
 		if (importPath != null && !(importPath is String))
 			throw new LspRequestError(-32602, "Invalid completion import path");
 		token.check();
@@ -230,9 +231,9 @@ class LspFeatureHandlers {
 			resolved = protocol.localService().resolveCompletion(path, identity, revision, cast importPath);
 		if (resolved == null)
 			throw new LspRequestError(-32801, "Completion item no longer matches the current document version");
-		Reflect.setField(item, "detail", resolved.detail);
-		Reflect.setField(item, "documentation", {kind: "markdown", value: resolved.documentation});
-		Reflect.setField(item, "additionalTextEdits", [for (edit in resolved.edits)
+		DynamicAccess.setField(item, "detail", resolved.detail);
+		DynamicAccess.setField(item, "documentation", {kind: "markdown", value: resolved.documentation});
+		DynamicAccess.setField(item, "additionalTextEdits", [for (edit in resolved.edits)
 			{
 				range: document.spanRange(edit.span), newText: edit.replacement
 			}]);
@@ -273,7 +274,7 @@ class LspFeatureHandlers {
 			var rest = value;
 			do {
 				length++;
-				rest = Std.int(rest / 10);
+				rest = (rest / 10).toInt();
 			} while (rest > 0);
 			length++;
 		}
@@ -285,7 +286,7 @@ class LspFeatureHandlers {
 		while (index-- > 0) {
 			var rest = values[index];
 			do {
-				var tenth = Std.int(rest / 10);
+				var tenth = (rest / 10).toInt();
 				text.set(--position, "0".code + rest - tenth * 10);
 				rest = tenth;
 			} while (rest > 0);
@@ -316,7 +317,7 @@ class LspFeatureHandlers {
 			resultId = rememberSemanticTokens(protocol, document.uri, data);
 		if (previous == null || previous.context != semanticTokenContext(protocol, document))
 			return allSemanticTokens(data, resultId);
-		var oldTokens = Std.int(previous.data.length / 5), newTokens = Std.int(data.length / 5), prefix = 0;
+		var oldTokens = (previous.data.length / 5).toInt(), newTokens = (data.length / 5).toInt(), prefix = 0;
 		while (prefix < oldTokens && prefix < newTokens && sameSemanticToken(previous.data, data, prefix, prefix)) {
 			token.check();
 			prefix++;
@@ -487,7 +488,7 @@ class LspFeatureHandlers {
 			data = LspProtocol.required(item, "data"),
 			identity = LspProtocol.requiredString(data, "identity");
 		protocol.lastQueryServed = false;
-		if (Reflect.hasField(data, "servedFor")) {
+		if (DynamicAccess.hasField(data, "servedFor")) {
 			var served = servedHierarchyQuery(protocol, data, incoming ? IncomingCalls : OutgoingCalls, identity, token,
 				"Call hierarchy item no longer matches its source revision"),
 				origin = LspProtocol.requiredString(data, "servedFor");
@@ -553,7 +554,7 @@ class LspFeatureHandlers {
 			data = LspProtocol.required(item, "data"),
 			identity = LspProtocol.requiredString(data, "identity");
 		protocol.lastQueryServed = false;
-		if (Reflect.hasField(data, "servedFor")) {
+		if (DynamicAccess.hasField(data, "servedFor")) {
 			var served = servedHierarchyQuery(protocol, data, supertypes ? Supertypes : Subtypes, identity, token,
 				"Type hierarchy item no longer matches its source revision"),
 				origin = LspProtocol.requiredString(data, "servedFor");

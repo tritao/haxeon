@@ -17,6 +17,7 @@ import project.ResolvedProject;
 import project.Sdk;
 import std.fs.Files;
 import std.process.Environment;
+import std.regex.Regex;
 
 private typedef CommandCapture = {
 	final status:Int;
@@ -170,7 +171,7 @@ class CliToolchainCommands {
 			+ property("assets", assets)
 			+ property("host", Paths.join([home, "platforms", "android", "haxeon-host.aar"]))
 			+ property("native",
-			Std.string(project.packages.packages.any(resolved -> resolved.manifest.native != null))));
+			'${project.packages.packages.any(resolved -> resolved.manifest.native != null)}'));
 		return path;
 	}
 
@@ -249,7 +250,7 @@ class CliToolchainCommands {
 			var trimmed = line.trim();
 			if (trimmed.isEmpty())
 				continue;
-			var fields = ~/\s+/.split(trimmed);
+			var fields = Regex.compile("\\s+").unwrap().split(trimmed);
 			if (fields.length >= 2 && fields[0] != "List" && !fields[0].isEmpty())
 				devices.push({serial: fields[0], state: fields[1]});
 		}

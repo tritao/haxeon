@@ -1,5 +1,6 @@
 package cli.dev;
 
+import cli.ProfileCapture;
 import cli.dev.SuiteManifest.Suite;
 import cli.dev.SuiteManifest.SuiteFilter;
 import compiler.core.Paths;
@@ -19,6 +20,7 @@ import std.thread.Mutex;
 import std.thread.Semaphore;
 import std.thread.Thread;
 import std.time.Clock;
+import std.time.DateTime;
 
 typedef SuiteRunOptions = {
 	final mode:String;
@@ -74,7 +76,7 @@ class SuiteRunner {
 
 	public static function run(home:String, options:SuiteRunOptions):Int {
 		var suites = selected(home, options.mode, options.filter);
-		var stamp = DateTools.format(Date.now(), "%Y%m%d-%H%M%S"),
+		var stamp = ProfileCapture.timestamp(),
 			commit = git(home, ["rev-parse", "--short=8", "HEAD"]),
 			state = "clean";
 		if (git(home, ["status", "--porcelain", "--untracked-files=no"]).trim() != "") {
@@ -112,7 +114,7 @@ class SuiteRunner {
 	function execute(suites:Array<Suite>, commit:String, state:String):Int {
 		record('commit: $commit ($state) branch: ${git(home, ["branch", "--show-current"])}');
 		record('mode: ${options.mode} jobs: ${options.jobs}');
-		record('date: ${DateTools.format(Date.now(), "%Y-%m-%dT%H:%M:%S")} load at start: ${load()} cores: ${cores()}');
+		record('date: ${DateTime.now().toIso()} load at start: ${load()} cores: ${cores()}');
 		console('${prefix()}${suites.length} suites; logs in $directory');
 		if (!setUp()) {
 			record("build: FAILED (see build-*.log)");
@@ -233,12 +235,12 @@ class SuiteRunner {
 	}
 
 	function runPool(members:Array<Suite>):Void {
-		var limit = Std.int(Math.max(1, Math.min(options.jobs, POOL_LIMIT))),
+		var limit = Math.max(1, Math.min(options.jobs, POOL_LIMIT)).toInt(),
 			results:Array<Null<SuiteResult>> = [for (_ in members) null],
 			next = 0,
 			mutex = new Mutex(),
 			done = new Semaphore(),
-			workers = Std.int(Math.min(limit, members.length));
+			workers = Math.min(limit, members.length).toInt();
 		console('${prefix()}pool ${members[0].pool}, $workers at a time: ${members.map(suite -> suite.name).join(" ")}');
 		for (_ in 0...workers)
 			Thread.spawn("haxeon.suite.pool", () -> {
@@ -288,7 +290,7 @@ class SuiteRunner {
 		Files.createDirectory(suiteOutput(suite)).unwrap();
 		var began = Clock.unixTime(),
 			status = runScript(script(suite), log, stream),
-			seconds = Std.int(Clock.unixTime() - began),
+			seconds = (Clock.unixTime() - began).toInt(),
 			timing = 'TIMING: ${suite.name}: ${seconds}s (exit $status)';
 		appendLine(log, timing);
 		if (stream)
@@ -319,7 +321,7 @@ class SuiteRunner {
 		return Paths.join([directory, suite.name + ".out"]);
 
 	/**
-	 * The query store the suite's compile servers keep. Left alone they keep the user's (~/.haxeon/cache/queries), and a store
+	 * The query store the suite's compile servers keep. Left alone they keep the user's (Regex.compile(".haxeon").unwrap()/queries), and a store
 	 * several suites had filled at once failed later builds of some of their programs ("Unknown IR call").
 	 */
 	function buildCache(suite:Suite):String
@@ -333,7 +335,7 @@ class SuiteRunner {
 		];
 		if (suite.freshNative)
 			lines.push("unset HAXEON_NATIVE_READY");
-		lines.push(suite.command.replace("{jobs}", Std.string(options.jobs)));
+		lines.push(suite.command.replace("{jobs}", '${options.jobs}'));
 		return lines.join("\n");
 	}
 
@@ -425,7 +427,7 @@ class SuiteRunner {
 	}
 
 	function finish():Int {
-		record('elapsed: ${Std.int(Clock.unixTime() - started)} s load at end: ${load()}');
+		record('elapsed: ${(Clock.unixTime() - started).toInt()} s load at end: ${load()}');
 		var status = failed ? 1 : 0;
 		record('exit: $status');
 		HostFiles.written(summary.close());

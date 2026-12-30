@@ -71,9 +71,9 @@ class WorkspaceReport {
 	public static function duration(elapsedMs:Float):String {
 		var tenths = Math.round(elapsedMs / 100);
 		if (tenths < 600)
-			return Std.int(tenths / 10) + "." + tenths % 10 + "s";
+			return (tenths / 10).toInt() + "." + tenths % 10 + "s";
 		var seconds = Math.round(elapsedMs / 1000), rest = seconds % 60;
-		return Std.int(seconds / 60) + "m " + (rest < 10 ? "0" : "") + rest + "s";
+		return (seconds / 60).toInt() + "m " + (rest < 10 ? "0" : "") + rest + "s";
 	}
 
 	/** The lines the command prints: each member, then how many passed, failed and did not run. */

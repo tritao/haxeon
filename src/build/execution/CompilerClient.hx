@@ -21,6 +21,8 @@ import platform.ProcessRunner;
 import platform.UserCache;
 import project.ManifestSchema.ManifestObject;
 import project.Sdk;
+import runtime.NumberText;
+import runtime.SystemRandom;
 import std.bytes.Bytes;
 import std.fs.FileTree;
 import std.fs.Files;
@@ -28,6 +30,8 @@ import std.net.TcpStream;
 import std.process.Command;
 import std.process.Environment;
 import std.process.ShellQuote;
+import std.regex.Regex;
+import std.text.Format;
 import std.time.Clock;
 
 private typedef Connection = {
@@ -362,10 +366,10 @@ class CompilerClient {
 				if (releaseMemory != null)
 					releaseMemory();
 				if (lint != null)
-					lint.print("Compiler session unavailable; linting in a process of its own: " + Std.string(error),
+					lint.print("Compiler session unavailable; linting in a process of its own: " + '$error',
 						false);
 				else
-					BuildOutput.line("Compiler session unavailable; using one-shot compilation: " + Std.string(error));
+					BuildOutput.line("Compiler session unavailable; using one-shot compilation: " + '$error');
 				return fallback();
 			}
 		}
@@ -407,8 +411,8 @@ class CompilerClient {
 					prebuiltWorker)
 					.concat(["--once"]);
 			}
-			var nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase() + "-"
-				+ StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase();
+			var nonce = Format.hex(SystemRandom.next(0x3fffffff), 8) + "-"
+				+ Format.hex(SystemRandom.next(0x3fffffff), 8);
 			var name = "once-" + (outputKey == null ? "" : outputKey + "-") + nonce;
 			statePath = Paths.join([directory, name + ".json"]);
 			var logPath = Paths.join([directory, name + ".log"]);
@@ -453,7 +457,7 @@ class CompilerClient {
 			if (releaseMemory != null)
 				releaseMemory();
 			BuildOutput.line("One-shot compiler server unavailable; using direct compilation: "
-				+ Std.string(error));
+				+ '$error');
 			return fallback();
 		}
 	}
@@ -473,14 +477,14 @@ class CompilerClient {
 		var program = build.HashLinkPath.compilerVm(home);
 		if (profilePort != null) {
 			program.push("--diagnostics");
-			program.push(Std.string(profilePort));
+			program.push('$profilePort');
 		}
 		program.push(workerArtifact);
 		return program;
 	}
 
 	static inline function portText(port:Null<Int>):Null<String>
-		return port == null ? null : Std.string(port);
+		return port == null ? null : '$port';
 
 	/**
 	 * Connects to a worker just started, or null when it did not become ready. The executable built ahead of time listens
@@ -612,7 +616,7 @@ class CompilerClient {
 	static function pooledLockName(prefix:String, key:String):String {
 		var digest = TextDigest.sha256(key).utf8Bytes(),
 			slot = ((hexDigit(digest.get(0)) << 4) | hexDigit(digest.get(1))) & 0x3f;
-		return prefix + "-" + StringTools.hex(slot, 2).toLowerCase() + ".lock";
+		return prefix + "-" + Format.hex(slot, 2) + ".lock";
 	}
 
 	/** Maps a worker key onto a fixed pool of 64 start locks (`start-00.lock`..`start-3f.lock`) across all platforms. */
@@ -657,7 +661,7 @@ class CompilerClient {
 			if (stat.modifiedMilliseconds >= refreshCutoff)
 				return true;
 			// Replace atomically via a fresh copy so the new file gets a current mtime without modifying bytes in place.
-			var temporary = artifact + ".tmp." + Std.string(Std.random(0x3fffffff));
+			var temporary = artifact + ".tmp." + '${SystemRandom.next(0x3fffffff)}';
 			try {
 				HostFiles.copy(artifact, temporary);
 				AtomicFile.replaceFile(temporary, artifact, PUBLISH_RETRY_SECONDS);
@@ -682,7 +686,7 @@ class CompilerClient {
 		var sources = buildableSources(compilerSource, home),
 			// A directory: the self-hosted compiler writes files beside its output, of which only the bytecode is kept.
 			identity = build.CompilerSources.identity(home, sources),
-			temporary = artifact + ".tmp." + Std.string(Std.random(0x3fffffff)),
+			temporary = artifact + ".tmp." + '${SystemRandom.next(0x3fffffff)}',
 			built = Paths.join([temporary, "program.hl"]);
 		try {
 			Files.createDirectory(temporary).unwrap();
@@ -1034,7 +1038,7 @@ class CompilerClient {
 			release();
 		} catch (error:Exception) {
 			BuildOutput.line("Compiled one-shot compiler unavailable; interpreting the compiler: "
-				+ Std.string(error));
+				+ '$error');
 			return fallback();
 		}
 		var vm = build.HashLinkPath.compilerVm(home);
@@ -1072,8 +1076,8 @@ class CompilerClient {
 		}
 		// Each invocation writes its own batch file and removes it once `cmd` finishes spawning the worker, avoiding
 		// concurrent overwrites of a shared launcher script.
-		var nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase() + "-"
-			+ StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase(),
+		var nonce = Format.hex(SystemRandom.next(0x3fffffff), 8) + "-"
+			+ Format.hex(SystemRandom.next(0x3fffffff), 8),
 			script = Paths.join([Paths.directory(logPath), "start-worker-" + nonce + ".cmd"]),
 			content = '@start "" /b ${launch.join(" ")} > "%HAXEON_WORKER_LOG%" 2>&1 < nul\r\n';
 		HostFiles.writeText(script, content);
@@ -1235,7 +1239,7 @@ class CompilerClient {
 			var until = asked.get(path);
 			if (until != null)
 				leaving = leaving || now < until;
-			else if (path != ownState && !running.exists(output) && stateFileName().match(entry))
+			else if (path != ownState && !running.exists(output) && stateFileName().isMatch(entry))
 				try
 					idle.push({path: path, modified: HostFiles.status(path).modifiedMilliseconds, memory: memory})
 				catch (_:Exception) {}
@@ -1281,7 +1285,7 @@ class CompilerClient {
 
 	static function positiveSetting(name:String, fallback:Int):Int {
 		var value = ProcessRunner.environmentValue(name),
-			parsed = value == null ? null : Std.parseInt(value);
+			parsed = value == null ? null : NumberText.parseIntPrefix(value);
 		return parsed == null || parsed < 1 ? fallback : parsed;
 	}
 
@@ -1352,7 +1356,7 @@ class CompilerClient {
 			stateName = stateFileName(),
 			compiling = CompilerMemory.running(directory, entries);
 		for (entry in entries) {
-			if (!entry.endsWith(".json") || !stateName.match(entry))
+			if (!entry.endsWith(".json") || !stateName.isMatch(entry))
 				continue;
 			var statePath = Paths.join([directory, entry]),
 				memory = workerMemory(statePath);
@@ -1424,8 +1428,8 @@ class CompilerClient {
 		}
 	}
 
-	static function stateFileName():EReg
-		return ~/^[0-9a-f]{64}-[0-9a-f]{16}\.json$/;
+	static function stateFileName():Regex
+		return Regex.compile("^[0-9a-f]{64}-[0-9a-f]{16}\\.json$").unwrap();
 
 	/** How often the session directory is searched for abandoned files; they are kept for a day. */
 	static inline final SWEEP_INTERVAL_SECONDS = 60 * 60;
@@ -1445,15 +1449,16 @@ class CompilerClient {
 		HostFiles.writeText(swept, "");
 		var entries = HostFiles.readDirectory(directory),
 			stateName = stateFileName(),
-			programName = ~/^[0-9a-f]{64}\.hl$/,
-			identityName = ~/^[0-9a-f]{64}\.hl\.identity$/,
-			logName = ~/^[0-9a-f]{64}-[0-9a-f]{16}\.log$/,
+			programName = Regex.compile("^[0-9a-f]{64}\\.hl$").unwrap(),
+			identityName = Regex.compile("^[0-9a-f]{64}\\.hl\\.identity$").unwrap(),
+			logName = Regex.compile("^[0-9a-f]{64}-[0-9a-f]{16}\\.log$").unwrap(),
 			temporaryName =
-				~/^([0-9a-f]{64}(\.hl\.tmp\.[0-9]+|-[0-9a-f]{16}\.json\.([0-9a-f]{64}\.tmp|touch\.[0-9]+))|start-worker-[0-9a-f-]+\.cmd|once-[0-9a-f-]+\.(json(\.[0-9a-f]{64}\.tmp)?|log)|[0-9a-f]{16}\.peak)$/,
+				Regex.compile("^([0-9a-f]{64}(\\.hl\\.tmp\\.[0-9]+|-[0-9a-f]{16}\\.json\\.([0-9a-f]{64}\\.tmp|touch\\.[0-9]+))|start-worker-[0-9a-f-]+\\.cmd|once-[0-9a-f-]+\\.(json(\\.[0-9a-f]{64}\\.tmp)?|log)|[0-9a-f]{16}\\.peak)$")
+				.unwrap(),
 			liveVersions:Map<String, Bool> = [],
 			cutoff = (Clock.unixTime() - 24 * 60 * 60) * 1000;
 		for (entry in entries) {
-			if (!stateName.match(entry))
+			if (!stateName.isMatch(entry))
 				continue;
 			var path = Paths.join([directory, entry]);
 			try {
@@ -1467,11 +1472,11 @@ class CompilerClient {
 		for (entry in entries) {
 			var path = Paths.join([directory, entry]);
 			try {
-				var stale = (programName.match(entry) && entry != keep
+				var stale = (programName.isMatch(entry) && entry != keep
 					&& !liveVersions.exists(Paths.withoutExtension(entry)))
-					|| (identityName.match(entry) && !HostFiles.exists(Paths.withoutExtension(path)))
-					|| (logName.match(entry) && !HostFiles.exists(Paths.withExtension(path, "json")))
-					|| temporaryName.match(entry);
+					|| (identityName.isMatch(entry) && !HostFiles.exists(Paths.withoutExtension(path)))
+					|| (logName.isMatch(entry) && !HostFiles.exists(Paths.withExtension(path, "json")))
+					|| temporaryName.isMatch(entry);
 				if (stale && HostFiles.status(path).modifiedMilliseconds < cutoff)
 					_ = FileTree.removeAll(path);
 			} catch (_:Exception) {}

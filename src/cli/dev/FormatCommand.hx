@@ -119,7 +119,7 @@ class FormatCommand {
 				seen.set(name, true);
 				result.push(name);
 			}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 

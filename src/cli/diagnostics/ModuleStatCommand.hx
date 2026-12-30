@@ -12,6 +12,7 @@ import compiler.backend.hl.HlOpcodeSchema;
 import compiler.backend.hl.HlStaticLink;
 import compiler.backend.hl.HlWriter;
 import compiler.core.UsageError;
+import runtime.NumberText;
 
 /**
  * `haxeon hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]`: what a
@@ -57,8 +58,8 @@ class ModuleStatCommand {
 			return next;
 		}
 		function count(option:String):Int {
-			var text = value(option), parsed = Std.parseInt(text);
-			if (parsed == null || parsed <= 0 || Std.string(parsed) != text)
+			var text = value(option), parsed = NumberText.parseIntPrefix(text);
+			if (parsed == null || parsed <= 0 || '$parsed' != text)
 				throw new UsageError('$option requires a positive count, not "$text"');
 			return parsed;
 		}
@@ -68,16 +69,16 @@ class ModuleStatCommand {
 				break;
 			switch argument {
 				case "--ops":
-					var parsed = arguments.length == 0 ? null : Std.parseInt(arguments[0]);
+					var parsed = arguments.length == 0 ? null : NumberText.parseIntPrefix(arguments[0]);
 					ops = 30;
-					if (parsed != null && Std.string(parsed) == arguments[0])
+					if (parsed != null && '$parsed' == arguments[0])
 						ops = count(argument);
 				case "--top": top = count(argument);
 				case "--dump": dump = value(argument);
 				case "--index":
 					var text = value(argument);
-					index = Std.parseInt(text);
-					if (index == null || index < 0 || Std.string(index) != text)
+					index = NumberText.parseIntPrefix(text);
+					if (index == null || index < 0 || '$index' != text)
 						throw new UsageError('--index requires a function index, not "$text"');
 				case "--around": around = value(argument);
 				case "--sections": sections = true;
@@ -240,8 +241,8 @@ class ModuleStatCommand {
 	}
 
 	static function pad(text:String, width:Int):String
-		return StringTools.rpad(text, " ", width);
+		return text.padEnd(width, " ");
 
 	static function leftPad(value:Int, width:Int):String
-		return StringTools.lpad(Std.string(value), " ", width);
+		return '$value'.padStart(width, " ");
 }

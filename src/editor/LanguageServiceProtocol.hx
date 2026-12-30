@@ -13,6 +13,7 @@ import compiler.core.InternalError;
 import compiler.service.LanguageService;
 import compiler.service.LanguageService.DocumentSymbol;
 import compiler.service.LanguageService.SymbolLocation;
+import runtime.DynamicAccess;
 import std.encoding.Base64;
 import std.thread.Mutex;
 
@@ -48,12 +49,12 @@ class LanguageServiceProtocol {
 			request = DynamicJson.parse(line);
 		} catch (_:Exception)
 			return failure(null, DiagnosticCode.EDITOR_REQUEST, "Invalid JSON request");
-		var id:Dynamic = Reflect.field(request, "id"),
-			method:Null<String> = Reflect.field(request, "method");
+		var id:Dynamic = DynamicAccess.field(request, "id"),
+			method:Null<String> = DynamicAccess.field(request, "method");
 		if (method == null)
 			return failure(id, DiagnosticCode.EDITOR_REQUEST, "Request method is required");
 		if (method == "cancel") {
-			var target = Reflect.field(request, "requestId"),
+			var target = DynamicAccess.field(request, "requestId"),
 				cancelled = cancel(target);
 			return DynamicJson.stringify({id: id, ok: true, result: {cancelled: cancelled}});
 		}
@@ -170,7 +171,7 @@ class LanguageServiceProtocol {
 			return failureDiagnostic(id, error.diagnostic);
 		} catch (error:Exception) {
 			finishRequest(requestKey);
-			return failure(id, DiagnosticCode.EDITOR_REQUEST, Std.string(error));
+			return failure(id, DiagnosticCode.EDITOR_REQUEST, '$error');
 		}
 		finishRequest(requestKey);
 		return DynamicJson.stringify({id: id, ok: true, result: result});
@@ -201,14 +202,14 @@ class LanguageServiceProtocol {
 			String) : "value:" + DynamicJson.stringify(value);
 
 	static function requiredString(request:Dynamic, name:String):String {
-		var value:Dynamic = Reflect.field(request, name);
+		var value:Dynamic = DynamicAccess.field(request, name);
 		if (value == null || !(value is String))
 			throw new InternalError('Request field "$name" must be a string');
 		return cast value;
 	}
 
 	static function requiredInt(request:Dynamic, name:String):Int {
-		var value:Dynamic = Reflect.field(request, name);
+		var value:Dynamic = DynamicAccess.field(request, name);
 		if (value == null || !(value is Int))
 			throw new InternalError('Request field "$name" must be an integer');
 		return cast value;
@@ -218,7 +219,7 @@ class LanguageServiceProtocol {
 		return {
 			code: diagnostic.code,
 			message: diagnostic.message,
-			severity: Std.string(diagnostic.severity),
+			severity: '${diagnostic.severity}',
 			path: diagnostic.span.file.path,
 			start: diagnostic.span.start,
 			end: diagnostic.span.end

@@ -20,6 +20,7 @@ import lint.LintRule.LintFinding;
 import platform.HostFiles;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
+import runtime.DynamicAccess;
 import std.fs.Path;
 import std.text.StringBuilder;
 import workspace.SourceFiles;
@@ -773,7 +774,7 @@ class LintCommand {
 		var offsets = [for (offset in edits.keys()) offset];
 		if (offsets.length == 0)
 			return;
-		offsets.sort(Reflect.compare);
+		std.Comparison.sort(offsets);
 		var result = new StringBuilder(), cursor = 0;
 		for (offset in offsets) {
 			result.append(file.slice(cursor, offset));
@@ -846,8 +847,9 @@ class LintCommand {
 			}
 			var dependencies:Dynamic = raw.dependencies;
 			if (dependencies != null)
-				for (name in Reflect.fields(dependencies)) {
-					var location = PackageManifest.dependencyDirectory(Reflect.field(dependencies, name), name, key);
+				for (name in DynamicAccess.fields(dependencies)) {
+					var location = PackageManifest.dependencyDirectory(DynamicAccess.field(dependencies, name), name,
+						key);
 					if (location != null) {
 						var dependencyManifest = PackageManifest.find(Paths.isAbsolute(location)
 							? location : Paths.join([

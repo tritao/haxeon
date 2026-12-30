@@ -10,7 +10,9 @@ import platform.TargetLayout;
 import platform.UserCache;
 import project.ResolvedPackage;
 import project.Sdk;
+import runtime.SystemRandom;
 import std.process.Environment;
+import std.regex.Regex;
 
 /**
  * Where CMake packages build when a project build shares them. Every project that uses a native package reaches the
@@ -160,7 +162,7 @@ class NativeCache {
 	static function toolchainEnvironment():Array<String>
 		return [
 			for (name in toolchainEnvVars)
-				name + "=" + Std.string(ProcessRunner.environmentValue(name))
+				name + "=" + '${ProcessRunner.environmentValue(name)}'
 		];
 
 	/**
@@ -231,7 +233,7 @@ class NativeCache {
 			if (ran != null)
 				return;
 		}
-		var aside = marker + ".unusable-" + Std.random(0x7fffffff);
+		var aside = marker + ".unusable-" + SystemRandom.next(0x7fffffff);
 		try {
 			HostFiles.rename(marker, aside);
 			if (usable(aside) && !HostFiles.exists(marker))
@@ -258,12 +260,12 @@ class NativeCache {
 		// are part of it too.
 		var fullSource = canonical(source),
 			home = scriptHome == null ? "" : canonical(scriptHome),
-			compilers = toolchainEnvironment().concat(["ccache=" + Std.string(ccache)]).join(",");
+			compilers = toolchainEnvironment().concat(["ccache=" + '$ccache']).join(",");
 		var identity = [
 			fullSource,
 			target,
 			environment.target.toString(),
-			Std.string(environment.profile),
+			'${environment.profile}',
 			home,
 			compilers
 		].concat(dependencies)
@@ -274,7 +276,7 @@ class NativeCache {
 			identity = identity.toLowerCase();
 		var digest = TextDigest.sha256(identity),
 			key = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(10)),
-			name = new EReg("[^A-Za-z0-9_.]+", "g").replace(resolvedPackage.name, "-");
+			name = Regex.compile("[^A-Za-z0-9_.]+").unwrap().replace(resolvedPackage.name, "-");
 		return Paths.join([root, layout.targetDirectory(), name + "-" + key]);
 	}
 
@@ -284,11 +286,12 @@ class NativeCache {
 			// candidate's suffix included), which the probe's mark records.
 			var output = HostCommand.text("cmake", ["--version"]),
 				version = output == null ? null : ToolchainCheck.parseCMakeVersion(output),
-				full = ~/version ([0-9][^ \t\r\n]*)/;
+				full = Regex.compile("version ([0-9][^ \\t\\r\\n]*)").unwrap();
 			cmakeUsable = version != null
 				&& (version[0] > minimumCMake[0] || (version[0] == minimumCMake[0] && version[1] >= minimumCMake[1]));
-			if (version != null && output != null && full.match(output))
-				cmakeVersion = full.matched(1);
+			var reported = version != null && output != null ? full.find(output) : null;
+			if (reported != null)
+				cmakeVersion = reported.group(1) ?? "";
 		}
 		return cmakeUsable ?? false;
 	}

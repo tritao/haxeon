@@ -503,7 +503,7 @@ class TypedLint {
 			lint.linted.set(abs, true);
 			allLintedPaths.push(abs);
 		}
-		allLintedPaths.sort(Reflect.compare);
+		std.Comparison.sort(allLintedPaths);
 		if (rule == "unreachable" && workspaceFiles != null) {
 			var report = findWorkspaceUnreachable(lint, members, ownedByMember, allLintedPaths, workspaceFiles, stdlib,
 				shareTyping, fileCache, canonCache, warm);
@@ -530,7 +530,7 @@ class TypedLint {
 			prepared:Map<Int, LintMember> = [];
 		for (memberIndex in 0...members.length) {
 			var owned = ownedByMember[memberIndex];
-			owned.sort((left, right) -> Reflect.compare(left.path, right.path));
+			owned.sort((left, right) -> std.Comparison.compare(left.path, right.path));
 			if (owned.length > 0)
 				try
 					prepared.set(memberIndex, prepare(memberIndex))
@@ -1007,7 +1007,7 @@ class TypedLint {
 				mentions:Null<ModuleMentions> = null;
 			if (pending.length < 2)
 				continue;
-			pending.sort(Reflect.compare);
+			std.Comparison.sort(pending);
 			configureFor(pathOf.get(pending[0]) ?? "");
 			for (_ in 0...JOINT_ANALYSES) {
 				if (pending.length < 2) {
@@ -1226,7 +1226,7 @@ class TypedLint {
 			}
 			for (item in extraOwned)
 				addMemberFile(item.path, item.pkg, item.isRoot);
-			memberFiles.sort((left, right) -> Reflect.compare(left.path, right.path));
+			memberFiles.sort((left, right) -> std.Comparison.compare(left.path, right.path));
 			return memberFiles;
 		}
 
@@ -1750,7 +1750,7 @@ class TypedLint {
 						if (configuration.ownsDirectly(disk))
 							ownModules.push(name);
 					}
-					ownModules.sort(Reflect.compare);
+					std.Comparison.sort(ownModules);
 					if (ownModules.length == 0)
 						continue;
 					var libModuleMap:Map<String, Bool> = [for (name in ownModules) name => true];

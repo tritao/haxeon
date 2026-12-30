@@ -7,6 +7,7 @@ import compiler.core.Paths;
 import compiler.core.Source.SourceSpan;
 import compiler.service.SyntaxFeatures;
 import editor.lsp.DocumentStore.LspDocument;
+import runtime.DynamicAccess;
 import std.collections.ReadonlyArray;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
@@ -148,7 +149,7 @@ class LspSyntax {
 		while (index >= 0) {
 			var item:Dynamic = {range: document.spanRange(spans[index])};
 			if (parent != null)
-				Reflect.setField(item, "parent", parent);
+				DynamicAccess.setField(item, "parent", parent);
 			parent = item;
 			index--;
 		}

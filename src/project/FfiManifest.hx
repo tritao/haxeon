@@ -144,7 +144,7 @@ class FfiImportManifest {
 				throw new InternalError(MissingPath.describe('$manifestPath include directory', path));
 			result.push(HostFiles.fullPath(path));
 		}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -152,7 +152,7 @@ class FfiImportManifest {
 		var result:Array<String> = [];
 		for (value in values)
 			result.push(resolveFile(base, value, manifestPath, kind));
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -203,7 +203,7 @@ class ResolvedFfiImport {
 		var result = [manifestPath, header].concat(includes).concat(excludedHeaders);
 		if (compileCommands != null)
 			result.push(compileCommands);
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 }

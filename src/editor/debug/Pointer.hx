@@ -1,6 +1,7 @@
 package editor.debug;
 
 import std.Int64;
+import std.text.Format;
 
 /** An address in the debugged process. */
 struct Pointer implements Equatable {
@@ -36,5 +37,6 @@ struct Pointer implements Equatable {
 
 	public function toString():String
 		return i64.high == 0
-			? "0x" + StringTools.hex(i64.low) : "0x" + StringTools.hex(i64.high) + StringTools.hex(i64.low, 8);
+			? "0x" + Format.hex(i64.low).toUpperCase()
+			: "0x" + Format.hex(i64.high).toUpperCase() + Format.hex(i64.low, 8).toUpperCase();
 }

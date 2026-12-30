@@ -2,6 +2,7 @@ package build.native;
 
 import compiler.core.Paths;
 import platform.HostFiles;
+import std.regex.Regex;
 
 /** Finds project-local C headers that can affect one source action. */
 class NativeDependencyScanner {
@@ -10,7 +11,7 @@ class NativeDependencyScanner {
 			active:Map<String, Bool> = [],
 			result:Array<String> = [];
 		scan(HostFiles.fullPath(source), includeDirs, found, active, result);
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -20,10 +21,11 @@ class NativeDependencyScanner {
 		if (active.exists(canonical) || !HostFiles.exists(canonical) || HostFiles.isDirectory(canonical))
 			return;
 		active.set(canonical, true);
-		var includePattern = ~/^\s*#\s*include\s*[<"]([^">]+)[">]/;
-		for (line in HostFiles.readText(canonical).split("\n"))
-			if (includePattern.match(line)) {
-				var included = includePattern.matched(1),
+		var includePattern = Regex.compile("^\\s*#\\s*include\\s*[<\"]([^\">]+)[\">]").unwrap();
+		for (line in HostFiles.readText(canonical).split("\n")) {
+			var directive = includePattern.find(line);
+			if (directive != null) {
+				var included = directive.group(1) ?? "",
 					resolved = resolve(canonical, included, includeDirs);
 				if (resolved != null && !found.exists(resolved)) {
 					found.set(resolved, true);
@@ -31,6 +33,7 @@ class NativeDependencyScanner {
 					scan(resolved, includeDirs, found, active, result);
 				}
 			}
+		}
 		active.remove(canonical);
 	}
 

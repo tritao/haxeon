@@ -2,6 +2,7 @@ package cli.dev;
 
 import compiler.core.InternalError;
 import platform.HostFiles;
+import std.regex.Regex;
 
 /** One line of tests/suites.txt. */
 typedef Suite = {
@@ -65,11 +66,11 @@ class SuiteManifest {
 			if (parts == null)
 				throw new InternalError('$path:$number: a suite line needs " -- " before its command');
 			var command = parts.after.trim(),
-				fields = ~/\s+/g.split(parts.before.trim());
+				fields = Regex.compile("\\s+").unwrap().split(parts.before.trim());
 			if (fields.length < 2 || command == "")
 				throw new InternalError('$path:$number: expected <name> <groups> [options] -- <command>');
 			var name = fields[0], groups = fields[1].split(",");
-			if (!~/^[a-z0-9][a-z0-9-]*$/.match(name))
+			if (!Regex.compile("^[a-z0-9][a-z0-9-]*$").unwrap().isMatch(name))
 				throw new InternalError('$path:$number: suite name "$name" must be lowercase letters, digits and dashes');
 			if (names.exists(name))
 				throw new InternalError('$path:$number: duplicate suite "$name"');

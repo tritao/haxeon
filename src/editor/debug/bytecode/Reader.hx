@@ -221,7 +221,7 @@ class Reader {
 						uindex();
 					default:
 						throw new Exception("Don't know how to handle opcode " + op + "("
-							+ Type.getEnumConstructs(Opcode)[op] + ")");
+							+ opcodeName(op) + ")");
 				}
 			} else {
 				for (_ in 0...args)
@@ -234,7 +234,12 @@ class Reader {
 	/** The opcode `op` of `args`, which `readOp` read: the list of a call's registers or a switch's cases is never null. */
 	@:noWarning("dynamic-non-null")
 	static function opcode(op:Int, args:Array<Dynamic>):Opcode
-		return Type.createEnumIndex(Opcode, op, args);
+		return runtime.EnumOf.createEnumIndex(Opcode, op, args);
+
+	static function opcodeName(op:Int):String {
+		var opcodes:Enum<Opcode> = Opcode;
+		return opcodes.cases()[op];
+	}
 
 	function readOp():Opcode {
 		var op = _read();
@@ -255,7 +260,7 @@ class Reader {
 						return opcode(op, args3);
 					default:
 						throw new Exception("Don't know how to handle opcode " + op + "("
-							+ Type.getEnumConstructs(Opcode)[op] + ")");
+							+ opcodeName(op) + ")");
 				}
 			case 1:
 				args1[0] = index();

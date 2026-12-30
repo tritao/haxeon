@@ -68,7 +68,7 @@ class HostBindings {
 		if (status != 0)
 			throw new InternalError('git ls-files failed in $home (status $status)');
 		var files = output.split("\n").filter(path -> path != "");
-		files.sort(Reflect.compare);
+		std.Comparison.sort(files);
 		return files;
 	}
 
@@ -97,7 +97,7 @@ class HostBindings {
 			}
 		}
 		var offsets = [for (offset in found.keys()) offset];
-		offsets.sort(Reflect.compare);
+		std.Comparison.sort(offsets);
 		var messages:Array<String> = [];
 		for (offset in offsets) {
 			var message = found.get(offset);

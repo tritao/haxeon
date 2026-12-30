@@ -1,6 +1,8 @@
 package editor.debug;
 
 import compiler.core.DynamicJson;
+import runtime.DynamicAccess;
+import runtime.NumberText;
 import std.bytes.Bytes;
 import std.bytes.EndOfBytes;
 import std.io.BufferedReader;
@@ -90,7 +92,7 @@ class DapConnection {
 			}
 			var lower = header.toLowerCase();
 			if (lower.startsWith("content-length:"))
-				length = Std.parseInt(lower.removePrefix("content-length:").trim()) ?? -1;
+				length = NumberText.parseIntPrefix(lower.removePrefix("content-length:").trim()) ?? -1;
 		}
 	}
 
@@ -120,15 +122,15 @@ class DapConnection {
 
 	/** `value` without its null fields: the protocol leaves an absent field out. */
 	static function withoutNulls(value:Dynamic):Dynamic {
-		if (Std.isOfType(value, Array))
+		if (value is Array)
 			return [for (item in (value:Array<Dynamic>)) withoutNulls(item)];
-		if (value == null || Std.isOfType(value, String) || !Reflect.isObject(value))
+		if (value == null || (value is String) || !DynamicAccess.isObject(value))
 			return value;
 		var result:Dynamic = {};
-		for (name in Reflect.fields(value)) {
-			var field:Dynamic = Reflect.field(value, name);
+		for (name in DynamicAccess.fields(value)) {
+			var field:Dynamic = DynamicAccess.field(value, name);
 			if (field != null)
-				Reflect.setField(result, name, withoutNulls(field));
+				DynamicAccess.setField(result, name, withoutNulls(field));
 		}
 		return result;
 	}

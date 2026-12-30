@@ -7,7 +7,10 @@ import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
 import project.PackageId;
 import project.PackageManifest;
+import runtime.DynamicAccess;
+import runtime.SystemRandom;
 import std.fs.Files;
+import std.time.Clock;
 
 /** Imports Haxelib metadata into an immutable Haxeon source-cache entry. */
 class HaxelibSourceAcquirer implements SourceAcquirer {
@@ -42,7 +45,8 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		if (!HostFiles.exists(archive))
 			throw new InternalError('Haxelib package "$name@$version" is not in the Haxeon cache; place its archive at $archive or publish its source directory');
 		Files.createDirectory(Paths.directory(destination)).unwrap();
-		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
+		var temporary = destination
+			+ '.extract-${Math.ffloor(Clock.unixTime() * 1000)}-${SystemRandom.next(0x7FFFFFFF)}';
 		if (HostFiles.exists(temporary))
 			throw new InternalError('Temporary Haxelib extraction already exists: $temporary');
 		Files.createDirectory(temporary).unwrap();
@@ -82,7 +86,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 				var dependencyVersion:Dynamic = rawDependencies.rawField(dependencyName);
 				if (!(dependencyVersion is String) || (cast dependencyVersion:String).isEmpty())
 					throw new InternalError('$haxelibPath dependency "$dependencyName" must have an exact version for reproducible import');
-				Reflect.setField(dependencies, dependencyName, {
+				DynamicAccess.setField(dependencies, dependencyName, {
 					haxelib: dependencyName,
 					version: cast dependencyVersion
 				});
@@ -92,7 +96,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			sourceRoots: [classPath],
 			dependencies: dependencies
 		};
-		Reflect.setField(generated, "package", {name: declaredName});
+		DynamicAccess.setField(generated, "package", {name: declaredName});
 		HostFiles.writeText(manifestPath, PackageManifest.toToml(generated));
 	}
 

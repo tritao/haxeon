@@ -8,6 +8,7 @@ import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspSyntax.SyntaxProjects;
+import runtime.DynamicAccess;
 import std.thread.Mutex;
 import workspace.FileUri;
 
@@ -53,10 +54,10 @@ class ColdColors {
 	function follow(method:Null<String>, message:Dynamic):Void {
 		if (method != "textDocument/didOpen" && method != "textDocument/didChange" && method != "textDocument/didClose")
 			return;
-		var params:Dynamic = Reflect.field(message, "params"),
-			textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument"),
-			rawUri:Dynamic = textDocument == null ? null : Reflect.field(textDocument, "uri"),
-			rawText:Dynamic = textDocument == null ? null : Reflect.field(textDocument, "text");
+		var params:Dynamic = DynamicAccess.field(message, "params"),
+			textDocument:Dynamic = params == null ? null : DynamicAccess.field(params, "textDocument"),
+			rawUri:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "uri"),
+			rawText:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "text");
 		if (!(rawUri is String))
 			return;
 		var uri:String = cast rawUri;
@@ -71,9 +72,9 @@ class ColdColors {
 
 	/** The answer to `request`, which asks for semantic tokens, or null when its document is to be analysed first. */
 	function answer(method:String, request:Dynamic):Null<String> {
-		var params:Dynamic = Reflect.field(request, "params"),
-			textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument"),
-			rawUri:Dynamic = textDocument == null ? null : Reflect.field(textDocument, "uri");
+		var params:Dynamic = DynamicAccess.field(request, "params"),
+			textDocument:Dynamic = params == null ? null : DynamicAccess.field(params, "textDocument"),
+			rawUri:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "uri");
 		if (!(rawUri is String))
 			return null;
 		var uri:String = cast rawUri;
@@ -100,7 +101,7 @@ class ColdColors {
 		if (given)
 			awaited.set(uri, true);
 		mutex.release();
-		return given ? LspProtocol.response(Reflect.field(request, "id"), {data: data}) : null;
+		return given ? LspProtocol.response(DynamicAccess.field(request, "id"), {data: data}) : null;
 	}
 
 	/** Whether the document at `uri` was given colors of its text alone, and none of its analysis yet. */

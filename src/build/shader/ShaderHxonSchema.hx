@@ -130,7 +130,7 @@ class ShaderHxonSchema {
 			if (stageDiff != 0)
 				return stageDiff;
 			var slotDiff = a.block.slot - b.block.slot;
-			return slotDiff != 0 ? slotDiff : Reflect.compare(a.block.name, b.block.name);
+			return slotDiff != 0 ? slotDiff : std.Comparison.compare(a.block.name, b.block.name);
 		});
 
 		var usedBlockKinds:Map<String, Bool> = [root => true];
@@ -150,7 +150,7 @@ class ShaderHxonSchema {
 			if (stageDiff != 0)
 				return stageDiff;
 			var slotDiff = a.image.slot - b.image.slot;
-			return slotDiff != 0 ? slotDiff : Reflect.compare(a.name, b.name);
+			return slotDiff != 0 ? slotDiff : std.Comparison.compare(a.name, b.name);
 		});
 
 		var samplers = [for (sampler in samplersByName) sampler];
@@ -159,7 +159,7 @@ class ShaderHxonSchema {
 			if (stageDiff != 0)
 				return stageDiff;
 			var slotDiff = a.slot - b.slot;
-			return slotDiff != 0 ? slotDiff : Reflect.compare(a.name, b.name);
+			return slotDiff != 0 ? slotDiff : std.Comparison.compare(a.name, b.name);
 		});
 
 		var storageBuffers = [for (buffer in storageByName) buffer];
@@ -168,7 +168,7 @@ class ShaderHxonSchema {
 			if (stageDiff != 0)
 				return stageDiff;
 			var slotDiff = a.slot - b.slot;
-			return slotDiff != 0 ? slotDiff : Reflect.compare(a.name, b.name);
+			return slotDiff != 0 ? slotDiff : std.Comparison.compare(a.name, b.name);
 		});
 
 		var texturesKind = images.length > 0 ? allocateKind("textures", "shader_", usedBlockKinds) : null;
@@ -332,7 +332,7 @@ class ShaderHxonSchema {
 
 	static function compareMembers(a:Member, b:Member):Int {
 		var offsetDiff = a.offset - b.offset;
-		return offsetDiff != 0 ? offsetDiff : Reflect.compare(a.name, b.name);
+		return offsetDiff != 0 ? offsetDiff : std.Comparison.compare(a.name, b.name);
 	}
 
 	static function stageRank(stage:String):Int
@@ -352,7 +352,7 @@ class ShaderHxonSchema {
 
 	static function sortedKeys(set:Map<String, Bool>):Array<String> {
 		var result = [for (key in set.keys()) key];
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 

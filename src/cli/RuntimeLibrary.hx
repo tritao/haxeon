@@ -7,6 +7,7 @@ import platform.HostSystem;
 import project.Sdk;
 import std.bytes.Bytes;
 import std.process.Environment;
+import std.regex.Regex;
 
 /**
  * Whether the built VM (`hl`, which has the runtime compiled in) has every native function the runtime sources define.
@@ -36,7 +37,7 @@ class RuntimeLibrary {
 		var directory = Paths.join([source, "native", "runtime"]);
 		if (HostFiles.exists(directory) && HostFiles.isDirectory(directory)) {
 			var names = HostFiles.readDirectory(directory);
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			for (name in names)
 				if (name.endsWith(".c"))
 					files.push(Paths.join([directory, name]));
@@ -46,19 +47,16 @@ class RuntimeLibrary {
 
 	/** The native names `DEFINE_PRIM(<type>, <name>, <arguments>)` declares in each of `sources`. */
 	public static function definedIn(sources:Array<String>):Array<String> {
-		var pattern = ~/DEFINE_PRIM\(\s*_[A-Z0-9]+(?:\([^)]*\))?\s*,\s*(\w+)\s*,/g;
+		var pattern = Regex.compile("DEFINE_PRIM\\(\\s*_[A-Z0-9]+(?:\\([^)]*\\))?\\s*,\\s*(\\w+)\\s*,").unwrap();
 		var seen = new Map<String, Bool>(), result = [];
-		for (source in sources) {
-			var rest = source;
-			while (pattern.match(rest)) {
-				var name = pattern.matched(1);
+		for (source in sources)
+			for (declared in pattern.findAll(source)) {
+				var name = declared.group(1) ?? "";
 				if (!seen.exists(name)) {
 					seen.set(name, true);
 					result.push(name);
 				}
-				rest = pattern.matchedRight();
 			}
-		}
 		return result;
 	}
 

@@ -12,6 +12,8 @@ import compiler.core.Paths;
 import std.fs.Files;
 import std.fs.FileTree;
 import project.Sdk;
+import runtime.SystemRandom;
+import std.text.Format;
 
 /** Parsed options for `haxeon dev build-stdlib-cache`. */
 typedef StdlibStoreBuildOptions = {
@@ -179,8 +181,8 @@ class StdlibStoreBuild {
 			compilerSourcePath = (compilerSource == null
 				|| compilerSource == "") ? AotCompiler.sources(sdk) : compilerSource,
 			sources = new SourcesDigest(sdk, compilerSourcePath, null),
-			nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase() + "-"
-				+ StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase(),
+			nonce = Format.hex(SystemRandom.next(0x3fffffff), 8) + "-"
+				+ Format.hex(SystemRandom.next(0x3fffffff), 8),
 			workDir = Paths.join([home, "out", ".stdlib-store-seed-" + nonce]),
 			seedSource = Paths.join([workDir, "StdlibSeed.hx"]),
 			stagingOutput = options.output + ".tmp-" + nonce,

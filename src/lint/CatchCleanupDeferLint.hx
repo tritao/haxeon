@@ -5,6 +5,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstStatement;
+import std.regex.Regex;
 import std.text.TextCursor;
 
 /** One manual unconditional cleanup-and-rethrow `try/catch` found by opt-in rule `catch-cleanup-defer`. */
@@ -142,7 +143,7 @@ class CatchCleanupDeferLint {
 	function previewCleanup(cleanup:Array<AstStatement>):String {
 		var span = stmtSpan(cleanup[0]);
 		var text = file.slice(span.start, span.end).trim();
-		text = ~/\s+/g.replace(text, " ");
+		text = Regex.compile("\\s+").unwrap().replace(text, " ");
 		// The preview is cut by UTF-16 units, without splitting a code point.
 		var cursor = new TextCursor(text), start = cursor.index(), cut = start, units = 0;
 		while (!cursor.atEnd()) {

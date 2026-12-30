@@ -1,5 +1,6 @@
 package editor.debug;
 
+import runtime.NumberText;
 import std.text.StringBuilder;
 
 /** An expression the user asks the debugger for: a watch, a hover, a breakpoint's condition, or the value to set. */
@@ -182,9 +183,9 @@ class WatchParser {
 					pos++;
 			}
 			if (float)
-				return EFloat(Std.parseFloat(between(start, pos)));
+				return EFloat(NumberText.parseFloat(between(start, pos)));
 		}
-		var literal = between(start, pos), value = Std.parseInt(literal);
+		var literal = between(start, pos), value = NumberText.parseIntPrefix(literal);
 		if (value == null)
 			throw new Exception('Invalid number $literal');
 		return EInt(value);

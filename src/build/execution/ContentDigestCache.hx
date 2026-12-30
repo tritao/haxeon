@@ -176,8 +176,8 @@ class ContentDigestCache {
 			digest.int(item.inode);
 			digest.int(item.device);
 			// Whole seconds, as `stat` gives them.
-			digest.int(Std.int(item.modified / 1000.0));
-			digest.int(Std.int(item.changed / 1000.0));
+			digest.int((item.modified / 1000.0).toInt());
+			digest.int((item.changed / 1000.0).toInt());
 			if (item.modified > modified)
 				modified = item.modified;
 			// Every write moves this one, whatever the writer sets the other to.
@@ -234,7 +234,7 @@ class ContentDigestCache {
 	 */
 	static function statAll(paths:Array<String>):Array<StattedPath> {
 		var statted:Array<Null<StattedPath>> = [for (_ in 0...paths.length)(null:Null<StattedPath>)];
-		var wanted = Std.int(paths.length / STATS_PER_THREAD),
+		var wanted = (paths.length / STATS_PER_THREAD).toInt(),
 			granted = wanted < 2 ? 0 : reservePrefetchSlots(wanted > MAX_STAT_THREADS ? MAX_STAT_THREADS : wanted),
 			slices = granted < 2 ? 1 : granted,
 			finished = new std.thread.Semaphore(),
@@ -359,9 +359,9 @@ class ContentDigestCache {
 		var missDigests:Array<Null<String>> = [for (_ in 0...misses.length)(null:Null<String>)];
 		var hashedInParallel = false;
 		// Parallelize when there are many files or enough bytes to outweigh thread startup.
-		var byCount = Std.int(misses.length / 16),
-			byBytes = totalMissBytes >= 512.0 * 1024.0 ? Std.int((totalMissBytes + 256.0 * 1024.0 - 1.0)
-				/ (256.0 * 1024.0)) : 0,
+		var byCount = (misses.length / 16).toInt(),
+			byBytes = totalMissBytes >= 512.0 * 1024.0 ? ((totalMissBytes + 256.0 * 1024.0 - 1.0)
+				/ (256.0 * 1024.0)).toInt() : 0,
 			readers = byCount > byBytes ? byCount : byBytes;
 		if (readers > misses.length)
 			readers = misses.length;

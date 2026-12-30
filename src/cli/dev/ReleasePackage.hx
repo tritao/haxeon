@@ -17,6 +17,7 @@ import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceCache;
 import std.fs.Files;
 import std.process.Environment;
+import std.regex.Regex;
 
 /** Parsed options for `haxeon dev package`. */
 typedef ReleasePackageOptions = {
@@ -52,7 +53,7 @@ typedef ReleasePackageOptions = {
  */
 class ReleasePackage {
 	/** Files that publishing by rename leaves beside a program a process still ran (cmake/haxeon-replace.cmake, haxeon-publish.cmake). */
-	static final PUBLISHING_LEFTOVER = ~/\.(new|old|replaced)-[0-9a-z]+$/;
+	static final PUBLISHING_LEFTOVER = Regex.compile("\\.(new|old|replaced)-[0-9a-z]+$").unwrap();
 
 	/**
 	 * The longest path a release may hold, its own directory's name included. Windows limits a path's length (MAX_PATH), and
@@ -83,7 +84,7 @@ class ReleasePackage {
 				stdlibCache = false;
 			else
 				throw new InternalError('Usage: haxeon dev package [--output=DIR] [--version=VERSION] [--no-archive] [--no-stdlib-cache] (unexpected "$argument")');
-		if (version == "" || ~/[\/\\\s]/.match(version))
+		if (version == "" || Regex.compile("[/\\\\\\s]").unwrap().isMatch(version))
 			throw new InternalError('Not a release version: "$version"');
 		return {
 			output: output,
@@ -161,7 +162,7 @@ class ReleasePackage {
 			Paths.join([root, "LICENSE-nkgpu-shaders.txt"])
 		]);
 		for (entry in HostFiles.readDirectory(bin))
-			if (PUBLISHING_LEFTOVER.match(entry))
+			if (PUBLISHING_LEFTOVER.isMatch(entry))
 				HostFiles.deleteFile(Paths.join([bin, entry]));
 		// The launcher compares their times, which a copy need not keep.
 		if (HostFiles.exists(cliAot))
@@ -235,7 +236,7 @@ class ReleasePackage {
 		if (index == null)
 			throw new InternalError('This checkout has no haxeon registry at $checkout: build it with scripts/build-native.sh');
 		var packages = index.liveDirectories(), names = [for (name in index.packages.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var published:Array<String> = [];
 		for (name in names) {
 			var live = index.live(name);

@@ -48,7 +48,7 @@ class AndroidWatch {
 	public static function run(home:String, project:ResolvedProject, target:Target, module:String,
 			defines:Array<String>,
 			jobs:Int, selfHosted:Bool, session:Null<BuildSession>, adb:String, device:String):Int {
-		var port = Std.string(PATCH_PORT);
+		var port = '$PATCH_PORT';
 		if (ProcessStatus.run(adb, ["-s", device, "forward", 'tcp:$port', 'tcp:$port']) != 0)
 			throw new InternalError('Could not forward the patch port $port to $device');
 		var files = WatchRun.snapshot(project, target),
@@ -113,7 +113,7 @@ class AndroidWatch {
 			target: target,
 			baseline: baseline
 		}) catch (error:Exception) {
-			Console.writeError("haxeon: " + Std.string(error) + "\n");
+			Console.writeError("haxeon: " + '$error' + "\n");
 			1;
 		};
 		if (status != 0) {

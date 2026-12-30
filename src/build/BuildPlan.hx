@@ -12,9 +12,9 @@ class BuildPlan {
 
 	public function new(requested:Array<ArtifactId>, artifacts:Array<Artifact>) {
 		this.requested = requested.copy();
-		this.requested.sort((a, b) -> Reflect.compare(a.key(), b.key()));
+		this.requested.sort((a, b) -> std.Comparison.compare(a.key(), b.key()));
 		this.artifacts = artifacts.copy();
-		this.artifacts.sort((a, b) -> Reflect.compare(a.id.key(), b.id.key()));
+		this.artifacts.sort((a, b) -> std.Comparison.compare(a.id.key(), b.id.key()));
 		byKey = new Map();
 		for (artifact in this.artifacts) {
 			var key = artifact.id.key();
@@ -48,7 +48,7 @@ class BuildPlan {
 					output.append('      $dependency\n');
 			}
 			var keys = [for (key in artifact.details.keys()) key];
-			keys.sort(Reflect.compare);
+			std.Comparison.sort(keys);
 			for (key in keys)
 				output.append('    $key: ${artifact.details.get(key)}\n');
 		}
@@ -73,7 +73,7 @@ class BuildPlan {
 			if (artifact.dependencies.length > 0)
 				output.append('    depends on: ${artifact.dependencies.join(", ")}\n');
 			var keys = [for (key in artifact.details.keys()) key];
-			keys.sort(Reflect.compare);
+			std.Comparison.sort(keys);
 			for (key in keys)
 				output.append('    detail $key: ${artifact.details.get(key)}\n');
 		}

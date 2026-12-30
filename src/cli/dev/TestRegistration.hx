@@ -6,6 +6,7 @@ import platform.Console;
 import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
+import std.regex.Regex;
 
 /** A tests project of a first-party package: a manifest under packages/NAME/tests, and the sources its source roots hold. */
 private typedef PackageTests = {
@@ -67,7 +68,7 @@ class TestRegistration {
 			else if (reached.exists(path))
 				problems.push('tests/unregistered.txt lists $path, but ${reached.get(path)} runs it: remove it from the list');
 		}
-		problems.sort(Reflect.compare);
+		std.Comparison.sort(problems);
 		for (problem in problems)
 			Console.writeError('FAIL: $problem\n');
 		if (problems.length > 0)
@@ -93,7 +94,7 @@ class TestRegistration {
 					|| name.endsWith("Main.hx")))
 					result.push(relative);
 			}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -218,14 +219,14 @@ class TestRegistration {
 		var byName = new Map<String, Array<String>>(),
 			queue:Array<String> = [],
 			entry = tests.entry,
-			marked = ~/@:test\b/;
+			marked = Regex.compile("@:test\\b").unwrap();
 		for (path in tests.sources) {
 			var name = moduleName(path), named = byName.get(name);
 			if (named == null)
 				byName.set(name, named = []);
 			named.push(path);
 			if (entry == null
-				? marked.match(content(home, path)) : path.endsWith('/${entry.split(".").join("/")}.hx')) {
+				? marked.isMatch(content(home, path)) : path.endsWith('/${entry.split(".").join("/")}.hx')) {
 				reached.set(path, tests.manifest);
 				queue.push(path);
 			}
@@ -271,7 +272,8 @@ class TestRegistration {
 	/** What `haxeon test --project` calls a tests project: the package for its tests/, a nested project's own directory. */
 	static function projectName(manifest:String):String {
 		var directory = Paths.directory(manifest);
-		return ~/^packages\/[^\/]+\/tests$/.match(directory) ? Paths.directory(directory) : directory;
+		return Regex.compile("^packages/[^/]+/tests$").unwrap().isMatch(directory)
+			? Paths.directory(directory) : directory;
 	}
 
 	/**
@@ -280,13 +282,13 @@ class TestRegistration {
 	 */
 	static function testedProjects(text:String):Array<String> {
 		var result:Array<String> = [],
-			pattern = ~/\b(test|run)[ \t]+--project[ =]["']?[^ \t\r\n"';]*?(packages\/[A-Za-z0-9_\/.-]+)/,
-			position = 0;
-		while (pattern.matchSub(text, position)) {
-			var matched = pattern.matchedPos();
-			position = matched.pos + matched.len;
-			var project = Paths.removeTrailingSlashes(pattern.matched(2));
-			if (pattern.matched(1) == "test" || ~/^packages\/[^\/]+\/tests\/./.match(project))
+			pattern =
+				Regex.compile("\\b(test|run)[ \\t]+--project[ =][\"']?[^ \\t\\r\\n\"';]*?(packages/[A-Za-z0-9_/.-]+)")
+				.unwrap(),
+			nested = Regex.compile("^packages/[^/]+/tests/.").unwrap();
+		for (run in pattern.findAll(text)) {
+			var project = Paths.removeTrailingSlashes(run.group(2) ?? "");
+			if (run.group(1) == "test" || nested.isMatch(project))
 				result.push(project);
 		}
 		return result;
@@ -303,10 +305,9 @@ class TestRegistration {
 
 	/** The words of a text a file can be named by: `a/b/test-x.sh.` gives `test-x.sh`, `test-x` and `sh`; `ModuleMain.run` gives both. */
 	static function words(text:String):Array<String> {
-		var result = [], pattern = ~/[A-Za-z0-9_.-]+/, position = 0;
-		while (pattern.matchSub(text, position)) {
-			var word = pattern.matched(0), matched = pattern.matchedPos();
-			position = matched.pos + matched.len;
+		var result = [], pattern = Regex.compile("[A-Za-z0-9_.-]+").unwrap();
+		for (found in pattern.findAll(text)) {
+			var word = found.value();
 			while (word.endsWith("."))
 				word = word.removeSuffix(".");
 			result.push(word);
@@ -336,18 +337,20 @@ class TestRegistration {
 	 */
 	static function readExclusions(home:String):Map<String, String> {
 		var result = new Map<String, String>(), number = 0;
+		var space = Regex.compile("\\s").unwrap();
 		for (raw in HostFiles.readText(Paths.join([home, "tests", "unregistered.txt"])).split("\n")) {
 			number++;
 			var line = raw.trim();
 			if (line == "" || line.startsWith("#"))
 				continue;
-			var space = ~/\s/;
-			if (!space.match(line) || space.matchedRight().trim() == "")
+			var gap = space.find(line);
+			var reason = gap == null ? "" : line.slice(gap.end).trim();
+			if (gap == null || reason == "")
 				throw new InternalError('tests/unregistered.txt:$number: expected <path> <reason>');
-			var path = space.matchedLeft();
+			var path = line.slice(line.startIndex(), gap.start);
 			if (result.exists(path))
 				throw new InternalError('tests/unregistered.txt:$number: $path is listed twice');
-			result.set(path, space.matchedRight().trim());
+			result.set(path, reason);
 		}
 		return result;
 	}
@@ -360,7 +363,7 @@ class TestRegistration {
 			for (name in HostFiles.readDirectory(absolute))
 				if (HostFiles.isDirectory(Paths.join([absolute, name])) && name != "__pycache__") name
 		];
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -372,7 +375,7 @@ class TestRegistration {
 			for (name in HostFiles.readDirectory(absolute))
 				if (!HostFiles.isDirectory(Paths.join([absolute, name]))) '$directory/$name'
 		];
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 }

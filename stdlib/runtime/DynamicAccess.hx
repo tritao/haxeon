@@ -154,6 +154,13 @@ function fields(object:Dynamic):Array<String> {
 inline function copy<T>(object:Null<T>):Null<T>
 	return cast nativeCopy(object);
 
+/**
+ * Whether `value` is an object: an anonymous object, a class instance, an array, an enum value or a class; not a string, a
+ * number, a `Bool` or a function.
+ */
+inline function isObject(value:Dynamic):Bool
+	return __reflect_is_object(value);
+
 /** Whether `value` is a function. */
 inline function isFunction(value:Dynamic):Bool
 	return nativeIsFunction(value);
@@ -167,7 +174,7 @@ private class Hidden {
 
 	/** Whether a field an object lists is the compiler's or the runtime's own. */
 	public static inline function is(name:String):Bool
-		return name == OBSERVABLE_STATE || StringTools.startsWith(name, ELEMENTS_PREFIX);
+		return name == OBSERVABLE_STATE || name.startsWith(ELEMENTS_PREFIX);
 }
 
 // Bound method values for the compiler-owned String representation.

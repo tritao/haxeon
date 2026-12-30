@@ -4,7 +4,7 @@ import compiler.core.Paths;
 import platform.ProcessRunner;
 import std.fs.Files;
 
-/** The user's Haxeon cache, `~/.haxeon/cache` (under `USERPROFILE` on Windows): what every project and SDK of the user shares. */
+/** The user's Haxeon cache, `Regex.compile(".haxeon").unwrap()` (under `USERPROFILE` on Windows): what every project and SDK of the user shares. */
 class UserCache {
 	/**
 	 * The cache's directory `name`, or the directory the environment variable `variable` names when it is set. Without a user home it is under

@@ -27,6 +27,7 @@ import project.sources.PackageSourceTools;
 import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.SourceCache;
+import runtime.DynamicAccess;
 import std.fs.FileTree;
 import std.fs.Files;
 import std.time.Clock;
@@ -199,18 +200,18 @@ class CliProjectCommands {
 	 */
 	static function addTomlDependency(manifestPath:String, name:String, source:Dynamic):Void {
 		var content = HostFiles.readText(manifestPath),
-			dependencies:Dynamic = Reflect.field(PackageManifest.decode(manifestPath, content), "dependencies");
+			dependencies:Dynamic = DynamicAccess.field(PackageManifest.decode(manifestPath, content), "dependencies");
 		if (dependencies is Array) {
 			if ((cast dependencies:Array<Dynamic>).indexOf(name) >= 0)
 				throw new InternalError('Dependency "$name" is already declared in $manifestPath');
 			throw new InternalError('$manifestPath lists its dependencies as an array, which only takes them from the workspace; '
 				+ 'write it as a [dependencies] table, with NAME = "workspace" for each, to add "$name"');
 		}
-		if (dependencies != null && Reflect.hasField(dependencies, name))
+		if (dependencies != null && DynamicAccess.hasField(dependencies, name))
 			throw new InternalError('Dependency "$name" is already declared in $manifestPath');
 		var wrapper:Dynamic = {}, declared:Dynamic = {};
-		Reflect.setField(declared, name, source);
-		Reflect.setField(wrapper, "dependencies", declared);
+		DynamicAccess.setField(declared, name, source);
+		DynamicAccess.setField(wrapper, "dependencies", declared);
 		// The printed document is the section header, then the entry.
 		var line = PackageManifest.toToml(wrapper).split("\n")[1],
 			lines = content.split("\n"),
@@ -233,7 +234,7 @@ class CliProjectCommands {
 		var updated = lines.join("\n"), problem = "the result does not declare it";
 		var declares = try PackageManifest.parse(manifestPath,
 			updated).dependencies.exists(name) catch (error:Exception) {
-				problem = Std.string(error);
+				problem = '$error';
 				false;
 			}
 		if (!declares)
@@ -416,7 +417,7 @@ class CliProjectCommands {
 			if (!checkOnly && NativeCMakeProvider.ninjaSupportsJobserver(ninja))
 				server = JobServer.start(Paths.join([lowered.environment.buildRoot, ".haxeon"]), jobs);
 			executor.jobServer = server;
-			say('Workspace ${subcommand}: ${selected.length} projects, ${execution.actions.length} actions, $jobs jobs (planned in ${Std.int(elapsed)} ms)');
+			say('Workspace ${subcommand}: ${selected.length} projects, ${execution.actions.length} actions, $jobs jobs (planned in ${elapsed.toInt()} ms)');
 			if (!checkOnly)
 				say(server != null ? 'Job server: $jobs tokens shared with Ninja'
 					: 'Job server: off (needs Ninja 1.13+; native builds use their own parallelism)');
@@ -447,7 +448,7 @@ class CliProjectCommands {
 					? -1 : (left.elapsedMs < right.elapsedMs ? 1 : 0));
 				say("Slowest actions:");
 				for (item in timed.slice(0, 8))
-					say('  ${Std.int(item.elapsedMs / 1000)}s  ${item.id.key()}');
+					say('  ${(item.elapsedMs / 1000).toInt()}s  ${item.id.key()}');
 			}
 			if (checkOnly || subcommand == "test") {
 				var outcomes = WorkspaceReport.of(lowered.projects, result.actions, lowered.requestedBy, checkOnly);
@@ -458,7 +459,7 @@ class CliProjectCommands {
 						if (outcome.reason != null)
 							BuildOutput.error('${outcome.status}  ${outcome.name}  (${outcome.reason})');
 			}
-			say('${failed.length == 0 ? "OK" : "FAILED (" + failed.length + " actions)"} in ${Std.int(result.elapsedMs / 1000)}s');
+			say('${failed.length == 0 ? "OK" : "FAILED (" + failed.length + " actions)"} in ${(result.elapsedMs / 1000).toInt()}s');
 			return failed.length == 0 ? 0 : (result.exitCode == 0 ? 1 : result.exitCode);
 		}
 		var shared = [
@@ -483,7 +484,7 @@ class CliProjectCommands {
 		}
 		if (options.showActions)
 			print(lowered.plan.toDebugString());
-		println('Planned in ${Std.int(elapsed)} ms');
+		println('Planned in ${elapsed.toInt()} ms');
 		return 0;
 	}
 

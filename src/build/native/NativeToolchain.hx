@@ -7,6 +7,7 @@ import build.BuildEnvironment;
 import platform.Target.TargetAbi;
 import platform.Target.TargetArch;
 import platform.Target.TargetOs;
+import std.regex.Regex;
 
 /** Small host-only command selector for compiling and linking native C. */
 class NativeToolchain {
@@ -66,7 +67,7 @@ class NativeToolchain {
 			for (pattern in patterns)
 				if (!found) {
 					var regex = globRegex(pattern);
-					found = regex.match(relative) || regex.match(absolute);
+					found = regex.isMatch(relative) || regex.isMatch(absolute);
 				}
 			return found;
 		}
@@ -84,7 +85,7 @@ class NativeToolchain {
 	}
 
 	/** `*` within a path component, `**` across components, `?` one character (as in cmake/haxeon-instrument.cmake). */
-	static function globRegex(pattern:String):EReg {
+	static function globRegex(pattern:String):Regex {
 		var out = new StringBuilder(), cursor = new TextCursor(pattern);
 		while (!cursor.atEnd()) {
 			if (cursor.skipText("**")) {
@@ -101,7 +102,7 @@ class NativeToolchain {
 				case _: c;
 			});
 		}
-		return new EReg("^" + out.toString() + "$", "");
+		return Regex.compile("^" + out.toString() + "$").unwrap();
 	}
 
 	public function compileCommand(source:String):String

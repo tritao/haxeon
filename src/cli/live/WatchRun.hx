@@ -379,7 +379,7 @@ class WatchRun {
 	static function kill(process:Child):Void {
 		if (HostSystem.isWindows()) {
 			// Captured: taskkill reports every descendant, including ones already exiting.
-			var taskkill = ProcessStatus.start("taskkill", ["/T", "/F", "/PID", Std.string(process.pid)]);
+			var taskkill = ProcessStatus.start("taskkill", ["/T", "/F", "/PID", '${process.pid}']);
 			ProcessStatus.wait(taskkill);
 			taskkill.close();
 		} else
@@ -466,7 +466,7 @@ class WatchRun {
 	static function printLog(path:String, offset:Int):Int {
 		if (!HostFiles.exists(path))
 			return offset;
-		var size = Std.int(HostFiles.status(path).size);
+		var size = HostFiles.status(path).size;
 		if (size <= offset)
 			return size;
 		scoped var input = HostFiles.open(path, Read);
@@ -665,7 +665,7 @@ class WatchRun {
 	 **/
 	static function signature(path:String, stat:FileStatus):String {
 		var modified = stat.modifiedMilliseconds, text = '$modified:${stat.size}';
-		if (Date.now().getTime() - modified >= RACY_SECONDS * 1000.0)
+		if (Clock.unixTime() * 1000 - modified >= RACY_SECONDS * 1000.0)
 			return text;
 		var digest = digestOrNull(path);
 		return digest == null ? text : text + ":" + digest;
@@ -757,7 +757,7 @@ class WatchRun {
 		for (path in before.keys())
 			if (!after.exists(path))
 				result.push(path);
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -770,9 +770,9 @@ class WatchRun {
 			var reasons:Null<Array<Dynamic>> = value.reloadReasons;
 			function describe(reason:Dynamic):String {
 				if (reason.code == null)
-					return Std.string(reason);
-				return reason.entityId == null ? Std.string(reason.code) : Std.string(reason.code) + " "
-					+ Std.string(reason.entityId);
+					return '$reason';
+				return reason.entityId == null ? '${reason.code}' : '${reason.code}' + " "
+					+ '${reason.entityId}';
 			}
 			var described = reasons == null ? [] : [for (reason in reasons) describe(reason)];
 			if (value.requiresReload == true && described.length == 0)

@@ -102,7 +102,7 @@ class ProcessRunner {
 		} catch (error:Exception) {
 			restore(previousDirectory, oldEnvironment);
 			launchMutex.release();
-			throw new InternalError('Could not start $command: ${Std.string(error)}');
+			throw new InternalError('Could not start $command: ${error}');
 		}
 		restore(previousDirectory, oldEnvironment);
 		launchMutex.release();
@@ -171,7 +171,7 @@ class ProcessRunner {
 				stdout: emptyBytes,
 				stderr: emptyBytes,
 				timedOut: false,
-				error: Std.string(error)
+				error: '$error'
 			};
 		}
 		restoreDirectory(previousDirectory);

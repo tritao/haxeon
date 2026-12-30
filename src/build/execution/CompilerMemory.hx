@@ -3,6 +3,10 @@ package build.execution;
 import compiler.core.Paths;
 import platform.HostFiles;
 import platform.HostSystem;
+import runtime.NumberText;
+import runtime.SystemRandom;
+import std.regex.Regex;
+import std.text.Format;
 
 /** A compile under way: the most memory it is expected to hold, and what its process holds now. */
 typedef CompileLoad = {
@@ -32,8 +36,8 @@ class CompilerMemory {
 
 	public static final measured = HostSystem.isLinux();
 
-	static function runningName():EReg
-		return ~/^compile-([0-9a-f]{16})-([0-9]+)-[0-9a-f]+\.running$/;
+	static function runningName():Regex
+		return Regex.compile("^compile-([0-9a-f]{16})-([0-9]+)-[0-9a-f]+\\.running$").unwrap();
 
 	/**
 	 * How much memory is missing for a compile that is going to take `need` more, with `free` bytes free and `running` under
@@ -79,7 +83,7 @@ class CompilerMemory {
 	static function kilobytesOf(text:String, name:String):Float {
 		for (line in text.split("\n"))
 			if (line.startsWith(name)) {
-				var kilobytes = Std.parseFloat(line.removePrefix(name).trim().split(" ")[0]);
+				var kilobytes = NumberText.parseFloat(line.removePrefix(name).trim().split(" ")[0]);
 				return Math.isNaN(kilobytes) ? 0 : kilobytes * 1024;
 			}
 		return 0;
@@ -93,7 +97,7 @@ class CompilerMemory {
 		var path = peakPath(directory, output);
 		if (!HostFiles.exists(path))
 			return UNKNOWN_PEAK;
-		var megabytes = try Std.parseInt(HostFiles.readText(path)) catch (_:Exception) null;
+		var megabytes = try NumberText.parseIntPrefix(HostFiles.readText(path)) catch (_:Exception) null;
 		return megabytes == null || megabytes <= 0 ? UNKNOWN_PEAK : megabytes * MEGABYTE;
 	}
 
@@ -102,7 +106,7 @@ class CompilerMemory {
 		var peak = ofProcess(pid, true);
 		if (peak > 0)
 			try
-				HostFiles.writeText(peakPath(directory, output), Std.string(Math.ceil(peak / MEGABYTE)))
+				HostFiles.writeText(peakPath(directory, output), '${Math.ceil(peak / MEGABYTE)}')
 			catch (_:Exception) {}
 	}
 
@@ -122,7 +126,7 @@ class CompilerMemory {
 	public static function reserve(directory:String, output:String, expected:Float):() -> Void {
 		// A client that looks for abandoned files can hold a new file's lock for a moment: another name is taken then.
 		for (_ in 0...8) {
-			var nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase(),
+			var nonce = Format.hex(SystemRandom.next(0x3fffffff), 8),
 				path = Paths.join([directory, 'compile-$output-${Math.ceil(expected / MEGABYTE)}-$nonce.running']);
 			switch std.fs.FileLock.tryAcquire(std.fs.Path.of(path)) {
 				case Ok(lock) if (lock != null):
@@ -142,10 +146,11 @@ class CompilerMemory {
 		var result:Map<String, Float> = [];
 		var name = runningName();
 		for (entry in entries != null ? entries : HostFiles.readDirectory(directory)) {
-			if (!entry.endsWith(".running") || !name.match(entry))
+			var found = entry.endsWith(".running") ? name.find(entry) : null;
+			if (found == null)
 				continue;
-			var output = name.matched(1),
-				megabytes = Std.parseInt(name.matched(2)),
+			var output = found.group(1) ?? "",
+				megabytes = NumberText.parseIntPrefix(found.group(2)),
 				path = Paths.join([directory, entry]);
 			switch std.fs.FileLock.tryAcquire(std.fs.Path.of(path)) {
 				case Ok(lock) if (lock != null):

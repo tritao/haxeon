@@ -21,8 +21,10 @@ import project.PackageManifest;
 import project.PackageResolver;
 import project.ProjectDiscovery;
 import project.ShaderInputs;
+import runtime.DynamicAccess;
 import std.collections.ReadonlyArray;
 import std.fs.Path;
+import std.regex.Regex;
 
 class HaxeProjectConfiguration {
 	public final id:String;
@@ -129,7 +131,7 @@ class HaxeProjectConfiguration {
 
 	static function sortedCopy(values:Array<String>):Array<String> {
 		var result = values.copy();
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 }
@@ -224,7 +226,7 @@ class ProjectWorkspace {
 			if (result.indexOf(root) < 0)
 				result.push(root);
 		}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -328,7 +330,7 @@ class ProjectWorkspace {
 		if (detached != null)
 			return [detached];
 		var owning = [for (configuration in configurations) if (configuration.owns(normalized)) configuration];
-		owning.sort((left, right) -> Reflect.compare(left.id, right.id));
+		owning.sort((left, right) -> std.Comparison.compare(left.id, right.id));
 		return owning;
 	}
 
@@ -362,7 +364,7 @@ class ProjectWorkspace {
 		for (root => file in documentRoots)
 			if (file == configuration.file && roots.indexOf(root) < 0)
 				roots.push(root);
-		roots.sort(Reflect.compare);
+		std.Comparison.sort(roots);
 		return roots;
 	}
 
@@ -408,7 +410,7 @@ class ProjectWorkspace {
 		matches.sort((left, right) -> {
 			var leftDepth = longestOwningPath(left, normalizedKey),
 				rightDepth = longestOwningPath(right, normalizedKey);
-			return leftDepth == rightDepth ? Reflect.compare(left.id, right.id) : rightDepth - leftDepth;
+			return leftDepth == rightDepth ? std.Comparison.compare(left.id, right.id) : rightDepth - leftDepth;
 		});
 		if (matches.length > 0)
 			return matches[0];
@@ -448,12 +450,12 @@ class ProjectWorkspace {
 		for (file in documentConfigurations.keys())
 			if (HostFiles.exists(file) && configFiles.indexOf(file) < 0)
 				configFiles.push(file);
-		configFiles.sort(Reflect.compare);
+		std.Comparison.sort(configFiles);
 		for (file in configFiles)
 			try
 				configurations.push(parseConfiguration(file))
 			catch (failure:Exception)
-				errors.push('$file: ${Std.string(failure)}');
+				errors.push('$file: ${failure}');
 		for (configuration in configurations) {
 			if (configuration.libraries.length > 0)
 				errors.push('${configuration.file}: Haxelib dependencies are recorded but not yet resolved by this compiler');
@@ -498,7 +500,7 @@ class ProjectWorkspace {
 			return null;
 		var dependencies:Map<String, project.sources.PackageSource> = [],
 			names = HostFiles.readDirectory(directory);
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var packageDir = normalize(Paths.join([directory, name]));
 			if (!HostFiles.isDirectory(packageDir))
@@ -545,7 +547,7 @@ class ProjectWorkspace {
 				configurations.push(configuration);
 				addSourceRoots(configuration.classPaths, sources, isOpen);
 			} catch (failure:Exception) {
-				errors.push('$file: ${Std.string(failure)}');
+				errors.push('$file: ${failure}');
 			}
 		}
 		var normalized = normalize(path);
@@ -581,7 +583,7 @@ class ProjectWorkspace {
 	}
 
 	function syncSourceRootKeys():Void {
-		sourceRoots.sort(Reflect.compare);
+		std.Comparison.sort(sourceRoots);
 		sourceRootKeys.truncate(0);
 		for (root in sourceRoots)
 			sourceRootKeys.push(Paths.key(root));
@@ -619,7 +621,7 @@ class ProjectWorkspace {
 					else if (WorkspaceManifest.isWorkspaceName(name))
 						workspaceFile = true;
 			if (files.length > 0) {
-				files.sort(Reflect.compare);
+				std.Comparison.sort(files);
 				return files;
 			}
 			if (workspaceFile)
@@ -705,7 +707,7 @@ class ProjectWorkspace {
 			if (comment != null)
 				clean = comment.before.trim();
 			if (!clean.isEmpty())
-				for (word in ~/\s+/g.split(clean))
+				for (word in Regex.compile("\\s+").unwrap().split(clean))
 					words.push(word);
 		}
 		var index = 0;
@@ -875,8 +877,8 @@ class ProjectWorkspace {
 					roots.push(root);
 		var interfacePaths = [for (path in interfaces.keys()) path],
 			projectionPaths = [for (path in projections.keys()) path];
-		interfacePaths.sort(Reflect.compare);
-		projectionPaths.sort(Reflect.compare);
+		std.Comparison.sort(interfacePaths);
+		std.Comparison.sort(projectionPaths);
 		var ffi = new compiler.ffi.FfiRegistry.FfiConfiguration(compiler.ffi.hxi.HxiInterfaceOrder
 			.dependenciesFirst([for (path in interfacePaths)
 			{
@@ -937,7 +939,7 @@ class ProjectWorkspace {
 				continue;
 			visitedDirs.set(canonicalDir, true);
 			var names = try HostFiles.readDirectory(directory) catch (_:Exception) continue;
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			for (name in names) {
 				var path = normalize(Paths.join([directory, name])),
 					pathKey = Paths.key(path);
@@ -1025,7 +1027,7 @@ class ProjectWorkspace {
 	}
 
 	static function appendStrings(value:Dynamic, field:String, append:(String) -> Void):Void {
-		var found:Dynamic = Reflect.field(value, field);
+		var found:Dynamic = DynamicAccess.field(value, field);
 		if (found is String)
 			append(cast found);
 		else if (found is Array)
@@ -1037,14 +1039,14 @@ class ProjectWorkspace {
 	/** The directories an `initialize` request with `params` opens, as `Paths.normalize` spells them. */
 	public static function workspaceRoots(params:Dynamic):Array<String> {
 		var result:Array<String> = [],
-			folders:Dynamic = Reflect.field(params, "workspaceFolders");
+			folders:Dynamic = DynamicAccess.field(params, "workspaceFolders");
 		if (folders is Array)
 			for (folder in cast(folders, Array<Dynamic>)) {
-				var uri:Dynamic = Reflect.field(folder, "uri");
+				var uri:Dynamic = DynamicAccess.field(folder, "uri");
 				if (uri is String)
 					result.push(uriPath(cast uri));
 			}
-		var root:Dynamic = Reflect.field(params, "rootUri");
+		var root:Dynamic = DynamicAccess.field(params, "rootUri");
 		if (result.length == 0 && (root is String))
 			result.push(uriPath(cast root));
 		return result;
@@ -1073,7 +1075,7 @@ class ProjectWorkspace {
 		var result = -1;
 		for (index in 0...configuration.classPathKeys.length)
 			if (Paths.keyContains(configuration.classPathKeys[index], candidateKey))
-				result = Std.int(Math.max(result, configuration.classPaths[index].byteLength()));
+				result = Math.max(result, configuration.classPaths[index].byteLength()).toInt();
 		return result;
 	}
 
@@ -1097,7 +1099,7 @@ private class LinkSpelling {
 		// would map the drive to wherever the process happens to run.
 		for (ancestor in Path.of(anchor).ancestors()) {
 			var directory = ancestor.toString();
-			if (~/^[A-Za-z]:\/?$/.match(directory))
+			if (Regex.compile("^[A-Za-z]:/?$").unwrap().isMatch(directory))
 				break;
 			if (HostFiles.exists(directory)) {
 				var resolved = Paths.normalize(HostFiles.fullPath(directory));

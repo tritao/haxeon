@@ -3,10 +3,12 @@ package editor.lsp;
 import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import compiler.driver.ProcessMemory;
+import runtime.NumberText;
 import std.bytes.Bytes;
 import std.io.BufferedReader;
 import std.io.Stdio;
 import std.process.Environment;
+import std.text.Format;
 import std.text.StringBuilder;
 import std.thread.Mutex;
 
@@ -37,7 +39,7 @@ class LspMain {
 			else if (argument.startsWith("--unit-cache=") && argument != "--unit-cache=")
 				unitCache = argument.removePrefix("--unit-cache=");
 			else if (argument.startsWith("--warm-projects=")) {
-				var count = Std.parseInt(argument.removePrefix("--warm-projects="));
+				var count = NumberText.parseIntPrefix(argument.removePrefix("--warm-projects="));
 				if (count == null || count < 1)
 					throw new InternalError('$argument: the number of projects must be at least 1');
 				warmProjects = count;
@@ -87,7 +89,7 @@ class LspMain {
 					break;
 				var lower = header.toLowerCase();
 				if (lower.startsWith("content-length:"))
-					contentLength = Std.parseInt(lower.removePrefix("content-length:").trim()) ?? -1;
+					contentLength = NumberText.parseIntPrefix(lower.removePrefix("content-length:").trim()) ?? -1;
 			}
 			if (ended)
 				break;
@@ -130,7 +132,7 @@ class LspMain {
 				escaped = new StringBuilder();
 			var at = bytes.textIndex(offset);
 			escaped.append(json.slice(start, at));
-			escaped.append("\\u00" + StringTools.hex(code, 2));
+			escaped.append("\\u00" + Format.hex(code, 2).toUpperCase());
 			start = json.indexAfter(at);
 		}
 		if (escaped == null)

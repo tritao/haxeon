@@ -17,6 +17,7 @@ import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
 import project.PathGlob;
 import workspace.WorkspaceFiles;
+import runtime.DynamicAccess;
 
 /** A manifest the workspace reaches: one project of the workspace or a path dependency of one, however deep. */
 private class LayeringUnit {
@@ -204,7 +205,7 @@ class LayeringLint {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
 			lint.addUnit(Paths.normalize(HostFiles.absolutePath(manifestPath)));
-		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
+		lint.units.sort((left, right) -> std.Comparison.compare(left.manifest, right.manifest));
 		lint.loadSplitPackagePolicy(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
 		lint.checkSplitPackages();
@@ -216,7 +217,7 @@ class LayeringLint {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
 			lint.addUnit(Paths.normalize(HostFiles.absolutePath(manifestPath)));
-		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
+		lint.units.sort((left, right) -> std.Comparison.compare(left.manifest, right.manifest));
 		lint.loadUnusedDependencyAllowlist(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
 		lint.checkUnusedDependencies();
@@ -228,7 +229,7 @@ class LayeringLint {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
 			lint.addUnit(Paths.normalize(HostFiles.absolutePath(manifestPath)));
-		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
+		lint.units.sort((left, right) -> std.Comparison.compare(left.manifest, right.manifest));
 		lint.loadUndeclaredDependencyAllowlist(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
 		lint.checkUndeclaredDependencies();
@@ -240,7 +241,7 @@ class LayeringLint {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
 			lint.addUnit(Paths.normalize(HostFiles.absolutePath(manifestPath)));
-		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
+		lint.units.sort((left, right) -> std.Comparison.compare(left.manifest, right.manifest));
 		var applicationOnly = lint.applyPolicy(policyPath);
 		lint.loadSplitPackagePolicy(workspacePath, policyPath);
 		lint.assignFiles();
@@ -255,8 +256,9 @@ class LayeringLint {
 	function sortedFindings():Array<String> {
 		findings.sort((left, right) -> {
 			if (left.path != right.path)
-				return Reflect.compare(left.path, right.path);
-			return left.line != right.line ? left.line - right.line : Reflect.compare(left.message, right.message);
+				return std.Comparison.compare(left.path, right.path);
+			return left.line != right.line
+				? left.line - right.line : std.Comparison.compare(left.message, right.message);
 		});
 		return [for (finding in findings) '${finding.path}:${finding.line}: ${finding.message}'];
 	}
@@ -276,7 +278,7 @@ class LayeringLint {
 		unitByManifest.set(manifest, unit);
 		units.push(unit);
 		var names = [for (name in parsed.dependencies.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var location = switch parsed.dependencies.get(name).source {
 				case project.sources.PackageSource.Path(path) | project.sources.PackageSource.Workspace(path): path;
@@ -301,13 +303,13 @@ class LayeringLint {
 			WorkspaceManifest.isToml(policyPath) ? TomlDocument.parse(content) : DynamicJson.parse(content);
 		} catch (error:Exception)
 			throw new InternalError('Invalid layering policy $policyPath: $error');
-		var policy:Dynamic = Reflect.field(document, "layering");
+		var policy:Dynamic = DynamicAccess.field(document, "layering");
 		if (policy == null)
 			throw new InternalError('$policyPath has no "layering" key');
-		var layers:Null<Array<Array<String>>> = Reflect.field(policy, "layers"),
-			applicationNames:Null<Array<String>> = Reflect.field(policy, "applicationOnly"),
-			hasForbid = Reflect.hasField(policy, "forbid"),
-			hasForbidTransitive = Reflect.hasField(policy, "forbid-transitive"),
+		var layers:Null<Array<Array<String>>> = DynamicAccess.field(policy, "layers"),
+			applicationNames:Null<Array<String>> = DynamicAccess.field(policy, "applicationOnly"),
+			hasForbid = DynamicAccess.hasField(policy, "forbid"),
+			hasForbidTransitive = DynamicAccess.hasField(policy, "forbid-transitive"),
 			policyObj = ManifestObject.tryOf(policy, policyPath),
 			forbid = WorkspaceManifest.parseLayeringForbid(policyObj, policyPath),
 			forbidTransitive = WorkspaceManifest.parseLayeringForbidTransitive(policyObj, policyPath);
@@ -402,7 +404,7 @@ class LayeringLint {
 			for (entry in policy.list("exclude"))
 				excludes.push(entry);
 			var keys = [for (k in policy.allowUnusedDependencies.keys()) k];
-			keys.sort(Reflect.compare);
+			std.Comparison.sort(keys);
 			for (unitPattern in keys) {
 				validatePattern(unitPattern, path);
 				unusedDepAllowlist.push({
@@ -423,7 +425,7 @@ class LayeringLint {
 			for (entry in policy.list("exclude"))
 				excludes.push(entry);
 			var keys = [for (k in policy.allowUndeclaredDependencies.keys()) k];
-			keys.sort(Reflect.compare);
+			std.Comparison.sort(keys);
 			for (unitPattern in keys) {
 				validatePattern(unitPattern, path);
 				var deps = policy.allowUndeclaredDependencies.get(unitPattern) ?? [];
@@ -916,7 +918,7 @@ class LayeringLint {
 					entry
 			];
 			if (entries.length > 1) {
-				entries.sort((left, right) -> Reflect.compare(left.unit.manifest, right.unit.manifest));
+				entries.sort((left, right) -> std.Comparison.compare(left.unit.manifest, right.unit.manifest));
 				report(entries[1].file, 1,
 					'package $name is split across '
 					+ [for (entry in entries) '${entry.unit.name} (${entry.unit.manifest})'].join(", "));

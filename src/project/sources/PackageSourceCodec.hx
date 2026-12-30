@@ -1,6 +1,7 @@
 package project.sources;
 
 import compiler.core.InternalError;
+import runtime.DynamicAccess;
 
 /** Shared JSON representation for manifest and lockfile package sources. */
 class PackageSourceCodec {
@@ -23,16 +24,17 @@ class PackageSourceCodec {
 	public static function isWorkspaceInherited(raw:Dynamic, path:String):Bool {
 		if (raw == WORKSPACE)
 			return true;
-		if (raw == null || (raw is String) || !Reflect.isObject(raw) || (raw is Array))
+		if (raw == null || (raw is String) || !DynamicAccess.isObject(raw) || (raw is Array))
 			return false;
-		var workspaceValue:Dynamic = Reflect.field(raw, "workspace");
+		var workspaceValue:Dynamic = DynamicAccess.field(raw, "workspace");
 		if (!(workspaceValue is Bool))
 			return false;
 		if (!(cast workspaceValue:Bool))
 			throw new InternalError('$path "workspace" must be true or a non-empty path string');
-		var otherCount = (Reflect.field(raw, "path") == null ? 0 : 1) + (Reflect.field(raw, "git") == null ? 0 : 1)
-			+ (Reflect.field(raw, "registry") == null ? 0 : 1)
-			+ (Reflect.field(raw, "haxelib") == null ? 0 : 1);
+		var otherCount = (DynamicAccess.field(raw, "path") == null ? 0 : 1) + (DynamicAccess.field(raw, "git") == null
+			? 0 : 1)
+			+ (DynamicAccess.field(raw, "registry") == null ? 0 : 1)
+			+ (DynamicAccess.field(raw, "haxelib") == null ? 0 : 1);
 		if (otherCount > 0)
 			throw new InternalError('$path must declare exactly one package source');
 		return true;
@@ -44,13 +46,13 @@ class PackageSourceCodec {
 			throw new InternalError('$path "workspace" is only valid inside a package manifest inside a workspace');
 		if (raw is String)
 			return PackageSource.Registry(DEFAULT_REGISTRY, name, requiredString(raw, "version", path));
-		if (raw == null || !Reflect.isObject(raw) || (raw is Array))
+		if (raw == null || !DynamicAccess.isObject(raw) || (raw is Array))
 			throw new InternalError('$path must be a version range or an object with a package source');
-		var pathValue:Dynamic = Reflect.field(raw, "path"),
-			workspaceValue:Dynamic = Reflect.field(raw, "workspace"),
-			gitValue:Dynamic = Reflect.field(raw, "git"),
-			registryValue:Dynamic = Reflect.field(raw, "registry"),
-			haxelibValue:Dynamic = Reflect.field(raw, "haxelib"),
+		var pathValue:Dynamic = DynamicAccess.field(raw, "path"),
+			workspaceValue:Dynamic = DynamicAccess.field(raw, "workspace"),
+			gitValue:Dynamic = DynamicAccess.field(raw, "git"),
+			registryValue:Dynamic = DynamicAccess.field(raw, "registry"),
+			haxelibValue:Dynamic = DynamicAccess.field(raw, "haxelib"),
 			count = (pathValue == null ? 0 : 1) + (workspaceValue == null ? 0 : 1) + (gitValue == null ? 0 : 1)
 				+ (registryValue == null ? 0 : 1)
 				+ (haxelibValue == null ? 0 : 1);
@@ -87,7 +89,7 @@ class PackageSourceCodec {
 		};
 
 	static function requiredField(raw:Dynamic, field:String, path:String):String
-		return requiredString(Reflect.field(raw, field), field, path);
+		return requiredString(DynamicAccess.field(raw, field), field, path);
 
 	static function requiredString(value:Dynamic, field:String, path:String):String {
 		if (!(value is String) || (cast value:String).isEmpty())

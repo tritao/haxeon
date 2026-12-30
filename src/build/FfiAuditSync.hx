@@ -14,6 +14,7 @@ import project.PackageManifest;
 import project.ResolvedProject;
 import std.crypto.Sha256;
 import std.fs.Files;
+import std.regex.Regex;
 import std.text.StringBuilder;
 
 typedef DiscoveredFfiPackage = {
@@ -81,7 +82,7 @@ class FfiAuditSync {
 				continue;
 			if (line.startsWith(STAMP_PREFIX)) {
 				var hex = line.removePrefix(STAMP_PREFIX).trim();
-				return ~/^[0-9a-f]{64}$/.match(hex) ? hex : null;
+				return Regex.compile("^[0-9a-f]{64}$").unwrap().isMatch(hex) ? hex : null;
 			}
 			if (!line.startsWith("//"))
 				break;
@@ -157,7 +158,7 @@ class FfiAuditSync {
 		buf.append("\ndefines=");
 		buf.append(audit.config.defines.join("\x1f"));
 		var excludedKeys = [for (excluded in audit.excludeHeaders) relativeKey(audit.packageRoot, excluded)];
-		excludedKeys.sort(Reflect.compare);
+		std.Comparison.sort(excludedKeys);
 		buf.append("\nexcludeHeaders=");
 		buf.append(excludedKeys.join(","));
 		buf.append("\n");
@@ -326,8 +327,9 @@ class FfiAuditSync {
 
 		var ready:Array<Int> = [for (i in 0...count) if (inDegree[i] == 0) i];
 		function comparePlanned(a:Int, b:Int):Int {
-			var pkgCmp = Reflect.compare(rawPlanned[a].audit.packageName, rawPlanned[b].audit.packageName);
-			return pkgCmp != 0 ? pkgCmp : Reflect.compare(rawPlanned[a].audit.output, rawPlanned[b].audit.output);
+			var pkgCmp = std.Comparison.compare(rawPlanned[a].audit.packageName, rawPlanned[b].audit.packageName);
+			return pkgCmp != 0
+				? pkgCmp : std.Comparison.compare(rawPlanned[a].audit.output, rawPlanned[b].audit.output);
 		}
 		var sorted:Array<PlannedFfiAudit> = [];
 		while (ready.length > 0) {
@@ -504,7 +506,7 @@ class FfiAuditSync {
 
 		// Follow local path and workspace dependencies.
 		var depNames = [for (name in manifest.dependencies.keys()) name];
-		depNames.sort(Reflect.compare);
+		std.Comparison.sort(depNames);
 		for (depName in depNames) {
 			var dep = manifest.dependencies.get(depName);
 			if (dep == null)
@@ -597,21 +599,17 @@ class FfiAuditSync {
 	static function readHxiHeaderInfo(content:String):Null<{name:String, depends:Array<String>}> {
 		var brace = content.splitOnce("{");
 		var header = brace != null && !brace.before.isEmpty() ? brace.before : content;
-		var nameMatch = ~/\binterface\s+([A-Za-z_][A-Za-z0-9_]*)/;
-		if (!nameMatch.match(header))
+		var nameMatch = Regex.compile("\\binterface\\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
+		var found = nameMatch.find(header);
+		if (found == null)
 			return null;
-		var name = nameMatch.matched(1),
+		var name = found.group(1) ?? "",
 			depends:Array<String> = [],
-			depMatch = ~/@depends\s*\(([^)]*)\)/;
-		if (depMatch.match(header)) {
-			var raw = depMatch.matched(1),
-				strRegex = ~/"([^"]+)"/g,
-				cursor = raw;
-			while (strRegex.match(cursor)) {
-				depends.push(strRegex.matched(1));
-				cursor = strRegex.matchedRight();
-			}
-		}
+			depMatch = Regex.compile("@depends\\s*\\(([^)]*)\\)").unwrap();
+		var depList = depMatch.find(header);
+		if (depList != null)
+			for (quoted in Regex.compile("\"([^\"]+)\"").unwrap().findAll(depList.group(1) ?? ""))
+				depends.push(quoted.group(1) ?? "");
 		return {name: name, depends: depends};
 	}
 

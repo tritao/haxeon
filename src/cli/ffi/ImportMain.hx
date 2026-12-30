@@ -187,7 +187,7 @@ class ImportMain {
 				projectionFiles.push(projectionPath);
 			}
 			if (haxeSourceManifestPath != null) {
-				projectionFiles.sort(Reflect.compare);
+				std.Comparison.sort(projectionFiles);
 				Files.createDirectory(Paths.directory(haxeSourceManifestPath)).unwrap();
 				HostFiles.writeText(haxeSourceManifestPath, projectionFiles.join("\n") + "\n");
 			}

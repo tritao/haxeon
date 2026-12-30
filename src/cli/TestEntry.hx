@@ -93,7 +93,7 @@ class TestEntry {
 		var tests:Array<DiscoveredTest> = [],
 			files = sources.copy(),
 			enabled = ConditionalCompilation.defineMap(defines);
-		files.sort(Reflect.compare);
+		std.Comparison.sort(files);
 		for (path in files) {
 			if (!path.endsWith(".hx"))
 				continue;

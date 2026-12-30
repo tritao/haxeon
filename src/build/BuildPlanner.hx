@@ -26,7 +26,7 @@ import project.ShaderInputs;
 class BuildPlanner {
 	public static function nativeRuntime(environment:BuildEnvironment, ?variant:String):BuildPlan {
 		var id = new ArtifactId("haxeon", NativeRuntime, environment.target,
-			variant == null ? Std.string(environment.profile) : variant);
+			variant == null ? '${environment.profile}' : variant);
 		return new BuildPlan([id], [new Artifact(id)]);
 	}
 

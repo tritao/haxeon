@@ -168,7 +168,7 @@ class Value {
 		}
 		if (s.byteLength() < maxlen) {
 			var lchar = positive ? "0" : (base == 2 ? "1" : "F");
-			s = StringTools.lpad(s, lchar, maxlen);
+			s = s.padStart(maxlen, lchar);
 		}
 		return prefix + s;
 	}

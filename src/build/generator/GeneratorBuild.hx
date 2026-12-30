@@ -36,7 +36,7 @@ class GeneratorBuild {
 		if (config.prefix != null)
 			result.push('--prefix=${config.prefix}');
 		var unitKinds = [for (kind in config.unitTypes.keys()) kind];
-		unitKinds.sort(Reflect.compare);
+		std.Comparison.sort(unitKinds);
 		for (kind in unitKinds)
 			result.push('--unit-type=$kind=${config.unitTypes.get(kind)}');
 		return result;

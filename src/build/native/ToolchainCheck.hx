@@ -4,6 +4,8 @@ import platform.HostFiles;
 import std.process.Environment;
 import platform.Target;
 import platform.Target.TargetOs;
+import runtime.NumberText;
+import std.regex.Regex;
 
 /**
  * What `haxeon doctor` checks of the machine's C and C++ toolchain: what an app's runner and a package with C or C++ code
@@ -139,15 +141,16 @@ class ToolchainCheck {
 
 	/** The `[major, minor, patch]` a `cmake --version` output reports, or null when it reports none. */
 	public static function parseCMakeVersion(output:String):Null<Array<Int>> {
-		var pattern = ~/version ([0-9]+)\.([0-9]+)(\.([0-9]+))?/;
-		if (!pattern.match(output))
+		var pattern = Regex.compile("version ([0-9]+)\\.([0-9]+)(\\.([0-9]+))?").unwrap();
+		var found = pattern.find(output);
+		if (found == null)
 			return null;
-		var patch = pattern.matched(4);
+		var patch = found.group(4);
 		// The pattern matched digits, so every part parses.
 		return [
-			Std.parseInt(pattern.matched(1)) ?? 0,
-			Std.parseInt(pattern.matched(2)) ?? 0,
-			patch == null ? 0 : Std.parseInt(patch) ?? 0
+			NumberText.parseIntPrefix(found.group(1)) ?? 0,
+			NumberText.parseIntPrefix(found.group(2)) ?? 0,
+			patch == null ? 0 : NumberText.parseIntPrefix(patch) ?? 0
 		];
 	}
 

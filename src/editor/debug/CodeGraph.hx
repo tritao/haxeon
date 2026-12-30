@@ -166,7 +166,7 @@ class CodeGraph {
 		var blockStarts = this.blockStarts;
 		if (blockStarts == null) {
 			this.blockStarts = blockStarts = [for (p in blockPos.keys()) p];
-			blockStarts.sort(Reflect.compare);
+			std.Comparison.sort(blockStarts);
 		}
 		return blockStarts;
 	}

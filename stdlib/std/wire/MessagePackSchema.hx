@@ -4,6 +4,7 @@ import std.bytes.Bytes;
 import std.crypto.Sha256;
 import std.json.Json;
 import std.json.JsonValue;
+import std.regex.Regex;
 import std.text.StringBuilder;
 import std.text.TextCursor;
 
@@ -204,7 +205,7 @@ class MessagePackSchema {
 		validateNodes(fieldArray(value, "fields"), 0, true);
 		validateNodes(fieldArray(value, "arguments"), 0, true);
 		var hash = fieldString(value, "hash");
-		if (!~/^[0-9a-f]{64}$/.match(hash) || hash != descriptorHash(value))
+		if (!Regex.compile("^[0-9a-f]{64}$").unwrap().isMatch(hash) || hash != descriptorHash(value))
 			throw WireFailure(IncompatibleSchema('Writer descriptor content hash mismatch for "${fieldString(value, "name")}"'));
 	}
 

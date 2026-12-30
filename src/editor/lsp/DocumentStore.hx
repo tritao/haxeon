@@ -5,6 +5,7 @@ import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import editor.lsp.LspProtocol.LspRequestError;
+import runtime.DynamicAccess;
 import workspace.FileUri;
 
 /** One version of an open LSP document, with position conversion. Never changed: an edit makes the next version (`edited`). */
@@ -54,7 +55,7 @@ class LspDocument {
 		var replaced:Null<String> = null, edit:Null<DocumentEdit> = null;
 		for (change in changes) {
 			var text = stringField(change, "text"),
-				range:Dynamic = Reflect.field(change, "range");
+				range:Dynamic = DynamicAccess.field(change, "range");
 			if (range == null) {
 				replaced = text;
 				edit = null;
@@ -72,7 +73,7 @@ class LspDocument {
 				endOffset = current.offset(end.line, end.character);
 			if (endOffset < startOffset)
 				throw new InternalError("LSP document change range is reversed");
-			var rawLength:Dynamic = Reflect.field(change, "rangeLength");
+			var rawLength:Dynamic = DynamicAccess.field(change, "rangeLength");
 			if (rawLength != null) {
 				if (!(rawLength is Int) || rawLength < 0)
 					throw new InternalError('Field "rangeLength" must be a non-negative integer');
@@ -87,18 +88,18 @@ class LspDocument {
 	}
 
 	static function positionField(value:Dynamic, name:String):{line:Int, character:Int} {
-		var position:Dynamic = Reflect.field(value, name);
+		var position:Dynamic = DynamicAccess.field(value, name);
 		if (position == null)
 			throw new InternalError('Missing field "$name"');
-		var line:Dynamic = Reflect.field(position, "line"),
-			character:Dynamic = Reflect.field(position, "character");
+		var line:Dynamic = DynamicAccess.field(position, "line"),
+			character:Dynamic = DynamicAccess.field(position, "character");
 		if (!(line is Int) || !(character is Int))
 			throw new InternalError("LSP positions require integer line and character fields");
 		return {line: cast line, character: cast character};
 	}
 
 	static function stringField(value:Dynamic, name:String):String {
-		var field:Dynamic = Reflect.field(value, name);
+		var field:Dynamic = DynamicAccess.field(value, name);
 		if (!(field is String))
 			throw new InternalError('Field "$name" must be a string');
 		return cast field;

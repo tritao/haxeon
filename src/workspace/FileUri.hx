@@ -3,6 +3,8 @@ package workspace;
 import platform.HostSystem;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
+import std.regex.Regex;
+import std.text.Format;
 import std.text.StringBuilder;
 
 /**
@@ -23,7 +25,7 @@ class FileUri {
 			path = path.removePrefix("localhost");
 		path = decode(path);
 		// file:///C:/x carries a slash before the Windows drive letter.
-		return windows && ~/^\/[A-Za-z]:/.match(path) ? path.removePrefix("/") : path;
+		return windows && Regex.compile("^/[A-Za-z]:").unwrap().isMatch(path) ? path.removePrefix("/") : path;
 	}
 
 	/** The `file:` URI of an absolute path. */
@@ -32,7 +34,7 @@ class FileUri {
 			return path;
 		if (windows)
 			path = path.replace("\\", "/");
-		return (windows && ~/^[A-Za-z]:/.match(path) ? "file:///" : "file://") + encode(path);
+		return (windows && Regex.compile("^[A-Za-z]:").unwrap().isMatch(path) ? "file:///" : "file://") + encode(path);
 	}
 
 	/** Percent-decodes `text` as UTF-8, leaving a `%` that does not start an escape as it is. */
@@ -64,7 +66,7 @@ class FileUri {
 			if (unreserved(byte) || byte == "/".code || (byte == ":".code && windows && index == 1))
 				text.appendChar(byte);
 			else
-				text.append("%" + StringTools.hex(byte, 2));
+				text.append("%" + Format.hex(byte, 2).toUpperCase());
 		}
 		return text.toString();
 	}

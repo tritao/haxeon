@@ -2,12 +2,13 @@ package project;
 
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import runtime.DynamicAccess;
 
 /** Checks shared by the parsers of manifests, lockfiles and registry indexes. */
 class ManifestSchema {
 	/** Whether `value` is a table: `Reflect.isObject` is true of a string and an array too. */
 	public static function isObject(value:Dynamic):Bool
-		return value != null && Reflect.isObject(value) && !(value is Array) && !(value is String);
+		return value != null && DynamicAccess.isObject(value) && !(value is Array) && !(value is String);
 
 	/**
 	 * The format version `raw` gives, which must be the integer `expected`. A fraction (`1.5`), a string (`"1"`) or a missing
@@ -15,7 +16,7 @@ class ManifestSchema {
 	 */
 	public static function requireVersion(raw:Dynamic, expected:Int, path:String):Int {
 		var numeric:Float = if (raw is Int)(cast raw:Int) else if (raw is Float)(cast raw:Float) else Math.NaN;
-		if (Math.isNaN(numeric) || Math.ffloor(numeric) != numeric || Std.int(numeric) != expected)
+		if (Math.isNaN(numeric) || Math.ffloor(numeric) != numeric || numeric.toInt() != expected)
 			throw new InternalError('$path has an unsupported version "$raw" (the format is version $expected)');
 		return expected;
 	}
@@ -46,12 +47,13 @@ class ManifestSchema {
 		if (isObject(json)) {
 			if (!isObject(toml))
 				return false;
-			var fields = [for (field in Reflect.fields(json)) if (Reflect.field(json, field) != null) field];
-			if (fields.length != Reflect.fields(toml).length)
+			var fields =
+				[for (field in DynamicAccess.fields(json)) if (DynamicAccess.field(json, field) != null) field];
+			if (fields.length != DynamicAccess.fields(toml).length)
 				return false;
 			for (field in fields)
-				if (!Reflect.hasField(toml, field)
-					|| !sameValue(Reflect.field(json, field), Reflect.field(toml, field)))
+				if (!DynamicAccess.hasField(toml, field)
+					|| !sameValue(DynamicAccess.field(json, field), DynamicAccess.field(toml, field)))
 					return false;
 			return true;
 		}
@@ -82,7 +84,7 @@ class ManifestObject {
 		try {
 			parsed = DynamicJson.parse(content);
 		} catch (error:Exception) {
-			throw new InternalError('Could not parse ${kind == null ? "" : kind + " "}$path: ${Std.string(error)}');
+			throw new InternalError('Could not parse ${kind == null ? "" : kind + " "}$path: ${error}');
 		}
 		return of(parsed, path);
 	}
@@ -105,14 +107,14 @@ class ManifestObject {
 
 	/** Whether the table names `field`, even as null. */
 	public function has(field:String):Bool
-		return Reflect.hasField(raw, field);
+		return DynamicAccess.hasField(raw, field);
 
 	public function keys():Array<String>
-		return Reflect.fields(raw);
+		return DynamicAccess.fields(raw);
 
 	/** `field`'s value unchecked, for a value of more than one shape; null when it is left out. */
 	public function rawField(field:String):Dynamic
-		return Reflect.field(raw, field);
+		return DynamicAccess.field(raw, field);
 
 	public function requiredString(field:String):String
 		return nonEmptyString(rawField(field), field);

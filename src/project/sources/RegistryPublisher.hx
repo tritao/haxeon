@@ -7,6 +7,7 @@ import platform.HostFiles;
 import platform.ProcessRunner;
 import project.PackageManifest.PublishManifest;
 import project.sources.RegistryIndex.RegistryPackage;
+import runtime.DynamicAccess;
 import std.crypto.Sha256;
 import std.fs.Files;
 
@@ -66,24 +67,24 @@ class RegistryPublisher {
 			registryPackages:Map<String, RegistryPackage>):String {
 		var raw = PackageManifest.decodeResolved(manifestPath, HostFiles.readText(manifestPath)),
 			root = Paths.directory(manifestPath),
-			packageData:Dynamic = Reflect.field(raw, "package");
+			packageData:Dynamic = DynamicAccess.field(raw, "package");
 		if (packageData == null) {
 			packageData = {};
-			Reflect.setField(raw, "package", packageData);
+			DynamicAccess.setField(raw, "package", packageData);
 		}
 		PackageManifest.writeInheritedDefaults(raw, manifestPath);
-		var packageName:Null<String> = Reflect.field(packageData, "name");
-		Reflect.setField(packageData, "name", name);
-		Reflect.setField(packageData, "version", version);
-		Reflect.deleteField(raw, "publish");
-		var dependencies:Dynamic = Reflect.field(raw, "dependencies");
+		var packageName:Null<String> = DynamicAccess.field(packageData, "name");
+		DynamicAccess.setField(packageData, "name", name);
+		DynamicAccess.setField(packageData, "version", version);
+		DynamicAccess.deleteField(raw, "publish");
+		var dependencies:Dynamic = DynamicAccess.field(raw, "dependencies");
 		if (dependencies != null) {
-			var published:Dynamic = {}, names = Reflect.fields(dependencies);
-			names.sort(Reflect.compare);
+			var published:Dynamic = {}, names = DynamicAccess.fields(dependencies);
+			std.Comparison.sort(names);
 			for (dependency in names) {
-				var value:Dynamic = Reflect.field(dependencies, dependency);
+				var value:Dynamic = DynamicAccess.field(dependencies, dependency);
 				var source = PackageManifest.resolveDependencySource(value, dependency, manifestPath),
-					platforms:Dynamic = (value is String) ? null : Reflect.field(value, "platforms");
+					platforms:Dynamic = (value is String) ? null : DynamicAccess.field(value, "platforms");
 				switch source {
 					case PackageSource.Path(path) | PackageSource.Workspace(path):
 						var directory = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([root, path]));
@@ -95,7 +96,7 @@ class RegistryPublisher {
 								+ '"$dependency" is the directory $directory, which is not a package of the registry');
 						var parts = target.version.split(".");
 						var range = '^${parts[0]}.${parts.length > 1 ? parts[1] : "0"}';
-						Reflect.setField(published, target.name, platforms == null ? range : {
+						DynamicAccess.setField(published, target.name, platforms == null ? range : {
 							registry: PackageSourceCodec.DEFAULT_REGISTRY,
 							version: range,
 							platforms: platforms
@@ -103,33 +104,33 @@ class RegistryPublisher {
 					case _ if (PackageSourceCodec.isWorkspaceInherited(value, dependency)):
 						var encoded = PackageSourceCodec.encode(source);
 						if (platforms != null)
-							Reflect.setField(encoded, "platforms", platforms);
-						Reflect.setField(published, dependency, encoded);
+							DynamicAccess.setField(encoded, "platforms", platforms);
+						DynamicAccess.setField(published, dependency, encoded);
 					case _:
-						Reflect.setField(published, dependency, value);
+						DynamicAccess.setField(published, dependency, value);
 				}
 			}
-			Reflect.setField(raw, "dependencies", published);
+			DynamicAccess.setField(raw, "dependencies", published);
 		}
-		var friends:Null<Array<String>> = Reflect.field(packageData, "friends");
+		var friends:Null<Array<String>> = DynamicAccess.field(packageData, "friends");
 		if (friends != null && friends.length > 0) {
 			var renamed = registryNames(registryPackages);
-			Reflect.setField(packageData, "friends", [for (friend in friends) {
+			DynamicAccess.setField(packageData, "friends", [for (friend in friends) {
 				var name = renamed.get(friend);
 				name == null ? friend : name;
 			}]);
 		}
 		for (table in ["nativeFeatures", "nativeVariants"]) {
-			var settings:Dynamic = Reflect.field(raw, table);
+			var settings:Dynamic = DynamicAccess.field(raw, table);
 			if (settings == null)
 				continue;
 			var renamed = registryNames(registryPackages), published:Dynamic = {};
-			for (named in Reflect.fields(settings)) {
+			for (named in DynamicAccess.fields(settings)) {
 				var registryName = renamed.get(named);
-				Reflect.setField(published, registryName == null ? named : registryName,
-					Reflect.field(settings, named));
+				DynamicAccess.setField(published, registryName == null ? named : registryName,
+					DynamicAccess.field(settings, named));
 			}
-			Reflect.setField(raw, table, published);
+			DynamicAccess.setField(raw, table, published);
 		}
 		return PackageManifest.toToml(raw);
 	}
@@ -160,7 +161,7 @@ class RegistryPublisher {
 		}
 		add(root, "");
 		var vendored = [for (path in publish.vendor.keys()) path];
-		vendored.sort(Reflect.compare);
+		std.Comparison.sort(vendored);
 		for (path in vendored) {
 			var vendorPath = publish.vendor.get(path);
 			if (vendorPath == null)
@@ -235,13 +236,13 @@ class RegistryPublisher {
 				seen.set(path, true);
 				files.push(path);
 			}
-		files.sort(Reflect.compare);
+		std.Comparison.sort(files);
 		return files;
 	}
 
 	static function walk(root:String, relative:String, result:Array<String>):Void {
 		var entries = HostFiles.readDirectory(relative == "" ? root : Paths.join([root, relative]));
-		entries.sort(Reflect.compare);
+		std.Comparison.sort(entries);
 		for (entry in entries) {
 			if (entry == ".git" || entry == "build" || entry == "haxeon.lock" || entry == ".haxeon-checksum")
 				continue;
@@ -256,13 +257,13 @@ class RegistryPublisher {
 	static function checksumTree(root:String):String {
 		var fields:Array<String> = [];
 		collectChecksums(root, "", fields);
-		fields.sort(Reflect.compare);
+		std.Comparison.sort(fields);
 		return TextDigest.sha256(fields.join("\n"));
 	}
 
 	static function collectChecksums(root:String, relative:String, result:Array<String>):Void {
 		var entries = HostFiles.readDirectory(root);
-		entries.sort(Reflect.compare);
+		std.Comparison.sort(entries);
 		for (entry in entries) {
 			if (entry == ".haxeon-checksum")
 				continue;

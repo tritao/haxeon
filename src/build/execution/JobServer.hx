@@ -3,6 +3,7 @@ package build.execution;
 import compiler.core.Paths;
 import platform.HostFiles;
 import platform.HostSystem;
+import runtime.SystemRandom;
 import std.bytes.Bytes;
 import std.fs.FileHandle;
 import std.fs.Files;
@@ -48,7 +49,7 @@ class JobServer {
 	public static function start(directory:String, tokens:Int):Null<JobServer> {
 		if (HostSystem.isWindows() || tokens < 1)
 			return null;
-		var fifo = Paths.join([directory, "jobserver-" + Std.string(Std.random(1000000000)) + ".fifo"]);
+		var fifo = Paths.join([directory, "jobserver-" + '${SystemRandom.next(1000000000)}' + ".fifo"]);
 		try {
 			Files.createDirectory(directory).unwrap();
 			if (!new Command("mkfifo").args(["-m", "600", fifo]).status().match(Ok(Exited(0)))) {
@@ -62,7 +63,7 @@ class JobServer {
 		switch FileHandle.open(fifo, ReadWrite) {
 			case Ok(pool):
 				// A pool is a few bytes, far below what a FIFO buffers, so this write does not wait for a reader.
-				if (pool.write(Bytes.ofString(StringTools.lpad("", "+", tokens))).isOk())
+				if (pool.write(Bytes.ofString(("+").repeat(tokens))).isOk())
 					return new JobServer(fifo, tokens, pool);
 				_ = pool.close();
 			case Err(_):
@@ -112,7 +113,7 @@ class JobServer {
 		mutex.release();
 		if (held != null) {
 			if (waiting > 0)
-				_ = held.write(Bytes.ofString(StringTools.lpad("", "+", waiting)));
+				_ = held.write(Bytes.ofString(("+").repeat(waiting)));
 			leave();
 		}
 		removeFifo(path);

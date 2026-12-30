@@ -1,5 +1,6 @@
 package cli.diagnostics;
 
+import runtime.NumberText;
 import std.memory.Collector;
 import std.process.Environment;
 
@@ -16,7 +17,7 @@ class AllocationCensus {
 		if (file == null || file == "")
 			return false;
 		var bytes = Environment.variable("HAXEON_COMPILER_ALLOC_CENSUS_BYTES"),
-			every = bytes == null ? 1 << 20 : Std.parseInt(bytes);
+			every = bytes == null ? 1 << 20 : NumberText.parseIntPrefix(bytes);
 		Collector.startCensus(every ?? 1 << 20);
 		return true;
 	}

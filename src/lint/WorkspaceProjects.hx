@@ -67,7 +67,7 @@ class WorkspaceProjects {
 			seen.set(full, true);
 			dependencies.push({name: name, manifestPath: full});
 		}
-		dependencies.sort((left, right) -> Reflect.compare(left.name, right.name));
+		dependencies.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return projects.concat(dependencies);
 	}
 
@@ -108,7 +108,7 @@ class WorkspaceProjects {
 			paths.set(path, true);
 		}
 		var sorted = [for (path in paths.keys()) path];
-		sorted.sort(Reflect.compare);
+		std.Comparison.sort(sorted);
 		return {paths: sorted, rest: rest};
 	}
 

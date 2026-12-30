@@ -58,6 +58,6 @@ class TestManifest {
 		// Read as a number, not an Int: a JSON/TOML 1.5 must be refused, not truncated to 1 on the way in.
 		if (declared != Math.floor(declared) || declared < 1)
 			throw new InternalError('$owner: "shards" must be a whole number of at least 1');
-		return Std.int(declared);
+		return declared.toInt();
 	}
 }

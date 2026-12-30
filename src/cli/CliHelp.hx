@@ -471,7 +471,7 @@ class CliHelp {
 		for (group in GROUPS) {
 			lines.push(group.title + ":");
 			for (command in group.commands)
-				lines.push("  " + StringTools.rpad(command.name, " ", 16) + command.summary);
+				lines.push("  " + command.name.padEnd(16, " ") + command.summary);
 			lines.push("");
 		}
 		lines.push("Run 'haxeon help <command>' or 'haxeon <command> --help' for a command's options.");
@@ -629,7 +629,7 @@ class CliHelp {
 			var current = [i + 1];
 			for (j in 0...rightUnits.length) {
 				var substitution = previous[j] + (leftUnits[i] == rightUnits[j] ? 0 : 1);
-				current.push(Std.int(Math.min(substitution, Math.min(previous[j + 1] + 1, current[j] + 1))));
+				current.push(Math.min(substitution, Math.min(previous[j + 1] + 1, current[j] + 1)).toInt());
 			}
 			previous = current;
 		}

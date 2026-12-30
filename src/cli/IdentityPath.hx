@@ -41,7 +41,7 @@ class IdentityPath {
 			"--output",
 			scratch + "/identity.hl",
 			"--define",
-			"identity-graph=" + Std.int(Clock.unixTime())
+			"identity-graph=" + Clock.unixTime().toInt()
 		]));
 		if (status != 0)
 			return status;
@@ -95,7 +95,7 @@ class IdentityPath {
 				if (deps != null && deps.indexOf(to) >= 0)
 					importers.push(name);
 			}
-			importers.sort(Reflect.compare);
+			std.Comparison.sort(importers);
 			lines.push('Reachable modules that import $to directly (${importers.length}):');
 			for (importer in importers)
 				lines.push("  " + (parent.get(importer) == "" ? "(the module itself)" : parent.get(importer) + " -> ")

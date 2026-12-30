@@ -48,6 +48,10 @@ import std.fs.PublishedFile;
 import std.memory.Collector;
 import std.process.Environment;
 import std.random.SecureRandom;
+import runtime.DynamicAccess;
+import runtime.NumberText;
+import runtime.SystemRandom;
+import std.text.Format;
 
 /**
  * Private loopback worker for one project's build session. Exits after `HAXEON_COMPILER_IDLE_SECONDS`
@@ -86,7 +90,7 @@ class CompilerServer {
 			} else if (argument.startsWith(OWNER_OPTION)) {
 				if (owner != null)
 					throw new InternalError(USAGE);
-				owner = Std.parseInt(argument.removePrefix(OWNER_OPTION));
+				owner = NumberText.parseIntPrefix(argument.removePrefix(OWNER_OPTION));
 				if (owner == null)
 					throw new InternalError(USAGE);
 			} else if (argument.startsWith("-") || statePath != null)
@@ -336,7 +340,7 @@ class CompilerServer {
 						var stage = answered ? "background compile" : "compile";
 						println('$stage failed for ${request.entry}: ' + error.details());
 					} else if (answered)
-						println("background compile failed: " + Std.string(error));
+						println("background compile failed: " + '$error');
 					if (!answered)
 						try {
 							var failed = request;
@@ -345,7 +349,7 @@ class CompilerServer {
 								send(client, Diagnostics(new DiagnosticPrinter(failed,
 									session.sourcePlaces).errors(failure.diagnostics)));
 							} else
-								send(client, Message(Std.string(error)));
+								send(client, Message('$error'));
 							send(client, Status(1));
 						} catch (_:Exception) {}
 				}
@@ -384,7 +388,7 @@ class CompilerServer {
 					// Beside the census, which does not see them: the store's segments, mapped outside the collector's heap.
 					if (PeakProbe.on())
 						Console.writeError("store request-done mapped "
-							+ Std.string(Math.round(QueryStoreFiles.mappedBytes() / 1048576)) + " MB\n");
+							+ '${Math.round(QueryStoreFiles.mappedBytes() / 1048576)}' + " MB\n");
 					if (built != null && Environment.variable("HAXEON_COMPILER_CENSUS") != null
 						&& CompilerMemoryCensus.run(session))
 						running = false;
@@ -397,7 +401,7 @@ class CompilerServer {
 					idleDeadline = Clock.unixTime() + idleSeconds;
 			}
 		} catch (error:Exception) {
-			Console.writeError("Compiler server stopped: " + Std.string(error) + "\n");
+			Console.writeError("Compiler server stopped: " + '$error' + "\n");
 		}
 		recordLiveState(session);
 		if (once)
@@ -430,10 +434,10 @@ class CompilerServer {
 		var failure:Null<Exception> = null;
 		var fullModule = new FullModuleWrite();
 		// Stage every artifact so cancellation preserves the previous successful publication.
-		var staged:Dynamic = Reflect.copy(request);
+		var staged:Dynamic = DynamicAccess.copy(request);
 		var outputs:Array<{temporary:String, destination:String}> = [];
 		// Of one length whatever the number drawn, so the paths a build stages under allocate alike from one build to the next.
-		var stagingSuffix = ".request-" + StringTools.hex(Std.random(0x3fffffff), 8);
+		var stagingSuffix = ".request-" + Format.hex(SystemRandom.next(0x3fffffff), 8).toUpperCase();
 		for (field in [
 			"output",
 			"apiJsonOutput",
@@ -442,11 +446,11 @@ class CompilerServer {
 			"ffiHeader",
 			"baselineOutput"
 		]) {
-			var destination:Null<String> = Reflect.field(request, field);
+			var destination:Null<String> = DynamicAccess.field(request, field);
 			if (destination == null)
 				continue;
 			var temporary = destination + stagingSuffix;
-			Reflect.setField(staged, field, temporary);
+			DynamicAccess.setField(staged, field, temporary);
 			for (suffix in (field == "output" ? [
 				"",
 				".functions",
@@ -466,7 +470,7 @@ class CompilerServer {
 				outputs.push({temporary: temporary + suffix, destination: destination + suffix});
 		}
 		if (request.output != null)
-			Reflect.setField(staged, "publishedOutput", request.output);
+			DynamicAccess.setField(staged, "publishedOutput", request.output);
 		var promoted:Map<String, Bool> = [];
 		var output = request.output;
 		// A live patch is published mid-request, ahead of the module: the destination marker goes first so no host reloads
@@ -597,7 +601,7 @@ class CompilerServer {
 							if (HostFiles.exists(output.temporary))
 								HostFiles.deleteFile(output.temporary)
 						catch (_:Exception) {}
-					println("could not write the full module: " + Std.string(error));
+					println("could not write the full module: " + '$error');
 				}
 			}
 		};
@@ -640,7 +644,7 @@ class CompilerServer {
 				report = TypedLint.findFiles(lint.rule, files ?? [], lint.stdlib, kept);
 		} catch (error:Exception) {
 			kept.end();
-			println('lint ${lint.rule} left to a process of its own: ${Std.string(error)}');
+			println('lint ${lint.rule} left to a process of its own: ${error}');
 			return CompilerServerProtocol.LINT_OUTSIDE_PROGRAM;
 		}
 		kept.end();
@@ -863,7 +867,7 @@ class CompilerServer {
 	/** `PAUSE_SECONDS`, or `HAXEON_COMPILER_PAUSE_SECONDS`, which a test shortens. */
 	static function pauseTimeout():Float {
 		var value = Environment.variable("HAXEON_COMPILER_PAUSE_SECONDS"),
-			parsed = value == null ? Math.NaN : Std.parseFloat(value);
+			parsed = value == null ? Math.NaN : NumberText.parseFloat(value);
 		return parsed > 0 ? parsed : PAUSE_SECONDS;
 	}
 
@@ -873,7 +877,7 @@ class CompilerServer {
 	/** `DEAD_NAMES_KEPT`, or `HAXEON_COMPILER_DEAD_NAMES`, which a test lowers. */
 	static function deadNamesKept():Int {
 		var value = Environment.variable("HAXEON_COMPILER_DEAD_NAMES"),
-			parsed = value == null ? null : Std.parseInt(value);
+			parsed = value == null ? null : NumberText.parseIntPrefix(value);
 		return parsed == null || parsed < 1 ? DEAD_NAMES_KEPT : parsed;
 	}
 
@@ -920,13 +924,13 @@ class CompilerServer {
 			if (session.recordLiveState())
 				println('recorded live history: ${Math.round((Clock.unixTime() - started) * 1000)} ms');
 		} catch (error:Exception) {
-			println("could not record live history: " + Std.string(error));
+			println("could not record live history: " + '$error');
 		}
 	}
 
 	static function idleTimeout():Float {
 		var value = Environment.variable("HAXEON_COMPILER_IDLE_SECONDS"),
-			parsed = value == null ? null : Std.parseInt(value);
+			parsed = value == null ? null : NumberText.parseIntPrefix(value);
 		return parsed == null || parsed < 1 ? 90 : parsed;
 	}
 
