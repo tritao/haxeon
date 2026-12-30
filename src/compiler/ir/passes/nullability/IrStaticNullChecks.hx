@@ -299,7 +299,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 			}
 		}
 		var names = [for (name in helpers.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		if (names.length == 0) {
 			var target = cached != null ? cached : pendingCache;
 			if (target != null && memos != null && !memos.checks) {

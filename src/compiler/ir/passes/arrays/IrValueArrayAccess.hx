@@ -136,14 +136,14 @@ class IrValueArrayAccess {
 
 	public function natives():Array<IrNative> {
 		var natives = [for (native in declarations) native];
-		natives.sort((a, b) -> Reflect.compare(a.name, b.name));
+		natives.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		return natives;
 	}
 
 	function scalarOffset(slot:IrValueLaneSlot):Int {
 		var offset = slot.index * 1.0 * wordBits + slot.bitOffset;
 		if (offset > 0x7fffffff) throw new InternalError('Value lane offset is too large');
-		return Std.int(offset);
+		return Math.trunc(offset);
 	}
 
 	static function scalarSuffix(type:IrType):String return switch type {

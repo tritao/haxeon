@@ -518,7 +518,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 								break;
 							}
 					if (ok) {
-						var midPrevByKey = new haxe.ds.IntMap<Int>(), matchedPrev = new haxe.ds.IntMap<Bool>();
+						var midPrevByKey = new Map<Int, Int>(), matchedPrev = new Map<Int, Bool>();
 						for (old in prefixLen...prefixLen + midPrev)
 							midPrevByKey.set(prevFns[old].symbol.functionKey(), old);
 						for (i in prefixLen...prefixLen + midCur) {
@@ -689,7 +689,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		requested = [for (keyId => type in requests) {
 			keyId: keyId, id: keyId.name(), type: type
 		}];
-		requested.sort((a, b) -> Reflect.compare(a.id, b.id));
+		requested.sort((a, b) -> std.Comparison.compare(a.id, b.id));
 		// Named by the enum type, not by its place among the requests: an enum that starts or stops being requested renames no
 		// other helper, so the callers of the others keep their code. The box and view helpers keep the names their callers call.
 		var named = [for (request in requested) {
@@ -919,11 +919,11 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		var usedUnboxes = [for (id => type in unboxes) {
 			name: id.name(), type: type
 		}];
-		usedUnboxes.sort((a, b) -> Reflect.compare(a.name, b.name));
+		usedUnboxes.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		var tests = [for (id => test in typeTests) {
 			name: id.name(), test: test
 		}];
-		tests.sort((a, b) -> Reflect.compare(a.name, b.name));
+		tests.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		var session = stageMemos,
 			cache = prepareCacheEntry,
 			unboxKeyNames = [for (u in usedUnboxes) u.name],

@@ -84,7 +84,7 @@ class LambdaAlignment {
 		var names = [for (group in after.keys()) group];
 		// A group nested in a lambda has that lambda's name in its own, so it comes after it and sees it renamed.
 		names.sort((a, b) -> a.byteLength() != b.byteLength()
-			? a.byteLength() - b.byteLength() : Reflect.compare(a, b));
+			? a.byteLength() - b.byteLength() : std.Comparison.compare(a, b));
 		if (previous == null)
 			return {steps: steps, renamed: renamed, refused: names};
 		var current = [for (name => print in previous) name => print], before = groups(current);
@@ -128,7 +128,7 @@ class LambdaAlignment {
 				beforePlaceIndex = indexPlacesByGroup(beforePlaces);
 			}
 		}
-		refused.sort(Reflect.compare);
+		std.Comparison.sort(refused);
 		return {steps: steps, renamed: renamed, refused: refused};
 	}
 

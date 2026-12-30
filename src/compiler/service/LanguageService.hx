@@ -35,6 +35,7 @@ import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
 import std.collections.ReadonlyArray;
 import std.memory.Collector;
+import runtime.DynamicAccess;
 
 /** Editor-facing declaration summary, optionally marked as stale. */
 typedef DocumentSymbol = {
@@ -437,7 +438,7 @@ class LanguageService {
 			if (state.isSourceFile())
 				seen.set(name, true);
 		var result = [for (name in seen.keys()) name];
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -772,7 +773,7 @@ class LanguageService {
 		if (scope == null)
 			return null;
 		var normalized = [for (root in scope) comparablePhysicalPath(root)];
-		normalized.sort(Reflect.compare);
+		std.Comparison.sort(normalized);
 		return normalized;
 	}
 
@@ -928,7 +929,7 @@ class LanguageService {
 			PeakProbe.mark("lsp-recover-done");
 			throw error;
 		} catch (error:Exception) {
-			var message = Std.string(error);
+			var message = '$error';
 			if ((roots == null || roots.length == 0) && message == "Stack overflow")
 				recordAnalysisOutcome(entryModule, Failed(message));
 			throw error;
@@ -1471,7 +1472,7 @@ class LanguageService {
 		var deferred = [for (state in compiler.modules) if (state.deferredBodies != null) state.name];
 		if (deferred.length == 0)
 			return;
-		deferred.sort(Reflect.compare);
+		std.Comparison.sort(deferred);
 		var roots = [for (root in from.roots) if (compiler.modules.exists(root)) root];
 		analyzeForQuery(compiler.modules.exists(from.entry) ? from.entry : deferred[0], token, roots.concat(deferred),
 			[]);
@@ -1496,7 +1497,7 @@ class LanguageService {
 					releasedModules.push(state.name);
 			}
 			if (releasedModules.length > 0) {
-				releasedModules.sort(Reflect.compare);
+				std.Comparison.sort(releasedModules);
 				hydrateReleased(releasedModules, token);
 			}
 		}
@@ -1618,8 +1619,8 @@ class LanguageService {
 		var revision = snapshotRevision(state),
 			stale = revision != state.revision;
 		for (result in results) {
-			Reflect.setField(result, "revision", revision);
-			Reflect.setField(result, "stale", stale);
+			DynamicAccess.setField(result, "revision", revision);
+			DynamicAccess.setField(result, "stale", stale);
 		}
 	}
 

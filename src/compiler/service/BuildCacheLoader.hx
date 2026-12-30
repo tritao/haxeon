@@ -15,6 +15,8 @@ import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitLoader;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.query.QueryStoreIdentity;
+import runtime.DynamicAccess;
+import std.process.Environment;
 
 private enum CacheSetting {
 	Off;
@@ -89,7 +91,7 @@ class BuildCacheLoader {
 			if (envUnit != null && envUnit != "on")
 				candidates.push(envUnit);
 		}
-		for (roRoot in CompilationUnitCache.parseReadOnlyRoots(Sys.getEnv(CompilationUnitCache.READONLY_ENV)))
+		for (roRoot in CompilationUnitCache.parseReadOnlyRoots(Environment.variable(CompilationUnitCache.READONLY_ENV)))
 			candidates.push(roRoot);
 		var sdkEnv = firstNonEmptyEnv("HAXEON_SDK");
 		if (sdkEnv != null)
@@ -148,7 +150,7 @@ class BuildCacheLoader {
 			if (candidates.length == 0)
 				continue;
 			candidates.sort((left, right) -> left.mtime > right.mtime ? -1 : left.mtime < right.mtime ? 1
-				: Reflect.compare(left.path, right.path));
+				: std.Comparison.compare(left.path, right.path));
 			if (!digestComputed) {
 				digestComputed = true;
 				stdDigest = try CompilationUnitBuilder.computeStdlibSourceDigest(stdlib) catch (_:Exception) null;
@@ -197,11 +199,11 @@ class BuildCacheLoader {
 	}
 
 	static function firstNonEmptyEnv(primary:String, ?fallback:String):Null<String> {
-		var value = Sys.getEnv(primary);
+		var value = Environment.variable(primary);
 		if (value != null && value.trim() != "")
 			return value.trim();
 		if (fallback != null && fallback != "") {
-			value = Sys.getEnv(fallback);
+			value = Environment.variable(fallback);
 			if (value != null && value.trim() != "")
 				return value.trim();
 		}
@@ -238,7 +240,7 @@ class BuildCacheLoader {
 		} catch (_:Exception) {}
 		// Prefer the most recently used store directory when a cache root holds multiple configurations.
 		candidates.sort((left, right) -> left.used > right.used ? -1 : left.used < right.used ? 1
-			: Reflect.compare(left.dir, right.dir));
+			: std.Comparison.compare(left.dir, right.dir));
 
 		for (candidate in candidates) {
 			var read = QueryStoreFiles.readOnly(candidate.dir);
@@ -272,19 +274,19 @@ class BuildCacheLoader {
 		}
 		if (base == null)
 			return false;
-		var storedTarget:Null<String> = Reflect.field(base, "target");
+		var storedTarget:Null<String> = DynamicAccess.field(base, "target");
 		if (storedTarget == null || BackendTargets.parse(storedTarget) != BackendTargets.parse(target))
 			return false;
-		var rawDefines:Dynamic = Reflect.field(base, "defines");
+		var rawDefines:Dynamic = DynamicAccess.field(base, "defines");
 		if (!(rawDefines is Array))
 			return false;
-		var storedDefines:Array<String> = [for (d in cast(rawDefines, Array<Dynamic>)) Std.string(d)];
+		var storedDefines:Array<String> = [for (d in cast(rawDefines, Array<Dynamic>)) '$d'];
 		var effectiveStoredDefines = normalizeDefines(storedDefines.concat(BackendTargets.defines(storedTarget)),
 			storedTarget);
 		if (!sameStrings(effectiveStoredDefines, effectiveDefines))
 			return false;
-		var storedInterfaces = extractUserFfiTexts(Reflect.field(base, "interfaces")),
-			storedProjections = extractUserFfiTexts(Reflect.field(base, "projections"));
+		var storedInterfaces = extractUserFfiTexts(DynamicAccess.field(base, "interfaces")),
+			storedProjections = extractUserFfiTexts(DynamicAccess.field(base, "projections"));
 		if (storedInterfaces == null || storedProjections == null)
 			return false;
 		return sameStrings(storedInterfaces, ffiInterfaces) && sameStrings(storedProjections, ffiProjections);
@@ -311,7 +313,7 @@ class BuildCacheLoader {
 				seen.set(define, true);
 				result.push(define);
 			}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -324,15 +326,15 @@ class BuildCacheLoader {
 		for (entry in cast(raw, Array<Dynamic>)) {
 			if (entry == null)
 				return null;
-			var path:Null<String> = Reflect.field(entry, "path"),
-				text:Null<String> = Reflect.field(entry, "text");
+			var path:Null<String> = DynamicAccess.field(entry, "path"),
+				text:Null<String> = DynamicAccess.field(entry, "text");
 			if (text == null)
 				return null;
 			if (path != null && isWasmHostFfiPath(path))
 				continue;
 			texts.push(text);
 		}
-		texts.sort(Reflect.compare);
+		std.Comparison.sort(texts);
 		return texts;
 	}
 
@@ -352,7 +354,7 @@ class BuildCacheLoader {
 		if (texts == null || texts.length == 0)
 			return [];
 		var copy = texts.copy();
-		copy.sort(Reflect.compare);
+		std.Comparison.sort(copy);
 		return copy;
 	}
 

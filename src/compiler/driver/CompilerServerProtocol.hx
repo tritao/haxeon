@@ -3,6 +3,7 @@ package compiler.driver;
 import compiler.core.DiskFiles;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import runtime.ValueText;
 import std.bytes.Bytes;
 import std.io.Reader;
 import std.io.Writer;
@@ -907,9 +908,9 @@ class CompilerServerProtocol {
 		if (value.status != null)
 			return Status(value.status);
 		if (value.message != null)
-			return Message(Std.string(value.message));
+			return Message(ValueText.of(value.message));
 		if (value.diagnostics != null)
-			return Diagnostics(Std.string(value.diagnostics));
+			return Diagnostics('${value.diagnostics}');
 		if (value.file is String)
 			return FileDiagnostics(cast value.file, readDiagnostics(value.fileDiagnostics));
 		if (value.answer != null)

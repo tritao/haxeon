@@ -2,6 +2,7 @@ package compiler.doc;
 
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
+import std.regex.Regex;
 import std.text.TextCursor;
 
 /** Normalized Haxe documentation shared by editor and export tooling. */
@@ -140,21 +141,23 @@ class DocumentationTools {
 		};
 	}
 
-	static final API_TAG_PATTERN = ~/^@([a-z]+)(?:[ \t]+(.*))?$/;
-	static final API_PARAM_PATTERN = ~/^([^ \t]+)(?:[ \t]+(.*))?$/;
+	static final API_TAG_PATTERN = Regex.compile("^@([a-z]+)(?:[ \\t]+(.*))?$").unwrap();
+	static final API_PARAM_PATTERN = Regex.compile("^([^ \\t]+)(?:[ \\t]+(.*))?$").unwrap();
 
 	/** Keeps prose and tags separate for renderers; editor Markdown retains its current presentation. */
 	public static function forApi(documentation:Documentation):ApiModel.ApiDocumentation {
 		var body:Array<String> = [],
 			tags:Array<{name:String, parameter:Null<String>, text:String}> = [];
 		for (line in documentation.lines) {
-			if (API_TAG_PATTERN.match(line)) {
-				var name = API_TAG_PATTERN.matched(1), value = API_TAG_PATTERN.matched(2) ?? "", parameter = null;
+			var tag = API_TAG_PATTERN.find(line);
+			if (tag != null) {
+				var name = tag.group(1) ?? "", value = tag.group(2) ?? "", parameter = null;
 				switch name {
 					case "param":
-						if (API_PARAM_PATTERN.match(value)) {
-							parameter = API_PARAM_PATTERN.matched(1);
-							value = API_PARAM_PATTERN.matched(2) ?? "";
+						var named = API_PARAM_PATTERN.find(value);
+						if (named != null) {
+							parameter = named.group(1);
+							value = named.group(2) ?? "";
 						}
 					case "returns": name = "return";
 					case "exception": name = "throws";

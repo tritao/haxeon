@@ -41,14 +41,14 @@ class StaticInitializationOrder {
 		var leftName = leftParts.pop(), rightName = rightParts.pop();
 		var index = 0;
 		while (index < leftParts.length && index < rightParts.length) {
-			var order = Reflect.compare(leftParts[index], rightParts[index]);
+			var order = std.Comparison.compare(leftParts[index], rightParts[index]);
 			if (order != 0)
 				return order;
 			index++;
 		}
 		if (leftParts.length != rightParts.length)
 			return leftParts.length - rightParts.length;
-		return Reflect.compare(leftName, rightName);
+		return std.Comparison.compare(leftName, rightName);
 	}
 
 	/**
@@ -165,7 +165,7 @@ class StaticInitializationOrder {
 				if (field.isStatic && field.isDynamicMethod != true
 				&& !isFunctionExpression(field.initializer)) field.name
 		];
-		statics.sort(Reflect.compare);
+		std.Comparison.sort(statics);
 		for (field in statics) {
 			var id = SymbolTable.known(name + "." + field);
 			var initializer = id.isNone() ? null : initializers.get(id);

@@ -47,7 +47,7 @@ class HxiNameValidator {
 
 	public static function sortedKeys<T>(values:Map<String, T>):Array<String> {
 		var result = [for (name in values.keys()) name];
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 

@@ -73,7 +73,7 @@ class IrAllocationReport {
 			sources:compiler.core.SourceAnchor.SourceAnchors):Array<AllocationRootReport> {
 		var walker = new Walker(program, sources);
 		var roots = [for (fn in program.functions) if (matches(fn.name, patterns)) fn.name];
-		roots.sort(Reflect.compare);
+		std.Comparison.sort(roots);
 		return [for (root in roots) walker.from(root)];
 	}
 
@@ -189,7 +189,7 @@ private class Walker {
 		objects = compiler.ir.IrProgramIndex.of(program).objectsById();
 		for (object in program.objects) {
 			if (object.base != null) {
-				var base = Std.string(object.base);
+				var base = '${object.base}';
 				var list = children.get(base);
 				if (list == null)
 					children.set(base, list = []);
@@ -362,7 +362,7 @@ private class Walker {
 			for (candidate in descriptor.methods)
 				if (candidate.name == method)
 					return candidate.functionName.name;
-			name = descriptor.base == null ? null : Std.string(descriptor.base);
+			name = descriptor.base == null ? null : '${descriptor.base}';
 			steps++;
 		}
 		return null;
@@ -412,7 +412,7 @@ private class Walker {
 					direct.push(object.name);
 					break;
 				}
-		direct.sort(Reflect.compare);
+		std.Comparison.sort(direct);
 		var result = withDescendants(direct);
 		implementorCache.set(interfaceName, result);
 		return result;

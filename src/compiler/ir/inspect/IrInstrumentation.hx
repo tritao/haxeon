@@ -8,6 +8,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
+import std.regex.Regex;
 import std.text.StringBuilder;
 
 /**
@@ -19,8 +20,8 @@ class IrInstrumentationScope {
 	public final include:Array<String>;
 	public final exclude:Array<String>;
 
-	final includePatterns:Array<EReg>;
-	final excludePatterns:Array<EReg>;
+	final includePatterns:Array<Regex>;
+	final excludePatterns:Array<Regex>;
 
 	public function new(include:Array<String>, exclude:Array<String>) {
 		this.include = include.length == 0 ? ["*"] : include;
@@ -45,10 +46,10 @@ class IrInstrumentationScope {
 	public function covers(functionName:String):Bool {
 		var subject = declaringName(functionName);
 		for (pattern in excludePatterns)
-			if (pattern.match(subject))
+			if (pattern.isMatch(subject))
 				return false;
 		for (pattern in includePatterns)
-			if (pattern.match(subject))
+			if (pattern.isMatch(subject))
 				return true;
 		return false;
 	}
@@ -64,9 +65,9 @@ class IrInstrumentationScope {
 		return declared == null ? prefix.after : declared.before;
 	}
 
-	static function compile(pattern:String):EReg {
+	static function compile(pattern:String):Regex {
 		var body = [for (part in pattern.split("*")) escape(part)].join(".*");
-		return new EReg("^" + body + "(\\..*)?$", "");
+		return Regex.compile("^" + body + "(\\..*)?$").unwrap();
 	}
 
 	static function escape(text:String):String {

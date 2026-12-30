@@ -21,6 +21,8 @@ import compiler.ffi.hxi.HxiModel.HxiOwnership;
 import compiler.ffi.hxi.HxiModel.HxiHandleDisposition;
 import compiler.doc.Documentation.DocumentationComment;
 import compiler.doc.Documentation.DocumentationTools;
+import runtime.NumberText;
+import std.regex.Regex;
 
 /** Builds a raw typed HXI model and reports syntax errors. */
 class HxiParser {
@@ -70,10 +72,12 @@ class HxiParser {
 	 * needs only that: which projections belong to which interfaces (`project.PackageResolver`).
 	 */
 	public static function interfaceOf(path:String, text:String):String {
-		var header = ~/^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*interface\s+([A-Za-z_][A-Za-z0-9_]*)/;
-		if (!header.match(text))
+		var header =
+			Regex.compile("^(?:\\s+|//[^\\n]*|/\\*[\\s\\S]*?\\*/)*interface\\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
+		var found = header.find(text);
+		if (found == null)
 			throw new InternalError('Invalid FFI interface "$path": it does not start with "interface NAME"');
-		return header.matched(1);
+		return found.group(1) ?? "";
 	}
 
 	function new(source:SourceFile) {
@@ -327,7 +331,7 @@ class HxiParser {
 		if (isHexInteger(token.text))
 			value = parseHex(token.text);
 		else if (isIntegerLiteral(token.text))
-			value = Std.parseInt(token.text);
+			value = NumberText.parseIntPrefix(token.text);
 		if (value == null)
 			return fail('Expected enum integer expression, got "${token.text}"', token.span);
 		advance();
@@ -425,7 +429,7 @@ class HxiParser {
 			var element = parseType();
 			expect(",");
 			var text = integer(),
-				length = Std.parseInt(text) ?? fail('Array length $text is out of range', previous().span);
+				length = NumberText.parseIntPrefix(text) ?? fail('Array length $text is out of range', previous().span);
 			expect(">");
 			return Array(element, length);
 		}

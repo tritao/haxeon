@@ -90,7 +90,7 @@ class CImage {
 				default:
 			}
 		var sorted = [for (key in keys.keys()) key];
-		sorted.sort(Reflect.compare);
+		std.Comparison.sort(sorted);
 		for (key in sorted) {
 			var shapes = [for (code in key.codePoints()) String.fromCharCode(code)],
 				result = shapes[0],
@@ -147,7 +147,7 @@ class CImage {
 	 */
 	static function assignments(buffer:CText, name:String, parameters:String, arguments:String, count:Int,
 			assign:(Int) -> Void):Void {
-		var parts = Std.int((count + ASSIGNMENTS - 1) / ASSIGNMENTS);
+		var parts = Math.trunc((count + ASSIGNMENTS - 1) / ASSIGNMENTS);
 		for (part in 0...parts) {
 			buffer.add('HLC_ONCE static void ${name}_$part( $parameters ) {');
 			var end = (part + 1) * ASSIGNMENTS;
@@ -215,7 +215,7 @@ class CImage {
 	 * one. Each entry is where the name starts in `hlc_c_names` and the function's slot.
 	 */
 	function functionNames(buffer:CText, slots:Array<Int>):Void {
-		slots.sort((a, b) -> Reflect.compare(module.cNames[a], module.cNames[b]));
+		slots.sort((a, b) -> std.Comparison.compare(module.cNames[a], module.cNames[b]));
 		var names = new std.bytes.BytesBuffer(), entries = new CText();
 		for (slot in slots) {
 			entries.add("\n\t{").int(names.length).add(",").int(slot).add("},");
@@ -319,7 +319,7 @@ class CImage {
 		// The C compiler's line table keeps a `#line` path relative to its working directory when the path is under it, so the
 		// stack traces read the paths as written from here (`hlc_stack.c`).
 		var paths = [for (pathId in module.sourcePaths.keys()) pathId.name()];
-		paths.sort(Reflect.compare);
+		std.Comparison.sort(paths);
 		buffer.add('const int hlc_source_path_count = ${paths.length};\n');
 		buffer.add("const char *const hlc_source_paths[] = {");
 		for (path in paths)

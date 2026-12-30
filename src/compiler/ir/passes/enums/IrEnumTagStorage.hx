@@ -104,7 +104,7 @@ class IrEnumTagStorage {
 	 * boxed carrier at an escape (`boxAdapter`, `unboxAdapter`).
 	 */
 	public static function adapterInput(declaration:IrEnum):String
-		return Std.string(declaration.cases.length);
+		return '${declaration.cases.length}';
 
 	/** The adapter `boxName` that boxes a tag of `declaration` as its nominal enum, null for the absent tag. */
 	public static function boxAdapter(declaration:IrEnum, boxName:String):IrFunction {

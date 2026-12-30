@@ -13,6 +13,8 @@ import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
+import runtime.ValueText;
+import std.text.Format;
 
 /** The functions of one Haxe module, by index into `CModule.emit`'s function list, in slot order. */
 private typedef HlcModuleGroup = {
@@ -281,8 +283,9 @@ class CModule {
 				buffer.appendChar("\\".code);
 				buffer.appendChar(byte);
 			} else if (byte < 32 || byte > 126)
-				buffer.append("\\" + StringTools.hex((byte >> 6) & 3) + StringTools.hex((byte >> 3) & 7)
-					+ StringTools.hex(byte & 7));
+				buffer.append("\\" + Format.hex((byte >> 6) & 3).toUpperCase()
+					+ Format.hex((byte >> 3) & 7).toUpperCase()
+					+ Format.hex(byte & 7).toUpperCase());
 			else
 				buffer.appendChar(byte);
 		}
@@ -553,7 +556,7 @@ class CModule {
 			for (field in owner.fields)
 				if (field.name == name)
 					return compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout);
-			owner = owner.base == null ? null : object(Std.string(owner.base));
+			owner = owner.base == null ? null : object(ValueText.of(owner.base));
 		}
 		return null;
 	}
@@ -680,7 +683,7 @@ class CModule {
 		for (slot in 0...slotTypes.length)
 			if (slotTypes[slot] >= 0 && !native[slot] && !defined.exists(slot))
 				throw new InternalError('C backend: slot $slot (${slotName(slot)}) has no IR function');
-		files.sort((a, b) -> Reflect.compare(a.path, b.path));
+		files.sort((a, b) -> std.Comparison.compare(a.path, b.path));
 		var text = new CText(), previous = inputs.memo;
 		header(text);
 		var result = [HlcFile.of("hlc.h", text, directory, previous == null ? null : previous.files.get("hlc.h"))];
@@ -864,7 +867,7 @@ class CModule {
 		for (path in paths)
 			distinct.set(SymbolTable.intern(path), true);
 		var sorted = [for (id in distinct.keys()) id.name()];
-		sorted.sort(Reflect.compare);
+		std.Comparison.sort(sorted);
 		for (path in sorted) {
 			var base = path == "" ? "generated" : Paths.withoutExtension(Paths.withoutDirectory(path));
 			var name = identifier(base), suffix = 1;
@@ -1006,7 +1009,7 @@ class CModule {
 		var keyed = [for (index in set.keys()) {
 			index: index, name: name(index)
 		}];
-		keyed.sort((a, b) -> Reflect.compare(a.name, b.name));
+		keyed.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		return [for (entry in keyed) entry.index];
 	}
 

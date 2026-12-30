@@ -27,6 +27,7 @@ import compiler.ir.Ir;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 import compiler.ir.reuse.IrResultCodec.IrStepCodec;
 import compiler.ir.reuse.IrStepKey;
+import runtime.EnumOf;
 
 /** A direct call `rewriteCalls` replaces by one to a scalar clone, decided on the body before any row of it changes. */
 private typedef ScalarCallPlan = {
@@ -468,7 +469,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				closureTargets.set(name, true);
 		}
 		var sortedClosures = [for (name in closureTargets.keys()) name];
-		sortedClosures.sort(Reflect.compare);
+		std.Comparison.sort(sortedClosures);
 		if (!sameNames(sortedClosures, prev.closureTargets))
 			return false;
 		var prevCand:Map<String, Bool> = [for (name in prev.candidates) name => true];
@@ -676,7 +677,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	function chosen():ScalarArgumentChoice {
 		function sorted(keys:Iterator<String>):Array<String> {
 			var names = [for (name in keys) name];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			return names;
 		}
 		return {
@@ -738,7 +739,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				closureTargets.set(name, true);
 		}
 		var sortedClosures = [for (name in closureTargets.keys()) name];
-		sortedClosures.sort(Reflect.compare);
+		std.Comparison.sort(sortedClosures);
 		closureTargetsChosen = sortedClosures;
 		// Methods that call out may snapshot only a fresh receiver: a field place can be changed by an alias
 		// while the method runs, and must keep its original receiver ABI.
@@ -1421,7 +1422,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 								&& !onlyForeign(specialized, out))
 								return true;
 						}
-						if (valueResult && Type.enumEq(resultType, Obj(SymbolTable.intern(name)))
+						if (valueResult && EnumOf.enumEq(resultType, Obj(SymbolTable.intern(name)))
 							&& !places.contains(out))
 							return true;
 					case IrOpcode.Call, IrOpcode.MethodCall:

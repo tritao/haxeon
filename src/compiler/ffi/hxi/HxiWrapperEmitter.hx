@@ -11,6 +11,7 @@ import compiler.ffi.hxi.HxiModel.HxiDocumentation;
 import compiler.ffi.hxi.HxiModel.HxiHandleDisposition;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiModel.HxiParameter;
+import runtime.NumberText;
 
 /** An element read through a native array projection. */
 private typedef ProjectedArrayElement = {
@@ -199,7 +200,7 @@ class HxiWrapperEmitter {
 				if (spanElement == null)
 					throw new InternalError('Missing span element for "${fn.name}"');
 				emitSpanResultWrapper(output, publicName, rawName, argumentTypes, spanElement, countName,
-					Std.int(abi.pointerBits), model.documentation.get(fn.name));
+					abi.pointerBits, model.documentation.get(fn.name));
 			} else if (ownedHandleResult != null) {
 				emitOwnedHandleResultWrapper(output, publicName, rawName, argumentTypes, ownedHandleResult,
 					model.documentation.get(fn.name));
@@ -482,8 +483,8 @@ class HxiWrapperEmitter {
 					rawHaxeType: nullable ? 'Null<${HxiNameValidator.projectedTypeName(opaquePointee, profile)}>'
 						: HxiNameValidator.projectedTypeName(opaquePointee, profile),
 					code: 11,
-					size: Std.int(abi.pointerBits / 8),
-					alignment: Std.int(abi.pointerBits / 8),
+					size: Math.trunc(abi.pointerBits / 8),
+					alignment: Math.trunc(abi.pointerBits / 8),
 					structure: false,
 					handle: false,
 					flagsMask: null,
@@ -832,7 +833,7 @@ class HxiWrapperEmitter {
 						name: parameter.name,
 						count: count,
 						initialCapacity: initialCapacity(parameter),
-						stride: element == null ? Std.int(abi.pointerBits / 8) : element.size,
+						stride: element == null ? Math.trunc(abi.pointerBits / 8) : element.size,
 						buffer: false,
 						strings: strings,
 						element: element
@@ -853,7 +854,7 @@ class HxiWrapperEmitter {
 						memoryCountLimit = maxArrayCount(element.size),
 						nativeCountLimit = unsignedCountLimit(countParameter.type, abi),
 						maxCount = nativeCountLimit == null
-							? memoryCountLimit : Std.int(Math.min(memoryCountLimit, nativeCountLimit)),
+							? memoryCountLimit : Math.trunc(Math.min(memoryCountLimit, nativeCountLimit)),
 						capacity = '__capacity_${parameter.name}',
 						storage = '__out_${parameter.name}';
 					if (countArray != null)
@@ -1011,7 +1012,7 @@ class HxiWrapperEmitter {
 	static function initialCapacity(parameter:HxiParameter):Int {
 		var values = parameter.metadata == null ? null : parameter.metadata.get("initial_capacity");
 		// HxiValidator.validateInitialCapacity accepted only one positive integer.
-		return values == null || values.length != 1 ? 0 : Std.parseInt(values[0])
+		return values == null || values.length != 1 ? 0 : NumberText.parseIntPrefix(values[0])
 			?? throw new InternalError('Unvalidated @initial_capacity on "${parameter.name}"');
 	}
 
@@ -1181,7 +1182,7 @@ class HxiWrapperEmitter {
 			return [];
 		var name = parameter.name;
 		if (HxiCNativeEmitter.utf8ArrayPointer(parameter.type)) {
-			var pointerSize = Std.int(abi.pointerBits / 8);
+			var pointerSize = Math.trunc(abi.pointerBits / 8);
 			return [
 				'if ($name.length > ${maxArrayCount(pointerSize)}) throw new std.Exception("HXI input array exceeds the 256 MiB safety limit"); var __array_$name = __hxi_struct_storage(__hxi_struct_alloc($name.length * $pointerSize)); var __array_roots_$name = __hxi_struct_roots(__array_$name, $name.length + 1); for (__index in 0...$name.length) { var __text = __hxi_struct_utf8_copy($name[__index]); __array_roots_$name[__index + 1] = __text; __hxi_struct_set_borrowed_bytes(__array_$name, __index * $pointerSize, __text); }'
 			];
@@ -1219,7 +1220,7 @@ class HxiWrapperEmitter {
 		};
 
 	static function maxArrayCount(stride:Int):Int
-		return Std.int(268435456 / stride);
+		return Math.trunc(268435456 / stride);
 
 	static function unsignedCountLimit(type:compiler.ffi.hxi.HxiModel.HxiType, abi:HxiAbi):Null<Int>
 		return switch abi.classify(type) {

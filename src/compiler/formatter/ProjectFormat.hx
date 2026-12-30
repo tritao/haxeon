@@ -6,6 +6,7 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import compiler.formatter.FormatConfig.FormatConfigTools;
+import runtime.DynamicAccess;
 
 /**
  * The formatting of a source file, from its project: the nearest `format` section above it, else the standard style (tabs, 120
@@ -109,7 +110,7 @@ class ProjectFormat {
 		if (!DiskFiles.isDirectory(directory))
 			return null;
 		var names = DiskFiles.readDirectory(directory);
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var toml = workspaceFormatWithSuffix(directory, names, WORKSPACE_TOML_SUFFIX);
 		return toml != null ? toml : workspaceFormatWithSuffix(directory, names, WORKSPACE_JSON_SUFFIX);
 	}
@@ -147,19 +148,19 @@ class ProjectFormat {
 				? TomlDocument.parse(DiskFiles.readText(manifest)) : DynamicJson.parse(DiskFiles.readText(manifest))
 		catch (error:Exception)
 			throw new InternalError('$manifest: not valid ${isToml ? "TOML" : "JSON"}: $error');
-		var section:Dynamic = Reflect.field(raw, "format");
+		var section:Dynamic = DynamicAccess.field(raw, "format");
 		if (section == null)
 			return null;
 		return parse(section, manifest);
 	}
 
 	public static function parse(section:Dynamic, origin:String):FormatConfig {
-		if (section == null || !Reflect.isObject(section) || (section is String)
+		if (section == null || !DynamicAccess.isObject(section) || (section is String)
 			|| (section is Array))
 			throw new InternalError('$origin: "format" must be an object');
 		var spaces = false, indentWidth = 4, lineWidth = 120;
-		for (key in Reflect.fields(section)) {
-			var value:Dynamic = Reflect.field(section, key);
+		for (key in DynamicAccess.fields(section)) {
+			var value:Dynamic = DynamicAccess.field(section, key);
 			switch key {
 				case "indent":
 					if (value != "tabs" && value != "spaces")

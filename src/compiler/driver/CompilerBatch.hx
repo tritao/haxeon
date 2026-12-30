@@ -1,6 +1,7 @@
 package compiler.driver;
 
 import compiler.core.UsageError;
+import runtime.NumberText;
 
 /** One compile a batch file lists: where its output goes, and the compiler's command-line arguments. */
 typedef BatchRequest = {
@@ -27,7 +28,7 @@ class CompilerBatch {
 		var lines = text.split("\n"), next = 0, requests:Array<BatchRequest> = [];
 		// The file ends with a line break, after which `split` gives one empty string.
 		while (next + 1 < lines.length) {
-			var count = Std.parseInt(lines[next + 1]);
+			var count = NumberText.parseIntPrefix(lines[next + 1]);
 			if (count == null || next + 2 + count > lines.length)
 				throw new UsageError('$path: a request without its count of arguments, or with fewer arguments than its count');
 			requests.push({log: lines[next], arguments: lines.slice(next + 2, next + 2 + count)});
@@ -40,6 +41,6 @@ class CompilerBatch {
 	public static function text(requests:Array<BatchRequest>):String
 		return [
 			for (request in requests)
-				[request.log, Std.string(request.arguments.length)].concat(request.arguments).join("\n") + "\n"
+				[request.log, '${request.arguments.length}'].concat(request.arguments).join("\n") + "\n"
 		].join("");
 }

@@ -286,7 +286,7 @@ class IrTypedDispatch {
 				name: name, signature: signature
 			}
 		];
-		sorted.sort((a, b) -> Reflect.compare(a.name, b.name));
+		sorted.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		var objects = declarations.objects(), interfaces = declarations.interfaces();
 		var cacheSite = stageMemos == null ? 0 : stageMemos.warmSite(site.name),
 			cache = stageMemos != null ? stageMemos.typedDispatchCaches.active(stageMemos.checks, cacheSite) : null;
@@ -451,7 +451,7 @@ class IrTypedDispatch {
 			];
 			candidates.sort((a, b) -> {
 				var order = depth(b) - depth(a);
-				return order == 0 ? Reflect.compare(a.name, b.name) : order;
+				return order == 0 ? std.Comparison.compare(a.name, b.name) : order;
 			});
 			// The candidates with a method that takes the call's arguments, or the variable of an interface variable's hidden
 			// accessor, each with what its entry calls, reads or writes (`IrInterfaceDispatch.memberOf`).
@@ -673,7 +673,7 @@ class IrTypedDispatch {
 			}
 		}
 		var names = [for (name in named.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var object = objects.get(name);
 			lines.push(name + (object == null ? " undeclared" : object.isValue ? " value" : " reference"));

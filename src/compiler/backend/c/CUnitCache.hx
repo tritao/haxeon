@@ -219,7 +219,7 @@ class CUnitCache {
 		writeNames(out, usage.allocations, index -> module.allocationNames[index]);
 		writeNames(out, usage.functions, slot -> module.cNames[slot]);
 		var paths = [for (pathId in sourcePaths.keys()) pathId.name()];
-		paths.sort(Reflect.compare);
+		std.Comparison.sort(paths);
 		out.writeInt32(paths.length);
 		for (path in paths)
 			writeString(out, path);
@@ -381,7 +381,7 @@ class CUnitCache {
 		d.string(FORMAT);
 		d.bool(module.inlineAllocation);
 		var pureNames = [for (id in module.pureCalls.keys()) compiler.ir.IrSymbol.at(id).name];
-		pureNames.sort(Reflect.compare);
+		std.Comparison.sort(pureNames);
 		d.int(pureNames.length);
 		for (name in pureNames)
 			d.string(name);
@@ -389,14 +389,14 @@ class CUnitCache {
 		d.bytes(CanonicalIrCodec.encodeWalkTables(program.natives, program.cNatives, program.objects,
 			program.interfaces, program.enums, program.staticFields));
 		var objectNames = [for (object in program.objects) object.name];
-		objectNames.sort(Reflect.compare);
+		std.Comparison.sort(objectNames);
 		d.int(objectNames.length);
 		for (name in objectNames) {
 			d.string(name);
 			var id = compiler.core.Symbol.SymbolTable.known(name);
 			var nonNull = id.isNone() ? null : module.nonNullFieldsOfId(id);
 			var fieldNames = nonNull == null ? [] : [for (field in nonNull.keys()) field.name()];
-			fieldNames.sort(Reflect.compare);
+			std.Comparison.sort(fieldNames);
 			d.int(fieldNames.length);
 			for (field in fieldNames)
 				d.string(field);
@@ -429,7 +429,7 @@ class CUnitCache {
 			digestTypeDef(code.types[index], d);
 		}
 		var allocs = [for (index in module.allocationTypes.keys()) module.allocationNames[index]];
-		allocs.sort(Reflect.compare);
+		std.Comparison.sort(allocs);
 		d.int(allocs.length);
 		for (name in allocs)
 			d.string(name);
@@ -443,7 +443,7 @@ class CUnitCache {
 				|| (name != null && (name.startsWith("__") || name.startsWith("$"))))
 				implicitSlots.push({name: name ?? 'slot$slot', slot: slot});
 		}
-		implicitSlots.sort((a, b) -> Reflect.compare(a.name, b.name));
+		implicitSlots.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		d.int(implicitSlots.length);
 		for (entry in implicitSlots) {
 			d.string(entry.name);
@@ -579,7 +579,7 @@ class CUnitCache {
 
 	static function writeNames(out:BytesWriter, set:Map<Int, Bool>, nameOf:(Int) -> String):Void {
 		var names = [for (index in set.keys()) nameOf(index)];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		out.writeInt32(names.length);
 		for (name in names)
 			writeString(out, name);

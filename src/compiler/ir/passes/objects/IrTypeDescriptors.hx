@@ -336,7 +336,7 @@ class IrTypeDescriptors {
 			for (name => declaration in declarations.interfaces.readAll())
 				add(name, declaration.span, declaration.documentationMetadata);
 		}
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
@@ -390,7 +390,7 @@ class IrTypeDescriptors {
 			functions.push(byEnum(parametersNative, enums(), arms));
 		}
 		var declarations = [for (id in declared.keys()) id.name()];
-		declarations.sort(Reflect.compare);
+		std.Comparison.sort(declarations);
 		return {
 			natives: [
 				for (native in natives) if (native != classNative && native != enumNative && native != indexNative
@@ -414,7 +414,7 @@ class IrTypeDescriptors {
 			names = [for (name in enums.keys()) name];
 		names.sort((left, right) -> {
 			var leftGeneric = (enums.get(left) ?? left) == left, rightGeneric = (enums.get(right) ?? right) == right;
-			return leftGeneric == rightGeneric ? Reflect.compare(left, right) : leftGeneric ? 1 : -1;
+			return leftGeneric == rightGeneric ? std.Comparison.compare(left, right) : leftGeneric ? 1 : -1;
 		});
 		for (name in names) {
 			var matched = builder.createBlock(), next = builder.createBlock();
@@ -568,7 +568,7 @@ class IrTypeDescriptors {
 		var builder = new IrBuilder(),
 			value = builder.argument("value", Dyn),
 			tested = [for (name => declaration in enums) {name: name, declaration: declaration}];
-		tested.sort((left, right) -> Reflect.compare(left.name, right.name));
+		tested.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		for (entry in tested) {
 			var matched = builder.createBlock(), next = builder.createBlock();
 			declarations.set(SymbolTable.intern(entry.declaration), true);
@@ -615,7 +615,7 @@ class IrTypeDescriptors {
 			hash = builder.call(OBJECT_TYPE_HASH, [value], I32);
 		IrTypeHashDispatch.emit(builder, hash, [for (key in byHash.keys()) key], key -> {
 			var group = byHash.get(key) ?? [];
-			group.sort((left, right) -> Reflect.compare(left.name, right.name));
+			group.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 			for (entry in group) {
 				var matched = builder.createBlock(), next = builder.createBlock();
 				builder.branch(builder.call("__std_is_exact_type", [
@@ -746,7 +746,7 @@ class IrTypeDescriptors {
 				if (made.kinds[index] == IrStaticReferences.DESCRIBED)
 					add(made.names[index]);
 		}
-		result.sort((left, right) -> Reflect.compare(left.name, right.name));
+		result.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return result;
 	}
 
@@ -765,12 +765,12 @@ class IrTypeDescriptors {
 	 */
 	public static function initializers(descriptors:Array<TypeDescriptorContents>):Array<IrFunction> {
 		var parts:Array<IrFunction> = [];
-		var createCount = Std.int((descriptors.length + PART - 1) / PART);
+		var createCount = Math.trunc((descriptors.length + PART - 1) / PART);
 		for (index in 0...createCount)
 			parts.push(buildCreatePart(descriptors.slice(index * PART, (index + 1) * PART),
 				INITIALIZER + parts.length));
 		var withBase = descriptors.filter(descriptor -> descriptor.base != null);
-		var baseCount = Std.int((withBase.length + PART - 1) / PART);
+		var baseCount = Math.trunc((withBase.length + PART - 1) / PART);
 		for (index in 0...baseCount)
 			parts.push(buildBasePart(withBase.slice(index * PART, (index + 1) * PART), INITIALIZER + parts.length));
 		return parts;
@@ -1542,10 +1542,10 @@ class IrTypeDescriptorsKept {
 		var made:Array<IrFunction>;
 		if (initializersKept && prevDescriptors != null && prevDescriptors.length == currentDescriptors.length) {
 			var partSize = 128;
-			var createCount = Std.int((currentDescriptors.length + partSize - 1) / partSize);
+			var createCount = Math.trunc((currentDescriptors.length + partSize - 1) / partSize);
 			var prevWithBase = prevDescriptors.filter(d -> d.base != null);
 			var curWithBase = currentDescriptors.filter(d -> d.base != null);
-			var baseCount = Std.int((curWithBase.length + partSize - 1) / partSize);
+			var baseCount = Math.trunc((curWithBase.length + partSize - 1) / partSize);
 			if (prevWithBase.length == curWithBase.length && keptInitializers.length == createCount + baseCount) {
 				made = [];
 				for (p in 0...createCount) {

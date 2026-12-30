@@ -102,8 +102,56 @@ internal function nativeCopy(object:Dynamic):Dynamic {
 }
 #end
 
+#if !wasm
+@:hlNative("haxeon_runtime", "__json_value_kind")
+internal extern function nativeValueKind(value:Dynamic):Int;
+
+@:hlNative("haxeon_runtime", "__reflect_array_get")
+internal extern function nativeArrayGet(value:Dynamic, index:Int):Dynamic;
+
+@:hlNative("haxeon_runtime", "__reflect_array_length")
+internal extern function nativeArrayLength(value:Dynamic):Int;
+#else
+internal function nativeValueKind(value:Dynamic):Int {
+	if (value == null)
+		return 0;
+	if (value is String)
+		return 1;
+	if (value is Bool)
+		return 2;
+	if (value is Int)
+		return 3;
+	if (value is Float)
+		return 4;
+	if (value is Array)
+		return 5;
+	return 7;
+}
+
+internal function nativeArrayGet(value:Dynamic, index:Int):Dynamic
+	return (cast(value, Array<Dynamic>))[index];
+
+internal function nativeArrayLength(value:Dynamic):Int
+	return (cast(value, Array<Dynamic>)).length;
+#end
+
 @:hlNative("haxeon_runtime", "__reflect_is_function")
 internal extern function nativeIsFunction(value:Dynamic):Bool;
+
+/**
+ * What `value` is: 0 null, 1 a `String`, 2 a `Bool`, 3 an `Int`, 4 a `Float`, 5 an array, 6 a function, 7 anything else.
+ * Wasm does not tell a function apart and answers 7.
+ */
+inline function valueKind(value:Dynamic):Int
+	return nativeValueKind(value);
+
+/** The element at `index` of the array `value`, of any element type. */
+inline function arrayGet(value:Dynamic, index:Int):Dynamic
+	return nativeArrayGet(value, index);
+
+/** The length of the array `value`, of any element type. */
+inline function arrayLength(value:Dynamic):Int
+	return nativeArrayLength(value);
 
 /** `object.name`: an array's `length` and a string's methods too, as they are fields of them in Haxe. */
 inline function field(object:Dynamic, name:String):Dynamic {

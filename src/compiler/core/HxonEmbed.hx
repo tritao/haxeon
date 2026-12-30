@@ -7,6 +7,7 @@ import compiler.core.HxonParser.HxonImport;
 import compiler.core.HxonParser.HxonTerm;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
+import runtime.NumberText;
 
 /** One file of an embedded document: its path from the directory of the source that embeds it, and its text. */
 typedef HxonEmbedFile = {
@@ -209,12 +210,12 @@ class HxonEmbed {
 				case other: throw fault('Expected a boolean for $op, found ${describe(other)}', operand);
 			};
 		return switch term.expression {
-			case Decimal(spelling, ""): number(Std.parseFloat(spelling), "");
+			case Decimal(spelling, ""): number(NumberText.parseFloat(spelling), "");
 			case Decimal(spelling, suffix):
 				var known = unit(suffix);
 				if (known == null)
 					throw fault('Unknown unit "$suffix"', term);
-				number(Std.parseFloat(spelling) * known.factor, known.dimension);
+				number(NumberText.parseFloat(spelling) * known.factor, known.dimension);
 			case Text(text): Text(text);
 			case Boolean(flag): Boolean(flag);
 			case Nil: Nil;

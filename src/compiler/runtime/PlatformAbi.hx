@@ -40,7 +40,7 @@ class PlatformAbi {
 				modules.set(implementation, true);
 		}
 		var sorted = [for (implementation in modules.keys()) implementation];
-		sorted.sort(Reflect.compare);
+		std.Comparison.sort(sorted);
 		return sorted;
 	}
 

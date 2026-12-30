@@ -187,7 +187,7 @@ class IrFunctionEffects {
 	/** Sorted by name, so that the same effects are the same bytes in every process. */
 	static function writeEffects(effects:Map<Int, Int>, table:IrFunctionTable, output:QueryStoreWriter):Void {
 		var entries = [for (key => bits in effects) {name: IrStageMemos.functionName(key), key: key, bits: bits}];
-		entries.sort((left, right) -> Reflect.compare(left.name, right.name));
+		entries.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		output.int(entries.length);
 		for (entry in entries) {
 			output.writeNamed(IrStageMemos.functionKeys, entry.key, IrStageMemos.functionName);

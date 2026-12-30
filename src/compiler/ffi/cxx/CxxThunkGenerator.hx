@@ -55,15 +55,15 @@ class CxxThunkGenerator {
 		output.append("}\n\n");
 
 		var functions = model.functions.copy();
-		functions.sort((left, right) -> Reflect.compare(left.symbol, right.symbol));
+		functions.sort((left, right) -> std.Comparison.compare(left.symbol, right.symbol));
 		for (functionModel in functions)
 			if (functionModel.thunkSymbol != null)
 				emitFunction(output, functionModel);
 		var records = model.records.copy();
-		records.sort((left, right) -> Reflect.compare(left.qualifiedName, right.qualifiedName));
+		records.sort((left, right) -> std.Comparison.compare(left.qualifiedName, right.qualifiedName));
 		for (record in records) {
 			var methods = record.methods.copy();
-			methods.sort((left, right) -> Reflect.compare(left.symbol, right.symbol));
+			methods.sort((left, right) -> std.Comparison.compare(left.symbol, right.symbol));
 			for (method in methods)
 				if (method.thunkSymbol != null)
 					emitMethod(output, record, method);

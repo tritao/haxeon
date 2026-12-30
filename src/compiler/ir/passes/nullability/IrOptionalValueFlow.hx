@@ -82,7 +82,7 @@ class IrOptionalValueFlow {
 		var result = functions.copy();
 		if (!Maps.isEmpty(needed)) {
 			var names = [for (name in needed.keys()) name];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			for (name in names)
 				result.push(made(copyName(name), name, () -> {
 					var builder = new IrBuilder(),
@@ -96,11 +96,11 @@ class IrOptionalValueFlow {
 		if (!Maps.isEmpty(boxes) || !Maps.isEmpty(unboxes)) {
 			var shapes = new IrInlineValueLayout(declarations);
 			var allBoxes = [for (name in boxes.keys()) name];
-			allBoxes.sort(Reflect.compare);
+			std.Comparison.sort(allBoxes);
 			for (name in allBoxes)
 				result.push(made(boxName(name), name, () -> boxHelper(name, declarations, shapes)));
 			var allUnboxes = [for (name in unboxes.keys()) name];
-			allUnboxes.sort(Reflect.compare);
+			std.Comparison.sort(allUnboxes);
 			for (name in allUnboxes)
 				result.push(made(unboxName(name), name, () -> unboxHelper(name, declarations, shapes)));
 		}

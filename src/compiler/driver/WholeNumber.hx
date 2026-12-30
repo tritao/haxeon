@@ -4,7 +4,7 @@ package compiler.driver;
 class WholeNumber {
 	public static function text(value:Float):String {
 		var whole = Math.ffloor(value + 0.5);
-		var text = Std.string(whole);
+		var text = '$whole';
 		return text.removeSuffix(".0");
 	}
 }

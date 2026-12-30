@@ -202,7 +202,7 @@ class QueryStoreFormat {
 			return null;
 		return {first: output.getInt32(0), second: output.getInt32(4)};
 		#else
-		var bytes = try sys.io.File.getBytes(path) catch (_:Exception) null;
+		var bytes = try compiler.core.DiskFiles.readBytes(path) catch (_:Exception) null;
 		return bytes == null ? null : SegmentChecksum.of(bytes, 0);
 		#end
 	}
@@ -259,16 +259,16 @@ class QueryStoreFormat {
 		return (value << bits) | (value >>> (32 - bits));
 
 	static function round(lane:Int, word:Int):Int {
-		var mixed:haxe.Int32 = word;
+		var mixed:Int = word;
 		mixed *= CHECKSUM_P2;
 		mixed += lane;
-		var rotated:haxe.Int32 = rotl(mixed, 13);
+		var rotated:Int = rotl(mixed, 13);
 		rotated *= CHECKSUM_P1;
 		return rotated;
 	}
 
 	static function fold(lanes:Array<Int>, at:Int, length:Int):Int {
-		var value:haxe.Int32 = rotl(lanes[at], 1) + rotl(lanes[at + 1], 7) + rotl(lanes[at + 2],
+		var value:Int = rotl(lanes[at], 1) + rotl(lanes[at + 1], 7) + rotl(lanes[at + 2],
 			12) + rotl(lanes[at + 3], 18);
 		value ^= length;
 		value ^= value >>> 15;

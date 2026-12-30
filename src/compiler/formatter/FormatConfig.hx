@@ -36,6 +36,6 @@ class FormatConfigTools {
 	public static function continuationLevels(config:FormatConfig):Int {
 		if (config.indentWidth <= 0)
 			return 1;
-		return Std.int(Math.max(1, Math.ceil(config.continuationIndentWidth / config.indentWidth)));
+		return Math.trunc(Math.max(1, Math.ceil(config.continuationIndentWidth / config.indentWidth)));
 	}
 }

@@ -97,7 +97,7 @@ class IrEnumRuntimeTypes {
 					seen.set(name, true);
 					names.push(name);
 				}
-			for (index in Std.int(count * range / ranges)...Std.int(count * (range + 1) / ranges)) {
+			for (index in Math.trunc(count * range / ranges)...Math.trunc(count * (range + 1) / ranges)) {
 				var fn = functions[index];
 				visitFunction(fn, visit, note);
 			}

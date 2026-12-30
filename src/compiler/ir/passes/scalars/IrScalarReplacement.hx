@@ -659,11 +659,11 @@ class IrBodyScalarReplacement {
 			var after = -1;
 			for (_ => phi in phis) {
 				body.beginRow();
-				for (input in 0...Std.int(phiInputs.length / 3))
+				for (input in 0...Math.trunc(phiInputs.length / 3))
 					if (phiInputs[input * 3] == phi)
 						body.pushOperand(IrValueId.of(phiInputs[input * 3 + 2]));
 				var start = 0, first = true;
-				for (input in 0...Std.int(phiInputs.length / 3))
+				for (input in 0...Math.trunc(phiInputs.length / 3))
 					if (phiInputs[input * 3] == phi) {
 						var at = body.pushInt(phiInputs[input * 3 + 1]);
 						if (first)

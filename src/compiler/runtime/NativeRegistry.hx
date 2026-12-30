@@ -88,7 +88,7 @@ class NativeRegistry {
 
 	function sortedNames():Array<String> {
 		var names = [for (name in definitions.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 

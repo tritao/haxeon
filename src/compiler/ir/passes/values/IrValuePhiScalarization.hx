@@ -628,10 +628,10 @@ private class IrBodyValuePhis {
 			for (index in 0...shape.length) {
 				var entries = inputs[index];
 				body.beginRow();
-				for (entry in 0...Std.int(entries.length / 2))
+				for (entry in 0...Math.trunc(entries.length / 2))
 					body.pushOperand(IrValueId.of(entries[entry * 2 + 1]));
 				var start = 0;
-				for (entry in 0...Std.int(entries.length / 2)) {
+				for (entry in 0...Math.trunc(entries.length / 2)) {
 					var at = body.pushInt(entries[entry * 2]);
 					if (entry == 0)
 						start = at;

@@ -1197,7 +1197,7 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	/** The helpers asked for, by name, derived. */
 	public function helpers():Array<IrFunction> {
 		var names = [for (id in wanted.keys()) id.name()];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var made:Array<IrFunction> = [];
 		for (name in names) {
 			var found = wanted.get(SymbolTable.intern(name));

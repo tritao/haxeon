@@ -1,6 +1,7 @@
 package compiler.abi;
 
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
+import runtime.ValueText;
 
 /** Runtime-visible structural change that may require a domain reload. */
 enum AbiChange {
@@ -118,7 +119,7 @@ class PatchPlanner {
 		if (addsFunctions) {
 			reasons = [for (reason in reasons) if (!keepsLayout(reason, previous, next)) reason];
 		}
-		reasons.sort((a, b) -> Reflect.compare(Std.string(a), Std.string(b)));
+		reasons.sort((a, b) -> std.Comparison.compare(ValueText.of(a), ValueText.of(b)));
 		return reasons.length == 0 ? Patch : ReloadDomain(reasons);
 	}
 
@@ -220,7 +221,7 @@ class PatchPlanner {
 			?places:LambdaAlignment.LambdaPlaces):Array<String> {
 		var alignment = LambdaAlignment.align(previous, next, LambdaAlignment.PLANNING, places),
 			result = alignment.refused.concat(alignment.renamed);
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 

@@ -162,7 +162,7 @@ class IrNestedScalarReplacement {
 				}
 			}
 		}
-		for (entry in 0...Std.int(pending.length / 3))
+		for (entry in 0...Math.trunc(pending.length / 3))
 			linkStore(body, block, row, IrValueId.of(pending[entry * 3]), pending[entry * 3 + 1],
 				IrValueId.of(pending[entry * 3 + 2]), provenance);
 		body.removeRow(block, row);
@@ -385,7 +385,7 @@ class IrNestedScalarReplacement {
 				row = body.nextRow(row);
 			}
 		}
-		for (handler in 0...Std.int(handlers.length / 2)) {
+		for (handler in 0...Math.trunc(handlers.length / 2)) {
 			var block = handlers[handler * 2], position = handlers[handler * 2 + 1];
 			if (lastWrites[block] > position)
 				return false;

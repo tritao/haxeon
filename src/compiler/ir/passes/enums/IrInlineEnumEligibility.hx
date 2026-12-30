@@ -78,14 +78,14 @@ class IrInlineEnumEligibility {
 		return new compiler.ir.reuse.IrResultCodec<IrInlineEnumDecision>((value, table, output) -> {
 			compiler.ir.reuse.IrResultCodec.writeNameSet(value.allowed, output);
 			var reasonNames = [for (name in value.reasons.keys()) name];
-			reasonNames.sort(Reflect.compare);
+			std.Comparison.sort(reasonNames);
 			output.int(reasonNames.length);
 			for (name in reasonNames) {
 				output.text(name);
 				output.text(value.reasons.get(name) ?? "");
 			}
 			var descNames = [for (name in value.callableDescriptors.keys()) name];
-			descNames.sort(Reflect.compare);
+			std.Comparison.sort(descNames);
 			output.int(descNames.length);
 			for (name in descNames) {
 				output.text(name);

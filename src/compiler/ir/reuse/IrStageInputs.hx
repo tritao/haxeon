@@ -85,7 +85,7 @@ class IrStageInputs {
 					}
 					var matchedMid = 0;
 					if (canPatch && midCur > 0) {
-						var midPrevById = new haxe.ds.IntMap<Int>();
+						var midPrevById = new Map<Int, Int>();
 						for (old in prefixLen...prefixLen + midPrev)
 							midPrevById.set(prev[old].symbol.id, old);
 						for (i in prefixLen...prefixLen + midCur) {

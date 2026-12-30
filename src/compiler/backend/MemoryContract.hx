@@ -3,6 +3,7 @@ package compiler.backend;
 import compiler.core.DiskFiles;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import runtime.DynamicAccess;
 import std.bytes.Bytes;
 import std.bytes.BytesWriter;
 
@@ -97,17 +98,17 @@ class MemoryContractCodec {
 	}
 
 	static function requiredString(value:Dynamic, field:String):String {
-		var result:Dynamic = value == null ? null : Reflect.field(value, field);
+		var result:Dynamic = value == null ? null : DynamicAccess.field(value, field);
 		if (result == null || !(result is String) || result == "")
 			throw new InternalError('Wasm memory contract field "$field" must be a non-empty string');
 		return result;
 	}
 
 	static function requiredInt(value:Dynamic, field:String):Int {
-		var raw:Dynamic = value == null ? null : Reflect.field(value, field);
+		var raw:Dynamic = value == null ? null : DynamicAccess.field(value, field);
 		if (raw == null)
 			throw new InternalError('Wasm memory contract field "$field" is required');
-		var result = Std.int(raw);
+		var result = Math.trunc(raw);
 		if (result < 0 || raw != result)
 			throw new InternalError('Wasm memory contract field "$field" must be a non-negative integer');
 		return result;

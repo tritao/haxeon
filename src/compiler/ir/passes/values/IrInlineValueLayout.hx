@@ -8,6 +8,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
+import runtime.NumberText;
 import std.text.StringBuilder;
 
 /** One storage slot in a recursively flattened value. */
@@ -62,9 +63,9 @@ class IrInlineValueLayout {
 
 	/** The lines of `valueDeclarations` of the value object `object`, added to `parts`. */
 	public static function valueDeclaration(object:IrObject, parts:Array<String>):Void {
-		parts.push('value ${object.name} ${object.base} ${Std.string(object.nativeLayout)}');
+		parts.push('value ${object.name} ${object.base} ${object.nativeLayout}');
 		for (field in object.fields)
-			parts.push('field ${field.name} ${IrTypeIdentity.text(field.type)} ${Std.string(field.nativeLayout)}');
+			parts.push('field ${field.name} ${IrTypeIdentity.text(field.type)} ${field.nativeLayout}');
 	}
 
 	/** A fact's value naming `valueDeclarations(objects)` and `extra` in `stageMemos`'s session, computed when asked; 0 without one. */
@@ -268,7 +269,7 @@ class IrInlineValueLayout {
 				colon++;
 			if (colon == bytes.length)
 				return null;
-			var length = Std.parseInt(name.slice(bytes.textIndex(position), bytes.textIndex(colon)));
+			var length = NumberText.parseIntPrefix(name.slice(bytes.textIndex(position), bytes.textIndex(colon)));
 			if (length == null || length < 0 || colon + 1 + length > bytes.length)
 				return null;
 			parts.push(name.slice(bytes.textIndex(colon + 1), bytes.textIndex(colon + 1 + length)));

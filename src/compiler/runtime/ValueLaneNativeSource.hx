@@ -104,7 +104,7 @@ class ValueLaneNativeSource {
 					return variableOf(body.operand(row, index));
 				var value = body.output(row), expression:Null<String> = switch body.opcode(row) {
 					case IrOpcode.Phi, IrOpcode.ConstVoid: null;
-					case IrOpcode.ConstInt: Std.string(body.aux(row));
+					case IrOpcode.ConstInt: '${body.aux(row)}';
 					case IrOpcode.ConstBool: body.aux(row) != 0 ? "true" : "false";
 					case IrOpcode.ConstNull: "NULL";
 					case IrOpcode.Add: '(int32_t)((uint32_t)${operand(0)} + (uint32_t)${operand(1)})';

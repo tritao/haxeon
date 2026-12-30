@@ -24,6 +24,7 @@ import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
+import runtime.NumberText;
 import std.process.Environment;
 import std.text.StringBuilder;
 
@@ -244,7 +245,7 @@ class IrParameterReads {
 			for (read in first...first + parameters[entry + 4]) {
 				var at = read * 3;
 				text.append(",");
-				text.append(numericKeys(typeId) ? Std.string(reads[at]) : IrSymbol.at(reads[at]).name);
+				text.append(numericKeys(typeId) ? '${reads[at]}' : IrSymbol.at(reads[at]).name);
 				text.append(".");
 				text.append('${reads[at + 1]}');
 				text.append("=");
@@ -283,7 +284,7 @@ class IrParameterReads {
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		var parameters = reads.parameters;
 		output.int(reads.arity);
-		output.count(Std.int(parameters.length / STRIDE));
+		output.count(Math.trunc(parameters.length / STRIDE));
 		var entry = 0;
 		while (entry < parameters.length) {
 			var typeId = parameters[entry + 1], tag = parameters[entry + 2], first = parameters[entry + 3];
@@ -322,7 +323,7 @@ class IrParameterReads {
 			var typeId = IrTypeIds.id(table.typeAt(input.int()));
 			var tagIndex = input.int();
 			var tag = tagIndex < 0 ? -1 : IrTypeIds.id(table.typeAt(tagIndex));
-			var length = input.count(), first = Std.int(reads.reads.length / 3);
+			var length = input.count(), first = Math.trunc(reads.reads.length / 3);
 			for (_ in 0...length) {
 				var key = numericKeys(typeId) ? input.int() : IrSymbol.of(input.text()).id;
 				var field = input.int();
@@ -645,7 +646,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			}];
 			if (pending.length == 0)
 				break;
-			pending.sort(Reflect.compare);
+			std.Comparison.sort(pending);
 			for (name in pending) {
 				published.set(compiler.core.Symbol.SymbolTable.intern(name), publish(name));
 				names.push(name);
@@ -662,7 +663,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		}
 		if (names.length == 0)
 			return [];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var clones:Array<IrFunction> = [];
 		for (name in names) {
 			var id = compiler.core.Symbol.SymbolTable.known(name);
@@ -679,7 +680,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	/** The mask of the clone `name` (`cloneName`). */
 	static function maskOf(name:String):Int {
 		var rest = name.removePrefix(PREFIX), colon = rest.find(":");
-		return Std.parseInt(colon == null ? rest : rest.slice(rest.startIndex(), colon)) ?? 0;
+		return NumberText.parseIntPrefix(colon == null ? rest : rest.slice(rest.startIndex(), colon)) ?? 0;
 	}
 
 	/**
@@ -1008,7 +1009,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			default:
 				return;
 		}
-		var first = Std.int(reads.reads.length / 3), tag = -1;
+		var first = Math.trunc(reads.reads.length / 3), tag = -1;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -1043,7 +1044,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				row = body.nextRow(row);
 			}
 		}
-		for (value in [index, body.valueTypeId(parameter), tag, first, Std.int(reads.reads.length / 3) - first])
+		for (value in [index, body.valueTypeId(parameter), tag, first, Math.trunc(reads.reads.length / 3) - first])
 			reads.parameters.push(value);
 	}
 
@@ -1136,12 +1137,13 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	static function sortSlots(slots:ReadSlots):Void {
 		var order = [for (index in 0...slots.keys.length) index];
 		if (slots.isArray)
-			order.sort((a, b) -> Reflect.compare(slots.keys[a], slots.keys[b]));
+			order.sort((a, b) -> std.Comparison.compare(slots.keys[a], slots.keys[b]));
 		else if (slots.isEnum)
 			order.sort((a, b) -> slots.keys[a] != slots.keys[b]
 				? slots.keys[a] - slots.keys[b] : slots.fields[a] - slots.fields[b]);
 		else
-			order.sort((a, b) -> Reflect.compare(IrSymbol.at(slots.keys[a]).name, IrSymbol.at(slots.keys[b]).name));
+			order.sort((a, b) -> std.Comparison.compare(IrSymbol.at(slots.keys[a]).name,
+				IrSymbol.at(slots.keys[b]).name));
 		var keys = [for (index in order) slots.keys[index]],
 			fields = [for (index in order) slots.fields[index]],
 			types = [for (index in order) slots.types[index]];

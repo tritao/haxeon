@@ -732,7 +732,7 @@ class IrSccp {
 				if (sa == CONST_FLOAT && body.valueType(out) == I32) {
 					var f = valFloat[a];
 					if (Math.isFinite(f) && f >= -2147483648.0 && f <= 2147483647.0)
-						setLattice(outId, CONST_I32, Std.int(f), 0.0);
+						setLattice(outId, CONST_I32, Math.trunc(f), 0.0);
 					else
 						setLattice(outId, BOTTOM, 0, 0.0);
 				} else if (sa != TOP) {
@@ -772,7 +772,7 @@ class IrSccp {
 						setLattice(outId, BOTTOM, 0, 0.0);
 						return;
 					}
-					Std.int(va / vb);
+					Math.trunc(va / vb);
 				case IrOpcode.Mod:
 					if (vb == 0 || (va == INT32_MIN && vb == -1)) {
 						setLattice(outId, BOTTOM, 0, 0.0);

@@ -35,6 +35,7 @@ import compiler.ir.reuse.IrWalkTables;
 import compiler.ir.reuse.IrStepKey;
 import compiler.ir.reuse.IrResultCodec.IrStepCodec;
 import compiler.ir.reuse.IrWarmRecords.IrOptionalScalarFlowCache;
+import runtime.EnumOf;
 
 private typedef OptionalAlias = {
 	final root:Int;
@@ -599,12 +600,12 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		var checked = [for (name => typeName in receiverChecks) {
 			name: name, typeName: typeName
 		}];
-		checked.sort((a, b) -> Reflect.compare(a.name, b.name));
+		checked.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		for (entry in checked)
 			made.push(derive(entry.name, IrFunctionStages.FROM_NAME,
 				() -> receiverCheckFunction(entry.name, entry.typeName)));
 		var wrapped = [for (declared in wrappers) declared];
-		wrapped.sort((a, b) -> Reflect.compare(a.optionalComponents ?? a.name, b.optionalComponents ?? b.name));
+		wrapped.sort((a, b) -> std.Comparison.compare(a.optionalComponents ?? a.name, b.optionalComponents ?? b.name));
 		var targetDeclarations = declarations;
 		if (wrapped.length > 0) {
 			targetDeclarations = program != null && stageMemos != null ? declarations.copy() : declarations;
@@ -647,13 +648,13 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			return "";
 		var parts = ['${object.isValue} ${object.base}'];
 		for (field in object.fields)
-			parts.push('${field.name} ${compiler.ir.IrTypeIdentity.text(field.type)} ${Std.string(field.nativeLayout)}');
+			parts.push('${field.name} ${compiler.ir.IrTypeIdentity.text(field.type)} ${field.nativeLayout}');
 		return parts.join("\n");
 	}
 
 	static function slotText(slot:IrInlineValueSlot):String
 		return '${slot.path.join(".")} ${compiler.ir.IrTypeIdentity.text(slot.type)} ${slot.isPresence} '
-			+ '${Std.string(slot.nativeLayout)} ${compiler.ir.IrTypeIdentity.text(slot.declared)}';
+			+ '${slot.nativeLayout} ${compiler.ir.IrTypeIdentity.text(slot.declared)}';
 
 	/** The text of what passing a place to the function `name` reads of it (`canPassAliases`). */
 	function calleeText(name:String):String {
@@ -733,7 +734,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** Whether `type` is the value class `optionalType` holds when present. */
 	function holds(optionalType:IrType, type:IrType):Bool {
 		var name = optional(optionalType);
-		return name != null && Type.enumEq(type, Obj(SymbolTable.intern(name)));
+		return name != null && EnumOf.enumEq(type, Obj(SymbolTable.intern(name)));
 	}
 
 	/** Whether a call of the closure `binding` passes a candidate's values or an alias. */

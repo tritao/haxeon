@@ -156,7 +156,7 @@ class UnwrappedLineBuilder {
 					begin(token);
 					flush();
 					var protectedDelta = braceDelta(token.text);
-					depth = Std.int(Math.max(0, depth + protectedDelta));
+					depth = Math.trunc(Math.max(0, depth + protectedDelta));
 					if (protectedDelta > 0)
 						opaqueBlockDepth += protectedDelta;
 				case FormatTokenKind.LineComment, FormatTokenKind.DocComment, FormatTokenKind.BlockComment:

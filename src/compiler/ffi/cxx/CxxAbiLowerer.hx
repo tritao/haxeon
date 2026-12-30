@@ -21,6 +21,8 @@ import compiler.ffi.hxi.HxiModel.HxiHandleDisposition;
 import compiler.ffi.hxi.HxiModel.HxiResultPolicy;
 import compiler.ffi.NativeCallPlan.NativeDispatch;
 import compiler.ffi.hxi.HxiAbi;
+import runtime.ValueText;
+import std.text.Format;
 
 private typedef CxxCallbackType = {
 	final name:String;
@@ -85,7 +87,7 @@ class CxxAbiLowerer {
 		for (enumModel in model.enums)
 			declarations.push(lowerEnum(enumModel, enums, records, aliases, callbackNames));
 		var orderedCallbacks:Array<CxxCallbackType> = [for (callback in callbackTypes) callback];
-		orderedCallbacks.sort((left, right) -> Reflect.compare(left.name, right.name));
+		orderedCallbacks.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		for (callback in orderedCallbacks)
 			declarations.push(lowerCallback(callback, records, enums, aliases, callbackNames));
 		for (alias in model.aliases)
@@ -117,7 +119,7 @@ class CxxAbiLowerer {
 				method.loweredName = name;
 				declarations.push(lowerMethod(method, name, records, enums, aliases, callbackNames));
 			}
-		declarations.sort((left, right) -> Reflect.compare(declarationName(left), declarationName(right)));
+		declarations.sort((left, right) -> std.Comparison.compare(declarationName(left), declarationName(right)));
 		requireClangLayouts(model, declarations, target);
 		var source = model.span.file;
 		return new HxiInterface(interfaceName == null ? HxiInterface.defaultName(model.header) : interfaceName, target,
@@ -325,7 +327,7 @@ class CxxAbiLowerer {
 			case CxxFunctionPointer(parameters, result, _):
 				var key = typeKey(type);
 				if (!callbackNames.exists(key)) {
-					var name = "__cxx_callback_" + StringTools.hex(hash(key), 8).toLowerCase();
+					var name = "__cxx_callback_" + Format.hex(hash(key), 8);
 					callbackNames.set(key, name);
 					callbackTypes.set(key, {name: name, type: type, span: span});
 				}
@@ -358,7 +360,7 @@ class CxxAbiLowerer {
 					+ typeKey(result)
 					+ (isNoexcept ? "!" : "?");
 			case CxxStringView: "string-view";
-			case CxxByteSpan(element): "byte-span:" + Std.string(element);
+			case CxxByteSpan(element): "byte-span:" + ValueText.of(element);
 			case CxxUnsupported(raw, reason): "unsupported:" + raw + ":" + reason;
 		};
 
@@ -417,7 +419,7 @@ class CxxAbiLowerer {
 	static function uniqueName(base:String, symbol:String, used:Map<String, Bool>):String {
 		var name = base;
 		if (used.exists(name))
-			name = base + "_" + StringTools.hex(hash(symbol), 8).toLowerCase();
+			name = base + "_" + Format.hex(hash(symbol), 8);
 		while (used.exists(name))
 			name += "_";
 		used.set(name, true);

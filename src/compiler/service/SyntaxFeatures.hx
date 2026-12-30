@@ -185,7 +185,7 @@ class SyntaxFeatures {
 		for (span in declarations)
 			containers.push(span);
 		containers.push(source.span(0, source.bytes.length));
-		folds.sort((left, right) -> Reflect.compare(left.span.start, right.span.start));
+		folds.sort((left, right) -> std.Comparison.compare(left.span.start, right.span.start));
 		return {folds: folds, containers: containers};
 	}
 
@@ -204,7 +204,7 @@ class SyntaxFeatures {
 			for (span in containers)
 				if (position >= span.start && position <= span.end)
 					spans.push(span);
-			spans.sort((left, right) -> Reflect.compare(left.end - left.start, right.end - right.start));
+			spans.sort((left, right) -> std.Comparison.compare(left.end - left.start, right.end - right.start));
 			var unique:Array<SourceSpan> = [];
 			for (span in spans)
 				if (unique.length == 0 || unique[unique.length - 1].start != span.start

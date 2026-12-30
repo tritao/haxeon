@@ -24,6 +24,7 @@ import compiler.runtime.RuntimeType;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.TypedBody.TypedStmtKind;
+import runtime.NumberText;
 
 /**
  * Selects the runtime surface required by an assembled IR program: lowers C native calls,
@@ -241,7 +242,7 @@ class IrRuntimeSurface {
 		}
 		// The natives a call is read against, by generation: a function's needs are read again only when they change.
 		var bindings = [for (name => symbol in runtimeSymbols) name + "=" + symbol];
-		bindings.sort(Reflect.compare);
+		std.Comparison.sort(bindings);
 		var givenNatives = [for (native in program.cNatives) native.name].concat(bindings);
 		var nativesGeneration = stageMemos == null ? -1 : stageMemos.runtimeNatives(givenNatives.join("\n"));
 		// What a function needs of the runtime surface.
@@ -295,7 +296,7 @@ class IrRuntimeSurface {
 						cNativeSet.push(fn.name);
 				}
 				var fastPaths = [for (name in stringFastPathNames.keys()) name];
-				fastPaths.sort(Reflect.compare);
+				std.Comparison.sort(fastPaths);
 				summary = new IrRuntimeSurfaceSummary(needFlags, fastPaths, cNativeSet);
 				walk.end(stageMemos.database, summary);
 			} else {
@@ -633,13 +634,13 @@ class IrRuntimeSurface {
 	static function declareStringFastPaths(program:IrProgram, natives:Array<IrNative>,
 			stringFastPathNames:Map<String, Bool>):Void {
 		var fastPathNames = [for (name in stringFastPathNames.keys()) name];
-		fastPathNames.sort(Reflect.compare);
+		std.Comparison.sort(fastPathNames);
 		for (name in fastPathNames)
 			if (!hasNative(natives, name)) {
 				var operands = name == "__string_from_int" ? [I32] : name == "__int64_to_string" ? [I64] : name
 					== "__string_from_f64"
 					? [F64] : [
-						for (_ in 0...(Std.parseInt(name.removePrefix("__string_concat"))
+						for (_ in 0...(NumberText.parseIntPrefix(name.removePrefix("__string_concat"))
 							?? throw new InternalError('No arity in $name'))) Bytes
 					];
 				program.natives.push({

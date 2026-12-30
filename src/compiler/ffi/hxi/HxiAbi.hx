@@ -200,29 +200,32 @@ class HxiAbi {
 		return switch type {
 			case Const(element): typeLayout(element, resolving);
 			case Nullable(element): pointerLike(element) ? typeLayout(element, resolving) : null;
-			case Pointer(_): {size: Std.int(pointerBits / 8), align: Std.int(pointerBits / 8)};
-			case Primitive("utf8"): {size: Std.int(pointerBits / 8), align: Std.int(pointerBits / 8)};
+			case Pointer(_): {size: Math.trunc(pointerBits / 8), align: Math.trunc(pointerBits / 8)};
+			case Primitive("utf8"): {size: Math.trunc(pointerBits / 8), align: Math.trunc(pointerBits / 8)};
 			case Array(element, length): var item = typeLayout(element,
 				resolving);
 				(item == null || length < 0 || (length != 0
-					&& item.size > Std.int(0x7FFFFFFF / length))) ? null : {
+					&& item.size > Math.trunc(0x7FFFFFFF / length))) ? null : {
 						size: item.size * length,
 						align: item.align
 					};
 			case Primitive(_):
 				switch classify(type) {
 					case IntegerValue(bits, _), EnumerationValue(_, bits, _), FloatValue(bits):
-						var size = Std.int(bits / 8);
+						var size = Math.trunc(bits / 8);
 						{
 							size: size, align: size < scalarAlignLimit ? size : scalarAlignLimit
 						};
 					case Boolean32Value: {size: 4, align: 4};
 					case HandleValue(_): {size: 4, align: 4};
 					case PointerValue(_, _, _, _) | Utf8Value(_): {
-						size: Std.int(pointerBits / 8),
-						align: Std.int(pointerBits / 8)
+						size: Math.trunc(pointerBits / 8),
+						align: Math.trunc(pointerBits / 8)
 					};
-					case CallbackValue(_, _, _, _): {size: Std.int(pointerBits / 8), align: Std.int(pointerBits / 8)};
+					case CallbackValue(_, _, _, _): {
+						size: Math.trunc(pointerBits / 8),
+						align: Math.trunc(pointerBits / 8)
+					};
 					case AggregateValue(_, size, align): {size: size, align: align};
 					case _: null;
 				}
@@ -240,7 +243,10 @@ class HxiAbi {
 						case Alias(_, target, _): typeLayout(target, resolving);
 						case Handle(_, _, _, _): {size: 4, align: 4};
 						case Enumeration(_, representation, _, _, _): typeLayout(representation, resolving);
-						case Callback(_, _, _, _, _): {size: Std.int(pointerBits / 8), align: Std.int(pointerBits / 8)};
+						case Callback(_, _, _, _, _): {
+							size: Math.trunc(pointerBits / 8),
+							align: Math.trunc(pointerBits / 8)
+						};
 						case _: null;
 					};
 					resolving.remove(name);

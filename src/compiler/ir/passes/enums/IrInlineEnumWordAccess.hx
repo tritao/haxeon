@@ -53,7 +53,7 @@ class IrInlineEnumWordAccess {
 	public function write(builder:IrBuilder, owner:IrValue, slot:IrValueLaneSlot, value:IrValue):Void {
 		if (slot.isReference) throw new InternalError("Reference slots are not scalar words");
 		if (slot.bitWidth > bits) throw new InternalError("A scalar payload must fit its enum word width");
-		var encoded = encode(builder, value), first = Std.int(Math.min(slot.bitWidth, bits - slot.bitOffset));
+		var encoded = encode(builder, value), first = Math.trunc(Math.min(slot.bitWidth, bits - slot.bitOffset));
 		writePart(builder, owner, slot.index, slot.bitOffset, first, encoded);
 		var remaining = slot.bitWidth - first;
 		if (remaining > 0) writePart(builder, owner, slot.index + 1, 0, remaining,
@@ -63,7 +63,7 @@ class IrInlineEnumWordAccess {
 	public function read(builder:IrBuilder, owner:IrValue, slot:IrValueLaneSlot):IrValue {
 		if (slot.isReference) throw new InternalError("Reference slots are not scalar words");
 		if (slot.bitWidth > bits) throw new InternalError("A scalar payload must fit its enum word width");
-		var first = Std.int(Math.min(slot.bitWidth, bits - slot.bitOffset)),
+		var first = Math.trunc(Math.min(slot.bitWidth, bits - slot.bitOffset)),
 			value = readPart(builder, owner, slot.index, slot.bitOffset, first),
 			remaining = slot.bitWidth - first;
 		if (remaining > 0)

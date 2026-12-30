@@ -174,7 +174,7 @@ class FfiRegistry {
 	/** Validated ABI interfaces in deterministic interface-name order. */
 	public function interfaces():Array<HxiInterface> {
 		var names = [for (name in interfaceModels.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var result:Array<HxiInterface> = [];
 		for (name in names) {
 			var model = interfaceModels.get(name);
@@ -324,7 +324,7 @@ class FfiRegistry {
 
 	function sortedProjectionNames():Array<String> {
 		var names = [for (name in projectionProfiles.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 

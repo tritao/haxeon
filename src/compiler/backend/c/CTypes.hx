@@ -4,6 +4,7 @@ import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.InternalError;
+import runtime.ValueText;
 
 /** A field of an object type as C sees it: flattened from the base down, so `index` is HashLink's field index. */
 typedef HlcField = {
@@ -154,7 +155,7 @@ class CTypes {
 		return switch code.types[index] {
 			case Object(name, _, _, _, _, _, _, _), Structure(name, _, _, _, _, _), Virtual(name, _), Enum(name, _, _),
 				Abstract(name): code.strings[name];
-			default: Std.string(kind(index));
+			default: ValueText.of(kind(index));
 		};
 
 	/**

@@ -21,6 +21,7 @@ import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrValueId;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.objects.IrStructureAccess;
+import std.text.Format;
 
 /** An IR construct the C backend does not lower yet: the compile stops with what and where (docs/design/AOT_BACKEND.md). */
 class HlcUnsupported extends InternalError {}
@@ -354,7 +355,7 @@ class CFunctionLower {
 			if (body.opcode(row) == IrOpcode.Call
 				&& (body.symbol(row).intrinsic() == compiler.ir.IrIntrinsic.ResultArea
 				|| body.symbol(row).intrinsic() == compiler.ir.IrIntrinsic.FrameBytes)) {
-				var words = Std.int((HlLoweringDecisions.resultAreaSize(body, row) + 7) / 8);
+				var words = Math.trunc((HlLoweringDecisions.resultAreaSize(body, row) + 7) / 8);
 				write('\tint64 ra${body.output(row)}[$words];\n');
 			}
 		});
@@ -760,7 +761,7 @@ class CFunctionLower {
 
 	static function floatLiteral(value:Float):String {
 		var bits = runtime.FloatBits.toInt64(value);
-		return 'hlc_f64(0x${StringTools.hex(bits.high, 8)}u,0x${StringTools.hex(bits.low, 8)}u)';
+		return 'hlc_f64(0x${Format.hex(bits.high, 8).toUpperCase()}u,0x${Format.hex(bits.low, 8).toUpperCase()}u)';
 	}
 
 	/** Writes field `field` of `object`, whose record is type `type`, as a C place. */
@@ -813,7 +814,8 @@ class CFunctionLower {
 			case IrOpcode.ConstInt:
 				assignInt(row, module.i32, body.aux(row));
 			case IrOpcode.ConstInt64:
-				var high = StringTools.hex(body.auxInt(row, 0), 8), low = StringTools.hex(body.auxInt(row, 1), 8);
+				var high = Format.hex(body.auxInt(row, 0), 8).toUpperCase(),
+					low = Format.hex(body.auxInt(row, 1), 8).toUpperCase();
 				assign(row, '(int64)(((uint64)0x${high}u << 32) | 0x${low}u)', typeOf(output));
 			case IrOpcode.ConstFloat:
 				assign(row, floatLiteral(body.float(row)), module.f64);
@@ -2174,7 +2176,7 @@ class CFunctionLower {
 			arguments.push(nullValues[value] ? "NULL" : switch native.arguments[index] {
 				case IrType.Bool: '(${v(value)} ? 1 : 0)';
 				case type if (HlLoweringDecisions.isManagedBytes(type)):
-					'(${v(value)} == NULL ? NULL : ((vbyte **)${v(value)})[${Std.int(HlLoweringDecisions.BYTES_DATA_OFFSET / 8)}])';
+					'(${v(value)} == NULL ? NULL : ((vbyte **)${v(value)})[${Math.trunc(HlLoweringDecisions.BYTES_DATA_OFFSET / 8)}])';
 				case _: narrowInteger(v(value), direct.arguments[index]);
 			});
 		}

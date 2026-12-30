@@ -926,7 +926,7 @@ private class IrInlineBudget {
 
 	public function new(caller:IrBody) {
 		instructions = caller.instructionCount();
-		var own = Std.int(instructions / GrowthDivisor);
+		var own = Math.trunc(instructions / GrowthDivisor);
 		room = own > MinGrowth ? own : MinGrowth;
 	}
 
@@ -1610,7 +1610,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		}
 		var maxVisits = 512;
 		for (start in changed) {
-			var visited = new haxe.ds.IntMap<Bool>(),
+			var visited = new Map<Int, Bool>(),
 				queue:Array<Int> = [],
 				head = 0;
 			function enqueueTargets(from:Int):Bool {
@@ -1774,7 +1774,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var out = new StringBuilder();
 		out.append(object.name);
 		out.appendChar("<".code);
-		out.append(Std.string(object.base));
+		out.append('${object.base}');
 		out.appendChar(":".code);
 		out.append(object.isValue ? "true" : "false");
 		out.appendChar(":".code);
@@ -1784,7 +1784,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			var method = object.methods[index];
 			out.append(method.name);
 			out.appendChar("=".code);
-			out.append(Std.string(method.functionName));
+			out.append('${method.functionName}');
 		}
 		out.appendChar(":".code);
 		var wroteField = false;
@@ -1828,7 +1828,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var text = describe(object), children = subclasses.get(name);
 		if (children != null) {
 			var sorted = children.copy();
-			sorted.sort(Reflect.compare);
+			std.Comparison.sort(sorted);
 			text += ">" + sorted.join(",");
 		}
 		return text;
@@ -2181,7 +2181,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				}
 				return out;
 			}
-			var dirtyIdx = new haxe.ds.IntMap<Int>();
+			var dirtyIdx = new Map<Int, Int>();
 			for (k in 0...dirty.length)
 				dirtyIdx.set(dirty[k], k);
 			for (k in 0...dirty.length) {
@@ -2201,7 +2201,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					if (prevTargets.indexOf(t) < 0 && t != d && comps[t] != myComp && added.indexOf(t) < 0)
 						added.push(t);
 				if (added.length > 0) {
-					var visited = new haxe.ds.IntMap<Bool>(),
+					var visited = new Map<Int, Bool>(),
 						queue = added.copy(),
 						head = 0;
 					for (t in added)
@@ -3074,7 +3074,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			var name:Null<String> = typeName;
 			while (name != null) {
 				var descriptor = table.get(name);
-				name = descriptor == null || descriptor.base == null ? null : Std.string(descriptor.base);
+				name = descriptor == null || descriptor.base == null ? null : '${descriptor.base}';
 			}
 			for (name in resolved.subtreeOf(typeName))
 				consulted.set(name, true);
@@ -3104,7 +3104,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			var name:Null<String> = typeName;
 			while (name != null) {
 				var descriptor = table.get(name);
-				name = descriptor == null || descriptor.base == null ? null : Std.string(descriptor.base);
+				name = descriptor == null || descriptor.base == null ? null : '${descriptor.base}';
 			}
 			for (name in resolved.subtreeOf(typeName))
 				consulted.set(name, true);
@@ -4144,7 +4144,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			var name:Null<String> = typeName;
 			while (name != null) {
 				var descriptor = workerTable.get(name);
-				name = descriptor == null || descriptor.base == null ? null : Std.string(descriptor.base);
+				name = descriptor == null || descriptor.base == null ? null : '${descriptor.base}';
 			}
 			var sub = resolved.subtreeReadOnly(typeName);
 			if (sub != null) {
@@ -4403,7 +4403,7 @@ private class IrMemoWaveCopyElisionCallees implements IrCopyElisionCallees {
 			var name:Null<String> = typeName;
 			while (name != null) {
 				var descriptor = workerTable.get(name);
-				name = descriptor == null || descriptor.base == null ? null : Std.string(descriptor.base);
+				name = descriptor == null || descriptor.base == null ? null : '${descriptor.base}';
 			}
 			var sub = resolved.subtreeReadOnly(typeName);
 			if (sub != null) {

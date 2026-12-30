@@ -12,6 +12,7 @@ import compiler.types.TypedAst.TypedEnum;
 import compiler.types.TypedAst.TypedErasedStorage;
 import compiler.types.TypedAst.TypedInterface;
 import compiler.types.TypedAst.TypedProgram;
+import runtime.ValueText;
 import std.text.StringBuilder;
 
 /** An array field held as an array of `Dynamic`: the class that declares it, its name and its declared element type. */
@@ -144,7 +145,7 @@ class ProgramFacts {
 		if (known != null)
 			return known;
 		var observable = [for (id in observableFieldBitsById.keys()) id.name()];
-		observable.sort(Reflect.compare);
+		std.Comparison.sort(observable);
 		return cachedObservableBitsInput = prefix + observable.join(" ");
 	}
 
@@ -332,7 +333,7 @@ class ProgramFacts {
 	public function inputState(profile:TargetProfile):String {
 		var out = new StringBuilder();
 		function section(label:String, keys:Array<String>, render:(String) -> String):Void {
-			keys.sort(Reflect.compare);
+			std.Comparison.sort(keys);
 			out.append(label + "{");
 			for (key in keys)
 				out.append(key.byteLength() + ":" + key + "=" + render(key) + ",");
@@ -340,7 +341,7 @@ class ProgramFacts {
 		}
 		function symbolSection(label:String, ids:Array<SymbolId>, render:(SymbolId) -> String):Void {
 			var entries = [for (id in ids) {name: id.name(), id: id}];
-			entries.sort((a, b) -> Reflect.compare(a.name, b.name));
+			entries.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 			out.append(label + "{");
 			for (entry in entries)
 				out.append(entry.name.byteLength() + ":" + entry.name + "=" + render(entry.id) + ",");
@@ -354,7 +355,7 @@ class ProgramFacts {
 		function text(value:Null<String>):String
 			return value == null ? "-" : value.byteLength() + ":" + value;
 		symbolSection("enumConstructorCounts", [for (id in enumConstructorCounts.keys()) id],
-			id -> Std.string(enumConstructorCounts.get(id)));
+			id -> '${enumConstructorCounts.get(id)}');
 		symbolSection("enumEquatableTypes", [for (id in enumEquatableTypeIds.keys()) id],
 			id -> flag(enumEquatableTypeIds.get(id)));
 		symbolSection("enumPayloadTypes", [for (id in enumPayloadTypes.keys()) id],
@@ -383,11 +384,11 @@ class ProgramFacts {
 			if (bits == null)
 				throw new InternalError('Missing Observable field facts for "${id.name()}"');
 			var entries = [for (fid in bits.keys()) {name: fid.name(), bit: bits.get(fid)}];
-			entries.sort((a, b) -> Reflect.compare(a.name, b.name));
+			entries.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 			[for (entry in entries) entry.name + ":" + entry.bit].join(";");
 		});
 		symbolSection("typedInterfaceContracts", [for (id in typedInterfaceContracts.keys()) id],
-			id -> Std.string(typedInterfaceContracts.get(id)));
+			id -> '${typedInterfaceContracts.get(id)}');
 		out.append("allStructuresOpen{" + (allStructuresOpen ? "1" : "0") + "}\n");
 		section("openStructures", [for (key in openStructures.keys()) key], key -> flag(openStructures.get(key)));
 		out.append("nativeAbiTarget{" + nativeAbiTarget + "}");
@@ -554,7 +555,7 @@ class ProgramFacts {
 		var count = 0;
 		for (key => value in a) {
 			var other = b.get(key);
-			if (other == null || (other != value && Std.string(other) != Std.string(value)))
+			if (other == null || (other != value && '$other' != ValueText.of(value)))
 				return false;
 			count++;
 		}

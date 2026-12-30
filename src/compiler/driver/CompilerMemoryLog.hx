@@ -3,6 +3,7 @@ package compiler.driver;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.DiskFiles;
 import compiler.driver.CompilerSession;
+import runtime.NumberText;
 import std.memory.Collector;
 import std.process.Environment;
 import std.time.Clock;
@@ -32,14 +33,14 @@ class CompilerMemoryLog {
 		var collectedMs = (Clock.unixTime() - startedAt) * 1000.0;
 		var line =
 			'$label heap-before=${gb(heapBefore)} live-after-major=${gb(Collector.heapBytes().toFloat())} resident-before=$residentBefore resident-after=${residentGb()} '
-			+ 'allocated-total=${gb(Collector.allocatedBytes().toFloat())} major-ms=${Std.int(collectedMs)}';
+			+ 'allocated-total=${gb(Collector.allocatedBytes().toFloat())} major-ms=${Math.trunc(collectedMs)}';
 		if (session != null)
 			line += ' modules=' + moduleIdentities(session);
 		line += ' build=$build\n';
 		DiskFiles.appendText(path, line);
 		var dump = Environment.variable("HAXEON_COMPILER_HEAP_DUMP"),
 			on = Environment.variable("HAXEON_COMPILER_HEAP_DUMP_ON");
-		if (dump != null && (on == null || on.split(",").contains(Std.string(build))))
+		if (dump != null && (on == null || on.split(",").contains('$build')))
 			Collector.writeHeapDump(dump + "." + build);
 		#end
 	}
@@ -62,13 +63,13 @@ class CompilerMemoryLog {
 	}
 
 	static function gb(bytes:Float):String
-		return Std.string(Math.round(bytes / 1073741.824) / 1000.0);
+		return '${Math.round(bytes / 1073741.824) / 1000.0}';
 
 	static function residentGb():String {
 		try {
 			var text = DiskFiles.readStream("/proc/self/statm"),
 				fields = text.trim().split(" ");
-			return Std.string(Math.round(Std.parseFloat(fields[1]) * 4096.0 / 1073741.824) / 1000.0);
+			return '${Math.round(NumberText.parseFloat(fields[1]) * 4096.0 / 1073741.824) / 1000.0}';
 		} catch (_:Exception)
 			return "?";
 	}

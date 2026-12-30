@@ -27,6 +27,7 @@ import compiler.ir.reuse.IrStageMemos;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
+import runtime.EnumOf;
 
 private typedef OptionalFieldPlan = {
 	final owner:String;
@@ -258,7 +259,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			{
 				name: key(plan.owner, plan.field), plan: plan
 			}];
-		ordered.sort((a, b) -> Reflect.compare(a.name, b.name));
+		ordered.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		for (entry in ordered) {
 			var plan = entry.plan, planKey = entry.name;
 			// A helper of `plan` named `name`, which `make` builds, rewritten as the program's functions are.
@@ -369,7 +370,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			var fields = plans.get(current);
 			if (fields != null) {
 				var names = [for (field in fields.keys()) field];
-				names.sort(Reflect.compare);
+				std.Comparison.sort(names);
 				for (field in names) {
 					var plan = fields.get(field);
 					if (plan != null)
@@ -389,7 +390,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		var parts = ['plan ${plan.owner} ${plan.field} ${IrTypeIdentity.text(plan.type)}'];
 		for (slot in plan.slots)
 			parts.push('slot ${slot.path.join(".")} ${IrTypeIdentity.text(slot.type)} ${slot.isPresence} '
-				+ '${Std.string(slot.nativeLayout)} ${IrTypeIdentity.text(slot.declared)}');
+				+ '${slot.nativeLayout} ${IrTypeIdentity.text(slot.declared)}');
 		var seen:Map<String, Bool> = [];
 		function values(type:IrType):Void
 			switch type {
@@ -416,7 +417,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 				for (method in object.methods)
 					parts.push('method ${object.name} ${method.name} ${method.functionName.name}');
 		var keys = [for (fields in plans) for (plan in fields) plan];
-		keys.sort((a, b) -> Reflect.compare(key(a.owner, a.field), key(b.owner, b.field)));
+		keys.sort((a, b) -> std.Comparison.compare(key(a.owner, a.field), key(b.owner, b.field)));
 		for (plan in keys)
 			parts.push(planText(plan));
 		return parts.join("\n");
@@ -763,11 +764,11 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 						var destination = body.operand(row, 0),
 							origin = body.operand(row, 1),
 							where = body.position(row);
-						if (!Type.enumEq(body.valueType(destination), Obj(SymbolTable.intern(target.owner))))
+						if (!EnumOf.enumEq(body.valueType(destination), Obj(SymbolTable.intern(target.owner))))
 							destination = linkUnary(block, row, IrOpcode.Upcast, "$optional-copy-target",
 								Obj(SymbolTable.intern(target.owner)),
 								destination, 0);
-						if (!Type.enumEq(body.valueType(origin), Obj(SymbolTable.intern(source.owner))))
+						if (!EnumOf.enumEq(body.valueType(origin), Obj(SymbolTable.intern(source.owner))))
 							origin = linkUnary(block, row, IrOpcode.Upcast, "$optional-copy-source",
 								Obj(SymbolTable.intern(source.owner)),
 								origin, 0);
@@ -793,7 +794,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 						var object = body.operand(row, 0), plan = find(body.valueType(object), body.symbol(row).name);
 						if (plan != null) {
 							var receiver = object;
-							if (!Type.enumEq(body.valueType(object), Obj(SymbolTable.intern(plan.owner))))
+							if (!EnumOf.enumEq(body.valueType(object), Obj(SymbolTable.intern(plan.owner))))
 								receiver = linkUnary(block, row, IrOpcode.Upcast, "$optional-field-base",
 									Obj(SymbolTable.intern(plan.owner)),
 									object, 0);
@@ -803,7 +804,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 						var object = body.operand(row, 0), plan = find(body.valueType(object), body.symbol(row).name);
 						if (plan != null) {
 							var receiver = object, value = body.operand(row, 1);
-							if (!Type.enumEq(body.valueType(object), Obj(SymbolTable.intern(plan.owner))))
+							if (!EnumOf.enumEq(body.valueType(object), Obj(SymbolTable.intern(plan.owner))))
 								receiver = linkUnary(block, row, IrOpcode.Upcast, "$optional-field-base",
 									Obj(SymbolTable.intern(plan.owner)),
 									object, 0);

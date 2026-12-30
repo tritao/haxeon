@@ -66,7 +66,7 @@ class HxiAudit {
 				}
 			} catch (error:Exception) {
 				identical = false;
-				issues.push({target: target, kind: "import-error", message: Std.string(error)});
+				issues.push({target: target, kind: "import-error", message: '$error'});
 			}
 		}
 		if (profile == HxiInterface.PORTABLE && !(widths.exists(32) && widths.exists(64)))

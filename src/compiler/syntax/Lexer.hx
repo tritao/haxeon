@@ -415,15 +415,15 @@ class Lexer {
 	 * thread, so files lexed on several threads at once never write a shared map.
 	 */
 	@:processWide("one table of operator texts per thread: the text of a lexeme never changes, and only its own thread uses a table")
-	static final operatorTables = new sys.thread.Tls<Null<Map<Int, String>>>();
+	static final operatorTables = new std.thread.ThreadLocal<Null<Map<Int, String>>>();
 
 	final operators:Map<Int, String>;
 
 	@:processWide("one table of identifier names per thread: a name's text never changes, and only its own thread uses a table")
-	static final nameTables = new sys.thread.Tls<Null<NameTable>>();
+	static final nameTables = new std.thread.ThreadLocal<Null<NameTable>>();
 
 	@:processWide("one set of scratch columns per thread, cleared by each file it lexes and copied out")
-	static final scratchColumns = new sys.thread.Tls<Null<LexerColumns>>();
+	static final scratchColumns = new std.thread.ThreadLocal<Null<LexerColumns>>();
 
 	final names:NameTable;
 

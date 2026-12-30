@@ -255,8 +255,9 @@ final class Formatter {
 			units:Array<UnwrappedLine>, rendered:Array<RenderedUnit>,
 			newline:String, rangeStart:Int, rangeEnd:Int):String {
 		var start =
-			file.byteOffsetForStringOffset(Std.int(Math.max(0, Math.min(Utf16.unitCount(file.text), rangeStart)))),
-			end = file.byteOffsetForStringOffset(Std.int(Math.max(0, Math.min(Utf16.unitCount(file.text), rangeEnd)))),
+			file.byteOffsetForStringOffset(Math.trunc(Math.max(0, Math.min(Utf16.unitCount(file.text), rangeStart)))),
+			end =
+				file.byteOffsetForStringOffset(Math.trunc(Math.max(0, Math.min(Utf16.unitCount(file.text), rangeEnd)))),
 			intersectingUnits = 0,
 			selectedUnit:Null<UnwrappedLine> = null;
 		for (unit in units)

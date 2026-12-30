@@ -254,7 +254,7 @@ class EditorQueries {
 	/** The program's own modules in `session` (`LanguageService.isProgramModule`), sorted. */
 	public static function programModules(session:Compiler):Array<String> {
 		var names = [for (name => state in session.modules) if (LanguageService.isProgramModule(state)) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 

@@ -2,6 +2,7 @@ package compiler.ir.gen;
 
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrObjectFieldNativeLayout;
+import runtime.NumberText;
 
 /**
  * Where the scalars of a flat struct with no native layout lie, a generic struct or one that holds one. The typer works them out
@@ -19,8 +20,8 @@ class FlatPlaces {
 		if (text != "")
 			for (entry in text.split(";")) {
 				var parts = entry.split(":"),
-					offset = Std.parseInt(parts[1]),
-					size = Std.parseInt(parts[2]);
+					offset = NumberText.parseIntPrefix(parts[1]),
+					size = NumberText.parseIntPrefix(parts[2]);
 				if (parts.length != 4 || offset == null || size == null)
 					throw new InternalError('Invalid flat scalar place "$entry"');
 				scalars.set(parts[0], {

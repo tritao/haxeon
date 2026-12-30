@@ -22,6 +22,8 @@ import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable.TokenId;
 import compiler.types.DimensionAlgebra;
 import compiler.types.Type.CompilerType;
+import runtime.NumberText;
+import runtime.ValueText;
 
 /** Resolved quantity/dimension/unit hover label and documentation target. */
 typedef QuantityHoverResult = {
@@ -238,7 +240,7 @@ class QuantityHover {
 		if (factor == null)
 			return null;
 		var normalized = parts.spelling.replace("_", ""),
-			parsed = Std.parseFloat(normalized),
+			parsed = NumberText.parseFloat(normalized),
 			canonicalValue = parsed * factor;
 		if (!Math.isFinite(canonicalValue))
 			return null;
@@ -374,7 +376,7 @@ class QuantityHover {
 	 */
 	public static function formatNumber(value:Float):String {
 		if (!Math.isFinite(value))
-			return Std.string(value);
+			return ValueText.of(value);
 		if (value == 0.0)
 			return "0";
 		var sign = value < 0.0 ? "-" : "",
@@ -395,7 +397,7 @@ class QuantityHover {
 			rounded = 100000;
 			exp++;
 		}
-		var digits = Std.string(rounded);
+		var digits = '$rounded';
 		while (digits.byteLength() < 6)
 			digits = "0" + digits;
 		if (exp >= -4 && exp < 6) {

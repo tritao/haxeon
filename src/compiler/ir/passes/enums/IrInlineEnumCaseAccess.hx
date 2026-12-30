@@ -54,7 +54,7 @@ class IrInlineEnumCaseAccess {
 		for (index in 0...arguments.length) {
 			if (!IrVerifier.sameType(arguments[index].type, entry.parameters[index]))
 				throw new InternalError("Wrong inline enum payload type");
-			write(builder, result, entry, [Std.string(index)], arguments[index]);
+			write(builder, result, entry, ['$index'], arguments[index]);
 		}
 		return result;
 	}
@@ -75,18 +75,18 @@ class IrInlineEnumCaseAccess {
 		var entry = getCase(constructor);
 		if (index < 0 || index >= entry.parameters.length)
 			throw new InternalError("Invalid inline enum payload index");
-		return read(builder, value, entry, [Std.string(index)], entry.parameters[index]);
+		return read(builder, value, entry, ['$index'], entry.parameters[index]);
 	}
 
 	/** Separate optional scalar components avoid a nullable box across a typed projection. */
 	public function scalarPresence(builder:IrBuilder, value:IrValue, constructor:Int, index:Int):IrValue {
 		var entry = getCase(constructor);
-		return words.read(builder, value, slot(entry, [Std.string(index)], true, false));
+		return words.read(builder, value, slot(entry, ['$index'], true, false));
 	}
 
 	public function scalarPayload(builder:IrBuilder, value:IrValue, constructor:Int, index:Int):IrValue {
 		var entry = getCase(constructor);
-		return readLeaf(builder, value, slot(entry, [Std.string(index)], false, true));
+		return readLeaf(builder, value, slot(entry, ['$index'], false, true));
 	}
 
 	function write(builder:IrBuilder, target:IrValue, entry:IrInlineEnumCaseShape, path:Array<String>,

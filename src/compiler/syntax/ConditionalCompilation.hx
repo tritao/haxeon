@@ -5,6 +5,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceFile;
+import runtime.NumberText;
 
 typedef ConditionalSource = {
 	final text:String;
@@ -200,7 +201,7 @@ class ConditionalCompilation {
 		if (frames.length > 0)
 			fail(file, source.length, "Unclosed #if directive");
 		var names = [for (name in referenced.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return {text: output.toString(), defines: names, inactive: inactive};
 	}
 
@@ -470,7 +471,7 @@ private class DefineExpression {
 			return operation == "!=";
 		var order = versionOrder(actual, expected);
 		if (order == null)
-			order = Reflect.compare(actual, expected);
+			order = std.Comparison.compare(actual, expected);
 		return switch operation {
 			case "==": order == 0;
 			case "!=": order != 0;
@@ -508,7 +509,7 @@ private class DefineExpression {
 				if (code < "0".code || code > "9".code)
 					return null;
 			}
-			var number = Std.parseInt(part);
+			var number = NumberText.parseIntPrefix(part);
 			if (number == null) // Too large for an Int.
 				return null;
 			result.push(number);

@@ -126,7 +126,7 @@ class IrStageChanges {
 				return;
 			}
 		}
-		var prevByKey = new haxe.ds.IntMap<Int>();
+		var prevByKey = new Map<Int, Int>();
 		for (i in 0...prevLen) {
 			var key = prevAt(i).symbol.functionKey();
 			if (prevByKey.exists(key)) {
@@ -207,7 +207,7 @@ class IrStageChanges {
 		}
 		if (lastPlaces == places && lastMade == made)
 			return;
-		var before = new haxe.ds.IntMap<IrFunction>(), now = new haxe.ds.IntMap<IrFunction>(), extra:Array<Int> = [];
+		var before = new Map<Int, IrFunction>(), now = new Map<Int, IrFunction>(), extra:Array<Int> = [];
 		for (i in 0...lastPlaces.length)
 			if (lastPlaces[i] >= 0 && lastPlaces[i] < prefix)
 				before.set(lastPlaces[i], lastMade[i]);
@@ -890,7 +890,7 @@ class IrFunctionStages {
 						mapPos[i] = old;
 					}
 					if (validMap && scanFrom < count) {
-						var prevByKey = new haxe.ds.IntMap<Int>();
+						var prevByKey = new Map<Int, Int>();
 						for (old in 0...prevLen)
 							prevByKey.set(prevInput.at(old).symbol.functionKey(), old);
 						for (i in scanFrom...count) {
@@ -908,7 +908,7 @@ class IrFunctionStages {
 						mapPos[i] = i;
 					var dupPrev = false;
 					if (midCur > 0) {
-						var midPrevByKey = new haxe.ds.IntMap<Int>();
+						var midPrevByKey = new Map<Int, Int>();
 						for (old in prefixLen...prefixLen + midPrev) {
 							var key = prevInput.at(old).symbol.functionKey();
 							if (midPrevByKey.exists(key)) {

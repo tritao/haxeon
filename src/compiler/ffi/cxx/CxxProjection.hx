@@ -80,7 +80,7 @@ class CxxProjection {
 				typeName: hxi.name + "Functions",
 				source: emitFunctions(model, hxi, profile, nativePlans, ownedRecords)
 			});
-		result.sort((left, right) -> Reflect.compare(left.file, right.file));
+		result.sort((left, right) -> std.Comparison.compare(left.file, right.file));
 		return result;
 	}
 
@@ -140,7 +140,7 @@ class CxxProjection {
 		if ([for (arity in virtualArities.keys()) arity].length > 0) {
 			output.append('@:noCompletion\n@:hlNative("haxeon_runtime")\nprivate class $virtualHelper {\n');
 			var arities = [for (arity in virtualArities.keys()) arity];
-			arities.sort(Reflect.compare);
+			std.Comparison.sort(arities);
 			for (arity in arities) {
 				var arguments = [for (index in 0...arity) 'arg$index:Dynamic'];
 				output.append('\tpublic static function native_virtual_invoke_$arity(signature:String, object:runtime.NativeHandle<"native_pointer">, vtableIndex:Int, thisAdjustment:Int${arguments.length == 0 ? "" : ", " + arguments.join(", ")}):Dynamic return null;\n');
@@ -165,8 +165,8 @@ class CxxProjection {
 
 		var methods = record.methods.copy();
 		methods.sort((left, right) -> {
-			var result = Reflect.compare(left.name, right.name);
-			return result == 0 ? Reflect.compare(left.symbol, right.symbol) : result;
+			var result = std.Comparison.compare(left.name, right.name);
+			return result == 0 ? std.Comparison.compare(left.symbol, right.symbol) : result;
 		});
 		var counts:Map<String, Int> = [];
 		for (method in methods)
@@ -315,8 +315,8 @@ class CxxProjection {
 		output.append('class ${hxi.name}Functions {\n');
 		var functions = model.functions.copy();
 		functions.sort((left, right) -> {
-			var result = Reflect.compare(left.name, right.name);
-			return result == 0 ? Reflect.compare(left.symbol, right.symbol) : result;
+			var result = std.Comparison.compare(left.name, right.name);
+			return result == 0 ? std.Comparison.compare(left.symbol, right.symbol) : result;
 		});
 		var counts:Map<String, Int> = [], indices:Map<String, Int> = [];
 		for (functionModel in functions)

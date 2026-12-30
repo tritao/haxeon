@@ -354,10 +354,6 @@ haxeon_glob(_haxeon_tree RECURSE RELATIVE "${CMAKE_SOURCE_DIR}"
 set(_haxeon_tree_modules ${_haxeon_tree})
 list(FILTER _haxeon_tree_modules INCLUDE REGEX "\\.hx$")
 list(TRANSFORM _haxeon_tree_modules PREPEND "${CMAKE_SOURCE_DIR}/" OUTPUT_VARIABLE _haxeon_cli_sources)
-set(_haxeon_cli_compat_sources ${_haxeon_tree_modules})
-list(FILTER _haxeon_cli_compat_sources INCLUDE REGEX "^stdlib/compat/")
-list(SORT _haxeon_cli_compat_sources)
-list(TRANSFORM _haxeon_cli_compat_sources PREPEND "${CMAKE_SOURCE_DIR}/")
 # The packages the CLI formats HXON with (build.CompilerSources.PACKAGES), and every file of them: a schema is embedded.
 include("${CMAKE_SOURCE_DIR}/cmake/haxeon-compiler-server.cmake")
 set(_haxeon_package_arguments)
@@ -371,18 +367,14 @@ foreach(_package IN LISTS HAXEON_COMPILER_PACKAGES)
   haxeon_glob(_package_files RECURSE "${_package_source}/*")
   list(APPEND _haxeon_package_sources ${_package_files})
 endforeach()
-list(JOIN _haxeon_cli_compat_sources "\n" _haxeon_cli_compat_text)
-set(_haxeon_cli_compat_sources_file "${CMAKE_BINARY_DIR}/haxeon-cli-compat-sources.txt")
-file(CONFIGURE OUTPUT "${_haxeon_cli_compat_sources_file}" CONTENT "${_haxeon_cli_compat_text}\n")
 set(_haxeon_cli_staged "${HAXEON_PROGRAM_STAGING_DIR}/haxeon-cli/haxeon-cli.hl")
 # What compiles the CLI, to bytecode here and to C for haxeon-cli-aot below.
 set(_haxeon_cli_compile "$<TARGET_FILE:hl>" --gc-full-only "${HAXEON_BOOTSTRAP_COMPILER}" --build-mode=release
-  --verbosity=quiet --compat=haxe --entry=cli.Cli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib"
-  "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/stdlib/compat"
+  --verbosity=quiet --entry=cli.Cli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib"
+  "--root=${CMAKE_SOURCE_DIR}/src"
   ${_haxeon_package_arguments}
-  "--sources-file=${_haxeon_cli_compat_sources_file}" "${CMAKE_SOURCE_DIR}/src/cli/Cli.hx")
-set(_haxeon_cli_inputs ${_haxeon_cli_sources} ${_haxeon_package_sources} "${_haxeon_cli_compat_sources_file}"
-  "${HAXEON_BOOTSTRAP_COMPILER}" hl)
+  "${CMAKE_SOURCE_DIR}/src/cli/Cli.hx")
+set(_haxeon_cli_inputs ${_haxeon_cli_sources} ${_haxeon_package_sources} "${HAXEON_BOOTSTRAP_COMPILER}" hl)
 add_custom_command(OUTPUT "${_haxeon_cli_staged}"
   COMMAND ${_haxeon_cli_compile} "--output=${_haxeon_cli_staged}"
   DEPENDS ${_haxeon_cli_inputs}

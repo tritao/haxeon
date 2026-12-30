@@ -453,7 +453,7 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 		var added:Array<IrFunction> = [];
 		if (hasEmpty) {
 			var helperNames = [for (key in emptyHelpers.keys()) key];
-			helperNames.sort(Reflect.compare);
+			std.Comparison.sort(helperNames);
 			var index = names;
 			var presentFunctions:Null<Map<String, Bool>> = null;
 			if (index == null) {

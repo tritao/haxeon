@@ -2636,7 +2636,7 @@ class IrNonNullFields {
 			}
 			if (exitSet != null) {
 				var pairs = [for (k => v in exitSet) {name: k.name(), source: v}];
-				pairs.sort((a, b) -> Reflect.compare(a.name, b.name));
+				pairs.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 				for (pair in pairs)
 					init.set(pair.name, pair.source);
 			}

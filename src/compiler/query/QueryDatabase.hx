@@ -790,7 +790,7 @@ class QueryDatabase {
 	public var depth(get, never):Int;
 
 	inline function get_depth():Int
-		return Std.int(frames.length / FRAME);
+		return Math.trunc(frames.length / FRAME);
 
 	/** A stamp no frame has, for a caller that marks keys itself (`QueryKindBase.firstRecord`), as merging two read lists does. */
 	public function newStamp():Int

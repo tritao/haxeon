@@ -104,7 +104,7 @@ class IrMethodReferences {
 			}
 			return parts.join("\n");
 		};
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var reference = of(name),
 				request = requests.get(name);

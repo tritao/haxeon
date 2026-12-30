@@ -56,7 +56,7 @@ class IrProgramDeclarations {
 				names.push(anonymous.name);
 		// The order reaches the generated reflection functions, and a typed program lists its classes in the order they were typed in:
 		// a warm build and a fresh one must see the same list.
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
@@ -105,7 +105,7 @@ class IrProgramDeclarations {
 		// A payload of type `Void` has no storage (`ProgramFacts.enumVoidPayloads`); a sized one keeps its width, as a result
 		// does, and is constructed from and read as its compute type (`IrTypeTools.valueType`).
 		var result:Array<IrEnum> = [for (enumDecl in typed.enums) lowerEnum(generator, enumDecl)];
-		result.sort((left, right) -> Reflect.compare(left.name, right.name));
+		result.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return result;
 	}
 
@@ -466,7 +466,7 @@ class IrProgramDeclarations {
 					});
 				}
 			}
-		result.sort((a, b) -> Reflect.compare(a.name, b.name));
+		result.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		return result;
 	}
 }

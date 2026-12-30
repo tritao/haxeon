@@ -1,5 +1,6 @@
 package compiler.backend.c;
 
+import runtime.ValueText;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
 
@@ -42,14 +43,14 @@ class CText {
 	public function int(value:Int):CText {
 		if (value < 0) {
 			// The most negative Int has no positive counterpart to take digits from.
-			buffer.addString(Std.string(value));
+			buffer.addString(ValueText.of(value));
 			return this;
 		}
 		var place = 0, rest = value;
 		while (place < POWERS.length - 1 && value >= POWERS[place + 1])
 			place++;
 		while (place >= 0) {
-			var power = POWERS[place--], digit = Std.int(rest / power);
+			var power = POWERS[place--], digit = Math.trunc(rest / power);
 			buffer.addByte("0".code + digit);
 			rest -= digit * power;
 		}

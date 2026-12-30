@@ -8,6 +8,9 @@ import compiler.ir.IrFunction.IrRetention;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
+import runtime.NumberText;
+import runtime.ValueText;
+import std.text.Format;
 import std.text.StringBuilder;
 
 /** What a text holds (`IrText.parse`): its objects and its functions, in order. */
@@ -214,8 +217,8 @@ class IrText {
 			return "NaN";
 		if (!Math.isFinite(value))
 			return value > 0 ? "Infinity" : "-Infinity";
-		var text = Std.string(value);
-		if (Std.parseFloat(text) == value && !(value == 0 && 1 / value < 0))
+		var text = ValueText.of(value);
+		if (NumberText.parseFloat(text) == value && !(value == 0 && 1 / value < 0))
 			return text.contains(".") || text.contains("e") ? text : text + ".0";
 		var bits = runtime.FloatBits.toInt64(value);
 		return "bits(" + bits.high + ", " + bits.low + ")";
@@ -242,7 +245,7 @@ class IrText {
 					result.append("\\t");
 				default:
 					if (code < 0x20)
-						result.append("\\u" + StringTools.hex(code, 4));
+						result.append("\\u" + Format.hex(code, 4).toUpperCase());
 					else
 						result.appendChar(code);
 			}
@@ -610,7 +613,7 @@ private class IrTextParser {
 				break;
 			at++;
 		}
-		var text = cut(start, at), value = Std.parseFloat(text);
+		var text = cut(start, at), value = NumberText.parseFloat(text);
 		if (Math.isNaN(value))
 			throw error('not a float: $text');
 		return value;
@@ -623,7 +626,7 @@ private class IrTextParser {
 			at++;
 		while (at < bytes.length && bytes.get(at) >= "0".code && bytes.get(at) <= "9".code)
 			at++;
-		var value = Std.parseInt(cut(start, at));
+		var value = NumberText.parseIntPrefix(cut(start, at));
 		return value == null ? throw error("expected an integer") : value;
 	}
 
@@ -671,7 +674,7 @@ private class IrTextParser {
 							break;
 						digits.appendChar(bytes.get(index));
 					}
-					var value = Std.parseInt("0x" + digits.toString());
+					var value = NumberText.parseIntPrefix("0x" + digits.toString());
 					if (value == null)
 						throw error("a bad \\u escape");
 					else

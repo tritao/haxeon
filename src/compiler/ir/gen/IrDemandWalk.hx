@@ -134,7 +134,7 @@ class DemandIrSnapshot {
 			if (byName != null)
 				byName.set(stub.name, stub);
 		}
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		this.sortedNames = names;
 		this.stubsByName = byName;
 	}

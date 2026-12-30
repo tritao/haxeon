@@ -203,7 +203,7 @@ class IrValueArrayPlaceMethods {
 	}
 
 	static function byName(a:ArrayPlaceAccessor, b:ArrayPlaceAccessor):Int
-		return Reflect.compare(a.name, b.name);
+		return std.Comparison.compare(a.name, b.name);
 
 	/**
 	 * `fn`, a value method, with its receiver made an array and an index: `fn`'s rows copied into a new body, each access through

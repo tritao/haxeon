@@ -103,7 +103,7 @@ class IrEnumTagLowering {
 		if (required.isEmpty())
 			return [];
 		var names = [for (id in required.keys()) id.name()];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		if (names.length > 0)
 			ensureExactTypeNative(program);
 		var declarations = IrProgramIndex.of(program).enumsById();
@@ -1756,7 +1756,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			cache = prepareCacheEntry,
 			reqNames = tags && !required.isEmpty() ? [for (id in required.keys()) id.name()] : [];
 		if (reqNames.length > 1)
-			reqNames.sort(Reflect.compare);
+			std.Comparison.sort(reqNames);
 		if (preparedFromCache && cache != null && memos != null && !memos.checks) {
 			var prevIn = cache.finishBaselineIn,
 				prevOut = cache.finishResultOut,

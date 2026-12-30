@@ -436,7 +436,7 @@ class IrStructureAccess extends IrFunctionPass {
 			if (present == null || !present.exists(name))
 				made.push({name: name, write: write, type: type});
 		}
-		made.sort((a, b) -> Reflect.compare(a.name, b.name));
+		made.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		var added:Array<IrFunction> = [];
 		for (helper in made)
 			added.push(IrFunctionStages.derived(STAGE, helper.name, this, IrFunctionStages.FROM_NAME, stageMemos,

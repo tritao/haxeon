@@ -50,7 +50,7 @@ class HxiCallbackEmitter {
 									case Structure(_, _, _): abi.structLayout(structure).size;
 									case _: 0;
 								};
-								pointerSizes.push(Std.string(size));
+								pointerSizes.push('$size');
 								pointerNullable.push(nullable ? "1" : "0");
 							case Utf8Value(nullable):
 								pointerSizes.push("0");

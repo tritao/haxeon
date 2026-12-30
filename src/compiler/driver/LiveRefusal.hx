@@ -1,5 +1,7 @@
 package compiler.driver;
 
+import runtime.NumberText;
+
 /**
  * The record a strict live host leaves in `<module>.live.refused` when it refuses a revision: the module identity, the
  * revision the app keeps running and the refused one, as `<identity>:<running>:<refused>`. The compiler reads it before
@@ -31,7 +33,7 @@ class LiveRefusal {
 		var fields = text.trim().split(":");
 		if (fields.length != 3)
 			return null;
-		var running = Std.parseInt(fields[1]), refused = Std.parseInt(fields[2]);
+		var running = NumberText.parseIntPrefix(fields[1]), refused = NumberText.parseIntPrefix(fields[2]);
 		if (running == null || refused == null)
 			return null;
 		var runningRevision:Int = running, refusedRevision:Int = refused;

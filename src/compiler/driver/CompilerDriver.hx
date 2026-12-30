@@ -28,6 +28,7 @@ import compiler.modules.ModuleState;
 import std.encoding.Base64;
 import std.bytes.Bytes;
 import compiler.core.Paths;
+import runtime.ValueText;
 
 /** Executes one compiler request and writes its deterministic artifacts. */
 class CompilerDriver {
@@ -73,7 +74,7 @@ class CompilerDriver {
 			progress("driver phases (ms): answer=" + milliseconds(Clock.unixTime() * 1000.0 - startedAt)
 				+ " (reused: stored result, modules: " + stored.moduleNames.length + ")");
 		if (request.verbosity.atLeast(Verbosity.Normal))
-			progress("compiled " + Std.string(request.paths.length) + " source files -> " + request.output
+			progress("compiled " + '${request.paths.length}' + " source files -> " + request.output
 				+ " (stored result)");
 	}
 
@@ -110,7 +111,7 @@ class CompilerDriver {
 		// dependent amount off it.
 		compiler.core.PeakProbe.mark("request-start");
 		var allocationAtStart = AllocationMeter.sample();
-		progressReport("loading " + Std.string(request.paths.length) + " sources");
+		progressReport("loading " + '${request.paths.length}' + " sources");
 		var compilerSession:CompilerSession = session == null ? new CompilerSession() : session;
 		return {
 			request: request,
@@ -362,7 +363,7 @@ class CompilerDriver {
 						AllocationMeter.delta("encode", allocationAfterCompile, allocationAfterEncode),
 						AllocationMeter.delta("write", allocationAfterEncode, allocationAfterWrite)
 					], compiler.meterPasses);
-			progressReport("compiled " + Std.string(request.paths.length) + " source files -> " + request.output);
+			progressReport("compiled " + '${request.paths.length}' + " source files -> " + request.output);
 			return result;
 		} catch (error:Exception) {
 			var status = compiler.publicationStatus();
@@ -384,7 +385,7 @@ class CompilerDriver {
 			throw new InternalError("CompilerDriver.check takes a --no-output request");
 		var report = progress == null ? (message:String) -> {} : progress,
 			progressReport = request.verbosity.atLeast(Verbosity.Normal) ? report : (message:String) -> {};
-		progressReport("loading " + Std.string(request.paths.length) + " sources");
+		progressReport("loading " + '${request.paths.length}' + " sources");
 		var compilerSession = session == null ? new CompilerSession() : session;
 		try {
 			return checkWithSession(request, report, progressReport, compilerSession, cancellation, diagnostics);
@@ -413,7 +414,7 @@ class CompilerDriver {
 			progressReport('unit $unitName is in the unit cache');
 			return nothingAnalyzed();
 		}
-		progressReport('compiling unit $unitName (' + Std.string(request.paths.length) + " sources)");
+		progressReport('compiling unit $unitName (' + '${request.paths.length}' + " sources)");
 		try {
 			return compileUnitWithSession(request, unitName, report, progressReport, compilerSession, cancellation,
 				diagnostics);
@@ -464,7 +465,7 @@ class CompilerDriver {
 		var saved = compilerSession.saveSingleUnitCache(request, unitName, report), directory = request.unitCache;
 		if (clean && saved != null && directory != null)
 			CompilationUnitSession.markChecked(request, directory, saved);
-		progressReport('compiled unit $unitName (' + Std.string(result.moduleNames.length) + " modules)");
+		progressReport('compiled unit $unitName (' + '${result.moduleNames.length}' + " modules)");
 		return result;
 	}
 
@@ -485,7 +486,7 @@ class CompilerDriver {
 			for (name => state in compiler.modules)
 				if (!state.source.isStandardLibrarySource && state.isSourceFile())
 					matched.push(name);
-		matched.sort(Reflect.compare);
+		std.Comparison.sort(matched);
 		return matched;
 	}
 
@@ -546,7 +547,7 @@ class CompilerDriver {
 			printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
 			warned = diagnostics == null ? report : diagnostics;
 		compiler.reportWarnings(result.moduleNames, warnings -> warned(printer.warnings(warnings)));
-		progressReport("checked " + Std.string(result.moduleNames.length) + " modules");
+		progressReport("checked " + '${result.moduleNames.length}' + " modules");
 		if (describes) {
 			var model = describeAnalysis(request, compiler, roots);
 			writeApiModel(request, model);
@@ -593,7 +594,7 @@ class CompilerDriver {
 		for (name => state in compiler.modules)
 			if (describedIn(state, directories))
 				result.push(name);
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -708,7 +709,7 @@ class CompilerDriver {
 	 */
 	static function cBuildId(files:Array<HlcFile>):String {
 		var lines = [for (file in files) file.path + " " + file.digest];
-		lines.sort(Reflect.compare);
+		std.Comparison.sort(lines);
 		return std.crypto.Sha256.digest(Bytes.ofString("haxeon-c-build-v1\n" + lines.join("\n"))).toHex();
 	}
 
@@ -785,7 +786,7 @@ class CompilerDriver {
 			+ milliseconds(metrics.semanticContributionReuseMs)
 			+ " contribution-rebuild=" + milliseconds(metrics.semanticContributionRebuildMs) + " invalidation="
 			+ milliseconds(metrics.semanticInvalidationMs) + " semantic-bytes="
-			+ Std.string(metrics.semanticAllocatedBytes) + "))" + " typing/lowering="
+			+ '${metrics.semanticAllocatedBytes}' + "))" + " typing/lowering="
 			+ milliseconds(metrics.typingLoweringMs) + " (analysis=" + milliseconds(metrics.analysisMs)
 			+ " (declarations=" + milliseconds(metrics.declarationMs) + " shapes="
 			+ milliseconds(metrics.shapeConnectionMs) + " signatures=" + milliseconds(metrics.signatureTypingMs)
@@ -816,14 +817,14 @@ class CompilerDriver {
 	}
 
 	static inline function milliseconds(value:Float):String
-		return Std.string(Math.round(value * 100.0) / 100.0);
+		return '${Math.round(value * 100.0) / 100.0}';
 
 	static function allocationReport(prefix:String, phases:Array<PhaseAllocation>):String {
 		var values = [prefix];
 		for (phase in phases) {
-			values.push(phase.name + "-bytes=" + Std.string(phase.bytes));
-			values.push(phase.name + "-count=" + Std.string(phase.count));
-			values.push(phase.name + "-gcs=" + Std.string(phase.collections));
+			values.push(phase.name + "-bytes=" + '${phase.bytes}');
+			values.push(phase.name + "-count=" + '${phase.count}');
+			values.push(phase.name + "-gcs=" + '${phase.collections}');
 			values.push(phase.name + "-gc-ms=" + milliseconds(phase.markMicros / 1000.0));
 		}
 		return values.join(" ");
@@ -880,15 +881,15 @@ class CompilerDriver {
 				// A sectioned build's function is shown with this module's indices.
 				var fn = relocations == null ? module.functions[position] : relocations.materialize(position,
 					new compiler.backend.hl.incremental.HlSymbolRequest.HlRemap());
-				report('function ${fn.functionIndex} type=${fn.type} registers=${[for (register in fn.registers) Std.string(register)].join(",")}');
+				report('function ${fn.functionIndex} type=${fn.type} registers=${[for (register in fn.registers) ValueText.of(register)].join(",")}');
 				for (instructionIndex in 0...fn.opcodes.length)
-					report('$instructionIndex\t${Std.string(fn.opcodes[instructionIndex])}');
+					report('$instructionIndex\t${fn.opcodes[instructionIndex]}');
 			}
 	}
 
 	static function functionMap(indices:Map<String, Int>):Bytes {
 		var names = [for (name in indices.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var buf = new std.bytes.BytesBuffer();
 		var digits = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 		for (name in names) {
@@ -903,7 +904,7 @@ class CompilerDriver {
 				var count = 0;
 				while (idx > 0) {
 					digits[count++] = "0".code + (idx % 10);
-					idx = Std.int(idx / 10);
+					idx = Math.trunc(idx / 10);
 				}
 				while (count > 0)
 					buf.addByte(digits[--count]);
@@ -920,7 +921,7 @@ class CompilerDriver {
 		for (fn in program.functions) {
 			if (fn.name == "__entry")
 				continue;
-			lines.push(Std.string(index++) + "\t" + fn.name);
+			lines.push('${index++}' + "\t" + fn.name);
 		}
 		return lines.join("\n") + (lines.length == 0 ? "" : "\n");
 	}

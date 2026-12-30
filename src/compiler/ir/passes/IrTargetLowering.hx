@@ -638,7 +638,7 @@ private class IrTargetBodyLowering {
 			index = 1,
 			where = body.position(row);
 		while (true) {
-			var take = Std.int(Math.min(count - index, most)), group = [joined];
+			var take = Math.trunc(Math.min(count - index, most)), group = [joined];
 			for (offset in 0...take)
 				group.push(parts[index + offset]);
 			index += take;

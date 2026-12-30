@@ -72,7 +72,7 @@ class CNativeList {
 			if (library.endsWith(".hdll"))
 				lines.set('hashlink $library', true);
 		var sorted = [for (line in lines.keys()) line];
-		sorted.sort(Reflect.compare);
+		std.Comparison.sort(sorted);
 		return [for (line in sorted) line + "\n"].join("");
 	}
 

@@ -785,7 +785,7 @@ class IrBody extends runtime.memory.Span<Int> {
 		}
 		// A row and its opcode are always appended together. Reserve whole rows and one opcode
 		// per row so opcode growth never strands reserved row storage.
-		var rows = Std.int((room(ROW_DATA) + ROW_STRIDE - 1) / ROW_STRIDE);
+		var rows = Math.trunc((room(ROW_DATA) + ROW_STRIDE - 1) / ROW_STRIDE);
 		relayOut(rows * ROW_STRIDE, room(OPERAND_POOL), room(INTS), room(BLOCKS), room(VALUES), room(ARGUMENT_IDS),
 			room(BINDINGS), rows, true);
 	}

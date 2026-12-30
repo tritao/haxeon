@@ -348,7 +348,7 @@ class IrIdentityReader {
 		typeCount = lengths[IrBodyCodec.TYPE_ENDS];
 		symbolCount = lengths[IrBodyCodec.SYMBOLS];
 		anchorCount = lengths[IrBodyCodec.ANCHORS];
-		positionCount = Std.int(lengths[IrBodyCodec.POSITION_TABLE] / IrBodyCodec.POSITION_STRIDE);
+		positionCount = Math.trunc(lengths[IrBodyCodec.POSITION_TABLE] / IrBodyCodec.POSITION_STRIDE);
 	}
 
 	/**

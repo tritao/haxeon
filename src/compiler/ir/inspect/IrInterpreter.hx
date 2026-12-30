@@ -19,6 +19,9 @@ import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.runtime.RuntimeType;
+import runtime.DynamicAccess;
+import runtime.EnumOf;
+import runtime.ValueText;
 
 /** Reference executor for the semantic SSA IR, independent of any target ABI. */
 class IrInterpreter {
@@ -198,7 +201,7 @@ class IrInterpreter {
 					case I32 if (inputType(0) == Dyn && actual != null):
 						if (!numericValue(actual))
 							throw new Exception("Cannot cast to Int");
-						actual = Std.int(actual);
+						actual = Math.trunc(actual);
 					default:
 				}
 				actual;
@@ -250,13 +253,13 @@ class IrInterpreter {
 			case IrOpcode.Sub: input(0) - input(1);
 			case IrOpcode.Mul: input(0) * input(1);
 			case IrOpcode.Div: input(0) / input(1);
-			case IrOpcode.Mod: Std.int(input(0)) % Std.int(input(1));
-			case IrOpcode.BitAnd: Std.int(input(0)) & Std.int(input(1));
-			case IrOpcode.BitXor: Std.int(input(0)) ^ Std.int(input(1));
-			case IrOpcode.BitOr: Std.int(input(0)) | Std.int(input(1));
-			case IrOpcode.ShiftLeft: Std.int(input(0)) << Std.int(input(1));
-			case IrOpcode.ShiftRight: Std.int(input(0)) >> Std.int(input(1));
-			case IrOpcode.UnsignedShiftRight: Std.int(input(0)) >>> Std.int(input(1));
+			case IrOpcode.Mod: Math.trunc(input(0)) % Math.trunc(input(1));
+			case IrOpcode.BitAnd: Math.trunc(input(0)) & Math.trunc(input(1));
+			case IrOpcode.BitXor: Math.trunc(input(0)) ^ Math.trunc(input(1));
+			case IrOpcode.BitOr: Math.trunc(input(0)) | Math.trunc(input(1));
+			case IrOpcode.ShiftLeft: Math.trunc(input(0)) << Math.trunc(input(1));
+			case IrOpcode.ShiftRight: Math.trunc(input(0)) >> Math.trunc(input(1));
+			case IrOpcode.UnsignedShiftRight: Math.trunc(input(0)) >>> Math.trunc(input(1));
 			case IrOpcode.Less: input(0) < input(1);
 			case IrOpcode.LessEqual: input(0) <= input(1);
 			case IrOpcode.Equal:
@@ -267,7 +270,7 @@ class IrInterpreter {
 					default: input(0) == input(1);
 				}
 			case IrOpcode.IntToFloat: input(0);
-			case IrOpcode.FloatToInt: Std.int(input(0));
+			case IrOpcode.FloatToInt: Math.trunc(input(0));
 			case IrOpcode.FloatToFloat:
 				var floatValue:Float = input(0);
 				outType == F32 ? runtime.FloatBits.fromInt32(runtime.FloatBits.toInt32(floatValue)) : floatValue;
@@ -288,13 +291,13 @@ class IrInterpreter {
 			case IrOpcode.StructureSet:
 				setObjectField(input(0), IrStructureAccess.fieldName(body, row), input(1));
 				null;
-			case IrOpcode.ArrayGet: arrayGet(input(0), Std.int(input(1)));
+			case IrOpcode.ArrayGet: arrayGet(input(0), Math.trunc(input(1)));
 			case IrOpcode.ArraySet:
 				var element = switch inputType(0) {
 					case Array(element): element;
 					default: Dyn;
 				};
-				arraySet(input(0), Std.int(input(1)), stored(element, input(2)), defaultValue(element));
+				arraySet(input(0), Math.trunc(input(1)), stored(element, input(2)), defaultValue(element));
 				null;
 			case IrOpcode.ArraySize: interpArray(input(0)).values.length;
 			case IrOpcode.IteratorNew: new InterpIterator(interpArray(input(0)));
@@ -328,8 +331,8 @@ class IrInterpreter {
 					var item = input(index);
 					// The interpreter has no non-null native pointer values; a Dynamic value cannot
 					// satisfy a pointer parameter merely because its host representation is an Int.
-					if (item != null && Type.enumEq(inputType(index), Dyn)
-						&& Type.enumEq(target.arguments[index].type, RawPtr))
+					if (item != null && EnumOf.enumEq(inputType(index), Dyn)
+						&& EnumOf.enumEq(target.arguments[index].type, RawPtr))
 						throw new Exception("Invalid cast to runtime.RawBytes");
 					args.push(item);
 				}
@@ -408,7 +411,7 @@ class IrInterpreter {
 			var element = switch outType {
 				case Array(element): element;
 				default: throw new Exception("Invalid array factory result");
-			}, length = Std.int(input(0));
+			}, length = Math.trunc(input(0));
 			return new InterpArray([for (_ in 0...length) defaultValue(element)], length + 8, element);
 		}
 		var args = [for (index in 0...count) input(index)];
@@ -526,39 +529,39 @@ class IrInterpreter {
 			case "__closure_is_of_type": (arguments[0] is InterpClosure)
 				&& IrVerifier.sameType(cast(arguments[0], InterpClosure).type, cast(arguments[1], InterpTypeRef).type);
 			case "__array_alloc_typed_ref":
-				new InterpArray([for (_ in 0...Std.int(arguments[0])) null], Std.int(arguments[0]) + 8,
+				new InterpArray([for (_ in 0...Math.trunc(arguments[0])) null], Math.trunc(arguments[0]) + 8,
 					cast(arguments[1], InterpTypeRef).type);
 			case "__runtime_fail":
-				throw new Exception(Std.string(arguments[1]));
+				throw new Exception('${arguments[1]}');
 			case "__array_check_cast":
 				checkArrayCast(arguments[0], cast(arguments[1], InterpTypeRef).type);
 			case "__array_join_bytes":
-				interpArray(arguments[0]).values.join(Std.string(arguments[1]));
+				interpArray(arguments[0]).values.join('${arguments[1]}');
 			case "__array_copy_any", "__array_slice_any", "__array_concat_any":
 				var operation = name.removePrefix("__array_");
 				typedArrayNative(operation.slice(operation.startIndex(), operation.findLast("_")), Dyn, arguments);
 			case "__array_get_any":
-				interpArray(arguments[0]).values[Std.int(arguments[1])];
+				interpArray(arguments[0]).values[Math.trunc(arguments[1])];
 			case "__array_set_any":
-				interpArray(arguments[0]).values[Std.int(arguments[1])] = arguments[2];
-			case "__string_concat": [for (part in arguments) Std.string(part)].join("");
-			case "__string_concat3": Std.string(arguments[0]) + Std.string(arguments[1]) + Std.string(arguments[2]);
+				interpArray(arguments[0]).values[Math.trunc(arguments[1])] = arguments[2];
+			case "__string_concat": [for (part in arguments) '$part'].join("");
+			case "__string_concat3": '${arguments[0]}' + '${arguments[1]}' + '${arguments[2]}';
 			case "__string_equal": arguments[0] == null || arguments[1] == null ? arguments[0]
-				== arguments[1] : Std.string(arguments[0]) == Std.string(arguments[1]);
+				== arguments[1] : '${arguments[0]}' == '${arguments[1]}';
 			case "__string_hash": stringHash(arguments[0]);
-			case "__string_utf8_length": Std.string(arguments[0]).byteLength();
-			case "__string_byte_at": utf8ByteAt(Std.string(arguments[0]), Std.int(arguments[1]));
-			case "__string_byte_find": Std.string(arguments[0]).utf8Bytes()
-				.indexOf(Std.string(arguments[1]), Std.int(arguments[2]));
-			case "__string_byte_find_last": utf8FindLast(Std.string(arguments[0]), Std.string(arguments[1]),
-				Std.int(arguments[2]));
-			case "__string_byte_matches_at": utf8MatchesAt(Std.string(arguments[0]), Std.string(arguments[1]),
-				Std.int(arguments[2]), Std.int(arguments[3]));
-			case "__string_byte_slice": std.bytes.Bytes.ofString(Std.string(arguments[0]))
-				.getString(Std.int(arguments[1]), Std.int(arguments[2]) - Std.int(arguments[1]));
-			case "__string_compare_full": compareUtf8(Std.string(arguments[0]), Std.string(arguments[1]));
-			case "__string_to_lower_case": Std.string(arguments[0]).toLowerCase();
-			case "__string_to_upper_case": Std.string(arguments[0]).toUpperCase();
+			case "__string_utf8_length": '${arguments[0]}'.byteLength();
+			case "__string_byte_at": utf8ByteAt('${arguments[0]}', Math.trunc(arguments[1]));
+			case "__string_byte_find": '${arguments[0]}'.utf8Bytes()
+				.indexOf('${arguments[1]}', Math.trunc(arguments[2]));
+			case "__string_byte_find_last": utf8FindLast('${arguments[0]}', '${arguments[1]}',
+				Math.trunc(arguments[2]));
+			case "__string_byte_matches_at": utf8MatchesAt('${arguments[0]}', '${arguments[1]}',
+				Math.trunc(arguments[2]), Math.trunc(arguments[3]));
+			case "__string_byte_slice": std.bytes.Bytes.ofString('${arguments[0]}')
+				.getString(Math.trunc(arguments[1]), Math.trunc(arguments[2]) - Math.trunc(arguments[1]));
+			case "__string_compare_full": compareUtf8('${arguments[0]}', '${arguments[1]}');
+			case "__string_to_lower_case": '${arguments[0]}'.toLowerCase();
+			case "__string_to_upper_case": '${arguments[0]}'.toUpperCase();
 			case "__f32_to_i32_bits", "__float_to_f32_bits": runtime.FloatBits.toInt32(arguments[0]);
 			case "__i32_to_f32_bits", "__f32_bits_to_float": runtime.FloatBits.fromInt32(arguments[0]);
 			case "__f64_to_i64_bits": runtime.FloatBits.toInt64(arguments[0]);
@@ -567,18 +570,18 @@ class IrInterpreter {
 				runtime.FloatBits.fromInt64(std.Int64.make(bits.high, bits.low));
 			case "__int64_make": std.Int64.make(arguments[0], arguments[1]);
 			case "__int64_of_int": std.Int64.ofInt(arguments[0]);
-			case "__int64_ushr": std.Int64.ushr(cast arguments[0], Std.int(arguments[1]));
+			case "__int64_ushr": std.Int64.ushr(cast arguments[0], Math.trunc(arguments[1]));
 			case "__int64_xor": std.Int64.xor(cast arguments[0], cast arguments[1]);
 			case "__int64_mul": std.Int64.mul(cast arguments[0], cast arguments[1]);
 			case "__int64_div": std.Int64.div(cast arguments[0], cast arguments[1]);
 			case "__int64_mod": std.Int64.mod(cast arguments[0], cast arguments[1]);
 			case "__int64_and": std.Int64.and(cast arguments[0], cast arguments[1]);
 			case "__int64_compare": std.Int64.compare(cast arguments[0], cast arguments[1]);
-			case "__std_int_f64": Std.int(arguments[0]);
-			case "__std_int_dynamic": Std.int(arguments[0]);
-			case "__math_ceil": Std.int(Math.ceil(arguments[0]));
-			case "__math_floor": Std.int(Math.floor(arguments[0]));
-			case "__std_string": Std.string(arguments[0]);
+			case "__std_int_f64": Math.trunc(arguments[0]);
+			case "__std_int_dynamic": Math.trunc(arguments[0]);
+			case "__math_ceil": Math.trunc(Math.ceil(arguments[0]));
+			case "__math_floor": Math.trunc(Math.floor(arguments[0]));
+			case "__std_string": '${arguments[0]}';
 			case "__dynamic_equal": dynamicEqual(arguments[0], arguments[1]);
 			case "__array_reserve": null;
 			case "__identity_hash":
@@ -599,9 +602,9 @@ class IrInterpreter {
 					&& !(arguments[0] is Int)
 					&& !(arguments[0] is Float)
 					&& !(arguments[0] is String)
-					&& !Reflect.isFunction(arguments[0]);
+					&& !DynamicAccess.isFunction(arguments[0]);
 			case "__reflect_array_length": interpArray(arguments[0]).values.length;
-			case "__reflect_array_get": interpArray(arguments[0]).values[Std.int(arguments[1])];
+			case "__reflect_array_get": interpArray(arguments[0]).values[Math.trunc(arguments[1])];
 			case "__call_stack_frames", "__exception_stack_frames", "std.StackTrace.callStackFrames",
 				"std.StackTrace.exceptionStackFrames":
 				null;
@@ -843,12 +846,12 @@ class IrInterpreter {
 			case [_, Dyn | SharedRef]: input;
 			case [_, Array(element)]: checkArrayCast(input, element);
 			case [_, Function(_, _)] if (input != null): closureView(input, to);
-			case [_, I32] if (input != null && numericValue(input)): Std.int(input);
+			case [_, I32] if (input != null && numericValue(input)): Math.trunc(input);
 			case [_, F32] if (input != null
 				&& numericValue(input)): runtime.FloatBits.fromInt32(runtime.FloatBits.toInt32(input));
 			case [_, F64] if (input != null && numericValue(input)): (input:Float);
 			case [_, _] if (matchesArrayElement(input, to)): input;
-			default: throw new Exception('Cannot convert closure value from ${Std.string(from)} to ${Std.string(to)}');
+			default: throw new Exception('Cannot convert closure value from ${from} to ${to}');
 		};
 	}
 
@@ -866,7 +869,7 @@ class IrInterpreter {
 		// The runtimes' message: the storage's element type, then the view's.
 		var mismatch =
 			'Array element type mismatch: ${IrText.printType(array.elementType)} -> ${IrText.printType(element)}';
-		if (!Type.enumEq(IrTypeTools.runtimeType(array.elementType), Dyn))
+		if (!EnumOf.enumEq(IrTypeTools.runtimeType(array.elementType), Dyn))
 			throw new Exception(mismatch);
 		for (item in array.values)
 			if (!matchesArrayElement(item, element))
@@ -948,7 +951,7 @@ class IrInterpreter {
 						};
 					if (narrowInteger && scalar != null && scalar.size > 0 && scalar.size < 4) {
 						var shift = 32 - scalar.size * 8,
-							truncated = Std.int(input) << shift;
+							truncated = Math.trunc(input) << shift;
 						input = scalar.signed ? truncated >> shift : truncated >>> shift;
 					} else if (IrTypeTools.valueType(field.type) == F32)
 						input = runtime.FloatBits.fromInt32(runtime.FloatBits.toInt32(input));
@@ -965,7 +968,7 @@ class IrInterpreter {
 	function typedArrayNative(operation:String, element:IrType, arguments:Array<Dynamic>):Dynamic
 		return switch operation {
 			case "alloc":
-				new InterpArray([for (_ in 0...Std.int(arguments[0])) null], Std.int(arguments[0]) + 8);
+				new InterpArray([for (_ in 0...Math.trunc(arguments[0])) null], Math.trunc(arguments[0]) + 8);
 			case "index_of":
 				interpArray(arguments[0]).values.indexOf(arguments[1]);
 			case "copy":
@@ -973,7 +976,7 @@ class IrInterpreter {
 				new InterpArray(source.values.copy(), source.capacity, source.elementType);
 			case "slice":
 				var source = interpArray(arguments[0]),
-					sliced = source.values.slice(Std.int(arguments[1]), Std.int(arguments[2]));
+					sliced = source.values.slice(Math.trunc(arguments[1]), Math.trunc(arguments[2]));
 				new InterpArray(sliced, sliced.length + 8, source.elementType);
 			case "concat":
 				var left = interpArray(arguments[0]),
@@ -998,12 +1001,12 @@ class IrInterpreter {
 				unshifted.values.length;
 			case "insert":
 				var inserted = interpArray(arguments[0]);
-				inserted.values.insert(Std.int(arguments[1]), stored(element, arguments[2]));
+				inserted.values.insert(Math.trunc(arguments[1]), stored(element, arguments[2]));
 				inserted.capacity = inserted.values.length + 8;
 				null;
 			case "splice":
 				var source = interpArray(arguments[0]),
-					removed = source.values.splice(Std.int(arguments[1]), Std.int(arguments[2]));
+					removed = source.values.splice(Math.trunc(arguments[1]), Math.trunc(arguments[2]));
 				new InterpArray(removed, removed.length + 8, source.elementType);
 			case "remove":
 				interpArray(arguments[0]).values.remove(arguments[1]);
@@ -1013,7 +1016,7 @@ class IrInterpreter {
 			// As the runtime's: a longer array gains the element type's zero, a shorter one drops its tail.
 			case "resize":
 				var resized = interpArray(arguments[0]),
-					length = Std.int(arguments[1]);
+					length = Math.trunc(arguments[1]);
 				if (length < 0)
 					throw new Exception("IR interpreter: Array.resize length must be non-negative");
 				if (length < resized.values.length)
@@ -1029,10 +1032,10 @@ class IrInterpreter {
 	/** `value` as an array that keeps `element` holds it: an 8- or 16-bit integer wraps to its width and sign. */
 	static function stored(element:IrType, value:Dynamic):Dynamic
 		return switch element {
-			case I8: (Std.int(value) << 24) >> 24;
-			case U8: Std.int(value) & 0xFF;
-			case I16: (Std.int(value) << 16) >> 16;
-			case U16: Std.int(value) & 0xFFFF;
+			case I8: (Math.trunc(value) << 24) >> 24;
+			case U8: Math.trunc(value) & 0xFF;
+			case I16: (Math.trunc(value) << 16) >> 16;
+			case U16: Math.trunc(value) & 0xFFFF;
 			default: value;
 		};
 
@@ -1131,7 +1134,7 @@ class IrInterpreter {
 	static function stringHash(value:Dynamic):Int {
 		if (value == null)
 			return 0;
-		var bytes = Std.string(value).utf8Bytes(), hash = bytes.length;
+		var bytes = ValueText.of(value).utf8Bytes(), hash = bytes.length;
 		for (index in 0...bytes.length)
 			hash = hash * 31 + bytes.get(index);
 		return hash;
@@ -1181,7 +1184,7 @@ private class InterpSizedBox {
 	public function unboxAs(type:IrType):Dynamic {
 		var number = number();
 		return switch type {
-			case I32: number.kind == InterpNumber.FLOAT ? Std.int(number.number) : number.integer.low;
+			case I32: number.kind == InterpNumber.FLOAT ? Math.trunc(number.number) : number.integer.low;
 			case I64: number.kind == InterpNumber.FLOAT ? std.Int64.fromFloat(number.number) : number.integer;
 			case F64 | F32: number.asFloat();
 			case Nullable(element): unboxAs(element);
@@ -1192,7 +1195,7 @@ private class InterpSizedBox {
 	public function toString():String {
 		var number = number();
 		return switch number.kind {
-			case InterpNumber.FLOAT: Std.string(number.number);
+			case InterpNumber.FLOAT: '${number.number}';
 			case InterpNumber.UNSIGNED:
 				// The tenth by a signed division of the halved bits, then the last digit.
 				var tenth = std.Int64.div(std.Int64.ushr(number.integer, 1), 5);
@@ -1367,7 +1370,7 @@ private class InterpThrown extends Exception {
 	public final payload:Dynamic;
 
 	public function new(payload:Dynamic) {
-		super(Std.string(payload));
+		super('$payload');
 		this.payload = payload;
 	}
 }

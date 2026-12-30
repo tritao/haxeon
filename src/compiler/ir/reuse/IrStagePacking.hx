@@ -12,7 +12,7 @@ class IrStagePacking {
 	var madeToPack:Array<IrFunction> = [];
 
 	/** Versions already queued in `madeToPack` this build so each function is packed at most once. */
-	var packQueued:Null<haxe.ds.IntMap<Bool>> = null;
+	var packQueued:Null<Map<Int, Bool>> = null;
 
 	/** The functions held packed that the build's thread holds decoded for a stage (`unpack`), which `pack` lets go again. */
 	final unpacked:Array<IrFunction> = [];
@@ -31,7 +31,7 @@ class IrStagePacking {
 		if (fn.bodyDecoded()) {
 			var queued = packQueued;
 			if (queued == null) {
-				queued = new haxe.ds.IntMap<Bool>();
+				queued = new Map<Int, Bool>();
 				packQueued = queued;
 			}
 			if (!queued.exists(fn.version)) {

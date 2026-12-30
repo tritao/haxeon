@@ -186,7 +186,7 @@ class IrOverrideBridges extends IrFunctionPass {
 							}
 						}
 					if (ok) {
-						var midPrevByKey = new haxe.ds.IntMap<Int>(), matchedPrev = new haxe.ds.IntMap<Bool>();
+						var midPrevByKey = new Map<Int, Int>(), matchedPrev = new Map<Int, Bool>();
 						for (old in prefixLen...prefixLen + midPrev)
 							midPrevByKey.set(prevFns[old].symbol.functionKey(), old);
 						for (i in prefixLen...prefixLen + midCur) {
@@ -354,7 +354,7 @@ class IrOverrideBridges extends IrFunctionPass {
 		if (bridges.length == 0)
 			return functions;
 		var made = [for (adapter in adapters) adapter];
-		made.sort((a, b) -> Reflect.compare(a.name, b.name));
+		made.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		var result = functions.copy();
 		for (adapter in made)
 			result.push(adapter);

@@ -1,14 +1,15 @@
 package compiler.ffi.clang;
 
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
+import std.regex.Regex;
 
 /**
  * Which declarations of a header an import takes, by name: an interface may be a part of what its headers declare. In a
  * pattern, `*` stands for any characters.
  */
 class CDeclarationFilter {
-	final excluded:Array<EReg>;
-	final kept:Array<EReg>;
+	final excluded:Array<Regex>;
+	final kept:Array<Regex>;
 	final dependencies:Null<Map<String, HxiDeclaration>>;
 
 	/**
@@ -28,16 +29,16 @@ class CDeclarationFilter {
 		return any(kept, name) || (!inExcludedHeader && !any(excluded, name));
 	}
 
-	static function any(patterns:Array<EReg>, name:String):Bool {
+	static function any(patterns:Array<Regex>, name:String):Bool {
 		for (pattern in patterns)
-			if (pattern.match(name))
+			if (pattern.isMatch(name))
 				return true;
 		return false;
 	}
 
-	static function pattern(name:String):EReg {
-		if (!~/^[A-Za-z0-9_*]+$/.match(name))
+	static function pattern(name:String):Regex {
+		if (!Regex.compile("^[A-Za-z0-9_*]+$").unwrap().isMatch(name))
 			throw new compiler.core.InternalError('Invalid C declaration pattern "$name"');
-		return new EReg("^" + name.split("*").join(".*") + "$", "");
+		return Regex.compile("^" + name.split("*").join(".*") + "$").unwrap();
 	}
 }

@@ -48,6 +48,8 @@ import compiler.types.Typer;
 import compiler.types.Typer.TyperPhaseMetrics;
 import std.bytes.Bytes;
 import std.time.Clock;
+import runtime.ValueText;
+import std.process.Environment;
 
 /** Public alias for a host-native declaration accepted by the compiler. */
 typedef NativeFunction = NativeDefinition;
@@ -719,7 +721,7 @@ class Compiler {
 		if (sameExportedFunctions(names, exportedFunctions))
 			return;
 		var next = names.copy();
-		next.sort(Reflect.compare);
+		std.Comparison.sort(next);
 		var unique:Array<String> = [];
 		for (name in next)
 			if (unique.length == 0 || unique[unique.length - 1] != name)
@@ -956,7 +958,7 @@ class Compiler {
 			for (dependency in state.dependencies)
 				pending.push(dependency);
 		}
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
@@ -1231,7 +1233,7 @@ class Compiler {
 			&& cachedCompileSettings == settings) {
 			if (token != null)
 				token.check();
-			if (Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null)
+			if (Environment.variable("HAXEON_EXPLAIN_INVALIDATION") != null)
 				CompilationPipeline.explainInvalidation([], [], []);
 			return {ir: cached.ir,
 				// The module is the one the last build delivered; there is nothing to patch.
@@ -1337,7 +1339,7 @@ class Compiler {
 	}
 
 	function compileCacheKey(entryModule:String, indexSemantics:Bool):String {
-		var backendKey = backendOptions == null ? "" : Std.string(backendOptions);
+		var backendKey = backendOptions == null ? "" : ValueText.of(backendOptions);
 		return entryModule + "\n" + rootModules.join(",") + "\n" + (livePatching ? "1" : "0") + "\n"
 			+ (developmentMetadata ? "1" : "0") + "\n" + liveFieldReserve + "\n" + (indexSemantics ? "1" : "0")
 			+ "\n" + backendKey;
@@ -1505,7 +1507,7 @@ class Compiler {
 			for (name => value in defines)
 				if (name != "compiler-version") name + "=" + value
 		];
-		lines.sort(Reflect.compare);
+		std.Comparison.sort(lines);
 		return "compiler:" + version + "\n" + lines.join("\n");
 	}
 

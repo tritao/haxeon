@@ -537,7 +537,7 @@ class CanonicalIrCodec {
 	/** The class ids the backends read (`IrProgram.classIds`): sorted by name, so equal programs encode alike, then the next id and the rule. */
 	static function writeClassIds(output:BytesWriter, state:IrClassIdState):Void {
 		var names = [for (name in state.ids.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		writeCount(output, names.length);
 		for (name in names) {
 			IrTypeCodec.writeString(output, name);

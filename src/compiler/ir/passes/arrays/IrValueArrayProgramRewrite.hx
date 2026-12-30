@@ -838,7 +838,7 @@ class IrValueArrayProgramRewrite {
 		var keyed = [for (id => element in elements) {
 			key: id.name(), element: element
 		}];
-		keyed.sort((a, b) -> Reflect.compare(a.key, b.key));
+		keyed.sort((a, b) -> std.Comparison.compare(a.key, b.key));
 		if (keyed.length > 0) {
 			var index = new ValueArrayFunctionIndex([for (entry in keyed) entry.element], builder),
 				shared = ValueArrayProgramState.of(program),
@@ -1303,13 +1303,13 @@ class IrValueArrayProgramRewrite {
 			}
 			// Sorted by name: symbol ids follow the order a process first met the names.
 			var adapters = [for (id in tagUnboxes.keys()) id];
-			adapters.sort((a, b) -> Reflect.compare(a.name(), b.name()));
+			adapters.sort((a, b) -> std.Comparison.compare(a.name(), b.name()));
 			for (id in adapters) {
 				var type = tagUnboxes.get(id);
 				parts.push('unbox ${id.name()} ${type == null ? "" : IrTypeIdentity.text(type)}');
 			}
 			var casts = [for (id in dynamicCasts.keys()) id.name()];
-			casts.sort(Reflect.compare);
+			std.Comparison.sort(casts);
 			for (name in casts)
 				parts.push('cast $name');
 			return parts.join("\n");

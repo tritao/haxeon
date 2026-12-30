@@ -135,13 +135,12 @@ class ApiModelBuilder {
 				_ = semantic.signatures.get(fn.name) ?? fn;
 			moduleOf(fn.span).push(moduleFunction(fn, name));
 		}
-		types.sort((left, right) -> Reflect.compare(left.path, right.path));
+		types.sort((left, right) -> std.Comparison.compare(left.path, right.path));
 		// A module's variables and functions come from two lists; together they keep the order the source declares them in.
 		var records = [for (module in modules) module];
 		for (module in records)
-			haxe.ds.ArraySort.sort(module.members,
-				(left, right) -> left.source.position.line - right.source.position.line);
-		records.sort((left, right) -> Reflect.compare(left.path, right.path));
+			module.members.sort((left, right) -> left.source.position.line - right.source.position.line);
+		records.sort((left, right) -> std.Comparison.compare(left.path, right.path));
 		return {version: 1, described: described.copy(), modules: records, types: types};
 	}
 
@@ -308,7 +307,7 @@ class ApiModelBuilder {
 				typeParameters: [],
 				// An omitted code is a literal the parser made at the case's name, so it prints from its value.
 				rawValue: switch value.value {
-					case IntegerLiteral(code, _) | HexBitsLiteral(code, _): Std.string(code);
+					case IntegerLiteral(code, _) | HexBitsLiteral(code, _): '$code';
 					case StringLiteral(code, _): DynamicJson.stringify(code);
 					default: expressionText(value.value);
 				}
@@ -702,7 +701,7 @@ class ApiModelBuilder {
 				};
 			case AnonymousType(fields):
 				var ordered = fields.copy();
-				ordered.sort((left, right) -> Reflect.compare(left.name, right.name));
+				ordered.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 				{
 					kind: "anonymous",
 					id: depth,

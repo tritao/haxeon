@@ -22,6 +22,7 @@ import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.Ir;
+import runtime.NumberText;
 
 /**
  * Interface calls through the receiver's class (docs/design/INTERFACE_VALUES.md): an interface value is its object, and a call on one
@@ -175,7 +176,7 @@ class IrInterfaceDispatch {
 	static function parse(name:String):{owner:String, method:String, isClass:Bool} {
 		var isClass = name.startsWith(CLASS_PREFIX),
 			counted = name.removePrefix(isClass ? CLASS_PREFIX : PREFIX).splitOnce(":"),
-			length = counted == null ? null : Std.parseInt(counted.before);
+			length = counted == null ? null : NumberText.parseIntPrefix(counted.before);
 		if (counted == null || length == null || length < 0)
 			throw new InternalError('Invalid interface dispatch entry "$name"');
 		var rest = counted.after, bytes = rest.utf8Bytes();
@@ -263,7 +264,7 @@ class IrInterfaceDispatch {
 				seen.set(name, true);
 				result.push(name);
 			}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
@@ -817,7 +818,7 @@ class IrInterfaceDispatch {
 				note(field.type);
 		}
 		var names = [for (name in named.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 }

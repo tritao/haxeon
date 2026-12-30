@@ -1,9 +1,11 @@
 package compiler.core;
 
 import compiler.core.ErrorStream;
+import runtime.NumberText;
 import std.process.Command;
 import std.process.Environment;
 import std.process.OperatingSystem;
+import std.regex.Regex;
 import std.thread.Mutex;
 import std.thread.Semaphore;
 
@@ -52,7 +54,7 @@ private class PoolWorker {
 		} catch (error:Exception) {
 			// `forEach`/`forEachWith` catch inside `run`, so reaching here means a caller passed an unguarded job.
 			// Still release `signal` so `dispatch` never deadlocks.
-			ErrorStream.write("compiler.worker uncaught error: " + Std.string(error) + "\n");
+			ErrorStream.write("compiler.worker uncaught error: " + '$error' + "\n");
 		}
 		fn = null;
 		if (signal != null)
@@ -118,7 +120,7 @@ class Parallel {
 			return FALLBACK_THREADS;
 		if (cores <= FALLBACK_THREADS)
 			return cores;
-		var half = Std.int(cores / 2);
+		var half = Math.trunc(cores / 2);
 		if (half < FALLBACK_THREADS)
 			return FALLBACK_THREADS;
 		return half > MAX_DEFAULT_THREADS ? MAX_DEFAULT_THREADS : half;
@@ -151,8 +153,9 @@ class Parallel {
 	static function allowedProcessors():Null<Int> {
 		try {
 			var status = DiskFiles.readStream("/proc/self/status");
-			var list = ~/^Cpus_allowed_list:[ \t]*([0-9,-]+)$/m;
-			return list.match(status) ? countProcessorList(list.matched(1)) : null;
+			var list = Regex.compile("(?m)^Cpus_allowed_list:[ \\t]*([0-9,-]+)$").unwrap();
+			var found = list.find(status);
+			return found == null ? null : countProcessorList(found.group(1) ?? "");
 		} catch (_:Exception) {
 			return null;
 		}
@@ -163,8 +166,8 @@ class Parallel {
 		var count = 0;
 		for (range in list.split(",")) {
 			var ends = range.split("-"),
-				first = Std.parseInt(ends[0]),
-				last = Std.parseInt(ends[ends.length - 1]);
+				first = NumberText.parseIntPrefix(ends[0]),
+				last = NumberText.parseIntPrefix(ends[ends.length - 1]);
 			if (ends.length > 2 || first == null || last == null || last < first)
 				return null;
 			count += last - first + 1;
@@ -309,7 +312,7 @@ class Parallel {
 		if (chunk < 1)
 			chunk = 1;
 		// A worker past the last chunk would make its state and find no work.
-		var chunks = Std.int((count + chunk - 1) / chunk);
+		var chunks = Math.trunc((count + chunk - 1) / chunk);
 		if (threads > chunks)
 			threads = chunks;
 		if (threads <= 1) {

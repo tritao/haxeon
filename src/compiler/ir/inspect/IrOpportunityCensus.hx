@@ -50,7 +50,7 @@ class IrOpportunityCensus {
 
 	public static function sortedHistogram(histogram:Map<String, Int>):Array<CensusOpcode> {
 		var names = [for (name in histogram.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return [for (name in names) {
 			opcode: name, count: histogram.get(name) ?? 0
 		}];
@@ -158,7 +158,7 @@ class IrOpportunityCensus {
 				weights[i] += row.weighted[i];
 			}
 		}
-		rows.sort((a, b) -> Reflect.compare(a.name, b.name));
+		rows.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		for (row in rows)
 			ErrorStream.write("IR_CENSUS " + encodeRow(row) + "\n");
 		ErrorStream.write("IR_CENSUS {\"name\":\"TOTAL\",\"labels\":" + DynamicJson.stringify(labels) + ",\"counts\":"

@@ -233,7 +233,7 @@ class LocalBindingChecker extends BindingWalker {
 
 	override function bindCasePatterns(patterns:Array<AstExpression>, span:SourceSpan):Void {
 		var outer = patternCase;
-		patternCase = Std.string(span.start);
+		patternCase = '${span.start}';
 		super.bindCasePatterns(patterns, span);
 		patternCase = outer;
 	}
@@ -330,7 +330,7 @@ class LocalBindingChecker extends BindingWalker {
 
 	override function bindColumnarCasePatterns(body:AstBody, start:Int, count:Int, span:SourceSpan):Void {
 		var outer = patternCase;
-		patternCase = Std.string(span.start);
+		patternCase = '${span.start}';
 		super.bindColumnarCasePatterns(body, start, count, span);
 		patternCase = outer;
 	}

@@ -1144,7 +1144,7 @@ class IrTableUsesScratch {
 	public final seenClasses:Map<String, Bool> = [];
 	public final seenNatives = new compiler.core.Symbol.SymbolMap<Bool>();
 	public final seenGlobals = new compiler.core.Symbol.SymbolMap<Bool>();
-	public final seenTypeIds = new haxe.ds.IntMap<Bool>();
+	public final seenTypeIds = new Map<Int, Bool>();
 
 	public function new() {}
 }
@@ -1158,7 +1158,7 @@ private class IrTableUses {
 	public var endsUnreachable = false;
 
 	/** The ids of the value types already looked into: most instructions of a body give a type met before. */
-	final seenTypeIds = new haxe.ds.IntMap<Bool>();
+	final seenTypeIds = new Map<Int, Bool>();
 
 	public function new() {}
 

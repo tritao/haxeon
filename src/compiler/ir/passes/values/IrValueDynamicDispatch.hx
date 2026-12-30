@@ -404,7 +404,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 								break;
 							}
 					if (ok) {
-						var midPrevByKey = new haxe.ds.IntMap<Int>(), matchedPrev = new haxe.ds.IntMap<Bool>();
+						var midPrevByKey = new Map<Int, Int>(), matchedPrev = new Map<Int, Bool>();
 						for (old in prefixLen...prefixLen + midPrev)
 							midPrevByKey.set(prevFns[old].symbol.functionKey(), old);
 						for (i in prefixLen...prefixLen + midCur) {
@@ -470,7 +470,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				break;
 			}
 		var found:Array<IrValueDynamicRequest> = [];
-		var recordedEscapes:Null<haxe.ds.IntMap<Array<Int>>> = null;
+		var recordedEscapes:Null<Map<Int, Array<Int>>> = null;
 		if (needsEqual) {
 			var values:Map<String, Bool> = [], hasValues = false;
 			for (object in objects)
@@ -479,7 +479,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 					hasValues = true;
 				}
 			if (memos != null && !memos.checks && hasValues)
-				recordedEscapes = new haxe.ds.IntMap<Array<Int>>();
+				recordedEscapes = new Map<Int, Array<Int>>();
 			var escapedValues = collectEscapedValues(functions, summaries, values, recordedEscapes);
 			var registeredValues:Map<String, Bool> = [];
 			function valueType(type:IrType):Null<IrType> return switch type {
@@ -513,8 +513,8 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				register(Obj(SymbolTable.intern(object.name)), null);
 			// In type order; a struct's equalities in the order of their names, which only keeps the order fixed (the first is called).
 			found.sort((a, b) -> {
-				var order = Reflect.compare(IrTypeIdentity.text(a.type), IrTypeIdentity.text(b.type));
-				return order != 0 ? order : Reflect.compare(a.equality ?? "", b.equality ?? "");
+				var order = std.Comparison.compare(IrTypeIdentity.text(a.type), IrTypeIdentity.text(b.type));
+				return order != 0 ? order : std.Comparison.compare(a.equality ?? "", b.equality ?? "");
 			});
 		}
 		requested = found;
@@ -547,7 +547,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	 * fields of created objects.
 	 */
 	function collectEscapedValues(functions:Array<IrFunction>, summaries:Array<Int>,
-			values:Map<String, Bool>, ?recordedEscapes:haxe.ds.IntMap<Array<Int>>):Map<String, Bool> {
+			values:Map<String, Bool>, ?recordedEscapes:Map<Int, Array<Int>>):Map<String, Bool> {
 		var escapedValues:Map<String, Bool> = [];
 		var reflectsFields = reachedNatives == null,
 			reflectsEnums = reachedNatives == null;

@@ -43,6 +43,8 @@ import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable.TokenId;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.StdlibNames;
+import runtime.NumberText;
+import std.text.Format;
 
 typedef RecoveredParse = {
 	final program:AstProgram;
@@ -980,7 +982,7 @@ class Parser {
 			else
 				match(TokenKind.Plus);
 			var expToken = consume(TokenKind.Integer),
-				parsed = Std.parseInt(textOf(expToken));
+				parsed = NumberText.parseIntPrefix(textOf(expToken));
 			if (parsed == null)
 				throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
 					'Invalid integer exponent "${textOf(expToken)}" in dimension expression', spanOf(expToken)));
@@ -1382,7 +1384,7 @@ class Parser {
 		var hash:Int = cast 0x811C9DC5;
 		for (index in 0...anchor.byteLength())
 			hash = (hash ^ anchor.utf8Bytes().get(index)) * 16777619;
-		return lambdaPath.step(lambdaPath.length - 1) + "~" + StringTools.hex(hash & 0x7FFFFFFF, 8);
+		return lambdaPath.step(lambdaPath.length - 1) + "~" + Format.hex(hash & 0x7FFFFFFF, 8).toUpperCase();
 	}
 
 	/** Parses an expression written at `step` of the path that anchors lambdas (see `openLambda`). */
@@ -4233,7 +4235,7 @@ class Parser {
 			return parsePostfix(integerLiteralCol(token, false, spanOf(token)));
 		}
 		if (match(TokenKind.Float))
-			return parsePostfix(b.emitFloatLiteral(Std.parseFloat(normalizeNumericLiteral(textOf(previous()))),
+			return parsePostfix(b.emitFloatLiteral(NumberText.parseFloat(normalizeNumericLiteral(textOf(previous()))),
 				spanOf(previous())));
 		if (match(TokenKind.QuantityLiteral)) {
 			var token = previous(),
@@ -4475,7 +4477,8 @@ class Parser {
 			var start = spanOf(previous()),
 				fields = parseObjectFields(),
 				end = spanOf(consume(TokenKind.RightBrace));
-			return parsePostfix(b.emitObjectLiteral(poolFields(fields), Std.int(fields.length / 3), start.merge(end)));
+			return parsePostfix(b.emitObjectLiteral(poolFields(fields), Math.trunc(fields.length / 3),
+				start.merge(end)));
 		}
 		if (check(TokenKind.Identifier)
 			&& peekKind(1) == TokenKind.Less
@@ -5544,7 +5547,7 @@ class Parser {
 		}
 		allowBraceInit = outerBraceInit;
 		var end = spanOf(consume(TokenKind.RightBrace));
-		return b.emitRecordUpdate(target, poolFields(fields), Std.int(fields.length / 3),
+		return b.emitRecordUpdate(target, poolFields(fields), Math.trunc(fields.length / 3),
 			b.exprSpanAt(target).merge(end));
 	}
 
@@ -6483,11 +6486,11 @@ class Parser {
 	/** One Unicode code point as a string, encoded as UTF-8 so it reads the same on every host. */
 	static function codePointString(code:Int, span:SourceSpan):String {
 		if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
-			invalidEscape("U+" + StringTools.hex(code, 4) + " is not a Unicode scalar value", span);
+			invalidEscape("U+" + Format.hex(code, 4).toUpperCase() + " is not a Unicode scalar value", span);
 		// HashLink strings are NUL-terminated and cannot hold one; fail here, at the literal, not when the module is written.
 		if (code == 0)
 			invalidEscape("a String cannot contain NUL (U+0000); use Bytes for binary data", span);
-		var bytes = new haxe.io.BytesOutput();
+		var bytes = new std.bytes.BytesBuffer();
 		if (code < 0x80)
 			bytes.writeByte(code);
 		else if (code < 0x800) {

@@ -74,7 +74,7 @@ class RecordedQueryKind extends QueryKindBase {
 	var effective:Array<Int> = [];
 
 	var effectiveIn:Array<Int> = [];
-	var effectiveSparse:Null<haxe.ds.IntMap<Int>> = null;
+	var effectiveSparse:Null<Map<Int, Int>> = null;
 	var effectiveSparseRevision = 0;
 	var effectiveSparseCount = 0;
 
@@ -546,7 +546,7 @@ class RecordedQueryKind extends QueryKindBase {
 		}
 		var sparse = effectiveSparse;
 		if (sparse == null || effectiveSparseRevision != revision) {
-			sparse = new haxe.ds.IntMap<Int>();
+			sparse = new Map<Int, Int>();
 			effectiveSparse = sparse;
 			effectiveSparseRevision = revision;
 			effectiveSparseCount = 0;

@@ -20,6 +20,7 @@ import compiler.syntax.Lexer;
 import compiler.syntax.TokenTable;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
+import runtime.DynamicAccess;
 
 /**
  * Navigation, hover, signature help, and call/type hierarchy queries backed by `LanguageService`.
@@ -174,8 +175,8 @@ class LanguageServiceNavigation {
 			documentation = resolved == null ? null : service.documentationFor(resolved.state,
 				resolved.symbol.declaration);
 		if (documentation != null) {
-			Reflect.setField(result, "documentation", documentation.markdown);
-			Reflect.setField(result, "parameterDocumentation", [for (parameter in signature.parameters) {
+			DynamicAccess.setField(result, "documentation", documentation.markdown);
+			DynamicAccess.setField(result, "parameterDocumentation", [for (parameter in signature.parameters) {
 				var split = parameter.splitOnce(":"),
 					name = split == null ? parameter : split.before;
 				documentation.parameters.get(name.removePrefix("?"));
@@ -639,7 +640,7 @@ class LanguageServiceNavigation {
 		if (!documentation.markdown.isEmpty())
 			detail += " — " + documentation.markdown.split("\n")[0];
 		return {
-			identity: Std.string(identity),
+			identity: '$identity',
 			name: LanguageService.sourceName(resolved.symbol.name),
 			kind: kind,
 			detail: detail,
@@ -659,11 +660,11 @@ class LanguageServiceNavigation {
 			return [];
 		for (located in service.compiler.semanticWorkspace.indexedCalls(token)) {
 			var edge = located.edge,
-				matches = incoming ? Std.string(edge.callee) == identity : Std.string(edge.caller) == identity;
+				matches = incoming ? '${edge.callee}' == identity : '${edge.caller}' == identity;
 			if (!matches)
 				continue;
 			var relatedId = incoming ? edge.caller : edge.callee,
-				key = Std.string(relatedId),
+				key = '$relatedId',
 				relation = grouped.get(key);
 			if (relation == null) {
 				var item = callHierarchyItem(service, relatedId);
@@ -674,9 +675,9 @@ class LanguageServiceNavigation {
 			relation.ranges.push(edge.span);
 		}
 		var result = [for (relation in grouped) relation];
-		result.sort((left, right) -> Reflect.compare(left.item.identity, right.item.identity));
+		result.sort((left, right) -> std.Comparison.compare(left.item.identity, right.item.identity));
 		for (relation in result)
-			relation.ranges.sort((left, right) -> Reflect.compare(left.start, right.start));
+			relation.ranges.sort((left, right) -> std.Comparison.compare(left.start, right.start));
 		return result;
 	}
 
@@ -690,7 +691,7 @@ class LanguageServiceNavigation {
 			default: return null;
 		};
 		return {
-			identity: Std.string(identity),
+			identity: '$identity',
 			name: LanguageService.sourceName(resolved.symbol.name),
 			kind: kind,
 			detail: resolved.symbol.name,
@@ -714,8 +715,8 @@ class LanguageServiceNavigation {
 				result.push(item);
 		}
 		result.sort((left, right) -> {
-			var name = Reflect.compare(left.name, right.name);
-			return name == 0 ? Reflect.compare(left.identity, right.identity) : name;
+			var name = std.Comparison.compare(left.name, right.name);
+			return name == 0 ? std.Comparison.compare(left.identity, right.identity) : name;
 		});
 		return result;
 	}

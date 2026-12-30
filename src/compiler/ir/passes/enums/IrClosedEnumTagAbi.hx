@@ -674,7 +674,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		if (memos != null && !memos.checks && objectsInCopy != null && interfacesInCopy != null && enumsInCopy != null
 			&& staticsInCopy != null && nativesInCopy != null && cNativesInCopy != null) {
 			var closedList = [for (name in closed.keys()) name];
-			closedList.sort(Reflect.compare);
+			std.Comparison.sort(closedList);
 			memos.closedEnumTagTableCache.set({
 				closed: closedList,
 				objectsIn: objectsInCopy,

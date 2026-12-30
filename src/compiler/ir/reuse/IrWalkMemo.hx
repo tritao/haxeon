@@ -138,7 +138,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	/** By function key, the walk (`walks`) that last recorded its presence in `presenceReads`. */
 	var presenceMarks:Array<Int> = [];
-	var presenceSparse:Null<haxe.ds.IntMap<Int>> = null;
+	var presenceSparse:Null<Map<Int, Int>> = null;
 	var presenceSparseWalk = 0;
 	var presenceSparseCount = 0;
 
@@ -1062,7 +1062,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		}
 		var sparse = presenceSparse;
 		if (sparse == null || presenceSparseWalk != walks) {
-			sparse = new haxe.ds.IntMap<Int>();
+			sparse = new Map<Int, Int>();
 			presenceSparse = sparse;
 			presenceSparseWalk = walks;
 			presenceSparseCount = 0;

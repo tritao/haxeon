@@ -1173,7 +1173,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		if (slot >= given || keys[slot] < 0)
 			return kindName + "(a dropped key)";
 		var key = keys[slot];
-		return kindName + "(" + (keyName == null ? Std.string(key) : keyName(key)) + ")";
+		return kindName + "(" + (keyName == null ? '$key' : keyName(key)) + ")";
 	}
 
 	/** Drops `key`'s memo, if it has one, for a key whose subject left the session: no build asks for it again under that identity. */

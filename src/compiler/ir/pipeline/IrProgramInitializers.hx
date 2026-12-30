@@ -225,7 +225,7 @@ class IrProgramInitializers {
 		if (fields.length == 0 && inits.length == 0 && functions.length == 0)
 			return finish([]);
 		var bindingCount = functions.length;
-		for (offset in 0...Std.int((fields.length + 7) / 8)) {
+		for (offset in 0...Math.trunc((fields.length + 7) / 8)) {
 			var start = offset * 8,
 				end = start + 8 < fields.length ? start + 8 : fields.length,
 				name = PART + offset;
@@ -462,7 +462,7 @@ class IrProgramInitializers {
 		// The classes no module lists, the generic specializations, are made in the order code asks for them, which differs
 		// between a fresh build and a warm one: by name, the list a session keeps its boot functions by holds across builds.
 		var unlisted = [for (classDecl in classes) if (!seen.exists(classDecl.name)) classDecl];
-		unlisted.sort((left, right) -> Reflect.compare(left.name, right.name));
+		unlisted.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		for (classDecl in unlisted)
 			result.push(classDecl);
 		return result;

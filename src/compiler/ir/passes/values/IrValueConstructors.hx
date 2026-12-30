@@ -277,7 +277,7 @@ class IrValueConstructors extends IrFunctionPass {
 			return result;
 		}
 		var names = [for (id in constructors.keys()) id.name()];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names)
 			prepare(SymbolTable.intern(name), name);
 		return prepared;

@@ -906,7 +906,7 @@ class UnreachableFunctions {
 							method);
 		}
 		found.sort((left, right) -> left.span.file.path == right.span.file.path ? left.span.start
-			- right.span.start : Reflect.compare(left.span.file.path, right.span.file.path));
+			- right.span.start : std.Comparison.compare(left.span.file.path, right.span.file.path));
 		return found;
 	}
 

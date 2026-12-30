@@ -20,6 +20,9 @@ import compiler.ffi.hxi.HxiModel.HxiType;
 import compiler.doc.Documentation.DocumentationTools;
 import compiler.ffi.hxi.HxiAbi;
 import compiler.ffi.hxi.HxiAbi.HxiTypeLayout;
+import runtime.DynamicAccess;
+import runtime.NumberText;
+import std.regex.Regex;
 
 typedef CLayout = ClangRecordLayouts.RecordLayout;
 
@@ -62,11 +65,11 @@ class CHeaderImporter {
 		sourceCache.clear();
 		sourceFiles.clear();
 		ClangAstTools.beginImport();
-		if (interfaceName != null && !~/^[A-Za-z_][A-Za-z0-9_]*$/.match(interfaceName))
+		if (interfaceName != null && !Regex.compile("^[A-Za-z_][A-Za-z0-9_]*$").unwrap().isMatch(interfaceName))
 			throw new InternalError('Invalid HXI interface name "$interfaceName"');
 		if (dependencies != null)
 			for (dependency in dependencies)
-				if (!~/^[A-Za-z_][A-Za-z0-9_]*$/.match(dependency))
+				if (!Regex.compile("^[A-Za-z_][A-Za-z0-9_]*$").unwrap().isMatch(dependency))
 					throw new InternalError('Invalid HXI dependency name "$dependency"');
 		var frontend = ClangFrontend.run({
 			header: header,
@@ -109,11 +112,11 @@ class CHeaderImporter {
 				&& representation != "u16" && representation != "i32"
 				&& representation != "u32")
 				throw new InternalError('${ClangAstTools.declarationLocation(declaration)}: annotated enum "$enumName" must use an 8-, 16-, or 32-bit fixed-width integer typedef');
-			Reflect.setField(declaration, "_hxiEnumRepresentation", representation);
-			Reflect.setField(declaration, "_hxiDocumentationNode", alias);
-			Reflect.setField(alias, "_hxiEnumAlias", true);
+			DynamicAccess.setField(declaration, "_hxiEnumRepresentation", representation);
+			DynamicAccess.setField(declaration, "_hxiDocumentationNode", alias);
+			DynamicAccess.setField(alias, "_hxiEnumAlias", true);
 		}
-		declarations.sort((left, right) -> Reflect.compare(key(left), key(right)));
+		declarations.sort((left, right) -> std.Comparison.compare(key(left), key(right)));
 		var handleNames:Map<String, Bool> = [],
 			handleRecords:Map<String, Dynamic> = [],
 			handleDestroySymbols:Map<String, String> = [];
@@ -159,7 +162,7 @@ class CHeaderImporter {
 								combined.sort((left, right) -> {
 									var order = flags ? Int64.ucompare(left.value,
 										right.value) : Int64.compare(left.value, right.value);
-									return order == 0 ? Reflect.compare(left.name, right.name) : order;
+									return order == 0 ? std.Comparison.compare(left.name, right.name) : order;
 								});
 								hxiDeclarations[index] = Enumeration(name, representation, flags, combined,
 									previousSpan);
@@ -228,16 +231,16 @@ class CHeaderImporter {
 		var locationFile:Null<String> = ClangAstTools.locationPath(node);
 		if (locationFile != null)
 			currentFile = DiskFiles.fullPath(locationFile);
-		Reflect.setField(node, "_hxiFile", currentFile);
+		DynamicAccess.setField(node, "_hxiFile", currentFile);
 		var kind:Null<String> = ClangAstTools.stringField(node, "kind"),
 			name:Null<String> = ClangAstTools.stringField(node, "name"),
 			annotatedEnumName:Null<String> = kind == "EnumDecl" ? enumAnnotation(node) : null,
 			annotatedFlagsName:Null<String> = kind == "EnumDecl" ? flagsAnnotation(node) : null;
 		if (annotatedEnumName != null)
-			Reflect.setField(node, "_hxiEnumName", annotatedEnumName);
+			DynamicAccess.setField(node, "_hxiEnumName", annotatedEnumName);
 		if (annotatedFlagsName != null) {
-			Reflect.setField(node, "_hxiEnumName", annotatedFlagsName);
-			Reflect.setField(node, "_hxiFlags", true);
+			DynamicAccess.setField(node, "_hxiEnumName", annotatedFlagsName);
+			DynamicAccess.setField(node, "_hxiFlags", true);
 		}
 		var userDeclaration = annotatedEnumName != null
 			|| annotatedFlagsName != null
@@ -297,7 +300,7 @@ class CHeaderImporter {
 					var projectedValue = projectedIntegerValue(entry, rawValue,
 						ClangAstTools.boolField(node, "_hxiFlags"));
 					if (ClangAstTools.field(entry, "_hxiFile") == null)
-						Reflect.setField(entry, "_hxiFile", ClangAstTools.field(node, "_hxiFile"));
+						DynamicAccess.setField(entry, "_hxiFile", ClangAstTools.field(node, "_hxiFile"));
 					addDocumentation(documentation, '$enumName.$entryName', entry, previousEnd);
 					previousEnd = endOffset(entry);
 					entries.push({
@@ -598,9 +601,10 @@ class CHeaderImporter {
 				return {direction: InArray(argument), metadata: metadata};
 			}
 			if (annotation.contains("hxi:out_buffer")) {
-				var direct = ~/hxi:out_buffer=([A-Za-z_][A-Za-z0-9_]*)/;
-				if (direct.match(annotation))
-					argument = direct.matched(1);
+				var direct = Regex.compile("hxi:out_buffer=([A-Za-z_][A-Za-z0-9_]*)").unwrap();
+				var found = direct.find(annotation);
+				if (found != null)
+					argument = found.group(1);
 				else {
 					var expansion:Dynamic = ClangAstTools.field(begin, "expansionLoc"),
 						offset:Dynamic = ClangAstTools.field(expansion, "offset"),
@@ -609,9 +613,11 @@ class CHeaderImporter {
 						var invocation = byteSlice(DiskFiles.readBytes(expansionFile == null ? file : expansionFile),
 							offset,
 							offset + 256),
-							pattern = ~/^[A-Za-z_][A-Za-z0-9_]*\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)/;
-						if (pattern.match(invocation))
-							argument = pattern.matched(1);
+							pattern = Regex.compile("^[A-Za-z_][A-Za-z0-9_]*\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)")
+								.unwrap();
+						var call = pattern.find(invocation);
+						if (call != null)
+							argument = call.group(1);
 					}
 				}
 				if (argument == null)
@@ -643,11 +649,12 @@ class CHeaderImporter {
 				spellingEnd:Dynamic = ClangAstTools.field(end, "spellingLoc");
 			var annotation = sourceRange(file, spellingBegin == null ? begin : spellingBegin,
 				spellingEnd == null ? end : spellingEnd),
-				pattern = ~/hxi:initial_capacity=([0-9]+)/;
+				pattern = Regex.compile("hxi:initial_capacity=([0-9]+)").unwrap();
 			if (!annotation.contains("hxi:initial_capacity"))
 				continue;
-			if (pattern.match(annotation))
-				return pattern.matched(1);
+			var found = pattern.find(annotation);
+			if (found != null)
+				return found.group(1);
 			var argument = expansionArgument(parameter, child, "[0-9]+");
 			if (argument == null)
 				throw new InternalError('${ClangAstTools.declarationLocation(parameter)}: could not resolve the initial capacity; it must be a decimal literal');
@@ -663,9 +670,10 @@ class CHeaderImporter {
 			var annotation = annotationSource(entry, child);
 			if (!annotation.contains("hxi:length_field"))
 				continue;
-			var direct = ~/hxi:length_field=([A-Za-z_][A-Za-z0-9_]*)/;
-			if (direct.match(annotation))
-				return direct.matched(1);
+			var direct = Regex.compile("hxi:length_field=([A-Za-z_][A-Za-z0-9_]*)").unwrap();
+			var found = direct.find(annotation);
+			if (found != null)
+				return found.group(1);
 			var argument = expansionArgument(entry, child);
 			if (argument == null)
 				throw new InternalError('${ClangAstTools.declarationLocation(entry)}: could not resolve borrowed-buffer length field');
@@ -703,7 +711,7 @@ class CHeaderImporter {
 			if (separator == null)
 				throw new InternalError('Invalid imported HXI array type "$value"');
 			var element = typeFromProjection(inner.slice(inner.startIndex(), separator)),
-				length = Std.parseInt(inner.slice(inner.indexAfter(separator)).trim());
+				length = NumberText.parseIntPrefix(inner.slice(inner.indexAfter(separator)).trim());
 			if (length == null)
 				throw new InternalError('Invalid imported HXI array length in "$value"');
 			return Array(element, length);
@@ -753,8 +761,8 @@ class CHeaderImporter {
 			finish = start;
 		else
 			finish += tokenLength == null ? 1 : tokenLength;
-		var first = Std.int(Math.max(0, Math.min(source.bytes.length, start))),
-			last = Std.int(Math.max(first, Math.min(source.bytes.length, finish)));
+		var first = Math.trunc(Math.max(0, Math.min(source.bytes.length, start))),
+			last = Math.trunc(Math.max(first, Math.min(source.bytes.length, finish)));
 		return source.span(first, last);
 	}
 
@@ -817,7 +825,7 @@ class CHeaderImporter {
 			source = DiskFiles.readBytes(file);
 			sourceCache.set(file, source);
 		}
-		var start = lastByteIndexOf(source, "/**", Std.int(offset));
+		var start = lastByteIndexOf(source, "/**", Math.trunc(offset));
 		if (start < 0)
 			return null;
 		var close = byteIndexOf(source, "*/", start + 3);
@@ -841,19 +849,19 @@ class CHeaderImporter {
 			var expansion:Dynamic = ClangAstTools.field(end, "expansionLoc");
 			offset = expansion == null ? null : ClangAstTools.field(expansion, "offset");
 		}
-		return offset == null ? null : Std.int(offset);
+		return offset == null ? null : Math.trunc(offset);
 	}
 
 	/** Clang reports byte offsets, so header text is sliced as bytes: multibyte characters must not shift them. */
 	static function byteSlice(source:std.bytes.Bytes, start:Int, end:Int):String {
-		var first = Std.int(Math.max(0, Math.min(source.length, start))),
-			last = Std.int(Math.max(first, Math.min(source.length, end)));
+		var first = Math.trunc(Math.max(0, Math.min(source.length, start))),
+			last = Math.trunc(Math.max(first, Math.min(source.length, end)));
 		return source.getString(first, last - first);
 	}
 
 	static function byteIndexOf(source:std.bytes.Bytes, needle:String, from:Int):Int {
 		var pattern = std.bytes.Bytes.ofString(needle);
-		for (index in Std.int(Math.max(0, from))...source.length - pattern.length + 1)
+		for (index in Math.trunc(Math.max(0, from))...source.length - pattern.length + 1)
 			if (matchesAt(source, pattern, index))
 				return index;
 		return -1;
@@ -862,7 +870,7 @@ class CHeaderImporter {
 	/** Last occurrence starting at or before `from`. */
 	static function lastByteIndexOf(source:std.bytes.Bytes, needle:String, from:Int):Int {
 		var pattern = std.bytes.Bytes.ofString(needle),
-			index = Std.int(Math.min(from, source.length - pattern.length));
+			index = Math.trunc(Math.min(from, source.length - pattern.length));
 		while (index >= 0) {
 			if (matchesAt(source, pattern, index))
 				return index;
@@ -950,10 +958,9 @@ class CHeaderImporter {
 			return null;
 		// Clang reports byte offsets; slice the raw bytes so non-ASCII text earlier in the header cannot shift them.
 		var invocation = byteSlice(DiskFiles.readBytes(file), offset, offset + 256),
-			argument = new EReg("^[A-Za-z_][A-Za-z0-9_]*\\s*\\(\\s*("
-				+ (argumentPattern == null ? "[A-Za-z_][A-Za-z0-9_]*" : argumentPattern) + ")\\s*\\)",
-				"");
-		return argument.match(invocation) ? argument.matched(1) : null;
+			argument = Regex.compile("^[A-Za-z_][A-Za-z0-9_]*\\s*\\(\\s*("
+				+ (argumentPattern == null ? "[A-Za-z_][A-Za-z0-9_]*" : argumentPattern) + ")\\s*\\)").unwrap();
+		return argument.find(invocation)?.group(1);
 	}
 
 	static function sourceRange(defaultFile:String, begin:Dynamic, end:Dynamic):String {
@@ -970,12 +977,13 @@ class CHeaderImporter {
 	static function functionPointer(type:String):Null<{arguments:Array<String>, result:String, callConvention:String}> {
 		var callConvention = callingConvention(type);
 		type = stripCallingConvention(type);
-		var pattern = ~/^(.+)\(\s*\*\s*\)\s*\((.*)\)$/;
-		if (!pattern.match(type.trim()))
+		var pattern = Regex.compile("^(.+)\\(\\s*\\*\\s*\\)\\s*\\((.*)\\)$").unwrap();
+		var found = pattern.find(type.trim());
+		if (found == null)
 			return null;
-		var arguments = pattern.matched(2).trim();
+		var arguments = (found.group(2) ?? "").trim();
 		return {
-			result: pattern.matched(1).trim(),
+			result: (found.group(1) ?? "").trim(),
 			arguments: (arguments == ""
 				|| arguments == "void") ? [] : [for (argument in arguments.split(",")) argument.trim()],
 			callConvention: callConvention
@@ -995,11 +1003,13 @@ class CHeaderImporter {
 	static function withoutMacroQualifier(type:String, desugared:Null<String>):String {
 		if (desugared == null || desugared == type)
 			return type;
-		var qualifier = ~/^[A-Za-z_][A-Za-z0-9_]*\([^()]*\)\s+/;
-		if (qualifier.match(type))
-			return qualifier.matchedRight();
-		var bare = ~/^[A-Za-z_][A-Za-z0-9_]*\s+/;
-		return bare.match(type) && bare.matchedRight() == desugared ? desugared : type;
+		var qualifier = Regex.compile("^[A-Za-z_][A-Za-z0-9_]*\\([^()]*\\)\\s+").unwrap();
+		var macroCall = qualifier.find(type);
+		if (macroCall != null)
+			return type.removePrefix(macroCall.value());
+		var bare = Regex.compile("^[A-Za-z_][A-Za-z0-9_]*\\s+").unwrap();
+		var name = bare.find(type);
+		return name != null && type.removePrefix(name.value()) == desugared ? desugared : type;
 	}
 
 	static function stripCallingConvention(type:String):String {
@@ -1024,9 +1034,10 @@ class CHeaderImporter {
 		}
 		if (value.endsWith("*")) {
 			var pointee = value.removeSuffix("*").trim(),
-				qualifiedPointer = ~/^(.*)\*\s*const$/;
-			if (qualifiedPointer.match(pointee))
-				return 'ptr<const<ptr<${mapType(qualifiedPointer.matched(1))}>>>';
+				qualifiedPointer = Regex.compile("^(.*)\\*\\s*const$").unwrap();
+			var found = qualifiedPointer.find(pointee);
+			if (found != null)
+				return 'ptr<const<ptr<${mapType(found.group(1) ?? "")}>>>';
 			return 'ptr<${mapType(pointee)}>';
 		}
 		if (value.startsWith("const "))
@@ -1083,7 +1094,7 @@ class CHeaderImporter {
 
 	static function projectedConstantValue(node:Dynamic):Null<String> {
 		var value = constantValue(node);
-		if (value == null || !~/^-?[0-9]+$/.match(value))
+		if (value == null || !Regex.compile("^-?[0-9]+$").unwrap().isMatch(value))
 			return value;
 		return projectedIntegerValue(node, value);
 	}
@@ -1161,9 +1172,10 @@ class CHeaderImporter {
 			var source = annotationSource(node, child);
 			if (!source.contains(marker))
 				continue;
-			var direct = new EReg(marker + "([A-Za-z_][A-Za-z0-9_]*)", "");
-			if (direct.match(source))
-				return direct.matched(1);
+			var direct = Regex.compile(marker + "([A-Za-z_][A-Za-z0-9_]*)").unwrap();
+			var found = direct.find(source);
+			if (found != null)
+				return found.group(1);
 			var argument = expansionArgument(node, child);
 			if (argument != null)
 				return argument;
@@ -1181,9 +1193,9 @@ class CHeaderImporter {
 	}
 
 	static function key(value:Dynamic):String
-		return Std.string(ClangAstTools.field(value, "kind")) + ":"
-			+ Std.string(ClangAstTools.stringField(value, "name") == null ? ClangAstTools.field(value,
-			"_hxiEnumName") : ClangAstTools.field(value, "name"));
+		return '${ClangAstTools.field(value, "kind")}' + ":"
+			+ '${ClangAstTools.stringField(value, "name") == null ? ClangAstTools.field(value,
+			"_hxiEnumName") : ClangAstTools.field(value, "name")}';
 
 	static function isUserDeclaration(node:Dynamic, roots:Array<String>, currentFile:String):Bool {
 		var location:Dynamic = ClangAstTools.field(node, "loc");

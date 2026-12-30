@@ -1,6 +1,7 @@
 package compiler.abi;
 
 import compiler.semantic.LambdaName;
+import runtime.NumberText;
 import std.text.StringBuilder;
 
 /**
@@ -45,7 +46,7 @@ class PositionalName {
 	/** The position of `name` among its siblings. */
 	public static function ordinal(name:String):Int {
 		var parts = split(name);
-		return Std.parseInt(parts == null ? name : parts.after)
+		return NumberText.parseIntPrefix(parts == null ? name : parts.after)
 			?? throw new compiler.core.InternalError('"$name" has no ordinal');
 	}
 
@@ -63,7 +64,7 @@ class PositionalName {
 		var head = last.before.splitOnceLast("|");
 		if (head == null || head.before.isEmpty())
 			return null;
-		var line = Std.parseInt(head.after), offset = Std.parseInt(last.after);
+		var line = NumberText.parseIntPrefix(head.after), offset = NumberText.parseIntPrefix(last.after);
 		return line == null || offset == null ? null : {path: head.before, line: line, offset: offset};
 	}
 
@@ -93,7 +94,7 @@ class PositionalName {
 		fn.encodedBody().eachLocated(position -> count(position.anchor(), position.start(), position.line()));
 		var path:Null<String> = null, most = 0;
 		for (candidate => count in counts)
-			if (path == null || count > most || (count == most && Reflect.compare(candidate, path) < 0)) {
+			if (path == null || count > most || (count == most && std.Comparison.compare(candidate, path) < 0)) {
 				path = candidate;
 				most = count;
 			}
@@ -142,7 +143,7 @@ class PositionalName {
 			}
 			inner.sort((a, b) -> {
 				var left = group(a), right = group(b);
-				return left != right ? Reflect.compare(compiler.ir.codec.IrTypeCodec.withoutOrdinals(left),
+				return left != right ? std.Comparison.compare(compiler.ir.codec.IrTypeCodec.withoutOrdinals(left),
 					compiler.ir.codec.IrTypeCodec.withoutOrdinals(right)) : ordinal(a) - ordinal(b);
 			});
 			var text = new StringBuilder();

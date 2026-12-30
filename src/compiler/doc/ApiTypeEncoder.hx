@@ -66,7 +66,7 @@ class ApiTypeEncoder {
 		if (seen >= 0)
 			return {kind: "anonymousRef", id: seen};
 		var ordered = fields.copy(), id = active.length;
-		ordered.sort((left, right) -> Reflect.compare(left.name, right.name));
+		ordered.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		active.push(fields);
 		var result:ApiType = {
 			kind: "anonymous",

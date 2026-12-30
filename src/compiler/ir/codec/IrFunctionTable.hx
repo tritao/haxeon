@@ -106,7 +106,7 @@ class IrFunctionTable extends QueryObjectTable {
 	/** The readers that decoded stored bodies, `name=count` by name, comma separated; empty when none did. */
 	public function decodedByReader():String {
 		var names = [for (name in decodedBy.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return [for (name in names) name + "=" + decodedBy.get(name)].join(", ");
 	}
 
@@ -486,7 +486,7 @@ class IrFunctionTable extends QueryObjectTable {
 			if (argCountAt + 4 > headersLength)
 				throw new InternalError("truncated IR body header in query store");
 			var argCount = headersBytes.getInt32(argCountAt);
-			if (argCount < 0 || argCount > Std.int((headersLength - argCountAt - 4) / 12))
+			if (argCount < 0 || argCount > Math.trunc((headersLength - argCountAt - 4) / 12))
 				throw new InternalError("invalid IR body header argument count in query store");
 			var opcodeOffset = argCountAt + 4 + argCount * 12,
 				nextPos = opcodeOffset + IrBodyCodec.OPCODE_SET_BYTES;

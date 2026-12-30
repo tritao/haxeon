@@ -3,6 +3,7 @@ package compiler.backend.c;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.TextDigest;
+import runtime.ValueText;
 
 /**
  * The C names of a module's types, globals and natives, derived from what each one is rather than from its table position
@@ -81,13 +82,13 @@ class CStableNames {
 		}
 		var taken = [for (name in names) name => true];
 		var keys = [for (name => group in groups) if (group.length > 1) name];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		for (name in keys) {
 			var group = groups.get(name);
 			if (group == null)
 				continue;
 			group.sort((a, b) -> {
-				var order = Reflect.compare(contents[a], contents[b]);
+				var order = std.Comparison.compare(contents[a], contents[b]);
 				order != 0 ? order : a - b;
 			});
 			var number = 1;
@@ -117,11 +118,11 @@ class CStableNames {
 
 	function typeBase(index:Int):String
 		return switch code.types[index] {
-			case Simple(kind): Std.string(kind).toLowerCase();
+			case Simple(kind): ValueText.of(kind).toLowerCase();
 			case Flavored(kind,
-				value): Std.string(kind).toLowerCase() + (value == HlValueKind.Signed ? "_signed" : "_unsigned");
+				value): ValueText.of(kind).toLowerCase() + (value == HlValueKind.Signed ? "_signed" : "_unsigned");
 			case EnumTag(boxed, _): part("tag_" + typeBase(boxed));
-			case Parameterized(kind, parameter): part(Std.string(kind).toLowerCase() + "_" + typeBase(parameter));
+			case Parameterized(kind, parameter): part(ValueText.of(kind).toLowerCase() + "_" + typeBase(parameter));
 			case Abstract(name): part("abstract_" + text(name));
 			case Function(_, _): "fun_" + digest(reference(index));
 			case Method(_, _): "method_" + digest(reference(index));
@@ -141,10 +142,10 @@ class CStableNames {
 			return "#recursive";
 		visiting.set(index, true);
 		var result = switch code.types[index] {
-			case Simple(kind): Std.string(kind);
-			case Flavored(kind, value): Std.string(kind) + (value == HlValueKind.Signed ? " signed" : " unsigned");
+			case Simple(kind): ValueText.of(kind);
+			case Flavored(kind, value): ValueText.of(kind) + (value == HlValueKind.Signed ? " signed" : " unsigned");
 			case EnumTag(boxed, _): "tag<" + reference(boxed) + ">";
-			case Parameterized(kind, parameter): Std.string(kind) + "<" + reference(parameter) + ">";
+			case Parameterized(kind, parameter): ValueText.of(kind) + "<" + reference(parameter) + ">";
 			case Abstract(name): "abstract " + text(name);
 			case Function(arguments,
 				result): "fun(" + [for (argument in arguments) reference(argument)].join(",") + "):"

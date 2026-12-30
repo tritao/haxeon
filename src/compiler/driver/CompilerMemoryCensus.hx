@@ -3,6 +3,7 @@ package compiler.driver;
 import compiler.Compiler;
 import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.driver.CompilerSession;
+import runtime.NumberText;
 import std.memory.Collector;
 import std.process.Environment;
 
@@ -29,7 +30,7 @@ class CompilerMemoryCensus {
 		// HAXEON_COMPILER_CENSUS_BUILD=<n> takes the census after the n-th build of the worker (default the first), to see an edited state.
 		builds++;
 		var wanted = Environment.variable("HAXEON_COMPILER_CENSUS_BUILD");
-		if (builds < (wanted == null ? 1 : Std.parseInt(wanted) ?? 1))
+		if (builds < (wanted == null ? 1 : NumberText.parseIntPrefix(wanted) ?? 1))
 			return false;
 		done = true;
 		if (session.activeCompiler() == null)
@@ -56,7 +57,7 @@ class CompilerMemoryCensus {
 			limit = Environment.variable("HAXEON_COMPILER_CENSUS_STEPS"),
 			count = steps.length;
 		if (limit != null)
-			count = Std.int(Math.min(count, Std.parseInt(limit) ?? count));
+			count = Math.trunc(Math.min(count, NumberText.parseIntPrefix(limit) ?? count));
 		for (index in 0...count) {
 			steps[index].release();
 			Collector.printLiveCensus("kept " + steps[index].name);

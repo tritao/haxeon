@@ -253,7 +253,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			walk.begin(memos.database);
 			computeCandidates(inputs, summaries, names, walk);
 			var list = [for (type in candidates) type];
-			list.sort((a, b) -> Reflect.compare(key(a), key(b)));
+			list.sort((a, b) -> std.Comparison.compare(key(a), key(b)));
 			walk.end(memos.database, list);
 			return;
 		}
@@ -619,7 +619,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	 */
 	function mapTables():Void {
 		var memos = stageMemos, types = [for (name in candidates.keys()) name];
-		types.sort(Reflect.compare);
+		std.Comparison.sort(types);
 		var kept = memos == null ? null : memos.scalarClosureTables.get();
 		if (kept != null && !kept.reads(program, types, generatedObjects))
 			kept = null;

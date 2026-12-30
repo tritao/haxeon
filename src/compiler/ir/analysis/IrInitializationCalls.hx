@@ -253,7 +253,7 @@ class IrInitializationCalls {
 				current = current.base == null ? null : objects.get(current.base);
 			}
 		}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		resolvedMethods.set(key, result);
 		return result;
 	}

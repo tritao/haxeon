@@ -282,7 +282,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 					break;
 				}
 			var keys = [for (name in plans.keys()) name];
-			keys.sort(Reflect.compare);
+			std.Comparison.sort(keys);
 			var parts = [for (key in keys) {
 				var plan = plans.get(key);
 				key + "=" + (plan == null ? "" : plan.signature);
@@ -735,7 +735,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			}
 		}
 		var names = [for (name in included.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 

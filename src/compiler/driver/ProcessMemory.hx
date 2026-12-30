@@ -1,6 +1,7 @@
 package compiler.driver;
 
 import compiler.core.Parallel;
+import runtime.NumberText;
 import std.io.Stdio;
 import std.memory.Collector;
 import std.memory.CollectorMode;
@@ -173,7 +174,7 @@ class ProcessMemory {
 	static function applyProfile(defaultProfile:String):Void {
 		var requested = Environment.variable("HAXEON_GC_PROFILE");
 		var profile = (requested != null
-			&& StringTools.trim(requested) != "") ? StringTools.trim(requested).toLowerCase() : defaultProfile;
+			&& requested.trim() != "") ? requested.trim().toLowerCase() : defaultProfile;
 		switch profile {
 			case "throughput", "one-shot", "batch":
 				// One-shot compiles collect at phase boundaries (`PhaseCollections`); this is for within a phase.
@@ -229,7 +230,7 @@ class ProcessMemory {
 		var raw = Environment.variable(name);
 		if (raw == null)
 			return null;
-		var value = Std.parseFloat(StringTools.trim(raw));
+		var value = NumberText.parseFloat(raw.trim());
 		return Math.isNaN(value) ? null : value;
 	}
 
@@ -237,7 +238,7 @@ class ProcessMemory {
 		var raw = Environment.variable(name);
 		if (raw == null)
 			return null;
-		return switch StringTools.trim(raw).toLowerCase() {
+		return switch raw.trim().toLowerCase() {
 			case "1", "true", "yes", "on": true;
 			case "0", "false", "no", "off": false;
 			case _: null;

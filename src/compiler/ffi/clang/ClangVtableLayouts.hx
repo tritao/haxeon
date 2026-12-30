@@ -1,5 +1,8 @@
 package compiler.ffi.clang;
 
+import runtime.NumberText;
+import std.regex.Regex;
+
 typedef VtableEntry = {
 	final owner:String;
 	final method:String;
@@ -19,17 +22,18 @@ class ClangVtableLayouts {
 			current:Null<String> = null,
 			entries:Array<VtableEntry> = [],
 			pendingAdjustment = 0;
-		final vtable = ~/^VTable indices for '([^']+)' \([0-9]+ entries\)\./,
-			adjustment = ~/this adjustment:\s*(-?[0-9]+)/,
-			entry = ~/^\s*([0-9]+) \|\s+.*\s+([A-Za-z_][A-Za-z0-9_:~]*)\([^)]*\)/;
+		final vtable = Regex.compile("^VTable indices for '([^']+)' \\([0-9]+ entries\\)\\.").unwrap(),
+			adjustment = Regex.compile("this adjustment:\\s*(-?[0-9]+)").unwrap(),
+			entry = Regex.compile("^\\s*([0-9]+) \\|\\s+.*\\s+([A-Za-z_][A-Za-z0-9_:~]*)\\([^)]*\\)").unwrap();
 		for (rawLine in text.split("\n")) {
 			var line = rawLine.removeSuffix("\r");
-			if (vtable.match(line)) {
+			var table = vtable.find(line);
+			if (table != null) {
 				if (current != null) {
 					var ownerName:String = current;
 					result.set(ownerName, {owner: ownerName, entries: entries});
 				}
-				current = vtable.matched(1);
+				current = table.group(1);
 				entries = [];
 				pendingAdjustment = 0;
 				continue;
@@ -37,19 +41,21 @@ class ClangVtableLayouts {
 			if (current == null)
 				continue;
 			var currentOwner:String = current;
-			if (adjustment.match(line)) {
-				pendingAdjustment = Std.parseInt(adjustment.matched(1)) ?? 0;
+			var adjusted = adjustment.find(line);
+			if (adjusted != null) {
+				pendingAdjustment = NumberText.parseIntPrefix(adjusted.group(1)) ?? 0;
 				continue;
 			}
-			if (entry.match(line)) {
-				var method = entry.matched(2),
+			var slot = entry.find(line);
+			if (slot != null) {
+				var method = slot.group(2) ?? "",
 					qualified = method.splitOnceLast("::"),
 					owner = qualified == null ? currentOwner : qualified.before,
 					name = qualified == null ? method : qualified.after;
 				entries.push({
 					owner: owner,
 					method: name,
-					index: Std.parseInt(entry.matched(1)) ?? 0,
+					index: NumberText.parseIntPrefix(slot.group(1)) ?? 0,
 					thisAdjustment: pendingAdjustment
 				});
 				pendingAdjustment = 0;

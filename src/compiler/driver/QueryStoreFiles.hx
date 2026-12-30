@@ -3,8 +3,11 @@ package compiler.driver;
 import compiler.core.DiskFiles;
 import compiler.core.Paths;
 import compiler.query.QueryStore.StoreUnreadable;
+import runtime.NumberText;
+import runtime.SystemRandom;
 import std.bytes.Bytes;
 import std.fs.FileHandle;
+import std.text.Format;
 import std.time.Clock;
 
 /**
@@ -230,7 +233,7 @@ class QueryStoreFiles {
 				|| segments[segments.length - 1].id != tip || older[older.length - 1].id != tip;
 			var id = newId(),
 				target = path(directory, last + 1, id, whole ? null : tip),
-				temporary = target + ".tmp." + Std.string(Std.random(0x3fffffff));
+				temporary = target + ".tmp." + '${SystemRandom.next(0x3fffffff)}';
 			var output = new StreamedSegment(temporary);
 			try {
 				write(whole, output);
@@ -329,7 +332,7 @@ class QueryStoreFiles {
 			root,
 			name
 		]))) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return [for (name in names) Paths.join([root, name])];
 	}
 
@@ -413,7 +416,7 @@ class QueryStoreFiles {
 				var stem = name.removeSuffix(SUFFIX), whole = stem.endsWith(WHOLE);
 				// `<number>-<id>` for a whole segment, `<number>-<id>-<the id it follows>` for another (`path`).
 				var parts = (whole ? stem.removeSuffix(WHOLE) : stem).split("-");
-				var number = Std.parseInt(parts[0]) ?? 0;
+				var number = NumberText.parseIntPrefix(parts[0]) ?? 0;
 				if (number > 0)
 					result.push({
 						number: number,
@@ -425,7 +428,7 @@ class QueryStoreFiles {
 			}
 		// Two of one number, which only a lock that did not hold gives, are in the same order for every process.
 		result.sort((left, right) -> left.number != right.number ? left.number - right.number
-			: Reflect.compare(left.path, right.path));
+			: std.Comparison.compare(left.path, right.path));
 		return result;
 	}
 
@@ -433,14 +436,15 @@ class QueryStoreFiles {
 	static function path(directory:String, number:Int, id:String, after:Null<String>):String
 		return Paths.join([
 			directory,
-			StringTools.lpad(Std.string(number), "0", 8) + "-" + id + (after == null ? WHOLE : "-" + after) + SUFFIX
+			'$number'.padStart(8, "0") + "-" + id + (after == null ? WHOLE : "-" + after) + SUFFIX
 		]);
 
 	/** An id no other segment has: the time to the microsecond, which orders nothing, and a random number. */
 	static function newId():String {
 		var now = Clock.unixTime(), seconds = Math.ffloor(now);
-		return (StringTools.hex(Std.int(seconds % 0x40000000), 8) + StringTools.hex(Std.int((now - seconds) * 1e6), 5)
-			+ StringTools.hex(Std.random(0x3fffffff), 8)).toLowerCase();
+		return (Format.hex(Math.trunc(seconds % 0x40000000),
+			8).toUpperCase() + Format.hex(Math.trunc((now - seconds) * 1e6), 5).toUpperCase()
+			+ Format.hex(SystemRandom.next(0x3fffffff), 8).toUpperCase()).toLowerCase();
 	}
 }
 

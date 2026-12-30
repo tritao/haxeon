@@ -138,8 +138,8 @@ class IrPackedBody implements IrBodySource {
 			places:Array<Int> = [];
 		forms.resize(bodies.length);
 		// The bodies by key, each key's in the order they came: a chain of places by key, walked from its first.
-		var firsts = new haxe.ds.IntMap<Int>(),
-			lasts = new haxe.ds.IntMap<Int>(),
+		var firsts = new Map<Int, Int>(),
+			lasts = new Map<Int, Int>(),
 			next:Array<Int> = [],
 			heads:Array<Int> = [];
 		for (index in 0...bodies.length) {
@@ -867,7 +867,7 @@ class IrPackedBody implements IrBodySource {
 				put(IrBody.load(block, row * IrBody.ROW_STRIDE + IrBody.ROW_NEXT) - (row + 1));
 		}
 		plain(body.operandPoolAt, body.operandPoolLength + body.intsLength, 1);
-		var blocks = Std.int(body.blocksLength / IrBody.BLOCK_STRIDE), blocksAt = body.blocksAt, last = -1;
+		var blocks = Math.trunc(body.blocksLength / IrBody.BLOCK_STRIDE), blocksAt = body.blocksAt, last = -1;
 		for (index in 0...blocks) {
 			var id = IrBody.load(block, blocksAt + index * IrBody.BLOCK_STRIDE + IrBody.BLOCK_ID);
 			put(id - last - 1);
@@ -888,7 +888,7 @@ class IrPackedBody implements IrBodySource {
 		if (whole)
 			differences(body.valuesAt + IrBody.VALUE_ROW, values, IrBody.VALUE_STRIDE);
 		plain(body.argumentIdsAt, body.argumentIdsLength, 1);
-		var bindings = Std.int(body.bindingsLength / IrBody.BINDING_STRIDE);
+		var bindings = Math.trunc(body.bindingsLength / IrBody.BINDING_STRIDE);
 		for (field in 0...IrBody.BINDING_STRIDE)
 			plain(body.bindingsAt + field, bindings, IrBody.BINDING_STRIDE);
 		return at;
@@ -920,7 +920,7 @@ class IrPackedBody implements IrBodySource {
 			nexts = previous + rows;
 		at = whole ? nexts + rows : previous;
 		plain(body.operandPoolAt, body.operandPoolLength + body.intsLength);
-		var blocks = Std.int(body.blocksLength / IrBody.BLOCK_STRIDE),
+		var blocks = Math.trunc(body.blocksLength / IrBody.BLOCK_STRIDE),
 			blocksAt = body.blocksAt,
 			ids = at,
 			firsts = ids + blocks,
@@ -929,7 +929,7 @@ class IrPackedBody implements IrBodySource {
 		var valuesAt = body.valuesAt, types = at, definitions = types + values;
 		at = whole ? definitions + values : definitions;
 		plain(body.argumentIdsAt, body.argumentIdsLength);
-		var bindings = Std.int(body.bindingsLength / IrBody.BINDING_STRIDE);
+		var bindings = Math.trunc(body.bindingsLength / IrBody.BINDING_STRIDE);
 		for (field in 0...IrBody.BINDING_STRIDE)
 			for (index in 0...bindings)
 				IrBody.store(block, body.bindingsAt + field + index * IrBody.BINDING_STRIDE, IrBody.load(source, at++));

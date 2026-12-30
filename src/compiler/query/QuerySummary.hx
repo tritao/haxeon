@@ -351,7 +351,7 @@ class QuerySummary extends QueryKindBase {
 	}
 
 	override public function describe(key:Int):String
-		return kindName + "(" + (key == 0 ? "all" : keyName == null ? Std.string(key - 1) : keyName(key - 1)) + ")";
+		return kindName + "(" + (key == 0 ? "all" : keyName == null ? '${key - 1}' : keyName(key - 1)) + ")";
 
 	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
 		var bytes = counts.bytes() + changes.bytes() + givenIn.bytes() + givenAt.bytes() + givenFrom.bytes()

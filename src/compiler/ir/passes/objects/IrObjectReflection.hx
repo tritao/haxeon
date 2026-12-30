@@ -281,7 +281,7 @@ class IrObjectReflection {
 		var bits = layout.observableBits;
 		if (bits != null) {
 			var entries = [for (fid in bits.keys()) {name: fid.name(), bit: bits.get(fid)}];
-			entries.sort((a, b) -> Reflect.compare(a.name, b.name));
+			entries.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 			for (entry in entries)
 				parts.push('bit ${entry.name} ${entry.bit}');
 		}
@@ -388,7 +388,7 @@ class IrObjectReflection {
 		var helpers:Map<String, Bool> = [];
 		addSplitCallees(helpers, split, access);
 		var names = [for (name in helpers.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
@@ -915,7 +915,7 @@ class IrObjectReflection {
 							});
 				}
 			var sortedMethods = [for (method in methods) method];
-			sortedMethods.sort((a, b) -> Reflect.compare(a.name, b.name));
+			sortedMethods.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 			result.push({layout: {name: name,
 				isValue: object.isValue,
 				fields: fields,
@@ -1429,7 +1429,7 @@ class IrObjectReflection {
 				if (layout != null)
 					exact.push({name: object.name, layout: layout});
 			}
-		exact.sort((left, right) -> Reflect.compare(left.name, right.name));
+		exact.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return {runs: runs, exact: exact, tested: tested};
 	}
 

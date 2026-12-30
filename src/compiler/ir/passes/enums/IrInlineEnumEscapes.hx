@@ -35,7 +35,7 @@ class IrInlineEnumEscapes {
 			?derive:(name:String, enumName:String, make:() -> IrFunction) -> IrFunction):Array<IrFunction> {
 		var declarations = [for (declaration in enums) declaration.name => declaration], result:Array<IrFunction> = [];
 		var names = [for (declaration in enums) if (declaration.inlineStorage != null) declaration.name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var made = derive ?? (_, _, make) -> make();
 		function converted(builder:IrBuilder, value:IrValue, logical:IrType, toStorage:Bool):IrValue {
 			var nested = switch logical {

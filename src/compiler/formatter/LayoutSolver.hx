@@ -127,7 +127,7 @@ class LayoutSolver {
 			case Open: {indent: indent + levels, base: indent + levels, bases: bases.concat([base])};
 			case Separator: {indent: base, base: base, bases: bases};
 			case Close:
-				var closing = Std.int(Math.max(line.indent, base - levels));
+				var closing = Math.trunc(Math.max(line.indent, base - levels));
 				{
 					indent: closing, base: bases.length > 0 ? bases[bases.length - 1] : closing,
 					bases: bases.slice(0, bases.length - 1)

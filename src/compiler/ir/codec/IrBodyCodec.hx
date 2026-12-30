@@ -1532,7 +1532,7 @@ class IrBodyCodec {
 		var offset = align((HEADER_WORDS + 2 * SECTIONS) * 4);
 		for (section in 0...SECTIONS) {
 			var length = lengths[section];
-			if (length < 0 || length > Std.int((MAX_SIZE - offset) / elementSize(section)))
+			if (length < 0 || length > Math.trunc((MAX_SIZE - offset) / elementSize(section)))
 				throw new InternalError('IR body section $section with $length entries does not fit in $MAX_SIZE bytes');
 			offsets[section] = offset;
 			offset = align(offset + length * elementSize(section));
@@ -1586,7 +1586,7 @@ class IrBodyCodec {
 			if (offset != end || length < 0)
 				throw new InternalError('Invalid IR body section $section');
 			// Divided, not multiplied: a damaged length must not wrap around to one that fits.
-			if (offset > bytes.length || length > Std.int((bytes.length - offset) / elementSize(section)))
+			if (offset > bytes.length || length > Math.trunc((bytes.length - offset) / elementSize(section)))
 				throw new InternalError("Truncated IR body");
 			offsets.push(offset);
 			lengths.push(length);

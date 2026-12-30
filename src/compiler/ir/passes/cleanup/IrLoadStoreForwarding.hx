@@ -14,6 +14,7 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
+import runtime.EnumOf;
 
 /**
  * Cross-block field and block-local array reload elimination, on a body in place.
@@ -56,7 +57,7 @@ class IrLoadStoreForwarding {
 			for (entry in object.fields)
 				if (entry.name == field) {
 					// A Float32 field rounds even when its enclosing object has no native layout.
-					if (Type.enumEq(entry.type, F32))
+					if (EnumOf.enumEq(entry.type, F32))
 						return true;
 					var native = IrFieldStorage.scalar(entry.type, entry.nativeLayout);
 					if (native == null)

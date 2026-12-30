@@ -3072,7 +3072,7 @@ class IrBodyEscapeSroa {
 			var after = -1;
 			for (_ => phi in phis) {
 				body.beginRow();
-				var inputCount = Std.int(phiInputs.length / 3);
+				var inputCount = Math.trunc(phiInputs.length / 3);
 				for (input in 0...inputCount)
 					if (phiInputs[input * 3] == phi)
 						body.pushOperand(IrValueId.of(phiInputs[input * 3 + 2]));
@@ -3204,7 +3204,7 @@ class IrBodyEscapeSroa {
 		phiValues.truncate(0);
 		phiInputs.truncate(0);
 		for (slot in 0...len) {
-			var slotKey = Std.string(slot);
+			var slotKey = '$slot';
 			stamp++;
 			var definedStamp = stamp;
 			stamp++;
@@ -3355,7 +3355,7 @@ class IrBodyEscapeSroa {
 			var after = -1;
 			for (_ => phi in phis) {
 				body.beginRow();
-				var inputCount = Std.int(phiInputs.length / 3);
+				var inputCount = Math.trunc(phiInputs.length / 3);
 				for (input in 0...inputCount)
 					if (phiInputs[input * 3] == phi)
 						body.pushOperand(IrValueId.of(phiInputs[input * 3 + 2]));

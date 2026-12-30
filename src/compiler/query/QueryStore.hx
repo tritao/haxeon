@@ -281,7 +281,7 @@ class QueryStoreWriter {
 
 	/** A float, as its two little-endian words: the bytes `Bytes.setDouble` writes. */
 	public function float(value:Float):Void {
-		var bits = haxe.io.FPHelper.doubleToI64(value), digest = running;
+		var bits = runtime.FloatBits.toInt64(value), digest = running;
 		if (digest != null) {
 			digest.int(bits.low);
 			digest.int(bits.high);

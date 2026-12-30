@@ -8,6 +8,7 @@ import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.semantic.GeneratedNames;
+import runtime.NumberText;
 import std.text.StringBuilder;
 
 /**
@@ -141,7 +142,7 @@ class IrCallRequests {
 		var head = name.removePrefix(IrTypedDispatch.PREFIX).splitOnce(":");
 		if (head == null)
 			return None;
-		var length = Std.parseInt(head.before), rest = head.after, bytes = rest.utf8Bytes();
+		var length = NumberText.parseIntPrefix(head.before), rest = head.after, bytes = rest.utf8Bytes();
 		if (length == null || length <= 0 || length >= bytes.length || bytes.get(length) != ":".code)
 			return None;
 		var contract = rest.slice(rest.startIndex(), bytes.textIndex(length)),
@@ -245,7 +246,7 @@ class IrCallRequests {
 									break;
 								digits.appendChar(digit);
 							}
-							var code = Std.parseInt("0x" + digits.toString());
+							var code = NumberText.parseIntPrefix("0x" + digits.toString());
 							if (code == null)
 								return null;
 							buf.appendChar(code);

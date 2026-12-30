@@ -5,6 +5,7 @@ import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.ffi.ProcessOutputCapture;
+import runtime.DynamicAccess;
 import std.text.StringBuilder;
 
 typedef ClangInvocationOptions = {
@@ -104,7 +105,7 @@ class ClangInvocation {
 		if (selected == null)
 			throw new InternalError('Compilation database "$path" contains no commands');
 		var directory:Null<String> = ClangAstTools.stringField(selected, "directory"),
-			arguments:Null<Array<String>> = Reflect.field(selected, "arguments");
+			arguments:Null<Array<String>> = DynamicAccess.field(selected, "arguments");
 		if (arguments == null) {
 			var command:Null<String> = ClangAstTools.stringField(selected, "command");
 			if (command == null)

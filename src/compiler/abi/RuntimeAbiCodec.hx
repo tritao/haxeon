@@ -64,7 +64,7 @@ class RuntimeAbiCodec {
 
 	static function writeMap(output:BytesWriter, values:Map<String, String>):Void {
 		var names = [for (name in values.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		output.writeInt32(names.length);
 		for (name in names) {
 			var value = values.get(name);

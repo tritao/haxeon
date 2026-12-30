@@ -83,7 +83,7 @@ class QueryKindBase {
 	/** The recording frame that last recorded each key (`QueryDatabase.record`), promoted to dense once a build records many keys. */
 	var recordedBy:Array<Int> = [];
 
-	var recordedSparse:Null<haxe.ds.IntMap<Int>> = null;
+	var recordedSparse:Null<Map<Int, Int>> = null;
 	var recordedSparseCount = 0;
 
 	inline function recordedScratchBytes():Int
@@ -351,7 +351,7 @@ class QueryKindBase {
 	function firstRecordSparse(key:Int, stamp:Int):Bool {
 		var sparse = recordedSparse;
 		if (sparse == null) {
-			sparse = new haxe.ds.IntMap<Int>();
+			sparse = new Map<Int, Int>();
 			recordedSparse = sparse;
 		}
 		var known = sparse.get(key);
@@ -617,7 +617,7 @@ class QueryKind<V> extends QueryKindBase {
 		return new QueryKind<V>(name, compute, digest, same, onCycle, keyName);
 
 	override public function describe(key:Int):String
-		return kindName + "(" + (keyName == null ? Std.string(key) : keyName(key)) + ")";
+		return kindName + "(" + (keyName == null ? '$key' : keyName(key)) + ")";
 
 	/** The value of input `key` as last set, or null when it is not set; records no read. */
 	public function peek(key:Int):Null<V> {

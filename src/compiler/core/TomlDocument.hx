@@ -1,6 +1,7 @@
 package compiler.core;
 
 import compiler.core.DynamicJson;
+import runtime.DynamicAccess;
 import std.text.StringBuilder;
 import std.toml.Toml;
 import std.toml.TomlDateTime;
@@ -32,7 +33,7 @@ class TomlDocument {
 	static function object(table:TomlTable):Dynamic {
 		var result:Dynamic = {};
 		for (field in table)
-			Reflect.setField(result, field.name, plain(field.value));
+			DynamicAccess.setField(result, field.name, plain(field.value));
 		return result;
 	}
 
@@ -98,7 +99,7 @@ private class TomlDocumentPrinter {
 	function table(value:Dynamic, path:Array<String>, root:Bool):Void {
 		var names = sortedFields(value), sections:Array<{name:String, array:Bool}> = [];
 		for (name in names) {
-			var field:Dynamic = Reflect.field(value, name);
+			var field:Dynamic = DynamicAccess.field(value, name);
 			if (field == null)
 				continue;
 			if (isTable(field) && (root || holdsTable(field)))
@@ -119,7 +120,7 @@ private class TomlDocumentPrinter {
 			var sectionPath = path.concat([section.name]),
 				header = [for (part in sectionPath) key(part)].join(".");
 			if (section.array) {
-				var items:Array<Dynamic> = cast Reflect.field(value, section.name);
+				var items:Array<Dynamic> = cast DynamicAccess.field(value, section.name);
 				for (item in items) {
 					if (output.byteLength() > 0)
 						output.append("\n");
@@ -130,7 +131,7 @@ private class TomlDocumentPrinter {
 				if (output.byteLength() > 0)
 					output.append("\n");
 				output.append("[" + header + "]\n");
-				table(Reflect.field(value, section.name), sectionPath, false);
+				table(DynamicAccess.field(value, section.name), sectionPath, false);
 			}
 		}
 	}
@@ -176,17 +177,17 @@ private class TomlDocumentPrinter {
 		if (isTable(value))
 			return Table(TomlTable.of([
 				for (name in sortedFields(value))
-					if (Reflect.field(value, name) != null)
-					new TomlField(name, typed(Reflect.field(value, name)))
+					if (DynamicAccess.field(value, name) != null)
+					new TomlField(name, typed(DynamicAccess.field(value, name)))
 			]));
-		throw new Exception('cannot write ${Std.string(value)} as TOML');
+		throw new Exception('cannot write ${value} as TOML');
 	}
 
 	static function key(name:String):String
 		return Toml.stringifyKey(name);
 
 	function sortedFields(value:Dynamic):Array<String> {
-		var names = Reflect.fields(value);
+		var names = DynamicAccess.fields(value);
 		names.sort((left, right) -> {
 			var leftRank = order.indexOf(left), rightRank = order.indexOf(right);
 			if (leftRank >= 0 || rightRank >= 0)
@@ -197,14 +198,14 @@ private class TomlDocumentPrinter {
 	}
 
 	static function holdsTable(value:Dynamic):Bool {
-		for (name in Reflect.fields(value))
-			if (isTable(Reflect.field(value, name)))
+		for (name in DynamicAccess.fields(value))
+			if (isTable(DynamicAccess.field(value, name)))
 				return true;
 		return false;
 	}
 
 	static function isTable(value:Dynamic):Bool
-		return value != null && Reflect.isObject(value) && !(value is String) && !(value is Array)
+		return value != null && DynamicAccess.isObject(value) && !(value is String) && !(value is Array)
 			&& !(value is TomlDateTime);
 
 	static function isTableArray(value:Dynamic):Bool {

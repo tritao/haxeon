@@ -1,5 +1,7 @@
 package compiler.ir.pipeline;
 
+import runtime.ValueText;
+
 /** The targets the IR passes tell apart. C joins when one of its values first differs from HashLink's. */
 enum TargetKind {
 	HashLink;
@@ -79,7 +81,7 @@ class TargetProfile {
 
 	/** Every value of the profile as comparable text (part of what a cached result depends on). */
 	public function key():String
-		return Std.string(kind) + ":" + [
+		return ValueText.of(kind) + ":" + [
 			packedValueFields,
 			headerlessValueClasses,
 			dynamicObjectLiterals,

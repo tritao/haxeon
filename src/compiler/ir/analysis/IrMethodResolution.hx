@@ -105,7 +105,7 @@ class IrMethodResolution {
 				if (entry.name == method)
 					return entry.functionName.name;
 			var base = object.base;
-			object = base == null ? null : objects.get(Std.string(base));
+			object = base == null ? null : objects.get('$base');
 		}
 		return null;
 	}

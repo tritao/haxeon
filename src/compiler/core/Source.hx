@@ -1,5 +1,6 @@
 package compiler.core;
 
+import std.text.Format;
 import std.thread.Mutex;
 
 /** Immutable source text and its diagnostic path for one compiler input. */
@@ -206,7 +207,7 @@ class SourceFile {
 		// A total order: of two declarations with one range, the one kept must not depend on the sort. A store gives them in order.
 		if (!ordered)
 			order.sort((a, b) -> starts[a] != starts[b] ? starts[a] - starts[b] : ends[a] != ends[b] ? ends[b]
-				- ends[a] : Reflect.compare(keys[a], keys[b]));
+				- ends[a] : std.Comparison.compare(keys[a], keys[b]));
 		var kept = new IntColumn(),
 			keptEnds = new IntColumn(),
 			ids = new IntColumn(),
@@ -521,7 +522,7 @@ class SourceFile {
 			first = (first ^ code) * 16777619;
 			second = (((second << 5) | (second >>> 27)) ^ code) * (cast 0x85EBCA6B:Int);
 		}
-		return StringTools.hex(first, 8) + StringTools.hex(second, 8) + "-" + bytes.length;
+		return Format.hex(first, 8).toUpperCase() + Format.hex(second, 8).toUpperCase() + "-" + bytes.length;
 	}
 
 	/**
@@ -529,7 +530,7 @@ class SourceFile {
 	 * two edits of one file apart for cache keys; `contentHash` alone (32 bits) is not.
 	 */
 	public function strongHash():String
-		return StringTools.hex(hash, 8) + StringTools.hex(secondHash, 8) + "-" + byteLength;
+		return Format.hex(hash, 8).toUpperCase() + Format.hex(secondHash, 8).toUpperCase() + "-" + byteLength;
 
 	/** Stable FNV-1a identity of the UTF-8 source snapshot used for compilation. */
 	public function contentHash():Int

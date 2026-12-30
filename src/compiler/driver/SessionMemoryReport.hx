@@ -240,7 +240,7 @@ class SessionMemoryReport {
 		var totalBytes = 0;
 		for (entry in byClass)
 			totalBytes += entry.estimatedBytes;
-		var bytesPerFunction = functions > 0 ? Std.int(totalBytes / functions) : 0;
+		var bytesPerFunction = functions > 0 ? Math.trunc(totalBytes / functions) : 0;
 		return {
 			functions: functions,
 			kinds: kinds,
@@ -280,6 +280,6 @@ class SessionMemoryReport {
 
 	static function mb(bytes:Int):String {
 		var tenths = Math.round(bytes / 104857.6);
-		return Std.string(Math.floor(tenths / 10)) + "." + Std.string(tenths % 10);
+		return '${Math.floor(tenths / 10)}' + "." + '${tenths % 10}';
 	}
 }

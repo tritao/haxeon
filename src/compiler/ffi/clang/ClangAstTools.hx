@@ -3,6 +3,7 @@ package compiler.ffi.clang;
 import compiler.core.DiskFiles;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
+import runtime.DynamicAccess;
 
 /** Small AST and source-location helpers shared by language importers. */
 class ClangAstTools {
@@ -19,7 +20,7 @@ class ClangAstTools {
 	 * the typed readers below, never by assigning it to a non-nullable local, which rejects null at run time.
 	 */
 	public static function field(value:Dynamic, name:String):Dynamic
-		return value == null ? null : Reflect.field(value, name);
+		return value == null ? null : DynamicAccess.field(value, name);
 
 	/** Field `name` of `value` when it is a string, else null. */
 	public static function stringField(value:Dynamic, name:String):Null<String> {
@@ -51,7 +52,7 @@ class ClangAstTools {
 		var path = resolvedPath(locationPath(node));
 		if (path != null)
 			currentFile = path;
-		Reflect.setField(node, "_hxiFile", currentFile);
+		DynamicAccess.setField(node, "_hxiFile", currentFile);
 		return currentFile;
 	}
 
@@ -79,8 +80,8 @@ class ClangAstTools {
 		if (finish == null)
 			finish = start;
 		finish += tokenLength == null ? 1 : tokenLength;
-		var first = Std.int(Math.max(0, Math.min(source.bytes.length, start))),
-			last = Std.int(Math.max(first, Math.min(source.bytes.length, finish)));
+		var first = Math.trunc(Math.max(0, Math.min(source.bytes.length, start))),
+			last = Math.trunc(Math.max(first, Math.min(source.bytes.length, finish)));
 		return source.span(first, last);
 	}
 
@@ -188,7 +189,7 @@ class ClangAstTools {
 			column:Dynamic = field(location, "col");
 		// Clang's line and column are JSON numbers: convert explicitly, since a conditional typed by
 		// its "?" branch would cast them to String, which fails on HashLink.
-		return '${file == null ? "<header>" : file}:${line == null ? "?" : Std.string(line)}:${column == null ? "?" : Std.string(column)}';
+		return '${file == null ? "<header>" : file}:${line == null ? "?" : '$line'}:${column == null ? "?" : '$column'}';
 	}
 
 	public static function pathKey(path:String):String

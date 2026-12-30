@@ -246,7 +246,7 @@ class HxiTypeEmitter {
 						throw new InternalError('Missing projected structure "$name"');
 					var fieldNames = [for (field in projectedStruct.fields) field.name],
 						projectedName = projectedStruct.name,
-						rootSlots = Std.int(Math.ceil(size / pointerSize)),
+						rootSlots = Math.ceil(size / pointerSize),
 						pointerFree = HxiCNativeEmitter.pointerFreeValue(Named(name), declarations, []);
 					HxiNameValidator.emitDocumentation(target, model, name);
 					target.append('/** Managed storage; this struct value may be retained and reused across native calls. Native pointers derived from it are call-scoped. */\n');
@@ -288,7 +288,7 @@ class HxiTypeEmitter {
 										case _: throw new InternalError('Invalid length field "${lengthField.name}"');
 									},
 										lengthExpression = "values.length",
-										rootSlot = Std.int(fieldOffset / pointerSize) + 1;
+										rootSlot = Math.trunc(fieldOffset / pointerSize) + 1;
 								HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
 								target.append('\tpublic function set_$fieldName(values:Array<$pointed>):Void { var bytes = $pointed.arrayOf(values); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
 								var pointedStruct = plan.structures.find(value -> value.name == pointed);
@@ -305,7 +305,7 @@ class HxiTypeEmitter {
 								throw new InternalError('Missing length field "${field.lengthField}"');
 							var lengthValue = abi.classify(lengthField.type),
 								lengthBytes = switch lengthValue {
-									case IntegerValue(bits, _): Std.int(bits / 8);
+									case IntegerValue(bits, _): Math.trunc(bits / 8);
 									case _: throw new InternalError('Invalid length field "${lengthField.name}"');
 								};
 							var utf8Array = HxiCNativeEmitter.utf8PointerArray(field.type);
@@ -318,7 +318,7 @@ class HxiTypeEmitter {
 									countExpression = lengthBytes == 8
 										? '${model.name}.__hxi_struct_getI64(this, ${abi.fieldOffset(name, lengthField.name)}).toInt()'
 										: '${model.name}.__hxi_struct_getI32(this, ${abi.fieldOffset(name, lengthField.name)})',
-									rootSlot = Std.int(fieldOffset / pointerSize) + 1;
+									rootSlot = Math.trunc(fieldOffset / pointerSize) + 1;
 								HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
 								target.append('\tpublic function get_$fieldName():Array<String> { var __roots = ${model.name}.__hxi_struct_get_roots(this); var bytes = __roots == null ? null : __roots[$rootSlot]; var count = $countExpression; var values:Array<String> = []; if (bytes != null) for (index in 0...count) { var __item = ${model.name}.__hxi_struct_get_utf8(bytes, index * $pointerSize, false); if (__item != null) values.push(__item); } return values; }\n');
 								target.append('\tpublic function set_$fieldName(values:Array<String>):Void { var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_alloc(values.length * $pointerSize)); var roots = ${model.name}.__hxi_struct_roots(bytes, values.length + 1); for (index in 0...values.length) { var __text = ${model.name}.__hxi_struct_utf8_copy(values[index]); ${model.name}.__hxi_struct_set_borrowed_bytes(bytes, index * $pointerSize, __text); roots[index + 1] = __text; } ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
@@ -327,7 +327,7 @@ class HxiTypeEmitter {
 							usage.usesBorrowedBuffers = true;
 							usage.usesPointerFields = true;
 							var lengthAccess = lengthBytes == 8 ? "I64" : "I32",
-								rootSlot = Std.int(fieldOffset / pointerSize) + 1,
+								rootSlot = Math.trunc(fieldOffset / pointerSize) + 1,
 								lengthExpression = "value.length";
 							HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
 							target.append('\tpublic inline function get_${fieldName}_bytes():std.bytes.Bytes return ${model.name}.__hxi_struct_copy_pointer(this, $fieldOffset, ${abi.fieldOffset(name, lengthField.name)}, $lengthBytes);\n');
@@ -340,8 +340,8 @@ class HxiTypeEmitter {
 								abi);
 							if (nestedElement != null) {
 								usage.usesNestedStructures = true;
-								var nestedSlots = Std.int(Math.ceil(nestedElement.size / pointerSize)),
-									baseSlot = Std.int(fieldOffset / pointerSize);
+								var nestedSlots = Math.ceil(nestedElement.size / pointerSize),
+									baseSlot = Math.trunc(fieldOffset / pointerSize);
 								HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
 								if (HxiCNativeEmitter.pointerFreeValue(array.element, declarations, [])) {
 									target.append('\tpublic function get_${fieldName}(index:Int):${nestedElement.name} { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); return cast ${model.name}.__hxi_struct_slice(this, $fieldOffset + index * ${nestedElement.size}, ${nestedElement.size}); }\n');
@@ -391,8 +391,8 @@ class HxiTypeEmitter {
 						var nested = HxiCNativeEmitter.structureType(field.type, declarations, profile, abi);
 						if (nested != null) {
 							usage.usesNestedStructures = true;
-							var nestedSlots = Std.int(Math.ceil(nested.size / pointerSize)),
-								baseSlot = Std.int(fieldOffset / pointerSize);
+							var nestedSlots = Math.ceil(nested.size / pointerSize),
+								baseSlot = Math.trunc(fieldOffset / pointerSize);
 							HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
 							if (HxiCNativeEmitter.pointerFreeValue(field.type, declarations, [])) {
 								target.append('\tpublic inline function get_$fieldName():${nested.name} return cast ${model.name}.__hxi_struct_slice(this, $fieldOffset, ${nested.size});\n');

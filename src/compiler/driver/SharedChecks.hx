@@ -302,7 +302,7 @@ private class SharedGroup {
 			if (!ownRoots.exists(root))
 				arguments.push("--dependency-root=" + root);
 		var names = [for (name in interfaces.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var shared = interfaces.get(name);
 			if (shared == null)
@@ -312,13 +312,13 @@ private class SharedGroup {
 			if (projection != null)
 				arguments.push("--ffi-projection=" + projection);
 		}
-		sources.sort(Reflect.compare);
+		std.Comparison.sort(sources);
 		return CompilerArguments.parse(arguments.concat(sources));
 	}
 
 	static function sorted(set:Map<String, Bool>):Array<String> {
 		var names = [for (name in set.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
@@ -339,7 +339,7 @@ private class SharedGroup {
 			if (state != null && CompilerDriver.describedIn(state, directories, ownFile(member, state)))
 				result.push(name);
 		}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 

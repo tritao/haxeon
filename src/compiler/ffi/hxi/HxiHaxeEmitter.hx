@@ -212,7 +212,7 @@ class HxiHaxeEmitter {
 			structureDeclarations:Array<HxiDeclaration> = [],
 			functionDeclarations:Array<HxiDeclaration> = [],
 			hasCallbacks = false;
-		var pointerSize = Std.int(abi.pointerBits / 8);
+		var pointerSize = Math.trunc(abi.pointerBits / 8);
 		if (visibleDeclarations != null)
 			for (name => declaration in visibleDeclarations)
 				declarations.set(name, declaration);

@@ -126,7 +126,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			case BOXED: boxedValues.get(key) == true ? "boxed" : "unboxed";
 			case _:
 				var boxed = [for (value in boxes.keys()) value];
-				boxed.sort(Reflect.compare);
+				std.Comparison.sort(boxed);
 				boxed.join("\n");
 		};
 
@@ -404,7 +404,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				&& created(object)) object.name];
 			for (value in values) boxFor(value);
 			var boxed = [for (value in boxes.keys()) value];
-			boxed.sort(Reflect.compare);
+			std.Comparison.sort(boxed);
 			generated.push(derived.make(TYPE_ID, reader -> {
 				reader.read(TYPE_IDS, "");
 				var byId:Map<Int, Array<String>> = [];
@@ -516,7 +516,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		// leaves its contract out too, as the class's own interface table does.
 		var declared:Map<String, Bool> = [for (method in value.methods) method.name => true];
 		var methodNames = [for (methodName in contracts.keys()) if (declared.exists(methodName)) methodName];
-		methodNames.sort(Reflect.compare);
+		std.Comparison.sort(methodNames);
 		return [for (methodName in methodNames) {
 			var found = contracts.get(methodName);
 			if (found == null) throw new InternalError('Missing interface contract "$methodName"');
@@ -680,7 +680,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			for (name in object.interfaces) if (extendsInterface(name, [])) matches = true;
 			if (matches && created(object)) candidates.push(object.name);
 		}
-		candidates.sort(Reflect.compare);
+		std.Comparison.sort(candidates);
 		var name = CAST_PREFIX + interfaceName;
 		interfaceCasts.set(interfaceName, name);
 		if (index().exists(name)) return name;

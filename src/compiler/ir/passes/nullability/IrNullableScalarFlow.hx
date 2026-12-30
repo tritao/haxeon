@@ -33,6 +33,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrNullableScalarRole;
 import compiler.ir.reuse.IrResultCodec.IrStepCodec;
 import compiler.ir.reuse.IrStepKey;
+import runtime.EnumOf;
 
 /**
  * Keep nonescaping nullable scalars in presence/payload SSA form across control-flow joins. Runs on bodies
@@ -315,8 +316,8 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		var candidates = [for (name in choice.candidates.keys()) name],
 			helpers = [for (name in choice.helpers.keys()) name];
-		candidates.sort(Reflect.compare);
-		helpers.sort(Reflect.compare);
+		std.Comparison.sort(candidates);
+		std.Comparison.sort(helpers);
 		output.int(candidates.length);
 		for (name in candidates) {
 			output.text(name);
@@ -532,7 +533,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		// Listed only now: a specialization above requests the require and equality helpers its body calls. A split field's
 		// make and payload helpers are assembled with the program (`fieldHelpers`) when a field needs them.
 		var names = [for (name in helpers.keys()) if (input == null || !input.exists(name)) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var request = helpers.get(name);
 			if (request != null)
@@ -802,7 +803,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		var helperSlots:Array<Int> = [];
 		if (scalars != null) {
 			var names = [for (name in scalars.keys()) name];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			for (name in names) {
 				var scalar = scalars.get(name);
 				if (scalar != null)
@@ -970,7 +971,7 @@ class IrBodyNullableScalars {
 						switch body.opcode(row) {
 							case IrOpcode.ConstNull:
 								found(out, CANDIDATE | NULL);
-							case IrOpcode.ToDyn if (Type.enumEq(body.valueType(body.operand(row, 0)), type)):
+							case IrOpcode.ToDyn if (EnumOf.enumEq(body.valueType(body.operand(row, 0)), type)):
 								found(out, CANDIDATE);
 							case IrOpcode.Call if (isFieldHelperCall(body, row, true)):
 								found(out, CANDIDATE);
@@ -1136,7 +1137,7 @@ class IrBodyNullableScalars {
 		if (body.symbol(row).name != "__dynamic_equal" || body.operandCount(row) != 2)
 			return false;
 		var left = body.valueType(body.operand(row, 0));
-		return Type.enumEq(left, body.valueType(body.operand(row, 1))) && IrNullableScalarFlow.inner(left) != null;
+		return EnumOf.enumEq(left, body.valueType(body.operand(row, 1))) && IrNullableScalarFlow.inner(left) != null;
 	}
 
 	function rejectUses(body:IrBody, row:Int):Void {
@@ -1197,7 +1198,7 @@ class IrBodyNullableScalars {
 		return switch opcode {
 			case IrOpcode.SafeCast:
 				var inner = IrNullableScalarFlow.inner(body.valueType(value));
-				index == 0 && inner != null && Type.enumEq(body.valueType(body.output(row)), inner);
+				index == 0 && inner != null && EnumOf.enumEq(body.valueType(body.output(row)), inner);
 			case IrOpcode.Equal:
 				var left = body.operand(row, 0), right = body.operand(row, 1);
 				(left == value && isNull(right)) || (right == value && isNull(left));

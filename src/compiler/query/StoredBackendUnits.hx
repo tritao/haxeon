@@ -161,7 +161,7 @@ class StoredBackendUnits extends QueryKindBase {
 					toWrite.push(unit);
 			}
 		}
-		toWrite.sort((a, b) -> Reflect.compare(a.key, b.key));
+		toWrite.sort((a, b) -> std.Comparison.compare(a.key, b.key));
 		output.count(toWrite.length);
 		for (unit in toWrite) {
 			var fp = unit.fingerprint;

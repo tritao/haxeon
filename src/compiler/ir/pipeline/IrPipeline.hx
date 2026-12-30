@@ -761,7 +761,7 @@ class IrPipeline {
 								break;
 							}
 					if (ok) {
-						var midPrevByKey = new haxe.ds.IntMap<Int>(), matchedPrev = new haxe.ds.IntMap<Bool>();
+						var midPrevByKey = new Map<Int, Int>(), matchedPrev = new Map<Int, Bool>();
 						for (old in prefixLen...prefixLen + midPrev)
 							midPrevByKey.set(prevFns[old].symbol.functionKey(), old);
 						for (i in prefixLen...prefixLen + midCur) {

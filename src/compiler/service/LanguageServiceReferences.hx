@@ -54,8 +54,8 @@ class LanguageServiceReferences {
 				stale: LanguageService.snapshotRevision(location.state) != location.state.revision
 			}];
 		result.sort((left, right) -> {
-			var path = Reflect.compare(left.path, right.path);
-			return path == 0 ? Reflect.compare(left.span.start, right.span.start) : path;
+			var path = std.Comparison.compare(left.path, right.path);
+			return path == 0 ? std.Comparison.compare(left.span.start, right.span.start) : path;
 		});
 		return result.length > MAX_REFERENCE_RESULTS ? result.slice(0, MAX_REFERENCE_RESULTS) : result;
 	}
@@ -97,7 +97,7 @@ class LanguageServiceReferences {
 				for (token in tokens)
 					if (tokens.kind(token) == Identifier && tokens.text(token) == replacement) {
 						var existing = model.index.symbolIdAt(tokens.start(token) + 1);
-						if (existing != null && Std.string(existing) != Std.string(target)
+						if (existing != null && '$existing' != '$target'
 							&& semanticNamesCollide(service, target, existing))
 							return true;
 					}
@@ -121,7 +121,7 @@ class LanguageServiceReferences {
 	}
 
 	static function localCollisionScope(id:SemanticSymbolId):Null<String> {
-		var value = Std.string(id), split = value.splitOnce(":local:");
+		var value = '$id', split = value.splitOnce(":local:");
 		if (split == null)
 			return null;
 		var local = split.after.splitOnce(":$" + "l");
@@ -188,7 +188,7 @@ class LanguageServiceReferences {
 				write: isDecl || assignmentFollows(source, span.end)
 			});
 		}
-		result.sort((left, right) -> Reflect.compare(left.span.start, right.span.start));
+		result.sort((left, right) -> std.Comparison.compare(left.span.start, right.span.start));
 		return result;
 	}
 
@@ -679,7 +679,7 @@ class LanguageServiceReferences {
 					span: method.span
 				});
 		}
-		result.sort((a, b) -> Reflect.compare(a.name, b.name));
+		result.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		LanguageService.tagResults(result, state);
 		return result;
 	}
@@ -707,8 +707,8 @@ class LanguageServiceReferences {
 				rightPrefix = right.name.toLowerCase().startsWith(normalized);
 			if (leftPrefix != rightPrefix)
 				return leftPrefix ? -1 : 1;
-			var name = Reflect.compare(left.name, right.name);
-			return name == 0 ? Reflect.compare(left.identity, right.identity) : name;
+			var name = std.Comparison.compare(left.name, right.name);
+			return name == 0 ? std.Comparison.compare(left.identity, right.identity) : name;
 		});
 		return result.length > 200 ? result.slice(0, 200) : result;
 	}
@@ -723,7 +723,7 @@ class LanguageServiceReferences {
 		if (!service.workspaceIndexScanActive) {
 			service.workspaceIndexOrder =
 				[for (name => state in service.compiler.modules) if (state.isSourceFile()) name];
-			service.workspaceIndexOrder.sort(Reflect.compare);
+			std.Comparison.sort(service.workspaceIndexOrder);
 			service.workspaceIndexCoverage = [for (name in service.workspaceIndexOrder) name => true];
 			service.workspaceIndexCursor = 0;
 			service.workspaceIndexScanActive = true;
@@ -781,8 +781,8 @@ class LanguageServiceReferences {
 				rightPrefix = right.name.toLowerCase().startsWith(normalized);
 			if (leftPrefix != rightPrefix)
 				return leftPrefix ? -1 : 1;
-			var name = Reflect.compare(left.name, right.name);
-			return name == 0 ? Reflect.compare(left.identity, right.identity) : name;
+			var name = std.Comparison.compare(left.name, right.name);
+			return name == 0 ? std.Comparison.compare(left.identity, right.identity) : name;
 		});
 		if (result.length > 200) {
 			result.truncate(200);

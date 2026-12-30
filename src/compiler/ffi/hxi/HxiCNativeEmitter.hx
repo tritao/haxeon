@@ -215,7 +215,7 @@ class HxiCNativeEmitter {
 					pointerRelease: resultContract.release,
 					pointerLength: resultContract.length,
 					pointerNullable: returnValue.nullable,
-					pointerSize: Std.int(abi.pointerBits / 8),
+					pointerSize: Math.trunc(abi.pointerBits / 8),
 					fixedResult: fixedResult,
 					blocking: fn.blocking
 				});
@@ -243,7 +243,7 @@ class HxiCNativeEmitter {
 					pointerRelease: resultContract.release,
 					pointerLength: resultContract.length,
 					pointerNullable: returnValue.nullable,
-					pointerSize: Std.int(abi.pointerBits / 8),
+					pointerSize: Math.trunc(abi.pointerBits / 8),
 					fixedResult: fixedResult,
 					blocking: fn.blocking
 				});
@@ -270,7 +270,7 @@ class HxiCNativeEmitter {
 					pointerRelease: null,
 					pointerLength: null,
 					pointerNullable: false,
-					pointerSize: Std.int(abi.pointerBits / 8),
+					pointerSize: Math.trunc(abi.pointerBits / 8),
 					fixedResult: null,
 					blocking: fn.blocking
 				});
@@ -480,11 +480,12 @@ class HxiCNativeEmitter {
 				aggregateDescriptors);
 			case VoidValue: "0";
 			case IntegerValue(64, sign) | EnumerationValue(_, 64, sign): sign == Unsigned ? "8" : "7";
-			case IntegerValue(bits, sign) | EnumerationValue(_, bits, sign): Std.string(switch bits {
+			case IntegerValue(bits, sign) | EnumerationValue(_, bits,
+				sign): '${switch bits {
 					case 8: sign == Signed ? 1 : 2;
 					case 16: sign == Signed ? 3 : 4;
 					case _: sign == Signed ? 5 : 6;
-				});
+				}}';
 			case HandleValue(_): "6";
 			case Boolean32Value: "6";
 			case FloatValue(32): "9";
@@ -511,7 +512,7 @@ class HxiCNativeEmitter {
 					appendPadding(elements, offset - cursor);
 					elements = elements.concat(fieldDescriptors(field.type, declarations, abi, aggregateDescriptors));
 					cursor = offset + layout.size;
-					naturalAlign = Std.int(Math.max(naturalAlign, layout.align));
+					naturalAlign = Math.trunc(Math.max(naturalAlign, layout.align));
 				}
 				appendPadding(elements, size - cursor);
 				if (cursor > size || naturalAlign != align || ((cursor + naturalAlign - 1) & -naturalAlign) != size)

@@ -4,6 +4,8 @@
  */
 package compiler.core;
 
+import runtime.DynamicAccess;
+import runtime.ValueText;
 import std.json.JsonReader;
 import std.json.JsonToken;
 import std.text.StringBuilder;
@@ -14,30 +16,6 @@ internal inline function jsonDynamicObject():Dynamic
 #else
 internal function jsonDynamicObject():Dynamic
 	return new runtime.DynamicObject();
-#end
-
-#if !wasm
-@:hlNative("haxeon_runtime", "__json_value_kind")
-internal extern function jsonValueKind(value:Dynamic):Int;
-
-@:hlNative("haxeon_runtime", "__reflect_array_get")
-internal extern function jsonArrayGet(value:Dynamic, index:Int):Dynamic;
-
-@:hlNative("haxeon_runtime", "__reflect_array_length")
-internal extern function jsonArrayLength(value:Dynamic):Int;
-#else
-internal function jsonValueKind(value:Dynamic):Int {
-	if (value == null) return 0;
-	if (value is String) return 1;
-	if (value is Bool) return 2;
-	if (value is Int) return 3;
-	if (value is Float) return 4;
-	if (value is Array) return 5;
-	return 7;
-}
-
-internal function jsonArrayGet(value:Dynamic, index:Int):Dynamic
-	return (cast(value, Array<Dynamic>))[index];
 #end
 
 /**
@@ -108,7 +86,7 @@ private class Parser {
 						case ObjectEnd:
 							return object;
 						case Name(name):
-							Reflect.setField(object, name, value(reader.next()));
+							DynamicAccess.setField(object, name, value(reader.next()));
 						case other:
 							throw invalid(other);
 					}
@@ -119,7 +97,7 @@ private class Parser {
 
 	/** The error for `token` where it cannot be, for the caller to throw. */
 	function invalid(token:JsonToken):Exception
-		return new Exception('invalid JSON: ${token.match(Failed(_)) ? Std.string(token) : "unexpected " + Std.string(token)}');
+		return new Exception('invalid JSON: ${token.match(Failed(_)) ? '$token' : "unexpected " + '$token'}');
 }
 
 /** Writes `Dynamic` values as JSON text. */
@@ -135,7 +113,7 @@ private class Printer {
 		this.indent = space == null ? "" : space;
 
 	public function write(value:Dynamic):Void {
-		switch jsonValueKind(value) {
+		switch DynamicAccess.valueKind(value) {
 			case 0:
 				output.append("null");
 			case 1:
@@ -143,14 +121,14 @@ private class Printer {
 			case 2:
 				output.append(cast(value, Bool) ? "true" : "false");
 			case 3:
-				output.append(Std.string(value));
+				output.append(ValueText.of(value));
 			case 4:
 				var number = cast(value, Float);
 				#if wasm
 				output.append(number == number && number != 1.0 / 0.0
-					&& number != -1.0 / 0.0 ? Std.string(number) : "null");
+					&& number != -1.0 / 0.0 ? '$number' : "null");
 				#else
-				output.append(Math.isFinite(number) ? Std.string(number) : "null");
+				output.append(Math.isFinite(number) ? '$number' : "null");
 				#end
 			case 5:
 				writeArray(value);
@@ -165,16 +143,12 @@ private class Printer {
 		enter(value);
 		output.append("[");
 		depth++;
-		#if wasm
-		var length = cast(value, Array<Dynamic>).length;
-		#else
-		var length = jsonArrayLength(value);
-		#end
+		var length = DynamicAccess.arrayLength(value);
 		for (index in 0...length) {
 			if (index > 0)
 				output.append(",");
 			line();
-			write(jsonArrayGet(value, index));
+			write(DynamicAccess.arrayGet(value, index));
 		}
 		depth--;
 		if (length > 0)
@@ -185,7 +159,7 @@ private class Printer {
 
 	function writeObject(value:Dynamic):Void {
 		enter(value);
-		var fields = Reflect.fields(value);
+		var fields = DynamicAccess.fields(value);
 		output.append("{");
 		depth++;
 		for (index in 0...fields.length) {
@@ -195,7 +169,7 @@ private class Printer {
 			var field = fields[index];
 			output.appendJson(field, true);
 			output.append(indent.isEmpty() ? ":" : ": ");
-			write(Reflect.field(value, field));
+			write(DynamicAccess.field(value, field));
 		}
 		depth--;
 		if (fields.length > 0)

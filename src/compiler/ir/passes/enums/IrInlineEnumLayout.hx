@@ -159,7 +159,7 @@ class IrInlineEnumLayout {
 			var constructor = declaration.cases[index], caseName = '$' + 'inline-enum-case:$name:$index';
 			var fields:Array<IrObjectField> = [];
 			for (parameter in 0...constructor.params.length)
-				fields.push({name: Std.string(parameter), type: payloadType(constructor.params[parameter])});
+				fields.push({name: '$parameter', type: payloadType(constructor.params[parameter])});
 			var object:IrObject = {
 				name: caseName,
 				isValue: true,
@@ -254,7 +254,7 @@ class IrInlineEnumLayout {
 	public function generatedObjects():Array<IrObject> {
 		var generated = [for (object in localObjects)
 			if (object.inlineEnum != null) object];
-		generated.sort((a, b) -> Reflect.compare(a.name, b.name));
+		generated.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		return generated;
 	}
 

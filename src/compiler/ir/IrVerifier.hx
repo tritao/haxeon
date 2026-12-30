@@ -250,8 +250,8 @@ class IrVerifier {
 		// A function's check reads the selected enums, the escape helpers and the native symbols besides the function itself.
 		var selectedNames = [for (id in selected.keys()) id.name()],
 			escapeNames = [for (id in escapes.keys()) id.name()];
-		selectedNames.sort(Reflect.compare);
-		escapeNames.sort(Reflect.compare);
+		std.Comparison.sort(selectedNames);
+		std.Comparison.sort(escapeNames);
 		var context = selectedNames.join(",")
 			+ "|"
 			+ escapeNames.join(",")
@@ -457,7 +457,7 @@ class IrVerifier {
 			for (field in object.fields)
 				if (!nativeWidthAgrees(field))
 					throw new InternalError('The C layout of "${object.name}.${field.name}" disagrees with its width type: '
-						+ '${IrTypeIdentity.text(field.type)}, native ${Std.string(field.nativeLayout)}');
+						+ '${IrTypeIdentity.text(field.type)}, native ${field.nativeLayout}');
 		}
 		for (object in program.objects)
 			if (object.isValue) {
@@ -2880,7 +2880,7 @@ class IrValueArrayLanes {
 
 	static function sorted(keys:SymbolKeyIterator):String {
 		var names = [for (id in keys) id.name()];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names.join(",");
 	}
 }

@@ -14,6 +14,8 @@ import compiler.ffi.hxi.HxiModel.HxiType;
 import compiler.ffi.hxi.HxiModel.HxiOwnership;
 import compiler.ffi.hxi.HxiModel.HxiHandleDisposition;
 import compiler.ffi.hxi.HxiAbi.HxiAbiValue;
+import runtime.NumberText;
+import runtime.ValueText;
 
 /** A function outside the direct-call rule (`HxiValidator.directCallBreaches`): what breaks it, and where. */
 typedef HxiDirectCallBreach = {
@@ -592,7 +594,7 @@ class HxiValidator {
 			case _: return;
 		};
 		var classified = try abi.classify(pointee) catch (error:Exception) {
-			fail(Std.string(error), span);
+			fail('$error', span);
 			VoidValue;
 		};
 		switch classified {
@@ -713,8 +715,8 @@ class HxiValidator {
 		if (!isQueried)
 			fail('@initial_capacity on "${parameter.name}" requires an output buffer or array sized by an @inout count',
 				parameter.span);
-		var value = values.length == 1 ? Std.parseInt(values[0]) : null;
-		if (value == null || value <= 0 || value > 268435456 || Std.string(value) != values[0])
+		var value = values.length == 1 ? NumberText.parseIntPrefix(values[0]) : null;
+		if (value == null || value <= 0 || value > 268435456 || ValueText.of(value) != values[0])
 			fail('@initial_capacity on "${parameter.name}" requires one positive integer element count',
 				parameter.span);
 	}
@@ -881,7 +883,7 @@ class HxiValidator {
 						span);
 			}
 		} catch (error:Exception) {
-			fail(Std.string(error), span);
+			fail('$error', span);
 		}
 
 	static function validateAliasCycles(declarations:Array<HxiDeclaration>):Void {

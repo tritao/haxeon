@@ -19,6 +19,7 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
+import runtime.ValueText;
 
 /**
  * Code completion and completion-item resolution backed by `LanguageService`'s compiler snapshot.
@@ -131,7 +132,7 @@ class LanguageServiceCompletion {
 					&& (prefix.isEmpty() || symbol.name.startsWith(prefix))) {
 					var signature = service.compiler.semanticWorkspace.indexedSignature(symbol.id);
 					addMember(symbol.name, completionDeclarationKind(symbol.kind), symbol.name, prefix, result, seen, 3,
-						signature == null ? null : symbol.name + "(", Std.string(symbol.id));
+						signature == null ? null : symbol.name + "(", '${symbol.id}');
 				}
 		var partialWorkspaceIndex = allowPartialWorkspaceIndex == true;
 		if (qualifier == null && !partialWorkspaceIndex)
@@ -142,7 +143,7 @@ class LanguageServiceCompletion {
 				var signature = service.compiler.semanticWorkspace.indexedSignature(symbol.id);
 				addMember(symbol.name, completionDeclarationKind(symbol.kind), symbol.name, prefix, result, seen, 4,
 					signature == null ? null : symbol.name + "(",
-					Std.string(symbol.id), candidate.importPath);
+					'${symbol.id}', candidate.importPath);
 			}
 		if (qualifier == null) {
 			var workspace:WorkspaceCompletionIndex;
@@ -205,7 +206,7 @@ class LanguageServiceCompletion {
 		}
 		var documentation = service.documentationFor(resolved.state, resolved.symbol.declaration);
 		return {
-			detail: signature == null ? resolved.symbol.name + ":" + Std.string(resolved.symbol.kind) : signature.label,
+			detail: signature == null ? resolved.symbol.name + ":" + '${resolved.symbol.kind}' : signature.label,
 			documentation: documentation.markdown.isEmpty()
 				? "Declared in " + resolved.state.source.path : documentation.markdown,
 			edits: edits
@@ -216,7 +217,7 @@ class LanguageServiceCompletion {
 		return switch kind {
 			case DeclarationKind.Alias: "type";
 			case DeclarationKind.EnumCase: "enumCase";
-			default: Std.string(kind);
+			default: ValueText.of(kind);
 		};
 
 	static function isImportableCompletionKind(kind:String):Bool
@@ -446,7 +447,7 @@ class LanguageServiceCompletion {
 				label: label,
 				kind: kind,
 				detail: detail,
-				sortText: Std.string(rank) + "_" + label,
+				sortText: '$rank' + "_" + label,
 				insertText: insertText,
 				identity: identity,
 				importPath: importPath
@@ -460,7 +461,7 @@ class LanguageServiceCompletion {
 			return null;
 		var split = importPath.splitOnceLast("."),
 			targetPackage = split == null ? "" : split.before,
-			currentPackage = ast.packageName == null ? "" : Std.string(ast.packageName);
+			currentPackage = ast.packageName == null ? "" : '${ast.packageName}';
 		if (targetPackage == currentPackage)
 			return null;
 		var insertion = 0;
@@ -488,7 +489,7 @@ class LanguageServiceCompletion {
 	}
 
 	static function sortCompletion(result:Array<CompletionItem>):Void
-		result.sort((left, right) -> Reflect.compare(left.sortText, right.sortText));
+		result.sort((left, right) -> std.Comparison.compare(left.sortText, right.sortText));
 
 	static function completionResult(result:Array<CompletionItem>, workspaceIncomplete:Bool = false):CompletionResult {
 		var incomplete = workspaceIncomplete || result.length > MAX_COMPLETION_ITEMS;

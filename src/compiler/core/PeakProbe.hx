@@ -30,7 +30,7 @@ class PeakProbe {
 	public static function mark(name:String, ?detail:String):Void {
 		if (!on())
 			return;
-		ErrorStream.write("mark " + name + " " + Std.string(Clock.unixTime())
+		ErrorStream.write("mark " + name + " " + '${Clock.unixTime()}'
 			+ (detail == null ? "" : " " + detail) + "\n");
 		var at = censusAt;
 		if (at != null && (at == "all" || at.split(",").indexOf(name) >= 0))

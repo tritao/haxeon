@@ -136,7 +136,7 @@ class LanguageServiceDocumentFeatures {
 				|| tokens.kind(TokenId.ofRow(index - 1)) == New))
 				addParameterHints(service, path, tokens, index, start, end, result);
 		}
-		result.sort((left, right) -> Reflect.compare(left.position, right.position));
+		result.sort((left, right) -> std.Comparison.compare(left.position, right.position));
 		return result;
 	}
 

@@ -91,11 +91,11 @@ class DiagnosticPrinter {
 			marked = expandTabs(bytes.getString(span.start, spanEnd - span.start), Utf16.unitCount(before)),
 			after = expandTabs(bytes.getString(spanEnd, lineEnd - spanEnd),
 				Utf16.unitCount(before) + Utf16.unitCount(marked)),
-			number = Std.string(line),
-			gutter = StringTools.lpad("", " ", number.byteLength());
+			number = '$line',
+			gutter = "".padStart(number.byteLength(), " ");
 		return paint(BLUE, ' $number | ') + before + marked + after + "\n" + paint(BLUE, ' $gutter | ')
-			+ StringTools.lpad("", " ", Utf16.unitCount(before)) + paint(accent,
-			StringTools.lpad("", "^", marked.isEmpty() ? 1 : Utf16.unitCount(marked)));
+			+ "".padStart(Utf16.unitCount(before), " ") + paint(accent,
+			"".padStart(marked.isEmpty() ? 1 : Utf16.unitCount(marked), "^"));
 	}
 
 	/** `text` with each tab replaced by the spaces to the next stop, for text that starts at display column `column`. */
@@ -107,7 +107,7 @@ class DiagnosticPrinter {
 		for (code in text.codePoints()) {
 			if (code == "\t".code) {
 				var width = TAB_WIDTH - (position % TAB_WIDTH);
-				result.append(StringTools.lpad("", " ", width));
+				result.append("".padStart(width, " "));
 				position += width;
 			} else {
 				result.appendChar(code);

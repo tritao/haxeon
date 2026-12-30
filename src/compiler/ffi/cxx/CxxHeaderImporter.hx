@@ -25,6 +25,7 @@ import compiler.ffi.hxi.HxiAbi.HxiAbi;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiNativeSignature;
 import compiler.ffi.hxi.HxiNativeSignature.HxiFunctionAbi;
+import std.regex.Regex;
 
 typedef CxxImportResult = {
 	final model:CxxModel;
@@ -202,7 +203,7 @@ private class CxxAstBuilder {
 				if (!recordNames.exists(name) && !enumNames.exists(name) && !aliasNames.exists(name))
 					missing.push(name);
 			if (missing.length > 0) {
-				missing.sort(Reflect.compare);
+				std.Comparison.sort(missing);
 				throw new InternalError("CXX019 " + sourcePath
 					+ ": selected C++ declarations require unavailable type dependencies: "
 					+ missing.join(", "));
@@ -233,10 +234,10 @@ private class CxxAstBuilder {
 					if (closure.declarations.exists(functionModel.qualifiedName)) functionModel
 			];
 		}
-		selectedRecords.sort((left, right) -> Reflect.compare(left.qualifiedName, right.qualifiedName));
-		selectedEnums.sort((left, right) -> Reflect.compare(left.qualifiedName, right.qualifiedName));
-		selectedAliases.sort((left, right) -> Reflect.compare(left.qualifiedName, right.qualifiedName));
-		selectedFunctions.sort((left, right) -> Reflect.compare(left.symbol, right.symbol));
+		selectedRecords.sort((left, right) -> std.Comparison.compare(left.qualifiedName, right.qualifiedName));
+		selectedEnums.sort((left, right) -> std.Comparison.compare(left.qualifiedName, right.qualifiedName));
+		selectedAliases.sort((left, right) -> std.Comparison.compare(left.qualifiedName, right.qualifiedName));
+		selectedFunctions.sort((left, right) -> std.Comparison.compare(left.symbol, right.symbol));
 		var source = new SourceFile(sourcePath,
 			DiskFiles.exists(sourcePath) ? DiskFiles.readText(sourcePath) : "");
 		return new CxxModel(target, sourcePath, source.span(0, source.bytes.length), selectedRecords, selectedEnums,
@@ -637,12 +638,13 @@ private class CxxAstBuilder {
 
 	static function parseFunctionPointer(value:String):Null<{result:String, arguments:Array<String>, isNoexcept:Bool}> {
 		value = value.trim();
-		var pattern = ~/^(.+)\(\s*\*\s*\)\s*\((.*)\)(?:\s+noexcept)?$/;
-		if (!pattern.match(value))
+		var pattern = Regex.compile("^(.+)\\(\\s*\\*\\s*\\)\\s*\\((.*)\\)(?:\\s+noexcept)?$").unwrap();
+		var found = pattern.find(value);
+		if (found == null)
 			return null;
 		return {
-			result: pattern.matched(1).trim(),
-			arguments: splitTypeList(pattern.matched(2)),
+			result: (found.group(1) ?? "").trim(),
+			arguments: splitTypeList(found.group(2) ?? ""),
 			isNoexcept: value.endsWith("noexcept")
 		};
 	}

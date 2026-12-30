@@ -2,6 +2,7 @@ package compiler.ffi.hxi;
 
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import runtime.DynamicAccess;
 
 typedef HxiResultErrorProjection = {
 	final successValue:String;
@@ -88,9 +89,9 @@ class HxiProjectionProfile {
 		try {
 			value = DynamicJson.parse(source);
 		} catch (error:Exception) {
-			throw new InternalError('Invalid Haxe projection profile "$path": ${Std.string(error)}');
+			throw new InternalError('Invalid Haxe projection profile "$path": ${error}');
 		}
-		if (value == null || !Reflect.isObject(value) || (value is Array))
+		if (value == null || !DynamicAccess.isObject(value) || (value is Array))
 			throw new InternalError('Invalid Haxe projection profile "$path": expected a JSON object');
 		return value;
 	}
@@ -121,9 +122,9 @@ class HxiProjectionProfile {
 			constantModule = optionalString(value, "constantModule", path),
 			dependencyModules = stringMap(value, "dependencyModules", path),
 			dependencyTypeModules = stringMap(value, "dependencyTypeModules", path);
-		if (Reflect.hasField(value, "modules")) {
-			var modules = Reflect.field(value, "modules");
-			if (modules == null || !Reflect.isObject(modules) || (modules is Array))
+		if (DynamicAccess.hasField(value, "modules")) {
+			var modules = DynamicAccess.field(value, "modules");
+			if (modules == null || !DynamicAccess.isObject(modules) || (modules is Array))
 				throw new InternalError('Invalid Haxe projection profile "$path": "modules" must be an object');
 			var configuredFunctions = moduleString(modules, "functions", path),
 				configuredTypes = moduleString(modules, "types", path),
@@ -146,24 +147,24 @@ class HxiProjectionProfile {
 	}
 
 	static function moduleString(value:Dynamic, field:String, path:String):Null<String> {
-		if (!Reflect.hasField(value, field) || Reflect.field(value, field) == null)
+		if (!DynamicAccess.hasField(value, field) || DynamicAccess.field(value, field) == null)
 			return null;
-		var result = Reflect.field(value, field);
+		var result = DynamicAccess.field(value, field);
 		if (!(result is String) || result.isEmpty())
 			throw new InternalError('Invalid Haxe projection profile "$path": "modules.$field" must be a non-empty string');
 		return result;
 	}
 
 	static function resultPolicyMap(value:Dynamic, field:String, path:String):Map<String, HxiResultErrorProjection> {
-		if (!Reflect.hasField(value, field))
+		if (!DynamicAccess.hasField(value, field))
 			return [];
-		var raw = Reflect.field(value, field);
-		if (raw == null || !Reflect.isObject(raw) || (raw is Array))
+		var raw = DynamicAccess.field(value, field);
+		if (raw == null || !DynamicAccess.isObject(raw) || (raw is Array))
 			throw new InternalError('Invalid Haxe projection profile "$path": "$field" must be an object');
 		var result:Map<String, HxiResultErrorProjection> = [];
-		for (resultType in Reflect.fields(raw)) {
-			var item = Reflect.field(raw, resultType);
-			if (item == null || !Reflect.isObject(item) || (item is Array))
+		for (resultType in DynamicAccess.fields(raw)) {
+			var item = DynamicAccess.field(raw, resultType);
+			if (item == null || !DynamicAccess.isObject(item) || (item is Array))
 				throw new InternalError('Invalid Haxe projection profile "$path": "$field.$resultType" must be an object');
 			var policyPath = '$field.$resultType',
 				successValue = requiredPolicyString(item, "successValue", policyPath, path),
@@ -188,9 +189,9 @@ class HxiProjectionProfile {
 	}
 
 	static function optionalPolicyString(value:Dynamic, field:String, policyPath:String, path:String):Null<String> {
-		if (!Reflect.hasField(value, field) || Reflect.field(value, field) == null)
+		if (!DynamicAccess.hasField(value, field) || DynamicAccess.field(value, field) == null)
 			return null;
-		var result = Reflect.field(value, field);
+		var result = DynamicAccess.field(value, field);
 		if (!(result is String))
 			throw new InternalError('Invalid Haxe projection profile "$path": "$policyPath.$field" must be a string');
 		return result;
@@ -223,9 +224,9 @@ class HxiProjectionProfile {
 	}
 
 	static function optionalString(value:Dynamic, field:String, path:String):Null<String> {
-		if (!Reflect.hasField(value, field))
+		if (!DynamicAccess.hasField(value, field))
 			return null;
-		var result = Reflect.field(value, field);
+		var result = DynamicAccess.field(value, field);
 		if (result == null)
 			return null;
 		if (!(result is String))
@@ -234,9 +235,9 @@ class HxiProjectionProfile {
 	}
 
 	static function stringArray(value:Dynamic, field:String, path:String):Array<String> {
-		if (!Reflect.hasField(value, field))
+		if (!DynamicAccess.hasField(value, field))
 			return [];
-		var raw = Reflect.field(value, field);
+		var raw = DynamicAccess.field(value, field);
 		if (!(raw is Array))
 			throw new InternalError('Invalid Haxe projection profile "$path": "$field" must be an array');
 		var items:Array<Dynamic> = cast raw, result:Array<String> = [];
@@ -249,14 +250,14 @@ class HxiProjectionProfile {
 	}
 
 	static function stringMap(value:Dynamic, field:String, path:String):Map<String, String> {
-		if (!Reflect.hasField(value, field))
+		if (!DynamicAccess.hasField(value, field))
 			return [];
-		var raw = Reflect.field(value, field);
-		if (raw == null || !Reflect.isObject(raw) || (raw is Array))
+		var raw = DynamicAccess.field(value, field);
+		if (raw == null || !DynamicAccess.isObject(raw) || (raw is Array))
 			throw new InternalError('Invalid Haxe projection profile "$path": "$field" must be an object');
 		var result:Map<String, String> = [];
-		for (key in Reflect.fields(raw)) {
-			var item = Reflect.field(raw, key);
+		for (key in DynamicAccess.fields(raw)) {
+			var item = DynamicAccess.field(raw, key);
 			if (!(item is String))
 				throw new InternalError('Invalid Haxe projection profile "$path": "$field.$key" must be a string');
 			result.set(key, item);
@@ -265,15 +266,15 @@ class HxiProjectionProfile {
 	}
 
 	static function nestedStringMap(value:Dynamic, field:String, path:String):Map<String, Map<String, String>> {
-		if (!Reflect.hasField(value, field))
+		if (!DynamicAccess.hasField(value, field))
 			return [];
-		var raw = Reflect.field(value, field);
-		if (raw == null || !Reflect.isObject(raw) || (raw is Array))
+		var raw = DynamicAccess.field(value, field);
+		if (raw == null || !DynamicAccess.isObject(raw) || (raw is Array))
 			throw new InternalError('Invalid Haxe projection profile "$path": "$field" must be an object');
 		var result:Map<String, Map<String, String>> = [];
-		for (key in Reflect.fields(raw)) {
-			var item = Reflect.field(raw, key), wrapper:Dynamic = {};
-			Reflect.setField(wrapper, "value", item);
+		for (key in DynamicAccess.fields(raw)) {
+			var item = DynamicAccess.field(raw, key), wrapper:Dynamic = {};
+			DynamicAccess.setField(wrapper, "value", item);
 			var parsed = stringMap(wrapper, "value", path);
 			result.set(key, parsed);
 		}

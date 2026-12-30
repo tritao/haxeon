@@ -233,7 +233,7 @@ class CanonicalDigest {
 		digest.int(cast value);
 
 	function float(value:Float):Void {
-		var bits = haxe.io.FPHelper.doubleToI64(value);
+		var bits = runtime.FloatBits.toInt64(value);
 		digest.int(bits.low);
 		digest.int(bits.high);
 	}

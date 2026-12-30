@@ -278,7 +278,7 @@ typedef IrValueDynamicDispatchCache = {
 	final reachedNatives:Null<SymbolMap<Bool>>;
 	var functionsIn:Array<IrFunction>;
 	var summariesIn:Array<Int>;
-	var escapeSigs:Null<haxe.ds.IntMap<Array<Int>>>;
+	var escapeSigs:Null<Map<Int, Array<Int>>>;
 	final requested:Array<compiler.ir.passes.values.IrValueDynamicDispatch.IrValueDynamicRequest>;
 	final needsEqual:Bool;
 	var hasEqualOut:Bool;

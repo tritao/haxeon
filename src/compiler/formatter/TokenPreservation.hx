@@ -57,7 +57,7 @@ class TokenPreservation {
 			else
 				throw new TokenMismatch('Formatter changed tokens in $path at token ${input + 1}: expected ${describe(left)}, got ${describe(right)}');
 		}
-		for (index in 0...Std.int(Math.max(commentsBefore.length, commentsAfter.length))) {
+		for (index in 0...Math.trunc(Math.max(commentsBefore.length, commentsAfter.length))) {
 			var left = index < commentsBefore.length ? commentsBefore[index] : "<end>";
 			var right = index < commentsAfter.length ? commentsAfter[index] : "<end>";
 			if (left != right)

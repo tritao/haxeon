@@ -62,7 +62,7 @@ class HxiWriter {
 		line.add(" {");
 		endLine(indent);
 		var declarations = value.declarations.copy();
-		declarations.sort((left, right) -> Reflect.compare(declarationKey(left), declarationKey(right)));
+		declarations.sort((left, right) -> std.Comparison.compare(declarationKey(left), declarationKey(right)));
 		for (declaration in declarations)
 			writeDeclaration(value, declaration);
 		output.append("}\n");

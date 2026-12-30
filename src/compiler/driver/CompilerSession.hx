@@ -42,6 +42,8 @@ import compiler.types.analysis.PurityInference;
 import compiler.types.analysis.ScopeScratch;
 import std.bytes.Bytes;
 import std.fs.FileStamp;
+import runtime.SystemRandom;
+import std.text.Format;
 
 private typedef SourceRead = {
 	final version:Bytes;
@@ -341,7 +343,7 @@ class CompilerSession {
 						snapshot.set(path, read(path));
 				}
 			}
-			gone.sort(Reflect.compare);
+			std.Comparison.sort(gone);
 			for (name in gone)
 				existing.removeModule(name);
 			for (source in request.paths)
@@ -527,7 +529,7 @@ class CompilerSession {
 			bytes = Bytes.alloc(key.length + state.length);
 		bytes.blit(0, key, 0, key.length);
 		bytes.blit(key.length, state, 0, state.length);
-		var temporary = output + ".live.state.tmp." + Std.string(Std.random(0x3fffffff));
+		var temporary = output + ".live.state.tmp." + '${SystemRandom.next(0x3fffffff)}';
 		try {
 			DiskFiles.writeBytes(temporary, bytes);
 			// A different compiler can finish publishing while this one encodes its history.
@@ -577,7 +579,7 @@ class CompilerSession {
 			report("resuming the published live module " + DiskFiles.readText(published + ".live.full"));
 			return resumed;
 		} catch (error:Exception) {
-			report("live history could not be resumed (" + Std.string(error) + "); starting a new module");
+			report("live history could not be resumed (" + '$error' + "); starting a new module");
 			return null;
 		}
 	}
@@ -868,7 +870,7 @@ class CompilerSession {
 			var sum = SegmentChecksum.of(Bytes.ofString(storeIdentity(configuration)), 0);
 			named = storeName = {
 				configuration: configuration,
-				name: (StringTools.hex(sum.first, 8) + StringTools.hex(sum.second, 8)).toLowerCase()
+				name: (Format.hex(sum.first, 8).toUpperCase() + Format.hex(sum.second, 8).toUpperCase()).toLowerCase()
 			};
 		}
 		return Paths.join([DiskFiles.absolutePath(root), named.name]);

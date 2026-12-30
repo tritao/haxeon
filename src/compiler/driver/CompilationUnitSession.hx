@@ -110,7 +110,7 @@ class CompilationUnitSession {
 			var created = new Compiler(request.stdlib, null, null, stored);
 			return created.storeLoaded ? {compiler: created, units: [for (unit in matched) unit.header]} : null;
 		} catch (error:Exception) {
-			report("compilation unit cache ignored: " + Std.string(error));
+			report("compilation unit cache ignored: " + '$error');
 			return null;
 		}
 	}
@@ -200,7 +200,7 @@ class CompilationUnitSession {
 	/** A failed save costs later builds the reuse and this one nothing, so it is reported and does not fail the build. */
 	static function unsaved(report:Null<(String) -> Void>, error:Exception):Void
 		if (report != null)
-			report("compilation units not saved: " + Std.string(error));
+			report("compilation units not saved: " + '$error');
 
 	/**
 	 * Answers a `--compile-unit` request from the cache, writing its stamp, when it holds the unit and an earlier compile of its
@@ -505,7 +505,7 @@ class CompilationUnitSession {
 		var unitNames = [for (name in rawUnits.keys()) name];
 		if (unitNames.length == 0)
 			return [];
-		unitNames.sort(Reflect.compare);
+		std.Comparison.sort(unitNames);
 
 		var tasks:Array<{name:String, roots:Array<String>, packagePrefix:Null<String>}> = [];
 		for (name in unitNames) {
@@ -567,7 +567,7 @@ class CompilationUnitSession {
 	/** Kahn's topological sort with deterministic alphabetical tie-breaking; breaks cycles deterministically. */
 	static function topologicalSort(byName:Map<String, DependencyPackageUnit>):Array<DependencyPackageUnit> {
 		var names = [for (name in byName.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		if (names.length <= 1) {
 			var single:Array<DependencyPackageUnit> = [];
 			for (name in names) {
@@ -600,7 +600,7 @@ class CompilationUnitSession {
 		}
 
 		var ready:Array<String> = [for (name in names) if ((inDegree.get(name) ?? 0) == 0) name];
-		ready.sort(Reflect.compare);
+		std.Comparison.sort(ready);
 
 		var orderedNames:Array<String> = [];
 		var emitted:Map<String, Bool> = [];
@@ -617,7 +617,7 @@ class CompilationUnitSession {
 					inDegree.set(child, remaining);
 					if (remaining == 0 && !emitted.exists(child)) {
 						ready.push(child);
-						ready.sort(Reflect.compare);
+						std.Comparison.sort(ready);
 					}
 				}
 			}
@@ -647,7 +647,7 @@ class CompilationUnitSession {
 				for (dep in unit.dependencies)
 					if (rank.exists(dep) && (rank.get(dep) ?? myRank) < myRank) dep
 			];
-			acyclicDeps.sort(Reflect.compare);
+			std.Comparison.sort(acyclicDeps);
 			result.push({
 				unitName: unit.unitName,
 				roots: unit.roots,
@@ -823,7 +823,7 @@ class CompilationUnitSession {
 
 	static function stdlibOptionsKey(request:CompilerRequest):String {
 		var sortedDefines = request.defines.copy();
-		sortedDefines.sort(Reflect.compare);
+		std.Comparison.sort(sortedDefines);
 		return request.options.baseKey() + "\n" + sortedDefines.join("\n");
 	}
 
@@ -977,7 +977,7 @@ class CompilationUnitSession {
 		var digest = new WideDigest();
 		digest.string(FFI_DIGEST_DOMAIN);
 		var interfaces = rawInterfaces.copy();
-		interfaces.sort(Reflect.compare);
+		std.Comparison.sort(interfaces);
 		digest.int(interfaces.length);
 		for (path in interfaces) {
 			digest.string(Paths.withoutDirectory(path));
@@ -985,7 +985,7 @@ class CompilationUnitSession {
 				digest.bytes(DiskFiles.readBytes(path));
 		}
 		var projections = rawProjections.copy();
-		projections.sort(Reflect.compare);
+		std.Comparison.sort(projections);
 		digest.int(projections.length);
 		for (path in projections) {
 			digest.string(Paths.withoutDirectory(path));

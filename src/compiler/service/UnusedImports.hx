@@ -4,6 +4,7 @@ import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable;
+import std.regex.Regex;
 
 /** An import statement whose names the file never mentions. */
 typedef UnusedImport = {
@@ -64,7 +65,7 @@ class UnusedImports {
 			for (position in statement.first...statement.last + 1)
 				skipped.set(position, true);
 		var mentioned:Map<String, Bool> = [];
-		var word = ~/[A-Za-z_][A-Za-z0-9_]*/;
+		var word = Regex.compile("[A-Za-z_][A-Za-z0-9_]*").unwrap();
 		for (position in 0...tokens.length) {
 			var tokenKind = tokens.kind(TokenId.ofRow(position));
 			if (tokenKind == TokenKind.Identifier && !skipped.exists(position))
@@ -72,10 +73,8 @@ class UnusedImports {
 			else if (tokenKind == TokenKind.StringLiteral && tokens.text(TokenId.ofRow(position)).contains("$")) {
 				// Interpolation (`$name`, `${expression}`) uses names the lexer keeps inside the string.
 				var rest = tokens.text(TokenId.ofRow(position));
-				while (word.match(rest)) {
-					mentioned.set(word.matched(0), true);
-					rest = word.matchedRight();
-				}
+				for (found in word.findAll(rest))
+					mentioned.set(found.value(), true);
 			}
 		}
 

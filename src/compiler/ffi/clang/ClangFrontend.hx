@@ -13,6 +13,9 @@ import compiler.ffi.clang.ClangInvocation.ClangInvocationOptions;
 import compiler.ffi.clang.ClangRecordLayouts.RecordLayout;
 import compiler.ffi.clang.ClangVtableLayouts.VtableLayout;
 import compiler.core.Paths;
+import runtime.SystemRandom;
+import std.text.Format;
+import std.regex.Regex;
 
 typedef ClangFrontendResult = {
 	final ast:Dynamic;
@@ -116,7 +119,8 @@ class ClangFrontend {
 			tempRoot = Environment.variable("TMP");
 		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = "/tmp";
-		var suffix = Std.string(Clock.unixTime()).replace(".", "_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
+		var suffix = '${Clock.unixTime()}'.replace(".", "_") + "-" + Format.hex(SystemRandom.next(0x7fffffff),
+			8).toUpperCase(),
 			probePath = Paths.join([tempRoot, 'haxeon-cxx-layout-$suffix.cpp']),
 			includePath = sourcePath.replace("\\", "/").replace('"', '\\"'),
 			content = new StringBuilder();
@@ -143,7 +147,8 @@ class ClangFrontend {
 			tempRoot = Environment.variable("TMP");
 		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = "/tmp";
-		var suffix = Std.string(Clock.unixTime()).replace(".", "_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
+		var suffix = '${Clock.unixTime()}'.replace(".", "_") + "-" + Format.hex(SystemRandom.next(0x7fffffff),
+			8).toUpperCase(),
 			probePath = Paths.join([tempRoot, 'haxeon-cxx-vtable-$suffix.cpp']),
 			includePath = sourcePath.replace("\\", "/").replace('"', '\\"'),
 			content = new StringBuilder();
@@ -279,7 +284,7 @@ class ClangFrontend {
 
 	static function validQualifiedName(name:String):Bool {
 		for (part in name.split("::")) {
-			if (part.isEmpty() || !~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part))
+			if (part.isEmpty() || !Regex.compile("^[A-Za-z_][A-Za-z0-9_]*$").unwrap().isMatch(part))
 				return false;
 		}
 		return true;

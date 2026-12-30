@@ -1,6 +1,7 @@
 package compiler.ir;
 
 import compiler.core.Symbol.SymbolId;
+import runtime.DynamicAccess;
 
 /** Backend-oriented value types carried by the SSA intermediate representation. */
 enum IrType {
@@ -226,14 +227,16 @@ typedef IrObject = {
 /** Copies of an IR object that change one part and carry every other field over, including ones added later. */
 class IrObjectTools {
 	public static function withMethods(object:IrObject, methods:Array<IrObjectMethod>):IrObject {
-		var copy = Reflect.copy(object) ?? throw new compiler.core.InternalError("A copy of an IR object is null");
-		Reflect.setField(copy, "methods", methods);
+		var copy = DynamicAccess.copy(object)
+			?? throw new compiler.core.InternalError("A copy of an IR object is null");
+		DynamicAccess.setField(copy, "methods", methods);
 		return copy;
 	}
 
 	public static function withFields(object:IrObject, fields:Array<IrObjectField>):IrObject {
-		var copy = Reflect.copy(object) ?? throw new compiler.core.InternalError("A copy of an IR object is null");
-		Reflect.setField(copy, "fields", fields);
+		var copy = DynamicAccess.copy(object)
+			?? throw new compiler.core.InternalError("A copy of an IR object is null");
+		DynamicAccess.setField(copy, "fields", fields);
 		return copy;
 	}
 

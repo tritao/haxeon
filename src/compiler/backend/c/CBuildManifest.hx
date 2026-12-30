@@ -194,7 +194,7 @@ class CBuildManifest {
 
 	static function digestStringMap(d:WideDigest, values:Map<String, String>):Void {
 		var keys = [for (key in values.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys) {
 			d.string(key);
@@ -210,7 +210,7 @@ class CBuildManifest {
 
 	static function digestFlagMap(d:WideDigest, values:Map<String, Bool>):Void {
 		var keys = [for (key in values.keys()) if (values.get(key) == true) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys)
 			d.string(key);
@@ -224,7 +224,7 @@ class CBuildManifest {
 
 	static function digestSymbolSet(d:WideDigest, values:compiler.core.Symbol.SymbolMap<Bool>):Void {
 		var keys = [for (key in values.keys()) if (values.get(key) == true) key.name()];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys)
 			d.string(key);
@@ -243,7 +243,7 @@ class CBuildManifest {
 		if (values == null)
 			return;
 		var keys = [for (key in values.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys) {
 			var range = values.get(key);

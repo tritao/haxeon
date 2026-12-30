@@ -467,11 +467,11 @@ class SyntaxAnnotator {
 				case TokenKind.LeftParen:
 					parens++;
 				case TokenKind.RightParen:
-					parens = Std.int(Math.max(0, parens - 1));
+					parens = Math.trunc(Math.max(0, parens - 1));
 				case TokenKind.LeftBracket:
 					brackets++;
 				case TokenKind.RightBracket:
-					brackets = Std.int(Math.max(0, brackets - 1));
+					brackets = Math.trunc(Math.max(0, brackets - 1));
 				case TokenKind.LeftBrace:
 					braces++;
 				case TokenKind.RightBrace:
@@ -479,7 +479,7 @@ class SyntaxAnnotator {
 						addExpressionNodes(tokens, syntaxIndexes, segmentStart, position, nodes);
 						segmentStart = position + 1;
 					}
-					braces = Std.int(Math.max(0, braces - 1));
+					braces = Math.trunc(Math.max(0, braces - 1));
 				case TokenKind.Semicolon:
 					if (parens == 0 && brackets == 0 && braces == 0) {
 						addExpressionNodes(tokens, syntaxIndexes, segmentStart, position, nodes);

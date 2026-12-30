@@ -60,7 +60,7 @@ class IrValueArrayLayout {
 		if (!hasValidity) return payload;
 		var validity = Math.fceil(capacity * 1.0 / lanes.scalarWordBits), total = payload * 1.0 + validity;
 		if (total > 0x7fffffff) throw new InternalError('Value array scalar lane is too large');
-		return Std.int(total);
+		return Math.trunc(total);
 	}
 
 	public function referenceStorageSlots(capacity:Int):Int

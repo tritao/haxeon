@@ -20,7 +20,7 @@ class IrResultCodec<R> {
 	public static function writeNameSet(names:Map<String, Bool>,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		var list = [for (name in names.keys()) name];
-		list.sort(Reflect.compare);
+		std.Comparison.sort(list);
 		output.int(list.length);
 		for (name in list)
 			output.text(name);
@@ -38,7 +38,7 @@ class IrResultCodec<R> {
 	public static function writeSymbolSet(ids:compiler.core.Symbol.SymbolMap<Bool>,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		var list = [for (id in ids.keys()) id.name()];
-		list.sort(Reflect.compare);
+		std.Comparison.sort(list);
 		output.int(list.length);
 		for (name in list)
 			output.text(name);
@@ -78,7 +78,7 @@ class IrResultCodec<R> {
 				key: key,
 				target: target
 			}];
-			entries.sort((left, right) -> Reflect.compare(left.name, right.name));
+			entries.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 			output.int(entries.length);
 			for (entry in entries) {
 				output.writeNamed(IrStageMemos.functionKeys, entry.key, IrStageMemos.functionName);

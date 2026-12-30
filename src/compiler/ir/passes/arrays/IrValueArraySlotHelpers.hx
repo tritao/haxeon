@@ -12,6 +12,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrFunction.IrValueArraySlotOperation;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneShape;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
+import runtime.EnumOf;
 
 typedef IrValueArraySlotCopy = {
 	final source:Int;
@@ -88,7 +89,7 @@ class IrValueArraySlotHelpers {
 		if (observe != null)
 			observe.optionalSetter(path, type);
 		var presence = slot(path, true), payload = slot(path, false, true);
-		if (!Type.enumEq(shape.slots[presence].type, Bool) || !Type.enumEq(shape.slots[payload].type, type))
+		if (!EnumOf.enumEq(shape.slots[presence].type, Bool) || !EnumOf.enumEq(shape.slots[payload].type, type))
 			throw new InternalError('Wrong optional scalar lane type for ${path.join(".")}');
 		for (index in 0...optionalWrites.length)
 			if (samePath(optionalWrites[index].path, path) && IrVerifier.sameType(optionalWrites[index].type, type))

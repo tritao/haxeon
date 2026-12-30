@@ -1,6 +1,7 @@
 package compiler;
 
 import compiler.core.DiagnosticCode;
+import std.regex.Regex;
 
 /** What a warning rule does to the warnings it reaches. */
 enum abstract WarningLevel(String) to String {
@@ -86,7 +87,7 @@ class WarningRule {
 			path = scoped == null ? "" : scoped.after;
 		if (!NAMES.contains(name) || level == null)
 			return null;
-		if (path != "" && !~/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(path))
+		if (path != "" && !Regex.compile("^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$").unwrap().isMatch(path))
 			return null;
 		return new WarningRule(name, level, path);
 	}

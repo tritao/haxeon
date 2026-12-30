@@ -19,6 +19,7 @@ import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.semantic.GeneratedNames;
+import runtime.EnumOf;
 
 /**
  * What one function asks the generic owner stage for (`IrGenericOwnerErasure.requests`): a method reference
@@ -198,7 +199,7 @@ class IrGenericOwnerErasure {
 		var sorted = [for (name => signature in requests) {
 			name: name, signature: signature
 		}];
-		sorted.sort((a, b) -> Reflect.compare(a.name, b.name));
+		sorted.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		var candidatesByOwner:Map<String, Array<IrObject>> = [],
 			depthByName:Map<String, Int> = [];
 		function cachedDepth(object:IrObject):Int {
@@ -447,7 +448,7 @@ class IrGenericOwnerErasure {
 			if (request.kind == TYPE_TEST)
 				requests.set(request.name, true);
 		var names = [for (name in requests.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		// By origin, the classes made from it, grouped when the first owner asks: an owner's own pass over every class is one per owner.
 		var byOrigin:Null<Map<String, Array<String>>> = null;
 		for (name in names) {
@@ -474,7 +475,7 @@ class IrGenericOwnerErasure {
 					byOrigin = grouped;
 				}
 				var found = grouped.get(owner), ofOwner:Array<String> = found == null ? [] : found;
-				ofOwner.sort(Reflect.compare);
+				std.Comparison.sort(ofOwner);
 				tested.set(owner, ofOwner);
 				candidates = ofOwner;
 			}
@@ -571,7 +572,7 @@ class IrGenericOwnerErasure {
 		}
 		var dynamicValue = IrTypeTools.isDynamic(value.type) ? value : builder.toDyn(value);
 		return switch type {
-			case Array(element) if (!Type.enumEq(element, Dyn) && !isLaneElement(element, objects)):
+			case Array(element) if (!EnumOf.enumEq(element, Dyn) && !isLaneElement(element, objects)):
 				var array = builder.safeCast(dynamicValue, Array(Dyn));
 				var checked = builder.call("__array_check_cast", [array, builder.typeValue(element)], Array(Dyn));
 				builder.safeCast(builder.toDyn(checked), type);

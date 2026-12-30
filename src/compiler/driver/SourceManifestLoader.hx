@@ -66,7 +66,7 @@ class SourcePlaces {
 				left.push(place.module);
 		}
 		loaded = current;
-		left.sort(Reflect.compare);
+		std.Comparison.sort(left);
 		return left;
 	}
 
@@ -116,7 +116,7 @@ class SourceManifestLoader {
 		var ordered = paths.copy(),
 			placer = new SourcePlacer(roots, packageRoots, dependencyRoots),
 			current = "";
-		ordered.sort(Reflect.compare);
+		std.Comparison.sort(ordered);
 		var placed:Map<String, Bool> = [];
 		// One handler for the whole manifest: entering a try costs an allocation.
 		try {
@@ -135,7 +135,7 @@ class SourceManifestLoader {
 				compiler.update(place.path, source, place.module, place.physical, place.packageCode);
 			}
 		} catch (error:Exception) {
-			throw new InternalError("Could not load compiler source " + current + ": " + Std.string(error));
+			throw new InternalError("Could not load compiler source " + current + ": " + '$error');
 		}
 		// The manifest is the program's list of files, not the session's identity: a file it no longer names leaves the program
 		// as though the session had never loaded it.

@@ -129,7 +129,7 @@ class IrValueLaneLayout {
 		return {
 			scalarWordBits: wordBits,
 			scalarStrideBits: stride,
-			scalarWords: Std.int((stride + wordBits - 1) / wordBits),
+			scalarWords: Math.trunc((stride + wordBits - 1) / wordBits),
 			references: references,
 			cLayout: cLayout,
 			slots: slots
@@ -141,7 +141,7 @@ class IrValueLaneLayout {
 		if (length < 0) throw new InternalError('Negative value array capacity');
 		var words = Math.fceil((length * 1.0 * shape.scalarStrideBits) / shape.scalarWordBits);
 		if (words > 0x7fffffff) throw new InternalError('Value array scalar lane is too large');
-		return Std.int(words);
+		return Math.trunc(words);
 	}
 
 	/** Whether two shapes lay out the same lanes. */
@@ -166,7 +166,7 @@ class IrValueLaneLayout {
 		if (length < 0) throw new InternalError('Negative value array capacity');
 		var slots = length * 1.0 * shape.references;
 		if (slots > 0x7fffffff) throw new InternalError('Value array reference lane is too large');
-		return Std.int(slots);
+		return Math.trunc(slots);
 	}
 
 	function append(type:IrType, path:Array<String>, visiting:Array<String>, storage:Null<IrScalarStorage>,
@@ -264,7 +264,7 @@ class IrValueLaneLayout {
 			type: leaf.type,
 			isPresence: leaf.isPresence,
 			nullablePayload: leaf.nullablePayload,
-			index: Std.int(start / wordBits),
+			index: Math.trunc(start / wordBits),
 			isReference: false,
 			bitOffset: start % wordBits,
 			bitWidth: scalar.bits,

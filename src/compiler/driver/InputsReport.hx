@@ -39,7 +39,7 @@ class InputsReport {
 	public function of(compiler:compiler.Compiler, names:Array<String>, request:CompilerRequest,
 			places:SourcePlaces):Bytes {
 		var sorted = names.copy();
-		sorted.sort(Reflect.compare);
+		std.Comparison.sort(sorted);
 		// The rows of a module that left the program are not kept.
 		for (name in [for (name in modules.keys()) if (!compiler.modules.exists(name)) name])
 			modules.remove(name);
@@ -80,7 +80,7 @@ class InputsReport {
 		}
 		// The identity table's text is generated from every other module during the compile; its file is the input.
 		var rows = [DynamicJson.stringify([name, path, state.loadedDigest()])], embedded = state.embeddedInputs.copy();
-		embedded.sort((left, right) -> Reflect.compare(left.path, right.path));
+		embedded.sort((left, right) -> std.Comparison.compare(left.path, right.path));
 		for (input in embedded)
 			rows.push(DynamicJson.stringify([name + ":embed", input.path, input.digest]));
 		return rows.join(",");
