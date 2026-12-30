@@ -21,7 +21,7 @@ runs:
         HAXEON_UI_DEPS: ${{ inputs.ui-deps == 'true' && '1' || '0' }}
       run: |
         pkgs=(
-          build-essential cmake ninja-build curl unzip nodejs python3-msgpack ripgrep
+          build-essential cmake ninja-build ccache curl unzip nodejs python3-msgpack ripgrep
           gdb autoconf automake libtool libpcre2-dev libuv1-dev libffi-dev
         )
         if [[ $HAXEON_UI_DEPS == 1 ]]; then
@@ -72,6 +72,7 @@ runs:
         fi
         missing=()
         command -v cmake >/dev/null 2>&1 || missing+=(cmake)
+        command -v ccache >/dev/null 2>&1 || missing+=(ccache)
         command -v autoconf >/dev/null 2>&1 || missing+=(autoconf)
         command -v automake >/dev/null 2>&1 || missing+=(automake)
         command -v glibtoolize >/dev/null 2>&1 || missing+=(libtool)
@@ -94,10 +95,13 @@ runs:
       if: runner.os == 'Windows'
       uses: ilammy/msvc-dev-cmd@v1
 
-    - name: Resolve pinned libffi revision
-      id: libffi-rev
+    - name: Resolve native cache keys
+      id: native-revs
       shell: bash
-      run: echo "rev=$(git rev-parse HEAD:vendor/libffi)" >> "$GITHUB_OUTPUT"
+      run: |
+        echo "libffi=$(git rev-parse HEAD:vendor/libffi)" >> "$GITHUB_OUTPUT"
+        echo "hashlink=$(git rev-parse HEAD:vendor/hashlink)" >> "$GITHUB_OUTPUT"
+        echo "nativekit=$(git rev-parse HEAD:vendor/nativekit)" >> "$GITHUB_OUTPUT"
 
     - name: Cache pinned tools and libffi
       uses: actions/cache@v5
@@ -110,14 +114,45 @@ runs:
           .tools/haxe-*
           .tools/ccache
           .tools/ccache-*
-        key: haxeon-tools-${{ runner.os }}-${{ runner.arch }}-haxe-${{ inputs.haxe == 'true' }}-${{ hashFiles('cmake/Bootstrap.cmake', 'cmake/libffi.cmake', 'cmake/libffi-libtool-compat.m4') }}-${{ steps.libffi-rev.outputs.rev }}
+        key: haxeon-tools-${{ runner.os }}-${{ runner.arch }}-haxe-${{ inputs.haxe == 'true' }}-${{ hashFiles('cmake/Bootstrap.cmake', 'cmake/libffi.cmake', 'cmake/libffi-libtool-compat.m4') }}-${{ steps.native-revs.outputs.libffi }}
 
+    - name: Cache ccache
+      if: runner.os != 'Windows'
+      uses: actions/cache@v5
+      with:
+        path: ~/.cache/ccache
+        key: haxeon-ccache-${{ runner.os }}-${{ runner.arch }}-ui-${{ inputs.ui-deps == 'true' }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**', 'native/**') }}-${{ steps.native-revs.outputs.hashlink }}-${{ steps.native-revs.outputs.nativekit }}
+        restore-keys: |
+          haxeon-ccache-${{ runner.os }}-${{ runner.arch }}-ui-${{ inputs.ui-deps == 'true' }}-
+          haxeon-ccache-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Configure ccache environment
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        mkdir -p "$HOME/.cache/ccache"
+        {
+          echo "CCACHE_DIR=$HOME/.cache/ccache"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          echo "CCACHE_NOHASHDIR=1"
+          echo "CCACHE_DEPEND=1"
+          echo "CCACHE_MAXSIZE=512M"
+        } >> "$GITHUB_ENV"
+
+    # Pass CMAKE_*_COMPILER_LAUNCHER only to Bootstrap.cmake (not globally in GITHUB_ENV) so Haxeon-managed package builds
+    # continue to respect HAXEON_CCACHE=0 (tests/integration/test-cmake-native-package.sh) while still using ccache via
+    # NativeCompilerCache.hx when enabled.
     - name: Bootstrap pinned tools
       if: runner.os != 'Windows'
       shell: bash
       env:
         HAXEON_BOOTSTRAP_HAXE: ${{ inputs.haxe == 'true' && '1' || '0' }}
-      run: ./scripts/bootstrap-tools.sh
+      run: |
+        if command -v ccache >/dev/null 2>&1; then
+          export CMAKE_C_COMPILER_LAUNCHER="$(command -v ccache)"
+          export CMAKE_CXX_COMPILER_LAUNCHER="$(command -v ccache)"
+        fi
+        ./scripts/bootstrap-tools.sh
 
     - name: Bootstrap pinned tools and native runtime
       if: runner.os == 'Windows'
