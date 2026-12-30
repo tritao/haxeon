@@ -331,6 +331,36 @@ final class TypedBodySwitchArm {
 }
 
 /** Cold side-tables allocated only for bodies that contain switches, catches, lambdas, extras, multi-file spans, copies, or paramOps. */
+/** Kind of exact semantic span recorded in `TypedBodyCold.semanticSpans` when `session.keepsCheckedBodies` is enabled. */
+enum abstract TypedSemanticSpanKind(Int) from Int to Int {
+	var SKNamedSymbol = 0;
+	var SKEnumCase = 1;
+	var SKExprName = 2;
+	var SKStmtName = 3;
+}
+
+@:lifetime(typed)
+final class TypedSemanticSpan {
+	public final kind:TypedSemanticSpanKind;
+	public final spanFile:Int;
+	public final spanStart:Int;
+	public final spanEnd:Int;
+	public final symbolName:Int;
+	public final type:Int;
+	public final target:Int;
+
+	public function new(kind:TypedSemanticSpanKind, spanFile:Int, spanStart:Int, spanEnd:Int, symbolName:Int,
+			type:Int, target:Int = -1) {
+		this.kind = kind;
+		this.spanFile = spanFile;
+		this.spanStart = spanStart;
+		this.spanEnd = spanEnd;
+		this.symbolName = symbolName;
+		this.type = type;
+		this.target = target;
+	}
+}
+
 @:lifetime(typed)
 final class TypedBodyCold {
 	public final extraExprIds:Null<Array<Int>>;
@@ -344,12 +374,14 @@ final class TypedBodyCold {
 	public final switchArms:Null<Array<TypedBodySwitchArm>>;
 	public final copyLayouts:Null<Array<ValueCopyLayout>>;
 	public final paramOps:Null<Array<ParameterOperation>>;
+	public final semanticSpans:Null<Array<TypedSemanticSpan>>;
 
 	public function new(extraExprIds:Null<Array<Int>>, extras:Null<Array<TypedBodyExtra>>, spanFiles:Null<IntColumn>,
 			longSpans:Null<IntColumn>, catches:Null<Array<TypedBodyCatch>>, captures:Null<Array<TypedBodyCapture>>,
 			switchCases:Null<Array<TypedBodySwitchCase>>, switchExprCases:Null<Array<TypedBodySwitchExprCase>>,
 			switchArms:Null<Array<TypedBodySwitchArm>>, copyLayouts:Null<Array<ValueCopyLayout>>,
-			paramOps:Null<Array<ParameterOperation>>) {
+			paramOps:Null<Array<ParameterOperation>>, ?semanticSpans:Null<Array<TypedSemanticSpan>>) {
+		this.semanticSpans = semanticSpans;
 		this.extraExprIds = extraExprIds;
 		this.extras = extras;
 		this.spanFiles = spanFiles;
@@ -1585,6 +1617,7 @@ final class TypedBodyBuilder {
 	var switchArms:Null<Array<TypedBodySwitchArm>> = null;
 	var copyLayouts:Null<Array<ValueCopyLayout>> = null;
 	var paramOps:Null<Array<ParameterOperation>> = null;
+	var semanticSpans:Null<Array<TypedSemanticSpan>> = null;
 
 	/** The other types flow has proved of a read, by its expression (`exprViewsAt`): typing's own, and no part of the body. */
 	var exprViews:Null<Map<Int, Array<CompilerType>>> = null;
@@ -1925,9 +1958,9 @@ final class TypedBodyBuilder {
 
 		var hasCold = extras != null || spanFiles != null || longSpansCol != null || catches != null || captures != null
 			|| switchCases != null || switchExprCases != null || switchArms != null || copyLayouts != null
-			|| paramOps != null;
+			|| paramOps != null || semanticSpans != null;
 		var coldData = hasCold ? new TypedBodyCold(extraExprIds, extras, spanFiles, longSpansCol, catches, captures,
-			switchCases, switchExprCases, switchArms, copyLayouts, paramOps) : null;
+			switchCases, switchExprCases, switchArms, copyLayouts, paramOps, semanticSpans) : null;
 
 		var body = new TypedBody(packedBytes, packedInts, eCount, eInts, eInts + sInts, rootStart, rootCount,
 			scratchFloats.length == 0 ? EMPTY_FLOATS : scratchFloats.copy(),
@@ -1976,6 +2009,7 @@ final class TypedBodyBuilder {
 		switchArms = null;
 		copyLayouts = null;
 		paramOps = null;
+		semanticSpans = null;
 		exprViews = null;
 		operandEffects = null;
 		borrowedSource = null;
@@ -2017,7 +2051,63 @@ final class TypedBodyBuilder {
 		switchArms = null;
 		copyLayouts = null;
 		paramOps = null;
+		semanticSpans = null;
 		borrowedSource = null;
+	}
+
+
+	public function exprSemanticReferenceAt(id:TypedExprId):Null<String> {
+		var extraId = exprExtraAt(id);
+		if (extraId < 0 || extras == null)
+			return null;
+		var semRef = extras[extraId].semanticReference;
+		return semRef < 0 ? null : scratchStrings[semRef];
+	}
+
+	public function recordSemanticSpan(span:SourceSpan, symbolName:String, type:Null<CompilerType>):Void {
+		var list = semanticSpans;
+		if (list == null)
+			semanticSpans = list = [];
+		list.push(new TypedSemanticSpan(SKNamedSymbol, internFile(span.file), span.start, span.end,
+			internString(symbolName), type == null ? -1 : internType(type)));
+	}
+
+	public function recordEnumCaseSpan(span:SourceSpan, enumName:String, caseIndex:Int):Void {
+		var list = semanticSpans;
+		if (list == null)
+			semanticSpans = list = [];
+		list.push(new TypedSemanticSpan(SKEnumCase, internFile(span.file), span.start, span.end,
+			internString(enumName), -1, caseIndex));
+	}
+
+	public function recordExprNameSpan(exprId:TypedExprId, span:SourceSpan):Void {
+		var list = semanticSpans;
+		if (list == null)
+			semanticSpans = list = [];
+		list.push(new TypedSemanticSpan(SKExprName, internFile(span.file), span.start, span.end, -1, -1, exprId));
+	}
+
+	public function recordStmtNameSpan(stmtId:TypedStmtId, span:SourceSpan):Void {
+		var list = semanticSpans;
+		if (list == null)
+			semanticSpans = list = [];
+		list.push(new TypedSemanticSpan(SKStmtName, internFile(span.file), span.start, span.end, -1, -1, stmtId));
+	}
+
+	function copyExprNameSpan(fromId:TypedExprId, toId:TypedExprId):Void {
+		var list = semanticSpans;
+		if (list == null)
+			return;
+		var target:Int = fromId;
+		var index = list.length;
+		while (index-- > 0) {
+			var entry = list[index];
+			if (entry.kind == SKExprName && entry.target == target) {
+				list.push(new TypedSemanticSpan(SKExprName, entry.spanFile, entry.spanStart, entry.spanEnd, -1, -1,
+					toId));
+				return;
+			}
+		}
 	}
 
 	function internFloat(value:Float):Int {

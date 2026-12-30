@@ -1,6 +1,6 @@
 package compiler.compilation;
 
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.compilation.CompilationTransaction.DemandBodiesNeeded;
 import compiler.compilation.CompilationTransaction.StaticInitializersNeeded;
 import compiler.core.CancellationToken;
@@ -65,7 +65,7 @@ private class NoGcSurroundings {
 	/** The islands in classes, whose signatures their classes' layouts tell. */
 	final methods:Map<String, TypedFunction> = [];
 
-	public function new(host:Compiler, moduleNames:Array<String>, program:String, proven:Map<String, Bool>) {
+	public function new(host:CompilerBase, moduleNames:Array<String>, program:String, proven:Map<String, Bool>) {
 		this.program = program;
 		this.proven = proven;
 		var typed = host.state.lastTypedProgram;
@@ -98,7 +98,7 @@ private class NoGcSurroundings {
 	}
 
 	/** Whether the program of `moduleNames` is this one but for its islands' bodies. */
-	public function holds(host:Compiler, moduleNames:Array<String>, program:String):Bool {
+	public function holds(host:CompilerBase, moduleNames:Array<String>, program:String):Bool {
 		if (this.program != program || !sameDeclarations(host.state.lastTypedProgram)
 			|| moduleNames.length != Maps.size(versions) + Maps.size(library))
 			return false;
@@ -218,7 +218,7 @@ class NoGcCheck {
 
 	static inline final MARK = "@:noGc";
 
-	final host:Compiler;
+	final host:CompilerBase;
 
 	/** The sources searched for the mark, by module, and whether each has it. */
 	final searched:Map<String, {source:SourceFile, marked:Bool}> = [];
@@ -238,7 +238,7 @@ class NoGcCheck {
 	/** How many programs were audited: none while no program declared an island. */
 	public var audits(default, null) = 0;
 
-	public function new(host:Compiler)
+	public function new(host:CompilerBase)
 		this.host = host;
 
 	/**

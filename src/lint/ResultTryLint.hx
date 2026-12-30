@@ -36,9 +36,10 @@ private typedef SwitchArm = {
  * `default:` arms, comments inside the switch, and switches containing `#if` directives.
  */
 class ResultTryLint {
-	public static function find(path:String, source:String, code:Array<FormatToken>):Array<ResultTrySwitch> {
+	public static function find(path:String, source:String, code:Array<FormatToken>,
+			?allTokens:Array<FormatToken>):Array<ResultTrySwitch> {
 		var bytes = Bytes.ofString(source);
-		var allTokens = new FormatScanner(new SourceFile(path, source)).scan();
+		var tokens = allTokens != null ? allTokens : new FormatScanner(new SourceFile(path, source)).scan();
 		var found:Array<ResultTrySwitch> = [];
 		var i = 0;
 		while (i < code.length) {
@@ -56,7 +57,7 @@ class ResultTryLint {
 				i++;
 				continue;
 			}
-			if (hasCommentOrDirectiveInRange(allTokens, code[i].start, code[bodyClose].end)) {
+			if (hasCommentOrDirectiveInRange(tokens, code[i].start, code[bodyClose].end)) {
 				i++;
 				continue;
 			}

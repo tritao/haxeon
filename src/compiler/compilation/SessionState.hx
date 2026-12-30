@@ -1,6 +1,6 @@
 package compiler.compilation;
 
-import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
+import compiler.compilation.BackendRegistry.BackendAbiBaseline;
 import compiler.compilation.FrontendCompilation.KeptObject;
 import compiler.core.InternalError;
 import compiler.core.QualifiedName;
@@ -113,7 +113,7 @@ class SessionState {
 
 	/** What the builds are made from, as the database's inputs (`BuildInputs`). */
 	public var inputs(default, null):BuildInputs;
-	public var publishedAbi:Null<RuntimeAbiDescriptor> = null;
+	public var publishedAbi:Null<BackendAbiBaseline> = null;
 	public var compiledOnce = false;
 
 	/** Whether the build under way makes the whole program: the session's first, with no module restored from a query store. */
@@ -180,9 +180,10 @@ class SessionState {
 	 * `Compiler.sessionScope`. Every copy shares it, as all of it is in the session's database, which rolls it back with the state.
 	 */
 	@:allow(compiler.Compiler)
+@:allow(compiler.CompilerBase)
 	@:allow(compiler.compilation.CompilationContext)
 	@:allow(compiler.modules.UnitSelector)
-	final sessionScope:SessionScope;
+	public final sessionScope:SessionScope;
 
 	/**
 	 * What each function of `irGeneration` references for the static initialization order, by the same key: it holds while the
@@ -242,6 +243,7 @@ class SessionState {
 	 * builds (the HashLink assembler and lowered functions).
 	 */
 	public var backend:BackendSession;
+	public final backendRegistry:Null<compiler.compilation.BackendRegistry>;
 
 	/**
 	 * The names of the modules that entered or left the program (`Compiler.update`, `Compiler.remove`) since a build last resolved
@@ -439,7 +441,7 @@ class SessionState {
 
 	/** A state of its own, or, given `sharing`, one sharing its query database, as a copy of it does. */
 	public function new(types:TypeRegistry, genericSpecializations:GenericSpecializationRegistry,
-			backend:BackendSession, ?sharing:SessionState) {
+			backend:BackendSession, ?sharing:SessionState, ?backendRegistry:compiler.compilation.BackendRegistry) {
 		if (sharing == null) {
 			queries = new QueryDatabase();
 			declarationFacts = new compiler.semantic.DeclarationFacts(queries);
@@ -518,18 +520,12 @@ class SessionState {
 				(input, _) -> compiler.ir.analysis.IrEdges.read(functions, input)));
 			storedModules = queries.register(new compiler.modules.StoredModules(), Decides);
 			buildResults = queries.register(new BuildResults(), Output);
-			var storedPipelineSnapshot = queries.register(new StoredPipelineSnapshot(functions), Output),
-				storedHlcUnits = queries.register(new compiler.query.StoredBackendUnits("hlc-units", true), Output),
-				storedHlcManifest = queries.register(new compiler.backend.c.StoredHlcManifest(functions), Output),
-				storedWasmUnits = queries.register(new compiler.query.StoredBackendUnits("wasm-units", true), Output),
-				storedWasmManifest =
-					queries.register(new compiler.backend.wasm.incremental.StoredWasmManifest(functions), Output);
+			var storedPipelineSnapshot = queries.register(new StoredPipelineSnapshot(functions), Output);
 			// Registered last, as it always was: the database numbers its kinds in order.
-			var hlFunctions = new compiler.backend.hl.incremental.HlFunctionQueries(queries, stageMemos,
-				stageMemos.table);
-			sessionScope = new SessionScope(queries, inputs, stageMemos, hlFunctions, objectPublication,
-				ownerSpecializations, storedPipelineSnapshot, storedHlcUnits, storedHlcManifest, storedWasmUnits,
-				storedWasmManifest, unitIrFacts, demandEdges);
+			var backendCaches = backendRegistry == null ? null : backendRegistry.createSessionCaches(queries,
+				stageMemos, functions);
+			sessionScope = new SessionScope(queries, inputs, stageMemos, objectPublication,
+				ownerSpecializations, storedPipelineSnapshot, unitIrFacts, demandEdges, backendCaches);
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;
@@ -558,6 +554,7 @@ class SessionState {
 		this.types = types;
 		this.genericSpecializations = genericSpecializations;
 		this.backend = backend;
+		this.backendRegistry = backendRegistry;
 		editorModels = sharing == null ? new compiler.semantic.EditorModels(queries) : sharing.editorModels;
 		semanticWorkspace = new SemanticWorkspace(modules, editorModels, typedProgram,
 			sharing == null ? null : sharing.semanticWorkspace.nameIndexes);
@@ -578,7 +575,7 @@ class SessionState {
 	public function copyForCandidate(?startingBackend:BackendSession):SessionState {
 		undoUntaken();
 		var result = new SessionState(types.copy(), genericSpecializations.copy(),
-			(startingBackend == null ? backend : startingBackend).forCandidate(), this);
+			(startingBackend == null ? backend : startingBackend).forCandidate(), this, backendRegistry);
 		for (name => state in modules)
 			result.modules.set(name, state);
 		result.lastTypedProgram = lastTypedProgram;
@@ -670,7 +667,9 @@ class SessionState {
 			loweringFacts.forget(type);
 			irObjects.forget(IrSymbol.of(type).id);
 		}
-		var hashLink = sessionScope.hlFunctions;
+		var hlCaches = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(sessionScope);
+		var hashLink = hlCaches == null ? null : hlCaches.hlFunctions;
+		if (hashLink != null)
 		for (symbol in units) {
 			var key = symbol.functionKey();
 			sessionScope.unitIrFacts.forget(key);
@@ -712,7 +711,7 @@ class SessionState {
 	 * reuse check (`--check-reuse`) builds the program on it and compares.
 	 */
 	public function freshFromSources():SessionState {
-		var result = new SessionState(new TypeRegistry(), new GenericSpecializationRegistry(), backend.forCandidate());
+		var result = new SessionState(new TypeRegistry(), new GenericSpecializationRegistry(), backend.forCandidate(), null, backendRegistry);
 		for (name => state in modules) {
 			var fresh = new ModuleState(name, state.source);
 			fresh.packageCode = state.packageCode;

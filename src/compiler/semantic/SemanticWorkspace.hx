@@ -115,6 +115,8 @@ class NameIndexes {
  * an editor's query reads are made on demand (`EditorModels`): what it scans of every module, of its declarations only.
  */
 class SemanticWorkspace {
+	var cachedOrderedStates:Null<Array<ModuleState>> = null;
+	var cachedPackageImportables:Null<Array<ImportableSymbol>> = null;
 	final modules:Map<String, ModuleState>;
 
 	/** The models made on demand for modules that have none of their own, or null where every module has one (the editor's). */
@@ -335,6 +337,19 @@ class SemanticWorkspace {
 	/** The next resolution reads again the modules whose models changed. */
 	public function invalidateResolutionCache():Void
 		resolutionIndexesValid = false;
+
+	/** Swaps a replaced `ModuleState` inside `cachedOrderedStates` after a body-only update without rebuilding resolution indexes. */
+	public function replaceModuleState(oldState:ModuleState, newState:ModuleState):Void {
+		var ordered = cachedOrderedStates;
+		if (ordered != null)
+			for (index in 0...ordered.length)
+				if (ordered[index] == oldState) {
+					ordered[index] = newState;
+					break;
+				}
+		if (oldState.packageCode || newState.packageCode)
+			cachedPackageImportables = null;
+	}
 
 	/** The symbol `id`, with the module that declares it and that module's index. */
 	public function indexedSymbol(id:SemanticSymbolId):Null<{
@@ -777,6 +792,8 @@ class SemanticWorkspace {
 	}
 
 	function orderedStates():Array<ModuleState> {
+		if (cachedOrderedStates != null)
+			return cachedOrderedStates;
 		var names = [for (name in modules.keys()) name];
 		names.sort(Reflect.compare);
 		var result:Array<ModuleState> = [];
@@ -785,6 +802,7 @@ class SemanticWorkspace {
 			if (state != null)
 				result.push(state);
 		}
+		cachedOrderedStates = result;
 		return result;
 	}
 

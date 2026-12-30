@@ -73,10 +73,13 @@ class GenericElaboration extends TypedTypeMap {
 
 	override function rewriteBody(body:TypedBody):TypedBody {
 		var dst = typer.pushBuilder();
+		beginSemanticSpans(body, dst);
 		try {
 			var rootStart = rewriteStmts(body, body.rootStart, body.rootCount, dst);
+			endSemanticSpans();
 			return typer.finishBuilder(rootStart, body.rootCount);
 		} catch (error:Exception) {
+			endSemanticSpans();
 			typer.abortBuilder();
 			throw error;
 		}

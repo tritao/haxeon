@@ -79,9 +79,19 @@ class ConstructionCalls {
 			for (argument in constructor.arguments)
 				{name: argument.name, type: argument.type, span: argument.span, optional: true}
 		];
-		var bound = NamedArguments.bind(fields, arguments, 0, typeName + ".with"),
+		var namedArgs:Null<Array<NamedArguments.BoundNamedArgument>> = session.keepsCheckedBodies
+			&& arguments.length > 0 ? [] : null;
+		var bound = NamedArguments.bind(fields, arguments, 0, typeName + ".with", namedArgs),
 			held = session.numberedTemporary("__haxeon_with"),
 			inner = Scope.open(scope);
+		if (namedArgs != null) {
+			var substitutions = session.representation.nominalSubstitutions(receiverType);
+			var fieldTypes = bodyTyper.argumentTypesOf(constructor, substitutions);
+			for (arg in namedArgs) {
+				var fieldType = arg.position < fieldTypes.length ? fieldTypes[arg.position] : null;
+				b.recordSemanticSpan(arg.span, typeName + "." + arg.name, fieldType);
+			}
+		}
 		var heldBinding = inner.define(held.name, receiverType, span, true, null, false, null, held);
 		var passed:Array<AstExpression> = [
 			for (index in 0...fields.length)
@@ -142,22 +152,26 @@ class ConstructionCalls {
 		var constructorName = typeName + ".new",
 			constructor = session.signatureOf(constructorName),
 			hasRuntimeCtor = hasRuntimeConstructor(constructor != null, declaration);
+		var namedArgs:Null<Array<NamedArguments.BoundNamedArgument>> = null;
 		if (constructor == null) {
 			if (declaration.isStruct != true)
 				fail(DiagnosticCode.CALL_FORM, 'Class "$typeName" does not have a constructor', span);
 			if (arguments.length != 0)
 				fail(DiagnosticCode.CALL_FORM, 'Constructor "$typeName" expects 0 arguments, got ${arguments.length}',
-					span);
+					CallArguments.aritySpan(arguments, 0, span));
 		} else {
 			var required = constructor.arguments.length;
-			arguments = NamedArguments.bind(constructor.arguments, arguments, 0, constructorName);
+			if (session.keepsCheckedBodies && NamedArguments.any(arguments))
+				namedArgs = [];
+			arguments = NamedArguments.bind(constructor.arguments, arguments, 0, constructorName, namedArgs);
 			while (required > 0 && AstPredicates.isOptionalArgument(constructor.arguments[required - 1]))
 				required--;
 			if (arguments.length < required || arguments.length > constructor.arguments.length) {
 				var expected = required == constructor.arguments.length
 					? '$required' : '$required to ${constructor.arguments.length}';
 				fail(DiagnosticCode.CALL_FORM,
-					'Function "$constructorName" expects $expected arguments, got ${arguments.length}', span);
+					'Function "$constructorName" expects $expected arguments, got ${arguments.length}',
+					CallArguments.aritySpan(arguments, constructor.arguments.length, span));
 			}
 		}
 
@@ -189,6 +203,14 @@ class ConstructionCalls {
 
 		if (constructor != null) {
 			var semanticExpected = bodyTyper.argumentTypesOf(constructor, substitutions);
+			if (namedArgs != null) {
+				var isMemberwise = compiler.semantic.ImplicitConstructors.isMemberwise(constructor);
+				for (arg in namedArgs) {
+					var paramType = arg.position < semanticExpected.length ? semanticExpected[arg.position] : null;
+					var symbolName = isMemberwise ? typeName + "." + arg.name : constructorName;
+					b.recordSemanticSpan(arg.span, symbolName, paramType);
+				}
+			}
 			for (index in skipped) {
 				var parameter = constructor.arguments[index];
 				if (parameter.defaultValue != null)
@@ -266,7 +288,7 @@ class ConstructionCalls {
 				if (arguments.length != 0)
 					fail(DiagnosticCode.CALL_FORM,
 						'Constructor "$typeName" expects 0 arguments, got ${arguments.length}',
-						span);
+						CallArguments.aritySpan(arguments, 0, span));
 			}
 			var semanticArguments:Array<TypedExprId> = constructor == null ? []
 				: calls.callArguments.typeDeclaredCallArgumentsId(arguments, constructor, scope, constructorName, span,
@@ -296,7 +318,8 @@ class ConstructionCalls {
 			fail(DiagnosticCode.CALL_FORM, 'Class "$typeName" does not have a constructor', span);
 		if (!hasConstructor && arguments.length != resolvedExpected.length)
 			fail(DiagnosticCode.CALL_FORM,
-				'Constructor "$typeName" expects ${resolvedExpected.length} arguments, got ${arguments.length}', span);
+				'Constructor "$typeName" expects ${resolvedExpected.length} arguments, got ${arguments.length}',
+				CallArguments.aritySpan(arguments, resolvedExpected.length, span));
 		var typed = constructor != null ? calls.callArguments.typeDeclaredCallArgumentsId(arguments,
 			constructor, scope,
 			constructorName, span) : calls.callArguments.typeCallArgumentsId(arguments, resolvedExpected, scope,
@@ -333,7 +356,8 @@ class ConstructionCalls {
 			case ArrayType(_) | MapType(_, _):
 				if (arguments.length != 0)
 					fail(DiagnosticCode.CALL_FORM,
-						'Constructor "${alias.name}" expects 0 arguments, got ${arguments.length}', span);
+						'Constructor "${alias.name}" expects 0 arguments, got ${arguments.length}',
+						CallArguments.aritySpan(arguments, 0, span));
 				var type = inferred ? expectedType : session.declarations.resolve(target, span,
 					session.currentContext.typeSubstitutions);
 				bodyTyper.typeExpressionId(target.match(ArrayType(_)) ? ArrayLiteral([], span) : MapLiteral([], span),
@@ -393,9 +417,18 @@ class ConstructionCalls {
 	 */
 	function typeAbstractConstructorArgumentsId(constructor:AstFunction, constructorName:String, arguments:AstExprList,
 			substitutions:Map<String, CompilerType>, span:SourceSpan, scope:Scope):Array<TypedExprId> {
-		var bound = NamedArguments.bind(constructor.arguments, arguments, 0, constructorName),
+		var namedArgs:Null<Array<NamedArguments.BoundNamedArgument>> = session.keepsCheckedBodies
+			&& NamedArguments.any(arguments) ? [] : null;
+		var bound = NamedArguments.bind(constructor.arguments, arguments, 0, constructorName, namedArgs),
 			expected = bodyTyper.argumentTypesOf(constructor, substitutions),
 			typed:Array<TypedExprId> = [];
+		if (namedArgs != null) {
+			var b = bodyTyper.activeBuilder;
+			for (arg in namedArgs) {
+				var paramType = arg.position < expected.length ? expected[arg.position] : null;
+				b.recordSemanticSpan(arg.span, constructorName, paramType);
+			}
+		}
 		for (index in 0...bound.length) {
 			var parameterType = index < expected.length && bound.kind(index) != KSpread ? expected[index] : null;
 			if (NamedArguments.isDefault(bound, index)) {

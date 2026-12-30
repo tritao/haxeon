@@ -156,6 +156,7 @@ class WasmBackendMain {
 				throw "Wasm32 build mode did not select development root metadata correctly";
 		}
 		WasmTypeIdPlanMain.run();
+		verifyIcfAndWriteS64();
 		ValueDynamicEqualityInterpreterMain.run();
 		var allocationProgram = Frontend.compile("class Box { public var value:Int; "
 			+ "public function new(value:Int) this.value = value; } function main():Int return new Box(42).value;",
@@ -1609,6 +1610,67 @@ class WasmBackendMain {
 				case _:
 			}
 		throw 'Missing HashLink class type "$name"';
+	}
+
+	static function verifyIcfAndWriteS64():Void {
+		// 1. WasmEncoder.writeS64 must handle values outside signed 32-bit Int range without Int64.toInt overflow.
+		var voidType:WasmFunctionType = {parameters: [], results: [I64]};
+		var s64Cases:Array<{value:haxe.Int64, expected:String}> = [
+			{value: haxe.Int64.make(1, 0), expected: "004280808080100b"},
+			{value: haxe.Int64.make(-1, 0), expected: "004280808080700b"},
+			{value: haxe.Int64.make(0x7fffffff, 0xffffffff), expected: "0042ffffffffffffffffff000b"},
+			{value: haxe.Int64.make(0x80000000, 0), expected: "00428080808080808080807f0b"}
+		];
+		for (entry in s64Cases) {
+			var actual = WasmEncoder.encodeFunctionBody(new WasmFunction("s64", voidType, [],
+				[I64Const(entry.value)])).toHex();
+			if (actual != entry.expected)
+				throw 'WasmEncoder.writeS64 encoded ${entry.value} as $actual, expected ${entry.expected}';
+		}
+
+		// 2. WasmOptimizer.foldIdenticalFunctions must converge across call chains, merge identical
+		// self-recursive functions, and accurately remap Call / export / start / tableElements indices.
+		var module = new WasmModule();
+		var t:WasmFunctionType = {parameters: [I32], results: []};
+		var f0 = module.addFunction(new WasmFunction("leafA", t, [], []));
+		var f1 = module.addFunction(new WasmFunction("leafB", t, [], []));
+		var f2 = module.addFunction(new WasmFunction("callerA", t, [], [LocalGet(0), Call(f0)]));
+		var f3 = module.addFunction(new WasmFunction("callerB", t, [], [LocalGet(0), Call(f1)]));
+		var f4 = module.addFunction(new WasmFunction("recA", t, [], [LocalGet(0), Call(4)]));
+		var f5 = module.addFunction(new WasmFunction("recB", t, [], [LocalGet(0), Call(5)]));
+		var startType:WasmFunctionType = {parameters: [], results: []};
+		var f6 = module.addFunction(new WasmFunction("start", startType, [], [I32Const(1), Call(f3)]));
+		module.exports.push({name: "callerB", functionIndex: f3});
+		module.exports.push({name: "recB", functionIndex: f5});
+		module.start = f6;
+		module.tableMin = 3;
+		module.tableElements.push(f1);
+		module.tableElements.push(f3);
+		module.tableElements.push(f5);
+		var removed = compiler.backend.wasm.lower.WasmOptimizer.foldIdenticalFunctions(module);
+		if (removed != 3 || module.functions.length != 4)
+			throw 'Wasm ICF expected removed=3 remaining=4, got removed=$removed remaining=${module.functions.length}';
+		if (module.tableElements.length != 3
+			|| module.tableElements[0] != 0
+			|| module.tableElements[1] != 1
+			|| module.tableElements[2] != 2)
+			throw 'Wasm ICF tableElements remap mismatch: ${module.tableElements}';
+		if (module.exports[0].functionIndex != 1 || module.exports[1].functionIndex != 2)
+			throw 'Wasm ICF export remap mismatch: ${module.exports}';
+		if (module.start != 3)
+			throw 'Wasm ICF start remap mismatch: ${module.start}';
+		switch module.functions[2].body[1] {
+			case Call(2):
+			case other: throw 'Wasm ICF self-call remap mismatch: $other';
+		}
+		switch module.functions[3].body[1] {
+			case Call(1):
+			case other: throw 'Wasm ICF start-call remap mismatch: $other';
+		}
+		WasmEncoder.encode(module);
+		// Ensure f2/f4 remained callable valid targets after remapping.
+		if (f2 == f3 || f4 == f5)
+			throw "Wasm ICF test setup error";
 	}
 
 	static function containsBytes(bytes:haxe.io.Bytes, value:String):Bool {

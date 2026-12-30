@@ -162,13 +162,13 @@ class BuiltinFunctionCalls {
 			scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		if (StdlibNames.names(name, StdlibNames.RUNTIME_DATA_ADDRESS)) {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, 'RuntimeData.address expects 1 argument, got ${arguments.length}', span);
+			CallArguments.checkExactArity(arguments, 1,
+				'RuntimeData.address expects 1 argument, got ${arguments.length}', span);
 			return b.emitRuntimeDataAddress(runtimeDataBytes(arguments.syntax(0), span), span);
 		}
 		if (StdlibNames.names(name, StdlibNames.RUNTIME_DATA_LOAD_I32)) {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, 'RuntimeData.loadI32 expects 1 argument, got ${arguments.length}', span);
+			CallArguments.checkExactArity(arguments, 1,
+				'RuntimeData.loadI32 expects 1 argument, got ${arguments.length}', span);
 			var addressId = bodyTyper.coerceId(calls.callArguments.typeCallArgumentId(arguments, 0, scope), TInt,
 				"runtime data address",
 				DiagnosticCode.ASSIGNMENT_OR_BINDING);
@@ -211,8 +211,8 @@ class BuiltinFunctionCalls {
 			return typeRpcDescriptorId(name, arguments, span, scope,
 				named == null ? expectedType : TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.RPC_METHOD),
 				named), false);
-		if (arguments.length != 1)
-			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 1 argument, got ${arguments.length}', span);
+		CallArguments.checkExactArity(arguments, 1, 'Function "$name" expects 1 argument, got ${arguments.length}',
+			span);
 		var format = switch codecFormat {
 			case MessagePack: "MessagePack";
 			case JsonWire: "JsonWire";
@@ -314,9 +314,8 @@ class BuiltinFunctionCalls {
 	function typeRpcDescriptorId(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, serviceMethod:Bool):TypedExprId {
 		var count = serviceMethod ? 2 : 1;
-		if (arguments.length != count)
-			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects $count argument(s), got ${arguments.length}',
-				span);
+		CallArguments.checkExactArity(arguments, count,
+			'Function "$name" expects $count argument(s), got ${arguments.length}', span);
 		var owner = StdlibNames.RPC_METHOD,
 			b = bodyTyper.activeBuilder;
 		if (expectedType != null)
@@ -381,8 +380,8 @@ class BuiltinFunctionCalls {
 			if (!span.file.isStandardLibrarySource)
 				fail(DiagnosticCode.CONFORMANCE,
 					'"__reference_equal" is a stdlib-only primitive; compare class references with ==', span);
-			if (arguments.length != 2)
-				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
+			CallArguments.checkExactArity(arguments, 2,
+				'Function "$name" expects 2 arguments, got ${arguments.length}', span);
 			var leftId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
 				leftType = b.exprTypeAt(leftId),
 				rightId = bodyTyper.coerceId(calls.callArguments.typeCallArgumentId(arguments, 1, scope), leftType,
@@ -407,8 +406,8 @@ class BuiltinFunctionCalls {
 		if (name == "__array_clear_slot") {
 			if (!span.file.isStandardLibrarySource)
 				fail(DiagnosticCode.CONFORMANCE, '"__array_clear_slot" is a stdlib-only primitive', span);
-			if (arguments.length != 2)
-				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
+			CallArguments.checkExactArity(arguments, 2,
+				'Function "$name" expects 2 arguments, got ${arguments.length}', span);
 			var arrayId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
 				arrayType = b.exprTypeAt(arrayId);
 			if (!(switch arrayType {
@@ -434,8 +433,8 @@ class BuiltinFunctionCalls {
 		if (StdlibNames.names(name, StdlibNames.EQUALITY_EQUALS)
 			|| StdlibNames.names(name, StdlibNames.EQUALITY_SAME_FOR_CHANGE)
 			|| StdlibNames.names(name, StdlibNames.HASHING_KEY_EQUALS)) {
-			if (arguments.length != 2)
-				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
+			CallArguments.checkExactArity(arguments, 2,
+				'Function "$name" expects 2 arguments, got ${arguments.length}', span);
 			var leftId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
 				leftType = b.exprTypeAt(leftId),
 				rightId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 1, scope, leftType), leftType,
@@ -446,8 +445,8 @@ class BuiltinFunctionCalls {
 			return equalityCallId(name, leftId, rightId, span);
 		}
 		if (StdlibNames.names(name, StdlibNames.HASHING_HASH)) {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 1 argument, got ${arguments.length}', span);
+			CallArguments.checkExactArity(arguments, 1,
+				'Function "$name" expects 1 argument, got ${arguments.length}', span);
 			var valueId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
 				valueType = b.exprTypeAt(valueId);
 			if (!DeclaredConformance.supportsHash(session, valueType))
@@ -460,8 +459,8 @@ class BuiltinFunctionCalls {
 			return hashCallId(valueId, span);
 		}
 		if (StdlibNames.names(name, StdlibNames.COMPARISON_COMPARE)) {
-			if (arguments.length != 2)
-				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
+			CallArguments.checkExactArity(arguments, 2,
+				'Function "$name" expects 2 arguments, got ${arguments.length}', span);
 			var leftId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
 				leftType = b.exprTypeAt(leftId),
 				rightId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 1, scope, leftType), leftType,
@@ -522,9 +521,8 @@ class BuiltinFunctionCalls {
 			|| name == StdlibNames.STD_DOWNCAST)
 			return typeStdTypeTestId(name, arguments, span, scope);
 		if (name == StdlibNames.REFLECT_COMPARE) {
-			if (arguments.length != 2)
-				fail(DiagnosticCode.CALL_FORM,
-					'Function "Reflect.compare" expects 2 arguments, got ${arguments.length}', span);
+			CallArguments.checkExactArity(arguments, 2,
+				'Function "Reflect.compare" expects 2 arguments, got ${arguments.length}', span);
 			var leftId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
 				leftType = b.exprTypeAt(leftId),
 				rightId = bodyTyper.typeArgumentId(arguments, 1, scope, leftType);
@@ -539,9 +537,8 @@ class BuiltinFunctionCalls {
 			return TypedExprId.NONE;
 		}
 		if (name == StdlibNames.MATH_CEIL) {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, 'Function "Math.ceil" expects 1 argument, got ${arguments.length}',
-					span);
+			CallArguments.checkExactArity(arguments, 1,
+				'Function "Math.ceil" expects 1 argument, got ${arguments.length}', span);
 			var valueId = bodyTyper.coerceId(calls.callArguments.typeCallArgumentId(arguments, 0, scope), TFloat,
 				"Math.ceil value",
 				DiagnosticCode.ASSIGNMENT_OR_BINDING,
@@ -549,9 +546,8 @@ class BuiltinFunctionCalls {
 			return b.emitCallIds("__math_ceil", b.commitExprIds([valueId]), 1, TInt, span);
 		}
 		if (name == StdlibNames.MATH_FLOOR) {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, 'Function "Math.floor" expects 1 argument, got ${arguments.length}',
-					span);
+			CallArguments.checkExactArity(arguments, 1,
+				'Function "Math.floor" expects 1 argument, got ${arguments.length}', span);
 			var valueId = bodyTyper.coerceId(calls.callArguments.typeCallArgumentId(arguments, 0, scope), TFloat,
 				"Math.floor value",
 				DiagnosticCode.ASSIGNMENT_OR_BINDING,
@@ -559,8 +555,8 @@ class BuiltinFunctionCalls {
 			return b.emitCallIds("__math_floor", b.commitExprIds([valueId]), 1, TInt, span);
 		}
 		if (name == StdlibNames.STD_INT) {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, 'Function "Std.int" expects 1 argument, got ${arguments.length}', span);
+			CallArguments.checkExactArity(arguments, 1,
+				'Function "Std.int" expects 1 argument, got ${arguments.length}', span);
 			var valueId = ConversionResolver.plainValueId(bodyTyper.typeArgumentId(arguments, 0, scope), bodyTyper);
 			return switch b.exprTypeAt(valueId) {
 				case TInt: valueId;
@@ -572,9 +568,8 @@ class BuiltinFunctionCalls {
 			};
 		}
 		if (name == "String.__alloc__") {
-			if (arguments.length != 2)
-				fail(DiagnosticCode.CALL_FORM,
-					'Function "String.__alloc__" expects 2 arguments, got ${arguments.length}', span);
+			CallArguments.checkExactArity(arguments, 2,
+				'Function "String.__alloc__" expects 2 arguments, got ${arguments.length}', span);
 			var bytesId = calls.callArguments.typeCallArgumentId(arguments, 0, scope);
 			switch b.exprTypeAt(bytesId) {
 				case THlBytes, TAbstract(_, _, THlBytes):
@@ -590,9 +585,8 @@ class BuiltinFunctionCalls {
 			return b.emitCallIds("__string_from_bytes", b.commitExprIds([bytesId, lengthId]), 2, TString, span);
 		}
 		if (name == StdlibNames.STRING_FROM_CHAR_CODE) {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM,
-					'Function "String.fromCharCode" expects 1 argument, got ${arguments.length}', span);
+			CallArguments.checkExactArity(arguments, 1,
+				'Function "String.fromCharCode" expects 1 argument, got ${arguments.length}', span);
 			// Where the runtime has no native for it (Wasm), the stdlib implements it in Haxe.
 			var library = session.signatureOf(StdlibNames.STRING_CODES_FROM_CHAR_CODE);
 			if (library != null) {
@@ -720,9 +714,8 @@ class BuiltinFunctionCalls {
 			scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			shortName = compiler.core.QualifiedName.last(name);
-		if (arguments.length != 2)
-			fail(DiagnosticCode.CALL_FORM, 'Function "Std.$shortName" expects 2 arguments, got ${arguments.length}',
-				span);
+		CallArguments.checkExactArity(arguments, 2,
+			'Function "Std.$shortName" expects 2 arguments, got ${arguments.length}', span);
 		var valueId = testValueId(calls.callArguments.typeCallArgumentId(arguments, 0, scope)),
 			target = typeTestTargetId(arguments.syntax(1), scope),
 			// The type a cast to it gives, and whether it is a class (or, for `downcast`, an interface).

@@ -1,5 +1,9 @@
 package compiler.compilation;
 
+import compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches;
+import compiler.compilation.AllBackendsRegistry.HlAbiBaseline;
+import compiler.compilation.AllBackendsRegistry.HlBuildState;
+
 import compiler.core.PeakProbe;
 import compiler.core.AllocationMeter;
 import compiler.abi.LambdaAlignment;
@@ -125,7 +129,7 @@ class HashLinkBackendSession implements BackendSession {
 	}
 
 	/** A session that assembles a fresh layout (`Compiler.compact`). */
-	public function compacting():HashLinkBackendSession {
+	public function compacting():BackendSession {
 		var result = new HashLinkBackendSession(new HlModuleAssembler());
 		result.loweredTables = loweredTables;
 		result.sections = sections;
@@ -146,13 +150,13 @@ class HashLinkBackendSession implements BackendSession {
 
 	/** An earlier result for this build: the module and everything derived from it stay, the timings are this build's (none). */
 	public function reuse(previous:BackendAssemblyResult, at:Float):BackendAssemblyResult {
-		var reusedAssembler = previous.assembler;
+		var reusedAssembler = HlBuildState.unwrap(previous.backendState);
 		if (reusedAssembler == null)
 			throw new InternalError("A HashLink session cannot reuse another backend's result");
 		assembler = reusedAssembler;
 		return {
 			artifact: previous.artifact,
-			assembler: reusedAssembler,
+			backendState: new HlBuildState(reusedAssembler),
 			abi: previous.abi,
 			reloadReasons: previous.reloadReasons,
 			changedFunctions: previous.changedFunctions,
@@ -231,8 +235,8 @@ class HashLinkBackendSession implements BackendSession {
 		PeakProbe.mark("backend-start");
 		compiler.ir.analysis.IrReachability.IrReachabilityReport.report("final program", ir);
 		// A compile that keeps no session builds once: nothing it would keep of each function is read again.
-		var session = context.session, queries = session == null ? null : session.hlFunctions;
-		var previousAbi = context.state.publishedAbi,
+		var session = context.session, hlCaches = AllBackendSessionCaches.of(session), queries = hlCaches == null ? null : hlCaches.hlFunctions;
+		var previousAbi = HlAbiBaseline.unwrap(context.state.publishedAbi),
 			nextAbi = context.describesRuntimeAbi() ? RuntimeAbi.describe(ir,
 				queries == null ? null : queries.abi, previousAbi) : null,
 			baseAssembler = assembler;
@@ -445,7 +449,7 @@ class HashLinkBackendSession implements BackendSession {
 			}
 		}
 		// Linked as the sections the last indices were made from, they are those indices again.
-		var last = session == null ? null : session.hlLinkedIndices,
+		var hlCaches = AllBackendSessionCaches.of(session), last = hlCaches == null ? null : hlCaches.hlLinkedIndices,
 			kept = last == null ? null : last.indices,
 			relinked = last == null || written.relinked || previousSections == null
 				|| last.sections != previousSections,
@@ -454,7 +458,7 @@ class HashLinkBackendSession implements BackendSession {
 		var functionIndices:Map<String, Int> = relinked || kept == null ? linkedIndices(assembly.functionIndices,
 			written.linkedIndices, kept) : kept;
 		if (session != null)
-			session.hlLinkedIndices = {indices: functionIndices, sections: written.cache};
+			if (hlCaches != null) hlCaches.hlLinkedIndices = {indices: functionIndices, sections: written.cache};
 		var allocationBeforePatch = AllocationMeter.sample();
 		// The assembler can also fall back to a fresh module on its own (a new runtime native moves every slot), and a patch is
 		// only meaningful against the layout the running module has.
@@ -481,8 +485,8 @@ class HashLinkBackendSession implements BackendSession {
 				sections: sections,
 				buildId: written.buildId
 			}),
-			assembler: keptAssembler,
-			abi: nextAbi,
+			backendState: new HlBuildState(keptAssembler),
+			abi: HlAbiBaseline.wrap(nextAbi),
 			reloadReasons: reloadReasons,
 			changedFunctions: assembly.changedFunctions,
 			requiresReload: assembly.requiresReload,
@@ -860,6 +864,55 @@ class HashLinkBackendSession implements BackendSession {
 			[for (name in regenerated) if (present.get(compiler.core.Symbol.SymbolTable.intern(name)) == true) name];
 		return {program: plain, regenerated: names, change: ir.reachedNatives != null ? programChange : null};
 	}
+
+	public function withoutPatch(artifact:BackendArtifact):BackendArtifact
+		return switch artifact {
+			case HashLinkBuild(build): HashLinkBuild({
+				module: build.module,
+				functionIndices: build.functionIndices,
+				runtimeIdentity: build.runtimeIdentity,
+				patchBytes: null,
+				sections: build.sections,
+				buildId: build.buildId
+			});
+			case WasmBuild(_) | HashLinkCBuild(_): artifact;
+		};
+
+	public function patchSize(result:BackendAssemblyResult):Int
+		return switch result.artifact {
+			case HashLinkBuild(build):
+				var patch = build.patchBytes;
+				patch == null ? 0 : patch.length;
+			case WasmBuild(_) | HashLinkCBuild(_): 0;
+		};
+
+	public function supportsRetraction():Bool
+		return true;
+
+	public function liveRevision():Int
+		return assembler.lastRevision();
+
+	public function continueAfterRetraction(latest:Int):BackendSession {
+		assembler.continueRevisions(latest);
+		var next = new HashLinkBackendSession(assembler);
+		next.loweredTables = loweredTables;
+		next.sections = sections;
+		return next;
+	}
+
+	public function liveInitializers(generator:compiler.ir.gen.IrGenerator,
+			typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.IrFunction> {
+		if (!assembler.isPublished())
+			return [];
+		final published = assembler;
+		return compiler.ir.pipeline.IrProgramAssembler.liveInitializersFrom(generator, typed,
+			name -> published.publishedObject(name),
+			(name, field) -> published.publishedField(name, field));
+	}
+
+	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>,
+			ir:compiler.ir.Ir.IrProgram):Void {}
+	public function retainedBytes():Int return 0;
 }
 
 typedef HlSnapshotAnchorCache = {

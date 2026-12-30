@@ -555,7 +555,8 @@ enum AstExpression {
 	/** Recovery-only placeholder for an incomplete or malformed expression. */
 	ErrorExpression(span:SourceSpan);
 
-	Variable(name:String, span:SourceSpan, ?reference:AstReference);
+	Variable(name:String, span:SourceSpan, ?reference:AstReference, ?nameSpan:SourceSpan,
+		?qualifierSpan:SourceSpan);
 
 	/** A read of a temporary the typer introduced. */
 	TemporaryVariable(local:TemporaryLocal, span:SourceSpan);
@@ -566,7 +567,7 @@ enum AstExpression {
 	 */
 	DeclaredVariable(name:String, declaration:Int, span:SourceSpan);
 
-	Member(object:AstExpression, name:String, span:SourceSpan);
+	Member(object:AstExpression, name:String, span:SourceSpan, ?nameSpan:SourceSpan);
 	Add(left:AstExpression, right:AstExpression, span:SourceSpan);
 	Sub(left:AstExpression, right:AstExpression, span:SourceSpan);
 	Mul(left:AstExpression, right:AstExpression, span:SourceSpan);
@@ -635,7 +636,7 @@ enum AstExpression {
 	CheckType(expression:AstExpression, type:AstType, span:SourceSpan);
 
 	/** `expression is Type`: whether the value is one of the type at run time; the type is a name, never applied. */
-	IsType(expression:AstExpression, type:AstType, span:SourceSpan);
+	IsType(expression:AstExpression, type:AstType, span:SourceSpan, ?nameSpan:SourceSpan);
 
 	/** `expression as? Type`: the value as the type when it is one at run time (`IsType`), else null; a `Null<Type>`. */
 	SafeCast(expression:AstExpression, type:AstType, span:SourceSpan);
@@ -654,12 +655,14 @@ enum AstExpression {
 		key:AstExpression, value:AstExpression,
 		span:SourceSpan, keySpan:SourceSpan, valueSpan:Null<SourceSpan>);
 	Range(start:AstExpression, end:AstExpression, span:SourceSpan);
-	Call(name:String, arguments:Array<AstExpression>, span:SourceSpan, ?reference:AstReference);
+	Call(name:String, arguments:Array<AstExpression>, span:SourceSpan, ?reference:AstReference, ?nameSpan:SourceSpan,
+		?qualifierSpan:SourceSpan);
 	NativeLayoutQuery(kind:NativeLayoutQueryKind, type:AstType, field:Null<String>, span:SourceSpan);
 	/** An uninstantiated root may still contain the field suffix until name resolution. */
 	KeyPathLiteral(root:AstType, fields:Array<String>, span:SourceSpan);
 	ClosureCall(callee:AstExpression, arguments:Array<AstExpression>, span:SourceSpan);
-	MethodCall(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan);
+	MethodCall(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan,
+		?nameSpan:SourceSpan);
 
 	/**
 	 * A call that names its callee's own type arguments (docs/design/CALL_TYPE_ARGUMENTS.md): `call` is the `Call` or
@@ -667,8 +670,9 @@ enum AstExpression {
 	 * `typeArguments` bound to the callee's type parameters. `span` is the call's.
 	 */
 	GenericCall(call:AstExpression, typeArguments:Array<AstType>, span:SourceSpan);
-	New(typeName:String, arguments:Array<AstExpression>, span:SourceSpan);
-	NewGeneric(typeName:String, typeArguments:Array<AstType>, arguments:Array<AstExpression>, span:SourceSpan);
+	New(typeName:String, arguments:Array<AstExpression>, span:SourceSpan, ?nameSpan:SourceSpan);
+	NewGeneric(typeName:String, typeArguments:Array<AstType>, arguments:Array<AstExpression>, span:SourceSpan,
+		?nameSpan:SourceSpan);
 	/** `new T(args) { field = value, ... }` or `new T { field = value, ... }` (docs/design/OBJECT_INITIALIZERS.md). */
 	/**
 	 * With `isUpdate`, `target with { field: value, ... }`: a copy of the record `target` with the named fields replaced, which
@@ -749,7 +753,8 @@ enum AstStatement {
 	ScopedDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan, nameSpan:SourceSpan);
 
 	/** `compound`: the parser read `name op= value`, so `expression` is `name op value` whose read of `name` only updates it. */
-	Assignment(name:String, expression:AstExpression, span:SourceSpan, ?compound:Bool, ?reference:AstReference);
+	Assignment(name:String, expression:AstExpression, span:SourceSpan, ?compound:Bool, ?reference:AstReference,
+		?nameSpan:SourceSpan);
 
 	/** The declaration of a temporary the typer introduced. */
 	TemporaryDeclaration(local:TemporaryLocal, ?type:AstType, initializer:AstExpression, span:SourceSpan);
@@ -761,7 +766,8 @@ enum AstStatement {
 	DeclaredAssignment(name:String, declaration:Int, expression:AstExpression, span:SourceSpan);
 
 	IndexAssignment(array:AstExpression, index:AstExpression, expression:AstExpression, span:SourceSpan);
-	FieldAssignment(object:AstExpression, field:String, expression:AstExpression, span:SourceSpan);
+	FieldAssignment(object:AstExpression, field:String, expression:AstExpression, span:SourceSpan,
+		?nameSpan:SourceSpan);
 	Return(expression:AstExpression, span:SourceSpan);
 	ReturnVoid(span:SourceSpan);
 	Throw(expression:AstExpression, span:SourceSpan);
@@ -777,7 +783,7 @@ enum AstStatement {
 	Continue(span:SourceSpan);
 	Switch(expression:AstExpression, cases:Array<AstSwitchCase>, defaultBranch:Array<AstStatement>, hasDefault:Bool,
 		span:SourceSpan);
-	Increment(name:String, delta:Int, span:SourceSpan, ?reference:AstReference);
+	Increment(name:String, delta:Int, span:SourceSpan, ?reference:AstReference, ?nameSpan:SourceSpan);
 	Expression(expression:AstExpression, span:SourceSpan);
 }
 

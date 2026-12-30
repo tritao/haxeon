@@ -511,6 +511,21 @@ class IrObjectReflection {
 		return false;
 	}
 
+	/** Whether `generate` will build layout functions for this native surface and optional reached set. */
+	public static function usesReachedLayouts(natives:Array<IrNative>,
+			?reached:compiler.core.Symbol.SymbolMap<Bool>):Bool {
+		for (native in natives)
+			if (isObjectLayoutNative(native)) {
+				if (reached == null)
+					return true;
+				var name = native.name.removePrefix(OPTIONAL_PREFIX);
+				var id = SymbolTable.known(name);
+				if (!id.isNone() && reached.exists(id))
+					return true;
+			}
+		return false;
+	}
+
 	/** Whether `native` is replaced with generated object-layout reflection code (excluding literal-only stores). */
 	static inline function isObjectLayoutNative(native:IrNative):Bool
 		return native.name != IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD

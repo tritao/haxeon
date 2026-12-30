@@ -226,19 +226,37 @@ typedef IrObject = {
 
 /** Copies of an IR object that change one part and carry every other field over, including ones added later. */
 class IrObjectTools {
-	public static function withMethods(object:IrObject, methods:Array<IrObjectMethod>):IrObject {
-		var copy = DynamicAccess.copy(object)
-			?? throw new compiler.core.InternalError("A copy of an IR object is null");
-		DynamicAccess.setField(copy, "methods", methods);
-		return copy;
-	}
+	public static function withMethods(object:IrObject, methods:Array<IrObjectMethod>):IrObject
+		return {
+			name: object.name,
+			isValue: object.isValue,
+			nativeLayout: object.nativeLayout,
+			base: object.base,
+			interfaces: object.interfaces,
+			fields: object.fields,
+			methods: methods,
+			boxedValue: object.boxedValue,
+			inlineEnum: object.inlineEnum,
+			optionalComponents: object.optionalComponents,
+			nullableResult: object.nullableResult,
+			optionalFields: object.optionalFields
+		};
 
-	public static function withFields(object:IrObject, fields:Array<IrObjectField>):IrObject {
-		var copy = DynamicAccess.copy(object)
-			?? throw new compiler.core.InternalError("A copy of an IR object is null");
-		DynamicAccess.setField(copy, "fields", fields);
-		return copy;
-	}
+	public static function withFields(object:IrObject, fields:Array<IrObjectField>):IrObject
+		return {
+			name: object.name,
+			isValue: object.isValue,
+			nativeLayout: object.nativeLayout,
+			base: object.base,
+			interfaces: object.interfaces,
+			fields: fields,
+			methods: object.methods,
+			boxedValue: object.boxedValue,
+			inlineEnum: object.inlineEnum,
+			optionalComponents: object.optionalComponents,
+			nullableResult: object.nullableResult,
+			optionalFields: object.optionalFields
+		};
 
 	/** Whether two objects declare the same generated role (`boxedValue`, `inlineEnum`, `optionalComponents`, `nullableResult`). */
 	public static function sameRole(left:IrObject, right:IrObject):Bool {

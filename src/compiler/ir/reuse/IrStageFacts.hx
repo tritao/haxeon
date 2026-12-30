@@ -1119,9 +1119,8 @@ interface IrFactReaders {
  * store and then verified fact by fact (`verified`). A loaded memo has registered none, so it is `unchanged` for no run until a
  * verification registers them: else a fact it read could change in the next build and leave it unmarked.
  *
- * `@:generic`: one per value type of the kind.
+ * Shares one class across value types to match `ComputedQueryKind`.
  */
-@:generic
 class IrFactVisits<V> implements IrFactReaders {
 	final kind:compiler.query.ComputedQueryKind<V>;
 

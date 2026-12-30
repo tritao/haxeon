@@ -831,7 +831,7 @@ class CompilerClient {
 	public static function analyzeInCheckSession(link:CheckSessionLink, analysis:EditorAnalysis,
 			?token:compiler.core.CancellationToken):Null<Map<String, Array<ServedDiagnostic>>> {
 		var served:Map<String, Array<ServedDiagnostic>> = [];
-		return askCheckSession(link, Analyze(link.arguments, analysis), token, response -> switch response {
+		return askCheckSession(link, Analyze(link.arguments, analysis), token, 4.0, response -> switch response {
 			case FileDiagnostics(file, diagnostics):
 				served.set(file, diagnostics);
 			case _:
@@ -846,7 +846,7 @@ class CompilerClient {
 	public static function queryInCheckSession(link:CheckSessionLink, query:EditorQuery,
 			?token:compiler.core.CancellationToken):Null<EditorAnswer> {
 		var answer:Null<EditorAnswer> = null;
-		return askCheckSession(link, Query(link.arguments, query), token, response -> switch response {
+		return askCheckSession(link, Query(link.arguments, query), token, 1.5, response -> switch response {
 			case QueryAnswer(given):
 				answer = given;
 			case _:
@@ -856,21 +856,28 @@ class CompilerClient {
 	/**
 	 * Sends an editor's `request` to the server of the session `link` names and gives `take` each response before the status;
 	 * whether it answered status 0. Only a server that already runs is reached: an editor never starts one. False when none
-	 * answers, which leaves the editor answering on its own, or once `token` is cancelled while the server has not answered yet
-	 * (it may be busy with a build): the connection is closed, and the server drops the request (`CompilerServer`).
+	 * answers within `waitTimeoutSeconds` (e.g. a busy build server), which leaves the editor answering on its own, or once
+	 * `token` is cancelled while the server has not answered yet: the connection is closed, and the server drops the request
+	 * (`CompilerServer`).
 	 */
 	static function askCheckSession(link:CheckSessionLink, request:CompilerServerRequest,
-			token:Null<compiler.core.CancellationToken>, take:(CompilerServerResponse) -> Void):Bool {
+			token:Null<compiler.core.CancellationToken>, waitTimeoutSeconds:Float,
+			take:(CompilerServerResponse) -> Void):Bool {
 		var connection = connect(link.state);
 		if (connection == null)
 			return false;
 		var socket = connection.socket;
 		try {
-			setTimeouts(socket, 600);
+			var deadline = Clock.unixTime() + waitTimeoutSeconds;
+			setTimeouts(socket, waitTimeoutSeconds + 5.0);
 			CompilerServerProtocol.writeRequest(socket, connection.token, request);
 			// The whole answer is written at once when the request is served: until then it can be given up.
 			while (true) {
 				if (token != null && token.cancelled) {
+					_ = socket.close();
+					return false;
+				}
+				if (Clock.unixTime() >= deadline) {
 					_ = socket.close();
 					return false;
 				}

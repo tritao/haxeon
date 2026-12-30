@@ -476,11 +476,11 @@ class ModuleAnalyzer {
 				dependencies.set(prelude, true);
 				continue;
 			}
-			if (sourceModule == null && !dependency.contains(".") && hasSourceModuleImport(ast.imports)) {
+			if (sourceModule == null && !unresolvedImports.exists(dependency) && !dependency.contains(".") && hasSourceModuleImport(ast.imports)) {
 				dependencies.remove(dependency);
 				continue;
 			}
-			if (sourceModule == null && !dependency.contains(".") && packageName != null) {
+			if (sourceModule == null && !unresolvedImports.exists(dependency) && !dependency.contains(".") && packageName != null) {
 				var packageCandidate = packageName + "." + dependency;
 				dependencies.remove(dependency);
 				dependencies.set(packageCandidate, true);

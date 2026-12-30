@@ -18,6 +18,7 @@ import compiler.doc.Documentation.DocumentationTools;
 import compiler.modules.ModulePath;
 import compiler.modules.ModuleState;
 import compiler.semantic.EnumConstants;
+import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.TypeStatics;
 import compiler.semantic.InterfaceFieldAccessors;
 import compiler.semantic.ModuleFields;
@@ -69,18 +70,422 @@ class ApiModelBuilder {
 		return new ApiModelBuilder(semantic, modules, roots, packages ?? new SourcePackages([]), standardLibrary,
 			relocated).model(described, onlyDescribed ? [for (name in described) name => true] : within);
 
-	function new(semantic:SemanticProgram, states:Map<String, ModuleState>, roots:Array<String>,
+	function new(semantic:SemanticProgram, states:Null<Map<String, ModuleState>>, roots:Array<String>,
 			packages:SourcePackages, standardLibrary:Null<String>, ?relocated:Map<String, String>) {
 		this.semantic = semantic;
 		this.relocated = relocated ?? [];
 		standardLibraryHome = standardLibrary == null ? null
 			: Paths.addTrailingSlash(Paths.directory(Paths.removeTrailingSlashes(SourcePackages.absolute(standardLibrary))));
-		for (state in states)
-			modules.set(state.source.path, state.name);
+		if (states != null)
+			for (state in states)
+				modules.set(state.source.path, state.name);
 		this.roots = [for (root in roots) Paths.addTrailingSlash(SourcePackages.absolute(root))];
 		this.roots.sort((left, right) -> right.byteLength() - left.byteLength());
 		this.packages = packages;
 	}
+
+	/**
+	 * Public declarations of module `state` that have no doc comment (nor inherit one), in the same order and with the
+	 * same visibility/inheritance rules as `DocumentationCoverage.missing` over `build(..., [state.name], ..., true)`,
+	 * without walking unrelated modules or building full `ApiType`/`ApiMember` models.
+	 *
+	 * When `semantic` holds spans from a prior `SourceFile` of the same path (e.g. after a single-file body-only edit),
+	 * matching declarations in `state.ast` supply current spans and doc comments so diagnostics are never dropped or shifted.
+	 */
+	public static function undocumentedInModule(semantic:SemanticProgram,
+			state:ModuleState):Array<{
+				what:String,
+				span:SourceSpan
+			}>
+		return new ApiModelBuilder(semantic, null, [], new SourcePackages([]), null).checkModule(state);
+
+	function checkModule(state:ModuleState):Array<{what:String, span:SourceSpan}> {
+		var targetPath = state.source.path,
+			targetSource = state.source,
+			ast = state.ast,
+			program = semantic.program,
+			tables = semantic.declarations,
+			seenTypes:Map<String, Bool> = [],
+			typeEntries:Array<{path:String, run:() -> Void}> = [],
+			moduleEntries:Array<{what:String, span:SourceSpan, line:Int}> = [],
+			result:Array<{what:String, span:SourceSpan}> = [];
+
+		function matchesState(span:SourceSpan):Bool
+			return span.file.origin == targetSource || Paths.equals(span.file.path, targetPath);
+
+		function currentSpan(semSpan:SourceSpan, semMeta:Null<Array<AstMetadata>>,
+				curSpan:Null<SourceSpan>, curMeta:Null<Array<AstMetadata>>):{
+					span:SourceSpan,
+					meta:Null<Array<AstMetadata>>
+				} {
+			if (semSpan.file.origin != targetSource && curSpan != null && curSpan.file.origin == targetSource)
+				return {span: curSpan, meta: curMeta};
+			return {span: semSpan, meta: semMeta};
+		}
+
+		function recordType(what:String, semSpan:SourceSpan, semMeta:Null<Array<AstMetadata>>,
+				curSpan:Null<SourceSpan>, curMeta:Null<Array<AstMetadata>>):Void {
+			var resolved = currentSpan(semSpan, semMeta, curSpan, curMeta);
+			if (matchesState(resolved.span) && !hasComment(resolved.span, resolved.meta))
+				result.push({what: what, span: resolved.span});
+		}
+
+		function recordModule(what:String, semSpan:SourceSpan, semMeta:Null<Array<AstMetadata>>,
+				curSpan:Null<SourceSpan>, curMeta:Null<Array<AstMetadata>>):Void {
+			var resolved = currentSpan(semSpan, semMeta, curSpan, curMeta);
+			if (matchesState(resolved.span) && !hasComment(resolved.span, resolved.meta))
+				moduleEntries.push({
+					what: what,
+					span: resolved.span,
+					line: resolved.span.file.lineAt(resolved.span.start)
+				});
+		}
+
+		function shortName(path:String):String
+			return compiler.core.QualifiedName.last(path);
+
+		function hasInherited(owner:String, name:String):Bool {
+			var supertype = overridden(owner, name);
+			return supertype != null && inheritedComment(supertype, name) != null;
+		}
+
+		function findAstField(fields:Null<Array<AstField>>, name:String, isStatic:Bool):Null<AstField> {
+			if (fields == null)
+				return null;
+			for (field in fields)
+				if (field.name == name && field.isStatic == isStatic)
+					return field;
+			return null;
+		}
+
+		function findAstMethod(methods:Null<Array<AstFunction>>, name:String, isStatic:Bool):Null<AstFunction> {
+			if (methods == null)
+				return null;
+			for (method in methods)
+				if (method.name == name && method.isStatic == isStatic)
+					return method;
+			return null;
+		}
+
+		function checkFields(owner:String, typeLabel:String, fieldList:Array<AstField>, publicByDefault:Bool,
+				isModule:Bool, curFields:Null<Array<AstField>>):Void {
+			for (field in fieldList) {
+				if (!field.visibility.reachable(publicByDefault) || field.visibility.isInternal())
+					continue;
+				var semSpan = field.declarationSpan ?? field.span,
+					cur = curFields == null ? null : findAstField(curFields, field.name, field.isStatic),
+					resolved = currentSpan(semSpan, field.metadata,
+						cur == null ? null : (cur.declarationSpan ?? cur.span),
+						cur == null ? null : cur.metadata);
+				if (!matchesState(resolved.span))
+					continue;
+				if (hasComment(resolved.span, resolved.meta))
+					continue;
+				if (!isModule && !field.isStatic && hasInherited(owner, field.name))
+					continue;
+				var kind = field.readAccess == null && field.writeAccess == null ? "field" : "property",
+					what = '$kind "$typeLabel.${field.name}"';
+				if (isModule)
+					moduleEntries.push({
+						what: what,
+						span: resolved.span,
+						line: resolved.span.file.lineAt(resolved.span.start)
+					});
+				else
+					result.push({what: what, span: resolved.span});
+			}
+		}
+
+		function checkMethods(owner:String, typeLabel:String, methodList:Array<AstFunction>, publicByDefault:Bool,
+				isAbstract:Bool, curMethods:Null<Array<AstFunction>>):Void {
+			for (method in methodList) {
+				if (has(method.metadata, InterfaceFieldAccessors.GENERATED) || method.interfaceDefault != null)
+					continue;
+				var isPublic = method.visibility == AstVisibility.Unwritten ? (method.isOverride == true
+					? inheritedVisibility(owner, method.name) : publicByDefault) : method.visibility.reachable(false);
+				var operatorText = isAbstract && method.isStatic ? annotationArguments(method.metadata, "op") : [],
+					conversion:Null<String> = isAbstract && method.isStatic && has(method.metadata, "from") ? "from"
+						: isAbstract && has(method.metadata, "to") ? "to" : null;
+				if (!isPublic && operatorText.length == 0 && conversion == null)
+					continue;
+				if (method.visibility.isInternal())
+					continue;
+				var cur = curMethods == null ? null : findAstMethod(curMethods, method.name, method.isStatic),
+					resolved = currentSpan(method.span, method.metadata,
+						cur == null ? null : cur.span,
+						cur == null ? null : cur.metadata);
+				if (!matchesState(resolved.span) || hasComment(resolved.span, resolved.meta))
+					continue;
+				if (isPublic) {
+					var isCtor = method.name == "new",
+						inherited = !method.isStatic && !isCtor && hasInherited(owner, method.name);
+					if (!inherited) {
+						var kind = isCtor ? "constructor" : "method";
+						result.push({what: '$kind "$typeLabel.${method.name}"', span: resolved.span});
+					}
+				}
+				if (operatorText.length > 0)
+					result.push({what: 'operator "$typeLabel.${operatorText[0]}"', span: resolved.span});
+				if (conversion != null)
+					result.push({what: 'conversion "$typeLabel.$conversion"', span: resolved.span});
+			}
+		}
+
+		function addClass(decl:AstClass, cur:Null<AstClass>):Void {
+			if (decl.visibility == AstVisibility.Private || TypeStatics.ownerOf(decl.name) != null)
+				return;
+			if (decl.name == ModuleFields.storageName(state.name))
+				return;
+			if (seenTypes.exists(decl.name))
+				return;
+			seenTypes.set(decl.name, true);
+			var current = semantic.currentClass(decl);
+			if (current.visibility.isInternal())
+				return;
+			var label = shortName(current.name),
+				isExtern = current.isExtern == true,
+				publicByDefault = isExtern || has(current.metadata, "publicFields");
+			typeEntries.push({path: current.name,
+				run: () -> {
+					var curDecl = cur,
+						needCur = curDecl != null && current.span.file.origin != targetSource;
+					recordType('${isExtern ? "extern" : "class"} "$label"', current.span, current.metadata,
+						curDecl == null ? null : curDecl.span, curDecl == null ? null : curDecl.metadata);
+					checkFields(current.name, label, current.fields, publicByDefault, false,
+						needCur && curDecl != null ? curDecl.fields : null);
+					checkMethods(current.name, label, current.methods, publicByDefault, false,
+						needCur && curDecl != null ? curDecl.methods : null);
+				}
+			});
+		}
+
+		function addInterface(decl:AstInterface, cur:Null<AstInterface>):Void {
+			if (decl.visibility == AstVisibility.Private || decl.visibility.isInternal() || seenTypes.exists(decl.name))
+				return;
+			seenTypes.set(decl.name, true);
+			var label = shortName(decl.name);
+			typeEntries.push({path: decl.name,
+				run: () -> {
+					var curDecl = cur,
+						needCur = curDecl != null && decl.span.file.origin != targetSource;
+					recordType('interface "$label"', decl.span, decl.documentationMetadata,
+						curDecl == null ? null : curDecl.span,
+						curDecl == null ? null : curDecl.documentationMetadata);
+					checkFields(decl.name, label, decl.fields, true, false,
+						needCur && curDecl != null ? curDecl.fields : null);
+					checkMethods(decl.name, label, decl.methods, true, false,
+						needCur && curDecl != null ? curDecl.methods : null);
+				}
+			});
+		}
+
+		function addAlias(decl:AstTypeAlias, cur:Null<AstTypeAlias>):Void {
+			if (decl.visibility == AstVisibility.Private || decl.visibility.isInternal() || seenTypes.exists(decl.name))
+				return;
+			seenTypes.set(decl.name, true);
+			var label = shortName(decl.name);
+			typeEntries.push({path: decl.name,
+				run: () -> {
+					var curDecl = cur;
+					recordType('typedef "$label"', decl.span, decl.metadata,
+						curDecl == null ? null : curDecl.span, curDecl == null ? null : curDecl.metadata);
+				}
+			});
+		}
+
+		function addEnum(decl:AstEnum, cur:Null<AstEnum>):Void {
+			if (decl.visibility == AstVisibility.Private || decl.visibility.isInternal() || seenTypes.exists(decl.name))
+				return;
+			seenTypes.set(decl.name, true);
+			var label = shortName(decl.name);
+			typeEntries.push({path: decl.name,
+				run: () -> {
+					var curDecl = cur,
+						needCur = curDecl != null && decl.span.file.origin != targetSource;
+					recordType('enum "$label"', decl.span, decl.metadata,
+						curDecl == null ? null : curDecl.span, curDecl == null ? null : curDecl.metadata);
+					for (entry in decl.cases) {
+						var curCaseSpan:Null<SourceSpan> = null,
+							curCaseMeta:Null<Array<AstMetadata>> = null;
+						if (needCur && curDecl != null)
+							for (c in curDecl.cases)
+								if (c.name == entry.name) {
+									curCaseSpan = c.span;
+									curCaseMeta = c.metadata;
+									break;
+								}
+						recordType('case "$label.${entry.name}"', entry.span, entry.metadata, curCaseSpan, curCaseMeta);
+					}
+					var storage = tables.classes.get(TypeStatics.storageName(decl.name));
+					if (storage != null) {
+						var currentStorage = semantic.currentClass(storage);
+						checkFields(currentStorage.name, label, currentStorage.fields, false, false,
+							needCur && curDecl != null ? curDecl.fields : null);
+					}
+					for (constant in decl.constants ?? [])
+						if (constant.visibility.reachable(false) && !constant.visibility.isInternal()) {
+							var curConstSpan:Null<SourceSpan> = null,
+								curConstMeta:Null<Array<AstMetadata>> = null;
+							if (needCur && curDecl != null)
+								for (c in curDecl.constants ?? [])
+									if (c.name == constant.name) {
+										curConstSpan = c.span;
+										curConstMeta = c.metadata;
+										break;
+									}
+							recordType('field "$label.${constant.name}"', constant.span, constant.metadata,
+								curConstSpan, curConstMeta);
+						}
+					var methods = [for (method in decl.methods ?? []) if (!EnumConstants.isGetter(method.name)) method];
+					checkMethods(decl.name, label, methods, false, false,
+						needCur && curDecl != null ? curDecl.methods : null);
+				}
+			});
+		}
+
+		function addAbstract(decl:AstAbstract, cur:Null<AstAbstract>):Void {
+			if (decl.visibility == AstVisibility.Private || decl.visibility.isInternal() || seenTypes.exists(decl.name))
+				return;
+			seenTypes.set(decl.name, true);
+			var label = shortName(decl.name),
+				isExtern = decl.isExtern == true,
+				publicByDefault = isExtern || has(decl.metadata, "publicFields"),
+				kind = decl.isRawEnum == true ? "enum" : "abstract";
+			typeEntries.push({path: decl.name,
+				run: () -> {
+					var curDecl = cur,
+						needCur = curDecl != null && decl.span.file.origin != targetSource;
+					recordType('$kind "$label"', decl.span, decl.metadata,
+						curDecl == null ? null : curDecl.span, curDecl == null ? null : curDecl.metadata);
+					checkFields(decl.name, label, decl.fields, publicByDefault, false,
+						needCur && curDecl != null ? curDecl.fields : null);
+					var storage = tables.classes.exists(TypeStatics.storageName(decl.name))
+						? tables.classes.get(TypeStatics.storageName(decl.name)) : null;
+					if (storage != null) {
+						var currentStorage = semantic.currentClass(storage);
+						checkFields(currentStorage.name, label, currentStorage.fields, publicByDefault, false,
+							needCur && curDecl != null ? curDecl.fields : null);
+					}
+					checkMethods(decl.name, label, decl.methods, publicByDefault, true,
+						needCur && curDecl != null ? curDecl.methods : null);
+					var values = decl.values;
+					if (values != null) {
+						for (value in values) {
+							if (decl.isRawEnum != true && value.visibility == AstVisibility.Private)
+								continue;
+							var curValSpan:Null<SourceSpan> = null,
+								curValMeta:Null<Array<AstMetadata>> = null;
+							if (needCur && curDecl != null) {
+								var curValues = curDecl.values;
+								if (curValues != null)
+									for (v in curValues)
+										if (v.name == value.name) {
+											curValSpan = v.span;
+											curValMeta = v.metadata;
+											break;
+										}
+							}
+							recordType('case "$label.${value.name}"', value.span, value.metadata, curValSpan,
+								curValMeta);
+						}
+					}
+				}
+			});
+		}
+
+		function addModuleFunction(fn:AstFunction, name:String, cur:Null<AstFunction>):Void {
+			if (!fn.visibility.isInternal())
+				recordModule('function "${state.name}.$name"', fn.span, fn.metadata,
+					cur == null ? null : cur.span, cur == null ? null : cur.metadata);
+		}
+
+		if (ast != null) {
+			var packageName = ast.packageName;
+			for (cur in ast.classes) {
+				var path = ModuleCanonicalizer.typePath(state.name, packageName, cur.name, cur.visibility),
+					decl = tables.classes.get(path);
+				if (decl != null)
+					addClass(decl, cur);
+			}
+			for (cur in ast.interfaces) {
+				var path = ModuleCanonicalizer.typePath(state.name, packageName, cur.name, cur.visibility),
+					decl = tables.interfaces.get(path);
+				if (decl != null)
+					addInterface(decl, cur);
+			}
+			for (cur in ast.aliases) {
+				var path = ModuleCanonicalizer.typePath(state.name, packageName, cur.name, cur.visibility),
+					decl = tables.aliases.get(path);
+				if (decl != null)
+					addAlias(decl, cur);
+			}
+			for (cur in ast.enums) {
+				var path = ModuleCanonicalizer.typePath(state.name, packageName, cur.name, cur.visibility),
+					decl = tables.enums.get(path);
+				if (decl != null)
+					addEnum(decl, cur);
+			}
+			for (cur in ast.abstracts) {
+				var path = ModuleCanonicalizer.typePath(state.name, packageName, cur.name, cur.visibility),
+					decl = tables.abstracts.get(path);
+				if (decl != null)
+					addAbstract(decl, cur);
+			}
+			var storage = tables.classes.get(ModuleFields.storageName(state.name));
+			if (storage != null) {
+				var currentStorage = semantic.currentClass(storage),
+					curVars:Null<Array<AstField>> = null;
+				if (currentStorage.span.file.origin != targetSource && ast.fields != null)
+					curVars = ast.fields;
+				checkFields(currentStorage.name, state.name, currentStorage.fields, true, true, curVars);
+			}
+			var modFns = semantic.signaturesByOwner.get(state.name);
+			for (cur in ast.functions) {
+				var fn = modFns != null ? modFns.get(cur.name) : null;
+				if (fn == null)
+					fn = semantic.signatures.get(state.name + "." + cur.name);
+				if (fn == null)
+					fn = semantic.signatures.get(cur.name);
+				if (fn != null)
+					addModuleFunction(fn, cur.name, cur);
+			}
+		} else {
+			for (decl in program.classes)
+				if (matchesState(decl.span)) {
+					if (decl.name == ModuleFields.storageName(state.name))
+						checkFields(decl.name, state.name, decl.fields, true, true, null);
+					else
+						addClass(decl, null);
+				}
+			for (decl in program.interfaces)
+				if (matchesState(decl.span))
+					addInterface(decl, null);
+			for (decl in program.aliases)
+				if (matchesState(decl.span))
+					addAlias(decl, null);
+			for (decl in program.enums)
+				if (matchesState(decl.span))
+					addEnum(decl, null);
+			for (decl in program.abstracts)
+				if (matchesState(decl.span))
+					addAbstract(decl, null);
+			var prefix = state.name + ".";
+			for (fn in program.functions)
+				if (matchesState(fn.span)) {
+					var name = fn.name.removePrefix(prefix);
+					addModuleFunction(fn, name, null);
+				}
+		}
+
+		typeEntries.sort((left, right) -> left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+		for (entry in typeEntries)
+			entry.run();
+		moduleEntries.sort( (left, right) -> left.line - right.line);
+		for (entry in moduleEntries)
+			result.push({what: entry.what, span: entry.span});
+		return result;
+	}
+
 
 	function model(described:Array<String>, filter:Null<Map<String, Bool>>):ApiModel {
 		var types:Array<ApiDeclaration> = [],

@@ -1,6 +1,6 @@
 package compiler.compilation;
 
-import compiler.Compiler.CompileResult;
+import compiler.CompilerBase.BaseCompileResult;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.core.ErrorStream;
@@ -51,7 +51,7 @@ class CompilationPipeline {
 	public static function compile(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,
 			transactionStartedAt:Float, snapshotDoneAt:Float, frontendStartedAt:Float, indexSemantics = true,
-			?publicationBaseline:compiler.compilation.CompilerPublication.PublishedBaseline):CompileResult {
+			?publicationBaseline:compiler.compilation.CompilerPublication.PublishedBaseline):BaseCompileResult {
 		var indexSemantics = indexSemantics ?? true;
 		// What the last build's stages kept, and the bodies it left unpacked, when its host had no moment between the builds to
 		// pack them (`CompilerSession.betweenBuilds`).

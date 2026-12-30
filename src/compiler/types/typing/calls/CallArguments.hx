@@ -55,6 +55,35 @@ class CallArguments {
 	 * `call` with type arguments `written` for its callee (`decode<User>(bytes)`), typed as it is without them while its
 	 * callee's resolution binds them to its type parameters.
 	 */
+	public function typeGenericCallColumnarId(body:compiler.syntax.AstBody, callId:compiler.syntax.AstBody.AstExprId,
+			written:Array<AstType>, span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		var entry = {span: span, types: ([]: Array<CompilerType>), taken: false};
+		writtenTypeArguments.push(entry);
+		var typedId = try {
+			for (type in written)
+				entry.types.push(session.declarations.resolve(type, span, session.currentContext.typeSubstitutions));
+			bodyTyper.typeColumnarExpressionId(body, callId, scope, expectedType);
+		} catch (error:CompileError) {
+			writtenTypeArguments.remove(entry);
+			// Haxe reads `f(a < b, c > (d))` as two comparisons, which fail to type as a call (CALL_TYPE_ARGUMENTS.md).
+			if (!entry.taken)
+				error.diagnostic.notes.push("if \"<\" and \">\" compare here, put each comparison in parentheses");
+			throw error;
+		}
+		writtenTypeArguments.remove(entry);
+		if (!entry.taken)
+			fail(DiagnosticCode.CALL_FORM, '"${columnarCalleeName(body, callId)}" takes no type arguments of its own',
+				span);
+		return typedId;
+	}
+
+	static function columnarCalleeName(body:compiler.syntax.AstBody, callId:compiler.syntax.AstBody.AstExprId):String
+		return switch body.exprKindAt(callId) {
+			case KCall: compiler.core.QualifiedName.last(body.strings[body.exprArg0At(callId)]);
+			case KMethodCall: compiler.core.QualifiedName.last(body.strings[body.exprArg1At(callId)]);
+			default: "";
+		};
+
 	public function typeGenericCallId(call:AstExpression, written:Array<AstType>, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExprId {
 		var entry = {span: span, types: ([]: Array<CompilerType>), taken: false};
@@ -129,12 +158,27 @@ class CallArguments {
 		return output;
 	}
 
+	/** Highlights only the extra argument(s) when a call passes too many, keeping `callSpan` when too few. */
+	public static function aritySpan(arguments:AstExprList, maxExpected:Int, callSpan:SourceSpan):SourceSpan {
+		if (maxExpected >= 0 && arguments.length > maxExpected)
+			return arguments.span(maxExpected).merge(arguments.span(arguments.length - 1));
+		return callSpan;
+	}
+
+	/** Validates exact argument count, highlighting only extra argument(s) when too many are supplied. */
+	public static function checkExactArity(arguments:AstExprList, expected:Int, message:String,
+			callSpan:SourceSpan):Void {
+		if (arguments.length != expected)
+			throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM, message,
+				aritySpan(arguments, expected, callSpan)));
+	}
+
 	/** Columnar version of `typeCallArguments`. */
 	public function typeCallArgumentsId(arguments:AstExprList, expected:Array<CompilerType>, scope:Scope,
 			name:String, span:SourceSpan):Array<TypedExprId> {
 		if (arguments.length != expected.length)
 			fail(DiagnosticCode.CALL_FORM, '"$name" expects ${expected.length} arguments, got ${arguments.length}',
-				span);
+				aritySpan(arguments, expected.length, span));
 		return [
 			for (i in 0...arguments.length)
 				bodyTyper.coerceArgumentId(bodyTyper.typeArgumentId(arguments, i, scope, expected[i]), expected[i],
@@ -169,13 +213,17 @@ class CallArguments {
 	public function typeDeclaredCallArgumentsId(arguments:AstExprList, callee:AstFunction,
 			scope:Scope, name:String, span:SourceSpan,
 			?substitutions:Map<String, CompilerType>, virtualCall:Bool = false,
-			leadingId:TypedExprId = TypedExprId.NONE):Array<TypedExprId> {
+			leadingId:TypedExprId = TypedExprId.NONE, ?semanticCallee:String):Array<TypedExprId> {
 		var offset = leadingId == TypedExprId.NONE ? 0 : 1;
-		arguments = NamedArguments.bind(callee.arguments, arguments, offset, name);
+		var namedArgs:Null<Array<NamedArguments.BoundNamedArgument>> = session.keepsCheckedBodies
+			&& NamedArguments.any(arguments) ? [] : null;
+		arguments = NamedArguments.bind(callee.arguments, arguments, offset, name, namedArgs);
 		arguments = RestArguments.pack(callee.arguments, arguments, offset, span);
 		var parameters = callee.arguments,
 			declared = bodyTyper.argumentTypesOf(callee, substitutions),
 			required = parameters.length;
+		if (namedArgs != null)
+			recordNamedArgumentSpans(callee, semanticCallee ?? name, namedArgs, declared);
 		arguments = VoidArguments.fillWritten(arguments, offset == 0 ? declared : declared.slice(offset),
 			EmptyExpression(span));
 		while (required > offset && AstPredicates.isOptionalArgument(parameters[required - 1]))
@@ -184,7 +232,7 @@ class CallArguments {
 			var expected = required == parameters.length
 				? '${required - offset}' : '${required - offset} to ${parameters.length - offset}';
 			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects $expected arguments, got ${arguments.length}',
-				span);
+				aritySpan(arguments, parameters.length - offset, span));
 		}
 		var typed:Array<TypedExprId> = [],
 			types = virtualCall ? [
@@ -242,12 +290,13 @@ class CallArguments {
 	 **/
 	public function typeGenericCallArgumentsId(fn:AstFunction, arguments:AstExprList, scope:Scope,
 			span:SourceSpan, ?leading:Array<TypedExprId>,
-			?presetSubstitutions:Map<String, CompilerType>, written = false, ?callName:String):{
+			?presetSubstitutions:Map<String, CompilerType>, written = false, ?callName:String,
+			?semanticCallee:String):{
 				argumentIds:Array<TypedExprId>,
 				substitutions:Map<String, CompilerType>
 			} {
 		return typeGenericArgumentsId(BodyTyper.functionTypeParameters(fn), fn.arguments, arguments, scope, span,
-			leading, presetSubstitutions, fn, written, callName);
+			leading, presetSubstitutions, fn, written, callName, semanticCallee);
 	}
 
 	/**
@@ -256,14 +305,17 @@ class CallArguments {
 	 **/
 	public function typeGenericArgumentsId(parameters:Array<String>, declaredArguments:Array<AstArgument>,
 			arguments:AstExprList, scope:Scope, span:SourceSpan, ?leading:Array<TypedExprId>,
-			?presetSubstitutions:Map<String, CompilerType>, ?fn:AstFunction, written = false, ?callName:String):{
+			?presetSubstitutions:Map<String, CompilerType>, ?fn:AstFunction, written = false, ?callName:String,
+			?semanticCallee:String):{
 				argumentIds:Array<TypedExprId>,
 				substitutions:Map<String, CompilerType>
 			} {
 		var b = bodyTyper.activeBuilder;
 		var resolvedCallName:String = callName != null ? callName : (fn == null ? "constructor" : fn.name);
+		var namedArgs:Null<Array<NamedArguments.BoundNamedArgument>> = session.keepsCheckedBodies
+			&& NamedArguments.any(arguments) ? [] : null;
 		arguments = NamedArguments.bind(declaredArguments, arguments, leading == null ? 0 : leading.length,
-			resolvedCallName);
+			resolvedCallName, namedArgs);
 		arguments = RestArguments.pack(declaredArguments, arguments, leading == null ? 0 : leading.length, span);
 		var substitutions:Map<String, CompilerType> = presetSubstitutions == null ? [] : copyMap(presetSubstitutions),
 			typed:Array<TypedExprId> = [],
@@ -348,6 +400,24 @@ class CallArguments {
 			}
 		}
 		settleFallbacks();
+		if (namedArgs != null) {
+			var targetName = semanticCallee ?? resolvedCallName;
+			var memberwiseOwner:Null<String> = null;
+			if (fn != null && compiler.semantic.ImplicitConstructors.isMemberwise(fn)
+				&& StringTools.endsWith(targetName, ".new"))
+				memberwiseOwner = targetName.removeSuffix(".new");
+			var allBound = allTypeParametersBound(parameters, substitutions);
+			for (arg in namedArgs) {
+				var paramType:Null<CompilerType> = if (allBound && arg.position < declaredArguments.length)
+					genericInstantiation.expectedArgumentType(fn, arg.position, declaredArguments[arg.position],
+					substitutions)
+					else if (arg.position < typed.length && typed[arg.position] != TypedExprId.NONE)
+					b.exprTypeAt(typed[arg.position])
+					else null;
+				var symbolName = memberwiseOwner != null ? memberwiseOwner + "." + arg.name : targetName;
+				b.recordSemanticSpan(arg.span, symbolName, paramType);
+			}
+		}
 		for (index in firstSkipped...arguments.length) {
 			if (!NamedArguments.isDefault(arguments, index)) continue;
 			var declared = declaredArguments[offset + index];
@@ -366,6 +436,19 @@ class CallArguments {
 		if (fn != null && fn.isExtern != true)
 			ConversionResolver.recordTypeParameterInstantiations(session, fn.name, parameters, substitutions);
 		return {argumentIds: [for (argumentId in typed) requiredArgumentId(argumentId)], substitutions: substitutions};
+	}
+
+	function recordNamedArgumentSpans(callee:AstFunction, targetName:String,
+			namedArgs:Array<NamedArguments.BoundNamedArgument>, types:Array<CompilerType>):Void {
+		var b = bodyTyper.activeBuilder;
+		var memberwiseOwner:Null<String> = null;
+		if (compiler.semantic.ImplicitConstructors.isMemberwise(callee) && StringTools.endsWith(targetName, ".new"))
+			memberwiseOwner = targetName.removeSuffix(".new");
+		for (arg in namedArgs) {
+			var paramType = arg.position < types.length ? types[arg.position] : null;
+			var symbolName = memberwiseOwner != null ? memberwiseOwner + "." + arg.name : targetName;
+			b.recordSemanticSpan(arg.span, symbolName, paramType);
+		}
 	}
 
 	static function requiredArgumentId(argumentId:TypedExprId):TypedExprId {
@@ -551,7 +634,7 @@ class CallArguments {
 				required--;
 		if (arguments.length < required || arguments.length > parameters.length)
 			fail(DiagnosticCode.CALL_FORM, '$callee expects ${parameters.length} arguments, got ${arguments.length}',
-				span);
+				aritySpan(arguments, parameters.length, span));
 		var typed = [
 			for (index in 0...arguments.length)
 				bodyTyper.typeArgumentId(arguments, index, scope, parameters[index])

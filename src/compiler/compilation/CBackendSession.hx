@@ -8,6 +8,7 @@ import compiler.backend.c.HlcDirectory;
 import compiler.backend.c.HlcFile;
 import compiler.backend.hl.incremental.HlPlainBuild;
 import compiler.compilation.BackendArtifact;
+import compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches;
 import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.compilation.BackendSession.BackendTimings;
 import compiler.core.AllocationMeter;
@@ -48,7 +49,7 @@ class CBackendSession implements BackendSession {
 		var allocationAtStart = AllocationMeter.sample();
 		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
-		var session = context.session, manifestStore = session == null ? null : session.storedHlcManifest;
+		var session = context.session, hlCaches = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(session), manifestStore = hlCaches == null ? null : hlCaches.storedHlcManifest;
 		var manifestDigest = manifestStore != null ? CBuildManifest.computeDigest(ir,
 			context.options.inlineAllocation, context.sourcesKey(), context.state.lifetimeGroups) : null;
 		var previousManifest = manifestStore != null ? manifestStore.current() : null;
@@ -61,8 +62,8 @@ class CBackendSession implements BackendSession {
 				token.check();
 			return {
 				artifact: HashLinkCBuild({files: cachedFiles}),
-				assembler: null,
-				abi: abi,
+				backendState: null,
+				abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
 				reloadReasons: [],
 				changedFunctions: [],
 				requiresReload: false,
@@ -85,7 +86,8 @@ class CBackendSession implements BackendSession {
 				]
 			};
 		}
-		var plain = HlPlainBuild.trim(ir, context.options.checkReuse, session == null ? null : session.hlFunctions),
+		var hlCaches = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(session),
+			plain = HlPlainBuild.trim(ir, context.options.checkReuse, hlCaches == null ? null : hlCaches.hlFunctions),
 			assembler = HlPlainBuild.assembler(false);
 		assembler.keepsProgram = true;
 		assembler.sources = context.sourceAnchors();
@@ -102,7 +104,7 @@ class CBackendSession implements BackendSession {
 			context.options.inlineAllocation);
 		// A session keeps the files for its next build (`reuse`, the stored manifest); without one nothing reads them again.
 		var directory = session == null ? context.cDirectory : null;
-		var files = hlcModule.emit(session == null ? null : session.storedHlcUnits, context.options.checkReuse,
+		var files = hlcModule.emit(hlCaches == null ? null : hlCaches.storedHlcUnits, context.options.checkReuse,
 			directory == null ? null : new HlcDirectory(directory));
 		if (manifestHit != null && context.options.checkReuse) {
 			var diff = filesDifference(manifestHit.files(), files);
@@ -120,8 +122,8 @@ class CBackendSession implements BackendSession {
 		var builtAt = Clock.unixTime() * 1000.0;
 		return {
 			artifact: HashLinkCBuild({files: files}),
-			assembler: null,
-			abi: abi,
+			backendState: null,
+			abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
 			reloadReasons: [],
 			changedFunctions: [],
 			requiresReload: false,
@@ -159,7 +161,7 @@ class CBackendSession implements BackendSession {
 	public function reuse(previous:BackendAssemblyResult, at:Float):BackendAssemblyResult
 		return {
 			artifact: previous.artifact,
-			assembler: null,
+			backendState: null,
 			abi: previous.abi,
 			reloadReasons: [],
 			changedFunctions: [],
@@ -202,4 +204,15 @@ class CBackendSession implements BackendSession {
 		debugAssemblyMs: 0.0,
 		lowerFinalizationMs: 0.0
 	};
+
+	public function clearSnapshotCache():Void {}
+	public function withoutPatch(artifact:BackendArtifact):BackendArtifact return artifact;
+	public function patchSize(result:BackendAssemblyResult):Int return 0;
+	public function supportsRetraction():Bool return false;
+	public function liveRevision():Int return 0;
+	public function continueAfterRetraction(latest:Int):BackendSession return this;
+	public function compacting():BackendSession throw new compiler.core.InternalError("Compacting a module is a HashLink operation");
+	public function liveInitializers(generator:compiler.ir.gen.IrGenerator, typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.IrFunction> return [];
+	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>, ir:compiler.ir.Ir.IrProgram):Void {}
+	public function retainedBytes():Int return 0;
 }

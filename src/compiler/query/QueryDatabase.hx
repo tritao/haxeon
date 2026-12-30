@@ -461,8 +461,9 @@ class QueryDatabase {
 				}
 				input.seek(start + length);
 			}
-			// A store of this identity was written by a process with these tables: other tables are a broken store.
-			if (input.int() != tables.length)
+			// A store of this identity was written with these leading tables; a reader without optional backend registries may
+			// omit trailing backend-owned tables. Fewer tables or mismatched leading table names indicate a broken store.
+			if (input.int() < tables.length)
 				throw new compiler.core.InternalError("a query store segment holds other object tables");
 			var load = new compiler.query.QueryStore.QueryStoreLoad(bySaved, this, segIdx, keysLoaded, multi);
 			loadedSegments.push(new LoadedSegment(segIdx, input, bySaved, load, sectionStarts, sectionLengths,

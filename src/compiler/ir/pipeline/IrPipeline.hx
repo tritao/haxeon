@@ -48,6 +48,7 @@ import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.IrVerifier;
 import compiler.ir.IrVerifyStage;
 import compiler.ir.passes.objects.IrObjectReflection;
+import compiler.ir.passes.objects.IrReflectableTypes;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrObject;
@@ -1204,7 +1205,10 @@ class IrPipeline {
 		var functions = assembly.functions,
 			generator = assembly.generator,
 			natives = assembly.natives,
+			cNatives = assembly.cNatives,
 			objects = assembly.objects,
+			interfaces = assembly.interfaces,
+			enums = assembly.enums,
 			walk = assembly.dispatchWalk,
 			retainsObjects = context.livePatching
 				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
@@ -1213,6 +1217,7 @@ class IrPipeline {
 				for (name in assembly.reflectableObjects)
 					if (created.exists(name) || assembly.interfaceBoxes.exists(name)) name
 			],
+			entryPoint = context.entryPoint ?? "main",
 			classIds = numbersClasses(assembly, context) ? context.classIds : null,
 			memos = context.stageMemos,
 			cache = memos != null ? memos.objectReflectionCache.active(memos.checks) : null;
@@ -1220,7 +1225,11 @@ class IrPipeline {
 			&& ProgramFacts.sameObservableFieldBits(cache.facts, generator.facts)
 			&& cache.profile == context.profile.key()
 			&& cache.classIds == classIds
+			&& cache.entryPoint == entryPoint
 			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives)
+			&& cache.cNativesIn.length == cNatives.length
+			&& cache.interfacesIn.length == interfaces.length
+			&& cache.enumsIn.length == enums.length
 			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)
 			&& IrDeclarationEquality.sameStringArrays(cache.reflectableIn, reflectable)
 			&& IrDeclarationEquality.sameSymbolSet(cache.reachedIn, assembly.reachedNatives)
@@ -1231,7 +1240,8 @@ class IrPipeline {
 				if (fn != prev) {
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()
 						|| (cache.sensitiveMethodNames.exists(fn.symbol.symbolId())
-						&& !compiler.ir.reuse.IrWalkTables.sameSignature(fn, prev))) {
+						&& !compiler.ir.reuse.IrWalkTables.sameSignature(fn, prev))
+						|| !IrReflectableTypes.sameFunctionContribution(prev, fn, entryPoint)) {
 						ok = false;
 						break;
 					}
@@ -1269,18 +1279,25 @@ class IrPipeline {
 		var start = functions.length,
 			canCache = memos != null && !memos.checks,
 			nativesIn = canCache ? natives.copy() : null,
+			cNativesIn = canCache ? cNatives.copy() : null,
 			objectsIn = canCache ? objects.copy() : null,
+			interfacesIn = canCache ? interfaces.copy() : null,
+			enumsIn = canCache ? enums.copy() : null,
 			reflectableIn = canCache ? reflectable.copy() : null,
 			functionsIn = canCache ? functions.copy() : null;
+		var escapedReflectable = IrObjectReflection.usesReachedLayouts(natives, assembly.reachedNatives)
+			? IrReflectableTypes.filter(objects, interfaces, enums, functions, natives, cNatives,
+			entryPoint, reflectable, assembly.reachedNatives)
+			: reflectable;
 		assembly.generatedStart = start;
 		assembly.natives = IrObjectReflection.generate(generator.facts, natives, objects,
-			reflectable, functions, context.profile, IrProgramIndex.ofAssembly(assembly),
+			escapedReflectable, functions, context.profile, IrProgramIndex.ofAssembly(assembly),
 			assembly.reachedNatives, context.options.checkReuse,
 			derivedHelpers(IrObjectReflection.STAGE, context), classIds);
 		freezeKept(functions, context);
 		var nativesOut = assembly.natives;
-		if (canCache && memos != null && nativesIn != null && objectsIn != null && reflectableIn != null
-			&& functionsIn != null) {
+		if (canCache && memos != null && nativesIn != null && cNativesIn != null && objectsIn != null
+			&& interfacesIn != null && enumsIn != null && reflectableIn != null && functionsIn != null) {
 			var sensitiveMethodNames = new compiler.core.Symbol.SymbolMap<Bool>();
 			for (object in objectsIn)
 				for (method in object.methods)
@@ -1302,8 +1319,12 @@ class IrPipeline {
 				facts: generator.facts,
 				observableBitsPrint: generator.facts.observableBitsInput(""),
 				nativesIn: nativesIn,
+				cNativesIn: cNativesIn,
 				objectsIn: objectsIn,
+				interfacesIn: interfacesIn,
+				enumsIn: enumsIn,
 				reflectableIn: reflectableIn,
+				entryPoint: entryPoint,
 				profile: context.profile.key(),
 				classIds: classIds,
 				reachedIn: assembly.reachedNatives == null ? null : assembly.reachedNatives.copy(),

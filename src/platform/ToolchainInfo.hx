@@ -108,6 +108,9 @@ class ToolchainInfo {
 
 	/** Whether `command --version` names Clang; false when the command does not run, as for a missing cross compiler. */
 	static function isClang(command:String):Bool {
+		#if wasm
+		return false;
+		#else
 		try {
 			var process = ProcessStatus.start(command, ["--version"]);
 			var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
@@ -118,5 +121,6 @@ class ToolchainInfo {
 		} catch (_) {
 			return false;
 		}
+		#end
 	}
 }

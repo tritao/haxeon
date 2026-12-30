@@ -32,9 +32,8 @@ import compiler.query.QueryStore.QueryStoreWriter;
  * at, and a store's segment holds the values set or removed after the segment before it, as a recorded kind's results are kept
  * (`RecordedQueryKind.storedSince`); a load restores them outside any build's transaction.
  *
- * `@:generic`: one per value type, whose values are a typed column.
+ * Stores values as a shared erased column so every query kind uses one class rather than specializing per value type.
  */
-@:generic
 class WrittenQueryKind<V> extends QueryKindBase {
 	/** By key, its value as written so far, committed or not; null for none. */
 	var values:Array<Null<V>> = [];

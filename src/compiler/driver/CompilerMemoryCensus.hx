@@ -2,6 +2,8 @@ package compiler.driver;
 
 import compiler.Compiler;
 import compiler.backend.hl.incremental.HlModuleAssembler;
+import compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches;
+import compiler.compilation.HashLinkBackendSession;
 import compiler.driver.CompilerSession;
 import runtime.NumberText;
 import std.memory.Collector;
@@ -114,17 +116,20 @@ class CompilerMemoryCensus {
 		},
 			{name: "IR stage memos", release: () -> scope.stageMemos.clear()},
 			{name: "HashLink functions and assembler", release: () -> {
-				var hashLink = compiler.backend.hashLink();
+				var hashLink:Null<HashLinkBackendSession> = compiler.backend is HashLinkBackendSession ? cast compiler.backend : null;
 				if (hashLink != null) {
 					hashLink.loweredTables = null;
 					hashLink.assembler = new HlModuleAssembler();
 				}
-				scope.hlFunctions.lowered.clear();
-				scope.hlFunctions.clearWarmCaches();
+				var hlCaches = AllBackendSessionCaches.of(scope);
+				if (hlCaches != null) {
+					hlCaches.hlFunctions.lowered.clear();
+					hlCaches.hlFunctions.clearWarmCaches();
+				}
 			}
 		},
 			{name: "HashLink sections", release: () -> {
-				var hashLink = compiler.backend.hashLink();
+				var hashLink:Null<HashLinkBackendSession> = compiler.backend is HashLinkBackendSession ? cast compiler.backend : null;
 				if (hashLink != null)
 					hashLink.clearSnapshotCache();
 			}

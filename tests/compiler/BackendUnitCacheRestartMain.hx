@@ -2,6 +2,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.backend.c.HlcFile;
+import compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches;
 import compiler.query.QueryStore.StoredQueries;
 import haxe.io.Bytes;
 

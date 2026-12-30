@@ -1,6 +1,6 @@
 package compiler.doc;
 
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.doc.ApiModel.ApiMember;
@@ -40,16 +40,19 @@ class DocumentationCoverage {
 	 * module of a package that requires its documentation. None while the module has errors or no analysis kept a semantic
 	 * program, as its declarations may not be what was typed.
 	 */
-	public static function ofModule(compiler:Compiler, state:ModuleState):Array<Diagnostic> {
+	public static function ofModule(compiler:CompilerBase, state:ModuleState):Array<Diagnostic> {
 		var semantic = compiler.state.semanticProgram;
 		if (semantic == null)
 			return [];
 		for (diagnostic in state.diagnostics)
 			if (diagnostic.severity == Error)
 				return [];
-		var model = ApiModelBuilder.build(semantic, compiler.modules, [], [state.name],
-			new compiler.SourcePackages(compiler.options.sourcePackages), null, true);
-		return [for (diagnostic in missing(model)) if (diagnostic.span.file.origin == state.source) diagnostic];
+		return [
+			for (entry in ApiModelBuilder.undocumentedInModule(semantic, state))
+				new Diagnostic(DiagnosticCode.MISSING_DOCUMENTATION,
+				'Public ${entry.what} has no doc comment; document it, or make it internal if it is not for other packages',
+				entry.span)
+		];
 	}
 
 	static function isApi(source:ApiSource):Bool

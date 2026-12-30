@@ -72,6 +72,24 @@ class ProcessMemory {
 	/** What a language server's compaction must give back for its pages to move: its session is small, and so is the stop. */
 	static inline final EDITOR_COMPACT_LEAST_FREED_BYTES = 4 * MEGABYTE;
 
+	static inline final LSP_MIN_TRIGGER_BYTES:Int64 = 32 * MEGABYTE;
+	static inline final LSP_LIVE_TRIGGER_RATIO = 0.45;
+	static inline final LSP_TRIM_ALLOC_BYTES:Int64 = 64 * MEGABYTE;
+	static inline final LSP_COMPACT_ALLOC_BYTES:Int64 = 768 * MEGABYTE;
+	static inline final LSP_COMPACT_HEAP_GROWTH_BYTES:Int64 = 48 * MEGABYTE;
+	static inline final LSP_COMPACT_COPY_LIMIT_BYTES:Int64 = 64 * MEGABYTE;
+	static inline final LSP_COMPACT_MIN_FREED_BYTES:Int64 = 48 * MEGABYTE;
+	static inline final LSP_COMPACT_MIN_FREED_FRACTION = 0.10;
+
+	@:processWide("LSP allocation watermark for idle trims, which is the process's")
+	static var lspLastTrimAllocated:Int64 = 0;
+
+	@:processWide("LSP allocation watermark for idle compactions, which is the process's")
+	static var lspLastCompactAllocated:Int64 = 0;
+
+	@:processWide("LSP heap-bytes watermark for idle compactions, which is the process's")
+	static var lspLastCompactHeap:Int64 = 0;
+
 	@:processWide("the collector's count of allocated bytes at the last collection between requests, which is the process's")
 	static var allocatedAtRequestEnd:Int64 = 0;
 
@@ -115,8 +133,50 @@ class ProcessMemory {
 
 	/** Sets the policy of a language server (`haxeon lsp`), before its first request: called first, as `oneShotCompile` is. */
 	public static function languageServer():Void {
+		#if !wasm
 		Collector.allowMoving();
 		applyProfile("interactive");
+		var requested = Environment.variable("HAXEON_GC_PROFILE");
+		var profile = requested != null && requested.trim() != "" ? requested.trim().toLowerCase() : "interactive";
+		if (profile == "interactive" || profile == "lsp") {
+			if (Environment.variable("HAXEON_GC_LIVE_RATIO") == null)
+				Collector.setLiveTriggerRatio(LSP_LIVE_TRIGGER_RATIO);
+			if (Environment.variable("HAXEON_GC_MIN_TRIGGER_MB") == null)
+				Collector.setMinimumTriggerBytes(LSP_MIN_TRIGGER_BYTES);
+		}
+		#end
+	}
+
+	/**
+	 * Performs idle LSP memory maintenance after foreground work drains: trims empty collector pages once allocation
+	 * crosses `LSP_TRIM_ALLOC_BYTES`, and compacts sparse pages when both allocation and heap growth cross their bounds.
+	 */
+	public static function maintainLanguageServer():Void {
+		#if !wasm
+		var allocated = Collector.allocatedBytes();
+		if (allocated - lspLastTrimAllocated < LSP_TRIM_ALLOC_BYTES)
+			return;
+		var heap = Collector.heapBytes();
+		if (lspLastCompactHeap <= 0)
+			lspLastCompactHeap = heap;
+		if (allocated - lspLastCompactAllocated >= LSP_COMPACT_ALLOC_BYTES
+			&& heap - lspLastCompactHeap >= LSP_COMPACT_HEAP_GROWTH_BYTES) {
+			Parallel.releaseWorkers();
+			Collector.compactFreeing(LSP_COMPACT_COPY_LIMIT_BYTES, LSP_COMPACT_MIN_FREED_BYTES,
+				LSP_COMPACT_MIN_FREED_FRACTION);
+			Collector.trim();
+			QueryStoreFiles.evictMapped();
+			var after = Collector.allocatedBytes();
+			lspLastCompactAllocated = after;
+			lspLastTrimAllocated = after;
+			lspLastCompactHeap = Collector.heapBytes();
+			allocatedAtRequestEnd = after;
+			return;
+		}
+		Collector.trim();
+		lspLastTrimAllocated = allocated;
+		allocatedAtRequestEnd = allocated;
+		#end
 	}
 
 	/**

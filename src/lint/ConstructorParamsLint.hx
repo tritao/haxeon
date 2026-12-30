@@ -52,9 +52,10 @@ private typedef CtorInfo = {
  * multiple constructors, or complex/conditional assignments).
  */
 class ConstructorParamsLint {
-	public static function find(path:String, source:String, code:Array<FormatToken>):Array<ConstructorParamCandidate> {
+	public static function find(path:String, source:String, code:Array<FormatToken>,
+			?allTokens:Array<FormatToken>):Array<ConstructorParamCandidate> {
 		var bytes = Bytes.ofString(source);
-		var allTokens = new FormatScanner(new SourceFile(path, source)).scan();
+		var tokens = allTokens != null ? allTokens : new FormatScanner(new SourceFile(path, source)).scan();
 		var found:Array<ConstructorParamCandidate> = [];
 		var index = 0;
 		while (index < code.length) {
@@ -86,8 +87,8 @@ class ConstructorParamsLint {
 				continue;
 			}
 			if (!hasExternOrAbstractBeforeType(code, index)
-				&& !hasDirectiveInRange(allTokens, code[bodyOpen].start, code[bodyClose].end)) {
-				analyzeTypeBody(code, allTokens, bytes, bodyOpen + 1, bodyClose, found);
+				&& !hasDirectiveInRange(tokens, code[bodyOpen].start, code[bodyClose].end)) {
+				analyzeTypeBody(code, tokens, bytes, bodyOpen + 1, bodyClose, found);
 			}
 			index = bodyClose + 1;
 		}

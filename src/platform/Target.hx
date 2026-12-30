@@ -58,6 +58,12 @@ class Target {
 	public static function detectHost():Target {
 		if (cachedHostTarget != null)
 			return cachedHostTarget;
+		#if wasm
+		cachedHostTarget = new Target(TargetOs.Wasm, TargetArch.Wasm32,
+		#if wasmgc
+		TargetAbi.WasmGc #else TargetAbi.Wasm #end);
+		return cachedHostTarget;
+		#else
 		var system = HostSystem.systemName();
 		var os = switch system {
 			case "Windows": TargetOs.Windows;
@@ -94,6 +100,7 @@ class Target {
 		};
 		cachedHostTarget = new Target(os, arch, abi);
 		return cachedHostTarget;
+		#end
 	}
 
 	/**

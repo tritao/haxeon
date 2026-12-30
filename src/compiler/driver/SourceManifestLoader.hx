@@ -1,6 +1,6 @@
 package compiler.driver;
 
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -110,7 +110,7 @@ class SourceManifestLoader {
 	 * `dependencyRoots`: the roots whose files are a dependency's, package code (`ModuleState.packageCode`). `places`, a session's,
 	 * keeps where each file went for the next load of the same roots, which then places only the files new to it.
 	 */
-	public static function load(compiler:Compiler, roots:Array<String>, paths:Array<String>,
+	public static function load(compiler:CompilerBase, roots:Array<String>, paths:Array<String>,
 			?packageRoots:Array<PackageSourceRoot>,
 			?readSource:(String) -> Null<String>, ?dependencyRoots:Array<String>, ?places:SourcePlaces):Void {
 		var ordered = paths.copy(),

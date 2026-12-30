@@ -352,10 +352,11 @@ class AstBodyRoundTripMain {
 				assertExprEq(ea, eb, '$ctx.CheckType.expr');
 				assertTypeEq(ta, tb, '$ctx.CheckType.type');
 				assertSpanEq(spa, spb, '$ctx.CheckType.span');
-			case [IsType(ea, ta, spa), IsType(eb, tb, spb)]:
+			case [IsType(ea, ta, spa, nsa), IsType(eb, tb, spb, nsb)]:
 				assertExprEq(ea, eb, '$ctx.IsType.expr');
 				assertTypeEq(ta, tb, '$ctx.IsType.type');
 				assertSpanEq(spa, spb, '$ctx.IsType.span');
+				assertSpanEq(nsa, nsb, '$ctx.IsType.nameSpan');
 			case [SafeCast(ea, ta, spa), SafeCast(eb, tb, spb)]:
 				assertExprEq(ea, eb, '$ctx.SafeCast.expr');
 				assertTypeEq(ta, tb, '$ctx.SafeCast.type');
@@ -574,7 +575,7 @@ class AstBodyRoundTripMain {
 			Cast(eVar, null, s0),
 			Cast(eVar, NamedType("Foo"), s1),
 			CheckType(eVar, IntType, s0),
-			IsType(eVar, NamedType("Bar"), s1),
+			IsType(eVar, NamedType("Bar"), s1, s0),
 			SafeCast(eVar, NamedType("Bar"), s1),
 			TextOf(eInt, s0),
 			SwitchExpression(eVar, [{

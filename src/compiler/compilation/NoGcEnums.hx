@@ -1,6 +1,6 @@
 package compiler.compilation;
 
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.core.CancellationToken;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
@@ -63,7 +63,7 @@ class NoGcEnums {
 	 */
 	static final REFLECTION = ["Type.", "runtime.EnumOf.", "runtime.ClassOf.", "runtime.TypeTest."];
 
-	final host:Compiler;
+	final host:CompilerBase;
 	final typed:TypedProgram;
 	final facts:ProgramFacts;
 	final entry:Null<String>;
@@ -110,7 +110,7 @@ class NoGcEnums {
 	final namedTypes:Map<String, Array<Int>> = [];
 
 	/** `entry` is the entry point's function, `exports` are the functions a host calls. */
-	public function new(host:Compiler, typed:TypedProgram, facts:ProgramFacts, moduleNames:Array<String>,
+	public function new(host:CompilerBase, typed:TypedProgram, facts:ProgramFacts, moduleNames:Array<String>,
 			entry:Null<String>, exports:Array<String>, token:Null<CancellationToken>) {
 		this.host = host;
 		this.typed = typed;

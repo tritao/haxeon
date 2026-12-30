@@ -53,8 +53,8 @@ class BytesStructCalls {
 		var operationName = name == SIZE_OF ? "sizeOf" : name == ALIGN_OF ? "alignOf" : null;
 		if (operationName == null)
 			return TypedExprId.NONE;
-		if (arguments.length != 0)
-			fail(DiagnosticCode.CALL_FORM, 'Bytes.$operationName expects no arguments, got ${arguments.length}', span);
+		CallArguments.checkExactArity(arguments, 0,
+			'Bytes.$operationName expects no arguments, got ${arguments.length}', span);
 		return operationId(operationName, writtenType(operationName, null, span), [], span);
 	}
 
@@ -72,10 +72,8 @@ class BytesStructCalls {
 		if ((name != "getStruct" && name != "setStruct") || !Monomorphs.follow(b.exprTypeAt(receiverId)).match(TBytes))
 			return TypedExprId.NONE;
 		var expected = name == "getStruct" ? 1 : 2;
-		if (arguments.length != expected)
-			fail(DiagnosticCode.CALL_FORM,
-				'Bytes.$name expects $expected argument${expected == 1 ? "" : "s"}, got ${arguments.length}',
-				span);
+		CallArguments.checkExactArity(arguments, expected,
+			'Bytes.$name expects $expected argument${expected == 1 ? "" : "s"}, got ${arguments.length}', span);
 		var positionId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt), TInt, "byte position",
 			DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		if (name == "getStruct")

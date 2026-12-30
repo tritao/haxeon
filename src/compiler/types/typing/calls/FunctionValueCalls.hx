@@ -333,7 +333,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 				required--;
 		if (arguments.length < required || arguments.length > parameters.length)
 			fail(DiagnosticCode.CALL_FORM, '$callee expects ${parameters.length} arguments, got ${arguments.length}',
-				span);
+				CallArguments.aritySpan(arguments, parameters.length, span));
 		var rawIds:Array<TypedExprId> = [
 			for (index in 0...arguments.length)
 				bodyTyper.typeArgumentId(arguments, index, scope, parameters[index])
@@ -436,8 +436,9 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			count = declared.length,
 			rest = count > 0 && RestArguments.isRest(declared[count - 1].type),
 			required = ArgumentFlags.requiredCount(ArgumentFlags.ofArguments(declared), rest ? count - 1 : count);
-		if (arguments.length < required || (arguments.length > count && !rest))
-			fail(DiagnosticCode.CALL_FORM, 'Incorrect number of arguments to "$name"', span);
+		if (arguments.length < required || arguments.length > count && !rest)
+			fail(DiagnosticCode.CALL_FORM, 'Incorrect number of arguments to "$name"',
+				CallArguments.aritySpan(arguments, count, span));
 		var prepared = calls.callArguments.typeGenericCallArgumentsId(local.signature, arguments, scope, span, null,
 			preset, written),
 			type = localInstantiation(local, prepared.substitutions, span);
@@ -466,7 +467,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		if (arguments.length != local.arguments.length)
 			fail(DiagnosticCode.CALL_FORM,
 				'Function value "$name" expects ${local.arguments.length} arguments, got ${arguments.length}',
-				span);
+				CallArguments.aritySpan(arguments, local.arguments.length, span));
 		return bodyTyper.typeExpressionId(compiler.types.analysis.LocalInlineFunctions.call(local.arguments, local.body,
 			local.result, arguments.toSyntax(), span), scope, expectedType);
 	}

@@ -108,6 +108,7 @@ class DeclarationId {
 typedef RecordedChecks = {
 	final reads:DeclarationReads;
 	final kept:(name:String, path:String) -> Bool;
+	final ?keptStdlib:(path:String) -> Bool;
 	final verify:Bool;
 }
 
@@ -1325,6 +1326,7 @@ class DeclarationIndex {
 
 	/** `validateProgramSignatures` without the check of the abstracts' conversions together, which are every abstract's. */
 	public function validateSignatures(program:AstProgram, recorded:Null<RecordedChecks>):Void {
+		var keptStdlib = recorded == null ? null : recorded.keptStdlib;
 		for (decl in program.abstracts) {
 			var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
 			resolve(decl.underlying, decl.span, substitutions);
@@ -1334,6 +1336,9 @@ class DeclarationIndex {
 					decl.span);
 			for (type in decl.toTypes)
 				validateAbstractConversion(decl.name, "to", resolve(type, decl.span, substitutions), toKeys, decl.span);
+			if (keptStdlib != null && decl.span.file.isStandardLibrarySource
+				&& keptStdlib(decl.span.file.origin.path))
+				continue;
 			for (method in decl.methods)
 				resolveFunction(method, decl.name, substitutions);
 			validateIndexMethods(decl);
@@ -1349,8 +1354,11 @@ class DeclarationIndex {
 				checkClass(decl);
 		} else
 			checkRecorded(program, recorded);
-		for (fn in program.functions)
+		for (fn in program.functions) {
+			if (keptStdlib != null && fn.span.file.isStandardLibrarySource && keptStdlib(fn.span.file.origin.path))
+				continue;
 			resolveFunction(fn, fn.name);
+		}
 		var exposure = internalExposure();
 		if (exposure != null)
 			exposure.others(program);

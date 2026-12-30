@@ -1,25 +1,28 @@
 package compiler.compilation;
 
 import compiler.abi.PatchPlanner.AbiChange;
-import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.backend.BackendTarget;
-import compiler.backend.hl.incremental.HlModuleAssembler;
+import compiler.compilation.BackendRegistry.BackendAbiBaseline;
+import compiler.compilation.BackendRegistry.BackendBuildState;
 import compiler.core.AllocationMeter.PhaseAllocation;
 import compiler.core.CancellationToken;
 import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrFunction;
+import compiler.ir.gen.IrGenerator;
+import compiler.types.TypedAst.TypedProgram;
 
 /** What a backend made of one build's IR. */
 typedef BackendAssemblyResult = {
 	final artifact:BackendArtifact;
 
-	/** The assembler the build left (HashLink; null for another backend); a reused result gives it back to the session. */
-	final assembler:Null<HlModuleAssembler>;
+	/** Opaque backend-owned build state (e.g. HashLink's assembler); a reused result gives it back to the session. */
+	final backendState:Null<BackendBuildState>;
 
 	/**
-	 * The runtime ABI the next build plans against; null for a plain build that keeps no session, which nothing plans against or
-	 * publishes from.
+	 * Opaque backend-owned runtime ABI baseline the next build plans against; null for backends that do not live-patch or
+	 * plain builds that keep no session.
 	 */
-	final abi:Null<RuntimeAbiDescriptor>;
+	final abi:Null<BackendAbiBaseline>;
 
 	final reloadReasons:Array<AbiChange>;
 
@@ -70,18 +73,12 @@ typedef BackendTimings = {
 
 /**
  * The backend of a compilation session: what turns a build's final IR into the target's artifact, and the state it keeps from
- * one build to the next. The compiler owns one (`Compiler.backend`). A build works on the candidate's copy (`forCandidate`) and
- * the compiler adopts it with the rest of the candidate, so a failed or rejected build leaves the session's backend as it was.
+ * one build to the next. The compiler owns one (`CompilerBase.backend`). A build works on the candidate's copy (`forCandidate`)
+ * and the compiler adopts it with the rest of the candidate, so a failed or rejected build leaves the session's backend as it was.
  */
 interface BackendSession {
 	/** The target this session builds for. */
 	function backendTarget():BackendTarget;
-
-	/** This session when it is the HashLink one (live patching and its persisted identity are HashLink's), or null. */
-	function hashLink():Null<HashLinkBackendSession>;
-
-	/** This session when it is the Wasm one (its patch state and module cache), or null. */
-	function wasm():Null<WasmBackendSession>;
 
 	/** The session a candidate build works on. */
 	function forCandidate():BackendSession;
@@ -103,4 +100,34 @@ interface BackendSession {
 
 	/** Why an artifact made from the same inputs differs from `previous`, or null when it is the same artifact. */
 	function difference(previous:BackendAssemblyResult, fresh:BackendAssemblyResult):Null<String>;
+
+	/** Drops any transient source-snapshot cache retained on an acknowledged publication baseline. */
+	function clearSnapshotCache():Void;
+
+	/** Returns a cached artifact with any single-use patch payload removed. */
+	function withoutPatch(artifact:BackendArtifact):BackendArtifact;
+
+	/** Byte length of the patch payload carried by `result`, or 0 for non-patching backends. */
+	function patchSize(result:BackendAssemblyResult):Int;
+
+	/** Whether this backend holds a live revision history that can be retracted. */
+	function supportsRetraction():Bool;
+
+	/** The latest live revision number published by this backend before retracting. */
+	function liveRevision():Int;
+
+	/** Returns a session whose revision counter continues past `latest` after retracting to an older snapshot. */
+	function continueAfterRetraction(latest:Int):BackendSession;
+
+	/** Returns a session configured to lay out a fresh module (`CompilerBase.compact`). */
+	function compacting():BackendSession;
+
+	/** Generates live field initializers for newly added fields on published objects (HashLink live builds only). */
+	function liveInitializers(generator:IrGenerator, typed:TypedProgram):Array<IrFunction>;
+
+	/** Captures positional source placements and texts for live lambda alignment (HashLink live builds only). */
+	function captureLivePositions(context:CompilationContext, cached:Array<IrFunction>, ir:IrProgram):Void;
+	function retainedBytes():Int;
+	function hashLink():Null<HashLinkBackendSession>;
+	function wasm():Null<WasmBackendSession>;
 }

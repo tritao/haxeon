@@ -43,8 +43,8 @@ class RawMemoryCalls {
 			return typeFrameBytesCallId(arguments, span, expectedType);
 		if (name != "RawPtr.nullPtr" && !name.endsWith(".RawPtr.nullPtr"))
 			return TypedExprId.NONE;
-		if (arguments.length != 0)
-			fail(DiagnosticCode.CALL_FORM, 'RawPtr.nullPtr expects no arguments, got ${arguments.length}', span);
+		CallArguments.checkExactArity(arguments, 0,
+			'RawPtr.nullPtr expects no arguments, got ${arguments.length}', span);
 		if (expectedType != null)
 			switch expectedType {
 				case TAbstract(declaration, typeArguments,
@@ -96,19 +96,16 @@ class RawMemoryCalls {
 		var pointee = typeArguments[0];
 		switch name {
 			case "isNull":
-				if (arguments.length != 0)
-					fail(DiagnosticCode.CALL_FORM, "RawPtr.isNull expects no arguments", span);
+				CallArguments.checkExactArity(arguments, 0, "RawPtr.isNull expects no arguments", span);
 				return b.emitCallIds("$rawptr.isNull", b.commitExprIds([receiverId]), 1, TBool, span);
 			case "load":
-				if (arguments.length != 0)
-					fail(DiagnosticCode.CALL_FORM, "RawPtr.load expects no arguments", span);
+				CallArguments.checkExactArity(arguments, 0, "RawPtr.load expects no arguments", span);
 				if (NativeLayout.isNativeValue(pointee))
 					fail(DiagnosticCode.NATIVE_OR_CATCH,
 						"Native records are address-only and cannot be loaded by value", span);
 				return rawPointerAccessId("load", [receiverId], span);
 			case "store":
-				if (arguments.length != 1)
-					fail(DiagnosticCode.CALL_FORM, "RawPtr.store expects one value", span);
+				CallArguments.checkExactArity(arguments, 1, "RawPtr.store expects one value", span);
 				if (NativeLayout.isNativeValue(pointee))
 					fail(DiagnosticCode.NATIVE_OR_CATCH,
 						"Native records are address-only and cannot be stored by value", span);
@@ -119,23 +116,20 @@ class RawMemoryCalls {
 					"RawPtr.store value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				return rawPointerAccessId("store", [receiverId, valueId], span);
 			case "offset":
-				if (arguments.length != 1)
-					fail(DiagnosticCode.CALL_FORM, "RawPtr.offset expects one element count", span);
+				CallArguments.checkExactArity(arguments, 1, "RawPtr.offset expects one element count", span);
 				if (!TypeRepresentation.mentionsTypeParameter(pointee))
 					nativePointerStride(pointee, span);
 				var countId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt), TInt,
 					"RawPtr.offset count", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				return rawPointerAccessId("offset", [receiverId, countId], span);
 			case "byteOffset":
-				if (arguments.length != 1)
-					fail(DiagnosticCode.CALL_FORM, "RawPtr.byteOffset expects one byte count", span);
+				CallArguments.checkExactArity(arguments, 1, "RawPtr.byteOffset expects one byte count", span);
 				var countId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt), TInt,
 					"RawPtr.byteOffset count",
 					DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				return b.emitCallIds("$rawptr.byteOffset", b.commitExprIds([receiverId, countId]), 2, recvType, span);
 			case "castTo":
-				if (arguments.length != 0)
-					fail(DiagnosticCode.CALL_FORM, "RawPtr.castTo expects no arguments", span);
+				CallArguments.checkExactArity(arguments, 0, "RawPtr.castTo expects no arguments", span);
 				if (expectedType != null)
 					switch expectedType {
 						case TAbstract(declaration, castArguments,
@@ -344,8 +338,7 @@ class RawMemoryCalls {
 			element = spanElement(b.exprTypeAt(receiverId));
 		if (element == null)
 			throw new InternalError("Span.get on a value that is no Span");
-		if (arguments.length != 1)
-			fail(DiagnosticCode.CALL_FORM, 'Span.get expects 1 argument, got ${arguments.length}', span);
+		CallArguments.checkExactArity(arguments, 1, 'Span.get expects 1 argument, got ${arguments.length}', span);
 		var indexId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt), TInt, "span index",
 			DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		if (TypeRepresentation.mentionsTypeParameter(element))

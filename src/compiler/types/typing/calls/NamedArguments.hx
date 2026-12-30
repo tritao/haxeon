@@ -10,6 +10,13 @@ import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.AstPredicates;
 
+/** Exact label span of a named argument bound to parameter `position` (`NamedArguments.bind`). */
+typedef BoundNamedArgument = {
+	final name:String;
+	final position:Int;
+	final span:SourceSpan;
+}
+
 /**
  * Named arguments (`f(width: 10, height: 20)`): after its positional arguments, a call to a declared function may name the
  * parameters it passes, in the order they are declared. A parameter it skips before a named one must be optional and takes
@@ -26,7 +33,7 @@ class NamedArguments {
 	 * parameter skipped before a named one. Unchanged when no argument is named.
 	 */
 	public static function bind(parameters:Array<AstArgument>, arguments:AstExprList, leading:Int,
-			name:String):AstExprList {
+			name:String, ?recorded:Array<BoundNamedArgument>):AstExprList {
 		var first = -1;
 		for (index in 0...arguments.length)
 			if (arguments.kind(index) == KNamedArgument) {
@@ -59,6 +66,16 @@ class NamedArguments {
 						if (!AstPredicates.isOptionalArgument(parameter))
 							fail('Call of "$name" skips the required parameter "${parameter.name}"', span);
 						bound.push(DefaultArgument(span));
+					}
+					if (recorded != null) {
+						var labelEnd = span.start + argumentName.byteLength();
+						if (labelEnd > span.end)
+							labelEnd = span.end;
+						recorded.push({
+							name: argumentName,
+							position: position,
+							span: new SourceSpan(span.file, span.start, labelEnd)
+						});
 					}
 					bound.push(value);
 					next = position + 1;

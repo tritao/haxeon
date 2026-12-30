@@ -18,9 +18,8 @@ import compiler.query.QueryKind.QueryRead;
  * through the function table, which maps that version to the function the store holds: a restarted process takes the value while
  * the function it asks about is that loaded one, so a stored contribution is not made again from the function's body.
  *
- * `@:generic`: one per value type, whose values are a typed column.
+ * Shares one erased class across value types to avoid duplicating the query machinery per reference type.
  */
-@:generic
 class IrFunctionValues<V> extends QueryKindBase {
 	final database:QueryDatabase;
 

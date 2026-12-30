@@ -121,11 +121,11 @@ class Later {
 	Files.writeText(source, "println(1);\n").unwrap();
 	var hxml = '$work/normal.hxml';
 	Files.writeText(hxml, '-cp $work\n-main Statements\n--no-output\n').unwrap();
-	checkScriptError([hxml], env, log, "Expected Function, got Identifier");
+	checkScriptError([hxml], env, log, 'Expected Function, got "println"');
 
 	Files.writeText('$work/Imported.hx', "class Imported {}\nprintln(1);\n").unwrap();
 	Files.writeText(source, "import Imported;\nprintln(1);\n").unwrap();
-	checkScriptError([source], env, log, "Expected Function, got Identifier");
+	checkScriptError([source], env, log, 'Expected Function, got "println"');
 }
 
 function checkScriptError(arguments:Array<String>, env:Map<String, String>, log:String, expected:String):Void {

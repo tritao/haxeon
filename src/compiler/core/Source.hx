@@ -469,6 +469,27 @@ class SourceFile {
 		return {line: line, column: offset - lineStarts[line - 1] + 1};
 	}
 
+	/** Convert a zero-based LSP UTF-16 position to the compiler's UTF-8 byte offset, clamping past-EOF positions. */
+	public function clampedByteOffsetAt(line:Int, character:Int):Int {
+		if (line < 0 || lineStarts.length == 0)
+			return 0;
+		if (line >= lineStarts.length)
+			return bytes.length;
+		if (character <= 0)
+			return lineStarts[line];
+		var offset = lineStarts[line], end = lineEnd(line), units = 0;
+		while (offset < end && units < character) {
+			var code = bytes.get(offset),
+				width = utf8Width(code),
+				utf16 = width == 4 ? 2 : 1;
+			if (units + utf16 > character)
+				break;
+			units += utf16;
+			offset += width;
+		}
+		return offset;
+	}
+
 	/** Convert a zero-based LSP UTF-16 position to the compiler's UTF-8 byte offset. */
 	public function byteOffsetAt(line:Int, character:Int):Int {
 		if (line < 0 || character < 0 || line >= lineStarts.length)

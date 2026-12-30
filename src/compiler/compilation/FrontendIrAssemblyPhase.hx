@@ -997,15 +997,8 @@ class FrontendIrAssemblyPhase {
 			}
 		build.irCNatives = irCNatives;
 		// A live HashLink build initializes the fields it adds to running objects (see `IrProgramAssembler.liveInitializersFrom`).
-		var hashLink = context.state.backend.hashLink(),
-			published = hashLink == null ? null : hashLink.assembler;
-		build.liveInitializers = if (context.livePatching && !context.isWasmTarget() && published != null
-			&& published.isPublished()) {
-				final assembler = published;
-				IrProgramAssembler.liveInitializersFrom(generator, typedNew,
-					name -> assembler.publishedObject(name),
-					(name, field) -> assembler.publishedField(name, field));
-			} else [];
+		build.liveInitializers = context.livePatching && !context.isWasmTarget()
+			? context.state.backend.liveInitializers(generator, typedNew) : [];
 		build.objects = programObjects(build);
 		build.interfaces = keptTables != null ? keptTables.interfacesOf(generator, typedNew,
 			checkReuse) : IrProgramAssembler.interfacesFrom(generator, typedNew);
@@ -1365,7 +1358,7 @@ class FrontendIrAssemblyPhase {
 				var texts:Map<String, String> =
 					[for (state in context.state.modules) state.source.path => state.source.text],
 					sources = context.sourceAnchors(),
-					abi = session == null ? null : session.hlFunctions.abi,
+					abi = session == null ? null : { var c = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(session); c == null ? null : c.hlFunctions.abi; },
 					found:Map<String, compiler.abi.PositionalName.PositionalPlace> = [];
 				for (fn in cached)
 					if (PositionalName.is(fn.name)) {

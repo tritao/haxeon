@@ -17,7 +17,7 @@ if ! command -v cargo >/dev/null 2>&1 || ! cargo --version >/dev/null 2>&1; then
   exit 0
 fi
 
-example_dir="$repo_dir/docs/guides/examples/04-calling-c-and-cpp/rust-demo"
+example_dir="$repo_dir/docs/guides/examples/07-calling-rust/rust-demo"
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-native-cargo.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 

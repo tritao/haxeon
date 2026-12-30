@@ -41,6 +41,8 @@ interface BodyTyping {
 	function typeColumnarBlockExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
 			scope:Scope, expectedType:Null<CompilerType>,
 			softExpected:Bool = false):compiler.types.TypedBody.TypedExprId;
+	function typeColumnarVariableId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
+			expectedType:Null<CompilerType>, receiver:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeVariableExpressionId(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
 			scope:Scope, expectedType:Null<CompilerType>, ?bound:compiler.types.analysis.Scope.LocalBinding,
 			rawGeneric:Bool = false, receiver:Bool = false):compiler.types.TypedBody.TypedExprId;

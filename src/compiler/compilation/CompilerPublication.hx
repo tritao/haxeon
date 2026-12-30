@@ -1,12 +1,12 @@
 package compiler.compilation;
 
-import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
+import compiler.compilation.BackendRegistry.BackendAbiBaseline;
 import compiler.core.InternalError;
 
 /** Runtime revision and ABI last acknowledged by the host. */
 typedef PublishedBaseline = {
 	final revision:Int;
-	final abi:Null<RuntimeAbiDescriptor>;
+	final abi:Null<BackendAbiBaseline>;
 	final backendAvailable:Bool;
 }
 
@@ -14,7 +14,7 @@ typedef PublishedBaseline = {
 typedef PendingPublication = {
 	final baseline:PublishedBaseline;
 	final revision:Int;
-	final abi:Null<RuntimeAbiDescriptor>;
+	final abi:Null<BackendAbiBaseline>;
 	/** The state the build started from, which rejecting or retracting the publication returns to. */
 	final snapshot:SessionState;
 }
@@ -31,7 +31,7 @@ typedef PublicationStatus = {
 typedef PublicationPersistence = {
 	final tracking:Bool;
 	final revision:Int;
-	final abi:Null<RuntimeAbiDescriptor>;
+	final abi:Null<BackendAbiBaseline>;
 }
 
 /** Internal states of the compiler-to-runtime publication transaction. */
@@ -68,7 +68,7 @@ class CompilerPublication {
 
 	public function new() {}
 
-	public function enable(revision:Int = 0, ?abi:RuntimeAbiDescriptor, backendAvailable:Bool = false):Void
+	public function enable(revision:Int = 0, ?abi:BackendAbiBaseline, backendAvailable:Bool = false):Void
 		state = switch state {
 			case Untracked: Ready({revision: revision ?? 0, abi: abi, backendAvailable: backendAvailable ?? false});
 			case Ready(_): state;
@@ -83,7 +83,7 @@ class CompilerPublication {
 		}
 
 	/** `abi` is null for a build that keeps no session (`BackendAssemblyResult.abi`). */
-	public function candidate(revision:Int, abi:Null<RuntimeAbiDescriptor>, snapshot:SessionState):Void {
+	public function candidate(revision:Int, abi:Null<BackendAbiBaseline>, snapshot:SessionState):Void {
 		switch state {
 			case Untracked:
 			case Ready(baseline):
@@ -126,9 +126,7 @@ class CompilerPublication {
 		candidate.snapshot.lastProgramFacts = null;
 		candidate.snapshot.semanticProgram = null;
 		candidate.snapshot.semanticProgramAt = 0;
-		var hashLink = candidate.snapshot.backend.hashLink();
-		if (hashLink != null)
-			hashLink.clearSnapshotCache();
+		candidate.snapshot.backend.clearSnapshotCache();
 		acknowledged.push(candidate);
 		if (acknowledged.length > RETRACTABLE)
 			acknowledged.shift();

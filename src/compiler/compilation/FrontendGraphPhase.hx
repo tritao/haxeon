@@ -177,7 +177,7 @@ class FrontendGraphPhase {
 		build.names = names;
 		build.initializationClasses = initializationClasses;
 		compiler.modules.CodeIdentityTable.refresh(context, names, build.rollbackModules);
-		if (context.session != null || context.livePatching || context.options.checkReuse)
+		if (!context.analysisOnly && (context.session != null || context.livePatching || context.options.checkReuse))
 			for (name in names) {
 				var state = modules.get(name);
 				if (state != null && state.ast != null && state.outline == null)
@@ -318,7 +318,8 @@ class FrontendGraphPhase {
 			phaseStarted = now();
 			context.moduleAnalyzer.addTypeDependencies(state);
 			build.graphDependencyMs += now() - phaseStarted;
-			if (context.session != null || context.livePatching || context.options.checkReuse)
+			if (!context.analysisOnly
+				&& (context.session != null || context.livePatching || context.options.checkReuse))
 				state.outline = compiler.modules.ModuleOutline.of(state);
 		}
 		if (state.lastGoodRevision == state.revision && state.lastGoodAst == null)

@@ -9,6 +9,7 @@ import std.regex.Regex;
 import std.thread.Mutex;
 import std.thread.Semaphore;
 
+#if !wasm
 private class PoolWorker {
 	public final wake = new Semaphore();
 	public var job:Null<() -> Void> = null;
@@ -63,6 +64,8 @@ private class PoolWorker {
 	}
 }
 
+#end
+
 /**
  * Runs independent pieces of work on several threads, the caller's among them. A piece is an index: `work(index)` must write
  * only what belongs to its index, such as a slot of an array the caller sized, and read nothing another piece writes. The caller
@@ -73,8 +76,10 @@ class Parallel {
 	@:processWide("synchronizes access to the shared worker pool")
 	static final poolLock = new Mutex();
 
+	#if !wasm
 	@:processWide("reusable worker threads shared across parallel compiler phases")
 	static final pool:Array<PoolWorker> = [];
+	#end
 
 	@:processWide("prevents nested parallel calls from deadlocking on the shared pool")
 	static var poolBusy = false;
@@ -132,6 +137,9 @@ class Parallel {
 	 * or `nproc` elsewhere.
 	 */
 	public static function logicalProcessors():Null<Int> {
+		#if wasm
+		return 1;
+		#else
 		var envCount = parsePositiveInt(Environment.variable("NUMBER_OF_PROCESSORS"));
 		if (envCount != null)
 			return envCount;
@@ -147,10 +155,14 @@ class Parallel {
 			case Ok(finished) if (finished.succeeded()): parsePositiveInt(finished.stdoutText());
 			case _: null;
 		}
+		#end
 	}
 
 	/** The number of processors Linux lets this process run on, as `nproc` counts them, or `null` on another system. */
 	static function allowedProcessors():Null<Int> {
+		#if wasm
+		return null;
+		#else
 		try {
 			var status = DiskFiles.readStream("/proc/self/status");
 			var list = Regex.compile("(?m)^Cpus_allowed_list:[ \\t]*([0-9,-]+)$").unwrap();
@@ -159,6 +171,7 @@ class Parallel {
 		} catch (_:Exception) {
 			return null;
 		}
+		#end
 	}
 
 	/** The number of processors a Linux list such as `0-3,8` names, or `null` when it is not one. */

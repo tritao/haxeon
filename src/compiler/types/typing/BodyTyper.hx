@@ -2258,6 +2258,20 @@ class BodyTyper implements BodyTyping {
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId
 		return BodyMemberTyper.typeBoundVariableId(this, binding, name, span, scope, expectedType);
 
+	public function typeColumnarVariableId(body:AstBody, id:AstExprId, scope:Scope,
+			expectedType:Null<CompilerType>, receiver:Bool = false):compiler.types.TypedBody.TypedExprId {
+		var name = body.strings[body.exprArg0At(id)];
+		var span = body.exprSpanAt(id);
+		var reference = body.decodeReference(body.exprArg1At(id));
+		var resultId = typeVariableExpressionId(name, span, reference, scope, expectedType, null, false, receiver);
+		if (session.keepsCheckedBodies) {
+			var effectiveName = reference != null && reference.written != null ? reference.written : name;
+			SemanticSpans.recordVariableResult(activeBuilder, resultId, effectiveName,
+				referencePrefixSpan(effectiveName, span), body.exprNameSpanAt(id), body.exprQualifierSpanAt(id));
+		}
+		return resultId;
+	}
+
 	public function typeVariableExpressionId(name:String, span:SourceSpan, reference:Null<AstReference>, scope:Scope,
 			expectedType:Null<CompilerType>, ?bound:compiler.types.analysis.Scope.LocalBinding,
 			rawGeneric:Bool = false, receiver:Bool = false):compiler.types.TypedBody.TypedExprId

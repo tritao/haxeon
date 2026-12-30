@@ -1,6 +1,6 @@
 package compiler.compilation;
 
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.Compiler.AnalysisResult;
 import compiler.compilation.FailedBodies.KeptFailure;
 import compiler.core.CancellationToken;
@@ -55,7 +55,7 @@ class AnalysisTransaction {
 	static final CLASS_HEADER_SKIP = ["methods"];
 	static final FUNCTION_BODY_SKIP = ["statements"];
 
-	final compiler:Compiler;
+	final compiler:CompilerBase;
 	final entryModule:String;
 	final token:Null<CancellationToken>;
 
@@ -95,7 +95,7 @@ class AnalysisTransaction {
 	/** Leave the other modules' bodies for later (`AnalysisRequest.defersBodies`). */
 	final defersBodies:Bool;
 
-	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>,
+	public function new(compiler:CompilerBase, entryModule:String, token:Null<CancellationToken>,
 			request:Compiler.AnalysisRequest) {
 		this.requireEntry = request.requireEntry ?? false;
 		this.lowers = request.lowers ?? false;

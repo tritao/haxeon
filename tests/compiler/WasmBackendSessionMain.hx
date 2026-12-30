@@ -42,7 +42,8 @@ class WasmBackendSessionMain {
 	static function main():Void {
 		for (target in ["wasm32", "wasm-gc"]) {
 			var warm = compiler(target);
-			expect(warm.backend.hashLink() == null && warm.backend.wasm() != null,
+			expect(!(warm.backend is compiler.compilation.HashLinkBackendSession)
+				&& (warm.backend is compiler.compilation.WasmBackendSession),
 				'$target: the session backend is not the Wasm one');
 			warm.update("Main.hx", initial);
 			var first = warm.compile("Main");

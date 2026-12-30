@@ -1289,6 +1289,8 @@ class Parser {
 		};
 	}
 
+	var lastQualifiedNameSpan:Null<SourceSpan> = null;
+
 	function parseQualifiedName():String {
 		if (recovering && isExpressionTerminator(kindOf(current()))) {
 			var span = new SourceSpan(spanOf(current()).file, startOf(current()), startOf(current()));
@@ -1303,7 +1305,9 @@ class Parser {
 					span));
 				break;
 			}
-			name = names.member(name, textOf(consumeName()));
+			var part = consumeName();
+			lastQualifiedNameSpan = spanOf(part);
+			name = names.member(name, textOf(part));
 		}
 		return name;
 	}
@@ -3828,7 +3832,10 @@ class Parser {
 		if (check(TokenKind.Identifier) && textOf(current()) == "is" && isNameToken(peekKind(1))) {
 			advance();
 			var type = parseTestedType();
-			return b.emitIsType(expression, type, b.exprSpanAt(expression).merge(spanOf(previous())));
+			var isId = b.emitIsType(expression, type, b.exprSpanAt(expression).merge(spanOf(previous())));
+			if (lastQualifiedNameSpan != null)
+				b.setExprNameSpan(isId, lastQualifiedNameSpan);
+			return isId;
 		}
 		if (startsSafeCast(0)) {
 			advance();
@@ -4463,8 +4470,10 @@ class Parser {
 				if (missingMemberName())
 					break;
 				var part = consumeName();
+				var partSpan = spanOf(part);
+				b.pushExtraSpan(partSpan);
 				name = names.member(name, textOf(part));
-				end = spanOf(part);
+				end = partSpan;
 			}
 			var referenceSpan = new SourceSpan(start.file, start.start, end.end);
 			return parsePostfix(b.emitVariable(name, referenceSpan));

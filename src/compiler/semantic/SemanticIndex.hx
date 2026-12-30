@@ -145,6 +145,7 @@ class SemanticResolutions {
 
 /** Revision-local declaration and resolved-local facts emitted by the compiler. */
 class SemanticIndex {
+	public var typeReferencesIndexed:Bool = false;
 	public final revision:Int;
 	public var symbols(get, never):Map<String, IndexedSemanticSymbol>;
 
@@ -696,6 +697,7 @@ class SemanticIndex {
 	}
 
 	public function indexTypeReferences(resolve:(String) -> Null<SemanticSymbolId>, ?token:CancellationToken):Void {
+		typeReferencesIndexed = true;
 		var started = Clock.unixTime();
 		if (token != null)
 			token.check();

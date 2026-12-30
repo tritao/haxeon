@@ -1,7 +1,7 @@
 package compiler.compilation;
 
-import compiler.Compiler;
-import compiler.Compiler.CompileResult;
+import compiler.CompilerBase;
+import compiler.CompilerBase.BaseCompileResult;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import std.time.Clock;
@@ -30,13 +30,13 @@ class StaticInitializersNeeded extends Exception {
 
 /** Owns snapshot, rollback, and publication boundaries for one compilation. */
 class CompilationTransaction {
-	final compiler:Compiler;
+	final compiler:CompilerBase;
 	final entryModule:String;
 	final token:Null<CancellationToken>;
 	final startingBackend:Null<BackendSession>;
 	final indexSemantics:Bool;
 
-	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>,
+	public function new(compiler:CompilerBase, entryModule:String, token:Null<CancellationToken>,
 			startingBackend:Null<BackendSession>,
 			indexSemantics = true) {
 		this.compiler = compiler;
@@ -46,7 +46,7 @@ class CompilationTransaction {
 		this.indexSemantics = indexSemantics ?? true;
 	}
 
-	public function run():CompileResult {
+	public function run():BaseCompileResult {
 		var attempts = 0,
 			forceDemandUnits:Null<Map<String, Bool>> = null,
 			typesStaticInitializers = false;

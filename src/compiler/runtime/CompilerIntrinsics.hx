@@ -1,7 +1,7 @@
 package compiler.runtime;
 
-import compiler.Compiler.NativeFunction;
 import compiler.core.StdlibNames;
+import compiler.runtime.NativeRegistry.NativeDefinition;
 import compiler.types.Type.CompilerType;
 
 /** Native operations emitted directly by primitive and language lowering. */
@@ -19,7 +19,7 @@ class CompilerIntrinsics {
 		[for (definition in definitions()) if (definition.pure) definition.native.name => true];
 
 	/** Immutable native definitions shared by compiler snapshots and services. */
-	public static function configuration():Array<NativeFunction>
+	public static function configuration():Array<NativeDefinition>
 		return [for (definition in definitions()) definition.native];
 
 	static function definitions():Array<IntrinsicDefinition> {
@@ -123,6 +123,6 @@ class CompilerIntrinsics {
 }
 
 private typedef IntrinsicDefinition = {
-	final native:NativeFunction;
+	final native:NativeDefinition;
 	final pure:Bool;
 }

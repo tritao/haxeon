@@ -598,7 +598,7 @@ class StatementTyper {
 	}
 
 	public function typeIncrement(name:String, delta:Int, span:SourceSpan, reference:Null<AstReference>,
-			scope:Scope):TypedStmtId {
+			scope:Scope, ?nameSpan:SourceSpan):TypedStmtId {
 		var written = name;
 		name = sourceTarget(name, span, reference, scope);
 		var dotted = name.contains("."),
@@ -618,7 +618,7 @@ class StatementTyper {
 		if (isDynamicOrNullableNumber) {
 			// Adding keeps an Int an Int; subtracting would give a Float, as `target -= 1` does.
 			var step = delta > 0 ? IntegerLiteral(1, span) : Negate(IntegerLiteral(1, span), span);
-			return incrementStore(name, step, span, reference, scope);
+			return incrementStore(name, step, span, reference, scope, nameSpan);
 		}
 		if (binding != null && !scope.isAssignedBinding(binding))
 			fail(DiagnosticCode.DEFINITE_ASSIGNMENT, 'Local "$name" may be used before assignment', span);
@@ -634,7 +634,7 @@ class StatementTyper {
 				|| ClassProperties.staticAccessor(session, staticField.owner, fieldName, true) != null
 				|| ClassProperties.staticAccessor(session, staticField.owner, fieldName, false) != null)) {
 				var step = delta > 0 ? IntegerLiteral(1, span) : Negate(IntegerLiteral(1, span), span);
-				return incrementStore(name, step, span, reference, scope);
+				return incrementStore(name, step, span, reference, scope, nameSpan);
 			}
 			if (staticField == null)
 				throw new CompileError(new Diagnostic(DiagnosticCode.INCREMENT_TARGET,
@@ -652,17 +652,34 @@ class StatementTyper {
 			var staticPlace = scope.places.staticField(staticField.owner, fieldName, true);
 			if (staticPlace != null)
 				scope.invalidateExpression(staticPlace);
-			return builder.emitStaticFieldAssignId(staticField.owner, fieldName, updatedId, span);
+			var stmtId = builder.emitStaticFieldAssignId(staticField.owner, fieldName, updatedId, span);
+			if (session.keepsCheckedBodies) {
+				var identSpan = nameSpan != null ? nameSpan : SemanticSpans.fallbackIdentSpan(span, fieldName);
+				if (identSpan != null) {
+					builder.recordExprNameSpan(oldValueId, identSpan);
+					builder.recordStmtNameSpan(stmtId, identSpan);
+				}
+			}
+			return stmtId;
 		}
 		if (!sameType(current, TInt) && !sameType(current, TFloat))
 			fail(DiagnosticCode.INCREMENT_TARGET, 'Increment requires a numeric local "$name"', span);
 		scope.invalidateExpressionsForBinding(binding);
+		var builder = b();
 		if (scope.isCaptured(binding)) {
 			if (!scope.isCellCaptured(binding))
 				fail(DiagnosticCode.MUTABLE_CAPTURE, 'Captured variable "$name" requires mutable capture cells', span);
-			return b().emitCapturedIncrement(name, current, delta, span);
+			var stmtId = builder.emitCapturedIncrement(name, current, delta, span);
+			if (session.keepsCheckedBodies)
+				SemanticSpans.recordStmtIdent(builder, stmtId,
+					nameSpan != null ? nameSpan : SemanticSpans.fallbackIdentSpan(span, name));
+			return stmtId;
 		}
-		return b().emitIncrement(binding.local, current, delta, span);
+		var stmtId = builder.emitIncrement(binding.local, current, delta, span);
+		if (session.keepsCheckedBodies)
+			SemanticSpans.recordStmtIdent(builder, stmtId,
+				nameSpan != null ? nameSpan : SemanticSpans.fallbackIdentSpan(span, name));
+		return stmtId;
 	}
 
 	/**
@@ -686,9 +703,10 @@ class StatementTyper {
 
 	/** `name = name + step`: an increment that reads and writes through the general store. */
 	function incrementStore(name:String, step:AstExpression, span:SourceSpan, reference:Null<AstReference>,
-			scope:Scope):TypedStmtId {
+			scope:Scope, ?nameSpan:SourceSpan):TypedStmtId {
 		var body = AstBody.encode([
-			Assignment(name, Add(Variable(name, span, reference), step, span), span, null, reference)
+			Assignment(name, Add(Variable(name, span, reference, nameSpan), step, span), span, null, reference,
+				nameSpan)
 		]);
 		return typeColumnarAssignment(body, body.rootStmtId(0), scope);
 	}
@@ -741,11 +759,13 @@ class StatementTyper {
 	public function typeColumnarAssignment(body:AstBody, id:AstStmtId, scope:Scope,
 			?assigned:AssignedValue):TypedStmtId
 		return typeAssignment(body.strings[body.stmtArg0At(id)], new AstExprRef(body, body.stmtArg1At(id)),
-			body.stmtSpanAt(id), body.decodeReference(body.stmtArg2At(id) >>> 2), scope, assigned);
+			body.stmtSpanAt(id), body.decodeReference(body.stmtArg2At(id) >>> 2), scope, assigned, null,
+			session.keepsCheckedBodies ? body.stmtNameSpanAt(id) : null,
+			session.keepsCheckedBodies ? body.stmtSegmentSpanAt(id, 0) : null);
 
 	/** `name = value` to the local `binding`. */
 	function localAssignment(name:String, valueExpr:AstExprRef, span:SourceSpan, scope:Scope,
-			binding:LocalBinding, ?assigned:AssignedValue):TypedStmtId {
+			binding:LocalBinding, ?assigned:AssignedValue, ?nameSpan:SourceSpan):TypedStmtId {
 		var expected = scope.declaredTypeOf(binding);
 		var builder = b();
 		var assignedId = bodyTyper.typeWrittenId(valueExpr, scope, expected);
@@ -762,6 +782,9 @@ class StatementTyper {
 			statement = builder.emitCapturedAssignId(name, valueId, span);
 		} else
 			statement = builder.emitAssignId(binding.local, valueId, span);
+		if (session.keepsCheckedBodies)
+			SemanticSpans.recordStmtIdent(builder, statement,
+				nameSpan != null ? nameSpan : SemanticSpans.fallbackIdentSpan(span, name));
 		scope.markAssignedBinding(binding);
 		scope.setMapKeySourceOf(binding, builder.exprMapKeySourceAt(valueId));
 		scope.invalidateExpressionsForBinding(binding);
@@ -772,7 +795,8 @@ class StatementTyper {
 	}
 
 	public function typeAssignment(name:String, valueExpr:AstExprRef, span:SourceSpan, reference:Null<AstReference>,
-			scope:Scope, ?assigned:AssignedValue, ?bound:LocalBinding):TypedStmtId {
+			scope:Scope, ?assigned:AssignedValue, ?bound:LocalBinding, ?nameSpan:SourceSpan,
+			?objectSpan:SourceSpan):TypedStmtId {
 		var builder = b();
 		// `_ = value;` evaluates the value and drops it on purpose: `_` names no variable there.
 		if (name == DISCARD && bound == null)
@@ -794,11 +818,11 @@ class StatementTyper {
 				var instanceOwner = thisType == null ? null : NominalInheritance.name(thisType);
 				if (instanceOwner != null && DynamicMethods.declaration(session, instanceOwner, name, false) != null)
 					return methodAssignmentId(bodyTyper.implicitReceiverId(span, scope), name, valueExpr, span, scope,
-						assigned);
+						assigned, nameSpan);
 				if (owner != null && DynamicMethods.declaration(session, owner, name, true) != null)
 					return methodAssignmentId(builder.emitClassRef(owner,
 						CompilerTypes.classValue(DeclarationId.of(owner)), span),
-						name, valueExpr, span, scope, assigned);
+						name, valueExpr, span, scope, assigned, nameSpan);
 				var instanceField = thisType == null ? null : bodyTyper.findFieldType(thisType, name);
 				if (instanceField != null) {
 					if (thisType == null)
@@ -837,8 +861,12 @@ class StatementTyper {
 					valId = session.nullSafety.guardLegacyToStrictFieldReceiverId(builder, valId, instanceField,
 						thisType);
 					valId = observableStoredId(thisType, valId, instanceField, span);
-					return builder.emitFieldAssignId(receiverId, name,
+					var stmtId = builder.emitFieldAssignId(receiverId, name,
 						session.representation.storedFieldId(builder, thisType, name, valId, span), span);
+					if (session.keepsCheckedBodies)
+						SemanticSpans.recordStmtIdent(builder, stmtId,
+							nameSpan != null ? nameSpan : SemanticSpans.fallbackIdentSpan(span, name));
+					return stmtId;
 				}
 				var staticField:Null<StaticFieldInfo> = null;
 				if (owner != null)
@@ -856,17 +884,17 @@ class StatementTyper {
 						DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)),
 						assignedType);
 				return staticStoreId(staticField.owner, name, valId, assignedType, staticField.type, span, scope,
-					assigned);
+					assigned, nameSpan);
 			}
-			return localAssignment(name, valueExpr, span, scope, binding, assigned);
+			return localAssignment(name, valueExpr, span, scope, binding, assigned, nameSpan);
 		}
 
 		var objectName = qualifier,
 			fieldName = compiler.core.QualifiedName.last(name),
-			declaredObjectId = bodyTyper.typeVariableExpressionId(objectName, span, null, scope, null, null, false,
-				true);
+			objRecvSpan = objectSpan != null && !objectName.contains(".") ? objectSpan : span,
+			declaredObjectId = bodyTyper.typeVariableExpressionId(objectName, objRecvSpan, null, scope, null, null, false, true);
 		return typeFieldAssignmentOnReceiverId(declaredObjectId, fieldName, valueExpr, span, scope, assigned,
-			BodyTyper.referencePrefixSpan(name, span), name);
+			BodyTyper.referencePrefixSpan(name, span), name, nameSpan);
 	}
 
 	public function typeColumnarIndexAssignment(body:AstBody, id:AstStmtId, scope:Scope,
@@ -1021,6 +1049,7 @@ class StatementTyper {
 		if (states != null && fieldName == AsyncPlan.STATE && body.exprKindAt(valExprId) == KIntegerLiteral
 			&& taskPlan(body, objExprId) == states.plan)
 			states.jump(body.exprArg0At(valExprId), scope);
+		var nameSpan = session.keepsCheckedBodies ? body.stmtNameSpanAt(id) : null;
 		var objId = bodyTyper.typeColumnarReceiverId(body, objExprId, scope);
 		var objType = builder.exprTypeAt(objId);
 		switch objType {
@@ -1058,18 +1087,22 @@ class StatementTyper {
 						}
 						valId = session.nullSafety.guardLegacyToStrictFieldId(builder, valId, expected, className.name);
 						valId = observableStoredId(objType, valId, expected, span);
-						return builder.emitFieldAssignId(objId, fieldName, valId, span);
+						var stmtId = builder.emitFieldAssignId(objId, fieldName, valId, span);
+						if (session.keepsCheckedBodies)
+							SemanticSpans.recordStmtIdent(builder, stmtId,
+								nameSpan != null ? nameSpan : SemanticSpans.fallbackIdentSpan(span, fieldName));
+						return stmtId;
 					}
 				}
 			default:
 		}
 		return typeFieldAssignmentOnReceiverId(objId, fieldName, new AstExprRef(body, valExprId), span, scope,
-			assigned);
+			assigned, null, null, nameSpan);
 	}
 
 	function typeFieldAssignmentOnReceiverId(declaredObjectId:TypedExprId, fieldName:String, valueExpr:AstExprRef,
 			span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>, ?receiverSpan:SourceSpan,
-			?displayName:String):TypedStmtId {
+			?displayName:String, ?nameSpan:SourceSpan):TypedStmtId {
 		var builder = b();
 		var label = displayName != null ? displayName : fieldName;
 		var objectId = TypeParameterMembers.receiverId(session, bodyTyper, builder,
@@ -1080,7 +1113,7 @@ class StatementTyper {
 		var objectType = builder.exprTypeAt(objectId);
 		if (sameType(objectType, TDynamic))
 			return dynamicFieldAssignmentId(objectId, fieldName, valueExpr, span, scope, assigned);
-		var methodStore = methodAssignmentId(objectId, fieldName, valueExpr, span, scope, assigned);
+		var methodStore = methodAssignmentId(objectId, fieldName, valueExpr, span, scope, assigned, nameSpan);
 		if (methodStore != TypedStmtId.NONE)
 			return methodStore;
 		var propertyWriteId = bodyTyper.accessorPropertyWriteId(objectId, fieldName, valueExpr, span, scope, assigned);
@@ -1102,7 +1135,7 @@ class StatementTyper {
 				valId = storedId(assigned, bodyTyper.coerceId(assignedId, staticField.type, 'field "$label"',
 					DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)), assignedType);
 			return staticStoreId(staticField.owner, fieldName, valId, assignedType, staticField.type, span, scope,
-				assigned);
+				assigned, nameSpan);
 		}
 		var platformField = PlatformAbi.field(objectType, fieldName),
 			expected = bodyTyper.fieldType(objectType, fieldName, span),
@@ -1128,7 +1161,11 @@ class StatementTyper {
 				valId = observableStoredId(objectType, valId, expected, span);
 			valId = session.representation.storedFieldId(builder, objectType, fieldName, valId, span);
 			recordTypedefMutation(session, objectType, fieldName, span);
-			builder.emitFieldAssignId(objectId, fieldName, valId, span);
+			var stmtId = builder.emitFieldAssignId(objectId, fieldName, valId, span);
+			if (session.keepsCheckedBodies)
+				SemanticSpans.recordStmtIdent(builder, stmtId,
+					nameSpan != null ? nameSpan : SemanticSpans.fallbackIdentSpan(span, fieldName));
+			stmtId;
 		};
 		if (setter != null) session.invalidateUnknownCall(scope);
 		else if (propertySetter != null) session.invalidateSetterEffects(propertySetter, fieldName, scope);
@@ -1163,7 +1200,7 @@ class StatementTyper {
 	}
 
 	function methodAssignmentId(objectId:TypedExprId, name:String, valueExpr:AstExprRef, span:SourceSpan, scope:Scope,
-			assigned:Null<AssignedValue>):TypedStmtId {
+			assigned:Null<AssignedValue>, ?nameSpan:SourceSpan):TypedStmtId {
 		var builder = b();
 		var owner = TypeValues.memberOwnerId(builder, objectId),
 			isStatic = builder.exprKindAt(objectId) == KClassRef;
@@ -1185,15 +1222,21 @@ class StatementTyper {
 			var callId = bodyTyper.propertySetterCallId(objectId, setter, valId, span);
 			return builder.emitExpressionStmtId(assigned == null ? callId : assigned.setterId(builder, callId), span);
 		}
-		return isStatic ? staticStoreId(DynamicMethods.staticOwner(session, owner), name, valId, sourceType, field.type,
-			span, scope, assigned)
-			: builder.emitFieldAssignId(objectId, name,
+		if (isStatic)
+			return staticStoreId(DynamicMethods.staticOwner(session, owner), name, valId, sourceType, field.type, span,
+				scope, assigned, nameSpan);
+		var stmtId = builder.emitFieldAssignId(objectId, name,
 			session.representation.boundaryCastId(builder, valId, field.storageType, builder.exprTypeAt(objectId)),
 			span);
+		if (session.keepsCheckedBodies)
+			SemanticSpans.recordStmtIdent(builder, stmtId,
+				nameSpan != null ? nameSpan : SemanticSpans.fallbackIdentSpan(span, name));
+		return stmtId;
 	}
 
 	function staticStoreId(owner:String, name:String, valueId:TypedExprId, assignedType:CompilerType,
-			storedType:CompilerType, span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
+			storedType:CompilerType, span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>,
+			?nameSpan:SourceSpan):TypedStmtId {
 		var builder = b();
 		var setterCallId = ClassProperties.writeStaticId(session, bodyTyper, builder, owner, name, valueId, span,
 			scope);
@@ -1201,7 +1244,11 @@ class StatementTyper {
 			return builder.emitExpressionStmtId(setterStoreId(assigned, setterCallId), span);
 		refineStaticStore(scope, owner, name, assignedType, storedType);
 		valueId = session.nullSafety.guardLegacyToStrictFieldId(builder, valueId, storedType, owner);
-		return builder.emitStaticFieldAssignId(owner, name, valueId, span);
+		var stmtId = builder.emitStaticFieldAssignId(owner, name, valueId, span);
+		if (session.keepsCheckedBodies)
+			SemanticSpans.recordStmtIdent(builder, stmtId,
+				nameSpan != null ? nameSpan : SemanticSpans.fallbackIdentSpan(span, name));
+		return stmtId;
 	}
 
 	/** A store to a static field replaces what earlier null checks said about it, and about anything reached through it. */

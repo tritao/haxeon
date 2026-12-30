@@ -11,8 +11,10 @@ import compiler.semantic.DeclarationLifecycle.DeclarationStage;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstClass;
+import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstInterface;
+import compiler.syntax.Ast.AstMetadata;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.CanonicalDigest;
@@ -581,16 +583,12 @@ class SemanticProgram {
 			var methods = withSelectedBodies(decl.name, decl.methods, replacement.methods, selected, changedSignatures,
 				null);
 			forgetReplaced(decl.methods, methods);
-			var next = copyWithMethods(decl, methods);
 			// Keep validated field types while refreshing source-bearing initializer syntax.
-			Reflect.setField(next, "span", replacement.span);
-			Reflect.setField(next, "metadata", replacement.metadata);
 			var fields = withInitializers(decl.fields, replacement.fields);
-			for (index in 0...decl.fields.length)
-				if (fields[index] != decl.fields[index])
-					declarations.declaredTypes.forgetField(decl.fields[index]);
-			Reflect.setField(next, "fields", fields);
-			classes[index] = next;
+			for (fieldIndex in 0...decl.fields.length)
+				if (fields[fieldIndex] != decl.fields[fieldIndex])
+					declarations.declaredTypes.forgetField(decl.fields[fieldIndex]);
+			classes[index] = copyClass(decl, methods, fields, replacement.metadata, replacement.span);
 			nextClassSources[index] = replacement;
 		}
 		if (!selectedAbstracts.isEmpty()) {
@@ -608,7 +606,7 @@ class SemanticProgram {
 						changedSignatures,
 						decl.typeParameters);
 					forgetReplaced(decl.methods, methods);
-					abstracts[index] = copyWithMethods(decl, methods);
+					abstracts[index] = copyAbstract(decl, methods);
 				}
 			}
 		}
@@ -824,11 +822,45 @@ class SemanticProgram {
 		}];
 	}
 
-	static function copyWithMethods<T>(declaration:T, methods:Array<AstFunction>):T {
-		var result = Reflect.copy(declaration) ?? throw new InternalError("A copy of a declaration is null");
-		Reflect.setField(result, "methods", methods);
-		return result;
-	}
+	static function copyClass(declaration:AstClass, methods:Array<AstFunction>, fields:Array<AstField>,
+			metadata:Array<AstMetadata>, span:SourceSpan):AstClass
+		return {
+			name: declaration.name,
+			nameSpan: declaration.nameSpan,
+			visibility: declaration.visibility,
+			isStruct: declaration.isStruct,
+			isExtern: declaration.isExtern,
+			isAbstract: declaration.isAbstract,
+			isFinal: declaration.isFinal,
+			typeParameters: declaration.typeParameters,
+			typeConstraints: declaration.typeConstraints,
+			metadata: metadata,
+			base: declaration.base,
+			interfaces: declaration.interfaces,
+			fields: fields,
+			methods: methods,
+			span: span
+		};
+
+	static function copyAbstract(declaration:AstAbstract, methods:Array<AstFunction>):AstAbstract
+		return {
+			name: declaration.name,
+			nameSpan: declaration.nameSpan,
+			visibility: declaration.visibility,
+			isExtern: declaration.isExtern,
+			metadata: declaration.metadata,
+			typeParameters: declaration.typeParameters,
+			typeConstraints: declaration.typeConstraints,
+			conformances: declaration.conformances,
+			underlying: declaration.underlying,
+			fromTypes: declaration.fromTypes,
+			toTypes: declaration.toTypes,
+			fields: declaration.fields,
+			methods: methods,
+			values: declaration.values,
+			isRawEnum: declaration.isRawEnum,
+			span: declaration.span
+		};
 
 	static function withBody(signature:AstFunction, body:AstFunction):AstFunction {
 		// Preserve validated declaration attributes (notably inline) when only source syntax changes.

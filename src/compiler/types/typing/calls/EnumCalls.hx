@@ -33,6 +33,7 @@ import compiler.types.typing.enums.EnumReflection;
 typedef EnumConstructorInfo = {
 	?aliasType:CompilerType,
 	?aliasName:String,
+	?caseName:String,
 	enumName:String,
 	index:Int,
 	params:Array<AstEnumParameter>,
@@ -256,9 +257,13 @@ class EnumCalls {
 			parameters = BodyTyper.functionTypeParameters(method),
 			typeArguments:Array<CompilerType> = [],
 			typedIds:Array<TypedExprId>;
+		var semanticCallee = switch type {
+			case TInstance(NominalKind.Enum, owner, _): owner.name + "." + method.name;
+			default: displayName;
+		};
 		if (parameters.length == 0)
 			typedIds = calls.callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, displayName, span,
-				substitutions);
+				substitutions, false, TypedExprId.NONE, semanticCallee);
 		else {
 			substitutions = CallArguments.copyMap(substitutions);
 			var written = calls.callArguments.bindTypeArguments(method.name, parameters, substitutions, span);
@@ -266,7 +271,7 @@ class EnumCalls {
 				&& !TypeRelations.equals(expectedType, TVoid))
 				genericInstantiation.inferTypeParameters(method.result, expectedType, parameters, substitutions, span);
 			var prepared = calls.callArguments.typeGenericCallArgumentsId(method, arguments, scope, span, null,
-				substitutions, written),
+				substitutions, written, null, semanticCallee),
 				writtenCount = prepared.argumentIds.length;
 			substitutions = prepared.substitutions;
 			var expected = genericInstantiation.instantiateId(displayName, method, prepared.argumentIds, span, scope,
@@ -295,8 +300,15 @@ class EnumCalls {
 		for (id in typedIds)
 			b.pushExpr(id);
 		var count = b.exprStack.length - mark,
-			start = b.commitExprs(mark);
-		return b.emitCallIds(helper, start, count, result, span);
+			start = b.commitExprs(mark),
+			callId = b.emitCallIds(helper, start, count, result, span);
+		switch type {
+			case TInstance(NominalKind.Enum, owner, _):
+				var resolvedName = compiler.semantic.EnumConstants.constantOf(methodName) ?? methodName;
+				b.attachExprExtra(callId, TypedExprId.NONE, null, owner.name + "." + resolvedName);
+			default:
+		}
+		return callId;
 	}
 
 	public function typeEnumConstructorId(name:String, arguments:AstExprList, expectedType:Null<CompilerType>,
@@ -306,7 +318,10 @@ class EnumCalls {
 			typedArgumentIds:Array<TypedExprId>;
 		if (instance == null && enumCase.typeParameters.length == 0)
 			instance = CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(enumCase.enumName));
-		if (NamedArguments.any(arguments))
+		var namedArgs:Null<Array<NamedArguments.BoundNamedArgument>> = null;
+		if (NamedArguments.any(arguments)) {
+			if (session.keepsCheckedBodies)
+				namedArgs = [];
 			arguments = NamedArguments.bind([
 				for (parameter in enumCase.params)
 					({
@@ -315,7 +330,8 @@ class EnumCalls {
 						span: parameter.span,
 						optional: parameter.optional
 					}:AstArgument)
-			], arguments, 0, name);
+			], arguments, 0, name, namedArgs);
+		}
 		if (instance != null)
 			arguments = VoidArguments.fillWritten(arguments, [
 				for (parameter in enumCase.params)
@@ -325,7 +341,7 @@ class EnumCalls {
 		if (arguments.length < required || arguments.length > enumCase.params.length)
 			fail(DiagnosticCode.CALL_FORM,
 				'Enum constructor "$name" expects $required to ${enumCase.params.length} arguments, got ${arguments.length}',
-				span);
+				CallArguments.aritySpan(arguments, enumCase.params.length, span));
 		if (instance == null) {
 			var parameters = enumCase.typeParameters;
 			var declared:Array<AstArgument> = [];
@@ -352,6 +368,14 @@ class EnumCalls {
 			for (parameter in enumCase.params)
 				enumParameterType(enumCase.typeParameters, parameter, instance)
 		];
+		if (namedArgs != null) {
+			var resolvedCaseName = enumCase.caseName ?? compiler.core.QualifiedName.last(name);
+			var prefix = enumCase.enumName + "." + resolvedCaseName + ".";
+			for (arg in namedArgs) {
+				var paramType = arg.position < expected.length ? expected[arg.position] : null;
+				b.recordSemanticSpan(arg.span, prefix + arg.name, paramType);
+			}
+		}
 		while (typedArgumentIds.length < expected.length)
 			typedArgumentIds.push(b.emitNullLiteral(TNull, span));
 		var checked = session.nullSafety.active();
@@ -448,6 +472,7 @@ class EnumCalls {
 				return {
 					aliasType: qualifier == enumName ? null : qualifiedType,
 					aliasName: qualifier == enumName ? null : qualifier,
+					caseName: caseName,
 					enumName: enumName,
 					index: index,
 					params: declaration.cases[index].params,
@@ -469,6 +494,7 @@ class EnumCalls {
 				if (found != null)
 					return null;
 				found = {
+					caseName: enumCase.name,
 					enumName: entry.name,
 					index: index,
 					params: enumCase.params,

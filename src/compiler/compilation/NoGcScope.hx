@@ -1,6 +1,6 @@
 package compiler.compilation;
 
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -80,7 +80,7 @@ class NoGcScope {
 
 	static inline final MAIN = PREFIX + "main";
 
-	final host:Compiler;
+	final host:CompilerBase;
 	final typed:TypedProgram;
 	final semantic:SemanticProgram;
 	final facts:ProgramFacts;
@@ -144,7 +144,7 @@ class NoGcScope {
 	/** The generator that knows `objects`, or null since one was added. */
 	var generator:Null<IrGenerator> = null;
 
-	function new(host:Compiler, typed:TypedProgram, semantic:SemanticProgram, facts:ProgramFacts,
+	function new(host:CompilerBase, typed:TypedProgram, semantic:SemanticProgram, facts:ProgramFacts,
 			exports:Array<String>, @:escaping unboxes:(String) -> Null<Bool>, withUses:Bool,
 			without:Map<String, Bool>, token:Null<CancellationToken>) {
 		this.host = host;
@@ -183,7 +183,7 @@ class NoGcScope {
 	 * Judges the islands of `moduleNames`, which `host` analysed without errors, in a program that exports `exports` and unboxes the
 	 * enums `unboxes` tells; `entry` is its entry point's function. Where not all of them pass, those nothing calls are left out.
 	 */
-	public static function judge(host:Compiler, moduleNames:Array<String>, entry:Null<String>, exports:Array<String>,
+	public static function judge(host:CompilerBase, moduleNames:Array<String>, entry:Null<String>, exports:Array<String>,
 			@:escaping unboxes:(String) -> Null<Bool>, token:Null<CancellationToken>):NoGcScopeVerdict {
 		var typed = host.state.lastTypedProgram,
 			facts = host.state.lastProgramFacts,
@@ -216,7 +216,7 @@ class NoGcScope {
 	 * The project's islands that no build of the program has: neither is one kept, exported or a method of an object, nor does other
 	 * typed code name it, but for such an island. A build lowers what its entry reaches, which it does by names typed code has.
 	 */
-	static function uncalled(host:Compiler, typed:TypedProgram, moduleNames:Array<String>, entry:Null<String>,
+	static function uncalled(host:CompilerBase, typed:TypedProgram, moduleNames:Array<String>, entry:Null<String>,
 			exports:Array<String>):Map<String, Bool> {
 		var candidates:Map<String, Bool> = [],
 			called:Array<String> = [],

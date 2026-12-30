@@ -218,8 +218,12 @@ typedef IrObjectReflectionCache = {
 	final facts:compiler.ir.pipeline.ProgramFacts;
 	final observableBitsPrint:String;
 	final nativesIn:Array<compiler.ir.Ir.IrNative>;
+	final cNativesIn:Array<compiler.ir.Ir.IrCNative>;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
+	final interfacesIn:Array<compiler.ir.Ir.IrInterface>;
+	final enumsIn:Array<compiler.ir.Ir.IrEnum>;
 	final reflectableIn:Array<String>;
+	final entryPoint:String;
 	/** The target the helpers were made for (`TargetProfile.key`). */
 	final profile:String;
 

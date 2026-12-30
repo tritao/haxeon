@@ -413,6 +413,7 @@ class TestCatalog {
 		"DemandDynamicHelpersMain",
 		"WasmClosureReceiverRuntimeMain",
 		"ReflectionTagProjectionMain",
+		"ReflectableEscapeMain",
 		"FreshDynamicObjectSetFieldMain",
 		"EnumTagReleaseSizeMain",
 		"EnumEscapeReachMain",

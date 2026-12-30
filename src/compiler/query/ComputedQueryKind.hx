@@ -27,10 +27,8 @@ typedef ComputedValueReader<V> = (compiler.query.QueryStore.QueryStoreReader, In
  * database's frame into one pool of Ints. A computation that throws ends the build: the next build drops the frames it left
  * (`QueryDatabase.newRevision`).
  *
- * `@:generic`, so each value type has a kind of its own: an erased one reads its values through the any-array accessor and casts
- * them at the caller, calls `same` through an adapter that casts both arguments, and compares two values dynamically.
+ * Shares one erased class across value types to avoid duplicating the query machinery and DynamicAccess wrappers per reference type.
  */
-@:generic
 class ComputedQueryKind<V> extends QueryKindBase {
 	final same:(V, V) -> Bool;
 	final compute:Null<(QueryDatabase, Int) -> V>;

@@ -160,6 +160,9 @@ class WasmGcModuleBuilder {
 				results: []
 			});
 		}
+		// Link built-in C runtime kernels first so their pre-encoded bodies stay at the lowest indices and
+		// do not pin guest functions behind `lastOpaque` during Wasm ICF.
+		WasmBuiltinRuntime.linkAll(module, functions, program, usedCNatives, options.standardLibrary);
 		// The program's functions come before the runtime's, so a runtime function calls any of them by index: a failed
 		// check calls `std.RuntimeError.raise` (ADR 0033).
 		WasmModulePipeline.populateMethods(program, methods);
@@ -186,7 +189,6 @@ class WasmGcModuleBuilder {
 				if (reflection != null)
 					functions.set(native.name, reflection);
 			}
-		WasmBuiltinRuntime.linkAll(module, functions, program, usedCNatives, options.standardLibrary);
 		// Reserved once every import exists and before the runtime helpers are lowered, so they all call it; its body
 		// needs every class's toString index and is defined later.
 		if (usedNatives.exists("__std_string"))

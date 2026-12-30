@@ -760,6 +760,9 @@ function checkLinks(root:String, page:String, shown:String, text:String, failure
 	for (target in targets) {
 		if (scheme.isMatch(target) || target.startsWith("#"))
 			continue;
+		var sitePath = target.split("#")[0].split("?")[0];
+		if (sitePath == "/playground" || sitePath == "/playground/")
+			continue;
 		var path = target.split("#")[0];
 		var resolved = collapsedPath(joinPath([directoryOf(page), path])),
 			relative = resolved.removePrefix(root + "/");

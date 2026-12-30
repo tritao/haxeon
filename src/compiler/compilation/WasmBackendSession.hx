@@ -4,6 +4,10 @@ import compiler.abi.RuntimeAbi;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
+import compiler.compilation.BackendRegistry.BackendAbiBaseline;
+import compiler.compilation.BackendRegistry.BackendBuildState;
+import compiler.query.QueryDatabase;
+import compiler.query.StoredBackendUnits;
 import compiler.backend.wasm.incremental.WasmBuildManifest;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchArtifact;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchState;
@@ -26,7 +30,16 @@ import std.time.Clock;
  * A Wasm module is not patched into a running host, so a build has no revision history: each build is revision 1 of a fresh
  * module, as a plain HashLink build is. Unifying Wasm patch identities with HashLink's stable function ids is a later step.
  */
+interface WasmCacheProvider extends BackendRegistry.BackendSessionCaches {
+	var storedWasmUnits(default, null):StoredBackendUnits;
+	var storedWasmManifest(default, null):compiler.backend.wasm.incremental.StoredWasmManifest;
+}
+
+typedef WasmEmitter = (compiler.ir.Ir.IrProgram, compiler.backend.Backend.BackendOptions,
+	Null<StoredBackendUnits>, ?compiler.core.SourceAnchor.SourceAnchors) -> compiler.backend.wasm.WasmCompilation;
+
 class WasmBackendSession implements BackendSession {
+	final emitter:WasmEmitter;
 	final target:BackendTarget;
 
 	/** The module this session built last. */
@@ -35,10 +48,11 @@ class WasmBackendSession implements BackendSession {
 	/** The live module's identities a replacement must keep (`WasmBackend.compilePatchBase`); null until a base is built. */
 	public var patchState(default, null):Null<WasmPatchState>;
 
-	public function new(target:BackendTarget, ?lastBytes:Bytes, ?patchState:WasmPatchState) {
+	public function new(target:BackendTarget, ?lastBytes:Bytes, ?patchState:WasmPatchState, ?emitter:WasmEmitter) {
 		this.target = target;
 		this.lastBytes = lastBytes;
 		this.patchState = patchState;
+		this.emitter = emitter != null ? emitter : (p, o, c, ?s) -> new WasmBackend().compileWithCache(p, o, c, s);
 	}
 
 	public function backendTarget():BackendTarget
@@ -62,7 +76,7 @@ class WasmBackendSession implements BackendSession {
 		return true;
 
 	public function forCandidate():BackendSession
-		return new WasmBackendSession(target, lastBytes, patchState);
+		return new WasmBackendSession(target, lastBytes, patchState, emitter);
 
 	/** The options a build runs the backend with: the request's (`Compiler.backendOptions`), or the defaults for the target. */
 	public function options(context:CompilationContext):BackendOptions {
@@ -115,7 +129,9 @@ class WasmBackendSession implements BackendSession {
 		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
 		var opts = options(context);
-		var session = context.session, manifestStore = session == null ? null : session.storedWasmManifest;
+		var session = context.session;
+		var wasmCaches:Null<WasmCacheProvider> = session != null && session.backendCaches is WasmCacheProvider ? cast session.backendCaches : null;
+		var manifestStore = wasmCaches == null ? null : wasmCaches.storedWasmManifest;
 		var manifestDigest = manifestStore != null ? WasmBuildManifest.computeDigest(ir, opts,
 			opts.sources != null ? context.sourcesKey() : "", auditsNoGc(context)) : null;
 		var previousManifest = manifestStore != null ? manifestStore.current() : null;
@@ -132,8 +148,8 @@ class WasmBackendSession implements BackendSession {
 				token.check();
 			return {
 				artifact: WasmBuild({bytes: bytes}),
-				assembler: null,
-				abi: abi,
+				backendState: null,
+				abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
 				reloadReasons: [],
 				changedFunctions: [],
 				requiresReload: false,
@@ -156,8 +172,8 @@ class WasmBackendSession implements BackendSession {
 				]
 			};
 		}
-		var compiled = new WasmBackend().compileWithCache(ir, opts,
-			session == null ? null : session.storedWasmUnits,
+		var compiled = emitter(ir, opts,
+			{ var wc:Null<WasmCacheProvider> = context.session != null && context.session.backendCaches is WasmCacheProvider ? cast context.session.backendCaches : null; wc == null ? null : wc.storedWasmUnits; },
 			auditsNoGc(context) ? context.sourceAnchors() : null),
 			bytes = compiled.artifact.bytes;
 		if (manifestHit != null && context.options.checkReuse) {
@@ -180,8 +196,8 @@ class WasmBackendSession implements BackendSession {
 			token.check();
 		return {
 			artifact: WasmBuild({bytes: bytes}),
-			assembler: null,
-			abi: abi,
+			backendState: null,
+			abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
 			reloadReasons: [],
 			changedFunctions: [],
 			requiresReload: false,
@@ -209,7 +225,7 @@ class WasmBackendSession implements BackendSession {
 	public function reuse(previous:BackendAssemblyResult, at:Float):BackendAssemblyResult
 		return {
 			artifact: previous.artifact,
-			assembler: null,
+			backendState: null,
 			abi: previous.abi,
 			reloadReasons: previous.reloadReasons,
 			changedFunctions: previous.changedFunctions,
@@ -268,4 +284,14 @@ class WasmBackendSession implements BackendSession {
 		debugAssemblyMs: 0.0,
 		lowerFinalizationMs: 0.0
 	};
+
+	public function clearSnapshotCache():Void {}
+	public function withoutPatch(artifact:BackendArtifact):BackendArtifact return artifact;
+	public function patchSize(result:BackendAssemblyResult):Int return 0;
+	public function supportsRetraction():Bool return false;
+	public function liveRevision():Int return 0;
+	public function continueAfterRetraction(latest:Int):BackendSession return this;
+	public function compacting():BackendSession throw new compiler.core.InternalError("Compacting a module is a HashLink operation");
+	public function liveInitializers(generator:compiler.ir.gen.IrGenerator, typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.IrFunction> return [];
+	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>, ir:compiler.ir.Ir.IrProgram):Void {}
 }

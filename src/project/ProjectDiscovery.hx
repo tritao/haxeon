@@ -3,10 +3,12 @@ package project;
 import compiler.core.Paths;
 import platform.HostFiles;
 import platform.Target;
-import project.Sdk;
 import project.sources.PathSourceAcquirer;
+#if !wasm
+import project.Sdk;
 import project.sources.ProjectSourceAcquirer;
 import project.sources.SourceCache;
+#end
 
 /** How a project's package graph is resolved for a command, a build or the editor. */
 class ProjectDiscovery {

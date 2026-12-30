@@ -28,6 +28,21 @@ typedef HeldModule = {
 }
 
 /** Lazily materializes source modules from configured filesystem roots. */
+typedef CachedSourceEntry = {
+	final module:String;
+	final path:String;
+	final text:String;
+}
+
+typedef ExportedDeclSummary = {
+	final name:String;
+	final isClass:Bool;
+	final isInterface:Bool;
+	final isAbstract:Bool;
+	final isType:Bool;
+	final isFunction:Bool;
+}
+
 class ModuleSourceLoader {
 	/**
 	 * Each root, and whether its modules are package code (`ModuleState.packageCode`): the standard library's or a dependency's.
@@ -179,6 +194,279 @@ class ModuleSourceLoader {
 		var loader = copy();
 		for (root in loader.roots)
 			loader.visitDirectory(root.path, "", root.packagePrefix, matches, seen, visit, [], root.excludedSubdir);
+	}
+
+	/**
+	 * Session-persistent cache split by root provenance and shared across `copy()` snapshots:
+	 * - Standard library and dependency package roots (`isStandardLibrary || packageCode`) are immutable for the
+	 *   lifetime of the configured roots, so their file list and texts are cached once.
+	 * - Mutable workspace roots are re-walked on demand (so files created or deleted on disk by `git` or codegen
+	 *   are always seen) and each file's text is validated against `DiskFiles.status` before reuse.
+	 * - Lazily parsed export summaries are keyed by exact `(path, text)`, so edits always invalidate stale entries.
+	 */
+	var sourceCache:{
+		immutableFiles:Null<Array<CachedSourceEntry>>,
+		mutableTexts:Map<String, {mtime:Float, size:Int, text:String}>,
+		exportsByPath:Map<String, {text:String, items:Array<ExportedDeclSummary>}>
+	} = {
+		immutableFiles: null,
+		mutableTexts: [],
+		exportsByPath: []
+	};
+
+	public function invalidateMutableCache(?path:String):Void {
+		if (path == null) {
+			sourceCache.mutableTexts.clear();
+			return;
+		}
+		var key = Paths.key(path);
+		sourceCache.mutableTexts.remove(key);
+		sourceCache.exportsByPath.remove(path);
+	}
+
+	function cachedImmutableFiles():Array<CachedSourceEntry> {
+		var files = sourceCache.immutableFiles;
+		if (files != null)
+			return files;
+		var built:Array<CachedSourceEntry> = [],
+			seen:Map<String, Bool> = [],
+			loader = copy();
+		for (root in loader.roots)
+			if (root.isStandardLibrary || root.packageCode)
+				loader.scanDirectoryTexts(root.path, "", root.packagePrefix, seen, (moduleName, path, content) -> {
+					built.push({module: moduleName, path: path, text: content});
+				}, [], root.excludedSubdir, false);
+		sourceCache.immutableFiles = built;
+		return built;
+	}
+
+	/**
+	 * Visits every source file across configured roots without allocating `ModuleState`s.
+	 * Mutable workspace roots are walked fresh (with `FileStamp`-validated text reuse) so external disk edits are
+	 * never stale; immutable stdlib/dependency roots come from the session cache with zero I/O.
+	 */
+	public function forEachSourceFile(visit:(CachedSourceEntry) -> Void):Void {
+		var seen:Map<String, Bool> = [],
+			hasMutable = false;
+		for (root in roots)
+			if (!root.isStandardLibrary && !root.packageCode) {
+				hasMutable = true;
+				break;
+			}
+		if (hasMutable) {
+			var loader = copy();
+			for (root in loader.roots)
+				if (!root.isStandardLibrary && !root.packageCode)
+					loader.scanDirectoryTexts(root.path, "", root.packagePrefix, seen, (moduleName, path, content) -> {
+						visit({module: moduleName, path: path, text: content});
+					}, [], root.excludedSubdir, true);
+		}
+		for (entry in cachedImmutableFiles())
+			if (!seen.exists(entry.module)) {
+				seen.set(entry.module, true);
+				visit(entry);
+			}
+	}
+
+	public function peekCachedExports(path:String, text:String):Null<Array<ExportedDeclSummary>> {
+		var hit = sourceCache.exportsByPath.get(path);
+		return hit != null && hit.text == text ? hit.items : null;
+	}
+
+	public function cachedExports(path:String, text:String,
+			compute:() -> Array<ExportedDeclSummary>):Array<ExportedDeclSummary> {
+		var hit = sourceCache.exportsByPath.get(path);
+		if (hit != null && hit.text == text)
+			return hit.items;
+		var items = compute();
+		sourceCache.exportsByPath.set(path, {text: text, items: items});
+		return items;
+	}
+
+	/**
+	 * Single-pass pre-filter: returns true if any identifier in `wanted` appears immediately after a declaration
+	 * keyword (`class`, `struct`, `interface`, `enum`, `abstract`, `typedef`, `function`). Runs in O(text.length)
+	 * regardless of how many unresolved names are being looked up.
+	 */
+	public static function mayDeclareAnyName(text:String, wanted:Map<String, Bool>):Bool {
+		var bytes = text.utf8Bytes(), textLen = bytes.length, i = 0;
+		while (i < textLen) {
+			var ch = bytes.get(i);
+			if (!isExportIdentStart(ch)) {
+				if (ch == '/'.code && i + 1 < textLen) {
+					var next = bytes.get(i + 1);
+					if (next == '/'.code) {
+						i = skipLineComment(bytes, i + 2, textLen);
+						continue;
+					}
+					if (next == '*'.code) {
+						i = skipBlockComment(bytes, i + 2, textLen);
+						continue;
+					}
+				}
+				i++;
+				continue;
+			}
+			var start = i;
+			i++;
+			while (i < textLen && isExportIdentChar(bytes.get(i)))
+				i++;
+			if (!isDeclKeywordBytes(bytes, start, i))
+				continue;
+			var nextPos = skipForwardSpacesAndComments(bytes, i, textLen);
+			if (nextPos >= textLen || !isExportIdentStart(bytes.get(nextPos)))
+				continue;
+			var nameEnd = nextPos + 1;
+			while (nameEnd < textLen && isExportIdentChar(bytes.get(nameEnd)))
+				nameEnd++;
+			var buf = new std.text.StringBuilder();
+			for (k in nextPos...nameEnd) buf.appendChar(bytes.get(k));
+			var name = buf.toString();
+			if (wanted.exists(name))
+				return true;
+			i = nameEnd;
+		}
+		return false;
+	}
+
+	static function skipLineComment(bytes:std.text.Utf8Bytes, from:Int, textLen:Int):Int {
+		var i = from;
+		while (i < textLen && bytes.get(i) != '\n'.code)
+			i++;
+		return i < textLen ? i + 1 : textLen;
+	}
+
+	static function skipBlockComment(bytes:std.text.Utf8Bytes, from:Int, textLen:Int):Int {
+		var i = from;
+		while (i + 1 < textLen) {
+			if (bytes.get(i) == '*'.code && bytes.get(i + 1) == '/'.code)
+				return i + 2;
+			i++;
+		}
+		return textLen;
+	}
+
+	static function skipForwardSpacesAndComments(bytes:std.text.Utf8Bytes, pos:Int, textLen:Int):Int {
+		var cursor = pos;
+		while (cursor < textLen) {
+			var ch = bytes.get(cursor);
+			if (ch == ' '.code || ch == '\t'.code || ch == '\n'.code || ch == '\r'.code) {
+				cursor++;
+				continue;
+			}
+			if (ch == '/'.code && cursor + 1 < textLen) {
+				var next = bytes.get(cursor + 1);
+				if (next == '/'.code) {
+					cursor = skipLineComment(bytes, cursor + 2, textLen);
+					continue;
+				}
+				if (next == '*'.code) {
+					cursor = skipBlockComment(bytes, cursor + 2, textLen);
+					continue;
+				}
+			}
+			break;
+		}
+		return cursor;
+	}
+
+	static function isDeclKeywordBytes(bytes:std.text.Utf8Bytes, start:Int, end:Int):Bool {
+		var len = end - start;
+		return switch len {
+			case 4:
+				bytes.get(start) == 'e'.code && bytes.get(start + 1) == 'n'.code
+				&& bytes.get(start + 2) == 'u'.code && bytes.get(start + 3) == 'm'.code;
+			case 5:
+				bytes.get(start) == 'c'.code && bytes.get(start + 1) == 'l'.code
+				&& bytes.get(start + 2) == 'a'.code && bytes.get(start + 3) == 's'.code
+				&& bytes.get(start + 4) == 's'.code;
+			case 6:
+				bytes.get(start) == 's'.code && bytes.get(start + 1) == 't'.code
+				&& bytes.get(start + 2) == 'r'.code && bytes.get(start + 3) == 'u'.code
+				&& bytes.get(start + 4) == 'c'.code && bytes.get(start + 5) == 't'.code;
+			case 7:
+				bytes.get(start) == 't'.code && bytes.get(start + 1) == 'y'.code
+				&& bytes.get(start + 2) == 'p'.code && bytes.get(start + 3) == 'e'.code
+				&& bytes.get(start + 4) == 'd'.code && bytes.get(start + 5) == 'e'.code
+				&& bytes.get(start + 6) == 'f'.code;
+			case 8:
+				(bytes.get(start) == 'f'.code && bytes.get(start + 1) == 'u'.code
+				&& bytes.get(start + 2) == 'n'.code && bytes.get(start + 3) == 'c'.code
+				&& bytes.get(start + 4) == 't'.code && bytes.get(start + 5) == 'i'.code
+				&& bytes.get(start + 6) == 'o'.code && bytes.get(start + 7) == 'n'.code)
+				|| (bytes.get(start) == 'a'.code && bytes.get(start + 1) == 'b'.code
+				&& bytes.get(start + 2) == 's'.code && bytes.get(start + 3) == 't'.code
+				&& bytes.get(start + 4) == 'r'.code && bytes.get(start + 5) == 'a'.code
+				&& bytes.get(start + 6) == 'c'.code && bytes.get(start + 7) == 't'.code);
+			case 9:
+				bytes.get(start) == 'i'.code && bytes.get(start + 1) == 'n'.code
+				&& bytes.get(start + 2) == 't'.code && bytes.get(start + 3) == 'e'.code
+				&& bytes.get(start + 4) == 'r'.code && bytes.get(start + 5) == 'f'.code
+				&& bytes.get(start + 6) == 'a'.code && bytes.get(start + 7) == 'c'.code
+				&& bytes.get(start + 8) == 'e'.code;
+			default: false;
+		};
+	}
+
+	static inline function isExportIdentStart(ch:Int):Bool
+		return (ch >= 'a'.code && ch <= 'z'.code) || (ch >= 'A'.code && ch <= 'Z'.code) || ch == '_'.code;
+
+	static inline function isExportIdentChar(ch:Int):Bool
+		return isExportIdentStart(ch) || (ch >= '0'.code && ch <= '9'.code);
+
+	function readMutableText(path:String):String {
+		var key = Paths.key(path),
+			mtime = try DiskFiles.modifiedSeconds(path) catch (_:Exception) -1.0,
+			size = mtime >= 0.0 ? (try DiskFiles.size(path) catch (_:Exception) -1) : -1,
+			cached = sourceCache.mutableTexts.get(key);
+		if (cached != null && mtime >= 0.0 && size >= 0 && cached.mtime == mtime && cached.size == size)
+			return cached.text;
+		var text = DiskFiles.readText(path);
+		if (mtime >= 0.0 && size >= 0)
+			sourceCache.mutableTexts.set(key, {mtime: mtime, size: size, text: text});
+		return text;
+	}
+
+	function scanDirectoryTexts(directory:String, packageName:String, packageRoot:Null<String>,
+			seen:Map<String, Bool>, visit:(String, String, String) -> Void, ancestors:Array<String>,
+			excludedSubdir:Null<String>, mutableRoot:Bool):Void {
+		var real = Paths.key(DiskFiles.fullPath(directory));
+		if (ancestors.indexOf(real) >= 0)
+			return;
+		var entries = listing(directory);
+		if (entries == null)
+			return;
+		ancestors.push(real);
+		var packageSegment = ~/^[a-z_][a-zA-Z0-9_]*$/,
+			moduleFile = ~/^([a-zA-Z_][a-zA-Z0-9_]*)\.hx$/,
+			prefix = packageName.isEmpty() ? "" : packageName + ".";
+		for (entry in entries.order) {
+			var path = directory + "/" + entry;
+			if (packageSegment.match(entry) && DiskFiles.isDirectory(path)) {
+				if (packageName.isEmpty() && excludedSubdir != null && entry == excludedSubdir)
+					continue;
+				scanDirectoryTexts(path, prefix + entry, packageRoot, seen, visit, ancestors, null, mutableRoot);
+			} else if (entry != "import.hx" && moduleFile.match(entry) && !DiskFiles.isDirectory(path)) {
+				var relative = prefix + moduleFile.matched(1);
+				var names = packageRoot == null ? [relative] : [packageRoot + "." + relative];
+				if (packageRoot != null && relative.startsWith(packageRoot + "."))
+					names.push(relative);
+				var missing = false;
+				for (name in names)
+					if (!seen.exists(name))
+						missing = true;
+				if (!missing)
+					continue;
+				var content = try (mutableRoot ? readMutableText(path) : DiskFiles.readText(path))
+					catch (_:Exception) continue;
+				for (name in names)
+					if (!seen.exists(name)) {
+						seen.set(name, true);
+						visit(name, path, content);
+					}
+			}
+		}
+		ancestors.pop();
 	}
 
 	function visitDirectory(directory:String, packageName:String, packageRoot:Null<String>, matches:(String) -> Bool,

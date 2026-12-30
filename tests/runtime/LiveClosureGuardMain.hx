@@ -106,7 +106,8 @@ class LiveClosureGuardMain {
 		live:std.code.LoadedModule,
 		mainId:Int
 	}):Void {
-		var backend = session.compiler.state.backend.hashLink();
+		var backend:Null<compiler.compilation.HashLinkBackendSession> =
+			Std.downcast(session.compiler.state.backend, compiler.compilation.HashLinkBackendSession);
 		if (backend == null)
 			throw "the session has no HashLink backend";
 		var cache = backend.assembler.cache, dropped = 0;

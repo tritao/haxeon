@@ -23,6 +23,9 @@ class TypedTypeMap {
 
 	/** The values written as provisional locals before what they are made of was known, by the local. */
 	final values:Null<Map<TypedLocal, TypedBodyBuilder -> TypedExprId>>;
+	var activeSrcBody:Null<TypedBody> = null;
+	var activeSrcExprSpans:Null<Map<Int, SourceSpan>> = null;
+	var activeSrcStmtSpans:Null<Map<Int, SourceSpan>> = null;
 
 	/** `settlement` is what settling a frame decided for code typed before it settled (`MonomorphFrames.settleUses`). */
 	public function new(@:escaping map:(CompilerType) -> CompilerType,
@@ -180,8 +183,47 @@ class TypedTypeMap {
 		var dst = new TypedBodyBuilder();
 		dst.begin();
 		dst.soleFile = body.files;
+		beginSemanticSpans(body, dst);
 		var rootStart = rewriteStmts(body, body.rootStart, body.rootCount, dst);
+		endSemanticSpans();
 		return dst.finishDirect(rootStart, body.rootCount);
+	}
+
+	function beginSemanticSpans(body:TypedBody, dst:TypedBodyBuilder):Void {
+		var cold = body.cold;
+		if (cold == null || cold.semanticSpans == null)
+			return;
+		var exprSpans:Null<Map<Int, SourceSpan>> = null;
+		var stmtSpans:Null<Map<Int, SourceSpan>> = null;
+		for (entry in cold.semanticSpans) {
+			var span = new SourceSpan(body.files[entry.spanFile], entry.spanStart, entry.spanEnd);
+			switch entry.kind {
+				case SKNamedSymbol:
+					var mappedType = entry.type < 0 ? null : map(body.types[entry.type]);
+					dst.recordSemanticSpan(span, body.strings[entry.symbolName], mappedType);
+				case SKEnumCase:
+					dst.recordEnumCaseSpan(span, body.strings[entry.symbolName], entry.target);
+				case SKExprName:
+					if (exprSpans == null)
+						exprSpans = [];
+					exprSpans.set(entry.target, span);
+				case SKStmtName:
+					if (stmtSpans == null)
+						stmtSpans = [];
+					stmtSpans.set(entry.target, span);
+			}
+		}
+		if (exprSpans != null || stmtSpans != null) {
+			activeSrcBody = body;
+			activeSrcExprSpans = exprSpans;
+			activeSrcStmtSpans = stmtSpans;
+		}
+	}
+
+	function endSemanticSpans():Void {
+		activeSrcBody = null;
+		activeSrcExprSpans = null;
+		activeSrcStmtSpans = null;
 	}
 
 	function rewriteStmts(src:TypedBody, start:Int, count:Int, dst:TypedBodyBuilder):Int {
@@ -205,7 +247,7 @@ class TypedTypeMap {
 	function rewriteStmt(src:TypedBody, id:TypedStmtId, dst:TypedBodyBuilder):TypedStmtId {
 		var span = src.decodeStmtSpan(id);
 		var a0 = src.stmtArg0At(id), a1 = src.stmtArg1At(id), a2 = src.stmtArg2At(id);
-		return switch src.stmtKindAt(id) {
+		var newStmtId = switch src.stmtKindAt(id) {
 			case SDeclare: dst.emitDeclare(local(src.locals[a0]), map(src.types[a1]), span);
 			case SVar: dst.emitVarId(local(src.locals[a0]), rewriteExpr(src, a1, dst), span);
 			case SAssign: dst.emitAssignId(local(src.locals[a0]), rewriteExpr(src, a1, dst), span);
@@ -289,6 +331,12 @@ class TypedTypeMap {
 			default:
 				throw new InternalError('Unknown TypedBody statement kind ${src.stmtKindAt(id)}');
 		};
+		if (activeSrcStmtSpans != null && src == activeSrcBody) {
+			var recordedSpan = activeSrcStmtSpans.get(id);
+			if (recordedSpan != null)
+				dst.recordStmtNameSpan(newStmtId, recordedSpan);
+		}
+		return newStmtId;
 	}
 
 	function rewriteSwitchArms(src:TypedBody, start:Int, count:Int, dst:TypedBodyBuilder):Int {
@@ -654,6 +702,11 @@ class TypedTypeMap {
 				var newParamSrc = parameterSource(ex.parameterSource);
 				dst.attachExprExtra(newId, newMapKey, newStorage, newSemRef, newParamSrc);
 			}
+		}
+		if (activeSrcExprSpans != null && src == activeSrcBody) {
+			var recordedSpan = activeSrcExprSpans.get(id);
+			if (recordedSpan != null)
+				dst.recordExprNameSpan(newId, recordedSpan);
 		}
 		return newId;
 	}

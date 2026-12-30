@@ -38,7 +38,8 @@ class HostBindings {
 			Console.writeError("Usage: haxeon dev check-host-bindings\n");
 			return 2;
 		}
-		var files = [for (path in tracked(home)) if (!exempt(path)) path], problems = [];
+		var files = [for (path in tracked(home)) if (!exempt(path) && HostFiles.exists(Paths.join([home, path]))) path],
+			problems = [];
 		for (relative in files)
 			for (problem in check(relative, HostFiles.readText(Paths.join([home, relative]))))
 				problems.push(problem);

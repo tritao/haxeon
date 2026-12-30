@@ -1,5 +1,7 @@
 package compiler.compilation;
 
+import compiler.compilation.BackendRegistry.BackendSessionCaches;
+
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
 import compiler.query.ComputedQueryKind;
@@ -53,14 +55,6 @@ typedef ReachabilityCache = {
 	final initializationClasses:Array<String>;
 }
 
-/**
- * The function indices of the last HashLink build, by name, as linked (`HashLinkBackendSession`), with the sections they were linked
- * as: a write from those sections that links the same gives these indices again, the same object.
- */
-typedef HlLinkedIndices = {
-	final indices:Map<String, Int>;
-	final sections:compiler.backend.hl.HlSectionWriter.HlSectionCache;
-}
 
 /**
  * What a session keeps for its next build and nothing else reads: the memos a warm build reuses instead of working again, and
@@ -101,7 +95,7 @@ class SessionScope {
 	public var packedBetweenBuilds = false;
 
 	/** What the HashLink backend's steps over the final IR work out from each function (`HlFunctionQueries`). */
-	public final hlFunctions:compiler.backend.hl.incremental.HlFunctionQueries;
+	public final backendCaches:Null<BackendSessionCaches>;
 
 	/**
 	 * The objects a build published, as a whole (`FrontendIrAssemblyPhase.ObjectPublication`), which the next build takes while what
@@ -119,16 +113,12 @@ class SessionScope {
 	public final storedPipelineSnapshot:StoredPipelineSnapshot;
 
 	/** Persisted per-function lowered C units (`hlc-units`), loaded lazily only when the C backend runs. */
-	public final storedHlcUnits:compiler.query.StoredBackendUnits;
 
 	/** Persisted build-level HLC manifest (`hlc-manifest`), loaded lazily only when the C backend runs. */
-	public final storedHlcManifest:compiler.backend.c.StoredHlcManifest;
 
 	/** Persisted per-function encoded Wasm bodies (`wasm-units`), loaded lazily only when the Wasm backend runs. */
-	public final storedWasmUnits:compiler.query.StoredBackendUnits;
 
 	/** Persisted build-level Wasm manifest (`wasm-manifest`), loaded lazily only when the Wasm backend runs. */
-	public final storedWasmManifest:compiler.backend.wasm.incremental.StoredWasmManifest;
 
 	/**
 	 * What the prune and retention read of each function's IR (`ModuleFunctionEdges.UnitIrFacts`), kept with the store: a next
@@ -193,8 +183,6 @@ class SessionScope {
 	 */
 	public var openedStructuresCache(get, set):Null<FrontendTypingPhase.OpenedStructuresCache>;
 
-	/** The function indices of the last HashLink build (`HlLinkedIndices`), or null before one. A written value (`linkedIndices`). */
-	public var hlLinkedIndices(get, set):Null<HlLinkedIndices>;
 
 	/**
 	 * The last committed non-lazy build's assembled declarations, owners and derived methods (`SemanticAssembly`): reused on
@@ -254,7 +242,6 @@ class SessionScope {
 	final registrations:WrittenQueryKind<KeptRegistrationSummary>;
 	final retention:WrittenQueryKind<FrontendTypingPhase.RetentionCache>;
 	final openedStructures:WrittenQueryKind<FrontendTypingPhase.OpenedStructuresCache>;
-	final linkedIndices:WrittenQueryKind<HlLinkedIndices>;
 	final assemblySnapshots:WrittenQueryKind<AssemblySnapshot>;
 	final units:WrittenQueryKind<ProgramUnits.ProgramUnitsMark>;
 	final demandGivers:WrittenQueryKind<compiler.semantic.EdgeGivers>;
@@ -272,23 +259,16 @@ class SessionScope {
 	 * values' kinds are registered here, after them.
 	 */
 	public function new(queries:QueryDatabase, inputs:BuildInputs, stageMemos:compiler.ir.reuse.IrStageMemos,
-			hlFunctions:compiler.backend.hl.incremental.HlFunctionQueries,
 			objectPublication:FrontendIrAssemblyPhase.ObjectPublication,
 			ownerSpecializations:ComputedQueryKind<OwnerSpecialization>, storedPipelineSnapshot:StoredPipelineSnapshot,
-			storedHlcUnits:compiler.query.StoredBackendUnits, storedHlcManifest:compiler.backend.c.StoredHlcManifest,
-			storedWasmUnits:compiler.query.StoredBackendUnits,
-			storedWasmManifest:compiler.backend.wasm.incremental.StoredWasmManifest,
 			unitIrFacts:compiler.ir.reuse.IrFunctionValues<ModuleFunctionEdges.UnitIrFacts>,
-			demandEdges:compiler.ir.reuse.IrFunctionValues<compiler.ir.analysis.IrEdges>) {
+			demandEdges:compiler.ir.reuse.IrFunctionValues<compiler.ir.analysis.IrEdges>,
+			backendCaches:Null<BackendSessionCaches>) {
 		this.stageMemos = stageMemos;
-		this.hlFunctions = hlFunctions;
+		this.backendCaches = backendCaches;
 		this.objectPublication = objectPublication;
 		this.ownerSpecializations = ownerSpecializations;
 		this.storedPipelineSnapshot = storedPipelineSnapshot;
-		this.storedHlcUnits = storedHlcUnits;
-		this.storedHlcManifest = storedHlcManifest;
-		this.storedWasmUnits = storedWasmUnits;
-		this.storedWasmManifest = storedWasmManifest;
 		this.unitIrFacts = unitIrFacts;
 		this.demandEdges = demandEdges;
 		pipelineSnapshots = queries.register(new WrittenQueryKind<PipelineSnapshot>("session-pipeline-snapshot", false,
@@ -309,8 +289,6 @@ class SessionScope {
 			sameModuleGraphFacts, null, inputs.moduleName, true), Decides);
 		reachabilities = queries.register(new ComputedQueryKind<ReachabilityCache>("session-reachability",
 			(left, right) -> left == right, null, id -> SymbolTable.nameOf(SymbolId.fromInt(id)), true), Decides);
-		linkedIndices = queries.register(new WrittenQueryKind<HlLinkedIndices>("session-hl-linked-indices", false,
-			true), Output);
 		assemblySnapshots = queries.register(new WrittenQueryKind<AssemblySnapshot>("session-assembly-snapshot", false,
 			true), Recomputable);
 		units = queries.register(new WrittenQueryKind<ProgramUnits.ProgramUnitsMark>("session-program-units"), Decides);
@@ -322,7 +300,8 @@ class SessionScope {
 		unitChecks = queries.register(new WrittenQueryKind<UnitCheck>("session-unit-check"), Decides);
 		loweringChanges = queries.register(new WrittenQueryKind<Int>("session-lowering-changes-seen"), Decides);
 		stageMemos.registerWarmCaches();
-		hlFunctions.registerWarmCaches();
+		if (backendCaches != null)
+			backendCaches.registerWarmCaches();
 	}
 
 	/** Clears non-persisted computed caches so their typed/AST values do not stay alive during query-store streaming. */
@@ -338,7 +317,8 @@ class SessionScope {
 	public function release():Void {
 		clearTransientCaches();
 		stageMemos.clear();
-		hlFunctions.clearWarmCaches();
+		if (backendCaches != null)
+			backendCaches.clearWarmCaches();
 		objectPublication.clear();
 		unitIrFacts.clear();
 		demandEdges.clear();
@@ -347,7 +327,8 @@ class SessionScope {
 		registrations.clear();
 		retention.clear();
 		openedStructures.clear();
-		linkedIndices.clear();
+		if (backendCaches != null)
+			backendCaches.clear();
 		assemblySnapshots.clear();
 		units.clear();
 		demandGivers.clear();
@@ -404,14 +385,6 @@ class SessionScope {
 	/** Marks `openedStructures` as modified in place so a rollback drops it instead of keeping half-mutated state. */
 	public inline function changeOpenedStructuresInPlace():Void
 		openedStructures.changeInPlace(0);
-
-	inline function get_hlLinkedIndices():Null<HlLinkedIndices>
-		return linkedIndices.value(0);
-
-	inline function set_hlLinkedIndices(value:Null<HlLinkedIndices>):Null<HlLinkedIndices> {
-		linkedIndices.write(0, value);
-		return value;
-	}
 
 	inline function get_assemblySnapshot():Null<AssemblySnapshot>
 		return assemblySnapshots.value(0);

@@ -31,13 +31,13 @@ class AssignmentTarget {
 				bindings.push(TemporaryDeclaration(receiver, null, array, spanOf(array)));
 				bindings.push(TemporaryDeclaration(index, null, offset, spanOf(offset)));
 				Index(TemporaryVariable(receiver, spanOf(array)), TemporaryVariable(index, spanOf(offset)), targetSpan);
-			case Member(object, field, targetSpan):
+			case Member(object, field, targetSpan, nameSpan):
 				var receiver = temporary(temporaries, temporaries.name('$' + 'compound:'), "receiver");
 				// Keep a value receiver as a place, rather than binding an ordinary value copy.
 				// The typer checks its original expression before the generated local hides it.
 				bindings.push(TemporaryDeclaration(receiver, null, Call("$value.place", [object], spanOf(object)),
 					spanOf(object)));
-				Member(TemporaryVariable(receiver, spanOf(object)), field, targetSpan);
+				Member(TemporaryVariable(receiver, spanOf(object)), field, targetSpan, nameSpan);
 			case Variable(_, _): target;
 			default: target;
 		};
@@ -73,7 +73,9 @@ class AssignmentTarget {
 				b.setPool(argStart, objId);
 				bindings.push(b.emitTemporaryDecl(receiver, null, b.emitCall("$value.place", argStart, 1, objSpan),
 					objSpan));
-				b.emitMember(b.emitTemporaryVar(receiver, objSpan), field, targetSpan);
+				var next = b.emitMember(b.emitTemporaryVar(receiver, objSpan), field, targetSpan);
+				b.copyExprNameSpanToExpr(target, next);
+				next;
 			default: target;
 		};
 	}

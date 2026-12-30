@@ -58,7 +58,7 @@ class StructSyntaxMain {
 		expectError("class Point implements Located, Other {}", 'repeat "implements"', ",");
 		expectError("extern struct Point {}", "cannot be declared extern", "struct");
 		expectError("struct Point { public var x; }", "requires a type or initializer", ";");
-		expectError("struct { public var x:Int; }", "Expected Identifier", "{");
+		expectError("struct { public var x:Int; }", "Expected identifier", "{");
 		// A generic struct's bound holds where it is instantiated.
 		expectTypingError("interface Sized { function size():Int; } struct Generic<T:Sized> { public var value:T; "
 			+ "public function new(value:T) this.value = value; } function main():Int { new Generic(1); return 0; }",

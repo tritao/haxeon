@@ -273,7 +273,8 @@ typedef ServedToken = {
 typedef ServedCodeAction = {
 	final title:String;
 	final preferred:Bool;
-	final diagnostic:ServedDiagnostic;
+	final ?kind:String;
+	final diagnostic:Null<ServedDiagnostic>;
 	final edits:Array<ServedEdit>;
 }
 
@@ -284,6 +285,7 @@ typedef ServedHint = {
 	final kind:String;
 	final paddingLeft:Bool;
 	final paddingRight:Bool;
+	final ?location:ServedRange;
 }
 
 /**
@@ -760,7 +762,8 @@ class CompilerServerProtocol {
 			actions: actions == null ? null : [for (action in readList(actions)) {
 				title: requiredString(action.title),
 				preferred: action.preferred == true,
-				diagnostic: readDiagnostic(action.diagnostic),
+				kind: optionalString(action.kind),
+				diagnostic: action.diagnostic == null ? null : readDiagnostic(action.diagnostic),
 				edits: [for (edit in readList(action.edits)) readEdit(edit)]
 			}],
 			hints: hints == null ? null : [for (hint in readList(hints)) {
@@ -768,7 +771,8 @@ class CompilerServerProtocol {
 				label: requiredString(hint.label),
 				kind: requiredString(hint.kind),
 				paddingLeft: hint.paddingLeft == true,
-				paddingRight: hint.paddingRight == true
+				paddingRight: hint.paddingRight == true,
+				location: hint.location == null ? null : readRange(hint.location)
 			}],
 			locations: locations == null ? null : [for (location in readList(locations)) readRange(location)],
 			target: target == null ? null : readRange(target),

@@ -420,6 +420,8 @@ final class AstBody {
 	public var extraSpanBase:Int;
 	public var rootStart:Int;
 	public var rootCount:Int;
+	/** Offset in `intPool` of the sparse identifier name-span lookup table, or -1 when absent. */
+	public var nameSpanTable:Int;
 
 	public var strings:ReadonlyArray<String>;
 
@@ -443,6 +445,7 @@ final class AstBody {
 		this.extraSpanBase = 0;
 		this.rootStart = 0;
 		this.rootCount = 0;
+		this.nameSpanTable = -1;
 		this.strings = EMPTY_STRINGS;
 		this.floats = EMPTY_FLOATS;
 		this.cold = null;
@@ -453,7 +456,7 @@ final class AstBody {
 	static function fromSlab(slab:AtomicSlab, spans:Null<AstSpanSlab>, intsBase:Int, slabIntsEnd:Int,
 			spanCount:Int, exprCount:Int, stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int,
 			strings:ReadonlyArray<String>, floats:ReadonlyArray<Float>,
-			cold:Null<AstBodyCold>):AstBody {
+			cold:Null<AstBodyCold>, nameSpanTable:Int = -1):AstBody {
 		var body = new AstBody();
 		body.slab = slab;
 		body.spans = spans;
@@ -468,6 +471,7 @@ final class AstBody {
 		body.rootCount = rootCount;
 		body.strings = strings;
 		body.floats = floats;
+		body.nameSpanTable = nameSpanTable;
 		body.cold = cold;
 		return body;
 	}
@@ -519,6 +523,7 @@ final class AstBody {
 		extraSpanBase = 0;
 		rootStart = 0;
 		rootCount = 0;
+		nameSpanTable = -1;
 		strings = EMPTY_STRINGS;
 		floats = EMPTY_FLOATS;
 		cold = null;
@@ -667,6 +672,105 @@ final class AstBody {
 
 	public inline function typeAt(index:Int):AstType
 		return decodeTypeAt(index);
+
+
+	function findNameSpanInfoSlot(base:Int, count:Int, targetId:Int):Int {
+		var lo = 0, hi = count;
+		while (lo < hi) {
+			var mid = (lo + hi) >>> 1;
+			var midId = poolAt(base + (mid << 1));
+			if (midId < targetId)
+				lo = mid + 1;
+			else if (midId > targetId)
+				hi = mid;
+			else
+				return base + (mid << 1) + 1;
+		}
+		return -1;
+	}
+
+	inline function exprNameSpanSlot(id:AstExprId):Int {
+		var table = nameSpanTable;
+		if (table < 0)
+			return -1;
+		var count = poolAt(table);
+		return count == 0 ? -1 : findNameSpanInfoSlot(table + 2, count, id);
+	}
+
+	inline function stmtNameSpanSlot(id:AstStmtId):Int {
+		var table = nameSpanTable;
+		if (table < 0)
+			return -1;
+		var exprEntries = poolAt(table);
+		var stmtEntries = poolAt(table + 1);
+		return stmtEntries == 0 ? -1 : findNameSpanInfoSlot(table + 2 + (exprEntries << 1), stmtEntries, id);
+	}
+
+	function resolveLastSpan(info:Int):SourceSpan {
+		if (info >= 0)
+			return extraSpanAt(info);
+		var meta = ~info;
+		return extraSpanAt(poolAt(meta) + poolAt(meta + 1) - 1);
+	}
+
+	function resolveQualifierSpan(info:Int):Null<SourceSpan> {
+		if (info >= 0)
+			return null;
+		var meta = ~info;
+		var count = poolAt(meta + 1);
+		return count >= 2 ? extraSpanAt(poolAt(meta) + count - 2) : null;
+	}
+
+	public function exprNameSpanAt(id:AstExprId):Null<SourceSpan> {
+		var slot = exprNameSpanSlot(id);
+		return slot < 0 ? null : resolveLastSpan(poolAt(slot));
+	}
+
+	public function exprQualifierSpanAt(id:AstExprId):Null<SourceSpan> {
+		var slot = exprNameSpanSlot(id);
+		return slot < 0 ? null : resolveQualifierSpan(poolAt(slot));
+	}
+
+	public function exprSegmentSpanAt(id:AstExprId, segmentIndex:Int):Null<SourceSpan> {
+		if (segmentIndex < 0)
+			return null;
+		var slot = exprNameSpanSlot(id);
+		if (slot < 0)
+			return null;
+		var info = poolAt(slot);
+		if (info >= 0)
+			return null;
+		var meta = ~info;
+		var count = poolAt(meta + 1);
+		return segmentIndex < count ? extraSpanAt(poolAt(meta) + segmentIndex) : null;
+	}
+
+	public function exprSegmentCountAt(id:AstExprId):Int {
+		var slot = exprNameSpanSlot(id);
+		if (slot < 0)
+			return 0;
+		var info = poolAt(slot);
+		return info >= 0 ? 1 : poolAt(~info + 1);
+	}
+
+	public function stmtNameSpanAt(id:AstStmtId):Null<SourceSpan> {
+		var slot = stmtNameSpanSlot(id);
+		return slot < 0 ? null : resolveLastSpan(poolAt(slot));
+	}
+
+	public function stmtSegmentSpanAt(id:AstStmtId, segmentIndex:Int):Null<SourceSpan> {
+		if (segmentIndex < 0)
+			return null;
+		var slot = stmtNameSpanSlot(id);
+		if (slot < 0)
+			return null;
+		var info = poolAt(slot);
+		if (info >= 0)
+			return null;
+		var meta = ~info;
+		var count = poolAt(meta + 1);
+		return segmentIndex < count ? extraSpanAt(poolAt(meta) + segmentIndex) : null;
+	}
 
 	public inline function rootStmtId(index:Int):AstStmtId
 		return poolAt(rootStart + index);
@@ -1556,6 +1660,18 @@ final class AstBodyBuilder {
 
 	/** Packs the accumulated columns into an immutable `AstBody` with root block `[rootStart .. rootStart + rootCount)`. */
 	public function finish(rootStart:Int, rootCount:Int):AstBody {
+		var nameSpanTable = -1;
+		if (exprNameSpans.length > 0 || stmtNameSpans.length > 0) {
+			nameSpanTable = intPool.length;
+			intPool.push(exprNameSpans.length >>> 1);
+			intPool.push(stmtNameSpans.length >>> 1);
+			for (v in exprNameSpans)
+				intPool.push(v);
+			for (v in stmtNameSpans)
+				intPool.push(v);
+			exprNameSpans.resize(0);
+			stmtNameSpans.resize(0);
+		}
 		var eCount = exprKinds.length;
 		var sCount = stmtKinds.length;
 		if (rootCount == 0 && eCount == 0 && sCount == 0)
@@ -1611,7 +1727,7 @@ final class AstBodyBuilder {
 		}
 
 		return AstBody.fromSlab(slab, spanBlock, intsBase, slabIntsEnd, totalSpans, eCount, intsBase + sBase,
-			intsBase + pBase, extraBase, rootStart, rootCount, outStrings, outFloats, cold);
+			intsBase + pBase, extraBase, rootStart, rootCount, outStrings, outFloats, cold, nameSpanTable);
 	}
 
 	// Interning helpers.
@@ -1677,6 +1793,90 @@ final class AstBodyBuilder {
 		var id = extraSpans.length;
 		extraSpans.push(span);
 		return id;
+	}
+
+	final exprNameSpans:Array<Int> = [];
+	final stmtNameSpans:Array<Int> = [];
+
+	static function findSortedNameSpanSlot(entries:Array<Int>, targetId:Int):Int {
+		var lo = 0, hi = entries.length >>> 1;
+		while (lo < hi) {
+			var mid = (lo + hi) >>> 1;
+			var midId = entries[mid << 1];
+			if (midId < targetId)
+				lo = mid + 1;
+			else if (midId > targetId)
+				hi = mid;
+			else
+				return (mid << 1) + 1;
+		}
+		return -1;
+	}
+
+	static function insertSortedNameSpan(entries:Array<Int>, targetId:Int, info:Int):Void {
+		var lo = 0, hi = entries.length >>> 1;
+		while (lo < hi) {
+			var mid = (lo + hi) >>> 1;
+			var midId = entries[mid << 1];
+			if (midId < targetId)
+				lo = mid + 1;
+			else if (midId > targetId)
+				hi = mid;
+			else {
+				entries[(mid << 1) + 1] = info;
+				return;
+			}
+		}
+		var pos = lo << 1;
+		entries.push(0);
+		entries.push(0);
+		var i = entries.length - 1;
+		while (i > pos + 1) {
+			entries[i] = entries[i - 2];
+			i--;
+		}
+		entries[pos] = targetId;
+		entries[pos + 1] = info;
+	}
+
+	public inline function setExprNameSpan(id:AstExprId, span:SourceSpan):Void
+		insertSortedNameSpan(exprNameSpans, id, pushExtraSpan(span));
+
+	public inline function setExprNameSpanIndex(id:AstExprId, extraSpanIndex:Int):Void
+		insertSortedNameSpan(exprNameSpans, id, extraSpanIndex);
+
+	public function setExprSegmentRange(id:AstExprId, extraSpanStart:Int, count:Int):Void {
+		if (count <= 0)
+			return;
+		if (count == 1)
+			insertSortedNameSpan(exprNameSpans, id, extraSpanStart);
+		else
+			insertSortedNameSpan(exprNameSpans, id, ~pushPool2(extraSpanStart, count));
+	}
+
+	public function setExprNameAndQualifierSpan(id:AstExprId, nameSpan:SourceSpan, qualifierSpan:SourceSpan):Void {
+		var start = pushExtraSpan(qualifierSpan);
+		pushExtraSpan(nameSpan);
+		insertSortedNameSpan(exprNameSpans, id, ~pushPool2(start, 2));
+	}
+
+	public inline function setStmtNameSpan(id:AstStmtId, span:SourceSpan):Void
+		insertSortedNameSpan(stmtNameSpans, id, pushExtraSpan(span));
+
+	public function copyExprNameSpanToExpr(srcId:AstExprId, dstId:AstExprId, fallbackToFullSpan:Bool = false):Void {
+		var slot = findSortedNameSpanSlot(exprNameSpans, srcId);
+		if (slot >= 0)
+			insertSortedNameSpan(exprNameSpans, dstId, exprNameSpans[slot]);
+		else if (fallbackToFullSpan)
+			setExprNameSpan(dstId, exprSpans[srcId]);
+	}
+
+	public function copyExprNameSpanToStmt(srcId:AstExprId, dstId:AstStmtId, fallbackToFullSpan:Bool = false):Void {
+		var slot = findSortedNameSpanSlot(exprNameSpans, srcId);
+		if (slot >= 0)
+			insertSortedNameSpan(stmtNameSpans, dstId, exprNameSpans[slot]);
+		else if (fallbackToFullSpan)
+			setStmtNameSpan(dstId, exprSpans[srcId]);
 	}
 
 	public function encodeReference(ref:Null<AstReference>):Int {

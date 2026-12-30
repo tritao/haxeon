@@ -229,8 +229,7 @@ class AbstractCalls {
 					1 + typed.length, info.result, span);
 			}
 			if (name == "toString" && RawEnumGenerator.conforms(session, rawDeclaration)) {
-				if (arguments.length != 0)
-					fail(DiagnosticCode.CALL_FORM, '$name expects no arguments', span);
+				CallArguments.checkExactArity(arguments, 0, '$name expects no arguments', span);
 				var mark = b.markExprs();
 				b.pushExpr(receiverId);
 				var argsStart = b.commitExprs(mark);

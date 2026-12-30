@@ -585,14 +585,17 @@ class BuiltinMethodCalls {
 		var given = arguments.length;
 		if (given >= requiredArguments(declared) && given < declared.arguments.length) return declared;
 		var counts:Array<String> = [];
+		var maxTotal = 0;
 		for (form in AstFunctions.forms(declared)) {
 			var required = requiredArguments(form), total = form.arguments.length - 1;
 			if (given >= required && given <= total) return form;
+			if (total > maxTotal) maxTotal = total;
 			counts.push(required == total ? '$required' : '$required to $total');
 		}
 		var expected = counts.join(" or ");
 		throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM,
-			'$kind.$name expects $expected argument${expected == "1" ? "" : "s"}, got $given', span));
+			'$kind.$name expects $expected argument${expected == "1" ? "" : "s"}, got $given',
+			CallArguments.aritySpan(arguments, maxTotal, span)));
 	}
 
 	/**
@@ -726,7 +729,7 @@ class BuiltinMethodCalls {
 		if (arguments.length + 1 > method.arguments.length)
 			fail(DiagnosticCode.CALL_FORM,
 				'$kind.$name expects ${method.arguments.length - 1} arguments, got ${arguments.length}',
-				span);
+				CallArguments.aritySpan(arguments, method.arguments.length - 1, span));
 		session.runtimeDependencyTracker.record(session.currentContext.name, library);
 		var preset:Map<String, CompilerType> = [];
 		var written = calls.callArguments.bindReceiverCallTypeArguments(method,
@@ -817,8 +820,7 @@ class BuiltinMethodCalls {
 				return libraryId;
 			throw calls.missingOnId(receiverId, name, span);
 		}
-		if (arguments.length != 0)
-			fail(DiagnosticCode.CALL_FORM, 'Iterator.$name expects no arguments', span);
+		CallArguments.checkExactArity(arguments, 0, 'Iterator.$name expects no arguments', span);
 		return switch name {
 			case "hasNext": callId("__iterator_has_next", [receiverId], TBool, span);
 			case "next":

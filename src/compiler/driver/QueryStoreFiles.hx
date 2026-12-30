@@ -243,7 +243,7 @@ class QueryStoreFiles {
 				DiskFiles.deleteFile(temporary);
 				throw error;
 			}
-			CompilerDriver.replaceFile(temporary, target);
+			replaceFile(temporary, target);
 			if (whole)
 				removeReplaced(directory);
 			DiskFiles.writeText(Paths.join([directory, USED]), "");
@@ -252,6 +252,24 @@ class QueryStoreFiles {
 		} catch (error:Exception) {
 			release();
 			throw error;
+		}
+	}
+
+	/**
+	 * Renames over an existing file. On Windows a rename fails while another process has the destination open, so this retries
+	 * for up to half a second before giving up.
+	 */
+	public static function replaceFile(from:String, to:String):Void {
+		var attempt = 0;
+		while (true) {
+			try {
+				compiler.core.DiskFiles.rename(from, to);
+				return;
+			} catch (error:haxe.Exception) {
+				if (++attempt >= 50)
+					throw error;
+				Sys.sleep(0.01);
+			}
 		}
 	}
 

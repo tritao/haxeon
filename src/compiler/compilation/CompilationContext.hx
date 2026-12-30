@@ -1,6 +1,6 @@
 package compiler.compilation;
 
-import compiler.Compiler;
+import compiler.CompilerBase;
 import compiler.core.AllocationMeter;
 import compiler.core.InternalError;
 import compiler.ffi.FfiRegistry;
@@ -153,11 +153,11 @@ class CompilationContext {
 	/** Whether the functions this build lowers keep their typed bodies, which the session it was copied from still holds. */
 	public var keepsTypedBodies = false;
 
-	final owner:Compiler;
+	final owner:CompilerBase;
 	final defines:Map<String, String>;
 	final buildSemanticModels:Bool;
 
-	public function new(compiler:Compiler, state:SessionState, buildSemanticModels = true, requireEntry = false,
+	public function new(compiler:CompilerBase, state:SessionState, buildSemanticModels = true, requireEntry = false,
 			lowers = true, tolerateUnresolved = false, ?indexedBodyModules:Map<String, Bool>,
 			repairsSyntax = false, readsBodies = false, keepsFailedBodies = false, ?options:compiler.CompileOptions) {
 		this.keepsFailedBodies = keepsFailedBodies ?? false;

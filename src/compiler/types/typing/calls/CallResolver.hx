@@ -191,7 +191,7 @@ class CallResolver {
 			&& !RestArguments.isRest(fn.arguments[fn.arguments.length - 1].type))
 			fail(DiagnosticCode.CALL_FORM,
 				'Function "$key" expects ${fn.arguments.length - 1} arguments, got ${arguments.length}',
-				span);
+				CallArguments.aritySpan(arguments, fn.arguments.length - 1, span));
 		var parameters = BodyTyper.functionTypeParameters(fn);
 		if (parameters.length > 0) {
 			var firstId = receiverForId(declaredId, receiverId, null),
@@ -293,7 +293,8 @@ class CallResolver {
 			if (synthesized != null) {
 				if (arguments.length != synthesized.arguments.length)
 					fail(DiagnosticCode.CALL_FORM,
-						'$name expects ${synthesized.arguments.length} arguments, got ${arguments.length}', span);
+						'$name expects ${synthesized.arguments.length} arguments, got ${arguments.length}',
+						CallArguments.aritySpan(arguments, synthesized.arguments.length, span));
 				callArguments.typeCallArgumentsId(arguments, synthesized.arguments, scope, name, span);
 				return b.emitCastId(receiverId, synthesized.result, span);
 			}
@@ -470,7 +471,8 @@ class CallResolver {
 			}
 			if (name == "hash") {
 				if (arguments.length != 0)
-					fail(DiagnosticCode.CALL_FORM, 'Method "hash" expects 0 arguments, got ${arguments.length}', span);
+					fail(DiagnosticCode.CALL_FORM, 'Method "hash" expects 0 arguments, got ${arguments.length}',
+						CallArguments.aritySpan(arguments, 0, span));
 				session.invalidateUnknownCall(scope);
 				var helper = HashGenerator.requestName(session, recvType, span);
 				return b.emitCallIds(helper, b.commitExprIds([receiverId]), 1, TInt, span);
@@ -859,7 +861,7 @@ class CallResolver {
 		if (!hasConstructor && arguments.length != resolvedExpected.length)
 			fail(DiagnosticCode.CALL_FORM,
 				'Constructor "$resolvedBase" expects ${resolvedExpected.length} arguments, got ${arguments.length}',
-				span);
+				CallArguments.aritySpan(arguments, resolvedExpected.length, span));
 		if (method != null)
 			MemberAccess.methodDeclared(session, resolvedBase.name, "new", method, span);
 		var semanticArgumentIds = method != null ? callArguments.typeDeclaredCallArgumentsId(arguments,
@@ -1077,7 +1079,7 @@ class CallResolver {
 		if (!traced && !hasSignature && arguments.length != expectedArguments.length)
 			fail(DiagnosticCode.CALL_FORM,
 				'Function "$name" expects ${expectedArguments.length} arguments, got ${arguments.length}',
-				span);
+				CallArguments.aritySpan(arguments, expectedArguments.length, span));
 		// The prelude's print and println take any value, converted as interpolation converts it (`'$value'`), and println ends
 		// the line, which a host that prints by line needs to show it at once.
 		var printed = (name == "print" || name == "println") && !hasSignature;
@@ -1369,13 +1371,13 @@ class CallResolver {
 		if (name == "Array") {
 			if (arguments.length != 0)
 				fail(DiagnosticCode.CALL_FORM, 'Constructor "$name" expects 0 arguments, got ${arguments.length}',
-					span);
+					CallArguments.aritySpan(arguments, 0, span));
 			return bodyTyper.typeExpressionId(ArrayLiteral([], span), scope, expectedType);
 		}
 		if (name == "Map") {
 			if (arguments.length != 0)
 				fail(DiagnosticCode.CALL_FORM, 'Constructor "Map" expects 0 arguments, got ${arguments.length}',
-					span);
+					CallArguments.aritySpan(arguments, 0, span));
 			return bodyTyper.typeExpressionId(MapLiteral([], span), scope, expectedType);
 		}
 		if (!isConstructibleTypeName(name))

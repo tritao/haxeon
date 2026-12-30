@@ -2,6 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
+import compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches;
 import compiler.core.Symbol.SymbolTable;
 import compiler.driver.SessionMemoryReport;
 import compiler.ir.IrSymbol;
@@ -1287,13 +1288,14 @@ class WarmRebuildReuseMain {
 
 	/** The written values the session scope keeps for the next build, by name. */
 	static function sessionValues(compiler:Compiler):Map<String, Dynamic> {
-		var scope = compiler.sessionScope;
+		var scope = compiler.sessionScope,
+			hlCaches = AllBackendSessionCaches.of(scope);
 		return [
 			"pipelineSnapshot" => scope.pipelineSnapshot,
 			"pipelineInputsCache" => scope.pipelineInputsCache,
 			"registrationSummary" => scope.registrationSummary,
 			"retentionCache" => scope.retentionCache,
-			"hlLinkedIndices" => scope.hlLinkedIndices,
+			"hlLinkedIndices" => hlCaches == null ? null : hlCaches.hlLinkedIndices,
 			"assemblySnapshot" => scope.assemblySnapshot,
 			"programUnits" => scope.programUnits,
 			"unitCheck" => scope.unitCheck
