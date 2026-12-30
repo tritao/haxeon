@@ -364,6 +364,40 @@ class HlArrayLower {
 		};
 
 	/**
+	 * A proven in-bounds read of any non-narrow array element (`I32`, `F64`, `F32`, `I64`, `Bool`, object, structure,
+	 * `Dyn`, `Nullable`, enum, etc.): `RefData` -> `RefOffset` -> `Unref` with no intervening safepoint, skipping
+	 * `OGetArray`'s runtime bounds check on both x86-64 and ARM64 JITs.
+	 */
+	static function lowerUncheckedArrayRead(lower:HlLower, array:IrValueId, index:IrValueId, destination:Int,
+			elementType:IrType, instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Void {
+		var arrayRegister = HlSymbolLower.requireRegister(lower, array, registers),
+			indexRegister = HlSymbolLower.requireRegister(lower, index, registers);
+		var slot = HlSymbolLower.temporaryRegisterType(lower, HlSymbolLower.internReference(lower, elementType),
+			registerTypes);
+		instructions.emit(HlOp.RefData, slot, arrayRegister);
+		instructions.emit(HlOp.RefOffset, slot, slot, indexRegister);
+		instructions.emit(HlOp.Unref, destination, slot);
+		lower.arrayBounds.prove(array, index);
+	}
+
+	/**
+	 * A proven in-bounds write of any non-narrow array element: `RefData` -> `RefOffset` -> `Setref` with no
+	 * intervening safepoint. `OSetref` emits the collector's write barrier (`emit_managed_store`) for reference types
+	 * and a plain store for scalars, skipping `OSetArray`'s runtime bounds check on both x86-64 and ARM64.
+	 */
+	static function lowerUncheckedArrayWrite(lower:HlLower, array:IrValueId, index:IrValueId, source:Int,
+			elementType:IrType, instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Void {
+		var arrayRegister = HlSymbolLower.requireRegister(lower, array, registers),
+			indexRegister = HlSymbolLower.requireRegister(lower, index, registers);
+		var slot = HlSymbolLower.temporaryRegisterType(lower, HlSymbolLower.internReference(lower, elementType),
+			registerTypes);
+		instructions.emit(HlOp.RefData, slot, arrayRegister);
+		instructions.emit(HlOp.RefOffset, slot, slot, indexRegister);
+		instructions.emit(HlOp.Setref, slot, source);
+		lower.arrayBounds.prove(array, index);
+	}
+
+	/**
 	 * An Int or Float array write: an unchecked write (proved by BCE or an earlier in-block access with nothing that may
 	 * shrink the array in between) skips the bounds test via `RefData` + `SetMem`; a checked write emits `OSetArray`
 	 * (whose x86-64 JIT fuses the unsigned bounds check via `OJitArrayCheck` and never lengthens the array, ADR 0031)

@@ -18,6 +18,7 @@ import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
 import compiler.ir.passes.IrLicm;
 import compiler.ir.passes.IrLoopFieldCarry;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
+import compiler.ir.passes.arrays.IrLoopBoundsVersioning;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.objects.IrStructureDemotion;
 import compiler.ir.passes.scalars.IrEscapeSroa;
@@ -74,7 +75,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var preserveBindings = !noGcOnly && (context.developmentMetadata || context.livePatching);
-		var allArrayTypes = context.profile.kind == Wasm;
+		var allArrayTypes = true;
 		var sroaStats = envFlagEnabled("HAXEON_IR_ESCAPE_SROA_STATS");
 		var sccpStats = envFlagEnabled("HAXEON_IR_SCCP_STATS");
 		var bceStats = envFlagEnabled("HAXEON_IR_BCE_STATS");
@@ -367,7 +368,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		// 2. Bounds-check elimination (runs on the same thawed body if SRoA already edited it).
 		if (currentBody.mayContain(IrOpcode.ArrayGet) || currentBody.mayContain(IrOpcode.ArraySet)) {
 			var bce = IrBoundsCheckElimination.worker();
-			var count = bce.analyze(currentBody, allArrayTypes, flow);
+			var count = bce.analyze(currentBody, allArrayTypes, flow, callees);
 			if (count > 0) {
 				if (edited == null) {
 					var s:IrPassScratch = localScratch != null
@@ -375,7 +376,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 					localScratch = s;
 					var thawed = acquireEditable(currentBody, s);
 					if (thawed != currentBody && currentBody.edited)
-						bce.analyze(thawed, allArrayTypes, flow);
+						bce.analyze(thawed, allArrayTypes, flow, callees);
 					var before = thawed.edits;
 					bce.applyMarks(thawed);
 					if (thawed.edits != before) {
@@ -549,7 +550,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		if ((licmChanged || gvnChanged) && edited != null
 			&& (edited.mayContain(IrOpcode.ArrayGet) || edited.mayContain(IrOpcode.ArraySet))) {
 			var bce2 = IrBoundsCheckElimination.worker();
-			var count2 = bce2.analyze(edited, allArrayTypes, flow);
+			var count2 = bce2.analyze(edited, allArrayTypes, flow, callees);
 			if (count2 > 0) {
 				var before = edited.edits;
 				bce2.applyMarks(edited);
@@ -558,6 +559,32 @@ class IrPostInlineCleanup extends IrFunctionPass {
 					eliminatedGuard += bce2.lastGuard;
 					eliminatedConst += bce2.lastConst;
 					eliminatedRedundant += bce2.lastRedundant;
+				}
+			}
+		}
+
+		// 4.6. Counted-loop bounds versioning: clone small stable counted loops with loop-invariant bounds
+		//      behind a null-safe preheader guard chain, then re-run BCE to prove and mark the fast copy.
+		if (!noGcOnly && currentBody.blockCount() > 1 && currentBody.mayContain(IrOpcode.Jump)
+			&& (currentBody.mayContain(IrOpcode.ArrayGet) || currentBody.mayContain(IrOpcode.ArraySet))) {
+			var s = flowScratch, target = currentBody;
+			var versioned = IrLoopBoundsVersioning.worker().run(target, flow, allArrayTypes, callees,
+				() -> edited ?? acquireEditable(target, s));
+			if (versioned != null) {
+				edited = versioned;
+				currentBody = versioned;
+				mutated = true;
+				var bce3 = IrBoundsCheckElimination.worker();
+				var count3 = bce3.analyze(versioned, allArrayTypes, flow, callees);
+				if (count3 > 0) {
+					var before = versioned.edits;
+					bce3.applyMarks(versioned);
+					if (versioned.edits != before && bceStatsEnabled) {
+						eliminatedLoop += bce3.lastLoop;
+						eliminatedGuard += bce3.lastGuard;
+						eliminatedConst += bce3.lastConst;
+						eliminatedRedundant += bce3.lastRedundant;
+					}
 				}
 			}
 		}
