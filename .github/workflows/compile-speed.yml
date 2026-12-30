@@ -67,7 +67,7 @@ jobs:
       - name: Haxeon ahead of time
         run: scripts/haxeon dev aot
 
-      # tsrs takes minutes to build and Blood, Zig and Nim are downloads, so each is kept by the commit or version it is pinned to.
+      # tsrs takes minutes to build and Blood, Zig, Nim and Porffor are downloads, so each is kept by the commit or version it is pinned to.
       - name: Pinned commits
         id: pins
         run: benchmarks/compile-speed/install-toolchains.sh --pins >> "$GITHUB_OUTPUT"
@@ -88,11 +88,15 @@ jobs:
         with:
           path: .tools/nim
           key: nim-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.nim }}
+      - uses: actions/cache@v5
+        with:
+          path: .tools/porffor
+          key: porffor-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.porffor }}
 
-      # Blood runs LLVM 18's llc and clang.
+      # Blood runs LLVM 18's llc and clang; Porffor compiles through C with clang (or cc).
       - name: Toolchains
         run: |
-          sudo apt-get install -y -q llvm-18 clang-18
+          sudo apt-get install -y -q clang llvm-18 clang-18
           benchmarks/compile-speed/install-toolchains.sh
 
       # Every build runs in a transient scope of the user's systemd manager, which a runner's session does not start.
