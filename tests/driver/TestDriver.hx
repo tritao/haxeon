@@ -10,6 +10,7 @@ import runtime.NumberText;
 import runtime.SystemRandom;
 import std.Exception;
 import std.fs.Files;
+import std.fs.Path;
 import std.process.Environment;
 import std.regex.Regex;
 import std.time.Clock;
@@ -181,7 +182,7 @@ class TestDriver {
 			]);
 			// mkdir must claim the name atomically; another driver may choose the same name.
 			var status = HostSystem.systemName() == "Windows" ? ProcessStatus.run("cmd",
-				["/c", "mkdir", path]) : ProcessStatus.run("mkdir", [path]);
+				["/c", "mkdir", path.replace("/", "\\")]) : ProcessStatus.run("mkdir", [path]);
 			if (status == 0)
 				return path;
 		}
@@ -189,15 +190,12 @@ class TestDriver {
 	}
 
 	static function removeTemporaryDirectory(path:String):Void {
-		// Native recursive deletion removes links themselves, never their targets.
-		var status = HostSystem.systemName() == "Windows" ? ProcessStatus.run("cmd",
-			["/c", "rmdir", "/s", "/q", path]) : ProcessStatus.run("rm", [
-				"-rf",
-				"--",
-				path
-			]);
-		if (status != 0)
-			throw new Exception('Cannot remove test temporary directory "$path"');
+		// Files.removeTree checks link metadata (follow = false), removing links themselves and never their targets.
+		switch Files.removeTree(Path.of(path)) {
+			case Ok():
+			case Err(error):
+				throw new Exception('Cannot remove test temporary directory "$path": $error');
+		}
 	}
 
 	static function printTiming(phase:String, started:Float):Void {

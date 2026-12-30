@@ -613,7 +613,7 @@ class HotReloadMain {
 			step++;
 			compiler.update("Main.hx", source);
 			var changed = compiler.compile("Main");
-			if (changed.requiresReload || patchOf(changed.artifact) == null)
+			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw 'step $step: making a class used or unused must patch, not reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)]}';
 			loaded.apply(new Patch(baseRevision, changed.revision, patchOf(changed.artifact),
 				changed.changedFunctions)).unwrap();
@@ -666,7 +666,7 @@ class HotReloadMain {
 		expectLine(4, "at load");
 		compiler.update("Shift.hx", "// One.\n// Two.\n// Three.\n" + shift);
 		var moved = compiler.compile("Main");
-		if (!moved.unchanged || patchOf(moved.artifact) != null)
+		if (!moved.unchanged || moved.artifact.hashLink().patchBytes != null)
 			throw "a comment made a patch";
 		compiler.update("Main.hx", "function main():Int { return Shift.line() + 100; }");
 		var edited = compiler.compile("Main"), jits = loaded.stats().patchJits;
@@ -728,7 +728,7 @@ class HotReloadMain {
 		]) {
 			compiler.update("Main.hx", program(step.body));
 			var changed = compiler.compile("Main");
-			if (changed.requiresReload || patchOf(changed.artifact) == null)
+			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw '${step.label}: a reach change must patch, not reload: ${[for (reason in changed.reloadReasons) ValueText.of(reason)]}';
 			if (step.expected == 3 && !changed.artifact.hashLink().functionIndices.exists("std.text.Format.hex"))
 				throw '${step.label}: the patched module has no std.text.Format.hex';
@@ -806,7 +806,7 @@ class HotReloadMain {
 				mainId = loaded.requireFunctionId("Main.main");
 			compiler.update("Main.hx", fixture.after);
 			var changed = compiler.compile("Main");
-			if (changed.requiresReload || patchOf(changed.artifact) == null
+			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null
 				|| changed.changedFunctions.length == 0)
 				throw '${fixture.name}: compiler did not emit a body patch';
 			loaded.apply(new Patch(initial.revision, changed.revision, patchOf(changed.artifact),
@@ -844,7 +844,7 @@ class HotReloadMain {
 			|| changed.changedFunctions.length != 1
 			|| changed.changedFunctions.indexOf("Main.main") < 0
 			|| changed.changedFunctions.indexOf("Main.helper") >= 0
-			|| patchOf(changed.artifact) == null)
+			|| changed.artifact.hashLink().patchBytes == null)
 			throw 'Restarted compiler did not emit the revision-2 patch of main alone: ${changed.changedFunctions}';
 		loaded.apply(new Patch(initial.revision, changed.revision, patchOf(changed.artifact),
 			changed.changedFunctions)).unwrap();
@@ -955,7 +955,7 @@ class HotReloadMain {
 		for (arity in 1...8) {
 			compiler.update("Main.hx", source(arity));
 			var changed = compiler.compile("Main");
-			if (changed.requiresReload || patchOf(changed.artifact) == null)
+			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw 'arity $arity: a new function type must patch, not reload';
 			loaded.apply(new Patch(revision, changed.revision, patchOf(changed.artifact),
 				changed.changedFunctions)).unwrap();
@@ -982,7 +982,7 @@ class HotReloadMain {
 		for (step in 1...21) {
 			compiler.update("Main.hx", source(step));
 			var changed = compiler.compile("Main");
-			if (changed.requiresReload || patchOf(changed.artifact) == null)
+			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw 'step $step: new constants must patch, not reload';
 			loaded.apply(new Patch(revision, changed.revision, patchOf(changed.artifact),
 				changed.changedFunctions)).unwrap();
