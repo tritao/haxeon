@@ -5,7 +5,7 @@ import build.BuildEnvironment.BuildProfile;
 import build.LiveEntryPoints;
 import build.WorkspaceManifest;
 import compiler.CompilerBase;
-import compiler.CompilerBase.AnalysisResult;
+import compiler.CompilerBase.BaseAnalysisResult as AnalysisResult;
 import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;

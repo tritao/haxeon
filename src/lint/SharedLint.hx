@@ -5,7 +5,7 @@ import build.LiveEntryPoints;
 import build.generator.GeneratorBuild;
 import compiler.CompileOptions;
 import compiler.CompilerBase;
-import compiler.CompilerBase.AnalysisResult;
+import compiler.CompilerBase.BaseAnalysisResult as AnalysisResult;
 import compiler.SourcePackages;
 import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;

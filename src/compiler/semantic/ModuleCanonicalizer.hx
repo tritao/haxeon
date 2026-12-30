@@ -241,7 +241,7 @@ private final class ColumnarPatcher {
 		release();
 		return AstBody.fromSlab(outSlab, body.spans, body.intsBase, outEnd, body.spanCount, body.exprCount,
 			body.stmtBase, body.poolBase, body.extraSpanBase, body.rootStart, body.rootCount,
-			strings != null ? strings : body.strings, body.floats, nextCold);
+			strings != null ? strings : body.strings, body.floats, nextCold, body.nameSpanTable);
 	}
 }
 
@@ -1420,11 +1420,11 @@ class ModuleCanonicalizer {
 				var mark = changes.count,
 					next = rewriteExpression(value, module, locals, aliases, changes);
 				changes.count == mark ? e : TextOf(next, s);
-			case IsType(value, type, s):
+			case IsType(value, type, s, nameSpan):
 				var mark = changes.count,
 					nv = rewriteExpression(value, module, locals, aliases, changes),
 					nt = rewriteType(type, aliases, null, changes);
-				changes.count == mark ? e : IsType(nv, nt, s);
+				changes.count == mark ? e : IsType(nv, nt, s, nameSpan);
 			case SafeCast(value, type, s):
 				var mark = changes.count,
 					nv = rewriteExpression(value, module, locals, aliases, changes),
