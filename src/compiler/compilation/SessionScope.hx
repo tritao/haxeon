@@ -95,7 +95,8 @@ class SessionScope {
 
 	/**
 	 * Whether the session's host packs what a build kept once its requester has the answer (`CompilerSession.betweenBuilds`), as it
-	 * did after an earlier build. A build of one that does not, such as a compile no other follows, packs what it lowered itself.
+	 * did after an earlier build. A later build of one that does not packs what it lowered itself; a session's first build leaves
+	 * it to `SessionState.packBodies`, after its answer or before the next build.
 	 */
 	public var packedBetweenBuilds = false;
 
