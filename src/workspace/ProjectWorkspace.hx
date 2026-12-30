@@ -998,12 +998,22 @@ class ProjectWorkspace {
 
 	/**
 	 * Whether the file at `path` is here only because the implicit configuration brings the SDK's packages: names resolve in it,
-	 * but it is not the workspace's to diagnose.
+	 * but it is not the workspace's to diagnose. A package's dependencies come with it, from outside `bundledPackages` too (the
+	 * compiler's own sources, in a checkout).
 	 */
 	public function isBundledSource(path:String):Bool {
-		var directory = bundledPackages;
-		return implicitConfiguration != null && directory != null
-			&& contains(normalize(directory), normalize(path)) && !workspaceOwns(normalize(path));
+		var implicit = implicitConfiguration, directory = bundledPackages;
+		if (implicit == null || directory == null)
+			return false;
+		var normalized = normalize(path);
+		if (workspaceOwns(normalized))
+			return false;
+		if (contains(normalize(directory), normalized))
+			return true;
+		for (classPath in implicit.classPaths)
+			if (contains(classPath, normalized))
+				return true;
+		return false;
 	}
 
 	function workspaceOwns(path:String):Bool {
