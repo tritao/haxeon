@@ -310,7 +310,7 @@ class LspProtocol {
 		a time, and the response holds none.
 	 **/
 	function workspaceDiagnostic(request:Dynamic, id:Dynamic):Array<String> {
-		var partialToken:Dynamic = DynamicAccess.field(required(request, "params"), "partialResultToken"),
+		var partialToken:Dynamic = DynamicAccess.field(LspWire.required(request, "params"), "partialResultToken"),
 			collected:Array<String> = [],
 			progress:Null<(Array<Dynamic>) -> Void> = null;
 		if (partialToken != null)
@@ -463,7 +463,7 @@ class LspProtocol {
 			? [] : hxon.diagnosePending()).concat #end(documentSync.analyzePendingDiagnostics(this));
 
 	function initialize(request:Dynamic, id:Dynamic):Array<String> {
-		var params = required(request, "params");
+		var params = LspWire.required(request, "params");
 		features.completionSnippets = clientCompletionSnippets(params);
 		refreshSupported.set("semanticTokens", clientRefreshSupport(params, "semanticTokens"));
 		refreshSupported.set("diagnostic", clientRefreshSupport(params, "diagnostics"));
@@ -490,7 +490,7 @@ class LspProtocol {
 		return notification("window/showMessage", {type: 1, message: 'Haxe project configuration: $message'});
 
 	function changeConfiguration(request:Dynamic):Array<String> {
-		var params = required(request, "params"),
+		var params = LspWire.required(request, "params"),
 			settings:Dynamic = DynamicAccess.field(params, "settings"),
 			selected:Dynamic = settings;
 		if (settings != null && DynamicAccess.hasField(settings, "haxeon"))
@@ -621,8 +621,8 @@ class LspProtocol {
 		};
 
 	function executeCommand(request:Dynamic):Dynamic {
-		var params = required(request, "params"),
-			command = requiredString(params, "command"),
+		var params = LspWire.required(request, "params"),
+			command = LspWire.requiredString(params, "command"),
 			rawArguments:Dynamic = DynamicAccess.field(params, "arguments"),
 			arguments:Array<Dynamic> = rawArguments == null ? [] : cast rawArguments;
 		if (!(arguments is Array))
@@ -874,7 +874,7 @@ class LspProtocol {
 	}
 
 	function cancel(request:Dynamic):Void {
-		var id = DynamicAccess.field(required(request, "params"), "id");
+		var id = DynamicAccess.field(LspWire.required(request, "params"), "id");
 		if (id == null)
 			return;
 		requestMutex.acquire();
@@ -1163,16 +1163,13 @@ class LspProtocol {
 	}
 
 	static function documentUri(request:Dynamic):String
-		return requiredString(required(required(request, "params"), "textDocument"), "uri");
+		return LspWire.requiredString(LspWire.required(LspWire.required(request, "params"), "textDocument"), "uri");
 
 	static function workspaceFolderUris(raw:Dynamic):Array<String> {
 		if (!(raw is Array))
 			throw new LspRequestError(-32602, "Workspace folder changes must be arrays");
-		return [for (folder in cast(raw, Array<Dynamic>)) requiredString(folder, "uri")];
+		return [for (folder in cast(raw, Array<Dynamic>)) LspWire.requiredString(folder, "uri")];
 	}
-
-	static function positionOffset(document:LspDocument, position:Dynamic):ByteOffset
-		return LspWire.positionOffset(document, position);
 
 	static function clientCompletionSnippets(params:Dynamic):Bool
 		return LspWire.dig(params,
@@ -1224,15 +1221,6 @@ class LspProtocol {
 		refreshQueued.remove(feature);
 		return [beginRefresh(feature)];
 	}
-
-	static function required(value:Dynamic, name:String):Dynamic
-		return LspWire.required(value, name);
-
-	static function requiredString(value:Dynamic, name:String):String
-		return LspWire.requiredString(value, name);
-
-	static function requiredInt(value:Dynamic, name:String):Int
-		return LspWire.requiredInt(value, name);
 
 	static function response(id:Dynamic, result:Dynamic):String {
 		if (result is EncodedResult)

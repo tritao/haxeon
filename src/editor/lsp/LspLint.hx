@@ -341,37 +341,20 @@ class LspLint {
 	}
 
 	/** Converts a `LintFinding` into an LSP `Diagnostic` JSON object. */
-	public static function diagnosticJson(file:SourceFile, finding:LintFinding):Dynamic {
-		var json:Dynamic = {
-			range: LspProtocol.sourceRange(file, finding.start, finding.end),
-			severity: finding.severity,
-			code: finding.rule,
-			source: "haxeon-lint",
-			message: finding.message
-		};
-		if (finding.unnecessary)
-			json.tags = [1];
-		return json;
-	}
+	public static function diagnosticJson(file:SourceFile, finding:LintFinding):Dynamic
+		return LspWire.diagnostic(LspProtocol.sourceRange(file, finding.start, finding.end), finding.severity,
+			"haxeon-lint", finding.message, finding.rule, finding.unnecessary);
 
 	/** Converts a fixable `LintFinding` into an LSP `CodeAction` (`quickfix`) JSON object. */
 	public static function codeActionJson(file:SourceFile, uri:String, finding:LintFinding):Dynamic {
 		var textEdits = [
 			for (edit in finding.edits)
-				{
-					range: LspProtocol.sourceRange(file, edit.start, edit.end),
-					newText: edit.newText
-				}
+				LspWire.textEdit(LspProtocol.sourceRange(file, edit.start, edit.end), edit.newText)
 		];
 		var changes:Dynamic = {};
 		DynamicAccess.setField(changes, uri, textEdits);
-		return {
-			title: finding.fixTitle,
-			kind: "quickfix",
-			diagnostics: finding.reported == false ? [] : [diagnosticJson(file, finding)],
-			isPreferred: finding.preferred != false,
-			edit: {changes: changes}
-		};
+		return LspWire.codeAction(finding.fixTitle ?? finding.message, "quickfix", {changes: changes},
+			finding.reported == false ? [] : [diagnosticJson(file, finding)], finding.preferred != false);
 	}
 
 	/** What the active rules of `LintRegistry` find in the text, in source order, as an editor shows it. */

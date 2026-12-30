@@ -1,0 +1,18 @@
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+
+[package]
+name = "counter"
+
+[app]
+name = "Counter"
+id = "org.example.counter"
+version = "1.0.0"
+platforms = ["linux", "macos", "windows"]
+
+[dependencies]
+ui = "^0.3"
+
+[compatibility]
+haxeon = "^0.3"

@@ -86,9 +86,9 @@ class ColdColors {
 		var data:Null<Array<Int>> = try {
 			var start = 0, end = document.snapshot.byteLength;
 			if (method == "textDocument/semanticTokens/range") {
-				var range = LspProtocol.required(params, "range");
-				start = LspProtocol.positionOffset(document, LspProtocol.required(range, "start")).toInt();
-				end = LspProtocol.positionOffset(document, LspProtocol.required(range, "end")).toInt();
+				var range = LspWire.required(params, "range");
+				start = LspWire.positionOffset(document, LspWire.required(range, "start")).toInt();
+				end = LspWire.positionOffset(document, LspWire.required(range, "end")).toInt();
 			}
 			encoded(document, augments, projects.expectedDefines(document.path) ?? LspSyntax.definesOf(null), start,
 				end);

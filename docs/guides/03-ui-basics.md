@@ -6,6 +6,41 @@ meet layout, text, lists, forms, navigation and theming.
 
 The [finished project](examples/03-ui-basics/tasks/) builds and runs on Linux, macOS and Windows using the SDK's runners.
 
+## A window in one function
+
+`UiHost.runView` takes a title and a function that returns the window's view. State the view reads lives in a `Signal`:
+changing it runs the function again. This is a whole `src/Main.hx`, from the [counter example](examples/03-ui-basics/counter/):
+
+```haxe
+import haxeon.ui.Insets;
+import haxeon.ui.LayoutStyle;
+import haxeon.ui.host.UiHost;
+import haxeon.ui.widgets.Keyed;
+import haxeon.ui.widgets.controls.Button;
+import haxeon.ui.widgets.layout.Column;
+import haxeon.ui.widgets.text.Text;
+import std.reactive.Signal;
+
+function main():Void {
+	final count = Signal(0);
+	final style = LayoutStyle {
+		padding = Insets(24, 24, 24, 24),
+		childGap = 12
+	};
+	UiHost.runView("Counter", ui -> Column([
+		Keyed("value", Text('You clicked ${count.value} times')),
+		Keyed("add", Button("Add one", onClick: () -> count.value++))
+	], style));
+}
+```
+
+The window is filled with the theme's surface color. A change to a plain variable is not seen, so keep what the view
+shows in a `Signal`. `haxeon run --watch` needs the `start` and `tick` functions of the app template, which this short
+form leaves out.
+
+The rest of this guide writes the application as a class that implements `UiApplication`. Use that form when you need
+your own `dispose()`, work on each frame, or live editing.
+
 ## Start from the app template
 
 Create an app and run it once, so the first build of the UI package's native code is out of the way:

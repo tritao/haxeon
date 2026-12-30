@@ -234,13 +234,13 @@ class DocumentStore {
 		null when the change is of a version it is past.
 	 **/
 	public function synchronize(request:Dynamic, opening:Bool):Null<LspDocument> {
-		var params = LspProtocol.required(request, "params"),
-			textDocument = LspProtocol.required(params, "textDocument"),
-			uri = LspProtocol.requiredString(textDocument, "uri"),
-			version = LspProtocol.requiredInt(textDocument, "version");
+		var params = LspWire.required(request, "params"),
+			textDocument = LspWire.required(params, "textDocument"),
+			uri = LspWire.requiredString(textDocument, "uri"),
+			version = LspWire.requiredInt(textDocument, "version");
 		if (opening)
-			return open(uri, version, LspProtocol.requiredString(textDocument, "text"));
-		var changes = LspProtocol.required(params, "contentChanges");
+			return open(uri, version, LspWire.requiredString(textDocument, "text"));
+		var changes = LspWire.required(params, "contentChanges");
 		if (!(changes is Array))
 			throw new LspRequestError(-32602, 'Field "contentChanges" must be an array');
 		return applyChanges(uri, version, cast changes);

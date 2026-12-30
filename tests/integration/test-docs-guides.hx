@@ -149,7 +149,7 @@ function main() {
 				firstApp(root, project);
 			case ["guides", "02-live-editing"]:
 				liveEditing(root, joinPath([root, "docs", example.section, "examples", example.slug]), project);
-			case ["guides", "03-ui-basics"]:
+			case ["guides", "03-ui-basics"] if (example.relative == "tasks"):
 				uiBasics(joinPath([root, "docs", example.section, "examples", example.slug]), project);
 			case ["coming-from", "haxe"]:
 				var buildLog = joinPath([project, "release-build.log"]),

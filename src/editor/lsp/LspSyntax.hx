@@ -114,13 +114,13 @@ class LspSyntax {
 		token.check();
 		// The editor's tabSize and insertSpaces are ignored: the project's haxeon.toml decides (ProjectFormat), so a file formats the
 		// same from every editor and from `haxeon fmt`. Read fresh per request, so an edit to the setting takes effect at once.
-		var params = LspProtocol.required(request, "params"),
+		var params = LspWire.required(request, "params"),
 			start = ByteOffset.ZERO,
 			end = ByteOffset.endOf(document.snapshot);
 		if (ranged) {
-			var range = LspProtocol.required(params, "range");
-			start = LspProtocol.positionOffset(document, LspProtocol.required(range, "start"));
-			end = LspProtocol.positionOffset(document, LspProtocol.required(range, "end"));
+			var range = LspWire.required(params, "range");
+			start = LspWire.positionOffset(document, LspWire.required(range, "start"));
+			end = LspWire.positionOffset(document, LspWire.required(range, "end"));
 		}
 		var edits = SyntaxFeatures.format(document.path, document.snapshot, start.toInt(), end.toInt(),
 			new compiler.formatter.ProjectFormat().forFile(document.path));
@@ -132,11 +132,11 @@ class LspSyntax {
 
 	static function selectionRanges(document:LspDocument, request:Dynamic, defines:Map<String, String>,
 			token:CancellationToken):Array<Dynamic> {
-		var positions:Array<Dynamic> = cast LspProtocol.required(LspProtocol.required(request, "params"), "positions"),
+		var positions:Array<Dynamic> = cast LspWire.required(LspWire.required(request, "params"), "positions"),
 			offsets:Array<Int> = [];
 		for (position in positions) {
 			token.check();
-			offsets.push(LspProtocol.positionOffset(document, position).toInt());
+			offsets.push(LspWire.positionOffset(document, position).toInt());
 		}
 		return [
 			for (spans in SyntaxFeatures.selectionRanges(document.snapshot, defines, offsets))

@@ -288,14 +288,14 @@ class LspDocumentSync {
 	}
 
 	function watchedFiles(protocol:LspProtocol, request:Dynamic):Array<String> {
-		var changes:Array<Dynamic> = cast LspProtocol.required(LspProtocol.required(request, "params"), "changes"),
+		var changes:Array<Dynamic> = cast LspWire.required(LspWire.required(request, "params"), "changes"),
 			targets:Map<String, Bool> = [],
 			configurationChanged = false,
 			mutated = false,
 			createdOrRestored = false;
 		protocol.lint.invalidate();
 		for (change in changes) {
-			var path = ProjectWorkspace.pathFromUri(LspProtocol.requiredString(change, "uri"));
+			var path = ProjectWorkspace.pathFromUri(LspWire.requiredString(change, "uri"));
 			if (protocol.project.isConfiguration(path)) {
 				configurationChanged = true;
 				continue;
@@ -305,7 +305,7 @@ class LspDocumentSync {
 			var open = protocol.documents.forPath(path) != null,
 				compilerPath = protocol.project.compilerPath(path),
 				module = ModulePath.fromFile(compilerPath),
-				changeType:Dynamic = DynamicAccess.field(change, "type"),
+				changeType:Dynamic = LspWire.field(change, "type"),
 				hadSource = protocol.sourcePhysicalPath(module) != null;
 			if (!open) {
 				for (dependent in protocol.dependentModulesAcrossConfigurations(module))
@@ -352,9 +352,9 @@ class LspDocumentSync {
 	}
 
 	function changeWorkspaceFolders(protocol:LspProtocol, request:Dynamic):Array<String> {
-		var event = LspProtocol.required(LspProtocol.required(request, "params"), "event"),
-			added = LspProtocol.workspaceFolderUris(LspProtocol.required(event, "added")),
-			removed = LspProtocol.workspaceFolderUris(LspProtocol.required(event, "removed")),
+		var event = LspWire.required(LspWire.required(request, "params"), "event"),
+			added = LspProtocol.workspaceFolderUris(LspWire.required(event, "added")),
+			removed = LspProtocol.workspaceFolderUris(LspWire.required(event, "removed")),
 			previousUris:Map<String, Bool> = [];
 		for (module in protocol.knownModules()) {
 			var physical = protocol.sourcePhysicalPath(module);
@@ -399,7 +399,7 @@ class LspDocumentSync {
 	/** The notification that takes back what was published for `uri`. */
 	function clearPublished(uri:String):String {
 		publishedDiagnostics.set(uri, "");
-		return LspProtocol.notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []});
+		return LspProtocol.notification("textDocument/publishDiagnostics", LspWire.publishDiagnostics(uri, []));
 	}
 
 	/** Leaves `targets` to the background pass; `dirty` when what was analysed of them no longer holds. */
@@ -812,12 +812,8 @@ class LspDocumentSync {
 			if (open == null && !hadPublished && (diagnostics.length == 0 || !protocol.project.hasDiskSource(diskPath)))
 				continue;
 			var items = diagnosticItems(diagnostics, open != null ? open.snapshot : null, lintFindings);
-			var params:Dynamic = {
-				uri: uri,
-				diagnostics: items
-			};
-			if (open != null)
-				DynamicAccess.setField(params, "version", open.version);
+			var version:Null<Int> = open == null ? null : open.version,
+				params = LspWire.publishDiagnostics(uri, items, version);
 			pending.push({
 				uri: uri,
 				path: module.path,
@@ -857,7 +853,7 @@ class LspDocumentSync {
 
 	function documentDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
 		var document = protocol.document(request),
-			previous:Dynamic = DynamicAccess.field(LspProtocol.required(request, "params"), "previousResultId");
+			previous:Dynamic = LspWire.field(LspWire.required(request, "params"), "previousResultId");
 		if (previous != null && !(previous is String))
 			throw new LspRequestError(-32602, 'Field "previousResultId" must be a string');
 		var lintFindings = protocol.lint.findings(document, token);
@@ -880,14 +876,14 @@ class LspDocumentSync {
 
 	function workspaceDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken,
 			?progress:(Array<Dynamic>) -> Void):Dynamic {
-		var params = LspProtocol.required(request, "params"),
-			rawPrevious:Dynamic = DynamicAccess.field(params, "previousResultIds"),
+		var params = LspWire.required(request, "params"),
+			rawPrevious:Dynamic = LspWire.field(params, "previousResultIds"),
 			previous:Map<String, String> = [];
 		if (rawPrevious != null) {
 			if (!(rawPrevious is Array))
 				throw new LspRequestError(-32602, 'Field "previousResultIds" must be an array');
 			for (item in cast(rawPrevious, Array<Dynamic>))
-				previous.set(LspProtocol.requiredString(item, "uri"), LspProtocol.requiredString(item, "value"));
+				previous.set(LspWire.requiredString(item, "uri"), LspWire.requiredString(item, "value"));
 		}
 		// Analyse only open documents and the workspace project's own sources (excluding stdlib and
 		// external dependency package roots whose unused modules would stall workspace/diagnostic).
@@ -1047,18 +1043,13 @@ class LspDocumentSync {
 	}
 
 	static function diagnosticJson(diagnostic:Diagnostic):Dynamic {
-		var json:Dynamic = {
-			range: LspProtocol.sourceRange(diagnostic.span.file, diagnostic.span.start, diagnostic.span.end),
-			severity: '${diagnostic.severity}' == "Warning" ? 2 : 1,
-			code: diagnostic.code,
-			source: "haxeon",
-			message: diagnostic.message
-		};
+		var code = diagnostic.code;
 		// LSP's `Unnecessary` tag: editors fade code that does nothing instead of underlining it.
-		if (diagnostic.code == compiler.core.DiagnosticCode.UNUSED_LOCAL
-			|| diagnostic.code == compiler.core.DiagnosticCode.UNUSED_PRIVATE
-			|| diagnostic.code == compiler.core.DiagnosticCode.UNREACHABLE_AFTER_TRY)
-			json.tags = [1];
-		return json;
+		var unnecessary = code == compiler.core.DiagnosticCode.UNUSED_LOCAL
+			|| code == compiler.core.DiagnosticCode.UNUSED_PRIVATE
+			|| code == compiler.core.DiagnosticCode.UNREACHABLE_AFTER_TRY;
+		return LspWire.diagnostic(LspProtocol.sourceRange(diagnostic.span.file, diagnostic.span.start,
+			diagnostic.span.end), '${diagnostic.severity}' == "Warning" ? 2 : 1, "haxeon", diagnostic.message, code,
+			unnecessary);
 	}
 }

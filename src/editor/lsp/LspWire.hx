@@ -145,6 +145,13 @@ class LspWire {
 		return json;
 	}
 
+	/** The parameters of `textDocument/publishDiagnostics`; `version` is the one of an open document. */
+	public static function publishDiagnostics(uri:String, diagnostics:Array<Dynamic>, ?version:Int):Dynamic {
+		var json:Dynamic = {uri: uri, diagnostics: diagnostics};
+		optional(json, "version", version);
+		return json;
+	}
+
 	public static function codeAction(title:String, kind:String, edit:Dynamic, ?diagnostics:Array<Dynamic>,
 			?preferred:Bool):Dynamic {
 		var json:Dynamic = {title: title, kind: kind, edit: edit};
