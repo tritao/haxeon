@@ -154,7 +154,7 @@
 			"why": "Steady resident set (VmRSS) of the shared `CompilerServer` check-session process at the end of interleaved warm edits."
 		},
 		"lsp_ui_server_live_bytes": {
-			"value": 199544013,
+			"value": 185283379,
 			"tolerance": 0.03,
 			"why": "Deterministic GC heap live bytes of the shared `CompilerServer` after settled interleaved LSP + `haxeon check` edits (`HAXEON_PEAK_CENSUS=request-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines."
 		},
