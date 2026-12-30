@@ -1,15 +1,32 @@
 name: NativeKit packages
 on:
   push:
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'site/**'
+    branches: [main]
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!docs/**'
+      - '!site/**'
+      - '!benchmarks/**'
+      - '!extensions/**'
+      - '!tests/**'
+      - 'tests/suites.txt'
+      - 'tests/dbus-session.conf'
+      - '!.github/workflows/**'
+      - '.github/workflows/nativekit-packages.yml'
   pull_request:
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'site/**'
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!docs/**'
+      - '!site/**'
+      - '!benchmarks/**'
+      - '!extensions/**'
+      - '!tests/**'
+      - 'tests/suites.txt'
+      - 'tests/dbus-session.conf'
+      - '!.github/workflows/**'
+      - '.github/workflows/nativekit-packages.yml'
 
 concurrency:
   # As ci.yml: a push cancels the run it supersedes, except on main, whose runs queue so that pushes there get a verdict.
@@ -38,6 +55,8 @@ jobs:
           restore-keys: |
             haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
       - uses: ./.github/actions/setup-host
+        with:
+          ui-deps: true
       - name: Check the package bindings
         run: |
           ./packages/credentials/tools/update-haxeon-hxi.sh --check
@@ -125,6 +144,7 @@ jobs:
       - uses: ./.github/actions/setup-host
         with:
           haxe: true
+          ui-deps: true
       - name: Test project shader generation
         run: ./packages/gpu/tools/test-shader-build.sh
       - name: Run the GPU examples
@@ -260,6 +280,8 @@ jobs:
           restore-keys: |
             haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
       - uses: ./.github/actions/setup-host
+        with:
+          ui-deps: true
       - name: Build the VM
         if: runner.os != 'Windows'
         shell: bash

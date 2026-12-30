@@ -122,7 +122,10 @@ jobs:
           fi
 
       # The pinned tools, and on Windows the MSVC environment and the native runtime (scripts/setup.ps1).
+      # Desktop UI deps on Linux for scripts/smoke-test-release.hx (app template build + xvfb-run).
       - uses: ./.github/actions/setup-host
+        with:
+          ui-deps: true
 
       - name: Build the VM and the CLI
         if: runner.os != 'Windows'
