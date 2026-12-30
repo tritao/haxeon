@@ -25,8 +25,12 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Stateful;
+import haxeon.ui.core.UiEvent;
+import haxeon.ui.core.UiEvent.UiEventKind;
+import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.View;
 import haxeon.ui.core.NodeId;
 import haxeon.ui.icons.IconName;
@@ -352,8 +356,28 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			writable:Bool):View {
 		var unit = descriptor.unit;
 		var inlineUnit = hasInlineUnit(descriptor) && unit != null;
-		var trailingUnit:Null<View> = inlineUnit && unit != null
-			? Text(unit, null, context.theme.tokens.textSecondary, UnitTextStyle, TextRole.Caption) : null;
+		var number:Null<Float> = switch value {
+			case PropertyValue.Int(data): data;
+			case PropertyValue.Float(data): data;
+			default: null;
+		};
+		var trailingUnit:Null<View> = if (inlineUnit && unit != null) {
+			if (writable && number != null) {
+				NumericScrubUnit(unit, number, descriptor.type == PropertyType.Int,
+					descriptor.step ?? (descriptor.type == PropertyType.Int ? 1.0 : 0.1),
+					descriptor.minimum, descriptor.maximum, next -> {
+						var coalesceKey = "scrub:" + descriptor.id;
+						if (descriptor.type == PropertyType.Int) {
+							state.applyValue(context, descriptor, PropertyValue.Int(next.round().toInt()), coalesceKey);
+						} else {
+							var clean = (next * 10000.0).round() / 10000.0;
+							state.applyValue(context, descriptor, PropertyValue.Float(clean), coalesceKey);
+						}
+					});
+			} else {
+				Text(unit, null, context.theme.tokens.textSecondary, UnitTextStyle, TextRole.Caption);
+			}
+		} else null;
 		return TextField(state.draftOrValue(descriptor, value), next -> state.setDraft(descriptor, next),
 			inlineUnit ? UnitInputStyle : FieldInputStyle, accessibleName(descriptor),
 			placeholder: isMixed(value) ? "Mixed" : null,
@@ -382,6 +406,100 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			childGap = 6.0
 		};
 		return result;
+	}
+}
+
+private class NumericScrubState {
+	public var active:Bool = false;
+	public var dragging:Bool = false;
+	public var pointerId:Int = -1;
+	public var startX:Float = 0.0;
+	public var startValue:Float = 0.0;
+	public var lastApplied:Float = 0.0;
+
+	public function new() {}
+}
+
+/**
+ * Inset unit suffix inside a numeric `TextField` that doubles as a horizontal drag-scrub handle
+ * (Shift = 0.1x fine, Ctrl = 10x coarse).
+ */
+private struct NumericScrubUnit implements Stateful<NumericScrubState> implements Equatable {
+	static final Kind = StyleType("numeric-scrub-unit");
+	static final UnitTextStyle = TextStyleOverride.paragraph(TextWrap.None);
+
+	public final unit:String;
+	public final value:Float;
+	public final integer:Bool;
+	public final step:Float;
+	public final minimum:Null<Float>;
+	public final maximum:Null<Float>;
+	public final onScrub:haxeon.ui.core.Handler<(Float) -> Void>;
+
+	public function new(unit:String, value:Float, integer:Bool, step:Float, minimum:Null<Float>,
+			maximum:Null<Float>, escaping onScrub:(Float) -> Void) {
+		this.unit = unit;
+		this.value = value;
+		this.integer = integer;
+		this.step = step;
+		this.minimum = minimum;
+		this.maximum = maximum;
+		this.onScrub = haxeon.ui.core.Handler(onScrub);
+	}
+
+	public function kind():StyleType return Kind;
+
+	public function createState(context:BuildContext):NumericScrubState return NumericScrubState();
+
+	public function updateState(state:NumericScrubState):Void {}
+
+	public function body(context:BuildContext, state:NumericScrubState):ViewRoot {
+		var label = Text(unit, null, context.theme.tokens.textSecondary, UnitTextStyle, TextRole.Caption);
+		var modifier = RootModifier();
+		modifier.hitTestSelf = true;
+		modifier.on(UiEventKind.PointerDown, event -> {
+			if (event.button != 0) return;
+			state.active = true;
+			state.dragging = false;
+			state.pointerId = event.pointerId;
+			state.startX = event.x;
+			state.startValue = value;
+			state.lastApplied = value;
+			event.capturePointer();
+			event.preventDefault();
+			event.stopPropagation();
+		});
+		modifier.on(UiEventKind.PointerMove, event -> {
+			if (!state.active || event.pointerId != state.pointerId) return;
+			var dx = event.x - state.startX;
+			if (!state.dragging && dx.abs() < 3.0) return;
+			state.dragging = true;
+			var scale = event.modifiers.contains(UiModifier.Shift) ? 0.1
+				: (event.modifiers.contains(UiModifier.Control) ? 10.0 : 1.0);
+			var inc = integer ? (step * scale).round().max(1.0) : step * scale;
+			var steps = (dx / 4.0).round();
+			var next = state.startValue + steps * inc;
+			if (minimum != null && next < minimum) next = minimum;
+			if (maximum != null && next > maximum) next = maximum;
+			if (integer) next = next.round();
+			if (next != state.lastApplied) {
+				state.lastApplied = next;
+				onScrub.call(next);
+			}
+			event.preventDefault();
+			event.stopPropagation();
+		});
+		var finish = (event:UiEvent) -> {
+			if (!state.active || event.pointerId != state.pointerId) return;
+			state.active = false;
+			state.dragging = false;
+			state.pointerId = -1;
+			event.releasePointer();
+			event.stopPropagation();
+		};
+		modifier.on(UiEventKind.PointerUp, finish);
+		modifier.on(UiEventKind.PointerCancel, finish);
+		return context.build(label, modifier);
 	}
 }
 
