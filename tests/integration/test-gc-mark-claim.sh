@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
-if [[ $(uname -sm) != 'Linux x86_64' ]]; then
- echo 'SKIP: serial mark optimization is supported only on Linux x86-64'
+if [[ $(uname -s) != Linux ]]; then
+ echo 'SKIP: serial mark probe script requires Linux'
  exit 0
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-gc-claim.XXXXXX")
