@@ -38,7 +38,7 @@ typedef HlcCachedUnit = {
  * cached functions replay cleanly across compiler restarts regardless of table numbering.
  */
 class CUnitCache {
-	public static inline final FORMAT = "hlc-unit-v6";
+	public static inline final FORMAT = "hlc-unit-v7";
 
 	final module:CModule;
 	var envFirst = 0;

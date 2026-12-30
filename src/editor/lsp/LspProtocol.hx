@@ -836,13 +836,16 @@ class LspProtocol {
 		lastForegroundAnalysisMs = (Clock.unixTime() - started) * 1000.0;
 	}
 
-	public function indexWorkspaceSymbolsChunk(limit:Int):Bool
-		return localService().indexWorkspaceSymbolsChunk(limit);
+	/** Indexes up to `limit` workspace modules for the editor's own compiler, once it has answered (`answeredService`). */
+	public function indexWorkspaceSymbolsChunk(limit:Int):Bool {
+		var local = answeredService();
+		return local != null && localService().indexWorkspaceSymbolsChunk(limit);
+	}
 
 	/** Whether the editor's own compiler's workspace symbols are to be indexed: once it answers, of the sources it holds. */
 	public function workspaceSymbolsIndexNeedsWork():Bool {
 		var local = answeredService();
-		return local != null && local.workspaceSymbolsIndexNeedsWork();
+		return local != null && (configurationPending || sources.changed() || local.workspaceSymbolsIndexNeedsWork());
 	}
 
 	/**

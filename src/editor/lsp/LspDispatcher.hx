@@ -126,11 +126,7 @@ class LspDispatcher {
 			isSweep = method == "workspace/diagnostic",
 			foregroundRequest = requestId != null && !isSweep,
 			resumeDiagnostics = changesDocument
-				|| (foregroundRequest && hasDiagnosticsPending()),
-			workspaceChanged = method == "initialize"
-				|| (changesDocument && !unchangedOpen)
-				|| method == "workspace/didChangeConfiguration"
-				|| method == "workspace/didChangeWorkspaceFolders";
+				|| (foregroundRequest && hasDiagnosticsPending());
 		// A request on the document the running background pass is currently analysing waits for it instead of cancelling
 		// it and typing the same closure again (`LspProtocol.joinsBackgroundAnalysis`). An edit cancels the pass; a didOpen
 		// of text that already matches what the editor holds of the file does not (`LspProtocol.opensUnchangedDocument`)
@@ -169,8 +165,6 @@ class LspDispatcher {
 			scheduleDiagnosticsIfIdle();
 		else if (resumeDiagnostics && !joinedBackground)
 			scheduleDiagnostics();
-		if (workspaceChanged)
-			scheduleWorkspaceIndex();
 		return method == "exit";
 	}
 
@@ -394,30 +388,6 @@ class LspDispatcher {
 		return pending;
 	}
 
-	function scheduleWorkspaceIndex():Void {
-		available.acquire();
-		if (finished || workspaceIndexScheduled) {
-			available.release();
-			return;
-		}
-		while (!finished && queued() >= capacity)
-			_ = available.wait();
-		if (finished) {
-			available.release();
-			return;
-		}
-		workspaceIndexScheduled = true;
-		background.push({
-			message: "",
-			diagnostics: false,
-			workspaceIndex: true,
-			stop: false,
-			generation: 0
-		});
-		announce();
-		available.release();
-	}
-
 	function scheduleWorkspaceIndexFromWorker():Void {
 		available.acquire();
 		if (finished || workspaceIndexScheduled) {
@@ -580,7 +550,7 @@ class LspDispatcher {
 				break;
 			}
 			if (diagnosticsPending || background.length == 0) {
-				if (ProcessMemory.editorHasGarbage())
+				if (ProcessMemory.editorNeedsIdleCleanup())
 					settle();
 				else
 					_ = available.wait();
