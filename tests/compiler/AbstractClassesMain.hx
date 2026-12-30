@@ -26,7 +26,7 @@ class AbstractClassesMain {
 			"", 'Class "Shape" has an abstract method, so it must be declared abstract class', "public abstract");
 		expectError("an abstract method with a body",
 			"abstract class Shape { public abstract function area():Int return 1; } ", "",
-			'Expected ";", got "return"',
+			"Expected Semicolon, got Return",
 			"return 1");
 		expectError("an abstract method without its return type", "abstract class Shape { abstract function area(); } ",
 			"", 'Abstract method "area" needs its return type written');

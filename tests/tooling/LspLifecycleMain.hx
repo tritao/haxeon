@@ -39,7 +39,7 @@ class LspLifecycleMain {
 		var watcherRegistration = handle(protocol, '{"jsonrpc":"2.0","method":"initialized","params":{}}');
 		if (watcherRegistration.length != 1
 			|| DynamicJson.parse(watcherRegistration[0]).method != "client/registerCapability"
-			|| DynamicJson.parse(watcherRegistration[0]).params.registrations[0].registerOptions.watchers.length != 9)
+			|| DynamicJson.parse(watcherRegistration[0]).params.registrations[0].registerOptions.watchers.length != 11)
 			throw "LSP did not register project and source file watchers";
 		if (handle(protocol, '{"jsonrpc":"2.0","id":"haxeon/register-watchers","result":null}').length != 0)
 			throw "LSP did not accept the client watcher-registration response";
