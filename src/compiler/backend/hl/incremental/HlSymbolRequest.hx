@@ -17,7 +17,7 @@ enum HlSymbolRequest {
 	ConstFloat(value:Float, index:Int);
 	ConstString(value:String, index:Int);
 
-	/** `HlLower.internType` of the type with this id (`IrTypeIds`). */
+	/** `HlSymbolLower.internType` of the type with this id (`IrTypeIds`). */
 	TypeOf(type:Int, index:Int);
 
 	/** A reference to the type with this id, for pointer-size-aware header access. */

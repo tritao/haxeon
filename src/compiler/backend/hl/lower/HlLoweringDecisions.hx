@@ -254,7 +254,7 @@ class HlLoweringDecisions {
 	public static inline final ARRAY_TYPE_OF = "__array_type_of";
 
 	/**
-	 * The `IrType` of a lazy `$shared` global created inside function lowering (`HlLower.internGlobalSlot`), or null for
+	 * The `IrType` of a lazy `$shared` global created inside function lowering (`HlSymbolLower.internGlobalSlot`), or null for
 	 * declared globals, type-owned globals, and section-local method slots.
 	 */
 	public static function lazySharedGlobalType(name:String):Null<IrType> {
@@ -368,7 +368,7 @@ class HlLoweringDecisions {
 	}
 
 	/**
-	 * The slot a value array write at `row` stores in, when it is written inline (`HlLower.lowerValueArrayWrite`): a
+	 * The slot a value array write at `row` stores in, when it is written inline (`HlArrayLower.lowerValueArrayWrite`): a
 	 * number or a Bool at a constant offset, or a reference, as `inlineValueArraySlot` gives them. Null otherwise, for the writes of
 	 * pointers and types, and for other calls.
 	 */
@@ -649,7 +649,7 @@ class ValueArrayAccessSymbols {
 			compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_WRITE + kind).id];
 	}
 
-	/** Whether the call at `row` is lowered inline, so its array needs a view (`HlLower.valueArrayView`). */
+	/** Whether the call at `row` is lowered inline, so its array needs a view (`HlArrayLower.valueArrayView`). */
 	public function isInline(body:IrBody, row:Int):Bool {
 		var symbol = body.aux(row);
 		return reads.contains(symbol) ? HlLoweringDecisions.inlineValueArraySlot(body, row) != null

@@ -23,7 +23,7 @@ class HlFunctionQueries {
 	/** The text of each function and declaration in the runtime ABI (`RuntimeAbi.describe`). */
 	public final abi:compiler.abi.RuntimeAbi.RuntimeAbiTexts;
 
-	/** The runtime natives each function's rows call (`HlLower.discoverRuntimeNatives`). */
+	/** The runtime natives each function's rows call (`HlNativeLower.discoverRuntimeNatives`). */
 	public final natives:IrFunctionValues<std.collections.ReadonlyArray<IrNative>>;
 
 	/** The field stores each function makes (`IrNonNullFields`), with the field keys they name, which only grow. */

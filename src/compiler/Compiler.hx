@@ -432,7 +432,7 @@ class Compiler {
 	public var eagerUnitLowering = false;
 
 	/**
-	 * Reserved slots a live HashLink build gives each object (see `HlLower.reservedSlots`): how many fields a session can
+	 * Reserved slots a live HashLink build gives each object (see `HlDeclarationLower.reservedSlots`): how many fields a session can
 	 * add to one class before the edit needs a reload, which lays the slots out afresh. Each costs a pointer per instance.
 	 */
 	public var liveFieldReserve = 4;

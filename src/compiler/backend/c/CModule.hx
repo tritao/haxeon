@@ -980,7 +980,7 @@ class CModule {
 	}
 
 	/**
-	 * `hlc_value_array_view`: the value array a header leads to, as `HlLower.resolveValueArrayView` resolves it (the header
+	 * `hlc_value_array_view`: the value array a header leads to, as `HlArrayLower.resolveValueArrayView` resolves it (the header
 	 * itself, or a forwarding header's data; null for anything else), and its stride in bytes.
 	 */
 	function valueArrayHelper(buffer:CText, usage:HlcUsage):Void {

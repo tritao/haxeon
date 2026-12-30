@@ -425,7 +425,7 @@ class CFunctionLower {
 		return cast local.fields.get(name);
 	}
 
-	/** Resolves the value array view of `array` where it is defined, when it is read inline (`HlLower.defineValueArrayView`). */
+	/** Resolves the value array view of `array` where it is defined, when it is read inline (`HlArrayLower.defineValueArrayView`). */
 	function defineView(array:IrValueId):Void
 		if (viewedArrays.exists(array))
 			line('{ int vs = 0; va$array = hlc_value_array_view(${v(array)},&vs); vs$array = vs; }');
@@ -525,7 +525,7 @@ class CFunctionLower {
 				nullCheck(row, receiver, switch body.opcode(row) {
 					case IrOpcode.FieldGet, IrOpcode.FieldSet: body.symbol(row).name;
 					// The JIT names the field from the instruction after the check: `length` before the array's size;
-					// raw array writes lower via `OSetArray` (`HlLower.lowerRawArrayWrite`), which checks the array directly.
+					// raw array writes lower via `OSetArray` (`HlArrayLower.lowerRawArrayWrite`), which checks the array directly.
 					case IrOpcode.ArraySize: "length";
 					default: null;
 				});
@@ -710,7 +710,7 @@ class CFunctionLower {
 
 	/**
 	 * The runtime type `type` names as a value, as a C expression. The type of an array of arrays is the runtime's descriptor
-	 * for its element (ADR 0034, `HlLower.typeValue`).
+	 * for its element (ADR 0034, `HlIntrinsicLower.typeValue`).
 	 */
 	function typeValue(type:IrType):String {
 		var sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
@@ -1167,7 +1167,7 @@ class CFunctionLower {
 	function isEnumTag(value:IrValueId):Bool
 		return HlLoweringDecisions.isEnumTag(body.valueType(value));
 
-	/** The native storage of an integer field (`HlLower.internNativeStorage` has one only for those), or null. */
+	/** The native storage of an integer field (`HlSymbolLower.internNativeStorage` has one only for those), or null. */
 	/**
 	 * A field of a structure value, as the JIT runs `OStructGet` and `OStructSet`: in place when the object is exactly the shape's
 	 * record, else through the reader or writer (`IrStructureAccess`), which fails on null and reads or writes by name.
@@ -1629,7 +1629,7 @@ class CFunctionLower {
 
 	/**
 	 * Checks the element an access at `row` names, once for the accesses of it that follow in the block, as
-	 * `HlLower.requireElement` does; when it is not there, `name`, the row's own native, raises the error.
+	 * `HlArrayLower.requireElement` does; when it is not there, `name`, the row's own native, raises the error.
 	 */
 	function requireElement(row:Int, present:Bool, name:String):Void {
 		var array = body.operand(row, 0), index = body.operand(row, 1);
@@ -1675,7 +1675,7 @@ class CFunctionLower {
 			: '*(vbyte**)($va + ${HlLoweringDecisions.ARRAY_DATA_OFFSET}) + (size_t)$i * vs$array + ${HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3)}';
 	}
 
-	/** A value array element's read, inline as `HlLower.lowerValueArrayRead` writes it. */
+	/** A value array element's read, inline as `HlArrayLower.lowerValueArrayRead` writes it. */
 	function lowerValueArrayRead(row:Int, slot:compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot,
 			name:String,
 			used:Bool):Void {
@@ -1691,7 +1691,7 @@ class CFunctionLower {
 		line('{ $storage e; memcpy(&e,${slotAddress(row, slot)},sizeof(e)); ${target(row)}($type)e; }');
 	}
 
-	/** A value array element's write, inline as `HlLower.lowerValueArrayWrite` writes it. */
+	/** A value array element's write, inline as `HlArrayLower.lowerValueArrayWrite` writes it. */
 	function lowerValueArrayWrite(row:Int, slot:compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot,
 			name:String):Void {
 		requireElement(row, false, name);
@@ -1708,7 +1708,7 @@ class CFunctionLower {
 		line('{ $storage e = ($storage)${v(value)}; memcpy(${slotAddress(row, slot)},&e,sizeof(e)); }');
 	}
 
-	/** Marks a value array element written, as `HlLower.lowerValueArrayMark` does. */
+	/** Marks a value array element written, as `HlArrayLower.lowerValueArrayMark` does. */
 	function lowerValueArrayMark(row:Int, name:String):Void {
 		var array = body.operand(row, 0), index = body.operand(row, 1);
 		if (arrayBounds.isElement(array, index, true))
@@ -1720,7 +1720,7 @@ class CFunctionLower {
 	}
 
 	/**
-	 * `HlLower.lowerRuntimeFastPath`'s array push: the common case inline, the native `base` on the slow path, which keeps
+	 * `HlCallLower.lowerRuntimeFastPath`'s array push: the common case inline, the native `base` on the slow path, which keeps
 	 * allocation and error behavior. A call of the shared helper of one (`IrSharedRuntimeCalls`) is written the same way: in C
 	 * the fast path costs no start-up time.
 	 */
@@ -1764,7 +1764,7 @@ class CFunctionLower {
 		out.add("; }\n");
 	}
 
-	/** `HlLower.lowerRuntimeFastPath`'s byte read and write, as `lowerArrayPush` writes a push. */
+	/** `HlCallLower.lowerRuntimeFastPath`'s byte read and write, as `lowerArrayPush` writes a push. */
 	function lowerBytesAccess(row:Int, base:String, get:Bool):Void {
 		var native = module.requireSlot(base), header = module.runtimeHeader(BytesHeader);
 		var slow = callOf(row, native), out = target(row);
@@ -2116,7 +2116,7 @@ class CFunctionLower {
 		return true;
 	}
 
-	/** An ordinary C function's call, direct or through the runtime's dispatch as `HlLower.lowerCNativeCall` makes it. */
+	/** An ordinary C function's call, direct or through the runtime's dispatch as `HlCallLower.lowerCNativeCall` makes it. */
 	function lowerCNativeCall(row:Int):Void {
 		var sym = body.symbol(row),
 			name = sym.name,
@@ -2162,7 +2162,7 @@ class CFunctionLower {
 	}
 
 	/**
-	 * A direct call of an ordinary C function, as `HlLower.lowerDirectCNativeCall` makes it: through the pointer the VM resolved
+	 * A direct call of an ordinary C function, as `HlCallLower.lowerDirectCNativeCall` makes it: through the pointer the VM resolved
 	 * for its native, with each narrow integer converted to its C type both ways and a managed Bytes object passed as its data
 	 * pointer, in the GC's blocking mode unless it is declared `@nonBlocking`.
 	 */
