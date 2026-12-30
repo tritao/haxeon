@@ -127,7 +127,7 @@ for Haxeon because the imported Haxe programs use implicit nullability, includin
   entries have used up its empty slots (it printed 97/903 for 74/926); the trees use `alloc` and `free`, since a `Box` is
   never freed; `nbody` keeps its bodies in a `Vec`, since a local array of structs overwrites the stack; and `nbody` and
   `spectral-norm` format their own nine decimals, since `println_f64_prec` type-checks but does not link.
-- **`porffor` (TypeScript / Porffor) compiles JavaScript/TypeScript (`1.js`) ahead of time to C** and links a native binary with its own GC.
+- **`porffor` (TypeScript / Porffor) compiles JavaScript (`1.js`) ahead of time to C** and links a native binary with its own GC.
   `fasta` writes its 1,024-line `Uint8Array` buffer through `process.stdout.write` rather than `node:fs` (avoiding a
   `libuv` dependency), and `lru` uses JavaScript's insertion-ordered `Map` (as `lru/1.dart` uses `LinkedHashMap`).
 

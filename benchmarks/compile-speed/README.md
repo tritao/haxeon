@@ -81,7 +81,7 @@ variant too: `nimsuggest`, which lsp-speed asks, reports a module's `method`s as
 | blood-check | `blood check src/main.blood`: the front end only; up to 100 units |
 | zig, zig-check | `zig build-exe src/main.zig` (Debug, the self-hosted x86_64 backend), with and without `-fno-emit-bin`; from a global cache holding only `compiler_rt`, as Go's holds the standard packages |
 | nim, nim-check | `nim c --mm:orc` (debug), which compiles the generated C with `gcc` on all cores; `nim check`: the front end only |
-| porffor | TypeScript ([Porffor](https://github.com/CanadaHonk/porffor)'s AOT JS/TS compiler) on the same TypeScript sources: `porf native -O0 src/main.ts -o out/app` (strips TS types, emits split C units, compiles and links with `clang` or `cc`) |
+| porffor | TypeScript ([Porffor](https://github.com/CanadaHonk/porffor)'s AOT JS/TS compiler) on the same TypeScript sources: `porf native -O0 src/main.ts -o out/app` (strips TS types without type-checking, emits split C units, compiles and links with `clang` or `cc`) |
 
 ### tsrs and Blood
 
@@ -218,7 +218,7 @@ sources.
 | blood | incremental | `blood build --no-parallel` with its cache (`BLOOD_CACHE`) kept with the project | the linked debug executable. The cache holds the whole program's LLVM IR, so a no-op runs `llc` and `clang` again and any edit compiles everything. `--split-modules`, which caches each module, writes IR `llc` rejects for this program (`use of undefined value '@blood_closure_…'`) |
 | zig | resident | the compiler kept running with incremental compilation (`zig build-exe -fincremental --listen=-`, what `zig build --watch -fincremental` runs), sent an `update` for each build over `std.zig.Client`'s protocol | the debug executable, patched in the compiler's cache. A `zig build-exe` without it would compile the whole program on every edit |
 | nim | incremental | `nim c` again, a new process, with `nimcache` kept | the linked debug executable; the front end runs over the whole program, and `gcc` compiles the C files that changed |
-| porffor | incremental | `porf native -O0` again (TypeScript via Porffor), a new process, with its C-unit cache (`$HOME/.cache/porffor/build`) kept with the project | the linked native executable; unchanged C units keep their object files and only changed units recompile before linking |
+| porffor | incremental | `porf native -O0` again (TypeScript via Porffor), a new process, with its C-unit cache (`$HOME/.cache/porffor/build`) kept with the project | the linked native executable; TypeScript types are stripped without type-checking, unchanged C units keep their object files, and only changed units recompile before linking |
 
 Not measured, so the comparison stays like for like:
 

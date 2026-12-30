@@ -1175,7 +1175,7 @@ EDIT_MODES = [HaxeonServer(), HaxeonDirect(), HaxeonDirect(vm=True), HaxeonLive(
               Incremental(Blood("build"), "a debug executable; only a no-op reuses the cache, of the whole program's LLVM IR"),
               ZigServer(),
               Incremental(Nim("build"), "a debug executable; the front end runs again, and unchanged C files keep their objects"),
-              Incremental(Porffor(), "a native executable; TypeScript is compiled to C and unchanged C units keep their objects")]
+              Incremental(Porffor(), "a native executable; TypeScript types are stripped without type-checking, compiled to C, and unchanged C units keep their objects")]
 # Compilers with no resident or incremental mode of their own; the edit mode reports them as n/a, with the reason.
 NO_EDIT_MODE = {"java": "javac has no incremental mode; Gradle's and Maven's are the build system's",
                 "kotlin": "kotlinc has no incremental mode; it is Gradle's and Maven's, through the build tools API"}

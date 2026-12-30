@@ -88,10 +88,10 @@ jobs:
           key: porffor-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.porffor }}
       - name: Install comparison toolchains
         # .NET NativeAOT (csharp-aot) links with clang and zlib. Blood runs LLVM 18's llc and clang. Porffor compiles
-        # through C with clang (or cc). Go and Rust come with the runner image; printing their versions fails the step
-        # if they ever stop doing so.
+        # through C with clang (or cc) and links with lld when installed. Go and Rust come with the runner image;
+        # printing their versions fails the step if they ever stop doing so.
         run: |
-          sudo apt-get install -y clang zlib1g-dev llvm-18 clang-18
+          sudo apt-get install -y clang lld zlib1g-dev llvm-18 clang-18
           benchmarks/compile-speed/install-toolchains.sh dotnet dart blood zig nim porffor
           # rust-wasm32's standard library; dart-wasm needs only the Dart SDK, and zig-wasm32 only Zig. Nim links with gcc.
           rustup target add wasm32-wasip1
