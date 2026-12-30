@@ -62,7 +62,7 @@ println(area(Rect(2, 3)));`,
 	if (name == null)
 		return "Hello, stranger";
 	// name is a String from here on
-	return 'Hello, $name (\${name.length} letters)';
+	return 'Hello, $name (\${name.codePointCount()} letters)';
 }
 
 println(greet("Ada"));`,
