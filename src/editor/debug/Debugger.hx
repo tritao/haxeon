@@ -2,6 +2,7 @@ package editor.debug;
 
 import compiler.core.Paths;
 import editor.debug.bytecode.Data;
+import std.bytes.BytesReader;
 import std.time.Clock;
 using editor.debug.bytecode.Tools;
 
@@ -265,7 +266,7 @@ class Debugger {
 				if (pendingRebinds == null || count != pendingRebinds.length)
 					throw new Exception("Invalid BRK3 response");
 				var bytes = std.bytes.Bytes.alloc(count);
-				input.readFullBytes(bytes, 0, count);
+				input.readInto(bytes, 0, count);
 				for (index in 0...count) pendingRebinds[index].oldByte = bytes.get(index);
 				DebugTrace.write("debugger", "brk3_received", {count: count});
 				this.pendingRebinds = null;

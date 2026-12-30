@@ -2,6 +2,7 @@ package editor.debug;
 
 import editor.debug.bytecode.Data;
 import platform.HostSystem;
+import std.bytes.BytesReader;
 
 private typedef FunctionSourceSpan = {
 	var file:String;
@@ -43,7 +44,7 @@ class JitInfo {
 	public var debugModules(default, null):Array<JitInfo> = [];
 
 	var flags:Int = 0;
-	var input:ByteReader;
+	var input:BytesReader;
 
 	public var trampoline(default, null):Null<{
 		marker:Pointer,
@@ -70,7 +71,7 @@ class JitInfo {
 	var codeRanges:Array<{start:Pointer, end:Pointer}> = [];
 	public var patchRegions(default, null):Array<{start:Pointer, end:Pointer, retired:Bool, functionCount:Int}> = [];
 
-	public function new(module:Module, input:ByteReader) {
+	public function new(module:Module, input:BytesReader) {
 		this.module = module;
 		this.input = input;
 	}
@@ -105,7 +106,7 @@ class JitInfo {
 	public function read():Bool {
 		if (input.readString(3) != "HLD")
 			return false;
-		var version = input.readByte() - "0".code;
+		var version = input.readUInt8() - "0".code;
 		protocolVersion = version;
 		if (version <= 0 || version > 3)
 			return false;
@@ -157,7 +158,7 @@ class JitInfo {
 		moduleIdentity = readPointer();
 		var bytecodeSize = input.readInt32();
 		if (bytecodeSize < 0) return false;
-		input.read(bytecodeSize); // launch module is already loaded by the adapter
+		input.readBytes(bytecodeSize); // launch module is already loaded by the adapter
 		moduleRevision = input.readInt32();
 		globals = readPointer();
 		allTypes = readPointer();
@@ -167,7 +168,7 @@ class JitInfo {
 		for (_ in 0...regionCount) {
 			var regionStart = readPointer();
 			var regionSize = input.readInt32();
-			var retired = input.readByte() != 0;
+			var retired = input.readUInt8() != 0;
 			var functionCount = input.readInt32();
 			if (regionSize <= 0 || functionCount <= 0) return false;
 			codeRanges.push({start: regionStart, end: regionStart.offset(regionSize)});
@@ -186,10 +187,10 @@ class JitInfo {
 				var nops = input.readInt32();
 				var start = regionStart.offset(input.readInt32());
 				var varsSize = input.readInt32();
-				var large = input.readByte() != 0;
+				var large = input.readUInt8() != 0;
 				if (nops != fn.debug.length >> 1 || varsSize < 0) return false;
-				var offsets = input.read((nops + 1) * (large ? 4 : 2));
-				var vars = input.read(varsSize);
+				var offsets = input.readBytes((nops + 1) * (large ? 4 : 2));
+				var vars = input.readBytes(varsSize);
 				var sourceSpans = readSourceSpans(module, nops);
 				if (sourceSpans == null) return false;
 				if (!retired) {
@@ -208,7 +209,7 @@ class JitInfo {
 			if (snapshotCount < 0) return false;
 			for (_ in 0...snapshotCount) {
 				var sourceHash = input.readInt32(), length = input.readInt32();
-				if (length < 0 || !module.addSourceSnapshot(sourceHash, input.read(length))) return false;
+				if (length < 0 || !module.addSourceSnapshot(sourceHash, input.readBytes(length))) return false;
 			}
 		}
 		applySourceSpans(this);
@@ -217,7 +218,7 @@ class JitInfo {
 
 	/** Read a complete MAP3 frame. Parsing happens into temporary module mappings so
 		an incomplete socket chunk never mutates the live address tables. */
-	public function readRefresh(input:ByteReader, readHeader = true):Bool {
+	public function readRefresh(input:BytesReader, readHeader = true):Bool {
 		this.input = input;
 		if (readHeader && input.readString(4) != "MAP3") return false;
 		var count = input.readInt32();
@@ -227,7 +228,7 @@ class JitInfo {
 			var identity = readPointer();
 			var bytecodeSize = input.readInt32();
 			if (bytecodeSize < 0) return false;
-			var bytecode = input.read(bytecodeSize);
+			var bytecode = input.readBytes(bytecodeSize);
 			var revision = input.readInt32();
 			var moduleGlobals = readPointer();
 			var moduleTypes = readPointer();
@@ -248,7 +249,7 @@ class JitInfo {
 			for (_ in 0...regionCount) {
 				var regionStart = readPointer();
 				var regionSize = input.readInt32();
-				var retired = input.readByte() != 0;
+				var retired = input.readUInt8() != 0;
 				var functionCount = input.readInt32();
 				if (regionSize <= 0 || functionCount <= 0) return false;
 				next.codeRanges.push({start: regionStart, end: regionStart.offset(regionSize)});
@@ -267,10 +268,10 @@ class JitInfo {
 					var nops = input.readInt32();
 					var start = regionStart.offset(input.readInt32());
 					var varsSize = input.readInt32();
-					var large = input.readByte() != 0;
+					var large = input.readUInt8() != 0;
 					if (nops != fn.debug.length >> 1 || varsSize < 0) return false;
-					var offsets = input.read((nops + 1) * (large ? 4 : 2));
-					var vars = input.read(varsSize);
+					var offsets = input.readBytes((nops + 1) * (large ? 4 : 2));
+					var vars = input.readBytes(varsSize);
 					var sourceSpans = readSourceSpans(targetModule, nops);
 					if (sourceSpans == null) return false;
 					if (!retired) {
@@ -289,7 +290,8 @@ class JitInfo {
 				if (snapshotCount < 0) return false;
 				for (_ in 0...snapshotCount) {
 					var sourceHash = input.readInt32(), length = input.readInt32();
-					if (length < 0 || !targetModule.addSourceSnapshot(sourceHash, input.read(length))) return false;
+					if (length < 0 || !targetModule.addSourceSnapshot(sourceHash, input.readBytes(length)))
+						return false;
 				}
 			}
 			parsed.push(next);
@@ -316,10 +318,10 @@ class JitInfo {
 			var nops = input.readInt32();
 			var fnStart = start.offset(input.readInt32());
 			var varsSize = input.readInt32();
-			var large = input.readByte() != 0;
+			var large = input.readUInt8() != 0;
 			if (nops != fn.debug.length >> 1 || varsSize < 0) return false;
-			var offsets = input.read((nops + 1) * (large ? 4 : 2)),
-				vars = input.read(varsSize),
+			var offsets = input.readBytes((nops + 1) * (large ? 4 : 2)),
+				vars = input.readBytes(varsSize),
 				sourceSpans = readSourceSpans(targetModule, nops);
 			if (sourceSpans == null) return false;
 			parsed.push({
@@ -462,9 +464,9 @@ class JitInfo {
 				return false;
 			var start = codeStart.offset(input.readInt32());
 			var varsSize = hlVersion >= 2 ? input.readInt32() : 0;
-			var large = input.readByte() != 0;
-			var offsets = input.read((nops + 1) * (large ? 4 : 2));
-			var vars = hlVersion >= 2 ? input.read(varsSize) : null;
+			var large = input.readUInt8() != 0;
+			var offsets = input.readBytes((nops + 1) * (large ? 4 : 2));
+			var vars = hlVersion >= 2 ? input.readBytes(varsSize) : null;
 			functionByCodePos.set(start.i64, i);
 			functions.push({
 				stableId: module.getStableFunctionId(i),

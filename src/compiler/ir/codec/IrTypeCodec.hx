@@ -1,13 +1,13 @@
 package compiler.ir.codec;
 
-import compiler.core.ByteReader.EndOfBytes;
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
-import compiler.core.ByteReader;
-import compiler.core.ByteWriter;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
+import std.bytes.EndOfBytes;
+import std.text.StringBuilder;
 
 /** Deterministic, strictly validated persistence for IR types. */
 class IrTypeCodec {
@@ -17,19 +17,19 @@ class IrTypeCodec {
 	static inline final MAX_STRING_BYTES = 0x100000;
 
 	public static function encode(type:IrType):std.bytes.Bytes {
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		output.writeString("IRT");
-		output.writeByte(VERSION);
+		output.writeUInt8(VERSION);
 		writeType(output, type, 0);
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	public static function decode(bytes:std.bytes.Bytes):IrType {
-		var input = new ByteReader(bytes);
+		var input = new BytesReader(bytes);
 		try {
 			if (input.readString(3) != "IRT")
 				throw new InternalError("Invalid IR type state");
-			var version = input.readByte();
+			var version = input.readUInt8();
 			if (version < 1 || version > VERSION)
 				throw new InternalError("Unsupported IR type state version");
 			var result = readType(input, bytes.length, 0);
@@ -46,33 +46,33 @@ class IrTypeCodec {
 	 * a lambda's environment and the lambdas written in it are named after it, so without this a lambda that only moved among
 	 * its siblings would look like different code.
 	 */
-	public static function writeType(output:ByteWriter, type:IrType, depth:Int, erase:Bool = false):Void {
+	public static function writeType(output:BytesWriter, type:IrType, depth:Int, erase:Bool = false):Void {
 		if (depth >= MAX_DEPTH)
 			throw new InternalError("IR type nesting limit exceeded");
 		switch type {
 			case Void:
-				output.writeByte(0);
+				output.writeUInt8(0);
 			case I32:
-				output.writeByte(1);
+				output.writeUInt8(1);
 			case Bool:
-				output.writeByte(2);
+				output.writeUInt8(2);
 			case F64:
-				output.writeByte(3);
+				output.writeUInt8(3);
 			case Bytes:
-				output.writeByte(4);
+				output.writeUInt8(4);
 			case ManagedBytes:
-				output.writeByte(14);
+				output.writeUInt8(14);
 			case Dyn:
-				output.writeByte(5);
+				output.writeUInt8(5);
 			case SharedRef:
-				output.writeByte(27);
+				output.writeUInt8(27);
 			case TypeRef:
-				output.writeByte(6);
+				output.writeUInt8(6);
 			case Array(element):
-				output.writeByte(7);
+				output.writeUInt8(7);
 				writeType(output, element, depth + 1, erase);
 			case Iterator(element):
-				output.writeByte(15);
+				output.writeUInt8(15);
 				writeType(output, element, depth + 1, erase);
 			case Enum(symbol):
 				writeNamed(output, 8, symbol, erase);
@@ -89,39 +89,39 @@ class IrTypeCodec {
 			case Function(arguments, result):
 				if (arguments.length > MAX_ARGUMENTS)
 					throw new InternalError("Too many IR function type arguments");
-				output.writeByte(12);
+				output.writeUInt8(12);
 				output.writeInt32(arguments.length);
 				for (argument in arguments)
 					writeType(output, argument, depth + 1, erase);
 				writeType(output, result, depth + 1, erase);
 			case I64:
-				output.writeByte(13);
+				output.writeUInt8(13);
 			case RawPtr:
-				output.writeByte(16);
+				output.writeUInt8(16);
 			case F32:
-				output.writeByte(17);
+				output.writeUInt8(17);
 			case I8:
-				output.writeByte(20);
+				output.writeUInt8(20);
 			case U8:
-				output.writeByte(21);
+				output.writeUInt8(21);
 			case I16:
-				output.writeByte(22);
+				output.writeUInt8(22);
 			case U16:
-				output.writeByte(23);
+				output.writeUInt8(23);
 			case U32:
-				output.writeByte(24);
+				output.writeUInt8(24);
 			case U64:
-				output.writeByte(25);
+				output.writeUInt8(25);
 			case Nullable(element):
-				output.writeByte(18);
+				output.writeUInt8(18);
 				writeType(output, element, depth + 1, erase);
 		}
 	}
 
-	public static function readType(input:ByteReader, totalLength:Int, depth:Int):IrType {
+	public static function readType(input:BytesReader, totalLength:Int, depth:Int):IrType {
 		if (depth >= MAX_DEPTH)
 			throw new InternalError("IR type nesting limit exceeded");
-		return switch input.readByte() {
+		return switch input.readUInt8() {
 			case 0: Void;
 			case 1: I32;
 			case 2: Bool;
@@ -159,11 +159,11 @@ class IrTypeCodec {
 		};
 	}
 
-	static function writeNamed(output:ByteWriter, tag:Int, symbol:SymbolId, erase:Bool):Void {
+	static function writeNamed(output:BytesWriter, tag:Int, symbol:SymbolId, erase:Bool):Void {
 		if (symbol.isNone())
 			throw new InternalError("IR named type cannot be empty");
 		var name = symbol.name();
-		output.writeByte(tag);
+		output.writeUInt8(tag);
 		writeString(output, erase ? withoutOrdinals(name) : name);
 	}
 
@@ -196,16 +196,16 @@ class IrTypeCodec {
 	static function endsStep(code:Int):Bool
 		return code == ":".code || code == ")".code || code == ",".code || code == ">".code;
 
-	public static function writeString(output:ByteWriter, value:String):Void {
+	public static function writeString(output:BytesWriter, value:String):Void {
 		var bytes = value.utf8Bytes();
 		if (bytes.length > MAX_STRING_BYTES)
 			throw new InternalError("IR state string is too long");
 		output.writeInt32(bytes.length);
 		for (i in 0...bytes.length)
-			output.writeByte(bytes.get(i));
+			output.writeUInt8(bytes.get(i));
 	}
 
-	public static function readString(input:ByteReader, totalLength:Int):String {
+	public static function readString(input:BytesReader, totalLength:Int):String {
 		var length = input.readInt32();
 		if (length < 0 || length > MAX_STRING_BYTES || length > totalLength - input.position)
 			throw new InternalError("Invalid IR state string");

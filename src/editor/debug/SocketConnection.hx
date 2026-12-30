@@ -1,6 +1,8 @@
 package editor.debug;
 
 import std.bytes.Bytes;
+import std.bytes.BytesReader;
+import std.bytes.EndOfBytes;
 import std.net.IpAddress;
 import std.net.Shutdown;
 import std.net.SocketAddress;
@@ -8,45 +10,39 @@ import std.net.TcpStream;
 import std.thread.AtomicInt;
 import std.thread.Thread;
 
-/** A stream's bytes as a buffered `ByteReader`, whose end or failure is an `EndOfInput`. */
-private class StreamInput extends ByteReader {
+/** A stream's bytes as a buffered `BytesReader`, whose end or failure is an `EndOfBytes`. */
+private class StreamInput extends BytesReader {
+	static inline final CHUNK = 65536;
+
 	final stream:TcpStream;
-	final buffer = Bytes.alloc(65536);
-	var position = 0;
-	var length = 0;
 
 	public function new(stream:TcpStream) {
-		super();
+		super(Bytes.alloc(CHUNK));
 		this.stream = stream;
-	}
-
-	override public function readByte():Int {
-		if (position == length)
-			fill();
-		return buffer.get(position++);
-	}
-
-	override public function readBytes(target:Bytes, offset:Int, count:Int):Int {
-		if (position == length)
-			fill();
-		var taken = length - position < count ? length - position : count;
-		target.blit(offset, buffer, position, taken);
-		position += taken;
-		return taken;
+		end = 0;
 	}
 
 	/** What was received and not read yet. */
 	public function rest():Bytes
-		return buffer.sub(position, length - position);
+		return bytes.sub(at, end - at);
 
-	function fill():Void {
-		length = switch stream.read(buffer) {
-			case Ok(count): count;
-			case Err(_): 0;
+	/** Receives until `count` bytes are unread, keeping them at the start of the buffer. */
+	override function refill(count:Int):Void {
+		var kept = end - at,
+			next = count > bytes.length ? Bytes.alloc(count) : bytes;
+		next.blit(0, bytes, at, kept);
+		bytes = next;
+		at = 0;
+		end = kept;
+		while (end < count) {
+			var received = switch stream.read(bytes, end, bytes.length - end) {
+				case Ok(taken): taken;
+				case Err(_): 0;
+			}
+			if (received == 0)
+				throw new EndOfBytes();
+			end += received;
 		}
-		position = 0;
-		if (length == 0)
-			throw new EndOfInput();
 	}
 }
 
@@ -81,15 +77,15 @@ class SocketConnection {
 	}
 
 	/** Whether `read` accepts what the peer sends first; not when it sends too little of it in time. */
-	public function handshake(read:ByteReader->Bool):Bool {
+	public function handshake(read:BytesReader->Bool):Bool {
 		_ = stream.setReadTimeout(READ_SECONDS);
-		var accepted = try read(input) catch (_:EndOfInput) false;
+		var accepted = try read(input) catch (_:EndOfBytes) false;
 		_ = stream.setReadTimeout(0);
 		return accepted;
 	}
 
 	/**
-	 * Has `consume` read each frame that arrives from now on, on the loop. It throws `EndOfInput` on a frame not yet whole, before it
+	 * Has `consume` read each frame that arrives from now on, on the loop. It throws `EndOfBytes` on a frame not yet whole, before it
 	 * changes anything, and is called again with more of it.
 	 */
 	public function receive(@:escaping consume:BytesReader->Void):Void {
@@ -141,7 +137,7 @@ class SocketConnection {
 			var frame = new BytesReader(received);
 			try
 				consume(frame)
-			catch (_:EndOfInput)
+			catch (_:EndOfBytes)
 				return;
 			received = received.sub(frame.position, received.length - frame.position);
 		}

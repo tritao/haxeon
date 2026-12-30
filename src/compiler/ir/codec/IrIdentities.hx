@@ -1,6 +1,5 @@
 package compiler.ir.codec;
 
-import compiler.core.ByteReader.EndOfBytes;
 import compiler.core.IntColumn;
 import compiler.core.InternalError;
 import compiler.ir.IrColumn;
@@ -8,8 +7,9 @@ import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import std.bytes.Bytes;
-import compiler.core.ByteReader;
-import compiler.core.ByteWriter;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
+import std.bytes.EndOfBytes;
 
 /**
  * The identities IR bodies name, written as tables that rows index (ADR 0025, 3): strings by their text, types by their
@@ -29,7 +29,7 @@ class IrIdentityWriter {
 	var stringSize = 0;
 	final typeIndices:IdIndices;
 	final typeEnds = new IrColumn();
-	final typeBytes = new ByteWriter();
+	final typeBytes = new BytesWriter();
 	final symbolIndices:IdIndices;
 	final symbols = new IrColumn();
 	final anchorIndices:IdIndices;
@@ -103,7 +103,7 @@ class IrIdentityWriter {
 		symbols.writeTo(bytes, base + offsets[IrBodyCodec.SYMBOLS]);
 		anchors.writeTo(bytes, base + offsets[IrBodyCodec.ANCHORS]);
 		writePositions(bytes, base + offsets[IrBodyCodec.POSITION_TABLE]);
-		var types = typeBytes.getBytes();
+		var types = typeBytes.toBytes();
 		bytes.blit(base + offsets[IrBodyCodec.TYPE_BYTES], types, 0, types.length);
 	}
 
@@ -403,7 +403,7 @@ class IrIdentityReader {
 		var start = index == 0 ? 0 : int(IrBodyCodec.TYPE_ENDS, index - 1), end = int(IrBodyCodec.TYPE_ENDS, index);
 		if (start < 0 || end < start || end > lengths[IrBodyCodec.TYPE_BYTES])
 			throw new InternalError("Invalid IR body type table");
-		var input = new ByteReader(bytes.sub(offsets[IrBodyCodec.TYPE_BYTES] + start, end - start));
+		var input = new BytesReader(bytes.sub(offsets[IrBodyCodec.TYPE_BYTES] + start, end - start));
 		var type = try IrTypeCodec.readType(input, end - start,
 			0) catch (_:EndOfBytes) throw new InternalError("Truncated IR body type");
 		if (input.position != end - start)

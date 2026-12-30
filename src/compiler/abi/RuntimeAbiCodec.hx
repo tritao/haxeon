@@ -1,11 +1,11 @@
 package compiler.abi;
 
-import compiler.core.ByteReader.EndOfBytes;
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.core.InternalError;
-import compiler.core.ByteReader;
-import compiler.core.ByteWriter;
 import std.bytes.Bytes;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
+import std.bytes.EndOfBytes;
 
 /** Strict deterministic persistence for the compiler's published runtime ABI. */
 class RuntimeAbiCodec {
@@ -15,27 +15,27 @@ class RuntimeAbiCodec {
 	static inline final MAX_STRING_BYTES = 0x1000000;
 
 	public static function encode(descriptor:RuntimeAbiDescriptor):Bytes {
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		output.writeString(MAGIC);
-		output.writeByte(VERSION);
+		output.writeUInt8(VERSION);
 		writeMap(output, descriptor.functions);
 		writeMap(output, descriptor.objects);
 		writeMap(output, descriptor.interfaces);
 		writeMap(output, descriptor.enums);
 		writeMap(output, descriptor.globals);
-		output.writeByte(descriptor.positional == null ? 0 : 1);
+		output.writeUInt8(descriptor.positional == null ? 0 : 1);
 		if (descriptor.positional != null)
 			writeMap(output, descriptor.positional);
 		writeMap(output, descriptor.uninitialized);
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	public static function decode(bytes:Bytes):RuntimeAbiDescriptor {
-		var input = new ByteReader(bytes);
+		var input = new BytesReader(bytes);
 		try {
 			if (input.readString(3) != MAGIC)
 				throw new InternalError("Invalid runtime ABI state");
-			var version = input.readByte();
+			var version = input.readUInt8();
 			if (version < 1 || version > VERSION)
 				throw new InternalError("Unsupported runtime ABI state version");
 			var functions = readMap(input, bytes.length),
@@ -43,7 +43,7 @@ class RuntimeAbiCodec {
 				interfaces = readMap(input, bytes.length),
 				enums = readMap(input, bytes.length),
 				globals = readMap(input, bytes.length), // Version 1 predates positional fingerprints; the planner then treats every group as renumbered.
-				positional = version == 1 || input.readByte() == 0 ? null : readMap(input, bytes.length),
+				positional = version == 1 || input.readUInt8() == 0 ? null : readMap(input, bytes.length),
 				// Before version 3 every module ran all its initializers.
 				uninitialized:Map<String, String> = version < 3 ? [] : readMap(input, bytes.length);
 			if (input.position != bytes.length)
@@ -62,7 +62,7 @@ class RuntimeAbiCodec {
 		}
 	}
 
-	static function writeMap(output:ByteWriter, values:Map<String, String>):Void {
+	static function writeMap(output:BytesWriter, values:Map<String, String>):Void {
 		var names = [for (name in values.keys()) name];
 		names.sort(Reflect.compare);
 		output.writeInt32(names.length);
@@ -75,7 +75,7 @@ class RuntimeAbiCodec {
 		}
 	}
 
-	static function readMap(input:ByteReader, totalLength:Int):Map<String, String> {
+	static function readMap(input:BytesReader, totalLength:Int):Map<String, String> {
 		var count = input.readInt32(), result:Map<String, String> = [];
 		if (count < 0 || count > MAX_ENTRIES)
 			throw new InternalError("Invalid runtime ABI entry count");
@@ -89,13 +89,13 @@ class RuntimeAbiCodec {
 		return result;
 	}
 
-	static function writeString(output:ByteWriter, value:String):Void {
+	static function writeString(output:BytesWriter, value:String):Void {
 		var bytes = Bytes.ofString(value);
 		output.writeInt32(bytes.length);
-		output.write(bytes);
+		output.writeBytes(bytes);
 	}
 
-	static function readString(input:ByteReader, totalLength:Int):String {
+	static function readString(input:BytesReader, totalLength:Int):String {
 		var length = input.readInt32();
 		if (length < 0 || length > MAX_STRING_BYTES || length > totalLength - input.position)
 			throw new InternalError("Invalid runtime ABI string");
