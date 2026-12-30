@@ -374,7 +374,7 @@ class ReportTest(unittest.TestCase):
         status, text = self.render(self.data(run.LANGS))
         self.assertEqual(status, 0)
         self.assertIn("### AOT vs. AOT (Release)\n\n"
-                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust | Zig | Nim | Blood | Porffor |\n"
+                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust | Zig | Nim | Blood | TypeScript (Porffor) |\n"
                       "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n"
                       "| binarytrees | 1000.00 (1.00×) |", text)
         self.assertIn("### JIT / VM vs. JIT / VM\n\n"

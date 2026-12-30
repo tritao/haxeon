@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust, Zig, Nim, Blood and Porffor, ahead of time and on their JITs.
+"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust, Zig, Nim, Blood and TypeScript (Porffor), ahead of time and on their JITs.
 
 Targets come in three groups, compared like with like (GROUPS): release native executables, programs a JIT or VM runs, and
 Wasm modules under Node: Haxeon's two backends, Dart, Rust and Zig.
@@ -112,7 +112,7 @@ TITLES = {
     "haxeon-aot": "Haxeon AOT", "haxe-hlc": "Haxe HL/C", "csharp-aot": "C# NativeAOT", "dart-aot": "Dart AOT",
     "haxeon-jit": "Haxeon JIT", "haxeon": "Haxeon JIT (dev)", "haxe-hl": "Haxe/HL JIT", "csharp": "C# JIT",
     "dart-jit": "Dart JIT", "go": "Go", "rust": "Rust", "zig": "Zig", "nim": "Nim", "blood": "Blood",
-    "porffor": "Porffor",
+    "porffor": "TypeScript (Porffor)",
     "haxeon-wasm-gc": "Haxeon Wasm GC", "haxeon-wasm32": "Haxeon Wasm32",
     "dart-wasm": "Dart Wasm GC", "rust-wasm32": "Rust Wasm32", "zig-wasm32": "Zig Wasm32",
 }

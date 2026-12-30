@@ -68,7 +68,7 @@ const entryMeta: Record<string, EntryMeta> = {
   'zig-check': { short: 'Zig', full: 'Zig (no emit)', checkOnly: true, tier: 'check', langKey: 'zig' },
   nim: { short: 'Nim', full: 'Nim', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'nim' },
   'nim-check': { short: 'Nim', full: 'Nim (check only)', checkOnly: true, tier: 'check', langKey: 'nim' },
-  porffor: { short: 'Porffor', full: 'Porffor', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'porffor' },
+  porffor: { short: 'TypeScript (Porffor)', full: 'TypeScript (Porffor)', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'porffor' },
 };
 
 const metaOf = (entry: string): EntryMeta =>
@@ -131,7 +131,7 @@ const runtimeLangMap: Record<string, { label: string; langKey: string; headline:
   blood: { label: 'Blood', langKey: 'blood', headline: true },
   zig: { label: 'Zig', langKey: 'zig', headline: true, badge: 'ReleaseFast' },
   nim: { label: 'Nim', langKey: 'nim', headline: true, badge: 'ORC' },
-  porffor: { label: 'Porffor', langKey: 'porffor', headline: true, badge: 'JS AOT' },
+  porffor: { label: 'TypeScript (Porffor)', langKey: 'porffor', headline: true, badge: 'AOT' },
   'haxeon-jit': { label: 'Haxeon', langKey: 'haxeon', headline: true, badge: 'JIT' },
   haxeon: { label: 'Haxeon (dev)', langKey: 'haxeon', headline: false, badge: 'dev JIT' },
   'haxe-hl': { label: 'Haxe', langKey: 'haxe', headline: true, badge: 'HL JIT' },
@@ -2787,7 +2787,7 @@ const strippedNote =
     color: var(--sl-color-gray-3);
   }
   .bar-chart.compact :global(.bar-row) {
-    grid-template-columns: minmax(4.8rem, 5.8rem) minmax(0, 1fr) minmax(4.2rem, 5rem);
+    grid-template-columns: minmax(4.8rem, 7.5rem) minmax(0, 1fr) minmax(4.2rem, 5rem);
     gap: var(--hx-space-2);
     padding: 2px 4px;
   }
@@ -2997,7 +2997,8 @@ const strippedNote =
     color: var(--sl-color-gray-3);
   }
   #compile-bars :global(.bar-row),
-  #lsp-bars :global(.bar-row) {
+  #lsp-bars :global(.bar-row),
+  #rt-bars :global(.bar-row) {
     grid-template-columns: minmax(7.5rem, 16rem) minmax(0, 1fr) minmax(5.5rem, 7.2rem);
   }
   .row-title {
@@ -3173,16 +3174,19 @@ const strippedNote =
   }
   @media (max-width: 36rem) {
     /* Too narrow for a name and its badges side by side. */
-    #compile-bars :global(.bar-label) {
+    #compile-bars :global(.bar-label),
+    #rt-bars :global(.bar-label) {
       flex-wrap: wrap;
       row-gap: 2px;
     }
     #compile-bars :global(.bar-row),
-    #lsp-bars :global(.bar-row) {
+    #lsp-bars :global(.bar-row),
+    #rt-bars :global(.bar-row) {
       grid-template-columns: minmax(5.5rem, 8.5rem) minmax(0, 1fr) minmax(4.5rem, 5.5rem);
     }
     #compile-bars :global(.bar-name),
-    #lsp-bars :global(.bar-name) {
+    #lsp-bars :global(.bar-name),
+    #rt-bars :global(.bar-name) {
       white-space: normal;
     }
     .bar-chart :global(.bar-row) {
