@@ -26,6 +26,9 @@ class PropertyDescriptor {
 	/** Help text, or null. */
 	public final description:Null<String>;
 
+	/** When true, `description` holds background provenance shown only while filtering, not under untouched rows. */
+	public final quietDescription:Bool;
+
 	/** Whether changes take effect only after a restart. */
 	public final restartRequired:Bool;
 
@@ -82,6 +85,7 @@ class PropertyDescriptor {
 				throw Exception("Custom property types require a stable type ID");
 		}
 		this.description = config.description;
+		this.quietDescription = config.quietDescription;
 		this.restartRequired = config.restartRequired;
 		this.modified = config.modified;
 		this.reset = config.reset;
@@ -212,6 +216,9 @@ class PropertyDescriptorOptions {
 
 	/** Help text. */
 	public var description:Null<String>;
+
+	/** When true, `description` holds background provenance shown only while filtering, not under untouched rows. */
+	public var quietDescription:Bool = false;
 
 	/** Whether changes take effect only after a restart. */
 	public var restartRequired:Bool = false;

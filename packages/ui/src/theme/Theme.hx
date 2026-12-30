@@ -41,6 +41,7 @@ class Theme {
 
 	static function palette(light:Bool):Theme {
 		var tokens = ThemeTokens {
+			isDark = !light,
 			accent = light ? rgba(0.11, 0.35, 0.69) : rgba(0.25, 0.61, 0.89),
 			accentHover = light ? rgba(0.14, 0.37, 0.68) : rgba(0.32, 0.67, 0.94),
 			accentPressed = light ? rgba(0.10, 0.28, 0.54) : rgba(0.20, 0.54, 0.84),
@@ -57,9 +58,14 @@ class Theme {
 			focusRing = light ? rgba(0.22, 0.43, 0.73) : rgba(0.27, 0.52, 0.91),
 			selection = light ? rgba(0.81, 0.89, 0.98) : rgba(0.13, 0.24, 0.42)
 		};
-		tokens.info = tokens.accent;
-		tokens.success = light ? rgba(0.09, 0.47, 0.29) : rgba(0.35, 0.85, 0.69);
-		tokens.warning = light ? rgba(0.68, 0.34, 0.03) : rgba(0.96, 0.58, 0.31);
+		tokens.info = light ? tokens.accent : rgba(0.45, 0.74, 0.97);
+		tokens.infoSurface = rgba(0.26, 0.58, 0.96, light ? 0.14 : 0.18);
+		tokens.success = light ? rgba(0.04, 0.38, 0.18) : rgba(0.36, 0.88, 0.56);
+		tokens.successSurface = rgba(0.18, 0.74, 0.42, light ? 0.16 : 0.20);
+		tokens.warning = light ? rgba(0.52, 0.27, 0.01) : rgba(0.98, 0.76, 0.24);
+		tokens.warningSurface = rgba(0.96, 0.68, 0.14, light ? 0.18 : 0.20);
+		tokens.danger = light ? rgba(0.66, 0.10, 0.13) : rgba(0.98, 0.52, 0.53);
+		tokens.dangerSurface = rgba(0.84, 0.22, 0.22, light ? 0.14 : 0.20);
 		tokens.overlayBackdrop = rgba(0.0, 0.0, 0.0, 0.54);
 		tokens.tooltipBackground = light ? rgba(0.13, 0.17, 0.23) : rgba(0.08, 0.09, 0.11);
 		tokens.selectionPopupShadow = rgba(0.0, 0.0, 0.0, light ? 0.20 : 0.42);

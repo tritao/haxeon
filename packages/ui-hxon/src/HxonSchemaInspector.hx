@@ -207,11 +207,15 @@ class HxonSchemaInspector {
 		final refKind = isListType(spec.type) ? null : Schema.referenceKind(spec.type);
 		final defaultDesc = buildDescription(block, name, spec, provenance, isFormula);
 
+		final hasSchemaHelp = spec.description != null && spec.description.trim() != "";
+		final isPureSchemaDefault = policy.descriptionFor == null && !hasSchemaHelp && !isFormula
+			&& provenance != null && provenance.match(SchemaDefault(_));
 		final options = PropertyDescriptorOptions {
 			category = policy.categoryFor != null ? policy.categoryFor(block, name, spec) : defaultCategory(block),
 			recordHistory = false,
 			description = policy.descriptionFor != null
-				? policy.descriptionFor(block, name, spec, provenance, isFormula, defaultDesc) : defaultDesc
+				? policy.descriptionFor(block, name, spec, provenance, isFormula, defaultDesc) : defaultDesc,
+			quietDescription = isPureSchemaDefault
 		};
 
 		final explicitChoices = policy.choicesFor != null ? policy.choicesFor(block, name, spec) : null;

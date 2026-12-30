@@ -81,12 +81,11 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	/** A slider keeps enough track to drag; its text field gives way first. */
 	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final SliderStyle:LayoutStyle = makeInputStyle(40.0);
+	/** A numeric field with an inset unit suffix reserves room for both digits and the unit badge. */
 	@:processWide("a template, only ever read: whoever shows it copies it")
-	static final UnitInputStyle:LayoutStyle = makeInputStyle(64.0);
+	static final UnitInputStyle:LayoutStyle = makeInputStyle(88.0);
 	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final NumericRowStyle:LayoutStyle = makeNumericRowStyle();
-	@:processWide("a template, only ever read: whoever shows it copies it")
-	static final UnitFieldRowStyle:LayoutStyle = makeUnitFieldRowStyle();
 	static final UnitTextStyle = TextStyleOverride.paragraph(TextWrap.None);
 
 	static function makeInputStyle(min:Float):LayoutStyle {
@@ -101,16 +100,6 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			direction = LayoutDirection.LeftToRight,
 			childAlignY = LayoutAlignmentY.Center,
 			childGap = 6.0
-		};
-		return result;
-	}
-
-	static function makeUnitFieldRowStyle():LayoutStyle {
-		var result = LayoutStyle {
-			width = LayoutAxis.grow(88.0),
-			direction = LayoutDirection.LeftToRight,
-			childAlignY = LayoutAlignmentY.Center,
-			childGap = 4.0
 		};
 		return result;
 	}
@@ -363,15 +352,15 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			writable:Bool):View {
 		var unit = descriptor.unit;
 		var inlineUnit = hasInlineUnit(descriptor) && unit != null;
-		var input = TextField(state.draftOrValue(descriptor, value), next -> state.setDraft(descriptor, next),
+		var trailingUnit:Null<View> = inlineUnit && unit != null
+			? Text(unit, null, context.theme.tokens.textSecondary, UnitTextStyle, TextRole.Caption) : null;
+		return TextField(state.draftOrValue(descriptor, value), next -> state.setDraft(descriptor, next),
 			inlineUnit ? UnitInputStyle : FieldInputStyle, accessibleName(descriptor),
 			placeholder: isMixed(value) ? "Mixed" : null,
 			enabled: writable,
-			classes: [InputClass], onSubmit: next -> state.commitText(context, descriptor, next));
-		if (!inlineUnit || unit == null) return input;
-		var unitLabel = Text(unit, null, context.theme.tokens.textSecondary, UnitTextStyle,
-			TextRole.Caption);
-		return Row([Keyed("field", input), Keyed("unit", unitLabel)], UnitFieldRowStyle);
+			classes: [InputClass],
+			onSubmit: next -> state.commitText(context, descriptor, next),
+			trailing: trailingUnit);
 	}
 
 	static function isMixed(value:PropertyValue):Bool {
@@ -557,7 +546,7 @@ private class PropertyEditorRowContent {
 		var hasSearch = !owner.searchQuery.trim().isEmpty();
 		var desc = descriptor.description;
 		var showDescription = desc != null && !desc.isEmpty()
-			&& (hasSearch || desc != "Schema default");
+			&& (hasSearch || !descriptor.quietDescription);
 		if (error == null && !showDescription
 			&& !descriptor.restartRequired && !hasSearch) {
 			var result = buildRoot(context, id, children, rowStyle);

@@ -14,6 +14,9 @@ import haxeon.ui.LengthInsets;
  * restyles what the rule matches.
  */
 class ThemeTokens implements Observable {
+	/** Whether this palette is a dark color scheme. */
+	public var isDark:Bool;
+
 	/** The brand color: primary buttons, selected controls and progress. */
 	public var accent:Color;
 
@@ -71,14 +74,26 @@ class ThemeTokens implements Observable {
 	/** Informational status. */
 	public var info:Color;
 
+	/** Soft tinted fill behind informational badges and status pills. */
+	public var infoSurface:Color;
+
 	/** Success status. */
 	public var success:Color;
+
+	/** Soft tinted fill behind success badges and status pills. */
+	public var successSurface:Color;
 
 	/** Warning status. */
 	public var warning:Color;
 
+	/** Soft tinted fill behind warning badges and status pills. */
+	public var warningSurface:Color;
+
 	/** Errors and destructive actions. */
 	public var danger:Color;
+
+	/** Soft tinted fill behind error and conflict badges. */
+	public var dangerSurface:Color;
 
 	/** The dimming behind modal overlays. */
 	public var overlayBackdrop:Color;
@@ -178,6 +193,7 @@ class ThemeTokens implements Observable {
 
 	/** The default dark palette. */
 	public function new() {
+		isDark = true;
 		accent = Color.rgba(0.22, 0.48, 0.86, 1.0);
 		accentHover = Color.rgba(0.21, 0.46, 0.84, 1.0);
 		accentPressed = Color.rgba(0.13, 0.34, 0.67, 1.0);
@@ -196,10 +212,14 @@ class ThemeTokens implements Observable {
 		selection = Color.rgba(0.16, 0.29, 0.50, 1.0);
 		textHighlight = Color.rgba(accent.red, accent.green, accent.blue, 0.20);
 		codeBackground = Color.rgba(textPrimary.red, textPrimary.green, textPrimary.blue, 0.08);
-		info = Color.rgba(0.25, 0.61, 0.89, 1.0);
-		success = Color.rgba(0.26, 0.72, 0.45, 1.0);
-		warning = Color.rgba(0.95, 0.68, 0.23, 1.0);
-		danger = Color.rgba(0.87, 0.32, 0.34, 1.0);
+		info = Color.rgba(0.45, 0.74, 0.97, 1.0);
+		infoSurface = Color.rgba(0.26, 0.58, 0.96, 0.18);
+		success = Color.rgba(0.36, 0.88, 0.56, 1.0);
+		successSurface = Color.rgba(0.18, 0.74, 0.42, 0.20);
+		warning = Color.rgba(0.98, 0.76, 0.24, 1.0);
+		warningSurface = Color.rgba(0.96, 0.68, 0.14, 0.20);
+		danger = Color.rgba(0.98, 0.52, 0.53, 1.0);
+		dangerSurface = Color.rgba(0.84, 0.22, 0.22, 0.20);
 		overlayBackdrop = Color.rgba(0.0, 0.0, 0.0, 0.48);
 		tooltipBackground = Color.rgba(0.08, 0.09, 0.11, 0.96);
 		selectionPopupShadow = Color.rgba(0.0, 0.0, 0.0, 0.36);
