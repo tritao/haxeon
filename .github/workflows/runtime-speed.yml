@@ -21,6 +21,10 @@ on:
         type: choice
         options: ['linux-x64', 'linux-arm64', 'macos-arm64', 'all']
         default: 'linux-x64'
+      trace_gc:
+        description: Also run binarytrees and merkletrees (Haxeon AOT and JIT) once with GC tracing
+        type: boolean
+        default: false
   schedule:
     - cron: '17 5 * * 2'
 
@@ -132,6 +136,9 @@ jobs:
           echo '~~~' >> "$GITHUB_STEP_SUMMARY"
           cat out/runtime-host.txt >> "$GITHUB_STEP_SUMMARY"
           echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+      - name: Trace the garbage collector
+        if: ${{ !cancelled() && inputs.trace_gc }}
+        run: python3 benchmarks/cross-lang/trace_gc.py --size "$SIZE" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -139,6 +146,7 @@ jobs:
           path: |
             out/cross-lang.json
             out/runtime-host.txt
+            out/gc-trace.log
 
   runtime-speed-arm64:
     if: inputs.platform == 'linux-arm64' || inputs.platform == 'macos-arm64' || inputs.platform == 'all'
@@ -239,6 +247,9 @@ jobs:
           echo '~~~' >> "$GITHUB_STEP_SUMMARY"
           cat out/runtime-host.txt >> "$GITHUB_STEP_SUMMARY"
           echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+      - name: Trace the garbage collector
+        if: ${{ !cancelled() && inputs.trace_gc && (inputs.platform == 'all' || inputs.platform == matrix.platform) }}
+        run: python3 benchmarks/cross-lang/trace_gc.py --size "$SIZE" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6
         if: always() && (inputs.platform == 'all' || inputs.platform == matrix.platform)
         with:
@@ -246,3 +257,4 @@ jobs:
           path: |
             out/cross-lang.json
             out/runtime-host.txt
+            out/gc-trace.log
