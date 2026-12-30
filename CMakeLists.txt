@@ -289,7 +289,7 @@ endif()
 # program, so no program's build compiles them: with the flags of its C, and for size, as they run when a stack is named.
 add_library(hlc_stack STATIC native/aot/hlc_stack.c)
 target_include_directories(hlc_stack PRIVATE vendor/hashlink/src native/aot native/shared)
-target_compile_options(hlc_stack PRIVATE ${HAXEON_C_MODULE_OPTIONS} $<IF:$<BOOL:${MSVC}>,/O2,-Os>)
+target_compile_options(hlc_stack PRIVATE ${HAXEON_C_MODULE_OPTIONS} $<IF:$<BOOL:${MSVC}>,$<$<NOT:$<CONFIG:Debug>>:/O2>,-Os>)
 if(WIN32)
   target_compile_definitions(hlc_stack PRIVATE HL_IMPORT=extern)
 endif()
