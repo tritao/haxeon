@@ -1,0 +1,8 @@
+rootPackage = "haxeon.plugins"
+
+[package]
+name = "haxeon-plugin-core"
+documentation = "required"
+
+[publish]
+exclude = ["tests"]

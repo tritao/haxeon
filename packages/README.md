@@ -20,8 +20,9 @@
 | `agentkit` | `haxeon-agentkit` | `haxeon.agent.*` |
 | `agentkit-nativekit` | `haxeon-agentkit-nativekit` | `haxeon.agent.nativekit.*` |
 | `mcp` | `haxeon-mcp` | `haxeon.mcp.*` |
-| `plugin-host` | `haxeon-plugin-host` | `haxeon.plugins.*` without compiler |
-| `plugins` | `haxeon-plugins` | `haxeon.plugins.*` |
+| `plugin-core` | `haxeon-plugin-core` | pure Haxeon `haxeon.plugins.*` (manifests, order, SDK gen) |
+| `plugin-host` | `haxeon-plugin-host` | `haxeon.plugins.*` host bridge + router without compiler |
+| `plugins` | `haxeon-plugins` | `haxeon.plugins.*` source compiler + live reloader |
 | `nativekit` | `haxeon-nativekit` | none: NativeKit's native core, which the other native packages build on |
 
 Each package here is in the `haxeon` registry under its folder's name, versioned with Haxeon (`ui = "^0.3"`), unless its

@@ -4,6 +4,9 @@ rootPackage = "haxeon.plugins"
 name = "haxeon-plugin-host"
 documentation = "required"
 
+[dependencies]
+haxeon-plugin-core = { path = "../plugin-core" }
+
 [native]
 cmake = { target = "haxeon_plugin_host", inputs = ["native/CMakeLists.txt", "native/include/haxeon_plugin_host.h", "native/src/haxeon_plugin_host.c"], library = "haxeon_plugin_host", source = "native" }
 

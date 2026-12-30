@@ -1,4 +1,6 @@
 import haxeon.plugins.LivePluginReloader;
+import haxeon.plugins.ManagedSourcePlugin;
+import haxeon.plugins.PluginBatchLoader;
 import haxeon.plugins.PluginBridge;
 import haxeon.plugins.PluginHostRouter;
 import haxeon.plugins.PluginManifest;
@@ -9,6 +11,11 @@ import std.fs.Files;
 import std.rpc.ServiceDispatch;
 import std.test.Expect;
 
+struct DemoItem {
+	public final id:String;
+	public final score:Int;
+}
+
 @:service
 interface DemoHostService {
 	/** Greets a caller by name. */
@@ -18,6 +25,17 @@ interface DemoHostService {
 	/** Adds two integers. */
 	@:readOnly
 	function add(a:Int, b:Int):Result<Int, String>;
+
+	/** Returns a typed array of tags. */
+	@:readOnly
+	function listTags(prefix:String):Result<Array<String>, String>;
+
+	/** Returns a nullable typed record. */
+	@:readOnly
+	function findItem(id:String):Result<Null<DemoItem>, String>;
+
+	/** Accepts an array of typed records and returns their total score. */
+	function sumItems(items:Array<DemoItem>):Result<Int, String>;
 }
 
 class DemoHostServiceImpl implements DemoHostService {
@@ -31,6 +49,19 @@ class DemoHostServiceImpl implements DemoHostService {
 
 	public function add(a:Int, b:Int):Result<Int, String>
 		return Ok(a + b);
+
+	public function listTags(prefix:String):Result<Array<String>, String>
+		return Ok(['$prefix-a', '$prefix-b']);
+
+	public function findItem(id:String):Result<Null<DemoItem>, String>
+		return id == "missing" ? Ok(null) : Ok(DemoItem(id, 42));
+
+	public function sumItems(items:Array<DemoItem>):Result<Int, String> {
+		var total = 0;
+		for (item in items)
+			total += item.score;
+		return Ok(total);
+	}
 }
 
 @:test function bridgeRoundTripWithUnicode():Void {
@@ -197,4 +228,67 @@ class DemoHostServiceImpl implements DemoHostService {
 	}
 	Expect.equal(plugin.callInt("bump"), 22);
 	Expect.equal(plugin.callInt("hostProbe"), 1);
+}
+
+@:test function managedPluginTypedStructsArraysAndBatchLoaderTargets():Void {
+	var root = Files.workingDirectory().join("packages/plugins/tests/build/tmp-managed");
+	_ = Files.removeTree(root);
+	_ = Files.createDirectory(root);
+
+	var activeDir = root.join("typed-plugin");
+	var skippedDir = root.join("other-target");
+	_ = Files.createDirectory(activeDir);
+	_ = Files.createDirectory(skippedDir);
+
+	_ = Files.writeText(activeDir.join("plugin.toml"), [
+		'id = "demo.typed"',
+		'apiVersion = 1',
+		'source = "TypedPlugin.hx"',
+		'targets = ["editor"]',
+	].join("\n"));
+	_ = Files.writeText(activeDir.join("TypedPlugin.hx"), [
+		'import demo.HostApi;',
+		'function runTypedProbe():Int {',
+		'  final tags = HostApi.listTags("p");',
+		'  if (tags.length != 2 || tags[0] != "p-a" || tags[1] != "p-b") return 1;',
+		'  final found = HostApi.findItem("bolt");',
+		'  if (found == null || found.id != "bolt" || found.score != 42) return 2;',
+		'  final missing = HostApi.findItem("missing");',
+		'  if (missing != null) return 3;',
+		'  final total = HostApi.sumItems([{id: "x", score: 10}, {id: "y", score: 32}]);',
+		'  return total == 42 ? 100 : 4;',
+		'}',
+		'function main():Void {}',
+	].join("\n"));
+
+	_ = Files.writeText(skippedDir.join("plugin.toml"), [
+		'id = "demo.headless"',
+		'apiVersion = 1',
+		'source = "HeadlessOnly.hx"',
+		'targets = ["headless"]',
+	].join("\n"));
+	_ = Files.writeText(skippedDir.join("HeadlessOnly.hx"), "function main():Void {}\n");
+
+	var methods = ServiceDispatch.of<DemoHostService>(DemoHostServiceImpl());
+	var sdkSource = PluginSdkGenerator.generate({packageName: "demo", className: "HostApi", apiVersion: 1}, methods);
+
+	var loaded = switch PluginBatchLoader.loadPath(root.toString(), 1, _ -> false, manifest -> {
+		Ok(ManagedSourcePlugin({
+			manifest: manifest,
+			virtualSources: [{path: "demo/HostApi.hx", content: sdkSource}],
+			dispatch: (method, payload) -> PluginHostRouter.dispatchService(methods, method, payload)
+		}));
+	}, item -> item.dispose(), "editor") {
+		case Ok(list): list;
+		case Err(err):
+			Expect.fail('PluginBatchLoader.loadPath failed: $err');
+			[];
+	};
+	defer {
+		for (item in loaded)
+			item.dispose();
+	}
+	Expect.equal(loaded.length, 1);
+	Expect.equal(loaded[0].manifest.id, "demo.typed");
+	Expect.equal(loaded[0].plugin.callInt("runTypedProbe"), 100);
 }

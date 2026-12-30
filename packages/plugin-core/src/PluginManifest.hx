@@ -38,17 +38,34 @@ struct PluginManifest {
 	/** Root directory of this plugin on disk. */
 	public final directory:String;
 
+	/** Optional host targets this plugin supports (e.g. `["editor"]`, `["headless"]`); empty matches all targets. */
+	public final targets:ReadonlyArray<String> = [];
+
 	/** Default filename for directory-based declarative plugin manifests. */
 	public static inline final MANIFEST_FILE = "plugin.toml";
 
 	/** Optional package manifest filename that may carry a `[plugin]` table. */
 	public static inline final PACKAGE_FILE = "haxeon.toml";
 
+	/** Returns whether this manifest is compatible with `target` (empty `targets` matches every target). */
+	public function matchesTarget(target:Null<String>):Bool {
+		if (target == null)
+			return true;
+		var wanted = target.trim().toLowerCase();
+		if (wanted.isEmpty() || targets.length == 0)
+			return true;
+		for (candidate in targets) {
+			if (candidate.trim().toLowerCase() == wanted)
+				return true;
+		}
+		return false;
+	}
+
 	/** Creates a zero-config manifest for a single standalone `.hx` source file. */
 	public static function fromSourceFile(sourcePath:String, apiVersion:Int = 1):PluginManifest {
 		var stem = fileStem(sourcePath);
 		var dir = parentDir(sourcePath);
-		return PluginManifest("user." + stem.toLowerCase(), "0.1.0", apiVersion, "", stem, [sourcePath], [], [], dir);
+		return PluginManifest("user." + stem.toLowerCase(), "0.1.0", apiVersion, "", stem, [sourcePath], [], [], dir, []);
 	}
 
 	/** Loads and parses a `plugin.toml` (or `haxeon.toml` with `[plugin]`) manifest file from disk. */
@@ -100,8 +117,9 @@ struct PluginManifest {
 
 		var dependsOn = readStringArray(pluginTable.array("dependsOn"));
 		var capabilities = readStringArray(pluginTable.array("capabilities"));
+		var targets = readStringArray(pluginTable.array("targets"));
 		return Ok(PluginManifest(id, version, apiVersion, displayName, entry, resolvedSources, dependsOn, capabilities,
-			baseDir));
+			baseDir, targets));
 	}
 
 	/**
@@ -178,6 +196,20 @@ struct PluginManifest {
 			case Err(err):
 				Err('Plugin path "$path" is not accessible: ${err.describe()}');
 		};
+	}
+
+	/** Discovers manifests at `path` and filters to those matching `target` (empty `targets` always matches). */
+	public static function discoverPathForTarget(path:String, target:Null<String>,
+			defaultApiVersion:Int = 1):Result<Array<PluginManifest>, String> {
+		var all = discoverPath(path, defaultApiVersion)?;
+		if (target == null || target.trim().isEmpty())
+			return Ok(all);
+		var filtered:Array<PluginManifest> = [];
+		for (manifest in all) {
+			if (manifest.matchesTarget(target))
+				filtered.push(manifest);
+		}
+		return Ok(filtered);
 	}
 
 	static function isFile(path:String):Bool {

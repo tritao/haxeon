@@ -11,9 +11,6 @@ import std.thread.Mutex;
 /** Handler for calls routed to one registered plugin token: `(method, payload) -> result`. */
 typedef TokenDispatchHandler = (String, String) -> String;
 
-/** Fallback handler for calls with an unregistered or empty token: `(token, method, payload) -> result`. */
-typedef FallbackDispatchHandler = (String, String, String) -> String;
-
 /**
 	Ref-counted, mutex-guarded, token-routed message-passing host router on top of `PluginBridge`.
 
@@ -86,7 +83,6 @@ class PluginHostRouter {
 	static var owners:Int = 0;
 	static var nextTokenId:Int = 1;
 	static var tokenHandlers:Map<String, TokenDispatchHandler> = Map();
-	static var fallbackHandler:Null<FallbackDispatchHandler> = null;
 
 	/** Acquires the shared `PluginBridge`, installing the router dispatcher on the first owner. */
 	public static function acquire():Void {
@@ -106,7 +102,6 @@ class PluginHostRouter {
 			if (owners == 0) {
 				PluginBridge.close();
 				tokenHandlers = Map();
-				fallbackHandler = null;
 			}
 		});
 	}
@@ -132,24 +127,6 @@ class PluginHostRouter {
 		routerMutex.with(() -> {
 			tokenHandlers.remove(token);
 		});
-	}
-
-	/** Sets an optional fallback handler for calls with an empty/unregistered token (e.g. legacy connect bootstrap). */
-	public static function setFallback(escaping handler:Null<FallbackDispatchHandler>):Void {
-		routerMutex.with(() -> {
-			fallbackHandler = handler;
-		});
-	}
-
-	/** Runs `body` with `handler` temporarily installed as the fallback dispatcher, restoring the prior one on exit. */
-	public static function withFallback<T>(escaping handler:FallbackDispatchHandler, body:() -> T):T {
-		var previous:Null<FallbackDispatchHandler> = routerMutex.with(() -> {
-			var prev = fallbackHandler;
-			fallbackHandler = handler;
-			return prev;
-		});
-		defer routerMutex.with(() -> fallbackHandler = previous);
-		return body();
 	}
 
 	/**
@@ -183,17 +160,10 @@ class PluginHostRouter {
 
 	static function dispatchRaw(token:String, method:String, payload:String):String {
 		try {
-			var lookup = routerMutex.with(() -> {
-				bound: token.isEmpty() ? null : tokenHandlers.get(token),
-				fallback: fallbackHandler
-			});
-			if (lookup.bound != null)
-				return "ok:" + lookup.bound(method, payload);
-			if (!token.isEmpty())
-				return "error:plugin host token is invalid or retired";
-			if (lookup.fallback != null)
-				return "ok:" + lookup.fallback(token, method, payload);
-			return 'error:unhandled plugin host method "$method"';
+			var bound = routerMutex.with(() -> token.isEmpty() ? null : tokenHandlers.get(token));
+			if (bound != null)
+				return "ok:" + bound(method, payload);
+			return "error:plugin host token is invalid or retired";
 		} catch (error:Exception) {
 			return "error:" + error.message;
 		}

@@ -5,6 +5,7 @@ name = "haxeon-plugins"
 documentation = "required"
 
 [dependencies]
+haxeon-plugin-core = { path = "../plugin-core" }
 haxeon-plugin-host = { path = "../plugin-host" }
 haxeon-compiler = { path = "../../embed" }
 
