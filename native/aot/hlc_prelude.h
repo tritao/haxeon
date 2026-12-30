@@ -42,6 +42,10 @@ HLC_NOMERGE_BEGIN
 static inline __attribute__((always_inline)) void *hl_inline_alloc_prefix( const hl_jit_alloc_data *d, hl_type *t,
 	size_t block, size_t initialized );
 static inline __attribute__((always_inline)) void *hl_inline_alloc_obj( const hl_jit_alloc_data *d, hl_type *t, size_t block );
+static inline __attribute__((always_inline)) void *hl_inline_alloc_prefix_t( hl_thread_info *thread,
+	const hl_jit_alloc_data *d, hl_type *t, size_t block, size_t initialized );
+static inline __attribute__((always_inline)) void *hl_inline_alloc_obj_t( hl_thread_info *thread,
+	const hl_jit_alloc_data *d, hl_type *t, size_t block );
 #endif
 #include <gc_inline.h>
 #include <float_to_int.h>
@@ -87,8 +91,12 @@ static inline double hlc_f64( unsigned int high, unsigned int low ) {
 
 #ifdef HLC_INLINE_ALLOCATION
 #define hlc_new_sized hl_inline_alloc_obj
+#define hlc_new_sized_t hl_inline_alloc_obj_t
 // Verify the scalar prefix has no internal padding on the target ABI.
 #define hlc_new_prefix(d,t,T,last,bytes) hl_inline_alloc_prefix(d,t,sizeof(T), \
+	offsetof(T,last) + sizeof(((T*)0)->last) == HL_WSIZE + (bytes) ? (bytes) : 0)
+// As above, with the thread info the function fetched once.
+#define hlc_new_prefix_t(th,d,t,T,last,bytes) hl_inline_alloc_prefix_t(th,d,t,sizeof(T), \
 	offsetof(T,last) + sizeof(((T*)0)->last) == HL_WSIZE + (bytes) ? (bytes) : 0)
 // Older generated units do not supply a static size.
 static inline void *hlc_new( hl_jit_alloc_data *d, hl_type *t ) {
