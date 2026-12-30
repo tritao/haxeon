@@ -364,6 +364,11 @@ class CFunctionLower {
 			var qualifier = catchUsed.has(array) ? " volatile" : "";
 			write('\tvbyte *$qualifier va$array = NULL; int$qualifier vs$array = 0;\n');
 		}
+		// The thread info every inline allocation of the function reads, fetched once (gc_inline.h).
+		var allocates = false;
+		eachRow((_, row) -> allocates = allocates || allocatesInline(row));
+		if (allocates)
+			write("\thl_thread_info *_hl_t = hl_inline_hoisted_thread();\n");
 		var traps:Map<Int, Bool> = [];
 		eachRow((block, row) -> {
 			if (body.opcode(row) == IrOpcode.BeginTry) {
@@ -780,7 +785,7 @@ class CFunctionLower {
 		Pointer stores may read their previous value for the concurrent collector.
 		Any operation outside this list can observe the object or interrupt initialization. */
 	function inlineNew(row:Int, type:Int):String {
-		var args = '&${module.allocation(type, usage)},${typeAddress(type)}', name = structNameOf(type);
+		var args = '_hl_t,&${module.allocation(type, usage)},${typeAddress(type)}', name = structNameOf(type);
 		var object = body.output(row), next = body.nextRow(row), count = 0, bytes = 0;
 		while (next >= 0) {
 			switch body.opcode(next) {
@@ -804,7 +809,17 @@ class CFunctionLower {
 			}
 			next = body.nextRow(next);
 		}
-		return count == 0 ? 'hlc_new_sized($args,sizeof($name))' : 'hlc_new_prefix($args,$name,f${count - 1},$bytes)';
+		return count == 0
+			? 'hlc_new_sized_t($args,sizeof($name))' : 'hlc_new_prefix_t($args,$name,f${count - 1},$bytes)';
+	}
+
+	/** Whether row `row` allocates inline (`inlineNew`), for what `collectRow` collects and `lowerRow` writes. */
+	function allocatesInline(row:Int):Bool {
+		var opcode = body.opcode(row);
+		if (!module.inlineAllocation || (opcode != IrOpcode.NewObject && opcode != IrOpcode.ValueInit))
+			return false;
+		var output = body.output(row);
+		return scalarLocals.get(output) == null && types.kind(typeOf(output)) == HlType.Obj;
 	}
 
 	function lowerRow(row:Int, traps:Map<Int, Bool>):Void {
