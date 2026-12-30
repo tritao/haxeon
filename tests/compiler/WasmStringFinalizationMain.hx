@@ -253,7 +253,7 @@ class WasmStringFinalizationMain {
 		// Std.string of a Dynamic is the dynamic stringifier whose wide descriptors this executes.
 		session.options = new CompileOptions({compatHaxe: true});
 		session.update("Main.hx",
-			'enum LongName { $name(v:Int); } function main():Int { var value:Dynamic = $name(7); return Std.string(value).length == 65539 ? 42 : 1; }');
+			'enum LongName { $name(v:Int); } function main():Int { var value:Dynamic = $name(7); return Std.string(value).byteLength() == 65539 ? 42 : 1; }');
 		var program = session.compile("Main").ir;
 		var bytes = new compiler.backend.wasm.WasmBackend().compile(program, {target: WasmGc, debugNames: false}).bytes;
 		var script =

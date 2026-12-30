@@ -1,6 +1,7 @@
 package compiler.ir.inspect;
 
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
 import compiler.runtime.RuntimeType;
 import std.process.Environment;
@@ -65,7 +66,7 @@ class IrAllocationReport {
 		var patterns = spec.startsWith("@")
 			? DiskFiles.readText(spec.removePrefix("@")).split("\n") : spec.split(",");
 		for (row in analyze(program, patterns, sources))
-			ErrorStream.write("IR_ALLOC " + haxe.Json.stringify(row) + "\n");
+			ErrorStream.write("IR_ALLOC " + DynamicJson.stringify(row) + "\n");
 	}
 
 	public static function analyze(program:IrProgram, patterns:Array<String>,

@@ -24,7 +24,7 @@ class Main {
 		var total = 0;
 		for (boxes in groups)
 			for (box in boxes)
-				total += box.label.length;
+				total += box.label.byteLength();
 		Sys.println(total);
 
 		var squares = new Map();

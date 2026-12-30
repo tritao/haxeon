@@ -1,3 +1,3 @@
 function main():Int {
-	return "x".length + 41;
+	return "x".byteLength() + 41;
 }

@@ -8,11 +8,11 @@ import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.service.LanguageService;
 import compiler.service.LanguageService.DocumentSymbol;
 import compiler.service.LanguageService.SymbolLocation;
-import haxe.Json;
 import std.encoding.Base64;
 import std.thread.Mutex;
 
@@ -45,7 +45,7 @@ class LanguageServiceProtocol {
 	public function handleWithToken(line:String, token:CancellationToken):String {
 		var request:Dynamic;
 		try {
-			request = Json.parse(line);
+			request = DynamicJson.parse(line);
 		} catch (_:Exception)
 			return failure(null, DiagnosticCode.EDITOR_REQUEST, "Invalid JSON request");
 		var id:Dynamic = Reflect.field(request, "id"),
@@ -55,7 +55,7 @@ class LanguageServiceProtocol {
 		if (method == "cancel") {
 			var target = Reflect.field(request, "requestId"),
 				cancelled = cancel(target);
-			return Json.stringify({id: id, ok: true, result: {cancelled: cancelled}});
+			return DynamicJson.stringify({id: id, ok: true, result: {cancelled: cancelled}});
 		}
 		var requestKey = key(id);
 		activeRequestsMutex.acquire();
@@ -173,7 +173,7 @@ class LanguageServiceProtocol {
 			return failure(id, DiagnosticCode.EDITOR_REQUEST, Std.string(error));
 		}
 		finishRequest(requestKey);
-		return Json.stringify({id: id, ok: true, result: result});
+		return DynamicJson.stringify({id: id, ok: true, result: result});
 	}
 
 	function finishRequest(requestKey:String):Void {
@@ -198,7 +198,7 @@ class LanguageServiceProtocol {
 
 	static function key(value:Dynamic):String
 		return value == null ? "null" : (value is String) ? "string:" + cast(value,
-			String) : "value:" + Json.stringify(value);
+			String) : "value:" + DynamicJson.stringify(value);
 
 	static function requiredString(request:Dynamic, name:String):String {
 		var value:Dynamic = Reflect.field(request, name);
@@ -266,8 +266,8 @@ class LanguageServiceProtocol {
 		};
 
 	static function failureDiagnostic(id:Dynamic, diagnostic:compiler.core.Diagnostic):String
-		return Json.stringify({id: id, ok: false, error: diagnosticJson(diagnostic)});
+		return DynamicJson.stringify({id: id, ok: false, error: diagnosticJson(diagnostic)});
 
 	static function failure(id:Dynamic, code:String, message:String):String
-		return Json.stringify({id: id, ok: false, error: {code: code, message: message}});
+		return DynamicJson.stringify({id: id, ok: false, error: {code: code, message: message}});
 }

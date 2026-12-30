@@ -89,8 +89,6 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			library = builtinMethodModule(b.exprTypeAt(valueId), name);
 		if (library == null)
 			return TypedExprId.NONE;
-		if (compiler.types.Monomorphs.resolve(b.exprTypeAt(valueId)).match(TString))
-			compiler.types.typing.HaxeStringApi.require(session, name, span);
 		var fn = session.signatureOf(library + "." + name);
 		if (fn == null)
 			return TypedExprId.NONE;

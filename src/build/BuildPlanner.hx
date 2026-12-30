@@ -15,6 +15,7 @@ import build.Artifact.ArtifactKind.NativeStaticLibrary;
 import build.Artifact.ArtifactKind.WasmModule;
 import build.NativeArtifactDemand.NativeArtifactDemand;
 import build.native.ConsoleProgram;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import platform.Target;
@@ -161,7 +162,7 @@ class BuildPlanner {
 					if (library != null)
 						sharedDetails.set("cmake.library", library);
 					if (cmake.libraries.length > 0)
-						sharedDetails.set("cmake.libraries", haxe.Json.stringify(cmake.libraries));
+						sharedDetails.set("cmake.libraries", DynamicJson.stringify(cmake.libraries));
 				}
 				var cargo = resolvedPackage.manifest.native != null ? resolvedPackage.manifest.native.cargo : null;
 				if (cargo != null) {
@@ -170,7 +171,7 @@ class BuildPlanner {
 					if (cargo.cratePackage != null)
 						sharedDetails.set("cargo.package", cargo.cratePackage);
 					if (cargo.features.length > 0)
-						sharedDetails.set("cargo.features", haxe.Json.stringify(cargo.features));
+						sharedDetails.set("cargo.features", DynamicJson.stringify(cargo.features));
 				}
 				artifacts.push(new Artifact(sharedId, objects, sharedDetails));
 			}

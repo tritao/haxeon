@@ -15,8 +15,8 @@ function longest(stack:Array<haxe.CallStack.StackItem>):Int {
 	var best = 0;
 	for (item in stack) {
 		var text = Std.string(item);
-		if (text.length > best)
-			best = text.length;
+		if (text.byteLength() > best)
+			best = text.byteLength();
 	}
 	return best;
 }

@@ -749,6 +749,7 @@ class IrBodyMain {
 		var dropped = body.thaw();
 		dropped.removeRow(0, dropped.previousRow(dropped.lastRow(0)));
 		expect(dropped.freeze(false) == dropped && dropped.frozen, "a body the compile drops freezes as it is");
+		sharedCopiesOfEdited(dropped);
 		var frozen = body.freeze(true);
 		expect(frozen != body && frozen.frozen && frozen.layoutDifference() == null
 			&& IrFunctionStateEquality.sameBodies(body, frozen), "freezing a retained body compacts");
@@ -769,6 +770,23 @@ class IrBodyMain {
 		var unedited = source.thaw();
 		expect(unedited.freeze(true) == unedited, "freezing an unedited body keeps it");
 		renumbering(source.thaw());
+	}
+
+	/** A frozen body an edit left an unlinked row in: the copies sharing its columns are still edited, and survive the codec. */
+	static function sharedCopiesOfEdited(dropped:IrBody):Void {
+		var row = dropped.firstRow(0),
+			copies = [
+				dropped.withAuxes([row], [dropped.aux(row)]),
+				dropped.withRetention(dropped.retention)
+			];
+		for (copy in copies) {
+			expect(copy != dropped && copy.frozen && copy.edited
+				&& copy.instructionCount() == dropped.instructionCount(),
+				"a copy sharing an edited body's columns is edited");
+			var restored = IrBodyCodec.decode(IrBodyCodec.encode(IrFunction.ofBody(copy))).encodedBody();
+			expect(restored.instructionCount() == dropped.instructionCount()
+				&& IrFunctionStateEquality.sameBodies(dropped, restored), "such a copy survives the codec");
+		}
 	}
 
 	/** A body renumbered (`IrBodyBuilder.renumbered`) names its arguments first, then each row's output in row order. */

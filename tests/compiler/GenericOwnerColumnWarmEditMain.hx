@@ -48,7 +48,8 @@ class GenericOwnerColumnWarmEditMain {
 			+ "\t\tvar make:Int->Kind = Kind.Two;\n" + "\t\tvar pair = {left: values[0], right: values[1]};\n"
 			+ "\t\tvar sum = switch pair { case {left: 1, right: r}: r; default: 0; };\n"
 			+ "\t\tvar name = Type.enumConstructor(make(1));\n" + "\t\tvar index = Type.enumIndex(make(sum));\n"
-			+ "\t\treturn name.length + index + sum;\n" + "\t}\n" + "\tstatic function one():Int return 1;\n" + "}\n";
+			+ "\t\treturn name.byteLength() + index + sum;\n" + "\t}\n" + "\tstatic function one():Int return 1;\n"
+			+ "}\n";
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var compiler = new Compiler("stdlib");

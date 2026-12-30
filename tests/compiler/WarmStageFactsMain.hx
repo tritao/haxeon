@@ -51,7 +51,7 @@ class WarmStageFactsMain {
 		+ "static function made(x:Int):Int { var p = new Pair(x, 2); return p.a + p.b; } "
 		+ "static function pick(c:Color):Int return switch c { case Red: 1; case Green: 2; case Blue: 3; case _: 0; } "
 		+ "static function same(c:Color):Color return c; "
-		+ "static function size(cell:Cell):Int return cell.item.length; }";
+		+ "static function size(cell:Cell):Int return cell.item.byteLength(); }";
 
 	static final baseSource = "class Base { public var tag:Int = 7; public function new() {} }";
 	static final boxSource =

@@ -4,8 +4,8 @@ import build.shader.ShaderSchema.Attribute;
 import build.shader.ShaderSchema.Member;
 import build.shader.ShaderSchema.Program;
 import build.shader.ShaderSchema.ShaderImage;
+import compiler.core.DynamicJson;
 import compiler.core.UsageError;
-import haxe.Json;
 
 class ShaderModule {
 	static final targets = [
@@ -43,7 +43,7 @@ class ShaderModule {
 			if (program.compute == null) {
 				if (first == null)
 					first = attrs;
-				else if (Json.stringify(first) != Json.stringify(attrs))
+				else if (DynamicJson.stringify(first) != DynamicJson.stringify(attrs))
 					throw new UsageError("Graphics programs in a module require one vertex interface");
 			}
 			for (block in program.blocks) {
@@ -107,12 +107,12 @@ class ShaderModule {
 
 	static function descriptor(program:Program, target:String):String {
 		var attrs = [for (attr in program.attributes)
-			'{slot: ${attr.slot}, name: ${Json.stringify(attr.name)}, semantic: ${Json.stringify(attr.semantic)}, semanticIndex: ${attr.semanticIndex}}'];
+			'{slot: ${attr.slot}, name: ${DynamicJson.stringify(attr.name)}, semantic: ${DynamicJson.stringify(attr.semantic)}, semanticIndex: ${attr.semanticIndex}}'];
 		var blocks:Array<String> = [], uniforms:Array<String> = [], textures:Array<String> = [];
 		for (block in program.blocks) {
 			blocks.push('{slot: ${block.slot}, binding: ${block.binding}, stage: ShaderStage.${pascal(block.stage)}, size: ${block.size}}');
 			for (index => member in block.uniforms)
-				uniforms.push('{block: ${block.slot}, member: $index, name: ${Json.stringify(member.name)}, type: UniformType.${types.get(member.type)}, count: ${member.arrayCount}}');
+				uniforms.push('{block: ${block.slot}, member: $index, name: ${DynamicJson.stringify(member.name)}, type: UniformType.${types.get(member.type)}, count: ${member.arrayCount}}');
 		}
 		var views:Map<Int, ShaderImage> = [];
 		for (image in program.images)
@@ -121,15 +121,15 @@ class ShaderModule {
 			var image = views.get(pair.image);
 			if (image == null || image.sampleType != "float" || image.multisampled || !images.exists(image.type))
 				throw new UsageError("Unsupported shader texture type");
-			textures.push('{view: ${image.slot}, sampler: ${pair.sampler}, viewBinding: ${image.binding}, samplerBinding: ${pair.samplerBinding}, stage: ShaderStage.${pascal(image.stage)}, type: ImageType.${images.get(image.type)}, name: ${Json.stringify(pair.name)}}');
+			textures.push('{view: ${image.slot}, sampler: ${pair.sampler}, viewBinding: ${image.binding}, samplerBinding: ${pair.samplerBinding}, stage: ShaderStage.${pascal(image.stage)}, type: ImageType.${images.get(image.type)}, name: ${DynamicJson.stringify(pair.name)}}');
 		}
 		var storage = [for (buffer in program.storage)
-			'{view: ${buffer.slot}, stage: ShaderStage.${pascal(buffer.stage)}, readonly: ${buffer.readonly}, name: ${Json.stringify(buffer.name)}}'];
+			'{view: ${buffer.slot}, stage: ShaderStage.${pascal(buffer.stage)}, readonly: ${buffer.readonly}, name: ${DynamicJson.stringify(buffer.name)}}'];
 		var threads = program.threads == null
 			? "null" : '{x: ${program.threads.x}, y: ${program.threads.y}, z: ${program.threads.z}}';
-		var vertex = Json.stringify(program.vertex),
-			fragment = Json.stringify(program.fragment),
-			compute = Json.stringify(program.compute);
+		var vertex = DynamicJson.stringify(program.vertex),
+			fragment = DynamicJson.stringify(program.fragment),
+			compute = DynamicJson.stringify(program.compute);
 		return 'new ShaderProgram([${attrs.join(", ")}], [{\n\t\ttarget: ShaderTarget.${targets.get(target)},\n\t\tvertex: $vertex,\n\t\tfragment: $fragment,\n\t\tcompute: $compute,\n\t\tthreads: $threads,\n\t\tblocks: [${blocks.join(", ")}],\n\t\tuniforms: [${uniforms.join(", ")}],\n\t\ttextures: [${textures.join(", ")}],\n\t\tstorageBuffers: [${storage.join(", ")}]\n\t}])';
 	}
 
@@ -148,7 +148,7 @@ class ShaderModule {
 					cursor += 4;
 				}
 				var label = index == 0 ? member : member + "_" + index;
-				assertions.push(Json.stringify(label));
+				assertions.push(DynamicJson.stringify(label));
 				assertions.push(Std.string(offset));
 				for (component in 0...width)
 					declarations.push('public var ${component == 0 ? label : label + "_c" + component}:$scalar;');

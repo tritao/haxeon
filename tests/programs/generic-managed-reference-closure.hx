@@ -45,7 +45,7 @@ class ManagedClosureCensus {
 	}
 	public static function literalOnly(n:Int):Int {
 		var sum = 0;
-		for (_ in 0...n) if ("loop-only".length == 9) sum++;
+		for (_ in 0...n) if ("loop-only".byteLength() == 9) sum++;
 		return sum;
 	}
 }

@@ -159,17 +159,17 @@ function floats():Int {
 }
 
 function strings():Int {
-	if (taken(settled("one"), "").length != 3 || taken(promised("four"), "").length != 4
+	if (taken(settled("one"), "").byteLength() != 3 || taken(promised("four"), "").byteLength() != 4
 		|| taken(Makers.settled("a"), "") != "a")
 		return 1;
-	if (box("two")[0].length != 3 || grid("ab")[1][1].length != 2 || record("xyz").value.length != 3
+	if (box("two")[0].byteLength() != 3 || grid("ab")[1][1].byteLength() != 2 || record("xyz").value.byteLength() != 3
 		|| same("word").toUpperCase() != "WORD")
 		return 2;
-	if ((keyed("v")["key"] ?? "") != "v" || later("late")().length != 4 || held("held").value.length != 4)
+	if ((keyed("v")["key"] ?? "") != "v" || later("late")().byteLength() != 4 || held("held").value.byteLength() != 4)
 		return 3;
 	switch option("some") {
 		case Some(value):
-			if (value.length != 4)
+			if (value.byteLength() != 4)
 				return 4;
 		case None:
 			return 5;
@@ -181,7 +181,7 @@ function strings():Int {
 			if (text != "failed")
 				return 7;
 	}
-	if (taken(chained("deep"), [])[0].length != 4)
+	if (taken(chained("deep"), [])[0].byteLength() != 4)
 		return 8;
 	return 0;
 }
@@ -243,21 +243,22 @@ function structs():Int {
 /** The unwritten results of a generic class's own methods, and of an ordinary class's generic ones. */
 function methods():Int {
 	final number = new Holder(5), text = new Holder("text"), point = new Holder(new Point(1, 2.5));
-	if (taken(number.futureOf(), 0) + 1 != 6 || taken(text.futureOf(), "").length != 4
+	if (taken(number.futureOf(), 0) + 1 != 6 || taken(text.futureOf(), "").byteLength() != 4
 		|| taken(point.futureOf(), new Point(0, 0.0)).y != 2.5)
 		return 1;
-	if (number.listOf()[0] != 5 || text.listOf()[0].length != 4 || point.listOf()[0].x != 1)
+	if (number.listOf()[0] != 5 || text.listOf()[0].byteLength() != 4 || point.listOf()[0].x != 1)
 		return 2;
 	if (!number.optionOf().match(Some(5)) || !text.optionOf().match(Some("text")))
 		return 3;
-	if (number.pairedWith("b").right.length != 1 || text.pairedWith(2.5).right != 2.5
-		|| text.pairedWith(1).left.length != 4)
+	if (number.pairedWith("b").right.byteLength() != 1 || text.pairedWith(2.5).right != 2.5
+		|| text.pairedWith(1).left.byteLength() != 4)
 		return 4;
 	final makers = new Makers();
-	if (makers.box("abc")[0].length != 3 || makers.box(4)[0] != 4 || makers.box(1.5)[0] != 1.5 || makers.count() != 3)
+	if (makers.box("abc")[0].byteLength() != 3 || makers.box(4)[0] != 4 || makers.box(1.5)[0] != 1.5
+		|| makers.count() != 3)
 		return 5;
 	final both = taken(makers.both("ab", 3), {first: "", second: 0});
-	if (both.first.length != 2 || both.second != 3)
+	if (both.first.byteLength() != 2 || both.second != 3)
 		return 6;
 	dropped("text");
 	dropped(1);
@@ -267,7 +268,7 @@ function methods():Int {
 /** An `await` reads the future as its type says. */
 async function awaited():Future<Int> {
 	final text = await settled("four"), item = await promised(new Item(30)), many = await chained(8);
-	return text.length + item.count + many[0];
+	return text.byteLength() + item.count + many[0];
 }
 
 function main():Int {

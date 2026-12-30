@@ -1,15 +1,18 @@
 package compiler.backend.wasm.gc;
 
-import compiler.core.ByteWriter;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
+import compiler.ir.IrIntrinsic;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrValueId;
 import compiler.ir.codec.IrTypeCodec;
 import std.bytes.Bytes;
+import std.bytes.BytesWriter;
 
 typedef WasmSafepoint = {
 	final block:Int;
@@ -27,7 +30,7 @@ class WasmGcRoots {
 	public static inline final SECTION_VERSION:Int = 1;
 
 	public static function analyze(fn:IrFunction, ?program:IrProgram):Array<WasmSafepoint>
-		return analyzeWithFields(fn.encodedBody(), allocatingFields(program), false);
+		return analyzeWithFields(fn.encodedBody(), allocatingFields(program), false, null);
 
 	/**
 	 * The references live before each row but the terminator, by block id and instruction index. A runtime check can fail in
@@ -35,7 +38,7 @@ class WasmGcRoots {
 	 */
 	public static function liveBeforeRows(body:IrBody):Map<Int, Map<Int, Array<Int>>> {
 		var result:Map<Int, Map<Int, Array<Int>>> = [];
-		for (point in analyzeWithFields(body, [], true)) {
+		for (point in analyzeWithFields(body, [], true, null)) {
 			var block = result.get(point.block);
 			if (block == null)
 				result.set(point.block, block = []);
@@ -44,7 +47,8 @@ class WasmGcRoots {
 		return result;
 	}
 
-	static function analyzeWithFields(body:IrBody, fields:Map<String, Bool>, everyRow:Bool):Array<WasmSafepoint> {
+	static function analyzeWithFields(body:IrBody, fields:Map<String, Bool>, everyRow:Bool,
+			quiet:Null<SymbolMap<Bool>>):Array<WasmSafepoint> {
 		var graph = new IrBodyGraph().reset(body, true),
 			referenceIds:Array<Int> = [],
 			seenReferences:Map<Int, Bool> = [];
@@ -113,7 +117,7 @@ class WasmGcRoots {
 			while (row >= 0) {
 				index--;
 				transfer(current, body, row, referenceIndices);
-				if (everyRow || isSafepoint(body, row, fields))
+				if (everyRow || isSafepoint(body, row, fields) && !isQuietCall(body, row, quiet))
 					result.push({block: id, instruction: index,
 						liveReferences: liveReferenceIds(current, referenceIds)});
 				row = body.previousRow(row);
@@ -146,14 +150,14 @@ class WasmGcRoots {
 		return encodeAndVisit(program);
 
 	/** Encodes root metadata and lets the caller consume each function analysis before moving on. */
-	public static function encodeAndVisit(program:IrProgram, ?visit:WasmAnalysisVisitor):Bytes {
-		var fields = allocatingFields(program), output = new ByteWriter();
+	public static function encodeAndVisit(program:IrProgram, ?visit:WasmAnalysisVisitor, ?quiet:SymbolMap<Bool>):Bytes {
+		var fields = allocatingFields(program), output = new BytesWriter();
 		output.writeString("HGR");
-		output.writeByte(SECTION_VERSION);
+		output.writeUInt8(SECTION_VERSION);
 		output.writeInt32(program.functions.length);
 		for (fn in program.functions) {
 			IrTypeCodec.writeString(output, fn.name);
-			var points = analyzeWithFields(fn.encodedBody(), fields, false);
+			var points = analyzeWithFields(fn.encodedBody(), fields, false, quiet);
 			output.writeInt32(points.length);
 			for (point in points) {
 				output.writeInt32(point.block);
@@ -165,8 +169,67 @@ class WasmGcRoots {
 			if (visit != null)
 				visit(fn, points);
 		}
-		return output.getBytes();
+		return output.toBytes();
 	}
+
+	/**
+	 * The functions that cannot collect and return, by symbol id: every row that could is a call of another of them, so
+	 * calling one is no safepoint and it needs no root frame. A failing check still raises, which allocates, but then
+	 * nothing of a function without a handler is read again. `excluded` names functions whose bodies are not their IR's.
+	 *
+	 * Recursion is quiet unless some function of the cycle does something else that collects, so this starts from every
+	 * function and takes out those that do, then their callers. Only for modules whose functions are never replaced.
+	 */
+	public static function nonCollecting(program:IrProgram, excluded:Array<String>):SymbolMap<Bool> {
+		var fields = allocatingFields(program),
+			quiet = new SymbolMap<Bool>();
+		for (fn in program.functions)
+			if (excluded.indexOf(fn.name) < 0)
+				quiet.set(fn.symbol.symbolId(), true);
+		var callers = new SymbolMap<Array<SymbolId>>(),
+			collecting:Array<SymbolId> = [];
+		for (fn in program.functions) {
+			var id = fn.symbol.symbolId(),
+				body = fn.encodedBody();
+			if (!quiet.exists(id))
+				continue;
+			var block = 0,
+				allocates = false;
+			while (!allocates && block < body.blockCount()) {
+				var row = body.firstRow(block++);
+				while (!allocates && row >= 0) {
+					if (isSafepoint(body, row, fields) && !isQuietCall(body, row, quiet))
+						allocates = true;
+					else if (body.opcode(row) == IrOpcode.Call && quiet.exists(body.symbol(row).symbolId())) {
+						var callee = body.symbol(row).symbolId(),
+							known = callers.get(callee);
+						if (known == null)
+							callers.set(callee, known = []);
+						known.push(id);
+					}
+					row = body.nextRow(row);
+				}
+			}
+			if (allocates)
+				collecting.push(id);
+		}
+		while (collecting.length > 0) {
+			var id = collecting[collecting.length - 1];
+			collecting.truncate(collecting.length - 1);
+			if (!quiet.remove(id))
+				continue;
+			var known = callers.get(id);
+			if (known != null)
+				for (caller in known)
+					collecting.push(caller);
+		}
+		return quiet;
+	}
+
+	/** Whether `row` calls what cannot collect: a function of `quiet`, or a receiver check, which only raises. */
+	static function isQuietCall(body:IrBody, row:Int, quiet:Null<SymbolMap<Bool>>):Bool
+		return quiet != null && body.opcode(row) == IrOpcode.Call
+			&& (quiet.exists(body.symbol(row).symbolId()) || body.symbol(row).intrinsic() == IrIntrinsic.ReceiverCheck);
 
 	/** Inline-record reads allocate an owning view; live copies must remain rooted there. */
 	static function allocatingFields(program:Null<IrProgram>):Map<String, Bool> {

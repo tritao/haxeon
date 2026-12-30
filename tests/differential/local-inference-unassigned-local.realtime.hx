@@ -21,7 +21,7 @@ class Main {
 
 		var box;
 		box = new Box("abc");
-		Sys.println(box.label.length);
+		Sys.println(box.label.byteLength());
 
 		var count;
 		count = 0;

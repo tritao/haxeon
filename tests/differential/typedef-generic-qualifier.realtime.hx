@@ -33,7 +33,7 @@ class Main {
 		var word = Choice.Some("abc");
 		var number = IntChoice.Some(4);
 		var total = switch word {
-			case Some(value): value.length;
+			case Some(value): (value:String).byteLength();
 			case None: 0;
 		}
 		total += switch number {

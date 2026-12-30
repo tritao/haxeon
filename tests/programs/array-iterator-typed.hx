@@ -14,7 +14,7 @@ function main():Int {
 	var letters = 0;
 	var wordIterator = words.iterator();
 	while (wordIterator.hasNext())
-		letters += wordIterator.next().length;
+		letters += wordIterator.next().byteLength();
 	// Many short-lived iterators must not exhaust or leak collector state.
 	var total = 0;
 	for (round in 0...200000) {

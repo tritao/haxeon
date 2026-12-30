@@ -24,9 +24,6 @@ final class IrSymbol {
 	/** Symbol is `IrReferenceIdentity.NAME` (`$reference:same`). */
 	public static inline final FLAG_REFERENCE_IDENTITY = 2;
 
-	/** Symbol is `IrReceiverCheck.STRING_LENGTH` (`__string_length`). */
-	public static inline final FLAG_STRING_LENGTH = 4;
-
 	/** Symbol is a compiler-generated synthetic name starting with `$`. */
 	public static inline final FLAG_SYNTHETIC = 8;
 
@@ -143,8 +140,6 @@ final class IrSymbol {
 		if (len < 10)
 			return 0;
 		var result = compiler.ir.passes.IrTargetLowering.isTargetName(name) ? FLAG_TARGET_LOWERING : 0;
-		if (name == IrReceiverCheck.STRING_LENGTH)
-			return result | FLAG_STRING_LENGTH;
 		if (name == "__string_equal")
 			return result | FLAG_STRING_EQUAL;
 		if (IrReceiverCheck.allocatesArray(name))
@@ -166,8 +161,8 @@ final class IrSymbol {
 				case "__string_concat", "__string_concat3", "__string_concat4", "__string_concat5",
 					"__string_concat6", "__string_concat7", "__string_concat8", "__string_from_int",
 					"__string_from_f64", "__string_from_char_code", "__string_from_bytes", "__string_buffer_new",
-					"__string_buffer_to_string", "__string_byte_slice", "__string_substr", "__string_substring",
-					"__string_char_at", "__string_ltrim", "__string_rtrim", "__string_trim",
+					"__string_buffer_to_string", "__string_byte_slice", "__string_ltrim", "__string_rtrim",
+					"__string_trim",
 					"__string_to_lower_case", "__string_to_upper_case", "__string_replace", "__string_split":
 					true;
 				default: false;

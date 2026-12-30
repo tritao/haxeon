@@ -16,6 +16,7 @@
 
 #define SDK_MANIFEST "haxeon-sdk.toml"
 #define CLI_BYTECODE "haxeon-cli.hl"
+#define CLI_AOT_EXECUTABLE "haxeon-cli-aot"
 #define AOT_EXECUTABLE "haxeon-aot"
 
 #ifdef _WIN32
@@ -52,21 +53,14 @@ static wchar_t *sdk_root( wchar_t **bin ) {
 	return path;
 }
 
-/* Runs `AOT_EXECUTABLE cli` with this command's arguments, as typed (the command line after the program's name, which Windows
- * passes unsplit), and returns its exit code; -1 when there is no such executable or it cannot start. */
-static int run_ahead_of_time( const wchar_t *directory ) {
+/* Runs `program` with `prefix` and then this command's arguments, as typed (the command line after the program's name, which
+ * Windows passes unsplit), waits for it and gives its exit code in `status`; 0 when it cannot start. */
+static int run_program( const wchar_t *program, const wchar_t *prefix, DWORD *status ) {
 	const wchar_t *line = GetCommandLineW();
-	wchar_t *program, *command;
+	wchar_t *command;
 	size_t length;
 	STARTUPINFOW startup;
 	PROCESS_INFORMATION process;
-	DWORD status = 1;
-	if( directory == NULL ) return -1;
-	length = wcslen(directory) + 64;
-	program = (wchar_t*)malloc(sizeof(wchar_t) * length);
-	if( program == NULL ) return -1;
-	swprintf(program,length,L"%ls/" L"" AOT_EXECUTABLE L".exe",directory);
-	if( _waccess(program,0) != 0 ) { free(program); return -1; }
 	/* The program's name ends at its closing quote when quoted, else at the first blank (the C runtime's rule for it). */
 	if( *line == L'"' ) {
 		line++;
@@ -74,24 +68,62 @@ static int run_ahead_of_time( const wchar_t *directory ) {
 		if( *line ) line++;
 	} else
 		while( *line && *line != L' ' && *line != L'\t' ) line++;
-	length = wcslen(program) + wcslen(line) + 16;
+	length = wcslen(program) + wcslen(prefix) + wcslen(line) + 3;
 	command = (wchar_t*)malloc(sizeof(wchar_t) * length);
-	if( command == NULL ) { free(program); return -1; }
-	swprintf(command,length,L"\"%ls\" cli%ls",program,line);
+	if( command == NULL ) return 0;
+	swprintf(command,length,L"\"%ls\"%ls%ls",program,prefix,line);
 	memset(&startup,0,sizeof(startup));
 	startup.cb = sizeof(startup);
 	if( !CreateProcessW(program,command,NULL,NULL,TRUE,0,NULL,NULL,&startup,&process) ) {
 		free(command);
-		free(program);
-		return -1;
+		return 0;
 	}
+	free(command);
 	/* Ctrl+C reaches the CLI too, which decides what it means; this process only waits for it. */
 	SetConsoleCtrlHandler(NULL,TRUE);
 	WaitForSingleObject(process.hProcess,INFINITE);
-	GetExitCodeProcess(process.hProcess,&status);
+	*status = 1;
+	GetExitCodeProcess(process.hProcess,status);
 	CloseHandle(process.hThread);
 	CloseHandle(process.hProcess);
-	return (int)status;
+	return 1;
+}
+
+/* `directory` + "/" + `name` + ".exe", or NULL. */
+static wchar_t *executable( const wchar_t *directory, const wchar_t *name ) {
+	size_t length = wcslen(directory) + wcslen(name) + 6;
+	wchar_t *path = (wchar_t*)malloc(sizeof(wchar_t) * length);
+	if( path != NULL ) swprintf(path,length,L"%ls/%ls.exe",directory,name);
+	return path;
+}
+
+/* Runs `CLI_AOT_EXECUTABLE ARGUMENTS` when the CLI-only ahead-of-time executable is beside the VM and no older than the CLI's
+ * bytecode (CMakeLists.txt); 0 when HAXEON_CLI_AOT=0, absent, stale, or it cannot start. */
+static int run_cli_ahead_of_time( const wchar_t *directory, const wchar_t *bytecode, DWORD *status ) {
+	const wchar_t *enabled = _wgetenv(L"HAXEON_CLI_AOT");
+	wchar_t *program;
+	WIN32_FILE_ATTRIBUTE_DATA built, source;
+	int ran = 0;
+	if( directory == NULL || bytecode == NULL ) return 0;
+	if( enabled != NULL && wcscmp(enabled,L"0") == 0 ) return 0;
+	program = executable(directory,L"" CLI_AOT_EXECUTABLE);
+	if( program != NULL && GetFileAttributesExW(program,GetFileExInfoStandard,&built)
+		&& GetFileAttributesExW(bytecode,GetFileExInfoStandard,&source)
+		&& CompareFileTime(&built.ftLastWriteTime,&source.ftLastWriteTime) >= 0 )
+		ran = run_program(program,L"",status);
+	free(program);
+	return ran;
+}
+
+/* Runs `AOT_EXECUTABLE cli ARGUMENTS` when that executable is beside the VM; 0 when it is not, or cannot start. */
+static int run_ahead_of_time( const wchar_t *directory, DWORD *status ) {
+	wchar_t *program;
+	int ran = 0;
+	if( directory == NULL ) return 0;
+	program = executable(directory,L"" AOT_EXECUTABLE);
+	if( program != NULL && _waccess(program,0) == 0 ) ran = run_program(program,L" cli",status);
+	free(program);
+	return ran;
 }
 
 static int enable_windows_vt( DWORD which, FILE *stream ) {
@@ -121,8 +153,9 @@ int wmain( int argc, wchar_t *argv[] ) {
 		_putenv_s("HAXEON_STDERR_TERMINAL",stderr_terminal ? "1" : "0");
 	}
 	{
-		int status = run_ahead_of_time(bin);
-		if( status >= 0 ) return status;
+		/* The exit code of a crash is above INT_MAX, so whether the program ran is a result of its own. */
+		DWORD status;
+		if( run_cli_ahead_of_time(bin,cli,&status) || run_ahead_of_time(bin,&status) ) return (int)status;
 	}
 	if( _waccess(cli,0) != 0 ) {
 		fwprintf(stderr,L"Missing the Haxeon CLI bytecode %ls; build the native runtime (scripts\\build-native.ps1)\n",cli);
@@ -136,10 +169,14 @@ int wmain( int argc, wchar_t *argv[] ) {
 	return hl_vm_main(argc + 2,arguments);
 }
 #else
+#	include <sys/stat.h>
 #	include <unistd.h>
 #	ifdef __APPLE__
 #		include <mach-o/dyld.h>
 #		include <stdint.h>
+#		define HAXEON_MODIFIED(status) ((status).st_mtimespec)
+#	else
+#		define HAXEON_MODIFIED(status) ((status).st_mtim)
 #	endif
 
 int hl_vm_main( int argc, char *argv[] );
@@ -176,6 +213,33 @@ static char *sdk_root( char **bin ) {
 	return path;
 }
 
+/* Becomes `CLI_AOT_EXECUTABLE ARGUMENTS` when the CLI-only ahead-of-time executable is beside the VM and no older than the
+ * CLI's bytecode (CMakeLists.txt); returns when HAXEON_CLI_AOT=0, absent, stale, or it cannot start. */
+static void run_cli_ahead_of_time( const char *directory, const char *bytecode, char *argv[] ) {
+	const char *enabled = getenv("HAXEON_CLI_AOT");
+	char *program, *own_name;
+	size_t length;
+	struct stat built, source;
+	if( directory == NULL || bytecode == NULL ) return;
+	if( enabled != NULL && strcmp(enabled,"0") == 0 ) return;
+	length = strlen(directory) + sizeof("/" CLI_AOT_EXECUTABLE);
+	program = (char*)malloc(length);
+	if( program != NULL ) {
+		snprintf(program,length,"%s/" CLI_AOT_EXECUTABLE,directory);
+		if( stat(program,&built) == 0 && stat(bytecode,&source) == 0
+			&& (HAXEON_MODIFIED(built).tv_sec > HAXEON_MODIFIED(source).tv_sec
+				|| (HAXEON_MODIFIED(built).tv_sec == HAXEON_MODIFIED(source).tv_sec
+					&& HAXEON_MODIFIED(built).tv_nsec >= HAXEON_MODIFIED(source).tv_nsec))
+			&& access(program,X_OK) == 0 ) {
+			own_name = argv[0];
+			argv[0] = program;
+			execv(program,argv);
+			argv[0] = own_name;
+		}
+	}
+	free(program);
+}
+
 /* Becomes `AOT_EXECUTABLE cli ARGUMENTS` when that executable is beside the VM; returns only when it is not, or cannot start. */
 static void run_ahead_of_time( const char *directory, int argc, char *argv[] ) {
 	char *program, **arguments;
@@ -210,6 +274,7 @@ int main( int argc, char *argv[] ) {
 	/* The CLI colours output only for a terminal, which the VM cannot ask about. */
 	setenv("HAXEON_STDOUT_TERMINAL",isatty(STDOUT_FILENO) ? "1" : "0",1);
 	setenv("HAXEON_STDERR_TERMINAL",isatty(STDERR_FILENO) ? "1" : "0",1);
+	run_cli_ahead_of_time(bin,cli,argv);
 	run_ahead_of_time(bin,argc,argv);
 	if( access(cli,R_OK) != 0 ) {
 		fprintf(stderr,"Missing the Haxeon CLI bytecode %s; build the native runtime (scripts/build-native.sh)\n",cli);

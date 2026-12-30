@@ -93,7 +93,7 @@ function throws(text:String):Bool {
 	try {
 		Xml.parse(text);
 	} catch (e:haxe.xml.Parser.XmlParserException) {
-		return e.message.length > 0;
+		return e.message.byteLength() > 0;
 	}
 	return false;
 }

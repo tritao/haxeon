@@ -1299,51 +1299,31 @@ class StoredParse {
 	}
 
 	public static function write(output:QueryStoreWriter, state:ModuleState):Void {
-		output.count(state.conditionalDefines.length);
-		for (name in state.conditionalDefines)
-			output.text(name);
-		output.count(state.embeddedInputs.length);
-		for (input in state.embeddedInputs) {
-			output.text(input.path);
-			output.text(input.digest);
-		}
 		var suppressions = state.warningSuppressions;
-		output.flag(suppressions != null);
-		if (suppressions == null)
-			return;
-		output.count(suppressions.starts.length);
-		for (index in 0...suppressions.starts.length) {
-			output.count(suppressions.starts[index]);
-			output.count(suppressions.ends[index]);
-			var listed = suppressions.names[index];
-			output.flag(listed != null);
-			if (listed != null) {
-				output.count(listed.length);
-				for (name in listed)
-					output.text(name);
+		StoredRecords.writeParse(output, {
+			conditionalDefines: state.conditionalDefines,
+			embeddedInputs: state.embeddedInputs,
+			suppressions: suppressions == null ? null : {
+				starts: suppressions.starts,
+				ends: suppressions.ends,
+				names: suppressions.names
 			}
-		}
+		});
 	}
 
 	public static function read(input:QueryStoreReader):StoredParse {
-		var conditionalDefines = [for (_ in 0...input.count()) input.text()];
-		var embeddedInputs:Array<compiler.core.EmbeddedText.EmbeddedInput> = [for (_ in 0...input.count()) {
-			var path = input.text();
-			{
-				path: path, digest: input.text()
-			};
-		}];
+		var record = StoredRecords.readParse(input), stored = record.suppressions;
 		var suppressions:Null<compiler.WarningRule.WarningSuppressions> = null;
-		if (input.flag()) {
+		if (stored != null) {
 			var read = new compiler.WarningRule.WarningSuppressions();
-			for (_ in 0...input.count()) {
-				read.starts.push(input.count());
-				read.ends.push(input.count());
-				read.names.push(input.flag() ? [for (_ in 0...input.count()) input.text()] : null);
+			for (index in 0...stored.starts.length) {
+				read.starts.push(stored.starts[index]);
+				read.ends.push(stored.ends[index]);
+				read.names.push(stored.names[index]);
 			}
 			suppressions = read;
 		}
-		return new StoredParse(conditionalDefines, embeddedInputs, suppressions);
+		return new StoredParse(record.conditionalDefines, record.embeddedInputs, suppressions);
 	}
 
 	/** Whether a file `@:embed` read holds other text now: what was typed from the record embedded the text it held then. */

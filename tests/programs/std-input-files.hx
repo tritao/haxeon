@@ -85,7 +85,7 @@ function check(base:Path):Int {
 	if (!Lambda.exists(list, entry -> entry[0] == early && entry[1] == "exists" && entry[2] == "0"))
 		return 13;
 	for (entry in list)
-		if (entry[0].indexOf("written.txt") >= 0)
+		if (entry[0].utf8Bytes().indexOf("written.txt") >= 0)
 			return 5;
 	if (!InputFiles.unchanged(text))
 		return 6;

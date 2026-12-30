@@ -1,11 +1,12 @@
 package editor.lsp;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.driver.ProcessMemory;
-import haxe.Json;
 import std.thread.Condition;
 import std.thread.Semaphore;
 import std.thread.Thread;
+import std.time.Clock;
 
 private typedef LspDispatchTask = {
 	final message:String;
@@ -144,7 +145,7 @@ class LspDispatcher {
 			parsed: parsed,
 			method: method,
 			requestId: requestId,
-			submittedAt: Sys.time(),
+			submittedAt: Clock.unixTime(),
 			diagnostics: false,
 			workspaceIndex: false,
 			stop: false,
@@ -285,7 +286,7 @@ class LspDispatcher {
 						available.release();
 					}
 				} else {
-					var started = Sys.time(),
+					var started = Clock.unixTime(),
 						responses = task.parsed != null
 							? protocol.handleParsed(task.parsed) : protocol.handle(task.message);
 					if (task.requestId != null && task.method != null)
@@ -297,7 +298,7 @@ class LspDispatcher {
 						emit(response);
 					var method = task.method;
 					if (method == "textDocument/definition" || method == "textDocument/typeDefinition") {
-						emit(Json.stringify({
+						emit(DynamicJson.stringify({
 							jsonrpc: "2.0",
 							method: "$/haxeon/requestTiming",
 							params: {
@@ -305,7 +306,7 @@ class LspDispatcher {
 								method: method,
 								queueMs: task.submittedAt == null ? 0 : (started - task.submittedAt) * 1000,
 								analysisMs: protocol.lastForegroundAnalysisMs,
-								executionMs: (Sys.time() - started) * 1000
+								executionMs: (Clock.unixTime() - started) * 1000
 							}
 						}));
 					}
@@ -567,7 +568,7 @@ class LspDispatcher {
 	}
 
 	static function parseMessage(message:String):Dynamic {
-		return try Json.parse(message) catch (_:Exception) null;
+		return try DynamicJson.parse(message) catch (_:Exception) null;
 	}
 
 	static function parsedMethod(parsed:Dynamic):Null<String> {

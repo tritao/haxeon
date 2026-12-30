@@ -216,7 +216,7 @@ private class IrBodyLoadStoreForwarding {
 					case IrOpcode.Call:
 						var sym = body.symbol(row);
 						if (sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-							| IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+							| IrSymbol.FLAG_STRING_EQUAL)
 							|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name, true)) {
 							// Pure non-escaping runtime helper: preserves fields, array elements, and fresh object.
 						} else if (sym.hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
@@ -448,7 +448,7 @@ private class IrBodyLoadStoreForwarding {
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				!(sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
 					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name, false)
 					|| IrEffectQueries.readsValueArray(sym)
 					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name)

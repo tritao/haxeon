@@ -64,7 +64,7 @@ function references():Bool {
 	if ((plain as? Child) != null || (plain as? Named) != null || (any as? Shape) != null || (any as? String) != null)
 		return false;
 	final text:Any = "text";
-	if ((text as? String)?.length != 4 || (text as? Child) != null)
+	if ((text as? String)?.byteLength() != 4 || (text as? Child) != null)
 		return false;
 	final none:Null<Base> = null, nothing:Null<Any> = null;
 	return (none as? Child) == null && (null as? Child) == null && (nothing as? Int) == null

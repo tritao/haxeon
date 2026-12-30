@@ -1,9 +1,9 @@
 package project.sources;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.Json;
 import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 import project.PackageCompatibility;
@@ -150,7 +150,7 @@ class RegistryIndex {
 		var raw:Dynamic;
 		if (HostFiles.exists(path)) {
 			try {
-				raw = Json.parse(HostFiles.readText(path));
+				raw = DynamicJson.parse(HostFiles.readText(path));
 			} catch (error:Exception) {
 				throw new InternalError('Could not parse registry index $path: ${Std.string(error)}');
 			}
@@ -193,7 +193,7 @@ class RegistryIndex {
 		var directory = Paths.directory(path);
 		if (directory != "" && directory != "." && !HostFiles.exists(directory))
 			HostFiles.createDirectory(directory);
-		HostFiles.writeText(path, Json.stringify(raw, null, "\t") + "\n");
+		HostFiles.writeText(path, DynamicJson.stringify(raw, "\t") + "\n");
 	}
 
 	static function nativeMetadata(native:NativeManifest):Dynamic {

@@ -1,0 +1,361 @@
+import LspTestClient.analyzePendingDiagnostics;
+import LspTestClient.dispatch;
+import LspTestClient.expectSignal;
+import LspTestClient.finish;
+import LspTestClient.handle;
+import LspTestClient.request;
+import LspTestSupport.documentChangeMessage;
+import compiler.core.CancellationToken;
+import compiler.service.LanguageService;
+import editor.lsp.LspDispatcher;
+import editor.lsp.LspProtocol;
+import haxe.Json;
+import haxe.io.Path;
+import workspace.FileUri;
+
+class BlockingDiagnosticLanguageService extends LanguageService {
+	public final entered = new sys.thread.Lock();
+	public final resume = new sys.thread.Lock();
+	public var block = false;
+
+	public override function analyze(entryModule:String, ?token:CancellationToken,
+			?roots:Array<String>):compiler.Compiler.AnalysisResult {
+		if (block) {
+			entered.release();
+			resume.wait();
+		}
+		return super.analyze(entryModule, token, roots);
+	}
+}
+
+/** Published and pulled diagnostics: dependents, debouncing, cancellation, deferred bodies and the no-GC audit. */
+class LspDiagnosticsMain {
+	static function main():Void {
+		var diagnosticService = new LanguageService("stdlib", null, true),
+			diagnosticProtocol = LspProtocol.over(diagnosticService),
+			choiceUri = "file:///workspace/shape/Choice.hx",
+			consumerUri = "file:///workspace/shapeapp/Main.hx",
+			choiceSource = "package workspace.shape; enum Choice { One; }",
+			consumerSource =
+				"package workspace.shapeapp; import workspace.shape.Choice; function read(value:Choice):Int return switch value { case Choice.One: 1; }; function main():Int return read(Choice.One);";
+		handle(diagnosticProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {
+				textDocument: {
+					uri: choiceUri,
+					languageId: "haxe",
+					version: 1,
+					text: choiceSource
+				}
+			}
+		}));
+		handle(diagnosticProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {
+				textDocument: {
+					uri: consumerUri,
+					languageId: "haxe",
+					version: 1,
+					text: consumerSource
+				}
+			}
+		}));
+		var invalidated = handle(diagnosticProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didChange",
+			params: {
+				textDocument: {uri: choiceUri, version: 2},
+				contentChanges: [{text: "package workspace.shape; enum Choice { One; Two; }"}]
+			}
+		}));
+		if (invalidated.length != 1)
+			throw 'expected one dependent diagnostic publication, got ${invalidated.length}';
+		var invalidatedMessage:Dynamic = Json.parse(invalidated[0]);
+		if (invalidatedMessage.params.uri != consumerUri
+			|| invalidatedMessage.params.version != 1
+			|| invalidatedMessage.params.diagnostics.length == 0)
+			throw "dependent enum change did not publish versioned consumer diagnostics";
+		var recovered = handle(diagnosticProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didChange",
+			params: {textDocument: {uri: choiceUri, version: 3}, contentChanges: [{text: choiceSource}]}
+		}));
+		if (recovered.length != 1)
+			throw "diagnostic recovery did not publish exactly one clearing notification";
+		var recoveredMessage:Dynamic = Json.parse(recovered[0]);
+		if (recoveredMessage.params.uri != consumerUri || recoveredMessage.params.diagnostics.length != 0)
+			throw "diagnostic recovery did not clear the dependent module";
+		var duplicate = handle(diagnosticProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didChange",
+			params: {textDocument: {uri: choiceUri, version: 4}, contentChanges: [{text: choiceSource}]}
+		}));
+		if (duplicate.length != 0)
+			throw "unchanged diagnostics were published more than once";
+		handle(diagnosticProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didClose",
+			params: {textDocument: {uri: consumerUri}}
+		}));
+		var closedDependent = handle(diagnosticProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didChange",
+			params: {
+				textDocument: {uri: choiceUri, version: 5},
+				contentChanges: [{text: "package workspace.shape; enum Choice { One; Two; }"}]
+			}
+		}));
+		if (closedDependent.length != 0)
+			throw "LSP published diagnostics for a closed file outside the workspace";
+		var scheduledService = new LanguageService("stdlib", null, true),
+			scheduledProtocol = LspProtocol.over(scheduledService),
+			scheduledMessages:Array<String> = [],
+			scheduledDiagnostics = new sys.thread.Lock(),
+			scheduledDispatcher = new LspDispatcher(scheduledProtocol, response -> {
+				scheduledMessages.push(response);
+				var parsed:Dynamic = Json.parse(response);
+				if (parsed.method == "textDocument/publishDiagnostics" && parsed.params.uri == consumerUri)
+					scheduledDiagnostics.release();
+			}, 16, 20);
+		dispatch(scheduledDispatcher, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {
+				textDocument: {
+					uri: choiceUri,
+					languageId: "haxe",
+					version: 1,
+					text: choiceSource
+				}
+			}
+		}));
+		dispatch(scheduledDispatcher, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {
+				textDocument: {
+					uri: consumerUri,
+					languageId: "haxe",
+					version: 1,
+					text: consumerSource
+				}
+			}
+		}));
+		dispatch(scheduledDispatcher, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didChange",
+			params: {
+				textDocument: {uri: choiceUri, version: 2},
+				contentChanges: [{text: "package workspace.shape; enum Choice { One; Two; }"}]
+			}
+		}));
+		dispatch(scheduledDispatcher, Json.stringify({
+			jsonrpc: "2.0",
+			id: 90,
+			method: "textDocument/hover",
+			params: {textDocument: {uri: consumerUri}, position: {line: 0, character: 10}}
+		}));
+		expectSignal(scheduledDiagnostics, "the scheduled diagnostics");
+		finish(scheduledDispatcher);
+		var interactiveIndex = -1,
+			diagnosticIndex = -1,
+			latestChoiceVersion = -1,
+			scheduledConsumerDiagnostics = -1;
+		for (index in 0...scheduledMessages.length) {
+			var parsed:Dynamic = Json.parse(scheduledMessages[index]);
+			if (parsed.id == 90)
+				interactiveIndex = index;
+			if (parsed.method == "textDocument/publishDiagnostics") {
+				if (parsed.params.uri == choiceUri)
+					latestChoiceVersion = parsed.params.version;
+				if (parsed.params.uri == consumerUri) {
+					diagnosticIndex = index;
+					scheduledConsumerDiagnostics = parsed.params.diagnostics.length;
+				}
+			}
+		}
+		if (interactiveIndex < 0 || diagnosticIndex <= interactiveIndex)
+			throw "interactive LSP request was not prioritized over pending diagnostics";
+		if (latestChoiceVersion != 2 || scheduledConsumerDiagnostics == 0
+			|| scheduledProtocol.lastBackgroundAnalysisMs < 0)
+			throw "debounced diagnostics did not publish only the latest document generation";
+		var diagnosticProtocol = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
+			diagnosticUri = "file:///workspace/PullDiagnostic.hx",
+			diagnosticSource = "function main():Int return 0;";
+		request(diagnosticProtocol, '{"jsonrpc":"2.0","id":86,"method":"initialize","params":{}}');
+		handle(diagnosticProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {
+				textDocument: {
+					uri: diagnosticUri,
+					languageId: "haxe",
+					version: 1,
+					text: diagnosticSource
+				}
+			}
+		}));
+		var firstDiagnostics = request(diagnosticProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 87,
+			method: "textDocument/diagnostic",
+			params: {textDocument: {uri: diagnosticUri}}
+		})),
+			unchangedDiagnostics = request(diagnosticProtocol, Json.stringify({
+				jsonrpc: "2.0",
+				id: 88,
+				method: "textDocument/diagnostic",
+				params: {textDocument: {uri: diagnosticUri}, previousResultId: firstDiagnostics.result.resultId}
+			}));
+		if (firstDiagnostics.result.kind != "full"
+			|| firstDiagnostics.result.items.length != 0
+			|| unchangedDiagnostics.result.kind != "unchanged"
+			|| unchangedDiagnostics.result.resultId != firstDiagnostics.result.resultId)
+			throw "document pull diagnostics did not reuse an unchanged result";
+		handle(diagnosticProtocol, documentChangeMessage(diagnosticUri, 2, "function main():String return \"broken"));
+		var changedDiagnostics = request(diagnosticProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 89,
+			method: "textDocument/diagnostic",
+			params: {textDocument: {uri: diagnosticUri}, previousResultId: firstDiagnostics.result.resultId}
+		}));
+		if (changedDiagnostics.result.kind != "full"
+			|| changedDiagnostics.result.resultId == firstDiagnostics.result.resultId
+			|| changedDiagnostics.result.items.length != 1
+			|| changedDiagnostics.result.items[0].code != "E0001")
+			throw "document pull diagnostics did not invalidate after an edit";
+		var blockingDiagnosticService = new BlockingDiagnosticLanguageService("stdlib"),
+			blockingDiagnosticProtocol = LspProtocol.over(blockingDiagnosticService),
+			workspaceCancellation:Null<String> = null,
+			workspaceCancellationDone = new sys.thread.Lock();
+		request(blockingDiagnosticProtocol, '{"jsonrpc":"2.0","id":891,"method":"initialize","params":{}}');
+		handle(blockingDiagnosticProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {
+				textDocument: {
+					uri: diagnosticUri,
+					languageId: "haxe",
+					version: 1,
+					text: diagnosticSource
+				}
+			}
+		}));
+		blockingDiagnosticService.block = true;
+		var diagnosticDispatcher = new LspDispatcher(blockingDiagnosticProtocol, response -> {
+			var parsed:Dynamic = Json.parse(response);
+			if (parsed.id == 892) {
+				workspaceCancellation = response;
+				workspaceCancellationDone.release();
+			}
+		}, 4);
+		dispatch(diagnosticDispatcher, Json.stringify({
+			jsonrpc: "2.0",
+			id: 892,
+			method: "workspace/diagnostic",
+			params: {previousResultIds: []}
+		}));
+		expectSignal(blockingDiagnosticService.entered, "the blocked workspace diagnostics to start");
+		dispatch(diagnosticDispatcher, '{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":892}}');
+		blockingDiagnosticService.resume.release();
+		expectSignal(workspaceCancellationDone, "the cancelled workspace diagnostics");
+		finish(diagnosticDispatcher);
+		if (Json.parse(Needed.present(workspaceCancellation, "workspaceCancellation")).error.code != -32800)
+			throw "workspace pull diagnostics did not honor cancellation";
+		checkNoGcAudit();
+		checkDeferredBodies();
+		Sys.println("PASS: LSP publishes and answers current diagnostics");
+	}
+
+	/**
+	 * A server that diagnoses in the background answers for the open file before it types the other files' bodies, and then
+	 * types them and publishes what they have wrong.
+	 */
+	static function checkDeferredBodies():Void {
+		// Real files: a server publishes a file it has not opened only when it is on the disk.
+		var root = Path.join([
+			Sys.getEnv("TMPDIR") ?? "/tmp",
+			"haxeon-lsp-deferred-" + Math.floor(Sys.time() * 1000) + "-" + Std.random(1000000)
+		]),
+			openedPath = Path.join([root, "Opened.hx"]),
+			importedPath = Path.join([root, "Imported.hx"]),
+			source = "import Imported; class Opened { static function main():Void trace(Imported.value()); }";
+		sys.FileSystem.createDirectory(root);
+		sys.io.File.saveContent(openedPath, source);
+		sys.io.File.saveContent(importedPath, 'class Imported { public static function value():Int return "wrong"; }');
+		var service = new LanguageService("stdlib", null, true),
+			protocol = LspProtocol.over(service),
+			uri = FileUri.fromPath(openedPath);
+		protocol.enableDeferredDiagnostics();
+		request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 950,
+			method: "initialize",
+			params: {rootUri: FileUri.fromPath(root)}
+		}));
+		handle(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: uri, languageId: "haxe", version: 1, text: source}}
+		}));
+		var opened = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 951,
+			method: "textDocument/diagnostic",
+			params: {textDocument: {uri: uri}}
+		}));
+		if (opened.result.items.length != 0 || !service.hasDeferredBodies())
+			throw 'the first analysis did not answer for the open file alone: ${Json.stringify(opened)}';
+		var published:Array<String> = [];
+		for (pass in 0...4)
+			if (protocol.hasPendingDiagnostics())
+				published = published.concat(analyzePendingDiagnostics(protocol));
+		sys.FileSystem.deleteFile(openedPath);
+		sys.FileSystem.deleteFile(importedPath);
+		sys.FileSystem.deleteDirectory(root);
+		if (service.hasDeferredBodies() || protocol.hasPendingDiagnostics())
+			throw "the background diagnostics left bodies untyped";
+		for (message in published) {
+			var notification:Dynamic = Json.parse(message);
+			if (notification.method == "textDocument/publishDiagnostics"
+				&& StringTools.endsWith(notification.params.uri, "Imported.hx")
+				&& notification.params.diagnostics.length == 1)
+				return;
+		}
+		throw 'the imported file\'s error was not published: $published';
+	}
+
+	/** What only the optimized code of a `@:noGc` function shows is a diagnostic of its file, until the edit that mends it. */
+	static function checkNoGcAudit():Void {
+		var protocol = LspProtocol.over(new LanguageService("stdlib", null, true)),
+			uri = "file:///workspace/Island.hx",
+			kept =
+				"enum List { End; Cons(value:Int, next:List); }\n\n@:noGc function f(tail:List):List\n\treturn Cons(1, tail);\n",
+			mended = kept.split("return Cons(1, tail)").join("return tail");
+		request(protocol, '{"jsonrpc":"2.0","id":940,"method":"initialize","params":{}}');
+		function errors(published:Array<String>):Array<Dynamic> {
+			for (message in published) {
+				var notification:Dynamic = Json.parse(message);
+				if (notification.method == "textDocument/publishDiagnostics" && notification.params.uri == uri)
+					return notification.params.diagnostics;
+			}
+			throw 'nothing published for the island: $published';
+		}
+		var found = errors(handle(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: uri, languageId: "haxe", version: 1, text: kept}}
+		})));
+		if (found.length != 1 || found[0].code != "E1038" || found[0].severity != 1 || found[0].range.start.line != 3
+			|| found[0].range.start.character != 8)
+			throw 'an object the optimizer leaves in an island must be an error of its file: ${Json.stringify(found)}';
+		found = errors(handle(protocol, documentChangeMessage(uri, 2, mended)));
+		if (found.length != 0)
+			throw 'a mended island still has errors: ${Json.stringify(found)}';
+		found = errors(handle(protocol, documentChangeMessage(uri, 3, kept)));
+		if (found.length != 1 || found[0].code != "E1038")
+			throw 'the island broken again has no error: ${Json.stringify(found)}';
+	}
+}

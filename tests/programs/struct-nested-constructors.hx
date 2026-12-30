@@ -60,7 +60,8 @@ struct RecursiveB {
 	}
 }
 function make(number:Int):Outer return new Outer(number, "managed");
-function read(value:Outer):Int return value.middle.inner.number + value.middle.inner.label.length + value.middle.second
+function read(value:Outer):Int return value.middle.inner.number + value.middle.inner.label.byteLength()
+	+ value.middle.second
 	+ value.third;
 function main():Int {
 	var before = hostAllocatedBytes(), total = 0;

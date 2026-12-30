@@ -11,11 +11,11 @@ enum ConfigError {
 }
 
 function parse(text:String):Result<Int, ParseError> {
-	if (text.length == 0)
+	if (text.byteLength() == 0)
 		return Err(Empty);
 	var value = 0;
-	for (index in 0...text.length) {
-		var code = text.charCodeAt(index);
+	for (index in 0...text.byteLength()) {
+		var code = text.utf8Bytes().get(index);
 		if (code < "0".code || code > "9".code)
 			return Err(BadDigit(index));
 		value = value * 10 + code - "0".code;

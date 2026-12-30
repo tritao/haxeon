@@ -24,7 +24,7 @@ function main():Int {
 	var words = Set.of(["a", "b", "a", "c"]);
 	var total = 0;
 	for (word in words)
-		total += word.length;
+		total += word.byteLength();
 	if (words.size() != 3 || total != 3 || words.values().join("") != "abc")
 		return 3;
 	var copy = words.copy();

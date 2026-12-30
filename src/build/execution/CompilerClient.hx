@@ -1,6 +1,7 @@
 package build.execution;
 
 import build.execution.ExecutionAction.ActionFlags;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
@@ -13,7 +14,6 @@ import compiler.driver.CompilerServerProtocol.EditorQuery;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerResponses;
 import compiler.driver.ResponseFile;
-import haxe.Json;
 import platform.BuildOutput;
 import platform.HostFiles;
 import platform.HostSystem;
@@ -137,7 +137,7 @@ class CompilerClient {
 			new ActionFlags().content(contentInputs));
 		if (session == null)
 			return ActionFingerprint.compute(identity, buildRoot, HostSystem.systemName(), dependencies);
-		var memoKey = Json.stringify([
+		var memoKey = DynamicJson.stringify([
 			identity.id.key(),
 			command,
 			compilerSource,
@@ -204,7 +204,7 @@ class CompilerClient {
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var serverMode = serverMode(session != null || profilePort != null);
 		// A one-shot server keeps no session for a lint to share.
-		var digest = TextDigest.sha256(Json.stringify([projectRoot, buildRoot, output, target])),
+		var digest = TextDigest.sha256(DynamicJson.stringify([projectRoot, buildRoot, output, target])),
 			outputKey = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(16));
 		if (serverMode == "once")
 			return background ? 0 : lint != null ? fallback() : runOneShotServer(command, sources, arguments, buildRoot,
@@ -788,7 +788,7 @@ class CompilerClient {
 	 */
 	static function linkCheckSession(buildRoot:String, statePath:String, arguments:Array<String>):Void {
 		var path = checkSessionPath(buildRoot),
-			text = Json.stringify({state: statePath, arguments: arguments});
+			text = DynamicJson.stringify({state: statePath, arguments: arguments});
 		try {
 			AtomicFile.writeText(path, text);
 		} catch (_:Exception) {}

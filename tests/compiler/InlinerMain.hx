@@ -31,7 +31,7 @@ class InlinerMain {
 			+ "struct Outer { public var inner:Inner; public var extra:Int; "
 			+ "public function new(inner:Inner) { this.inner = inner; extra = 1; } } "
 			+ "function read(value:Outer):Int { if (value.extra > 0) value.inner.n += 1; "
-			+ "return value.inner.n + value.inner.label.length; } "
+			+ "return value.inner.n + value.inner.label.byteLength(); } "
 			+ "function main():Int return read(new Outer(new Inner(1, 'a')));");
 		IrScalarArguments.rewrite(nestedCalls);
 		IrInliner.run(nestedCalls, compiler.ir.pipeline.TargetProfile.hashLink,
@@ -60,7 +60,7 @@ class InlinerMain {
 		var nestedConstructors =
 			Frontend.compile("struct Child { public final text:String; public function new(text:String) this.text = text; } "
 			+ "struct Parent { public final child:Child; public function new(text:String) child = new Child(text); } "
-			+ "function make():Parent return new Parent('managed'); function main():Int return make().child.text.length;");
+			+ "function make():Parent return new Parent('managed'); function main():Int return make().child.text.byteLength();");
 		compiler.ir.passes.values.IrValueConstructors.rewrite(nestedConstructors);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(nestedConstructors);
 		IrScalarArguments.rewrite(nestedConstructors);
@@ -93,8 +93,8 @@ class InlinerMain {
 			+ "child = new Child(text); this.number = number; } } "
 			+ "function make():Value return new Value('managed', 1); "
 			+ "function capture(flag:Bool):Void->Int { var value = make(), extra = value.number; "
-			+ "if (flag) return function() return value.number + value.child.text.length + extra; "
-			+ "return function() return value.number + value.child.text.length + extra; } "
+			+ "if (flag) return function() return value.number + (value.child.text == \"managed\" ? 7 : 0) + extra; "
+			+ "return function() return value.number + (value.child.text == \"managed\" ? 7 : 0) + extra; } "
 			+ "function escape():Dynamic { var value = make(); var f = function() return value.number; "
 			+ "if (f() == 0) return null; return value; } "
 			+ "function main():Int return capture(true)() + capture(false)();");

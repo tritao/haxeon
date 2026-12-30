@@ -1,6 +1,7 @@
 package compiler.driver;
 
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
 import std.process.Environment;
 import std.process.OperatingSystem;
@@ -39,7 +40,6 @@ import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.types.analysis.PurityInference;
 import compiler.types.analysis.ScopeScratch;
-import haxe.Json;
 import std.bytes.Bytes;
 import std.fs.FileStamp;
 
@@ -1017,7 +1017,7 @@ class CompilerSession {
 	/** What a session is a session of (`configuration`): what a build of `request` reads but its sources. */
 	static function baseIdentityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
 			projections:Array<FfiProjectionSource>):String
-		return Json.stringify({
+		return DynamicJson.stringify({
 			target: request.target,
 			buildMode: request.buildMode,
 			importMemory: request.importMemory,
@@ -1053,7 +1053,7 @@ class CompilerSession {
 
 	static function identityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
 			projections:Array<FfiProjectionSource>):String
-		return baseIdentityOf(request, interfaces, projections) + "\n--project--\n" + Json.stringify({
+		return baseIdentityOf(request, interfaces, projections) + "\n--project--\n" + DynamicJson.stringify({
 			stdlib: request.stdlib,
 			options: request.options.key(),
 			exports: request.exports,

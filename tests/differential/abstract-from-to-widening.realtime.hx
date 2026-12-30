@@ -27,7 +27,7 @@ abstract Word(String) {
 		this = text;
 
 	@:to function length():Int
-		return this.length;
+		return this.byteLength();
 }
 
 abstract Scaled(Float) {

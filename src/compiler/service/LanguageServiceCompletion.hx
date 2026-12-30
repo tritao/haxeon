@@ -19,7 +19,6 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
-import compiler.types.typing.HaxeStringApi;
 
 /**
  * Code completion and completion-item resolution backed by `LanguageService`'s compiler snapshot.
@@ -315,12 +314,6 @@ class LanguageServiceCompletion {
 			case TMap(_, _):
 				addBuiltinMethods(service, StdlibNames.MAP_METHODS, type, prefix, result, seen);
 			case TString:
-				// Haxe's integer API is a String's only in a program built with it (ADR 0012).
-				if (service.activeCompatHaxe)
-					addMember("length", "field", "length:Int", prefix, result, seen);
-				else
-					for (name in HaxeStringApi.MEMBERS)
-						seen.set(name, true);
 				for (module in BuiltinMethods.modulesOf("String"))
 					addBuiltinMethods(service, module, type, prefix, result, seen);
 			default:

@@ -184,7 +184,7 @@ class IrNonNullFacts {
 					return IrValueId.of(-1);
 				var flags = body.symbol(row).flags;
 				if ((flags & IrSymbol.FLAG_READS_ARRAY) != 0
-					|| (count == 1 && (flags & (IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_STRING_LENGTH)) != 0))
+					|| (count == 1 && (flags & IrSymbol.FLAG_RECEIVER_CHECK) != 0))
 					body.operand(row, 0);
 				else
 					IrValueId.of(-1);

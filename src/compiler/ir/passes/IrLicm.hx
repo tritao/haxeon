@@ -45,7 +45,7 @@ import compiler.ir.reuse.IrStageMemos;
  *    zero-operand constants like `Const*`/`TypeValue`/`TypeDescriptor`/`StaticDataAddress`/`StaticClosure`
  *    hoisted on demand when used by a hoisted instruction), immutable reads of an object's header (`EnumIndex`/`EnumField`,
  *    and `ClassId`, which every backend reads through its operand, so it traps on null like them),
- *    pure runtime calls (`__string_length`/`__bytes_length`/`__string_equal`/scalar math), `ArraySize`,
+ *    pure runtime calls (`__bytes_length`/`__string_equal`/scalar math), `ArraySize`,
  *    `FieldGet`, and `GlobalGet` are eligible. Potentially-trapping divisions, `FloatToInt`, `SafeCast`,
  *    `ExactCast`, `ToDyn`, `ToVirtual`, and all other calls/allocations are never hoisted.
  * 4. `ArraySize(arr)` is hoisted only when `arr` is loop-invariant, nothing in the loop can resize
@@ -851,8 +851,7 @@ class IrBodyLicm {
 
 		if (op == IrOpcode.Call) {
 			var sym = body.symbol(row);
-			if ((sym.hasFlag(IrSymbol.FLAG_STRING_LENGTH) || sym.name == "__bytes_length")
-				&& body.operandCount(row) == 1) {
+			if (sym.name == "__bytes_length" && body.operandCount(row) == 1) {
 				if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
 					return KIND_NONE;
 				var arg = body.operand(row, 0);
@@ -1277,7 +1276,7 @@ class IrBodyLicm {
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				if (sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
 					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
 					|| IrEffectQueries.readsValueArray(sym)
 					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name, false)

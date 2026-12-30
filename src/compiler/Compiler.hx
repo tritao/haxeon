@@ -47,6 +47,7 @@ import compiler.types.TypedAst.TypedProgram;
 import compiler.types.Typer;
 import compiler.types.Typer.TyperPhaseMetrics;
 import std.bytes.Bytes;
+import std.time.Clock;
 
 /** Public alias for a host-native declaration accepted by the compiler. */
 typedef NativeFunction = NativeDefinition;
@@ -431,7 +432,7 @@ class Compiler {
 	public var eagerUnitLowering = false;
 
 	/**
-	 * Reserved slots a live HashLink build gives each object (see `HlLower.reservedSlots`): how many fields a session can
+	 * Reserved slots a live HashLink build gives each object (see `HlDeclarationLower.reservedSlots`): how many fields a session can
 	 * add to one class before the edit needs a reload, which lays the slots out afresh. Each costs a pointer per instance.
 	 */
 	public var liveFieldReserve = 4;
@@ -977,7 +978,7 @@ class Compiler {
 		var candidate = candidateWithSource(path, source, moduleNameOf(path));
 		try {
 			FrontendCompilation.run(new CompilationContext(this, candidate), entryModule, token, state.modules,
-				Sys.time() * 1000.0, false);
+				Clock.unixTime() * 1000.0, false);
 		} catch (error:Exception) {
 			state.undoUntaken();
 			if (error is CompileError)
@@ -996,7 +997,7 @@ class Compiler {
 		var candidate = candidateWithSource("__repl__.hx",
 			'function __repl_value():Int { return $expression; } function main():Int { return __repl_value(); }',
 			"__repl__"),
-			startedAt = Sys.time() * 1000.0;
+			startedAt = Clock.unixTime() * 1000.0;
 		var result = try CompilationPipeline.compile(new CompilationContext(this, candidate), "__repl__", null,
 			state.modules, startedAt, startedAt, startedAt) catch (error:Exception) {
 				state.undoUntaken();

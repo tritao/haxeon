@@ -2,7 +2,6 @@ import haxe.io.Path;
 import lint.LayeringLint;
 import lint.LintCommand;
 import lint.ManifestPolicyLint;
-import lint.NoCompatLint;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -147,9 +146,9 @@ class LintManifestPolicyMain {
 		}
 
 		// CLI invocation returns 1 on violations and accepts combined workspace rules.
-		var status = LintCommand.run(["--only", "manifest-policy,no-compat", "--workspace", wsPath]);
+		var status = LintCommand.run(["--only", "manifest-policy,split-packages", "--workspace", wsPath]);
 		if (status != 1)
-			throw 'Expected status 1 from --only manifest-policy,no-compat, got $status';
+			throw 'Expected status 1 from --only manifest-policy,split-packages, got $status';
 
 		// Separate --layering policy file that disables all policies returns 0.
 		var permissive = Path.join([base, "permissive.toml"]);
@@ -502,7 +501,7 @@ class LintManifestPolicyMain {
 		expect('[lint]\nforbidNullSafetyDowngrade = true\n$deny', [direct, downgrade, group]);
 
 		var known =
-			"(known: compat, lint-disable, split-packages, null-safety-downgrade, warnings-as-errors-opt-out, unscoped-source-roots, "
+			"(known: lint-disable, split-packages, null-safety-downgrade, warnings-as-errors-opt-out, unscoped-source-roots, "
 			+ "missing-root-package, cross-package-source-roots, overlapping-source-roots, redundant-package-dirs, kebab-case-package-names, redundant-defaults)";
 		refuse('[lint.deny]\nunscopedSourceRoots = true', [
 			'[lint.deny] has unknown policy "unscopedSourceRoots"',
@@ -523,13 +522,12 @@ class LintManifestPolicyMain {
 			"redundant-defaults"
 		])
 			refuse('[lint.deny]\n$policy = "yes"', ['[lint.deny] "$policy" must be a boolean']);
-		for (policy in ["compat", "lint-disable"]) {
+		for (policy in ["lint-disable"]) {
 			refuse('[lint.deny]\n$policy = true', ['[lint.deny] "$policy" must be an array of strings']);
 			refuse('[lint.deny]\n$policy = [""]', ['[lint.deny] "$policy" must contain only non-empty strings']);
 		}
 		refuse('[lint.deny]\nlint-disable = ["no-such-rule"]', ['names unknown lint rule or group "no-such-rule"']);
 		for (policy in [
-			"compat",
 			"split-packages",
 			"null-safety-downgrade",
 			"warnings-as-errors-opt-out",
@@ -546,7 +544,6 @@ class LintManifestPolicyMain {
 
 		// The older key and the table conflict whichever half of the policy each gives.
 		for (conflict in [
-			{key: "forbidCompat", value: '["haxe"]', policy: "compat", denied: '["haxe"]'},
 			{key: "allowSplitPackages", value: "[]", policy: "split-packages", denied: "true"},
 			{key: "forbidNullSafetyDowngrade", value: "true", policy: "null-safety-downgrade", denied: "true"},
 			{key: "allowNullSafetyDowngrade", value: "[]", policy: "null-safety-downgrade", denied: "true"},
@@ -584,7 +581,6 @@ class LintManifestPolicyMain {
 		manifest("unrooted", "", false);
 		manifest("outside", 'sourceRoots = ["../shared"]');
 		manifest("repeating", 'target = "host"');
-		manifest("profiled", 'compat = ["old"]');
 		manifest("first", "");
 		manifest("second", "");
 		for (library in ["first", "second"])
@@ -653,10 +649,7 @@ class LintManifestPolicyMain {
 			expect("manifest-policy", ManifestPolicyLint.check, '${key.deny} = true\n${key.allow} = ["${key.name}"]',
 				null);
 		}
-		// "old" is not what `no-compat` forbids without the key, and a split package is reported without one.
-		expect("no-compat", NoCompatLint.check, 'forbidCompat = ["old"]',
-			'profiled/haxeon.toml:2: manifest declares forbidden compat profile "old"');
-		expect("no-compat", NoCompatLint.check, 'forbidCompat = ["haxe"]', null);
+		// A split package is reported without the key.
 		var split = "package twice is split across first";
 		function checkSplit(workspacePath:String, policyPath:Null<String>):Array<String>
 			return LayeringLint.checkSplitPackagesOnly(workspacePath, policyPath);

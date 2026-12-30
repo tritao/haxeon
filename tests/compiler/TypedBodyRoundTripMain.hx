@@ -27,7 +27,7 @@ class TypedBodyRoundTripMain {
 				if (xs[i] > 0) acc += xs[i];
 				else continue;
 			}
-			for (k => v in m) acc += k.length + v;
+			for (k => v in m) acc += k.byteLength() + v;
 			var f = (delta:Int) -> { acc += delta; return acc; };
 			acc = f(3);
 			try {
@@ -38,7 +38,7 @@ class TypedBodyRoundTripMain {
 					default: 0;
 				});
 			} catch (e:String) {
-				acc -= e.length;
+				acc -= e.byteLength();
 			}
 			var i = 0;
 			while (i < 2) { i++; }

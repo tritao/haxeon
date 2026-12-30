@@ -57,6 +57,10 @@ jobs:
           node-version: "24"
       - name: Build candidate
         run: scripts/build-native.sh
+      # The compiler built ahead of time, which releases ship: without it the build times are those of the VM
+      # compiling the compile server at its start.
+      - name: Haxeon ahead of time
+        run: scripts/haxeon dev aot
       - uses: actions/checkout@v5
         if: inputs.baseline != ''
         with:
@@ -70,6 +74,7 @@ jobs:
         run: |
           scripts/bootstrap-tools.sh
           scripts/build-native.sh
+          scripts/haxeon dev aot
       - name: Pinned commits
         id: pins
         run: benchmarks/compile-speed/install-toolchains.sh --pins >> "$GITHUB_OUTPUT"

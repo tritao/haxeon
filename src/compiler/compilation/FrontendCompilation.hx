@@ -24,6 +24,7 @@ import compiler.semantic.SemanticAssembly;
 import compiler.semantic.SemanticAssembly.SemanticAssemblyResult;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.Typer.TyperPhaseMetrics;
+import std.time.Clock;
 
 /**
  * Where one frontend pass spent its time and allocation, by stage, and the parsing done inside it (it happens in the graph and in
@@ -868,7 +869,7 @@ class FrontendCompilation {
 
 	/** The clock of every timestamp and duration in `FrontendResult`: milliseconds. */
 	static inline function now():Float
-		return Sys.time() * 1000.0;
+		return Clock.unixTime() * 1000.0;
 
 	static inline function checkCancelled(token:Null<CancellationToken>):Void
 		if (token != null)

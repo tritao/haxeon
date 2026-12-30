@@ -2,6 +2,7 @@ package editor.lsp;
 
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
+import compiler.core.DynamicJson;
 import compiler.core.Source.SourceFile;
 import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQueryKind;
@@ -263,7 +264,7 @@ class LspFeatureHandlers {
 
 	/** A `SemanticTokens` answer: about a hundred thousand numbers for a large file. */
 	static function allSemanticTokens(data:Array<Int>, resultId:String):EncodedResult
-		return new EncodedResult('{"data":${integersJson(data)},"resultId":${haxe.Json.stringify(resultId)}}');
+		return new EncodedResult('{"data":${integersJson(data)},"resultId":${DynamicJson.stringify(resultId)}}');
 
 	/** `values`, none of them negative, as a JSON array. */
 	static function integersJson(values:Array<Int>):String {

@@ -994,6 +994,7 @@ class IrBody extends runtime.memory.Span<Int> {
 		result.stopSharing();
 		for (index in 0...rows.length)
 			result.setRowDataCell(rows[index] * ROW_STRIDE + ROW_AUX, values[index]);
+		result.edited = edited;
 		result.frozen = true;
 		return result;
 	}
@@ -1011,6 +1012,8 @@ class IrBody extends runtime.memory.Span<Int> {
 		}
 		var result = new IrBody(null, name, kind, this.result, inlineHint, retention, this, null, null, null,
 			nonNullMask);
+		// The shared columns keep whatever an edit left in them, such as unlinked rows.
+		result.edited = edited;
 		result.frozen = true;
 		return result;
 	}

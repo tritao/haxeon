@@ -2,6 +2,8 @@ package compiler.service;
 
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
+import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.driver.QueryStoreFiles;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
@@ -13,8 +15,6 @@ import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitLoader;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.query.QueryStoreIdentity;
-import haxe.Json;
-import sys.FileSystem;
 
 private enum CacheSetting {
 	Off;
@@ -96,7 +96,7 @@ class BuildCacheLoader {
 			candidates.push(Paths.join([Paths.normalize(sdkEnv), "unit-cache"]));
 		if (stdlib != null && stdlib != "") {
 			try {
-				var sdkRoot = Paths.directory(FileSystem.absolutePath(stdlib));
+				var sdkRoot = Paths.directory(DiskFiles.absolutePath(stdlib));
 				candidates.push(Paths.join([sdkRoot, "unit-cache"]));
 			} catch (_:Exception) {}
 		}
@@ -106,8 +106,8 @@ class BuildCacheLoader {
 			if (root == "")
 				continue;
 			try {
-				var absRoot = FileSystem.absolutePath(root);
-				if (!FileSystem.exists(absRoot) || !FileSystem.isDirectory(absRoot))
+				var absRoot = DiskFiles.absolutePath(root);
+				if (!DiskFiles.exists(absRoot) || !DiskFiles.isDirectory(absRoot))
 					continue;
 				var key = Paths.key(absRoot);
 				if (seen.exists(key))
@@ -129,8 +129,8 @@ class BuildCacheLoader {
 		for (root in roots) {
 			var stdlibUnitDir = Paths.join([root, STDLIB_UNIT_NAME]);
 			var files:Null<Array<String>> = try {
-				FileSystem.exists(stdlibUnitDir) && FileSystem.isDirectory(stdlibUnitDir)
-					? FileSystem.readDirectory(stdlibUnitDir) : null;
+				DiskFiles.exists(stdlibUnitDir) && DiskFiles.isDirectory(stdlibUnitDir)
+					? DiskFiles.readDirectory(stdlibUnitDir) : null;
 			} catch (_:Exception) null;
 			if (files == null)
 				continue;
@@ -140,9 +140,9 @@ class BuildCacheLoader {
 					continue;
 				var fullPath = Paths.join([stdlibUnitDir, entry]);
 				try {
-					if (FileSystem.isDirectory(fullPath))
+					if (DiskFiles.isDirectory(fullPath))
 						continue;
-					candidates.push({path: fullPath, mtime: FileSystem.stat(fullPath).mtime.getTime()});
+					candidates.push({path: fullPath, mtime: DiskFiles.modifiedSeconds(fullPath)});
 				} catch (_:Exception) {}
 			}
 			if (candidates.length == 0)
@@ -215,8 +215,8 @@ class BuildCacheLoader {
 			return null;
 		var absRoot:String;
 		try {
-			absRoot = FileSystem.absolutePath(root);
-			if (!FileSystem.exists(absRoot) || !FileSystem.isDirectory(absRoot))
+			absRoot = DiskFiles.absolutePath(root);
+			if (!DiskFiles.exists(absRoot) || !DiskFiles.isDirectory(absRoot))
 				return null;
 		} catch (_:Exception) {
 			return null;
@@ -230,9 +230,9 @@ class BuildCacheLoader {
 			{dir: absRoot, used: QueryStoreFiles.lastUsedTime(absRoot)}
 		];
 		try {
-			for (entry in FileSystem.readDirectory(absRoot)) {
+			for (entry in DiskFiles.readDirectory(absRoot)) {
 				var sub = Paths.join([absRoot, entry]);
-				if (FileSystem.isDirectory(sub))
+				if (DiskFiles.isDirectory(sub))
 					candidates.push({dir: sub, used: QueryStoreFiles.lastUsedTime(sub)});
 			}
 		} catch (_:Exception) {}
@@ -266,7 +266,7 @@ class BuildCacheLoader {
 			return false;
 		var base:Dynamic;
 		try {
-			base = Json.parse(project.before);
+			base = DynamicJson.parse(project.before);
 		} catch (_:Exception) {
 			return false;
 		}

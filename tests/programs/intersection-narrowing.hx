@@ -51,7 +51,7 @@ class Base {
 	}
 
 	function own(value:Named):String
-		return value.name().charAt(0);
+		return value.name().utf8Bytes().slice(0, 1);
 }
 
 class Both extends Base implements Tagged implements Sized {
@@ -145,8 +145,9 @@ function conversions(x:Base):Int {
 	final bases:Array<Base> = [x], names:Array<Named> = [x], byId:Map<Int, Base> = [1 => x];
 	bases.push(x);
 	byId.set(2, x);
-	return weightOf(x) + nameOf(x).length + maybeWeight(x) + weightOfBound(x) + nameOfBound(x).length + base.weight
-		+ named.name().length + (maybe == null ? 1000 : maybe.weight) + bases.length + names.length
+	return weightOf(x) + nameOf(x).byteLength() + maybeWeight(x) + weightOfBound(x) + nameOfBound(x).byteLength()
+		+ base.weight
+		+ named.name().byteLength() + (maybe == null ? 1000 : maybe.weight) + bases.length + names.length
 		+ (byId[2] == x ? 1 : 1000);
 }
 
@@ -165,21 +166,21 @@ function writes(x:Base):Int {
 		x.doubled += 2;
 		x.next = x;
 		final next = x.next;
-		return x.name().length + x.weight + (next == null ? 1000 : next.weight);
+		return x.name().byteLength() + x.weight + (next == null ? 1000 : next.weight);
 	}
 	return -1;
 }
 
 function interfaces(x:Named):Int {
 	if (x is Sized && x.name() != "none")
-		return x.size() + x.name().length + (x is Tagged ? x.tag() + x.size() + x.label.length : 0);
+		return x.size() + x.name().byteLength() + (x is Tagged ? x.tag() + x.size() + x.label.byteLength() : 0);
 	return -1;
 }
 
 // Three types, then the class that says all of them.
 function chained(x:Base):Int {
 	if (x is Named && x is Sized) {
-		var total = x.size() + x.name().length + x.weight;
+		var total = x.size() + x.name().byteLength() + x.weight;
 		if (x is Base)
 			total += x.size() + weightOf(x);
 		if (x is Both) {
@@ -193,14 +194,14 @@ function chained(x:Base):Int {
 
 // An interface's value that tests as a class.
 function classOf(x:Named):Int
-	return x is Base ? x.weight + x.name().length : -1;
+	return x is Base ? x.weight + x.name().byteLength() : -1;
 
 function either(x:Base):Bool
-	return !(x is Named) || x.name().length == 4 && x.weight > 0;
+	return !(x is Named) || x.name().byteLength() == 4 && x.weight > 0;
 
 function nullable(x:Null<Base>):Int {
 	if (x is Named)
-		return x.weight + x.name().length;
+		return x.weight + x.name().byteLength();
 	return x == null ? -2 : -1;
 }
 
@@ -215,9 +216,9 @@ function caseStatement(x:Named):Int {
 	switch x {
 		case y is Base:
 			final copy = y;
-			return y.weight + y.name().length + copy.name().length + copy.id;
+			return y.weight + y.name().byteLength() + copy.name().byteLength() + copy.id;
 		case y is Sized:
-			return y.size() + y.name().length;
+			return y.size() + y.name().byteLength();
 		case _:
 			return -1;
 	}
@@ -226,8 +227,8 @@ function caseStatement(x:Named):Int {
 function closures(x:Base):Int {
 	if (x is Named) {
 		final inner = () -> {
-			final deeper = () -> x.weight + x.name().length;
-			return deeper() + weightOf(x) + nameOf(x).length;
+			final deeper = () -> x.weight + x.name().byteLength();
+			return deeper() + weightOf(x) + nameOf(x).byteLength();
 		};
 		return inner();
 	}
@@ -239,7 +240,7 @@ function comprehension(list:Array<Base>):Int {
 	final found:Array<Base> = [for (x in list) if (x is Named && x.weight > 1) x];
 	final named = [for (x in list) if (x is Named) x];
 	final typed:Array<Named> = named;
-	return names.join(",").length + found.length * 100 + typed.length * 1000;
+	return names.join(",").byteLength() + found.length * 100 + typed.length * 1000;
 }
 
 function branches(x:Base, other:Base):Int {
@@ -258,19 +259,19 @@ function branches(x:Base, other:Base):Int {
 function fields(holder:Holder):Int {
 	var total = 0;
 	if (holder.held is Named)
-		total += holder.held.weight + holder.held.name().length;
+		total += holder.held.weight + holder.held.name().byteLength();
 	if (holder.kept is Named) {
 		weightOf(holder.kept);
-		total += holder.kept.weight + holder.kept.name().length + weightOf(holder.kept);
+		total += holder.kept.weight + holder.kept.name().byteLength() + weightOf(holder.kept);
 	}
 	if (Holder.shared is Named)
-		total += Holder.shared.weight + Holder.shared.name().length;
+		total += Holder.shared.weight + Holder.shared.name().byteLength();
 	if (holder.items[0] is Named)
-		total += holder.items[0].weight + holder.items[0].name().length;
+		total += holder.items[0].weight + holder.items[0].name().byteLength();
 	final map = ["a" => holder.held];
 	final entry = map["a"];
 	if (entry is Named)
-		total += entry.weight + entry.name().length;
+		total += entry.weight + entry.name().byteLength();
 	return total;
 }
 
@@ -279,7 +280,7 @@ function written(start:Base, other:Base, flag:Bool):Int {
 	var x = start, total = 0;
 	if (x is Named) {
 		final copy = x;
-		total += copy.weight + copy.name().length;
+		total += copy.weight + copy.name().byteLength();
 		x = other;
 		total += x.weight;
 	}
@@ -288,9 +289,9 @@ function written(start:Base, other:Base, flag:Bool):Int {
 			return total;
 	} else if (!(x is Named))
 		return -total;
-	total += x.weight + x.name().length;
+	total += x.weight + x.name().byteLength();
 	while (x is Named && total < 100) {
-		total += x.name().length + x.weight;
+		total += x.name().byteLength() + x.weight;
 		final next = x.next;
 		x = next ?? new Base(0, 50);
 	}
@@ -300,7 +301,7 @@ function written(start:Base, other:Base, flag:Bool):Int {
 function generic<T:Base>(value:T, sink:Array<T>):Int {
 	if (value is Named) {
 		sink.push(value);
-		return value.weight + value.name().length + weightOf(value);
+		return value.weight + value.name().byteLength() + weightOf(value);
 	}
 	return -1;
 }
@@ -312,10 +313,10 @@ function open<T>(value:T, sink:Array<T>):Int {
 }
 
 function structure(value:{var weight:Int;
-}):Int return value is Named ? value.weight + value.name().length : -1;
+}):Int return value is Named ? value.weight + value.name().byteLength() : -1;
 
 function wrapped(value:Ref):Int
-	return value is Named ? value.weight() + value.name().length : -1;
+	return value is Named ? value.weight() + value.name().byteLength() : -1;
 
 function same(x:Base, y:Base):Bool
 	return x is Named && x == y && y == x;
@@ -360,13 +361,13 @@ function elsewhere(x:Base):Int {
 		if (!(x is Named))
 			throw "not named";
 		final heavier = x.heavier, name = x.name;
-		var count = heavier(1) ? name().length : 0, held:Base = x;
-		while (x is Named && count < x.weight + x.name().length)
+		var count = heavier(1) ? name().byteLength() : 0, held:Base = x;
+		while (x is Named && count < x.weight + x.name().byteLength())
 			count++;
 		held = x;
 		final reset = () -> held = x;
 		if (held is Named)
-			count += held.weight * 100 + held.name().length * 1000;
+			count += held.weight * 100 + held.name().byteLength() * 1000;
 		reset();
 		return count;
 	} catch (_:String)

@@ -16,7 +16,7 @@ import compiler.ir.analysis.IrLoopForest;
 
 /**
  * On HashLink the lowering writes a fast path in place of a call to some runtime functions (an array push, a byte read or write; see
- * `HlLower.lowerRuntimeFastPath`): a dozen instructions where stock Haxe writes one call, at every call site. HashLink compiles every
+ * `HlCallLower.lowerRuntimeFastPath`): a dozen instructions where stock Haxe writes one call, at every call site. HashLink compiles every
  * instruction of a module when it loads it, so that is start-up time paid for each site. Calls normally share a helper per runtime
  * function and signature. Byte writes inside loops keep their checked fast path at the call site to avoid a call per byte.
  *

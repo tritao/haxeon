@@ -39,9 +39,9 @@ class ProtocolMain {
 			|| compiled.result.compatibility.domainIdentity == null
 			|| compiled.result.compatibility.reasons.length != 0
 			|| compiled.result.moduleBase64 == null
-			|| compiled.result.moduleBase64.length == 0
+			|| (compiled.result.moduleBase64:String).isEmpty()
 			|| compiled.result.runtimeIdentityBase64 == null
-			|| compiled.result.runtimeIdentityBase64.length == 0
+			|| (compiled.result.runtimeIdentityBase64:String).isEmpty()
 			|| compiled.result.metrics == null
 			|| compiled.result.patchBase64 != null)
 			throw "protocol compile response was incomplete";
@@ -103,7 +103,7 @@ class ProtocolMain {
 			|| patched.result.requiresReload
 			|| !patched.result.patchAvailable
 			|| patched.result.patchBase64 == null
-			|| patched.result.patchBase64.length == 0
+			|| (patched.result.patchBase64:String).isEmpty()
 			|| patched.result.compatibility.decision != "patch"
 			|| patched.result.compatibility.baseRevision != 1
 			|| patched.result.compatibility.targetRevision != 2

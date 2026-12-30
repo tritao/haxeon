@@ -54,12 +54,12 @@ class XmlParserException extends Exception {
 	public var lineNumber:Int;
 
 	/**
-		the character position in the reported line at which the parsing error occurred
+		the UTF-8 byte position in the reported line at which the parsing error occurred
 	 **/
 	public var positionAtLine:Int;
 
 	/**
-		the character position in the XML string at which the parsing error occurred
+		the UTF-8 byte position in the XML string at which the parsing error occurred
 	 **/
 	public var position:Int;
 
@@ -134,7 +134,7 @@ class Parser {
 			parent.addChild(xml);
 			nsubs++;
 		}
-		while (p < str.length) {
+		while (p < str.byteLength()) {
 			var c = StringTools.unsafeCodeAt(str, p);
 			switch (state) {
 				case S.IGNORE_SPACES:
@@ -156,14 +156,14 @@ class Parser {
 					}
 				case S.PCDATA:
 					if (c == '<'.code) {
-						buf.append(str.substr(start, p - start));
+						buf.append(part(str, start, p));
 						var child = Xml.createPCData(buf.toString());
 						buf = new StringBuilder();
 						addChild(child);
 						state = S.IGNORE_SPACES;
 						next = S.BEGIN_NODE;
 					} else if (c == '&'.code) {
-						buf.append(str.substr(start, p - start));
+						buf.append(part(str, start, p));
 						state = S.ESCAPE;
 						escapeNext = S.PCDATA;
 						start = p + 1;
@@ -171,7 +171,7 @@ class Parser {
 				case S.CDATA:
 					if (c == ']'.code && StringTools.fastCodeAt(str, p + 1) == ']'.code
 						&& StringTools.fastCodeAt(str, p + 2) == '>'.code) {
-						var child = Xml.createCData(str.substr(start, p - start));
+						var child = Xml.createCData(part(str, start, p));
 						addChild(child);
 						p += 2;
 						state = S.BEGIN;
@@ -181,14 +181,14 @@ class Parser {
 						case '!'.code:
 							if (StringTools.fastCodeAt(str, p + 1) == '['.code) {
 								p += 2;
-								if (str.substr(p, 6).toUpperCase() != "CDATA[")
+								if (!hasUpper(str, p, "CDATA["))
 									throw new XmlParserException("Expected <![CDATA[", str, p);
 								p += 5;
 								state = S.CDATA;
 								start = p + 1;
 							} else if (StringTools.fastCodeAt(str, p + 1) == 'D'.code
 								|| StringTools.fastCodeAt(str, p + 1) == 'd'.code) {
-								if (str.substr(p + 2, 6).toUpperCase() != "OCTYPE")
+								if (!hasUpper(str, p + 2, "OCTYPE"))
 									throw new XmlParserException("Expected <!DOCTYPE", str, p);
 								p += 8;
 								state = S.DOCTYPE;
@@ -219,7 +219,7 @@ class Parser {
 					if (!isValidChar(c)) {
 						if (p == start)
 							throw new XmlParserException("Expected node name", str, p);
-						xml = Xml.createElement(str.substr(start, p - start));
+						xml = Xml.createElement(part(str, start, p));
 						addChild(xml);
 						state = S.IGNORE_SPACES;
 						next = S.BODY;
@@ -241,7 +241,7 @@ class Parser {
 						var tmp:String;
 						if (start == p)
 							throw new XmlParserException("Expected attribute name", str, p);
-						tmp = str.substr(start, p - start);
+						tmp = part(str, start, p);
 						aname = tmp;
 						if (xml.exists(aname))
 							throw new XmlParserException("Duplicate attribute [" + aname + "]", str, p);
@@ -270,7 +270,7 @@ class Parser {
 				case S.ATTRIB_VAL:
 					switch (c) {
 						case '&'.code:
-							buf.append(str.substr(start, p - start));
+							buf.append(part(str, start, p));
 							state = S.ESCAPE;
 							escapeNext = S.ATTRIB_VAL;
 							start = p + 1;
@@ -279,7 +279,7 @@ class Parser {
 							throw new XmlParserException("Invalid unescaped " + String.fromCharCode(c)
 								+ " in attribute value", str, p);
 						case _ if (c == attrValQuote):
-							buf.append(str.substr(start, p - start));
+							buf.append(part(str, start, p));
 							var val = buf.toString();
 							buf = new StringBuilder();
 							xml.set(aname, val);
@@ -311,7 +311,7 @@ class Parser {
 						if (start == p)
 							throw new XmlParserException("Expected node name", str, p);
 
-						var v = str.substr(start, p - start);
+						var v = part(str, start, p);
 						if (parent == null || parent.nodeType != Element) {
 							throw new XmlParserException('Unexpected </$v>, tag is not open', str, p);
 						}
@@ -325,7 +325,7 @@ class Parser {
 				case S.COMMENT:
 					if (c == '-'.code && StringTools.fastCodeAt(str, p + 1) == '-'.code
 						&& StringTools.fastCodeAt(str, p + 2) == '>'.code) {
-						addChild(Xml.createComment(str.substr(start, p - start)));
+						addChild(Xml.createComment(part(str, start, p)));
 						p += 2;
 						state = S.BEGIN;
 					}
@@ -335,22 +335,22 @@ class Parser {
 					else if (c == ']'.code)
 						nbrackets--;
 					else if (c == '>'.code && nbrackets == 0) {
-						addChild(Xml.createDocType(str.substr(start, p - start)));
+						addChild(Xml.createDocType(part(str, start, p)));
 						state = S.BEGIN;
 					}
 				case S.HEADER:
 					if (c == '?'.code && StringTools.fastCodeAt(str, p + 1) == '>'.code) {
 						p++;
-						var str = str.substr(start + 1, p - start - 2);
+						var str = part(str, start + 1, p - 1);
 						addChild(Xml.createProcessingInstruction(str));
 						state = S.BEGIN;
 					}
 				case S.ESCAPE:
 					if (c == ';'.code) {
-						var s = str.substr(start, p - start);
+						var s = part(str, start, p);
 						if (StringTools.fastCodeAt(s, 0) == '#'.code) {
-							var c = StringTools.fastCodeAt(s, 1) == 'x'.code ? Std.parseInt("0" + s.substr(1,
-								s.length - 1)) : Std.parseInt(s.substr(1, s.length - 1));
+							var c = StringTools.fastCodeAt(s, 1) == 'x'.code
+								? Std.parseInt("0" + s.utf8Bytes().drop(1)) : Std.parseInt(s.utf8Bytes().drop(1));
 							if (c != null)
 								buf.appendChar(c);
 							else if (strict)
@@ -368,10 +368,11 @@ class Parser {
 						state = escapeNext;
 					} else if (!isValidChar(c) && c != "#".code) {
 						if (strict)
-							throw new XmlParserException("Invalid character in entity: " + String.fromCharCode(c), str,
+							throw new XmlParserException("Invalid character in entity: "
+								+ String.fromCharCode(str.utf8Bytes().codePointAt(p)), str,
 								p);
 						buf.appendChar("&".code);
-						buf.append(str.substr(start, p - start));
+						buf.append(part(str, start, p));
 						p--;
 						start = p + 1;
 						state = escapeNext;
@@ -390,7 +391,7 @@ class Parser {
 				throw new XmlParserException("Unclosed node <" + parent.nodeName + ">", str, p);
 			}
 			if (p != start || nsubs == 0) {
-				buf.append(str.substr(start, p - start));
+				buf.append(part(str, start, p));
 				addChild(Xml.createPCData(buf.toString()));
 			}
 			return p;
@@ -398,12 +399,28 @@ class Parser {
 
 		if (!strict && state == S.ESCAPE && escapeNext == S.PCDATA) {
 			buf.appendChar("&".code);
-			buf.append(str.substr(start, p - start));
+			buf.append(part(str, start, p));
 			addChild(Xml.createPCData(buf.toString()));
 			return p;
 		}
 
 		throw new XmlParserException("Unexpected end", str, p);
+	}
+
+	/** The text of `str` between the byte positions `from` and `to`, empty when `to` is not after `from`. */
+	static inline function part(str:String, from:Int, to:Int):String
+		return to > from ? str.utf8Bytes().slice(from, to) : "";
+
+	/** Whether the ASCII `literal`, in upper case, is at byte `from` of `str` in either case. */
+	static function hasUpper(str:String, from:Int, literal:String):Bool {
+		for (index in 0...literal.byteLength()) {
+			var code = StringTools.fastCodeAt(str, from + index);
+			if (code >= 'a'.code && code <= 'z'.code)
+				code -= 32;
+			if (code != literal.utf8Bytes().get(index))
+				return false;
+		}
+		return true;
 	}
 
 	static inline function isValidChar(c:Int):Bool {

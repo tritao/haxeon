@@ -30,7 +30,7 @@ class Child extends Base {
 		return 2;
 
 	function get_size():Int
-		return label.length;
+		return label.byteLength();
 
 	public static function make():Child
 		return new Child("made");

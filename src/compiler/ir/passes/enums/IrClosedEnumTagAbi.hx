@@ -3,6 +3,7 @@ package compiler.ir.passes.enums;
 import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Maps;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -715,11 +716,16 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			if (type >= 0 && changesId(type, current))
 				body.setValueType(id, body.typeId(physical(IrTypeIds.type(type))));
 		}
-		var i32 = body.typeId(I32);
+		var i32 = body.typeId(I32), receiverCheck = IrReceiverCheck.symbol();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
+				var next = body.nextRow(row);
 				switch body.opcode(row) {
+					// A tag checked here is a constant case's, never null: any other keeps its enum open (`IrTagEscapeRecord.checksTag`).
+					case IrOpcode.Call
+						if (body.aux(row) == receiverCheck && body.valueTypeId(body.operand(row, 0)) == i32):
+						body.removeRow(block, row);
 					case IrOpcode.MakeEnum if (body.operandCount(row) == 0 && isClosed(body.symbol(row).name, current)):
 						body.setOperation(row, IrOpcode.ConstInt, body.auxInt(row, 1) + 1);
 					case IrOpcode.ConstNull if (body.valueTypeId(body.output(row)) == i32):
@@ -728,7 +734,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 						body.setAux(row, body.typeId(physical(body.typeOperand(row))));
 					default:
 				}
-				row = body.nextRow(row);
+				row = next;
 			}
 		}
 		body.setResult(body.typeId(physical(IrTypeIds.type(body.result))));
@@ -897,6 +903,20 @@ class IrTagEscapeRecord {
 		if (leads(IrTypeIds.type(id)) && escaped.indexOf(id) < 0)
 			escaped.push(id);
 
+	/**
+	 * Whether the call at `row` checks a tag that may be null for null access. A closed tag is an `I32`, which the check does not
+	 * take, so such a tag keeps its enum open; a constant case's tag is never null.
+	 */
+	static function checksTag(body:IrBody, row:Int):Bool {
+		if (body.aux(row) != IrReceiverCheck.symbol())
+			return false;
+		var value = body.operand(row, 0);
+		if (!body.valueType(value).match(EnumTag(_)))
+			return false;
+		var definition = body.definingRow(value);
+		return definition < 0 || body.opcode(definition) != IrOpcode.MakeEnum;
+	}
+
 	/** Direct zero-record scan for one-shot builds: checks `natives` and `dynParams` inline without storing call tables. */
 	public static function scanDirect(body:IrBody, natives:Map<String, IrNative>, dynParams:Map<String, Array<Bool>>,
 			worker:IrClosedTagWorker):Void {
@@ -918,6 +938,8 @@ class IrTagEscapeRecord {
 						escapeType(body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.SafeCast:
 						escapeType(body.valueTypeId(body.output(row)));
+						escapeType(body.valueTypeId(body.operand(row, 0)));
+					case IrOpcode.Call if (checksTag(body, row)):
 						escapeType(body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.Call:
 						var name = body.symbol(row).name, count = body.operandCount(row);
@@ -964,6 +986,8 @@ class IrTagEscapeRecord {
 						record.escape(body, body.operand(row, 0));
 					case IrOpcode.SafeCast:
 						record.escape(body, body.output(row));
+						record.escape(body, body.operand(row, 0));
+					case IrOpcode.Call if (checksTag(body, row)):
 						record.escape(body, body.operand(row, 0));
 					case IrOpcode.Call:
 						var name = body.symbol(row).name, count = body.operandCount(row);

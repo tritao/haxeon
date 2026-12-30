@@ -1,11 +1,8 @@
 package platform;
 
+import compiler.core.DiskFiles;
 import std.io.IoError;
-#if !wasm
-import std.process.Environment;
-#end
 import std.bytes.Bytes;
-import std.fs.EntryKind;
 import std.fs.FileError;
 import std.fs.FileHandle;
 import std.fs.Files;
@@ -13,39 +10,18 @@ import std.fs.OpenMode;
 import std.fs.Path;
 
 /**
- * The command line's and the build's view of the filesystem: `std.fs` for callers that treat a failure as exceptional,
- * with the path in the message. `std.fs.Files` answers the same operations with a `Result`.
+ * The command line's and the build's view of the filesystem: `compiler.core.DiskFiles`, whose operations these forward,
+ * with the file status and the collapsed absolute paths only the host needs.
  */
 class HostFiles {
-	/** Whether a file or directory is at `path`. An empty path names nothing. */
-	public static function exists(path:String):Bool
-		return path != "" && Files.metadata(path).match(Ok(_));
+	public static inline function exists(path:String):Bool
+		return DiskFiles.exists(path);
 
-	public static function isDirectory(path:String):Bool
-		return path != "" && switch Files.metadata(path) {
-			case Ok(metadata): metadata.isDirectory();
-			case Err(_): false;
-		}
+	public static inline function isDirectory(path:String):Bool
+		return DiskFiles.isDirectory(path);
 
-	/**
-	 * What exists at `path`, as an absolute path: its links resolved on POSIX, resolved against the working directory on
-	 * Windows.
-	 */
-	public static function fullPath(path:String):String {
-		if (path == "")
-			throw failed("resolve path", path, NotFound);
-		#if wasm
-		var windows = false, found = Files.absolute(path);
-		#else
-		var windows = Environment.operatingSystem() == Windows,
-			found = windows ? Files.absolute(path) : Files.canonical(path);
-		#end
-		return switch found {
-			// The system spells a Windows path with `\\`, which the commands it is handed to may require.
-			case Ok(full): windows ? full.toString().replace("/", "\\") : full.toString();
-			case Err(error): throw failed("resolve path", path, error);
-		}
-	}
+	public static inline function fullPath(path:String):String
+		return DiskFiles.fullPath(path);
 
 	/** A relative `path` joined onto the working directory, whether it exists or not; an absolute one as it is. */
 	public static function absolutePath(path:String):String {
@@ -54,12 +30,8 @@ class HostFiles {
 		return Files.workingDirectory().join(path).collapsed().toString();
 	}
 
-	/** The names in the directory `path`, without `.` and `..`, in no particular order. */
-	public static function readDirectory(path:String):Array<String>
-		return switch Files.list(path) {
-			case Ok(entries): [for (entry in entries) entry.name];
-			case Err(error): throw failed("read directory", path, error);
-		}
+	public static inline function readDirectory(path:String):Array<String>
+		return DiskFiles.readDirectory(path);
 
 	/** The file's status, following links; its times are cut to whole seconds, as `FileStatus` gives them. */
 	public static function status(path:String):FileStatus
@@ -71,103 +43,47 @@ class HostFiles {
 			case Err(error): throw failed("stat", path, error);
 		}
 
-	/** Creates `path` and any of its parents that do not exist. */
-	public static function createDirectory(path:String):Void {
-		if (path == "")
-			return;
-		switch Files.createDirectory(path) {
-			case Ok(_):
-			case Err(error):
-				throw failed("create directory", path, error);
-		}
-	}
+	public static inline function createDirectory(path:String):Void
+		DiskFiles.createDirectory(path);
 
-	/** Deletes the file `path`; a directory is an error. */
-	public static function deleteFile(path:String):Void {
-		if (isRealDirectory(path))
-			throw failed("delete file", path, IsADirectory);
-		check(Files.delete(path), "delete file", path);
-	}
+	public static inline function deleteFile(path:String):Void
+		DiskFiles.deleteFile(path);
 
-	/** Removes the empty directory `path`. */
-	public static function deleteDirectory(path:String):Void {
-		if (Files.linkMetadata(path).match(Ok(_)) && !isRealDirectory(path))
-			throw failed("delete directory", path, NotADirectory);
-		check(Files.delete(path), "delete directory", path);
-	}
+	public static inline function deleteDirectory(path:String):Void
+		DiskFiles.deleteDirectory(path);
 
-	/** Moves the file or directory `path` to `target`, replacing a file there. */
-	public static function rename(path:String, target:String):Void
-		check(Files.rename(path, target), 'rename "$path" to', target);
+	public static inline function rename(path:String, target:String):Void
+		DiskFiles.rename(path, target);
 
-	public static function readText(path:String):String
-		return switch Files.readText(path) {
-			case Ok(text): text;
-			case Err(error): throw failed("read", path, error);
-		}
+	public static inline function readText(path:String):String
+		return DiskFiles.readText(path);
 
-	public static function readBytes(path:String):Bytes
-		return switch Files.read(path) {
-			case Ok(bytes): bytes;
-			case Err(error): throw failed("read", path, error);
-		}
+	public static inline function readBytes(path:String):Bytes
+		return DiskFiles.readBytes(path);
 
-	/** `path` opened as a stream; the caller closes it. */
-	public static function open(path:String, mode:OpenMode):FileHandle
-		return switch FileHandle.open(path, mode) {
-			case Ok(handle): handle;
-			case Err(error): throw failed("open", path, error);
-		}
+	public static inline function open(path:String, mode:OpenMode):FileHandle
+		return DiskFiles.open(path, mode);
 
-	/** Fills `length` bytes of `buffer` from `offset`; throws when the file ends first. */
-	public static function readExactly(input:FileHandle, buffer:Bytes, offset:Int, length:Int):Void {
-		var done = 0;
-		while (done < length) {
-			var count = switch input.read(buffer, offset + done, length - done) {
-				case Ok(count): count;
-				case Err(error): throw Exception('Could not read the file: ${error.describe()}');
-			}
-			if (count == 0)
-				throw Exception("Could not read the file: it ended early");
-			done += count;
-		}
-	}
+	public static inline function readExactly(input:FileHandle, buffer:Bytes, offset:Int, length:Int):Void
+		DiskFiles.readExactly(input, buffer, offset, length);
 
-	public static function writeText(path:String, text:String):Void
-		check(Files.writeText(path, text), "write", path);
+	public static inline function writeText(path:String, text:String):Void
+		DiskFiles.writeText(path, text);
 
-	public static function appendText(path:String, text:String):Void
-		check(Files.appendText(path, text), "append to", path);
+	public static inline function appendText(path:String, text:String):Void
+		DiskFiles.appendText(path, text);
 
-	public static function writeBytes(path:String, bytes:Bytes):Void
-		check(Files.write(path, bytes), "write", path);
+	public static inline function writeBytes(path:String, bytes:Bytes):Void
+		DiskFiles.writeBytes(path, bytes);
 
 	public static function copy(source:String, target:String):Void
 		writeBytes(target, readBytes(source));
 
-	/** The text of `path` read to its end as a stream, for files that report no size (those of /proc). */
-	public static function readStream(path:String):String {
-		var file = open(path, Read);
-		defer _ = file.close();
-		return switch file.readText() {
-			case Ok(text): text;
-			case Err(error): throw Exception(error.describe());
-		}
-	}
+	public static inline function readStream(path:String):String
+		return DiskFiles.readStream(path);
 
-	/** Throws when a write to a stream failed. */
-	public static function written(result:Result<Void, IoError>):Void
-		switch result {
-			case Ok(_):
-			case Err(error):
-				throw Exception(error.describe());
-		}
-
-	static function isRealDirectory(path:String):Bool
-		return switch Files.linkMetadata(path) {
-			case Ok(metadata): metadata.kind == EntryKind.Directory;
-			case Err(_): false;
-		}
+	public static inline function written(result:Result<Void, IoError>):Void
+		DiskFiles.written(result);
 
 	static function isRooted(path:String):Bool {
 		if (path.isEmpty())
@@ -177,13 +93,6 @@ class HostFiles {
 		var bytes = path.utf8Bytes();
 		return bytes.length > 2 && bytes.get(1) == ":".code;
 	}
-
-	static function check(result:Result<Void, FileError>, operation:String, path:String):Void
-		switch result {
-			case Ok(_):
-			case Err(error):
-				throw failed(operation, path, error);
-		}
 
 	static function failed(operation:String, path:String, error:FileError):Exception
 		return Exception('Could not $operation "$path": ${error.describe()}');

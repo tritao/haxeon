@@ -24,8 +24,8 @@ function main():Int {
 	buffer.append("4");
 	buffer.append("2");
 	buffer.appendChar("!".code);
-	buffer.append("xyz".substr(1));
-	buffer.append("xyz".substr(0, 1));
+	buffer.append("xyz".utf8Bytes().drop(1));
+	buffer.append("xyz".utf8Bytes().slice(0, 1));
 	if (buffer.toString() != "42!yzx" || buffer.byteLength() != 6)
 		return 3;
 

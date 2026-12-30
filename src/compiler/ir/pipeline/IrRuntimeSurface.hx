@@ -654,13 +654,6 @@ class IrRuntimeSurface {
 
 	static function declareStringOperations(program:IrProgram):Void {
 		program.natives.push({
-			name: "__string_length",
-			library: "haxeon_runtime",
-			symbol: "__string_length",
-			arguments: [Bytes],
-			result: I32
-		});
-		program.natives.push({
 			name: "__string_equal",
 			library: "haxeon_runtime",
 			symbol: "__string_equal",
@@ -675,39 +668,11 @@ class IrRuntimeSurface {
 			result: I32
 		});
 		program.natives.push({
-			name: "__string_index_of",
-			library: "haxeon_runtime",
-			symbol: "__string_index_of",
-			arguments: [Bytes, Bytes],
-			result: I32
-		});
-		program.natives.push({
-			name: "__string_substring",
-			library: "haxeon_runtime",
-			symbol: "__string_substring",
-			arguments: [Bytes, I32, I32],
-			result: Bytes
-		});
-		program.natives.push({
 			name: "__string_from_char_code",
 			library: "haxeon_runtime",
 			symbol: "__string_from_char_code",
 			arguments: [I32],
 			result: Bytes
-		});
-		program.natives.push({
-			name: "__string_char_at",
-			library: "haxeon_runtime",
-			symbol: "__string_char_at",
-			arguments: [Bytes, I32],
-			result: Bytes
-		});
-		program.natives.push({
-			name: "__string_char_code_at",
-			library: "haxeon_runtime",
-			symbol: "__string_char_code_at",
-			arguments: [Bytes, I32],
-			result: I32
 		});
 	}
 
@@ -1071,12 +1036,9 @@ class IrRuntimeNeeds {
 			flags |= ARRAY_CAST;
 		if (name.startsWith("__array_") && name.endsWith("_any"))
 			flags |= ANY_ARRAY;
-		if (name == "__string_concat" || name == "__string_length" || name == "__string_equal"
-			|| name == "__string_hash"
-			|| name == "__string_index_of" || name == "__string_char_at"
-			|| name == "__string_char_code_at"
-			|| name == "__string_from_char_code" || name == "__string_substring"
-			|| name == "__string_to_lower_case" || name == "__string_to_upper_case")
+		if (name == "__string_concat" || name == "__string_equal" || name == "__string_hash"
+			|| name == "__string_from_char_code" || name == "__string_to_lower_case"
+			|| name == "__string_to_upper_case")
 			flags |= STRING;
 		if (name == "__string_from_int" || name == "__int64_to_string" || name == "__string_from_f64"
 			|| (name.startsWith("__string_concat") && name != "__string_concat"))
@@ -1184,8 +1146,7 @@ class IrRuntimeNeeds {
 						if (chain >= 3)
 							fastPaths.set("__string_concat" + chain, true);
 					}
-				case KStringLength | KStringIndexOf | KStringCharAt | KStringCharCodeAt | KStringFromCharCode
-					| KStringSubstring:
+				case KStringFromCharCode:
 					flags |= STRING;
 				case KNewArray | KArrayLiteral | KArrayComprehension | KIndex | KArrayLength | KArrayPush
 					| KArrayUnshift | KArrayPop | KArraySort | KCollectionCall:

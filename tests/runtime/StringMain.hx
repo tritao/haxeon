@@ -9,7 +9,7 @@ class StringMain {
 		// Haxe's integer String API, which counts UTF-16 units, is what this checks.
 		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx",
-			'function main():Int { var text = "hello " + "world"; trace(text); var found = text.indexOf("world"); var piece = text.substring(6); if (piece == "world") return text.length + found + piece.length + 20; return 0; }');
+			'function main():Int { var text = "hello " + "world"; trace(text); var found = text.utf8Bytes().indexOf("world"); var piece = text.utf8Bytes().drop(6); if (piece == "world") return text.byteLength() + found + piece.byteLength() + 20; return 0; }');
 		var result = compiler.compile("Main");
 		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}

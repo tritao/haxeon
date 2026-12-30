@@ -1,5 +1,6 @@
 package compiler.ir.passes.nullability;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -353,7 +354,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 	/** The name of the check of the static `name`, for a receiver of `valueType` (a value object) or any other (null). */
 	static function helperName(name:String, valueType:Null<IrType>):String
 		return valueType == null ? "__static$nonnull$" + name : "$static$nonnull$value$"
-			+ haxe.Json.stringify([name, compiler.ir.IrTypeIdentity.text(valueType)]);
+			+ DynamicJson.stringify([name, compiler.ir.IrTypeIdentity.text(valueType)]);
 
 	/** By value id, the static each value of `body` holds: what a static's read gives, through SSA casts and joins. */
 	static function staticOrigins(body:IrBody):Map<Int, String> {

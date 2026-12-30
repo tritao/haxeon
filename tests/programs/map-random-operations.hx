@@ -37,7 +37,8 @@ function main():Int {
 				count++;
 			}
 			for (k => v in strings)
-				if (!present[Std.parseInt(k.substr(1)) ?? 0] || values[Std.parseInt(k.substr(1)) ?? 0] != v)
+				if (!present[Std.parseInt(k.utf8Bytes().drop(1)) ?? 0]
+					|| values[Std.parseInt(k.utf8Bytes().drop(1)) ?? 0] != v)
 					return 4;
 			if (count != live)
 				return 5;

@@ -15,7 +15,7 @@ automatic rewrites with `--fix`. Rules are organized into named groups:
   mode, any remaining candidates lazily consult sibling manifests sharing a source root and dependent workspace
   manifests (such as test harnesses using `@:privateAccess`/`@:access` or cross-package subclasses).
 - **`all`** (`--all` or `--only all`): `default` + `style` + `correctness` (excludes opt-in rules enabled individually
-  via `--only RULE` or `[lint] enable = [...]`, and workspace-only `layering`, `split-packages`, `no-compat`,
+  via `--only RULE` or `[lint] enable = [...]`, and workspace-only `layering`, `split-packages`,
   `manifest-policy`, `unused-dependencies`, `undeclared-dependencies`).
 
 Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] enable = [...]`:
@@ -289,7 +289,7 @@ missing quantity
   ```
 
   See [Threads](../reference/THREADS.md#values-made-once) for what `Once` does when making the value fails.
-- **`no-compat`**, **`split-packages`**, **`manifest-policy`**, **`unused-dependencies`** and **`undeclared-dependencies`** (`--only RULE --workspace FILE [--layering FILE]`): check
+- **`split-packages`**, **`manifest-policy`**, **`unused-dependencies`** and **`undeclared-dependencies`** (`--only RULE --workspace FILE [--layering FILE]`): check
   the manifests and packages of a workspace against the policies in its `[lint]` section. `unused-dependencies` reports
   declared path dependencies that no `.hx` file in a unit references (skipping units or dependencies with no `.hx` files
   and entries in `[lint] allowUnusedDependencies` per manifest or `[lint.allowUnusedDependencies]` in the workspace).
@@ -307,7 +307,6 @@ missing quantity
   exclude = ["third_party", "vendor"]
 
   [lint.deny]
-  compat = ["haxe"]
   split-packages = true
   null-safety-downgrade = true
   warnings-as-errors-opt-out = true
@@ -330,7 +329,6 @@ missing quantity
 
   | `[lint.deny]` | Value | Forbids | Checked by |
   |---|---|---|---|
-  | `compat` | list | These entries in a manifest's `compat`; `["haxe"]` when left out. | `no-compat` |
   | `split-packages` | boolean | A Haxe package with sources in more than one library; `true` when left out. | `split-packages`, `layering` |
   | `null-safety-downgrade` | boolean | `nullSafety` set below the workspace's default, or below `"strict"`. | `manifest-policy` |
   | `warnings-as-errors-opt-out` | boolean | `warningsAsErrors = false`. | `manifest-policy` |

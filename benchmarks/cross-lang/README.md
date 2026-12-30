@@ -47,9 +47,10 @@ or enter a commit SHA to also compare Haxeon's three targets against an earlier 
 gh workflow run runtime-speed.yml --ref main -f baseline=41c68debd236d9f75a2e9bc0dae5e50d25eeac06 -f runs=15 -f size=0
 ```
 
-Each checkout builds its own compiler, SDK and pinned VM. All targets use the candidate's programs
+Each checkout builds its own compiler, SDK, pinned VM and `haxeon-aot`. All targets use the candidate's programs
 and expected outputs. The three extra baseline targets join the same rotation on the same CPU.
-To reproduce locally, build both checkouts first and pass `--baseline-root ../other-checkout`.
+To reproduce locally, build both checkouts first (`scripts/build-native.sh`, then `scripts/haxeon dev aot`: without
+`haxeon-aot` the build times include the VM compiling the compile server as it starts) and pass `--baseline-root ../other-checkout`.
 
 The job summary shows one table of median times and ratios for each group,
 then memory and variability for each group, startup and size from `hello`, and build times. Download the `runtime-speed` artifact for individual samples

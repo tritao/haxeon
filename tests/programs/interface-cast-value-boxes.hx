@@ -30,7 +30,7 @@ struct Strip implements Shape {
 	}
 
 	public function area():Int
-		return width + label.length;
+		return width + label.byteLength();
 }
 
 struct Plain {

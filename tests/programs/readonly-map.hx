@@ -58,7 +58,7 @@ class ReadonlyMapCensus {
 		numbers = [1 => 10, 2 => 20];
 		for (item in texts)
 			for (number in numbers)
-				if (item.name.length > number)
+				if (item.name.byteLength() > number)
 					throw new haxe.Exception("no such entry");
 	}
 
@@ -66,7 +66,7 @@ class ReadonlyMapCensus {
 		var sum = items.size() + (items.isEmpty() ? 1 : 0) + (items.exists("two") ? 1 : 0) + (counts[1] ?? 0)
 			+ (counts.get(3) ?? 0);
 		if (items.exists("one"))
-			sum += items["one"].name.length;
+			sum += items["one"].name.byteLength();
 		for (value in counts)
 			sum += value;
 		for (key in counts.keys())
@@ -74,7 +74,7 @@ class ReadonlyMapCensus {
 		for (key => value in counts)
 			sum += key * value;
 		for (item in items)
-			sum += item.name.length;
+			sum += item.name.byteLength();
 		return sum;
 	}
 

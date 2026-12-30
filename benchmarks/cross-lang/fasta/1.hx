@@ -77,12 +77,13 @@ class Fasta {
 	public function repeatFasta(src:String, nn:Int):Void {
 		// The repeat is longer than a line. A second copy covers lines that wrap.
 		var sequence = Bytes.ofString(src + src);
+		var length = Bytes.ofString(src).length;
 		var offset = 0;
 		while (nn > 0) {
 			var count = nn < WIDTH ? nn : WIDTH;
 			buffer.blit(used, sequence, offset, count);
 			endLine(count);
-			offset = (offset + count) % src.length;
+			offset = (offset + count) % length;
 			nn -= count;
 		}
 		writeBuffer();
@@ -90,7 +91,8 @@ class Fasta {
 
 	public function randomFasta(tableChar:String, tableProb:Array<Float>, nn:Int):Void {
 		var probList = makeCumulative(tableProb);
-		var codes = [for (i in 0...tableChar.length) tableChar.charCodeAt(i)];
+		var table = Bytes.ofString(tableChar);
+		var codes = [for (i in 0...table.length) table.get(i)];
 		while (nn > 0) {
 			var count = nn < WIDTH ? nn : WIDTH;
 			for (i in 0...count) {

@@ -1,7 +1,7 @@
 package cli.diagnostics;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
-import haxe.Json;
 import platform.HostFiles;
 import std.text.StringBuilder;
 
@@ -68,7 +68,7 @@ class AllocationReport {
 			throw new InternalError(USAGE);
 		if (!HostFiles.exists(path))
 			throw new InternalError('No allocation census at $path');
-		var census:CensusFile = cast Json.parse(HostFiles.readText(path));
+		var census:CensusFile = cast DynamicJson.parse(HostFiles.readText(path));
 		print(report(census, top));
 		return 0;
 	}

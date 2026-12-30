@@ -8,7 +8,7 @@ class Impl implements Derived {
 	public function new() {}
 
 	public function value(required:Int, ?suffix:String, ?extra:Int):Int
-		return required + (suffix == null ? 2 : suffix.length) + (extra == null ? 0 : extra);
+		return required + (suffix == null ? 2 : suffix.byteLength()) + (extra == null ? 0 : extra);
 }
 
 function main():Int {

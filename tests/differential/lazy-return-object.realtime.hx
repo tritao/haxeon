@@ -18,7 +18,7 @@ class Main {
 	static function main() {
 		var p = pair(3, "three");
 		Sys.println(p.first + 1);
-		Sys.println(p.second.length);
+		Sys.println(p.second.byteLength());
 		var triple = scale(3);
 		Sys.println(triple(1.5));
 		var c = new Counter();

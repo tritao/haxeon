@@ -84,7 +84,8 @@ same. Comments (`# ...`) are TOML's own; `haxeon add` keeps them when it adds a 
 Paths are relative to the manifest's directory.
 
 In a workspace, `${workspace}/PATH` names a path below the directory of the nearest enclosing `*.workspace.toml`, so a package
-can reach another without counting `../`. It works in `sourceRoots`, `unscopedSourceRoots`, `sources`, the `native`, `ffi` and
+can reach another without counting `../`. A directory that anyone may write to and only a file's owner may delete from
+(`/tmp`, `/var/tmp`) is never searched for a workspace file. `${workspace}` works in `sourceRoots`, `unscopedSourceRoots`, `sources`, the `native`, `ffi` and
 `generate` paths, and only as a path's first directory. Dependencies take their source from the workspace instead:
 
 ```toml

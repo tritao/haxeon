@@ -41,7 +41,7 @@ private typedef Answer = {
 @:access(editor.lsp.LspProtocol)
 @:access(cli.CompilerServer)
 class LspCheckSessionMain {
-	static final UTIL = ['package app;', '', 'function size(text:String):Int', '	return text.length;', ''];
+	static final UTIL = ['package app;', '', 'function size(text:String):Int', '	return text.byteLength();', ''];
 	static final BROKEN_UTIL = ['package app;', '', 'function size(text:String):Int', '	return "long";', ''];
 	static final STRING_UTIL = ['package app;', '', 'function size(text:String):String', '	return text;', ''];
 	static final MAIN = [
@@ -76,7 +76,7 @@ class LspCheckSessionMain {
 		'enum List { End; Cons(value:Int, next:List); }',
 		'',
 		'function size(text:String):Int',
-		'	return switch linked(End) { case Cons(at, _): at; case End: text.length; };',
+		'	return switch linked(End) { case Cons(at, _): at; case End: text.byteLength(); };',
 		'',
 		'@:noGc function linked(tail:List):List',
 		'	return Cons(1, tail);',
@@ -88,7 +88,7 @@ class LspCheckSessionMain {
 		'package app;',
 		'',
 		'function size(text:String):Int',
-		'	return text.length;',
+		'	return text.byteLength();',
 		'',
 		'/** Twice the size. */',
 		'function twice(text:String):Int',
@@ -115,7 +115,7 @@ class LspCheckSessionMain {
 		'',
 		'class Util {',
 		'	public static function size(text:String):Int',
-		'		return text.length;',
+		'		return text.byteLength();',
 		'}',
 		''
 	];
@@ -745,7 +745,7 @@ class LspCheckSessionMain {
 			'}',
 			''
 		];
-		write(project, "src/app/Util.hx", utilText("1", "text.length"));
+		write(project, "src/app/Util.hx", utilText("1", "text.byteLength()"));
 		write(project, "src/app/Main.hx", mainLines);
 		var util = Path.join([project, "src/app/Util.hx"]),
 			mainFile = Path.join([project, "src/app/Main.hx"]),
@@ -768,14 +768,14 @@ class LspCheckSessionMain {
 			return found;
 		}
 		// The error comes with the first of these: that analysis keeps its program, and each after it types bodies alone.
-		diagnosed(session, [overlay(util, utilText('"long"', "text.length"))]);
+		diagnosed(session, [overlay(util, utilText('"long"', "text.byteLength()"))]);
 		var kept = program();
 		for (step in [
-			{broken: '"long"', size: "text.length + 1", errors: true},
-			{broken: '"long"', size: "text.length + 2", errors: true},
+			{broken: '"long"', size: "text.byteLength() + 1", errors: true},
+			{broken: '"long"', size: "text.byteLength() + 2", errors: true},
 			{broken: '"long"', size: '"short"', errors: true},
-			{broken: "missing", size: "text.length", errors: true},
-			{broken: "2", size: "text.length", errors: false},
+			{broken: "missing", size: "text.byteLength()", errors: true},
+			{broken: "2", size: "text.byteLength()", errors: false},
 			{broken: "2", size: "nothing", errors: true}
 		]) {
 			var overlays = [overlay(util, utilText(step.broken, step.size))],
@@ -793,12 +793,12 @@ class LspCheckSessionMain {
 				true;
 			} catch (_:compiler.core.Diagnostic.CompileError)
 				false;
-		write(project, "src/app/Util.hx", utilText('"long"', "text.length"));
+		write(project, "src/app/Util.hx", utilText('"long"', "text.byteLength()"));
 		session.prepare(check, _ -> {});
 		expect(diagnosed(session, []).contains('"Error"'), "a saved error is told");
 		expect(!checks() && !checks(), "a check after a kept failure reports the saved error");
 		expect(diagnosed(session, []).contains('"Error"'), "the saved error is told after a check");
-		write(project, "src/app/Util.hx", utilText("1", "text.length"));
+		write(project, "src/app/Util.hx", utilText("1", "text.byteLength()"));
 		expect(checks(), "a check passes once the error is fixed");
 		expect(!diagnosed(session, []).contains('"Error"'), "nothing is told once the error is fixed");
 	}

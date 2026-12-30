@@ -1,5 +1,6 @@
 package compiler.core;
 
+import compiler.core.DynamicJson;
 import std.text.StringBuilder;
 import std.toml.Toml;
 import std.toml.TomlDateTime;
@@ -8,7 +9,7 @@ import std.toml.TomlTable;
 import std.toml.TomlValue;
 
 /**
- * TOML documents as the values `haxe.Json.parse` gives for JSON, so code that reads a manifest in either format reads one shape: a
+ * TOML documents as the values `DynamicJson.parse` gives for JSON, so code that reads a manifest in either format reads one shape: a
  * table is an anonymous object, an array an `Array<Dynamic>`, a string a `String`, a boolean a `Bool` and a float a `Float`. An
  * integer is an `Int`, or a `Float` when it does not fit in 32 bits (exact up to 2^53). A date or time is a `TomlDateTime`.
  * `std.toml` reads and writes the TOML.
@@ -67,7 +68,7 @@ class TomlDocumentError extends Exception {
 }
 
 /**
- * Writes the values `TomlDocument` reads (and `haxe.Json.parse` gives) as a TOML document. The top-level object's objects become
+ * Writes the values `TomlDocument` reads (and `DynamicJson.parse` gives) as a TOML document. The top-level object's objects become
  * `[section]`s, an object in a section that holds further objects a `[section.name]`, and a non-empty array of tables
  * `[[section]]` (or `[[section.name]]`); any other object is an inline table, so `{"dependencies": {"a": {"path": "../a"}}}`
  * prints as `[dependencies]` then `a = { path = "../a" }`.

@@ -1,3 +1,4 @@
+import compiler.core.DynamicJson;
 import platform.HostSystem;
 import platform.HostFiles;
 import std.fs.Files;
@@ -271,7 +272,7 @@ class DebugAdapter {
 			closed: function(status) {
 				building = null;
 				var plan:Null<LaunchPlan> = null;
-				if (status.succeeded()) plan = cast haxe.Json.parse(HostFiles.readText(planFile));
+				if (status.succeeded()) plan = cast DynamicJson.parse(HostFiles.readText(planFile));
 				scratch.dispose();
 				if (disconnected)
 					client.fail(request, "cancelled");

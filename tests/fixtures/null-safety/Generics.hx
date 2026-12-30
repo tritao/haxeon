@@ -10,13 +10,13 @@
 		super();
 		s = "x";
 	}
-	override function hook() trace(s.length);
+	override function hook() trace(s.byteLength());
 }
 @:nullSafety(Strict) class G4 {
 	public static function id<T>(x:T):T return x;
 	public static function len(s:String) {
 		if (s == null) return 0;
-		return s.length;
+		return s.byteLength();
 	}
 }
 @:nullSafety(Off) class Main {

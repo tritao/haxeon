@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Provides;
 import compiler.core.Provides.ProviderOperation;
@@ -656,12 +657,12 @@ class IrFunction {
 	/** The detail words of an optional field helper's operation: its role, then its field, method and path. */
 	public static function optionalFieldDetail(field:String, path:Array<String>, role:IrOptionalFieldRole):String
 		return switch role {
-			case FieldRead: "read:" + haxe.Json.stringify([field].concat(path));
-			case FieldWrite: "write:" + haxe.Json.stringify([field].concat(path));
+			case FieldRead: "read:" + DynamicJson.stringify([field].concat(path));
+			case FieldWrite: "write:" + DynamicJson.stringify([field].concat(path));
 			case PlaceRead(unwrapped): (unwrapped ? "place-read-unwrapped:" : "place-read:")
-				+ haxe.Json.stringify([field].concat(path));
-			case PlaceWrite: "place-write:" + haxe.Json.stringify([field].concat(path));
-			case PlaceMethod(method): "method:" + haxe.Json.stringify([field, method].concat(path));
+				+ DynamicJson.stringify([field].concat(path));
+			case PlaceWrite: "place-write:" + DynamicJson.stringify([field].concat(path));
+			case PlaceMethod(method): "method:" + DynamicJson.stringify([field, method].concat(path));
 		};
 
 	/** The detail word of a nullable scalar helper's operation: its role, and a normalizer's storage. */

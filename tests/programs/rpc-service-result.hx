@@ -43,7 +43,7 @@ class DirectoryImpl implements Directory {
 
 	public function later(request:Query):Future<Result<Int, String>> {
 		var promise = new std.async.Promise<Result<Int, String>>();
-		promise.complete(request.name.length > 0 ? Ok(request.name.length) : Err("empty"));
+		promise.complete(request.name.byteLength() > 0 ? Ok(request.name.byteLength()) : Err("empty"));
 		return promise.future;
 	}
 }

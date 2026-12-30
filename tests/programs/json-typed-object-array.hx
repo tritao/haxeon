@@ -45,7 +45,7 @@ function main():Int {
 		if (unsafe.length == 2)
 			return 7;
 	} catch (error:Dynamic) {
-		stringsAsItems = Std.string(error).indexOf("Array element type mismatch: String -> ") >= 0;
+		stringsAsItems = Std.string(error).utf8Bytes().indexOf("Array element type mismatch: String -> ") >= 0;
 	}
 	if (!stringsAsItems)
 		return 8;

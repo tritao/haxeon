@@ -264,7 +264,7 @@ function main():Int {
 	var encoded = std.wire.JsonWire.encode(wire);
 	var decoded:WireModel = std.wire.JsonWire.decode<WireModel>(encoded).unwrap();
 	if (decoded.label != "start" || decoded.note != null || std.wire.JsonWire.encode(decoded) != encoded
-		|| encoded.indexOf("haxeonObservableState") >= 0 || Reflect.fields(wire).indexOf("$haxeonObservableState") >= 0
+		|| encoded.contains("haxeonObservableState") || Reflect.fields(wire).indexOf("$haxeonObservableState") >= 0
 		|| Reflect.hasField(wire, "$haxeonObservableState")) return fail(34);
 	var decodedLabel = "";
 	var decodedReader = new Effect(() -> {

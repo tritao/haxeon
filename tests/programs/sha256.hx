@@ -193,8 +193,8 @@ function hex(bytes:Bytes):String {
 	var digits = "0123456789abcdef", result = new std.text.StringBuilder();
 	for (i in 0...bytes.length) {
 		var value = bytes.get(i);
-		result.append(digits.charAt(value >>> 4));
-		result.append(digits.charAt(value & 15));
+		result.append(digits.utf8Bytes().slice(value >>> 4, (value >>> 4) + 1));
+		result.append(digits.utf8Bytes().slice(value & 15, (value & 15) + 1));
 	}
 	return result.toString();
 }

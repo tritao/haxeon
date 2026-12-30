@@ -1,6 +1,7 @@
 package compiler.formatter;
 
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.DynamicJson;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.Lexer;
 import compiler.syntax.Token;
@@ -60,12 +61,12 @@ class TokenPreservation {
 			var left = index < commentsBefore.length ? commentsBefore[index] : "<end>";
 			var right = index < commentsAfter.length ? commentsAfter[index] : "<end>";
 			if (left != right)
-				throw new TokenMismatch('Formatter changed comment ${index + 1} in $path: expected ${haxe.Json.stringify(left)}, got ${haxe.Json.stringify(right)}');
+				throw new TokenMismatch('Formatter changed comment ${index + 1} in $path: expected ${DynamicJson.stringify(left)}, got ${DynamicJson.stringify(right)}');
 		}
 	}
 
 	static function describe(token:Null<PreservedToken>):String
-		return token == null ? "<end>" : token.kind + " " + haxe.Json.stringify(token.text);
+		return token == null ? "<end>" : token.kind + " " + DynamicJson.stringify(token.text);
 
 	static function tokens(path:String, source:String, comments:Array<String>):Array<PreservedToken> {
 		var result:Array<PreservedToken> = [];

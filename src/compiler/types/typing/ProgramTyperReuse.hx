@@ -569,7 +569,7 @@ class ProgramTyperReuse {
 		var deltas:Array<Null<TypingSession.ClassBodyDelta>> = [for (_ in classes) null],
 			workers:Array<TWorker> = [for (_ in 0...threads) createWorker()],
 			nextWorker = 0,
-			workersLock = new sys.thread.Mutex(),
+			workersLock = new std.thread.Mutex(),
 			workCount = workIndices == null ? classes.length : workIndices.length;
 		compiler.core.Parallel.forEachWith(workCount, threads, () -> {
 			workersLock.acquire();

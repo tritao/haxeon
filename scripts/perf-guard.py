@@ -195,7 +195,7 @@ def measured_state():
     for directory in (os.path.join(ROOT, "out", "sdk", "bin"), os.path.join(ROOT, "out", "sdk", "lib")):
         for path in sorted(glob.glob(os.path.join(directory, "**"), recursive=True)):
             name = os.path.basename(path)
-            if not os.path.isfile(path) or name.endswith((".hl", ".sources")) or name.startswith("haxeon-aot"):
+            if not os.path.isfile(path) or name.endswith((".hl", ".sources")) or name.startswith(("haxeon-aot", "haxeon-cli-aot")):
                 continue
             digest.update(os.path.relpath(path, ROOT).encode() + b"\0")
             with open(path, "rb") as source:
@@ -362,6 +362,9 @@ def extract(repository, revision, paths, tree):
     """Writes `paths` of `repository` at `revision` into `tree` (git archive), without the submodules in them. A shallow clone
     (CI's) lacks the revision: it is fetched alone, without the submodules, whose pins it may not reach."""
     fetch_revision(repository, revision)
+    # A revision need not have each path (`lib` left the compiler's sources), which git archive refuses to be asked for.
+    paths = subprocess.run(["git", "ls-tree", "--name-only", revision, "--"] + paths, cwd=repository, check=True, text=True,
+                           stdout=subprocess.PIPE).stdout.splitlines()
     archive = subprocess.run(["git", "archive", revision, "--"] + paths, cwd=repository, check=True,
                              stdout=subprocess.PIPE).stdout
     subprocess.run(["tar", "-x", "-C", tree], input=archive, check=True)
@@ -483,8 +486,8 @@ BODY_EDIT = (
     '"haxeon compiler: internal error: " + error.message + std.StackTrace',
     '"haxeon compiler! internal error: " + error.message + std.StackTrace',
 )
-SIGNATURE_EDIT = ("src/compiler/core/InternalError.hx", "?previous:haxe.Exception) {",
-                  "?previous:haxe.Exception, ?guardEdit:Int) {")
+SIGNATURE_EDIT = ("src/compiler/core/InternalError.hx", "?previous:Exception) {",
+                  "?previous:Exception, ?guardEdit:Int) {")
 # A comment line inside a method: no code changes, and everything below it in the file is a line further down.
 LINE_EDIT = ("src/compiler/ir/passes/IrInliner.hx", "	static function isStraightLine(fn:IrBody):Bool {",
              "	static function isStraightLine(fn:IrBody):Bool {\n\t\t// guard edit")
@@ -750,7 +753,8 @@ def copy_frozen(frozen, tree):
     shutil.rmtree(tree, ignore_errors=True)
     os.makedirs(tree)
     for directory in PROGRAM_DIRECTORIES:
-        shutil.copytree(os.path.join(frozen, directory), os.path.join(tree, directory))
+        if os.path.isdir(os.path.join(frozen, directory)):
+            shutil.copytree(os.path.join(frozen, directory), os.path.join(tree, directory))
     return tree
 
 
@@ -1509,6 +1513,7 @@ def measure_small_project_mode(out, mode, expected_server):
                # same for every command, and one in the user's cache would answer each from the one before.
                HAXEON_BUILD_CACHE=os.path.join(project, ".haxeon", "queries"),
                HAXEON_UNIT_CACHE=os.path.join(project, ".haxeon", "unit-cache"),
+               **({"HAXEON_CLI_AOT": "0"} if mode == "vm" else {}),
                PERF_GUARD_LOG=os.path.join(work, "command.log"), PERF_GUARD_WALL=os.path.join(work, "wall"),
                PERF_GUARD_SERVER=os.path.join(work, "server"), PERF_GUARD_PATH=os.environ.get("PATH", ""))
     stop_workers(session)
@@ -2738,6 +2743,7 @@ def measure_lsp_ui_check_session(hl, lsp_command, work, out):
             HAXEON_IR_THREADS=os.environ.get("HAXEON_IR_THREADS", "4"),
             HAXEON_SECTION_THREADS=os.environ.get("HAXEON_SECTION_THREADS", "4"),
             HAXEON_NATIVE_READY="1",
+            HAXEON_CLI_AOT="0",
             HL_GC_MARK_SERIAL="1",
         )
 

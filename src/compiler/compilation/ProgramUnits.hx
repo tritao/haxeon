@@ -434,7 +434,8 @@ class ProgramUnits {
 			else
 				added(name, marker.holderOf(name, null));
 		marker.markLastingRoots();
-		marker.markReturned(last);
+		if (!marker.markReturned(last))
+			return null;
 		// A record written in this build that gained a `Unit` read (or an edited field initializer) is followed though
 		// the last mark has its unit.
 		facts.forEachOpenWrite((id, before) -> {
@@ -885,10 +886,14 @@ class ProgramUnits {
 	/**
 	 * The lasting roots of the modules `last` was built without. A module that left the program and returns kept what the session made
 	 * of it, so nothing types or records its units again, and a function of it that nothing calls is found only here.
+	 *
+	 * False when one is a root only if the program reaches it (a library function, in a build that does not know what it reaches):
+	 * the extension cannot tell, so the units are marked afresh. A call the typer compiles to a primitive (`Std.int` of a floor)
+	 * records no use, so following what its caller reaches does not find it either.
 	 */
-	function markReturned(last:ProgramUnitsMark):Void {
+	function markReturned(last:ProgramUnitsMark):Bool {
 		if (baseBuiltSet == last.builtSet)
-			return;
+			return true;
 		var returned:Map<String, Bool> = [], any = false;
 		for (module in baseBuiltSet.keys())
 			if (!last.builtSet.exists(module)) {
@@ -896,7 +901,7 @@ class ProgramUnits {
 				any = true;
 			}
 		if (!any)
-			return;
+			return true;
 		for (id in 0...facts.resultLimit) {
 			var record = last.hasId(id) ? null : facts.unitRecord(id);
 			if (record == null || !returned.exists(record.module))
@@ -904,7 +909,10 @@ class ProgramUnits {
 			var name = facts.name(id), state = modules.get(record.module);
 			if (lastingRoot(name, state))
 				live(name, state);
+			else if (root(build, name, state, build.knownReach, typedClassOf))
+				return false;
 		}
+		return true;
 	}
 
 	/** Marks unit `name`, whose record `state` holds, when it is a root (`root`). */

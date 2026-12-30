@@ -57,14 +57,14 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		switch kind {
 			case HlLoweringView.OBJECT | HlLoweringView.SHAPE:
 				var object = objects.get(id);
-				output.writeByte(object == null ? 0 : 1);
+				output.writeUInt8(object == null ? 0 : 1);
 				if (object != null && kind == HlLoweringView.OBJECT)
 					CanonicalIrCodec.writeObjectEntry(output, object);
 				else if (object != null)
 					CanonicalIrCodec.writeObjectBesideFields(output, object);
 			case HlLoweringView.FIELD:
 				var field = fields.get(id);
-				output.writeByte(field == null ? 0 : 1);
+				output.writeUInt8(field == null ? 0 : 1);
 				if (field != null)
 					CanonicalIrCodec.writeObjectField(output, field);
 			case HlLoweringView.NON_NULL:

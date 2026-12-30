@@ -51,7 +51,7 @@ class Main {
 			var label = switch text {
 				case "7": "seven";
 				case parse(_) => null: "not a number";
-				case whole = parse(_) => number if (whole.length > 2): "long " + number;
+				case whole = parse(_) => number if (whole.byteLength() > 2): "long " + number;
 				case parse(_) => number: "short " + number;
 			};
 			Sys.println(label);

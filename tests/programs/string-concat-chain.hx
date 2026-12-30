@@ -45,7 +45,7 @@ function main():Int {
 	if (joined != "xyzw" || Counter.calls != 4)
 		failures += 16;
 	var empty = "";
-	if (empty + empty + empty != "" || (empty + a + empty).length != 5)
+	if (empty + empty + empty != "" || (empty + a + empty).byteLength() != 5)
 		failures += 32;
 	var s = "";
 	for (i in 0...20)

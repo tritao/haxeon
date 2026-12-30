@@ -448,7 +448,7 @@ HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
 		return;
 	}
 	uchar *ustr = (uchar *)hx_string_ustr(value);
-	int len = hx_string_length(value);
+	int len = (int)ustrlen(ustr);
 	for( int i = 0; i < len; i++ ) {
 		unsigned int c = (unsigned int)ustr[i];
 		if( c >= 0xD800u && c <= 0xDBFFu ) {

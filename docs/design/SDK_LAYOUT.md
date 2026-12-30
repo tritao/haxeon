@@ -31,7 +31,7 @@ archive of it. Haxeon's home is always an SDK root, found from the executable (`
 ```
 <sdk>/
   haxeon-sdk.toml          the manifest: version, target, and where the roots below are
-  bin/                     haxeon, hl, haxeon-aot, and the CLI and compiler bytecode they run
+  bin/                     haxeon, hl, haxeon-cli-aot, haxeon-aot, and the CLI and compiler bytecode they run
   lib/<target>/            libhl (JIT), libhl-aot, libhl-debug, libhaxeon-app, libhaxeon-stack, libffi
   include/                 the runtime headers
   cmake/                   HaxeonConfig.cmake and HaxeonConfigVersion.cmake: find_package(Haxeon); HaxeonTarget.cmake: the target triple
@@ -43,6 +43,14 @@ archive of it. Haxeon's home is always an SDK root, found from the executable (`
 Libraries are per target from the start (`lib/linux-x86_64-gnu/`, later `lib/android-arm64/`, ...): a release is per host,
 but an app targets other platforms too. `HaxeonConfig.cmake` selects by the triple that `HaxeonTarget.cmake` resolves from the
 system, the architecture (`CMAKE_OSX_ARCHITECTURES`, MSVC's, `ANDROID_ABI`) and the ABI.
+
+**The CLI alone is built ahead of time too.** `bin/haxeon-cli-aot` (`.exe` on Windows, with its `.pdb` beside it under
+MSVC) is `cli.Cli` compiled to C and built for size (`-Os`), about 8 MB on Linux against `haxeon-aot`'s tens. The native
+build makes it (`HAXEON_CLI_AOT`, on unless cross-compiling), and a release archive carries it. The `haxeon` launcher runs
+it before `haxeon-aot` while it is no older than `bin/haxeon-cli.hl`; `HAXEON_CLI_AOT=0` passes it by. In a checkout an
+edit to the CLI rebuilds the bytecode only, so the bytecode runs until the next native build; `haxeon dev package` refuses
+such a stale one and dates the release's copy after the bytecode's, which an unpacking that keeps modification times
+preserves. One that does not keep them may leave it the older, and the CLI then starts the slower way.
 
 **SDK root and source root are different things.** Much of what code reads from home today exists only in a checkout:
 `.tools/`, `src/`, `tests/`, `bootstrap/compiler.hl`, `vendor/hashlink`, `native/android/`. The manifest has an optional

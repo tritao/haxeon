@@ -1,6 +1,6 @@
 package compiler.ir.codec;
 
-import compiler.core.ByteReader.EndOfBytes;
+import std.bytes.EndOfBytes;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrEnumCase;
@@ -19,8 +19,8 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.IrFunction;
 import compiler.ir.IrVerifier;
 import std.bytes.Bytes;
-import compiler.core.ByteReader;
-import compiler.core.ByteWriter;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
 
 /** Stable target-neutral container for the complete verified Haxeon IR. */
 class CanonicalIrCodec {
@@ -43,26 +43,26 @@ class CanonicalIrCodec {
 	 */
 	public static function encodeWalkTables(natives:Array<IrNative>, cNatives:Array<IrCNative>, objects:Array<IrObject>,
 			interfaces:Array<IrInterface>, enums:Array<IrEnum>, staticFields:Array<IrStaticField>):Bytes {
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		writeNatives(output, natives);
 		writeCNatives(output, cNatives);
 		writeObjects(output, objects);
 		writeInterfaces(output, interfaces);
 		writeEnums(output, enums);
 		writeStaticFields(output, staticFields);
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	/** One object as the tables write it: two objects encode the same exactly when they are the same (`IrDeclarationEquality`). */
 	public static function encodeObject(object:IrObject):Bytes {
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		writeObjects(output, [object]);
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	/** The object `encodeObject` wrote. */
 	public static function decodeObject(bytes:Bytes):IrObject {
-		var input = new ByteReader(bytes);
+		var input = new BytesReader(bytes);
 		var objects = readObjects(input, bytes.length);
 		if (objects.length != 1 || input.position != bytes.length)
 			throw new InternalError("Invalid encoded IR object");
@@ -71,22 +71,22 @@ class CanonicalIrCodec {
 
 	/** One interface as the tables write it: two encode the same exactly when they are the same (`IrDeclarationEquality`). */
 	public static function encodeInterface(declaration:IrInterface):Bytes {
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		writeInterfaces(output, [declaration]);
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	/** One enum as the tables write it: two encode the same exactly when they are the same (`IrDeclarationEquality`). */
 	public static function encodeEnum(declaration:IrEnum):Bytes {
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		writeEnums(output, [declaration]);
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	static function write(program:IrProgram, withFunctions:Bool):Bytes {
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		output.writeString(MAGIC);
-		output.writeByte(VERSION);
+		output.writeUInt8(VERSION);
 		IrTypeCodec.writeString(output, program.entryPoint);
 		writeNatives(output, program.natives);
 		writeCNatives(output, program.cNatives);
@@ -97,7 +97,7 @@ class CanonicalIrCodec {
 		writeClassIds(output, program.classIds);
 		if (withFunctions)
 			writeFunctions(output, program.functions);
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	public static function decode(bytes:Bytes):IrProgram
@@ -108,11 +108,11 @@ class CanonicalIrCodec {
 		return read(bytes, false);
 
 	static function read(bytes:Bytes, withFunctions:Bool):IrProgram {
-		var input = new ByteReader(bytes);
+		var input = new BytesReader(bytes);
 		try {
 			if (input.readString(3) != MAGIC)
 				throw new InternalError("Invalid canonical Haxeon IR");
-			var version = input.readByte();
+			var version = input.readUInt8();
 			if (version != VERSION)
 				throw new InternalError("Unsupported canonical Haxeon IR version");
 			var program = new IrProgram(IrTypeCodec.readString(input, bytes.length));
@@ -135,7 +135,7 @@ class CanonicalIrCodec {
 		}
 	}
 
-	public static function writeNativeEntry(output:ByteWriter, native:IrNative):Void {
+	public static function writeNativeEntry(output:BytesWriter, native:IrNative):Void {
 		IrTypeCodec.writeString(output, native.name);
 		IrTypeCodec.writeString(output, native.library);
 		IrTypeCodec.writeString(output, native.symbol);
@@ -148,13 +148,13 @@ class CanonicalIrCodec {
 				IrTypeCodec.writeString(output, functionName);
 	}
 
-	static function writeNatives(output:ByteWriter, natives:Array<IrNative>):Void {
+	static function writeNatives(output:BytesWriter, natives:Array<IrNative>):Void {
 		writeCount(output, natives.length);
 		for (native in natives)
 			writeNativeEntry(output, native);
 	}
 
-	static function readNatives(input:ByteReader, limit:Int):Array<IrNative> {
+	static function readNatives(input:BytesReader, limit:Int):Array<IrNative> {
 		var result:Array<IrNative> = [];
 		for (_ in 0...readCount(input)) {
 			var name = IrTypeCodec.readString(input, limit),
@@ -178,7 +178,7 @@ class CanonicalIrCodec {
 		return result;
 	}
 
-	public static function writeCNativeEntry(output:ByteWriter, native:IrCNative):Void {
+	public static function writeCNativeEntry(output:BytesWriter, native:IrCNative):Void {
 		IrTypeCodec.writeString(output, native.name);
 		IrTypeCodec.writeString(output, native.library);
 		IrTypeCodec.writeString(output, native.symbol);
@@ -186,8 +186,8 @@ class CanonicalIrCodec {
 		IrTypeCodec.writeString(output, native.pointerOwnership);
 		writeNullableString(output, native.pointerRelease);
 		writeNullableString(output, native.pointerLength);
-		output.writeByte(native.pointerNullable ? 1 : 0);
-		output.writeByte(native.blocking ? 1 : 0);
+		output.writeUInt8(native.pointerNullable ? 1 : 0);
+		output.writeUInt8(native.blocking ? 1 : 0);
 		if (native.pointerSize != null)
 			writeCount(output, native.pointerSize);
 		else
@@ -198,53 +198,53 @@ class CanonicalIrCodec {
 		for (mode in native.argumentModes)
 			switch mode {
 				case Value:
-					output.writeByte(0);
+					output.writeUInt8(0);
 				case BytesInput(lengthArgument):
-					output.writeByte(1);
+					output.writeUInt8(1);
 					writeCount(output, lengthArgument);
 				case BytesOutput(lengthArgument):
-					output.writeByte(2);
+					output.writeUInt8(2);
 					writeCount(output, lengthArgument);
 				case Output:
-					output.writeByte(3);
+					output.writeUInt8(3);
 				case InputOutput:
-					output.writeByte(4);
+					output.writeUInt8(4);
 				case BytesInputOutput(lengthArgument):
-					output.writeByte(5);
+					output.writeUInt8(5);
 					writeCount(output, lengthArgument);
 				case BytesSize:
-					output.writeByte(6);
+					output.writeUInt8(6);
 				case FixedOutput(size, alignment, pointerFree):
-					output.writeByte(7);
+					output.writeUInt8(7);
 					output.writeInt32(size);
 					output.writeInt32(alignment);
-					output.writeByte(pointerFree ? 1 : 0);
+					output.writeUInt8(pointerFree ? 1 : 0);
 				case FixedInputOutput(size, alignment, pointerFree):
-					output.writeByte(8);
+					output.writeUInt8(8);
 					output.writeInt32(size);
 					output.writeInt32(alignment);
-					output.writeByte(pointerFree ? 1 : 0);
+					output.writeUInt8(pointerFree ? 1 : 0);
 				case FixedInput(size, alignment, pointerFree):
-					output.writeByte(9);
+					output.writeUInt8(9);
 					output.writeInt32(size);
 					output.writeInt32(alignment);
-					output.writeByte(pointerFree ? 1 : 0);
+					output.writeUInt8(pointerFree ? 1 : 0);
 				case FixedValue(size, alignment, pointerFree):
-					output.writeByte(10);
+					output.writeUInt8(10);
 					output.writeInt32(size);
 					output.writeInt32(alignment);
-					output.writeByte(pointerFree ? 1 : 0);
+					output.writeUInt8(pointerFree ? 1 : 0);
 			}
 		IrTypeCodec.writeType(output, native.result, 0);
 	}
 
-	static function writeCNatives(output:ByteWriter, natives:Array<IrCNative>):Void {
+	static function writeCNatives(output:BytesWriter, natives:Array<IrCNative>):Void {
 		writeCount(output, natives.length);
 		for (native in natives)
 			writeCNativeEntry(output, native);
 	}
 
-	static function readCNatives(input:ByteReader, limit:Int):Array<IrCNative> {
+	static function readCNatives(input:BytesReader, limit:Int):Array<IrCNative> {
 		var result:Array<IrCNative> = [];
 		for (_ in 0...readCount(input)) {
 			var name = IrTypeCodec.readString(input, limit),
@@ -254,8 +254,8 @@ class CanonicalIrCodec {
 				pointerOwnership = IrTypeCodec.readString(input, limit),
 				pointerRelease = readNullableString(input, limit),
 				pointerLength = readNullableString(input, limit),
-				pointerNullable = input.readByte(),
-				blocking = input.readByte(),
+				pointerNullable = input.readUInt8(),
+				blocking = input.readUInt8(),
 				pointerSize = readCount(input),
 				fixedResult = readFixedLayout(input),
 				arguments = readTypes(input, limit),
@@ -266,7 +266,7 @@ class CanonicalIrCodec {
 			if (modeCount != arguments.length)
 				throw new InternalError("Canonical IR C native argument mode count does not match its signature");
 			for (_ in 0...modeCount)
-				argumentModes.push(switch input.readByte() {
+				argumentModes.push(switch input.readUInt8() {
 					case 0: Value;
 					case 1: BytesInput(readCount(input));
 					case 2: BytesOutput(readCount(input));
@@ -300,20 +300,20 @@ class CanonicalIrCodec {
 		return result;
 	}
 
-	public static function writeObjectEntry(output:ByteWriter, object:IrObject):Void
+	public static function writeObjectEntry(output:BytesWriter, object:IrObject):Void
 		writeObject(output, object, object.fields);
 
 	/** What `IrObjectTools.sameBesideFields` compares: the object as one that has no fields. */
-	public static function writeObjectBesideFields(output:ByteWriter, object:IrObject):Void
+	public static function writeObjectBesideFields(output:BytesWriter, object:IrObject):Void
 		writeObject(output, object, []);
 
-	static function writeObject(output:ByteWriter, object:IrObject, fields:Array<IrObjectField>):Void {
+	static function writeObject(output:BytesWriter, object:IrObject, fields:Array<IrObjectField>):Void {
 		IrTypeCodec.writeString(output, object.name);
-		output.writeByte(object.isValue ? 1 : 0);
+		output.writeUInt8(object.isValue ? 1 : 0);
 		writeNullableString(output, object.base);
 		writeStrings(output, object.interfaces);
 		var objectLayout = object.nativeLayout;
-		output.writeByte(objectLayout == null ? 0 : 1);
+		output.writeUInt8(objectLayout == null ? 0 : 1);
 		if (objectLayout != null) {
 			IrTypeCodec.writeString(output, objectLayout.target);
 			output.writeInt32(objectLayout.size);
@@ -331,38 +331,38 @@ class CanonicalIrCodec {
 		writeNullableString(output, object.inlineEnum);
 		writeNullableString(output, object.optionalComponents);
 		var nullableResult = object.nullableResult;
-		output.writeByte(nullableResult == null ? 0 : 1);
+		output.writeUInt8(nullableResult == null ? 0 : 1);
 		if (nullableResult != null)
 			IrTypeCodec.writeType(output, nullableResult, 0);
 		writeStrings(output, object.optionalFields ?? []);
 	}
 
-	public static function writeObjectField(output:ByteWriter, field:IrObjectField):Void {
+	public static function writeObjectField(output:BytesWriter, field:IrObjectField):Void {
 		IrTypeCodec.writeString(output, field.name);
 		IrTypeCodec.writeType(output, field.type, 0);
 		var fieldLayout = field.nativeLayout;
-		output.writeByte(fieldLayout == null ? 0 : 1);
+		output.writeUInt8(fieldLayout == null ? 0 : 1);
 		if (fieldLayout != null) {
 			output.writeInt32(fieldLayout.offset);
 			output.writeInt32(fieldLayout.size);
 			output.writeInt32(fieldLayout.alignment);
-			output.writeByte(fieldLayout.signed ? 1 : 0);
-			output.writeByte(fieldLayout.inlineRecord ? 1 : 0);
+			output.writeUInt8(fieldLayout.signed ? 1 : 0);
+			output.writeUInt8(fieldLayout.inlineRecord ? 1 : 0);
 		}
-		output.writeByte(field.nonNull == true ? 1 : 0);
+		output.writeUInt8(field.nonNull == true ? 1 : 0);
 	}
 
-	static function writeObjects(output:ByteWriter, objects:Array<IrObject>):Void {
+	static function writeObjects(output:BytesWriter, objects:Array<IrObject>):Void {
 		writeCount(output, objects.length);
 		for (object in objects)
 			writeObjectEntry(output, object);
 	}
 
-	static function readObjects(input:ByteReader, limit:Int):Array<IrObject> {
+	static function readObjects(input:BytesReader, limit:Int):Array<IrObject> {
 		var result:Array<IrObject> = [];
 		for (_ in 0...readCount(input)) {
 			var name = IrTypeCodec.readString(input, limit),
-				isValue = input.readByte() != 0,
+				isValue = input.readUInt8() != 0,
 				base = readNullableString(input, limit),
 				interfaces = readStrings(input, limit),
 				nativeLayout:Null<compiler.ir.Ir.IrObjectNativeLayout> = null;
@@ -426,7 +426,7 @@ class CanonicalIrCodec {
 		return result;
 	}
 
-	public static function writeInterfaceEntry(output:ByteWriter, interfaceDecl:IrInterface):Void {
+	public static function writeInterfaceEntry(output:BytesWriter, interfaceDecl:IrInterface):Void {
 		IrTypeCodec.writeString(output, interfaceDecl.name);
 		writeStrings(output, interfaceDecl.bases);
 		writeCount(output, interfaceDecl.methods.length);
@@ -437,13 +437,13 @@ class CanonicalIrCodec {
 		}
 	}
 
-	static function writeInterfaces(output:ByteWriter, interfaces:Array<IrInterface>):Void {
+	static function writeInterfaces(output:BytesWriter, interfaces:Array<IrInterface>):Void {
 		writeCount(output, interfaces.length);
 		for (interfaceDecl in interfaces)
 			writeInterfaceEntry(output, interfaceDecl);
 	}
 
-	static function readInterfaces(input:ByteReader, limit:Int):Array<IrInterface> {
+	static function readInterfaces(input:BytesReader, limit:Int):Array<IrInterface> {
 		var result:Array<IrInterface> = [];
 		for (_ in 0...readCount(input)) {
 			var methods:Array<IrInterfaceMethod> = [],
@@ -460,13 +460,13 @@ class CanonicalIrCodec {
 		return result;
 	}
 
-	public static function writeEnumEntry(output:ByteWriter, enumDecl:IrEnum):Void {
+	public static function writeEnumEntry(output:BytesWriter, enumDecl:IrEnum):Void {
 		IrTypeCodec.writeString(output, enumDecl.name);
-		output.writeByte(enumDecl.isRecursive == true ? 1 : 0);
-		output.writeByte(enumDecl.inlineStorage == null ? 0 : 1);
+		output.writeUInt8(enumDecl.isRecursive == true ? 1 : 0);
+		output.writeUInt8(enumDecl.inlineStorage == null ? 0 : 1);
 		if (enumDecl.inlineStorage != null)
 			IrTypeCodec.writeString(output, enumDecl.inlineStorage);
-		output.writeByte(enumDecl.declaration == null ? 0 : 1);
+		output.writeUInt8(enumDecl.declaration == null ? 0 : 1);
 		if (enumDecl.declaration != null)
 			IrTypeCodec.writeString(output, enumDecl.declaration);
 		writeCount(output, enumDecl.cases.length);
@@ -476,25 +476,25 @@ class CanonicalIrCodec {
 		}
 	}
 
-	static function writeEnums(output:ByteWriter, enums:Array<IrEnum>):Void {
+	static function writeEnums(output:BytesWriter, enums:Array<IrEnum>):Void {
 		writeCount(output, enums.length);
 		for (enumDecl in enums)
 			writeEnumEntry(output, enumDecl);
 	}
 
-	static function readEnums(input:ByteReader, limit:Int):Array<IrEnum> {
+	static function readEnums(input:BytesReader, limit:Int):Array<IrEnum> {
 		var result:Array<IrEnum> = [];
 		for (_ in 0...readCount(input)) {
 			var cases:Array<IrEnumCase> = [],
 				name = IrTypeCodec.readString(input, limit),
-				recursive = input.readByte();
+				recursive = input.readUInt8();
 			if (recursive > 1)
 				throw new InternalError("Invalid enum recursion flag");
-			var hasStorage = input.readByte();
+			var hasStorage = input.readUInt8();
 			if (hasStorage > 1)
 				throw new InternalError("Invalid inline enum storage flag");
 			var storage = hasStorage == 0 ? null : IrTypeCodec.readString(input, limit);
-			var hasDeclaration = input.readByte();
+			var hasDeclaration = input.readUInt8();
 			if (hasDeclaration > 1)
 				throw new InternalError("Invalid enum base declaration flag");
 			var declaration = hasDeclaration == 0 ? null : IrTypeCodec.readString(input, limit);
@@ -511,31 +511,31 @@ class CanonicalIrCodec {
 		return result;
 	}
 
-	public static function writeStaticFieldEntry(output:ByteWriter, field:IrStaticField):Void {
+	public static function writeStaticFieldEntry(output:BytesWriter, field:IrStaticField):Void {
 		IrTypeCodec.writeString(output, field.name);
 		IrTypeCodec.writeType(output, field.type, 0);
-		output.writeByte(field.nonNull == true ? 1 : 0);
+		output.writeUInt8(field.nonNull == true ? 1 : 0);
 	}
 
-	static function writeStaticFields(output:ByteWriter, fields:Array<IrStaticField>):Void {
+	static function writeStaticFields(output:BytesWriter, fields:Array<IrStaticField>):Void {
 		writeCount(output, fields.length);
 		for (field in fields)
 			writeStaticFieldEntry(output, field);
 	}
 
-	static function readStaticFields(input:ByteReader, limit:Int):Array<IrStaticField> {
+	static function readStaticFields(input:BytesReader, limit:Int):Array<IrStaticField> {
 		var result:Array<IrStaticField> = [];
 		for (_ in 0...readCount(input)) {
 			var name = IrTypeCodec.readString(input, limit),
 				type = IrTypeCodec.readType(input, limit, 0),
-				nonNull = input.readByte() != 0;
+				nonNull = input.readUInt8() != 0;
 			result.push(nonNull ? {name: name, type: type, nonNull: true} : {name: name, type: type});
 		}
 		return result;
 	}
 
 	/** The class ids the backends read (`IrProgram.classIds`): sorted by name, so equal programs encode alike, then the next id and the rule. */
-	static function writeClassIds(output:ByteWriter, state:IrClassIdState):Void {
+	static function writeClassIds(output:BytesWriter, state:IrClassIdState):Void {
 		var names = [for (name in state.ids.keys()) name];
 		names.sort(Reflect.compare);
 		writeCount(output, names.length);
@@ -544,10 +544,10 @@ class CanonicalIrCodec {
 			output.writeInt32(cast state.ids.get(name));
 		}
 		output.writeInt32(state.next);
-		output.writeByte(state.ofProgram ? 1 : 0);
+		output.writeUInt8(state.ofProgram ? 1 : 0);
 	}
 
-	static function readClassIds(input:ByteReader, limit:Int):IrClassIdState {
+	static function readClassIds(input:BytesReader, limit:Int):IrClassIdState {
 		var ids:Map<String, Int> = [];
 		for (_ in 0...readCount(input)) {
 			var name = IrTypeCodec.readString(input, limit), id = input.readInt32();
@@ -556,11 +556,11 @@ class CanonicalIrCodec {
 			ids.set(name, id);
 		}
 		// The tree a program numbering came from is the session's, not the program's: a decoded one is numbered again.
-		var next = input.readInt32(), ofProgram = input.readByte() == 1;
+		var next = input.readInt32(), ofProgram = input.readUInt8() == 1;
 		return {ids: ids, next: next, ofProgram: ofProgram, parents: null, subtrees: null};
 	}
 
-	static function writeFunctions(output:ByteWriter, functions:Array<IrFunction>):Void {
+	static function writeFunctions(output:BytesWriter, functions:Array<IrFunction>):Void {
 		writeCount(output, functions.length);
 		for (fn in functions) {
 			var bytes = IrBodyCodec.encode(fn);
@@ -569,60 +569,60 @@ class CanonicalIrCodec {
 		}
 	}
 
-	static function readFunctions(input:ByteReader, limit:Int):Array<IrFunction> {
+	static function readFunctions(input:BytesReader, limit:Int):Array<IrFunction> {
 		var result:Array<IrFunction> = [];
 		for (_ in 0...readCount(input)) {
 			var length = input.readInt32();
 			if (length < 0 || length > limit - input.position)
 				throw new InternalError("Invalid canonical IR function length");
-			result.push(IrBodyCodec.decode(input.read(length)));
+			result.push(IrBodyCodec.decode(input.readBytes(length)));
 		}
 		return result;
 	}
 
-	static function writeTypes(output:ByteWriter, types:Array<IrType>):Void {
+	static function writeTypes(output:BytesWriter, types:Array<IrType>):Void {
 		writeCount(output, types.length);
 		for (type in types)
 			IrTypeCodec.writeType(output, type, 0);
 	}
 
-	static function readTypes(input:ByteReader, limit:Int):Array<IrType> {
+	static function readTypes(input:BytesReader, limit:Int):Array<IrType> {
 		var result:Array<IrType> = [];
 		for (_ in 0...readCount(input))
 			result.push(IrTypeCodec.readType(input, limit, 0));
 		return result;
 	}
 
-	static function writeStrings(output:ByteWriter, values:Array<String>):Void {
+	static function writeStrings(output:BytesWriter, values:Array<String>):Void {
 		writeCount(output, values.length);
 		for (value in values)
 			IrTypeCodec.writeString(output, value);
 	}
 
-	static function readStrings(input:ByteReader, limit:Int):Array<String> {
+	static function readStrings(input:BytesReader, limit:Int):Array<String> {
 		var result:Array<String> = [];
 		for (_ in 0...readCount(input))
 			result.push(IrTypeCodec.readString(input, limit));
 		return result;
 	}
 
-	static function writeNullableString(output:ByteWriter, value:Null<String>):Void {
-		output.writeByte(value == null ? 0 : 1);
+	static function writeNullableString(output:BytesWriter, value:Null<String>):Void {
+		output.writeUInt8(value == null ? 0 : 1);
 		if (value != null)
 			IrTypeCodec.writeString(output, value);
 	}
 
-	static function writeFixedLayout(output:ByteWriter, value:Null<compiler.ir.Ir.IrCNativeFixedLayout>):Void {
-		output.writeByte(value == null ? 0 : 1);
+	static function writeFixedLayout(output:BytesWriter, value:Null<compiler.ir.Ir.IrCNativeFixedLayout>):Void {
+		output.writeUInt8(value == null ? 0 : 1);
 		if (value != null) {
 			output.writeInt32(value.size);
 			output.writeInt32(value.alignment);
-			output.writeByte(value.pointerFree ? 1 : 0);
+			output.writeUInt8(value.pointerFree ? 1 : 0);
 		}
 	}
 
-	static function readFixedLayout(input:ByteReader):Null<compiler.ir.Ir.IrCNativeFixedLayout> {
-		return switch input.readByte() {
+	static function readFixedLayout(input:BytesReader):Null<compiler.ir.Ir.IrCNativeFixedLayout> {
+		return switch input.readUInt8() {
 			case 0: null;
 			case 1: {
 				size: input.readInt32(),
@@ -633,29 +633,29 @@ class CanonicalIrCodec {
 		};
 	}
 
-	static function readNullableString(input:ByteReader, limit:Int):Null<String> {
-		return switch input.readByte() {
+	static function readNullableString(input:BytesReader, limit:Int):Null<String> {
+		return switch input.readUInt8() {
 			case 0: null;
 			case 1: IrTypeCodec.readString(input, limit);
 			default: throw new InternalError("Invalid nullable canonical IR string");
 		};
 	}
 
-	static function readByteBool(input:ByteReader):Bool {
-		return switch input.readByte() {
+	static function readByteBool(input:BytesReader):Bool {
+		return switch input.readUInt8() {
 			case 0: false;
 			case 1: true;
 			default: throw new InternalError("Invalid canonical IR boolean");
 		};
 	}
 
-	public static function writeCount(output:ByteWriter, count:Int):Void {
+	public static function writeCount(output:BytesWriter, count:Int):Void {
 		if (count < 0 || count > MAX_ITEMS)
 			throw new InternalError("Canonical IR collection is too large");
 		output.writeInt32(count);
 	}
 
-	static function readCount(input:ByteReader):Int {
+	static function readCount(input:BytesReader):Int {
 		var count = input.readInt32();
 		if (count < 0 || count > MAX_ITEMS)
 			throw new InternalError("Invalid canonical IR collection size");

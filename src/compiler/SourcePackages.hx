@@ -1,5 +1,6 @@
 package compiler;
 
+import compiler.core.DiskFiles;
 import compiler.core.Paths;
 
 /**
@@ -42,7 +43,7 @@ class SourcePackages {
 	final owners:Map<String, Null<{name:String, file:String}>> = [];
 
 	/** Guards `owners`, which the threads typing bodies in parallel fill as they check internal access. */
-	final ownersLock = new sys.thread.Mutex();
+	final ownersLock = new std.thread.Mutex();
 	final friends:Map<String, Array<String>> = [];
 	final compatByPackage:Map<String, Bool> = [];
 
@@ -111,5 +112,5 @@ class SourcePackages {
 	}
 
 	public static function absolute(path:String):String
-		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([DiskFiles.workingDirectory(), path]));
 }

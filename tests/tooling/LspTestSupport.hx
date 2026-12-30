@@ -11,7 +11,7 @@ import haxe.Json;
 import haxe.io.Path;
 import workspace.FileUri;
 
-/** Shared helpers for the split LSP tooling suites (`LspProtocolMain`, `LspRecoveryNavigationMain`, `LspWorkspaceManifestMain`). */
+/** Shared helpers for the LSP tooling suites. The focused ones call the server through `LspTestClient`, which limits each call. */
 class LspTestSupport {
 	/**
 		The UTF-8 byte offset of the first `needle` in `text` that starts at byte `from` or later, as compiler spans and

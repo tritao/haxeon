@@ -8,8 +8,8 @@ import compiler.ir.IrFunction;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.codec.IrTypeCodec;
 import std.bytes.Bytes;
-import compiler.core.ByteReader;
-import compiler.core.ByteWriter;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
 import compiler.backend.wasm.WasmTypeIdPlan;
 
 typedef WasmFunctionIdentity = {
@@ -65,9 +65,9 @@ class WasmPatch {
 			for (name in selected.keys())
 				if (!byName.exists(name))
 					throw new InternalError('Unknown changed Wasm function "$name"');
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		output.writeString("HWP");
-		output.writeByte(VERSION);
+		output.writeUInt8(VERSION);
 		var entries = selected == null ? all : [for (entry in all) if (selected.exists(entry.name)) entry];
 		output.writeInt32(entries.length);
 		for (entry in entries) {
@@ -75,28 +75,28 @@ class WasmPatch {
 			output.writeInt32(entry.stableId);
 			IrTypeCodec.writeString(output, entry.signature);
 		}
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	/** Maps the stable function names used by host-side table publication to slots. */
 	public static function tableManifest(slots:Map<String, Int>):Bytes {
 		var names = [for (name in slots.keys()) name];
 		names.sort(Reflect.compare);
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		output.writeString("HWT");
-		output.writeByte(VERSION);
+		output.writeUInt8(VERSION);
 		output.writeInt32(names.length);
 		for (name in names) {
 			IrTypeCodec.writeString(output, name);
 			output.writeInt32(stableId(name));
 			output.writeInt32(requiredSlot(slots, name));
 		}
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	public static function readManifest(bytes:Bytes):Array<WasmFunctionIdentity> {
-		var input = new ByteReader(bytes);
-		if (input.readString(3) != "HWP" || input.readByte() != VERSION)
+		var input = new BytesReader(bytes);
+		if (input.readString(3) != "HWP" || input.readUInt8() != VERSION)
 			throw new InternalError("Invalid Wasm patch manifest");
 		var result:Array<WasmFunctionIdentity> = [];
 		for (_ in 0...readCount(input, bytes.length)) {
@@ -113,8 +113,8 @@ class WasmPatch {
 	}
 
 	public static function readTableManifest(bytes:Bytes):Array<WasmTableIdentity> {
-		var input = new ByteReader(bytes);
-		if (input.readString(3) != "HWT" || input.readByte() != VERSION)
+		var input = new BytesReader(bytes);
+		if (input.readString(3) != "HWT" || input.readUInt8() != VERSION)
 			throw new InternalError("Invalid Wasm table manifest");
 		var result:Array<WasmTableIdentity> = [];
 		for (_ in 0...readCount(input, bytes.length)) {
@@ -155,7 +155,7 @@ class WasmPatch {
 		return hash;
 	}
 
-	static function readCount(input:ByteReader, limit:Int):Int {
+	static function readCount(input:BytesReader, limit:Int):Int {
 		var count = input.readInt32();
 		if (count < 0 || count > 0x100000 || input.position > limit)
 			throw new InternalError("Invalid Wasm patch manifest count");

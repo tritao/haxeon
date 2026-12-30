@@ -11,6 +11,7 @@ import compiler.modules.ModuleState;
 import compiler.modules.SharedHelperModule;
 import compiler.semantic.ModuleAnalyzer;
 import compiler.semantic.ModuleCanonicalizer;
+import std.time.Clock;
 
 /**
  * Module graph resolution phase of the frontend: reachability caching, module-set invalidation,
@@ -355,5 +356,5 @@ class FrontendGraphPhase {
 	}
 
 	static inline function now():Float
-		return Sys.time() * 1000.0;
+		return Clock.unixTime() * 1000.0;
 }

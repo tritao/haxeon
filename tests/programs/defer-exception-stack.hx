@@ -40,7 +40,8 @@ function retainsPrimaryStack(run:Void->Void):Bool {
 		return error == "primary";
 		#else
 		var stack = haxe.CallStack.toString(haxe.CallStack.exceptionStack());
-		return error == "primary" && stack.indexOf("primaryFailure") >= 0 && stack.indexOf("cleanupFailure") < 0;
+		return error == "primary" && stack.utf8Bytes().indexOf("primaryFailure") >= 0
+			&& stack.utf8Bytes().indexOf("cleanupFailure") < 0;
 		#end
 	}
 	return false;

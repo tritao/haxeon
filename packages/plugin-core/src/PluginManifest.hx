@@ -4,6 +4,7 @@ import std.collections.ReadonlyArray;
 import std.fs.Files;
 import std.fs.Path;
 import std.toml.Toml;
+import std.toml.TomlTable;
 import std.toml.TomlValue;
 
 /**
@@ -41,11 +42,41 @@ struct PluginManifest {
 	/** Optional host targets this plugin supports (e.g. `["editor"]`, `["headless"]`); empty matches all targets. */
 	public final targets:ReadonlyArray<String> = [];
 
+	/** Parsed TOML root table when loaded from `plugin.toml` or `haxeon.toml`, enabling single-pass host sections. */
+	public final rawTable:Null<TomlTable> = null;
+
 	/** Default filename for directory-based declarative plugin manifests. */
 	public static inline final MANIFEST_FILE = "plugin.toml";
 
 	/** Optional package manifest filename that may carry a `[plugin]` table. */
 	public static inline final PACKAGE_FILE = "haxeon.toml";
+
+	/** Returns the `[plugin]` table when present, otherwise the root TOML table (or `null` for standalone `.hx`). */
+	public function pluginSection():Null<TomlTable> {
+		var root = rawTable;
+		return root == null ? null : (root.table("plugin") ?? root);
+	}
+
+	/** Reads a host-specific TOML table from `[plugin]` (or top-level) without re-parsing the manifest file. */
+	public function hostTable(name:String):Null<TomlTable> {
+		var section = pluginSection();
+		var found = section?.table(name);
+		return found ?? rawTable?.table(name);
+	}
+
+	/** Reads a host-specific TOML array (for example `[[commands]]`) without re-parsing the manifest file. */
+	public function hostArray(name:String):Null<Array<TomlValue>> {
+		var section = pluginSection();
+		var found = section?.array(name);
+		return found ?? rawTable?.array(name);
+	}
+
+	/** Reads a host-specific TOML string field without re-parsing the manifest file. */
+	public function hostString(name:String):Null<String> {
+		var section = pluginSection();
+		var found = section?.string(name);
+		return found ?? rawTable?.string(name);
+	}
 
 	/** Returns whether this manifest is compatible with `target` (empty `targets` matches every target). */
 	public function matchesTarget(target:Null<String>):Bool {
@@ -65,7 +96,8 @@ struct PluginManifest {
 	public static function fromSourceFile(sourcePath:String, apiVersion:Int = 1):PluginManifest {
 		var stem = fileStem(sourcePath);
 		var dir = parentDir(sourcePath);
-		return PluginManifest("user." + stem.toLowerCase(), "0.1.0", apiVersion, "", stem, [sourcePath], [], [], dir, []);
+		return PluginManifest("user." + stem.toLowerCase(), "0.1.0", apiVersion, "", stem, [sourcePath], [], [], dir,
+			[]);
 	}
 
 	/** Loads and parses a `plugin.toml` (or `haxeon.toml` with `[plugin]`) manifest file from disk. */
@@ -86,6 +118,14 @@ struct PluginManifest {
 			case Ok(table): table;
 			case Err(err): return Err('Invalid plugin manifest TOML: $err');
 		};
+		return parseTomlTable(root, baseDir);
+	}
+
+	/**
+		Builds a `PluginManifest` from an already-parsed TOML `root` table, resolving relative `sources`
+		against `baseDir` and retaining `root` in `rawTable` so hosts never need to parse TOML twice.
+	 **/
+	public static function parseTomlTable(root:TomlTable, baseDir:String):Result<PluginManifest, String> {
 		var pkgTable = root.table("package");
 		var pluginTable = root.table("plugin") ?? root;
 
@@ -119,7 +159,7 @@ struct PluginManifest {
 		var capabilities = readStringArray(pluginTable.array("capabilities"));
 		var targets = readStringArray(pluginTable.array("targets"));
 		return Ok(PluginManifest(id, version, apiVersion, displayName, entry, resolvedSources, dependsOn, capabilities,
-			baseDir, targets));
+			baseDir, targets, root));
 	}
 
 	/**
@@ -146,9 +186,10 @@ struct PluginManifest {
 					}
 				} else {
 					var pkgPath = entryPath.join(PACKAGE_FILE).toString();
-					if (isFile(pkgPath) && hasPluginSection(pkgPath)) {
-						switch loadTomlFile(pkgPath) {
-							case Ok(manifest): found.push(manifest);
+					if (isFile(pkgPath)) {
+						switch loadPackageManifestIfPresent(pkgPath) {
+							case Ok(manifest) if (manifest != null): found.push(manifest);
+							case Ok(_):
 							case Err(err): return Err(err);
 						}
 					}
@@ -173,9 +214,10 @@ struct PluginManifest {
 					}
 				} else {
 					var directPkg = dirPath.join(PACKAGE_FILE).toString();
-					if (isFile(directPkg) && hasPluginSection(directPkg)) {
-						switch loadTomlFile(directPkg) {
-							case Ok(manifest): Ok([manifest]);
+					if (isFile(directPkg)) {
+						switch loadPackageManifestIfPresent(directPkg) {
+							case Ok(manifest) if (manifest != null): Ok([manifest]);
+							case Ok(_): discoverDirectory(path, defaultApiVersion);
 							case Err(err): Err(err);
 						}
 					} else {
@@ -201,13 +243,20 @@ struct PluginManifest {
 	/** Discovers manifests at `path` and filters to those matching `target` (empty `targets` always matches). */
 	public static function discoverPathForTarget(path:String, target:Null<String>,
 			defaultApiVersion:Int = 1):Result<Array<PluginManifest>, String> {
-		var all = discoverPath(path, defaultApiVersion)?;
-		if (target == null || target.trim().isEmpty())
-			return Ok(all);
+		return discoverPathsForTarget([path], target, defaultApiVersion);
+	}
+
+	/** Discovers manifests across multiple `paths` in order and filters to those matching `target`. */
+	public static function discoverPathsForTarget(paths:ReadonlyArray<String>, target:Null<String>,
+			defaultApiVersion:Int = 1):Result<Array<PluginManifest>, String> {
 		var filtered:Array<PluginManifest> = [];
-		for (manifest in all) {
-			if (manifest.matchesTarget(target))
-				filtered.push(manifest);
+		var filterActive = target != null && !target.trim().isEmpty();
+		for (path in paths) {
+			var all = discoverPath(path, defaultApiVersion)?;
+			for (manifest in all) {
+				if (!filterActive || manifest.matchesTarget(target))
+					filtered.push(manifest);
+			}
 		}
 		return Ok(filtered);
 	}
@@ -219,14 +268,20 @@ struct PluginManifest {
 		};
 	}
 
-	static function hasPluginSection(path:String):Bool {
-		return switch Files.readText(path) {
-			case Ok(text):
-				switch Toml.parse(text) {
-					case Ok(table): table.table("plugin") != null;
-					case Err(_): false;
-				};
-			case Err(_): false;
+	static function loadPackageManifestIfPresent(path:String):Result<Null<PluginManifest>, String> {
+		var text = switch Files.readText(path) {
+			case Ok(content): content;
+			case Err(_): return Ok(null);
+		};
+		var root = switch Toml.parse(text) {
+			case Ok(table): table;
+			case Err(_): return Ok(null);
+		};
+		if (root.table("plugin") == null)
+			return Ok(null);
+		return switch parseTomlTable(root, parentDir(path)) {
+			case Ok(manifest): Ok(manifest);
+			case Err(err): Err(err);
 		};
 	}
 

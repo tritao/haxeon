@@ -5,6 +5,7 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolMap;
 
 /** What a call can do to the wasm32 heap. */
 private enum abstract CallEffect(Int) {
@@ -34,6 +35,9 @@ class WasmLinearSafepointAudit {
 	/** The functions lowered from the program, by index: each may allocate. */
 	final program:Map<Int, Bool>;
 
+	/** Of those, the ones that cannot collect and return (`WasmGcRoots.nonCollecting`), which their own audit holds them to. */
+	final quiet:Map<Int, Bool>;
+
 	/** `std.RuntimeError.raise`, or -1 in a module that cannot throw. */
 	final raise:Int;
 
@@ -42,24 +46,28 @@ class WasmLinearSafepointAudit {
 
 	final effects:Map<Int, CallEffect> = [];
 
-	function new(module:WasmModule, program:Map<Int, Bool>, raise:Int, allocating:Array<Int>) {
+	function new(module:WasmModule, program:Map<Int, Bool>, quiet:Map<Int, Bool>, raise:Int, allocating:Array<Int>) {
 		this.module = module;
 		this.program = program;
+		this.quiet = quiet;
 		this.raise = raise;
 		this.allocating = allocating;
 	}
 
-	public static function of(context:WasmLinearContext):WasmLinearSafepointAudit {
-		var program:Map<Int, Bool> = [];
+	public static function of(context:WasmLinearContext, quietSymbols:SymbolMap<Bool>):WasmLinearSafepointAudit {
+		var program:Map<Int, Bool> = [],
+			quiet:Map<Int, Bool> = [];
 		for (fn in context.program.functions) {
 			var index = context.functions.get(fn.name);
 			// These two have hand-written bodies (WasmLinearClosureAdapters), read like the runtime's.
 			if (index != null && fn.name != WasmLinearClosureAdapters.SIGNATURE_FUNCTION
 				&& fn.name != WasmClosureIdentity.FUNCTION)
 				program.set(index, true);
+			if (index != null && quietSymbols.exists(fn.symbol.symbolId()))
+				quiet.set(index, true);
 		}
 		var raise = context.functions.get(StdlibNames.RUNTIME_ERROR_RAISE);
-		return new WasmLinearSafepointAudit(context.module, program, raise == null ? -1 : raise,
+		return new WasmLinearSafepointAudit(context.module, program, quiet, raise == null ? -1 : raise,
 			[context.heapAllocFunction, context.collectorFunction]);
 	}
 
@@ -142,7 +150,7 @@ class WasmLinearSafepointAudit {
 		while (pending.length > 0 && result != Allocates) {
 			var current = pending[pending.length - 1];
 			pending.truncate(pending.length - 1);
-			if (current == raise)
+			if (current == raise || quiet.exists(current))
 				result = Raises;
 			else if (current < module.imports.length || program.exists(current) || allocating.indexOf(current) >= 0)
 				// An import may call back into an export.

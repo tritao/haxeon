@@ -34,8 +34,8 @@ class Main {
 		Unsafe.take(t); // passing null to unsafe
 		var uf:String = new Unsafe().f;
 		var l:Null<String> = o.c;
-		var len = l.length; // field access on nullable
-		var len2 = l == null ? 0 : l.length; // checked
+		var len = l.byteLength(); // field access on nullable
+		var len2 = l == null ? 0 : l.byteLength(); // checked
 		var q:String = l ?? "d"; // ??
 		if (o.c != null) arg(o.c); // field narrowing (Strict: no)
 		var m = new Map<String, String>();

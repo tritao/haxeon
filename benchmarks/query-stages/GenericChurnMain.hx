@@ -35,8 +35,8 @@ class GenericChurnMain {
 		var expressions = [
 			"42",
 			"Lib.pick(42,1)",
-			'Lib.pick(40,1) + Lib.pick("aa","b").length',
-			'Lib.pick("aa","b").length + 40'
+			'Lib.pick(40,1) + Lib.pick("aa","b").byteLength()',
+			'Lib.pick("aa","b").byteLength() + 40'
 		];
 		var sources = [for (expr in expressions) 'function main():Int return $expr;'];
 		var counts = [0, 1, 2, 1];

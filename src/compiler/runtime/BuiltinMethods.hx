@@ -31,8 +31,7 @@ class BuiltinMethods {
 				"replace", "padStart", "padEnd", "repeat", "lines", "startIndex", "endIndex", "indexAfter",
 				"indexBefore", "codePointAt", "find", "contains", "findLast", "splitOnce", "splitOnceLast", "slice",
 				"byteLength", "codePointCount", "codePoints", "utf8Bytes", "utf16Units", "indices", "graphemes",
-				"toLowerCase", "toUpperCase", "charAt", "charCodeAt", "indexOf", "lastIndexOf", "substr", "substring",
-				"split"
+				"toLowerCase", "toUpperCase", "split"
 			]
 		},
 		// Apart from the String methods every program calls, so that the span types load only with a call of one of these.

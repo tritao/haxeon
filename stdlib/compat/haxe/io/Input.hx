@@ -85,11 +85,10 @@ class Input {
 			while ((last = readByte()) != "\n".code)
 				buffer.addByte(last);
 			line = buffer.getBytes().toString();
-			if (line.length > 0 && StringTools.fastCodeAt(line, line.length - 1) == "\r".code)
-				line = line.substr(0, line.length - 1);
+			line = line.removeSuffix("\r");
 		} catch (end:Eof) {
 			line = buffer.getBytes().toString();
-			if (line.length == 0)
+			if (line.isEmpty())
 				throw end;
 		}
 		return line;

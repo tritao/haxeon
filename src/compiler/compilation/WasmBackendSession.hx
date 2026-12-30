@@ -15,6 +15,7 @@ import compiler.core.CancellationToken;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
 import std.bytes.Bytes;
+import std.time.Clock;
 
 /**
  * The Wasm backend of a compilation session (`wasm32`, `wasm-gc`). A build runs the Wasm backend on the final IR and nothing of
@@ -111,7 +112,7 @@ class WasmBackendSession implements BackendSession {
 			token:Null<CancellationToken>):BackendAssemblyResult {
 		var allocationAtStart = AllocationMeter.sample();
 		compiler.ir.analysis.IrReachability.IrReachabilityReport.report("final program", ir);
-		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Sys.time() * 1000.0;
+		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
 		var opts = options(context);
 		var session = context.session, manifestStore = session == null ? null : session.storedWasmManifest;
@@ -126,7 +127,7 @@ class WasmBackendSession implements BackendSession {
 			lastBytes = bytes;
 			// Unchanged: the module is the bytes of the one this session built last.
 			var unchanged = last != null && last.compare(bytes) == 0;
-			var builtAt = Sys.time() * 1000.0;
+			var builtAt = Clock.unixTime() * 1000.0;
 			if (token != null)
 				token.check();
 			return {
@@ -174,7 +175,7 @@ class WasmBackendSession implements BackendSession {
 		lastBytes = bytes;
 		// Unchanged: the module is the bytes of the one this session built last.
 		var unchanged = last != null && last.compare(bytes) == 0;
-		var builtAt = Sys.time() * 1000.0;
+		var builtAt = Clock.unixTime() * 1000.0;
 		if (token != null)
 			token.check();
 		return {

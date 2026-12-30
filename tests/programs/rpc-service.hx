@@ -45,7 +45,7 @@ class GreeterImpl implements Greeter {
 		return request.length;
 
 	public function check(request:Query):Checked
-		return request.name.length > 3 ? TooLong(3) : Accepted({text: request.name});
+		return request.name.byteLength() > 3 ? TooLong(3) : Accepted({text: request.name});
 
 	public function later(request:Query):Future<Answer> {
 		var promise = new Promise<Answer>();

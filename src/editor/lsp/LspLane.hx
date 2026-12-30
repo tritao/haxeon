@@ -4,6 +4,7 @@ import std.thread.Mutex;
 import std.thread.Semaphore;
 import std.thread.Thread;
 import std.thread.Thread.ThreadUrgency;
+import std.time.Clock;
 
 /**
  * A thread that handles messages one at a time, in the order they were submitted, apart from the compiler's worker. What the
@@ -12,7 +13,7 @@ import std.thread.Thread.ThreadUrgency;
 class LspLane<T> {
 	final handle:(T) -> Void;
 
-	/** When `idle` is to run if no message comes first (`Sys.time`), null for never. */
+	/** When `idle` is to run if no message comes first (`Clock.unixTime`), null for never. */
 	final due:() -> Null<Float>;
 
 	final idle:() -> Void;
@@ -63,7 +64,7 @@ class LspLane<T> {
 				if (deadline == null)
 					arrived.acquire();
 				else
-					woken = arrived.tryAcquire(Math.max(0, deadline - Sys.time()));
+					woken = arrived.tryAcquire(Math.max(0, deadline - Clock.unixTime()));
 				if (!woken) {
 					idle();
 					continue;

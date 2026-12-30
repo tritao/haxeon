@@ -81,7 +81,7 @@ class Main {
 			old.objects.set(keys[i % keys.length], fresh(n + 6));
 			old.shape = Pair(Named("n" + n, fresh(n + 7)), Leaf);
 			var captured = fresh(n + 8);
-			old.callback = () -> captured.label.length;
+			old.callback = () -> captured.label.byteLength();
 			var copy = old.items.copy();
 			old.items = copy.concat([fresh(n + 9)]);
 			old.items.insert(0, fresh(n + 10));
@@ -118,7 +118,7 @@ class Main {
 				default:
 					throw "shape kind " + i;
 			}
-			if (old.callback() != ("fresh " + (n + 8)).length) throw "callback " + i;
+			if (old.callback() != ("fresh " + (n + 8)).byteLength()) throw "callback " + i;
 			if (old.value.inner.label != "fresh " + (n + 13)) throw "anon " + i;
 			// slot i took a box at step i, then slot 0 a whole value at the last step
 			var expected = i == 0 ? round * 1000 + slots.length - 1 + 15 : n + 14;
@@ -164,7 +164,7 @@ class Main {
 			// Churn, so collections also land between the stores of the next round.
 			var churn = 0;
 			for (k in 0...2000)
-				churn += fresh(k).label.length;
+				churn += fresh(k).label.byteLength();
 			total += check(round) + churn % 2;
 		}
 		Sys.println("stores checked " + total);

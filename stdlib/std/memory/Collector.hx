@@ -161,41 +161,38 @@ class Collector {
 
 	/**
 	 * Turns concurrent marking on or off, and returns whether it is on. Turning it on collects once with the world
-	 * stopped; turning it off drops a mark under way. It stays off in a build without threads and alongside young
-	 * collections, evacuation or the collector's checking modes.
+	 * stopped, which turns young collections off; turning it off drops a mark under way. It stays off in a build without
+	 * threads and alongside `HL_GC_YOUNG=1`, evacuation or the collector's checking modes.
 	 */
 	@:only(hl) @:hlNative("std",
 		"gc_set_concurrent_mark") public static extern function setConcurrentMark(enabled:Bool):Bool;
 
 	/**
-	 * Arranges collections as `policy` says, and returns whether the collector now follows it. `FullOnly`, `AutoYoung` and
-	 * `KeepYoung` first turn concurrent marking off. False from `FullOnly` without `HL_GC_YOUNG=0` (see `CollectorPolicy`);
-	 * from `KeepYoung`, which collects everything once, where the runtime or the program's code cannot take young
-	 * collections; and from `ConcurrentMark`, which collects once with the world stopped, in a build without threads and
-	 * alongside evacuation or the collector's checking modes.
+	 * Arranges collections as `policy` says, turning young collections and concurrent marking on or off while the program
+	 * runs, and returns whether the collector now follows it. `FullOnly`, `AutoYoung` and `KeepYoung` first turn
+	 * concurrent marking off. `FullOnly` collects everything once when young collections are on, and then they are off.
+	 * False from `AutoYoung` where the build or `HL_GC_YOUNG` has no young collections; from `KeepYoung`, which collects
+	 * everything once, where the runtime or the program's code cannot take them; and from `ConcurrentMark`, which
+	 * collects once with the world stopped, in a build without threads and alongside `HL_GC_YOUNG=1`, evacuation or the
+	 * collector's checking modes, leaving the policy as it was.
 	 */
 	@:only(hl) public static function setPolicy(policy:CollectorPolicy):Bool {
-		switch policy {
-			case FullOnly:
-				setConcurrentMark(false);
-				return Environment.variable("HL_GC_YOUNG") == "0";
-			case AutoYoung:
-				setConcurrentMark(false);
-				return true;
-			case KeepYoung:
-				setConcurrentMark(false);
-				return keepYoungCollections();
-			case ConcurrentMark:
-				return setConcurrentMark(true);
-		}
+		// The runtime's `HL_GC_POLICY_*` numbers.
+		return setPolicyNumber(switch policy {
+			case FullOnly: 0;
+			case AutoYoung: 1;
+			case KeepYoung: 2;
+			case ConcurrentMark: 3;
+		});
 	}
 
-	@:only(hl) @:hlNative("std", "gc_keep_young") static extern function keepYoungCollections():Bool;
+	@:only(hl) @:hlNative("std", "gc_set_policy") static extern function setPolicyNumber(policy:Int):Bool;
 
 	/**
 	 * Applies a high-level tuning preset (`Throughput`, `Interactive` or `LowMemory`), configuring the trigger floor,
 	 * live-data ratio, evacuation and concurrent marking together. Individual controls may be called afterwards to
-	 * refine the preset. `Interactive` turns concurrent marking on and the others turn it off, unless
+	 * refine the preset. `Interactive` turns concurrent marking on (`setPolicy(ConcurrentMark)`) and the others turn it
+	 * off (`setPolicy(AutoYoung)`), which leaves a `FullOnly` or `KeepYoung` policy as it is where marking was off, unless
 	 * `HAXEON_GC_CONCURRENT_MARK` (`1`/`true`/`yes`/`on` or `0`/`false`/`no`/`off`) or else `HL_GC_CONCURRENT_MARK`
 	 * (on only when `1`, as the runtime reads it at startup) is set: then that setting applies in every preset.
 	 */
@@ -207,30 +204,38 @@ class Collector {
 				setLiveTriggerRatio(1.0);
 				if (cm) {
 					presetEvacuationDisable();
-					setConcurrentMark(true);
+					presetMarking(true);
 				} else {
-					setConcurrentMark(false);
+					presetMarking(false);
 					presetEvacuation(true, 0.20, 0.25);
 				}
 			case Interactive:
 				// Evacuation and concurrent marking are mutually exclusive in the runtime: disable evacuation first so
-				// `setConcurrentMark(true)` can turn concurrent marking on when threads are available.
+				// concurrent marking can turn on when threads are available.
 				presetEvacuationDisable();
 				setMinimumTriggerBytes(32 * 1024 * 1024);
 				setLiveTriggerRatio(0.75);
-				setConcurrentMark(presetConcurrentMark(true));
+				presetMarking(presetConcurrentMark(true));
 			case LowMemory:
 				var cm = presetConcurrentMark(false);
 				setMinimumTriggerBytes(16 * 1024 * 1024);
 				setLiveTriggerRatio(0.50);
 				if (cm) {
 					presetEvacuationDisable();
-					setConcurrentMark(true);
+					presetMarking(true);
 				} else {
-					setConcurrentMark(false);
+					presetMarking(false);
 					presetEvacuation(true, 0.30, 0.15);
 				}
 		}
+	}
+
+	/** Turns concurrent marking on or off for a preset. Off where it is off already, so the young policy stays. */
+	@:only(hl) static function presetMarking(concurrent:Bool):Void {
+		if (concurrent)
+			setPolicy(ConcurrentMark);
+		else if (concurrentMark())
+			setPolicy(AutoYoung);
 	}
 
 	@:only(hl) static function presetEvacuationDisable():Void {

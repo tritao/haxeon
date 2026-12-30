@@ -32,14 +32,7 @@ Wasm GC defines `wasmgc`. Use `wasm-gc`, with the hyphen, for the project target
 Both targets support objects and inheritance, enums, arrays, maps, iterators, closures, dynamic values,
 strings, bytes and exceptions. Unsupported operations and native signatures produce a compile error.
 
-String storage remains UTF-8 for ABI transfers. `String.length`, `charCodeAt`,
-`charAt` and `substring` use UTF-16 coordinates on both targets, matching
-HashLink. Substrings selecting a surrogate half retain it through WTF-8
-storage. Every string holds its count of UTF-16 units from when it is made
-(added up for a concatenation, known for a literal, a substring or a number,
-counted only for text made from bytes), so `length` is a read, and an ASCII
-string, whose count is its byte length, is indexed directly: these methods
-cost what they do on HashLink.
+Strings are UTF-8, and their positions are code point boundaries, as on the other targets ([TEXT.md](TEXT.md)).
 `haxe.io.Bytes` still counts bytes. `EReg` reports UTF-16 match positions and
 consumes whole Unicode scalars.
 

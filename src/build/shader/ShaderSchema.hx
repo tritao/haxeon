@@ -1,7 +1,7 @@
 package build.shader;
 
+import compiler.core.DynamicJson;
 import compiler.core.UsageError;
-import haxe.Json;
 import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 
@@ -92,7 +92,7 @@ class ShaderSchema {
 
 	public static function parseJson(text:String, target:String, ?context:String):Array<Program> {
 		var label = context ?? "nkgpu-shader-reflection/1";
-		var root = ManifestObject.tryOf(Json.parse(text), label);
+		var root = ManifestObject.tryOf(DynamicJson.parse(text), label);
 		if (root == null)
 			throw invalid("schema", "string");
 		if (string(root, "schema") != "nkgpu-shader-reflection/1")

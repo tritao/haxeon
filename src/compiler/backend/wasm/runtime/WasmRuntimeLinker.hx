@@ -7,11 +7,11 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-import compiler.core.ByteWriter;
 import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import std.bytes.Bytes;
+import std.bytes.BytesWriter;
 
 /**
  * Links a precompiled runtime module into a module being built (docs/design/WASM_LINEAR_RUNTIME.md).
@@ -182,7 +182,7 @@ class WasmRuntimeLinker {
 	function relocate(start:Int, end:Int, targets:Array<Int>, types:Array<WasmFunctionType>, module:WasmModule,
 			entryFuelFunction:Null<Int>,
 			globalBase:Int, references:Array<WasmEncodedReference>):Bytes {
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		position = start;
 		var groups = u32();
 		for (_ in 0...groups) {
@@ -196,7 +196,7 @@ class WasmRuntimeLinker {
 		}
 		if (entryFuelFunction != null) {
 			flush(position);
-			output.writeByte(0x10);
+			output.writeUInt8(0x10);
 			references.push({at: output.length, index: entryFuelFunction, type: false});
 			writeU32(output, entryFuelFunction);
 			copied = position;
@@ -268,7 +268,7 @@ class WasmRuntimeLinker {
 			}
 		}
 		flush(end);
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	function u32():Int {
@@ -312,12 +312,12 @@ class WasmRuntimeLinker {
 			case code: throw new InternalError('The Wasm runtime uses value type 0x${StringTools.hex(code, 2)}');
 		};
 
-	static function writeU32(output:ByteWriter, value:Int):Void {
+	static function writeU32(output:BytesWriter, value:Int):Void {
 		var remaining = value;
 		do {
 			var byte = remaining & 0x7f;
 			remaining >>>= 7;
-			output.writeByte(remaining != 0 ? byte | 0x80 : byte);
+			output.writeUInt8(remaining != 0 ? byte | 0x80 : byte);
 		} while (remaining != 0);
 	}
 }

@@ -1310,7 +1310,7 @@ class IrBodyGvn {
 		if (n < 1 || n > 2)
 			return false;
 		var sym = body.symbol(row);
-		if (sym.hasFlag(IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL))
+		if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL))
 			return true;
 		if (sym.name == "__bytes_length" && n == 1)
 			return true;
@@ -1363,7 +1363,7 @@ class IrBodyGvn {
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				!(sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
 					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
 					|| IrEffectQueries.readsValueArray(sym)
 					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name)

@@ -13,8 +13,6 @@ import compiler.backend.wasm.WasmStringSupport;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
-import compiler.backend.wasm.runtime.WasmUtf16Strings.Utf8String;
-import compiler.backend.wasm.runtime.WasmUtf16Strings;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.ir.Ir.IrNative;
@@ -158,16 +156,6 @@ class WasmGcStrings {
 					StructNew(plan.bytesTypeIndex),
 					LocalSet(outputLocal)
 				];
-			case "__string_length":
-				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, I32, [Bytes],
-					"Invalid Wasm GC string length signature");
-				WasmUtf16Strings.length(utf8String(argumentLocals[0]),
-					() -> representation.allocateLocal(I32), outputLocal);
-			case "__string_char_code_at":
-				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, I32, [Bytes, I32],
-					"Invalid Wasm GC string charCodeAt signature");
-				WasmUtf16Strings.charCodeAt(utf8String(argumentLocals[0]),
-					() -> representation.allocateLocal(I32), argumentLocals[1], outputLocal);
 			case "__string_concat":
 				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, Bytes, [Bytes, Bytes],
 					"Invalid Wasm GC string concatenation signature");
@@ -872,13 +860,6 @@ class WasmGcStrings {
 			.concat(gc.stringLiteral("false", outputLocal))
 			.concat([End, End]);
 	}
-
-	/** The string in local `source` for WasmUtf16Strings. */
-	function utf8String(source:Int):Utf8String
-		return {
-			byteLength: stringByteLength(source),
-			byteAt: index -> stringByteAt(source, index)
-		};
 
 	function stringByteLength(source:Int):Array<WasmInstruction>
 		return [LocalGet(source), StructGet(plan.bytesTypeIndex, 2)];

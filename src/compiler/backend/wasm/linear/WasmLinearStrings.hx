@@ -13,8 +13,6 @@ import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.runtime.WasmCStringLength;
-import compiler.backend.wasm.runtime.WasmUtf16Strings.Utf8String;
-import compiler.backend.wasm.runtime.WasmUtf16Strings;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolTable;
@@ -31,14 +29,6 @@ class WasmLinearStrings {
 			strings = context.strings;
 		return switch symbol {
 			case "__haxeon_cstring_copy": addCStringCopy(module, allocator);
-			case "__string_length":
-				var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]});
-				var result = builder.local("length", I32);
-				builder.emitAll(WasmUtf16Strings.length(utf8String(0),
-					() -> builder.local("utf16-" + builder.locals.length, I32), result));
-				builder.emitAll([LocalGet(result), Return]);
-				module.addFunction(builder.finish());
-			case "__string_char_code_at": addStringCharCodeAt(module, name);
 			case "__string_concat": addStringConcat(module, name, allocator, requiredStringOffset(strings, "null"));
 			case "__string_equal": addStringEqual(module, name);
 			case "__string_hash": addStringHash(module, name);
@@ -65,15 +55,6 @@ class WasmLinearStrings {
 				index;
 			default: null;
 		};
-	}
-
-	static function addStringCharCodeAt(module:WasmModule, name:String):Int {
-		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]});
-		var result = builder.local("code", I32);
-		builder.emitAll(WasmUtf16Strings.charCodeAt(utf8String(0),
-			() -> builder.local("utf16-" + builder.locals.length, I32), 1, result));
-		builder.emitAll([LocalGet(result), Return]);
-		return module.addFunction(builder.finish());
 	}
 
 	/**
@@ -161,26 +142,6 @@ class WasmLinearStrings {
 		});
 		return module.addFunction(builder.finish());
 	}
-
-	/** The string in local `source` for WasmUtf16Strings. */
-	static function utf8String(source:Int):Utf8String
-		return {
-			byteLength: [LocalGet(source), I32Load(WasmLayout.STRING_LENGTH_OFFSET)],
-			byteAt: index -> stringByteAt(source, index),
-			asciiWordAt: index -> stringAsciiWord(source, index)
-		};
-
-	/** Whether the eight bytes at `index` of the string are all ASCII, as WasmUtf16Strings asks. */
-	static function stringAsciiWord(source:Int, index:Int):Array<WasmInstruction>
-		return [
-			LocalGet(source),
-			LocalGet(index),
-			I32Add,
-			I64Load(WasmLayout.STRING_DATA_OFFSET),
-			I64Const(std.Int64.make(0x80808080, 0x80808080)),
-			I64And,
-			I64Eqz
-		];
 
 	static function stringByteAt(source:Int, index:Int):Array<WasmInstruction>
 		return [

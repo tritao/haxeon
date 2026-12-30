@@ -39,7 +39,7 @@ class Loose {
 @:nullSafety(Strict)
 function length(segment:Segment):Int
 	return Std.int(Math.abs(segment.to.x - segment.from.x) + Math.abs(segment.to.y - segment.from.y))
-		+ segment.label.length;
+		+ segment.label.byteLength();
 
 /** Forwards its own argument, which every caller gives non-null. */
 @:nullSafety(Strict)

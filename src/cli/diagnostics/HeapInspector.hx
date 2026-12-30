@@ -1,8 +1,8 @@
 package cli.diagnostics;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import haxe.Json;
 import platform.Console;
 import platform.HostFiles;
 import platform.ProcessRunner;
@@ -46,7 +46,7 @@ class HeapInspector {
 				manifestPath = Paths.join([directory, "capture.json"]);
 			if (!HostFiles.exists(manifestPath))
 				throw new InternalError('Capture manifest is missing: $manifestPath');
-			var manifest:Dynamic = Json.parse(HostFiles.readText(manifestPath));
+			var manifest:Dynamic = DynamicJson.parse(HostFiles.readText(manifestPath));
 			if (Reflect.field(manifest, "kind") != "haxeon.capture" || Reflect.field(manifest, "schemaVersion") != 1)
 				throw new InternalError("Unsupported capture manifest");
 			var artifacts:Dynamic = Reflect.field(manifest, "artifacts");

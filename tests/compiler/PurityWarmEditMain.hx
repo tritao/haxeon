@@ -75,7 +75,7 @@ class PurityWarmEditMain {
 				var shown = \"\" + new Shown();
 				var meters:Meters = 2;
 				meters = meters - 1;
-				return b.v + shown.length + meters;
+				return b.v + shown.byteLength() + meters;
 			}
 			return 0;
 		}

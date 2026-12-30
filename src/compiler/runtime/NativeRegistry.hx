@@ -157,9 +157,6 @@ class NativeRegistry {
 		return name == "__exit"
 			|| name.startsWith("__array_")
 			|| name == "__string_concat"
-			|| name == "__string_length"
 			|| name == "__string_equal"
-			|| name == "__string_hash"
-			|| name == "__string_index_of"
-			|| name == "__string_substring";
+			|| name == "__string_hash";
 }

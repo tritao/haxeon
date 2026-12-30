@@ -1,5 +1,7 @@
 package compiler.compilation;
 
+import compiler.compilation.LoweringFacts.OwnerReader;
+import compiler.core.ErrorStream;
 import compiler.semantic.UnitKind;
 import compiler.compilation.FrontendCompilation.FrontendBuild;
 import compiler.compilation.ModuleFunctionEdges.RetentionEntry;
@@ -37,6 +39,7 @@ import compiler.types.typing.RetainedFromPrevious;
 import compiler.types.typing.RetainedFromPrevious.OwnerSpecialization;
 import compiler.types.typing.TypingFailure;
 import compiler.types.typing.enums.EnumRuntimeType;
+import std.time.Clock;
 
 /** Pre-computed line starts, ends and texts of one `SourceFile`, built once per file during `carryTolerated`. */
 private typedef SourceLineIndex = {
@@ -442,13 +445,13 @@ class FrontendTypingPhase {
 					var list = [for (s in shapes.keys()) if (!s.startsWith("$tinst:")) s];
 					if (list.length > 0) {
 						count += list.length;
-						Sys.stderr().writeString('open-structure: $u -> ${list.join(", ")}\n');
+						ErrorStream.write('open-structure: $u -> ${list.join(", ")}\n');
 					}
 				}
 				var total = 0;
 				for (_ in allOpenedStructures.keys())
 					total++;
-				Sys.stderr().writeString('open-structure-total: $total shapes ($count unit-openings)\n');
+				ErrorStream.write('open-structure-total: $total shapes ($count unit-openings)\n');
 			}
 			var previousDeclarations = context.state.typedDeclarations,
 				previousFacts = context.state.lastProgramFacts,
@@ -2301,29 +2304,30 @@ class FrontendTypingPhase {
 	/**
 	 * `retained` without the aliases only IR that leaves or is made again read (`LoweringFacts.releasedOwners`): that of a unit
 	 * `selected` or `invalidated`, which this build types again, and of a member of an owner specialization it does not retain,
-	 * whose IR the session still holds.
+	 * whose IR the session still holds, once that specialization is released too. Retention alone does not tell a specialization
+	 * leaves: after a restart it names none that a unit which is not typed again still asks for.
 	 */
 	static function releasingAliases(context:CompilationContext, retained:Null<RetainedFromPrevious>,
 			selected:Map<String, Bool>, invalidated:Map<String, Bool>):Null<RetainedFromPrevious> {
 		if (retained == null)
 			return null;
 		var classes = retained.classes;
-		function remade(key:Int):Bool {
+		function reader(key:Int):OwnerReader {
 			var name = IrSymbol.at(key).name, unit = LambdaName.outermost(name);
 			if (selected.exists(unit) || invalidated.exists(unit) || invalidated.exists(name))
-				return true;
+				return OwnerReader.Remade;
 			if (!compiler.semantic.GeneratedNames.inOwnerSpecialization(unit))
-				return false;
+				return OwnerReader.Kept;
 			// The owner ends at the `>` before the member's name.
 			var member = unit.findLast(">.");
-			return !classes.exists(member == null
-				? unit : unit.slice(unit.utf8Bytes().textIndex(0), unit.indexAfter(member)));
+			var owner = member == null ? unit : unit.slice(unit.utf8Bytes().textIndex(0), unit.indexAfter(member));
+			return classes.exists(owner) ? OwnerReader.Kept : OwnerReader.MemberOf(owner);
 		}
 		retained.releasedAliases = context.session == null
 			|| (Maps.isEmpty(selected)
 			&& Maps.isEmpty(invalidated))
 			? null : context.state.loweringFacts.releasedOwners(context.state.irGeneration,
-			remade);
+			retained.declarations.genericOwnerAliases, reader);
 		return retained;
 	}
 
@@ -3217,7 +3221,7 @@ class FrontendTypingPhase {
 	}
 
 	static inline function now():Float
-		return Sys.time() * 1000.0;
+		return Clock.unixTime() * 1000.0;
 
 	static inline function checkCancelled(token:Null<CancellationToken>):Void
 		if (token != null)

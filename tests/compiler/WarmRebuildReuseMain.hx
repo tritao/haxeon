@@ -99,7 +99,7 @@ class WarmRebuildReuseMain {
 		"class Failure extends Exception { public function new(message:String, ?previous:Exception) super(message, previous); }";
 
 	static final mainSource =
-		"class Main { static function main():Int { var total = Lib.add(1, 2) + Lib.boxed() + Area.of(Circle(2)) + Level.High; return total == 20 && Lib.name().length == 3 && new Config().data != null && Config.empty != null && Config.ratio > 0 && Encoder.encode(0) == 0 && Trail.size([Stop]) == 1 && Ops.twice(3) > 0 && Ops.first([5, 6]) > 0 && new Holder(Square(1)).shape != null && Pairs.count() == 2 && new Stage().run() == 7 && run() ? 42 : 1; } static function run():Bool { Driver.report(); return true; } }";
+		"class Main { static function main():Int { var total = Lib.add(1, 2) + Lib.boxed() + Area.of(Circle(2)) + Level.High; return total == 20 && Lib.name().byteLength() == 3 && new Config().data != null && Config.empty != null && Config.ratio > 0 && Encoder.encode(0) == 0 && Trail.size([Stop]) == 1 && Ops.twice(3) > 0 && Ops.first([5, 6]) > 0 && new Holder(Square(1)).shape != null && Pairs.count() == 2 && new Stage().run() == 7 && run() ? 42 : 1; } static function run():Bool { Driver.report(); return true; } }";
 
 	static function initialSources():Map<String, String>
 		return [
@@ -143,7 +143,7 @@ class WarmRebuildReuseMain {
 		edit(failures, "after a new generic specialization", files -> {
 			files.set("Lib.hx",
 				StringTools.replace(libSource, "return new Box<Int>(3).get();",
-				"return new Box<Int>(3).get() + new Box<String>(\"x\").get().length - 1;"));
+				"return new Box<Int>(3).get() + new Box<String>(\"x\").get().byteLength() - 1;"));
 		});
 		edit(failures, "after adding a function",
 			files -> files.set("Lib.hx",
@@ -195,7 +195,7 @@ class WarmRebuildReuseMain {
 		// The specializations of `Ops.first` and `Ops.pick` for `Int` lose their last caller: a fresh build does not make them.
 		edit(failures, "after an edit removes the last call to a generic function's specialization",
 			files -> files.set("Main.hx",
-			StringTools.replace(mainSource, "Ops.first([5, 6]) > 0", "Ops.first([\"a\"]).length > 0")));
+			StringTools.replace(mainSource, "Ops.first([5, 6]) > 0", "Ops.first([\"a\"]).byteLength() > 0")));
 		// The specialization goes with the last module that calls it, and is made again when that module, unchanged, comes back.
 		edit(failures, "after a module that calls a specialization comes back to the program",
 			files -> files.set("Main.hx", mainSource), false,
@@ -348,7 +348,7 @@ class WarmRebuildReuseMain {
 			// Call edit: adds a call to `Lib.name()` (already reached) and transitions `Area.step` across skipped/active opcodes.
 			var callEdit = rebuild(compiler, files,
 				files -> files.set("Area.hx",
-				StringTools.replace(areaSource, "side * side", "side * side + (n < 0 ? Lib.name().length : 0)")));
+				StringTools.replace(areaSource, "side * side", "side * side + (n < 0 ? Lib.name().byteLength() : 0)")));
 			var visits = callEdit.metrics.stageVisits;
 			if (visits == null)
 				throw "the release call edit counted no visits";
@@ -841,7 +841,7 @@ class WarmRebuildReuseMain {
 			+ "\t\tvar c2 = new Cell<String>(\"ok\");\n"
 			+ "\t\tvar p1 = new Pair<Int, String>(12, \"ab\");\n"
 			+ "\t\tvar p2 = new Pair<Float, Bool>(1.5, true);\n"
-			+ "\t\treturn b1.get() + b2.get().length + c1.read() + c2.read().length + p1.left() + p1.right().length + (p2.right() ? 1 : 0);\n"
+			+ "\t\treturn b1.get() + b2.get().byteLength() + c1.read() + c2.read().byteLength() + p1.left() + p1.right().byteLength() + (p2.right() ? 1 : 0);\n"
 			+ "\t}\n"
 			+ "}\n";
 		for (check in [false, true])
@@ -978,7 +978,7 @@ class WarmRebuildReuseMain {
 	 */
 	static function temporariesAfterEditAbove(failures:Array<String>):Void {
 		var guardSource = "class Guard {\n\tpublic static function above(n:Int):Int return n + 1;\n"
-			+ "\tpublic static function parse(text:String):Int { var length = try text.length catch (error:Dynamic) -1; "
+			+ "\tpublic static function parse(text:String):Int { var length = try text.byteLength() catch (error:Dynamic) -1; "
 			+ "var nested = () -> try length * 2 catch (error:Dynamic) 0; return length + nested(); }\n"
 			+ "\tpublic static function coalesce(values:Array<Null<Int>>, box:Null<Box>):Int { var first = values[0] ?? 0; "
 			+ "var size = box?.size ?? -1; var later = () -> values[1] ?? first; return first + size + later(); }\n"
@@ -1078,7 +1078,7 @@ class WarmRebuildReuseMain {
 	static function afterValidationOfASignature(failures:Array<String>):Void {
 		try {
 			var useSource =
-				"import Shapes; class Use { public static function size(value:Named):Int return value.name.length; }";
+				"import Shapes; class Use { public static function size(value:Named):Int return value.name.byteLength(); }";
 			var files = [
 				"Shapes.hx" => "typedef Named = {name:String}; typedef Counted = {count:Int};",
 				"Use.hx" => useSource,
@@ -1095,7 +1095,8 @@ class WarmRebuildReuseMain {
 			if (signature < 0 || !goesThrough("Named"))
 				throw "Use.size does not go through the kind of Named";
 			var taken = facts.prints.of("Use");
-			compiler.validate("Use.hx", StringTools.replace(useSource, "(value:Named):Int return value.name.length",
+			compiler.validate("Use.hx",
+				StringTools.replace(useSource, "(value:Named):Int return value.name.byteLength()",
 				"(value:Counted):Int return value.count"), "Main");
 			if (facts.prints.of("Use") != taken)
 				throw "the validation left its prints of Use";
@@ -1132,7 +1133,7 @@ class WarmRebuildReuseMain {
 					"Aaa.hx" => (fromFirst ? named : "") + first,
 					"Zzz.hx" => (fromFirst ? "" : named) + last,
 					"Use.hx"
-						=> "import Aaa; import Zzz; class Use { public static function size(value:Named):Int return value.name.length; }",
+						=> "import Aaa; import Zzz; class Use { public static function size(value:Named):Int return value.name.byteLength(); }",
 					"Main.hx"
 						=> "class Main { static function main():Int return Use.size({name: \"ab\"}) + Aaa.one() + Zzz.two(); }"
 				],

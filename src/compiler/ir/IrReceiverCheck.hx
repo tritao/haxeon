@@ -17,19 +17,6 @@ class IrReceiverCheck {
 	/** A pseudo-field lowered as a null check on the holder, with no actual storage slot. */
 	public static inline final CHECK_FIELD = "$wasm-gc:check-holder";
 
-	/** `String.length`, a runtime call that reads its string as a field read does: it checks the string as a receiver. */
-	public static inline final STRING_LENGTH = "__string_length";
-
-	@:processWide("the symbol of STRING_LENGTH, interned once: a name always denotes the same symbol")
-	static var stringLengthId = -1;
-
-	/** The id of STRING_LENGTH's symbol (`IrSymbol.of`), looked up once: passes ask for it per function. */
-	public static function stringLengthSymbol():Int {
-		if (stringLengthId < 0)
-			stringLengthId = compiler.ir.IrSymbol.of(STRING_LENGTH).id;
-		return stringLengthId;
-	}
-
 	/**
 	 * Whether a call of `name` is an array runtime native that reads its first argument, the array, as a field read does: it
 	 * checks the array as a receiver. An allocation has no array yet and a cast passes null through.

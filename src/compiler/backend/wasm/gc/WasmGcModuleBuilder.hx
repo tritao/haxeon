@@ -340,9 +340,7 @@ class WasmGcModuleBuilder {
 				lowerEqualityThunk))
 				enumDynamicEqualDefined.set(enumEqualBody.name, true);
 
-		// A release module is lowered whole, without cached bodies, so `WasmGcHeaderElision` can rewrite every function.
-		var release = options.developmentMetadata == false;
-		var unitCache = unitStore == null || release ? null : new WasmUnitCache(unitStore,
+		var unitCache = unitStore == null ? null : new WasmUnitCache(unitStore,
 			WasmUnitCache.GC_FORMAT, options, program, module, gcContext.functions,
 			gcContext.globals, [], gcContext.methods, tableSlots, staticData.addresses, closureTypes, [
 				exceptionTag == null ? -1 : exceptionTag,
@@ -353,8 +351,21 @@ class WasmGcModuleBuilder {
 				scratchTop,
 				scratchAllocator,
 				scratchRestorer
-			].concat(plan.closureSignatureDigest()).concat(plan.enumIdsDigest()), gcContext.closureProbeQueryTargets);
+			].concat(plan.closureSignatureDigest()).concat(plan.enumIdsDigest()), gcContext.closureProbeQueryTargets,
+			gcContext.unitLiterals());
 		var deferredCompaction:Map<Int, Bool> = [];
+		if (unitCache != null) {
+			var bodies:Array<IrFunction> = [], indices:Array<Int> = [];
+			for (index in 0...program.functions.length) {
+				var fn = program.functions[index], body = lowered.bodies[index];
+				if (body == null || enumDynamicEqualDefined.exists(fn.name)
+					|| (valueDynamicEqualDefined && fn.name == WasmGcValueEquality.FUNCTION))
+					continue;
+				bodies.push(body);
+				indices.push(WasmModuleSupport.requiredFunctionIndex(functions, fn.name));
+			}
+			unitCache.prepareFingerprints(bodies, indices);
+		}
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index], loweredBody = lowered.bodies[index];
 			if (loweredBody == null)
@@ -367,12 +378,10 @@ class WasmGcModuleBuilder {
 			var body:IrFunction = loweredBody;
 			var functionIndex = WasmModuleSupport.requiredFunctionIndex(functions, fn.name);
 			try {
-				var beforeStrings = gcContext.stringLiteralTouches;
 				WasmModulePipeline.lowerFunctionWithCache(module, unitCache, deferredCompaction, body, functionIndex,
 					[], fnType -> WasmFunctionLower.lower(module, body, functionsById, fnType, (cast null:WasmLayout),
 					-1, 0, 0, globalsById, [], closureTypes, tableSlots, exceptionTag, [], program,
-					representation, staticData.addresses, false, false, null, null),
-					() -> gcContext.stringLiteralTouches == beforeStrings);
+					representation, staticData.addresses, false, false, null, null));
 			} catch (error:Exception) {
 				throw new InternalError('Wasm GC lowering failed in ${fn.name}: ${Std.string(error)}');
 			}
@@ -391,11 +400,23 @@ class WasmGcModuleBuilder {
 		module.start = startInit == null ? init : addGcStartFunction(module, startInit, init);
 		WasmModulePipeline.addStandardExports(module, functions, preferredEntry, exportedFunctions, exportAdapters,
 			" GC");
-		// The whole module is lowered here and nothing patches it: class structs may drop what nobody reads.
-		if (release)
+		// Nothing patches a release module, so its class structs may drop what nobody reads. That depends on the whole
+		// program, so the unit cache first stores the bodies as lowered, and reads back those it holds: a cached body then
+		// depends neither on what is elided nor on the passes after it.
+		var release = options.developmentMetadata == false;
+		if (release) {
+			if (unitCache != null)
+				unitCache.finalize(module);
 			WasmGcHeaderElision.run(module, program, plan);
-		return WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction, unitCache,
-			plan.runtimeTypeIds, "wasm-gc", options.wasmGcAllocationCount == true ? instrumentGcAllocations : null);
+		}
+		var compiled = WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction,
+			release ? null : unitCache, plan.runtimeTypeIds, "wasm-gc",
+			options.wasmGcAllocationCount == true ? instrumentGcAllocations : null);
+		return {
+			artifact: compiled.artifact,
+			runtimeTypeIds: compiled.runtimeTypeIds,
+			reusedFunctions: unitCache == null ? 0 : unitCache.reusedFunctions
+		};
 	}
 
 	static function instrumentGcAllocations(module:WasmModule):Void {
@@ -910,8 +931,7 @@ class WasmGcModuleBuilder {
 	@:allow(compiler.backend.wasm.gc.WasmGcRepresentation)
 	static function isOutlinedGcNative(symbol:String):Bool {
 		return switch (symbol) {
-			case "__string_concat", "__string_equal", "__string_hash", "__string_length",
-				"__string_char_code_at", "__string_byte_slice",
+			case "__string_concat", "__string_equal", "__string_hash", "__string_byte_slice",
 				"__bytes_of_string", "__bytes_to_string",
 				"__bytes_try_blit", "__bytes_set_utf8",
 				"__dynamic_equal", "__dynamic_object_type_id", "fun_compare", "__std_int_dynamic":
@@ -1013,8 +1033,8 @@ class WasmGcModuleBuilder {
 				"structToLinear", "nativePointerFromAddress", "nativeCallbackFromIndex", "nativeCallbackIndex",
 				"nativeCallbackPointer",
 				"structGetPointer", "structGetUtf8",
-				"native_pointer_close", "native_pointer_is_closed", "native_pointer_owned_from_slot", "__string_length",
-				"__string_char_code_at", "__string_concat", "__string_equal", "__string_hash",
+				"native_pointer_close", "native_pointer_is_closed", "native_pointer_owned_from_slot",
+				"__string_concat", "__string_equal", "__string_hash",
 				"__wasm_memory_load_i32", "__runtime_ascii_string", "__runtime_set_ascii",
 				"__runtime_error_install", WasmModuleSupport.IDENTITY_HASH: true;
 			default: false;

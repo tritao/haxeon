@@ -1,10 +1,10 @@
 package compiler.ffi.clang;
 
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.ffi.ProcessOutputCapture;
-import haxe.Json;
 import std.text.StringBuilder;
 
 typedef ClangInvocationOptions = {
@@ -80,7 +80,7 @@ class ClangInvocation {
 			throw new InternalError('Compilation database "$path" does not exist');
 		var parsed:Dynamic;
 		try {
-			parsed = Json.parse(DiskFiles.readText(path));
+			parsed = DynamicJson.parse(DiskFiles.readText(path));
 		} catch (error:Exception)
 			throw new InternalError('Could not parse compilation database "$path": $error');
 		var entries:Null<Array<Dynamic>> = parsed;

@@ -3,7 +3,7 @@ class Main {
 	static function described(option:Null<{label:String}>):String
 		return switch option {
 			case {label: "x"}: "x";
-			case {label: label} if (label.length > 3): "long " + label;
+			case {label: label} if (label.byteLength() > 3): "long " + label;
 			case other: other == null ? "null" : "other " + other.label;
 		}
 

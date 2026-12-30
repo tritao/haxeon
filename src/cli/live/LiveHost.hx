@@ -2,9 +2,9 @@ package cli.live;
 
 import build.LiveEntryPoints;
 import cli.live.LivePublication.LiveDescription;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.driver.LiveRefusal;
-import haxe.Json;
 import platform.Console;
 import platform.HostFiles;
 import std.code.CodeError;
@@ -399,7 +399,7 @@ class LiveHost {
 
 	/** Built field by field, and validated before the host attempts a patch: Haxeon cannot yet cast a parsed Dynamic object to a structure type. */
 	static function readDescription(path:String, file:String = ".live.json"):LiveDescription {
-		var value:Dynamic = Json.parse(HostFiles.readText(path + file));
+		var value:Dynamic = DynamicJson.parse(HostFiles.readText(path + file));
 		var changed:Null<Array<Dynamic>> = value.changedFunctions,
 			reasons:Null<Array<Dynamic>> = value.reloadReasons;
 		var identity:Null<String> = value.moduleIdentity;

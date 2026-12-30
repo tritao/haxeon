@@ -282,8 +282,6 @@ class LintCommand {
 			findings = findings.concat(LayeringLint.check(workspace, policy));
 		else if (rules.exists("split-packages"))
 			findings = findings.concat(LayeringLint.checkSplitPackagesOnly(workspace, policy));
-		if (rules.exists("no-compat"))
-			findings = findings.concat(NoCompatLint.check(workspace, policy));
 		if (rules.exists("manifest-policy"))
 			findings = findings.concat(ManifestPolicyLint.check(workspace, policy));
 		if (rules.exists("unused-dependencies"))

@@ -134,7 +134,7 @@ class TestMain {
 		try {
 			new Lexer(new SourceFile("invalid-numeric-separator.hx", "1__0")).tokenize();
 		} catch (error:CompileError)
-			invalidSeparator = error.diagnostic.message.indexOf("Numeric separator") >= 0;
+			invalidSeparator = error.diagnostic.message.utf8Bytes().indexOf("Numeric separator") >= 0;
 		if (!invalidSeparator)
 			throw "Invalid numeric separators did not produce a lexical diagnostic";
 		var nullCoalesceTokens = new Lexer(new SourceFile("null-coalesce.hx", "value ?? fallback")).tokenize();
@@ -197,7 +197,8 @@ class TestMain {
 		try {
 			Frontend.compile('function main():Int return 2147483648;');
 		} catch (error:CompileError)
-			outOfRangeInteger = error.diagnostic.message.indexOf("outside the 32-bit range of Int: it is an Int64")
+			outOfRangeInteger =
+				error.diagnostic.message.utf8Bytes().indexOf("outside the 32-bit range of Int: it is an Int64")
 				>= 0;
 		if (!outOfRangeInteger)
 			throw "A literal beyond 32 bits where an Int is expected did not say it is an Int64";
@@ -205,7 +206,7 @@ class TestMain {
 		try {
 			Frontend.compile('function main():Int return 999999999999999999999999999999999999999999;');
 		} catch (error:CompileError)
-			oversizedInteger = error.diagnostic.message.indexOf("outside the supported range") >= 0;
+			oversizedInteger = error.diagnostic.message.utf8Bytes().indexOf("outside the supported range") >= 0;
 		if (!oversizedInteger)
 			throw "Oversized integer literals did not produce a parser diagnostic";
 		var scientificLiteralProgram = Frontend.compile('function main():Int return 1.0e3 == 1000 ? 42 : 0;');
@@ -333,7 +334,7 @@ class TestMain {
 		Frontend.compile('enum Kind { First; Second; } function main():Int { var value:Kind = Second; return switch value { case First: 0; case Second: 42; }; }');
 		Frontend.compile('enum InferredLiteral { Zero; One; } function choose(flag:Int):InferredLiteral return switch flag { case 1: Zero; default: One; } function main():Int return choose(1) == Zero ? 42 : 0;');
 		var inferredEnumSwitchProgram =
-			Frontend.compile('enum IrType { Iterator(element:Int); Abstract(name:String); } function main():Int { var type:IrType = Iterator(1); var identity = switch type { case Iterator(_): Abstract("hx_iterator"); default: type; }; return switch identity { case Abstract(name): name.length; case Iterator(_): 0; }; }');
+			Frontend.compile('enum IrType { Iterator(element:Int); Abstract(name:String); } function main():Int { var type:IrType = Iterator(1); var identity = switch type { case Iterator(_): Abstract("hx_iterator"); default: type; }; return switch identity { case Abstract(name): name.byteLength(); case Iterator(_): 0; }; }');
 		if (new IrInterpreter(inferredEnumSwitchProgram).run("Main.main") != 11)
 			throw "An inferred switch result did not contextualize enum constructors in its earlier branches";
 		var abstractEnumSwitchProgram =
@@ -401,8 +402,8 @@ class TestMain {
 			if (new IrInterpreter(Frontend.compile(source)).run("Main.main") != 0)
 				throw "a missing Map<String, Int> value did not read as 0";
 		Frontend.compile('function value(flag:Bool):Int { var result:Null<Int> = flag ? 1 : null; if (result == null) result = 2; return result; } function main():Int return value(false);');
-		Frontend.compile('function main():Int { return "A".charCodeAt(0); }');
-		Frontend.compile('function main():Int { return "A".charAt(0) == "A" ? 42 : 0; }');
+		Frontend.compile('function main():Int { return "A".utf8Bytes().get(0); }');
+		Frontend.compile('function main():Int { return "A".utf8Bytes().slice(0, 1) == "A" ? 42 : 0; }');
 		Frontend.compile('function main():Int { return String.fromCharCode(65) == "A" ? 42 : 0; }');
 		Frontend.compile('class Value { public function new() { } } function main():Int { var value = true ? new Value() : null; return value == null ? 0 : 42; }');
 		Frontend.compile('class Value { public final number:Int = 42; public function new() { } } @:noReturn function fail():Void throw "missing"; function main():Int { var value:Null<Value> = new Value(); if (value == null) fail(); return value.number; }');
@@ -573,7 +574,7 @@ class TestMain {
 		expectCompileError('function main():Int { if (1) return 1; else return 2; }', 'If condition must be Bool');
 		expectCompileError('function main():Int { return 1 ? 2 : 3; }',
 			'Conditional expression requires a Bool condition');
-		Frontend.compile('typedef Holder = { value:Null<String> }; function read(holder:Holder):Int return holder.value != null && holder.value.length > 0 ? 1 : 0; function main():Int return 0;');
+		Frontend.compile('typedef Holder = { value:Null<String> }; function read(holder:Holder):Int return holder.value != null && holder.value.byteLength() > 0 ? 1 : 0; function main():Int return 0;');
 		Frontend.compile('typedef Location = { path:String, start:Null<Int> }; function contains(location:Location, path:String, minimum:Int):Bool return location.path == path && location.start != null && location.start >= minimum; function main():Int return 0;');
 		Frontend.compile('function nullablePrimitive(value:Int):Null<Int> return value; function main():Int return nullablePrimitive(42) == null ? 0 : 42;');
 		// The capture tests check a captured nullable's storage; strict null safety trusts no narrowing of a captured local
@@ -591,21 +592,21 @@ class TestMain {
 		expectUncheckedError('function invoke(?done:Void->Void):Void { var outer = function() { done(); }; outer(); } function main():Int { invoke(); return 0; }',
 			'Cannot call non-function "done"');
 		Frontend.compile('function main():Int { var values:Map<String, Array<Int>> = []; var found = values.get("key"); return found == null ? 0 : found.length; }');
-		Frontend.compile('function main():Int { var dynamicValue:Dynamic = "value"; var text:String = dynamicValue; dynamicValue = 42; var integer:Int = dynamicValue; return text.length + integer; }');
+		Frontend.compile('function main():Int { var dynamicValue:Dynamic = "value"; var text:String = dynamicValue; dynamicValue = 42; var integer:Int = dynamicValue; return text.byteLength() + integer; }');
 		Frontend.compile('function accept(value:Float):Float return value; function main():Int { var dynamicValue:Dynamic = 40; return Std.int(accept(dynamicValue + 2)); }');
 		Frontend.compile('function wait(?seconds:Float):Float return seconds == null ? 0.0 : seconds; function main():Int return Std.int(wait(10));');
 		Frontend.compile('class NullableDefaults { public var value:Null<Float>; public function new(value:Null<Float> = null) this.value = value; public function optional(?value:Null<Float> = null):Null<Float> return value; } function main():Int return new NullableDefaults().value == null ? 0 : 1;');
-		Frontend.compile('function main():Int return "abcabc".lastIndexOf("abc", 4);');
-		Frontend.compile('function main():Int { var start:Dynamic = 1; return "abc".substring(start).length; }');
+		Frontend.compile('function main():Int return "abcabc".utf8Bytes().lastIndexOf("abc");');
+		Frontend.compile('function main():Int { var start:Dynamic = 1; return "abc".utf8Bytes().drop(start).byteLength(); }');
 		Frontend.compile('enum Choice { First; Second; } function choose(flag:Bool, other:Choice):Choice return flag ? First : other; function reverse(flag:Bool, other:Choice):Choice return flag ? other : Second; function main():Int return 0;');
-		Frontend.compile('function choose(value:Null<String>):Int { var chosen = value == null ? (true ? "fallback" : "unused") : value; return chosen.length; } function main():Int return choose(null);');
+		Frontend.compile('function choose(value:Null<String>):Int { var chosen = value == null ? (true ? "fallback" : "unused") : value; return chosen.byteLength(); } function main():Int return choose(null);');
 		Frontend.compile('function text(value:Dynamic):String return "value"; function choose(value:Dynamic):Null<String> return value == null ? null : text(value); function main():Int return choose(null) == null ? 0 : 1;');
 		Frontend.compile('function lookup(values:Map<String, Int>, key:Null<String>):Int { var found = key == null ? null : values.get(key); if (found == null) return 0; return found; } function main():Int return lookup([], null);');
 		Frontend.compile('class Values { public var items:Null<Array<Int>>; public function new(items:Null<Array<Int>>) { this.items = items; } } function choose(values:Values):Array<Int> { var result = values.items == null ? [] : values.items; return result; } function main():Int return choose(new Values(null)).length;');
 		Frontend.compile('typedef ValuesRecord = { items:Null<Array<Int>> }; function choose(values:ValuesRecord):Array<Int> { var result = values.items == null ? [] : values.items; return result; } function main():Int return 0;');
 		Frontend.compile('typedef OptionalValues = { ?items:Array<Int> }; function choose(values:OptionalValues):Array<Int> { var result = values.items == null ? [] : values.items; return result; } function main():Int return 0;');
-		Frontend.compile('function choose(value:Null<String>):Int { switch 1 { case 1 if (value != null): return value.length; default: return 0; } } function main():Int return choose(null);');
-		Frontend.compile('function choose(value:Null<String>):Int return switch 1 { case 1 if (value != null): value.length; default: 0; }; function main():Int return choose(null);');
+		Frontend.compile('function choose(value:Null<String>):Int { switch 1 { case 1 if (value != null): return value.byteLength(); default: return 0; } } function main():Int return choose(null);');
+		Frontend.compile('function choose(value:Null<String>):Int return switch 1 { case 1 if (value != null): value.byteLength(); default: 0; }; function main():Int return choose(null);');
 		expectCompileError('function main():Int { var value = true ? 1 : "wrong"; return 0; }',
 			'Conditional branches must have matching types');
 		// A lambda's typed argument must take what its context passes: Haxe rejects both.
@@ -850,7 +851,7 @@ class TestMain {
 		if (!storedInlineValue)
 			throw "Typed inline fields did not retain their evaluated constant value";
 		var textTyped = typeSource(new SourceFile("inline-text-constant.hx",
-			'class Constants { public static inline final COUNT = 64; public static inline final LABEL = "n=" + (COUNT - 1) + true; } function main():Int return Constants.LABEL.length;')),
+			'class Constants { public static inline final COUNT = 64; public static inline final LABEL = "n=" + (COUNT - 1) + true; } function main():Int return Constants.LABEL.byteLength();')),
 			foldedText = false;
 		for (field in sourceClass(textTyped, "Constants").fields)
 			if (field.name == "LABEL" && field.inlineValue != null)
@@ -989,7 +990,7 @@ class TestMain {
 		Frontend.compile('function main():Int { return if (true) 42; else { 0; }; }');
 		Frontend.compile('function main():Int { return if (true) { var value = 42; value; } else 0; }');
 		new Parser(new Lexer(new SourceFile("contextual-expression-name.hx",
-			'function main():Int { return String.fromCharCode(42).length; }')).tokenize()).parseProgram();
+			'function main():Int { return String.fromCharCode(42).byteLength(); }')).tokenize()).parseProgram();
 		var inferredSignatures = new Parser(new Lexer(new SourceFile("inferred-signatures.hx",
 			'class Value { public function new(value) {} public function read() { return 42; } }')).tokenize())
 			.parseProgram();
@@ -1476,7 +1477,7 @@ class TestMain {
 			true);
 		expectCompileError('abstract BadFn(Int->Int) { public inline function new(f:Int->Int) this = f; } @:wire struct WrapFn { public final f:BadFn; } function main():Int { return std.wire.MessagePack.encode(new WrapFn(new BadFn(x -> x))).length; }',
 			'Wire abstract "BadFn" has unsupported underlying type "(Int)->Int"', true);
-		expectCompileError('abstract BadDyn(Dynamic) {} typedef Holder = { var value:BadDyn; } function main():Int { var h:Holder = {value: cast null}; return std.wire.JsonWire.encode(h).length; }',
+		expectCompileError('abstract BadDyn(Dynamic) {} typedef Holder = { var value:BadDyn; } function main():Int { var h:Holder = {value: cast null}; return std.wire.JsonWire.encode(h).byteLength(); }',
 			'Wire abstract "BadDyn" has unsupported underlying type "Dynamic"', true);
 		expectCompileError('@:wire enum MissingEnumId { @:id(1) First; Value; } function main():Int { return std.wire.MessagePack.encode(Value).length; }',
 			'Wire member "MissingEnumId.Value" needs @:id(n): cannot mix named and numbered members', true);
@@ -1708,12 +1709,12 @@ class TestMain {
 				result: I32
 			}
 		], "sample");
-		if (ffiHeader.indexOf("HL_PRIM bool sample_read(int arg0, vbyte * arg1);") < 0
-			|| ffiHeader.indexOf("HL_PRIM void sample_run(vclosure * arg0, void * arg1);") < 0
-			|| ffiHeader.indexOf("DEFINE_PRIM(_BOOL, read, _I32 _BYTES);") < 0
-			|| ffiHeader.indexOf("DEFINE_PRIM(_VOID, run, _FUN(_BYTES, _I32) _ABSTRACT(hx_bytes));") < 0
-			|| ffiHeader.indexOf("other_skip") >= 0
-			|| ffiHeader.indexOf("SAMPLE_FFI_H_SIGNATURE") < 0
+		if (ffiHeader.utf8Bytes().indexOf("HL_PRIM bool sample_read(int arg0, vbyte * arg1);") < 0
+			|| ffiHeader.utf8Bytes().indexOf("HL_PRIM void sample_run(vclosure * arg0, void * arg1);") < 0
+			|| ffiHeader.utf8Bytes().indexOf("DEFINE_PRIM(_BOOL, read, _I32 _BYTES);") < 0
+			|| ffiHeader.utf8Bytes().indexOf("DEFINE_PRIM(_VOID, run, _FUN(_BYTES, _I32) _ABSTRACT(hx_bytes));") < 0
+			|| ffiHeader.utf8Bytes().indexOf("other_skip") >= 0
+			|| ffiHeader.utf8Bytes().indexOf("SAMPLE_FFI_H_SIGNATURE") < 0
 			|| ffiHeader != CHeaderEmitter.emit([
 				{
 					name: "sample.read",
@@ -1783,7 +1784,7 @@ class TestMain {
 		} catch (error:Dynamic) {
 			wasm64Error = Std.string(error);
 		}
-		if (wasm64Error == null || wasm64Error.indexOf("not implemented") < 0)
+		if (wasm64Error == null || wasm64Error.utf8Bytes().indexOf("not implemented") < 0)
 			throw "Compiler CLI did not reject wasm64 as not implemented: " + wasm64Error;
 		var gcAllocationCountRejectedForWasm32 = false;
 		try {
@@ -1893,22 +1894,22 @@ class TestMain {
 		var normalizedDocumentation =
 			DocumentationTools.normalize(" Adds values.\n * @param left First value.\n * @returns the sum.\n * @throws Overflow on failure.\n * @since 1.0");
 		if (normalizedDocumentation.parameters.get("left") != "First value."
-			|| normalizedDocumentation.markdown.indexOf("**Returns:** the sum.") < 0
-			|| normalizedDocumentation.markdown.indexOf("**Throws:** Overflow on failure.") < 0
-			|| normalizedDocumentation.raw.indexOf("@since 1.0") < 0)
+			|| normalizedDocumentation.markdown.utf8Bytes().indexOf("**Returns:** the sum.") < 0
+			|| normalizedDocumentation.markdown.utf8Bytes().indexOf("**Throws:** Overflow on failure.") < 0
+			|| normalizedDocumentation.raw.utf8Bytes().indexOf("@since 1.0") < 0)
 			throw "Haxe documentation normalization lost structured or raw content";
 		var documentationSource = new SourceFile("documentation-index.hx",
 			"var label = \"é /** not documentation */\";\n/* block */ /** Widget docs. */\npublic class Widget {}\n/** Main docs. */\nfunction main():Int return 0;\n/** Later docs. */\npublic static async function later():Future<Int> return 0;");
 		var documentationComments = DocumentationTools.scan(documentationSource),
 			widgetStart =
-				documentationSource.byteOffsetForStringOffset(documentationSource.text.indexOf("class Widget")),
+				documentationSource.text.utf8Bytes().indexOf("class Widget"),
 			mainStart =
-				documentationSource.byteOffsetForStringOffset(documentationSource.text.indexOf("function main")),
+				documentationSource.text.utf8Bytes().indexOf("function main"),
 			widgetDocumentation = DocumentationTools.forSpan(documentationSource, documentationComments,
 				documentationSource.span(widgetStart, widgetStart + 5)),
 			mainDocumentation = DocumentationTools.forSpan(documentationSource, documentationComments,
 				documentationSource.span(mainStart, mainStart + 8)),
-			laterStart = documentationSource.byteOffsetForStringOffset(documentationSource.text.indexOf("later()")),
+			laterStart = documentationSource.text.utf8Bytes().indexOf("later()"),
 			laterDocumentation = DocumentationTools.forSpan(documentationSource, documentationComments,
 				documentationSource.span(laterStart, laterStart + 5));
 		if (documentationComments.length != 3 || laterDocumentation.raw != "Later docs."
@@ -2079,7 +2080,7 @@ class TestMain {
 		var boundedTyped = typeSource(boundedProgramFile),
 			boundedPolicyFound = false;
 		for (fn in boundedTyped.functions)
-			if (fn.origin == Frontend.functionName("consume") && fn.name.indexOf("[constrained]") >= 0)
+			if (fn.origin == Frontend.functionName("consume") && fn.name.utf8Bytes().indexOf("[constrained]") >= 0)
 				boundedPolicyFound = true;
 		if (!boundedPolicyFound)
 			throw "Bounded specialization did not persist its concrete policy";
@@ -2346,7 +2347,7 @@ class TestMain {
 		if (!exposureReported)
 			throw "a session that analyzed a type public did not check it again once internal";
 		Sys.println("PASS: making a type internal is a declaration change a session checks again");
-		Frontend.compile('function read(value:Dynamic):Int { if (Std.isOfType(value, String)) return value.length; return 0; } function convert(value:Dynamic):Int return Std.int(value); function main():Int return read("haxeon") + convert(42.5);');
+		Frontend.compile('function read(value:Dynamic):Int { if (Std.isOfType(value, String)) return value.byteLength(); return 0; } function convert(value:Dynamic):Int return Std.int(value); function main():Int return read("haxeon") + convert(42.5);');
 		Sys.println("PASS: Dynamic type tests refine locals and Std.int accepts numeric Dynamic values");
 		var nullObjectCompiler = new Compiler("stdlib");
 		nullObjectCompiler.update("Main.hx",
@@ -2421,7 +2422,8 @@ class TestMain {
 			throw "Cross-module conflicting generic diamond was accepted";
 		} catch (error:CompileError) {
 			if (error.diagnostic.code != "E1020"
-				|| error.diagnostic.message.indexOf('Conflicting inherited interface instantiations for "Root"') < 0)
+				|| error.diagnostic.message.utf8Bytes()
+				.indexOf('Conflicting inherited interface instantiations for "Root"') < 0)
 				throw error;
 		}
 		if (modularDiamond.exportIdentityState().compare(modularDiamondBaseline) != 0)
@@ -2453,10 +2455,10 @@ class TestMain {
 		Frontend.compile("function main():Int { var value:Int; if (true) value = 40; else value = 2; return value; }");
 		Frontend.compile("function main():Int { var value:Int; switch (1) { case 1: value = 40; default: value = 2; } return value; }");
 		Frontend.compile('function main():Int { var value:Int; try { value = 42; } catch (error:Dynamic) { throw "failed"; } return value; }');
-		Frontend.compile('function read():String { var value:Null<String> = null; if (value == null) { try value = "ready" catch (error:Dynamic) return "failed"; } return value; } function main():Int return read().length;');
-		Frontend.compile('function fallback():Bool return false; function read(values:Array<String>):String { var value:Null<String> = null, other:Null<String> = null; for (candidate in values) if (candidate == "ready") { value = candidate; break; } if (value == null) { try value = "fallback" catch (error:Dynamic) { fallback(); return "failed"; } } return value; } function main():Int return read([]).length;');
-		Frontend.compile('function load():String return "fallback"; function fallback():Bool return false; function read(values:Array<String>):String { var value:Null<String> = null, other:Null<String> = null; for (candidate in values) if (candidate == "ready") { value = candidate; break; } if (value == null) { try value = load() catch (error:Dynamic) { fallback(); return "failed"; } } return value; } function main():Int return read([]).length;');
-		Frontend.compile('interface Reader { function read(path:String):String; } class Owner { public final reader:Reader; public function new(reader:Reader) this.reader = reader; public function run(paths:Array<String>):Int { var value:Null<String> = null, other:Null<String> = null; for (path in paths) if (path == "ready") { value = path; break; } if (value == null) { try value = reader.read("file") catch (error:Dynamic) { consume(error); return 0; } } return value.length; } function consume(value:Dynamic):Void {} } class Concrete implements Reader { public function new() {} public function read(path:String):String return path; } function main():Int return new Owner(new Concrete()).run([]);');
+		Frontend.compile('function read():String { var value:Null<String> = null; if (value == null) { try value = "ready" catch (error:Dynamic) return "failed"; } return value; } function main():Int return read().byteLength();');
+		Frontend.compile('function fallback():Bool return false; function read(values:Array<String>):String { var value:Null<String> = null, other:Null<String> = null; for (candidate in values) if (candidate == "ready") { value = candidate; break; } if (value == null) { try value = "fallback" catch (error:Dynamic) { fallback(); return "failed"; } } return value; } function main():Int return read([]).byteLength();');
+		Frontend.compile('function load():String return "fallback"; function fallback():Bool return false; function read(values:Array<String>):String { var value:Null<String> = null, other:Null<String> = null; for (candidate in values) if (candidate == "ready") { value = candidate; break; } if (value == null) { try value = load() catch (error:Dynamic) { fallback(); return "failed"; } } return value; } function main():Int return read([]).byteLength();');
+		Frontend.compile('interface Reader { function read(path:String):String; } class Owner { public final reader:Reader; public function new(reader:Reader) this.reader = reader; public function run(paths:Array<String>):Int { var value:Null<String> = null, other:Null<String> = null; for (path in paths) if (path == "ready") { value = path; break; } if (value == null) { try value = reader.read("file") catch (error:Dynamic) { consume(error); return 0; } } return value.byteLength(); } function consume(value:Dynamic):Void {} } class Concrete implements Reader { public function new() {} public function read(path:String):String return path; } function main():Int return new Owner(new Concrete()).run([]);');
 		expectUncheckedError('function load():String return "ready"; function consume(value:Dynamic):Void {} function main():Int { var value:Null<String> = null; if (value == null) { try value = load() catch (error:Dynamic) consume(error); } return value.length; }',
 			'Field "length" requires an object');
 		Frontend.compile('function main():Int { while (true) { var value:Int; try { value = 42; } catch (error:Dynamic) { break; } return value; } return 0; }');
@@ -2580,7 +2582,7 @@ class TestMain {
 		for (fn in genericAbiBuild.ir.functions) {
 			if (fn.name == "Main.main")
 				genericAbiMain = fn;
-			if (fn.name.indexOf("$generic:Main.identity") == 0)
+			if (fn.name.utf8Bytes().indexOf("$generic:Main.identity") == 0)
 				if (fn.arguments.length == 1 && fn.arguments[0].type == IrType.Dyn && fn.result == IrType.Dyn)
 					dynamicIdentity = fn;
 				else if (fn.arguments.length == 1 && fn.arguments[0].type == IrType.I32 && fn.result == IrType.I32)
@@ -2594,7 +2596,7 @@ class TestMain {
 		var dynamicCallFound = false, intCallFound = false;
 		var genericAbiBody = genericAbiMain.body;
 		for (row in IrRows.of(genericAbiMain, IrOpcode.Call))
-			if (genericAbiBody.symbol(row).name.indexOf("$generic:Main.identity") == 0
+			if (genericAbiBody.symbol(row).name.utf8Bytes().indexOf("$generic:Main.identity") == 0
 				&& genericAbiBody.operandCount(row) == 1) {
 				var output = genericAbiBody.valueType(genericAbiBody.output(row)),
 					argument = genericAbiBody.valueType(genericAbiBody.operand(row, 0));
@@ -2627,7 +2629,7 @@ class TestMain {
 			"function first<T>(values:Array<T>):T return values[0]; function main():Int { var values = new Array<Int>(1); values[0] = 42; return first(values); }"),
 			layoutGeneric = typeSource(layoutGenericProgramFile);
 		if ([for (fn in layoutGeneric.functions) if (fn.origin == Frontend.functionName("first")
-			&& fn.name.indexOf("[layout]") >= 0) fn].length == 0)
+			&& fn.name.utf8Bytes().indexOf("[layout]") >= 0) fn].length == 0)
 			throw "Nested generic representation did not select the layout policy";
 		var incrementalGeneric = new Compiler("stdlib");
 		incrementalGeneric.livePatching = true;
@@ -2658,7 +2660,7 @@ class TestMain {
 			|| restoredSpecialization.name != initialSpecialization.name)
 			throw "Generic specialization identity did not survive registry persistence";
 		// The program's generic bodies include the standard library's (HashMap's members, named "[layout,layout]"), which sort first.
-		if (initialSpecialization.name.indexOf("[legacy]") < 0
+		if (initialSpecialization.name.utf8Bytes().indexOf("[legacy]") < 0
 			|| !Lambda.exists(firstGenericBodies,
 			name -> StringTools.startsWith(name, "$generic:Main.identity[shape]")))
 			throw "Generic specialization policy was not encoded in stable identity";
@@ -2701,10 +2703,10 @@ class TestMain {
 		pruningCompiler.update("Main.hx", "function main():Int return 42;");
 		var prunedBuild = pruningCompiler.compile("Main");
 		for (fn in prunedBuild.ir.functions)
-			if (StringTools.startsWith(fn.name, "$generic:") && fn.name.indexOf("identity") >= 0)
+			if (StringTools.startsWith(fn.name, "$generic:") && fn.name.utf8Bytes().indexOf("identity") >= 0)
 				throw "Unreachable module retained a stale generic specialization";
 		Sys.println("PASS: generic specialization identity survives compiler restart");
-		Frontend.compile('enum Value<T> { Value(value:T); } function intValue(value:Value<Int>):Int return switch value { case Value(item): item; }; function stringValue(value:Value<String>):String return switch value { case Value(item): item; }; function main():Int return intValue(Value(40)) + stringValue(Value("ok")).length;');
+		Frontend.compile('enum Value<T> { Value(value:T); } function intValue(value:Value<Int>):Int return switch value { case Value(item): item; }; function stringValue(value:Value<String>):String return switch value { case Value(item): item; }; function main():Int return intValue(Value(40)) + stringValue(Value("ok")).byteLength();');
 		expectCompileError('function choose<T>(left:T, right:T):T return left; function main():Int return choose(42, "wrong");',
 			'Conflicting types inferred for generic parameter "T"');
 		expectCompileError('typedef Invalid = { value:Int; value:String; }; function main():Int return 0;',
@@ -2950,7 +2952,7 @@ class TestMain {
 			compiler.compile("Main");
 			throw 'Incremental recompile after $label accepted a caller whose narrowing should have been invalidated';
 		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf(expectedSubstring) < 0)
+			if (error.diagnostic.message.utf8Bytes().indexOf(expectedSubstring) < 0)
 				throw 'Incremental recompile after $label produced "${error.diagnostic.message}", expected it to mention "$expectedSubstring"';
 		}
 	}

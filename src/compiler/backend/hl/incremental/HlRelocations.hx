@@ -119,7 +119,7 @@ class HlRelocations {
  * extends these tables instead of making its own, defining again the objects whose declarations changed
  * (`HlLoweredDeclarations.changes`), and every request answered here keeps its answer unless it is about one of those
  * (`HlRequestAnswers.refresh`), so a function kept from here asks nothing. Entries no function names any more stay, but for the
- * globals a section would still own (`HlLower.dropUnnamedGlobals`), until a build starts afresh, as it does once most of them may
+ * globals a section would still own (`HlDeclarationLower.dropUnnamedGlobals`), until a build starts afresh, as it does once most of them may
  * be such (`outgrown`).
  */
 class HlLoweredTables {

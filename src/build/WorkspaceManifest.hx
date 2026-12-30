@@ -1,9 +1,9 @@
 package build;
 
+import compiler.core.DynamicJson;
 import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
-import haxe.Json;
 import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import project.ManifestSchema;
@@ -59,7 +59,6 @@ class WorkspaceProject {
  * The policies on manifests and packages in the `[lint]` section of a workspace file, or of the file `--layering` names:
  *
  *   [lint.deny]
- *   compat = ["haxe"]                 # these `compat` profiles
  *   split-packages = true             # a package with sources in more than one library
  *   null-safety-downgrade = true      # a `nullSafety` below the workspace's default, or below "strict"
  *   warnings-as-errors-opt-out = true # `warningsAsErrors = false`
@@ -79,7 +78,7 @@ class WorkspaceProject {
  */
 class WorkspaceLintPolicy {
 	/** The policies whose `[lint.deny]` value is a list of what is denied. */
-	static final LIST_POLICIES = ["compat", "lint-disable"];
+	static final LIST_POLICIES = ["lint-disable"];
 
 	/** The policies whose `[lint.deny]` value is a boolean. */
 	static final FLAG_POLICIES = [
@@ -99,7 +98,6 @@ class WorkspaceLintPolicy {
 
 	/** The older `[lint]` keys of each policy that has any. */
 	static final LEGACY_KEYS:Map<String, {deny:Null<String>, allow:Null<String>}> = [
-		"compat" => {deny: "forbidCompat", allow: null},
 		// It lists Haxe packages, not manifests, so `legacySplitPackages` reads it, not `allowed`.
 		"split-packages" => {deny: null, allow: "allowSplitPackages"},
 		"null-safety-downgrade" => {deny: "forbidNullSafetyDowngrade", allow: "allowNullSafetyDowngrade"},
@@ -298,9 +296,9 @@ class WorkspaceManifest {
 	static final FIELD_ORDER = [
 		"version", "buildDir", "members", "defaults", "dependencies", "format", "indent", "indentWidth", "lineWidth",
 		"lint",
-		"forbidCompat", "exclude", "excludeFiles", "excludeFilesByRule", "allowSplitPackages",
+		"exclude", "excludeFiles", "excludeFilesByRule", "allowSplitPackages",
 		"allowUnusedDependencies", "allowUndeclaredDependencies", "deny", "allow",
-		"compat", "split-packages", "null-safety-downgrade", "warnings-as-errors-opt-out", "unscoped-source-roots",
+		"split-packages", "null-safety-downgrade", "warnings-as-errors-opt-out", "unscoped-source-roots",
 		"lint-disable", "missing-root-package", "cross-package-source-roots", "overlapping-source-roots",
 		"redundant-package-dirs", "kebab-case-package-names", "redundant-defaults", "layering",
 		"layers", "applicationOnly", "forbid", "forbid-transitive", "projects", "path", "name", "tags", "cache",
@@ -402,7 +400,7 @@ class WorkspaceManifest {
 	/** The objects and arrays a workspace file holds: TOML for a `.toml` file, else JSON. */
 	public static function decode(path:String, content:String):Dynamic {
 		try {
-			return isToml(path) ? TomlDocument.parse(content) : Json.parse(content);
+			return isToml(path) ? TomlDocument.parse(content) : DynamicJson.parse(content);
 		} catch (error:Exception) {
 			throw new InternalError('Invalid workspace file $path: $error');
 		}

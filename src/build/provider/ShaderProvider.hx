@@ -3,8 +3,8 @@ package build.provider;
 import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
+import compiler.core.DynamicJson;
 import compiler.core.UsageError;
-import haxe.Json;
 import platform.HostFiles;
 import platform.Target.TargetOs;
 import project.ResolvedProject;
@@ -38,8 +38,8 @@ class ShaderProvider {
 			output,
 			target,
 			Std.string(context.reportStyle.diagnosticFormat),
-			Json.stringify(variants),
-			Json.stringify(roots)
+			DynamicJson.stringify(variants),
+			DynamicJson.stringify(roots)
 		];
 		var inputs = [command];
 		var outputs = [ShaderInputs.sources(output), ShaderInputs.dependencies(output)];

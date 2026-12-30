@@ -20,6 +20,7 @@ import compiler.types.DeclarationTypes.InferredSignature;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstFunction;
 import compiler.core.CancellationToken;
+import std.time.Clock;
 
 abstract SemanticSymbolId(String) from String to String {
 	public inline function new(module:String, declaration:String)
@@ -145,7 +146,12 @@ class SemanticResolutions {
 /** Revision-local declaration and resolved-local facts emitted by the compiler. */
 class SemanticIndex {
 	public final revision:Int;
-	public final symbols:Map<String, IndexedSemanticSymbol> = [];
+	public var symbols(get, never):Map<String, IndexedSemanticSymbol>;
+
+	final declaredSymbols:Map<String, IndexedSemanticSymbol> = [];
+
+	/** The declarations still to index (`indexDeclarations`); null once they are. */
+	var pendingDeclarations:Null<DeclarationIndex>;
 	public var indexingMs(default, null):Float = 0.0;
 
 	final bindings:Array<PositionBinding> = [];
@@ -209,6 +215,47 @@ class SemanticIndex {
 		this.module = module;
 		this.revision = revision;
 		this.tokens = tokens;
+		pendingDeclarations = declarations;
+	}
+
+	// Pure to its readers: every read finds the declarations indexed.
+	@:pure function get_symbols():Map<String, IndexedSemanticSymbol> {
+		indexDeclarations();
+		return declaredSymbols;
+	}
+
+	/**
+	 * Indexes the module's declarations before the first read of them: typing writes into the index of every module of a
+	 * program (`indexTypedSignature`, `indexTypeReferences`), and an editor reads few, so indexing all of them was a fifth of its
+	 * first analysis of a large workspace. What typing wrote before comes out as it would have over indexed declarations:
+	 * after them in the bindings, and in place of the signatures and types they give.
+	 */
+	function indexDeclarations():Void {
+		var pending = pendingDeclarations;
+		if (pending == null)
+			return;
+		pendingDeclarations = null;
+		var started = Clock.unixTime();
+		var earlierBindings = bindings.copy(),
+			earlierSignatures = [for (id => signature in signatures) {id: id, signature: signature}],
+			earlierTypes = [for (id => type in declarationTypes) {id: id, type: type}],
+			token = cancellation;
+		bindings.truncate(0);
+		references.clear();
+		referenceStarts.clear();
+		cancellation = null;
+		addDeclarations(pending);
+		for (binding in earlierBindings)
+			bind(binding.symbol, binding.span);
+		for (entry in earlierSignatures)
+			signatures.set(entry.id, entry.signature);
+		for (entry in earlierTypes)
+			declarationTypes.set(entry.id, entry.type);
+		cancellation = token;
+		indexingMs += (Clock.unixTime() - started) * 1000.0;
+	}
+
+	function addDeclarations(declarations:DeclarationIndex):Void {
 		var keys = [for (key in declarations.symbols.keys()) key];
 		keys.sort(Reflect.compare);
 		for (key in keys) {
@@ -216,7 +263,7 @@ class SemanticIndex {
 			if (declaration == null)
 				throw new InternalError('Missing semantic declaration "$key"');
 			var id = new SemanticSymbolId(module, declaration.id);
-			symbols.set(id, {
+			declaredSymbols.set(id, {
 				id: id,
 				name: declaration.name,
 				kind: declaration.kind,
@@ -342,6 +389,7 @@ class SemanticIndex {
 
 	/** Records the type typing gave the unannotated field `key` of this module, and indexes it as the field's type. */
 	public function recordInferredField(key:String, type:CompilerType):Void {
+		indexDeclarations();
 		inferredFieldTypes.set(key, type);
 		for (symbol in symbols)
 			if (symbol.name == key && inferredFields.exists(symbol.id))
@@ -353,6 +401,7 @@ class SemanticIndex {
 	 * where its body was not indexed (it failed, or this build did not type it); a constructor's is also its class's.
 	 */
 	public function recordInferredSignature(key:String, signature:InferredSignature):Void {
+		indexDeclarations();
 		inferredSignatures.set(key, signature);
 		var fn = declaredFunctions.get(key);
 		if (fn == null || signature.arguments.length != fn.arguments.length)
@@ -451,7 +500,8 @@ class SemanticIndex {
 	public function indexTypedFunction(fn:TypedFunction, resolve:(String) -> Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>,
 			?token:CancellationToken, ownerKind:compiler.types.Type.NominalKind = Class):Void {
-		var started = Sys.time();
+		indexDeclarations();
+		var started = Clock.unixTime();
 		if (token != null)
 			token.check();
 		cancellation = token;
@@ -479,7 +529,7 @@ class SemanticIndex {
 		}
 		checkpoint();
 		cancellation = null;
-		indexingMs += (Sys.time() - started) * 1000.0;
+		indexingMs += (Clock.unixTime() - started) * 1000.0;
 	}
 
 	/**
@@ -506,6 +556,7 @@ class SemanticIndex {
 	 * those that start together, the one bound first.
 	 */
 	public function symbolIdAt(position:Int):Null<SemanticSymbolId> {
+		indexDeclarations();
 		orderBindings();
 		// `bindingReach` never falls, so the first binding that reaches `position` is found by halves, and no binding before it
 		// holds the position. It holds it unless it starts after it, as every binding from there on then does.
@@ -540,6 +591,7 @@ class SemanticIndex {
 	}
 
 	public function symbolAt(position:Int):Null<IndexedSemanticSymbol> {
+		indexDeclarations();
 		var id = symbolIdAt(position);
 		return id == null ? null : symbols.get(id);
 	}
@@ -548,10 +600,13 @@ class SemanticIndex {
 		return symbols.get(id);
 
 	/** Whether `symbol`, a member this module declares, is a method or a constructor rather than a field. */
-	public function declaresMethod(symbol:IndexedSemanticSymbol):Bool
+	public function declaresMethod(symbol:IndexedSemanticSymbol):Bool {
+		indexDeclarations();
 		return declaredFunctions.exists(symbol.name);
+	}
 
 	public function signature(id:SemanticSymbolId):Null<SemanticSignatureInfo> {
+		indexDeclarations();
 		var signature = signatures.get(id);
 		if (signature != null)
 			return signature;
@@ -575,6 +630,7 @@ class SemanticIndex {
 	}
 
 	public function calls():Array<SemanticCallEdge> {
+		indexDeclarations();
 		var result = callEdges.copy();
 		for (caller in symbols) {
 			if (caller.kind != DeclarationKind.Function && caller.kind != DeclarationKind.Member)
@@ -616,6 +672,7 @@ class SemanticIndex {
 	public function indexTypedInitializer(owner:String, type:CompilerType, initializer:TypedBody,
 			resolve:(String) -> Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>):Void {
+		indexDeclarations();
 		currentCaller = symbolOf(resolve, owner);
 		var field = currentCaller;
 		if (field != null && inferredFields.exists(field)) {
@@ -639,7 +696,7 @@ class SemanticIndex {
 	}
 
 	public function indexTypeReferences(resolve:(String) -> Null<SemanticSymbolId>, ?token:CancellationToken):Void {
-		var started = Sys.time();
+		var started = Clock.unixTime();
 		if (token != null)
 			token.check();
 		cancellation = token;
@@ -656,21 +713,24 @@ class SemanticIndex {
 		}
 		checkpoint();
 		cancellation = null;
-		indexingMs += (Sys.time() - started) * 1000.0;
+		indexingMs += (Clock.unixTime() - started) * 1000.0;
 	}
 
 	/** Where the symbol `id` was bound first, which for one this module declares is its name there; null when nothing is bound to it. */
 	public function firstLocation(id:SemanticSymbolId):Null<SourceSpan> {
+		indexDeclarations();
 		var bound = references.get(id);
 		return bound == null || bound.length == 0 ? null : bound[0];
 	}
 
 	public function locations(id:SemanticSymbolId):Array<SourceSpan> {
+		indexDeclarations();
 		var result = references.get(id);
 		return result == null ? [] : result.copy();
 	}
 
 	public function completionContext(position:Int, ?qualifier:String):SemanticCompletionContext {
+		indexDeclarations();
 		var visible:Map<String, SemanticCompletionLocal> = [];
 		for (local in completionLocals)
 			if (position >= local.declaration.start && position <= local.scope.end) {
@@ -706,6 +766,7 @@ class SemanticIndex {
 	}
 
 	public function typeAt(position:Int):Null<CompilerType> {
+		indexDeclarations();
 		var result:Null<CompilerType> = null, width = 0x3fffffff;
 		for (candidate in completionTypes)
 			if (position >= candidate.span.start && position <= candidate.span.end

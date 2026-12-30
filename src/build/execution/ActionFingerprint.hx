@@ -1,9 +1,9 @@
 package build.execution;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
-import haxe.Json;
 import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessRunner;
@@ -233,7 +233,7 @@ class ActionFingerprint {
 					fields.add('compiler-inputs:$reported');
 					continue;
 				}
-				var rows:Array<Array<String>> = cast Json.parse(report.toString()),
+				var rows:Array<Array<String>> = cast DynamicJson.parse(report.toString()),
 					files:Array<String> = [],
 					expected:Array<String> = [];
 				for (row in rows) {
@@ -317,7 +317,7 @@ class ActionFingerprint {
 		var path = recordPath(buildRoot, action),
 			directory = Paths.directory(path);
 		Files.createDirectory(directory).unwrap();
-		HostFiles.writeText(path, Json.stringify({fingerprint: fingerprint}) + "\n");
+		HostFiles.writeText(path, DynamicJson.stringify({fingerprint: fingerprint}) + "\n");
 	}
 
 	/** Drops the recorded fingerprint, so no build takes outputs it is about to replace for up to date. */

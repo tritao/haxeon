@@ -36,7 +36,7 @@ function quoted(text:String, digits:String):String {
 			case _ if (code < 32):
 				output.append("\\u00");
 				output.append(code < 16 ? "0" : "1");
-				output.append(digits.charAt(code & 15));
+				output.append(digits.utf8Bytes().slice(code & 15, (code & 15) + 1));
 			case _: output.appendChar(code);
 		}
 	output.append('"');
@@ -48,7 +48,7 @@ function check(text:String):Bool {
 	return Json.encode(text) == lower && Json.print(Text(text)) == lower
 		&& JsonWire.encode(text) == '{"version":1,"value":$lower}'
 		&& haxe.Json.stringify(text) == quoted(text, "0123456789ABCDEF")
-		&& Json.encode(text).length == lower.length && Json.parse(lower).unwrap().asText() == text;
+		&& Json.encode(text).byteLength() == lower.byteLength() && Json.parse(lower).unwrap().asText() == text;
 }
 
 function texts():Int {

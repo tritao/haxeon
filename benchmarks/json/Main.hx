@@ -33,7 +33,7 @@ function measure(name:String, encode:() -> String):Void {
 	function batch():Float {
 		final start = Instant.now();
 		for (_ in 0...calls)
-			checked += encode().length;
+			checked += encode().byteLength();
 		return start.elapsed();
 	}
 	while (batch() < 0.01)

@@ -1,15 +1,15 @@
 package compiler.ir.codec;
 
-import compiler.core.ByteWriter;
 import compiler.core.WideDigest;
 import std.bytes.Bytes;
+import std.bytes.BytesWriter;
 import std.bytes.Encoding;
 
 /**
  * An output for the IR's codecs that digests what they write and keeps none of it: two values whose encodings have the same digest
  * are taken to be the same, whatever the codec writes of them. Used again after `reset`, it allocates nothing.
  */
-class DigestOutput extends ByteWriter {
+class DigestOutput extends BytesWriter {
 	final digest = new WideDigest();
 
 	/** The bytes written since the last whole word, and how many bits they fill. */
@@ -28,7 +28,7 @@ class DigestOutput extends ByteWriter {
 		filled = 0;
 	}
 
-	override public function writeByte(value:Int):Void {
+	override public function writeUInt8(value:Int):Void {
 		word |= (value & 0xFF) << filled;
 		filled += 8;
 		if (filled == 32) {
@@ -43,16 +43,15 @@ class DigestOutput extends ByteWriter {
 			digest.int(value);
 			return;
 		}
-		writeByte(value);
-		writeByte(value >>> 8);
-		writeByte(value >>> 16);
-		writeByte(value >>> 24);
+		writeUInt8(value);
+		writeUInt8(value >>> 8);
+		writeUInt8(value >>> 16);
+		writeUInt8(value >>> 24);
 	}
 
-	override public function writeBytes(bytes:Bytes, position:Int, length:Int):Int {
-		for (index in position...position + length)
-			writeByte(bytes.get(index));
-		return length;
+	override public function writeBytes(bytes:Bytes, position:Int = 0, ?length:Int):Void {
+		for (index in position...position + (length ?? bytes.length - position))
+			writeUInt8(bytes.get(index));
 	}
 
 	override public function writeString(value:String, encoding:Encoding = Utf8):Void {

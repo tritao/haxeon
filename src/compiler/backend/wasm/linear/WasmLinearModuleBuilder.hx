@@ -3,6 +3,7 @@ package compiler.backend.wasm.linear;
 import compiler.backend.wasm.WasmClosureIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContract;
 import compiler.backend.wasm.WasmModulePipeline;
@@ -550,7 +551,11 @@ class WasmLinearModuleBuilder {
 		var rep = requiredRepresentation();
 		var functionsById = WasmModulePipeline.symbolIndexMap(functions),
 			globalsById = WasmModulePipeline.symbolIndexMap(globals);
-		var safepoints = WasmLinearSafepointAudit.of(context);
+		// A patch replaces a development module's functions, and a contract's or a runtime-neutral module keeps its frames.
+		var quiet = options.developmentMetadata != false || runtimeNeutral || contract != null ? new SymbolMap<Bool>()
+			: WasmGcRoots.nonCollecting(program,
+			[WasmLinearClosureAdapters.SIGNATURE_FUNCTION, WasmClosureIdentity.FUNCTION]);
+		var safepoints = WasmLinearSafepointAudit.of(context, quiet);
 		var metadata = WasmGcRoots.encodeAndVisit(program, (fn, rootPoints) -> {
 			if (!reachable.exists(fn.symbol.symbolId())
 				|| (fn.name == "__entry" && preferredEntry != "__entry")
@@ -563,7 +568,7 @@ class WasmLinearModuleBuilder {
 				rootTop, rootLimit, globalsById, strings, closureTypes, tableSlots, exceptionTag,
 				rootPoints, program, rep, staticDataAddresses, runtimeNeutral, hasHaxeExceptions,
 				pendingExceptionFlag, pendingExceptionValue, safepoints));
-		});
+		}, quiet);
 		WasmLinearGc.wrapRuntimeFunctions(context, context.runtimePositions);
 		WasmTypedInterfaceTables.lower(module, program, functions, tableSlots);
 		return metadata;

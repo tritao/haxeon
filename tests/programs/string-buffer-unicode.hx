@@ -4,15 +4,15 @@ function main():Int {
 	buf.appendChar(65);
 	buf.appendChar(0xE9);
 	buf.appendChar(0x263A);
-	buf.append("h\u00E9llo".substr(1, 2));
+	buf.append("h\u00E9llo".utf8Bytes().slice(1, 4));
 	var expected = "A\u00E9\u263A\u00E9l";
-	if (buf.toString() != expected || buf.toString().length != expected.length || buf.toString().length != 5)
+	if (buf.toString() != expected || buf.byteLength() != expected.byteLength() || buf.toString().codePointCount() != 5)
 		return 1;
-	var text = "h\u00E9llo\u263A";
-	if (text.charAt(1) != "\u00E9" || text.charAt(5) != "\u263A" || text.charAt(6) != "" || text.charAt(-1) != "")
+	var text = "h\u00E9llo\u263A", bytes = text.utf8Bytes();
+	if (bytes.slice(1, 3) != "\u00E9" || bytes.drop(6) != "\u263A" || bytes.drop(9) != "")
 		return 2;
 	if (String.fromCharCode(0x263A) != "\u263A" || String.fromCharCode(0xE9) != "\u00E9"
-		|| text.charAt(5).charCodeAt(0) != 0x263A)
+		|| bytes.codePointAt(6) != 0x263A)
 		return 3;
 	return 42;
 }

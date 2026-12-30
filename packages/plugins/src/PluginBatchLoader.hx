@@ -15,7 +15,17 @@ class PluginBatchLoader {
 	public static function loadPath<T>(path:String, supportedApiVersion:Int, isLoaded:(String) -> Bool,
 			loadOne:(PluginManifest) -> Result<T, String>, disposeOne:(T) -> Void,
 			?target:String):Result<Array<T>, String> {
-		var manifests = PluginManifest.discoverPathForTarget(path, target, supportedApiVersion)?;
+		return loadPaths([path], supportedApiVersion, isLoaded, loadOne, disposeOne, target);
+	}
+
+	/**
+		Discovers manifests across all `paths` (filtering to `target` when non-null), validates `supportedApiVersion`
+		and global topological `dependsOn` across roots BEFORE compiling, and loads them with atomic rollback.
+	 **/
+	public static function loadPaths<T>(paths:ReadonlyArray<String>, supportedApiVersion:Int, isLoaded:(String) -> Bool,
+			loadOne:(PluginManifest) -> Result<T, String>, disposeOne:(T) -> Void,
+			?target:String):Result<Array<T>, String> {
+		var manifests = PluginManifest.discoverPathsForTarget(paths, target, supportedApiVersion)?;
 		for (manifest in manifests) {
 			if (PluginOrder.checkApiVersion(manifest, supportedApiVersion) is Err(err))
 				return Err(err);

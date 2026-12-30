@@ -17,7 +17,7 @@ class StructurePrinterWarmEditMain {
 	static final metersFloat = "abstract Meters(Float) from Float to Float {}";
 	static final mainSource =
 		"class Main { static function main():Int { var labeled = {label: \"x\"}; var measured = {distance: (3 : Meters)}; "
-		+ "return Std.string(labeled).length + Std.string(measured).length; } }";
+		+ "return Std.string(labeled).byteLength() + Std.string(measured).byteLength(); } }";
 
 	static function main():Void {
 		for (check in [false, true]) {

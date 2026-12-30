@@ -19,7 +19,7 @@ function resident():Int {
 		case Ok(text):
 			for (line in text.lines())
 				if (line.startsWith("VmRSS:"))
-					return Int.parse(line.substr(6).trim().split(" ")[0]).unwrap() >> 10;
+					return Int.parse(line.utf8Bytes().drop(6).trim().split(" ")[0]).unwrap() >> 10;
 		case Err(_):
 	}
 	return -1;

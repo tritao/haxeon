@@ -14,7 +14,7 @@ import std.process.Environment;
 
 /**
  * The compiler's view of the filesystem: `std.fs` for callers that treat a failure as exceptional, with the path in the
- * message. An empty path names nothing. It is `platform.HostFiles` for the compiler, which may not import it.
+ * message. An empty path names nothing. `platform.HostFiles` forwards to it.
  */
 class DiskFiles {
 	public static function exists(path:String):Bool

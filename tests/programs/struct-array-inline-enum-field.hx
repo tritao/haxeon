@@ -17,7 +17,7 @@ struct Entry {
 function size(entry:Entry):Int {
 	return switch entry.shape {
 		case Circle(radius): radius;
-		case Label(text): text.length;
+		case Label(text): text.byteLength();
 	}
 }
 

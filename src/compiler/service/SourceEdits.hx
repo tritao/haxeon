@@ -1,8 +1,8 @@
 package compiler.service;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
+import std.text.StringBuilder;
 
 /**
  * Replacements in a source file at token offsets, which count UTF-8 bytes. A Haxe string index counts characters, so an edit

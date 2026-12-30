@@ -2,15 +2,16 @@
 	"about": "scripts/perf-guard.py, incremental part: the compile server built in release mode from the checkout, compiling a copy of the frozen input (self-compile-baseline.json's input_revision) through cold, no-op, body-edit, signature-edit and late body-edit builds; and a development-mode session on the compile-speed benchmark's generated program at two sizes (the generated_ metrics). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"cold_allocated_bytes": {
-			"value": 5839620216,
+			"value": 6027329152,
 			"tolerance": 0.02,
-			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
+			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth.",
+			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
 		},
 		"first_noop_allocated_bytes": {
-			"value": 2602464,
+			"value": 2748632,
 			"tolerance": 0.02,
 			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement.",
-			"raise_reason": "The count now starts from dropped allocation buffers (the request-start census): before, a collection inside the build took what other threads had reserved and not used off it, a load dependent 0.1 to 0.2 MB."
+			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
 		},
 		"first_noop_stage_rewrites": {
 			"value": 0,
@@ -18,10 +19,10 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"noop_allocated_bytes": {
-			"value": 1325448,
+			"value": 1378752,
 			"tolerance": 0.02,
 			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module.",
-			"raise_reason": "The count now starts from dropped allocation buffers (the request-start census): before, a collection inside the build took what other threads had reserved and not used off it, a load dependent 0.1 to 0.2 MB."
+			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
 		},
 		"noop_retyped_functions": {
 			"value": 0,
@@ -39,10 +40,10 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 110301792,
+			"value": 121511328,
 			"tolerance": 0.02,
 			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
-			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
+			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -84,16 +85,16 @@
 			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
 		},
 		"signature_edit_stage_rewrites": {
-			"value": 42811,
+			"value": 43720,
 			"tolerance": 0.02,
 			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped.",
-			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
+			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 78633232,
+			"value": 85848752,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
-			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
+			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,

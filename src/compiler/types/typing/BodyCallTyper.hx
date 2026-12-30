@@ -202,36 +202,6 @@ class BodyCallTyper {
 						return b.emitCollectionCallIds(objId, "exists", argStart, 1, TBool, span);
 					default:
 				}
-			case TString if (plainArgs && HaxeStringApi.allows(typer.session, name, span)):
-				switch name {
-					case "charAt" if (argCount == 1):
-						var idxId = typer.coerceArgumentId(typeFastArgId(typer, body, argStartSrc, 0, scope, TInt),
-							TInt,
-							"charAt", 1);
-						return typer.callResolver.builtinMethods.emitStringCharAtId(objId, idxId, span);
-					case "charCodeAt" if (argCount == 1):
-						var idxId = typer.coerceArgumentId(typeFastArgId(typer, body, argStartSrc, 0, scope, TInt),
-							TInt,
-							"charCodeAt", 1);
-						return b.emitExprDirect(KStringCharCodeAt, TInt, span, objId, idxId, 0);
-					case "indexOf" if (argCount == 1):
-						var needleId = typer.coerceArgumentId(typeFastArgId(typer, body, argStartSrc, 0, scope,
-							TString),
-							TString, "indexOf", 1);
-						return typer.callResolver.builtinMethods.emitStringIndexOfId(objId, needleId,
-							compiler.types.TypedBody.TypedExprId.NONE, span);
-					case "substring" if (argCount == 1 || argCount == 2):
-						var startId = typer.coerceArgumentId(typeFastArgId(typer, body, argStartSrc, 0, scope, TInt),
-							TInt, "substring", 1);
-						var endId = argCount == 2 ? typeFastArgId(typer, body, argStartSrc, 1, scope, TInt)
-							: compiler.types.TypedBody.TypedExprId.NONE;
-						// An end that is not an Int, as one null at run time, converts as the declaration's optional one does.
-						if (argCount == 2 && !b.exprTypeAt(endId).match(TInt))
-							return typer.callResolver.builtinMethods.stringSubstringId(objId, startId, endId, span,
-								scope);
-						return typer.callResolver.builtinMethods.emitStringSubstringId(objId, startId, endId, span);
-					default:
-				}
 			default:
 		}
 		if (b.exprKindAt(objId) == KClassRef && plainArgs) {

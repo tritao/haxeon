@@ -11,7 +11,7 @@ methods of the built-in types that are written in Haxe, for the methods the comp
 
 `Array`, `String` and `Map` are built into the compiler. Their methods come from three places, none of them a signature:
 
-- The methods the compiler implements (`push`, `pop`, `indexOf`, `splice`, `sort`, `charAt`, `substr`, `split`, `get`,
+- The methods the compiler implements (`push`, `pop`, `indexOf`, `splice`, `sort`, `split`, `get`,
   `set`, `keys`...) are typed by hand, one case per name, in `CallResolver` (`typeArrayMethodInner`, `typeStringMethod`,
   `typeMapMethod`). Each case checks the count of its arguments, types each against what it expects and builds the
   typed node.

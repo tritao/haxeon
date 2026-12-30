@@ -279,11 +279,6 @@ class StdlibNames {
 	public static inline final WASM_STRINGS = "runtime.WasmStrings";
 	public static inline final WASM_STRINGS_COMPARE = "runtime.WasmStrings.compare";
 	public static inline final WASM_STRINGS_SPLIT = "runtime.WasmStrings.split";
-	public static inline final WASM_STRINGS_CHAR_AT = "runtime.WasmStrings.charAt";
-	public static inline final WASM_STRINGS_SUBSTRING = "runtime.WasmStrings.substring";
-	public static inline final WASM_STRINGS_SUBSTRING_TO_END = "runtime.WasmStrings.substringToEnd";
-	public static inline final WASM_STRINGS_INDEX_OF = "runtime.WasmStrings.indexOf";
-	public static inline final WASM_STRINGS_LAST_INDEX_OF = "runtime.WasmStrings.lastIndexOf";
 	public static inline final WASM_STRINGS_INT_TO_STRING = "runtime.WasmStrings.intToString";
 	public static inline final WASM_STRINGS_INT64_TO_STRING = "runtime.WasmStrings.int64ToString";
 	public static inline final WASM_STRINGS_UINT64_TO_STRING = "runtime.WasmStrings.uint64ToString";
@@ -631,11 +626,6 @@ class StdlibNames {
 		WASM_STRINGS,
 		WASM_STRINGS_COMPARE,
 		WASM_STRINGS_SPLIT,
-		WASM_STRINGS_CHAR_AT,
-		WASM_STRINGS_SUBSTRING,
-		WASM_STRINGS_SUBSTRING_TO_END,
-		WASM_STRINGS_INDEX_OF,
-		WASM_STRINGS_LAST_INDEX_OF,
 		WASM_STRINGS_INT_TO_STRING,
 		WASM_STRINGS_INT64_TO_STRING,
 		WASM_STRINGS_UINT64_TO_STRING,

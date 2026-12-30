@@ -1,9 +1,9 @@
 package compiler.ir.reuse;
 
-import compiler.core.ByteWriter;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIdentity;
+import std.bytes.BytesWriter;
 
 /**
  * What a whole-program walk reads of the program besides its functions: copies of its tables (classes, interfaces, natives, C
@@ -428,7 +428,7 @@ private class WalkSectionCache<T> {
 	public function new() {}
 
 	public function digest(nextItems:Array<T>, nameOf:(T) -> String,
-			writeEntry:(ByteWriter, T) -> Void):std.bytes.Bytes {
+			writeEntry:(BytesWriter, T) -> Void):std.bytes.Bytes {
 		var prevDigests = entryDigests, prevDigest = cachedDigest, prevItems = items, count = nextItems.length;
 		if (prevDigests != null && prevDigest != null && prevItems.length == count) {
 			var allSame = true;
@@ -469,9 +469,9 @@ private class WalkSectionCache<T> {
 					continue;
 				}
 			}
-			var output = new ByteWriter();
+			var output = new BytesWriter();
 			writeEntry(output, item);
-			var entryDigest = std.crypto.Sha256.digest(output.getBytes());
+			var entryDigest = std.crypto.Sha256.digest(output.toBytes());
 			nextDigests.blit(4 + i * 32, entryDigest, 0, 32);
 			i++;
 		}

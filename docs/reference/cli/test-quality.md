@@ -361,7 +361,7 @@ mutex-defer-release = ["*.gen.hx", "schemas/**"]
 ```
 
 Each entry is written as those of `excludeFiles`, which still leaves its files out of every rule. A name that is no rule or group
-is an error, as are `layering`, `split-packages`, `no-compat`, `manifest-policy`, `unused-dependencies` and `undeclared-dependencies`, which check manifests and packages:
+is an error, as are `layering`, `split-packages`, `manifest-policy`, `unused-dependencies` and `undeclared-dependencies`, which check manifests and packages:
 `[lint.allow]` lists their exceptions (`[lint.allowUnusedDependencies]` for `unused-dependencies`, `[lint.allowUndeclaredDependencies]` for `undeclared-dependencies`). `haxeon fmt` formats these files.
 
 A typed rule that checks whole projects (`unbound-local`, `module-namespace`, `throw-non-exception`,
@@ -385,9 +385,9 @@ while the command reads the files for the other rules. It reads changed files ag
 haxeon lint --workspace demo.workspace.toml --only layering,shadowed-local,no-typedef-mutation
 ```
 
-Rules that read files run first, then `layering`, `split-packages`, `no-compat`, `manifest-policy`, `unused-dependencies` and `undeclared-dependencies`, then the typed rules that
+Rules that read files run first, then `layering`, `split-packages`, `manifest-policy`, `unused-dependencies` and `undeclared-dependencies`, then the typed rules that
 check whole projects. `--fix` fixes what the rules that read files can, and the others report on the result; it is an error when
-no named rule reads files. The six rules that check manifests and packages need `--workspace` and take no PATHs, so neither
+no named rule reads files. The five rules that check manifests and packages need `--workspace` and take no PATHs, so neither
 does a command that names one.
 
 The opt-in rule `layering` checks a workspace rather than files: it takes no file
@@ -494,13 +494,12 @@ app-core = ["haxeon-editor"]
 haxeon lint --only undeclared-dependencies --workspace demo.workspace.toml
 ```
 
-The opt-in rules `no-compat`, `split-packages` (also part of `layering`) and `manifest-policy` check a workspace by the
+The opt-in rules `split-packages` (also part of `layering`) and `manifest-policy` check a workspace by the
 policies of its `[lint.deny]` table. Each policy has a list of exceptions under the same key in the optional `[lint.allow]`: package
 names, or manifests and directories relative to the workspace file.
 
 | `[lint.deny]` | Rule | Reports | Older keys in `[lint]` |
 |---|---|---|---|
-| `compat = ["haxe"]` | `no-compat` | A manifest whose `compat` lists one of these. `["haxe"]` when left out; `[]` allows all. | `forbidCompat` |
 | `split-packages = true` | `split-packages`, `layering` | A Haxe package with sources in more than one library. `true` when left out. An exception is a library, or the Haxe package. | `allowSplitPackages` (Haxe packages only; also in `[layering]`) |
 | `null-safety-downgrade = true` | `manifest-policy` | `nullSafety` set to `"off"`, or to `"strict"` where the workspace's default is `"strict-threaded"`. | `forbidNullSafetyDowngrade`, `allowNullSafetyDowngrade` |
 | `warnings-as-errors-opt-out = true` | `manifest-policy` | `warningsAsErrors = false`. | `forbidWarningsAsErrorsOptOut`, `allowWarningsAsErrorsOptOut` |

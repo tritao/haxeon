@@ -1,12 +1,16 @@
-// String.lastIndexOf, Int64.fromFloat, Std.random and Reflect.compare, which Wasm implements
+// String.findLast, Int64.fromFloat, Std.random and Reflect.compare, which Wasm implements
 // without the HashLink runtime; the parity suite checks both Wasm targets against HL.
+function lastBefore(text:String, needle:String, before:Int):Int {
+	var found = text.findLast(needle, text.utf8Bytes().textIndex(before));
+	return found == null ? -1 : found.offset();
+}
+
 function lastIndexOf():Int {
-	var text = "abcabc";
-	return text.lastIndexOf("bc") == 4 && text.lastIndexOf("bc", 3) == 1 && text.lastIndexOf("bc", 4) == 4
-		&& text.lastIndexOf("bc", 100) == 4
-		&& text.lastIndexOf("abc", 0) == 0 && text.lastIndexOf("x") == -1 && text.lastIndexOf("") == 6
-		&& text.lastIndexOf("", 2) == 2
-		&& text.lastIndexOf("", 100) == 6 && text.lastIndexOf("bc", -1) == -1 && "ab".lastIndexOf("abc") == -1 ? 0 : 1;
+	var text = "abcabc", bytes = text.utf8Bytes();
+	return bytes.lastIndexOf("bc") == 4 && lastBefore(text, "bc", 3) == 1 && lastBefore(text, "bc", 6) == 4
+		&& lastBefore(text, "abc", 3) == 0 && bytes.lastIndexOf("x") == -1 && bytes.lastIndexOf("") == 6
+		&& lastBefore(text, "", 2) == 2 && lastBefore(text, "bc", 0) == -1
+		&& "ab".utf8Bytes().lastIndexOf("abc") == -1 ? 0 : 1;
 }
 
 function fromFloat():Int {

@@ -118,7 +118,8 @@ class BenchmarkMain {
 			platform: Sys.systemName(),
 			results: results
 		};
-		var directory = output.lastIndexOf("/") < 0 ? "." : output.substr(0, output.lastIndexOf("/"));
+		var slash = output.utf8Bytes().lastIndexOf("/");
+		var directory = slash < 0 ? "." : output.utf8Bytes().take(slash);
 		if (!FileSystem.exists(directory))
 			FileSystem.createDirectory(directory);
 		File.saveContent(output, Json.stringify(report, null, "  ") + "\n");

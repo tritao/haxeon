@@ -141,7 +141,7 @@ async function later(value:Null<Any>):Future<Int> {
 			final more = await Future.resolved(count);
 			return count + more + ready;
 		case text is String:
-			return text.length;
+			return text.byteLength();
 		case _:
 			return (value as? Child)?.code ?? -1;
 	}
@@ -177,7 +177,7 @@ function main():Int {
 		return 6;
 	final length = switch subject() {
 		case _ is Int: 0;
-		case text is String: text.length;
+		case text is String: text.byteLength();
 		case _: -1;
 	};
 	if (length != 7 || evaluated != 1)

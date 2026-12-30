@@ -30,13 +30,12 @@ class SysTools {
 		// Unless there is no space, tab, slash, backslash or double quote and it is not empty. Based on cpython's subprocess.list2cmdline().
 		if (!winPlain(argument)) {
 			var result = new StringBuilder();
-			var needquote = argument.indexOf(" ") != -1 || argument.indexOf("\t") != -1 || argument == ""
-				|| argument.indexOf("/") > 0;
+			var needquote = argument.contains(" ") || argument.contains("\t") || argument == ""
+				|| argument.utf8Bytes().indexOf("/") > 0;
 			if (needquote)
 				result.append('"');
 			var backslashes = new StringBuilder();
-			for (i in 0...argument.length) {
-				var code = StringTools.fastCodeAt(argument, i);
+			for (code in argument.codePoints()) {
 				if (code == "\\".code) {
 					// Whether they double is known at the next character.
 					backslashes.append("\\");
@@ -64,8 +63,7 @@ class SysTools {
 		if (!escapeMetaCharacters)
 			return argument;
 		var result = new StringBuilder();
-		for (i in 0...argument.length) {
-			var code = StringTools.fastCodeAt(argument, i);
+		for (code in argument.codePoints()) {
 			if (winMetaCharacters.indexOf(code) >= 0)
 				result.appendChar("^".code);
 			result.appendChar(code);
@@ -75,7 +73,7 @@ class SysTools {
 
 	/** Whether every character of `argument` is one a Unix shell reads as itself: a letter, a digit or one of _@%+=:,./- */
 	static function unixPlain(argument:String):Bool {
-		for (i in 0...argument.length)
+		for (i in 0...argument.byteLength())
 			switch StringTools.fastCodeAt(argument, i) {
 				case "_".code, "@".code, "%".code, "+".code, "=".code, ":".code, ",".code, ".".code, "/".code, "-".code:
 				case code if (code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code
@@ -92,9 +90,9 @@ class SysTools {
 	 */
 	static function winPlain(argument:String):Bool {
 		var start = StringTools.startsWith(argument, "/") ? 1 : 0;
-		if (argument.length <= start)
+		if (argument.byteLength() <= start)
 			return false;
-		for (i in start...argument.length)
+		for (i in start...argument.byteLength())
 			switch StringTools.fastCodeAt(argument, i) {
 				case " ".code, "\t".code, "/".code, "\\".code, '"'.code:
 					return false;

@@ -39,6 +39,6 @@ class Main {
 		var words = [];
 		words.push("x");
 		words.unshift("w");
-		Sys.println(words.join("") + " " + words[0].length);
+		Sys.println(words.join("") + " " + words[0].byteLength());
 	}
 }

@@ -1,10 +1,10 @@
 package compiler.types;
 
-import compiler.core.ByteReader;
-import compiler.core.ByteReader.EndOfBytes;
-import compiler.core.ByteWriter;
 import compiler.core.InternalError;
 import std.bytes.Bytes;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
+import std.bytes.EndOfBytes;
 
 /** Persistent runtime-independent identity of a declared source type. */
 abstract StableTypeId(Int) from Int to Int {}
@@ -185,24 +185,24 @@ class TypeRegistry {
 	public function exportState():Bytes {
 		var names = [for (name in ids.keys()) name];
 		names.sort(Reflect.compare);
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		output.writeString(MAGIC);
-		output.writeByte(VERSION);
+		output.writeUInt8(VERSION);
 		output.writeInt32(names.length);
 		for (name in names) {
 			var id = ids.get(name) ?? throw new InternalError('Missing stable type ID for "$name"'),
 				value = Bytes.ofString(name);
 			output.writeInt32(id);
 			output.writeInt32(value.length);
-			output.write(value);
+			output.writeBytes(value);
 		}
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	function importState(state:Bytes):Void {
-		var input = new ByteReader(state);
+		var input = new BytesReader(state);
 		try {
-			if (input.readString(3) != MAGIC || input.readByte() != VERSION)
+			if (input.readString(3) != MAGIC || input.readUInt8() != VERSION)
 				throw new InternalError("Invalid type identity state");
 			var count = input.readInt32();
 			if (count < 0 || count > 0x100000)

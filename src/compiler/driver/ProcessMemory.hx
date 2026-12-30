@@ -217,9 +217,12 @@ class ProcessMemory {
 		if (evacSparsity != null && evacSparsity >= 0.0)
 			Collector.setEvacuationSparsity(evacSparsity);
 		var concurrentMark = parseBoolEnv("HAXEON_GC_CONCURRENT_MARK");
-		if (concurrentMark != null && !Collector.setPolicy(concurrentMark ? ConcurrentMark : AutoYoung))
-			_ = Stdio.stderr()
-				.writeText("haxeon: HAXEON_GC_CONCURRENT_MARK=1 is ignored: this runtime keeps concurrent marking off (see HL_GC_CONCURRENT_MARK)\n");
+		if (concurrentMark != null) {
+			var applied = Collector.setPolicy(concurrentMark ? ConcurrentMark : AutoYoung);
+			if (concurrentMark && !applied)
+				_ = Stdio.stderr()
+					.writeText("haxeon: HAXEON_GC_CONCURRENT_MARK=1 is ignored: this runtime keeps concurrent marking off (see HL_GC_CONCURRENT_MARK)\n");
+		}
 	}
 
 	static function parseFloatEnv(name:String):Null<Float> {

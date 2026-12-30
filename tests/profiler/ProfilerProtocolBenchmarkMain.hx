@@ -13,7 +13,7 @@ class ProfilerProtocolBenchmarkMain {
 			sizes:Array<Int> = [];
 		service.setEmitter(message -> {
 			mutex.acquire();
-			sizes.push(Json.stringify(message).length);
+			sizes.push(Json.stringify(message).byteLength());
 			mutex.release();
 		});
 		service.execute("haxeon.profiler.connect", [{port: port, timeoutSeconds: 3.0}]);

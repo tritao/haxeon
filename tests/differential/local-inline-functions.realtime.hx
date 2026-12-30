@@ -5,7 +5,7 @@ class Main {
 
 	static function note(s:String):Int {
 		log += s;
-		return s.length;
+		return s.byteLength();
 	}
 
 	static function captures(a:Array<Int>):Int {

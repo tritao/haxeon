@@ -2,6 +2,7 @@ package editor.debug;
 
 import compiler.core.Paths;
 import platform.HostSystem;
+import std.bytes.BytesReader;
 using editor.debug.bytecode.Tools;
 import compiler.backend.hl.HlStaticLink;
 import editor.debug.bytecode.Data;
@@ -266,7 +267,7 @@ class Module {
 			if (kind <= 0 || version <= 0 || length > data.length - input.position || seen.exists(key))
 				throw new Exception("Invalid HLB debug section");
 			seen.set(key, true);
-			var payload = input.read(length);
+			var payload = input.readBytes(length);
 			if (flags & 1 != 0) {
 				var compressed = new BytesReader(payload);
 				var size = readUnsignedIndex(compressed);
@@ -286,7 +287,7 @@ class Module {
 	function readSourceSnapshots(bytes:std.bytes.Bytes) {
 		var input = new BytesReader(bytes), seen = new Map<Int, Bool>();
 		for (_ in 0...readUnsignedIndex(input)) {
-			var sourceHash = input.readInt32(), content = input.read(readUnsignedIndex(input));
+			var sourceHash = input.readInt32(), content = input.readBytes(readUnsignedIndex(input));
 			if (seen.exists(sourceHash) || !addSourceSnapshot(sourceHash, content))
 				throw new Exception("Invalid HLB source snapshot");
 			seen.set(sourceHash, true);
@@ -393,13 +394,13 @@ class Module {
 	}
 
 	static function readIndex(input:BytesReader) {
-		var b = input.readByte();
+		var b = input.readUInt8();
 		if (b & 0x80 == 0) return b & 0x7F;
 		if (b & 0x40 == 0) {
-			var value = input.readByte() | ((b & 31) << 8);
+			var value = input.readUInt8() | ((b & 31) << 8);
 			return b & 0x20 == 0 ? value : -value;
 		}
-		var value = ((b & 31) << 24) | (input.readByte() << 16) | (input.readByte() << 8) | input.readByte();
+		var value = ((b & 31) << 24) | (input.readUInt8() << 16) | (input.readUInt8() << 8) | input.readUInt8();
 		return b & 0x20 == 0 ? value : -value;
 	}
 

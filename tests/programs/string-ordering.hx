@@ -3,12 +3,12 @@ class OrderProbe {
 
 	public static function value(tag:String, text:String):String {
 		calls += tag;
-		return text.substr(0);
+		return text.utf8Bytes().drop(0);
 	}
 }
 
 function main():Int {
-	var a = "alpha".substr(0), b = "beta".substr(0);
+	var a = "alpha".utf8Bytes().drop(0), b = "beta".utf8Bytes().drop(0);
 	if (!(a < b) || !(a <= b) || a > b || a >= b || !(a <= a) || !(a >= a))
 		return 1;
 	if (!("" < a) || !("al" < a) || !("é" > "z") || !("β" > "é"))

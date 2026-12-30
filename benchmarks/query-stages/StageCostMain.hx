@@ -357,7 +357,7 @@ class BenchPass extends IrFunctionPass {
 	}
 
 	override public function fact(kind:Int, key:String):Int
-		return key == keys[64] ? build % 2 : counts[Std.parseInt(key.substr(4)) ?? 0];
+		return key == keys[64] ? build % 2 : counts[Std.parseInt(key.utf8Bytes().drop(4)) ?? 0];
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return functions;

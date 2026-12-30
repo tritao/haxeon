@@ -27,5 +27,5 @@ function main():Int {
 		return 0;
 	var boxes = [new Box(40)];
 	var boxCombined = boxes.concat(boxes.copy());
-	return labelCombined[1].length + boxCombined[1].value;
+	return labelCombined[1].byteLength() + boxCombined[1].value;
 }

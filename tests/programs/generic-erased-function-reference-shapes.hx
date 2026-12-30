@@ -14,7 +14,7 @@ class ShapeHolder<A, B> {
 }
 function textIdentity(value:String):String return value;
 function arrayIdentity(value:Array<Int>):Array<Int> return value;
-function textToArray(value:String):Array<Int> return [value.length];
+function textToArray(value:String):Array<Int> return [value.byteLength()];
 function arrayToText(value:Array<Int>):String return "array";
 // These two function types collide under the old 32-bit runtime type hash.
 class Cba95abb6358835f5 {

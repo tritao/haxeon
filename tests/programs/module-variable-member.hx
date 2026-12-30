@@ -15,7 +15,7 @@ function main():Int {
 	box.value += 10;
 	box.value++;
 	var shadowing = {var seen = "local";
-	seen.length;
+	seen.byteLength();
 	};
 	return count + seen.length + box.value - shadowing + 4;
 }

@@ -6,6 +6,7 @@ import compiler.backend.hl.HlFunction.HlDebugLocation;
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.DiskFiles;
+import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
 import compiler.core.InternalError;
 import compiler.core.SegmentedOutput;
@@ -163,7 +164,7 @@ class HlWriter {
 				+ ',"bytes":'
 				+ entry.bytes
 				+ ',"type":'
-				+ haxe.Json.stringify(typeDescription(code.types[entry.index], code.strings))
+				+ DynamicJson.stringify(typeDescription(code.types[entry.index], code.strings))
 				+ '}'
 		];
 		var topStrings = [
@@ -173,7 +174,7 @@ class HlWriter {
 				+ ',"bytes":'
 				+ entry.bytes
 				+ ',"value":'
-				+ haxe.Json.stringify(code.strings[entry.index])
+				+ DynamicJson.stringify(code.strings[entry.index])
 				+ '}'
 		];
 		var uses:Map<Int, Int> = [];
@@ -199,7 +200,7 @@ class HlWriter {
 				+ ',"references":'
 				+ entry.count
 				+ ',"value":'
-				+ haxe.Json.stringify(code.strings[entry.index])
+				+ DynamicJson.stringify(code.strings[entry.index])
 				+ '}'
 		];
 		part = new HlWriter();

@@ -7,7 +7,7 @@ import std.text.TextIndex;
 /**
  * Reads JSON text a token at a time, without building the values: what a decoder that wants only part of a document,
  * or its own types, reads with. `Json.parse` builds a `JsonValue` from one. It refuses what is not JSON as it reaches
- * it, a repeated field name in an object included, and arrays and objects nested more than `maxDepth` deep.
+ * it, a repeated field name in an object included unless asked to allow one, and arrays and objects nested more than `maxDepth` deep.
  *
  * ```haxe
  * var reader = new JsonReader('{"name": "x"}');
@@ -36,8 +36,11 @@ class JsonReader {
 	var finished = false;
 	var failure:Null<JsonError> = null;
 
-	/** A reader of `text`, refusing arrays and objects nested more than `maxDepth` deep. */
-	public function new(text:String, final maxDepth:Int = 512) {
+	/**
+	 * A reader of `text`, refusing arrays and objects nested more than `maxDepth` deep. With `allowDuplicates`, an object
+	 * may repeat a field name, and each occurrence is read.
+	 */
+	public function new(text:String, final maxDepth:Int = 512, final allowDuplicates:Bool = false) {
 		if (maxDepth < 0)
 			throw Exception("the JSON depth limit is negative");
 		cursor = TextCursor(text);
@@ -151,7 +154,7 @@ class JsonReader {
 		var name = readString();
 		if (name == null)
 			return stored();
-		if (!names[objects.length - 1].add(name))
+		if (!allowDuplicates && !names[objects.length - 1].add(name))
 			return fail(DuplicateField(name, at));
 		skipSpace();
 		if (!cursor.skip(":".code))

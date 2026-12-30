@@ -1,7 +1,7 @@
 class Main {
 	static var names = ["ada", "grace"];
 	static var upper = names.map(s -> s.toUpperCase());
-	static var lengths = names.map(s -> s.length);
+	static var lengths = names.map(s -> s.byteLength());
 	static var twice = (x:Int) -> x * 2;
 	static var greet = function(name:String):String return "hello " + name;
 

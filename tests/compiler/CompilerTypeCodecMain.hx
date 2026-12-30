@@ -36,7 +36,7 @@ class CompilerTypeCodecMain {
 		function big(value:Int64, bytes:std.bytes.Bytes):Void {}
 		function each(values:Iterator<Int>, visit:(Int, ?String) -> Bool):Void {}
 		function main():Void {
-			var box = new Box("a").map(s -> s.length);
+			var box = new Box("a").map(s -> s.byteLength());
 			walk({value: box.item});
 		}
 	';

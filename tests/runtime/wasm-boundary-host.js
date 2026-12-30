@@ -50,8 +50,8 @@ texts.push("The quick brown fox jumps over the lazy dog. ".repeat(90));
   assert.strictEqual(bytes[output], 0, "a copy wrote past its length");
   assert.deepStrictEqual(lines, texts);
   texts.forEach((text, index) => {
-    assert.strictEqual(view.getInt32(UNITS + 8 * index, true), text.length, `length of C string ${index}`);
-    assert.strictEqual(view.getInt32(UNITS + 8 * index + 4, true), text.length, `length of byte string ${index}`);
+    assert.strictEqual(view.getInt32(UNITS + 8 * index, true), Buffer.byteLength(text), `length of C string ${index}`);
+    assert.strictEqual(view.getInt32(UNITS + 8 * index + 4, true), Buffer.byteLength(text), `length of byte string ${index}`);
   });
 
   if (mode !== "--bench") return;

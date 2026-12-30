@@ -61,7 +61,7 @@ function join<K, V>(source:KeyValueIterable<K, V>):String {
 function total(iterator:KeyValueIterator<String, Int>):Int {
 	var sum = 0;
 	for (key => value in iterator)
-		sum += key.length * value;
+		sum += key.byteLength() * value;
 	return sum;
 }
 

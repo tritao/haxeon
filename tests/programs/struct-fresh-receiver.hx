@@ -23,7 +23,7 @@ struct SnapshotValue {
 	public function doubled():Int return number * 2;
 	public function inspect(callback:Void->Void):Int {
 		callback();
-		return doubled() + label.text.length;
+		return doubled() + label.text.byteLength();
 	}
 }
 interface SnapshotSized {

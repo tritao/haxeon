@@ -59,7 +59,7 @@ function switchExpression(shape:Shape):Int {
 
 // A branch that cannot continue does not join: after it, the other branch's narrowing holds.
 function neverBranch(value:Null<String>):Int {
-	var length = value == null ? throw "missing" : value.length;
+	var length = value == null ? throw "missing" : value.byteLength();
 	return length;
 }
 

@@ -2,11 +2,11 @@ package project;
 
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import compiler.core.UsageError;
-import haxe.Json;
 import platform.FileStatus;
 import platform.HostFiles;
 import platform.Target;
@@ -537,7 +537,6 @@ class LintManifest {
 	public static final WORKSPACE_RULES = [
 		"layering",
 		"split-packages",
-		"no-compat",
 		"manifest-policy",
 		"unused-dependencies",
 		"undeclared-dependencies"
@@ -1047,7 +1046,7 @@ class PackageManifest {
 	public static function decode(path:String, content:String):Dynamic {
 		var raw:Dynamic;
 		try {
-			raw = isToml(path) ? TomlDocument.parse(content) : Json.parse(content);
+			raw = isToml(path) ? TomlDocument.parse(content) : DynamicJson.parse(content);
 		} catch (error:Exception) {
 			throw new InternalError('Could not parse $path: ${Std.string(error)}');
 		}
@@ -1670,6 +1669,9 @@ class PackageManifest {
 	static function isAsciiLetter(code:Int):Bool
 		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 
+	/** The mode bits of a shared directory: sticky and writable by others. */
+	static inline final SHARED_DIRECTORY = 0x202;
+
 	/** The modes a manifest's `nullSafety` names. */
 	public static final NULL_SAFETY_VALUES = ["strict", "strict-threaded", "off"];
 
@@ -2005,8 +2007,12 @@ class PackageManifest {
 		var listedAt = Clock.unixTime(),
 			stat = HostFiles.status(directory),
 			modified = stat.modifiedMilliseconds,
-			changed = stat.changedMilliseconds,
-			signature = stat.dev + ":" + stat.ino + ":" + modified + ":" + changed,
+			changed = stat.changedMilliseconds;
+		// Anyone may write to it and only a file's owner may remove it (/tmp, /var/tmp, /dev/shm): it is no one's workspace,
+		// another user's file there must not configure this build, and listing its thousands of names costs every command.
+		if (stat.mode & SHARED_DIRECTORY == SHARED_DIRECTORY)
+			return null;
+		var signature = stat.dev + ":" + stat.ino + ":" + modified + ":" + changed,
 			cached = workspaceFileCache.get(directory);
 		if (cached != null && cached.signature == signature)
 			return cached.file;
@@ -2056,7 +2062,7 @@ class PackageManifest {
 		var root = Paths.directory(wsFile);
 		var context:WorkspaceContext = try {
 			var content = HostFiles.readText(wsFile),
-				parsed:Dynamic = isToml(wsFile) ? TomlDocument.parse(content) : Json.parse(content),
+				parsed:Dynamic = isToml(wsFile) ? TomlDocument.parse(content) : DynamicJson.parse(content),
 				document = ManifestObject.tryOf(parsed, wsFile);
 			if (document == null) {
 				({

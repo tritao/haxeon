@@ -20,7 +20,7 @@ function main():Int {
 	var server = new RpcConnection(pair.server, time);
 	var method = RpcMethod.wire<Query, Answer>(100);
 	server.register(method, (request, context) -> {
-		context.respond({text: "Hello " + request.name, length: request.name.length});
+		context.respond({text: "Hello " + request.name, length: request.name.byteLength()});
 	});
 	var result = 1;
 	var future = client.call(method, {name: "workspace"}, 25);

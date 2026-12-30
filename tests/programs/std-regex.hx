@@ -88,8 +88,8 @@ function main():Int {
 		letters.append((seed >> 16) % 2 == 0 ? "a" : "b");
 	}
 	var text = letters.toString(), wide = compiled("[ab]*a[ab]{15}"), found = wide.find(text);
-	if (found == null || text.slice(text.startIndex(), found.start) != "" || found.value().length < 16
-		|| found.value().charAt(found.value().length - 16) != "a" || !wide.isMatch(text)
+	if (found == null || text.slice(text.startIndex(), found.start) != "" || found.value().byteLength() < 16
+		|| found.value().utf8Bytes().get(found.value().byteLength() - 16) != "a".code || !wide.isMatch(text)
 		|| !wide.matchesWhole(found.value()))
 		return 17;
 	// Unicode properties: categories and their groups by any name, scripts, negation, and case folding beyond ASCII.

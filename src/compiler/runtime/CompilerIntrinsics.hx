@@ -69,18 +69,6 @@ class CompilerIntrinsics {
 			TString
 		],
 			TInt));
-		definitions.push(pureNative("__string_last_index_of", "haxeon_runtime", "__string_last_index_of",
-			[TString, TString], TInt));
-		definitions.push(pureNative("__string_last_index_of_from", "haxeon_runtime", "__string_last_index_of_from", [
-			TString,
-			TString,
-			TInt
-		], TInt));
-		definitions.push(pureNative("__string_index_of_from", "haxeon_runtime", "__string_index_of_from", [
-			TString,
-			TString,
-			TInt
-		], TInt));
 		definitions.push(pureNative("__string_split", "haxeon_runtime", "__string_split", [TString, TString],
 			TArray(TString)));
 		definitions.push(pureNative("__string_from_bytes", "haxeon_runtime", "__string_from_bytes", [THlBytes, TInt],

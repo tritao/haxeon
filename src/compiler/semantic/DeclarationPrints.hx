@@ -443,6 +443,9 @@ class DeclarationPrints {
 	final facts:DeclarationFacts;
 	final before:ModulePrints;
 
+	/** The facts a `draft` names until `commit` gives them ids; null where they have them as they are named. */
+	var drafted:Null<DraftFacts>;
+
 	/**
 	 * Whether everything a body's canonical form is made from but its own text is the same as before: the names every module
 	 * sees, and the module's imports and declarations. A body whose text and position are the same is then the same.
@@ -484,7 +487,8 @@ class DeclarationPrints {
 	final syntaxResolutions:Null<compiler.types.typing.SyntaxResolutions>;
 
 	function new(facts:DeclarationFacts, before:ModulePrints, sameScope:Bool,
-			?syntaxResolutions:compiler.types.typing.SyntaxResolutions) {
+			?syntaxResolutions:compiler.types.typing.SyntaxResolutions, ?drafted:DraftFacts) {
+		this.drafted = drafted;
 		this.syntaxResolutions = syntaxResolutions;
 		this.facts = facts;
 		this.before = before;
@@ -503,29 +507,98 @@ class DeclarationPrints {
 			?syntaxResolutions:compiler.types.typing.SyntaxResolutions):PrintsUpdate {
 		var prints = new DeclarationPrints(facts, before ?? ModulePrints.EMPTY, sameScope && before != null,
 			syntaxResolutions);
-		prints.declarations(after);
+		prints.print(after, source);
+		return prints.finish(source);
+	}
+
+	/**
+	 * The first half of `update` for a module whose declarations are all new: its prints, made without touching `facts`, so that
+	 * the modules of a first build are printed on several threads. `commit` gives them their facts, on one.
+	 */
+	public static function draft(facts:DeclarationFacts, after:CanonicalContribution,
+			source:compiler.core.Source.SourceFile):DeclarationPrints {
+		var prints = new DeclarationPrints(facts, ModulePrints.EMPTY, false, null, new DraftFacts());
+		prints.print(after, source);
+		return prints;
+	}
+
+	/**
+	 * The second half of `update` for a `draft` of `source`: the facts it named get their ids in the order it named them, as
+	 * `update` gives them.
+	 */
+	public function commit(source:compiler.core.Source.SourceFile):PrintsUpdate {
+		var named = drafted;
+		if (named == null)
+			throw new compiler.core.InternalError("These declaration prints are no draft");
+		drafted = null;
+		var ids:Array<Int> = [];
+		for (local in 0...named.names.length) {
+			var owner = named.owners[local], name = named.names[local], aspect = named.aspects[local];
+			ids.push(owner == null ? facts.id(aspect, name) : facts.memberId(aspect, owner,
+				name.utf8Bytes().drop(owner.byteLength() + 1)));
+		}
+		for (index in 0...named.dependents.length) {
+			var through = named.dependencies[index];
+			facts.setDependencies(ids[named.dependents[index]], through == null ? null : [for (id in through) ids[id]]);
+		}
+		for (index in 0...keys.length)
+			keys[index] = ids[keys[index] >> 2] * 4 + (keys[index] & 3);
+		return finish(source);
+	}
+
+	/** Makes the entries of the declarations `after` and of their file `source`. */
+	function print(after:CanonicalContribution, source:Null<compiler.core.Source.SourceFile>):Void {
+		declarations(after);
 		// A unit that copied a default argument from the module's file reads where the file's defaults are (`defaultPlaces`); one
 		// that made code from its comments names the file's text, by the identity the file already has of its bytes.
 		if (source != null) {
-			prints.defaultPlaces(after, source.path);
-			prints.digest.int(source.contentHash());
-			prints.digest.int(source.secondContentHash());
-			prints.digest.int(source.bytes.length);
-			prints.entry(facts.id(FactAspect.Snapshot, source.path), FACT, 0);
+			defaultPlaces(after, source.path);
+			digest.int(source.contentHash());
+			digest.int(source.secondContentHash());
+			digest.int(source.bytes.length);
+			entry(factId(FactAspect.Snapshot, source.path), FACT, 0);
 		}
-		var current = prints.sorted();
-		prints.compare(current);
+	}
+
+	function finish(source:Null<compiler.core.Source.SourceFile>):PrintsUpdate {
+		var current = sorted();
+		compare(current);
 		for (bit in 0...KINDS.length)
-			if ((prints.changedKinds & (1 << bit)) != 0)
-				prints.changedDeclaration(facts.id(FactAspect.Kind, KINDS[bit]));
-		if ((prints.changedKinds & ENUM_SHAPES) != 0)
-			prints.changedDeclaration(facts.id(FactAspect.Kind, DeclarationFacts.KIND_ENUM_SHAPES));
+			if ((changedKinds & (1 << bit)) != 0)
+				changedDeclaration(facts.id(FactAspect.Kind, KINDS[bit]));
+		if ((changedKinds & ENUM_SHAPES) != 0)
+			changedDeclaration(facts.id(FactAspect.Kind, DeclarationFacts.KIND_ENUM_SHAPES));
 		return {
 			prints: current,
-			changed: prints.declarationsChanged,
-			beyondFunctions: prints.beyondFunctions,
-			addedFunctions: prints.addedFunctions
+			changed: declarationsChanged,
+			beyondFunctions: beyondFunctions,
+			addedFunctions: addedFunctions
 		};
+	}
+
+	function factId(aspect:FactAspect, name:String):Int {
+		var draft = drafted;
+		return draft == null ? facts.id(aspect, name) : draft.id(aspect, name, null);
+	}
+
+	function memberFactId(aspect:FactAspect, owner:String, member:String):Int {
+		var draft = drafted;
+		return draft == null ? facts.memberId(aspect, owner, member) : draft.id(aspect, owner + "." + member, owner);
+	}
+
+	function factName(id:Int):String {
+		var draft = drafted;
+		return draft == null ? facts.name(id) : draft.names[id];
+	}
+
+	function depend(id:Int, through:Null<Array<Int>>):Void {
+		var draft = drafted;
+		if (draft == null)
+			facts.setDependencies(id, through);
+		else {
+			draft.dependents.push(id);
+			draft.dependencies.push(through);
+		}
 	}
 
 	/**
@@ -693,7 +766,7 @@ class DeclarationPrints {
 
 	function declarations(after:CanonicalContribution):Void {
 		for (alias in after.aliases) {
-			var wireId = facts.id(FactAspect.WireShape, alias.name);
+			var wireId = factId(FactAspect.WireShape, alias.name);
 			canonical.alias(alias, PositionsCount.Ignored);
 			var through = kindsOf([alias.type]);
 			var extended = false;
@@ -702,7 +775,7 @@ class DeclarationPrints {
 					extended = true;
 			shapeEntries(alias.name, extended ? ALIASES | EXTENDED_ALIASES : ALIASES, through);
 			sameEntry(wireId, FACT, 0);
-			facts.setDependencies(wireId, through);
+			depend(wireId, through);
 			kindEntry(alias.name, ALIASES, true);
 			location(alias.name, alias.span);
 		}
@@ -717,11 +790,11 @@ class DeclarationPrints {
 			// A default's body is what each class's copy of it reads (`InterfaceDefaults`).
 			for (method in decl.methods)
 				if (method.isDefault == true)
-					body(facts.id(FactAspect.Body, decl.name + "." + method.name), method,
+					body(factId(FactAspect.Body, decl.name + "." + method.name), method,
 						decl.typeParameters.length > 0 ? OWNER_BODY : 0);
 		}
 		for (decl in after.abstracts) {
-			var wireId = facts.id(FactAspect.WireShape, decl.name);
+			var wireId = factId(FactAspect.WireShape, decl.name);
 			canonical.abstractDeclaration(decl, PositionsCount.Ignored, ABSTRACT_SHAPE_PARTS);
 			canonical.abstractValues(decl.values, PositionsCount.Lines);
 			shapeEntries(decl.name, ABSTRACTS | (decl.values != null ? ENUM_ABSTRACTS : 0),
@@ -729,7 +802,7 @@ class DeclarationPrints {
 				.concat([for (field in decl.fields) if (field.type != null) field.type])
 				.concat(signatureTypes(decl.methods))));
 			sameEntry(wireId, FACT, 0);
-			facts.setDependencies(wireId, kindsOf([decl.underlying]));
+			depend(wireId, kindsOf([decl.underlying]));
 			kindEntry(decl.name, ABSTRACTS, true);
 			location(decl.name, decl.span);
 			for (method in decl.methods) {
@@ -762,11 +835,11 @@ class DeclarationPrints {
 	 * the kinds `kinds`; and what they go through.
 	 */
 	function shapeEntries(name:String, kinds:Int, through:Null<Array<Int>>):Void {
-		var shapeId = facts.id(FactAspect.Shape, name), membersId = facts.id(FactAspect.Members, name);
+		var shapeId = factId(FactAspect.Shape, name), membersId = factId(FactAspect.Members, name);
 		entry(shapeId, FACT, kinds);
 		sameEntry(membersId, FACT, 0);
-		facts.setDependencies(shapeId, through);
-		facts.setDependencies(membersId, through);
+		depend(shapeId, through);
+		depend(membersId, through);
 	}
 
 	/**
@@ -774,10 +847,10 @@ class DeclarationPrints {
 	 * abstract's (`expanded`) goes through its shape, which naming it expands.
 	 */
 	function kindEntry(name:String, declaration:Int, expanded:Bool):Void {
-		var id = facts.id(FactAspect.TypeKind, name);
+		var id = factId(FactAspect.TypeKind, name);
 		digest.int(declaration);
 		entry(id, FACT, 0);
-		facts.setDependencies(id, expanded ? [facts.id(FactAspect.Shape, name)] : null);
+		depend(id, expanded ? [factId(FactAspect.Shape, name)] : null);
 	}
 
 	/**
@@ -794,7 +867,7 @@ class DeclarationPrints {
 			digest.int(file.columnAt(span.start));
 			digest.byteRange(file.bytes, span.start, span.end);
 		}
-		entry(facts.id(FactAspect.Location, name), FACT, 0);
+		entry(factId(FactAspect.Location, name), FACT, 0);
 	}
 
 	/**
@@ -840,7 +913,7 @@ class DeclarationPrints {
 					place(field.initializer, field.span);
 		}
 		if (found)
-			entry(facts.id(FactAspect.Location, path), FACT, 0);
+			entry(factId(FactAspect.Location, path), FACT, 0);
 	}
 
 	/**
@@ -850,9 +923,9 @@ class DeclarationPrints {
 	 */
 	function enumPrints(decl:AstEnum):Void {
 		var name = decl.name,
-			shapeId = facts.id(FactAspect.Shape, name),
-			membersId = facts.id(FactAspect.Members, name),
-			wireId = facts.id(FactAspect.WireShape, name);
+			shapeId = factId(FactAspect.Shape, name),
+			membersId = factId(FactAspect.Members, name),
+			wireId = factId(FactAspect.WireShape, name);
 		canonical.enumDeclaration(decl, PositionsCount.Ignored, ENUM_SHAPE_PARTS);
 		entry(shapeId, FACT, 0);
 		var shape = new MemberSums();
@@ -863,16 +936,16 @@ class DeclarationPrints {
 		// Recursion and constructor lookup depend on exactly the parts the wire shape includes.
 		entry(wireId, FACT, ENUM_SHAPES);
 		var through = kindsOf([for (enumCase in decl.cases) for (parameter in enumCase.params) parameter.type]);
-		facts.setDependencies(shapeId, null);
-		facts.setDependencies(membersId, through);
-		facts.setDependencies(wireId, through);
+		depend(shapeId, null);
+		depend(membersId, through);
+		depend(wireId, through);
 		for (index in 0...decl.cases.length) {
-			var enumCase = decl.cases[index], id = facts.id(FactAspect.Case, name + "." + enumCase.name);
+			var enumCase = decl.cases[index], id = factId(FactAspect.Case, name + "." + enumCase.name);
 			shape.feed(digest);
 			digest.int(index);
 			canonical.enumCase(enumCase, PositionsCount.Ignored);
 			entry(id, FACT, 0);
-			facts.setDependencies(id, kindsOf([for (parameter in enumCase.params) parameter.type]));
+			depend(id, kindsOf([for (parameter in enumCase.params) parameter.type]));
 		}
 		kindEntry(name, ENUMS, false);
 		location(name, decl.span);
@@ -884,9 +957,9 @@ class DeclarationPrints {
 
 	function classPrints(decl:AstClass):Void {
 		var name = decl.name,
-			shapeId = facts.id(FactAspect.Shape, name),
-			membersId = facts.id(FactAspect.Members, name),
-			wireId = facts.id(FactAspect.WireShape, name);
+			shapeId = factId(FactAspect.Shape, name),
+			membersId = factId(FactAspect.Members, name),
+			wireId = factId(FactAspect.WireShape, name);
 		canonical.classDeclaration(decl, PositionsCount.Ignored, CLASS_SHAPE_PARTS);
 		if (isValueClass(decl))
 			canonical.fields(decl.fields, PositionsCount.Ignored, MEMBER_PARTS);
@@ -897,7 +970,7 @@ class DeclarationPrints {
 		var wireFields = [for (field in decl.fields) if (!field.isStatic) field];
 		canonical.fields(wireFields, PositionsCount.Ignored);
 		entry(wireId, FACT, 0);
-		facts.setDependencies(wireId, kindsOf([for (field in wireFields) if (field.type != null) field.type]));
+		depend(wireId, kindsOf([for (field in wireFields) if (field.type != null) field.type]));
 		// Members are found by name, so their order is no part of them (a value type's field order is part of its shape).
 		var fields = new MemberSums(),
 			genericFields = decl.typeParameters.length == 0 ? null : new MemberSums(),
@@ -910,9 +983,9 @@ class DeclarationPrints {
 			fields.add(digest);
 			if (genericFields != null && GenericOwnerMembers.field(decl, field))
 				genericFields.add(digest);
-			var fieldId = facts.memberId(FactAspect.ClassField, name, field.name);
+			var fieldId = memberFactId(FactAspect.ClassField, name, field.name);
 			sameEntry(fieldId, FACT, 0);
-			facts.setDependencies(fieldId, field.type == null ? null : kindsOf([field.type]));
+			depend(fieldId, field.type == null ? null : kindsOf([field.type]));
 			if (field.readAccess != null || field.writeAccess != null) {
 				digest.string(field.name);
 				digest.int(access(field.readAccess));
@@ -936,7 +1009,7 @@ class DeclarationPrints {
 		if (genericFields != null) {
 			genericFields.feed(digest);
 			genericMethods.feed(digest);
-			entry(facts.id(FactAspect.GenericMembers, name), FACT, 0);
+			entry(factId(FactAspect.GenericMembers, name), FACT, 0);
 		}
 		if (accessors.count > 0) {
 			accessors.feed(digest);
@@ -946,22 +1019,22 @@ class DeclarationPrints {
 			for (method in decl.methods)
 				if (!method.isStatic && method.name != "new") {
 					digest.string(name);
-					entry(facts.id(FactAspect.Kind, DeclarationFacts.overridesOf(method.name)), FACT, 0);
+					entry(factId(FactAspect.Kind, DeclarationFacts.overridesOf(method.name)), FACT, 0);
 				}
 		var named = decl.interfaces.concat([for (field in decl.fields) if (field.type != null) field.type]);
 		if (decl.base != null)
 			named.push(decl.base);
-		facts.setDependencies(shapeId, kindsOf(isValueClass(decl) ? named : decl.base == null ? [] : [decl.base]));
+		depend(shapeId, kindsOf(isValueClass(decl) ? named : decl.base == null ? [] : [decl.base]));
 		var memberKinds = kindsOf(named);
-		facts.setDependencies(membersId, memberKinds);
+		depend(membersId, memberKinds);
 		if (genericFields != null)
-			facts.setDependencies(facts.id(FactAspect.GenericMembers, name), memberKinds);
+			depend(factId(FactAspect.GenericMembers, name), memberKinds);
 		kindEntry(name, CLASSES, false);
 		location(name, decl.span);
 		for (field in decl.fields) {
 			var initializer = field.initializer;
 			if (initializer != null) {
-				var id = facts.id(FactAspect.Initializer, name + "." + field.name);
+				var id = factId(FactAspect.Initializer, name + "." + field.name);
 				var isInferredGenericInit = decl.typeParameters.length > 0 && !field.isStatic
 					&& (field.type == null || field.type.match(InferredType));
 				// A generic class's specialized constructor runs its instance initializers, whose IR names their columns.
@@ -1004,7 +1077,7 @@ class DeclarationPrints {
 
 	function functionPrints(fn:AstFunction):Void {
 		var name = fn.name,
-			signatureId = facts.id(FactAspect.Signature, name);
+			signatureId = factId(FactAspect.Signature, name);
 		canonical.functionDeclaration(fn, PositionsCount.Ignored, SIGNATURE_PARTS);
 		canonical.expressions([for (argument in fn.arguments) argument.defaultValue], PositionsCount.Lines);
 		var methods = ownerMethods;
@@ -1014,8 +1087,8 @@ class DeclarationPrints {
 		// A function named as a setter, added or removed, is a setter some type may have (`DeclarationFacts.KIND_ACCESSORS`).
 		if (name.utf8Bytes().startsAt(name.utf8Bytes().lastIndexOf(".") + 1, "set_"))
 			record(signatureId, KINDS_ONLY, ACCESSORS, 0, 0, 0, 0);
-		facts.setDependencies(signatureId, kindsOf(signatureTypes([fn])));
-		body(facts.id(FactAspect.Body, name), fn, isOwnerMethod ? OWNER_BODY : 0);
+		depend(signatureId, kindsOf(signatureTypes([fn])));
+		body(factId(FactAspect.Body, name), fn, isOwnerMethod ? OWNER_BODY : 0);
 	}
 
 	/** An unannotated result with no value return closes to Void (BodyTyper.closeSignature).
@@ -1053,15 +1126,15 @@ class DeclarationPrints {
 		// Generic methods on ordinary owners and an abstract's members also need a contract. Only OWNER_BODY triggers owner analysis.
 		var members = abstractMembers;
 		if ((tag & OWNER_BODY) != 0 || positions == PositionsCount.Offsets
-			|| (members != null && members.exists(facts.name(id))))
-			printOrWalk(facts.id(FactAspect.OwnerBody, facts.name(id)), fn.span, PositionsCount.Ignored, tag,
+			|| (members != null && members.exists(factName(id))))
+			printOrWalk(factId(FactAspect.OwnerBody, factName(id)), fn.span, PositionsCount.Ignored, tag,
 				() -> representationInputs(fn));
 	}
 
 	/** Whether body fact `id` is of an instance method of a generic class (`specializedMethods`). */
 	function isSpecialized(id:Int):Bool {
 		var methods = specializedMethods;
-		return methods != null && methods.exists(facts.name(id));
+		return methods != null && methods.exists(factName(id));
 	}
 
 	/** The signature is a separate read. For explicit generic methods the remaining call decisions
@@ -1140,7 +1213,7 @@ class DeclarationPrints {
 
 	function addKind(name:String, found:Array<Int>):Void {
 		// A name's fact has one id, and a declaration names few types.
-		var id = facts.id(FactAspect.TypeKind, name);
+		var id = factId(FactAspect.TypeKind, name);
 		if (found.indexOf(id) < 0)
 			found.push(id);
 	}
@@ -1169,6 +1242,39 @@ class DeclarationPrints {
 					addKinds(field.type, found);
 			case IntType, BoolType, FloatType, StringType, VoidType, InferredType, ErrorType(_):
 		}
+}
+
+/** The facts a draft of a module's prints names, numbered in the order they are first named, and what each goes through. */
+private class DraftFacts {
+	public final aspects:Array<FactAspect> = [];
+	public final names:Array<String> = [];
+
+	/** The owner of a fact named as its member (`DeclarationFacts.memberId`), else null. */
+	public final owners:Array<Null<String>> = [];
+
+	/** `DeclarationFacts.setDependencies` calls, in order. */
+	public final dependents:Array<Int> = [];
+
+	public final dependencies:Array<Null<Array<Int>>> = [];
+
+	final byName:Array<Map<String, Int>> = [];
+
+	public function new() {
+		for (_ in 0...DeclarationFacts.ASPECT_COUNT)
+			byName.push(new Map());
+	}
+
+	public function id(aspect:FactAspect, name:String, owner:Null<String>):Int {
+		var known = byName[aspect].get(name);
+		if (known != null)
+			return known;
+		var made = names.length;
+		byName[aspect].set(name, made);
+		aspects.push(aspect);
+		names.push(name);
+		owners.push(owner);
+		return made;
+	}
 }
 
 /** Digests added lane by lane, so that the order they come in is no part of the sum: members found by name. */

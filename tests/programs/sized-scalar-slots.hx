@@ -70,7 +70,7 @@ function main():Int {
 	var holder:Holder<Dynamic> = cast new WideHolder();
 	if (holder.get() != 4000000004)
 		return 7;
-	if ('$structure'.indexOf("4000000001") < 0)
+	if ('$structure'.utf8Bytes().indexOf("4000000001") < 0)
 		return 8;
 	return 42;
 }

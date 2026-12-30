@@ -1,5 +1,6 @@
 package compiler.backend.wasm;
 
+import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
 import compiler.ir.inspect.IrOpportunityCensus;
 
@@ -12,12 +13,12 @@ class WasmOpportunityCensus {
 		var segments = [
 			for (segment in module.data)
 				'{"category":'
-				+ haxe.Json.stringify(segment.censusCategory == null ? "unclassified data" : segment.censusCategory)
+				+ DynamicJson.stringify(segment.censusCategory == null ? "unclassified data" : segment.censusCategory)
 				+ ',"bytes":'
 				+ WasmEncoder.encodedDataSegmentLength(segment)
 				+ '}'
 		];
-		ErrorStream.write('SIZE_DATA_CENSUS {"target":' + haxe.Json.stringify(target) + ',"segments":['
+		ErrorStream.write('SIZE_DATA_CENSUS {"target":' + DynamicJson.stringify(target) + ',"segments":['
 			+ segments.join(",") + ']}\n');
 		var functions = plan == null ? module.functions : [for (position in plan.functions) module.functions[position]];
 		for (fn in functions) {
@@ -25,9 +26,9 @@ class WasmOpportunityCensus {
 			for (op in fn.body)
 				IrOpportunityCensus.addOpcode(histogram, IrOpportunityCensus.constructorName(Std.string(op)));
 			ErrorStream.write("EMITTED_CENSUS {\"target\":"
-				+ haxe.Json.stringify(target)
+				+ DynamicJson.stringify(target)
 				+ ",\"name\":"
-				+ haxe.Json.stringify(fn.name)
+				+ DynamicJson.stringify(fn.name)
 				+ ",\"instructions\":"
 				+ fn.body.length
 				+ ",\"locals\":"

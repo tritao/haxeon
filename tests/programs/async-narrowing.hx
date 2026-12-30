@@ -106,8 +106,8 @@ async function notNull(value:Null<String>):Future<Int> {
 		if (sum > 100)
 			throw new Exception("large");
 	} catch (e:Exception)
-		sum = text.length;
-	return text.length + sum;
+		sum = text.byteLength();
+	return text.byteLength() + sum;
 }
 
 async function assigned():Future<String> {
@@ -116,7 +116,7 @@ async function assigned():Future<String> {
 	await later(1);
 	if (x.tag != null) {
 		await later(1);
-		return x.name + x.tag.length;
+		return x.name + x.tag.byteLength();
 	}
 	return "none";
 }

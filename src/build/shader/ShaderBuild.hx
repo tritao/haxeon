@@ -2,9 +2,9 @@ package build.shader;
 
 import build.execution.AtomicFile;
 import compiler.core.DiagnosticCode;
+import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.Json;
 import platform.Console;
 import platform.HostFiles;
 import platform.ProcessRunner;
@@ -30,7 +30,7 @@ class ShaderBuild {
 			target = args[2],
 			style = args[3],
 			variants = ManifestObject.parseJson(args[4], "shader variants"),
-			roots:Array<String> = cast Json.parse(args[5]);
+			roots:Array<String> = cast DynamicJson.parse(args[5]);
 		var sources:Map<String, String> = [];
 		for (root in roots)
 			discover(root, root, sources);
@@ -116,8 +116,8 @@ class ShaderBuild {
 
 	static function generate(driver:String, compiler:String, source:String, name:String, output:String, target:String,
 			spec:Dynamic, identity:Array<String>, project:String, style:String, cacheRoot:String):Null<Array<String>> {
-		var settings = spec == null ? '{"default":[]}' : Json.stringify(spec);
-		var key = Json.stringify([identity, source, target, settings]);
+		var settings = spec == null ? '{"default":[]}' : DynamicJson.stringify(spec);
+		var key = DynamicJson.stringify([identity, source, target, settings]);
 		var schemaOutput = schemaPathFor(output);
 		var record = Paths.join([cacheRoot, name + ".json"]);
 		var old = readRecord(record), previous = old == null ? [] : old.dependencies;
@@ -164,7 +164,7 @@ class ShaderBuild {
 			}
 			publish(output, text);
 			publish(schemaOutput, schemaText);
-			publish(record, Json.stringify({
+			publish(record, DynamicJson.stringify({
 				dependencies: files,
 				signature: signature,
 				output: Sha256.digest(std.bytes.Bytes.ofString(text)).toHex(),
@@ -261,7 +261,7 @@ class ShaderBuild {
 			parts.push(path);
 			parts.push(digest(path));
 		}
-		return Sha256.digest(std.bytes.Bytes.ofString(Json.stringify(parts))).toHex();
+		return Sha256.digest(std.bytes.Bytes.ofString(DynamicJson.stringify(parts))).toHex();
 	}
 
 	static function digest(path:String):String

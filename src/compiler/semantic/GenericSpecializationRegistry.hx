@@ -2,9 +2,9 @@ package compiler.semantic;
 
 import compiler.core.InternalError;
 import compiler.types.Type.CompilerType;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
 import std.bytes.Bytes;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
 
 /** Structured identity and deterministic naming for generated generic ABI bodies. */
 typedef GenericSpecialization = {
@@ -200,10 +200,9 @@ class GenericSpecializationRegistry {
 	public function exportState():Bytes {
 		var keys = [for (key in names.keys()) key];
 		keys.sort(Reflect.compare);
-		var output = new BytesOutput();
-		output.bigEndian = false;
+		var output = new BytesWriter();
 		output.writeString("GSR");
-		output.writeByte(1);
+		output.writeUInt8(1);
 		output.writeInt32(keys.length);
 		for (key in keys) {
 			var name = names.get(key);
@@ -212,15 +211,14 @@ class GenericSpecializationRegistry {
 			writeString(output, key);
 			writeString(output, name);
 		}
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	function restore(state:Bytes):Void {
-		var input = new BytesInput(state);
+		var input = new BytesReader(state);
 		var restoredNames:Map<String, Bool> = [];
-		input.bigEndian = false;
 		try {
-			if (input.readString(3) != "GSR" || input.readByte() != 1)
+			if (input.readString(3) != "GSR" || input.readUInt8() != 1)
 				throw new InternalError("Invalid generic specialization state");
 			var count = input.readInt32();
 			if (count < 0 || count > 0x100000)
@@ -236,18 +234,18 @@ class GenericSpecializationRegistry {
 			}
 			if (input.position != state.length)
 				throw new InternalError("Trailing generic specialization state");
-		} catch (_:haxe.io.Eof) {
+		} catch (_:std.bytes.EndOfBytes) {
 			throw new InternalError("Truncated generic specialization state");
 		}
 	}
 
-	static function writeString(output:BytesOutput, value:String):Void {
+	static function writeString(output:BytesWriter, value:String):Void {
 		var bytes = Bytes.ofString(value);
 		output.writeInt32(bytes.length);
-		output.write(bytes);
+		output.writeBytes(bytes);
 	}
 
-	static function readString(input:BytesInput):String {
+	static function readString(input:BytesReader):String {
 		var length = input.readInt32();
 		if (length < 0 || length > 0x100000)
 			throw new InternalError("Invalid generic specialization string");

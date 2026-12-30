@@ -23,17 +23,17 @@ function save(holder:Holder, flag:Bool, number:Int):Int {
 	var value = make(number);
 	if (flag) holder.first = value;
 	else holder.second = value;
-	return value.number + value.child.text.length;
+	return value.number + (value.child.text == "managed" ? 7 : 0);
 }
 function capture(flag:Bool):Void->Int {
 	var value = make(1), extra = value.number;
-	if (flag) return () -> value.number + value.child.text.length + extra;
-	return () -> value.number + value.child.text.length + extra;
+	if (flag) return () -> value.number + (value.child.text == "managed" ? 7 : 0) + extra;
+	return () -> value.number + (value.child.text == "managed" ? 7 : 0) + extra;
 }
 function captureControl(flag:Bool):Void->Int {
 	var number = 1, text = "managed", extra = number;
-	if (flag) return () -> number + text.length + extra;
-	return () -> number + text.length + extra;
+	if (flag) return () -> number + (text == "managed" ? 7 : 0) + extra;
+	return () -> number + (text == "managed" ? 7 : 0) + extra;
 }
 struct Mutable {
 	public var text:String;
@@ -64,12 +64,12 @@ class Events {
 }
 function reentrant(depth:Int):Void->Int {
 	var value = make(depth), extra = value.number;
-	if (depth > 0) return () -> value.number + value.child.text.length + extra + reentrant(depth - 1)();
-	return () -> value.number + value.child.text.length + extra;
+	if (depth > 0) return () -> value.number + (value.child.text == "managed" ? 7 : 0) + extra + reentrant(depth - 1)();
+	return () -> value.number + (value.child.text == "managed" ? 7 : 0) + extra;
 }
 function ordered():Void->Int {
 	var value = make(Events.mark(1)), extra = value.number;
-	if (Events.mark(2) == 2) return () -> value.number + value.child.text.length + extra;
+	if (Events.mark(2) == 2) return () -> value.number + (value.child.text == "managed" ? 7 : 0) + extra;
 	return () -> 0;
 }
 @:nullSafety(Off)

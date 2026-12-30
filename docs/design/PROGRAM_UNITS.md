@@ -81,6 +81,8 @@ replaces them. It must cost no more on a build that cannot lose a unit, and noth
 - a module left the build;
 - a unit the program's set-up asked for is no longer asked for and is no root by itself. A build that keeps a field's inferred
   type asks for its initializer no more, and the initializer is a root all the same.
+- a module returned with a library function the last mark does not have, and the build does not know what the program reaches: a
+  call compiled to a primitive (`Std.int` of a floor) records no use, so the extension cannot find it from its caller.
 
 Otherwise the last mark stands, with what the build typed, the records it wrote and the specialized owners it gained marked from:
 adding edges cannot unmark anything. A unit whose record the build wrote with a `Unit` read it did not have is followed though the

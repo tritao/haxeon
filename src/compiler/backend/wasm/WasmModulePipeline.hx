@@ -84,25 +84,19 @@ class WasmModulePipeline {
 	 */
 	public static function lowerFunctionWithCache(module:WasmModule, unitCache:Null<WasmUnitCache>,
 			deferredCompaction:Map<Int, Bool>, fn:IrFunction, functionIndex:Int,
-			rootPoints:Array<WasmSafepoint>, lower:(WasmFunctionType) -> WasmFunction,
-			?canCache:() -> Bool):Void {
+			rootPoints:Array<WasmSafepoint>, lower:(WasmFunctionType) -> WasmFunction):Void {
 		if (unitCache != null && !IrTypedDispatch.isDispatcher(fn.kind)) {
 			var fnType = module.functionType(functionIndex),
 				fp = unitCache.fingerprint(fn, functionIndex, rootPoints),
-				reused = unitCache.tryReuse(fn, functionIndex, fnType, fp);
+				mark = unitCache.beginLowering(),
+				reused = unitCache.tryReuse(fn, functionIndex, fnType, fp, mark);
 			if (reused != null) {
 				module.setFunction(functionIndex, reused);
 				return;
 			}
-			var beforeFuncs = module.functions.length,
-				beforeTypes = module.types.length,
-				beforeGlobals = module.globals.length,
-				beforeData = module.data.length;
 			module.setFunction(functionIndex, lower(fnType));
 			deferredCompaction.set(functionIndex, true);
-			if (canCache == null || canCache())
-				unitCache.noteLowered(fn, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals,
-					beforeData);
+			unitCache.noteLowered(fn, functionIndex, fp, mark);
 		} else {
 			module.setFunction(functionIndex, lower(module.functionType(functionIndex)));
 			deferredCompaction.set(functionIndex, true);

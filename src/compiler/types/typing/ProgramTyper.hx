@@ -46,6 +46,7 @@ import compiler.types.typing.generators.TypeInfoGenerator;
 import compiler.types.typing.generators.ValueEqualityGenerator;
 import compiler.types.typing.generators.WireCodecGenerator;
 import compiler.types.typing.keypaths.KeyPathRuntime;
+import std.time.Clock;
 
 /** Insertion indices in `keptTyped` for unkept modules when typing a lazily materialized `SemanticProgram` (ADR 0025, F5.3c). */
 typedef LazyDeclarationSlots = {
@@ -316,7 +317,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			defaults:Array<SelectedDefault>, unkeptSources:Null<Map<String, Bool>> = null,
 			nativeOrder:Null<Array<String>> = null, ?lazySlots:LazyDeclarationSlots):MeasuredTypedProgram {
 		var allocationAtStart = AllocationMeter.sample();
-		var startedAt = Sys.time() * 1000.0;
+		var startedAt = Clock.unixTime() * 1000.0;
 		semantic.lifecycle.requireAtLeast(SignatureTyped);
 		selectedBodies = selected;
 		keptFunction = kept == null ? null : kept.keptFunction;
@@ -565,13 +566,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					session.cNativeFunctions.set(native.name, true);
 				case HashLinkNative:
 			}
-		var setupDoneAt = Sys.time() * 1000.0;
+		var setupDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterSetup = AllocationMeter.sample();
 		if (!lazyKept && (keptTyped == null || partialKept || (kept != null && kept.check))) {
 			bodyTyper.checkNoReturnOverrides();
 			bodyTyper.checkNoGcOverrides();
 		}
-		var noReturnDoneAt = Sys.time() * 1000.0;
+		var noReturnDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterNoReturn = AllocationMeter.sample();
 		// Body typing reads native layouts, and an unannotated declaration's body is typed as soon as its type is first needed.
 		if (keptTyped == null)
@@ -707,7 +708,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			else
 				ProgramTyperReuse.bindCachedNativeLayouts(session, typedClasses);
 		}
-		var metadataDoneAt = Sys.time() * 1000.0;
+		var metadataDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterMetadata = AllocationMeter.sample();
 		// Each body is a unit typed into its own output; the outputs are merged in declaration order once all are typed.
 		// Reversed, the three groups of bodies are typed last first as well as each group's bodies.
@@ -725,7 +726,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// leaves them: every declaration's errors come before any body's.
 		if (keptTyped == null || (partialKept && setupAgain && !lazyPartial))
 			typedClasses = ProgramBodyTyping.typeClassBodies(this, program, typedClasses, selected, classUnits);
-		var classBodiesDoneAt = Sys.time() * 1000.0;
+		var classBodiesDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterClassBodies = AllocationMeter.sample();
 		if (!reverseTypingOrder) {
 			moduleFunctions = ProgramBodyTyping.typeModuleFunctions(this, program.functions, selected, functionUnits);
@@ -770,7 +771,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			bodyFailure = session.recoveredFailure(typed);
 			session.recoveredErrors.truncate(0);
 		}
-		var functionBodiesDoneAt = Sys.time() * 1000.0;
+		var functionBodiesDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterFunctionBodies = AllocationMeter.sample();
 		// Field and signature types can request owners without a construction expression. A
 		// generated owner's fields and methods can request further owners, so drain to a fixed point.
@@ -1356,20 +1357,20 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		appendSorted(enumTexts);
 		appendSorted(typeInfos);
 		var nativeTypeDescriptors = semantic.isLazy ? [] : bodyTyper.expressionTyper.nativeTypeDescriptors();
-		var generatedDoneAt = Sys.time() * 1000.0;
+		var generatedDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterGenerated = AllocationMeter.sample();
 		// Every call is typed, so an abstract's member no code called is checked alone; its lint facts join the program's.
 		var checkedBodies = session.takeCheckedBodies();
 		semantic.lifecycle.advanceAll(BodyTyped);
-		var bodyTransitionDoneAt = Sys.time() * 1000.0;
+		var bodyTransitionDoneAt = Clock.unixTime() * 1000.0;
 		var result:TypedProgram = assembler.assemble(typedEnums, typedInterfaces, typedClasses, typedFunctions,
 			typedNatives, nativeTypeDescriptors);
 		compiler.types.analysis.ParallelSafetyChecker.checkSemantic(semantic, result,
 			kept == null ? null : kept.parallelCache);
-		var assemblyDoneAt = Sys.time() * 1000.0;
+		var assemblyDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterAssembly = AllocationMeter.sample();
 		semantic.lifecycle.advanceAll(Finalized);
-		var finalizationDoneAt = Sys.time() * 1000.0;
+		var finalizationDoneAt = Clock.unixTime() * 1000.0;
 		var typedRuntimeDependencies = assembler.runtimeDependencies();
 		var allocationAfterFinalize = AllocationMeter.sample();
 		var inferredSignatures = requiredTypes().typedSignatures();

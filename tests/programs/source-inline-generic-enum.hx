@@ -105,7 +105,7 @@ class ResultCensus {
 				case Ok(_): -100;
 				case Err(by): by + 3;
 			}
-				+orElse(checked(index % 100), -1) - index % 100 + orElse(named(false), "x").length - 1;
+				+orElse(checked(index % 100), -1) - index % 100 + orElse(named(false), "x").byteLength() - 1;
 	}
 
 	/** 0 when right: a Result through an interface, an overridden class method and a class method no subclass overrides. */
@@ -135,7 +135,7 @@ class ResultCensus {
 			saved = named(true);
 			var label = switch saved {
 				case null: -100;
-				case Ok(value): value.length;
+				case Ok(value): value.byteLength();
 				case Err(_): -100;
 			};
 			var finished = switch done(index) {

@@ -14,12 +14,12 @@ class StructureLambdaRemovalMain {
 	static inline final IDENTITY = "structure lambda removal test";
 
 	static final TABLE = "class Table { public static function rows(n:Int):Int { "
-		+ "var make = (label:String) -> {label: label, size: n}; var row:Dynamic = make(\"a\"); return Std.string(row).length; } "
+		+ "var make = (label:String) -> {label: label, size: n}; var row:Dynamic = make(\"a\"); return Std.string(row).byteLength(); } "
 		+ "public static function plain(n:Int):Int return n; }";
 
 	/** `Main` has a structure of the same shape, whose layout is its own once nothing makes one `Dynamic`. */
 	static final OWN = "function own(n:Int):Int { var list = [for (i in 0...n) {label: \"b\", size: i}]; "
-		+ "var sum = 0; for (row in list) sum += row.size + row.label.length; return sum; } ";
+		+ "var sum = 0; for (row in list) sum += row.size + row.label.byteLength(); return sum; } ";
 
 	static final USES = OWN + "function main():Int return own(4) + Table.rows(3);";
 	static final LEAVES = OWN + "function main():Int return own(4) + Table.plain(3);";

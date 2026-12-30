@@ -36,7 +36,7 @@ class ReachedNames {
 				read(fn, all.note, all.create);
 			return all;
 		}
-		var found:Array<ReachedNames> = [], lock = new sys.thread.Mutex();
+		var found:Array<ReachedNames> = [], lock = new std.thread.Mutex();
 		Parallel.forEachWith(count, threads, () -> {
 			var names = new ReachedNames();
 			lock.acquire();

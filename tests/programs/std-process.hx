@@ -72,7 +72,7 @@ function child(mode:String, rest:Array<String>):Int {
 				return 98;
 			try {
 				while (true)
-					lengths.push(input.readLine().length);
+					lengths.push(input.readLine().byteLength());
 			} catch (_:haxe.io.Eof) {}
 			Sys.print(lengths.join(","));
 			return 0;

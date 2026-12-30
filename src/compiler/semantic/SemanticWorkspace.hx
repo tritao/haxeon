@@ -232,21 +232,19 @@ class SemanticWorkspace {
 		var packagePrefix = model.program.packageName == null ? "" : Std.string(model.program.packageName) + ".";
 		if (model.program.enums.length > 0)
 			indexEnumCases(model, packagePrefix, adding);
-		for (symbol in model.index.symbols) {
-			// Nothing outside its function names a local: one of a module's function would hide the field `Module.name`, once
-			// its body is indexed.
-			var id:String = symbol.id;
-			if (id.contains(":local:"))
-				continue;
-			indexName(nameIndexes.symbols, symbol.name, symbol.id, adding);
-			indexName(nameIndexes.symbols, moduleName + "." + symbol.name, symbol.id, adding);
+		// The declarations, not the model's index: indexing every module of a program to name its symbols cost a third of an
+		// editor's first analysis after typing. The index adds only locals to them, which nothing outside their function names.
+		for (declaration in model.declarations.symbols) {
+			var id = new SemanticSymbolId(moduleName, declaration.id), name = declaration.name;
+			indexName(nameIndexes.symbols, name, id, adding);
+			indexName(nameIndexes.symbols, moduleName + "." + name, id, adding);
 			if (packagePrefix != "")
-				indexName(nameIndexes.symbols, packagePrefix + symbol.name, symbol.id, adding);
-			if (isTypeKind(symbol.kind)) {
-				indexName(nameIndexes.types, symbol.name, symbol.id, adding);
-				indexName(nameIndexes.types, moduleName + "." + symbol.name, symbol.id, adding);
+				indexName(nameIndexes.symbols, packagePrefix + name, id, adding);
+			if (isTypeKind(declaration.kind)) {
+				indexName(nameIndexes.types, name, id, adding);
+				indexName(nameIndexes.types, moduleName + "." + name, id, adding);
 				if (packagePrefix != "")
-					indexName(nameIndexes.types, packagePrefix + symbol.name, symbol.id, adding);
+					indexName(nameIndexes.types, packagePrefix + name, id, adding);
 			}
 		}
 	}
@@ -304,12 +302,12 @@ class SemanticWorkspace {
 
 	function indexEnumCases(model:SemanticModel, packagePrefix:String, adding:Bool):Void {
 		var byName:Map<String, Array<SemanticSymbolId>> = [];
-		for (symbol in model.index.symbols) {
-			var named = byName.get(symbol.name);
+		for (symbol in model.declarations.symbols) {
+			var id = new SemanticSymbolId(model.module, symbol.id), named = byName.get(symbol.name);
 			if (named == null)
-				byName.set(symbol.name, [symbol.id]);
+				byName.set(symbol.name, [id]);
 			else
-				named.push(symbol.id);
+				named.push(id);
 		}
 		for (declaration in model.program.enums) {
 			var names = packagePrefix == "" ? [declaration.name] : [declaration.name, packagePrefix + declaration.name];

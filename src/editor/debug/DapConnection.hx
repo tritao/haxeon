@@ -1,7 +1,8 @@
 package editor.debug;
 
-import haxe.Json;
+import compiler.core.DynamicJson;
 import std.bytes.Bytes;
+import std.bytes.EndOfBytes;
 import std.io.BufferedReader;
 import std.io.IoError;
 import std.io.Stdio;
@@ -30,10 +31,10 @@ class DapConnection {
 	public function listen(loop:AdapterLoop, @:escaping handle:DapRequest->Void, @:escaping ended:Void->Void):Void {
 		Thread.spawn("adapter.client", () -> {
 			while (true) {
-				var message:Null<String> = try receive() catch (_:EndOfInput) null;
+				var message:Null<String> = try receive() catch (_:EndOfBytes) null;
 				if (message == null)
 					break;
-				var request:Dynamic = Json.parse(message);
+				var request:Dynamic = DynamicJson.parse(message);
 				if (request.type == "request") {
 					var received:DapRequest = {seq: request.seq,
 						command: (request.command: Null<String>) ?? "",
@@ -71,13 +72,13 @@ class DapConnection {
 	function send(message:Dynamic):Void {
 		var record:Dynamic = withoutNulls(message);
 		record.seq = ++sequence;
-		var bytes = Bytes.ofString(Json.stringify(record));
+		var bytes = Bytes.ofString(DynamicJson.stringify(record));
 		check(output.writeText('Content-Length: ${bytes.length}\r\n\r\n'));
 		check(output.write(bytes));
 		check(output.flush());
 	}
 
-	/** The next message's text; throws `EndOfInput` at the end of the input. */
+	/** The next message's text; throws `EndOfBytes` at the end of the input. */
 	function receive():String {
 		var length = -1;
 		while (true) {
@@ -96,7 +97,7 @@ class DapConnection {
 	function readHeader():String {
 		var line = check(input.readLine());
 		if (line == null)
-			throw new EndOfInput();
+			throw new EndOfBytes();
 		return line;
 	}
 
@@ -105,7 +106,7 @@ class DapConnection {
 		while (filled < length) {
 			var count = check(input.read(body, filled, length - filled));
 			if (count == 0)
-				throw new EndOfInput();
+				throw new EndOfBytes();
 			filled += count;
 		}
 		return body.toString();

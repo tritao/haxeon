@@ -1,11 +1,11 @@
 package editor.debug.bytecode;
-import editor.debug.ByteReader;
 import editor.debug.bytecode.Data;
+import std.bytes.BytesReader;
 
 class Reader {
 
 	var version:Int = 0;
-	final i:ByteReader;
+	final i:BytesReader;
 	var strings:Array<String> = [];
 	var types:Array<HLType> = [];
 	var debugFiles:Array<String> = [];
@@ -16,7 +16,7 @@ class Reader {
 	var args4:Array<Dynamic>;
 	var readCode:Bool;
 
-	public function new(input:ByteReader, readCode = true) {
+	public function new(input:BytesReader, readCode = true) {
 		i = input;
 		this.readCode = readCode;
 		args1 = [0];
@@ -26,7 +26,7 @@ class Reader {
 	}
 
 	inline function _read() {
-		return i.readByte();
+		return i.readUInt8();
 	}
 
 	function index() {
@@ -52,7 +52,7 @@ class Reader {
 
 	function readStrings(n:Int):Array<String> {
 		var size = i.readInt32();
-		var data = i.read(size);
+		var data = i.readBytes(size);
 		var out = [];
 		var pos = 0;
 		for (_ in 0...n) {
@@ -339,11 +339,11 @@ class Reader {
 		var nconstants = version >= 4 ? uindex() : 0;
 		var entryPoint = uindex();
 		var ints = [for (_ in 0...nints) i.readInt32()];
-		var floats = [for (_ in 0...nfloats) i.readDouble()];
+		var floats = [for (_ in 0...nfloats) i.readFloat64()];
 		strings = readStrings(nstrings);
 		var bytes = std.bytes.Bytes.alloc(0), bytesPos:Array<Int> = [];
 		if (version >= 5) {
-			bytes = i.read(i.readInt32());
+			bytes = i.readBytes(i.readInt32());
 			bytesPos = [for (_ in 0...nbytes) uindex()];
 		}
 		if (hasDebug)

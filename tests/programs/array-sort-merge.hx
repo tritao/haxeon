@@ -144,7 +144,7 @@ function stringsSort():Bool {
 	];
 	words.sort(Reflect.compare);
 	var byLength = ["ccc", "a", "bb", "dd", "e", "fff", "g", "hh", "iii", "j"];
-	byLength.sort((a, b) -> a.length - b.length);
+	byLength.sort((a, b) -> a.byteLength() - b.byteLength());
 	return words.join(",") == "alpha,alpha,bravo,charlie,delta,echo,foxtrot,golf,hotel,india,juliet,kilo,lima"
 		&& byLength.join(",") == "a,e,g,j,bb,dd,hh,ccc,fff,iii";
 }

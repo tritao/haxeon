@@ -1,5 +1,6 @@
 package compiler.ir.inspect;
 
+import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
@@ -60,7 +61,7 @@ class IrOpportunityCensus {
 	public static function encodeHistogram(histogram:Array<CensusOpcode>):String
 		return "[" + [
 			for (entry in histogram)
-				"{\"opcode\":" + haxe.Json.stringify(entry.opcode) + ",\"count\":" + entry.count + "}"
+				"{\"opcode\":" + DynamicJson.stringify(entry.opcode) + ",\"count\":" + entry.count + "}"
 		].join(",") + "]";
 
 	static function encodeRow(row:CensusRow):String {
@@ -69,22 +70,22 @@ class IrOpportunityCensus {
 				"{\"value\":"
 				+ entry.value
 				+ ",\"type\":"
-				+ haxe.Json.stringify(entry.type)
+				+ DynamicJson.stringify(entry.type)
 				+ ",\"local\":"
 				+ (entry.local ? "true" : "false")
 				+ ",\"reason\":"
-				+ haxe.Json.stringify(entry.reason)
+				+ DynamicJson.stringify(entry.reason)
 				+ "}"
 		];
 		var graphs = [
 			for (site in row.graphs)
-				"{\"kind\":" + haxe.Json.stringify(site.kind) + ",\"builder\":" + haxe.Json.stringify(site.builder)
+				"{\"kind\":" + DynamicJson.stringify(site.kind) + ",\"builder\":" + DynamicJson.stringify(site.builder)
 				+ ",\"value\":" + site.value + ",\"depth\":" + site.depth
-				+ ",\"scope\":" + haxe.Json.stringify(site.scope) + "}"
+				+ ",\"scope\":" + DynamicJson.stringify(site.scope) + "}"
 		];
-		return "{\"name\":" + haxe.Json.stringify(row.name) + ",\"counts\":" + haxe.Json.stringify(row.counts)
+		return "{\"name\":" + DynamicJson.stringify(row.name) + ",\"counts\":" + DynamicJson.stringify(row.counts)
 			+ ",\"weighted\":"
-			+ haxe.Json.stringify(row.weighted) + ",\"allocations\":[" + allocations.join(",") + "]"
+			+ DynamicJson.stringify(row.weighted) + ",\"allocations\":[" + allocations.join(",") + "]"
 			+ ",\"graphs\":[" + graphs.join(",") + "],\"histogram\":"
 			+ encodeHistogram(row.histogram) + "}";
 	}
@@ -160,9 +161,9 @@ class IrOpportunityCensus {
 		rows.sort((a, b) -> Reflect.compare(a.name, b.name));
 		for (row in rows)
 			ErrorStream.write("IR_CENSUS " + encodeRow(row) + "\n");
-		ErrorStream.write("IR_CENSUS {\"name\":\"TOTAL\",\"labels\":" + haxe.Json.stringify(labels) + ",\"counts\":"
-			+ haxe.Json.stringify(totals)
-			+ ",\"weighted\":" + haxe.Json.stringify(weights) + "}\n");
+		ErrorStream.write("IR_CENSUS {\"name\":\"TOTAL\",\"labels\":" + DynamicJson.stringify(labels) + ",\"counts\":"
+			+ DynamicJson.stringify(totals)
+			+ ",\"weighted\":" + DynamicJson.stringify(weights) + "}\n");
 	}
 
 	static function inspect(fn:IrFunction, pureCalls:Map<Int, Bool>, objects:IrObjectTable, allowInline:Bool,

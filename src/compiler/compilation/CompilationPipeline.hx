@@ -3,12 +3,14 @@ package compiler.compilation;
 import compiler.Compiler.CompileResult;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
+import compiler.core.ErrorStream;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrType;
 import compiler.modules.ModuleState;
 import compiler.types.TypeRegistry;
 import compiler.types.Typer;
 import compiler.types.Typer.TyperPhaseMetrics;
+import std.time.Clock;
 
 /** Executes the mutable frontend, IR, ABI-planning, and backend candidate phases. */
 class CompilationPipeline {
@@ -27,13 +29,13 @@ class CompilationPipeline {
 				key = Std.string(reason.kind) + (reason.via == null ? "" : " via " + reason.via);
 			counts.set(key, (counts.get(key) ?? 0) + 1);
 		}
-		Sys.stderr().writeString("invalidation: " + invalidations.length + " artifacts, retyped " + retyped.length
+		ErrorStream.write("invalidation: " + invalidations.length + " artifacts, retyped " + retyped.length
 			+ "\n");
-		Sys.stderr().writeString("  regenerated " + regenerated.length + ": " + regenerated.slice(0, 6) + "\n");
+		ErrorStream.write("  regenerated " + regenerated.length + ": " + regenerated.slice(0, 6) + "\n");
 		for (key => count in counts)
-			Sys.stderr().writeString("  " + count + " " + key + "\n");
+			ErrorStream.write("  " + count + " " + key + "\n");
 		for (artifact in invalidations.slice(0, 12))
-			Sys.stderr().writeString("  e.g. " + artifact.artifact + " <- " + artifact.reasons[0].kind + " "
+			ErrorStream.write("  e.g. " + artifact.artifact + " <- " + artifact.reasons[0].kind + " "
 				+ artifact.reasons[0].cause + "\n");
 	}
 
@@ -148,7 +150,7 @@ class CompilationPipeline {
 			}
 		}
 		context.state.compiledOnce = true;
-		var finishedAt = Sys.time() * 1000.0;
+		var finishedAt = Clock.unixTime() * 1000.0;
 		var invalidationReasonCount = 0;
 		for (artifact in frontend.invalidations)
 			invalidationReasonCount += artifact.reasons.length;

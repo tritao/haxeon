@@ -29,6 +29,9 @@ private typedef HlcEmitInputs = {
 	final cachedUnits:Map<String, compiler.query.StoredBackendUnits.StoredBackendUnit>;
 	final checkReuse:Bool;
 
+	/** What the last build of this session left to take again, or null without a unit cache. */
+	final memo:Null<CEmitMemo>;
+
 	/** Where the files are written as they are made, or null to keep their text. */
 	final directory:Null<HlcDirectory>;
 }
@@ -54,6 +57,7 @@ private typedef HlcModuleGroupResult = {
 	final sourcePaths:SymbolMap<Bool>;
 	final readsValueArrays:Bool;
 	final units:Array<{name:String, unit:compiler.query.StoredBackendUnits.StoredBackendUnit}>;
+	final bodies:Array<{name:String, digest:CEmitMemo.CBodyDigest}>;
 	final reusedCount:Int;
 	final loweredCount:Int;
 }
@@ -618,7 +622,8 @@ class CModule {
 			cache: cache,
 			cachedUnits: unitCache != null ? unitCache.entriesFor(CUnitCache.FORMAT) : new Map(),
 			checkReuse: checkReuse,
-			directory: directory
+			directory: directory,
+			memo: unitCache != null ? CEmitMemo.of(unitCache) : null
 		};
 		// A module's functions go to its own files, so the modules are lowered independently, the largest first so the threads
 		// finish together.
@@ -648,6 +653,7 @@ class CModule {
 		}, 1);
 		var files:Array<HlcFile> = [], defined:Map<Int, Bool> = [];
 		var nextUnits:Map<String, compiler.query.StoredBackendUnits.StoredBackendUnit> = [];
+		var nextBodies:Map<String, CEmitMemo.CBodyDigest> = [];
 		for (groupIndex in 0...groups.length) {
 			var group = groups[groupIndex], result = results[groupIndex];
 			if (result == null)
@@ -664,6 +670,8 @@ class CModule {
 				readsValueArrays = true;
 			for (unit in result.units)
 				nextUnits.set(unit.name, unit.unit);
+			for (body in result.bodies)
+				nextBodies.set(body.name, body.digest);
 			reusedFunctions += result.reusedCount;
 			loweredFunctions += result.loweredCount;
 		}
@@ -673,20 +681,23 @@ class CModule {
 			if (slotTypes[slot] >= 0 && !native[slot] && !defined.exists(slot))
 				throw new InternalError('C backend: slot $slot (${slotName(slot)}) has no IR function');
 		files.sort((a, b) -> Reflect.compare(a.path, b.path));
-		var text = new CText();
+		var text = new CText(), previous = inputs.memo;
 		header(text);
-		var result = [HlcFile.of("hlc.h", text, directory)];
+		var result = [HlcFile.of("hlc.h", text, directory, previous == null ? null : previous.files.get("hlc.h"))];
 		for (file in files)
 			result.push(file);
 		var image = new CImage(this), imageUsage = image.named();
 		text.clear();
 		declarations(imageUsage, text);
 		image.write(text);
-		result.push(HlcFile.of("image.c", text, directory));
+		result.push(HlcFile.of("image.c", text, directory, previous == null ? null : previous.files.get("image.c")));
 		markUsed(imageUsage);
 		text.clear();
 		text.add(new CNativeList(code, program, bodies, used.natives).write());
-		result.push(HlcFile.of("natives.txt", text, directory));
+		result.push(HlcFile.of("natives.txt", text, directory,
+			previous == null ? null : previous.files.get("natives.txt")));
+		if (unitCache != null)
+			new CEmitMemo(unitCache, nextBodies, [for (file in result) file.path => file]).keep();
 		return result;
 	}
 
@@ -697,6 +708,8 @@ class CModule {
 	 * so the modules may be lowered on several threads.
 	 */
 	function lowerModuleGroup(group:HlcModuleGroup, inputs:HlcEmitInputs, worker:HlcEmitWorker):HlcModuleGroupResult {
+		var memo = inputs.memo;
+		var lastFiles:Map<String, HlcFile> = memo == null ? [] : memo.files;
 		var lower = worker.lower, buffer = worker.functions, fileUsage = new HlcUsage(), path = group.module, part = 1;
 		var files:Array<{file:HlcFile, usage:HlcUsage}> = [];
 		// Makes the file of the functions in `buffer`, which the next one's then take.
@@ -705,12 +718,13 @@ class CModule {
 			text.clear();
 			declarations(fileUsage, text);
 			text.addText(buffer);
-			files.push({file: HlcFile.of(path, text, inputs.directory), usage: fileUsage});
+			files.push({file: HlcFile.of(path, text, inputs.directory, lastFiles.get(path)), usage: fileUsage});
 			buffer.clear();
 		}
 		buffer.clear();
 		var paths = new SymbolMap<Bool>(), reads = false, reusedCount = 0, loweredCount = 0;
 		var units:Array<{name:String, unit:compiler.query.StoredBackendUnits.StoredBackendUnit}> = [];
+		var bodies:Array<{name:String, digest:CEmitMemo.CBodyDigest}> = [];
 		for (index in group.indices) {
 			var fn = inputs.functions[index], body = inputs.bodies[index], slot = inputs.slots[index];
 			if (buffer.length >= FILE_SIZE) {
@@ -728,7 +742,10 @@ class CModule {
 					reads = true;
 				loweredCount++;
 			} else {
-				var fingerprint = cache.fingerprint(fn, body, slot, worker.digest),
+				var encoded = CUnitCache.bodyDigest(fn, body, memo == null ? null : memo.bodies.get(fn.name),
+					worker.digest);
+				bodies.push({name: fn.name, digest: encoded});
+				var fingerprint = cache.fingerprint(fn, body, encoded, slot, worker.digest),
 					stored = inputs.cachedUnits.get(fn.name);
 				var decoded = stored != null && CUnitCache.sameFingerprint(stored.fingerprint, fingerprint)
 					? CUnitCache.decode(stored.bytes) : null;
@@ -777,6 +794,7 @@ class CModule {
 			sourcePaths: paths,
 			readsValueArrays: reads,
 			units: units,
+			bodies: bodies,
 			reusedCount: reusedCount,
 			loweredCount: loweredCount
 		};
@@ -810,23 +828,36 @@ class CModule {
 		var paths:Array<String> = [], sources = code.sources;
 		for (body in bodies) {
 			var counts = new SymbolMap<Int>(), best = "", bestCount = 0;
+			// Rows of one anchor mostly follow each other: each run is counted once, so its path is looked up once.
+			var anchor = -1, run = 0;
+			function count():Void {
+				if (run == 0)
+					return;
+				var path = sources.path(anchor),
+					pathId = SymbolTable.intern(path),
+					total = (counts.get(pathId) ?? 0) + run;
+				counts.set(pathId, total);
+				if (total > bestCount || (total == bestCount && path < best)) {
+					best = path;
+					bestCount = total;
+				}
+				run = 0;
+			}
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
 					var position = body.position(row);
 					if (position.located()) {
-						var path = sources.path(position.anchor()),
-							pathId = SymbolTable.intern(path),
-							count = (counts.get(pathId) ?? 0) + 1;
-						counts.set(pathId, count);
-						if (count > bestCount || (count == bestCount && path < best)) {
-							best = path;
-							bestCount = count;
+						if (position.anchor() != anchor) {
+							count();
+							anchor = position.anchor();
 						}
+						run++;
 					}
 					row = body.nextRow(row);
 				}
 			}
+			count();
 			paths.push(best);
 		}
 		var distinct = new SymbolMap<Bool>(), names = new SymbolMap<String>(), taken = new SymbolMap<Bool>();
@@ -980,7 +1011,7 @@ class CModule {
 	}
 
 	/**
-	 * `hlc_value_array_view`: the value array a header leads to, as `HlLower.resolveValueArrayView` resolves it (the header
+	 * `hlc_value_array_view`: the value array a header leads to, as `HlArrayLower.resolveValueArrayView` resolves it (the header
 	 * itself, or a forwarding header's data; null for anything else), and its stride in bytes.
 	 */
 	function valueArrayHelper(buffer:CText, usage:HlcUsage):Void {

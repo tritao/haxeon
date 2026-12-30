@@ -280,9 +280,8 @@ class DemoHostServiceImpl implements DemoHostService {
 		}));
 	}, item -> item.dispose(), "editor") {
 		case Ok(list): list;
-		case Err(err):
-			Expect.fail('PluginBatchLoader.loadPath failed: $err');
-			[];
+		case Err(err): Expect.fail('PluginBatchLoader.loadPath failed: $err');
+		[];
 	};
 	defer {
 		for (item in loaded)
@@ -291,4 +290,48 @@ class DemoHostServiceImpl implements DemoHostService {
 	Expect.equal(loaded.length, 1);
 	Expect.equal(loaded[0].manifest.id, "demo.typed");
 	Expect.equal(loaded[0].plugin.callInt("runTypedProbe"), 100);
+}
+
+@:test function batchLoaderResolvesCrossDirectoryDependencies():Void {
+	var dirA = Files.workingDirectory().join("packages/plugins/tests/build/tmp-multi-a");
+	var dirB = Files.workingDirectory().join("packages/plugins/tests/build/tmp-multi-b");
+	_ = Files.removeTree(dirA);
+	_ = Files.removeTree(dirB);
+	_ = Files.createDirectory(dirA);
+	_ = Files.createDirectory(dirB);
+	defer {
+		_ = Files.removeTree(dirA);
+		_ = Files.removeTree(dirB);
+	}
+	var childDir = dirA.join("child");
+	var parentDir = dirB.join("parent");
+	_ = Files.createDirectory(childDir);
+	_ = Files.createDirectory(parentDir);
+
+	_ = Files.writeText(childDir.join("plugin.toml"),
+		'id = "demo.child"\napiVersion = 1\nsource = "Child.hx"\ndependsOn = ["demo.parent"]\ntargets = ["editor"]\n');
+	_ = Files.writeText(childDir.join("Child.hx"), "function value():Int return 2;\nfunction main():Void {}\n");
+
+	_ = Files.writeText(parentDir.join("plugin.toml"),
+		'id = "demo.parent"\napiVersion = 1\nsource = "Parent.hx"\ntargets = ["editor"]\n');
+	_ = Files.writeText(parentDir.join("Parent.hx"), "function value():Int return 1;\nfunction main():Void {}\n");
+
+	var loaded = switch PluginBatchLoader.loadPaths([dirA.toString(), dirB.toString()], 1, _ -> false, manifest -> {
+		Ok(ManagedSourcePlugin({
+			manifest: manifest,
+			dispatch: (_, _) -> "ok"
+		}));
+	}, item -> item.dispose(), "editor") {
+		case Ok(list): list;
+		case Err(err): Expect.fail('PluginBatchLoader.loadPaths failed: $err');
+		[];
+	};
+	defer {
+		for (item in loaded)
+			item.dispose();
+	}
+	Expect.equal(loaded.length, 2);
+	Expect.equal(loaded[0].manifest.id, "demo.parent");
+	Expect.equal(loaded[1].manifest.id, "demo.child");
+	Expect.equal(loaded[0].plugin.callInt("value") + loaded[1].plugin.callInt("value"), 3);
 }

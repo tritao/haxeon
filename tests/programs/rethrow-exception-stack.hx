@@ -64,7 +64,8 @@ function checkPreserved(run:Void->Void, expectedMessage:String, expectedFrame:St
 		return error.message == expectedMessage && recorded == expectedMessage;
 		#else
 		var stack = CallStack.toString(CallStack.exceptionStack());
-		return error.message == expectedMessage && recorded == expectedMessage && stack.indexOf(expectedFrame) >= 0;
+		return error.message == expectedMessage && recorded == expectedMessage
+			&& stack.utf8Bytes().indexOf(expectedFrame) >= 0;
 		#end
 	}
 	return false;
@@ -78,8 +79,8 @@ function checkReplaced():Bool {
 		return error.message == "replaced";
 		#else
 		var stack = CallStack.toString(CallStack.exceptionStack());
-		return error.message == "replaced" && stack.indexOf("rethrowAfterReassign") >= 0
-			&& stack.indexOf("originSite") < 0;
+		return error.message == "replaced" && stack.utf8Bytes().indexOf("rethrowAfterReassign") >= 0
+			&& stack.utf8Bytes().indexOf("originSite") < 0;
 		#end
 	}
 	return false;

@@ -22,6 +22,7 @@ import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.compilation.BackendSession.BackendTimings;
 import compiler.backend.hl.persistence.HlRuntimeIdentity;
+import std.time.Clock;
 
 /**
  * The HashLink backend of a compilation session. It owns what the next HashLink build starts from: the assembler of the last
@@ -273,7 +274,7 @@ class HashLinkBackendSession implements BackendSession {
 		reloadReasons.sort((a, b) -> Reflect.compare(Std.string(a), Std.string(b)));
 		if (reloadReasons.length > 0)
 			decision = ReloadDomain(reloadReasons);
-		var abiPlanningDoneAt = Sys.time() * 1000.0;
+		var abiPlanningDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
 		// Without live patching nothing addresses this module by slot, symbol index or stable id, so assemble
 		// from scratch: the result depends only on the source, never on what the session compiled before.
@@ -312,7 +313,7 @@ class HashLinkBackendSession implements BackendSession {
 					compression: std.compression.Lz4Block.FAST
 				};
 		}
-		var assemblerCopiedAt = Sys.time() * 1000.0;
+		var assemblerCopiedAt = Clock.unixTime() * 1000.0;
 		var allocationAfterCopy = AllocationMeter.sample();
 		// Only a live build keeps slots for the functions prototypes dispatch to; a plain one lays out a fresh module.
 		var movesSlot:Null<(name:String) -> Bool> = null;
@@ -335,7 +336,7 @@ class HashLinkBackendSession implements BackendSession {
 			mayAssembleAgain = manifestPlan != null && manifestPlan.dirtyCount > 0;
 		if (releases && !mayAssembleAgain)
 			releaseAssembled(context, candidateAssembler, [assemblyIr, ir]);
-		var assembledAt = Sys.time() * 1000.0;
+		var assembledAt = Clock.unixTime() * 1000.0;
 		PeakProbe.mark("backend-assembled");
 		context.endPhase("backend");
 		var allocationAfterAssembly = AllocationMeter.sample();
@@ -382,7 +383,7 @@ class HashLinkBackendSession implements BackendSession {
 				.assignLifetimes(name -> compiler.semantic.LifetimeGroups.groupOf(context.state.lifetimeGroups, name));
 			freshModule = freshAssembly.module;
 		}
-		var backendAssemblyDoneAt = Sys.time() * 1000.0;
+		var backendAssemblyDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterSnapshots = AllocationMeter.sample();
 		if (token != null)
 			token.check();
@@ -507,7 +508,7 @@ class HashLinkBackendSession implements BackendSession {
 			snapshotAttachmentMs: backendAssemblyDoneAt - assembledAt,
 			abiPlanningDoneAt: abiPlanningDoneAt,
 			backendAssemblyDoneAt: backendAssemblyDoneAt,
-			patchEncodingDoneAt: Sys.time() * 1000.0,
+			patchEncodingDoneAt: Clock.unixTime() * 1000.0,
 			allocationPhases: [
 				AllocationMeter.delta("abi", allocationAtStart, allocationAfterAbi),
 				AllocationMeter.delta("assembler-copy", allocationAfterAbi, allocationAfterCopy),

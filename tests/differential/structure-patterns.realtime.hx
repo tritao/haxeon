@@ -38,7 +38,7 @@ class Main {
 			case {shape: Circle(_)}: Sys.println("other circle");
 		}
 		var total:Int = switch item {
-			case {name: name, at: inner = {y: y}}: name.length + y + inner.x;
+			case {name: name, at: inner = {y: y}}: name.byteLength() + y + inner.x;
 		};
 		Sys.println(total);
 		switch new Point(5, 6) {

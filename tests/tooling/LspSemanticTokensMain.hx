@@ -344,9 +344,11 @@ class LspSemanticTokensMain {
 		server.ask(204, "textDocument/foldingRange", {});
 		server.edit("function f():Int return 1;\n");
 		server.ask(205, "textDocument/foldingRange", {});
-		for (id in [200, 201])
-			if (server.answer(Std.string(id)).result[0].newText.indexOf("\t") < 0)
+		for (id in [200, 201]) {
+			var newText:String = server.answer(Std.string(id)).result[0].newText;
+			if (!newText.contains("\t"))
 				throw "formatting did not indent the latest text";
+		}
 		if (server.answer("202").result.length != 1 || server.answer("203").error != null)
 			throw "selection ranges or links were not answered";
 		if (server.answer("204").result.length != 1 || server.answer("205").result.length != 0)

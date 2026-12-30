@@ -1046,6 +1046,7 @@ class LanguageServiceMain {
 		retypedCallerKeepsInferredReturns();
 		nameResolutionSurvivesBodyIndexing();
 		deferredImportedBodies();
+		dependentsAnalyzedFirst();
 		reusedDeclarations();
 		Sys.println("PASS: compiler-backed language service snapshot works");
 	}
@@ -1205,6 +1206,28 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		var removed = service.definition("Main.hx", byteOf(text, "shape:Shape") + "shape:".byteLength());
 		if (removed != null && removed.span.file.path == "Shape.hx")
 			throw "a removed module still declares a type";
+	}
+
+	/**
+	 * Background diagnostics analyse the dependents of an edit in `LanguageService.dependentsFirst`'s order, so one analysis
+	 * answers for the whole chain.
+	 */
+	static function dependentsAnalyzedFirst():Void {
+		var service = new LanguageService("stdlib", null, true);
+		service.update("Base.hx", "class Base { public static function value():Int return 1; }");
+		service.update("Middle.hx",
+			"import Base; class Middle { public static function value():Int return Base.value(); }");
+		service.update("Top.hx",
+			"import Middle; class Top { public static function value():Int return Middle.value(); }");
+		service.analyze("Top");
+		var ordered = service.dependentsFirst(["Base", "Middle", "Top"]);
+		if (ordered.join(",") != "Top,Middle,Base")
+			throw 'dependencies were ordered before their dependents: ${ordered.join(",")}';
+		service.update("Base.hx", "class Base { public static function value():Int return 2; }");
+		service.analyze(ordered[0]);
+		for (name in ordered)
+			if (service.cachedAnalysisOutcome(name) == null)
+				throw 'the analysis of the dependent most downstream left $name to be analysed again';
 	}
 
 	static function retypedCallerKeepsInferredReturns():Void {

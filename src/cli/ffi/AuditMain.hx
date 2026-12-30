@@ -1,5 +1,6 @@
 package cli.ffi;
 
+import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.driver.ResponseFile;
 import compiler.ffi.clang.CDeclarationFilter;
@@ -8,7 +9,6 @@ import compiler.ffi.hxi.HxiModel.HxiDeclaration;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiValidator;
-import haxe.Json;
 import platform.HostFiles;
 import std.process.Environment;
 import std.time.Clock;
@@ -95,7 +95,7 @@ class AuditMain {
 		var report = HxiAudit.audit(paths[0], targets, includes, profile, library, interfaceName, dependencies,
 			excludedHeaders, dependencyInterfaces, defines, filter);
 		if (format == "json")
-			println(Json.stringify(report, null, "  "));
+			println(DynamicJson.stringify(report, "  "));
 		else {
 			println('${report.identical ? "PASS" : "FAIL"}: ${report.header} across ${report.targets.join(", ")}');
 			for (issue in report.issues)

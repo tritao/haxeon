@@ -42,7 +42,7 @@ class EnumCensus {
 	@:expose public static function checkRoots():Int {
 		for (value in [root, rootSlot.value, rootArray[0]]) {
 			if ((switch value {
-				case Text(label, reference): reference.code + label.length;
+				case Text(label, reference): reference.code + label.byteLength();
 				default: -1;
 			}) != 42)
 				return -1;
@@ -60,7 +60,7 @@ class EnumCensus {
 			return 0;
 		return switch value {
 			case Code(code): code;
-			case Text(text, reference): reference == owner ? reference.code + text.length : -100;
+			case Text(text, reference): reference == owner ? reference.code + text.byteLength() : -100;
 			case Decimal(number): number == 42.5 ? 42 : -1;
 			case Bit(flag): flag ? 42 : -1;
 			case Empty: 0;

@@ -164,7 +164,7 @@ class ModernPropertyMain {
 			'\tw.scale = 4;',
 			'\tw.label = "hi";',
 			'\tWidget.global = 9;',
-			'\tvar labelLen = w.label != null ? w.label.length : 0;',
+			'\tvar labelLen = w.label != null ? w.label.byteLength() : 0;',
 			'\treturn initial + assigned + w.width + w.scale + w.dirty + labelLen + Widget.global + Widget.globalWrites;',
 			'}'
 		].join("\n");
@@ -236,7 +236,7 @@ class ModernPropertyMain {
 			'}',
 			'function measure(s:Sized):Int {',
 			'\ts.label = "updated";',
-			'\treturn s.length + s.label.length;',
+			'\treturn s.length + s.label.byteLength();',
 			'}',
 			'function main():Int {',
 			'\treturn measure(new Bag("a", [1, 2]));',

@@ -7,6 +7,6 @@ function main():Int {
 		HostErrorProbe.missingCall(1);
 		return 1;
 	} catch (error:HostError) {
-		return error.message.indexOf("missing_lib.missing_call") >= 0 ? 42 : 2;
+		return error.message.contains("missing_lib.missing_call") ? 42 : 2;
 	}
 }

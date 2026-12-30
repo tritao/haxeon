@@ -82,7 +82,8 @@ class WasmGcContext {
 	var extraI8ArrayType:Int = -1;
 	var extraI16ArrayType:Int = -1;
 	var extraI32ArrayType:Int = -1;
-	public var stringLiteralTouches(default, null):Int = 0;
+	/** Every literal interned into the string pool, repeats included, for the unit cache. */
+	final literalLog:Array<String> = [];
 	final staticClosureGlobals:Map<String, Int> = [];
 	final enumCaseGlobals:Map<String, Int> = [];
 	var enumTagAdapters:Null<Map<String, {box:Null<String>, unbox:Null<String>}>>;
@@ -141,13 +142,17 @@ class WasmGcContext {
 
 	/** Interns `value` in the shared string pool and reserves `__haxeon_string_literal` if needed. */
 	public function internStringPool(value:String):Int {
-		stringLiteralTouches++;
+		literalLog.push(value);
 		var id = stringPool.intern(value);
 		if (stringPoolFn < 0)
 			stringPoolFn = module.addFunction(new WasmFunction("__haxeon_string_literal",
 				plan.wasmFunctionType([I32], Bytes)));
 		return id;
 	}
+
+	/** What the unit cache needs of the string pool to reuse the functions that pass it literals. */
+	public function unitLiterals():compiler.backend.wasm.incremental.WasmUnitCache.WasmUnitLiterals
+		return {log: literalLog, intern: internStringPool, poolFunction: () -> stringPoolFn};
 
 	/** Function index of `__haxeon_string_literal`, reserving it on first use. */
 	public function stringPoolFunction():Int {

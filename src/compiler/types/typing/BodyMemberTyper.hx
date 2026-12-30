@@ -560,14 +560,8 @@ class BodyMemberTyper {
 			scope:Scope):compiler.types.TypedBody.TypedExprId {
 		var b = typer.activeBuilder;
 		var objType = b.exprTypeAt(objId);
-		if (name == "length") {
-			if (objType.match(TArray(_)))
-				return b.emitArrayLength(objId, span);
-			if (objType.match(TString)) {
-				HaxeStringApi.require(typer.session, name, span);
-				return b.emitStringLength(objId, span);
-			}
-		}
+		if (name == "length" && objType.match(TArray(_)))
+			return b.emitArrayLength(objId, span);
 		if (b.exprKindAt(objId) == KClassRef) {
 			var className = b.stringAt(b.exprArg0At(objId));
 			if (typer.session.hasEnum(className)) {
@@ -746,10 +740,9 @@ class BodyMemberTyper {
 			return typedMemberId(typer, typer.session.representation.boundaryCastId(b, objId, forwardedClass), name,
 				span,
 				scope);
-		if (name == "length" && BodyTyper.sameType(objType, TString)) {
-			HaxeStringApi.require(typer.session, name, span);
-			return b.emitStringLength(objId, span);
-		}
+		// Without this, a member Haxe's String has would be reported as one that needs an object.
+		if (MissingMember.stringReplacement(name) != null && BodyTyper.sameType(objType, TString))
+			throw MissingMember.field("String", name, span);
 		if (name == "code" && b.exprKindAt(objId) == KStringLiteral) {
 			var value = b.stringAt(b.exprArg0At(objId));
 			// One UTF-16 unit: a single code point of the basic plane.

@@ -5,6 +5,7 @@ import build.BuildEnvironment.BuildProfile;
 import build.ProjectBuild;
 import build.WorkspaceManifest;
 import build.generator.GeneratorBuild;
+import compiler.core.DynamicJson;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -12,7 +13,6 @@ import compiler.core.PeakProbe;
 import compiler.core.TextDigest;
 import compiler.driver.SourceManifestLoader;
 import compiler.modules.ModulePath;
-import haxe.Json;
 import platform.HostFiles;
 import platform.Target;
 import platform.TargetLayout;
@@ -79,7 +79,7 @@ class HaxeProjectConfiguration {
 		this.compatHaxe = compatHaxe;
 		this.buildCacheDirectories = buildCacheDirectories == null ? [] : buildCacheDirectories.copy();
 		this.ffi = ffi == null ? new compiler.ffi.FfiRegistry.FfiConfiguration() : ffi;
-		ffiIdentity = TextDigest.sha256(haxe.Json.stringify({
+		ffiIdentity = TextDigest.sha256(DynamicJson.stringify({
 			interfaces: this.ffi.interfaceSources(),
 			projections: this.ffi.projectionSources()
 		}));
@@ -778,7 +778,7 @@ class ProjectWorkspace {
 			var resolved = ProjectDiscovery.resolve(file, null, true);
 			return configurationFromResolved(file, resolved, true);
 		}
-		var value:Dynamic = Json.parse(HostFiles.readText(file)),
+		var value:Dynamic = DynamicJson.parse(HostFiles.readText(file)),
 			base = Paths.directory(file),
 			classPaths:Array<String> = [],
 			entries:Array<String> = [],
@@ -998,12 +998,22 @@ class ProjectWorkspace {
 
 	/**
 	 * Whether the file at `path` is here only because the implicit configuration brings the SDK's packages: names resolve in it,
-	 * but it is not the workspace's to diagnose.
+	 * but it is not the workspace's to diagnose. A package's dependencies come with it, from outside `bundledPackages` too (the
+	 * compiler's own sources, in a checkout).
 	 */
 	public function isBundledSource(path:String):Bool {
-		var directory = bundledPackages;
-		return implicitConfiguration != null && directory != null
-			&& contains(normalize(directory), normalize(path)) && !workspaceOwns(normalize(path));
+		var implicit = implicitConfiguration, directory = bundledPackages;
+		if (implicit == null || directory == null)
+			return false;
+		var normalized = normalize(path);
+		if (workspaceOwns(normalized))
+			return false;
+		if (contains(normalize(directory), normalized))
+			return true;
+		for (classPath in implicit.classPaths)
+			if (contains(classPath, normalized))
+				return true;
+		return false;
 	}
 
 	function workspaceOwns(path:String):Bool {

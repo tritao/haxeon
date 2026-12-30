@@ -11,8 +11,8 @@ class Path {
 		if (separator < 0)
 			return "";
 		if (separator == 0)
-			return path.substr(0, 1);
-		return path.substr(0, separator);
+			return path.utf8Bytes().take(1);
+		return path.utf8Bytes().take(separator);
 	}
 
 	/**
@@ -22,14 +22,14 @@ class Path {
 	public static function withoutExtension(path:String):String {
 		if (path == "." || path == "..")
 			return path + "/";
-		var dot = path.lastIndexOf(".");
-		return dot > lastSeparator(path) ? path.substr(0, dot) : path;
+		var dot = path.utf8Bytes().lastIndexOf(".");
+		return dot > lastSeparator(path) ? path.utf8Bytes().take(dot) : path;
 	}
 
 	/** The last segment of `path`, after its last separator: `"c"` for `"a/b/c"`. */
 	public static function withoutDirectory(path:String):String {
 		var separator = lastSeparator(path);
-		return separator < 0 ? path : path.substr(separator + 1);
+		return separator < 0 ? path : path.utf8Bytes().drop(separator + 1);
 	}
 
 	/**
@@ -59,14 +59,14 @@ class Path {
 		if (path == "")
 			return ".";
 		var value = StringTools.replace(path, "\\", "/"), prefix = "", absolute = false;
-		if (value.length >= 2 && value.charCodeAt(1) == ":".code) {
-			prefix = value.substr(0, 2);
-			value = value.substr(2);
+		if (value.byteLength() >= 2 && value.utf8Bytes().get(1) == ":".code) {
+			prefix = value.utf8Bytes().take(2);
+			value = value.utf8Bytes().drop(2);
 		}
 		if (StringTools.startsWith(value, "/")) {
 			absolute = true;
 			while (StringTools.startsWith(value, "/"))
-				value = value.substr(1);
+				value = value.utf8Bytes().drop(1);
 		}
 		var parts:Array<String> = [];
 		for (part in value.split("/")) {
@@ -89,22 +89,22 @@ class Path {
 	 * drive, no empty, "." or ".." segment and no separator at the end, but for "/" itself.
 	 */
 	static function isNormal(path:String):Bool {
-		var length = path.length, start = 0;
+		var bytes = path.utf8Bytes(), length = bytes.length, start = 0;
 		if (length == 0)
 			return false;
-		if (path.charCodeAt(0) == "/".code) {
+		if (bytes.get(0) == "/".code) {
 			if (length == 1)
 				return true;
 			start = 1;
 		}
 		for (index in start...length + 1) {
-			var code = index < length ? path.charCodeAt(index) : "/".code;
+			var code = index < length ? bytes.get(index) : "/".code;
 			if (code == "\\".code || code == ":".code && index == 1)
 				return false;
 			if (code == "/".code) {
 				var size = index - start;
-				if (size == 0 || path.charCodeAt(start) == ".".code
-					&& (size == 1 || size == 2 && path.charCodeAt(start + 1) == ".".code))
+				if (size == 0 || bytes.get(start) == ".".code
+					&& (size == 1 || size == 2 && bytes.get(start + 1) == ".".code))
 					return false;
 				start = index + 1;
 			}
@@ -114,20 +114,20 @@ class Path {
 
 	/** `path` ending in a separator: the one it already uses last, or "/"; "" becomes "/". */
 	public static function addTrailingSlash(path:String):String {
-		if (path.length == 0)
+		if (path == "")
 			return "/";
-		var slash = path.lastIndexOf("/"), backslash = path.lastIndexOf("\\");
+		var slash = path.utf8Bytes().lastIndexOf("/"), backslash = path.utf8Bytes().lastIndexOf("\\");
 		if (slash < backslash)
-			return backslash != path.length - 1 ? path + "\\" : path;
-		return slash != path.length - 1 ? path + "/" : path;
+			return backslash != path.byteLength() - 1 ? path + "\\" : path;
+		return slash != path.byteLength() - 1 ? path + "/" : path;
 	}
 
 	/** `path` without the separators it ends in. */
 	public static function removeTrailingSlashes(path:String):String {
-		var end = path.length;
-		while (end > 0 && (path.charCodeAt(end - 1) == "/".code || path.charCodeAt(end - 1) == "\\".code))
+		var bytes = path.utf8Bytes(), end = bytes.length;
+		while (end > 0 && (bytes.get(end - 1) == "/".code || bytes.get(end - 1) == "\\".code))
 			end--;
-		return path.substr(0, end);
+		return bytes.take(end);
 	}
 
 	/** The extension of the last segment, after its last ".", or "" when it has none. "." and ".." have none. */
@@ -135,8 +135,8 @@ class Path {
 		var file = withoutDirectory(path);
 		if (file == "." || file == "..")
 			return "";
-		var dot = file.lastIndexOf(".");
-		return dot < 0 ? "" : file.substr(dot + 1);
+		var dot = file.utf8Bytes().lastIndexOf(".");
+		return dot < 0 ? "" : file.utf8Bytes().drop(dot + 1);
 	}
 
 	/** `path` with the extension of its last segment replaced by `ext`, or given one. */
@@ -144,13 +144,14 @@ class Path {
 		return withoutExtension(path) + "." + ext;
 
 	/** Whether `path` starts at a root: with `/` or `\`, or with a drive letter like `C:`. */
-	public static function isAbsolute(path:String):Bool
-		return path.length > 0
-			&& (path.charCodeAt(0) == "/".code || path.charCodeAt(0) == "\\".code || path.length > 2
-			&& path.charCodeAt(1) == ":".code);
+	public static function isAbsolute(path:String):Bool {
+		var bytes = path.utf8Bytes();
+		return bytes.length > 0
+			&& (bytes.get(0) == "/".code || bytes.get(0) == "\\".code || bytes.length > 2 && bytes.get(1) == ":".code);
+	}
 
 	static function lastSeparator(path:String):Int {
-		var slash = path.lastIndexOf("/"), backslash = path.lastIndexOf("\\");
+		var slash = path.utf8Bytes().lastIndexOf("/"), backslash = path.utf8Bytes().lastIndexOf("\\");
 		return slash > backslash ? slash : backslash;
 	}
 }

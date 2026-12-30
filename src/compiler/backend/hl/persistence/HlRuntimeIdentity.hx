@@ -1,13 +1,13 @@
 package compiler.backend.hl.persistence;
 
-import compiler.core.ByteReader.EndOfBytes;
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.abi.RuntimeAbiCodec;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrClassIdState;
 import std.bytes.Bytes;
-import compiler.core.ByteReader;
-import compiler.core.ByteWriter;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
+import std.bytes.EndOfBytes;
 
 /** Compiler identity and acknowledged publication baseline restored across sessions. */
 typedef HlPersistentIdentity = {
@@ -65,14 +65,14 @@ class HlRuntimeIdentity {
 		if (revision < 0)
 			throw new InternalError("Runtime revision cannot be negative");
 		var initializer = Bytes.ofString(initialized ? INITIALIZER : "");
-		var out = new ByteWriter();
+		var out = new BytesWriter();
 		out.writeString("HLI");
-		out.writeByte(RUNTIME_VERSION);
-		out.write(moduleId);
+		out.writeUInt8(RUNTIME_VERSION);
+		out.writeBytes(moduleId);
 		out.writeInt32(revision);
 		out.writeInt32(initializer.length);
-		out.write(initializer);
-		return out.getBytes();
+		out.writeBytes(initializer);
+		return out.toBytes();
 	}
 
 	public static function encodePersistent(moduleId:Bytes, ?typeState:Bytes,
@@ -88,27 +88,27 @@ class HlRuntimeIdentity {
 			|| (ackRevision > 0 && (acknowledgedAbi == null || assemblerState == null))
 			|| (ackRevision == 0 && assemblerState != null))
 			throw new InternalError("Invalid acknowledged publication state");
-		var out = new ByteWriter();
+		var out = new BytesWriter();
 		out.writeString("HCS");
-		out.writeByte(VERSION);
-		out.write(moduleId);
+		out.writeUInt8(VERSION);
+		out.writeBytes(moduleId);
 		var types = typeState == null ? Bytes.alloc(0) : typeState;
 		out.writeInt32(types.length);
-		out.write(types);
+		out.writeBytes(types);
 		var abi = publishedAbi == null ? Bytes.alloc(0) : RuntimeAbiCodec.encode(publishedAbi);
 		out.writeInt32(abi.length);
-		out.write(abi);
-		out.writeByte(tracking ? 1 : 0);
+		out.writeBytes(abi);
+		out.writeUInt8(tracking ? 1 : 0);
 		out.writeInt32(ackRevision);
 		var acknowledged = acknowledgedAbi == null ? Bytes.alloc(0) : RuntimeAbiCodec.encode(acknowledgedAbi);
 		out.writeInt32(acknowledged.length);
-		out.write(acknowledged);
+		out.writeBytes(acknowledged);
 		var backend = assemblerState == null ? Bytes.alloc(0) : assemblerState;
 		out.writeInt32(backend.length);
-		out.write(backend);
+		out.writeBytes(backend);
 		var specializations = specializationState == null ? Bytes.alloc(0) : specializationState;
 		out.writeInt32(specializations.length);
-		out.write(specializations);
+		out.writeBytes(specializations);
 		// The class ids by name, in name order so equal states encode alike, then the next free id; -1 for none.
 		if (classIds == null)
 			out.writeInt32(-1);
@@ -119,34 +119,34 @@ class HlRuntimeIdentity {
 			for (entry in entries) {
 				var text = Bytes.ofString(entry.name);
 				out.writeInt32(text.length);
-				out.write(text);
+				out.writeBytes(text);
 				out.writeInt32(entry.id);
 			}
 			out.writeInt32(classIds.next);
 		}
-		return out.getBytes();
+		return out.toBytes();
 	}
 
 	public static function decodePersistent(bytes:Bytes):HlPersistentIdentity {
-		var input = new ByteReader(bytes);
+		var input = new BytesReader(bytes);
 		try {
 			if (input.readString(3) != "HCS")
 				throw new InternalError("Invalid compiler identity state");
-			var version = input.readByte();
+			var version = input.readUInt8();
 			if (version != VERSION)
 				throw new InternalError("Invalid compiler identity state");
-			var moduleId = input.read(16);
+			var moduleId = input.readBytes(16);
 			var typeLength = input.readInt32();
 			if (typeLength < 0 || typeLength > 0x10000000 || typeLength > bytes.length - input.position)
 				throw new InternalError("Invalid compiler type identity state");
-			var typeState:Null<Bytes> = input.read(typeLength);
+			var typeState:Null<Bytes> = input.readBytes(typeLength);
 			var publishedAbi:Null<RuntimeAbiDescriptor> = null;
 			var abiLength = input.readInt32();
 			if (abiLength < 0 || abiLength > 0x10000000 || abiLength > bytes.length - input.position)
 				throw new InternalError("Invalid published ABI state");
 			if (abiLength > 0)
-				publishedAbi = RuntimeAbiCodec.decode(input.read(abiLength));
-			var trackingByte = input.readByte();
+				publishedAbi = RuntimeAbiCodec.decode(input.readBytes(abiLength));
+			var trackingByte = input.readUInt8();
 			if (trackingByte != 0 && trackingByte != 1)
 				throw new InternalError("Invalid publication tracking state");
 			var publicationTracking = trackingByte == 1,
@@ -158,14 +158,14 @@ class HlRuntimeIdentity {
 				|| acknowledgedLength > bytes.length - input.position)
 				throw new InternalError("Invalid acknowledged publication state");
 			var acknowledgedAbi:Null<RuntimeAbiDescriptor> = acknowledgedLength == 0
-				? null : RuntimeAbiCodec.decode(input.read(acknowledgedLength));
+				? null : RuntimeAbiCodec.decode(input.readBytes(acknowledgedLength));
 			if ((!publicationTracking && (acknowledgedRevision != 0 || acknowledgedAbi != null))
 				|| (acknowledgedRevision > 0 && acknowledgedAbi == null))
 				throw new InternalError("Invalid acknowledged publication state");
 			var assemblerLength = input.readInt32();
 			if (assemblerLength < 0 || assemblerLength > 0x10000000 || assemblerLength > bytes.length - input.position)
 				throw new InternalError("Invalid assembler baseline state");
-			var assemblerState:Null<Bytes> = assemblerLength == 0 ? null : input.read(assemblerLength);
+			var assemblerState:Null<Bytes> = assemblerLength == 0 ? null : input.readBytes(assemblerLength);
 			if ((acknowledgedRevision > 0 && assemblerState == null)
 				|| (acknowledgedRevision == 0 && assemblerState != null))
 				throw new InternalError("Invalid acknowledged assembler baseline");
@@ -173,7 +173,8 @@ class HlRuntimeIdentity {
 			if (specializationLength < 0 || specializationLength > 0x10000000
 				|| specializationLength > bytes.length - input.position)
 				throw new InternalError("Invalid generic specialization state");
-			var specializationState:Null<Bytes> = specializationLength == 0 ? null : input.read(specializationLength);
+			var specializationState:Null<Bytes> = specializationLength == 0
+				? null : input.readBytes(specializationLength);
 			var classIds:Null<IrClassIdState> = null, classCount = input.readInt32();
 			if (classCount < -1 || classCount > bytes.length - input.position)
 				throw new InternalError("Invalid class id state");
