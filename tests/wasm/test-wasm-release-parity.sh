@@ -26,6 +26,7 @@ programs=(
 	async-generics
 	enum-concrete-payloads
 	catch-enum
+	closed-enum-tag-checked
 	exception-structured
 	dispatch-entry-null-receiver
 	interface-value-dispatch-table
