@@ -195,7 +195,7 @@ def measured_state():
     for directory in (os.path.join(ROOT, "out", "sdk", "bin"), os.path.join(ROOT, "out", "sdk", "lib")):
         for path in sorted(glob.glob(os.path.join(directory, "**"), recursive=True)):
             name = os.path.basename(path)
-            if not os.path.isfile(path) or name.endswith((".hl", ".sources")) or name.startswith("haxeon-aot"):
+            if not os.path.isfile(path) or name.endswith((".hl", ".sources")) or name.startswith(("haxeon-aot", "haxeon-cli-aot")):
                 continue
             digest.update(os.path.relpath(path, ROOT).encode() + b"\0")
             with open(path, "rb") as source:
@@ -1513,6 +1513,7 @@ def measure_small_project_mode(out, mode, expected_server):
                # same for every command, and one in the user's cache would answer each from the one before.
                HAXEON_BUILD_CACHE=os.path.join(project, ".haxeon", "queries"),
                HAXEON_UNIT_CACHE=os.path.join(project, ".haxeon", "unit-cache"),
+               **({"HAXEON_CLI_AOT": "0"} if mode == "vm" else {}),
                PERF_GUARD_LOG=os.path.join(work, "command.log"), PERF_GUARD_WALL=os.path.join(work, "wall"),
                PERF_GUARD_SERVER=os.path.join(work, "server"), PERF_GUARD_PATH=os.environ.get("PATH", ""))
     stop_workers(session)
@@ -2742,6 +2743,7 @@ def measure_lsp_ui_check_session(hl, lsp_command, work, out):
             HAXEON_IR_THREADS=os.environ.get("HAXEON_IR_THREADS", "4"),
             HAXEON_SECTION_THREADS=os.environ.get("HAXEON_SECTION_THREADS", "4"),
             HAXEON_NATIVE_READY="1",
+            HAXEON_CLI_AOT="0",
             HL_GC_MARK_SERIAL="1",
         )
 

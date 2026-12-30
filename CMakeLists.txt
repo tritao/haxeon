@@ -375,13 +375,17 @@ list(JOIN _haxeon_cli_compat_sources "\n" _haxeon_cli_compat_text)
 set(_haxeon_cli_compat_sources_file "${CMAKE_BINARY_DIR}/haxeon-cli-compat-sources.txt")
 file(CONFIGURE OUTPUT "${_haxeon_cli_compat_sources_file}" CONTENT "${_haxeon_cli_compat_text}\n")
 set(_haxeon_cli_staged "${HAXEON_PROGRAM_STAGING_DIR}/haxeon-cli/haxeon-cli.hl")
+# What compiles the CLI, to bytecode here and to C for haxeon-cli-aot below.
+set(_haxeon_cli_compile "$<TARGET_FILE:hl>" --gc-full-only "${HAXEON_BOOTSTRAP_COMPILER}" --build-mode=release
+  --verbosity=quiet --compat=haxe --entry=cli.Cli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib"
+  "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/stdlib/compat"
+  ${_haxeon_package_arguments}
+  "--sources-file=${_haxeon_cli_compat_sources_file}" "${CMAKE_SOURCE_DIR}/src/cli/Cli.hx")
+set(_haxeon_cli_inputs ${_haxeon_cli_sources} ${_haxeon_package_sources} "${_haxeon_cli_compat_sources_file}"
+  "${HAXEON_BOOTSTRAP_COMPILER}" hl)
 add_custom_command(OUTPUT "${_haxeon_cli_staged}"
-  COMMAND "$<TARGET_FILE:hl>" --gc-full-only "${HAXEON_BOOTSTRAP_COMPILER}" --build-mode=release --verbosity=quiet --compat=haxe
-    --entry=cli.Cli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib" "--output=${_haxeon_cli_staged}"
-    "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/stdlib/compat"
-    ${_haxeon_package_arguments}
-    "--sources-file=${_haxeon_cli_compat_sources_file}" "${CMAKE_SOURCE_DIR}/src/cli/Cli.hx"
-  DEPENDS ${_haxeon_cli_sources} ${_haxeon_package_sources} "${_haxeon_cli_compat_sources_file}" "${HAXEON_BOOTSTRAP_COMPILER}" hl
+  COMMAND ${_haxeon_cli_compile} "--output=${_haxeon_cli_staged}"
+  DEPENDS ${_haxeon_cli_inputs}
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
   COMMENT "Compiling the Haxeon CLI"
   VERBATIM
@@ -393,6 +397,47 @@ add_custom_command(OUTPUT "${HAXEON_CLI_BYTECODE}"
   COMMENT "Publishing the Haxeon CLI"
   VERBATIM
 )
+
+# The CLI alone built ahead of time, bin/haxeon-cli-aot: it starts several times faster than the VM compiles the bytecode, and
+# in a third of the time of haxeon-aot, which holds the compiler too (build.AotCompiler). native/haxeon_main.c runs it while it is
+# no older than the bytecode. haxeon-native builds it; haxeon-command, which every launch brings up to date, does not, so an
+# edit waits for no C compiler. It is compiled to C and built by cmake/aot with the SDK's CMake package, as `haxeon dev aot`
+# builds haxeon-aot. The CLI-AOT exec path in native/haxeon_main.c is POSIX.
+if(UNIX AND NOT CMAKE_CROSSCOMPILING)
+  set(_haxeon_cli_aot_default ON)
+else()
+  set(_haxeon_cli_aot_default OFF)
+endif()
+option(HAXEON_CLI_AOT "Build the CLI ahead of time (haxeon-cli-aot)" ${_haxeon_cli_aot_default})
+if(HAXEON_CLI_AOT)
+  set(_cli_aot_dir "${CMAKE_BINARY_DIR}/cli-aot")
+  set(HAXEON_CLI_AOT_EXECUTABLE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli-aot")
+  set(_cli_aot_configure -G "${CMAKE_GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+    "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}" "-DHaxeon_DIR=${HAXEON_SDK_DIR}/cmake"
+    "-DC_SOURCES=${_cli_aot_dir}/haxeon-cli-aot.c" "-DOUTPUT=${_cli_aot_dir}/haxeon-cli-aot")
+  if(CMAKE_C_COMPILER_LAUNCHER)
+    list(APPEND _cli_aot_configure "-DCMAKE_C_COMPILER_LAUNCHER=${CMAKE_C_COMPILER_LAUNCHER}")
+  endif()
+  if(CMAKE_OSX_ARCHITECTURES)
+    list(APPEND _cli_aot_configure "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
+  endif()
+  # The bytecode is an input only so that it is published first: the launcher compares their times.
+  add_custom_command(OUTPUT "${HAXEON_CLI_AOT_EXECUTABLE}"
+    COMMAND ${_haxeon_cli_compile} --target=hlc "--output=${_cli_aot_dir}/haxeon-cli-aot"
+    COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}/cmake/aot" -B "${_cli_aot_dir}/build" ${_cli_aot_configure}
+    COMMAND "${CMAKE_COMMAND}" --build "${_cli_aot_dir}/build"
+    COMMAND "${CMAKE_COMMAND}" "-DFROM=${_cli_aot_dir}/haxeon-cli-aot" "-DTO=${HAXEON_CLI_AOT_EXECUTABLE}"
+      -P "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${HAXEON_CLI_AOT_EXECUTABLE}"
+    DEPENDS ${_haxeon_cli_inputs} "${HAXEON_CLI_BYTECODE}" ${_sdk_files} ${_sdk_cmake_files}
+      "${CMAKE_SOURCE_DIR}/cmake/aot/CMakeLists.txt" "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    COMMENT "Building the Haxeon CLI ahead of time"
+    USES_TERMINAL
+    VERBATIM
+  )
+  add_custom_target(haxeon-cli-aot DEPENDS "${HAXEON_CLI_AOT_EXECUTABLE}")
+endif()
 
 # The compiler worker's bytecode, which a build otherwise compiles into the compile server's session directory before its
 # first compile (build.execution.CompilerClient; 17 to 29 s on Windows): compiled here while the CLI is, with the arguments
@@ -547,6 +592,9 @@ add_custom_target(haxeon-stdlib-cache
   COMMENT "Building stdlib base build cache in ${HAXEON_SDK_DIR}/build-cache"
   VERBATIM
 )
+if(TARGET haxeon-cli-aot)
+  add_dependencies(haxeon-native haxeon-cli-aot)
+endif()
 if(TARGET haxeon-compiler-server)
   add_dependencies(haxeon-native haxeon-compiler-server haxeon-compiler-server-sources)
 endif()

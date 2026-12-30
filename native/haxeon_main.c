@@ -16,6 +16,7 @@
 
 #define SDK_MANIFEST "haxeon-sdk.toml"
 #define CLI_BYTECODE "haxeon-cli.hl"
+#define CLI_AOT_EXECUTABLE "haxeon-cli-aot"
 #define AOT_EXECUTABLE "haxeon-aot"
 
 #ifdef _WIN32
@@ -136,10 +137,14 @@ int wmain( int argc, wchar_t *argv[] ) {
 	return hl_vm_main(argc + 2,arguments);
 }
 #else
+#	include <sys/stat.h>
 #	include <unistd.h>
 #	ifdef __APPLE__
 #		include <mach-o/dyld.h>
 #		include <stdint.h>
+#		define HAXEON_MODIFIED(status) ((status).st_mtimespec)
+#	else
+#		define HAXEON_MODIFIED(status) ((status).st_mtim)
 #	endif
 
 int hl_vm_main( int argc, char *argv[] );
@@ -176,6 +181,33 @@ static char *sdk_root( char **bin ) {
 	return path;
 }
 
+/* Becomes `CLI_AOT_EXECUTABLE ARGUMENTS` when the CLI-only ahead-of-time executable is beside the VM and no older than the
+ * CLI's bytecode (CMakeLists.txt); returns when HAXEON_CLI_AOT=0, absent, stale, or it cannot start. */
+static void run_cli_ahead_of_time( const char *directory, const char *bytecode, char *argv[] ) {
+	const char *enabled = getenv("HAXEON_CLI_AOT");
+	char *program, *own_name;
+	size_t length;
+	struct stat built, source;
+	if( directory == NULL || bytecode == NULL ) return;
+	if( enabled != NULL && strcmp(enabled,"0") == 0 ) return;
+	length = strlen(directory) + sizeof("/" CLI_AOT_EXECUTABLE);
+	program = (char*)malloc(length);
+	if( program != NULL ) {
+		snprintf(program,length,"%s/" CLI_AOT_EXECUTABLE,directory);
+		if( stat(program,&built) == 0 && stat(bytecode,&source) == 0
+			&& (HAXEON_MODIFIED(built).tv_sec > HAXEON_MODIFIED(source).tv_sec
+				|| (HAXEON_MODIFIED(built).tv_sec == HAXEON_MODIFIED(source).tv_sec
+					&& HAXEON_MODIFIED(built).tv_nsec >= HAXEON_MODIFIED(source).tv_nsec))
+			&& access(program,X_OK) == 0 ) {
+			own_name = argv[0];
+			argv[0] = program;
+			execv(program,argv);
+			argv[0] = own_name;
+		}
+	}
+	free(program);
+}
+
 /* Becomes `AOT_EXECUTABLE cli ARGUMENTS` when that executable is beside the VM; returns only when it is not, or cannot start. */
 static void run_ahead_of_time( const char *directory, int argc, char *argv[] ) {
 	char *program, **arguments;
@@ -210,6 +242,7 @@ int main( int argc, char *argv[] ) {
 	/* The CLI colours output only for a terminal, which the VM cannot ask about. */
 	setenv("HAXEON_STDOUT_TERMINAL",isatty(STDOUT_FILENO) ? "1" : "0",1);
 	setenv("HAXEON_STDERR_TERMINAL",isatty(STDERR_FILENO) ? "1" : "0",1);
+	run_cli_ahead_of_time(bin,cli,argv);
 	run_ahead_of_time(bin,argc,argv);
 	if( access(cli,R_OK) != 0 ) {
 		fprintf(stderr,"Missing the Haxeon CLI bytecode %s; build the native runtime (scripts/build-native.sh)\n",cli);

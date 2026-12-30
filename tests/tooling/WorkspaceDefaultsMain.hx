@@ -67,6 +67,19 @@ class WorkspaceDefaultsMain {
 			throw 'Expected explicit overrides (werr=false, ns=Strict, scope=true), got '
 				+ '(werr=${overridden.warningsAsErrors}, ns=${overridden.nullSafety}, scope=${overridden.scopeSourceRoots})';
 
+		// A directory anyone may write to (/tmp) is no one's workspace: its files configure no build.
+		if (Sys.systemName() != "Windows") {
+			write(base, "shared/planted.workspace.toml", 'version = 1\n[defaults]\nwarningsAsErrors = true\n');
+			write(base, "shared/pkg/haxeon.toml", "version = 1\n" + '\n[package]\nname = "pkg"\n');
+			var shared = Path.join([base, "shared"]), sharedPkg = Path.join([shared, "pkg/haxeon.toml"]);
+			if (Sys.command("chmod", ["1777", shared]) != 0)
+				throw "Cannot mark the shared directory fixture";
+			if (PackageManifest.workspaceFileOf(sharedPkg) != null)
+				throw "Expected a workspace file in a shared directory to be ignored";
+			if (Sys.command("chmod", ["755", shared]) != 0 || PackageManifest.workspaceFileOf(sharedPkg) == null)
+				throw "Expected the workspace file of an ordinary directory to be found";
+		}
+
 		// `target` is inherited, and set by the manifest that names one, `host` too.
 		var targetWs = 'version = 1\n[defaults]\ntarget = "wasm-gc"\n[[projects]]\npath = "pkg/haxeon.toml"\n',
 			targetPath = Path.join([base, "target_ws/pkg/haxeon.toml"]),
