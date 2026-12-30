@@ -1,6 +1,6 @@
 // Verifies the built /playground/ page, standalone /playground/app/ bundle, and /language/#try embed:
-// - every asset stays under the static host file-size ceiling
-// - the WebGL2 editor boots with zero errors and Wasm LSP produces semantic tokens
+// - every asset stays under the static host file-size ceiling, plus hard budgets for LSP wasm and stdlib pack
+// - the WebGL2 editor boots with zero errors, <= 2 unique 1024x1024 atlas textures, and Wasm LSP ready within 30s
 // - Find References (Shift+F12), Visual Code Folding (Ctrl+Shift+[ / ]), Outline (Ctrl+Shift+O / Esc)
 // - Ctrl+Enter compiles and runs the default sample in WebAssembly with IR
 // - @:test CodeLens detection and auto-import completion (additionalTextEdits) via #code=
@@ -14,6 +14,10 @@ import { launchChrome, origin, screenshot, serveDirectory } from './browser.mjs'
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const appDir = join(dist, 'playground', 'app');
 const maxAssetBytes = 25 * 1024 * 1024;
+const maxLspWasmGzBytes = 6 * 1024 * 1024;
+const maxStdlibPackGzBytes = 1 * 1024 * 1024;
+const maxAtlasTextures = 2;
+const maxColdReadyMs = 30_000;
 
 assert.ok(
   existsSync(join(dist, 'playground', 'index.html')),
@@ -37,6 +41,24 @@ for (const rel of globSync('**/*', { cwd: appDir }).sort()) {
     `playground/app/${rel} is ${(info.size / (1024 * 1024)).toFixed(1)} MiB (must stay under 25 MiB)`,
   );
 }
+
+const lspWasmGzPath = join(appDir, 'haxeon-lsp.wasm.gz');
+assert.ok(existsSync(lspWasmGzPath), 'playground/app/haxeon-lsp.wasm.gz is missing');
+const lspWasmGzBytes = statSync(lspWasmGzPath).size;
+const lspWasmGzMiB = lspWasmGzBytes / (1024 * 1024);
+assert.ok(
+  lspWasmGzBytes <= maxLspWasmGzBytes,
+  `playground/app/haxeon-lsp.wasm.gz is ${lspWasmGzMiB.toFixed(2)} MiB (must be <= 6.00 MiB)`,
+);
+
+const stdlibPackGzPath = join(appDir, 'stdlib.hxpack.gz');
+assert.ok(existsSync(stdlibPackGzPath), 'playground/app/stdlib.hxpack.gz is missing');
+const stdlibPackGzBytes = statSync(stdlibPackGzPath).size;
+const stdlibPackGzKiB = stdlibPackGzBytes / 1024;
+assert.ok(
+  stdlibPackGzBytes <= maxStdlibPackGzBytes,
+  `playground/app/stdlib.hxpack.gz is ${stdlibPackGzKiB.toFixed(1)} KiB (must be <= 1024.0 KiB)`,
+);
 
 function encodeCodeHash(files, sampleId = 'e2e-features') {
   const payload = JSON.stringify({
@@ -94,7 +116,66 @@ try {
     if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
   });
 
+  await page.addInitScript(() => {
+    const stats = {
+      full1024Uploads: 0,
+      unique1024Textures: new Set(),
+      formats: [],
+    };
+    window.__nkAtlasStats = stats;
+
+    if (typeof WebGL2RenderingContext === 'undefined') return;
+    const proto = WebGL2RenderingContext.prototype;
+
+    function isSingleChannel(gl, internalformat, format) {
+      return (
+        internalformat === gl.R8 ||
+        internalformat === gl.RED ||
+        internalformat === gl.LUMINANCE ||
+        internalformat === gl.ALPHA ||
+        format === gl.RED ||
+        format === gl.LUMINANCE ||
+        format === gl.ALPHA
+      );
+    }
+
+    const origTexImage2D = proto.texImage2D;
+    proto.texImage2D = function (...args) {
+      if (args.length >= 7 && args[0] === this.TEXTURE_2D) {
+        const internalformat = args[2];
+        const width = args[3];
+        const height = args[4];
+        const format = args[6];
+        if (width === 1024 && height === 1024 && isSingleChannel(this, internalformat, format)) {
+          stats.full1024Uploads += 1;
+          const tex = this.getParameter(this.TEXTURE_BINDING_2D);
+          if (tex) stats.unique1024Textures.add(tex);
+          if (!stats.formats.includes(internalformat)) stats.formats.push(internalformat);
+        }
+      }
+      return origTexImage2D.apply(this, args);
+    };
+
+    const origTexStorage2D = proto.texStorage2D;
+    if (typeof origTexStorage2D === 'function') {
+      proto.texStorage2D = function (...args) {
+        if (args.length >= 5 && args[0] === this.TEXTURE_2D) {
+          const internalformat = args[2];
+          const width = args[3];
+          const height = args[4];
+          if (width === 1024 && height === 1024 && isSingleChannel(this, internalformat, internalformat)) {
+            const tex = this.getParameter(this.TEXTURE_BINDING_2D);
+            if (tex) stats.unique1024Textures.add(tex);
+            if (!stats.formats.includes(internalformat)) stats.formats.push(internalformat);
+          }
+        }
+        return origTexStorage2D.apply(this, args);
+      };
+    }
+  });
+
   // --- 1. Core /playground/ boot, Find References, Folding, Outline, and Run ---
+  const bootStartMs = performance.now();
   assert.equal((await page.goto(`${origin}/playground/`)).status(), 200);
 
   const fullScreen = page.locator('[data-playground-fullscreen]');
@@ -122,6 +203,11 @@ try {
     frame,
     (s) => s.lspReady === true && s.semanticTokens > 0 && s.diagnostics === 0,
     'LSP ready with semantic tokens',
+  );
+  const coldReadyMs = Math.round(performance.now() - bootStartMs);
+  assert.ok(
+    coldReadyMs < maxColdReadyMs,
+    `Cold LSP ready took ${coldReadyMs}ms (must be < ${maxColdReadyMs}ms)`,
   );
 
   // Focus the canvas and place caret inside `Cell` on line 1 (`struct Cell implements Hashable {`).
@@ -173,6 +259,21 @@ try {
   );
 
   await screenshot(page, 'playground-desktop');
+
+  const atlasStats = await frame.evaluate(() => {
+    const s = window.__nkAtlasStats;
+    if (!s) return null;
+    return {
+      full1024Uploads: s.full1024Uploads,
+      unique1024TextureCount: s.unique1024Textures.size,
+      formats: s.formats,
+    };
+  });
+  assert.ok(atlasStats, 'window.__nkAtlasStats was initialized inside playground iframe');
+  assert.ok(
+    atlasStats.unique1024TextureCount >= 1 && atlasStats.unique1024TextureCount <= maxAtlasTextures,
+    `Expected 1..${maxAtlasTextures} unique 1024x1024 single-channel WebGL2 atlas textures, got ${atlasStats.unique1024TextureCount} (full1024Uploads=${atlasStats.full1024Uploads}, formats=${JSON.stringify(atlasStats.formats)})`,
+  );
 
   // --- 2. @:test CodeLens + Auto-Import Completion (+imp / additionalTextEdits) ---
   const featureFiles = [
@@ -288,6 +389,10 @@ try {
     [
       `Playground verified:`,
       `LSP ready (${readySnap.semanticTokens} semantic tokens, 0 diagnostics)`,
+      `coldReady=${coldReadyMs}ms`,
+      `atlasTextures=${atlasStats.unique1024TextureCount}`,
+      `lspWasmGz=${lspWasmGzMiB.toFixed(2)}MiB`,
+      `stdlibPackGz=${stdlibPackGzKiB.toFixed(1)}KiB`,
       `refs=${refsSnap.referencesCount}`,
       `fold=${foldedSnap.collapsedFoldCount}->${unfoldedSnap.collapsedFoldCount}`,
       `outline=${outlineSnap.outlineCount}`,
