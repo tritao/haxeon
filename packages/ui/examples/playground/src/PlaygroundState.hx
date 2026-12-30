@@ -673,9 +673,9 @@ class PlaygroundState implements Observable {
 		active.selectionEnd = workspace.selectionEnd;
 		presentationRevision++;
 		final triggerDot = insertedText != null && insertedText.endsWith(".");
-		final continueCmp = popups.completionOpen && insertedText != null && insertedText.length == 1
+		final continueCmp = popups.completionOpen && insertedText != null && insertedText.byteLength() == 1
 			&& PlaygroundPopups.isWordChar(insertedText);
-		final deletingInCmp = popups.completionOpen && (insertedText == null || insertedText.length == 0);
+		final deletingInCmp = popups.completionOpen && (insertedText == null || insertedText.isEmpty());
 		final wantsCompletion = triggerDot || continueCmp;
 		syncActiveDocumentChange(!wantsCompletion);
 		if (triggerDot) {
@@ -798,7 +798,7 @@ class PlaygroundState implements Observable {
 		final doc = file.document;
 		final caret = workspace.selectionEnd.max(0).min(doc.codepointCount);
 		final word = PlaygroundPopups.extractWordAround(doc, caret);
-		if (word.length == 0 || PlaygroundPopups.isKeyword(word)) {
+		if (word.isEmpty() || PlaygroundPopups.isKeyword(word)) {
 			if (file.highlights.length > 0) {
 				file.highlights = [];
 				file.highlightsRevision = -1;
@@ -876,7 +876,7 @@ class PlaygroundState implements Observable {
 			return;
 		final nextName = popups.renameDraft.trim();
 		final orig = popups.renameSymbol;
-		if (nextName.length == 0 || nextName == orig) {
+		if (nextName.isEmpty() || nextName == orig) {
 			popups.cancelRename();
 			return;
 		}
@@ -931,7 +931,7 @@ class PlaygroundState implements Observable {
 		final doc = file.document;
 		final caret = workspace.selectionEnd.max(0).min(doc.codepointCount);
 		final sym = PlaygroundPopups.extractWordAround(doc, caret);
-		nav.beginReferences(sym.length > 0 ? sym : "symbol");
+		nav.beginReferences(!sym.isEmpty() ? sym : "symbol");
 		activeTab = Refs;
 		if (embedMode)
 			outputCollapsed = false;
@@ -1137,7 +1137,7 @@ class PlaygroundState implements Observable {
 		nextPos = nextPos.max(0).min(doc.codepointCount);
 		workspace.setSelection(nextPos, nextPos, true);
 		popups.closeCompletions();
-		if (appliedAdditional > 0 && item.importHint.length > 0)
+		if (appliedAdditional > 0 && !item.importHint.isEmpty())
 			popups.toastText = 'Auto-imported ${item.importHint}';
 		presentationRevision++;
 		syncActiveDocumentChange();
@@ -1187,7 +1187,7 @@ class PlaygroundState implements Observable {
 
 	/** Compiles on demand to populate the IR tab when the user opens it before clicking Run. */
 	public function requestIrIfNeeded():Void {
-		if (irText.length > 0 || irLoading || running)
+		if (!irText.isEmpty() || irLoading || running)
 			return;
 		irLoading = true;
 		sendBridge(obj([
@@ -1233,7 +1233,7 @@ class PlaygroundState implements Observable {
 			case "warmResult":
 				irLoading = false;
 				final ir = parsed.string("ir") ?? "";
-				if (ir.length > 0)
+				if (!ir.isEmpty())
 					irText = ir;
 			case "runResult":
 				handleRunResult(parsed);
@@ -1258,7 +1258,7 @@ class PlaygroundState implements Observable {
 					replaceWorkspaceFiles(shared.sampleId, shared.files);
 				} else {
 					final nextSample = parsed.string("sample");
-					if (nextSample != null && nextSample.length > 0 && nextSample != workspace.sampleId)
+					if (nextSample != null && !nextSample.isEmpty() && nextSample != workspace.sampleId)
 						replaceWorkspaceFiles(nextSample, Samples.byId(nextSample).files);
 				}
 				if (autoRun && lspReady && !running) {
@@ -1435,7 +1435,7 @@ class PlaygroundState implements Observable {
 				final contents = result.asObject()?.field("contents");
 				final text = SemanticTokenCodec.extractMarkup(contents).trim();
 				if (id == popups.activeHoverRequestId) {
-					if (text.length > 0 && !popups.pointerDown
+					if (!text.isEmpty() && !popups.pointerDown
 						&& workspace.selectionStart == workspace.selectionEnd
 						&& !popups.completionOpen && !popups.optionsOpen)
 						popups.hover = HoverInfo(popups.pendingHoverOffset, text,
@@ -1443,7 +1443,7 @@ class PlaygroundState implements Observable {
 					else
 						popups.hover = null;
 				} else if (id == activeDocsRequestId) {
-					cursorDocs = text.length > 0 ? text : builtinDocsFor(cursorDocsSymbol);
+					cursorDocs = !text.isEmpty() ? text : builtinDocsFor(cursorDocsSymbol);
 				}
 			case "textDocument/completion":
 				if (id != popups.activeCompletionRequestId)
@@ -1493,13 +1493,13 @@ class PlaygroundState implements Observable {
 				final resObj = result.asObject();
 				final target = workspace.findFileByPath(popups.renameTargetFile) ?? workspace.activeFile();
 				var sym = resObj?.string("placeholder") ?? "";
-				if (sym.length == 0) {
+				if (sym.isEmpty()) {
 					final rangeObj = resObj?.object("range") ?? resObj;
 					final decoded = SemanticTokenCodec.decodeRange(target.document, rangeObj);
 					if (decoded != null && decoded.end > decoded.start)
 						sym = target.document.sliceCodepoints(decoded.start, decoded.end);
 				}
-				if (sym.length == 0)
+				if (sym.isEmpty())
 					popups.toastText = "Symbol at cursor cannot be renamed";
 				else
 					popups.openRename(sym);
@@ -1574,7 +1574,7 @@ class PlaygroundState implements Observable {
 			return false;
 		final hint = file.inlayHints[hintIndex];
 		final uri = hint.targetUri;
-		if (uri == null || uri.length == 0)
+		if (uri == null || uri.isEmpty())
 			return false;
 		closeCompletions();
 		clearCtrlHover();
@@ -1624,13 +1624,13 @@ class PlaygroundState implements Observable {
 		cursorDocsSymbol = sym;
 		activeTab = Docs;
 		final builtin = builtinDocsFor(sym);
-		if (builtin.length > 0) {
+		if (!builtin.isEmpty()) {
 			cursorDocs = builtin;
 			popups.toastText = '$sym is a compiler builtin — see Docs';
 		} else {
 			lastDocsOffset = -1;
 			requestCursorDocs();
-			popups.toastText = sym.length > 0 ? 'No source file for "$sym" — see Docs' : "No definition at cursor";
+			popups.toastText = !sym.isEmpty() ? 'No source file for "$sym" — see Docs' : "No definition at cursor";
 		}
 		requestFrame();
 	}
@@ -1639,7 +1639,7 @@ class PlaygroundState implements Observable {
 		final uri = msg.string("uri") ?? "";
 		final path = msg.string("path") ?? "";
 		final text = msg.string("text") ?? "";
-		if (uri.length == 0 || path.length == 0)
+		if (uri.isEmpty() || path.isEmpty())
 			return;
 		final idx = workspace.openReadOnlyFile(uri, path, text);
 		final offset = LspPositionCodec.toOffset(workspace.files[idx].document,
@@ -1654,7 +1654,7 @@ class PlaygroundState implements Observable {
 		final compileMs = msg.int("compileMs") ?? 0;
 		final runMs = msg.int("runMs") ?? 0;
 		final ir = msg.string("ir") ?? "";
-		if (ir.length > 0)
+		if (!ir.isEmpty())
 			irText = ir;
 		final lines:Array<OutputLine> = [];
 		if (ok) {

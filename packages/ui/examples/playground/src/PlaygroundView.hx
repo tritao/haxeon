@@ -487,7 +487,7 @@ struct PlaygroundView implements Component implements Equatable {
 
 	function buildToolbar(app:PlaygroundState, palette:CodePalette):View {
 		if (app.embedMode) {
-			final titleText = app.embedTitle.length > 0
+			final titleText = !app.embedTitle.isEmpty()
 				? app.embedTitle : 'Haxeon · ${Samples.byId(app.sampleId).title}';
 			return Row([
 				Keyed("embed-title", Text(titleText,
@@ -907,7 +907,7 @@ struct PlaygroundView implements Component implements Equatable {
 			if (h.offset < start || h.offset > end)
 				continue;
 			final label = h.label.trim();
-			if (label.length == 0)
+			if (label.isEmpty())
 				continue;
 			final targetId = h.targetUri != null ? i : -1;
 			final hintColor = targetId >= 0 && app.ctrlHoverHintId == i ? palette.accent : palette.inlayHintText;
@@ -1201,7 +1201,7 @@ struct PlaygroundView implements Component implements Equatable {
 	}
 
 	function buildDocsBody(app:PlaygroundState, palette:CodePalette):View {
-		if (app.cursorDocs.length == 0) {
+		if (app.cursorDocs.isEmpty()) {
 			return Column([
 				Keyed("docs-empty-title", Text("Cursor Documentation",
 					LayoutStyle {width = LayoutAxis.grow()},
@@ -1220,7 +1220,7 @@ struct PlaygroundView implements Component implements Equatable {
 			});
 		}
 
-		final title = app.cursorDocsSymbol.length > 0 ? app.cursorDocsSymbol : "Symbol Info";
+		final title = !app.cursorDocsSymbol.isEmpty() ? app.cursorDocsSymbol : "Symbol Info";
 		return Column([
 			Keyed("docs-sym", Text(title,
 				LayoutStyle {width = LayoutAxis.grow()},
@@ -1248,7 +1248,7 @@ struct PlaygroundView implements Component implements Equatable {
 	}
 
 	function buildIrBody(app:PlaygroundState, palette:CodePalette):View {
-		if (app.irText.length == 0) {
+		if (app.irText.isEmpty()) {
 			final msg = app.irLoading
 				? "Compiling workspace to inspect Haxeon's optimized SSA IR…"
 				: "Click Run (or open IR) to inspect Haxeon's optimized SSA IR for your types and functions.";
@@ -1409,8 +1409,8 @@ struct PlaygroundView implements Component implements Equatable {
 		final diagLabel = errs == 0 && warns == 0 ? "0 errors"
 			: (warns > 0 ? '$errs err · $warns warn' : '$errs err');
 		final toast = app.toastText;
-		final middleText = toast != null && toast.length > 0 ? toast : app.runStatus;
-		final middleColor = toast != null && toast.length > 0 ? palette.successColor : palette.muted;
+		final middleText = toast != null && !toast.isEmpty() ? toast : app.runStatus;
+		final middleColor = toast != null && !toast.isEmpty() ? palette.successColor : palette.muted;
 
 		return Row([
 			Keyed("file", Text(fileLabel, null, activeFile.readOnly ? palette.accent : palette.text, textOverride)),

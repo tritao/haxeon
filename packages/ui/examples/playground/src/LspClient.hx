@@ -316,8 +316,8 @@ class LspClient {
 			for (rawLine in edit.newText.replace("\r\n", "\n").split("\n")) {
 				final trimmed = rawLine.trim();
 				if (trimmed.startsWith("import ") && trimmed.endsWith(";")) {
-					final path = trimmed.substr(7, trimmed.length - 8).trim();
-					if (path.length > 0)
+					final path = trimmed.removePrefix("import ").removeSuffix(";").trim();
+					if (!path.isEmpty())
 						return path;
 				}
 			}
@@ -335,7 +335,7 @@ class LspClient {
 			if (item == null)
 				continue;
 			final label = item.string("label") ?? "";
-			if (label.length == 0)
+			if (label.isEmpty())
 				continue;
 			final textEditObj = item.object("textEdit");
 			var decodedTextEdit:Null<LspTextEdit> = null;
@@ -345,11 +345,11 @@ class LspClient {
 					decodedTextEdit = LspTextEdit(range.start, range.end, textEditObj.string("newText") ?? "");
 			}
 			var rawInsertText:Null<String> = item.string("insertText");
-			if (rawInsertText == null || rawInsertText.length == 0)
+			if (rawInsertText == null || rawInsertText.isEmpty())
 				rawInsertText = textEditObj?.string("newText");
-			final cleanedInsert = rawInsertText != null && rawInsertText.length > 0
+			final cleanedInsert = rawInsertText != null && !rawInsertText.isEmpty()
 				? rawInsertText.replace("$0", "").replace("$1", "") : "";
-			final insertText = cleanedInsert.length > 0 ? cleanedInsert : label;
+			final insertText = !cleanedInsert.isEmpty() ? cleanedInsert : label;
 			final detail = item.string("detail") ?? "";
 			final docText = SemanticTokenCodec.extractMarkup(item.field("documentation"));
 			final kindLabel = SemanticTokenCodec.completionKindLabel(item.int("kind"));
@@ -411,7 +411,7 @@ class LspClient {
 		final idx = activeSig < 0 || activeSig >= sigs.length ? 0 : activeSig;
 		final sigObj = sigs[idx].asObject();
 		final label = sigObj?.string("label") ?? "";
-		if (label.length == 0)
+		if (label.isEmpty())
 			return null;
 		final doc = SemanticTokenCodec.extractMarkup(sigObj?.field("documentation")).trim();
 		final rawParams = sigObj?.array("parameters");
@@ -421,7 +421,7 @@ class LspClient {
 			for (pi in 0...rawParams.length) {
 				final po = rawParams[pi].asObject();
 				final pl = po?.string("label") ?? "";
-				if (pl.length > 0)
+				if (!pl.isEmpty())
 					params.push(pl);
 				if (pi == activeParam && po != null)
 					activeParamDoc = SemanticTokenCodec.extractMarkup(po.field("documentation")).trim();
@@ -444,7 +444,7 @@ class LspClient {
 		if (locObj == null)
 			return null;
 		final uri = locObj.string("uri") ?? locObj.string("targetUri") ?? "";
-		if (uri.length == 0)
+		if (uri.isEmpty())
 			return null;
 		return DecodedDefinitionLocation(uri, locObj.object("range") ?? locObj.object("targetSelectionRange"));
 	}
@@ -485,7 +485,7 @@ class LspClient {
 				if (dc == null)
 					continue;
 				final targetUri = dc.object("textDocument")?.string("uri") ?? "";
-				if (targetUri.length == 0)
+				if (targetUri.isEmpty())
 					continue;
 				appendDecodedEdits(out, targetUri, docForUri(targetUri), dc.array("edits"));
 			}
@@ -519,14 +519,14 @@ class LspClient {
 			if (item == null)
 				continue;
 			final title = item.string("title") ?? "";
-			if (title.length == 0)
+			if (title.isEmpty())
 				continue;
 			final edits = decodeWorkspaceEdit(docForUri, item.object("edit"));
 			if (edits.length == 0)
 				continue;
 			final preferred = item.bool("isPreferred") ?? false;
 			final rawKind = item.string("kind");
-			final kind = rawKind != null && rawKind.length > 0 ? rawKind : "quickfix";
+			final kind = rawKind != null && !rawKind.isEmpty() ? rawKind : "quickfix";
 			out.push(LspCodeAction(title, preferred, edits, kind));
 		}
 		return out;
@@ -566,7 +566,7 @@ class LspClient {
 							if (targetUri == null) {
 								final loc = partObj.object("location");
 								final uri = loc?.string("uri");
-								if (uri != null && uri.length > 0) {
+								if (uri != null && !uri.isEmpty()) {
 									targetUri = uri;
 									final startObj = loc?.object("range")?.object("start");
 									targetLine = startObj?.int("line") ?? 0;
@@ -577,7 +577,7 @@ class LspClient {
 					}
 				}
 			}
-			if (label.length == 0)
+			if (label.isEmpty())
 				continue;
 			final kind = item.int("kind") ?? 1;
 			final offset = LspPositionCodec.toOffset(doc, line, col);

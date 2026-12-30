@@ -31,6 +31,7 @@ import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
 import std.json.JsonObject;
 import std.json.JsonValue;
+import std.text.TextCursor;
 
 /** One decoded symbol entry for the Go to Symbol (`Ctrl+Shift+O`) quick-pick outline. */
 struct LspSymbolItem {
@@ -144,15 +145,15 @@ class PlaygroundNavigation implements Observable {
 
 	function applyOutlineFilter():Void {
 		final needle = outlineFilter.trim().toLowerCase();
-		if (needle.length == 0) {
+		if (needle.isEmpty()) {
 			outlineItems = outlineAllItems.copy();
 		} else {
 			final matched:Array<LspSymbolItem> = [];
 			for (sym in outlineAllItems) {
-				if (sym.name.toLowerCase().indexOf(needle) >= 0
-					|| sym.kindLabel.toLowerCase().indexOf(needle) >= 0
-					|| sym.detail.toLowerCase().indexOf(needle) >= 0
-					|| sym.containerName.toLowerCase().indexOf(needle) >= 0) {
+				if (sym.name.toLowerCase().contains(needle)
+					|| sym.kindLabel.toLowerCase().contains(needle)
+					|| sym.detail.toLowerCase().contains(needle)
+					|| sym.containerName.toLowerCase().contains(needle)) {
 					matched.push(sym);
 				}
 			}
@@ -202,7 +203,7 @@ class PlaygroundNavigation implements Observable {
 	static function collectSymbolEntry(doc:TextDocument, obj:JsonObject, depth:Int, container:String,
 			out:Array<LspSymbolItem>):Void {
 		final name = obj.string("name") ?? "";
-		if (name.length == 0)
+		if (name.isEmpty())
 			return;
 		final kindLabel = symbolKindLabel(obj.int("kind"));
 		final detail = obj.string("detail") ?? "";
@@ -264,7 +265,7 @@ class PlaygroundNavigation implements Observable {
 			if (loc == null)
 				continue;
 			final uri = loc.string("uri") ?? "";
-			if (uri.length == 0)
+			if (uri.isEmpty())
 				continue;
 			final rangeObj = loc.object("range");
 			var fileIdx = -1;
@@ -329,13 +330,10 @@ class PlaygroundNavigation implements Observable {
 			final args = cmd?.array("arguments");
 			final argPath = args != null && args.length > 0 ? (args[0].asText() ?? fallbackPath) : fallbackPath;
 			final argTarget = args != null && args.length > 1 ? (args[1].asText() ?? "") : "";
-			var displayName = argTarget;
-			final dot = displayName.lastIndexOf(".");
-			if (dot >= 0)
-				displayName = displayName.substr(dot + 1);
-			if (displayName.length == 0 && decoded.end > decoded.start)
+			var displayName = argTarget.splitOnceLast(".")?.after ?? argTarget;
+			if (displayName.isEmpty() && decoded.end > decoded.start)
 				displayName = doc.sliceCodepoints(decoded.start, decoded.end).trim();
-			if (displayName.length == 0)
+			if (displayName.isEmpty())
 				displayName = 'line ${decoded.line + 1}';
 			out.push(LspCodeLensItem(title, commandName, argPath, argTarget, displayName,
 				decoded.start, decoded.end, decoded.line));
@@ -351,11 +349,11 @@ class PlaygroundNavigation implements Observable {
 		final calls:Array<String> = [];
 		for (lens in lenses) {
 			final target = lens.qualifiedName;
-			if (target.length == 0)
+			if (target.isEmpty())
 				continue;
-			final dot = target.indexOf(".");
-			if (dot > 0) {
-				final mod = target.substr(0, dot);
+			final dot = target.splitOnce(".");
+			if (dot != null && !dot.before.isEmpty()) {
+				final mod = dot.before;
 				if (seen.get(mod) == null) {
 					seen.set(mod, true);
 					imports.push('import $mod;');
@@ -388,21 +386,30 @@ class PlaygroundNavigation implements Observable {
 			return "";
 		final r = doc.paragraphRangeAtIndex(line);
 		final text = doc.sliceCodepoints(r.start, r.end).trim();
-		if (text.length > 110)
-			return text.substr(0, 107) + "…";
+		final cursor = TextCursor(text);
+		var count = 0;
+		var cut = text.startIndex();
+		while (!cursor.atEnd()) {
+			cursor.advance();
+			count++;
+			if (count == 107)
+				cut = cursor.index();
+			if (count > 110)
+				return text.slice(text.startIndex(), cut) + "…";
+		}
 		return text;
 	}
 
 	static function shortDisplayPath(uri:String):String {
 		final prefixWs = "file:///workspace/src/";
 		if (uri.startsWith(prefixWs))
-			return uri.substr(prefixWs.length);
+			return uri.removePrefix(prefixWs);
 		final prefixStd = "file:///stdlib/";
 		if (uri.startsWith(prefixStd))
-			return 'stdlib/${uri.substr(prefixStd.length)}';
+			return 'stdlib/${uri.removePrefix(prefixStd)}';
 		final prefixFile = "file://";
 		if (uri.startsWith(prefixFile))
-			return uri.substr(prefixFile.length);
+			return uri.removePrefix(prefixFile);
 		return uri;
 	}
 
@@ -479,7 +486,7 @@ class PlaygroundNavigation implements Observable {
 				palette.muted,
 				TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.None))));
 		} else if (items.length == 0) {
-			final emptyMsg = filter.trim().length > 0
+			final emptyMsg = !filter.trim().isEmpty()
 				? 'No symbols match "$filter"'
 				: "No symbols found in this file.";
 			rows.push(Keyed("sym-empty", Text(emptyMsg,
@@ -517,7 +524,7 @@ class PlaygroundNavigation implements Observable {
 						TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.5),
 						wrap: TextWrap.None)))
 				];
-				if (sym.detail.length > 0) {
+				if (!sym.detail.isEmpty()) {
 					rowChildren.push(Keyed("detail", Text(sym.detail,
 						LayoutStyle {width = LayoutAxis.fit(0.0, 130.0), clipHorizontal = true},
 						palette.muted,
@@ -572,9 +579,9 @@ class PlaygroundNavigation implements Observable {
 			items:Array<LspReferenceItem>, @:escaping onFindAtCursor:Void->Void,
 			@:escaping onJump:Int->Void):View {
 		final header = Row([
-			Keyed("ref-title", Text(symbol.length > 0 ? 'References: $symbol (${items.length})' : "References",
+			Keyed("ref-title", Text(!symbol.isEmpty() ? 'References: $symbol (${items.length})' : "References",
 				LayoutStyle {width = LayoutAxis.grow(), clipHorizontal = true},
-				symbol.length > 0 ? palette.accent : palette.muted,
+				!symbol.isEmpty() ? palette.accent : palette.muted,
 				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.0), wrap: TextWrap.None))),
 			Keyed("ref-find", Button("Find at cursor",
 				onClick: onFindAtCursor,
@@ -596,7 +603,7 @@ class PlaygroundNavigation implements Observable {
 				palette.muted,
 				TextStyleOverride(fontSize: Length.px(12.5)))));
 		} else if (items.length == 0) {
-			final hint = symbol.length > 0
+			final hint = !symbol.isEmpty()
 				? 'No references found for "$symbol".'
 				: "Place the cursor on a symbol and press Shift+F12 (or click Find at cursor) to list all references.";
 			rows.push(Keyed("ref-empty", Text(hint,
@@ -615,7 +622,7 @@ class PlaygroundNavigation implements Observable {
 						TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(11.5),
 						wrap: TextWrap.None)))
 				];
-				if (item.preview.length > 0) {
+				if (!item.preview.isEmpty()) {
 					cardChildren.push(Keyed("prev", Text(item.preview,
 						LayoutStyle {width = LayoutAxis.grow()},
 						palette.text,

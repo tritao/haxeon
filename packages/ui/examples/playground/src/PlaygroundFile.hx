@@ -69,16 +69,14 @@ class PlaygroundFile {
 	public function displayName():String {
 		if (!readOnly)
 			return path;
-		final slash = path.lastIndexOf("/");
-		final base = slash >= 0 ? path.substr(slash + 1) : path;
+		final base = path.splitOnceLast("/")?.after ?? path;
 		return '$base [stdlib]';
 	}
 
 	public function shortStatusName():String {
 		if (!readOnly)
 			return path;
-		final slash = path.lastIndexOf("/");
-		final base = slash >= 0 ? path.substr(slash + 1) : path;
+		final base = path.splitOnceLast("/")?.after ?? path;
 		return '$base [ro]';
 	}
 

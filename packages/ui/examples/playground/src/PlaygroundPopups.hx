@@ -114,7 +114,7 @@ class PlaygroundPopups implements Observable {
 
 	/** Merges a `completionItem/resolve` reply into the matching completion entry when still open. */
 	public function applyCompletionResolve(doc:TextDocument, result:JsonValue):Bool {
-		if (!completionOpen || activeCompletionResolveLabel.length == 0)
+		if (!completionOpen || activeCompletionResolveLabel.isEmpty())
 			return false;
 		final resolved = LspClient.decodeCompletionResolve(doc, result);
 		if (resolved == null)
@@ -126,11 +126,11 @@ class PlaygroundPopups implements Observable {
 			final cur = completionAllItems[i];
 			if (cur.label != targetLabel)
 				continue;
-			final nextDetail = resolved.detail != null && resolved.detail.length > 0 ? resolved.detail : cur.detail;
-			final nextDoc = resolved.documentation.length > 0 ? resolved.documentation : cur.documentation;
+			final nextDetail = resolved.detail != null && !resolved.detail.isEmpty() ? resolved.detail : cur.detail;
+			final nextDoc = !resolved.documentation.isEmpty() ? resolved.documentation : cur.documentation;
 			final nextEdits = resolved.additionalTextEdits.length > 0
 				? resolved.additionalTextEdits : cur.additionalTextEdits;
-			final nextHint = resolved.importHint.length > 0 ? resolved.importHint : cur.importHint;
+			final nextHint = !resolved.importHint.isEmpty() ? resolved.importHint : cur.importHint;
 			completionAllItems[i] = LspCompletionItem(cur.label, cur.insertText, nextDetail, nextDoc,
 				cur.kindLabel, cur.textEdit, nextEdits, nextHint, cur.rawData);
 			updated = true;
@@ -142,11 +142,11 @@ class PlaygroundPopups implements Observable {
 				final cur = nextVisible[i];
 				if (cur.label != targetLabel)
 					continue;
-				final nextDetail = resolved.detail != null && resolved.detail.length > 0 ? resolved.detail : cur.detail;
-				final nextDoc = resolved.documentation.length > 0 ? resolved.documentation : cur.documentation;
+				final nextDetail = resolved.detail != null && !resolved.detail.isEmpty() ? resolved.detail : cur.detail;
+				final nextDoc = !resolved.documentation.isEmpty() ? resolved.documentation : cur.documentation;
 				final nextEdits = resolved.additionalTextEdits.length > 0
 					? resolved.additionalTextEdits : cur.additionalTextEdits;
-				final nextHint = resolved.importHint.length > 0 ? resolved.importHint : cur.importHint;
+				final nextHint = !resolved.importHint.isEmpty() ? resolved.importHint : cur.importHint;
 				nextVisible[i] = LspCompletionItem(cur.label, cur.insertText, nextDetail, nextDoc,
 					cur.kindLabel, cur.textEdit, nextEdits, nextHint, cur.rawData);
 				visibleChanged = true;
@@ -198,7 +198,7 @@ class PlaygroundPopups implements Observable {
 		final prefix = rawPrefix.toLowerCase();
 		final filtered:Array<LspCompletionItem> = [];
 		for (item in completionAllItems) {
-			if (prefix.length > 0 && !item.label.toLowerCase().startsWith(prefix))
+			if (!prefix.isEmpty() && !item.label.toLowerCase().startsWith(prefix))
 				continue;
 			filtered.push(item);
 			if (filtered.length >= 40)
@@ -317,8 +317,10 @@ class PlaygroundPopups implements Observable {
 		if (e <= s)
 			return clearCtrlHover();
 		final word = doc.sliceCodepoints(s, e);
-		final first = word.charAt(0);
-		final isIdentStart = (first >= "a" && first <= "z") || (first >= "A" && first <= "Z") || first == "_";
+		final first = word.codePointAt(word.startIndex());
+		final isIdentStart = (first >= "a".code && first <= "z".code)
+			|| (first >= "A".code && first <= "Z".code)
+			|| first == "_".code;
 		if (!isIdentStart || isKeyword(word))
 			return clearCtrlHover();
 		if (ctrlHoverStart != s || ctrlHoverEnd != e) {
@@ -386,53 +388,68 @@ class PlaygroundPopups implements Observable {
 			return false;
 		final scanStart = (pos - 240).max(0);
 		final slice = doc.sliceCodepoints(scanStart, pos);
+		final start = slice.startIndex();
+		var cursor = slice.endIndex();
 		var depth = 0;
-		var i = slice.length - 1;
 		var inSingle = false;
 		var inDouble = false;
-		while (i >= 0) {
-			final ch = slice.charAt(i);
-			if (ch == "'" && !inDouble) {
+		while (!cursor.equals(start)) {
+			cursor = slice.indexBefore(cursor);
+			final cp = slice.codePointAt(cursor);
+			if (cp == "'".code && !inDouble) {
 				inSingle = !inSingle;
-			} else if (ch == '"' && !inSingle) {
+			} else if (cp == '"'.code && !inSingle) {
 				inDouble = !inDouble;
 			} else if (!inSingle && !inDouble) {
-				if (ch == ")") {
+				if (cp == ")".code) {
 					depth++;
-				} else if (ch == "(") {
+				} else if (cp == "(".code) {
 					if (depth == 0) {
 						// Verify an identifier/type-arg precedes `(`, skipping keywords like `if (`, `for (`, `while (`.
-						var j = i - 1;
-						while (j >= 0 && (slice.charAt(j) == " " || slice.charAt(j) == "\t"))
-							j--;
-						if (j < 0)
+						var j = cursor;
+						var prevCp = -1;
+						while (!j.equals(start)) {
+							final before = slice.indexBefore(j);
+							final c = slice.codePointAt(before);
+							if (c != " ".code && c != "\t".code) {
+								prevCp = c;
+								break;
+							}
+							j = before;
+						}
+						if (prevCp < 0)
 							return false;
-						final prevCh = slice.charAt(j);
-						if (prevCh == ">")
+						if (prevCp == ">".code)
 							return true;
-						if (!isWordChar(prevCh))
+						if (!isWordCodePoint(prevCp))
 							return false;
-						var wEnd = j + 1;
-						while (j >= 0 && isWordChar(slice.charAt(j)))
-							j--;
-						final word = slice.substr(j + 1, wEnd - (j + 1));
+						final wEnd = j;
+						while (!j.equals(start)) {
+							final before = slice.indexBefore(j);
+							if (!isWordCodePoint(slice.codePointAt(before)))
+								break;
+							j = before;
+						}
+						final word = slice.slice(j, wEnd);
 						return word != "if" && word != "for" && word != "while" && word != "switch"
 							&& word != "catch" && word != "return" && word != "function";
 					}
 					depth--;
-				} else if (ch == ";" || ch == "{" || ch == "}") {
+				} else if (cp == ";".code || cp == "{".code || cp == "}".code) {
 					return false;
 				}
 			}
-			i--;
 		}
 		return false;
 	}
 
 	public static function isWordChar(ch:String):Bool {
-		if (ch.length != 1)
+		if (ch.byteLength() != 1)
 			return false;
-		final c = ch.charCodeAt(0) ?? 0;
+		return isWordCodePoint(ch.codePointAt(ch.startIndex()));
+	}
+
+	static function isWordCodePoint(c:Int):Bool {
 		return (c >= "a".code && c <= "z".code)
 			|| (c >= "A".code && c <= "Z".code)
 			|| (c >= "0".code && c <= "9".code)

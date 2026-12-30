@@ -212,7 +212,7 @@ class SemanticTokenCodec {
 			final parts:Array<String> = [];
 			for (item in list) {
 				final part = extractMarkup(item);
-				if (part.length > 0)
+				if (!part.isEmpty())
 					parts.push(part);
 			}
 			return parts.join("\n\n");

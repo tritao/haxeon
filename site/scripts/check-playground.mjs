@@ -51,10 +51,15 @@ async function readSnapshot(frame) {
   return await frame.evaluate(() => window.haxeonPlayground?.snapshot?.() ?? null).catch(() => null);
 }
 
+const runtimeErrors = [];
+
 async function waitForSnapshot(frame, predicate, label, timeoutMs = 90_000) {
   const deadline = Date.now() + timeoutMs;
   let last = null;
   while (Date.now() < deadline) {
+    if (runtimeErrors.length > 0) {
+      throw new Error(`Runtime error while waiting for ${label}: ${runtimeErrors.join('; ')}`);
+    }
     last = await readSnapshot(frame);
     if (last && predicate(last)) return last;
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -83,7 +88,7 @@ try {
   await serveDirectory(context, dist);
   const page = await context.newPage();
 
-  const errors = [];
+  const errors = runtimeErrors;
   page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);

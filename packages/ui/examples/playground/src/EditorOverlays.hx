@@ -69,7 +69,7 @@ class EditorOverlays {
 
 		if (signatureHelp != null && !suppressed) {
 			final anchor = caretRect ?? Rect(120.0, 120.0, 2.0, 18.0);
-			final estHeight = (signatureHelp.documentation.length > 0 || signatureHelp.activeParamDoc.length > 0)
+			final estHeight = (!signatureHelp.documentation.isEmpty() || !signatureHelp.activeParamDoc.isEmpty())
 				? 74.0 : 38.0;
 			final sigX = anchor.x.max(12.0);
 			final sigY = anchor.y - estHeight - 6.0 > 54.0
@@ -309,17 +309,17 @@ class EditorOverlays {
 						wrap: TextWrap.None))));
 				}
 				final rawDetail = item.detail;
-				final displayDetail = if (hasAutoImport && item.importHint.length > 0) {
-					if (rawDetail.length == 0 || rawDetail == 'import ${item.importHint}')
+				final displayDetail = if (hasAutoImport && !item.importHint.isEmpty()) {
+					if (rawDetail.isEmpty() || rawDetail == 'import ${item.importHint}')
 						item.importHint;
 					else if (rawDetail.startsWith("import "))
-						rawDetail.substr(7).trim();
+						rawDetail.removePrefix("import ").trim();
 					else
 						'$rawDetail (${item.importHint})';
 				} else {
 					rawDetail;
 				};
-				if (displayDetail.length > 0 && displayDetail != item.label) {
+				if (!displayDetail.isEmpty() && displayDetail != item.label) {
 					children.push(Keyed("detail",
 						Text(displayDetail,
 						LayoutStyle {width = LayoutAxis.fixed(hasAutoImport ? 150.0 : 180.0), clipHorizontal = true},
@@ -354,12 +354,12 @@ class EditorOverlays {
 
 		final activeParamText = sig.activeParameter >= 0 && sig.activeParameter < sig.parameters.length
 			? sig.parameters[sig.activeParameter] : "";
-		final paramIdx = activeParamText.length > 0 ? sig.label.indexOf(activeParamText) : -1;
-		if (paramIdx >= 0) {
-			final before = sig.label.substr(0, paramIdx);
-			final after = sig.label.substr(paramIdx + activeParamText.length);
+		final paramParts = !activeParamText.isEmpty() ? sig.label.splitOnce(activeParamText) : null;
+		if (paramParts != null) {
+			final before = paramParts.before;
+			final after = paramParts.after;
 			final spans:Array<Keyed> = [];
-			if (before.length > 0)
+			if (!before.isEmpty())
 				spans.push(Keyed("sig-pre", Text(before, null, palette.muted, mono)));
 			spans.push(Keyed("sig-act", Text(activeParamText,
 				LayoutStyle {
@@ -368,7 +368,7 @@ class EditorOverlays {
 					radius = CornerRadii.all(3.0)
 				},
 				palette.accent, mono)));
-			if (after.length > 0)
+			if (!after.isEmpty())
 				spans.push(Keyed("sig-post", Text(after, null, palette.muted, mono)));
 			items.push(Keyed("sig-line", Row(spans, LayoutStyle {
 				width = LayoutAxis.fit(80.0, 420.0),
@@ -386,9 +386,9 @@ class EditorOverlays {
 				wrap: TextWrap.WordCharacter))));
 		}
 
-		final extraDoc = sig.activeParamDoc.length > 0
+		final extraDoc = !sig.activeParamDoc.isEmpty()
 			? sig.activeParamDoc : parseHoverMarkdown(sig.documentation).docs;
-		if (extraDoc.length > 0) {
+		if (!extraDoc.isEmpty()) {
 			items.push(Keyed("sig-div", Divider()));
 			items.push(Keyed("sig-doc", Text(extraDoc,
 				LayoutStyle {width = LayoutAxis.fit(80.0, 420.0)},
@@ -409,14 +409,14 @@ class EditorOverlays {
 	public static function buildHoverCard(rawText:String, palette:CodePalette):View {
 		final parts = parseHoverMarkdown(rawText);
 		final items:Array<Keyed> = [];
-		if (parts.signature.length > 0) {
+		if (!parts.signature.isEmpty()) {
 			items.push(Keyed("hover-sig", Text(parts.signature,
 				LayoutStyle {width = LayoutAxis.fit(80.0, 340.0)},
 				palette.accent,
 				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.0),
 				wrap: TextWrap.WordCharacter))));
 		}
-		if (parts.docs.length > 0) {
+		if (!parts.docs.isEmpty()) {
 			if (items.length > 0)
 				items.push(Keyed("hover-div", Divider()));
 			items.push(Keyed("hover-doc", Text(parts.docs,
@@ -453,7 +453,7 @@ class EditorOverlays {
 			}
 			if (inFence) {
 				sigLines.push(line);
-			} else if (trimmed.length > 0) {
+			} else if (!trimmed.isEmpty()) {
 				docLines.push(trimmed.replace("`", ""));
 			}
 		}

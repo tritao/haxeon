@@ -74,13 +74,13 @@ class Main {
 			else if (arg == "--theme=dark")
 				light = false;
 			else if (arg.startsWith("--sample="))
-				sampleId = arg.substr("--sample=".length);
+				sampleId = arg.removePrefix("--sample=");
 			else if (arg == "--embed=1" || arg == "--embed=true" || arg == "--embed")
 				embedMode = true;
 			else if (arg == "--autorun=1" || arg == "--autorun=true" || arg == "--autorun")
 				autoRun = true;
 			else if (arg.startsWith("--title="))
-				embedTitle = arg.substr("--title=".length);
+				embedTitle = arg.removePrefix("--title=");
 		}
 		final sample = Samples.byId(sampleId);
 		final options = UiHostOptions {
@@ -167,8 +167,8 @@ class Main {
 			JsonField("hasSignature", Bool(s.signatureHelp != null)),
 			JsonField("signatureLabel", Text(s.signatureHelp?.label ?? "")),
 			JsonField("signatureActiveParam", Integer(s.signatureHelp?.activeParameter ?? -1)),
-			JsonField("hasDocs", Bool(s.cursorDocs.length > 0)),
-			JsonField("hasIr", Bool(s.irText.length > 0)),
+			JsonField("hasDocs", Bool(!s.cursorDocs.isEmpty())),
+			JsonField("hasIr", Bool(!s.irText.isEmpty())),
 			JsonField("nullSafety", Text(s.nullSafety)),
 			JsonField("lightTheme", Bool(s.lightTheme)),
 			JsonField("embedMode", Bool(s.embedMode)),

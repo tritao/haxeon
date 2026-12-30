@@ -175,7 +175,7 @@ class PlaygroundWorkspace implements Observable {
 				continue;
 			final path = o.string("path") ?? "";
 			final text = o.string("text") ?? "";
-			if (path.length > 0)
+			if (!path.isEmpty())
 				next.push(SampleFile(path, text));
 		}
 		if (next.length == 0)

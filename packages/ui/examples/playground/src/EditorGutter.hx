@@ -17,7 +17,11 @@ import haxeon.ui.TextLayout;
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextStyle;
 import haxeon.ui.TextStyle.ParagraphStyle;
+import haxeon.ui.TextStyle.TextAlignment;
+import haxeon.ui.TextStyle.TextPaint;
+import haxeon.ui.TextStyle.TextPaintRun;
 import haxeon.ui.TextStyle.TextWrap;
+import std.text.StringBuilder;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
@@ -169,14 +173,15 @@ class EditorGutterState implements Disposable {
 	}
 }
 
-private class GutterSlot {
+private class GutterRunSlot {
 	public final layout:TextLayout;
-	public var index:Int = -1;
-	public var digits:Int = -1;
+	public var text:String = "";
+	public var lineHeight:Float = -1.0;
+	public var fontSize:Float = -1.0;
 	public var baseline:Float = 0.0;
-	public var y:Float = 0.0;
-	public var highlighted:Bool = false;
-	public var geometryRevision:Int = -1;
+	public var activeStart:Int = -1;
+	public var activeEnd:Int = -1;
+	public var colorInitialized:Bool = false;
 
 	public function new(layout:TextLayout) {
 		this.layout = layout;
@@ -191,7 +196,7 @@ class GutterLabels implements Disposable {
 	final fonts:FontCollection;
 	final measureLayout:TextLayout;
 	final measurement:LayoutMeasuredContent;
-	final slots:Array<GutterSlot> = [];
+	final slots:Array<GutterRunSlot> = [];
 
 	var editorLayout:Null<TextEditorLayout> = null;
 	var originY:Float = 0.0;
@@ -229,17 +234,20 @@ class GutterLabels implements Disposable {
 				first = editor.nextVisibleLine(first, -1);
 			final maxDrawY = visible.y + visible.height + fontSize * 2.0;
 
-			// Collect visible logical lines in viewport order, skipping folded blocks in O(visible rows).
+			// Collect visible logical lines and their Y offsets in viewport order, skipping folded blocks.
 			final visibleLines:Array<Int> = [];
+			final lineYs:Array<Float> = [];
 			var cursorLine = first;
 			var guard = 0;
 			while (cursorLine < totalLines && guard < 512) {
 				guard++;
 				if (!editor.isLineHidden(cursorLine)) {
-					final lineY = originY + editor.paragraphCaret(cursorLine).y;
+					final caretY = editor.paragraphCaret(cursorLine).y;
+					final lineY = originY + caretY;
 					if (lineY > maxDrawY)
 						break;
 					visibleLines.push(cursorLine);
+					lineYs.push(caretY);
 				}
 				if (cursorLine >= totalLines - 1)
 					break;
@@ -250,13 +258,6 @@ class GutterLabels implements Disposable {
 			}
 			if (visibleLines.length == 0)
 				return;
-
-			while (slots.length < visibleLines.length) {
-				final tl = TextLayout.create(fonts, "", 1.0,
-					TextStyle(fontSize, FontFamily.Monospace), ParagraphStyle(TextWrap.None));
-				tl.setColor(foreground);
-				slots.push(GutterSlot(tl));
-			}
 
 			final foldRailX = DOT_LANE_WIDTH + railWidth() + 4.0;
 			final activeRange = innermostFoldingRange(activeLine);
@@ -270,54 +271,114 @@ class GutterLabels implements Disposable {
 			final firstVisible = visibleLines[0];
 			final lastVisible = visibleLines[visibleLines.length - 1];
 
-			for (slotIdx in 0...visibleLines.length) {
-				final line = visibleLines[slotIdx];
-				final slot = slots[slotIdx];
-				if (slot.index != line || slot.digits != digits) {
-					var label = '${line + 1}';
-					while (label.length < digits)
-						label = " " + label;
-					slot.layout.setText(label);
-					slot.baseline = slot.layout.caret(TextPosition(0, 0)).y;
-					slot.index = line;
-					slot.digits = digits;
-					slot.geometryRevision = -1;
-				}
-				if (slot.geometryRevision != editor.geometryRevision) {
-					slot.y = editor.paragraphCaret(line).y;
-					slot.geometryRevision = editor.geometryRevision;
-				}
-				final isActive = line == activeLine;
-				if (slot.highlighted != isActive) {
-					slot.layout.setColor(isActive ? activeForeground : foreground);
-					slot.highlighted = isActive;
-				}
-				final drawY = originY + slot.y - slot.baseline;
-				canvas.drawText(slot.layout, DOT_LANE_WIDTH, drawY);
-
-				// Draw diagnostic indicator dot in the left margin lane.
-				final sev = lineSeverity.get(line);
-				if (sev != null) {
-					final dotColor = sev == Error ? errorColor : warningColor;
-					canvas.fillRect(Rect(4.0, drawY + fontSize * 0.45, 6.0, 6.0), dotColor);
-				}
-
-				// Draw clickable fold chevron (▸ collapsed / ▾ expanded) in the fold lane.
-				final isCollapsed = editor.foldStartingAt(line) != null || collapsedStartLines.exists(line);
-				if (foldByStartLine.exists(line) || isCollapsed) {
-					final cy = drawY + fontSize * 0.48;
-					if (isCollapsed) {
-						canvas.fillRect(Rect(foldRailX - 2.0, cy - 3.5, 1.5, 7.0), collapsedChevron);
-						canvas.fillRect(Rect(foldRailX - 0.5, cy - 2.0, 1.5, 4.0), collapsedChevron);
-						canvas.fillRect(Rect(foldRailX + 1.0, cy - 0.75, 1.5, 1.5), collapsedChevron);
-					} else {
-						final chevColor = activeRange != null
-							&& activeRange.startLine == line ? activeRail : subtleRail;
-						canvas.fillRect(Rect(foldRailX - 3.5, cy - 1.5, 7.0, 1.5), chevColor);
-						canvas.fillRect(Rect(foldRailX - 2.0, cy, 4.0, 1.5), chevColor);
-						canvas.fillRect(Rect(foldRailX - 0.5, cy + 1.5, 1.5, 1.5), chevColor);
+			// Batch consecutive uniformly-spaced line numbers into multiline TextLayouts (typically 1 total,
+			// avoiding per-line glyph atlas allocations on Web while staying pixel-exact across CodeLens gaps).
+			var runIdx = 0;
+			var runStart = 0;
+			while (runStart < visibleLines.length) {
+				var runEnd = runStart + 1;
+				var step = 0.0;
+				if (runEnd < visibleLines.length) {
+					final delta = lineYs[runEnd] - lineYs[runStart];
+					if (delta > 1.0) {
+						step = delta;
+						runEnd++;
+						while (runEnd < visibleLines.length
+							&& Math.abs((lineYs[runEnd] - lineYs[runEnd - 1]) - step) <= 0.5)
+							runEnd++;
 					}
 				}
+
+				final sb = StringBuilder();
+				var cpOffset = 0;
+				var activeStart = -1;
+				var activeEnd = -1;
+				for (i in runStart...runEnd) {
+					if (i > runStart) {
+						sb.append("\n");
+						cpOffset++;
+					}
+					final line = visibleLines[i];
+					final label = '${line + 1}'.padStart(digits, " ");
+					if (line == activeLine) {
+						activeStart = cpOffset;
+						activeEnd = cpOffset + label.byteLength();
+					}
+					sb.append(label);
+					cpOffset += label.byteLength();
+				}
+				final runText = sb.toString();
+
+				while (slots.length <= runIdx) {
+					final tl = TextLayout.create(fonts, "", 10000.0,
+						TextStyle(fontSize, FontFamily.Monospace), ParagraphStyle(TextWrap.None));
+					tl.setColor(foreground);
+					slots.push(GutterRunSlot(tl));
+				}
+				final slot = slots[runIdx];
+				final stepKey = runEnd - runStart > 1 ? step : 0.0;
+				final needsUpdate = slot.text != runText || slot.fontSize != fontSize
+					|| Math.abs(slot.lineHeight - stepKey) > 0.25;
+				if (needsUpdate) {
+					final para = ParagraphStyle(TextWrap.None, TextAlignment.Start, stepKey > 0.0 ? stepKey : null);
+					slot.layout.update(runText, 10000.0, TextStyle(fontSize, FontFamily.Monospace), para);
+					slot.baseline = slot.layout.caret(TextPosition(0, 0)).y;
+					slot.text = runText;
+					slot.fontSize = fontSize;
+					slot.lineHeight = stepKey;
+					slot.colorInitialized = false;
+				}
+				if (!slot.colorInitialized || slot.activeStart != activeStart || slot.activeEnd != activeEnd) {
+					slot.layout.setColor(foreground);
+					if (activeEnd > activeStart)
+						slot.layout.setPaintRuns([TextPaintRun(activeStart, activeEnd,
+							TextPaint.colored(activeForeground))]);
+					else
+						slot.layout.setPaintRuns([]);
+					slot.activeStart = activeStart;
+					slot.activeEnd = activeEnd;
+					slot.colorInitialized = true;
+				}
+				final runDrawY = originY + lineYs[runStart] - slot.baseline;
+				canvas.drawText(slot.layout, DOT_LANE_WIDTH, runDrawY);
+
+				for (i in runStart...runEnd) {
+					final line = visibleLines[i];
+					final drawY = originY + lineYs[i] - slot.baseline;
+
+					// Draw diagnostic indicator dot in the left margin lane.
+					final sev = lineSeverity.get(line);
+					if (sev != null) {
+						final dotColor = sev == Error ? errorColor : warningColor;
+						canvas.fillRect(Rect(4.0, drawY + fontSize * 0.45, 6.0, 6.0), dotColor);
+					}
+
+					// Draw clickable fold chevron (▸ collapsed / ▾ expanded) in the fold lane.
+					final isCollapsed = editor.foldStartingAt(line) != null || collapsedStartLines.exists(line);
+					if (foldByStartLine.exists(line) || isCollapsed) {
+						final cy = drawY + fontSize * 0.48;
+						if (isCollapsed) {
+							canvas.fillRect(Rect(foldRailX - 2.0, cy - 3.5, 1.5, 7.0), collapsedChevron);
+							canvas.fillRect(Rect(foldRailX - 0.5, cy - 2.0, 1.5, 4.0), collapsedChevron);
+							canvas.fillRect(Rect(foldRailX + 1.0, cy - 0.75, 1.5, 1.5), collapsedChevron);
+						} else {
+							final chevColor = activeRange != null
+								&& activeRange.startLine == line ? activeRail : subtleRail;
+							canvas.fillRect(Rect(foldRailX - 3.5, cy - 1.5, 7.0, 1.5), chevColor);
+							canvas.fillRect(Rect(foldRailX - 2.0, cy, 4.0, 1.5), chevColor);
+							canvas.fillRect(Rect(foldRailX - 0.5, cy + 1.5, 1.5, 1.5), chevColor);
+						}
+					}
+				}
+
+				runIdx++;
+				runStart = runEnd;
+			}
+			// Dispose excess run layouts so CodeLens splits never retain unused glyph atlases.
+			while (slots.length > runIdx && slots.length > 2) {
+				final extra = slots.pop();
+				if (extra != null)
+					extra.layout.dispose();
 			}
 
 			// Draw continuous vertical scope rail for the innermost enclosing expanded folding range.
@@ -396,16 +457,14 @@ class GutterLabels implements Disposable {
 			fontSize = nextFontSize;
 			final style = TextStyle(fontSize, FontFamily.Monospace);
 			measureLayout.update("99", 1.0, style, ParagraphStyle(TextWrap.None));
-			for (slot in slots) {
-				slot.layout.update(slot.layout.text, 1.0, style, ParagraphStyle(TextWrap.None));
-				slot.index = -1;
-			}
+			for (slot in slots)
+				slot.fontSize = -1.0;
 			count = -1;
 			dirty = true;
 		}
 		final safeCount = nextCount < 1 ? 1 : nextCount;
 		if (count != safeCount) {
-			digits = '$safeCount'.length.max(2);
+			digits = '$safeCount'.byteLength().max(2);
 			var sample = "";
 			for (_ in 0...digits)
 				sample += "9";
@@ -423,7 +482,7 @@ class GutterLabels implements Disposable {
 			foreground = nextFg;
 			activeForeground = nextActiveFg;
 			for (slot in slots)
-				slot.layout.setColor(slot.highlighted ? activeForeground : foreground);
+				slot.colorInitialized = false;
 			dirty = true;
 		}
 		errorColor = nextErr;

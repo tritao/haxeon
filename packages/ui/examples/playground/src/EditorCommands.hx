@@ -1,4 +1,5 @@
 import haxeon.editor.TextDocument;
+import std.text.TextCursor;
 
 /** Resulting selection after applying an editor command. */
 struct CommandSelection {
@@ -59,8 +60,11 @@ class EditorCommands {
 				removeCount = 1;
 			} else {
 				var spaces = 0;
-				while (spaces < 4 && spaces < text.length && text.charCodeAt(spaces) == " ".code)
+				for (cp in text.codePoints()) {
+					if (spaces >= 4 || cp != " ".code)
+						break;
 					spaces++;
+				}
 				removeCount = spaces;
 			}
 			if (removeCount > 0) {
@@ -94,7 +98,7 @@ class EditorCommands {
 		for (line in firstLine...lastLine + 1) {
 			final range = doc.paragraphRangeAtIndex(line);
 			final trimmed = doc.sliceCodepoints(range.start, range.end).trim();
-			if (trimmed.length == 0)
+			if (trimmed.isEmpty())
 				continue;
 			anyNonEmpty = true;
 			if (!trimmed.startsWith("//")) {
@@ -110,8 +114,16 @@ class EditorCommands {
 		while (line >= firstLine) {
 			final range = doc.paragraphRangeAtIndex(line);
 			final text = doc.sliceCodepoints(range.start, range.end);
-			final indentLen = leadingWhitespaceCount(text);
-			final afterIndent = text.substr(indentLen);
+			final cursor = TextCursor(text);
+			var indentLen = 0;
+			while (!cursor.atEnd()) {
+				final cp = cursor.peek();
+				if (cp != "\t".code && cp != " ".code)
+					break;
+				cursor.advance();
+				indentLen++;
+			}
+			final afterIndent = text.slice(cursor.index());
 			if (uncomment) {
 				if (afterIndent.startsWith("// ")) {
 					doc.replace(range.start + indentLen, range.start + indentLen + 3, "");
@@ -124,7 +136,7 @@ class EditorCommands {
 					if (line == firstLine)
 						firstDelta = -2;
 				}
-			} else if (afterIndent.trim().length > 0 || firstLine == lastLine) {
+			} else if (!afterIndent.trim().isEmpty() || firstLine == lastLine) {
 				doc.replace(range.start + indentLen, range.start + indentLen, "// ");
 				totalDelta += 3;
 				if (line == firstLine)
@@ -285,7 +297,7 @@ class EditorCommands {
 	/** Auto-closes `(`, `[`, `{`, `"`, `'` and skips over matching closing characters. */
 	public static function tryAutoPair(doc:TextDocument, anchor:Int, focus:Int,
 			inserted:String):Null<CommandSelection> {
-		if (inserted.length != 1)
+		if (inserted.byteLength() != 1)
 			return null;
 		final s = anchor.min(focus).max(0).min(doc.codepointCount);
 		final e = anchor.max(focus).max(0).min(doc.codepointCount);
@@ -316,7 +328,7 @@ class EditorCommands {
 		}
 
 		// Don't auto-close quotes/parens right before an identifier character.
-		if (nextChar.length == 1 && isWordChar(nextChar))
+		if (isWordChar(nextChar))
 			return null;
 		doc.replace(s, e, inserted + close);
 		return CommandSelection(s + 1, s + 1);
@@ -339,21 +351,10 @@ class EditorCommands {
 		return CommandSelection(anchor - 1, anchor - 1);
 	}
 
-	static function leadingWhitespaceCount(text:String):Int {
-		var count = 0;
-		for (cp in text.codePoints()) {
-			if (cp == "\t".code || cp == " ".code)
-				count++;
-			else
-				break;
-		}
-		return count;
-	}
-
 	static function isWordChar(ch:String):Bool {
-		if (ch.length != 1)
+		if (ch.byteLength() != 1)
 			return false;
-		final c = ch.charCodeAt(0) ?? 0;
+		final c = ch.codePointAt(ch.startIndex());
 		return (c >= "a".code && c <= "z".code)
 			|| (c >= "A".code && c <= "Z".code)
 			|| (c >= "0".code && c <= "9".code)

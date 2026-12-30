@@ -17,7 +17,7 @@ fi
 
 # 2. Build the Haxeon LSP + Wasm compiler worker (`editor.lsp.WebLspMain`) to wasm-gc
 # (uses the browser engine's generational GC: ~4x faster LSP latency than wasm32 linear-memory GC).
-# Passing only the entry source file lets the compiler resolve reachable modules lazily from `--root=src` and `--root=lib/portable`,
+# Passing only the entry source file lets the compiler resolve reachable modules lazily from `--root=src`,
 # avoiding a brittle manual exclusion list of desktop/CLI-only files.
 mkdir -p "$lsp_work"
 if [[ "${SKIP_LSP:-0}" != "1" || ! -f "$lsp_work/haxeon-lsp.wasm" ]]; then
@@ -30,7 +30,6 @@ if [[ "${SKIP_LSP:-0}" != "1" || ! -f "$lsp_work/haxeon-lsp.wasm" ]]; then
         --entry=editor.lsp.WebLspMain \
         --compat=haxe \
         --root=src \
-        --root=lib/portable \
         --stdlib=stdlib \
         --output="$lsp_work/haxeon-lsp.wasm" \
         src/editor/lsp/WebLspMain.hx
