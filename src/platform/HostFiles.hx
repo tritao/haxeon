@@ -1,12 +1,15 @@
 package platform;
 
 import std.io.IoError;
-import std.fs.FileHandle;
-import std.fs.OpenMode;
+#if !wasm
+import std.process.Environment;
+#end
 import std.bytes.Bytes;
 import std.fs.EntryKind;
 import std.fs.FileError;
+import std.fs.FileHandle;
 import std.fs.Files;
+import std.fs.OpenMode;
 import std.fs.Path;
 
 /**
@@ -26,10 +29,23 @@ class HostFiles {
 
 	/**
 	 * What exists at `path`, as an absolute path: its links resolved on POSIX, resolved against the working directory on
-	 * Windows. Still compat's: `std.fs` offers only `canonical`, which resolves links on Windows too.
+	 * Windows.
 	 */
-	public static function fullPath(path:String):String
-		return sys.FileSystem.fullPath(path);
+	public static function fullPath(path:String):String {
+		if (path == "")
+			throw failed("resolve path", path, NotFound);
+		#if wasm
+		var windows = false, found = Files.absolute(path);
+		#else
+		var windows = Environment.operatingSystem() == Windows,
+			found = windows ? Files.absolute(path) : Files.canonical(path);
+		#end
+		return switch found {
+			// The system spells a Windows path with `\\`, which the commands it is handed to may require.
+			case Ok(full): windows ? full.toString().replace("/", "\\") : full.toString();
+			case Err(error): throw failed("resolve path", path, error);
+		}
+	}
 
 	/** A relative `path` joined onto the working directory, whether it exists or not; an absolute one as it is. */
 	public static function absolutePath(path:String):String {
@@ -45,13 +61,15 @@ class HostFiles {
 			case Err(error): throw failed("read directory", path, error);
 		}
 
-	/**
-	 * The file's status. Still compat's: `std.fs.Metadata` has no change time, device, inode or mode.
-	 */
-	public static function status(path:String):FileStatus {
-		var stat = sys.FileSystem.stat(path);
-		return FileStatus(stat.mtime.getTime(), stat.ctime.getTime(), stat.size, stat.dev, stat.ino, stat.mode);
-	}
+	/** The file's status, following links; its times are cut to whole seconds, as `FileStatus` gives them. */
+	public static function status(path:String):FileStatus
+		return switch Files.metadata(path) {
+			case Ok(stat) if (path != ""):
+				FileStatus(Math.ffloor(stat.modified) * 1000.0, Math.ffloor(stat.changed) * 1000.0, stat.size.low,
+					stat.device.low, stat.fileId.low, stat.mode);
+			case Ok(_): throw failed("stat", path, NotFound);
+			case Err(error): throw failed("stat", path, error);
+		}
 
 	/** Creates `path` and any of its parents that do not exist. */
 	public static function createDirectory(path:String):Void {

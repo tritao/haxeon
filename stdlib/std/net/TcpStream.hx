@@ -19,6 +19,9 @@ import std.net.NetNatives.SocketHandle;
 class TcpStream implements Reader implements Writer implements Disposable {
 	var handle:Null<SocketHandle>;
 
+	/** The handle alone, as `waitReadable` polls it. */
+	final polled:Array<Null<SocketHandle>> = [null];
+
 	internal function new(handle:SocketHandle)
 		this.handle = handle;
 
@@ -60,6 +63,13 @@ class TcpStream implements Reader implements Writer implements Disposable {
 	/** How long a write waits for room before it fails with `TimedOut`: `seconds`, or with 0 as long as it takes. */
 	public function setWriteTimeout(seconds:Float):Result<Void, IoError>
 		return timeout(false, seconds);
+
+	/**
+	 * Waits up to `timeoutSeconds` (0: not at all; negative, the default: as long as it takes) until the connection has
+	 * something to read, data or the peer's shutdown, so that the next `read` does not wait: whether it has.
+	 */
+	public function waitReadable(timeoutSeconds:Float = -1):Result<Bool, IoError>
+		return NetNatives.waitReadable(polled, live(), timeoutSeconds);
 
 	/** Ends a direction of the connection (`Shutdown`); the other goes on. */
 	public function shutdown(how:Shutdown):Result<Void, IoError>

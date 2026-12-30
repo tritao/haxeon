@@ -1,10 +1,9 @@
 import cli.CompilerServer;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerResponses;
+import std.net.TcpStream;
 import sys.FileSystem;
 import sys.io.File;
-import sys.net.Host;
-import sys.net.Socket;
 import sys.thread.Thread;
 
 /**
@@ -24,18 +23,17 @@ class LiveCompileRecoveryMain {
 		var server = CompilerServerProtocol.decodeState(File.getContent(statePath));
 		expect(server != null, "the server's state must be readable");
 		function request(value:CompilerServerRequest):Int {
-			var socket = new Socket();
-			socket.connect(new Host("127.0.0.1"), Needed.present(server, "server").port);
-			CompilerServerProtocol.writeRequest(socket.output, Needed.present(server, "server").token, value);
+			var socket = TcpStream.connectTo("127.0.0.1", Needed.present(server, "server").port).unwrap();
+			CompilerServerProtocol.writeRequest(socket, Needed.present(server, "server").token, value);
 			var status = -1;
-			var responses = new CompilerServerResponses(socket.input);
+			var responses = new CompilerServerResponses(socket);
 			while (status < 0)
 				switch responses.next() {
 					case Status(code):
 						status = code;
 					case Message(_) | Diagnostics(_) | FileDiagnostics(_, _) | QueryAnswer(_):
 				}
-			socket.close();
+			_ = socket.close();
 			return status;
 		}
 		function build(body:String):Int {

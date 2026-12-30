@@ -109,10 +109,11 @@ internal function lastStreamError():std.io.IoError
 
 /** What is at `path`, or null. */
 internal function metadata(root:Null<RootHandle>, path:String, follow:Bool):Null<Metadata> {
-	var out = Bytes.alloc(24);
+	var out = Bytes.alloc(52);
 	if (!nativeMetadata(root, path, follow, out))
 		return null;
-	return Metadata(kindOf(out.getInt32(0)), out.getInt64(8), out.getDouble(16));
+	return Metadata(kindOf(out.getInt32(0)), out.getInt64(8), out.getDouble(16), out.getDouble(24), out.getInt64(32),
+		out.getInt64(40), out.getInt32(48));
 }
 
 /** The names in the directory `path`, or null. */
@@ -285,7 +286,8 @@ internal function metadata(root:Null<RootHandle>, path:String, follow:Bool):Null
 	var values = Memory.stat(full);
 	if (values == null)
 		return fail(NotFound, null);
-	return Metadata(Memory.isDirectory(full) ? Directory : File, values[5], values[3]);
+	return Metadata(Memory.isDirectory(full) ? Directory : File, values[5], values[3], values[4], values[6], values[7],
+		values[10]);
 }
 
 internal function list(root:Null<RootHandle>, path:String):Null<Array<Entry>> {

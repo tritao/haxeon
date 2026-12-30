@@ -12,10 +12,9 @@ import compiler.service.LanguageService;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
+import std.net.TcpStream;
 import sys.FileSystem;
 import sys.io.File;
-import sys.net.Host;
-import sys.net.Socket;
 import sys.thread.Thread;
 import workspace.FileUri;
 
@@ -1801,14 +1800,14 @@ class LspCheckSessionMain {
 		var state = CompilerServerProtocol.decodeState(File.getContent(statePath));
 		if (state == null)
 			throw "the server's state file does not describe it";
-		var socket = new Socket();
-		socket.connect(new Host("127.0.0.1"), state.port);
-		socket.setTimeout(600);
-		CompilerServerProtocol.writeRequest(socket.output, state.token, request);
+		var socket = TcpStream.connectTo("127.0.0.1", state.port).unwrap();
+		socket.setReadTimeout(600).unwrap();
+		socket.setWriteTimeout(600).unwrap();
+		CompilerServerProtocol.writeRequest(socket, state.token, request);
 		var files:Map<String, Array<ServedDiagnostic>> = [],
 			messages:Array<String> = [],
 			query:Null<EditorAnswer> = null;
-		var responses = new CompilerServerResponses(socket.input);
+		var responses = new CompilerServerResponses(socket);
 		while (true)
 			switch responses.next() {
 				case Message(text) | Diagnostics(text):
@@ -1818,7 +1817,7 @@ class LspCheckSessionMain {
 				case QueryAnswer(answer):
 					query = answer;
 				case Status(code):
-					socket.close();
+					_ = socket.close();
 					return {
 						files: files,
 						query: query,

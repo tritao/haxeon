@@ -3,11 +3,10 @@ package driver;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerResponses;
 import haxe.io.Path;
+import std.net.TcpStream;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
-import sys.net.Host;
-import sys.net.Socket;
 
 /** What one compile request answered: the status a one-shot compile would have exited with, and the messages it reported. */
 typedef CompileOutcome = {
@@ -82,15 +81,15 @@ class CompileWorker {
 	}
 
 	/** Sends one compile request, whose answer `answer` reads. */
-	public function send(arguments:Array<String>):Socket {
-		var socket = new Socket();
+	public function send(arguments:Array<String>):TcpStream {
 		var port = ready();
 		var auth = token;
 		if (auth == null)
 			throw new haxe.Exception("compile server missing auth token");
-		socket.connect(new Host("127.0.0.1"), port);
-		socket.setTimeout(SILENCE_SECONDS);
-		CompilerServerProtocol.writeRequest(socket.output, auth, Compile(arguments));
+		var socket = TcpStream.connectTo("127.0.0.1", port).unwrap();
+		socket.setReadTimeout(SILENCE_SECONDS).unwrap();
+		socket.setWriteTimeout(SILENCE_SECONDS).unwrap();
+		CompilerServerProtocol.writeRequest(socket, auth, Compile(arguments));
 		return socket;
 	}
 
@@ -98,21 +97,21 @@ class CompileWorker {
 	 * The answer to the request `socket` sent: its messages, one per line, and its status. A server that does not answer is ended,
 	 * for it may still be busy with this request, and the next one sent to it would wait behind it.
 	 */
-	public function answer(socket:Socket):CompileOutcome {
+	public function answer(socket:TcpStream):CompileOutcome {
 		var output = new std.text.StringBuilder();
 		try {
-			var responses = new CompilerServerResponses(socket.input);
+			var responses = new CompilerServerResponses(socket);
 			while (true)
 				switch responses.next() {
 					case Message(text) | Diagnostics(text):
 						output.append(text + "\n");
 					case FileDiagnostics(_, _) | QueryAnswer(_):
 					case Status(code):
-						socket.close();
+						_ = socket.close();
 						return {status: code, output: output.toString()};
 				}
 		} catch (error:haxe.Exception) {
-			socket.close();
+			_ = socket.close();
 			if (alive())
 				process.kill();
 			process.exitCode();
@@ -147,10 +146,9 @@ class CompileWorker {
 		var listening = port, auth = token;
 		if (alive() && listening != null && auth != null)
 			try {
-				var socket = new Socket();
-				socket.connect(new Host("127.0.0.1"), listening);
-				CompilerServerProtocol.writeRequest(socket.output, auth, Shutdown);
-				socket.close();
+				var socket = TcpStream.connectTo("127.0.0.1", listening).unwrap();
+				CompilerServerProtocol.writeRequest(socket, auth, Shutdown);
+				_ = socket.close();
 			} catch (_:haxe.Exception) {}
 		process.exitCode();
 		drained.wait();

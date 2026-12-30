@@ -99,11 +99,18 @@ function main():Int {
 	// A read with nothing to read times out.
 	scoped var quiet = TcpListener.bind(new SocketAddress(IpAddress.loopback(), 0)).unwrap();
 	scoped var waiting = TcpStream.connect(quiet.localAddress().unwrap(), 5).unwrap();
+	// Readability: nothing has come, then a connection waits to be accepted.
+	if (waiting.waitReadable(0).unwrap() || !quiet.waitReadable(5).unwrap())
+		return 44;
 	waiting.setReadTimeout(0.05).unwrap();
 	switch waiting.read(Bytes.alloc(4)) {
 		case Err(TimedOut):
 		case _: return 41;
 	}
+	scoped var accepted = quiet.accept().unwrap();
+	accepted.write(Bytes.ofString("x")).unwrap();
+	if (!waiting.waitReadable(5).unwrap())
+		return 45;
 	// A connection to a name.
 	switch TcpStream.connectTo("localhost", quiet.localAddress().unwrap().port, 5) {
 		case Ok(named):

@@ -12,6 +12,7 @@ import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.EncodedResult;
 import editor.lsp.LspProtocol.LocalRequirement;
 import editor.lsp.LspProtocol.LspRequestError;
+import std.thread.Mutex;
 
 /** A whole document's tokens as they were answered under `id`, which a delta can be relative to. */
 private typedef SemanticTokenSnapshot = {
@@ -75,7 +76,7 @@ class LspFeatureHandlers {
 	 */
 	static inline final KEPT_TOKEN_RESULTS = 8;
 
-	final semanticTokenMutex = new sys.thread.Mutex();
+	final semanticTokenMutex = new Mutex();
 
 	/** Each open document's latest token answers, by URI, the oldest first. */
 	final semanticTokenSnapshots:Map<String, Array<SemanticTokenSnapshot>> = [];

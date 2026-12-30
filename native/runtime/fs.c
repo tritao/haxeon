@@ -199,8 +199,9 @@ HL_PRIM bool HL_NAME(__fs_write_atomic)( hx_fs_root *root, vstring *path, hx_byt
 DEFINE_PRIM(_BOOL,__fs_write_atomic,_ABSTRACT(hx_fs_root) _STRING _ABSTRACT(hx_bytes) _BOOL);
 
 /* Fills `out` with what is at `path`: its kind (std.fs.EntryKind) as an Int32 at 0, its size in bytes as an Int64 at 8,
-   and its last modification as Unix seconds, a Float64 at 16. A symbolic link is described itself, not what it points
-   to, unless `follow`. */
+   and its last modification as Unix seconds, a Float64 at 16. A buffer of 52 bytes or more also takes its last status
+   change (Float64 at 24), device and file number (Int64 at 32 and 40) and mode (Int32 at 48). A symbolic link is
+   described itself, not what it points to, unless `follow`. */
 HL_PRIM bool HL_NAME(__fs_metadata)( hx_fs_root *root, vstring *path, bool follow, hx_bytes *out ) {
 	if( out == NULL || out->length < 24 ) hl_error("metadata buffer is too small");
 	hx_fs_metadata metadata;
@@ -212,6 +213,13 @@ HL_PRIM bool HL_NAME(__fs_metadata)( hx_fs_root *root, vstring *path, bool follo
 	memcpy(out->data,&kind,4);
 	memcpy(out->data + 8,&metadata.size,8);
 	memcpy(out->data + 16,&metadata.modified,8);
+	if( out->length >= 52 ) {
+		int32_t mode = metadata.mode;
+		memcpy(out->data + 24,&metadata.changed,8);
+		memcpy(out->data + 32,&metadata.device,8);
+		memcpy(out->data + 40,&metadata.file,8);
+		memcpy(out->data + 48,&mode,4);
+	}
 	return true;
 }
 DEFINE_PRIM(_BOOL,__fs_metadata,_ABSTRACT(hx_fs_root) _STRING _BOOL _ABSTRACT(hx_bytes));

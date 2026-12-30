@@ -732,12 +732,22 @@ bool hx_fs_metadata_of( hx_fs_directory *root, const wchar_t *path, bool follow,
 		CloseHandle(handle);
 		return hx_fs_fail(error);
 	}
+	/* The file's identity, which some filesystems do not give: then zeros. */
+	BY_HANDLE_FILE_INFORMATION identity;
+	if( !GetFileInformationByHandle(handle,&identity) )
+		memset(&identity,0,sizeof(identity));
 	CloseHandle(handle);
 	out->kind = !follow && hx_fs_is_link(&tag) ? HX_FS_LINK
 		: standard.Directory ? HX_FS_DIRECTORY
 		: (tag.FileAttributes & FILE_ATTRIBUTE_DEVICE) ? HX_FS_OTHER : HX_FS_FILE;
 	out->size = out->kind == HX_FS_FILE ? (int64_t)standard.EndOfFile.QuadPart : 0;
 	out->modified = hx_fs_unix_seconds(basic.LastWriteTime);
+	out->changed = hx_fs_unix_seconds(basic.ChangeTime);
+	out->device = (uint64_t)identity.dwVolumeSerialNumber;
+	out->file = ((uint64_t)identity.nFileIndexHigh << 32) | (uint64_t)identity.nFileIndexLow;
+	/* S_IFDIR or S_IFREG, readable by all, writable unless read-only, a directory searchable. */
+	out->mode = (standard.Directory ? 0040111 : 0100000)
+		| ((tag.FileAttributes & FILE_ATTRIBUTE_READONLY) ? 0444 : 0666);
 	return hx_fs_succeed();
 }
 
@@ -1250,9 +1260,14 @@ bool hx_fs_metadata_of( hx_fs_directory *root, const char *path, bool follow,
 	out->size = (int64_t)info.st_size;
 #if defined(__APPLE__)
 	out->modified = (double)info.st_mtimespec.tv_sec + (double)info.st_mtimespec.tv_nsec / 1e9;
+	out->changed = (double)info.st_ctimespec.tv_sec + (double)info.st_ctimespec.tv_nsec / 1e9;
 #else
 	out->modified = (double)info.st_mtim.tv_sec + (double)info.st_mtim.tv_nsec / 1e9;
+	out->changed = (double)info.st_ctim.tv_sec + (double)info.st_ctim.tv_nsec / 1e9;
 #endif
+	out->device = (uint64_t)info.st_dev;
+	out->file = (uint64_t)info.st_ino;
+	out->mode = (int)info.st_mode;
 	return hx_fs_succeed();
 }
 

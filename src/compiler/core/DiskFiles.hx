@@ -8,6 +8,9 @@ import std.fs.Files;
 import std.fs.Metadata;
 import std.fs.OpenMode;
 import std.io.IoError;
+#if !wasm
+import std.process.Environment;
+#end
 
 /**
  * The compiler's view of the filesystem: `std.fs` for callers that treat a failure as exceptional, with the path in the
@@ -25,10 +28,23 @@ class DiskFiles {
 
 	/**
 	 * What exists at `path`, as an absolute path: its links resolved on POSIX, resolved against the working directory on
-	 * Windows. Still compat's: `std.fs` offers only `canonical`, which resolves links on Windows too.
+	 * Windows.
 	 */
-	public static function fullPath(path:String):String
-		return sys.FileSystem.fullPath(path);
+	public static function fullPath(path:String):String {
+		if (path == "")
+			throw failed("resolve path", path, NotFound);
+		#if wasm
+		var windows = false, found = Files.absolute(path);
+		#else
+		var windows = Environment.operatingSystem() == Windows,
+			found = windows ? Files.absolute(path) : Files.canonical(path);
+		#end
+		return switch found {
+			// The system spells a Windows path with `\\`, which the commands it is handed to may require.
+			case Ok(full): windows ? full.toString().replace("/", "\\") : full.toString();
+			case Err(error): throw failed("resolve path", path, error);
+		}
+	}
 
 	/** A relative `path` joined onto the working directory, whether it exists or not; an absolute one as it is. */
 	public static function absolutePath(path:String):String {

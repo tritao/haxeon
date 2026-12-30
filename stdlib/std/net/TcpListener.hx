@@ -15,6 +15,9 @@ import std.net.NetNatives.SocketHandle;
 class TcpListener implements Disposable {
 	var handle:Null<SocketHandle>;
 
+	/** The handle alone, as `waitReadable` polls it. */
+	final polled:Array<Null<SocketHandle>> = [null];
+
 	function new(handle:SocketHandle)
 		this.handle = handle;
 
@@ -31,6 +34,13 @@ class TcpListener implements Disposable {
 		var accepted = NetNatives.accept(live());
 		return accepted == null ? Err(NetNatives.lastStreamError()) : Ok(TcpStream(accepted));
 	}
+
+	/**
+	 * Waits up to `timeoutSeconds` (0: not at all; negative, the default: as long as it takes) until a connection is
+	 * waiting, so that the next `accept` does not wait: whether one is.
+	 */
+	public function waitReadable(timeoutSeconds:Float = -1):Result<Bool, IoError>
+		return NetNatives.waitReadable(polled, live(), timeoutSeconds);
 
 	/** The address the listener has: the port it was given, or the one the system picked for port 0. */
 	public function localAddress():Result<SocketAddress, IoError> {

@@ -4,7 +4,7 @@ import compiler.core.StdlibNames;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import sys.thread.Mutex;
+import std.thread.Mutex;
 
 /**
  * Canonical constructors and lock-free interning for immutable ground `CompilerType` values.

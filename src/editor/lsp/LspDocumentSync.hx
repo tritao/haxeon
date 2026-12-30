@@ -1,5 +1,6 @@
 package editor.lsp;
 
+import std.thread.Mutex;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
@@ -53,8 +54,8 @@ class LspDocumentSync {
 
 	final publishedDiagnostics:Map<String, String> = [];
 	final publishedNonEmptyPaths:Map<String, Bool> = [];
-	final diagnosticMutex = new sys.thread.Mutex();
-	final pullDiagnosticMutex = new sys.thread.Mutex();
+	final diagnosticMutex = new Mutex();
+	final pullDiagnosticMutex = new Mutex();
 	final pendingDiagnosticTargets:Map<String, Bool> = [];
 	final pullDiagnosticSnapshots:Map<String, DiagnosticSnapshot> = [];
 	var pullDiagnosticSequence = 0;

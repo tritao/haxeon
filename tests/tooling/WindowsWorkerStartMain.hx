@@ -123,11 +123,11 @@ class WindowsWorkerStartMain {
 		}
 		// Send a Ping so the worker records hadClient = true and accepts an immediate Retire request.
 		try {
-			compiler.driver.CompilerServerProtocol.writeRequest(connection.socket.output, connection.token, Ping);
-			connection.socket.setTimeout(5);
-			new compiler.driver.CompilerServerResponses(connection.socket.input).next();
+			compiler.driver.CompilerServerProtocol.writeRequest(connection.socket, connection.token, Ping);
+			connection.socket.setReadTimeout(5).unwrap();
+			new compiler.driver.CompilerServerResponses(connection.socket).next();
 		} catch (_:haxe.Exception) {}
-		connection.socket.close();
+		_ = connection.socket.close();
 		Sys.println("artifact: connected; retiring worker");
 		expect(CompilerClient.requestRetirement(state, 5) == true, "the worker did not retire on request");
 		Sys.println('PASS: $how in $took s, and it served');

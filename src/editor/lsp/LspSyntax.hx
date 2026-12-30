@@ -2,12 +2,12 @@ package editor.lsp;
 
 import compiler.backend.BackendTargets;
 import compiler.core.CancellationToken;
+import compiler.core.DiskFiles;
 import compiler.core.Paths;
 import compiler.core.Source.SourceSpan;
 import compiler.service.SyntaxFeatures;
 import editor.lsp.DocumentStore.LspDocument;
 import std.collections.ReadonlyArray;
-import sys.FileSystem;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
 
@@ -173,12 +173,12 @@ class LspSyntax {
 		var known = sources.fileOf(module);
 		if (known != null)
 			return known;
-		var root = FileSystem.absolutePath(stdlib),
+		var root = DiskFiles.absolutePath(stdlib),
 			parts = module.split("."),
 			standard = Paths.join([root].concat(parts)) + ".hx";
-		if (FileSystem.exists(standard))
+		if (DiskFiles.exists(standard))
 			return standard;
 		var compat = Paths.join([root, "compat"].concat(parts)) + ".hx";
-		return FileSystem.exists(compat) ? compat : null;
+		return DiskFiles.exists(compat) ? compat : null;
 	}
 }

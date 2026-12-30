@@ -1,5 +1,6 @@
 package editor.lsp;
 
+import platform.HostFiles;
 import build.execution.CompilerClient;
 import build.execution.CompilerClient.CheckSessionLink;
 import compiler.core.CancellationToken;
@@ -13,7 +14,6 @@ import compiler.driver.CompilerServerProtocol.FileLint;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import lint.ModuleLint.ModuleFinding;
-import sys.FileSystem;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
 
 /**
@@ -85,8 +85,9 @@ class CheckSessions {
 		if (size * 4 > CompilerServerProtocol.MAX_REQUEST_BYTES)
 			return null;
 		try {
-			if (!FileSystem.exists(linkPath)
-				|| FileSystem.stat(linkPath).mtime.getTime() < FileSystem.stat(configuration.file).mtime.getTime())
+			if (!HostFiles.exists(linkPath)
+				|| HostFiles.status(linkPath).modifiedMilliseconds
+				< HostFiles.status(configuration.file).modifiedMilliseconds)
 				return null;
 		} catch (_:Exception) {
 			return null;

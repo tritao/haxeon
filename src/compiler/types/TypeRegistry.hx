@@ -1,8 +1,9 @@
 package compiler.types;
 
+import compiler.core.ByteReader;
+import compiler.core.ByteReader.EndOfBytes;
+import compiler.core.ByteWriter;
 import compiler.core.InternalError;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
 import std.bytes.Bytes;
 
 /** Persistent runtime-independent identity of a declared source type. */
@@ -184,8 +185,7 @@ class TypeRegistry {
 	public function exportState():Bytes {
 		var names = [for (name in ids.keys()) name];
 		names.sort(Reflect.compare);
-		var output = new BytesOutput();
-		output.bigEndian = false;
+		var output = new ByteWriter();
 		output.writeString(MAGIC);
 		output.writeByte(VERSION);
 		output.writeInt32(names.length);
@@ -200,8 +200,7 @@ class TypeRegistry {
 	}
 
 	function importState(state:Bytes):Void {
-		var input = new BytesInput(state);
-		input.bigEndian = false;
+		var input = new ByteReader(state);
 		try {
 			if (input.readString(3) != MAGIC || input.readByte() != VERSION)
 				throw new InternalError("Invalid type identity state");
@@ -221,7 +220,7 @@ class TypeRegistry {
 			}
 			if (input.position != state.length)
 				throw new InternalError("Trailing type identity data");
-		} catch (_:haxe.io.Eof) {
+		} catch (_:EndOfBytes) {
 			throw new InternalError("Truncated type identity state");
 		}
 	}

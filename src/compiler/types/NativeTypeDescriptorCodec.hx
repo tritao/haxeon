@@ -1,5 +1,8 @@
 package compiler.types;
 
+import compiler.core.ByteReader;
+import compiler.core.ByteReader.EndOfBytes;
+import compiler.core.ByteWriter;
 import compiler.core.InternalError;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationArgument;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationData;
@@ -8,8 +11,6 @@ import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorDefault;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorField;
 import haxe.Json;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
 import std.bytes.Bytes;
 import std.text.StringBuilder;
 
@@ -22,8 +23,7 @@ class NativeTypeDescriptorCodec {
 
 	public static function encode(descriptors:Array<NativeTypeDescriptorData>):Bytes {
 		var ordered = orderedDescriptors(descriptors),
-			output = new BytesOutput();
-		output.bigEndian = false;
+			output = new ByteWriter();
 		output.writeString(MAGIC);
 		output.writeByte(FORMAT_VERSION);
 		writeCount(output, ordered.length);
@@ -48,8 +48,7 @@ class NativeTypeDescriptorCodec {
 	}
 
 	public static function decode(bytes:Bytes):Array<NativeTypeDescriptorData> {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		try {
 			if (input.readString(3) != MAGIC)
 				throw new InternalError("Invalid native type descriptor artifact");
@@ -80,7 +79,7 @@ class NativeTypeDescriptorCodec {
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing native type descriptor artifact data");
 			return orderedDescriptors(result);
-		} catch (_:haxe.io.Eof) {
+		} catch (_:EndOfBytes) {
 			throw new InternalError("Truncated native type descriptor artifact");
 		}
 	}
@@ -223,7 +222,7 @@ class NativeTypeDescriptorCodec {
 		return false;
 	}
 
-	static function writeNodes(output:BytesOutput, nodes:Array<NativeTypeDescriptorField>, depth:Int):Void {
+	static function writeNodes(output:ByteWriter, nodes:Array<NativeTypeDescriptorField>, depth:Int):Void {
 		checkDepth(depth);
 		writeCount(output, nodes.length);
 		for (node in nodes) {
@@ -257,7 +256,7 @@ class NativeTypeDescriptorCodec {
 		}
 	}
 
-	static function readNodes(input:BytesInput, limit:Int, depth:Int):Array<NativeTypeDescriptorField> {
+	static function readNodes(input:ByteReader, limit:Int, depth:Int):Array<NativeTypeDescriptorField> {
 		checkDepth(depth);
 		var result:Array<NativeTypeDescriptorField> = [];
 		for (_ in 0...readCount(input))
@@ -285,7 +284,7 @@ class NativeTypeDescriptorCodec {
 		return result;
 	}
 
-	static function writeAnnotationValues(output:BytesOutput, values:Array<NativeTypeAnnotationData>):Void {
+	static function writeAnnotationValues(output:ByteWriter, values:Array<NativeTypeAnnotationData>):Void {
 		writeCount(output, values.length);
 		for (annotation in values) {
 			writeString(output, annotation.name);
@@ -313,7 +312,7 @@ class NativeTypeDescriptorCodec {
 		}
 	}
 
-	static function readAnnotationValues(input:BytesInput, limit:Int):Array<NativeTypeAnnotationData> {
+	static function readAnnotationValues(input:ByteReader, limit:Int):Array<NativeTypeAnnotationData> {
 		var result:Array<NativeTypeAnnotationData> = [];
 		for (_ in 0...readCount(input)) {
 			var name = readString(input, limit),
@@ -523,7 +522,7 @@ class NativeTypeDescriptorCodec {
 		return result.toString();
 	}
 
-	static function writeDefault(output:BytesOutput, value:Null<NativeTypeDescriptorDefault>):Void {
+	static function writeDefault(output:ByteWriter, value:Null<NativeTypeDescriptorDefault>):Void {
 		writeBool(output, value != null);
 		if (value == null)
 			return;
@@ -546,7 +545,7 @@ class NativeTypeDescriptorCodec {
 		}
 	}
 
-	static function readDefault(input:BytesInput, limit:Int):Null<NativeTypeDescriptorDefault> {
+	static function readDefault(input:ByteReader, limit:Int):Null<NativeTypeDescriptorDefault> {
 		if (!readBool(input))
 			return null;
 		var type = readString(input, limit),
@@ -561,33 +560,33 @@ class NativeTypeDescriptorCodec {
 		return {type: type, value: value};
 	}
 
-	static function writeStrings(output:BytesOutput, values:Array<String>):Void {
+	static function writeStrings(output:ByteWriter, values:Array<String>):Void {
 		writeCount(output, values.length);
 		for (value in values)
 			writeString(output, value);
 	}
 
-	static function readStrings(input:BytesInput, limit:Int):Array<String> {
+	static function readStrings(input:ByteReader, limit:Int):Array<String> {
 		var result:Array<String> = [];
 		for (_ in 0...readCount(input))
 			result.push(readString(input, limit));
 		return result;
 	}
 
-	static function writeString(output:BytesOutput, value:String):Void {
+	static function writeString(output:ByteWriter, value:String):Void {
 		var bytes = Bytes.ofString(value);
 		writeCount(output, bytes.length);
 		output.write(bytes);
 	}
 
-	static function readString(input:BytesInput, limit:Int):String {
+	static function readString(input:ByteReader, limit:Int):String {
 		var length = readCount(input);
 		if (length > limit - input.position)
 			throw new InternalError("Truncated native type descriptor artifact");
 		return input.readString(length);
 	}
 
-	static function writeNullableInt(output:BytesOutput, value:Null<Int>):Void {
+	static function writeNullableInt(output:ByteWriter, value:Null<Int>):Void {
 		if (value == null)
 			output.writeByte(0);
 		else {
@@ -596,30 +595,30 @@ class NativeTypeDescriptorCodec {
 		}
 	}
 
-	static function readNullableInt(input:BytesInput):Null<Int>
+	static function readNullableInt(input:ByteReader):Null<Int>
 		return switch input.readByte() {
 			case 0: null;
 			case 1: input.readInt32();
 			case _: throw new InternalError("Invalid nullable integer in native type descriptor artifact");
 		};
 
-	static function writeBool(output:BytesOutput, value:Bool):Void
+	static function writeBool(output:ByteWriter, value:Bool):Void
 		output.writeByte(value ? 1 : 0);
 
-	static function readBool(input:BytesInput):Bool
+	static function readBool(input:ByteReader):Bool
 		return switch input.readByte() {
 			case 0: false;
 			case 1: true;
 			case _: throw new InternalError("Invalid boolean in native type descriptor artifact");
 		};
 
-	static function writeCount(output:BytesOutput, value:Int):Void {
+	static function writeCount(output:ByteWriter, value:Int):Void {
 		if (value < 0 || value > MAX_ITEMS)
 			throw new InternalError('Native type descriptor item count $value is out of range');
 		output.writeInt32(value);
 	}
 
-	static function readCount(input:BytesInput):Int {
+	static function readCount(input:ByteReader):Int {
 		var count = input.readInt32();
 		if (count < 0 || count > MAX_ITEMS)
 			throw new InternalError('Native type descriptor item count $count is out of range');

@@ -48,6 +48,12 @@ typedef struct {
 	int64_t size;
 	/* The last modification, in seconds since 1970-01-01 UTC. */
 	double modified;
+	/* The last change of its status (content, permissions, name), in the same seconds. */
+	double changed;
+	/* The device it is on and its number there: together they name one file. */
+	uint64_t device, file;
+	/* POSIX st_mode: the type and permission bits; on Windows, made from the attributes. */
+	int mode;
 } hx_fs_metadata;
 
 /* Called once per entry of a listing, with its name (not NUL-terminated) and kind. */

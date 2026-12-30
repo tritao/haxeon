@@ -1,5 +1,6 @@
 package editor.lsp;
 
+import compiler.core.DiskFiles;
 import compiler.core.CancellationToken;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
@@ -19,8 +20,6 @@ import std.schema.HxonAssist.HxonDiagnosticSeverity;
 import std.schema.HxonAssist.HxonScan;
 import std.schema.HxonAssist.HxonScanPart;
 import std.schema.Schema;
-import sys.FileSystem;
-import sys.io.File;
 import workspace.FileUri;
 import workspace.ProjectWorkspace;
 
@@ -207,7 +206,7 @@ class LspHxon {
 			var key = Paths.key(path);
 			files.remove(key);
 			programCache.remove(key);
-			if (!FileSystem.exists(path))
+			if (!DiskFiles.exists(path))
 				catalog = null;
 		}
 		if (!opened.keys().hasNext())
@@ -268,7 +267,7 @@ class LspHxon {
 			if (read != null && read.compare(stamp) == 0)
 				return known;
 		}
-		var text:Null<String> = try File.getContent(path) catch (_:Exception) null;
+		var text:Null<String> = try DiskFiles.readText(path) catch (_:Exception) null;
 		return text == null ? null : remember(key, path, text, stamp, new SourceFile(path, text), known);
 	}
 
@@ -346,7 +345,7 @@ class LspHxon {
 	/** The nearest directory around `path` with a manifest. */
 	static function projectRoot(path:String):Null<String> {
 		for (ancestor in Path.of(path).ancestors().slice(1))
-			if (FileSystem.exists(ancestor.join("haxeon.toml")))
+			if (DiskFiles.exists(ancestor.join("haxeon.toml")))
 				return ancestor;
 		return null;
 	}
@@ -355,11 +354,11 @@ class LspHxon {
 		var queue = [root], next = 0;
 		while (next < queue.length && next < DIRECTORY_LIMIT) {
 			var directory = queue[next++],
-				resolved = try Paths.resolvedKey(FileSystem.fullPath(directory)) catch (_:Exception) continue;
+				resolved = try Paths.resolvedKey(DiskFiles.fullPath(directory)) catch (_:Exception) continue;
 			if (visited.exists(resolved))
 				continue;
 			visited.set(resolved, true);
-			var names = try FileSystem.readDirectory(directory) catch (_:Exception) continue;
+			var names = try DiskFiles.readDirectory(directory) catch (_:Exception) continue;
 			names.sort(Reflect.compare);
 			for (name in names) {
 				var path = Paths.normalize(Paths.join([directory, name]));
@@ -369,7 +368,7 @@ class LspHxon {
 					declaredSchemas(path, into, visited);
 				else if (deep && !name.startsWith(".") && name != "node_modules" && name != "build"
 					&& name != "out"
-					&& (try FileSystem.isDirectory(path) catch (_:Exception) false))
+					&& (try DiskFiles.isDirectory(path) catch (_:Exception) false))
 					queue.push(path);
 			}
 		}
@@ -378,7 +377,7 @@ class LspHxon {
 	/** The schemas the manifest at `path` generates code from, plus generated shader `.schema.hxon` files. */
 	static function declaredSchemas(path:String, into:HxonCatalog, visited:Map<String, Bool>):Void {
 		try {
-			var text = File.getContent(path);
+			var text = DiskFiles.readText(path);
 			var hasGenerator = text.contains("hxon-schema");
 			var hasOutputDir = text.contains("outputDir");
 			var outputDir = PackageManifest.defaultOutputDir(path);
@@ -395,7 +394,7 @@ class LspHxon {
 			}
 			var buildRoot = Paths.isAbsolute(outputDir) ? Paths.normalize(outputDir) : importedPath(path, outputDir);
 			var generatedShaders = Paths.normalize(Paths.join([buildRoot, "host", "generated", "shaders"]));
-			if (FileSystem.exists(generatedShaders) && FileSystem.isDirectory(generatedShaders))
+			if (DiskFiles.exists(generatedShaders) && DiskFiles.isDirectory(generatedShaders))
 				search(generatedShaders, true, into, visited);
 		} catch (_:Exception) {
 			// The project's own configuration reports a manifest that does not parse.

@@ -107,6 +107,18 @@ internal extern function nativeErrorMessage():String;
 @:hlNative("haxeon_runtime", "__net_stream_error")
 internal extern function nativeStreamError():Int;
 
+/**
+ * Waits up to `timeoutSeconds` (negative: without limit) until `socket` can be read without waiting. `polled` is the
+ * socket's own one-element array, so that polling in a loop allocates nothing for it.
+ */
+internal function waitReadable(polled:Array<Null<SocketHandle>>, socket:SocketHandle,
+		timeoutSeconds:Float):Result<Bool, IoError> {
+	polled[0] = socket;
+	if (!poll(polled, null, null, milliseconds(timeoutSeconds)))
+		return Err(lastStreamError());
+	return Ok(polled[0] != null);
+}
+
 /** Why the last opening on this thread failed. */
 internal function lastError():NetError
 	return switch nativeError() {

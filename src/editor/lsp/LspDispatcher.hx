@@ -3,9 +3,9 @@ package editor.lsp;
 import compiler.core.InternalError;
 import compiler.driver.ProcessMemory;
 import haxe.Json;
-import sys.thread.Condition;
-import sys.thread.Lock;
-import sys.thread.Thread;
+import std.thread.Condition;
+import std.thread.Semaphore;
+import std.thread.Thread;
 
 private typedef LspDispatchTask = {
 	final message:String;
@@ -44,10 +44,10 @@ class LspDispatcher {
 	final background:Array<LspDispatchTask> = [];
 	final available = new Condition();
 
-	/** Released with every task queued: the wait with a limit that `Condition` has not under every compiler (`settle`). */
-	final arrived = new Lock();
-	final debounceWake = new Lock();
-	final debounceStopped = new Lock();
+	/** Released with every task queued, for a wait with a limit (`settle`). */
+	final arrived = new Semaphore();
+	final debounceWake = new Semaphore();
+	final debounceStopped = new Semaphore();
 	final syntax:LspSyntaxLane;
 	final hxon:LspHxonLane;
 
@@ -56,7 +56,7 @@ class LspDispatcher {
 
 	/** Whether the client asked to shut down (the reader thread's): the worker refuses every request after. */
 	var shuttingDown = false;
-	final stopped = new Lock();
+	final stopped = new Semaphore();
 	var debounceGeneration = 0;
 	var workspaceIndexScheduled = false;
 	var diagnosticsPending = false;
@@ -76,16 +76,9 @@ class LspDispatcher {
 		protocol.enableProfilerNotifications(emit);
 		syntax = new LspSyntaxLane(protocol, emit);
 		hxon = new LspHxonLane(protocol, emit, debounceSeconds, wakeForGarbage);
-		Thread.create(() -> {
-			std.thread.Thread.nameCurrent("haxeon.lsp.dispatch");
-			// Requests and diagnostics as the person types: else a loaded machine may answer them from efficiency cores.
-			std.thread.Thread.setCurrentUrgency(Interactive);
-			run();
-		});
-		Thread.create(() -> {
-			std.thread.Thread.nameCurrent("haxeon.lsp.debounce");
-			runDebounce();
-		});
+		// Requests and diagnostics as the person types: else a loaded machine may answer them from efficiency cores.
+		_ = Thread.spawn("haxeon.lsp.dispatch", () -> run(), Interactive);
+		_ = Thread.spawn("haxeon.lsp.debounce", () -> runDebounce());
 	}
 
 	/** Enqueue one message. Returns true when it is an exit notification. */
@@ -243,8 +236,8 @@ class LspDispatcher {
 		});
 		announce();
 		available.release();
-		stopped.wait();
-		debounceStopped.wait();
+		stopped.acquire();
+		debounceStopped.acquire();
 		syntax.finish();
 		hxon.finish();
 		protocol.dispose();
@@ -254,7 +247,7 @@ class LspDispatcher {
 		try {
 			while (true) {
 				// A request whose analysis overflowed the stack answered with an error; the next one must find the guard page back.
-				std.thread.Thread.recoverStackOverflow();
+				Thread.recoverStackOverflow();
 				var task = dequeue();
 				if (task.stop)
 					break;
@@ -383,7 +376,7 @@ class LspDispatcher {
 			return;
 		}
 		while (!finished && queued() >= capacity)
-			available.wait();
+			_ = available.wait();
 		if (finished) {
 			available.release();
 			return;
@@ -433,13 +426,13 @@ class LspDispatcher {
 
 	function runDebounce():Void {
 		while (true) {
-			debounceWake.wait();
+			debounceWake.acquire();
 			var done = false;
 			while (true) {
 				available.acquire();
 				done = finished;
 				available.release();
-				if (done || !debounceWake.wait(debounceSeconds))
+				if (done || !debounceWake.tryAcquire(debounceSeconds))
 					break;
 			}
 			if (done)
@@ -470,7 +463,7 @@ class LspDispatcher {
 	function enqueue(task:LspDispatchTask, queue:Array<LspDispatchTask>):Bool {
 		available.acquire();
 		while (!finished && queued() >= capacity)
-			available.wait();
+			_ = available.wait();
 		if (finished) {
 			available.release();
 			return false;
@@ -502,9 +495,9 @@ class LspDispatcher {
 	 * left. Messages are queued meanwhile, and the next one waits for no more than that.
 	 */
 	function settle():Void {
-		while (arrived.wait(0)) {}
+		while (arrived.tryAcquire(0)) {}
 		available.release();
-		if (!arrived.wait(IDLE_SECONDS))
+		if (!arrived.tryAcquire(IDLE_SECONDS))
 			ProcessMemory.whileEditorIdle();
 		available.acquire();
 	}
@@ -551,7 +544,7 @@ class LspDispatcher {
 				if (ProcessMemory.editorHasGarbage())
 					settle();
 				else
-					available.wait();
+					_ = available.wait();
 				continue;
 			}
 			// Only workspace indexing is left: diagnostics were taken above.

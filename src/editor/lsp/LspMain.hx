@@ -1,15 +1,19 @@
 package editor.lsp;
 
-import std.text.StringBuilder;
+import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import compiler.driver.ProcessMemory;
 import std.bytes.Bytes;
-import haxe.io.Eof;
+import std.io.BufferedReader;
+import std.io.Stdio;
+import std.process.Environment;
+import std.text.StringBuilder;
+import std.thread.Mutex;
 
 /** Standard Language Server Protocol entry point over stdio: `haxeon lsp`. */
 class LspMain {
 	static function main():Void
-		run(Sys.args());
+		run(Environment.arguments());
 
 	/**
 	 * Serves one client on standard input and output until it exits. `--stdlib=PATH` names the standard library, as `haxeon lsp`
@@ -41,7 +45,7 @@ class LspMain {
 				checkSessions = false;
 			else
 				throw new InternalError('Unexpected lsp argument "$argument"');
-		std.io.Stdio.setBinary();
+		Stdio.setBinary();
 		final warmLimit = warmProjects;
 		// The editor's own compiler, and any cache it loads, is made only when a request no check session serves needs it.
 		var protocol = new LspProtocol(stdlib,
@@ -51,16 +55,16 @@ class LspMain {
 					service.configurationCompilerLimit = warmLimit;
 				service;
 			}, checkSessions),
-				input = Sys.stdin(),
-				output = Sys.stdout(),
-				outputMutex = new sys.thread.Mutex(),
+				input = BufferedReader(Stdio.stdin()),
+				output = Stdio.stdout(),
+				outputMutex = new Mutex(),
 				dispatcher = new LspDispatcher(protocol, response -> {
 			var bytes = Bytes.ofString(escapeControlCharacters(response));
 			outputMutex.acquire();
 			try {
-				output.writeString('Content-Length: ${bytes.length}\r\n\r\n');
-				output.write(bytes);
-				output.flush();
+				DiskFiles.written(output.writeText('Content-Length: ${bytes.length}\r\n\r\n'));
+				DiskFiles.written(output.write(bytes));
+				DiskFiles.written(output.flush());
 			} catch (error:Exception) {
 				outputMutex.release();
 				throw error;
@@ -68,31 +72,50 @@ class LspMain {
 			outputMutex.release();
 		});
 		while (true) {
-			var contentLength = -1;
-			try {
-				while (true) {
-					var header = input.readLine();
-					if (header.isEmpty())
-						break;
-					var lower = header.toLowerCase();
-					if (lower.startsWith("content-length:"))
-						contentLength = Std.parseInt(lower.removePrefix("content-length:").trim()) ?? -1;
+			var contentLength = -1, ended = false;
+			while (true) {
+				// An input that ends or fails ends the session.
+				var header = switch input.readLine() {
+					case Ok(line): line;
+					case Err(_): null;
 				}
-			} catch (_:Eof) {
-				break;
+				if (header == null) {
+					ended = true;
+					break;
+				}
+				if (header.isEmpty())
+					break;
+				var lower = header.toLowerCase();
+				if (lower.startsWith("content-length:"))
+					contentLength = Std.parseInt(lower.removePrefix("content-length:").trim()) ?? -1;
 			}
+			if (ended)
+				break;
 			if (contentLength < 0)
 				continue;
-			var message:String;
-			try
-				message = input.readString(contentLength)
-			catch (_:Eof)
+			var message = readMessage(input, contentLength);
+			if (message == null)
 				break;
 			if (dispatcher.dispatch(message))
 				break;
 		}
 		dispatcher.finish();
 		return 0;
+	}
+
+	/** The next `length` bytes of input as a message, or null when the input ends or fails before them. */
+	static function readMessage(input:BufferedReader, length:Int):Null<String> {
+		var bytes = Bytes.alloc(length), done = 0;
+		while (done < length) {
+			var count = switch input.read(bytes, done, length - done) {
+				case Ok(count): count;
+				case Err(_): 0;
+			}
+			if (count == 0)
+				return null;
+			done += count;
+		}
+		return bytes.toString();
 	}
 
 	/** Upstream Haxe's JSON printer leaves C0 controls raw; JSON strings require them escaped. */

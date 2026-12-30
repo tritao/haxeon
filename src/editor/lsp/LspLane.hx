@@ -1,9 +1,9 @@
 package editor.lsp;
 
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
 import std.thread.Thread.ThreadUrgency;
-import sys.thread.Lock;
-import sys.thread.Mutex;
-import sys.thread.Thread;
 
 /**
  * A thread that handles messages one at a time, in the order they were submitted, apart from the compiler's worker. What the
@@ -20,9 +20,9 @@ class LspLane<T> {
 	final mutex = new Mutex();
 
 	/** Released once for each message, and once when the lane closes. */
-	final arrived = new Lock();
+	final arrived = new Semaphore();
 
-	final stopped = new Lock();
+	final stopped = new Semaphore();
 	var closed = false;
 
 	public function new(name:String, @:escaping handle:(T) -> Void, @:escaping due:() -> Null<Float>,
@@ -30,11 +30,7 @@ class LspLane<T> {
 		this.handle = handle;
 		this.due = due;
 		this.idle = idle;
-		Thread.create(() -> {
-			std.thread.Thread.nameCurrent(name);
-			std.thread.Thread.setCurrentUrgency(ThreadUrgency.Interactive);
-			run();
-		});
+		_ = Thread.spawn(name, () -> run(), ThreadUrgency.Interactive);
 	}
 
 	/** Queues `message`. False once the lane is closed, which never handles it. */
@@ -55,19 +51,19 @@ class LspLane<T> {
 		closed = true;
 		mutex.release();
 		arrived.release();
-		stopped.wait();
+		stopped.acquire();
 	}
 
 	function run():Void {
 		try {
 			while (true) {
 				// A handler that overflowed the stack answered with an error; the next one must find the guard page back.
-				std.thread.Thread.recoverStackOverflow();
+				Thread.recoverStackOverflow();
 				var deadline = due(), woken = true;
 				if (deadline == null)
-					arrived.wait();
+					arrived.acquire();
 				else
-					woken = arrived.wait(Math.max(0, deadline - Sys.time()));
+					woken = arrived.tryAcquire(Math.max(0, deadline - Sys.time()));
 				if (!woken) {
 					idle();
 					continue;

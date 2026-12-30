@@ -1,5 +1,7 @@
 package editor.lsp;
 
+import compiler.core.DiskFiles;
+import platform.HostFiles;
 import compiler.Compiler;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
@@ -25,8 +27,6 @@ import lint.ModuleLint;
 import lint.ModuleLint.ModuleFinding;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
-import sys.FileSystem;
-import sys.io.File;
 import workspace.WorkspaceFiles;
 
 /** One byte-offset text edit belonging to a lint quick fix. */
@@ -263,7 +263,7 @@ class LspLint {
 				workspace = manifest == null ? null : PackageManifest.workspaceFileOf(manifest);
 			if (workspace == null)
 				return rules;
-			var stat = FileSystem.stat(workspace), time = stat.mtime.getTime(), known = workspaces.get(workspace);
+			var stat = HostFiles.status(workspace), time = stat.modifiedMilliseconds, known = workspaces.get(workspace);
 			if (known == null || known.time != time || known.size != stat.size) {
 				known = {
 					time: time,
@@ -465,8 +465,8 @@ class LspLint {
 		var manifest = try LintCommand.nearestManifest(path) catch (_:Exception) null;
 		if (manifest != null) {
 			try {
-				var key = FileSystem.absolutePath(manifest);
-				var lintManifest = PackageManifest.parseLint(key, File.getContent(key));
+				var key = DiskFiles.absolutePath(manifest);
+				var lintManifest = PackageManifest.parseLint(key, DiskFiles.readText(key));
 				if (lintManifest != null)
 					return lintManifest.resolveRules();
 			} catch (_:Exception) {}
@@ -494,13 +494,13 @@ class LspLint {
 	}
 
 	static function manifestRoots(manifest:String, visiting:Array<String>):Array<LintRoot> {
-		var key:Null<String> = try FileSystem.absolutePath(manifest) catch (_:Exception) null;
+		var key:Null<String> = try DiskFiles.absolutePath(manifest) catch (_:Exception) null;
 		if (key == null || visiting.indexOf(key) >= 0)
 			return [];
 		visiting.push(key);
 		var roots:Array<LintRoot> = [], directory = Paths.directory(key), raw:Dynamic = null;
 		try
-			raw = PackageManifest.decodeResolved(key, File.getContent(key))
+			raw = PackageManifest.decodeResolved(key, DiskFiles.readText(key))
 		catch (_:Exception) {}
 		if (raw != null) {
 			var sourceRoots:Null<Array<String>> = raw.sourceRoots;
@@ -576,11 +576,11 @@ class LspLint {
 		proceed(token);
 		var source:Null<String> = openText != null ? openText(path) : null;
 		if (source == null) {
-			if (!FileSystem.exists(path) || FileSystem.isDirectory(path)) {
+			if (!DiskFiles.exists(path) || DiskFiles.isDirectory(path)) {
 				programs.set(path, null);
 				return null;
 			}
-			source = try File.getContent(path) catch (_:Exception) null;
+			source = try DiskFiles.readText(path) catch (_:Exception) null;
 			if (source == null) {
 				programs.set(path, null);
 				return null;

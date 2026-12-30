@@ -118,6 +118,12 @@ function files(base:Path):Int {
 	var described = Files.metadata(file).unwrap();
 	if (!described.isFile() || described.size != 12 || described.modified <= 0)
 		return 12;
+	// The type bits of `st_mode` say a regular file.
+	if (described.changed < 0 || described.mode & 0xF000 != 0x8000)
+		return 9;
+	var absolute = Files.absolute(base.join("missing.txt")).unwrap();
+	if (absolute.name() != "missing.txt" || !Files.absolute("x").unwrap().isAbsolute())
+		return 8;
 	if (failure(Files.create(file, Bytes.ofString("again"))) != "already exists"
 		|| Files.readText(file).unwrapOr("") != "first second")
 		return 13;

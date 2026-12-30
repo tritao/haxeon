@@ -1,9 +1,11 @@
 package compiler.driver;
 
 import compiler.core.Parallel;
+import std.io.Stdio;
 import std.memory.Collector;
 import std.memory.CollectorMode;
 import std.memory.CollectorPolicy;
+import std.process.Environment;
 
 /**
  * The garbage collector's policy for a compiler process, chosen by what the process is.
@@ -90,8 +92,9 @@ class ProcessMemory {
 	public static function compileServer():Void {
 		Collector.allowMoving();
 		applyProfile("server");
-		if (Sys.getEnv("HAXEON_GC_PROFILE") == null && Sys.getEnv("HAXEON_GC_CONCURRENT_MARK") == null
-			&& Sys.getEnv("HL_GC_CONCURRENT_MARK") == null && Collector.concurrentMark()) {
+		if (Environment.variable("HAXEON_GC_PROFILE") == null
+			&& Environment.variable("HAXEON_GC_CONCURRENT_MARK") == null
+			&& Environment.variable("HL_GC_CONCURRENT_MARK") == null && Collector.concurrentMark()) {
 			Collector.setPolicy(AutoYoung);
 			concurrentMarkAfterRequest = true;
 		}
@@ -168,7 +171,7 @@ class ProcessMemory {
 	}
 
 	static function applyProfile(defaultProfile:String):Void {
-		var requested = Sys.getEnv("HAXEON_GC_PROFILE");
+		var requested = Environment.variable("HAXEON_GC_PROFILE");
 		var profile = (requested != null
 			&& StringTools.trim(requested) != "") ? StringTools.trim(requested).toLowerCase() : defaultProfile;
 		switch profile {
@@ -215,12 +218,12 @@ class ProcessMemory {
 			Collector.setEvacuationSparsity(evacSparsity);
 		var concurrentMark = parseBoolEnv("HAXEON_GC_CONCURRENT_MARK");
 		if (concurrentMark != null && !Collector.setPolicy(concurrentMark ? ConcurrentMark : AutoYoung))
-			Sys.stderr()
-				.writeString("haxeon: HAXEON_GC_CONCURRENT_MARK=1 is ignored: this runtime keeps concurrent marking off (see HL_GC_CONCURRENT_MARK)\n");
+			_ = Stdio.stderr()
+				.writeText("haxeon: HAXEON_GC_CONCURRENT_MARK=1 is ignored: this runtime keeps concurrent marking off (see HL_GC_CONCURRENT_MARK)\n");
 	}
 
 	static function parseFloatEnv(name:String):Null<Float> {
-		var raw = Sys.getEnv(name);
+		var raw = Environment.variable(name);
 		if (raw == null)
 			return null;
 		var value = Std.parseFloat(StringTools.trim(raw));
@@ -228,7 +231,7 @@ class ProcessMemory {
 	}
 
 	static function parseBoolEnv(name:String):Null<Bool> {
-		var raw = Sys.getEnv(name);
+		var raw = Environment.variable(name);
 		if (raw == null)
 			return null;
 		return switch StringTools.trim(raw).toLowerCase() {

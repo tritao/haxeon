@@ -1,10 +1,11 @@
 package compiler.driver;
 
+import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import haxe.Json;
-import haxe.io.Input;
-import haxe.io.Output;
 import std.bytes.Bytes;
+import std.io.Reader;
+import std.io.Writer;
 
 /**
  * How a client reaches a compile server: the rendezvous file the server publishes once it listens, replaced atomically and
@@ -529,7 +530,7 @@ class CompilerServerProtocol {
 		};
 	}
 
-	public static function writeRequest(output:Output, token:String, request:CompilerServerRequest):Void {
+	public static function writeRequest(output:Writer, token:String, request:CompilerServerRequest):Void {
 		var bytes = Bytes.ofString(Json.stringify(switch request {
 			case Compile(arguments): {token: token, arguments: arguments};
 			case Background(arguments): {token: token, arguments: arguments, background: true};
@@ -545,16 +546,16 @@ class CompilerServerProtocol {
 		var framed = Bytes.alloc(4 + bytes.length);
 		framed.setInt32(0, bytes.length);
 		framed.blit(4, bytes, 0, bytes.length);
-		output.write(framed);
-		output.flush();
+		DiskFiles.written(output.write(framed));
+		DiskFiles.written(output.flush());
 	}
 
 	/** Reads one request; throws when it is malformed or does not carry `token`. */
-	public static function readRequest(input:Input, token:String):CompilerServerRequest {
-		var length = input.readInt32();
+	public static function readRequest(input:Reader, token:String):CompilerServerRequest {
+		var length = readExactly(input, 4).getInt32(0);
 		if (length <= 0 || length > MAX_REQUEST_BYTES)
 			throw new InternalError("Invalid compiler request length");
-		var value:Dynamic = Json.parse(input.readString(length));
+		var value:Dynamic = Json.parse(readExactly(input, length).toString());
 		if (value.token != token)
 			throw new InternalError("Invalid compiler session token");
 		if (value.retire == true)
@@ -581,6 +582,21 @@ class CompilerServerProtocol {
 		if (value.query != null)
 			return Query(arguments, readQuery(value.query));
 		return value.background == true ? Background(arguments) : Compile(arguments);
+	}
+
+	/** The next `length` bytes of a request; throws when the connection ends or fails before them. */
+	static function readExactly(input:Reader, length:Int):Bytes {
+		var bytes = Bytes.alloc(length), done = 0;
+		while (done < length) {
+			var count = switch input.read(bytes, done, length - done) {
+				case Ok(count): count;
+				case Err(error): throw new InternalError('Could not read a compiler request: ${error.describe()}');
+			}
+			if (count == 0)
+				throw new InternalError("The compiler request ended early");
+			done += count;
+		}
+		return bytes;
 	}
 
 	static function readLint(value:Dynamic):LintRequest {
@@ -873,15 +889,15 @@ class CompilerServerProtocol {
 		};
 	}
 
-	public static function writeResponse(output:Output, response:CompilerServerResponse):Void {
-		output.writeString(Json.stringify(switch response {
+	public static function writeResponse(output:Writer, response:CompilerServerResponse):Void {
+		DiskFiles.written(output.writeText(Json.stringify(switch response {
 			case Message(text): {message: text};
 			case Diagnostics(text): {diagnostics: text};
 			case FileDiagnostics(file, diagnostics): {file: file, fileDiagnostics: diagnostics};
 			case QueryAnswer(answer): {answer: answer};
 			case Status(code): {status: code};
-		}) + "\n");
-		output.flush();
+		}) + "\n"));
+		DiskFiles.written(output.flush());
 	}
 
 	/** What a response line says; throws when it is neither a message nor a status. */

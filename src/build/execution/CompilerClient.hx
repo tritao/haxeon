@@ -24,15 +24,14 @@ import project.Sdk;
 import std.bytes.Bytes;
 import std.fs.FileTree;
 import std.fs.Files;
+import std.net.TcpStream;
 import std.process.Command;
 import std.process.Environment;
 import std.process.ShellQuote;
 import std.time.Clock;
-import sys.net.Host;
-import sys.net.Socket;
 
 private typedef Connection = {
-	final socket:Socket;
+	final socket:TcpStream;
 	final token:String;
 }
 
@@ -292,13 +291,13 @@ class CompilerClient {
 					session.workerPings.set(statePath, Clock.unixTime());
 				var socket = connection.socket,
 					sent = background ? arguments : withQueryStore(arguments, buildRoot, home);
-				socket.setTimeout(600);
-				CompilerServerProtocol.writeRequest(socket.output, connection.token,
+				setTimeouts(socket, 600);
+				CompilerServerProtocol.writeRequest(socket, connection.token,
 					background ? Background(sent) : lint != null ? lint.request(sent) : Compile(sent));
 				if (release != null)
 					release();
 				release = null;
-				var responses = new CompilerServerResponses(socket.input);
+				var responses = new CompilerServerResponses(socket);
 				while (true) {
 					var response = responses.next();
 					received = true;
@@ -316,7 +315,7 @@ class CompilerClient {
 						case FileDiagnostics(_, _) | QueryAnswer(_):
 							throw new InternalError("A compile server answered a build as it answers an editor");
 						case Status(code):
-							socket.close();
+							_ = socket.close();
 							connection = null;
 							if (release != null)
 								release();
@@ -350,7 +349,7 @@ class CompilerClient {
 					releaseStart();
 				if (connection != null)
 					try
-						connection.socket.close()
+						_ = connection.socket.close()
 					catch (_:Exception) {}
 				// A connection queued at idle shutdown closes after the worker drops its rendezvous and saves history.
 				if (!retried && !received && connection != null && statePath != null) {
@@ -418,10 +417,10 @@ class CompilerClient {
 			if (connection == null)
 				throw new InternalError("One-shot compiler server did not become ready; see " + logPath);
 			var socket = connection.socket;
-			socket.setTimeout(600);
-			CompilerServerProtocol.writeRequest(socket.output, connection.token,
+			setTimeouts(socket, 600);
+			CompilerServerProtocol.writeRequest(socket, connection.token,
 				Compile(withQueryStore(arguments, buildRoot, home)));
-			var responses = new CompilerServerResponses(socket.input);
+			var responses = new CompilerServerResponses(socket);
 			while (true) {
 				switch responses.next() {
 					case Message(text):
@@ -431,7 +430,7 @@ class CompilerClient {
 					case FileDiagnostics(_, _) | QueryAnswer(_):
 						throw new InternalError("A compile server answered a build as it answers an editor");
 					case Status(code):
-						socket.close();
+						_ = socket.close();
 						connection = null;
 						if (outputKey != null && code == 0)
 							recordPeak(directory, outputKey, statePath);
@@ -449,7 +448,7 @@ class CompilerClient {
 		} catch (error:Exception) {
 			if (connection != null)
 				try
-					connection.socket.close()
+					_ = connection.socket.close()
 				catch (_:Exception) {}
 			if (releaseMemory != null)
 				releaseMemory();
@@ -564,11 +563,11 @@ class CompilerClient {
 		if (connection == null)
 			return null;
 		try {
-			CompilerServerProtocol.writeRequest(connection.socket.output, connection.token, Ping);
-			connection.socket.close();
+			CompilerServerProtocol.writeRequest(connection.socket, connection.token, Ping);
+			_ = connection.socket.close();
 		} catch (_:Exception) {
 			try
-				connection.socket.close()
+				_ = connection.socket.close()
 			catch (_:Exception) {}
 			return null;
 		}
@@ -585,19 +584,26 @@ class CompilerClient {
 		var state = readState(statePath);
 		if (state == null || (retirement && !state.canRetire))
 			return null;
-		var socket:Null<Socket> = null;
+		var socket:Null<TcpStream> = null;
 		try {
-			socket = new Socket();
-			socket.setTimeout(0.2);
-			socket.connect(new Host("127.0.0.1"), state.port);
-			return {socket: socket, token: state.token};
+			var opened = switch TcpStream.connectTo("127.0.0.1", state.port, 0.2) {
+				case Ok(stream): stream;
+				case Err(_): return null;
+			}
+			socket = opened;
+			setTimeouts(opened, 0.2);
+			return {socket: opened, token: state.token};
 		} catch (_:Exception) {
 			if (socket != null)
-				try
-					socket.close()
-				catch (_:Exception) {}
+				_ = socket.close();
 			return null;
 		}
+	}
+
+	/** Makes reads and writes on `socket` fail after waiting `seconds`. */
+	static function setTimeouts(socket:TcpStream, seconds:Float):Void {
+		socket.setReadTimeout(seconds).unwrap();
+		socket.setWriteTimeout(seconds).unwrap();
 	}
 
 	static function hexDigit(code:Int):Int
@@ -856,29 +862,29 @@ class CompilerClient {
 			return false;
 		var socket = connection.socket;
 		try {
-			socket.setTimeout(600);
-			CompilerServerProtocol.writeRequest(socket.output, connection.token, request);
+			setTimeouts(socket, 600);
+			CompilerServerProtocol.writeRequest(socket, connection.token, request);
 			// The whole answer is written at once when the request is served: until then it can be given up.
 			while (true) {
 				if (token != null && token.cancelled) {
-					socket.close();
+					_ = socket.close();
 					return false;
 				}
-				if (Socket.select([socket], [], [], 0.05).read.length > 0)
+				if (socket.waitReadable(0.05).unwrap())
 					break;
 			}
-			var responses = new CompilerServerResponses(socket.input);
+			var responses = new CompilerServerResponses(socket);
 			while (true)
 				switch responses.next() {
 					case Status(code):
-						socket.close();
+						_ = socket.close();
 						return code == 0;
 					case response:
 						take(response);
 				}
 		} catch (_:Exception) {
 			try
-				socket.close()
+				_ = socket.close()
 			catch (_:Exception) {}
 			return false;
 		}
@@ -1476,7 +1482,7 @@ class CompilerClient {
 		var connection = connect(statePath);
 		if (connection == null)
 			return false;
-		connection.socket.close();
+		_ = connection.socket.close();
 		return true;
 	}
 
@@ -1497,14 +1503,14 @@ class CompilerClient {
 			return false;
 		var retired:Null<Bool> = null;
 		try {
-			CompilerServerProtocol.writeRequest(connection.socket.output, connection.token, Retire);
-			connection.socket.setTimeout(answerSeconds);
-			retired = switch new CompilerServerResponses(connection.socket.input).next() {
+			CompilerServerProtocol.writeRequest(connection.socket, connection.token, Retire);
+			setTimeouts(connection.socket, answerSeconds);
+			retired = switch new CompilerServerResponses(connection.socket).next() {
 				case Status(0): true;
 				case _: false;
 			};
 		} catch (_:Exception) {}
-		connection.socket.close();
+		_ = connection.socket.close();
 		return retired;
 	}
 }

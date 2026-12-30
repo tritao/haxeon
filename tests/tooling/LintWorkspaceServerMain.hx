@@ -7,10 +7,9 @@ import lint.LintCompilers;
 import lint.TypedLint;
 import lint.TypedLint.TypedLintReport;
 import std.fs.FileTree;
+import std.net.TcpStream;
 import sys.FileSystem;
 import sys.io.File;
-import sys.net.Host;
-import sys.net.Socket;
 import sys.thread.Thread;
 
 private typedef Answer = {
@@ -317,18 +316,18 @@ class LintWorkspaceServerMain {
 		var state = CompilerServerProtocol.decodeState(File.getContent(statePath));
 		if (state == null)
 			throw new Exception("the server's state file does not describe it");
-		var socket = new Socket();
-		socket.connect(new Host("127.0.0.1"), state.port);
-		socket.setTimeout(600);
-		CompilerServerProtocol.writeRequest(socket.output, state.token, request);
-		var lines:Array<String> = [], errors:Array<String> = [], responses = new CompilerServerResponses(socket.input);
+		var socket = TcpStream.connectTo("127.0.0.1", state.port).unwrap();
+		socket.setReadTimeout(600).unwrap();
+		socket.setWriteTimeout(600).unwrap();
+		CompilerServerProtocol.writeRequest(socket, state.token, request);
+		var lines:Array<String> = [], errors:Array<String> = [], responses = new CompilerServerResponses(socket);
 		while (true)
 			switch responses.next() {
 				case Message(text): lines.push(text);
 				case Diagnostics(text): errors.push(text);
 				case FileDiagnostics(_, _) | QueryAnswer(_):
 				case Status(code):
-					socket.close();
+					_ = socket.close();
 					return {lines: lines, errors: errors, status: code};
 			}
 	}

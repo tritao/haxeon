@@ -2,6 +2,12 @@ package cli;
 
 import platform.Console;
 import platform.HostFiles;
+import std.bytes.Bytes;
+import std.net.IpAddress;
+import std.net.Shutdown;
+import std.net.SocketAddress;
+import std.net.TcpListener;
+import std.net.TcpStream;
 import std.time.Clock;
 import cli.diagnostics.AllocationCensus;
 import compiler.Compiler;
@@ -42,8 +48,6 @@ import std.fs.PublishedFile;
 import std.memory.Collector;
 import std.process.Environment;
 import std.random.SecureRandom;
-import sys.net.Host;
-import sys.net.Socket;
 
 /**
  * Private loopback worker for one project's build session. Exits after `HAXEON_COMPILER_IDLE_SECONDS`
@@ -116,18 +120,20 @@ class CompilerServer {
 		else
 			ProcessMemory.compileServer();
 		var token = SecureRandom.bytes(32).toHex();
-		var listener = new Socket(),
-			session = new CompilerSession(),
-			// What lints across projects typed (`LintWorkspace`), kept from one to the next.
-			lintCompilers = new LintCompilers(),
-			// What an editor's queries read of the session (`Query`), kept from one query to the next.
-			editorQueries = new compiler.service.EditorQueries();
-		listener.bind(new Host("127.0.0.1"), 0);
-		listener.listen(32);
+		var listener = switch TcpListener.bind(SocketAddress(IpAddress.parse("127.0.0.1")
+			?? throw Exception("127.0.0.1 is not an address"), 0), 32) {
+				case Ok(listener): listener;
+				case Err(error): throw Exception('Cannot listen for compile requests: ${error.describe()}');
+			},
+				session = new CompilerSession(),
+				// What lints across projects typed (`LintWorkspace`), kept from one to the next.
+				lintCompilers = new LintCompilers(),
+				// What an editor's queries read of the session (`Query`), kept from one query to the next.
+				editorQueries = new compiler.service.EditorQueries();
 		var idleSeconds = idleTimeout(), pauseSeconds = pauseTimeout(), deadNames = deadNamesKept();
 		// `idleSeconds` also tells clients how often to ping, and that this worker understands pings.
 		var descriptor = CompilerServerProtocol.encodeState({
-			port: listener.host().port,
+			port: listener.localAddress().unwrap().port,
 			token: token,
 			pid: Environment.id(),
 			idleSeconds: once ? 0 : idleSeconds,
@@ -141,7 +147,7 @@ class CompilerServer {
 		publishState();
 		var startedAt = Clock.unixTime(),
 			hadClient = false,
-			shutdown:Null<Socket> = null,
+			shutdown:Null<TcpStream> = null,
 			live = false,
 			onceBuilt:Null<CompilerRequest> = null;
 		try {
@@ -157,7 +163,7 @@ class CompilerServer {
 				var wait = Math.max(0, idleDeadline - Clock.unixTime());
 				if (compacts || evicts || session.hasUnrecordedLiveState() || session.hasDeferredQueryStore())
 					wait = Math.min(wait, pauseSeconds);
-				if (Socket.select([listener], [], [], wait).read.length == 0) {
+				if (!listener.waitReadable(wait).unwrap()) {
 					recordLiveState(session);
 					// A session that outgrew its program ends here, as it would once idle: the next request starts a worker from the
 					// store this one leaves. An owned worker is its owner's to end, and a live one holds its host's history.
@@ -188,16 +194,20 @@ class CompilerServer {
 					}
 					continue;
 				}
-				var client = listener.accept(), answered = false, activity = false, compiled = false, status = 0;
+				var client = listener.accept().unwrap(),
+					answered = false,
+					activity = false,
+					compiled = false,
+					status = 0;
 				// The request being served, once its arguments parsed: its diagnostics are printed as it asks.
 				var request:Null<CompilerRequest> = null;
 				// A request whose compile succeeded: its query store is written at the next pause (`saveQueryStore`).
 				var built:Null<CompilerRequest> = null;
 				// What a build left to write once its requester has the answer (`ServedCompile.afterReply`).
 				var afterReply:Null<() -> Void> = null;
-				client.setTimeout(600);
+				setTimeouts(client, 600);
 				try {
-					var incoming = CompilerServerProtocol.readRequest(client.input, token);
+					var incoming = CompilerServerProtocol.readRequest(client, token);
 					activity = true;
 					switch incoming {
 						case Retire if (live || (!hadClient && Clock.unixTime() - startedAt < STARTUP_GRACE_SECONDS)):
@@ -205,7 +215,7 @@ class CompilerServer {
 							// newly booted worker before its starter sends its first request.
 							activity = false;
 							send(client, Status(1));
-							client.close();
+							_ = client.close();
 							answered = true;
 						case Shutdown | Retire:
 							shutdown = client;
@@ -216,7 +226,7 @@ class CompilerServer {
 							// A watch session is still running; the request only counts as activity. The pinger does not wait for
 							// an answer, so none is sent.
 							answered = true;
-							client.close();
+							_ = client.close();
 						case Background(arguments):
 							hadClient = true;
 							if (once)
@@ -225,7 +235,7 @@ class CompilerServer {
 							// answered at once and the compile runs to completion with nobody waiting; later requests queue behind
 							// it.
 							send(client, Status(0));
-							client.close();
+							_ = client.close();
 							answered = true;
 							var started = Clock.unixTime(),
 								parsed = CompilerArguments.parse(once
@@ -287,7 +297,7 @@ class CompilerServer {
 							// An editor that gave up waiting (its pass was cancelled while a build ran) is not analysed for.
 							if (requesterGone(client)) {
 								answered = true;
-								client.close();
+								_ = client.close();
 							} else {
 								compiled = true;
 								analyzeConnected(client, parsed, analysis, session);
@@ -302,12 +312,12 @@ class CompilerServer {
 							// A query is not a compile: no collection after it, so the next keystroke's query is not held behind one.
 							if (requesterGone(client)) {
 								answered = true;
-								client.close();
+								_ = client.close();
 							} else {
 								queryConnected(client, parsed, query, session, editorQueries);
 								send(client, Status(0));
 								answered = true;
-								client.close();
+								_ = client.close();
 								editorQueries.indexWorkspace();
 							}
 					}
@@ -342,7 +352,7 @@ class CompilerServer {
 				if (!answered) {
 					if (compiled)
 						awaitRequesterClose(client);
-					client.close();
+					_ = client.close();
 				}
 				// Before the next request is accepted, so it finds the published module whole.
 				var finish = afterReply;
@@ -400,12 +410,12 @@ class CompilerServer {
 			if (HostFiles.readText(statePath) == descriptor)
 				HostFiles.deleteFile(statePath);
 		} catch (_:Exception) {}
-		listener.close();
+		_ = listener.close();
 		if (shutdown != null) {
 			try
 				send(shutdown, Status(0))
 			catch (_:Exception) {}
-			shutdown.close();
+			_ = shutdown.close();
 		}
 	}
 
@@ -413,7 +423,7 @@ class CompilerServer {
 	 * Compiles, or checks (`--no-output`), and publishes what the requester waits for. A disconnected requester cancels only
 	 * its own transaction, before the next request is accepted.
 	 */
-	static function compileConnected(client:Null<Socket>, request:CompilerRequest,
+	static function compileConnected(client:Null<TcpStream>, request:CompilerRequest,
 			session:CompilerSession):ServedCompile {
 		var cancellation = new CancellationToken();
 		var retyped = 0;
@@ -600,7 +610,7 @@ class CompilerServer {
 	 * it, typed, so the next check or lint of the project starts from it. The query store is not written for it, as it holds
 	 * nothing a build did not.
 	 */
-	static function lintConnected(client:Socket, request:CompilerRequest, lint:LintRequest,
+	static function lintConnected(client:TcpStream, request:CompilerRequest, lint:LintRequest,
 			session:CompilerSession):Int {
 		if (!request.noOutput)
 			throw new UsageError("A lint request prepares its session as a check does: its arguments take --no-output");
@@ -618,7 +628,7 @@ class CompilerServer {
 	 * Lints across projects with the compilers `kept` has, and leaves it those of this lint; returns the status `haxeon lint` exits
 	 * with, or `LINT_OUTSIDE_PROGRAM`, having sent nothing, when the lint could not be done here.
 	 */
-	static function lintWorkspaceConnected(client:Socket, lint:WorkspaceLintRequest, kept:LintCompilers):Int {
+	static function lintWorkspaceConnected(client:TcpStream, lint:WorkspaceLintRequest, kept:LintCompilers):Int {
 		var started = Clock.unixTime(), report:TypedLintReport;
 		kept.begin();
 		try {
@@ -654,7 +664,7 @@ class CompilerServer {
 	 * has not loaded gets none, and the editor analyses it itself. Nothing is built or published, and no query store is owed for
 	 * it.
 	 */
-	static function analyzeConnected(client:Socket, request:CompilerRequest, analysis:EditorAnalysis,
+	static function analyzeConnected(client:TcpStream, request:CompilerRequest, analysis:EditorAnalysis,
 			session:CompilerSession):Void
 		for (answer in editorDiagnostics(request, analysis, session))
 			send(client, FileDiagnostics(answer.file, answer.diagnostics));
@@ -737,7 +747,8 @@ class CompilerServer {
 	 * (`compiler.semantic.EditorModels`): the session's own analyses make none. A failed typing still answers, from what it typed.
 	 * A file the session has not loaded is answered `loaded: false`, and the editor answers it itself.
 	 */
-	static function queryConnected(client:Socket, request:CompilerRequest, query:EditorQuery, session:CompilerSession,
+	static function queryConnected(client:TcpStream, request:CompilerRequest, query:EditorQuery,
+			session:CompilerSession,
 			editorQueries:compiler.service.EditorQueries):Void {
 		if (!request.noOutput)
 			throw new UsageError("An editor's query prepares its session as a check does: its arguments take --no-output");
@@ -798,8 +809,8 @@ class CompilerServer {
 	 * request was cancelled while a build held the server). A client sends nothing after its request, so a readable connection is
 	 * one at its end.
 	 */
-	static function requesterGone(client:Socket):Bool
-		return try Socket.select([client], [], [], 0).read.length > 0 catch (_:Exception) true;
+	static function requesterGone(client:TcpStream):Bool
+		return try client.waitReadable(0).unwrap() catch (_:Exception) true;
 
 	/**
 	 * The diagnostics an editor shows for `state` after an analysis: its own, each warning at the level the request's rules give it
@@ -926,17 +937,15 @@ class CompilerServer {
 		Waits until `finished` (which waits up to REQUESTER_POLL_SECONDS) says the compile is done, watching `client` meanwhile:
 		a requester that closes the connection or sends anything, which the protocol never does, cancels it, and the wait goes on
 		until the compile stops. A background compile has no requester. It allocates nothing until then
-		(`Socket.readable`); it throws what polling the connection throws.
+		(`TcpStream.waitReadable`); it throws what polling the connection throws.
 	 **/
-	static function watchRequester(client:Null<Socket>, finished:() -> Bool, cancellation:CancellationToken):Void {
+	static function watchRequester(client:Null<TcpStream>, finished:() -> Bool, cancellation:CancellationToken):Void {
 		var watched = client;
 		if (watched != null)
 			while (!finished())
-				if (watched.readable(0)) {
+				if (watched.waitReadable(0).unwrap()) {
 					cancellation.cancel();
-					try
-						watched.input.readByte()
-					catch (_:Exception) {}
+					_ = watched.read(Bytes.alloc(1));
 					break;
 				}
 		while (!finished()) {}
@@ -952,18 +961,29 @@ class CompilerServer {
 		user's client closes on the status, which is when it would start anyway. A requester that keeps the connection open,
 		or keeps writing, is waited for `REQUESTER_CLOSE_SECONDS` at most.
 	 **/
-	static function awaitRequesterClose(client:Socket):Void {
+	static function awaitRequesterClose(client:TcpStream):Void {
 		var deadline = Clock.unixTime() + REQUESTER_CLOSE_SECONDS;
 		try {
-			client.shutdown(false, true);
-			client.setTimeout(REQUESTER_CLOSE_SECONDS);
+			client.shutdown(Shutdown.Write).unwrap();
+			setTimeouts(client, REQUESTER_CLOSE_SECONDS);
+			var byte = Bytes.alloc(1);
 			while (Clock.unixTime() < deadline)
-				client.input.readByte();
+				switch client.read(byte) {
+					case Ok(count) if (count > 0):
+					case _:
+						return;
+				}
 		} catch (_:Exception) {}
 	}
 
-	static function send(client:Socket, response:CompilerServerResponse):Void
-		CompilerServerProtocol.writeResponse(client.output, response);
+	static function send(client:TcpStream, response:CompilerServerResponse):Void
+		CompilerServerProtocol.writeResponse(client, response);
+
+	/** Makes reads and writes on `client` fail after waiting `seconds`. */
+	static function setTimeouts(client:TcpStream, seconds:Float):Void {
+		client.setReadTimeout(seconds).unwrap();
+		client.setWriteTimeout(seconds).unwrap();
+	}
 }
 
 /** A served compile or check: how many functions it typed again, and what it left to write after its answer. */

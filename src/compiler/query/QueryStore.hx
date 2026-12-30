@@ -516,8 +516,8 @@ class QueryStoreSegment {
 	}
 
 	/** Writes the segment to `output`. */
-	public function writeTo(output:haxe.io.Output):Void
-		compiler.core.SegmentedOutput.write(segments, output);
+	public function writeTo(output:std.io.Writer):Void
+		compiler.core.SegmentedOutput.writeStream(segments, output);
 
 	/** The segment in one buffer. */
 	public function bytes():Bytes

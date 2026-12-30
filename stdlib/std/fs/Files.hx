@@ -68,6 +68,23 @@ function linkMetadata(path:Path):Result<Metadata, FileError>
 	return Operations.metadata(null, path, false);
 
 /**
+ * `path` as an absolute path, without asking what it names: nothing need exist. On POSIX a relative path is joined onto
+ * the working directory as written, links and `..` left alone; on Windows the system resolves it (`GetFullPathName`),
+ * which also removes `..` and gives a path with no drive the current one. `canonical` resolves links.
+ */
+function absolute(path:Path):Result<Path, FileError> {
+	#if wasm
+	var found = FileNatives.absolute(path.toString());
+	return found == null ? Err(FileNatives.lastError()) : Ok(Path.of(found));
+	#else
+	if (std.process.Environment.operatingSystem() != std.process.OperatingSystem.Windows)
+		return Ok(path.isAbsolute() ? path : workingDirectory().join(path));
+	var found = FileNatives.absolute(path.toString());
+	return found == null ? Err(FileNatives.lastError()) : Ok(Path.of(found));
+	#end
+}
+
+/**
  * What `path` names, as one absolute path with every symbolic link on the way resolved: two paths to one entry answer
  * the same, so it keys what is cached by file. `NotFound` when nothing is there.
  */

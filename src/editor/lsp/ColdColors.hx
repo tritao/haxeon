@@ -8,6 +8,7 @@ import compiler.syntax.TokenTable;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspSyntax.SyntaxProjects;
 import haxe.Json;
+import std.thread.Mutex;
 import workspace.FileUri;
 
 /**
@@ -20,7 +21,7 @@ import workspace.FileUri;
  */
 @:allow(editor.lsp)
 class ColdColors {
-	final mutex = new sys.thread.Mutex();
+	final mutex = new Mutex();
 
 	/** The documents opened and not edited since, by URI, while the server is cold. */
 	final texts:Map<String, LspDocument> = [];

@@ -1,5 +1,7 @@
 package editor.lsp;
 
+import compiler.core.DiskFiles;
+import std.thread.Mutex;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
@@ -134,7 +136,7 @@ class LspProtocol {
 
 	/** The requests for semantic tokens an edit of their document cancelled (`supersedeColoring`), under `requestMutex`. */
 	final supersededRequests:Map<String, Bool> = [];
-	final requestMutex = new sys.thread.Mutex();
+	final requestMutex = new Mutex();
 	final refreshSupported:Map<String, Bool> = [];
 	final refreshPending:Map<String, String> = [];
 	final refreshQueued:Map<String, Bool> = [];
@@ -182,8 +184,8 @@ class LspProtocol {
 		standard library is the checkout's), else null.
 	 **/
 	static function bundledPackages(stdlib:String):Null<String> {
-		var directory = Paths.join([Paths.directory(sys.FileSystem.absolutePath(stdlib)), "packages"]);
-		return sys.FileSystem.exists(directory) && sys.FileSystem.isDirectory(directory) ? directory : null;
+		var directory = Paths.join([Paths.directory(DiskFiles.absolutePath(stdlib)), "packages"]);
+		return DiskFiles.exists(directory) && DiskFiles.isDirectory(directory) ? directory : null;
 	}
 
 	/** Handle one JSON-RPC message and return zero or more JSON-RPC messages. */

@@ -7,8 +7,7 @@ import profiler.DiagnosticsTypes.DiagnosticsHello;
 import profiler.DiagnosticsTypes.DiagnosticsMetadata;
 import profiler.DiagnosticsTypes.DiagnosticsStatus;
 import std.bytes.Bytes;
-import sys.net.Host;
-import sys.net.Socket;
+import std.net.TcpStream;
 
 /**
 	Synchronous, dependency-free client for the HashLink Diagnostics Interface (HLDI v2).
@@ -39,7 +38,7 @@ class DiagnosticsClient {
 
 	public var hello(default, null):DiagnosticsHello;
 
-	var socket:Socket;
+	final socket:TcpStream;
 	var nextRequestId = 1;
 	var closed = false;
 	final pushed:Array<DiagnosticsFrame> = [];
@@ -48,11 +47,14 @@ class DiagnosticsClient {
 		if (port <= 0 || port > 65535)
 			throw new InternalError('Invalid HLDI port $port');
 		hello = new DiagnosticsHello(0, 0, 0, 0);
-		socket = new Socket();
-		socket.setTimeout(timeoutSeconds);
+		socket = switch TcpStream.connectTo(host, port, timeoutSeconds) {
+			case Ok(stream): stream;
+			case Err(error): throw new InternalError('Failed to connect on $host:$port: ${error.describe()}');
+		}
 		var bytes:Bytes;
 		try {
-			socket.connect(new Host(host), port);
+			socket.setReadTimeout(timeoutSeconds).unwrap();
+			socket.setWriteTimeout(timeoutSeconds).unwrap();
 			bytes = readExact(16);
 		} catch (error:Exception) {
 			close();
@@ -116,7 +118,7 @@ class DiagnosticsClient {
 			return pushed.shift();
 		if (closed)
 			throw new InternalError("HLDI client is closed");
-		if (Socket.select([socket], [], [], timeoutSeconds).read.length == 0)
+		if (!socket.waitReadable(timeoutSeconds).unwrap())
 			return null;
 		var frame = readFrame();
 		if (frame.flags & FLAG_PUSH == 0)
@@ -137,9 +139,7 @@ class DiagnosticsClient {
 		if (closed)
 			return;
 		closed = true;
-		try
-			socket.close()
-		catch (_:Exception) {}
+		_ = socket.close();
 	}
 
 	function request(type:Int, payload:Bytes):Bytes {
@@ -154,10 +154,9 @@ class DiagnosticsClient {
 		header.set(1, type);
 		put32(header, 4, id);
 		put32(header, 8, payload.length);
-		socket.output.writeFullBytes(header, 0, header.length);
+		send(header);
 		if (payload.length != 0)
-			socket.output.writeFullBytes(payload, 0, payload.length);
-		socket.output.flush();
+			send(payload);
 
 		while (true) {
 			var frame = readFrame();
@@ -173,6 +172,13 @@ class DiagnosticsClient {
 			return frame.payload;
 		}
 	}
+
+	function send(bytes:Bytes):Void
+		switch socket.write(bytes) {
+			case Ok(_):
+			case Err(error):
+				throw new InternalError('HLDI write failed: ${error.describe()}');
+		}
 
 	function readFrame():{
 		service:Int,
@@ -202,7 +208,10 @@ class DiagnosticsClient {
 	function readExact(length:Int):Bytes {
 		var result = Bytes.alloc(length), position = 0;
 		while (position < length) {
-			var count = socket.input.readBytes(result, position, length - position);
+			var count = switch socket.read(result, position, length - position) {
+				case Ok(count): count;
+				case Err(error): throw new InternalError('HLDI read failed: ${error.describe()}');
+			}
 			if (count <= 0)
 				throw new InternalError("HLDI connection closed");
 			position += count;

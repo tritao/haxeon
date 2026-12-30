@@ -1306,10 +1306,10 @@ class BuildSystemMain {
 
 	/** Responses that arrive together, or in pieces, are read one by one. */
 	static function testServerResponses():Void {
-		var output = new haxe.io.BytesOutput(), long = StringTools.lpad("", "é", 9000);
+		var output = new CollectedBytes(), long = StringTools.lpad("", "é", 9000);
 		for (response in [Message("first"), Diagnostics(long), Status(3)])
 			CompilerServerProtocol.writeResponse(output, response);
-		var responses = new CompilerServerResponses(new haxe.io.BytesInput(output.getBytes()));
+		var responses = new CompilerServerResponses(new BytesSource(output.bytes.getBytes()));
 		expect(responses.next().match(Message("first")), "the first response");
 		expect(switch responses.next() {
 			case Diagnostics(text): text == long;
@@ -1319,7 +1319,7 @@ class BuildSystemMain {
 		expect(try {
 			responses.next();
 			false;
-		} catch (_:haxe.io.Eof) true, "the end of the connection");
+		} catch (_:Exception) true, "the end of the connection");
 	}
 
 	static function testTreeRemoval():Void {
@@ -2656,4 +2656,32 @@ class BuildSystemMain {
 		restore();
 	}
 
+}
+
+/** What is written to it, kept. */
+private class CollectedBytes implements std.io.Writer {
+	public final bytes = new std.bytes.BytesBuffer();
+
+	public function new() {}
+
+	function writeRange(buffer:std.bytes.Bytes, offset:Int, length:Int):Result<Void, std.io.IoError> {
+		bytes.addBytes(buffer, offset, length);
+		return Ok();
+	}
+}
+
+/** A stream of the bytes given. */
+private class BytesSource implements std.io.Reader {
+	final source:std.bytes.Bytes;
+	var at = 0;
+
+	public function new(source:std.bytes.Bytes)
+		this.source = source;
+
+	function readRange(buffer:std.bytes.Bytes, offset:Int, length:Int):Result<Int, std.io.IoError> {
+		var count = source.length - at < length ? source.length - at : length;
+		buffer.blit(offset, source, at, count);
+		at += count;
+		return Ok(count);
+	}
 }
