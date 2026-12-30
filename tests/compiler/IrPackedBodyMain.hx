@@ -2,6 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrPackedBody;
@@ -223,7 +224,9 @@ class IrPackedBodyMain {
 			throw "packing left forms to pack";
 		if (target == null) {
 			var shared = 0;
-			for (form in session.sessionScope.hlFunctions.sharedCalls.values) {
+			var caches = session.sessionScope.backendCaches as? AllBackendSessionCaches
+				?? throw Exception("Expected AllBackendSessionCaches");
+			for (form in caches.hlFunctions.sharedCalls.values) {
 				var fn = form == null ? null : form.result;
 				if (fn == null)
 					continue;

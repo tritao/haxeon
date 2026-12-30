@@ -1647,7 +1647,8 @@ class WasmBackendMain {
 		module.tableElements.push(f1);
 		module.tableElements.push(f3);
 		module.tableElements.push(f5);
-		var removed = compiler.backend.wasm.lower.WasmOptimizer.foldIdenticalFunctions(module);
+		var removed = compiler.backend.wasm.lower.WasmOptimizer.foldIdenticalFunctions(module,
+			new std.bytes.BytesBuffer());
 		if (removed != 3 || module.functions.length != 4)
 			throw 'Wasm ICF expected removed=3 remaining=4, got removed=$removed remaining=${module.functions.length}';
 		if (module.tableElements.length != 3

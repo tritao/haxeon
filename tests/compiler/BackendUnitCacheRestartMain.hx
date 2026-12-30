@@ -57,6 +57,10 @@ class BackendUnitCacheRestartMain {
 		Sys.println("BackendUnitCacheRestartMain: OK");
 	}
 
+	static function backendCaches(compiler:Compiler):AllBackendSessionCaches
+		return compiler.sessionScope.backendCaches as? AllBackendSessionCaches
+			?? throw Exception("Expected AllBackendSessionCaches");
+
 	static function testHlc():Void {
 		var cold = makeCompiler("hlc");
 		updateAll(cold, SOURCES);
@@ -70,20 +74,20 @@ class BackendUnitCacheRestartMain {
 		// Settled restart: hits hlc-manifest, skips hlc-units & full lowering, byte-identical output, 0 store delta.
 		var restarted = makeCompiler("hlc", [store]);
 		expect(restarted.storeLoaded, "hlc: store failed to load on restart");
-		expect(restarted.sessionScope.storedHlcManifest.isPendingLoad(),
+		expect(backendCaches(restarted).storedHlcManifest.isPendingLoad(),
 			"hlc: hlc-manifest should be lazy until backend runs");
-		expect(restarted.sessionScope.storedHlcUnits.isPendingLoad(),
+		expect(backendCaches(restarted).storedHlcUnits.isPendingLoad(),
 			"hlc: hlc-units should be lazy until backend runs");
 		updateAll(restarted, SOURCES);
 		var restartedResult = restarted.compile("Main");
 		Sys.println('hlc: cold backend=${roundMs(coldResult.metrics.backendAssemblyMs)}ms, settled-restart backend=${roundMs(restartedResult.metrics.backendAssemblyMs)}ms');
-		expect(!restarted.sessionScope.storedHlcManifest.isPendingLoad(),
+		expect(!backendCaches(restarted).storedHlcManifest.isPendingLoad(),
 			"hlc: hlc-manifest should load when HLC backend runs");
-		expect(restarted.sessionScope.storedHlcUnits.isPendingLoad(),
+		expect(backendCaches(restarted).storedHlcUnits.isPendingLoad(),
 			"hlc: hlc-units must stay deferred on a settled manifest hit");
-		expect(restarted.sessionScope.storedWasmManifest.isPendingLoad(),
+		expect(backendCaches(restarted).storedWasmManifest.isPendingLoad(),
 			"hlc: wasm-manifest must stay deferred during HLC build");
-		expect(restarted.sessionScope.storedWasmUnits.isPendingLoad(),
+		expect(backendCaches(restarted).storedWasmUnits.isPendingLoad(),
 			"hlc: wasm-units must stay deferred during HLC build");
 		expectSameCFiles(coldFiles, restartedResult.artifact.c().files, "hlc unchanged restart");
 		expect(restartedResult.metrics.linkedFunctions > 0,
@@ -110,7 +114,7 @@ class BackendUnitCacheRestartMain {
 		var restartedEdited = makeCompiler("hlc", [store]);
 		updateAll(restartedEdited, editedSources);
 		var editedResult = restartedEdited.compile("Main");
-		expect(!restartedEdited.sessionScope.storedHlcUnits.isPendingLoad(),
+		expect(!backendCaches(restartedEdited).storedHlcUnits.isPendingLoad(),
 			"hlc: hlc-units should load when manifest misses on body edit");
 		expectSameCFiles(coldEditedFiles, editedResult.artifact.c().files, "hlc edited restart");
 		expect(editedResult.metrics.linkedFunctions > 0,
@@ -132,7 +136,7 @@ class BackendUnitCacheRestartMain {
 		var reloadedDelta = makeCompiler("hlc", [store, delta]);
 		updateAll(reloadedDelta, editedSources);
 		var deltaResult = reloadedDelta.compile("Main");
-		expect(reloadedDelta.sessionScope.storedHlcUnits.isPendingLoad(),
+		expect(backendCaches(reloadedDelta).storedHlcUnits.isPendingLoad(),
 			"hlc: delta settled restart should hit updated manifest without loading hlc-units");
 		expectSameCFiles(coldEditedFiles, deltaResult.artifact.c().files, "hlc delta restart");
 		expect(deltaResult.metrics.linkedFunctions == restartedResult.metrics.linkedFunctions,
@@ -172,7 +176,7 @@ class BackendUnitCacheRestartMain {
 				expectSameCFiles(cold.compile("Main").artifact.c().files, warm.compile("Main").artifact.c().files,
 					'hlc session build (checkReuse $checkReuse)');
 			}
-			expect(warm.sessionScope.hlFunctions.loweredLoaded,
+			expect(backendCaches(warm).hlFunctions.loweredLoaded,
 				"hlc: the session kept no HashLink lowering for its next builds");
 		}
 	}
@@ -190,20 +194,20 @@ class BackendUnitCacheRestartMain {
 		// Settled restart: hits wasm-manifest, skips wasm-units & full lowering, byte-identical output, 0 store delta.
 		var restarted = makeCompiler(target, [store]);
 		expect(restarted.storeLoaded, '$target: store failed to load on restart');
-		expect(restarted.sessionScope.storedWasmManifest.isPendingLoad(),
+		expect(backendCaches(restarted).storedWasmManifest.isPendingLoad(),
 			'$target: wasm-manifest should be lazy until backend runs');
-		expect(restarted.sessionScope.storedWasmUnits.isPendingLoad(),
+		expect(backendCaches(restarted).storedWasmUnits.isPendingLoad(),
 			'$target: wasm-units should be lazy until backend runs');
 		updateAll(restarted, SOURCES);
 		var restartedResult = restarted.compile("Main");
 		Sys.println('$target: cold backend=${roundMs(coldResult.metrics.backendAssemblyMs)}ms, settled-restart backend=${roundMs(restartedResult.metrics.backendAssemblyMs)}ms');
-		expect(!restarted.sessionScope.storedWasmManifest.isPendingLoad(),
+		expect(!backendCaches(restarted).storedWasmManifest.isPendingLoad(),
 			'$target: wasm-manifest should load when Wasm backend runs');
-		expect(restarted.sessionScope.storedWasmUnits.isPendingLoad(),
+		expect(backendCaches(restarted).storedWasmUnits.isPendingLoad(),
 			'$target: wasm-units must stay deferred on a settled manifest hit');
-		expect(restarted.sessionScope.storedHlcManifest.isPendingLoad(),
+		expect(backendCaches(restarted).storedHlcManifest.isPendingLoad(),
 			'$target: hlc-manifest must stay deferred during Wasm build');
-		expect(restarted.sessionScope.storedHlcUnits.isPendingLoad(),
+		expect(backendCaches(restarted).storedHlcUnits.isPendingLoad(),
 			'$target: hlc-units must stay deferred during Wasm build');
 		expectSameBytes(coldBytes, restartedResult.artifact.wasm().bytes, '$target unchanged restart');
 		expect(restartedResult.metrics.linkedFunctions > 0,
@@ -230,7 +234,7 @@ class BackendUnitCacheRestartMain {
 		var restartedEdited = makeCompiler(target, [store]);
 		updateAll(restartedEdited, editedSources);
 		var editedResult = restartedEdited.compile("Main");
-		expect(!restartedEdited.sessionScope.storedWasmUnits.isPendingLoad(),
+		expect(!backendCaches(restartedEdited).storedWasmUnits.isPendingLoad(),
 			'$target: wasm-units should load when manifest misses on body edit');
 		expectSameBytes(coldEditedBytes, editedResult.artifact.wasm().bytes, '$target edited restart');
 		expect(editedResult.metrics.linkedFunctions > 0,
@@ -252,7 +256,7 @@ class BackendUnitCacheRestartMain {
 		var reloadedDelta = makeCompiler(target, [store, delta]);
 		updateAll(reloadedDelta, editedSources);
 		var deltaResult = reloadedDelta.compile("Main");
-		expect(reloadedDelta.sessionScope.storedWasmUnits.isPendingLoad(),
+		expect(backendCaches(reloadedDelta).storedWasmUnits.isPendingLoad(),
 			'$target: delta settled restart should hit updated manifest without loading wasm-units');
 		expectSameBytes(coldEditedBytes, deltaResult.artifact.wasm().bytes, '$target delta restart');
 		expect(deltaResult.metrics.linkedFunctions == restartedResult.metrics.linkedFunctions,
@@ -284,13 +288,13 @@ class BackendUnitCacheRestartMain {
 		expect(restarted.storeLoaded, "hl: store failed to load");
 		updateAll(restarted, SOURCES);
 		restarted.compile("Main");
-		expect(restarted.sessionScope.storedHlcManifest.isPendingLoad(),
+		expect(backendCaches(restarted).storedHlcManifest.isPendingLoad(),
 			"hl: hlc-manifest must remain deferred on HashLink restart");
-		expect(restarted.sessionScope.storedHlcUnits.isPendingLoad(),
+		expect(backendCaches(restarted).storedHlcUnits.isPendingLoad(),
 			"hl: hlc-units must remain deferred on HashLink restart");
-		expect(restarted.sessionScope.storedWasmManifest.isPendingLoad(),
+		expect(backendCaches(restarted).storedWasmManifest.isPendingLoad(),
 			"hl: wasm-manifest must remain deferred on HashLink restart");
-		expect(restarted.sessionScope.storedWasmUnits.isPendingLoad(),
+		expect(backendCaches(restarted).storedWasmUnits.isPendingLoad(),
 			"hl: wasm-units must remain deferred on HashLink restart");
 	}
 
