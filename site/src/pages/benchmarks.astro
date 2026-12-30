@@ -7,11 +7,14 @@ import run from '../data/compile-speed.json';
 import runtime from '../data/runtime-speed.json';
 // Written by benchmarks/lsp-speed/to-site.py from one run of benchmarks/lsp-speed/run.py.
 import lspData from '../data/lsp-speed.json';
+// Written by benchmarks/http-server/to-site.py from one run of benchmarks/http-server/run.py.
+import httpData from '../data/http-server.json';
 
 const source = (path: string) => `${projectRepo}/blob/${encodeURIComponent(sourceRef)}/${path}`;
 const compileReadme = source('benchmarks/compile-speed/README.md');
 const runtimeReadme = source('benchmarks/cross-lang/README.md');
 const lspReadme = source('benchmarks/lsp-speed/README.md');
+const httpReadme = source('benchmarks/http-server/README.md');
 
 const tiers = {
   'JS emit': 'Types erased and JavaScript text written: no IR, code generation or linking',
@@ -496,8 +499,128 @@ const lspValue = (metric: LspMetric, value: number) =>
   metric.endsWith('_mib') ? mebibytes(value) : value < 1000 ? milliseconds(value) : seconds(value / 1000);
 const defaultLspSize = lsp.sizes[lsp.sizes.length - 1];
 
+// ---------- HTTP servers ----------
+type HttpMetric = 'rate' | 'p50_ms' | 'p99_ms' | 'cpu_us' | 'rss_mib';
+interface HttpRow {
+  workload: string;
+  entry: string;
+  rounds: number;
+  failed_rounds: number;
+  // The load workloads (plaintext, json, sse_mixed).
+  rps?: number;
+  rps_min?: number;
+  rps_max?: number;
+  p50_ms?: number;
+  p99_ms?: number;
+  cpu_us?: number;
+  sse_kib?: number;
+  // The transfers (upload, file).
+  mib_s?: number;
+  range_mib_s?: number;
+  rss_mib: number;
+}
+interface HttpRun {
+  label: string;
+  note: string | null;
+  url: string | null;
+  date: string;
+  machine: { cpu: string; cores: number; mem_gib: number; kernel: string; server_cpus: string; driver_cpus: string };
+  load: (number | null)[];
+  settings: { rounds: number; seconds: number; warmup: number; connections: number; upload_mib: number; file_mib: number };
+  versions: Record<string, string>;
+  workloads: string[];
+  targets: string[];
+  rows: HttpRow[];
+  failed: { entry: string; workload: string | null; reason: string }[];
+  skipped: { entry: string; reason: string }[];
+}
+// Through unknown, as the types read off the JSON change with what a run measured.
+const http = httpData as unknown as HttpRun;
+
+const httpMeta: Record<string, { short: string; badge: string; secondary?: boolean }> = {
+  'nativekit-c': { short: 'NativeKit C', badge: 'nk_http_server' },
+  'haxeon-aot': { short: 'Haxeon', badge: 'AOT' },
+  'haxeon-aot-async': { short: 'Haxeon', badge: 'AOT · async' },
+  'haxeon-jit': { short: 'Haxeon', badge: 'JIT' },
+  rust: { short: 'Rust', badge: 'hyper' },
+  go: { short: 'Go', badge: 'net/http' },
+  zig: { short: 'Zig', badge: 'std.http' },
+  nim: { short: 'Nim', badge: 'asynchttpserver' },
+  java: { short: 'Java', badge: 'JDK HttpServer' },
+  dotnet: { short: 'C#', badge: 'Kestrel' },
+  node: { short: 'Node.js', badge: 'node:http' },
+  'dart-aot': { short: 'Dart', badge: 'AOT' },
+  'dart-jit': { short: 'Dart', badge: 'JIT', secondary: true },
+  python: { short: 'Python', badge: 'http.server' },
+};
+const httpMetaOf = (entry: string) => httpMeta[entry] ?? { short: entry, badge: '', secondary: false };
+const httpIsLoad = (workload: string) => workload !== 'upload' && workload !== 'file';
+const httpTitles: Record<string, string> = {
+  plaintext: `GET /plaintext, ${thousands(http.settings.connections)} keep-alive connections`,
+  json: `GET /json with a query value and a header, ${thousands(http.settings.connections)} keep-alive connections`,
+  upload: `POST /upload of ${http.settings.upload_mib} MiB, one connection`,
+  file: `GET /file of ${http.settings.file_mib} MiB, one connection`,
+  sse_mixed: '/plaintext on 250 connections beside 500 idle Server-Sent Events watchers',
+};
+const httpMetrics: { metric: HttpMetric; label: string }[] = [
+  { metric: 'rate', label: 'Throughput' },
+  { metric: 'p50_ms', label: 'p50 latency' },
+  { metric: 'p99_ms', label: 'p99 latency' },
+  { metric: 'cpu_us', label: 'CPU / request' },
+  { metric: 'rss_mib', label: 'Memory (RSS)' },
+];
+const httpRate = (row: HttpRow) => (httpIsLoad(row.workload) ? row.rps : row.mib_s);
+const httpColumns = (workload: string): { key: keyof HttpRow; label: string; higher?: boolean }[] =>
+  httpIsLoad(workload)
+    ? [
+        { key: 'rps', label: 'req/s', higher: true },
+        { key: 'p50_ms', label: 'p50 ms' },
+        { key: 'p99_ms', label: 'p99 ms' },
+        { key: 'cpu_us', label: 'CPU µs/req' },
+        { key: 'rss_mib', label: 'RSS MiB' },
+        ...(workload === 'sse_mixed' ? [{ key: 'sse_kib' as const, label: 'KiB / SSE conn' }] : []),
+      ]
+    : [
+        { key: 'mib_s', label: workload === 'file' ? 'Whole MiB/s' : 'MiB/s', higher: true },
+        ...(workload === 'file' ? [{ key: 'range_mib_s' as const, label: 'Range MiB/s', higher: true }] : []),
+        { key: 'rss_mib', label: 'Peak RSS MiB' },
+      ];
+const httpCell = (key: keyof HttpRow, value: number) =>
+  key === 'p50_ms' || key === 'p99_ms' || key === 'cpu_us'
+    ? value.toFixed(2)
+    : key === 'rss_mib' || key === 'sse_kib'
+      ? value.toFixed(1)
+      : thousands(value);
+const httpTables = http.workloads.map((workload) => {
+  const rows = http.rows
+    .filter((row) => row.workload === workload)
+    .sort((a, b) => (httpRate(b) ?? 0) - (httpRate(a) ?? 0));
+  const columns = httpColumns(workload);
+  const best = columns.map(({ key, higher }) => {
+    const values = rows.map((row) => row[key] as number);
+    return higher ? Math.max(...values) : Math.min(...values);
+  });
+  const failures = http.failed.filter((row) => row.workload === workload || row.workload == null);
+  return { workload, rows, columns, best, failures };
+});
+const defaultHttpWorkload = http.workloads[0];
+const initialHttpBars = (httpTables[0]?.rows ?? []).filter((row) => !httpMetaOf(row.entry).secondary);
+const initialHttpMax = Math.max(...initialHttpBars.map((row) => httpRate(row) ?? 0));
+const initialHttpBase = initialHttpBars.find((row) => row.entry === 'haxeon-aot')?.rps;
+
 const clientPayload = {
   tiers,
+  http: {
+    defaultWorkload: defaultHttpWorkload,
+    titles: httpTitles,
+    metrics: httpMetrics,
+    rows: http.rows.map((row) => ({
+      ...row,
+      ...httpMetaOf(row.entry),
+      rate: httpRate(row),
+      isHaxeon: isHaxeon(row.entry),
+    })),
+  },
   lsp: {
     defaultSize: defaultLspSize,
     tabs: lspTabs,
@@ -660,6 +783,7 @@ const sections = [
   ...(lsp.rows.length > 0 ? [['lsp-speed', 'Editor / LSP']] : []),
   ['runtime-speed', 'Runtime speed'],
   ['startup-size', 'Startup & size'],
+  ...(http.rows.length > 0 ? [['http-server', 'HTTP server']] : []),
   ['methodology', 'Methodology'],
 ];
 
@@ -697,6 +821,22 @@ const runs = [
           samples: `Medians of ${lsp.edits} edits or requests in each of ${lsp.runs} ${lsp.runs === 1 ? 'session' : 'sessions'}`,
           revisions: [] as string[][],
           versions: Object.entries(lsp.versions).map(([entry, version]) => [lspMetaOf(entry).short, version]),
+        },
+      ]
+    : []),
+  ...(http.rows.length > 0
+    ? [
+        {
+          id: 'http-run',
+          heading: 'HTTP server run',
+          data: http,
+          machine: `${http.machine.cpu}, ${http.machine.cores} cores, ${http.machine.mem_gib} GiB, Linux ${http.machine.kernel}`,
+          samples: `Medians of ${http.settings.rounds} rounds of ${http.settings.seconds} s after ${http.settings.warmup} s of warm-up; server on CPU ${http.machine.server_cpus}, driver on CPU ${http.machine.driver_cpus}`,
+          revisions: [] as string[][],
+          versions: Object.entries(http.versions).map(([entry, version]) => [
+            `${httpMetaOf(entry).short} (${httpMetaOf(entry).badge})`,
+            version,
+          ]),
         },
       ]
     : []),
@@ -1817,14 +1957,188 @@ const strippedNote =
     </div>
   </section>
 
+  {
+    http.rows.length > 0 && (
+      <section>
+        <div class="wrap">
+          <div class="prose">
+            <h2 id="http-server">HTTP server</h2>
+            <p>
+              The same five endpoints on <code>haxeon-http</code>, on NativeKit’s C server beneath it, and on each other
+              language’s own HTTP server. Each server is pinned to <strong>one core</strong> and the load driver to
+              another. The driver checks the status and body of every answer.
+            </p>
+            <p>
+              <em>upload</em> also measures the program’s own loop over the bytes, and Nim’s standard server holds the
+              whole body in memory before the program sees it. <em>file</em> is mostly each server’s way of copying a file
+              to a socket. CPU time and latency are measured for the three load workloads only.
+            </p>
+            {http.note && <p class="note">{http.note}</p>}
+          </div>
+
+          <div class="chart-card">
+            <div class="toolbar">
+              <div class="seg-group" role="group" aria-label="HTTP workload">
+                {http.workloads.map((workload) => (
+                  <button
+                    type="button"
+                    class:list={['seg', { 'is-active': workload === defaultHttpWorkload }]}
+                    aria-pressed={workload === defaultHttpWorkload ? 'true' : 'false'}
+                    data-http-workload={workload}
+                  >
+                    {workload}
+                  </button>
+                ))}
+              </div>
+
+              <div class="toolbar-right">
+                <div class="seg-group" role="group" aria-label="HTTP metric">
+                  {httpMetrics.map(({ metric, label }) => (
+                    <button
+                      type="button"
+                      class:list={['seg', { 'is-active': metric === 'rate' }]}
+                      aria-pressed={metric === 'rate' ? 'true' : 'false'}
+                      data-http-metric={metric}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div class="seg-group" role="group" aria-label="HTTP servers shown">
+                  <button type="button" class="seg is-active" aria-pressed="true" data-http-view="headline">
+                    Headline
+                  </button>
+                  <button type="button" class="seg" aria-pressed="false" data-http-view="all">
+                    All modes
+                  </button>
+                </div>
+                <div class="seg-group" role="group" aria-label="HTTP bar scale">
+                  <button type="button" class="seg" aria-pressed="false" data-http-scale="log">
+                    Log
+                  </button>
+                  <button type="button" class="seg is-active" aria-pressed="true" data-http-scale="linear">
+                    Linear
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="chart-meta">
+              <span id="http-chart-title">
+                {httpTitles[defaultHttpWorkload]}: requests per second, higher is better (linear scale)
+              </span>
+              <span class="legend">
+                <i class="swatch own" /> Haxeon
+                <i class="swatch best" /> Best
+              </span>
+            </div>
+
+            <div id="http-bars" class="bar-chart">
+              {initialHttpBars.map((row, idx) => (
+                <div class:list={['bar-row', { 'is-own': isHaxeon(row.entry), 'is-best': idx === 0 }]}>
+                  <div class="bar-label">
+                    <span class="bar-name">{httpMetaOf(row.entry).short}</span>
+                    <span class="mode-pill">{httpMetaOf(row.entry).badge}</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill" style={`width: ${linPct(httpRate(row) ?? 0, initialHttpMax).toFixed(1)}%`} />
+                  </div>
+                  <div class="bar-val">
+                    <strong>{thousands(httpRate(row) ?? 0)} req/s</strong>
+                    <small>
+                      {row.entry === 'haxeon-aot' || !initialHttpBase
+                        ? 'baseline'
+                        : ratioText((row.rps ?? 0) / initialHttpBase)}
+                    </small>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p class="chart-callout">
+              The small figure is each server’s value over Haxeon AOT’s. The fastest servers approach what one driver
+              thread can send, so small gaps at the top say little.
+            </p>
+          </div>
+
+          <div class="chart-card data-panel">
+            <div class="toolbar">
+              <h3 id="http-data">Full HTTP data</h3>
+              <div class="seg-group" role="group" aria-label="Table workload">
+                {http.workloads.map((workload) => (
+                  <button
+                    type="button"
+                    class:list={['seg', { 'is-active': workload === defaultHttpWorkload }]}
+                    aria-pressed={workload === defaultHttpWorkload ? 'true' : 'false'}
+                    data-http-panel={workload}
+                  >
+                    {workload}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {httpTables.map(({ workload, rows, columns, best, failures }) => (
+              <div data-http-table={workload} hidden={workload !== defaultHttpWorkload}>
+                <p class="panel-note">{httpTitles[workload]}. Click a numeric column header to sort.</p>
+                <div class="table-scroll">
+                  <table class="data-table sortable show-all" aria-label={`HTTP servers, ${workload}`}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Server</th>
+                        {columns.map(({ label }) => (
+                          <th scope="col" class:list={['num', { 'as-written': label.includes('µ') }]} data-sort="num">
+                            {label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr class:list={{ own: isHaxeon(row.entry) }}>
+                          <th scope="row">
+                            <span class="row-title">{httpMetaOf(row.entry).short}</span>
+                            <span class="mode-pill">{httpMetaOf(row.entry).badge}</span>
+                            {row.failed_rounds > 0 && <small>{row.failed_rounds} failed rounds</small>}
+                          </th>
+                          {columns.map(({ key }, column) => (
+                            <td class:list={['num', { best: row[key] === best[column] }]} data-val={row[key] as number}>
+                              {httpCell(key, row[key] as number)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {failures.length > 0 && (
+                  <ul class="failed">
+                    {failures.map((row) => (
+                      <li>
+                        {httpMetaOf(row.entry).short} ({httpMetaOf(row.entry).badge}): failed, {row.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+            {http.skipped.length > 0 && (
+              <p class="panel-note">
+                Not measured: {http.skipped.map((row) => `${httpMetaOf(row.entry).short} (${row.reason})`).join(', ')}.
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+    )
+  }
+
   <section>
     <div class="wrap">
       <div class="prose">
         <h2 id="methodology">Methodology</h2>
         <p>
           Each harness lives in the repository with exact commands, verification rules, and how to reproduce it locally:{' '}
-          <a href={compileReadme}>compile speed README</a>, <a href={runtimeReadme}>runtime speed README</a> and{' '}
-          <a href={lspReadme}>editor / LSP README</a>. Because the runs execute on separate machines, compare figures
+          <a href={compileReadme}>compile speed README</a>, <a href={runtimeReadme}>runtime speed README</a>,{' '}
+          <a href={lspReadme}>editor / LSP README</a> and <a href={httpReadme}>HTTP server README</a>. Because the runs execute on separate machines, compare figures
           within each section rather than across sections.
         </p>
       </div>
@@ -2612,7 +2926,90 @@ const strippedNote =
       });
     });
 
-    // ---------------- 6. Click-to-Sort Tables ----------------
+    // ---------------- 6. HTTP Server Chart ----------------
+    let httpWorkload: string = data.http.defaultWorkload;
+    let httpMetric: string = 'rate';
+    let httpView: 'headline' | 'all' = 'headline';
+    let httpScale: 'log' | 'linear' = 'linear';
+
+    const httpBarsEl = document.getElementById('http-bars');
+    const httpTitleEl = document.getElementById('http-chart-title');
+
+    function renderHttpChart() {
+      if (!httpBarsEl) return;
+      const isLoad = httpWorkload !== 'upload' && httpWorkload !== 'file';
+      const offered = (metric: string) => isLoad || metric === 'rate' || metric === 'rss_mib';
+      if (!offered(httpMetric)) httpMetric = 'rate';
+      document.querySelectorAll<HTMLButtonElement>('[data-http-metric]').forEach((b) => {
+        b.disabled = !offered(b.dataset.httpMetric ?? '');
+        press(b, b.dataset.httpMetric === httpMetric);
+      });
+
+      const higher = httpMetric === 'rate';
+      const rows = data.http.rows
+        .filter((r: any) => r.workload === httpWorkload && (httpView === 'all' || !r.secondary))
+        .map((r: any) => ({ ...r, val: r[httpMetric] }))
+        .filter((r: any) => r.val != null)
+        .sort((a: any, b: any) => (higher ? b.val - a.val : a.val - b.val));
+      const minVal = Math.min(...rows.map((r: any) => r.val));
+      const maxVal = Math.max(...rows.map((r: any) => r.val));
+      const base = rows.find((r: any) => r.entry === 'haxeon-aot')?.val;
+
+      const format = (val: number) => {
+        if (httpMetric === 'rate') return `${Math.round(val).toLocaleString('en-US')} ${isLoad ? 'req/s' : 'MiB/s'}`;
+        if (httpMetric === 'rss_mib') return fmtMib(val);
+        return httpMetric === 'cpu_us' ? `${val.toFixed(2)} µs` : `${val.toFixed(2)} ms`;
+      };
+      if (httpTitleEl) {
+        const what: Record<string, string> = {
+          rate: `${isLoad ? 'requests' : 'MiB'} per second, higher is better`,
+          p50_ms: 'median latency, lower is faster',
+          p99_ms: '99th percentile latency, lower is faster',
+          cpu_us: 'server CPU time per request, lower is cheaper',
+          rss_mib: `${isLoad ? '' : 'peak '}resident memory, lower is leaner`,
+        };
+        httpTitleEl.textContent = `${data.http.titles[httpWorkload]}: ${what[httpMetric]} (${httpScale} scale)`;
+      }
+
+      httpBarsEl.innerHTML = rows
+        .map((row: any, idx: number) => {
+          const pct = httpScale === 'log' ? logPct(row.val, minVal, maxVal) : linPct(row.val, maxVal);
+          const note = row.entry === 'haxeon-aot' || !base ? 'baseline' : fmtRatio(row.val / base);
+          return `<div class="bar-row${row.isHaxeon ? ' is-own' : ''}${idx === 0 ? ' is-best' : ''}">
+            <div class="bar-label"><span class="bar-name">${esc(row.short)}</span><span class="mode-pill">${esc(row.badge)}</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+            <div class="bar-val"><strong>${format(row.val)}</strong><small>${note}</small></div>
+          </div>`;
+        })
+        .join('');
+    }
+
+    const bindHttp = (attribute: string, set: (value: string) => void) => {
+      const buttons = document.querySelectorAll<HTMLButtonElement>(`[${attribute}]`);
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          set(btn.getAttribute(attribute) ?? '');
+          buttons.forEach((b) => press(b, b === btn));
+          renderHttpChart();
+        });
+      });
+    };
+    bindHttp('data-http-workload', (value) => (httpWorkload = value));
+    bindHttp('data-http-metric', (value) => (httpMetric = value));
+    bindHttp('data-http-view', (value) => (httpView = value === 'all' ? 'all' : 'headline'));
+    bindHttp('data-http-scale', (value) => (httpScale = value === 'log' ? 'log' : 'linear'));
+    renderHttpChart();
+
+    document.querySelectorAll<HTMLButtonElement>('[data-http-panel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll<HTMLButtonElement>('[data-http-panel]').forEach((b) => press(b, b === btn));
+        document.querySelectorAll<HTMLElement>('[data-http-table]').forEach((el) => {
+          el.hidden = el.dataset.httpTable !== btn.dataset.httpPanel;
+        });
+      });
+    });
+
+    // ---------------- 7. Click-to-Sort Tables ----------------
     document.querySelectorAll<HTMLTableElement>('table.sortable').forEach((table) => {
       const headers = table.querySelectorAll<HTMLTableCellElement>('thead th[data-sort]');
       headers.forEach((th) => {
@@ -2796,6 +3193,10 @@ const strippedNote =
   }
   .seg:hover {
     color: var(--sl-color-white);
+  }
+  .seg:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
   .seg.is-active {
     background: var(--sl-color-bg-sidebar);
@@ -3142,7 +3543,8 @@ const strippedNote =
   }
   #compile-bars :global(.bar-row),
   #lsp-bars :global(.bar-row),
-  #rt-bars :global(.bar-row) {
+  #rt-bars :global(.bar-row),
+  #http-bars :global(.bar-row) {
     grid-template-columns: minmax(7.5rem, 16rem) minmax(0, 1fr) minmax(5.5rem, 7.2rem);
   }
   .row-title {
@@ -3161,6 +3563,10 @@ const strippedNote =
       color-mix(in srgb, var(--sl-color-accent) 13%, transparent) var(--cell-pct, 0%),
       transparent var(--cell-pct, 0%)
     );
+  }
+  /* Capitals would turn µs into what reads as ms. */
+  th.as-written {
+    text-transform: none;
   }
   .lsp-table :is(th, td) {
     padding-inline: 6px;
@@ -3319,18 +3725,21 @@ const strippedNote =
   @media (max-width: 36rem) {
     /* Too narrow for a name and its badges side by side. */
     #compile-bars :global(.bar-label),
-    #rt-bars :global(.bar-label) {
+    #rt-bars :global(.bar-label),
+    #http-bars :global(.bar-label) {
       flex-wrap: wrap;
       row-gap: 2px;
     }
     #compile-bars :global(.bar-row),
     #lsp-bars :global(.bar-row),
-    #rt-bars :global(.bar-row) {
+    #rt-bars :global(.bar-row),
+    #http-bars :global(.bar-row) {
       grid-template-columns: minmax(5.5rem, 8.5rem) minmax(0, 1fr) minmax(4.5rem, 5.5rem);
     }
     #compile-bars :global(.bar-name),
     #lsp-bars :global(.bar-name),
-    #rt-bars :global(.bar-name) {
+    #rt-bars :global(.bar-name),
+    #http-bars :global(.bar-name) {
       white-space: normal;
     }
     .bar-chart :global(.bar-row) {
