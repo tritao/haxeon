@@ -223,13 +223,55 @@ class ContentDigestCache {
 		return made;
 	}
 
-	/** The files among `paths` that can be stat'd, with what their signatures are made of. */
+	/** As many paths as one more thread is worth: `stat()` takes about a microsecond, and a thread tens of them to start. */
+	static inline final STATS_PER_THREAD = 256;
+
+	static inline final MAX_STAT_THREADS = 4;
+
+	/**
+	 * The files among `paths` that can be stat'd, with what their signatures are made of, in order. A large list is stat'd in
+	 * slices side by side: every no-op build asks about each file of the program and of the compiler's sources.
+	 */
 	static function statAll(paths:Array<String>):Array<StattedPath> {
-		var statted:Array<StattedPath> = [];
-		for (index in 0...paths.length)
+		var statted:Array<Null<StattedPath>> = [for (_ in 0...paths.length)(null:Null<StattedPath>)];
+		var wanted = Std.int(paths.length / STATS_PER_THREAD),
+			granted = wanted < 2 ? 0 : reservePrefetchSlots(wanted > MAX_STAT_THREADS ? MAX_STAT_THREADS : wanted),
+			slices = granted < 2 ? 1 : granted,
+			finished = new std.thread.Semaphore(),
+			spawned = 0;
+		// This thread takes the first slice, and any that no thread could be started for.
+		for (slice in 1...slices)
+			try {
+				std.thread.Thread.spawn("sys.thread", () -> {
+					try
+						statSlice(paths, statted, slice, slices)
+					catch (_:Exception) {}
+					finished.release();
+				});
+				spawned++;
+			} catch (_:Exception) {
+				break;
+			}
+		statSlice(paths, statted, 0, slices);
+		for (slice in spawned + 1...slices)
+			statSlice(paths, statted, slice, slices);
+		for (_ in 0...spawned)
+			finished.acquire();
+		releasePrefetchSlots(granted);
+		var found:Array<StattedPath> = [];
+		for (item in statted)
+			if (item != null)
+				found.push(item);
+		return found;
+	}
+
+	/** Stats every `slices`th path from `slice`, so that each slice has its share of every directory. */
+	static function statSlice(paths:Array<String>, into:Array<Null<StattedPath>>, slice:Int, slices:Int):Void {
+		var index = slice;
+		while (index < paths.length) {
 			try {
 				var path = paths[index], stat = HostFiles.status(path);
-				statted.push({
+				into[index] = {
 					index: index,
 					path: path,
 					modified: stat.modifiedMilliseconds,
@@ -237,9 +279,10 @@ class ContentDigestCache {
 					size: stat.size,
 					inode: stat.ino,
 					device: stat.dev
-				});
+				};
 			} catch (_:Exception) {}
-		return statted;
+			index += slices;
+		}
 	}
 
 	/**

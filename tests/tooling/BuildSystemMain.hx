@@ -1286,6 +1286,23 @@ class BuildSystemMain {
 			again = afterMerge.resolveAll(batchPaths, 4);
 		expect(afterMerge.hashes == 0 && again.join(",") == mergedDigests.join(","),
 			'a save keeps the stored digests beside its own (${afterMerge.hashes} hashed again)');
+		// A long list is stat'd in slices side by side: each digest still lands at its own path, and a missing file at its own.
+		var longPaths:Array<String> = [],
+			longExpected:Array<Null<String>> = [];
+		for (i in 0...1100) {
+			var file = Path.join([batchDir, 'long-$i.txt']);
+			if (i != 700)
+				File.saveContent(file, 'long $i');
+			longPaths.push(file);
+			longExpected.push(i == 700 ? null : Sha256.make(haxe.io.Bytes.ofString('long $i')).toHex());
+		}
+		var long = new ContentDigestCache(false, new DigestStore(Path.join([root, "store", "long-digests"]))),
+			longResolved = long.resolveAll(longPaths),
+			longMatch = longResolved.length == longExpected.length && long.hashes == 1099;
+		for (i in 0...longExpected.length)
+			if (longResolved[i] != longExpected[i])
+				longMatch = false;
+		expect(longMatch, "a long list keeps its digests in order, with a missing file left null");
 		// Past its limit a store keeps the newest digests, those its process used, and its own.
 		var fullPath = Path.join([root, "store", "full-digests"]),
 			full = new DigestStore(fullPath),
