@@ -276,7 +276,7 @@ final class AstSpanSlab {
 	static inline final PACK_MIN = 128;
 
 	@:processWide("one span slab is unpacked at a time, by whichever thread reads it first")
-	static final unpacking = new sys.thread.Mutex();
+	static final unpacking = new std.thread.Mutex();
 
 	var raw:AtomicSlab;
 	var packed:Null<std.bytes.Bytes>;
@@ -392,7 +392,7 @@ final class AstBody {
 	static inline final PACK_MIN = 256;
 
 	@:processWide("one body is unpacked at a time, by whichever thread reads it first")
-	static final unpacking = new sys.thread.Mutex();
+	static final unpacking = new std.thread.Mutex();
 
 	/** Null while the body is held packed (`pack`): read it through `columns`. */
 	var slab:AtomicSlab;

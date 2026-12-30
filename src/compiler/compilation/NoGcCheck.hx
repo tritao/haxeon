@@ -22,6 +22,7 @@ import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedInterface;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedBody;
+import std.time.Clock;
 
 /** What a program lowered whole told. */
 private typedef NoGcWhole = {
@@ -453,7 +454,8 @@ class NoGcCheck {
 
 	/** Lowers and optimizes the program, which fails where the audit does: HashLink's is a pass, Wasm's is its backend's. */
 	static function lower(context:CompilationContext, main:String, token:Null<CancellationToken>):IrProgram {
-		var frontend = FrontendCompilation.run(context, main, token, context.state.modules.copy(), Sys.time() * 1000.0,
+		var frontend = FrontendCompilation.run(context, main, token, context.state.modules.copy(),
+			Clock.unixTime() * 1000.0,
 			true, false),
 			ir = frontend.ir;
 		if (ir == null)

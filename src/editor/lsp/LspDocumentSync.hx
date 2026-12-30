@@ -12,6 +12,7 @@ import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.LspRequestError;
+import std.time.Clock;
 import workspace.FileUri;
 import workspace.ProjectWorkspace;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
@@ -153,11 +154,11 @@ class LspDocumentSync {
 			targets = [for (target in pendingDiagnosticTargets.keys()) target];
 		for (target in targets)
 			pendingDiagnosticTargets.remove(target);
-		var started = Sys.time(),
+		var started = Clock.unixTime(),
 			analysed = analyzeTargetsByConfiguration(protocol, targets, token, true, true);
 		for (remaining in analysed.remaining)
 			pendingDiagnosticTargets.set(remaining, true);
-		protocol.lastBackgroundAnalysisMs = (Sys.time() - started) * 1000.0;
+		protocol.lastBackgroundAnalysisMs = (Clock.unixTime() - started) * 1000.0;
 		var published:Array<String> = [];
 		if (!analysed.cancelled && generation == analysisGeneration)
 			try

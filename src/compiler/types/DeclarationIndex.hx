@@ -52,7 +52,7 @@ class DeclarationId {
 	static final byName:Map<String, DeclarationId> = [];
 
 	@:processWide("guards interning, which the compile and census threads may both do")
-	static final lock = new sys.thread.Mutex();
+	static final lock = new std.thread.Mutex();
 
 	@:processWide("how many names are interned, written under the lock")
 	static var count = 0;

@@ -4,6 +4,7 @@ import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
+import std.time.Clock;
 
 /**
  * Internal retry signal raised when on-demand IR generation reaches a restored deferred function without a stored body. `missing`
@@ -50,10 +51,10 @@ class CompilationTransaction {
 			forceDemandUnits:Null<Map<String, Bool>> = null,
 			typesStaticInitializers = false;
 		while (true) {
-			var transactionStartedAt = Sys.time() * 1000.0;
+			var transactionStartedAt = Clock.unixTime() * 1000.0;
 			compiler.publication.beforeCompile();
 			var snapshot = compiler.state;
-			var snapshotDoneAt = Sys.time() * 1000.0;
+			var snapshotDoneAt = Clock.unixTime() * 1000.0;
 			var inPlace = !compiler.options.keepSession && !compiler.livePatching && startingBackend == null
 				&& !compiler.publication.status().tracking && !compiler.storeLoaded;
 			var candidate = inPlace ? snapshot : snapshot.copyForCandidate(startingBackend);
@@ -62,7 +63,7 @@ class CompilationTransaction {
 				var context = new CompilationContext(compiler, candidate, indexSemantics);
 				context.forceDemandUnits = forceDemandUnits;
 				context.typesStaticInitializers = typesStaticInitializers;
-				var frontendStartedAt = Sys.time() * 1000.0;
+				var frontendStartedAt = Clock.unixTime() * 1000.0;
 				var result = CompilationPipeline.compile(context, entryModule, token, rollback,
 					transactionStartedAt, snapshotDoneAt, frontendStartedAt,
 					indexSemantics, compiler.publication.baseline());

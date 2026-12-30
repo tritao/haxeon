@@ -34,6 +34,7 @@ import compiler.types.typing.BodyTyper;
 import compiler.types.typing.TypingFailure;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.UnitRecords;
+import std.time.Clock;
 
 private typedef FastBodyTarget = {
 	final canonicalName:String;
@@ -115,7 +116,7 @@ class AnalysisTransaction {
 
 	public function run():AnalysisResult {
 		var snapshot = compiler.state,
-			startedAt = Sys.time() * 1000.0;
+			startedAt = Clock.unixTime() * 1000.0;
 		var fastResult = tryFastAnalysis(snapshot, startedAt);
 		if (fastResult != null)
 			return fastResult;
@@ -207,7 +208,7 @@ class AnalysisTransaction {
 				moduleNames: frontend.moduleNames,
 				retyped: frontend.retyped,
 				diagnosticModules: diagnosticModules,
-				elapsedMs: Sys.time() * 1000.0 - startedAt,
+				elapsedMs: Clock.unixTime() * 1000.0 - startedAt,
 				unboundLocals: lint.unboundLocals,
 				nonExceptionThrows: lint.nonExceptionThrows,
 				lambdaTrailingValues: lint.lambdaTrailingValues,
@@ -449,7 +450,7 @@ class AnalysisTransaction {
 			moduleNames: programNames.moduleOrder.copy(),
 			retyped: [],
 			diagnosticModules: [],
-			elapsedMs: Sys.time() * 1000.0 - startedAt,
+			elapsedMs: Clock.unixTime() * 1000.0 - startedAt,
 			unboundLocals: lint.unboundLocals,
 			nonExceptionThrows: lint.nonExceptionThrows,
 			lambdaTrailingValues: lint.lambdaTrailingValues,
@@ -835,12 +836,12 @@ class AnalysisTransaction {
 			diagnosticModules.push(dirtyState.name);
 		if (PeakProbe.on())
 			PeakProbe.mark("lsp-fast-body", dirtyState.name + " targets=" + targets.length + " typed=" + typedCount
-				+ " ms=" + Math.round(Sys.time() * 1000.0 - startedAt));
+				+ " ms=" + Math.round(Clock.unixTime() * 1000.0 - startedAt));
 		return {
 			moduleNames: programNames.moduleOrder.copy(),
 			retyped: retypedNames,
 			diagnosticModules: diagnosticModules,
-			elapsedMs: Sys.time() * 1000.0 - startedAt,
+			elapsedMs: Clock.unixTime() * 1000.0 - startedAt,
 			unboundLocals: [],
 			nonExceptionThrows: [],
 			lambdaTrailingValues: [],

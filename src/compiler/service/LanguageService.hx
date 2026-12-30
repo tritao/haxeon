@@ -230,7 +230,7 @@ class LanguageService {
 	final editorSources:Map<String, {text:String, physicalPath:Null<String>}> = [];
 	final compilerPathByPhysical:Map<String, String> = [];
 	final physicalPathByModule:Map<String, String> = [];
-	final editorSourcesMutex = new sys.thread.Mutex();
+	final editorSourcesMutex = new std.thread.Mutex();
 	final configurationCompilers:Map<String, Compiler> = [];
 	final configurationScopes:Map<String, Null<Array<String>>> = [];
 	final configurationOrder:Array<String> = [];

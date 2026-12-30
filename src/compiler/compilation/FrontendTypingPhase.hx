@@ -1,5 +1,6 @@
 package compiler.compilation;
 
+import compiler.core.ErrorStream;
 import compiler.semantic.UnitKind;
 import compiler.compilation.FrontendCompilation.FrontendBuild;
 import compiler.compilation.ModuleFunctionEdges.RetentionEntry;
@@ -37,6 +38,7 @@ import compiler.types.typing.RetainedFromPrevious;
 import compiler.types.typing.RetainedFromPrevious.OwnerSpecialization;
 import compiler.types.typing.TypingFailure;
 import compiler.types.typing.enums.EnumRuntimeType;
+import std.time.Clock;
 
 /** Pre-computed line starts, ends and texts of one `SourceFile`, built once per file during `carryTolerated`. */
 private typedef SourceLineIndex = {
@@ -442,13 +444,13 @@ class FrontendTypingPhase {
 					var list = [for (s in shapes.keys()) if (!s.startsWith("$tinst:")) s];
 					if (list.length > 0) {
 						count += list.length;
-						Sys.stderr().writeString('open-structure: $u -> ${list.join(", ")}\n');
+						ErrorStream.write('open-structure: $u -> ${list.join(", ")}\n');
 					}
 				}
 				var total = 0;
 				for (_ in allOpenedStructures.keys())
 					total++;
-				Sys.stderr().writeString('open-structure-total: $total shapes ($count unit-openings)\n');
+				ErrorStream.write('open-structure-total: $total shapes ($count unit-openings)\n');
 			}
 			var previousDeclarations = context.state.typedDeclarations,
 				previousFacts = context.state.lastProgramFacts,
@@ -3217,7 +3219,7 @@ class FrontendTypingPhase {
 	}
 
 	static inline function now():Float
-		return Sys.time() * 1000.0;
+		return Clock.unixTime() * 1000.0;
 
 	static inline function checkCancelled(token:Null<CancellationToken>):Void
 		if (token != null)

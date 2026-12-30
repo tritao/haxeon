@@ -20,6 +20,7 @@ import compiler.service.LanguageService;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
 import profiler.ProfilerService;
+import std.time.Clock;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
@@ -719,7 +720,7 @@ class LspProtocol {
 				return;
 			case null:
 		}
-		var started = Sys.time();
+		var started = Clock.unixTime();
 		if (documentSync.deferDiagnostics)
 			token.check();
 		try
@@ -731,7 +732,7 @@ class LspProtocol {
 		} catch (error:Exception) {
 			foregroundAnalysisFailure = Std.string(error);
 		}
-		lastForegroundAnalysisMs = (Sys.time() - started) * 1000.0;
+		lastForegroundAnalysisMs = (Clock.unixTime() - started) * 1000.0;
 	}
 
 	public function indexWorkspaceSymbolsChunk(limit:Int):Bool

@@ -16,6 +16,7 @@ import compiler.syntax.AstFunctions;
 import compiler.types.AccessorSignatures;
 import compiler.types.DeclarationIndex;
 import compiler.types.TypeRelations;
+import std.time.Clock;
 
 typedef SemanticLifecycleMetrics = {
 	final declarationMs:Float;
@@ -146,25 +147,25 @@ class SemanticProgram {
 			tolerateUnknownTypes = false, ?checks:compiler.types.DeclarationIndex.RecordedChecks):SemanticProgram {
 		if ((through:Int) > (SignatureTyped:Int))
 			throw new InternalError("Semantic analysis cannot type bodies or finalize without Typer");
-		var started = Sys.time() * 1000.0;
+		var started = Clock.unixTime() * 1000.0;
 		// An unannotated accessor of an annotated property has the property's type; what else a signature leaves out, its body gives.
 		var inferred =
 			AccessorSignatures.withPropertyTypes(InterfaceDefaults.withDefaults(InterfaceFieldAccessors.withAccessors(program)));
 		var declarations = DeclarationIndex.registered(inferred, leftOut, tolerateUnknownTypes),
-			declaredAt = Sys.time() * 1000.0,
+			declaredAt = Clock.unixTime() * 1000.0,
 			lifecycle = new DeclarationLifecycle(declarations),
 			shapesAt = declaredAt,
 			signaturesAt = declaredAt;
 		if ((through:Int) >= (ShapeConnected:Int)) {
 			declarations.connectShapes();
 			lifecycle.advanceAll(ShapeConnected);
-			shapesAt = Sys.time() * 1000.0;
+			shapesAt = Clock.unixTime() * 1000.0;
 			signaturesAt = shapesAt;
 		}
 		if ((through:Int) >= (SignatureTyped:Int)) {
 			declarations.validateProgramSignatures(inferred, checks);
 			lifecycle.advanceAll(SignatureTyped);
-			signaturesAt = Sys.time() * 1000.0;
+			signaturesAt = Clock.unixTime() * 1000.0;
 		}
 		var result = new SemanticProgram(inferred, declarations, null, null, null, lifecycle, {
 			declarationMs: declaredAt - started,
@@ -192,12 +193,12 @@ class SemanticProgram {
 	public static function forLazy(initialProgram:AstProgram, onMiss:Null<(String) -> Void>, onAll:Null<() -> Void>,
 			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
 			tolerateUnknownTypes = false, ?emptySpan:compiler.core.Source.SourceSpan):SemanticProgram {
-		var started = Sys.time() * 1000.0;
+		var started = Clock.unixTime() * 1000.0;
 		var inferred =
 			AccessorSignatures.withPropertyTypes(InterfaceDefaults.withDefaults(InterfaceFieldAccessors.withAccessors(initialProgram)));
 		var declarations = DeclarationIndex.registered(inferred, leftOut, tolerateUnknownTypes, emptySpan);
 		declarations.bindMaterializer(onMiss, onAll);
-		var declaredAt = Sys.time() * 1000.0;
+		var declaredAt = Clock.unixTime() * 1000.0;
 		var lifecycle = new DeclarationLifecycle(declarations, SignatureTyped);
 		var result = new SemanticProgram(inferred, declarations, null, null, null, lifecycle, {
 			declarationMs: declaredAt - started,

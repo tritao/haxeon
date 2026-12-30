@@ -13,6 +13,7 @@ import compiler.compilation.BackendSession.BackendTimings;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.ir.Ir.IrProgram;
+import std.time.Clock;
 
 /**
  * The C backend of a compilation session (`--target=hlc`, docs/design/AOT_BACKEND.md). A build assembles the program as a
@@ -45,7 +46,7 @@ class CBackendSession implements BackendSession {
 	public function assemble(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
 			token:Null<CancellationToken>):BackendAssemblyResult {
 		var allocationAtStart = AllocationMeter.sample();
-		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Sys.time() * 1000.0;
+		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
 		var session = context.session, manifestStore = session == null ? null : session.storedHlcManifest;
 		var manifestDigest = manifestStore != null ? CBuildManifest.computeDigest(ir,
@@ -55,7 +56,7 @@ class CBackendSession implements BackendSession {
 			&& previousManifest.matches(manifestDigest, ir.functions)) ? previousManifest : null;
 		if (manifestHit != null && !context.options.checkReuse) {
 			var cachedFiles = manifestHit.files();
-			var builtAt = Sys.time() * 1000.0;
+			var builtAt = Clock.unixTime() * 1000.0;
 			if (token != null)
 				token.check();
 			return {
@@ -89,7 +90,7 @@ class CBackendSession implements BackendSession {
 		assembler.keepsProgram = true;
 		assembler.sources = context.sourceAnchors();
 		var assembly = assembler.assemble(plain, [for (fn in plain.functions) fn.name], Patch);
-		var assembledAt = Sys.time() * 1000.0, allocationAfterAssembly = AllocationMeter.sample();
+		var assembledAt = Clock.unixTime() * 1000.0, allocationAfterAssembly = AllocationMeter.sample();
 		if (token != null)
 			token.check();
 		assembly.module.assignLifetimes(name -> compiler.semantic.LifetimeGroups.groupOf(context.state.lifetimeGroups,
@@ -116,7 +117,7 @@ class CBackendSession implements BackendSession {
 					ir.functions.copy(), assembly.module.functions.length, assembly.module.natives.length,
 					hlcModule.reusedFunctions + hlcModule.loweredFunctions, files));
 		}
-		var builtAt = Sys.time() * 1000.0;
+		var builtAt = Clock.unixTime() * 1000.0;
 		return {
 			artifact: HashLinkCBuild({files: files}),
 			assembler: null,

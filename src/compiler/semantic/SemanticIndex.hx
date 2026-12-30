@@ -20,6 +20,7 @@ import compiler.types.DeclarationTypes.InferredSignature;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstFunction;
 import compiler.core.CancellationToken;
+import std.time.Clock;
 
 abstract SemanticSymbolId(String) from String to String {
 	public inline function new(module:String, declaration:String)
@@ -234,7 +235,7 @@ class SemanticIndex {
 		if (pending == null)
 			return;
 		pendingDeclarations = null;
-		var started = Sys.time();
+		var started = Clock.unixTime();
 		var earlierBindings = bindings.copy(),
 			earlierSignatures = [for (id => signature in signatures) {id: id, signature: signature}],
 			earlierTypes = [for (id => type in declarationTypes) {id: id, type: type}],
@@ -251,7 +252,7 @@ class SemanticIndex {
 		for (entry in earlierTypes)
 			declarationTypes.set(entry.id, entry.type);
 		cancellation = token;
-		indexingMs += (Sys.time() - started) * 1000.0;
+		indexingMs += (Clock.unixTime() - started) * 1000.0;
 	}
 
 	function addDeclarations(declarations:DeclarationIndex):Void {
@@ -500,7 +501,7 @@ class SemanticIndex {
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>,
 			?token:CancellationToken, ownerKind:compiler.types.Type.NominalKind = Class):Void {
 		indexDeclarations();
-		var started = Sys.time();
+		var started = Clock.unixTime();
 		if (token != null)
 			token.check();
 		cancellation = token;
@@ -528,7 +529,7 @@ class SemanticIndex {
 		}
 		checkpoint();
 		cancellation = null;
-		indexingMs += (Sys.time() - started) * 1000.0;
+		indexingMs += (Clock.unixTime() - started) * 1000.0;
 	}
 
 	/**
@@ -695,7 +696,7 @@ class SemanticIndex {
 	}
 
 	public function indexTypeReferences(resolve:(String) -> Null<SemanticSymbolId>, ?token:CancellationToken):Void {
-		var started = Sys.time();
+		var started = Clock.unixTime();
 		if (token != null)
 			token.check();
 		cancellation = token;
@@ -712,7 +713,7 @@ class SemanticIndex {
 		}
 		checkpoint();
 		cancellation = null;
-		indexingMs += (Sys.time() - started) * 1000.0;
+		indexingMs += (Clock.unixTime() - started) * 1000.0;
 	}
 
 	/** Where the symbol `id` was bound first, which for one this module declares is its name there; null when nothing is bound to it. */

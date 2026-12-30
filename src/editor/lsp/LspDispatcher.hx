@@ -6,6 +6,7 @@ import compiler.driver.ProcessMemory;
 import std.thread.Condition;
 import std.thread.Semaphore;
 import std.thread.Thread;
+import std.time.Clock;
 
 private typedef LspDispatchTask = {
 	final message:String;
@@ -144,7 +145,7 @@ class LspDispatcher {
 			parsed: parsed,
 			method: method,
 			requestId: requestId,
-			submittedAt: Sys.time(),
+			submittedAt: Clock.unixTime(),
 			diagnostics: false,
 			workspaceIndex: false,
 			stop: false,
@@ -285,7 +286,7 @@ class LspDispatcher {
 						available.release();
 					}
 				} else {
-					var started = Sys.time(),
+					var started = Clock.unixTime(),
 						responses = task.parsed != null
 							? protocol.handleParsed(task.parsed) : protocol.handle(task.message);
 					if (task.requestId != null && task.method != null)
@@ -305,7 +306,7 @@ class LspDispatcher {
 								method: method,
 								queueMs: task.submittedAt == null ? 0 : (started - task.submittedAt) * 1000,
 								analysisMs: protocol.lastForegroundAnalysisMs,
-								executionMs: (Sys.time() - started) * 1000
+								executionMs: (Clock.unixTime() - started) * 1000
 							}
 						}));
 					}

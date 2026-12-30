@@ -91,7 +91,7 @@ class OwnerBatch {
 		session.prewarmForParallel();
 		var workers = [for (_ in 0...threads) typer.createOwnerWorker()],
 			nextWorker = 0,
-			lock = new sys.thread.Mutex();
+			lock = new std.thread.Mutex();
 		Parallel.forEachWith(count, threads, () -> {
 			lock.acquire();
 			var worker = workers[nextWorker++];

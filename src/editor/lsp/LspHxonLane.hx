@@ -1,5 +1,7 @@
 package editor.lsp;
 
+import std.time.Clock;
+
 private typedef HxonMessage = {
 	final method:String;
 	final message:Dynamic;
@@ -39,7 +41,7 @@ class LspHxonLane {
 		for (uri in hxon.opened.keys())
 			opened.set(uri, true);
 		if (hxon.pending)
-			due = Sys.time() + debounceSeconds;
+			due = Clock.unixTime() + debounceSeconds;
 		lane = new LspLane("haxeon.lsp.hxon", handle, () -> due, diagnose);
 	}
 
@@ -80,7 +82,7 @@ class LspHxonLane {
 		if (!hxon.pending)
 			due = null;
 		else if (task.id == null || due == null)
-			due = Sys.time() + debounceSeconds;
+			due = Clock.unixTime() + debounceSeconds;
 		handled();
 	}
 

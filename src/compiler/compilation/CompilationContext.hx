@@ -9,6 +9,7 @@ import compiler.modules.ModuleState;
 import compiler.runtime.NativeRegistry;
 import compiler.semantic.ModuleAnalyzer;
 import std.bytes.Bytes;
+import std.time.Clock;
 
 /**
  * One build: the state it works on (`state`, a copy of the compiler's that the compiler takes when the build succeeds), the
@@ -244,10 +245,10 @@ class CompilationContext {
 			indexedBodyModules, repairsSyntax, readsBodies, keepsFailedBodies);
 
 	public function parse(module:ModuleState):Void {
-		var startedAt = Sys.time() * 1000.0, before = AllocationMeter.sample();
+		var startedAt = Clock.unixTime() * 1000.0, before = AllocationMeter.sample();
 		moduleAnalyzer.parse(module);
 		var after = AllocationMeter.sample();
-		parseMs += Sys.time() * 1000.0 - startedAt;
+		parseMs += Clock.unixTime() * 1000.0 - startedAt;
 		parseBytes += after.bytes - before.bytes;
 		parseCount += after.count - before.count;
 		modulesParsed++;

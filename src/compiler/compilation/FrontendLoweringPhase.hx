@@ -18,6 +18,7 @@ import compiler.semantic.UnitKind;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.LintFact;
 import compiler.types.TypedAst.TypedProgram;
+import std.time.Clock;
 
 /**
  * Function publication and IR lowering phase of the frontend: one-shot and incremental
@@ -166,7 +167,7 @@ class FrontendLoweringPhase {
 				scratch = compiler.ir.analysis.IrEdges.scratch(),
 				prepared = new PreparedEdges(),
 				freeWorkers:Array<IrGenerator> = [],
-				workersLock = new sys.thread.Mutex();
+				workersLock = new std.thread.Mutex();
 			var walk = compiler.ir.gen.IrDemandWalk.run(generator, build.objects, build.interfaces, build.irNatives,
 				build.irCNatives, staticFields, readyIr, deferredTyped, null, rp.roots, rp.probes, declaredMethods,
 				null, wave -> {
@@ -256,7 +257,7 @@ class FrontendLoweringPhase {
 			var slots:Array<Null<IrFunction>> = [];
 			slots.resize(count);
 			var workers:Array<IrGenerator> = [],
-				workersLock = new sys.thread.Mutex();
+				workersLock = new std.thread.Mutex();
 			compiler.core.Parallel.forEachWith(count, threads, () -> {
 				var worker = generator.workerClone();
 				workersLock.acquire();
@@ -419,7 +420,7 @@ class FrontendLoweringPhase {
 				generatedIr.resize(publishOrder.length);
 				generatedReads.resize(publishOrder.length);
 				var workers:Array<IrGenerator> = [],
-					workersLock = new sys.thread.Mutex();
+					workersLock = new std.thread.Mutex();
 				compiler.core.Parallel.forEachWith(pending.length, threads, () -> {
 					var worker = generator.workerClone();
 					workersLock.acquire();
@@ -787,7 +788,7 @@ class FrontendLoweringPhase {
 				generatedIr.resize(pendingEntries.length);
 				generatedReads.resize(pendingEntries.length);
 				var workers:Array<IrGenerator> = [],
-					workersLock = new sys.thread.Mutex();
+					workersLock = new std.thread.Mutex();
 				compiler.core.Parallel.forEachWith(pendingEntries.length, threads, () -> {
 					var worker = generator.workerClone();
 					workersLock.acquire();
@@ -1066,7 +1067,7 @@ class FrontendLoweringPhase {
 			prepared = new PreparedEdges(),
 			previousIr = build.demandPreviousIr,
 			freeWorkers:Array<IrGenerator> = [],
-			workersLock = new sys.thread.Mutex();
+			workersLock = new std.thread.Mutex();
 		var walk = compiler.ir.gen.IrDemandWalk.run(generator, build.objects, build.interfaces, build.irNatives,
 			build.irCNatives, staticFields, readyIr, deferredTyped, deferredHeaderOnly, rp.roots, rp.probes,
 			declaredMethods, stageMemos, wave -> {
@@ -1762,7 +1763,7 @@ class FrontendLoweringPhase {
 	}
 
 	static inline function now():Float
-		return Sys.time() * 1000.0;
+		return Clock.unixTime() * 1000.0;
 
 	static inline function checkCancelled(token:Null<CancellationToken>):Void {
 		var current = token;
