@@ -13,6 +13,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.inspect.IrInterpreter;
+import platform.HostFiles;
 
 /**
  * Regression tests for demand-driven `$value-dynamic-equal`, table-driven Wasm GC `__std_string` and
@@ -41,7 +42,7 @@ class DemandDynamicHelpersMain {
 		checkWasmGcEnumAndDynamicEqualScaling();
 		checkWasmGcDynamicEqualAndTypeNameEdgeCases();
 		checkBlockLocalCoalescingAboveCap();
-		Sys.println("PASS: demand-driven $value-dynamic-equal, Wasm GC name tables, dynamic array helpers, O(1) closure/string/value-equal/enum-equal/dynamic-equal dispatch, and large-function block-local coalescing");
+		println("PASS: demand-driven $value-dynamic-equal, Wasm GC name tables, dynamic array helpers, O(1) closure/string/value-equal/enum-equal/dynamic-equal dispatch, and large-function block-local coalescing");
 	}
 
 	/** Only structs that can escape into Dynamic get arms in `$value-dynamic-equal`. */
@@ -238,16 +239,16 @@ class DemandDynamicHelpersMain {
 			debugNames: true
 		});
 		var wasmPath = "out/demand-object-reflection-wasm-gc.wasm";
-		sys.io.File.saveBytes(wasmPath, wasmCompiled.bytes);
+		HostFiles.writeBytes(wasmPath, wasmCompiled.bytes);
 		var nodeJs =
 			'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;const r=e.main();if(r!==42)throw Error("expected 42, got "+r);';
-		var nodeProc = new sys.io.Process("node", ["-e", nodeJs, wasmPath]);
-		var nodeOut = nodeProc.stdout.readAll().toString(),
-			nodeErr = nodeProc.stderr.readAll().toString(),
+		var nodeProc = new TestProcess("node", ["-e", nodeJs, wasmPath]);
+		var nodeOut = nodeProc.stdout.text(),
+			nodeErr = nodeProc.stderr.text(),
 			nodeCode = nodeProc.exitCode();
 		nodeProc.close();
-		if (sys.FileSystem.exists(wasmPath))
-			sys.FileSystem.deleteFile(wasmPath);
+		if (HostFiles.exists(wasmPath))
+			HostFiles.deleteFile(wasmPath);
 		expect(nodeCode == 0, 'Wasm GC demand reflection Node.js execution failed ($nodeCode): $nodeOut $nodeErr');
 
 		// Incremental edit that constructs NeverCreated must add its reflection helper.
@@ -311,14 +312,14 @@ class DemandDynamicHelpersMain {
 			"NeverCreated must not get HL setField guard");
 		var hlCompiled = new compiler.backend.hl.HlBackend().compile(hlIr, {target: HashLink, debugNames: true});
 		var hlPath = "out/demand-object-reflection-hl.hl";
-		sys.io.File.saveBytes(hlPath, hlCompiled.bytes);
-		var hlProc = new sys.io.Process(TestHashLink.vm(), [hlPath]);
-		var hlOut = hlProc.stdout.readAll().toString(),
-			hlErr = hlProc.stderr.readAll().toString(),
+		HostFiles.writeBytes(hlPath, hlCompiled.bytes);
+		var hlProc = new TestProcess(TestHashLink.vm(), [hlPath]);
+		var hlOut = hlProc.stdout.text(),
+			hlErr = hlProc.stderr.text(),
 			hlCode = hlProc.exitCode();
 		hlProc.close();
-		if (sys.FileSystem.exists(hlPath))
-			sys.FileSystem.deleteFile(hlPath);
+		if (HostFiles.exists(hlPath))
+			HostFiles.deleteFile(hlPath);
 		expect(hlCode == 42, 'expected HL inherited non-null guard test to exit 42, got $hlCode: $hlOut $hlErr');
 	}
 
@@ -374,7 +375,7 @@ class DemandDynamicHelpersMain {
 		var first = compiler.compile("Main");
 		expect(!valueEqualTestedTypes(first.ir).exists("Second"), "Second starts local-only");
 		compiler.update("Main.hx",
-			StringTools.replace(base, "return flag ? (new First(1):Dynamic) : null;",
+			base.replace("return flag ? (new First(1):Dynamic) : null;",
 			"return flag ? (new First(1):Dynamic) : (new Second(2):Dynamic);"));
 		var second = compiler.compile("Main");
 		expect(valueEqualTestedTypes(second.ir).exists("Second"),
@@ -490,7 +491,7 @@ class DemandDynamicHelpersMain {
 	}
 
 	/** Reads encoded body byte sizes by debug name from a Wasm binary's Code and custom `name` sections. */
-	static function wasmFunctionSizes(bytes:haxe.io.Bytes):Map<String, Int> {
+	static function wasmFunctionSizes(bytes:std.bytes.Bytes):Map<String, Int> {
 		var pos = 8, len = bytes.length, importFuncs = 0;
 		function uleb():Int {
 			var result = 0, shift = 0;
@@ -621,9 +622,9 @@ class DemandDynamicHelpersMain {
 			var ops:Map<String, Int> = [];
 			var helpers = 0;
 			for (name => size in sizes) {
-				if (StringTools.startsWith(name, "__array_"))
+				if (name.startsWith("__array_"))
 					ops.set(name, size);
-				else if (StringTools.startsWith(name, "__haxeon_array_")) {
+				else if (name.startsWith("__haxeon_array_")) {
 					helpers++;
 					if (name == "__haxeon_array_accepts_ref" || name == "__haxeon_array_retype_ref"
 						|| name == "__haxeon_array_type_name")
@@ -747,16 +748,16 @@ class DemandDynamicHelpersMain {
 			debugNames: true
 		});
 		var path = "out/demand-dynamic-arrays-wasm-gc.wasm";
-		sys.io.File.saveBytes(path, compiled.bytes);
+		HostFiles.writeBytes(path, compiled.bytes);
 		var js =
 			'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;const r=e.main();if(r!==42)throw Error("expected 42, got "+r);';
-		var child = new sys.io.Process("node", ["-e", js, path]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var child = new TestProcess("node", ["-e", js, path]);
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		if (sys.FileSystem.exists(path))
-			sys.FileSystem.deleteFile(path);
+		if (HostFiles.exists(path))
+			HostFiles.deleteFile(path);
 		expect(code == 0, 'Wasm GC dynamic array Node.js execution failed ($code): $output $error');
 	}
 
@@ -766,7 +767,7 @@ class DemandDynamicHelpersMain {
 	 * per-arity signature IDs and `call_indirect` table dispatch, and execute all 40 signatures cleanly under Node.js.
 	 */
 	static function checkWasmGcClosureDispatchScaling():Void {
-		function measure(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+		function measure(count:Int):{sizes:Map<String, Int>, bytes:std.bytes.Bytes} {
 			var lines:Array<String> = [];
 			for (i in 0...count)
 				lines.push('class Box$i { public final v:Int; public function new(v:Int) this.v = v; }');
@@ -818,16 +819,16 @@ class DemandDynamicHelpersMain {
 		}
 		// Execute the 40-signature module under Node.js: sum_{i=0..39} ((i + 1) + 1 + 2 + 3) = 40*7 + 40*39/2 = 1060.
 		var path = "out/demand-closure-dispatch-scaling-wasm-gc.wasm";
-		sys.io.File.saveBytes(path, large.bytes);
+		HostFiles.writeBytes(path, large.bytes);
 		var js =
 			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);if(!WebAssembly.validate(b))throw Error("invalid wasm");const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;const r=e.main();if(r!==1060)throw Error("expected 1060, got "+r);';
-		var child = new sys.io.Process("node", ["-e", js, path]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var child = new TestProcess("node", ["-e", js, path]);
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		if (sys.FileSystem.exists(path))
-			sys.FileSystem.deleteFile(path);
+		if (HostFiles.exists(path))
+			HostFiles.deleteFile(path);
 		expect(code == 0, 'Wasm GC closure dispatch scaling Node.js execution failed ($code): $output $error');
 	}
 
@@ -911,20 +912,20 @@ class DemandDynamicHelpersMain {
 			debugNames: true
 		});
 		var path = "out/demand-closure-dispatch-semantics-wasm-gc.wasm";
-		sys.io.File.saveBytes(path, compiled.bytes);
+		HostFiles.writeBytes(path, compiled.bytes);
 		var js = [
 			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
 			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
 			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
 			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
 		].join("");
-		var child = new sys.io.Process("node", ["-e", js, path]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var child = new TestProcess("node", ["-e", js, path]);
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		if (sys.FileSystem.exists(path))
-			sys.FileSystem.deleteFile(path);
+		if (HostFiles.exists(path))
+			HostFiles.deleteFile(path);
 		expect(code == 0, 'Wasm GC closure dispatch semantics Node.js execution failed ($code): $output $error');
 	}
 
@@ -934,7 +935,7 @@ class DemandDynamicHelpersMain {
 	 * formatting for every class, struct, enum, and primitive under Node.js.
 	 */
 	static function checkWasmGcStdStringScalingAndSemantics():Void {
-		function measure(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+		function measure(count:Int):{sizes:Map<String, Int>, bytes:std.bytes.Bytes} {
 			var lines:Array<String> = [
 				"class BaseStr {",
 				"\tpublic final tag:Int;",
@@ -991,20 +992,20 @@ class DemandDynamicHelpersMain {
 			'__std_string size grew from 20->40 toString classes/structs/enums: medium=${mv}B, large=${lv}B');
 		expect(lv <= 1000, '__std_string exceeded O(1) budget at 40 classes/structs/enums: ${lv}B');
 		var path = "out/demand-std-string-scaling-wasm-gc.wasm";
-		sys.io.File.saveBytes(path, large.bytes);
+		HostFiles.writeBytes(path, large.bytes);
 		var js = [
 			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
 			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
 			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
 			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
 		].join("");
-		var child = new sys.io.Process("node", ["-e", js, path]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var child = new TestProcess("node", ["-e", js, path]);
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		if (sys.FileSystem.exists(path))
-			sys.FileSystem.deleteFile(path);
+		if (HostFiles.exists(path))
+			HostFiles.deleteFile(path);
 		expect(code == 0, 'Wasm GC __std_string scaling Node.js execution failed ($code): $output $error');
 	}
 
@@ -1012,14 +1013,14 @@ class DemandDynamicHelpersMain {
 	 * Scaling non-`classIds` non-value objects — both backend-synthesized scalar-closure environments
 	 * (`$wasm:closure-escape:*` / `$wasm:closure-restored:*`), anonymous structures, and unindexed classes
 	 * with own `toString()`, inherited `toString()`, and no `toString()` — from 2 -> 40 must keep Wasm GC
-	 * `__std_string` and `__haxeon_value_type_name` strictly O(1) in size, and produce exact `Std.string(...)`
+	 * `__std_string` and `__haxeon_value_type_name` strictly O(1) in size, and produce exact `runtime.ValueText.of(...)`
 	 * output for every dense and non-`classIds` object under Node.js.
 	 */
 	static function checkWasmGcStdStringNonClassIdScalingAndSemantics():Void {
 		// Part 1: Real end-to-end compilation with 2 -> 40 escaping/restored value-struct closures (generating
 		// `$wasm:closure-escape:*` / `$wasm:closure-restored:*` non-classId objects) + anonymous records +
 		// reflection-instantiated classes (`Type.createEmptyInstance`).
-		function measureEndToEnd(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+		function measureEndToEnd(count:Int):{sizes:Map<String, Int>, bytes:std.bytes.Bytes} {
 			var lines:Array<String> = [
 				"class DensePlain { public final v:Int; public function new(v:Int) this.v = v; }",
 				"class DenseStr { public final v:Int; public function new(v:Int) this.v = v; public function toString():String return \"DS:\" + v; }",
@@ -1047,20 +1048,19 @@ class DemandDynamicHelpersMain {
 				lines.push('\tsum += out$i.a;');
 				lines.push('\tvar anon$i = {f$i: $i};');
 				lines.push('\tif (fmt(anon$i) != "{f$i : $i}") return ${10 + i};');
-				lines.push('\tvar rs$i = Type.createEmptyInstance(ReflStr$i);');
+				lines.push('\tvar rs$i = runtime.ClassOf.createEmptyInstance(ReflStr$i);');
 				lines.push('\tif (fmt(rs$i) != "RS$i") return ${100 + i};');
-				lines.push('\tvar rsub$i = Type.createEmptyInstance(ReflSub$i);');
+				lines.push('\tvar rsub$i = runtime.ClassOf.createEmptyInstance(ReflSub$i);');
 				lines.push('\tif (fmt(rsub$i) != "ReflBase") return ${200 + i};');
-				lines.push('\tvar rp$i = Type.createEmptyInstance(ReflPlain$i);');
+				lines.push('\tvar rp$i = runtime.ClassOf.createEmptyInstance(ReflPlain$i);');
 				lines.push('\tif (fmt(rp$i) != "ReflPlain$i") return ${300 + i};');
 			}
 			// sum_{i=0..count-1} (i + 1) = count * (count + 1) / 2.
-			var expectedSum = Std.int(count * (count + 1) / 2);
+			var expectedSum = Math.trunc(count * (count + 1) / 2);
 			lines.push('\treturn sum == $expectedSum ? 42 : 99;');
 			lines.push("}");
 			var compiler = new Compiler("stdlib");
 			compiler.livePatching = false;
-			compiler.options = new compiler.CompileOptions({compatHaxe: true});
 			compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
 			compiler.update("Main.hx", lines.join("\n"));
 			var ir = compiler.compile("Main").ir;
@@ -1082,26 +1082,26 @@ class DemandDynamicHelpersMain {
 			expect(lv <= 1050, '$name exceeded O(1) budget at 40 non-classId objects: ${lv}B');
 		}
 		var e2ePath = "out/demand-std-string-non-classid-e2e-wasm-gc.wasm";
-		sys.io.File.saveBytes(e2ePath, e2eLarge.bytes);
+		HostFiles.writeBytes(e2ePath, e2eLarge.bytes);
 		var js = [
 			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
 			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
 			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
 			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
 		].join("");
-		var child = new sys.io.Process("node", ["-e", js, e2ePath]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var child = new TestProcess("node", ["-e", js, e2ePath]);
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		if (sys.FileSystem.exists(e2ePath))
-			sys.FileSystem.deleteFile(e2ePath);
+		if (HostFiles.exists(e2ePath))
+			HostFiles.deleteFile(e2ePath);
 		expect(code == 0, 'Wasm GC non-classId __std_string e2e Node.js execution failed ($code): $output $error');
 
 		// Part 2: Explicitly strip dense `classIds` from 2 -> 40 live non-value classes (with own `toString()`,
 		// inherited `toString()`, and plain class-name fallback) while keeping dense classes present, verifying
 		// O(1) `__std_string` size and exact mixed dense + sparse non-value formatting under Node.js.
-		function measureUnindexed(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+		function measureUnindexed(count:Int):{sizes:Map<String, Int>, bytes:std.bytes.Bytes} {
 			var lines:Array<String> = [
 				"class DenseKeep { public final v:Int; public function new(v:Int) this.v = v; public function toString():String return \"DK:\" + v; }",
 				"class DensePlain { public final v:Int; public function new(v:Int) this.v = v; }",
@@ -1133,10 +1133,10 @@ class DemandDynamicHelpersMain {
 			var filteredIds:Map<String, Int> = [];
 			var nextId = 0;
 			var names = [for (name in ir.classIds.ids.keys()) name];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			for (name in names) {
-				if (name == "UnindexedBase" || StringTools.startsWith(name, "UnStr")
-					|| StringTools.startsWith(name, "UnSub") || StringTools.startsWith(name, "UnPlain"))
+				if (name == "UnindexedBase" || name.startsWith("UnStr")
+					|| name.startsWith("UnSub") || name.startsWith("UnPlain"))
 					continue;
 				filteredIds.set(name, nextId++);
 			}
@@ -1165,14 +1165,14 @@ class DemandDynamicHelpersMain {
 			'__std_string grew from 20->40 unindexed non-value classes: small=${usv}B, medium=${umv}B, large=${ulv}B');
 		expect(ulv <= 1050, '__std_string exceeded O(1) budget at 40 unindexed non-value classes: ${ulv}B');
 		var unPath = "out/demand-std-string-unindexed-wasm-gc.wasm";
-		sys.io.File.saveBytes(unPath, unLarge.bytes);
-		var unChild = new sys.io.Process("node", ["-e", js, unPath]);
-		var unOut = unChild.stdout.readAll().toString(),
-			unErr = unChild.stderr.readAll().toString(),
+		HostFiles.writeBytes(unPath, unLarge.bytes);
+		var unChild = new TestProcess("node", ["-e", js, unPath]);
+		var unOut = unChild.stdout.text(),
+			unErr = unChild.stderr.text(),
 			unCode = unChild.exitCode();
 		unChild.close();
-		if (sys.FileSystem.exists(unPath))
-			sys.FileSystem.deleteFile(unPath);
+		if (HostFiles.exists(unPath))
+			HostFiles.deleteFile(unPath);
 		expect(unCode == 0,
 			'Wasm GC unindexed non-value __std_string Node.js execution failed ($unCode): $unOut $unErr');
 	}
@@ -1183,7 +1183,7 @@ class DemandDynamicHelpersMain {
 	 * and verify equality, inequality, cross-type, null, interface-box, and non-equatable throw semantics under Node.js.
 	 */
 	static function checkWasmGcValueEqualScalingAndSemantics():Void {
-		function measure(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+		function measure(count:Int):{sizes:Map<String, Int>, bytes:std.bytes.Bytes} {
 			var lines:Array<String> = [
 				"interface Tag extends Equatable { function getV():Int; }",
 				"class PlainObj { public final id:Int; public function new(id:Int) this.id = id; }",
@@ -1243,20 +1243,20 @@ class DemandDynamicHelpersMain {
 			expect(lv <= 160, '$name exceeded O(1) budget at 40 value structs: ${lv}B');
 		}
 		var path = "out/demand-value-equal-scaling-wasm-gc.wasm";
-		sys.io.File.saveBytes(path, large.bytes);
+		HostFiles.writeBytes(path, large.bytes);
 		var js = [
 			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
 			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
 			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
 			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
 		].join("");
-		var child = new sys.io.Process("node", ["-e", js, path]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var child = new TestProcess("node", ["-e", js, path]);
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		if (sys.FileSystem.exists(path))
-			sys.FileSystem.deleteFile(path);
+		if (HostFiles.exists(path))
+			HostFiles.deleteFile(path);
 		expect(code == 0, 'Wasm GC $$value-dynamic-equal scaling Node.js execution failed ($code): $output $error');
 	}
 
@@ -1266,7 +1266,7 @@ class DemandDynamicHelpersMain {
 	 * and `__std_is_exact_type` strictly O(1) in size (0 B growth from 20 -> 40), and pass full execution under Node.js.
 	 */
 	static function checkWasmGcEnumAndDynamicEqualScaling():Void {
-		function measure(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+		function measure(count:Int):{sizes:Map<String, Int>, bytes:std.bytes.Bytes} {
 			var lines:Array<String> = [
 				"class TargetCls { public final id:Int; public function new(id:Int) this.id = id; }"
 			];
@@ -1278,7 +1278,7 @@ class DemandDynamicHelpersMain {
 				lines.push('enum NonEqE$i { N${i}_Box(x:Int); }');
 			}
 			lines.push("function dynEq(a:Dynamic, b:Dynamic):Bool return a == b;");
-			lines.push("function reflEq(a:Dynamic, b:Dynamic):Bool return Type.enumEq(a, b);");
+			lines.push("function reflEq(a:Dynamic, b:Dynamic):Bool return runtime.EnumOf.enumEq(a, b);");
 			lines.push("function failsNonEq(a:Dynamic, b:Dynamic):Bool {");
 			lines.push("\ttry { dynEq(a, b); return false; } catch (err:Dynamic) { return '$err' == \"Enum value does not conform to Equatable\"; }");
 			lines.push("}");
@@ -1310,7 +1310,6 @@ class DemandDynamicHelpersMain {
 			lines.push("}");
 			var compiler = new Compiler("stdlib");
 			compiler.livePatching = false;
-			compiler.options = new compiler.CompileOptions({compatHaxe: true});
 			compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
 			compiler.update("Main.hx", lines.join("\n"));
 			var ir = compiler.compile("Main").ir;
@@ -1345,26 +1344,26 @@ class DemandDynamicHelpersMain {
 			expect(xlv <= budget, '$name exceeded O(1) budget ($budget B) at 60 types: ${xlv}B');
 		}
 		var path = "out/demand-enum-dynamic-equal-scaling-wasm-gc.wasm";
-		sys.io.File.saveBytes(path, large.bytes);
+		HostFiles.writeBytes(path, large.bytes);
 		var js = [
 			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
 			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
 			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
 			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
 		].join("");
-		var child = new sys.io.Process("node", ["-e", js, path]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var child = new TestProcess("node", ["-e", js, path]);
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		if (sys.FileSystem.exists(path))
-			sys.FileSystem.deleteFile(path);
+		if (HostFiles.exists(path))
+			HostFiles.deleteFile(path);
 		expect(code == 0, 'Wasm GC enum/dynamic equality scaling Node.js execution failed ($code): $output $error');
 	}
 
 	/**
 	 * Verifies Wasm GC correctness across edge cases for `__dynamic_equal`, `$enum-dynamic-equal`,
-	 * `$enum-dynamic-reflect`, `__haxeon_value_type_name`, and `Type.typeof` / `getClassName` / `getEnumName`:
+	 * `$enum-dynamic-reflect`, `__haxeon_value_type_name`, and the names of classes and enums:
 	 * nulls, boxed scalars, strings, closures, arrays, classes, unit/payload/nested/recursive/custom-equals enums,
 	 * structs, cross-type comparisons, and reflection diagnostics.
 	 */
@@ -1406,7 +1405,7 @@ class DemandDynamicHelpersMain {
 			"\t}",
 			"}",
 			"function eq(a:Dynamic, b:Dynamic):Bool return a == b;",
-			"function req(a:Dynamic, b:Dynamic):Bool return Type.enumEq(a, b);",
+			"function req(a:Dynamic, b:Dynamic):Bool return runtime.EnumOf.enumEq(a, b);",
 			"function throwsMsg(fn:() -> Void, expected:String):Bool {",
 			"\ttry { fn(); return false; } catch (err:Dynamic) { return '$err'.contains(expected); }",
 			"}",
@@ -1452,12 +1451,12 @@ class DemandDynamicHelpersMain {
 			"\tvar d2:Dynamic = DynNode.Pair(DynNode.Val(7), \"x\");",
 			"\tvar d3:Dynamic = DynNode.Pair(DynNode.Val(8), \"x\");",
 			"\tif (!eq(d1, d2) || eq(d1, d3)) return 14;",
-			"\t// Non-equatable enum: same type throws in ==, cross-type returns false, Type.enumEq compares structurally.",
+			"\t// Non-equatable enum: same type throws in ==, cross-type returns false, runtime.EnumOf.enumEq compares structurally.",
 			"\tvar op1:Dynamic = OpaquePayload.Secret(5), op2:Dynamic = OpaquePayload.Secret(5), op3:Dynamic = OpaquePayload.Secret(6);",
 			"\tif (!throwsMsg(() -> eq(op1, op2), \"Enum value does not conform to Equatable\")) return 15;",
 			"\tif (eq(op1, cRed1) || eq(op1, null) || eq(op1, b1) || eq(op1, new EqPair(1, 2))) return 16;",
 			"\tif (!req(op1, op2) || req(op1, op3) || req(op1, cRed1)) return 17;",
-			"\t// Custom equals vs reflective Type.enumEq.",
+			"\t// Custom equals vs reflective runtime.EnumOf.enumEq.",
 			"\tvar ce1:Dynamic = CustomEq.Entry(1, \"a\"), ce2:Dynamic = CustomEq.Entry(1, \"b\"), ce3:Dynamic = CustomEq.Entry(2, \"a\");",
 			"\tif (!eq(ce1, ce2) || eq(ce1, ce3) || req(ce1, ce2) || !req(ce1, CustomEq.Entry(1, \"a\"))) return 18;",
 			"\t// Structs / value types (raw, interface-boxed, non-equatable, cross-types).",
@@ -1467,15 +1466,12 @@ class DemandDynamicHelpersMain {
 			"\tvar np1:Dynamic = new NonEqPair(1), np2:Dynamic = new NonEqPair(1);",
 			"\tif (!throwsMsg(() -> eq(np1, np2), \"Struct value does not conform to Equatable\")) return 20;",
 			"\tif (eq(np1, sp1) || eq(np1, op1) || eq(np1, null)) return 21;",
-			"\t// Type.typeof / Type.getClassName / Type.getEnumName.",
-			"\tif (Type.typeof(null) != TNull || Type.typeof(1) != TInt || Type.typeof(1.5) != TFloat) return 22;",
-			"\tif (Type.typeof(true) != TBool || Type.typeof(f1) != TFunction) return 23;",
-			"\tvar strOk = switch Type.typeof(\"s\") { case TClass(c): Type.getClassName(c) == \"String\"; default: false; };",
-			"\tvar clsOk = switch Type.typeof(sub1) { case TClass(c): Type.getClassName(c) == \"SubCls\"; default: false; };",
-			"\tvar enumUnitOk = switch Type.typeof(cRed1) { case TEnum(e): Type.getEnumName(e) == \"Color\"; default: false; };",
-			"\tvar enumPayOk = switch Type.typeof(t1) { case TEnum(e): Type.getEnumName(e) == \"Tree\"; default: false; };",
-			"\tvar anonOk = Type.typeof({x: 1}) == TObject;",
-			"\tif (!strOk || !clsOk || !enumUnitOk || !enumPayOk || !anonOk) return 24;",
+			"\t// The names of a value's class and of its enum.",
+			"\tvar subClass:Null<Class<Dynamic>> = cast runtime.ClassOf.classOf(sub1);",
+			"\tif (subClass == null || subClass.name != \"SubCls\") return 22;",
+			"\tvar color:Null<Enum<Dynamic>> = cast runtime.EnumOf.enumOf(cRed1), tree:Null<Enum<Dynamic>> = cast runtime.EnumOf.enumOf(t1);",
+			"\tif (color == null || runtime.EnumTools.getName(color) != \"Color\") return 23;",
+			"\tif (tree == null || runtime.EnumTools.getName(tree) != \"Tree\") return 24;",
 			"\t// __haxeon_value_type_name via failing Array<Dynamic> checked casts.",
 			"\tvar targetArr:Array<BaseCls> = [new BaseCls(0)];",
 			"\tvar dynArr:Array<Dynamic> = cast targetArr;",
@@ -1505,7 +1501,6 @@ class DemandDynamicHelpersMain {
 		].join("\n");
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
-		compiler.options = new compiler.CompileOptions({compatHaxe: true});
 		compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
 		compiler.update("Main.hx", source);
 		var ir = compiler.compile("Main").ir;
@@ -1514,20 +1509,20 @@ class DemandDynamicHelpersMain {
 			debugNames: true
 		});
 		var path = "out/demand-dynamic-equal-typename-edge-cases-wasm-gc.wasm";
-		sys.io.File.saveBytes(path, compiled.bytes);
+		HostFiles.writeBytes(path, compiled.bytes);
 		var js = [
 			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
 			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
 			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
 			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
 		].join("");
-		var child = new sys.io.Process("node", ["-e", js, path]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var child = new TestProcess("node", ["-e", js, path]);
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		if (sys.FileSystem.exists(path))
-			sys.FileSystem.deleteFile(path);
+		if (HostFiles.exists(path))
+			HostFiles.deleteFile(path);
 		expect(code == 0, 'Wasm GC edge cases Node.js execution failed ($code): $output $error');
 	}
 

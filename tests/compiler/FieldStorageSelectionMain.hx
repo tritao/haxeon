@@ -6,6 +6,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.passes.nullability.IrNullableScalarFields;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
+import runtime.ValueText;
 
 class FieldStorageSelectionMain {
 	static function main():Void {
@@ -74,7 +75,7 @@ class FieldStorageSelectionMain {
 				compiler.ir.IrVerifier.verify(p);
 			}
 		checkDiagnostics();
-		Sys.println("PASS: optional and nullable field lowering skips unrelated bodies and retains diagnostics");
+		println("PASS: optional and nullable field lowering skips unrelated bodies and retains diagnostics");
 	}
 
 	static function checkDiagnostics():Void {
@@ -103,7 +104,7 @@ class FieldStorageSelectionMain {
 		try {
 			new IrOptionalFieldStorage(declarations).rewrite([fn]);
 		} catch (error:Dynamic) {
-			if (!Std.string(error).contains("Incompatible optional field copy"))
+			if (!ValueText.of(error).contains("Incompatible optional field copy"))
 				throw error;
 			caught = true;
 		}

@@ -62,6 +62,6 @@ class ScalarClosureSelectionMain {
 					throw "Unrelated closure body state changed";
 			compiler.ir.IrVerifier.verify(p);
 		}
-		Sys.println("PASS: scalar closure lowering retains unrelated CFGs and redirects affected closures");
+		println("PASS: scalar closure lowering retains unrelated CFGs and redirects affected closures");
 	}
 }

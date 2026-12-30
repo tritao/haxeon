@@ -1,5 +1,6 @@
-import haxe.CallStack;
+import runtime.ValueText;
 import std.Exception;
+import std.StackTrace;
 
 // Rethrowing a caught exception (even after inspecting or capturing it) must retain the original throw site's stack.
 var recorded:String = "";
@@ -31,7 +32,7 @@ function rethrowAsDynamicViaClosure():Void {
 	} catch (error:Dynamic) {
 		// Same pattern as std.thread.Thread.body: read-only capture before rethrowing.
 		invoke(() -> {
-			recorded = Std.string(error);
+			recorded = ValueText.of(error);
 		});
 		throw error;
 	}
@@ -63,7 +64,7 @@ function checkPreserved(run:Void->Void, expectedMessage:String, expectedFrame:St
 		#if wasm
 		return error.message == expectedMessage && recorded == expectedMessage;
 		#else
-		var stack = CallStack.toString(CallStack.exceptionStack());
+		var stack = StackTrace.format(StackTrace.exceptionStack());
 		return error.message == expectedMessage && recorded == expectedMessage
 			&& stack.utf8Bytes().indexOf(expectedFrame) >= 0;
 		#end
@@ -78,7 +79,7 @@ function checkReplaced():Bool {
 		#if wasm
 		return error.message == "replaced";
 		#else
-		var stack = CallStack.toString(CallStack.exceptionStack());
+		var stack = StackTrace.format(StackTrace.exceptionStack());
 		return error.message == "replaced" && stack.utf8Bytes().indexOf("rethrowAfterReassign") >= 0
 			&& stack.utf8Bytes().indexOf("originSite") < 0;
 		#end

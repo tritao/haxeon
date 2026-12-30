@@ -12,6 +12,6 @@ typedef Readable = {
 class Main {
 	static function main() {
 		var s:Readable = new Plain();
-		Sys.println(s.x);
+		println(s.x);
 	}
 }

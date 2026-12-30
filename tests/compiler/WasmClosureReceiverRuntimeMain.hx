@@ -7,6 +7,9 @@ import compiler.backend.wasm.linear.WasmLinearContext;
 import compiler.backend.wasm.linear.WasmLinearRuntime;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** Nominal query signatures retain their checks but share one physical native operation. */
 class WasmClosureReceiverRuntimeMain {
@@ -69,7 +72,7 @@ class WasmClosureReceiverRuntimeMain {
 				Function([EnumTag(SymbolTable.intern("Tag" + index))], EnumTag(SymbolTable.intern("Tag" + index)))))
 				throw "Sharing a physical native erased its nominal signature";
 		}
-		Sys.println("PASS: 32 nominal closure queries share one physical native body");
+		println("PASS: 32 nominal closure queries share one physical native body");
 	}
 
 	static function checkExecution(target:String, inlining:Bool):Void {
@@ -95,7 +98,7 @@ class WasmClosureReceiverRuntimeMain {
 				target: target == "wasm32" ? Wasm32 : WasmGc,
 				debugNames: true
 			}).bytes;
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null)
 			temp = "out";
 		var path = temp
@@ -103,29 +106,29 @@ class WasmClosureReceiverRuntimeMain {
 			+ target
 			+ inlining
 			+ "-"
-			+ Std.random(0x7fffffff)
+			+ SystemRandom.next(0x7fffffff)
 			+ (target == "hl" ? ".hl" : ".wasm");
-		sys.io.File.saveBytes(path, binary);
+		HostFiles.writeBytes(path, binary);
 		try {
 			var script =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
 				+ 'if(e.main()!==42)throw Error("nominal closure receiver probes");';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 				"-e",
 				script,
 				path
 			]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != (target == "hl" ? 42 : 0))
 				throw target + " inline=" + inlining + ": " + output + error;
 		} catch (error:Dynamic) {
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 			throw error;
 		}
-		sys.FileSystem.deleteFile(path);
-		Sys.println("PASS: nominal closure receiver probes " + target + " inline=" + inlining);
+		HostFiles.deleteFile(path);
+		println("PASS: nominal closure receiver probes " + target + " inline=" + inlining);
 	}
 }

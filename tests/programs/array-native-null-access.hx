@@ -11,9 +11,9 @@ class Item {
 function throws(use:() -> Void):Int {
 	try {
 		use();
-	} catch (e:haxe.Exception) {
+	} catch (e:Exception) {
 		// Stock Haxe names the method in some ("Null access .resize").
-		if (!StringTools.startsWith(e.message, "Null access"))
+		if (!e.message.startsWith("Null access"))
 			return 0;
 		return 1;
 	}

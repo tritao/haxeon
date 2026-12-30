@@ -8,6 +8,8 @@ import compiler.driver.SessionMemoryReport;
 import compiler.ir.IrSymbol;
 import compiler.query.QueryMemoryClass;
 import compiler.semantic.DeclarationFacts.FactAspect;
+import runtime.NumberText;
+import runtime.ValueText;
 
 /**
  * A plain build in a reused compiler session gives the bytes of a fresh build of the same sources, and when nothing the IR pipeline
@@ -137,46 +139,45 @@ class WarmRebuildReuseMain {
 		attempt(failures, "second build without an edit", true, files -> {});
 		attempt(failures, "second build without an edit, checked", true, files -> {}, true);
 		edit(failures, "after a body edit",
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "return a + b;", "return a + b + 0;")));
+			files -> files.set("Lib.hx", libSource.replace("return a + b;", "return a + b + 0;")));
 		edit(failures, "after a signature edit",
 			files -> files.set("Lib.hx",
-			StringTools.replace(libSource, "add(a:Int, b:Int)", "add(a:Int, b:Int, c:Int = 0)")));
+			libSource.replace("add(a:Int, b:Int)", "add(a:Int, b:Int, c:Int = 0)")));
 		edit(failures, "after a new generic specialization", files -> {
 			files.set("Lib.hx",
-				StringTools.replace(libSource, "return new Box<Int>(3).get();",
+				libSource.replace("return new Box<Int>(3).get();",
 				"return new Box<Int>(3).get() + new Box<String>(\"x\").get().byteLength() - 1;"));
 		});
 		edit(failures, "after adding a function",
 			files -> files.set("Lib.hx",
-			StringTools.replace(libSource, "public static function name()",
+			libSource.replace("public static function name()",
 			"public static function extra():Int return 7; public static function name()")));
 		edit(failures, "after removing a module", files -> {
 			files.remove("Area.hx");
-			files.set("Main.hx", StringTools.replace(mainSource, " + Area.of(Circle(2))", " + 12"));
+			files.set("Main.hx", mainSource.replace(" + Area.of(Circle(2))", " + 12"));
 		});
 		// A cold build numbers the new constant before the constants of the functions after it; a warm one extends its tables.
 		edit(failures, "after a new constant in a function early in the layout",
 			files -> files.set("Box.hx",
-			StringTools.replace(boxSource, "public function get():T return value;",
+			boxSource.replace("public function get():T return value;",
 			"public function get():T { spare = spare + 123456789; return value; }")));
 		edit(failures,
 			"after a new function before the others, which keep their indices",
 			files -> {
 				files.set("Area.hx",
-					StringTools.replace(areaSource, "public static function of(",
+					areaSource.replace("public static function of(",
 					"public static function again(shape:Shape, n:Int):Int return n > 0 ? again(shape, n - 1) : 7; public static function of("));
-				files.set("Main.hx", StringTools.replace(mainSource, "Area.of(Circle(2))",
-					"Area.of(Circle(2)) + Area.again(Circle(1), 0) - 7"));
+				files.set("Main.hx",
+					mainSource.replace("Area.of(Circle(2))", "Area.of(Circle(2)) + Area.again(Circle(1), 0) - 7"));
 			}, true);
 		// The static fields keep their count and types, so the tables as the metadata leaves them differ only in a global's name.
 		edit(failures, "after a static field with an initializer is renamed", files -> {
-			files.set("Config.hx", StringTools.replace(configSource, "ratio", "share"));
-			files.set("Main.hx", StringTools.replace(mainSource, "Config.ratio", "Config.share"));
+			files.set("Config.hx", configSource.replace("ratio", "share"));
+			files.set("Main.hx", mainSource.replace("Config.ratio", "Config.share"));
 		});
 		edit(failures, "after a new string constant",
 			files -> files.set("Lib.hx",
-			StringTools.replace(libSource, "return \"lib\";",
-			"return \"lib\";"
+			libSource.replace("return \"lib\";", "return \"lib\";"
 			+ " public static function shifted():String return \"a-constant-that-shifts-the-string-table\";")));
 		// A reader's copy of an enum abstract's value is located where it reads it, so moving the abstract, down its file or along a
 		// line, changes nothing the module holds: it is reused, and equals a fresh build's.
@@ -186,42 +187,42 @@ class WarmRebuildReuseMain {
 				files -> files.set("Level.hx", "\n\n" + levelSource), check);
 			attempt(failures, "after an enum abstract value moved along its line" + checked, true,
 				files -> files.set("Level.hx",
-				StringTools.replace(levelSource, "var High", "/* the higher level */ var High")),
+				levelSource.replace("var High", "/* the higher level */ var High")),
 				check);
 		}
 		edit(failures, "after an edit of a private inline function an inline function expands into",
-			files -> files.set("Ops.hx", StringTools.replace(opsSource, "return x + 1;", "return x + 2;")));
+			files -> files.set("Ops.hx", opsSource.replace("return x + 1;", "return x + 2;")));
 		edit(failures, "after an edit of a private function an inline function calls",
-			files -> files.set("Ops.hx", StringTools.replace(opsSource, "return x + 3;", "return x + 4;")));
+			files -> files.set("Ops.hx", opsSource.replace("return x + 3;", "return x + 4;")));
 		// The specializations of `Ops.first` and `Ops.pick` for `Int` lose their last caller: a fresh build does not make them.
 		edit(failures, "after an edit removes the last call to a generic function's specialization",
 			files -> files.set("Main.hx",
-			StringTools.replace(mainSource, "Ops.first([5, 6]) > 0", "Ops.first([\"a\"]).byteLength() > 0")));
+			mainSource.replace("Ops.first([5, 6]) > 0", "Ops.first([\"a\"]).byteLength() > 0")));
 		// The specialization goes with the last module that calls it, and is made again when that module, unchanged, comes back.
 		edit(failures, "after a module that calls a specialization comes back to the program",
 			files -> files.set("Main.hx", mainSource), false,
-			files -> files.set("Main.hx", StringTools.replace(mainSource, " && Pairs.count() == 2", "")));
+			files -> files.set("Main.hx", mainSource.replace(" && Pairs.count() == 2", "")));
 		// Built as the command line builds, without the semantic index, whose refresh would type the reader's module again.
 		edit(failures, "after interfaces become classes, which a reader names without reading their members", files -> {
 			files.set("Pass.hx", passClassSource);
 			files.set("Stage.hx", stageClassSource);
 		}, false, null, false);
 		edit(failures, "after an edit of a private generic function a generic function calls",
-			files -> files.set("Ops.hx", StringTools.replace(opsSource, "return xs[0];", "return xs[xs.length - 1];")));
+			files -> files.set("Ops.hx", opsSource.replace("return xs[0];", "return xs[xs.length - 1];")));
 		edit(failures,
 			"after an edit of a structure a function's result names through typedefs, which its caller does not name",
 			files -> {
 				files.set("Report.hx",
-					StringTools.replace(reportSource, "final notes:Array<String>;", "final note:String;"));
-				files.set("Driver.hx", StringTools.replace(driverSource, "notes: []", "note: \"\""));
+					reportSource.replace("final notes:Array<String>;", "final note:String;"));
+				files.set("Driver.hx", driverSource.replace("notes: []", "note: \"\""));
 			});
 		// The constructor's callers must see the new optional argument even after a build that kept the caller's body and typed the
 		// helpers of its class again.
 		edit(failures, "after a signature edit of a constructor a kept constructor calls, after a body edit elsewhere",
 			files -> files.set("Failure.hx",
-			StringTools.replace(failureSource, "?previous:Exception)", "?previous:Exception, ?code:Int)")),
+			failureSource.replace("?previous:Exception)", "?previous:Exception, ?code:Int)")),
 			false,
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "return a + b;", "return a + b + 0;")));
+			files -> files.set("Lib.hx", libSource.replace("return a + b;", "return a + b + 0;")));
 		liveFieldInitializer(failures);
 		temporariesAfterEditAbove(failures);
 		afterValidation(failures);
@@ -241,7 +242,7 @@ class WarmRebuildReuseMain {
 		packedIrPositionsAndDebugAssignments(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm plain build equals a fresh one, and reuses its module when nothing changed");
+		println("PASS: a warm plain build equals a fresh one, and reuses its module when nothing changed");
 	}
 
 	/**
@@ -260,7 +261,7 @@ class WarmRebuildReuseMain {
 			?keepsIndices:Bool = false, ?before:Map<String, String>->Void, indexSemantics:Bool = true):Void {
 		try {
 			var files = initialSources(), compiler = newCompiler(files);
-			compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+			compiler.options = new CompileOptions({checkReuse: check});
 			var first = compiler.compile("Main", null, indexSemantics);
 			if (before != null)
 				first = rebuild(compiler, files, before, indexSemantics);
@@ -272,7 +273,7 @@ class WarmRebuildReuseMain {
 			var wanted = expectReuse ? (check ? "ir" : "ir+module") : null;
 			if (expectReuse && reuse != wanted)
 				throw 'expected reuse "$wanted" but the build reported "$reuse"';
-			if (!expectReuse && StringTools.startsWith(reuse, "ir"))
+			if (!expectReuse && reuse.startsWith("ir"))
 				throw 'the build reused "$reuse" after an edit';
 			if (keepsIndices && warm.metrics.movedFunctions != 0)
 				throw '${warm.metrics.movedFunctions} kept functions were given other indices';
@@ -289,7 +290,7 @@ class WarmRebuildReuseMain {
 			if (expectReuse && !check && warm.artifact.hashLink().module != first.artifact.hashLink().module)
 				throw "a reused build did not return the earlier module";
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -309,7 +310,7 @@ class WarmRebuildReuseMain {
 				for (round in 1...4) {
 					var warm = rebuild(compiler, files,
 						files -> files.set("Lib.hx",
-						StringTools.replace(libSource, "return a + b;", 'return a + b + $round;')));
+						libSource.replace("return a + b;", 'return a + b + $round;')));
 					var visits = warm.metrics.stageVisits;
 					if (visits == null)
 						throw 'round $round (release=$release): the build counted no visits';
@@ -319,7 +320,7 @@ class WarmRebuildReuseMain {
 						if (visits.given[place] > 100 && !names.contains(name))
 							names.push(name);
 					}
-					names.sort(Reflect.compare);
+					std.Comparison.sort(names);
 					if (names.join(",") != WHOLE_IN_A_BODY_EDIT.join(","))
 						throw 'round $round (release=$release): other stages than those listed looked at every function: ${names.join(", ")} (losses: ${visits.losses.join(", ")})';
 					if (visits.losses.length > 0)
@@ -327,7 +328,7 @@ class WarmRebuildReuseMain {
 				}
 			}
 		} catch (error:Dynamic) {
-			failures.push('visits of a body edit: ${Std.string(error)}');
+			failures.push('visits of a body edit: ${ValueText.of(error)}');
 		}
 
 	/**
@@ -339,17 +340,16 @@ class WarmRebuildReuseMain {
 		try {
 			var files = initialSources(), compiler = newCompiler(files);
 			compiler.developmentMetadata = false;
-			compiler.options = new CompileOptions({compatHaxe: true});
 			compiler.compile("Main");
 			// Warm baselines across two body edits on a non-inlined function (`Area.step`).
 			for (round in 1...3)
 				rebuild(compiler, files,
 					files -> files.set("Area.hx",
-					StringTools.replace(areaSource, "side * side", 'side * side + $round')));
+					areaSource.replace("side * side", 'side * side + $round')));
 			// Call edit: adds a call to `Lib.name()` (already reached) and transitions `Area.step` across skipped/active opcodes.
 			var callEdit = rebuild(compiler, files,
 				files -> files.set("Area.hx",
-				StringTools.replace(areaSource, "side * side", "side * side + (n < 0 ? Lib.name().byteLength() : 0)")));
+				areaSource.replace("side * side", "side * side + (n < 0 ? Lib.name().byteLength() : 0)")));
 			var visits = callEdit.metrics.stageVisits;
 			if (visits == null)
 				throw "the release call edit counted no visits";
@@ -357,7 +357,6 @@ class WarmRebuildReuseMain {
 				throw 'release call edit lost changes after ${visits.losses.join(", ")}';
 			var freshCallCompiler = newCompiler(files).withClassIdsOf(compiler);
 			freshCallCompiler.developmentMetadata = false;
-			freshCallCompiler.options = new CompileOptions({compatHaxe: true});
 			var freshCall = freshCallCompiler.compile("Main");
 			if (callEdit.artifact.hashLink().hashLinkBytes().toBytes()
 				.compare(freshCall.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
@@ -365,11 +364,10 @@ class WarmRebuildReuseMain {
 			// Method addition after a skipped->active transition: must keep unchanged stage memos instead of rewriting all of them.
 			var methodEdit = rebuild(compiler, files,
 				files -> files.set("Lib.hx",
-				StringTools.replace(libSource, "public static function add",
+				libSource.replace("public static function add",
 				"static function unusedHelper(x:Int):Int return x + 1; public static function add")));
 			var freshMethodCompiler = newCompiler(files).withClassIdsOf(compiler);
 			freshMethodCompiler.developmentMetadata = false;
-			freshMethodCompiler.options = new CompileOptions({compatHaxe: true});
 			var freshMethod = freshMethodCompiler.compile("Main");
 			if (methodEdit.artifact.hashLink().hashLinkBytes().toBytes()
 				.compare(freshMethod.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
@@ -377,7 +375,7 @@ class WarmRebuildReuseMain {
 			if (methodEdit.metrics.stageRewrites > 100)
 				throw 'the release method edit rewrote ${methodEdit.metrics.stageRewrites} functions (unchanged memos were dropped)';
 		} catch (error:Dynamic) {
-			failures.push('release call and method edit: ${Std.string(error)}');
+			failures.push('release call and method edit: ${ValueText.of(error)}');
 		}
 
 	/**
@@ -393,7 +391,7 @@ class WarmRebuildReuseMain {
 				var text = metrics.sectionsEncoded;
 				if (text == null)
 					return 0;
-				return Std.parseInt(text.splitOnce(" ")?.before ?? text) ?? 0;
+				return NumberText.parseIntPrefix(text.splitOnce(" ")?.before ?? text) ?? 0;
 			}
 			function measureSize(extraModules:Int):{
 				bodyCompared:Int,
@@ -433,12 +431,10 @@ class WarmRebuildReuseMain {
 					'class Main {\n\tstatic function main():Int {\n\t\tvar s = ${sumExprs.join(" + ")};\n\t\treturn s > 0 ? 0 : 1;\n\t}\n}\n');
 				var compiler = newCompiler(files);
 				compiler.developmentMetadata = false;
-				compiler.options = new CompileOptions({compatHaxe: true});
 				compiler.compile("Main", null, false);
 				function checkBytes(label:String, result:CompileResult):Void {
 					var fresh = newCompiler(files).withClassIdsOf(compiler);
 					fresh.developmentMetadata = false;
-					fresh.options = new CompileOptions({compatHaxe: true});
 					if (result.artifact.hashLink().hashLinkBytes().toBytes()
 						.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 						throw 'size=$extraModules: $label bytes differ from fresh build';
@@ -466,8 +462,8 @@ class WarmRebuildReuseMain {
 				}
 				// Warm body edit #1, then settled body edit #2.
 				rebuild(compiler, files,
-					f -> f.set("Target.hx", StringTools.replace(targetBase, "+ 2;", "+ 3;")), false);
-				var settledTarget = StringTools.replace(targetBase, "+ 2;", "+ 4;");
+					f -> f.set("Target.hx", targetBase.replace("+ 2;", "+ 3;")), false);
+				var settledTarget = targetBase.replace("+ 2;", "+ 4;");
 				var settledBody = rebuild(compiler, files, f -> f.set("Target.hx", settledTarget), false);
 				checkBytes("settled body edit", settledBody);
 				var bodyStats = sumVisits("settled body edit", settledBody);
@@ -560,7 +556,7 @@ class WarmRebuildReuseMain {
 			if (large.undoSections != small.undoSections)
 				throw 'member removal encoded sections scaled with program size: small=${small.undoSections} large=${large.undoSections}';
 		} catch (error:Dynamic) {
-			failures.push('two-size scaling: ${Std.string(error)}');
+			failures.push('two-size scaling: ${ValueText.of(error)}');
 		}
 
 	/**
@@ -571,19 +567,18 @@ class WarmRebuildReuseMain {
 	static function privateMemberEditReuseAndRollback(failures:Array<String>):Void
 		try {
 			var files = initialSources();
-			// Reference `Type.getClassFields(Lib)` so `Lib` has a runtime type descriptor whose `classFields` change on member edits.
+			// Reference `Lib.classFields()` so `Lib` has a runtime type descriptor whose `classFields` change on member edits.
 			files.set("Main.hx",
-				StringTools.replace(mainSource, "Driver.report(); return true;",
-				"Driver.report(); return Type.getClassFields(Lib).length >= 3;"));
+				mainSource.replace("Driver.report(); return true;",
+				"Driver.report(); var lib:Class<Lib> = Lib; return lib.classFields().length >= 3;"));
 			var compiler = newCompiler(files);
 			compiler.developmentMetadata = false;
-			compiler.options = new CompileOptions({compatHaxe: true, checkReuse: true});
+			compiler.options = new CompileOptions({checkReuse: true});
 			compiler.compile("Main");
 
 			function checkMatchesFresh(label:String, result:CompileResult):Void {
 				var fresh = newCompiler(files).withClassIdsOf(compiler);
 				fresh.developmentMetadata = false;
-				fresh.options = new CompileOptions({compatHaxe: true});
 				var expected = fresh.compile("Main");
 				if (result.artifact.hashLink().hashLinkBytes().toBytes()
 					.compare(expected.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
@@ -597,7 +592,7 @@ class WarmRebuildReuseMain {
 				throw "expected initial demandWalkGivers and programUnits.givers";
 			var uncalled = rebuild(compiler, files,
 				f -> f.set("Lib.hx",
-				StringTools.replace(libSource, "public static function add",
+				libSource.replace("public static function add",
 				"static function unusedGuard(x:Int):Int return x + 1; public static function add")));
 			checkMatchesFresh("uncalled private member add", uncalled);
 			var demandAfterAdd = compiler.sessionScope.demandWalkGivers,
@@ -612,9 +607,9 @@ class WarmRebuildReuseMain {
 			// 2. Add called private static method under --check-reuse.
 			var called = rebuild(compiler, files,
 				f -> f.set("Lib.hx",
-				StringTools.replace(StringTools.replace(libSource, "public static function add",
-				"static function usedGuard(x:Int):Int return x + 0; public static function add"),
-				"return a + b;", "return usedGuard(a) + b;")));
+				(libSource.replace("public static function add",
+				"static function usedGuard(x:Int):Int return x + 0; public static function add"))
+				.replace("return a + b;", "return usedGuard(a) + b;")));
 			checkMatchesFresh("called private member add", called);
 
 			// 3. Remove private static method (undo back to original Lib.hx) under --check-reuse and verify preservation.
@@ -634,7 +629,7 @@ class WarmRebuildReuseMain {
 			try {
 				rebuild(compiler, files,
 					f -> f.set("Lib.hx",
-					StringTools.replace(libSource, "public static function add",
+					libSource.replace("public static function add",
 					"static function name():Int return 1; public static function add")));
 			} catch (_:compiler.core.Diagnostic.CompileError) {
 				dupFailed = true;
@@ -647,7 +642,7 @@ class WarmRebuildReuseMain {
 			try {
 				rebuild(compiler, files,
 					f -> f.set("Lib.hx",
-					StringTools.replace(libSource, "public static function add",
+					libSource.replace("public static function add",
 					"static function brokenSyntax(:Int return 1; public static function add")));
 			} catch (_:compiler.core.Diagnostic.CompileError) {
 				syntaxFailed = true;
@@ -663,7 +658,7 @@ class WarmRebuildReuseMain {
 			try {
 				rebuild(compiler, files,
 					f -> f.set("Lib.hx",
-					StringTools.replace(libSource, "public static function add",
+					libSource.replace("public static function add",
 					"static function brokenGuard():Int return \"bad\"; public static function add")));
 			} catch (_:compiler.core.Diagnostic.CompileError) {
 				typeFailed = true;
@@ -677,11 +672,11 @@ class WarmRebuildReuseMain {
 			// 7. Recovery after all failed builds: reverting or fixing must succeed cleanly under --check-reuse and match cold.
 			var recovered = rebuild(compiler, files,
 				f -> f.set("Lib.hx",
-				StringTools.replace(libSource, "public static function add",
+				libSource.replace("public static function add",
 				"static function fixedGuard(x:Int):Int return x + 2; public static function add")));
 			checkMatchesFresh("recovery after failed private member edits", recovered);
 		} catch (error:Dynamic) {
-			failures.push('private member edit reuse and rollback: ${Std.string(error)}');
+			failures.push('private member edit reuse and rollback: ${ValueText.of(error)}');
 		}
 
 	/**
@@ -694,13 +689,12 @@ class WarmRebuildReuseMain {
 			var files = initialSources();
 			var compiler = newCompiler(files);
 			compiler.developmentMetadata = false;
-			compiler.options = new CompileOptions({compatHaxe: true, checkReuse: true});
+			compiler.options = new CompileOptions({checkReuse: true});
 			compiler.compile("Main");
 
 			function checkMatchesFresh(label:String, result:CompileResult):Void {
 				var fresh = newCompiler(files).withClassIdsOf(compiler);
 				fresh.developmentMetadata = false;
-				fresh.options = new CompileOptions({compatHaxe: true});
 				var expected = fresh.compile("Main");
 				if (result.artifact.hashLink().hashLinkBytes().toBytes()
 					.compare(expected.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
@@ -715,7 +709,7 @@ class WarmRebuildReuseMain {
 			// 1. Add private static field with initializer on Lib.
 			var staticAdded = rebuild(compiler, files,
 				f -> f.set("Lib.hx",
-				StringTools.replace(libSource, "public static function add",
+				libSource.replace("public static function add",
 				"static var guardStatic:Int = 7; public static function add")));
 			checkMatchesFresh("private static field add", staticAdded);
 			if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
@@ -724,7 +718,7 @@ class WarmRebuildReuseMain {
 			// 2. Edit private static field initializer on Lib.
 			var staticEdited = rebuild(compiler, files,
 				f -> f.set("Lib.hx",
-				StringTools.replace(libSource, "public static function add",
+				libSource.replace("public static function add",
 				"static var guardStatic:Int = 11; public static function add")));
 			checkMatchesFresh("private static field init edit", staticEdited);
 			if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
@@ -743,7 +737,7 @@ class WarmRebuildReuseMain {
 			// 4. Add private instance field with initializer on Config.
 			var instAdded = rebuild(compiler, files,
 				f -> f.set("Config.hx",
-				StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+				configSource.replace("public var data:Dynamic = {a: 1};",
 				"var guardInst:Int = 3; public var data:Dynamic = {a: 1};")));
 			checkMatchesFresh("private instance field add", instAdded);
 			if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
@@ -752,7 +746,7 @@ class WarmRebuildReuseMain {
 			// 5. Edit private instance field initializer on Config.
 			var instEdited = rebuild(compiler, files,
 				f -> f.set("Config.hx",
-				StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+				configSource.replace("public var data:Dynamic = {a: 1};",
 				"var guardInst:Int = 9; public var data:Dynamic = {a: 1};")));
 			checkMatchesFresh("private instance field init edit", instEdited);
 			if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
@@ -772,17 +766,17 @@ class WarmRebuildReuseMain {
 			for (bad in [
 				{
 					label: "duplicate field",
-					src: StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+					src: configSource.replace("public var data:Dynamic = {a: 1};",
 						"var data:Int = 0; public var data:Dynamic = {a: 1};")
 				},
 				{
 					label: "field type error",
-					src: StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+					src: configSource.replace("public var data:Dynamic = {a: 1};",
 						"var badField:Int = \"nope\"; public var data:Dynamic = {a: 1};")
 				},
 				{
 					label: "field syntax error",
-					src: StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+					src: configSource.replace("public var data:Dynamic = {a: 1};",
 						"var badField:Int = ; public var data:Dynamic = {a: 1};")
 				}
 			]) {
@@ -797,11 +791,11 @@ class WarmRebuildReuseMain {
 			}
 			var recovered = rebuild(compiler, files,
 				f -> f.set("Config.hx",
-				StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+				configSource.replace("public var data:Dynamic = {a: 1};",
 				"var okField:Int = 5; public var data:Dynamic = {a: 1};")));
 			checkMatchesFresh("recovery after failed private field edits", recovered);
 		} catch (error:Dynamic) {
-			failures.push('private field edit reuse and rollback: ${Std.string(error)}');
+			failures.push('private field edit reuse and rollback: ${ValueText.of(error)}');
 		}
 
 	/**
@@ -855,7 +849,7 @@ class WarmRebuildReuseMain {
 				];
 				var compiler = newCompiler(files);
 				compiler.developmentMetadata = false;
-				compiler.options = new CompileOptions({compatHaxe: true, checkReuse: check});
+				compiler.options = new CompileOptions({checkReuse: check});
 				compiler.compile("Main");
 
 				var pairTypeVersion = compiler.state.modules.get("Pair")?.typeVersion ?? -1;
@@ -864,7 +858,6 @@ class WarmRebuildReuseMain {
 				function verifyStep(label:String, result:CompileResult, forbidCellRead:Bool = false):Void {
 					var fresh = newCompiler(files).withClassIdsOf(compiler);
 					fresh.developmentMetadata = false;
-					fresh.options = new CompileOptions({compatHaxe: true});
 					var expected = fresh.compile("Main");
 					if (result.artifact.hashLink().hashLinkBytes().toBytes()
 						.compare(expected.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
@@ -875,55 +868,55 @@ class WarmRebuildReuseMain {
 					if (curPairVer != pairTypeVersion)
 						throw '$label (check=$check): unrelated generic module Pair was retyped (typeVersion $pairTypeVersion -> $curPairVer)';
 					for (name in result.regenerated) {
-						if (StringTools.contains(name, "Pair"))
+						if ((name.find("Pair") != null))
 							throw '$label (check=$check): unrelated generic specialization $name was regenerated';
-						if (forbidCellRead && StringTools.contains(name, "Cell") && StringTools.endsWith(name, ".read"))
+						if (forbidCellRead && (name.find("Cell") != null) && name.endsWith(".read"))
 							throw '$label (check=$check): unchanged specialized method $name was regenerated';
 					}
 				}
 
 				// 1. Box<T>: add private non-T method -> edit -> remove.
 				verifyStep("Box private method add", rebuild(compiler, files, f -> f.set("Box.hx",
-					StringTools.replace(boxBase, "}\n", "\tfunction helper():Int return 7;\n}\n"))));
+					boxBase.replace("}\n", "\tfunction helper():Int return 7;\n}\n"))));
 				verifyStep("Box private method edit", rebuild(compiler, files, f -> f.set("Box.hx",
-					StringTools.replace(boxBase, "}\n", "\tfunction helper():Int return 9;\n}\n"))));
+					boxBase.replace("}\n", "\tfunction helper():Int return 9;\n}\n"))));
 				verifyStep("Box private method undo", rebuild(compiler, files, f -> f.set("Box.hx", boxBase)));
 
 				// 2. Box<T>: add private non-T field with initializer -> edit -> remove.
 				verifyStep("Box private field add", rebuild(compiler, files, f -> f.set("Box.hx",
-					StringTools.replace(boxBase, "}\n", "\tvar tag:Int = 1;\n}\n"))));
+					boxBase.replace("}\n", "\tvar tag:Int = 1;\n}\n"))));
 				verifyStep("Box private field edit", rebuild(compiler, files, f -> f.set("Box.hx",
-					StringTools.replace(boxBase, "}\n", "\tvar tag:Int = 2;\n}\n"))));
+					boxBase.replace("}\n", "\tvar tag:Int = 2;\n}\n"))));
 				verifyStep("Box private field undo", rebuild(compiler, files, f -> f.set("Box.hx", boxBase)));
 
 				// 3. @:generic Cell<T>: add private non-T method -> edit -> remove; unchanged `read` must not regenerate.
 				verifyStep("Cell private method add", rebuild(compiler, files, f -> f.set("Cell.hx",
-					StringTools.replace(cellBase, "}\n", "\tfunction localGuard():Int return 3;\n}\n"))), true);
+					cellBase.replace("}\n", "\tfunction localGuard():Int return 3;\n}\n"))), true);
 				verifyStep("Cell private method edit", rebuild(compiler, files, f -> f.set("Cell.hx",
-					StringTools.replace(cellBase, "}\n", "\tfunction localGuard():Int return 4;\n}\n"))), true);
+					cellBase.replace("}\n", "\tfunction localGuard():Int return 4;\n}\n"))), true);
 				verifyStep("Cell private method undo", rebuild(compiler, files, f -> f.set("Cell.hx", cellBase)), true);
 
 				// 4. @:generic Cell<T>: add private non-T field with initializer -> edit -> remove; unchanged `read` must not regenerate.
 				verifyStep("Cell private field add", rebuild(compiler, files, f -> f.set("Cell.hx",
-					StringTools.replace(cellBase, "}\n", "\tvar stamp:Int = 10;\n}\n"))), true);
+					cellBase.replace("}\n", "\tvar stamp:Int = 10;\n}\n"))), true);
 				verifyStep("Cell private field edit", rebuild(compiler, files, f -> f.set("Cell.hx",
-					StringTools.replace(cellBase, "}\n", "\tvar stamp:Int = 20;\n}\n"))), true);
+					cellBase.replace("}\n", "\tvar stamp:Int = 20;\n}\n"))), true);
 				verifyStep("Cell private field undo", rebuild(compiler, files, f -> f.set("Cell.hx", cellBase)), true);
 
 				// 5. Error rollback on @:generic Cell<T> followed by clean recovery.
 				var failed = false;
 				try {
 					rebuild(compiler, files, f -> f.set("Cell.hx",
-						StringTools.replace(cellBase, "}\n", "\tfunction broken():Int return \"bad\";\n}\n")));
+						cellBase.replace("}\n", "\tfunction broken():Int return \"bad\";\n}\n")));
 				} catch (_:compiler.core.Diagnostic.CompileError) {
 					failed = true;
 				}
 				if (!failed)
 					throw 'expected type error on Cell<T> (check=$check)';
 				verifyStep("Cell recovery after error", rebuild(compiler, files, f -> f.set("Cell.hx",
-					StringTools.replace(cellBase, "}\n", "\tfunction recovered():Int return 5;\n}\n"))), true);
+					cellBase.replace("}\n", "\tfunction recovered():Int return 5;\n}\n"))), true);
 			} catch (error:Dynamic) {
-				failures.push('generic class private member reuse (check=$check): ${Std.string(error)}');
+				failures.push('generic class private member reuse (check=$check): ${ValueText.of(error)}');
 			}
 	}
 
@@ -950,7 +943,6 @@ class WarmRebuildReuseMain {
 	static function liveFieldInitializer(failures:Array<String>):Void {
 		try {
 			var compiler = new Compiler("stdlib");
-			compiler.options = new CompileOptions({compatHaxe: true});
 			compiler.livePatching = true;
 			compiler.addSourceRoot("stdlib");
 			compiler.update("model/Value.hx",
@@ -966,7 +958,7 @@ class WarmRebuildReuseMain {
 			compiler.addSourceRoot("stdlib");
 			compiler.compile("Main");
 		} catch (error:Dynamic) {
-			failures.push('a live build after a class gains an initialized field: ${Std.string(error)}');
+			failures.push('a live build after a class gains an initialized field: ${ValueText.of(error)}');
 		}
 	}
 
@@ -985,7 +977,7 @@ class WarmRebuildReuseMain {
 			+ "var size = box?.size ?? -1; var later = () -> values[1] ?? first; return first + size + later(); }\n"
 			+ "\tpublic static function compound(values:Array<Int>, box:Box):Int { values[values.length - 1] += 2; "
 			+ "box.size *= 3; values[0]++; return values[0] + box.size; }\n"
-			+ "\tpublic static function downcast(value:Dynamic):Int { var box = Std.downcast(value, Box); "
+			+ "\tpublic static function downcast(value:Dynamic):Int { var box:Null<Box> = value is Box ? cast value : null; "
 			+ "return box == null ? 0 : box.size; }\n"
 			+ "\tpublic static function test(n:Int):Bool return pick(n) == Empty;\n"
 			+ "\tstatic function pick(n:Int):Null<Shape> return n > 1 ? null : n > 0 ? Empty : Round(n);\n"
@@ -994,7 +986,7 @@ class WarmRebuildReuseMain {
 			+ "class Box {\n\tpublic var size:Int;\n\tpublic function new(size:Int) this.size = size;\n}\n"
 			+ "enum Shape {\n\tRound(radius:Int);\n\tEmpty;\n}";
 		var functions = ["parse", "coalesce", "compound", "downcast", "test", "comprehension"],
-			edited = StringTools.replace(guardSource, "return n + 1;", "return n + 1 + n * 0;");
+			edited = guardSource.replace("return n + 1;", "return n + 1 + n * 0;");
 		for (live in [false, true])
 			try {
 				var files = [
@@ -1007,19 +999,19 @@ class WarmRebuildReuseMain {
 				var compiler = newCompiler(files);
 				compiler.livePatching = live;
 				if (!live)
-					compiler.options = new CompileOptions({checkReuse: true, compatHaxe: true});
+					compiler.options = new CompileOptions({checkReuse: true});
 				compiler.compile("Main");
 				var warm = rebuild(compiler, files, files -> files.set("Guard.hx", edited));
 				if (warm.regenerated.indexOf("Guard.above") < 0)
 					throw 'the edited function was not generated again: ${warm.regenerated}';
 				for (name in warm.regenerated)
 					for (kept in functions)
-						if (StringTools.contains(name, "Guard." + kept))
+						if ((name.find("Guard." + kept) != null))
 							throw 'an edit above the temporaries generated $name again: ${warm.regenerated}';
 				if (live) {
 					for (name in warm.changedFunctions)
 						for (kept in functions)
-							if (StringTools.contains(name, "Guard." + kept))
+							if ((name.find("Guard." + kept) != null))
 								throw 'the patch carries $name';
 				} else {
 					var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
@@ -1030,7 +1022,7 @@ class WarmRebuildReuseMain {
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				}
 			} catch (error:Dynamic) {
-				failures.push('an edit above functions with temporaries${live ? ", live" : ""}: ${Std.string(error)}');
+				failures.push('an edit above functions with temporaries${live ? ", live" : ""}: ${ValueText.of(error)}');
 			}
 	}
 
@@ -1050,7 +1042,7 @@ class WarmRebuildReuseMain {
 			if (kept == null)
 				throw "Lib.add has no record";
 			var validation = compiler.validate("Lib.hx",
-				StringTools.replace(libSource, "return a + b;", "return a + b + 0;"),
+				libSource.replace("return a + b;", "return a + b + 0;"),
 				"Main");
 			if (!validation.valid)
 				throw "the validated edit does not type";
@@ -1066,7 +1058,7 @@ class WarmRebuildReuseMain {
 			if (warmBytes.compare(freshBytes) != 0)
 				throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 		} catch (error:Dynamic) {
-			failures.push('after a validation of an unsaved edit: ${Std.string(error)}');
+			failures.push('after a validation of an unsaved edit: ${ValueText.of(error)}');
 		}
 	}
 
@@ -1097,7 +1089,7 @@ class WarmRebuildReuseMain {
 				throw "Use.size does not go through the kind of Named";
 			var taken = facts.prints.of("Use");
 			compiler.validate("Use.hx",
-				StringTools.replace(useSource, "(value:Named):Int return value.name.byteLength()",
+				useSource.replace("(value:Named):Int return value.name.byteLength()",
 				"(value:Counted):Int return value.count"), "Main");
 			if (facts.prints.of("Use") != taken)
 				throw "the validation left its prints of Use";
@@ -1115,7 +1107,7 @@ class WarmRebuildReuseMain {
 			if (warmBytes.compare(freshBytes) != 0)
 				throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 		} catch (error:Dynamic) {
-			failures.push('after a validation of a signature edit: ${Std.string(error)}');
+			failures.push('after a validation of a signature edit: ${ValueText.of(error)}');
 		}
 	}
 
@@ -1157,7 +1149,7 @@ class WarmRebuildReuseMain {
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
-				failures.push('after a typedef moved ${fromFirst ? "forward" : "back"} between modules: ${Std.string(error)}');
+				failures.push('after a typedef moved ${fromFirst ? "forward" : "back"} between modules: ${ValueText.of(error)}');
 			}
 	}
 
@@ -1173,18 +1165,18 @@ class WarmRebuildReuseMain {
 			try {
 				discardedBuilds(checked);
 			} catch (error:Dynamic) {
-				failures.push('after builds that were not taken${checked ? ", checked" : ""}: ${Std.string(error)}');
+				failures.push('after builds that were not taken${checked ? ", checked" : ""}: ${ValueText.of(error)}');
 			}
 	}
 
 	static function discardedBuilds(checked:Bool):Void {
 		var files = initialSources(), compiler = newCompiler(files);
-		compiler.options = new CompileOptions({checkReuse: checked, compatHaxe: true});
+		compiler.options = new CompileOptions({checkReuse: checked});
 		compiler.compile("Main");
 		// A warm build, so that the values only a build after the first makes are there too.
 		rebuild(compiler, files, files -> files.set("Area.hx", areaSource + "\n"));
 		var taken = sessionValues(compiler), missing = [for (name => value in taken) if (value == null) name];
-		missing.sort(Reflect.compare);
+		std.Comparison.sort(missing);
 		// A checked build keeps no registration summary, as it registers every declaration again.
 		if (missing.join(",") != (checked ? "registrationSummary" : ""))
 			throw 'the taken build left no ${missing.join(", ")}';
@@ -1228,7 +1220,7 @@ class WarmRebuildReuseMain {
 		var replKey = IrSymbol.of("__repl_value").id;
 		if (compiler.state.irGeneration.kept(replKey) != null)
 			throw "after discarded expression compile, uncommitted __repl_value memo remained in irGeneration";
-		var syntaxBroken = StringTools.replace(libSource, "return a + b;", "return a + ;");
+		var syntaxBroken = libSource.replace("return a + b;", "return a + ;");
 		compiler.update("Lib.hx", syntaxBroken);
 		var syntaxFailed = try {
 			compiler.compile("Main");
@@ -1239,7 +1231,7 @@ class WarmRebuildReuseMain {
 		check("after a build that failed to parse");
 		if (stageMemos.pendingPackCount() != 0)
 			throw 'after syntax-failed build, ${stageMemos.pendingPackCount()} functions remained queued in stageMemos';
-		var broken = StringTools.replace(libSource, "return a + b;", "return a + \"b\";");
+		var broken = libSource.replace("return a + b;", "return a + \"b\";");
 		compiler.update("Lib.hx", broken);
 		var failed = try {
 			compiler.compile("Main");
@@ -1250,12 +1242,12 @@ class WarmRebuildReuseMain {
 		check("after a build that failed");
 		if (stageMemos.pendingPackCount() != 0)
 			throw 'after type-failed build, ${stageMemos.pendingPackCount()} functions remained queued in stageMemos';
-		compiler.validate("Lib.hx", StringTools.replace(libSource, "return a + b;", "return a + b + 0;"), "Main");
+		compiler.validate("Lib.hx", libSource.replace("return a + b;", "return a + b + 0;"), "Main");
 		check("after a validation");
 		if (stageMemos.pendingPackCount() != 0)
 			throw 'after validation, ${stageMemos.pendingPackCount()} functions remained queued in stageMemos';
 		var warm = rebuild(compiler, files, files -> files.set("Lib.hx",
-			StringTools.replace(libSource, "return a + b;", "return b + a;"))),
+			libSource.replace("return a + b;", "return b + a;"))),
 			fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
 		var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
 			freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
@@ -1333,7 +1325,7 @@ class WarmRebuildReuseMain {
 			{
 				label: "lines inserted above a function",
 				path: "Moved.hx",
-				text: StringTools.replace(movedSource, "\tpublic static function below",
+				text: movedSource.replace("\tpublic static function below",
 					"\t// a comment\n\n\tpublic static function below"),
 				kept: ["Moved.below", "User.use", "Callee.new"],
 				changed: ["Moved.traced"]
@@ -1371,7 +1363,7 @@ class WarmRebuildReuseMain {
 					var warm = rebuild(compiler, files, files -> files.set(edit.path, edit.text));
 					for (name in warm.regenerated)
 						for (kept in edit.kept)
-							if (name == kept || StringTools.contains(name, kept + ":"))
+							if (name == kept || (name.find(kept + ":") != null))
 								throw 'lines inserted above generated $name again: ${warm.regenerated}';
 					for (name in edit.changed)
 						if (warm.regenerated.indexOf(name) < 0)
@@ -1379,7 +1371,7 @@ class WarmRebuildReuseMain {
 					if (live) {
 						for (name in warm.changedFunctions)
 							for (kept in edit.kept)
-								if (name == kept || StringTools.contains(name, kept + ":"))
+								if (name == kept || (name.find(kept + ":") != null))
 									throw 'the patch carries $name';
 						for (name in edit.changed)
 							if (warm.changedFunctions.indexOf(name) < 0)
@@ -1395,7 +1387,7 @@ class WarmRebuildReuseMain {
 							throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 					}
 				} catch (error:Dynamic) {
-					failures.push('${edit.label}${live ? ", live" : ""}: ${Std.string(error)}');
+					failures.push('${edit.label}${live ? ", live" : ""}: ${ValueText.of(error)}');
 				}
 	}
 
@@ -1419,11 +1411,11 @@ class WarmRebuildReuseMain {
 						+ "trace([for (k in table.types.keys()) k.name]); return total; } }"
 				];
 				var compiler = newCompiler(files);
-				compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+				compiler.options = new CompileOptions({checkReuse: check});
 				compiler.compile("Main");
 				var warm = rebuild(compiler, files, files -> {
 					files.set("Key.hx", "typedef Key = { final name:String; final a:Int; final b:Int; }");
-					files.set("Main.hx", StringTools.replace(files.get("Main.hx") ?? "", "a: 1}", "a: 1, b: 0}"));
+					files.set("Main.hx", (files.get("Main.hx") ?? "").replace("a: 1}", "a: 1, b: 0}"));
 				}),
 					freshCompiler = newCompiler(files).withClassIdsOf(compiler),
 					fresh = freshCompiler.compile("Main");
@@ -1436,7 +1428,7 @@ class WarmRebuildReuseMain {
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
 				failures.push('after an edit of a structure a generic class is specialized for${check ? ", checked" : ""}: '
-					+ Std.string(error));
+					+ ValueText.of(error));
 			}
 	}
 
@@ -1463,18 +1455,18 @@ class WarmRebuildReuseMain {
 							=> "class Main { static function main():Int { var v = new Values(); First.set(v); Rules.gap.set(v, Rules.gap.get(v) + 40.0); return v.gap == 42.0 ? 42 : 1; } }"
 					];
 					var compiler = newCompiler(files);
-					compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+					compiler.options = new CompileOptions({checkReuse: check});
 					compiler.compile("Main");
 					var warm = rebuild(compiler, files,
 						files -> files.set(edit.path,
-						StringTools.replace(files.get(edit.path) ?? "", edit.from, edit.to))),
+						(files.get(edit.path) ?? "").replace(edit.from, edit.to))),
 						fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
 					var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
 						freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 					if (warmBytes.compare(freshBytes) != 0)
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				} catch (error:Dynamic) {
-					failures.push('after an edit of ${edit.label} with a key path${check ? ", checked" : ""}: ${Std.string(error)}');
+					failures.push('after an edit of ${edit.label} with a key path${check ? ", checked" : ""}: ${ValueText.of(error)}');
 				}
 	}
 
@@ -1502,11 +1494,11 @@ class WarmRebuildReuseMain {
 							=> "class Main { static function main():Int return First.label(Red) + Second.label(Green) == \"rg\" ? 42 : 1; }"
 					];
 					var compiler = newCompiler(files);
-					compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+					compiler.options = new CompileOptions({checkReuse: check});
 					compiler.compile("Main");
 					var warm = rebuild(compiler, files,
 						files -> files.set(edit.path,
-						StringTools.replace(files.get(edit.path) ?? "", "{ var n:Named = s; return n.label(); }",
+						(files.get(edit.path) ?? "").replace("{ var n:Named = s; return n.label(); }",
 						"return s == Red ? \"r\" : \"g\";"))),
 						fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
 					var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
@@ -1514,7 +1506,7 @@ class WarmRebuildReuseMain {
 					if (warmBytes.compare(freshBytes) != 0)
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				} catch (error:Dynamic) {
-					failures.push('after an edit of ${edit.label} with an enum interface adapter${check ? ", checked" : ""}: ${Std.string(error)}');
+					failures.push('after an edit of ${edit.label} with an enum interface adapter${check ? ", checked" : ""}: ${ValueText.of(error)}');
 				}
 	}
 
@@ -1531,7 +1523,7 @@ class WarmRebuildReuseMain {
 					"Leaf.hx" => "enum Leaf { X; Y; }",
 					"Tree.hx" => "enum Tree { P(leaf:Leaf); Q; }",
 					"Same.hx"
-						=> "class Same { public static function trees(x:Tree, y:Tree):Bool return Type.enumEq(x, y); }",
+						=> "class Same { public static function trees(x:Tree, y:Tree):Bool return runtime.EnumOf.enumEq(x, y); }",
 					"Main.hx" => "class Main { static function main():Int return Same.trees(P(X), P(Y)) ? 1 : 42; }"
 				],
 				edit: [
@@ -1630,7 +1622,7 @@ class WarmRebuildReuseMain {
 			for (check in [false, true])
 				try {
 					var files = [for (path => text in scenario.files) path => text], compiler = newCompiler(files);
-					compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+					compiler.options = new CompileOptions({checkReuse: check});
 					compiler.compile("Main");
 					var warm = rebuild(compiler, files,
 						files -> for (path => text in scenario.edit) files.set(path, text)),
@@ -1640,7 +1632,7 @@ class WarmRebuildReuseMain {
 					if (warmBytes.compare(freshBytes) != 0)
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				} catch (error:Dynamic) {
-					failures.push('${scenario.label}${check ? ", checked" : ""}: ${Std.string(error)}');
+					failures.push('${scenario.label}${check ? ", checked" : ""}: ${ValueText.of(error)}');
 				}
 	}
 
@@ -1658,7 +1650,7 @@ class WarmRebuildReuseMain {
 		for (check in [false, true])
 			try {
 				var compiler = newCompiler(files);
-				compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+				compiler.options = new CompileOptions({checkReuse: check});
 				compiler.compile("Main");
 				var reuse = rebuild(compiler, files, files -> {}).metrics.reuse,
 					wanted = check ? "ir" : "ir+module";
@@ -1666,7 +1658,7 @@ class WarmRebuildReuseMain {
 					throw 'expected reuse "$wanted" but the build reported "$reuse"';
 			} catch (error:Dynamic) {
 				failures.push('a rebuild without an edit of a @:generic class that calls its own methods${check ? ", checked" : ""}: '
-					+ Std.string(error));
+					+ ValueText.of(error));
 			}
 	}
 
@@ -1686,7 +1678,7 @@ class WarmRebuildReuseMain {
 						=> "class Main { static function main():Int return Hold.boxed() != null ? Other.n() + 2 : 1; }"
 				];
 				var compiler = newCompiler(files);
-				compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+				compiler.options = new CompileOptions({checkReuse: check});
 				compiler.compile("Main");
 				var warm = rebuild(compiler, files,
 					files -> files.set("Other.hx", "class Other { public static function n():Int return 39 + 1; }")),
@@ -1697,7 +1689,7 @@ class WarmRebuildReuseMain {
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
 				failures.push('after an edit of a module beside a generic enum boxed to Dynamic${check ? ", checked" : ""}: '
-					+ Std.string(error));
+					+ ValueText.of(error));
 			}
 	}
 
@@ -1713,13 +1705,13 @@ class WarmRebuildReuseMain {
 					"Main.hx" => "class Main { static function main():Int return Fill.listed(21).length * 21; }"
 				];
 				var compiler = newCompiler(files);
-				compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+				compiler.options = new CompileOptions({checkReuse: check});
 				compiler.compile("Main");
 				var warm = rebuild(compiler, files, files -> {
 					files.set("Fill.hx",
 						"class Fill { public static function listed<T>(x:T):Array<T> return [x, x]; }");
 					files.set("Main.hx",
-						StringTools.replace(files.get("Main.hx") ?? "", "Fill.listed(21)", "Fill.listed(\"a\")"));
+						(files.get("Main.hx") ?? "").replace("Fill.listed(21)", "Fill.listed(\"a\")"));
 				}),
 					fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
 				var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
@@ -1727,7 +1719,7 @@ class WarmRebuildReuseMain {
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
-				failures.push('after a function is made generic${check ? ", checked" : ""}: ' + Std.string(error));
+				failures.push('after a function is made generic${check ? ", checked" : ""}: ' + ValueText.of(error));
 			}
 	}
 
@@ -1763,7 +1755,7 @@ class WarmRebuildReuseMain {
 		for (check in [false, true])
 			try {
 				var compiler = compilerOf(eager);
-				compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+				compiler.options = new CompileOptions({checkReuse: check});
 				compiler.compile("Main");
 				compiler.update("Streams.hx", lazy, null, null, true);
 				compiler.addSourceRoot("stdlib");
@@ -1775,7 +1767,7 @@ class WarmRebuildReuseMain {
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
 				failures.push('after a library static initializer that was the last to reach a changed library function is removed${check ? ", checked" : ""}: '
-					+ Std.string(error));
+					+ ValueText.of(error));
 			}
 	}
 
@@ -1786,8 +1778,8 @@ class WarmRebuildReuseMain {
 			throw "no typed program";
 		var names = [for (entry in program.classes) if (entry.specializationOrigin != null) entry.name],
 			aliases = [for (key in program.genericOwnerAliases.keys()) key];
-		names.sort(Reflect.compare);
-		aliases.sort(Reflect.compare);
+		std.Comparison.sort(names);
+		std.Comparison.sort(aliases);
 		return names.concat(aliases).join("\n");
 	}
 
@@ -1802,9 +1794,9 @@ class WarmRebuildReuseMain {
 			throw "no lowered program";
 		var names = [
 			for (object in snapshot.ir.objects)
-				if (StringTools.startsWith(object.name, "$anon:")) object.name
+				if (object.name.startsWith("$anon:")) object.name
 		];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names.join("\n");
 	}
 
@@ -1854,7 +1846,7 @@ class WarmRebuildReuseMain {
 
 			// After a warm body edit, releasing scratch again must leave 0 scratch bytes and 0 undeclared kinds.
 			rebuild(instance, files,
-				f -> f.set("Lib.hx", StringTools.replace(libSource, "return a + b;", "return a + b + 0;")));
+				f -> f.set("Lib.hx", libSource.replace("return a + b;", "return a + b + 0;")));
 			instance.sessionScope.stageMemos.pack();
 			instance.sessionScope.stageMemos.releaseScratch();
 			instance.state.queries.releaseScratch();
@@ -1864,7 +1856,7 @@ class WarmRebuildReuseMain {
 			if (warm.scratchBytes != 0)
 				throw 'expected 0 scratch bytes after warm edit releaseScratch, got ${warm.scratchBytes}';
 		} catch (error:Dynamic) {
-			failures.push("memory by kind and scratch release: " + Std.string(error));
+			failures.push("memory by kind and scratch release: " + ValueText.of(error));
 		}
 	}
 
@@ -1975,7 +1967,7 @@ class WarmRebuildReuseMain {
 				|| roundtrip[1].name != 11 || roundtrip[1].position != 4 || roundtrip[1].scopeEnd != 19)
 				throw "HlFunction.debugAssignments getter roundtrip mismatch";
 		} catch (error:Dynamic) {
-			failures.push("packed IrPosition and HlDebugAssignment: " + Std.string(error));
+			failures.push("packed IrPosition and HlDebugAssignment: " + ValueText.of(error));
 		}
 	}
 
@@ -2026,13 +2018,12 @@ class WarmRebuildReuseMain {
 			if (third.revision <= second.revision)
 				throw "post-retraction revision did not advance";
 		} catch (error:Dynamic) {
-			failures.push("retired function memo eviction: " + Std.string(error));
+			failures.push("retired function memo eviction: " + ValueText.of(error));
 		}
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
 		var compiler = new Compiler("stdlib");
-		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

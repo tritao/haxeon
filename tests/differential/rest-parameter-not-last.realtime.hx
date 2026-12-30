@@ -4,6 +4,6 @@ class Main {
 		return last;
 
 	static function main():Void {
-		Sys.println(f(1));
+		println(f(1));
 	}
 }

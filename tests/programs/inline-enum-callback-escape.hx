@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 enum TextIntent {
 	Insert(text:String);
 	Delete;
@@ -47,13 +49,13 @@ class Census {
 				case Delete: false;
 			};
 		};
-		var escaped:Dynamic = Reflect.field(field, "onEdit");
-		Reflect.setField(field, "onEdit", escaped);
+		var escaped:Dynamic = DynamicAccess.field(field, "onEdit");
+		DynamicAccess.setField(field, "onEdit", escaped);
 		var wrong:(String, CallbackLayout) -> Bool = (_, _) -> true;
 		var rejected = false;
-		try Reflect.setField(field, "onEdit", wrong) catch (_:Dynamic) rejected = true;
+		try DynamicAccess.setField(field, "onEdit", wrong) catch (_:Dynamic) rejected = true;
 		if (!rejected) throw "Reflection accepted a closure with the wrong enum argument type";
-		Reflect.setField(field, "onEdit", escaped);
+		DynamicAccess.setField(field, "onEdit", escaped);
 		var layout = new CallbackLayout(42, field.owner);
 		var delegateEdit = function(intent:TextIntent):Bool {
 			var callback = field.onEdit;

@@ -6,6 +6,7 @@ import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.reuse.IrLiveness;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.query.QueryStore.StoredQueries;
+import runtime.ValueText;
 
 /**
  * Each walk the prune reads publishes one liveness value per function (`IrLiveness`): reached, a declaration only, or unreached. A
@@ -98,19 +99,19 @@ class ReachabilityWarmEditMain {
 		checkOutputChanges();
 		var failures:Array<String> = [];
 		edit(failures, "a reached body that calls another reached function", files -> files.set("Used.hx",
-			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return two() - 1;")), HeldWithEdges, [],
+			usedSource.replace("one():Int return 1;", "one():Int return two() - 1;")), HeldWithEdges, [],
 			PrepareExpected.Kept(0, 0));
 		edit(failures, "a reached body whose calls stay the same", files -> files.set("Used.hx",
-			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return 5;")), Held, [],
+			usedSource.replace("one():Int return 1;", "one():Int return 5;")), Held, [],
 			PrepareExpected.Kept(0, 0));
 		edit(failures, "a call that makes a function and its callee live", files -> files.set("Main.hx",
-			StringTools.replace(mainSource, "Used.two();", "Used.two() + Spare.run();")), Walked,
+			mainSource.replace("Used.two();", "Used.two() + Spare.run();")), Walked,
 			["Spare.run", "Spare.helper"], Prepared);
 		edit(failures, "a call removed that makes one function dead", files -> files.set("Main.hx",
-			StringTools.replace(mainSource, " + Used.two()", "")), Walked, ["Used.two"], PrepareExpected.Kept(0, 1),
+			mainSource.replace(" + Used.two()", "")), Walked, ["Used.two"], PrepareExpected.Kept(0, 1),
 			true);
 		edit(failures, "a call that makes an unreached function of a loaded class live", files -> files.set("Main.hx",
-			StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();")), Walked, ["Used.three"],
+			mainSource.replace("Used.two();", "Used.two() + Used.three();")), Walked, ["Used.three"],
 			PrepareExpected.Kept(1, 0), true);
 		for (check in [false, true]) {
 			callsMove(check, Project, "Used.two", " + Used.two()", "two() - 1");
@@ -132,7 +133,7 @@ class ReachabilityWarmEditMain {
 		}
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build changes the liveness of exactly the functions whose reach an edit changed");
+		println("PASS: a warm build changes the liveness of exactly the functions whose reach an edit changed");
 	}
 
 	/**
@@ -182,8 +183,8 @@ class ReachabilityWarmEditMain {
 					if (!check && liveness.put != (walk == Walked))
 						throw '$where: the walk was ${liveness.put ? "walked again" : "held"}';
 					var changed = liveness.changed.copy(), expected = flipped.copy();
-					changed.sort(Reflect.compare);
-					expected.sort(Reflect.compare);
+					std.Comparison.sort(changed);
+					std.Comparison.sort(expected);
 					if (changed.join(",") != expected.join(","))
 						throw '$where: the liveness of [${changed.join(", ")}] changed, not of [${expected.join(", ")}]';
 					for (name in flipped)
@@ -258,7 +259,7 @@ class ReachabilityWarmEditMain {
 						throw "the unreached set was made again, though no function's liveness changed";
 				}
 			} catch (error:Dynamic) {
-				failures.push(label + (check ? ", checked" : "") + ": " + Std.string(error));
+				failures.push(label + (check ? ", checked" : "") + ": " + ValueText.of(error));
 			}
 	}
 
@@ -272,7 +273,7 @@ class ReachabilityWarmEditMain {
 	static function callsMove(check:Bool, kind:CalleeKind, callee:String, call:String, second:String):Void {
 		// Main asks for a specialization of its own, which no edit changes.
 		var files = initialSources(),
-			main = StringTools.replace(mainSource, "Used.two();",
+			main = mainSource.replace("Used.two();",
 				"Used.two() + Gen.twice(1).length" + (mainSource.contains(call) ? "" : call) + ";");
 		files.set("Main.hx", main);
 		files.set("Gen.hx", "class Gen { @:generic public static function twice<T>(x:T):Array<T> return [x, x]; }");
@@ -312,8 +313,8 @@ class ReachabilityWarmEditMain {
 			if (kind == Library && (memos.liveness(IrEntryPrune.PRUNE_LIVENESS).stateOf(callee) == Reached) != live)
 				throw '$label: the walk over IR has $callee ${live ? "unreached" : "reached"}';
 		}
-		var calling = StringTools.replace(usedSource, "one():Int return 1;", 'one():Int return $second;'),
-			without = StringTools.replace(main, call, "");
+		var calling = usedSource.replace("one():Int return 1;", 'one():Int return $second;'),
+			without = main.replace(call, "");
 		edited("a second caller", "Used.hx", calling, 0, Live);
 		edited("the second caller gone", "Used.hx", usedSource, 0, Live);
 		edited("a second caller again", "Used.hx", calling, 0, Live);
@@ -327,9 +328,9 @@ class ReachabilityWarmEditMain {
 	 */
 	static function closureJoins(check:Bool):Void {
 		var files = initialSources(),
-			first = StringTools.replace(usedSource, "one():Int return 1;",
+			first = usedSource.replace("one():Int return 1;",
 				"one():Int { var kept = two(); var read = () -> kept - 1; return read(); }"),
-			second = StringTools.replace(first, "var read =", "var other = () -> kept + 1; var read =");
+			second = first.replace("var read =", "var other = () -> kept + 1; var read =");
 		files.set("Used.hx", first);
 		var session = newCompiler(files, check);
 		session.compile("Main");
@@ -360,8 +361,7 @@ class ReachabilityWarmEditMain {
 	 */
 	static function localFieldMoves(check:Bool):Void {
 		var files = initialSources(),
-			reading = StringTools.replace(usedSource, "one():Int return 1;",
-				"one():Int { var box = new Box(); return box.width; }")
+			reading = usedSource.replace("one():Int return 1;", "one():Int { var box = new Box(); return box.width; }")
 				+ " class Box { public var width:Int = 1; public var height:Int = 2; public function new() {} }";
 		files.set("Used.hx", reading);
 		var session = newCompiler(files, check);
@@ -380,9 +380,9 @@ class ReachabilityWarmEditMain {
 			if (scope.demandWalkGivers != demand)
 				throw '$label: the demand walk was walked whole';
 		}
-		var other = StringTools.replace(reading, "return box.width;", "return box.height;");
+		var other = reading.replace("return box.width;", "return box.height;");
 		edited("another field of the local", other);
-		edited("the field no longer read gone", StringTools.replace(other, "public var width:Int = 1; ", ""));
+		edited("the field no longer read gone", other.replace("public var width:Int = 1; ", ""));
 	}
 
 	/**
@@ -400,7 +400,7 @@ class ReachabilityWarmEditMain {
 				throw '$label: the session keeps no record of what gave each edge first';
 			if (!text.contains(from))
 				throw '$label: nothing to edit';
-			text = StringTools.replace(text, from, to);
+			text = text.replace(from, to);
 			files.set("Shapes.hx", text);
 			session.update("Shapes.hx", text);
 			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
@@ -492,7 +492,7 @@ class ReachabilityWarmEditMain {
 			var grew = step.growCount,
 				ran = step.walkCount,
 				snapBefore = session.sessionScope.demandIrSnapshot,
-				text = StringTools.replace(shapesSource, "class Shapes { var x:Null<Int>;",
+				text = shapesSource.replace("class Shapes { var x:Null<Int>;",
 					'class Shapes { var x:Null<Int>; $field');
 			files.set("Shapes.hx", text);
 			session.update("Shapes.hx", text);
@@ -522,8 +522,7 @@ class ReachabilityWarmEditMain {
 	 */
 	static function classGainsInertMethod(check:Bool):Void {
 		var files = initialSources();
-		files.set("Shapes.hx", StringTools.replace(shapesSource,
-			"public function get():Int return x == null ? 0 : x; }",
+		files.set("Shapes.hx", shapesSource.replace("public function get():Int return x == null ? 0 : x; }",
 			"public function get():Int return x == null ? 0 : x; "
 			+ "public function bonus():Int return 9; "
 			+ "public function take(s:Shape):Int return switch s { case Dot: 1; case Box(n): n; }; }"));
@@ -555,9 +554,8 @@ class ReachabilityWarmEditMain {
 			} else if (eligibility.walkCount - eligBefore != eligibilityWalked)
 				throw '$label${check ? ", checked" : ""}: inline-enum-eligibility decided ${eligibility.walkCount - eligBefore} times, expected $eligibilityWalked';
 		}
-		var withBonus = StringTools.replace(mainSource, "new Shapes().get()",
-			"new Shapes().get() + new Shapes().bonus()"),
-			withTake = StringTools.replace(mainSource, "new Shapes().get()",
+		var withBonus = mainSource.replace("new Shapes().get()", "new Shapes().get() + new Shapes().bonus()"),
+			withTake = mainSource.replace("new Shapes().get()",
 				"new Shapes().get() + new Shapes().take(Shapes.Shape.Dot)");
 		edited("an inert method becomes live", withBonus, true, 0);
 		edited("an inert method becomes dead", mainSource, true, 0);
@@ -608,7 +606,7 @@ class ReachabilityWarmEditMain {
 			throw "demand-ir: session build bytes differ from one-shot build bytes";
 
 		// Warm body edit to a reached function lowers only that function and keeps Used.three deferred.
-		var editedUsed = StringTools.replace(usedSource, "one():Int return 1;", "one():Int return 9;");
+		var editedUsed = usedSource.replace("one():Int return 1;", "one():Int return 9;");
 		files.set("Used.hx", editedUsed);
 		session.update("Used.hx", editedUsed);
 		var bodyResult = session.compile("Main"),
@@ -624,7 +622,7 @@ class ReachabilityWarmEditMain {
 			throw 'demand-ir${check ? ", checked" : ""}: warm body edit differs from fresh build';
 
 		// Warm edit reaching deferred Used.three lowers it on demand with 0 retyping of Used.three.
-		var callThree = StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();");
+		var callThree = mainSource.replace("Used.two();", "Used.two() + Used.three();");
 		files.set("Main.hx", callThree);
 		session.update("Main.hx", callThree);
 		var reachResult = session.compile("Main"),
@@ -654,7 +652,7 @@ class ReachabilityWarmEditMain {
 		var liveThree = liveUsed == null ? null : liveUsed.units.get("Used.three");
 		if (liveThree == null || liveThree.ir != null || !liveThree.irDeferred)
 			throw 'demand-ir live${check ? ", checked" : ""}: live cold build should keep Used.three deferred';
-		var liveCallThree = StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();");
+		var liveCallThree = mainSource.replace("Used.two();", "Used.two() + Used.three();");
 		liveFiles.set("Main.hx", liveCallThree);
 		live.update("Main.hx", liveCallThree);
 		var liveReach = live.compile("Main");
@@ -725,7 +723,7 @@ class ReachabilityWarmEditMain {
 		var session = newCompiler(files, check);
 		session.compile("Main");
 
-		var editedNested = StringTools.replace(nestedSource, "public var x:Int = 1;",
+		var editedNested = nestedSource.replace("public var x:Int = 1;",
 			"public var x:Int = 1;\n\tpublic var y:Int = 2;");
 		files.set("WireNested.hx", editedNested);
 		session.update("WireNested.hx", editedNested);
@@ -742,16 +740,16 @@ class ReachabilityWarmEditMain {
 			throw 'wire-array-anon${check ? ", checked" : ""}: missing shared helper module';
 		var removedAnon = 0, keptArray = 0;
 		for (name in [for (key in shared.units.all.keys()) key]) {
-			if (StringTools.startsWith(name, "$json:value-decode:anonymous_")) {
+			if (name.startsWith("$json:value-decode:anonymous_")) {
 				shared.units.removeFunction(name);
 				removedAnon++;
-			} else if (StringTools.startsWith(name, "$json:value-decode:array_")) {
+			} else if (name.startsWith("$json:value-decode:array_")) {
 				keptArray++;
 			}
 		}
 		if (removedAnon == 0 || keptArray == 0)
 			throw 'wire-array-anon${check ? ", checked" : ""}: expected array ($keptArray) and anonymous ($removedAnon) decoders';
-		var editedMain = StringTools.replace(mainWireSource, "d.length + d[0].n.x", "d.length + d[0].n.x + 0");
+		var editedMain = mainWireSource.replace("d.length + d[0].n.x", "d.length + d[0].n.x + 0");
 		files.set("Main.hx", editedMain);
 		session.update("Main.hx", editedMain);
 		var recovered = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
@@ -795,7 +793,7 @@ class ReachabilityWarmEditMain {
 			mod -> mod.source.isStandardLibrarySource);
 		for (id in sel.functions.keys()) {
 			var name = compiler.ir.IrSymbol.at(id).name;
-			if (StringTools.startsWith(name, "$json:value-decode:array_"))
+			if (name.startsWith("$json:value-decode:array_"))
 				throw 'wire-array-anon: UnitSelector saved "$name" while its foreign element decoder was left out';
 		}
 		var foreignUnit = compiler.modules.CompilationUnitBuilder.capture(producer.state, {
@@ -946,9 +944,9 @@ class ReachabilityWarmEditMain {
 				throw 'inliner-components, $label${check ? ", checked" : ""}: ran full Tarjan ${inlining.tarjanRuns - before} times, expected $expectedTarjan';
 		}
 		edited("leaf becomes live", "Main.hx",
-			StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();"), 0);
+			mainSource.replace("Used.two();", "Used.two() + Used.three();"), 0);
 		edited("leaf becomes dead", "Main.hx",
-			StringTools.replace(mainSource, " + Used.two()", ""), 0);
+			mainSource.replace(" + Used.two()", ""), 0);
 		edited("restore baseline", "Main.hx", mainSource, 0);
 		// Mutual recursion between Used.one and Used.two merges them into a new multi-node SCC.
 		edited("mutual recursion forms SCC", "Used.hx",
@@ -1025,7 +1023,7 @@ class ReachabilityWarmEditMain {
 				throw '$label${check ? ", checked" : ""}: the mark\'s record is $made, not $expected';
 		}
 		function item(from:String, to:String):String
-			return StringTools.replace(plain, from, to);
+			return plain.replace(from, to);
 		var noted = item("public var x:Int;", "public var x:Int; public var note:Null<String>;"),
 			thrice = "return x * 2; public function thrice():Int return x * 3; }",
 			main = files.get("Main.hx") ?? "";
@@ -1034,9 +1032,9 @@ class ReachabilityWarmEditMain {
 		edited("a method", "Item.hx", item("return x * 2; }", thrice), Extended);
 		// The demand walk extends its record with the added project root method, so a follow-up field edit keeps it.
 		edited("a field with the method", "Item.hx",
-			StringTools.replace(noted, "return x * 2; }", thrice), Same);
+			noted.replace("return x * 2; }", thrice), Same);
 		edited("a second method", "Item.hx",
-			StringTools.replace(noted, "return x * 2; }",
+			noted.replace("return x * 2; }",
 			"return x * 2; public function thrice():Int return x * 3; public function four():Int return 4; }"),
 			Extended);
 		edited("the first added method gone", "Item.hx",
@@ -1057,11 +1055,11 @@ class ReachabilityWarmEditMain {
 		files.set("Gen.hx", "class Gen { @:generic public static function twice<T>(x:T):Array<T> return [x, x]; }");
 		session.update("Gen.hx", files.get("Gen.hx") ?? "");
 		// `item.twice` is a call through a local, which leads nowhere by its name: nothing leaves with it.
-		edited("a specialization", "Main.hx", StringTools.replace(main, "item.twice()", 'Gen.twice("a").length'),
+		edited("a specialization", "Main.hx", main.replace("item.twice()", 'Gen.twice("a").length'),
 			Extended);
 		edited("a second specialization", "Main.hx",
-			StringTools.replace(main, "item.twice()", 'Gen.twice("a").length + Gen.twice(1.5).length'), Extended);
-		edited("the second gone", "Main.hx", StringTools.replace(main, "item.twice()", 'Gen.twice("a").length'),
+			main.replace("item.twice()", 'Gen.twice("a").length + Gen.twice(1.5).length'), Extended);
+		edited("the second gone", "Main.hx", main.replace("item.twice()", 'Gen.twice("a").length'),
 			Afresh);
 		edited("the first gone", "Main.hx", main, Afresh);
 		edited("another base", "Item.hx",

@@ -336,10 +336,10 @@ class IrStateEqualityMain {
 			Math.POSITIVE_INFINITY,
 			Math.NEGATIVE_INFINITY,
 			Math.NaN,
-			haxe.io.FPHelper.i64ToDouble(1, 0x7ff80000),
-			haxe.io.FPHelper.i64ToDouble(2, 0x7ff80000)
+			runtime.FloatBits.fromInt64(std.Int64.make(0x7ff80000, 1)),
+			runtime.FloatBits.fromInt64(std.Int64.make(0x7ff80000, 2))
 		])
-			for (b in [0.0, -0.0, 1.5, Math.NaN, haxe.io.FPHelper.i64ToDouble(2, 0x7ff80000)])
+			for (b in [0.0, -0.0, 1.5, Math.NaN, runtime.FloatBits.fromInt64(std.Int64.make(0x7ff80000, 2))])
 				compare(fn(rows -> rows.constFloat(v, a, at())), fn(rows -> rows.constFloat(v, b, at())));
 
 		// A position counts from its declaration: the same text at another column or with a comment after it is another position.
@@ -363,6 +363,6 @@ class IrStateEqualityMain {
 			fn(row(IrOpcode.ConstInt, v, [], 42, IrPosition.generated("second")))
 		])
 			compare(original, other);
-		Sys.println('PASS: $checks exact-state checks across every IR opcode and IEEE float provenance edge cases');
+		println('PASS: $checks exact-state checks across every IR opcode and IEEE float provenance edge cases');
 	}
 }

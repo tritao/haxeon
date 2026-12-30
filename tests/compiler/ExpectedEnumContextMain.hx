@@ -17,7 +17,7 @@ class ExpectedEnumContextMain {
 		result.update("Main.hx", valid);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 7)
 			throw "wrong enum array context";
-		var invalid = StringTools.replace(valid, "return Case(values)", 'values.push("bad"); return Case(values)');
+		var invalid = valid.replace("return Case(values)", 'values.push("bad"); return Case(values)');
 		var cold = compiler();
 		for (candidate in [result, cold]) {
 			candidate.update("Main.hx", invalid);
@@ -35,6 +35,6 @@ class ExpectedEnumContextMain {
 		result.update("Main.hx", valid);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 7)
 			throw "restored constructor context failed";
-		Sys.println("PASS: expected enum constructor argument inference, runtime, rejection and incremental restoration");
+		println("PASS: expected enum constructor argument inference, runtime, rejection and incremental restoration");
 	}
 }

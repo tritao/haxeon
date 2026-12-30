@@ -14,9 +14,9 @@ class Main {
 		var instructions = [Halt];
 		switch instructions {
 			case [Return]:
-				Sys.println("return");
+				println("return");
 			case _:
-				Sys.println("other");
+				println("other");
 		}
 	}
 }

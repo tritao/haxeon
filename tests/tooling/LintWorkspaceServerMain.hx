@@ -7,6 +7,7 @@ import lint.TypedLint;
 import lint.TypedLint.TypedLintReport;
 import platform.HostFiles;
 import runtime.SystemRandom;
+import std.Exception;
 import std.fs.FileTree;
 import std.net.TcpStream;
 import std.thread.Thread;
@@ -335,7 +336,7 @@ class LintWorkspaceServerMain {
 
 	static function project(base:String, name:String, dependencies:Array<String>):Void
 		write(base, '$name/haxeon.toml', [
-			'version = 1', 'sourceRoots = ["src"]', 'scopeSourceRoots = false', 'compat = ["haxe"]', '', '[package]',
+			'version = 1', 'sourceRoots = ["src"]', 'scopeSourceRoots = false', '', '[package]',
 			'name = "$name"', '',
 			'[dependencies]'
 		].concat([for (dependency in dependencies) '$dependency = { path = "../$dependency" }']).concat(['']));

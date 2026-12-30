@@ -40,6 +40,7 @@ import compiler.types.typing.HelperRequests;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.BodyTyper;
+import runtime.NumberText;
 
 /** Which serialization format a generated codec targets. */
 enum CodecFormat {
@@ -329,7 +330,7 @@ class WireCodecGenerator {
 		];
 		if (roots.length == 0)
 			return [];
-		roots.sort((left, right) -> Reflect.compare(typeKey(left.type), typeKey(right.type)));
+		roots.sort((left, right) -> std.Comparison.compare(typeKey(left.type), typeKey(right.type)));
 		var reachable:Map<String, WireCodecRequest> = [],
 			visiting:Map<String, Bool> = [],
 			path:Array<String> = [];
@@ -337,7 +338,7 @@ class WireCodecGenerator {
 			collectType(session, request.type, classesByName, enumsByName, reachable, visiting, path,
 				request.span);
 		var keys = [for (key in reachable.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		var result:Array<TypedFunction> = [];
 		var needsIntComparator = false,
 			needsStringComparator = false,
@@ -379,7 +380,7 @@ class WireCodecGenerator {
 			var pending = [for (key in decodeNeeded.keys()) if (!processedDecode.exists(key)) key];
 			if (pending.length == 0)
 				break;
-			pending.sort(Reflect.compare);
+			std.Comparison.sort(pending);
 			for (key in pending) {
 				processedDecode.set(key, true);
 				var type = decodeNeeded.get(key);
@@ -403,7 +404,7 @@ class WireCodecGenerator {
 		if (needsStringComparator)
 			addIfAbsent(stringCompareName(), shared.span, () -> stringComparator(shared), result);
 		var enumComparatorKeys = [for (key in enumComparatorTypes.keys()) key];
-		enumComparatorKeys.sort(Reflect.compare);
+		std.Comparison.sort(enumComparatorKeys);
 		for (key in enumComparatorKeys) {
 			var enumType = enumComparatorTypes.get(key);
 			if (enumType == null)
@@ -953,9 +954,9 @@ class WireCodecGenerator {
 			for (member in fields)
 				checkKeyMode(named, member.id, owner + "." + member.field.name, member.field.span);
 			if (!named)
-				fields.sort((left, right) -> Reflect.compare(left.id, right.id));
+				fields.sort((left, right) -> std.Comparison.compare(left.id, right.id));
 			else if (format == MessagePack)
-				fields.sort((left, right) -> Reflect.compare(left.wireName, right.wireName));
+				fields.sort((left, right) -> std.Comparison.compare(left.wireName, right.wireName));
 		}
 		return fields;
 	}
@@ -1269,7 +1270,7 @@ class WireCodecGenerator {
 
 	static function integerBound(value:Int64):WireBound {
 		var text = std.Int64.toStr(value);
-		return {text: text, integer: value, number: Std.parseFloat(text)};
+		return {text: text, integer: value, number: NumberText.parseFloat(text)};
 	}
 
 	/** Formats a finite `Float` as a canonical JSON number (`5` for `5.0`), or null if non-finite. */

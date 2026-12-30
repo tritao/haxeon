@@ -14,9 +14,9 @@ class Main {
 		var instruction = Move(1), terminator = Return;
 		switch [instruction, terminator] {
 			case [Phi(_)]:
-				Sys.println("phi");
+				println("phi");
 			default:
-				Sys.println("other");
+				println("other");
 		}
 	}
 }

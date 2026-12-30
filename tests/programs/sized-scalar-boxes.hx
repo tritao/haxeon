@@ -1,5 +1,6 @@
 // A sized integer boxed to Dynamic is a box of its own width, which compares, hashes, prints and converts as its value and
 // answers a type test by lossless widening (ADR 0024 decision 5, step 6).
+import runtime.DynamicAccess;
 
 function main():Int {
 	var big:UInt32 = 4000000000, small:Int8 = -5, short:Int16 = -300, byte:UInt8 = 250, word:UInt16 = 65000;
@@ -19,8 +20,6 @@ function main():Int {
 		boxedSmallFive:Dynamic = smallFive;
 	if (!(boxedBig > zero) || boxedBig != wide || boxedSmall >= zero || boxedSmallFive != five)
 		return 2;
-	if (Reflect.compare(boxedBig, wide) != 0 || Reflect.compare(boxedShort, boxedSmall) >= 0)
-		return 3;
 	// Arithmetic on a Dynamic operand takes the boxed value.
 	var sum:Float = boxedBig + 1, difference:Float = boxedBig - boxedSmall;
 	if (sum != 4000000001.0 || difference != 4000000005.0)
@@ -33,32 +32,32 @@ function main():Int {
 	// A box is its own width and each type its type widens to without loss; an Int is no width of its own.
 	if (!widthTestsHold(boxedBig, boxedSmall, boxedShort, boxedByte, boxedWord))
 		return 14;
-	if (Type.typeof(boxedSmall) != TInt || Type.typeof(boxedWord) != TInt)
+	if (!(boxedSmall is Int) || !(boxedWord is Int))
 		return 15;
 	// A Float32 boxes at its width too: it is a Float32 and a Float, prints and compares as its value.
 	var single:Float32 = 1.5, boxedSingle:Dynamic = single, half:Dynamic = 1.5, one:Dynamic = 1;
 	if (!floatTestsHold(boxedSingle, half, one) || '$boxedSingle' != "1.5" || boxedSingle != half
-		|| !(boxedSingle > one) || Type.typeof(boxedSingle) != TFloat)
+		|| !(boxedSingle > one) || !(boxedSingle is Float))
 		return 16;
 	// A UInt64 boxes at its width: past the Int64 range it prints, compares and converts as its value, and it is no Int64.
 	var huge:UInt64 = 0;
 	huge -= 1;
 	var boxedHuge:Dynamic = huge,
-		ones:Dynamic = (-1:haxe.Int64),
+		ones:Dynamic = (-1:std.Int64),
 		boxedHolder:Dynamic = new Holder(huge),
 		hugeElements:Array<UInt64> = [huge],
 		hugeView:Array<Dynamic> = cast hugeElements;
 	var backHuge:UInt64 = boxedHuge, hugeNumber:Float = boxedHuge, hugeDifference:Float = boxedHuge - 1;
 	if (!unsignedTestsHold(boxedHuge, boxedBig, boxedByte, boxedSmall, five) || '$boxedHuge' != "18446744073709551615"
-		|| boxedHuge == ones || !(boxedHuge > ones) || !(boxedHuge > wide) || Reflect.compare(boxedHuge, ones) <= 0
+		|| boxedHuge == ones || !(boxedHuge > ones) || !(boxedHuge > wide)
 		|| backHuge != huge || hugeNumber != 18446744073709551615.0 || hugeDifference != hugeNumber
-		|| '${Reflect.field(boxedHolder, "value")}' != '$huge'
+		|| '${DynamicAccess.field(boxedHolder, "value")}' != '$huge'
 		|| '${hugeView[0]}' != '$huge' || '$hugeElements' != '[$huge]')
 		return 17;
 	// Type tests: a byte or a short is an Int and a Float; a UInt32 an Int64, not an Int.
 	if (!(boxedSmall is Int) || !(boxedShort is Float) || !(boxedByte is Int) || !(boxedWord is Int))
 		return 5;
-	if (boxedBig is Int || !(boxedBig is haxe.Int64))
+	if (boxedBig is Int || !(boxedBig is std.Int64))
 		return 6;
 	// A Null of a sized number boxes the same way, or is null.
 	var maybe:Null<UInt32> = 4000000001,
@@ -93,8 +92,8 @@ function main():Int {
 	// A boxed byte stored through reflection stays an Int; a UInt32 no test has narrowed (`boxedBig` is an Int64 by now)
 	// wraps read as a Null<Int>, as a cast to Int does.
 	var target:Dynamic = {x: 1};
-	Reflect.setField(target, "x", boxedSmall);
-	var stored:Dynamic = Reflect.field(target, "x"), rawBig:Dynamic = big, wrapped:Null<Int> = rawBig;
+	DynamicAccess.setField(target, "x", boxedSmall);
+	var stored:Dynamic = DynamicAccess.field(target, "x"), rawBig:Dynamic = big, wrapped:Null<Int> = rawBig;
 	if (!(stored is Int) || stored != (-5:Dynamic) || wrapped != -294967296)
 		return 11;
 	// Bitwise operators take a boxed UInt32's low bits.
@@ -104,8 +103,8 @@ function main():Int {
 	// Every reader of a box reads its value: a typed read of a Dynamic object's field, and conversions to Int, Int64
 	// and Float.
 	var typedObject:{x:UInt32} = object, typedSmall:{x:Int} = target;
-	var asInt:Int = boxedByte, asWide:haxe.Int64 = boxedBig, asNumber:Float = boxedSmall;
-	if (typedObject.x != big || typedSmall.x != -5 || asInt != 250 || asWide != (4000000000:haxe.Int64)
+	var asInt:Int = boxedByte, asWide:std.Int64 = boxedBig, asNumber:Float = boxedSmall;
+	if (typedObject.x != big || typedSmall.x != -5 || asInt != 250 || asWide != (4000000000:std.Int64)
 		|| asNumber != -5.0)
 		return 13;
 	// A result called through Dynamic boxes at its width, as a direct call's value boxes, and keeps its sign.
@@ -141,8 +140,8 @@ function widthTestsHold(big:Dynamic, small:Dynamic, short:Dynamic, byte:Dynamic,
 	var five:Dynamic = 5;
 	return (big is UInt32) && !(big is UInt16) && !(big is Float) && (small is Int8) && (small is Int16)
 		&& !(small is UInt8) && (byte is UInt8) && (byte is Int16) && (byte is UInt32) && !(byte is Int8)
-		&& (word is UInt16) && !(word is Int16) && !(five is Int16) && !(five is UInt32) && (five is haxe.Int64)
-		&& (short is haxe.Int64);
+		&& (word is UInt16) && !(word is Int16) && !(five is Int16) && !(five is UInt32) && (five is std.Int64)
+		&& (short is std.Int64);
 }
 
 /** The type tests of a Float32 box, beside a Float's and an Int's. */
@@ -152,7 +151,7 @@ function floatTestsHold(single:Dynamic, double:Dynamic, integer:Dynamic):Bool
 
 /** The type tests of a UInt64 box, beside narrower unsigned boxes and signed ones. */
 function unsignedTestsHold(huge:Dynamic, big:Dynamic, byte:Dynamic, small:Dynamic, five:Dynamic):Bool
-	return (huge is UInt64) && !(huge is haxe.Int64) && !(huge is Int) && !(huge is Float) && (big is UInt64)
+	return (huge is UInt64) && !(huge is std.Int64) && !(huge is Int) && !(huge is Float) && (big is UInt64)
 		&& (byte is UInt64) && !(small is UInt64) && !(five is UInt64);
 
 class Holder {

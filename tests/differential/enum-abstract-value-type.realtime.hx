@@ -5,6 +5,6 @@ enum abstract Code(Int) {
 
 class Main {
 	static function main() {
-		Sys.println(Code.Ok);
+		println(Code.Ok);
 	}
 }

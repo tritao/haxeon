@@ -21,6 +21,7 @@ import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstFunction;
 import compiler.core.CancellationToken;
 import std.time.Clock;
+import runtime.ValueText;
 
 abstract SemanticSymbolId(String) from String to String {
 	public inline function new(module:String, declaration:String)
@@ -258,7 +259,7 @@ class SemanticIndex {
 
 	function addDeclarations(declarations:DeclarationIndex):Void {
 		var keys = [for (key in declarations.symbols.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		for (key in keys) {
 			var declaration = declarations.symbols.get(key);
 			if (declaration == null)
@@ -375,7 +376,7 @@ class SemanticIndex {
 				switch name {
 					case "Dynamic" | "Int64" | "Flat" | "Portable": false;
 					default: name != compiler.core.StdlibNames.INT64 && name != compiler.core.StdlibNames.BYTES
-						&& name != compiler.core.StdlibNames.RAW_BYTES && name != compiler.core.StdlibNames.HL_BYTES
+						&& name != compiler.core.StdlibNames.RAW_BYTES
 						&& compiler.ffi.NativeLayout.scalarTag(name) == null
 						&& !compiler.runtime.PlatformAbi.isType(name)
 						&& !declarations.classes.withoutReads().exists(name)
@@ -580,7 +581,7 @@ class SemanticIndex {
 		if (orderedBindings == bindings.length)
 			return;
 		// A merge sort, for the order of equal starts.
-		haxe.ds.ArraySort.sort(bindings, (left, right) -> left.span.start - right.span.start);
+		bindings.sort((left, right) -> left.span.start - right.span.start);
 		bindingReach.truncate(0);
 		var reach = -1;
 		for (binding in bindings) {
@@ -747,7 +748,7 @@ class SemanticIndex {
 					visible.set(local.name, local);
 			}
 		var locals = [for (local in visible) local];
-		locals.sort((left, right) -> Reflect.compare(left.name, right.name));
+		locals.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		var receiver:Null<CompilerType> = null;
 		if (qualifier != null) {
 			if (qualifier == "this")
@@ -1386,7 +1387,7 @@ class SemanticIndex {
 			return;
 		var id = enumCaseOf(resolve, enumName, index);
 		if (id != null) {
-			var token = enumReferenceToken(tokens, span, sourceName(Std.string(id)));
+			var token = enumReferenceToken(tokens, span, sourceName(ValueText.of(id)));
 			if (token != null)
 				bind(id, token.span);
 		}

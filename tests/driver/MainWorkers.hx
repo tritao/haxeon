@@ -2,6 +2,7 @@ package driver;
 
 import platform.ProcessStatus;
 import runtime.SystemRandom;
+import std.Exception;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
 import std.io.Reader;

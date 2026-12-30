@@ -47,20 +47,20 @@ class Main {
 
 	static function main() {
 		var p = new Pair<Int, String>(1, "a");
-		Sys.println(p.first + " " + p.second);
+		println(p.first + " " + p.second);
 		var q = new Pair(2.5, true);
-		Sys.println(q.first + " " + q.second);
+		println(q.first + " " + q.second);
 		var s = p.swap();
-		Sys.println(s.first + " " + s.second);
-		Sys.println(p.withSecond(new Item("x")).second.name);
-		Sys.println(p.describe() + " " + q.describe() + " " + s.describe());
-		Sys.println(firstOf(p) + " " + firstOf(new Pair("k", 3)));
+		println(s.first + " " + s.second);
+		println(p.withSecond(new Item("x")).second.name);
+		println(p.describe() + " " + q.describe() + " " + s.describe());
+		println(firstOf(p) + " " + firstOf(new Pair("k", 3)));
 		var nested = new Pair(new Pair(1, 2), [3, 4]);
-		Sys.println(nested.first.second + " " + nested.second.length);
+		println(nested.first.second + " " + nested.second.length);
 		var cell = new Cell("one");
 		cell.set("two");
 		var numbers = new Cell(5);
 		numbers.set(numbers.get() + 1);
-		Sys.println(cell.get() + " " + numbers.get());
+		println(cell.get() + " " + numbers.get());
 	}
 }

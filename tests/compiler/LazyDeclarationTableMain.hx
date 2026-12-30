@@ -34,7 +34,7 @@ class LazyDeclarationTableMain {
 		testLazySemanticProgramTyping();
 		testEndToEndLazyRestartBodyEdit();
 		testLintFactsLoadNoModule();
-		Sys.println("PASS: demand-loaded DeclarationTable, DeclarationIndex, and SemanticProgram");
+		println("PASS: demand-loaded DeclarationTable, DeclarationIndex, and SemanticProgram");
 	}
 
 	static function testDeclarationTable():Void {
@@ -283,7 +283,7 @@ class LazyDeclarationTableMain {
 		var restarted = new Compiler("stdlib", null, null,
 			new StoredQueries(identity, [first.state.queries.save(identity, true).bytes()], true));
 		restarted.livePatching = false;
-		sources.set("Used.hx", StringTools.replace(used, "x + 1", "x + 2"));
+		sources.set("Used.hx", used.replace("x + 1", "x + 2"));
 		for (path => text in sources)
 			restarted.update(path, text);
 		var rebuilt = restarted.compile("Main", null, false);
@@ -341,7 +341,7 @@ class LazyDeclarationTableMain {
 		var storeBytes = first.state.queries.save(identity, true).bytes();
 
 		// Restart and edit only Used.compute's body (no signature change).
-		var editedUsed = StringTools.replace(usedSource, "helper(n) + 1", "helper(n) + 5");
+		var editedUsed = usedSource.replace("helper(n) + 1", "helper(n) + 5");
 		var editedSources = [for (k => v in sources) k => v];
 		editedSources.set("Used.hx", editedUsed);
 
@@ -379,7 +379,7 @@ class LazyDeclarationTableMain {
 		// Restart and change a signature in Used.hx: must load only the modules that read the function and match
 		// cold output (both plain and under --check-reuse with shifted store IDs).
 		var sigSources = [for (k => v in sources) k => v];
-		sigSources.set("Used.hx", StringTools.replace(usedSource, "compute(x:Int):Int", "compute(x:Int, y:Int = 2):Int")
+		sigSources.set("Used.hx", usedSource.replace("compute(x:Int):Int", "compute(x:Int, y:Int = 2):Int")
 			.split("helper(n) + 1").join("helper(n) + y"));
 		var sigRestart = new Compiler("stdlib", null, null, new StoredQueries(identity, [storeBytes], true));
 		sigRestart.livePatching = false;

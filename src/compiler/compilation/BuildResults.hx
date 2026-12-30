@@ -41,7 +41,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 			output:String):Void {
 		var built = [for (name in moduleNames) name => true], modules:Array<BuiltModule> = [];
 		var names = [for (name in state.modules.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var module = state.modules.get(name);
 			if (module == null || !module.isSourceFile())
@@ -195,7 +195,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	/** The manifest as a result compares it: its files in order, whatever order the request gave them in (`SourceManifestLoader`). */
 	static function manifestText(manifest:Array<String>):String {
 		var ordered = manifest.copy();
-		ordered.sort(Reflect.compare);
+		std.Comparison.sort(ordered);
 		return ordered.join("\n");
 	}
 
@@ -210,7 +210,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 					entry
 				])
 		];
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return [for (path in result) if (!DiskFiles.isDirectory(path)) path];
 	}
 

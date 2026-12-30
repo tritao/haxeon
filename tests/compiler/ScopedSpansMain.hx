@@ -197,7 +197,7 @@ class ScopedSpansMain {
 		var unmarked = compileErrors(incremental);
 		if (unmarked.length == 0 || unmarked[0].code != "E1036")
 			throw 'unmarking a callee did not fail its callers: ${[for (error in unmarked) error.format()]}';
-		Sys.println("PASS: E1036 names each use that could keep a @:scoped span past the call, and the mark is part of the function type");
+		println("PASS: E1036 names each use that could keep a @:scoped span past the call, and the mark is part of the function type");
 	}
 
 	static function source(declarations:String):String

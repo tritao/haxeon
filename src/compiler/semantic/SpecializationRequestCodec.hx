@@ -32,7 +32,7 @@ class SpecializationRequestCodec {
 		for (policy in request.policies)
 			output.text(policy);
 		var keys = [for (key in request.substitutions.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		output.count(keys.length);
 		for (key in keys) {
 			output.text(key);

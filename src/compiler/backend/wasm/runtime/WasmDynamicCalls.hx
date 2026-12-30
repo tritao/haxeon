@@ -159,7 +159,7 @@ class WasmDynamicCalls {
 					result: Array(Dyn)
 				});
 			var names = [for (key in targets.keys()) key];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			for (key in names) {
 				var target = targets.get(key);
 				if (target != null)
@@ -174,7 +174,7 @@ class WasmDynamicCalls {
 			});
 		}
 		var keys = [for (key in helpers.keys()) key.name()];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		for (key in keys) {
 			var helper = helpers.get(SymbolTable.intern(key));
 			if (helper != null)
@@ -202,7 +202,7 @@ class WasmDynamicCalls {
 				}
 		}
 		var ordered = [for (name in targets.keys()) name];
-		ordered.sort(Reflect.compare);
+		std.Comparison.sort(ordered);
 		var adapters:Array<IrFunction> = [];
 		for (name in ordered) {
 			var target = targets.get(name);

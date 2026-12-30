@@ -7,7 +7,7 @@ import compiler.ir.IrVerifier;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrProgramAssembler;
-import sys.io.File;
+import platform.HostFiles;
 
 /** The shared IR retains the payload identity needed to select nullable struct storage. */
 class NullableStructIrMain {
@@ -18,7 +18,7 @@ class NullableStructIrMain {
 	static function placesNamedLogically():Void {
 		var kinds:Map<String, Bool> = [];
 		for (path in ["tests/programs/nullable-struct-storage.hx", "tests/programs/struct-optional-field-copy.hx"]) {
-			var source = File.getContent(path),
+			var source = HostFiles.readText(path),
 				typed = Frontend.type(source),
 				bare = compiler.ir.gen.IrGenerator.forProgram(typed),
 				objects = IrProgramAssembler.objectsFrom(bare, typed),
@@ -50,7 +50,7 @@ class NullableStructIrMain {
 		for (kind in ["present", "value", "set", "call", "copy"])
 			if (!kinds.exists("$optional-place:" + kind))
 				throw 'Generated IR must name the optional field place operation "$kind"; it named ${[for (name in kinds.keys()) name]}';
-		Sys.println("PASS: generated IR names optional field places; their stages resolve them");
+		println("PASS: generated IR names optional field places; their stages resolve them");
 	}
 
 	static function main():Void {
@@ -62,8 +62,8 @@ class NullableStructIrMain {
 		for (fn in program.functions)
 			if (fn.name == Frontend.functionName("identity")) {
 				found = true;
-				if (!Type.enumEq(fn.arguments[0].type, Nullable(Obj(SymbolTable.intern("Value"))))
-					|| !Type.enumEq(fn.result, Nullable(Obj(SymbolTable.intern("Value")))))
+				if (!runtime.EnumOf.enumEq(fn.arguments[0].type, Nullable(Obj(SymbolTable.intern("Value"))))
+					|| !runtime.EnumOf.enumEq(fn.result, Nullable(Obj(SymbolTable.intern("Value")))))
 					throw 'nullable struct payload was erased in IR: ${fn.arguments[0].type} -> ${fn.result}';
 			}
 		if (!found)
@@ -113,6 +113,6 @@ class NullableStructIrMain {
 			}
 		if (reads != 4 || writes != reads)
 			throw 'optional field copy did not snapshot all nested slots: $reads reads, $writes writes';
-		Sys.println("PASS: shared IR retains nullable struct payload types");
+		println("PASS: shared IR retains nullable struct payload types");
 	}
 }

@@ -41,13 +41,13 @@ class Main {
 			case Circle(r): "c" + r;
 		};
 	static function main() {
-		Sys.println(describe(Greater) + " " + describe(Less) + " " + describe(Other));
-		Sys.println(describeNull(null) + " " + describeNull(Greater) + " " + describeNull(Less) + " "
+		println(describe(Greater) + " " + describe(Less) + " " + describe(Other));
+		println(describeNull(null) + " " + describeNull(Greater) + " " + describeNull(Less) + " "
 			+ describeNull(Other));
-		Sys.println(word(Greater) + word(Less));
-		Sys.println(shape(Greater) + shape(Less) + shape(Circle(3)));
+		println(word(Greater) + word(Less));
+		println(shape(Greater) + shape(Less) + shape(Circle(3)));
 		var pair:{a:Op, b:Shape} = {a: Less, b: Greater};
-		Sys.println(switch pair {
+		println(switch pair {
 			case {a: Less, b: Greater}: "pair";
 			default: "no";
 		});

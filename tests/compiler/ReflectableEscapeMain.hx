@@ -7,6 +7,10 @@ import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.objects.IrReflectableTypes;
 import compiler.ir.passes.objects.IrTypeDescriptors;
 import compiler.ir.pipeline.ProgramFacts;
+import platform.HostFiles;
+import std.process.Command;
+import std.process.Environment;
+import std.random.Random;
 
 /**
  * Verifies whole-program dynamic-escape reachability in `IrReflectableTypes` and
@@ -20,7 +24,7 @@ class ReflectableEscapeMain {
 		testDynamicClassCreationFallback();
 		testSameFunctionContribution();
 		testEndToEndAndWarmEdit();
-		Sys.println("PASS: ReflectableEscapeMain");
+		println("PASS: ReflectableEscapeMain");
 	}
 
 	static function obj(name:String, ?base:String, ?ifaces:Array<String>, ?fields:Array<IrObjectField>,
@@ -218,36 +222,32 @@ class ReflectableEscapeMain {
 			target: WasmGc,
 			debugNames: true
 		}).bytes;
-		var temp = Sys.getEnv("TMPDIR") ?? "/tmp";
-		var path = temp + "/reflectable-escape-" + Std.random(0x7fffffff) + ".wasm";
-		sys.io.File.saveBytes(path, binary);
+		var temp = Environment.variable("TMPDIR") ?? "/tmp";
+		var path = temp + "/reflectable-escape-" + Random.fromEntropy().int(0x7fffffff) + ".wasm";
+		HostFiles.writeBytes(path, binary);
 		try {
 			var script =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports; if(e.main()!==0) process.exit(1);';
-			var child = new sys.io.Process("node", ["-e", script, path]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
-				status = child.exitCode();
-			child.close();
-			if (status != 0)
-				throw new Exception('$label wasm-gc failed ($status): $output$error');
-		} catch (e:haxe.Exception) {
-			if (sys.FileSystem.exists(path))
-				sys.FileSystem.deleteFile(path);
+			var result = new Command("node").args(["-e", script, path]).output().unwrap();
+			if (!result.succeeded())
+				throw new Exception('$label wasm-gc failed (${result.status.describe()}): ${result.stdoutText()}${result.stderrText()}');
+		} catch (e:Exception) {
+			if (HostFiles.exists(path))
+				HostFiles.deleteFile(path);
 			throw e;
 		}
-		sys.FileSystem.deleteFile(path);
+		HostFiles.deleteFile(path);
 	}
 
 	static function testEndToEndAndWarmEdit():Void {
 		var session = new compiler.Compiler("stdlib");
 		session.configure("reflectable-escape-wasm-gc", "reflectable-escape",
 			compiler.backend.BackendTargets.defines("wasm-gc"));
-		session.options = new CompileOptions({inlining: true, compatHaxe: true});
+		session.options = new CompileOptions({inlining: true});
 
 		function source(escapeMaybe:Bool):String {
 			var maybeCall = escapeMaybe
-				? '  var rm:Dynamic = Reflect.field(m, "v");\n  if (rm != 7) return 3;\n'
+				? '  var rm:Dynamic = runtime.DynamicAccess.field(m, "v");\n  if (rm != 7) return 3;\n'
 				: '';
 			return 'class NonEscaped { public var x:Int; public function new(x:Int) { this.x = x; } }\n'
 				+ 'class MaybeEscaped { public var v:Int; public function new(v:Int) { this.v = v; } }\n'
@@ -262,12 +262,12 @@ class ReflectableEscapeMain {
 				+ '  if (m.v != 7) return 2;\n'
 				+ maybeCall
 				+ '  var b:EscapedBase = new EscapedBase(1);\n'
-				+ '  if (Reflect.field(b, "id") != 1) return 6;\n'
+				+ '  if (runtime.DynamicAccess.field(b, "id") != 1) return 6;\n'
 				+ '  var sub:EscapedBase = new EscapedSub(5, "ok");\n'
-				+ '  if (Reflect.field(sub, "tag") != "ok") return 4;\n'
+				+ '  if (runtime.DynamicAccess.field(sub, "tag") != "ok") return 4;\n'
 				+ '  var o = new Outer(new Inner(42));\n'
-				+ '  var inner:Dynamic = Reflect.field(o, "inner");\n'
-				+ '  if (Reflect.field(inner, "score") != 42) return 5;\n'
+				+ '  var inner:Dynamic = runtime.DynamicAccess.field(o, "inner");\n'
+				+ '  if (runtime.DynamicAccess.field(inner, "score") != 42) return 5;\n'
 				+ '  return 0;\n'
 				+ '}\n';
 		}

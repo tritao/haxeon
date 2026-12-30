@@ -150,7 +150,7 @@ function main():Int {
 		result = MapCensus.perform(1024),
 		allocated = std.memory.Collector.allocatedBytes() - before;
 	if (result != 28672 || allocated != 0) {
-		Sys.println('specialized map: result=$result allocated=$allocated bytes');
+		println('specialized map: result=$result allocated=$allocated bytes');
 		return 10;
 	}
 	#end

@@ -43,6 +43,7 @@ import compiler.backend.wasm.runtime.WasmRootFrame;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
+import runtime.ValueText;
 
 /** One open Wasm structured-control instruction, innermost last. */
 private enum StructureFrame {
@@ -2775,7 +2776,7 @@ class WasmFunctionLower {
 						case F64Sub: F32Sub;
 						case F64Mul: F32Mul;
 						case F64Div: F32Div;
-						default: throw new InternalError('No Float32 form of ${Std.string(f64)}');
+						default: throw new InternalError('No Float32 form of ${ValueText.of(f64)}');
 					};
 				case F64:
 					f64;

@@ -17,6 +17,7 @@ import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.Sdk;
 import runtime.ValueText;
+import std.Exception;
 import std.fs.FileTree;
 import std.process.Environment;
 import std.time.Clock;
@@ -120,10 +121,8 @@ class WarningSettingMain {
 	 * Haxe 4.2, so it does not warn. Each warning's level follows its name's rules.
 	 */
 	static function testExceptionWarnings():Void {
-		function compileWarnings(source:String, ?rules:Array<WarningRule>, compatHaxe:Bool = false):Array<Diagnostic> {
+		function compileWarnings(source:String, ?rules:Array<WarningRule>):Array<Diagnostic> {
 			var compiler = new Compiler("stdlib");
-			if (compatHaxe)
-				compiler.options = compiler.options.withCompatHaxe(true);
 			if (rules != null)
 				compiler.options = compiler.options.withWarnings(rules);
 			compiler.update("Main.hx", source);
@@ -137,11 +136,6 @@ class WarningSettingMain {
 		var throwsString = strict('    if (std.process.Environment.arguments().length > 99) throw "bad";');
 		expect(compileWarnings(throwsString).length == 0,
 			"throwing a String in pure Haxeon auto-lowers to Exception and does not warn");
-		// Under compat=haxe, raw String throws are preserved and still warn W1010 in strict code.
-		var compatStringThrown = compileWarnings(throwsString, null, true);
-		expect(codes(compatStringThrown) == "W1010"
-			&& compatStringThrown[0].message.contains("non-Exception value (String)"),
-			"throwing a String under compat=haxe still warns W1010: " + describe(compatStringThrown));
 		// Throwing a non-String, non-Exception value (e.g. Int) warns W1010 in pure Haxeon strict code.
 		var throwsInt = strict('    if (std.process.Environment.arguments().length > 99) throw 42;'),
 			thrown = compileWarnings(throwsInt);

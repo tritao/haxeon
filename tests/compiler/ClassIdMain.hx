@@ -14,7 +14,7 @@ class ClassIdMain {
 	static function main():Void {
 		ids();
 		instruction();
-		Sys.println("PASS: class ids are deterministic, persistent and never reused live, in preorder of the class tree otherwise; ClassId verifies, round trips and interprets");
+		println("PASS: class ids are deterministic, persistent and never reused live, in preorder of the class tree otherwise; ClassId verifies, round trips and interprets");
 	}
 
 	static function ids():Void {

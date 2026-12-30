@@ -1144,7 +1144,7 @@ class IrBodyMain {
 		if (input == null)
 			throw "invalid compressed IR store";
 		var identities = IrIdentityReader.of(table.toBytes());
-		var first:Array<haxe.io.Bytes> = [];
+		var first:Array<std.bytes.Bytes> = [];
 		for (i in 0...count) {
 			var size = input.int(), payload = input.bytes(), kind = i % 3 == 0 ? 0 : 1;
 			if (i < 2) {

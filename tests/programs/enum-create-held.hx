@@ -1,7 +1,12 @@
 // Haxe's `Type.createEnum`, `Type.createEnumIndex` and `Type.allEnums`, and `haxe.EnumTools`' `createByName`, `createByIndex`
 // and `createAll`, on an enum held as a value (`Enum<T>`): named as a value, read from a value in `Dynamic` (`Type.getEnum`),
 // or generic. They make what the calls make on an enum named where they are written, and throw what those throw.
-using haxe.EnumTools;
+using runtime.EnumTools;
+
+enum Choice<T> {
+	Some(value:T);
+	None;
+}
 
 enum Color {
 	Red;
@@ -23,11 +28,11 @@ enum Shape {
 
 /** Called with a held enum, so nothing at the call names it. */
 function all(e:Enum<Dynamic>):Array<Dynamic>
-	return Type.allEnums(e);
+	return runtime.EnumOf.allEnums(e);
 
 /** Makes a value of an enum it holds, as a deserializer does. */
 function make(e:Enum<Dynamic>, name:String, arguments:Array<Dynamic>):Dynamic
-	return Type.createEnum(e, name, arguments);
+	return runtime.EnumOf.createEnum(e, name, arguments);
 
 function thrown(make:() -> Dynamic):String {
 	try {
@@ -38,30 +43,37 @@ function thrown(make:() -> Dynamic):String {
 	return "";
 }
 
+function enumOf(value:Dynamic):Null<Enum<Dynamic>>
+	return cast runtime.EnumOf.enumOf(value);
+
 function main():Int {
 	var failures = 0;
 	var held:Enum<Color> = Color;
-	if (Type.allEnums(held).length != 2 || !Type.enumEq(Type.allEnums(held)[1], Blue)) failures |= 1;
+	if (runtime.EnumOf.allEnums(held).length != 2 || !runtime.EnumOf.enumEq(runtime.EnumOf.allEnums(held)[1], Blue))
+		failures |= 1;
 	if ('${all(Color)}' != "[Red,Blue]") failures |= 2;
-	if (!Type.enumEq(Type.createEnumIndex(held, 1, [7]), Green(7)) || !Type.enumEq(Type.createEnum(held, "Blue"), Blue))
+	if (!runtime.EnumOf.enumEq(runtime.EnumOf.createEnumIndex(held, 1, [7]), Green(7))
+		|| !runtime.EnumOf.enumEq(runtime.EnumOf.createEnum(held, "Blue"), Blue))
 		failures |= 4;
-	var mixed = Type.createEnum(held, "Mix", [Red, Green(2), "m"]);
+	var mixed = runtime.EnumOf.createEnum(held, "Mix", [Red, Green(2), "m"]);
 	switch mixed {
 		case Mix(Red, Green(2), "m"):
 		default: failures |= 8;
 	}
 	// The same calls on the enum named where they are written agree.
-	if ('${Type.allEnums(Color)}' != '${all(Color)}'
-		|| !Type.enumEq(Type.createEnum(Color, "Green", [7]), Type.createEnum(held, "Green", [7])))
+	if ('${runtime.EnumOf.allEnums(Color)}' != '${all(Color)}'
+		|| !runtime.EnumOf.enumEq(runtime.EnumOf.createEnum(Color, "Green", [7]),
+		runtime.EnumOf.createEnum(held, "Green", [7])))
 		failures |= 16;
 
 	// Errors, as HashLink's `Type` throws them.
-	if (thrown(() -> Type.createEnumIndex(held, 9)) != "Invalid enum index Color.9") failures |= 32;
-	if (thrown(() -> Type.createEnum(held, "Pink")) != "Unknown enum constructor Color.Pink") failures |= 64;
-	if (thrown(() -> Type.createEnum(held, "Green")) != "Constructor Color.Green takes parameters"
-		|| thrown(() -> Type.createEnum(held, "Green", [])) != "Constructor Color.Green takes parameters")
+	if (thrown(() -> runtime.EnumOf.createEnumIndex(held, 9)) != "Invalid enum index Color.9") failures |= 32;
+	if (thrown(() -> runtime.EnumOf.createEnum(held, "Pink")) != "Unknown enum constructor Color.Pink") failures |= 64;
+	if (thrown(() -> runtime.EnumOf.createEnum(held, "Green")) != "Constructor Color.Green takes parameters"
+		|| thrown(() -> runtime.EnumOf.createEnum(held, "Green", [])) != "Constructor Color.Green takes parameters")
 		failures |= 128;
-	if (thrown(() -> Type.createEnumIndex(held, 1, [1, 2])) != "Constructor Color.Green does not takes 2 parameters")
+	if (thrown(() -> runtime.EnumOf.createEnumIndex(held, 1, [1, 2]))
+		!= "Constructor Color.Green does not takes 2 parameters")
 		failures |= 256;
 
 	// `haxe.EnumTools` on the enum named, and on one held.
@@ -76,20 +88,20 @@ function main():Int {
 		case Full(value) if (value == "x"):
 		default: failures |= 2048;
 	}
-	if (all(Box).length != 1 || Type.enumIndex(all(Box)[0]) != 1) failures |= 4096;
+	if (all(Box).length != 1 || runtime.EnumOf.enumIndex(all(Box)[0]) != 1) failures |= 4096;
 	// A generic enum of the standard library, held as a value.
-	var options:Enum<Dynamic> = haxe.ds.Option;
-	if ('${Type.createEnum(options, "Some", [42])}' != "Some(42)"
-		|| '${Type.createEnumIndex(options, 0, [7])}' != "Some(7)"
-		|| '${Type.allEnums(options)}' != "[None]")
+	var options:Enum<Dynamic> = Choice;
+	if ('${runtime.EnumOf.createEnum(options, "Some", [42])}' != "Some(42)"
+		|| '${runtime.EnumOf.createEnumIndex(options, 0, [7])}' != "Some(7)"
+		|| '${runtime.EnumOf.allEnums(options)}' != "[None]")
 		failures |= 16384;
 
 	// An enum read from a value in `Dynamic`.
 	var shape:Dynamic = Circle(2.5);
-	var shapes = Type.getEnum(shape);
+	var shapes = enumOf(shape);
 	if (shapes == null)
 		return 1;
-	if ('${Type.allEnums(shapes)}' != "[Dot]"
-		|| '${Type.createEnumIndex(shapes, 1, [1.5])}' != "Circle(1.5)") failures |= 8192;
+	if ('${runtime.EnumOf.allEnums(shapes)}' != "[Dot]"
+		|| '${runtime.EnumOf.createEnumIndex(shapes, 1, [1.5])}' != "Circle(1.5)") failures |= 8192;
 	return failures == 0 ? 42 : failures;
 }

@@ -27,8 +27,8 @@ function main():Int {
 	var positiveInfinity = Hashing.hash(new FloatKey(Math.POSITIVE_INFINITY));
 	var negativeInfinity = Hashing.hash(new FloatKey(Math.NEGATIVE_INFINITY));
 	var nan = Hashing.hash(new FloatKey(Math.NaN));
-	var alternateNaN = FloatBits.fromInt64(haxe.Int64.make(0x7ff80000, 1));
-	var negativeNaN = FloatBits.fromInt64(haxe.Int64.make(0xfff80000, 1));
+	var alternateNaN = FloatBits.fromInt64(std.Int64.make(0x7ff80000, 1));
+	var negativeNaN = FloatBits.fromInt64(std.Int64.make(0xfff80000, 1));
 	if (nan != Hashing.hash(new FloatKey(alternateNaN)) || nan != Hashing.hash(new FloatKey(negativeNaN))
 		|| Hashing.hash(Math.NaN) != Hashing.hash(alternateNaN)
 		|| Hashing.hash(Math.NaN) != Hashing.hash(negativeNaN)) return 4;

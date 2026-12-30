@@ -1,18 +1,22 @@
+import compiler.core.DynamicJson;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
-import haxe.Json;
-import sys.thread.Lock;
-import sys.thread.Mutex;
+import runtime.DynamicAccess;
+import runtime.NumberText;
+import std.process.Environment;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.time.Clock;
 
 class ProfilerHotReloadLspMain {
 	static function main():Void {
-		var args = Sys.args(),
-			port = args.length == 1 ? Std.parseInt(args[0]) : null;
+		var args = Environment.arguments(),
+			port = args.length == 1 ? NumberText.parseIntPrefix(args[0]) : null;
 		if (port == null)
 			throw "Usage: profiler-hot-reload-lsp-test.hl PORT";
 		var messages:Array<String> = [],
 			mutex = new Mutex(),
-			available = new Lock(),
+			available = new Semaphore(),
 			protocol = LspProtocol.over(new compiler.service.LanguageService("stdlib")),
 			dispatcher = new LspDispatcher(protocol, message -> {
 				mutex.acquire();
@@ -28,12 +32,12 @@ class ProfilerHotReloadLspMain {
 				maxEntries: 500
 			}));
 			var connected = waitFor(messages, mutex, available, value -> value.id == 1);
-			if (Reflect.hasField(connected, "error"))
-				throw Json.stringify(connected);
+			if (DynamicAccess.hasField(connected, "error"))
+				throw DynamicJson.stringify(connected);
 			dispatcher.dispatch(command(2, "haxeon.profiler.start", {sampleRate: 250, pollIntervalMs: 50}));
 			var started = waitFor(messages, mutex, available, value -> value.id == 2);
-			if (Reflect.hasField(started, "error"))
-				throw Json.stringify(started);
+			if (DynamicAccess.hasField(started, "error"))
+				throw DynamicJson.stringify(started);
 			if (started.result.metadataSchema != 4)
 				throw "Hot-reload profiling requires metadata schema 4";
 			var changed = waitFor(messages, mutex, available,
@@ -46,9 +50,9 @@ class ProfilerHotReloadLspMain {
 					return false;
 				var oldFound = false, newFound = false;
 				for (aggregate in cast(value.params.functions, Array<Dynamic>)) {
-					if (StringTools.startsWith(aggregate.key, moduleId + ":1:"))
+					if (aggregate.key.startsWith(moduleId + ":1:"))
 						oldFound = true;
-					if (StringTools.startsWith(aggregate.key, moduleId + ":2:"))
+					if (aggregate.key.startsWith(moduleId + ":2:"))
 						newFound = true;
 				}
 				return oldFound && newFound;
@@ -72,28 +76,28 @@ class ProfilerHotReloadLspMain {
 			throw error;
 		}
 		dispatcher.finish();
-		Sys.println("PASS: realtime profiling retained attribution across hot reload");
+		println("PASS: realtime profiling retained attribution across hot reload");
 	}
 
-	static function waitFor(messages:Array<String>, mutex:Mutex, available:Lock, predicate:Dynamic->Bool):Dynamic {
-		var deadline = Sys.time() + 16.0, index = 0;
-		while (Sys.time() < deadline) {
+	static function waitFor(messages:Array<String>, mutex:Mutex, available:Semaphore, predicate:Dynamic->Bool):Dynamic {
+		var deadline = Clock.unixTime() + 16.0, index = 0;
+		while (Clock.unixTime() < deadline) {
 			mutex.acquire();
 			var pending = messages.slice(index);
 			index = messages.length;
 			mutex.release();
 			for (message in pending) {
-				var parsed:Dynamic = Json.parse(message);
+				var parsed:Dynamic = DynamicJson.parse(message);
 				if (predicate(parsed))
 					return parsed;
 			}
-			available.wait(deadline - Sys.time());
+			available.tryAcquire(deadline - Clock.unixTime());
 		}
 		throw "Timed out waiting for hot-reload profiler data";
 	}
 
 	static function command(id:Int, name:String, options:Dynamic):String
-		return Json.stringify({
+		return DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: id,
 			method: "workspace/executeCommand",

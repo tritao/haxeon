@@ -9,21 +9,21 @@ class Main {
 	static function check(code:Int, label:String, shape:Shape):Void {
 		switch [code, label] {
 			case [1, _]:
-				Sys.println("one");
+				println("one");
 			case [2, "two"]:
-				Sys.println("two");
+				println("two");
 			case [2, _]:
-				Sys.println("two, other");
+				println("two, other");
 		}
 		switch [shape, code] {
 			case [_, 7]:
-				Sys.println("seven");
+				println("seven");
 		}
 		switch [code, shape] {
 			case [3, Circle(_)]:
-				Sys.println("three, circle");
+				println("three, circle");
 			case [3, Square]:
-				Sys.println("three, square");
+				println("three, square");
 		}
 	}
 
@@ -35,6 +35,6 @@ class Main {
 		check(3, "y", Square);
 		check(7, "seven", Square);
 		check(9, "none", Square);
-		Sys.println("done");
+		println("done");
 	}
 }

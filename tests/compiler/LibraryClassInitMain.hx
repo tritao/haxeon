@@ -67,7 +67,7 @@ class LibraryClassInitMain {
 			step(compiler, withInit, entry, true, 17, "a first build");
 			step(compiler, withoutInit, entry, false, 10, "an edit that takes __init__ away");
 			step(compiler, withInit, entry, true, 17, "an edit that gives __init__");
-			step(compiler, StringTools.replace(withInit, "7", "8"), entry, true, 18,
+			step(compiler, withInit.replace("7", "8"), entry, true, 18,
 				"an edit of what __init__ calls");
 
 			// A dependency class with an unconstructed constructor exercises settledModule() in DemandedBodies.
@@ -80,6 +80,6 @@ class LibraryClassInitMain {
 			step(ctorCompiler, withCtorAndInit, entry, true, 17,
 				"an edit that gives __init__ back on class with constructor");
 		}
-		Sys.println("PASS: a dependency's class __init__ is in the program, runs before static initializers, and edits of it match a fresh build");
+		println("PASS: a dependency's class __init__ is in the program, runs before static initializers, and edits of it match a fresh build");
 	}
 }

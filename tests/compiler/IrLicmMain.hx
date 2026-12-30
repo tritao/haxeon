@@ -1871,6 +1871,6 @@ class IrLicmMain {
 		testFloatPressureAndCallFieldGet();
 		testHoistLoopInvariantRefToDynAndRespectBudget();
 		testPostInlineGvnBeforeLicmUnblocksBudget();
-		Sys.println("OK");
+		println("OK");
 	}
 }

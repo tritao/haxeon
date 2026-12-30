@@ -53,9 +53,10 @@ import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.Typer;
 import compiler.types.typing.TypingSession;
-import haxe.io.Bytes as HaxeBytes;
-import haxe.io.BytesInput;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.ValueText;
+import std.Exception;
+import std.bytes.Bytes as HaxeBytes;
 
 class TestMain {
 	static function main():Void {
@@ -85,7 +86,7 @@ class TestMain {
 			"src/compiler/types/typing/TypeRepresentation.hx"
 		])
 			try
-				new Parser(new Lexer(new SourceFile(compilerSource, File.getContent(compilerSource))).tokenize())
+				new Parser(new Lexer(new SourceFile(compilerSource, HostFiles.readText(compilerSource))).tokenize())
 					.parseProgram()
 			catch (error:CompileError)
 				throw 'Could not parse $compilerSource at ${error.diagnostic.span.start}: ${error.diagnostic.message}';
@@ -97,8 +98,8 @@ class TestMain {
 			|| unicodeSource.lspPosition(4).character != 1)
 			throw "Unicode source indexing did not preserve byte and LSP offsets";
 		var diagnosticLines:Array<String> = [],
-			line32 = "//" + StringTools.rpad("", "x", 30),
-			line20 = "//" + StringTools.rpad("", "x", 18);
+			line32 = "//" + "".padEnd(30, "x"),
+			line20 = "//" + "".padEnd(18, "x");
 		for (_ in 0...24)
 			diagnosticLines.push(line32);
 		diagnosticLines.push(line20);
@@ -146,7 +147,7 @@ class TestMain {
 			"Comparison requires matching numeric operands");
 		expectCompileError('function main():Int return true >= false ? 42 : 0;',
 			"Comparison requires matching numeric operands");
-		Sys.println("PASS: String ordering accepts matching strings without weakening mixed or boolean ordering");
+		println("PASS: String ordering accepts matching strings without weakening mixed or boolean ordering");
 		// A type's path is its package and name: a `std.Math` beside a module's main type is the standard library's, which
 		// Haxe rejects whether or not anything uses it; one in another package is a different path.
 		var redefinedMath = new Compiler("stdlib");
@@ -163,7 +164,7 @@ class TestMain {
 		packagedMath.update("app/Main.hx",
 			"package app; class Math { public static function add(a:Int, b:Int):Int return a + b; } function main():Int return Math.add(20, 22);");
 		packagedMath.compile("app.Main");
-		Sys.println("PASS: a type at a standard library type's path is a redefinition on every target");
+		println("PASS: a type at a standard library type's path is a redefinition on every target");
 		Frontend.compile('function main():Int { return 0x2A; }');
 		var separatedInteger =
 			new IrInterpreter(Frontend.compile('function main():Int return 1_000 + 0x10_FF;')).run("Main.main");
@@ -183,10 +184,10 @@ class TestMain {
 			+ 'if (!(boxedSingle is Float32) || !(boxedSingle is Float) || (minusFive is Float32)) return 3; '
 			+ 'var back:UInt64 = boxedHuge, untested:Dynamic = huge, number:Float = untested, backSmall:Int8 = boxedSmall; '
 			+ 'if (back != huge || number != 18446744073709551615.0 || backSmall != small) return 4; '
-			+ 'return Std.string(boxedHuge) == "18446744073709551615" ? 42 : 5; }')).run("Main.main");
+			+ 'return runtime.ValueText.of(boxedHuge) == "18446744073709551615" ? 42 : 5; }')).run("Main.main");
 		if (sizedBoxes != 42)
 			throw 'The interpreter did not box a sized number at its width (check $sizedBoxes)';
-		Sys.println("PASS: the interpreter boxes a sized number at its width and reads it as the targets do");
+		println("PASS: the interpreter boxes a sized number at its width and reads it as the targets do");
 		var signedMinimumProgram = Frontend.compile('function main():Int return -2147483648;');
 		if (new IrInterpreter(signedMinimumProgram).run("Main.main") != -2147483648)
 			throw "The signed 32-bit minimum integer literal did not preserve its value";
@@ -267,13 +268,13 @@ class TestMain {
 			"package app; import app.Item; function main():Int return Value(1) == Value(1) ? 42 : 0;");
 		if (new IrInterpreter(enumDependencyCompiler.compile("app.Main").ir).run("app.Main.main") != 42)
 			throw "the prelude's Equatable did not load for a packaged declaration";
-		Sys.println("PASS: package-scoped roots assign their package to package-less source modules");
+		println("PASS: package-scoped roots assign their package to package-less source modules");
 		expectCompileError(
 			'typedef OptionalHull = { @:optional hull:Array<Float>; } function hullLength(parts:Array<OptionalHull>, alias:Array<OptionalHull>):Int { if (parts[0].hull == null) return 0; alias[0] = {}; return parts[0].hull.length; } function main():Int return 0;',
 			// Strict by default: the refinement the store expired leaves a nullable read, which null safety rejects.
 			'Null safety: Cannot access "length" of a nullable value.'
 		);
-		Sys.println("PASS: array-element field refinements work and expire after indexed stores");
+		println("PASS: array-element field refinements work and expire after indexed stores");
 		var switchExpressionBlockProgram =
 			Frontend.compile('function main():Int return switch (1) { case 1: { var prefix = 1; { var value = 1; prefix + value + 40; }; } default: 0; };');
 		if (new IrInterpreter(switchExpressionBlockProgram).run("Main.main") != 42)
@@ -382,7 +383,7 @@ class TestMain {
 		Frontend.compile('function main():Int { var values:Map<String, Int> = ["answer" => 42]; var copied = values.copy(); copied.set("other", 17); return values.exists("answer") && copied.exists("answer") && !values.exists("other") && copied.exists("other") && values.size() == 1 && copied.size() == 2 ? 42 : 0; }');
 		Frontend.compile('function consume(values:Iterator<Int>):Int { var total = 0; while (values.hasNext()) total += values.next(); return total; } function main():Int { var values:Map<String, Int> = ["answer" => 42]; return consume(values.iterator()); }');
 		var enumEqProgram =
-			Frontend.compile('enum Marker { One(value:Int); } function same(left:Marker, right:Marker):Bool return Type.enumEq(left, right); function main():Int return same(One(1), One(1)) ? 42 : 0;');
+			Frontend.compile('enum Marker { One(value:Int); } function same(left:Marker, right:Marker):Bool return runtime.EnumOf.enumEq(left, right); function main():Int return same(One(1), One(1)) ? 42 : 0;');
 		if (new IrInterpreter(enumEqProgram).run("Main.main") != 42)
 			throw "Type.enumEq did not lower through the dynamic equality intrinsic";
 		Frontend.compile('class GenericMap { public static function has<T>(values:Map<String, T>):Bool return values.keys().hasNext(); } function main():Int { var values:Map<String, Int> = ["answer" => 42]; return GenericMap.has(values) ? 42 : 0; }');
@@ -492,11 +493,11 @@ class TestMain {
 			0x1FFFFFFF,
 		];
 		for (value in values) {
-			var decoded = decodeIndex(new BytesInput(HlWriter.encodeIndex(value)));
+			var decoded = decodeIndex(new std.bytes.BytesReader(HlWriter.encodeIndex(value)));
 			if (decoded != value)
 				throw 'index round trip failed: $value became $decoded';
 		}
-		Sys.println("PASS: signed HLB index boundary cases round trip");
+		println("PASS: signed HLB index boundary cases round trip");
 
 		var invalid = new HlCode();
 		invalid.types = [Simple(HlType.Void), Function([], 0)];
@@ -513,11 +514,11 @@ class TestMain {
 		var duplicateLabel = baseControlFlowModule();
 		duplicateLabel.functions = [new HlFunction(2, 0, [1], [Label(0), Label(0), Return(0),])];
 		expectError(duplicateLabel, 'Duplicate label 0 in function 0');
-		Sys.println("PASS: malformed module is rejected before serialization");
+		println("PASS: malformed module is rejected before serialization");
 
-		var testModuleId = haxe.io.Bytes.alloc(16),
+		var testModuleId = std.bytes.Bytes.alloc(16),
 			patchBytes = HlSectionPatch.encode(testModuleId, 7, 8, {
-				replaced: [{path: "app.Main", bytes: haxe.io.Bytes.ofString("section")}],
+				replaced: [{path: "app.Main", bytes: std.bytes.Bytes.ofString("section")}],
 				removed: ["app.Gone"],
 				renames: [{module: "app.Main", from: "app.Main.run", to: "app.Main.run~retired8"}],
 				guards: [{
@@ -546,7 +547,7 @@ class TestMain {
 			if (error.message != "Truncated HLP 14 patch")
 				throw error;
 		}
-		Sys.println("PASS: HLP 14 sections, renames, guards and migrations round trip strictly");
+		println("PASS: HLP 14 sections, renames, guards and migrations round trip strictly");
 
 		var ir = new IrProgram("main");
 		var builder = new IrBuilder();
@@ -559,7 +560,7 @@ class TestMain {
 			throw "IR lowering did not deduplicate integer constants";
 		if (lowered.functions[0].registers.length != 2)
 			throw "IR lowering did not allocate registers for temporary values";
-		Sys.println("PASS: IR lowering allocates registers and deduplicates constants");
+		println("PASS: IR lowering allocates registers and deduplicates constants");
 
 		expectCompileError('function main():Int { return missing; }', 'Unknown variable "missing"');
 		Frontend.compile('class Defaults { public static inline final WIDTH = 220; public function new(width:Int = WIDTH) {} } function main():Int { new Defaults(); return Defaults.WIDTH; }');
@@ -593,8 +594,8 @@ class TestMain {
 			'Cannot call non-function "done"');
 		Frontend.compile('function main():Int { var values:Map<String, Array<Int>> = []; var found = values.get("key"); return found == null ? 0 : found.length; }');
 		Frontend.compile('function main():Int { var dynamicValue:Dynamic = "value"; var text:String = dynamicValue; dynamicValue = 42; var integer:Int = dynamicValue; return text.byteLength() + integer; }');
-		Frontend.compile('function accept(value:Float):Float return value; function main():Int { var dynamicValue:Dynamic = 40; return Std.int(accept(dynamicValue + 2)); }');
-		Frontend.compile('function wait(?seconds:Float):Float return seconds == null ? 0.0 : seconds; function main():Int return Std.int(wait(10));');
+		Frontend.compile('function accept(value:Float):Float return value; function main():Int { var dynamicValue:Dynamic = 40; return Math.trunc(accept(dynamicValue + 2)); }');
+		Frontend.compile('function wait(?seconds:Float):Float return seconds == null ? 0.0 : seconds; function main():Int return Math.trunc(wait(10));');
 		Frontend.compile('class NullableDefaults { public var value:Null<Float>; public function new(value:Null<Float> = null) this.value = value; public function optional(?value:Null<Float> = null):Null<Float> return value; } function main():Int return new NullableDefaults().value == null ? 0 : 1;');
 		Frontend.compile('function main():Int return "abcabc".utf8Bytes().lastIndexOf("abc");');
 		Frontend.compile('function main():Int { var start:Dynamic = 1; return "abc".utf8Bytes().drop(start).byteLength(); }');
@@ -725,18 +726,19 @@ class TestMain {
 		expectCompileError(generic + ' function main():Int return plain<Int>(1);',
 			'"plain" takes no type arguments of its own');
 		// A built-in type's own method comes before a static extension of its name; a call written for the extension says how
-		// to reach it. Ported Haxe code meets this with Lambda, which only Haxe compatibility has.
+		// to reach it.
 		try {
 			var ported = new Compiler("stdlib");
-			ported.options = new CompileOptions({compatHaxe: true});
+			ported.update("Folds.hx",
+				'class Folds { public static function fold(values:Array<Int>, f:(Int, Int)->Int, first:Int):Int return first; }');
 			ported.update("Main.hx",
-				'using Lambda; function main():Int return [1, 2].fold((x, total) -> x + total, 0);');
+				'using Folds; function main():Int return [1, 2].fold((x, total) -> x + total, 0);');
 			ported.compile("Main");
-			throw "compiler took Lambda.fold over the array's own fold";
+			throw "compiler took Folds.fold over the array's own fold";
 		} catch (error:CompileError) {
-			if (error.diagnostic.notes.indexOf("Array's own fold comes before the static extension Lambda.fold; "
-				+ "to call the extension, write Lambda.fold(value, ...)") < 0)
-				throw 'the error of a call written for Lambda.fold does not name it: ${error.diagnostic.format()}';
+			if (error.diagnostic.notes.indexOf("Array's own fold comes before the static extension Folds.fold; "
+				+ "to call the extension, write Folds.fold(value, ...)") < 0)
+				throw 'the error of a call written for Folds.fold does not name it: ${error.diagnostic.format()}';
 		}
 		// Haxe reads `f(a < b, c > (d))` as two comparisons; read as type arguments it fails, saying how to keep them.
 		try {
@@ -765,7 +767,7 @@ class TestMain {
 		expectCompileError('function main():Int { return switch 1 { case 1: 40; case 1: 2; default: 0; }; }',
 			'Duplicate switch case');
 		Frontend.compile('function main():Int { var value = switch 2 { case 1, 2: 42; default: 0; }; switch (value) { case 41, 42: return value; default: return 0; } }');
-		Frontend.compile('function number(value:Int):Float return switch value { case 0: 0; default: 1.5; }; function main():Int return Std.int(number(0));');
+		Frontend.compile('function number(value:Int):Float return switch value { case 0: 0; default: 1.5; }; function main():Int return Math.trunc(number(0));');
 		Frontend.compile('function main():Int { switch 42 { case 42: return 42; default: return 0; } }');
 		expectCompileError('function text():String { return "hello"; } function main():Int { var value:Float = 1.25; var wrong:String = value; return 0; }',
 			'Type mismatch for local "wrong": expected String, got Float');
@@ -794,8 +796,6 @@ class TestMain {
 			'Field "v" requires an object');
 		expectCompileError('function main():Int { var x:Int; var read = () -> x; x = 1; return read(); }',
 			'Local "x" may be used before assignment');
-		expectCompileError('class Shape { public function new() {} } function main():Int { var s = new Shape(); return Std.downcast(s, Int) == null ? 0 : 1; }',
-			'Std.downcast expects a class or interface as its second argument');
 		expectCompileError('function main():Int { var scores = new Map(); return 0; }',
 			'Cannot infer the key type of this empty map: nothing after it fixes it; give it a type');
 		expectCompileError('class Invalid { static final value; } function main():Int { return 0; }',
@@ -1004,7 +1004,7 @@ class TestMain {
 			phis = IrRows.count(built, IrOpcode.Phi);
 		if (phis != 2)
 			throw 'Pruned SSA expected two live loop phis, got $phis';
-		Sys.println("PASS: locals lower directly to pruned SSA with one phi per live loop variable");
+		println("PASS: locals lower directly to pruned SSA with one phi per live loop variable");
 
 		var nullableEnum =
 			Frontend.compile('enum DropZone { Center; Left; } class Target { public function new() {} public function zoneAt():Null<DropZone> return Center; } function main():Int { var zone = new Target().zoneAt(); return zone != null ? 42 : 1; }'),
@@ -1020,7 +1020,7 @@ class TestMain {
 		if (!nullableEnumHasJump)
 			throw "Nullable enum null checks must lower through HashLink's dedicated null branch";
 		HlWriter.encode(nullableEnumHl);
-		Sys.println("PASS: nullable enum null checks use dedicated HashLink null branches");
+		println("PASS: nullable enum null checks use dedicated HashLink null branches");
 
 		// A local stored in the entry and read at the end of a long chain: the read looks through every block.
 		var deepBlockCount = 2048, deepBuilder = new IrBuilder(new IrBuilderScratch());
@@ -1041,7 +1041,7 @@ class TestMain {
 		var deepHl = HlLower.lower(deepProgram);
 		if (deepHl.functions.length != 1)
 			throw "Deep CFG did not lower to HashLink";
-		Sys.println("PASS: deep CFG traversals remain stack-safe");
+		println("PASS: deep CFG traversals remain stack-safe");
 
 		// An edge into a block that a read already looked through would change what the read saw.
 		expectBuilderError(builder -> {
@@ -1087,10 +1087,10 @@ class TestMain {
 		}
 		if (loopPhis != 1)
 			throw 'An open loop header expected one phi, got $loopPhis';
-		Sys.println("PASS: the builder with locals rejects late edges and undefined locals, and closes loops");
+		println("PASS: the builder with locals rejects late edges and undefined locals, and closes loops");
 		expectStringError(() -> new IrBuilder().load(new TypedLocal("x"), I32),
 			"This IR builder was made without locals");
-		Sys.println("PASS: a builder made without locals rejects reads of locals");
+		println("PASS: a builder made without locals rejects reads of locals");
 		var mismatched = new IrBuilder(),
 			mismatchedIterator = mismatched.argument("iterator", Iterator(I32)),
 			wrongIteratorElement = mismatched.freshValue("wrongElement", Bytes);
@@ -1101,7 +1101,7 @@ class TestMain {
 		var mismatchedIteratorProgram = new IrProgram("main");
 		mismatchedIteratorProgram.functions.push(mismatched.finish("main", Bytes, Ordinary));
 		expectIrError(mismatchedIteratorProgram, "IR verification failed for main: IR value 1 has the wrong type");
-		Sys.println("PASS: IR verifier rejects iterator element type mismatches");
+		println("PASS: IR verifier rejects iterator element type mismatches");
 		var persistedType = Function([
 			I32,
 			Array(Obj(SymbolTable.intern("demo.Box"))),
@@ -1109,22 +1109,21 @@ class TestMain {
 			Iterator(I32)
 		], Virtual(SymbolTable.intern("demo.Plugin"))),
 			persistedTypeBytes = IrTypeCodec.encode(persistedType);
-		if (Std.string(IrTypeCodec.decode(persistedTypeBytes)) != Std.string(persistedType)
+		if (ValueText.of(IrTypeCodec.decode(persistedTypeBytes)) != ValueText.of(persistedType)
 			|| persistedTypeBytes.compare(IrTypeCodec.encode(persistedType)) != 0)
 			throw "IR type state did not round trip deterministically";
 		if (IrTypeCodec.decode(IrTypeCodec.encode(I64)) != I64)
 			throw "64-bit IR type state did not round trip";
 		if (IrTypeCodec.decode(IrTypeCodec.encode(ManagedBytes)) != ManagedBytes)
 			throw "managed byte IR type state did not round trip";
-		if (Std.string(IrTypeCodec.decode(IrTypeCodec.encode(Iterator(Array(I32)))))
-			!= Std.string(Iterator(Array(I32))))
+		if (ValueText.of(IrTypeCodec.decode(IrTypeCodec.encode(Iterator(Array(I32)))))
+			!= ValueText.of(Iterator(Array(I32))))
 			throw "generic iterator IR type state did not round trip";
-		var legacyTypeState = new haxe.io.BytesOutput();
-		legacyTypeState.bigEndian = false;
+		var legacyTypeState = new std.bytes.BytesWriter();
 		legacyTypeState.writeString("IRT");
-		legacyTypeState.writeByte(1);
-		legacyTypeState.writeByte(1);
-		if (IrTypeCodec.decode(legacyTypeState.getBytes()) != I32)
+		legacyTypeState.writeUInt8(1);
+		legacyTypeState.writeUInt8(1);
+		if (IrTypeCodec.decode(legacyTypeState.toBytes()) != I32)
 			throw "legacy IR type state did not remain readable";
 		var trailingType = HaxeBytes.alloc(persistedTypeBytes.length + 1);
 		trailingType.blit(0, persistedTypeBytes, 0, persistedTypeBytes.length);
@@ -1132,7 +1131,7 @@ class TestMain {
 		var unknownType = persistedTypeBytes.sub(0, persistedTypeBytes.length);
 		unknownType.set(4, 255);
 		expectStringError(() -> IrTypeCodec.decode(unknownType), "Unknown IR type tag");
-		Sys.println("PASS: IR types persist deterministically and reject malformed state");
+		println("PASS: IR types persist deterministically and reject malformed state");
 		var instructionProgram =
 			Frontend.compile("function add(a:Int, b:Int):Int { var sum = a + b; return sum; } function widen(value:Int):Int64 return value; function iterate(values:Array<Int>):Int { var sum = 0; for (value in values.iterator()) sum += value; return sum; } function main():Int { return add(20, 22); }");
 		var decodedFunctions = [];
@@ -1149,7 +1148,7 @@ class TestMain {
 		// Malformed bytes are rejected, never read as some other body.
 		var sampleBytes = IrBodyCodec.encode(instructionProgram.functions[0]);
 		expectStringError(() -> IrBodyCodec.decode(sampleBytes.sub(0, sampleBytes.length - 1)), "Truncated IR body");
-		var trailingBody = haxe.io.Bytes.alloc(sampleBytes.length + 1);
+		var trailingBody = std.bytes.Bytes.alloc(sampleBytes.length + 1);
 		trailingBody.blit(0, sampleBytes, 0, sampleBytes.length);
 		expectStringError(() -> IrBodyCodec.decode(trailingBody), "Trailing IR body data");
 		var futureBody = sampleBytes.sub(0, sampleBytes.length);
@@ -1183,7 +1182,7 @@ class TestMain {
 		}
 		if (openBlocks == 0)
 			throw "A try that always exits no longer leaves an open block; this test needs another source of one";
-		Sys.println("PASS: IR function state round trips unreachable open blocks");
+		println("PASS: IR function state round trips unreachable open blocks");
 		var provenanceProgram = Frontend.compileFile(new SourceFile("debug-lines.hx",
 			"function main():Int {\n  var value = 41;\n  return value + 1;\n}")),
 			provenanceLines:Map<Int, Bool> = [];
@@ -1207,7 +1206,7 @@ class TestMain {
 		for (fn in debugCode.functions)
 			if (fn.debugLocations.length != fn.opcodes.length)
 				throw "HashLink opcode debug locations are not total";
-		Sys.println("PASS: source provenance survives SSA and covers every lowered HashLink opcode");
+		println("PASS: source provenance survives SSA and covers every lowered HashLink opcode");
 		var functionCache = new HlFunctionCache();
 		functionCache.update(instructionProgram.functions);
 		var functionCacheBytes = HlFunctionCacheStateCodec.encode(functionCache.exportState()),
@@ -1222,7 +1221,7 @@ class TestMain {
 			restoredAssembler = HlAssemblerStateCodec.decode(assemblerBytes);
 		if (assemblerBytes.compare(HlAssemblerStateCodec.encode(restoredAssembler)) != 0)
 			throw "HashLink assembler baseline did not round trip deterministically";
-		Sys.println("PASS: complete IR functions persist deterministically");
+		println("PASS: complete IR functions persist deterministically");
 		var symbolTable = new HlSymbolTable();
 		var intIndex = symbolTable.internInt(42),
 			stringIndex = symbolTable.internString("stable"),
@@ -1238,7 +1237,7 @@ class TestMain {
 		var encodedTypes = HlTypeDefStateCodec.encode(symbolTable.types),
 			decodedTypes = HlTypeDefStateCodec.decode(encodedTypes, symbolTable.stringCount,
 				symbolTable.globalCount);
-		if (Std.string(decodedTypes) != Std.string(symbolTable.types)
+		if (ValueText.of(decodedTypes) != ValueText.of(symbolTable.types)
 			|| encodedTypes.compare(HlTypeDefStateCodec.encode(decodedTypes)) != 0)
 			throw "HashLink type definitions did not round trip deterministically";
 		var parameterizedTypes = [Simple(HlType.I32), Parameterized(HlType.Ref, 0), Parameterized(HlType.Null, 1)],
@@ -1251,7 +1250,7 @@ class TestMain {
 		if (symbolBytes.compare(HlSymbolStateCodec.encode(binarySymbols.exportState())) != 0
 			|| binarySymbols.internInt(42) != intIndex)
 			throw "HashLink symbol binary state did not round trip deterministically";
-		Sys.println("PASS: HashLink symbol state restores canonical lookup indices");
+		println("PASS: HashLink symbol state restores canonical lookup indices");
 		var types = new TypeRegistry();
 		var firstType = types.declareClass("demo.Box", null, [{name: "value", type: "Int"}], [{
 			name: "get",
@@ -1315,7 +1314,7 @@ class TestMain {
 		unsupportedAbiState.blit(0, abiState, 0, abiState.length);
 		unsupportedAbiState.set(3, 2);
 		expectIdentityError(unsupportedAbiState, "Invalid compiler identity state");
-		Sys.println("PASS: stable nominal identities and layout compatibility survive restart");
+		println("PASS: stable nominal identities and layout compatibility survive restart");
 		var packaged = new Parser(new Lexer(new SourceFile("pkg.hx",
 			"package editor.core; import editor.util; import haxe.io.Bytes as HaxeBytes; function main():Int { return 42; }"))
 			.tokenize()).parseProgram();
@@ -1326,7 +1325,7 @@ class TestMain {
 			|| packaged.imports[1].path != "haxe.io.Bytes"
 			|| packaged.imports[1].alias != "HaxeBytes")
 			throw "Package and import declarations were not preserved in the AST";
-		Sys.println("PASS: package and import declarations are represented in the frontend");
+		println("PASS: package and import declarations are represented in the frontend");
 		var nestedTypeCompiler = new Compiler("stdlib");
 		nestedTypeCompiler.update("sample/Types.hx", "package sample; typedef Inner = Int;");
 		nestedTypeCompiler.update("Main.hx",
@@ -1348,7 +1347,7 @@ class TestMain {
 		var platformTypeFile = new SourceFile("Platform.hx",
 			"function size(value:std.bytes.Bytes):Int return 0;");
 		typeSource(platformTypeFile, true);
-		Sys.println("PASS: nested module and platform type names resolve canonically");
+		println("PASS: nested module and platform type names resolve canonically");
 		Frontend.compile("class InferredConstructor { public final value:Int; public function new(value) { this.value = value; } } function main():Int return new InferredConstructor(42).value;");
 		Frontend.compile("class InferredConditionalConstructor { public final values:Array<Int>; public function new(?values) { this.values = values == null ? [] : values; } } function main():Int return new InferredConditionalConstructor([42]).values[0];");
 		Frontend.compile("class InferredCalls { public function new() {} function target(value:Int):Int return value; public function forward(value):Int return this.target(value); } function main():Int return new InferredCalls().forward(42);");
@@ -1356,7 +1355,7 @@ class TestMain {
 		var voidEntryCompiler = new Compiler("stdlib");
 		voidEntryCompiler.update("Main.hx", "class Main { public static function main():Void {} }");
 		voidEntryCompiler.compile("Main");
-		Sys.println("PASS: constructor parameters infer from declared field constraints");
+		println("PASS: constructor parameters infer from declared field constraints");
 		expectDependentAnswerInvalidated([
 			{
 				path: "Helper.hx",
@@ -1395,32 +1394,32 @@ class TestMain {
 			{
 		// A nullable reference keeps its null check only while the guard never returns.
 		path: "Main.hx",
-			source: "import Guard; class Bound { public final value:Float; public function new(value:Float) this.value = value; } function get(v:Null<Bound>):Float { if (v == null) Guard.fail(); return v.value + 1; } function main():Int return Std.int(get(new Bound(41.0)));"}],
+			source: "import Guard; class Bound { public final value:Float; public function new(value:Float) this.value = value; } function get(v:Null<Bound>):Float { if (v == null) Guard.fail(); return v.value + 1; } function main():Int return Math.trunc(get(new Bound(41.0)));"}],
 			{
 				path: "Guard.hx",
 				source: "class Guard { public static function fail():Void {} }"
 			}, "Cannot access \"value\" of a nullable value",
 			"a static helper no longer declared @:noReturn");
-		Sys.println("PASS: incremental recompiles retype callers whose purity or no-return dependency changed");
+		println("PASS: incremental recompiles retype callers whose purity or no-return dependency changed");
 		// A call never returns only when its target is declared @:noReturn, whatever its body: whether a caller type-checks
 		// depends on signatures, not on another function's body or on which subclasses a program contains.
 		for (subclass in [
 			"",
 			"class Sub extends Base { override public function fail():Void throw \"sub\"; }"
 		])
-			expectUncheckedError('class Bound { public final value:Float; public function new(value:Float) this.value = value; } class Base { public function new() {} public function fail():Void throw "no"; public function get(v:Null<Bound>):Float { if (v == null) this.fail(); return v.value + 1; } } $subclass function main():Int return Std.int(new Base().get(new Bound(41.0)));',
+			expectUncheckedError('class Bound { public final value:Float; public function new(value:Float) this.value = value; } class Base { public function new() {} public function fail():Void throw "no"; public function get(v:Null<Bound>):Float { if (v == null) this.fail(); return v.value + 1; } } $subclass function main():Int return Math.trunc(new Base().get(new Bound(41.0)));',
 				'Field "value" requires an object');
-		Frontend.compile('class Bound { public final value:Float; public function new(value:Float) this.value = value; } class Base { public function new() {} @:noReturn public function fail():Void throw "no"; public function get(v:Null<Bound>):Float { if (v == null) this.fail(); return v.value + 1; } } class Sub extends Base { @:noReturn override public function fail():Void throw "sub"; } function main():Int return Std.int(new Sub().get(new Bound(41.0)));');
+		Frontend.compile('class Bound { public final value:Float; public function new(value:Float) this.value = value; } class Base { public function new() {} @:noReturn public function fail():Void throw "no"; public function get(v:Null<Bound>):Float { if (v == null) this.fail(); return v.value + 1; } } class Sub extends Base { @:noReturn override public function fail():Void throw "sub"; } function main():Int return Math.trunc(new Sub().get(new Bound(41.0)));');
 		expectCompileError('class Base { public function new() {} @:noReturn public function fail():Void throw "no"; } class Sub extends Base { override public function fail():Void {} } function main():Int { new Sub().fail(); return 0; }',
 			"Method fail overrides or implements @:noReturn Base.fail and must be declared @:noReturn too");
 		expectCompileError('interface Guard { @:noReturn function fail():Void; } class Lenient implements Guard { public function new() {} public function fail():Void {} } function main():Int { var guard:Guard = new Lenient(); guard.fail(); return 0; }',
 			"Method fail overrides or implements @:noReturn Guard.fail and must be declared @:noReturn too");
-		Frontend.compile('class Bound { public final value:Float; public function new(value:Float) this.value = value; } interface Guard { @:noReturn function fail():Void; } class Strict implements Guard { public function new() {} @:noReturn public function fail():Void throw "no"; } function get(guard:Guard, v:Null<Bound>):Float { if (v == null) guard.fail(); return v.value; } function main():Int return Std.int(get(new Strict(), new Bound(42.0)));');
+		Frontend.compile('class Bound { public final value:Float; public function new(value:Float) this.value = value; } interface Guard { @:noReturn function fail():Void; } class Strict implements Guard { public function new() {} @:noReturn public function fail():Void throw "no"; } function get(guard:Guard, v:Null<Bound>):Float { if (v == null) guard.fail(); return v.value; } function main():Int return Math.trunc(get(new Strict(), new Bound(42.0)));');
 		expectCompileError('@:noReturn function fail(flag:Bool):Void { if (flag) throw "no"; } function main():Int { fail(true); return 0; }',
 			"Function Main.fail is declared @:noReturn but can finish without throwing");
 		expectCompileError('@:noReturn function fail(flag:Bool):Void { if (flag) return; throw "no"; } function main():Int { fail(true); return 0; }',
 			"Function Main.fail is declared @:noReturn but returns");
-		Sys.println("PASS: only @:noReturn declarations make calls never return, checked against their bodies and overrides");
+		println("PASS: only @:noReturn declarations make calls never return, checked against their bodies and overrides");
 		// Comparing with a constructor without arguments needs no Equatable, by what an operand holds: a local that is reassigned
 		// may hold anything, so comparing with it is comparing two values.
 		expectCompileError('enum Shape { Dot; Circle(r:Int); } function main():Int { var k = Dot; k = Circle(1); var v = Circle(2); return v == k ? 1 : 42; }',
@@ -1430,7 +1429,7 @@ class TestMain {
 		// one fresh compile, with no incremental edit involved.
 		expectUncheckedError("class Bound { public final value:Float; public function new(value:Float) this.value = value; } typedef Limits = {var lower:Null<Bound>;} class Base { public function new() {} public function m():Bool return true; public function ok(l:Limits):Bool return l.lower != null && this.m() && l.lower.value < 10; } class Sub extends Base { var c = 0; override public function m():Bool { c++; return true; } } function main():Int { var l:Limits = {lower: new Bound(1.0)}; return new Sub().ok(l) ? 42 : 0; }",
 			'Field "value" requires an object: the null check on "l.lower" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
-		Sys.println("PASS: a base method's purity requires every concrete override to also be pure");
+		println("PASS: a base method's purity requires every concrete override to also be pure");
 		var metadataProgram = new Parser(new Lexer(new SourceFile("Native.hx",
 			'@:hlNative("sample") private class Native { @:id(7) public var id:Int; @:noCompletion public static function read():Int return @:privateAccess 42; } @:wire enum MetadataStatus { @:id(5) Ready; }'))
 			.tokenize()).parseProgram();
@@ -1616,7 +1615,7 @@ class TestMain {
 		expectCompileError('enum E implements Reference { A; } function main():Int return 42;',
 			'Enum "E" cannot conform to Reference: only a class has identity');
 		// Only an enum satisfies T:EnumValue, and only an enum value is an EnumValue: no class can declare it.
-		var named = 'function name<T:EnumValue>(value:T):String return Type.enumConstructor(value); ';
+		var named = 'function name<T:EnumValue>(value:T):String return runtime.EnumOf.enumConstructor(value); ';
 		expectCompileError(named + 'function main():Int return name(3) == "" ? 1 : 42;',
 			'Type argument for "T" does not satisfy constraint "interface:std.EnumValue<>": Int is no enum');
 		expectCompileError('class Fake implements EnumValue { public function new() {} } function main():Int return 42;',
@@ -1629,12 +1628,12 @@ class TestMain {
 		for (written in ['var held:Dynamic = 1; return held is EnumValue ? 1 : 42;',
 			'var type = EnumValue; return 42;'])
 			expectCompileError('function main():Int { $written }',
-				'"EnumValue" is the type of every enum\'s values, which has no runtime type of its own: test Type.getEnum(value) != null');
+				'"EnumValue" is the type of every enum\'s values, which has no runtime type of its own: test runtime.EnumOf.enumOf(value) != null');
 		// A function on an enum value takes an enum, or Dynamic whose enum is found at run time; another type is no enum value.
-		expectCompileError('function main():Int return Type.enumIndex(5);',
-			'Type.enumIndex requires an enum value, got "Int"');
-		expectCompileError('function main():Int return Type.enumEq("a", "b") ? 1 : 42;',
-			'Type.enumEq requires an enum value, got "String"');
+		expectCompileError('function main():Int return runtime.EnumOf.enumIndex(5);',
+			'runtime.EnumOf.enumIndex requires an enum value, got "Int"');
+		expectCompileError('function main():Int return runtime.EnumOf.enumEq("a", "b") ? 1 : 42;',
+			'EnumOf.enumEq requires an enum value, got "String"');
 		expectCompileError('enum abstract Access(Int) implements Reference { var Read = 1; } function main():Int return 42;',
 			'Abstract "Access" cannot conform to Reference: only a class has identity');
 		// It is not yet a type a value can have: a class converts to it only as a bound.
@@ -1673,7 +1672,7 @@ class TestMain {
 			true);
 		expectCompileError('enum PayloadMapKey { Left(value:Int); Right; } function main():Int { var values:Map<PayloadMapKey, Int> = new Map<PayloadMapKey, Int>(); return values.size(); }',
 			'Type "PayloadMapKey" does not conform to Hashable');
-		Sys.println("PASS: declaration and expression metadata parse explicitly");
+		println("PASS: declaration and expression metadata parse explicitly");
 		var externProgram =
 			Frontend.compile('@:hlNative("std", "sys_time") extern function nativeTime():Float; function main():Int { nativeTime(); return 42; }');
 		var nativeTime = null;
@@ -1782,7 +1781,7 @@ class TestMain {
 		try {
 			CompilerArguments.parse(["--target=wasm64", "source/Main.hx"]);
 		} catch (error:Dynamic) {
-			wasm64Error = Std.string(error);
+			wasm64Error = ValueText.of(error);
 		}
 		if (wasm64Error == null || wasm64Error.utf8Bytes().indexOf("not implemented") < 0)
 			throw "Compiler CLI did not reject wasm64 as not implemented: " + wasm64Error;
@@ -1921,10 +1920,10 @@ class TestMain {
 		try
 			new compiler.modules.ModuleSourceLoader().addRoot("no-such-root")
 		catch (error:compiler.core.UsageError) {
-			rejectedRoot = StringTools.endsWith(error.message, '"no-such-root" is not a directory');
+			rejectedRoot = error.message.endsWith('"no-such-root" is not a directory');
 		}
 		if (!rejectedRoot)
-			throw new haxe.Exception("A missing source root was not a usage error");
+			throw new Exception("A missing source root was not a usage error");
 		var rejectedFfiPair = false;
 		try {
 			CompilerArguments.parse(["--ffi-header=out/sample.h", "source/Main.hx"]);
@@ -2031,7 +2030,7 @@ class TestMain {
 			'extern abstract Clock(Float) { @:hlNative("std", "sys_time") public static function now():Float; }');
 		externAbstract.update("Main.hx", 'import Clock; function main():Int { Clock.now(); return 42; }');
 		externAbstract.compile("Main");
-		Sys.println("PASS: extern functions lower through validated HashLink native bindings");
+		println("PASS: extern functions lower through validated HashLink native bindings");
 		var nativeHandleProgramFile = new SourceFile("NativeHandle.hx",
 			'function identity(value:runtime.NativeHandle<"module">):runtime.NativeHandle<"module"> { return value; }'),
 			nativeHandleTyped = typeSource(nativeHandleProgramFile, true),
@@ -2049,14 +2048,14 @@ class TestMain {
 			|| sourceFunction(typeSource(aliasProgramFile), "add").arguments[0].type
 			!= compiler.types.Type.CompilerType.TInt)
 			throw "Type aliases were not resolved by the typer";
-		Sys.println("PASS: primitive type aliases resolve through the typed AST");
+		println("PASS: primitive type aliases resolve through the typed AST");
 		var genericAliasProgramFile = new SourceFile("generic-aliases.hx",
 			"typedef Pair<T> = { left:T, right:T }; function main():Int { var value:Pair<Int> = { left: 20, right: 22 }; return value.left + value.right; }");
 		var genericAliasTyped = typeSource(genericAliasProgramFile);
 		if (sourceFunction(genericAliasTyped, "main").result != compiler.types.Type.CompilerType.TInt)
 			throw "Generic type aliases were not substituted by the typer";
-		Sys.println("PASS: generic type aliases substitute their arguments");
-		var underlyingThisProgram = Frontend.compile(File.getContent("tests/programs/abstract-underlying-this.hx"));
+		println("PASS: generic type aliases substitute their arguments");
+		var underlyingThisProgram = Frontend.compile(HostFiles.readText("tests/programs/abstract-underlying-this.hx"));
 		if (new IrInterpreter(underlyingThisProgram).run("Main.main") != 42)
 			throw "Abstract receivers did not expose their underlying values inside their implementation";
 		expectCompileError('abstract Voltage(Float) { public function new(value:Float) this = value; } function read(value:Voltage):Float return value; function main():Int return 42;',
@@ -2067,7 +2066,7 @@ class TestMain {
 			'Type mismatch for argument 1 to "Main.read": expected DcVoltage, got AcVoltage');
 		expectCompileError('abstract Voltage(Float) { public function new(value:Float) this = value; public function same():Voltage return this; } function main():Int { var value = new Voltage(1.0).same(); return 42; }',
 			"Type mismatch for return: expected Voltage, got Float");
-		Sys.println("PASS: abstract underlying receivers preserve nominal boundaries outside their implementation");
+		println("PASS: abstract underlying receivers preserve nominal boundaries outside their implementation");
 		var genericAbstractProgramFile = new SourceFile("generic-abstracts.hx",
 			"abstract Identity<T>(T) from T to T { public function new(value:T) { this = value; } public static function wrap(value:T):Identity<T> return value; public function unwrap():T return this; } function read(value:Identity<Int>):Int return value; function main():Int return read(Identity.wrap(42)) + new Identity<Int>(0).unwrap();"),
 			genericAbstractProgram = parseFile(genericAbstractProgramFile);
@@ -2130,7 +2129,7 @@ class TestMain {
 		var computedAbstractTyped = typeSource(computedAbstractFile),
 			computedConstructors = [
 				for (fn in computedAbstractTyped.functions)
-					if (StringTools.startsWith(fn.name, "$generic:Offset.new")) fn
+					if (fn.name.startsWith("$generic:Offset.new")) fn
 			];
 		if (computedConstructors.length != 1 || computedConstructors[0].result != compiler.types.Type.CompilerType.TInt)
 			throw "Computed abstract constructor was not normalized to a representation-returning function";
@@ -2154,7 +2153,7 @@ class TestMain {
 		var modularAbstractBuild = modularAbstract.compile("Main"),
 			modularAbstractBodies = [
 				for (fn in modularAbstractBuild.ir.functions)
-					if (StringTools.startsWith(fn.name, "$generic:Identity.")) fn.name
+					if (fn.name.startsWith("$generic:Identity.")) fn.name
 			];
 		var resumedAbstract = new Compiler("stdlib", modularAbstract.exportIdentityState());
 		resumedAbstract.update("Identity.hx", modularAbstractDeclaration);
@@ -2162,74 +2161,73 @@ class TestMain {
 		var resumedAbstractBuild = resumedAbstract.compile("Main"),
 			resumedAbstractBodies = [
 				for (fn in resumedAbstractBuild.ir.functions)
-					if (StringTools.startsWith(fn.name, "$generic:Identity.")) fn.name
+					if (fn.name.startsWith("$generic:Identity.")) fn.name
 			];
-		modularAbstractBodies.sort(Reflect.compare);
-		resumedAbstractBodies.sort(Reflect.compare);
+		std.Comparison.sort(modularAbstractBodies);
+		std.Comparison.sort(resumedAbstractBodies);
 		if (modularAbstractBodies.length != 3 || modularAbstractBodies.join(",") != resumedAbstractBodies.join(","))
 			throw "Generic abstract method specializations did not survive compiler restart";
-		Sys.println("PASS: generic abstracts resolve instantiated representations across modules");
+		println("PASS: generic abstracts resolve instantiated representations across modules");
 		var callEffectCompiler = new Compiler("stdlib");
 		callEffectCompiler.update("Main.hx",
 			'class Service { public var failure:Null<String>; public function new() { failure = null; } function mutate():Void { failure = "changed"; } public function update():Void { if (failure != null) return; mutate(); if (failure != null) return; } } function main():Int { new Service().update(); return 42; }');
 		callEffectCompiler.compile("Main");
-		Sys.println("PASS: calls invalidate stale nullable field refinements before IR lowering");
-		var knownNullFields = Frontend.compile(File.getContent("tests/programs/known-null-field.hx"));
+		println("PASS: calls invalidate stale nullable field refinements before IR lowering");
+		var knownNullFields = Frontend.compile(HostFiles.readText("tests/programs/known-null-field.hx"));
 		if (new IrInterpreter(knownNullFields).run("Main.main") != 42)
 			throw "Known-null instance, static and record fields must retain their nullable ABI and invalidate on mutation";
-		Sys.println("PASS: known-null field reads preserve nullable storage without casts to Void");
-		var finalFieldFlow = Frontend.compile(File.getContent("tests/programs/final-field-branch-flow.hx"));
+		println("PASS: known-null field reads preserve nullable storage without casts to Void");
+		var finalFieldFlow = Frontend.compile(HostFiles.readText("tests/programs/final-field-branch-flow.hx"));
 		if (new IrInterpreter(finalFieldFlow).run("Main.main") != 42)
 			throw "Final-field facts must survive continuing branch joins and later calls";
-		Sys.println("PASS: final-field facts preserve stability across guards, if, switch and loop joins");
+		println("PASS: final-field facts preserve stability across guards, if, switch and loop joins");
 		expectUncheckedError('class Part { public var value:Int = 7; public function new() {} } class Machine { public var part:Null<Part>; var count:Int = 0; public function new() part = new Part(); function change():Void part = null; public function check(flag:Bool):Int { if (part == null) return 0; if (flag) count++ else count += 2; change(); return part.value; } } function main():Int return new Machine().check(true);',
 			'Field "value" requires an object: the null check on "this.part" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
-		Sys.println("PASS: branch joins do not promote mutable-field facts to call-stable facts");
+		println("PASS: branch joins do not promote mutable-field facts to call-stable facts");
 		expectUncheckedError('class Service { public static var calls = 0; public static function touch(value:Float):Bool { calls++; return value > 0; } } class Bound { public final value:Float; public function new(value:Float) this.value = value; } typedef Limits = {var lower:Null<Bound>;}; function valid(limits:Limits):Bool return limits.lower != null && (Service.touch(limits.lower.value) || limits.lower.value < 0); function main():Int return valid({lower: new Bound(1.0)}) ? 1 : 0;',
 			'Field "value" requires an object: the null check on "limits.lower" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
-		Sys.println("PASS: impure calls invalidate nullable field refinements");
+		println("PASS: impure calls invalidate nullable field refinements");
 		expectUncheckedError('class Service { public static var calls = 0; public static function touch(value:Float):Bool { calls++; return value > 0; } } class Bound { public final value:Float; public function new(value:Float) this.value = value; } typedef Limits = {var lower:Null<Bound>;}; function valid(limits:Limits):Bool return limits.lower != null && Service.touch(limits.lower.value) && limits.lower.value < 0; function main():Int return valid({lower: new Bound(1.0)}) ? 1 : 0;',
 			'Field "value" requires an object: the null check on "limits.lower" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
-		Sys.println("PASS: an impure right operand invalidates facts from the left side of a condition");
+		println("PASS: an impure right operand invalidates facts from the left side of a condition");
 		var branchingSuperCompiler = new Compiler("stdlib");
 		branchingSuperCompiler.update("Main.hx",
 			'class Base { public final code:Int; function new(code:Int) this.code = code; } class Child extends Base { public function new(flag:Bool, other:Bool) super(flag ? (other ? 40 : 41) : 1); } function main():Int return new Child(true, true).code + 2;');
 		branchingSuperCompiler.compile("Main");
-		Sys.println("PASS: branching super-constructor arguments lower without cross-block receiver values");
+		println("PASS: branching super-constructor arguments lower without cross-block receiver values");
 		var overriddenNoReturnCompiler = new Compiler("stdlib");
 		overriddenNoReturnCompiler.update("Main.hx",
 			'class Part { public function new() {} public function size():Int return 42; } class Base { public function new() {} public function make():Part throw "abstract"; function fail():Int throw "failed"; public function guarded(flag:Bool):Int { if (flag) return 1; return fail(); } } class Child extends Base { public function new() super(); override public function make():Part return new Part(); } function main():Int { var base:Base = new Child(); var part = base.make(); return part.size() + base.guarded(true) - 1; }');
 		overriddenNoReturnCompiler.compile("Main");
-		Sys.println("PASS: overridden throwing methods return values");
+		println("PASS: overridden throwing methods return values");
 		var assignmentConversionCompiler = new Compiler("stdlib");
 		assignmentConversionCompiler.update("Main.hx",
 			'enum Resize { Changed(width:Int, height:Int); } class View { public function new() {} public function setViewport(width:Float, height:Float):Void {} } function main():Int { var view = new View(); var width = 900.0; var height = 650.0; switch Resize.Changed(1200, 800) { case Resize.Changed(nextWidth, nextHeight): width = nextWidth; height = nextHeight; } view.setViewport(width, height); return 42; }');
 		assignmentConversionCompiler.compile("Main");
-		Sys.println("PASS: flow refinement preserves coerced local types after numeric assignments");
+		println("PASS: flow refinement preserves coerced local types after numeric assignments");
 		var initializerLambdaCompiler = new Compiler("stdlib");
 		initializerLambdaCompiler.update("Main.hx",
 			'class Callbacks { public var callback:Void->Void = function() {}; public function new() {} } function main():Int { new Callbacks().callback(); return 42; }');
 		initializerLambdaCompiler.compile("Main");
-		Sys.println("PASS: closure-valued field initializers retain source-module ownership");
+		println("PASS: closure-valued field initializers retain source-module ownership");
 		var invalidTypeTestCompiler = new Compiler("stdlib");
-		invalidTypeTestCompiler.options = new CompileOptions({compatHaxe: true});
 		invalidTypeTestCompiler.update("Main.hx",
-			'function main():Int { var name = "String"; return Std.isOfType("value", name) ? 1 : 0; }');
+			'function main():Int { var name = "String"; return ("value" is name) ? 1 : 0; }');
 		var invalidTypeTestRejected = false;
 		try
 			invalidTypeTestCompiler.compile("Main")
 		catch (error:compiler.core.Diagnostic.CompileError)
-			invalidTypeTestRejected = error.diagnostic.code == "E1009";
+			invalidTypeTestRejected = error.diagnostic.code == "E1007";
 		if (!invalidTypeTestRejected)
-			throw "Std.isOfType accepted a runtime value as its type operand";
-		Sys.println("PASS: Std.isOfType requires a compile-time type operand");
+			throw "`is` accepted a runtime value as its type operand";
+		println("PASS: `is` requires a compile-time type operand");
 		// An abstract has no runtime type to test against, named itself or through a typedef, as Haxe reports it.
 		expectCompileError('enum abstract Role(Int) { var Button = 1; } function main():Int { var value:Dynamic = 1; '
-			+ 'return Std.isOfType(value, Role) ? 1 : 0; }', '"Role" is an abstract, which has no runtime type');
+			+ 'return (value is Role) ? 1 : 0; }', '"Role" is an abstract, which has no runtime type');
 		expectCompileError('enum abstract Role(Int) { var Button = 1; } typedef RoleAlias = Role; function main():Int { '
-			+ 'var value:Dynamic = 1; return Std.isOfType(value, RoleAlias) ? 1 : 0; }',
+			+ 'var value:Dynamic = 1; return (value is RoleAlias) ? 1 : 0; }',
 			'"Role" is an abstract, which has no runtime type');
-		Sys.println("PASS: Std.isOfType rejects an abstract, and one a typedef names, as Haxe does");
+		println("PASS: `is` rejects an abstract, and one a typedef names, as Haxe does");
 		// A class named as a value is its descriptor (tests/programs/class-values.hx); an abstract has none, wherever the value
 		// goes.
 		for (use in ['trace(Role);', 'var type:Dynamic = Role;', 'var all:Array<Dynamic> = [Role];'])
@@ -2243,7 +2241,7 @@ class TestMain {
 			'"UInt64" is a number type, which is not a value yet');
 		expectCompileError('typedef Point = {x:Int}; function main():Int { var value:Dynamic = 1; '
 			+ 'return (value is Point) ? 1 : 0; }', '"Point" is a structure type, which has no runtime type');
-		Sys.println("PASS: a C type and a structure type have no runtime type, and a number width is no value");
+		println("PASS: a C type and a structure type have no runtime type, and a number width is no value");
 		// An enum's members follow a class's rules (docs/design/ENUM_MEMBERS.md).
 		expectCompileError('enum Kind { A; B; public function A():Int return 1; } function main():Int return 0;',
 			'Enum "Kind" declares both a case and a method named "A"');
@@ -2269,15 +2267,15 @@ class TestMain {
 			['import b.B;\nimport a.*;', "b"]
 		])
 			importedNameCase(entry[0], entry[1]);
-		Sys.println("PASS: the most specific import gives a name, whatever the order, and a tie is reported where used");
-		Sys.println("PASS: enum members are checked as a class's are");
+		println("PASS: the most specific import gives a name, whatever the order, and a tie is reported where used");
+		println("PASS: enum members are checked as a class's are");
 		// Per-case constants are set by every case, once, to a compile-time constant of their type, and never assigned.
 		var constantErrors = [
 			['public final n:Int; A {n: 1}; B;', 'Case "E.B" must set per-case constant "n"'],
 			['public final n:Int; A {m: 1};', 'Enum "E" declares no per-case constant "m"'],
 			['public final n:Int; A {n: 1, n: 2};', 'Case "E.A" sets "n" twice'],
 			[
-				'public final n:Int; A {n: Std.random(3)};',
+				'public final n:Int; A {n: Math.trunc(Math.random() * 3)};',
 				'Per-case constant "E.n" needs a compile-time constant value'
 			],
 			['public final n:Int; A {n: "x"};', 'Per-case constant "E.n" is Int, not String'],
@@ -2298,7 +2296,7 @@ class TestMain {
 			"Cannot access private field n", true);
 		expectCompileError('enum E { public final n:Int; A {n: 1}; } function main():Int { var e:E = A; e.n = 2; return 0; }',
 			'Per-case constant "E.n" cannot be assigned', true);
-		Sys.println("PASS: per-case constants are checked at the declaration and read only");
+		println("PASS: per-case constants are checked at the declaration and read only");
 		// A raw-value enum's cases are payload-free, with distinct constant codes of its Int or String raw type, and it
 		// converts to and from the code only through rawValue and fromRaw().
 		var rawErrors = [
@@ -2307,7 +2305,10 @@ class TestMain {
 			['enum E:Float { A = 1.5; }', 'Enum "E": a raw value is an Int or a String'],
 			['enum E:Int { public A = 1; }', 'Enum case A takes no modifiers'],
 			['enum E<T>:Int { A; }', 'Enum "E": a raw-value enum takes no type parameters'],
-			['enum E:Int { A = Std.random(3); }', 'Enum case E.A needs a compile-time constant raw value'],
+			[
+				'enum E:Int { A = Math.trunc(Math.random() * 3); }',
+				'Enum case E.A needs a compile-time constant raw value'
+			],
 			[
 				'enum E:Int { A; B; } function f():Int return switch E.A { case A: 1; };',
 				'Enum switch is missing cases: B'
@@ -2329,8 +2330,8 @@ class TestMain {
 		];
 		for (entry in rawErrors)
 			expectCompileError('${entry[0]} function main():Int return 0;', entry[1], true);
-		Sys.println("PASS: raw-value enums are checked at the declaration and convert only explicitly");
-		Sys.println("PASS: a class used as a value is reported as unsupported, not a crash");
+		println("PASS: raw-value enums are checked at the declaration and convert only explicitly");
+		println("PASS: a class used as a value is reported as unsupported, not a crash");
 		// A type's visibility is part of its declaration: making it internal is checked again in a session that analyzed it
 		// public, not taken for an edit of bodies alone.
 		var exposureCompiler = new Compiler("stdlib");
@@ -2346,14 +2347,14 @@ class TestMain {
 			exposureReported = error.diagnostic.code == "E1031";
 		if (!exposureReported)
 			throw "a session that analyzed a type public did not check it again once internal";
-		Sys.println("PASS: making a type internal is a declaration change a session checks again");
-		Frontend.compile('function read(value:Dynamic):Int { if (Std.isOfType(value, String)) return value.byteLength(); return 0; } function convert(value:Dynamic):Int return Std.int(value); function main():Int return read("haxeon") + convert(42.5);');
-		Sys.println("PASS: Dynamic type tests refine locals and Std.int accepts numeric Dynamic values");
+		println("PASS: making a type internal is a declaration change a session checks again");
+		Frontend.compile('function read(value:Dynamic):Int { if ((value is String)) return value.byteLength(); return 0; } function convert(value:Dynamic):Int return Math.trunc(value); function main():Int return read("haxeon") + convert(42.5);');
+		println("PASS: Dynamic type tests refine locals and Std.int accepts numeric Dynamic values");
 		var nullObjectCompiler = new Compiler("stdlib");
 		nullObjectCompiler.update("Main.hx",
 			'function main():Int { var value = { optional: null }; value.optional; return 42; }');
 		nullObjectCompiler.compile("Main");
-		Sys.println("PASS: unconstrained null object fields retain a storable runtime representation");
+		println("PASS: unconstrained null object fields retain a storable runtime representation");
 		var conversionCompiler = new Compiler("stdlib");
 		conversionCompiler.update("Value.hx", "abstract Value(Int) from Int to Int {}");
 		conversionCompiler.update("Main.hx",
@@ -2367,7 +2368,7 @@ class TestMain {
 			if (error.diagnostic.message != "Type mismatch for return: expected Int, got Value")
 				throw error;
 		}
-		Sys.println("PASS: abstract conversion edits invalidate cross-module consumers");
+		println("PASS: abstract conversion edits invalidate cross-module consumers");
 		var genericNominalProgram = new Parser(new Lexer(new SourceFile("generic-nominals.hx",
 			"interface Source<T> { function get():T; } class Box<T> { var value:T; public function new(value:T) { this.value = value; } public function get():T return value; } function consume(value:Box<Int>):Int return 42; function main():Int return 42;"))
 			.tokenize()).parseProgram();
@@ -2380,9 +2381,9 @@ class TestMain {
 			default:
 				throw "Generic nominal arguments were not preserved semantically";
 		}
-		Sys.println("PASS: generic class and interface arguments resolve semantically");
+		println("PASS: generic class and interface arguments resolve semantically");
 		Frontend.compile('interface Source<T> { function get():T; } class IntSource implements Source<Int> { public function new() {} public function get():Int return 42; } function consume<T>(source:Source<T>):T return source.get(); function main():Int return consume(new IntSource());');
-		Sys.println("PASS: generic function arguments infer through implemented interfaces");
+		println("PASS: generic function arguments infer through implemented interfaces");
 		expectCompileError("interface Source<T> { function get():T; } class TextSource implements Source<String> { public function new() {} public function get():String return \"no\"; } function consume(value:Source<Int>):Int return 42; function main():Int return consume(new TextSource());",
 			'Type mismatch for argument 1 to "Main.consume": expected Source<Int>, got TextSource');
 		var genericReloadCompiler = new Compiler("stdlib");
@@ -2394,7 +2395,7 @@ class TestMain {
 			"class Box<T> { public function new() {} } function main():Int { var value:Box<String> = new Box<String>(); return 42; }");
 		if (genericReloadCompiler.compile("Main").requiresReload)
 			throw "Semantic-only generic argument change required runtime reload";
-		Sys.println("PASS: erased generic argument edits remain hot-patch compatible");
+		println("PASS: erased generic argument edits remain hot-patch compatible");
 		expectCompileError("function consume(value:Missing):Int { return 0; } function main():Int { return 0; }",
 			'Unknown type "Missing"');
 		expectCompileError("function consume(value:Missing<Int>):Int { return 0; } function main():Int { return 0; }",
@@ -2530,7 +2531,7 @@ class TestMain {
 			|| fieldResult.semantic != compiler.types.Type.CompilerType.TInt
 			|| fieldResult.physical != compiler.types.Type.CompilerType.TDynamic)
 			throw "Representation service did not preserve semantic and physical type pairs";
-		Sys.println("PASS: semantic and physical generic representation matrix");
+		println("PASS: semantic and physical generic representation matrix");
 		var genericAbiSource =
 			'function identity<T>(value:T):T return value; function main():Int { var text:String = identity("text"); return identity(42); }',
 			genericAbiProgramFile = new SourceFile("generic-abi.hx", genericAbiSource),
@@ -2607,7 +2608,7 @@ class TestMain {
 			}
 		if (!dynamicCallFound || !intCallFound)
 			throw "IR call operands did not match their generic specialization ABI types";
-		Sys.println("PASS: generic function typed AST and IR ABI representations");
+		println("PASS: generic function typed AST and IR ABI representations");
 		var shapedGenericProgramFile = new SourceFile("generic-shapes.hx",
 			'class Box { public function new() {} } function identity<T>(value:T):T return value; function main():Int { identity("text"); identity(new Box()); return identity(42); }'),
 			shapedGeneric = typeSource(shapedGenericProgramFile),
@@ -2622,7 +2623,7 @@ class TestMain {
 			for (fn in identityBodies)
 				SemanticSignature.type(Needed.present(fn.typeArguments, "fn.typeArguments")[0])
 		];
-		identityShapes.sort(Reflect.compare);
+		std.Comparison.sort(identityShapes);
 		if (identityShapes.join(",") != "Dynamic,Int")
 			throw "Generic bodies were not partitioned by runtime representation";
 		var layoutGenericProgramFile = new SourceFile("generic-layout.hx",
@@ -2638,17 +2639,17 @@ class TestMain {
 		var firstGenericBuild = incrementalGeneric.compile("Main"),
 			firstGenericBodies = [
 				for (fn in firstGenericBuild.ir.functions)
-					if (StringTools.startsWith(fn.name, "$generic:")) fn.name
+					if (fn.name.startsWith("$generic:")) fn.name
 			];
 		incrementalGeneric.update("Main.hx",
 			'class Box { public function new() {} } function identity<T>(value:T):T return value; function main():Int { identity(new Box()); return 42; }');
 		var sharedShapeBuild = incrementalGeneric.compile("Main"),
 			sharedGenericBodies = [
 				for (fn in sharedShapeBuild.ir.functions)
-					if (StringTools.startsWith(fn.name, "$generic:")) fn.name
+					if (fn.name.startsWith("$generic:")) fn.name
 			];
-		firstGenericBodies.sort(Reflect.compare);
-		sharedGenericBodies.sort(Reflect.compare);
+		std.Comparison.sort(firstGenericBodies);
+		std.Comparison.sort(sharedGenericBodies);
 		if (sharedShapeBuild.requiresReload || firstGenericBodies.join(",") != sharedGenericBodies.join(","))
 			throw "Equivalent generic reference shapes did not preserve incremental identity";
 		var specializationRegistry = new GenericSpecializationRegistry(),
@@ -2661,24 +2662,22 @@ class TestMain {
 			throw "Generic specialization identity did not survive registry persistence";
 		// The program's generic bodies include the standard library's (HashMap's members, named "[layout,layout]"), which sort first.
 		if (initialSpecialization.name.utf8Bytes().indexOf("[legacy]") < 0
-			|| !Lambda.exists(firstGenericBodies,
-			name -> StringTools.startsWith(name, "$generic:Main.identity[shape]")))
+			|| !firstGenericBodies.any(name -> name.startsWith("$generic:Main.identity[shape]")))
 			throw "Generic specialization policy was not encoded in stable identity";
-		var corruptSpecializations = new haxe.io.BytesOutput();
-		corruptSpecializations.bigEndian = false;
+		var corruptSpecializations = new std.bytes.BytesWriter();
 		corruptSpecializations.writeString("GSR");
-		corruptSpecializations.writeByte(1);
+		corruptSpecializations.writeUInt8(1);
 		corruptSpecializations.writeInt32(2);
 		for (key in ["first", "second"]) {
-			var keyBytes = haxe.io.Bytes.ofString(key),
-				nameBytes = haxe.io.Bytes.ofString("collision");
+			var keyBytes = std.bytes.Bytes.ofString(key),
+				nameBytes = std.bytes.Bytes.ofString("collision");
 			corruptSpecializations.writeInt32(keyBytes.length);
-			corruptSpecializations.write(keyBytes);
+			corruptSpecializations.writeBytes(keyBytes);
 			corruptSpecializations.writeInt32(nameBytes.length);
-			corruptSpecializations.write(nameBytes);
+			corruptSpecializations.writeBytes(nameBytes);
 		}
 		try {
-			new GenericSpecializationRegistry(corruptSpecializations.getBytes());
+			new GenericSpecializationRegistry(corruptSpecializations.toBytes());
 			throw "Generic specialization registry accepted colliding restored names";
 		} catch (error:InternalError) {
 			if (error.message != "Generic specialization name collision")
@@ -2690,9 +2689,9 @@ class TestMain {
 		var resumedGenericBuild = resumedGeneric.compile("Main"),
 			resumedGenericBodies = [
 				for (fn in resumedGenericBuild.ir.functions)
-					if (StringTools.startsWith(fn.name, "$generic:")) fn.name
+					if (fn.name.startsWith("$generic:")) fn.name
 			];
-		resumedGenericBodies.sort(Reflect.compare);
+		std.Comparison.sort(resumedGenericBodies);
 		if (resumedGenericBuild.requiresReload || resumedGenericBodies.join(",") != sharedGenericBodies.join(","))
 			throw "Generic specialization identity did not survive compiler restart";
 		var pruningCompiler = new Compiler("stdlib");
@@ -2703,9 +2702,9 @@ class TestMain {
 		pruningCompiler.update("Main.hx", "function main():Int return 42;");
 		var prunedBuild = pruningCompiler.compile("Main");
 		for (fn in prunedBuild.ir.functions)
-			if (StringTools.startsWith(fn.name, "$generic:") && fn.name.utf8Bytes().indexOf("identity") >= 0)
+			if (fn.name.startsWith("$generic:") && fn.name.utf8Bytes().indexOf("identity") >= 0)
 				throw "Unreachable module retained a stale generic specialization";
-		Sys.println("PASS: generic specialization identity survives compiler restart");
+		println("PASS: generic specialization identity survives compiler restart");
 		Frontend.compile('enum Value<T> { Value(value:T); } function intValue(value:Value<Int>):Int return switch value { case Value(item): item; }; function stringValue(value:Value<String>):String return switch value { case Value(item): item; }; function main():Int return intValue(Value(40)) + stringValue(Value("ok")).byteLength();');
 		expectCompileError('function choose<T>(left:T, right:T):T return left; function main():Int return choose(42, "wrong");',
 			'Conflicting types inferred for generic parameter "T"');
@@ -2735,7 +2734,7 @@ class TestMain {
 		if (exceptionCells.length != 1
 			|| exceptionCells[0].kind != compiler.types.TypedAst.CellStorageKind.ExceptionEdge)
 			throw "Exception-edge storage was confused with mutable capture storage";
-		Sys.println("PASS: declaration resolution rejects unknown types and cycles and resolves semantic signatures");
+		println("PASS: declaration resolution rejects unknown types and cycles and resolves semantic signatures");
 		var classProgramFile = new SourceFile("Box.hx",
 			"package demo; class Box { public final value:Int; public var offset(get, never):Int; public function new(value:Int) { this.value = value; } public function get():Int { return 42; } function get_offset():Int { return value; } } function main():Int { return 42; }"),
 			classProgram = parseFile(classProgramFile);
@@ -2811,7 +2810,7 @@ class TestMain {
 		if (!foundStatic)
 			throw "Static class method was not lowered as a callable function";
 		Frontend.compile("class Box { public function new() {} public function get():Int { return 42; } } class Holder { public static var box:Box = new Box(); public static function read():Int { return box.get(); } } function main():Int { return Holder.read(); }");
-		Sys.println("PASS: static object fields retain receiver types for instance calls");
+		println("PASS: static object fields retain receiver types for instance calls");
 		var objectCode = new HlCode();
 		objectCode.ints = [42];
 		objectCode.strings = ["Box", "value"];
@@ -2834,8 +2833,8 @@ class TestMain {
 		if (!BackendArtifacts.hashLink(incrementalResult.artifact).functionIndices.exists("Arith.add")
 			|| incrementalResult.retyped.indexOf("Arith.add") < 0 || incrementalResult.retyped.indexOf("Main.main") < 0)
 			throw "Incremental compiler did not retain the static class method as a function";
-		Sys.println("PASS: class fields, methods, and constructors parse as nominal declarations");
-		Sys.println("PASS: typer rejects invalid names, calls, conditions, and return paths");
+		println("PASS: class fields, methods, and constructors parse as nominal declarations");
+		println("PASS: typer rejects invalid names, calls, conditions, and return paths");
 
 		try {
 			Frontend.compileFile(new SourceFile("broken.hx", "function main():Int { return #; }"));
@@ -2845,7 +2844,7 @@ class TestMain {
 				|| error.diagnostic.span.start != 29)
 				throw "structured source diagnostic has the wrong code or span";
 		}
-		Sys.println("PASS: syntax diagnostics retain file-aware source spans");
+		println("PASS: syntax diagnostics retain file-aware source spans");
 	}
 
 	static function baseControlFlowModule():HlCode {
@@ -2882,7 +2881,7 @@ class TestMain {
 			} catch (error:CompileError) {
 				var expected = 'Type name "X" is ambiguous: imports bring in both ';
 				if ((error.diagnostic.code:String) != "E1029"
-					|| !StringTools.startsWith(error.diagnostic.message, expected))
+					|| !error.diagnostic.message.startsWith(expected))
 					throw '$imports: expected the ambiguity, got ${error.diagnostic.format()}';
 			}
 			return;
@@ -2905,7 +2904,7 @@ class TestMain {
 	static function expectUncheckedError(source:String, expected:String):Void {
 		try {
 			var compiler = new Compiler("stdlib");
-			compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)], compatHaxe: true});
+			compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 			compiler.update("Main.hx", source);
 			compiler.compile("Main");
 			throw 'compiler accepted invalid source; expected "$expected"';
@@ -2919,7 +2918,6 @@ class TestMain {
 		try {
 			if (modules) {
 				var compiler = new Compiler("stdlib");
-				compiler.options = new CompileOptions({compatHaxe: true});
 				compiler.update("Main.hx", source);
 				compiler.compile("Main");
 			} else
@@ -2943,7 +2941,6 @@ class TestMain {
 	}, expectedSubstring:String,
 			label:String):Void {
 		var compiler = new Compiler("stdlib");
-		compiler.options = new CompileOptions({compatHaxe: true});
 		for (module in initial)
 			compiler.update(module.path, module.source);
 		compiler.compile("Main");
@@ -3009,15 +3006,15 @@ class TestMain {
 		}
 	}
 
-	static function decodeIndex(input:BytesInput):Int {
-		var first = input.readByte();
+	static function decodeIndex(input:std.bytes.BytesReader):Int {
+		var first = input.readUInt8();
 		if ((first & 0x80) == 0)
 			return first & 0x7F;
 		if ((first & 0x40) == 0) {
-			var value = input.readByte() | ((first & 31) << 8);
+			var value = input.readUInt8() | ((first & 31) << 8);
 			return (first & 0x20) == 0 ? value : -value;
 		}
-		var value = ((first & 31) << 24) | (input.readByte() << 16) | (input.readByte() << 8) | input.readByte();
+		var value = ((first & 31) << 24) | (input.readUInt8() << 16) | (input.readUInt8() << 8) | input.readUInt8();
 		return (first & 0x20) == 0 ? value : -value;
 	}
 

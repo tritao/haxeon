@@ -33,8 +33,8 @@ struct ManagedLong {
 	public var unsigned:CULong;
 	public function new() {
 		text = "long";
-		signed = cast haxe.Int64.ofInt(0);
-		unsigned = cast haxe.Int64.ofInt(0);
+		signed = cast std.Int64.ofInt(0);
+		unsigned = cast std.Int64.ofInt(0);
 	}
 }
 
@@ -77,16 +77,16 @@ function main():Int {
 	if ((cast values[0].unsigned:Int) != 2 || (cast copy.unsigned:Int) != 1) return 5;
 	if (localRoundTrip(257) != 1 || holderRoundTrip(holder, 65535) != -1) return 6;
 	var longHolder = new ManagedLongHolder();
-	longHolder.value.signed = cast haxe.Int64.make(1, -1);
-	longHolder.value.unsigned = cast haxe.Int64.make(1, -1);
+	longHolder.value.signed = cast std.Int64.make(1, -1);
+	longHolder.value.unsigned = cast std.Int64.make(1, -1);
 	#if (wasm || managed_long32)
-	var expectedSigned = haxe.Int64.ofInt(-1);
-	var expectedUnsigned = haxe.Int64.make(0, -1);
+	var expectedSigned = std.Int64.ofInt(-1);
+	var expectedUnsigned = std.Int64.make(0, -1);
 	#else
-	var expectedSigned = haxe.Int64.make(1, -1);
-	var expectedUnsigned = haxe.Int64.make(1, -1);
+	var expectedSigned = std.Int64.make(1, -1);
+	var expectedUnsigned = std.Int64.make(1, -1);
 	#end
-	if (haxe.Int64.compare(cast longHolder.value.signed, expectedSigned) != 0
-		|| haxe.Int64.compare(cast longHolder.value.unsigned, expectedUnsigned) != 0) return 7;
+	if (std.Int64.compare(cast longHolder.value.signed, expectedSigned) != 0
+		|| std.Int64.compare(cast longHolder.value.unsigned, expectedUnsigned) != 0) return 7;
 	return 42;
 }

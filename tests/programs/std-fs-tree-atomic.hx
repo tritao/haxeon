@@ -4,15 +4,26 @@ import std.fs.FileError;
 import std.fs.FileTree;
 import std.fs.Files;
 import std.fs.Path;
+#if !wasm
+import std.process.Environment;
+#end
 
 final baseDir = "out/std-fs-tree-atomic-"
-	+ haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+	+ programStem();
 
 function isOk<T>(result:Result<T, FileError>):Bool
 	return switch result {
 		case Ok(_): true;
 		case Err(_): false;
 	}
+
+function programStem():String {
+	#if wasm
+	return "";
+	#else
+	return Environment.programPath().name().split(".")[0];
+	#end
+}
 
 function main():Int {
 	var root = Path.of(baseDir);

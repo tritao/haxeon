@@ -1,10 +1,12 @@
 // Nullable primitives in every position the compiler types them: fields, parameters, results, array and map elements,
 // closures, comparisons and dynamic conversions.
+import runtime.ValueText;
+
 class Holder {
 	public var count:Null<Int>;
 	public var ratio:Null<Float>;
 	public var flag:Null<Bool>;
-	public var big:Null<haxe.Int64>;
+	public var big:Null<std.Int64>;
 
 	public function new() {}
 }
@@ -39,17 +41,17 @@ function checksum():Int {
 	var h = 3;
 	var holder = new Holder();
 	h = mix(h, orZero(holder.count));
-	h = mix(h, Std.int(orHalf(holder.ratio) * 100));
+	h = mix(h, Math.trunc(orHalf(holder.ratio) * 100));
 	h = mix(h, describe(holder.flag));
 	h = mix(h, holder.big == null ? 7 : 8);
 	holder.count = 41;
 	holder.ratio = 2.5;
 	holder.flag = false;
-	holder.big = haxe.Int64.ofInt(123456);
+	holder.big = std.Int64.ofInt(123456);
 	h = mix(h, orZero(holder.count) + 1);
-	h = mix(h, Std.int(orHalf(holder.ratio) * 100));
+	h = mix(h, Math.trunc(orHalf(holder.ratio) * 100));
 	h = mix(h, describe(holder.flag));
-	h = mix(h, holder.big == null ? 7 : haxe.Int64.toInt(holder.big));
+	h = mix(h, holder.big == null ? 7 : std.Int64.toInt(holder.big));
 	holder.count = null;
 	h = mix(h, holder.count == null ? 1 : 0);
 
@@ -91,12 +93,12 @@ function checksum():Int {
 	h = mix(h, orZero(asNullable));
 	var boxedFloat:Dynamic = passThrough(6.5);
 	var asNullableFloat:Null<Float> = boxedFloat;
-	h = mix(h, Std.int(orHalf(asNullableFloat) * 10));
+	h = mix(h, Math.trunc(orHalf(asNullableFloat) * 10));
 	var nothing:Dynamic = passThrough(null);
 	var noInt:Null<Int> = nothing;
 	h = mix(h, noInt == null ? 1 : 0);
-	h = mix(h, Std.string(chosen).byteLength());
-	h = mix(h, Std.string(holder.ratio).byteLength());
+	h = mix(h, ValueText.of(chosen).byteLength());
+	h = mix(h, ValueText.of(holder.ratio).byteLength());
 	return h;
 }
 

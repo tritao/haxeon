@@ -8,5 +8,5 @@ class Main {
 	}
 
 	static function main():Void
-		Sys.println(numbers()[0]);
+		println(numbers()[0]);
 }

@@ -6,6 +6,9 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrOpcode;
 import compiler.ir.inspect.IrInterpreter;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** The cost of synthesized tag equality is independent of the number of cases and of inlining. */
 class EnumTagEqualityMain {
@@ -13,7 +16,7 @@ class EnumTagEqualityMain {
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true])
 				check(target, inlining);
-		Sys.println("PASS: 32-case tag equality is one scalar comparison on all targets, with inlining off/on");
+		println("PASS: 32-case tag equality is one scalar comparison on all targets, with inlining off/on");
 	}
 
 	static function check(target:String, inlining:Bool):Void {
@@ -70,31 +73,31 @@ class EnumTagEqualityMain {
 				developmentMetadata: false,
 				debugNames: true
 			}).bytes;
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null)
 			temp = "out";
-		var path = temp + "/tag-equality-" + target + inlining + "-" + Std.random(0x7fffffff)
+		var path = temp + "/tag-equality-" + target + inlining + "-" + SystemRandom.next(0x7fffffff)
 			+ (target == "hl" ? ".hl" : ".wasm");
-		sys.io.File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		try {
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
 				+ 'if(e.main()!==42||!e["Compare.same"](32,32)||e["Compare.same"](1,32))throw Error("tag equality");';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 				"-e",
 				js,
 				path
 			]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != (target == "hl" ? 42 : 0))
 				throw target + ": " + status + " " + output + " " + error;
 		} catch (error:Dynamic) {
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 			throw error;
 		}
-		sys.FileSystem.deleteFile(path);
+		HostFiles.deleteFile(path);
 	}
 }

@@ -18,6 +18,6 @@ class OwnNameOutranksPreludeMain {
 		for (prelude in ["std.Any", "std.Result"])
 			if (compiler.dependentModules(prelude).indexOf("Kinds") >= 0)
 				throw 'Kinds depends on $prelude, which its own declaration of that name hides';
-		Sys.println("PASS: a module's own enum constructor and type outrank the prelude's names");
+		println("PASS: a module's own enum constructor and type outrank the prelude's names");
 	}
 }

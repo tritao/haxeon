@@ -1,5 +1,6 @@
 package driver;
 
+import std.Exception;
 import driver.CompileWorkers.CompileOutcome;
 import driver.CompileWorkers.CompileWorker;
 import driver.TestCatalog;
@@ -138,7 +139,6 @@ class TestRunner {
 		var arguments = [
 			"--target=hl",
 			"--entry=" + Paths.withoutExtension(Paths.withoutDirectory(source)),
-			"--compat=haxe",
 			"--output=" + output
 		];
 		for (root in roots)
@@ -177,7 +177,7 @@ class TestRunner {
 			}
 			};
 		}
-		var roots = [Paths.directory(source)],
+		var roots = programRoots(run.test, [Paths.directory(source)]),
 			pending = compileWorkers().start(programRequest(source, output, run, roots).concat(["--session=fresh"]));
 		// One build per program is checked, the live one, which keeps the most of a compile's state.
 		if (!checkIsolation || run.plain)
@@ -209,6 +209,10 @@ class TestRunner {
 		};
 	}
 
+	/** `directories`, then the source roots the program's manifest row names. */
+	function programRoots(test:ProgramCase, directories:Array<String>):Array<String>
+		return directories.concat([for (extra in test.roots) Paths.join([root, extra])]);
+
 	/**
 	 * Warm-rebuild coverage for a program: build it, add a function nothing reaches and rebuild in the same session, add a kept function
 	 * (so the module changes) and rebuild, then put both inside the file and rebuild again. Each rebuild must be the bytes of a fresh
@@ -230,7 +234,7 @@ class TestRunner {
 		]);
 		HostFiles.createDirectory(directory);
 		var copy = Paths.join([directory, name]),
-			roots = [directory, Paths.directory(source)];
+			roots = programRoots(run.test, [directory, Paths.directory(source)]);
 		var unused = "\nfunction __warmEditUnused():Int return 1;\n";
 		// The third edit lands inside the file, after the last top-level closing brace before the middle of the file, so the declarations
 		// before it keep their ranges and the ones after it move: both kinds of function must come out as a fresh build has them.
@@ -434,7 +438,7 @@ class TestRunner {
 			source.append("\t\tdriver.NamedMains.run(name -> switch name {\n");
 			for (main in mains)
 				source.append('\t\t\tcase "$main": @:privateAccess $main.main();\n');
-			source.append("\t\t\tcase _: throw new haxe.Exception('no named main ' + name);\n\t\t});\n");
+			source.append("\t\t\tcase _: throw new Exception('no named main ' + name);\n\t\t});\n");
 		}
 		source.append("\t}\n}\n");
 		return source.toString();
@@ -453,7 +457,6 @@ class TestRunner {
 		var arguments = [
 			"--target=hl",
 			"--entry=" + name,
-			"--compat=haxe",
 			"--output=" + output,
 			"--root=" + directory
 		];
@@ -700,7 +703,6 @@ class TestRunner {
 			var arguments = [
 				"--target=" + build.target,
 				"--entry=" + name,
-				"--compat=haxe",
 				"--output=" + Paths.join([directory, '$name-${build.target}.wasm']),
 				"--root=" + Paths.join([root, "tests", "programs"])
 			];

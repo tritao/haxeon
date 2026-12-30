@@ -8,6 +8,7 @@ import compiler.semantic.Invalidation.InvalidationKind;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
+import runtime.ValueText;
 
 /**
  * A class that declares no constructor has its base class's, arguments included. Compilation gives it one that calls
@@ -124,7 +125,7 @@ class ImplicitConstructorMain {
 		}
 		expect(stale, "an explicit constructor whose super call no longer matches is reported");
 
-		Sys.println("PASS: implicit constructors");
+		println("PASS: implicit constructors");
 	}
 
 	static function expectValue(compiler:Compiler, label:String):Void {
@@ -175,7 +176,7 @@ class ImplicitConstructorMain {
 			case IntType: "Int";
 			case StringType: "String";
 			case NamedType(name): name;
-			default: Std.string(type);
+			default: ValueText.of(type);
 		};
 
 	static function expect(condition:Bool, message:String):Void {

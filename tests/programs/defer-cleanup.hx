@@ -61,8 +61,8 @@ function handledCleanup():Void {
 			throw "inside";
 		}
 		CleanupLog.add("i");
-	} catch (error:Dynamic) {
-		if (error == "inside") CleanupLog.add("j");
+	} catch (error:Exception) {
+		if (error.message == "inside") CleanupLog.add("j");
 	}
 }
 function skipped():Void {
@@ -109,10 +109,10 @@ function nestedCleanup():Void {
 function main():Int {
 	if (normal() != 42 || CleanupLog.value != "cba") return 1;
 	var caught:Dynamic = null;
-	try failure() catch (error:Dynamic) caught = error;
+	try failure() catch (error:Exception) caught = error.message;
 	if (caught != "body" || CleanupLog.value != "cbaed") return 2;
 	caught = null;
-	try cleanupFailure() catch (error:Dynamic) caught = error;
+	try cleanupFailure() catch (error:Exception) caught = error.message;
 	if (caught != "first" || CleanupLog.value != "cbaedgf") return 3;
 	loops();
 	if (CleanupLog.value != "cbaedgflll") return 4;
@@ -121,7 +121,7 @@ function main():Int {
 	skipped();
 	if (CleanupLog.value != "cbaedgflllihj") return 6;
 	caught = null;
-	try laterFailure() catch (error:Dynamic) caught = error;
+	try laterFailure() catch (error:Exception) caught = error.message;
 	if (caught != "earlier" || CleanupLog.value != "cbaedgflllihjnk") return 7;
 	observesLocal();
 	if (CleanupLog.value != "cbaedgflllihjnknew") return 8;

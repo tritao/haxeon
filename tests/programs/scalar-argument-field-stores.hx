@@ -1,3 +1,4 @@
+import std.Exception;
 struct StoredInset {
 	public var left:Float;
 	public var right:Float;

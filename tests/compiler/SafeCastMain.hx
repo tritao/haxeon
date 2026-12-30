@@ -112,7 +112,7 @@ class SafeCastMain {
 			if (found.length != 1 || !found[0].contains(message))
 				throw 'Expected "$message" for `$body`, got $found';
 		}
-		Sys.println("PASS: type tests narrow, and safe casts and type patterns type and report what they cannot test");
+		println("PASS: type tests narrow, and safe casts and type patterns type and report what they cannot test");
 	}
 
 	/** The errors of building `body`. */

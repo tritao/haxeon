@@ -6,7 +6,9 @@ import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
-import sys.io.File;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import std.process.Environment;
 
 class EnumTypedefConstructorMain {
 	static final SOURCE = 'package document; enum SourceEdit { InsertBlock(path:Array<String>, block:String); Empty; }';
@@ -104,7 +106,7 @@ class EnumTypedefConstructorMain {
 		duplicate.update("document/Edits.hx", "package document; typedef Edit = document.Edit;");
 		duplicate.update("Main.hx", program('var e=Edit.InsertBlock("test"); return 0;'));
 		reject(duplicate, "E1020");
-		Sys.println("PASS: typedef-qualified enum calls, values, patterns and generic bindings; clean/incremental dependency tracking");
+		println("PASS: typedef-qualified enum calls, values, patterns and generic bindings; clean/incremental dependency tracking");
 	}
 
 	static function reject(c:Compiler, ?code:String):Void {
@@ -120,9 +122,9 @@ class EnumTypedefConstructorMain {
 
 	static function execute(result:CompileResult, expected:Int):Void {
 		var path = "out/enum-typedef-constructor.hl";
-		File.saveBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
-		var child = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
-		var output = child.stdout.readAll().toString() + child.stderr.readAll().toString();
+		HostFiles.writeBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
+		var child = new TestProcess(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
+		var output = child.stdout.text() + child.stderr.text();
 		var status = child.exitCode();
 		child.close();
 		if (status != expected)
@@ -142,12 +144,13 @@ class EnumTypedefConstructorMain {
 					isolated.update(state.source.path, state.source.text, name);
 				var result = isolated.compile("Main"),
 					path = 'out/enum-typedef-$target-$label-$inlineEnabled.wasm';
-				File.saveBytes(path, new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes);
+				HostFiles.writeBytes(path,
+					new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes);
 				var js =
 					'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;if(e.main()!==42)throw Error("enum typedef result");';
-				if (Sys.command("node", ["-e", js, path]) != 0)
+				if (ProcessStatus.run("node", ["-e", js, path]) != 0)
 					throw "Enum typedef Wasm execution failed";
-				sys.FileSystem.deleteFile(path);
+				HostFiles.deleteFile(path);
 			}
 	}
 }

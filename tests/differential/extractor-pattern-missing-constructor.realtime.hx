@@ -11,7 +11,7 @@ class Main {
 	static function main():Void {
 		switch "4" {
 			case token(_) => Number(value):
-				Sys.println(value);
+				println(value);
 		}
 	}
 }

@@ -5,5 +5,5 @@ function main():Int {
 	var asFloat:Float = cast whole;
 	var exact:Float = cast fraction;
 	var truncated:Int = cast fraction;
-	return Std.int(asFloat * 10 + exact * 4) + truncated + 5;
+	return Math.trunc(asFloat * 10 + exact * 4) + truncated + 5;
 }

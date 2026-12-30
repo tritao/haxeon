@@ -69,7 +69,7 @@ class AnalyzeNullSafetyMain {
 			strictThreaded(edit.name, edited(edit.replacements));
 		}
 		consecutiveEdits();
-		Sys.println("PASS: an analysis after a body edit reports the null-safety diagnostics a build reports");
+		println("PASS: an analysis after a body edit reports the null-safety diagnostics a build reports");
 	}
 
 	static function strict(name:String, source:String, errors:Int):Void {
@@ -111,7 +111,7 @@ class AnalyzeNullSafetyMain {
 		var source = CLEAN;
 		for (replacement in replacements) {
 			expect(source.contains(replacement.from), 'the source has no ${replacement.from}');
-			source = StringTools.replace(source, replacement.from, replacement.to);
+			source = source.replace(replacement.from, replacement.to);
 		}
 		return source;
 	}

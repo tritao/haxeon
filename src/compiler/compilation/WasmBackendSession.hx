@@ -15,6 +15,7 @@ import compiler.core.CancellationToken;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
 import compiler.query.StoredBackendUnits;
+import runtime.ValueText;
 import std.bytes.Bytes;
 import std.time.Clock;
 
@@ -77,7 +78,7 @@ class WasmBackendSession implements BackendSession {
 		var requested = context.backendOptions;
 		if (requested != null) {
 			if (requested.target != target)
-				throw new InternalError('Wasm session for ${Std.string(target)} was given options for ${Std.string(requested.target)}');
+				throw new InternalError('Wasm session for ${ValueText.of(target)} was given options for ${ValueText.of(requested.target)}');
 			return requested;
 		}
 		return {
@@ -91,13 +92,13 @@ class WasmBackendSession implements BackendSession {
 
 	public function environmentKey(context:CompilationContext):String {
 		var opts = options(context);
-		return "wasm:" + Std.string(opts.target)
+		return "wasm:" + ValueText.of(opts.target)
 			+ "|dn=" + (opts.debugNames ? "1" : "0")
 			+ "|dm=" + (opts.developmentMetadata == true ? "1" : "0")
 			+ "|im=" + (opts.importMemory == true ? "1" : "0")
 			+ "|sm=" + (opts.sharedMemory == true ? "1" : "0")
-			+ "|mb=" + (opts.memoryBase == null ? "" : Std.string(opts.memoryBase))
-			+ "|mc=" + (opts.memoryContract == null ? "" : Std.string(opts.memoryContract))
+			+ "|mb=" + (opts.memoryBase == null ? "" : ValueText.of(opts.memoryBase))
+			+ "|mc=" + (opts.memoryContract == null ? "" : ValueText.of(opts.memoryContract))
 			+ "|ms=" + (opts.wasmMemoryStats == true ? "1" : "0")
 			+ "|ac=" + (opts.wasmGcAllocationCount == true ? "1" : "0")
 			+ "|gs=" + (opts.wasmGcStress == true ? "1" : "0")

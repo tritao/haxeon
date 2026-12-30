@@ -2,6 +2,9 @@
 // (WasmGcRoots.nonCollecting). What its callers hold must survive the collections around it: recursive walks between
 // allocations, and a quiet function whose failing check allocates its error while the caller, in a handler, holds
 // objects it reads afterwards. Also compiled with a collection on every allocation.
+
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
 class Node {
 	public final left:Null<Node>;
 	public final right:Null<Node>;
@@ -44,5 +47,5 @@ function main():Void {
 		total += weigh(held) + weigh(churn) + weigh(kept);
 	}
 	println('quiet $total');
-	Sys.exit(weigh(kept) == 89 && total > 0 ? 42 : 1);
+	exit(weigh(kept) == 89 && total > 0 ? 42 : 1);
 }

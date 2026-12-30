@@ -26,6 +26,8 @@ import compiler.types.typing.HelperRequests.WireCodecRequest;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.generators.WireCodecGenerator.CodecFormat;
 import compiler.types.typing.generators.WireCodecGenerator.WireConstraint;
+import runtime.NumberText;
+import runtime.ValueText;
 
 /** The members of one JSON object being written, in order: each its name and its value's JSON text. */
 private typedef JsonMembers = Array<{name:String, json:String}>;
@@ -67,7 +69,7 @@ class JsonSchemaGenerator {
 				[for (key in requested.keys()) if (!generated.exists(WireCodecGenerator.SCHEMA_PREFIX + key)) key];
 		if (pending.length == 0)
 			return [];
-		pending.sort(Reflect.compare);
+		std.Comparison.sort(pending);
 		var generator = new JsonSchemaGenerator(session, typer, [for (entry in classes) entry.name => entry],
 			[for (entry in enums) entry.name => entry]),
 			result:Array<TypedFunction> = [];
@@ -247,7 +249,7 @@ class JsonSchemaGenerator {
 				if (keyword == null || (keyword == "minimum" && hasMin) || (keyword == "maximum" && hasMax))
 					continue;
 				var json:Null<String> = switch argument.value {
-					case IntValue(v): Std.string(v);
+					case IntValue(v): ValueText.of(v);
 					case FloatValue(v): WireCodecGenerator.floatJson(v);
 					default: null;
 				};
@@ -305,9 +307,9 @@ class JsonSchemaGenerator {
 				var payload = typed("array");
 				if (items.length > 0) {
 					payload.push({name: "prefixItems", json: array(items)});
-					payload.push({name: "minItems", json: Std.string(items.length)});
+					payload.push({name: "minItems", json: ValueText.of(items.length)});
 				}
-				payload.push({name: "maxItems", json: Std.string(items.length)});
+				payload.push({name: "maxItems", json: ValueText.of(items.length)});
 				properties.push({name: entry.wireName, json: object(payload)});
 				required.push(entry.wireName);
 			}
@@ -370,8 +372,8 @@ class JsonSchemaGenerator {
 					case "string": text(raw);
 					case "int64":
 						var parts = raw.split(":"),
-							high = Std.parseInt(parts[0]),
-							low = Std.parseInt(parts[1]);
+							high = NumberText.parseIntPrefix(parts[0]),
+							low = NumberText.parseIntPrefix(parts[1]);
 						if (high == null || low == null)
 							throw new InternalError('Malformed enum abstract constant "${value.key}"');
 						std.Int64.toStr(std.Int64.make(high, low));

@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import platform.HostFiles;
 
 /**
  * A program's output depends only on what it reaches (docs/design/FRONTEND_RESTART.md): adding a module nothing calls, one that itself calls `Reflect`,
@@ -9,15 +10,14 @@ import compiler.Compiler;
  */
 class UnusedModuleInvarianceMain {
 	static final unused =
-		"class UnusedReflect { public static function peek(object:Dynamic):Dynamic return Reflect.field(object, \"x\"); "
-		+ "public static function poke(object:Dynamic):Void Reflect.setField(object, \"x\", 1); }";
+		"class UnusedReflect { public static function peek(object:Dynamic):Dynamic return runtime.DynamicAccess.field(object, \"x\"); "
+		+ "public static function poke(object:Dynamic):Void runtime.DynamicAccess.setField(object, \"x\", 1); }";
 
 	static function build(withModule:Bool):compiler.Compiler.CompileResult {
 		var c = new Compiler("stdlib");
-		c.options = new CompileOptions({compatHaxe: true});
 		c.livePatching = false;
 		c.configure("invariance-" + withModule, "invariance", compiler.backend.BackendTargets.defines("hl"));
-		c.update("Main.hx", sys.io.File.getContent("tests/programs/closure-method-value-arguments.hx"));
+		c.update("Main.hx", HostFiles.readText("tests/programs/closure-method-value-arguments.hx"));
 		if (withModule) {
 			c.update("UnusedReflect.hx", unused);
 			c.addRootModule("UnusedReflect");
@@ -55,11 +55,11 @@ class UnusedModuleInvarianceMain {
 		var bytesWithout = without.artifact.hashLink().hashLinkBytes().toBytes(),
 			bytesWith = with.artifact.hashLink().hashLinkBytes().toBytes();
 		if (bytesWithout.compare(bytesWith) != 0) {
-			var at = 0, limit = Std.int(Math.min(bytesWithout.length, bytesWith.length));
+			var at = 0, limit = Math.trunc(Math.min(bytesWithout.length, bytesWith.length));
 			while (at < limit && bytesWithout.get(at) == bytesWith.get(at))
 				at++;
 			throw 'An unused module changed the HashLink module: ${bytesWithout.length} against ${bytesWith.length} bytes, first difference at $at';
 		}
-		Sys.println("PASS: an unused module that calls Reflect changes neither the enum storage, nor any function, nor the bytes of the HashLink module");
+		println("PASS: an unused module that calls Reflect changes neither the enum storage, nor any function, nor the bytes of the HashLink module");
 	}
 }

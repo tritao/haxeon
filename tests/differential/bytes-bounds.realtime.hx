@@ -1,15 +1,15 @@
 // Bytes outside its range as Haxe's HashLink Bytes has it: writers, `sub` and `getString` throw, catchably, without
 // changing the bytes. What they throw differs (haxe.io.Error.OutsideBounds in Haxe). A read outside the bytes reads 0 in
 // Haxe and throws in Haxeon, so it is not compared here (stdlib/UPSTREAM.md; tests/programs/bytes-bounds.hx).
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 class Main {
 	static function rejects(name:String, action:() -> Void):Void {
 		try {
 			action();
-			Sys.println(name + " accepted");
+			println(name + " accepted");
 		} catch (error:Dynamic) {
-			Sys.println(name + " rejected");
+			println(name + " rejected");
 		}
 	}
 
@@ -31,8 +31,8 @@ class Main {
 		rejects("getString", () -> bytes.getString(4, 5));
 		rejects("getString negative", () -> bytes.getString(0, -1));
 		rejects("blit empty", () -> bytes.blit(8, bytes, 0, 0));
-		Sys.println(bytes.toHex());
+		println(bytes.toHex());
 		bytes.set(0, 0x141);
-		Sys.println(bytes.get(0) + " " + bytes.sub(8, 0).length + " " + bytes.getString(0, 1));
+		println(bytes.get(0) + " " + bytes.sub(8, 0).length + " " + bytes.getString(0, 1));
 	}
 }

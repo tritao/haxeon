@@ -5,7 +5,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.Formatter;
 import compiler.ir.inspect.IrInterpreter;
-import haxe.Exception;
+import std.Exception;
 
 /**
  * Verifies optional `new` construction syntax (`Point(1, 2)`, `geom.Point(1, 2)`, `Box<Int>(42)`, `Map<String, Int>()`,
@@ -26,7 +26,7 @@ class OptionalNewMain {
 		testPatternLoadsNoModule();
 		testErrors();
 		testFormatting();
-		Sys.println("PASS: optional `new` construction syntax (classes, structs, abstracts, generics, initializers, errors, formatting)");
+		println("PASS: optional `new` construction syntax (classes, structs, abstracts, generics, initializers, errors, formatting)");
 	}
 
 	static function compileAndRun(files:Array<{path:String, source:String}>, entry:String):Dynamic {

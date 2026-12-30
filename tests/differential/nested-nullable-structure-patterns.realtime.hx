@@ -33,18 +33,18 @@ class Main {
 	}
 
 	static function main() {
-		Sys.println(shape(Labeled({label: "box"}, 0)));
-		Sys.println(shape(Labeled({label: "box"}, 3)));
-		Sys.println(shape(Labeled(null, 0)));
-		Sys.println(shape(Labeled(null, 2)));
-		Sys.println(shape(Plain));
-		Sys.println(tuple({label: "x"}, 5));
-		Sys.println(tuple({label: "on"}, 0));
-		Sys.println(tuple({label: "on"}, 2));
-		Sys.println(tuple(null, 0));
-		Sys.println(tuple(null, 4));
-		Sys.println(statement({label: "a"}, 1));
-		Sys.println(statement({label: "b"}, 2));
-		Sys.println(statement(null, 1));
+		println(shape(Labeled({label: "box"}, 0)));
+		println(shape(Labeled({label: "box"}, 3)));
+		println(shape(Labeled(null, 0)));
+		println(shape(Labeled(null, 2)));
+		println(shape(Plain));
+		println(tuple({label: "x"}, 5));
+		println(tuple({label: "on"}, 0));
+		println(tuple({label: "on"}, 2));
+		println(tuple(null, 0));
+		println(tuple(null, 4));
+		println(statement({label: "a"}, 1));
+		println(statement({label: "b"}, 2));
+		println(statement(null, 1));
 	}
 }

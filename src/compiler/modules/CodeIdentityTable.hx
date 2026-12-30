@@ -8,6 +8,8 @@ import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.StdlibNames;
 import compiler.core.TextDigest;
+import runtime.ValueText;
+import std.text.Format;
 import std.text.StringBuilder;
 
 /**
@@ -58,13 +60,13 @@ class CodeIdentityTable {
 			return;
 		var lines:Array<String> = [];
 		var members = [for (name in computed.keys()) name];
-		members.sort(Reflect.compare);
+		std.Comparison.sort(members);
 		for (name in members) {
 			var state = modules.get(name);
 			if (state == null)
 				throw new InternalError('Missing module "$name" while writing the identity graph');
 			var imports = [for (dependency in state.dependencies) if (computed.exists(dependency)) dependency];
-			imports.sort(Reflect.compare);
+			std.Comparison.sort(imports);
 			lines.push(name + "\t" + imports.join(","));
 		}
 		DiskFiles.writeText(path, lines.join("\n") + "\n");
@@ -76,12 +78,12 @@ class CodeIdentityTable {
 		if (opened == null || begin == null || end == null || end.isBefore(begin))
 			throw new InternalError('Module "${StdlibNames.CODE_IDENTITY_TABLE}" has no identity markers');
 		var names = [for (name in identities.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var lines = new StringBuilder();
 		for (name in names) {
 			lines.append(name);
 			lines.append("\\t");
-			lines.append(Std.string(identities.get(name)));
+			lines.append(ValueText.of(identities.get(name)));
 			lines.append("\\n");
 		}
 		return opened.before + BEGIN + '"' + lines.toString() + '"' + template.slice(end);
@@ -99,7 +101,7 @@ class CodeIdentityTable {
 			if (name != StdlibNames.CODE_IDENTITY_TABLE && state != null && state.isSourceFile())
 				name;
 		}];
-		members.sort(Reflect.compare);
+		std.Comparison.sort(members);
 		for (name in members)
 			known.set(name, true);
 		for (name in members) {
@@ -110,7 +112,7 @@ class CodeIdentityTable {
 			for (dependency in state.dependencies)
 				if (known.exists(dependency) && targets.indexOf(dependency) < 0)
 					targets.push(dependency);
-			targets.sort(Reflect.compare);
+			std.Comparison.sort(targets);
 			edges.set(name, targets);
 		}
 		// Tarjan's strongly connected components, iteratively (a module graph can be thousands deep). A component completes
@@ -146,7 +148,7 @@ class CodeIdentityTable {
 						frames.push(next);
 						cursors.push(0);
 					} else if (onStack.exists(next))
-						low.set(current, Std.int(Math.min(requiredIndex(low, current), requiredIndex(index, next))));
+						low.set(current, Math.trunc(Math.min(requiredIndex(low, current), requiredIndex(index, next))));
 				} else {
 					if (requiredIndex(low, current) == requiredIndex(index, current)) {
 						var component:Array<String> = [];
@@ -159,7 +161,7 @@ class CodeIdentityTable {
 							if (member == current)
 								break;
 						}
-						component.sort(Reflect.compare);
+						std.Comparison.sort(component);
 						var identity = componentIdentity(modules, edges, component, componentOf, salt);
 						for (member in component) {
 							componentOf.set(member, identity);
@@ -170,7 +172,7 @@ class CodeIdentityTable {
 					cursors.pop();
 					if (frames.length > 0) {
 						var parent = frames[frames.length - 1];
-						low.set(parent, Std.int(Math.min(requiredIndex(low, parent), requiredIndex(low, current))));
+						low.set(parent, Math.trunc(Math.min(requiredIndex(low, parent), requiredIndex(low, current))));
 					}
 				}
 			}
@@ -193,7 +195,7 @@ class CodeIdentityTable {
 					outside.set(requiredIdentity(done, target), true);
 		}
 		var dependencies = [for (identity in outside.keys()) identity];
-		dependencies.sort(Reflect.compare);
+		std.Comparison.sort(dependencies);
 		for (identity in dependencies)
 			text.append("\nneeds " + identity);
 		return TextDigest.sha256(text.toString()).utf8Bytes().slice(0, 32);
@@ -264,7 +266,7 @@ class CodeIdentityTable {
 				// A module is megabytes, which a hash in Haxe would read at every start: the runtime's checksum reads it in pieces.
 				var sum = compiler.query.QueryStore.SegmentChecksum.ofFile(program);
 				hashes.push(sum == null ? "unreadable:" + program : DiskFiles.size(program) + ":"
-					+ StringTools.hex(sum.first, 8) + StringTools.hex(sum.second, 8));
+					+ Format.hex(sum.first, 8).toUpperCase() + Format.hex(sum.second, 8).toUpperCase());
 			}
 		} catch (_:Exception) {
 			hashes.push("unreadable:" + program);
@@ -276,7 +278,7 @@ class CodeIdentityTable {
 
 	static function hashTree(directory:String, into:Array<String>):Void {
 		var entries = DiskFiles.readDirectory(directory);
-		entries.sort(Reflect.compare);
+		std.Comparison.sort(entries);
 		for (entry in entries) {
 			var path = directory + "/" + entry;
 			if (DiskFiles.isDirectory(path))

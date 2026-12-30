@@ -9,7 +9,8 @@ escaping to heap memory; the checksum consumes the objects. This includes initia
 loop work and GC, so ns/iteration is not isolated allocator latency. Verify actual allocation instructions in
 optimized code before comparing. The programs are benchmarks, not normal test-suite fixtures.
 
-Compile Haxeon with the usual compiler CLI, entry `AllocationBench`, root `benchmarks/bump-allocation`.
+Compile Haxeon with the usual compiler CLI, entry `AllocationBench`, root `benchmarks/bump-allocation/haxeon`. The file
+beside this one is the same program for stock Haxe and the reference checksums; keep the two in step.
 For the independent reference:
 
 ```sh

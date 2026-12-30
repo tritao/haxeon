@@ -39,8 +39,8 @@ class GenericCallbackContextMain {
 		compiler.update("Main.hx", valid);
 		compiler.compile("Main");
 		for (invalid in [
-			StringTools.replace(valid, "value.dispose(); }).value", "value.missing(); }).value"),
-			StringTools.replace(valid, "function(value) { value.dispose(); }", "function(value:String) {}")
+			valid.replace("value.dispose(); }).value", "value.missing(); }).value"),
+			valid.replace("function(value) { value.dispose(); }", "function(value:String) {}")
 		]) {
 			for (candidate in [compiler, new Compiler("stdlib")]) {
 				candidate.update("Main.hx", invalid);
@@ -59,6 +59,6 @@ class GenericCallbackContextMain {
 			if (GeneratedProgramRunner.exitCode(compiler.compile("Main")) != 42)
 				throw "Restoring generic callback context failed";
 		}
-		Sys.println("PASS: generic factory/disposer context, order, runtime and incremental rejection/restoration");
+		println("PASS: generic factory/disposer context, order, runtime and incremental rejection/restoration");
 	}
 }

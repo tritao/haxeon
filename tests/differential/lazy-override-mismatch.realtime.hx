@@ -14,6 +14,6 @@ class Derived extends Base {
 
 class Main {
 	static function main() {
-		Sys.println(new Derived().value());
+		println(new Derived().value());
 	}
 }

@@ -1,4 +1,4 @@
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 function main():Int {
 	var bytes = Bytes.alloc(6);
@@ -33,12 +33,12 @@ function main():Int {
 	var boundsCaught = false, readCaught = false;
 	try {
 		bytes.set(bytes.length, 1);
-	} catch (error:haxe.Exception) {
+	} catch (error:Exception) {
 		boundsCaught = error.message.contains("outside the bytes");
 	}
 	try {
 		_ = bytes.get(bytes.length);
-	} catch (error:haxe.Exception) {
+	} catch (error:Exception) {
 		readCaught = error.message.contains("outside the bytes");
 	}
 	return bytes.length == 6 && bytes.get(2) == 7 && bytes.get(3) == 42 && copy.get(0) == 9

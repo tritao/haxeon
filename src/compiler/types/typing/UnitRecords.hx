@@ -175,7 +175,7 @@ class UnitRecords {
 			return result;
 		for (unit => uses in units) {
 			var types = uses.types, names = [for (name in types.keys()) name];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			var ordered:Array<compiler.types.TypedAst.TypedAnonymous> = [];
 			for (name in names) {
 				var fields = types.get(name);

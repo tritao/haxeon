@@ -1,42 +1,43 @@
-import haxe.Json;
+import compiler.core.DynamicJson;
+import runtime.DynamicAccess;
 
 function main():Int {
 	var parsed:Dynamic =
-		Json.parse(' {"é水":"🙂", "escaped":"a\\nb\\t\\\"c", "unicode":"\\u00e9\\u6c34", "pair":"\\ud83d\\ude42", "n":-1.25e-3} ');
-	if (Reflect.field(parsed, "é水") != "🙂")
+		DynamicJson.parse(' {"é水":"🙂", "escaped":"a\\nb\\t\\\"c", "unicode":"\\u00e9\\u6c34", "pair":"\\ud83d\\ude42", "n":-1.25e-3} ');
+	if (DynamicAccess.field(parsed, "é水") != "🙂")
 		return 1;
-	if (Reflect.field(parsed, "escaped") != "a\nb\t\"c")
+	if (DynamicAccess.field(parsed, "escaped") != "a\nb\t\"c")
 		return 2;
-	if (Reflect.field(parsed, "unicode") != "é水")
+	if (DynamicAccess.field(parsed, "unicode") != "é水")
 		return 3;
-	if (Reflect.field(parsed, "pair") != "🙂")
+	if (DynamicAccess.field(parsed, "pair") != "🙂")
 		return 4;
-	var number:Float = Reflect.field(parsed, "n");
+	var number:Float = DynamicAccess.field(parsed, "n");
 	if (Math.abs(number + 0.00125) > 1e-12)
 		return 5;
-	var numbers:Dynamic = Json.parse('{"maxInt":2147483647,"minInt":-2147483648,"negZero":-0,"u31":2147483648,'
+	var numbers:Dynamic = DynamicJson.parse('{"maxInt":2147483647,"minInt":-2147483648,"negZero":-0,"u31":2147483648,'
 		+ '"belowMin":-2147483649,"bytes":4294967296,"safeMax":9007199254740991,'
 		+ '"wholeFloat":1.0,"expInt":1e5}');
-	var maxInt:Dynamic = Reflect.field(numbers, "maxInt"),
-		minInt:Dynamic = Reflect.field(numbers, "minInt"),
-		negZero:Dynamic = Reflect.field(numbers, "negZero"),
-		u31:Dynamic = Reflect.field(numbers, "u31"),
-		belowMin:Dynamic = Reflect.field(numbers, "belowMin"),
-		bytes:Dynamic = Reflect.field(numbers, "bytes"),
-		safeMax:Dynamic = Reflect.field(numbers, "safeMax"),
-		wholeFloat:Dynamic = Reflect.field(numbers, "wholeFloat"),
-		expInt:Dynamic = Reflect.field(numbers, "expInt");
-	if (!Std.isOfType(maxInt, Int) || maxInt != 2147483647 || !Std.isOfType(minInt, Int) || minInt != -2147483648
-		|| !Std.isOfType(negZero, Int) || negZero != 0)
+	var maxInt:Dynamic = DynamicAccess.field(numbers, "maxInt"),
+		minInt:Dynamic = DynamicAccess.field(numbers, "minInt"),
+		negZero:Dynamic = DynamicAccess.field(numbers, "negZero"),
+		u31:Dynamic = DynamicAccess.field(numbers, "u31"),
+		belowMin:Dynamic = DynamicAccess.field(numbers, "belowMin"),
+		bytes:Dynamic = DynamicAccess.field(numbers, "bytes"),
+		safeMax:Dynamic = DynamicAccess.field(numbers, "safeMax"),
+		wholeFloat:Dynamic = DynamicAccess.field(numbers, "wholeFloat"),
+		expInt:Dynamic = DynamicAccess.field(numbers, "expInt");
+	if (!(maxInt is Int) || maxInt != 2147483647 || !(minInt is Int) || minInt != -2147483648
+		|| !(negZero is Int) || negZero != 0)
 		return 11;
 	var u31f:Float = u31, belowMinf:Float = belowMin, bytesf:Float = bytes, safeMaxf:Float = safeMax;
-	if (Std.isOfType(u31, Int) || !Std.isOfType(u31, Float) || u31f != 2147483648.0
-		|| Std.isOfType(belowMin, Int) || !Std.isOfType(belowMin, Float) || belowMinf != -2147483649.0
-		|| Std.isOfType(bytes, Int) || bytesf != 4294967296.0
-		|| Std.isOfType(safeMax, Int) || safeMaxf != 9007199254740991.0)
+	if ((u31 is Int) || !(u31 is Float) || u31f != 2147483648.0
+		|| (belowMin is Int) || !(belowMin is Float) || belowMinf != -2147483649.0
+		|| (bytes is Int) || bytesf != 4294967296.0
+		|| (safeMax is Int) || safeMaxf != 9007199254740991.0)
 		return 12;
-	if (Std.isOfType(wholeFloat, Int) || !Std.isOfType(wholeFloat, Float) || Std.isOfType(expInt, Int)
-		|| !Std.isOfType(expInt, Float))
+	if ((wholeFloat is Int) || !(wholeFloat is Float) || (expInt is Int)
+		|| !(expInt is Float))
 		return 13;
 	for (invalid in [
 		'"\\ud800"',
@@ -53,7 +54,7 @@ function main():Int {
 	]) {
 		var rejected = false;
 		try
-			Json.parse(invalid)
+			DynamicJson.parse(invalid)
 		catch (_:Dynamic)
 			rejected = true;
 		if (!rejected)
@@ -78,6 +79,6 @@ function main():Int {
 		large.append('"é水🙂"');
 	}
 	large.append("]");
-	var values:Array<Dynamic> = cast Json.parse(large.toString());
+	var values:Array<Dynamic> = cast DynamicJson.parse(large.toString());
 	return values.length == 10000 && values[9999] == "é水🙂" ? 42 : 7;
 }

@@ -17,7 +17,6 @@ import compiler.types.TypedAst.TypedProgram;
  * to check the typing or run the passes it checks. The source goes through the compiler's own frontend (`Compiler.analyze`):
  * its names resolve as a build resolves them, the prelude and the standard library (`stdlib`, as the command line's default)
  * included, and an error is thrown as a build's is. `options` are the build's options, the command line's defaults when
- * left out: a source written against the legacy Haxe 4 modules takes `compatHaxe`, as a build of it does (ADR 0047).
  */
 class Frontend {
 	/** `source`'s IR for `profile`, portable by default. */
@@ -83,7 +82,6 @@ class Frontend {
 				compiler:Compiler
 			} {
 		var compiler = new Compiler("stdlib"), defines = BackendTargets.defines(target);
-		compiler.options = new CompileOptions({compatHaxe: true});
 		if (nativeAbi != null)
 			defines.push("native-abi-target=" + nativeAbi);
 		compiler.configure("frontend-" + target, "frontend", defines);

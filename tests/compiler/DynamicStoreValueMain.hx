@@ -40,6 +40,6 @@ class DynamicStoreValueMain {
 			if (exit != 42)
 				throw 'a store into a Dynamic place gave $exit: $body';
 		}
-		Sys.println("PASS: stores into Dynamic places used as values");
+		println("PASS: stores into Dynamic places used as values");
 	}
 }

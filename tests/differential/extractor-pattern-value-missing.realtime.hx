@@ -5,6 +5,6 @@ class Main {
 		var label = switch values {
 			case _.length => 2: "two";
 		};
-		Sys.println(label);
+		println(label);
 	}
 }

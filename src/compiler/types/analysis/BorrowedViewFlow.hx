@@ -13,6 +13,8 @@ import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedSwitchArm;
 import compiler.types.TypedAst.TypedSwitchCase;
+import runtime.NumberText;
+import runtime.ValueText;
 
 /** An owner a cleanup of an `async` body ends when it runs: `rest` is the path to it from `local`, `.field` for each field. */
 typedef EndedOwner = {
@@ -221,7 +223,7 @@ class BorrowedViewFlow {
 			roots.push(local);
 			numbers.set(local, number);
 		}
-		return Std.string(number);
+		return ValueText.of(number);
 	}
 
 	/** Names the object `value` reads: a local's number, or a static field, and `.field` for each field from there. Null for others. */
@@ -267,7 +269,7 @@ class BorrowedViewFlow {
 			// A module's variables are fields of a class the compiler makes.
 			return owner.contains("$fields") ? name : '$owner.$name';
 		}
-		var number = Std.parseInt(root);
+		var number = NumberText.parseIntPrefix(root);
 		return (number == null ? root : nameOf(roots[number])) + rest;
 	}
 
@@ -344,8 +346,8 @@ class BorrowedViewFlow {
 		if (origins != null)
 			known.origins.set(local, origins);
 		if (alias != null && !within(alias, ownPath(local))) {
-			var number = Std.parseInt(alias),
-				source = number == null || alias != Std.string(number) ? null : roots[number];
+			var number = NumberText.parseIntPrefix(alias),
+				source = number == null || alias != ValueText.of(number) ? null : roots[number];
 			// The lowering of an `async` body puts a value in a slot from a temporary, which then is the other name of the local.
 			if (local.asyncSlot != null && source != null && source.asyncSlot == null
 				&& nameOf(source).startsWith(AsyncPlan.PREFIX))
@@ -407,7 +409,8 @@ class BorrowedViewFlow {
 		var known = facts;
 		if (known == null)
 			return;
-		var dot = path.find("."), number = Std.parseInt(dot == null ? path : path.slice(path.startIndex(), dot));
+		var dot = path.find("."),
+			number = NumberText.parseIntPrefix(dot == null ? path : path.slice(path.startIndex(), dot));
 		if (number != null && !path.contains(":"))
 			endings.push({local: roots[number], rest: dot == null ? "" : path.slice(dot), method: method});
 		var by = '${display(path)}.$method()';

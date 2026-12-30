@@ -11,6 +11,7 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.typing.enums.EnumRuntimeType;
+import runtime.ValueText;
 
 /** A concrete descriptor must describe every case, even if its constructor never used T. */
 class EnumPayloadMetadataMain {
@@ -75,7 +76,7 @@ class EnumPayloadMetadataMain {
 				if (!IrVerifier.sameType(entry.cases[0].params[0], I32)
 					|| !IrVerifier.sameType(entry.cases[1].params[0], Enum(SymbolTable.intern(entry.name)))
 					|| !IrVerifier.sameType(entry.cases[1].params[1], Enum(SymbolTable.intern(entry.name))))
-					throw 'Regular recursive generic enum should keep typed slots: ${entry.name} cases=${Std.string(entry.cases)}';
+					throw 'Regular recursive generic enum should keep typed slots: ${entry.name} cases=${ValueText.of(entry.cases)}';
 			}
 			if (origin == "Growing" && entry.name != "Growing") {
 				growingChecked = true;
@@ -130,19 +131,19 @@ class EnumPayloadMetadataMain {
 		compiler.update("Value.hx", declaration);
 		compiler.update("Other.hx", "class Other { public static function code():Int return 1; }");
 		compiler.update("Main.hx",
-			StringTools.replace(body, "size(a) + switch", "Other.code() - 1 + size(a) + switch"));
+			body.replace("size(a) + switch", "Other.code() - 1 + size(a) + switch"));
 		check(compiler.compile("Main").ir);
 		compiler.update("Other.hx", "class Other { public static function code():Int return 2; }");
 		check(compiler.compile("Main").ir);
-		compiler.update("Value.hx", StringTools.replace(declaration, "Items(values:Array<T>);",
-			"Items(values:Array<T>); Again(value:Value<T>);"));
+		compiler.update("Value.hx",
+			declaration.replace("Items(values:Array<T>);", "Items(values:Array<T>); Again(value:Value<T>);"));
 		check(compiler.compile("Main").ir, true, false);
-		compiler.update("Value.hx", StringTools.replace(declaration, "Items(values:Array<T>);",
-			"Items(values:Array<T>); Again(value:Value<Array<T>>);"));
+		compiler.update("Value.hx",
+			declaration.replace("Items(values:Array<T>);", "Items(values:Array<T>); Again(value:Value<Array<T>>);"));
 		check(compiler.compile("Main").ir, true, true);
 		compiler.update("Value.hx", declaration);
 		check(compiler.compile("Main").ir);
-		Sys.println("PASS: concrete enum payload types and recursive decisions survive cached callers and canonical IR");
+		println("PASS: concrete enum payload types and recursive decisions survive cached callers and canonical IR");
 	}
 
 	static function name(argument:CompilerType):String return Needed.present(EnumRuntimeType.name(TInstance(NominalKind.Enum,

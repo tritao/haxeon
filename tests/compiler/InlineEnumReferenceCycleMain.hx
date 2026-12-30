@@ -6,6 +6,10 @@ import compiler.backend.wasm.WasmBackend;
 import compiler.ir.Ir;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * Reference cycles have finite inline size; their payloads remain traced through a carrier's only root. Compiled as a build
@@ -91,7 +95,7 @@ function main():Int {
 	static function main():Void {
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true]) check(target, inlining);
-		Sys.println("PASS: reference-cycle enum carriers are inline, allocation-free and GC-rooted on all targets");
+		println("PASS: reference-cycle enum carriers are inline, allocation-free and GC-rooted on all targets");
 	}
 
 	static function check(target:String, inlining:Bool):Void {
@@ -115,10 +119,10 @@ function main():Int {
 			lanes).shape("Links");
 		if (shape == null || shape.references != 1 || shape.scalarWords != 1)
 			throw 'Links lost its one-reference, one-word inline layout on $target inline=$inlining';
-		var temp = Sys.getEnv("TMPDIR"), directory = temp == null || temp == "" ? "/tmp" : temp;
-		var path = directory + "/reference-cycle-" + Std.random(0x7fffffff) + "-" + target + "-" + inlining
+		var temp = Environment.variable("TMPDIR"), directory = temp == null || temp == "" ? "/tmp" : temp;
+		var path = directory + "/reference-cycle-" + SystemRandom.next(0x7fffffff) + "-" + target + "-" + inlining
 			+ (target == "hl" ? ".hl" : ".wasm");
-		sys.io.File.saveBytes(path, target == "hl"
+		HostFiles.writeBytes(path, target == "hl"
 			? compiled.artifact.hashLink().hashLinkBytes().toBytes()
 			: new WasmBackend().compile(compiled.ir, {
 				target: target == "wasm32" ? Wasm32 : WasmGc,
@@ -136,12 +140,16 @@ function main():Int {
 			+ 'const count=e.__allocation_count||e["haxeon.memory.allocation_count"];'
 			+ 'for(const n of [8,1024]){const before=count();for(let i=0;i<n;i++)if(e["Census.probe"]()!==42)throw Error("payload");'
 			+ 'if(count()!==before)throw Error("reference-cycle carrier allocated "+(count()-before)+" objects for "+n+" calls");}';
-		var status = Sys.command(target == "hl" ? TestHashLink.vm() : "node",
-			target == "hl" ? [path] : ["--expose-gc", "-e", js, path]);
-		sys.FileSystem.deleteFile(path);
+		var status = ProcessStatus.run(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			"--expose-gc",
+			"-e",
+			js,
+			path
+		]);
+		HostFiles.deleteFile(path);
 		if (status != (target == "hl" ? 42 : 0))
 			throw 'Reference-cycle carriers failed on $target inline=$inlining ($status)';
-		Sys.println(target + " inline=" + inlining
+		println(target + " inline=" + inlining
 			+ ": rooted array/function/object payloads; zero objects for 8/1024 copies");
 	}
 }

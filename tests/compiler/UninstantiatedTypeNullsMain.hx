@@ -294,6 +294,6 @@ class UninstantiatedTypeNullsMain {
 			"branch filtering must preserve contributions from skipped creators");
 		warmEdits(objects, interfaces, creator, deadCreator);
 		heldTypes(objects, interfaces, creator, deadCreator);
-		Sys.println("PASS: uninstantiated type nulls fold enums, classes, and interfaces soundly");
+		println("PASS: uninstantiated type nulls fold enums, classes, and interfaces soundly");
 	}
 }

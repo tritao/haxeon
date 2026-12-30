@@ -1,4 +1,4 @@
-import haxe.ds.ObjectMap;
+import runtime.ObjectMap;
 
 struct IdentityValue {
 	public var value:Int;

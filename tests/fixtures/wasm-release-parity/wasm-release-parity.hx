@@ -1,6 +1,7 @@
 // What release builds rewrite, printed, so a wrong value shows as a differing line (tests/wasm/test-wasm-release-parity.sh):
 // checks a loop proves, functions and types nothing reaches and the indexes left over, closures, generics, enums, exceptions,
 // dispatch and collections.
+import std.Exception;
 import std.memory.Arena;
 
 interface Shape {
@@ -115,8 +116,8 @@ function thrown(limit:Int):String {
 		try {
 			defer cleaned++;
 			if (i % 3 == 0)
-				throw new haxe.Exception('at $i');
-		} catch (error:haxe.Exception) {
+				throw new Exception('at $i');
+		} catch (error:Exception) {
 			caught += error.message.byteLength();
 		}
 	}
@@ -155,7 +156,7 @@ function main():Int {
 		[1, 2, 3][3] = 0;
 		var values = [1];
 		println("" + values[5]);
-	} catch (error:haxe.Exception) {
+	} catch (error:Exception) {
 		println("out of range");
 	}
 	return 42;

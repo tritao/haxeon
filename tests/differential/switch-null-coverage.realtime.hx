@@ -1,5 +1,7 @@
 // Haxe's rule for null in a switch without a default: the switch's own subject need not match null (a null subject fails
 // with a null access), while a nullable enum or Bool switched below it, by a tuple column or a constructor argument, must.
+import runtime.ValueText;
+
 enum Instruction {
 	Move(target:Int);
 	Halt;
@@ -15,15 +17,15 @@ class Main {
 	static function statement(instruction:Null<Instruction>):Void {
 		switch instruction {
 			case Move(target):
-				Sys.println('move $target');
+				println('move $target');
 			case Halt:
-				Sys.println("halt");
+				println("halt");
 			case Wait(Jump(target)):
-				Sys.println('wait, jump $target');
+				println('wait, jump $target');
 			case Wait(Return):
-				Sys.println("wait, return");
+				println("wait, return");
 			case Wait(null):
-				Sys.println("wait, nothing");
+				println("wait, nothing");
 		}
 	}
 
@@ -78,32 +80,32 @@ class Main {
 		statement(Wait(null));
 		try {
 			statement(null);
-			Sys.println("statement fell through");
+			println("statement fell through");
 		} catch (error:Dynamic) {
-			Sys.println('statement: ${Std.string(error)}');
+			println('statement: ${ValueText.of(error)}');
 		}
-		Sys.println(expression(Wait(null)));
+		println(expression(Wait(null)));
 		try {
-			Sys.println(expression(null));
+			println(expression(null));
 		} catch (error:Dynamic) {
-			Sys.println('expression: ${Std.string(error)}');
+			println('expression: ${ValueText.of(error)}');
 		}
-		Sys.println(returns(Move(4)));
-		Sys.println(returns(Halt));
+		println(returns(Move(4)));
+		println(returns(Halt));
 		try {
-			Sys.println(returns(null));
+			println(returns(null));
 		} catch (error:Dynamic) {
-			Sys.println('returns: ${Std.string(error)}');
+			println('returns: ${ValueText.of(error)}');
 		}
-		Sys.println(pair(Move(1), Jump(3)));
-		Sys.println(pair(Move(1), Return));
-		Sys.println(pair(Move(1), null));
-		Sys.println(pair(Halt, null));
-		Sys.println(terminatorFirst(Halt, Return));
-		Sys.println(terminatorFirst(Move(1), Jump(1)));
-		Sys.println(flag(Halt, true));
-		Sys.println(flag(Halt, false));
-		Sys.println(flag(Halt, null));
-		Sys.println(flag(Move(1), null));
+		println(pair(Move(1), Jump(3)));
+		println(pair(Move(1), Return));
+		println(pair(Move(1), null));
+		println(pair(Halt, null));
+		println(terminatorFirst(Halt, Return));
+		println(terminatorFirst(Move(1), Jump(1)));
+		println(flag(Halt, true));
+		println(flag(Halt, false));
+		println(flag(Halt, null));
+		println(flag(Move(1), null));
 	}
 }

@@ -1,6 +1,7 @@
 package driver;
 
 import platform.HostSystem;
+import std.Exception;
 import std.fs.Files;
 import std.fs.Path;
 import std.io.BufferedReader;

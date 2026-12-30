@@ -6,8 +6,7 @@ Phase 1 (`Type.enumConstructor`, `Type.enumParameters`, Haxe's `EnumValueTools`)
 Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named as a value is its descriptor
 (`Class<T>`, `Enum<T>`), and `getClassName`, `getEnumName`, `getSuperClass`, `getInstanceFields`, `getClassFields`,
 `getEnumConstructs`, `getClass`, `getEnum` and `typeof` (with `ValueType`) are ordinary code in `stdlib/Type.hx`.
-`createInstance` with an array literal and `createEmptyInstance` are folded on a class named where they are called
-(`TypeReflection`), and run on a class held as a value since phase 3, which also brought `resolveClass` and `resolveEnum`. `enumIndex`, `enumConstructor` and
+`runtime.ClassOf.createInstance` and `createEmptyInstance` run on a class held as a value since phase 3, which also brought `resolveClass` and `resolveEnum`. `enumIndex`, `enumConstructor` and
 `enumParameters` on `Dynamic` are ordinary code over `runtime.EnumOf`, whose natives the compiler makes per program beside
 `__type_enum_of`: an exact test against each enum (specializations first), then the case index, or a call of the enum's
 argument reader. The reader is typed from the same code as the static `enumParameters` (`EnumReflection.parameters`), so
@@ -106,12 +105,10 @@ code in `stdlib/runtime/EnumOf.hx`, which `Type` and `haxe.EnumTools` call, over
     only the modules it reaches. `resolveClass` of an enum, and `resolveEnum` of a class, is null.
   - The resolvers are made before the descriptors are known, so the descriptors they give are among the program's, with
     their bases; a program that never calls them has neither the natives nor any descriptor more.
-- **Making an object of a held class** (`Type.createInstance(c, args)`, `Type.createEmptyInstance(c)`, with `c` a
-  `Class<T>`): `Type` declares both as intrinsics, without a body (`StdlibNames`). The typer expands every call
-  (`TypeReflection`): on a class named where it is written, with `createInstance`'s arguments an array literal, to the
-  construction (`new`, or the object made without its constructor), which needs no descriptor; on any other, checked against
-  `Type`'s declaration as the held enum calls are, to a call of `runtime.ClassOf.createInstance` or `createEmptyInstance`.
-  Those call `runtime.ClassOf.create` and `createEmpty`, whose natives (`__type_class_create`,
+- **Making an object of a held class** (`runtime.ClassOf.createInstance(c, args)`, `createEmptyInstance(c)`, with `c` a
+  `Class<T>`): ordinary generic functions, on a class named where they are called as on any other. Strict null safety checks
+  a `createEmptyInstance` of a named class where it is written (`TypeReflection.checkEmptyCreation`). They call
+  `runtime.ClassOf.create` and `createEmpty`, whose natives (`__type_class_create`,
   `__type_class_create_empty`) are made per program that calls them (`IrTypeDescriptors.classCreate`), as the enum one is:
   they compare the held descriptor with each class descriptor the program has and call that class's **creator**.
   - A creator (`$class-create:`, `$class-create-empty:`; provider operations `reflect-construct`,

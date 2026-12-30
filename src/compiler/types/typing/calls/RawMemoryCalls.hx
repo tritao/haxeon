@@ -21,6 +21,7 @@ import compiler.types.typing.FlatLayouts;
 import compiler.types.typing.FlatLayouts.FlatStructLayout;
 import compiler.types.typing.TypeRepresentation;
 import compiler.types.typing.TypingSession;
+import runtime.ValueText;
 
 /**
  * Native memory (`CallResolver`): `RawPtr` methods and operations by the pointee's native layout, frame bytes, and `Span`
@@ -201,7 +202,7 @@ class RawMemoryCalls {
 			var context = session.currentContext,
 				substitutions = [
 					for (parameter in context.typeSubstitutions.keys())
-						'$parameter=${Std.string(context.typeSubstitutions.get(parameter))}'
+						'$parameter=${ValueText.of(context.typeSubstitutions.get(parameter))}'
 				].join(", ");
 			fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'RawPtr.offset needs a concrete element layout, got Dynamic while typing "${context.functionName}" (substitutions: [$substitutions])',

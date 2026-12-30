@@ -61,7 +61,7 @@ class ParserRecoveryMain {
 		assertDeferSyntax();
 		assertTruncationRecovery();
 		assertRepairedSyntaxTyping();
-		Sys.println("PASS: incomplete member and type recovery support completion");
+		println("PASS: incomplete member and type recovery support completion");
 	}
 
 	static function assertDeferSyntax():Void {

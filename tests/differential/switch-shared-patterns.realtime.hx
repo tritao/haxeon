@@ -45,9 +45,9 @@ class Main {
 	}
 
 	static function main() {
-		Sys.println([guarded(A(1)), guarded(B(5)), guarded(P(9, 2)), guarded(Q(9, 2)), guarded(W(B(7))),
+		println([guarded(A(1)), guarded(B(5)), guarded(P(9, 2)), guarded(Q(9, 2)), guarded(W(B(7))),
 			guarded(C)].join(","));
-		Sys.println([statements(A(3)), statements(W(B(4))), statements(C)].join(","));
-		Sys.println([captured(A(1)), captured(B(2)), captured(C)].join(","));
+		println([statements(A(3)), statements(W(B(4))), statements(C)].join(","));
+		println([captured(A(1)), captured(B(2)), captured(C)].join(","));
 	}
 }

@@ -6,6 +6,9 @@ import compiler.ir.Ir;
 import compiler.ir.IrOpcode;
 import compiler.ir.passes.IrTargetLowering;
 import compiler.ir.passes.objects.IrObjectReflection;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * Verifies that `runtime.DynamicAccess.setField` on a provably fresh dynamic object literal (`{}`) lowers to
@@ -18,7 +21,7 @@ class FreshDynamicObjectSetFieldMain {
 		checkPhiOfFreshDynamicObjects();
 		checkParameterGuardKept();
 		checkConditionalReassignGuardKept();
-		Sys.println("PASS: fresh dynamic object setField lowering and soundness");
+		println("PASS: fresh dynamic object setField lowering and soundness");
 	}
 
 	static function checkFreshDynamicObject():Void {
@@ -67,7 +70,7 @@ class FreshDynamicObjectSetFieldMain {
 			+ '  var b = new Box();\n'
 			+ '  var o = build(["a", "b", "$$haxeonObservableState"], [1, b.label, 123]);\n'
 			+ '  if (o.a != 1 || o.b != "ok" || o.constKey != 7) return 1;\n'
-			+ '  if (Reflect.fields(o).length != 3) return 2;\n'
+			+ '  if (runtime.DynamicAccess.fields(o).length != 3) return 2;\n'
 			+ '  return 42;\n'
 			+ '}\n';
 		var readSession = compileSession("fresh-dynamic-object-setfield-read", readbackSource);
@@ -118,7 +121,7 @@ class FreshDynamicObjectSetFieldMain {
 			+ 'function main():Int {\n'
 			+ '  var b = new Box();\n'
 			+ '  var caught = 0;\n'
-			+ '  try { mutate(b); } catch (_:haxe.Exception) { caught++; }\n'
+			+ '  try { mutate(b); } catch (_:std.Exception) { caught++; }\n'
 			+ '  return caught == 1 ? 42 : 1;\n'
 			+ '}\n';
 		var session = compileSession("param-setfield-guard", source);
@@ -142,7 +145,7 @@ class FreshDynamicObjectSetFieldMain {
 			+ '  var b = new Box();\n'
 			+ '  var caught = 0;\n'
 			+ '  mutate(false, b);\n'
-			+ '  try { mutate(true, b); } catch (_:haxe.Exception) { caught++; }\n'
+			+ '  try { mutate(true, b); } catch (_:std.Exception) { caught++; }\n'
 			+ '  return caught == 1 ? 42 : 1;\n'
 			+ '}\n';
 		var session = compileSession("reassign-setfield-guard", source);
@@ -155,14 +158,14 @@ class FreshDynamicObjectSetFieldMain {
 	static function compileSession(name:String, source:String):Compiler {
 		var session = new Compiler("stdlib");
 		session.configure(name + "-hl", name, BackendTargets.defines("hl"));
-		session.options = new CompileOptions({inlining: true, compatHaxe: true});
+		session.options = new CompileOptions({inlining: true});
 		session.update("Main.hx", source);
 		return session;
 	}
 
 	static function assertNoReflectSetFieldHelpers(program:IrProgram, context:String):Void {
 		for (fn in program.functions)
-			if (StringTools.startsWith(fn.name, "__reflect_set_field."))
+			if (fn.name.startsWith("__reflect_set_field."))
 				throw 'Unexpected per-class helper ${fn.name} for $context';
 	}
 
@@ -182,21 +185,21 @@ class FreshDynamicObjectSetFieldMain {
 			debugNames: true,
 			sources: session.sourceAnchors()
 		}).bytes;
-		var temp = Sys.getEnv("TMPDIR") ?? "out";
-		var path = temp + "/" + name + "-" + Std.random(0x7fffffff) + ".hl";
-		sys.io.File.saveBytes(path, binary);
+		var temp = Environment.variable("TMPDIR") ?? "out";
+		var path = temp + "/" + name + "-" + SystemRandom.next(0x7fffffff) + ".hl";
+		HostFiles.writeBytes(path, binary);
 		try {
-			var child = new sys.io.Process(TestHashLink.vm(), [path]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var child = new TestProcess(TestHashLink.vm(), [path]);
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != 42)
 				throw '$name exited $status: $output$error';
-		} catch (error:haxe.Exception) {
-			if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
+		} catch (error:Exception) {
+			if (HostFiles.exists(path)) HostFiles.deleteFile(path);
 			throw error;
 		}
-		sys.FileSystem.deleteFile(path);
+		HostFiles.deleteFile(path);
 	}
 }

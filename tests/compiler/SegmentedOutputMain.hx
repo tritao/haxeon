@@ -36,6 +36,6 @@ class SegmentedOutputMain {
 		SegmentedOutput.writeStream(new SegmentedBytes(), out);
 		if (out.bytes.length != 0)
 			throw "no segments write nothing";
-		Sys.println("PASS: SegmentedOutput");
+		println("PASS: SegmentedOutput");
 	}
 }

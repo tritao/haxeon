@@ -315,12 +315,12 @@ class NonEscapingLambdaInlineMain {
 			HlValidator.validate(HlLower.lower(program));
 
 			// Warm incremental edit with --check-reuse.
-			session.update("Main.hx", StringTools.replace(source, "sumWithCapture(5, 3)", "sumWithCapture(5, 4)"));
+			session.update("Main.hx", source.replace("sumWithCapture(5, 3)", "sumWithCapture(5, 4)"));
 			var warmed = session.compile("Main").ir;
 			IrVerifier.verify(warmed);
 			if (new IrInterpreter(warmed).run("Main.main") != 304)
 				throw 'Warm edit produced wrong result (inlining=$inlining)';
 		}
-		Sys.println("PASS: non-escaping lambda inlining and closure/environment elision");
+		println("PASS: non-escaping lambda inlining and closure/environment elision");
 	}
 }

@@ -1,5 +1,6 @@
 package compiler.compilation;
 
+import compiler.core.HostEnv;
 import compiler.compilation.LoweringFacts.OwnerReader;
 import compiler.core.ErrorStream;
 import compiler.semantic.UnitKind;
@@ -350,7 +351,6 @@ class FrontendTypingPhase {
 					reverseTypingOrder: context.options.reverseTypingOrder,
 					nullSafety: context.options.nullSafety,
 					lambdaTrailingValues: context.options.lambdaTrailingValues,
-					compatHaxe: context.options.compatHaxe,
 					everyMember: context.livePatching,
 					defaults: selectedDefaults(build),
 					// The editor indexes the bodies checked alone, and lint reads them.
@@ -428,7 +428,7 @@ class FrontendTypingPhase {
 					}
 				}
 				if (addedAnon)
-					typedNew.anonymousTypes.sort((left, right) -> Reflect.compare(left.name, right.name));
+					typedNew.anonymousTypes.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 			}
 			build.typedNew = typedNew;
 			context.state.lastBuild.anonymousTypes = typedNew.anonymousTypes;
@@ -439,7 +439,7 @@ class FrontendTypingPhase {
 				verifyRestoredDeclarations(build, typedNew, allOpenedStructures);
 			build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
 			context.frontendTypedFunctions = typedNew.functions.length;
-			if (Sys.getEnv("HAXEON_DUMP_OPEN_STRUCTURES") != null) {
+			if (HostEnv.variable("HAXEON_DUMP_OPEN_STRUCTURES") != null) {
 				var count = 0;
 				for (u => shapes in typedResult.openedStructures) {
 					var list = [for (s in shapes.keys()) if (!s.startsWith("$tinst:")) s];
@@ -730,7 +730,7 @@ class FrontendTypingPhase {
 					expectedAnon.set(SymbolTable.intern(entry.name), true);
 		}
 		var expectedAnonNames = [for (k in expectedAnon.keys()) k.name()];
-		expectedAnonNames.sort(Reflect.compare);
+		std.Comparison.sort(expectedAnonNames);
 		checkSet("anonymousTypes", expectedAnonNames, [for (a in settledTyped.anonymousTypes) a.name]);
 		// A settled restart types no unit: its openings are those the restored units recorded (ADR 0040), resolved as typing's are.
 		var settledOpened = collectAllOpenedStructures(context, names, settledTyped, [], [], true),
@@ -1043,7 +1043,7 @@ class FrontendTypingPhase {
 				}
 		}
 		var anonymousNames = [for (key in anonymousByName.keys()) key.name()];
-		anonymousNames.sort(Reflect.compare);
+		std.Comparison.sort(anonymousNames);
 		var anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous> = [];
 		for (key in anonymousNames) {
 			var entry = anonymousByName.get(SymbolTable.intern(key));

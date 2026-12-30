@@ -50,29 +50,32 @@ interface Shape {}
 
 /** Called with a held class, so nothing at the call names it. */
 function make(type:Class<Dynamic>, arguments:Array<Dynamic>):Dynamic
-	return Type.createInstance(type, arguments);
+	return runtime.ClassOf.createInstance(type, arguments);
 
 function thrown(make:() -> Dynamic):String {
 	try {
 		make();
-	} catch (error:String) {
-		return error;
+	} catch (error:Exception) {
+		return error.message;
 	}
 	return "";
 }
 
+function classOf(value:Dynamic):Null<Class<Dynamic>>
+	return cast runtime.ClassOf.classOf(value);
+
 function main():Int {
 	var failures = 0;
 	var held:Class<Point> = Point;
-	var point = Type.createInstance(held, [1, 2]);
+	var point = runtime.ClassOf.createInstance(held, [1, 2]);
 	if (point.x != 1 || point.y != 2 || point.label != "none" || Point.made != 1) failures |= 1;
 	var labeled:Point = make(Point, [3, 4, "p"]);
-	if (labeled.x != 3 || labeled.label != "p" || Type.getClass(labeled) != Point) failures |= 2;
+	if (labeled.x != 3 || labeled.label != "p" || classOf(labeled) != Point) failures |= 2;
 	// The class read from an object.
-	var read = Type.getClass(point);
+	var read = classOf(point);
 	if (read == null)
 		return 1;
-	var copy = Type.createInstance(read, [5, 6]);
+	var copy = runtime.ClassOf.createInstance(read, [5, 6]);
 	if (copy.x != 5 || copy.y != 6 || Point.made != 3) failures |= 4;
 	// A subclass made by its base's constructor.
 	var child:Labeled = make(Labeled, [7, 8, "c"]);
@@ -83,7 +86,7 @@ function main():Int {
 	if (scaled.factor != 2.5 || given.factor != 4.0) failures |= 16;
 	// A class named where it is called, with arguments not written as an array literal.
 	var arguments:Array<Dynamic> = [9, 10];
-	if (Type.createInstance(Point, arguments).y != 10) failures |= 32;
+	if (runtime.ClassOf.createInstance(Point, arguments).y != 10) failures |= 32;
 	// A generic class held as a value is made at Dynamic arguments.
 	var box:Box<Dynamic> = make(Box, ["boxed"]);
 	if (box.value != "boxed") failures |= 64;
@@ -92,17 +95,18 @@ function main():Int {
 
 	// An empty instance runs no constructor.
 	var before = Point.made;
-	var empty = Type.createEmptyInstance(held);
-	if (Point.made != before || empty.x != 0 || empty.label != null || Type.getClass(empty) != Point) failures |= 128;
-	var emptyChild:Labeled = Type.createEmptyInstance(cast Labeled);
-	if (emptyChild.y != 0 || !Std.isOfType(emptyChild, Labeled)) failures |= 256;
-	var emptyBox:Box<Dynamic> = Type.createEmptyInstance(cast Box);
+	var empty = runtime.ClassOf.createEmptyInstance(held);
+	if (Point.made != before || empty.x != 0 || empty.label != null || classOf(empty) != Point) failures |= 128;
+	var emptyChild:Labeled = runtime.ClassOf.createEmptyInstance(cast Labeled);
+	if (emptyChild.y != 0 || !(emptyChild is Labeled)) failures |= 256;
+	var emptyBox:Box<Dynamic> = runtime.ClassOf.createEmptyInstance(cast Box);
 	if (emptyBox.value != null) failures |= 512;
 
 	// Errors.
 	if (thrown(() -> make(Point, [1])) != "Invalid number of arguments for new Point: 1") failures |= 1024;
 	if (thrown(() -> make(Point, [1, 2, "a", 4])) != "Invalid number of arguments for new Point: 4") failures |= 2048;
 	if (thrown(() -> make(Shape, [])) != "Not a class the program makes objects of") failures |= 4096;
-	if (thrown(() -> Type.createEmptyInstance(Shape)) != "Not a class the program makes objects of") failures |= 8192;
+	if (thrown(() -> runtime.ClassOf.createEmptyInstance(Shape)) != "Not a class the program makes objects of")
+		failures |= 8192;
 	return failures == 0 ? 42 : failures;
 }

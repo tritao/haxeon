@@ -8,6 +8,6 @@ class Derived extends Base {}
 class Main {
 	static function main() {
 		var derived = (new Base():Derived);
-		Sys.println(derived);
+		println(derived);
 	}
 }

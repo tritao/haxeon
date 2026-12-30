@@ -14,7 +14,7 @@ class BuildRetentionPolicyMain {
 		exhaustive();
 		scenarios();
 		contextWiring();
-		Sys.println("PASS: BuildRetentionPolicy invariants, build modes, and CompilationContext wiring hold");
+		println("PASS: BuildRetentionPolicy invariants, build modes, and CompilationContext wiring hold");
 	}
 
 	static function exhaustive():Void {

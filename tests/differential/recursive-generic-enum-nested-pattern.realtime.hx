@@ -54,27 +54,27 @@ class Main {
 			Node(Empty, Node(Empty, Empty)), Node(Empty, Leaf(1)), Leaf(7), Empty
 		];
 		for (sample in samples)
-			Sys.println(classify(sample));
+			println(classify(sample));
 		var annotated:Tree<Int> = Node(Leaf(42), Leaf(1));
 		switch (annotated:Tree<Int>) {
 			case Node(Leaf(first), _):
-				Sys.println('annotated $first');
+				println('annotated $first');
 			default:
-				Sys.println("annotated none");
+				println("annotated none");
 		}
-		Sys.println(leftmost(Node(Node(Leaf("deep"), Empty), Empty)));
-		Sys.println(leftmost(Node(Leaf(1.5), Empty)));
-		Sys.println(leftmost((Empty:Tree<Int>)));
-		Sys.println(wrapped(One(Node(Leaf("a"), Empty))));
-		Sys.println(wrapped(Pair(One(Leaf("b")), Leaf("c"))));
-		Sys.println(wrapped(Pair(Pair(One(Empty), Node(Leaf("d"), Empty)), null)));
-		Sys.println(wrapped(Pair(One(Empty), null)));
+		println(leftmost(Node(Node(Leaf("deep"), Empty), Empty)));
+		println(leftmost(Node(Leaf(1.5), Empty)));
+		println(leftmost((Empty:Tree<Int>)));
+		println(wrapped(One(Node(Leaf("a"), Empty))));
+		println(wrapped(Pair(One(Leaf("b")), Leaf("c"))));
+		println(wrapped(Pair(Pair(One(Empty), Node(Leaf("d"), Empty)), null)));
+		println(wrapped(Pair(One(Empty), null)));
 		var pairs:Array<Array<Tree<Int>>> = [[Node(Leaf(1), Empty), Leaf(2)], [Empty, Node(Leaf(3), Leaf(4))]];
 		for (pair in pairs)
 			switch [pair[0], pair[1]] {
-				case [Node(Leaf(a), _), Leaf(b)]: Sys.println('tuple ${a + b}');
-				case [_, Node(Leaf(a), Leaf(b))]: Sys.println('tuple right ${a * b}');
-				case _: Sys.println("tuple other");
+				case [Node(Leaf(a), _), Leaf(b)]: println('tuple ${a + b}');
+				case [_, Node(Leaf(a), Leaf(b))]: println('tuple right ${a * b}');
+				case _: println("tuple other");
 			}
 	}
 }

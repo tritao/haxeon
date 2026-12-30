@@ -12,7 +12,7 @@ class FieldAliasFlowMain {
 				+ 'return first.item == null ? 0 : first.item + first.keep; }';
 		for (expected in [50, 51, 50]) {
 			compiler.update("Main.hx",
-				expected == 51 ? StringTools.replace(source, "alias.item=41", "alias.item=42") : source);
+				expected == 51 ? source.replace("alias.item=41", "alias.item=42") : source);
 			var compiled = compiler.compile("Main"),
 				interpreted = new IrInterpreter(compiled.ir).run("Main.main"),
 				native = GeneratedProgramRunner.exitCode(compiled);
@@ -44,7 +44,7 @@ class FieldAliasFlowMain {
 		try inlineClearing.compile("Main") catch (error:CompileError) rejected = error.diagnostic.code == "E1005";
 		if (!rejected) throw "an inline setter that clears the narrowed field preserved its refinement";
 		inlineSetterKeepsOtherRefinements();
-		Sys.println("PASS: field writes invalidate alias refinements through incremental edits");
+		println("PASS: field writes invalidate alias refinements through incremental edits");
 	}
 
 	/**
@@ -68,7 +68,7 @@ class FieldAliasFlowMain {
 		var compiled = compiler.compile("Main"), value = new IrInterpreter(compiled.ir).run("Main.main");
 		if (value != 42)
 			throw 'inline setters that store their own fields returned $value instead of 42';
-		compiler.update("Style.hx", StringTools.replace(style, "{ assigned |= 1;", "{ Log.add(v); assigned |= 1;"));
+		compiler.update("Style.hx", style.replace("{ assigned |= 1;", "{ Log.add(v); assigned |= 1;"));
 		var rejected = false;
 		try compiler.compile("Main") catch (error:CompileError) rejected = error.diagnostic.code == "E1005";
 		if (!rejected)

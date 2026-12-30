@@ -25,7 +25,7 @@ function makeOptions():retained_options {
 	var options = new retained_options();
 	options.set_points([first, second]);
 	options.set_paths(["alpha", "βeta"]);
-	options.set_data_bytes(haxe.io.Bytes.ofString("payload"));
+	options.set_data_bytes(std.bytes.Bytes.ofString("payload"));
 	return options;
 }
 

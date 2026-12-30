@@ -13,6 +13,7 @@ import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageFacts.IrFactVisits;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
+import runtime.ValueText;
 
 /**
  * A warm build after an edit that changes only a fact an IR stage reads about another function or declaration, and not the
@@ -219,7 +220,7 @@ class WarmStageFactsMain {
 			if (source.computed.indexOf("1:count") < 0)
 				throw '$label: a fact that reads more than objects was not worked out again';
 			var worked =
-				[for (entry in source.computed) if (StringTools.startsWith(entry, "0:")) entry.removePrefix("0:")];
+				[for (entry in source.computed) if (entry.startsWith("0:")) entry.removePrefix("0:")];
 			// Checking reuse works every fact out; so does a run that held none, as its memos read them here all the same.
 			var expectedWorked = check || again == null ? keys : again;
 			if (!sameNames(worked, expectedWorked))
@@ -261,7 +262,7 @@ class WarmStageFactsMain {
 		try {
 			facts.markReaders(database, space, visits);
 		} catch (error:Dynamic) {
-			caught = Std.string(error).contains("read none of the objects that changed");
+			caught = ValueText.of(error).contains("read none of the objects that changed");
 		}
 		if (!caught)
 			throw "a fact that read more than the objects it looked up was held without a report, checking reuse";
@@ -275,43 +276,43 @@ class WarmStageFactsMain {
 		var failures:Array<String> = [];
 		edit(failures, "after the first callee a reader asks about stops being a nullable scalar candidate",
 			files -> files.set("Calc.hx",
-			StringTools.replace(calcSource, "return x == null ? 0 : x * 2;", escaping)));
+			calcSource.replace("return x == null ? 0 : x * 2;", escaping)));
 		edit(failures, "after the last callee a reader asks about stops being a nullable scalar candidate",
 			files -> files.set("Calc.hx",
-			StringTools.replace(calcSource, "return x == null ? 1 : x + 1;", escaping)));
+			calcSource.replace("return x == null ? 1 : x + 1;", escaping)));
 		edit(failures, "after a callee gains an optional nullable argument",
 			files -> files.set("Calc.hx",
-			StringTools.replace(calcSource, "first(x:Null<Int>)", "first(x:Null<Int>, ?y:Null<Int>)")));
+			calcSource.replace("first(x:Null<Int>)", "first(x:Null<Int>, ?y:Null<Int>)")));
 		edit(failures, "after an edit of a value constructor a reader expands",
-			files -> files.set("Pair.hx", StringTools.replace(pairSource, "this.b = b;", "this.b = b + 1;")));
+			files -> files.set("Pair.hx", pairSource.replace("this.b = b;", "this.b = b + 1;")));
 		edit(failures, "after an enum a reader passes on gains a constructor with a payload",
-			files -> files.set("Color.hx", StringTools.replace(colorSource, "Blue; }", "Blue; Mixed(level:Int); }")));
+			files -> files.set("Color.hx", colorSource.replace("Blue; }", "Blue; Mixed(level:Int); }")));
 		edit(failures, "after an enum's tag escapes to a Dynamic argument in another module",
 			files -> files.set("Leak.hx",
-			StringTools.replace(leakSource, "hold():Int return 0;", "hold():Int return keep(Color.Green);")));
+			leakSource.replace("hold():Int return 0;", "hold():Int return keep(Color.Green);")));
 		edit(failures, "after another module stores null into a field a reader reads",
 			files -> files.set("Clear.hx",
-			StringTools.replace(clearSource, "return 0;", "{ cell.item = null; return 0; }")));
+			clearSource.replace("return 0;", "{ cell.item = null; return 0; }")));
 		objectEdit(failures, "after a class a reader makes gains a field",
 			files -> files.set("Box.hx",
-			StringTools.replace(boxSource, "public var v:Int;", "public var v:Int; public var w:Int = 1;")));
+			boxSource.replace("public var v:Int;", "public var v:Int; public var w:Int = 1;")));
 		objectEdit(failures, "after the base of a class a reader makes gains a field",
-			files -> files.set("Base.hx", StringTools.replace(baseSource, "public var tag:Int = 7;",
-			"public var tag:Int = 7; public var more:Int = 2;")));
+			files -> files.set("Base.hx",
+			baseSource.replace("public var tag:Int = 7;", "public var tag:Int = 7; public var more:Int = 2;")));
 		objectEdit(failures, "after the class of a field a reader reads becomes a value",
-			files -> files.set("Part.hx", StringTools.replace(partSource, "class Part", "struct Part")));
+			files -> files.set("Part.hx", partSource.replace("class Part", "struct Part")));
 		objectEdit(failures, "after a class a reader calls gains a method",
-			files -> files.set("Box.hx", StringTools.replace(boxSource, "public function get():Int return v;",
+			files -> files.set("Box.hx", boxSource.replace("public function get():Int return v;",
 			"public function get():Int return v; public function twice():Int return v * 2;")));
 		for (release in [false, true])
 			try {
 				toggleTypeTest(release);
 			} catch (error:Dynamic) {
-				failures.push("toggling a type test, release=" + release + ": " + Std.string(error));
+				failures.push("toggling a type test, release=" + release + ": " + ValueText.of(error));
 			}
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build after an edit of a fact a stage reads equals a fresh one");
+		println("PASS: a warm build after an edit of a fact a stage reads equals a fresh one");
 	}
 
 	/** An empty summary must drop the previous type-test helper request. Restoring the test must request it again. */
@@ -319,10 +320,10 @@ class WarmStageFactsMain {
 		// Keep other requests on both sides of the edited function. A later edit must replay
 		// the retained requests in order, including ones restored by the previous edit.
 		function probe(body:String):String
-			return "class Probe { public static function first(x:Dynamic):Int return Std.isOfType(x, Left) ? 1 : 0;"
+			return "class Probe { public static function first(x:Dynamic):Int return (x is Left) ? 1 : 0;"
 				+ " public static function run(x:Dynamic):Int return " + body + ";"
-				+ " public static function last(x:Dynamic):Int return Std.isOfType(x, Right) ? 1 : 0; }";
-		var test = probe("Std.isOfType(x, Cell) ? 1 : 0");
+				+ " public static function last(x:Dynamic):Int return (x is Right) ? 1 : 0; }";
+		var test = probe("(x is Cell) ? 1 : 0");
 		var files = [
 			"Cell.hx" => cellSource,
 			"Left.hx" => "class Left { public function new() {} }",
@@ -333,7 +334,7 @@ class WarmStageFactsMain {
 		];
 		var compiler = newCompiler(files, release, false);
 		compiler.compile("Main");
-		for (source in [probe("0"), test, probe("Std.isOfType(x, Cell) ? 2 : 0")]) {
+		for (source in [probe("0"), test, probe("(x is Cell) ? 2 : 0")]) {
 			files.set("Probe.hx", source);
 			compiler.update("Probe.hx", source);
 			compiler.addSourceRoot("stdlib");
@@ -372,7 +373,7 @@ class WarmStageFactsMain {
 					compiler.addSourceRoot("stdlib");
 					var warm = compiler.compile("Main"),
 						fresh = newCompiler(files, release, false, inlining).compile("Main");
-					if (StringTools.startsWith(warm.metrics.reuse, "ir"))
+					if (warm.metrics.reuse.startsWith("ir"))
 						throw 'the build reused "${warm.metrics.reuse}" after an edit';
 					var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
 						freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
@@ -380,7 +381,7 @@ class WarmStageFactsMain {
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				} catch (error:Dynamic) {
 					failures.push(label + (release ? ", release" : "") + (check ? ", checked" : "") + ": "
-						+ Std.string(error));
+						+ ValueText.of(error));
 				}
 	}
 
@@ -394,8 +395,7 @@ class WarmStageFactsMain {
 		compiler.options = new CompileOptions({
 			inlining: inlining,
 			checkReuse: check,
-			nullSafety: [new NullSafetyRule("", Off)],
-			compatHaxe: true
+			nullSafety: [new NullSafetyRule("", Off)]
 		});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

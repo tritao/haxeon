@@ -43,6 +43,6 @@ class ObservableLayoutIncrementalMain {
 			var afterBaseEdit = new IrInterpreter(edited.ir).run("Main.main");
 			if (afterBaseEdit != 51842) throw 'base edit retained stale field bits: $afterBaseEdit';
 		}
-		Sys.println("PASS: incremental Observable layouts use the dynamic class");
+		println("PASS: incremental Observable layouts use the dynamic class");
 	}
 }

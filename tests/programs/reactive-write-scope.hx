@@ -1,3 +1,4 @@
+import runtime.DynamicAccess;
 import std.reactive.Effect;
 import std.reactive.ReactiveRuntime;
 import std.reactive.Signal;
@@ -119,9 +120,9 @@ function main():Int {
 
 	var copiedAllowed = false;
 	var copyEffect = new Effect(() -> {
-		var copy:ScopeModel = cast Reflect.copy(old);
+		var copy:ScopeModel = cast DynamicAccess.copy(old);
 		try {
-			Reflect.setField(copy, "value", 11);
+			DynamicAccess.setField(copy, "value", 11);
 			copiedAllowed = copy.value == 11;
 		} catch (_:Dynamic) {}
 	});
@@ -129,13 +130,13 @@ function main():Int {
 	if (!copiedAllowed) return 11;
 	var reflectedRejected = false;
 	var reflectionEffect = new Effect(() -> {
-		try Reflect.setField(old, "value", 12) catch (_:Dynamic) reflectedRejected = true;
+		try DynamicAccess.setField(old, "value", 12) catch (_:Dynamic) reflectedRejected = true;
 	});
 	reflectionEffect.dispose();
 	if (!reflectedRejected) return 12;
 	var child = new ScopeChild(), inheritedRejected = false;
 	var inheritedEffect = new Effect(() -> {
-		try Reflect.setField(child, "value", 13) catch (_:Dynamic) inheritedRejected = true;
+		try DynamicAccess.setField(child, "value", 13) catch (_:Dynamic) inheritedRejected = true;
 	});
 	inheritedEffect.dispose();
 	if (!inheritedRejected) return 13;

@@ -1,9 +1,11 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import compiler.core.Paths;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * Regression test for two IR lowering/rewrite fixes:
@@ -64,11 +66,11 @@ class NullableStructAndValueArrayMain {
 	}
 
 	static function main():Void {
-		var root = Path.join([
-			Sys.getEnv("TMPDIR") ?? "/tmp",
-			'haxeon-nullable-struct-va-${Std.int(Sys.time() * 1000)}-${Std.random(1000000)}'
+		var root = Paths.join([
+			Environment.variable("TMPDIR") ?? "/tmp",
+			'haxeon-nullable-struct-va-${Math.trunc(Clock.unixTime() * 1000)}-${SystemRandom.next(1000000)}'
 		]);
-		FileSystem.createDirectory(root);
+		HostFiles.createDirectory(root);
 		try {
 			var session = new Compiler("stdlib");
 			session.livePatching = false;
@@ -91,19 +93,19 @@ class NullableStructAndValueArrayMain {
 			unchecked.update("Main.hx", ELEMENT_RECEIVER);
 			var code3 = GeneratedProgramRunner.exitCode(unchecked.compile("Main"));
 			if (code3 != 9) throw 'expected 9, got $code3';
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			remove(root);
 			throw error;
 		}
 		remove(root);
-		Sys.println("PASS: nullable struct receiver lowering and per-type value-array slot namespaces");
+		println("PASS: nullable struct receiver lowering and per-type value-array slot namespaces");
 	}
 
 	static function remove(path:String):Void {
-		if (!FileSystem.exists(path)) return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path)) remove(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
-		} else FileSystem.deleteFile(path);
+		if (!HostFiles.exists(path)) return;
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path)) remove(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
+		} else HostFiles.deleteFile(path);
 	}
 }

@@ -9,6 +9,7 @@ import haxeon.http.HttpServerRequest;
 import haxeon.platform.app.Runtime;
 import haxeon.platform.event.EventPump;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
+import std.Exception;
 import std.bytes.Bytes;
 import std.json.Json;
 

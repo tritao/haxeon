@@ -66,7 +66,7 @@ class OpenLiteralStructureMain {
 			"	}",
 			"}"
 		], 42);
-		Sys.println("PASS: object literals gain optional fields while their unit is typed, and a use in another unit asks for an annotation");
+		println("PASS: object literals gain optional fields while their unit is typed, and a use in another unit asks for an annotation");
 	}
 
 	static function compiler(reverse:Bool):Compiler {

@@ -5,7 +5,8 @@ import compiler.backend.BackendTargets;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.ValueText;
 
 /**
  * Dynamic boundaries and collection callbacks, exercised on every runtime and with a reused compiler. Three programs read
@@ -13,20 +14,19 @@ import sys.io.File;
  */
 class CompilerGapsMain {
 	static final programs = [
-		'function main():Int {var d:Dynamic=haxe.Json.parse(haxe.Json.stringify({items:[[{value:42}]]}));var x:{items:Array<Array<{value:Int}>>}=d;return x.items[0][0].value;}',
-		'function main():Int {var d:Dynamic=haxe.Json.parse(haxe.Json.stringify({items:[{value:42}]}));var x:{items:Array<{value:Int}>}=d;return x.items[0].value;}',
+		'function main():Int {var inner:Array<Dynamic>=[{value:42}];var outer:Array<Dynamic>=[inner];var d:Dynamic={items:outer};var x:{items:Array<Array<{value:Int}>>}=d;return x.items[0][0].value;}',
+		'function main():Int {var inner:Array<Dynamic>=[{value:42}];var d:Dynamic={items:inner};var x:{items:Array<{value:Int}>}=d;return x.items[0].value;}',
 		'function main():Int {var d:Dynamic={value:"bad"};try {var x:{value:Int}=d;return x.value;}catch(e:RuntimeError){return e.kind==InvalidCast?42:2;}}',
 		'function main():Int {var d:Dynamic={value:null};var x:{value:Int}=d;return x.value==0?42:1;}',
 		'function main():Int {var d:Dynamic={value:42};try {var x:{value:String}=d;return x.value.byteLength();}catch(e:RuntimeError){return e.kind==InvalidCast?42:2;}}',
-		'import haxe.Json; function main():Int {var d:Dynamic=Json.parse("{\\"value\\":42}");var x:{value:Int}=d;return x.value;}',
 		'function main():Int {var a:Array<Dynamic>=[{value:42},"hello",true];var d=a[0];return d.value;}',
 		'function main():Int { var d:Dynamic={value:42}; var x:{value:Int}=d; return x.value; }',
 		'function main():Int { var d:Dynamic={value:42}; var x:{value:Int}=cast d; return x.value; }',
 		'function main():Int { var d:Dynamic={value:42}; var x=cast(d,{value:Int}); return x.value; }',
 		'function main():Int { var a={value:42}; var d:Dynamic=a; return d.value; }',
-		'function main():Int { var d:Dynamic={value:42}; return Reflect.field(d,"value"); }',
-		'function main():Int { var d:Dynamic={value:1}; Reflect.setField(d,"value",42); return d.value; }',
-		'function main():Int { var d:Dynamic={value:42}; var n=Reflect.fields(d).length; if(!Reflect.hasField(d,"value") || n!=1) return 1; return Reflect.deleteField(d,"value") && !Reflect.hasField(d,"value") ? 42 : 1; }',
+		'function main():Int { var d:Dynamic={value:42}; return runtime.DynamicAccess.field(d,"value"); }',
+		'function main():Int { var d:Dynamic={value:1}; runtime.DynamicAccess.setField(d,"value",42); return d.value; }',
+		'function main():Int { var d:Dynamic={value:42}; var n=runtime.DynamicAccess.fields(d).length; if(!runtime.DynamicAccess.hasField(d,"value") || n!=1) return 1; return runtime.DynamicAccess.deleteField(d,"value") && !runtime.DynamicAccess.hasField(d,"value") ? 42 : 1; }',
 		'function main():Int { var d:Dynamic={child:{value:42}}; var x:{child:{value:Int}}=d; return x.child.value; }',
 		'function main():Int { var d:Dynamic={value:42}; var x:{value:Int,?other:Int}=d; return x.other==null ? x.value : 1; }',
 		'function main():Int { var d:Dynamic=null; var x:Null<{value:Int}>=d; return x==null?42:1; }',
@@ -47,7 +47,6 @@ class CompilerGapsMain {
 
 	static function create(target:BackendTarget):Compiler {
 		var c = new Compiler("stdlib");
-		c.options = new CompileOptions({compatHaxe: true});
 		if (target != HashLink) {
 			var name = target == WasmGc ? "wasm-gc" : "wasm32";
 			c.configure("gaps:" + name, "gaps:" + name, BackendTargets.defines(name));
@@ -66,7 +65,7 @@ class CompilerGapsMain {
 						if (GeneratedProgramRunner.exitCode(result) != 42)
 							throw 'Compiler gap case $index failed';
 					} else if (c == warm)
-						File.saveBytes(SuiteOutput.path('compiler-gaps-$target-$index.wasm'),
+						HostFiles.writeBytes(SuiteOutput.path('compiler-gaps-$target-$index.wasm'),
 							new WasmBackend().compile(result.ir, {
 								target: target,
 								debugNames: true
@@ -96,9 +95,9 @@ class CompilerGapsMain {
 					throw "An unsafe or unsupported conversion was accepted";
 				}
 		}
-		File.saveContent(SuiteOutput.path("compiler-gaps-count.txt"), Std.string(programs.length));
+		HostFiles.writeText(SuiteOutput.path("compiler-gaps-count.txt"), ValueText.of(programs.length));
 		checkUntypedCatch();
-		Sys.println("PASS: Dynamic records as structures, reflection, chained calls and Array.exists, cold and incremental, all targets");
+		println("PASS: Dynamic records as structures, reflection, chained calls and Array.exists, cold and incremental, all targets");
 	}
 
 	/**
@@ -113,22 +112,22 @@ class CompilerGapsMain {
 			var c = create(target);
 			c.update("Main.hx", source);
 			var result = c.compile("Main");
-			if (!Lambda.exists(result.ir.functions, fn -> fn.name == compiler.core.StdlibNames.RUNTIME_ERROR_RAISE))
+			if (!result.ir.functions.any(fn -> fn.name == compiler.core.StdlibNames.RUNTIME_ERROR_RAISE))
 				throw '$target: a try whose catch names no RuntimeError left out ${compiler.core.StdlibNames.RUNTIME_ERROR_RAISE}';
 			var path = SuiteOutput.path('compiler-gaps-untyped-catch-$target.wasm');
-			File.saveBytes(path, new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes);
-			var process = new sys.io.Process("node", [
+			HostFiles.writeBytes(path, new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes);
+			var process = new TestProcess("node", [
 				"-e",
 				'const fs=require("fs"),i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1])));'
 					+ 'const r=i.exports.main();if(r!==42)throw Error("result="+r);',
 				path
 			]),
-				error = process.stderr.readAll().toString(),
+				error = process.stderr.text(),
 				status = process.exitCode();
 			process.close();
 			if (status != 0)
 				throw '$target: a failed check inside try/catch(Dynamic) was not caught ($status): $error';
 		}
-		Sys.println("PASS: a catch that names no RuntimeError catches a failed check on Wasm32 and Wasm GC");
+		println("PASS: a catch that names no RuntimeError catches a failed check on Wasm32 and Wasm GC");
 	}
 }

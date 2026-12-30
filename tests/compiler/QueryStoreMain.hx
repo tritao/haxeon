@@ -10,6 +10,10 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.QueryStore.QueryValueCodec;
 import compiler.query.QueryStore.StoreUnreadable;
+import platform.HostFiles;
+import runtime.NumberText;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** A boxed value: identity tells a value kept by early cutoff from an equal one computed again. */
 private class Total {
@@ -40,7 +44,7 @@ private class Process {
 	public function new(offset:Int, padding:Int, reversed:Bool) {
 		this.offset = offset;
 		var identity = QueryKeyIdentity.byName(key -> "n" + (key - offset),
-			name -> Needed.present(Std.parseInt(name.removePrefix("n")), 'key "$name"') + offset),
+			name -> Needed.present(NumberText.parseIntPrefix(name.removePrefix("n")), 'key "$name"') + offset),
 			codec = new QueryValueCodec<Total>((value, _, output) -> output.int(value.value),
 				(input, _) -> new Total(input.int()));
 		for (index in 0...padding)
@@ -130,7 +134,7 @@ class QueryStoreMain {
 	 */
 	static function checkSubstringDigest():Void {
 		var text = [for (index in 0...61) String.fromCharCode(32 + index * 37 % 90)].join("") + "\u00e9\u4e2d",
-			bytes = haxe.io.Bytes.ofString(text);
+			bytes = std.bytes.Bytes.ofString(text);
 		for (lead in 0...5)
 			for (start in 0...9)
 				for (end in start...bytes.length + 1) {
@@ -154,7 +158,7 @@ class QueryStoreMain {
 	 * a word, the last word the bytes left over, fed one word at a time, wherever the part starts and whatever was fed before it.
 	 */
 	static function checkByteRangeDigest():Void {
-		var bytes = haxe.io.Bytes.alloc(83);
+		var bytes = std.bytes.Bytes.alloc(83);
 		for (index in 0...bytes.length)
 			bytes.set(index, (index * 151 + 7) & 0xFF);
 		for (lead in 0...5)
@@ -193,7 +197,7 @@ class QueryStoreMain {
 	static function checkPerBlockIntegrity():Void {
 		// Build a multi-block segment with three 256 KiB sections so block 0, block 1, and block 2+ are distinct.
 		var blockSize = QueryStoreWriter.BLOCK_SIZE;
-		var payload = haxe.io.Bytes.alloc(blockSize);
+		var payload = std.bytes.Bytes.alloc(blockSize);
 		for (i in 0...blockSize)
 			payload.set(i, (i * 131 + 17) & 0xFF);
 
@@ -253,10 +257,10 @@ class QueryStoreMain {
 		expect(caughtInPlace, "bytesInPlace over a corrupted block throws StoreUnreadable");
 
 		// Streaming a multi-block segment matches the in-memory segment byte for byte.
-		var streamTemp = Sys.getEnv("TMPDIR");
+		var streamTemp = Environment.variable("TMPDIR");
 		if (streamTemp == null)
 			streamTemp = "out";
-		var streamDir = streamTemp + "/query-store-blocks-" + Std.random(0x7fffffff);
+		var streamDir = streamTemp + "/query-store-blocks-" + SystemRandom.next(0x7fffffff);
 		QueryStoreFiles.save(streamDir, QueryStoreFiles.NO_TIP, 16, (_, output) -> {
 			var streamed = @:privateAccess QueryStoreWriter.streaming(output);
 			var a = streamed.beginSection();
@@ -271,11 +275,11 @@ class QueryStoreMain {
 			@:privateAccess streamed.finishStream([1, 1]);
 		});
 		var streamedFiles = QueryStoreFiles.newestFirst(streamDir);
-		expect(streamedFiles.length == 1 && sys.io.File.getBytes(streamedFiles[0]).compare(segment) == 0,
+		expect(streamedFiles.length == 1 && HostFiles.readBytes(streamedFiles[0]).compare(segment) == 0,
 			"a streamed multi-block segment matches the in-memory segment byte for byte");
-		for (name in sys.FileSystem.readDirectory(streamDir))
-			sys.FileSystem.deleteFile(streamDir + "/" + name);
-		sys.FileSystem.deleteDirectory(streamDir);
+		for (name in HostFiles.readDirectory(streamDir))
+			HostFiles.deleteFile(streamDir + "/" + name);
+		HostFiles.deleteDirectory(streamDir);
 
 		// Flipping a byte in the trailer or prologue checksum fails immediately at `open`.
 		var badTrailer = segment.sub(0, segment.length);
@@ -313,7 +317,7 @@ class QueryStoreMain {
 	static function checkOwnedBytes():Void {
 		var block = QueryStoreWriter.BLOCK_SIZE;
 		for (count in [0, 5, block - 1, block, block + 1]) {
-			var packed = haxe.io.Bytes.alloc((count + 11) & ~3);
+			var packed = std.bytes.Bytes.alloc((count + 11) & ~3);
 			packed.fill(0, packed.length, 0xA5);
 			var copied = @:privateAccess new QueryStoreWriter();
 			var owned = @:privateAccess new QueryStoreWriter();
@@ -458,7 +462,7 @@ class QueryStoreMain {
 
 		// Another store, or none, loads nothing.
 		var other = new Process(0, 0, false);
-		expect(!other.database.load(IDENTITY, [haxe.io.Bytes.ofString("not a query store")]),
+		expect(!other.database.load(IDENTITY, [std.bytes.Bytes.ofString("not a query store")]),
 			"bytes that are not a store load nothing");
 
 		// A store written after a restart reads the same: what was loaded is written again.
@@ -545,10 +549,10 @@ class QueryStoreMain {
 		expect(!d.database.load("compiler 2, configuration 1", [base]), "a store of another compiler loads nothing");
 
 		// On disk: segments in a directory, appended and replaced by a whole one, never written in place.
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null)
 			temp = "out";
-		var directory = temp + "/query-store-" + Std.random(0x7fffffff);
+		var directory = temp + "/query-store-" + SystemRandom.next(0x7fffffff);
 		var first = saved(QueryStoreFiles.save(directory, QueryStoreFiles.NO_TIP, 16, held(_ -> baseSegment)));
 		var second = saved(QueryStoreFiles.save(directory, first, 16,
 			held(whole -> whole ? baseSegment : deltaSegment)));
@@ -570,16 +574,16 @@ class QueryStoreMain {
 		// A segment streamed to its file, its section lengths written back and its checksum taken over the file, is the one laid
 		// out in memory.
 		var newest = QueryStoreFiles.newestFirst(directory);
-		expect(newest.length >= 1 && sys.io.File.getBytes(newest[0]).compare(laidOut) == 0,
+		expect(newest.length >= 1 && HostFiles.readBytes(newest[0]).compare(laidOut) == 0,
 			"a streamed segment is the segment laid out in memory, byte for byte");
 		// A segment the compaction replaced but could not remove (one a process maps, on Windows) is not the store's, and goes when
 		// a process holding the lock can remove it.
 		var replaced = directory + "/00000001.segment";
-		sys.io.File.saveBytes(replaced, haxe.io.Bytes.ofString("replaced"));
+		HostFiles.writeBytes(replaced, std.bytes.Bytes.ofString("replaced"));
 		expect(QueryStoreFiles.count(directory) == 1, "a segment before the newest whole one is not the store's");
 		var f = new Process(80, 0, false);
 		expect(f.database.load(IDENTITY, QueryStoreFiles.read(directory).segments), "the compacted store loads");
-		expect(!sys.FileSystem.exists(replaced), "reading the store removes a segment it replaced");
+		expect(!HostFiles.exists(replaced), "reading the store removes a segment it replaced");
 		f.build([1, 5, 3]);
 		var fBefore = f.database.computations;
 		expect(f.totalAt(0) == 6 && f.database.computations == fBefore, "the compacted store holds the last build");
@@ -589,26 +593,26 @@ class QueryStoreMain {
 		var mappedBefore = QueryStoreFiles.mappedBytes();
 		var readCount = 0;
 		var mappedDuring = 0.0;
-		var done = new sys.thread.Lock();
-		sys.thread.Thread.create(() -> {
+		var done = new std.thread.Semaphore();
+		std.thread.Thread.spawn("query-store.read", () -> {
 			readCount = segmentsRead(directory);
 			mappedDuring = QueryStoreFiles.mappedBytes();
 			done.release();
 		});
-		done.wait();
+		done.acquire();
 		expect(readCount > 0 && mappedDuring > mappedBefore, "a segment read is mapped");
-		hl.Gc.major();
-		hl.Gc.major();
+		std.memory.Collector.collect();
+		std.memory.Collector.collect();
 		expect(QueryStoreFiles.mappedBytes() <= mappedBefore, "a segment nothing holds is unmapped");
 		#end
 		e.database.close();
 		f.database.close();
-		for (name in sys.FileSystem.readDirectory(directory))
-			sys.FileSystem.deleteFile(directory + "/" + name);
-		sys.FileSystem.deleteDirectory(directory);
+		for (name in HostFiles.readDirectory(directory))
+			HostFiles.deleteFile(directory + "/" + name);
+		HostFiles.deleteDirectory(directory);
 
 		// Stores of other identities go past their age, then while the stores are over their size; the current one stays.
-		var root = temp + "/query-stores-" + Std.random(0x7fffffff);
+		var root = temp + "/query-stores-" + SystemRandom.next(0x7fffffff);
 		for (name in ["a", "b", "c"])
 			QueryStoreFiles.save(root + "/" + name, QueryStoreFiles.NO_TIP, 16, held(_ -> baseSegment));
 		QueryStoreFiles.evict(root, root + "/b", 1e9, base.length * 3);
@@ -618,16 +622,16 @@ class QueryStoreMain {
 		QueryStoreFiles.evict(root, root + "/b", -1, base.length * 3);
 		expect(QueryStoreFiles.stores(root).join(",") == root + "/b",
 			"the stores past their age go, the current one stays");
-		for (name in sys.FileSystem.readDirectory(root + "/b"))
-			sys.FileSystem.deleteFile(root + "/b/" + name);
-		sys.FileSystem.deleteDirectory(root + "/b");
-		sys.FileSystem.deleteDirectory(root);
+		for (name in HostFiles.readDirectory(root + "/b"))
+			HostFiles.deleteFile(root + "/b/" + name);
+		HostFiles.deleteDirectory(root + "/b");
+		HostFiles.deleteDirectory(root);
 
 		// A segment that is gone takes those after it with it, and the next is written whole.
-		var gap = temp + "/query-store-gap-" + Std.random(0x7fffffff), gapTip = QueryStoreFiles.NO_TIP;
+		var gap = temp + "/query-store-gap-" + SystemRandom.next(0x7fffffff), gapTip = QueryStoreFiles.NO_TIP;
 		for (_ in 0...3)
 			gapTip = saved(QueryStoreFiles.save(gap, gapTip, 16, held(whole -> whole ? baseSegment : deltaSegment)));
-		sys.FileSystem.deleteFile(QueryStoreFiles.newestFirst(gap)[1]);
+		HostFiles.deleteFile(QueryStoreFiles.newestFirst(gap)[1]);
 		var readable = QueryStoreFiles.read(gap).segments;
 		expect(QueryStoreFiles.count(gap) == 1 && readable.length == 1,
 			"a segment whose predecessor is gone is not read");
@@ -638,9 +642,9 @@ class QueryStoreMain {
 			expect(whole, "a store with a segment missing is written whole");
 			baseSegment;
 		}));
-		for (name in sys.FileSystem.readDirectory(gap))
-			sys.FileSystem.deleteFile(gap + "/" + name);
-		sys.FileSystem.deleteDirectory(gap);
+		for (name in HostFiles.readDirectory(gap))
+			HostFiles.deleteFile(gap + "/" + name);
+		HostFiles.deleteDirectory(gap);
 
 		// A database where a stage recorded only part of what it read is not written: a later build would trust those reads.
 		var partial = new Process(0, 0, false);
@@ -654,6 +658,6 @@ class QueryStoreMain {
 			refusedPartial = true;
 		expect(refusedPartial, "a database with partial reads writes no store");
 
-		Sys.println("query store: ok");
+		println("query store: ok");
 	}
 }

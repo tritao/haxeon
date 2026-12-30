@@ -13,7 +13,7 @@ class Derived extends Base {
 
 class Main {
 	static function main():Void {
-		Sys.println("x".own());
-		Sys.println("x".baseOnly());
+		println("x".own());
+		println("x".baseOnly());
 	}
 }

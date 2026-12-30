@@ -1,7 +1,7 @@
 # Haxeon standard library
 
 This directory contains Haxeon's source-level standard library, organized into
-three top-level source directories:
+two top-level source directories:
 
 - `std/` — Haxeon's standard library modules (`std.*`), including prelude
   declarations (`Any`, `Math`, `Result`, `Exception`, etc.) that are available
@@ -9,9 +9,9 @@ three top-level source directories:
 - `runtime/` — target ABI façades and compiler-lowered runtime helpers (such as
   `runtime.NativeHandle` and `runtime.RawBytes`). They carry explicit
   representation metadata and are owned by this project.
-- `compat/` — legacy Haxe 4 compatibility modules (`haxe.*`, `sys.*`, `hl.*`,
-  and top-level Haxe 4 classes) gated behind `--compat=haxe` and selectively
-  adapted from the Haxe 4.3.7 standard library.
+
+Haxe's own standard library (`haxe.*`, `sys.*`, `Std`, `Sys`, `Reflect`, `Type`, ...) is not provided
+([ADR 0047](../docs/adr/0047-std-namespace-and-haxe-compat.md)).
 
 The pinned upstream version and every imported file are recorded in
 `UPSTREAM.md`. Imported sources retain their upstream copyright and MIT

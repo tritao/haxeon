@@ -8,13 +8,13 @@ class Main {
 					continue;
 				if (i == 2)
 					throw "stop";
-			} catch (error:String) {
+			} catch (error:Exception) {
 				total += 10;
 				break;
 			}
 			total++;
 		}
-		Sys.println("control:" + total);
+		println("control:" + total);
 	}
 
 	static function main():Void {

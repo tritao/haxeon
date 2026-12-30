@@ -10,6 +10,6 @@ class Square implements Shape {
 class Main {
 	static function main() {
 		var shape:Shape = new Square();
-		Sys.println(shape.x);
+		println(shape.x);
 	}
 }

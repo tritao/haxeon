@@ -88,7 +88,7 @@ function statement(value:Null<Any>):Int {
 		case _ is Child, _ is Tagged:
 			return 1;
 		case ratio is Float:
-			total += Std.int(ratio * 2);
+			total += Math.trunc(ratio * 2);
 	}
 	return total;
 }

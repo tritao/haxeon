@@ -1,5 +1,6 @@
 import Utf8Result;
-import haxe.io.Bytes;
+import runtime.ValueText;
+import std.bytes.Bytes;
 
 function main():Int {
 	var text = Utf8Result.text();
@@ -16,7 +17,7 @@ function main():Int {
 	for (length in 1...64) {
 		made += "a";
 		var sliced = ("é" + made).utf8Bytes().drop(2);
-		var number = Std.string(length * 1000003);
+		var number = ValueText.of(length * 1000003);
 		if (Utf8Result.byteLength(made) != length)
 			return 4;
 		if (Utf8Result.byteLength(sliced) != length)

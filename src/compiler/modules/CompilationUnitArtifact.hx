@@ -418,7 +418,7 @@ class CompilationUnitArtifact {
 	public static function sortDependencyInterfaces(items:Array<UnitDependencyInterface>):Array<UnitDependencyInterface> {
 		var sorted = items.copy();
 		sorted.sort((left, right) -> {
-			var cmp = Reflect.compare(left.unitName, right.unitName);
+			var cmp = std.Comparison.compare(left.unitName, right.unitName);
 			return cmp != 0 ? cmp : UnitDigest.compare(left.interfaceDigest, right.interfaceDigest);
 		});
 		return sorted;
@@ -435,14 +435,14 @@ class CompilationUnitArtifact {
 					outlineBytes: item.outlineBytes
 				}
 		];
-		sorted.sort((left, right) -> Reflect.compare(left.moduleName, right.moduleName));
+		sorted.sort((left, right) -> std.Comparison.compare(left.moduleName, right.moduleName));
 		return sorted;
 	}
 
 	public static function sortNamedDigests(items:Array<NamedDigest>):Array<NamedDigest> {
 		var sorted = items.copy();
 		sorted.sort((left, right) -> {
-			var cmp = Reflect.compare(left.name, right.name);
+			var cmp = std.Comparison.compare(left.name, right.name);
 			return cmp != 0 ? cmp : UnitDigest.compare(left.digest, right.digest);
 		});
 		return sorted;
@@ -451,8 +451,8 @@ class CompilationUnitArtifact {
 	public static function sortSignatures(items:Array<ExportedSignature>):Array<ExportedSignature> {
 		var sorted = items.copy();
 		sorted.sort((left, right) -> {
-			var cmp = Reflect.compare(left.name, right.name);
-			return cmp != 0 ? cmp : Reflect.compare(left.signature, right.signature);
+			var cmp = std.Comparison.compare(left.name, right.name);
+			return cmp != 0 ? cmp : std.Comparison.compare(left.signature, right.signature);
 		});
 		return sorted;
 	}
@@ -461,14 +461,14 @@ class CompilationUnitArtifact {
 		var sorted:Array<RequiredFunctions> = [
 			for (item in items) {module: item.module, functions: sortStrings(item.functions)}
 		];
-		sorted.sort((left, right) -> Reflect.compare(left.module, right.module));
+		sorted.sort((left, right) -> std.Comparison.compare(left.module, right.module));
 		return sorted;
 	}
 
 	public static function sortNamedBlobs(items:Array<NamedBlob>):Array<NamedBlob> {
 		var sorted = items.copy();
 		sorted.sort((left, right) -> {
-			var cmp = Reflect.compare(left.name, right.name);
+			var cmp = std.Comparison.compare(left.name, right.name);
 			return cmp != 0 ? cmp : left.bytes.compare(right.bytes);
 		});
 		return sorted;
@@ -477,8 +477,8 @@ class CompilationUnitArtifact {
 	public static function sortProviders(items:Array<ProviderEntry>):Array<ProviderEntry> {
 		var sorted = items.copy();
 		sorted.sort((left, right) -> {
-			var cmp = Reflect.compare(left.typeName, right.typeName);
-			return cmp != 0 ? cmp : Reflect.compare(left.operation, right.operation);
+			var cmp = std.Comparison.compare(left.typeName, right.typeName);
+			return cmp != 0 ? cmp : std.Comparison.compare(left.operation, right.operation);
 		});
 		return sorted;
 	}
@@ -489,7 +489,7 @@ class CompilationUnitArtifact {
 			var leftKind:Int = left.kind;
 			var rightKind:Int = right.kind;
 			var cmp = leftKind < rightKind ? -1 : leftKind > rightKind ? 1 : 0;
-			return cmp != 0 ? cmp : Reflect.compare(left.symbol, right.symbol);
+			return cmp != 0 ? cmp : std.Comparison.compare(left.symbol, right.symbol);
 		});
 		return sorted;
 	}
@@ -497,18 +497,18 @@ class CompilationUnitArtifact {
 	public static function sortRequiredNatives(items:Array<RequiredNativeEntry>):Array<RequiredNativeEntry> {
 		var sorted = items.copy();
 		sorted.sort((left, right) -> {
-			var cmp = Reflect.compare(left.name, right.name);
+			var cmp = std.Comparison.compare(left.name, right.name);
 			if (cmp != 0)
 				return cmp;
-			cmp = Reflect.compare(left.library, right.library);
-			return cmp != 0 ? cmp : Reflect.compare(left.symbol, right.symbol);
+			cmp = std.Comparison.compare(left.library, right.library);
+			return cmp != 0 ? cmp : std.Comparison.compare(left.symbol, right.symbol);
 		});
 		return sorted;
 	}
 
 	public static function sortStrings(items:Array<String>):Array<String> {
 		var sorted = items.copy();
-		sorted.sort(Reflect.compare);
+		std.Comparison.sort(sorted);
 		return sorted;
 	}
 

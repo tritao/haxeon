@@ -18,9 +18,9 @@ class Main {
 		var block = Last(Halt);
 		switch block {
 			case Last(Return):
-				Sys.println("return");
+				println("return");
 			case _:
-				Sys.println("other");
+				println("other");
 		}
 	}
 }

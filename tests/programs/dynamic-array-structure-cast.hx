@@ -1,5 +1,8 @@
 // expect-exit: 42
 
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
+
 typedef Point2D = {
 	var x:Int;
 	var y:Int;
@@ -41,7 +44,7 @@ class Main {
 		// Search by identity through the view and remove from the original storage.
 		var first = narrowed[0], other:HasX = {x: 10};
 		if (narrowed.indexOf(first) != 0 || narrowed.indexOf(other) != -1 || narrowed.remove(other)
-			|| !narrowed.remove(first) || wider.length != 1 || wider[0].y != 2) Sys.exit(1);
+			|| !narrowed.remove(first) || wider.length != 1 || wider[0].y != 2) exit(1);
 
 		// Check storage at the cast even when there are no elements to inspect.
 		var numbers:Array<Int> = [];
@@ -49,13 +52,13 @@ class Main {
 		var rejected = false;
 		try {
 			var invalid:Array<HasX> = cast erased;
-			if (invalid.length == 0) Sys.exit(2);
+			if (invalid.length == 0) exit(2);
 		} catch (_:Dynamic) {
 			rejected = true;
 		}
-		if (!rejected) Sys.exit(3);
+		if (!rejected) exit(3);
 
 		// 10 + 22 + 12 + 12 + 8 - 22 = 42
-		Sys.exit(a + b + c + d + e - 22);
+		exit(a + b + c + d + e - 22);
 	}
 }

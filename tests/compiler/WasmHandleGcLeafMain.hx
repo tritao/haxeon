@@ -6,7 +6,10 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.fs.Files;
+import std.process.Environment;
 
 /** Numeric handles held in Dynamic must not retain an object whose address equals the handle. */
 class WasmHandleGcLeafMain {
@@ -71,23 +74,23 @@ class WasmHandleGcLeafMain {
 			wasmGcStress: true,
 			exports: ["make", "holdType", "holdCallback", "collect"]
 		}).bytes,
-			directory = Sys.getEnv("TMPDIR");
-		if (directory == null || directory == "") directory = Sys.getCwd() + "/out/test-tools";
-		if (!sys.FileSystem.exists(directory)) sys.FileSystem.createDirectory(directory);
-		var path = '$directory/haxeon-handle-leaf-${Std.random(0x7fffffff)}.wasm';
-		File.saveBytes(path, wasm);
+			directory = Environment.variable("TMPDIR");
+		if (directory == null || directory == "") directory = Files.workingDirectory().toString() + "/out/test-tools";
+		if (!HostFiles.exists(directory)) HostFiles.createDirectory(directory);
+		var path = '$directory/haxeon-handle-leaf-${SystemRandom.next(0x7fffffff)}.wasm';
+		HostFiles.writeBytes(path, wasm);
 		var script = 'const fs=require("fs"), m=new WebAssembly.Module(fs.readFileSync(process.argv[1])); '
 			+ 'for(const hold of ["holdType","holdCallback"]) { const e=new WebAssembly.Instance(m).exports, victim=e.make(); '
 			+ 'e[hold](victim); const before=new DataView(e.memory.buffer).getInt32(victim-12,true); '
 			+ 'for(let i=0;i<8;i++) e.collect(); '
 			+ 'const after=new DataView(e.memory.buffer).getInt32(victim-12,true); '
 			+ 'if(!(before&1) || (after&1)) throw Error(hold+" retained the victim: "+before+" / "+after); }';
-		var process = new sys.io.Process("node", ["-e", script, path]),
-			error = process.stderr.readAll().toString(),
+		var process = new TestProcess("node", ["-e", script, path]),
+			error = process.stderr.text(),
 			status = process.exitCode();
 		process.close();
-		sys.FileSystem.deleteFile(path);
+		HostFiles.deleteFile(path);
 		if (status != 0) throw 'Wasm32 numeric handle GC leaf failed: $error';
-		Sys.println("PASS: erased callback and type handles are GC leaves");
+		println("PASS: erased callback and type handles are GC leaves");
 	}
 }

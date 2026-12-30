@@ -10,6 +10,7 @@ import compiler.ir.Ir.IrObjectField;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 import compiler.ir.IrTypeTools;
+import runtime.NumberText;
 
 /** Wasm GC objects, fields, arrays, array iterators and enums: the aggregate half of WasmGcRepresentation. */
 @:allow(compiler.backend.wasm.gc.WasmGcRepresentation)
@@ -200,7 +201,7 @@ class WasmGcAggregates {
 	public function fieldGet(object:IrValue, fieldName:String, destination:Int,
 			objectLocal:Int):Array<WasmInstruction> {
 		if (fieldName.startsWith(WasmScalarAbi.RESULT_FIELD_PREFIX)) {
-			var index = Std.parseInt(fieldName.removePrefix(WasmScalarAbi.RESULT_FIELD_PREFIX)),
+			var index = NumberText.parseIntPrefix(fieldName.removePrefix(WasmScalarAbi.RESULT_FIELD_PREFIX)),
 				results = representation.functionState().scalarResults.get(object.id);
 			if (index == null || results == null)
 				throw new InternalError('Missing scalar Wasm GC call result $fieldName');

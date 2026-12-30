@@ -83,7 +83,7 @@ class FreshArgumentClonesMain {
 		followsAPassedOnCalleeInASession(true);
 		followsAPassedOnCalleeInASession(false);
 		storesWhatBodiesRead();
-		Sys.println("PASS: calls that pass a fresh local allocation to a function that only reads it go to a clone that takes what "
+		println("PASS: calls that pass a fresh local allocation to a function that only reads it go to a clone that takes what "
 			+ "it reads, and escape SRoA removes the allocation");
 	}
 
@@ -446,7 +446,7 @@ class FreshArgumentClonesMain {
 			+ "s = s + p.x * p.FIELD - (s >> 2) + (p.FIELD ^ i) * 7 - (p.x & 255) + (p.FIELD | 3) * 5; "
 			+ "s = s ^ (s >> 7) ^ (p.x * 13) ^ (p.FIELD * 17); WRITE } return s; } ";
 		function source(field:String, write:String):String
-			return declarations + StringTools.replace(StringTools.replace(reader, "FIELD", field), "WRITE", write)
+			return declarations + reader.replace("FIELD", field).replace("WRITE", write)
 				+ "function fresh(k:Int):Int return measure(new Point(k, k + 1), k); "
 				+ "function main():Int return fresh(3);";
 		function compiled(field:String, write:String):IrProgram {
@@ -503,8 +503,7 @@ class FreshArgumentClonesMain {
 			+ "s = s ^ (s >> 7) ^ (p.FIELD * 13) ^ (p.FIELD * 17); WRITE } return s; } ";
 		var outer = "function relay(p:Point, k:Int):Int { " + mix("p.x", "measure(p, i) + p.y") + "return s; } ";
 		function source(field:String, write:String):String
-			return declarations + StringTools.replace(StringTools.replace(inner, "FIELD", field), "WRITE",
-				write) + outer
+			return declarations + inner.replace("FIELD", field).replace("WRITE", write) + outer
 				+ "function fresh(k:Int):Int return relay(new Point(k, k + 7), k); "
 				+ "function main():Int return fresh(3);";
 		function rebuild(field:String, write:String):IrProgram {

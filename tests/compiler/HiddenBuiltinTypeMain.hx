@@ -24,8 +24,8 @@ class HiddenBuiltinTypeMain {
 			"The local function UInt16 hides the built-in type UInt16: UInt16.MIN here names the local function"
 		];
 		var messages = [for (warning in warnings) warning.message];
-		messages.sort(Reflect.compare);
-		expected.sort(Reflect.compare);
+		std.Comparison.sort(messages);
+		std.Comparison.sort(expected);
 		if (messages.join("; ") != expected.join("; "))
 			throw 'expected ${expected.join("; ")}, got ${describe(warnings)}';
 		for (warning in warnings) {
@@ -34,7 +34,7 @@ class HiddenBuiltinTypeMain {
 				|| warning.span.file.slice(warning.span.start, warning.span.end) != name)
 				throw 'the warning for $name is not a warning at its name: ${warning.format()}';
 		}
-		Sys.println("PASS: a local that hides a built-in type's statics warns at its name");
+		println("PASS: a local that hides a built-in type's statics warns at its name");
 	}
 
 	static function compile(compiler:Compiler):Array<Diagnostic>

@@ -144,7 +144,7 @@ class StructureOpeningsMain {
 			"}",
 			"function counted():Bool return true;"
 		]);
-		Sys.println("PASS: generic type parameters open structure shapes only for values that may be foreign");
+		println("PASS: generic type parameters open structure shapes only for values that may be foreign");
 	}
 
 	static function closed(name:String, lines:Array<String>):Void {

@@ -72,9 +72,9 @@ class Mounts {
 			labels[i] = named;
 			total += mountable.mount(1) + named.name() + labels[i].label();
 			var view:Dynamic = mountable;
-			if (Std.isOfType(view, Named) && Std.isOfType(view, Labelled) && !Std.isOfType(view, Spacer))
+			if ((view is Named) && (view is Labelled) && !(view is Spacer))
 				total += (cast view:Mountable).mount(0);
-			if (Std.downcast(widget, Panel) != null)
+			if ((widget as? Panel) != null)
 				total++;
 		}
 		return total;

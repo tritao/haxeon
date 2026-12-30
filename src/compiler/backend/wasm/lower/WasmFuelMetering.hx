@@ -5,6 +5,7 @@ import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.core.InternalError;
+import runtime.ValueText;
 
 private enum FuelControl {
 	FuelBlock;
@@ -70,7 +71,7 @@ class WasmFuelMetering {
 						result.push(Call(fuelFunction));
 					result.push(Br(defaultDepth));
 				case Try(_) | TryTable(_, _) | Catch(_) | Throw(_):
-					throw new InternalError('Runtime-neutral Wasm lowering left an exception instruction: ${Std.string(instruction)}');
+					throw new InternalError('Runtime-neutral Wasm lowering left an exception instruction: ${ValueText.of(instruction)}');
 				case Block(_):
 					result.push(instruction);
 					controls.push(FuelBlock);

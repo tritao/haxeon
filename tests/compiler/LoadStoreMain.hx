@@ -473,6 +473,6 @@ class LoadStoreMain {
 		defaultInitializers();
 		crossBlockCases();
 		runtimePurityAndEqualCases();
-		Sys.println("PASS: load/store forwarding");
+		println("PASS: load/store forwarding");
 	}
 }

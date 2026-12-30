@@ -1,6 +1,8 @@
 // What a branch inside an expression assigns holds after the expression, as after a statement: a local known to be null
 // before a conditional, a logical operator or a switch expression, and assigned in one of its branches, is no longer known
 // to be null after it.
+import runtime.SystemRandom;
+
 enum Shape {
 	Dot;
 	Box(n:Int);
@@ -64,7 +66,7 @@ function neverBranch(value:Null<String>):Int {
 }
 
 function main():Int {
-	var go = Std.random(1) == 0;
+	var go = SystemRandom.next(1) == 0;
 	return conditional(go) + ifExpression(go) + logicalAnd(go) + logicalOr(!go) + switchExpression(Box(5)) * 10
 		+ neverBranch("abcdefghijklmnopqrstuvwxyz0123") == 44 ? 42 : 1;
 }

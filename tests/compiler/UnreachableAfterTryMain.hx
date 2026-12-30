@@ -17,8 +17,8 @@ class UnreachableAfterTryMain {
 		].join("\n"));
 		var warnings = [for (warning in compiler.warnings(compiler.compile("Main").moduleNames)) if (warning.code
 			== "W1007") warning];
-		if (warnings.length != 1 || !StringTools.startsWith(warnings[0].span.file.slice(warnings[0].span.start,
-			warnings[0].span.end), "var after = 3"))
+		if (warnings.length != 1 || !(warnings[0].span.file.slice(warnings[0].span.start,
+			warnings[0].span.end)).startsWith("var after = 3"))
 			throw 'expected one W1007 at the first statement after the try, got ${describe(warnings)}';
 		for (source in [
 			"function main():Int { return 1; var after = 2; }",
@@ -32,7 +32,7 @@ class UnreachableAfterTryMain {
 			if (code != "E1012")
 				throw 'code after a return outside a try is still E1012, got $code for $source';
 		}
-		Sys.println("PASS: code after a returning try warns and builds; other unreachable code is still an error");
+		println("PASS: code after a returning try warns and builds; other unreachable code is still an error");
 	}
 
 	static function describe(diagnostics:Array<Diagnostic>):String

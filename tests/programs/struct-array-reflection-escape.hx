@@ -1,4 +1,5 @@
-import haxe.Json;
+import compiler.core.DynamicJson;
+import runtime.DynamicAccess;
 
 struct JsonPoint {
 	public var x:Int;
@@ -17,11 +18,11 @@ function main():Int {
 	copy.x = 0;
 	if (points[0].x != 42) return 2;
 	var iterator = view.iterator();
-	if (!iterator.hasNext() || Reflect.field(iterator.next(), "x") != 42
-		|| Reflect.field(iterator.next(), "label") != "second" || iterator.hasNext()) return 4;
-	var json = Json.stringify(points);
-	var decoded:Array<Dynamic> = cast Json.parse(json);
-	if (decoded.length != 2 || Reflect.field(decoded[0], "x") != 42
-		|| Reflect.field(decoded[1], "label") != "second") return 3;
+	if (!iterator.hasNext() || DynamicAccess.field(iterator.next(), "x") != 42
+		|| DynamicAccess.field(iterator.next(), "label") != "second" || iterator.hasNext()) return 4;
+	var json = DynamicJson.stringify(points);
+	var decoded:Array<Dynamic> = cast DynamicJson.parse(json);
+	if (decoded.length != 2 || DynamicAccess.field(decoded[0], "x") != 42
+		|| DynamicAccess.field(decoded[1], "label") != "second") return 3;
 	return 42;
 }

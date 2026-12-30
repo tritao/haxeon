@@ -7,6 +7,6 @@ class Main {
 	function new() {}
 
 	static function main() {
-		Sys.println(new Main().area);
+		println(new Main().area);
 	}
 }

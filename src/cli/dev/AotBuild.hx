@@ -69,11 +69,10 @@ class AotBuild {
 			arguments = [
 				'--build-mode=${ToolArtifacts.BUILD_MODE}',
 				"--entry=cli.CompilerExecutable",
-				compiler.CompileOptions.COMPAT_HAXE,
 				'--sources-file=$sourcesFile',
 				"--target=hlc",
 				'--output=$output'
-			].concat([for (root in roots) '--root=$root']).concat(["--root=stdlib/compat"])
+			].concat([for (root in roots) '--root=$root'])
 				.concat(build.CompilerSources.packageArguments());
 		var environment = CompilerClient.runtimeLibraryEnvironment(sdk),
 			cmake = () -> buildC(home, sdk, directory, output, toolchain),

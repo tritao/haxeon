@@ -3,6 +3,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.abi.PatchPlanner.AbiChange;
+import runtime.ValueText;
 
 /**
  * A warm build after an edit that changes an inferred declaration type gives the bytes of a fresh build of the same sources.
@@ -112,13 +113,13 @@ class InferredTypeWarmEditMain {
 		checkSpecializedOwner();
 		var failures:Array<String> = [];
 		edit(failures, "an unannotated function's body changes its result, read from another module",
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "value() return 1;", "value() return 1.5;")));
+			files -> files.set("Lib.hx", libSource.replace("value() return 1;", "value() return 1.5;")));
 		edit(failures, "an unannotated function's body changes, its result stays the same",
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "same() return 2;", "same() return 3;")));
+			files -> files.set("Lib.hx", libSource.replace("same() return 2;", "same() return 3;")));
 		edit(failures, "a field initialized from another field changes type, read from a third module",
 			files -> files.set("Other.hx", "class Other { public static var x = 1.5; }"));
 		edit(failures, "the change goes back", files -> {
-			files.set("Lib.hx", StringTools.replace(libSource, "value() return 1;", "value() return 1.5;"));
+			files.set("Lib.hx", libSource.replace("value() return 1;", "value() return 1.5;"));
 			files.set("Other.hx", "class Other { public static var x = 1.5; }");
 		}, files -> {
 			files.set("Lib.hx", libSource);
@@ -126,92 +127,90 @@ class InferredTypeWarmEditMain {
 		});
 		edit(failures, "a field initialized from an annotated function whose result type changes",
 			files -> files.set("Lib.hx",
-			StringTools.replace(libSource, "annotated():Int return 3;", "annotated():Float return 3.5;")));
+			libSource.replace("annotated():Int return 3;", "annotated():Float return 3.5;")));
 		edit(failures, "an unannotated function read as a value changes its result",
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "scale() return 2;", "scale() return 2.5;")));
+			files -> files.set("Lib.hx", libSource.replace("scale() return 2;", "scale() return 2.5;")));
 		// `Base` changes, so `Record.hx` is typed again with it; it opens `Point` too (ADR 0040), whose readers are then typed in a second
 		// typing of the same build.
 		edit(failures, "a class typed again, twice in one build, beside the one that changed has unannotated fields",
 			files -> files.set("Base.hx",
-			"import Shapes.Point;\n" + StringTools.replace(baseSource, "public function value()",
+			"import Shapes.Point;\n" + baseSource.replace("public function value()",
 			"public function open():Int { var any:Dynamic = {x: 1, y: 2}; var point:Point = any; return point.x; } public function value()")));
 		edit(failures, "an instance field's initializer changes its type",
-			files -> files.set("Box.hx", StringTools.replace(boxSource, "v = 1;", "v = 1.5;")));
+			files -> files.set("Box.hx", boxSource.replace("v = 1;", "v = 1.5;")));
 		edit(failures, "a field initialized from an unannotated function whose body changes its result",
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "count() return 4;", "count() return 4.5;")));
+			files -> files.set("Lib.hx", libSource.replace("count() return 4;", "count() return 4.5;")));
 		edit(failures,
 			"an unannotated function's result changes, read through an unannotated function of another module",
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "count() return 4;", "count() return 0.5;")));
+			files -> files.set("Lib.hx", libSource.replace("count() return 4;", "count() return 0.5;")));
 		edit(failures, "an unannotated function's result changes with the edit that deletes a function reading it",
 			files -> {
-				files.set("Lib.hx", StringTools.replace(libSource, "count() return 4;", "count() return 4.5;"));
-				files.set("Middle.hx", StringTools.replace(middleSource,
-					" public static function viaLib() return Lib.count() * 2;", ""));
-				files.set("Main.hx", StringTools.replace(mainSource, "Middle.viaLib()", "1"));
+				files.set("Lib.hx", libSource.replace("count() return 4;", "count() return 4.5;"));
+				files.set("Middle.hx",
+					middleSource.replace(" public static function viaLib() return Lib.count() * 2;", ""));
+				files.set("Main.hx", mainSource.replace("Middle.viaLib()", "1"));
 			});
 		edit(failures, "an argument its body fixes changes type",
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "x * 2;", "x * 2.5;")));
+			files -> files.set("Lib.hx", libSource.replace("x * 2;", "x * 2.5;")));
 		edit(failures, "a comprehension field's element type changes",
-			files -> files.set("Middle.hx", StringTools.replace(middleSource, "i * 2]", "i * 0.5]")));
+			files -> files.set("Middle.hx", middleSource.replace("i * 2]", "i * 0.5]")));
 		// The readers' edits leave the unannotated functions they read alone: the warm build gives those the signatures the earlier
 		// build typed them with, and `--check-reuse` types them again to compare.
 		edit(failures, "a reader of unannotated functions of another module changes",
-			files -> files.set("Main.hx", StringTools.replace(mainSource, "var taken = Lib.take(3);",
-			"var taken = Lib.take(4);")));
+			files -> files.set("Main.hx", mainSource.replace("var taken = Lib.take(3);", "var taken = Lib.take(4);")));
 		edit(failures, "an annotated static field without an initializer changes type, read from another module",
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "plain:Null<Int>;", "plain:Null<Float>;")));
+			files -> files.set("Lib.hx", libSource.replace("plain:Null<Int>;", "plain:Null<Float>;")));
 		edit(failures, "a value class held by an unannotated field gains a field",
 			files -> files.set("Pair.hx",
 			"@:value class Pair { public final a:Int; public final b:Float; public function new(seed:Int) { a = seed; b = 0.5; } }"));
 		edit(failures, "a property's type changes, its unannotated getter takes it",
 			files -> files.set("Lib.hx",
-			StringTools.replace(libSource, "prop(get, never):Int;", "prop(get, never):Float;")));
+			libSource.replace("prop(get, never):Int;", "prop(get, never):Float;")));
 		// An unannotated argument is typed from its own function's body: an edit to a caller in the same class leaves it alone.
 		edit(failures, "a method calling an unannotated argument's function in the same class changes",
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "return take(5);", "return take(6) + 1;")));
+			files -> files.set("Lib.hx", libSource.replace("return take(5);", "return take(6) + 1;")));
 		// Typed while a reader exists, then edited while none does, the function is selected but not typed: its earlier signature
 		// must not be given to it when a reader comes back.
-		final reading = StringTools.replace(mainSource, "var taken = Lib.take(3);",
-			"var taken = Lib.take(3) + Lib.wrap(1)[0];");
-		final wrapped = StringTools.replace(libSource, "return [x];", "return x;");
+		final reading = mainSource.replace("var taken = Lib.take(3);", "var taken = Lib.take(3) + Lib.wrap(1)[0];");
+		final wrapped = libSource.replace("return [x];", "return x;");
 		edit(failures,
 			"an unannotated generic function changes its result while nothing reads it, then a reader comes back",
 			files -> files.set("Main.hx", reading), files -> {
 				files.set("Main.hx", mainSource);
 				files.set("Lib.hx", wrapped);
-			}, files -> files.set("Main.hx", StringTools.replace(reading, "Lib.wrap(1)[0]", "Lib.wrap(1)")));
+			}, files -> files.set("Main.hx", reading.replace("Lib.wrap(1)[0]", "Lib.wrap(1)")));
 		breakThenFix(failures, "an edit makes two fields need each other's type, the next removes the cycle",
 			files -> files.set("Other.hx", "class Other { public static var x = Middle.y + 1; }"),
 			files -> files.set("Other.hx", "class Other { public static var x = 1.5; }"));
 		breakThenFix(failures, "an edit makes two functions need each other's type, the next removes the cycle",
 			files -> files.set("Lib.hx",
-			StringTools.replace(libSource, "count() return 4;", "count() return Middle.viaLib();")),
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "count() return 4;", "count() return 4.5;")));
+			libSource.replace("count() return 4;", "count() return Middle.viaLib();")),
+			files -> files.set("Lib.hx", libSource.replace("count() return 4;", "count() return 4.5;")));
 		// The override check reads the base method's inferred signature: an edit that changes it checks the child again, though the
 		// child's module is unchanged.
 		breakThenFix(failures, "a base method's inferred result changes under an annotated override, then changes back",
-			files -> files.set("Base.hx", StringTools.replace(baseSource, "return 1;", "return 'one';")),
+			files -> files.set("Base.hx", baseSource.replace("return 1;", "return 'one';")),
 			files -> files.set("Base.hx", baseSource));
 		breakThenFix(failures, "an edit breaks an unannotated field, the next fixes it with another type",
 			files -> files.set("Other.hx", "class Other { public static var x = missing; }"),
 			files -> files.set("Other.hx", "class Other { public static var x = 1.5; }"));
 		breakThenFix(failures, "an edit breaks an unannotated function, the next fixes it with another result type",
 			files -> files.set("Lib.hx",
-			StringTools.replace(libSource, "value() return 1;", "value() return missing;")),
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "value() return 1;", "value() return 1.5;")));
+			libSource.replace("value() return 1;", "value() return missing;")),
+			files -> files.set("Lib.hx", libSource.replace("value() return 1;", "value() return 1.5;")));
 		// Live: an inferred type that changes behaves as if its annotation had been edited.
 		live(failures, "live: an inferred result changes", files -> files.set("Lib.hx",
-			StringTools.replace(libSource, "value() return 1;", "value() return 1.5;")), null);
+			libSource.replace("value() return 1;", "value() return 1.5;")), null);
 		live(failures, "live: an inferred static field type changes",
 			files -> files.set("Other.hx", "class Other { public static var x = 1.5; }"),
 			GlobalLayoutChanged("Middle.y"));
 		live(failures, "live: an inferred instance field type changes",
-			files -> files.set("Box.hx", StringTools.replace(boxSource, "v = 1;", "v = 1.5;")),
+			files -> files.set("Box.hx", boxSource.replace("v = 1;", "v = 1.5;")),
 			ObjectFieldTypeChanged("Box.v"));
 		inheritedInterfaceBreakThenFix(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build after an edit that changes an inferred type equals a fresh one");
+		println("PASS: a warm build after an edit that changes an inferred type equals a fresh one");
 	}
 
 	/**
@@ -246,7 +245,7 @@ class InferredTypeWarmEditMain {
 					throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 			}
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -276,7 +275,7 @@ class InferredTypeWarmEditMain {
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -302,13 +301,13 @@ class InferredTypeWarmEditMain {
 			} else {
 				var found = false;
 				for (reason in result.reloadReasons)
-					if (Type.enumEq(reason, reload))
+					if (runtime.EnumOf.enumEq(reason, reload))
 						found = true;
 				if (!result.requiresReload || !found)
-					throw 'expected a reload for $reload, got ${result.requiresReload ? Std.string(result.reloadReasons) : "a patch"}';
+					throw 'expected a reload for $reload, got ${result.requiresReload ? ValueText.of(result.reloadReasons) : "a patch"}';
 			}
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -341,7 +340,7 @@ class InferredTypeWarmEditMain {
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {
-			failures.push('interface met through inherited inferred method: ${Std.string(error)}');
+			failures.push('interface met through inherited inferred method: ${ValueText.of(error)}');
 		}
 	}
 

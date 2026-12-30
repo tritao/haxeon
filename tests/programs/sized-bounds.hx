@@ -1,5 +1,9 @@
 // Each sized integer type names its least and greatest values (`UInt8.MAX`), and arithmetic at a bound wraps at the
 // type's width.
+
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
+
 class Main {
 	static function main() {
 		var failures = 0;
@@ -25,6 +29,6 @@ class Main {
 		if (UInt64.MAX <= UInt64.MIN || UInt32.MAX <= UInt32.MIN)
 			failures++;
 		var widest:Int = UInt16.MAX;
-		Sys.exit(failures == 0 && widest == 65535 ? 42 : failures);
+		exit(failures == 0 && widest == 65535 ? 42 : failures);
 	}
 }

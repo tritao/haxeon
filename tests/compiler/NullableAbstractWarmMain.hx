@@ -1,9 +1,12 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 class NullableAbstractWarmMain {
 	static final entry =
@@ -23,7 +26,7 @@ class NullableAbstractWarmMain {
 	}
 
 	static function main():Void {
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null || temp == "")
 			throw "TMPDIR is required";
 		var dir = TestHashLink.directory();
@@ -43,19 +46,20 @@ class NullableAbstractWarmMain {
 			d = make(initial).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (c.compare(d) != 0)
 			throw "warm/cold differ after restoring abstract representation";
-		var path = Path.join([temp, "nullable-abstract-warm-" + Std.random(1000000000) + ".hl"]);
+		var path = Paths.join([temp, "nullable-abstract-warm-" + SystemRandom.next(1000000000) + ".hl"]);
 		try {
-			File.saveBytes(path, a);
-			var status = Sys.command(Path.join([dir, Sys.systemName() == "Windows" ? "hl.exe" : "hl"]), [path]);
+			HostFiles.writeBytes(path, a);
+			var status = ProcessStatus.run(Paths.join([dir, HostSystem.systemName() == "Windows" ? "hl.exe" : "hl"]),
+				[path]);
 			if (status != 42)
 				throw 'warm module returned $status';
 		} catch (e:Dynamic) {
-			if (FileSystem.exists(path))
-				FileSystem.deleteFile(path);
+			if (HostFiles.exists(path))
+				HostFiles.deleteFile(path);
 			throw e;
 		}
-		if (FileSystem.exists(path))
-			FileSystem.deleteFile(path);
-		Sys.println("PASS: nullable abstract representation changes agree in warm and cold builds");
+		if (HostFiles.exists(path))
+			HostFiles.deleteFile(path);
+		println("PASS: nullable abstract representation changes agree in warm and cold builds");
 	}
 }

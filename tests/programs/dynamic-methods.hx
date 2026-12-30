@@ -1,3 +1,8 @@
+import runtime.DynamicAccess;
+
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
+
 class Counter {
 	final start:Int;
 	public final initial:Int;
@@ -46,19 +51,19 @@ class Main {
 		var originalAnswer = Main.answer;
 		if (source.read() != 20 || original() != 2 || invoke(derived.read) != 7 || concrete.initial != 7
 			|| concrete.read() != 7 || initialAnswer != 3 || answer() != 3)
-			Sys.exit(1);
+			exit(1);
 
 		source.replace(target);
 		Main.answer = () -> 12;
 		derived.read = () -> 9;
 		if (invoke(target.read) != 30 || original() != 2 || concrete.read() != 9 || source.read() != 20
 			|| originalAnswer() != 3 || Main.answer() + target.read() != 42)
-			Sys.exit(2);
+			exit(2);
 
-		var reflected:Void->Int = Reflect.field(target, "read");
+		var reflected:Void->Int = DynamicAccess.field(target, "read");
 		if (reflected() != 30)
-			Sys.exit(3);
-		Reflect.setField(target, "read", () -> 42);
-		Sys.exit(target.read());
+			exit(3);
+		DynamicAccess.setField(target, "read", () -> 42);
+		exit(target.read());
 	}
 }

@@ -267,7 +267,7 @@ class ProgramOwnerSpecializer {
 			typer.keptFunction != null && typer.memberNotesSeeded);
 		var typedAny = false,
 			names = [for (sym in typer.demandOwners.keys()) sym.name()];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var owner = typer.demandOwners.get(SymbolTable.intern(name));
 			if (owner == null)

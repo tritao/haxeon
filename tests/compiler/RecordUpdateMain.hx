@@ -59,7 +59,7 @@ class RecordUpdateMain {
 		accepts("with:Item->Item, r:Item", "with(r) with {x: with(r).x}");
 		accepts("r:Item", "{with: r}.with with {x: 1}");
 		accepts("r:Item", "switch r with {x: 1} { case {x: 1}: r; default: r with {}; }");
-		Sys.println("PASS: record updates reject what is no field of a record");
+		println("PASS: record updates reject what is no field of a record");
 	}
 
 	/**

@@ -2,9 +2,6 @@ package runtime;
 
 import runtime.IdentityHash;
 import runtime.ValueText;
-#if compat_haxe
-import haxe.Constraints.IMap;
-#end
 import std.builtin.MapMethods.MapKeyValueIterator;
 import std.collections.MapWalkRecord;
 
@@ -28,7 +25,7 @@ internal inline final FIRST_OBJECT_BUCKETS = 8;
  */
 @:generic
 @:noWarning("throw-non-exception")
-class ObjectMap<K, V> #if compat_haxe implements IMap<K, V> #end {
+class ObjectMap<K, V> {
 	var keySlots:Null<Array<K>>;
 	var valueSlots:Null<Array<V>>;
 

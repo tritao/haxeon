@@ -36,7 +36,7 @@ import compiler.types.typing.TypingSession;
 class UnclosedDisposables {
 	static final DISPOSABLE_ID = DeclarationId.of(StdlibNames.DISPOSABLE);
 
-	/** The names of the temporaries `Std.downcast` holds its operand in (`BuiltinFunctionCalls`). */
+	/** The names of the temporaries `value as? T` holds its operand in (`BuiltinFunctionCalls`). */
 	static inline final DOWNCAST_TEMPORARY = "$downcast:";
 
 	/** Scans `body` (already monomorph-settled) and appends any unclosed disposable locals to `out`. */

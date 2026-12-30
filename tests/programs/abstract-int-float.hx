@@ -7,12 +7,12 @@ abstract Count(Int) to Int {
 enum Value {
 	Analog(value:Float);
 }
-function read(value:Float):Int return Std.int(value);
+function read(value:Float):Int return Math.trunc(value);
 function main():Int {
 	var alarm:Alarm = Warn;
 	var value = Analog(alarm);
 	var converted = switch value {
-		case Analog(number): Std.int(number);
+		case Analog(number): Math.trunc(number);
 	};
 	return converted + read(new Count(35));
 }

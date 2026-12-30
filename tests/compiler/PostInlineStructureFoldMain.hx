@@ -30,7 +30,7 @@ class PostInlineStructureFoldMain {
 		writesThroughPhiWebs();
 		keepsInexactPhiWebs();
 		keepsNullablePhiWebs();
-		Sys.println("PASS: the post-inline cleanup folds exact-receiver structure accesses to plain fields, and SRoA replaces the record");
+		println("PASS: the post-inline cleanup folds exact-receiver structure accesses to plain fields, and SRoA replaces the record");
 	}
 
 	static function objects():Array<IrObject> {

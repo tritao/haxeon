@@ -123,11 +123,11 @@ class ValueEqualityRestartMain {
 		expect(sameBytes(fresh2.result, third.result),
 			"second lazy restart matches fresh build bytes");
 
-		Sys.println("PASS: lazy body-only restarts keep value-equality providers for kept Equatable structs");
+		println("PASS: lazy body-only restarts keep value-equality providers for kept Equatable structs");
 	}
 
 	static function compile(sources:Map<String, String>,
-			segments:Null<Array<haxe.io.Bytes>>):{
+			segments:Null<Array<std.bytes.Bytes>>):{
 				session:Compiler,
 				result:compiler.Compiler.CompileResult
 			} {
@@ -142,7 +142,7 @@ class ValueEqualityRestartMain {
 		return {session: session, result: session.compile("Main")};
 	}
 
-	static function save(target:Compiler):haxe.io.Bytes {
+	static function save(target:Compiler):std.bytes.Bytes {
 		target.state.storedModules.capture(target.state);
 		return target.state.queries.save(IDENTITY, true).bytes();
 	}

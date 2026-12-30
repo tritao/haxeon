@@ -4,9 +4,10 @@ import compiler.backend.hl.HlModuleReader;
 import compiler.backend.hl.HlOpcodeSchema;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import compiler.core.Paths;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * HlWriter checked against an independent decoder: a module written from a lowered program reads back (HlModuleReader, which
@@ -80,29 +81,32 @@ class HlModuleRoundTripMain {
 					}
 		}
 		expect(lines > 0, "the module has debug lines to check");
-		Sys.println('PASS: a written module reads back: ${module.functions.length} functions, $instructions instructions, $lines lines');
+		println('PASS: a written module reads back: ${module.functions.length} functions, $instructions instructions, $lines lines');
 
-		var work = Path.join([Sys.getEnv("TMPDIR") ?? "/tmp", 'haxeon-module-reader-${Std.random(0x7fffffff)}']);
-		FileSystem.createDirectory(work);
-		var output = Path.join([work, "main.hl"]);
-		FileSystem.createDirectory(output);
+		var work = Paths.join([
+			Environment.variable("TMPDIR") ?? "/tmp",
+			'haxeon-module-reader-${SystemRandom.next(0x7fffffff)}'
+		]);
+		HostFiles.createDirectory(work);
+		var output = Paths.join([work, "main.hl"]);
+		HostFiles.createDirectory(output);
 		var failed = false;
 		try HlWriter.writeFile(code, output) catch (_:Dynamic) failed = true;
-		expect(failed && FileSystem.isDirectory(output) && FileSystem.readDirectory(work).length == 1,
+		expect(failed && HostFiles.isDirectory(output) && HostFiles.readDirectory(work).length == 1,
 			"a failed publication leaves the directory intact and removes its temporary file");
-		FileSystem.deleteDirectory(output);
-		File.saveContent(output, "previous module");
+		HostFiles.deleteDirectory(output);
+		HostFiles.writeText(output, "previous module");
 		HlWriter.writeFile(code, output);
-		expect(File.getBytes(output).compare(bytes) == 0,
+		expect(HostFiles.readBytes(output).compare(bytes) == 0,
 			"streaming replaces an existing module with its exact encoding");
-		FileSystem.deleteFile(output);
-		FileSystem.deleteDirectory(work);
+		HostFiles.deleteFile(output);
+		HostFiles.deleteDirectory(work);
 
 		// A module stock Haxe 4.3.7 wrote, an older HLB version with opcodes this compiler does not emit, from
 		// class Main { static function main() { var m = new Map<String, Int>(); m['x'] = 1; try { trace(m['x'] + Std.random(2)); } catch (e:Dynamic) {} } }
-		var stock = HlModuleReader.read(File.getBytes("tests/fixtures/stock-haxe/map-and-catch.hl"));
+		var stock = HlModuleReader.read(HostFiles.readBytes("tests/fixtures/stock-haxe/map-and-catch.hl"));
 		expect(stock.functions.length > 100 && stock.types.length > 50, "stock Haxe's module reads to its last byte");
-		Sys.println('PASS: a module stock Haxe wrote (HLB ${stock.version}) reads: ${stock.functions.length} functions');
+		println('PASS: a module stock Haxe wrote (HLB ${stock.version}) reads: ${stock.functions.length} functions');
 	}
 
 	/** Two type definitions are the same, field by field (anonymous records compare by their fields, not their order). */

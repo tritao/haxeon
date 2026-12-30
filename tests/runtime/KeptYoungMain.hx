@@ -1,3 +1,4 @@
+import std.Exception;
 import std.memory.Collector;
 import std.memory.CollectorPolicy;
 

@@ -275,7 +275,7 @@ class ClosureTyper {
 			captureTypes:Map<String, CompilerType> = [];
 		// Map iteration order differs between hosts; sort so closure layouts are deterministic.
 		var freeNames = [for (name in freeVariables.keys()) name];
-		freeNames.sort(Reflect.compare);
+		std.Comparison.sort(freeNames);
 		for (name in freeNames) {
 			var binding = freeBinding(name);
 			if (binding != null) {

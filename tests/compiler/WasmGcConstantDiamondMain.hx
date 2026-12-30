@@ -3,27 +3,31 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrVerifier;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.ValueText;
+import std.process.Environment;
 
 /** Constant diamonds preserve Boolean normalization and extra-predecessor fallback. */
 class WasmGcConstantDiamondMain {
 	static function main():Void {
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		if (root == null || root == "") throw "TMPDIR is required";
-		var temp = new sys.io.Process("mktemp", ["-d", root + "/wasm-gc-diamond.XXXXXX"]);
-		var dir = StringTools.trim(temp.stdout.readAll().toString()), status = temp.exitCode();
+		var temp = new TestProcess("mktemp", ["-d", root + "/wasm-gc-diamond.XXXXXX"]);
+		var dir = (temp.stdout.text()).trim(), status = temp.exitCode();
 		temp.close();
 		if (status != 0 || dir == "") throw "Cannot create diamond test directory";
 		var path = dir + "/test.wasm";
 		try {
 			for (extra in [false, true]) for (mode in 0...3) check(path, extra, mode);
 		} catch (error:Dynamic) {
-			if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
-			sys.FileSystem.deleteDirectory(dir);
+			if (HostFiles.exists(path)) HostFiles.deleteFile(path);
+			HostFiles.deleteDirectory(dir);
 			throw error;
 		}
-		if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
-		sys.FileSystem.deleteDirectory(dir);
-		Sys.println("PASS: Wasm GC constant diamonds and extra-predecessor fallback");
+		if (HostFiles.exists(path)) HostFiles.deleteFile(path);
+		HostFiles.deleteDirectory(dir);
+		println("PASS: Wasm GC constant diamonds and extra-predecessor fallback");
 	}
 
 	static function check(path:String, extra:Bool, mode:Int):Void {
@@ -55,14 +59,20 @@ class WasmGcConstantDiamondMain {
 		var p = new IrProgram("main");
 		p.functions = [b.finish("main", I32, Ordinary)];
 		IrVerifier.verify(p);
-		sys.io.File.saveBytes(path, new WasmBackend().compile(p, {target: WasmGc, debugNames: true}).bytes);
+		HostFiles.writeBytes(path, new WasmBackend().compile(p, {target: WasmGc, debugNames: true}).bytes);
 		var js =
 			'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
 			+ 'for(let x of [0,1,2,-1])for(let bypass of [0,1]){'
 			+ 'let expected=(Number(process.argv[2])&&bypass)?13:(x?Number(process.argv[3]):Number(process.argv[4]));'
 			+ 'let got=e.main(x,bypass);if(got!==expected)throw Error("actual="+got+" expected="+expected)}';
-		if (Sys.command("node", ["-e", js, path, extra ? "1" : "0",
-			Std.string(trueValue), Std.string(falseValue)]) != 0)
+		if (ProcessStatus.run("node", [
+			"-e",
+			js,
+			path,
+			extra ? "1" : "0",
+			ValueText.of(trueValue),
+			ValueText.of(falseValue)
+		]) != 0)
 			throw 'constant diamond failed: extra=$extra mode=$mode';
 	}
 }

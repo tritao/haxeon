@@ -5,6 +5,7 @@ import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.formatter.Formatter;
+import std.Exception;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
@@ -389,14 +390,14 @@ class UnitsMain {
 		if (target == HashLink) {
 			var exit = GeneratedProgramRunner.exitCode(result);
 			if (exit != 42)
-				throw new haxe.Exception('std.units (inlining=$inlining) failed with exit $exit');
+				throw new Exception('std.units (inlining=$inlining) failed with exit $exit');
 		} else if (target == HashLinkC) {
 			if (result.artifact.c().files.length == 0)
-				throw new haxe.Exception('std.units ($target) emitted empty HLC C output');
+				throw new Exception('std.units ($target) emitted empty HLC C output');
 		} else {
 			var bytes = new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes;
 			if (bytes.length == 0)
-				throw new haxe.Exception('std.units ($target) emitted empty Wasm module');
+				throw new Exception('std.units ($target) emitted empty Wasm module');
 		}
 	}
 
@@ -406,7 +407,7 @@ class UnitsMain {
 		compiler.update("Main.hx", "import std.units.*;\nfunction main():Void {\n" + body + "\n}\n");
 		try {
 			compiler.compile("Main");
-			throw new haxe.Exception('Expected compile error for "$label", but program compiled');
+			throw new Exception('Expected compile error for "$label", but program compiled');
 		} catch (_:CompileError) {
 			// Expected dimensional or implicit-conversion rejection.
 		}
@@ -418,7 +419,7 @@ class UnitsMain {
 		compiler.update("Main.hx", source);
 		try {
 			compiler.compile("Main");
-			throw new haxe.Exception('Expected compile error for "$label", but program compiled');
+			throw new Exception('Expected compile error for "$label", but program compiled');
 		} catch (_:CompileError) {
 			// Expected compile error.
 		}
@@ -432,7 +433,7 @@ class UnitsMain {
 			compiler.update(module.path, module.source);
 		try {
 			compiler.compile(entry);
-			throw new haxe.Exception('Expected compile error for "$label", but program compiled');
+			throw new Exception('Expected compile error for "$label", but program compiled');
 		} catch (_:CompileError) {
 			// Expected compile error.
 		}
@@ -468,10 +469,10 @@ class UnitsMain {
 		var config = compiler.formatter.FormatConfig.FormatConfigTools.make(4, false);
 		var formatted = Formatter.format(source, config);
 		if (formatted == null)
-			throw new haxe.Exception("Formatter returned null on quantity literals");
+			throw new Exception("Formatter returned null on quantity literals");
 		var second = Formatter.format(formatted, config);
 		if (formatted != second)
-			throw new haxe.Exception('Formatter not idempotent on quantity literals:\n$formatted\n---\n$second');
+			throw new Exception('Formatter not idempotent on quantity literals:\n$formatted\n---\n$second');
 		for (expected in [
 			"dimension Pixel;",
 			"abstract CustomLen(Float) dimension Length {",
@@ -488,7 +489,7 @@ class UnitsMain {
 			"14mm - 2mm"
 		])
 			if (!formatted.contains(expected))
-				throw new haxe.Exception('Formatter mangled "$expected" in:\n$formatted');
+				throw new Exception('Formatter mangled "$expected" in:\n$formatted');
 	}
 
 	static function main():Void {
@@ -602,6 +603,6 @@ class UnitsMain {
 			+ "\tfinal f:Float = raw;\n"
 			+ "}\n");
 
-		Sys.println("PASS: std.units H5a+H5b sparse dimensions, F#-lite algebra, unit literals, annotations, TypeInfo, formatter, and negative checks verified across HL, Wasm32, WasmGC");
+		println("PASS: std.units H5a+H5b sparse dimensions, F#-lite algebra, unit literals, annotations, TypeInfo, formatter, and negative checks verified across HL, Wasm32, WasmGC");
 	}
 }

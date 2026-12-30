@@ -42,43 +42,39 @@ class PrimitiveMapEffectsMain {
 		var fake =
 			'class FakeMap { public function new() {} public function exists(key:String):Bool { if (View.current != null) View.current.provider = null; return true; } } ';
 		result.update("Main.hx",
-			fake + StringTools.replace(source, 'for (i in 0...2) if (flags.exists("x")) total += provider.value;',
+			fake + source.replace('for (i in 0...2) if (flags.exists("x")) total += provider.value;',
 			'for (i in 0...2) { var flags:FakeMap = new FakeMap(); if (flags.exists("x")) total += provider.value; }'));
 		if (!rejected(result))
 			throw "shadowed map parameter was still treated as a primitive map";
 		result.update("Main.hx",
-			fake + StringTools.replace(source, 'for (i in 0...2) if (flags.exists("x")) total += provider.value;',
+			fake + source.replace('for (i in 0...2) if (flags.exists("x")) total += provider.value;',
 			'for (flags in [new FakeMap(), new FakeMap()]) { total += provider.value; flags.exists("x"); }'));
 		if (!rejected(result))
 			throw "loop variable inherited the outer map's effect classification";
 		result.update("Main.hx",
-			fake + StringTools.replace(source, 'for (i in 0...2) if (flags.exists("x")) total += provider.value;',
+			fake + source.replace('for (i in 0...2) if (flags.exists("x")) total += provider.value;',
 			'var values = [for (flags in [new FakeMap(), new FakeMap()]) { var value = provider.value; flags.exists("x"); value; }]; total = values[0];'));
 		if (!rejected(result))
 			throw "comprehension variable inherited the outer map's effect classification";
 		result.update("Main.hx",
-			fake + StringTools.replace(source, 'for (i in 0...2) if (flags.exists("x")) total += provider.value;',
+			fake + source.replace('for (i in 0...2) if (flags.exists("x")) total += provider.value;',
 			'var values = [for (flags in [new FakeMap(), new FakeMap()]) "x" => { var value = provider.value; flags.exists("x"); value; }];'));
 		if (!rejected(result))
 			throw "map comprehension variable inherited the outer map's effect classification";
 		result.update("Main.hx",
-			StringTools.replace(source, 'for (i in 0...2) if (flags.exists("x")) total += provider.value;',
+			source.replace('for (i in 0...2) if (flags.exists("x")) total += provider.value;',
 			'var values = [for (i in 0...2) if (flags.exists("x")) provider.value]; total = values[0] + values[1];'));
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 14)
 			throw "comprehension lost a fact across an unshadowed primitive map read";
-		var fakeArray = StringTools.replace(StringTools.replace(fake, "FakeMap", "FakeArray"),
-			"exists(key:String):Bool", "push(key:Int):Bool");
-		var arraySource = StringTools.replace(StringTools.replace(source, "flags:Map<String,Bool>", "flags:Array<Int>"),
-			'["x"=>true]', '[1]');
+		var fakeArray = fake.replace("FakeMap", "FakeArray").replace("exists(key:String):Bool", "push(key:Int):Bool");
+		var arraySource = source.replace("flags:Map<String,Bool>", "flags:Array<Int>").replace('["x"=>true]', '[1]');
 		result.update("Main.hx",
-			fakeArray + StringTools.replace(arraySource,
-			'for (i in 0...2) if (flags.exists("x")) total += provider.value;',
+			fakeArray + arraySource.replace('for (i in 0...2) if (flags.exists("x")) total += provider.value;',
 			'for (flags in [new FakeArray(), new FakeArray()]) { total += provider.value; flags.push(1); }'));
 		if (!rejected(result))
 			throw "loop variable inherited the outer array's effect classification";
 		result.update("Main.hx",
-			fakeArray + StringTools.replace(arraySource,
-			'for (i in 0...2) if (flags.exists("x")) total += provider.value;',
+			fakeArray + arraySource.replace('for (i in 0...2) if (flags.exists("x")) total += provider.value;',
 			'var values = [for (flags in [new FakeArray(), new FakeArray()]) { var value = provider.value; flags.push(1); value; }];'));
 		if (!rejected(result))
 			throw "comprehension variable inherited the outer array's effect classification";
@@ -95,20 +91,19 @@ class PrimitiveMapEffectsMain {
 			"{ flags.keys(); flags.values(); return true; }",
 			"{ var ints:Map<Int,Bool> = [1=>true]; return ints.exists(1); }"
 		]) {
-			var candidate = compiler(StringTools.replace(support, "return flags.exists(key);", body));
+			var candidate = compiler(support.replace("return flags.exists(key);", body));
 			if (GeneratedProgramRunner.exitCode(candidate.compile("Main")) != 7)
 				throw "primitive map read variant failed";
 		}
-		var parameterHelper = StringTools.replace(support, "public function new()",
+		var parameterHelper = support.replace("public function new()",
 			"public static function lookup(values:Map<String,Bool>, key:String):Bool return values.exists(key); public function new()");
-		parameterHelper = StringTools.replace(parameterHelper, "return flags.exists(key);",
-			"return Support.lookup(flags, key);");
+		parameterHelper = parameterHelper.replace("return flags.exists(key);", "return Support.lookup(flags, key);");
 		if (GeneratedProgramRunner.exitCode(compiler(parameterHelper).compile("Main")) != 7)
 			throw "typed map argument effects failed";
 		var result = compiler(support);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 7)
 			throw "wrong primitive map helper result";
-		var impure = StringTools.replace(support, "return flags.exists(key);",
+		var impure = support.replace("return flags.exists(key);",
 			"{ if (view != null) view.provider = null; return flags.exists(key); }");
 		result.update("Support.hx", impure);
 		if (!rejected(result) || !rejected(compiler(impure)))
@@ -116,12 +111,11 @@ class PrimitiveMapEffectsMain {
 		result.update("Support.hx", support);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 7)
 			throw "restored map helper failed";
-		var fake = StringTools.replace(StringTools.replace(support, 'Map<String,Bool> = ["x"=>true]',
-			'FakeMap = new FakeMap()'),
-			'class Support',
+		var fake = (support.replace('Map<String,Bool> = ["x"=>true]',
+			'FakeMap = new FakeMap()')).replace('class Support',
 			'class FakeMap { public function new() {} public function exists(key:String):Bool { if (Support.view != null) Support.view.provider = null; return true; } } class Support');
 		if (!rejected(compiler(fake)))
 			throw "user-defined exists was assumed to be a map read";
-		Sys.println("PASS: primitive map read effects, runtime, user-method rejection and incremental invalidation");
+		println("PASS: primitive map read effects, runtime, user-method rejection and incremental invalidation");
 	}
 }

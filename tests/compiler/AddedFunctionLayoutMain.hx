@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.backend.hl.HlCode;
+import runtime.ValueText;
 
 /**
  * A function an edit adds takes the slot after every slot the running module has, and never moves a native: code the edit
@@ -26,7 +27,7 @@ class AddedFunctionLayoutMain {
 		compiler.update("Main.hx", program("function helper():Int { return 39; }\n", " + helper()"));
 		var after = compiler.compile("Main");
 		if (after.requiresReload || after.artifact.hashLink().patchBytes == null)
-			throw 'Adding a function required a reload: ${[for (reason in after.reloadReasons) Std.string(reason)].join(", ")}';
+			throw 'Adding a function required a reload: ${[for (reason in after.reloadReasons) ValueText.of(reason)].join(", ")}';
 		for (name => slot in natives(before))
 			if (natives(after.artifact.hashLink().module).get(name) != slot)
 				throw 'Adding a function moved native $name from slot $slot to ${natives(after.artifact.hashLink().module).get(name)}';
@@ -35,7 +36,7 @@ class AddedFunctionLayoutMain {
 		if (module.functions.length != before.functions.length + 1
 			|| slot != before.natives.length + before.functions.length)
 			throw 'The added function does not take the next free slot ${before.natives.length + before.functions.length}: $slot';
-		Sys.println("PASS: added functions take the next free slot and leave natives in place");
+		println("PASS: added functions take the next free slot and leave natives in place");
 	}
 
 	static function natives(code:HlCode):Map<String, Int>

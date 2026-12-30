@@ -10,6 +10,7 @@ import compiler.ir.codec.IrFunctionTable;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.StoredBackendUnits;
+import runtime.ValueText;
 import std.bytes.Bytes;
 
 /**
@@ -85,7 +86,7 @@ class WasmBuildManifest {
 			auditsNoGc:Bool = false):BackendUnitFingerprint {
 		var d = new WideDigest();
 		d.string(FORMAT);
-		d.string(Std.string(options.target));
+		d.string(ValueText.of(options.target));
 		d.bool(options.debugNames == true);
 		d.bool(options.developmentMetadata != false);
 		d.bool(options.importMemory == true);
@@ -208,7 +209,7 @@ class WasmBuildManifest {
 
 	static function digestStringMap(d:WideDigest, values:Map<String, String>):Void {
 		var keys = [for (key in values.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys) {
 			d.string(key);
@@ -224,7 +225,7 @@ class WasmBuildManifest {
 
 	static function digestFlagMap(d:WideDigest, values:Map<String, Bool>):Void {
 		var keys = [for (key in values.keys()) if (values.get(key) == true) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys)
 			d.string(key);
@@ -238,7 +239,7 @@ class WasmBuildManifest {
 
 	static function digestSymbolSet(d:WideDigest, values:compiler.core.Symbol.SymbolMap<Bool>):Void {
 		var keys = [for (key in values.keys()) if (values.get(key) == true) key.name()];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys)
 			d.string(key);
@@ -257,7 +258,7 @@ class WasmBuildManifest {
 		if (values == null)
 			return;
 		var keys = [for (key in values.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys) {
 			var range = values.get(key);

@@ -1,9 +1,14 @@
 import std.fs.FileLock;
 import std.fs.Files;
 import std.fs.Path;
+#if !wasm
+import std.process.Command;
+import std.process.Environment;
+import std.process.OperatingSystem;
+#end
 
 // This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
-final dir = "out/std-file-lock-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+final dir = "out/std-file-lock-" + programStem();
 
 // std.fs.FileLock: one holder at a time, taken without waiting, given up by `release`; a lock file another user could
 // reach is refused. Files.createPrivateDirectory: a directory only this user reaches, made so again when it was not.
@@ -28,11 +33,11 @@ function locks(base:Path):Int {
 	if (second == null)
 		return 3;
 	second.release();
-	if (Sys.systemName() != "Windows") {
+	if (Environment.operatingSystem() != OperatingSystem.Windows) {
 		// Readable by others: not a lock file this user alone controls.
 		var shared = base.join("shared.lock");
 		Files.writeText(shared, "").unwrap();
-		Sys.command("chmod", ["644", shared.toString()]);
+		run("chmod", ["644", shared.toString()]);
 		if (failure(FileLock.tryAcquire(shared)) != "permission denied")
 			return 4;
 	}
@@ -47,9 +52,9 @@ function privateDirectories(base:Path):Int {
 		return 10;
 	if (!Files.metadata(path).unwrap().isDirectory())
 		return 11;
-	if (Sys.systemName() != "Windows") {
+	if (Environment.operatingSystem() != OperatingSystem.Windows) {
 		// Answered only once the directory checks private again.
-		Sys.command("chmod", ["755", path.toString()]);
+		run("chmod", ["755", path.toString()]);
 		if (failure(Files.createPrivateDirectory(path)) != "ok")
 			return 12;
 	}
@@ -57,6 +62,22 @@ function privateDirectories(base:Path):Int {
 		return 14;
 	return 0;
 }
+
+function programStem():String {
+	#if wasm
+	return "";
+	#else
+	return Environment.programPath().name().split(".")[0];
+	#end
+}
+
+#if !wasm
+function run(program:String, arguments:Array<String>):Int
+	return switch new Command(program).args(arguments).status().unwrap() {
+		case Exited(code): code;
+		case Signaled(_): -1;
+	};
+#end
 
 function main():Int {
 	var base:Path = dir;

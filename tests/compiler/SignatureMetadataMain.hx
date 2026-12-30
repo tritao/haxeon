@@ -29,6 +29,6 @@ class SignatureMetadataMain {
 			default:
 				throw 'The setter does not take and return the property type';
 		}
-		Sys.println('PASS: an accessor given its property type keeps its annotations');
+		println('PASS: an accessor given its property type keeps its annotations');
 	}
 }

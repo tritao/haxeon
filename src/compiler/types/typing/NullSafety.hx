@@ -506,7 +506,7 @@ class NullSafety {
 					true;
 				else {
 					var mismatch = false;
-					for (index in 0...Std.int(Math.min(aArguments.length, bArguments.length)))
+					for (index in 0...Math.trunc(Math.min(aArguments.length, bArguments.length)))
 						// An argument goes the other way: the function given must take whatever the expected one is passed.
 						if (nestedMismatch(bArguments[index], aArguments[index], depth + 1))
 							mismatch = true;
@@ -613,7 +613,7 @@ class NullSafety {
 					continue;
 				var fieldType = session.representation.resolveField(ownerType, field.name, span).semantic;
 				if (!hasNaturalDefault(fieldType)) {
-					report('Cannot use Type.createEmptyInstance on "$className": field "${current.name}.${field.name}" is not nullable and has no natural default.',
+					report('Cannot use createEmptyInstance on "$className": field "${current.name}.${field.name}" is not nullable and has no natural default.',
 						span);
 					return;
 				}

@@ -3,6 +3,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
+import runtime.ValueText;
 
 /**
  * A warm build after an edit that changes what purity inference finds gives the bytes of a fresh build, with the reuse checks on:
@@ -113,16 +114,16 @@ class PurityWarmEditMain {
 	static function main():Void {
 		var failures:Array<String> = [];
 		edit(failures, "a callee's body writes a field", files -> files.set("Helper.hx",
-			StringTools.replace(helperSource, "return b.w + 1;", "{ b.v = null; return 0; }")));
+			helperSource.replace("return b.w + 1;", "{ b.v = null; return 0; }")));
 		edit(failures, "a callee is declared pure", files -> files.set("Helper.hx",
-			StringTools.replace(helperSource, "public static function probe", "@:pure public static function probe")));
+			helperSource.replace("public static function probe", "@:pure public static function probe")));
 		edit(failures, "a field the caller reads gains a getter", files -> files.set("Box.hx",
-			StringTools.replace(boxSource, "public var w:Int = 3;",
+			boxSource.replace("public var w:Int = 3;",
 			"public var w(get, never):Int; function get_w():Int { v = null; return 3; }")));
 		edit(failures, "a method the caller calls gains an override", files -> files.set("Helper.hx", helperSource
 			+ " class Loud extends Box { public function new() super(); override public function twice():Int { v = null; return 0; } }"));
 		edit(failures, "a constructed class's initializer calls out", files -> files.set("Box.hx",
-			StringTools.replace(boxSource, "public var w:Int = 3;", "public var w:Int = Sys.time() > 0 ? 3 : 4;")));
+			boxSource.replace("public var w:Int = 3;", "public var w:Int = std.time.Clock.unixTime() > 0 ? 3 : 4;")));
 		var cycle = initialSources();
 		cycle.set("Main.hx", cycleMainSource);
 		cycle.set("Cycle.hx", cycleSource);
@@ -131,32 +132,31 @@ class PurityWarmEditMain {
 		session(failures, cycle, [{
 			label: "a cycle's member writes a field",
 			change: files -> files.set("Cycle.hx",
-				StringTools.replace(cycleSource, "n == 0 ? false : even(n - 1);",
+				cycleSource.replace("n == 0 ? false : even(n - 1);",
 				"{ log.push(n); return n == 0 ? false : even(n - 1); }"))
 		},
 			{label: "the cycle's member is pure again", change: files -> files.set("Cycle.hx", cycleSource)},
 			{
 				label: "a cycle's member calls a function with an effect",
 				change: files -> files.set("Cycle.hx",
-					StringTools.replace(StringTools.replace(cycleSource, "public static function tick():Int return 1;",
-					"public static function tick():Int { log.push(1); return 1; }"), "n == 0 ? true : odd(n - 1);",
-					"n == 0 ? tick() > 0 : odd(n - 1);"))
+					(cycleSource.replace("public static function tick():Int return 1;",
+					"public static function tick():Int { log.push(1); return 1; }"))
+					.replace("n == 0 ? true : odd(n - 1);", "n == 0 ? tick() > 0 : odd(n - 1);"))
 			},
 			{
 				label: "the function the cycle calls loses its effect",
 				change: files -> files.set("Cycle.hx",
-					StringTools.replace(cycleSource, "n == 0 ? true : odd(n - 1);",
-					"n == 0 ? tick() > 0 : odd(n - 1);"))
+					cycleSource.replace("n == 0 ? true : odd(n - 1);", "n == 0 ? tick() > 0 : odd(n - 1);"))
 			},
 			{
 				label: "a string conversion writes a field",
 				change: files -> files.set("Shown.hx",
-					StringTools.replace(shownSource, "return \"shown\";", "{ Cycle.log.push(0); return \"shown\"; }"))
+					shownSource.replace("return \"shown\";", "{ Cycle.log.push(0); return \"shown\"; }"))
 			},
 			{
 				label: "an abstract operator writes a field",
 				change: files -> files.set("Meters.hx",
-					StringTools.replace(metersSource, "return (a:Int) - (b:Int);",
+					metersSource.replace("return (a:Int) - (b:Int);",
 					"{ Cycle.log.push(0); return (a:Int) - (b:Int); }"))
 			},
 			{label: "the operator and the conversion are pure again", change: files -> {
@@ -167,7 +167,7 @@ class PurityWarmEditMain {
 			{
 				label: "a field another module's callee reads gains a getter",
 				change: files -> files.set("Shown.hx",
-					StringTools.replace(shownSource, "public var w:Int = 0;", "public var w(get, never):Int;"))
+					shownSource.replace("public var w:Int = 0;", "public var w(get, never):Int;"))
 			},
 			{
 				label: "the field loses it",
@@ -176,9 +176,8 @@ class PurityWarmEditMain {
 			{
 				label: "a cycle's member goes",
 				change: files -> files.set("Cycle.hx",
-					StringTools.replace(StringTools.replace(cycleSource,
-					"public static function odd(n:Int):Bool return n == 0 ? false : even(n - 1);", ""), "odd(n - 1)",
-					"even(n - 2)"))
+					(cycleSource.replace("public static function odd(n:Int):Bool return n == 0 ? false : even(n - 1);",
+					"")).replace("odd(n - 1)", "even(n - 2)"))
 			},
 			{
 				label: "the member is back",
@@ -193,25 +192,24 @@ class PurityWarmEditMain {
 			{
 				label: "an interface's default method calls another function",
 				change: files -> files.set("Source.hx",
-					StringTools.replace(sourceSource, "return Counts.one();", "return Counts.two();"))
+					sourceSource.replace("return Counts.one();", "return Counts.two();"))
 			},
 			{
 				label: "the default method has an effect",
 				change: files -> files.set("Source.hx",
-					StringTools.replace(sourceSource, "return Counts.one();",
-					"{ Counts.log.push(1); return Counts.one(); }"))
+					sourceSource.replace("return Counts.one();", "{ Counts.log.push(1); return Counts.one(); }"))
 			},
 			{label: "the default method is pure again", change: files -> files.set("Source.hx", sourceSource)},
 			{
 				label: "an interface between redeclares the default",
 				change: files -> files.set("Between.hx",
-					StringTools.replace(betweenSource, "}", "function read():Int { Counts.log.push(2); return 5; } }"))
+					betweenSource.replace("}", "function read():Int { Counts.log.push(2); return 5; } }"))
 			},
 			{label: "the interface between has none again", change: files -> files.set("Between.hx", betweenSource)},
 			{
 				label: "the class declares the default's method",
 				change: files -> files.set("Main.hx",
-					StringTools.replace(sourceMainSource, "public function size()",
+					sourceMainSource.replace("public function size()",
 					"public function read():Int { Counts.log.push(3); return 6; } public function size()"))
 			},
 			{label: "the class has the default again", change: files -> files.set("Main.hx", sourceMainSource)}
@@ -221,7 +219,7 @@ class PurityWarmEditMain {
 		moduleFunctionBesideStruct(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build after an edit that changes purity equals a fresh one");
+		println("PASS: a warm build after an edit that changes purity equals a fresh one");
 	}
 
 	/** A no-return function whose module leaves the program and later returns keeps its no-return fact. */
@@ -271,7 +269,7 @@ class PurityWarmEditMain {
 		session(failures, ["Span.hx" => span, "Main.hx" => main], [
 			{
 				label: "a module function beside a struct changes",
-				change: files -> files.set("Span.hx", StringTools.replace(span, "size > 2", "size > 4"))
+				change: files -> files.set("Span.hx", span.replace("size > 2", "size > 4"))
 			}
 		]);
 	}
@@ -290,7 +288,7 @@ class PurityWarmEditMain {
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -301,7 +299,7 @@ class PurityWarmEditMain {
 		try {
 			compiler.compile("Main");
 		} catch (error:Dynamic) {
-			failures.push("the session's first build: " + Std.string(error));
+			failures.push("the session's first build: " + ValueText.of(error));
 			return;
 		}
 		for (step in changes) {
@@ -315,7 +313,7 @@ class PurityWarmEditMain {
 				if (warm.compare(fresh) != 0)
 					throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 			} catch (error:Dynamic) {
-				failures.push('${step.label}: ${Std.string(error)}');
+				failures.push('${step.label}: ${ValueText.of(error)}');
 			}
 		}
 	}
@@ -354,13 +352,13 @@ class PurityWarmEditMain {
 				if (!purity.pure.exists("Helper.other"))
 					throw "Helper.other, which the edit does not reach, is impure";
 			} catch (error:Dynamic) {
-				failures.push('memo, $label: ${Std.string(error)}');
+				failures.push('memo, $label: ${ValueText.of(error)}');
 			}
 		}
 		compiler.compile("Main");
-		step("a body edit that keeps the answer", StringTools.replace(memoHelperSource, "b.w * 2", "b.w * 5"), true);
+		step("a body edit that keeps the answer", memoHelperSource.replace("b.w * 2", "b.w * 5"), true);
 		step("a body edit that makes the callee impure",
-			StringTools.replace(memoHelperSource, "return b.w * 2;", "{ b.v = null; return 0; }"), false);
+			memoHelperSource.replace("return b.w * 2;", "{ b.v = null; return 0; }"), false);
 		step("the callee is pure again", memoHelperSource, true);
 	}
 
@@ -369,8 +367,7 @@ class PurityWarmEditMain {
 		compiler.livePatching = false;
 		compiler.options = new CompileOptions({
 			checkReuse: check,
-			nullSafety: [new NullSafetyRule("", Off)],
-			compatHaxe: true
+			nullSafety: [new NullSafetyRule("", Off)]
 		});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

@@ -34,34 +34,34 @@ class Main {
 	static function main() {
 		var empty = ([]:Array<Int>);
 		empty.push(3);
-		Sys.println(empty);
+		println(empty);
 		var floats = ([1, 2]:Array<Float>);
 		floats.push(2.5);
-		Sys.println(floats);
+		println(floats);
 		var missing = (null:Null<Square>);
-		Sys.println(missing == null);
+		println(missing == null);
 		var half = (3:Float) / 2;
-		Sys.println(half);
+		println(half);
 		var dynamicValue:Dynamic = 5;
 		var fromDynamic = (dynamicValue:Int);
-		Sys.println(fromDynamic + 1);
+		println(fromDynamic + 1);
 		var toDynamic = (fromDynamic:Dynamic);
-		Sys.println(toDynamic);
+		println(toDynamic);
 		var shape = (new Square(2):Shape);
-		Sys.println(shape.area());
+		println(shape.area());
 		var base = (new Derived():Base);
-		Sys.println(base.name());
+		println(base.name());
 		var length = (2.5:Meters);
-		Sys.println((length:Float) * 2);
+		println((length:Float) * 2);
 		var optional = (maybe(true):Null<Int>);
-		Sys.println(optional);
+		println(optional);
 		var nothing = (maybe(false):Null<Int>);
-		Sys.println(nothing);
+		println(nothing);
 		var callback = ((x:Int) -> x * 2:Int->Int);
-		Sys.println(callback(4));
+		println(callback(4));
 		var record = ({x: 1, y: 2}:{x:Int, y:Int});
-		Sys.println(record.x + record.y);
+		println(record.x + record.y);
 		var widened:Array<Float> = [for (i in 0...3)(i:Float)];
-		Sys.println(widened);
+		println(widened);
 	}
 }

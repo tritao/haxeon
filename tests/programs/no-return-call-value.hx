@@ -1,11 +1,14 @@
 // A call to a @:noReturn function where a value of another type is expected: the fallback of `??`, a branch of a
 // conditional, an argument. Its declared result is Dynamic; the place takes an Int.
+import runtime.NumberText;
+import std.Exception;
+
 @:noReturn
 function fail(message:String):Dynamic
-	throw new haxe.Exception(message);
+	throw new Exception(message);
 
 function parse(text:String):Int {
-	var number = Std.parseInt(text) ?? fail('not a number: $text');
+	var number = NumberText.parseIntPrefix(text) ?? fail('not a number: $text');
 	return number + 1;
 }
 
@@ -20,14 +23,14 @@ function main():Int {
 	try {
 		parse("x");
 		return 1;
-	} catch (_:haxe.Exception) {}
+	} catch (_:Exception) {}
 	try {
 		pick(false, 1);
 		return 2;
-	} catch (_:haxe.Exception) {}
+	} catch (_:Exception) {}
 	try {
 		twice(fail("argument"));
 		return 3;
-	} catch (_:haxe.Exception) {}
+	} catch (_:Exception) {}
 	return total + 1;
 }

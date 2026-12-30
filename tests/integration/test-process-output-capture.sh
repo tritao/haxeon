@@ -21,7 +21,7 @@ else
 	export LD_LIBRARY_PATH="$root_dir/out:$("$root_dir/scripts/hashlink-path.sh")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 # Haxe 4 compatibility: the main is a tests/compiler main, which test-type-check-all.sh checks with them on.
-"$runtime" "$compiler" --compat=haxe \
+"$runtime" "$compiler" \
 	--output="$output" --entry=ProcessOutputCaptureMain --root="$root_dir/src" --root="$root_dir/stdlib" \
 	--root="$root_dir/tests/compiler" --define=haxeon "${sources[@]}"
 "$runtime" "$output" --runtime="$runtime" --program="$output"

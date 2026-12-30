@@ -258,8 +258,8 @@ def hashlink():
 def compiler_arguments(sources, output, entry=ENTRY):
     """The arguments that build the program `entry` of the compiler's sources (SOURCE_ROOTS, listed in `sources`) in release
     mode, as the compiler's own build does: the guard's tools, not a request it measures (cli_request)."""
-    return ["--build-mode=release", f"--entry={entry}", "--compat=haxe"] + [f"--root={root}" for root in SOURCE_ROOTS] + [
-        "--root=stdlib/compat", f"--sources-file={sources}", f"--output={output}"]
+    return ["--build-mode=release", f"--entry={entry}"] + [f"--root={root}" for root in SOURCE_ROOTS] + [
+        f"--sources-file={sources}", f"--output={output}"]
 
 
 def build_compiler(hl, compiler, sources, output, entry, log_path):
@@ -322,7 +322,7 @@ def frozen_request(tree):
     """The request for the frozen input at `tree` (a copy of it): the compiler's program as one package, in release mode, the
     mode its baselines are taken in."""
     return cli_request(tree, "compiler", INPUT_ENTRY, program_roots(tree),
-                       measured_stdlib(), "release", verbosity=REPORTS) + ["--compat=haxe"]
+                       measured_stdlib(), "release", verbosity=REPORTS)
 
 
 def list_sources(tree, listing_path):
@@ -906,8 +906,7 @@ def generated_request(tree, stdlib, verbosity):
         manifest = tomllib.load(source)
     return cli_request(tree, manifest["package"]["name"], manifest["entry"],
                        [os.path.join(tree, root) for root in manifest["sourceRoots"]], stdlib, "development",
-                       [os.path.join(tree, path) for path in manifest["sources"]], verbosity) + [
-                           f"--compat={layer}" for layer in manifest.get("compat", [])]
+                       [os.path.join(tree, path) for path in manifest["sources"]], verbosity)
 
 
 def generated_program(units, tree, edit=None):
@@ -1873,12 +1872,6 @@ def prepare_ui_project(project, frozen):
             if not name.endswith(".jar"):
                 data = fill_template(data.decode(), values, relative).encode()
             if relative == "haxeon.toml":
-                # The measured program stays as the baselines measured it, as the small project does: the frozen UI library
-                # is the Haxe program it was then, which reads modules compatibility gates since (Reflect).
-                text = data.decode()
-                if not re.search(r"^compat\s*=", text, re.M):
-                    table = text.index("\n[")
-                    data = (text[:table] + '\ncompat = ["haxe"]' + text[table:]).encode()
                 data += ("\n[patch.haxeon]\nui = { path = \"" + os.path.relpath(os.path.join(frozen, "packages", "ui"), project)
                          + "\" }\n").encode()
             write_changed(os.path.join(project, relative), data, os.stat(source).st_mode)
@@ -3308,11 +3301,11 @@ def check_inputs(out):
                                                         ENTRY]).strip()
     checks = [
         ("compiler", f"the compiler's sources at {revision[:12]}",
-         [hashlink(), tool, "--no-output", f"--entry={INPUT_ENTRY}", "--compat=haxe"] + [f"--root={root}" for root in roots]
-         + [f"--root={os.path.join(ROOT, 'stdlib', 'compat')}", f"--sources-file={sources}"]),
+         [hashlink(), tool, "--no-output", f"--entry={INPUT_ENTRY}"] + [f"--root={root}" for root in roots]
+         + [f"--sources-file={sources}"]),
         ("ui", f"the UI library at {ui_revision[:12]}",
          [os.path.join(ROOT, "scripts", "haxeon"), "check", "--project", os.path.join(ui_tree, "packages", "ui"),
-          "--compat=haxe", "--color", "never", "--diagnostic-format", "short"]),
+          "--color", "never", "--diagnostic-format", "short"]),
     ]
     status = 0
     for key, name, command in checks:

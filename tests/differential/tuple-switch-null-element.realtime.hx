@@ -1,5 +1,7 @@
 // A tuple switch without a default covers every tuple of non-null values. A null enum element that no arm matches
 // fails as in Haxe, whose matcher reads the null element's constructor: with a null access.
+import runtime.ValueText;
+
 enum Instruction {
 	Move(target:Int);
 	Halt;
@@ -24,20 +26,20 @@ class Main {
 		try {
 			switch [instruction, Return] {
 				case [Move(_), _]:
-					Sys.println("move");
+					println("move");
 				case [Halt, _]:
-					Sys.println("halt");
+					println("halt");
 			}
-			Sys.println("statement fell through");
+			println("statement fell through");
 		} catch (error:Dynamic) {
-			Sys.println("statement: " + Std.string(error));
+			println("statement: " + ValueText.of(error));
 		}
 		try {
-			Sys.println(describe(null, Return));
+			println(describe(null, Return));
 		} catch (error:Dynamic) {
-			Sys.println("expression: " + Std.string(error));
+			println("expression: " + ValueText.of(error));
 		}
-		Sys.println(describe(Halt, Return));
-		Sys.println(describe(Move(1), Jump(2)));
+		println(describe(Halt, Return));
+		println(describe(Move(1), Jump(2)));
 	}
 }

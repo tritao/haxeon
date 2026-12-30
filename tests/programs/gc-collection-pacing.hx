@@ -1,4 +1,6 @@
+import runtime.NumberText;
 import std.memory.Collector;
+import std.process.Environment;
 
 class Cell {
 	public var next:Null<Cell> = null;
@@ -23,8 +25,8 @@ function main():Int {
 			head = cell;
 		}
 	}
-	var collections = haxe.Int64.toFloat(Collector.collections() - collectionsBefore);
-	var allocated = haxe.Int64.toFloat(Collector.allocatedBytes() - allocatedBefore);
+	var collections = std.Int64.toFloat(Collector.collections() - collectionsBefore);
+	var allocated = std.Int64.toFloat(Collector.allocatedBytes() - allocatedBefore);
 	if (live.value != 1)
 		return 1;
 	// The loop really allocated.
@@ -33,9 +35,9 @@ function main():Int {
 	// A smaller configured floor deliberately permits more collections. Keep
 	// checking pacing against that floor rather than the default-floor budget.
 	var limit = 60.0;
-	var configured = Sys.getEnv("HL_GC_MIN_TRIGGER");
+	var configured = Environment.variable("HL_GC_MIN_TRIGGER");
 	if (configured != null) {
-		var minimum = Std.parseInt(configured);
+		var minimum = NumberText.parseIntPrefix(configured);
 		if (minimum != null && minimum > 0)
 			limit = Math.max(limit, allocated / minimum + 1.0);
 	}

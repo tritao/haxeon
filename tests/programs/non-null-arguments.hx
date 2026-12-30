@@ -38,7 +38,7 @@ class Loose {
 /** Every call passes a fresh segment: its argument, and the final fields it reads, need no check. */
 @:nullSafety(Strict)
 function length(segment:Segment):Int
-	return Std.int(Math.abs(segment.to.x - segment.from.x) + Math.abs(segment.to.y - segment.from.y))
+	return Math.trunc(Math.abs(segment.to.x - segment.from.x) + Math.abs(segment.to.y - segment.from.y))
 		+ segment.label.byteLength();
 
 /** Forwards its own argument, which every caller gives non-null. */

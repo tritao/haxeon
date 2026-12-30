@@ -1,5 +1,3 @@
-import haxe.ds.Option;
-
 enum Step {
 	Move(n:Int);
 	Stop;
@@ -24,13 +22,18 @@ class Main {
 		var a:Int = fromMethod;
 		var b:Float = fromAnnotated;
 		var c:String = fromModule;
-		Sys.println(a);
-		Sys.println(b);
-		Sys.println(c);
+		println(a);
+		println(b);
+		println(c);
 		switch start {
-			case Some(Move(n)): Sys.println(n);
-			case _: Sys.println("other");
+			case Some(Move(n)): println(n);
+			case _: println("other");
 		}
-		Sys.println(steps.length);
+		println(steps.length);
 	}
+}
+
+enum Option<T> {
+	Some(v:T);
+	None;
 }

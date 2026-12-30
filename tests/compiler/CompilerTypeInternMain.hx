@@ -12,6 +12,7 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
 import compiler.types.typing.DeclarationTypeTable;
 import compiler.types.typing.GenericElaboration;
+import std.regex.Regex;
 
 class CompilerTypeInternMain {
 	static function assert(condition:Bool, message:String):Void {
@@ -161,7 +162,8 @@ class CompilerTypeInternMain {
 		var expected =
 			SemanticSignature.anonymousTypeName([{name: "value", type: TInt, optional: false, isFinal: true}]);
 		// The name is short and holds only what every backend writes as it is; diagnostics show the fields.
-		assert(~/^\$anon:[0-9A-Za-z]{16}$/.match(expected), "a structure's name is a compact digest");
+		assert(Regex.compile("^\\$anon:[0-9A-Za-z]{16}$").unwrap().isMatch(expected),
+			"a structure's name is a compact digest");
 		assert(SemanticSignature.display(record) == "{value:T}", "a structure is shown by its fields");
 		switch DeclarationTypeTable.substitute(record, subs) {
 			case TAnonymous(name, concrete):
@@ -253,6 +255,6 @@ class CompilerTypeInternMain {
 		testEqualityParity();
 		testSubstitutionCow();
 		testParallelInterning();
-		Sys.println("CompilerTypeInternMain: OK");
+		println("CompilerTypeInternMain: OK");
 	}
 }

@@ -45,7 +45,7 @@ class ModuleOutline {
 	public static function of(state:ModuleState):ModuleOutline {
 		var ast = state.parsedAst();
 		var dependencies = state.dependencies.copy();
-		dependencies.sort(Reflect.compare);
+		std.Comparison.sort(dependencies);
 		var resolutionReads = state.resolutionReads().copy();
 		resolutionReads.sort(compareInt);
 		var classes = [

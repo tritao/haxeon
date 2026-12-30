@@ -47,7 +47,7 @@ class DefaultArgumentTypesMain {
 			throw 'a default read from its own initializer should be a cycle, got ${describe(cycle.diagnostics)}';
 
 		checkConstantTypeEdit();
-		Sys.println("PASS: unannotated arguments have the type of a constant default value");
+		println("PASS: unannotated arguments have the type of a constant default value");
 	}
 
 	/** A call is checked again when the constant a default names changes type. */

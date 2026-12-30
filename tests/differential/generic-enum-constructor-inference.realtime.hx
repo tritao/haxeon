@@ -1,5 +1,3 @@
-import haxe.ds.Option;
-
 // A generic enum constructor call infers its type parameters from its arguments and from the expected type, as a generic
 // function call does: nested constructors, constructors without arguments, arrays of constructors, and a local whose
 // parameter is fixed later.
@@ -47,65 +45,70 @@ class Main {
 		// Nested: the argument fixes the parameter, so the pattern sees Option<Ins>.
 		var o = Some(Move(4));
 		switch o {
-			case Some(Move(n)): Sys.println('nested $n');
-			case Some(_): Sys.println("other");
-			case None: Sys.println("none");
+			case Some(Move(n)): println('nested $n');
+			case Some(_): println("other");
+			case None: println("none");
 		}
-		Sys.println(program(o));
+		println(program(o));
 		// An array of constructors.
 		var list = [Some(Halt), Some(Turn(1.5)), None];
 		for (item in list)
 			switch item {
-				case Some(Halt): Sys.println("halt in list");
-				case Some(Turn(d)): Sys.println('turn $d in list');
-				case Some(Move(_)): Sys.println("move in list");
-				case None: Sys.println("none in list");
+				case Some(Halt): println("halt in list");
+				case Some(Turn(d)): println('turn $d in list');
+				case Some(Move(_)): println("move in list");
+				case None: println("none in list");
 			}
 		var only = [Some(Halt)];
 		switch only[0] {
-			case Some(Halt): Sys.println("only halt");
-			default: Sys.println("only other");
+			case Some(Halt): println("only halt");
+			default: println("only other");
 		}
 		// No arguments: from the expected type, and from a later use.
 		var expected:Option<Ins> = None;
-		Sys.println(program(expected));
+		println(program(expected));
 		var later = None;
 		later = Some(Turn(2.5));
-		Sys.println(program(later));
+		println(program(later));
 		var unused = None;
-		Sys.println(unused == None ? "unused none" : "unused some");
+		println(unused == None ? "unused none" : "unused some");
 		// A recursive generic enum, and several parameters.
 		var tree = Node(Leaf(1), Node(Leaf(2), Empty));
-		Sys.println(sum(tree));
+		println(sum(tree));
 		switch tree {
-			case Node(left, _): Sys.println('left sum ${sum(left)}');
-			default: Sys.println("no left");
+			case Node(left, _): println('left sum ${sum(left)}');
+			default: println("no left");
 		}
 		var pair = Both("a", Move(3));
 		switch pair {
-			case Both(name, Move(n)): Sys.println('$name moves $n');
-			default: Sys.println("pair other");
+			case Both(name, Move(n)): println('$name moves $n');
+			default: println("pair other");
 		}
 		var partial = OnlyFirst(7);
 		switch partial {
-			case OnlyFirst(value): Sys.println('only first ${value + 1}');
-			default: Sys.println("partial other");
+			case OnlyFirst(value): println('only first ${value + 1}');
+			default: println("partial other");
 		}
 		// A constructor as a function argument and as a return value.
-		Sys.println(program(Some(Move(9))));
+		println(program(Some(Move(9))));
 		var make = () -> Some(Turn(0.5));
-		Sys.println(program(make()));
+		println(program(make()));
 		// A null argument leaves the parameter to what the value meets.
 		var blank = Some(null);
 		blank = Some(Halt);
-		Sys.println(program(blank));
+		println(program(blank));
 		// Nested from the inside out: the first argument is open until the second fixes it.
 		var right = Node(Empty, Leaf(5));
-		Sys.println(sum(right));
+		println(sum(right));
 		var deep = [Some(Some(Move(2))), None];
 		switch deep[0] {
-			case Some(Some(Move(n))): Sys.println('deep $n');
-			default: Sys.println("deep other");
+			case Some(Some(Move(n))): println('deep $n');
+			default: println("deep other");
 		}
 	}
+}
+
+enum Option<T> {
+	Some(v:T);
+	None;
 }

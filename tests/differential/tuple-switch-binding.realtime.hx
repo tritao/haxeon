@@ -16,6 +16,6 @@ class Main {
 			case [Phi(_), _]: 1;
 			case pair: 2;
 		}
-		Sys.println(result);
+		println(result);
 	}
 }

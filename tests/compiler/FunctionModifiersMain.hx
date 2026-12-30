@@ -61,7 +61,7 @@ class FunctionModifiersMain {
 		checkUncalledLocalInline();
 		checkFunctionTypeSyntax();
 		checkBaseStaticWarmReuse();
-		Sys.println("PASS: inline and @:keep survive inferred signatures, class and abstract methods, and body edits");
+		println("PASS: inline and @:keep survive inferred signatures, class and abstract methods, and body edits");
 	}
 
 	/** Uncalled local inline functions are still type-checked at their declaration, matching Haxe. */

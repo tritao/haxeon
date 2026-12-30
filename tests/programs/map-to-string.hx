@@ -1,4 +1,5 @@
-import haxe.ds.ObjectMap;
+import runtime.ObjectMap;
+import runtime.ValueText;
 
 enum MapPrintKey #if haxeon implements Hashable #end {
 	First;
@@ -39,18 +40,18 @@ function main():Int {
 	var structures = new ObjectMap<{id:Int}, Int>();
 	structures.set({id: 3}, 4);
 
-	check(Std.string(strings), "[b => 2, a => 1]");
+	check(ValueText.of(strings), "[b => 2, a => 1]");
 	check(strings.toString(), "[b => 2, a => 1]");
 	check("map: " + strings, "map: [b => 2, a => 1]");
 	check('map: $strings', "map: [b => 2, a => 1]");
-	check(Std.string(ints), "[8 => eight, -2 => minus, 1 => one]");
-	check(Std.string(enums), "[First => first, Second => second, Number(3) => three]");
-	check(Std.string(nested), "[nested => [b => 2, a => 1]]");
-	check(Std.string(nullable), "[nil => null, yes => 2]");
-	check(Std.string(empty), "[]");
-	check(Std.string(missing), "null");
-	check(Std.string(structures), "[{id : 3} => 4]");
-	check(Std.string(objects), "[key2 => two, key1 => one]");
+	check(ValueText.of(ints), "[8 => eight, -2 => minus, 1 => one]");
+	check(ValueText.of(enums), "[First => first, Second => second, Number(3) => three]");
+	check(ValueText.of(nested), "[nested => [b => 2, a => 1]]");
+	check(ValueText.of(nullable), "[nil => null, yes => 2]");
+	check(ValueText.of(empty), "[]");
+	check(ValueText.of(missing), "null");
+	check(ValueText.of(structures), "[{id : 3} => 4]");
+	check(ValueText.of(objects), "[key2 => two, key1 => one]");
 	check(objects.toString(), "[key2 => two, key1 => one]");
 	check(dynamicText(strings), "[b => 2, a => 1]");
 	check(dynamicText(ints), "[8 => eight, -2 => minus, 1 => one]");

@@ -4,8 +4,9 @@ import compiler.backend.BackendTargets;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.ValueText;
+import std.process.Environment;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
@@ -69,7 +70,7 @@ class WasmBackendSessionMain {
 
 			// Equal pipeline inputs reuse the IR, and the module built from it. Registering an empty root makes the session build
 			// rather than return its last result, and changes no module.
-			FileSystem.createDirectory("out/wasm-session-empty-root");
+			HostFiles.createDirectory("out/wasm-session-empty-root");
 			warm.addSourceRoot("out/wasm-session-empty-root");
 			var third = warm.compile("Main");
 			expect(third.metrics.reuse == "ir+module",
@@ -88,14 +89,14 @@ class WasmBackendSessionMain {
 			try
 				warm.compile("Main")
 			catch (error:Dynamic)
-				rejected = Std.string(error).contains("8-byte-aligned");
+				rejected = ValueText.of(error).contains("8-byte-aligned");
 			expect(rejected, '$target: a misaligned memory base was not rejected by the Wasm backend');
 			warm.backendOptions = null;
 			warm.update("Main.hx", edited);
 			var recovered = warm.compile("Main");
 			expect(recovered.metrics.reuse == "ir+module" && recovered.artifact.wasm().bytes == secondBytes,
 				'$target: the failed build did not roll the Wasm session back (${recovered.metrics.reuse})');
-			Sys.println('PASS: Wasm session backend builds, reuses and rolls back $target modules');
+			println('PASS: Wasm session backend builds, reuses and rolls back $target modules');
 		}
 		sessionRebuilds();
 	}
@@ -105,9 +106,10 @@ class WasmBackendSessionMain {
 	 * reuse, the module a cold build makes.
 	 */
 	static function sessionRebuilds():Void {
-		var directory = (Sys.getEnv("TMPDIR") == null ? "out" : Sys.getEnv("TMPDIR")) + "/wasm-backend-session";
-		if (!FileSystem.exists(directory))
-			FileSystem.createDirectory(directory);
+		var directory = (Environment.variable("TMPDIR") == null
+			? "out" : Environment.variable("TMPDIR")) + "/wasm-backend-session";
+		if (!HostFiles.exists(directory))
+			HostFiles.createDirectory(directory);
 		var source = directory + "/Main.hx", output = directory + "/main.wasm";
 		for (target in ["wasm32", "wasm-gc"]) {
 			var request = CompilerArguments.parse([
@@ -119,15 +121,15 @@ class WasmBackendSessionMain {
 				source
 			]);
 			var session = new CompilerSession();
-			File.saveContent(source, initial);
+			HostFiles.writeText(source, initial);
 			CompilerDriver.compile(request, null, session);
-			File.saveContent(source, edited);
+			HostFiles.writeText(source, edited);
 			CompilerDriver.compile(request, null, session);
-			var warmBytes = File.getBytes(output);
+			var warmBytes = HostFiles.readBytes(output);
 			CompilerDriver.compile(request, null, new CompilerSession());
-			expect(File.getBytes(output).compare(warmBytes) == 0,
+			expect(HostFiles.readBytes(output).compare(warmBytes) == 0,
 				'$target: a warm session build differs from a cold one');
-			Sys.println('PASS: a compile session rebuilds $target after an edit');
+			println('PASS: a compile session rebuilds $target after an edit');
 		}
 	}
 }

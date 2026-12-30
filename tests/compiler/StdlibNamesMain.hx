@@ -1,21 +1,18 @@
-import sys.FileSystem;
-import sys.io.File;
-
 /**
  * Every name in `StdlibNames` names a declaration of the standard library, so moving one without the table fails here; and
  * `BuiltinMethods` lists exactly the methods and the statics (`@:onType`) of each built-in type's module.
  */
+import platform.HostFiles;
+import std.process.Environment;
+import std.regex.Regex;
+
 class StdlibNamesMain {
 	static inline final TABLE = "src/compiler/core/StdlibNames.hx";
-	/** The standard library's roots: the legacy Haxe 4 modules resolve from `stdlib/compat` under their own names (ADR 0047). */
-	static final ROOTS = ["stdlib", "stdlib/compat"];
+	/** The standard library's roots. */
+	static final ROOTS = ["stdlib"];
 
 	static function main():Void {
-		var names = [], table = File.getContent(TABLE), pattern = ~/static inline final [A-Z0-9_]+ = "([^"]+)";/;
-		while (pattern.match(table)) {
-			names.push(pattern.matched(1));
-			table = pattern.matchedRight();
-		}
+		var names = captures(HostFiles.readText(TABLE), "static inline final [A-Z0-9_]+ = \"([^\"]+)\";", 1);
 		if (names.length == 0)
 			fail('$TABLE declares no names');
 		var listed:Map<String, Bool> = [for (name in compiler.core.StdlibNames.ALL) name => true],
@@ -44,7 +41,6 @@ class StdlibNamesMain {
 		// the class creators.
 		var construction = [
 			for (name in [
-				compiler.types.typing.TypeReflection.CREATE_INSTANCE,
 				compiler.types.typing.TypeReflection.CREATE_EMPTY_INSTANCE,
 				compiler.types.typing.TypeReflection.CREATE_NATIVE,
 				compiler.types.typing.TypeReflection.CREATE_EMPTY_NATIVE
@@ -53,29 +49,10 @@ class StdlibNamesMain {
 		];
 		if (construction.length > 0)
 			fail('TypeReflection names ${construction.join(", ")}, which the standard library does not declare');
-		// A call of `Type`'s creation intrinsics on a class or enum held as a value is checked against the intrinsic and runs the
-		// `runtime` function it names (`CallResolver.typeIntrinsicCallAs`), so the two are declared alike.
-		var held:Map<String, Null<String>> = [
-			compiler.core.StdlibNames.TYPE_CREATE_INSTANCE => compiler.types.typing.TypeReflection.CREATE_INSTANCE,
-			compiler.core.StdlibNames.TYPE_CREATE_EMPTY_INSTANCE => compiler.types.typing.TypeReflection
-				.CREATE_EMPTY_INSTANCE
-		];
-		for (name in [
-			compiler.core.StdlibNames.TYPE_CREATE_ENUM,
-			compiler.core.StdlibNames.TYPE_CREATE_ENUM_INDEX,
-			compiler.core.StdlibNames.TYPE_ALL_ENUMS
-		])
-			held.set(name, compiler.types.typing.enums.EnumCreation.held(name));
-		for (intrinsic => runs in held) {
-			var declared = signature(intrinsic), running = runs == null ? null : signature(runs);
-			if (declared == null || declared != running)
-				fail('$intrinsic is declared ${declared ?? "nowhere"}, '
-					+ 'but $runs, which a call on a held value runs, ${running ?? "nowhere"}');
-		}
 		var tools = publicFunctions(classSource(compiler.core.StdlibNames.ENUM_VALUE_TOOLS)),
 			toolNames = compiler.core.StdlibNames.ENUM_VALUE_TOOL_NAMES.copy();
-		tools.sort(Reflect.compare);
-		toolNames.sort(Reflect.compare);
+		std.Comparison.sort(tools);
+		std.Comparison.sort(toolNames);
 		if (tools.join(",") != toolNames.join(","))
 			fail('StdlibNames.ENUM_VALUE_TOOL_NAMES lists ${toolNames.join(", ")}, but EnumValueTools declares ${tools.join(", ")}');
 		// The methods the compiler hands to a built-in type's module are exactly that module's public functions.
@@ -89,24 +66,20 @@ class StdlibNamesMain {
 				functions = [for (name in publicFunctions(source)) if (statics.indexOf(name) < 0) name],
 				listed = entry.methods.copy(),
 				listedStatics = entry.statics.copy();
-			functions.sort(Reflect.compare);
-			listed.sort(Reflect.compare);
+			std.Comparison.sort(functions);
+			std.Comparison.sort(listed);
 			if (functions.join(",") != listed.join(","))
 				fail('BuiltinMethods lists ${listed.join(", ")} for ${entry.module}, which declares ${functions.join(", ")}');
-			statics.sort(Reflect.compare);
-			listedStatics.sort(Reflect.compare);
+			std.Comparison.sort(statics);
+			std.Comparison.sort(listedStatics);
 			if (statics.join(",") != listedStatics.join(","))
 				fail('BuiltinMethods lists the statics ${listedStatics.join(", ")} for ${entry.module}, which marks ${statics.join(", ")} @:onType');
 			// Its extern functions are exactly the methods the compiler implements (ADR 0020).
-			var externs = [], externFunction = ~/public static extern function ([a-zA-Z0-9_]+)/, rest:String = source;
-			while (externFunction.match(rest)) {
-				externs.push(externFunction.matched(1));
-				rest = externFunction.matchedRight();
-			}
+			var externs = captures(source, "public static extern function ([a-zA-Z0-9_]+)", 1);
 			var implemented = compiler.types.typing.calls.BuiltinMethodCalls.builtinIntrinsics(entry.module);
 			externs = [for (name in externs) if (statics.indexOf(name) < 0) name];
-			externs.sort(Reflect.compare);
-			implemented.sort(Reflect.compare);
+			std.Comparison.sort(externs);
+			std.Comparison.sort(implemented);
 			if (externs.join(",") != implemented.join(","))
 				fail('${entry.module} declares the extern functions ${externs.join(", ")}, but the compiler implements ${implemented.join(", ")}');
 		}
@@ -114,21 +87,11 @@ class StdlibNamesMain {
 
 	/** The members `source` marks `@:onType`: its type's statics (ADR 0007 section 26). */
 	static function onTypeMembers(source:String):Array<String> {
-		var members = [], member = ~/@:onType public static (inline |extern )?(final|function) ([a-zA-Z0-9_]+)/;
-		while (member.match(source)) {
-			members.push(member.matched(3));
-			source = member.matchedRight();
-		}
-		return members;
+		return captures(source, "@:onType public static (inline |extern )?(final|function) ([a-zA-Z0-9_]+)", 3);
 	}
 
 	static function publicFunctions(source:String):Array<String> {
-		var functions = [], publicFunction = ~/public static (inline |extern )?function ([a-zA-Z0-9_]+)/;
-		while (publicFunction.match(source)) {
-			functions.push(publicFunction.matched(2));
-			source = publicFunction.matchedRight();
-		}
-		return functions;
+		return captures(source, "public static (inline |extern )?function ([a-zA-Z0-9_]+)", 2);
 	}
 
 	/** The text of the class `path` alone, from its declaration to the next declaration of its module. */
@@ -138,11 +101,16 @@ class StdlibNamesMain {
 			fail('The standard library does not declare $path');
 			return "";
 		}
-		var start = new EReg('\\bclass\\s+$name\\b', "");
-		if (!start.match(source))
+		var start = Regex.compile('\\bclass\\s+$name\\b').unwrap().find(source);
+		if (start == null) {
 			fail('The standard library does not declare $path');
-		var rest = start.matchedRight(), next = ~/\n(class|interface|enum|abstract|typedef)\s/;
-		return next.match(rest) ? next.matchedLeft() : rest;
+			return "";
+		}
+		var rest = source.slice(start.groupEnd(0) ?? source.endIndex()),
+			next = Regex.compile("\n(class|interface|enum|abstract|typedef)\\s").unwrap().find(rest);
+		if (next == null)
+			return rest;
+		return rest.slice(rest.startIndex(), next.groupStart(0) ?? rest.endIndex());
 	}
 
 	/** The type parameters, parameters and result the function `name` is declared with, as written; null where it is not. */
@@ -153,16 +121,17 @@ class StdlibNamesMain {
 		var source = typeSource(split.before);
 		if (source == null)
 			return null;
-		var declaration = new EReg('function ${split.after}(<[^>(]*>|)\\(([^)]*)\\)\\s*:\\s*([^;{\n]+)', "");
-		return declaration.match(source)
-			? '${declaration.matched(1)}(${declaration.matched(2)}):${StringTools.trim(declaration.matched(3))}' : null;
+		var found =
+			Regex.compile('function ${split.after}(<[^>(]*>|)\\(([^)]*)\\)\\s*:\\s*([^;{\n]+)').unwrap().find(source);
+		return found == null
+			? null : '${found.group(1) ?? ""}(${found.group(2) ?? ""}):${(found.group(3) ?? "").trim()}';
 	}
 
 	static function declared(name:String):Bool {
-		if (StringTools.endsWith(name, "."))
+		if (name.endsWith("."))
 			return [
 				for (root in ROOTS)
-					if (FileSystem.isDirectory('$root/${name.removeSuffix(".").split(".").join("/")}')) root
+					if (HostFiles.isDirectory('$root/${name.removeSuffix(".").split(".").join("/")}')) root
 			].length > 0;
 		if (typeSource(name) != null)
 			return true;
@@ -172,7 +141,7 @@ class StdlibNamesMain {
 		var owner = typeSource(split.before);
 		if (owner == null)
 			return false;
-		return new EReg('\\b(function|var|final)\\s+${split.after}\\b', "").match(owner);
+		return Regex.compile('\\b(function|var|final)\\s+${split.after}\\b').unwrap().isMatch(owner);
 	}
 
 	/** The source of the module declaring the type `path`: its own module, or one of its package's modules. */
@@ -187,23 +156,27 @@ class StdlibNamesMain {
 
 	static function typeSourceIn(root:String, path:String):Null<String> {
 		var parts = path.split("."), file = '$root/${parts.join("/")}.hx';
-		if (FileSystem.exists(file))
-			return File.getContent(file);
+		if (HostFiles.exists(file))
+			return HostFiles.readText(file);
 		var type = parts.pop(), directory = parts.length == 0 ? root : '$root/${parts.join("/")}';
-		if (!FileSystem.isDirectory(directory))
+		if (!HostFiles.isDirectory(directory))
 			return null;
-		var declaration = new EReg('\\b(class|interface|enum|abstract|typedef)\\s+$type\\b', "");
-		for (entry in FileSystem.readDirectory(directory))
-			if (StringTools.endsWith(entry, ".hx")) {
-				var source = File.getContent('$directory/$entry');
-				if (declaration.match(source))
+		var declaration = Regex.compile('\\b(class|interface|enum|abstract|typedef)\\s+$type\\b').unwrap();
+		for (entry in HostFiles.readDirectory(directory))
+			if (entry.endsWith(".hx")) {
+				var source = HostFiles.readText('$directory/$entry');
+				if (declaration.isMatch(source))
 					return source;
 			}
 		return null;
 	}
 
+	/** The group `group` of each match of `pattern` in `text`. */
+	static function captures(text:String, pattern:String, group:Int):Array<String>
+		return [for (found in Regex.compile(pattern).unwrap().findAll(text)) found.group(group) ?? ""];
+
 	static function fail(message:String):Void {
-		Sys.println(message);
-		Sys.exit(1);
+		println(message);
+		Environment.exit(1);
 	}
 }

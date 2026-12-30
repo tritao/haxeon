@@ -10,7 +10,7 @@ function main():Int {
 		return 3;
 	if (!last.exists("second") || !first.exists("first") || scopes.length != 0)
 		return 1;
-	var buffers = [haxe.io.Bytes.alloc(3), haxe.io.Bytes.alloc(5)];
+	var buffers = [std.bytes.Bytes.alloc(3), std.bytes.Bytes.alloc(5)];
 	var buffer = buffers.pop();
 	if (buffer == null)
 		return 3;

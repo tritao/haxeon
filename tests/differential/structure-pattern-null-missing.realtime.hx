@@ -11,6 +11,6 @@ class Main {
 			case null: "missing";
 			case {shape: Circle(_)}: "circle";
 		};
-		Sys.println(label);
+		println(label);
 	}
 }

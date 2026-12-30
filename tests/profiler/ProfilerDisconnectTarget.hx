@@ -1,8 +1,10 @@
+import std.time.Clock;
+
 class ProfilerDisconnectTarget {
 	static function main():Void {
-		Sys.println("started");
-		var until = Sys.time() + 0.4;
-		while (Sys.time() < until)
-			Sys.sleep(0.01);
+		println("started");
+		var until = Clock.unixTime() + 0.4;
+		while (Clock.unixTime() < until)
+			Clock.sleep(0.01);
 	}
 }

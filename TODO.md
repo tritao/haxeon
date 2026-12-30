@@ -44,8 +44,7 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   as `haxeon-project` (`haxeon.toml` / `haxeon.lock` parsing and workspace
   resolution), keeping the rest of `src/` internal.
 - **Rename internal `@:hlNative` metadata.** Alias `@:hlNative("haxeon_runtime", ...)` in
-  `stdlib/` to a target-neutral name such as `@:runtimeNative` (keeping
-  `@:hlNative` as a `--compat=haxe` alias).
+  `stdlib/` to a target-neutral name such as `@:runtimeNative`.
 - **Project tools (waiting on user go-ahead).** Packages providing per-project
   pinned commands (`.NET` local tools model: `[commands]`, `[tools]`, lockfile
   pinning, content-addressed restore built on `ToolArtifacts`, `haxeon tool run`).
@@ -106,8 +105,8 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   `null-safety-downgrade = true`, `test-null-safety-setting.hx` and
   `NullSafetySettingMain` cover all three modes, and remaining `@:nullSafety(Off)`
   annotations are down to 0 in `src/`, 0 in `packages/ui/` (and all other
-  `packages/*/`), and 4 in `stdlib/compat/`. Full manifest-key retirement remains
-  gated on workspace cleanup (keeping legacy-compat `off` for Haxelib packages and
+  `packages/*/`). Full manifest-key retirement remains
+  gated on workspace cleanup (keeping `off` for Haxelib packages and
   `IrNonNullFacts` for `Null<T>` flow narrowing).
 
 ### Incremental compiler

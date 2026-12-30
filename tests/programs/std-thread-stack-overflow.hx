@@ -1,4 +1,9 @@
+import runtime.ValueText;
 import std.thread.Thread;
+#if !wasm
+import std.process.Environment;
+import std.process.OperatingSystem;
+#end
 
 // A thread that catches a stack overflow survives the next one too once it calls Thread.recoverStackOverflow: Windows takes
 // the stack's guard page away at the first, and without it the second ends the process (0xC0000005). Elsewhere an overflow
@@ -23,12 +28,12 @@ function overflows(allocating:Bool):Bool {
 			deep(1 << 30);
 		return false;
 	} catch (error:Dynamic) {
-		return Std.string(error).utf8Bytes().indexOf("Stack overflow") >= 0;
+		return ValueText.of(error).utf8Bytes().indexOf("Stack overflow") >= 0;
 	}
 }
 
 function main():Int {
-	if (Sys.systemName() != "Windows")
+	if (Environment.operatingSystem() != OperatingSystem.Windows)
 		return Thread.recoverStackOverflow() ? 1 : 42;
 	return Thread.spawn("test.overflow", () -> {
 		if (Thread.recoverStackOverflow())

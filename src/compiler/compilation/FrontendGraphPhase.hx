@@ -21,7 +21,7 @@ class FrontendGraphPhase {
 	/** The reachable modules and the classes in initialization order: the cached reachability when nothing it read changed. */
 	static function sortedModuleNames(modules:Map<String, ModuleState>):Array<String> {
 		var names = [for (name in modules.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 

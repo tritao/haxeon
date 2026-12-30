@@ -21,7 +21,7 @@ function main():Int {
 	var negatedFloat = -b;
 	var asInt:Int = sum;
 	var asFloat:Float = floatSum;
-	var typed:Int = Std.int(a * 2);
+	var typed:Int = Math.trunc(a * 2);
 	var checks = [
 		asInt == 10,
 		asFloat == 9.5,

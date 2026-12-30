@@ -46,7 +46,7 @@ Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] 
   one declaration per statement (which also allows `prefer-final` to promote immutable bindings individually).
 - `modern-function-type` (`--fix`): rewrites legacy arrow function types (`Void->R`, `A->R`, `A->B->R`) to
   parenthesized syntax (`() -> R`, `(A) -> R`, `(A, B) -> R`).
-- `prefer-stdlib-methods` (`--fix`, skipped under `compat = ["haxe"]`): rewrites `.indexOf(x) >= 0` / `< 0` / `== -1` /
+- `prefer-stdlib-methods` (`--fix`): rewrites `.indexOf(x) >= 0` / `< 0` / `== -1` /
   `!= -1` to `.contains(x)` / `!.contains(x)` and `StringTools.startsWith/endsWith/trim/ltrim/rtrim/replace` to
   instance methods.
 - `prefer-inline-final` (`--fix`): rewrites `static inline var` to `static inline final`.

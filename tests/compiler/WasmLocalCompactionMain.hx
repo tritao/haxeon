@@ -9,7 +9,10 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.lower.WasmBodyScratch;
 import compiler.backend.wasm.lower.WasmFailureOutlining;
 import compiler.backend.wasm.lower.WasmOptimizer;
-import haxe.io.Bytes;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import std.bytes.Bytes;
+import std.process.Environment;
 
 /**
  * Local compaction preserves live values, keeps trapping computations, and keeps a value on the stack only across
@@ -89,12 +92,12 @@ class WasmLocalCompactionMain {
 			]);
 		WasmOptimizer.compactAndOptimizeModule(module);
 		function has(index:Int, matches:(WasmInstruction) -> Bool):Bool
-			return Lambda.exists(module.functionAt(index).body, matches);
+			return (module.functionAt(index).body).any(matches);
 		if (has(construct, i -> i.match(StructSet(_, _))) || !has(construct, i -> i.match(StructNew(_))))
 			throw 'Field stores were not folded into struct.new: ${module.functionAt(construct).body}';
 		if (!has(clobbered, i -> i.match(StructSet(_, _))))
 			throw 'A field store was lost: ${module.functionAt(clobbered).body}';
-		if (Lambda.count(module.functionAt(dead).body, i -> i.match(StructGet(_, _))) != 1)
+		if ((module.functionAt(dead).body).count(i -> i.match(StructGet(_, _))) != 1)
 			throw 'Dead loads were not removed: ${module.functionAt(dead).body}';
 		var before:Int = module.functionCount();
 		WasmFailureOutlining.run(module);
@@ -124,7 +127,7 @@ class WasmLocalCompactionMain {
 		if (compact.locals.length != 1 || compactTrap.locals.length != 0)
 			throw "Unused local slots were not removed";
 		// The unread division can still trap, so it stays, its result dropped.
-		if (!Lambda.exists(compactTrap.body, instruction -> instruction.match(I32DivS)))
+		if (!compactTrap.body.any(instruction -> instruction.match(I32DivS)))
 			throw "A trapping computation was removed";
 		var mainType:WasmFunctionType = {parameters: [I32], results: [I32]},
 			trapType:WasmFunctionType = {parameters: [], results: [I32]},
@@ -237,7 +240,7 @@ class WasmLocalCompactionMain {
 			I32Const(-1), Return
 		],
 			peep = WasmOptimizer.optimize(peepBody);
-		if (Lambda.exists(peep, i -> i.match(I32Eq) || i.match(I32Mul) || i.match(I32Or) || i.match(Drop)))
+		if (peep.any(i -> i.match(I32Eq) || i.match(I32Mul) || i.match(I32Or) || i.match(Drop)))
 			throw 'Peephole did not fold redundant instructions: $peep';
 		if (peep[peep.length - 1] == Return)
 			throw 'Trailing return was not removed: $peep';
@@ -257,9 +260,9 @@ class WasmLocalCompactionMain {
 			LocalGet(1), Return
 		],
 			cf = WasmOptimizer.optimize(cfBody);
-		if (Lambda.exists(cf, i -> i.match(If(_)) || i.match(Else)))
+		if (cf.any(i -> i.match(If(_)) || i.match(Else)))
 			throw 'Control-flow pass did not simplify if/br into br_if: $cf';
-		if (!Lambda.exists(cf, i -> i.match(BrIf(_))))
+		if (!cf.any(i -> i.match(BrIf(_))))
 			throw 'Control-flow pass did not emit br_if: $cf';
 		// Interleaved local types all live at once: coalescing cannot reduce their count,
 		// but groups identical types contiguously for compact local declarations.
@@ -297,7 +300,7 @@ class WasmLocalCompactionMain {
 				Return
 			],
 			gcCast = WasmOptimizer.optimize(gcCastBody);
-		if (Lambda.exists(gcCast, i -> i.match(RefCast(_))))
+		if (gcCast.any(i -> i.match(RefCast(_))))
 			throw 'Redundant ref.cast after struct.new was not removed: $gcCast';
 		// Extended peepholes: pure producer + drop, constant br_if, constant if, empty if,
 		// boolean materialization if, fallthrough br_if, i64 folding/identities, unary const conversions,
@@ -305,8 +308,8 @@ class WasmLocalCompactionMain {
 		var extPeepBody:Array<WasmInstruction> = [
 			LocalGet(0), Drop,
 			I32Const(99), Drop,
-			I64Const(haxe.Int64.ofInt(5)), I64Const(haxe.Int64.ofInt(0)), I64Add, I64Const(haxe.Int64.ofInt(1)), I64Mul,
-			I64Const(haxe.Int64.ofInt(3)), I64Add, I32WrapI64, Drop,
+			I64Const(std.Int64.ofInt(5)), I64Const(std.Int64.ofInt(0)), I64Add, I64Const(std.Int64.ofInt(1)), I64Mul,
+			I64Const(std.Int64.ofInt(3)), I64Add, I32WrapI64, Drop,
 			RefNull(Any), RefIsNull, Drop,
 			Block(null),
 			I32Const(0), BrIf(0),
@@ -324,7 +327,7 @@ class WasmLocalCompactionMain {
 			Return
 		],
 			extPeep = WasmOptimizer.optimize(extPeepBody);
-		if (Lambda.exists(extPeep, i -> i.match(Drop) || i.match(If(_)) || i.match(BrIf(_)) || i.match(Block(_))
+		if (extPeep.any(i -> i.match(Drop) || i.match(If(_)) || i.match(BrIf(_)) || i.match(Block(_))
 			|| i.match(I64Add) || i.match(I64Mul) || i.match(I32WrapI64) || i.match(RefIsNull)))
 			throw 'Extended peepholes did not fold redundant instructions: $extPeep';
 		// Constant non-zero br_if -> br + dead tail removal.
@@ -333,11 +336,11 @@ class WasmLocalCompactionMain {
 			I32Const(1), BrIf(0),
 			I32Const(999), Return,
 			End,
-			I32Const(7), I64ExtendI32S, I64Const(haxe.Int64.ofInt(3)), I64Add, I32WrapI64,
+			I32Const(7), I64ExtendI32S, I64Const(std.Int64.ofInt(3)), I64Add, I32WrapI64,
 			LocalGet(0), I32Add, Return
 		],
 			constBr = WasmOptimizer.optimize(constBrBody);
-		if (Lambda.exists(constBr, i -> i.match(BrIf(_)) || i.match(Br(_)) || i.match(Block(_)) || i.match(I64Add)))
+		if (constBr.any(i -> i.match(BrIf(_)) || i.match(Br(_)) || i.match(Block(_)) || i.match(I64Add)))
 			throw 'Constant br_if + i64 const folding did not simplify: $constBr';
 		// Empty-then if/else and void if boolean assignment.
 		var boolSetBody:Array<WasmInstruction> = [
@@ -346,7 +349,7 @@ class WasmLocalCompactionMain {
 			LocalGet(1), Return
 		],
 			boolSet = WasmOptimizer.optimize(boolSetBody);
-		if (Lambda.exists(boolSet, i -> i.match(If(_)) || i.match(Else)))
+		if (boolSet.any(i -> i.match(If(_)) || i.match(Else)))
 			throw 'Boolean assignment if/else did not fold to i32.eqz: $boolSet';
 		module.addFunction(new WasmFunction("main", mainType, compact.locals, compact.body));
 		module.addFunction(new WasmFunction("trap", trapType, compactTrap.locals, compactTrap.body));
@@ -383,35 +386,35 @@ class WasmLocalCompactionMain {
 		module.exports.push({name: "extPeep", functionIndex: 14});
 		module.exports.push({name: "constBr", functionIndex: 15});
 		module.exports.push({name: "boolSet", functionIndex: 16});
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		if (root == null || root == "")
 			throw "TMPDIR is required";
-		var temp = new sys.io.Process("mktemp", ["-d", root + "/wasm-gc-locals.XXXXXX"]),
-			dir = StringTools.trim(temp.stdout.readAll().toString()),
+		var temp = new TestProcess("mktemp", ["-d", root + "/wasm-gc-locals.XXXXXX"]),
+			dir = (temp.stdout.text()).trim(),
 			status = temp.exitCode();
 		temp.close();
 		if (status != 0 || dir == "")
 			throw "Cannot create Wasm local test directory";
 		var path = dir + "/module.wasm";
 		try {
-			sys.io.File.saveBytes(path, WasmEncoder.encode(module));
+			HostFiles.writeBytes(path, WasmEncoder.encode(module));
 			var js =
 				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");for(let x of [-2,0,5])if(e.across(x)!==x*3)throw Error("value kept on the stack changed: "+e.across(x));for(let x of [-3,0,9])if(e.sink(x)!==2*x+65)throw Error("sunk value changed: "+e.sink(x));for(let x of [1,3,5])if(e.shared(x)!==2*(x+1)*(x+1)||e.loop(x)!==2*(x+7)*x+3*x*(x+1)||e.handler(x)!==5*x+20)throw Error("coalesced locals changed a value: "+[e.shared(x),e.loop(x),e.handler(x)]);for(let x of [-4,0,7,12])if(e.peep(x)!==(x===0?100:x+10)||e.cf(x)!==(x<0?x-10:x+5)||e.grouped(x)!==7*x+12||e.gcCast(x)!==x||e.extPeep(x)!==(x<10?0:1)||e.constBr(x)!==x+10||e.boolSet(x)!==(x<0?0:1))throw Error("optimized Wasm changed behavior for "+x+": "+[e.peep(x),e.cf(x),e.grouped(x),e.gcCast(x),e.extPeep(x),e.constBr(x),e.boolSet(x)]);let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
-			if (Sys.command("node", ["-e", js, path]) != 0)
+			if (ProcessStatus.run("node", ["-e", js, path]) != 0)
 				throw "Compacted Wasm changed behavior";
-			sys.io.File.saveBytes(path, wholeModule());
+			HostFiles.writeBytes(path, wholeModule());
 			var js =
 				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports,traps=(f,x)=>{try{f(x)}catch(e){if(e instanceof WebAssembly.RuntimeError)return true;throw e}return false};if(e.unused||e.construct(4)!==7||e.clobbered(5)!==895||e.dead(6)!==6||!traps(e.dead,0)||e.constants(2)!==129.25||e.negativeZero()!==-Infinity)throw Error("a whole-module pass changed a value: "+[e.construct(4),e.clobbered(5),e.dead(6),e.constants(2),e.negativeZero()]);for(let i=0;i<8;i++)if(e["check"+i](i+2)!==2||!traps(e["check"+i],i-1))throw Error("shared failure "+i)';
-			if (Sys.command("node", ["-e", js, path]) != 0)
+			if (ProcessStatus.run("node", ["-e", js, path]) != 0)
 				throw "The passes over a whole module changed behavior";
 		} catch (error:Dynamic) {
-			if (sys.FileSystem.exists(path))
-				sys.FileSystem.deleteFile(path);
-			sys.FileSystem.deleteDirectory(dir);
+			if (HostFiles.exists(path))
+				HostFiles.deleteFile(path);
+			HostFiles.deleteDirectory(dir);
 			throw error;
 		}
-		sys.FileSystem.deleteFile(path);
-		sys.FileSystem.deleteDirectory(dir);
-		Sys.println("PASS: Wasm local compaction preserves values and traps");
+		HostFiles.deleteFile(path);
+		HostFiles.deleteDirectory(dir);
+		println("PASS: Wasm local compaction preserves values and traps");
 	}
 }

@@ -10,7 +10,7 @@ source "$root_dir/scripts/lib/env.sh"
 output_dir=${HAXEON_WASM_PARITY_OUTPUT_DIR:-$haxeon_suite_out}/wasm-release-parity
 mkdir -p "$output_dir"
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
-haxeon_compile_options=(--compat=haxe --build-mode=release)
+haxeon_compile_options=(--build-mode=release)
 haxeon_export_library_path
 
 # Each prints what it checks (the `printed` ones) or exits as tests/programs/expected-exits.tsv says.

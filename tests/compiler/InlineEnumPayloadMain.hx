@@ -1,4 +1,5 @@
 import compiler.CompileOptions;
+import compiler.core.DynamicJson;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -7,22 +8,26 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 class InlineEnumPayloadMain {
 	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function tempRoot():String {
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		return root == null ? "/tmp" : root;
 	}
 
-	static final uniqueStem = "InlineEnumPayloadMain-" + Std.random(0x7fffffff) + "-";
+	static final uniqueStem = "InlineEnumPayloadMain-" + SystemRandom.next(0x7fffffff) + "-";
 
 	static function main() {
 		for (inlineEnabled in [false, true])
 			for (target in [HashLink, Wasm32, WasmGc])
 				check(target, inlineEnabled);
-		Sys.println("PASS: direct inline enum case construction/projection on all targets, with and without inlining");
+		println("PASS: direct inline enum case construction/projection on all targets, with and without inlining");
 	}
 
 	static function check(target:IrValueLaneTarget, inlineEnabled:Bool) {
@@ -258,33 +263,33 @@ class InlineEnumPayloadMain {
 			+ "/"
 			+ uniqueStem
 			+ "complete-case-payload-probe-"
-			+ Std.string(target)
+			+ ValueText.of(target)
 			+ (target == HashLink ? ".hl" : ".wasm");
-		sys.io.File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		var js =
 			'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;const count=e.__allocation_count||e["haxeon.memory.allocation_count"];for(const n of [8,1024]){const before=count();for(let i=0;i<n;i++)if(e.main()!==42)throw Error("case result");const allocated=count()-before;if(allocated!==n)throw Error("extra enum payload boxes: "+allocated+" / "+n);}';
-		var child = new sys.io.Process(target == HashLink ? TestHashLink.vm() : "node", target == HashLink ? [path] : [
+		var child = new TestProcess(target == HashLink ? TestHashLink.vm() : "node", target == HashLink ? [path] : [
 			"-e",
 			js,
 			path
 		]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		sys.FileSystem.deleteFile(path);
+		HostFiles.deleteFile(path);
 		if (code != (target == HashLink ? 42 : 0))
-			throw Std.string(target) + " inline=" + inlineEnabled + ": " + code + " " + output + " " + error;
+			throw ValueText.of(target) + " inline=" + inlineEnabled + ": " + code + " " + output + " " + error;
 		for (capture in censusPaths) {
-			var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(capture.path));
-			sys.FileSystem.deleteFile(capture.path);
+			var census:Dynamic = DynamicJson.parse(HostFiles.readText(capture.path));
+			HostFiles.deleteFile(capture.path);
 			var unexpected:Array<String> = [];
 			for (item in (census.types:Array<Dynamic>))
 				if (item.type != "Source")
-					unexpected.push(Std.string(item.type) + "=" + item.count);
+					unexpected.push(ValueText.of(item.type) + "=" + item.count);
 			if (census.allocations != capture.count || unexpected.length != 0)
 				throw "HashLink case boxes: " + census.allocations + " / " + capture.count + " " + unexpected.join(",");
-			Sys.println("HashLink inline="
+			println("HashLink inline="
 				+ inlineEnabled
 				+ " exact census: "
 				+ census.allocations
@@ -292,6 +297,6 @@ class InlineEnumPayloadMain {
 				+ capture.count
 				+ " calls");
 		}
-		Sys.println(Std.string(target) + " inline=" + inlineEnabled + " direct cases passed");
+		println(ValueText.of(target) + " inline=" + inlineEnabled + " direct cases passed");
 	}
 }

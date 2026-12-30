@@ -54,7 +54,7 @@ class InterfacePropertiesMain {
 			"Cannot access private field hidden", "hidden;");
 		// An accessor the class declares privately implements the interface's, which Haxe adds to it.
 		Frontend.compile(implementation + "function main():Int { var i:I = new C(); i.s = 1; return i.y + i.x; }");
-		Sys.println("PASS: an interface's variables and properties are checked as Haxe checks them");
+		println("PASS: an interface's variables and properties are checked as Haxe checks them");
 	}
 
 	/** Expects `message` at the first occurrence of `at` in `declarations`. */

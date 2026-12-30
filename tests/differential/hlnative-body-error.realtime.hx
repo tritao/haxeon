@@ -4,6 +4,6 @@ class Main {
 		return "none";
 
 	static function main() {
-		Sys.println(sqrt(4));
+		println(sqrt(4));
 	}
 }

@@ -27,6 +27,7 @@ import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.compilation.BackendSession.BackendTimings;
 import compiler.backend.hl.persistence.HlRuntimeIdentity;
 import std.time.Clock;
+import runtime.ValueText;
 
 /**
  * The HashLink backend of a compilation session. It owns what the next HashLink build starts from: the assembler of the last
@@ -257,7 +258,7 @@ class HashLinkBackendSession implements BackendSession {
 		// the patch replaces, each function with itself. Only an assembler that holds the running layout can rename it.
 		if (context.livePatching && baseAssembler.isPublished() && previousAbi != null && nextAbi != null) {
 			var alignment = LambdaAlignment.align(previousAbi.positional, nextAbi.positional,
-				Std.string(baseAssembler.lastRevision() + 1),
+				ValueText.of(baseAssembler.lastRevision() + 1),
 				LambdaAlignment.placesOf(previousAbi, nextAbi));
 			if (alignment.steps.length > 0) {
 				baseAssembler = baseAssembler.copy();
@@ -274,7 +275,7 @@ class HashLinkBackendSession implements BackendSession {
 				case ReloadDomain(reasons): reasons;
 				case Reject(diagnostics): throw new InternalError(diagnostics.join("; "));
 			};
-		reloadReasons.sort((a, b) -> Reflect.compare(Std.string(a), Std.string(b)));
+		reloadReasons.sort((a, b) -> std.Comparison.compare(ValueText.of(a), ValueText.of(b)));
 		if (reloadReasons.length > 0)
 			decision = ReloadDomain(reloadReasons);
 		var abiPlanningDoneAt = Clock.unixTime() * 1000.0;
@@ -550,7 +551,7 @@ class HashLinkBackendSession implements BackendSession {
 			removed = [for (path in acknowledged.keys()) if (!present.exists(path)) path],
 			layout = assembly.objectLayout,
 			replaced = [for (section in written) if (acknowledged.get(section.path) != section.digest) section];
-		removed.sort(Reflect.compare);
+		std.Comparison.sort(removed);
 		return compiler.backend.hl.HlSectionPatch.encode(context.moduleId, assembly.baseRevision,
 			assembly.revision,
 			{replaced: [for (section in replaced) {
@@ -769,7 +770,7 @@ class HashLinkBackendSession implements BackendSession {
 				pathsByHash.set(hash, [source.path]);
 			else {
 				paths.push(source.path);
-				paths.sort(Reflect.compare);
+				std.Comparison.sort(paths);
 			}
 		}
 		code.sourceTexts = [for (hash => content in byHash) {

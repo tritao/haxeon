@@ -178,7 +178,7 @@ class HlLoweredStore extends QueryObjectTable {
 			putInt(location.generatedText ? 1 : 0);
 		}
 		putInts(debugRuns);
-		putInt(Std.int(packedAssignments.length / 3));
+		putInt(Math.trunc(packedAssignments.length / 3));
 		for (value in packedAssignments)
 			putInt(value);
 		var requestCount = made.length;
@@ -281,7 +281,7 @@ class HlLoweredStore extends QueryObjectTable {
 			putInt(location.generatedText ? 1 : 0);
 		}
 		putInts(debugRuns);
-		putInt(Std.int(packedAssignments.length / 3));
+		putInt(Math.trunc(packedAssignments.length / 3));
 		for (value in packedAssignments)
 			putInt(value);
 		var requestCount = made.length;

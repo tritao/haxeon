@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 class CopiedBase implements Observable {
 	public var count:Int;
 	public function new() {
@@ -16,6 +18,6 @@ function unusedModel(model:CopiedModel):Int
 
 function main():Int {
 	var raw:Dynamic = {total: 40};
-	var total:Int = Reflect.field(raw, "total");
+	var total:Int = DynamicAccess.field(raw, "total");
 	return total + 2;
 }

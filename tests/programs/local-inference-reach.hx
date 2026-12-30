@@ -11,7 +11,7 @@ function split(arguments:Array<String>):Int {
 	var flags = [], names = [], index = 0;
 	while (index < arguments.length) {
 		var argument = arguments[index++];
-		(StringTools.startsWith(argument, "-") ? flags : names).push(argument);
+		(argument.startsWith("-") ? flags : names).push(argument);
 	}
 	return flags.length * 10 + names.length;
 }

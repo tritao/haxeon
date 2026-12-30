@@ -23,9 +23,9 @@ function main():Int {
 		return 0;
 	// Records holding one scalar travel as that scalar, as clang's Wasm32 C ABI passes them.
 	var id = new id64();
-	id.value = haxe.Int64.make(1, 41);
+	id.value = std.Int64.make(1, 41);
 	var next = Wasm32ValueRecords.nextId(id);
-	if (next.value != haxe.Int64.make(1, 42))
+	if (next.value != std.Int64.make(1, 42))
 		return 0;
 	var measure = new real();
 	measure.value = 84.5;

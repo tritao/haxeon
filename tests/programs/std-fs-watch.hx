@@ -4,9 +4,13 @@ import std.fs.Files;
 import std.fs.Path;
 import std.fs.WatchEvent;
 import std.fs.Watcher;
+import std.time.Clock;
+#if !wasm
+import std.process.Environment;
+#end
 
 // This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
-final dir = "out/std-fs-watch-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+final dir = "out/std-fs-watch-" + programStem();
 
 // std.fs.Watcher reports each path added, removed or modified under a watched directory, leaves an excluded subtree
 // out, watches a directory created under a recursive one, reports a save by rename at once, says why a directory
@@ -21,8 +25,8 @@ function failure<T>(result:Result<T, FileError>):String
 #if !wasm
 /** Waits until `seen` holds an event matching `wanted`, for up to five seconds. */
 function await(watcher:Watcher, seen:Array<WatchEvent>, wanted:WatchEvent->Bool):Bool {
-	var deadline = Sys.time() + 5;
-	while (Sys.time() < deadline) {
+	var deadline = Clock.unixTime() + 5;
+	while (Clock.unixTime() < deadline) {
 		for (event in seen)
 			if (wanted(event))
 				return true;
@@ -39,6 +43,14 @@ function changed(path:String, kind:ChangeKind):WatchEvent->Bool
 	};
 
 #end
+
+function programStem():String {
+	#if wasm
+	return "";
+	#else
+	return Environment.programPath().name().split(".")[0];
+	#end
+}
 
 function main():Int {
 	#if wasm
@@ -79,7 +91,7 @@ function main():Int {
 
 	// An editor saving by rename: the saved path is reported within tens of milliseconds, not a polling interval.
 	while (watcher.wait(0.05).length > 0) {}
-	var saved:Array<WatchEvent> = [], saving = Sys.time();
+	var saved:Array<WatchEvent> = [], saving = Clock.unixTime();
 	Files.writeText('$base/sub/deep.txt.tmp', "saved").unwrap();
 	Files.rename('$base/sub/deep.txt.tmp', '$base/sub/deep.txt').unwrap();
 	if (!await(watcher, saved, event -> switch event {
@@ -87,17 +99,17 @@ function main():Int {
 		case Rescan: false;
 	}))
 		return 12;
-	if (Sys.time() - saving > 0.25)
+	if (Clock.unixTime() - saving > 0.25)
 		return 13;
 
 	// A wake from another thread ends a wait that would last a minute.
-	var started = Sys.time();
-	sys.thread.Thread.create(() -> {
-		Sys.sleep(0.1);
+	var started = Clock.unixTime();
+	std.thread.Thread.spawn("worker", () -> {
+		Clock.sleep(0.1);
 		watcher.wake();
 	});
 	_ = watcher.wait(60);
-	if (Sys.time() - started > 30)
+	if (Clock.unixTime() - started > 30)
 		return 8;
 
 	if (failure(watcher.remove(base)) != "ok" || failure(watcher.remove(base)) != "not found")
@@ -106,7 +118,7 @@ function main():Int {
 	var threw = false;
 	try
 		_ = watcher.wait(0)
-	catch (error:haxe.Exception)
+	catch (error:Exception)
 		threw = true;
 	Files.removeTree(base).unwrap();
 	return threw && watcher.isClosed() ? 42 : 10;

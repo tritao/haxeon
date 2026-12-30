@@ -30,8 +30,8 @@ typedef CatchString = {
 
 /**
  * Opt-in syntax lint rule `catch-string`: detects `catch (name:String)` (including `catch (_:String)` and
- * `catch (name:std.String)`) in non-`compat = ["haxe"]` projects. Because Haxeon auto-lowers `throw (s:String)` to
- * `new std.Exception(s)` outside `compat = ["haxe"]`, `catch (e:String)` is dead code.
+ * `catch (name:std.String)`). Because Haxeon auto-lowers `throw (s:String)` to `new std.Exception(s)`,
+ * `catch (e:String)` is dead code.
  *
  * Under `--fix`:
  * - Rewrites `catch (_:String)` to `catch (_:Exception)` (or `std.Exception` when `Exception` is shadowed).

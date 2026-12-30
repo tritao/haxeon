@@ -6,7 +6,9 @@ import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
-import sys.io.File;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import std.process.Environment;
 
 /**
  * Interface default methods (`InterfaceDefaults`): the copies a class is given, typed with the interface's type parameters bound,
@@ -97,17 +99,17 @@ function main():Int {
 
 		// Editing a default types each class, struct, and enum copy again, and nothing that does not read it.
 		c.update("shapes/Measured.hx",
-			StringTools.replace(SOURCE, "return sizes(2).length;", "return sizes(4).length;"));
+			SOURCE.replace("return sizes(2).length;", "return sizes(4).length;"));
 		var edited = c.compile("Main");
 		for (copy in ["Box.twice", "Ruler.twice", "Span.twice"])
 			if (edited.retyped.indexOf(copy) < 0)
 				throw 'Editing a default did not type the copy $copy again: ${edited.retyped}';
 		var retypedEnumTwice = 0;
 		for (name in edited.retyped) {
-			if (StringTools.startsWith(name, "$enum-custom:twice:"))
+			if (name.startsWith("$enum-custom:twice:"))
 				retypedEnumTwice++;
-			if (StringTools.startsWith(name, "$enum-custom:sizes:")
-				|| StringTools.startsWith(name, "$enum-custom:size:"))
+			if (name.startsWith("$enum-custom:sizes:")
+				|| name.startsWith("$enum-custom:size:"))
 				throw 'Editing one default typed enum helper $name again: ${edited.retyped}';
 		}
 		if (retypedEnumTwice < 2)
@@ -218,7 +220,7 @@ function main():Int {
 			throw "A default was not checked again when a function it calls changed its result";
 		reads.update("values/Value.hx", "package values; function value():Int return 2;");
 		execute(reads.compile("Main"), 42);
-		Sys.println("PASS: interface default methods: copies, bound type parameters, overrides, conflicts, edits, checks, Wasm");
+		println("PASS: interface default methods: copies, bound type parameters, overrides, conflicts, edits, checks, Wasm");
 	}
 
 	/** The messages of the errors compiling `Main` with `c` fails with; empty when it compiles. */
@@ -246,9 +248,9 @@ function main():Int {
 
 	static function execute(result:CompileResult, expected:Int):Void {
 		var path = "out/interface-defaults.hl";
-		File.saveBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
-		var child = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
-		var output = child.stdout.readAll().toString() + child.stderr.readAll().toString();
+		HostFiles.writeBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
+		var child = new TestProcess(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
+		var output = child.stdout.text() + child.stderr.text();
 		var status = child.exitCode();
 		child.close();
 		if (status != expected)
@@ -264,12 +266,12 @@ function main():Int {
 			for (name => state in source.modules)
 				isolated.update(state.source.path, state.source.text, name);
 			var result = isolated.compile("Main"), path = 'out/interface-defaults-$target.wasm';
-			File.saveBytes(path, new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes);
+			HostFiles.writeBytes(path, new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes);
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;if(e.main()!==42)throw Error("interface defaults result "+e.main());';
-			if (Sys.command("node", ["-e", js, path]) != 0)
+			if (ProcessStatus.run("node", ["-e", js, path]) != 0)
 				throw 'Interface defaults on $target failed';
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

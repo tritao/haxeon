@@ -8,6 +8,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrVerifier;
 import compiler.ir.passes.objects.IrTypedDispatch;
+import runtime.ValueText;
 
 class InterfaceValueDispatchMain {
 	static function main():Void {
@@ -104,8 +105,7 @@ class InterfaceValueDispatchMain {
 		var rewritten = IrTypedDispatch.rewriteValueCalls(original, [value, owner], interfaces);
 		if (rewritten[0] != original[0]
 			|| rewritten[3] == main) throw "Value interface rewrite did not preserve unchanged functions";
-		var prefixed = (body:compiler.ir.IrBody, row:Int) -> StringTools.startsWith(body.symbol(row).name,
-			IrTypedDispatch.PREFIX),
+		var prefixed = (body:compiler.ir.IrBody, row:Int) -> (body.symbol(row).name).startsWith(IrTypedDispatch.PREFIX),
 			methods = IrRows.count(rewritten[3], IrOpcode.MethodCall, (body, row) -> body.symbol(row).name == "plain"),
 			calls = IrRows.count(rewritten[3], IrOpcode.Call, prefixed),
 			closures = IrRows.count(rewritten[3], IrOpcode.InstanceClosure, prefixed);
@@ -174,22 +174,22 @@ class InterfaceValueDispatchMain {
 		invalid.interfaces = p.interfaces;
 		var badRejected = false;
 		try new compiler.backend.hl.lower.HlTypedMethodTables(invalid) catch (error:Dynamic) badRejected =
-			Std.string(error).contains("Invalid private typed method entry");
+			ValueText.of(error).contains("Invalid private typed method entry");
 		if (!badRejected) throw "Unchecked typed method ABI was accepted";
 		// Candidate discovery must be fresh even when an existing dispatcher has the same signature.
 		IrTypedDispatch.generate(rewritten, compiler.ir.IrProgramIndex.ofTables([value], interfaces),
 			IrTypedDispatch.AT_DISPATCH);
-		for (fn in rewritten) if (StringTools.startsWith(fn.name, IrTypedDispatch.PREFIX))
+		for (fn in rewritten) if (fn.name.startsWith(IrTypedDispatch.PREFIX))
 			if (IrRows.has(fn, IrOpcode.Call, (body, row) -> {
 				var name = body.symbol(row).name;
 				name == "Owner.read" || name == "Owner.accept"
-					|| StringTools.startsWith(name, IrTypedDispatch.ADAPTER_PREFIX);
+					|| name.startsWith(IrTypedDispatch.ADAPTER_PREFIX);
 			}))
 				throw "Regeneration retained a removed implementation";
 		IrTypedDispatch.generate(rewritten,
 			compiler.ir.IrProgramIndex.ofTables([value, owner], interfaces), IrTypedDispatch.AT_DISPATCH);
 		var index = -1;
-		for (i in 0...rewritten.length) if (StringTools.startsWith(rewritten[i].name, IrTypedDispatch.PREFIX))
+		for (i in 0...rewritten.length) if ((rewritten[i].name).startsWith(IrTypedDispatch.PREFIX))
 			{
 			index = i;
 			break;
@@ -201,11 +201,11 @@ class InterfaceValueDispatchMain {
 		try IrTypedDispatch.generate(rewritten,
 			compiler.ir.IrProgramIndex.ofTables([value, owner], interfaces),
 			IrTypedDispatch.AT_DISPATCH) catch (error:Dynamic) {
-			rejected = Std.string(error).contains("Conflicting typed dispatch");
+			rejected = ValueText.of(error).contains("Conflicting typed dispatch");
 		}
 		if (!rejected) throw "Stale dispatcher signature was accepted";
 		splicedEntries();
-		Sys.println("PASS: value interface calls and bound inherited methods share typed dispatch; cached IR remains unchanged and regeneration is checked");
+		println("PASS: value interface calls and bound inherited methods share typed dispatch; cached IR remains unchanged and regeneration is checked");
 	}
 
 	/**
@@ -251,6 +251,6 @@ class InterfaceValueDispatchMain {
 		for (fn in program.functions)
 			if (fn.name == wideEntry && IrRows.count(fn, IrOpcode.ExactTypeTest) != 0)
 				throw "an entry's arm tested the exact class after its class id search";
-		Sys.println("PASS: call sites splice small interface entries as direct method calls; larger entries stay shared; arms compare class ids");
+		println("PASS: call sites splice small interface entries as direct method calls; larger entries stay shared; arms compare class ids");
 	}
 }

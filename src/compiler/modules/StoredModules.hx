@@ -271,8 +271,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			written.clear();
 		var changed = [for (name => state in current) if (writtenState(name) != state) name],
 			removed = [for (name in written.keys()) if (!current.exists(name)) name];
-		changed.sort(Reflect.compare);
-		removed.sort(Reflect.compare);
+		std.Comparison.sort(changed);
+		std.Comparison.sort(removed);
 		var sources:Map<String, SourceFile> = [for (state in loaded ?? current) state.source.path => state.source];
 		function held(path:String):Null<SourceFile>
 			return sources.get(path);
@@ -764,15 +764,15 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				|| unit.openedStructures != null || unit.lintFacts != null)
 				names.push(name);
 		}
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		// The functions made for a helper or a specialization are written with it: their objects are what its IR constructs.
 		var made = takeMadeFor(state, helpers.concat(specializations), names);
 		if (specializations.length > 0) {
-			specializations.sort(Reflect.compare);
+			std.Comparison.sort(specializations);
 			names = specializations.concat(names);
 		}
 		if (helpers.length > 0) {
-			helpers.sort(Reflect.compare);
+			std.Comparison.sort(helpers);
 			names = helpers.concat(names);
 		}
 		output.count(names.length);
@@ -789,7 +789,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			inferredSignatures = record.inferredSignatures,
 			declarationTypeDigests = record.declarationTypeDigests;
 		var signatures = [for (key in inferredSignatures.keys()) key];
-		signatures.sort(Reflect.compare);
+		std.Comparison.sort(signatures);
 		output.count(signatures.length);
 		for (key in signatures) {
 			var signature = inferredSignatures.get(key);
@@ -808,14 +808,14 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				writer.types.type(result);
 		}
 		var digests = [for (key in declarationTypeDigests.keys()) key];
-		digests.sort(Reflect.compare);
+		std.Comparison.sort(digests);
 		output.count(digests.length);
 		for (key in digests) {
 			output.text(key);
 			output.text(declarationTypeDigests.get(key) ?? "");
 		}
 		var warned = [for (key in state.typingWarnings.keys()) key];
-		warned.sort(Reflect.compare);
+		std.Comparison.sort(warned);
 		output.count(warned.length);
 		for (key in warned) {
 			output.text(key);
@@ -909,7 +909,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		output.flag(opened != null);
 		if (opened != null) {
 			var keys = [for (key in opened.keys()) key];
-			keys.sort(Reflect.compare);
+			std.Comparison.sort(keys);
 			writer.texts(keys);
 		}
 		writeLintFacts(output, writer, unit.lintFacts);
@@ -945,7 +945,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}
 		var bodyReferences = record.bodyReferences,
 			referencing = [for (key in bodyReferences.keys()) key];
-		referencing.sort(Reflect.compare);
+		std.Comparison.sort(referencing);
 		output.count(referencing.length);
 		for (key in referencing) {
 			var references = bodyReferences.get(key) ?? StoredReferences.EMPTY;

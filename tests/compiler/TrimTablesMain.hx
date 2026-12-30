@@ -4,6 +4,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.analysis.IrReachability;
+import runtime.ValueText;
 
 /**
  * `IrReachability.trimTables` writes a module from the reached program: a class a reached function names only through a type value stays, and an unreferenced
@@ -67,7 +68,7 @@ class TrimTablesMain {
 		try
 			IrReachability.checkTables(broken)
 		catch (error:Dynamic)
-			named = Std.string(error).contains('names class "Declared"');
+			named = ValueText.of(error).contains('names class "Declared"');
 		expect(named, "The table check did not name the class a native signature needs");
 		expect(program.staticFields.length == 0, "An unused global stayed");
 
@@ -120,7 +121,7 @@ class TrimTablesMain {
 			"HlPlainBuild.trim kept an uncalled native or dropped the called one");
 		expect(trimmed.staticFields.length == 0, "HlPlainBuild.trim kept an unused global");
 		testKeptTables(prePruned);
-		Sys.println("PASS: trimming the module tables keeps a class named by a type value and keeps a class named by the signature of a kept native, and drops unreferenced classes, natives and globals");
+		println("PASS: trimming the module tables keeps a class named by a type value and keeps a class named by the signature of a kept native, and drops unreferenced classes, natives and globals");
 	}
 
 	/** The tables a session keeps from its last trim stand for a program only while the trim would read the same of it. */

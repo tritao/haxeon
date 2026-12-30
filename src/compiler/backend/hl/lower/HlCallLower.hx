@@ -16,6 +16,7 @@ import compiler.ir.IrArrayNatives;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
+import runtime.ValueText;
 
 /** Direct, closure, method, interface and C native calls, and the functions they name. */
 @:allow(compiler.backend.hl.lower)
@@ -649,7 +650,7 @@ class HlCallLower {
 			for (method in descriptor.methods)
 				if (method.name == name)
 					return method.functionName.name;
-			owner = descriptor.base == null ? null : Std.string(descriptor.base);
+			owner = descriptor.base == null ? null : ValueText.of(descriptor.base);
 		}
 		return null;
 	}

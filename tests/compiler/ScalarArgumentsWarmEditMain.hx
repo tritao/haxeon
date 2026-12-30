@@ -6,6 +6,7 @@ import compiler.Compiler.CompileResult;
 import compiler.Frontend;
 import compiler.ir.IrSymbol;
 import compiler.ir.passes.scalars.IrScalarArguments;
+import runtime.ValueText;
 
 /**
  * The scalar argument ABI is a choice of candidates over the program and a rewrite of each function that reads, for each function
@@ -48,7 +49,7 @@ class ScalarArgumentsWarmEditMain {
 		var program = Frontend.compile(posSource
 			+ " function twice(p:Pos):Int return p.x * 2; function sum(p:Pos):Int return p.x + p.y;"
 			+ " function main():Int return sum(new Pos(1, 2)) + twice(new Pos(3, 4));");
-		program.functions.sort((a, b) -> Reflect.compare(b.name, a.name));
+		program.functions.sort((a, b) -> std.Comparison.compare(b.name, a.name));
 		IrScalarArguments.rewrite(program);
 		var twice = IrScalarArguments.PREFIX + Frontend.functionName("twice"),
 			sum = IrScalarArguments.PREFIX + Frontend.functionName("sum");
@@ -69,15 +70,15 @@ class ScalarArgumentsWarmEditMain {
 			if (input != null)
 				for (index in 0...input.length) {
 					var fn = input.at(index);
-					if (StringTools.startsWith(fn.name, IrScalarArguments.PREFIX)
-						&& StringTools.endsWith(fn.name, "Twice.of"))
+					if (fn.name.startsWith(IrScalarArguments.PREFIX)
+						&& fn.name.endsWith("Twice.of"))
 						return fn.version;
 				}
 			throw "The scalar closure pass did not receive the Twice.of clone";
 		}
 		var previous = cloneVersion();
 		for (factor in [3, 4, 2]) {
-			var text = StringTools.replace(twiceSource, "p.x * 2", "p.x * " + factor);
+			var text = twiceSource.replace("p.x * 2", "p.x * " + factor);
 			files.set("Twice.hx", text);
 			session.update("Twice.hx", text);
 			session.addSourceRoot("stdlib");
@@ -109,7 +110,7 @@ class ScalarArgumentsWarmEditMain {
 			var session = newCompiler(files, check);
 			session.compile("Main");
 			for (edited in [
-				StringTools.replace(keep, "public var p:Pos;", "public var p:Null<Pos>;"),
+				keep.replace("public var p:Pos;", "public var p:Null<Pos>;"),
 				"class KeepBase { public var p:Pos; public function new() p = new Pos(0, 0); }"
 					+ " class Keep extends KeepBase { public function new() super(); public function put(v:Pos):Void p = v; }",
 				keep
@@ -148,11 +149,10 @@ class ScalarArgumentsWarmEditMain {
 			if (tables == null)
 				throw "The scalar closures mapped no declaration of a program with a closure of a value";
 			for (edited in [
-				{file: "Plain.hx", text: StringTools.replace(plainSource, "n + 1", "n + 2"), keeps: true},
+				{file: "Plain.hx", text: plainSource.replace("n + 1", "n + 2"), keeps: true},
 				{
 					file: "Hold.hx",
-					text: StringTools.replace(hold, "class Hold {",
-						"class Hold { public var more:Null<Pos->Int> = null;"),
+					text: hold.replace("class Hold {", "class Hold { public var more:Null<Pos->Int> = null;"),
 					keeps: false
 				}
 			]) {
@@ -179,13 +179,13 @@ class ScalarArgumentsWarmEditMain {
 		checkFieldStoreEdits();
 		var failures:Array<String> = [];
 		edit(failures, "a body edit that changes no candidate", files -> files.set("Plain.hx",
-			StringTools.replace(plainSource, "n + 1", "n + 2")), ["Twice.of"], ["Plain.next"], [
+			plainSource.replace("n + 1", "n + 2")), ["Twice.of"], ["Plain.next"], [
 				"UseSum.run",
 				"UseTwice.run"
 			]);
 		// A candidate body edit that preserves eligibility must reuse CHOICE incrementally and rewrite no caller.
 		edit(failures, "an edit of one candidate's body that keeps it one", files -> files.set("Twice.hx",
-			StringTools.replace(twiceSource, "p.x * 2", "p.x * 3")), ["Twice.of"], [], [
+			twiceSource.replace("p.x * 2", "p.x * 3")), ["Twice.of"], [], [
 				"UseSum.run",
 				"UseTwice.run",
 				"Plain.next"
@@ -204,7 +204,7 @@ class ScalarArgumentsWarmEditMain {
 			["Twice.of"], [], ["UseSum.run", "UseTwice.run", "Plain.next"]);
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build rewrites again only the functions that name a scalar argument candidate or a value layout "
+		println("PASS: a warm build rewrites again only the functions that name a scalar argument candidate or a value layout "
 			+ "that changed");
 	}
 
@@ -245,18 +245,17 @@ class ScalarArgumentsWarmEditMain {
 							throw '$name was rewritten again, though nothing it names changed';
 				}
 			} catch (error:Dynamic) {
-				failures.push(label + (check ? ", checked" : "") + ": " + Std.string(error));
+				failures.push(label + (check ? ", checked" : "") + ": " + ValueText.of(error));
 			}
 	}
 
 	/** Whether `result`'s program has the scalar clone of the function named `name`. */
 	static function hasClone(result:CompileResult, name:String):Bool
-		return Lambda.exists(result.ir.functions,
-			fn -> StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) && StringTools.endsWith(fn.name, name));
+		return result.ir.functions.any(fn -> fn.name.startsWith(IrScalarArguments.PREFIX) && fn.name.endsWith(name));
 
 	/** Whether the scalar argument rewrite of the function of `warm`'s program named `name` was made after revision `before`. */
 	static function rewrittenSince(session:Compiler, warm:CompileResult, name:String, before:Int):Bool {
-		var fn = Lambda.find(warm.ir.functions, fn -> fn.name == name || StringTools.endsWith(fn.name, "." + name));
+		var fn = warm.ir.functions.find(fn -> fn.name == name || fn.name.endsWith("." + name));
 		if (fn == null)
 			throw 'the program has no function $name';
 		var memos = session.sessionScope.stageMemos.stage("scalar-arguments").functions,

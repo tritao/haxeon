@@ -3,7 +3,8 @@ import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.ValueText;
 
 class MixedArrayLiteralMain {
 	static final prefix =
@@ -60,14 +61,14 @@ class MixedArrayLiteralMain {
 			for (pair in [{target: Wasm32, c: warmWasm32}, {target: WasmGc, c: warmWasmGc}]) {
 				pair.c.update("Main.hx", src);
 				var wasmResult = pair.c.compile("Main");
-				File.saveBytes(SuiteOutput.path('mixed-array-${pair.target}-$index.wasm'),
+				HostFiles.writeBytes(SuiteOutput.path('mixed-array-${pair.target}-$index.wasm'),
 					new WasmBackend().compile(wasmResult.ir, {
 						target: pair.target,
 						debugNames: true
 					}).bytes);
 			}
 		}
-		File.saveContent(SuiteOutput.path("mixed-array-count.txt"), Std.string(cases.length));
+		HostFiles.writeText(SuiteOutput.path("mixed-array-count.txt"), ValueText.of(cases.length));
 		for (index in 0...hostCases.length)
 			for (c in [warm, compiler()]) {
 				c.update("Main.hx", source(hostCases[index]));
@@ -104,7 +105,7 @@ class MixedArrayLiteralMain {
 		} catch (error:CompileError) {
 			if (error.diagnostic.code != "E1003")
 				throw error;
-			Sys.println("PASS: mixed array context, numeric/nullable/reference joins, boxing, rejection and incremental edits");
+			println("PASS: mixed array context, numeric/nullable/reference joins, boxing, rejection and incremental edits");
 			return;
 		}
 		throw "A dependency edit retained an incompatible element type";

@@ -3,6 +3,8 @@ import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
 import compiler.query.QueryStore.StoredQueries;
+import runtime.ValueText;
+import std.process.Environment;
 
 /**
  * A generic function specialization lives as long as a root reaches it, whichever caller asked first
@@ -36,9 +38,9 @@ class SpecializationLifecycleMain {
 	].join("\n");
 
 	/** `pick` now ignores `first`: every caller's result changes. */
-	static final LIB_BODY = StringTools.replace(LIB, "first ? a : b", "first ? b : a");
+	static final LIB_BODY = LIB.replace("first ? a : b", "first ? b : a");
 
-	static final LIB_BROKEN = StringTools.replace(LIB, "first ? a : b", "first ? a : missingName");
+	static final LIB_BROKEN = LIB.replace("first ? a : b", "first ? a : missingName");
 
 	/** Uses both keys of `pick`, and `depth<Int>`. */
 	static final CALLER_A = "class CallerA { public static function run():Int "
@@ -78,10 +80,10 @@ class SpecializationLifecycleMain {
 		}
 		if (failures.length > 0) {
 			for (failure in failures)
-				Sys.println("FAIL: " + failure);
-			Sys.exit(1);
+				println("FAIL: " + failure);
+			Environment.exit(1);
 		}
-		Sys.println("PASS: generic function specializations follow their roots across edits and restarts");
+		println("PASS: generic function specializations follow their roots across edits and restarts");
 	}
 
 	/** An existing initializer gains a request without gaining a function or a new fact id. */
@@ -96,9 +98,9 @@ class SpecializationLifecycleMain {
 		];
 		var warm = newCompiler(files, false, true);
 		step(warm, files, false, "initializer before request", 100, [], [PICK], 0);
-		edit(warm, files, "Holder.hx", StringTools.replace(holder, "= 0", "= Lib.pick(1, 2, true)"));
+		edit(warm, files, "Holder.hx", holder.replace("= 0", "= Lib.pick(1, 2, true)"));
 		step(warm, files, false, "initializer gains request", 101, [PICK], [], 1);
-		edit(warm, files, "Control.hx", StringTools.replace(CONTROL, "100", "200"));
+		edit(warm, files, "Control.hx", CONTROL.replace("100", "200"));
 		step(warm, files, false, "initializer keeps request", 201, [PICK], [], 1);
 		edit(warm, files, "Holder.hx", holder);
 		step(warm, files, false, "initializer drops request", 200, [], [PICK], 0);
@@ -245,7 +247,7 @@ class SpecializationLifecycleMain {
 			else if (!live && !sameBytes(built, fresh))
 				failures.push('$label: warm bytes differ from a fresh build of the same sources');
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -272,12 +274,12 @@ class SpecializationLifecycleMain {
 		target.update(path, source);
 	}
 
-	static function save(target:Compiler):haxe.io.Bytes {
+	static function save(target:Compiler):std.bytes.Bytes {
 		target.state.storedModules.capture(target.state);
 		return target.state.queries.save(IDENTITY, true).bytes();
 	}
 
-	function loaded(segments:Array<haxe.io.Bytes>, files:Map<String, String>, check = false):Null<Compiler> {
+	function loaded(segments:Array<std.bytes.Bytes>, files:Map<String, String>, check = false):Null<Compiler> {
 		var result = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, segments, true));
 		result.livePatching = false;
 		result.options = new CompileOptions({checkReuse: check, inlining: inlining});
@@ -292,7 +294,7 @@ class SpecializationLifecycleMain {
 
 	static function functionNames(built:compiler.Compiler.CompileResult):Array<String> {
 		var names = [for (fn in built.ir.functions) fn.name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
@@ -300,7 +302,7 @@ class SpecializationLifecycleMain {
 		return matching(names, prefix).length;
 
 	static function matching(names:Array<String>, prefix:String):Array<String>
-		return [for (name in names) if (StringTools.startsWith(name, prefix)) name];
+		return [for (name in names) if (name.startsWith(prefix)) name];
 
 	static function sameBytes(left:compiler.Compiler.CompileResult, right:compiler.Compiler.CompileResult):Bool
 		return BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(left.artifact))

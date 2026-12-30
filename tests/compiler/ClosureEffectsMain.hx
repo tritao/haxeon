@@ -35,7 +35,7 @@ class ClosureEffectsMain {
 			"function run(callback:() -> Void, h:Holder):Int { if (h.value != null) { callback(); var z:Int = h.value.n; return z; } return 0; } ");
 		expectError("a reassigned local function is not a known body",
 			"var h = new Holder(); var f = function():Void {}; f = function():Void { h.value = null; }; if (h.value != null) { f(); var z:Int = h.value.n; return z; } return 0;");
-		Sys.println("PASS: closure calls and flow facts");
+		println("PASS: closure calls and flow facts");
 	}
 
 	static function wrap(body:String, extra:String):String

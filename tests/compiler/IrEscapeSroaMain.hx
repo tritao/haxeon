@@ -805,8 +805,9 @@ class IrEscapeSroaMain {
 				expect(IrRows.count(out, IrOpcode.IteratorNew) == 0, "temporary iterators should not allocate");
 				expect(IrRows.count(out, IrOpcode.ArrayGet) == 0,
 					"straight-line iterator reads should use scalar slots");
-				expect(IrRows.count(out, IrOpcode.Call, (body, row) -> StringTools.startsWith(body.symbol(row).name,
-					"__array_alloc_")) == 0, "temporary arrays should not allocate");
+				expect(IrRows.count(out, IrOpcode.Call,
+					(body, row) -> (body.symbol(row).name).startsWith("__array_alloc_")) == 0,
+					"temporary arrays should not allocate");
 				program.functions = [for (f in program.functions) f == fn ? out : f];
 				IrVerifier.verify(program);
 				expect(new IrInterpreter(program).run("Main.main") == 42, "iterator positions should advance");
@@ -1746,6 +1747,6 @@ class IrEscapeSroaMain {
 		testEnumPhiWebsPreserved();
 		testAbstractFieldSroa();
 		testNestedValueWithPhisOutsideLoop();
-		Sys.println("PASS: IrEscapeSroa eliminates non-escaping objects/enums/arrays, prunes release bindings, and sinks conditional publications");
+		println("PASS: IrEscapeSroa eliminates non-escaping objects/enums/arrays, prunes release bindings, and sinks conditional publications");
 	}
 }

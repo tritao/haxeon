@@ -59,32 +59,32 @@ class Main {
 
 	static function main():Void {
 		array()[index()] += rhs();
-		Sys.println("array:" + events + ":" + values[0]);
+		println("array:" + events + ":" + values[0]);
 		events = "";
 		receiver().value += fieldRhs();
-		Sys.println("field:" + events + ":" + box.value);
+		println("field:" + events + ":" + box.value);
 		events = "";
 		var original = new Box(10);
 		var holder = new Holder(original);
 		holder.box.value += swap(holder);
-		Sys.println("dotted:" + events + ":" + original.value + ":" + holder.box.value);
+		println("dotted:" + events + ":" + original.value + ":" + holder.box.value);
 		events = "";
 		values[0] = 10;
 		try {
 			array()[index()] += fail();
-		} catch (error:String) {}
-		Sys.println("throw-rhs:" + events + ":" + values[0]);
+		} catch (error:Exception) {}
+		println("throw-rhs:" + events + ":" + values[0]);
 		events = "";
 		try {
 			array()[fail()] += rhs();
-		} catch (error:String) {}
-		Sys.println("throw-index:" + events + ":" + values[0]);
+		} catch (error:Exception) {}
+		println("throw-index:" + events + ":" + values[0]);
 		events = "";
 		var flag = true;
 		var old = array()[flag ? index() : fail()]++;
-		Sys.println("postfix:" + events + ":" + old + ":" + values[0]);
+		println("postfix:" + events + ":" + old + ":" + values[0]);
 		events = "";
 		array()[flag ? index() : fail()] += flag ? rhs() : fail();
-		Sys.println("conditional:" + events + ":" + values[0]);
+		println("conditional:" + events + ":" + values[0]);
 	}
 }

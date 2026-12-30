@@ -450,7 +450,8 @@ function main() {
 
 ## FILE.hxml
 
-`haxeon` builds Haxe's own command lines, so a Haxe project builds without a `haxeon.toml`:
+`haxeon` reads Haxe's own command lines, so a project builds without a `haxeon.toml`. Its sources see Haxeon's standard
+library, not Haxe's: code that uses `Sys`, `Std`, `haxe.*` or `sys.*` has to be ported to `std.*` first.
 
 ```sh
 haxeon build.hxml

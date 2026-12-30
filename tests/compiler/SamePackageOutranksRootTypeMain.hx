@@ -5,7 +5,6 @@ import compiler.Compiler;
 class SamePackageOutranksRootTypeMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
-		compiler.options = new CompileOptions({compatHaxe: true});
 		// An unpackaged Path, like UiKit's, reached by another module.
 		compiler.update("Path.hx", "class Path { public var drawing:Bool = true; public function new() {} }");
 		compiler.update("Canvas.hx",
@@ -15,8 +14,8 @@ class SamePackageOutranksRootTypeMain {
 		// No import: in package nav, a plain Path is nav.Path, as RobotKit's planner writes it.
 		compiler.update("nav/Planner.hx",
 			"package nav; class Planner { " + "public static function plan():Path return new Path(3.0); "
-			+ "public static function main():Int return Canvas.stroke() ? Std.int(plan().length) : 0; }");
+			+ "public static function main():Int return Canvas.stroke() ? Math.trunc(plan().length) : 0; }");
 		compiler.analyze("nav.Planner");
-		Sys.println("PASS: a same-package Path outranks the unpackaged Path, which still resolves elsewhere");
+		println("PASS: a same-package Path outranks the unpackaged Path, which still resolves elsewhere");
 	}
 }

@@ -1,5 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
+import platform.HostFiles;
+import runtime.ValueText;
 
 /**
  * The modules typing can make a body call although its source names none of them are in the graph before anything is typed
@@ -47,7 +49,7 @@ class TypedRuntimeModulesMain {
 			"A specialized map met in a body");
 
 		// A standard library root without the module: the compiler stops and names it.
-		sys.FileSystem.createDirectory("out/empty-stdlib");
+		HostFiles.createDirectory("out/empty-stdlib");
 		var withoutStdlib = new Compiler("out/empty-stdlib");
 		withoutStdlib.update("Main.hx",
 			value + "function main():Int { var entries = new Map<Int, Value>(); return entries == null ? 1 : 42; }");
@@ -55,16 +57,15 @@ class TypedRuntimeModulesMain {
 			withoutStdlib.compile("Main", null, false);
 			"";
 		} catch (error:Dynamic) {
-			Std.string(error);
+			ValueText.of(error);
 		}
 		if (!message.contains('Module "std.collections.HashMap"') || !message.contains("is not in the program"))
 			throw 'Without the map module a specialized map must stop the compiler and name the module: $message';
-		Sys.println("PASS: every module typing calls is in the graph before typing; the frontend runs once");
+		println("PASS: every module typing calls is in the graph before typing; the frontend runs once");
 	}
 
 	static function compile(source:String):compiler.Compiler.CompileResult {
 		var compiler = new Compiler("stdlib");
-		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx", source);
 		return compiler.compile("Main", null, false);
 	}
@@ -81,12 +82,12 @@ class TypedRuntimeModulesMain {
 
 	static function shape(result:compiler.Compiler.CompileResult):String {
 		var names = [for (fn in result.ir.functions) fn.name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var objects = [
 			for (object in result.ir.objects)
 				object.name + ":" + [for (field in object.fields) field.name].join(",")
 		];
-		objects.sort(Reflect.compare);
+		std.Comparison.sort(objects);
 		return names.join("\n") + "\n#\n" + objects.join("\n");
 	}
 }

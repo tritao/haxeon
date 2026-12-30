@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 interface Named {
 	function value():Int;
 }
@@ -29,7 +31,7 @@ function main():Int {
 	var originalNamed:Named = original;
 	if (originalNamed.value() != 12)
 		return 1;
-	var copied:Child = cast Reflect.copy(original);
+	var copied:Child = cast DynamicAccess.copy(original);
 	if (copied == original || Child.constructors != 1 || copied.value() != 12 || copied.flag != null)
 		return 2;
 	copied.base = 9;

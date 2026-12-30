@@ -103,7 +103,7 @@ class StructureStorageWarmEditMain {
 		var files = ["Inner.hx" => innerClass, "Bump.hx" => counterSource, "Main.hx" => literalMain];
 		edits("Inner of an inlined helper's literal", files, "Inner.hx", [innerStruct, innerClass]);
 		edits("the literal of an inlined helper", files, "Main.hx", [dynamicMain, literalMain]);
-		Sys.println("PASS: a warm build reads a structure field again when an edit changes how its record stores it");
+		println("PASS: a warm build reads a structure field again when an edit changes how its record stores it");
 	}
 
 	/**
@@ -141,7 +141,7 @@ class StructureStorageWarmEditMain {
 		var typed = session.state.lastTypedProgram;
 		if (typed != null)
 			for (classDecl in typed.classes)
-				if (classDecl.name == "Statics" || StringTools.endsWith(classDecl.name, ".Statics"))
+				if (classDecl.name == "Statics" || classDecl.name.endsWith(".Statics"))
 					return classDecl.name;
 		throw "the program has no class Statics";
 	}

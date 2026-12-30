@@ -5,7 +5,7 @@ class Main {
 
 	static function main() {
 		var r = opt(i -> null);
-		Sys.println(r);
-		Sys.println(Lambda.flatMap([], i -> null));
+		println(r);
+		println([].flatMap(i -> null));
 	}
 }

@@ -16,7 +16,7 @@ import compiler.types.TypeRelations;
  * covered by an end-to-end runtime test.
  */
 class RuntimeType {
-	/** An intrinsic `Std`'s body calls (`Std.int` of a Float), registered with the compiler's other intrinsics or not at all. */
+	/** One of the compiler's intrinsics, which are registered together or not at all. */
 	static inline final STD_INTRINSIC = "__std_int_f64";
 
 	/**
@@ -63,14 +63,12 @@ class RuntimeType {
 	public static function companionModules(module:String):Array<String>
 		return switch module {
 			case StdlibNames.OBSERVABLE: [StdlibNames.OBSERVABLE_SOURCE, StdlibNames.REACTIVE_RUNTIME];
-			// `Std.isOfType(value, type)` with `type` held in a variable tests through it.
-			case StdlibNames.STD: [StdlibNames.TYPE_TEST];
 			case "KeyValueIterable": [StdlibNames.ARRAY_METHODS, StdlibNames.MAP_METHODS];
 			case "Map": [StdlibNames.OBJECT_MAP];
 			default: PlatformAbi.implementationModules(module);
 		};
 
-	/** The implicit ObjectMap implementation uses Std, which requires the compiler intrinsics. */
+	/** The implicit ObjectMap implementation requires the compiler intrinsics. */
 	public static function hasCompanion(module:String, hasNative:(String) -> Bool):Bool
 		return module != StdlibNames.OBJECT_MAP || hasNative(STD_INTRINSIC);
 
@@ -89,7 +87,7 @@ class RuntimeType {
 		for (entry in BuiltinMethods.MODULES)
 			if (entry.module == module)
 				return true;
-		for (owner in [StdlibNames.OBSERVABLE, StdlibNames.BYTES, StdlibNames.STD, "KeyValueIterable", "Map"])
+		for (owner in [StdlibNames.OBSERVABLE, StdlibNames.BYTES, "KeyValueIterable", "Map"])
 			if (companionModules(owner).indexOf(module) >= 0)
 				return true;
 		return false;

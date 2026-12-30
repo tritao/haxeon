@@ -29,7 +29,7 @@ struct Used implements Shape {
 function main():Int {
 	var dynamic:Dynamic = new Used(7);
 	var shape:Shape = cast dynamic;
-	if (Std.isOfType(dynamic, Unused))
+	if ((dynamic is Unused))
 		return 1;
 	if (shape.area() == 0) {
 		var unused:Unused = cast dynamic;

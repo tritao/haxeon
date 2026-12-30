@@ -1,22 +1,25 @@
 // Reflect.deleteField removes a dynamic object's field and reports whether it was present.
+import compiler.core.DynamicJson;
+import runtime.DynamicAccess;
+
 function main():Int {
 	var record:Dynamic = {};
-	Reflect.setField(record, "first", 1);
-	Reflect.setField(record, "second", 2);
-	Reflect.setField(record, "third", 3);
-	if (!Reflect.deleteField(record, "second"))
+	DynamicAccess.setField(record, "first", 1);
+	DynamicAccess.setField(record, "second", 2);
+	DynamicAccess.setField(record, "third", 3);
+	if (!DynamicAccess.deleteField(record, "second"))
 		return 1;
-	if (Reflect.hasField(record, "second") || Reflect.field(record, "second") != null)
+	if (DynamicAccess.hasField(record, "second") || DynamicAccess.field(record, "second") != null)
 		return 2;
-	if (Reflect.deleteField(record, "second") || Reflect.deleteField(record, "missing"))
+	if (DynamicAccess.deleteField(record, "second") || DynamicAccess.deleteField(record, "missing"))
 		return 3;
-	var fields = Reflect.fields(record);
-	fields.sort(Reflect.compare);
-	if (fields.join(",") != "first,third" || Std.int(Reflect.field(record, "third")) != 3)
+	var fields = DynamicAccess.fields(record);
+	std.Comparison.sort(fields);
+	if (fields.join(",") != "first,third" || Math.trunc(DynamicAccess.field(record, "third")) != 3)
 		return 4;
-	var decoded:Dynamic = haxe.Json.parse('{"keep":true,"drop":false}');
-	if (!Reflect.deleteField(decoded, "drop") || Reflect.hasField(decoded, "drop")
-		|| Reflect.field(decoded, "keep") != true)
+	var decoded:Dynamic = DynamicJson.parse('{"keep":true,"drop":false}');
+	if (!DynamicAccess.deleteField(decoded, "drop") || DynamicAccess.hasField(decoded, "drop")
+		|| DynamicAccess.field(decoded, "keep") != true)
 		return 5;
 	return 42;
 }

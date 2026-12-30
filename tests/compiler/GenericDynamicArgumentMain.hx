@@ -1,4 +1,5 @@
 import compiler.Frontend;
+import runtime.ValueText;
 
 /**
  * A generic type with a concrete argument is accepted where the same type with a Dynamic argument is expected, and no more than
@@ -25,7 +26,7 @@ class IntCell extends Cell<Int> { public function new(value:Int) super(value); }
 		try {
 			Frontend.compile(prelude + "function main():Int { " + body + " return 0; }");
 		} catch (error:Dynamic) {
-			throw message + ": " + Std.string(error);
+			throw message + ": " + ValueText.of(error);
 		}
 	}
 
@@ -34,7 +35,7 @@ class IntCell extends Cell<Int> { public function new(value:Int) super(value); }
 		try {
 			Frontend.compile(prelude + "function main():Int { " + body + " return 0; }");
 		} catch (error:Dynamic) {
-			failure = Std.string(error);
+			failure = ValueText.of(error);
 		}
 		if (failure == null || !failure.contains(code) || explained != null && !failure.contains(explained))
 			throw message + (failure == null ? ": it compiled" : ": " + failure);
@@ -76,6 +77,6 @@ class IntCell extends Cell<Int> { public function new(value:Int) super(value); }
 			generic, "E1009");
 		rejects("var cell:Null<Cell<Dynamic>> = new Cell<Int>(1);", "a @:generic instance into a nullable", generic);
 		rejects("var cell:Cell<Int> = new Cell<Dynamic>(1);", "Dynamic where a @:generic instance is expected");
-		Sys.println("PASS: a Dynamic type argument accepts any argument, and nothing else widens");
+		println("PASS: a Dynamic type argument accepts any argument, and nothing else widens");
 	}
 }

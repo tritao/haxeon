@@ -12,6 +12,8 @@ import compiler.ir.IrFunction;
 import compiler.ir.analysis.IrEdges.IrEdgeGivers;
 import compiler.ir.reuse.IrFunctionList;
 import compiler.query.NarrowColumn;
+import platform.HostFiles;
+import platform.HostSystem;
 
 /**
  * What a session keeps between builds in fewer bytes reads back as what it was made from: integer columns narrowed and written
@@ -39,7 +41,7 @@ class RetainedColumnsMain {
 		loweredFunctions();
 		requestLists();
 		names();
-		Sys.println("PASS: narrowed columns, function lists, packed HashLink functions, requests and shared names read back as written");
+		println("PASS: narrowed columns, function lists, packed HashLink functions, requests and shared names read back as written");
 	}
 
 	static function columns():Void {
@@ -83,7 +85,7 @@ class RetainedColumnsMain {
 
 	static function directory():String {
 		var path = "build/tests/retained-columns";
-		sys.FileSystem.createDirectory(path);
+		HostFiles.createDirectory(path);
 		return path;
 	}
 
@@ -93,9 +95,9 @@ class RetainedColumnsMain {
 	 */
 	static function pause(what:String, first:Bool, pack:() -> Void):Void {
 		var moved = ColdArena.during(directory(), pack);
-		if (first && moved == 0 && Sys.systemName() != "Windows")
+		if (first && moved == 0 && HostSystem.systemName() != "Windows")
 			throw '$what: nothing left the heap';
-		hl.Gc.major();
+		std.memory.Collector.collect();
 	}
 
 	static function coldColumns():Void {
@@ -148,7 +150,7 @@ class RetainedColumnsMain {
 		for (line in 0...500)
 			text.append('function f$line() return "\u00e9$line";\n');
 		var content = text.toString(),
-			expected = haxe.io.Bytes.ofString(content),
+			expected = std.bytes.Bytes.ofString(content),
 			other = content,
 			file = new SourceFile("Cold.hx", content),
 			view = file.generatedView("test"),
@@ -158,7 +160,7 @@ class RetainedColumnsMain {
 			keys:Array<String> = [],
 			at = 0;
 		for (line in 0...500) {
-			var end = at + haxe.io.Bytes.ofString('function f$line() return "\u00e9$line";').length;
+			var end = at + std.bytes.Bytes.ofString('function f$line() return "\u00e9$line";').length;
 			starts.push(at);
 			ends.push(end);
 			keys.push("f" + line);
@@ -167,14 +169,14 @@ class RetainedColumnsMain {
 		file.declareAnchors(starts, ends, keys);
 		pause("source", true, () -> file.keepCold());
 		// Blocks of the text's size take the place of any that was let go of too soon.
-		var filler = [for (_ in 0...200) haxe.io.Bytes.alloc(expected.length + 1)];
+		var filler = [for (_ in 0...200) std.bytes.Bytes.alloc(expected.length + 1)];
 		for (block in filler)
 			block.fill(0, block.length, 0x7E);
 		for (bytes in [file.bytes, view.bytes, held])
 			if (bytes.compare(expected) != 0)
 				throw "the bytes of a moved text differ";
 		if (file.text != other || other.byteLength() != content.byteLength()
-			|| haxe.io.Bytes.ofString(other).compare(expected) != 0
+			|| std.bytes.Bytes.ofString(other).compare(expected) != 0
 			|| file.text + "" != expected.toString())
 			throw "a moved text differs";
 		for (index in 0...starts.length)

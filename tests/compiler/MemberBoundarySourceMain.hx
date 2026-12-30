@@ -52,7 +52,7 @@ class MemberBoundarySourceMain {
 		c.update("Box.hx", box.join("\n"));
 		c.compile("Main");
 		expectSources("a warm rebuild that edits the class", c);
-		Sys.println("PASS: a read and a call through a generic class's erased code name the type parameter they cast");
+		println("PASS: a read and a call through a generic class's erased code name the type parameter they cast");
 	}
 
 	static function expectSources(label:String, c:Compiler):Void {
@@ -93,7 +93,7 @@ class MemberBoundarySourceMain {
 		for (statement in statements)
 			switch statement {
 				// A local is named after its binding (`$l1:read`).
-				case TVar(local, value, _) if (local.text == name || StringTools.endsWith(local.text, ":" + name)):
+				case TVar(local, value, _) if (local.text == name || local.text.endsWith(":" + name)):
 					return sourceOf(value);
 				default:
 			}

@@ -19,12 +19,12 @@ abstract Meters(Float) from Float to Float {
 
 class Main {
 	static function main() {
-		Sys.println(Native.sqrt(16));
-		Sys.println(abs(-5.5));
-		Sys.println(Meters.floor(2.7));
+		println(Native.sqrt(16));
+		println(abs(-5.5));
+		println(Meters.floor(2.7));
 		var meters:Meters = 49;
-		Sys.println(meters.root());
+		println(meters.root());
 		var sqrt = Native.sqrt;
-		Sys.println(sqrt(81));
+		println(sqrt(81));
 	}
 }

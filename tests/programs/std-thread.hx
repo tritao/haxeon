@@ -33,8 +33,8 @@ function threads():Int {
 	var rethrown:Null<String> = null;
 	try {
 		failing.join();
-	} catch (error:String) {
-		rethrown = error;
+	} catch (error:Exception) {
+		rethrown = error.message;
 	}
 	if (rethrown != "expected failure")
 		return 3;

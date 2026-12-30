@@ -9,7 +9,7 @@ import std.fs.FileNatives.WriteMode;
 // What `Files` and `Root` do, written once: each takes the root it resolves paths beneath, null for the process's own
 // view, and turns the natives' answer into a Result.
 
-// While `std.build.InputFiles` records, whole-file reads, listings and writes by path (not beneath a `Root`, whose paths
+// While `std.build.InputFiles` records, whole-file reads, listings, queries and writes by path (not beneath a `Root`, whose paths
 // name no file on their own) are noted as `sys.io.File` and `sys.FileSystem` note theirs.
 
 internal function read(root:Null<RootHandle>, path:Path):Result<Bytes, FileError> {
@@ -52,7 +52,14 @@ internal function writeAtomic(root:Null<RootHandle>, path:Path, content:Bytes):R
 
 internal function metadata(root:Null<RootHandle>, path:Path, follow:Bool):Result<Metadata, FileError> {
 	var found = FileNatives.metadata(root, path.toString(), follow);
-	return found == null ? Err(FileNatives.lastError()) : Ok(found);
+	// Read before anything else calls a native, which would replace the failure's reason.
+	var result:Result<Metadata, FileError> = found == null ? Err(FileNatives.lastError()) : Ok(found);
+	// One query answers both "is it there" and "is it a directory", so both are noted.
+	if (root == null && follow && FileObservation.isRecording()) {
+		FileObservation.existsQuery(path.toString(), found != null);
+		FileObservation.directoryQuery(path.toString(), found != null && found.isDirectory());
+	}
+	return result;
 }
 
 internal function list(root:Null<RootHandle>, path:Path):Result<Array<Entry>, FileError> {

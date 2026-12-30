@@ -206,7 +206,7 @@ class LintUnclosedDisposableMain {
 	/** `@:borrowed` declarations, downcasts and fields handed on; each line of `leaks` that ends in `// leak: NAME` is reported. */
 	static function checkBorrowed(base:String):Void {
 		write(base, "borrowed/haxeon.toml",
-			'version = 1\nentry = "borrowed.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "borrowed"\n');
+			'version = 1\nentry = "borrowed.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "borrowed"\n');
 		var path = Paths.join([base, "borrowed/src/borrowed/Main.hx"]);
 		var source = [
 			'package borrowed;',
@@ -287,8 +287,8 @@ class LintUnclosedDisposableMain {
 			'	final alias = free;',
 			'	final cast1 = cast(document.root, SubHandle);',
 			'	final cast2 = cast(alias, SubHandle);',
-			'	final down1 = Std.downcast(document.feature("a"), SubHandle);',
-			'	final down2 = Std.downcast(free, SubHandle);',
+			'	final down1 = (document.feature("a") as? SubHandle);',
+			'	final down2 = (free as? SubHandle);',
 			'	final down3 = (cast SubHandle:Class<SubHandle>).downcast(handle);',
 			'	final down4 = (cast SubHandle:Class<SubHandle>).downcast(document.root);',
 			'	final coalesced = document.feature("") ?? document.root;',
@@ -323,10 +323,10 @@ class LintUnclosedDisposableMain {
 			'	final inMap = new Handle();',
 			'	final map = ["a" => inMap];',
 			'	final viewed = new SubHandle();',
-			'	final view = Std.downcast((viewed : Handle), SubHandle);',
+			'	final view = ((viewed : Handle) as? SubHandle);',
 			'	view?.dispose();',
 			'	final closedView = new SubHandle();',
-			'	Std.downcast((closedView : Handle), SubHandle)?.dispose();',
+			'	((closedView : Handle) as? SubHandle)?.dispose();',
 			'	return [object, slot, map];',
 			'}',
 			'',
@@ -356,8 +356,8 @@ class LintUnclosedDisposableMain {
 			'	final ofAnnotated = annotated();',
 			'	final ofAnnotatedToo = annotatedToo();',
 			'	final cast1 = cast(make(), SubHandle);',
-			'	final down1 = Std.downcast(make(), SubHandle);',
-			'	final down2 = Std.downcast(inlined(), SubHandle);',
+			'	final down1 = (make() as? SubHandle);',
+			'	final down2 = (inlined() as? SubHandle);',
 			'	final down3 = (cast SubHandle:Class<SubHandle>).downcast(make());',
 			'	@:privateAccess @:borrowed final annotatedLocal = document.open();',
 			'	function open():Handle return document.open();',
@@ -367,12 +367,12 @@ class LintUnclosedDisposableMain {
 			'	}',
 			'	final unmarked = open(); // leak: unmarked',
 			'	final unmarkedInline = openInline(); // leak: unmarkedInline',
-			'	final unmarkedDown = Std.downcast(open(), SubHandle); // leak: unmarkedDown',
+			'	final unmarkedDown = (open() as? SubHandle); // leak: unmarkedDown',
 			'	final ofResult = make().reopen(); // leak: ofResult',
 			'	{',
 			'		function make():Handle return document.open();',
 			'		final shadowed = make(); // leak: shadowed',
-			'		Sys.println(shadowed.read());',
+			'		println(shadowed.read());',
 			'	}',
 			'	for (handle in owned)',
 			'		handle.dispose();',
@@ -382,17 +382,17 @@ class LintUnclosedDisposableMain {
 			'function leaks(document:Document):Int {',
 			'	final opened = document.open(); // leak: opened',
 			'	final fresh = document.fresh; // leak: fresh',
-			'	final downcast = Std.downcast(document.open(), SubHandle); // leak: downcast',
+			'	final downcast = (document.open() as? SubHandle); // leak: downcast',
 			'	final classDowncast = (cast SubHandle:Class<SubHandle>).downcast(document.open()); // leak: classDowncast',
 			'	final owner = document.open(); // leak: owner',
-			'	final view = Std.downcast(owner, SubHandle);',
+			'	final view = (owner as? SubHandle);',
 			'	final wrapper = new Wrapper(new Handle()); // leak: wrapper',
 			'	final shape = wrapper.shape;',
 			'	final lender = new Wrapper(new Handle()); // leak: lender',
 			'	take(lender.lent);',
 			'	final counted = new Wrapper(new Handle()); // leak: counted',
 			'	final count = counted.count;',
-			'	Sys.println(count);',
+			'	println(count);',
 			'	return opened.read() + shape.read();',
 			'}',
 			'',
@@ -426,7 +426,7 @@ class LintUnclosedDisposableMain {
 		for (declaration in [
 			'class Main {\n	@:borrowed("owner") public static function f():Int return 1;\n}\nfunction main():Void {}\n',
 			'class Main {\n	@:borrowed(1) public var field:Int = 1;\n	public function new() {}\n}\nfunction main():Void {}\n',
-			'function main():Void {\n	@:borrowed(true) final value = 1;\n	Sys.println(value);\n}\n',
+			'function main():Void {\n	@:borrowed(true) final value = 1;\n	println(value);\n}\n',
 			'function main():Void {\n	@:borrowed("owner") function f():Int return 1;\n	f();\n}\n'
 		]) {
 			var message = "";

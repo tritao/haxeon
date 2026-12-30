@@ -15,6 +15,9 @@ import std.process.Environment;
 import std.process.OperatingSystem;
 import std.script.Script;
 
+/** What the programs below print through: the one call that differs between Haxeon and stock Haxe. */
+final SAY = "\tstatic function say(line:String) { #if haxeon println(line); #else Sys.println(line); #end }\n";
+
 function main() {
 	var root = Files.canonical(Path.of(Script.directory()).join("../..")).unwrap().toString(),
 		suiteOut = Environment.variable("HAXEON_SUITE_OUT"),
@@ -24,15 +27,15 @@ function main() {
 		Files.removeTree(directory).unwrap();
 	for (directory in ["src", "other/src", "first", "second", "haxe"])
 		Files.createDirectory('$work/$directory').unwrap();
-	write(work, "src/Main.hx", "class Main {\n\tstatic function main() {\n"
-		+ "\t\t#if (greeting == \"hello world\") Sys.println(\"greeting: hello world\"); #else Sys.println(\"no greeting\"); #end\n"
-		+ "\t\t#if debug Sys.println(\"debug\"); #end\n"
-		+ "\t\tSys.println(\"helper \" + Helper.twice(21));\n\t}\n}\n");
+	write(work, "src/Main.hx", "class Main {\n" + SAY + "\tstatic function main() {\n"
+		+ "\t\t#if (greeting == \"hello world\") say(\"greeting: hello world\"); #else say(\"no greeting\"); #end\n"
+		+ "\t\t#if debug say(\"debug\"); #end\n"
+		+ "\t\tsay(\"helper \" + Helper.twice(21));\n\t}\n}\n");
 	write(work, "src/Helper.hx", "class Helper {\n\tpublic static function twice(n:Int):Int return n * 2;\n}\n");
-	write(work, "other/src/Other.hx", "class Other {\n\tstatic function main() Sys.println(\"other\");\n}\n");
-	write(work, "first/Pick.hx", "class Pick {\n\tstatic function main() Sys.println(\"first\");\n}\n");
-	write(work, "second/Pick.hx", "class Pick {\n\tstatic function main() Sys.println(\"second\");\n}\n");
-	write(work, "Root.hx", "class Root {\n\tstatic function main() Sys.println(\"root\");\n}\n");
+	write(work, "other/src/Other.hx", "class Other {\n" + SAY + "\tstatic function main() say(\"other\");\n}\n");
+	write(work, "first/Pick.hx", "class Pick {\n" + SAY + "\tstatic function main() say(\"first\");\n}\n");
+	write(work, "second/Pick.hx", "class Pick {\n" + SAY + "\tstatic function main() say(\"second\");\n}\n");
+	write(work, "Root.hx", "class Root {\n" + SAY + "\tstatic function main() say(\"root\");\n}\n");
 	write(work, "Broken.hx", "class Broken {\n\tstatic function main() {\n\t\tvar x:Int = \"text\";\n\t}\n}\n");
 	// A comment line, indentation, a value with a space, and a `#` that is part of a line, not a comment, as in Haxe.
 	write(work, "classes.hxml", "# the class paths\n-cp src\n  -cp other/src  \n");

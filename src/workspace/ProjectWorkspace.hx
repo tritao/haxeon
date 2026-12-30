@@ -58,9 +58,6 @@ class HaxeProjectConfiguration {
 	/** The source roots whose function-typed parameters escape by default, as its build passes them (`CompilerInputs.escapingClosures`). */
 	public final escapingClosures:ReadonlyArray<String>;
 
-	/** Whether legacy Haxe 4 compatibility APIs (`compat = ["haxe"]`, ADR 0047) are enabled for this configuration. */
-	public final compatHaxe:Bool;
-
 	/** Candidate project build cache directories (`<buildDir>/.haxeon/queries`, `<projectRoot>/.haxeon/queries`) for warm-booting LSP. */
 	public final buildCacheDirectories:ReadonlyArray<String>;
 
@@ -75,12 +72,11 @@ class HaxeProjectConfiguration {
 			?ffi:compiler.ffi.FfiRegistry.FfiConfiguration, ?nullSafety:Array<compiler.NullSafetyRule>,
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
 			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>,
-			?buildCacheDirectories:Array<String>, ?checkSession:String, compatHaxe:Bool = false,
+			?buildCacheDirectories:Array<String>, ?checkSession:String,
 			?ownClassPaths:Array<String>) {
 		this.checkSession = checkSession;
 		this.documentedPackage = documentedPackage;
 		this.escapingClosures = escapingClosures == null ? [] : escapingClosures.copy();
-		this.compatHaxe = compatHaxe;
 		this.buildCacheDirectories = buildCacheDirectories == null ? [] : buildCacheDirectories.copy();
 		this.ffi = ffi == null ? new compiler.ffi.FfiRegistry.FfiConfiguration() : ffi;
 		ffiIdentity = TextDigest.sha256(DynamicJson.stringify({
@@ -110,8 +106,7 @@ class HaxeProjectConfiguration {
 			+ [for (entry in this.sourcePackages) entry.argument() + ":" + entry.friends.join(",")].join("|") + "\n"
 			+ (documentedPackage ?? "") + "\n"
 			+ [for (rule in this.warnings) rule.argument()].join("|") + "\n"
-			+ this.escapingClosures.join("|") + "\n"
-			+ (this.compatHaxe ? "compat:haxe" : ""));
+			+ this.escapingClosures.join("|") + "\n");
 	}
 
 	public function owns(path:String):Bool {
@@ -1001,7 +996,7 @@ class ProjectWorkspace {
 			? build.execution.CompilerClient.checkSessionPath(ProjectBuild.outputDirectory(resolved,
 			false)) : null
 		#end
-		, inputs.compatHaxe, ownRoots);
+		, ownRoots);
 		#end
 	}
 

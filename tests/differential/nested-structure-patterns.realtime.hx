@@ -17,23 +17,23 @@ class Main {
 		}
 
 	static function main() {
-		Sys.println(describe(Named({name: "big", size: 7})));
-		Sys.println(describe(Named({name: "box", size: 0})));
-		Sys.println(describe(Named({name: "cup", size: 2})));
-		Sys.println(describe(Group([{name: "a", size: 1}, {name: "b", size: 2}], "pair")));
-		Sys.println(describe(Group([], "lone")));
-		Sys.println(describe(Empty));
+		println(describe(Named({name: "big", size: 7})));
+		println(describe(Named({name: "box", size: 0})));
+		println(describe(Named({name: "cup", size: 2})));
+		println(describe(Group([{name: "a", size: 1}, {name: "b", size: 2}], "pair")));
+		println(describe(Group([], "lone")));
+		println(describe(Empty));
 		var total = 0;
 		switch [Named({name: "x", size: 4}), 3] {
 			case [Named({size: size}), n]: total = size * n;
 			case _:
 		}
-		Sys.println(total);
+		println(total);
 		var options:Array<Null<{label:String}>> = [{label: "on"}, null];
 		for (option in options)
 			switch option {
-				case {label: label}: Sys.println(label);
-				case null: Sys.println("null");
+				case {label: label}: println(label);
+				case null: println("null");
 			}
 	}
 }

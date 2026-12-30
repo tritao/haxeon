@@ -47,7 +47,7 @@ class BytesStructMain {
 			rejected('Bytes.$made([new Pair<String>("")]).length', "E1003", "is not Portable");
 		}
 		interpreted();
-		Sys.println("PASS: Bytes struct operations reject types that are not flat, and lay out type parameters by specialization");
+		println("PASS: Bytes struct operations reject types that are not flat, and lay out type parameters by specialization");
 	}
 
 	/** `expression`, an Int, in a program of `DECLARATIONS` with `bytes` in scope, fails with `code` and a message with `text`. */

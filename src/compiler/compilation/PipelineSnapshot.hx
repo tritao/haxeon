@@ -214,7 +214,7 @@ class PipelineSnapshot {
 
 	static function firstDifference(previous:String, next:String):String {
 		var left = previous.split("\n"), right = next.split("\n");
-		for (index in 0...Std.int(Math.max(left.length, right.length))) {
+		for (index in 0...Math.trunc(Math.max(left.length, right.length))) {
 			var a = index < left.length ? left[index] : "",
 				b = index < right.length ? right[index] : "";
 			if (a != b) {

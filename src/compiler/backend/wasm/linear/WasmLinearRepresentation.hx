@@ -30,6 +30,7 @@ import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmRepresentation.WasmValueRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmModelRepresentation;
 import compiler.backend.wasm.runtime.WasmScalarAbi.WasmScalarSignature;
+import runtime.NumberText;
 
 /** Linear32 representation: managed references remain i32 pointers into the custom heap. */
 class WasmLinearRepresentation implements WasmValueRepresentation implements WasmAggregateRepresentation implements WasmInteropRepresentation implements WasmModelRepresentation {
@@ -284,7 +285,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public function fieldGet(object:IrValue, fieldName:String, destination:Int,
 			objectLocal:Int):Array<WasmInstruction> {
 		if (fieldName.startsWith(WasmScalarAbi.RESULT_FIELD_PREFIX)) {
-			var index = Std.parseInt(fieldName.removePrefix(WasmScalarAbi.RESULT_FIELD_PREFIX)),
+			var index = NumberText.parseIntPrefix(fieldName.removePrefix(WasmScalarAbi.RESULT_FIELD_PREFIX)),
 				results = scalarResults.get(object.id);
 			if (index == null || results == null)
 				throw new InternalError('Missing scalar Wasm call result $fieldName');

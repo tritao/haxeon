@@ -7,6 +7,7 @@ import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrObjectField;
 import compiler.ir.Ir.IrObjectTools;
 import compiler.ir.codec.CanonicalIrCodec;
+import runtime.ValueText;
 
 /** The tables and settings that determine all HashLink lowering facts for a run. */
 typedef HlLoweringInputs = {
@@ -23,17 +24,17 @@ typedef HlLoweringInputs = {
  * when it is not.
  */
 class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
-	public final objects = new haxe.ds.IntMap<Null<IrObject>>();
+	public final objects = new Map<Int, Null<IrObject>>();
 
 	/** By fact id, the field of a `FIELD` fact, null when its class declares none of that name. */
-	public final fields = new haxe.ds.IntMap<Null<IrObjectField>>();
+	public final fields = new Map<Int, Null<IrObjectField>>();
 
 	/** By fact id, the non-null field names for `NON_NULL` facts. */
-	public final fieldNames = new haxe.ds.IntMap<std.collections.ReadonlyArray<String>>();
-	public final texts = new haxe.ds.IntMap<String>();
+	public final fieldNames = new Map<Int, std.collections.ReadonlyArray<String>>();
+	public final texts = new Map<Int, String>();
 
 	/** By fact id, whether this process has the fact's answer, which for an object fact may be null. */
-	public final answered = new haxe.ds.IntMap<Bool>();
+	public final answered = new Map<Int, Bool>();
 
 	public function new() {}
 
@@ -406,7 +407,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
 			var same = compiler.ir.IrDeclarationEquality.sameObject(before, after);
-			if (same && checkObjects && before != after && Std.string(before) != Std.string(after))
+			if (same && checkObjects && before != after && ValueText.of(before) != ValueText.of(after))
 				throw new compiler.core.InternalError('--check-reuse: object ${after.name} compares the same as the one lowering read, but is not');
 			return same ? last : last + 1;
 		}
@@ -422,7 +423,8 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 				return known && before == after ? last : last + 1;
 			var same = before == after || IrObjectTools.sameBesideFields(before, after);
 			if (same && checkObjects && before != after
-				&& Std.string(IrObjectTools.withFields(before, [])) != Std.string(IrObjectTools.withFields(after, [])))
+				&& ValueText.of(IrObjectTools.withFields(before, []))
+				!= ValueText.of(IrObjectTools.withFields(after, [])))
 				throw new compiler.core.InternalError('--check-reuse: the shape of ${after.name} compares the same as the one lowering read, but is not');
 			return same ? last : last + 1;
 		}
@@ -438,7 +440,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
 			var same = before == after || compiler.ir.IrDeclarationEquality.sameField(before, after);
-			if (same && checkObjects && before != after && Std.string(before) != Std.string(after))
+			if (same && checkObjects && before != after && ValueText.of(before) != ValueText.of(after))
 				throw new compiler.core.InternalError('--check-reuse: field $key compares the same as the one lowering read, but is not');
 			return same ? last : last + 1;
 		}

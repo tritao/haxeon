@@ -101,7 +101,7 @@ class CheckBuildParityMain {
 				editor = outcome(fresh(program.files), Editor);
 			var lines = build.split("\n").filter(line -> line != "");
 			if (lines.length != program.expected.length
-				|| [for (index in 0...lines.length) if (!StringTools.startsWith(lines[index], program.expected[index]))
+				|| [for (index in 0...lines.length) if (!(lines[index]).startsWith(program.expected[index]))
 				index].length > 0)
 				throw '${program.name}: the build reported\n$build\nnot\n${program.expected.join("\n")}';
 			expectSame(program.name, "check", build, check);
@@ -112,14 +112,14 @@ class CheckBuildParityMain {
 			expectSame(program.name, "a build after a check", build, outcome(session, Build));
 			expectSame(program.name, "a check after a build", build, outcome(session, Check));
 		}
-		Sys.println("PASS: check, build and the editor's analysis report the same diagnostics, fresh and in one session");
+		println("PASS: check, build and the editor's analysis report the same diagnostics, fresh and in one session");
 	}
 
 	static function fresh(files:Map<String, String>):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		var names = [for (name in files.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names)
 			compiler.update(name, files.get(name));
 		return compiler;

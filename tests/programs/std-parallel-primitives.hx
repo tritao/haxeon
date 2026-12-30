@@ -1,3 +1,4 @@
+import std.Exception;
 import std.RuntimeError;
 import std.thread.AtomicBool;
 import std.thread.AtomicInt;

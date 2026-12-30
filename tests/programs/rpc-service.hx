@@ -1,3 +1,4 @@
+import std.Exception;
 import std.async.Future;
 import std.async.Promise;
 import std.rpc.MemoryTransport;
@@ -37,7 +38,7 @@ class GreeterImpl implements Greeter {
 
 	public function greet(request:Query):Answer {
 		if (request.name == "")
-			throw new haxe.Exception("a greeting needs a name");
+			throw new Exception("a greeting needs a name");
 		return {text: "Hello " + request.name};
 	}
 

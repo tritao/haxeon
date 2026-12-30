@@ -32,17 +32,17 @@ function main():Int {
 		circle:Shape = new Circle(),
 		plain = new Shape(),
 		nothing:Null<Shape> = null;
-	var asSquare = Std.downcast(square, Square);
+	var asSquare = (square as? Square);
 	var checks = [
 		asSquare != null && asSquare.side() == 7,
-		Std.downcast(circle, Square) == null,
-		Std.downcast(plain, Square) == null,
-		Std.downcast(nothing, Square) == null,
-		Std.downcast(square, Shape) != null,
-		Std.downcast(circle, Circle) != null
+		(circle as? Square) == null,
+		(plain as? Square) == null,
+		(nothing as? Square) == null,
+		(square as? Shape) != null,
+		(circle as? Circle) != null
 	];
 	// The value is evaluated once.
-	var once = Std.downcast(make(), Square);
+	var once = (make() as? Square);
 	checks.push(once != null && Counter.made == 1);
 	for (index in 0...checks.length)
 		if (!checks[index])

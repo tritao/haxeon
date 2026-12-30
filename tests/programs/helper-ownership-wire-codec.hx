@@ -15,10 +15,10 @@ class Record {
 	}
 }
 
-function save(record:Record):haxe.io.Bytes
+function save(record:Record):std.bytes.Bytes
 	return MessagePack.encode(record);
 
-function load(bytes:haxe.io.Bytes):Record {
+function load(bytes:std.bytes.Bytes):Record {
 	var restored:Record = MessagePack.decode<Record>(bytes).unwrap();
 	return restored;
 }

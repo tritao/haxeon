@@ -62,6 +62,6 @@ class InlinerResolvedEnumCallMain {
 				if (adapterCalls != 0 || providerCalls != 1)
 					throw 'Expected the inlined adapter to preserve one provider call, got $adapterCalls adapters and $providerCalls providers';
 			}
-		Sys.println("PASS: inlining preserves resolved enum provider calls");
+		println("PASS: inlining preserves resolved enum provider calls");
 	}
 }

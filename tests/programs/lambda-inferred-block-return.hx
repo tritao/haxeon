@@ -5,13 +5,13 @@ function apply<U>(f:Int->U):U
 
 function main():Int {
 	var parsed = apply(x -> {
-		var y = try (x > 0 ? x : throw "negative") catch (e:String) {
+		var y = try (x > 0 ? x : throw "negative") catch (e:Exception) {
 			return 7;
 		};
 		return y + 41;
 	});
 	var fallback = apply(x -> {
-		var y = try (x < 0 ? x : throw "positive") catch (e:String) {
+		var y = try (x < 0 ? x : throw "positive") catch (e:Exception) {
 			return 42;
 		};
 		return y;

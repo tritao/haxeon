@@ -1,5 +1,5 @@
 import compiler.Frontend;
-import sys.io.File;
+import platform.HostFiles;
 
 /**
  * A `@:generic` class is made once per layout of its arguments: every reference argument of a parameter that only holds it
@@ -14,7 +14,7 @@ import sys.io.File;
  */
 class GenericReferenceSharingMain {
 	static function main():Void {
-		var source = File.getContent("tests/programs/generic-reference-sharing.hx");
+		var source = HostFiles.readText("tests/programs/generic-reference-sharing.hx");
 		// Generated IR names nothing only a target or later pass makes, whatever its arrays of shared references.
 		var typed = Frontend.type(source),
 			bare = compiler.ir.gen.IrGenerator.forProgram(typed),
@@ -30,7 +30,7 @@ class GenericReferenceSharingMain {
 			if (at != null && !made.contains(object.name.slice(at)))
 				made.push(object.name.slice(at));
 		}
-		made.sort(Reflect.compare);
+		std.Comparison.sort(made);
 		expect(made, "$owner:Slot", ["[layout]<Int>", "[shape]<abstract:runtime.SharedReference<>>"]);
 		// `Dynamic` may hold a boxed number, and an `Array<Dynamic>` view numbers, so it keeps a class of its own.
 		expect(made, "$owner:Holder", ["[layout]<Dynamic>", "[shape]<abstract:runtime.SharedReference<>>"]);
@@ -47,7 +47,7 @@ class GenericReferenceSharingMain {
 			"[layout,shape]<String,abstract:runtime.SharedReference<>>",
 			"[layout,shape]<enum:Shelf<>,abstract:runtime.SharedReference<>>"
 		]);
-		Sys.println("PASS: @:generic classes share one specialization for reference arguments");
+		println("PASS: @:generic classes share one specialization for reference arguments");
 		readsSharedReferencesInPlace();
 	}
 
@@ -69,7 +69,7 @@ class Main {
 		return points;
 	}
 	static function main() {
-		var points = grow([], Std.random(4) + 1);
+		var points = grow([], Math.trunc(Math.random() * 4) + 1);
 		var apples = new HashMap<String, Apple>();
 		apples.set(\"a\", new Apple(points[0].x));
 		apples.set(\"b\", new Apple(points.length));
@@ -96,7 +96,7 @@ class Main {
 		for (expected in ["__array_get_any", "__array_set_any", "__array_push_any"])
 			if (wasm.any.indexOf(expected) < 0)
 				throw 'the shared HashMap does not dispatch through $expected on Wasm: ${wasm.any.join(", ")}';
-		Sys.println('PASS: a shared HashMap accesses its values in place beside value arrays (${hashLink.direct.join(", ")})');
+		println('PASS: a shared HashMap accesses its values in place beside value arrays (${hashLink.direct.join(", ")})');
 	}
 
 	/**
@@ -132,10 +132,10 @@ class Main {
 				var array = body.valueType(body.operand(row, 0));
 				if (opcode == compiler.ir.IrOpcode.Call) {
 					var name = body.symbol(row).name;
-					if (StringTools.startsWith(name, "__array_") && StringTools.endsWith(name, "_any")
+					if (name.startsWith("__array_") && name.endsWith("_any")
 						&& (array.match(Array(SharedRef | Dyn))))
 						note(any, name);
-					else if (StringTools.startsWith(name, "__array_") && array.match(Array(SharedRef)))
+					else if (name.startsWith("__array_") && array.match(Array(SharedRef)))
 						note(direct, name);
 				} else {
 					var access = opcode == compiler.ir.IrOpcode.ArrayGet ? "ArrayGet" : "ArraySet";
@@ -146,14 +146,14 @@ class Main {
 				}
 			}
 		}
-		direct.sort(Reflect.compare);
-		any.sort(Reflect.compare);
+		std.Comparison.sort(direct);
+		std.Comparison.sort(any);
 		return {direct: direct, any: any};
 	}
 
 	/** Fails unless the owner specializations of `owner` in `made` are exactly `expected`, by their policies and arguments. */
 	static function expect(made:Array<String>, owner:String, expected:Array<String>):Void {
-		var found = [for (name in made) if (StringTools.startsWith(name, owner + "[")) name.removePrefix(owner)];
+		var found = [for (name in made) if (name.startsWith(owner + "[")) name.removePrefix(owner)];
 		if (found.join(" ") != expected.join(" "))
 			throw '$owner: expected ${expected.join(" ")}, made ${found.join(" ")}';
 	}

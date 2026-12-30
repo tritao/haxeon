@@ -24,20 +24,20 @@ class Main {
 
 	static function main() {
 		var blocks:Array<Block> = [new Block(1), null, new Block(3)];
-		Sys.println(count(blocks));
+		println(count(blocks));
 		var b = first(blocks);
 		if (b != null)
-			Sys.println(b.id);
+			println(b.id);
 		var names = ["a", null];
-		Sys.println(count(names));
+		println(count(names));
 		var nullable:Array<Null<Int>> = [1, null];
-		Sys.println(count(nullable));
-		Sys.println(first(nullable));
+		println(count(nullable));
+		println(first(nullable));
 		var empty:Array<Block> = [];
-		Sys.println(first(empty) == null);
-		Sys.println(count([new Block(2)]));
-		Sys.println(count(orNull(new Block(9))));
-		Sys.println(orNull(4));
-		Sys.println(orNull("s").length);
+		println(first(empty) == null);
+		println(count([new Block(2)]));
+		println(count(orNull(new Block(9))));
+		println(orNull(4));
+		println(orNull("s").length);
 	}
 }

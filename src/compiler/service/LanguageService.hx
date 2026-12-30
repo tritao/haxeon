@@ -253,7 +253,6 @@ class LanguageService {
 	var activeEscapingClosures:Array<String> = [];
 	var activeLambdaTrailingValues = false;
 	@:allow(compiler.service.LanguageServiceCompletion)
-	var activeCompatHaxe = false;
 	var activeSourceScope:Null<Array<String>> = null;
 
 	/**
@@ -647,7 +646,7 @@ class LanguageService {
 			ffiIdentity:String = "", ?nullSafety:Array<compiler.NullSafetyRule>,
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
 			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>,
-			?sourceScope:Array<String>, ?buildCacheDirectories:Array<String>, compatHaxe:Bool = false):Void {
+			?sourceScope:Array<String>, ?buildCacheDirectories:Array<String>):Void {
 		requireOwnCompiler();
 		var key = configurationKey(scopeIdentity, ffiIdentity),
 			nextNullSafety = nullSafety == null ? [] : nullSafety,
@@ -659,7 +658,6 @@ class LanguageService {
 				&& activeIdentity == identity
 				&& this.documentedPackage == documentedPackage
 				&& activeLambdaTrailingValues == recordsLambdaTrailingValues
-				&& activeCompatHaxe == compatHaxe
 				&& sameStrings(activeDefines, defines)
 				&& sameNullSafety(activeNullSafety, nextNullSafety)
 				&& sameSourcePackages(activeSourcePackages, nextSourcePackages)
@@ -679,14 +677,11 @@ class LanguageService {
 		if (activeConfiguration != key) {
 			// Typed declarations and frozen FFI models belong to one configuration.
 			// `trimConfigurations` bounds how many are kept; updates reach every cached scope that owns the path.
-			var cacheDefines = compatHaxe && defines.indexOf("compat_haxe") < 0
-				? defines.concat(["compat_haxe"]) : defines;
 			var selected = configurationCompilers.get(key);
 			if (selected == null) {
-				if (activeConfiguration == null && key == "default\n" && ffi == null && nextScope == null
-					&& !compatHaxe) {
+				if (activeConfiguration == null && key == "default\n" && ffi == null && nextScope == null) {
 					if (!compiler.storeLoaded && buildCacheDirectories != null && buildCacheDirectories.length > 0) {
-						var warm = createCompiler(null, null, cacheDefines, buildCacheDirectories);
+						var warm = createCompiler(null, null, defines, buildCacheDirectories);
 						if (warm.storeLoaded) {
 							warm.analysisOnly = analysisOnly;
 							replayScopedSources(warm, null);
@@ -698,7 +693,7 @@ class LanguageService {
 						selected = compiler;
 				} else {
 					PeakProbe.mark("lsp-configure-new-compiler");
-					selected = createCompiler(compiler.exportIdentityState(), ffi, cacheDefines, buildCacheDirectories);
+					selected = createCompiler(compiler.exportIdentityState(), ffi, defines, buildCacheDirectories);
 					selected.analysisOnly = analysisOnly;
 					var replayed = replayScopedSources(selected, nextScope);
 					if (PeakProbe.on())
@@ -728,7 +723,6 @@ class LanguageService {
 		activeWarnings = nextWarnings.copy();
 		activeEscapingClosures = nextEscapingClosures.copy();
 		activeLambdaTrailingValues = recordsLambdaTrailingValues;
-		activeCompatHaxe = compatHaxe;
 		activeSourceScope = nextScope;
 		editorDefines = [for (define in defines) define => "1"];
 		workspaceIndex.clear();
@@ -740,8 +734,7 @@ class LanguageService {
 			.withSourcePackages(nextSourcePackages)
 			.withLambdaTrailingValues(recordsLambdaTrailingValues)
 			.withWarnings(nextWarnings)
-			.withEscapingClosures(nextEscapingClosures)
-			.withCompatHaxe(compatHaxe);
+			.withEscapingClosures(nextEscapingClosures);
 	}
 
 	function replayScopedSources(target:CompilerBase, scope:Null<Array<String>>):Int {

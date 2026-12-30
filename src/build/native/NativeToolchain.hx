@@ -1,13 +1,13 @@
 package build.native;
 
-import std.text.StringBuilder;
-import compiler.core.Paths;
-import std.text.TextCursor;
 import build.BuildEnvironment;
+import compiler.core.Paths;
 import platform.Target.TargetAbi;
 import platform.Target.TargetArch;
 import platform.Target.TargetOs;
 import std.regex.Regex;
+import std.text.StringBuilder;
+import std.text.TextCursor;
 
 /** Small host-only command selector for compiling and linking native C. */
 class NativeToolchain {

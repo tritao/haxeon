@@ -10,6 +10,7 @@ import platform.Target;
 import project.ProjectDiscovery;
 import project.Sdk;
 import runtime.SystemRandom;
+import std.Exception;
 import std.fs.Files;
 import std.process.Environment;
 

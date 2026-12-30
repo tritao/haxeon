@@ -18,6 +18,6 @@ class QualifiedMainTypeMain {
 			+ "class Extra { public var value:Int; public function new(value:Int) this.value=value; }");
 		if (new IrInterpreter(compiler.compile("Main").ir).run("Main.main") != 43)
 			throw "Qualified type dependency was not refreshed";
-		Sys.println("PASS: fully qualified primary and secondary module types resolve incrementally");
+		println("PASS: fully qualified primary and secondary module types resolve incrementally");
 	}
 }

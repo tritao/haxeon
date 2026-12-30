@@ -11,6 +11,6 @@ class ImportedSecondaryEnumMain {
 			"import app.Layout; import app.Layout.Density; class Main { "
 			+ "static function main():Int { var density = Full; density = Layout.pick(density); return density == Compact ? 1 : 0; } }");
 		compiler.analyze("Main");
-		Sys.println("PASS: an imported secondary enum's constructors resolve alongside its module import");
+		println("PASS: an imported secondary enum's constructors resolve alongside its module import");
 	}
 }

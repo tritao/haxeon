@@ -15,11 +15,11 @@ class Main {
 		var instruction = Wait(null);
 		switch instruction {
 			case Halt:
-				Sys.println("halt");
+				println("halt");
 			case Wait(Jump(_)):
-				Sys.println("wait, jump");
+				println("wait, jump");
 			case Wait(Return):
-				Sys.println("wait, return");
+				println("wait, return");
 		}
 	}
 }

@@ -1,5 +1,9 @@
 // A method value binds the method of its receiver's class, as Haxe does: the subclass's override with its own defaults, the
 // class implementing an interface, and a value taken on `this` in the base class. Two values of one method of one object are equal.
+/** Whether two function values are the same method of the same object, which `==` does not say on every target. */
+@:hlNative("std", "fun_compare")
+extern function compareMethods(left:Dynamic, right:Dynamic):Bool;
+
 class Base {
 	public function new() {}
 
@@ -57,7 +61,8 @@ function main():Int {
 		return 1;
 	if (scaled(10) != 31 || scaled(10, 5) != 51)
 		return 2;
-	if (!Reflect.compareMethods(base.name, base.name) || Reflect.compareMethods(base.name, new Derived().name))
+	if (!compareMethods(base.name, base.name)
+		|| compareMethods(base.name, new Derived().name))
 		return 3;
 	if (new Base().name() != "base" || (new Base().name)() != "base")
 		return 4;

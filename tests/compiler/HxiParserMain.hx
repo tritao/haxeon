@@ -17,7 +17,8 @@ import compiler.ir.IrOpcode;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import haxe.Int64;
+import runtime.ValueText;
+import std.Int64;
 
 class HxiParserMain {
 	static final valid = '// generated ABI\n'
@@ -137,7 +138,7 @@ class HxiParserMain {
 			case _:
 				throw 'expected symbol-bound function, got ${parsed.declarations[5]}';
 		}
-		expectError(StringTools.replace(valid, "ptr<nk_context>", "ptr<missing>"), 'Unknown HXI type "missing"');
+		expectError(valid.replace("ptr<nk_context>", "ptr<missing>"), 'Unknown HXI type "missing"');
 		var enumerations = parseValidated("enums.hxi",
 			'interface enums @target("x86_64-linux-gnu") @library("enums") { enum Result : i32 { OK = 0; ERROR = -1; } flags Options : u32 { NONE = 0; FIRST = 1; SECOND = 1 << 1; BOTH = 1 | (1 << 1); HIGH = 0x80000000; } extern fn check(value: Result, options: Options) -> Result; }');
 		switch enumerations.declarations[1] {
@@ -270,8 +271,7 @@ class HxiParserMain {
 				resultPolicySymbols.push(native.symbol);
 		// nk_create's output crosses in the caller's frame on HashLink: a second entry for the same symbol.
 		expect(resultPolicySymbols.join(" ") == "nk_last_error nk_run nk_create"
-			&& Lambda.exists(resultPolicyCompile.ir.cNatives,
-			native -> native.name == "result_policy.__hxi_frame_nk_create"),
+			&& resultPolicyCompile.ir.cNatives.any(native -> native.name == "result_policy.__hxi_frame_nk_create"),
 			"checked result wrappers should typecheck without adding native symbols or hiding raw status calls");
 		var styleProfile = HxiProjectionProfile.parse("style.hxmap",
 			'{"interface":"style","typePrefix":"lib_","functionPrefix":"lib_","functionCase":"camel","fieldCase":"camel","constantPrefix":"LIB_","constantCase":"camel"}');
@@ -288,9 +288,9 @@ class HxiParserMain {
 			'{"interface":"style","package":"nativekit.ffi","typePrefix":"lib_","fieldCase":"camel","modules":{"types":"Types","constants":"Constants"}}'),
 			layoutModules = HxiProjection.modules(styleModel, null, null, null, layoutProfile),
 			layoutNatives = HxiProjection.cNatives(styleModel, null, null, null, layoutProfile),
-			layoutFunctions = Lambda.find(layoutModules, module -> module.path == "nativekit.ffi.style"),
-			layoutTypes = Lambda.find(layoutModules, module -> module.path == "nativekit.ffi.Types"),
-			layoutConstants = Lambda.find(layoutModules, module -> module.path == "nativekit.ffi.Constants");
+			layoutFunctions = layoutModules.find(module -> module.path == "nativekit.ffi.style"),
+			layoutTypes = layoutModules.find(module -> module.path == "nativekit.ffi.Types"),
+			layoutConstants = layoutModules.find(module -> module.path == "nativekit.ffi.Constants");
 		if (layoutTypes == null || layoutFunctions == null || layoutConstants == null)
 			throw "split projection modules missing";
 		var fieldOrigin = layoutTypes.origins.get("Point.get_textValue"),
@@ -489,7 +489,7 @@ class HxiParserMain {
 			&& outputNatives[0].name == "outputs.__hxi_raw_read",
 			"directed parameters should project private raw calls and typed public wrappers");
 		// Scalar outputs: on HashLink, bytes in the caller's frame through a second extern; on Wasm, managed buffers.
-		var frameRead = Lambda.find(outputNatives, native -> native.name == "outputs.__hxi_frame_read");
+		var frameRead = outputNatives.find(native -> native.name == "outputs.__hxi_frame_read");
 		expect(frameRead != null && frameRead.arguments[1].match(RawPtr)
 			&& frameRead.argumentModes[1].match(Value)
 			&& outputSource.contains("extern function __hxi_frame_read(arg0:Int, arg1:runtime.memory.RawPtr<Int>, arg2:")
@@ -523,7 +523,7 @@ class HxiParserMain {
 			&& pointerOutputSource.contains("native_pointer_owned_from_slot")
 			&& pointerOutputNative.signature == "11>0"
 			&& pointerOutputNative.arguments[0] == ManagedBytes
-			&& Type.enumEq(pointerOutputNative.argumentModes[0], FixedOutput(8, 8, true)),
+			&& runtime.EnumOf.enumEq(pointerOutputNative.argumentModes[0], FixedOutput(8, 8, true)),
 			"opaque pointer output slots should project nullable typed handles over the unchanged C pointer ABI");
 		expectError('interface bad @target("x86_64-linux-gnu") { opaque Context; extern fn create(value: ptr<ptr<Context>> @out) -> void; }',
 			"requires @borrowed or @owned");
@@ -551,9 +551,9 @@ class HxiParserMain {
 			bufferProgram = compiler.Frontend.compile("function main():Int return 0;");
 		bufferProgram.cNatives = bufferNatives;
 		var restoredBufferNative = CanonicalIrCodec.decode(CanonicalIrCodec.encode(bufferProgram)).cNatives[0];
-		expect(Type.enumEq(bufferNatives[0].argumentModes[1], BytesOutput(2))
+		expect(runtime.EnumOf.enumEq(bufferNatives[0].argumentModes[1], BytesOutput(2))
 			&& bufferNatives[0].argumentModes[2] == BytesSize
-			&& Type.enumEq(restoredBufferNative.argumentModes[1], BytesOutput(2))
+			&& runtime.EnumOf.enumEq(restoredBufferNative.argumentModes[1], BytesOutput(2))
 			&& restoredBufferNative.argumentModes[2] == BytesSize,
 			"output buffer and size-pointer ABI modes should round-trip through canonical IR");
 		var fixedOutputs = parseValidated("fixed-outputs.hxi",
@@ -562,16 +562,16 @@ class HxiParserMain {
 			fixedOutputProgram = compiler.Frontend.compile("function main():Int return 0;");
 		fixedOutputProgram.cNatives = fixedOutputNatives;
 		var restoredFixedOutputs = CanonicalIrCodec.decode(CanonicalIrCodec.encode(fixedOutputProgram)).cNatives;
-		expect(Type.enumEq(fixedOutputNatives[0].argumentModes[0], FixedOutput(16, 8, true))
-			&& Type.enumEq(fixedOutputNatives[1].argumentModes[0], FixedInputOutput(16, 8, true))
-			&& Type.enumEq(restoredFixedOutputs[0].argumentModes[0], FixedOutput(16, 8, true))
-			&& Type.enumEq(restoredFixedOutputs[1].argumentModes[0], FixedInputOutput(16, 8, true))
+		expect(runtime.EnumOf.enumEq(fixedOutputNatives[0].argumentModes[0], FixedOutput(16, 8, true))
+			&& runtime.EnumOf.enumEq(fixedOutputNatives[1].argumentModes[0], FixedInputOutput(16, 8, true))
+			&& runtime.EnumOf.enumEq(restoredFixedOutputs[0].argumentModes[0], FixedOutput(16, 8, true))
+			&& runtime.EnumOf.enumEq(restoredFixedOutputs[1].argumentModes[0], FixedInputOutput(16, 8, true))
 			&& restoredFixedOutputs[0].pointerSize == 8,
 			"fixed-layout HXI output pointers should preserve size and alignment through canonical IR");
 		var pointerFieldOutput = parseValidated("pointer-field-output.hxi",
 			'interface pointer_field_output @target("x86_64-linux-gnu") @library("pointer_field_output") { opaque Context; struct holder { context: ptr<Context> @borrowed; } extern fn read(value: ptr<holder> @out) -> void; }'),
 			pointerFieldMode = HxiProjection.cNatives(pointerFieldOutput)[0].argumentModes[0];
-		expect(Type.enumEq(pointerFieldMode, FixedOutput(8, 8, false)),
+		expect(runtime.EnumOf.enumEq(pointerFieldMode, FixedOutput(8, 8, false)),
 			"fixed-layout output metadata should flag structures with raw pointer fields for backend-specific validation");
 		var fixedCalls = parseValidated("fixed-calls.hxi",
 			'interface fixed_calls @target("portable-abi32") @library("fixed_calls") { struct position { x: i32; y: i32; } extern fn read_pointer(value: ptr<const<position>>) -> i32; extern fn sum_value(value: position) -> i32; extern fn make_value(seed: i32) -> position; }'),
@@ -579,8 +579,8 @@ class HxiParserMain {
 			fixedCallProgram = compiler.Frontend.compile("function main():Int return 0;");
 		fixedCallProgram.cNatives = fixedCallNatives;
 		var restoredFixedCalls = CanonicalIrCodec.decode(CanonicalIrCodec.encode(fixedCallProgram)).cNatives;
-		expect(Type.enumEq(fixedCallNatives[0].argumentModes[0], FixedInput(8, 4, true))
-			&& Type.enumEq(fixedCallNatives[1].argumentModes[0], FixedValue(8, 4, true))
+		expect(runtime.EnumOf.enumEq(fixedCallNatives[0].argumentModes[0], FixedInput(8, 4, true))
+			&& runtime.EnumOf.enumEq(fixedCallNatives[1].argumentModes[0], FixedValue(8, 4, true))
 			&& fixedCallNatives[2].fixedResult != null
 			&& fixedCallNatives[2].fixedResult.size == 8
 			&& fixedCallNatives[2].fixedResult.alignment == 4
@@ -667,7 +667,7 @@ class HxiParserMain {
 		var mixedNatives = HxiProjection.cNatives(mixed);
 		expect(mixedNatives[0].argumentModes[1] == Output
 			&& mixedNatives[0].argumentModes[2] == InputOutput
-			&& Type.enumEq(mixedNatives[0].argumentModes[3], BytesOutput(4))
+			&& runtime.EnumOf.enumEq(mixedNatives[0].argumentModes[3], BytesOutput(4))
 			&& mixedNatives[0].argumentModes[4] == BytesSize,
 			"each queried output should keep its own ABI modes");
 		var rewritten = HxiWriter.write(mixed);
@@ -772,8 +772,8 @@ class HxiParserMain {
 			&& ownedValueHandleSource.contains("function create_resource():Ownedresource"),
 			"an owned value handle should project as an explicit, idempotently closable owner");
 		var ownedValueNatives = HxiProjection.cNatives(ownedValueHandle),
-			createResourceNative = Lambda.find(ownedValueNatives,
-				native -> native.name == "owned_values.__hxi_raw_create_resource");
+			createResourceNative =
+				ownedValueNatives.find(native -> native.name == "owned_values.__hxi_raw_create_resource");
 		expect(createResourceNative != null
 			&& createResourceNative.pointerOwnership == "unspecified"
 			&& createResourceNative.signature == ">6",
@@ -927,20 +927,20 @@ class HxiParserMain {
 			&& stringNatives[1].signature == ">13",
 			"UTF-8 strings should project explicit nullability and ABI descriptors");
 		expectError(valid + "garbage", "Unexpected token");
-		expectError(StringTools.replace(valid, "flags: u32;", "flags: u32 @offset(8);"), "Unsupported @offset");
-		expectError(StringTools.replace(valid, "struct nk_options {", "struct nk_options @layout(16, 8) {"),
+		expectError(valid.replace("flags: u32;", "flags: u32 @offset(8);"), "Unsupported @offset");
+		expectError(valid.replace("struct nk_options {", "struct nk_options @layout(16, 8) {"),
 			"Unsupported @layout");
 		expectError('interface bad @target("x86_64-linux-gnu") { struct empty { } }', "declares no fields");
 		expectError('interface bad @target("x86_64-linux-gnu") { struct ring { next: ring; } }', "no fixed C layout");
 		expectError('interface bad @target("x86_64-linux-gnu") { struct sized { tag: u8; size: u32 @struct_size; } }',
 			"must be its first field");
-		expectError(StringTools.replace(valid, "type nk_handle = u32;", "type nk_handle = u32; type nk_handle = u64;"),
+		expectError(valid.replace("type nk_handle = u32;", "type nk_handle = u32; type nk_handle = u64;"),
 			"Duplicate HXI declaration");
-		expectError(StringTools.replace(valid, '@target("x86_64-linux-gnu")', "@target(42)"),
+		expectError(valid.replace('@target("x86_64-linux-gnu")', "@target(42)"),
 			"requires a string value");
-		expectError(StringTools.replace(valid, "@nonBlocking", "@nonBlocking(1)"), "does not accept values");
-		expectError(StringTools.replace(valid, "@nonBlocking", "@unknown"), "Unsupported @unknown metadata");
-		expectError(StringTools.replace(valid, "ptr<const<nk_options>>", "nullable<i32>"),
+		expectError(valid.replace("@nonBlocking", "@nonBlocking(1)"), "does not accept values");
+		expectError(valid.replace("@nonBlocking", "@unknown"), "Unsupported @unknown metadata");
+		expectError(valid.replace("ptr<const<nk_options>>", "nullable<i32>"),
 			"nullable<> requires a pointer or callback type");
 		var pointerPolicies = parseValidated("pointers.hxi",
 			'interface pointers @target("x86_64-linux-gnu") @library("pointers") { opaque context; extern fn create() -> ptr<u8> @owned("context_destroy") @length("context_size"); extern fn current() -> nullable<ptr<context>> @borrowed; extern fn destroy(value: ptr<void>) -> void @symbol("context_destroy"); extern fn size() -> c_size @symbol("context_size"); }');
@@ -1009,7 +1009,7 @@ class HxiParserMain {
 		try
 			native.configure("web", "web", ["target=wasm32"])
 		catch (error:Dynamic)
-			switched = Std.string(error).contains("laid out for");
+			switched = ValueText.of(error).contains("laid out for");
 		expect(switched, "a session should not switch profiles under its portable interfaces");
 		var composed = newCompiler();
 		composed.addFfiInterface("base.hxi",
@@ -1161,7 +1161,7 @@ class HxiParserMain {
 		catch (_:Dynamic)
 			duplicateRejected = true;
 		expect(duplicateRejected, "compiler should reject duplicate FFI interface names");
-		Sys.println("PASS: HXI parsing and semantic validation are separate stages");
+		println("PASS: HXI parsing and semantic validation are separate stages");
 	}
 
 	/** What breaks the direct-call rule of the functions of `declarations`, as `function: reason` lines. */
@@ -1214,7 +1214,7 @@ class HxiParserMain {
 		];
 		expect(rejected.join("\n") == expected.join("\n"),
 			'the direct-call rule reports each breach:\n${rejected.join("\n")}');
-		Sys.println("PASS: the direct-call rule accepts scalars, pointers, handles and callbacks with user data, and reports records by value");
+		println("PASS: the direct-call rule accepts scalars, pointers, handles and callbacks with user data, and reports records by value");
 	}
 
 	static function parseValidated(path:String, text:String, ?visible:Array<HxiDeclaration>):HxiInterface {
@@ -1238,7 +1238,7 @@ class HxiParserMain {
 		try
 			action()
 		catch (error:Dynamic)
-			errorMessage = Std.string(error);
+			errorMessage = ValueText.of(error);
 		expect(errorMessage != null && errorMessage.contains(message),
 			'expected projection profile error containing "$message"');
 	}

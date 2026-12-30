@@ -25,7 +25,7 @@ import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.generators.ValueEqualityGenerator;
 
 /**
- * Generates declared enum equality and the separate structural Type.enumEq operation, and, beside the latter, what reads and
+ * Generates declared enum equality and the separate structural EnumOf.enumEq operation, and, beside the latter, what reads and
  * makes values of an enum known only at run time: the reader of a value's arguments that `Type.enumParameters` calls, and the
  * creator `Type.createEnumIndex` and `Type.allEnums` call on an enum held as a value (`Enum<T>`).
  */
@@ -89,7 +89,7 @@ class EnumEqualityGenerator {
 	 */
 	public static function requestCreators(session:TypingSession, span:SourceSpan):Void {
 		var names = [for (name in session.enumDecls.readAll().keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var type = creatorType(name, session.enumDecls.get(name).typeParameters.length);
 			requestNamed(session, session.helperNames.named(CREATE_PREFIX, type), type, span);
@@ -104,7 +104,7 @@ class EnumEqualityGenerator {
 		return session.representedName(type,
 			known -> session.helperNames.named(EQUALS_PREFIX, request(session, known, span)));
 
-	/** `requestName` for the structural comparison `Type.enumEq` makes. */
+	/** `requestName` for the structural comparison `EnumOf.enumEq` makes. */
 	public static function requestReflectiveName(session:TypingSession, type:CompilerType, span:SourceSpan):String
 		return session.representedName(type,
 			known -> session.helperNames.named(REFLECTIVE_PREFIX, requestReflective(session, known, span)));
@@ -123,7 +123,7 @@ class EnumEqualityGenerator {
 			];
 			if (pending.length == 0)
 				break;
-			pending.sort(Reflect.compare);
+			std.Comparison.sort(pending);
 			for (name in pending) {
 				var request = session.programOutput.requests.byKind().enumEqualities.get(name);
 				if (request == null)
@@ -157,7 +157,7 @@ class EnumEqualityGenerator {
 		}
 		builder.release();
 		var names = [for (name in generated.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return [for (name in names) generated.get(name)
 			?? throw new InternalError('Missing generated enum helper "$name"')];
 	}
@@ -285,7 +285,7 @@ class EnumEqualityGenerator {
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = session.enumDecls.getById(name.symbol);
 				if (declaration == null)
-					BodyTyper.fail(DiagnosticCode.CONFORMANCE, 'Type.enumEq cannot resolve enum "$name"', span);
+					BodyTyper.fail(DiagnosticCode.CONFORMANCE, 'EnumOf.enumEq cannot resolve enum "$name"', span);
 				var custom = reflective ? null : EnumConformanceMethods.method(session, type, "equals");
 				if (custom != null) {
 					// The enum's own method is a shared helper of its own, asked for as any code calling it asks.
@@ -336,7 +336,7 @@ class EnumEqualityGenerator {
 				}
 			default:
 				BodyTyper.fail(DiagnosticCode.CONFORMANCE,
-					'Type.enumEq requires an enum value, got "${compiler.semantic.SemanticSignature.display(type)}"',
+					'EnumOf.enumEq requires an enum value, got "${compiler.semantic.SemanticSignature.display(type)}"',
 					span);
 		}
 		var rootCount = b.stmtStack.length - rootMark,

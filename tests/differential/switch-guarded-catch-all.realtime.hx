@@ -17,7 +17,7 @@ class Main {
 		};
 
 	static function main() {
-		Sys.println([for (n in [1, 9, -3, 3]) classify(n)].join(", "));
-		Sys.println([for (s in ["a", "abc", "bc"]) name(s)].join(", "));
+		println([for (n in [1, 9, -3, 3]) classify(n)].join(", "));
+		println([for (s in ["a", "abc", "bc"]) name(s)].join(", "));
 	}
 }

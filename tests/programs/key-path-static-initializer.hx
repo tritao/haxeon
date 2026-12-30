@@ -1,5 +1,9 @@
 // A key path literal used only by a static initializer keeps its helpers: its use is recorded for the initializer, which no
 // function holds.
+
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
+
 struct InitValues {
 	public var inner:InitInner;
 	public var opacity:Float;
@@ -27,6 +31,6 @@ class KeyPathStaticInitializer {
 		var values = new InitValues();
 		Gap.path.set(values, 3.0);
 		Opacity.path.set(values, 0.5);
-		Sys.exit(values.inner.gap == 3.0 && Opacity.path.get(values) == 0.5 ? 42 : 1);
+		exit(values.inner.gap == 3.0 && Opacity.path.get(values) == 0.5 ? 42 : 1);
 	}
 }

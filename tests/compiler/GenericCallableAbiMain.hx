@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import sys.io.File;
+import platform.HostFiles;
 
 class GenericCallableAbiMain {
 	static function run(result:Compiler, source:String, expected:Int):Void {
@@ -33,27 +33,27 @@ class GenericCallableAbiMain {
 		var consumer =
 			'import Values.Value; function main():Int { return Values.comparator.equal(new Value(42), new Value(42)) ? 42 : 1; }';
 		run(separate, consumer, 42);
-		run(separate, StringTools.replace(consumer, "? 42 : 1", "? 41 : 1"), 41);
+		run(separate, consumer.replace("? 42 : 1", "? 41 : 1"), 41);
 		run(separate, consumer, 42);
 		separate.update("Values.hx",
-			StringTools.replace(declarations, "new Comparator<Value>(equal)",
+			declarations.replace("new Comparator<Value>(equal)",
 			"new Comparator<Value>(function(a:Value, b:Value):Bool return false)"));
 		run(separate, consumer, 1);
 		separate.update("Values.hx", declarations);
 		run(separate, consumer, 42);
-		var source = File.getContent("tests/programs/generic-callable-abi.hx");
+		var source = HostFiles.readText("tests/programs/generic-callable-abi.hx");
 		var result = new Compiler("stdlib");
 		run(result, source, 42);
-		run(result, StringTools.replace(source, "value + 0.5", "value + 1.5"), 6);
+		run(result, source.replace("value + 0.5", "value + 1.5"), 6);
 		run(result, source, 42);
 		for (candidate in [result, new Compiler("stdlib")]) {
-			reject(candidate, StringTools.replace(source, "Functions.optional(true)",
+			reject(candidate, source.replace("Functions.optional(true)",
 				"function(left:String, right:String):Bool return left == right"),
 				"E1003");
-			reject(candidate, StringTools.replace(source, "integers.operation = value -> value + 3",
+			reject(candidate, source.replace("integers.operation = value -> value + 3",
 				'integers.operation = value -> "wrong"'), "E1003");
 		}
 		run(result, source, 42);
-		Sys.println("PASS: generic callable ABI, nullable/evaluation semantics and cold/incremental rejection");
+		println("PASS: generic callable ABI, nullable/evaluation semantics and cold/incremental rejection");
 	}
 }

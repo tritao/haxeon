@@ -87,7 +87,7 @@ class GenericSpecializationRegistry {
 	public function takeRebuilds():Array<GenericSpecializationRequest> {
 		var result = [for (request in pending) request];
 		pending.clear();
-		result.sort((a, b) -> Reflect.compare(a.name, b.name));
+		result.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		return result;
 	}
 
@@ -179,7 +179,7 @@ class GenericSpecializationRegistry {
 			return value.byteLength() + ":" + value;
 		function sorted<T>(map:Map<String, T>, spell:(T) -> String):String {
 			var entries = [for (key => value in map) part(key) + part(spell(value))];
-			entries.sort(Reflect.compare);
+			std.Comparison.sort(entries);
 			return entries.join(",");
 		}
 		var receiver = request.receiver;
@@ -199,7 +199,7 @@ class GenericSpecializationRegistry {
 
 	public function exportState():Bytes {
 		var keys = [for (key in names.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		var output = new BytesWriter();
 		output.writeString("GSR");
 		output.writeUInt8(1);

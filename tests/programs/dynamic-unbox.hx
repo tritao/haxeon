@@ -20,7 +20,7 @@ function mix(hash:Int, value:Int):Int
 	return hash * 31 + value;
 
 function fold(hash:Int, value:Float):Int
-	return mix(hash, Std.int(value * 1000.0));
+	return mix(hash, Math.trunc(value * 1000.0));
 
 function checksum():Int {
 	var h = 7;

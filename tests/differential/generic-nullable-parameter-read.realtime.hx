@@ -20,13 +20,13 @@ class Main {
 	}
 
 	static function main() {
-		Sys.println(first([3, 4]));
-		Sys.println(first(["a", "b"]));
-		Sys.println(last([5, 6]));
+		println(first([3, 4]));
+		println(first(["a", "b"]));
+		println(last([5, 6]));
 		var queue = new Queue(["x", "y"]);
-		Sys.println(queue.next());
-		Sys.println(queue.next());
-		Sys.println(queue.next());
-		Sys.println(first(([]:Array<String>)));
+		println(queue.next());
+		println(queue.next());
+		println(queue.next());
+		println(first(([]:Array<String>)));
 	}
 }

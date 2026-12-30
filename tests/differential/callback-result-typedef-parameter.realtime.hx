@@ -6,9 +6,9 @@ class Main {
 		return [for (i in 0...n) f(i)];
 
 	static function main() {
-		var r = Lambda.map([1, 2], x -> ({v: x, s: "n" + x}));
-		Sys.println(r[1].s);
+		var r = [1, 2].map(x -> ({v: x, s: "n" + x}));
+		println(r[1].s);
 		var e = build(2, i -> ({key: "k" + i, value: i * 3}));
-		Sys.println(e[1].value + 1);
+		println(e[1].value + 1);
 	}
 }

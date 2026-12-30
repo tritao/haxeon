@@ -21,6 +21,11 @@ import compiler.ir.passes.arrays.IrValueArraySlotHelpers;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
+import std.time.Clock;
 
 /** Execute compiler-generated lane operations through the production HashLink native ABI. */
 class ValueArrayAccessMain {
@@ -29,7 +34,8 @@ class ValueArrayAccessMain {
 	/** Whether a row of `fn` of `opcode` takes an operand of `type` first: an array access on that array type. */
 	static function readsFirst(fn:compiler.ir.IrFunction, opcode:compiler.ir.IrOpcode, type:IrType):Bool
 		return IrRows.has(fn, opcode,
-			(body, row) -> body.operandCount(row) > 0 && Type.enumEq(body.valueType(body.operand(row, 0)), type));
+			(body, row) -> body.operandCount(row) > 0 && runtime.EnumOf.enumEq(body.valueType(body.operand(row, 0)),
+			type));
 
 	/**
 	 * Generated IR names no value array storage (ADR 0003 layer 4): a value array's element made empty (`HashMap.remove` on value
@@ -44,7 +50,7 @@ class ValueArrayAccessMain {
 			+ 'return removed && cells.length == 1 && !map.exists(new LogicalCell(3)) ? 42 : 1; }';
 		var program = compiler.Frontend.compile(source);
 		function calling(name:String):Bool
-			return Lambda.exists(program.functions, fn -> IrRows.calls(fn, name));
+			return program.functions.any(fn -> IrRows.calls(fn, name));
 		var declarations = IrObjectTable.of([for (object in program.objects) object.name => object]);
 		for (fn in program.functions)
 			IrVerifier.verifyTargetFree(fn, declarations);
@@ -55,7 +61,7 @@ class ValueArrayAccessMain {
 			throw "The value array rewrite must resolve every logical operation";
 		if (!calling("__value_array_clear") || !calling("__value_array_remove_at"))
 			throw "The value array rewrite must make the logical operations the value array's natives";
-		Sys.println("PASS: generated IR names no value array storage; the rewrite resolves its logical operations");
+		println("PASS: generated IR names no value array storage; the rewrite resolves its logical operations");
 	}
 
 	/**
@@ -63,20 +69,19 @@ class ValueArrayAccessMain {
 	 * (`IrArrayFactory.EMPTY`), which the array factory makes its singleton helper's call after storage selection.
 	 */
 	static function emptyArrays():Void {
-		var source = 'import haxe.ds.ReadOnlyArray; class EmptyBox { public function new() {} } '
-			+ 'function ints():ReadOnlyArray<Int> return []; function boxes():ReadOnlyArray<EmptyBox> return []; '
+		var source = 'import std.collections.ReadonlyArray; class EmptyBox { public function new() {} } '
+			+ 'function ints():ReadonlyArray<Int> return []; function boxes():ReadonlyArray<EmptyBox> return []; '
 			+ 'function main():Int return ints().length + boxes().length == 0 && ints() == ints() ? 42 : 1;';
-		// haxe.ds.ReadOnlyArray is a legacy Haxe 4 module, which only a build with compatibility enabled can name.
 		var program = compiler.Frontend.compile(source, compiler.Frontend.DEFAULT_TARGET, null,
-			new compiler.CompileOptions({compatHaxe: true}));
+			new compiler.CompileOptions({}));
 		function calling(program:IrProgram, name:String):Bool
-			return Lambda.exists(program.functions, fn -> IrRows.calls(fn, name));
+			return program.functions.any(fn -> IrRows.calls(fn, name));
 		var declarations = IrObjectTable.of([for (object in program.objects) object.name => object]);
 		for (fn in program.functions)
 			IrVerifier.verifyTargetFree(fn, declarations);
 		if (!calling(program, IrArrayFactory.EMPTY)
-			|| Lambda.exists(program.functions, fn -> IrRows.has(fn, IrOpcode.Call,
-			(body, row) -> StringTools.startsWith(body.symbol(row).name, IrArrayFactory.EMPTY_PREFIX))))
+			|| program.functions.any(fn -> IrRows.has(fn, IrOpcode.Call,
+			(body, row) -> (body.symbol(row).name).startsWith(IrArrayFactory.EMPTY_PREFIX))))
 			throw "An empty read-only array must reach the array factory as a request that names no storage";
 		var physical = IrArrayFactory.physical(program);
 		if (calling(physical, IrArrayFactory.EMPTY)
@@ -103,7 +108,7 @@ class ValueArrayAccessMain {
 			left.functions = [fn];
 			IrVerifier.verify(left);
 		});
-		Sys.println("PASS: generated IR names no empty array storage; the array factory resolves its requests");
+		println("PASS: generated IR names no empty array storage; the array factory resolves its requests");
 	}
 
 	/**
@@ -143,19 +148,19 @@ class ValueArrayAccessMain {
 		c.update("Main.hx", source);
 		var result = c.compile("Main", null, false);
 		IrVerifier.verify(result.ir);
-		var path = "out/nullable-struct-array-call-test-" + Std.random(0x7fffffff) + ".hl";
+		var path = "out/nullable-struct-array-call-test-" + SystemRandom.next(0x7fffffff) + ".hl";
 		try {
 			var ran = run(result.ir, path);
 			if (ran.status != 42)
 				throw 'Nullable struct field array call returned ${ran.status}: ${ran.error}';
 		} catch (error:Dynamic) {
-			if (sys.FileSystem.exists(path))
-				sys.FileSystem.deleteFile(path);
+			if (HostFiles.exists(path))
+				HostFiles.deleteFile(path);
 			throw error;
 		}
-		if (sys.FileSystem.exists(path))
-			sys.FileSystem.deleteFile(path);
-		Sys.println("PASS: nullable struct fields on struct array elements unwrap cleanly for calls and field reads");
+		if (HostFiles.exists(path))
+			HostFiles.deleteFile(path);
+		println("PASS: nullable struct fields on struct array elements unwrap cleanly for calls and field reads");
 	}
 
 	static function main():Void {
@@ -248,7 +253,7 @@ class ValueArrayAccessMain {
 		for (_ in frontendRoots.keys())
 			markedRoots++;
 		ordinaryReads = IrRows.count(frontendMain, compiler.ir.IrOpcode.ArrayGet,
-			(body, row) -> Type.enumEq(body.valueType(body.operand(row, 0)),
+			(body, row) -> runtime.EnumOf.enumEq(body.valueType(body.operand(row, 0)),
 			Array(Obj(SymbolTable.intern("PlaceRoot"))))
 			&& !frontendRoots.exists(body.output(row)));
 		if (markedRoots != 9 || ordinaryReads == 0)
@@ -2099,7 +2104,8 @@ class ValueArrayAccessMain {
 		for (fn in program.functions)
 			if (fn.name == "main") {
 				escapedPairs += IrRows.count(fn, compiler.ir.IrOpcode.ValueInit,
-					(body, row) -> Type.enumEq(body.valueType(body.output(row)), Obj(SymbolTable.intern("LanePair"))));
+					(body, row) -> runtime.EnumOf.enumEq(body.valueType(body.output(row)),
+					Obj(SymbolTable.intern("LanePair"))));
 				if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern(pairWrapperName))))
 					throw "Nullable array mutations must not allocate component wrappers";
 				var scalar = compiler.ir.passes.scalars.IrScalarArguments.PREFIX;
@@ -2119,14 +2125,14 @@ class ValueArrayAccessMain {
 			throw "Typed array element calls must use the scalar call ABI";
 		IrVerifier.verify(program);
 
-		var directory = Sys.getEnv("TMPDIR");
+		var directory = Environment.variable("TMPDIR");
 		if (directory == null || directory.isEmpty())
 			directory = ".";
 		var path = directory
 			+ "/haxeon-value-array-access-"
-			+ StringTools.replace(Std.string(Sys.time()), ".", "-")
+			+ (ValueText.of(Clock.unixTime())).replace(".", "-")
 			+ "-"
-			+ Std.random(0x7fffffff)
+			+ SystemRandom.next(0x7fffffff)
 			+ ".hl";
 		try {
 			var linearFrontend = compiler.Frontend.compile(frontendSource, "wasm32");
@@ -2145,23 +2151,23 @@ class ValueArrayAccessMain {
 			}).bytes;
 			var linearPath = path + ".linear.wasm";
 			try {
-				sys.io.File.saveBytes(linearPath, linearBytes);
+				HostFiles.writeBytes(linearPath, linearBytes);
 				var script =
 					'const fs=require("fs"); const i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 					+ 'const result=i.exports.main(); if(result!==15) throw Error("result="+result);';
-				var process = new sys.io.Process("node", ["-e", script, linearPath]),
-					error = process.stderr.readAll().toString(),
+				var process = new TestProcess("node", ["-e", script, linearPath]),
+					error = process.stderr.text(),
 					status = process.exitCode();
 				process.close();
 				if (status != 0)
 					throw 'Wasm32 frontend inline array returned $status: $error';
 			} catch (error:Dynamic) {
-				if (sys.FileSystem.exists(linearPath))
-					sys.FileSystem.deleteFile(linearPath);
+				if (HostFiles.exists(linearPath))
+					HostFiles.deleteFile(linearPath);
 				throw error;
 			}
-			if (sys.FileSystem.exists(linearPath))
-				sys.FileSystem.deleteFile(linearPath);
+			if (HostFiles.exists(linearPath))
+				HostFiles.deleteFile(linearPath);
 			var multipleArraySource = 'struct MultiA { public var x:Int; public function new(x:Int) this.x=x; } '
 				+ 'struct MultiB { public var y:Int; public function new(y:Int) this.y=y; } '
 				+ 'function main():Int { var a:Array<MultiA>=[new MultiA(10)]; var b:Array<MultiB>=[new MultiB(20)]; '
@@ -2192,23 +2198,23 @@ class ValueArrayAccessMain {
 					debugNames: true
 				}).bytes;
 				try {
-					sys.io.File.saveBytes(linearPath, bytes);
+					HostFiles.writeBytes(linearPath, bytes);
 					var script =
 						'const fs=require("fs"); const i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 						+ 'const result=i.exports.main(); if(result!==42) throw Error("result="+result);';
-					var process = new sys.io.Process("node", ["-e", script, linearPath]),
-						error = process.stderr.readAll().toString(),
+					var process = new TestProcess("node", ["-e", script, linearPath]),
+						error = process.stderr.text(),
 						status = process.exitCode();
 					process.close();
 					if (status != 0)
 						throw 'Wasm32 nullable inline array returned $status: $error';
 				} catch (error:Dynamic) {
-					if (sys.FileSystem.exists(linearPath))
-						sys.FileSystem.deleteFile(linearPath);
+					if (HostFiles.exists(linearPath))
+						HostFiles.deleteFile(linearPath);
 					throw error;
 				}
-				if (sys.FileSystem.exists(linearPath))
-					sys.FileSystem.deleteFile(linearPath);
+				if (HostFiles.exists(linearPath))
+					HostFiles.deleteFile(linearPath);
 			}
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(wasmFrontend, 32, WasmGc);
 			compiler.ir.passes.values.IrValueConstructors.rewrite(wasmFrontend);
@@ -2224,23 +2230,23 @@ class ValueArrayAccessMain {
 			}).bytes;
 			var wasmPath = path + ".wasm";
 			try {
-				sys.io.File.saveBytes(wasmPath, wasmBytes);
+				HostFiles.writeBytes(wasmPath, wasmBytes);
 				var script =
 					'const fs=require("fs"); const m=new WebAssembly.Module(fs.readFileSync(process.argv[1])); '
 					+ 'const i=new WebAssembly.Instance(m); const result=i.exports.main(); if(result!==15) throw Error("result="+result);';
-				var process = new sys.io.Process("node", ["-e", script, wasmPath]),
-					error = process.stderr.readAll().toString(),
+				var process = new TestProcess("node", ["-e", script, wasmPath]),
+					error = process.stderr.text(),
 					status = process.exitCode();
 				process.close();
 				if (status != 0)
 					throw 'Wasm GC frontend inline array returned $status: $error';
 			} catch (error:Dynamic) {
-				if (sys.FileSystem.exists(wasmPath))
-					sys.FileSystem.deleteFile(wasmPath);
+				if (HostFiles.exists(wasmPath))
+					HostFiles.deleteFile(wasmPath);
 				throw error;
 			}
-			if (sys.FileSystem.exists(wasmPath))
-				sys.FileSystem.deleteFile(wasmPath);
+			if (HostFiles.exists(wasmPath))
+				HostFiles.deleteFile(wasmPath);
 			var escapeSource = 'struct EscapeValue { public var x:Int; public function new(x:Int) this.x=x; } '
 				+ 'function main():Int { var values:Array<EscapeValue> = [new EscapeValue(5)]; var view:Array<Dynamic> = cast values; '
 				+ 'var first:EscapeValue = cast view[0]; view[0] = new EscapeValue(9); '
@@ -2305,23 +2311,23 @@ class ValueArrayAccessMain {
 					debugNames: true
 				}).bytes;
 				try {
-					sys.io.File.saveBytes(linearPath, bytes);
+					HostFiles.writeBytes(linearPath, bytes);
 					var script =
 						'const fs=require("fs"); const i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 						+ 'const result=i.exports.main(); if(result!==42) throw Error("result="+result);';
-					var process = new sys.io.Process("node", ["-e", script, linearPath]),
-						error = process.stderr.readAll().toString(),
+					var process = new TestProcess("node", ["-e", script, linearPath]),
+						error = process.stderr.text(),
 						status = process.exitCode();
 					process.close();
 					if (status != 0)
 						throw 'Wasm32 dynamic inline array ${test.element} (checked=${test.checked}) returned $status: $error';
 				} catch (error:Dynamic) {
-					if (sys.FileSystem.exists(linearPath))
-						sys.FileSystem.deleteFile(linearPath);
+					if (HostFiles.exists(linearPath))
+						HostFiles.deleteFile(linearPath);
 					throw error;
 				}
-				if (sys.FileSystem.exists(linearPath))
-					sys.FileSystem.deleteFile(linearPath);
+				if (HostFiles.exists(linearPath))
+					HostFiles.deleteFile(linearPath);
 			}
 			for (test in [
 				{source: nullableSource, element: Obj(SymbolTable.intern("OptionalParent")), checked: false},
@@ -2362,23 +2368,23 @@ class ValueArrayAccessMain {
 					debugNames: true
 				}).bytes;
 				try {
-					sys.io.File.saveBytes(wasmPath, bytes);
+					HostFiles.writeBytes(wasmPath, bytes);
 					var script =
 						'const fs=require("fs"); const m=new WebAssembly.Module(fs.readFileSync(process.argv[1])); '
 						+ 'const i=new WebAssembly.Instance(m); const result=i.exports.main(); if(result!==42) throw Error("result="+result);';
-					var process = new sys.io.Process("node", ["-e", script, wasmPath]),
-						error = process.stderr.readAll().toString(),
+					var process = new TestProcess("node", ["-e", script, wasmPath]),
+						error = process.stderr.text(),
 						status = process.exitCode();
 					process.close();
 					if (status != 0)
 						throw 'Wasm GC nullable inline array returned $status: $error';
 				} catch (error:Dynamic) {
-					if (sys.FileSystem.exists(wasmPath))
-						sys.FileSystem.deleteFile(wasmPath);
+					if (HostFiles.exists(wasmPath))
+						HostFiles.deleteFile(wasmPath);
 					throw error;
 				}
-				if (sys.FileSystem.exists(wasmPath))
-					sys.FileSystem.deleteFile(wasmPath);
+				if (HostFiles.exists(wasmPath))
+					HostFiles.deleteFile(wasmPath);
 			}
 			var rangeSource = 'struct RangePoint { public var x:Int; public function new(x:Int) this.x=x; } '
 				+ 'class RangeCensus { public static var values:Array<RangePoint> = []; '
@@ -2423,7 +2429,7 @@ class ValueArrayAccessMain {
 						exports: ["RangeCensus.prepare", "RangeCensus.perform"]
 					}).bytes;
 					try {
-						sys.io.File.saveBytes(wasmPath, bytes);
+						HostFiles.writeBytes(wasmPath, bytes);
 						var counter = target == Wasm32
 							? 'i.exports["haxeon.memory.allocation_count"]()' : 'i.exports.__allocation_count()';
 						var script =
@@ -2431,21 +2437,21 @@ class ValueArrayAccessMain {
 							+ 'i.exports.main(); function sample(n) { i.exports["RangeCensus.prepare"](n); const before=$counter; '
 							+ 'const value=i.exports["RangeCensus.perform"](), count=$counter-before; if(value!==198) throw Error("result="+value); return count; } '
 							+ 'const small=sample(8), large=sample(1024); if(small!==large || large>30) throw Error("small="+small+", large="+large); console.log(large);';
-						var process = new sys.io.Process("node", ["-e", script, wasmPath]),
-							allocations = process.stdout.readAll().toString(),
-							error = process.stderr.readAll().toString(),
+						var process = new TestProcess("node", ["-e", script, wasmPath]),
+							allocations = process.stdout.text(),
+							error = process.stderr.text(),
 							status = process.exitCode();
 						process.close();
 						if (status != 0)
 							throw '$target range allocation census (inline=$inlineEnabled) failed ($status): $error';
-						Sys.println('$target copy, slice and concat of 8 or 1024 values (inline=$inlineEnabled): ${StringTools.trim(allocations)} allocations');
+						println('$target copy, slice and concat of 8 or 1024 values (inline=$inlineEnabled): ${allocations.trim()} allocations');
 					} catch (error:Dynamic) {
-						if (sys.FileSystem.exists(wasmPath))
-							sys.FileSystem.deleteFile(wasmPath);
+						if (HostFiles.exists(wasmPath))
+							HostFiles.deleteFile(wasmPath);
 						throw error;
 					}
-					if (sys.FileSystem.exists(wasmPath))
-						sys.FileSystem.deleteFile(wasmPath);
+					if (HostFiles.exists(wasmPath))
+						HostFiles.deleteFile(wasmPath);
 				}
 			var censusSource = 'struct CensusPoint { public var x:Int; public function new(x:Int) this.x = x; } '
 				+ 'function main():Int { var points:Array<CensusPoint> = []; for (i in 0...100) points.push(new CensusPoint(i)); '
@@ -2467,26 +2473,26 @@ class ValueArrayAccessMain {
 			})
 				.bytes;
 			try {
-				sys.io.File.saveBytes(wasmPath, linearCensusBytes);
+				HostFiles.writeBytes(wasmPath, linearCensusBytes);
 				var script =
 					'const fs=require("fs"); const i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 					+ 'const before=i.exports["haxeon.memory.allocation_count"](), result=i.exports.main(), allocations=i.exports["haxeon.memory.allocation_count"]()-before; '
 					+ 'if(result!==4950 || allocations>40) throw Error("result="+result+", allocations="+allocations); console.log(allocations);';
-				var process = new sys.io.Process("node", ["-e", script, wasmPath]),
-					allocations = process.stdout.readAll().toString(),
-					error = process.stderr.readAll().toString(),
+				var process = new TestProcess("node", ["-e", script, wasmPath]),
+					allocations = process.stdout.text(),
+					error = process.stderr.text(),
 					status = process.exitCode();
 				process.close();
 				if (status != 0)
 					throw 'Wasm32 inline array allocation census failed ($status): $error';
-				Sys.println('Wasm32 100-element array allocations: ${StringTools.trim(allocations)}');
+				println('Wasm32 100-element array allocations: ${allocations.trim()}');
 			} catch (error:Dynamic) {
-				if (sys.FileSystem.exists(wasmPath))
-					sys.FileSystem.deleteFile(wasmPath);
+				if (HostFiles.exists(wasmPath))
+					HostFiles.deleteFile(wasmPath);
 				throw error;
 			}
-			if (sys.FileSystem.exists(wasmPath))
-				sys.FileSystem.deleteFile(wasmPath);
+			if (HostFiles.exists(wasmPath))
+				HostFiles.deleteFile(wasmPath);
 			var census = compiler.Frontend.compile(censusSource, "wasm-gc");
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(census, Obj(SymbolTable.intern("CensusPoint")),
 				32, WasmGc);
@@ -2503,26 +2509,26 @@ class ValueArrayAccessMain {
 				wasmGcAllocationCount: true
 			}).bytes;
 			try {
-				sys.io.File.saveBytes(wasmPath, censusBytes);
+				HostFiles.writeBytes(wasmPath, censusBytes);
 				var script =
 					'const fs=require("fs"); const i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 					+ 'const result=i.exports.main(), allocations=i.exports.__allocation_count(); '
 					+ 'if(result!==4950 || allocations>32) throw Error("result="+result+", allocations="+allocations); console.log(allocations);';
-				var process = new sys.io.Process("node", ["-e", script, wasmPath]),
-					allocations = process.stdout.readAll().toString(),
-					error = process.stderr.readAll().toString(),
+				var process = new TestProcess("node", ["-e", script, wasmPath]),
+					allocations = process.stdout.text(),
+					error = process.stderr.text(),
 					status = process.exitCode();
 				process.close();
 				if (status != 0)
 					throw 'Wasm GC inline array allocation census failed ($status): $error';
-				Sys.println('Wasm GC 100-element array allocations: ${StringTools.trim(allocations)}');
+				println('Wasm GC 100-element array allocations: ${allocations.trim()}');
 			} catch (error:Dynamic) {
-				if (sys.FileSystem.exists(wasmPath))
-					sys.FileSystem.deleteFile(wasmPath);
+				if (HostFiles.exists(wasmPath))
+					HostFiles.deleteFile(wasmPath);
 				throw error;
 			}
-			if (sys.FileSystem.exists(wasmPath))
-				sys.FileSystem.deleteFile(wasmPath);
+			if (HostFiles.exists(wasmPath))
+				HostFiles.deleteFile(wasmPath);
 			var optionalCensusSource = 'class CensusOwner { public function new() {} } '
 				+ 'struct CensusOptional { public var x:Int; public var owner:CensusOwner; public function new(x:Int, owner:CensusOwner) { this.x=x; this.owner=owner; } } '
 				+ 'function main():Int { var owner = new CensusOwner(); var points:Array<Null<CensusOptional>> = []; '
@@ -2548,26 +2554,26 @@ class ValueArrayAccessMain {
 				})
 				.bytes;
 			try {
-				sys.io.File.saveBytes(wasmPath, linearOptionalBytes);
+				HostFiles.writeBytes(wasmPath, linearOptionalBytes);
 				var script =
 					'const fs=require("fs"); const i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 					+ 'const before=i.exports["haxeon.memory.allocation_count"](), result=i.exports.main(), allocations=i.exports["haxeon.memory.allocation_count"]()-before; '
 					+ 'if(result!==4950 || allocations>40) throw Error("result="+result+", allocations="+allocations); console.log(allocations);';
-				var process = new sys.io.Process("node", ["-e", script, wasmPath]),
-					allocations = process.stdout.readAll().toString(),
-					error = process.stderr.readAll().toString(),
+				var process = new TestProcess("node", ["-e", script, wasmPath]),
+					allocations = process.stdout.text(),
+					error = process.stderr.text(),
 					status = process.exitCode();
 				process.close();
 				if (status != 0)
 					throw 'Wasm32 nullable inline array allocation census failed ($status): $error';
-				Sys.println('Wasm32 100-element nullable mixed array allocations: ${StringTools.trim(allocations)}');
+				println('Wasm32 100-element nullable mixed array allocations: ${allocations.trim()}');
 			} catch (error:Dynamic) {
-				if (sys.FileSystem.exists(wasmPath))
-					sys.FileSystem.deleteFile(wasmPath);
+				if (HostFiles.exists(wasmPath))
+					HostFiles.deleteFile(wasmPath);
 				throw error;
 			}
-			if (sys.FileSystem.exists(wasmPath))
-				sys.FileSystem.deleteFile(wasmPath);
+			if (HostFiles.exists(wasmPath))
+				HostFiles.deleteFile(wasmPath);
 			var optionalCensus = compiler.Frontend.compile(optionalCensusSource, "wasm-gc");
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(optionalCensus,
 				Nullable(Obj(SymbolTable.intern("CensusOptional"))), 32, WasmGc);
@@ -2586,26 +2592,26 @@ class ValueArrayAccessMain {
 				})
 				.bytes;
 			try {
-				sys.io.File.saveBytes(wasmPath, optionalCensusBytes);
+				HostFiles.writeBytes(wasmPath, optionalCensusBytes);
 				var script =
 					'const fs=require("fs"); const i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 					+ 'const result=i.exports.main(), allocations=i.exports.__allocation_count(); '
 					+ 'if(result!==4950 || allocations>40) throw Error("result="+result+", allocations="+allocations); console.log(allocations);';
-				var process = new sys.io.Process("node", ["-e", script, wasmPath]),
-					allocations = process.stdout.readAll().toString(),
-					error = process.stderr.readAll().toString(),
+				var process = new TestProcess("node", ["-e", script, wasmPath]),
+					allocations = process.stdout.text(),
+					error = process.stderr.text(),
 					status = process.exitCode();
 				process.close();
 				if (status != 0)
 					throw 'Wasm GC nullable inline array allocation census failed ($status): $error';
-				Sys.println('Wasm GC 100-element nullable mixed array allocations: ${StringTools.trim(allocations)}');
+				println('Wasm GC 100-element nullable mixed array allocations: ${allocations.trim()}');
 			} catch (error:Dynamic) {
-				if (sys.FileSystem.exists(wasmPath))
-					sys.FileSystem.deleteFile(wasmPath);
+				if (HostFiles.exists(wasmPath))
+					HostFiles.deleteFile(wasmPath);
 				throw error;
 			}
-			if (sys.FileSystem.exists(wasmPath))
-				sys.FileSystem.deleteFile(wasmPath);
+			if (HostFiles.exists(wasmPath))
+				HostFiles.deleteFile(wasmPath);
 			var nestedCensusSource =
 				'struct NestedCensus { public var x:Null<Int>; public function new(x:Null<Int>) this.x=x; } '
 				+ 'function main():Int { var values:Array<Null<NestedCensus>>=[]; for(i in 0...100) values.push(new NestedCensus(i)); '
@@ -2641,31 +2647,31 @@ class ValueArrayAccessMain {
 						wasmGcAllocationCount: target == WasmGc
 					}).bytes;
 					try {
-						sys.io.File.saveBytes(wasmPath, bytes);
+						HostFiles.writeBytes(wasmPath, bytes);
 						var counter = target == Wasm32
 							? 'i.exports["haxeon.memory.allocation_count"]()' : 'i.exports.__allocation_count()';
 						var script =
 							'const fs=require("fs"); const i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 							+ 'const before=$counter, result=i.exports.main(), allocations=$counter-before; '
 							+ 'if(result!==4950 || allocations>40) throw Error("result="+result+", allocations="+allocations); console.log(allocations);';
-						var process = new sys.io.Process("node", ["-e", script, wasmPath]),
-							allocations = process.stdout.readAll().toString(),
-							error = process.stderr.readAll().toString(),
+						var process = new TestProcess("node", ["-e", script, wasmPath]),
+							allocations = process.stdout.text(),
+							error = process.stderr.text(),
 							status = process.exitCode();
 						process.close();
 						if (status != 0)
 							throw '$target $label nested nullable scalar census failed ($status): $error';
-						Sys.println('$target 100 $label nested nullable scalar allocations: ${StringTools.trim(allocations)}');
+						println('$target 100 $label nested nullable scalar allocations: ${allocations.trim()}');
 					} catch (error:Dynamic) {
-						if (sys.FileSystem.exists(wasmPath))
-							sys.FileSystem.deleteFile(wasmPath);
+						if (HostFiles.exists(wasmPath))
+							HostFiles.deleteFile(wasmPath);
 						throw error;
 					}
-					if (sys.FileSystem.exists(wasmPath))
-						sys.FileSystem.deleteFile(wasmPath);
+					if (HostFiles.exists(wasmPath))
+						HostFiles.deleteFile(wasmPath);
 				}
 			for (source in [nestedCensusSource, nonoptionalCensusSource, removalCensusSource]) {
-				var hlCensus = compiler.Frontend.compile(StringTools.replace(source, "return total;",
+				var hlCensus = compiler.Frontend.compile(source.replace("return total;",
 					"return total == 4950 ? 42 : 0;"));
 				compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(hlCensus, 64, HashLink);
 				compiler.ir.passes.values.IrValueConstructors.rewrite(hlCensus);
@@ -2685,7 +2691,7 @@ class ValueArrayAccessMain {
 							Obj(SymbolTable.intern("$optional-components:NestedCensus"))))
 							throw "HashLink array census retains a value box";
 						if (IrRows.has(fn, compiler.ir.IrOpcode.ToDyn,
-							(body, row) -> Type.enumEq(body.valueType(body.output(row)), Nullable(I32))
+							(body, row) -> runtime.EnumOf.enumEq(body.valueType(body.output(row)), Nullable(I32))
 							&& body.valueType(body.operand(row, 0)) == I32))
 							throw "HashLink array census retains a nullable scalar box";
 					}
@@ -2716,36 +2722,36 @@ class ValueArrayAccessMain {
 					wasmGcAllocationCount: target == WasmGc
 				}).bytes;
 				try {
-					sys.io.File.saveBytes(wasmPath, bytes);
+					HostFiles.writeBytes(wasmPath, bytes);
 					var counter = target == Wasm32
 						? 'i.exports["haxeon.memory.allocation_count"]()' : 'i.exports.__allocation_count()';
 					var script =
 						'const fs=require("fs"); const i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 						+ 'const before=$counter, result=i.exports.main(), allocations=$counter-before; '
 						+ 'if(result!==100 || allocations>20) throw Error("result="+result+", allocations="+allocations); console.log(allocations);';
-					var process = new sys.io.Process("node", ["-e", script, wasmPath]),
-						allocations = process.stdout.readAll().toString(),
-						error = process.stderr.readAll().toString(),
+					var process = new TestProcess("node", ["-e", script, wasmPath]),
+						allocations = process.stdout.text(),
+						error = process.stderr.text(),
 						status = process.exitCode();
 					process.close();
 					if (status != 0)
 						throw '$target nullable array place census failed ($status): $error';
-					Sys.println('$target 100 nullable array place writes: ${StringTools.trim(allocations)} allocations');
+					println('$target 100 nullable array place writes: ${allocations.trim()} allocations');
 				} catch (error:Dynamic) {
-					if (sys.FileSystem.exists(wasmPath))
-						sys.FileSystem.deleteFile(wasmPath);
+					if (HostFiles.exists(wasmPath))
+						HostFiles.deleteFile(wasmPath);
 					throw error;
 				}
-				if (sys.FileSystem.exists(wasmPath))
-					sys.FileSystem.deleteFile(wasmPath);
+				if (HostFiles.exists(wasmPath))
+					HostFiles.deleteFile(wasmPath);
 			}
 			var equalityCensusSource =
 				'struct CensusKey implements Equatable { public var x:Int; public function new(x:Int) this.x=x; '
 				+ 'public function equals(other:CensusKey):Bool return x == other.x; } '
 				+ 'function main():Int { var values:Array<CensusKey>=[]; for(i in 0...100) values.push(new CensusKey(i)); '
 				+ 'var total=0; for(i in 0...100) total += values.indexOf(new CensusKey(i)); return total; }';
-			var nullableEqualityCensusSource = StringTools.replace(equalityCensusSource,
-				'public var x:Int; public function new(x:Int)',
+			var nullableEqualityCensusSource =
+				equalityCensusSource.replace('public var x:Int; public function new(x:Int)',
 				'public var x:Null<Int>; public function new(x:Null<Int>)');
 			for (source in [equalityCensusSource, nullableEqualityCensusSource])
 				for (target in [Wasm32, WasmGc]) {
@@ -2769,28 +2775,28 @@ class ValueArrayAccessMain {
 						wasmGcAllocationCount: target == WasmGc
 					}).bytes;
 					try {
-						sys.io.File.saveBytes(wasmPath, bytes);
+						HostFiles.writeBytes(wasmPath, bytes);
 						var counter = target == Wasm32
 							? 'i.exports["haxeon.memory.allocation_count"]()' : 'i.exports.__allocation_count()';
 						var script =
 							'const fs=require("fs"); const i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 							+ 'const before=$counter, result=i.exports.main(), allocations=$counter-before; '
 							+ 'if(result!==4950 || allocations>40) throw Error("result="+result+", allocations="+allocations); console.log(allocations);';
-						var process = new sys.io.Process("node", ["-e", script, wasmPath]),
-							allocations = process.stdout.readAll().toString(),
-							error = process.stderr.readAll().toString(),
+						var process = new TestProcess("node", ["-e", script, wasmPath]),
+							allocations = process.stdout.text(),
+							error = process.stderr.text(),
 							status = process.exitCode();
 						process.close();
 						if (status != 0)
 							throw '$target $label struct array equality census failed ($status): $error';
-						Sys.println('$target $label struct array equality allocations: ${StringTools.trim(allocations)}');
+						println('$target $label struct array equality allocations: ${allocations.trim()}');
 					} catch (error:Dynamic) {
-						if (sys.FileSystem.exists(wasmPath))
-							sys.FileSystem.deleteFile(wasmPath);
+						if (HostFiles.exists(wasmPath))
+							HostFiles.deleteFile(wasmPath);
 						throw error;
 					}
-					if (sys.FileSystem.exists(wasmPath))
-						sys.FileSystem.deleteFile(wasmPath);
+					if (HostFiles.exists(wasmPath))
+						HostFiles.deleteFile(wasmPath);
 				}
 			var success = run(program, path);
 			if (success.status != 42)
@@ -2886,7 +2892,7 @@ class ValueArrayAccessMain {
 						if (IrRows.has(fn, compiler.ir.IrOpcode.Call,
 							(body, row) -> dynamicArrayAccess.indexOf(body.symbol(row).name) >= 0
 							&& body.operandCount(row) > 0
-							&& Type.enumEq(body.valueType(body.operand(row, 0)), Array(nullableElementType))))
+							&& runtime.EnumOf.enumEq(body.valueType(body.operand(row, 0)), Array(nullableElementType))))
 							throw "Typed nullable arrays must not use dynamic access";
 						if (readsFirst(fn, compiler.ir.IrOpcode.ArrayGet, Array(nullableElementType))
 							|| readsFirst(fn, compiler.ir.IrOpcode.ArraySet, Array(nullableElementType)))
@@ -2919,19 +2925,19 @@ class ValueArrayAccessMain {
 					throw 'Value array read $entry returned ${failure.status}: ${failure.error}';
 			}
 		} catch (error:Dynamic) {
-			if (sys.FileSystem.exists(path))
-				sys.FileSystem.deleteFile(path);
+			if (HostFiles.exists(path))
+				HostFiles.deleteFile(path);
 			throw error;
 		}
-		sys.FileSystem.deleteFile(path);
-		Sys.println("PASS: array places preserve writes, snapshots, growth and exceptions without allocating value boxes");
+		HostFiles.deleteFile(path);
+		println("PASS: array places preserve writes, snapshots, growth and exceptions without allocating value boxes");
 	}
 
 	static function run(program:IrProgram, path:String):{status:Int, error:String} {
 		// Semantic IR, as a standalone backend lowers it (`HlBackend`): its array allocations become physical first.
 		HlWriter.writeFile(HlLower.lower(compiler.ir.passes.arrays.IrArrayFactory.physical(program)), path);
-		var process = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
-		var error = process.stderr.readAll().toString();
+		var process = new TestProcess(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
+		var error = process.stderr.text();
 		var status = Needed.present(process.exitCode(), "hl exitCode");
 		process.close();
 		return {status: status, error: error};

@@ -15,6 +15,7 @@ import compiler.ir.passes.objects.IrDevirtualization;
 import compiler.ir.passes.objects.IrInterfaceDispatch;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrFactReader;
+import runtime.ValueText;
 
 class IrDevirtualizationMain {
 	static function expect(condition:Bool, message:String):Void {
@@ -246,7 +247,7 @@ class IrDevirtualizationMain {
 		try {
 			runEntry(nullProg);
 		} catch (e:Dynamic) {
-			threw = Std.string(e).contains("Null access");
+			threw = ValueText.of(e).contains("Null access");
 		}
 		expect(threw, "expected devirtualized call on null receiver to throw Null access");
 	}
@@ -584,6 +585,6 @@ class IrDevirtualizationMain {
 		testValueObjectPreserved();
 		testExactPhiWebs();
 		testExactPhiWebInlinesAndScalarizes();
-		Sys.println("IrDevirtualizationMain OK");
+		println("IrDevirtualizationMain OK");
 	}
 }

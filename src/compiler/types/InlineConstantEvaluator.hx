@@ -4,6 +4,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
+import runtime.ValueText;
 
 private enum InlineConstantValue {
 	Integer(value:Int);
@@ -52,7 +53,7 @@ class InlineConstantEvaluator {
 		if (!b.exprTypeAt(id).match(TInt | TBool))
 			return null;
 		return switch evaluateValueId(b, id) {
-			case InlineConstantValue.Integer(number): Std.string(number);
+			case InlineConstantValue.Integer(number): ValueText.of(number);
 			case InlineConstantValue.Boolean(flag): flag ? "true" : "false";
 			default: null;
 		};
@@ -95,7 +96,7 @@ class InlineConstantEvaluator {
 				}
 			case KFloatToInt:
 				switch evaluateValueId(b, b.exprArg0At(id)) {
-					case InlineConstantValue.Floating(number): InlineConstantValue.Integer(Std.int(number));
+					case InlineConstantValue.Floating(number): InlineConstantValue.Integer(Math.trunc(number));
 					case InlineConstantValue.Integer(number): InlineConstantValue.Integer(number);
 					default: null;
 				}
@@ -202,7 +203,7 @@ class InlineConstantEvaluator {
 				}
 			case TFloatToInt(inner):
 				switch evaluateValue(inner) {
-					case InlineConstantValue.Floating(number): InlineConstantValue.Integer(Std.int(number));
+					case InlineConstantValue.Floating(number): InlineConstantValue.Integer(Math.trunc(number));
 					case InlineConstantValue.Integer(number): InlineConstantValue.Integer(number);
 					default: null;
 				}
@@ -356,7 +357,7 @@ class InlineConstantEvaluator {
 				<= rightNumber : leftNumber == rightNumber);
 		var leftText = textValue(left), rightText = textValue(right);
 		if (leftText != null && rightText != null) {
-			var order = Reflect.compare(leftText, rightText);
+			var order = std.Comparison.compare(leftText, rightText);
 			return InlineConstantValue.Boolean(operation == 0 ? order < 0 : operation == 1 ? order <= 0 : order == 0);
 		}
 		return switch left {

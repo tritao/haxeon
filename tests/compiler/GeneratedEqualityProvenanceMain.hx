@@ -50,6 +50,6 @@ class GeneratedEqualityProvenanceMain {
 						throw 'Shared helper provenance differs after editing $path (prefix=$prefix): $valueType';
 				}
 		}
-		Sys.println("PASS: shared equality helpers retain deterministic provenance and a single current owner");
+		println("PASS: shared equality helpers retain deterministic provenance and a single current owner");
 	}
 }

@@ -244,7 +244,7 @@ class StoredPurity extends RecordedQueryKind {
 	}
 
 	function writeNodes(output:QueryStoreWriter, keys:Array<Int>):Void {
-		keys.sort((left, right) -> Reflect.compare(names[left], names[right]));
+		keys.sort((left, right) -> std.Comparison.compare(names[left], names[right]));
 		output.count(keys.length);
 		for (key in keys) {
 			output.text(names[key]);
@@ -261,7 +261,7 @@ class StoredPurity extends RecordedQueryKind {
 			output.flag(deps != null);
 			if (deps != null) {
 				var depKeys = deps.copy();
-				depKeys.sort(Reflect.compare);
+				std.Comparison.sort(depKeys);
 				output.count(depKeys.length);
 				for (dep in depKeys)
 					output.text(dep);

@@ -129,7 +129,7 @@ class NullableStructIncrementalMain {
 		transition.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		var pointBody = " Point { public final x:Int; public function new(x:Int) this.x = x; }";
 		transition.update("Point.hx",
-			"struct" + StringTools.replace(pointBody, " Point {", " Point implements Equatable {"));
+			"struct" + pointBody.replace(" Point {", " Point implements Equatable {"));
 		transition.update("Holder.hx",
 			"class Holder { public var value:Null<Point>; public function new() value = new Point(7); "
 			+ "public function invoke():Int { var f:Null<Point>->Int = function(v:Null<Point>) return v == null ? 0 : v.x; return f(value); } }");
@@ -145,9 +145,9 @@ class NullableStructIncrementalMain {
 		if (new IrInterpreter(transition.compile("Main").ir).run("Main.main") != 15)
 			throw "struct-to-class retained an obsolete specialization";
 		transition.update("Point.hx",
-			"struct" + StringTools.replace(pointBody, " Point {", " Point implements Equatable {"));
+			"struct" + pointBody.replace(" Point {", " Point implements Equatable {"));
 		if (new IrInterpreter(transition.compile("Main").ir).run("Main.main") != 15)
 			throw "class-to-struct retained an obsolete specialization";
-		Sys.println("PASS: inline optional fields follow incremental method and layout edits");
+		println("PASS: inline optional fields follow incremental method and layout edits");
 	}
 }

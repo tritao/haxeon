@@ -2,9 +2,14 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.core.DynamicJson;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 /** Closed native enum reads validate at the boundary without nullable raw-value boxing. */
 class NativeEnumProjectionMain {
@@ -24,7 +29,7 @@ class NativeEnumProjectionMain {
 			compiler.update("Main.hx", 'import native_enums.*; function main():Int { $body return 42; }');
 			var rejected = false;
 			try compiler.compile("Main") catch (error:Dynamic) {
-				if (!Std.string(error).contains("Type mismatch")) throw error;
+				if (!ValueText.of(error).contains("Type mismatch")) throw error;
 				rejected = true;
 			}
 			if (!rejected) throw "Native enum implicit conversion accepted: " + body;
@@ -44,7 +49,7 @@ class NativeEnumProjectionMain {
 			'import nativeprobe.Dependent; function main():Int return Dependent.read().rawValue;');
 		var program = compiler.compile("Main").ir, count = 0;
 		for (fn in program.functions)
-			if (StringTools.endsWith(fn.name, "NativeTypesEnumDecoders.decodeMode")) count++;
+			if (fn.name.endsWith("NativeTypesEnumDecoders.decodeMode")) count++;
 		if (count != 1) throw "Dependent interfaces must share one owning enum decoder, got " + count;
 	}
 
@@ -53,36 +58,36 @@ class NativeEnumProjectionMain {
 		compiler.configure("native-enum-callback", "native-enum", BackendTargets.defines("hl"));
 		compiler.addFfiInterface("native_enums.hxi",
 			schema.removeSuffix("}") + ' callback Echo = fn(mode:Mode) -> Mode; }');
-		compiler.update("Main.hx", sys.io.File.getContent("tests/fixtures/native-enum-projection/CallbackMain.hx"));
+		compiler.update("Main.hx", HostFiles.readText("tests/fixtures/native-enum-projection/CallbackMain.hx"));
 		var program = compiler.compile("Main").ir, entry = new IrBuilder();
 		program.natives.push({name: "callbackExit", library: "std", symbol: "sys_exit", arguments: [I32],
 			result: Void});
-		if (Lambda.exists(program.functions, fn -> fn.name == "__init")) entry.call("__init", [], Void);
+		if (program.functions.any(fn -> fn.name == "__init")) entry.call("__init", [], Void);
 		entry.call("callbackExit", [entry.call("Main.main", [], I32)], Void);
 		entry.returnValue(entry.constVoid());
 		program.functions.push(entry.finish("callbackEntry", Void, Ordinary));
 		program.entryPoint = "callbackEntry";
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null) temp = "out";
-		var path = temp + "/native-enum-callback-" + Std.random(0x7fffffff) + ".hl";
-		sys.io.File.saveBytes(path, new compiler.backend.hl.HlBackend().compile(program, {
+		var path = temp + "/native-enum-callback-" + SystemRandom.next(0x7fffffff) + ".hl";
+		HostFiles.writeBytes(path, new compiler.backend.hl.HlBackend().compile(program, {
 			target: HashLink,
 			debugNames: true,
 			sources: compiler.sourceAnchors()
 		}).bytes);
 		try {
-			var child = new sys.io.Process(TestHashLink.vm(), [path]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var child = new TestProcess(TestHashLink.vm(), [path]);
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				code = child.exitCode();
 			child.close();
 			if (code != 42) throw "Native enum callback projection failed: " + code + " " + output + " " + error;
 		} catch (error:Dynamic) {
-			if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
+			if (HostFiles.exists(path)) HostFiles.deleteFile(path);
 			throw error;
 		}
-		sys.FileSystem.deleteFile(path);
-		Sys.println("PASS: native callback enum arguments/results reject unknown codes on HashLink");
+		HostFiles.deleteFile(path);
+		println("PASS: native callback enum arguments/results reject unknown codes on HashLink");
 	}
 
 	static function main():Void {
@@ -93,7 +98,7 @@ class NativeEnumProjectionMain {
 				rejectImplicit(target, inlining);
 				check(target, inlining);
 			}
-		Sys.println("PASS: closed native enum decoders reject unknown values and allocate no objects on all targets");
+		println("PASS: closed native enum decoders reject unknown values and allocate no objects on all targets");
 	}
 
 	static function check(target:String, inlining:Bool):Void {
@@ -102,11 +107,11 @@ class NativeEnumProjectionMain {
 			BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});
 		session.addFfiInterface("native_enums.hxi", schema);
-		session.update("Main.hx", sys.io.File.getContent("tests/fixtures/native-enum-projection/Main.hx"));
+		session.update("Main.hx", HostFiles.readText("tests/fixtures/native-enum-projection/Main.hx"));
 		var program = session.compile("Main").ir;
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null) temp = "out";
-		var stem = temp + "/native-enum-" + target + "-" + inlining + "-" + Std.random(0x7fffffff),
+		var stem = temp + "/native-enum-" + target + "-" + inlining + "-" + SystemRandom.next(0x7fffffff),
 			path = stem + (target == "hl" ? ".hl" : ".wasm"),
 			captures:Array<String> = [];
 		if (target == "hl") {
@@ -125,7 +130,7 @@ class NativeEnumProjectionMain {
 				{name: "cacheExit", library: "std", symbol: "sys_exit", arguments: [I32], result: Void}
 			]);
 			var entry = new IrBuilder(), bad = entry.createBlock();
-			if (Lambda.exists(program.functions, fn -> fn.name == "__init")) entry.call("__init", [], Void);
+			if (program.functions.any(fn -> fn.name == "__init")) entry.call("__init", [], Void);
 			var semantics = entry.call("Main.main", [], I32), ready = entry.createBlock();
 			entry.branch(entry.equal(semantics, entry.constInt(42)), ready, bad);
 			entry.select(ready);
@@ -169,7 +174,7 @@ class NativeEnumProjectionMain {
 				wasmMemoryStats: target == "wasm32", wasmGcStress: target == "wasm32",
 				wasmGcAllocationCount: target == "wasm-gc"
 			}).bytes;
-		sys.io.File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		try {
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
@@ -180,21 +185,21 @@ class NativeEnumProjectionMain {
 				+ 'const c=e.__allocation_count||e["haxeon.memory.allocation_count"];'
 				+ 'for(const n of [8,1024]){const before=c();if(e["CaseProbe.perform"](n)!==42*n)throw Error("case result");'
 				+ 'if(c()!==before)throw Error("native enum reads allocated "+(c()-before)+" objects for "+n+" iterations");}';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node",
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node",
 				target == "hl" ? [path] : [
 					"--expose-gc",
 					"-e",
 					js,
 					path
 				]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != (target == "hl" ? 42 : 0)) throw target + " inline=" + inlining + ": " + status + " " + output
 				+ " " + error;
 			for (capture in captures) {
-				var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(capture));
+				var census:Dynamic = DynamicJson.parse(HostFiles.readText(capture));
 				if (census.allocations != 0) throw "Native enum reads allocated " + census.allocations + " objects";
 			}
 		} catch (error:Dynamic) {
@@ -202,12 +207,12 @@ class NativeEnumProjectionMain {
 			throw error;
 		}
 		cleanup(path, captures);
-		Sys.println("PASS: " + target + " inline=" + inlining
+		println("PASS: " + target + " inline=" + inlining
 			+ ": checked native enum reads; zero objects for 8/1024 iterations");
 	}
 
 	static function cleanup(path:String, captures:Array<String>):Void {
 		for (file in [path].concat(captures))
-			if (sys.FileSystem.exists(file)) sys.FileSystem.deleteFile(file);
+			if (HostFiles.exists(file)) HostFiles.deleteFile(file);
 	}
 }

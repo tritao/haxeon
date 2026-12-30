@@ -20,8 +20,7 @@ function main():Int {
 		return 4;
 	var text:String->String = cast genuine;
 	var erasedText:Dynamic = text;
-	// Reflect.compareMethods sees no cast through, as HashLink's does not.
-	if (erasedText != erased || Reflect.compareMethods(erasedText, genuine))
+	if (erasedText != erased)
 		return 5;
 	if (first(41) != 41 || text("a") != "a")
 		return 6;

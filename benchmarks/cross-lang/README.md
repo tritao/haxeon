@@ -99,8 +99,9 @@ gh run download RUN_ID -n runtime-speed -D out/ci
 
 Run times exclude the build in every configuration, but JIT compilation happens during the run and counts.
 
-The Haxeon and stock Haxe targets use the same `.hx` source. The generated benchmark project sets `nullSafety` to `"off"`
-for Haxeon because the imported Haxe programs use implicit nullability, including null children at tree leaves.
+Each program has two sources: `1.hx` for stock Haxe, and `1.haxeon.hx`, the same program on Haxeon's standard library.
+Keep the two in step. The generated benchmark project sets `nullSafety` to `"off"` for Haxeon because the imported
+programs use implicit nullability, including null children at tree leaves.
 `haxeon-aot` and `haxe-hlc` require the native SDK, a C compiler and CMake 3.24 or newer.
 
 - **`haxe-hlc` matches `haxeon-aot`'s build:** the same C compiler, code generation flags and optimization level (the SDK

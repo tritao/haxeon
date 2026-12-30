@@ -49,9 +49,9 @@ class Main {
 
 	static function main() {
 		var ruler = new Ruler(3);
-		Sys.println(measure(ruler));
-		Sys.println(copy(ruler, new Ruler(1)));
-		Sys.println(lengthOf(ruler));
-		Sys.println(x({x: 4}));
+		println(measure(ruler));
+		println(copy(ruler, new Ruler(1)));
+		println(lengthOf(ruler));
+		println(x({x: 4}));
 	}
 }

@@ -35,9 +35,9 @@ class Util {
 class Main {
 	static function main() {
 		var s = Stack.make(3);
-		Sys.println(s.size());
-		Sys.println(Stack.made(2));
-		Sys.println(Util.twice(4));
+		println(s.size());
+		println(Stack.made(2));
+		println(Util.twice(4));
 
 	}
 }

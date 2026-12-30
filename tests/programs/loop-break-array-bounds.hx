@@ -63,7 +63,7 @@ function main():Int {
 	}
 	try {
 		var value = floats[negative];
-		raised += Std.int(value);
+		raised += Math.trunc(value);
 	} catch (error:Dynamic) {
 		raised += 10;
 	}

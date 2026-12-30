@@ -353,8 +353,8 @@ class DemandedBodies {
 		for (index in 0...references.methodsCount())
 			methods.set(references.method(index), true);
 		// The contexts are the body's own (`follow`), so the kind alone tells where to look.
-		return record.keeps(name, (context, subject) -> StringTools.startsWith(context, TYPES)
-			? types.exists(subject) : StringTools.startsWith(context, METHODS)
+		return record.keeps(name, (context, subject) -> context.startsWith(TYPES)
+			? types.exists(subject) : context.startsWith(METHODS)
 			? methods.exists(subject) : named.exists(subject));
 	}
 
@@ -1116,7 +1116,7 @@ class DemandedBodies {
 
 	function followMethod(method:String, usings:Null<Array<StaticExtensionTable.StaticExtensionOwner>>,
 			?filePath:String):Void {
-		if (StringTools.startsWith(method, "$unit:")) {
+		if (method.startsWith("$unit:")) {
 			if (filePath != null)
 				for (typeName in names.unitScopes.candidatesFor(filePath, method.removePrefix("$unit:")))
 					create(typeName);

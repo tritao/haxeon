@@ -55,13 +55,7 @@ source "$root_dir/scripts/lib/env.sh"
 parity_output_dir=${HAXEON_WASM_PARITY_OUTPUT_DIR:-$haxeon_suite_out}
 mkdir -p "$parity_output_dir"
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
-# The programs use Haxe 4 modules (haxe.*, sys.*), which a build enables (ADR 0047).
-haxeon_compile_options=(--compat=haxe)
 haxeon_export_library_path
-# Local time is the host's on every target, so the suite fixes the zone: one with a half-hour offset and no daylight saving,
-# where reading local time as UTC shows (tests/fixtures/date-local-time).
-export TZ=Asia/Kolkata
-
 # The broader GC Bytes fixture includes GC-specific bounds behavior. The shared
 # bytes-view fixture checks portable aliasing and copy semantics on both targets.
 cases=(objects arrays enums closures dynamic exceptions strings)
@@ -241,14 +235,6 @@ if selected wasm-bytes-compare; then
 			--entry=wasm-bytes-compare --root=tests/programs tests/programs/wasm-bytes-compare.hx
 	done
 fi
-if selected date-local-time; then
-	cases+=(date-local-time)
-	for target in wasm32 wasm-gc; do
-		haxeon_compile_async \
-			--target="$target" --output="$parity_output_dir/wasm-parity-$target-date-local-time.wasm" \
-			--entry=date-local-time --root=tests/fixtures/date-local-time tests/fixtures/date-local-time/date-local-time.hx
-	done
-fi
 
 # Every program in the manifest runs on both targets and must exit as it does on HL, except
 # those listed in wasm-parity-skips.tsv with the reason they cannot (yet, or by design).
@@ -256,15 +242,16 @@ fi
 # suite notices when one starts passing.
 mkdir -p "$parity_output_dir/wasm-parity-logs"
 manifest_cases=()
-while IFS=$'\t' read -r case_name _; do
+while IFS=$'\t' read -r case_name _ case_root; do
 	[[ -z $case_name || $case_name == \#* ]] && continue
+	case_root=${case_root%$'\r'}
 	selected "$case_name" || continue
 	manifest_cases+=("$case_name")
 	for target in wasm32 wasm-gc; do
 		output="$parity_output_dir/wasm-parity-$target-$case_name.wasm"
 		rm -f "$output"
 		haxeon_compile_logged_async "$parity_output_dir/wasm-parity-logs/$target-$case_name.log" \
-			--target="$target" --output="$output" --entry="$case_name" --root=tests/programs "tests/programs/$case_name.hx"
+			--target="$target" --output="$output" --entry="$case_name" --root=tests/programs ${case_root:+"--root=$case_root"} "tests/programs/$case_name.hx"
 	done
 	# A program that throws or catches also runs in the runtime-neutral profile, whose exceptions travel through pending
 	# globals and early returns instead of Wasm exception handling.
@@ -272,7 +259,7 @@ while IFS=$'\t' read -r case_name _; do
 		output="$parity_output_dir/wasm-parity-neutral-$case_name.wasm"
 		rm -f "$output"
 		haxeon_compile_logged_async "$parity_output_dir/wasm-parity-logs/neutral-$case_name.log" \
-			--target=wasm32 --wasm-runtime-neutral --output="$output" --entry="$case_name" --root=tests/programs \
+			--target=wasm32 --wasm-runtime-neutral --output="$output" --entry="$case_name" --root=tests/programs ${case_root:+"--root=$case_root"} \
 			"tests/programs/$case_name.hx"
 	fi
 	# A collection at every allocation finds the reference a safepoint does not root: one only a handler or a deferred
@@ -283,7 +270,7 @@ while IFS=$'\t' read -r case_name _; do
 		output="$parity_output_dir/wasm-parity-stress-$case_name.wasm"
 		rm -f "$output"
 		haxeon_compile_logged_async "$parity_output_dir/wasm-parity-logs/stress-$case_name.log" \
-			--target=wasm32 --wasm-gc-stress --output="$output" --entry="$case_name" --root=tests/programs \
+			--target=wasm32 --wasm-gc-stress --output="$output" --entry="$case_name" --root=tests/programs ${case_root:+"--root=$case_root"} \
 			"tests/programs/$case_name.hx"
 		;;
 	esac
@@ -294,13 +281,19 @@ if ((${#cases[@]} + ${#manifest_cases[@]} + ${#inline_cases[@]} == 0)); then
 	exit 1
 fi
 
+# The --root a case's imports need besides its own directory: the manifest's third column, or nothing.
+extra_root() {
+	awk -F'\t' -v name="$1" '$1 == name { sub(/\r$/, "", $3); if ($3 != "") print "--root=" $3 }' \
+		"$root_dir/tests/programs/expected-exits.tsv"
+}
+
 # The inline cases' builds of one mode (0 or 1): both Wasm targets queued, then HashLink's built and run.
 compile_inline_cases() {
 	local inline=$1 target=$2 value_case
 	for value_case in ${inline_cases[@]+"${inline_cases[@]}"}; do
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) \
 			--target="$target" --output="$parity_output_dir/wasm-parity-$target-$value_case-inline-$inline.wasm" \
-			--entry="$value_case" --root=tests/programs "tests/programs/$value_case.hx"
+			--entry="$value_case" --root=tests/programs $(extra_root "$value_case") "tests/programs/$value_case.hx"
 	done
 }
 check_inline_cases_on_hl() {
@@ -308,7 +301,7 @@ check_inline_cases_on_hl() {
 	for value_case in ${inline_cases[@]+"${inline_cases[@]}"}; do
 		haxeon_compile $( ((inline)) || echo --no-inline ) \
 			--target=hl --output="$parity_output_dir/$value_case-inline-$inline.hl" \
-			--entry="$value_case" --root=tests/programs "tests/programs/$value_case.hx"
+			--entry="$value_case" --root=tests/programs $(extra_root "$value_case") "tests/programs/$value_case.hx"
 		status=0
 		"$haxeon_hl" "$parity_output_dir/$value_case-inline-$inline.hl" || status=$?
 		if [[ $status -ne 42 ]]; then
@@ -585,16 +578,6 @@ for inline in 0 1; do
 	done
 done
 
-# The local-time fixture runs on HashLink too, whose localtime reads the same TZ.
-haxeon_compile --target=hl --output="$parity_output_dir/date-local-time.hl" \
-	--entry=date-local-time --root=tests/fixtures/date-local-time tests/fixtures/date-local-time/date-local-time.hx
-status=0
-"$haxeon_hl" "$parity_output_dir/date-local-time.hl" || status=$?
-if [[ $status -ne 42 ]]; then
-	echo "date-local-time on HL expected exit 42, got $status" >&2
-	exit 1
-fi
-
 # Struct array places and Observable instrumentation also run on HashLink in both modes.
 for inline in 0 1; do
 	haxeon_compile $( ((inline)) || echo --no-inline ) --target=hl \
@@ -635,7 +618,7 @@ for inline in 0 1; do
 		haxeon_compile $( ((inline)) || echo --no-inline ) \
 			--target=hl --define=native-abi-target=portable-abi32 --define=managed_long32 \
 			--output="$parity_output_dir/$value_case-abi32-inline-$inline.hl" \
-			--entry="$value_case" --root=tests/programs "tests/programs/$value_case.hx"
+			--entry="$value_case" --root=tests/programs $(extra_root "$value_case") "tests/programs/$value_case.hx"
 		status=0
 			"$haxeon_hl" "$parity_output_dir/$value_case-abi32-inline-$inline.hl" || status=$?
 		if [[ $status -ne 42 ]]; then

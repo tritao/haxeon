@@ -4,8 +4,6 @@
 import std.wire.MessagePack;
 import std.wire.WireError;
 
-using Lambda;
-
 @:wire typedef Point = {
 	@:id(1) var x:Int;
 	@:id(2) var y:Int;
@@ -49,7 +47,7 @@ function lessThan(a:Int, b:Int):Bool
 function both(first:Bool, second:Bool):Bool
 	return first && second;
 
-function decodePoint(bytes:haxe.io.Bytes):Result<Point, Problem> {
+function decodePoint(bytes:std.bytes.Bytes):Result<Point, Problem> {
 	var point = try MessagePack.decode<Point>(bytes).mapErr(Problem.Wire);
 	return Ok(point);
 }
@@ -76,10 +74,8 @@ function main():Int {
 	var lengths = ["ab", "c"].map<Int>(text -> text.byteLength());
 	if (lengths[0] != 2 || lengths[1] != 1)
 		return 6;
-	// The array's own `fold<T, R>` and the extension `Lambda.foldi<A, B>` take their first type parameter from the receiver,
-	// so only the second is written.
-	if ([1, 2].fold<String>("", (text, item) -> text + item) != "12"
-		|| [1, 2].foldi<String>((item, text, index) -> text + item + index, "") != "1021")
+	// The array's own `fold<T, R>` takes its first type parameter from the receiver, so only the second is written.
+	if ([1, 2].fold<String>("", (text, item) -> text + item) != "12")
 		return 7;
 	var result:Result<Int, String> = Ok(4);
 	if (result.map<String>(n -> "v" + n).unwrapOr("none") != "v4")
@@ -90,7 +86,7 @@ function main():Int {
 		default:
 			return 9;
 	}
-	switch decodePoint(haxe.io.Bytes.alloc(0)) {
+	switch decodePoint(std.bytes.Bytes.alloc(0)) {
 		case Err(Wire(Truncated)):
 		default:
 			return 10;

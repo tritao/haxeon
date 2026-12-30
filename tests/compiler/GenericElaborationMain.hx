@@ -114,7 +114,7 @@ class GenericElaborationMain {
 				"}"
 			];
 		fresh(["Kept.hx" => kept, "Main.hx" => counted]);
-		Sys.println("PASS: a generic class's elaborated code survives warm rebuilds, and its boundaries name their type parameter");
+		println("PASS: a generic class's elaborated code survives warm rebuilds, and its boundaries name their type parameter");
 	}
 
 	static function compiler():Compiler {

@@ -3,6 +3,7 @@ import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
+import std.Exception;
 
 /**
  * Regression test for `IrOptionalScalarFlow` unboxing the optional-struct result of a `MethodCall` on an aliased
@@ -161,11 +162,11 @@ class NullableStructChainedOpsMain {
 		if (target == HashLink) {
 			var exit = GeneratedProgramRunner.exitCode(result);
 			if (exit != 42)
-				throw new haxe.Exception('Null<Struct> chained ops (inlining=$inlining) failed with exit $exit');
+				throw new Exception('Null<Struct> chained ops (inlining=$inlining) failed with exit $exit');
 		} else {
 			var bytes = new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes;
 			if (bytes.length == 0)
-				throw new haxe.Exception('Null<Struct> chained ops ($target) emitted empty Wasm module');
+				throw new Exception('Null<Struct> chained ops ($target) emitted empty Wasm module');
 		}
 	}
 
@@ -209,6 +210,6 @@ class NullableStructChainedOpsMain {
 		compileAndVerify(HashLink, false);
 		compileAndVerify(Wasm32, true);
 		compileAndVerify(WasmGc, true);
-		Sys.println("PASS: Null<Struct> safe-nav, chaining, coalescing, and short-circuit IR verification and execution");
+		println("PASS: Null<Struct> safe-nav, chaining, coalescing, and short-circuit IR verification and execution");
 	}
 }

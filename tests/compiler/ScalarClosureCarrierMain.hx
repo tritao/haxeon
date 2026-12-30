@@ -1,4 +1,5 @@
 import compiler.CompileOptions;
+import compiler.core.DynamicJson;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -9,6 +10,10 @@ import compiler.ir.IrSymbol;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 class ScalarClosureCarrierMain {
 	static function global(b:IrBuilder, name:String, type:IrType):IrValue {
 		var v = b.freshValue("v", type);
@@ -24,9 +29,9 @@ class ScalarClosureCarrierMain {
 		var p = new IrProgram("main");
 		build(p);
 		var message = "";
-		try compiler.ir.IrVerifier.verify(p) catch (error:Dynamic) message = Std.string(error);
+		try compiler.ir.IrVerifier.verify(p) catch (error:Dynamic) message = ValueText.of(error);
 		if (!message.contains(expected)) throw label + ": " + message;
-		Sys.println("PASS: " + label);
+		println("PASS: " + label);
 	}
 	static function checkVerifier():Void {
 		var carrier = IrValueLaneReference.type(),
@@ -43,7 +48,7 @@ class ScalarClosureCarrierMain {
 			b.finish("main", I32, Ordinary)
 		];
 		compiler.ir.IrVerifier.verify(p);
-		Sys.println("PASS: exact carrier argument through verified scalar closure");
+		println("PASS: exact carrier argument through verified scalar closure");
 		for (area in [false, true]) reject(area ? "native borrowing scalar prefix with result area"
 			: "native borrowing scalar prefix with carrier", p -> {
 				var type:IrType = area ? compiler.ir.passes.scalars.IrHlFrameStorage.AREA : carrier,
@@ -174,9 +179,9 @@ class ScalarClosureCarrierMain {
 		compiler.ir.passes.IrInliner.run(p, compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
 		compiler.ir.IrVerifier.verify(p);
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		if (root == null) root = "/tmp";
-		var stem = root + "/scalar-carrier-closure-" + Std.random(0x7fffffff), captures:Array<String>= [];
+		var stem = root + "/scalar-carrier-closure-" + SystemRandom.next(0x7fffffff), captures:Array<String>= [];
 		if (target == HashLink) {
 			p.natives = [
 				{name: "major", library: "std", symbol: "gc_major", arguments: [], result: Void},
@@ -222,36 +227,36 @@ class ScalarClosureCarrierMain {
 				wasmGcStress: target == Wasm32
 			}).bytes,
 			module = stem + (target == HashLink ? ".hl" : ".wasm");
-		sys.io.File.saveBytes(module, bytes);
+		HostFiles.writeBytes(module, bytes);
 		var output = "";
 		try {
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports,c=e.__allocation_count||e["haxeon.memory.allocation_count"];e.prepare();for(const n of [8,1024]){const before=c(),result=e.perform(n),allocated=c()-before;if(result!==42*n||allocated!==0)throw Error(JSON.stringify({n,result,allocated}));console.log(JSON.stringify({n,result,allocated}));}',
-				child = new sys.io.Process(target == HashLink ? TestHashLink.vm() : "node",
+				child = new TestProcess(target == HashLink ? TestHashLink.vm() : "node",
 					target == HashLink ? [module] : [
 						"-e",
 						js,
 						module
 					]),
-				error = child.stderr.readAll().toString(),
-				captured = child.stdout.readAll().toString(),
+				error = child.stderr.text(),
+				captured = child.stdout.text(),
 				status = child.exitCode();
 			child.close();
 			output = captured;
-			if (status != (target == HashLink ? 42 : 0)) throw Std.string(target) + " inline=" + inlineEnabled + " "
+			if (status != (target == HashLink ? 42 : 0)) throw ValueText.of(target) + " inline=" + inlineEnabled + " "
 				+ status + " " + error;
 			for (path in captures) {
-				var data:Dynamic = haxe.Json.parse(sys.io.File.getContent(path));
+				var data:Dynamic = DynamicJson.parse(HostFiles.readText(path));
 				if (data.allocations != 0) throw "Carrier closure allocated " + data.allocations;
 			}
 		} catch (error:Dynamic) {
-			for (path in captures) if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
-			if (sys.FileSystem.exists(module)) sys.FileSystem.deleteFile(module);
+			for (path in captures) if (HostFiles.exists(path)) HostFiles.deleteFile(path);
+			if (HostFiles.exists(module)) HostFiles.deleteFile(module);
 			throw error;
 		}
-		for (path in captures) sys.FileSystem.deleteFile(path);
-		sys.FileSystem.deleteFile(module);
-		Sys.println("PASS: " + target + " inline=" + inlineEnabled
+		for (path in captures) HostFiles.deleteFile(path);
+		HostFiles.deleteFile(module);
+		println("PASS: " + target + " inline=" + inlineEnabled
 			+ " exact carrier closure calls allocate zero at8/1024 " + output);
 	}
 }

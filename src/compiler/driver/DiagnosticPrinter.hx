@@ -128,12 +128,7 @@ class DiagnosticPrinter {
 		var found = places.file(projectPath);
 		var physical:String = if (found != null) found else if (!Paths.isAbsolute(projectPath)) {
 			var standard = Paths.join([request.stdlib, projectPath]);
-			if (DiskFiles.exists(standard))
-				standard;
-			else {
-				var compat = Paths.join([request.stdlib, "compat", projectPath]);
-				DiskFiles.exists(compat) ? compat : projectPath;
-			}
+			DiskFiles.exists(standard) ? standard : projectPath;
 		} else projectPath;
 		var directory = request.diagnosticDirectory;
 		if (directory == null || !DiskFiles.exists(physical))

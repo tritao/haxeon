@@ -1,6 +1,6 @@
 // Fields a loop both reads and writes are carried in locals (`IrLoopFieldCarry`): the object still has each value that was
 // stored when the loop traps, calls what writes the field, or writes it through another reference.
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 class Cursor {
 	public var at = 0;
@@ -51,7 +51,7 @@ function main():Int {
 	try {
 		short.fill(Bytes.alloc(7), 100);
 		return 2;
-	} catch (_:haxe.Exception) {}
+	} catch (_:Exception) {}
 	// The eighth store is outside: the position and the seed had moved past it.
 	if (short.at != 8 || short.seed == 42)
 		return 3;

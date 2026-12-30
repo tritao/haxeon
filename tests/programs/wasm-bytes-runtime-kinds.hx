@@ -27,7 +27,7 @@ class BytesIteratorCensus {
 	}
 	public static function allocateBytes(count:Int):Int {
 		var sum = 0;
-		for (_ in 0...count) sum += haxe.io.Bytes.alloc(4).length;
+		for (_ in 0...count) sum += std.bytes.Bytes.alloc(4).length;
 		return sum;
 	}
 }
@@ -35,13 +35,13 @@ function checkString(value:String):Bool {
 	var holder = new BytesKindHolder<BytesKindAnchor, String>(new BytesKindAnchor(1), value);
 	var view:BytesKindHolder<Dynamic, Dynamic>= holder;
 	var rejected = false;
-	try view.value = haxe.io.Bytes.ofString("wrong") catch (_:Dynamic) rejected = true;
+	try view.value = std.bytes.Bytes.ofString("wrong") catch (_:Dynamic) rejected = true;
 	if (!rejected || holder.value != value) return false;
 	view.value = value;
 	return holder.value == value;
 }
-function checkBytes(value:haxe.io.Bytes):Bool {
-	var holder = new BytesKindHolder<BytesKindAnchor, haxe.io.Bytes>(new BytesKindAnchor(1), value);
+function checkBytes(value:std.bytes.Bytes):Bool {
+	var holder = new BytesKindHolder<BytesKindAnchor, std.bytes.Bytes>(new BytesKindAnchor(1), value);
 	var view:BytesKindHolder<Dynamic, Dynamic>= holder;
 	var rejected = false;
 	try view.value = "wrong" catch (_:Dynamic) rejected = true;
@@ -50,21 +50,20 @@ function checkBytes(value:haxe.io.Bytes):Bool {
 	return holder.value == value;
 }
 function main():Int {
-	var original = haxe.io.Bytes.ofString("hello");
-	var slice = original.sub(1, 3), view = haxe.io.Bytes.view(original, 1, 3);
-	var input = new haxe.io.BytesInput(original);
-	var read = input.read(2), readString = input.readString(3);
-	var output = new haxe.io.BytesOutput();
+	var original = std.bytes.Bytes.ofString("hello");
+	var slice = original.sub(1, 3), view = std.bytes.Bytes.view(original, 1, 3);
+	var read = original.sub(0, 2), readString = original.getString(2, 3);
+	var output = new std.bytes.BytesWriter();
 	output.writeString("hello");
-	var produced = output.getBytes();
-	var distinctA:Dynamic = haxe.io.Bytes.ofString("same"), distinctB:Dynamic = haxe.io.Bytes.ofString("same");
+	var produced = output.toBytes();
+	var distinctA:Dynamic = std.bytes.Bytes.ofString("same"), distinctB:Dynamic = std.bytes.Bytes.ofString("same");
 	if (distinctA == distinctB) return 4;
-	if (!checkBytes(haxe.io.Bytes.alloc(4)) || !checkBytes(original) || !checkBytes(slice)
+	if (!checkBytes(std.bytes.Bytes.alloc(4)) || !checkBytes(original) || !checkBytes(slice)
 		|| !checkBytes(view) || !checkBytes(read) || !checkBytes(produced)) return 1;
 	if (!checkString("literal") || !checkString(original.toString()) || !checkString(original.getString(1, 3))
 		|| !checkString(readString) || !checkString("hel" + "lo") || !checkString("hello".utf8Bytes().slice(1, 4)))
 		return 2;
-	for (i in 0...64) haxe.io.Bytes.alloc(i);
+	for (i in 0...64) std.bytes.Bytes.alloc(i);
 	if (view.get(0) != 101 || view.get(2) != 108 || read.toString() != "he" || readString != "llo") return 3;
 	return 42;
 }

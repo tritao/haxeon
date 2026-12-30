@@ -4,7 +4,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.runtime.ValueLaneNativeSource;
-import sys.io.File;
+import platform.HostFiles;
 
 /** Native and Wasm policy cannot silently diverge when the portable SSA changes. */
 class ValueLaneRuntimeMain {
@@ -12,7 +12,7 @@ class ValueLaneRuntimeMain {
 		IrValueLaneRuntime.program(); // Includes full SSA and native signature verification.
 		IrValueLaneRuntime.program(false);
 		var expected = ValueLaneNativeSource.generate();
-		if (expected != File.getContent("native/runtime/value_lane_policy.h"))
+		if (expected != HostFiles.readText("native/runtime/value_lane_policy.h"))
 			throw "Regenerate native/runtime/value_lane_policy.h with compiler.driver.GenerateValueLaneRuntime";
 		if (expected != ValueLaneNativeSource.generate()) throw "Lane policy generation must be deterministic";
 		// Absent optional payloads must clear their storage without inventing a null type handle.
@@ -37,6 +37,6 @@ class ValueLaneRuntimeMain {
 			program.natives = factory.natives().concat(factory.helpers.natives());
 			compiler.ir.IrVerifier.verify(program);
 		}
-		Sys.println("PASS: portable lane policy verifies and its native C artifact is current and deterministic");
+		println("PASS: portable lane policy verifies and its native C artifact is current and deterministic");
 	}
 }

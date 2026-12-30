@@ -8,6 +8,7 @@ import compiler.ir.codec.IrFunctionTable;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.semantic.DeclarationOwners;
+import runtime.ValueText;
 
 /**
  * Per-section metadata persisted alongside `StoredHlSections`, sufficient to decide whether a section is unchanged on a
@@ -144,7 +145,7 @@ class HlSectionManifest {
 			d.string(e.name);
 			d.bool(e.isRecursive == true);
 			d.bool(e.inlineStorage != null);
-			d.string(e.inlineStorage == null ? "" : Std.string(e.inlineStorage));
+			d.string(e.inlineStorage == null ? "" : ValueText.of(e.inlineStorage));
 			var group = lifetimeGroupOf(e.name);
 			d.string(group == null ? "" : group);
 			d.int(e.cases.length);
@@ -172,7 +173,7 @@ class HlSectionManifest {
 		for (obj in program.objects) {
 			d.string(obj.name);
 			d.bool(obj.isValue);
-			d.string(obj.base == null ? "" : Std.string(obj.base));
+			d.string(obj.base == null ? "" : ValueText.of(obj.base));
 			d.bool(obj.base != null);
 			var cid = classIds.get(obj.name);
 			d.int(cid == null ? -1 : cid);
@@ -266,7 +267,7 @@ class HlSectionManifest {
 				digestArgumentMode(d, mode);
 		}
 		var entryKeys = [for (key in typedEntries.keys()) key];
-		entryKeys.sort(Reflect.compare);
+		std.Comparison.sort(entryKeys);
 		d.int(entryKeys.length);
 		for (key in entryKeys) {
 			d.string(key);
@@ -289,7 +290,7 @@ class HlSectionManifest {
 			modules:Map<String, Int>):HlSectionFingerprint {
 		var d = new WideDigest();
 		var declNames = [for (name => _ in declarations) name];
-		declNames.sort(Reflect.compare);
+		std.Comparison.sort(declNames);
 		d.int(declNames.length);
 		for (name in declNames) {
 			d.string(name);
@@ -297,7 +298,7 @@ class HlSectionManifest {
 			d.string(owner == null ? "" : owner);
 		}
 		var modNames = [for (name in modules.keys()) name];
-		modNames.sort(Reflect.compare);
+		std.Comparison.sort(modNames);
 		d.int(modNames.length);
 		for (name in modNames)
 			d.string(name);
@@ -469,7 +470,7 @@ class HlSectionManifest {
 				output.text(globalName);
 		}
 		var modNames = [for (name in manifest.moduleHashes.keys()) name];
-		modNames.sort(Reflect.compare);
+		std.Comparison.sort(modNames);
 		output.count(modNames.length);
 		for (name in modNames) {
 			output.text(name);

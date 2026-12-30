@@ -47,6 +47,6 @@ class DeferControlMain {
 			throw "Terminal disposal did not survive IR serialization";
 		if (IrBodyCodec.encode(IrFunction.ofBody(restored)).compare(bytes) != 0)
 			throw "A decoded cleanup function encodes differently";
-		Sys.println('PASS: deferred control transfers stay inside their own body');
+		println('PASS: deferred control transfers stay inside their own body');
 	}
 }

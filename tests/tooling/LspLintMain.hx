@@ -12,6 +12,7 @@ import lint.TypedLint;
 import platform.HostFiles;
 import runtime.DynamicAccess;
 import runtime.ValueText;
+import std.Exception;
 import std.bytes.Bytes;
 import std.fs.FileTree;
 import std.process.Environment;
@@ -961,7 +962,7 @@ class LspLintMain {
 			'version = 1\nmembers = ["app"]\n\n[defaults.lint]\nenable = ['
 			+ [for (rule in ModuleLint.RULES) '"$rule"'].join(", ") + ']\ndisable = ["default"]\n$workspace');
 		HostFiles.writeText(Paths.join([root, "app", "haxeon.toml"]),
-			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "app"\n$manifest');
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n$manifest');
 		HostFiles.writeText(Paths.join([root, "app", "src", "app", "Handle.hx"]), HANDLE.join("\n"));
 		HostFiles.writeText(path, source);
 		return {root: root, path: path, uri: FileUri.fromPath(path)};
@@ -1083,7 +1084,7 @@ class LspLintMain {
 		var lines = ["package app;", "", "function main():Void {", "\ttrace(0);", "}", ""];
 		for (index in 0...150) {
 			lines.push('function f$index():Int {');
-			lines.push('\tthrow "text$index"; // throw-non-exception');
+			lines.push('\tthrow $index; // throw-non-exception');
 			lines.push("}");
 		}
 		lines.push("class Statics {");

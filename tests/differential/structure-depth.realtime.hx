@@ -36,15 +36,15 @@ class Main {
 
 	static function main() {
 		var measure:Measure = {size: 3, pet: new Dog()};
-		Sys.println(describe(measure));
+		println(describe(measure));
 		var counter = {count: 1};
 		var view:ReadOnlyCount = counter;
 		counter.count = 2;
-		Sys.println(view.count);
+		println(view.count);
 		var optional:{?count:Int} = counter;
-		Sys.println(optional.count);
+		println(optional.count);
 		var empty:{?count:Int} = {};
 		var required:{count:Int} = empty;
-		Sys.println(required.count);
+		println(required.count);
 	}
 }

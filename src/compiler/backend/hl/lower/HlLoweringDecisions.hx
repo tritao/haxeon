@@ -11,6 +11,7 @@ import compiler.ir.IrBody;
 import compiler.ir.IrIntrinsic;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrValueId;
+import runtime.NumberText;
 
 /** A C value as an ordinary C call's signature string names it, the runtime's `haxeon_native_type` (`native_call.c`). */
 enum abstract CValueCode(Int) from Int to Int {
@@ -423,7 +424,7 @@ class HlLoweringDecisions {
 			codes:Array<CValueCode> = [];
 		if (argumentText != "")
 			for (part in argumentText.split(",")) {
-				var code = Std.parseInt(part);
+				var code = NumberText.parseIntPrefix(part);
 				if (code == null)
 					return null;
 				codes.push(code);
@@ -434,7 +435,7 @@ class HlLoweringDecisions {
 			if (!directMode(native.argumentModes[index], native.arguments[index])
 				|| !directValue(codes[index], native.arguments[index]))
 				return null;
-		var result:Null<Int> = Std.parseInt(signature.slice(signature.indexAfter(separator)));
+		var result:Null<Int> = NumberText.parseIntPrefix(signature.slice(signature.indexAfter(separator)));
 		if (result == null)
 			return null;
 		// A Bytes result is made from the returned pointer, its length and its ownership: the dispatch's work, until the projection

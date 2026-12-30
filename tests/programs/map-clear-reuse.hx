@@ -69,7 +69,7 @@ function main():Int {
 				failures += 1;
 			seen++;
 		}
-		if (seen != count || total != Std.int((count * (count - 1) / 2) + round * 1000 * count))
+		if (seen != count || total != Math.trunc((count * (count - 1) / 2) + round * 1000 * count))
 			failures += 2;
 		if (round > 0 && ints.exists((round - 1) * 1000))
 			failures += 4;

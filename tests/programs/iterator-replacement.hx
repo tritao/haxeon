@@ -1,5 +1,7 @@
 // Local array iterators become an array and a position; aliasing, reassignment, resuming and live array changes must behave as before.
 // Expected values come from stock Haxe/HL.
+import runtime.ValueText;
+
 class Item {
 	public var weight:Int;
 
@@ -209,7 +211,7 @@ function main():Int {
 		"18", "0", "6606", "1802", "1209", "3009", "123", "35", "abcde", "12", "13", "4", "92", "1191"
 	];
 	for (index in 0...expected.length)
-		if (Std.string(r[index]) != expected[index])
+		if (ValueText.of(r[index]) != expected[index])
 			return index + 1;
 	return 42;
 }

@@ -34,13 +34,9 @@ class ThrownValue {
 			span:SourceSpan):TypedExprId {
 		var valueType = b.exprTypeAt(valueId);
 		session.nullSafety.checkThrowId(b, valueId, span);
-		// In pure Haxeon (outside `compat = ["haxe"]`), throwing a String lowers directly to `new Exception(expr)`
-		// at the throw site: real stack trace, no `ValueException` double-wrapping, and no `W1010` warning.
-		// When a dependency requires `compat = ["haxe"]` (e.g. `haxeon-compiler`), pure-Haxeon packages in the
-		// same build keep String-to-Exception lowering so they do not spuriously emit `W1010`.
-		final compatThrow = session.env.compatHaxe
-			&& (session.declarations.sourcePackages.isCompatHaxe(span.file.physicalPath) ?? true);
-		if (!compatThrow && isString(valueType) && session.hasClass(StdlibNames.EXCEPTION)
+		// Throwing a String lowers directly to `new Exception(expr)` at the throw site: real stack trace, no `ValueException`
+		// double-wrapping, and no `W1010` warning.
+		if (isString(valueType) && session.hasClass(StdlibNames.EXCEPTION)
 			&& !inAbstractMethod(session) && session.currentContext.generatedDepth == 0) {
 			var constructor = session.signatureOf(StdlibNames.EXCEPTION + ".new");
 			if (constructor != null && constructor.arguments.length >= 1) {

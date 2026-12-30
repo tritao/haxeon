@@ -104,6 +104,6 @@ class IrVerifyStageMain {
 		catch (error:InternalError)
 			rejected = error.message.contains("payload-free");
 		expect(rejected, "a function holding a tag of an enum that took a payload was not checked again");
-		Sys.println("PASS: function verification is reused only while the function and everything it read are unchanged");
+		println("PASS: function verification is reused only while the function and everything it read are unchanged");
 	}
 }

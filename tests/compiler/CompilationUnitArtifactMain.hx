@@ -1,4 +1,5 @@
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.modules.CompilationUnitArtifact;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitImplementation;
@@ -10,11 +11,12 @@ import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitCodec;
-import haxe.io.Bytes;
-import haxe.io.Path;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.bytes.Bytes;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * Round-trip, determinism, interface-digest stability, and cache resilience tests for
@@ -74,7 +76,7 @@ class CompilationUnitArtifactMain {
 		var encoded = CompilationUnitCodec.encode(artifact);
 		var decoded = CompilationUnitCodec.decode(encoded);
 		assert(decoded.equals(artifact), "large shared payload and following sections must round-trip");
-		var stored = File.getBytes(cache.store(artifact));
+		var stored = HostFiles.readBytes(cache.store(artifact));
 		assert(CompilationUnitArtifact.sameBytes(stored, encoded), "file and in-memory encoders must agree");
 		payload.set(0, 99);
 		assert(CompilationUnitCodec.decode(encoded).equals(decoded), "encoded bytes must own their payload");
@@ -129,13 +131,13 @@ class CompilationUnitArtifactMain {
 	}
 
 	static function testCacheStoreLoadAndResilience():Void {
-		var tmpRoot = Path.join([
-			Sys.getEnv("TMPDIR") ?? "/tmp",
-			'haxeon-cua-test-${Std.int(Sys.time() * 1000)}-${Std.random(1000000)}'
+		var tmpRoot = Paths.join([
+			Environment.variable("TMPDIR") ?? "/tmp",
+			'haxeon-cua-test-${Math.trunc(Clock.unixTime() * 1000)}-${SystemRandom.next(1000000)}'
 		]);
 		var cache = new CompilationUnitCache(tmpRoot);
 		try {
-			testLargePayload(new CompilationUnitCache(Path.join([tmpRoot, "large"])));
+			testLargePayload(new CompilationUnitCache(Paths.join([tmpRoot, "large"])));
 			var artifact = buildSampleArtifact(false);
 			var key = artifact.header.cacheKey;
 			var unitName = artifact.header.unitName;
@@ -148,14 +150,14 @@ class CompilationUnitArtifactMain {
 			// Atomic store and reload.
 			var storedPath = cache.store(artifact);
 			assert(cache.hasUnitDirectory(unitName), "stored unit must be discoverable");
-			assert(FileSystem.exists(storedPath), "stored artifact file must exist");
+			assert(HostFiles.exists(storedPath), "stored artifact file must exist");
 			assert(cache.exists(unitName, key), "stored artifact must report exists");
-			assert(StringTools.endsWith(storedPath, CompilationUnitCache.FILE_EXTENSION),
+			assert(storedPath.endsWith(CompilationUnitCache.FILE_EXTENSION),
 				"stored artifact path must end with .hxcu");
 
 			// Verify no leftover temp files in unit directory.
-			var unitDir = Path.directory(storedPath);
-			for (entry in FileSystem.readDirectory(unitDir))
+			var unitDir = Paths.directory(storedPath);
+			for (entry in HostFiles.readDirectory(unitDir))
 				assert(!entry.contains(".tmp."), 'unexpected leftover temp file: $entry');
 
 			var reloaded = cache.load(unitName, key);
@@ -166,30 +168,30 @@ class CompilationUnitArtifactMain {
 			assert(cache.load(unitName, wrongKey) == null, "wrong key lookup must return null");
 
 			// 1. Corrupt byte in body -> checksum mismatch -> returns null cleanly.
-			var originalBytes = File.getBytes(storedPath);
+			var originalBytes = HostFiles.readBytes(storedPath);
 			var corrupted = Bytes.alloc(originalBytes.length);
 			corrupted.blit(0, originalBytes, 0, originalBytes.length);
 			var flipPos = originalBytes.length - 1;
 			corrupted.set(flipPos, corrupted.get(flipPos) ^ 0x5A);
-			File.saveBytes(storedPath, corrupted);
+			HostFiles.writeBytes(storedPath, corrupted);
 			assert(cache.load(unitName, key) == null, "corrupted artifact must return null");
 
 			// 2. Truncated file -> returns null cleanly.
-			File.saveBytes(storedPath, originalBytes.sub(0, 12));
+			HostFiles.writeBytes(storedPath, originalBytes.sub(0, 12));
 			assert(cache.load(unitName, key) == null, "truncated artifact must return null");
 
 			// 3. Version mismatch -> returns null cleanly.
 			var wrongVersion = Bytes.alloc(originalBytes.length);
 			wrongVersion.blit(0, originalBytes, 0, originalBytes.length);
 			wrongVersion.setInt32(4, CompilationUnitArtifact.FORMAT_VERSION + 99);
-			File.saveBytes(storedPath, wrongVersion);
+			HostFiles.writeBytes(storedPath, wrongVersion);
 			assert(cache.load(unitName, key) == null, "version-mismatched artifact must return null");
 
 			// 4. Bad magic -> returns null cleanly.
 			var wrongMagic = Bytes.alloc(originalBytes.length);
 			wrongMagic.blit(0, originalBytes, 0, originalBytes.length);
 			wrongMagic.setInt32(0, 0x12345678);
-			File.saveBytes(storedPath, wrongMagic);
+			HostFiles.writeBytes(storedPath, wrongMagic);
 			assert(cache.load(unitName, key) == null, "bad-magic artifact must return null");
 
 			// 5. Tampered header interfaceDigest (re-encoded with valid checksum, wrong interfaceDigest) -> returns null.
@@ -199,7 +201,7 @@ class CompilationUnitArtifactMain {
 				artifact.header.cacheKey);
 			var tampered = new CompilationUnitArtifact(badHeader, artifact.unitInterface, artifact.implementation,
 				artifact.tables);
-			File.saveBytes(storedPath, CompilationUnitCodec.encode(tampered));
+			HostFiles.writeBytes(storedPath, CompilationUnitCodec.encode(tampered));
 			assert(cache.load(unitName, key) == null, "artifact with mismatched interfaceDigest must return null");
 
 			// 6. Overwriting with valid artifact restores clean load.
@@ -211,31 +213,31 @@ class CompilationUnitArtifactMain {
 			assert(cache.remove(unitName, key), "remove must delete existing artifact");
 			assert(!cache.exists(unitName, key), "removed artifact must no longer exist");
 		} catch (error:Dynamic) {
-			if (FileSystem.exists(tmpRoot))
+			if (HostFiles.exists(tmpRoot))
 				FileTree.removeAll(tmpRoot).unwrap();
 			throw error;
 		}
-		if (FileSystem.exists(tmpRoot))
+		if (HostFiles.exists(tmpRoot))
 			FileTree.removeAll(tmpRoot).unwrap();
 	}
 
 	static function testCachePrune():Void {
-		var tmpRoot = Path.join([
-			Sys.getEnv("TMPDIR") ?? "/tmp",
-			'haxeon-cua-prune-${Std.int(Sys.time() * 1000)}-${Std.random(1000000)}'
+		var tmpRoot = Paths.join([
+			Environment.variable("TMPDIR") ?? "/tmp",
+			'haxeon-cua-prune-${Math.trunc(Clock.unixTime() * 1000)}-${SystemRandom.next(1000000)}'
 		]);
 		try {
 			// 1. Missing directory and empty directory are safe no-ops.
-			var missingCache = new CompilationUnitCache(Path.join([tmpRoot, "does-not-exist"]));
+			var missingCache = new CompilationUnitCache(Paths.join([tmpRoot, "does-not-exist"]));
 			assert(missingCache.prune() == 0, "prune on missing directory must return 0");
 
-			FileSystem.createDirectory(tmpRoot);
-			var emptyDir = Path.join([tmpRoot, "empty"]);
-			FileSystem.createDirectory(emptyDir);
+			HostFiles.createDirectory(tmpRoot);
+			var emptyDir = Paths.join([tmpRoot, "empty"]);
+			HostFiles.createDirectory(emptyDir);
 			assert(new CompilationUnitCache(emptyDir).prune() == 0, "prune on empty directory must return 0");
 
 			// 2. Per-unit cap with deterministic (mtime, filename) eviction.
-			var perUnitCache = new CompilationUnitCache(Path.join([tmpRoot, "per-unit"]));
+			var perUnitCache = new CompilationUnitCache(Paths.join([tmpRoot, "per-unit"]));
 			var pkgAArtifacts:Array<CompilationUnitArtifact> = [];
 			for (i in 0...5) {
 				var art = buildUnitVariant("pkgA", 'v$i', 64);
@@ -253,11 +255,11 @@ class CompilationUnitArtifactMain {
 			pkgAOrdered.sort((left, right) -> {
 				var leftPath = perUnitCache.artifactPath("pkgA", left.header.cacheKey);
 				var rightPath = perUnitCache.artifactPath("pkgA", right.header.cacheKey);
-				var leftMtime = FileSystem.stat(leftPath).mtime.getTime();
-				var rightMtime = FileSystem.stat(rightPath).mtime.getTime();
+				var leftMtime = HostFiles.status(leftPath).modifiedMilliseconds;
+				var rightMtime = HostFiles.status(rightPath).modifiedMilliseconds;
 				if (leftMtime != rightMtime)
 					return leftMtime < rightMtime ? -1 : 1;
-				return Reflect.compare(left.header.cacheKey.toHex(), right.header.cacheKey.toHex());
+				return std.Comparison.compare(left.header.cacheKey.toHex(), right.header.cacheKey.toHex());
 			});
 
 			var removedPerUnit = perUnitCache.prune(2, 512 * 1024 * 1024);
@@ -273,7 +275,7 @@ class CompilationUnitArtifactMain {
 					"pkgB artifacts under cap must not be evicted");
 
 			// 3. keepKeys protection (raw hex key and unit/keyHex) under both per-unit and byte caps.
-			var keepCache = new CompilationUnitCache(Path.join([tmpRoot, "keep-keys"]));
+			var keepCache = new CompilationUnitCache(Paths.join([tmpRoot, "keep-keys"]));
 			var pkgCArtifacts:Array<CompilationUnitArtifact> = [];
 			for (i in 0...4) {
 				var art = buildUnitVariant("pkgC", 'c$i', 64);
@@ -284,11 +286,11 @@ class CompilationUnitArtifactMain {
 			pkgCOrdered.sort((left, right) -> {
 				var leftPath = keepCache.artifactPath("pkgC", left.header.cacheKey);
 				var rightPath = keepCache.artifactPath("pkgC", right.header.cacheKey);
-				var leftMtime = FileSystem.stat(leftPath).mtime.getTime();
-				var rightMtime = FileSystem.stat(rightPath).mtime.getTime();
+				var leftMtime = HostFiles.status(leftPath).modifiedMilliseconds;
+				var rightMtime = HostFiles.status(rightPath).modifiedMilliseconds;
 				if (leftMtime != rightMtime)
 					return leftMtime < rightMtime ? -1 : 1;
-				return Reflect.compare(left.header.cacheKey.toHex(), right.header.cacheKey.toHex());
+				return std.Comparison.compare(left.header.cacheKey.toHex(), right.header.cacheKey.toHex());
 			});
 			var keepKeys:Map<String, Bool> = [];
 			keepKeys.set(pkgCOrdered[0].header.cacheKey.toHex(), true);
@@ -313,7 +315,7 @@ class CompilationUnitArtifactMain {
 				"both protected keys must survive global byte cap");
 
 			// 4. Global maxTotalBytes cap across multiple units.
-			var byteCache = new CompilationUnitCache(Path.join([tmpRoot, "byte-cap"]));
+			var byteCache = new CompilationUnitCache(Paths.join([tmpRoot, "byte-cap"]));
 			var allArts:Array<CompilationUnitArtifact> = [];
 			var sizes:Array<Int> = [];
 			for (u in ["unit1", "unit2"]) {
@@ -321,7 +323,7 @@ class CompilationUnitArtifactMain {
 					var art = buildUnitVariant(u, 'payload-$u-$i', 512);
 					var path = byteCache.store(art);
 					allArts.push(art);
-					sizes.push(FileSystem.stat(path).size);
+					sizes.push(HostFiles.status(path).size);
 				}
 			}
 			var singleSize = sizes[0];
@@ -332,9 +334,9 @@ class CompilationUnitArtifactMain {
 			var remainingCount = 0;
 			for (art in allArts) {
 				var p = byteCache.artifactPath(art.header.unitName, art.header.cacheKey);
-				if (FileSystem.exists(p)) {
+				if (HostFiles.exists(p)) {
 					remainingCount++;
-					remainingBytes += FileSystem.stat(p).size;
+					remainingBytes += HostFiles.status(p).size;
 					assert(byteCache.load(art.header.unitName, art.header.cacheKey) != null,
 						"surviving artifact after byte-cap prune must load cleanly");
 				}
@@ -342,11 +344,11 @@ class CompilationUnitArtifactMain {
 			assert(remainingCount == 2 && remainingBytes <= byteBudget,
 				'expected 2 remaining artifacts within budget $byteBudget, got $remainingCount ($remainingBytes bytes)');
 		} catch (error:Dynamic) {
-			if (FileSystem.exists(tmpRoot))
+			if (HostFiles.exists(tmpRoot))
 				FileTree.removeAll(tmpRoot).unwrap();
 			throw error;
 		}
-		if (FileSystem.exists(tmpRoot))
+		if (HostFiles.exists(tmpRoot))
 			FileTree.removeAll(tmpRoot).unwrap();
 	}
 

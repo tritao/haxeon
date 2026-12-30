@@ -39,8 +39,7 @@ function main() {
 	// program cases further down still build in development mode, which covers its metadata.
 	var toolMode = "--build-mode=" + Script.output(Script.haxeon(), ["dev", "tool-build-mode"]).trim();
 	var arguments = [
-		toolMode, "--compat=haxe", "--entry=compiler.driver.CompilerMain", "--root=src", "--root=stdlib",
-		"--root=stdlib/compat", '--sources-file=$sources'
+		toolMode, "--entry=compiler.driver.CompilerMain", "--root=src", "--root=stdlib", '--sources-file=$sources'
 	];
 
 	var previous = seedCompiler;
@@ -63,8 +62,7 @@ function main() {
 			{
 				command: hl,
 				arguments: [
-					'$work/stage-1.hl', toolMode, "--compat=haxe", '--entry=$entry', "--root=src", "--root=stdlib",
-					"--root=stdlib/compat",
+					'$work/stage-1.hl', toolMode, '--entry=$entry', "--root=src", "--root=stdlib",
 					"--package-root=std.document=packages/document/src", "--escaping-closures=packages/document/src",
 					"--package-root=std.expression=packages/expression/src",
 					"--escaping-closures=packages/expression/src",

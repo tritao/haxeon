@@ -1,12 +1,13 @@
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.runtime.CompilerIntrinsics;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.ValueText;
+import std.process.Environment;
 
 private typedef Declaration = {
 	final symbol:String;
@@ -47,7 +48,7 @@ class RuntimeNativeContractMain {
 		agree(wasm, "Wasm");
 
 		var prims:Map<String, Bool> = [];
-		for (name in cli.RuntimeLibrary.definedIn([for (file in runtimeSources()) File.getContent(file)]))
+		for (name in cli.RuntimeLibrary.definedIn([for (file in runtimeSources()) HostFiles.readText(file)]))
 			prims.set(name, true);
 		// Made by the compiler per program, from the program's classes and enums (IrTypeDescriptors.ofValues).
 		var generated:Map<String, Bool> =
@@ -69,10 +70,10 @@ class RuntimeNativeContractMain {
 				fail('${declaration.where} declares ${declaration.symbol}, which Wasm GC does not lower');
 
 		if (failures > 0) {
-			Sys.println('FAIL: $failures runtime native declarations break the contract');
-			Sys.exit(1);
+			println('FAIL: $failures runtime native declarations break the contract');
+			Environment.exit(1);
 		}
-		Sys.println('PASS: ${hashLink.length} HashLink and ${wasm.length} Wasm std natives are declared once each, agree, '
+		println('PASS: ${hashLink.length} HashLink and ${wasm.length} Wasm std natives are declared once each, agree, '
 			+ 'and HashLink and Wasm GC implement them');
 	}
 
@@ -104,7 +105,7 @@ class RuntimeNativeContractMain {
 		}
 		var result:Array<Declaration> = [];
 		for (path in sources("stdlib")) {
-			var file = new SourceFile(path, File.getContent(path));
+			var file = new SourceFile(path, HostFiles.readText(path));
 			if (ConditionalCompilation.stops(file, defines))
 				continue;
 			var conditional = ConditionalCompilation.process(file, defines),
@@ -119,7 +120,7 @@ class RuntimeNativeContractMain {
 				if (symbol != null)
 					result.push({
 						symbol: symbol,
-						types: [for (argument in fn.arguments) Std.string(argument.type)].join(", "),
+						types: [for (argument in fn.arguments) ValueText.of(argument.type)].join(", "),
 						pure: hasMetadata(fn, "pure"),
 						where: '$path ${fn.name}'
 					});
@@ -153,27 +154,27 @@ class RuntimeNativeContractMain {
 	static function runtimeSources():Array<String>
 		return [
 			for (directory in ["native/runtime", "native/ffi"])
-				for (name in FileSystem.readDirectory(directory))
-				if (StringTools.endsWith(name, ".c"))
-				Path.join([directory, name])
+				for (name in HostFiles.readDirectory(directory))
+				if (name.endsWith(".c"))
+				Paths.join([directory, name])
 		];
 
 	static function sources(directory:String):Array<String> {
 		var result:Array<String> = [];
-		for (name in FileSystem.readDirectory(directory)) {
-			var path = Path.join([directory, name]);
-			if (FileSystem.isDirectory(path))
+		for (name in HostFiles.readDirectory(directory)) {
+			var path = Paths.join([directory, name]);
+			if (HostFiles.isDirectory(path))
 				result = result.concat(sources(path));
-			else if (StringTools.endsWith(name, ".hx"))
+			else if (name.endsWith(".hx"))
 				result.push(path);
 		}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
 	static function fail(message:String):Void {
 		failures++;
 		if (failures <= 40)
-			Sys.println("  " + message);
+			println("  " + message);
 	}
 }

@@ -1,3 +1,4 @@
+import std.Exception;
 // Reads and writes of a struct array's elements, which the HashLink backends make inline, checking an element once for the
 // accesses of it that follow (docs/design/UNBOXED_STRUCT_ARRAYS.md), and which read one field without copying the element
 // (`IrValueArrayProjection`). What must stay true: an element that is a copy keeps its values, a check is made again after anything

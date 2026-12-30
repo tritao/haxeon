@@ -22,7 +22,7 @@ class CompilerArguments {
 		"--ffi-projection", "--ffi-owner", "--define", "--dump-function", "--session", "--verbosity",
 		"--diagnostic-format", "--color",
 		"--diagnostic-directory", "--stdlib", "--wasm-memory-base", "--wasm-memory-contract", "--export",
-		"--null-safety", "--compat", "--no-compat"
+		"--null-safety"
 	];
 
 	public static function parse(arguments:Array<String>):CompilerRequest {
@@ -313,7 +313,6 @@ class CompilerArguments {
 			wasmGcStress: wasmGcStress,
 			wasmRuntimeNeutral: wasmRuntimeNeutral,
 			options: options,
-			compatHaxe: options.compatHaxe,
 			session: session,
 			verbosity: verbosity,
 			diagnosticFormat: diagnosticFormat,

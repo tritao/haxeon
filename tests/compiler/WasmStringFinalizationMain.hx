@@ -10,6 +10,9 @@ import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrPosition;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** The stringifier is built once, complete, in its own slot: an orphan copy duplicated the whole of it. */
 @:access(compiler.backend.wasm.gc.WasmGcModuleBuilder)
@@ -84,7 +87,7 @@ class WasmStringFinalizationMain {
 		}
 		if (instructionCount(1) != instructionCount(100))
 			throw "Enum constructors grew the shared Wasm32 formatter";
-		Sys.println("PASS: enum constructors do not grow the shared Wasm32 formatter");
+		println("PASS: enum constructors do not grow the shared Wasm32 formatter");
 	}
 
 	static function checkSharedGcFormatter():Void {
@@ -128,7 +131,7 @@ class WasmStringFinalizationMain {
 		}
 		if (instructionCount(1, 1) != instructionCount(100, 1) || instructionCount(1, 1) != instructionCount(1, 100))
 			throw "Enum constructors grew the shared Wasm GC formatter";
-		Sys.println("PASS: enum types and constructors do not grow the shared Wasm GC formatter");
+		println("PASS: enum types and constructors do not grow the shared Wasm GC formatter");
 	}
 
 	/** Formatter data types must not alter the recursive group that defines enum identity. */
@@ -140,7 +143,7 @@ class WasmStringFinalizationMain {
 		var plan = new compiler.backend.wasm.gc.WasmGcTypePlan(program),
 			module = new WasmModule();
 		plan.addTo(module);
-		function encodeGroup():haxe.io.Bytes {
+		function encodeGroup():std.bytes.Bytes {
 			var isolated = new WasmModule();
 			isolated.types.push(module.types[0]);
 			return compiler.backend.wasm.WasmEncoder.encode(isolated);
@@ -157,7 +160,7 @@ class WasmStringFinalizationMain {
 			default:
 				throw "Stringification changed the Wasm GC enum payload layout";
 		}
-		Sys.println("PASS: enum stringification preserves the Wasm GC recursive type group and payload fields");
+		println("PASS: enum stringification preserves the Wasm GC recursive type group and payload fields");
 	}
 
 	/** Both backends consume one logical selection and intern equal kind/tag sequences. */
@@ -189,7 +192,7 @@ class WasmStringFinalizationMain {
 			throw "Enum string descriptor selection or interning is inconsistent";
 		if (model.names().join("|") != "First(|Second(|Other(|Empty|Same|Same|Same")
 			throw "Enum string descriptor names or tags are inconsistent";
-		Sys.println("PASS: shared enum string descriptors select names and intern matching field kinds");
+		println("PASS: shared enum string descriptors select names and intern matching field kinds");
 	}
 
 	/** The compact table must also support modules exceeding 16-bit offsets or table slots. */
@@ -202,13 +205,13 @@ class WasmStringFinalizationMain {
 				["E" => matcher]);
 		}
 		var small = make("Short", 17),
-			bigName = make(StringTools.lpad("X", "x", 70000), 17),
+			bigName = make("X".padStart(70000, "x"), 17),
 			bigSlot = make("Short", 70000);
 		if (!small.narrow || bigName.narrow || bigSlot.narrow)
 			throw "Wrong enum descriptor word width";
 		if (small.bytes.getUInt16(8) != 17 || bigSlot.bytes.getInt32(16) != 70000)
 			throw "Enum descriptor slot was truncated";
-		Sys.println("PASS: enum descriptor slots and long names retain their full width");
+		println("PASS: enum descriptor slots and long names retain their full width");
 	}
 
 	/** Distinct logical tag types must not share a descriptor because their names contain separators. */
@@ -241,33 +244,31 @@ class WasmStringFinalizationMain {
 			second = table.bytes.getUInt16((casesAt + 4) * 2);
 		if (first == second)
 			throw "Distinct enum tag descriptors were merged";
-		Sys.println("PASS: enum tag descriptor keys distinguish separator-containing names");
+		println("PASS: enum tag descriptor keys distinguish separator-containing names");
 	}
 
 	/** Exercise the wide descriptor encoding in an actual GC module. */
 	static function checkGcWideDescriptorExecution():Void {
-		var name = StringTools.lpad("X", "x", 65536);
+		var name = "X".padStart(65536, "x");
 		var session = new compiler.Compiler("stdlib");
 		session.configure("enum-string-wide", "enum-string-wide",
 			compiler.backend.BackendTargets.defines("wasm-gc"));
 		// Std.string of a Dynamic is the dynamic stringifier whose wide descriptors this executes.
-		session.options = new CompileOptions({compatHaxe: true});
 		session.update("Main.hx",
-			'enum LongName { $name(v:Int); } function main():Int { var value:Dynamic = $name(7); return Std.string(value).byteLength() == 65539 ? 42 : 1; }');
+			'enum LongName { $name(v:Int); } function main():Int { var value:Dynamic = $name(7); return runtime.ValueText.of(value).byteLength() == 65539 ? 42 : 1; }');
 		var program = session.compile("Main").ir;
 		var bytes = new compiler.backend.wasm.WasmBackend().compile(program, {target: WasmGc, debugNames: false}).bytes;
 		var script =
 			'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(0))).exports;if(e.main()!==42)throw Error("wide descriptor");';
-		var child = new sys.io.Process("node", ["-e", script]);
-		child.stdin.write(bytes);
-		child.stdin.close();
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var child = new TestProcess("node", ["-e", script]);
+		child.send(bytes);
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			status = child.exitCode();
 		child.close();
 		if (status != 0)
 			throw output + error;
-		Sys.println("PASS: wide enum string descriptors execute on Wasm GC");
+		println("PASS: wide enum string descriptors execute on Wasm GC");
 	}
 
 	static function checkSlots():Void {
@@ -318,7 +319,7 @@ class WasmStringFinalizationMain {
 				found++;
 		if (found != 1)
 			throw 'Expected one "__std_string", found $found';
-		Sys.println("PASS: the dynamic stringifier is built once");
+		println("PASS: the dynamic stringifier is built once");
 	}
 
 	static function checkReachableEnums():Void {
@@ -354,7 +355,7 @@ class WasmStringFinalizationMain {
 		reached.set(compiler.core.Symbol.SymbolTable.intern("entry"), true);
 		if (!compiler.backend.wasm.WasmModuleSupport.stringifiableEnums(program, reached).exists("Dead"))
 			throw "an exposed Dynamic parameter must preserve possible enum inputs";
-		Sys.println("PASS: enum formatting follows reachable escapes and host inputs");
+		println("PASS: enum formatting follows reachable escapes and host inputs");
 	}
 
 	static function checkPrunedTagDeclarations():Void {
@@ -379,8 +380,7 @@ class WasmStringFinalizationMain {
 		b.call("__std_string", [b.toDyn(payload)], Bytes);
 		b.returnValue(b.constInt(42));
 		program.functions = [b.finish("main", I32, Ordinary)];
-		if (Lambda.exists(compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(program).enums,
-			entry -> entry.name == "TagOnly"))
+		if ((compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(program).enums).any(entry -> entry.name == "TagOnly"))
 			throw "the test requires a tag-only enum with no physical descriptor";
 		for (target in ([Wasm32, WasmGc]:Array<BackendTarget>)) {
 			var bytes = new compiler.backend.wasm.WasmBackend().compile(program, {
@@ -391,11 +391,11 @@ class WasmStringFinalizationMain {
 			if (!containsBytes(bytes, "One"))
 				throw 'missing logical tag name for $target';
 		}
-		Sys.println("PASS: release stringification keeps tag names without a boxed descriptor");
+		println("PASS: release stringification keeps tag names without a boxed descriptor");
 	}
 
-	static function containsBytes(bytes:haxe.io.Bytes, text:String):Bool {
-		var needle = haxe.io.Bytes.ofString(text);
+	static function containsBytes(bytes:std.bytes.Bytes, text:String):Bool {
+		var needle = std.bytes.Bytes.ofString(text);
 		for (offset in 0...(bytes.length - needle.length + 1)) {
 			var matches = true;
 			for (index in 0...needle.length)
@@ -414,13 +414,13 @@ class WasmStringFinalizationMain {
 		session.configure("string-finalization-" + target + inlining, "string-finalization",
 			compiler.backend.BackendTargets.defines(target));
 		// Std.string is the dynamic stringification checked here.
-		session.options = new CompileOptions({inlining: inlining, compatHaxe: true});
+		session.options = new CompileOptions({inlining: inlining});
 		session.update("Main.hx",
 			'enum Tone { Dark; Light; Shade(value:Int); } enum Unused { NeverSeen(value:Int); } '
 			+ 'class Label { public function new() {} public function toString():String return "label"; } '
 			+ 'function main():Int { var number:Dynamic=17, tone:Dynamic=Light, payload:Dynamic=Shade(7), label:Dynamic=new Label(); '
-			+ 'return Std.string(number)=="17" && Std.string(tone)=="Light" && Std.string(payload)=="Shade(7)" && Std.string(label)=="label" '
-			+ '&& Std.string(true)=="true" && Std.string(null)=="null" ? 42 : 1; }');
+			+ 'return runtime.ValueText.of(number)=="17" && runtime.ValueText.of(tone)=="Light" && runtime.ValueText.of(payload)=="Shade(7)" && runtime.ValueText.of(label)=="label" '
+			+ '&& runtime.ValueText.of(true)=="true" && runtime.ValueText.of(null)=="null" ? 42 : 1; }');
 		var program = session.compile("Main").ir;
 		var binary = target == "hl" ? new compiler.backend.hl.HlBackend().compile(program, {
 			target: HashLink,
@@ -433,32 +433,32 @@ class WasmStringFinalizationMain {
 			}).bytes;
 		if (target != "hl" && containsBytes(binary, "NeverSeen("))
 			throw target + " emitted formatting for an unreachable enum";
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null)
 			temp = "/tmp";
-		var path = temp + "/string-finalization-" + target + inlining + "-" + Std.random(0x7fffffff)
+		var path = temp + "/string-finalization-" + target + inlining + "-" + SystemRandom.next(0x7fffffff)
 			+ (target == "hl" ? ".hl" : ".wasm");
-		sys.io.File.saveBytes(path, binary);
+		HostFiles.writeBytes(path, binary);
 		try {
 			var script =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
 				+ 'if(e.main()!==42)throw Error("dynamic stringification");';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 				"-e",
 				script,
 				path
 			]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != (target == "hl" ? 42 : 0))
 				throw target + " inline=" + inlining + ": " + output + error;
 		} catch (error:Dynamic) {
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 			throw error;
 		}
-		sys.FileSystem.deleteFile(path);
-		Sys.println("PASS: dynamic stringification " + target + " inline=" + inlining);
+		HostFiles.deleteFile(path);
+		println("PASS: dynamic stringification " + target + " inline=" + inlining);
 	}
 }

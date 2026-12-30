@@ -35,7 +35,7 @@ struct Widget implements Described {
 	}
 	public function weight():Int {
 		var pressed = onPress;
-		return label.byteLength() + Std.int(spacing.gap) + (pressed == null ? 0 : pressed.id) + (selected ? 100 : 0);
+		return label.byteLength() + Math.trunc(spacing.gap) + (pressed == null ? 0 : pressed.id) + (selected ? 100 : 0);
 	}
 }
 

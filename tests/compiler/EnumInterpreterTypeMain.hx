@@ -8,7 +8,7 @@ class EnumInterpreterTypeMain {
 	static function main():Void {
 		var source = 'enum First { Item(value:Int); } enum Second { Item(value:Int); } '
 			+ 'function main():Int { var value:Dynamic = First.Item(1); '
-			+ 'return Std.isOfType(value, First) && !Std.isOfType(value, Second) ? 42 : 1; }';
+			+ 'return value is First && !(value is Second) ? 42 : 1; }';
 		var program = Frontend.compile(source);
 		if (new IrInterpreter(program).run("Main.main") != 42)
 			throw "The IR interpreter did not recognize the concrete enum type";
@@ -27,6 +27,6 @@ class EnumInterpreterTypeMain {
 		}
 		if (!changed || new IrInterpreter(program).run("Main.main") != 42)
 			throw "The IR interpreter did not recognize the exact enum type";
-		Sys.println("PASS: enum values retain their type in the IR interpreter");
+		println("PASS: enum values retain their type in the IR interpreter");
 	}
 }

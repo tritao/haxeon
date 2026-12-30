@@ -9,14 +9,18 @@ import compiler.ir.IrVerifier;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess.IrInlineEnumReferenceAccess;
 import compiler.ir.passes.values.IrValueLaneReference;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 class InlineEnumReferenceMain {
 	static function tempRoot():String {
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		return root == null ? "/tmp" : root;
 	}
 
-	static final uniqueStem = "InlineEnumReferenceMain-" + Std.random(0x7fffffff) + "-";
+	static final uniqueStem = "InlineEnumReferenceMain-" + SystemRandom.next(0x7fffffff) + "-";
 
 	static function checkRejected(label:String, make:IrBuilder->IrValue, result:IrType, expected:String) {
 		var b = new IrBuilder();
@@ -37,7 +41,7 @@ class InlineEnumReferenceMain {
 		try
 			IrVerifier.verify(p)
 		catch (e:Dynamic)
-			error = Std.string(e);
+			error = ValueText.of(e);
 		if (!error.contains(expected))
 			throw "Verifier did not reject " + label + " with " + expected + ": " + error;
 	}
@@ -158,25 +162,25 @@ class InlineEnumReferenceMain {
 					wasmGcAllocationCount: target == WasmGc,
 					wasmMemoryStats: target == Wasm32
 				}).bytes;
-			var path = tempRoot() + "/" + uniqueStem + "reference-payload-" + Std.string(target)
+			var path = tempRoot() + "/" + uniqueStem + "reference-payload-" + ValueText.of(target)
 				+ (target == HashLink ? ".hl" : ".wasm");
-			sys.io.File.saveBytes(path, bytes);
+			HostFiles.writeBytes(path, bytes);
 			var command = target == HashLink ? TestHashLink.vm() : "node";
 			var js =
 				'const fs=require("fs");const e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;const count=e.__allocation_count||e["haxeon.memory.allocation_count"];const before=count();if(e.main()!==42)throw Error("reference payload");if(count()-before>1)throw Error("reference-slot box allocation: "+(count()-before));console.log(count()-before);';
-			var child = new sys.io.Process(command, target == HashLink ? [path] : ["-e", js, path]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var child = new TestProcess(command, target == HashLink ? [path] : ["-e", js, path]);
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				code = child.exitCode();
 			child.close();
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 			if (code != (target == HashLink ? 42 : 0))
-				throw Std.string(target) + ": " + code + " " + output + " " + error;
+				throw ValueText.of(target) + ": " + code + " " + output + " " + error;
 			if (target != HashLink)
-				Sys.println(Std.string(target) + " managed reference program allocations: " + StringTools.trim(output));
+				println(ValueText.of(target) + " managed reference program allocations: " + output.trim());
 		}
 		checkCollectedRoots();
-		Sys.println("PASS: reference payload fields retain object identity and payload on all targets");
+		println("PASS: reference payload fields retain object identity and payload on all targets");
 	}
 
 	static function checkCollectedRoots():Void {
@@ -261,30 +265,30 @@ class InlineEnumReferenceMain {
 				debugNames: true
 			})
 				.bytes : new compiler.backend.wasm.WasmBackend().compile(p, {target: target, debugNames: true}).bytes;
-			var path = tempRoot() + "/" + uniqueStem + "gc-roots-" + Std.string(target)
+			var path = tempRoot() + "/" + uniqueStem + "gc-roots-" + ValueText.of(target)
 				+ (target == HashLink ? ".hl" : ".wasm");
-			sys.io.File.saveBytes(path, bytes);
+			HostFiles.writeBytes(path, bytes);
 			try {
 				var js =
 					'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;e.prepareRoot();for(let i=0;i<3;i++)global.gc();if(e.main()!==42)throw Error("reference payload lost its only root");';
-				var child = new sys.io.Process(target == HashLink ? TestHashLink.vm() : "node",
+				var child = new TestProcess(target == HashLink ? TestHashLink.vm() : "node",
 					target == HashLink ? [path] : [
 						"--expose-gc",
 						"-e",
 						js,
 						path
 					]);
-				var out = child.stdout.readAll().toString(),
-					err = child.stderr.readAll().toString(),
+				var out = child.stdout.text(),
+					err = child.stderr.text(),
 					code = child.exitCode();
 				child.close();
 				if (code != (target == HashLink ? 42 : 0))
-					throw Std.string(target) + " reference root: " + code + " " + out + " " + err;
+					throw ValueText.of(target) + " reference root: " + code + " " + out + " " + err;
 			} catch (error:Dynamic) {
-				sys.FileSystem.deleteFile(path);
+				HostFiles.deleteFile(path);
 				throw error;
 			}
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 }

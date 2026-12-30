@@ -1,4 +1,9 @@
 // Exits 42 when dynamic methods rebind through interfaces, abstract statics and generic owners as in Haxe.
+import runtime.ValueText;
+
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
+
 interface Transformer<T> {
 	dynamic function apply(value:T):T;
 }
@@ -51,10 +56,10 @@ class Main {
 		var box = new IntBox();
 		var view:IntTransformer = box;
 		var original = view.apply;
-		check(Std.string(view.apply(3)), "4");
+		check(ValueText.of(view.apply(3)), "4");
 		view.apply = value -> value + 4;
-		check(Std.string(box.apply(3)), "7");
-		check(Std.string(original(3)), "4");
+		check(ValueText.of(box.apply(3)), "7");
+		check(ValueText.of(original(3)), "4");
 
 		var strings = new Box<String>();
 		var text:Transformer<String> = strings;
@@ -63,18 +68,18 @@ class Main {
 		check(text.apply("new"), "new!");
 
 		var adjust = Settings.adjust;
-		check(Std.string(Settings.adjust(5)), "10");
+		check(ValueText.of(Settings.adjust(5)), "10");
 		Settings.change();
-		check(Std.string(Settings.adjust(5)), "14");
-		check(Std.string(adjust(5)), "10");
+		check(ValueText.of(Settings.adjust(5)), "14");
+		check(ValueText.of(adjust(5)), "10");
 		var generic = new GenericIdentity();
 		var identity:Identity = generic;
-		check(Std.string(identity.identity(6) + 1), "7");
+		check(ValueText.of(identity.identity(6) + 1), "7");
 		check(identity.identity("identity"), "identity");
 		var saved:Int->Int = generic.identity;
 		identity.identity = (value:Int) -> value + 10;
-		check(Std.string(generic.identity(1)), "11");
-		check(Std.string(saved(1)), "1");
-		Sys.exit(42);
+		check(ValueText.of(generic.identity(1)), "11");
+		check(ValueText.of(saved(1)), "1");
+		exit(42);
 	}
 }

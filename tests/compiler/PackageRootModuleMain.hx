@@ -1,4 +1,5 @@
 import compiler.Compiler;
+import platform.HostFiles;
 
 /**
 	A package-scoped root that is also a plain root (as `haxeon build` passes a dependency's sources) serves its files
@@ -11,8 +12,8 @@ class PackageRootModuleMain {
 		compiler.addSourceRoot("tests/compiler/packageroot/lib");
 		compiler.addPackageSourceRoot("app", "tests/compiler/packageroot/lib");
 		compiler.addSourceRoot("tests/compiler/packageroot/tests");
-		compiler.update("app/Main.hx", sys.io.File.getContent("tests/compiler/packageroot/tests/app/Main.hx"));
+		compiler.update("app/Main.hx", HostFiles.readText("tests/compiler/packageroot/tests/app/Main.hx"));
 		compiler.analyze("app.Main");
-		Sys.println("PASS: a module-qualified type from a package root loads its module once");
+		println("PASS: a module-qualified type from a package root loads its module once");
 	}
 }

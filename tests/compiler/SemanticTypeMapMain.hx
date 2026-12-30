@@ -55,6 +55,6 @@ class SemanticTypeMapMain {
 		}
 		if (map.get(TMap(TString, TBool)) != null)
 			throw "an absent type was found";
-		Sys.println("PASS: SemanticTypeMap keys types by their spelling");
+		println("PASS: SemanticTypeMap keys types by their spelling");
 	}
 }

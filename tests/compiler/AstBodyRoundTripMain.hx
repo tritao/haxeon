@@ -15,7 +15,7 @@ import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import compiler.types.analysis.AstScan;
-import sys.io.File;
+import platform.HostFiles;
 
 /**
  * Verifies lossless `AstBody.encode -> decode` structural round-trip across:
@@ -522,7 +522,7 @@ class AstBodyRoundTripMain {
 			AnnotatedExpression(NullableOnly, BoolLiteral(true, s1), s0),
 			IntegerLiteral(-123456, s0),
 			HexBitsLiteral(cast 0xDEADBEEF, s1),
-			Int64Literal(haxe.Int64.make(0x12345678, cast 0x9ABCDEF0), s0),
+			Int64Literal(std.Int64.make(0x12345678, cast 0x9ABCDEF0), s0),
 			FloatLiteral(-0.0, s0),
 			FloatLiteral(Math.NaN, s1),
 			FloatLiteral(3.14159265358979, sGen),
@@ -891,7 +891,7 @@ class AstBodyRoundTripMain {
 		var totalBytes = 0;
 
 		for (path in COMPILER_FILES) {
-			var source = File.getContent(path);
+			var source = HostFiles.readText(path);
 			var file = new SourceFile(path, source);
 			var conditional = ConditionalCompilation.process(file, ["haxeon" => "1"]);
 			var program = new Parser(new Lexer(file, conditional.text).tokenizeTable()).parseProgram();
@@ -927,7 +927,7 @@ class AstBodyRoundTripMain {
 		builder.release();
 		var totalNodes = totalStmts + totalExprs;
 		var bytesPerNode = totalNodes > 0 ? Math.round((totalBytes / totalNodes) * 10.0) / 10.0 : 0.0;
-		Sys.println('PASS: AstBodyRoundTripMain (${COMPILER_FILES.length} files, $totalBodies bodies, '
+		println('PASS: AstBodyRoundTripMain (${COMPILER_FILES.length} files, $totalBodies bodies, '
 			+ '$totalStmts stmts, $totalExprs exprs, $totalBytes encoded bytes, $bytesPerNode B/node, $packedBodies packed and read again)');
 	}
 }

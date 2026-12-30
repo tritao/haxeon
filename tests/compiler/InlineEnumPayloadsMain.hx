@@ -8,6 +8,9 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrVerifier;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.arrays.IrArrayFactory;
+import platform.HostFiles;
+import platform.HostSystem;
+import std.process.Environment;
 
 /**
  * Boxed enums (such as recursive AST enums) flatten value-struct payloads inline into their constructor fields
@@ -106,26 +109,26 @@ class InlineEnumPayloadsMain {
 			var diff = EscLeaf(9, s3);
 
 			// Type.enumEq (static and Dynamic)
-			if (!Type.enumEq(node, same))
+			if (!runtime.EnumOf.enumEq(node, same))
 				return -1;
-			if (Type.enumEq(node, diff))
+			if (runtime.EnumOf.enumEq(node, diff))
 				return -2;
 			var dynSame:Dynamic = same;
 			var dynDiff:Dynamic = diff;
-			if (!Type.enumEq(dynNode, dynSame))
+			if (!runtime.EnumOf.enumEq(dynNode, dynSame))
 				return -3;
-			if (Type.enumEq(dynNode, dynDiff))
+			if (runtime.EnumOf.enumEq(dynNode, dynDiff))
 				return -4;
 
 			// Type.enumParameters (static and Dynamic)
-			var params = Type.enumParameters(node);
+			var params = runtime.EnumOf.enumParameters(node);
 			if (params.length != 2)
 				return -5;
 			var pVal:Int = params[0];
 			var pSpan:Span = params[1];
 			if (pVal != 9 || pSpan.file != "e.hx" || pSpan.width() != 2)
 				return -6;
-			var dynParams = Type.enumParameters(dynNode);
+			var dynParams = runtime.EnumOf.enumParameters(dynNode);
 			if (dynParams.length != 2)
 				return -7;
 			var dpSpan:Span = dynParams[1];
@@ -134,31 +137,31 @@ class InlineEnumPayloadsMain {
 
 			// Type.createEnum
 			var createArgs:Array<Dynamic> = [9, new Span("e.hx", 1, 3)];
-			var created = Type.createEnum(EscapingNode, "EscLeaf", createArgs);
-			if (!Type.enumEq(created, node))
+			var created = runtime.EnumOf.createEnum(EscapingNode, "EscLeaf", createArgs);
+			if (!runtime.EnumOf.enumEq(created, node))
 				return -9;
 
 			// Std.string on flattened enum, nested pair, array, wrapper enum, and nested struct
-			var t1 = Std.string(node);
-			var t2 = Std.string(dynNode);
+			var t1 = runtime.ValueText.of(node);
+			var t2 = runtime.ValueText.of(dynNode);
 			if (t1 != t2)
 				return -10;
 			if (t1.utf8Bytes().indexOf("EscLeaf(9,") != 0 || t1.utf8Bytes().indexOf("e.hx,1,3") >= 0)
 				return -11;
 			var pair = EscPair(node, EscLeaf(10, new Span("f.hx", 2, 5)));
-			var tPair = Std.string(pair);
+			var tPair = runtime.ValueText.of(pair);
 			if (tPair.utf8Bytes().indexOf("EscPair(EscLeaf(9,") != 0 || tPair.utf8Bytes().indexOf("e.hx,1,3") >= 0)
 				return -12;
 			var arr:Array<Dynamic> = [node];
-			var tArr = Std.string(arr);
+			var tArr = runtime.ValueText.of(arr);
 			if (tArr.utf8Bytes().indexOf("[EscLeaf(9,") != 0 || tArr.utf8Bytes().indexOf("e.hx,1,3") >= 0)
 				return -13;
 			var wrapped = Wrap(node);
-			var tWrap = Std.string(wrapped);
+			var tWrap = runtime.ValueText.of(wrapped);
 			if (tWrap.utf8Bytes().indexOf("Wrap(EscLeaf(9,") != 0 || tWrap.utf8Bytes().indexOf("e.hx,1,3") >= 0)
 				return -14;
 			var nested = EscNested(new Outer(7, new Span("g.hx", 0, 4)), "ok");
-			var tNested = Std.string(nested);
+			var tNested = runtime.ValueText.of(nested);
 			if (tNested.utf8Bytes().indexOf("EscNested(") != 0 || tNested.utf8Bytes().indexOf(",ok)") < 0 || tNested.utf8Bytes().indexOf("7,g.hx,0,4") >= 0)
 				return -15;
 
@@ -172,20 +175,20 @@ class InlineEnumPayloadsMain {
 			var arr:Array<Dynamic> = [node];
 			var wrapped = Wrap(node);
 			var nested = EscNested(new Outer(7, new Span("g.hx", 0, 4)), "ok");
-			if (Std.string(node) != "EscLeaf(9,e.hx:1..3)")
-				return "bad node: " + Std.string(node);
-			if (Std.string(dynNode) != "EscLeaf(9,e.hx:1..3)")
-				return "bad dynNode: " + Std.string(dynNode);
-			if (Std.string(pair) != "EscPair(EscLeaf(9,e.hx:1..3),EscLeaf(10,f.hx:2..5))")
-				return "bad pair: " + Std.string(pair);
-			if (Std.string(arr) != "[EscLeaf(9,e.hx:1..3)]")
-				return "bad arr: " + Std.string(arr);
-			if (Std.string(wrapped) != "Wrap(EscLeaf(9,e.hx:1..3))")
-				return "bad wrapped: " + Std.string(wrapped);
-			if (Std.string(EscEmpty) != "EscEmpty")
-				return "bad empty: " + Std.string(EscEmpty);
-			if (Std.string(nested) != "EscNested(@Outer,ok)")
-				return "bad nested: " + Std.string(nested);
+			if (runtime.ValueText.of(node) != "EscLeaf(9,e.hx:1..3)")
+				return "bad node: " + runtime.ValueText.of(node);
+			if (runtime.ValueText.of(dynNode) != "EscLeaf(9,e.hx:1..3)")
+				return "bad dynNode: " + runtime.ValueText.of(dynNode);
+			if (runtime.ValueText.of(pair) != "EscPair(EscLeaf(9,e.hx:1..3),EscLeaf(10,f.hx:2..5))")
+				return "bad pair: " + runtime.ValueText.of(pair);
+			if (runtime.ValueText.of(arr) != "[EscLeaf(9,e.hx:1..3)]")
+				return "bad arr: " + runtime.ValueText.of(arr);
+			if (runtime.ValueText.of(wrapped) != "Wrap(EscLeaf(9,e.hx:1..3))")
+				return "bad wrapped: " + runtime.ValueText.of(wrapped);
+			if (runtime.ValueText.of(EscEmpty) != "EscEmpty")
+				return "bad empty: " + runtime.ValueText.of(EscEmpty);
+			if (runtime.ValueText.of(nested) != "EscNested(@Outer,ok)")
+				return "bad nested: " + runtime.ValueText.of(nested);
 			return "OK";
 		}
 
@@ -211,7 +214,7 @@ class InlineEnumPayloadsMain {
 			session.configure("inline-enum-payloads", "inline-enum-payloads",
 				compiler.backend.BackendTargets.defines("hl"));
 			// Std.string and Type's enum reflection are the runtime observers checked here.
-			session.options = new CompileOptions({inlining: inlining, checkReuse: true, compatHaxe: true});
+			session.options = new CompileOptions({inlining: inlining, checkReuse: true});
 			session.livePatching = false;
 			session.developmentMetadata = false;
 			session.update("Main.hx", source);
@@ -292,41 +295,41 @@ class InlineEnumPayloadsMain {
 			var vmSession = new Compiler("stdlib");
 			vmSession.configure("inline-enum-payloads-vm", "inline-enum-payloads-vm",
 				compiler.backend.BackendTargets.defines("hl"));
-			vmSession.options = new CompileOptions({inlining: inlining, checkReuse: false, compatHaxe: true});
+			vmSession.options = new CompileOptions({inlining: inlining, checkReuse: false});
 			vmSession.livePatching = false;
 			vmSession.developmentMetadata = false;
 			vmSession.update("Main.hx",
-				StringTools.replace(vmSource, "function main():Int {", "function oldMain():Int {")
+				vmSource.replace("function main():Int {", "function oldMain():Int {")
 				+ "\nfunction main():Void { vmEntry(); if (oldMain() != 144) throw 'bad oldMain'; }\n");
 			var vmProgram = vmSession.compile("Main").ir;
 			IrVerifier.verify(vmProgram);
 			var hlCode = HlLower.lower(IrArrayFactory.physical(vmProgram));
 			HlValidator.validate(hlCode);
 			var tempDir = driver.TestPaths.tempRoot();
-			if (!sys.FileSystem.exists(tempDir))
+			if (!HostFiles.exists(tempDir))
 				tempDir = "out";
 			var hlPath = '$tempDir/haxeon-inline-enum-payloads-${inlining ? "inline" : "noinline"}.hl';
 			HlWriter.writeFile(hlCode, hlPath);
-			var sdk = Sys.getEnv("HAXEON_SDK");
-			var suffix = Sys.systemName() == "Windows" ? ".exe" : "";
+			var sdk = Environment.variable("HAXEON_SDK");
+			var suffix = HostSystem.systemName() == "Windows" ? ".exe" : "";
 			var hlBin = (sdk != null && sdk != "" ? sdk : "out/sdk") + "/bin/hl" + suffix;
 			try {
-				var process = new sys.io.Process(hlBin, [hlPath]);
-				var err = process.stderr.readAll().toString();
+				var process = new TestProcess(hlBin, [hlPath]);
+				var err = process.stderr.text();
 				var code = process.exitCode();
 				process.close();
 				if (code != 0)
 					throw 'HL VM execution failed (inlining=$inlining, exit=$code): $err';
 			} catch (e:Dynamic) {
-				if (sys.FileSystem.exists(hlPath))
-					sys.FileSystem.deleteFile(hlPath);
+				if (HostFiles.exists(hlPath))
+					HostFiles.deleteFile(hlPath);
 				throw e;
 			}
-			if (sys.FileSystem.exists(hlPath))
-				sys.FileSystem.deleteFile(hlPath);
+			if (HostFiles.exists(hlPath))
+				HostFiles.deleteFile(hlPath);
 
 			// Verify incremental warm edit with --check-reuse succeeds cleanly.
-			session.update("Main.hx", StringTools.replace(source, "makeLeaf(100, s1)", "makeLeaf(200, s1)"));
+			session.update("Main.hx", source.replace("makeLeaf(100, s1)", "makeLeaf(200, s1)"));
 			var warmed = session.compile("Main").ir;
 			IrVerifier.verify(warmed);
 			if (new IrInterpreter(warmed).run("Main.main") != 244)

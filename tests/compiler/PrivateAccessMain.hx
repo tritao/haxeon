@@ -74,7 +74,7 @@ class PrivateAccessMain {
 		Frontend.compile('class Base { function new() {} } class Derived extends Base {} '
 			+ 'function main():Int { new Derived(); return 0; }');
 		warmEdits();
-		Sys.println("PASS: private members are reached only where Haxe allows, with Haxe's messages");
+		println("PASS: private members are reached only where Haxe allows, with Haxe's messages");
 	}
 
 	/**

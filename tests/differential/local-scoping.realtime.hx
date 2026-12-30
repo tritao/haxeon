@@ -1,6 +1,8 @@
 // How names resolve to locals: sibling and nested blocks, lambdas that read an outer name a later declaration shadows,
 // loop variables captured per iteration, a closure made in one iteration and run in the next, catches, local recursion,
 // pattern bindings in guards, and comprehension variables.
+import runtime.ValueText;
+
 enum Shape {
 	Box(size:Int);
 	Pair(a:Int, b:Int);
@@ -47,7 +49,7 @@ class Main {
 				bump();
 			bump = () -> total += i;
 		}
-		return Std.string(total);
+		return ValueText.of(total);
 	}
 
 	static function catches():String {
@@ -55,8 +57,8 @@ class Main {
 		var caught = "";
 		try {
 			throw "inner";
-		} catch (e:String) {
-			caught = e;
+		} catch (e:Exception) {
+			caught = e.message;
 		}
 		return caught + "," + e;
 	}
@@ -85,13 +87,13 @@ class Main {
 	}
 
 	static function main() {
-		Sys.println(siblings());
-		Sys.println(lambdaBeforeShadow());
-		Sys.println(loopCaptures());
-		Sys.println(closureAcrossIterations());
-		Sys.println(catches());
-		Sys.println(recursion());
-		Sys.println([guards(Box(5)), guards(Box(1)), guards(Pair(3, 3)), guards(Pair(1, 2))].join(";"));
-		Sys.println(comprehensions());
+		println(siblings());
+		println(lambdaBeforeShadow());
+		println(loopCaptures());
+		println(closureAcrossIterations());
+		println(catches());
+		println(recursion());
+		println([guards(Box(5)), guards(Box(1)), guards(Pair(3, 3)), guards(Pair(1, 2))].join(";"));
+		println(comprehensions());
 	}
 }

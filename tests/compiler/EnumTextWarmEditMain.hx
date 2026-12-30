@@ -2,6 +2,9 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import std.process.Environment;
 
 /**
  * An enum's text helper asks for the helpers of the enums it holds while it is made (`EnumTextGenerator`), not from the code
@@ -11,13 +14,13 @@ import compiler.Compiler;
  */
 class EnumTextWarmEditMain {
 	static function main():Void {
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null || temp == "")
 			temp = "out";
 		for (check in [false, true])
 			for (inlining in [false, true])
 				edits(check, inlining, temp + "/enum-text-warm-edit.hl");
-		Sys.println("PASS: a warm build keeps the text helper of an enum another enum's helper prints");
+		println("PASS: a warm build keeps the text helper of an enum another enum's helper prints");
 	}
 
 	static function edits(check:Bool, inlining:Bool, path:String):Void {
@@ -77,8 +80,8 @@ class EnumTextWarmEditMain {
 					inlining).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one: $where';
-			sys.io.File.saveBytes(path, warm);
-			if (Sys.command(TestHashLink.vm(), [path]) != 42)
+			HostFiles.writeBytes(path, warm);
+			if (ProcessStatus.run(TestHashLink.vm(), [path]) != 42)
 				throw 'the warm module prints the wrong text: $where';
 		}
 	}

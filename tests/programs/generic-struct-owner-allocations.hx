@@ -131,7 +131,7 @@ function main():Int {
 	#if !wasm
 	var measuredAllocated = std.memory.Collector.allocatedBytes() - before;
 	if (fieldAllocated != 0 || directAllocated != 0 || closureAllocated != 0 || measuredAllocated != 0) {
-		Sys.println('generic owner allocations: field=$fieldAllocated direct=$directAllocated closure=$closureAllocated constrained=$measuredAllocated bytes');
+		println('generic owner allocations: field=$fieldAllocated direct=$directAllocated closure=$closureAllocated constrained=$measuredAllocated bytes');
 		return 2;
 	}
 	#end

@@ -84,6 +84,7 @@ import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceAcquirer;
 import runtime.NumberText;
 import runtime.ValueText;
+import std.Exception;
 import std.bytes.Bytes;
 import std.fs.FileTree;
 import std.fs.Files;
@@ -277,8 +278,6 @@ class BuildSystemMain {
 		expect(parsed.rootPackage == "haxeon.ui", "rootPackage must parse dotted package names");
 		expect(parsed.withInlining(false).rootPackage == "haxeon.ui",
 			"withInlining must preserve rootPackage");
-		expect(parsed.withCompatHaxe(true).rootPackage == "haxeon.ui",
-			"withCompatHaxe must preserve rootPackage");
 		expect(parsed.withGeneratedEntry("Tests", ".generated").rootPackage == "haxeon.ui",
 			"withGeneratedEntry must preserve rootPackage");
 		var single = PackageManifest.parse("acme/haxeon.toml", 'version = 1\nrootPackage = "acme"\n');

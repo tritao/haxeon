@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 interface Reading {
 	function read():Int;
 }
@@ -20,9 +22,9 @@ function main():Int {
 	var source:Dynamic = new Source(42);
 	var reading:Reading = cast source;
 	var owner = new CallbackOwner(build);
-	var erased:Dynamic = Reflect.field(owner, "callback");
+	var erased:Dynamic = DynamicAccess.field(owner, "callback");
 	var restored:Reading->ResultValue = cast erased;
 	var result = restored(reading);
-	if (!Std.isOfType(result, ResultValue)) return 1;
+	if (!(result is ResultValue)) return 1;
 	return result.value;
 }

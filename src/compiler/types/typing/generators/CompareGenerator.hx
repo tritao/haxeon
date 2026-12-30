@@ -57,7 +57,7 @@ class CompareGenerator {
 				name];
 			if (pending.length == 0)
 				break;
-			pending.sort(Reflect.compare);
+			std.Comparison.sort(pending);
 			for (name in pending) {
 				var requested = session.programOutput.requests.byKind().compares.get(name);
 				if (requested == null)
@@ -81,7 +81,7 @@ class CompareGenerator {
 		}
 		builder.release();
 		var names = [for (name in generated.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return [for (name in names) generated.get(name)
 			?? throw new InternalError('Missing generated compare helper "$name"')];
 	}

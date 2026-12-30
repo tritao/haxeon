@@ -3,12 +3,12 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrOpcode;
 import compiler.ir.codec.IrBodyCodec;
-import sys.io.File;
+import platform.HostFiles;
 
 class NativeMemoryMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
-		compiler.update("NativeMemory.hx", File.getContent("tests/programs/native-memory.hx"));
+		compiler.update("NativeMemory.hx", HostFiles.readText("tests/programs/native-memory.hx"));
 		var result = compiler.compile("NativeMemory"),
 			sawOffset = false,
 			sawLoad = false,
@@ -45,14 +45,14 @@ class NativeMemoryMain {
 
 		var u32Compiler = new Compiler("stdlib");
 		u32Compiler.options = new compiler.CompileOptions({inlining: false});
-		u32Compiler.update("NativeU32RuntimeValues.hx", File.getContent("tests/programs/NativeU32RuntimeValues.hx"));
+		u32Compiler.update("NativeU32RuntimeValues.hx", HostFiles.readText("tests/programs/NativeU32RuntimeValues.hx"));
 		var u32Result = u32Compiler.compile("NativeU32RuntimeValues"),
 			u32RoundTrip:Null<compiler.ir.IrFunction> = null,
 			u32ArrayRoundTrip:Null<compiler.ir.IrFunction> = null;
 		for (fn in u32Result.ir.functions)
-			if (StringTools.endsWith(fn.name, "roundTripTick"))
+			if (fn.name.endsWith("roundTripTick"))
 				u32RoundTrip = fn;
-			else if (StringTools.endsWith(fn.name, "roundTripTicks"))
+			else if (fn.name.endsWith("roundTripTicks"))
 				u32ArrayRoundTrip = fn;
 		if (u32RoundTrip == null
 			|| u32RoundTrip.arguments.length != 1
@@ -73,7 +73,7 @@ class NativeMemoryMain {
 			throw "Array<UInt32> parameters and results must keep the u32 array kind (ADR 0024 decision 7)";
 		var sawU32Field = false;
 		for (object in u32Result.ir.objects)
-			if (StringTools.endsWith(object.name, "TickValue"))
+			if (object.name.endsWith("TickValue"))
 				for (field in object.fields)
 					if (field.name == "tick" && field.type == U32)
 						sawU32Field = true;
@@ -123,7 +123,7 @@ class NativeMemoryMain {
 			'@:value @:repr("C") @:assertLayout(4, "x", 0) class Pair { public var x:Int; } function main():Int return 0;';
 		layoutCompiler.update("Layout.hx", validLayout);
 		layoutCompiler.compile("Layout");
-		layoutCompiler.update("Layout.hx", StringTools.replace(validLayout, '"x", 0', '"x", 4'));
+		layoutCompiler.update("Layout.hx", validLayout.replace('"x", 0', '"x", 4'));
 		try {
 			layoutCompiler.compile("Layout");
 			throw "Expected an edited layout assertion to be checked again";

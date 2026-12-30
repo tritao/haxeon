@@ -127,6 +127,9 @@ def canonical(langs):
 
 
 def source_name(lang, spec):
+    if lang.startswith("haxeon"):
+        # Haxeon's own API; `spec["haxe"]` beside it is what stock Haxe compiles.
+        return spec["haxe"].removesuffix(".hx") + ".haxeon.hx"
     return spec["haxe" if lang.startswith("haxe") else lang.partition("-")[0]]
 
 
@@ -200,13 +203,13 @@ def build_haxe(lang, src, work, root):
     return [str(work / "build" / "bin" / "app")], None
 
 
-# Where a Wasm program's arguments come from (wasm-host.js): a Wasm GC program has no Sys.args(), and every benchmark's
+# Where a Wasm program's arguments come from (wasm-host.js): a Wasm GC program has no process arguments, and every benchmark's
 # are numbers.
 BENCH_ARGS = """\
 import BenchHost;
 
 function args():Array<String>
-	return [for (index in 0...BenchHost.count()) Std.string(BenchHost.argument(index))];
+	return [for (index in 0...BenchHost.count()) '${BenchHost.argument(index)}'];
 """
 BENCH_HOST = """\
 interface BenchHost @target("portable-abi32") @library("bench_host") {
@@ -280,7 +283,7 @@ def build_haxeon_wasm(lang, src, work, root):
     node = find_node()
     target = lang.removeprefix("haxeon-")
     (work / "src").mkdir(exist_ok=True)
-    (work / "src" / "App.hx").write_text(src.read_text().replace("Sys.args()", "BenchArgs.args()"))
+    (work / "src" / "App.hx").write_text(src.read_text().replace("Environment.arguments()", "BenchArgs.args()"))
     (work / "src" / "BenchArgs.hx").write_text(BENCH_ARGS)
     (work / "bench.hxi").write_text(BENCH_HOST)
     write_manifest(work, target, ["src/App.hx", "src/BenchArgs.hx"], '\n[ffi]\ninterfaces = ["bench.hxi"]\n')
@@ -300,7 +303,6 @@ def write_manifest(work, target, sources, tables=""):
         'sourceRoots = ["src"]\n'
         f'target = "{target}"\n'
         'defines = []\n'
-        'compat = ["haxe"]\n'
         'nullSafety = "off"\n'
         'outputDir = "build"\n'
         '\n'

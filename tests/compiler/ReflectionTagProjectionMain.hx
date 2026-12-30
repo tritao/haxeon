@@ -2,6 +2,9 @@ import compiler.CompileOptions;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** Presence, deletion and copying do not inspect a tag field's logical value. */
 class ReflectionTagProjectionMain {
@@ -72,7 +75,7 @@ class ReflectionTagProjectionMain {
 		if (names.exists("write.LeafNoNewNonNull") || names.exists("del.LeafNoNewNonNull"))
 			throw "Expected LeafNoNewNonNull to reuse Child's guard helper instead of emitting its own";
 		for (fn in generated)
-			if (StringTools.startsWith(fn.name, "write.") || StringTools.startsWith(fn.name, "del.")) {
+			if (fn.name.startsWith("write.") || fn.name.startsWith("del.")) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					if (body.opcode(row) == compiler.ir.IrOpcode.FieldSet)
@@ -82,7 +85,7 @@ class ReflectionTagProjectionMain {
 		var session = new compiler.Compiler("stdlib");
 		session.configure("reflection-guard-compaction-hl", "reflection-guard-compaction",
 			compiler.backend.BackendTargets.defines("hl"));
-		session.options = new CompileOptions({inlining: true, compatHaxe: true});
+		session.options = new CompileOptions({inlining: true});
 		session.update("Main.hx",
 			'class Base { public var label:String = "a"; public var note:Null<String> = null; public var score:Null<Float> = null; public function new() {} }\n'
 			+ 'class Child extends Base { public var title:String = "b"; public function new() { super(); } }\n'
@@ -91,24 +94,24 @@ class ReflectionTagProjectionMain {
 			+ '  var objs:Array<Dynamic> = [new Base(), new Child(), new Leaf()];\n'
 			+ '  var classes:Array<Class<Dynamic>> = [Base, Child, Leaf];\n'
 			+ '  for (i in 0...3) {\n'
-			+ '    if (!Std.isOfType(objs[i], classes[i]) || !Std.isExactType(objs[i], classes[i])) return 1;\n'
-			+ '    if (Type.getClass(objs[i]) != classes[i]) return 2;\n'
+			+ '    if (!classes[i].isInstance(objs[i]) || !classes[i].isExactInstance(objs[i])) return 1;\n'
+			+ '    if ((cast runtime.ClassOf.classOf(objs[i]) : Class<Dynamic>) != classes[i]) return 2;\n'
 			+ '  }\n'
 			+ '  var leaf:Dynamic = objs[2];\n'
 			+ '  var caught = 0;\n'
-			+ '  try { Reflect.setField(leaf, "label", null); } catch (_:haxe.Exception) { caught++; }\n'
-			+ '  try { Reflect.setField(leaf, "title", null); } catch (_:haxe.Exception) { caught++; }\n'
-			+ '  try { Reflect.deleteField(leaf, "label"); } catch (_:haxe.Exception) { caught++; }\n'
-			+ '  try { Reflect.deleteField(leaf, "title"); } catch (_:haxe.Exception) { caught++; }\n'
+			+ '  try { runtime.DynamicAccess.setField(leaf, "label", null); } catch (_:std.Exception) { caught++; }\n'
+			+ '  try { runtime.DynamicAccess.setField(leaf, "title", null); } catch (_:std.Exception) { caught++; }\n'
+			+ '  try { runtime.DynamicAccess.deleteField(leaf, "label"); } catch (_:std.Exception) { caught++; }\n'
+			+ '  try { runtime.DynamicAccess.deleteField(leaf, "title"); } catch (_:std.Exception) { caught++; }\n'
 			+ '  if (caught != 4) return 3;\n'
-			+ '  Reflect.setField(leaf, "score", 3.5);\n'
-			+ '  if (Reflect.field(leaf, "score") != 3.5) return 4;\n'
-			+ '  Reflect.setField(leaf, "score", null);\n'
-			+ '  if (Reflect.field(leaf, "score") != null) return 5;\n'
-			+ '  Reflect.setField(leaf, "extra", "ok");\n'
-			+ '  if (Reflect.field(leaf, "extra") != "ok") return 6;\n'
-			+ '  Reflect.setField(leaf, "extra", null);\n'
-			+ '  if (Reflect.field(leaf, "extra") != null) return 7;\n'
+			+ '  runtime.DynamicAccess.setField(leaf, "score", 3.5);\n'
+			+ '  if (runtime.DynamicAccess.field(leaf, "score") != 3.5) return 4;\n'
+			+ '  runtime.DynamicAccess.setField(leaf, "score", null);\n'
+			+ '  if (runtime.DynamicAccess.field(leaf, "score") != null) return 5;\n'
+			+ '  runtime.DynamicAccess.setField(leaf, "extra", "ok");\n'
+			+ '  if (runtime.DynamicAccess.field(leaf, "extra") != "ok") return 6;\n'
+			+ '  runtime.DynamicAccess.setField(leaf, "extra", null);\n'
+			+ '  if (runtime.DynamicAccess.field(leaf, "extra") != null) return 7;\n'
 			+ '  return 42;\n'
 			+ '}\n');
 		var program = session.compile("Main").ir;
@@ -117,23 +120,23 @@ class ReflectionTagProjectionMain {
 			debugNames: true,
 			sources: session.sourceAnchors()
 		}).bytes;
-		var temp = Sys.getEnv("TMPDIR") ?? "out";
-		var path = temp + "/reflection-guard-compaction-" + Std.random(0x7fffffff) + ".hl";
-		sys.io.File.saveBytes(path, binary);
+		var temp = Environment.variable("TMPDIR") ?? "out";
+		var path = temp + "/reflection-guard-compaction-" + SystemRandom.next(0x7fffffff) + ".hl";
+		HostFiles.writeBytes(path, binary);
 		try {
-			var child = new sys.io.Process(TestHashLink.vm(), [path]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var child = new TestProcess(TestHashLink.vm(), [path]);
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != 42)
 				throw 'reflection guard compaction exited $status: $output$error';
-		} catch (error:haxe.Exception) {
-			sys.FileSystem.deleteFile(path);
+		} catch (error:Exception) {
+			HostFiles.deleteFile(path);
 			throw error;
 		}
-		sys.FileSystem.deleteFile(path);
-		Sys.println("PASS: guard-only reflection helpers chain own non-null checks and preserve runtime semantics");
+		HostFiles.deleteFile(path);
+		println("PASS: guard-only reflection helpers chain own non-null checks and preserve runtime semantics");
 	}
 
 	static function checkHelpers():Void {
@@ -207,7 +210,7 @@ class ReflectionTagProjectionMain {
 		var generated = [for (fn in functions) fn.name => true];
 		for (name in ["read", "write", "count", "name", "has", "delete", "copy"])
 			if (generated.exists(name)
-				|| !Lambda.exists(Needed.present(remaining, "the remaining natives"), native -> native.name == name))
+				|| !Needed.present(remaining, "the remaining natives").any(native -> native.name == name))
 				throw "Unnecessary tag layout adapter: " + name;
 		// A non-null field requires a checked setter. Its nullable neighbor uses a split payload helper.
 		objects[0].fields.push({name: "label", type: Bytes, nonNull: true});
@@ -218,9 +221,9 @@ class ReflectionTagProjectionMain {
 			natives, objects, ["Holder"], checked, compiler.ir.pipeline.TargetProfile.hashLink,
 			compiler.ir.IrProgramIndex.ofTables(objects),
 			null, true);
-		if (!Lambda.exists(checked, fn -> fn.name == "write"))
+		if (!checked.any(fn -> fn.name == "write"))
 			throw "Expected a checked setter for the split-field layout";
-		Sys.println("PASS: tag-only layouts share native checked field operations and listing");
+		println("PASS: tag-only layouts share native checked field operations and listing");
 	}
 
 	static function checkExecution(target:String, inlining:Bool):Void {
@@ -228,18 +231,18 @@ class ReflectionTagProjectionMain {
 		session.configure("reflection-tag-projection-" + target + inlining, "reflection-tag-projection",
 			compiler.backend.BackendTargets.defines(target));
 		// Reflect's field operations on tag layouts are what is checked.
-		session.options = new CompileOptions({inlining: inlining, compatHaxe: true});
+		session.options = new CompileOptions({inlining: inlining});
 		session.update("Main.hx",
 			'enum Mode { First; Second; } '
 			+ '\nclass Holder { public var mode:Mode; public var number:Int; public var callback:Mode->Mode; public function new() {mode=Second;number=17;callback=function(value:Mode):Mode return value;} } '
 			+ '\nfunction main():Int { var h=new Holder(), d:Dynamic=h; '
-			+ '\nif (!Reflect.hasField(d,"mode") || Reflect.hasField(d,"absent") || Reflect.fields(d).length!=3) return 1; '
-			+ '\nif (Reflect.field(d,"mode")!=Second) return 2; '
-			+ '\nReflect.setField(d,"mode",First); if(h.mode!=First) return 3; '
-			+ '\nvar c:Dynamic=Reflect.copy(d); Reflect.setField(d,"mode",Second); '
-			+ '\nvar callback:Mode->Mode=Reflect.field(c,"callback"); if(callback(Second)!=Second) return 6; '
-			+ '\nif(Reflect.field(c,"mode")!=First || Reflect.field(c,"number")!=17) return 4; '
-			+ '\nif(!Reflect.deleteField(d,"mode") || Reflect.deleteField(d,"absent") || Reflect.field(d,"mode")!=null || !Reflect.hasField(d,"mode")) return 5; '
+			+ '\nif (!runtime.DynamicAccess.hasField(d,"mode") || runtime.DynamicAccess.hasField(d,"absent") || runtime.DynamicAccess.fields(d).length!=3) return 1; '
+			+ '\nif (runtime.DynamicAccess.field(d,"mode")!=Second) return 2; '
+			+ '\nruntime.DynamicAccess.setField(d,"mode",First); if(h.mode!=First) return 3; '
+			+ '\nvar c:Dynamic=runtime.DynamicAccess.copy(d); runtime.DynamicAccess.setField(d,"mode",Second); '
+			+ '\nvar callback:Mode->Mode=runtime.DynamicAccess.field(c,"callback"); if(callback(Second)!=Second) return 6; '
+			+ '\nif(runtime.DynamicAccess.field(c,"mode")!=First || runtime.DynamicAccess.field(c,"number")!=17) return 4; '
+			+ '\nif(!runtime.DynamicAccess.deleteField(d,"mode") || runtime.DynamicAccess.deleteField(d,"absent") || runtime.DynamicAccess.field(d,"mode")!=null || !runtime.DynamicAccess.hasField(d,"mode")) return 5; '
 			+ '\nreturn 42; }');
 		var program = session.compile("Main").ir;
 		var binary = target == "hl" ? new compiler.backend.hl.HlBackend().compile(program, {
@@ -251,7 +254,7 @@ class ReflectionTagProjectionMain {
 				target: target == "wasm32" ? Wasm32 : WasmGc,
 				debugNames: true
 			}).bytes;
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null)
 			temp = "out";
 		var path = temp
@@ -259,29 +262,29 @@ class ReflectionTagProjectionMain {
 			+ target
 			+ inlining
 			+ "-"
-			+ Std.random(0x7fffffff)
+			+ SystemRandom.next(0x7fffffff)
 			+ (target == "hl" ? ".hl" : ".wasm");
-		sys.io.File.saveBytes(path, binary);
+		HostFiles.writeBytes(path, binary);
 		try {
 			var script =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
 				+ '\nif(e.main()!==42)throw Error("tag reflection");';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 				"-e",
 				script,
 				path
 			]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != (target == "hl" ? 42 : 0))
 				throw target + " inline=" + inlining + ": " + output + error;
 		} catch (error:Dynamic) {
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 			throw error;
 		}
-		sys.FileSystem.deleteFile(path);
-		Sys.println("PASS: tag reflection " + target + " inline=" + inlining);
+		HostFiles.deleteFile(path);
+		println("PASS: tag reflection " + target + " inline=" + inlining);
 	}
 }

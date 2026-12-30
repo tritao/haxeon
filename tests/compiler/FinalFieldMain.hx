@@ -37,7 +37,7 @@ class FinalFieldMain {
 		expectError("an increment of a final field", "", "var p = new Pair(1.0, 2.0); p.left++; return 0;");
 		expectError("a static final", "", "Pair.LIMIT = 9; return 0;");
 		expectError("a static final increment", "", "Pair.LIMIT++; return 0;");
-		Sys.println("PASS: final class fields are enforced");
+		println("PASS: final class fields are enforced");
 	}
 
 	static function wrap(extra:String, body:String):String

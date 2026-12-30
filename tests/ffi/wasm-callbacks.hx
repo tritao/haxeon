@@ -3,7 +3,7 @@ import WasmCallbacks;
 // Native code calls Haxe closures through generated entry functions on both Wasm backends; see Callbacks.
 function main():Int {
 	var offset = 30;
-	var combine = new combine_fnCallback(function(left:Int, right:Float):Int return left + Std.int(right) + offset);
+	var combine = new combine_fnCallback(function(left:Int, right:Float):Int return left + Math.trunc(right) + offset);
 	if (WasmCallbacks.apply(combine, 7) != 42)
 		return 1;
 	var halve = new measure_fnCallback(function(node:Int, limits:size,

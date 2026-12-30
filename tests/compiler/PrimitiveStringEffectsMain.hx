@@ -36,7 +36,7 @@ class PrimitiveStringEffectsMain {
 		var value = GeneratedProgramRunner.exitCode(compiled);
 		if (value != 4)
 			throw "primitive string helper or getter returned " + value;
-		var impure = StringTools.replace(helpers, "var lower", "if (view != null) view.provider = null; var lower");
+		var impure = helpers.replace("var lower", "if (view != null) view.provider = null; var lower");
 		result.update("Support.hx", impure);
 		if (!rejected(result))
 			throw "incremental compile kept a field fact after the helper gained an effect";
@@ -46,6 +46,6 @@ class PrimitiveStringEffectsMain {
 			throw "cold compile accepted the mutated field";
 		result.update("Support.hx", helpers);
 		result.compile("Main");
-		Sys.println("PASS: primitive string and getter effects, runtime behavior, and incremental purity invalidation");
+		println("PASS: primitive string and getter effects, runtime behavior, and incremental purity invalidation");
 	}
 }

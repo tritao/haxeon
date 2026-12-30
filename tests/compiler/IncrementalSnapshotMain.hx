@@ -71,6 +71,6 @@ class IncrementalSnapshotMain {
 			if (new IrInterpreter(restoredCapture.ir).run("Main.main") != 1)
 				throw "Removing a capture retained an obsolete closure";
 		}
-		Sys.println("PASS: unindexed incremental builds skip snapshot refreshes of unchanged modules");
+		println("PASS: unindexed incremental builds skip snapshot refreshes of unchanged modules");
 	}
 }

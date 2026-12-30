@@ -47,7 +47,7 @@ class WasmPatch {
 		var result:Array<WasmFunctionIdentity> = [];
 		for (fn in program.functions)
 			result.push({name: fn.name, stableId: stableId(fn.name), signature: signature(fn)});
-		result.sort((left, right) -> Reflect.compare(left.name, right.name));
+		result.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return result;
 	}
 
@@ -81,7 +81,7 @@ class WasmPatch {
 	/** Maps the stable function names used by host-side table publication to slots. */
 	public static function tableManifest(slots:Map<String, Int>):Bytes {
 		var names = [for (name in slots.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var output = new BytesWriter();
 		output.writeString("HWT");
 		output.writeUInt8(VERSION);
@@ -149,8 +149,8 @@ class WasmPatch {
 		var hash:Int = -2128831035;
 		var bytes = name.utf8Bytes();
 		for (index in 0...bytes.length) {
-			hash = Std.int(hash ^ bytes.get(index));
-			hash = Std.int(hash * 16777619);
+			hash = hash ^ bytes.get(index);
+			hash = hash * 16777619;
 		}
 		return hash;
 	}

@@ -28,7 +28,7 @@ enum abstract Category(String) to String {
 	var Other = "other";
 
 	public static function parse(text:String):Category
-		return switch StringTools.trim(text).toLowerCase() {
+		return switch text.trim().toLowerCase() {
 			case "fruit": Fruit;
 			case "vegetable": Vegetable;
 			case "bakery": Bakery;

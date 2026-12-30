@@ -22,6 +22,7 @@ import platform.HostFiles;
 import platform.ProcessStatus;
 import runtime.SystemRandom;
 import runtime.ValueText;
+import std.Exception;
 import std.bytes.Bytes;
 import std.code.LoadedModule;
 import std.code.Patch;

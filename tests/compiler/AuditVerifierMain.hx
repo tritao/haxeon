@@ -1382,6 +1382,6 @@ class AuditVerifierMain {
 		typeError('function f(value:Dynamic):Int return 42; function main():Int { var g:(Int)->Int = f; return g("wrong"); }');
 		typeError('function main():Int { var a:Array<Int> = [42]; var b:Array<Dynamic> = a; return 42; }');
 		typeError('function main():Int { var a:Array<Int> = [42]; var b:Array<Null<Int>> = a; return 42; }');
-		Sys.println("PASS: SSA dominance, edge uses, canonical types, and typed conversion diagnostics");
+		println("PASS: SSA dominance, edge uses, canonical types, and typed conversion diagnostics");
 	}
 }

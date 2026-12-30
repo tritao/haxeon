@@ -8,7 +8,7 @@ class Main {
 	static function main():Void {
 		var item = {count: 1, shape: Square};
 		switch item {
-			case {shape: Circle(_)}: Sys.println("circle");
+			case {shape: Circle(_)}: println("circle");
 		}
 	}
 }

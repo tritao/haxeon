@@ -200,12 +200,12 @@ class ScalarReturnAbiMain {
 			HlValidator.validate(HlLower.lower(program));
 
 			// Warm incremental edit with --check-reuse.
-			session.update("Main.hx", StringTools.replace(source, "makeSingle(10)", "makeSingle(20)"));
+			session.update("Main.hx", source.replace("makeSingle(10)", "makeSingle(20)"));
 			var warmed = session.compile("Main").ir;
 			IrVerifier.verify(warmed);
 			if (new IrInterpreter(warmed).run("Main.main") != 141)
 				throw 'Warm edit produced wrong result (inlining=$inlining)';
 		}
-		Sys.println("PASS: lower-overhead small-struct/nullable return ABI and multi-block result-area promotion");
+		println("PASS: lower-overhead small-struct/nullable return ABI and multi-block result-area promotion");
 	}
 }

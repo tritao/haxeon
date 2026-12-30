@@ -2,6 +2,7 @@ import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 import compiler.semantic.Invalidation.InvalidatedArtifact;
 import compiler.semantic.Invalidation.InvalidationKind;
+import platform.HostFiles;
 
 class InvalidationMain {
 	static function main():Void {
@@ -146,7 +147,7 @@ class InvalidationMain {
 		// a different table, the second called functions pure that the first did not (`MessagePackReader.readFloat` among
 		// them), so cached bodies looked drifted on every edit.
 		var wire = new Compiler("stdlib");
-		var wireSource = sys.io.File.getContent("tests/programs/messagepack-wire.hx");
+		var wireSource = HostFiles.readText("tests/programs/messagepack-wire.hx");
 		wire.update("messagepack-wire.hx", wireSource);
 		wire.compile("messagepack-wire");
 		wire.update("messagepack-wire.hx", wireSource + "\n// a comment\n");
@@ -155,7 +156,7 @@ class InvalidationMain {
 			"a comment-only edit retyped " + commented.retyped + ": " + commented.invalidations);
 		// A codec is placed at its type's declaration and holds its members' positions: text appended after it leaves it, a field
 		// it encodes moving inside the declaration makes it again.
-		var movedField = StringTools.replace(wireSource, "\t@:id(2)\n", "\n\t@:id(2)\n");
+		var movedField = wireSource.replace("\t@:id(2)\n", "\n\t@:id(2)\n");
 		expect(movedField != wireSource, "the wire fixture no longer has the field the move test shifts");
 		wire.update("messagepack-wire.hx", movedField);
 		var moved = wire.compile("messagepack-wire");
@@ -183,7 +184,7 @@ class InvalidationMain {
 		flags.update("Main.hx", flagsMain(2));
 		var flagsEdit = flags.compile("Main");
 		for (name in flagsEdit.retyped)
-			expect(!StringTools.startsWith(name, "Uses."), "an edit elsewhere retyped a caller of a flags helper: "
+			expect(!name.startsWith("Uses."), "an edit elsewhere retyped a caller of a flags helper: "
 				+ flagsEdit.retyped);
 
 		// A lambda is retyped with the function it is written in, and only then: editing `run` retypes the lambda inside it, while
@@ -225,12 +226,12 @@ class InvalidationMain {
 			library.update("Main.hx", librarySource(value));
 			var edited = library.compile("Main");
 			for (entry in edited.invalidations)
-				expect(!StringTools.startsWith(entry.artifact, "lib."),
+				expect(!entry.artifact.startsWith("lib."),
 					"an edit elsewhere invalidated package code nothing reaches: "
 					+ edited.invalidations);
 		}
 
-		Sys.println("PASS: structured invalidation reasons");
+		println("PASS: structured invalidation reasons");
 	}
 
 	static function expectReason(invalidations:Array<InvalidatedArtifact>, artifact:String, kind:InvalidationKind,
@@ -246,8 +247,8 @@ class InvalidationMain {
 	/** That `invalidations` are of exactly the artifacts `expected`. */
 	static function expectInvalidated(invalidations:Array<InvalidatedArtifact>, expected:Array<String>):Void {
 		var names = [for (entry in invalidations) entry.artifact];
-		names.sort(Reflect.compare);
-		expected.sort(Reflect.compare);
+		std.Comparison.sort(names);
+		std.Comparison.sort(expected);
 		expect(names.join(",") == expected.join(","), 'invalidated $names, expected $expected: $invalidations');
 	}
 

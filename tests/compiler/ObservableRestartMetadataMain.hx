@@ -32,6 +32,6 @@ class ObservableRestartMetadataMain {
 			var result = new IrInterpreter(edited.ir).run("Main.main");
 			if (result != 0) throw 'metadata edit kept stale field tracking: $result';
 		}
-		Sys.println("PASS: the reactive runtime comes with Observable and metadata edits are kept");
+		println("PASS: the reactive runtime comes with Observable and metadata edits are kept");
 	}
 }

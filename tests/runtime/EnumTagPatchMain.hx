@@ -26,16 +26,15 @@ class EnumTagPatchMain {
 			+ 'class Holder { public var mode:Mode; public function new() mode=On; }\n'
 			+ 'function make():Holder return new Holder();\n'
 			+ 'function probe(value:Holder):Int {\n'
-			+ ' var restored:Mode=cast Reflect.field(value,"mode"); if(restored!=On) return 1;\n'
-			+ ' if(Std.string(Wrap(value.mode))!="Wrap(On)") return 2;\n'
-			+ ' Reflect.setField(value,"mode",Off); if(value.mode!=Off) return 3;\n'
-			+ ' Reflect.setField(value,"mode",On); return $version;\n}\n'
+			+ ' var restored:Mode=cast runtime.DynamicAccess.field(value,"mode"); if(restored!=On) return 1;\n'
+			+ ' if(runtime.ValueText.of(Wrap(value.mode))!="Wrap(On)") return 2;\n'
+			+ ' runtime.DynamicAccess.setField(value,"mode",Off); if(value.mode!=Off) return 3;\n'
+			+ ' runtime.DynamicAccess.setField(value,"mode",On); return $version;\n}\n'
 			+ 'function main():Int return probe(make());\n';
 
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
 		// The program checks scalar enum boxing through Reflect.field/setField and Std.string.
-		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.livePatching = true;
 		compiler.update("Main.hx", source(41));
 		var first = compiler.compile("Main");

@@ -127,8 +127,8 @@ class StaticNullCheckReuseMain {
 		var read = Needed.present(byName(valueChecked).get("readA"), "read"),
 			boxed = IrRows.has(read, IrOpcode.ToDyn),
 			typedHelper = IrRows.has(read, IrOpcode.Call,
-				(body, row) -> StringTools.startsWith(body.symbol(row).name, "$static$nonnull$value$")
-				&& Type.enumEq(body.valueType(body.operand(row, 0)), Obj(SymbolTable.intern("Box"))));
+				(body, row) -> (body.symbol(row).name).startsWith("$static$nonnull$value$")
+				&& runtime.EnumOf.enumEq(body.valueType(body.operand(row, 0)), Obj(SymbolTable.intern("Box"))));
 		expect(!boxed && typedHelper, "value static checks keep their typed reference without a dynamic box");
 		var referenceObject:IrObject = {
 			name: "Box",
@@ -157,7 +157,7 @@ class StaticNullCheckReuseMain {
 		var checkedBody = checked.body,
 			checks:Array<String> = [
 				for (row in IrRows.of(checked, IrOpcode.Call))
-					if (StringTools.startsWith(checkedBody.symbol(row).name, "__static$nonnull$"))
+					if ((checkedBody.symbol(row).name).startsWith("__static$nonnull$"))
 					checkedBody.symbol(row).name
 			];
 		expect(checks.join(",") == "__static$nonnull$S.src,__static$nonnull$S.dst",
@@ -174,6 +174,6 @@ class StaticNullCheckReuseMain {
 			database.sweep();
 		}
 		sameAsUncached(build(sources), sources);
-		Sys.println("static null-check reuse OK");
+		println("static null-check reuse OK");
 	}
 }

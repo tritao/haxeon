@@ -74,6 +74,6 @@ class DeadPureValuesMain {
 		result = removeDeadValues(fn);
 		var initializers = IrRows.count(result, IrOpcode.ValueInit), stores = IrRows.count(result, IrOpcode.FieldSet);
 		expect(initializers == 1 && stores == 1, "dead defaults are removed and field writes keep their initializer");
-		Sys.println("PASS: dead pure values preserve effects, debug bindings and live phi inputs");
+		println("PASS: dead pure values preserve effects, debug bindings and live phi inputs");
 	}
 }

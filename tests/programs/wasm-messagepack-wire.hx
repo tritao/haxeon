@@ -1,4 +1,4 @@
-import haxe.Int64;
+import std.Int64;
 import std.wire.MessagePack;
 import std.wire.MessagePackWriter;
 
@@ -71,7 +71,7 @@ function main():Int {
 	return writer.byteLength() == 18 ? 42 : 0;
 }
 
-function sameBytes(actual:haxe.io.Bytes, expected:Array<Int>):Bool {
+function sameBytes(actual:std.bytes.Bytes, expected:Array<Int>):Bool {
 	if (actual.length != expected.length)
 		return false;
 	for (index in 0...expected.length)

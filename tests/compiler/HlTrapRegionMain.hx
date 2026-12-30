@@ -9,6 +9,9 @@ import compiler.backend.hl.HlValidator;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
 import compiler.backend.hl.lower.HlRegisterAllocation;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.ValueText;
 
 /**
  * Every instruction that can run while a trap is active lies between the trap and its handler, as the HashLink JIT assumes
@@ -32,7 +35,7 @@ class HlTrapRegionMain {
 			}
 		"));
 		HlValidator.validate(code, null, false);
-		Sys.println("PASS: lowered try/catch keeps its protected instructions between the trap and its handler");
+		println("PASS: lowered try/catch keeps its protected instructions between the trap and its handler");
 
 		var tampered = false;
 		for (fnIndex in 0...code.functions.length) {
@@ -89,9 +92,9 @@ class HlTrapRegionMain {
 		try
 			HlValidator.validate(code, null, false)
 		catch (error:Dynamic)
-			rejected = Std.string(error).contains("is not between it and its handler");
+			rejected = ValueText.of(error).contains("is not between it and its handler");
 		expect(rejected, "an instruction of the try placed after its handler is rejected");
-		Sys.println("PASS: an instruction that runs inside a trap but lies past its handler is rejected");
+		println("PASS: an instruction that runs inside a trap but lies past its handler is rejected");
 
 		verifyReleaseCleanup();
 		verifyFallthroughConditionalJumps();
@@ -156,7 +159,7 @@ class HlTrapRegionMain {
 		}
 		expect(foundWork, "work function found in release module");
 		verifyNoFallthroughConditionalJump();
-		Sys.println("PASS: release HL cleanup strips self-moves, dead constant loads, and fuses boolean branches");
+		println("PASS: release HL cleanup strips self-moves, dead constant loads, and fuses boolean branches");
 	}
 
 	/**
@@ -300,10 +303,10 @@ class HlTrapRegionMain {
 			debugNames: false,
 			developmentMetadata: false
 		}).bytes;
-		sys.io.File.saveBytes(path, bytes);
-		var status = Sys.command(TestHashLink.vm(), [path]);
+		HostFiles.writeBytes(path, bytes);
+		var status = ProcessStatus.run(TestHashLink.vm(), [path]);
 		expect(status == 42, 'expected HL VM exit 42 for dead null-check before loop, got $status');
-		Sys.println("PASS: release HL cleanup never leaves a zero-offset conditional jump before a loop header");
+		println("PASS: release HL cleanup never leaves a zero-offset conditional jump before a loop header");
 	}
 
 	/**
@@ -331,7 +334,7 @@ class HlTrapRegionMain {
 				@:noInline public function toDynamic():Dynamic {
 					var result:Dynamic = {};
 					for (name in names)
-						Reflect.setField(result, name, switch entries.get(name) {
+						runtime.DynamicAccess.setField(result, name, switch entries.get(name) {
 							case Value(value): value;
 							case Child(table): table.toDynamic();
 							case Tables(tables): [for (table in tables) table.toDynamic()];
@@ -376,14 +379,14 @@ class HlTrapRegionMain {
 				root.add('child', Child(child));
 				root.add('list', Tables([child]));
 				var doc:Dynamic = root.toDynamic();
-				if (Reflect.field(doc, 'version') != 1)
+				if (runtime.DynamicAccess.field(doc, 'version') != 1)
 					return 2;
-				if (Reflect.field(doc, 'name') != 'ok')
+				if (runtime.DynamicAccess.field(doc, 'name') != 'ok')
 					return 3;
-				if (Reflect.field(Reflect.field(doc, 'child'), 'k') != 7)
+				if (runtime.DynamicAccess.field(runtime.DynamicAccess.field(doc, 'child'), 'k') != 7)
 					return 4;
-				var list:Array<Dynamic> = Reflect.field(doc, 'list');
-				if (list == null || list.length != 1 || Reflect.field(list[0], 'k') != 7)
+				var list:Array<Dynamic> = runtime.DynamicAccess.field(doc, 'list');
+				if (list == null || list.length != 1 || runtime.DynamicAccess.field(list[0], 'k') != 7)
 					return 5;
 				var p0 = pick(0, 123, [1, 2]);
 				if (p0[0] != 123)
@@ -406,10 +409,10 @@ class HlTrapRegionMain {
 			debugNames: false,
 			developmentMetadata: false
 		}).bytes;
-		sys.io.File.saveBytes(path, bytes);
-		var status = Sys.command(TestHashLink.vm(), [path]);
+		HostFiles.writeBytes(path, bytes);
+		var status = ProcessStatus.run(TestHashLink.vm(), [path]);
 		expect(status == 42, 'expected HL VM exit 42 for dynamic ToDyn merge/loop repro, got $status');
-		Sys.println("PASS: dynamic ToDyn conversions before merge points and loop headers lower safely");
+		println("PASS: dynamic ToDyn conversions before merge points and loop headers lower safely");
 	}
 
 	static function assertNoZeroOffsetConditionalJump(body:HlBody, label:String):Void {

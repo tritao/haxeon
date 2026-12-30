@@ -20,6 +20,6 @@ class Main {
 		};
 
 	static function main() {
-		Sys.println(box(Empty));
+		println(box(Empty));
 	}
 }

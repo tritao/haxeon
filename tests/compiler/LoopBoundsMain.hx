@@ -108,7 +108,7 @@ class LoopBoundsMain {
 		var pure = '@:hlNative("haxeon_runtime", "__math_sqrt") extern function root(x:Float):Float; '
 			+ 'function scan(a:Array<Float>):Float { var n = 0.0; for (i in 0...a.length) n += root(a[i]); return n; }';
 		expect(count(pure, "scan") == 1, "known scalar math native cannot resize an array");
-		expect(count(StringTools.replace(pure, '"haxeon_runtime"', '"foreign"'), "scan") == 0,
+		expect(count(pure.replace('"haxeon_runtime"', '"foreign"'), "scan") == 0,
 			"purity requires the actual ABI binding");
 		// Expanded non-shrinking loop operations: string compare/equal, array push, null check.
 		expect(count('function scan(a:Array<String>, target:String):Int { var n = 0; for (i in 0...a.length) if (a[i] == target) n++; return n; }',
@@ -171,6 +171,6 @@ class LoopBoundsMain {
 		expect(count('function scan(a:Array<Int>, start:Int):Int { if (start < 0) return 0; var s = 0; for (i in start...a.length) s += a[i]; return s; }',
 			"scan") == 1,
 			"dominating start >= 0 guard proves loop start nonnegative");
-		Sys.println("PASS: counted-loop census recognizes emitted IR and rejects invalidating effects");
+		println("PASS: counted-loop census recognizes emitted IR and rejects invalidating effects");
 	}
 }

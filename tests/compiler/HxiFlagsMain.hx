@@ -4,7 +4,8 @@ import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiProjection;
 import compiler.ffi.hxi.HxiValidator;
 import compiler.ir.Ir.IrCNative;
-import haxe.Int64;
+import runtime.ValueText;
+import std.Int64;
 
 class HxiFlagsMain {
 	static function main():Void {
@@ -70,7 +71,7 @@ class HxiFlagsMain {
 			"duplicates");
 		expectError('interface bad @target("x86_64-linux-gnu") { flags value : u64 { A = 1 << 64; } }',
 			"between 0 and 63");
-		Sys.println("PASS: HXI flags preserve fixed-width masks and reject invalid declarations");
+		println("PASS: HXI flags preserve fixed-width masks and reject invalid declarations");
 	}
 
 	static function expectError(source:String, message:String):Void {
@@ -78,7 +79,7 @@ class HxiFlagsMain {
 		try
 			HxiValidator.validate(HxiParser.parse("invalid-flags.hxi", source), [])
 		catch (caught:Dynamic)
-			error = Std.string(caught);
+			error = ValueText.of(caught);
 		if (!error.contains(message))
 			throw 'Expected HXI flags error containing "$message", got "$error"';
 	}

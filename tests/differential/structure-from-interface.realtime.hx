@@ -26,7 +26,7 @@ class Main {
 		var counter:Counter = countable;
 		counter.next();
 		counter.count += 10;
-		Sys.println(clicks.count + " " + countable.next() + " " + counter.count);
-		Sys.println(counter == countable);
+		println(clicks.count + " " + countable.next() + " " + counter.count);
+		println(counter == countable);
 	}
 }

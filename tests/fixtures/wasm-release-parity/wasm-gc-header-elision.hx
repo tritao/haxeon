@@ -1,6 +1,10 @@
 // Release Wasm GC drops the class id of a class only ever used as itself (`WasmGcHeaderElision`). Each class here but
 // `Plain` is taken as something more general in one way, and must still be what it was; `Plain` and `Tree` never are.
-import haxe.ds.ObjectMap;
+import runtime.DynamicAccess;
+import runtime.ValueText;
+
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
 
 class Tree {
 	public var left:Null<Tree>;
@@ -114,26 +118,26 @@ function identity<T>(value:T):T
 	return value;
 
 function describe(value:Dynamic):String {
-	if (Std.isOfType(value, Tree))
+	if ((value is Tree))
 		return "tree";
-	if (Std.isOfType(value, Plain))
+	if ((value is Plain))
 		return "plain";
-	if (Std.isOfType(value, AsDynamic))
+	if ((value is AsDynamic))
 		return "asDynamic";
-	if (Std.isOfType(value, Element))
+	if ((value is Element))
 		return "element";
-	if (Std.isOfType(value, Generic))
+	if ((value is Generic))
 		return "generic";
-	if (Std.isOfType(value, Named))
+	if ((value is Named))
 		return "named";
-	if (Std.isOfType(value, Base))
+	if ((value is Base))
 		return "base";
 	return "other";
 }
 
 function main() {
 	var tree = new Tree(new Tree(null, null), new Tree(new Tree(null, null), null));
-	Sys.println("tree " + tree.count() + " " + (tree.left == tree.right) + " " + (tree.left != null));
+	println("tree " + tree.count() + " " + (tree.left == tree.right) + " " + (tree.left != null));
 	var list:Null<Plain> = null;
 	for (index in 0...100)
 		list = new Plain(index, list);
@@ -142,42 +146,42 @@ function main() {
 		sum += list.value;
 		list = list.next;
 	}
-	Sys.println("plain " + sum);
+	println("plain " + sum);
 
 	var dynamicValue:Dynamic = new AsDynamic();
-	Sys.println(describe(dynamicValue) + " " + dynamicValue.value);
-	var type = Type.getClass(dynamicValue);
+	println(describe(dynamicValue) + " " + dynamicValue.value);
+	var type:Null<Class<Dynamic>> = cast runtime.ClassOf.classOf(dynamicValue);
 	if (type != null)
-		Sys.println(Type.getClassName(type));
+		println(type.name);
 
-	var keys = new ObjectMap<AsKey, String>(), first = new AsKey(1), second = new AsKey(1);
+	var keys = new Map<AsKey, String>(), first = new AsKey(1), second = new AsKey(1);
 	keys.set(first, "first");
 	keys.set(second, "second");
-	Sys.println(keys.get(first) + " " + keys.get(second) + " " + first.value);
+	println(keys.get(first) + " " + keys.get(second) + " " + first.value);
 
 	var reflected = new Reflected();
-	Sys.println(Reflect.field(reflected, "name"));
-	var inner:Dynamic = Reflect.field(reflected, "inner");
-	Sys.println(Std.isOfType(inner, Inner) + " " + inner.depth);
+	println(DynamicAccess.field(reflected, "name"));
+	var inner:Dynamic = DynamicAccess.field(reflected, "inner");
+	println((inner is Inner) + " " + inner.depth);
 
 	try {
 		throw new Thrown();
 	} catch (error:Thrown) {
-		Sys.println("caught " + error.code);
+		println("caught " + error.code);
 	}
 
 	var elements:Array<Element> = [new Element()];
 	var loose:Array<Dynamic> = cast elements;
-	Sys.println(describe(loose[0]) + " " + elements[0].value);
+	println(describe(loose[0]) + " " + elements[0].value);
 
 	var bound = new Bound(), read:Void->Int = bound.read;
-	Sys.println("bound " + read());
-	Sys.println(Std.string(new Printed()));
-	Sys.println(describe(identity(new Generic())) + " " + identity(new Generic()).value);
+	println("bound " + read());
+	println(ValueText.of(new Printed()));
+	println(describe(identity(new Generic())) + " " + identity(new Generic()).value);
 	var named:Named = new Implementor();
-	Sys.println(describe(named) + " " + named.name());
+	println(describe(named) + " " + named.name());
 	var base:Base = new Derived();
-	Sys.println(describe(base) + " " + base.id() + " " + Std.isOfType(base, Derived));
-	Sys.println(describe(null) + " " + describe(3));
-	Sys.exit(42);
+	println(describe(base) + " " + base.id() + " " + (base is Derived));
+	println(describe(null) + " " + describe(3));
+	exit(42);
 }

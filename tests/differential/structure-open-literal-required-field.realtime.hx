@@ -3,6 +3,6 @@ class Main {
 	static function main():Void {
 		var c = {n: 1};
 		var d:{n:Int, m:Int} = c;
-		Sys.println(d.n);
+		println(d.n);
 	}
 }

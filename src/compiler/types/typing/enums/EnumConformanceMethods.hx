@@ -82,7 +82,7 @@ class EnumConformanceMethods {
 				[for (key in session.programOutput.requests.byKind().enumMethods.keys()) if (!generated.exists(key))
 				key];
 			if (pending.length == 0) break;
-			pending.sort(Reflect.compare);
+			std.Comparison.sort(pending);
 			for (key in pending) {
 				var requested = session.programOutput.requests.byKind().enumMethods.get(key);
 				if (requested == null) throw new InternalError('Missing enum method request "$key"');
@@ -94,7 +94,7 @@ class EnumConformanceMethods {
 			}
 		}
 		var keys = [for (key in generated.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		return [for (key in keys) generated.get(key)
 			?? throw new InternalError('Missing generated enum method "$key"')];
 	}

@@ -17,6 +17,6 @@ class EnumInterfaceIncrementalMain {
 		var changed = compiler.compile("Main");
 		IrVerifier.verify(changed.ir);
 		if (new IrInterpreter(changed.ir).run("Main.main") != 2) throw "Enum interface adapter retained a stale method";
-		Sys.println("PASS: enum interface adapters follow incremental method changes");
+		println("PASS: enum interface adapters follow incremental method changes");
 	}
 }

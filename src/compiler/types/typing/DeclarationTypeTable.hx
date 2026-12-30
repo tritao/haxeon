@@ -855,7 +855,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 					}];
 				for (method in classDecl.methods)
 					members.push({key: classDecl.name + "." + method.name, start: method.span.start});
-				haxe.ds.ArraySort.sort(members, (left, right) -> left.start - right.start);
+				members.sort((left, right) -> left.start - right.start);
 				for (member in members)
 					if (!order.exists(member.key))
 						order.set(member.key, next++);

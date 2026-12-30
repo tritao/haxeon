@@ -362,6 +362,6 @@ class SymbolTableMain {
 		testParallelInterning();
 		testIrProgramIndexSymbolLookups();
 		testFrontendTables();
-		Sys.println("PASS: SymbolTable and SymbolMap unit + concurrency checks succeeded");
+		println("PASS: SymbolTable and SymbolMap unit + concurrency checks succeeded");
 	}
 }

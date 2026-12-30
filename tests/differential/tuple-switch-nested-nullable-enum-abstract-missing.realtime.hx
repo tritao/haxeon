@@ -15,6 +15,6 @@ class Main {
 		};
 
 	static function main() {
-		Sys.println(pair(A, null));
+		println(pair(A, null));
 	}
 }

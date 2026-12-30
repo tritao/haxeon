@@ -46,7 +46,7 @@ function main():Int {
 	if (mapped[0] != 4 || mapped[1] != 17 || kept.length != 1 || kept[0] != 250)
 		return 6;
 	var words:Array<UInt16> = [65535, 1];
-	var summed = Lambda.fold(words, (word, total:Int) -> total + word, 0);
+	var summed = words.fold(0, (total:Int, word) -> total + word);
 	if (summed != 65536)
 		return 7;
 	return 42;

@@ -4,6 +4,10 @@ Date: 2026-12-19
 
 ## Status
 
+The compatibility half is superseded (2026-12-30): `stdlib/compat/`, `--compat=haxe`, `--package-compat-haxe` and the
+`compat` manifest key have been removed. `std.*` is the only standard library; the sections below that describe the
+opt-in are history.
+
 Accepted. Builds on [ADR 0007](0007-standard-library-layout.md) and establishes the compiler-enforced boundary between the canonical `std.*` standard library and opt-in Haxe 4 compatibility APIs.
 
 ## Context

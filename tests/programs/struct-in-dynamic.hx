@@ -1,6 +1,9 @@
 // A struct held by a Dynamic keeps its value wherever the Dynamic is: in an object literal, a field set by name, an array or
 // a map. On HashLink a field store once wrote the struct's box where the struct belonged, so its fields read as addresses.
 // Boxing and unboxing copy, so neither side sees the other's later writes.
+import compiler.core.DynamicJson;
+import runtime.DynamicAccess;
+
 struct Point {
 	public final x:Float;
 	public final y:Float;
@@ -69,8 +72,8 @@ function makeFrame():Frame
 	return new Frame(new Point(1.5, -2.5), new Quat(0.1, 0.2, 0.3, 1e300));
 
 function isPoint(value:Dynamic, x:Float, y:Float):Bool
-	return value != null && value.x == x && value.y == y && Reflect.field(value, "x") == x
-		&& Reflect.field(value, "y") == y;
+	return value != null && value.x == x && value.y == y && DynamicAccess.field(value, "x") == x
+		&& DynamicAccess.field(value, "y") == y;
 
 function isFrame(value:Dynamic):Bool
 	return isPoint(value.origin, 1.5, -2.5) && value.rotation.x == 0.1 && value.rotation.y == 0.2
@@ -90,11 +93,11 @@ function box<T>(value:T):Dynamic {
 
 function literals():Int {
 	var d:Dynamic = {p: new Point(1.5, 2.5)};
-	if (!isPoint(d.p, 1.5, 2.5) || !isPoint(Reflect.field(d, "p"), 1.5, 2.5)
+	if (!isPoint(d.p, 1.5, 2.5) || !isPoint(DynamicAccess.field(d, "p"), 1.5, 2.5)
 		|| !isPoint(pointOf(d), 1.5, 2.5)) return 1;
 	if (!isPoint(pointOf({p: new Point(3.5, 4.5)}), 3.5, 4.5)) return 2;
-	if (!Type.typeof(d.p).match(TObject) || Reflect.fields(d.p).join(",") != "x,y" || !(d.p is Point)) return 3;
-	if (haxe.Json.stringify(d) != '{"p":{"x":1.5,"y":2.5}}') return 4;
+	if (DynamicAccess.fields(d.p).join(",") != "x,y" || !(d.p is Point)) return 3;
+	if (DynamicJson.stringify(d) != '{"p":{"x":1.5,"y":2.5}}') return 4;
 	var implicit:Point = d.p, unchecked:Point = cast d.p, checked = cast(d.p, Point), maybe:Null<Point> = d.p;
 	if (implicit.x != 1.5 || implicit.y != 2.5 || unchecked.y != 2.5 || checked.x != 1.5) return 5;
 	if (maybe == null || maybe.y != 2.5) return 6;
@@ -115,7 +118,7 @@ function records():Int {
 	if (!isPoint(d.p, 1.5, 2.5)) return 1;
 	d.p = new Point(3.5, 4.5);
 	if (record.p.x != 3.5 || !isPoint(d.p, 3.5, 4.5)) return 2;
-	Reflect.setField(record, "p", new Point(5.5, 6.5));
+	DynamicAccess.setField(record, "p", new Point(5.5, 6.5));
 	if (record.p.y != 6.5) return 3;
 	var object:Dynamic = {p: new Point(1.5, 2.5)}, view:{p:Point} = object;
 	if (view.p.x != 1.5 || view.p.y != 2.5) return 4;
@@ -126,7 +129,7 @@ function records():Int {
 function stores():Int {
 	var d:Dynamic = {};
 	d.p = new Point(1.5, 2.5);
-	Reflect.setField(d, "q", new Point(3.5, 4.5));
+	DynamicAccess.setField(d, "q", new Point(3.5, 4.5));
 	if (!isPoint(d.p, 1.5, 2.5) || !isPoint(d.q, 3.5, 4.5)) return 1;
 	// A field changes what it holds: a number, a struct, a string, another struct, null.
 	d.v = 1;
@@ -140,14 +143,14 @@ function stores():Int {
 	if (d.v.count != 7) return 5;
 	d.v = null;
 	if (d.v != null) return 6;
-	var copy:Dynamic = Reflect.copy(d);
+	var copy:Dynamic = DynamicAccess.copy(d);
 	d.p = new Point(9.5, 9.5);
 	if (!isPoint(copy.p, 1.5, 2.5)) return 7;
 	// The structs stay readable as the field table grows.
 	var many:Dynamic = {}, sum = 0.0;
-	for (index in 0...500) Reflect.setField(many, "p" + index, new Point(index, index * 2));
+	for (index in 0...500) DynamicAccess.setField(many, "p" + index, new Point(index, index * 2));
 	for (index in 0...500) {
-		var point:Point = cast Reflect.field(many, "p" + index);
+		var point:Point = cast DynamicAccess.field(many, "p" + index);
 		sum += point.y - point.x;
 	}
 	return sum == 124750.0 ? 0 : 8;
@@ -155,7 +158,7 @@ function stores():Int {
 
 function classFields():Int {
 	var holder = new Holder(), d:Dynamic = holder;
-	Reflect.setField(holder, "any", new Point(1.5, 2.5));
+	DynamicAccess.setField(holder, "any", new Point(1.5, 2.5));
 	if (!isPoint(holder.any, 1.5, 2.5)) return 1;
 	d.any = new Counter(3, 4.5);
 	if (holder.any.count != 3 || holder.any.scale != 4.5) return 2;
@@ -237,23 +240,23 @@ function unboxingCopies():Int {
 	return fromField.scale == 2.5 && d.counter.scale == 7.5 ? 0 : 2;
 }
 
-/** `Reflect.copy` of a boxed struct is a new box of a copy: its numbers and nested structs its own, its references shared. */
+/** `DynamicAccess.copy` of a boxed struct is a new box of a copy: its numbers and nested structs its own, its references shared. */
 function reflectCopies():Int {
 	var d:Dynamic = {point: new Point(1.5, 2.5), counter: new Counter(1, 2.5), frame: makeFrame()};
-	if (!isPoint(Reflect.copy(d.point), 1.5, 2.5) || !isFrame(Reflect.copy(d.frame))) return 1;
-	var counter:Dynamic = Reflect.copy(d.counter);
+	if (!isPoint(DynamicAccess.copy(d.point), 1.5, 2.5) || !isFrame(DynamicAccess.copy(d.frame))) return 1;
+	var counter:Dynamic = DynamicAccess.copy(d.counter);
 	if (counter == null || !(counter is Counter) || counter.scale != 2.5) return 2;
 	counter.count = 9;
 	if (counter.count != 9 || d.counter.count != 1) return 3;
 	d.counter.scale = 7.5;
 	if (counter.scale != 2.5) return 4;
 	var shared:Dynamic = {n: 1}, labelled:Dynamic = new Labelled("a", new Point(3.5, 4.5), shared);
-	var copy:Dynamic = Reflect.copy(labelled);
+	var copy:Dynamic = DynamicAccess.copy(labelled);
 	copy.label = "b";
 	if (labelled.label != "a" || copy.label != "b" || !isPoint(copy.at, 3.5, 4.5)) return 5;
 	copy.extra.n = 2;
 	if (shared.n != 2 || labelled.extra.n != 2) return 6;
-	var badge:Dynamic = Reflect.copy((new Badge("x", new Span(1.0, 4.0)):Dynamic));
+	var badge:Dynamic = DynamicAccess.copy((new Badge("x", new Span(1.0, 4.0)):Dynamic));
 	if (badge.text != "x" || badge.span.from != 1.0 || badge.span.to != 4.0) return 7;
 	var typed:Badge = badge;
 	return typed.title() == "Badge x" && typed.span.measure() == 3.0 ? 0 : 8;
@@ -262,11 +265,11 @@ function reflectCopies():Int {
 /** A boxed struct is each interface it implements, inherited ones too, and no other. */
 function interfaces():Int {
 	var d:Dynamic = {span: new Span(1.0, 4.0), badge: new Badge("x", new Span(0.0, 1.0)), point: new Point(1.5, 2.5)};
-	if (!(d.span is Measured) || !Std.isOfType(d.span, Measured)) return 1;
-	if (d.span is Named || Std.isOfType(d.span, Titled)) return 2;
-	if (!(d.badge is Titled) || !(d.badge is Named) || !Std.isOfType(d.badge, Named)) return 3;
-	if (d.badge is Measured || d.point is Measured || Std.isOfType(d.point, Named)) return 4;
-	if (!(d.badge.span is Measured) || !(Reflect.copy(d.span) is Measured)) return 5;
+	if (!(d.span is Measured) || !(d.span is Measured)) return 1;
+	if (d.span is Named || (d.span is Titled)) return 2;
+	if (!(d.badge is Titled) || !(d.badge is Named) || !(d.badge is Named)) return 3;
+	if (d.badge is Measured || d.point is Measured || (d.point is Named)) return 4;
+	if (!(d.badge.span is Measured) || !(DynamicAccess.copy(d.span) is Measured)) return 5;
 	var measured:Measured = cast d.span, named:Named = cast d.badge;
 	if (measured.measure() != 3.0 || named.name() != "x") return 6;
 	var values:Array<Dynamic> = [d.span, d.point, d.badge, 1, "text", null, {span: 1}], found = 0;
@@ -297,7 +300,7 @@ function wrongStores():Int {
 	var holder = new Holder(), d:Dynamic = holder, quat:Dynamic = new Quat(1.0, 2.0, 3.0, 4.0);
 	holder.point = new Point(1.5, 2.5);
 	if (!refuses(() -> d.point = quat) || !refuses(() -> d.point = new Counter(1, 2.5))) return 1;
-	if (!refuses(() -> Reflect.setField(holder, "point", quat))) return 2;
+	if (!refuses(() -> DynamicAccess.setField(holder, "point", quat))) return 2;
 	if (!refuses(() -> d.point = "text") || !refuses(() -> d.point = 3) || !refuses(() -> {
 		d.point = null;
 	})) return 3;

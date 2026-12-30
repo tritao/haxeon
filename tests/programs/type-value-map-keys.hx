@@ -56,6 +56,9 @@ function hashOf(type:TypeValue<Dynamic>):Int
 function same<T:Equatable>(left:T, right:T):Bool
 	return left == right;
 
+function classOf(value:Dynamic):Null<Class<Dynamic>>
+	return cast runtime.ClassOf.classOf(value);
+
 function main():Int {
 	final audio:TypeValue<Dynamic> = Audio,
 		again:TypeValue<Dynamic> = Audio,
@@ -85,7 +88,7 @@ function main():Int {
 		return 6;
 
 	// Every Box<T> has the one descriptor of Box.
-	final made:Dynamic = new Box("text"), held = Type.getClass(made);
+	final made:Dynamic = new Box("text"), held = classOf(made);
 	if (held == null || names.get(held) != "Box")
 		return 7;
 

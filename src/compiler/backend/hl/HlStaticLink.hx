@@ -412,7 +412,7 @@ class HlStaticLink {
 			malformed("unknown section flags");
 		if (flags & SECTION_LZ4 != 0) {
 			var size = uindex(), packed = end - pos;
-			if (Std.int(size / 255) > packed)
+			if (Math.trunc(size / 255) > packed)
 				malformed("invalid compressed data");
 			var decoded = try Lz4Block.decompress(data, pos, packed,
 				size) catch (_:Exception) malformed("invalid compressed data");

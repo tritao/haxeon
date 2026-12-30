@@ -36,7 +36,7 @@ function thrown(make:() -> Dynamic):String {
 
 function throwsWithoutUse():Bool {
 	try {
-		Type.createEnum(Shape, "Dot");
+		runtime.EnumOf.createEnum(Shape, "Dot");
 	} catch (error:Exception) {
 		return error.message == "Constructor Shape.Dot takes parameters";
 	}
@@ -48,10 +48,10 @@ function isPoint(p:Point, x:Int, y:Int):Bool
 
 function main():Int {
 	final point = new Point(3, 4);
-	switch Type.createEnum(Single, "Hold", [point]) {
+	switch runtime.EnumOf.createEnum(Single, "Hold", [point]) {
 		case Hold(p): if (!isPoint(p, 3, 4)) return 1;
 	}
-	final dot = Type.createEnumIndex(Shape, 0, [point]);
+	final dot = runtime.EnumOf.createEnumIndex(Shape, 0, [point]);
 	switch dot {
 		case Dot(p): if (!isPoint(p, 3, 4)) return 2;
 		case Line(_, _, _): return 3;
@@ -59,25 +59,25 @@ function main():Int {
 
 	// The payload is a copy: a later write to the argument does not reach it.
 	var segment = new Segment(point, 1.5, "s");
-	final line = Type.createEnum(Shape, "Line", [segment, segment, null]);
+	final line = runtime.EnumOf.createEnum(Shape, "Line", [segment, segment, null]);
 	segment.weight = 9.0;
 	switch line {
 		case Line(a, b, null):
 			if (!isPoint(a.from, 3, 4) || a.weight != 1.5 || b.weight != 1.5 || b.name != "s") return 4;
 		default: return 5;
 	}
-	switch Type.createEnum(Shape, "Line", [segment, segment, point]) {
+	switch runtime.EnumOf.createEnum(Shape, "Line", [segment, segment, point]) {
 		case Line(a, _, end): if (a.weight != 9.0 || end == null || !isPoint(end, 3, 4)) return 6;
 		default: return 7;
 	}
 
 	// On an enum held as a value, and a generic one.
 	final held:Enum<Shape> = Shape;
-	switch Type.createEnum(held, "Dot", [point]) {
+	switch runtime.EnumOf.createEnum(held, "Dot", [point]) {
 		case Dot(p): if (!isPoint(p, 3, 4)) return 8;
 		default: return 9;
 	}
-	final slot:Slot<Point> = Type.createEnum(Slot, "Pair", [point, new Point(5, 6)]);
+	final slot:Slot<Point> = runtime.EnumOf.createEnum(Slot, "Pair", [point, new Point(5, 6)]);
 	switch slot {
 		case Pair(first, second): if (!isPoint(first, 3, 4) || !isPoint(second, 5, 6)) return 10;
 		default: return 11;
@@ -85,8 +85,9 @@ function main():Int {
 
 	// Without the arguments every constructor takes.
 	if (!throwsWithoutUse()) return 12;
-	if (thrown(() -> Type.createEnumIndex(Shape, 1)) != "Constructor Shape.Line takes parameters") return 13;
-	if (thrown(() -> Type.createEnum(Shape, "Dot", [])) != "Constructor Shape.Dot takes parameters") return 14;
-	if (thrown(() -> Type.createEnum(Slot, "Full")) != "Constructor Slot.Full takes parameters") return 15;
+	if (thrown(() -> runtime.EnumOf.createEnumIndex(Shape, 1)) != "Constructor Shape.Line takes parameters") return 13;
+	if (thrown(() -> runtime.EnumOf.createEnum(Shape, "Dot", [])) != "Constructor Shape.Dot takes parameters")
+		return 14;
+	if (thrown(() -> runtime.EnumOf.createEnum(Slot, "Full")) != "Constructor Slot.Full takes parameters") return 15;
 	return 42;
 }

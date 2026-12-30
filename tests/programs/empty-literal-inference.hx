@@ -1,3 +1,5 @@
+import runtime.ValueText;
+
 class Item {
 	public var weight:Int;
 
@@ -68,7 +70,7 @@ function fromCatch():Int {
 	try {
 		throw "boom";
 	} catch (error:Dynamic) {
-		errors.push(Std.string(error));
+		errors.push(ValueText.of(error));
 	}
 	return errors[0].byteLength();
 }
@@ -76,7 +78,7 @@ function fromCatch():Int {
 function fromUnshift():Int {
 	var values = [];
 	values.unshift(2.5);
-	return Std.int(values[0] * 2);
+	return Math.trunc(values[0] * 2);
 }
 
 function fromMap():Int {

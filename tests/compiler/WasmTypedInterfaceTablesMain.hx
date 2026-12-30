@@ -5,6 +5,7 @@ import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmTypes;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
+import compiler.core.DynamicJson;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.core.Symbol.SymbolTable;
@@ -12,6 +13,8 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.passes.objects.IrTypedDispatch;
+import platform.HostFiles;
+import platform.ProcessStatus;
 
 class WasmTypedInterfaceTablesMain {
 	/** An IR function named `name` declaring `kind`, which the tables read for what each Wasm function of its name is. */
@@ -71,25 +74,25 @@ class WasmTypedInterfaceTablesMain {
 			var slots = WasmModuleSupport.buildTableSlots(module, functions);
 			WasmTypedInterfaceTables.lower(module, program, functions, slots, gc ? root : null);
 			var query:Null<WasmFunction>= null;
-			for (fn in module.functions) if (StringTools.startsWith(fn.name, "$typed-interface-table:")) query = fn;
+			for (fn in module.functions) if (fn.name.startsWith("$typed-interface-table:")) query = fn;
 			if (query == null) throw "No static class table was generated";
 			var standalone = new WasmModule();
 			standalone.addFunction(query);
 			standalone.exports.push({name: "lookup", functionIndex: 0});
 			var path = 'out/typed-method-table-${gc?"gc":"linear"}.wasm';
-			sys.io.File.saveBytes(path, WasmEncoder.encode(standalone));
+			HostFiles.writeBytes(path, WasmEncoder.encode(standalone));
 			var expected = [for (name in classes) {
 				id: module.runtimeTypeId(Obj(SymbolTable.intern(name))),
 				slot: slots.get(IrTypedDispatch.adapterName(dispatch, name))
 			}];
-			var cases = haxe.Json.stringify(expected),
+			var cases = DynamicJson.stringify(expected),
 				missing = module.runtimeTypeId(Obj(SymbolTable.intern("InvalidSignature")));
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1])),{}).exports;const cases=$cases;for(const x of cases)if(e.lookup(x.id)!==x.slot)throw Error("Wrong slot "+x.id);if(e.lookup($missing)!==-1)throw Error("Wrong ABI accepted");const ids=new Set(cases.map(x=>x.id));for(let i=0;i<10000;i++)if(!ids.has(i)&&e.lookup(i)!==-1)throw Error("Unknown class accepted "+i);';
-			var status = Sys.command("node", ["-e", js, path]);
-			sys.FileSystem.deleteFile(path);
+			var status = ProcessStatus.run("node", ["-e", js, path]);
+			HostFiles.deleteFile(path);
 			if (status != 0) throw "Static typed class table failed";
 		}
-		Sys.println("PASS: typed class tables check complete IDs and canonical signatures for scalar and GC reference receivers");
+		println("PASS: typed class tables check complete IDs and canonical signatures for scalar and GC reference receivers");
 	}
 }

@@ -3,6 +3,9 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.types.typing.TypeReflection;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import std.process.Environment;
 
 /**
  * A class's creators, which make objects of the class held as a value (`Type.createInstance` and `Type.createEmptyInstance` on
@@ -15,18 +18,18 @@ import compiler.types.typing.TypeReflection;
  */
 class HeldClassCreationWarmEditMain {
 	static function main():Void {
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null || temp == "")
 			temp = "out";
 		for (check in [false, true])
 			edits(check, temp + "/held-class-creation-warm-edit.hl");
-		Sys.println("PASS: a warm build types the class creators exactly when its code makes objects of a held class");
+		println("PASS: a warm build types the class creators exactly when its code makes objects of a held class");
 	}
 
 	static function edits(check:Bool, path:String):Void {
-		var holding = expect("Hold.held() == Point && Type.createInstance(Point, [2]).x == 2"),
+		var holding = expect("Hold.held() == Point && new Point(2).x == 2"),
 			making =
-				expect("Type.createInstance(Hold.held(), [4]).x == 4 && Type.createEmptyInstance(Hold.held()).x == 0");
+				expect("runtime.ClassOf.createInstance(Hold.held(), [4]).x == 4 && runtime.ClassOf.createEmptyInstance(Hold.held()).x == 0");
 		var files = [
 			"Point.hx" => "class Point { public var x:Int; public function new(x:Int) this.x = x; }",
 			"Hold.hx" => "class Hold { public static function held():Class<Point> return Point; }",
@@ -41,7 +44,7 @@ class HeldClassCreationWarmEditMain {
 				changes: [
 					"Point.hx"
 						=> "class Point { public var x:Int; public function new(x:Int, ?y:Int) this.x = x + (y ?? 0); }",
-					"Main.hx" => expect("Type.createInstance(Hold.held(), [4, 1]).x == 5")
+					"Main.hx" => expect("runtime.ClassOf.createInstance(Hold.held(), [4, 1]).x == 5")
 				],
 				creators: true
 			},
@@ -53,28 +56,28 @@ class HeldClassCreationWarmEditMain {
 					// The program loads `Circle`'s module through a signature alone: nothing names the class as a value.
 					"Hold.hx" => "class Hold { public static function held():Class<Point> return Point; "
 						+ "public static function radius(circle:Circle):Float return circle.radius; }",
-					"Main.hx" => expect("{ var circles = Type.resolveClass('Circle'); "
-						+ "circles != null && Hold.radius(cast Type.createInstance(circles, [1.5])) == 1.5; }")
+					"Main.hx" => expect("{ var circles:Null<Class<Dynamic>> = cast runtime.ClassOf.resolve('Circle'); "
+						+ "circles != null && Hold.radius(cast runtime.ClassOf.createInstance(circles, [1.5])) == 1.5; }")
 				],
 				creators: true
 			},
 			{
 				label: "finding classes by path without making objects",
 				changes: ["Main.hx"
-					=> expect("Type.resolveClass('Circle') != null && Type.resolveClass('Point') == Hold.held()")],
+					=> expect("runtime.ClassOf.resolve('Circle') != null && (cast runtime.ClassOf.resolve('Point') : Class<Point>) == Hold.held()")],
 				creators: false
 			},
 			{
 				label: "finding both a class and an enum",
 				changes: ["Main.hx" => "class Plugin {} enum Color { Red; } "
-					+ expect("Type.resolveClass('Plugin') != null && Type.resolveEnum('Color') != null")],
+					+ expect("runtime.ClassOf.resolve('Plugin') != null && runtime.EnumOf.resolve('Color') != null")],
 				creators: false
 			},
 			{
 				label: "renaming a class and an enum without changing the number of paths",
 				changes: ["Main.hx" => "class Addon {} enum Shade { Red; } "
-					+ expect("Type.resolveClass('Addon') != null && Type.resolveEnum('Shade') != null"
-					+ " && Type.resolveClass('Plugin') == null && Type.resolveEnum('Color') == null")],
+					+ expect("runtime.ClassOf.resolve('Addon') != null && runtime.EnumOf.resolve('Shade') != null"
+					+ " && runtime.ClassOf.resolve('Plugin') == null && runtime.EnumOf.resolve('Color') == null")],
 				creators: false
 			},
 			{label: "no longer making objects", changes: ["Main.hx" => holding], creators: false}
@@ -92,16 +95,16 @@ class HeldClassCreationWarmEditMain {
 				fresh = freshResult.artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one: $where';
-			sys.io.File.saveBytes(path, warm);
-			if (Sys.command(TestHashLink.vm(), [path]) != 42)
+			HostFiles.writeBytes(path, warm);
+			if (ProcessStatus.run(TestHashLink.vm(), [path]) != 42)
 				throw 'the warm module makes the wrong objects: $where';
 		}
 	}
 
 	static function typedCreators(typed:Array<String>):Bool {
 		for (name in typed)
-			if (StringTools.startsWith(name, TypeReflection.CREATE_PREFIX)
-				|| StringTools.startsWith(name, TypeReflection.CREATE_EMPTY_PREFIX))
+			if (name.startsWith(TypeReflection.CREATE_PREFIX)
+				|| name.startsWith(TypeReflection.CREATE_EMPTY_PREFIX))
 				return true;
 		return false;
 	}
@@ -112,7 +115,7 @@ class HeldClassCreationWarmEditMain {
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
-		compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+		compiler.options = new CompileOptions({checkReuse: check});
 		compiler.addSourceRoot("stdlib");
 		for (file => text in files)
 			compiler.update(file, text);

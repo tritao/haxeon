@@ -71,13 +71,13 @@ class Main {
 
 	static function main() {
 		var c = Color.Red;
-		Sys.println(c.isRed() + " " + Green.doubled + " " + c.label() + " " + Blue.label() + " " + Color.Typed.label());
+		println(c.isRed() + " " + Green.doubled + " " + c.label() + " " + Blue.label() + " " + Color.Typed.label());
 		var m = Color.make(5);
-		Sys.println(m.label() + " " + Color.count() + " " + (Color.Red + 6).label() + " " + Color.all.length);
+		println(m.label() + " " + Color.count() + " " + (Color.Red + 6).label() + " " + Color.all.length);
 		var i:Int = Typed;
-		Sys.println(i + " " + (Light.Red:Int) + " " + (Light.Off:Int));
+		println(i + " " + (Light.Red:Int) + " " + (Light.Off:Int));
 		var k:Kind = true;
-		Sys.println(k.upper() + " " + Beta.upper() + " " + (Alpha:String));
-		Sys.println(name(A) + name(B) + name(C));
+		println(k.upper() + " " + Beta.upper() + " " + (Alpha:String));
+		println(name(A) + name(B) + name(C));
 	}
 }

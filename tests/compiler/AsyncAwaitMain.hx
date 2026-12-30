@@ -93,7 +93,7 @@ class AsyncAwaitMain {
 			+ "  return c.isComplete() && st.isComplete() ? 0 : 1; "
 			+ "}");
 
-		Sys.println("PASS: async/await typing and diagnostics");
+		println("PASS: async/await typing and diagnostics");
 	}
 
 	static function expectError(label:String, source:String, expectedMessage:String):Void {

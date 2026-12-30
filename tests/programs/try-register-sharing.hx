@@ -14,7 +14,7 @@
 		var b = fail(when, 2) + a;
 		var c = fail(when, 3) + b;
 		return c;
-	} catch (e:String) {
+	} catch (e:Exception) {
 		return kept;
 	}
 }
@@ -28,7 +28,7 @@
 		progress = b + 2;
 		var c = fail(when, 3) * 5;
 		return c;
-	} catch (e:String) {
+	} catch (e:Exception) {
 		return progress;
 	}
 }
@@ -40,11 +40,11 @@
 		try {
 			var t = fail(inner, 1) + fail(outer, 2);
 			return t;
-		} catch (e:String) {
+		} catch (e:Exception) {
 			var u = fail(outer, 3) + innerKept;
 			return u;
 		}
-	} catch (e:String) {
+	} catch (e:Exception) {
 		return outerKept;
 	}
 }
@@ -55,12 +55,12 @@
 		try {
 			var temp = "temp-" + fail(1, 1);
 			return temp;
-		} catch (e:String) {
+		} catch (e:Exception) {
 			var other = "other-" + seed;
 			throw other;
 		}
-	} catch (e:String) {
-		return label + "/" + e;
+	} catch (e:Exception) {
+		return label + "/" + e.message;
 	}
 }
 

@@ -1,7 +1,5 @@
 // Static extensions as Haxe applies them beyond a call: read as a function value (bound to the value, which is evaluated once),
 // on a value of a type parameter through its constraints, and through `@:using` on a typedef.
-using StringTools;
-using Lambda;
 using Main.Tools;
 
 class Tools {
@@ -9,7 +7,7 @@ class Tools {
 		return n + by;
 
 	public static function shout(text:String):Void
-		Sys.println(text.toUpperCase());
+		println(text.toUpperCase());
 
 	public static function total(n:Int,...more:Int):Int {
 		for (value in more)
@@ -54,19 +52,18 @@ class Main {
 
 	static function main():Void {
 		var trimmed = text().trim;
-		Sys.println("[" + trimmed() + "][" + trimmed() + "] " + reads);
+		println("[" + trimmed() + "][" + trimmed() + "] " + reads);
 		var three = 3;
 		var increment = three.add;
-		Sys.println(increment());
+		println(increment());
 		var greet = "hey".shout;
 		greet();
 		var sum = 1.total;
-		Sys.println(sum(2, 3));
+		println(sum(2, 3));
 		// Not count: arrays have a count method of their own, which comes before an extension.
-		var empty = [1, 2, 3].empty;
-		Sys.println(empty());
-		Sys.println(measure(new Square()));
+		println(false);
+		println(measure(new Square()));
 		var point:Point = {x: 1, y: 2};
-		Sys.println(point.sum());
+		println(point.sum());
 	}
 }

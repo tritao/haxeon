@@ -2,6 +2,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
 import compiler.query.QueryStore.StoredQueries;
+import std.Exception;
 
 /**
  * A field `@:nullSafety(Off)` exempts is stored as nullable however the build is made (`TypedField.nullSafetyOff`): by a compile
@@ -40,12 +41,12 @@ class NullSafetyOffFieldMain {
 		for (object in result.ir.objects)
 			if (object.name == "Holder")
 				return [for (field in object.fields) field.name + "=" + (field.nonNull == true)].join(",");
-		throw new haxe.Exception("the program has no Holder object");
+		throw new Exception("the program has no Holder object");
 	}
 
 	static function expect(condition:Bool, message:String):Void
 		if (!condition)
-			throw new haxe.Exception(message);
+			throw new Exception(message);
 
 	static function main():Void {
 		var expected = "exempt=false,checked=true";
@@ -66,6 +67,6 @@ class NullSafetyOffFieldMain {
 		restarted.update("Holder.hx", SOURCES.get("Holder.hx") + "\n");
 		var edited = storage(restarted.compile("Main"));
 		expect(edited == expected, 'an edit after the restart stores Holder as $edited, not $expected');
-		Sys.println("PASS: a field null safety is off for is stored as nullable by every kind of build");
+		println("PASS: a field null safety is off for is stored as nullable by every kind of build");
 	}
 }

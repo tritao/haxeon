@@ -2,9 +2,15 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 class RawEnumMain {
 	static function makeCompiler(target:String, inlining:Bool):Compiler {
@@ -22,7 +28,7 @@ class RawEnumMain {
 		try
 			c.compile("Main")
 		catch (failure:Dynamic)
-			error = Std.string(failure);
+			error = ValueText.of(failure);
 		if (!error.contains(message))
 			throw 'Expected "$message", got "$error"';
 	}
@@ -50,7 +56,7 @@ class RawEnumMain {
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true])
 				check(target, inlining);
-		Sys.println("PASS: synthesized raw values, closed conversions and current constants on all targets");
+		println("PASS: synthesized raw values, closed conversions and current constants on all targets");
 	}
 
 	static function incremental():Void {
@@ -79,31 +85,31 @@ class RawEnumMain {
 		if (new compiler.ir.inspect.IrInterpreter(imported.compile("Main").ir).run("Main.main") != 4)
 			throw "Imported raw conformance";
 
-		Sys.println("PASS: incremental raw conversion uses current constants");
+		println("PASS: incremental raw conversion uses current constants");
 	}
 
 	static function check(target:String, inlining:Bool):Void {
 		var c = makeCompiler(target, inlining);
-		c.update("Main.hx", sys.io.File.getContent("tests/programs/raw-enum-conversions.hx"));
+		c.update("Main.hx", HostFiles.readText("tests/programs/raw-enum-conversions.hx"));
 		var result = c.compile("Main"), p = result.ir;
 		if (new compiler.ir.inspect.IrInterpreter(p).run("Main.main") != 42)
 			throw "Raw interpreter result";
-		var raw32 = Lambda.find(p.functions, f -> f.name == "$raw-enum:Code32:fromRaw");
+		var raw32 = p.functions.find(f -> f.name == "$raw-enum:Code32:fromRaw");
 		if (raw32 != null) {
 			var branches = IrRows.count(raw32, compiler.ir.IrOpcode.Branch);
-			Sys.println('CODE fromRaw32 $target inline=$inlining blocks=${raw32.body.blockCount()} conditional-branches=$branches');
+			println('CODE fromRaw32 $target inline=$inlining blocks=${raw32.body.blockCount()} conditional-branches=$branches');
 		}
-		var holder = Lambda.find(p.objects, o -> o.name == "Holder");
+		var holder = p.objects.find(o -> o.name == "Holder");
 		if (holder == null || holder.fields.length != 1
 			|| !compiler.ir.IrVerifier.sameType(holder.fields[0].type, I32))
 			throw "A raw Int field must stay I32";
-		var pair = Lambda.find(p.objects, o -> o.name == "Pair");
+		var pair = p.objects.find(o -> o.name == "Pair");
 		if (pair == null || pair.nativeLayout == null || pair.nativeLayout.size != 8)
 			throw "A raw Int member must keep its four-byte native struct layout";
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null)
 			temp = "out";
-		var stem = temp + "/raw-values-" + target + inlining + "-" + Std.random(0x7fffffff),
+		var stem = temp + "/raw-values-" + target + inlining + "-" + SystemRandom.next(0x7fffffff),
 			path = stem + (target == "hl" ? ".hl" : ".wasm");
 		if (target == "hl") {
 			p.natives = p.natives.concat([
@@ -144,7 +150,7 @@ class RawEnumMain {
 				}
 			]);
 			var b = new IrBuilder(), bad = b.createBlock();
-			if (Lambda.exists(p.functions, f -> f.name == "__init"))
+			if (p.functions.any(f -> f.name == "__init"))
 				b.call("__init", [], Void);
 			var good = b.createBlock();
 			b.branch(b.equal(b.call("Main.main", [], I32), b.constInt(42)), good, bad);
@@ -188,55 +194,55 @@ class RawEnumMain {
 				wasmGcAllocationCount: target == "wasm-gc",
 				wasmMemoryStats: target == "wasm32"
 			}).bytes;
-		sys.io.File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		try {
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
 				+ 'if(e.main()!==42)throw Error("raw semantics"); const count=e.__allocation_count||e["haxeon.memory.allocation_count"];'
 				+ 'e["Probe.raw"](2);for(const n of [8,1024]){const before=count();if(e["Probe.raw"](n)!==11*n)throw Error("raw loop");if(count()!==before)throw Error("raw values boxed");}'
 				+ 'e["Probe.fromRaw32"](2);for(const n of [8,1024]){const before=count();if(e["Probe.fromRaw32"](n)!==(n===8?28:15872))throw Error("raw switch result");const objects=count()-before;if(objects>n)throw Error("extra raw switch boxes");console.log("CENSUS fromRaw32 n="+n+" objects="+objects);}';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 				"--expose-gc",
 				"-e",
 				js,
 				path
 			]);
-			var output = child.stdout.readAll().toString() + child.stderr.readAll().toString(),
+			var output = child.stdout.text() + child.stderr.text(),
 				code = child.exitCode();
 			child.close();
 			if (code != (target == "hl" ? 42 : 0))
 				throw 'Raw $target inline=$inlining failed ($code): $output';
 			if (!output.isEmpty())
-				Sys.print(output);
+				print(output);
 			if (target == "hl")
 				for (n in [8, 1024]) {
-					var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(stem + "-" + n + ".json"));
+					var census:Dynamic = DynamicJson.parse(HostFiles.readText(stem + "-" + n + ".json"));
 					if (census.allocations != 0)
 						throw "Raw values allocated " + census.allocations + " objects";
 				}
 			if (target == "hl")
 				for (n in [8, 1024]) {
-					var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(stem + "-fromraw-" + n + ".json"));
+					var census:Dynamic = DynamicJson.parse(HostFiles.readText(stem + "-fromraw-" + n + ".json"));
 					if (census.allocations > n)
 						throw "Extra fromRaw32 boxes";
 					var bytes = 0.0;
 					for (type in (cast census.types:Array<Dynamic>))
 						bytes += type.bytes;
-					Sys.println('CENSUS fromRaw32 hl inline=$inlining n=$n objects=${census.allocations} bytes=$bytes');
+					println('CENSUS fromRaw32 hl inline=$inlining n=$n objects=${census.allocations} bytes=$bytes');
 				}
 		} catch (error:Dynamic) {
 			cleanup(stem);
 			throw error;
 		}
 		cleanup(stem);
-		Sys.println('PASS: $target inline=$inlining raw contracts and primitive storage');
+		println('PASS: $target inline=$inlining raw contracts and primitive storage');
 	}
 
 	static function cleanup(stem:String):Void {
-		var dir = haxe.io.Path.directory(stem),
-			name = haxe.io.Path.withoutDirectory(stem);
-		for (file in sys.FileSystem.readDirectory(dir))
-			if (StringTools.startsWith(file, name))
-				sys.FileSystem.deleteFile(dir + "/" + file);
+		var dir = Paths.directory(stem),
+			name = Paths.withoutDirectory(stem);
+		for (file in HostFiles.readDirectory(dir))
+			if (file.startsWith(name))
+				HostFiles.deleteFile(dir + "/" + file);
 	}
 }

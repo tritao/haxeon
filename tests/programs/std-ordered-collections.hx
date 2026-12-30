@@ -1,3 +1,4 @@
+import runtime.NumberText;
 import std.collections.PriorityQueue;
 import std.collections.SortedMap;
 
@@ -15,7 +16,7 @@ struct Task implements Comparable {
 function main():Int {
 	var scores = new SortedMap<String, Int>();
 	for (entry in [["carol", "3"], ["alice", "1"], ["bob", "2"], ["dave", "4"]])
-		scores.set(entry[0], Std.parseInt(entry[1]) ?? 0);
+		scores.set(entry[0], NumberText.parseIntPrefix(entry[1]) ?? 0);
 	scores.set("bob", 20);
 	if (scores.size() != 4 || scores.keys().join(",") != "alice,bob,carol,dave" || scores.get("bob") != 20
 		|| scores.get("zed") != null || !scores.exists("carol"))

@@ -41,7 +41,7 @@ class CaseProbe {
 			var value = expected == 0 ? CacheFlag.Off : CacheFlag.On;
 			slot.put(value);
 			items[expected] = value;
-			if (slot.get() != items[expected] || Type.enumIndex(slot.get()) != expected) return -1;
+			if (slot.get() != items[expected] || runtime.EnumOf.enumIndex(slot.get()) != expected) return -1;
 			switch value {
 				case Off: if (expected != 0 || value != CacheFlag.Off) return -1;
 				case On: if (expected != 1 || value != CacheFlag.On) return -1;

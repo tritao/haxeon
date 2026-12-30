@@ -48,7 +48,7 @@ class LambdaNameMain {
 			&& LambdaName.enclosing("$lambda:x") == null, "a malformed name has no enclosing function");
 		expect(LambdaName.outermost("$lambda:x") == "$lambda:x", "a malformed name is returned unchanged");
 
-		Sys.println("PASS: lambda names");
+		println("PASS: lambda names");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

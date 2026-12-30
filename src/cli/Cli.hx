@@ -117,9 +117,6 @@ class Cli {
 				case "clean": CliProjectCommands.clean(arguments);
 				case "run" if (arguments.length > 0 && ScriptRun.isScript(arguments[0])):
 					CliBuildCommands.runScript(arguments[0], arguments.slice(1));
-				case "run" if (arguments.length > 1 && arguments[0] == "--compat=haxe"
-					&& ScriptRun.isScript(arguments[1])):
-					CliBuildCommands.runScript(arguments[1], arguments.slice(2), true);
 				case "run": CliBuildCommands.build(arguments, Run);
 				case "workspace": CliProjectCommands.workspaceCommand(arguments);
 				case "heap" if (arguments.length > 0 && arguments[0] == "allocations"):
@@ -134,8 +131,6 @@ class Cli {
 				case "version", "--version": version();
 				case "help" if (arguments.length > 0): commandHelp(arguments.join(" "));
 				case "help", "--help", "-h": usage();
-				case "--compat=haxe" if (arguments.length > 0 && ScriptRun.isScript(arguments[0])):
-					CliBuildCommands.runScript(arguments[0], arguments.slice(1), true);
 				case _ if (ScriptRun.isScript(command)): CliBuildCommands.runScript(command, arguments);
 				case _ if (HaxeArguments.isHaxeArgument(command))
 					: CliBuildCommands.haxeCommandLine([command].concat(arguments));

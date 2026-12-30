@@ -1,3 +1,5 @@
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import compiler.ffi.NativeCallPlan.NativeDispatch;
 import compiler.ffi.clang.ClangInvocation;
 import compiler.ffi.cxx.CxxHeaderImporter;
@@ -15,10 +17,10 @@ import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiValidator;
 import compiler.ffi.hxi.HxiWriter;
-import haxe.Json;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.ValueText;
+import std.process.Environment;
+import std.time.Clock;
 
 class CxxHeaderImporterMain {
 	static function main():Void {
@@ -66,8 +68,8 @@ class CxxHeaderImporterMain {
 			]);
 		expect(selected.model.records.length == 1
 			&& selected.model.records[0].methods.length == 2
-			&& Lambda.exists(selected.model.records[0].methods, method -> method.name == "reset")
-			&& Lambda.exists(selected.model.records[0].methods, method -> method.name == "size")
+			&& (selected.model.records[0].methods).any(method -> method.name == "reset")
+			&& (selected.model.records[0].methods).any(method -> method.name == "size")
 			&& selected.model.enums.length == 0
 			&& selected.model.aliases.length == 1
 			&& selected.model.aliases[0].qualifiedName == "nkui::Count"
@@ -89,7 +91,7 @@ class CxxHeaderImporterMain {
 				null, ["tests/ffi/cxx_missing_dependency_types.hpp"], "c++20", null, null, false, false, false, false,
 				["cxxmissing::acquire"]);
 		} catch (error:Dynamic) {
-			missingDependency = Std.string(error);
+			missingDependency = ValueText.of(error);
 		}
 		expect(missingDependency.contains("CXX019") && missingDependency.contains("cxxmissing::Hidden"),
 			"missing selected C++ type dependencies should have an explicit diagnostic");
@@ -136,16 +138,15 @@ class CxxHeaderImporterMain {
 			"C++ records should produce Haxe object wrappers over their lowered HXI methods");
 		var callbackImport = CxxHeaderImporter.importHeader("tests/ffi/cxx_runtime_fixture.hpp", "x86_64-linux-gnu",
 			["tests/ffi"], "clang++", "cxx_callback");
-		var callbackAlias = Lambda.find(callbackImport.model.aliases,
-			alias -> alias.qualifiedName == "nkui::BinaryCallback"),
-			applyFunction = Lambda.find(callbackImport.model.functions,
-				functionModel -> functionModel.qualifiedName == "nkui::apply"),
-			acquireHandlerFunction = Lambda.find(callbackImport.model.functions,
-				functionModel -> functionModel.qualifiedName == "nkui::acquire_handler"),
-			rawApplyFunction = Lambda.find(callbackImport.model.functions,
-				functionModel -> functionModel.qualifiedName == "nkui::apply_raw"),
-			setHandlerFunction = Lambda.find(callbackImport.model.functions,
-				functionModel -> functionModel.qualifiedName == "nkui::set_handler"),
+		var callbackAlias = callbackImport.model.aliases.find(alias -> alias.qualifiedName == "nkui::BinaryCallback"),
+			applyFunction =
+				callbackImport.model.functions.find(functionModel -> functionModel.qualifiedName == "nkui::apply"),
+			acquireHandlerFunction = callbackImport.model.functions.find(functionModel -> functionModel.qualifiedName
+				== "nkui::acquire_handler"),
+			rawApplyFunction =
+				callbackImport.model.functions.find(functionModel -> functionModel.qualifiedName == "nkui::apply_raw"),
+			setHandlerFunction = callbackImport.model.functions.find(functionModel -> functionModel.qualifiedName
+				== "nkui::set_handler"),
 			callbackHxi = HxiWriter.write(callbackImport.hxi, "// test");
 		var callbackAliasValid = callbackAlias != null && switch callbackAlias.target {
 			case CxxType.CxxFunctionPointer([CxxType.CxxPrimitive("c_int"), CxxType.CxxPrimitive("c_int")],
@@ -178,7 +179,7 @@ class CxxHeaderImporterMain {
 			&& callbackHxi.contains("extern fn __cxx_nkui__apply(\n\t\tcallback: __cxx_nkui__BinaryCallback,")
 			&& callbackHxi.contains("extern fn __cxx_nkui__set_handler(\n\t\tcallback: __cxx_nkui__BinaryCallback @retained\n\t)"),
 			"C++ function-pointer aliases should lower to typed HXI callbacks without a thunk");
-		var callbackPlan = Lambda.find(callbackImport.plans, plan -> plan.name == "__cxx_nkui__apply");
+		var callbackPlan = callbackImport.plans.find(plan -> plan.name == "__cxx_nkui__apply");
 		var callbackArgumentValid = callbackPlan != null && switch callbackPlan.arguments[0] {
 			case HxiAbiValue.CallbackValue("__cxx_nkui__BinaryCallback", _, _, false): true;
 			case _: false;
@@ -189,21 +190,21 @@ class CxxHeaderImporterMain {
 		};
 		expect(callbackArgumentValid && callbackDispatchValid,
 			"C++ callback parameters should use the existing direct native call plan");
-		var temporaryRoot = Sys.getEnv("TMPDIR");
+		var temporaryRoot = Environment.variable("TMPDIR");
 		if (temporaryRoot == null || temporaryRoot.isEmpty())
-			temporaryRoot = Sys.getEnv("TEMP");
+			temporaryRoot = Environment.variable("TEMP");
 		if (temporaryRoot == null || temporaryRoot.isEmpty())
-			temporaryRoot = Sys.getEnv("TMP");
+			temporaryRoot = Environment.variable("TMP");
 		if (temporaryRoot == null || temporaryRoot.isEmpty())
 			temporaryRoot = ".";
-		var compileDatabase = Path.join([
+		var compileDatabase = Paths.join([
 			temporaryRoot,
-			'haxeon-cxx-compile-commands-${Std.int(Date.now().getTime())}.json'
+			'haxeon-cxx-compile-commands-${Math.trunc(Clock.unixTime() * 1000)}.json'
 		]),
-			headerPath = FileSystem.fullPath("tests/ffi/cxx_import_fixture.hpp");
-		File.saveContent(compileDatabase, Json.stringify([
+			headerPath = HostFiles.fullPath("tests/ffi/cxx_import_fixture.hpp");
+		HostFiles.writeText(compileDatabase, DynamicJson.stringify([
 			{
-				directory: FileSystem.fullPath("."),
+				directory: HostFiles.fullPath("."),
 				file: headerPath,
 				arguments: ["clang++", "-std=c++17", "-D", "CXX_DATABASE_TEST=1", "-c", headerPath]
 			}
@@ -211,14 +212,14 @@ class CxxHeaderImporterMain {
 		var fromDatabase = CxxHeaderImporter.importHeader(headerPath, "x86_64-linux-gnu", ["tests/ffi"], "clang++",
 			null, null, null, null, "c++20", null,
 			compileDatabase);
-		FileSystem.deleteFile(compileDatabase);
+		HostFiles.deleteFile(compileDatabase);
 		expect(fromDatabase.model.functions.length == model.functions.length,
 			"compile_commands.json flags should be accepted by the shared Clang frontend");
 		var diagnostics = "";
 		try {
 			CxxHeaderImporter.importHeader("tests/ffi/cxx_unsupported_fixture.hpp", "x86_64-linux-gnu", ["tests/ffi"]);
 		} catch (error:Dynamic)
-			diagnostics = Std.string(error);
+			diagnostics = ValueText.of(error);
 		expect(diagnostics.contains("CXX003") && diagnostics.contains("CXX004")
 			&& diagnostics.contains("CXX001")
 			&& diagnostics.contains("CXX022"),
@@ -227,7 +228,7 @@ class CxxHeaderImporterMain {
 		try {
 			CxxHeaderImporter.importHeader("tests/ffi/cxx_trivial_fixture.hpp", "x86_64-linux-gnu", ["tests/ffi"]);
 		} catch (error:Dynamic)
-			trivialDiagnostics = Std.string(error);
+			trivialDiagnostics = ValueText.of(error);
 		expect(trivialDiagnostics.contains("CXX002"),
 			"class values should be disabled unless trivial-value lowering is explicitly enabled");
 		var trivial = CxxHeaderImporter.importHeader("tests/ffi/cxx_trivial_fixture.hpp", "x86_64-linux-gnu",
@@ -252,7 +253,7 @@ class CxxHeaderImporterMain {
 		try {
 			CxxHeaderImporter.importHeader("tests/ffi/cxx_lifetime_fixture.hpp", "x86_64-linux-gnu", ["tests/ffi"]);
 		} catch (error:Dynamic)
-			lifetimeDisabled = Std.string(error);
+			lifetimeDisabled = ValueText.of(error);
 		expect(lifetimeDisabled.contains("CXX008"), "C++ lifetime operations should require explicit opt-in");
 		var lifetime = CxxHeaderImporter.importHeader("tests/ffi/cxx_lifetime_fixture.hpp", "x86_64-linux-gnu",
 			["tests/ffi"], "clang++", "cxx_lifetime",
@@ -290,10 +291,10 @@ class CxxHeaderImporterMain {
 			["cxxown::acquire" => "cxxown::release"]),
 			ownedText = HxiWriter.write(owned.hxi, "// test"),
 			ownedSources = CxxProjection.sources(owned.model, owned.hxi, null, owned.plans),
-			ownedFunctions = Lambda.find(ownedSources, source -> source.file == "CxxOwnedFixtureFunctions.hx"),
-			ownedWidget = Lambda.find(ownedSources, source -> source.file == "OwnedWidget.hx"),
-			ownedAcquire = Lambda.find(owned.model.functions, functionModel -> functionModel.name == "acquire"),
-			ownedRelease = Lambda.find(owned.model.functions, functionModel -> functionModel.name == "release");
+			ownedFunctions = ownedSources.find(source -> source.file == "CxxOwnedFixtureFunctions.hx"),
+			ownedWidget = ownedSources.find(source -> source.file == "OwnedWidget.hx"),
+			ownedAcquire = owned.model.functions.find(functionModel -> functionModel.name == "acquire"),
+			ownedRelease = owned.model.functions.find(functionModel -> functionModel.name == "release");
 		expect(ownedAcquire != null
 			&& ownedRelease != null
 			&& ownedAcquire.thunkSymbol != null
@@ -311,7 +312,7 @@ class CxxHeaderImporterMain {
 				"CxxOwnedFixture", null, null, "c++20", null, null, false, false, false, false, null,
 				["cxxown::acquire" => "cxxown::released"]);
 		} catch (error:Dynamic)
-			invalidOwnership = Std.string(error);
+			invalidOwnership = ValueText.of(error);
 		expect(invalidOwnership.contains("CXX020"),
 			"invalid C++ release contracts should produce an explicit ownership diagnostic");
 		var msvc = CxxHeaderImporter.importHeader("tests/ffi/cxx_lifetime_fixture.hpp", "x86_64-pc-windows-msvc",
@@ -338,7 +339,7 @@ class CxxHeaderImporterMain {
 			"MSVC x64 C++ imports should retain Clang's constructor/destructor symbols and target layout");
 		var msvcCxx = CxxHeaderImporter.importHeader("tests/ffi/cxx_import_fixture.hpp", "x86_64-pc-windows-msvc",
 			["tests/ffi"], "clang++", "cxx_msvc");
-		var msvcSizePlan = Lambda.find(msvcCxx.plans, plan -> plan.name == "__cxx_nkui__DisplayList__size");
+		var msvcSizePlan = msvcCxx.plans.find(plan -> plan.name == "__cxx_nkui__DisplayList__size");
 		expect(msvcSizePlan != null, "MSVC x64 C++ import should retain the const method call plan");
 		if (msvcSizePlan != null)
 			switch msvcSizePlan.result {
@@ -350,21 +351,21 @@ class CxxHeaderImporterMain {
 		try {
 			CxxHeaderImporter.importHeader("tests/ffi/cxx_virtual_fixture.hpp", "x86_64-linux-gnu", ["tests/ffi"]);
 		} catch (error:Dynamic)
-			virtualDisabled = Std.string(error);
+			virtualDisabled = ValueText.of(error);
 		expect(virtualDisabled.contains("CXX004"), "virtual C++ methods should remain opt-in");
 		var virtual = CxxHeaderImporter.importHeader("tests/ffi/cxx_virtual_fixture.hpp", "x86_64-linux-gnu",
 			["tests/ffi"], "clang++", "cxx_virtual", null,
 			null, null, "c++20", null, null, false, false, true),
-			virtualRenderer = Lambda.find(virtual.model.records, record -> record.qualifiedName == "cxxvirt::Renderer"),
-			virtualDraw:Null<CxxMethod> = virtualRenderer == null ? null : Lambda.find(virtualRenderer.methods,
-				method -> method.name == "draw"),
+			virtualRenderer = virtual.model.records.find(record -> record.qualifiedName == "cxxvirt::Renderer"),
+			virtualDraw:Null<CxxMethod> = virtualRenderer == null
+				? null : virtualRenderer.methods.find(method -> method.name == "draw"),
 			virtualPlan = virtualDraw == null
-				|| virtualDraw.loweredName == null ? null : Lambda.find(virtual.plans,
-				plan -> plan.name == virtualDraw.loweredName),
+				|| virtualDraw.loweredName == null
+				? null : virtual.plans.find(plan -> plan.name == virtualDraw.loweredName),
 			virtualProjection = virtualRenderer == null
 				? ""
-				: Needed.present(Lambda.find(CxxProjection.sources(virtual.model, virtual.hxi, null, virtual.plans),
-				source -> source.file == "Renderer.hx"), "the Renderer.hx source")
+				: Needed.present(CxxProjection.sources(virtual.model, virtual.hxi, null,
+				virtual.plans).find(source -> source.file == "Renderer.hx"), "the Renderer.hx source")
 				.source;
 		expect(virtualRenderer != null
 			&& virtualDraw != null
@@ -386,24 +387,23 @@ class CxxHeaderImporterMain {
 				"clang++", null, null, null, null,
 				"c++20", null, null, false, false, true);
 		} catch (error:Dynamic)
-			msvcVirtualDiagnostics = Std.string(error);
+			msvcVirtualDiagnostics = ValueText.of(error);
 		expect(msvcVirtualDiagnostics.contains("CXX015"),
 			"MSVC virtual dispatch should remain rejected until its ABI profile is implemented");
 		var thunked = CxxHeaderImporter.importHeader("tests/ffi/cxx_thunk_fixture.hpp", ClangInvocation.hostTarget(),
 			["tests/ffi"], "clang++", "cxx_thunk",
 			"CxxThunkFixture", null, null, "c++20", null, null, false, false, false, true),
 			thunkSource = CxxThunkGenerator.source(thunked.model),
-			thunkFunction = Lambda.find(thunked.model.functions, functionModel -> functionModel.name == "add"),
-			thunkAcquire = Lambda.find(thunked.model.functions, functionModel -> functionModel.name == "acquire"),
-			thunkRecord = Lambda.find(thunked.model.records, record -> record.qualifiedName == "cxxthunk::Counter"),
-			thunkMethod = thunkRecord == null ? null : Lambda.find(thunkRecord.methods,
-				method -> method.name == "fail"),
+			thunkFunction = thunked.model.functions.find(functionModel -> functionModel.name == "add"),
+			thunkAcquire = thunked.model.functions.find(functionModel -> functionModel.name == "acquire"),
+			thunkRecord = thunked.model.records.find(record -> record.qualifiedName == "cxxthunk::Counter"),
+			thunkMethod = thunkRecord == null ? null : thunkRecord.methods.find(method -> method.name == "fail"),
 			thunkAddPlan = thunkFunction == null
-				|| thunkFunction.loweredName == null ? null : Lambda.find(thunked.plans,
-				plan -> plan.name == thunkFunction.loweredName),
+				|| thunkFunction.loweredName == null
+				? null : thunked.plans.find(plan -> plan.name == thunkFunction.loweredName),
 			thunkFailPlan = thunkMethod == null
-				|| thunkMethod.loweredName == null ? null : Lambda.find(thunked.plans,
-				plan -> plan.name == thunkMethod.loweredName);
+				|| thunkMethod.loweredName == null
+				? null : thunked.plans.find(plan -> plan.name == thunkMethod.loweredName);
 		expect(thunkFunction != null
 			&& thunkFunction.thunkSymbol != null
 			&& thunkAcquire != null
@@ -425,7 +425,7 @@ class CxxHeaderImporterMain {
 		var msvcThunked = CxxHeaderImporter.importHeader("tests/ffi/cxx_thunk_fixture.hpp", "x86_64-pc-windows-msvc",
 			["tests/ffi"], "clang++", "cxx_thunk",
 			"CxxThunkFixture", null, null, "c++20", null, null, false, false, false, true),
-			msvcAcquire = Lambda.find(msvcThunked.model.functions, functionModel -> functionModel.name == "acquire");
+			msvcAcquire = msvcThunked.model.functions.find(functionModel -> functionModel.name == "acquire");
 		expect(msvcAcquire != null && msvcAcquire.thunkSymbol != null,
 			"MSVC C++ thunk imports should adapt direct calls across the Windows DLL boundary");
 		var stringViewDisabled = "",
@@ -434,7 +434,7 @@ class CxxHeaderImporterMain {
 			stringViewImported = CxxHeaderImporter.importHeader("tests/ffi/cxx_string_view_fixture.hpp",
 				ClangInvocation.hostTarget(), ["tests/ffi"]);
 		} catch (error:Dynamic)
-			stringViewDisabled = Std.string(error);
+			stringViewDisabled = ValueText.of(error);
 		var stringViewDetails = stringViewDisabled;
 		if (stringViewDetails.isEmpty() && stringViewImported != null) {
 			var importedTypes:Array<String> = [];
@@ -442,10 +442,10 @@ class CxxHeaderImporterMain {
 				for (method in record.methods)
 					for (parameter in method.parameters)
 						importedTypes.push(record.qualifiedName + "::" + method.name + "="
-							+ Std.string(parameter.type));
+							+ ValueText.of(parameter.type));
 			for (functionModel in stringViewImported.model.functions)
 				for (parameter in functionModel.parameters)
-					importedTypes.push(functionModel.qualifiedName + "=" + Std.string(parameter.type));
+					importedTypes.push(functionModel.qualifiedName + "=" + ValueText.of(parameter.type));
 			stringViewDetails = "import succeeded; parameter types: " + importedTypes.join(", ");
 		}
 		expect(stringViewDetails.contains("CXX017"),
@@ -456,25 +456,23 @@ class CxxHeaderImporterMain {
 			stringViewText = HxiWriter.write(stringView.hxi, "// test"),
 			stringViewSource = CxxThunkGenerator.source(stringView.model),
 			stringViewProjection =
-				Needed.present(Lambda.find(CxxProjection.sources(stringView.model, stringView.hxi, null,
-				stringView.plans),
-				source -> source.file == "Text.hx"), "the Text.hx source")
+				Needed.present(CxxProjection.sources(stringView.model, stringView.hxi, null,
+				stringView.plans).find(source -> source.file == "Text.hx"), "the Text.hx source")
 				.source,
 			stringViewFunctions =
-				Needed.present(Lambda.find(CxxProjection.sources(stringView.model, stringView.hxi, null,
-				stringView.plans),
-				source -> source.file == "CxxStringViewFixtureFunctions.hx"),
+				Needed.present(CxxProjection.sources(stringView.model, stringView.hxi, null,
+				stringView.plans).find(source -> source.file == "CxxStringViewFixtureFunctions.hx"),
 				"the CxxStringViewFixtureFunctions.hx source")
 				.source,
-			viewRecord = Lambda.find(stringView.model.records, record -> record.qualifiedName == "cxxview::Text"),
-			viewMethod = viewRecord == null ? null : Lambda.find(viewRecord.methods, method -> method.name == "count"),
-			viewFunction = Lambda.find(stringView.model.functions, functionModel -> functionModel.name == "count"),
+			viewRecord = stringView.model.records.find(record -> record.qualifiedName == "cxxview::Text"),
+			viewMethod = viewRecord == null ? null : viewRecord.methods.find(method -> method.name == "count"),
+			viewFunction = stringView.model.functions.find(functionModel -> functionModel.name == "count"),
 			viewMethodPlan = viewMethod == null
-				|| viewMethod.loweredName == null ? null : Lambda.find(stringView.plans,
-				plan -> plan.name == viewMethod.loweredName),
+				|| viewMethod.loweredName == null
+				? null : stringView.plans.find(plan -> plan.name == viewMethod.loweredName),
 			viewFunctionPlan = viewFunction == null
-				|| viewFunction.loweredName == null ? null : Lambda.find(stringView.plans,
-				plan -> plan.name == viewFunction.loweredName);
+				|| viewFunction.loweredName == null
+				? null : stringView.plans.find(plan -> plan.name == viewFunction.loweredName);
 		expect(viewMethod != null
 			&& viewFunction != null
 			&& CxxTypeTools.isStringView(viewMethod.parameters[0].type)
@@ -504,7 +502,7 @@ class CxxHeaderImporterMain {
 			CxxHeaderImporter.importHeader("tests/ffi/cxx_span_fixture.hpp", ClangInvocation.hostTarget(),
 				["tests/ffi"]);
 		} catch (error:Dynamic)
-			spanDisabled = Std.string(error);
+			spanDisabled = ValueText.of(error);
 		expect(spanDisabled.contains("CXX018"),
 			"std::span byte adapters should require an explicit generated adapter");
 		var span = CxxHeaderImporter.importHeader("tests/ffi/cxx_span_fixture.hpp", ClangInvocation.hostTarget(),
@@ -513,21 +511,18 @@ class CxxHeaderImporterMain {
 			spanText = HxiWriter.write(span.hxi, "// test"),
 			spanSource = CxxThunkGenerator.source(span.model),
 			spanSources = CxxProjection.sources(span.model, span.hxi, null, span.plans),
-			spanProjection = Needed.present(Lambda.find(spanSources, source -> source.file == "Buffer.hx"),
+			spanProjection = Needed.present(spanSources.find(source -> source.file == "Buffer.hx"),
 				"Lambda.find(spanSources, source -> source.file == \"Buffer.hx\")").source,
-			spanFunctions = Needed.present(Lambda.find(spanSources,
-				source -> source.file == "CxxSpanFixtureFunctions.hx"),
+			spanFunctions = Needed.present(spanSources.find(source -> source.file == "CxxSpanFixtureFunctions.hx"),
 				"Lambda.find(spanSources, source -> source.file == \"CxxSpanFixtureFunctions.hx\")").source,
-			spanRecord = Lambda.find(span.model.records, record -> record.qualifiedName == "cxxspan::Buffer"),
-			spanMethod = spanRecord == null ? null : Lambda.find(spanRecord.methods,
-				method -> method.name == "byteCount"),
-			spanFunction = Lambda.find(span.model.functions, functionModel -> functionModel.name == "byteCount"),
+			spanRecord = span.model.records.find(record -> record.qualifiedName == "cxxspan::Buffer"),
+			spanMethod = spanRecord == null ? null : spanRecord.methods.find(method -> method.name == "byteCount"),
+			spanFunction = span.model.functions.find(functionModel -> functionModel.name == "byteCount"),
 			spanMethodPlan = spanMethod == null
-				|| spanMethod.loweredName == null ? null : Lambda.find(span.plans,
-				plan -> plan.name == spanMethod.loweredName),
+				|| spanMethod.loweredName == null ? null : span.plans.find(plan -> plan.name == spanMethod.loweredName),
 			spanFunctionPlan = spanFunction == null
-				|| spanFunction.loweredName == null ? null : Lambda.find(span.plans,
-				plan -> plan.name == spanFunction.loweredName);
+				|| spanFunction.loweredName == null
+				? null : span.plans.find(plan -> plan.name == spanFunction.loweredName);
 		expect(spanMethod != null
 			&& spanFunction != null
 			&& CxxTypeTools.isByteSpan(spanMethod.parameters[0].type)

@@ -67,7 +67,7 @@ class LostStructChangeMain {
 		];
 		for (body in quiet)
 			expect(body, 0);
-		Sys.println("PASS: writes to a struct local that no later read sees warn (W1004) along every path; reads on any path, captures and shared writes do not");
+		println("PASS: writes to a struct local that no later read sees warn (W1004) along every path; reads on any path, captures and shared writes do not");
 	}
 
 	static function expect(body:String, count:Int, extra = ""):Void {

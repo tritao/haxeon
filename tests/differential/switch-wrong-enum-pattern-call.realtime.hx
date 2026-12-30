@@ -14,9 +14,9 @@ class Main {
 		var instruction = Move(1);
 		switch instruction {
 			case Terminator.Jump(_):
-				Sys.println("jump");
+				println("jump");
 			case _:
-				Sys.println("other");
+				println("other");
 		}
 	}
 }

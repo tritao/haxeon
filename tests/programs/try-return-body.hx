@@ -1,4 +1,8 @@
 // A try whose body is a bare `return`, with no braces and no semicolon before its catch.
+
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
+
 class Main {
 	static function pick(fail:Bool):{value:Int} {
 		try
@@ -13,6 +17,6 @@ class Main {
 	}
 
 	static function main() {
-		Sys.exit(pick(false).value + pick(true).value);
+		exit(pick(false).value + pick(true).value);
 	}
 }

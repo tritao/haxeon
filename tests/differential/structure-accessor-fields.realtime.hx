@@ -244,54 +244,54 @@ class Main {
 		var wn:WriteNull = meter;
 		var dp:DynProp = meter;
 
-		Sys.println(r.x + "," + rn.x + "," + (r == meter) + "," + Std.isOfType(r, Meter));
+		println(r.x + "," + rn.x + "," + (r == meter) + "," + (r is Meter));
 		var setRet = (rw.y = 10);
-		Sys.println(setRet + "," + rw.y);
+		println(setRet + "," + rw.y);
 		rw.y += 3;
-		Sys.println(rw.y);
+		println(rw.y);
 		var oldY = rw.y++;
 		var preY = ++rw.y;
-		Sys.println(oldY + "," + preY + "," + rw.y);
+		println(oldY + "," + preY + "," + rw.y);
 
 		// Receiver evaluated once in compound assignment and postfix increment.
 		evals = 0;
 		pick(rw).y += 2;
 		var pOld = pick(rw).y++;
-		Sys.println(evals + "," + pOld + "," + rw.y);
+		println(evals + "," + pOld + "," + rw.y);
 
 		// (get, default) and (default, set)
-		Sys.println(gd.w + "," + (gd.w = 20) + "," + gd.w);
+		println(gd.w + "," + (gd.w = 20) + "," + gd.w);
 		gd.w += 5;
 		var oldW = gd.w++;
-		Sys.println(oldW + "," + gd.w);
+		println(oldW + "," + gd.w);
 
 		evals = 0;
-		Sys.println(ds.z + "," + (ds.z = 7) + "," + ds.z);
+		println(ds.z + "," + (ds.z = 7) + "," + ds.z);
 		ds.z += 3;
 		var oldZ = pickDefSet(ds).z++;
-		Sys.println(evals + "," + oldZ + "," + ds.z);
+		println(evals + "," + oldZ + "," + ds.z);
 
 		// (never, set), (null, set), (dynamic, dynamic)
 		var s1 = (wo.sink = 9);
 		var s2 = (wn.sink = 12);
-		Sys.println(s1 + "," + s2 + "," + meter.lastSink);
+		println(s1 + "," + s2 + "," + meter.lastSink);
 		dp.d = 40;
-		Sys.println(dp.d);
+		println(dp.d);
 
 		// Subclass overrides
 		var sub:Meter = new BoostedMeter(3);
 		var subR:Readable = sub;
 		var subRW:ReadWrite = sub;
-		Sys.println(subR.x + "," + (subRW.y = 4) + "," + subRW.y);
+		println(subR.x + "," + (subRW.y = 4) + "," + subRW.y);
 
 		// Polymorphic array & array variance & function variance
 		var mixed:Array<Readable> = [new Meter(2), new Counter(15), new BoostedMeter(1)];
-		Sys.println(sumReadable(mixed));
+		println(sumReadable(mixed));
 		var counters:Array < {
 			var x(get, set):Int;
 		} > = [new Counter(7), new Counter(8)];
-		Sys.println(sumReadable(counters));
-		Sys.println(takeReadable(item -> item.x * 3, new Counter(6)));
+		println(sumReadable(counters));
+		println(takeReadable(item -> item.x * 3, new Counter(6)));
 
 		// Interface -> structure
 		var impl = new Impl();
@@ -300,37 +300,37 @@ class Main {
 		var iDS:DefaultSet = iface;
 		var iGD:GetDefault = iface;
 		var iWO:WriteOnly = iface;
-		Sys.println(iRW.y + "," + (iRW.y = 10) + "," + iRW.y);
+		println(iRW.y + "," + (iRW.y = 10) + "," + iRW.y);
 		iDS.z = 5;
 		iGD.w = 20;
 		iWO.sink = 33;
-		Sys.println(iDS.z + "," + iGD.w + "," + impl.sunk);
+		println(iDS.z + "," + iGD.w + "," + impl.sunk);
 
 		// Covariance and contravariance
 		var fr:FloatReadable = new Meter(21);
-		Sys.println(fr.x + 0.5);
+		println(fr.x + 0.5);
 		var br:BaseReadable = new Kennel();
-		Sys.println(br.pet.kind);
+		println(br.pet.kind);
 		var shelter = new Shelter();
 		var sw:SubWritable = shelter;
 		sw.pet = new Dog();
-		Sys.println(shelter.kept);
+		println(shelter.kept);
 
 		// Optional accessor field on literal
 		var optLit:OptReadable = {a: 11};
-		Sys.println(optLit.a);
+		println(optLit.a);
 
 		// Generic class -> accessor structure
 		var ib:IntBoxView = new Box<Int>(42);
-		Sys.println(ib.value + "," + (ib.value = 99) + "," + ib.value);
+		println(ib.value + "," + (ib.value = 99) + "," + ib.value);
 
 		// Dynamic -> accessor structure (class instance and dynamic object with get_x)
 		var dynClass:Dynamic = new Counter(123);
 		var fromDyn:Readable = dynClass;
-		Sys.println(fromDyn.x);
+		println(fromDyn.x);
 		var dynAnon:Dynamic = {get_x: () -> 456};
 		var fromAnon:Readable = dynAnon;
-		Sys.println(fromAnon.x);
+		println(fromAnon.x);
 
 		// Structure switch & enum payload switch
 		var swRes = switch (new Counter(42):Readable) {
@@ -341,6 +341,6 @@ class Main {
 			case Some({x: v}): v;
 			case None: 0;
 		};
-		Sys.println(swRes + "," + enumRes);
+		println(swRes + "," + enumRes);
 	}
 }

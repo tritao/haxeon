@@ -583,7 +583,7 @@ class LanguageServiceCompletion {
 				var modName = entry.removeSuffix(".hx");
 				var modPath = pkgPrefix.isEmpty() ? modName : pkgPrefix + "." + modName;
 				out.push({name: modName, path: modPath});
-			} else if (!entry.contains(".") && entry != "compat" && compiler.core.DiskFiles.isDirectory(full)) {
+			} else if (!entry.contains(".") && compiler.core.DiskFiles.isDirectory(full)) {
 				collectStdlibModules(full, pkgPrefix.isEmpty() ? entry : pkgPrefix + "." + entry, out);
 			}
 		}

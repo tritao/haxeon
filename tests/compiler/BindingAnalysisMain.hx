@@ -13,6 +13,7 @@ import compiler.types.analysis.LocalBindingChecker;
 import compiler.types.analysis.MapEscapeAnalysis;
 import compiler.types.analysis.StorageRequirements;
 import compiler.types.typing.SyntaxResolutions;
+import runtime.ValueText;
 
 /**
  * Analyses that read source before typing tell declarations apart by scope: the same name declared in two blocks, or
@@ -168,12 +169,12 @@ class BindingAnalysisMain {
 		var collector = new ChildCollector();
 		AstChildren.visit(wrapped, collector);
 		expect(collector.children.length == 1
-			&& Std.string(collector.children[0]) == Std.string(AstChildren.expressions(wrapped)[0]),
+			&& ValueText.of(collector.children[0]) == ValueText.of(AstChildren.expressions(wrapped)[0]),
 			"private-access expression visitor must match expressions");
 		collector.children.truncate(0);
 		AstChildren.visitStatement(statement, collector);
 		expect(collector.children.length == 1
-			&& Std.string(collector.children[0]) == Std.string(AstChildren.statementExpressions(statement)[0]),
+			&& ValueText.of(collector.children[0]) == ValueText.of(AstChildren.statementExpressions(statement)[0]),
 			"private-access statement visitor must match statementExpressions");
 		var privateCapture =
 			parse('function main():Void { var captured = 0; var f = function():Int return @:privateAccess captured; captured = 1; }');
@@ -304,7 +305,7 @@ class BindingAnalysisMain {
 			VarDeclaration("second", null, IntegerLiteral(2, at), at, file.span(6, 12))
 		], [], file);
 
-		Sys.println("PASS: binding-aware analyses");
+		println("PASS: binding-aware analyses");
 	}
 
 	static function parse(source:String):AstFunction

@@ -1,3 +1,4 @@
+import runtime.DynamicAccess;
 import std.reactive.Effect;
 
 class ReflectedModel implements Observable {
@@ -14,26 +15,26 @@ class ReflectedModel implements Observable {
 // Each is generated after the reachability walk, so the walk must keep what they call.
 function main():Int {
 	var model = new ReflectedModel();
-	Reflect.setField(model, "count", 7);
+	DynamicAccess.setField(model, "count", 7);
 	if (model.count != 7)
 		return 1;
-	var copy:ReflectedModel = cast Reflect.copy(model);
+	var copy:ReflectedModel = cast DynamicAccess.copy(model);
 	if (copy.count != 7)
 		return 2;
 	var rejected = false;
 	var effect = new Effect(() -> {
 		var read = model.count;
 		try
-			Reflect.setField(model, "count", 8)
+			DynamicAccess.setField(model, "count", 8)
 		catch (_:Dynamic)
 			rejected = true;
 	});
 	effect.dispose();
 	if (!rejected || model.count != 7)
 		return 3;
-	if (Reflect.field(model, "label") != "a")
+	if (DynamicAccess.field(model, "label") != "a")
 		return 4;
-	Reflect.setField(model, "label", "b");
+	DynamicAccess.setField(model, "label", "b");
 	if (model.label != "b")
 		return 5;
 	return 42;

@@ -30,10 +30,13 @@ class PluginSlotMain {
 			throw "plugin slot did not migrate state in order";
 		var failing = new TestPlugin("failing", events);
 		failing.failActivation = true;
+		var accepted = false;
 		try {
 			domain.reload(failing);
+			accepted = true;
+		} catch (_:Exception) {}
+		if (accepted)
 			throw "plugin slot accepted a failed generation";
-		} catch (_:String) {}
 		if (domain.generation != 2 || !domain.active || events[events.length - 1] != "second.activate")
 			throw "plugin slot did not recover the previous generation";
 		if (events.indexOf("failing.deactivate") >= 0)
@@ -48,10 +51,13 @@ class PluginSlotMain {
 					saveFailureDisposed = true;
 			});
 		ownedFailure.activate(liveFailure, {});
+		var accepted2 = false;
 		try {
 			ownedFailure.reload(saveFailure, saveFailureModule);
+			accepted2 = true;
+		} catch (_:Exception) {}
+		if (accepted2)
 			throw "plugin slot accepted a state-save failure";
-		} catch (_:String) {}
 		if (!ownedFailure.active
 			|| ownedFailure.generation != 1
 			|| !saveFailureDisposed
@@ -102,10 +108,13 @@ class PluginSlotMain {
 		previous.state = "cursor:8";
 		candidate.failRestoreState = true;
 		domain.activate(previous);
+		var accepted3 = false;
 		try {
 			domain.reload(candidate);
+			accepted3 = true;
+		} catch (_:Exception) {}
+		if (accepted3)
 			throw "plugin slot accepted failed state restoration";
-		} catch (_:String) {}
 		var suffix = events.slice(events.length - 6).join(",");
 		if (!domain.active
 			|| domain.generation != 1

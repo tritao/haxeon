@@ -1,10 +1,13 @@
 import profiler.DiagnosticsClient;
 import profiler.ProfilerSession;
+import runtime.NumberText;
+import std.process.Environment;
+import std.time.Clock;
 
 class ProfilerCalibrationMain {
 	static function main():Void {
-		var args = Sys.args(),
-			port = args.length == 1 ? Std.parseInt(args[0]) : null;
+		var args = Environment.arguments(),
+			port = args.length == 1 ? NumberText.parseIntPrefix(args[0]) : null;
 		if (port == null)
 			throw "Usage: profiler-calibration-test.hl PORT";
 		var session = new ProfilerSession(new DiagnosticsClient("127.0.0.1", port, 5.0));
@@ -12,16 +15,16 @@ class ProfilerCalibrationMain {
 			session.start(rate);
 			var before = session.sampleRecords;
 			for (_ in 0...10) {
-				Sys.sleep(0.1);
+				Clock.sleep(0.1);
 				session.poll();
 			}
 			session.pause();
 			var snapshot = session.snapshot();
 			if (snapshot.sampleRecords <= before || snapshot.generatedBytes <= 0)
 				throw 'missing calibration telemetry at $rate Hz';
-			Sys.println('rate=$rate samples=${snapshot.sampleRecords - before} bytes=${snapshot.generatedBytes} stalls=${snapshot.stalls}');
+			println('rate=$rate samples=${snapshot.sampleRecords - before} bytes=${snapshot.generatedBytes} stalls=${snapshot.stalls}');
 		}
 		session.close();
-		Sys.println("PASS: profiler sample volume calibrated at 100, 250, and 1000 Hz");
+		println("PASS: profiler sample volume calibrated at 100, 250, and 1000 Hz");
 	}
 }

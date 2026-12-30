@@ -8,6 +8,7 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.passes.arrays.IrArrayFactory;
+import runtime.ValueText;
 
 /** Both enum storage decisions consume the same reference, container and capture reach. */
 class EnumEscapeReachMain {
@@ -49,7 +50,7 @@ class EnumEscapeReachMain {
 		for (root in [Obj(SymbolTable.intern("Branch")), Virtual(SymbolTable.intern("Contract")), Function([], Void)]) {
 			var result = reach.collect([IrTypeIds.id(root)], _ -> false);
 			if (!result.exists("Tag") || !result.exists("Payload"))
-				throw "Lost transitive enum reach: " + Std.string(root);
+				throw "Lost transitive enum reach: " + ValueText.of(root);
 		}
 		if (!reach.collect([IrTypeIds.id(Obj(SymbolTable.intern("Branch")))], _ -> false).exists("DerivedTag"))
 			throw "Lost derived-class field reach";
@@ -71,8 +72,8 @@ class EnumEscapeReachMain {
 		if (eligibility.allowed.exists("Payload"))
 			throw "Inline eligibility ignored transitive escape";
 		var projected = compiler.ir.passes.enums.IrClosedEnumTagAbi.run(program);
-		if (!compiler.ir.IrVerifier.sameType(Needed.present(Lambda.find(projected.objects,
-			entry -> entry.name == "Leaf"), "the projected Leaf object").fields[0].type,
+		if (!compiler.ir.IrVerifier.sameType(Needed.present(projected.objects.find(entry -> entry.name == "Leaf"),
+			"the projected Leaf object").fields[0].type,
 			EnumTag(SymbolTable.intern("Tag"))))
 			throw "Closed-tag ABI ignored the same transitive escape";
 		var nativeRoots:Array<Int> = [];
@@ -83,7 +84,7 @@ class EnumEscapeReachMain {
 		checkUnknownArrayNative();
 		checkFactory();
 		checkInvalidFactory();
-		Sys.println("PASS: shared enum escape reach and typed array factory");
+		println("PASS: shared enum escape reach and typed array factory");
 	}
 
 	static function checkSharedValueGraph():Void {
@@ -180,7 +181,7 @@ class EnumEscapeReachMain {
 		try
 			compiler.ir.IrVerifier.verify(program)
 		catch (error:Dynamic) {
-			if (Std.string(error) != "IR verification failed for main: Invalid typed array factory signature")
+			if (ValueText.of(error) != "IR verification failed for main: Invalid typed array factory signature")
 				throw error;
 			rejected = true;
 		}

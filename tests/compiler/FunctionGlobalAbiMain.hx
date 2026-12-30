@@ -46,6 +46,6 @@ class FunctionGlobalAbiMain {
 			default:
 		}
 		if (!typedRead) throw "Missing typed closure global read";
-		Sys.println("PASS: closure globals use nullable typed reference slots; function registers retain their ABI");
+		println("PASS: closure globals use nullable typed reference slots; function registers retain their ABI");
 	}
 }

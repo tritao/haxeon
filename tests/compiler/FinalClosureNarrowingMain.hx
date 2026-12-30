@@ -77,7 +77,7 @@ class FinalClosureNarrowingMain {
 				throw 'Nothing may be proved in the closure of $description, got $found';
 		}
 		followsEdits();
-		Sys.println("PASS: strict null safety keeps what is proved of a final local in its closures");
+		println("PASS: strict null safety keeps what is proved of a final local in its closures");
 	}
 
 	/** Changing only `final` to `var`, or back, in a function already typed checks it again. */

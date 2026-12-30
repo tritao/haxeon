@@ -11,6 +11,6 @@ class Plain {
 				kept.shift();
 			total += kept[kept.length - 1][0];
 		}
-		Sys.println("calls checked " + total);
+		println("calls checked " + total);
 	}
 }

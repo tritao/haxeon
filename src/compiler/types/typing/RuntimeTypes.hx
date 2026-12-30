@@ -134,7 +134,7 @@ class RuntimeTypes {
 	 */
 	public static function enumValueError(span:SourceSpan):CompileError
 		return new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
-			'"EnumValue" is the type of every enum\'s values, which has no runtime type of its own: test Type.getEnum(value) != null',
+			'"EnumValue" is the type of every enum\'s values, which has no runtime type of its own: test runtime.EnumOf.enumOf(value) != null',
 			span));
 
 	/** Fails for the abstract `name` written where a value goes: its name stands only for its statics. */

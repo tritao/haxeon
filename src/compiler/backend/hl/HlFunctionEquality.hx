@@ -45,12 +45,12 @@ class HlFunctionEquality {
 		}
 		var aAssign = a.packedDebugAssignments, bAssign = b.packedDebugAssignments;
 		if (aAssign.length != bAssign.length)
-			return 'debug assignment counts ${Std.int(aAssign.length / 3)} and ${Std.int(bAssign.length / 3)}';
+			return 'debug assignment counts ${Math.trunc(aAssign.length / 3)} and ${Math.trunc(bAssign.length / 3)}';
 		var at = 0;
 		while (at < aAssign.length) {
 			if ((indexed && aAssign[at] != bAssign[at]) || aAssign[at + 1] != bAssign[at + 1]
 				|| aAssign[at + 2] != bAssign[at + 2])
-				return 'debug assignment ${Std.int(at / 3)} differs';
+				return 'debug assignment ${Math.trunc(at / 3)} differs';
 			at += 3;
 		}
 		return null;

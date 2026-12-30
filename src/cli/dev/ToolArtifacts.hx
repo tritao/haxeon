@@ -182,7 +182,6 @@ class ToolArtifacts {
 				builder,
 				'--build-mode=$BUILD_MODE',
 				"--verbosity=quiet",
-				"--compat=haxe",
 				'--entry=${request.main}',
 				'--stdlib=${absolutePath("stdlib")}',
 				'--output=$built'
@@ -190,17 +189,6 @@ class ToolArtifacts {
 		Files.createDirectory(work).unwrap();
 		for (root in commonClassPaths().concat(request.classPaths))
 			arguments.push('--root=${absolutePath(root)}');
-		var stdlibCompat = absolutePath("stdlib/compat");
-		if (HostFiles.exists(stdlibCompat) && HostFiles.isDirectory(stdlibCompat)) {
-			arguments.push('--root=$stdlibCompat');
-			var compatSources:Array<String> = [];
-			collectHaxeSources(stdlibCompat, compatSources);
-			if (compatSources.length > 0) {
-				var compatManifest = Paths.join([work, "compat-sources.txt"]);
-				HostFiles.writeText(compatManifest, compatSources.join("\n") + "\n");
-				arguments.push('--sources-file=$compatManifest');
-			}
-		}
 		for (argument in CompilerSources.packageArguments(home))
 			arguments.push(argument);
 		for (define in request.defines)

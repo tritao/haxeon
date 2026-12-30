@@ -1,3 +1,5 @@
+import runtime.NumberText;
+
 @:value
 class Lines {
 	public var height:Null<Float>;
@@ -33,7 +35,7 @@ function churn(seed:Int):Int {
 function main():Int {
 	var failures = 0;
 	var node = new Node();
-	var source = new Lines(Std.parseFloat("2.25") + 1.0, "line" + Std.parseInt("5"), 4);
+	var source = new Lines(NumberText.parseFloat("2.25") + 1.0, "line" + NumberText.parseIntPrefix("5"), 4);
 	node.lines.height = source.height;
 	node.lines.label = source.label;
 	node.lines.count = source.count;

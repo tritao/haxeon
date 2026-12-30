@@ -4,7 +4,10 @@ import compiler.Compiler;
 import compiler.Frontend;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 /** A shared generic owner must not reinterpret scalar map storage as a reference map. */
 class GenericScalarMapOwnerMain {
@@ -18,7 +21,7 @@ class GenericScalarMapOwnerMain {
 
 	static function rejects(source:String, owner:String):Void {
 		var failure:Null<String> = null;
-		try Frontend.compile(source) catch (error:Dynamic) failure = Std.string(error);
+		try Frontend.compile(source) catch (error:Dynamic) failure = ValueText.of(error);
 		expectDiagnostic(failure, owner);
 	}
 
@@ -43,14 +46,14 @@ class GenericScalarMapOwnerMain {
 		rejects(declaration
 			+ 'function main():Int { var map:Map<String,Bool>=[]; var view=new ReadView(map); return 0; }',
 			'ReadView<Bool>');
-		rejects('typedef Values<V> = Map<String,V>;\n' + StringTools.replace(declaration, "Map<String,V>", "Values<V>")
+		rejects('typedef Values<V> = Map<String,V>;\n' + declaration.replace("Map<String,V>", "Values<V>")
 			+ 'function main():Int { var map:Map<String,Bool>=[]; var view=new ReadView<Bool>(map); return 0; }',
 			'ReadView<Bool>');
 		rejects(declaration
 			+ 'class Child<T> extends ReadView<T> { public function new(map:Map<String,T>) super(map); }\n'
 			+ 'function main():Int { var map:Map<String,Bool>=[]; var view=new Child<Bool>(map); return 0; }',
 			'Child<Bool>');
-		rejects(StringTools.replace(declaration, "String", "Int")
+		rejects(declaration.replace("String", "Int")
 			+ 'function main():Int { var map:Map<Int,Bool>=[]; var view=new ReadView<Bool>(map); return 0; }',
 			'ReadView<Bool>');
 		rejects('class NullableView<V> { final values:Null<Map<String,V>>; public function new(values:Null<Map<String,V>>) this.values=values; } '
@@ -66,31 +69,28 @@ class GenericScalarMapOwnerMain {
 			+ 'function main():Int { var map:Map<String,Null<Bool>>=[]; var view=new ReadView<Null<Bool>>(map); return 0; }');
 		Frontend.compile(declaration
 			+ 'function main():Int { var map:Map<String,Dynamic>=[]; var view=new ReadView<Dynamic>(map); return 0; }');
-		Frontend.compile(StringTools.replace(StringTools.replace(declaration, "Map<String,V>", "Map<String,Bool>"),
-			"Null<V>", "Null<Bool>")
+		Frontend.compile(declaration.replace("Map<String,V>", "Map<String,Bool>").replace("Null<V>", "Null<Bool>")
 			+ 'function main():Int { var map:Map<String,Bool>=[]; var view=new ReadView<Int>(map); return 0; }');
-		Frontend.compile(StringTools.replace(declaration, "ReadView<V>",
-			"ReadView<V:Equatable>")
+		Frontend.compile(declaration.replace("ReadView<V>", "ReadView<V:Equatable>")
 			+ 'function main():Int { var map:Map<String,Bool>=[]; var view=new ReadView<Bool>(map); return 0; }');
-		var probe = File.getContent("tests/fixtures/generic-scalar-map-owner/Probe.hx");
+		var probe = HostFiles.readText("tests/fixtures/generic-scalar-map-owner/Probe.hx");
 		for (target in ["hl", "wasm32", "wasm-gc"]) for (inlining in [false, true]) {
 			var compiler = new Compiler("stdlib");
 			compiler.configure("map-owner-" + target + inlining, "map-owner",
 				BackendTargets.defines(target));
 			compiler.options = new CompileOptions({inlining: inlining});
-			var fixed = StringTools.replace(StringTools.replace(probe, "Map<String,V>", "Map<String,Bool>"), "Null<V>",
-				"Null<Bool>");
+			var fixed = probe.replace("Map<String,V>", "Map<String,Bool>").replace("Null<V>", "Null<Bool>");
 			compiler.update("Probe.hx", fixed);
 			compiler.compile("Probe");
 			compiler.update("Probe.hx", probe);
 			var failure:Null<String> = null;
-			try compiler.compile("Probe") catch (error:Dynamic) failure = Std.string(error);
+			try compiler.compile("Probe") catch (error:Dynamic) failure = ValueText.of(error);
 			expectDiagnostic(failure, "ReadView<Bool>");
 			compiler.update("Probe.hx", fixed);
 			compiler.compile("Probe");
 			checkOwnedMaps(target, inlining);
 		}
-		Sys.println("PASS: unsupported scalar-map owners fail closed; supported concrete and specialized fields remain valid");
+		println("PASS: unsupported scalar-map owners fail closed; supported concrete and specialized fields remain valid");
 	}
 	static function checkOwnedMaps(target:String, inlining:Bool):Void {
 		var compiler = new Compiler("stdlib");
@@ -99,7 +99,7 @@ class GenericScalarMapOwnerMain {
 			BackendTargets.defines(target));
 		compiler.options = new CompileOptions({inlining: inlining});
 		compiler.update("PendingResources.hx",
-			File.getContent("tests/fixtures/generic-scalar-map-owner/PendingResources.hx"));
+			HostFiles.readText("tests/fixtures/generic-scalar-map-owner/PendingResources.hx"));
 		compiler.update("Main.hx", 'function main():Int {'
 			+ 'var p=new PendingResources<String>(); p.add("first","font-a"); p.add("second","font-b"); '
 			+ 'if(p.remaining!=2 || p.resolve("first")!="font-a" || p.remaining!=1)return 1; p.cancel(); '
@@ -107,11 +107,11 @@ class GenericScalarMapOwnerMain {
 			+ 'var b=new PendingResources<Bool>(); b.add("false",false); b.add("true",true); '
 			+ 'if(b.resolve("false")!=false || b.remaining!=1)return 3; b.cancel(); '
 			+ 'return b.remaining==0 && b.resolve("true")==null ?42:4; }');
-		var result = compiler.compile("Main"), root = Sys.getEnv("TMPDIR");
+		var result = compiler.compile("Main"), root = Environment.variable("TMPDIR");
 		if (root == null) root = "out";
-		var path = root + "/owned-map-" + target + inlining + "-" + Std.random(0x7fffffff)
+		var path = root + "/owned-map-" + target + inlining + "-" + SystemRandom.next(0x7fffffff)
 			+ (target == "hl" ? ".hl" : ".wasm");
-		File.saveBytes(path,
+		HostFiles.writeBytes(path,
 			target == "hl"
 			? result.artifact.hashLink().hashLinkBytes().toBytes() : new WasmBackend().compile(result.ir,
 			{
@@ -120,19 +120,19 @@ class GenericScalarMapOwnerMain {
 			}).bytes);
 		var js =
 			'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;const r=e.main();if(r!==42)throw Error("owned map "+r);';
-		var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+		var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 			"-e",
 			js,
 			path
 		]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			status = child.exitCode();
 		child.close();
-		sys.FileSystem.deleteFile(path);
+		HostFiles.deleteFile(path);
 		if (status != (target == "hl" ? 42 : 0))
 			throw 'Owned maps failed on $target inline=$inlining: $status $output $error';
-		Sys.println('PASS: original String and Bool pending resources on $target, inline=$inlining');
+		println('PASS: original String and Bool pending resources on $target, inline=$inlining');
 	}
 
 }

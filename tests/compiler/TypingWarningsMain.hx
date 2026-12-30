@@ -83,7 +83,7 @@ class TypingWarningsMain {
 		if (published.length != 1 || !published[0].severity.match(Warning))
 			throw 'the language service did not publish the warning: ${describe(service.diagnostics("Main.hx"))}';
 		warningsKeepFastPaths();
-		Sys.println("PASS: typing warnings survive reuse, leave with their body or a default's copy, and reach the language service");
+		println("PASS: typing warnings survive reuse, leave with their body or a default's copy, and reach the language service");
 	}
 
 	/**

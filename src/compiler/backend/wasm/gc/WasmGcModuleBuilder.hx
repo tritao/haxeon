@@ -39,6 +39,7 @@ import compiler.backend.wasm.runtime.WasmCStringLength;
 import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
+import runtime.ValueText;
 
 /** Emits a complete Wasm GC module from the IR its target layer left (`WasmGcTargetIr`); it rewrites no IR. */
 class WasmGcModuleBuilder {
@@ -224,7 +225,7 @@ class WasmGcModuleBuilder {
 			gcPointerReleaseFunctionIndices(program, reachable, functions));
 		// Records hold roots in an Array<ManagedBytes>; without one, no pointer field borrows GC bytes.
 		if (requiresScratchMemory
-			&& plan.arrayElementTypes().any(element -> Type.enumEq(element, ManagedBytes)))
+			&& plan.arrayElementTypes().any(element -> runtime.EnumOf.enumEq(element, ManagedBytes)))
 			gcInterop.addRootRelocator(module);
 		var representation:WasmRepresentationSet = new WasmRepresentationSet(gcRepresentation, gcRepresentation,
 			gcRepresentation, gcInterop, gcRepresentation,
@@ -385,7 +386,7 @@ class WasmGcModuleBuilder {
 					-1, 0, 0, globalsById, [], closureTypes, tableSlots, exceptionTag, [], program,
 					representation, staticData.addresses, false, false, null, null));
 			} catch (error:Exception) {
-				throw new InternalError('Wasm GC lowering failed in ${fn.name}: ${Std.string(error)}');
+				throw new InternalError('Wasm GC lowering failed in ${fn.name}: ${ValueText.of(error)}');
 			}
 		}
 		WasmTypedInterfaceTables.lower(module, program, functions, tableSlots, plan.objectRootTypeIndex);
@@ -1149,7 +1150,7 @@ class WasmGcModuleBuilder {
 		}) || pointer.arguments.length != length.arguments.length)
 			throw new InternalError('Wasm GC C native "${pointer.name}" has an incompatible byte-result length import');
 		for (index in 0...pointer.arguments.length)
-			if (!Type.enumEq(pointer.arguments[index], length.arguments[index])
+			if (!runtime.EnumOf.enumEq(pointer.arguments[index], length.arguments[index])
 				|| (switch (pointer.argumentModes[index]) {
 					case Value: false;
 					default: true;
@@ -1596,7 +1597,7 @@ class WasmGcModuleBuilder {
 						targets.set(body.symbol(row).symbolId(), true);
 			}
 		var names = [for (id in targets.keys()) id.name()];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (targetName in names) {
 			var target = findFunction(program, targetName);
 			if (target == null || target.arguments.length == 0)
@@ -1688,7 +1689,7 @@ class WasmGcModuleBuilder {
 			functions:Map<String, Int>):SymbolMap<Int> {
 		var result = new SymbolMap<Int>(),
 			symbols = [for (id in gcPointerReleaseSymbols(program, reachable).keys()) id.name()];
-		symbols.sort(Reflect.compare);
+		std.Comparison.sort(symbols);
 		for (symbol in symbols) {
 			var release = requiredCNativeBySymbol(program, symbol),
 				functionIndex = functions.get(release.name);

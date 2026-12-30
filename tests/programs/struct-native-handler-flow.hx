@@ -1,4 +1,5 @@
-import haxe.Int64;
+import runtime.ValueText;
+import std.Int64;
 struct Color {
 	public final red:Float;
 	public final green:Float;
@@ -67,8 +68,8 @@ class Worker {
 			callback();
 			if (shouldThrow) throw "expected";
 			return value.red + value.green + value.blue + value.alpha;
-		} catch (error:Dynamic) {
-			if (error != "expected") throw error;
+		} catch (error:Exception) {
+			if (error.message != "expected") throw error;
 			return value.red;
 		}
 	}
@@ -77,8 +78,8 @@ class Worker {
 			callback();
 			return value.red;
 		}
-		catch (error:Dynamic) {
-			if (error != "expected") throw error;
+		catch (error:Exception) {
+			if (error.message != "expected") throw error;
 			return value.red;
 		}
 	}
@@ -87,8 +88,8 @@ class Worker {
 			callback();
 			return value.flag && value.large == Int64.make(1, 5) ? value.count : -1;
 		}
-		catch (error:Dynamic) {
-			if (error != "expected") throw error;
+		catch (error:Exception) {
+			if (error.message != "expected") throw error;
 			return value.count;
 		}
 	}
@@ -97,8 +98,8 @@ class Worker {
 			callback();
 			return value.number + value.text.byteLength();
 		}
-		catch (error:Dynamic) {
-			if (error != "expected") throw error;
+		catch (error:Exception) {
+			if (error.message != "expected") throw error;
 			return value.number;
 		}
 	}
@@ -107,8 +108,8 @@ class Worker {
 			callback();
 			return cast value.value;
 		}
-		catch (error:Dynamic) {
-			if (error != "expected") throw error;
+		catch (error:Exception) {
+			if (error.message != "expected") throw error;
 			return cast value.value;
 		}
 	}
@@ -118,8 +119,8 @@ class Worker {
 			callback();
 			return cast value.value;
 		}
-		catch (error:Dynamic) {
-			if (error != "expected") throw error;
+		catch (error:Exception) {
+			if (error.message != "expected") throw error;
 			return cast value.value;
 		}
 	}
@@ -168,13 +169,14 @@ function main():Int {
 	if (worker.run(new Color(1, 2, 3, 4), Events.fail, false) != 1 || Events.calls != 1) return 6;
 	if (worker.managed(new Managed("managed", 4), Events.fail) != 4) return 7;
 	Events.calls = 0;
-	if (worker.managed(new Managed("managed" + Std.string(7), 4), Events.collect) != 12 || Events.calls != 1) return 15;
+	if (worker.managed(new Managed("managed" + ValueText.of(7), 4), Events.collect) != 12 || Events.calls != 1)
+		return 15;
 	if (worker.run(new Color(3, 2, 1, 0), callback, true) != 3) return 8;
 	return 42;
 }
 
 /** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
-function hostAllocatedBytes():haxe.Int64 {
+function hostAllocatedBytes():std.Int64 {
 	#if wasm
 	return 0;
 	#else

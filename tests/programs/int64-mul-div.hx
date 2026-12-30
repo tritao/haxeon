@@ -1,4 +1,4 @@
-import haxe.Int64;
+import std.Int64;
 
 // Int64.mul, div and mod behave as Haxe's: multiplication wraps, division truncates toward zero, the remainder takes the
 // dividend's sign, and the minimum divided by -1 wraps to the minimum.

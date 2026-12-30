@@ -3,6 +3,7 @@
 // to the array is seen; an element that was never written is an error to read wherever it is; and a reference stored into an
 // element is one the collector follows.
 
+import std.Exception;
 import std.bytes.Bytes;
 
 struct Point {

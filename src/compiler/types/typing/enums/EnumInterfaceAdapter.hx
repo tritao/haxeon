@@ -47,7 +47,7 @@ class EnumInterfaceAdapter {
 
 	public static function generate(session:TypingSession):Array<TypedClass> {
 		var names = [for (key in session.programOutput.requests.byKind().enumInterfaceAdapters.keys()) key];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		// An adapter is a class: its unit is its constructor's (`HelperRequests.unitOf`).
 		return [
 			for (key in names)

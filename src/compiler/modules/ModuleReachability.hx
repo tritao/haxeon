@@ -12,6 +12,7 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable.TokenId;
+import std.regex.Regex;
 
 /** Incrementally discovers and validates the source-module closure rooted at an entry module. */
 class ModuleReachability {
@@ -77,7 +78,7 @@ class ModuleReachability {
 		}
 		if (tolerateMissing && placeholderCursor < placeholderPending.length) {
 			if (!placeholdersSorted) {
-				placeholderPending.sort(Reflect.compare);
+				std.Comparison.sort(placeholderPending);
 				placeholdersSorted = true;
 			}
 			while (placeholderCursor < placeholderPending.length) {
@@ -132,7 +133,7 @@ class ModuleReachability {
 
 	public function finish(?token:CancellationToken, ?writable:(String) -> ModuleState):Array<String> {
 		var names = [for (name in seen.keys()) if (modules.exists(name)) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			if (token != null)
 				token.check();
@@ -218,8 +219,11 @@ class ModuleReachability {
 		return removed;
 	}
 
+	static final PLACEHOLDER_NAME = Regex.compile("^([a-z_][A-Za-z0-9_]*\\.)*[A-Z][A-Za-z0-9_]*$").unwrap();
+	static final TYPE_NAME = Regex.compile("^[A-Z][A-Za-z0-9_]*$").unwrap();
+
 	static function placeholderName(name:String):Bool
-		return ~/^([a-z_][A-Za-z0-9_]*\.)*[A-Z][A-Za-z0-9_]*$/.match(name);
+		return PLACEHOLDER_NAME.isMatch(name);
 
 	/**
 		The synthetic source of a module that stands for `name` there is not, so an editor's analysis of the modules naming it
@@ -236,7 +240,7 @@ class ModuleReachability {
 				for (imported in ast.imports)
 					if (imported.path.startsWith(name + ".")) {
 						var rest = imported.path.removePrefix(name + ".");
-						if (~/^[A-Z][A-Za-z0-9_]*$/.match(rest))
+						if (TYPE_NAME.isMatch(rest))
 							types.set(rest, true);
 					}
 		}
@@ -244,7 +248,7 @@ class ModuleReachability {
 		if (owner != null && owner != "")
 			text.append('package $owner;\n');
 		var sorted = [for (type in types.keys()) type];
-		sorted.sort(Reflect.compare);
+		std.Comparison.sort(sorted);
 		for (type in sorted)
 			text.append('typedef $type = Dynamic;\n');
 		return new SourceFile(PLACEHOLDER_PREFIX + name.replace(".", "/") + ".hx", text.toString());

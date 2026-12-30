@@ -14,9 +14,9 @@ class Main {
 		var instruction = Move(1), terminator = Return;
 		switch [instruction, terminator] {
 			case [Phi(_), _]:
-				Sys.println("phi");
+				println("phi");
 			case [Move(_), Jump(_)]:
-				Sys.println("move, jump");
+				println("move, jump");
 		}
 	}
 }

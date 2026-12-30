@@ -32,7 +32,7 @@ function main():Int {
 	var caught = false;
 	try
 		rethrow()
-	catch (e:Dynamic)
-		caught = e == "expected";
+	catch (e:Exception)
+		caught = e.message == "expected";
 	return caught ? 42 : 3;
 }

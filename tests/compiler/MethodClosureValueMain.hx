@@ -1,4 +1,7 @@
 import compiler.core.Symbol.SymbolTable;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import std.process.Environment;
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
@@ -47,14 +50,14 @@ class MethodClosureValueMain {
 				c.options = new CompileOptions({inlining: inlining});
 				// A plain build: a live one reflects whenever `Reflect` is loaded, as it is in every program with a stdlib, and boxes.
 				c.livePatching = false;
-				c.update("Main.hx", sys.io.File.getContent("tests/programs/closure-method-value-arguments.hx"));
+				c.update("Main.hx", HostFiles.readText("tests/programs/closure-method-value-arguments.hx"));
 				var result = c.compile("Main");
 				if (target == "wasm32" && !inlining)
 					checkMismatchedOverride(result.ir);
 				for (e in result.ir.enums)
 					if (e.name == "CallbackValue" && e.inlineStorage == null)
 						throw "Enum callback unexpectedly boxed";
-				var temp = Sys.getEnv("TMPDIR");
+				var temp = Environment.variable("TMPDIR");
 				if (temp == null)
 					temp = "out";
 				var path = temp + "/method-" + target + inlining + (target == "hl" ? ".hl" : ".wasm");
@@ -66,18 +69,18 @@ class MethodClosureValueMain {
 						wasmMemoryStats: target == "wasm32",
 						wasmGcAllocationCount: target == "wasm-gc"
 					}).bytes;
-				sys.io.File.saveBytes(path, bytes);
+				HostFiles.writeBytes(path, bytes);
 				var js =
 					'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;if(e.main()!==42)throw Error("result");const c=e.__allocation_count||e["haxeon.memory.allocation_count"];for(const name of ["enums","records","concrete"])for(const n of [8,1024]){const before=c();if(e["CallbackMethodCensus."+name](n)!==84*n)throw Error(name);if(c()!==before)throw Error(name+" allocated "+(c()-before));}';
-				var status = Sys.command(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+				var status = ProcessStatus.run(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 					"-e",
 					js,
 					path
 				]);
 				if (status != (target == "hl" ? 42 : 0))
 					throw target + " inline=" + inlining + " failed " + status;
-				sys.FileSystem.deleteFile(path);
-				Sys.println("PASS " + target + " inline=" + inlining);
+				HostFiles.deleteFile(path);
+				println("PASS " + target + " inline=" + inlining);
 			}
 	}
 }

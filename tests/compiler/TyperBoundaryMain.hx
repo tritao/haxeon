@@ -61,7 +61,7 @@ class TyperBoundaryMain {
 			"inline functions and methods should carry the inline flag");
 		expect(inlineFlags.get(compiler.Frontend.functionName("g")) == false && inlineFlags.get("C.n") == false,
 			"ordinary functions and methods should not carry the inline flag");
-		Sys.println("PASS: Typer subsystem boundaries preserve typed output and diagnostics");
+		println("PASS: Typer subsystem boundaries preserve typed output and diagnostics");
 	}
 
 	static function assertProgramShape(program:TypedProgram):Void {
@@ -79,7 +79,7 @@ class TyperBoundaryMain {
 				hasMain = true;
 			if (fn.origin == "identity" && fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization)
 				hasIdentitySpecialization = true;
-			if (StringTools.startsWith(fn.name, "$" + "lambda:"))
+			if (fn.name.startsWith("$" + "lambda:"))
 				hasLambda = true;
 		}
 		expect(hasMain && hasIdentitySpecialization && hasLambda,

@@ -24,7 +24,6 @@ export HAXEON_AOT_CHECK_LAYOUTS=1
 source "$root_dir/scripts/lib/env.sh"
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
 # Many of the programs use Haxe 4 modules (ADR 0047), as the test driver compiles them.
-haxeon_compile_options=(--compat=haxe)
 verbose=0
 sanitize=0
 aot_compiler=0
@@ -161,6 +160,10 @@ fi
 compile_arguments() {
 	local target=$1 index=$2 name=${names[$2]}
 	arguments=(--entry="$name" --root="${roots[$index]}" --root=stdlib)
+	# The third column of the manifest names a source root the program imports from besides its own directory.
+	local extra_root
+	extra_root=$(awk -F'\t' -v name="$name" '$1 == name { sub(/\r$/, "", $3); print $3 }' tests/programs/expected-exits.tsv)
+	if [[ -n $extra_root ]]; then arguments+=(--root="$extra_root"); fi
 	if [[ $target == hl ]]; then
 		arguments+=(--output="$out_dir/$name/$name.hl")
 	else

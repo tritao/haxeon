@@ -71,7 +71,7 @@ function conditionalWrite(flag:Bool):Int {
 	var p = new Point(1.0, 2.0);
 	if (flag)
 		p.x = 10.0;
-	return Std.int(p.x + p.y);
+	return Math.trunc(p.x + p.y);
 }
 
 function readBeforeWrite(flag:Bool):Int {

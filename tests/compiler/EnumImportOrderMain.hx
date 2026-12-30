@@ -42,7 +42,7 @@ class EnumImportOrderMain {
 		catch (error:CompileError) {
 			if (error.diagnostic.code != "E1009")
 				throw error;
-			Sys.println("PASS: enum import order, expected type priority (with and without arguments), nominal rejection, runtime, and incremental edits");
+			println("PASS: enum import order, expected type priority (with and without arguments), nominal rejection, runtime, and incremental edits");
 			return;
 		}
 		throw "incompatible imported enum accepted";

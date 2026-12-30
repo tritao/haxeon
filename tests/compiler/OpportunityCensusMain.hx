@@ -1,4 +1,5 @@
 import compiler.Frontend;
+import compiler.core.DynamicJson;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -70,7 +71,7 @@ class OpportunityCensusMain {
 		expect(row.graphs[3].scope == "multiple blocks", "the graph outlives its defining block");
 		expect(row.graphs[4].scope == "Return in caller", "returning a child keeps part of the graph alive");
 		expect(before.compare(IrBodyCodec.encode(caller)) == 0, "graph census preserves the IR");
-		expect(haxe.Json.parse(IrOpportunityCensus.encodeRow(row)).graphs[0].builder == "build",
+		expect(DynamicJson.parse(IrOpportunityCensus.encodeRow(row)).graphs[0].builder == "build",
 			"the census names the builder");
 	}
 
@@ -212,7 +213,7 @@ class OpportunityCensusMain {
 		expect(before.compare(IrBodyCodec.encode(fn)) == 0, "diagnostics do not mutate IR");
 		expect(IrOpportunityCensus.encodeRow(row) == IrOpportunityCensus.encodeRow(IrOpportunityCensus.inspect(fn, pure,
 			objects, true)), "deterministic report");
-		expect(haxe.Json.parse(IrOpportunityCensus.encodeRow(row)).name == fn.name, "stable row is valid JSON");
+		expect(DynamicJson.parse(IrOpportunityCensus.encodeRow(row)).name == fn.name, "stable row is valid JSON");
 		expect(IrOpportunityCensus.isPowerOfTwo(2.0) && IrOpportunityCensus.isPowerOfTwo(-0.5), "signed normal powers");
 		expect(IrOpportunityCensus.isPowerOfTwo(8.98846567431158e307),
 			"large power excluded from strength reduction remains a power");
@@ -220,6 +221,6 @@ class OpportunityCensusMain {
 		expect(!IrOpportunityCensus.isPowerOfTwo(3.0) && !IrOpportunityCensus.isPowerOfTwo(0.0), "nonpowers and zero");
 		expect(!IrOpportunityCensus.isPowerOfTwo(Math.NaN)
 			&& !IrOpportunityCensus.isPowerOfTwo(Math.POSITIVE_INFINITY), "NaN and infinity");
-		Sys.println("PASS: census explains allocations and counts constant fields without changing IR");
+		println("PASS: census explains allocations and counts constant fields without changing IR");
 	}
 }

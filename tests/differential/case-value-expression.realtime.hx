@@ -2,7 +2,7 @@
 class Main {
 	static function main() {
 		var k = 2;
-		Sys.println(switch k {
+		println(switch k {
 			case 1 + 1: 1;
 			case _: 0;
 		});

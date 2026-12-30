@@ -34,6 +34,6 @@ class NullableReceiverMain {
 		IrVerifier.verify(numbers);
 		if (new IrInterpreter(numbers).run(Frontend.functionName("main"), []) != 42)
 			throw "a nullable Int receiver did not read as its value, or null as 0";
-		Sys.println("PASS: nullable receivers convert out of their box: numbers read their default, abstracts are checked first");
+		println("PASS: nullable receivers convert out of their box: numbers read their default, abstracts are checked first");
 	}
 }

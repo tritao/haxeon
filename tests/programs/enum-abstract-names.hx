@@ -1,5 +1,7 @@
 // A raw-value enum or a Flags enum abstract prints its names wherever it becomes a String: concatenation, interpolation,
 // and toString(). A code outside the cases, made by a cast, prints as Owner(raw).
+import runtime.ValueText;
+
 enum Shape:Int {
 	Circle = 1;
 	Square = 2;
@@ -28,7 +30,7 @@ function main():Int {
 	var access = Access.Read | Access.Write;
 	if ("" + access != "Access[Read | Write]" || '$access' != "Access[Read | Write]")
 		return 5;
-	if (Std.string(3) != "3" || Std.string(1.5) != "1.5")
+	if (ValueText.of(3) != "3" || ValueText.of(1.5) != "1.5")
 		return 6;
 	var maybe:Null<Shape> = null;
 	if ("" + maybe != "null" || '${maybe}' != "null")

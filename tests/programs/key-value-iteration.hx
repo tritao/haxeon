@@ -1,5 +1,7 @@
 // `for (key => value in x)` over a custom type, as Haxe types it: through `x.keyValueIterator()`, or over `x` itself when it is
 // an iterator of `{key, value}`; Haxe's KeyValueIterator and KeyValueIterable types; and Map's keyValueIterator().
+import runtime.ValueText;
+
 class Pairs {
 	final keys:Array<String>;
 	final values:Array<Int>;
@@ -54,7 +56,7 @@ class Inherited extends Pairs {
 function join<K, V>(source:KeyValueIterable<K, V>):String {
 	var parts:Array<String> = [];
 	for (key => value in source)
-		parts.push(Std.string(key) + "=" + Std.string(value));
+		parts.push(ValueText.of(key) + "=" + ValueText.of(value));
 	return parts.join(",");
 }
 
@@ -66,8 +68,8 @@ function total(iterator:KeyValueIterator<String, Int>):Int {
 }
 
 function check(failures:Array<String>, label:String, actual:Dynamic, expected:String):Void {
-	if (Std.string(actual) != expected)
-		failures.push(label + ": " + Std.string(actual) + " != " + expected);
+	if (ValueText.of(actual) != expected)
+		failures.push(label + ": " + ValueText.of(actual) + " != " + expected);
 }
 
 function main():Int {
@@ -121,7 +123,7 @@ function main():Int {
 		"[a,bb,bb,ccc,ccc,ccc]");
 	var map:Map<String, Int> = ["one" => 1, "two" => 2];
 	var entries = [for (entry in map.keyValueIterator()) entry.key + entry.value];
-	entries.sort(Reflect.compare);
+	std.Comparison.sort(entries);
 	check(failures, "map entries", entries, "[one1,two2]");
 	check(failures, "map iterator", total(map.keyValueIterator()), "9");
 	var scores:Map<Int, Float> = [1 => 0.5, 2 => 1.5];

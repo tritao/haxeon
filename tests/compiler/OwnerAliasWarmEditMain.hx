@@ -5,7 +5,7 @@ import compiler.Compiler;
 /**
  * Two things a warm build keeps from the last one, each of which an edit can take away.
  *
- * A generic owner is shared by the types that lower to it (`IntMap<Name>` and `IntMap<Id>`),
+ * A generic owner is shared by the types that lower to it (`Map<Int, Name>` and `Map<Int, Id>`),
  * and a build keeps the types its kept code holds. An edit that renames a type only the edited code held leaves the owner and
  * drops that name, as a fresh build does.
  *
@@ -13,12 +13,12 @@ import compiler.Compiler;
  * function's specialization, which only unchanged code calls, is made again by both typings, not by the first alone.
  */
 class OwnerAliasWarmEditMain {
-	static final KEPT = "class Kept { public static function count():Int { var names = new haxe.ds.IntMap<Name>(); "
+	static final KEPT = "class Kept { public static function count():Int { var names = new Map<Int, Name>(); "
 		+ "names.set(1, new Name()); return names.exists(1) ? 1 : 0; } } class Name { public function new() {} }";
 
 	/** A map of a class named `name`, which the renaming edit changes. */
 	static function edited(name:String):String
-		return 'class $name { } class Edited { public static function count():Int { var values = new haxe.ds.IntMap<$name>(); '
+		return 'class $name { } class Edited { public static function count():Int { var values = new Map<Int, $name>(); '
 			+ "return values.exists(1) ? 1 : 0; } }";
 
 	static function util(body:String):String
@@ -66,7 +66,7 @@ class OwnerAliasWarmEditMain {
 		}
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("OK");
+		println("OK");
 	}
 
 	/** Builds `files`, then `edits` of them warm, which must give the bytes and generic owner types of a fresh build. */
@@ -97,13 +97,13 @@ class OwnerAliasWarmEditMain {
 		if (program == null)
 			throw "no typed program";
 		var types = [for (type in program.genericOwnerAliases.keys()) type];
-		types.sort(Reflect.compare);
+		std.Comparison.sort(types);
 		return types.join(" ");
 	}
 
 	static function compilerOf(files:Map<String, String>, check:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
-		compiler.options = new CompileOptions({checkReuse: check, keepSession: true, compatHaxe: true});
+		compiler.options = new CompileOptions({checkReuse: check, keepSession: true});
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

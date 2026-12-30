@@ -80,7 +80,7 @@ class InlineConstantResolver {
 				else {
 					var resolvedValue:compiler.types.TypedAst.TypedExpression = value;
 					var targets = [for (target in dependencies.keys()) target];
-					targets.sort(Reflect.compare);
+					std.Comparison.sort(targets);
 					typed.push({
 						dependencies: targets,
 						initializer: resolved.initializer,

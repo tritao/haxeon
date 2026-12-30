@@ -1,3 +1,5 @@
+import std.fs.Files;
+
 class PathNode {
 	public var width:Int;
 	public var height:Int;
@@ -204,7 +206,7 @@ function allocationChecks():Bool {
 		KeyPathCensus.knownComposition,
 		KeyPathCensus.escapedStructValue
 	];
-	var dump = Sys.getCwd() + "/out/key-paths-census.json";
+	var dump = Files.workingDirectory().toString() + "/out/key-paths-census.json";
 	var index = 0;
 	for (operation in operations) {
 		std.memory.Collector.startCensus(0);
@@ -215,7 +217,7 @@ function allocationChecks():Bool {
 		std.fs.Files.remove(dump).unwrap();
 		var allocations = census == null ? null : census.asInteger();
 		if (allocations != 0 || result != (index == 0 ? 1047552 : 523776)) {
-			Sys.println("Key path census mode " + index + ": result=" + result + ", allocations=" + allocations);
+			println("Key path census mode " + index + ": result=" + result + ", allocations=" + allocations);
 			return false;
 		}
 		index++;

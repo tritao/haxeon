@@ -69,7 +69,7 @@ class WasmGcReflection {
 		var entry = functions.get(WasmReflectionTable.ENTRY_FUNCTION);
 		if (entry == null) {
 			entry = addEntryLookup(module, plan, table,
-				Std.int(WasmReflectionTable.tableSize(program, plan.runtimeTypeIds, usedNatives, reachable)
+				Math.trunc(WasmReflectionTable.tableSize(program, plan.runtimeTypeIds, usedNatives, reachable)
 				/ WasmReflectionTable.ROW_SIZE));
 			functions.set(WasmReflectionTable.ENTRY_FUNCTION, entry);
 		}

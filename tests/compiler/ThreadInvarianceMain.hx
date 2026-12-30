@@ -2,7 +2,9 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import driver.NamedMains;
-import haxe.io.Bytes;
+import runtime.ValueText;
+import std.bytes.Bytes;
+import std.process.Environment;
 
 /**
  * A build gives the same bytes on one thread as on several (`HAXEON_IR_THREADS`, docs/design/PARALLEL_FRONTEND.md), one-shot, in a
@@ -24,12 +26,12 @@ class ThreadInvarianceMain {
 		try {
 			check();
 			checkFailure();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			restore();
 			throw error;
 		}
 		restore();
-		Sys.println("PASS: builds on one thread and on several give the same bytes");
+		println("PASS: builds on one thread and on several give the same bytes");
 	}
 
 	static function check():Void {
@@ -79,7 +81,7 @@ class ThreadInvarianceMain {
 	}
 
 	static function threads(count:Int):Void
-		Sys.putEnv("HAXEON_IR_THREADS", Std.string(count));
+		Environment.setVariable("HAXEON_IR_THREADS", ValueText.of(count));
 
 	static function same(actual:Bytes, expected:Bytes, what:String):Void
 		if (actual.compare(expected) != 0)

@@ -5,6 +5,6 @@ class Main {
 
 	static function main():Void {
 		var numbers = [1, 2];
-		Sys.println(count(...numbers, 3));
+		println(count(...numbers, 3));
 	}
 }

@@ -1,10 +1,10 @@
 package build.native;
 
 import platform.HostFiles;
-import std.process.Environment;
 import platform.Target;
 import platform.Target.TargetOs;
 import runtime.NumberText;
+import std.process.Environment;
 import std.regex.Regex;
 
 /**

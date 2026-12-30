@@ -304,8 +304,8 @@ function main():Int {
 	return restoredNull == null ? 43 : 13;
 }
 
-function raw(values:Array<Int>):haxe.io.Bytes {
-	var bytes = haxe.io.Bytes.alloc(values.length);
+function raw(values:Array<Int>):std.bytes.Bytes {
+	var bytes = std.bytes.Bytes.alloc(values.length);
 	for (index in 0...values.length)
 		bytes.set(index, values[index]);
 	return bytes;

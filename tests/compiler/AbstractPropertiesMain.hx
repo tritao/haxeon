@@ -59,7 +59,7 @@ class AbstractPropertiesMain {
 		expectError("the place of a private read",
 			STACK + "var length(get, never):Int; function get_length() return 0; }",
 			"var stack:Stack = [1]; var count:Int = stack.length;", "Cannot access private field length", "length;");
-		Sys.println("PASS: an abstract's properties are checked as Haxe checks them");
+		println("PASS: an abstract's properties are checked as Haxe checks them");
 	}
 
 	/** Expects `message`, at the first occurrence of `at` in the source when it is given. */

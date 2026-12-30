@@ -1,4 +1,6 @@
 import compiler.Compiler;
+import platform.HostFiles;
+import runtime.ValueText;
 
 /**
  * A rebuild in a reused compiler session keeps what unchanged callers still use, and nothing else. `Promise<T>` reaches
@@ -56,7 +58,7 @@ class TypedMetadataMergeMain {
 		attempt(failures, "after editing the generic class", files -> files.set("Promise.hx", promiseSource + " "));
 		attempt(failures, "after giving the generic class a method",
 			files -> files.set("Promise.hx",
-			StringTools.replace(promiseSource, "public function cancel()",
+			promiseSource.replace("public function cancel()",
 			"public function again():Void future.finish(Cancelled); public function cancel()")));
 		attempt(failures, "after editing a function that shares a key path with an unchanged one",
 			files -> files.set("Edit.hx", editSource + " "));
@@ -77,7 +79,7 @@ class TypedMetadataMergeMain {
 		});
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: typed metadata of unchanged modules is kept, and an incremental compile equals a from-scratch one");
+		println("PASS: typed metadata of unchanged modules is kept, and an incremental compile equals a from-scratch one");
 	}
 
 	static function initialSources():Map<String, String>
@@ -114,7 +116,7 @@ class TypedMetadataMergeMain {
 			if (incremental != scratch)
 				throw 'specializations differ from a fresh compile\nincremental:\n$incremental\nfresh:\n$scratch';
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -133,8 +135,8 @@ class TypedMetadataMergeMain {
 	static function readLoadedModulesAgain(compiler:Compiler):Void {
 		for (name => state in compiler.modules) {
 			var path = state.source.path;
-			if (sys.FileSystem.exists(path) && !sys.FileSystem.isDirectory(path))
-				compiler.refreshLoadedSource(name, sys.io.File.getContent(path));
+			if (HostFiles.exists(path) && !HostFiles.isDirectory(path))
+				compiler.refreshLoadedSource(name, HostFiles.readText(path));
 		}
 	}
 
@@ -158,7 +160,7 @@ class TypedMetadataMergeMain {
 				lines.push('enum ${entry.name} cases=${[for (enumCase in entry.cases) enumCase.name].join(",")}');
 		for (signature => owner in program.genericOwnerAliases)
 			lines.push('alias $signature=$owner');
-		lines.sort(Reflect.compare);
+		std.Comparison.sort(lines);
 		return lines.join("\n");
 	}
 }

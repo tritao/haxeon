@@ -38,36 +38,9 @@ class StdlibNames {
 	public static inline final ENUM = "std.Enum";
 	public static inline final TYPE_VALUE = "std.TypeValue";
 
-	/** The class a regular expression literal constructs. */
-	public static inline final EREG = "EReg";
-
-	public static inline final STD = "Std";
-
-	/**
-	 * Haxe's `Type` functions that make objects and enum values, intrinsics: on a class or enum named where they are called they
-	 * are written out (`TypeReflection`, `EnumCreation`), and on one held as a value they call `runtime.ClassOf`'s or
-	 * `runtime.EnumOf`'s function of the same name. Having no body, they reach nothing of it from a call on a named one.
-	 */
-	public static inline final TYPE_CREATE_INSTANCE = "Type.createInstance";
-
-	public static inline final TYPE_CREATE_EMPTY_INSTANCE = "Type.createEmptyInstance";
-	public static inline final TYPE_CREATE_ENUM = "Type.createEnum";
-	public static inline final TYPE_CREATE_ENUM_INDEX = "Type.createEnumIndex";
-	public static inline final TYPE_ALL_ENUMS = "Type.allEnums";
-
-	public static inline final STD_INT = "Std.int";
-	public static inline final STD_IS_OF_TYPE = "Std.isOfType";
-	public static inline final STD_IS_EXACT_TYPE = "Std.isExactType";
-	public static inline final STD_DOWNCAST = "Std.downcast";
-
-	public static inline final REFLECT = "Reflect";
-	public static inline final REFLECT_COMPARE = "Reflect.compare";
-
 	public static inline final MATH = "std.Math";
 	public static inline final MATH_CEIL = "std.Math.ceil";
 	public static inline final MATH_FLOOR = "std.Math.floor";
-
-	public static inline final STRING_TOOLS = "StringTools";
 
 	// std.Int64
 
@@ -125,8 +98,6 @@ class StdlibNames {
 
 	public static inline final BYTES_TO_HEX = "std.bytes.BytesHex.toHex";
 	public static inline final ENCODING = "std.bytes.Encoding";
-	public static inline final JSON = "haxe.Json";
-	public static inline final FILE = "sys.io.File";
 	public static inline final REST = "std.Rest";
 
 	/** The class whose statics turn a thrown value into what a catch clause tests (`TypedCatchSubject`). */
@@ -220,11 +191,6 @@ class StdlibNames {
 
 	/** The class `runtime.EnumTools.EnumValueTools` is, as the compiler names a module's secondary type. */
 	public static inline final ENUM_VALUE_TOOLS = "runtime.EnumValueTools";
-
-	// hl (legacy Haxe 4 compat)
-
-	public static inline final HL_BYTES = "hl.Bytes";
-	public static inline final HL_ABSTRACT = "hl.Abstract";
 
 	// runtime: the implementation the compiler lowers to.
 
@@ -420,14 +386,6 @@ class StdlibNames {
 	 */
 	static final intrinsics:Map<String, Bool> = [
 		for (name in [
-			STD_IS_OF_TYPE,
-			STD_IS_EXACT_TYPE,
-			STD_DOWNCAST,
-			TYPE_CREATE_INSTANCE,
-			TYPE_CREATE_EMPTY_INSTANCE,
-			TYPE_CREATE_ENUM,
-			TYPE_CREATE_ENUM_INDEX,
-			TYPE_ALL_ENUMS,
 			EQUALITY_EQUALS,
 			EQUALITY_SAME_FOR_CHANGE,
 			HASHING_HASH,
@@ -511,23 +469,9 @@ class StdlibNames {
 		CLASS,
 		ENUM,
 		TYPE_VALUE,
-		EREG,
-		STD,
-		STD_INT,
-		STD_IS_OF_TYPE,
-		STD_IS_EXACT_TYPE,
-		STD_DOWNCAST,
-		TYPE_CREATE_INSTANCE,
-		TYPE_CREATE_EMPTY_INSTANCE,
-		TYPE_CREATE_ENUM,
-		TYPE_CREATE_ENUM_INDEX,
-		TYPE_ALL_ENUMS,
-		REFLECT,
-		REFLECT_COMPARE,
 		MATH,
 		MATH_CEIL,
 		MATH_FLOOR,
-		STRING_TOOLS,
 		INT64,
 		INT64_MAKE,
 		INT64_OF_INT,
@@ -574,8 +518,6 @@ class StdlibNames {
 		BYTES_HELD,
 		BYTES_TO_HEX,
 		ENCODING,
-		JSON,
-		FILE,
 		REST,
 		EXCEPTION,
 		EXCEPTION_CAUGHT,
@@ -592,8 +534,6 @@ class StdlibNames {
 		STRING_FROM_CHAR_CODE,
 		ENUM_TOOLS,
 		ENUM_VALUE_TOOLS,
-		HL_BYTES,
-		HL_ABSTRACT,
 		RAW_BYTES,
 		NATIVE_HANDLE,
 		FLOAT_BITS,

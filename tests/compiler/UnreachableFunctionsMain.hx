@@ -62,6 +62,6 @@ class UnreachableFunctionsMain {
 				withoutExports.moduleNames)) unreached.name];
 		if (withoutHost.indexOf("Main.tick") < 0 || withoutHost.indexOf("Main.later") < 0)
 			throw 'without its export, tick and later are unreachable: $withoutHost';
-		Sys.println("PASS: unreachable functions are the declared ones no entry, override, specialization or @:keep reaches");
+		println("PASS: unreachable functions are the declared ones no entry, override, specialization or @:keep reaches");
 	}
 }

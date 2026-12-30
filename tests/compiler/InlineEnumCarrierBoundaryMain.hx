@@ -5,15 +5,18 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrVerifier;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrValueLaneReference;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 /** Private payload references may cross only a verified scalar ABI. */
 class InlineEnumCarrierBoundaryMain {
 	static function tempRoot():String {
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		return root == null ? "/tmp" : root;
 	}
 
-	static final uniqueStem = "InlineEnumCarrierBoundaryMain-" + Std.random(0x7fffffff) + "-";
+	static final uniqueStem = "InlineEnumCarrierBoundaryMain-" + SystemRandom.next(0x7fffffff) + "-";
 
 	static function reject(label:String, build:IrProgram->Void, expected:String):Void {
 		var p = new IrProgram("main");
@@ -22,10 +25,10 @@ class InlineEnumCarrierBoundaryMain {
 		try
 			IrVerifier.verify(p)
 		catch (error:Dynamic)
-			message = Std.string(error);
+			message = ValueText.of(error);
 		if (!message.contains(expected))
 			throw label + ": expected " + expected + ", got " + message;
-		Sys.println("PASS: rejects " + label);
+		println("PASS: rejects " + label);
 	}
 
 	static function main():Void {

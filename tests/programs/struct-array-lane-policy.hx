@@ -142,9 +142,9 @@ function main():Int {
 				if (!checkLanes(expected.copy(), tiny.copy(), mixed.copy(), nullable.copy(), owner)) return 5;
 			case 5:
 				var end = expected.length / 2;
-				if (!checkLanes(expected.concat(expected.slice(0, Std.int(end))),
-					tiny.concat(tiny.slice(0, Std.int(end))),
-					mixed.concat(mixed.slice(0, Std.int(end))), nullable.concat(nullable.slice(0, Std.int(end))),
+				if (!checkLanes(expected.concat(expected.slice(0, Math.trunc(end))),
+					tiny.concat(tiny.slice(0, Math.trunc(end))),
+					mixed.concat(mixed.slice(0, Math.trunc(end))), nullable.concat(nullable.slice(0, Math.trunc(end))),
 					owner)) return 6;
 			case 6:
 				var index = LanePolicyRandom.next(60);

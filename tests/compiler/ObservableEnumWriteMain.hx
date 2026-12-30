@@ -1,8 +1,10 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import compiler.core.Paths;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * A write to an Observable's `Null<E>` field compares the old value with the new one by the enum's generated equality. The
@@ -39,12 +41,12 @@ class ObservableEnumWriteMain {
 			+ "}\n";
 
 	static function main():Void {
-		var root = Path.join([
-			Sys.getEnv("TMPDIR") ?? "/tmp",
-			'haxeon-observable-enum-write-${Std.int(Sys.time() * 1000)}-${Std.random(1000000)}'
+		var root = Paths.join([
+			Environment.variable("TMPDIR") ?? "/tmp",
+			'haxeon-observable-enum-write-${Math.trunc(Clock.unixTime() * 1000)}-${SystemRandom.next(1000000)}'
 		]);
-		FileSystem.createDirectory(Path.join([root, "lib"]));
-		File.saveContent(Path.join([root, "lib", "View.hx"]), PRESENTATION);
+		HostFiles.createDirectory(Paths.join([root, "lib"]));
+		HostFiles.writeText(Paths.join([root, "lib", "View.hx"]), PRESENTATION);
 		try {
 			var session = new Compiler("stdlib");
 			session.livePatching = false;
@@ -56,22 +58,22 @@ class ObservableEnumWriteMain {
 				if (code != value)
 					throw 'expected $value, got $code';
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			remove(root);
 			throw error;
 		}
 		remove(root);
-		Sys.println("PASS: writes to an Observable's nullable enum field compare by the generated equality the writer asks for");
+		println("PASS: writes to an Observable's nullable enum field compare by the generated equality the writer asks for");
 	}
 
 	static function remove(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				remove(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				remove(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 	}
 }

@@ -2,8 +2,9 @@ import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import std.code.LoadedModule;
-import sys.thread.Mutex;
-import sys.thread.Thread;
+import std.thread.Mutex;
+import std.thread.Thread;
+import std.time.Clock;
 
 class Completion {
 	public var done:Bool = false;
@@ -34,7 +35,7 @@ function main():Int {
 	compiler.update("Probe.hx",
 		"class Box { public static function answer():Int return 43; } function main():Int return Box.answer() + Helper.answer(0);");
 	var completion = new Completion();
-	Thread.create(() -> {
+	Thread.spawn("compile", () -> {
 		try {
 			var generated = compiler.compile("Probe");
 			completion.mutex.acquire();
@@ -55,7 +56,7 @@ function main():Int {
 			break;
 		if (waited++ > 10000)
 			throw new std.Exception("incremental compiler thread timed out");
-		Sys.sleep(0.001);
+		Clock.sleep(0.001);
 	}
 	if (completion.error != null)
 		throw new std.Exception(completion.error);
@@ -72,6 +73,6 @@ function main():Int {
 	replacement.dispose();
 	if (updated != 43)
 		throw new std.Exception("incremental guest code did not update");
-	Sys.println("PASS: package embeds compiler and executes incremental generated code");
+	println("PASS: package embeds compiler and executes incremental generated code");
 	return 0;
 }

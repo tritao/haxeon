@@ -3,6 +3,7 @@ import lint.LayeringLint;
 import lint.LintCommand;
 import platform.HostFiles;
 import runtime.SystemRandom;
+import std.Exception;
 import std.fs.FileTree;
 
 /**

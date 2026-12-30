@@ -1,7 +1,7 @@
-import haxe.crypto.Sha256;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
+import std.crypto.Sha256;
 
-// Sha256.encode is the SHA-256 of a string's UTF-8 bytes, also for one beyond ASCII (docs/reference/LANGUAGE_SUPPORT.md: stock
+// A string's digest is the SHA-256 of a string's UTF-8 bytes, also for one beyond ASCII (docs/reference/LANGUAGE_SUPPORT.md: stock
 // Haxe pads such a string by its UTF-16 length and gives another digest).
 function main():Int {
 	var long = "", mixed = "";
@@ -21,9 +21,9 @@ function main():Int {
 		mixed => "1854e5901414242a55bb814cbecd0b4470d287046d8377ae6e2e4a47aabdb695"
 	];
 	for (text => expected in cases) {
-		if (Sha256.encode(text) != expected)
+		if (Sha256.digest(Bytes.ofString(text)).toHex() != expected)
 			return 1;
-		if (Sha256.make(Bytes.ofString(text)).toHex() != expected)
+		if (Sha256.digest(Bytes.ofString(text)).toHex() != expected)
 			return 2;
 	}
 	return 42;

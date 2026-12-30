@@ -1,3 +1,5 @@
+import runtime.ValueText;
+
 typedef Row = {
 	var name:String;
 	var size:Float;
@@ -35,7 +37,7 @@ function fails(action:() -> Void, fragment:String):Bool {
 	try
 		action()
 	catch (error:Dynamic)
-		return Std.string(error).utf8Bytes().indexOf(fragment) >= 0;
+		return ValueText.of(error).utf8Bytes().indexOf(fragment) >= 0;
 	return false;
 }
 

@@ -16,7 +16,7 @@ function main():Int {
 			work(kind)
 		catch (cancelled:Cancelled)
 			throw cancelled
-		catch (_:String) total += 20 catch (_:Dynamic) {}
+		catch (_:Exception) total += 20 catch (_:Dynamic) {}
 	try {
 		work(1);
 	} catch (_:Cancelled) {

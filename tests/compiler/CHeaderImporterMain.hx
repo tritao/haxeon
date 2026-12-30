@@ -4,7 +4,10 @@ import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiProjection;
 import compiler.ffi.hxi.HxiWriter;
-import sys.FileSystem;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.regex.Regex;
 
 @:access(compiler.ffi.clang.CHeaderImporter)
 class CHeaderImporterMain {
@@ -87,7 +90,7 @@ class CHeaderImporterMain {
 		var conflictingGroups = false;
 		try CHeaderImporter.importHeader("tests/ffi/import_conflicting_enum.h", "x86_64-linux-gnu", ["tests/ffi"])
 		catch (error:Dynamic) {
-			if (!Std.string(error).contains('Conflicting C enum value groups for "sample_mode"')) throw error;
+			if (!ValueText.of(error).contains('Conflicting C enum value groups for "sample_mode"')) throw error;
 			conflictingGroups = true;
 		}
 		expect(conflictingGroups, "C enum extension groups must agree on their flags contract");
@@ -104,14 +107,14 @@ class CHeaderImporterMain {
 				CHeaderImporter.importHeaderWithOptions("tests/ffi/import_packed.h", "x86_64-linux-gnu", ["tests/ffi"],
 					"clang", null, null, null, null, [variant.define])
 			catch (error:Dynamic)
-				rejected = Std.string(error);
+				rejected = ValueText.of(error);
 			expect(rejected.contains(variant.reason) && rejected.contains("natural C layout"),
 				'${variant.define} should be rejected for its layout: $rejected');
 		}
 		var firstModel = CHeaderImporter.importHeader("tests/ffi/import_fixture.h", "x86_64-linux-gnu", ["tests/ffi"]),
 			first = HxiWriter.write(firstModel, generatedHeader("tests/ffi/import_fixture.h", "x86_64-linux-gnu")),
 			second = importHeaderText("tests/ffi/import_fixture.h", "x86_64-linux-gnu", ["tests/ffi"]);
-		expect(Std.isOfType(firstModel, HxiInterface)
+		expect((firstModel is HxiInterface)
 			&& firstModel.name == "import_fixture_h", "C header importer should return a typed HXI interface");
 		expect(first == second, "C header import must be deterministic");
 		// A header says nothing about blocking, so every imported function blocks; only a human writes @nonBlocking.
@@ -209,12 +212,13 @@ class CHeaderImporterMain {
 			"C handle lifecycle annotations should produce a managed owned value handle");
 		expect(projected.contains("static inline function byteSize():Int return 32"),
 			"projected structures should expose their ABI size");
-		var dimensions = ~/abstract sample_dimensions[^\n]*\n([\s\S]*?)\n\}/;
-		expect(dimensions.match(projected)
-			&& dimensions.matched(1).contains("var size(get, set):Int")
-			&& dimensions.matched(1).contains("var array(get, set):Int")
-			&& dimensions.matched(1).contains("static inline function byteSize():Int return 8")
-			&& dimensions.matched(1).contains("static function arrayOf(values:Array<sample_dimensions>)"),
+		var found = Regex.compile("abstract sample_dimensions[^\\n]*\\n([\\s\\S]*?)\\n\\}").unwrap().find(projected),
+			dimensions = found?.group(1) ?? "";
+		expect(found != null
+			&& dimensions.contains("var size(get, set):Int")
+			&& dimensions.contains("var array(get, set):Int")
+			&& dimensions.contains("static inline function byteSize():Int return 8")
+			&& dimensions.contains("static function arrayOf(values:Array<sample_dimensions>)"),
 			"C records should expose size and array properties alongside the generated helpers");
 		expect(projected.contains("function set_title(value:Null<String>)")
 			&& projected.contains("structSetUtf8"),
@@ -227,7 +231,7 @@ class CHeaderImporterMain {
 		var dependent = importHeaderText("tests/ffi/import_fixture.h", "x86_64-linux-gnu", ["tests/ffi"], "clang",
 			"sample", "Dependent", ["Sample"]);
 		expect(dependent.contains('@depends("Sample")'), "header importer should preserve HXI dependency metadata");
-		var dependencyHeader = FileSystem.fullPath("tests/ffi/import_fixture.h"),
+		var dependencyHeader = HostFiles.fullPath("tests/ffi/import_fixture.h"),
 			filtered = importHeaderText("tests/ffi/dependency_wrapper.h", "x86_64-linux-gnu", ["tests/ffi"], "clang",
 				"sample", "Filtered", ["Sample"], null,
 				[dependencyHeader]);
@@ -255,7 +259,7 @@ class CHeaderImporterMain {
 		try
 			importHeaderText("tests/ffi/unsupported_fixture.h", "x86_64-linux-gnu", ["tests/ffi"])
 		catch (error:Dynamic)
-			diagnostic = Std.string(error);
+			diagnostic = ValueText.of(error);
 		expect(diagnostic.contains("unsupported_fixture.h:1:")
 			&& diagnostic.contains("unsupported variadic function"),
 			'unsupported declarations should report their source location: $diagnostic');
@@ -267,10 +271,10 @@ class CHeaderImporterMain {
 		expect(documented.contains("@param options Creation options; the label is copied before returning."),
 			"Doxygen parameter comments should be preserved in generated HXI");
 		// Clang reports byte offsets, so text before an annotated parameter must not move the argument lookup.
-		var unicodeDirectory = FileSystem.fullPath("out") + "/c-header-unicode-test-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(unicodeDirectory);
+		var unicodeDirectory = HostFiles.fullPath("out") + "/c-header-unicode-test-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(unicodeDirectory);
 		var unicodeHeader = unicodeDirectory + "/unicode.h";
-		sys.io.File.saveContent(unicodeHeader,
+		HostFiles.writeText(unicodeHeader,
 			"#include <stdint.h>\n"
 			+ "#define HXI_OUT_ARRAY(count) __attribute__((annotate(\"hxi:out_array\")))\n"
 			+ "#define HXI_OUT_BUFFER(size) __attribute__((annotate(\"hxi:out_buffer\")))\n"
@@ -280,8 +284,8 @@ class CHeaderImporterMain {
 			+ "/** Größe – 座標 – documented after multibyte text. */\n"
 			+ "int32_t unicode_fill(uint8_t *data HXI_OUT_BUFFER(size), uint32_t *size HXI_INOUT);\n");
 		var unicodeText = importHeaderText(unicodeHeader, "x86_64-linux-gnu", [unicodeDirectory]);
-		sys.FileSystem.deleteFile(unicodeHeader);
-		sys.FileSystem.deleteDirectory(unicodeDirectory);
+		HostFiles.deleteFile(unicodeHeader);
+		HostFiles.deleteDirectory(unicodeDirectory);
 		expect(unicodeText.contains('values: nullable<ptr<u32>> @out_array("count")'),
 			"non-ASCII header text must not shift byte offsets when resolving annotation arguments");
 		expect(unicodeText.contains('data: ptr<u8> @out_buffer("size")')
@@ -289,7 +293,7 @@ class CHeaderImporterMain {
 			"non-ASCII header text must not shift byte offsets when resolving output-buffer macro arguments");
 		expect(unicodeText.contains("documented after multibyte text."),
 			"doc comments after non-ASCII header text must be sliced by byte offset");
-		var labeled = importHeaderText(FileSystem.fullPath("tests/ffi/documentation_fixture.h"), "x86_64-linux-gnu",
+		var labeled = importHeaderText(HostFiles.fullPath("tests/ffi/documentation_fixture.h"), "x86_64-linux-gnu",
 			["tests/ffi"], "clang", "docs", "Docs",
 			null, "tests/ffi/documentation_fixture.h");
 		expect(labeled.startsWith("// Generated by Haxeon from tests/ffi/documentation_fixture.h"),
@@ -322,7 +326,7 @@ class CHeaderImporterMain {
 			"C documentation should reach the generated Haxe projection");
 		expect(documentedProjection.contains("Number of entries to reserve."),
 			"structure field documentation should reach generated Haxe accessors");
-		Sys.println("PASS: Clang C headers import into deterministic raw HXI");
+		println("PASS: Clang C headers import into deterministic raw HXI");
 	}
 
 	static function importHeaderText(header:String, target:String, includes:Array<String>, clang:String = "clang",

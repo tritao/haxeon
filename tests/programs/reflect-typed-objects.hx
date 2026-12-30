@@ -1,4 +1,6 @@
 // Reflect reads and writes compiled class and anonymous record fields by name on every target.
+import runtime.DynamicAccess;
+
 class Base {
 	public var id:Int;
 
@@ -19,19 +21,19 @@ function main():Int {
 	var record:Dynamic = true ? {
 		answer: 42, name: "record"
 	} : null;
-	if (!Reflect.hasField(record, "answer") || Std.int(Reflect.field(record, "answer")) != 42
-		|| Reflect.hasField(record, "missing"))
+	if (!DynamicAccess.hasField(record, "answer") || Math.trunc(DynamicAccess.field(record, "answer")) != 42
+		|| DynamicAccess.hasField(record, "missing"))
 		return 1;
 	var derived:Dynamic = new Derived();
-	if (Std.int(Reflect.field(derived, "id")) != 7 || Reflect.field(derived, "label") != "derived")
+	if (Math.trunc(DynamicAccess.field(derived, "id")) != 7 || DynamicAccess.field(derived, "label") != "derived")
 		return 2;
-	var fields = Reflect.fields(derived);
-	fields.sort(Reflect.compare);
+	var fields = DynamicAccess.fields(derived);
+	std.Comparison.sort(fields);
 	if (fields.join(",") != "id,label")
 		return 3;
-	Reflect.setField(derived, "id", 9);
-	Reflect.setField(record, "name", "renamed");
-	if (Std.int(Reflect.field(derived, "id")) != 9 || Reflect.field(record, "name") != "renamed")
+	DynamicAccess.setField(derived, "id", 9);
+	DynamicAccess.setField(record, "name", "renamed");
+	if (Math.trunc(DynamicAccess.field(derived, "id")) != 9 || DynamicAccess.field(record, "name") != "renamed")
 		return 4;
-	return Reflect.field(derived, "missing") == null ? 42 : 5;
+	return DynamicAccess.field(derived, "missing") == null ? 42 : 5;
 }

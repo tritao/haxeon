@@ -81,7 +81,7 @@ function main():Int {
 	var result = LookupCensus.perform(1024);
 	var allocated = std.memory.Collector.allocatedBytes() - before;
 	if (result != 14336 || allocated != 0) {
-		Sys.println('constrained lookup: result=$result allocated=$allocated bytes');
+		println('constrained lookup: result=$result allocated=$allocated bytes');
 		return 2;
 	}
 	#end

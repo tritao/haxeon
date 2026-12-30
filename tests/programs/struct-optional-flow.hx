@@ -1,3 +1,4 @@
+import std.Exception;
 struct Child implements Hashable {
 	public var text:String;
 	public function new(text:String) this.text = text;
@@ -212,8 +213,8 @@ function main():Int {
 		});
 		return 48;
 	}
-	catch (error:Dynamic) {
-		if (error != "expected") return 49;
+	catch (error:Exception) {
+		if (error.message != "expected") return 49;
 	}
 	if (chooser.choose(null).n != 1 || chooser.choose(choice).text != "managed") return 38;
 	var virtualChooser:VirtualChooser = new OtherChooser();
@@ -329,7 +330,7 @@ function main():Int {
 	for (i in 0...10000) total += number(catchAfterWrite(a.value, noop));
 	allocated = hostAllocatedBytes() - before;
 	if (total != 430000 || allocated > 4096) return 11;
-	var thrownError = "expected";
+	var thrownError = new Exception("expected");
 	var raiser:Void->Void = () -> {
 		throw thrownError;
 	};
@@ -395,8 +396,8 @@ function main():Int {
 			throw "expected";
 		});
 		return 5;
-	} catch (error:Dynamic) {
-		if (error != "expected" || a.value != null) return 6;
+	} catch (error:Exception) {
+		if (error.message != "expected" || a.value != null) return 6;
 	}
 	a.value = null;
 	before = hostAllocatedBytes();
@@ -411,7 +412,7 @@ function main():Int {
 }
 
 /** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
-function hostAllocatedBytes():haxe.Int64 {
+function hostAllocatedBytes():std.Int64 {
 	#if wasm
 	return 0;
 	#else

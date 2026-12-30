@@ -31,7 +31,7 @@ class RunnerTest(unittest.TestCase):
             rows = run.measure("binarytrees", langs, Path("."), 0, runs, False)
         return calls, rows
 
-    def test_shared_haxe_source_uses_legacy_nullability(self):
+    def test_haxeon_sources_use_legacy_nullability(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(run, "vm", return_value=Path(tmp)), \
                 patch.object(run.shutil, "which", return_value="cmake"), \
                 patch.object(run, "sh", side_effect=run.Skip("stop before compilation")):
@@ -41,7 +41,7 @@ class RunnerTest(unittest.TestCase):
                     run.build(lang, "binarytrees", run.PROBLEMS["binarytrees"], work)
                 manifest = tomllib.loads((work / "haxeon.toml").read_text())
                 self.assertEqual(manifest["nullSafety"], "off")
-                self.assertEqual(manifest["compat"], ["haxe"])
+                self.assertNotIn("compat", manifest)
 
     def commands(self, lang, problem="nbody"):
         """The build commands of a target, its run command and its work directory's files, with every tool present."""
@@ -125,7 +125,7 @@ class RunnerTest(unittest.TestCase):
                 self.assertEqual((manifest["target"], manifest["ffi"]["interfaces"]), (target, ["bench.hxi"]))
                 source = (work / "src/App.hx").read_text()
                 self.assertIn("BenchArgs.args()", source)
-                self.assertNotIn("Sys.args()", source)
+                self.assertNotIn("Environment.arguments()", source)
                 sizes = run.sizes(lang, cmd)
                 self.assertEqual((sizes["exe_bytes"], sizes["shipped_bytes"]),
                                  (5, 5 + Path(cmd[-2]).stat().st_size))

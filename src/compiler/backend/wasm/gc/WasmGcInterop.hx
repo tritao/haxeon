@@ -298,7 +298,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 					case ManagedBytes: false;
 					default: true;
 				})
-					|| !Type.enumEq(arguments[1].type, Array(ManagedBytes))
+					|| !runtime.EnumOf.enumEq(arguments[1].type, Array(ManagedBytes))
 					|| argumentLocals.length != 2)
 					throw new InternalError("Invalid Wasm GC HXI structure root attachment signature");
 			return Handled([
@@ -308,7 +308,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			]);
 		}
 		if (name == "structGetRoots") {
-			if (!Type.enumEq(output.type, Array(ManagedBytes))
+			if (!runtime.EnumOf.enumEq(output.type, Array(ManagedBytes))
 				|| arguments.length != 1
 				|| (switch (arguments[0].type) {
 					case ManagedBytes: false;

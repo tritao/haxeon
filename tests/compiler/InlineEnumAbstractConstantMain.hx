@@ -51,6 +51,6 @@ class InlineEnumAbstractConstantMain {
 		reject('enum abstract Mode(String) {var Active = "ready";}', '"ready"', "Type mismatch");
 		reject(mode(42) + ' enum abstract Other(Int) {var Active = 42;}', "Other.Active", "Type mismatch");
 		reject(mode(42) + ' function make():Mode return Mode.Active;', "make()", "compile-time constant");
-		Sys.println("PASS: inline enum abstract constants preserve closed types and invalidate aliases and defaults");
+		println("PASS: inline enum abstract constants preserve closed types and invalidate aliases and defaults");
 	}
 }

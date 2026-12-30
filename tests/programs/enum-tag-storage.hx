@@ -1,3 +1,6 @@
+import runtime.DynamicAccess;
+import runtime.ValueText;
+
 enum ClosureMode {
 	Fast;
 	Slow;
@@ -113,7 +116,7 @@ class Probe {
 			if (holder.read() != values[index & 1] || holder.optional != value || pair.mode != value) return -1;
 			var dynamicValue:Dynamic = value;
 			var roundtrip:Mode = cast dynamicValue;
-			if (roundtrip != value || Type.enumIndex(value) != (index & 1)) return -2;
+			if (roundtrip != value || runtime.EnumOf.enumIndex(value) != (index & 1)) return -2;
 			sum += pair.count;
 		}
 		return sum;
@@ -130,18 +133,18 @@ function main():Int {
 	records[0].mode = Paused;
 	if (copied.mode != Off || records[0].mode != Paused || records[1].mode != On) return 24;
 	var root:Dynamic = {leaf: new Holder(Off)};
-	var leaf:Dynamic = Reflect.field(root, "leaf");
-	var before:Mode = cast Reflect.field(leaf, "mode");
+	var leaf:Dynamic = DynamicAccess.field(root, "leaf");
+	var before:Mode = cast DynamicAccess.field(leaf, "mode");
 	if (before != Off) return 3;
-	Reflect.setField(leaf, "mode", On);
-	var after:Mode = cast Reflect.field(leaf, "mode");
+	DynamicAccess.setField(leaf, "mode", On);
+	var after:Mode = cast DynamicAccess.field(leaf, "mode");
 	if (after != On) return 4;
-	Reflect.setField(leaf, "optional", null);
-	var optional:Null<Mode> = cast Reflect.field(leaf, "optional");
+	DynamicAccess.setField(leaf, "optional", null);
+	var optional:Null<Mode> = cast DynamicAccess.field(leaf, "optional");
 	if (optional != null) return 5;
 	var rejected = false;
 	try {
-		Reflect.setField(leaf, "mode", Other);
+		DynamicAccess.setField(leaf, "mode", Other);
 	} catch (_:Dynamic) {
 		rejected = true;
 	}
@@ -154,8 +157,8 @@ function main():Int {
 		rejected = true;
 	}
 	if (!rejected) return 7;
-	var fields = Reflect.fields(leaf);
-	fields.sort(Reflect.compare);
+	var fields = DynamicAccess.fields(leaf);
+	std.Comparison.sort(fields);
 	if (fields.join(",") != "mode,optional") return 8;
 	var list:Array<Mode> = [Off, On, Paused];
 	list.push(On);
@@ -173,7 +176,7 @@ function main():Int {
 	var restoredArray:Array<Mode> = cast erasedArray;
 	if (restoredArray.length != 5 || restoredArray[0] != On) return 18;
 	var reflectedArrayRoot:Dynamic = {values: list};
-	var reflectedArray:Array<Mode> = cast Reflect.field(reflectedArrayRoot, "values");
+	var reflectedArray:Array<Mode> = cast DynamicAccess.field(reflectedArrayRoot, "values");
 	if (reflectedArray[0] != On) return 19;
 	rejected = false;
 	try {
@@ -186,11 +189,11 @@ function main():Int {
 	var empty:Array<Mode> = [];
 	if (empty.pop() != null || empty.shift() != null) return 16;
 	var anon:Dynamic = {mode: Off};
-	var anonBefore:Mode = cast Reflect.field(anon, "mode");
-	Reflect.setField(anon, "mode", Paused);
-	var anonAfter:Mode = cast Reflect.field(anon, "mode");
-	if (anonBefore != Off || anonAfter != Paused || Reflect.fields(anon).join(",") != "mode") return 17;
-	if (Std.string(On) != "On") return 10;
+	var anonBefore:Mode = cast DynamicAccess.field(anon, "mode");
+	DynamicAccess.setField(anon, "mode", Paused);
+	var anonAfter:Mode = cast DynamicAccess.field(anon, "mode");
+	if (anonBefore != Off || anonAfter != Paused || DynamicAccess.fields(anon).join(",") != "mode") return 17;
+	if (ValueText.of(On) != "On") return 10;
 	var callback:Mode->Mode = through;
 	if (callback(On) != On) return 11;
 	var erased:Dynamic = callback;
@@ -238,10 +241,10 @@ function main():Int {
 	var carrier = Wrap(On);
 	#if hl
 	// HashLink formats boxed payloads from native type metadata; Wasm currently formats only nullary cases.
-	if (Std.string(carrier) != "Wrap(On)") return 25;
+	if (ValueText.of(carrier) != "Wrap(On)") return 25;
 	var parameters = enumParameters(carrier);
 	var parameter:Mode = cast parameters[0];
-	if (parameter != On || Std.string(parameters[0]) != "On") return 28;
+	if (parameter != On || ValueText.of(parameters[0]) != "On") return 28;
 	#end
 	switch carrier {
 		case Wrap(mode): if (mode != On) return 26;

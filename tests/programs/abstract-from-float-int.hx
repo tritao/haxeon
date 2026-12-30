@@ -25,13 +25,13 @@ abstract Exact(Float) {
 }
 
 function read(value:Amount):Int
-	return Std.int(value.total());
+	return Math.trunc(value.total());
 
 function exact(value:Exact):Int
-	return Std.int(value.total());
+	return Math.trunc(value.total());
 
 function optional(?value:Amount):Int
-	return value == null ? 0 : Std.int(value.total());
+	return value == null ? 0 : Math.trunc(value.total());
 
 function main():Int {
 	if (read(41) != 42 || read(41.0) != 42 || exact(41) != 42)

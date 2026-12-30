@@ -370,7 +370,7 @@ function elsewhere(x:Base):Int {
 			count += held.weight * 100 + held.name().byteLength() * 1000;
 		reset();
 		return count;
-	} catch (_:String)
+	} catch (_:Exception)
 		return -1;
 }
 

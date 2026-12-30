@@ -9,6 +9,7 @@ import compiler.modules.ModuleState;
 import compiler.runtime.NativeRegistry;
 import compiler.semantic.ModuleAnalyzer;
 import std.bytes.Bytes;
+import std.text.Format;
 import std.time.Clock;
 
 /**
@@ -173,11 +174,7 @@ class CompilationContext {
 		this.buildSemanticModels = buildSemanticModels;
 		this.state = state;
 		session = owner.options.keepSession ? state.sessionScope : null;
-		defines = owner.options.compatHaxe ? {
-			var withCompat = owner.defines.copy();
-			withCompat.set("compat_haxe", "1");
-			withCompat;
-		} : owner.defines;
+		defines = owner.defines;
 		rootModules = owner.rootModules.copy();
 		moduleId = owner.moduleId;
 		natives = owner.natives;
@@ -289,7 +286,7 @@ class CompilationContext {
 			second += mix(pathHash + source.secondContentHash() * 31);
 			count++;
 		}
-		return count + ":" + StringTools.hex(first, 8) + StringTools.hex(second, 8);
+		return count + ":" + Format.hex(first, 8).toUpperCase() + Format.hex(second, 8).toUpperCase();
 	}
 
 	/** Spreads every bit of `value` over the result (a 32-bit finalizer), so sums of mixed values rarely collide. */
@@ -346,7 +343,7 @@ class CompilationContext {
 	/** The compile-time defines, as one comparable text (they select targets, inlining and instrumentation). */
 	public function definesKey():String {
 		var names = [for (name in defines.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return [for (name in names) name + "=" + defines.get(name)].join("\n");
 	}
 

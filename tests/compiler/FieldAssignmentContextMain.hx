@@ -44,6 +44,6 @@ class FieldAssignmentContextMain {
 		result.update("Main.hx", declarations + valid);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 42)
 			throw "restored nested field assignment context failed";
-		Sys.println("PASS: nested and static field assignment array context, runtime, rejection, and incremental restoration");
+		println("PASS: nested and static field assignment array context, runtime, rejection, and incremental restoration");
 	}
 }

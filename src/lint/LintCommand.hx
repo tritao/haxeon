@@ -364,21 +364,8 @@ class LintCommand {
 
 		var rulesForFile:Map<String, Map<String, Bool>> = [];
 		var manifestLintCache:Map<String, Null<LintManifest>> = [];
-		var manifestCompatHaxeCache:Map<String, Bool> = [];
-		var fileCompatHaxe:Map<String, Bool> = [];
 		for (path in files) {
 			var manifest = nearestManifest(path);
-			var compatHaxe = false;
-			if (manifest != null) {
-				var key = HostFiles.absolutePath(manifest);
-				if (manifestCompatHaxeCache.exists(key))
-					compatHaxe = manifestCompatHaxeCache.get(key) ?? false;
-				else {
-					compatHaxe = isManifestCompatHaxe(key);
-					manifestCompatHaxeCache.set(key, compatHaxe);
-				}
-			}
-			fileCompatHaxe.set(path, compatHaxe);
 			if (cliSelected != null) {
 				rulesForFile.set(path, cliSelected);
 			} else {
@@ -454,10 +441,7 @@ class LintCommand {
 				continue;
 			var source = HostFiles.readText(path),
 				off = LintSuppressions.rulesOff(source),
-				compatHaxe = fileCompatHaxe.get(path) ?? false,
-				active = [
-					for (rule in rules) if (!off.exists(rule.name) && !(compatHaxe && rule.skipsCompatHaxe)) rule
-				],
+				active = [for (rule in rules) if (!off.exists(rule.name)) rule],
 				known:Null<Array<LintRoot>> = null,
 				roots = () -> known ?? (known = command.rootsFor(path, source)),
 				context = new LintContext(path, source, active, fix, importPath -> command.resolve(roots(), importPath),
@@ -799,19 +783,6 @@ class LintCommand {
 			for (projectRoot in manifestRoots(manifest, []))
 				addTo(roots, projectRoot);
 		return roots;
-	}
-
-	/** Whether the manifest at `manifestPath` enables `compat = ["haxe"]`. */
-	static function isManifestCompatHaxe(manifestPath:String):Bool {
-		try {
-			var raw:Dynamic = PackageManifest.decode(manifestPath, HostFiles.readText(manifestPath));
-			var compat:Dynamic = raw == null ? null : raw.compat;
-			if (compat is Array)
-				for (entry in (cast compat:Array<Dynamic>))
-					if (entry == "haxe")
-						return true;
-		} catch (_:Exception) {}
-		return false;
 	}
 
 	/** The manifest (haxeon.toml) in the file's directory or the nearest one above it. */

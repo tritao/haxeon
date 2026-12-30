@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 class UncopiedBase implements Observable {
 	public var count:Int;
 	public function new() {
@@ -16,7 +18,7 @@ function unusedModel(model:UncopiedModel):Int
 
 function main():Int {
 	var raw:Dynamic = {total: 40};
-	Reflect.setField(raw, "total", 40);
-	var total:Int = Reflect.field(raw, "total");
+	DynamicAccess.setField(raw, "total", 40);
+	var total:Int = DynamicAccess.field(raw, "total");
 	return total + 2;
 }

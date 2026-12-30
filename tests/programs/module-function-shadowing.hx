@@ -30,8 +30,8 @@ function caught():Int {
 	var length = 0;
 	try {
 		throw "xy";
-	} catch (values:String) {
-		length = values.byteLength();
+	} catch (values:Exception) {
+		length = values.message.byteLength();
 	}
 	return length + values(0);
 }

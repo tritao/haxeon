@@ -18,7 +18,7 @@ class ReturningModuleWarmMain {
 	static final withoutT = "class Main { public static function main():Int return new Box().value(); }";
 
 	static function functionNames(result:compiler.Compiler.CompileResult):Array<String>
-		return [for (fn in result.ir.functions) if (StringTools.startsWith(fn.name, "T.")) fn.name];
+		return [for (fn in result.ir.functions) if (fn.name.startsWith("T.")) fn.name];
 
 	static function expect(result:compiler.Compiler.CompileResult, has:String, lacks:String, what:String):Void {
 		var names = functionNames(result);
@@ -54,6 +54,6 @@ class ReturningModuleWarmMain {
 				}
 			}
 		}
-		Sys.println("PASS: a module whose file comes back is compiled from the text that came back");
+		println("PASS: a module whose file comes back is compiled from the text that came back");
 	}
 }

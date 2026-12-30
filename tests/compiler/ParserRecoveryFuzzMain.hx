@@ -1,6 +1,7 @@
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceSpan;
 import compiler.service.LanguageService;
+import std.time.Clock;
 
 class ParserRecoveryFuzzMain {
 	static inline final CASES = 72;
@@ -21,7 +22,7 @@ class ParserRecoveryFuzzMain {
 		for (caseIndex in 0...CASES) {
 			var position = (caseIndex * 37 + 11) % source.byteLength(),
 				width = 1 + caseIndex % 3,
-				end = Std.int(Math.min(source.byteLength(), position + width)),
+				end = Math.trunc(Math.min(source.byteLength(), position + width)),
 				mutated = switch caseIndex % 3 {
 					case 0: source.utf8Bytes().slice(0, position) + source.utf8Bytes().drop(end);
 					case 1: source.utf8Bytes().slice(0,
@@ -49,7 +50,7 @@ class ParserRecoveryFuzzMain {
 		for (symbol in service.documentSymbols("Main.hx"))
 			if (symbol.stale == true)
 				throw "restored valid source retained stale symbols";
-		Sys.println('PASS: $CASES deterministic recovery mutations averaged ${totalMs / CASES}ms, max ${maxMs}ms (valid source ${baselineMs}ms)');
+		println('PASS: $CASES deterministic recovery mutations averaged ${totalMs / CASES}ms, max ${maxMs}ms (valid source ${baselineMs}ms)');
 	}
 
 	/**
@@ -59,13 +60,13 @@ class ParserRecoveryFuzzMain {
 	static function bestAnalysisMs(service:LanguageService, source:String, declared = false):Float {
 		var best = Math.POSITIVE_INFINITY;
 		for (round in 0...5) {
-			var started = Sys.time();
+			var started = Clock.unixTime();
 			service.update("Main.hx",
 				source + (declared ? '\nfunction extra$round():Int return $round;' : "\n// " + round));
 			try
 				service.analyze("Main")
 			catch (_:CompileError) {}
-			best = Math.min(best, (Sys.time() - started) * 1000.0);
+			best = Math.min(best, (Clock.unixTime() - started) * 1000.0);
 		}
 		return best;
 	}
@@ -84,7 +85,7 @@ class ParserRecoveryFuzzMain {
 		for (fold in service.foldingRanges("Main.hx"))
 			assertSpan(fold.span, length, "fold", caseIndex);
 		for (ranges in service.selectionRanges("Main.hx",
-			[Std.int(Math.min(length, length == 0 ? 0 : (caseIndex * 13) % length))]))
+			[Math.trunc(Math.min(length, length == 0 ? 0 : (caseIndex * 13) % length))]))
 			for (range in ranges)
 				assertSpan(range, length, "selection", caseIndex);
 		service.complete("Main.hx", length);

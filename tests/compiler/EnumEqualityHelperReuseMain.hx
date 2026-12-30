@@ -12,7 +12,7 @@ class EnumEqualityHelperReuseMain {
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlineEnabled in [false, true])
 				check(target, inlineEnabled);
-		Sys.println("PASS: enum equality helper has one current owner across module updates on all targets");
+		println("PASS: enum equality helper has one current owner across module updates on all targets");
 	}
 
 	static function check(target:String, inlineEnabled:Bool):Void {
@@ -39,7 +39,7 @@ class EnumEqualityHelperReuseMain {
 			throw 'enum equality helper was not reused for $target inline=$inlineEnabled';
 		var helpers = 0;
 		for (fn in updated.ir.functions)
-			if (StringTools.startsWith(fn.name, "$enum-equals:")) helpers++;
+			if (fn.name.startsWith("$enum-equals:")) helpers++;
 		if (helpers != 1)
 			throw 'expected one shared enum equality helper for $target inline=$inlineEnabled, found $helpers';
 		compiler.update("Alpha.hx", "enum Alpha { One; }");

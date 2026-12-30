@@ -65,12 +65,12 @@ struct Managed implements Equatable {
 
 struct NativeNumbers implements Hashable {
 	public final small:Int16;
-	public final wide:haxe.Int64;
+	public final wide:std.Int64;
 	public final fraction:Float32;
 	public final unsigned:UInt64;
 	public function new(negative:Bool) {
 		this.small = cast 3;
-		this.wide = haxe.Int64.ofInt(4);
+		this.wide = std.Int64.ofInt(4);
 		this.fraction = cast(negative ? -0.0 : 0.0);
 		this.unsigned = cast 5;
 	}

@@ -42,8 +42,8 @@ function main():Int {
 		var result = false ? new Rect(1, 2) : build(4);
 		if (result.x != 4) return 3;
 		throw "expected";
-	} catch (error:Dynamic) {
-		if (error != "expected") return 4;
+	} catch (error:Exception) {
+		if (error.message != "expected") return 4;
 	}
 	var label = "managed";
 	for (i in 0...100) {
@@ -58,15 +58,15 @@ function main():Int {
 			throw "expected";
 		});
 	}
-	catch (error:Dynamic) {
-		if (error != "expected") return 7;
+	catch (error:Exception) {
+		if (error.message != "expected") return 7;
 	}
 	if (value.child == null || value.child.text != label) return 8;
 	return 42;
 }
 
 /** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
-function hostAllocatedBytes():haxe.Int64 {
+function hostAllocatedBytes():std.Int64 {
 	#if wasm
 	return 0;
 	#else

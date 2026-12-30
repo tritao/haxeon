@@ -38,7 +38,7 @@ function main():Int {
 		|| '${0x100000000}' != "4294967296")
 		return 9;
 	// Haxe's parseString throws what Int64.parse answers as an error, the same on every target.
-	if (haxe.Int64.parseString("-9223372036854775808") != minimum || haxe.Int64.parseString("+17") != 17)
+	if (std.Int64.parseString("-9223372036854775808") != minimum || std.Int64.parseString("+17") != 17)
 		return 10;
 	if (parseFailure("4x") != 'Invalid Int64 string "4x": Invalid(1)'
 		|| parseFailure("9223372036854775808") != 'Invalid Int64 string "9223372036854775808": OutOfRange'
@@ -50,7 +50,7 @@ function main():Int {
 @:nullSafety(Off)
 function parseFailure(text:Null<String>):String {
 	try {
-		haxe.Int64.parseString(text);
+		std.Int64.parseString(text);
 	} catch (error:Exception) {
 		return error.message;
 	}

@@ -23,6 +23,7 @@ import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.Sdk;
 import runtime.ValueText;
+import std.Exception;
 import std.fs.FileTree;
 import std.process.Environment;
 import std.time.Clock;
@@ -55,7 +56,6 @@ class WarningsAsErrorsMain {
 		var enabled = PackageManifest.parse("app/haxeon.toml", base + 'warningsAsErrors = true\n');
 		expect(enabled.warningsAsErrors, "warningsAsErrors = true is parsed");
 		expect(enabled.withInlining(false).warningsAsErrors, "withInlining preserves warningsAsErrors");
-		expect(enabled.withCompatHaxe(true).warningsAsErrors, "withCompatHaxe preserves warningsAsErrors");
 		expect(enabled.withGeneratedEntry("TestMain", "gen").warningsAsErrors,
 			"withGeneratedEntry preserves warningsAsErrors");
 		expect(!PackageManifest.parse("app/haxeon.toml", base + 'warningsAsErrors = false\n').warningsAsErrors,

@@ -40,13 +40,13 @@ function main():Int {
 	var crash:Dynamic = new Crash();
 	var unrelated:Dynamic = new Unrelated();
 	var checks = [
-		Std.isOfType(timeout, Failure),
-		!Std.isOfType(timeout, Fatal),
-		Std.isOfType(refused, Failure),
-		Std.isOfType(crash, Fatal),
-		Std.isOfType(crash, Failure),
-		!Std.isOfType(unrelated, Failure),
-		Std.isOfType(timeout, Timeout)
+		(timeout is Failure),
+		!(timeout is Fatal),
+		(refused is Failure),
+		(crash is Fatal),
+		(crash is Failure),
+		!(unrelated is Failure),
+		(timeout is Timeout)
 	];
 	for (index in 0...checks.length)
 		if (!checks[index])

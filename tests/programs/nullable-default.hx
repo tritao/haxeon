@@ -25,7 +25,7 @@ function main():Int {
 		return 1;
 	}
 	var c:Int = once();
-	return a + missing + take(present) + give(m) + Std.int(f + g) + (b ? 100 : 0) + c - calls + operators();
+	return a + missing + take(present) + give(m) + Math.trunc(f + g) + (b ? 100 : 0) + c - calls + operators();
 }
 
 /** Operators read a nullable number or Bool as the plain value, null as its default, as Haxe does; == still sees null. */
@@ -68,7 +68,7 @@ function operators():Int {
 		scaled == 1.5,
 		holder.count == 1,
 		Holder.total == -1,
-		Std.int(measured) == 42,
+		Math.trunc(measured) == 42,
 		~n == -1,
 		joined == null,
 		listed[0] == null

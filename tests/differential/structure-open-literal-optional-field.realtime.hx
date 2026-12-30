@@ -11,7 +11,7 @@ class Main {
 	static function parse(names:Array<String>):Array<Argument> {
 		var arguments = [];
 		for (name in names) {
-			var optional = StringTools.startsWith(name, "?"),
+			var optional = name.startsWith("?"),
 				equals = name.utf8Bytes().indexOf("="),
 				defaultValue:Null<String> = equals > 0 ? name.utf8Bytes().drop(equals + 1) : null;
 			arguments.push({name: name, optional: optional, defaultValue: defaultValue});
@@ -21,9 +21,9 @@ class Main {
 
 	static function main():Void {
 		for (argument in parse(["a", "?b", "c=1"]))
-			Sys.println(argument.name + " " + argument.optional + " " + argument.defaultValue);
+			println(argument.name + " " + argument.optional + " " + argument.defaultValue);
 		var flag = {on: true, label: "x"};
 		var view:{?on:Bool, label:String} = flag;
-		Sys.println(view.on + " " + view.label);
+		println(view.on + " " + view.label);
 	}
 }

@@ -15,6 +15,6 @@ class Main {
 	static function main() {
 		var item:Item = {label: "item", count: 1};
 		rename(item);
-		Sys.println(item.label);
+		println(item.label);
 	}
 }

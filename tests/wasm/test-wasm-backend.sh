@@ -8,7 +8,6 @@ out_dir=$haxeon_suite_out # this suite's own directory: every file it writes and
 mkdir -p "$out_dir"
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
 # The programs use Haxe 4 modules (haxe.*, sys.*), which a build enables (ADR 0047).
-haxeon_compile_options=(--compat=haxe)
 
 # The committed C runtime every wasm32 module links must match native/wasm (docs/design/WASM_LINEAR_RUNTIME.md); the check
 # says it is skipped without a clang that targets wasm32.
@@ -41,11 +40,11 @@ haxeon_compile_async \
 	--root=tests/programs tests/programs/wasm-int64-of-int.hx
 haxeon_compile_async \
 	--target=wasm32 --output="$out_dir/wasm-cli-float-text.wasm" --entry=wasm-float-text \
-	--export=wasm-float-text.stringifyFloat --export=wasm-float-text.fixedFloat --root=tests/programs \
+	--export=wasm-float-text.stringifyFloat --export=wasm-float-text.fixedFloat --root=tests/programs --root=src \
 	tests/programs/wasm-float-text.hx
 haxeon_compile_async \
 	--target=wasm-gc --output="$out_dir/wasm-gc-cli-float-text.wasm" --entry=wasm-float-text \
-	--root=tests/programs tests/programs/wasm-float-text.hx
+	--root=tests/programs --root=src tests/programs/wasm-float-text.hx
 haxeon_compile_async \
 	--target=wasm32 --output="$out_dir/wasm-cli-std-string-fields.wasm" --entry=wasm-std-string-fields \
 	--root=tests/programs tests/programs/wasm-std-string-fields.hx
@@ -408,12 +407,15 @@ const cases = [
     // The host provides text, date, and monotonic clock services on both backends.
     if (relative.includes("wasm-cli-host-services-")) {
       const unexpected = WebAssembly.Module.imports(new WebAssembly.Module(bytes)).filter(entry => entry.module !== "haxeon_host"
-        && !(entry.module === "haxeon_runtime" && entry.name === "__sys_monotonic_time"));
+        && !(entry.module === "haxeon_runtime" && entry.name === "__sys_monotonic_time")
+        && !(entry.module === "std" && entry.name === "sys_time"));
       if (unexpected.length !== 0)
         throw new Error(`${relative}: unexpected imports ${unexpected.map(entry => entry.module + "." + entry.name).join(", ")}`);
       let printed = "", errors = "", flushes = [];
       const hostArguments = ["--page=controls", "λ 雪"];
       imports.haxeon_runtime = {__sys_monotonic_time: () => performance.now() / 1000};
+      // std.time.Clock reads the wall clock, as haxeon-host.js gives it.
+      imports.std = {sys_time: () => Date.now() / 1000};
       imports.haxeon_host = {
         print: pointer => {
           const bytes = new Uint8Array(moduleInstance.exports.memory.buffer);
@@ -429,9 +431,6 @@ const cases = [
           if (error) errors += text; else printed += text;
         },
         flush_output: error => flushes.push(error),
-        date_now: () => Date.now(),
-        // As haxeon-host.js: the guest's offset is local time minus UTC, JavaScript's the other way round.
-        date_timezone_offset: time => -new Date(time).getTimezoneOffset(),
         // The arguments as NUL-terminated UTF-8 at the end of memory, which this program's heap does not reach.
         argument_count: () => hostArguments.length,
         argument: index => {
@@ -444,7 +443,7 @@ const cases = [
         }
       };
       hostServicesCheck = () => {
-        if (printed !== "wasm-host-services.hx:4: host trace\nhost println\nstdout λ" || errors !== "stderr 雪" || JSON.stringify(flushes) !== "[0,1]")
+        if (printed !== "wasm-host-services.hx:7: host trace\nhost println\nstdout λ" || errors !== "stderr 雪" || JSON.stringify(flushes) !== "[0,1]")
           throw new Error(`${relative}: host printed ${JSON.stringify(printed)}`);
       };
     }
@@ -948,7 +947,7 @@ const cases = [
       print: line => output.push(line), printError: line => errors.push(line),
       args: ["--page=controls", "λ 雪"], allocate: size => (top -= size), release: () => {}});
     const result = guest.exports.main();
-    if (result !== 42 || JSON.stringify(output) !== JSON.stringify(["wasm-host-services.hx:4: host trace", "host println", "stdout λ"])
+    if (result !== 42 || JSON.stringify(output) !== JSON.stringify(["wasm-host-services.hx:7: host trace", "host println", "stdout λ"])
         || JSON.stringify(errors) !== JSON.stringify(["stderr 雪"]) || guest.unavailable.length)
       throw new Error(`${target}: host stream routing/flush failed: ${JSON.stringify({result, output, errors})}`);
   }
@@ -985,7 +984,7 @@ const cases = [
       }
     }
     if (reports.throwException !== "Uncaught exception: the message, λ\n  at wasm-uncaught.throwException"
-        || reports.throwString !== "Uncaught exception: a thrown string")
+        || reports.throwString !== "Uncaught exception: a thrown string\n  at wasm-uncaught.throwString")
       throw new Error(`${target}: host stacks reported ${JSON.stringify(reports)}`);
   }
   console.log("PASS: Wasm hosts report an exception that escapes the guest with its message");
@@ -1189,19 +1188,20 @@ interface HostScratch @target("portable-abi32") @library("host_scratch") {
 HXI
 cat > "$out_dir/host-scratch-test.hx" <<'HX'
 import HostScratch;
+import std.bytes.Bytes;
 function onReenter():Int {
-  var big = haxe.io.Bytes.alloc(131072);
+  var big = Bytes.alloc(131072);
   big.set(0, 7);
   big.set(131071, 8);
   return HostScratch.sum_bytes(big);
 }
 function main():Int {
-  var small = haxe.io.Bytes.alloc(16);
+  var small = Bytes.alloc(16);
   small.set(0, 1);
   small.set(15, 2);
   if (HostScratch.sum_bytes(small) != 3) return 1;
   if (HostScratch.sum_bytes(small) != 3) return 2;
-  var large = haxe.io.Bytes.alloc(131072);
+  var large = Bytes.alloc(131072);
   large.set(0, 10);
   large.set(131071, 20);
   if (HostScratch.sum_bytes(large) != 30) return 3;

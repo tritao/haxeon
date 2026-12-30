@@ -36,7 +36,7 @@ class ArgEscapeInliningMain {
 		keepsEscapingCalls();
 		holdsInASession();
 		followsResultEscapeInASession();
-		Sys.println("PASS: noEscapeArgMask classifies parameters; calls passing fresh local allocations splice medium helpers, "
+		println("PASS: noEscapeArgMask classifies parameters; calls passing fresh local allocations splice medium helpers, "
 			+ "which escape SRoA takes apart");
 	}
 
@@ -201,7 +201,7 @@ class ArgEscapeInliningMain {
 			caller = Frontend.functionName("width"),
 			callee = Frontend.functionName("ordered");
 		function rebuild(escapes:Bool):Void {
-			var source = escapes ? StringTools.replace(factories, "return new Point(i, j);",
+			var source = escapes ? factories.replace("return new Point(i, j);",
 				"var p = new Point(i, j); Store.kept = p; return p;") : factories;
 			var program = Frontend.compile(declarations + source + "function main():Int return width(45, 3);");
 			session.run(program, TargetProfile.hashLink, new CompileOptions({checkReuse: true, keepSession: true}));
@@ -247,7 +247,7 @@ class ArgEscapeInliningMain {
 			switch body.opcode(row) {
 				case IrOpcode.NewObject, IrOpcode.MakeEnum:
 					count++;
-				case IrOpcode.Call if (StringTools.startsWith(body.symbol(row).name, "__array_alloc_")):
+				case IrOpcode.Call if ((body.symbol(row).name).startsWith("__array_alloc_")):
 					count++;
 				default:
 			}

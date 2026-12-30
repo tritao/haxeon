@@ -42,7 +42,7 @@ class AbstractClassesMain {
 		// A member named abstract is not the modifier.
 		Frontend.compile("class Names { public var abstract:Int = 1; public function new() {} } "
 			+ "function main():Int return new Names().abstract;");
-		Sys.println("PASS: abstract classes are never constructed, and their subclasses write their abstract methods");
+		println("PASS: abstract classes are never constructed, and their subclasses write their abstract methods");
 	}
 
 	/** Expects `message`, at the first occurrence of `at` in the source, when it is given. */

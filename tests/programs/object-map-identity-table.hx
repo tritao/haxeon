@@ -1,5 +1,5 @@
-import haxe.ds.ObjectMap;
-import haxe.io.Bytes;
+import runtime.ObjectMap;
+import std.bytes.Bytes;
 
 interface Named {
 	function name():String;

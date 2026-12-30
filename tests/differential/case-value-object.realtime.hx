@@ -6,7 +6,7 @@ class Ref {
 class Main {
 	static function main() {
 		var r = new Ref();
-		Sys.println(switch [r, 1] {
+		println(switch [r, 1] {
 			case [new Ref(), _]: 1;
 			case _: 0;
 		});

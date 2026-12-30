@@ -1,11 +1,11 @@
 // Bytes.fill and the 16-bit and Int64 accessors, on every target: a read or a write outside the bytes throws.
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 function rejects(action:() -> Void):Bool {
 	try {
 		action();
 		return false;
-	} catch (error:haxe.Exception) {
+	} catch (error:Exception) {
 		return error.message == "the position or range is outside the bytes";
 	}
 }
@@ -26,11 +26,11 @@ function main():Int {
 		|| !rejects(() -> bytes.setUInt16(5, 1)))
 		return 3;
 	var wide = Bytes.alloc(9);
-	wide.setInt64(1, haxe.Int64.make(0x01020304, 0x05060708));
+	wide.setInt64(1, std.Int64.make(0x01020304, 0x05060708));
 	var read = wide.getInt64(1);
 	if (read.high != 0x01020304 || read.low != 0x05060708 || wide.get(1) != 8 || wide.get(8) != 1)
 		return 4;
-	if (!rejects(() -> _ = wide.getInt64(2)) || !rejects(() -> wide.setInt64(2, haxe.Int64.ofInt(1))))
+	if (!rejects(() -> _ = wide.getInt64(2)) || !rejects(() -> wide.setInt64(2, std.Int64.ofInt(1))))
 		return 5;
 	return 42;
 }

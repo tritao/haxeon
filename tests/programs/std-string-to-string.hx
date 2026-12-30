@@ -1,3 +1,5 @@
+import runtime.ValueText;
+
 class Label {
 	public var renders = 0;
 
@@ -45,19 +47,19 @@ enum abstract Access(Int) implements Flags {
 function main():Int {
 	var label = new Label("a");
 	var described:Dynamic = new Loud("b");
-	if (Std.string(label) != "label:a" || "[" + label + "]" != "[label:a]" || '${label}' != "label:a")
+	if (ValueText.of(label) != "label:a" || "[" + label + "]" != "[label:a]" || '${label}' != "label:a")
 		return 1;
-	if (Std.string(described) != "LABEL:B" || label.renders != 3)
+	if (ValueText.of(described) != "LABEL:B" || label.renders != 3)
 		return 2;
-	if (Std.string(new Plain()) != "Plain")
+	if (ValueText.of(new Plain()) != "Plain")
 		return 3;
-	if (Std.string(12.7) != "12.7" || Std.string(40.0) != "40"
-		|| Std.string(Math.round((0.1 + 0.2) * 1000) / 1000) != "0.3")
+	if (ValueText.of(12.7) != "12.7" || ValueText.of(40.0) != "40"
+		|| ValueText.of(Math.round((0.1 + 0.2) * 1000) / 1000) != "0.3")
 		return 4;
 	var cents:Cents = 5, shape = Shape.Square, access = Access.Read | Access.Write;
-	if (Std.string(cents) != "5" || '$cents' != "$5" || "" + cents != "$5")
+	if (ValueText.of(cents) != "5" || '$cents' != "$5" || "" + cents != "$5")
 		return 5;
-	if (Std.string(shape) != "2" || '$shape' != "Square" || Std.string(access) != "3"
+	if (ValueText.of(shape) != "2" || '$shape' != "Square" || ValueText.of(access) != "3"
 		|| '$access' != "Access[Read | Write]")
 		return 6;
 	return 42;

@@ -1,5 +1,6 @@
 // std.test's runner and expectations, run directly: a failed expectation fails its test and lets it go on, a throw fails it,
 // the next test runs either way, and a check outside a run throws instead.
+import std.Exception;
 import std.test.Expect;
 import std.test.TestCase;
 import std.test.TestRun;

@@ -184,7 +184,7 @@ class AnalysisTransaction {
 					&& diagnosticFingerprint(previous.diagnostics) != diagnosticFingerprint(state.diagnostics)))
 					diagnosticModules.push(name);
 			}
-			diagnosticModules.sort(Reflect.compare);
+			std.Comparison.sort(diagnosticModules);
 			var namespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse> = [];
 			for (name in frontend.moduleNames) {
 				var state = candidate.modules.get(name);
@@ -563,7 +563,6 @@ class AnalysisTransaction {
 			var typingSession = new TypingSession(context.natives.signatures(), snapshot.genericSpecializations.copy(),
 				context.nativeLayoutTarget());
 			typingSession.recordsLambdaTrailingValues = context.options.lambdaTrailingValues;
-			typingSession.env.compatHaxe = context.options.compatHaxe;
 			typingSession.nullSafety.rules = context.options.nullSafety;
 			typingSession.keepsCheckedBodies = true;
 			typingSession.keepsPartialBodies = true;
@@ -887,7 +886,7 @@ class AnalysisTransaction {
 					held.set(unit, facts);
 			});
 			var units = [for (unit in held.keys()) unit];
-			units.sort(Reflect.compare);
+			std.Comparison.sort(units);
 			for (unit in units) {
 				var facts = held.get(unit);
 				if (facts == null)

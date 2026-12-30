@@ -75,6 +75,8 @@ class Meter<T:MeasuredOwnerValue> {
 }
 
 function main():Int {
+	var boxClass = Box;
+	var derivedClass = Derived;
 	var owner = new Owner(7);
 	var box:Box<Payload> = new Derived<Payload>(new Payload(19, owner));
 	var other = new Box<OtherPayload>(new OtherPayload(4, owner));
@@ -88,7 +90,7 @@ function main():Int {
 	unboxed.number = 31;
 	if (measured.measure() != 23 || measured.advance() != 24 || meter.measure() != 24) return 24;
 	var dynamicMeasured:Dynamic = measured;
-	if (!Std.isOfType(dynamicMeasured, Payload) || !Std.isExactType(dynamicMeasured, Payload)) return 26;
+	if (!(dynamicMeasured is Payload)) return 26;
 	var dynamicUnboxed:Payload = cast dynamicMeasured;
 	if (dynamicUnboxed.number != 24 || dynamicUnboxed.owner != owner) return 25;
 	var wrongCastCaught = false;
@@ -109,9 +111,12 @@ function main():Int {
 	var concrete = new Concrete(new Payload(8, owner));
 	if (concrete.get().number != 8 || concrete.marker != 7) return 7;
 	var referenceBox = new Box<Owner>(owner);
-	if (!Std.isOfType(box, Box) || !Std.isOfType(box, Derived) || Std.isExactType(box, Box)
-		|| !Std.isExactType(box, Derived) || !Std.isOfType(concrete, Box) || Std.isExactType(concrete, Box)
-		|| !Std.isExactType(referenceBox, Box) || Std.isOfType(owner, Box) || Std.isOfType(null, Box)) return 20;
+	if (!(box is Box) || !(box is Derived) || !(concrete is Box) || (owner is Box) || (null is Box)) return 20;
+	// Exactness asks the class held as a value, whose descriptor the IR interpreter does not make: its run turns this off.
+	var exact = true;
+	if (exact
+		&& (boxClass.isExactInstance(box) || !derivedClass.isExactInstance(box) || boxClass.isExactInstance(concrete)
+		|| !boxClass.isExactInstance(referenceBox))) return 20;
 	var referenceRead:Void->Owner = referenceBox.get;
 	if (referenceRead() != owner) return 10;
 	var dynamicBox = new Box<Dynamic>(23);

@@ -1,4 +1,5 @@
 import compiler.CompileOptions;
+import compiler.core.DynamicJson;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -8,15 +9,19 @@ import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 /** Logical enum array descriptors with private lanes; source enum activation remains separate. */
 class InlineEnumLogicalArrayMain {
 	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function tempRoot():String {
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		return root == null ? "/tmp" : root;
 	}
-	static final uniqueStem = "InlineEnumLogicalArrayMain-" + Std.random(0x7fffffff) + "-";
+	static final uniqueStem = "InlineEnumLogicalArrayMain-" + SystemRandom.next(0x7fffffff) + "-";
 	static function global(b:IrBuilder, name:String, type:IrType):IrValue {
 		var value = b.freshValue("v", type);
 		b.rowsIn(b.currentBlock()).plain(IrOpcode.GlobalGet, value, IrSymbol.of(name).id, IrPosition.generated("test"));
@@ -329,7 +334,7 @@ class InlineEnumLogicalArrayMain {
 			try compiler.ir.passes.arrays.IrValueArrayElementRewrite.rewrite(invalid.finish("invalid", type, Ordinary),
 				type, elements, new compiler.core.Symbol.SymbolMap(), new compiler.core.Symbol.SymbolMap())
 			catch (error:Dynamic) {
-				if (!Std.string(error).contains("Wrong inline array")) throw error;
+				if (!ValueText.of(error).contains("Wrong inline array")) throw error;
 				rejected = true;
 			}
 			if (!rejected) throw "Logical enum used in place of physical element storage";
@@ -404,34 +409,35 @@ class InlineEnumLogicalArrayMain {
 			wasmMemoryStats: target == Wasm32,
 			wasmGcStress: target == Wasm32
 		}).bytes;
-		var path = tempRoot() + "/" + uniqueStem + "carrier-array-" + Std.string(target)
+		var path = tempRoot() + "/" + uniqueStem + "carrier-array-" + ValueText.of(target)
 			+ (target == HashLink ? ".hl" : ".wasm");
-		sys.io.File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		var js =
 			'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports,c=e.__allocation_count||e["haxeon.memory.allocation_count"];e.prepare();const collections=e["haxeon.memory.collection_count"],beforeGC=collections?collections():0;global.gc();e.churn();global.gc();if(collections&&collections()<=beforeGC)throw Error("guest did not collect");if(e.dynamicCheck()!==42||e.mutationCheck()!==42)throw Error("dynamic or typed enum array");e.main();for(const n of [8,1024]){const before=c();for(let i=0;i<n;i++)if(e.main()!==42)throw Error("result");if(c()!==before)throw Error("carrier array boxing: "+(c()-before));}let allocationSlope;for(const n of [8,1024]){const before=c();if(e.buildAndIterate(n)!==37*n)throw Error("iteration result");const allocations=c()-before;if(allocationSlope!==undefined&&allocations!==allocationSlope)throw Error("per-element construction boxing: "+allocationSlope+" -> "+allocations);allocationSlope=allocations;}';
-		var child = new sys.io.Process(target == HashLink ? TestHashLink.vm() : "node", target == HashLink ? [path] : [
+		var child = new TestProcess(target == HashLink ? TestHashLink.vm() : "node", target == HashLink ? [path] : [
 			"--expose-gc",
 			"-e",
 			js,
 			path
 		]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		sys.FileSystem.deleteFile(path);
-		if (code != (target == HashLink ? 42 : 0)) throw Std.string(target) + ": " + code + " " + output + " " + error;
+		HostFiles.deleteFile(path);
+		if (code != (target == HashLink ? 42 : 0))
+			throw ValueText.of(target) + ": " + code + " " + output + " " + error;
 		var buildAllocations:Null<Int>= null;
 		for (capture in captures) {
-			var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(capture.path));
-			sys.FileSystem.deleteFile(capture.path);
+			var census:Dynamic = DynamicJson.parse(HostFiles.readText(capture.path));
+			HostFiles.deleteFile(capture.path);
 			if (capture.build) {
 				if (buildAllocations != null && buildAllocations != census.allocations)
 					throw "Per-element construction allocation: " + buildAllocations + " -> " + census.allocations;
 				buildAllocations = census.allocations;
 			} else if (census.allocations != 0) throw "Carrier array allocation: " + census.allocations;
 		}
-		Sys.println("PASS: " + Std.string(target)
+		println("PASS: " + ValueText.of(target)
 			+ " logical enum array descriptors, typed copies and Dynamic/native round trips; zero typed allocations at 8/1024 calls");
 	}
 }

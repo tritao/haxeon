@@ -60,11 +60,9 @@ class Main {
 		var nested:{inner:Point, ?outer:Point} = {inner: {a: 7}};
 		Sys.println(sorted(nested) + " " + Std.string(nested));
 
-		// A copy keeps the absence, and JSON leaves the field out.
+		// A copy keeps the absence.
 		var copy = Reflect.copy(p);
 		Sys.println(sorted(copy) + " " + Std.string(copy));
-		var sparse:Point = {a: 8, c: "eight"};
-		Sys.println(haxe.Json.stringify(sparse));
 
 		// A class's variable is always there, null or not, also through a structure that makes it optional.
 		var view:{a:Int, ?b:Int} = new Item(9);

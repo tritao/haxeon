@@ -117,7 +117,7 @@ class ModuleRecordWriter {
 
 	function textMap(values:Map<String, String>):Void {
 		var keys = [for (key in values.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		output.count(keys.length);
 		for (key in keys) {
 			output.text(key);
@@ -132,7 +132,8 @@ class ModuleRecordWriter {
 	function cells(fn:TypedFunction):Void {
 		var locals = [for (local in fn.cells.keys()) local];
 		locals.sort((left, right) -> left.text == right.text
-			? Reflect.compare(left.sourceName ?? "", right.sourceName ?? "") : Reflect.compare(left.text, right.text));
+			? std.Comparison.compare(left.sourceName ?? "", right.sourceName ?? "")
+			: std.Comparison.compare(left.text, right.text));
 		output.count(locals.length);
 		for (local in locals) {
 			var argument = -1;

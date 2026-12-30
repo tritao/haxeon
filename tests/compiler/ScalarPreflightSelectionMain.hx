@@ -54,6 +54,6 @@ class ScalarPreflightSelectionMain {
 					throw "Unrelated function identity changed";
 			compiler.ir.IrVerifier.verify(program);
 		}
-		Sys.println("PASS: scalar analyses skip unrelated CFGs without changing their IR or identity");
+		println("PASS: scalar analyses skip unrelated CFGs without changing their IR or identity");
 	}
 }

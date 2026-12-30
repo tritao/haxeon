@@ -1,4 +1,6 @@
 import profiler.DiagnosticsClient;
+import runtime.NumberText;
+import std.process.Environment;
 
 class HldiAuthMain {
 	static function rejected(port:Int, token:Null<String>):Bool {
@@ -11,8 +13,8 @@ class HldiAuthMain {
 	}
 
 	static function main():Void {
-		var args = Sys.args(),
-			port = args.length == 2 ? Std.parseInt(args[0]) : null;
+		var args = Environment.arguments(),
+			port = args.length == 2 ? NumberText.parseIntPrefix(args[0]) : null;
 		if (port == null)
 			throw "Usage: hldi-auth-test.hl PORT TOKEN";
 		if (!rejected(port, null))
@@ -24,6 +26,6 @@ class HldiAuthMain {
 			throw "endpoint did not advertise required authentication";
 		client.status();
 		client.close();
-		Sys.println("PASS: HLDI rejects missing and incorrect credentials");
+		println("PASS: HLDI rejects missing and incorrect credentials");
 	}
 }

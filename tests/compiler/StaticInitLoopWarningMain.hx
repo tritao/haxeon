@@ -28,11 +28,11 @@ class StaticInitLoopWarningMain {
 			throw "a rebuild lost the loop warning";
 
 		// B no longer reaches A: no loop, no warning.
-		compiler.update("Main.hx", StringTools.replace(looping, "A.f() + ", "") + entry);
+		compiler.update("Main.hx", looping.replace("A.f() + ", "") + entry);
 		warnings = compile(compiler);
 		if (warnings.length != 0)
 			throw 'a program without a loop warned: ${describe(warnings)}';
-		Sys.println("PASS: a static initialization loop warns at the class, as Haxe does, and the warning leaves with the loop");
+		println("PASS: a static initialization loop warns at the class, as Haxe does, and the warning leaves with the loop");
 	}
 
 	static function compile(compiler:Compiler):Array<Diagnostic>

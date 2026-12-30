@@ -1,8 +1,12 @@
 import compiler.CompileOptions;
 import compiler.backend.BackendTarget;
+import compiler.core.DynamicJson;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 /** Nullable argument expansion must preserve the scalar ABI used for value results. */
 class NullableScalarResultAbiMain {
 	static final scalarScratch = new compiler.ir.IrPassScratch();
@@ -51,9 +55,9 @@ class NullableScalarResultAbiMain {
 			compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
 		compiler.ir.IrVerifier.verify(p);
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		if (root == null) root = "/tmp";
-		var stem = root + "/nullable-scalar-result-" + Std.random(0x7fffffff);
+		var stem = root + "/nullable-scalar-result-" + SystemRandom.next(0x7fffffff);
 		var b = new IrBuilder(), captures:Array<String> = [];
 		if (managed) b.call("Census.prepare", [], Void);
 		var result = b.call("Main.main", [], I32);
@@ -94,7 +98,7 @@ class NullableScalarResultAbiMain {
 			}).bytes;
 		var path = stem + (target == HashLink ? ".hl" : ".wasm");
 		try {
-			sys.io.File.saveBytes(path, bytes);
+			HostFiles.writeBytes(path, bytes);
 			var js =
 				'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports,'
 				+ 'c=e.__allocation_count||e["haxeon.memory.allocation_count"];'
@@ -106,24 +110,25 @@ class NullableScalarResultAbiMain {
 				+ 'if(c()!==b)throw Error("nullable/value ABI allocated "+(c()-b));}';
 			var vm = TestHashLink.directory(),
 				command = target == HashLink ? (vm == null ? TestHashLink.vm() : vm + "/hl") : "node";
-			var child = new sys.io.Process(command, target == HashLink ? [path] : ["-e", js, path]);
-			var error = child.stderr.readAll().toString(), code = child.exitCode();
+			var child = new TestProcess(command, target == HashLink ? [path] : ["-e", js, path]);
+			var error = child.stderr.text(), code = child.exitCode();
 			child.close();
 			if (code != (target == HashLink ? 42 : 0))
 				throw '$target inline=$inlineEnabled managed=$managed: $code $error';
 			for (capture in captures) {
-				var data:Dynamic = haxe.Json.parse(sys.io.File.getContent(capture));
-				if (data.allocations != 0) throw 'Nullable value-result calls allocated: ${haxe.Json.stringify(data)}';
+				var data:Dynamic = DynamicJson.parse(HostFiles.readText(capture));
+				if (data.allocations != 0)
+					throw 'Nullable value-result calls allocated: ${DynamicJson.stringify(data)}';
 			}
 		} catch (error:Dynamic) {
 			removeFiles([path].concat(captures));
 			throw error;
 		}
 		removeFiles([path].concat(captures));
-		Sys.println('PASS: $target inline=$inlineEnabled managed=$managed nullable arguments/value result; zero allocations at 8/1024 calls');
+		println('PASS: $target inline=$inlineEnabled managed=$managed nullable arguments/value result; zero allocations at 8/1024 calls');
 	}
 
 	static function removeFiles(paths:Array<String>):Void {
-		for (path in paths) if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
+		for (path in paths) if (HostFiles.exists(path)) HostFiles.deleteFile(path);
 	}
 }

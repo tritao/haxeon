@@ -83,7 +83,7 @@ class LoopFlowMain {
 			cursor);
 		expectError("implicit callable fields clear captured local facts",
 			"var value:Null<Box> = new Box(1); var cursor = {hasNext: function() { value = null; return false; }, next: function() return 0}; if (value != null) { for (x in cursor) {} var z:Int = value.n; return z; } return 0;");
-		Sys.println("PASS: loops and flow facts");
+		println("PASS: loops and flow facts");
 	}
 
 	static function wrap(body:String):String

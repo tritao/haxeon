@@ -48,7 +48,7 @@ class SemanticProgramMain {
 			expect(error.message.contains("cannot advance"), "skipped lifecycle stage produced the wrong error");
 		}
 
-		Sys.println("PASS: validated semantic program feeds Typer");
+		println("PASS: validated semantic program feeds Typer");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

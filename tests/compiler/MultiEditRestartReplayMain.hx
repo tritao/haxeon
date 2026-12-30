@@ -1,12 +1,14 @@
 import compiler.CompileOptions;
+import compiler.core.Paths;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import compiler.driver.QueryStoreFiles;
 import compiler.ir.inspect.IrInterpreter;
-import haxe.io.Bytes;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import platform.HostSystem;
+import runtime.SystemRandom;
+import std.bytes.Bytes;
 
 /**
  * ADR 0025 §8 multi-edit restart replay & server ↔ disk handoff gate.
@@ -83,8 +85,8 @@ class MultiEditRestartReplayMain {
 
 	static function main():Void {
 		checkFunctionMap();
-		var baseRoot = FileSystem.fullPath(".") + "/out/multi-edit-restart-replay-" + Std.random(0x3fffffff);
-		FileSystem.createDirectory(baseRoot);
+		var baseRoot = HostFiles.fullPath(".") + "/out/multi-edit-restart-replay-" + SystemRandom.next(0x3fffffff);
+		HostFiles.createDirectory(baseRoot);
 		try {
 			runMultiEditSequence(baseRoot + "/plain", false);
 			runServerDiskHandoff(baseRoot + "/handoff");
@@ -96,7 +98,7 @@ class MultiEditRestartReplayMain {
 			runRestartedDroppedSpecialization(baseRoot + "/dropped-specialization");
 			runRestartedClosures(baseRoot + "/closures");
 			runMultiEditSequence(baseRoot + "/checked-shifted", true);
-			Sys.println("PASS: MultiEditRestartReplayMain");
+			println("PASS: MultiEditRestartReplayMain");
 		} catch (error) {
 			removeTree(baseRoot);
 			throw error;
@@ -108,8 +110,8 @@ class MultiEditRestartReplayMain {
 		var label = checkAndShift ? "checked+shifted" : "plain";
 		var src = root + "/src";
 		var stores = root + "/stores";
-		FileSystem.createDirectory(root);
-		FileSystem.createDirectory(src);
+		HostFiles.createDirectory(root);
+		HostFiles.createDirectory(src);
 
 		var mathOpsPath = src + "/MathOps.hx";
 		var modelPath = src + "/Model.hx";
@@ -120,11 +122,11 @@ class MultiEditRestartReplayMain {
 		var warmOut = root + "/warm.hl";
 		var coldOut = root + "/cold.hl";
 
-		File.saveContent(mathOpsPath, INITIAL_MATH_OPS);
-		File.saveContent(modelPath, INITIAL_MODEL);
-		File.saveContent(extra1Path, INITIAL_EXTRA1);
-		File.saveContent(extra2Path, INITIAL_EXTRA2);
-		File.saveContent(mainPath, INITIAL_MAIN);
+		HostFiles.writeText(mathOpsPath, INITIAL_MATH_OPS);
+		HostFiles.writeText(modelPath, INITIAL_MODEL);
+		HostFiles.writeText(extra1Path, INITIAL_EXTRA1);
+		HostFiles.writeText(extra2Path, INITIAL_EXTRA2);
+		HostFiles.writeText(mainPath, INITIAL_MAIN);
 
 		function buildCold(step:String, expectedValue:Int):Bytes {
 			var args = [
@@ -140,7 +142,7 @@ class MultiEditRestartReplayMain {
 			var result = CompilerDriver.compile(request, _ -> {}, new CompilerSession());
 			var actual = runIr(result);
 			expect(actual == expectedValue, '$label/$step (cold): expected $expectedValue, got $actual');
-			return File.getBytes(coldOut);
+			return HostFiles.readBytes(coldOut);
 		}
 
 		function buildRestarted(step:String, save:Bool, expectedValue:Int,
@@ -168,7 +170,7 @@ class MultiEditRestartReplayMain {
 			expect(actual == expectedValue, '$label/$step (warm): expected $expectedValue, got $actual');
 			if (save)
 				expect(session.saveQueryStore(request), '$label/$step: saveQueryStore failed');
-			return {result: result, bytes: File.getBytes(warmOut)};
+			return {result: result, bytes: HostFiles.readBytes(warmOut)};
 		}
 
 		// 1. Cold build -> save store.
@@ -199,8 +201,8 @@ class MultiEditRestartReplayMain {
 		}
 
 		// 3. Body edit (edit 1 function body in MathOps.hx) -> byte-identical, minimal retyped & parsed, save delta.
-		var bodyEditedMath = StringTools.replace(INITIAL_MATH_OPS, "helper(x) + 1", "helper(x) + 15");
-		File.saveContent(mathOpsPath, bodyEditedMath);
+		var bodyEditedMath = INITIAL_MATH_OPS.replace("helper(x) + 1", "helper(x) + 15");
+		HostFiles.writeText(mathOpsPath, bodyEditedMath);
 		// 167 + 14 = 181.
 		var coldBody = buildCold("body-edit", 181);
 		var warmBody = buildRestarted("body-edit", true, 181, checkAndShift);
@@ -215,13 +217,11 @@ class MultiEditRestartReplayMain {
 		expect(segmentsAfterBody >= 2, '$label/body-edit: expected delta segment, got $segmentsAfterBody');
 
 		// 4. Signature edit (change MathOps.compute parameter + return type and update caller in Main.hx) -> save delta.
-		var sigEditedMath = StringTools.replace(bodyEditedMath,
-			"public static function compute(x:Int):Int return helper(x) + 15;",
+		var sigEditedMath = bodyEditedMath.replace("public static function compute(x:Int):Int return helper(x) + 15;",
 			"public static function compute(x:Int, bonus:Int):Float return (helper(x) + bonus) * 1.5;");
-		var sigEditedMain = StringTools.replace(INITIAL_MAIN, "MathOps.compute(4)",
-			"Math.trunc(MathOps.compute(4, 4))");
-		File.saveContent(mathOpsPath, sigEditedMath);
-		File.saveContent(mainPath, sigEditedMain);
+		var sigEditedMain = INITIAL_MAIN.replace("MathOps.compute(4)", "Math.trunc(MathOps.compute(4, 4))");
+		HostFiles.writeText(mathOpsPath, sigEditedMath);
+		HostFiles.writeText(mainPath, sigEditedMain);
 		// compute(4, 4) = (8 + 4) * 1.5 = 18.0 -> 18; 18 + 27 + 101 + 10 + 20 = 176.
 		var coldSig = buildCold("signature-edit", 176);
 		var warmSig = buildRestarted("signature-edit", true, 176, checkAndShift);
@@ -232,9 +232,9 @@ class MultiEditRestartReplayMain {
 
 		// 5. Add a new module (Bonus.hx) & call it from Main.hx -> byte-identical, save delta.
 		var bonusSource = "class Bonus {\n" + "  public static function extra(n:Int):Int return n * 5 + 2;\n" + "}\n";
-		var addModMain = StringTools.replace(sigEditedMain, "Extra2.value();", "Extra2.value() + Bonus.extra(3);");
-		File.saveContent(bonusPath, bonusSource);
-		File.saveContent(mainPath, addModMain);
+		var addModMain = sigEditedMain.replace("Extra2.value();", "Extra2.value() + Bonus.extra(3);");
+		HostFiles.writeText(bonusPath, bonusSource);
+		HostFiles.writeText(mainPath, addModMain);
 		// 176 + 17 = 193.
 		var coldAdd = buildCold("add-module", 193);
 		var warmAdd = buildRestarted("add-module", true, 193, checkAndShift);
@@ -244,8 +244,8 @@ class MultiEditRestartReplayMain {
 			'$label/add-module: expected segment ${segmentsAfterSig + 1}, got $segmentsAfterAdd');
 
 		// 6. Remove Bonus.hx & revert caller in Main.hx -> byte-identical, save delta.
-		FileSystem.deleteFile(bonusPath);
-		File.saveContent(mainPath, sigEditedMain);
+		HostFiles.deleteFile(bonusPath);
+		HostFiles.writeText(mainPath, sigEditedMain);
 		// Back to 176.
 		var coldRemove = buildCold("remove-module", 176);
 		var warmRemove = buildRestarted("remove-module", true, 176, checkAndShift);
@@ -255,16 +255,15 @@ class MultiEditRestartReplayMain {
 			'$label/remove-module: expected segment ${segmentsAfterAdd + 1}, got $segmentsAfterRemove');
 
 		// 7. Enum + generic specialization edit (new enum constructor Triangle + new Box<String> specialization) -> save delta.
-		var enumEditedModel = StringTools.replace(StringTools.replace(INITIAL_MODEL, "  Rect(w:Int, h:Int);\n",
-			"  Rect(w:Int, h:Int);\n  Triangle(b:Int, h:Int);\n"),
-			"      case Rect(w, h): w * h;\n",
+		var enumEditedModel = (INITIAL_MODEL.replace("  Rect(w:Int, h:Int);\n",
+			"  Rect(w:Int, h:Int);\n  Triangle(b:Int, h:Int);\n")).replace("      case Rect(w, h): w * h;\n",
 			"      case Rect(w, h): w * h;\n      case Triangle(b, h): Math.trunc(b * h / 2);\n");
-		var enumEditedMain = StringTools.replace(sigEditedMain, "var a = Model.area(Circle(3));",
+		var enumEditedMain = sigEditedMain.replace("var a = Model.area(Circle(3));",
 			"var a = Model.area(Circle(3)) + Model.area(Triangle(4, 5));\n"
 			+ "    var tag = new Box<String>(\"haxeon\");\n"
 			+ "    a += tag.get().byteLength();");
-		File.saveContent(modelPath, enumEditedModel);
-		File.saveContent(mainPath, enumEditedMain);
+		HostFiles.writeText(modelPath, enumEditedModel);
+		HostFiles.writeText(mainPath, enumEditedMain);
 		// 176 + 10 (Triangle) + 6 ("haxeon".length) = 192.
 		var coldEnum = buildCold("enum-generic-edit", 192);
 		var warmEnum = buildRestarted("enum-generic-edit", true, 192, checkAndShift);
@@ -296,8 +295,8 @@ class MultiEditRestartReplayMain {
 	static function runServerDiskHandoff(root:String):Void {
 		var src = root + "/src";
 		var stores = root + "/stores";
-		FileSystem.createDirectory(root);
-		FileSystem.createDirectory(src);
+		HostFiles.createDirectory(root);
+		HostFiles.createDirectory(src);
 
 		var mathOpsPath = src + "/MathOps.hx";
 		var modelPath = src + "/Model.hx";
@@ -307,11 +306,11 @@ class MultiEditRestartReplayMain {
 		var warmOut = root + "/warm.hl";
 		var coldOut = root + "/cold.hl";
 
-		File.saveContent(mathOpsPath, INITIAL_MATH_OPS);
-		File.saveContent(modelPath, INITIAL_MODEL);
-		File.saveContent(extra1Path, INITIAL_EXTRA1);
-		File.saveContent(extra2Path, INITIAL_EXTRA2);
-		File.saveContent(mainPath, INITIAL_MAIN);
+		HostFiles.writeText(mathOpsPath, INITIAL_MATH_OPS);
+		HostFiles.writeText(modelPath, INITIAL_MODEL);
+		HostFiles.writeText(extra1Path, INITIAL_EXTRA1);
+		HostFiles.writeText(extra2Path, INITIAL_EXTRA2);
+		HostFiles.writeText(mainPath, INITIAL_MAIN);
 
 		function makeRequest(outPath:String, useStore:Bool) {
 			var args = [
@@ -331,7 +330,7 @@ class MultiEditRestartReplayMain {
 			var result = CompilerDriver.compile(request, _ -> {}, new CompilerSession());
 			var actual = runIr(result);
 			expect(actual == expectedValue, 'handoff/$step (cold): expected $expectedValue, got $actual');
-			return File.getBytes(coldOut);
+			return HostFiles.readBytes(coldOut);
 		}
 
 		// Warm server session: initial build, then edit A in memory, then save store to disk.
@@ -341,17 +340,18 @@ class MultiEditRestartReplayMain {
 		expect(runIr(res0) == 167, 'handoff/initial: expected 167, got ${runIr(res0)}');
 
 		// An unchanged function map must still be written when the output is rebuilt.
-		FileSystem.deleteFile(warmOut + ".functions");
+		HostFiles.deleteFile(warmOut + ".functions");
 		// Edit A: change Extra1.value() from 10 to 105 (different byte length so FileStamp always detects it).
-		File.saveContent(extra1Path, "class Extra1 {\n" + "  public static function value():Int return 105;\n" + "}\n");
+		HostFiles.writeText(extra1Path,
+			"class Extra1 {\n" + "  public static function value():Int return 105;\n" + "}\n");
 		var reqA = makeRequest(warmOut, true);
 		var resA = CompilerDriver.compile(reqA, _ -> {}, server1);
 		expect(runIr(resA) == 262, 'handoff/edit-A: expected 262, got ${runIr(resA)}');
 		expect(server1.saveQueryStore(reqA), "handoff/edit-A: saveQueryStore failed");
 		var coldA = buildCold("edit-A", 262);
-		expectSameBytes(File.getBytes(coldOut + ".functions"), File.getBytes(warmOut + ".functions"),
+		expectSameBytes(HostFiles.readBytes(coldOut + ".functions"), HostFiles.readBytes(warmOut + ".functions"),
 			"handoff/edit-A function map");
-		expectSameBytes(coldA, File.getBytes(warmOut), "handoff/edit-A");
+		expectSameBytes(coldA, HostFiles.readBytes(warmOut), "handoff/edit-A");
 
 		// Fresh session 2 loads store from disk -> settled compile (0 parsed, 0 retyped).
 		var session2 = new CompilerSession();
@@ -362,19 +362,19 @@ class MultiEditRestartReplayMain {
 			'handoff/session2-settled: expected 0 modulesParsed, got ${resS2Settled.metrics.modulesParsed}');
 		expect(resS2Settled.metrics.retypedFunctions == 0,
 			'handoff/session2-settled: expected 0 retypedFunctions, got ${resS2Settled.metrics.retypedFunctions}');
-		expectSameBytes(coldA, File.getBytes(warmOut), "handoff/session2-settled");
+		expectSameBytes(coldA, HostFiles.readBytes(warmOut), "handoff/session2-settled");
 
 		// Session 2 compiles edit B (signature change in Extra2 + caller in Main) -> saves delta.
-		File.saveContent(extra2Path,
+		HostFiles.writeText(extra2Path,
 			"class Extra2 {\n" + "  public static function value(mult:Int):Int return 20 * mult;\n" + "}\n");
-		File.saveContent(mainPath, StringTools.replace(INITIAL_MAIN, "Extra2.value()", "Extra2.value(3)"));
+		HostFiles.writeText(mainPath, INITIAL_MAIN.replace("Extra2.value()", "Extra2.value(3)"));
 		// 262 - 20 + 60 = 302.
 		var reqB = makeRequest(warmOut, true);
 		var resB = CompilerDriver.compile(reqB, _ -> {}, session2);
 		expect(runIr(resB) == 302, 'handoff/edit-B: expected 302, got ${runIr(resB)}');
 		expect(session2.saveQueryStore(reqB), "handoff/edit-B: saveQueryStore failed");
 		var coldB = buildCold("edit-B", 302);
-		expectSameBytes(coldB, File.getBytes(warmOut), "handoff/edit-B");
+		expectSameBytes(coldB, HostFiles.readBytes(warmOut), "handoff/edit-B");
 
 		var storeDirs = QueryStoreFiles.stores(stores);
 		expect(storeDirs.length == 1 && QueryStoreFiles.count(storeDirs[0]) == 2,
@@ -389,7 +389,7 @@ class MultiEditRestartReplayMain {
 			'handoff/session3-settled: expected 0 modulesParsed, got ${resS3Settled.metrics.modulesParsed}');
 		expect(resS3Settled.metrics.retypedFunctions == 0,
 			'handoff/session3-settled: expected 0 retypedFunctions, got ${resS3Settled.metrics.retypedFunctions}');
-		expectSameBytes(coldB, File.getBytes(warmOut), "handoff/session3-settled");
+		expectSameBytes(coldB, HostFiles.readBytes(warmOut), "handoff/session3-settled");
 	}
 
 	/**
@@ -399,14 +399,14 @@ class MultiEditRestartReplayMain {
 	 */
 	static function runEvictedSession(root:String, options:Array<String>):Void {
 		var src = root + "/src", stores = root + "/stores", warmOut = root + "/warm.hl", coldOut = root + "/cold.hl";
-		FileSystem.createDirectory(root);
-		FileSystem.createDirectory(src);
+		HostFiles.createDirectory(root);
+		HostFiles.createDirectory(src);
 		var mathPath = src + "/MathOps.hx", extraPath = src + "/Extra2.hx", mainPath = src + "/Main.hx";
-		File.saveContent(mathPath, INITIAL_MATH_OPS);
-		File.saveContent(src + "/Model.hx", INITIAL_MODEL);
-		File.saveContent(src + "/Extra1.hx", INITIAL_EXTRA1);
-		File.saveContent(extraPath, INITIAL_EXTRA2);
-		File.saveContent(mainPath, INITIAL_MAIN);
+		HostFiles.writeText(mathPath, INITIAL_MATH_OPS);
+		HostFiles.writeText(src + "/Model.hx", INITIAL_MODEL);
+		HostFiles.writeText(src + "/Extra1.hx", INITIAL_EXTRA1);
+		HostFiles.writeText(extraPath, INITIAL_EXTRA2);
+		HostFiles.writeText(mainPath, INITIAL_MAIN);
 		function request(output:String, cache:String, options:Array<String>)
 			return CompilerArguments.parse([
 				"--target=hl",
@@ -420,14 +420,14 @@ class MultiEditRestartReplayMain {
 		function buildCold(step:String, expected:Int):Bytes {
 			var actual = runIr(CompilerDriver.compile(request(coldOut, "off", []), _ -> {}, new CompilerSession()));
 			expect(actual == expected, 'evicted/$step (cold): expected $expected, got $actual');
-			return File.getBytes(coldOut);
+			return HostFiles.readBytes(coldOut);
 		}
 		var session = new CompilerSession();
 		function build(step:String, expected:Int, pauses:Bool):Void {
 			var warm = request(warmOut, stores, options),
 				actual = runIr(CompilerDriver.compile(warm, _ -> {}, session));
 			expect(actual == expected, 'evicted/$step (warm): expected $expected, got $actual');
-			expectSameBytes(buildCold(step, expected), File.getBytes(warmOut), 'evicted/$step');
+			expectSameBytes(buildCold(step, expected), HostFiles.readBytes(warmOut), 'evicted/$step');
 			session.deferQueryStore(warm);
 			session.betweenBuilds();
 			if (pauses) {
@@ -435,34 +435,34 @@ class MultiEditRestartReplayMain {
 				expect(unwritten == null, 'evicted/$step: the store was not written: $unwritten');
 				#if haxeon
 				expect(session.evictedBodies > 0, 'evicted/$step: no body left the session for the store');
-				if (Sys.systemName() != "Windows")
+				if (HostSystem.systemName() != "Windows")
 					expect(session.coldBytes > moved, 'evicted/$step: nothing else left the heap');
 				#end
 			}
 		}
 		build("cold", 167, true);
-		File.saveContent(mathPath, StringTools.replace(INITIAL_MATH_OPS, "helper(x) + 1", "helper(x) + 15"));
+		HostFiles.writeText(mathPath, INITIAL_MATH_OPS.replace("helper(x) + 1", "helper(x) + 15"));
 		build("body", 181, true);
 		// An edit between pauses leaves its bodies packed beside the evicted ones.
-		File.saveContent(mathPath, StringTools.replace(INITIAL_MATH_OPS, "helper(x) + 1", "helper(x) + 135"));
+		HostFiles.writeText(mathPath, INITIAL_MATH_OPS.replace("helper(x) + 1", "helper(x) + 135"));
 		build("body-unpaused", 301, false);
-		File.saveContent(extraPath,
+		HostFiles.writeText(extraPath,
 			"class Extra2 {\n  public static function value(mult:Int):Int return 20 * mult;\n}\n");
-		File.saveContent(mainPath, StringTools.replace(INITIAL_MAIN, "Extra2.value()", "Extra2.value(3)"));
+		HostFiles.writeText(mainPath, INITIAL_MAIN.replace("Extra2.value()", "Extra2.value(3)"));
 		build("signature", 341, true);
-		File.saveContent(src + "/Bonus.hx", "class Bonus {\n  public static function value():Int return 5;\n}\n");
-		File.saveContent(mainPath,
-			StringTools.replace(INITIAL_MAIN, "Extra2.value()", "Extra2.value(3) + Bonus.value()"));
+		HostFiles.writeText(src + "/Bonus.hx", "class Bonus {\n  public static function value():Int return 5;\n}\n");
+		HostFiles.writeText(mainPath,
+			INITIAL_MAIN.replace("Extra2.value()", "Extra2.value(3) + Bonus.value()"));
 		build("new-module", 346, true);
 		for (round in 0...14) {
-			File.saveContent(mathPath,
-				StringTools.replace(INITIAL_MATH_OPS, "helper(x) + 1", "helper(x) + " + (1000 + round)));
+			HostFiles.writeText(mathPath,
+				INITIAL_MATH_OPS.replace("helper(x) + 1", "helper(x) + " + (1000 + round)));
 			build('round-$round', 1211 + round, true);
 		}
 		var restarted = runIr(CompilerDriver.compile(request(warmOut, stores, options), _ -> {},
 			new CompilerSession()));
 		expect(restarted == 1224, 'evicted/restarted: expected 1224, got $restarted');
-		expectSameBytes(buildCold("restarted", 1224), File.getBytes(warmOut), "evicted/restarted");
+		expectSameBytes(buildCold("restarted", 1224), HostFiles.readBytes(warmOut), "evicted/restarted");
 	}
 
 	/**
@@ -474,18 +474,18 @@ class MultiEditRestartReplayMain {
 	 */
 	static function runRestartedClassIds(root:String):Void {
 		var src = root + "/src";
-		FileSystem.createDirectory(root);
-		FileSystem.createDirectory(src);
+		HostFiles.createDirectory(root);
+		HostFiles.createDirectory(src);
 		var shapesPath = src + "/Shapes.hx",
 			probePath = src + "/Probe.hx",
 			extraPath = src + "/Extra.hx",
 			mainPath = src + "/Main.hx";
 		var shapes = "class Shape {\n  public function new() {}\n}\n"
 			+ "class Square extends Shape {\n  public function new() super();\n}\n";
-		File.saveContent(shapesPath, shapes);
-		File.saveContent(probePath,
+		HostFiles.writeText(shapesPath, shapes);
+		HostFiles.writeText(probePath,
 			"import Shapes;\nclass Probe {\n  public static function isSquare(value:Dynamic):Bool return value is Square;\n}\n");
-		File.saveContent(extraPath, "class Extra {\n  public static function value():Int return 1;\n}\n");
+		HostFiles.writeText(extraPath, "class Extra {\n  public static function value():Int return 1;\n}\n");
 		var main = "import Shapes;\nclass Main {\n"
 			+ "  public static function run():Int {\n"
 			+ "    var shapes:Array<Shape> = [new Shape(), new Square()];\n"
@@ -495,21 +495,21 @@ class MultiEditRestartReplayMain {
 			+ "    println(run());\n"
 			+ "  }\n"
 			+ "}\n";
-		File.saveContent(mainPath, main);
+		HostFiles.writeText(mainPath, main);
 		var server1 = new CompilerSession();
 		restartedWarm(root, "initial", server1, 101);
 		expect(server1.saveQueryStore(restartedRequest(root, true)), "class-ids/initial: saveQueryStore failed");
 
 		// The restarted session's first build edits a body: the class ids hold, so `Probe.isSquare` is verified and kept.
 		var session2 = new CompilerSession();
-		File.saveContent(extraPath, "class Extra {\n  public static function value():Int return 2;\n}\n");
+		HostFiles.writeText(extraPath, "class Extra {\n  public static function value():Int return 2;\n}\n");
 		restartedWarm(root, "restarted body edit", session2, 102);
 
 		// Its next build adds classes, which number `Square` and its range anew.
-		File.saveContent(shapesPath, "class Circle extends Shape {\n  public function new() super();\n}\n"
+		HostFiles.writeText(shapesPath, "class Circle extends Shape {\n  public function new() super();\n}\n"
 			+ "class Arc extends Circle {\n  public function new() super();\n}\n" + shapes);
-		File.saveContent(mainPath, StringTools.replace(main, "[new Shape(), new Square()]",
-			"[new Shape(), new Square(), new Circle(), new Arc()]"));
+		HostFiles.writeText(mainPath,
+			main.replace("[new Shape(), new Square()]", "[new Shape(), new Square(), new Circle(), new Arc()]"));
 		restartedWarm(root, "classes added", session2, 102);
 	}
 
@@ -520,8 +520,8 @@ class MultiEditRestartReplayMain {
 	 */
 	static function runRestartedValueLayout(root:String):Void {
 		var src = root + "/src";
-		FileSystem.createDirectory(root);
-		FileSystem.createDirectory(src);
+		HostFiles.createDirectory(root);
+		HostFiles.createDirectory(src);
 		var layoutsPath = src + "/Layouts.hx", extraPath = src + "/Extra.hx";
 		function layouts(fields:String, made:String):String
 			return "struct Inner {\n  " + fields + "\n  public var p:Int;\n  public function new() { " + made
@@ -529,9 +529,9 @@ class MultiEditRestartReplayMain {
 				+ "struct Big {\n  public final style:Inner;\n  public final e:Int;\n"
 				+ "  public function new() { style = new Inner(); e = 4; }\n"
 				+ "  public function size():Int return e + style.p;\n}\n";
-		File.saveContent(layoutsPath, layouts("public var a:Float;\n  public var b:Float;", "a = 1; b = 2;"));
-		File.saveContent(extraPath, "class Extra {\n  public static function value():Int return 1;\n}\n");
-		File.saveContent(src + "/Main.hx", "import Layouts;\nclass Main {\n"
+		HostFiles.writeText(layoutsPath, layouts("public var a:Float;\n  public var b:Float;", "a = 1; b = 2;"));
+		HostFiles.writeText(extraPath, "class Extra {\n  public static function value():Int return 1;\n}\n");
+		HostFiles.writeText(src + "/Main.hx", "import Layouts;\nclass Main {\n"
 			+ "  @:keep public static function run():Int return new Big().size() + Extra.value();\n"
 			+ "  public static function main():Void {\n    println(run());\n  }\n}\n");
 
@@ -541,11 +541,11 @@ class MultiEditRestartReplayMain {
 
 		// The restarted session's first build edits a body: the layouts hold, so `Big.size` is verified and kept.
 		var session2 = new CompilerSession();
-		File.saveContent(extraPath, "class Extra {\n  public static function value():Int return 2;\n}\n");
+		HostFiles.writeText(extraPath, "class Extra {\n  public static function value():Int return 2;\n}\n");
 		restartedWarm(root, "restarted body edit", session2, 9);
 
 		// Its next build gives the inner structure other fields.
-		File.saveContent(layoutsPath,
+		HostFiles.writeText(layoutsPath,
 			layouts("public var x:Float;\n  public var y:Float;\n  public var z:Float;", "x = 1; y = 2; z = 3;"));
 		restartedWarm(root, "fields changed", session2, 9);
 	}
@@ -557,13 +557,13 @@ class MultiEditRestartReplayMain {
 	 */
 	static function runRetiredSourceSpecialization(root:String):Void {
 		var src = root + "/src";
-		FileSystem.createDirectory(root);
-		FileSystem.createDirectory(src);
+		HostFiles.createDirectory(root);
+		HostFiles.createDirectory(src);
 		function generics(before:String, picked:String, plain:Int):String
 			return before + "class Generics {\n  public static function pick<T>(left:T, right:T, first:Bool):T {\n"
 				+ "    return first ? " + picked + ";\n  }\n"
 				+ "  public static function plain():Int return " + plain + ";\n}\n";
-		File.saveContent(src + "/Main.hx",
+		HostFiles.writeText(src + "/Main.hx",
 			"class Main {\n  @:keep public static function run():Int return Generics.pick(40, 7, true) + Generics.plain();\n"
 			+ "  public static function main():Void {\n    println(run());\n  }\n}\n");
 		var session = new CompilerSession();
@@ -576,7 +576,7 @@ class MultiEditRestartReplayMain {
 			{step: "changed in place", text: generics("// moved\n", "right : left", 4), expected: 11},
 			{step: "after the change", text: generics("// moved\n", "right : left", 5), expected: 12}
 		]) {
-			File.saveContent(src + "/Generics.hx", edit.text);
+			HostFiles.writeText(src + "/Generics.hx", edit.text);
 			restartedWarm(root, edit.step, session, edit.expected);
 			session.deferQueryStore(restartedRequest(root, true));
 			session.betweenBuilds();
@@ -586,8 +586,8 @@ class MultiEditRestartReplayMain {
 			expect(restarted.metrics.retypedFunctions == 0,
 				'retired-source/${edit.step}: a restart typed ${restarted.metrics.retypedFunctions} functions the store holds');
 			// The restarted process's first build is of another text of the module: what it takes of it is checked against that.
-			File.saveContent(src + "/Generics.hx",
-				StringTools.replace(edit.text, "plain():Int return ", "plain():Int return 100 + "));
+			HostFiles.writeText(src + "/Generics.hx",
+				edit.text.replace("plain():Int return ", "plain():Int return 100 + "));
 			restartedWarm(root, edit.step + ", restarted and edited", new CompilerSession(), edit.expected + 100);
 		}
 	}
@@ -600,11 +600,11 @@ class MultiEditRestartReplayMain {
 	 */
 	static function runRestartedDroppedSpecialization(root:String):Void {
 		var src = root + "/src";
-		FileSystem.createDirectory(root);
-		FileSystem.createDirectory(src);
+		HostFiles.createDirectory(root);
+		HostFiles.createDirectory(src);
 		var cachesPath = src + "/Caches.hx";
 		// The class and the function the method asks for are another module's, which the edit leaves as it was.
-		File.saveContent(src + "/Kinds.hx", "class KindBase {\n  public var slot = 0;\n  public function new() {}\n"
+		HostFiles.writeText(src + "/Kinds.hx", "class KindBase {\n  public var slot = 0;\n  public function new() {}\n"
 			+ "  public function count():Int return 0;\n}\n"
 			+ "@:generic\nclass Kind<V> extends KindBase {\n  var values:Array<Null<V>> = [];\n"
 			+ "  public function write(value:V):Void values.push(value);\n"
@@ -621,8 +621,8 @@ class MultiEditRestartReplayMain {
 				+ "    cache.register(registry);\n    cache.kind.write(" + made + ");\n"
 				+ "    var counted = 0;\n    for (kind in registry.kinds)\n      counted += kind.count();\n"
 				+ "    return counted + registry.kinds.length;\n  }\n}\n";
-		File.saveContent(cachesPath, caches("final a:Int;", "{a: 1}"));
-		File.saveContent(src + "/Main.hx", "import Caches;\nclass Main {\n"
+		HostFiles.writeText(cachesPath, caches("final a:Int;", "{a: 1}"));
+		HostFiles.writeText(src + "/Main.hx", "import Caches;\nclass Main {\n"
 			+ "  @:keep public static function run():Int return Caches.count();\n"
 			+ "  public static function main():Void {\n    println(run());\n  }\n}\n");
 
@@ -632,7 +632,7 @@ class MultiEditRestartReplayMain {
 			"dropped-specialization/initial: saveQueryStore failed");
 
 		var session2 = new CompilerSession();
-		File.saveContent(cachesPath, caches("final a:Int; final b:Int;", "{a: 1, b: 2}"));
+		HostFiles.writeText(cachesPath, caches("final a:Int; final b:Int;", "{a: 1, b: 2}"));
 		restartedWarm(root, "structure changed", session2, 2);
 		var fresh = new CompilerSession();
 		CompilerDriver.compile(restartedRequest(root, false), _ -> {}, fresh);
@@ -647,20 +647,20 @@ class MultiEditRestartReplayMain {
 	 */
 	static function runRestartedClosures(root:String):Void {
 		var src = root + "/src";
-		FileSystem.createDirectory(root);
-		FileSystem.createDirectory(src);
+		HostFiles.createDirectory(root);
+		HostFiles.createDirectory(src);
 		function holder(before:String, fields:String):String
 			return before + "class Holder<T> {\n  public var value:T;\n" + fields
 				+ "  public function new(value:T) {\n    this.value = value;\n  }\n"
 				+ "  public function map<U>(f:T->U):Holder<U> return new Holder(f(value));\n}\n";
-		File.saveContent(src + "/Uses.hx",
+		HostFiles.writeText(src + "/Uses.hx",
 			"class Slot<T> {\n  public final value:T;\n  final next:Int->Int = x -> x + 1;\n"
 			+ "  public function new(value:T) this.value = value;\n  public function after(x:Int):Int return next(x);\n}\n"
 			+ "class Uses {\n  final twice:Int->Int = x -> x * 2;\n  final less:Int->Int = x -> x - 1;\n  function new() {}\n"
 			+ "  public static function count(seed:Int):Int {\n    var k = seed;\n"
 			+ "    var moved = new Holder(seed).map(x -> x + k), listed = moved.map(x -> [x, k]);\n"
 			+ "    return moved.value + listed.value.length + new Uses().twice(k) + new Uses().less(k) + new Slot(\"s\").after(k);\n  }\n}\n");
-		File.saveContent(src + "/Main.hx",
+		HostFiles.writeText(src + "/Main.hx",
 			"class Main {\n  @:keep public static function run():Int return Uses.count(2);\n"
 			+ "  public static function main():Void {\n    println(run());\n  }\n}\n");
 		var field = "  public var revision:Int = 0;\n";
@@ -672,7 +672,7 @@ class MultiEditRestartReplayMain {
 			{step: "line moved again", text: holder("// moved\n// again\n\n", field)},
 			{step: "nothing changed", text: holder("// moved\n// again\n\n", field)}
 		]) {
-			File.saveContent(src + "/Holder.hx", edit.text);
+			HostFiles.writeText(src + "/Holder.hx", edit.text);
 			var session = new CompilerSession();
 			restartedWarm(root, edit.step, session, 14);
 			session.saveQueryStore(restartedRequest(root, true));
@@ -710,13 +710,13 @@ class MultiEditRestartReplayMain {
 	 */
 	static function restartedWarm(root:String, step:String, session:CompilerSession,
 			expectedValue:Int):compiler.Compiler.CompileResult {
-		var label = haxe.io.Path.withoutDirectory(root) + "/" + step;
+		var label = Paths.withoutDirectory(root) + "/" + step;
 		var cold = CompilerDriver.compile(restartedRequest(root, false), _ -> {}, new CompilerSession());
 		expect(runIr(cold) == expectedValue, '$label (cold): expected $expectedValue, got ${runIr(cold)}');
-		var coldBytes = File.getBytes(root + "/cold.hl");
+		var coldBytes = HostFiles.readBytes(root + "/cold.hl");
 		var warm = CompilerDriver.compile(restartedRequest(root, true), _ -> {}, session);
 		expect(runIr(warm) == expectedValue, '$label (warm): expected $expectedValue, got ${runIr(warm)}');
-		expectSameBytes(coldBytes, File.getBytes(root + "/warm.hl"), label);
+		expectSameBytes(coldBytes, HostFiles.readBytes(root + "/warm.hl"), label);
 		return warm;
 	}
 
@@ -734,18 +734,18 @@ class MultiEditRestartReplayMain {
 	}
 
 	static function removeTreeInner(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
 				removeTreeInner(path + "/" + entry);
 			try
-				FileSystem.deleteDirectory(path)
-			catch (_:haxe.Exception) {}
+				HostFiles.deleteDirectory(path)
+			catch (_:Exception) {}
 		} else {
 			try
-				FileSystem.deleteFile(path)
-			catch (_:haxe.Exception) {}
+				HostFiles.deleteFile(path)
+			catch (_:Exception) {}
 		}
 	}
 

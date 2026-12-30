@@ -58,7 +58,7 @@ function main():Int {
 	try {
 		std.Equality.equals(Events.first(), Events.fails());
 		return 7;
-	} catch (error:Dynamic) if (error != "expected" || Events.order != 13) return 8;
+	} catch (error:Exception) if (error.message != "expected" || Events.order != 13) return 8;
 	Events.order = 0;
 	if (!std.Equality.equals(new Value(4, "managed"), Events.reenter()) || Events.order != 4) return 9;
 	if (std.Equality.equals(new Value(Math.NaN, "x"), new Value(Math.NaN, "x"))) return 10;
@@ -67,7 +67,7 @@ function main():Int {
 }
 
 /** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
-function hostAllocatedBytes():haxe.Int64 {
+function hostAllocatedBytes():std.Int64 {
 	#if wasm
 	return 0;
 	#else

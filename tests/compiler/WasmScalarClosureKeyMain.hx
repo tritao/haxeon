@@ -46,6 +46,6 @@ class WasmScalarClosureKeyMain {
 		if (!plan(false).scalarClosures.exists(keyId)) throw "Internal value closure should use scalar ABI";
 		if (plan(true).scalarClosures.exists(keyId)) throw "Exposed value closure must keep its boundary ABI";
 		if (plan(true, true).scalarClosures.exists(keyId)) throw "Nullable exposed closure must keep its boundary ABI";
-		Sys.println("PASS: scalar closure keys agree across boundary planning");
+		println("PASS: scalar closure keys agree across boundary planning");
 	}
 }

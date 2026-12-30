@@ -61,7 +61,7 @@ class ReadonlyViewsMain {
 		accepts("a:Array<String>, s:Span<Float>", "return count(a) + size(s) + size(ReadonlySpan.empty<Int>());");
 		accepts("m:Map<String, Array<Int>>", "return entries(m) + entries([1 => 'a']);");
 		rejects("s:String", "return count(s);", "E1003");
-		Sys.println("PASS: read-only arrays, maps and spans reject writes and conversions back");
+		println("PASS: read-only arrays, maps and spans reject writes and conversions back");
 	}
 
 	static function rejects(parameters:String, body:String, expected:String):Void {

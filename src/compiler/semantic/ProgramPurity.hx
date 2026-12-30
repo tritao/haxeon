@@ -256,21 +256,21 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		if (current == null)
 			return [];
 		var keys = [for (key in current.annotatedPure.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		return keys;
 	}
 
 	/** Sorted keys of `pure` for deterministic store persistence. */
 	public function sortedPureKeys():Array<String> {
 		var keys = [for (key in pure.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		return keys;
 	}
 
 	/** Sorted keys of `noReturn` for deterministic store persistence. */
 	public function sortedNoReturnKeys():Array<String> {
 		var keys = [for (key in noReturn.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		return keys;
 	}
 
@@ -285,8 +285,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var pureKeys = [for (key in current.outsidePure.keys()) if (!facts.leavesOut(FactAspect.Purity, key)) key],
 			noReturnKeys =
 				[for (key in current.outsideNoReturn.keys()) if (!facts.leavesOut(FactAspect.NoReturn, key)) key];
-		pureKeys.sort(Reflect.compare);
-		noReturnKeys.sort(Reflect.compare);
+		std.Comparison.sort(pureKeys);
+		std.Comparison.sort(noReturnKeys);
 		return {pure: pureKeys, noReturn: noReturnKeys};
 	}
 

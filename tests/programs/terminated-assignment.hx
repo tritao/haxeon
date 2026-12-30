@@ -16,16 +16,16 @@ function main():Int {
 	try {
 		var value = new Throwing();
 		return 1;
-	} catch (error:String) {
-		if (error != "expected")
+	} catch (error:Exception) {
+		if (error.message != "expected")
 			return 2;
 		seen++;
 	}
 	var local = 5;
 	try {
 		local = throw "local";
-	} catch (error:String) {
-		if (error != "local")
+	} catch (error:Exception) {
+		if (error.message != "local")
 			return 3;
 		seen++;
 	}
@@ -34,8 +34,8 @@ function main():Int {
 	var holder = new Holder();
 	try {
 		holder.value = throw "field";
-	} catch (error:String) {
-		if (error != "field")
+	} catch (error:Exception) {
+		if (error.message != "field")
 			return 5;
 		seen++;
 	}
@@ -43,8 +43,8 @@ function main():Int {
 		return 6;
 	try {
 		Holder.shared = throw "static";
-	} catch (error:String) {
-		if (error != "static")
+	} catch (error:Exception) {
+		if (error.message != "static")
 			return 7;
 		seen++;
 	}
@@ -53,8 +53,8 @@ function main():Int {
 	var array = [9];
 	try {
 		array[0] = throw "array";
-	} catch (error:String) {
-		if (error != "array")
+	} catch (error:Exception) {
+		if (error.message != "array")
 			return 9;
 		seen++;
 	}
@@ -64,8 +64,8 @@ function main():Int {
 	map.set("key", 10);
 	try {
 		map["key"] = throw "map";
-	} catch (error:String) {
-		if (error != "map")
+	} catch (error:Exception) {
+		if (error.message != "map")
 			return 11;
 		seen++;
 	}
@@ -73,8 +73,8 @@ function main():Int {
 		return 12;
 	try {
 		var never:Int = throw "init";
-	} catch (error:String) {
-		if (error != "init")
+	} catch (error:Exception) {
+		if (error.message != "init")
 			return 13;
 		seen++;
 	}
@@ -83,8 +83,8 @@ function main():Int {
 	};
 	try {
 		capture();
-	} catch (error:String) {
-		if (error != "captured")
+	} catch (error:Exception) {
+		if (error.message != "captured")
 			return 14;
 		seen++;
 	}

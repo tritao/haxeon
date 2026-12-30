@@ -1,4 +1,8 @@
 // Strings cross every runtime boundary as HashLink String objects carrying their length.
+import runtime.DynamicAccess;
+import runtime.NumberText;
+import runtime.ValueText;
+
 class Box {
 	public var name:String;
 
@@ -15,7 +19,7 @@ function main():Int {
 	if (joined != "alpha+beta" || joined.byteLength() != 10)
 		return 2;
 	var dynamicText:Dynamic = "alp" + "ha";
-	if (dynamicText != "alpha" || !Std.isOfType(dynamicText, String))
+	if (dynamicText != "alpha" || !(dynamicText is String))
 		return 3;
 	var typed:String = dynamicText;
 	if (typed.byteLength() != 5)
@@ -28,7 +32,7 @@ function main():Int {
 	counts.set("one", 1);
 	counts.set("two", 2);
 	var keys = [for (key in counts.keys()) key];
-	keys.sort(Reflect.compare);
+	std.Comparison.sort(keys);
 	if (keys.join(",") != "one,two" || keys[1].byteLength() != 3)
 		return 6;
 	var labels = new Map<Int, String>();
@@ -36,18 +40,18 @@ function main():Int {
 	if (labels.get(7) != "seven" || labels.get(7).byteLength() != 5)
 		return 7;
 	var record:Dynamic = {};
-	Reflect.setField(record, "field", "value");
-	if (Reflect.field(record, "field") != "value" || Reflect.fields(record)[0].byteLength() != 5)
+	DynamicAccess.setField(record, "field", "value");
+	if (DynamicAccess.field(record, "field") != "value" || DynamicAccess.fields(record)[0].byteLength() != 5)
 		return 8;
-	if (Std.string(new Box("boxed")).utf8Bytes().indexOf("Box") < 0 || Std.string(["a", "b"]) != "[a,b]")
+	if (ValueText.of(new Box("boxed")).utf8Bytes().indexOf("Box") < 0 || ValueText.of(["a", "b"]) != "[a,b]")
 		return 9;
 	try {
 		throw "thrown";
-	} catch (message:String) {
-		if (message.byteLength() != 6)
+	} catch (message:Exception) {
+		if (message.message.byteLength() != 6)
 			return 10;
 	}
-	if (Std.parseInt("42") != 42 || StringTools.trim("  padded ") != "padded")
+	if (NumberText.parseIntPrefix("42") != 42 || "  padded ".trim() != "padded")
 		return 11;
 	return 42;
 }

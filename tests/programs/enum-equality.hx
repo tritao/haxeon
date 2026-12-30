@@ -37,7 +37,7 @@ function main():Int {
 	if (!(a != b)) failures |= 16;
 	if (a != c) failures |= 32;
 	if (a != a) failures |= 64;
-	if (!Type.enumEq(a, c) || Type.enumEq(a, b)) failures |= 64;
+	if (!runtime.EnumOf.enumEq(a, c) || runtime.EnumOf.enumEq(a, b)) failures |= 64;
 
 	// A constructor without fields is one value, however it was produced.
 	if (!(dot() == Dot)) failures |= 128;

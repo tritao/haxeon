@@ -1,3 +1,5 @@
+import runtime.NumberText;
+
 class Box {
 	public var value:Int;
 
@@ -42,7 +44,7 @@ function selected(kind:Int):Int {
 function guarded():Int {
 	var parsed;
 	try {
-		parsed = Std.parseInt("7");
+		parsed = NumberText.parseIntPrefix("7");
 	} catch (error:Dynamic) {
 		parsed = -1;
 	}

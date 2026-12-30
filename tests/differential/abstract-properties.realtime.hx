@@ -35,16 +35,16 @@ abstract Box<T>(Array<T>) from Array<T> {
 class Main {
 	static function main() {
 		var stack:Stack = [1, 2, 3];
-		Sys.println(stack.length);
-		Sys.println(stack.top);
+		println(stack.length);
+		println(stack.top);
 		stack.top = 10;
-		Sys.println(stack.top);
+		println(stack.top);
 		stack.top += 5;
-		Sys.println(stack.top);
-		Sys.println(stack.top++);
-		Sys.println(stack.top);
-		Sys.println(stack.describe());
+		println(stack.top);
+		println(stack.top++);
+		println(stack.top);
+		println(stack.describe());
 		var box:Box<String> = ["abc"];
-		Sys.println(box.first.byteLength());
+		println(box.first.byteLength());
 	}
 }

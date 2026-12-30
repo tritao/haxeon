@@ -24,13 +24,13 @@ class Main {
 	static function main():Void {
 		var arguments = [];
 		arguments.push({name: "a"});
-		Sys.println(describe(arguments));
+		println(describe(arguments));
 		arguments.push({name: "b", optional: true});
-		Sys.println(describe(arguments));
+		println(describe(arguments));
 
 		var request = toolRequest(["--cp", "src", "--define", "x", "--cp", "lib", "Main"]);
-		Sys.println(request == null ? "none" : request.main + " " + request.classPaths.join(":") + " "
+		println(request == null ? "none" : request.main + " " + request.classPaths.join(":") + " "
 			+ request.defines.join(":"));
-		Sys.println(arguments[0].optional == null);
+		println(arguments[0].optional == null);
 	}
 }

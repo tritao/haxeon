@@ -37,7 +37,7 @@ class CodeActionImports {
 		if (unresolved != null && unresolved.name.byteLength() > 0
 			&& CodeActionSyntax.isSimpleIdentifier(unresolved.name)) {
 			var ast = LanguageService.effectiveAst(state);
-			var currentPkg = ast == null || ast.packageName == null ? "" : Std.string(ast.packageName);
+			var currentPkg = ast?.packageName ?? "";
 			for (modPath in LanguageServiceCompletion.stdlibModulePaths(service.stdlib,
 				unresolved.name)) {
 				if (candidates.indexOf(modPath) >= 0)
@@ -314,7 +314,7 @@ class CodeActionImports {
 		if (importedShort.exists(targetName))
 			return false;
 
-		var currentPkg = ast.packageName == null ? "" : Std.string(ast.packageName);
+		var currentPkg = ast.packageName ?? "";
 		var candidates:Array<String> = [];
 		var seen:Map<String, Bool> = [];
 
@@ -328,7 +328,7 @@ class CodeActionImports {
 		function scanProgram(modName:String, modPath:String, modAst:AstProgram):Void {
 			if (Paths.equals(modPath, file.path))
 				return;
-			var modPkg = modAst.packageName == null ? "" : Std.string(modAst.packageName);
+			var modPkg = modAst.packageName ?? "";
 			var primaryName = compiler.core.QualifiedName.last(modName);
 			function checkDecl(declName:String, vis:AstVisibility, isFunc:Bool):Void {
 				if (declName != targetName || vis == AstVisibility.Private)
@@ -380,7 +380,7 @@ class CodeActionImports {
 
 		if (candidates.length == 0)
 			return false;
-		candidates.sort(Reflect.compare);
+		std.Comparison.sort(candidates);
 		var tokens:Null<Array<compiler.syntax.Token>> = null;
 		try
 			tokens = ImportOrder.tokens(file.path, file.text)

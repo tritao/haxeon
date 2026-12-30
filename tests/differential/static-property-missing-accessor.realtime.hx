@@ -5,6 +5,6 @@ class Settings {
 
 class Main {
 	static function main() {
-		Sys.println(Settings.limit);
+		println(Settings.limit);
 	}
 }

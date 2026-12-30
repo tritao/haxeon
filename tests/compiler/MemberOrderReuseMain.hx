@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
@@ -30,7 +30,7 @@ class MemberOrderReuseMain {
 		moves("methods", written, holder([shapeX, shapeY], [a, b, f, y, x, p, q]));
 		moves("fields", written, holder([shapeX, shapeY], [a, b, f, x, y, q, p]));
 		moves("interface methods", written, holder([shapeY, shapeX], [a, b, f, x, y, p, q]));
-		Sys.println("PASS: an edit that moves a class's members makes the program a fresh build makes");
+		println("PASS: an edit that moves a class's members makes the program a fresh build makes");
 	}
 
 	static function holder(shape:Array<String>, members:Array<String>):String

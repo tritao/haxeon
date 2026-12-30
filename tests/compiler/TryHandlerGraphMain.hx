@@ -37,7 +37,7 @@ class TryHandlerGraphMain {
 		differingJoin();
 		endingOuterFirst();
 		handlerPhi();
-		Sys.println("PASS: try handler graph");
+		println("PASS: try handler graph");
 	}
 
 	/** An inner try inside an outer one; the inner handler is covered by the outer. */

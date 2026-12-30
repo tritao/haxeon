@@ -16,40 +16,40 @@ class Main {
 	function instance():Void {
 		switch (Pair(7, "w")) {
 			case Pair(width, label):
-				Sys.println(width + label);
+				println(width + label);
 			default:
 		}
-		Sys.println(width);
+		println(width);
 	}
 
 	static function main():Void {
 		var limit = 1;
 		switch (Box(5)) {
 			case Box(size):
-				Sys.println(size);
+				println(size);
 			default:
 		}
 		switch (Box(6)) {
 			case Box(limit):
-				Sys.println(limit);
+				println(limit);
 			default:
 		}
 		switch (Box(8)) {
 			case Box(count):
-				Sys.println(count);
+				println(count);
 			default:
 		}
 		switch ([4, 5]) {
 			case [size, limit]:
-				Sys.println(size + limit);
+				println(size + limit);
 			default:
 		}
 		switch (4) {
 			case limit if (limit > 3):
-				Sys.println(limit);
+				println(limit);
 			default:
 		}
 		new Main().instance();
-		Sys.println(size() + limit + count);
+		println(size() + limit + count);
 	}
 }

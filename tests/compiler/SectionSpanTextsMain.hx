@@ -3,7 +3,7 @@ import compiler.Compiler;
 import compiler.backend.hl.HlSectionPatch;
 import compiler.backend.hl.HlStaticLink;
 import compiler.core.Source.SourceFile;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
@@ -22,7 +22,7 @@ class SectionSpanTextsMain {
 			sharesOneText(check);
 		}
 		keepsOlderText();
-		Sys.println("PASS: module sections place their code by the declarations of its files");
+		println("PASS: module sections place their code by the declarations of its files");
 	}
 
 	static function session(files:Map<String, String>, check:Bool, snapshots = true):Compiler {
@@ -54,7 +54,7 @@ class SectionSpanTextsMain {
 		var edited = warm.compile("Main", null, false),
 			encoded = edited.metrics.sectionsEncoded ?? "",
 			bytes = edited.artifact.hashLink().hashLinkBytes().toBytes();
-		if (!StringTools.startsWith(encoded, "1 of "))
+		if (!encoded.startsWith("1 of "))
 			throw 'an edit of a generic class encoded $encoded sections, not its own alone';
 		sameAsFresh("a generic class's file", bytes, files, snapshots);
 		if (snapshots && (!placesCodeIn(bytes, after) || placesCodeIn(bytes, before)))

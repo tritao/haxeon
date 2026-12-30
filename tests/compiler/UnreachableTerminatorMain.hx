@@ -2,6 +2,8 @@ import compiler.backend.BackendTarget;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
  * The `Unreachable` terminator (a method nothing can receive a call for, see the declaration-only slot in docs/design/REACHABILITY_WALK.md) is a
@@ -58,10 +60,10 @@ class UnreachableTerminatorMain {
 		hashLink.functions.push(wrapper.finish("run", Void, Ordinary));
 		hashLink.entryPoint = "run";
 		var path = "out/unreachable-terminator.hl";
-		sys.io.File.saveBytes(path,
+		HostFiles.writeBytes(path,
 			compiler.backend.hl.HlWriter.encode(compiler.backend.hl.lower.HlLower.lower(hashLink)));
-		var process = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]),
-			output = process.stdout.readAll().toString() + process.stderr.readAll().toString(),
+		var process = new TestProcess(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]),
+			output = process.stdout.text() + process.stderr.text(),
 			status = process.exitCode();
 		process.close();
 		// HashLink's fatal error prints its message to stdout and exits with a nonzero status.
@@ -71,19 +73,19 @@ class UnreachableTerminatorMain {
 		for (target in [Wasm32, WasmGc]) {
 			var backend:BackendTarget = target == Wasm32 ? Wasm32 : WasmGc,
 				wasmPath = 'out/unreachable-terminator-$target.wasm';
-			sys.io.File.saveBytes(wasmPath, new compiler.backend.wasm.WasmBackend().compile(program(), {
+			HostFiles.writeBytes(wasmPath, new compiler.backend.wasm.WasmBackend().compile(program(), {
 				target: backend,
 				debugNames: true
 			}).bytes);
 			var js =
 				'const fs=require("fs"), e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports; try { e.main(); } catch (error) { if (error instanceof WebAssembly.RuntimeError) process.exit(0); throw error; } process.exit(3);';
-			var node = new sys.io.Process("node", ["-e", js, wasmPath]),
-				nodeError = node.stderr.readAll().toString(),
+			var node = new TestProcess("node", ["-e", js, wasmPath]),
+				nodeError = node.stderr.text(),
 				nodeStatus = node.exitCode();
 			node.close();
 			if (nodeStatus != 0)
 				throw '$target: an Unreachable terminator did not trap (status $nodeStatus): $nodeError';
 		}
-		Sys.println("PASS: an Unreachable terminator aborts HashLink with a fatal message and traps Wasm linear and GC");
+		println("PASS: an Unreachable terminator aborts HashLink with a fatal message and traps Wasm linear and GC");
 	}
 }

@@ -25,7 +25,7 @@ class MemberInitializerAccessMain {
 		expectCompiles("statics, inline constants and locals",
 			"class A { static var s = 1; static inline var K = 3; static function g() return 1; var a = s + 1; var b = g(); var c = K; "
 			+ "var d = { var q = 1; q + 1; }; public function new() {} }");
-		Sys.println("PASS: instance field initializers do not read members");
+		println("PASS: instance field initializers do not read members");
 	}
 
 	static function source(classes:String):String

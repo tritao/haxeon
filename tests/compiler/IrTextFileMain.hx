@@ -5,6 +5,8 @@ import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrText;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
  * The IR pass tests written as text (docs/design/IR_CORE_COLUMNS.md, 6a): each `tests/ir/<pass>/*.ir` file names a pass and its
@@ -16,9 +18,9 @@ class IrTextFileMain {
 	static inline final ROOT = "tests/ir";
 
 	static function main():Void {
-		var bless = Sys.getEnv("IR_TEXT_BLESS") == "1", files:Array<String> = [], failures:Array<String> = [];
+		var bless = Environment.variable("IR_TEXT_BLESS") == "1", files:Array<String> = [], failures:Array<String> = [];
 		collect(ROOT, files);
-		files.sort(Reflect.compare);
+		std.Comparison.sort(files);
 		if (files.length == 0)
 			throw 'IR text tests: no files under $ROOT';
 		syntax();
@@ -29,31 +31,31 @@ class IrTextFileMain {
 		}
 		if (failures.length > 0)
 			throw "IR text tests failed:\n" + failures.join("\n\n");
-		Sys.println('IR text tests: ${files.length} files');
+		println('IR text tests: ${files.length} files');
 	}
 
 	static function collect(directory:String, files:Array<String>):Void
-		for (entry in sys.FileSystem.readDirectory(directory)) {
+		for (entry in HostFiles.readDirectory(directory)) {
 			var path = '$directory/$entry';
-			if (sys.FileSystem.isDirectory(path))
+			if (HostFiles.isDirectory(path))
 				collect(path, files);
-			else if (StringTools.endsWith(entry, ".ir"))
+			else if (entry.endsWith(".ir"))
 				files.push(path);
 		}
 
 	/** A problem with `file`, or null; when `bless`, a file whose result differs is rewritten with it. */
 	static function run(file:String, bless:Bool):Null<String> {
-		var content = sys.io.File.getContent(file), lines = content.split("\n"), header = -1, split = -1;
+		var content = HostFiles.readText(file), lines = content.split("\n"), header = -1, split = -1;
 		for (index in 0...lines.length) {
-			var line = StringTools.trim(lines[index]);
-			if (header < 0 && StringTools.startsWith(line, "test "))
+			var line = (lines[index]).trim();
+			if (header < 0 && line.startsWith("test "))
 				header = index;
 			else if (line == "expect")
 				split = index;
 		}
 		if (header < 0 || split < 0)
 			return "a test file needs a `test <pass>` line and an `expect` line";
-		var words = StringTools.trim(lines[header]).split(" ").filter(word -> !word.isEmpty());
+		var words = (lines[header]).trim().split(" ").filter(word -> !word.isEmpty());
 		var input = IrText.parse(lines.slice(header + 1, split).join("\n")),
 			expected = lines.slice(split + 1).join("\n");
 		var roundTrip = written(input.objects, input.functions, lines.slice(header + 1, split).join("\n"));
@@ -62,7 +64,7 @@ class IrTextFileMain {
 		var results:Array<IrBody> = [];
 		try {
 			results = pass(words[1], words.slice(2), input.objects, input.functions);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			return 'the pass failed: ${error.message}';
 		}
 		var scratch = new IrPassScratch(), printed:Array<IrBody> = [];
@@ -80,8 +82,8 @@ class IrTextFileMain {
 		if (canonical(expected) == actual)
 			return null;
 		if (bless) {
-			sys.io.File.saveContent(file, lines.slice(0, split + 1).join("\n") + "\n" + actual);
-			Sys.println('IR text tests: blessed $file');
+			HostFiles.writeText(file, lines.slice(0, split + 1).join("\n") + "\n" + actual);
+			println('IR text tests: blessed $file');
 			return null;
 		}
 		return 'the result differs from the expectation.\n--- expected\n$expected\n--- actual\n$actual';
@@ -92,7 +94,7 @@ class IrTextFileMain {
 		try {
 			var module = IrText.parse(text);
 			return IrText.printModule(module.objects, module.functions);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return text;
 		}
 	}
@@ -102,7 +104,7 @@ class IrTextFileMain {
 		var printed = IrText.printModule(objects, functions),
 			trimmed = [
 				for (line in text.split("\n"))
-					if (!StringTools.trim(line).isEmpty() && !StringTools.startsWith(StringTools.trim(line), ";")) line
+					if (!line.trim().isEmpty() && !line.trim().startsWith(";")) line
 			].join("\n");
 		var compact = [for (line in printed.split("\n")) if (!line.isEmpty()) line].join("\n");
 		return compact == trimmed ? null : 'the input does not print as written:\n$compact';

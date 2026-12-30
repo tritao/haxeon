@@ -2,6 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
+import runtime.ValueText;
 
 /**
  * A warm build after a typedef, enum or abstract changes shape gives the bytes of a fresh build of the same sources.
@@ -27,7 +28,7 @@ class StructuralWarmEditMain {
 		public var pair:Pair;
 		public function new() { number = 2; distance = 5; shapes.push({x: 3}); pair = {x: 4}; }
 		public function first():Shape return shapes[0];
-		public function total():Int return Std.int(number) + Std.int(shapes[0].x) + distance.toInt() + Std.int(pair.x);
+		public function total():Int return Math.trunc(number) + Math.trunc(shapes[0].x) + distance.toInt() + Math.trunc(pair.x);
 	}";
 
 	static final paintSource =
@@ -41,7 +42,7 @@ class StructuralWarmEditMain {
 		"class Main {
 		static function main():Int {
 			var holder = new Holder();
-			return holder.total() + Std.int(holder.first().x) + Paint.code(Paint.pick()) + Paint.speed(Fast);
+			return holder.total() + Math.trunc(holder.first().x) + Paint.code(Paint.pick()) + Paint.speed(Fast);
 		}
 	}";
 
@@ -71,11 +72,11 @@ class StructuralWarmEditMain {
 		edit(failures, "an enum case gains an argument",
 			files -> {
 				files.set("Color.hx", "enum Color { Red; Green(shade:Int); }");
-				files.set("Paint.hx", StringTools.replace(paintSource, "return Green;", "return Green(4);"));
+				files.set("Paint.hx", paintSource.replace("return Green;", "return Green(4);"));
 			});
 		edit(failures, "an abstract changes its underlying type",
 			files -> files.set("Meters.hx",
-			"abstract Meters(Float) from Int { public inline function new(value:Int) this = value; public function toInt():Int return Std.int(this); }"));
+			"abstract Meters(Float) from Int { public inline function new(value:Int) this = value; public function toInt():Int return Math.trunc(this); }"));
 		edit(failures, "an enum abstract changes a value",
 			files -> files.set("Mode.hx", "enum abstract Mode(Int) to Int { var Fast = 7; var Slow = 2; }"));
 		reject(failures, "a typedef loses the field an unchanged class reads",
@@ -83,10 +84,10 @@ class StructuralWarmEditMain {
 		reject(failures, "an enum loses the case an unchanged class names",
 			files -> files.set("Color.hx", "enum Color { Red; }"));
 		reject(failures, "an abstract loses the conversion an unchanged class relies on",
-			files -> files.set("Meters.hx", StringTools.replace(meterSource, " from Int", "")));
+			files -> files.set("Meters.hx", meterSource.replace(" from Int", "")));
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build after a typedef, enum or abstract shape edit equals a fresh one");
+		println("PASS: a warm build after a typedef, enum or abstract shape edit equals a fresh one");
 	}
 
 	/** Builds the program, applies `change` in the same session and builds again; the warm module must be the fresh one's bytes. */
@@ -106,7 +107,7 @@ class StructuralWarmEditMain {
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -126,7 +127,7 @@ class StructuralWarmEditMain {
 			if (warm != fresh)
 				throw 'the warm build reports ${warm == null ? "no error" : '"$warm"'} where a fresh one reports "$fresh"';
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -134,13 +135,12 @@ class StructuralWarmEditMain {
 		try
 			build()
 		catch (error:compiler.core.Diagnostic.CompileError)
-			return Std.string(error);
+			return ValueText.of(error);
 		return null;
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
 		var compiler = new Compiler("stdlib");
-		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

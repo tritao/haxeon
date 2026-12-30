@@ -12,10 +12,10 @@ class Main {
 
 	static function main():Void {
 		var c = {name: "c"};
-		Sys.println(useA(c));
-		Sys.println(useB(c));
+		println(useA(c));
+		println(useB(c));
 		var e = {name: "e"};
-		Sys.println(useN(e));
-		Sys.println(useA(e));
+		println(useN(e));
+		println(useA(e));
 	}
 }

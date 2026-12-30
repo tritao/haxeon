@@ -11,6 +11,7 @@ import compiler.ir.passes.arrays.IrValueArrayLayout;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.types.DeclarationIndex.DeclarationId;
+import runtime.ValueText;
 
 class InlineEnumArrayLayoutMain {
 	static function main():Void {
@@ -158,12 +159,12 @@ class InlineEnumArrayLayoutMain {
 				new IrValueArrayLayout(objects, Enum(SymbolTable.intern(declaration.name)), 64, target, program.enums);
 			}, "has no inline storage");
 		}
-		Sys.println("PASS: enum array logical/storage types and null tags survive canonical IR on all targets");
+		println("PASS: enum array logical/storage types and null tags survive canonical IR on all targets");
 	}
 
 	static function rejected(run:Void->Void, expected:String):Void {
 		var error = "";
-		try run() catch (caught:Dynamic) error = Std.string(caught);
+		try run() catch (caught:Dynamic) error = ValueText.of(caught);
 		if (!error.contains(expected)) throw 'Expected "$expected", got "$error"';
 	}
 }

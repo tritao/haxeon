@@ -2,9 +2,11 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
 import compiler.core.Diagnostic;
+import compiler.core.Paths;
+import platform.HostFiles;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * The null-safety checker (`@:nullSafety`, docs/reference/LANGUAGE_SUPPORT.md, "Null safety") reports what stock Haxe 4.3.7
@@ -15,22 +17,22 @@ class NullSafetyMain {
 	static final FIXTURES = "tests/fixtures/null-safety/";
 
 	static function main():Void {
-		var probe = File.getContent(FIXTURES + "Probe.hx");
+		var probe = HostFiles.readText(FIXTURES + "Probe.hx");
 		// What every mode reports of the probe; it checks before reading `l.byteLength()` where Haxe's probe used `?.`.
 		var common = [
-			"16:10 Cannot use \"this\" until all instance fields are initialized.",
-			"20:45 Cannot return nullable value of Null<String> as String",
-			"23:3 Cannot assign nullable value here.",
-			"24:7 Cannot pass nullable value to not-nullable argument \"s\" of function \"arg\".",
-			"32:19 Cannot cast nullable value to not nullable type.",
-			"34:15 Cannot pass nullable value to not-nullable argument \"s\" of function \"take\".",
-			"37:13 Cannot access \"byteLength\" of a nullable value.",
-			"42:3 Cannot assign nullable value here.",
-			"44:3 Cannot assign nullable value here.",
-			"46:3 Cannot call a nullable value."
+			"19:10 Cannot use \"this\" until all instance fields are initialized.",
+			"23:45 Cannot return nullable value of Null<String> as String",
+			"26:3 Cannot assign nullable value here.",
+			"27:7 Cannot pass nullable value to not-nullable argument \"s\" of function \"arg\".",
+			"35:19 Cannot cast nullable value to not nullable type.",
+			"37:15 Cannot pass nullable value to not-nullable argument \"s\" of function \"take\".",
+			"40:13 Cannot access \"byteLength\" of a nullable value.",
+			"45:3 Cannot assign nullable value here.",
+			"47:3 Cannot assign nullable value here.",
+			"49:3 Cannot call a nullable value."
 		];
 		// A closure Strict checks may run later, so it trusts no narrowing of a local it captures.
-		var closure = "50:23 Cannot pass nullable value to not-nullable argument \"s\" of function \"arg\".";
+		var closure = "53:23 Cannot pass nullable value to not-nullable argument \"s\" of function \"arg\".";
 		// Legacy `@:nullSafety(Loose)` upgrades to Strict (ADR 0041 Stage 4).
 		expectFindings("the probe, Loose (upgraded to Strict)", mode(probe, "Loose"), common.concat([closure]));
 		expectFindings("the probe, Strict", mode(probe, "Strict"), common.concat([closure]));
@@ -38,10 +40,10 @@ class NullSafetyMain {
 		expectFindings("the probe, StrictThreaded", mode(probe, "StrictThreaded"),
 			common.concat([
 				closure,
-				"40:24 Cannot pass nullable value to not-nullable argument \"s\" of function \"arg\"."
+				"43:24 Cannot pass nullable value to not-nullable argument \"s\" of function \"arg\"."
 			]));
 
-		var narrowing = File.getContent(FIXTURES + "Narrowing.hx");
+		var narrowing = HostFiles.readText(FIXTURES + "Narrowing.hx");
 		// Legacy `@:nullSafety(Loose)` upgrades to Strict: a call forgets field narrowing; StrictThreaded narrows no mutable field at all.
 		expectFindings("field narrowing, Loose (upgraded to Strict)", mode(narrowing, "Loose"),
 			["9:10 Cannot access \"byteLength\" of a nullable value."]);
@@ -54,7 +56,7 @@ class NullSafetyMain {
 				"12:9 Cannot pass nullable value to not-nullable argument \"text\" of function \"byteLength\"."
 			]);
 
-		expectFindings("fields, constructors and conversions", File.getContent(FIXTURES + "Initialization.hx"), [
+		expectFindings("fields, constructors and conversions", HostFiles.readText(FIXTURES + "Initialization.hx"), [
 			"15:3 Cannot call method helper until all instance fields are initialized.",
 			"17:11 Cannot use field b until initialization.",
 			"11:2 Field \"neverSet\" is not nullable thus should have an initial value or should be initialized in constructor.",
@@ -72,7 +74,7 @@ class NullSafetyMain {
 			"42:15 Cannot assign nullable value here.",
 			"52:4 Cannot assign nullable value here."
 		]);
-		expectFindings("generic functions", File.getContent(FIXTURES + "Generics.hx"), []);
+		expectFindings("generic functions", HostFiles.readText(FIXTURES + "Generics.hx"), []);
 		expectFindings("an enum constructor's argument, and an optional one",
 			"enum E { A(value:String, ?other:String); }\n"
 			+ "@:nullSafety(Strict) class Main { static function main() { var s:Null<String> = null; var e = A(s, s); } }",
@@ -141,21 +143,24 @@ class NullSafetyMain {
 			[new NullSafetyRule("pack.Util", Off)], packagedPrivate);
 		// The standard library is checked strictly by default, and an empty-path Off rule leaves it strict; only a rule
 		// naming its path or its own `@:nullSafety(Off)` metadata opts it out.
-		var library = haxe.io.Path.join([Sys.getEnv("TMPDIR") ?? "/tmp", 'haxeon-null-safety-${Date.now().getTime()}']),
+		var library = Paths.join([
+			Environment.variable("TMPDIR") ?? "/tmp",
+			'haxeon-null-safety-${Clock.unixTime() * 1000}'
+		]),
 			callsProbe = "class Main { static function main():Void probe.Lib.helper(); }";
-		FileSystem.createDirectory(library + "/probe");
-		File.saveContent(library + "/probe/Lib.hx", "package probe;\n" + helper);
+		HostFiles.createDirectory(library + "/probe");
+		HostFiles.writeText(library + "/probe/Lib.hx", "package probe;\n" + helper);
 		expectFindings("std under an empty-path Off rule stays Strict", callsProbe, ['2:26 $assigned'],
 			[new NullSafetyRule("", Off)], null, library);
 		expectFindings("std under an Off rule naming it", callsProbe, [],
 			[new NullSafetyRule("probe", Off)], null, library);
-		File.saveContent(library + "/probe/Lib.hx", "package probe;\n@:nullSafety(Off) " + helper);
+		HostFiles.writeText(library + "/probe/Lib.hx", "package probe;\n@:nullSafety(Off) " + helper);
 		expectFindings("std's own Off metadata", callsProbe, [], null, null, library);
 		FileTree.removeAll(library).unwrap();
 		expectFindings("Off metadata under a rule", "@:nullSafety(Off) " + unchecked, [],
 			[new NullSafetyRule("", Strict)]);
 		// Loose cannot lower Strict: a call still forgets the field's narrowing.
-		expectFindings("Loose metadata under a Strict rule", StringTools.replace(narrowing, "@:nullSafety(MODE)",
+		expectFindings("Loose metadata under a Strict rule", narrowing.replace("@:nullSafety(MODE)",
 			"@:nullSafety(Loose)"), ["9:10 Cannot access \"byteLength\" of a nullable value."],
 			[new NullSafetyRule("", Strict)]);
 		// `warn` mode is retired: NullSafetyMode.parse and NullSafetyRule.parse refuse it.
@@ -184,20 +189,20 @@ class NullSafetyMain {
 		} catch (error:CompileError) {
 			throw 'a rebuild that kept Box.new reported ${describe(error.diagnostics)}';
 		}
-		// ADR 0041 Stage 2: Type.createEmptyInstance is rejected under strict null safety when the class (or a base)
+		// ADR 0041 Stage 2: createEmptyInstance is rejected under strict null safety when the class (or a base)
 		// has a stored non-nullable field with no natural default, allowed when all fields have natural defaults, and
 		// allowed under Off.
 		var emptyNonNull = "class Base { public var label:String = \"x\"; public function new() {} }\n"
 			+ "class Sub extends Base { public var count:Int = 0; public function new() { super(); } }\n"
 			+ "class OnlyDefaults { public var count:Int = 0; public var opt:Null<String> = null; public function new() {} }\n"
 			+ "class Main { static function main() {\n"
-			+ "\tvar a = Type.createEmptyInstance(OnlyDefaults);\n"
-			+ "\tvar b = Type.createEmptyInstance(Sub);\n"
+			+ "\tvar a = runtime.ClassOf.createEmptyInstance(OnlyDefaults);\n"
+			+ "\tvar b = runtime.ClassOf.createEmptyInstance(Sub);\n"
 			+ "} }";
-		expectFindings("Type.createEmptyInstance on class with inherited non-nullable field under Strict", emptyNonNull,
-			["6:10 Cannot use Type.createEmptyInstance on \"Sub\": field \"Base.label\" is not nullable and has no natural default."],
+		expectFindings("createEmptyInstance on class with inherited non-nullable field under Strict", emptyNonNull,
+			["6:10 Cannot use createEmptyInstance on \"Sub\": field \"Base.label\" is not nullable and has no natural default."],
 			[new NullSafetyRule("Main", Strict)]);
-		expectFindings("Type.createEmptyInstance allowed under Off", emptyNonNull, [],
+		expectFindings("createEmptyInstance allowed under Off", emptyNonNull, [],
 			[new NullSafetyRule("Main", Off)]);
 		// W1009: strict code converting a Dynamic to a type that is not nullable rejects a null there at run time, and says so; a
 		// Null<...> target, a type with a natural default, an explicit cast and code that is not strict do not warn.
@@ -206,7 +211,7 @@ class NullSafetyMain {
 			+ "\tstatic function main() {\n"
 			+ "\t\tvar d:Dynamic = {};\n"
 			+ "\t\tvar x:String = d;\n"
-			+ "\t\tlen(Reflect.field(d, \"k\"));\n"
+			+ "\t\tlen(runtime.DynamicAccess.field(d, \"k\"));\n"
 			+ "\t\tvar y:Null<String> = d;\n"
 			+ "\t\tvar n:Int = d;\n"
 			+ "\t\tvar z:String = cast d;\n"
@@ -216,7 +221,7 @@ class NullSafetyMain {
 		expectDynamicWarnings("Dynamic to String, Strict", mode(dynamicUses, "Strict"), ["5:18", "6:7"]);
 		expectDynamicWarnings("Dynamic to String, Off", mode(dynamicUses, "Off"), []);
 		expectDynamicWarnings("Dynamic to String, no metadata (Strict by default)",
-			StringTools.replace(dynamicUses, "@:nullSafety(MODE) ", ""), ["5:18", "6:7"]);
+			dynamicUses.replace("@:nullSafety(MODE) ", ""), ["5:18", "6:7"]);
 		// A type parameter's body is shared by the types it stands for, String and Null<String> alike (a @:generic class's too),
 		// so no check can reject the null there: strict code may not convert a Dynamic to one.
 		var dynamicToParameter = "@:nullSafety(Strict) class Main {\n"
@@ -240,12 +245,12 @@ class NullSafetyMain {
 			+ "\tstatic function items<T>(d:Dynamic):Array<T> return d;\n"
 			+ "\tstatic function main() { var a:Array<String> = items([\"a\"]); trace(a); }\n"
 			+ "}", ["2:54"]);
-		Sys.println("PASS: null safety reports what Haxe reports, per mode, metadata and rule");
+		println("PASS: null safety reports what Haxe reports, per mode, metadata and rule");
 	}
 
 	static function mode(source:String, mode:String):String
-		return StringTools.replace(StringTools.replace(source, "@:nullSafety(Strict)", '@:nullSafety($mode)'),
-			"@:nullSafety(MODE)", '@:nullSafety($mode)');
+		return (source.replace("@:nullSafety(Strict)", '@:nullSafety($mode)')).replace("@:nullSafety(MODE)",
+			'@:nullSafety($mode)');
 
 	static function compile(source:String, ?rules:Array<NullSafetyRule>,
 			?modules:Map<String, String>, ?standardLibrary:String):{
@@ -256,8 +261,8 @@ class NullSafetyMain {
 		if (standardLibrary != null)
 			@:privateAccess compiler.sourceLoader.addStandardLibraryRoot(standardLibrary);
 		compiler.options = rules != null
-			? new CompileOptions({nullSafety: rules, compatHaxe: true})
-			: new CompileOptions({compatHaxe: true});
+			? new CompileOptions({nullSafety: rules})
+			: new CompileOptions({});
 		if (modules != null)
 			for (path => content in modules)
 				compiler.update(path, content);
@@ -280,7 +285,7 @@ class NullSafetyMain {
 			?rules:Array<NullSafetyRule>, ?modules:Map<String, String>, ?standardLibrary:String):Void {
 		var result = compile(source, rules, modules, standardLibrary), found:Array<String> = [];
 		for (diagnostic in result.diagnostics) {
-			if (diagnostic.code != "E1005" || !StringTools.startsWith(diagnostic.message, "Null safety: "))
+			if (diagnostic.code != "E1005" || !diagnostic.message.startsWith("Null safety: "))
 				throw '$label: unexpected ${diagnostic.format()}';
 			var location = diagnostic.span.file.lineColumnAt(diagnostic.span.start);
 			found.push('${location.line}:${location.column} ${diagnostic.message.removePrefix("Null safety: ")}');

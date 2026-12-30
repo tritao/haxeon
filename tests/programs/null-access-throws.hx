@@ -1,4 +1,6 @@
 // A method of a null String, an Array's length and a Dynamic value's field throw a catchable null access on null, as in Haxe; Reflect.field does not.
+import runtime.DynamicAccess;
+
 @:nullSafety(Off)
 class Holder {
 	public var text:String;
@@ -19,7 +21,7 @@ function throwsBoth(read:() -> Dynamic, message:String):Int {
 	}
 	try {
 		read();
-	} catch (e:haxe.Exception) {
+	} catch (e:Exception) {
 		// Wasm names no field: its message is the one HashLink gives a null Dynamic.
 		if (e.message != #if wasm "Null access" #else message #end)
 			return 0;
@@ -74,7 +76,7 @@ function main():Int {
 		return 0;
 	}, "Null access");
 	// Reflect.field reads null of null, where a field read throws.
-	if (Reflect.field(nothing, "name") == null)
+	if (DynamicAccess.field(nothing, "name") == null)
 		count++;
 	var named:Dynamic = {name: "named"};
 	if (fieldOf(named) == "named" && (fieldOf(named):String).byteLength() == 5)

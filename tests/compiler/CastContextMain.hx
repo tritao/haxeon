@@ -17,7 +17,7 @@ class CastContextMain {
 		result.update("Main.hx", source);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 2)
 			throw "cast context fixture execution failed";
-		var invalid = StringTools.replace(source, "return cast invoke", "return invoke");
+		var invalid = source.replace("return cast invoke", "return invoke");
 		result.update("Main.hx", invalid);
 		var rejected = false;
 		try
@@ -45,6 +45,6 @@ class CastContextMain {
 		result.update("Main.hx", source);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 2)
 			throw "restored cast fixture failed";
-		Sys.println("PASS: explicit cast separates generic operand inference from destination");
+		println("PASS: explicit cast separates generic operand inference from destination");
 	}
 }

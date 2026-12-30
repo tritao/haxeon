@@ -8,10 +8,7 @@ import compiler.types.Type.NominalKind;
 /** Host types whose implementation is supplied by the HashLink/Haxe platform. */
 class PlatformAbi {
 	static final types:Map<String, Bool> = [
-		StdlibNames.ENCODING => true,
-		StdlibNames.JSON => true,
-		StdlibNames.FILE => true,
-		"Type.ValueType" => true
+		StdlibNames.ENCODING => true
 	];
 
 	/**
@@ -49,7 +46,7 @@ class PlatformAbi {
 
 	/** Whether a platform-owned type may carry a compile-time native ABI tag. */
 	public static function acceptsNativeTag(name:String):Bool
-		return name == StdlibNames.NATIVE_HANDLE || name == StdlibNames.HL_ABSTRACT;
+		return name == StdlibNames.NATIVE_HANDLE;
 
 	public static function constructorArguments(name:String):Null<Array<CompilerType>>
 		return switch name {

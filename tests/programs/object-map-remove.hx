@@ -1,4 +1,4 @@
-import haxe.ds.ObjectMap;
+import runtime.ObjectMap;
 
 class ObjectKey {
 	public final value:Int;

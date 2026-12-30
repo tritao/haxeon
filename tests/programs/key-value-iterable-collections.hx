@@ -1,4 +1,8 @@
-import haxe.ds.ObjectMap;
+import runtime.ObjectMap;
+import runtime.ValueText;
+
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
 
 enum Direction {
 	Left;
@@ -25,7 +29,7 @@ class Main {
 		var entries = [];
 		for (entry in source)
 			entries.push(label(entry.key) + "=" + entry.value);
-		entries.sort(Reflect.compare);
+		std.Comparison.sort(entries);
 		return entries.join(",");
 	}
 
@@ -43,11 +47,11 @@ class Main {
 		explicit.set(second, 14);
 
 		var lines = [
-			describe(array, Std.string),
-			describe(ints, Std.string),
+			describe(array, ValueText.of),
+			describe(ints, ValueText.of),
 			describe(strings, key -> key),
-			describe(enums, Std.string),
-			describe(payloads, Std.string),
+			describe(enums, ValueText.of),
+			describe(payloads, ValueText.of),
 			describe(objects, key -> key.label),
 			describe(explicit, key -> key.label)
 		];
@@ -68,7 +72,7 @@ class Main {
 			total += key == first ? value : -value;
 		for (key => value in explicit)
 			total += key == first ? value : -value;
-		lines.push(Std.string(total));
+		lines.push(ValueText.of(total));
 
 		var keys = explicit.keys();
 		var values = explicit.iterator();
@@ -88,9 +92,9 @@ class Main {
 		lines.push(describe(copy, key -> key.label));
 
 		var held:KeyValueIterable<Int, Int> = array;
-		lines.push(describe(held, Std.string));
+		lines.push(describe(held, ValueText.of));
 		array.push(3);
-		lines.push(describe(held, Std.string));
+		lines.push(describe(held, ValueText.of));
 
 		// A stored structure comes back as the same object, as any reference value does.
 		var record = {count: 1};
@@ -99,7 +103,7 @@ class Main {
 		records.set(second, {count: 2});
 		var stored = records.get(first);
 		if (stored == null) {
-			Sys.exit(1);
+			exit(1);
 			return;
 		}
 		stored.count = 5;
@@ -107,13 +111,13 @@ class Main {
 		records.remove(first);
 		var remaining = records.get(second);
 		if (remaining == null) {
-			Sys.exit(1);
+			exit(1);
 			return;
 		}
 		lines.push(records.exists(first) + "," + remaining.count);
 		var recordMap:Map<Key, {count:Int}> = [first => record];
 		var fromMap = recordMap.get(first);
-		lines.push(Std.string(fromMap == record));
+		lines.push(ValueText.of(fromMap == record));
 
 		// Expected output from stock Haxe 4.3.7.
 		var expected = [
@@ -124,8 +128,8 @@ class Main {
 		];
 		#if eval
 		for (line in lines)
-			Sys.println(line);
+			println(line);
 		#end
-		Sys.exit(lines.join("\n") == expected.join("\n") ? 42 : 1);
+		exit(lines.join("\n") == expected.join("\n") ? 42 : 1);
 	}
 }

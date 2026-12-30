@@ -7,6 +7,8 @@
 // of them on the second probe only, having picked up some of `deepen`'s leftover
 // return addresses.
 
+import std.StackTrace;
+
 @:noReturn
 function fail():Void
 	throw "boom";
@@ -15,7 +17,7 @@ function probeStack():Int {
 	try {
 		fail();
 	} catch (e:Dynamic) {
-		return haxe.CallStack.exceptionStack().length;
+		return StackTrace.exceptionStack().length;
 	}
 }
 

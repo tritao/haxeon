@@ -36,7 +36,7 @@ class WasmGcClosureWarmEditMain {
 			var coldBytes = new WasmBackend().compile(coldIr, options).bytes;
 			if (warmBytes.compare(coldBytes) != 0)
 				throw 'Wasm GC warm closure signature differs from cold, inline=$inlining';
-			Sys.println('PASS: Wasm GC new closure signature warm equals cold, inline=$inlining');
+			println('PASS: Wasm GC new closure signature warm equals cold, inline=$inlining');
 		}
 	}
 }

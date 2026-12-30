@@ -1,6 +1,8 @@
 // `if (c) {} else f()` as the last thing in a switch branch or a block is a statement `if` with an empty block. The
 // parser tries an expression first at those places; there `{}` must not become an empty object (a conditional that
 // builds an object nobody wants). Where only a value can stand, `{}` stays an empty object.
+import runtime.DynamicAccess;
+
 function bump(hits:Array<Int>):Void
 	hits[0]++;
 
@@ -62,5 +64,5 @@ function main():Int {
 	var chosen:Dynamic = if (hits[0] > 100) {} else {extra: 10};
 	if (empty == null)
 		return 6;
-	return hits[0] + Std.int(Reflect.field(chosen, "extra"));
+	return hits[0] + Math.trunc(DynamicAccess.field(chosen, "extra"));
 }

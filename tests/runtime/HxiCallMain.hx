@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import platform.HostFiles;
+import std.Exception;
 import std.process.Environment;
 
 class HxiCallMain {

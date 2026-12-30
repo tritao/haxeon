@@ -38,15 +38,15 @@ class InterfaceOptionalArgumentsMain {
 		var result = compiler();
 		accept(result);
 		for (candidate in [result, compiler()]) {
-			reject(candidate, StringTools.replace(valid, "value(40)", "value()"), "E1008");
-			reject(candidate, StringTools.replace(valid, "value(40)", "value(40, 7)"), "E1009");
-			reject(candidate, StringTools.replace(valid, "value(40)", "value(40, null, 1)"), "E1008");
+			reject(candidate, valid.replace("value(40)", "value()"), "E1008");
+			reject(candidate, valid.replace("value(40)", "value(40, 7)"), "E1009");
+			reject(candidate, valid.replace("value(40)", "value(40, null, 1)"), "E1008");
 		}
 		// An implementation whose argument is optional where the interface's is required no longer conforms, as in Haxe.
-		result.update("Service.hx", StringTools.replace(declaration, "?suffix", "suffix"));
+		result.update("Service.hx", declaration.replace("?suffix", "suffix"));
 		reject(result, valid, "E1003");
 		result.update("Service.hx", declaration);
 		accept(result);
-		Sys.println("PASS: optional interface calls preserve metadata, runtime and cold/incremental rejection");
+		println("PASS: optional interface calls preserve metadata, runtime and cold/incremental rejection");
 	}
 }

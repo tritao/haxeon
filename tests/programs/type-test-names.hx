@@ -1,7 +1,7 @@
 // A type test names a runtime type (RuntimeTypes): `Int32` and `Float64` are `Int` and `Float` there too, a typedef names
 // what it stands for, and a core type, a class, an interface and an enum all test as they do by their own names. A number
-// that passes a test is still the number it was: an Int that `is Float` is still an Int. Std.isOfType, isExactType and
-// downcast take the type as a value and test as `is` does.
+// that passes a test is still the number it was: an Int that `is Float` is still an Int. A class held as a value
+// tests its exact type.
 typedef Count = Int;
 typedef Shape = Base;
 
@@ -28,12 +28,13 @@ function main():Int {
 	if (!(kind is Kind) || (object is Kind))
 		return 4;
 	var child:Dynamic = new Child();
-	if (!Std.isOfType(child, Shape) || !Std.isOfType(number, Count) || !Std.isOfType(number, Float64))
+	var baseClass = Base, childClass = Child;
+	if (!(child is Shape) || !(number is Count) || !(number is Float64))
 		return 7;
-	if (Std.isExactType(child, Base) || !Std.isExactType(child, Child))
+	if (baseClass.isExactInstance(child) || !childClass.isExactInstance(child))
 		return 8;
-	var named:Null<Named> = Std.downcast(child, Named), base:Null<Base> = Std.downcast(object, Shape);
-	if (named == null || base == null || Std.downcast(kind, Base) != null)
+	var named:Null<Named> = (child as? Named), base:Null<Base> = (object as? Shape);
+	if (named == null || base == null || (kind as? Base) != null)
 		return 9;
 	var whole:Dynamic = 7;
 	if (!(whole is Float))

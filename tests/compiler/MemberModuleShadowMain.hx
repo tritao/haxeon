@@ -22,12 +22,12 @@ class MemberModuleShadowMain {
 		compiler.update("Base.hx", base);
 		compiler.update("Main.hx", consumer);
 		check(compiler, 42);
-		compiler.update("Base.hx", StringTools.replace(base, "value=20", "value=19"));
+		compiler.update("Base.hx", base.replace("value=20", "value=19"));
 		check(compiler, 40);
-		compiler.update("Base.hx", StringTools.replace(base, "value+1", "value+2"));
+		compiler.update("Base.hx", base.replace("value+1", "value+2"));
 		check(compiler, 43);
 		compiler.update("Base.hx", base);
-		compiler.update("Main.hx", StringTools.replace(consumer, "return 100", "return 101"));
+		compiler.update("Main.hx", consumer.replace("return 100", "return 101"));
 		check(compiler, 42);
 		var rebound = new Compiler("stdlib");
 		var emptyBase = 'class Base { public function new() {} }';
@@ -41,7 +41,7 @@ class MemberModuleShadowMain {
 		check(rebound, 41);
 		rebound.update("Base.hx", emptyBase);
 		check(rebound, 42);
-		Sys.println("PASS: inherited fields and methods shadow module functions through incremental edits");
+		println("PASS: inherited fields and methods shadow module functions through incremental edits");
 	}
 
 	static function check(compiler:Compiler, expected:Int):Void {

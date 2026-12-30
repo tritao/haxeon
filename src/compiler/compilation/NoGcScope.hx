@@ -325,7 +325,7 @@ class NoGcScope {
 					islands.push(fn);
 			}
 		}
-		islands.sort((left, right) -> Reflect.compare(left.name, right.name));
+		islands.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		for (island in islands)
 			work.push(island);
 		drain();
@@ -895,11 +895,11 @@ class NoGcScope {
 		for (name in exports)
 			if (generated.exists(name))
 				roots.push(name);
-		made.sort((left, right) -> Reflect.compare(left.name, right.name));
+		made.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		for (owner in staticOwners.keys())
 			object(owner, false);
 		var names = [for (name in objects.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var program = mini(names),
 			known = current(),
 			laneTarget = IrValueLaneTarget.HashLink,
@@ -925,7 +925,7 @@ class NoGcScope {
 
 	function enumList():Array<IrEnum> {
 		var list = [for (declaration in usedEnums) declaration];
-		list.sort((left, right) -> Reflect.compare(left.name, right.name));
+		list.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return list;
 	}
 

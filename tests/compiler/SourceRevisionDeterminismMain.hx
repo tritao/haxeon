@@ -109,6 +109,6 @@ class SourceRevisionDeterminismMain {
 			}
 		}
 
-		Sys.println("PASS: initializer and default argument provenance matches cold compilation after source edits");
+		println("PASS: initializer and default argument provenance matches cold compilation after source edits");
 	}
 }

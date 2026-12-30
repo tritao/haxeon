@@ -12,33 +12,33 @@ class Main {
 	static function main():Void {
 		var squares = [];
 		fill(squares);
-		Sys.println(squares.join(","));
+		println(squares.join(","));
 
 		var rows = [];
 		var row = [];
 		row.push(3);
 		rows.push(row);
 		rows.push([4, 5]);
-		Sys.println(rows.length + " " + rows[0][0] + " " + rows[1][1]);
+		println(rows.length + " " + rows[0][0] + " " + rows[1][1]);
 
 		var doubled = [];
 		each([1, 2, 3], v -> doubled.push(v * 2));
-		Sys.println(doubled.join(","));
+		println(doubled.join(","));
 
 		var sources = [];
 		for (source in "a,b,a,c".split(","))
 			if (sources.indexOf(source) < 0)
 				sources.push(source);
-		Sys.println(sources.join("|"));
+		println(sources.join("|"));
 
 		var seen = [];
 		var had = seen.contains(3);
 		seen.push(3);
-		Sys.println(had + " " + seen.contains(3));
+		println(had + " " + seen.contains(3));
 
 		var words = [];
 		words.push("x");
 		words.unshift("w");
-		Sys.println(words.join("") + " " + words[0].byteLength());
+		println(words.join("") + " " + words[0].byteLength());
 	}
 }

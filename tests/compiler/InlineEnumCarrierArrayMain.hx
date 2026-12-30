@@ -1,4 +1,5 @@
 import compiler.CompileOptions;
+import compiler.core.DynamicJson;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -8,13 +9,17 @@ import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 /** Internal packet storage only: public source enum array descriptors are not activated. */
 class InlineEnumCarrierArrayMain {
 	static function tempRoot():String {
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		return root == null ? "/tmp" : root;
 	}
-	static final uniqueStem = "InlineEnumCarrierArrayMain-" + Std.random(0x7fffffff) + "-";
+	static final uniqueStem = "InlineEnumCarrierArrayMain-" + SystemRandom.next(0x7fffffff) + "-";
 	static function global(b:IrBuilder, name:String, type:IrType):IrValue {
 		var value = b.freshValue("v", type);
 		b.rowsIn(b.currentBlock()).plain(IrOpcode.GlobalGet, value, IrSymbol.of(name).id, IrPosition.generated("test"));
@@ -121,27 +126,28 @@ class InlineEnumCarrierArrayMain {
 			wasmGcAllocationCount: target == WasmGc,
 			wasmMemoryStats: target == Wasm32
 		}).bytes;
-		var path = tempRoot() + "/" + uniqueStem + "carrier-array-" + Std.string(target)
+		var path = tempRoot() + "/" + uniqueStem + "carrier-array-" + ValueText.of(target)
 			+ (target == HashLink ? ".hl" : ".wasm");
-		sys.io.File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		var js =
 			'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports,c=e.__allocation_count||e["haxeon.memory.allocation_count"];e.prepare();e.main();for(const n of [8,1024]){const before=c();for(let i=0;i<n;i++)if(e.main()!==42)throw Error("result");if(c()!==before)throw Error("carrier array boxing: "+(c()-before));}';
-		var child = new sys.io.Process(target == HashLink ? TestHashLink.vm() : "node", target == HashLink ? [path] : [
+		var child = new TestProcess(target == HashLink ? TestHashLink.vm() : "node", target == HashLink ? [path] : [
 			"-e",
 			js,
 			path
 		]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		sys.FileSystem.deleteFile(path);
-		if (code != (target == HashLink ? 42 : 0)) throw Std.string(target) + ": " + code + " " + output + " " + error;
+		HostFiles.deleteFile(path);
+		if (code != (target == HashLink ? 42 : 0))
+			throw ValueText.of(target) + ": " + code + " " + output + " " + error;
 		for (capture in captures) {
-			var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(capture.path));
-			sys.FileSystem.deleteFile(capture.path);
+			var census:Dynamic = DynamicJson.parse(HostFiles.readText(capture.path));
+			HostFiles.deleteFile(capture.path);
 			if (census.allocations != 0) throw "Carrier array allocation: " + census.allocations;
 		}
-		Sys.println("PASS: " + Std.string(target) + " carrier array leaves; zero allocations at 8/1024 calls");
+		println("PASS: " + ValueText.of(target) + " carrier array leaves; zero allocations at 8/1024 calls");
 	}
 }

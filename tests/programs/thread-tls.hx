@@ -1,6 +1,6 @@
-import sys.thread.Lock;
-import sys.thread.Thread;
-import sys.thread.Tls;
+import std.thread.Semaphore;
+import std.thread.Thread;
+import std.thread.ThreadLocal;
 
 class Counter {
 	public var count:Int = 0;
@@ -10,16 +10,16 @@ class Counter {
 
 // Thread-local values: each thread sees only its own, starting unset, and keeps it across calls.
 function main():Int {
-	var local = new Tls<Counter>();
+	var local = new ThreadLocal<Counter>();
 	if (local.value != null)
 		return 1;
 	var mine = new Counter();
 	local.value = mine;
 	var totals = [0, 0, 0, 0],
 		unset = [true, true, true, true],
-		done = new Lock();
+		done = new Semaphore();
 	for (t in 0...4)
-		Thread.create(() -> {
+		Thread.spawn("worker", () -> {
 			unset[t] = local.value == null;
 			var counter = new Counter();
 			local.value = counter;
@@ -32,7 +32,7 @@ function main():Int {
 			done.release();
 		});
 	for (_ in 0...4)
-		done.wait();
+		done.acquire();
 	for (t in 0...4)
 		if (!unset[t] || totals[t] != 10000)
 			return 2;

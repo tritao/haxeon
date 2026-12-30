@@ -29,8 +29,8 @@ class E {
 
 class Main {
 	static function main() {
-		Sys.println(A.a + " " + A.a2);
-		Sys.println(B.b + " " + B.c + " " + B.self);
-		Sys.println(C.c + " " + D.d + " " + E.e);
+		println(A.a + " " + A.a2);
+		println(B.b + " " + B.c + " " + B.self);
+		println(C.c + " " + D.d + " " + E.e);
 	}
 }

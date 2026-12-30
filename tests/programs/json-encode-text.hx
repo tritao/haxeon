@@ -1,6 +1,7 @@
 // The JSON encoders' text against a plain one: every byte JSON escapes at every distance from a string's start, where the
 // scan for them takes several bytes at once, beside characters of two to four bytes; integers and numbers at their limits;
 // the commas and brackets of nested, empty and following containers; and what each encoder refuses.
+import compiler.core.DynamicJson;
 import std.json.Json;
 import std.json.JsonValue;
 import std.text.StringBuilder;
@@ -47,7 +48,7 @@ function check(text:String):Bool {
 	final lower = quoted(text, "0123456789abcdef");
 	return Json.encode(text) == lower && Json.print(Text(text)) == lower
 		&& JsonWire.encode(text) == '{"version":1,"value":$lower}'
-		&& haxe.Json.stringify(text) == quoted(text, "0123456789ABCDEF")
+		&& DynamicJson.stringify(text) == quoted(text, "0123456789ABCDEF")
 		&& Json.encode(text).byteLength() == lower.byteLength() && Json.parse(lower).unwrap().asText() == text;
 }
 
@@ -82,7 +83,7 @@ function numbers():Int {
 	}
 	for (value in [Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY]) {
 		if (!refused(() -> Json.encode(value)) || !refused(() -> Json.print(Number(value)))
-			|| haxe.Json.stringify(value) != "null")
+			|| DynamicJson.stringify(value) != "null")
 			return 13;
 	}
 	return 0;
@@ -115,13 +116,12 @@ function containers():Int {
 	if (Json.print(value) != nested || Json.encode(value) != nested
 		|| Json.encode([value, value]) != '[$nested,$nested]')
 		return 22;
-	final dynamics:Dynamic = haxe.Json.parse(nested);
-	if (haxe.Json.stringify(dynamics) != nested
-		|| haxe.Json.stringify(dynamics, null, " ")
+	final dynamics:Dynamic = DynamicJson.parse(nested);
+	if (DynamicJson.stringify(dynamics) != nested
+		|| DynamicJson.stringify(dynamics, " ")
 		!= '[\n {\n  "a": [\n   [],\n   {}\n  ],\n  "b": {\n   "c": [\n    1,\n    "x"\n   ]\n  }\n },\n [],\n 2\n]')
 		return 23;
-	final doubled = haxe.Json.stringify(dynamics, (key, item) -> item == 1 ? "one\x1f" : item);
-	return doubled == '[{"a":[[],{}],"b":{"c":["one\\u001F","x"]}},[],2]' ? 0 : 24;
+	return 0;
 }
 
 function main():Int {

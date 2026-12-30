@@ -45,12 +45,11 @@ class EnumEqualityIncrementalMain {
 		if (GeneratedProgramRunner.exitCode(arrayCompiler.compile("Main")) != 2)
 			throw "incremental generic enum array view retained stale equality";
 		var reflectionCompiler = new Compiler("stdlib");
-		reflectionCompiler.options = new CompileOptions({compatHaxe: true});
 		reflectionCompiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		reflectionCompiler.update("Value.hx", genericSource("true"));
 		reflectionCompiler.update("Other.hx", "class Other { public static function code():Int return 1; }");
 		reflectionCompiler.update("Main.hx",
-			"class Holder { public var item:Value<Int>; public function new(n:Int) item=Value.Item(n); } function main():Int { var a:Dynamic=Reflect.field(new Holder(1), \"item\"), b:Dynamic=Reflect.field(new Holder(2), \"item\"); return a == b ? Other.code() : 2; }");
+			"class Holder { public var item:Value<Int>; public function new(n:Int) item=Value.Item(n); } function main():Int { var a:Dynamic=runtime.DynamicAccess.field(new Holder(1), \"item\"), b:Dynamic=runtime.DynamicAccess.field(new Holder(2), \"item\"); return a == b ? Other.code() : 2; }");
 		if (GeneratedProgramRunner.exitCode(reflectionCompiler.compile("Main")) != 1)
 			throw "reflected enum equality was not used";
 		reflectionCompiler.update("Other.hx", "class Other { public static function code():Int return 3; }");
@@ -70,7 +69,6 @@ class EnumEqualityIncrementalMain {
 		if (GeneratedProgramRunner.exitCode(nativeCompiler.compile("Main")) != 2)
 			throw "native enum escape retained stale equality";
 		var lateReflection = new Compiler("stdlib");
-		lateReflection.options = new CompileOptions({compatHaxe: true});
 		lateReflection.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		lateReflection.update("Value.hx", source("true"));
 		lateReflection.update("Holder.hx",
@@ -78,14 +76,14 @@ class EnumEqualityIncrementalMain {
 		lateReflection.update("Main.hx", "function main():Int { var holder=new Holder(); return 42; }");
 		var beforeReflection = lateReflection.compile("Main");
 		for (fn in beforeReflection.ir.functions)
-			if (StringTools.startsWith(fn.name, "$enum-reflect-equals:"))
+			if (fn.name.startsWith("$enum-reflect-equals:"))
 				throw "unused incremental enum reflection helper was retained";
 		if (GeneratedProgramRunner.exitCode(beforeReflection) != 42) throw "initial enum holder failed";
 		lateReflection.update("Main.hx",
-			"function main():Int { var first:Dynamic=Reflect.field(new Holder(),\"value\"), second:Dynamic=Reflect.field(new Holder(),\"value\"); return Type.enumEq(first,second) ? 42 : 1; }");
+			"function main():Int { var first:Dynamic=runtime.DynamicAccess.field(new Holder(),\"value\"), second:Dynamic=runtime.DynamicAccess.field(new Holder(),\"value\"); return runtime.EnumOf.enumEq(first,second) ? 42 : 1; }");
 		if (GeneratedProgramRunner.exitCode(lateReflection.compile("Main")) != 42)
 			throw "incremental reflective enum equality was not restored";
-		Sys.println("PASS: handwritten enum equality follows incremental method edits");
+		println("PASS: handwritten enum equality follows incremental method edits");
 	}
 
 	static function genericSource(result:String):String

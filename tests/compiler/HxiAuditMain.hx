@@ -14,7 +14,7 @@ class HxiAuditMain {
 				"portable-abi32");
 		if (!portable.identical || portable.issues.length != 0)
 			throw "portable ABI fixture should pass";
-		var longName = StringTools.rpad("audit", "x", 61);
+		var longName = "audit".padEnd(61, "x");
 		if (!HxiAudit.audit("tests/ffi/audit_portable.h", targets, ["tests/ffi"], "portable-abi64", "audit",
 			longName).identical)
 			throw "target spelling should not affect layout during a portable ABI comparison";
@@ -39,7 +39,7 @@ class HxiAuditMain {
 			"canonical.documentation.get(\"audit_open\")").raw.contains("fixture handle"))
 			throw "canonical audit output should preserve Doxygen comments";
 		checkParts(targets);
-		Sys.println("PASS: C header ABI audit compares normalized target models");
+		println("PASS: C header ABI audit compares normalized target models");
 	}
 
 	/** One header may be two interfaces: a filter picks each part's declarations, and leaves a dependency's to it. */
@@ -55,7 +55,7 @@ class HxiAuditMain {
 			filter = new CDeclarationFilter([], ["*"], owned),
 			rest = part(header, filter, null, ["base"]);
 		if (rest.declarations.length != 2
-			|| Lambda.exists(rest.declarations, value -> HxiAudit.declarationName(value) == "audit_options"))
+			|| rest.declarations.any(value -> HxiAudit.declarationName(value) == "audit_options"))
 			throw "what a dependency declares should be left to it";
 		if (!HxiAudit.audit(header, targets, ["tests/ffi"], "portable-abi64", "audit", "rest", ["base"], null, [base],
 			null, filter).identical)

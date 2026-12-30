@@ -42,7 +42,7 @@ class LiveHostPatchMain {
 				"--root=" + rootDirectory,
 				"--output="
 					+ path
-			].concat(live ? ["--live"] : ["--compat=haxe"]).concat(sources)),
+			].concat(live ? ["--live"] : []).concat(sources)),
 				_ -> {}, live ? session : new CompilerSession());
 		write(1);
 		build(output, "Main", root, [main], true);

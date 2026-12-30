@@ -1321,7 +1321,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		function appendSorted(generated:Map<String, TypedFunction>):Void {
 			var names = [for (name in generated.keys()) name];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			for (name in names) {
 				var fn = generated.get(name);
 				if (fn != null)
@@ -1332,7 +1332,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		appendSorted(rawMethods);
 		appendSorted(codecs);
 		var adapterNames = [for (sym in enumAdapters.keys()) sym.name()];
-		adapterNames.sort(Reflect.compare);
+		std.Comparison.sort(adapterNames);
 		// An adapter the code typed again asked for again replaces the one carried from the previous program
 		// (`ProgramTyperReuse.takeFromPrevious`), so the program lists it once, where a fresh build lists it.
 		var position = typedClasses.length;
@@ -2058,7 +2058,7 @@ class ReachedBodies {
 			}
 		// Threads give the names in any order; what is typed for them must not depend on it.
 		var names = [for (name in result.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return [for (name in names) name => true];
 	}
 }

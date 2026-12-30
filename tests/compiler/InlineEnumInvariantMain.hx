@@ -5,6 +5,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrVerifier;
+import runtime.ValueText;
 
 /** A missed physical rewrite must fail even when it occurs in an unselected cached body. */
 class InlineEnumInvariantMain {
@@ -71,7 +72,7 @@ class InlineEnumInvariantMain {
 					mismatched.functions[index] = adapterBody.finish("adapter", Bool,
 					ClosureAdapter(targetClosure, targetClosure), null, false, Reachable);
 				var mismatchError = "";
-				try IrVerifier.verify(mismatched) catch (failure:Dynamic) mismatchError = Std.string(failure);
+				try IrVerifier.verify(mismatched) catch (failure:Dynamic) mismatchError = ValueText.of(failure);
 				if (!mismatchError.contains("Inline value storage requires a logical cast adapter"))
 					throw 'Mismatched closure kind was not rejected: $mismatchError';
 				var unadapted = copy(base), badCast = new IrBuilder(), badClosure = badCast.argument("closure", Dyn);
@@ -79,7 +80,7 @@ class InlineEnumInvariantMain {
 				badCast.returnValue(badCast.constInt(42));
 				unadapted.functions.push(badCast.finish("unadaptedClosureCast", I32, Ordinary));
 				var badCastError = "";
-				try IrVerifier.verify(unadapted) catch (failure:Dynamic) badCastError = Std.string(failure);
+				try IrVerifier.verify(unadapted) catch (failure:Dynamic) badCastError = ValueText.of(failure);
 				if (!badCastError.contains("Inline value storage requires a logical cast adapter"))
 					throw 'Unadapted closure cast was not rejected for $target inline=$inlineEnabled: $badCastError';
 				var containers = copy(base), valid = new IrBuilder();
@@ -183,11 +184,11 @@ class InlineEnumInvariantMain {
 					try
 						IrVerifier.verifyFunctions(bad, ["main" => true])
 					catch (failure:Dynamic)
-						error = Std.string(failure);
+						error = ValueText.of(failure);
 					if (!error.contains('IR inline enum "E" retains nominal value storage'))
 						throw 'Missing invariant for $target inline=$inlineEnabled case=$kind: $error';
 				}
 			}
-		Sys.println("PASS: inline enum operands, outputs, phis, fields, signatures and non-array descriptors fail closed on all targets/inlining modes");
+		println("PASS: inline enum operands, outputs, phis, fields, signatures and non-array descriptors fail closed on all targets/inlining modes");
 	}
 }

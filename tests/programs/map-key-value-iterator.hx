@@ -1,5 +1,10 @@
 // Haxe's key/value iteration: `keyValueIterator()` on maps with String, Int and enum keys and on arrays, as an iterator
 // object, in loops and comprehensions, and through `KeyValueIterator` and `KeyValueIterable` parameters.
+import runtime.ValueText;
+
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
+
 enum Item {
 	First;
 	Second;
@@ -17,7 +22,7 @@ class Main {
 		var parts = [];
 		for (entry in entries)
 			parts.push(show(entry.key) + "=" + entry.value);
-		parts.sort(Reflect.compare);
+		std.Comparison.sort(parts);
 		return parts.join(",");
 	}
 
@@ -31,7 +36,7 @@ class Main {
 	static final lines:Array<String> = [];
 
 	static function println(line:Dynamic):Void
-		lines.push(Std.string(line));
+		lines.push(ValueText.of(line));
 
 	static function main() {
 		var names = new Map<String, Int>();
@@ -44,18 +49,18 @@ class Main {
 			seen.push(entry.key);
 			total += entry.value;
 		}
-		seen.sort(Reflect.compare);
+		std.Comparison.sort(seen);
 		println(seen.join(",") + " " + total);
 
 		var numbers = [3 => "three", 1 => "one", 2 => "two"];
 		var keys = [];
 		for (key => value in numbers.keyValueIterator())
 			keys.push(key + ":" + value);
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		println(keys.join(","));
-		println(describe(numbers.keyValueIterator(), key -> Std.string(key * 10)));
+		println(describe(numbers.keyValueIterator(), key -> ValueText.of(key * 10)));
 		var listed = [for (key => value in numbers.keyValueIterator()) if (key != 2) value + key];
-		listed.sort(Reflect.compare);
+		std.Comparison.sort(listed);
 		println(listed.join(","));
 		var inverted = [for (key => value in numbers.keyValueIterator()) value => key];
 		println(inverted["two"]);
@@ -103,6 +108,6 @@ class Main {
 			"left,right 42", "1:one,2:two,3:three", "10=one,20=two,30=three", "one1,three3", "2", "12",
 			"first=1,second=2", "52", "false", "0x true", "0x1y2z", "#0=x,#1=y,#2=z", "3 5"
 		];
-		Sys.exit(lines.join("\n") == expected.join("\n") ? 42 : 1);
+		exit(lines.join("\n") == expected.join("\n") ? 42 : 1);
 	}
 }

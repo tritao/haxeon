@@ -27,21 +27,12 @@ endfunction()
 # Compiles the sources to `output` with `compiler`, or stops the script.
 function(compile_with compiler output)
   set(before --build-mode=release --entry=compiler.driver.CompilerMain)
-  set(after --root=src --root=stdlib --root=stdlib/compat "--sources-file=${sources_file}")
+  set(after --root=src --root=stdlib "--sources-file=${sources_file}")
   say("[bootstrap] ${HL} ${compiler} -> ${output}")
   execute_process(
-    COMMAND "${HL}" --gc-full-only "${compiler}" "--output=${output}" ${before} --compat=haxe ${after}
+    COMMAND "${HL}" --gc-full-only "${compiler}" "--output=${output}" ${before} ${after}
     WORKING_DIRECTORY "${repository}"
-    RESULT_VARIABLE status
-    ERROR_VARIABLE errors
-    ECHO_ERROR_VARIABLE)
-  # A stage0 compiler older than the option refuses it, and compiles these sources without it.
-  if(NOT status EQUAL 0 AND errors MATCHES "Unknown compiler option \"--compat=haxe\"")
-    execute_process(
-      COMMAND "${HL}" --gc-full-only "${compiler}" "--output=${output}" ${before} ${after}
-      WORKING_DIRECTORY "${repository}"
-      RESULT_VARIABLE status)
-  endif()
+    RESULT_VARIABLE status)
   if(NOT status EQUAL 0)
     message(FATAL_ERROR "HashLink compiler failed (${status}): ${compiler} -> ${output}")
   endif()

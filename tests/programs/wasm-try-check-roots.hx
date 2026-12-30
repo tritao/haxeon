@@ -91,7 +91,7 @@ function nested(values:Array<Int>):Int {
 				kept.label = holder.label;
 				holder.label = null;
 				total += values[round + values.length];
-			} catch (error:String) {
+			} catch (error:Int) {
 				return 0;
 			}
 		} catch (error:Dynamic) {

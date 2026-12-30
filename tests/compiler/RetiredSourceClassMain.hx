@@ -48,6 +48,6 @@ class RetiredSourceClassMain {
 	static function main():Void {
 		checkEdit(false);
 		checkEdit(true);
-		Sys.println("PASS: warm edits discard retired source classes");
+		println("PASS: warm edits discard retired source classes");
 	}
 }

@@ -17,6 +17,6 @@ class Main {
 				total += x;
 			return total;
 		};
-		Sys.println(g() + "," + h());
+		println(g() + "," + h());
 	}
 }

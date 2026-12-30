@@ -84,7 +84,7 @@ class LifetimeGroupsMain {
 		expect(LifetimeGroups.groupOf(groups, specialization) == "tree",
 			"a specialization takes its declaration's group");
 		expect(LifetimeGroups.groupOf(groups, "Pairs") == null, "a type names a group only by its own declaration");
-		Sys.println("PASS: lifetime groups are checked, and a generic class's specializations take its group");
+		println("PASS: lifetime groups are checked, and a generic class's specializations take its group");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

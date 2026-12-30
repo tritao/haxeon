@@ -63,7 +63,7 @@ class UnboundLocalsMain {
 		for (local in analyze(program))
 			if (local.name == "a" && local.span.file.lineColumnAt(local.span.start).line != 8)
 				throw 'Local "a" is reported at the wrong place';
-		Sys.println("PASS: the typer records the locals that settle to Dynamic, and none of a failed body");
+		println("PASS: the typer records the locals that settle to Dynamic, and none of a failed body");
 	}
 
 	static function compiler():Compiler {
@@ -83,12 +83,12 @@ class UnboundLocalsMain {
 		for (local in locals)
 			if (result.indexOf(local.name) < 0)
 				result.push(local.name);
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 
 	static function expect(label:String, actual:Array<String>, expected:Array<String>):Void {
-		expected.sort(Reflect.compare);
+		std.Comparison.sort(expected);
 		if (actual.join(",") != expected.join(","))
 			throw '$label: expected unbound locals [${expected.join(", ")}], got [${actual.join(", ")}]';
 	}

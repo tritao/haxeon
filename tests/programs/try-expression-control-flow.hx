@@ -1,7 +1,9 @@
 // In a try expression, a return, break or continue in a catch leaves the enclosing function or loop, as in Haxe, and the
 // expression's value is the try's or the catch's.
+import runtime.NumberText;
+
 function parse(text:String):Int {
-	var value = Std.parseInt(text);
+	var value = NumberText.parseIntPrefix(text);
 	if (value == null)
 		throw 'not a number: $text';
 	return value;

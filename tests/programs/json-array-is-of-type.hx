@@ -1,4 +1,5 @@
-import haxe.Json;
+import compiler.core.DynamicJson;
+import runtime.DynamicAccess;
 import std.wire.JsonWire;
 
 @:wire
@@ -10,21 +11,21 @@ class Record {
 }
 
 function main():Int {
-	var raw:Dynamic = Json.parse('[{"value":42}]');
-	if (!Std.isOfType(raw, Array))
+	var raw:Dynamic = DynamicJson.parse('[{"value":42}]');
+	if (!(raw is Array))
 		return 1;
-	var parsed:Dynamic = Reflect.field(Json.parse('{"items":[{"value":42}]}'), "items");
-	if (!Std.isOfType(parsed, Array))
+	var parsed:Dynamic = DynamicAccess.field(DynamicJson.parse('{"items":[{"value":42}]}'), "items");
+	if (!(parsed is Array))
 		return 2;
 	var record:Record =
 		JsonWire.decode<Record>(JsonWire.encode(new Record([42]))).unwrap();
 	var items = record.items;
 	var decoded:Dynamic = items;
-	if (!Std.isOfType(decoded, Array))
+	if (!(decoded is Array))
 		return 3;
 	var roundtrip:Record = JsonWire.decode<Record>(JsonWire.encode(record)).unwrap();
 	var boxed:Dynamic = roundtrip.items;
-	if (!Std.isOfType(boxed, Array))
+	if (!(boxed is Array))
 		return 4;
 	return roundtrip.items[0];
 }

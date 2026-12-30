@@ -50,7 +50,7 @@ function main():Int { var t = new T(); return t.pure(1) + t.dispatch(new Heavy()
 		for (row in rows)
 			if (row.root == root) {
 				var list = [for (finding in row.findings) finding.kind];
-				list.sort(Reflect.compare);
+				std.Comparison.sort(list);
 				return list.join(",");
 			}
 		throw "missing root " + root;
@@ -116,6 +116,6 @@ function main():Int { var t = new T(); return t.pure(1) + t.dispatch(new Heavy()
 		for (i in 0...program.functions.length)
 			expect(before[i].compare(IrBodyCodec.encode(program.functions[i])) == 0,
 				"the report does not change IR");
-		Sys.println("PASS: allocation report follows calls, overrides and interfaces without changing IR");
+		println("PASS: allocation report follows calls, overrides and interfaces without changing IR");
 	}
 }

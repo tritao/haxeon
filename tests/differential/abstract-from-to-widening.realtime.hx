@@ -75,35 +75,35 @@ class Main {
 
 	static function main() {
 		var literal:Root = 81;
-		Sys.println(literal.sqrt());
+		println(literal.sqrt());
 		var count = 16;
 		var fromLocal:Root = count;
-		Sys.println(fromLocal.sqrt());
-		Sys.println(root(25).sqrt());
+		println(fromLocal.sqrt());
+		println(root(25).sqrt());
 		var roots:Array<Root> = [1, 2.5];
-		Sys.println(roots[0].sqrt() + roots[1]);
+		println(roots[0].sqrt() + roots[1]);
 		var asFloat:Float = literal;
-		Sys.println(asFloat);
+		println(asFloat);
 		var meters:Meters = 3;
-		Sys.println((meters:Float));
+		println((meters:Float));
 		var fromInt:Meters = count;
 		var read:Float = fromInt;
-		Sys.println(read);
-		Sys.println(half(meters));
+		println(read);
+		println(half(meters));
 		var items = new Count(7);
 		var widened:Float = items;
-		Sys.println(widened);
-		Sys.println(half(items));
+		println(widened);
+		println(half(items));
 		var word = new Word("abcd");
 		var size:Float = word;
-		Sys.println(size);
-		Sys.println(half(word));
+		println(size);
+		println(half(word));
 		var unscaled:Unscaled = 2;
 		var scaled:Scaled = unscaled;
-		Sys.println(scaled.get());
+		println(scaled.get());
 		var holder:Holder = new Derived();
-		Sys.println(holder.describe());
+		println(holder.describe());
 		var tag:Tag = new Derived();
-		Sys.println(tag.describe());
+		println(tag.describe());
 	}
 }

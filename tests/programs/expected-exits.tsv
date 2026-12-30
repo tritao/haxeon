@@ -4,23 +4,20 @@ defer-exception-stack	42
 loop-carried-fields	42
 rethrow-exception-stack	42
 add	42
-json-decoded-object-array	42
-json-encode-text	42
-json-typed-object-array	42
+json-decoded-object-array	42	src
+json-encode-text	42	src
+json-typed-object-array	42	src
 bytes-view	42
 bytes-blit	42
 sha256	42
 sha256-string-digests	42
 string-from-char-code-supplementary	42
 loop-phi-parallel	42
-bytes-codec	42
 messagepack-codec	42
 messagepack-generated	43
 messagepack-wire	42
 messagepack-malformed	42
 messagepack-interop	42
-bytes-stream-edge	42
-bytes-stream-float	42
 call-many	42
 function-call	42
 function-value	42
@@ -52,7 +49,7 @@ member-range	42
 trailing-object-comma	42
 quoted-object-field	42
 object-literal-empty-branch	42
-path-extension	42
+path-extension	42	src
 block-comprehension	42
 transparent-abstract	42
 computed-field-assignment	42
@@ -79,7 +76,7 @@ string-concat-mixed	42
 string-split	42
 string-split-edge	42
 reflect-compare-sort	42
-reflect-delete-field	42
+reflect-delete-field	42	src
 reflect-delete-typed-field	42
 reflect-string-fields	42
 reflect-field-name-collisions	42
@@ -89,7 +86,6 @@ comprehension-block-filter	42
 sys-exit	42
 array-write-out-of-range	42
 date-runtime	42
-sys-runtime	42
 sys-println-dynamic	42
 callback-method	42
 bound-method	42
@@ -150,7 +146,6 @@ map-basic	42
 map-int	42
 map-primitive-types	42
 map-object	42
-haxe-ds-maps	42
 hashmap-compact-table	42
 object-map-identity-table	42
 object-map-remove	42
@@ -312,9 +307,7 @@ throw-lambda	52
 # Std-port syntax: implicit enum abstract values, unqualified enum abstract cases, block initializers, @:isVar, iterator() loops.
 std-port-syntax	42
 # Xml parses, queries, and prints URDF-like documents.
-xml-urdf	42
 # Xml reports parse errors with positions and edits node trees.
-xml-edit-errors	42
 local-function-defaults	42
 enum-abstract-switch	42
 range-counted-loop	22
@@ -353,11 +346,8 @@ compound-shift-assign	42
 field-initializer-dynamic	42
 interface-is-of-type	42
 stdlib-runtime-helpers	42
-ereg-patterns	42
-ereg-engine	42
 virtual-call-without-implementors	42
 switch-branch-if-without-else	42
-lambda-count	42
 nullable-numeric-equality	42
 function-value-optional-arguments	42
 function-value-int-float	42
@@ -365,7 +355,6 @@ function-value-nullable-int	42
 arrow-block-value	42
 comprehension-if-else	42
 index-assignment-expression	42
-bytes-buffer	42
 reflect-copy-typed-record	42
 reflect-copy-object-layout	42
 array-enum-lookup	42
@@ -373,7 +362,6 @@ terminated-assignment	42
 interface-optional-arguments	42
 generic-callable-abi	42
 string-ordering	42
-bytes-buffer-snapshot	42
 try-typed-interface	42
 std-is-of-type-interface-dynamic	42
 dynamic-field-access	42
@@ -394,7 +382,6 @@ static-field-null-narrowing	42
 try-expression-void-context	42
 try-expression-block-end	42
 dynamic-number-cast	42
-sort-reflect-compare	42
 reflect-object-dispatch	42
 captured-uninitialized-local	42
 captured-default-parameter	42
@@ -424,7 +411,6 @@ modulo-precedence	42
 math-sqrt	42
 loop-live-across-calls	42
 int-const-divide	42
-ereg-split-offsets	42
 dynamic-unbox	42
 dynamic-value-text	42
 nullable-primitives	42
@@ -443,7 +429,6 @@ array-fused-shrink	42
 jit-call-save	42
 jit-loop-constants	42
 jit-phi-coalescing	42
-thread-stand-ins	42
 captured-receiver-reassigned	42
 empty-literal-inference	42
 abstract-underlying-this	42
@@ -456,14 +441,12 @@ native-float32-casts	42
 counted-array-loops	42
 dead-pure-values	42
 closure-signature-adapters	42
-base64-decode	42
 receiver-check-elision	42
 non-null-facts	42
 non-null-arguments	42
 null-dereferences-caught	42
 field-forwarding-blocks	42
 jump-threading	42
-bytes-ascii-decode	42
 jit-inline-allocation	42
 jit-boxed-allocation	42
 gc-shared-graph	42
@@ -492,7 +475,7 @@ nullable-concrete-interfaces	42
 dynamic-equality-semantics	42
 enum-eq-structural	42
 array-last-index-of	42
-json-utf8-parser	42
+json-utf8-parser	42	src
 switch-expression-loop-control	0
 known-null-field	42
 final-field-branch-flow	42
@@ -501,7 +484,7 @@ string-concat-null	42
 abstract-from-nullable	42
 generic-dynamic-argument	42
 enum-equality	42
-gc-dump-paths	42
+gc-dump-paths	42	src
 structural-ops	42
 inherited-closure-inline	42
 struct-immutable-copy	42
@@ -576,7 +559,7 @@ enum-dynamic-writes	42
 enum-dynamic-allocations	42
 enum-native-fallback	42
 struct-array-iterator-escape	42
-struct-array-reflection-escape	42
+struct-array-reflection-escape	42	src
 struct-array-string-escape	42
 hash-float-extremes	42
 hash-float-dependency	42
@@ -624,7 +607,7 @@ struct-array-push-growth	42
 struct-array-word-access	42
 reactive-write-scope	42
 struct-array-dynamic-store	42
-struct-in-dynamic	42
+struct-in-dynamic	42	src
 dynamic-wrong-references	42
 dynamic-store-value	42
 never-statements	42
@@ -646,7 +629,7 @@ value-interface-helper-reuse	42
 arrow-assignment-body	42
 arrow-try-value	42
 abstract-from-float-int	42
-json-array-is-of-type	42
+json-array-is-of-type	42	src
 helper-ownership-struct-hash	42
 helper-ownership-enum-equality	42
 helper-ownership-struct-equality	42
@@ -689,27 +672,20 @@ nullable-enum-abstract-switch	42
 try-catch-local-writes	42
 generic-override-bridge	42
 haxe-syntax-forms	42
-stdlib-path-systools	42
-stdlib-io-sockets	42
 enum-constructor-equality	42
-stdlib-stat	42
 stdlib-fphelper	42
 catch-enum	42
-stdlib-file-streams	42
-stdlib-process	42
 enum-constants	42
 gc-stats	42
-dynamic-object-empty-array	42
+dynamic-object-empty-array	42	src
 bytes-to-hex	42
 bytes-access	42
 statement-metadata	42
-int32-ucompare	42
 int64-low-high	42
 int64-literals-methods	42
 int64-mul-div	42
 int64-shifts	42
 int64-ucompare	42
-date-tools	42
 local-inference-reach	42
 try-expression-control-flow	42
 std-parse-int	42
@@ -755,7 +731,6 @@ extern-native-members	42
 open-literal-helpers	42
 conformance-own-members	42
 bytes-bounds	42
-bytes-encoding	42
 conditional-lambda-dynamic-argument	42
 nested-call-stack	42
 uncaught-inlined-stack	1
@@ -816,11 +791,11 @@ typedef-class-constructor	42
 is-of-type-unnamed-interface	42
 std-fs-watch	42
 std-file-lock	42
-std-input-files	42
-std-process	42
+std-input-files	42	src
+std-process	42	src
 std-secure-random	42
 std-thread	42
-std-thread-stack-overflow	42
+std-thread-stack-overflow	42	src
 map-walk-threads	42
 std-io	42
 std-json	42
@@ -885,7 +860,7 @@ declared-string-methods	42
 declared-map-methods	42
 null-valued-blocks	42
 nullable-string-patterns	42
-int-is-float	42
+int-is-float	42	src
 int64-conversions	42
 no-return-call-value	42
 nullable-scalar-fields	42
@@ -927,7 +902,7 @@ class-id-type-tests	42
 enum-text	42
 dispatch-entry-null-receiver	42
 interface-view-allocations	42
-nested-array-views	42
+nested-array-views	42	src
 builtin-statics	42
 std-text-parse-allocations	42
 std-events	42

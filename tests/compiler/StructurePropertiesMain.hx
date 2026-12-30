@@ -132,7 +132,7 @@ class StructurePropertiesMain {
 		// Formatter preservation
 		checkFormatter();
 
-		Sys.println("PASS: accessor fields in structures are checked, ordered, reused, and formatted cleanly");
+		println("PASS: accessor fields in structures are checked, ordered, reused, and formatted cleanly");
 	}
 
 	static function checkNullSafety():Void {

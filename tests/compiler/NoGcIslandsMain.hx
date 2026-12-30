@@ -3,6 +3,11 @@ import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.Diagnostic;
+import compiler.core.DynamicJson;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.fs.Files;
 
 /**
  * docs/design/NO_GC_ISLANDS.md: a function declared `@:noGc`, itself or by its type, allocates nothing on the collector's heap and
@@ -211,7 +216,7 @@ class NoGcIslandsMain {
 		auditedAgain();
 		auditedInChecks();
 		for (name in PROGRAMS)
-			checksAlike(name, sys.io.File.getContent('tests/programs/$name.hx'), null);
+			checksAlike(name, HostFiles.readText('tests/programs/$name.hx'), null);
 		auditedInOneSession();
 		judgedAlone();
 		editorWithClosures();
@@ -221,7 +226,7 @@ class NoGcIslandsMain {
 		liveBoxes();
 		if (wrong.length > 0)
 			throw wrong.join("\n");
-		Sys.println("PASS: E1038 names each use in a @:noGc function that could allocate on the collector's heap");
+		println("PASS: E1038 names each use in a @:noGc function that could allocate on the collector's heap");
 	}
 
 	/** Programs with islands that build and count what they allocate. */
@@ -347,21 +352,21 @@ class NoGcIslandsMain {
 					};
 					compiler.update("Main.hx", source(program));
 					var bytes = BackendArtifacts.wasm(compiler.compile("Main").artifact).bytes,
-						directory = Sys.getCwd() + "/out/test-tools";
-					if (!sys.FileSystem.exists(directory))
-						sys.FileSystem.createDirectory(directory);
-					var path = '$directory/no-gc-islands-$target-$development-${Std.random(0x7fffffff)}.wasm';
-					sys.io.File.saveBytes(path, bytes);
+						directory = Files.workingDirectory().toString() + "/out/test-tools";
+					if (!HostFiles.exists(directory))
+						HostFiles.createDirectory(directory);
+					var path = '$directory/no-gc-islands-$target-$development-${SystemRandom.next(0x7fffffff)}.wasm';
+					HostFiles.writeBytes(path, bytes);
 					// The first round makes what a program makes once, as the runtime's own state.
 					var script =
 						'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
 						+ 'e.main();const c=e.__allocation_count||e["haxeon.memory.allocation_count"];let bad=0;'
-						+ 'for(const name of ${haxe.Json.stringify(names)}){const f=e[name]||e["Main."+name];f(0);const before=c();'
+						+ 'for(const name of ${DynamicJson.stringify(names)}){const f=e[name]||e["Main."+name];f(0);const before=c();'
 						+ 'for(let at=0;at<50;at++)if(!Number.isFinite(f(at)))throw Error(name);const made=c()-before;'
 						+ 'if(made!==0){bad++;console.error(name+" made "+made+" objects");}}const box=e.boxed||e["Main.boxed"];box(0);const before=c();'
 						+ 'box(1);if(c()===before)throw Error("nothing is counted");process.exit(bad?1:0);';
-					var status = Sys.command("node", ["-e", script, path]);
-					sys.FileSystem.deleteFile(path);
+					var status = ProcessStatus.run("node", ["-e", script, path]);
+					HostFiles.deleteFile(path);
 					if (status != 0)
 						wrong.push('allocates on $target, development $development');
 				}
@@ -618,12 +623,14 @@ class NoGcIslandsMain {
 		},
 		{
 			what: "an enum in a structure other code prints",
-			islands: TURNED + "\n@:keep function printed(at:Int):String return Std.string({turn: turned(at)});",
+			islands: TURNED
+				+ "\n@:keep function printed(at:Int):String return runtime.ValueText.of({turn: turned(at)});",
 			whole: [1, 2]
 		},
 		{
 			what: "an enum where other code reads enums by reflection",
-			islands: TURNED + "\n@:keep function named(value:Dynamic):Bool return Type.getEnum(value) == null;",
+			islands: TURNED
+				+ "\n@:keep function named(value:Dynamic):Bool return runtime.EnumOf.enumOf(value) == null;",
 			whole: [1, 2]
 		},
 		{
@@ -662,13 +669,12 @@ class NoGcIslandsMain {
 		for (judged in JUDGED) {
 			var check = new Compiler("stdlib"), both = new Compiler("stdlib"), build = new Compiler("stdlib");
 			for (compiler in [check, both, build]) {
-				compiler.options = new CompileOptions({checkReuse: compiler == both, compatHaxe: true});
-				compiler.addSourceRoot("stdlib/compat");
+				compiler.options = new CompileOptions({checkReuse: compiler == both});
 			}
 			for (edit in 0...2) {
 				var text = SURROUNDINGS + "\n"
 					+ judged.islands.split("at:Int):Float return").join('at:Int):Float return $edit + ')
-					+ "\nfunction main():Int return Std.int(island(3));";
+					+ "\nfunction main():Int return Math.trunc(island(3));";
 				for (compiler in [check, both, build])
 					compiler.update("Main.hx", text);
 				var built = failure(build),
@@ -685,7 +691,7 @@ class NoGcIslandsMain {
 					var again = checked(both, "Main", []);
 					if ((again == null ? null : again.format()) != expected)
 						wrong.push('${judged.what}: both ways say ${again == null ? "nothing" : again.format()}, the build ${expected ?? "nothing"}');
-				} catch (error:haxe.Exception)
+				} catch (error:Exception)
 					wrong.push('${judged.what}: ${error.message}');
 			}
 		}

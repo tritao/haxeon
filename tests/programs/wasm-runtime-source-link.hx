@@ -3,7 +3,7 @@ import runtime.FloatTextTableData;
 import runtime.RuntimeData;
 
 function main():Int {
-	var padded = StringTools.rpad("A", "bc", 5);
+	var padded = "A".padEnd(5, "bc");
 	var exponent = FloatBits.toInt64(1.0) >>> 52;
 	var tableAddress = FloatTextTableData.address();
 	var tableShape = FloatTextTableData.MAX_EXPONENT - FloatTextTableData.MIN_EXPONENT + 1 == 696;

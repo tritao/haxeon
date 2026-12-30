@@ -65,14 +65,14 @@ class SpecializationMembersMain {
 		},
 		{
 			name: "reflection",
-			body: "var b:Dynamic = new Box<Int>(3); var name = 'cha' + 'ined'; var method:Dynamic = Reflect.field(b, name); return method();",
+			body: "var b:Dynamic = new Box<Int>(3); var name = 'cha' + 'ined'; var method:Dynamic = runtime.DynamicAccess.field(b, name); return method();",
 			exit: 5,
 			present: ["Box[layout]<Int>.chained", "Box[layout]<Int>.extra"],
 			absent: []
 		},
 		{
 			name: "string",
-			body: "var b:Dynamic = new Box<Int>(3); return Std.string(b) == 'box' ? 1 : 0;",
+			body: "var b:Dynamic = new Box<Int>(3); return runtime.ValueText.of(b) == 'box' ? 1 : 0;",
 			exit: 1,
 			present: ["Box[layout]<Int>.toString"],
 			absent: ["Box[layout]<Int>.extra", "Box[layout]<Int>.chained"]
@@ -112,7 +112,7 @@ class SpecializationMembersMain {
 					throw '$context: the warm build differs from a fresh one: ${difference(names, expected)}';
 			}
 		}
-		Sys.println("PASS: specializations type only the members their program reaches");
+		println("PASS: specializations type only the members their program reaches");
 	}
 
 	static function session(live:Bool):Compiler {
@@ -121,8 +121,7 @@ class SpecializationMembersMain {
 		compiler.options = new compiler.CompileOptions({
 			inlining: false,
 			checkReuse: true,
-			keepSession: true,
-			compatHaxe: true
+			keepSession: true
 		});
 		compiler.update("Box.hx", BOX);
 		return compiler;
@@ -133,13 +132,13 @@ class SpecializationMembersMain {
 
 	static function functionNames(program:compiler.ir.Ir.IrProgram):Array<String> {
 		var names = [for (fn in program.functions) fn.name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
 	static function has(names:Array<String>, member:String):Bool {
 		for (name in names)
-			if (StringTools.endsWith(name, member))
+			if (name.endsWith(member))
 				return true;
 		return false;
 	}

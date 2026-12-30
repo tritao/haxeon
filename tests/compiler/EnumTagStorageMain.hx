@@ -10,6 +10,10 @@ import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.scalars.IrScalarWordBits;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 /** The tag retains nominal identity while its physical carrier is exactly I32. */
 class EnumTagStorageMain {
@@ -60,8 +64,8 @@ class EnumTagStorageMain {
 		];
 		p.functions = [b.finish("main", I32, Ordinary)];
 		IrEnumTagLowering.escapes(p);
-		if (!Lambda.exists(p.functions, fn -> fn.name == IrEnumTagStorage.boxName("Mode"))
-			|| !Lambda.exists(p.functions, fn -> fn.name == IrEnumTagStorage.unboxName("Mode")))
+		if (!p.functions.any(fn -> fn.name == IrEnumTagStorage.boxName("Mode"))
+			|| !p.functions.any(fn -> fn.name == IrEnumTagStorage.unboxName("Mode")))
 			throw "A call of a tag adapter did not add it";
 		if (new compiler.ir.inspect.IrInterpreter(p).run() != 42) throw "Interpreter failed enum tag roundtrip";
 		return p;
@@ -189,7 +193,7 @@ class EnumTagStorageMain {
 		try
 			IrVerifier.verify(p)
 		catch (error:Dynamic)
-			message = Std.string(error);
+			message = ValueText.of(error);
 		if (!message.contains(expected))
 			throw 'Expected $expected, got $message';
 	}
@@ -199,7 +203,7 @@ class EnumTagStorageMain {
 		try
 			IrVerifier.verify(p)
 		catch (error:Dynamic)
-			message = Std.string(error);
+			message = ValueText.of(error);
 		if (!message.contains(expected))
 			throw 'Expected $expected, got $message';
 	}
@@ -229,7 +233,7 @@ class EnumTagStorageMain {
 		try
 			IrEnumTagStorage.adapterNames(occupied)
 		catch (error:Dynamic)
-			occupiedMessage = Std.string(error);
+			occupiedMessage = ValueText.of(error);
 		if (!occupiedMessage.contains("has the name of an enum tag adapter"))
 			throw "A function with a tag adapter's name was accepted";
 		var logical = new IrProgram("logical"),
@@ -266,7 +270,7 @@ class EnumTagStorageMain {
 		try
 			new compiler.ir.inspect.IrInterpreter(nullCheck).run("nullCheck")
 		catch (error:Dynamic)
-			nullMessage = Std.string(error);
+			nullMessage = ValueText.of(error);
 		if (!nullMessage.contains("Null access"))
 			throw "Interpreter accepted a tag-zero receiver";
 		var referenceCheck = program(), referenceBody = new IrBuilder();
@@ -312,7 +316,7 @@ class EnumTagStorageMain {
 			try
 				IrVerifier.verifyValueArraysLowered(malformed)
 			catch (error:Dynamic)
-				message = Std.string(error);
+				message = ValueText.of(error);
 			if (!message.contains("ordinary array operation on inline value lanes"))
 				throw "Unlowered tag array operation was accepted";
 		}
@@ -363,10 +367,10 @@ class EnumTagStorageMain {
 					if (shape.scalarStrideBits != 32 || shape.references != 0 || shape.slots.length != 1
 						|| shape.slots[0].isReference)
 						throw "Tag is not a four-byte scalar lane";
-					var root = Sys.getEnv("TMPDIR");
+					var root = Environment.variable("TMPDIR");
 					if (root == null)
 						root = "/tmp";
-					var path = root + '/enum-tag-$target-$inlineEnabled-' + Std.random(0x7fffffff)
+					var path = root + '/enum-tag-$target-$inlineEnabled-' + SystemRandom.next(0x7fffffff)
 						+ (target == HashLink ? ".hl" : ".wasm");
 					try {
 						if (target == HashLink) {
@@ -393,7 +397,7 @@ class EnumTagStorageMain {
 								wasmGcAllocationCount: target == WasmGc,
 								wasmMemoryStats: target == Wasm32
 							}).bytes;
-						sys.io.File.saveBytes(path, bytes);
+						HostFiles.writeBytes(path, bytes);
 						var vm = TestHashLink.directory(),
 							command = target == HashLink ? (vm == null ? TestHashLink.vm() : vm + "/hl") : "node";
 						var script =
@@ -401,20 +405,20 @@ class EnumTagStorageMain {
 						if (!arrays)
 							script +=
 								'const count=e.__allocation_count||e["haxeon.memory.allocation_count"];const before=count();for(let i=0;i<1024;i++)if(e.main()!==42)throw Error("tag roundtrip changed");if(count()!==before)throw Error("tag or cached escape allocated");';
-						var child = new sys.io.Process(command, target == HashLink ? [path] : ["-e", script, path]);
-						var output = child.stdout.readAll().toString(),
-							error = child.stderr.readAll().toString(),
+						var child = new TestProcess(command, target == HashLink ? [path] : ["-e", script, path]);
+						var output = child.stdout.text(),
+							error = child.stderr.text(),
 							code = child.exitCode();
 						child.close();
 						if (code != (target == HashLink ? 42 : 0))
 							throw '$target tag storage failed: $code $output $error';
 					} catch (error:Dynamic) {
-						if (sys.FileSystem.exists(path))
-							sys.FileSystem.deleteFile(path);
+						if (HostFiles.exists(path))
+							HostFiles.deleteFile(path);
 						throw error;
 					}
-					sys.FileSystem.deleteFile(path);
-					Sys.println('PASS: $target inline=$inlineEnabled variant=$variant nominal tags, scalar lanes and boxed roundtrip');
+					HostFiles.deleteFile(path);
+					println('PASS: $target inline=$inlineEnabled variant=$variant nominal tags, scalar lanes and boxed roundtrip');
 				}
 	}
 }

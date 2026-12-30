@@ -1,5 +1,6 @@
 import compiler.core.TomlDocument;
 import compiler.core.TomlDocument.TomlDocumentError;
+import runtime.DynamicAccess;
 import std.toml.TomlDateTime;
 
 /** Manifests read through `TomlDocument`: every TOML value as plain data, errors with line and column, and printing back. */
@@ -8,7 +9,7 @@ class TomlDocumentMain {
 		var failure = check();
 		if (failure != 0)
 			throw 'TomlDocument check $failure failed';
-		Sys.println("PASS: TomlDocument");
+		println("PASS: TomlDocument");
 	}
 }
 
@@ -87,9 +88,9 @@ function check():Int {
 		return 1;
 	if (document.literal != "C:\\Users\\nodejs")
 		return 2;
-	if (Reflect.field(document, "bare_key-1") != 1 || Reflect.field(document, "quoted key") != true)
+	if (DynamicAccess.field(document, "bare_key-1") != 1 || DynamicAccess.field(document, "quoted key") != true)
 		return 3;
-	if (Reflect.field(document.site, "google.com") != true)
+	if (DynamicAccess.field(document.site, "google.com") != true)
 		return 4;
 	if (document.multi != "Roses are red\r\nViolets are blue")
 		return 5;
@@ -125,7 +126,7 @@ function check():Int {
 		|| document.fruit.apple.texture.smooth != true)
 		return 16;
 	var products:Array<Dynamic> = document.products;
-	if (products.length != 3 || products[0].name != "Hammer" || Reflect.fields(products[1]).length != 0
+	if (products.length != 3 || products[0].name != "Hammer" || DynamicAccess.fields(products[1]).length != 0
 		|| products[2].size.length != 2)
 		return 17;
 
@@ -201,7 +202,7 @@ function check():Int {
 		"list = [\"a\", \"b\"]",
 		"ratio = 0.5",
 		"when = 2024-01-02",
-		"whole = " + (Std.isOfType((2.0:Dynamic), Int) ? "2" : "2.0"),
+		"whole = " + (((2.0:Dynamic) is Int) ? "2" : "2.0"),
 		"",
 		"[dependencies]",
 		"b = { git = \"g\", rev = \"r\" }",
@@ -215,7 +216,8 @@ function check():Int {
 		return 30;
 	var reread:Dynamic = TomlDocument.parse(printed);
 	if (reread.name != "tab\there \"quoted\" é" || reread.large != 5000000000.0
-		|| Reflect.field(reread.dependencies, "needs quotes").path != "../x" || reread.native.cmake.source != "cmake")
+		|| DynamicAccess.field(reread.dependencies, "needs quotes").path != "../x"
+		|| reread.native.cmake.source != "cmake")
 		return 31;
 
 	// Printing arrays of tables (`[[section]]`) and arrays of arrays (multi-line).
@@ -269,7 +271,7 @@ function check():Int {
 }
 
 function dateIs(value:Dynamic, kind:TomlDateTimeKind, text:String):Bool {
-	if (!Std.isOfType(value, TomlDateTime))
+	if (!(value is TomlDateTime))
 		return false;
 	var date:TomlDateTime = value;
 	return date.kind == kind && date.text == text;

@@ -64,8 +64,8 @@ class CliBuildCommands {
 	static function paint(enabled:Bool, style:String, text:String):String
 		return enabled ? style + text + ANSI_RESET : text;
 
-	/** `haxeon [--compat=haxe] script.hx [arguments]`: build quietly, then run in the invoking directory (ScriptRun). */
-	public static function runScript(script:String, arguments:Array<String>, compatHaxe:Bool = false):Int {
+	/** `haxeon script.hx [arguments]`: build quietly, then run in the invoking directory (ScriptRun). */
+	public static function runScript(script:String, arguments:Array<String>):Int {
 		scriptRun = true;
 		var program = ScriptRun.program(script);
 		// The program finds its own file through std.script.Script.path().
@@ -73,8 +73,8 @@ class CliBuildCommands {
 		// Each line out as it is printed, as a shell script's, also into a pipe or a CI log (unless the caller chose).
 		if (Environment.variable("HL_STDOUT_FLUSH") == null)
 			Environment.setVariable("HL_STDOUT_FLUSH", "1");
-		return buildWith(CliBuildOptions.programOptions("development", Verbosity.Minimal, false, true, arguments,
-			compatHaxe ? true : null), Run, program);
+		return buildWith(CliBuildOptions.programOptions("development", Verbosity.Minimal, false, true, arguments),
+			Run, program);
 	}
 
 	/** Ends a `--quiet` build's capture, printing what it kept to standard error when the build failed. */
@@ -146,9 +146,6 @@ class CliBuildCommands {
 		if (options.noInline || options.debugPort != null)
 			resolved = ProjectDiscovery.resolve(manifestPath, target, false, resolved.manifest.withInlining(false),
 				requireNativeInputs);
-		if (options.compatHaxe != null)
-			resolved = ProjectDiscovery.resolve(manifestPath, target, false,
-				resolved.manifest.withCompatHaxe(options.compatHaxe), requireNativeInputs);
 		if (options.buildDirectory != null)
 			resolved = resolved.withBuildDirectory(options.buildDirectory);
 		return resolved;
@@ -816,13 +813,13 @@ class CliBuildCommands {
 			program = new ProgramProject(
 				ProgramProject.directory("hxml", "HAXEON_HXML_CACHE",
 					Sha256.digest(Bytes.ofString(key)).sub(0, 8).toHex()),
-				// A class path holds any package, as Haxe's do, and legacy Haxe CLI invocations enable Haxe 4 compat.
+				// A class path holds any package, as Haxe's do.
 				// Use a root off-rule instead of per-file ownPaths so the implicit working-directory class path is never walked.
 				PackageManifest.program(main, main, sources, compilation.classPaths, false, compilation.defines,
 					compilation.noInline ? false : null, dependencies,
 					[new compiler.NullSafetyRule("",
 					compiler.NullSafetyRule.NullSafetyMode.Off)].concat(compilation.nullSafety),
-					false, ["haxe"], compiler.NullSafetyRule.NullSafetyMode.Strict),
+					false, compiler.NullSafetyRule.NullSafetyMode.Strict),
 				output
 			),
 			options = CliBuildOptions.programOptions(compilation.debug ? "development" : "release",

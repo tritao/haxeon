@@ -83,35 +83,35 @@ class Main {
 	}
 
 	static function main() {
-		Sys.println(describe(Phi(1, [2, 3]), Branch(4, 5, 6)));
-		Sys.println(describe(Move(7, 8), Return));
-		Sys.println(describe(Move(2, 8), Return));
-		Sys.println(describe(Move(2, 8), Jump(9)));
-		Sys.println(describe(Nop, Return));
-		Sys.println(describe(Phi(1, []), Return));
+		println(describe(Phi(1, [2, 3]), Branch(4, 5, 6)));
+		println(describe(Move(7, 8), Return));
+		println(describe(Move(2, 8), Return));
+		println(describe(Move(2, 8), Jump(9)));
+		println(describe(Nop, Return));
+		println(describe(Phi(1, []), Return));
 		var codes = [];
 		for (instruction in [Phi(0, []), Move(1, 2), Nop])
 			for (terminator in [Branch(1, 2, 3), Jump(4), Return])
 				codes.push(code(instruction, terminator));
-		Sys.println(codes.join(","));
-		Sys.println(nested(Move(0, 1), true) + "; " + nested(Move(2, 1), true) + "; " + nested(Move(2, 1), false) + "; "
+		println(codes.join(","));
+		println(nested(Move(0, 1), true) + "; " + nested(Move(2, 1), true) + "; " + nested(Move(2, 1), false) + "; "
 			+ nested(Nop, true));
-		Sys.println(constants(1, "one") + "; " + constants(9, "nine") + "; " + constants(2, "x") + "; " + constants(2,
+		println(constants(1, "one") + "; " + constants(9, "nine") + "; " + constants(2, "x") + "; " + constants(2,
 			"y"));
-		Sys.println([
+		println([
 			triple(true, true, Return), triple(true, false, Return), triple(true, false, Jump(3)),
 			triple(true, false, Branch(1, 2, 3)), triple(false, true, Jump(5)), triple(false, false, Return)
 		].join("; "));
-		Sys.println(same(Return, Return) + "; " + same(Jump(1), Jump(2)) + "; " + same(Jump(1), Return));
+		println(same(Return, Return) + "; " + same(Jump(1), Jump(2)) + "; " + same(Jump(1), Return));
 		// Elements are evaluated once each, left to right, before any case is tried.
 		switch [trace_(1, "first"), trace_(2, "second")] {
 			case [2, _]:
-				Sys.println("unexpected");
+				println("unexpected");
 			case [1, second]:
-				Sys.println('matched second=$second');
+				println('matched second=$second');
 			case _:
-				Sys.println("unexpected");
+				println("unexpected");
 		}
-		Sys.println(evaluations.join(","));
+		println(evaluations.join(","));
 	}
 }

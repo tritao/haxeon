@@ -12,6 +12,7 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstMetadata;
 import compiler.syntax.Ast.AstProgram;
+import runtime.ValueText;
 
 /** What holds the static functions a `using` makes extensions: a class, an abstract, or a module's own functions. */
 enum StaticExtensionOwnerKind {
@@ -92,7 +93,7 @@ class StaticExtensionOutline {
 		var parts:Array<String> = [];
 		for (declaration in declarations)
 			parts.push((declaration.isPrivate ? "private " : "") + (declaration.isAlias ? "typedef " : "")
-				+ Std.string(declaration.kind) + " " + declaration.name + declaration.staticsBody);
+				+ ValueText.of(declaration.kind) + " " + declaration.name + declaration.staticsBody);
 		if (moduleFunctionsKey != null)
 			parts.push(moduleFunctionsKey);
 		return parts.join("\n");
@@ -305,7 +306,7 @@ class StaticExtensionTable {
 			if (extended == null)
 				extendedTypes.set(name, extended = []);
 			extended.push(typeName);
-			var resolvedTo = [for (owner in owners) Std.string(owner.owner.kind) + " " + owner.owner.name];
+			var resolvedTo = [for (owner in owners) ValueText.of(owner.owner.kind) + " " + owner.owner.name];
 			moduleKeys.set(name, (moduleKeys.get(name) ?? "") + "|" + typeName + "=" + resolvedTo.join(";"));
 		}
 		for (name in names) {
@@ -357,7 +358,7 @@ class StaticExtensionTable {
 					declaration.isPrivate ? AstVisibility.Private : AstVisibility.Public), declaration.isAlias, owners);
 			}
 		}
-		aliases.sort(Reflect.compare);
+		std.Comparison.sort(aliases);
 		return new StaticExtensionTable(modules, types, moduleKeys, extendedTypes, aliases, resolved);
 	}
 
@@ -457,7 +458,7 @@ class StaticExtensionTable {
 		var parts:Array<String> = [];
 		for (declaration in declarationsOf(ast))
 			parts.push((declaration.isPrivate ? "private " : "") + (declaration.isAlias ? "typedef " : "")
-				+ Std.string(declaration.kind) + " " + ownerKey(declaration.name, declaration.statics, ast));
+				+ ValueText.of(declaration.kind) + " " + ownerKey(declaration.name, declaration.statics, ast));
 		if (ast.functions.length > 0)
 			parts.push(ownerKey(name, ast.functions, ast));
 		return parts.join("\n");
@@ -467,10 +468,10 @@ class StaticExtensionTable {
 	public function digest(names:Array<String>):String {
 		var parts = [for (name in names) name + ":" + keyOfModule(name)];
 		for (path => owners in modules)
-			parts.push(path + "->" + [for (owner in owners) owner.name + "/" + Std.string(owner.kind)].join(","));
+			parts.push(path + "->" + [for (owner in owners) owner.name + "/" + ValueText.of(owner.kind)].join(","));
 		for (name => owners in types)
-			parts.push(name + "@" + [for (owner in owners) owner.name + "/" + Std.string(owner.kind)].join(","));
-		parts.sort(Reflect.compare);
+			parts.push(name + "@" + [for (owner in owners) owner.name + "/" + ValueText.of(owner.kind)].join(","));
+		std.Comparison.sort(parts);
 		return parts.join("\n") + "|" + aliases.join(",");
 	}
 

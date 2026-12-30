@@ -1,6 +1,8 @@
 import compiler.backend.hl.HlOpcode;
 import compiler.backend.hl.HlOpcodeSchema;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.NumberText;
+import std.regex.Regex;
 
 /**
  * The opcode tables agree with the VM they are written for: every opcode of vendor/hashlink/src/opcodes.h has its number in
@@ -10,13 +12,18 @@ import sys.io.File;
  */
 class HlOpcodeTableMain {
 	static function main():Void {
-		var text = File.getContent("vendor/hashlink/src/opcodes.h");
+		var text = HostFiles.readText("vendor/hashlink/src/opcodes.h");
 		final begin = Needed.present(text.splitOnce("\nOP_BEGIN"), "OP_BEGIN").after;
 		text = Needed.present(begin.splitOnce("\nOP_END"), "OP_END").before;
-		var entry = ~/OP\((\w+),\s*(\w+),\s*(\w+),\s*(\w+)\)/, numbers = numbersByName(), index = 0, checked = 0;
-		while (entry.match(text)) {
-			var name = entry.matched(1), first = entry.matched(2), second = entry.matched(3), third = entry.matched(4);
-			text = entry.matchedRight();
+		var entry = Regex.compile("OP\\((\\w+),\\s*(\\w+),\\s*(\\w+),\\s*(\\w+)\\)").unwrap(),
+			numbers = numbersByName(),
+			index = 0,
+			checked = 0;
+		for (found in entry.findAll(text)) {
+			var name = found.group(1) ?? "",
+				first = found.group(2) ?? "",
+				second = found.group(3) ?? "",
+				third = found.group(4) ?? "";
 			if (name == "OLast")
 				break;
 			var short = name.removePrefix("O");
@@ -26,7 +33,7 @@ class HlOpcodeTableMain {
 			expect(HlOpcodeSchema.name(index) == name,
 				'HlOpcodeSchema.name($index) is ${HlOpcodeSchema.name(index)}, not $name');
 			var expected = if (name == "OSwitch") HlOpcodeSchema.SWITCH_ARITY else if (second == "AR")
-				(third == "VAR_ARGS" ? HlOpcodeSchema.VARIABLE_ARITY : Needed.present(Std.parseInt(third),
+				(third == "VAR_ARGS" ? HlOpcodeSchema.VARIABLE_ARITY : Needed.present(NumberText.parseIntPrefix(third),
 				'arity "$third"')) else if (third != "X") 3
 				else if (second != "X") 2 else if (first != "X") 1 else 0;
 			expect(HlOpcodeSchema.decodeArity(index) == expected,
@@ -37,9 +44,9 @@ class HlOpcodeTableMain {
 			index++;
 			checked++;
 		}
-		expect(checked == Lambda.count(numbers), 'opcodes.h lists $checked opcodes, HlOpcode ${Lambda.count(numbers)}');
+		expect(checked == numbers.size(), 'opcodes.h lists $checked opcodes, HlOpcode ${numbers.size()}');
 		expect(HlOpcodeSchema.name(index) == null, "no name past the table");
-		Sys.println('PASS: HlOpcode and HlOpcodeSchema agree with opcodes.h on $checked opcodes');
+		println('PASS: HlOpcode and HlOpcodeSchema agree with opcodes.h on $checked opcodes');
 	}
 
 	static function numbersByName():Map<String, Int>

@@ -301,7 +301,7 @@ class ExpressionLiteralTyper {
 					isFinal: false
 				}
 			];
-			inferred.sort((left, right) -> Reflect.compare(left.name, right.name));
+			inferred.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 			var open = isDynamic ? null : session.monomorphs.openStructure(inferred, span);
 			resolvedResult = if (open != null) open;
 			else if (isDynamic && mentionsOpenField(typer, inferred)) TDynamic;

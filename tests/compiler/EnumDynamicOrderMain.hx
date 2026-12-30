@@ -4,6 +4,9 @@ import compiler.Compiler;
 import compiler.Frontend;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import std.process.Environment;
 
 class EnumDynamicOrderMain {
 	static function main():Void {
@@ -14,7 +17,7 @@ class EnumDynamicOrderMain {
 		if (new compiler.ir.inspect.IrInterpreter(semantic).run("Main.main") != 42)
 			throw "Incorrect interpreter enum kind";
 
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null)
 			temp = "out";
 		for (target in ["hl", "wasm32", "wasm-gc"])
@@ -26,14 +29,14 @@ class EnumDynamicOrderMain {
 		var compiler = new Compiler("stdlib");
 		compiler.configure("enum-order-" + target + inlining, "enum-order",
 			BackendTargets.defines(target));
-		compiler.options = new CompileOptions({inlining: inlining, compatHaxe: true});
-		compiler.update("Main.hx", sys.io.File.getContent("tests/programs/enum-dynamic-equality.hx"));
+		compiler.options = new CompileOptions({inlining: inlining});
+		compiler.update("Main.hx", HostFiles.readText("tests/programs/enum-dynamic-equality.hx"));
 		var result = compiler.compile("Main"),
 			path = temp + "/enum-order-" + target + inlining + (target == "hl" ? ".hl" : ".wasm");
 		if (target == "hl")
-			sys.io.File.saveBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
+			HostFiles.writeBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
 		else
-			sys.io.File.saveBytes(path, new WasmBackend().compile(result.ir, {
+			HostFiles.writeBytes(path, new WasmBackend().compile(result.ir, {
 				target: target == "wasm32" ? Wasm32 : WasmGc,
 				debugNames: true,
 				wasmMemoryStats: target == "wasm32",
@@ -47,20 +50,19 @@ class EnumDynamicOrderMain {
 			+ 'for(const n of [8,1024]){const before=c();'
 			+ 'if(e["CompareCensus.perform"](n)!==42*n)throw Error("comparison result");'
 			+ 'if(c()!==before)throw Error("enum kind allocated "+(c()-before));}';
-		var status = Sys.command(target == "hl" ? TestHashLink.vm() : "node",
-			target == "hl" ? [path] : [
-				"-e",
-				wasmCheck,
-				path
-			]);
+		var status = ProcessStatus.run(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			"-e",
+			wasmCheck,
+			path
+		]);
 		if (status != (target == "hl" ? 42 : 0))
 			throw "Failed " + target + " inline=" + inlining + ": " + status;
 
 		if (target != "hl")
 			checkEnumFreeModule(target, path);
 
-		sys.FileSystem.deleteFile(path);
-		Sys.println("PASS " + target + " inline=" + inlining);
+		HostFiles.deleteFile(path);
+		println("PASS " + target + " inline=" + inlining);
 	}
 
 	static function checkEnumFreeModule(target:String, path:String):Void {
@@ -81,7 +83,7 @@ class EnumDynamicOrderMain {
 			arguments: [Dyn],
 			result: Bool
 		}];
-		sys.io.File.saveBytes(path,
+		HostFiles.writeBytes(path,
 			new WasmBackend().compile(program, {
 				target: target == "wasm32" ? Wasm32 : WasmGc,
 				debugNames: true
@@ -89,7 +91,7 @@ class EnumDynamicOrderMain {
 		var check =
 			'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
 			+ 'if(e.main()!==42)throw Error("enum-free module kind query");';
-		if (Sys.command("node", ["-e", check, path]) != 0)
+		if (ProcessStatus.run("node", ["-e", check, path]) != 0)
 			throw "Enum kind query failed in a module without enums";
 	}
 }

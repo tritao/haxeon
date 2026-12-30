@@ -39,10 +39,10 @@ function main():Int {
 		return 6;
 	// `haxe.Int64` is the 64-bit value here as in any type, so a test against it narrows to that value. An Int is an Int64
 	// too, as it widens to one without loss; an Int64 is no Int.
-	var wide:Dynamic = haxe.Int64.make(1, 2);
-	if (!(wide is haxe.Int64) || !(number is haxe.Int64) || wide is Int)
+	var wide:Dynamic = std.Int64.make(1, 2);
+	if (!(wide is std.Int64) || !(number is std.Int64) || wide is Int)
 		return 7;
-	if (wide is haxe.Int64 && haxe.Int64.compare(cast wide, haxe.Int64.make(1, 2)) != 0)
+	if (wide is std.Int64 && std.Int64.compare(cast wide, std.Int64.make(1, 2)) != 0)
 		return 8;
 	var data:Dynamic = std.bytes.Bytes.alloc(2);
 	if (!(data is std.bytes.Bytes) || text is std.bytes.Bytes || wide is std.bytes.Bytes)

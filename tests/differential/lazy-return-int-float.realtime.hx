@@ -6,6 +6,6 @@ class Main {
 	}
 
 	static function main() {
-		Sys.println(value(true));
+		println(value(true));
 	}
 }

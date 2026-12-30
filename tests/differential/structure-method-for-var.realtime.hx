@@ -10,6 +10,6 @@ class Counter {
 class Main {
 	static function main() {
 		var counter:{next:() -> Int} = new Counter();
-		Sys.println(counter.next());
+		println(counter.next());
 	}
 }

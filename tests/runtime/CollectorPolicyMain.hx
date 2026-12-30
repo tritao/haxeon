@@ -1,3 +1,4 @@
+import std.Exception;
 import std.fs.Files;
 import std.fs.Path;
 import std.memory.Collector;

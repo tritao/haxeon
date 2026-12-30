@@ -76,20 +76,20 @@ function main():Int {
 	try {
 		new Checked(-1);
 		return 3;
-	} catch (error:Dynamic) if (error != "invalid") return 4;
+	} catch (error:Exception) if (error.message != "invalid") return 4;
 	if (Events.sequence != 0) return 5;
 	var checked = new Checked(6);
 	if (checked.inner.number != 6 || checked.inner.label != "kept" || Events.sequence != 6) return 6;
 	try {
 		new RecursiveA();
 		return 7;
-	} catch (error:Dynamic) if (error != "stop") return 8;
+	} catch (error:Exception) if (error.message != "stop") return 8;
 	if (LoopEvents.calls != 4) return 9;
 	return 42;
 }
 
 /** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
-function hostAllocatedBytes():haxe.Int64 {
+function hostAllocatedBytes():std.Int64 {
 	#if wasm
 	return 0;
 	#else

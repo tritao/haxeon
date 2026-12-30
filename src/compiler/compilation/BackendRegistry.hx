@@ -5,6 +5,7 @@ import compiler.ir.Ir.IrClassIdState;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.query.QueryDatabase;
+import runtime.ValueText;
 import std.bytes.Bytes;
 
 /** Opaque backend-owned ABI baseline carried across session publications (e.g. HashLink's `RuntimeAbiDescriptor`). */
@@ -87,7 +88,7 @@ class AnalysisOnlyBackendSession implements BackendSession {
 		return true;
 
 	public function environmentKey(context:CompilationContext):String
-		return "analysis-only:" + Std.string(target);
+		return "analysis-only:" + ValueText.of(target);
 
 	public function assemble(context:CompilationContext, ir:compiler.ir.Ir.IrProgram, regenerated:Array<String>,
 			token:Null<compiler.core.CancellationToken>):BackendSession.BackendAssemblyResult

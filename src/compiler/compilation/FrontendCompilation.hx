@@ -1,5 +1,6 @@
 package compiler.compilation;
 
+import compiler.core.HostEnv;
 import compiler.core.AllocationMeter;
 import compiler.core.AllocationMeter.AllocationSnapshot;
 import compiler.core.AllocationMeter.PhaseAllocation;
@@ -848,7 +849,7 @@ class FrontendCompilation {
 			build.demandPreviousIr = [];
 			build.cachedNames = [];
 			build.semanticAssembly = SemanticAssembly.summaryOnly(build.semanticAssembly,
-				context.options.checkReuse || Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null);
+				context.options.checkReuse || HostEnv.variable("HAXEON_EXPLAIN_INVALIDATION") != null);
 			// What the objects were made from holds the typed program.
 			context.state.irObjects.clear();
 			for (state in context.state.modules) {
@@ -1006,7 +1007,7 @@ class FrontendCompilation {
 		}
 
 	public static function uniqueSorted(names:Array<String>):Array<String> {
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var result:Array<String> = [];
 		for (name in names)
 			if (result.length == 0 || result[result.length - 1] != name)
@@ -1132,7 +1133,7 @@ class FrontendCompilation {
 		var parts = [], parseMs = costs.parseMs, parseBytes = costs.parseBytes, parseCount = costs.parseCount;
 		for (stage in costs.stages) {
 			var a = stage.allocation;
-			parts.push('${stage.name}=${Math.round(stage.ms)}ms/${Math.round(a.bytes / 1048576.0)}MB/${Math.round(a.count / 1000.0)}k/${Std.int(a.collections)}gc(${Math.round(a.markMicros / 1000.0)}ms)');
+			parts.push('${stage.name}=${Math.round(stage.ms)}ms/${Math.round(a.bytes / 1048576.0)}MB/${Math.round(a.count / 1000.0)}k/${Math.trunc(a.collections)}gc(${Math.round(a.markMicros / 1000.0)}ms)');
 		}
 		parts.push('parse-within=${Math.round(parseMs)}ms/${Math.round(parseBytes / 1048576.0)}MB/${Math.round(parseCount / 1000.0)}k');
 		return parts.join(" ");

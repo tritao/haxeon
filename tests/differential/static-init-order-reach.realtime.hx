@@ -4,13 +4,13 @@
 class Main {
 	static function main() {
 		var stored = StoredCallback.callback;
-		Sys.println(stored());
-		Sys.println(NestedLambda.value + " " + NestedLambdaTarget.value);
-		Sys.println(ReadCallback.value);
-		Sys.println(Overriding.value);
-		Sys.println(InstanceMethod.value);
-		Sys.println(Mutual.x * 100 + MutualTarget.x);
-		Sys.println(SelfRead.x);
+		println(stored());
+		println(NestedLambda.value + " " + NestedLambdaTarget.value);
+		println(ReadCallback.value);
+		println(Overriding.value);
+		println(InstanceMethod.value);
+		println(Mutual.x * 100 + MutualTarget.x);
+		println(SelfRead.x);
 	}
 }
 

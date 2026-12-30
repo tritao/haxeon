@@ -99,8 +99,8 @@ class JitAllocationProbe {
 			if ((i & 1023) == 1023)
 				Hooks.major();
 		}
-		if (pure(1000000) != 21000021.0 || !Std.isOfType(sink, Node24))
+		if (pure(1000000) != 21000021.0 || !(sink is Node24))
 			throw "slow-edge preservation/type";
-		Sys.println("PASS: JIT dirty-page defaults and hooks enabled after compilation");
+		println("PASS: JIT dirty-page defaults and hooks enabled after compilation");
 	}
 }

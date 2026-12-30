@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Compiles the browser WebAssembly LSP/compiler worker (`editor.lsp.WebLspMain`) to `wasm-gc` release
 # and asserts that the gzipped artifact stays under 6 MiB.
-# Note: WebLspMain.hx itself uses no Haxe 4 compat APIs, but src/compiler/** still requires --compat=haxe.
 set -euo pipefail
 source "$(dirname "$0")/../../scripts/lib/env.sh"
 haxeon_require_hashlink
@@ -21,7 +20,6 @@ started=$SECONDS
 	--target=wasm-gc \
 	--build-mode=release \
 	--entry=editor.lsp.WebLspMain \
-	--compat=haxe \
 	--root=src \
 	--stdlib=stdlib \
 	--output="$wasm_out" \

@@ -50,7 +50,7 @@ class SourceAnchorReuseMain {
 		for (anchor in [a, b, c])
 			expect(place(after, anchor) == place(fresh(["Kept.hx" => kept, "Edited.hx" => removed]), anchor),
 				'anchor $anchor is not where a fresh build places it');
-		Sys.println("PASS: a build takes the anchor placements of unchanged files from the last build, which a failed build leaves as they were");
+		println("PASS: a build takes the anchor placements of unchanged files from the last build, which a failed build leaves as they were");
 	}
 
 	static function checkRetiredSource():Void {

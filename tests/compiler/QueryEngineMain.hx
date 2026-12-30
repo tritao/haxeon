@@ -191,7 +191,7 @@ class QueryEngineMain {
 		putKinds();
 		stateKinds();
 
-		Sys.println("PASS: query engine reuses, cuts off early, verifies reads in order, reports cycles, sweeps, checks reuse, "
+		println("PASS: query engine reuses, cuts off early, verifies reads in order, reports cycles, sweeps, checks reuse, "
 			+ "verifies recorded results through components, records a stage's reads in frames, tells input revisions from build revisions, "
 			+ "commits and rolls back written results, cuts computed values off by equality on demand and in a stage's run, updates "
 			+ "summaries per changed contribution with per-key reads, keeps contributions made of an unchanged input, sweeps the computed memos a build did not use, and drops those "

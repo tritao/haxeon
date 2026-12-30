@@ -5,6 +5,6 @@ class Main {
 		var label = switch item {
 			case {count: 1}: "one";
 		};
-		Sys.println(label);
+		println(label);
 	}
 }

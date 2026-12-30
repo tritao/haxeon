@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 interface HasValue {
 	function getValue():Int;
 }
@@ -16,7 +18,7 @@ enum State {
 }
 
 function stringLength(value:Dynamic):Int {
-	if (Std.isOfType(value, String))
+	if ((value is String))
 		return value.byteLength();
 	return 0;
 }
@@ -29,7 +31,7 @@ function main():Int {
 		number:Dynamic = 42,
 		fraction:Dynamic = 42.9,
 		flag:Dynamic = true,
-		wide:haxe.Int64 = 42,
+		wide:std.Int64 = 42,
 		dynamicWide:Dynamic = wide,
 		values:Dynamic = [1, 2],
 		objectValue = new Value(),
@@ -37,23 +39,23 @@ function main():Int {
 		callable:Dynamic = functionValue,
 		boundMethod:Dynamic = objectValue.getValue,
 		state:Dynamic = State.Ready;
-	return Std.isOfType(text, String)
-		&& !Std.isOfType(text, Int)
-		&& Std.isOfType(number, Int)
-		&& Std.isOfType(values, Array)
-		&& Std.isOfType(object, Value)
-		&& Std.isOfType(object, BaseValue)
-		&& Std.isOfType(object, HasValue)
-		&& Std.isOfType(state, State)
-		&& !Std.isOfType(null, Value)
+	return (text is String)
+		&& !(text is Int)
+		&& (number is Int)
+		&& (values is Array)
+		&& (object is Value)
+		&& (object is BaseValue)
+		&& (object is HasValue)
+		&& (state is State)
+		&& !(null is Value)
 		&& stringLength(text) == 5
 		&& stringLength(number) == 0
-		&& Std.int(fraction) == 42
-		&& Std.int(flag) == 1
-		&& Std.int(dynamicWide) == 42
-		&& Reflect.isObject(values)
-		&& Reflect.isObject(object)
-		&& !Reflect.isObject(text)
-		&& !Reflect.isObject(callable)
-		&& !Reflect.isObject(boundMethod) ? 42 : 1;
+		&& Math.trunc(fraction) == 42
+		&& Math.trunc(flag) == 1
+		&& Math.trunc(dynamicWide) == 42
+		&& DynamicAccess.isObject(values)
+		&& DynamicAccess.isObject(object)
+		&& !DynamicAccess.isObject(text)
+		&& !DynamicAccess.isObject(callable)
+		&& !DynamicAccess.isObject(boundMethod) ? 42 : 1;
 }

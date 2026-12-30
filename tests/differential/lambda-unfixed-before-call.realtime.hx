@@ -3,8 +3,8 @@
 class Main {
 	static function main():Void {
 		var values = [];
-		Sys.println(Lambda.count(values));
+		println(Lambda.count(values));
 		values.push(1);
-		Sys.println(Lambda.count(values));
+		println(Lambda.count(values));
 	}
 }

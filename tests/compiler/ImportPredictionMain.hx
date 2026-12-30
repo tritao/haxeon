@@ -36,7 +36,7 @@ class ImportPredictionMain {
 		for (name => state in target.modules)
 			for (diagnostic in state.diagnostics)
 				found.push('$name ${diagnostic.span.start} ${diagnostic.message}');
-		found.sort(Reflect.compare);
+		std.Comparison.sort(found);
 		return found;
 	}
 
@@ -55,6 +55,6 @@ class ImportPredictionMain {
 		var fast = errors(editor), plain = errors(compiler(false));
 		check(fast.length > 0, "the error of p.U1 is missing");
 		check(fast.join("\n") == plain.join("\n"), 'diagnostics differ:\n$fast\n$plain');
-		Sys.println("import prediction ok");
+		println("import prediction ok");
 	}
 }

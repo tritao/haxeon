@@ -3,6 +3,7 @@ import runtime.memory.NativeSpan;
 import runtime.memory.NativeSpanOwner;
 import runtime.memory.RawPtr;
 import runtime.memory.Span;
+import std.text.Format;
 
 /** A span with fields of its own after the span's. */
 class Counted extends Span<Int32> {
@@ -109,8 +110,8 @@ function spans(arena:NativeArena):Int {
 	if (floatSpan.get(1) != 2.5 || floatSpan.toArray()[0] != 1.5 || last(floatSpan) != 2.5)
 		return 11;
 	var longs:RawPtr<Int64> = arena.alloc(2);
-	longs.offset(1).store(haxe.Int64.make(1, 2));
-	if (new Span(longs, 2, RawPtr.nullPtr()).get(1) != haxe.Int64.make(1, 2))
+	longs.offset(1).store(std.Int64.make(1, 2));
+	if (new Span(longs, 2, RawPtr.nullPtr()).get(1) != std.Int64.make(1, 2))
 		return 12;
 	// A pointer element is the target's width: 8 bytes on HashLink, 4 on Wasm.
 	var pointers:RawPtr<RawPtr<Int32>> = arena.alloc(2);
@@ -143,7 +144,7 @@ function spans(arena:NativeArena):Int {
 function hex(span:Span<UInt8>, count:Int):String {
 	var digits = "";
 	for (index in 0...count)
-		digits += StringTools.hex(span.get(index), 2);
+		digits += Format.hex(span.get(index), 2).toUpperCase();
 	return digits;
 }
 

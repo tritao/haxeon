@@ -10,6 +10,6 @@ class Main {
 	static function main() {
 		var point:Point = {x: 1, y: 2, label: "a"};
 		point.label = "b";
-		Sys.println(point.x + point.y + point.label);
+		println(point.x + point.y + point.label);
 	}
 }

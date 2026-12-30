@@ -22,7 +22,7 @@ class Holder {
 function throws(use:() -> Void):Int {
 	try {
 		use();
-	} catch (e:haxe.Exception) {
+	} catch (e:Exception) {
 		return 1;
 	}
 	return 0;

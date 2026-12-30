@@ -1,51 +1,93 @@
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.fs.FileHandle;
 import std.fs.Files;
 import std.fs.MemoryFileSystem;
 import std.fs.MemoryFileSystem.MemoryFileSystemObserver;
 import std.fs.Metadata;
-import sys.FileSystem;
-import sys.io.File;
 
-// The Wasm host shims: an empty environment, a "Web" system, and a session-only in-memory
-// filesystem behind std.fs, sys.io.File, sys.FileSystem and the Sys path calls, which
-// std.fs.MemoryFileSystem opens to a host that keeps the files.
-function host():Int {
-	#if wasmgc
-	if (Sys.args().length != 0)
-		return 1;
-	#end
-	return Sys.getEnv("HOME") == null && Sys.getCwd() == "/" && Sys.systemName() == "Web" && Sys.executablePath() == ""
-		&& FileSystem.exists("/")
-		&& FileSystem.isDirectory("/") ? 0 : 1;
+/** std.fs for the checks below, which treat a failure as exceptional. */
+class HostFiles {
+	public static function exists(path:String):Bool
+		return Files.metadata(path).isOk();
+
+	public static function isDirectory(path:String):Bool
+		return switch Files.metadata(path) {
+			case Ok(metadata): metadata.isDirectory();
+			case Err(_): false;
+		}
+
+	public static function fullPath(path:String):String
+		return Files.absolute(path).unwrap().toString();
+
+	public static function createDirectory(path:String):Void
+		Files.createDirectory(path).unwrap();
+
+	public static function readDirectory(path:String):Array<String>
+		return [for (entry in Files.list(path).unwrap()) entry.name];
+
+	public static function deleteFile(path:String):Void {
+		if (isDirectory(path))
+			throw Exception("not a file: " + path);
+		Files.delete(path).unwrap();
+	}
+
+	public static function deleteDirectory(path:String):Void {
+		if (!isDirectory(path))
+			throw Exception("not a directory: " + path);
+		Files.delete(path).unwrap();
+	}
+
+	public static function rename(path:String, target:String):Void
+		Files.rename(path, target).unwrap();
+
+	public static function readText(path:String):String
+		return Files.readText(path).unwrap();
+
+	public static function readBytes(path:String):Bytes
+		return Files.read(path).unwrap();
+
+	public static function writeText(path:String, text:String):Void
+		Files.writeText(path, text).unwrap();
+
+	public static function writeBytes(path:String, bytes:Bytes):Void
+		Files.write(path, bytes).unwrap();
 }
 
+// A session-only in-memory filesystem behind std.fs, which std.fs.MemoryFileSystem opens to a host that keeps the files.
+function host():Int {
+	return Files.workingDirectory().toString() == "/" && HostFiles.exists("/") && HostFiles.isDirectory("/") ? 0 : 1;
+}
+
+/** Whether the working directory could be set to `path`. */
+function enter(path:String):Bool
+	return Files.setWorkingDirectory(std.fs.Path.of(path)).isOk();
+
 function files():Int {
-	FileSystem.createDirectory("projects/demo/assets");
-	if (!FileSystem.isDirectory("/projects/demo")
-		|| FileSystem.fullPath("projects//demo/./assets/../") != "/projects/demo")
+	HostFiles.createDirectory("projects/demo/assets");
+	if (!HostFiles.isDirectory("/projects/demo")
+		|| HostFiles.fullPath("projects//demo/./assets/../") != "/projects/demo")
 		return 2;
-	File.saveContent("/projects/demo/scene.json", "{\"a\":1}");
-	File.appendContent("/projects/demo/scene.json", ",more");
-	if (File.getContent("projects/demo/scene.json") != "{\"a\":1},more"
-		|| !FileSystem.exists("/projects/demo/scene.json"))
+	HostFiles.writeText("/projects/demo/scene.json", "{\"a\":1}");
+	Files.appendText("/projects/demo/scene.json", ",more").unwrap();
+	if (HostFiles.readText("projects/demo/scene.json") != "{\"a\":1},more"
+		|| !HostFiles.exists("/projects/demo/scene.json"))
 		return 3;
 	var bytes = Bytes.alloc(3);
 	bytes.set(0, 0);
 	bytes.set(1, 255);
 	bytes.set(2, 42);
-	File.saveBytes("/projects/demo/assets/blob.bin", bytes);
+	HostFiles.writeBytes("/projects/demo/assets/blob.bin", bytes);
 	bytes.set(2, 7);
-	var loaded = File.getBytes("/projects/demo/assets/blob.bin");
+	var loaded = HostFiles.readBytes("/projects/demo/assets/blob.bin");
 	if (loaded.length != 3 || loaded.get(1) != 255 || loaded.get(2) != 42)
 		return 4;
-	var names = FileSystem.readDirectory("/projects/demo");
+	var names = HostFiles.readDirectory("/projects/demo");
 	if (names.length != 2 || names[0] != "assets" || names[1] != "scene.json")
 		return 5;
 	// A directory that is not there throws, as on the native targets.
 	var missingListing = false;
 	try
-		FileSystem.readDirectory("/missing")
+		HostFiles.readDirectory("/missing")
 	catch (_:Exception)
 		missingListing = true;
 	if (!missingListing)
@@ -53,7 +95,7 @@ function files():Int {
 	var metadata = metadataOf("/projects/demo/scene.json");
 	if (metadata == null || metadata.size != 12 || metadata.modified <= 0 || metadataOf("/missing") != null)
 		return 6;
-	File.saveContent("/projects/demo/scene.json", "x");
+	HostFiles.writeText("/projects/demo/scene.json", "x");
 	var rewritten = metadataOf("/projects/demo/scene.json");
 	if (rewritten == null || rewritten.size != 1 || rewritten.modified <= metadata.modified)
 		return 7;
@@ -65,75 +107,75 @@ function failures():Int {
 		missingParent = false,
 		directoryWrite = false,
 		textBinary = false;
+	switch Files.readText("/missing.txt") {
+		case Err(NotFound): missingRead = true;
+		default:
+	}
+	switch Files.writeText("/no/such/dir/file.txt", "x") {
+		case Err(NotFound): missingParent = true;
+		default:
+	}
 	try
-		File.getContent("/missing.txt")
-	catch (error:Exception)
-		missingRead = error.message == 'Could not read "/missing.txt": not found';
-	try
-		File.saveContent("/no/such/dir/file.txt", "x")
-	catch (error:Exception)
-		missingParent = error.message == 'Could not write "/no/such/dir/file.txt": not found';
-	try
-		File.saveContent("/projects", "x")
+		HostFiles.writeText("/projects", "x")
 	catch (_:Exception)
 		directoryWrite = true;
 	try
-		File.getContent("/projects/demo/assets/blob.bin")
+		HostFiles.readText("/projects/demo/assets/blob.bin")
 	catch (_:Exception)
 		textBinary = true;
 	if (!missingRead || !missingParent || !directoryWrite || !textBinary)
 		return 8;
 	// A delete that cannot happen throws: a directory with entries, or a path with nothing there.
-	FileSystem.createDirectory("/a/b");
+	HostFiles.createDirectory("/a/b");
 	var nonEmpty = false, missingDirectory = false, missingFile = false;
 	try
-		FileSystem.deleteDirectory("/a")
+		HostFiles.deleteDirectory("/a")
 	catch (_:Exception)
 		nonEmpty = true;
-	if (!nonEmpty || !FileSystem.isDirectory("/a/b"))
+	if (!nonEmpty || !HostFiles.isDirectory("/a/b"))
 		return 9;
-	FileSystem.deleteDirectory("/a/b");
-	FileSystem.deleteDirectory("/a");
+	HostFiles.deleteDirectory("/a/b");
+	HostFiles.deleteDirectory("/a");
 	try
-		FileSystem.deleteDirectory("/a")
+		HostFiles.deleteDirectory("/a")
 	catch (_:Exception)
 		missingDirectory = true;
 	try
-		FileSystem.deleteFile("/a")
+		HostFiles.deleteFile("/a")
 	catch (_:Exception)
 		missingFile = true;
-	if (!missingDirectory || !missingFile || FileSystem.exists("/a"))
+	if (!missingDirectory || !missingFile || HostFiles.exists("/a"))
 		return 10;
 	return 0;
 }
 
 function moves():Int {
-	FileSystem.rename("/projects/demo", "/projects/renamed");
-	if (FileSystem.exists("/projects/demo")
-		|| File.getContent("/projects/renamed/scene.json") != "x"
-		|| File.getBytes("/projects/renamed/assets/blob.bin").get(2) != 42)
+	HostFiles.rename("/projects/demo", "/projects/renamed");
+	if (HostFiles.exists("/projects/demo")
+		|| HostFiles.readText("/projects/renamed/scene.json") != "x"
+		|| HostFiles.readBytes("/projects/renamed/assets/blob.bin").get(2) != 42)
 		return 16;
 	var rejected = false;
 	try
-		FileSystem.rename("/projects/renamed", "/projects/renamed/inside")
+		HostFiles.rename("/projects/renamed", "/projects/renamed/inside")
 	catch (_:Exception)
 		rejected = true;
 	if (!rejected)
 		return 17;
-	FileSystem.rename("/projects/renamed/scene.json", "/projects/scene.json");
-	if (FileSystem.exists("/projects/renamed/scene.json"))
+	HostFiles.rename("/projects/renamed/scene.json", "/projects/scene.json");
+	if (HostFiles.exists("/projects/renamed/scene.json"))
 		return 17;
-	if (!Sys.setCwd("/projects")
-		|| Sys.getCwd() != "/projects/"
-		|| File.getContent("scene.json") != "x"
-		|| Sys.setCwd("/missing"))
+	if (!enter("/projects")
+		|| Files.workingDirectory().toString() != "/projects"
+		|| HostFiles.readText("scene.json") != "x"
+		|| enter("/missing"))
 		return 18;
-	Sys.setCwd("/");
-	FileSystem.deleteFile("/projects/scene.json");
-	FileSystem.deleteFile("/projects/renamed/assets/blob.bin");
-	FileSystem.deleteDirectory("/projects/renamed/assets");
-	FileSystem.deleteDirectory("/projects/renamed");
-	if (FileSystem.exists("/projects/renamed") || FileSystem.readDirectory("/projects").length != 0)
+	enter("/");
+	HostFiles.deleteFile("/projects/scene.json");
+	HostFiles.deleteFile("/projects/renamed/assets/blob.bin");
+	HostFiles.deleteDirectory("/projects/renamed/assets");
+	HostFiles.deleteDirectory("/projects/renamed");
+	if (HostFiles.exists("/projects/renamed") || HostFiles.readDirectory("/projects").length != 0)
 		return 19;
 	return 0;
 }
@@ -149,16 +191,16 @@ function atomic():Int {
 		&& Files.writeAtomic("/settings.json", Bytes.ofString("two")).isOk();
 	var refused = Files.create("/settings.json", Bytes.ofString("three")).isErr(),
 		orphan = Files.writeAtomic("/missing/settings.json", Bytes.ofString("x")).isErr();
-	return written && refused && orphan && File.getContent("/settings.json") == "two" ? 0 : 32;
+	return written && refused && orphan && HostFiles.readText("/settings.json") == "two" ? 0 : 32;
 }
 
 function numbers():Int {
-	var huge = haxe.Int64.fromFloat(1e300),
-		tiny = haxe.Int64.fromFloat(-1e300),
-		nan = haxe.Int64.fromFloat(Math.NaN);
-	var min = haxe.Int64.make(-2147483647 - 1, 0);
-	return haxe.Int64.compare(huge, min) == 0 && haxe.Int64.compare(tiny, min) == 0
-		&& haxe.Int64.compare(nan, min) == 0 ? 0 : 64;
+	var huge = std.Int64.fromFloat(1e300),
+		tiny = std.Int64.fromFloat(-1e300),
+		nan = std.Int64.fromFloat(Math.NaN);
+	var min = std.Int64.make(-2147483647 - 1, 0);
+	return std.Int64.compare(huge, min) == 0 && std.Int64.compare(tiny, min) == 0
+		&& std.Int64.compare(nan, min) == 0 ? 0 : 64;
 }
 
 /** Notes each change as one line, and checks that the store already shows it. */
@@ -323,16 +365,16 @@ function observed():Int {
 		return 124;
 
 	// The working directory resolves the public API's relative paths too.
-	Sys.setCwd("/seen");
-	File.saveContent("s.txt", "s");
+	enter("/seen");
+	HostFiles.writeText("s.txt", "s");
 	MemoryFileSystem.saveBytes("m.txt", Bytes.ofString("m"));
 	var resolved = MemoryFileSystem.normalize("m.txt");
-	Sys.setCwd("/");
+	enter("/");
 	if (resolved != "/seen/m.txt" || Files.readText("/seen/m.txt").unwrap() != "m")
 		return 125;
-	FileSystem.rename("/seen/s.txt", "/seen/in/s.txt");
+	HostFiles.rename("/seen/s.txt", "/seen/in/s.txt");
 	Files.rename("/seen/in", "/seen/out").unwrap();
-	FileSystem.deleteFile("/seen/out/s.txt");
+	HostFiles.deleteFile("/seen/out/s.txt");
 	Files.delete("/seen/out").unwrap();
 	if (!recorder.saw([
 		"write /seen/s.txt s",

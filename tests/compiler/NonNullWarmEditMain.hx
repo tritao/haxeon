@@ -50,7 +50,7 @@ class NonNullWarmEditMain {
 				"Main.hx" => callerMainSource
 			], "Caller.hx", "new Node()", "fresh ? new Node() : null", check, "argument");
 		}
-		Sys.println("PASS: an edit that makes a field or an argument nullable lowers its unchanged readers again");
+		println("PASS: an edit that makes a field or an argument nullable lowers its unchanged readers again");
 	}
 
 	/** Builds `files`, replaces `from` by `to` in `path`, and compares the warm build with a fresh one. */
@@ -59,7 +59,7 @@ class NonNullWarmEditMain {
 		compiler.options = new CompileOptions({checkReuse: check, nullSafety: [new NullSafetyRule("", Off)]});
 		var first = compiler.compile("Main").artifact.hashLink().module;
 		// First change only a literal. The lowering facts carry over until the next edit changes nullability.
-		var main = StringTools.replace(files.get("Main.hx") ?? "", "? 42 :", "? 43 :");
+		var main = (files.get("Main.hx") ?? "").replace("? 42 :", "? 43 :");
 		files.set("Main.hx", main);
 		compiler.update("Main.hx", main);
 		compiler.addSourceRoot("stdlib");
@@ -67,7 +67,7 @@ class NonNullWarmEditMain {
 		if (unchangedFacts.compare(newCompiler(files).compile("Main").artifact.hashLink().hashLinkBytes().toBytes())
 			!= 0)
 			throw 'a literal edit with unchanged $what facts differs from a fresh build';
-		files.set(path, StringTools.replace(files.get(path) ?? "", from, to));
+		files.set(path, (files.get(path) ?? "").replace(from, to));
 		compiler.update(path, files.get(path) ?? "");
 		compiler.addSourceRoot("stdlib");
 		var warmBuild = compiler.compile("Main").artifact.hashLink(),

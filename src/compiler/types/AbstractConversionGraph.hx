@@ -230,9 +230,9 @@ class AbstractConversionGraph {
 			targets.push(edge.target);
 		}
 		for (targets in adjacency)
-			targets.sort(Reflect.compare);
+			std.Comparison.sort(targets);
 		var sources = [for (source in adjacency.keys()) source];
-		sources.sort(Reflect.compare);
+		std.Comparison.sort(sources);
 		var visiting:Map<String, Bool> = [], visited:Map<String, Bool> = [];
 		for (source in sources)
 			visit(direction, source, adjacency, visiting, visited);
@@ -313,7 +313,7 @@ class AbstractConversionGraph {
 		var span = spans.get(node);
 		if (span == null) {
 			var names = [for (name in declarations.abstractNames()) name];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			if (names.length == 0)
 				throw new InternalError(message);
 			var name = names[0];

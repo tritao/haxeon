@@ -9,7 +9,6 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.syntax.Ast.AstType;
 import compiler.core.Source.SourceSpan;
-import compiler.ffi.NativeLayout;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.types.Type.CompilerType;
@@ -29,7 +28,6 @@ import compiler.types.typing.generators.ValueEqualityGenerator;
 import compiler.types.typing.ValuePlaceRules;
 import compiler.types.typing.generators.HashGenerator;
 import compiler.types.typing.TypeReflection;
-import compiler.types.typing.TypeValues;
 import compiler.types.typing.DeclaredConformance;
 import compiler.types.typing.TypeRepresentation;
 import compiler.types.typing.enums.EnumCreation;
@@ -489,23 +487,16 @@ class BuiltinFunctionCalls {
 		}
 		if (EnumCreation.handles(name)) {
 			var expanded = EnumCreation.expand(session, name, arguments.toSyntax(), span, expectedType);
-			if (expanded != null)
-				return bodyTyper.typeExpressionId(expanded, scope, expectedType);
 			// An enum held as a value is created by `runtime.EnumOf`'s own code, through the enum's descriptor.
-			var held = EnumCreation.held(name);
-			return held == null ? TypedExprId.NONE : calls.typeIntrinsicCallAsId(name, held, arguments, span, scope,
-				expectedType);
+			return expanded == null ? TypedExprId.NONE : bodyTyper.typeExpressionId(expanded, scope, expectedType);
 		}
 		// The natives are ordinary calls; the code calling one asks for the enum or class creators it calls.
 		if (name == EnumCreation.CREATE_NATIVE)
 			EnumEqualityGenerator.requestCreators(session, span);
 		else if (name == TypeReflection.CREATE_NATIVE || name == TypeReflection.CREATE_EMPTY_NATIVE)
 			TypeReflection.requestCreators(session, span, name == TypeReflection.CREATE_EMPTY_NATIVE);
-		if (TypeReflection.handles(name))
-			// A class held as a value is made by `runtime.ClassOf`'s own code, through the class's descriptor.
-			return TypeReflection.typeId(session, b, name, arguments, span,
-				expression -> bodyTyper.typeExpressionId(expression, scope, expectedType),
-				held -> calls.typeIntrinsicCallAsId(name, held, arguments, span, scope, expectedType));
+		if (name == TypeReflection.CREATE_EMPTY_INSTANCE)
+			TypeReflection.checkEmptyCreation(session, arguments, span);
 		if (EnumCalls.enumValueFunction(name) != null) {
 			if (arguments.length == 0)
 				fail(DiagnosticCode.CALL_FORM,
@@ -517,25 +508,6 @@ class BuiltinFunctionCalls {
 		}
 		if (name == "$rpc.method")
 			return typeRpcDescriptorId(name, arguments, span, scope, expectedType, true);
-		if (name == StdlibNames.STD_IS_OF_TYPE || name == StdlibNames.STD_IS_EXACT_TYPE
-			|| name == StdlibNames.STD_DOWNCAST)
-			return typeStdTypeTestId(name, arguments, span, scope);
-		if (name == StdlibNames.REFLECT_COMPARE) {
-			CallArguments.checkExactArity(arguments, 2,
-				'Function "Reflect.compare" expects 2 arguments, got ${arguments.length}', span);
-			var leftId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
-				leftType = b.exprTypeAt(leftId),
-				rightId = bodyTyper.typeArgumentId(arguments, 1, scope, leftType);
-			if (TypeRelations.equals(leftType, TString) && TypeRelations.equals(b.exprTypeAt(rightId), TString)) {
-				var compareTarget = "__string_compare_full";
-				if (session.signatureOf(StdlibNames.WASM_STRINGS_COMPARE) != null) {
-					session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.WASM_STRINGS);
-					compareTarget = StdlibNames.WASM_STRINGS_COMPARE;
-				}
-				return b.emitCallIds(compareTarget, b.commitExprIds([leftId, rightId]), 2, TInt, span);
-			}
-			return TypedExprId.NONE;
-		}
 		if (name == StdlibNames.MATH_CEIL) {
 			CallArguments.checkExactArity(arguments, 1,
 				'Function "Math.ceil" expects 1 argument, got ${arguments.length}', span);
@@ -553,19 +525,6 @@ class BuiltinFunctionCalls {
 				DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				ParameterOf("floor", "v"));
 			return b.emitCallIds("__math_floor", b.commitExprIds([valueId]), 1, TInt, span);
-		}
-		if (name == StdlibNames.STD_INT) {
-			CallArguments.checkExactArity(arguments, 1,
-				'Function "Std.int" expects 1 argument, got ${arguments.length}', span);
-			var valueId = ConversionResolver.plainValueId(bodyTyper.typeArgumentId(arguments, 0, scope), bodyTyper);
-			return switch b.exprTypeAt(valueId) {
-				case TInt: valueId;
-				case TFloat: b.emitCallIds("__std_int_f64", b.commitExprIds([valueId]), 1, TInt, span);
-				case TDynamic: b.emitCallIds("__std_int_dynamic", b.commitExprIds([valueId]), 1, TInt, span);
-				default:
-					fail(DiagnosticCode.VALUE_CONVERSION, "Std.int expects an Int or Float", b.exprSpanAt(valueId));
-					b.emitIntLiteral(0, TInt, span);
-			};
 		}
 		if (name == "String.__alloc__") {
 			CallArguments.checkExactArity(arguments, 2,
@@ -628,7 +587,7 @@ class BuiltinFunctionCalls {
 			fail(DiagnosticCode.VALUE_CONVERSION,
 				"RuntimeData.address data must contain complete 32-bit hexadecimal words", span);
 		var result:Array<Int> = [];
-		for (index in 0...Std.int(digits.length / 2)) {
+		for (index in 0...Math.trunc(digits.length / 2)) {
 			var high = runtimeDataHexDigit(digits.get(index * 2)),
 				low = runtimeDataHexDigit(digits.get(index * 2 + 1));
 			if (high < 0 || low < 0)
@@ -704,106 +663,6 @@ class BuiltinFunctionCalls {
 			thenId = b.emitNullableWrapId(cast_(heldValueId), result, span),
 			elseId = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), result, span);
 		return b.emitBlockSince(stmtMark, b.emitConditional(condId, thenId, elseId, result, span), result, span);
-	}
-
-	/**
-	 * `Std.isOfType(value, type)`, `Std.isExactType` and `Std.downcast`: `type` is an ordinary value, and a type value whose
-	 * type is known where it is written (`Std.isOfType(x, Child)`) tests as `x is Child` does, narrowing included.
-	 */
-	function typeStdTypeTestId(name:String, arguments:AstExprList, span:SourceSpan,
-			scope:Scope):TypedExprId {
-		var b = bodyTyper.activeBuilder,
-			shortName = compiler.core.QualifiedName.last(name);
-		CallArguments.checkExactArity(arguments, 2,
-			'Function "Std.$shortName" expects 2 arguments, got ${arguments.length}', span);
-		var valueId = testValueId(calls.callArguments.typeCallArgumentId(arguments, 0, scope)),
-			target = typeTestTargetId(arguments.syntax(1), scope),
-			// The type a cast to it gives, and whether it is a class (or, for `downcast`, an interface).
-			castType:Null<CompilerType> = null,
-			accepted = name == StdlibNames.STD_IS_OF_TYPE,
-			targetHeldId = target.heldId,
-			targetType = target.type;
-		if (targetHeldId == TypedExprId.NONE) {
-			if (targetType != null)
-				switch targetType {
-					case TInstance(NominalKind.Class, _, _):
-						castType = targetType;
-						accepted = true;
-					case TInstance(NominalKind.Interface, _, _):
-						castType = targetType;
-						accepted = accepted || name == StdlibNames.STD_DOWNCAST;
-					default:
-				}
-		} else
-			switch b.exprTypeAt(targetHeldId) {
-				case TAbstract(kind, [described], _) | TNullable(TAbstract(kind, [described], _)) if (kind.name
-					== StdlibNames.CLASS || kind.name == StdlibNames.TYPE_VALUE):
-					castType = described;
-					accepted = true;
-				default:
-			}
-		if (!accepted)
-			fail(DiagnosticCode.VALUE_CONVERSION, name == StdlibNames.STD_DOWNCAST
-				? "Std.downcast expects a class or interface as its second argument"
-				: "Std.isExactType expects a class as its second argument", span);
-		final resolvedHeldId = targetHeldId;
-		final resolvedType = targetType;
-		function test(testedId:TypedExprId, exact:Bool):TypedExprId {
-			if (resolvedHeldId != TypedExprId.NONE)
-				return heldTypeTestId(testedId, resolvedHeldId, exact, span);
-			var t = resolvedType;
-			if (t == null)
-				throw new InternalError("Type test target has neither type nor held expression");
-			return typeTestOfId(testedId, t, exact ? Exact : Instance, span);
-		}
-		if (name != StdlibNames.STD_DOWNCAST)
-			return test(valueId, name == StdlibNames.STD_IS_EXACT_TYPE);
-		if (castType == null)
-			throw new InternalError("Std.downcast target has no cast type");
-		var described = castType;
-		return testedCastId(valueId, CompilerTypes.nullable(described), span, testedId -> test(testedId, false),
-			testedId -> b.emitCastId(testedId, described, span));
-	}
-
-	/**
-	 * What a type test's second argument tests for: the runtime type it names, when a type value's type is known where it is
-	 * written (`type`), or the class or enum value it holds (`heldId`), tested at run time against the declarations the program
-	 * has as values (`runtime.TypeTest`). A name written there reads as a type before an imported enum case of the same name
-	 * (`Int(value)`, `String(value)`) does, as an expected type would choose it. A sized number (`Int16`) is a runtime type but
-	 * no value yet, so its name reads as the type unless a local of that name hides it.
-	 */
-	function typeTestTargetId(argument:AstExpression, scope:Scope):{type:Null<CompilerType>, heldId:TypedExprId} {
-		var b = bodyTyper.activeBuilder;
-		switch argument {
-			case Variable(name, span, reference):
-				var written = reference == null ? name : reference.written ?? name;
-				if ((written != name || (compiler.ffi.NativeLayout.scalarTag(written) != null
-					&& bodyTyper.localAt(argument, scope) == null))
-					&& RuntimeTypes.namesType(session, written))
-					return {type: RuntimeTypes.of(session, written, span), heldId: TypedExprId.NONE};
-			default:
-		}
-		var typedId = calls.callArguments.typeExpressionValueId(argument, scope),
-			typedSpan = b.exprSpanAt(typedId);
-		if (b.exprKindAt(typedId) == KClassRef)
-			return {
-				type: RuntimeTypes.of(session, b.stringAt(b.exprArg0At(typedId)), typedSpan),
-				heldId: TypedExprId.NONE
-			};
-		if (TypeValues.descriptorKind(b.exprTypeAt(typedId)) == null)
-			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
-				"A type test expects a type as its second argument", typedSpan));
-		return {type: null, heldId: typedId};
-	}
-
-	/** Whether `valueId` is of the type `typeId` holds, a value of `Class<T>`, `Enum<T>` or `TypeValue` that may be null. */
-	function heldTypeTestId(valueId:TypedExprId, typeId:TypedExprId, exact:Bool, span:SourceSpan):TypedExprId {
-		var b = bodyTyper.activeBuilder;
-		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.TYPE_TEST);
-		var descriptorId = b.emitCastId(typeId,
-			CompilerTypes.nullableBareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR)), span);
-		return b.emitCallIds(exact ? StdlibNames.TYPE_TEST_IS_EXACT_INSTANCE : StdlibNames.TYPE_TEST_IS_INSTANCE,
-			b.commitExprIds([valueId, descriptorId]), 2, TBool, span);
 	}
 
 	function typeTestValueId(argument:AstExpression, scope:Scope):TypedExprId

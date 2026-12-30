@@ -228,7 +228,7 @@ class WasmModuleSupport {
 						used.set(enumCaseKey(body.symbol(row).name, body.auxInt(row, 1)), true);
 			}
 		var result:Array<String> = [for (key in used.keys()) key];
-		result.sort((left, right) -> Reflect.compare(left, right));
+		result.sort((left, right) -> std.Comparison.compare(left, right));
 		return result;
 	}
 
@@ -308,7 +308,7 @@ class WasmModuleSupport {
 	}
 
 	public static function memoryPages(bytes:Int):Int
-		return Std.int(Math.ceil(bytes / 65536.0));
+		return Math.trunc(Math.ceil(bytes / 65536.0));
 
 	/**
 	 * Place static data in linear memory as active data segments starting at `start`, with the classes' hashes
@@ -536,12 +536,12 @@ class WasmModuleSupport {
 			?group:(String) -> String):Map<String, Int> {
 		var names = [for (fn in module.functions) if (functions.exists(fn.name)) fn.name];
 		if (group == null)
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 		else {
 			var groups = [for (name in names) name => group(name)];
 			names.sort((left, right) -> {
-				var order = Reflect.compare(groups.get(left), groups.get(right));
-				order != 0 ? order : Reflect.compare(left, right);
+				var order = std.Comparison.compare(groups.get(left), groups.get(right));
+				order != 0 ? order : std.Comparison.compare(left, right);
 			});
 		}
 		var slots:Map<String, Int> = [];

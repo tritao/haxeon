@@ -1,3 +1,4 @@
+import runtime.DynamicAccess;
 import std.reactive.Effect;
 import std.reactive.ReactiveRuntime;
 import std.reactive.Signal;
@@ -75,8 +76,12 @@ class EnumModel implements Observable {
 	}
 }
 
+/** The host's exit. A module has no `std.process`, so the program binds the native itself. */
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
+
 function fail(code:Int):Int {
-	Sys.exit(code);
+	exit(code);
 	return code;
 }
 
@@ -264,8 +269,9 @@ function main():Int {
 	var encoded = std.wire.JsonWire.encode(wire);
 	var decoded:WireModel = std.wire.JsonWire.decode<WireModel>(encoded).unwrap();
 	if (decoded.label != "start" || decoded.note != null || std.wire.JsonWire.encode(decoded) != encoded
-		|| encoded.contains("haxeonObservableState") || Reflect.fields(wire).indexOf("$haxeonObservableState") >= 0
-		|| Reflect.hasField(wire, "$haxeonObservableState")) return fail(34);
+		|| encoded.contains("haxeonObservableState")
+		|| DynamicAccess.fields(wire).indexOf("$haxeonObservableState") >= 0
+		|| DynamicAccess.hasField(wire, "$haxeonObservableState")) return fail(34);
 	var decodedLabel = "";
 	var decodedReader = new Effect(() -> {
 		decodedLabel = decoded.label;
@@ -277,7 +283,7 @@ function main():Int {
 	decodedReader.dispose();
 	wireReader.dispose();
 	var built = constructed;
-	Sys.exit(threw && constructorWriteThrew && built != null && built.baseValue == 4
+	exit(threw && constructorWriteThrew && built != null && built.baseValue == 4
 		&& built.count == 1 && freshEffectValue == 6 && freshDerived.value == 7 && freshSignalEffectValue == 6
 		&& freshSignalDerived.value == 7 && !count.dirty && !other.dirty && !label.dirty ? 42 : 24);
 	return 1;

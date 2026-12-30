@@ -11,6 +11,6 @@ class Main {
 			case Some(_.length => 3): "three";
 			case None: "none";
 		};
-		Sys.println(label);
+		println(label);
 	}
 }

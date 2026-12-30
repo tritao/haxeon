@@ -26,7 +26,7 @@ class SpecializedMapIncrementalMain {
 		if (GeneratedProgramRunner.exitCode(third) != 42) throw "map type edit changed behavior";
 		assertOwner(third.ir, false);
 		checkSharedMapEdit();
-		Sys.println("PASS: specialized map type dependencies and incremental pruning");
+		println("PASS: specialized map type dependencies and incremental pruning");
 	}
 
 	/** Replacing one reference type must retire its alias even when the shared HashMap stays live. */
@@ -46,7 +46,7 @@ class SpecializedMapIncrementalMain {
 	static function assertOwner(program:compiler.ir.Ir.IrProgram, expected:Bool):Void {
 		var hasValue = false, hasInt = false;
 		for (object in program.objects) {
-			if (StringTools.startsWith(object.name, "__haxeon_hashable_map_")) throw "old generated map object remains";
+			if (object.name.startsWith("__haxeon_hashable_map_")) throw "old generated map object remains";
 			if (object.name.contains("$owner:std.collections.HashMap[layout,layout]<Int,class:Value<>>"))
 				hasValue = true;
 			if (object.name.contains("$owner:std.collections.HashMap[layout,layout]<Int,Int>"))

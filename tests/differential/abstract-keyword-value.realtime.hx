@@ -46,11 +46,11 @@ abstract Bag(Array<Int>) from Array<Int> {
 class Main {
 	static function main() {
 		var op = Sub;
-		Sys.println(op.label() + " " + op.flipped().label() + " " + Add.twice() + " " + op.later()());
+		println(op.label() + " " + op.flipped().label() + " " + Add.twice() + " " + op.later()());
 		var m:Meters = 1.5;
-		Sys.println(m.doubled());
+		println(m.doubled());
 		var b:Bag = [];
 		var n = b.addTwice(3);
-		Sys.println(n + " " + b.size());
+		println(n + " " + b.size());
 	}
 }

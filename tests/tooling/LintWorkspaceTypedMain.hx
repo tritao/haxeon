@@ -7,6 +7,7 @@ import platform.Target;
 import project.ProjectDiscovery;
 import runtime.SystemRandom;
 import runtime.ValueText;
+import std.Exception;
 
 /**
  * Tests workspace support for typed lint rules (`haxeon lint --only no-typedef-mutation --workspace FILE`) across

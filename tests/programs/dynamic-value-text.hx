@@ -1,5 +1,7 @@
 // The text of a Dynamic value of every kind: an object's comes from its own class, whichever of its superclasses declares
 // `toString`, and a value that is no object is told from one first.
+import runtime.ValueText;
+
 class Plain {
 	public function new() {}
 }
@@ -41,7 +43,7 @@ enum Shape {
 }
 
 function text(value:Dynamic):String
-	return Std.string(value);
+	return ValueText.of(value);
 
 function main():Int {
 	var cases:Array<{value:Dynamic, text:String}> = [

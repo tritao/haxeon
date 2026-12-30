@@ -175,7 +175,8 @@ class LanguageServiceCodeActions {
 		}
 		if (matches.length == 0)
 			return;
-		matches.sort((a, b) -> a.distance != b.distance ? a.distance - b.distance : Reflect.compare(a.name, b.name));
+		matches.sort((a, b) -> a.distance != b.distance
+			? a.distance - b.distance : std.Comparison.compare(a.name, b.name));
 		var limit = matches.length < 3 ? matches.length : 3;
 		for (i in 0...limit) {
 			var candidate = matches[i].name;

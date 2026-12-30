@@ -3,6 +3,7 @@ package compiler.backend.hl.persistence;
 import compiler.backend.hl.HlSectionWriter.HlSectionCache;
 import compiler.backend.hl.HlSectionWriter.HlStoredSection;
 import compiler.query.StoredBackendUnits;
+import std.text.Format;
 
 /**
  * The encoded HashLink module sections of the last plain build, as a query store keeps them across restarts (ADR 0025,
@@ -29,7 +30,7 @@ class StoredHlSections extends StoredBackendUnits {
 				bytes: unit.bytes,
 				digestLow: unit.digestLow,
 				digestHigh: unit.digestHigh,
-				digest: StringTools.hex(unit.digestHigh, 8) + StringTools.hex(unit.digestLow, 8)
+				digest: Format.hex(unit.digestHigh, 8).toUpperCase() + Format.hex(unit.digestLow, 8).toUpperCase()
 			});
 		}
 		return HlSectionCache.fromStored(current, sections);

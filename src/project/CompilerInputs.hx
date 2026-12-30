@@ -119,9 +119,6 @@ class CompilerInputs {
 	 */
 	public final escapingClosures:Array<String>;
 
-	/** Whether legacy Haxe 4 compatibility APIs (`compat = ["haxe"]`, ADR 0047) are enabled for this build. */
-	public final compatHaxe:Bool;
-
 	/** Whether the root project manifest asks to fail on any emitted warning (`warningsAsErrors = true`). */
 	public final warningsAsErrors:Bool;
 
@@ -132,7 +129,7 @@ class CompilerInputs {
 			defines:Array<String>, inlineEnabled:Bool,
 			nullSafety:Array<NullSafetyRule>, localWarnings:Array<compiler.WarningRule>,
 			fetchedWarnings:Array<compiler.WarningRule>, sourcePackages:Array<compiler.SourcePackages.SourcePackage>,
-			escapingClosures:Array<String>, compatHaxe:Bool, warningsAsErrors:Bool = false) {
+			escapingClosures:Array<String>, warningsAsErrors:Bool = false) {
 		this.target = target;
 		this.entry = entry;
 		this.roots = roots;
@@ -150,7 +147,6 @@ class CompilerInputs {
 		this.fetchedWarnings = fetchedWarnings;
 		this.sourcePackages = sourcePackages;
 		this.escapingClosures = escapingClosures;
-		this.compatHaxe = compatHaxe;
 		this.warningsAsErrors = warningsAsErrors;
 	}
 
@@ -222,18 +218,14 @@ class CompilerInputs {
 		var defines = buildTarget.isAndroid() ? ["android"] : [];
 		for (define in project.manifest.defines)
 			defines.push(define);
-		var compatHaxe = project.manifest.compatHaxe;
-		for (resolvedPackage in project.packages.packages)
-			if (resolvedPackage.manifest.compatHaxe)
-				compatHaxe = true;
 		return new CompilerInputs(compilerTarget(buildTarget), entry, roots, packageRoots, dependencyRoots, sources,
 			ffiInterfaces, ffiProjections, generatedFfi, generatedSources, defines,
 			project.manifest.inlineEnabled != false, nullSafety,
 			localWarnings, fetchedWarnings, [
 				for (resolvedPackage in project.packages.packages)
 					new compiler.SourcePackages.SourcePackage(resolvedPackage.name, resolvedPackage.root,
-					resolvedPackage.manifest.friends, resolvedPackage.manifest.compatHaxe)
-			], escapingClosures, compatHaxe, project.manifest.warningsAsErrors);
+					resolvedPackage.manifest.friends)
+			], escapingClosures, project.manifest.warningsAsErrors);
 	}
 
 	/**

@@ -134,8 +134,8 @@ that confusion enters.
 - Text crosses FFI, files, sockets and wire formats without transcoding.
 - `text.charCodeAt(i)` in a loop is the idiom that gets slower. After step 4 it costs O(1) only on ASCII text, so `std`
   and the UI move to views and indices first (step 3).
-- The compiler's own source reads text through `TextIndex`, views and searches. It is still built with `--compat=haxe`,
-  for `Sys` and `haxe.io`, so the check above, not the compiler, is what keeps integer calls out of it.
+- The compiler's own source reads text through `TextIndex`, views and searches. (Haxe 4 compatibility,
+  which it was built with for `Sys` and `haxe.io`, has since been removed: [ADR 0047](0047-std-namespace-and-haxe-compat.md).)
 
 ## Rejected
 

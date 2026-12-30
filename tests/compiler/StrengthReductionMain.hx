@@ -4,7 +4,6 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.passes.cleanup.IrStrengthReduction;
-import haxe.io.FPHelper;
 
 class StrengthReductionMain {
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
@@ -38,7 +37,7 @@ class StrengthReductionMain {
 	}
 
 	static function sameBits(a:Float, b:Float):Bool {
-		var aa = FPHelper.doubleToI64(a), bb = FPHelper.doubleToI64(b);
+		var aa = runtime.FloatBits.toInt64(a), bb = runtime.FloatBits.toInt64(b);
 		return aa.high == bb.high && aa.low == bb.low;
 	}
 

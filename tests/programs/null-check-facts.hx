@@ -1,4 +1,6 @@
 // Null checks the compiler drops from whole-program facts still throw wherever Haxe does.
+import runtime.DynamicAccess;
+
 class Leaf {
 	public var value = 1;
 
@@ -89,7 +91,7 @@ function main():Int {
 	var held = new Held();
 	if (held.length() == 5)
 		count++;
-	Reflect.setField(held, "leaf", null);
+	DynamicAccess.setField(held, "leaf", null);
 	count += throws(() -> held.leaf.value);
 	var other = new Held();
 	var view:Dynamic = other;

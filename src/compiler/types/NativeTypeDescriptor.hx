@@ -1,7 +1,9 @@
 package compiler.types;
 
+import runtime.ValueText;
 import std.bytes.Bytes;
 import std.crypto.Sha256;
+import std.text.Format;
 import std.text.StringBuilder;
 import std.text.TextCursor;
 
@@ -140,7 +142,7 @@ class NativeTypeDescriptor {
 			return false;
 		var previous:Null<String> = null;
 		for (value in values) {
-			if (!validInterfaceIdentity(value) || (previous != null && Reflect.compare(previous, value) >= 0))
+			if (!validInterfaceIdentity(value) || (previous != null && std.Comparison.compare(previous, value) >= 0))
 				return false;
 			previous = value;
 		}
@@ -200,7 +202,7 @@ class NativeTypeDescriptor {
 
 	static function roundBinary32(value:Float):Int {
 		var floorValue = Math.floor(value),
-			integer = Std.int(floorValue),
+			integer = Math.trunc(floorValue),
 			remainder = value - floorValue;
 		if (remainder > 0.5 || (remainder == 0.5 && integer % 2 != 0))
 			return integer + 1;
@@ -232,7 +234,7 @@ class NativeTypeDescriptor {
 			fields:Array<NativeTypeDescriptorField>, arguments:Array<NativeTypeDescriptorField>):String {
 		var canonical = new StringBuilder();
 		append(canonical, identity);
-		append(canonical, Std.string(VERSION));
+		append(canonical, ValueText.of(VERSION));
 		append(canonical, name);
 		append(canonical, type);
 		append(canonical, sourceKind);
@@ -248,12 +250,12 @@ class NativeTypeDescriptor {
 		var digest = Sha256.digest(Bytes.ofString(canonical.toString())),
 			result = new StringBuilder();
 		for (index in 0...digest.length)
-			result.append(StringTools.hex(digest.get(index), 2));
+			result.append(Format.hex(digest.get(index), 2).toUpperCase());
 		return result.toString().toLowerCase();
 	}
 
 	static function appendNodes(buffer:StringBuilder, nodes:Array<NativeTypeDescriptorField>):Void {
-		append(buffer, Std.string(nodes.length));
+		append(buffer, ValueText.of(nodes.length));
 		for (node in nodes) {
 			append(buffer, node.name);
 			append(buffer, node.type);
@@ -297,17 +299,17 @@ class NativeTypeDescriptor {
 		append(buffer, value.type);
 		switch value.value {
 			case IntValue(number):
-				append(buffer, "i" + Std.string(number));
+				append(buffer, "i" + ValueText.of(number));
 			case FloatValue(number):
 				if (containsFloat32(node)) {
 					var bits = float32DefaultBits(number);
 					if (bits == null)
-						append(buffer, "f" + Std.string(number));
+						append(buffer, "f" + ValueText.of(number));
 					else {
-						append(buffer, "f32i" + Std.string(bits));
+						append(buffer, "f32i" + ValueText.of(bits));
 					}
 				} else
-					append(buffer, "f" + Std.string(number));
+					append(buffer, "f" + ValueText.of(number));
 			case StringValue(text):
 				append(buffer, "s" + text);
 			case BoolValue(flag):
@@ -329,24 +331,24 @@ class NativeTypeDescriptor {
 	}
 
 	static function appendStrings(buffer:StringBuilder, values:Array<String>):Void {
-		append(buffer, Std.string(values.length));
+		append(buffer, ValueText.of(values.length));
 		for (value in values)
 			append(buffer, value);
 	}
 
 	static function appendAnnotationValues(buffer:StringBuilder, values:Array<NativeTypeAnnotationData>):Void {
-		append(buffer, Std.string(values.length));
+		append(buffer, ValueText.of(values.length));
 		for (annotation in values) {
 			append(buffer, annotation.name);
-			append(buffer, Std.string(annotation.arguments.length));
+			append(buffer, ValueText.of(annotation.arguments.length));
 			for (argument in annotation.arguments) {
 				append(buffer, argument.name);
 				append(buffer, argument.type);
 				switch argument.value {
 					case IntValue(value):
-						append(buffer, "i" + Std.string(value));
+						append(buffer, "i" + ValueText.of(value));
 					case FloatValue(value):
-						append(buffer, "f" + Std.string(value));
+						append(buffer, "f" + ValueText.of(value));
 					case StringValue(value):
 						append(buffer, "s" + value);
 					case BoolValue(value):
@@ -359,7 +361,7 @@ class NativeTypeDescriptor {
 	}
 
 	static function appendNullableInt(buffer:StringBuilder, value:Null<Int>):Void
-		append(buffer, value == null ? "-" : Std.string(value));
+		append(buffer, value == null ? "-" : ValueText.of(value));
 
 	static function append(buffer:StringBuilder, value:String):Void {
 		// Each part is prefixed with its size in UTF-8 bytes, as std.wire.MessagePackSchema reads it: the same on every

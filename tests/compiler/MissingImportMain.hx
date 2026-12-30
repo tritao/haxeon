@@ -27,7 +27,7 @@ class MissingImportMain {
 				kind: UnresolvedNameKind.WantedVariable,
 				name: "Bytes",
 				message: 'Unknown variable "Bytes"',
-				imports: ["haxe.io.Bytes", "hl.Bytes", "std.bytes.Bytes"]
+				imports: ["std.bytes.Bytes"]
 			},
 			{
 				body: "var value:NoSuchType;",
@@ -51,7 +51,7 @@ class MissingImportMain {
 			var unresolved = failure.diagnostic.unresolvedName;
 			if (unresolved == null || unresolved.kind != fixture.kind || unresolved.name != fixture.name)
 				throw 'Unexpected unresolved name for ${fixture.body}: $unresolved';
-			if (compiler.modules.exists("haxe.io.Bytes") || compiler.modules.exists("hl.Bytes"))
+			if (compiler.modules.exists("std.bytes.Bytes"))
 				throw "The import search retained a standard-library candidate";
 			// A missing module is reported at the name, not at the start of the file.
 			if (fixture.code == "E2001"

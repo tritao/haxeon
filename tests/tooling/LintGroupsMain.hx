@@ -14,6 +14,7 @@ import platform.HostFiles;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
 import runtime.SystemRandom;
+import std.Exception;
 import std.fs.FileTree;
 import std.fs.Files;
 
@@ -498,17 +499,6 @@ class LintGroupsMain {
 			throw new Exception("--fix --only catch-string failed on shadowed Exception");
 		if (!HostFiles.readText(shadowed).contains("catch (_:std.Exception)"))
 			throw new Exception("expected std.Exception when Exception is shadowed");
-
-		// `compat = ["haxe"]` project is exempt from `catch-string`.
-		var compatDir = Paths.join([dir, "compat-proj"]);
-		var compatSrc = Paths.join([compatDir, "src"]);
-		HostFiles.createDirectory(compatDir);
-		HostFiles.createDirectory(compatSrc);
-		HostFiles.writeText(Paths.join([compatDir, "haxeon.toml"]), 'version = 1\ncompat = ["haxe"]\n');
-		var compatFile = Paths.join([compatSrc, "Legacy.hx"]);
-		HostFiles.writeText(compatFile, 'function f(w:() -> Void):Void { try w() catch (s:String) {} }\n');
-		if (LintCommand.run(["--only", "catch-string", compatFile]) != 0)
-			throw new Exception('expected compat = ["haxe"] project to be exempt from catch-string');
 
 		// Respects `// @lint:off catch-string`.
 		var suppressed = Paths.join([dir, "Suppressed.hx"]);

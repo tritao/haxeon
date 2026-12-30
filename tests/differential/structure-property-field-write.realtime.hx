@@ -8,6 +8,6 @@ class Main {
 	static function main() {
 		var point:Point = {x: 1};
 		point.x = 2;
-		Sys.println(point.x);
+		println(point.x);
 	}
 }

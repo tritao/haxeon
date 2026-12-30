@@ -3,6 +3,7 @@ package compiler.backend.wasm;
 import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
 import compiler.ir.inspect.IrOpportunityCensus;
+import runtime.ValueText;
 
 /** The Wasm part of the `IrOpportunityCensus`: what the module builders emitted. */
 class WasmOpportunityCensus {
@@ -24,7 +25,7 @@ class WasmOpportunityCensus {
 		for (fn in functions) {
 			var histogram:Map<String, Int> = [];
 			for (op in fn.body)
-				IrOpportunityCensus.addOpcode(histogram, IrOpportunityCensus.constructorName(Std.string(op)));
+				IrOpportunityCensus.addOpcode(histogram, IrOpportunityCensus.constructorName(ValueText.of(op)));
 			ErrorStream.write("EMITTED_CENSUS {\"target\":"
 				+ DynamicJson.stringify(target)
 				+ ",\"name\":"

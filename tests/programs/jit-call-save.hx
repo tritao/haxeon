@@ -6,7 +6,7 @@ function clobber(seed:Int):Int {
 	var d = c + 1.0;
 	var e = d + 2.0;
 	var f = e + 4.0;
-	return Std.int(a + b + c + d + e + f);
+	return Math.trunc(a + b + c + d + e + f);
 }
 
 function accumulate(count:Int, call:Int->Int):Float {

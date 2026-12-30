@@ -40,6 +40,6 @@ class Main {
 			case Some(value): value;
 			case None: 0;
 		}
-		Sys.println(box.items.length + " " + (LevelAlias.Low:Int) + " " + (level:Int) + " " + total);
+		println(box.items.length + " " + (LevelAlias.Low:Int) + " " + (level:Int) + " " + total);
 	}
 }

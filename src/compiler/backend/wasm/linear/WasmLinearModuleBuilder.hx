@@ -271,7 +271,7 @@ class WasmLinearModuleBuilder {
 		var reflectionSize = WasmReflectionTable.tableSize(program, runtimeTypeIds, usedNatives, reachable);
 		if (reflectionSize > 0) {
 			reflectionTable = WasmModuleSupport.align(nextData, 8);
-			reflectionCount = Std.int(reflectionSize / WasmReflectionTable.ROW_SIZE);
+			reflectionCount = Math.trunc(reflectionSize / WasmReflectionTable.ROW_SIZE);
 			var bytes = std.bytes.Bytes.alloc(reflectionSize);
 			reflectionBytes = bytes;
 			module.data.push({offset: reflectionTable, bytes: bytes, censusCategory: "reflection"});
@@ -287,7 +287,7 @@ class WasmLinearModuleBuilder {
 		}
 		module.memoryMin = 1;
 		module.exportMemory = !importMemory;
-		rootBase = WasmModuleSupport.align(Std.int(Math.max(1024, nextData)), 8);
+		rootBase = WasmModuleSupport.align(Math.trunc(Math.max(1024, nextData)), 8);
 		var rootReserve = WasmLayout.ROOT_RESERVE;
 		rootLimit = rootBase + rootReserve;
 		// The literals' data comes after everything a function's body holds the address of, so an edit to a literal moves

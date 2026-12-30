@@ -5,6 +5,6 @@ class Main {
 		var c = {n: 1};
 		var d:{n:Int, ?x:Int} = c;
 		var e:{n:Int, ?x:String} = c;
-		Sys.println(d.n + e.n);
+		println(d.n + e.n);
 	}
 }

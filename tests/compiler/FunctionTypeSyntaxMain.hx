@@ -22,7 +22,7 @@ class FunctionTypeSyntaxMain {
 			+ "function acceptsOptional(callback:(?value:Int)->Int):Void {}\n"
 			+ "function main():Int { var collections = new Collections(); return apply(value -> value + 1); }");
 		compiler.analyze("Main");
-		Sys.println("PASS: named and optional function types and inferred collection constructors");
+		println("PASS: named and optional function types and inferred collection constructors");
 		expectValue("typed lambda local",
 			"function main():Int { var read = function(value:Int):Int return value + 1; return read(41); }");
 		expectValue("typed lambda block body",
@@ -52,7 +52,7 @@ class FunctionTypeSyntaxMain {
 			mismatch = true;
 		if (!mismatch)
 			throw "A typed lambda accepted a body that does not match its declared result";
-		Sys.println("PASS: function expressions with declared result types");
+		println("PASS: function expressions with declared result types");
 	}
 
 	static function expectValue(label:String, source:String):Void {

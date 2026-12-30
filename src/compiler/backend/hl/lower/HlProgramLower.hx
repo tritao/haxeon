@@ -401,7 +401,7 @@ class HlProgramLower {
 							}
 						}
 						if (okScan && midCur > 0) {
-							var midByKey = new haxe.ds.IntMap<Int>();
+							var midByKey = new Map<Int, Int>();
 							for (old in prefixLen...prefixLen + midPrev)
 								midByKey.set(prevFns[old].symbol.functionKey(), old);
 							for (pos in prefixLen...prefixLen + midCur) {

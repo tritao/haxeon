@@ -1,4 +1,5 @@
 import compiler.Compiler;
+import runtime.ValueText;
 
 /**
  * A bare enum abstract value without an expected type is one of an abstract Haxe makes visible: its own module's, or an
@@ -76,7 +77,7 @@ class AmbiguousEnumAbstractValueMain {
 			],
 			["Main.hx", "class Main { static function main():Int return r.User.pick(); }"]
 		]) == null, "qualified values must resolve");
-		Sys.println("PASS: bare enum abstract values resolve only where they are visible, and ambiguities name their candidates");
+		println("PASS: bare enum abstract values resolve only where they are visible, and ambiguities name their candidates");
 	}
 
 	/** The first diagnostic from analysing `Main` over the given files, or null when they analyse cleanly. */
@@ -88,7 +89,7 @@ class AmbiguousEnumAbstractValueMain {
 			compiler.analyze("Main");
 			return null;
 		} catch (error:Dynamic) {
-			return Std.string(error).split("\n")[0];
+			return ValueText.of(error).split("\n")[0];
 		}
 	}
 

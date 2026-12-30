@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 struct DynamicArrayItem implements Equatable {
 	public var value:Int;
 	public var label:String;
@@ -186,8 +188,8 @@ function main():Int {
 	if (view.indexOf(null) != 0 || view.indexOf(new DynamicArrayItem(17)) != 1) return 6;
 	if (!view.remove(new DynamicArrayItem(27)) || nullable.length != 2 || nullable[0] != null
 		|| nullable[1] != null) return 7;
-	var reflectedLeft:Dynamic = Reflect.field(new ReflectedArrayOwner(4), "item");
-	var reflectedRight:Dynamic = Reflect.field(new ReflectedArrayOwner(14), "item");
+	var reflectedLeft:Dynamic = DynamicAccess.field(new ReflectedArrayOwner(4), "item");
+	var reflectedRight:Dynamic = DynamicAccess.field(new ReflectedArrayOwner(14), "item");
 	if (!(reflectedLeft == reflectedRight)) return 8;
 	MutationFixture.prepare();
 	if (MutationFixture.items.remove(new MutatingArrayItem(2))) return 9;
@@ -196,7 +198,7 @@ function main():Int {
 	var mutatingView:Array<Dynamic> = cast MutationFixture.items;
 	if (mutatingView.remove(new MutatingArrayItem(2))) return 11;
 	if (MutationFixture.items.length != 1 || MutationFixture.items[0].value != 1) return 12;
-	var nonconforming:Dynamic = Reflect.field(new NonEquatableOwner(), "item"), rejected = false;
+	var nonconforming:Dynamic = DynamicAccess.field(new NonEquatableOwner(), "item"), rejected = false;
 	try {
 		if (nonconforming == nonconforming) return 13;
 	} catch (_:Dynamic) rejected = true;

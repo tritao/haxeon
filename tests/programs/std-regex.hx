@@ -1,5 +1,6 @@
 // std.regex (ADR 0012): the syntax, leftmost-first matches, groups, flags, replacement and splitting, refusals by name,
 // non-ASCII text, and a pattern that makes a backtracking engine take exponential time, matched here in linear time.
+import std.Exception;
 import std.regex.Regex;
 import std.regex.RegexError;
 

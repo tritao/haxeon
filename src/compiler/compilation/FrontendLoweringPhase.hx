@@ -244,7 +244,7 @@ class FrontendLoweringPhase {
 							fpMap);
 				build.unreachedRuntimeFlags = flags;
 				build.unreachedFastPaths = [for (fp in fpMap.keys()) fp];
-				build.unreachedFastPaths.sort(Reflect.compare);
+				std.Comparison.sort(build.unreachedFastPaths);
 			}
 			for (fn in functions)
 				compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
@@ -293,7 +293,7 @@ class FrontendLoweringPhase {
 				|| compiler.types.typing.HelperRequests.originSubject(origin) != null)
 				retyped.push(fn.name);
 		}
-		generatedIr.sort((left, right) -> Reflect.compare(left.name, right.name));
+		generatedIr.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		var hasDuplicate = false;
 		for (i in 1...generatedIr.length)
 			if (generatedIr[i].name == generatedIr[i - 1].name) {
@@ -1229,7 +1229,7 @@ class FrontendLoweringPhase {
 						scanCachedNeeds(symId, null);
 			build.unreachedRuntimeFlags = flags;
 			build.unreachedFastPaths = [for (fp in fpMap.keys()) fp];
-			build.unreachedFastPaths.sort(Reflect.compare);
+			std.Comparison.sort(build.unreachedFastPaths);
 		}
 
 		build.demandReached = walk.reached;
@@ -1452,7 +1452,7 @@ class FrontendLoweringPhase {
 			right:Array<compiler.types.TypedAst.TypedAnonymous>):Array<compiler.types.TypedAst.TypedAnonymous> {
 		var result:Array<compiler.types.TypedAst.TypedAnonymous> = [], at = 0, from = 0;
 		while (at < left.length || from < right.length) {
-			var compared = at >= left.length ? 1 : from >= right.length ? -1 : Reflect.compare(left[at].name,
+			var compared = at >= left.length ? 1 : from >= right.length ? -1 : std.Comparison.compare(left[at].name,
 				right[from].name);
 			if (compared <= 0) {
 				result.push(left[at++]);
@@ -1526,7 +1526,7 @@ class FrontendLoweringPhase {
 				publish(owners.get(fn.name), fn.name,
 					TFunction([for (argument in fn.arguments) argument.type], fn.result, []));
 		if (changed.length > 1)
-			changed.sort((left, right) -> Reflect.compare(left.declaration, right.declaration));
+			changed.sort((left, right) -> std.Comparison.compare(left.declaration, right.declaration));
 		for (index in 0...classes.length) {
 			var classDecl = classes[index];
 			// An unchanged TypedClass kept by identity from the last committed build already has its field digests published.

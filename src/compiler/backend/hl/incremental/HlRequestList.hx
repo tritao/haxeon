@@ -54,7 +54,7 @@ abstract HlRequestList(Bytes) {
 	}
 
 	inline function get_length():Int
-		return Std.int((this.length - HEADER) / (this.get(0) + this.get(1)));
+		return Math.trunc((this.length - HEADER) / (this.get(0) + this.get(1)));
 
 	public inline function key(index:Int):Int {
 		var width = this.get(0);

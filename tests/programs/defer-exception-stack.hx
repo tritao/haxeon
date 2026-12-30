@@ -1,4 +1,6 @@
 // HashLink retains a per-thread exception stack. A cleanup failure must not replace the primary stack.
+import std.StackTrace;
+
 function primaryFailure():Void {
 	throw "primary";
 }
@@ -34,13 +36,13 @@ function unwindNestedFailure():Void {
 function retainsPrimaryStack(run:Void->Void):Bool {
 	try {
 		run();
-	} catch (error:Dynamic) {
+	} catch (error:Exception) {
 		#if wasm
 		// Wasm does not currently expose exception stacks.
-		return error == "primary";
+		return error.message == "primary";
 		#else
-		var stack = haxe.CallStack.toString(haxe.CallStack.exceptionStack());
-		return error == "primary" && stack.utf8Bytes().indexOf("primaryFailure") >= 0
+		var stack = StackTrace.format(StackTrace.exceptionStack());
+		return error.message == "primary" && stack.utf8Bytes().indexOf("primaryFailure") >= 0
 			&& stack.utf8Bytes().indexOf("cleanupFailure") < 0;
 		#end
 	}

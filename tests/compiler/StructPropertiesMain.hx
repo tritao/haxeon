@@ -33,7 +33,7 @@ class StructPropertiesMain {
 			+ "function requirePortable<T:Portable>(value:T):T return value; function portableAddress(address:Address):Address return requirePortable(address); function main():Int return 42;",
 			"Address.pointer");
 		expectPortableLayouts();
-		Sys.println("PASS: Flat and Portable struct properties, assertions, constraints, and interface requirements");
+		println("PASS: Flat and Portable struct properties, assertions, constraints, and interface requirements");
 	}
 
 	static function expectPortableLayouts():Void {

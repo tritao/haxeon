@@ -88,6 +88,6 @@ class InheritedMethodContractMain {
 		generic.update("Child.hx",
 			'class Child extends Middle<Int> {public function new(){super();} public function connector(name:String):Int return 42;}');
 		reject(generic);
-		Sys.println("PASS: inherited method signature and visibility contracts, cold, incremental and generic bases");
+		println("PASS: inherited method signature and visibility contracts, cold, incremental and generic bases");
 	}
 }

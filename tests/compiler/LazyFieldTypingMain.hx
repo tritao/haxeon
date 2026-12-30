@@ -80,7 +80,7 @@ class LazyFieldTypingMain {
 			"	}",
 			"}"
 		], 42);
-		Sys.println("PASS: unannotated fields are typed from their initializers on demand, with Haxeon's errors where a later use would fix them");
+		println("PASS: unannotated fields are typed from their initializers on demand, with Haxeon's errors where a later use would fix them");
 	}
 
 	static function compiler(reverse:Bool):Compiler {

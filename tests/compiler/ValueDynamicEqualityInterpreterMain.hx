@@ -1,5 +1,6 @@
 import compiler.Frontend;
 import compiler.ir.inspect.IrInterpreter;
+import runtime.ValueText;
 
 class ValueDynamicEqualityInterpreterMain {
 	static function main():Void run();
@@ -43,7 +44,7 @@ class ValueDynamicEqualityInterpreterMain {
 			"struct Item { public var value:Int; public function new(value:Int) this.value=value; }");
 		var rejected = false;
 		try new IrInterpreter(compiler.compile("Main").ir).run("Main.main") catch (error:Dynamic) {
-			if (Std.string(error) != "Struct value does not conform to Equatable") throw error;
+			if (ValueText.of(error) != "Struct value does not conform to Equatable") throw error;
 			rejected = true;
 		}
 		if (!rejected) throw "Dynamic equality retained conformance after its removal";
@@ -52,6 +53,6 @@ class ValueDynamicEqualityInterpreterMain {
 			+ "public function equals(other:Item):Bool return value%10==other.value%10; }");
 		if (new IrInterpreter(compiler.compile("Main").ir).run("Main.main") != 42)
 			throw "Dynamic equality did not restore a new declared conformance";
-		Sys.println("PASS: interpreter uses struct equality through Dynamic, including incremental layout and conformance edits");
+		println("PASS: interpreter uses struct equality through Dynamic, including incremental layout and conformance edits");
 	}
 }

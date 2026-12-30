@@ -1,13 +1,13 @@
-import haxe.Json;
-
 // Arrays of arrays across Dynamic (ADR 0034): an inner array made for dynamic values takes its element type, a mismatched
 // one is rejected before any typed read, and every typed read of a nested array sees storage of its element type.
+import compiler.core.DynamicJson;
+import runtime.ValueText;
 
 function fails(action:() -> Void, fragment:String):Bool {
 	try
 		action()
 	catch (error:Dynamic)
-		return Std.string(error).utf8Bytes().indexOf(fragment) >= 0;
+		return ValueText.of(error).utf8Bytes().indexOf(fragment) >= 0;
 	return false;
 }
 
@@ -21,7 +21,7 @@ function sum(rows:Array<Array<Int>>):Int {
 
 function main():Int {
 	// JSON makes dynamic storage at every level; the typed view reads it as Int.
-	var decoded:Array<Array<Int>> = Json.parse("[[1, 2], [3], []]");
+	var decoded:Array<Array<Int>> = DynamicJson.parse("[[1, 2], [3], []]");
 	if (decoded.length != 3 || decoded[0][1] != 2 || sum(decoded) != 6)
 		return 1;
 	decoded[1].push(4);
@@ -29,21 +29,21 @@ function main():Int {
 		return 2;
 
 	// Three levels.
-	var cube:Array<Array<Array<Int>>> = Json.parse("[[[1], [2, 3]], [[4]]]");
+	var cube:Array<Array<Array<Int>>> = DynamicJson.parse("[[[1], [2, 3]], [[4]]]");
 	if (cube[0][1][1] != 3 || cube[1][0][0] != 4)
 		return 3;
 
 	// Strings and floats inside.
-	var words:Array<Array<String>> = Json.parse('[["a", "b"], ["c"]]');
+	var words:Array<Array<String>> = DynamicJson.parse('[["a", "b"], ["c"]]');
 	if (words[0][1] + words[1][0] != "bc")
 		return 4;
-	var reals:Array<Array<Float>> = Json.parse("[[0.5], [1.5, 2]]");
+	var reals:Array<Array<Float>> = DynamicJson.parse("[[0.5], [1.5, 2]]");
 	if (reals[1][0] + reals[1][1] != 3.5)
 		return 5;
 
 	// An inner value of another type is rejected before it is read as Int.
 	if (!fails(() -> {
-		var mixed:Array<Array<Int>> = Json.parse('[[1], ["x"]]');
+		var mixed:Array<Array<Int>> = DynamicJson.parse('[[1], ["x"]]');
 		if (mixed[1][0] == 0)
 			throw "read a String as Int";
 	}, "Array element type mismatch"))
@@ -54,7 +54,7 @@ function main():Int {
 	var rows:Array<Array<Int>> = [[1], [2]];
 	var rowsAsDynamic:Dynamic = rows;
 	var view:Array<Dynamic> = rowsAsDynamic;
-	view[0] = Json.parse("[7, 8]");
+	view[0] = DynamicJson.parse("[7, 8]");
 	if (rows[0][1] != 8 || sum(rows) != 17)
 		return 7;
 	if (!fails(() -> {
@@ -63,7 +63,7 @@ function main():Int {
 			throw "read a String as Int";
 	}, "Array element type mismatch"))
 		return 8;
-	view.push(Json.parse("[5]"));
+	view.push(DynamicJson.parse("[5]"));
 	if (rows.length != 3 || rows[2][0] != 5)
 		return 9;
 

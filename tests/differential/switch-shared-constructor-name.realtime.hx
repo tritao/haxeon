@@ -29,34 +29,34 @@ class Main {
 
 	static function main() {
 		var move:Instruction = Move(1), stop:Instruction = Return, done:Terminator = Return;
-		Sys.println(instruction(move));
-		Sys.println(instruction(stop));
-		Sys.println(terminator(done));
-		Sys.println(terminator(Jump(2)));
+		println(instruction(move));
+		println(instruction(stop));
+		println(terminator(done));
+		println(terminator(Jump(2)));
 		for (block in [Last(stop, done), Last(move, Jump(3)), Last(stop, Jump(4))])
 			switch block {
 				case Last(Return, Return):
-					Sys.println("block return, return");
+					println("block return, return");
 				case Last(Return, Jump(target)):
-					Sys.println('block return, jump $target');
+					println('block return, jump $target');
 				case Last(_, _):
-					Sys.println("block other");
+					println("block other");
 			}
 		var instructions:Array<Instruction> = [Return];
 		switch instructions {
 			case [Return]:
-				Sys.println("array return");
+				println("array return");
 			case _:
-				Sys.println("array other");
+				println("array other");
 		}
 		for (pair in [{i: stop, t: done}, {i: stop, t: Jump(5)}, {i: move, t: done}])
 			switch [pair.i, pair.t] {
 				case [Return, Return]:
-					Sys.println("tuple return, return");
+					println("tuple return, return");
 				case [Return, Jump(target)]:
-					Sys.println('tuple return, jump $target');
+					println('tuple return, jump $target');
 				case [Move(target), _]:
-					Sys.println('tuple move $target');
+					println('tuple move $target');
 			}
 	}
 }

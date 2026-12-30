@@ -2,6 +2,7 @@ import build.execution.CompilerClient;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.driver.CompilationUnitSession;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
@@ -14,12 +15,15 @@ import compiler.modules.CompilationUnitBuilder;
 import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitLoader;
 import driver.NamedMains;
-import haxe.io.Bytes;
-import haxe.io.Path;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.UserCache;
+import runtime.NumberText;
+import runtime.SystemRandom;
+import std.bytes.Bytes;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * End-to-end tests for ADR 0005 Migration Step 2 (`CompilationUnitBuilder`, `CompilationUnitLoader`,
@@ -209,64 +213,64 @@ class CompilationUnitReuseMain {
 	static inline final UNIT_BYTES = 350000;
 
 	static function main():Void {
-		var tmpRoot = Path.join([
-			Sys.getEnv("TMPDIR") ?? "/tmp",
-			'haxeon-cu-reuse-${Std.int(Sys.time() * 1000)}-${Std.random(1000000)}'
+		var tmpRoot = Paths.join([
+			Environment.variable("TMPDIR") ?? "/tmp",
+			'haxeon-cu-reuse-${Math.trunc(Clock.unixTime() * 1000)}-${SystemRandom.next(1000000)}'
 		]);
-		FileSystem.createDirectory(tmpRoot);
+		HostFiles.createDirectory(tmpRoot);
 		try {
-			testSourceDigest(Path.join([tmpRoot, "digest"]));
-			testUnitExportBetweenProjectSaves(Path.join([tmpRoot, "both-stores"]));
-			testUnitsSavedWhenLibrariesChange(Path.join([tmpRoot, "save-again"]));
-			testStdlibUnitReuse(Path.join([tmpRoot, "stdlib-cache"]));
-			testInitializerOwnership(Path.join([tmpRoot, "initializers"]));
-			testPackageUnitReuseAndInvalidation(Path.join([tmpRoot, "pkg-work"]));
-			testDriverUnitCacheFlag(Path.join([tmpRoot, "driver-work"]));
-			testDriverMultiPackageUnitCache(Path.join([tmpRoot, "driver-multi-pkg"]));
-			testDependencyStructInPackageStruct(Path.join([tmpRoot, "dependency-struct"]));
-			testUnitHoldsCalledMethodClass(Path.join([tmpRoot, "called-method-class"]));
-			testUnitsFoundWithGeneratedText(Path.join([tmpRoot, "generated-text"]));
-			testSessionsOptimizeAsOneBuildDoes(Path.join([tmpRoot, "one-build"]));
-			testUnitsServeProgramsWithOtherExtensions(Path.join([tmpRoot, "other-extensions"]));
-			testUnitsHoldOwnPackage(Path.join([tmpRoot, "own-package"]));
-			testParallelMultiPackageDiscoveryDeterminism(Path.join([tmpRoot, "parallel-discovery"]));
-			testBuildLayerUnitCacheFlags(Path.join([tmpRoot, "build-layer"]));
-			testUnitsCompiledApart(Path.join([tmpRoot, "apart"]));
-			testCheckedUnitsAnswer(Path.join([tmpRoot, "checked"]));
-			testReadOnlyFallbackCache(Path.join([tmpRoot, "readonly-cache"]));
-			testNullSafetyRulesKeyUnits(Path.join([tmpRoot, "null-safety-rules"]));
-			testWireMetadataPreservedAcrossUnitReuse(Path.join([tmpRoot, "wire-metadata"]));
-			testStoredFieldInitializerHydration(Path.join([tmpRoot, "stored-field-inits"]));
-			testCrossPackageFfiCacheReuse(Path.join([tmpRoot, "ffi-scope"]));
-			testFfiFilesKeyOwnersUnits(Path.join([tmpRoot, "ffi-owners"]));
-			testUnscopedSourcePackageNaming(Path.join([tmpRoot, "unscoped-name"]));
-			testUnitsServeOtherPrograms(Path.join([tmpRoot, "other-programs"]));
-			testSavedUnitsStayWithinCap(Path.join([tmpRoot, "cap"]));
-			testWarmCacheKeepsClosureTargets(Path.join([tmpRoot, "closures"]));
+			testSourceDigest(Paths.join([tmpRoot, "digest"]));
+			testUnitExportBetweenProjectSaves(Paths.join([tmpRoot, "both-stores"]));
+			testUnitsSavedWhenLibrariesChange(Paths.join([tmpRoot, "save-again"]));
+			testStdlibUnitReuse(Paths.join([tmpRoot, "stdlib-cache"]));
+			testInitializerOwnership(Paths.join([tmpRoot, "initializers"]));
+			testPackageUnitReuseAndInvalidation(Paths.join([tmpRoot, "pkg-work"]));
+			testDriverUnitCacheFlag(Paths.join([tmpRoot, "driver-work"]));
+			testDriverMultiPackageUnitCache(Paths.join([tmpRoot, "driver-multi-pkg"]));
+			testDependencyStructInPackageStruct(Paths.join([tmpRoot, "dependency-struct"]));
+			testUnitHoldsCalledMethodClass(Paths.join([tmpRoot, "called-method-class"]));
+			testUnitsFoundWithGeneratedText(Paths.join([tmpRoot, "generated-text"]));
+			testSessionsOptimizeAsOneBuildDoes(Paths.join([tmpRoot, "one-build"]));
+			testUnitsServeProgramsWithOtherExtensions(Paths.join([tmpRoot, "other-extensions"]));
+			testUnitsHoldOwnPackage(Paths.join([tmpRoot, "own-package"]));
+			testParallelMultiPackageDiscoveryDeterminism(Paths.join([tmpRoot, "parallel-discovery"]));
+			testBuildLayerUnitCacheFlags(Paths.join([tmpRoot, "build-layer"]));
+			testUnitsCompiledApart(Paths.join([tmpRoot, "apart"]));
+			testCheckedUnitsAnswer(Paths.join([tmpRoot, "checked"]));
+			testReadOnlyFallbackCache(Paths.join([tmpRoot, "readonly-cache"]));
+			testNullSafetyRulesKeyUnits(Paths.join([tmpRoot, "null-safety-rules"]));
+			testWireMetadataPreservedAcrossUnitReuse(Paths.join([tmpRoot, "wire-metadata"]));
+			testStoredFieldInitializerHydration(Paths.join([tmpRoot, "stored-field-inits"]));
+			testCrossPackageFfiCacheReuse(Paths.join([tmpRoot, "ffi-scope"]));
+			testFfiFilesKeyOwnersUnits(Paths.join([tmpRoot, "ffi-owners"]));
+			testUnscopedSourcePackageNaming(Paths.join([tmpRoot, "unscoped-name"]));
+			testUnitsServeOtherPrograms(Paths.join([tmpRoot, "other-programs"]));
+			testSavedUnitsStayWithinCap(Paths.join([tmpRoot, "cap"]));
+			testWarmCacheKeepsClosureTargets(Paths.join([tmpRoot, "closures"]));
 		} catch (error:Dynamic) {
-			if (FileSystem.exists(tmpRoot))
+			if (HostFiles.exists(tmpRoot))
 				FileTree.removeAll(tmpRoot).unwrap();
 			throw error;
 		}
-		if (FileSystem.exists(tmpRoot))
+		if (HostFiles.exists(tmpRoot))
 			FileTree.removeAll(tmpRoot).unwrap();
 		trace("ok: compilation unit reuse tests passed");
 	}
 
 	static function testSourceDigest(root:String):Void {
-		FileSystem.createDirectory(root);
-		var block = StringTools.lpad("", "x", 16384);
+		HostFiles.createDirectory(root);
+		var block = "".padStart(16384, "x");
 		var text = block.removePrefix("x") + "🐝" + block + " mylib.Type";
 		var entries = [{name: "A", text: text}, {name: "B", text: ""}, {name: "C", text: block}];
 		for (entry in entries)
-			File.saveContent(Path.join([root, entry.name + ".hx"]), entry.text);
+			HostFiles.writeText(Paths.join([root, entry.name + ".hx"]), entry.text);
 		var expected = CompilationUnitBuilder.computeSourceDigestFromTexts(entries);
 		assert(CompilationUnitBuilder.computeSourceDigestFromDirectory(root).equals(expected),
 			"empty files, exact blocks and split UTF-8 bytes must hash like complete sources");
 		var scan = CompilationUnitBuilder.scanPackageUnit([root], null, ["mylib" => true]);
 		assert(scan.sourceDigest.equals(expected) && scan.dependencies.join(",") == "mylib",
 			"dependency discovery and digest-only scans must agree");
-		File.saveContent(Path.join([root, "A.hx"]), text.removeSuffix("e") + "X");
+		HostFiles.writeText(Paths.join([root, "A.hx"]), text.removeSuffix("e") + "X");
 		assert(!CompilationUnitBuilder.computeSourceDigestFromDirectory(root).equals(expected),
 			"a same-size edit in the last block must change the digest");
 	}
@@ -296,7 +300,7 @@ class CompilationUnitReuseMain {
 		assert(stdArtifact.unitInterface.modules.length > 0, "captured stdlib interface must export modules");
 		assert(cache.exists("stdlib", stdArtifact.header.cacheKey), "stdlib artifact must exist in cache");
 
-		var storedBytes = File.getBytes(cache.artifactPath("stdlib", stdArtifact.header.cacheKey));
+		var storedBytes = HostFiles.readBytes(cache.artifactPath("stdlib", stdArtifact.header.cacheKey));
 		assert(stdArtifact.implementation.irPayloads.length == 1, "captured unit must expose its query segment");
 		assert(storedBytes.compare(compiler.modules.CompilationUnitCodec.encode(stdArtifact)) == 0,
 			"segmented and materialized query payloads must encode identically");
@@ -352,14 +356,14 @@ class CompilationUnitReuseMain {
 
 		// 4. Corrupted .hxcu file falls back cleanly to null without throwing.
 		var artifactPath = cache.artifactPath("stdlib", stdArtifact.header.cacheKey);
-		File.saveBytes(artifactPath, Bytes.ofString("corrupted-hxcu-payload"));
+		HostFiles.writeBytes(artifactPath, Bytes.ofString("corrupted-hxcu-payload"));
 		assert(CompilationUnitLoader.loadStoredQueries(cache, "stdlib", COMPILER_VERSION, TARGET_PROFILE,
 			optionsKey, stdDigest, []) == null, "corrupted .hxcu must return null cleanly");
 	}
 
 	static function testInitializerOwnership(root:String):Void {
-		FileSystem.createDirectory(Path.join([root, "lib"]));
-		File.saveContent(Path.join([root, "lib", "Settings.hx"]),
+		HostFiles.createDirectory(Paths.join([root, "lib"]));
+		HostFiles.writeText(Paths.join([root, "lib", "Settings.hx"]),
 			"package lib; class Settings { public static var packageValue:Int = 20 + 1; }");
 		function app(value:Int):String
 			return 'import lib.Settings; class Local { public static var appValue:Int = $value + 1; } '
@@ -407,17 +411,17 @@ class CompilationUnitReuseMain {
 	}
 
 	static function testPackageUnitReuseAndInvalidation(workDir:String):Void {
-		var pkgRoot = Path.join([workDir, "deps"]);
-		var mylibDir = Path.join([pkgRoot, "mylib"]);
-		var cacheDir = Path.join([workDir, "cache"]);
-		FileSystem.createDirectory(workDir);
-		FileSystem.createDirectory(pkgRoot);
-		FileSystem.createDirectory(mylibDir);
+		var pkgRoot = Paths.join([workDir, "deps"]);
+		var mylibDir = Paths.join([pkgRoot, "mylib"]);
+		var cacheDir = Paths.join([workDir, "cache"]);
+		HostFiles.createDirectory(workDir);
+		HostFiles.createDirectory(pkgRoot);
+		HostFiles.createDirectory(mylibDir);
 
-		var mathPath = Path.join([mylibDir, "MathUtil.hx"]);
-		var vecPath = Path.join([mylibDir, "Vec2.hx"]);
-		File.saveContent(mathPath, MYLIB_MATH_V1);
-		File.saveContent(vecPath, MYLIB_VEC2);
+		var mathPath = Paths.join([mylibDir, "MathUtil.hx"]);
+		var vecPath = Paths.join([mylibDir, "Vec2.hx"]);
+		HostFiles.writeText(mathPath, MYLIB_MATH_V1);
+		HostFiles.writeText(vecPath, MYLIB_VEC2);
 
 		var cache = new CompilationUnitCache(cacheDir);
 		var stdDep:Array<UnitDependencyInterface> = [
@@ -466,7 +470,7 @@ class CompilationUnitReuseMain {
 		assert(loadedFacts.unitCandidates("mylib.MathUtil").length > 0, "package reads must survive export");
 		var included = 0, excluded = 0;
 		for (name => module in cold.state.modules)
-			if (name == "Main" || StringTools.startsWith(name, "mylib."))
+			if (name == "Main" || name.startsWith("mylib."))
 				for (symbol => entry in module.units.all) {
 					if (entry.ir == null || entry.typed == null || entry.irPending)
 						continue;
@@ -495,7 +499,7 @@ class CompilationUnitReuseMain {
 		// 3. Implementation-only body edit in mylib/MathUtil.hx:
 		//    - Invalidates mylib's cache key (cache miss -> rebuilds cleanly)
 		//    - Preserves mylib's interfaceDigest (so dependent units' cache keys stay valid!)
-		File.saveContent(mathPath, MYLIB_MATH_V2_IMPL_ONLY);
+		HostFiles.writeText(mathPath, MYLIB_MATH_V2_IMPL_ONLY);
 		var digestV2 = CompilationUnitBuilder.computeSourceDigestFromDirectory(pkgRoot);
 		assert(!digestV1.equals(digestV2), "editing mylib body must change sourceDigest");
 		assert(CompilationUnitLoader.loadStoredQueries(cache, "mylib", COMPILER_VERSION, TARGET_PROFILE,
@@ -537,7 +541,7 @@ class CompilationUnitReuseMain {
 
 		// 4. Exported signature edit in mylib/MathUtil.hx:
 		//    - Invalidates BOTH cacheKey AND interfaceDigest (invalidating dependent app cache key!)
-		File.saveContent(mathPath, MYLIB_MATH_V3_SIG_CHANGE);
+		HostFiles.writeText(mathPath, MYLIB_MATH_V3_SIG_CHANGE);
 		var digestV3 = CompilationUnitBuilder.computeSourceDigestFromDirectory(pkgRoot);
 		var rebuildV3 = new Compiler("stdlib");
 		rebuildV3.livePatching = false;
@@ -564,15 +568,15 @@ class CompilationUnitReuseMain {
 	}
 
 	static function testDriverUnitCacheFlag(workDir:String):Void {
-		var srcDir = Path.join([workDir, "src"]);
-		var cacheDir = Path.join([workDir, "unit-cache"]);
-		var outCold = Path.join([workDir, "cold.hl"]);
-		var outWarm = Path.join([workDir, "warm.hl"]);
-		var outUncached = Path.join([workDir, "uncached.hl"]);
-		FileSystem.createDirectory(workDir);
-		FileSystem.createDirectory(srcDir);
-		var mainPath = Path.join([srcDir, "Main.hx"]);
-		File.saveContent(mainPath, STDLIB_APP_V1);
+		var srcDir = Paths.join([workDir, "src"]);
+		var cacheDir = Paths.join([workDir, "unit-cache"]);
+		var outCold = Paths.join([workDir, "cold.hl"]);
+		var outWarm = Paths.join([workDir, "warm.hl"]);
+		var outUncached = Paths.join([workDir, "uncached.hl"]);
+		HostFiles.createDirectory(workDir);
+		HostFiles.createDirectory(srcDir);
+		var mainPath = Paths.join([srcDir, "Main.hx"]);
+		HostFiles.writeText(mainPath, STDLIB_APP_V1);
 
 		// Baseline build without unit cache.
 		var uncachedReq = CompilerArguments.parse([
@@ -595,7 +599,7 @@ class CompilationUnitReuseMain {
 			mainPath
 		]);
 		var coldRes = CompilerDriver.compile(coldReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
-		assert(FileSystem.exists(Path.join([cacheDir, "stdlib"])),
+		assert(HostFiles.exists(Paths.join([cacheDir, "stdlib"])),
 			"--unit-cache must populate stdlib directory in cache");
 
 		// Second fresh CompilerSession with --unit-cache hits the cache and matches uncached output byte-for-byte.
@@ -611,35 +615,35 @@ class CompilationUnitReuseMain {
 		assert(restoredModules(warmRes) > 0, "driver --unit-cache second session must restore stdlib modules");
 		assert(warmRes.metrics.retypedFunctions < coldRes.metrics.retypedFunctions,
 			'driver warm build must skip typing cached functions (${warmRes.metrics.retypedFunctions} vs ${coldRes.metrics.retypedFunctions})');
-		assert(File.getBytes(outUncached).compare(File.getBytes(outWarm)) == 0,
+		assert(HostFiles.readBytes(outUncached).compare(HostFiles.readBytes(outWarm)) == 0,
 			"driver --unit-cache output must be byte-identical to uncached build");
-		assert(File.getBytes(outUncached).compare(File.getBytes(outCold)) == 0,
+		assert(HostFiles.readBytes(outUncached).compare(HostFiles.readBytes(outCold)) == 0,
 			"driver --unit-cache cold output must be byte-identical to uncached build");
 	}
 
 	static function testUnitExportBetweenProjectSaves(workDir:String):Void {
-		FileSystem.createDirectory(workDir);
-		var main = Path.join([workDir, "Main.hx"]),
-			store = Path.join([workDir, "store"]),
-			cache = Path.join([workDir, "units"]),
-			output = Path.join([workDir, "main.hl"]);
+		HostFiles.createDirectory(workDir);
+		var main = Paths.join([workDir, "Main.hx"]),
+			store = Paths.join([workDir, "store"]),
+			cache = Paths.join([workDir, "units"]),
+			output = Paths.join([workDir, "main.hl"]);
 		var request = CompilerArguments.parse([
 			"--stdlib=stdlib", '--root=$workDir', "--entry=Main", '--output=$output',
 			'--unit-cache=$cache', '--build-cache=$store', main
 		]);
 		var session = new CompilerSession(COMPILER_VERSION);
-		File.saveContent(main, STDLIB_APP_V1);
+		HostFiles.writeText(main, STDLIB_APP_V1);
 		CompilerDriver.compile(request, _ -> {}, session);
 		assert(session.saveQueryStore(request), "initial project save failed");
-		var directory = Path.join([store, FileSystem.readDirectory(store)[0]]);
+		var directory = Paths.join([store, HostFiles.readDirectory(store)[0]]);
 		var first = compiler.driver.QueryStoreFiles.read(directory);
 
 		// A cache miss exports a filtered snapshot and renumbers objects while the project store still has the old numbers.
 		FileTree.removeAll(cache).unwrap();
-		File.saveContent(main, STDLIB_APP_V2);
+		HostFiles.writeText(main, STDLIB_APP_V2);
 		CompilerDriver.compile(request, _ -> {}, session);
-		var edited = File.getBytes(output);
-		assert(FileSystem.exists(Path.join([cache, "stdlib"])), "edit must repopulate the unit cache");
+		var edited = HostFiles.readBytes(output);
+		assert(HostFiles.exists(Paths.join([cache, "stdlib"])), "edit must repopulate the unit cache");
 		assert(session.saveQueryStore(request), "edited project save failed");
 		var next = compiler.driver.QueryStoreFiles.read(directory);
 		assert(next.tip != first.tip && next.segments.length == 1, "unit export must force a fresh project baseline");
@@ -647,26 +651,27 @@ class CompilationUnitReuseMain {
 		FileTree.removeAll(cache).unwrap();
 		var restarted = CompilerDriver.compile(request, _ -> {}, new CompilerSession(COMPILER_VERSION));
 		assert(restoredModules(restarted) > 0, "project baseline must restore without a unit cache");
-		assert(edited.compare(File.getBytes(output)) == 0, "project restart after unit export changed the output");
+		assert(edited.compare(HostFiles.readBytes(output)) == 0,
+			"project restart after unit export changed the output");
 	}
 
 	/** A session saves its units again once a library module changed or the cache lost them, and not after an edit of its own code. */
 	static function testUnitsSavedWhenLibrariesChange(workDir:String):Void {
-		var app = Path.join([workDir, "app"]),
-			lib = Path.join([workDir, "lib"]),
-			cache = Path.join([workDir, "units"]),
-			main = Path.join([app, "Main.hx"]),
-			math = Path.join([lib, "BaseMath.hx"]);
+		var app = Paths.join([workDir, "app"]),
+			lib = Paths.join([workDir, "lib"]),
+			cache = Paths.join([workDir, "units"]),
+			main = Paths.join([app, "Main.hx"]),
+			math = Paths.join([lib, "BaseMath.hx"]);
 		for (directory in [workDir, app, lib])
-			FileSystem.createDirectory(directory);
+			HostFiles.createDirectory(directory);
 		function saveMain(added:Int):Void
-			File.saveContent(main,
+			HostFiles.writeText(main,
 				'import corelib.BaseMath;\nfunction main():Int {\n\treturn BaseMath.double(20) + $added;\n}\n');
 		saveMain(1);
-		File.saveContent(math, CORELIB_BASE);
+		HostFiles.writeText(math, CORELIB_BASE);
 		var request = CompilerArguments.parse([
 			"--stdlib=stdlib", '--root=$app', '--package-root=corelib=$lib', '--dependency-root=$lib', "--entry=Main",
-			'--output=${Path.join([workDir, "main.hl"])}', '--unit-cache=$cache', main
+			'--output=${Paths.join([workDir, "main.hl"])}', '--unit-cache=$cache', main
 		]);
 		var session = new CompilerSession(COMPILER_VERSION);
 		function build():Null<compiler.driver.CompilationUnitSession.SavedUnits> {
@@ -674,14 +679,14 @@ class CompilationUnitReuseMain {
 			return session.savedUnits;
 		}
 		function coreUnits():Int
-			return FileSystem.readDirectory(Path.join([cache, "corelib"])).length;
+			return HostFiles.readDirectory(Paths.join([cache, "corelib"])).length;
 		var first = build();
 		assert(first != null && coreUnits() == 1, "the first build must save the package's unit");
 
 		saveMain(2);
 		assert(build() == first, "an edit of the program's own code must not save the units again");
 
-		File.saveContent(math, StringTools.replace(CORELIB_BASE, "x * 2", "x + x"));
+		HostFiles.writeText(math, CORELIB_BASE.replace("x * 2", "x + x"));
 		var second = build();
 		assert(second != first && coreUnits() == 2, "an edited package module must save its unit again");
 
@@ -691,30 +696,30 @@ class CompilationUnitReuseMain {
 	}
 
 	static function testDriverMultiPackageUnitCache(workDir:String):Void {
-		var appOneDir = Path.join([workDir, "app1"]);
-		var appTwoDir = Path.join([workDir, "app2"]);
-		var appOnePkgDir = Path.join([appOneDir, "app1"]);
-		var appTwoPkgDir = Path.join([appTwoDir, "app2"]);
-		var coreDir = Path.join([workDir, "packages", "corelib"]);
-		var mathDir = Path.join([workDir, "packages", "mathlib"]);
-		var cacheDir = Path.join([workDir, "unit-cache"]);
-		FileSystem.createDirectory(workDir);
-		FileSystem.createDirectory(appOneDir);
-		FileSystem.createDirectory(appTwoDir);
-		FileSystem.createDirectory(appOnePkgDir);
-		FileSystem.createDirectory(appTwoPkgDir);
-		FileSystem.createDirectory(Path.join([workDir, "packages"]));
-		FileSystem.createDirectory(coreDir);
-		FileSystem.createDirectory(mathDir);
+		var appOneDir = Paths.join([workDir, "app1"]);
+		var appTwoDir = Paths.join([workDir, "app2"]);
+		var appOnePkgDir = Paths.join([appOneDir, "app1"]);
+		var appTwoPkgDir = Paths.join([appTwoDir, "app2"]);
+		var coreDir = Paths.join([workDir, "packages", "corelib"]);
+		var mathDir = Paths.join([workDir, "packages", "mathlib"]);
+		var cacheDir = Paths.join([workDir, "unit-cache"]);
+		HostFiles.createDirectory(workDir);
+		HostFiles.createDirectory(appOneDir);
+		HostFiles.createDirectory(appTwoDir);
+		HostFiles.createDirectory(appOnePkgDir);
+		HostFiles.createDirectory(appTwoPkgDir);
+		HostFiles.createDirectory(Paths.join([workDir, "packages"]));
+		HostFiles.createDirectory(coreDir);
+		HostFiles.createDirectory(mathDir);
 
-		var corePath = Path.join([coreDir, "BaseMath.hx"]);
-		var mathPath = Path.join([mathDir, "Calc.hx"]);
-		var appOnePath = Path.join([appOnePkgDir, "AppOne.hx"]);
-		var appTwoPath = Path.join([appTwoPkgDir, "AppTwo.hx"]);
-		File.saveContent(corePath, CORELIB_BASE);
-		File.saveContent(mathPath, MATHLIB_CALC_V1);
-		File.saveContent(appOnePath, MULTI_APP_ONE);
-		File.saveContent(appTwoPath, MULTI_APP_TWO);
+		var corePath = Paths.join([coreDir, "BaseMath.hx"]);
+		var mathPath = Paths.join([mathDir, "Calc.hx"]);
+		var appOnePath = Paths.join([appOnePkgDir, "AppOne.hx"]);
+		var appTwoPath = Paths.join([appTwoPkgDir, "AppTwo.hx"]);
+		HostFiles.writeText(corePath, CORELIB_BASE);
+		HostFiles.writeText(mathPath, MATHLIB_CALC_V1);
+		HostFiles.writeText(appOnePath, MULTI_APP_ONE);
+		HostFiles.writeText(appTwoPath, MULTI_APP_TWO);
 
 		// Pass --package-root in reverse dependency order (mathlib before corelib) to verify topological sorting.
 		var appOneReq = CompilerArguments.parse([
@@ -725,7 +730,7 @@ class CompilationUnitReuseMain {
 			'--dependency-root=$mathDir',
 			'--dependency-root=$coreDir',
 			"--entry=app1.AppOne",
-			'--output=${Path.join([workDir, "app1-cold.hl"])}',
+			'--output=${Paths.join([workDir, "app1-cold.hl"])}',
 			'--unit-cache=$cacheDir',
 			appOnePath
 		]);
@@ -735,14 +740,14 @@ class CompilationUnitReuseMain {
 
 		// 1. Cold build of AppOne populates stdlib, corelib and mathlib .hxcu artifacts.
 		var appOneColdRes = CompilerDriver.compile(appOneReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
-		assert(FileSystem.exists(Path.join([cacheDir, "stdlib"])), "multi-pkg build must populate stdlib unit");
-		assert(FileSystem.exists(Path.join([cacheDir, "corelib"])), "multi-pkg build must populate corelib unit");
-		assert(FileSystem.exists(Path.join([cacheDir, "mathlib"])), "multi-pkg build must populate mathlib unit");
+		assert(HostFiles.exists(Paths.join([cacheDir, "stdlib"])), "multi-pkg build must populate stdlib unit");
+		assert(HostFiles.exists(Paths.join([cacheDir, "corelib"])), "multi-pkg build must populate corelib unit");
+		assert(HostFiles.exists(Paths.join([cacheDir, "mathlib"])), "multi-pkg build must populate mathlib unit");
 
 		// 1b. Second fresh session of AppOne (edited body) hits cached stdlib + packages, skipping BOTH parsing & typing.
-		File.saveContent(appOnePath, MULTI_APP_ONE_V2);
-		var outAppOneV2Uncached = Path.join([workDir, "app1-v2-uncached.hl"]);
-		var outAppOneV2Cached = Path.join([workDir, "app1-v2-cached.hl"]);
+		HostFiles.writeText(appOnePath, MULTI_APP_ONE_V2);
+		var outAppOneV2Uncached = Paths.join([workDir, "app1-v2-uncached.hl"]);
+		var outAppOneV2Cached = Paths.join([workDir, "app1-v2-cached.hl"]);
 		var appOneV2UncachedReq = CompilerArguments.parse([
 			"--stdlib=stdlib",
 			'--root=$appOneDir',
@@ -776,13 +781,13 @@ class CompilationUnitReuseMain {
 			'AppOne v2 cached build must skip typing cached stdlib & packages (typed ${appOneV2CachedRes.metrics.retypedFunctions} vs cold ${appOneColdRes.metrics.retypedFunctions})');
 		assert(appOneV2CachedRes.metrics.retypedFunctions < appOneColdRes.metrics.retypedFunctions,
 			"AppOne v2 cached build must skip re-typing cached stdlib & package functions");
-		assert(File.getBytes(outAppOneV2Uncached).compare(File.getBytes(outAppOneV2Cached)) == 0,
+		assert(HostFiles.readBytes(outAppOneV2Uncached).compare(HostFiles.readBytes(outAppOneV2Cached)) == 0,
 			"AppOne v2 cached build must be byte-identical to --unit-cache=off");
 
 		// 2. Fresh CompilerSession with a DIFFERENT app entry point (AppTwo) hits cached stdlib + packages,
 		//    restores all cached modules, skips re-typing them, and produces byte-identical .hl output vs --unit-cache=off.
-		var outAppTwoUncached = Path.join([workDir, "app2-uncached.hl"]);
-		var outAppTwoCached = Path.join([workDir, "app2-cached.hl"]);
+		var outAppTwoUncached = Paths.join([workDir, "app2-uncached.hl"]);
+		var outAppTwoCached = Paths.join([workDir, "app2-cached.hl"]);
 		var appTwoUncachedReq = CompilerArguments.parse([
 			"--stdlib=stdlib",
 			'--root=$appTwoDir',
@@ -816,14 +821,14 @@ class CompilationUnitReuseMain {
 			'AppTwo cached build must restore stdlib + dependency package modules (got ${restoredModules(appTwoCachedRes)})');
 		assert(appTwoCachedRes.metrics.retypedFunctions < appTwoUncachedRes.metrics.retypedFunctions,
 			'AppTwo cached build must skip re-typing cached package functions (${appTwoCachedRes.metrics.retypedFunctions} vs ${appTwoUncachedRes.metrics.retypedFunctions})');
-		assert(File.getBytes(outAppTwoUncached).compare(File.getBytes(outAppTwoCached)) == 0,
+		assert(HostFiles.readBytes(outAppTwoUncached).compare(HostFiles.readBytes(outAppTwoCached)) == 0,
 			"AppTwo cached build must be byte-identical to --unit-cache=off");
 
 		// 3. Editing mathlib invalidates its .hxcu key and rebuilds cleanly, matching --unit-cache=off byte-for-byte.
-		var mathEntriesBefore = FileSystem.readDirectory(Path.join([cacheDir, "mathlib"])).length;
-		File.saveContent(mathPath, MATHLIB_CALC_V2);
-		var outAppTwoEditedUncached = Path.join([workDir, "app2-edited-uncached.hl"]);
-		var outAppTwoEditedCached = Path.join([workDir, "app2-edited-cached.hl"]);
+		var mathEntriesBefore = HostFiles.readDirectory(Paths.join([cacheDir, "mathlib"])).length;
+		HostFiles.writeText(mathPath, MATHLIB_CALC_V2);
+		var outAppTwoEditedUncached = Paths.join([workDir, "app2-edited-uncached.hl"]);
+		var outAppTwoEditedCached = Paths.join([workDir, "app2-edited-cached.hl"]);
 
 		var editedUncachedReq = CompilerArguments.parse([
 			"--stdlib=stdlib",
@@ -852,12 +857,12 @@ class CompilationUnitReuseMain {
 			appTwoPath
 		]);
 		var editedCachedRes = CompilerDriver.compile(editedCachedReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
-		var mathEntriesAfter = FileSystem.readDirectory(Path.join([cacheDir, "mathlib"])).length;
+		var mathEntriesAfter = HostFiles.readDirectory(Paths.join([cacheDir, "mathlib"])).length;
 		assert(mathEntriesAfter > mathEntriesBefore,
 			"editing mathlib must invalidate its previous cache key and store a new .hxcu artifact");
 		assert(restoredModules(editedCachedRes) > 0,
 			"editing mathlib must still reuse unchanged cached units (stdlib / corelib)");
-		assert(File.getBytes(outAppTwoEditedUncached).compare(File.getBytes(outAppTwoEditedCached)) == 0,
+		assert(HostFiles.readBytes(outAppTwoEditedUncached).compare(HostFiles.readBytes(outAppTwoEditedCached)) == 0,
 			"edited package build with --unit-cache must be byte-identical to --unit-cache=off");
 	}
 
@@ -867,16 +872,16 @@ class CompilationUnitReuseMain {
 	 * declarations of the struct holding it.
 	 */
 	static function testDependencyStructInPackageStruct(workDir:String):Void {
-		var appDir = Path.join([workDir, "app"]),
-			shapesDir = Path.join([workDir, "packages", "shapes"]),
-			paintDir = Path.join([workDir, "packages", "paint"]),
-			cacheDir = Path.join([workDir, "unit-cache"]);
-		for (directory in [Path.join([appDir, "app"]), shapesDir, paintDir])
-			FileSystem.createDirectory(directory);
-		var paintPath = Path.join([paintDir, "Paint.hx"]), appPath = Path.join([appDir, "app", "Main.hx"]);
-		File.saveContent(Path.join([shapesDir, "Color.hx"]), SHAPES_COLOR);
-		File.saveContent(paintPath, PAINT_PAINT);
-		File.saveContent(appPath, PAINT_APP);
+		var appDir = Paths.join([workDir, "app"]),
+			shapesDir = Paths.join([workDir, "packages", "shapes"]),
+			paintDir = Paths.join([workDir, "packages", "paint"]),
+			cacheDir = Paths.join([workDir, "unit-cache"]);
+		for (directory in [Paths.join([appDir, "app"]), shapesDir, paintDir])
+			HostFiles.createDirectory(directory);
+		var paintPath = Paths.join([paintDir, "Paint.hx"]), appPath = Paths.join([appDir, "app", "Main.hx"]);
+		HostFiles.writeText(Paths.join([shapesDir, "Color.hx"]), SHAPES_COLOR);
+		HostFiles.writeText(paintPath, PAINT_PAINT);
+		HostFiles.writeText(appPath, PAINT_APP);
 		function build(output:String, unitCache:String):Void
 			CompilerDriver.compile(CompilerArguments.parse([
 				"--stdlib=stdlib",
@@ -886,19 +891,22 @@ class CompilationUnitReuseMain {
 				'--dependency-root=$paintDir',
 				'--dependency-root=$shapesDir',
 				"--entry=app.Main",
-				'--output=${Path.join([workDir, output])}',
+				'--output=${Paths.join([workDir, output])}',
 				'--unit-cache=$unitCache',
 				appPath
 			]), _ -> {}, new CompilerSession(COMPILER_VERSION));
 		function same(left:String, right:String):Bool
-			return File.getBytes(Path.join([workDir, left])).compare(File.getBytes(Path.join([workDir, right]))) == 0;
+			return HostFiles.readBytes(Paths.join([workDir, left])).compare(HostFiles.readBytes(Paths.join([
+				workDir,
+				right
+			]))) == 0;
 		build("uncached.hl", "off");
 		build("cached.hl", cacheDir);
 		assert(same("uncached.hl", "cached.hl"),
 			"a struct of a restored unit's struct must build as without the unit cache");
 		// A default argument's lines are part of its declaration: moving them types the struct holding the other again.
-		File.saveContent(paintPath,
-			StringTools.replace(PAINT_PAINT, "package paint;\n", "package paint;\n\n// moved\n"));
+		HostFiles.writeText(paintPath,
+			PAINT_PAINT.replace("package paint;\n", "package paint;\n\n// moved\n"));
 		build("moved-uncached.hl", "off");
 		build("moved-cached.hl", cacheDir);
 		assert(same("moved-uncached.hl", "moved-cached.hl"),
@@ -913,18 +921,18 @@ class CompilationUnitReuseMain {
 	 */
 	static function testUnitHoldsCalledMethodClass(root:String):Void {
 		for (directory in ["support", "app"])
-			FileSystem.createDirectory(Path.join([root, directory]));
-		File.saveContent(Path.join([root, "support", "Source.hx"]), "package support;\n\nclass Source {\n"
+			HostFiles.createDirectory(Paths.join([root, directory]));
+		HostFiles.writeText(Paths.join([root, "support", "Source.hx"]), "package support;\n\nclass Source {\n"
 			+ "\tpublic function new() {}\n\n\tpublic function stale():Int\n\t\treturn 0;\n}\n");
-		File.saveContent(Path.join([root, "support", "Effect.hx"]),
+		HostFiles.writeText(Paths.join([root, "support", "Effect.hx"]),
 			"package support;\n\nclass Effect extends Source {\n"
 			+ "\tvar runs = 0;\n\n\tpublic function new()\n\t\tsuper();\n\n"
 			+ "\toverride public function stale():Int\n\t\treturn runs;\n\n"
 			+ "\tpublic function run():Int {\n\t\truns++;\n\t\treturn runs;\n\t}\n}\n");
-		File.saveContent(Path.join([root, "support", "Runtime.hx"]), "package support;\n\nclass Runtime {\n"
+		HostFiles.writeText(Paths.join([root, "support", "Runtime.hx"]), "package support;\n\nclass Runtime {\n"
 			+ "\tpublic static function flush(effects:Array<Effect>):Int {\n\t\tvar total = 0;\n"
 			+ "\t\tfor (effect in effects)\n\t\t\ttotal += effect.run();\n\t\treturn total;\n\t}\n}\n");
-		File.saveContent(Path.join([root, "app", "Use.hx"]), "package app;\n\nclass Use {\n"
+		HostFiles.writeText(Paths.join([root, "app", "Use.hx"]), "package app;\n\nclass Use {\n"
 			+ "\tpublic static function go(effects:Array<support.Effect>):Int\n\t\treturn support.Runtime.flush(effects);\n}\n");
 		var named = "import support.Effect;\n\nfunction main():Int\n\treturn 1;\n",
 			runs = "function main():Int\n\treturn app.Use.go([]);\n";
@@ -957,22 +965,22 @@ class CompilationUnitReuseMain {
 	}
 
 	static function testParallelMultiPackageDiscoveryDeterminism(workDir:String):Void {
-		var alphaDir = Path.join([workDir, "alpha"]);
-		var betaDir = Path.join([workDir, "beta"]);
-		var gammaDir = Path.join([workDir, "gamma"]);
-		var deltaDir = Path.join([workDir, "delta"]);
-		FileSystem.createDirectory(workDir);
+		var alphaDir = Paths.join([workDir, "alpha"]);
+		var betaDir = Paths.join([workDir, "beta"]);
+		var gammaDir = Paths.join([workDir, "gamma"]);
+		var deltaDir = Paths.join([workDir, "delta"]);
+		HostFiles.createDirectory(workDir);
 		for (dir in [alphaDir, betaDir, gammaDir, deltaDir])
-			FileSystem.createDirectory(dir);
+			HostFiles.createDirectory(dir);
 
-		File.saveContent(Path.join([alphaDir, "Core.hx"]),
+		HostFiles.writeText(Paths.join([alphaDir, "Core.hx"]),
 			"package alpha;\nclass Core {\n\tpublic static function base(x:Int):Int return x + 1;\n}\n");
-		File.saveContent(Path.join([betaDir, "Left.hx"]),
+		HostFiles.writeText(Paths.join([betaDir, "Left.hx"]),
 			"package beta;\nimport alpha.Core;\nclass Left {\n\tpublic static function f(x:Int):Int return Core.base(x) * 2;\n}\n");
-		File.saveContent(Path.join([gammaDir, "Right.hx"]),
+		HostFiles.writeText(Paths.join([gammaDir, "Right.hx"]),
 			"package gamma;\nimport alpha.Core;\nclass Right {\n\tpublic static function g(x:Int):Int return Core.base(x) + 3;\n}\n");
-		var topPath = Path.join([deltaDir, "Top.hx"]);
-		File.saveContent(topPath,
+		var topPath = Paths.join([deltaDir, "Top.hx"]);
+		HostFiles.writeText(topPath,
 			"package delta;\nimport beta.Left;\nimport gamma.Right;\nclass Top {\n\tpublic static function run(x:Int):Int return Left.f(x) + Right.g(x);\n}\n");
 
 		// Scramble input flags to verify parallel scanning + topological sorting are 100% deterministic.
@@ -1016,20 +1024,20 @@ class CompilationUnitReuseMain {
 	static function testBuildLayerUnitCacheFlags(workDir:String):Void {
 		var restoreUnitEnv = NamedMains.keeping(["HAXEON_UNIT_CACHE"]);
 		function unitFlags(args:Array<String>):Array<String>
-			return [for (arg in args) if (StringTools.startsWith(arg, "--unit-cache=")) arg];
+			return [for (arg in args) if (arg.startsWith("--unit-cache=")) arg];
 		try {
-			Sys.putEnv("HAXEON_UNIT_CACHE", "");
+			Environment.setVariable("HAXEON_UNIT_CACHE", "");
 			var defaultFlags = unitFlags(CompilerClient.withQueryStore(["--target=hl"], workDir));
 			var expectedDefault = "--unit-cache=" + UserCache.directory("unit-cache");
 			assert(defaultFlags.length == 1 && defaultFlags[0] == expectedDefault,
 				'expected default unit cache flag $expectedDefault, got ${defaultFlags.join(", ")}');
 
-			Sys.putEnv("HAXEON_UNIT_CACHE", "off");
+			Environment.setVariable("HAXEON_UNIT_CACHE", "off");
 			var envOffFlags = unitFlags(CompilerClient.withQueryStore(["--target=hl"], workDir));
 			assert(envOffFlags.length == 1 && envOffFlags[0] == "--unit-cache=off",
 				'HAXEON_UNIT_CACHE=off must disable unit cache, got ${envOffFlags.join(", ")}');
 
-			Sys.putEnv("HAXEON_UNIT_CACHE", "/custom/unit-cache");
+			Environment.setVariable("HAXEON_UNIT_CACHE", "/custom/unit-cache");
 			var envCustomFlags = unitFlags(CompilerClient.withQueryStore(["--target=hl"], workDir));
 			assert(envCustomFlags.length == 1 && envCustomFlags[0] == "--unit-cache=/custom/unit-cache",
 				'HAXEON_UNIT_CACHE path must be propagated, got ${envCustomFlags.join(", ")}');
@@ -1048,29 +1056,29 @@ class CompilationUnitReuseMain {
 	}
 
 	static function testUnitsCompiledApart(workDir:String):Void {
-		var appTwoDir = Path.join([workDir, "app2"]);
-		var appTwoPkgDir = Path.join([appTwoDir, "app2"]);
-		var coreDir = Path.join([workDir, "packages", "corelib"]);
-		var mathDir = Path.join([workDir, "packages", "mathlib"]);
-		var cacheDir = Path.join([workDir, "unit-cache"]);
-		FileSystem.createDirectory(workDir);
-		FileSystem.createDirectory(appTwoDir);
-		FileSystem.createDirectory(appTwoPkgDir);
-		FileSystem.createDirectory(Path.join([workDir, "packages"]));
-		FileSystem.createDirectory(coreDir);
-		FileSystem.createDirectory(mathDir);
+		var appTwoDir = Paths.join([workDir, "app2"]);
+		var appTwoPkgDir = Paths.join([appTwoDir, "app2"]);
+		var coreDir = Paths.join([workDir, "packages", "corelib"]);
+		var mathDir = Paths.join([workDir, "packages", "mathlib"]);
+		var cacheDir = Paths.join([workDir, "unit-cache"]);
+		HostFiles.createDirectory(workDir);
+		HostFiles.createDirectory(appTwoDir);
+		HostFiles.createDirectory(appTwoPkgDir);
+		HostFiles.createDirectory(Paths.join([workDir, "packages"]));
+		HostFiles.createDirectory(coreDir);
+		HostFiles.createDirectory(mathDir);
 
-		var corePath = Path.join([coreDir, "BaseMath.hx"]);
-		var mathPath = Path.join([mathDir, "Calc.hx"]);
-		var appTwoPath = Path.join([appTwoPkgDir, "AppTwo.hx"]);
-		File.saveContent(corePath, CORELIB_BASE);
-		File.saveContent(mathPath, MATHLIB_CALC_V1);
-		File.saveContent(appTwoPath, MULTI_APP_TWO);
+		var corePath = Paths.join([coreDir, "BaseMath.hx"]);
+		var mathPath = Paths.join([mathDir, "Calc.hx"]);
+		var appTwoPath = Paths.join([appTwoPkgDir, "AppTwo.hx"]);
+		HostFiles.writeText(corePath, CORELIB_BASE);
+		HostFiles.writeText(mathPath, MATHLIB_CALC_V1);
+		HostFiles.writeText(appTwoPath, MULTI_APP_TWO);
 
 		// 1. Compile corelib and mathlib standalone with --compile-unit=<name> (no backend binary).
-		var unusedOut = Path.join([workDir, "should-not-exist.hl"]);
-		var coreStamp = Path.join([workDir, "corelib.stamp"]);
-		var mathStamp = Path.join([workDir, "mathlib.stamp"]);
+		var unusedOut = Paths.join([workDir, "should-not-exist.hl"]);
+		var coreStamp = Paths.join([workDir, "corelib.stamp"]);
+		var mathStamp = Paths.join([workDir, "mathlib.stamp"]);
 		var coreReq = CompilerArguments.parse([
 			"--stdlib=stdlib",
 			"--compile-unit=corelib",
@@ -1084,13 +1092,13 @@ class CompilationUnitReuseMain {
 		assert(coreReq.compileUnit == "corelib" && coreReq.noOutput,
 			"--compile-unit must set compileUnit and noOutput");
 		CompilerDriver.compileUnit(coreReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
-		assert(!FileSystem.exists(unusedOut), "--compile-unit must not emit a backend binary");
-		assert(FileSystem.exists(Path.join([cacheDir, "stdlib"])),
+		assert(!HostFiles.exists(unusedOut), "--compile-unit must not emit a backend binary");
+		assert(HostFiles.exists(Paths.join([cacheDir, "stdlib"])),
 			"--compile-unit must populate stdlib in unit cache");
-		assert(FileSystem.exists(Path.join([cacheDir, "corelib"])),
+		assert(HostFiles.exists(Paths.join([cacheDir, "corelib"])),
 			"--compile-unit=corelib must populate corelib in unit cache");
-		assert(FileSystem.exists(coreStamp)
-			&& StringTools.endsWith(StringTools.trim(File.getContent(coreStamp)), ".hxcu"),
+		assert(HostFiles.exists(coreStamp)
+			&& (HostFiles.readText(coreStamp).trim()).endsWith(".hxcu"),
 			"--unit-stamp must record the resolved .hxcu path for corelib");
 
 		var mathReq = CompilerArguments.parse([
@@ -1107,16 +1115,16 @@ class CompilationUnitReuseMain {
 			mathPath
 		]);
 		CompilerDriver.compileUnit(mathReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
-		assert(!FileSystem.exists(unusedOut), "--compile-unit=mathlib must not emit a backend binary");
-		assert(FileSystem.exists(Path.join([cacheDir, "mathlib"])),
+		assert(!HostFiles.exists(unusedOut), "--compile-unit=mathlib must not emit a backend binary");
+		assert(HostFiles.exists(Paths.join([cacheDir, "mathlib"])),
 			"--compile-unit=mathlib must populate mathlib in unit cache");
-		assert(FileSystem.exists(mathStamp)
-			&& StringTools.endsWith(StringTools.trim(File.getContent(mathStamp)), ".hxcu"),
+		assert(HostFiles.exists(mathStamp)
+			&& (HostFiles.readText(mathStamp).trim()).endsWith(".hxcu"),
 			"--unit-stamp must record the resolved .hxcu path for mathlib");
 
 		// 2. Compile AppTwo from the cache, passing pre-resolved --unit-input stamps.
-		var outUncached = Path.join([workDir, "app2-uncached.hl"]);
-		var outCached = Path.join([workDir, "app2-cached.hl"]);
+		var outUncached = Paths.join([workDir, "app2-uncached.hl"]);
+		var outCached = Paths.join([workDir, "app2-cached.hl"]);
 		var uncachedReq = CompilerArguments.parse([
 			"--stdlib=stdlib",
 			'--root=$appTwoDir',
@@ -1148,7 +1156,7 @@ class CompilationUnitReuseMain {
 		var cachedRes = CompilerDriver.compile(cachedReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
 		assert(restoredModules(cachedRes) > 0,
 			"units compiled apart must still restore cached modules");
-		assert(File.getBytes(outUncached).compare(File.getBytes(outCached)) == 0,
+		assert(HostFiles.readBytes(outUncached).compare(HostFiles.readBytes(outCached)) == 0,
 			"units compiled apart must produce byte-identical .hl output");
 	}
 
@@ -1157,9 +1165,9 @@ class CompilationUnitReuseMain {
 	 * them in place: both must give the same program, here one whose struct has a constructor that branches.
 	 */
 	static function testSessionsOptimizeAsOneBuildDoes(workDir:String):Void {
-		FileSystem.createDirectory(workDir);
-		var main = Path.join([workDir, "Main.hx"]);
-		File.saveContent(main,
+		HostFiles.createDirectory(workDir);
+		var main = Paths.join([workDir, "Main.hx"]);
+		HostFiles.writeText(main,
 			"struct Vector {\n\tpublic final x:Float;\n\tpublic final y:Float;\n\n"
 			+ "\tpublic function new(x:Float, y:Float) {\n\t\tif (!Math.isFinite(x) || !Math.isFinite(y)) throw \"finite\";\n"
 			+ "\t\tthis.x = x;\n\t\tthis.y = y;\n\t}\n\n"
@@ -1170,15 +1178,15 @@ class CompilationUnitReuseMain {
 			+ "\treturn made.normalized();\n}\n\n"
 			+ "function main():Int\n\treturn resolve([3.0, 4.0]).x > 0.5 ? 1 : 0;\n");
 		function build(name:String, keepSession:Bool):Bytes {
-			var output = Path.join([workDir, name]);
+			var output = Paths.join([workDir, name]);
 			var arguments = [
 				"--stdlib=stdlib", '--root=$workDir', "--entry=Main", '--output=$output',
-				'--unit-cache=${keepSession ? Path.join([workDir, "units"]) : "off"}', main
+				'--unit-cache=${keepSession ? Paths.join([workDir, "units"]) : "off"}', main
 			];
 			if (!keepSession)
 				arguments.push(compiler.CompileOptions.NO_KEEP_SESSION);
 			CompilerDriver.compile(CompilerArguments.parse(arguments), _ -> {}, new CompilerSession(COMPILER_VERSION));
-			return File.getBytes(output);
+			return HostFiles.readBytes(output);
 		}
 		assert(build("one.hl", false).compare(build("session.hl", true)) == 0,
 			"a build that saves units must give the program a build that saves none gives");
@@ -1189,16 +1197,16 @@ class CompilationUnitReuseMain {
 	 * bodies are not typed again.
 	 */
 	static function testUnitsServeProgramsWithOtherExtensions(workDir:String):Void {
-		var lib = Path.join([workDir, "corelib"]),
-			app = Path.join([workDir, "app"]),
-			cache = Path.join([
+		var lib = Paths.join([workDir, "corelib"]),
+			app = Paths.join([workDir, "app"]),
+			cache = Paths.join([
 				workDir,
 				"units"
 			]);
 		for (directory in [workDir, lib, app])
-			FileSystem.createDirectory(directory);
-		var values = Path.join([lib, "Values.hx"]), main = Path.join([app, "Main.hx"]), bodies = 40;
-		File.saveContent(values, "package corelib;\nclass Values {\n" + [
+			HostFiles.createDirectory(directory);
+		var values = Paths.join([lib, "Values.hx"]), main = Paths.join([app, "Main.hx"]), bodies = 40;
+		HostFiles.writeText(values, "package corelib;\nclass Values {\n" + [
 			for (index in 0...bodies)
 				'\tpublic static function value$index(n:Int):Int\n\t\treturn n + '
 				+ (index == 0 ? "1" : 'value${index - 1}(n)') + ";"
@@ -1207,12 +1215,12 @@ class CompilationUnitReuseMain {
 			return CompilerDriver.compile(CompilerArguments.parse([
 				"--stdlib=stdlib", '--root=$app', '--package-root=corelib=$lib', '--dependency-root=$lib',
 				"--entry=Main",
-				'--output=${Path.join([workDir, name])}', '--unit-cache=$cache', main, values
+				'--output=${Paths.join([workDir, name])}', '--unit-cache=$cache', main, values
 			]), _ -> {}, new CompilerSession(COMPILER_VERSION));
 		var call = 'corelib.Values.value${bodies - 1}(2)';
-		File.saveContent(main, 'function main():Int\n\treturn $call;\n');
+		HostFiles.writeText(main, 'function main():Int\n\treturn $call;\n');
 		build("plain.hl", cache);
-		File.saveContent(main,
+		HostFiles.writeText(main,
 			"class Doubles {\n\tpublic static function doubled(box:Box):Int\n\t\treturn box.held * 2;\n}\n"
 			+ "@:using(Main.Doubles) class Box {\n\tpublic final held:Int;\n\n\tpublic function new(held:Int)\n\t\tthis.held = held;\n}\n"
 			+ 'function main():Int\n\treturn new Box($call).doubled();\n');
@@ -1220,7 +1228,7 @@ class CompilationUnitReuseMain {
 		var retyped = build("extended.hl", cache).metrics.retypedFunctions;
 		assert(retyped < bodies,
 			'a program with a @:using of its own must keep the units\' bodies, but typed $retyped');
-		assert(File.getBytes(Path.join([workDir, "uncached.hl"])).compare(File.getBytes(Path.join([
+		assert(HostFiles.readBytes(Paths.join([workDir, "uncached.hl"])).compare(HostFiles.readBytes(Paths.join([
 			workDir,
 			"extended.hl"
 		]))) == 0,
@@ -1232,21 +1240,21 @@ class CompilationUnitReuseMain {
 	 * saves are found by the next one, which looks them up by the library's files.
 	 */
 	static function testUnitsFoundWithGeneratedText(workDir:String):Void {
-		FileSystem.createDirectory(workDir);
-		var main = Path.join([workDir, "Main.hx"]), cache = Path.join([workDir, "units"]);
-		File.saveContent(main,
+		HostFiles.createDirectory(workDir);
+		var main = Paths.join([workDir, "Main.hx"]), cache = Paths.join([workDir, "units"]);
+		HostFiles.writeText(main,
 			'function main():Int\n\treturn std.build.CodeIdentity.ofModule("Main") == null ? 1 : 0;\n');
 		function build(name:String, cache:String):compiler.Compiler.CompileResult
 			return CompilerDriver.compile(CompilerArguments.parse([
-				"--stdlib=stdlib", '--root=$workDir', "--entry=Main", '--output=${Path.join([workDir, name])}',
+				"--stdlib=stdlib", '--root=$workDir', "--entry=Main", '--output=${Paths.join([workDir, name])}',
 				'--unit-cache=$cache', main
 			]), _ -> {}, new CompilerSession(COMPILER_VERSION));
 		build("uncached.hl", "off");
 		build("first.hl", cache);
 		assert(restoredModules(build("second.hl", cache)) > 0,
 			"a program reading its code identities must restore the units its last build saved");
-		assert(File.getBytes(Path.join([workDir, "uncached.hl"]))
-			.compare(File.getBytes(Path.join([workDir, "second.hl"]))) == 0,
+		assert(HostFiles.readBytes(Paths.join([workDir, "uncached.hl"]))
+			.compare(HostFiles.readBytes(Paths.join([workDir, "second.hl"]))) == 0,
 			"a program reading its code identities must build the same from units");
 	}
 
@@ -1257,8 +1265,8 @@ class CompilationUnitReuseMain {
 	 * gone makes the package again and builds what an uncached one does.
 	 */
 	static function testUnitsHoldOwnPackage(workDir:String):Void {
-		FileSystem.createDirectory(workDir);
-		var short = saveChain(Path.join([workDir, "short"]), 3), long = saveChain(Path.join([workDir, "long"]), 9);
+		HostFiles.createDirectory(workDir);
+		var short = saveChain(Paths.join([workDir, "short"]), 3), long = saveChain(Paths.join([workDir, "long"]), 9);
 		var perPackage = (long.saveBytes - short.saveBytes) / 6;
 		assert(perPackage < SAVED_PACKAGE_BYTES,
 			'saving one more package must allocate less than $SAVED_PACKAGE_BYTES bytes, not $perPackage');
@@ -1266,41 +1274,41 @@ class CompilationUnitReuseMain {
 		assert(last < UNIT_BYTES,
 			'the last package of a chain must not hold the ones before it: its unit has $last bytes, over $UNIT_BYTES');
 
-		var libraries = FileSystem.readDirectory(Path.join([long.cache, "stdlib"]));
+		var libraries = HostFiles.readDirectory(Paths.join([long.cache, "stdlib"]));
 		assert(libraries.length == 1, "the chain must save one standard library unit");
-		var library = compiler.modules.CompilationUnitCodec.decode(File.getBytes(Path.join([
+		var library = compiler.modules.CompilationUnitCodec.decode(HostFiles.readBytes(Paths.join([
 			long.cache,
 			"stdlib",
 			libraries[0]
 		])));
 		for (needed in library.tables.requiredFunctions)
-			assert(!StringTools.startsWith(needed.module, "chain"),
+			assert(!needed.module.startsWith("chain"),
 				'the standard library unit must not need the program\'s ${needed.module}');
 
-		FileTree.removeAll(Path.join([long.cache, "chain4"])).unwrap();
+		FileTree.removeAll(Paths.join([long.cache, "chain4"])).unwrap();
 		var result = long.build(long.cache);
 		assert(restoredModules(result) > 0, "a build that lacks one unit must restore the others");
 		assert(long.output(long.cache).compare(long.output("off")) == 0,
 			"a build that lacks one unit must build what an uncached one does");
-		assert(FileSystem.exists(Path.join([long.cache, "chain4"])), "the unit made again must be saved");
-		assert(Lambda.count(long.build(long.cache).retyped, (name:String) -> StringTools.startsWith(name, "chain"))
+		assert(HostFiles.exists(Paths.join([long.cache, "chain4"])), "the unit made again must be saved");
+		assert((long.build(long.cache).retyped).count((name:String) -> name.startsWith("chain"))
 			== 0,
 			"a build that finds every unit must not type the packages again");
 	}
 
 	/** Builds a program over `count` chained packages without units and with, for what saving them allocates. */
 	static function saveChain(workDir:String, count:Int) {
-		FileSystem.createDirectory(workDir);
+		HostFiles.createDirectory(workDir);
 		var paths:Array<String> = [], flags:Array<String> = [];
 		for (index in 0...count) {
-			var root = Path.join([workDir, 'chain$index']), path = Path.join([root, "Link.hx"]);
-			FileSystem.createDirectory(root);
+			var root = Paths.join([workDir, 'chain$index']), path = Paths.join([root, "Link.hx"]);
+			HostFiles.createDirectory(root);
 			var methods = [
 				for (method in 0...40)
 					'\tpublic static function step$method(value:Int):Int\n\t\treturn '
 					+ (index == 0 ? 'value + $method' : 'chain${index - 1}.Link.step$method(value) + $method') + ";\n"
 			];
-			File.saveContent(path, 'package chain$index;\n\nclass Key {\n\tpublic final id:Int;\n'
+			HostFiles.writeText(path, 'package chain$index;\n\nclass Key {\n\tpublic final id:Int;\n'
 				+ "\tpublic function new(id:Int)\n\t\tthis.id = id;\n}\n\nclass Link {\n"
 				+ methods.join("")
 				+ "\tpublic static function keys(value:Int):Int {\n"
@@ -1311,10 +1319,10 @@ class CompilationUnitReuseMain {
 			flags.push('--package-root=chain$index=$root');
 			flags.push('--dependency-root=$root');
 		}
-		var main = Path.join([workDir, "Main.hx"]), last = 'chain${count - 1}.Link';
-		File.saveContent(main, 'function main():Int\n\treturn $last.keys(4) + $last.step1(2);\n');
+		var main = Paths.join([workDir, "Main.hx"]), last = 'chain${count - 1}.Link';
+		HostFiles.writeText(main, 'function main():Int\n\treturn $last.keys(4) + $last.step1(2);\n');
 		function outputPath(cache:String):String
-			return Path.join([workDir, cache == "off" ? "uncached.hl" : "cached.hl"]);
+			return Paths.join([workDir, cache == "off" ? "uncached.hl" : "cached.hl"]);
 		function build(cache:String):compiler.Compiler.CompileResult
 			return CompilerDriver.compile(CompilerArguments.parse([
 				"--stdlib=stdlib",
@@ -1328,35 +1336,35 @@ class CompilationUnitReuseMain {
 			build(cache);
 			return (std.memory.Collector.allocatedBytes() - before).toFloat();
 		}
-		var cache = Path.join([workDir, "units"]);
+		var cache = Paths.join([workDir, "units"]);
 		// The first build of a process fills its shared tables.
 		build("off");
 		var uncached = allocated("off"), saving = allocated(cache);
 		return {
 			cache: cache,
 			build: build,
-			output: (which: String) -> File.getBytes(outputPath(which)),
+			output: (which: String) -> HostFiles.readBytes(outputPath(which)),
 			saveBytes: saving - uncached
 		};
 	}
 
 	/** The size of the unit of package `name` in `cache`, which holds one of it. */
 	static function unitBytes(cache:String, name:String):Int {
-		var directory = Path.join([cache, name]), files = FileSystem.readDirectory(directory);
+		var directory = Paths.join([cache, name]), files = HostFiles.readDirectory(directory);
 		assert(files.length == 1, 'the cache must hold one unit of $name');
-		return FileSystem.stat(Path.join([directory, files[0]])).size;
+		return HostFiles.status(Paths.join([directory, files[0]])).size;
 	}
 
 	static function testReadOnlyFallbackCache(workDir:String):Void {
-		var srcDir = Path.join([workDir, "src"]);
-		var roCacheDir = Path.join([workDir, "ro-cache"]);
-		var localCacheDir = Path.join([workDir, "local-cache"]);
-		var outSeed = Path.join([workDir, "seed.hl"]);
-		var outFallback = Path.join([workDir, "fallback.hl"]);
-		FileSystem.createDirectory(workDir);
-		FileSystem.createDirectory(srcDir);
-		var mainPath = Path.join([srcDir, "Main.hx"]);
-		File.saveContent(mainPath, STDLIB_APP_V1);
+		var srcDir = Paths.join([workDir, "src"]);
+		var roCacheDir = Paths.join([workDir, "ro-cache"]);
+		var localCacheDir = Paths.join([workDir, "local-cache"]);
+		var outSeed = Paths.join([workDir, "seed.hl"]);
+		var outFallback = Paths.join([workDir, "fallback.hl"]);
+		HostFiles.createDirectory(workDir);
+		HostFiles.createDirectory(srcDir);
+		var mainPath = Paths.join([srcDir, "Main.hx"]);
+		HostFiles.writeText(mainPath, STDLIB_APP_V1);
 
 		// 1. Populate the read-only seed cache.
 		var seedReq = CompilerArguments.parse([
@@ -1368,18 +1376,18 @@ class CompilationUnitReuseMain {
 			mainPath
 		]);
 		CompilerDriver.compile(seedReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
-		assert(FileSystem.exists(Path.join([roCacheDir, "stdlib"])), "seed build must populate roCacheDir");
+		assert(HostFiles.exists(Paths.join([roCacheDir, "stdlib"])), "seed build must populate roCacheDir");
 
 		// 2. Verify HAXEON_UNIT_CACHE_READONLY parsing and read-through hit from an empty local writable cache.
 		var restoreRo = NamedMains.keeping([CompilationUnitCache.READONLY_ENV]);
 		try {
-			var sep = Sys.systemName() == "Windows" ? ";" : ":";
+			var sep = HostSystem.systemName() == "Windows" ? ";" : ":";
 			var parsed = CompilationUnitCache.parseReadOnlyRoots(roCacheDir + sep + " " + sep + roCacheDir,
 				localCacheDir);
 			assert(parsed.length == 1 && parsed[0] == roCacheDir,
 				'parseReadOnlyRoots must trim and deduplicate entries, got ${parsed.join(",")}');
 
-			Sys.putEnv(CompilationUnitCache.READONLY_ENV, roCacheDir);
+			Environment.setVariable(CompilationUnitCache.READONLY_ENV, roCacheDir);
 			var layered = new CompilationUnitCache(localCacheDir);
 			assert(layered.hasUnitDirectory("stdlib"),
 				"layered cache must report stdlib directory from read-only fallback");
@@ -1395,18 +1403,18 @@ class CompilationUnitReuseMain {
 			var fallbackRes = CompilerDriver.compile(fallbackReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
 			assert(restoredModules(fallbackRes) > 0,
 				"read-only fallback cache must restore stdlib modules into fresh session");
-			assert(File.getBytes(outSeed).compare(File.getBytes(outFallback)) == 0,
+			assert(HostFiles.readBytes(outSeed).compare(HostFiles.readBytes(outFallback)) == 0,
 				"read-only fallback cache build must be byte-identical to seed build");
 
 			// 3. Verify <HAXEON_SDK>/unit-cache is auto-discovered by defaultReadOnlyRoots when present.
-			var fakeSdk = Path.join([workDir, "fake-sdk"]);
-			var fakeSdkUnits = Path.join([fakeSdk, "unit-cache"]);
-			FileSystem.createDirectory(fakeSdk);
-			FileSystem.createDirectory(fakeSdkUnits);
+			var fakeSdk = Paths.join([workDir, "fake-sdk"]);
+			var fakeSdkUnits = Paths.join([fakeSdk, "unit-cache"]);
+			HostFiles.createDirectory(fakeSdk);
+			HostFiles.createDirectory(fakeSdkUnits);
 			var restoreSdk = NamedMains.keeping(["HAXEON_SDK"]);
 			try {
-				Sys.putEnv(CompilationUnitCache.READONLY_ENV, "");
-				Sys.putEnv("HAXEON_SDK", fakeSdk);
+				Environment.setVariable(CompilationUnitCache.READONLY_ENV, "");
+				Environment.setVariable("HAXEON_SDK", fakeSdk);
 				var autoRoots = CompilationUnitCache.defaultReadOnlyRoots(localCacheDir);
 				assert(autoRoots.indexOf(fakeSdkUnits) >= 0,
 					'defaultReadOnlyRoots must auto-include <HAXEON_SDK>/unit-cache, got ${autoRoots.join(",")}');
@@ -1428,15 +1436,15 @@ class CompilationUnitReuseMain {
 	 * or a `--unit-input`, and is reused while the rules stay. A rule on another package keeps it from no unit.
 	 */
 	static function testNullSafetyRulesKeyUnits(workDir:String):Void {
-		var appDir = Path.join([workDir, "app"]),
-			libDir = Path.join([workDir, "nullkit"]),
-			cacheDir = Path.join([workDir, "unit-cache"]),
-			stamp = Path.join([workDir, "nullkit.hxcu.stamp"]),
-			unusedOut = Path.join([workDir, "unit-unused.hl"]);
-		FileSystem.createDirectory(appDir);
-		FileSystem.createDirectory(libDir);
-		var valuePath = Path.join([libDir, "Value.hx"]), mainPath = Path.join([appDir, "Main.hx"]);
-		File.saveContent(valuePath, "package nullkit;\n\nclass Value {\n"
+		var appDir = Paths.join([workDir, "app"]),
+			libDir = Paths.join([workDir, "nullkit"]),
+			cacheDir = Paths.join([workDir, "unit-cache"]),
+			stamp = Paths.join([workDir, "nullkit.hxcu.stamp"]),
+			unusedOut = Paths.join([workDir, "unit-unused.hl"]);
+		HostFiles.createDirectory(appDir);
+		HostFiles.createDirectory(libDir);
+		var valuePath = Paths.join([libDir, "Value.hx"]), mainPath = Paths.join([appDir, "Main.hx"]);
+		HostFiles.writeText(valuePath, "package nullkit;\n\nclass Value {\n"
 			+ "\tpublic static function size():Int {\n"
 			+ "\t\tvar text:String = maybe();\n"
 			+ "\t\treturn text == \"\" ? 0 : 1;\n"
@@ -1444,7 +1452,7 @@ class CompilationUnitReuseMain {
 			+ "\tstatic function maybe():Null<String>\n"
 			+ "\t\treturn null;\n"
 			+ "}\n");
-		File.saveContent(mainPath, "function main():Int\n\treturn nullkit.Value.size();\n");
+		HostFiles.writeText(mainPath, "function main():Int\n\treturn nullkit.Value.size();\n");
 		var packageFlags = ['--root=$libDir', '--package-root=nullkit=$libDir', '--dependency-root=$libDir'];
 		function unitCompile(rules:Array<String>):Void
 			CompilerDriver.compileUnit(CompilerArguments.parse([
@@ -1461,7 +1469,7 @@ class CompilationUnitReuseMain {
 				"--stdlib=stdlib",
 				'--root=$appDir',
 				"--entry=Main",
-				'--output=${Path.join([workDir, "app.hl"])}',
+				'--output=${Paths.join([workDir, "app.hl"])}',
 				'--unit-cache=$cacheDir'
 			].concat(packageFlags)
 				.concat(unitInput ? ['--unit-input=$stamp'] : []).concat(rules).concat([mainPath, valuePath])), _ -> {},
@@ -1473,7 +1481,7 @@ class CompilationUnitReuseMain {
 				compile();
 				false;
 			} catch (error:compiler.core.Diagnostic.CompileError) {
-				StringTools.startsWith(error.diagnostic.message, "Null safety:");
+				error.diagnostic.message.startsWith("Null safety:");
 			};
 		var off = ["--null-safety=off:nullkit", "--null-safety=strict-threaded:elsewhere"];
 		unitCompile(off);
@@ -1498,18 +1506,18 @@ class CompilationUnitReuseMain {
 	 * request on a `CompilerSession` must not mutate a retained session's AST metadata in place.
 	 */
 	static function testWireMetadataPreservedAcrossUnitReuse(workDir:String):Void {
-		var libDir = Path.join([workDir, "wirelib"]),
-			appADir = Path.join([workDir, "appA"]),
-			appBDir = Path.join([workDir, "appB"]),
-			cacheDir = Path.join([workDir, "cache"]),
-			stamp = Path.join([workDir, "wirelib.hxcu.stamp"]),
-			unusedOut = Path.join([workDir, "unused.hl"]);
+		var libDir = Paths.join([workDir, "wirelib"]),
+			appADir = Paths.join([workDir, "appA"]),
+			appBDir = Paths.join([workDir, "appB"]),
+			cacheDir = Paths.join([workDir, "cache"]),
+			stamp = Paths.join([workDir, "wirelib.hxcu.stamp"]),
+			unusedOut = Paths.join([workDir, "unused.hl"]);
 		for (dir in [workDir, libDir, appADir, appBDir])
-			FileSystem.createDirectory(dir);
-		var msgPath = Path.join([libDir, "WireMsg.hx"]),
-			appAPath = Path.join([appADir, "MainA.hx"]),
-			appBPath = Path.join([appBDir, "MainB.hx"]);
-		File.saveContent(msgPath, "package wirelib;\n"
+			HostFiles.createDirectory(dir);
+		var msgPath = Paths.join([libDir, "WireMsg.hx"]),
+			appAPath = Paths.join([appADir, "MainA.hx"]),
+			appBPath = Paths.join([appBDir, "MainB.hx"]);
+		HostFiles.writeText(msgPath, "package wirelib;\n"
 			+ "@:wire class WireMsg {\n"
 			+ "\t@:id(1) public var code:Int;\n"
 			+ "\t@:id(2) @:rename(\"msg\") public var text:String;\n"
@@ -1522,14 +1530,14 @@ class CompilationUnitReuseMain {
 			+ "\t@:id(1) Ping(v:Int);\n"
 			+ "\t@:id(2) @:rename(\"p\") Pong(s:String);\n"
 			+ "}\n");
-		File.saveContent(appAPath, "import wirelib.WireMsg;\n"
+		HostFiles.writeText(appAPath, "import wirelib.WireMsg;\n"
 			+ "class MainA {\n"
 			+ "\tpublic static function main():Int {\n"
 			+ "\t\tvar m = new WireMsg(1, \"a\");\n"
 			+ "\t\treturn m.code;\n"
 			+ "\t}\n"
 			+ "}\n");
-		File.saveContent(appBPath, "import wirelib.WireMsg;\n"
+		HostFiles.writeText(appBPath, "import wirelib.WireMsg;\n"
 			+ "import wirelib.WireMsg.WireEvt;\n"
 			+ "import std.wire.MessagePack;\n"
 			+ "import std.wire.JsonWire;\n"
@@ -1561,7 +1569,7 @@ class CompilationUnitReuseMain {
 			"--stdlib=stdlib",
 			'--root=$appADir',
 			"--entry=MainA",
-			'--output=${Path.join([workDir, "appA.hl"])}',
+			'--output=${Paths.join([workDir, "appA.hl"])}',
 			'--unit-cache=$cacheDir',
 			'--unit-input=$stamp'
 		].concat(packageFlags).concat([appAPath])), _ -> {}, new CompilerSession(COMPILER_VERSION));
@@ -1583,9 +1591,9 @@ class CompilationUnitReuseMain {
 			return false;
 		}
 
-		var freshOut = Path.join([workDir, "appB-fresh.hl"]),
-			cachedOut = Path.join([workDir, "appB.hl"]),
-			sessionOut = Path.join([workDir, "appB-session.hl"]);
+		var freshOut = Paths.join([workDir, "appB-fresh.hl"]),
+			cachedOut = Paths.join([workDir, "appB.hl"]),
+			sessionOut = Paths.join([workDir, "appB-session.hl"]);
 		var freshB = CompilerDriver.compile(CompilerArguments.parse([
 			"--stdlib=stdlib",
 			'--root=$appBDir',
@@ -1608,7 +1616,8 @@ class CompilationUnitReuseMain {
 			appBPath
 		])), _ -> {}, new CompilerSession(COMPILER_VERSION));
 		assert(restoredModules(resultB) > 0, "appB must seed wirelib from unit cache");
-		assert(File.getContent(freshOut + ".descriptors.json") == File.getContent(cachedOut + ".descriptors.json"),
+		assert(HostFiles.readText(freshOut + ".descriptors.json")
+			== HostFiles.readText(cachedOut + ".descriptors.json"),
 			"appB descriptors must match fresh build");
 		assert(hasWireString(resultB, "msg") && hasWireString(resultB, "2:p"),
 			"appB must preserve @:id and @:rename metadata from cached wirelib unit");
@@ -1641,16 +1650,16 @@ class CompilationUnitReuseMain {
 	 * constructor, both annotated and unannotated stripped field initializers must hydrate cleanly and run at construction.
 	 */
 	static function testStoredFieldInitializerHydration(workDir:String):Void {
-		var libDir = Path.join([workDir, "initlib"]),
-			appDir = Path.join([workDir, "app"]),
-			cacheDir = Path.join([workDir, "cache"]),
-			stamp = Path.join([workDir, "initlib.hxcu.stamp"]),
-			unusedOut = Path.join([workDir, "unused.hl"]);
+		var libDir = Paths.join([workDir, "initlib"]),
+			appDir = Paths.join([workDir, "app"]),
+			cacheDir = Paths.join([workDir, "cache"]),
+			stamp = Paths.join([workDir, "initlib.hxcu.stamp"]),
+			unusedOut = Paths.join([workDir, "unused.hl"]);
 		for (dir in [workDir, libDir, appDir])
-			FileSystem.createDirectory(dir);
-		var libPath = Path.join([libDir, "Cursor.hx"]),
-			appPath = Path.join([appDir, "Main.hx"]);
-		File.saveContent(libPath,
+			HostFiles.createDirectory(dir);
+		var libPath = Paths.join([libDir, "Cursor.hx"]),
+			appPath = Paths.join([appDir, "Main.hx"]);
+		HostFiles.writeText(libPath,
 			"package initlib;\n\n"
 			+ "class Cursor {\n"
 			+ "\tpublic var low:Int = -1;\n"
@@ -1660,7 +1669,7 @@ class CompilationUnitReuseMain {
 			+ "\t\tthis.tag = tag;\n"
 			+ "\t}\n"
 			+ "}\n");
-		File.saveContent(appPath,
+		HostFiles.writeText(appPath,
 			"import initlib.Cursor;\n"
 			+ "class Main {\n"
 			+ "\tpublic static function main():Int {\n"
@@ -1686,7 +1695,7 @@ class CompilationUnitReuseMain {
 			"--stdlib=stdlib",
 			'--root=$appDir',
 			"--entry=Main",
-			'--output=${Path.join([workDir, "app.hl"])}',
+			'--output=${Paths.join([workDir, "app.hl"])}',
 			'--unit-cache=$cacheDir',
 			'--unit-input=$stamp'
 		].concat(packageFlags).concat([
@@ -1703,42 +1712,42 @@ class CompilationUnitReuseMain {
 	 * not unrelated packages' `.hxi` interfaces passed in a downstream app compile.
 	 */
 	static function testCrossPackageFfiCacheReuse(workDir:String):Void {
-		var coreDir = Path.join([workDir, "corelib", "src"]);
-		var otherDir = Path.join([workDir, "otherpkg"]);
-		var appDir = Path.join([workDir, "app", "src"]);
-		var ffiOtherDir = Path.join([workDir, "build", "ffi", "otherpkg"]);
-		var ffiCoreDir = Path.join([workDir, "build", "ffi", "corelib"]);
-		var cacheDir = Path.join([workDir, "cache"]);
-		FileSystem.createDirectory(workDir);
-		FileSystem.createDirectory(Path.join([workDir, "corelib"]));
-		FileSystem.createDirectory(coreDir);
-		FileSystem.createDirectory(otherDir);
-		FileSystem.createDirectory(Path.join([workDir, "app"]));
-		FileSystem.createDirectory(appDir);
-		FileSystem.createDirectory(Path.join([workDir, "build"]));
-		FileSystem.createDirectory(Path.join([workDir, "build", "ffi"]));
-		FileSystem.createDirectory(ffiOtherDir);
-		FileSystem.createDirectory(ffiCoreDir);
+		var coreDir = Paths.join([workDir, "corelib", "src"]);
+		var otherDir = Paths.join([workDir, "otherpkg"]);
+		var appDir = Paths.join([workDir, "app", "src"]);
+		var ffiOtherDir = Paths.join([workDir, "build", "ffi", "otherpkg"]);
+		var ffiCoreDir = Paths.join([workDir, "build", "ffi", "corelib"]);
+		var cacheDir = Paths.join([workDir, "cache"]);
+		HostFiles.createDirectory(workDir);
+		HostFiles.createDirectory(Paths.join([workDir, "corelib"]));
+		HostFiles.createDirectory(coreDir);
+		HostFiles.createDirectory(otherDir);
+		HostFiles.createDirectory(Paths.join([workDir, "app"]));
+		HostFiles.createDirectory(appDir);
+		HostFiles.createDirectory(Paths.join([workDir, "build"]));
+		HostFiles.createDirectory(Paths.join([workDir, "build", "ffi"]));
+		HostFiles.createDirectory(ffiOtherDir);
+		HostFiles.createDirectory(ffiCoreDir);
 
-		var corePath = Path.join([coreDir, "BaseMath.hx"]);
-		var appPath = Path.join([appDir, "Main.hx"]);
-		var otherHxi = Path.join([ffiOtherDir, "other.hxi"]);
-		var coreHxi = Path.join([ffiCoreDir, "core.hxi"]);
-		File.saveContent(corePath, CORELIB_BASE);
-		File.saveContent(appPath,
+		var corePath = Paths.join([coreDir, "BaseMath.hx"]);
+		var appPath = Paths.join([appDir, "Main.hx"]);
+		var otherHxi = Paths.join([ffiOtherDir, "other.hxi"]);
+		var coreHxi = Paths.join([ffiCoreDir, "core.hxi"]);
+		HostFiles.writeText(corePath, CORELIB_BASE);
+		HostFiles.writeText(appPath,
 			"import corelib.BaseMath;\nclass Main { public static function main():Int return BaseMath.double(20) + 2; }\n");
-		File.saveContent(otherHxi, 'interface OtherNative @target("portable-abi64") @library("other") {}\n');
-		File.saveContent(coreHxi, 'interface CoreNative @target("portable-abi64") @library("core") {}\n');
+		HostFiles.writeText(otherHxi, 'interface OtherNative @target("portable-abi64") @library("other") {}\n');
+		HostFiles.writeText(coreHxi, 'interface CoreNative @target("portable-abi64") @library("core") {}\n');
 
-		var unusedOut = Path.join([workDir, "unused.hl"]);
-		var coreStamp = Path.join([workDir, "corelib.stamp"]);
+		var unusedOut = Paths.join([workDir, "unused.hl"]);
+		var coreStamp = Paths.join([workDir, "corelib.stamp"]);
 		var coreReq = CompilerArguments.parse([
 			"--stdlib=stdlib",
 			"--compile-unit=corelib",
 			'--unit-cache=$cacheDir',
 			'--unit-stamp=$coreStamp',
 			'--output=$unusedOut',
-			'--source-package=corelib=${Path.join([workDir, "corelib"])}',
+			'--source-package=corelib=${Paths.join([workDir, "corelib"])}',
 			'--root=$coreDir',
 			'--package-root=corelib=$coreDir',
 			'--dependency-root=$coreDir',
@@ -1747,12 +1756,12 @@ class CompilationUnitReuseMain {
 		CompilerDriver.compileUnit(coreReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
 
 		// Downstream app carries an unrelated `otherpkg` `.hxi` interface; `corelib` must still hit the cache!
-		var appOut = Path.join([workDir, "app.hl"]);
+		var appOut = Paths.join([workDir, "app.hl"]);
 		var appReq = CompilerArguments.parse([
 			"--stdlib=stdlib",
 			'--root=$appDir',
 			'--root=$coreDir',
-			'--source-package=corelib=${Path.join([workDir, "corelib"])}',
+			'--source-package=corelib=${Paths.join([workDir, "corelib"])}',
 			'--source-package=otherpkg=$otherDir',
 			'--package-root=corelib=$coreDir',
 			'--dependency-root=$coreDir',
@@ -1767,7 +1776,7 @@ class CompilationUnitReuseMain {
 		var appRes = CompilerDriver.compile(appReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
 		assert(restoredModules(appRes) > 0,
 			"downstream app with unrelated otherpkg .hxi must still reuse cached corelib unit");
-		assert(!Lambda.exists(appRes.retyped, fn -> StringTools.startsWith(fn, "corelib.BaseMath.")),
+		assert(!appRes.retyped.any(fn -> fn.startsWith("corelib.BaseMath.")),
 			'downstream app with unrelated otherpkg .hxi must not retype corelib.BaseMath (retyped=${appRes.retyped})');
 		assert(runIr(appRes) == 42, "reused corelib unit must compute 42");
 
@@ -1776,14 +1785,14 @@ class CompilationUnitReuseMain {
 			"--stdlib=stdlib",
 			'--root=$appDir',
 			'--root=$coreDir',
-			'--source-package=corelib=${Path.join([workDir, "corelib"])}',
+			'--source-package=corelib=${Paths.join([workDir, "corelib"])}',
 			'--source-package=otherpkg=$otherDir',
 			'--package-root=corelib=$coreDir',
 			'--dependency-root=$coreDir',
 			'--ffi-interface=$coreHxi',
 			'--ffi-interface=$otherHxi',
 			"--entry=Main",
-			'--output=${Path.join([workDir, "app-core-hxi.hl"])}',
+			'--output=${Paths.join([workDir, "app-core-hxi.hl"])}',
 			'--unit-cache=$cacheDir',
 			'--unit-input=$coreStamp',
 			corePath,
@@ -1801,35 +1810,35 @@ class CompilationUnitReuseMain {
 	 * names a package makes it no dependency. A constant of the interface that changes is built anew wherever it is used.
 	 */
 	static function testFfiFilesKeyOwnersUnits(workDir:String):Void {
-		var leaf = Path.join([workDir, "leaf"]),
-			native = Path.join([workDir, "native-kit"]),
-			app = Path.join([
+		var leaf = Paths.join([workDir, "leaf"]),
+			native = Paths.join([workDir, "native-kit"]),
+			app = Paths.join([
 				workDir,
 				"app"
 			]),
-			bindings = Path.join([workDir, "bindings"]),
-			cache = Path.join([workDir, "units"]),
-			stamp = Path.join([
+			bindings = Paths.join([workDir, "bindings"]),
+			cache = Paths.join([workDir, "units"]),
+			stamp = Paths.join([
 				workDir,
 				"stamp"
 			]),
-			hxi = Path.join([bindings, "native.hxi"]);
+			hxi = Paths.join([bindings, "native.hxi"]);
 		for (directory in [workDir, leaf, native, app, bindings])
-			FileSystem.createDirectory(directory);
-		var leafSource = Path.join([leaf, "Leaf.hx"]),
-			nativeSource = Path.join([native, "Wrap.hx"]),
-			main = Path.join([
+			HostFiles.createDirectory(directory);
+		var leafSource = Paths.join([leaf, "Leaf.hx"]),
+			nativeSource = Paths.join([native, "Wrap.hx"]),
+			main = Paths.join([
 				app,
 				"Main.hx"
 			]);
-		File.saveContent(leafSource,
+		HostFiles.writeText(leafSource,
 			"package leaf;\n/** Used by `nativeroot.Wrap`. */\nclass Leaf {\n\t// See nativeroot.Wrap.\n\tpublic static function twice(n:Int):Int\n\t\treturn n * 2;\n}\n");
-		File.saveContent(nativeSource,
+		HostFiles.writeText(nativeSource,
 			"package nativeroot;\nimport NativeKit;\nclass Wrap {\n\tpublic static function level():Int\n\t\treturn NativeKitConstants.LEVEL;\n}\n");
-		File.saveContent(main,
+		HostFiles.writeText(main,
 			"import NativeKit;\nfunction main():Int\n\treturn leaf.Leaf.twice(nativeroot.Wrap.level()) + NativeKitConstants.LEVEL;\n");
 		function level(value:Int):Void
-			File.saveContent(hxi,
+			HostFiles.writeText(hxi,
 				'interface NativeKit @target("portable") @library("native") {\n\tconst LEVEL = $value;\n}\n');
 		final leafFlags = [
 			"--stdlib=stdlib",
@@ -1849,10 +1858,10 @@ class CompilationUnitReuseMain {
 				'--compile-unit=$name',
 				'--unit-cache=$cache',
 				'--unit-stamp=$stamp',
-				'--output=' + Path.join([workDir, "none.hl"])
+				'--output=' + Paths.join([workDir, "none.hl"])
 			]).concat(sources)), _ -> {}, new CompilerSession(COMPILER_VERSION));
 		function build(cache:String):{result:compiler.Compiler.CompileResult, bytes:Bytes} {
-			var output = Path.join([workDir, "main.hl"]),
+			var output = Paths.join([workDir, "main.hl"]),
 				result = CompilerDriver.compile(CompilerArguments.parse(leafFlags.concat(nativeFlags).concat([
 					'--root=$app',
 					"--entry=Main",
@@ -1862,11 +1871,10 @@ class CompilationUnitReuseMain {
 					nativeSource,
 					main
 				])), _ -> {}, new CompilerSession(COMPILER_VERSION));
-			return {result: result, bytes: File.getBytes(output)};
+			return {result: result, bytes: HostFiles.readBytes(output)};
 		}
 		function units(name:String):Int
-			return Lambda.count(FileSystem.readDirectory(Path.join([cache, name])),
-				file -> StringTools.endsWith(file, ".hxcu"));
+			return (HostFiles.readDirectory(Paths.join([cache, name]))).count(file -> file.endsWith(".hxcu"));
 		level(7);
 		unit("leaf", leafFlags, [leafSource]);
 		unit("nativeroot", leafFlags.concat(nativeFlags), [leafSource, nativeSource]);
@@ -1888,27 +1896,27 @@ class CompilationUnitReuseMain {
 	 * to dumping every module in the build.
 	 */
 	static function testUnscopedSourcePackageNaming(workDir:String):Void {
-		var kitDir = Path.join([workDir, "mykit"]);
-		var kitSrc = Path.join([kitDir, "src"]);
-		var sharedDir = Path.join([kitSrc, "shared"]);
-		var appDir = Path.join([workDir, "app", "src"]);
-		var cacheDir = Path.join([workDir, "cache"]);
-		FileSystem.createDirectory(workDir);
-		FileSystem.createDirectory(kitDir);
-		FileSystem.createDirectory(kitSrc);
-		FileSystem.createDirectory(sharedDir);
-		FileSystem.createDirectory(Path.join([workDir, "app"]));
-		FileSystem.createDirectory(appDir);
+		var kitDir = Paths.join([workDir, "mykit"]);
+		var kitSrc = Paths.join([kitDir, "src"]);
+		var sharedDir = Paths.join([kitSrc, "shared"]);
+		var appDir = Paths.join([workDir, "app", "src"]);
+		var cacheDir = Paths.join([workDir, "cache"]);
+		HostFiles.createDirectory(workDir);
+		HostFiles.createDirectory(kitDir);
+		HostFiles.createDirectory(kitSrc);
+		HostFiles.createDirectory(sharedDir);
+		HostFiles.createDirectory(Paths.join([workDir, "app"]));
+		HostFiles.createDirectory(appDir);
 
-		var kitFile = Path.join([sharedDir, "Answer.hx"]);
-		var appFile = Path.join([appDir, "Main.hx"]);
-		File.saveContent(kitFile,
+		var kitFile = Paths.join([sharedDir, "Answer.hx"]);
+		var appFile = Paths.join([appDir, "Main.hx"]);
+		HostFiles.writeText(kitFile,
 			"package shared;\nclass Answer { public static function value():Int return 42; }\n");
-		File.saveContent(appFile,
+		HostFiles.writeText(appFile,
 			"import shared.Answer;\nclass Main { public static function main():Int return Answer.value(); }\n");
 
-		var unusedOut = Path.join([workDir, "unused.hl"]);
-		var kitStamp = Path.join([workDir, "mykit.stamp"]);
+		var unusedOut = Paths.join([workDir, "unused.hl"]);
+		var kitStamp = Paths.join([workDir, "mykit.stamp"]);
 		var kitReq = CompilerArguments.parse([
 			"--stdlib=stdlib",
 			"--compile-unit=mykit",
@@ -1924,12 +1932,12 @@ class CompilationUnitReuseMain {
 		assert(discovered.length == 1 && discovered[0].unitName == "mykit",
 			'unscoped source root must use source-package name "mykit" (got ${[for (p in discovered) p.unitName]})');
 		CompilerDriver.compileUnit(kitReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
-		assert(FileSystem.exists(Path.join([cacheDir, "mykit"])),
+		assert(HostFiles.exists(Paths.join([cacheDir, "mykit"])),
 			"unscoped unit must be stored under cacheDir/mykit");
-		assert(!FileSystem.exists(Path.join([cacheDir, "shared"])),
+		assert(!HostFiles.exists(Paths.join([cacheDir, "shared"])),
 			"unscoped unit must not be stored under inferred module prefix shared/");
-		assert(FileSystem.exists(kitStamp)
-			&& StringTools.trim(File.getContent(kitStamp)).contains("/mykit/"),
+		assert(HostFiles.exists(kitStamp)
+			&& HostFiles.readText(kitStamp).trim().contains("/mykit/"),
 			"--unit-stamp for unscoped package must point into mykit/");
 
 		var appReq = CompilerArguments.parse([
@@ -1939,7 +1947,7 @@ class CompilationUnitReuseMain {
 			'--source-package=mykit=$kitDir',
 			'--dependency-root=$kitSrc',
 			"--entry=Main",
-			'--output=${Path.join([workDir, "app.hl"])}',
+			'--output=${Paths.join([workDir, "app.hl"])}',
 			'--unit-cache=$cacheDir',
 			'--unit-input=$kitStamp',
 			kitFile,
@@ -1956,13 +1964,13 @@ class CompilationUnitReuseMain {
 	 * through a stored body comes along, so each builds what it does without units.
 	 */
 	static function testUnitsServeOtherPrograms(workDir:String):Void {
-		FileSystem.createDirectory(workDir);
+		HostFiles.createDirectory(workDir);
 		var programs = [
 			// Reads the enum of a held value, which tests for every enum the program has: a specialization of `std.Result` only the
 			// other program made added functions.
 			"HeldEnum" => "enum Shade {\n\tDark;\n\tLight(level:Int);\n}\n"
 				+ "function main():Int {\n\tvar held:Dynamic = Light(3);\n"
-				+ "\treturn Type.enumIndex(held) + Type.enumParameters(held).length;\n}\n",
+				+ "\treturn runtime.EnumOf.enumIndex(held) + runtime.EnumOf.enumParameters(held).length;\n}\n",
 			// Reaches the service dispatcher's stored bodies through typing alone.
 			"Dispatch" => "import std.rpc.ServiceDispatch;\ninterface Counter {\n\tfunction count(from:Int):Int;\n}\n"
 				+ "class Shop implements Counter {\n\tpublic function new() {}\n\tpublic function count(from:Int):Int\n"
@@ -1976,38 +1984,37 @@ class CompilationUnitReuseMain {
 				+ "\tfor (i in 0...5)\n\t\tbox.list.push(make(i));\n"
 				+ "\tfor (place in box.list)\n\t\tplaces.set(place.name, place);\n"
 				+ "\tfor (name => place in places)\n\t\tsum += place.x + name.byteLength();\n"
-				+ "\tvar held:Dynamic = box.held;\n\treturn Std.int(sum) + Std.string(held.name).byteLength();\n}\n"
+				+ "\tvar held:Dynamic = box.held;\n\treturn Math.trunc(sum) + runtime.ValueText.of(held.name).byteLength();\n}\n"
 		];
 		function request(name:String, output:String, cache:String, ?unit:String):compiler.driver.CompilerRequest
 			return CompilerArguments.parse([
 				"--stdlib=stdlib",
-				"--compat=haxe",
 				'--root=$workDir',
 				'--entry=$name',
-				'--output=${Path.join([workDir, output])}',
+				'--output=${Paths.join([workDir, output])}',
 				'--unit-cache=$cache'
-			].concat(unit == null ? [] : ['--compile-unit=$unit']).concat([Path.join([
+			].concat(unit == null ? [] : ['--compile-unit=$unit']).concat([Paths.join([
 				workDir,
 				'$name.hx'
 			])]));
 		function build(name:String, output:String, cache:String):compiler.Compiler.CompileResult
 			return CompilerDriver.compile(request(name, output, cache), _ -> {}, new CompilerSession(COMPILER_VERSION));
-		File.saveContent(Path.join([workDir, "StdlibSeed.hx"]), cli.dev.StdlibStoreBuild.SEED_SOURCE);
-		File.saveContent(Path.join([workDir, "Empty.hx"]), "function main():Int\n\treturn 0;\n");
-		var ofProgram = Path.join([workDir, "of-program"]), ofLibrary = Path.join([workDir, "of-library"]);
+		HostFiles.writeText(Paths.join([workDir, "StdlibSeed.hx"]), cli.dev.StdlibStoreBuild.SEED_SOURCE);
+		HostFiles.writeText(Paths.join([workDir, "Empty.hx"]), "function main():Int\n\treturn 0;\n");
+		var ofProgram = Paths.join([workDir, "of-program"]), ofLibrary = Paths.join([workDir, "of-library"]);
 		build("StdlibSeed", "seed.hl", ofProgram);
 		CompilerDriver.compileUnit(request("Empty", "empty.hl", ofLibrary, "stdlib"), _ -> {},
 			new CompilerSession(COMPILER_VERSION));
 		for (name => source in programs) {
-			File.saveContent(Path.join([workDir, '$name.hx']), source);
+			HostFiles.writeText(Paths.join([workDir, '$name.hx']), source);
 			build(name, "uncached.hl", "off");
-			var uncached = File.getBytes(Path.join([workDir, "uncached.hl"]));
+			var uncached = HostFiles.readBytes(Paths.join([workDir, "uncached.hl"]));
 			for (cache in [ofProgram, ofLibrary]) {
 				var result = build(name, "cached.hl", cache);
 				assert(restoredModules(result) > 0,
-					'$name must restore library modules from ${Path.withoutDirectory(cache)}');
-				assert(uncached.compare(File.getBytes(Path.join([workDir, "cached.hl"]))) == 0,
-					'$name must build the same from the unit ${Path.withoutDirectory(cache)}');
+					'$name must restore library modules from ${Paths.withoutDirectory(cache)}');
+				assert(uncached.compare(HostFiles.readBytes(Paths.join([workDir, "cached.hl"]))) == 0,
+					'$name must build the same from the unit ${Paths.withoutDirectory(cache)}');
 			}
 		}
 	}
@@ -2020,30 +2027,30 @@ class CompilationUnitReuseMain {
 		var chain = saveChain(workDir, 5), session = new CompilerSession(COMPILER_VERSION);
 		function size(cache:String):Int {
 			var bytes = 0;
-			if (FileSystem.exists(cache))
-				for (unit in FileSystem.readDirectory(cache))
-					for (file in FileSystem.readDirectory(Path.join([cache, unit])))
-						bytes += FileSystem.stat(Path.join([cache, unit, file])).size;
+			if (HostFiles.exists(cache))
+				for (unit in HostFiles.readDirectory(cache))
+					for (file in HostFiles.readDirectory(Paths.join([cache, unit])))
+						bytes += HostFiles.status(Paths.join([cache, unit, file])).size;
 			return bytes;
 		}
-		var paths = [for (index in 0...5) Path.join([workDir, 'chain$index'])],
+		var paths = [for (index in 0...5) Paths.join([workDir, 'chain$index'])],
 			request = CompilerArguments.parse([
 				"--stdlib=stdlib",
 				'--root=$workDir',
 				"--entry=Main",
-				'--output=${Path.join([workDir, "session.hl"])}',
-				'--unit-cache=${Path.join([workDir, "session-units"])}'
+				'--output=${Paths.join([workDir, "session.hl"])}',
+				'--unit-cache=${Paths.join([workDir, "session-units"])}'
 			].concat([for (index => root in paths) '--package-root=chain$index=$root'])
 				.concat([for (root in paths) '--dependency-root=$root'])
-				.concat([Path.join([workDir, "Main.hx"])])
-				.concat([for (root in paths) Path.join([root, "Link.hx"])]));
+				.concat([Paths.join([workDir, "Main.hx"])])
+				.concat([for (root in paths) Paths.join([root, "Link.hx"])]));
 		CompilerDriver.compile(request, _ -> {}, session);
 		var active = @:privateAccess session.compiler;
 		if (active == null)
 			throw new InternalError("CompilationUnitReuseMain failed: the session must keep its compiler");
 		var whole = size(chain.cache), library = unitBytes(chain.cache, "stdlib");
 		// Room for the library and one or two of the packages.
-		var limit = library + Std.int((whole - library) / 2), capped = Path.join([workDir, "capped"]);
+		var limit = library + Math.trunc((whole - library) / 2), capped = Paths.join([workDir, "capped"]);
 		var saved = CompilationUnitSession.saveUnits(request, active.state, capped, COMPILER_VERSION, [],
 			message -> assert(false, message), limit);
 		assert(saved != null, "a save that does not fit its limit must not fail");
@@ -2053,7 +2060,7 @@ class CompilationUnitReuseMain {
 		assert(restoredModules(result) > 0, "a build must restore the units that fit");
 		assert(chain.output(capped).compare(chain.output("off")) == 0,
 			"a build that finds some units must build the same");
-		var none = Path.join([workDir, "none"]);
+		var none = Paths.join([workDir, "none"]);
 		CompilationUnitSession.saveUnits(request, active.state, none, COMPILER_VERSION, [], null, 1024);
 		assert(size(none) <= 1024, 'no unit fits 1024 bytes, but the cache holds ${size(none)}');
 	}
@@ -2064,36 +2071,36 @@ class CompilationUnitReuseMain {
 	 * that only a program's build saved.
 	 */
 	static function testCheckedUnitsAnswer(workDir:String):Void {
-		var lib = Path.join([workDir, "lib"]),
-			app = Path.join([workDir, "app"]),
-			stamp = Path.join([
+		var lib = Paths.join([workDir, "lib"]),
+			app = Paths.join([workDir, "app"]),
+			stamp = Paths.join([
 				workDir,
 				"lib.stamp"
 			]),
-			source = Path.join([lib, "Sum.hx"]),
-			main = Path.join([app, "Main.hx"]);
+			source = Paths.join([lib, "Sum.hx"]),
+			main = Paths.join([app, "Main.hx"]);
 		for (directory in [workDir, lib, app])
-			FileSystem.createDirectory(directory);
+			HostFiles.createDirectory(directory);
 		function sum(body:String):Void
-			File.saveContent(source,
+			HostFiles.writeText(source,
 				'package sums;\nclass Sum {\n\tpublic static function of(a:Int, b:Int):Int {\n\t\t$body\n\t}\n}\n');
 		final common = ["--stdlib=stdlib", '--package-root=sums=$lib', '--dependency-root=$lib'];
 		function unit(cache:String, ?rule:String):{compiled:Int, warned:Int} {
-			if (FileSystem.exists(stamp))
-				FileSystem.deleteFile(stamp);
+			if (HostFiles.exists(stamp))
+				HostFiles.deleteFile(stamp);
 			var warned = 0;
 			var result = CompilerDriver.compileUnit(CompilerArguments.parse(common.concat([
 				"--compile-unit=sums",
 				'--unit-cache=$cache',
 				'--unit-stamp=$stamp',
-				'--output=' + Path.join([workDir, "none.hl"])
+				'--output=' + Paths.join([workDir, "none.hl"])
 			]).concat(rule == null ? [] : [rule]).concat([source])), _ -> {}, new CompilerSession(COMPILER_VERSION),
 				null, _ -> warned++);
-			var held = StringTools.trim(File.getContent(stamp));
-			assert(StringTools.endsWith(held, ".hxcu") && FileSystem.exists(held), "a unit's stamp must name its file");
+			var held = HostFiles.readText(stamp).trim();
+			assert(held.endsWith(".hxcu") && HostFiles.exists(held), "a unit's stamp must name its file");
 			return {compiled: result.moduleNames.length, warned: warned};
 		}
-		var cache = Path.join([workDir, "units"]);
+		var cache = Paths.join([workDir, "units"]);
 		sum("return a + b;");
 		assert(unit(cache).compiled > 0, "a unit no cache holds must compile");
 		assert(unit(cache).compiled == 0, "a checked unit must answer from the cache");
@@ -2109,17 +2116,17 @@ class CompilationUnitReuseMain {
 				'compile $repeat of a package with warnings must report them');
 		}
 		sum("return a * b;");
-		File.saveContent(main, "function main():Int\n\treturn sums.Sum.of(2, 3);\n");
-		var shared = Path.join([workDir, "of-program"]);
+		HostFiles.writeText(main, "function main():Int\n\treturn sums.Sum.of(2, 3);\n");
+		var shared = Paths.join([workDir, "of-program"]);
 		CompilerDriver.compile(CompilerArguments.parse(common.concat([
 			'--root=$app',
 			"--entry=Main",
-			'--output=' + Path.join([workDir, "main.hl"]),
+			'--output=' + Paths.join([workDir, "main.hl"]),
 			'--unit-cache=$shared',
 			main,
 			source
 		])), _ -> {}, new CompilerSession(COMPILER_VERSION));
-		assert(FileSystem.exists(Path.join([shared, "sums"])), "a program's build must save the package's unit");
+		assert(HostFiles.exists(Paths.join([shared, "sums"])), "a program's build must save the package's unit");
 		assert(unit(shared).compiled > 0, "a unit a program saved must not count as a checked package");
 		assert(unit(shared).compiled == 0, "once checked, it must");
 	}
@@ -2129,23 +2136,28 @@ class CompilationUnitReuseMain {
 	 * their targets by function, which each warm build must find.
 	 */
 	static function testWarmCacheKeepsClosureTargets(workDir:String):Void {
-		var app = Path.join([workDir, "app"]), lib = Path.join([workDir, "lib"]), cache = Path.join([workDir, "units"]);
+		var app = Paths.join([workDir, "app"]),
+			lib = Paths.join([workDir, "lib"]),
+			cache = Paths.join([
+				workDir,
+				"units"
+			]);
 		for (directory in [workDir, app, lib])
-			FileSystem.createDirectory(directory);
-		var hooks = Path.join([lib, "Hooks.hx"]), main = Path.join([app, "Main.hx"]);
-		File.saveContent(hooks, "package hooks;\n\nimport std.regex.Regex;\n\nclass Hooks {\n"
+			HostFiles.createDirectory(directory);
+		var hooks = Paths.join([lib, "Hooks.hx"]), main = Paths.join([app, "Main.hx"]);
+		HostFiles.writeText(hooks, "package hooks;\n\nimport std.regex.Regex;\n\nclass Hooks {\n"
 			+ "\tstatic final parse:String->Bool = matches;\n\n"
 			+ "\tstatic function matches(text:String):Bool\n\t\treturn Regex.compile(\"^[a-z]+$\").unwrap().isMatch(text);\n\n"
 			+ "\tpublic static function each<T>(values:Array<T>, step:T->Int):Int {\n\t\tvar sum = 0;\n"
 			+ "\t\tfor (value in values)\n\t\t\tsum += step(value);\n\t\treturn sum;\n\t}\n\n"
 			+ "\tpublic static function length(text:String):Int\n\t\treturn parse(text) ? text.byteLength() : 0;\n}\n");
-		File.saveContent(main,
+		HostFiles.writeText(main,
 			"import hooks.Hooks;\nclass Counter {\n\tvar total = 0;\n\n\tpublic function new() {}\n\n"
 			+ "\tpublic function add(value:Int):Int\n\t\treturn total += value;\n}\n"
 			+ "function main():Int {\n\tvar counter = new Counter(), format:Int->String = value -> \"n\" + value;\n"
 			+ "\treturn Hooks.each([\"ab\", \"cde\"], Hooks.length) + Hooks.each([1, 2], counter.add) + format(12).byteLength();\n}\n");
 		function build(cache:String):{result:compiler.Compiler.CompileResult, bytes:Bytes} {
-			var output = Path.join([workDir, "main.hl"]),
+			var output = Paths.join([workDir, "main.hl"]),
 				result = CompilerDriver.compile(CompilerArguments.parse([
 					"--stdlib=stdlib",
 					'--root=$app',
@@ -2157,7 +2169,7 @@ class CompilationUnitReuseMain {
 					main,
 					hooks
 				]), _ -> {}, new CompilerSession(COMPILER_VERSION));
-			return {result: result, bytes: File.getBytes(output)};
+			return {result: result, bytes: HostFiles.readBytes(output)};
 		}
 		var uncached = build("off").bytes;
 		assert(build(cache).bytes.compare(uncached) == 0, "the build that saves the units must build the same");
@@ -2170,7 +2182,7 @@ class CompilationUnitReuseMain {
 
 	static function restoredModules(result:compiler.Compiler.CompileResult):Int {
 		var report = result.metrics.storedModulesRestored;
-		return report == null ? 0 : Std.parseInt(report.split(" ")[0]) ?? 0;
+		return report == null ? 0 : NumberText.parseIntPrefix(report.split(" ")[0]) ?? 0;
 	}
 
 	static function sameBytes(left:compiler.Compiler.CompileResult, right:compiler.Compiler.CompileResult):Bool

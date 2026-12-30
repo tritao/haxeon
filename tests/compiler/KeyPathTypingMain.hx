@@ -89,7 +89,7 @@ class KeyPathTypingMain {
 			if (new compiler.ir.inspect.IrInterpreter(c.compile('Main').ir).run('Main.main') != 42)
 				throw 'Qualified generic-root path failed with inline=' + inlineEnabled;
 		}
-		Sys.println('PASS: key path formation resolves fields, capabilities and diagnostics');
+		println('PASS: key path formation resolves fields, capabilities and diagnostics');
 	}
 
 	static function typePath(prefix:String, path:String):compiler.types.Type.CompilerType {

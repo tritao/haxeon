@@ -64,6 +64,6 @@ class RetentionDemandMain {
 		// A specialization with no type mentions must also be compared.
 		scan.requests.push(orphan);
 		expectMismatch(empty, "missed specialization");
-		Sys.println("PASS: generated demand follows deep cycles once and checks missing and stale roots");
+		println("PASS: generated demand follows deep cycles once and checks missing and stale roots");
 	}
 }

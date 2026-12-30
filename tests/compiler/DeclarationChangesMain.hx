@@ -39,7 +39,7 @@ class DeclarationChangesMain {
 			"function value() return 2; function main():Int return value();", true);
 		var noResult = "function work() { var x = 1; } function main():Int { work(); return 0; }";
 		var withResult = "function work() { return 1; } function main():Int { work(); return 0; }";
-		expectChange("an inferred Void body", noResult, StringTools.replace(noResult, "1;", "2;"), false);
+		expectChange("an inferred Void body", noResult, noResult.replace("1;", "2;"), false);
 		expectChange("adding a value return", noResult, withResult, true);
 		expectChange("removing the last value return", withResult, noResult, true);
 		expectChange("an inferred parameter in a Void body",
@@ -69,10 +69,10 @@ class DeclarationChangesMain {
 			+ " public var next = LIMIT + 1;\n public function new() {} }\n"
 			+ "function main():Int return new Holder().next + Holder.made.length;";
 		expectChange("lines inserted above initializers", holder, "// a comment\n\n" + holder, false);
-		expectChange("an edited initializer", holder, StringTools.replace(holder, "LIMIT + 1", "LIMIT + 2"), true);
+		expectChange("an edited initializer", holder, holder.replace("LIMIT + 1", "LIMIT + 2"), true);
 		expectChange("an edited initializer below inserted lines", holder,
-			"// a comment\n" + StringTools.replace(holder, "= 4", "= 5"), true);
-		Sys.println("PASS: declaration changes");
+			"// a comment\n" + holder.replace("= 4", "= 5"), true);
+		println("PASS: declaration changes");
 	}
 
 	/** Split and full-name reads must agree, even when a restart loaded only the full names. */
@@ -333,7 +333,7 @@ class DeclarationChangesMain {
 			|| !facts.prints.isDerivedCurrent("Use") || !goesThrough("Named"))
 			throw new InternalError("initial build did not populate canonicalModules and derived prints");
 		var takenPrints = facts.prints.of("Use");
-		compiler.validate("Use.hx", StringTools.replace(useSource, "(value:Named):Int return value.name.byteLength()",
+		compiler.validate("Use.hx", useSource.replace("(value:Named):Int return value.name.byteLength()",
 			"(value:Counted):Int return value.count"), "Main");
 		if (facts.prints.of("Use") != takenPrints)
 			throw new InternalError("rollback did not restore Use prints");
@@ -371,7 +371,7 @@ class DeclarationChangesMain {
 		restarted.livePatching = false;
 		if (!restarted.storeLoaded)
 			throw new InternalError("restarted compiler did not load query store");
-		restarted.update("Used.hx", StringTools.replace(usedSource, "n + 1", "n + 5"));
+		restarted.update("Used.hx", usedSource.replace("n + 1", "n + 5"));
 		restarted.update("Unrelated.hx", unrelatedSource);
 		restarted.update("Main.hx", mainSource);
 		restarted.compile("Main", null, false);
@@ -394,7 +394,7 @@ class DeclarationChangesMain {
 				"Unrelated.hx" => "class Unrelated { public static function value():Int return 10; }",
 				"Between.hx" => "class Between { public static function value():Int return Unrelated.value(); }",
 				"Main.hx" => "function main():Int { var used = new Used(); Between.value();"
-					+ " return Type.getClassFields(Used).length * 10 + Type.getInstanceFields(Used).length + used.twice(); }"
+					+ " var type:Class<Used> = Used; return type.classFields().length * 10 + type.instanceFields().length + used.twice(); }"
 			];
 		function used(added:String):String
 			return "class Used implements Sized { public function new() {} public function size():Int return 1;"
@@ -402,7 +402,6 @@ class DeclarationChangesMain {
 		function setup(?store:StoredQueries):Compiler {
 			var made = new Compiler("stdlib", null, null, store);
 			made.livePatching = false;
-			made.options = new compiler.CompileOptions({compatHaxe: true});
 			for (path => text in files)
 				made.update(path, text);
 			return made;

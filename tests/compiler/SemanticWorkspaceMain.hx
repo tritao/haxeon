@@ -76,7 +76,7 @@ class SemanticWorkspaceMain {
 		expect(service.definition("Query.hx", query.source.text.utf8Bytes().indexOf("Base") + 1) == null,
 			"editor queries should not guess an unbound ambiguous symbol");
 
-		Sys.println("PASS: cross-module semantic workspace");
+		println("PASS: cross-module semantic workspace");
 	}
 
 	static function parsedState(name:String, text:String):ModuleState {

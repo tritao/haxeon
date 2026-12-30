@@ -29,7 +29,7 @@ class ClosureTargetRestartMain {
 		+ "public static function thrice(n:Int):Int return n * 3; }";
 
 	static final SERVER = "class Server { static final settled:() -> Int = () -> 5; "
-		+ "static final named:Int->Int = Other.twice; static var count:Int = Std.int(Math.floor(1.5)); "
+		+ "static final named:Int->Int = Other.twice; static var count:Int = Math.floor(1.5); "
 		+ "public static function run():Int return settled() + named(count); }";
 
 	static final USES = "function main():Int return Server.run();";
@@ -66,7 +66,7 @@ class ClosureTargetRestartMain {
 						to: "static function named(n:Int):Int return n;"
 					}
 				]) {
-					var server = StringTools.replace(SERVER, edit.from, edit.to), what = '"${edit.to}"';
+					var server = SERVER.replace(edit.from, edit.to), what = '"${edit.to}"';
 					expect(server != SERVER, 'Server has "${edit.from}"');
 					replay('$what checked, then built', packageCode, checkReuse, [
 						{main: USES},
@@ -88,7 +88,7 @@ class ClosureTargetRestartMain {
 		settledRestartStaysLazy();
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: the closures static fields hold stay in the program over a compile server's restarts");
+		println("PASS: the closures static fields hold stay in the program over a compile server's restarts");
 	}
 
 	/** Taking the stored boot functions still types nothing again when nothing changed. */
@@ -103,7 +103,7 @@ class ClosureTargetRestartMain {
 	}
 
 	static function replay(what:String, packageCode:Bool, checkReuse:Bool, steps:Array<SessionStep>):Void {
-		var target = session([], checkReuse), segments:Array<haxe.io.Bytes> = [];
+		var target = session([], checkReuse), segments:Array<std.bytes.Bytes> = [];
 		for (index in 0...steps.length) {
 			var next = steps[index],
 				label = '$what (package code: $packageCode, --check-reuse: $checkReuse), step ${index + 1}';
@@ -116,7 +116,7 @@ class ClosureTargetRestartMain {
 					fresh = result == null ? null : step(session([], false), next, packageCode);
 				result == null || fresh == null || sameBytes(fresh, result) ? null
 					: "wrote other bytes than a fresh build";
-			} catch (error:haxe.Exception) error.message;
+			} catch (error:Exception) error.message;
 			if (failure != null) {
 				failures.push('$label: $failure');
 				return;
@@ -136,15 +136,15 @@ class ClosureTargetRestartMain {
 		return target.compile("Main", null, false);
 	}
 
-	static function session(segments:Array<haxe.io.Bytes>, checkReuse:Bool):Compiler {
+	static function session(segments:Array<std.bytes.Bytes>, checkReuse:Bool):Compiler {
 		var result = segments.length == 0 ? new Compiler("stdlib") : new Compiler("stdlib", null, null,
 			new StoredQueries(IDENTITY, segments.copy(), true));
-		result.options = new CompileOptions({checkReuse: checkReuse, compatHaxe: true});
+		result.options = new CompileOptions({checkReuse: checkReuse});
 		result.livePatching = false;
 		return result;
 	}
 
-	static function save(target:Compiler, whole:Bool):haxe.io.Bytes {
+	static function save(target:Compiler, whole:Bool):std.bytes.Bytes {
 		target.state.storedModules.capture(target.state);
 		return target.state.queries.save(IDENTITY, whole).bytes();
 	}

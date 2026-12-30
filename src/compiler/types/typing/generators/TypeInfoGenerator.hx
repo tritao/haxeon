@@ -17,6 +17,7 @@ import compiler.types.typing.HelperNames;
 import compiler.types.typing.HelperRequests;
 import compiler.types.typing.HelperRequests.TypeInfoRequest;
 import compiler.types.typing.TypingSession;
+import runtime.ValueText;
 
 /**
  * Makes the helper `typeInfo<T>()` calls, one for each type described: `return runtime.TypeInfo.of(hash, table)`, both constants.
@@ -39,7 +40,7 @@ class TypeInfoGenerator {
 			generated:Map<String, TypedFunction>):Array<TypedFunction> {
 		var requests = session.programOutput.requests.byKind().typeInfos,
 			pending = [for (name in requests.keys()) if (!generated.exists(name)) name];
-		pending.sort(Reflect.compare);
+		std.Comparison.sort(pending);
 		return [for (name in pending) {
 			var request = requests.get(name);
 			if (request == null)
@@ -134,10 +135,10 @@ private class TypeInfoTable {
 				recordAnnotationValues: descriptor.annotationValues
 			});
 		rows[root] = [
-			Std.string(descriptor.version),
+			ValueText.of(descriptor.version),
 			text(descriptor.name),
 			text(descriptor.sourceKind),
-			Std.string(descriptorType)
+			ValueText.of(descriptorType)
 		].concat(texts(descriptor.interfaces)).concat(texts(descriptor.annotations))
 			.concat(annotations(descriptor.annotationValues)).concat(["t2"]).join("|");
 		return rows.join("\n");
@@ -160,7 +161,7 @@ private class TypeInfoTable {
 		var recordDoc = node.recordDoc;
 		var cells = [
 			text(node.type),
-			Std.string((node.flat ? 1 : 0) | (node.portable ? 2 : 0)),
+			ValueText.of((node.flat ? 1 : 0) | (node.portable ? 2 : 0)),
 			optional(node.size),
 			optional(node.alignment),
 			optional(recordRow(node)),
@@ -170,10 +171,10 @@ private class TypeInfoTable {
 			.concat(texts(recordAnnotations == null ? [] : recordAnnotations))
 			.concat(annotations(recordAnnotationValues == null ? [] : recordAnnotationValues));
 		cells.push(recordDoc == null ? "" : text(recordDoc));
-		cells.push(Std.string(node.arguments.length));
+		cells.push(ValueText.of(node.arguments.length));
 		for (argument in node.arguments) {
 			cells.push(text(argument.name));
-			cells.push(Std.string(typeRow(argument)));
+			cells.push(ValueText.of(typeRow(argument)));
 		}
 		rows[row] = cells.join("|");
 		return row;
@@ -191,13 +192,13 @@ private class TypeInfoTable {
 			throw new InternalError('Record "$record" comes back to itself before it is described');
 		var row = reserve();
 		recordRows.set(record, row);
-		var cells = [Std.string(node.fields.length)];
+		var cells = [ValueText.of(node.fields.length)];
 		for (field in node.fields) {
 			var fallback = field.defaultValue;
 			var doc = field.doc;
 			cells = cells.concat([
 				text(field.name),
-				Std.string(typeRow(field)),
+				ValueText.of(typeRow(field)),
 				optional(field.offset),
 				fallback == null ? "" : constant(fallback.value)
 			]).concat(texts(field.annotations)).concat(annotations(field.annotationValues));
@@ -208,10 +209,10 @@ private class TypeInfoTable {
 	}
 
 	static function annotations(values:Array<NativeTypeAnnotationData>):Array<String> {
-		var cells = [Std.string(values.length)];
+		var cells = [ValueText.of(values.length)];
 		for (annotation in values) {
 			cells.push(text(annotation.name));
-			cells.push(Std.string(annotation.arguments.length));
+			cells.push(ValueText.of(annotation.arguments.length));
 			for (argument in annotation.arguments) {
 				cells.push(text(argument.name));
 				cells.push(text(argument.type));
@@ -224,17 +225,17 @@ private class TypeInfoTable {
 	static function constant(value:NativeTypeAnnotationValue):String
 		return switch value {
 			case IntValue(value): 'i$value';
-			case FloatValue(value): "f" + std.Int64.toStr(haxe.io.FPHelper.doubleToI64(value));
+			case FloatValue(value): "f" + std.Int64.toStr(runtime.FloatBits.toInt64(value));
 			case StringValue(value): "s" + text(value);
 			case BoolValue(value): value ? "b1" : "b0";
 			case NullValue: "n";
 		};
 
 	static function texts(values:Array<String>):Array<String>
-		return [Std.string(values.length)].concat(values.map(text));
+		return [ValueText.of(values.length)].concat(values.map(text));
 
 	static function optional(value:Null<Int>):String
-		return value == null ? "" : Std.string(value);
+		return value == null ? "" : ValueText.of(value);
 
 	static function text(value:String):String
 		return value.split("\\").join("\\b").split("\n").join("\\n").split("|").join("\\p");

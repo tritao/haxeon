@@ -33,7 +33,7 @@ class ObservableTrackingMain {
 			structRejected = error.diagnostic.message.contains("only supported on classes with identity");
 		if (!structRejected)
 			throw "Observable conformance was accepted on a struct";
-		Sys.println("PASS: Observable field tracking is generated with and without inlining");
+		println("PASS: Observable field tracking is generated with and without inlining");
 	}
 
 	static function runtimeSource():String

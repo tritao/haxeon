@@ -1,4 +1,5 @@
-import haxe.Json;
+import compiler.core.DynamicJson;
+import runtime.DynamicAccess;
 
 typedef Item = {
 	var id:String;
@@ -6,15 +7,15 @@ typedef Item = {
 }
 
 function decodeItem(value:Dynamic):Item {
-	var id:Dynamic = Reflect.field(value, "id");
-	var type:Dynamic = Reflect.field(value, "type");
-	if (!Std.isOfType(id, String) || !Std.isOfType(type, String))
+	var id:Dynamic = DynamicAccess.field(value, "id");
+	var type:Dynamic = DynamicAccess.field(value, "type");
+	if (!(id is String) || !(type is String))
 		throw "Invalid item";
 	return {id: cast id, type: cast type};
 }
 
 function main():Int {
-	var parsed:Dynamic = Json.parse('[{"id":"first","type":"cad-plate"}]');
+	var parsed:Dynamic = DynamicJson.parse('[{"id":"first","type":"cad-plate"}]');
 	var raw:Array<Dynamic> = cast parsed;
 	var items:Array<Item> = [];
 	for (value in raw)
@@ -23,7 +24,7 @@ function main():Int {
 		return 1;
 	var rejected = false;
 	try
-		decodeItem(Json.parse('{"id":"bad","type":7}'))
+		decodeItem(DynamicJson.parse('{"id":"bad","type":7}'))
 	catch (_:Dynamic)
 		rejected = true;
 	return rejected ? 42 : 2;

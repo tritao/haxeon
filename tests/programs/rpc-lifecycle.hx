@@ -1,3 +1,4 @@
+import std.text.Format;
 import std.time.ManualTime;
 import std.rpc.*;
 import std.bytes.Bytes;
@@ -40,7 +41,7 @@ function main():Int {
 	var vector = RpcProtocol.encode(Hello(RpcProtocol.VERSION, RpcProtocol.CODEC_VERSION, "fixture/1", ["read"]), 1024);
 	var hex = "";
 	for (index in 0...vector.length)
-		hex += StringTools.hex(vector.get(index), 2);
+		hex += Format.hex(vector.get(index), 2).toUpperCase();
 	if (hex != "8101940201A9666978747572652F3191A472656164")
 		return 2;
 	var method = new RpcMethod<String, String>(100, text -> Bytes.ofString(text),

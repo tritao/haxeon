@@ -10,10 +10,10 @@ class Main {
 		{
 			var k = 5;
 			var g = () -> f() * 10 + k;
-			Sys.println(g());
+			println(g());
 			var h = () -> k + f() * 100;
-			Sys.println(h());
-			Sys.println(f() + k);
+			println(h());
+			println(f() + k);
 		}
 		var count = 0;
 		inline function bump() count++;
@@ -24,9 +24,9 @@ class Main {
 				count += 1;
 			};
 			each();
-			Sys.println(count);
+			println(count);
 		}
-		Sys.println(count);
-		Sys.println(Main.k);
+		println(count);
+		println(Main.k);
 	}
 }

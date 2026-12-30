@@ -9,6 +9,7 @@ import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
+import runtime.ValueText;
 
 /** Object, enum and interface types: the declarations functions refer to. */
 @:allow(compiler.backend.hl.lower)
@@ -227,7 +228,7 @@ class HlDeclarationLower {
 			for (object in pending) {
 				var ready = true;
 				if (object.base != null) {
-					var baseName = Std.string(object.base);
+					var baseName = ValueText.of(object.base);
 					ready = lower.objectTypeIndices.exists(baseName) || lower.symbols.hasObjectMethods(baseName);
 				}
 				var fieldsReady = true;
@@ -326,14 +327,14 @@ class HlDeclarationLower {
 	 */
 	static function implementedInterfaces(lower:HlLower, object:IrObject):Array<String> {
 		var inherited = new SymbolMap<Bool>();
-		var baseName = object.base == null ? "" : Std.string(object.base);
+		var baseName = object.base == null ? "" : ValueText.of(object.base);
 		while (!baseName.isEmpty() && lower.view.hasObject(baseName)) {
 			var base = lower.view.object(baseName);
 			if (base == null)
 				break;
 			for (name in closeInterfaces(lower, base.interfaces))
 				inherited.set(SymbolTable.intern(name), true);
-			baseName = base.base == null ? "" : Std.string(base.base);
+			baseName = base.base == null ? "" : ValueText.of(base.base);
 		}
 		return [
 			for (name in closeInterfaces(lower, object.interfaces))

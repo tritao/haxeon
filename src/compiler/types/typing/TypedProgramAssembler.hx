@@ -439,7 +439,7 @@ class TypedProgramAssembler {
 
 	function orderedAnonymousTypes():Array<compiler.types.TypedAst.TypedAnonymous> {
 		var names = [for (name in session.anonymousTypes.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var result:Array<compiler.types.TypedAst.TypedAnonymous> = [];
 		for (name in names) {
 			var fields = session.anonymousTypes.get(name);

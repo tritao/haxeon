@@ -1,7 +1,8 @@
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmModule;
 import compiler.driver.CompilerArguments;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** ABI regression: shared imports need a maximum and explicit admission. */
 class WasmSharedMemoryMain {
@@ -29,10 +30,10 @@ class WasmSharedMemoryMain {
 		module.sharedMemory = true;
 		module.memoryMin = 1;
 		module.memoryMax = 2;
-		File.saveBytes(Sys.args()[0], WasmEncoder.encode(module));
+		HostFiles.writeBytes(Environment.arguments()[0], WasmEncoder.encode(module));
 		module.sharedMemory = false;
 		module.memoryMax = null;
-		File.saveBytes(Sys.args()[1], WasmEncoder.encode(module));
+		HostFiles.writeBytes(Environment.arguments()[1], WasmEncoder.encode(module));
 		module.sharedMemory = true;
 		var rejected = false;
 		try
@@ -41,6 +42,6 @@ class WasmSharedMemoryMain {
 			rejected = true;
 		if (!rejected)
 			throw "Shared memory without maximum was encoded";
-		Sys.println("PASS: shared memory options and encoding");
+		println("PASS: shared memory options and encoding");
 	}
 }

@@ -30,16 +30,7 @@
 # The old stamp is removed first and the new one written last, so no moment pairs a stamp with bytecode it does not
 # describe.
 
-set(HAXEON_WORKER_ARGUMENTS --build-mode=release --compat=haxe --entry=cli.CompilerServer --root=src --root=stdlib)
-if(DEFINED CHECKOUT)
-  if(EXISTS "${CHECKOUT}/stdlib/compat")
-    list(APPEND HAXEON_WORKER_ARGUMENTS --root=stdlib/compat)
-  endif()
-else()
-  if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../stdlib/compat")
-    list(APPEND HAXEON_WORKER_ARGUMENTS --root=stdlib/compat)
-  endif()
-endif()
+set(HAXEON_WORKER_ARGUMENTS --build-mode=release --entry=cli.CompilerServer --root=src --root=stdlib)
 # The packages the command line and the language server use, as `<package>=<source directory>`: build.CompilerSources.PACKAGES.
 set(HAXEON_COMPILER_PACKAGES std.document=packages/document/src std.expression=packages/expression/src
   std.schema=packages/schema/src)

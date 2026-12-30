@@ -1,7 +1,9 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * A method with value defaults is reached through its dispatch entry, which takes them nullable. A call whose receiver's
@@ -19,10 +21,10 @@ class DispatchDefaultArgumentsMain {
 	static final STRUCTS = "tests/programs/struct-generic-nested-zero-alloc.hx";
 
 	static function main():Void {
-		var source = File.getContent(FIXTURE),
-			nullables = File.getContent(NULLABLES),
+		var source = HostFiles.readText(FIXTURE),
+			nullables = HostFiles.readText(NULLABLES),
 			// The programs run here have no host to print to.
-			structs = StringTools.replace(File.getContent(STRUCTS), "	println(", "	var unprinted = (");
+			structs = HostFiles.readText(STRUCTS).replace("	println(", "	var unprinted = (");
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true]) {
 				check(source, target, inlining);
@@ -32,7 +34,7 @@ class DispatchDefaultArgumentsMain {
 					check(structs, target, inlining);
 			}
 		checkIncremental(source);
-		Sys.println("PASS: calls of a method with value defaults pass explicit arguments unboxed, and dispatch again once overridden");
+		println("PASS: calls of a method with value defaults pass explicit arguments unboxed, and dispatch again once overridden");
 	}
 
 	static function compile(session:Compiler, target:String, inlining:Bool,
@@ -52,9 +54,9 @@ class DispatchDefaultArgumentsMain {
 	static function check(source:String, target:String, inlining:Bool):Void {
 		var made = session(target, inlining), program = compile(made, target, inlining, source);
 		compiler.ir.IrVerifier.verify(program);
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null) temp = "out";
-		var path = temp + "/dispatch-defaults-" + target + "-" + inlining + "-" + Std.random(0x7fffffff)
+		var path = temp + "/dispatch-defaults-" + target + "-" + inlining + "-" + SystemRandom.next(0x7fffffff)
 			+ (target == "hl" ? ".hl" : ".wasm");
 		var bytes = target == "hl"
 			? new compiler.backend.hl.HlBackend().compile(program, {
@@ -70,7 +72,7 @@ class DispatchDefaultArgumentsMain {
 				wasmGcAllocationCount: target == "wasm-gc",
 				exports: ["Census.prepare", "Census.perform"]
 			}).bytes;
-		File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		try {
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
@@ -78,30 +80,30 @@ class DispatchDefaultArgumentsMain {
 				+ 'const c=e.__allocation_count||e["haxeon.memory.allocation_count"];'
 				+ 'for(const n of [8,1024]){e["Census.prepare"]();const before=c(),result=e["Census.perform"](n),count=c()-before;'
 				+ 'if(result!==4*n||count!==0)throw Error("n="+n+", result="+result+", allocations="+count);}';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 				"-e",
 				js,
 				path
 			]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != (target == "hl" ? 42 : 0))
 				throw target + " inline=" + inlining + ": exit " + status + " " + output + " " + error;
 		} catch (error:Dynamic) {
-			if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
+			if (HostFiles.exists(path)) HostFiles.deleteFile(path);
 			throw error;
 		}
-		if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
+		if (HostFiles.exists(path)) HostFiles.deleteFile(path);
 	}
 
 	/** A later edit that overrides the method a call was resolved to must make that call dispatch again. */
 	static function checkIncremental(source:String):Void {
-		var overridden = StringTools.replace(StringTools.replace(source, "/*OVERRIDE*/",
+		var overridden = (source.replace("/*OVERRIDE*/",
 			"class Doubled extends Counter {\n\toverride public function add(amount:Int, twice:Bool = false, scale:Float = 1.0):Int {\n"
-			+ "\t\ttotal += 1000;\n\t\treturn super.add(amount, twice, scale);\n\t}\n}"),
-			"/*OVERRIDE-USE*/", "Census.counter = new Doubled();\n\t\tif (Census.perform(1) != 1004) return 5;");
+			+ "\t\ttotal += 1000;\n\t\treturn super.add(amount, twice, scale);\n\t}\n}")).replace("/*OVERRIDE-USE*/",
+			"Census.counter = new Doubled();\n\t\tif (Census.perform(1) != 1004) return 5;");
 		var incremental = new Compiler("stdlib");
 		for (step in [source, overridden, source]) {
 			incremental.update("Main.hx", step);

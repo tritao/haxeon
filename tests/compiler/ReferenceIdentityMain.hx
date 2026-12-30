@@ -8,6 +8,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrVerifier;
 import compiler.ir.inspect.IrInterpreter;
+import runtime.ValueText;
 
 class ReferenceIdentityMain {
 	/** A compiler of `source` as module `Main`, beside stand-ins for the prelude's value capabilities. */
@@ -36,7 +37,7 @@ class ReferenceIdentityMain {
 			throw "reference identity accepted a value carrier";
 		}
 		catch (error:Dynamic)
-			if (!Std.string(error).contains("Reference identity requires class or interface references")) throw error;
+			if (!ValueText.of(error).contains("Reference identity requires class or interface references")) throw error;
 	}
 	static function main():Void {
 		var hashCompiler = new Compiler("stdlib");
@@ -86,6 +87,6 @@ class ReferenceIdentityMain {
 					+ 'function main():Int { var box=new Box<' + capability + '>(); return 42; }', capability);
 		}
 		for (type in [I32, Obj(SymbolTable.intern("Value"))]) invalidIdentity(type);
-		Sys.println("PASS: classes and other interfaces compare by identity, Equatable interfaces by value; value bounds reject classes and identity rejects value carriers");
+		println("PASS: classes and other interfaces compare by identity, Equatable interfaces by value; value bounds reject classes and identity rejects value carriers");
 	}
 }

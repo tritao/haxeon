@@ -86,7 +86,7 @@ function main():Int {
 	try {
 		save(holder, true, 4);
 		throw "expected";
-	} catch (error:Dynamic) if (error != "expected") return 4;
+	} catch (error:Exception) if (error.message != "expected") return 4;
 	if (holder.first.number != 4 || holder.first.child.text != "managed") return 8;
 	before = hostAllocatedBytes();
 	total = 0;
@@ -113,7 +113,7 @@ function main():Int {
 }
 
 /** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
-function hostAllocatedBytes():haxe.Int64 {
+function hostAllocatedBytes():std.Int64 {
 	#if wasm
 	return 0;
 	#else

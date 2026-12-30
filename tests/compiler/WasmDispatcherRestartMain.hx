@@ -2,11 +2,12 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.query.QueryStore.StoredQueries;
-import haxe.Exception;
-import haxe.io.Bytes;
-import sys.FileSystem;
-import sys.io.File;
-import sys.io.Process;
+import platform.HostFiles;
+import runtime.NumberText;
+import runtime.SystemRandom;
+import std.Exception;
+import std.bytes.Bytes;
+import std.process.Environment;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
@@ -19,11 +20,11 @@ class WasmDispatcherRestartMain {
 	static final PROGRAM = "tests/programs/interface-struct-results.hx";
 
 	static function main():Void {
-		var source = File.getContent(PROGRAM);
+		var source = HostFiles.readText(PROGRAM);
 		for (target in ["wasm32", "wasm-gc"])
 			for (inlining in [true, false])
 				check(source, target, inlining);
-		Sys.println("PASS: interface methods with structs dispatch in Wasm builds that reuse stored functions");
+		println("PASS: interface methods with structs dispatch in Wasm builds that reuse stored functions");
 	}
 
 	static function check(source:String, target:String, inlining:Bool):Void {
@@ -38,7 +39,7 @@ class WasmDispatcherRestartMain {
 			compiler.configure("wasm-dispatcher-restart-" + target, "wasm-dispatcher-restart",
 				BackendTargets.defines(target));
 			compiler.options = new CompileOptions({inlining: inlining});
-			compiler.update("Main.hx", StringTools.replace(source, "return 42;", 'return $expected;'));
+			compiler.update("Main.hx", source.replace("return 42;", 'return $expected;'));
 			var result = compiler.compile("Main"), reused = result.metrics.linkedFunctions;
 			if ((reused > 0) != (segments.length > 0))
 				throw new Exception('$label: the build that returns $expected reused $reused functions');
@@ -51,21 +52,22 @@ class WasmDispatcherRestartMain {
 
 	/** What `main` of the module returns. */
 	static function run(bytes:Bytes, label:String):Int {
-		var path = (Sys.getEnv("TMPDIR") ?? "out") + "/wasm-dispatcher-restart-" + Std.random(0x7fffffff) + ".wasm";
-		File.saveBytes(path, bytes);
-		var process = new Process("node", [
+		var path = (Environment.variable("TMPDIR")
+			?? "out") + "/wasm-dispatcher-restart-" + SystemRandom.next(0x7fffffff) + ".wasm";
+		HostFiles.writeBytes(path, bytes);
+		var process = new TestProcess("node", [
 			"-e",
 			'const module=new WebAssembly.Module(require("fs").readFileSync(process.argv[1]));'
 				+ 'console.log(new WebAssembly.Instance(module,{}).exports.main());',
 			path
 		]);
-		var output = process.stdout.readAll().toString(),
-			error = process.stderr.readAll().toString(),
+		var output = process.stdout.text(),
+			error = process.stderr.text(),
 			status = process.exitCode();
 		process.close();
-		FileSystem.deleteFile(path);
+		HostFiles.deleteFile(path);
 		if (status != 0)
 			throw new Exception('$label: $error');
-		return Std.parseInt(StringTools.trim(output)) ?? -1;
+		return NumberText.parseIntPrefix(output.trim()) ?? -1;
 	}
 }

@@ -1,6 +1,6 @@
-import sys.thread.Lock;
-import sys.thread.Mutex;
-import sys.thread.Thread;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
 
 // A mutex excludes: threads counting under it lose no update, and a free one can be taken at once.
 function main():Int {
@@ -8,9 +8,9 @@ function main():Int {
 	if (!mutex.tryAcquire())
 		return 1;
 	mutex.release();
-	var total = [0], done = new Lock();
+	var total = [0], done = new Semaphore();
 	for (_ in 0...4)
-		Thread.create(() -> {
+		Thread.spawn("worker", () -> {
 			for (_ in 0...20000) {
 				mutex.acquire();
 				total[0] = total[0] + 1;
@@ -19,6 +19,6 @@ function main():Int {
 			done.release();
 		});
 	for (_ in 0...4)
-		done.wait();
+		done.acquire();
 	return total[0] == 80000 ? 42 : 2;
 }

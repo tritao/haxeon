@@ -1,5 +1,7 @@
 // Locals that closures capture and write, and locals written in a `try` and read after it: each is one variable however
 // many closures and paths reach it.
+import runtime.ValueText;
+
 class Main {
 	static function closureWrites():String {
 		var count = 0;
@@ -7,7 +9,7 @@ class Main {
 		bump();
 		count += 10;
 		bump();
-		return Std.string(count);
+		return ValueText.of(count);
 	}
 
 	static function readAfterOuterWrite():String {
@@ -26,14 +28,14 @@ class Main {
 		};
 		outer();
 		outer();
-		return Std.string(total);
+		return ValueText.of(total);
 	}
 
 	static function parameter(start:Int):String {
 		var add = (n:Int) -> start += n;
 		add(2);
 		add(3);
-		return Std.string(start);
+		return ValueText.of(start);
 	}
 
 	static function loops():String {
@@ -69,8 +71,8 @@ class Main {
 			if (fail)
 				throw "stop";
 			state = "done";
-		} catch (e:String) {
-			state += "+" + e;
+		} catch (e:Exception) {
+			state += "+" + e.message;
 		}
 		return state;
 	}
@@ -81,21 +83,21 @@ class Main {
 		try {
 			note("a");
 			throw "x";
-		} catch (e:String) {
-			note(e);
+		} catch (e:Exception) {
+			note(e.message);
 		}
 		note("b");
 		return log;
 	}
 
 	static function main() {
-		Sys.println(closureWrites());
-		Sys.println(readAfterOuterWrite());
-		Sys.println(nested());
-		Sys.println(parameter(1));
-		Sys.println(loops());
-		Sys.println(recursion());
-		Sys.println(tryEdge(false) + ";" + tryEdge(true));
-		Sys.println(tryCapture());
+		println(closureWrites());
+		println(readAfterOuterWrite());
+		println(nested());
+		println(parameter(1));
+		println(loops());
+		println(recursion());
+		println(tryEdge(false) + ";" + tryEdge(true));
+		println(tryCapture());
 	}
 }

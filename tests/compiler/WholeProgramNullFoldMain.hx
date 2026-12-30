@@ -254,6 +254,6 @@ class WholeProgramNullFoldMain {
 		checkSession(true);
 		checkSessionStructuralReuse(false);
 		checkSessionStructuralReuse(true);
-		Sys.println("PASS: post-inline null folding tracks writer, declaration and reachability changes");
+		println("PASS: post-inline null folding tracks writer, declaration and reachability changes");
 	}
 }

@@ -30,24 +30,24 @@ enum Color {
 }
 
 function nameOf(c:Class<Dynamic>):String
-	return Type.getClassName(c);
+	return c.name;
 
 function main():Int {
-	var c:Class<Dynamic> = Child;
+	var c:Class<Dynamic> = Child, base:Class<Dynamic> = Base;
 	if (nameOf(Child) != "Child")
 		return 1;
-	if (Type.getSuperClass(c) != (Base:Class<Dynamic>) || Type.getSuperClass(Base) != null)
+	if (c.superClass != (Base:Class<Dynamic>) || base.superClass != null)
 		return 2;
-	if (Type.getInstanceFields(Child).join(",") != "n,b,m,a")
+	if (c.instanceFields().join(",") != "n,b,m,a")
 		return 3;
-	if (Type.getClassFields(c).join(",") != "sc,kept")
+	if (c.classFields().join(",") != "sc,kept")
 		return 4;
 	var e = Color;
-	if (Type.getEnumName(e) != "Color" || Type.getEnumConstructs(Color).join(",") != "Red,Green,Blue")
+	if (e.name != "Color" || e.cases().join(",") != "Red,Green,Blue")
 		return 5;
 	if ('$e' != "Color" || e.cases().length != 3)
 		return 6;
-	if (Color.Red == Color.Blue || Type.enumIndex(Color.Blue) != 2)
+	if (Color.Red == Color.Blue || runtime.EnumOf.enumIndex(Color.Blue) != 2)
 		return 7;
 	return 42;
 }

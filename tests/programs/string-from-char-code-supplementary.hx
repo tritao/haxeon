@@ -1,4 +1,4 @@
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 // String.fromCharCode and StringBuilder.appendChar: a code point above U+FFFF is one four-byte sequence, a lone surrogate or a
 // code past U+10FFFF throws "Invalid unicode char N".

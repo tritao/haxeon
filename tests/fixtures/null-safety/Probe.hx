@@ -1,3 +1,6 @@
+import runtime.DynamicAccess;
+import runtime.NumberText;
+
 @:nullSafety(Off) class Unsafe {
 	public static function get():String return null;
 	public static function take(s:String) {}
@@ -27,7 +30,7 @@ class Main {
 		arg(s); // early return narrowing
 		var t:Null<String> = null;
 		var y:String = d; // Dynamic boundary
-		var z:String = Reflect.field(o, "a"); // reflect
+		var z:String = DynamicAccess.field(o, "a"); // reflect
 		var w:String = cast t; // unsafe cast
 		var w2:String = (t:String); // check type
 		var u:String = Unsafe.get(); // non-null-safe call result
@@ -41,7 +44,7 @@ class Main {
 		var m = new Map<String, String>();
 		var mv:String = m.get("k"); // map get
 		var ae:String = o.arr[5]; // array read
-		var std:Int = Std.parseInt("1"); // Null<Int>
+		var std:Int = NumberText.parseIntPrefix("1"); // Null<Int>
 		var fn:Null<String->Void> = null;
 		fn("x");
 		var loc:Null<String> = s;

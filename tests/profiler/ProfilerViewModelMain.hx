@@ -28,7 +28,7 @@ class ProfilerViewModelMain {
 		var reset = model.update(snapshot(0, []));
 		require(reset.state.flameGraph.length == 0 && reset.state.callTree.length == 0,
 			"sample reset retained stale nodes");
-		Sys.println("PASS: profiler view model incrementally merges revisions");
+		println("PASS: profiler view model incrementally merges revisions");
 	}
 
 	static function stack(key:String, samples:Int, revision:Int):Dynamic

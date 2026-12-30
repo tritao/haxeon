@@ -165,6 +165,6 @@ class ReceiverCheckElisionMain {
 		b.returnValue(b.constInt(42));
 		fn = b.finish("main", I32, Ordinary);
 		expect(checks(elideChecks(fn)) == 2, "a catch handler does not inherit its try region's check facts");
-		Sys.println("PASS: receiver checks preserve null failures across control flow");
+		println("PASS: receiver checks preserve null failures across control flow");
 	}
 }

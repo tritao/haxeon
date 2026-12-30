@@ -19,6 +19,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrInterface;
 import compiler.ir.Ir.IrEnum;
+import runtime.ValueText;
 
 /** Persisted association between a semantic name and an append-only index. */
 typedef HlNamedIndex = {
@@ -430,7 +431,7 @@ class HlSymbolTable {
 			for (sym => index in globalEntries.indices)
 				if (index < globalCount) {name: sym.name(), index: index}
 		];
-		result.sort((a, b) -> Reflect.compare(a.name, b.name));
+		result.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		return result;
 	}
 
@@ -438,7 +439,7 @@ class HlSymbolTable {
 		var result:Array<HlNamedIndex> = [for (sym => index in values) {
 			name: sym.name(), index: index
 		}];
-		result.sort((a, b) -> Reflect.compare(a.name, b.name));
+		result.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		return result;
 	}
 
@@ -446,7 +447,7 @@ class HlSymbolTable {
 		var result:Array<HlNamedSlots> = [for (sym => slots in values) {
 			name: sym.name(), slots: orderedMap(slots)
 		}];
-		result.sort((a, b) -> Reflect.compare(a.name, b.name));
+		result.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		return result;
 	}
 
@@ -579,7 +580,7 @@ class HlSymbolTable {
 	}
 
 	public static inline function runtimeHeaderKey(kind:HlRuntimeHeader):String
-		return RUNTIME_HEADER_PREFIX + Std.string(kind);
+		return RUNTIME_HEADER_PREFIX + ValueText.of(kind);
 
 	public static function floatKey(value:Float):String {
 		var bits = runtime.FloatBits.toInt64(value);
@@ -784,7 +785,7 @@ class HlSymbolTable {
 	 * instead of addressing them as slots. No value ever has this type; a register is cast to it.
 	 */
 	public function internRuntimeHeader(kind:HlRuntimeHeader):Int {
-		var key = RUNTIME_HEADER_PREFIX + Std.string(kind);
+		var key = RUNTIME_HEADER_PREFIX + ValueText.of(kind);
 		var keyId = SymbolTable.intern(key);
 		var existing = typeIndices.get(keyId);
 		if (existing != null)
@@ -916,7 +917,7 @@ class HlSymbolTable {
 			global = held > 0 ? held : globalCount + 1;
 		var base = -1, slots = new SymbolMap<Int>(), nextSlot = 0;
 		if (object.base != null) {
-			var baseName = Std.string(object.base);
+			var baseName = ValueText.of(object.base);
 			var baseKey = SymbolTable.known('obj:$baseName');
 			var baseIndex = baseKey.isNone() ? null : typeIndices.get(baseKey);
 			if (baseIndex == null)
@@ -1041,7 +1042,7 @@ class HlSymbolTable {
 				default:
 			}
 		}
-		renamed.sort((left, right) -> Reflect.compare(left.from, right.from));
+		renamed.sort((left, right) -> std.Comparison.compare(left.from, right.from));
 		ensureWritable();
 		var nextTypeIndices = new SymbolMap<Int>();
 		for (key => index in typeIndices)

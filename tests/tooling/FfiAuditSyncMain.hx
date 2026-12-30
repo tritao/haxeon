@@ -13,6 +13,7 @@ import project.PackageManifest;
 import project.PackageManifest.FfiAuditManifest;
 import project.ProjectDiscovery;
 import runtime.SystemRandom;
+import std.Exception;
 import std.fs.FileTree;
 
 /**

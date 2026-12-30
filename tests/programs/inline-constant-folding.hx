@@ -1,6 +1,8 @@
 // Operations on inline constants fold to what the program computes at runtime: Int arithmetic wraps to 32 bits, a shift counts
 // with the low 5 bits (6 for Int64), `% -1` leaves no remainder, and an Int or Bool constant converts to its text, so
 // `"n=" + COUNT` is a constant String, an inline field's initializer included. A Float constant still prints at runtime.
+import runtime.SystemRandom;
+
 class Limits {
 	public static inline final COUNT = 64;
 	public static inline final MASK = COUNT - 1;
@@ -13,7 +15,7 @@ class Limits {
 	public static inline final SHIFTED = 1 << 33;
 	public static inline final UNSIGNED = -2147483648 >>> 33;
 	public static inline final REMAINDER = -2147483648 % -1;
-	public static inline final WIDE:haxe.Int64 = 0x100000000 << 65;
+	public static inline final WIDE:std.Int64 = 0x100000000 << 65;
 	public static inline final HALF = 0.5;
 	public static inline final NOT_COUNT = ~COUNT;
 	public static inline final ORDERED = COUNT > 3 && COUNT >= 64 && COUNT != 3;
@@ -24,7 +26,7 @@ class Main {
 		return condition ? 0 : code;
 
 	static function main():Int {
-		var failures = 0, index = Std.random(1);
+		var failures = 0, index = SystemRandom.next(1);
 		failures += check(Limits.LABEL == "n=64", 1);
 		failures += check(Limits.FLAGGED == "on=true/63/-64", 2);
 		failures += check(Limits.SUM == "65x", 3);

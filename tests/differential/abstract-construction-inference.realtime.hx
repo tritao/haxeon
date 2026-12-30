@@ -24,13 +24,13 @@ abstract Box<T>(Array<T>) {
 
 class Main {
 	static function main() {
-		Sys.println(Box.of(3).size());
-		Sys.println(Box.pair("a", "b").first());
+		println(Box.of(3).size());
+		println(Box.pair("a", "b").first());
 		var strings = new Box(["x", "y"]);
 		strings.add("z");
-		Sys.println(strings.size() + " " + strings.first());
+		println(strings.size() + " " + strings.first());
 		var empty:Box<Int> = new Box([]);
 		empty.add(7);
-		Sys.println(empty.first() + 1);
+		println(empty.first() + 1);
 	}
 }

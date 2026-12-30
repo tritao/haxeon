@@ -5,7 +5,6 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
-import compiler.core.StdlibNames;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
@@ -35,35 +34,19 @@ class EnumCreation {
 	public static inline final CREATE_NATIVE = "runtime.EnumOf.nativeCreate";
 
 	/**
-	 * The functions written out on an enum named where they are called, each to the `Type` function it is. `Type`'s are
-	 * intrinsics without a body: on an enum held as a value each is a call of `runtime.EnumOf`'s function of its name
-	 * (`held`), so a call on a named enum reaches no body that calls the native, which would type every enum's creator.
+	 * The functions written out on an enum named where they are called. On an enum held as a value each is an ordinary call of
+	 * its body in `runtime.EnumOf`, so a call on a named enum reaches no body that calls the native, which would type every
+	 * enum's creator.
 	 */
-	public static final FUNCTIONS:Map<String, String> = [
-		StdlibNames.TYPE_CREATE_ENUM_INDEX => StdlibNames.TYPE_CREATE_ENUM_INDEX,
-		HELD_CREATE_ENUM_INDEX => StdlibNames.TYPE_CREATE_ENUM_INDEX,
-		StdlibNames.TYPE_CREATE_ENUM => StdlibNames.TYPE_CREATE_ENUM,
-		HELD_CREATE_ENUM => StdlibNames.TYPE_CREATE_ENUM,
-		StdlibNames.TYPE_ALL_ENUMS => StdlibNames.TYPE_ALL_ENUMS,
-		HELD_ALL_ENUMS => StdlibNames.TYPE_ALL_ENUMS
+	public static final FUNCTIONS:Map<String, Bool> = [
+		CREATE_ENUM_INDEX => true,
+		CREATE_ENUM => true,
+		ALL_ENUMS => true
 	];
 
-	static inline final HELD_CREATE_ENUM_INDEX = "runtime.EnumOf.createEnumIndex";
-
-	static inline final HELD_CREATE_ENUM = "runtime.EnumOf.createEnum";
-	static inline final HELD_ALL_ENUMS = "runtime.EnumOf.allEnums";
-
-	/**
-	 * The `runtime.EnumOf` function a call of `name` on an enum held as a value is: `Type`'s intrinsic's, whose signature it has;
-	 * null for one of `runtime.EnumOf`'s own, an ordinary call.
-	 */
-	public static function held(name:String):Null<String>
-		return switch name {
-			case StdlibNames.TYPE_CREATE_ENUM_INDEX: HELD_CREATE_ENUM_INDEX;
-			case StdlibNames.TYPE_CREATE_ENUM: HELD_CREATE_ENUM;
-			case StdlibNames.TYPE_ALL_ENUMS: HELD_ALL_ENUMS;
-			default: null;
-		};
+	static inline final CREATE_ENUM_INDEX = "runtime.EnumOf.createEnumIndex";
+	static inline final CREATE_ENUM = "runtime.EnumOf.createEnum";
+	static inline final ALL_ENUMS = "runtime.EnumOf.allEnums";
 
 	public static function handles(name:String):Bool
 		return FUNCTIONS.exists(name);
@@ -71,7 +54,7 @@ class EnumCreation {
 	/** The call `name(arguments)` written out on the enum its first argument names; null when it names none (a held enum). */
 	public static function expand(session:TypingSession, name:String, arguments:Array<AstExpression>,
 			span:SourceSpan, expectedType:Null<CompilerType>):Null<AstExpression> {
-		var kind = FUNCTIONS.get(name), allEnums = kind == StdlibNames.TYPE_ALL_ENUMS;
+		var allEnums = name == ALL_ENUMS;
 		if (allEnums ? arguments.length != 1 : arguments.length < 2 || arguments.length > 3)
 			fail(DiagnosticCode.CALL_FORM,
 				'Function "$name" expects ${allEnums ? "1 argument" : "2 or 3 arguments"}, got ${arguments.length}',
@@ -104,8 +87,8 @@ class EnumCreation {
 					if (cases[index].params.length == 0) Variable(constructor(enumName, cases, index), span)
 			], span));
 		var index = temporary(session, "index"), statements:Array<AstStatement> = [];
-		// `Type.createEnum` looks the name up first, then creates as `createEnumIndex` does.
-		if (kind == StdlibNames.TYPE_CREATE_ENUM) {
+		// `createEnum` looks the name up first, then creates as `createEnumIndex` does.
+		if (name == CREATE_ENUM) {
 			var constructorName = temporary(session, "name"),
 				unknown = 'Unknown enum constructor ${display(enumName)}.',
 				found = ThrownValue.generated(Add(StringLiteral(unknown, span),

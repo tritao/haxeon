@@ -556,14 +556,14 @@ class WasmGcEnumEquality {
 						var eqSig = module.functionType(candEq);
 						if (eqSig.parameters.length == 2 && eqSig.results.length == 1 && eqSig.results[0] == I32) {
 							var leftOk = switch eqSig.parameters[0] {
-								case Ref(r) if (Type.enumEq(r.heap, Type(enumWasmType))): castLeft = true;
+								case Ref(r) if (runtime.EnumOf.enumEq(r.heap, Type(enumWasmType))): castLeft = true;
 									true;
 								case Ref(r) if (r.heap == Any): castLeft = false;
 									true;
 								default: false;
 							};
 							var rightOk = switch eqSig.parameters[1] {
-								case Ref(r) if (Type.enumEq(r.heap, Type(enumWasmType))): castRight = true;
+								case Ref(r) if (runtime.EnumOf.enumEq(r.heap, Type(enumWasmType))): castRight = true;
 									true;
 								case Ref(r) if (r.heap == Any): castRight = false;
 									true;

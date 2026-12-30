@@ -11,7 +11,7 @@ class ExternalToolMain {
 		var bytes = BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(result.artifact)).toBytes();
 		if (bytes.length == 0)
 			throw "empty module";
-		Sys.println("PASS: an external tool builds against the compiler sources through common.hxml (" + bytes.length
+		println("PASS: an external tool builds against the compiler sources through common.hxml (" + bytes.length
 			+ " bytes)");
 	}
 }

@@ -1,11 +1,15 @@
 import compiler.CompileOptions;
 import compiler.backend.BackendTarget;
+import compiler.core.DynamicJson;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.enums.IrInlineEnumWordAccess;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** Execute packed payload access, including fields split between two words, on every runtime. */
 class InlineEnumWordMain {
@@ -28,14 +32,14 @@ class InlineEnumWordMain {
 		for (bits in [32, 64])
 			for (inlineEnabled in [false, true])
 				check(bits, inlineEnabled);
-		Sys.println("PASS: enum word access preserves Float32 bits and allocates nothing on all targets");
+		println("PASS: enum word access preserves Float32 bits and allocates nothing on all targets");
 	}
 
 	static function check(bits:Int, inlineEnabled:Bool):Void {
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		if (root == null)
 			root = "/tmp";
-		var stem = root + "/inline-enum-words-" + bits + "-" + inlineEnabled + "-" + Std.random(0x7fffffff);
+		var stem = root + "/inline-enum-words-" + bits + "-" + inlineEnabled + "-" + SystemRandom.next(0x7fffffff);
 		var builder = new IrBuilder(),
 			owner = builder.valueInit("PayloadWords"),
 			words = new IrInlineEnumWordAccess(bits);
@@ -98,7 +102,7 @@ class InlineEnumWordMain {
 			var input = builder.constFloat(number, F32),
 				originalBits = builder.call("__f32_to_i32_bits", [input], I32);
 			if (!Math.isNaN(number))
-				checks.push(builder.equal(originalBits, builder.constInt(haxe.io.FPHelper.floatToI32(number))));
+				checks.push(builder.equal(originalBits, builder.constInt(runtime.FloatBits.toInt32(number))));
 			words.write(builder, owner, f32, input);
 			checks.push(builder.equal(builder.call("__f32_to_i32_bits", [words.read(builder, owner, f32)], I32),
 				originalBits));
@@ -238,35 +242,35 @@ class InlineEnumWordMain {
 						wasmGcAllocationCount: target == WasmGc,
 						wasmMemoryStats: target == Wasm32
 					}).bytes;
-				sys.io.File.saveBytes(path, bytes);
+				HostFiles.writeBytes(path, bytes);
 				var vm = TestHashLink.directory();
 				var command = target == HashLink ? (vm == null ? TestHashLink.vm() : vm + "/hl") : "node";
 				var script =
 					'const fs=require("fs");const e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;const c=e.__allocation_count||e["haxeon.memory.allocation_count"];e.main();for(const n of [8,1024]){const before=c();for(let i=0;i<n;i++)if(e.main()!==42)throw Error("wrong enum payload bits");if(c()!==before)throw Error("F32 payload allocated");}';
-				var process = new sys.io.Process(command, target == HashLink ? [path] : ["-e", script, path]);
-				var output = process.stdout.readAll().toString(),
-					error = process.stderr.readAll().toString(),
+				var process = new TestProcess(command, target == HashLink ? [path] : ["-e", script, path]);
+				var output = process.stdout.text(),
+					error = process.stderr.text(),
 					status = process.exitCode();
 				process.close();
 				if (status != (target == HashLink ? 42 : 0))
 					throw '$target packed enum payload failed: $status $output $error';
 			} catch (error:Dynamic) {
-				if (sys.FileSystem.exists(path))
-					sys.FileSystem.deleteFile(path);
+				if (HostFiles.exists(path))
+					HostFiles.deleteFile(path);
 				for (capture in captures)
-					if (sys.FileSystem.exists(capture))
-						sys.FileSystem.deleteFile(capture);
+					if (HostFiles.exists(capture))
+						HostFiles.deleteFile(capture);
 				throw error;
 			}
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 			if (target == HashLink)
 				for (capture in captures) {
-					var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(capture));
-					sys.FileSystem.deleteFile(capture);
+					var census:Dynamic = DynamicJson.parse(HostFiles.readText(capture));
+					HostFiles.deleteFile(capture);
 					if (census.allocations != 0)
 						throw "Float32 payload boxes: " + census.allocations;
 				}
-			Sys.println('$target words=$bits inline=$inlineEnabled: Float32 crossings and zero allocations at 8/1024 calls');
+			println('$target words=$bits inline=$inlineEnabled: Float32 crossings and zero allocations at 8/1024 calls');
 		}
 	}
 }

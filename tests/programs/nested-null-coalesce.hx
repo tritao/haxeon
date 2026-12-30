@@ -1,3 +1,4 @@
+import std.Exception;
 // A `??` or an inclusive range whose operand starts with a declaration of its own: another `??`, or a lambda's parameter.
 class Node {
 	final text:Null<String>;

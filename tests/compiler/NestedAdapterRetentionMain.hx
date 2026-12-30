@@ -15,7 +15,7 @@ class NestedAdapterRetentionMain {
 		var retained = compiler.compile("Main");
 		var adapters = [
 			for (fn in retained.ir.functions)
-				if (StringTools.startsWith(fn.name, "$function-adapter:$lambda:$generic:")) fn.name
+				if (fn.name.startsWith("$function-adapter:$lambda:$generic:")) fn.name
 		];
 		if (adapters.length == 0)
 			throw "Nested adapter was not retained";
@@ -24,7 +24,7 @@ class NestedAdapterRetentionMain {
 			compiler.update("Main.hx", 'function main():Int return Util.wrap(5) + Other.other() + $offset;');
 			var replay = compiler.compile("Main");
 			for (adapter in adapters)
-				if (!Lambda.exists(replay.ir.functions, fn -> fn.name == adapter))
+				if (!replay.ir.functions.any(fn -> fn.name == adapter))
 					throw "Replaying a specialization lost its nested adapter";
 		}
 		// Remove the caller: the specialization and its descendants must be pruned too.
@@ -33,6 +33,6 @@ class NestedAdapterRetentionMain {
 		for (fn in removed.ir.functions)
 			if (adapters.indexOf(fn.name) >= 0)
 				throw "Orphaned adapter survived removed caller";
-		Sys.println("PASS: retained generic lambdas retain nested adapters and prune them with their caller");
+		println("PASS: retained generic lambdas retain nested adapters and prune them with their caller");
 	}
 }

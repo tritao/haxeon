@@ -28,7 +28,7 @@ class WasmGcScalarRange {
 				I32WrapI64,
 				LocalSet(index),
 				LocalGet(1),
-				I64Const(Std.int(wordBits / 8) - 1),
+				I64Const(Math.trunc(wordBits / 8) - 1),
 				I64And,
 				I64Const(3),
 				I64Shl,
@@ -110,7 +110,7 @@ class WasmGcScalarRange {
 		]);
 		for (wordBits in [32, 64]) {
 			var lane = wordBits == 32 ? plan.valueArrayI32LaneTypeIndex : plan.valueArrayI64LaneTypeIndex,
-				wordBytes = Std.int(wordBits / 8),
+				wordBytes = Math.trunc(wordBits / 8),
 				to = b.local('target-lane-$wordBits', Ref({nullable: true, heap: Type(lane)})),
 				from = copy ? b.local('source-lane-$wordBits', Ref({nullable: true, heap: Type(lane)})) : to,
 				read = reads[wordBits == 32 ? 0 : 1],
@@ -271,7 +271,7 @@ class WasmGcScalarRange {
 	static function backward(b:WasmFunctionBuilder, lane:Int, to:Int, from:Int, wordBits:Int, start:Int, source:Int,
 			cursor:Int,
 			bits:Int, read:Int, write:Int):Void {
-		var bytes = Std.int(wordBits / 8);
+		var bytes = Math.trunc(wordBits / 8);
 		b.emitAll([
 			Block(null),
 			Loop(null),
@@ -329,7 +329,7 @@ class WasmGcScalarRange {
 	static function swapWords(b:WasmFunctionBuilder, lane:Int, data:Int, wordBits:Int, start:Int, source:Int, count:Int,
 			cursor:Int,
 			bits:Int, temp:Int, aligned:Bool):Void {
-		var bytes = Std.int(wordBits / 8);
+		var bytes = Math.trunc(wordBits / 8);
 		b.emitAll([
 			Block(null),
 			Loop(null),
@@ -367,7 +367,7 @@ class WasmGcScalarRange {
 			LocalSet(index)
 		]);
 		if (aligned) b.emit(I64Const(0));
-		else b.emitAll([LocalGet(address), I64Const(Std.int(wordBits / 8) - 1), I64And, I64Const(3), I64Shl]);
+		else b.emitAll([LocalGet(address), I64Const(Math.trunc(wordBits / 8) - 1), I64And, I64Const(3), I64Shl]);
 		b.emit(LocalSet(shift));
 		WasmGcScalarArrayAccess.span(b, lane, data, wordBits, wordBits, index, shift, bits, write, aligned ? 0 : -1);
 	}

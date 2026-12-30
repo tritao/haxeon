@@ -74,9 +74,6 @@ function main():Void {
 	final value = Json.parse(Json.encode(large)).unwrap();
 	measure("print order of 200", () -> Json.print(value));
 	measure("print it indented", () -> Json.print(value, "  "));
-	final dynamics:Dynamic = haxe.Json.parse(Json.encode(large));
-	measure("haxe.Json order of 200", () -> haxe.Json.stringify(dynamics));
-	measure("haxe.Json indented", () -> haxe.Json.stringify(dynamics, null, "  "));
 	if (checked == 0)
 		throw new Exception("nothing was encoded");
 }

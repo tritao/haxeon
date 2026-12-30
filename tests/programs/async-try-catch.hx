@@ -1,3 +1,4 @@
+import std.Exception;
 import std.async.AsyncLoop;
 import std.async.AsyncScope;
 import std.async.Future;

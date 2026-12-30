@@ -35,9 +35,8 @@ internal extern function nativeCreate(type:TypeDescriptor, arguments:Array<Dynam
 internal extern function nativeCreateEmpty(type:TypeDescriptor):Dynamic;
 
 /*
- * `Type.createInstance` and `Type.createEmptyInstance` on a class held as a value: the compiler expands every call of them, to
- * the construction on a class named where it is written and to a call of these on any other (`TypeReflection`), so only a
- * program that makes an object of a held class reaches these bodies, and only one that reaches them has the class creators.
+ * Objects of a class held as a value: only a program that calls these reaches the natives, and only one that reaches them has
+ * the class creators (`TypeReflection`).
  */
 
 /**

@@ -1,4 +1,4 @@
-import haxe.ds.ObjectMap;
+import runtime.ObjectMap;
 import std.thread.Semaphore;
 import std.thread.Thread;
 

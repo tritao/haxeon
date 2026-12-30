@@ -1,3 +1,6 @@
+import runtime.DynamicAccess;
+import runtime.ValueText;
+
 class DynamicStringPeer {
 	public function new() {}
 
@@ -28,8 +31,8 @@ function main():Int {
 	if (callbackValue(1.5) != 2.0)
 		return 25;
 	var text:Dynamic = "ababc";
-	var method:Dynamic = Reflect.field(text, "split");
-	if (method == null || !Reflect.isFunction(method))
+	var method:Dynamic = DynamicAccess.field(text, "split");
+	if (method == null || !DynamicAccess.isFunction(method))
 		return 3;
 	var split:String->Array<String> = method;
 	text = "other";
@@ -40,13 +43,13 @@ function main():Int {
 		return 6;
 	// A string has no `length` and none of the UTF-16 members: dynamic access finds none.
 	for (name in ["length", "charAt", "charCodeAt", "substr", "substring", "indexOf", "lastIndexOf"])
-		if (Reflect.field(text, name) != null)
+		if (DynamicAccess.field(text, name) != null)
 			return 2;
 	var missingArgument = false;
 	try {
 		text.split();
 	} catch (error:Dynamic) {
-		missingArgument = Std.string(error).contains("Missing argument");
+		missingArgument = ValueText.of(error).contains("Missing argument");
 	}
 	if (!missingArgument)
 		return 26;
@@ -57,7 +60,7 @@ function main():Int {
 	var rule:String = record.rule;
 	if (!rule.startsWith("fabrication.insert.drawing."))
 		return 9;
-	if (Reflect.field(text, "missing") != null)
+	if (DynamicAccess.field(text, "missing") != null)
 		return 10;
 	var caught = false;
 	var evaluated = 0;
@@ -68,7 +71,7 @@ function main():Int {
 	try {
 		text.missing(argument());
 	} catch (error:Dynamic) {
-		caught = Std.string(error).contains("Null");
+		caught = ValueText.of(error).contains("Null");
 	}
 	if (!caught || evaluated != 1)
 		return 11;
@@ -77,7 +80,7 @@ function main():Int {
 	try {
 		callback();
 	} catch (error:Dynamic) {
-		caught = Std.string(error).contains("Null");
+		caught = ValueText.of(error).contains("Null");
 	}
 	if (!caught)
 		return 12;
@@ -86,7 +89,7 @@ function main():Int {
 	try {
 		absent.split("");
 	} catch (error:Dynamic) {
-		caught = Std.string(error).contains("Null");
+		caught = ValueText.of(error).contains("Null");
 	}
 	if (!caught)
 		return 17;
@@ -95,7 +98,7 @@ function main():Int {
 	try {
 		nonFunction();
 	} catch (error:Dynamic) {
-		caught = Std.string(error).contains("non-function");
+		caught = ValueText.of(error).contains("non-function");
 	}
 	if (!caught)
 		return 19;
@@ -104,7 +107,7 @@ function main():Int {
 	try {
 		invalid.method();
 	} catch (error:Dynamic) {
-		caught = Std.string(error).contains("non-function");
+		caught = ValueText.of(error).contains("non-function");
 	}
 	if (!caught)
 		return 20;

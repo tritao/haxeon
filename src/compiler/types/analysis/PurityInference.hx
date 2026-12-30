@@ -319,8 +319,8 @@ class PurityInference {
 			if (rightList == null)
 				return false;
 			var sorted = list.copy(), other = rightList.copy();
-			sorted.sort(Reflect.compare);
-			other.sort(Reflect.compare);
+			std.Comparison.sort(sorted);
+			std.Comparison.sort(other);
 			if (sorted.join("\n") != other.join("\n"))
 				return false;
 		}
@@ -966,7 +966,7 @@ private class PurityWalkTables {
 	static inline final KEPT_SCOPES = 64;
 
 	@:processWide("per-thread tables of the purity walks, which run on the typing workers")
-	static final threadTables = new sys.thread.Tls<Null<PurityWalkTables>>();
+	static final threadTables = new std.thread.ThreadLocal<Null<PurityWalkTables>>();
 
 	/** Whether a walk is using the tables: one started meanwhile makes its own. */
 	var taken = false;

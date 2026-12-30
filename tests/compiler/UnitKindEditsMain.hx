@@ -4,6 +4,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.semantic.UnitKind;
+import runtime.ValueText;
 
 /**
  * Every kind of unit (`UnitKind`) against every kind of edit. Each pair is one edit of a small program in a session that built it:
@@ -147,7 +148,7 @@ class UnitKindEditsMain {
 		var failures:Array<String> = [];
 		for (kind in kinds) {
 			// The fresh build of each edit's sources, which the unchecked session and the checked one are both compared with.
-			var fresh:Map<String, haxe.io.Bytes> = [];
+			var fresh:Map<String, std.bytes.Bytes> = [];
 			for (check in [false, true]) {
 				var program = program(kind),
 					first = [
@@ -175,8 +176,9 @@ class UnitKindEditsMain {
 								? "same" : (after.base ?? after) == (before.base ?? before)
 								? "extended" : "afresh",
 							work = '${result.metrics.retypedFunctions} $mark';
-						var expected = fresh.get(Std.string(edit)) ?? bytes(newCompiler(files, false).compile("Main"));
-						fresh.set(Std.string(edit), expected);
+						var expected = fresh.get(ValueText.of(edit))
+							?? bytes(newCompiler(files, false).compile("Main"));
+						fresh.set(ValueText.of(edit), expected);
 						if (bytes(result).compare(expected) != 0)
 							failures.push('$label: the warm module differs from a fresh one');
 						if (work != program.work[edit.getIndex()])
@@ -186,7 +188,7 @@ class UnitKindEditsMain {
 						if (bytes(session.compile("Main")).compare(cold) != 0)
 							failures.push('$label: undoing it does not give the first module again');
 					} catch (error:Dynamic) {
-						failures.push('$label: ${Std.string(error)}');
+						failures.push('$label: ${ValueText.of(error)}');
 						session = newCompiler(first, check);
 						session.compile("Main");
 					}
@@ -196,7 +198,7 @@ class UnitKindEditsMain {
 		editsTemplates(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: every kind of unit follows every kind of edit as a fresh build, with the work it needs");
+		println("PASS: every kind of unit follows every kind of edit as a fresh build, with the work it needs");
 	}
 
 	/**
@@ -238,7 +240,7 @@ class UnitKindEditsMain {
 					if (bytes(session.compile("Main")).compare(bytes(fresh)) != 0)
 						failures.push('$what, step $step: the warm module differs from a fresh one');
 				} catch (error:Dynamic) {
-					failures.push('$what, step $step: ${Std.string(error)}');
+					failures.push('$what, step $step: ${ValueText.of(error)}');
 					break;
 				}
 		}
@@ -271,7 +273,7 @@ class UnitKindEditsMain {
 			case Made: "function made for one unit";
 		};
 
-	static function bytes(result:CompileResult):haxe.io.Bytes
+	static function bytes(result:CompileResult):std.bytes.Bytes
 		return result.artifact.hashLink().hashLinkBytes().toBytes();
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {

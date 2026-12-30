@@ -1,5 +1,7 @@
 // Unannotated functions typed for their signatures in their own type parameters: generic functions, a generic class's methods
 // over an Array<T>, and an abstract's constructor and instance methods, of a generic abstract and of a plain one.
+import runtime.ValueText;
+
 class Box<T> {
 	var items:Array<T>;
 
@@ -42,23 +44,23 @@ abstract Meters(Float) {
 class Main {
 	static function firstOf<T>(values:Array<T>, fallback) return values.length > 0 ? values[0] : fallback;
 
-	static function both<A, B>(a:A, b:B, label) return label + ":" + Std.string(a) + "/" + Std.string(b);
+	static function both<A, B>(a:A, b:B, label) return label + ":" + ValueText.of(a) + "/" + ValueText.of(b);
 
 	static function main() {
 		var stack = new Stack<String>();
 		stack.push("a");
-		Sys.println(stack.push("b") + " " + stack.top() + " " + stack.count());
-		Sys.println(stack.pairWith("c"));
+		println(stack.push("b") + " " + stack.top() + " " + stack.count());
+		println(stack.pairWith("c"));
 		var numbers = new Stack<Int>();
 		numbers.push(4);
-		Sys.println(numbers.top() * 2);
+		println(numbers.top() * 2);
 		var meters = new Meters(1.5).doubled();
-		Sys.println(meters.plus(new Meters(0.5)).value());
-		Sys.println(firstOf([3, 4], 0) + firstOf([], 7));
-		Sys.println(firstOf(["x"], "y"));
-		Sys.println(both(1, "two", "pair"));
+		println(meters.plus(new Meters(0.5)).value());
+		println(firstOf([3, 4], 0) + firstOf([], 7));
+		println(firstOf(["x"], "y"));
+		println(both(1, "two", "pair"));
 		var box = new Box<String>();
 		box.add("a");
-		Sys.println(box.add("b") + box.last());
+		println(box.add("b") + box.last());
 	}
 }

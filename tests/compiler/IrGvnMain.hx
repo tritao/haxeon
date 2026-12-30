@@ -938,6 +938,6 @@ class IrGvnMain {
 		testImpureEqualAndStructureSetSoundness();
 		testDuplicateConstOperandCse();
 		testConversionRoundTripAndIdentity();
-		Sys.println("OK");
+		println("OK");
 	}
 }

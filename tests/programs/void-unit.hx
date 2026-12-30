@@ -34,7 +34,7 @@ function main():Int {
 	var some:Maybe<Void> = Some(), other:Maybe<Void> = Some(), none:Maybe<Void> = None;
 	if (some != other || some == none)
 		return 2;
-	if (Type.enumParameters(some).length != 0)
+	if (runtime.EnumOf.enumParameters(some).length != 0)
 		return 3;
 	if (apply(some, () -> 41, 0) != 41 || apply(none, () -> 41, 0) != 0)
 		return 4;

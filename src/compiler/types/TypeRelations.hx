@@ -690,7 +690,7 @@ class TypeRelations {
 		// A filled type variable is the type it holds; an empty one equals only itself.
 		left = Monomorphs.follow(left);
 		right = Monomorphs.follow(right);
-		if (Type.enumIndex(left) != Type.enumIndex(right))
+		if (runtime.EnumOf.enumIndex(left) != runtime.EnumOf.enumIndex(right))
 			return false;
 		return switch left {
 			case TInt | TInt64 | TBool | TFloat | TString | TBytes | THlBytes | TDynamic | TNever | TRange | TVoid

@@ -201,7 +201,7 @@ class NonNullFactsMain {
 		checkInstanceAllocations();
 		checkStructureWrites();
 		checkPackedValueFieldsAndStringEqual();
-		Sys.println("PASS: non-null facts respect branches, loops, allocation and handlers");
+		println("PASS: non-null facts respect branches, loops, allocation and handlers");
 	}
 
 	static function checkAllocationScaling():Void {

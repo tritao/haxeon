@@ -20,7 +20,7 @@ function main():Int {
 	}];
 	if (nested.join(",") != "7,9,11")
 		return 3;
-	var any = Lambda.exists(values, value -> value < 0);
-	var none = Lambda.exists(values, value -> !Math.isFinite(value * 1.0));
+	var any = values.any(value -> value < 0);
+	var none = values.any(value -> !Math.isFinite(value * 1.0));
 	return any && !none ? 42 : 4;
 }

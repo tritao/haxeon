@@ -123,7 +123,7 @@ class EscapingByDefaultMain {
 			"  return 0;",
 			"}"
 		]), ['Closure parameter "next" is']);
-		Sys.println("PASS: a package's closure parameters escape by default where it says so, and are checked where they stand for a checked method");
+		println("PASS: a package's closure parameters escape by default where it says so, and are checked where they stand for a checked method");
 	}
 
 	/** A compiler with the checked package and the application's, whose roots in `escaping` escape by default. */

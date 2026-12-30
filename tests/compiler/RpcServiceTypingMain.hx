@@ -1,8 +1,10 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.Paths;
 import lint.LintCommand;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 class RpcServiceTypingMain {
 	static function main():Void {
@@ -17,28 +19,30 @@ class RpcServiceTypingMain {
 			"RpcConnection.of takes the service interface as a type argument: of<Service>(...)");
 		expectCallError("connection.serve<Service>();", "RpcConnection.serve expects the service's implementation");
 		checkPinning();
-		Sys.println("PASS: RPC service declarations reject invalid signatures and IDs, calls name the service as a type argument, and methods pin in declaration order");
+		println("PASS: RPC service declarations reject invalid signatures and IDs, calls name the service as a type argument, and methods pin in declaration order");
 	}
 
 	static function checkPinning():Void {
-		var path = haxe.io.Path.join([Sys.getEnv("TMPDIR") ?? ".",
-			"rpc-service-pin-" + Std.random(1000000000) + ".hx"]);
+		var path = Paths.join([
+			Environment.variable("TMPDIR") ?? ".",
+			"rpc-service-pin-" + SystemRandom.next(1000000000) + ".hx"
+		]);
 		var arguments = ["--fix", "--pin-wire", "Service", path];
 		var source = "interface Service { function zebra(request:Int):Int; function alpha(request:Int):Int; }";
-		File.saveContent(path, source);
+		HostFiles.writeText(path, source);
 		try {
 			LintCommand.run(arguments);
-			var pinned = File.getContent(path);
+			var pinned = HostFiles.readText(path);
 			if (!pinned.contains("@:id(1) function zebra") || !pinned.contains("@:id(2) function alpha"))
 				throw "RPC method IDs must follow declaration order";
 			LintCommand.run(arguments);
-			if (File.getContent(path) != pinned)
+			if (HostFiles.readText(path) != pinned)
 				throw "Pinning changed an already pinned service";
 		} catch (error:Dynamic) {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 			throw error;
 		}
-		FileSystem.deleteFile(path);
+		HostFiles.deleteFile(path);
 	}
 
 	/** `call`, on `connection`, fails with `message`. */

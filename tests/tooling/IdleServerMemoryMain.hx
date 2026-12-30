@@ -1,5 +1,6 @@
 import compiler.core.Parallel;
 import compiler.driver.ProcessMemory;
+import std.Exception;
 import std.bytes.Bytes;
 import std.memory.Collector;
 

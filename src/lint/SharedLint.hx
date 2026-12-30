@@ -109,8 +109,7 @@ class LintMember {
 		options = new CompileOptions().withNullSafety(inputs.nullSafety)
 			.withSourcePackages(inputs.sourcePackages)
 			.withWarnings(inputs.warnings([]))
-			.withEscapingClosures(inputs.escapingClosures)
-			.withCompatHaxe(inputs.compatHaxe);
+			.withEscapingClosures(inputs.escapingClosures);
 		var dependencies:Map<String, Bool> = [for (root in inputs.dependencyRoots) root => true];
 		for (root in inputs.roots)
 			if (isDirectory(root))

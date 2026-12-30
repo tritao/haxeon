@@ -41,7 +41,7 @@ class WasmTypeIdPlan {
 		}
 		for (type in types) add(type);
 		var names = [for (name in keys.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var groups:Map<Int, Array<String>> = [],
 			used:Map<Int, Bool> = [0 => true, WasmLayout.CLOSURE_TYPE_ID => true],
 			classes:Map<String, Int> = [];

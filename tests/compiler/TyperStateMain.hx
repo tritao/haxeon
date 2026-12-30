@@ -4,6 +4,7 @@ import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrSymbol;
+import runtime.ValueText;
 
 /**
  * The typer's state a compiler session keeps across builds (docs/design/TYPER_STATE.md): each module's declaration keys and
@@ -31,7 +32,7 @@ class TyperStateMain {
 	 */
 	static final widerLibSource =
 		"class Lib { public static function add(a:Int, b:Int):Int return a + b; } class Extra { public static function seven() return 7; } "
-		+ StringTools.replace(boxSource, "return value;", "return this.value;");
+		+ boxSource.replace("return value;", "return this.value;");
 
 	static final mainSource =
 		"import Lib.Box; class Main { static function main():Int return Lib.add(new Box<Int>(40).get(), 2); }";
@@ -48,7 +49,7 @@ class TyperStateMain {
 		ownerPolicyOfKeptFields(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("typer state: rollback ok");
+		println("typer state: rollback ok");
 	}
 
 	/** A build that fails is not taken: the next build starts from the state the last taken one left. */
@@ -73,7 +74,7 @@ class TyperStateMain {
 			compiler.update("Main.hx", mainSource);
 			sameAsFresh(compiler.compile("Main"), [libSource, mainSource]);
 		} catch (error:Dynamic) {
-			failures.push('a build not taken: ${Std.string(error)}');
+			failures.push('a build not taken: ${ValueText.of(error)}');
 		}
 	}
 
@@ -100,7 +101,7 @@ class TyperStateMain {
 			compiler.update("Lib.hx", libSource);
 			sameAsFresh(compiler.compile("Main"), [libSource, mainSource]);
 		} catch (error:Dynamic) {
-			failures.push('a rejected publication: ${Std.string(error)}');
+			failures.push('a rejected publication: ${ValueText.of(error)}');
 		}
 	}
 
@@ -135,23 +136,21 @@ class TyperStateMain {
 	 * class, then a field. One that leaves the class as it was keeps `Holder<Int>`; one that changes the class types it again.
 	 */
 	static function editedGenericClass(failures:Array<String>):Void {
-		var withBase = StringTools.replace(StringTools.replace(holderSource, "class Holder<V> {",
-			"class Holder<V> extends Counted {"),
-			"kind = Registry.register(new Kind<V>());", "{ super(); kind = Registry.register(new Kind<V>()); }");
+		var withBase = holderSource.replace("class Holder<V> {",
+			"class Holder<V> extends Counted {").replace("kind = Registry.register(new Kind<V>());",
+			"{ super(); kind = Registry.register(new Kind<V>()); }");
 		var steps:Array<{label:String, path:String, text:String, keeps:Bool}> = [
 			{
 				label: "a function's signature that no longer names a specialization",
 				path: "Uses.hx",
-				text: StringTools.replace(StringTools.replace(usesSource, "first(new Holder<String>())", "first(2)"),
-					firstSource,
+				text: (usesSource.replace("first(new Holder<String>())", "first(2)")).replace(firstSource,
 					"public static function first(m:Int, n:Int = 1):Int return m + n;"),
 				keeps: true
 			},
 			{
 				label: "a specialization of the generic class removed",
 				path: "Uses.hx",
-				text: StringTools.replace(StringTools.replace(usesSource, " + first(new Holder<String>())", ""),
-					" " + firstSource, ""),
+				text: (usesSource.replace(" + first(new Holder<String>())", "")).replace(" " + firstSource, ""),
 				keeps: true
 			},
 			{label: "the specialization back", path: "Uses.hx", text: usesSource, keeps: true},
@@ -159,7 +158,7 @@ class TyperStateMain {
 			{
 				label: "a field added to the generic class",
 				path: "Holder.hx",
-				text: StringTools.replace(withBase, "public final kind:Kind<V>;",
+				text: withBase.replace("public final kind:Kind<V>;",
 					"public final kind:Kind<V>; public var spare:Int = 2;"),
 				keeps: false
 			}
@@ -176,7 +175,7 @@ class TyperStateMain {
 		try
 			compiler.compile("Main")
 		catch (error:Dynamic) {
-			failures.push('a generic class, first build: ${Std.string(error)}');
+			failures.push('a generic class, first build: ${ValueText.of(error)}');
 			return;
 		}
 		for (step in steps)
@@ -197,13 +196,12 @@ class TyperStateMain {
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
-				failures.push('a generic class, after ${step.label}: ${Std.string(error)}');
+				failures.push('a generic class, after ${step.label}: ${ValueText.of(error)}');
 			}
 	}
 
 	/** `Holder` with a method whose signature names a specialization, so registering `Holder<Int>` registers uses of it. */
-	static final pairedHolderSource = StringTools.replace(holderSource,
-		"public function get():Null<V> return kind.last; }",
+	static final pairedHolderSource = holderSource.replace("public function get():Null<V> return kind.last; }",
 		"public function get():Null<V> return kind.last; public function both(other:Kind<V>):Array<Kind<V>> return [kind, other]; }");
 
 	static final bumpedUsesSource = "import Kind; class Uses { public static function all():Int "
@@ -222,21 +220,21 @@ class TyperStateMain {
 
 	static function carriedRegistrationIn(failures:Array<String>, checkReuse:Bool):Void {
 		var mode = checkReuse ? "with --check-reuse" : "without --check-reuse";
-		var bumped = StringTools.replace(bumpedUsesSource, "n + 1", "n + 2");
+		var bumped = bumpedUsesSource.replace("n + 1", "n + 2");
 		var steps:Array<{label:String, path:String, text:String, carried:Bool}> = [
 			{label: "a body beside the specialization", path: "Uses.hx", text: bumped, carried: true},
 			{label: "that body back", path: "Uses.hx", text: bumpedUsesSource, carried: true},
 			{
 				label: "a method body of the generic class",
 				path: "Holder.hx",
-				text: StringTools.replace(pairedHolderSource, "return [kind, other];", "return [other, kind, other];"),
+				text: pairedHolderSource.replace("return [kind, other];", "return [other, kind, other];"),
 				carried: false
 			},
 			{label: "a body after the generic class changed", path: "Uses.hx", text: bumped, carried: true},
 			{
 				label: "a field added to a class the specialization holds",
 				path: "Kind.hx",
-				text: StringTools.replace(kindSource, "public var last:Null<V> = null;",
+				text: kindSource.replace("public var last:Null<V> = null;",
 					"public var last:Null<V> = null; public var spare:Int = 2;"),
 				carried: false
 			},
@@ -254,7 +252,7 @@ class TyperStateMain {
 		try
 			compiler.compile("Main")
 		catch (error:Dynamic) {
-			failures.push('a carried registration $mode, first build: ${Std.string(error)}');
+			failures.push('a carried registration $mode, first build: ${ValueText.of(error)}');
 			return;
 		}
 		for (step in steps)
@@ -277,7 +275,7 @@ class TyperStateMain {
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
-				failures.push('a carried registration $mode, after ${step.label}: ${Std.string(error)}');
+				failures.push('a carried registration $mode, after ${step.label}: ${ValueText.of(error)}');
 			}
 	}
 
@@ -285,7 +283,7 @@ class TyperStateMain {
 		+ "public function first():Null<V> return items.length > 0 ? items[0] : null; }";
 
 	/** `Cell` whose method holds its parameter in a generic enum: a `Cell<String>` is then a specialization of its own. */
-	static final enumCellSource = StringTools.replace(cellSource, "return items.length > 0 ? items[0] : null;",
+	static final enumCellSource = cellSource.replace("return items.length > 0 ? items[0] : null;",
 		"{ var found:Opt<V> = items.length > 0 ? Some(items[0]) : None; return switch found { case Some(v): v; case None: null; }; }");
 
 	static final ownersMainSource = "class Main { static function main():Int return pick(Empty); "
@@ -307,8 +305,8 @@ class TyperStateMain {
 	static function resolvedOwnersIn(failures:Array<String>, checkReuse:Bool):Void {
 		var mode = checkReuse ? "with --check-reuse" : "without --check-reuse";
 		function main(step:Int, widened:Bool):String {
-			var text = StringTools.replace(ownersMainSource, "n + 1", 'n + $step');
-			return widened ? StringTools.replace(text, "bump(n:Int)", "bump(n:Int, m:Int = 0)") : text;
+			var text = ownersMainSource.replace("n + 1", 'n + $step');
+			return widened ? text.replace("bump(n:Int)", "bump(n:Int, m:Int = 0)") : text;
 		}
 		// `keeps`: whether `Source`'s uses are kept, where the step decides it; a declaration change types every declaration again.
 		var steps:Array<{label:String, path:String, text:String, keeps:Null<Bool>, carried:Bool}> = [
@@ -350,7 +348,7 @@ class TyperStateMain {
 		try
 			compiler.compile("Main")
 		catch (error:Dynamic) {
-			failures.push('resolved owners $mode, first build: ${Std.string(error)}');
+			failures.push('resolved owners $mode, first build: ${ValueText.of(error)}');
 			return;
 		}
 		for (step in steps)
@@ -378,7 +376,7 @@ class TyperStateMain {
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
-				failures.push('resolved owners $mode, after ${step.label}: ${Std.string(error)}');
+				failures.push('resolved owners $mode, after ${step.label}: ${ValueText.of(error)}');
 			}
 	}
 
@@ -408,7 +406,7 @@ class TyperStateMain {
 			try
 				compiler.compile("Main")
 			catch (error:Dynamic) {
-				failures.push('owner policy of kept fields $mode, first build: ${Std.string(error)}');
+				failures.push('owner policy of kept fields $mode, first build: ${ValueText.of(error)}');
 				continue;
 			}
 			for (step in [
@@ -425,7 +423,7 @@ class TyperStateMain {
 					if (warmBytes.compare(freshBytes) != 0)
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				} catch (error:Dynamic) {
-					failures.push('owner policy of kept fields $mode, after ${step.label}: ${Std.string(error)}');
+					failures.push('owner policy of kept fields $mode, after ${step.label}: ${ValueText.of(error)}');
 				}
 		}
 	}

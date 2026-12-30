@@ -6,13 +6,16 @@ import compiler.backend.hl.HlBackend;
 import compiler.backend.wasm.WasmBackend;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 class InlineEnumReflectionReachMain {
 	static function main():Void {
 		for (inlining in [false, true])
 			for (target in ["hl", "wasm32", "wasm-gc"])
 				check(target, inlining);
-		Sys.println("PASS: reflection reach keeps nested enum fields boxed on all targets");
+		println("PASS: reflection reach keeps nested enum fields boxed on all targets");
 	}
 
 	static function check(target:String, inlining:Bool):Void {
@@ -20,18 +23,18 @@ class InlineEnumReflectionReachMain {
 		driver.configure("inline-reflection-reach-" + target + "-" + inlining, "inline-reflection-reach",
 			BackendTargets.defines(target));
 		// Reflection reach is what is checked: the program reads and writes fields through Reflect.
-		driver.options = new CompileOptions({inlining: inlining, compatHaxe: true});
-		driver.update("Main.hx", sys.io.File.getContent("tests/programs/inline-enum-reflection-reach.hx"));
+		driver.options = new CompileOptions({inlining: inlining});
+		driver.update("Main.hx", HostFiles.readText("tests/programs/inline-enum-reflection-reach.hx"));
 		var result = driver.compile("Main");
 		for (name in ["ReflectedIntent", "AnonymousIntent"]) {
-			var declaration = Lambda.find(result.ir.enums, entry -> entry.name == name);
+			var declaration = result.ir.enums.find(entry -> entry.name == name);
 			if (declaration == null || declaration.inlineStorage != null)
 				throw '$name was not kept boxed on $target inline=$inlining';
 		}
 
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		if (root == null || root == "") root = "/tmp";
-		var stem = root + "/inline-reflection-reach-" + target + "-" + inlining + "-" + Std.random(0x7fffffff),
+		var stem = root + "/inline-reflection-reach-" + target + "-" + inlining + "-" + SystemRandom.next(0x7fffffff),
 			module = stem + (target == "hl" ? ".hl" : ".wasm");
 		if (target == "hl") {
 			var program = result.ir;
@@ -41,15 +44,15 @@ class InlineEnumReflectionReachMain {
 			entry.returnValue(entry.constVoid());
 			program.functions.push(entry.finish("entry", Void, Ordinary));
 			program.entryPoint = "entry";
-			sys.io.File.saveBytes(module, new HlBackend().compile(program, {
+			HostFiles.writeBytes(module, new HlBackend().compile(program, {
 				target: HashLink,
 				debugNames: true,
 				sources: driver.sourceAnchors()
 			})
 				.bytes);
 			var vm = TestHashLink.directory(),
-				process = new sys.io.Process(vm == null ? TestHashLink.vm() : vm + "/hl", [module]),
-				error = process.stderr.readAll().toString(),
+				process = new TestProcess(vm == null ? TestHashLink.vm() : vm + "/hl", [module]),
+				error = process.stderr.text(),
 				status = process.exitCode();
 			process.close();
 			if (status != 42) throw '$target inline=$inlining reflection module failed ($status): $error';
@@ -61,17 +64,17 @@ class InlineEnumReflectionReachMain {
 					wasmMemoryStats: target == "wasm32",
 					wasmGcAllocationCount: target == "wasm-gc"
 				}).bytes;
-			sys.io.File.saveBytes(module, bytes);
+			HostFiles.writeBytes(module, bytes);
 			var js =
 				'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;'
 				+ 'const r=e.main();if(r!==42)throw Error("reflection result "+r);';
-			var process = new sys.io.Process("node", ["-e", js, module]),
-				error = process.stderr.readAll().toString(),
+			var process = new TestProcess("node", ["-e", js, module]),
+				error = process.stderr.text(),
 				status = process.exitCode();
 			process.close();
 			if (status != 0) throw '$target inline=$inlining reflection module failed ($status): $error';
 		}
-		if (sys.FileSystem.exists(module)) sys.FileSystem.deleteFile(module);
-		Sys.println('PASS: $target inline=$inlining transitive reflection get/set and field listings');
+		if (HostFiles.exists(module)) HostFiles.deleteFile(module);
+		println('PASS: $target inline=$inlining transitive reflection get/set and field listings');
 	}
 }

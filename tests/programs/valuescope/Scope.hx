@@ -25,12 +25,10 @@ class Scope {
 		};
 
 	public static function run(failures:Array<String>):Void {
-		// The package's Tag is loaded, but its `Type` is not in scope here: `Type` is Haxe's.
+		// The package's Tag is loaded, but its `Type` is not in scope here.
 		var tag:Tag = Plain;
-		if (Type.getEnumName(Color) != "valuescope.Color")
-			failures.push("Type.getEnumName");
-		if (Type.enumIndex(Green) != 1)
-			failures.push("Type.enumIndex");
+		if (runtime.EnumOf.enumIndex(Green) != 1)
+			failures.push("enumIndex");
 		// Where a Tag is expected, its values are.
 		if (tagged(Type) != 13 || tag != 1 || kind(Array) != "type" || kind(Plain) != "plain")
 			failures.push("expected Tag");
@@ -39,7 +37,7 @@ class Scope {
 			failures.push("Array");
 		// A value of this module's own abstract, and an imported abstract's and enum's through `import Type.*`.
 		var alpha = Alpha, fast = Fast;
-		if (alpha != 5 || fast != 7 || Type.enumIndex(Stop(1)) != 1 || Type.enumIndex(Go) != 0)
+		if (alpha != 5 || fast != 7 || runtime.EnumOf.enumIndex(Stop(1)) != 1 || runtime.EnumOf.enumIndex(Go) != 0)
 			failures.push("own and imported values");
 	}
 }

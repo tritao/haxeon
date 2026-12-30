@@ -4,6 +4,6 @@ class Main {
 		return values.length;
 
 	static function main():Void {
-		Sys.println(count(1, "two"));
+		println(count(1, "two"));
 	}
 }

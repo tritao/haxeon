@@ -18,16 +18,16 @@ class Main {
 	}
 
 	static function main() {
-		Sys.println(grid([[1, 2], [3, 4]]));
-		Sys.println(grid([[1, 2], [3, 5]]));
-		Sys.println(grid([[], [1]]));
-		Sys.println(grid([[7, 8, 9]]));
+		println(grid([[1, 2], [3, 4]]));
+		println(grid([[1, 2], [3, 5]]));
+		println(grid([[], [1]]));
+		println(grid([[7, 8, 9]]));
 		var a = [1, 2];
-		Sys.println(switch [a, 3] {
+		println(switch [a, 3] {
 			case [[1, y], 3]: "pair " + y;
 			case _: "no";
 		});
-		Sys.println(pairStatement([1, 5], 3));
-		Sys.println(pairStatement([2, 5], 3));
+		println(pairStatement([1, 5], 3));
+		println(pairStatement([2, 5], 3));
 	}
 }

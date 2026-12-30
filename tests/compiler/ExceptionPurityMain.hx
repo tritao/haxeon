@@ -32,7 +32,7 @@ class ExceptionPurityMain {
 			rejected = error.diagnostic.message;
 		if (rejected == null || !rejected.contains('the null check on "holder.value" no longer holds'))
 			throw 'A subclass whose constructor has an effect kept the caller\'s null check: ${rejected == null ? "it compiled" : rejected}';
-		Sys.println("PASS: making an exception keeps flow facts, unless its constructor has an effect");
+		println("PASS: making an exception keeps flow facts, unless its constructor has an effect");
 	}
 
 	static function compile(source:String):Void {

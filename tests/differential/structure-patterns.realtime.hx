@@ -26,33 +26,33 @@ class Main {
 		};
 
 	static function main():Void {
-		Sys.println(describe({x: 0, y: 0}));
-		Sys.println(describe({x: 0, y: 4}));
-		Sys.println(describe({x: 3, y: 0}));
-		Sys.println(describe({x: 30, y: 2}));
-		Sys.println(describe({x: 3, y: 2}));
+		println(describe({x: 0, y: 0}));
+		println(describe({x: 0, y: 4}));
+		println(describe({x: 3, y: 0}));
+		println(describe({x: 30, y: 2}));
+		println(describe({x: 3, y: 2}));
 		var item = {name: "a", shape: Circle(2), at: {x: 1, y: 2}};
 		switch item {
-			case {shape: Circle(radius), at: {x: 1}}: Sys.println("circle " + radius);
-			case {shape: Square}: Sys.println("square");
-			case {shape: Circle(_)}: Sys.println("other circle");
+			case {shape: Circle(radius), at: {x: 1}}: println("circle " + radius);
+			case {shape: Square}: println("square");
+			case {shape: Circle(_)}: println("other circle");
 		}
 		var total:Int = switch item {
 			case {name: name, at: inner = {y: y}}: name.byteLength() + y + inner.x;
 		};
-		Sys.println(total);
+		println(total);
 		switch new Point(5, 6) {
-			case {x: 5, y: y}: Sys.println("point " + y);
+			case {x: 5, y: y}: println("point " + y);
 			case _:
-				Sys.println("no point");
+				println("no point");
 		}
 		// A statement may leave values of an Int field unmatched.
 		var plain = {x: 1, y: 2};
 		switch plain {
-			case {x: 1, y: y}: Sys.println("y " + y);
+			case {x: 1, y: y}: println("y " + y);
 		}
 		switch plain {
-			case {x: 9}: Sys.println("nine");
+			case {x: 9}: println("nine");
 		}
 		var label = switch {
 			flag: true, text: "t"
@@ -60,6 +60,6 @@ class Main {
 			case {flag: true, text: text}: "on " + text;
 			case {flag: false}: "off";
 		};
-		Sys.println(label);
+		println(label);
 	}
 }

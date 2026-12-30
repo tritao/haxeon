@@ -7,6 +7,7 @@ import platform.HostSystem;
 import platform.ProcessStatus;
 import runtime.SystemRandom;
 import runtime.ValueText;
+import std.Exception;
 import std.fs.Files;
 import std.fs.Path;
 import std.process.Environment;

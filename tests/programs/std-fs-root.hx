@@ -1,11 +1,16 @@
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.fs.EntryKind;
 import std.fs.FileError;
 import std.fs.Files;
 import std.fs.Root;
+#if !wasm
+import std.process.Command;
+import std.process.Environment;
+import std.process.OperatingSystem;
+#end
 
 // This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
-final dir = "out/std-fs-root-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+final dir = "out/std-fs-root-" + programStem();
 
 // A std.fs.Root confines every operation to its directory: `..` and absolute paths fail with EscapesRoot, and so does a
 // symbolic link that leads out (made with `ln -s` where the system has it), while one that stays inside is followed.
@@ -45,7 +50,7 @@ function confined(root:Root):Int {
 		|| root.readText("notes.txt").unwrapOr("") != "atomic")
 		return 15;
 	var names = [for (entry in root.list(".").unwrap()) entry.name + ":" + entry.kind];
-	names.sort(Reflect.compare);
+	std.Comparison.sort(names);
 	if (names.join(",") != "deep:Directory,notes.txt:File" || !root.metadata(".").unwrap().isDirectory())
 		return 16;
 	if (failure(root.rename("notes.txt", "deep/notes.txt")) != "ok"
@@ -65,12 +70,12 @@ function confined(root:Root):Int {
 
 function linked(root:Root):Int {
 	#if !wasm
-	if (Sys.systemName() == "Windows")
+	if (Environment.operatingSystem() == OperatingSystem.Windows)
 		return 0;
 	var base = dir + "/inside";
-	if (Sys.command("ln", ["-s", "../secret.txt", '$base/out-link']) != 0
-		|| Sys.command("ln", ["-s", "..", '$base/up']) != 0
-		|| Sys.command("ln", ["-s", "copy.txt", '$base/in-link']) != 0)
+	if (run("ln", ["-s", "../secret.txt", '$base/out-link']) != 0
+		|| run("ln", ["-s", "..", '$base/up']) != 0
+		|| run("ln", ["-s", "copy.txt", '$base/in-link']) != 0)
 		return 30;
 	if (failure(root.read("out-link")) != "escapes the root"
 		|| failure(root.writeText("out-link", "x")) != "escapes the root"
@@ -97,6 +102,22 @@ function linked(root:Root):Int {
 	return 0;
 }
 
+function programStem():String {
+	#if wasm
+	return "";
+	#else
+	return Environment.programPath().name().split(".")[0];
+	#end
+}
+
+#if !wasm
+function run(program:String, arguments:Array<String>):Int
+	return switch new Command(program).args(arguments).status().unwrap() {
+		case Exited(code): code;
+		case Signaled(_): -1;
+	};
+#end
+
 function main():Int {
 	Files.removeTree(dir).unwrap();
 	Files.createDirectory(dir + "/inside").unwrap();
@@ -112,7 +133,7 @@ function main():Int {
 		var threw = false;
 		try
 			_ = root.read("copy.txt")
-		catch (error:haxe.Exception)
+		catch (error:Exception)
 			threw = true;
 		if (!threw || !root.isClosed())
 			failed = 40;

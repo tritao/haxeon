@@ -5,6 +5,7 @@ import compiler.query.Digest;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind;
 import compiler.query.QueryStore.QueryKeyIdentity;
+import std.text.Format;
 
 /**
  * What a session's builds are made from, as inputs of its query database (`docs/design/QUERY_ENGINE.md`, Model): each module's
@@ -121,7 +122,8 @@ class BuildInputs {
 
 	public function addFfiSource(kind:String, path:String, text:String):Void {
 		var digest = new Digest().string(text);
-		ffiSources.push(kind + ":" + path + ":" + StringTools.hex(digest.first, 8) + StringTools.hex(digest.second, 8));
+		ffiSources.push(kind + ":" + path + ":" + Format.hex(digest.first, 8).toUpperCase() + Format.hex(digest.second,
+			8).toUpperCase());
 		listsChanged = true;
 	}
 

@@ -3,6 +3,7 @@
 // inserting and sorting, anonymous objects gaining fields, strings built piece by piece, and one map all threads share.
 // A store a native makes without the write barrier lets a young collection free a value an old container still holds,
 // which the young verifier reports, and which the checks below see as a wrong label or a crash.
+import runtime.DynamicAccess;
 import std.thread.Mutex;
 import std.thread.Thread;
 
@@ -58,7 +59,7 @@ class Worker {
 					list.push(item);
 				else
 					list.insert(list.length >> 1, item);
-				Reflect.setField(fields, "f" + (k % 97), item);
+				DynamicAccess.setField(fields, "f" + (k % 97), item);
 				if (k % 5 == 0) {
 					lock.acquire();
 					shared.set(id, item);
@@ -90,7 +91,7 @@ class Worker {
 				checked += check(item, item.id);
 			}
 			for (k in 0...97) {
-				var item:Null<Item> = Reflect.field(fields, "f" + k);
+				var item:Null<Item> = DynamicAccess.field(fields, "f" + k);
 				if (item != null)
 					checked += check(item, item.id);
 			}
@@ -117,6 +118,6 @@ class Main {
 		for (id in shared.keys())
 			if (shared.get(id).id != id)
 				throw 'shared item $id is wrong';
-		Sys.println("natives checked " + checked);
+		println("natives checked " + checked);
 	}
 }

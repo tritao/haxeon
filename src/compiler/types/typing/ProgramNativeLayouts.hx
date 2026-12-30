@@ -15,6 +15,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedNativeLayout;
+import runtime.ValueText;
 
 /**
  * Native value and flat struct layout preparation, multi-target layout computation,
@@ -204,7 +205,7 @@ class ProgramNativeLayouts {
 			if (layout.size != size)
 				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, 'sizeof<$name>() is ${layout.size}, expected $size',
 					metadata.span);
-			for (index in 0...Std.int(args.length / 2)) {
+			for (index in 0...Math.trunc(args.length / 2)) {
 				var argument = 1 + index * 2;
 				var field = switch args[argument] {
 					case StringLiteral(value, _): value;
@@ -284,7 +285,7 @@ class ProgramNativeLayouts {
 			}], nested, declaration.span) catch (error:Exception) {
 				visiting.remove(keySym);
 				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-					'Invalid flat value record "$name": ${Std.string(error)}',
+					'Invalid flat value record "$name": ${ValueText.of(error)}',
 					declaration.span);
 				cast null;
 			};

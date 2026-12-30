@@ -308,6 +308,6 @@ function main():Int { Json.encode(BadTag.Case("a")); return 0; }
 ',
 			"tag field collision with enum parameter");
 
-		Sys.println("PASS: unified typed JSON/TOML serialization and schema attributes");
+		println("PASS: unified typed JSON/TOML serialization and schema attributes");
 	}
 }

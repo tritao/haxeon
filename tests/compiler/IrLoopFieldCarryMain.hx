@@ -143,6 +143,6 @@ class IrLoopFieldCarryMain {
 		check(Calls, 1);
 		// Nothing shows `box` is not null before the loop, which may run no turn: a load there could trap where none did.
 		check(NoEarlierAccess, 2);
-		Sys.println("IrLoopFieldCarry ok");
+		println("IrLoopFieldCarry ok");
 	}
 }

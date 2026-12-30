@@ -10,6 +10,9 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.passes.values.IrValueLaneReference;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** Run the Wasm32 lane primitives on packed storage, including validity and adjacent fields. */
 class WasmLinearValueArrayAccessMain {
@@ -186,11 +189,11 @@ class WasmLinearValueArrayAccessMain {
 			functionIndex: module.addFunction(WasmLinearValueArrays.build(module, native,
 				compiler.backend.wasm.linear.WasmLinearFailure.trapping()))
 		});
-		var bytes = WasmEncoder.encode(module), directory = Sys.getEnv("TMPDIR");
+		var bytes = WasmEncoder.encode(module), directory = Environment.variable("TMPDIR");
 		if (directory == null || directory.isEmpty()) directory = ".";
-		var path = directory + "/haxeon-linear-lanes-" + Std.random(0x7fffffff) + ".wasm";
+		var path = directory + "/haxeon-linear-lanes-" + SystemRandom.next(0x7fffffff) + ".wasm";
 		try {
-			sys.io.File.saveBytes(path, bytes);
+			HostFiles.writeBytes(path, bytes);
 			var js =
 				'const fs=require("fs"), i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))), e=i.exports; '
 				+ 'const d=new DataView(e.memory.buffer), a=128; '
@@ -211,16 +214,16 @@ class WasmLinearValueArrayAccessMain {
 				+ 'let trapped=false; try{e.validate(a,1)}catch(x){trapped=x instanceof WebAssembly.RuntimeError} if(!trapped) throw Error("validity"); '
 				+ 'e.mark(a,1); e.validate(a,1); if(e.initialized(a,1)!==1 || d.getUint8(560)!==3) throw Error("mark"); '
 				+ 'd.setInt32(a+36,0,true); if(e.initialized(a,1)!==1) throw Error("implicit validity");';
-			var process = new sys.io.Process("node", ["-e", js, path]),
-				error = process.stderr.readAll().toString(),
+			var process = new TestProcess("node", ["-e", js, path]),
+				error = process.stderr.text(),
 				status = process.exitCode();
 			process.close();
 			if (status != 0) throw 'Wasm32 value-array access failed ($status): $error';
 		} catch (error:Dynamic) {
-			if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
+			if (HostFiles.exists(path)) HostFiles.deleteFile(path);
 			throw error;
 		}
-		if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
+		if (HostFiles.exists(path)) HostFiles.deleteFile(path);
 		// Exercise the production allocator and collector with a reference reachable only through the new lane.
 		var ownerType:IrType = Obj(SymbolTable.intern("LinearValueArrayOwner")),
 			init = new IrBuilder(),
@@ -450,20 +453,20 @@ class WasmLinearValueArrayAccessMain {
 			debugNames: true
 		}).bytes;
 		try {
-			sys.io.File.saveBytes(path, realBytes);
+			HostFiles.writeBytes(path, realBytes);
 			var js =
 				'const fs=require("fs"), i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 				+ 'if(i.exports.main()!==42) throw Error("reference lane did not survive GC");';
-			var process = new sys.io.Process("node", ["-e", js, path]),
-				error = process.stderr.readAll().toString(),
+			var process = new TestProcess("node", ["-e", js, path]),
+				error = process.stderr.text(),
 				status = process.exitCode();
 			process.close();
 			if (status != 0) throw 'Wasm32 value-array GC stress failed ($status): $error';
 		} catch (error:Dynamic) {
-			if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
+			if (HostFiles.exists(path)) HostFiles.deleteFile(path);
 			throw error;
 		}
-		if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
-		Sys.println("PASS: Wasm32 value-array lane access");
+		if (HostFiles.exists(path)) HostFiles.deleteFile(path);
+		println("PASS: Wasm32 value-array lane access");
 	}
 }

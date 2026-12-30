@@ -1,18 +1,22 @@
+import compiler.core.DynamicJson;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
-import haxe.Json;
-import sys.thread.Lock;
-import sys.thread.Mutex;
+import platform.HostFiles;
+import runtime.NumberText;
+import std.process.Environment;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.time.Clock;
 
 class ProfilerLspMain {
 	static function main():Void {
-		var args = Sys.args(),
-			port = args.length == 1 ? Std.parseInt(args[0]) : null;
+		var args = Environment.arguments(),
+			port = args.length == 1 ? NumberText.parseIntPrefix(args[0]) : null;
 		if (port == null)
 			throw "Usage: profiler-lsp-test.hl PORT";
 		var messages:Array<String> = [],
 			mutex = new Mutex(),
-			available = new Lock(),
+			available = new Semaphore(),
 			protocol = LspProtocol.over(new compiler.service.LanguageService("stdlib")),
 			dispatcher = new LspDispatcher(protocol, message -> {
 				mutex.acquire();
@@ -82,7 +86,7 @@ class ProfilerLspMain {
 				throw "Profiler snapshot omitted calibration or thread telemetry";
 			dispatcher.dispatch(command(7, "haxeon.profiler.captureStop", {}));
 			if (waitFor(messages, mutex, available, value -> value.id == 7).result.captureActive
-				|| !sys.FileSystem.exists(capturePath))
+				|| !HostFiles.exists(capturePath))
 				throw "Profiler capture did not finalize";
 
 			dispatcher.dispatch(command(4, "haxeon.profiler.pause", {}));
@@ -98,28 +102,28 @@ class ProfilerLspMain {
 			throw error;
 		}
 		dispatcher.finish();
-		Sys.println("PASS: LSP profiler commands stream structured snapshots");
+		println("PASS: LSP profiler commands stream structured snapshots");
 	}
 
-	static function waitFor(messages:Array<String>, mutex:Mutex, available:Lock, predicate:Dynamic->Bool):Dynamic {
-		var deadline = Sys.time() + 5.0;
-		while (Sys.time() < deadline) {
+	static function waitFor(messages:Array<String>, mutex:Mutex, available:Semaphore, predicate:Dynamic->Bool):Dynamic {
+		var deadline = Clock.unixTime() + 5.0;
+		while (Clock.unixTime() < deadline) {
 			mutex.acquire();
 			for (message in messages) {
-				var parsed:Dynamic = Json.parse(message);
+				var parsed:Dynamic = DynamicJson.parse(message);
 				if (predicate(parsed)) {
 					mutex.release();
 					return parsed;
 				}
 			}
 			mutex.release();
-			available.wait(deadline - Sys.time());
+			available.tryAcquire(deadline - Clock.unixTime());
 		}
 		throw "Timed out waiting for LSP profiler message";
 	}
 
 	static function request(id:Int, method:String, params:Dynamic):String
-		return Json.stringify({
+		return DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: id,
 			method: method,

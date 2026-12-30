@@ -1704,7 +1704,7 @@ class WasmOptimizer {
 							case I32Add: I32Const(a + b);
 							case I32Sub: I32Const(a - b);
 							case I32Mul: I32Const(a * b);
-							case I32DivS if (b != 0 && !(a == (1 << 31) && b == -1)): I32Const(Std.int(a / b));
+							case I32DivS if (b != 0 && !(a == (1 << 31) && b == -1)): I32Const(Math.trunc(a / b));
 							case I32RemS if (b != 0 && !(a == (1 << 31) && b == -1)): I32Const(a % b);
 							case I32And: I32Const(a & b);
 							case I32Xor: I32Const(a ^ b);

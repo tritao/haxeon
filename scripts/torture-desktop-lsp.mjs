@@ -120,12 +120,10 @@ function compileTempLspModule(hlBin, outputPath, verbose) {
 	const flags = [
 		bootstrapCompiler,
 		"--build-mode=release",
-		"--compat=haxe",
 		"--entry=editor.lsp.LspMain",
 		"--root=src",
 		"--root=stdlib",
 	];
-	if (fs.existsSync(path.join(REPO_ROOT, "stdlib/compat"))) flags.push("--root=stdlib/compat");
 	if (fs.existsSync(path.join(REPO_ROOT, "lib/portable"))) flags.push("--root=lib/portable");
 	flags.push(`--sources-file=${sourcesFile}`, `--output=${outputPath}`);
 

@@ -158,7 +158,7 @@ class EscapingClosuresMain {
 			+ " class Child extends Base { override public function all(cbs:Array<(next:() -> Void) -> Void>):Void {} }",
 			"E1020",
 			"inherited");
-		Sys.println("PASS: E1034 names each closure parameter a body keeps, with a fix, and @:escaping is part of the function type");
+		println("PASS: E1034 names each closure parameter a body keeps, with a fix, and @:escaping is part of the function type");
 	}
 
 	static function accept(declarations:String):Void {

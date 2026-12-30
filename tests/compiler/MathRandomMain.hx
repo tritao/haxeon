@@ -17,6 +17,6 @@ class MathRandomMain {
 			rejected = true;
 		if (!rejected)
 			throw "Math.random accepted an argument";
-		Sys.println("PASS: Math.random returns changing finite [0,1) values and rejects arguments");
+		println("PASS: Math.random returns changing finite [0,1) values and rejects arguments");
 	}
 }

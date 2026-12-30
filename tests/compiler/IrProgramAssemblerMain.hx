@@ -146,7 +146,7 @@ class IrProgramAssemblerMain {
 		expect(box.fields.length == 1,
 			"typed object metadata should become IR metadata");
 
-		Sys.println("PASS: IR program assembly and runtime selection");
+		println("PASS: IR program assembly and runtime selection");
 	}
 
 	static function objectsOf(typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.Ir.IrObject>

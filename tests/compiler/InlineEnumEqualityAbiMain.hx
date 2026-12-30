@@ -1,4 +1,5 @@
 import compiler.CompileOptions;
+import compiler.core.DynamicJson;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -12,6 +13,9 @@ import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.typing.enums.EnumEqualityGenerator;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** Generated equality participates in the ordinary value ABI, including genuine escape round trips. */
 class InlineEnumEqualityAbiMain {
@@ -29,7 +33,7 @@ class InlineEnumEqualityAbiMain {
 	static function main():Void {
 		for (target in ([HashLink, Wasm32, WasmGc]:Array<IrValueLaneTarget>))
 			for (inlineEnabled in [false, true]) check(target, inlineEnabled);
-		Sys.println("PASS: inline enum equality uses scalar/reference arguments; only genuine Dynamic boxes allocate");
+		println("PASS: inline enum equality uses scalar/reference arguments; only genuine Dynamic boxes allocate");
 	}
 
 	static function check(target:IrValueLaneTarget, inlineEnabled:Bool):Void {
@@ -202,9 +206,9 @@ class InlineEnumEqualityAbiMain {
 	}
 
 	static function run(program:IrProgram, target:IrValueLaneTarget, inlineEnabled:Bool):Void {
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		if (root == null || root == "") root = "/tmp";
-		var stem = root + "/inline-enum-equality-" + Std.random(0x7fffffff),
+		var stem = root + "/inline-enum-equality-" + SystemRandom.next(0x7fffffff),
 			module = stem + (target == HashLink ? ".hl" : ".wasm"),
 			captures:Array<{path:String, count:Int, dynamicEscape:Bool}> = [];
 		if (target == HashLink) {
@@ -265,37 +269,37 @@ class InlineEnumEqualityAbiMain {
 					wasmMemoryStats: target == Wasm32,
 					wasmGcStress: target == Wasm32
 				}).bytes;
-		sys.io.File.saveBytes(module, bytes);
+		HostFiles.writeBytes(module, bytes);
 		try {
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports; e.prepare(); '
 				+ 'const c=e.__allocation_count||e["haxeon.memory.allocation_count"]; for(const n of [8,1024]) for(const dynamic of [false,true]) {'
 				+ 'const before=c(),result=e[dynamic?"dynamicCensus":"typedCensus"](n),count=c()-before; '
 				+ 'if(result!==42*n||count!==(dynamic?2*n:0))throw Error(JSON.stringify({n,dynamic,result,count})); }';
-			var process = new sys.io.Process(target == HashLink ? Sys.getEnv("HAXEON_SDK") + "/bin/hl" : "node",
+			var process = new TestProcess(target == HashLink ? Environment.variable("HAXEON_SDK") + "/bin/hl" : "node",
 				target == HashLink ? [module] : [
 					"-e",
 					js,
 					module
 				]),
-				error = process.stderr.readAll().toString(),
-				output = process.stdout.readAll().toString(),
+				error = process.stderr.text(),
+				output = process.stdout.text(),
 				status = process.exitCode();
 			process.close();
 			if (status != (target == HashLink ? 42 : 0))
 				throw '$target inline=$inlineEnabled equality ABI failed ($status): $error $output';
 			for (capture in captures) {
-				var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(capture.path));
+				var census:Dynamic = DynamicJson.parse(HostFiles.readText(capture.path));
 				if (census.allocations != (capture.dynamicEscape ? 2 * capture.count : 0))
 					throw 'Unexpected $target equality allocations: ${census.allocations}, dynamic=${capture.dynamicEscape}, count=${capture.count}';
 			}
-			Sys.println('PASS: $target inline=$inlineEnabled equality typed=0 boxes, Dynamic=2 boxes/call at 8/1024 calls');
+			println('PASS: $target inline=$inlineEnabled equality typed=0 boxes, Dynamic=2 boxes/call at 8/1024 calls');
 		} catch (error:Dynamic) {
-			for (capture in captures) if (sys.FileSystem.exists(capture.path)) sys.FileSystem.deleteFile(capture.path);
-			if (sys.FileSystem.exists(module)) sys.FileSystem.deleteFile(module);
+			for (capture in captures) if (HostFiles.exists(capture.path)) HostFiles.deleteFile(capture.path);
+			if (HostFiles.exists(module)) HostFiles.deleteFile(module);
 			throw error;
 		}
-		for (capture in captures) sys.FileSystem.deleteFile(capture.path);
-		sys.FileSystem.deleteFile(module);
+		for (capture in captures) HostFiles.deleteFile(capture.path);
+		HostFiles.deleteFile(module);
 	}
 }

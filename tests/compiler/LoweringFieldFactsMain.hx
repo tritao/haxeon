@@ -51,35 +51,33 @@ class LoweringFieldFactsMain {
 				"a class gains a field before the one read");
 			edit("Base.hx", baseSource, "public var y:Int = 1; ", "public var y:Int = 1; public var z:Int = 2; ", check,
 				false, "a base gains a field");
-			var unread = StringTools.replace(spotSource, "public var x:Int; ",
-				"public var x:Int; public var u:Int = 4; ");
+			var unread = spotSource.replace("public var x:Int; ", "public var x:Int; public var u:Int = 4; ");
 			edit("Spot.hx", unread, "public var u:Int = 4; ", "", check, false, "a class loses a field nothing reads");
 			edit("Spot.hx", unread, "u:Int = 4", "u:Float = 4.5", check, false, "a field nothing reads changes type");
 			edit("Pair.hx", pairSource, "public var a:Int; ", "public var z:Float = 0.5; public var a:Int; ", check,
 				false, "a struct gains a field before the one read");
 			edits([
 				"Base.hx" => "class Base { public function new() {} }",
-				"Spot.hx" => StringTools.replace(spotSource, "public var x:Int; ",
-					"public var x:Int; public var y:Int = 1; ")
+				"Spot.hx" => spotSource.replace("public var x:Int; ", "public var x:Int; public var y:Int = 1; ")
 			], [], check, false, "a field moves to the derived class");
 			edits([
-				"Base.hx" => StringTools.replace(baseSource, "y:Int = 1; ", "y:Int = 1; public var x:Int = 0; "),
-				"Spot.hx" => StringTools.replace(spotSource, "public var x:Int; ", "")
+				"Base.hx" => baseSource.replace("y:Int = 1; ", "y:Int = 1; public var x:Int = 0; "),
+				"Spot.hx" => spotSource.replace("public var x:Int; ", "")
 			], [], check, false, "a field moves to the base");
 			edits([
 				"Mid.hx" => "class Mid extends Base { public var m:Int = 9; public function new() { super(); } }",
-				"Spot.hx" => StringTools.replace(spotSource, "extends Base", "extends Mid")
+				"Spot.hx" => spotSource.replace("extends Base", "extends Mid")
 			], [], check, false, "a class comes between a class and its base");
 			// Inlined into every reader: more than the inliner goes on from its last run for.
 			edit("Tiny.hx", tinySource, "return 1;", "return 2;", check, false,
 				"a function every reader inlines changes");
 		}
-		Sys.println("PASS: lowering reads the fields it names, and a class that gains one keeps its unchanged readers");
+		println("PASS: lowering reads the fields it names, and a class that gains one keeps its unchanged readers");
 	}
 
 	/** `edits` of one file: in `source`, which `path` holds first, `from` becomes `to`. */
 	static function edit(path:String, source:String, from:String, to:String, check:Bool, keeps:Bool, what:String):Void {
-		edits([path => StringTools.replace(source, from, to)], [path => source], check, keeps, what);
+		edits([path => source.replace(from, to)], [path => source], check, keeps, what);
 	}
 
 	/**

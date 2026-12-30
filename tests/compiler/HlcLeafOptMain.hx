@@ -10,12 +10,13 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
  * Verifies AOT C (`CFunctionLower` / `CModule`) leaf-call inlining, branch hints, `noreturn` on
  * `hl_jit_null_field_access`, precise `volatile` scoping in `try`/`catch` functions, and `CUnitCache`
  * `--check-reuse` soundness. The runtime primitives it checks (`__string_starts_with`, `__string_is_space`, `__int64_make`, ...)
- * are what Haxe's StringTools and Int64 call, so the program builds with Haxe compatibility.
+ * are what `String`'s methods and `Int64` call, and `__string_is_space`, which the program declares itself.
  */
 class HlcLeafOptMain {
 	static final SOURCE =
 		'
-import haxe.Int64;
+@:hlNative("haxeon_runtime", "__string_is_space")
+extern function isSpace(s:String, pos:Int):Bool;
 
 class Main {
 	static function mayThrow(x:Int):Int {
@@ -54,17 +55,17 @@ class Main {
 	static function stringOps(a:String, b:String, i:Int):Int {
 		var score = 0;
 		if (a == b) score += 1;
-		if (StringTools.startsWith(a, "hx")) score += 2;
-		if (StringTools.endsWith(b, "on")) score += 4;
-		if (StringTools.isSpace(a, i)) score += 8;
+		if (a.startsWith("hx")) score += 2;
+		if (b.endsWith("on")) score += 4;
+		if (isSpace(a, i)) score += 8;
 		return score + a.utf8Bytes().get(i);
 	}
 
 	static function mathAndInt64(x:Float, y:Float, hi:Int, lo:Int):Int {
 		var m = Math.abs(x) + Math.sqrt(y) + Math.min(x, y) + Math.max(x, y);
-		var k = Math.floor(m) + Math.ceil(m) + Math.round(m) + Std.int(m);
+		var k = Math.floor(m) + Math.ceil(m) + Math.round(m) + Math.trunc(m);
 		if (Math.isNaN(m) || !Math.isFinite(m)) return -1;
-		var v = Int64.make(hi, lo);
+		var v = std.Int64.make(hi, lo);
 		return k + v.low;
 	}
 
@@ -135,7 +136,7 @@ class Main {
 		// Verify CUnitCache restart + --check-reuse produces byte-identical C.
 		var store = cold.state.queries.save("hlc-leaf-opt", true).bytes();
 		var restarted = makeCompiler([store]);
-		restarted.options = new CompileOptions({checkReuse: true, compatHaxe: true});
+		restarted.options = new CompileOptions({checkReuse: true});
 		restarted.update("Main.hx", SOURCE);
 		var restartedResult = restarted.compile("Main");
 		expect(restartedResult.metrics.linkedFunctions > 0, "restarted build should reuse cached HLC units");
@@ -147,13 +148,12 @@ class Main {
 				'file content mismatch for ${files[index].path}');
 		}
 
-		Sys.println("HlcLeafOptMain: OK");
+		println("HlcLeafOptMain: OK");
 	}
 
-	static function makeCompiler(?segments:Array<haxe.io.Bytes>):Compiler {
+	static function makeCompiler(?segments:Array<std.bytes.Bytes>):Compiler {
 		var stored = segments == null ? null : new StoredQueries("hlc-leaf-opt", segments);
 		var result = new Compiler("stdlib", null, null, stored);
-		result.options = new CompileOptions({compatHaxe: true});
 		result.livePatching = false;
 		result.developmentMetadata = false;
 		result.configure("hlc-leaf-opt", "hlc-leaf-opt", BackendTargets.defines("hlc"));

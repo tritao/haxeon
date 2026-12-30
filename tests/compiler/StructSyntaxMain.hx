@@ -79,7 +79,7 @@ class StructSyntaxMain {
 			expectTypingError('struct Point { public var x:Int; public function new(x:Int) this.x=x; } '
 				+ 'function main():Int { var points = [new Point(1)]; points.$operation(new Point(1)); return 0; }',
 				'does not conform to Equatable');
-		Sys.println("PASS: struct declarations retain spans and report malformed forms");
+		println("PASS: struct declarations retain spans and report malformed forms");
 	}
 
 	static function expectError(source:String, fragment:String, marker:String):Void {

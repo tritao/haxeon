@@ -4,15 +4,19 @@ import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.wasm.WasmBackend;
+import compiler.core.DynamicJson;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 class TextEditIntentInlineMain {
 	static function main():Void {
 		for (inlining in [false, true]) for (target in ["hl", "wasm32", "wasm-gc"])
 			check(target, inlining);
-		Sys.println("PASS: reflected nullable TextIntent callback keeps enum payloads inline on all targets");
+		println("PASS: reflected nullable TextIntent callback keeps enum payloads inline on all targets");
 	}
 
 	static function check(target:String, inlining:Bool):Void {
@@ -20,16 +24,16 @@ class TextEditIntentInlineMain {
 		driver.configure("text-intent-" + target + "-" + inlining, "text-intent",
 			BackendTargets.defines(target));
 		// The callback is reflected through Reflect.field/setField: that ABI is what is checked.
-		driver.options = new CompileOptions({inlining: inlining, compatHaxe: true});
-		driver.update("Main.hx", sys.io.File.getContent("tests/programs/inline-enum-callback-escape.hx"));
+		driver.options = new CompileOptions({inlining: inlining});
+		driver.update("Main.hx", HostFiles.readText("tests/programs/inline-enum-callback-escape.hx"));
 		var result = driver.compile("Main"),
-			declaration = Lambda.find(result.ir.enums, entry -> entry.name == "TextIntent");
+			declaration = result.ir.enums.find(entry -> entry.name == "TextIntent");
 		if (declaration == null || declaration.inlineStorage == null)
 			throw 'TextIntent remained boxed on $target inline=$inlining';
 
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		if (root == null || root == "") root = "/tmp";
-		var stem = root + "/text-intent-" + target + "-" + inlining + "-" + Std.random(0x7fffffff),
+		var stem = root + "/text-intent-" + target + "-" + inlining + "-" + SystemRandom.next(0x7fffffff),
 			module = stem + (target == "hl" ? ".hl" : ".wasm");
 		if (target == "hl") {
 			var program = result.ir, paths = [for (count in [8, 1024]) stem + "-" + count + ".json"];
@@ -61,22 +65,22 @@ class TextEditIntentInlineMain {
 			entry.returnValue(entry.constVoid());
 			program.functions.push(entry.finish("entry", Void, Ordinary));
 			program.entryPoint = "entry";
-			sys.io.File.saveBytes(module, new compiler.backend.hl.HlBackend().compile(program, {
+			HostFiles.writeBytes(module, new compiler.backend.hl.HlBackend().compile(program, {
 				target: HashLink,
 				debugNames: true,
 				sources: driver.sourceAnchors()
 			}).bytes);
 			var vm = TestHashLink.directory(),
-				process = new sys.io.Process(vm == null ? TestHashLink.vm() : vm + "/hl", [module]),
-				error = process.stderr.readAll().toString(),
+				process = new TestProcess(vm == null ? TestHashLink.vm() : vm + "/hl", [module]),
+				error = process.stderr.text(),
 				status = process.exitCode();
 			process.close();
 			if (status != 42) throw '$target inline=$inlining failed ($status): $error';
 			for (path in paths) {
-				var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(path));
+				var census:Dynamic = DynamicJson.parse(HostFiles.readText(path));
 				if (census.allocations != 0)
-					throw '$target inline=$inlining typed callback allocated: ${haxe.Json.stringify(census)}';
-				sys.FileSystem.deleteFile(path);
+					throw '$target inline=$inlining typed callback allocated: ${DynamicJson.stringify(census)}';
+				HostFiles.deleteFile(path);
 			}
 		} else {
 			var backendTarget:BackendTarget = target == "wasm32" ? Wasm32 : WasmGc,
@@ -87,19 +91,19 @@ class TextEditIntentInlineMain {
 					wasmGcAllocationCount: target == "wasm-gc",
 					wasmGcStress: target == "wasm32"
 				}).bytes;
-			sys.io.File.saveBytes(module, bytes);
+			HostFiles.writeBytes(module, bytes);
 			var js =
 				'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports, '
 				+ 'c=e.__allocation_count||e["haxeon.memory.allocation_count"];e["Census.prepare"]();if(global.gc)global.gc();'
 				+ 'for(const n of [8,1024]){const b=c(),r=e["Census.run"](n),a=c()-b;if(r!==n||a!==0)throw Error(JSON.stringify({n,r,a}));}'
 				+ 'if(e.main()!==42)throw Error("main result");';
-			var process = new sys.io.Process("node", ["--expose-gc", "-e", js, module]),
-				error = process.stderr.readAll().toString(),
+			var process = new TestProcess("node", ["--expose-gc", "-e", js, module]),
+				error = process.stderr.text(),
 				status = process.exitCode();
 			process.close();
 			if (status != 0) throw '$target inline=$inlining failed ($status): $error';
 		}
-		if (sys.FileSystem.exists(module)) sys.FileSystem.deleteFile(module);
-		Sys.println('PASS: $target inline=$inlining TextIntent inline, reflected callback ABI, 0 typed-call allocations at 8/1024');
+		if (HostFiles.exists(module)) HostFiles.deleteFile(module);
+		println('PASS: $target inline=$inlining TextIntent inline, reflected callback ABI, 0 typed-call allocations at 8/1024');
 	}
 }

@@ -33,37 +33,37 @@ class Main {
 
 	static function main():Void {
 		for (value in [Some("abc"), Some("abcd"), Some("xy"), Some("hello"), None])
-			Sys.println(describe(value));
-		Sys.println("calls " + calls);
-		Sys.println(size(Some("four")) + " " + size(None));
-		Sys.println(Some("ab").match(Some(_.byteLength() => 2)) + " "
+			println(describe(value));
+		println("calls " + calls);
+		println(size(Some("four")) + " " + size(None));
+		println(Some("ab").match(Some(_.byteLength() => 2)) + " "
 			+ Some("abc").match(Some(_.byteLength() => 2) | None));
 		var tuple = switch [1, "ab"] {
 			case [_ * 2 => 2, _.byteLength() => 2]: "both";
 			case [_ * 2 => 2, _]: "first";
 			case _: "none";
 		};
-		Sys.println(tuple);
+		println(tuple);
 		var person = {name: "bob", age: 3};
-		Sys.println(switch person {
+		println(switch person {
 			case {name: _.byteLength() => 3, age: age}: "three letters, " + age;
 			case _: "other";
 		});
-		Sys.println(switch [Some("ab")] {
+		println(switch [Some("ab")] {
 			case [Some(_.toUpperCase() => "AB")]: "upper";
 			case _: "no";
 		});
 		switch Some("q") {
 			case Some(_.byteLength() => 1):
-				Sys.println("statement one");
+				println("statement one");
 			case _:
-				Sys.println("statement other");
+				println("statement other");
 		}
 		switch Some([1, 2, 3]) {
 			case Some(_.length => 2 | 3) if (calls > 0):
-				Sys.println("two or three");
+				println("two or three");
 			case Some(_):
-				Sys.println("another length");
+				println("another length");
 			case None:
 		}
 	}

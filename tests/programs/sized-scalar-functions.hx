@@ -1,5 +1,7 @@
 // Sized scalars as arguments, results, class fields, static constants, captured variables, function values, interface
 // methods and Null<T> (ADR 0024 step 4).
+import runtime.DynamicAccess;
+
 interface Scaler {
 	function scale(value:Float32):Float32;
 }
@@ -59,9 +61,9 @@ function main():Int {
 	if (result + 0.5 != 16777216.5)
 		return 8;
 	var boxed:Dynamic = doubler;
-	Reflect.setField(boxed, "level", 300);
+	DynamicAccess.setField(boxed, "level", 300);
 	// A reflected Float32 or UInt8 field is a number Dynamic compares by value with an Int.
-	if (doubler.level != 44 || Reflect.field(boxed, "level") != 44 || Reflect.field(boxed, "factor") != 2)
+	if (doubler.level != 44 || DynamicAccess.field(boxed, "level") != 44 || DynamicAccess.field(boxed, "factor") != 2)
 		return 9;
 	return 42;
 }

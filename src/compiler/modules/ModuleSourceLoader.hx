@@ -7,6 +7,7 @@ import compiler.core.Paths;
 import compiler.core.QualifiedName;
 import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
+import std.regex.Regex;
 
 /** A root of a loader (`ModuleSourceLoader.roots`). */
 private typedef SourceRoot = {
@@ -71,11 +72,7 @@ class ModuleSourceLoader {
 	/** Register the compiler-owned standard library root; sources loaded from it carry trusted provenance. */
 	public function addStandardLibraryRoot(path:String):Void {
 		var normalized = directoryRoot(path, "Standard library source root");
-		var compat = normalized + "/compat";
-		var hasCompat = DiskFiles.exists(compat) && DiskFiles.isDirectory(compat);
-		addRootMapping(normalized, null, true, true, hasCompat ? "compat" : null);
-		if (hasCompat)
-			addRootMapping(directoryRoot(compat, "Standard library compatibility source root"), null, true, true, null);
+		addRootMapping(normalized, null, true, true);
 	}
 
 	public function addPackageRoot(packageName:String, path:String, dependency = false):Void {
@@ -195,6 +192,9 @@ class ModuleSourceLoader {
 		for (root in loader.roots)
 			loader.visitDirectory(root.path, "", root.packagePrefix, matches, seen, visit, [], root.excludedSubdir);
 	}
+
+	static final PACKAGE_SEGMENT = Regex.compile("^[a-z_][a-zA-Z0-9_]*$").unwrap();
+	static final MODULE_FILE = Regex.compile("^([a-zA-Z_][a-zA-Z0-9_]*)\\.hx$").unwrap();
 
 	/**
 	 * Session-persistent cache split by root provenance and shared across `copy()` snapshots:
@@ -437,17 +437,15 @@ class ModuleSourceLoader {
 		if (entries == null)
 			return;
 		ancestors.push(real);
-		var packageSegment = ~/^[a-z_][a-zA-Z0-9_]*$/,
-			moduleFile = ~/^([a-zA-Z_][a-zA-Z0-9_]*)\.hx$/,
-			prefix = packageName.isEmpty() ? "" : packageName + ".";
+		var prefix = packageName.isEmpty() ? "" : packageName + ".";
 		for (entry in entries.order) {
 			var path = directory + "/" + entry;
-			if (packageSegment.match(entry) && DiskFiles.isDirectory(path)) {
+			if (PACKAGE_SEGMENT.isMatch(entry) && DiskFiles.isDirectory(path)) {
 				if (packageName.isEmpty() && excludedSubdir != null && entry == excludedSubdir)
 					continue;
 				scanDirectoryTexts(path, prefix + entry, packageRoot, seen, visit, ancestors, null, mutableRoot);
-			} else if (entry != "import.hx" && moduleFile.match(entry) && !DiskFiles.isDirectory(path)) {
-				var relative = prefix + moduleFile.matched(1);
+			} else if (entry != "import.hx" && MODULE_FILE.isMatch(entry) && !DiskFiles.isDirectory(path)) {
+				var relative = prefix + entry.removeSuffix(".hx");
 				var names = packageRoot == null ? [relative] : [packageRoot + "." + relative];
 				if (packageRoot != null && relative.startsWith(packageRoot + "."))
 					names.push(relative);
@@ -479,17 +477,15 @@ class ModuleSourceLoader {
 		if (entries == null)
 			return;
 		ancestors.push(real);
-		var packageSegment = ~/^[a-z_][a-zA-Z0-9_]*$/,
-			moduleFile = ~/^([a-zA-Z_][a-zA-Z0-9_]*)\.hx$/,
-			prefix = packageName.isEmpty() ? "" : packageName + ".";
+		var prefix = packageName.isEmpty() ? "" : packageName + ".";
 		for (entry in entries.order) {
 			var path = directory + "/" + entry;
-			if (packageSegment.match(entry) && DiskFiles.isDirectory(path)) {
+			if (PACKAGE_SEGMENT.isMatch(entry) && DiskFiles.isDirectory(path)) {
 				if (packageName.isEmpty() && excludedSubdir != null && entry == excludedSubdir)
 					continue;
 				visitDirectory(path, prefix + entry, packageRoot, matches, seen, visit, ancestors, null);
-			} else if (entry != "import.hx" && moduleFile.match(entry) && !DiskFiles.isDirectory(path)) {
-				var relative = prefix + moduleFile.matched(1);
+			} else if (entry != "import.hx" && MODULE_FILE.isMatch(entry) && !DiskFiles.isDirectory(path)) {
+				var relative = prefix + entry.removeSuffix(".hx");
 				var names = packageRoot == null ? [relative] : [packageRoot + "." + relative];
 				if (packageRoot != null && relative.startsWith(packageRoot + "."))
 					names.push(relative);
@@ -520,7 +516,7 @@ class ModuleSourceLoader {
 			if (root.isStandardLibrary && root.packagePrefix == null)
 				loader.visitDirectory(root.path, "", null, _ -> true, seen, state -> if (available(state.source))
 					names.push(state.name), [], root.excludedSubdir);
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
@@ -604,7 +600,7 @@ class ModuleSourceLoader {
 					result.push(moduleName);
 			}
 		}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 

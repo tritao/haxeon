@@ -71,25 +71,25 @@ class Holder<T> {
 class Concrete {
 	public static function run():Void {
 		var node = new Node("a");
-		Sys.println(node.replace("b") + node.data);
+		println(node.replace("b") + node.data);
 		var linked = new Node(1).link(new Node(2));
-		Sys.println(linked.data + linked.following());
+		println(linked.data + linked.following());
 		var paired = Node.pair(1.5, 2.5);
-		Sys.println(paired.data + paired.following());
+		println(paired.data + paired.following());
 		var box = new Box(3, "three");
-		Sys.println(box.swap("drei") + " " + box.value + " " + box.key);
+		println(box.swap("drei") + " " + box.value + " " + box.key);
 	}
 }
 
 class Main {
 	static function main() {
 		var holder = new Holder<Int>();
-		Sys.println(holder.wrap(42).data);
+		println(holder.wrap(42).data);
 		var chain = holder.chain(1, 2);
-		Sys.println(chain.data + chain.following());
+		println(chain.data + chain.following());
 		var strings = new Holder<String>();
 		var box = strings.boxed("k", "v");
-		Sys.println(box.key + box.swap("w") + box.value);
+		println(box.key + box.swap("w") + box.value);
 		Concrete.run();
 	}
 }

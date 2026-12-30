@@ -31,7 +31,7 @@ class AnonymousConformanceMain {
 		accepted('function main():Int { var map = new Map<{x:Int}, String>(); map.set({x:1}, "a"); var count = 0; for (_ in map.keys()) count++; return count; }');
 		// A handwritten hash of a struct may read a structure field: only synthesis needs the field's conformance.
 		accepted('struct Key implements Hashable { public final at:{x:Int}; public function new(at:{x:Int}) this.at = at; public function equals(other:Key):Bool return at.x == other.at.x; public function hash():Int return at.x; } function main():Int return std.Hashing.hash(new Key({x:1}));');
-		Sys.println("PASS: structures conform to neither Equatable nor Hashable, and key identity maps");
+		println("PASS: structures conform to neither Equatable nor Hashable, and key identity maps");
 	}
 
 	static function diagnosticOf(source:String):Null<CompileError> {

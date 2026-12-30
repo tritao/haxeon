@@ -1,19 +1,19 @@
-import sys.thread.Lock;
-import sys.thread.Thread;
+import std.thread.Semaphore;
+import std.thread.Thread;
 
 // A counting lock passes each release to one waiter, before or after it waits, and times out without one.
 function main():Int {
-	var early = new Lock();
+	var early = new Semaphore();
 	early.release();
-	if (!early.wait(0.0))
+	if (!early.tryAcquire(0.0))
 		return 1;
-	if (early.wait(0.01))
+	if (early.tryAcquire(0.01))
 		return 2;
-	var done = new Lock();
+	var done = new Semaphore();
 	for (_ in 0...4)
-		Thread.create(() -> done.release());
+		Thread.spawn("worker", () -> done.release());
 	for (_ in 0...4)
-		if (!done.wait(5.0))
+		if (!done.tryAcquire(5.0))
 			return 3;
 	return 42;
 }

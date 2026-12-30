@@ -1,9 +1,11 @@
 // Values the runtime's own natives store into blocks of the collector's while they allocate more (native/runtime), for
 // test-gc-young-natives.sh: a collection in the middle of one makes the block old, so each store must go through the write
 // barrier or the next young collection frees what was stored. Run alone, it only checks the values.
+import std.Exception;
 import std.RuntimeError;
 import std.fs.Files;
 import std.fs.Path;
+import std.process.Environment;
 
 class Holder {
 	public final items:Array<Int> = [];
@@ -52,7 +54,7 @@ class Main {
 	}
 
 	static function main():Void {
-		var directory = Path.of(Sys.args()[0]), files = 300;
+		var directory = Path.of(Environment.arguments()[0]), files = 300;
 		for (index in 0...files)
 			Files.writeText(directory.join(fileName(index)), "").unwrap();
 		for (round in 0...12) {
@@ -61,6 +63,6 @@ class Main {
 				failure("text");
 			texts(round);
 		}
-		Sys.println('runtime stores checked ${kept.length}');
+		println('runtime stores checked ${kept.length}');
 	}
 }

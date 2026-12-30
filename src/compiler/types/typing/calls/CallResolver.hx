@@ -669,31 +669,6 @@ class CallResolver {
 		return MemberAccess.methodInfo(session, className, name);
 
 	/**
-	 * The call of the generic intrinsic `intrinsic` (`Type.createInstance`) as a call of `callee`, the library function that
-	 * runs it (`runtime.ClassOf.createInstance`), whose signature is the intrinsic's: the call is checked against the
-	 * intrinsic, so its errors name the function written, and `callee` is specialized for it.
-	 */
-	public function typeIntrinsicCallAsId(intrinsic:String, callee:String, arguments:AstExprList, span:SourceSpan,
-			scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
-		var signature = session.signatures.required(intrinsic),
-			parameters = BodyTyper.functionTypeParameters(signature),
-			preset:Map<String, CompilerType> = [],
-			written = callArguments.bindTypeArguments(intrinsic, parameters, preset, span);
-		if (!written && expectedType != null && !TypeRelations.equals(expectedType, TVoid))
-			genericInstantiation.inferTypeParameters(signature.result, expectedType, parameters, preset, span);
-		var prepared = callArguments.typeGenericCallArgumentsId(signature, arguments, scope, span, null, preset,
-			written, intrinsic),
-			expected = genericInstantiation.instantiateExpandedId(intrinsic, signature, prepared.argumentIds, span,
-				scope, prepared.substitutions),
-			typed = [
-				for (index in 0...prepared.argumentIds.length)
-					bodyTyper.coerceArgumentId(prepared.argumentIds[index], expected[index], intrinsic, index + 1)
-			];
-		return genericInstantiation.specializeId(callee, session.signatures.required(callee), typed, span, scope, null,
-			true, prepared.substitutions);
-	}
-
-	/**
 	 * A call of a generic extern function: the native has one signature, its type parameters erased (`ExternTyper`), so the
 	 * call passes its arguments as that signature takes them and reads the result back as the type the call instantiates. The
 	 * conversions are the compiler's, not the program's: a value read back is one the program gave the native as that type.

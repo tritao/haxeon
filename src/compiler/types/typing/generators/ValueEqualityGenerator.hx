@@ -73,7 +73,7 @@ class ValueEqualityGenerator {
 		// Discover the full helper graph from source requests before typing any generated helper, so the nested helpers are
 		// requested even where the helper that compares them is kept as the last build made it.
 		var roots = [for (name in session.programOutput.requests.byKind().valueEqualities.keys()) name];
-		roots.sort(Reflect.compare);
+		std.Comparison.sort(roots);
 		var seen:Map<String, Bool> = [];
 		for (name in roots) {
 			var root = session.programOutput.requests.byKind().valueEqualities.get(name);
@@ -87,7 +87,7 @@ class ValueEqualityGenerator {
 			];
 			if (pending.length == 0)
 				break;
-			pending.sort(Reflect.compare);
+			std.Comparison.sort(pending);
 			for (name in pending) {
 				var requested = session.programOutput.requests.byKind().valueEqualities.get(name);
 				if (requested == null)
@@ -109,7 +109,7 @@ class ValueEqualityGenerator {
 			}
 		}
 		var names = [for (name in generated.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return [for (name in names) generated.get(name)
 			?? throw new InternalError('Missing generated equality helper "$name"')];
 	}

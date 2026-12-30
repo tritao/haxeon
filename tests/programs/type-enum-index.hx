@@ -8,12 +8,12 @@ enum Shape {
 function main():Int {
 	var shapes = [Square, Circle(3), Triangle(1, 2)];
 	var checks = [
-		Type.enumIndex(Circle(9)) == 0,
-		Type.enumIndex(Square) == 1,
-		Type.enumIndex(Triangle(1, 1)) == 2,
-		Type.enumIndex(shapes[0]) == 1,
-		Type.enumIndex(shapes[1]) == 0,
-		Type.enumIndex(shapes[2]) == 2
+		runtime.EnumOf.enumIndex(Circle(9)) == 0,
+		runtime.EnumOf.enumIndex(Square) == 1,
+		runtime.EnumOf.enumIndex(Triangle(1, 1)) == 2,
+		runtime.EnumOf.enumIndex(shapes[0]) == 1,
+		runtime.EnumOf.enumIndex(shapes[1]) == 0,
+		runtime.EnumOf.enumIndex(shapes[2]) == 2
 	];
 	for (index in 0...checks.length)
 		if (!checks[index])

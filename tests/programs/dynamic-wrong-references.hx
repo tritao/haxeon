@@ -1,4 +1,5 @@
-import haxe.io.Bytes;
+import runtime.DynamicAccess;
+import std.bytes.Bytes;
 
 // A Dynamic that is no array, bytes, function or instance of the type it is stored or converted to throws an exception a `catch`
 // receives, on every target. Wasm32 once stored any value in an array or bytes field, whose reads then took the value's memory
@@ -159,7 +160,7 @@ function kinds():Map<String, Dynamic>
 /** Every kind but `accepted` is refused by the field, set by reflection, which keeps its value. */
 function fieldRefuses(field:String, accepted:String):Bool {
 	for (kind => value in kinds()) {
-		var holder = new Holder(), refused = refuses(() -> Reflect.setField(holder, field, value));
+		var holder = new Holder(), refused = refuses(() -> DynamicAccess.setField(holder, field, value));
 		if (refused == (kind == accepted) || refused && !holder.untouched())
 			return false;
 	}
@@ -179,7 +180,7 @@ function reflectedStores():Int {
 	if (!fieldRefuses("point", "struct")) return 13;
 	if (!fieldRefuses("text", "string")) return 15;
 	for (kind => value in kinds())
-		if (refuses(() -> Reflect.setField(new Holder(), "shape", value)) == (kind == "enum" || kind == "case"))
+		if (refuses(() -> DynamicAccess.setField(new Holder(), "shape", value)) == (kind == "enum" || kind == "case"))
 			return 16;
 	return fieldRefuses("call", "function") && fieldRefuses("maybeCall", "function") ? 0 : 14;
 }
@@ -206,7 +207,7 @@ function dynamicStores():Int {
 /** Arrays of each element type, by a name for it. */
 function arrays():Map<String, Dynamic> {
 	var ints:Array<Int> = [4, 5], floats:Array<Float> = [1.5, 2.5], strings:Array<String> = ["x", "y"];
-	var bools:Array<Bool> = [true], wide:Array<haxe.Int64> = [haxe.Int64.ofInt(6)], shapes:Array<Shape> = [Circle(1)];
+	var bools:Array<Bool> = [true], wide:Array<std.Int64> = [std.Int64.ofInt(6)], shapes:Array<Shape> = [Circle(1)];
 	var nodes:Array<Node> = [new Node(9)], points:Array<Point> = [new Point(0.5, 1.5)];
 	var nestedInts:Array<Array<Int>> = [[7]], nestedStrings:Array<Array<String>> = [["z"]];
 	return [
@@ -229,16 +230,16 @@ function arrayElements():Int {
 		for (kind => value in arrays()) {
 			var holder = new Holder(), d:Dynamic = holder;
 			if (kind == field) {
-				Reflect.setField(d, field, value);
-				if (Reflect.field(d, field).length != value.length) return 1;
-			} else if (!refusesCast(() -> Reflect.setField(d, field, value)) || !holder.untouched())
+				DynamicAccess.setField(d, field, value);
+				if (DynamicAccess.field(d, field).length != value.length) return 1;
+			} else if (!refusesCast(() -> DynamicAccess.setField(d, field, value)) || !holder.untouched())
 				return 2;
 		}
 	var strings = arrays()["strings"], floats = arrays()["floats"], ints = arrays()["ints"];
 	for (made in 0...3) {
 		var plain:Plain = made == 0 ? new Plain() : made == 1 ? new Extended() : new Unguarded(), d:Dynamic = plain;
 		if (!refusesCast(() -> d.ints = floats) || !refusesCast(() -> d.maybeInts = strings)) return 3;
-		if (made > 0 && (!refusesCast(() -> d.names = ints) || Reflect.field(d, "names")[0] != "a")) return 4;
+		if (made > 0 && (!refusesCast(() -> d.names = ints) || DynamicAccess.field(d, "names")[0] != "a")) return 4;
 		var maybeInts = plain.maybeInts;
 		if (plain.ints[1] != 2 || maybeInts == null || maybeInts[0] != 3) return 5;
 		d.ints = ints;
@@ -253,7 +254,7 @@ function arrayElements():Int {
 	if (record.ints[1] != 5) return 9;
 	var generic = new Generic<Int>([1, 2]), genericView:Dynamic = generic;
 	if (!refusesCast(() -> genericView.values = strings) || !refusesCast(() -> genericView.values = floats)
-		|| !refusesCast(() -> Reflect.setField(generic, "values", floats)) || generic.values[1] != 2) return 10;
+		|| !refusesCast(() -> DynamicAccess.setField(generic, "values", floats)) || generic.values[1] != 2) return 10;
 	genericView.values = ints;
 	if (generic.values[1] != 5) return 10;
 	var boxed:Dynamic = new Lists([1], ["a"]);
@@ -273,10 +274,10 @@ function arrayElements():Int {
 function genericElements():Int {
 	var ints:Array<Int> = [5, 6], floats:Array<Float> = [1.5], names:Array<String> = ["n"];
 	function takesOnlyInts(view:Dynamic, field:String):Bool {
-		if (!refusesCast(() -> Reflect.setField(view, field, floats))
-			|| !refusesCast(() -> Reflect.setField(view, field, names))) return false;
-		Reflect.setField(view, field, ints);
-		return Reflect.field(view, field) == ints;
+		if (!refusesCast(() -> DynamicAccess.setField(view, field, floats))
+			|| !refusesCast(() -> DynamicAccess.setField(view, field, names))) return false;
+		DynamicAccess.setField(view, field, ints);
+		return DynamicAccess.field(view, field) == ints;
 	}
 	if (!takesOnlyInts(new Generic<Int>([1]), "values") || !takesOnlyInts(new Generic<Int>([1]), "maybe")) return 1;
 	// The base's `T` is what the class extends it with.
@@ -299,24 +300,25 @@ function genericElements():Int {
 	deep.nested = rows;
 	if (!refusesCast(() -> deep.nested = columns) || deep.nested != rows) return 8;
 	// A copy is made with the same type arguments, and neither lists more fields than the class declares.
-	final copied:Dynamic = Reflect.copy(new Generic<Int>([1]));
-	if (!takesOnlyInts(copied, "values") || Reflect.fields(copied).length != 3) return 9;
+	final copied:Dynamic = DynamicAccess.copy(new Generic<Int>([1]));
+	if (!takesOnlyInts(copied, "values") || DynamicAccess.fields(copied).length != 3) return 9;
 	deep.maybe = null;
-	return Reflect.fields(new Integers()).length == 3 && Reflect.fields(new Placed<Int>()).length == 2 ? 0 : 10;
+	return DynamicAccess.fields(new Integers()).length == 3 && DynamicAccess.fields(new Placed<Int>()).length == 2
+		? 0 : 10;
 }
 
 /** A nullable function field takes null and a function of its arity; no function field takes one of another. */
 function functionFields():Int {
 	for (made in 0...2) {
 		var d:Dynamic = made == 0 ? new Holder() : new Plain();
-		Reflect.setField(d, "maybeCall", null);
-		if (Reflect.field(d, "maybeCall") != null) return 1;
+		DynamicAccess.setField(d, "maybeCall", null);
+		if (DynamicAccess.field(d, "maybeCall") != null) return 1;
 		d.maybeCall = (value:Int) -> value * 5;
 		if (d.maybeCall(2) != 10) return 2;
 		if (!refuses(() -> d.maybeCall = (left:Int, right:Int) -> left) || d.maybeCall(2) != 10) return 3;
 		d.maybeCall = null;
 		if (d.maybeCall != null) return 4;
-		if (!refuses(() -> d.call = null) || !refuses(() -> Reflect.setField(d, "call", null))) return 5;
+		if (!refuses(() -> d.call = null) || !refuses(() -> DynamicAccess.setField(d, "call", null))) return 5;
 		if (!refuses(() -> d.call = (left:Int, right:Int) -> left) || d.call(1) != 2) return 6;
 	}
 	return 0;

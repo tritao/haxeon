@@ -66,10 +66,10 @@ class KeptDemandScanMain {
 			throw 'the first build read ${cold.metrics.scannedBodies} bodies, expected every one the program reaches';
 		// `User.use` reads the signature that changed and is typed again; its body is the one the first build scanned.
 		files.set("Lib.hx",
-			StringTools.replace(libSource, "a(x:Int):Int return x + 1", "a(x:Int, y:Int = 0):Int return x + y + 1"));
+			libSource.replace("a(x:Int):Int return x + 1", "a(x:Int, y:Int = 0):Int return x + y + 1"));
 		step(compiler, files, check, "a signature its caller reads changes", 1, 2);
 		// The caller's own body changes: it is read again, and no other.
-		files.set("User.hx", StringTools.replace(userSource, "Lib.a(1) + Helper.h()", "Lib.a(1) + Helper.unused()"));
+		files.set("User.hx", userSource.replace("Lib.a(1) + Helper.h()", "Lib.a(1) + Helper.unused()"));
 		step(compiler, files, check, "the caller names another function", 1, 1);
 		// The signature changes back while the caller keeps its new body: the scan the last build kept of it is followed.
 		files.set("Lib.hx", libSource);
@@ -78,7 +78,7 @@ class KeptDemandScanMain {
 		files.set("User.hx", "\n" + (files.get("User.hx") ?? ""));
 		step(compiler, files, check, "a module's functions move a line", 2, 2);
 		// A signature the module's other function reads, after the move: that function is typed again and not read.
-		files.set("Lib.hx", StringTools.replace(libSource, "b():Int return 2", "b(k:Int = 5):Int return 2 + k"));
+		files.set("Lib.hx", libSource.replace("b():Int return 2", "b(k:Int = 5):Int return 2 + k"));
 		step(compiler, files, check, "another signature changes after the move", 1, 2);
 	}
 
@@ -97,12 +97,12 @@ class KeptDemandScanMain {
 			throw "the session packed bodies twice with no build between";
 		// `Long.sum` reads the signature that changes: it is typed again, from the body the session holds packed.
 		files.set("Lib.hx",
-			StringTools.replace(libSource, "a(x:Int):Int return x + 1", "a(x:Int, y:Int = 0):Int return x + y + 1"));
+			libSource.replace("a(x:Int):Int return x + 1", "a(x:Int, y:Int = 0):Int return x + y + 1"));
 		step(compiler, files, check, "a packed body is typed again", 1, 3);
 		if (compiler.state.packBodies() <= 0)
 			throw "the body the build read was not held packed again";
 		files.set("Long.hx",
-			StringTools.replace(files.get("Long.hx") ?? "", "var total = 0;", "var total = values.length;"));
+			(files.get("Long.hx") ?? "").replace("var total = 0;", "var total = values.length;"));
 		step(compiler, files, check, "a packed body changes", 1, 1);
 	}
 
@@ -119,7 +119,7 @@ class KeptDemandScanMain {
 		];
 		var compiler = newCompiler(files, true);
 		compiler.compile("Main");
-		files.set("Base.hx", StringTools.replace(baseSource, "new(v:Int)", "new(v:Int, ?label:String)"));
+		files.set("Base.hx", baseSource.replace("new(v:Int)", "new(v:Int, ?label:String)"));
 		step(compiler, files, true, "the base's constructor takes another argument", 0, 1);
 		files.set("Base.hx", baseSource);
 		step(compiler, files, true, "the base's constructor changes back", 0, 1);
@@ -190,6 +190,6 @@ class KeptDemandScanMain {
 		inheritedConstructorMoves(false);
 		inheritedConstructorMoves(true);
 		fieldMetadataDemand();
-		Sys.println("PASS: the demand walk reads a body it typed again only when the body changed, from the packed body the session holds");
+		println("PASS: the demand walk reads a body it typed again only when the body changed, from the packed body the session holds");
 	}
 }

@@ -45,18 +45,18 @@ class Column<T> extends Base {
 class Main {
 	static function main() {
 		var ints = new Column<Int>((a, b) -> a % 10 == b % 10);
-		Sys.println(ints.put(0, 3) + " " + ints.put(0, 13) + " " + ints.put(0, 4) + " " + ints.at(0));
+		println(ints.put(0, 3) + " " + ints.put(0, 13) + " " + ints.put(0, 4) + " " + ints.at(0));
 		var strings = new Column<String>((a, b) -> a.toLowerCase() == b.toLowerCase());
-		Sys.println(strings.put(1, "a") + " " + strings.put(1, "A") + " " + strings.put(1, "b"));
+		println(strings.put(1, "a") + " " + strings.put(1, "A") + " " + strings.put(1, "b"));
 		var first = new Item("x");
 		var items = new Column<Item>((a, b) -> a.name == b.name);
 		var kept = items.put(0, first);
-		Sys.println((items.put(0, new Item("x")) == first) + " " + (items.put(0, new Item("y")) == first) + " "
+		println((items.put(0, new Item("x")) == first) + " " + (items.put(0, new Item("y")) == first) + " "
 			+ kept.name);
 		var arrays = new Column<Array<Int>>((a, b) -> a.length == b.length);
 		var list = [1, 2];
-		Sys.println((arrays.put(0, [3, 4]) == list) + " " + arrays.at(0).length);
+		println((arrays.put(0, [3, 4]) == list) + " " + arrays.at(0).length);
 		var base:Base = ints;
-		Sys.println(base.describe(0) + "; " + strings.describe(1) + "; " + new Base().describe(2));
+		println(base.describe(0) + "; " + strings.describe(1) + "; " + new Base().describe(2));
 	}
 }

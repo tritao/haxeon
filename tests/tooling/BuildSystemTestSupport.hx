@@ -11,6 +11,7 @@ import project.sources.PathSourceAcquirer;
 import project.sources.SourceAcquirer;
 import runtime.SystemRandom;
 import runtime.ValueText;
+import std.Exception;
 import std.fs.FileTree;
 import std.fs.Files;
 import std.time.Clock;

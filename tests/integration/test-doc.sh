@@ -319,11 +319,10 @@ import sys
 
 model = json.load(open(sys.argv[1]))
 described = set(model["described"])
-for module in ["StringTools", "haxe.io.Bytes", "std.reactive.Signal", "std.toml.TomlTable"]:
+for module in ["std.bytes.Bytes", "std.reactive.Signal", "std.toml.TomlTable"]:
     assert module in described, module
 assert not [module for module in described if module.startswith("runtime.wasm.")], "the Wasm host interface was described"
 types = {entry["path"]: entry for entry in model["types"]}
-assert (types["StringTools"]["package"], types["StringTools"]["source"]["position"]["file"]) == (None, "stdlib/compat/StringTools.hx")
 assert types["std.toml.TomlTable"]["source"]["position"]["file"] == "stdlib/std/toml/TomlTable.hx"
 assert sys.argv[2] not in open(sys.argv[1]).read(), "this machine's path is in the description"
 PY

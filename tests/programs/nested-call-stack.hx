@@ -1,6 +1,8 @@
 // The stack of an exception thrown three calls deep, and of a caught one, names every Haxe frame with the line of its call,
 // whichever calls a backend inlined.
 
+import std.StackTrace;
+
 class Shapes {
 	public var total = 0;
 
@@ -34,13 +36,13 @@ function step(value:Int):Int
 
 function frames():String {
 	var names = [];
-	for (item in haxe.CallStack.exceptionStack())
-		switch item {
-			case FilePos(Method(type, method), file, line): names.push('$type.$method:$line');
-			case FilePos(LocalFunction(_), file, line): names.push('local:$line');
-			case FilePos(_, file, line): names.push('$file:$line');
-			default: names.push("?");
-		}
+	for (frame in StackTrace.exceptionStack())
+		if (frame.method == null)
+			names.push("?");
+		else if (frame.file == null)
+			names.push('${frame.className}.${frame.method}');
+		else
+			names.push('${frame.className}.${frame.method}:${frame.line}');
 	return names.join(" < ");
 }
 
@@ -49,17 +51,17 @@ function main():Int {
 	var result = 0;
 	try {
 		result = outer(shapes, 1) + outer(shapes, 2);
-	} catch (error:String) {
-		Sys.println('$error: ${frames()}');
+	} catch (error:Exception) {
+		println('${error.message}: ${frames()}');
 	}
-	Sys.println('total ${shapes.total}');
+	println('total ${shapes.total}');
 	var sum = 0;
 	try {
 		for (value in 0...20)
 			sum += step(value);
-	} catch (error:String) {
-		Sys.println('$error: ${frames()}');
+	} catch (error:Exception) {
+		println('${error.message}: ${frames()}');
 	}
-	Sys.println('sum $sum');
+	println('sum $sum');
 	return result == 0 ? 42 : 1;
 }

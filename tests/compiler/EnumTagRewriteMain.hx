@@ -6,6 +6,7 @@ import compiler.ir.IrPosition;
 import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrEnumTagStorage;
+import runtime.ValueText;
 
 /** Tag storage rewrites only the values and escapes that change representation. */
 @:access(compiler.ir.passes.enums.IrInlineEnumEligibility)
@@ -105,9 +106,9 @@ class EnumTagRewriteMain {
 		try
 			IrEnumTagStorage.verifyFunction(malformed.functions[0], name -> false)
 		catch (error:Dynamic)
-			message = Std.string(error);
+			message = ValueText.of(error);
 		if (!message.contains('requires a payload-free enum "Missing"'))
 			throw "Allocation-free verification skipped an invalid phi edge type";
-		Sys.println("PASS: 1,000/4,000 unrelated functions retain their IR; escapes are stable; descriptor and phi checks remain complete");
+		println("PASS: 1,000/4,000 unrelated functions retain their IR; escapes are stable; descriptor and phi checks remain complete");
 	}
 }

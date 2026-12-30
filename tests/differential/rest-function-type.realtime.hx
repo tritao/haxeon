@@ -16,12 +16,12 @@ class Main {
 
 	static function main():Void {
 		var f:(...Int) -> Int = sum;
-		Sys.println(f(1, 2) + " " + f() + " " + apply(sum));
+		println(f(1, 2) + " " + f() + " " + apply(sum));
 		var named:(...values:Int) -> Int = sum;
-		Sys.println(named(4, 5));
+		println(named(4, 5));
 		var numbers = [7, 8];
-		Sys.println(f(...numbers));
+		println(f(...numbers));
 		var labelled:(String,...Int) -> String = label;
-		Sys.println(labelled("n", 1, 2));
+		println(labelled("n", 1, 2));
 	}
 }

@@ -9,7 +9,7 @@ class Key {
 }
 
 function main():Int {
-	var map = new haxe.ds.ObjectMap<Key, Int>();
+	var map = new runtime.ObjectMap<Key, Int>();
 	map.set(new Key(40), 2);
 	var total = 0;
 	for (key => value in map)

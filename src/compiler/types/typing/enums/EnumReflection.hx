@@ -76,7 +76,7 @@ class EnumReflection {
 				var storedId = b.emitEnumFieldId(held.local, constructor, field,
 					session.representation.enumStorageType(enumDecl.typeParameters, parameter, type), span);
 				b.pushExpr(bodyTyper.coerceId(session.representation.boundaryCastId(b, storedId, semantic), TDynamic,
-					"Type.enumParameters argument", DiagnosticCode.ASSIGNMENT_OR_BINDING));
+					"EnumOf.enumParameters argument", DiagnosticCode.ASSIGNMENT_OR_BINDING));
 			}
 			var count = b.exprStack.length - valMark;
 			return b.emitArrayLiteralIds(b.commitExprs(valMark), count, result, span);

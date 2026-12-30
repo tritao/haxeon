@@ -72,10 +72,8 @@ if [[ -n "$c_bootstrap_out" ]]; then
 		--target=hlc \
 		--build-mode=release \
 		--entry=compiler.driver.CompilerMain \
-		--compat=haxe \
 		--root=src \
 		--root=stdlib \
-		--root=stdlib/compat \
 		--sources-file="$sources_file" \
 		--output="$c_stage")
 	mkdir -p "$(dirname "$c_bootstrap_out")"

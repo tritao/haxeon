@@ -155,7 +155,7 @@ class ExpressionNativeDescriptorTyper {
 				&& !hasMetadata(session.classDecls.get(name).metadata, compiler.types.analysis.BorrowedViews.METADATA))
 				name
 		];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var descriptors:Array<NativeTypeDescriptorData> = [];
 		for (name in names) {
 			var declaration = session.classDecls.get(name),
@@ -483,7 +483,7 @@ class ExpressionNativeDescriptorTyper {
 			case KFloatToInt:
 				var innerId = b.exprArg0At(id);
 				switch b.exprKindAt(innerId) {
-					case KFloatLiteral: IntValue(Std.int(b.floatAt(b.exprArg0At(innerId))));
+					case KFloatLiteral: IntValue(Math.trunc(b.floatAt(b.exprArg0At(innerId))));
 					case _: invalidAnnotationConstant(annotation);
 				}
 			case _: invalidAnnotationConstant(annotation);
@@ -651,7 +651,7 @@ class ExpressionNativeDescriptorTyper {
 				values.push(identity);
 			}
 		}
-		values.sort(Reflect.compare);
+		std.Comparison.sort(values);
 		return values;
 	}
 

@@ -4,9 +4,9 @@ class Main {
 		var code = 1;
 		switch [code, code] {
 			case [1, 2]:
-				Sys.println("one, two");
+				println("one, two");
 			case [_, 3]:
-				Sys.println("three");
+				println("three");
 		}
 	}
 }

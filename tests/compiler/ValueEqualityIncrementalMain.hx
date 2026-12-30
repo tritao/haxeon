@@ -29,6 +29,6 @@ class ValueEqualityIncrementalMain {
 			"class Record { public var x:Int; public var y:Int; public function new(seed:Int) { x = seed % 2; y = seed; } }");
 		if (new IrInterpreter(declared.compile("Main").ir).run("Main.main") != 2)
 			throw "class identity changed after a field layout edit";
-		Sys.println("PASS: value equality follows incremental changes to its fields");
+		println("PASS: value equality follows incremental changes to its fields");
 	}
 }

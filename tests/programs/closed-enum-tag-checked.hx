@@ -35,7 +35,7 @@ function main():Int {
 	try {
 		if (Strict.code(holder.color) == 1)
 			return 1;
-	} catch (error:haxe.Exception) {
+	} catch (error:Exception) {
 		caught = 30;
 	}
 	holder.color = Green;

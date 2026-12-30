@@ -23,7 +23,7 @@ class ArrayLookupContextMain {
 		run(result, valid);
 		run(result, "import b.Other; " + valid);
 		for (method in ["indexOf", "contains"]) {
-			var invalid = StringTools.replace(valid, method + "(Present)", method + "(b.Other.Present)");
+			var invalid = valid.replace(method + "(Present)", method + "(b.Other.Present)");
 			for (candidate in [result, compiler()]) {
 				candidate.update("Main.hx", invalid);
 				var rejected = false;
@@ -39,6 +39,6 @@ class ArrayLookupContextMain {
 			}
 		}
 		run(result, valid);
-		Sys.println("PASS: array indexOf/contains contextual enum typing, runtime and incremental rejection");
+		println("PASS: array indexOf/contains contextual enum typing, runtime and incremental rejection");
 	}
 }

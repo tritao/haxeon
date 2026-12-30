@@ -5,6 +5,7 @@ import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+import runtime.ValueText;
 
 /** Representation decisions must agree across targets, even where pointers and scalar words differ. */
 class InlineEnumLayoutMain {
@@ -15,7 +16,7 @@ class InlineEnumLayoutMain {
 		};
 
 	static function pointerObjects(bits:Int):Array<IrObject> {
-		var size = Std.int(bits / 8);
+		var size = Math.trunc(bits / 8);
 		return [for (count in [8, 9]) {
 			name: count == 8 ? "EightPointers" : "NinePointers", isValue: true, base: null, interfaces: [], methods: [],
 			nativeLayout: {
@@ -143,13 +144,13 @@ class InlineEnumLayoutMain {
 				throw "a one-case scalar payload must use the same tag and lane layout";
 			if (target != HashLink) {
 				var missingCanonical = new IrInlineEnumLayout(enums, physicalObjects, bits, target), error = "";
-				try missingCanonical.shape("FlatPointers") catch (caught:Dynamic) error = Std.string(caught);
+				try missingCanonical.shape("FlatPointers") catch (caught:Dynamic) error = ValueText.of(caught);
 				if (!error.contains(IrInlineEnumLayout.CANONICAL_ABI) || !error.contains("NinePointers"))
 					throw "target-specific Flat offsets must never determine enum eligibility";
 			}
 			var error = "";
 			try new IrInlineEnumLayout(enums, physicalObjects, bits, target,
-				objects) catch (caught:Dynamic) error = Std.string(caught);
+				objects) catch (caught:Dynamic) error = ValueText.of(caught);
 			if (error != 'Missing canonical value object "EightPointers" for inline enum classification')
 				throw "a missing canonical struct must not silently become a reference leaf";
 			var boxed = layout.shape("BoxedChild");
@@ -158,7 +159,7 @@ class InlineEnumLayoutMain {
 			var generated = layout.generatedObjects(),
 				names = [for (object in generated) object.name],
 				sorted = names.copy();
-			sorted.sort(Reflect.compare);
+			std.Comparison.sort(sorted);
 			if (names.join(",") != sorted.join(",")) throw "generated declarations must have deterministic order";
 			if (!IrVerifier.sameType(layout.payloadType(Nullable(Enum(SymbolTable.intern("Paint")))), value))
 				throw "null uses tag zero rather than an additional optional wrapper";
@@ -176,6 +177,6 @@ class InlineEnumLayoutMain {
 		var rejected = false;
 		try lanes.shape(I64, 32) catch (_:Dynamic) rejected = true;
 		if (!rejected) throw "a word must hold its widest scalar leaf";
-		Sys.println("PASS: inline enum layout decisions agree across all targets");
+		println("PASS: inline enum layout decisions agree across all targets");
 	}
 }

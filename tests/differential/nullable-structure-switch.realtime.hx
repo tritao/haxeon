@@ -18,11 +18,11 @@ class Main {
 	}
 
 	static function main() {
-		Sys.println(described({label: "x"}));
-		Sys.println(described({label: "wide"}));
-		Sys.println(described({label: "y"}));
-		Sys.println(described(null));
-		Sys.println(defaulted({label: "z"}));
-		Sys.println(defaulted(null));
+		println(described({label: "x"}));
+		println(described({label: "wide"}));
+		println(described({label: "y"}));
+		println(described(null));
+		println(defaulted({label: "z"}));
+		println(defaulted(null));
 	}
 }

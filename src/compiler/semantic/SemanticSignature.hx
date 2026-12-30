@@ -80,7 +80,7 @@ class SemanticSignature {
 	static function anonymousFields(fields:Array<compiler.types.Type.AnonymousField>, provisional:Bool = false):String {
 		anonymousSpellings++;
 		var ordered = fields.copy();
-		ordered.sort((left, right) -> Reflect.compare(left.name, right.name));
+		ordered.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return '{${[for (field in ordered) {
 			var access = (field.readAccess != null || field.writeAccess != null)
 				? '(${accessSpell(field.readAccess)},${accessSpell(field.writeAccess)})' : "";
@@ -329,7 +329,7 @@ class SemanticSignature {
 				'(${[for (index in 0...arguments.length) flagMark(flags, index) + parsedType(arguments[index], aliases, resolving)].join(",")})->${parsedType(result, aliases, resolving)}';
 			case AnonymousType(fields):
 				var ordered = fields.copy();
-				ordered.sort((left, right) -> Reflect.compare(left.name, right.name));
+				ordered.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 				'{${[for (field in ordered) (field.optional ? "?" : "") + field.name + ":" + parsedType(field.type, aliases, resolving)].join(",")}}';
 		};
 }

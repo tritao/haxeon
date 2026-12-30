@@ -1,4 +1,5 @@
 import compiler.Frontend;
+import runtime.ValueText;
 
 /** Polymorphic owner recursion must fail with a diagnostic instead of filling the specialization queue forever. */
 class GenericOwnerRecursionMain {
@@ -9,7 +10,7 @@ class GenericOwnerRecursionMain {
 			+ 'struct Value implements RecursiveOwner { public final n:Int; public function new(n:Int) this.n=n; } '
 			+ 'function main():Int { var box=new Box(new Value(42)); return box.value.n; }';
 		var failure:Null<String> = null;
-		try Frontend.compile(source) catch (error:Dynamic) failure = Std.string(error);
+		try Frontend.compile(source) catch (error:Dynamic) failure = ValueText.of(error);
 		if (failure == null || !failure.contains("E1028") || !failure.contains("Box"))
 			throw 'expected a generic-owner specialization limit for Box, got $failure';
 		var broad = 'interface RecursiveOwner {} '
@@ -20,7 +21,7 @@ class GenericOwnerRecursionMain {
 			+ 'struct Value implements RecursiveOwner { public final n:Int; public function new(n:Int) this.n=n; } '
 			+ 'function main():Int { var box=new Box(new Value(42)); return box.value.n; }';
 		failure = null;
-		try Frontend.compile(broad) catch (error:Dynamic) failure = Std.string(error);
+		try Frontend.compile(broad) catch (error:Dynamic) failure = ValueText.of(error);
 		if (failure == null || !failure.contains("E1028") || !failure.contains("Box"))
 			throw 'expected a breadth limit for Box, got $failure';
 		var finite = 'interface RecursiveOwner {} class Box<T:RecursiveOwner> implements RecursiveOwner { '
@@ -29,6 +30,6 @@ class GenericOwnerRecursionMain {
 			+ 'struct Value implements RecursiveOwner { public final n:Int; public function new(n:Int) this.n=n; } '
 			+ 'function main():Int { var box=new Box(new Value(42)); return box.again().value.n; }';
 		Frontend.compile(finite);
-		Sys.println("PASS: recursive generic owners fail with a bounded diagnostic");
+		println("PASS: recursive generic owners fail with a bounded diagnostic");
 	}
 }

@@ -1,12 +1,12 @@
 // Bytes outside its range, on every target: readers, writers, `sub` and `getString` throw, catchable, without changing the
 // bytes.
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 function rejects(action:() -> Void):Bool {
 	try {
 		action();
 		return false;
-	} catch (error:haxe.Exception) {
+	} catch (error:Exception) {
 		return error.message == "the position or range is outside the bytes";
 	}
 }

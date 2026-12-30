@@ -1,5 +1,7 @@
 // Extractor patterns, as Haxe matches them: `expression => pattern`, with `_` the value. Cases that share an extractor's
 // expression one after another evaluate it once; the cases before and after it match the value itself.
+import runtime.NumberText;
+
 enum Token {
 	Number(value:Int);
 	Word(text:String);
@@ -10,15 +12,15 @@ class Main {
 
 	static function split(x:Int):{a:Int, b:Int} {
 		calls++;
-		Sys.println("split " + x);
+		println("split " + x);
 		return {a: x, b: x * 2};
 	}
 
 	static function parse(text:String):Null<Int>
-		return Std.parseInt(text);
+		return NumberText.parseIntPrefix(text);
 
 	static function token(text:String):Token {
-		var number = Std.parseInt(text);
+		var number = NumberText.parseIntPrefix(text);
 		return number == null ? Word(text) : Number(number);
 	}
 
@@ -36,15 +38,15 @@ class Main {
 			}: "three " + b;
 			case _: "other";
 		};
-		Sys.println(described + " calls=" + calls);
+		println(described + " calls=" + calls);
 		for (values in [[1, 2, 3], [4], []]) {
 			switch values {
 				case []:
-					Sys.println("empty");
+					println("empty");
 				case _.length => 3:
-					Sys.println("three");
+					println("three");
 				case _.length => count:
-					Sys.println("length " + count);
+					println("length " + count);
 			}
 		}
 		for (text in ["12", "x", "7", "123"]) {
@@ -54,34 +56,34 @@ class Main {
 				case whole = parse(_) => number if (whole.byteLength() > 2): "long " + number;
 				case parse(_) => number: "short " + number;
 			};
-			Sys.println(label);
+			println(label);
 		}
 		switch "abc" {
 			case _.toUpperCase() => "ABC":
-				Sys.println("upper");
+				println("upper");
 			case _:
-				Sys.println("other");
+				println("other");
 		}
 		switch 5 {
 			case _ * 2 => 10 | 20:
-				Sys.println("ten or twenty");
+				println("ten or twenty");
 			case _:
-				Sys.println("no");
+				println("no");
 		}
 		for (text in ["4", "four"]) {
 			switch text {
 				case token(_) => Number(value):
-					Sys.println("number " + value);
+					println("number " + value);
 				case token(_) => Word(word):
-					Sys.println("word " + word);
+					println("word " + word);
 			}
 		}
 		// A statement may leave the values of an Int extractor unmatched.
 		var pair = [1, 2];
 		switch pair {
 			case _.length => 5:
-				Sys.println("five");
+				println("five");
 		}
-		Sys.println("done");
+		println("done");
 	}
 }

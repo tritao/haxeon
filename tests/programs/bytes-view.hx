@@ -1,4 +1,4 @@
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 function makeView():Bytes {
 	var source = Bytes.ofString("abcdef");

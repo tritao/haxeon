@@ -1,5 +1,6 @@
-import sys.thread.Mutex;
-import sys.thread.Thread;
+import std.thread.Mutex;
+import std.thread.Thread;
+import std.time.Clock;
 
 class Link {
 	public var next:Null<Link> = null;
@@ -54,7 +55,7 @@ function main():Int {
 	var results = [for (i in 0...threads) 0];
 	var finished = [0];
 	for (index in 0...threads) {
-		Thread.create(() -> {
+		Thread.spawn("worker", () -> {
 			var result = worker((index + 1) * 100000, rounds);
 			mutex.acquire();
 			results[index] = result;
@@ -71,7 +72,7 @@ function main():Int {
 		mutex.release();
 		if (done == threads)
 			break;
-		Sys.sleep(0.001);
+		Clock.sleep(0.001);
 		waited++;
 	}
 	if (mine < 0)

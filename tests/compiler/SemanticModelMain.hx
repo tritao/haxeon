@@ -4,6 +4,8 @@ import compiler.semantic.SemanticModel;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import compiler.types.DeclarationIndex.DeclarationKind;
+import runtime.ValueText;
+import std.time.Clock;
 
 class SemanticModelMain {
 	static function main():Void {
@@ -24,7 +26,7 @@ class SemanticModelMain {
 		var make = model.index.symbolAt(source.text.utf8Bytes().indexOf("make"));
 		expect(make != null
 			&& make.name == "make"
-			&& Std.string(make.id) == "Types:function:make", "semantic model should bind declaration positions");
+			&& ValueText.of(make.id) == "Types:function:make", "semantic model should bind declaration positions");
 
 		var emptySource = new SourceFile("Empty.hx", "package demo;");
 		var emptyTokens = new Lexer(emptySource).tokenizeTable(),
@@ -34,7 +36,7 @@ class SemanticModelMain {
 		keptResolutions();
 		symbolsByPosition();
 		manySymbolsByPosition();
-		Sys.println("PASS: revision-bound semantic model");
+		println("PASS: revision-bound semantic model");
 	}
 
 	/**
@@ -114,14 +116,14 @@ class SemanticModelMain {
 			id:SemanticSymbolId = "Positions:function:f";
 		for (index in 0...count)
 			@:privateAccess model.index.bind(id, source.span(index * 10, index * 10 + 5));
-		var started = Sys.time(), found = 0;
+		var started = Clock.unixTime(), found = 0;
 		for (index in 0...count) {
 			if (model.index.symbolIdAt(index * 10 + 2) == id)
 				found++;
 			if (model.index.symbolIdAt(index * 10 + 7) != null)
 				found--;
 		}
-		var seconds = Sys.time() - started;
+		var seconds = Clock.unixTime() - started;
 		expect(found == count, 'found $found of $count bindings');
 		expect(seconds < 5, 'looking up ${count * 2} positions among $count bindings took $seconds s');
 	}

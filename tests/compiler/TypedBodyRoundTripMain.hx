@@ -71,7 +71,7 @@ class TypedBodyRoundTripMain {
 		var mapExpr = new TypedExpression(TLocal(mapLocal), TMap(TString, TInt), span);
 		var extraExpr = new TypedExpression(TLocal(local), TInt, genSpan, true, mapExpr, TDynamic, "MyRef");
 		// Different reads of the same local may carry different flow types and borrowing facts.
-		var borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
+		var borrowed = new runtime.ObjectMap<TypedExpression, Bool>();
 		borrowed.set(extraExpr, true);
 		builder.begin(borrowed);
 		var mark = builder.markStmts();
@@ -104,7 +104,8 @@ class TypedBodyRoundTripMain {
 		nextBody.release();
 
 		// Stock Haxe can pool the -0.0 literal with +0.0 before the test runs.
-		var negZero = new TypedExpression(TFloatLiteral(haxe.io.FPHelper.i64ToDouble(0, 0x80000000)), TFloat, span);
+		var negZero = new TypedExpression(TFloatLiteral(runtime.FloatBits.fromInt64(std.Int64.make(0x80000000, 0))),
+			TFloat, span);
 		var methodRef = new TypedExpression(TMethodRef(mapExpr, "Map.get", false), TDynamic, span);
 		var stmts:Array<TypedStatement> = [
 			TVar(local, extraExpr, span),
@@ -189,6 +190,6 @@ class TypedBodyRoundTripMain {
 		}
 		assert(checkedCount > 0, "expected at least one non-empty TypedFunction");
 		builder.release();
-		Sys.println("PASS: TypedBodyRoundTripMain (" + checkedCount + " functions verified)");
+		println("PASS: TypedBodyRoundTripMain (" + checkedCount + " functions verified)");
 	}
 }

@@ -34,7 +34,7 @@ class ManyValueArrayElementsMain {
 			freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 		if (warmBytes.compare(freshBytes) != 0)
 			throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
-		Sys.println('PASS: a session build with $ELEMENTS value array element types builds warm as a fresh one');
+		println('PASS: a session build with $ELEMENTS value array element types builds warm as a fresh one');
 	}
 
 	static function newCompiler(main:String, check:Bool):Compiler {

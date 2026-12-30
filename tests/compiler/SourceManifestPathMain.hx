@@ -1,6 +1,7 @@
+import compiler.core.Paths;
 import compiler.driver.CompilerRequest.PackageSourceRoot;
 import compiler.driver.SourceManifestLoader;
-import haxe.io.Path;
+import std.fs.Files;
 
 /** A source file belongs to the same module however the file and its root are written. */
 class SourceManifestPathMain {
@@ -10,7 +11,7 @@ class SourceManifestPathMain {
 	}
 
 	static function main():Void {
-		var cwd = Path.removeTrailingSlashes(Path.normalize(Sys.getCwd())),
+		var cwd = Paths.removeTrailingSlashes(Paths.normalize(Files.workingDirectory().toString())),
 			root = "tests/programs";
 		expect(SourceManifestLoader.projectPath("tests/programs/add.hx", [root]), "add.hx",
 			"relative file, relative root");
@@ -60,6 +61,6 @@ class SourceManifestPathMain {
 		expect(SourceManifestLoader.projectPath("tests/programs/add.hx", ["tests/programs/pkg"], outerPackage),
 			"add.hx",
 			"a file of the outer package root that declares no package");
-		Sys.println("PASS: source files resolve to their module under relative and absolute roots");
+		println("PASS: source files resolve to their module under relative and absolute roots");
 	}
 }

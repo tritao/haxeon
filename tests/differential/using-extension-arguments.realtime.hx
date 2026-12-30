@@ -8,6 +8,6 @@ class Tools {
 
 class Main {
 	static function main():Void {
-		Sys.println(1.add(2, 3));
+		println(1.add(2, 3));
 	}
 }

@@ -51,10 +51,10 @@ class Main {
 
 	static function main() {
 		var pool = new Pool();
-		Sys.println(pool.keep(new Handle()).id());
-		Sys.println(pool.resources.length);
-		Sys.println(asResource(new Handle()).close());
-		Sys.println(asBase(new Handle()));
-		Sys.println(closeAll([new Handle(), new Handle()]));
+		println(pool.keep(new Handle()).id());
+		println(pool.resources.length);
+		println(asResource(new Handle()).close());
+		println(asBase(new Handle()));
+		println(closeAll([new Handle(), new Handle()]));
 	}
 }

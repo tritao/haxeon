@@ -4,6 +4,7 @@ import platform.HostSystem;
 import platform.ProcessStatus;
 import runtime.SystemRandom;
 import runtime.ValueText;
+import std.Exception;
 import std.process.Environment;
 
 /**

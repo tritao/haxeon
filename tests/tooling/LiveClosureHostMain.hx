@@ -100,7 +100,7 @@ class LiveClosureHostMain {
 				"--root=" + rootDirectory,
 				"--output="
 					+ path
-			].concat(live ? ["--live"] : ["--compat=haxe"]).concat(sources)),
+			].concat(live ? ["--live"] : []).concat(sources)),
 				_ -> {}, live ? session : new CompilerSession());
 		write(["x -> x + 1", "x -> x * 10"]);
 		build(output, "Main", root, [main], true);

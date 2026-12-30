@@ -19,6 +19,7 @@ import compiler.syntax.Parser;
 import compiler.syntax.Parser.ParserScratch;
 import compiler.syntax.TokenTable;
 import compiler.types.TypeRegistry;
+import runtime.ValueText;
 
 /** Parses modules and derives their normalized source, type, and semantic dependencies. */
 class ModuleAnalyzer {
@@ -230,7 +231,7 @@ class ModuleAnalyzer {
 					item.paths.push(ModuleCanonicalizer.sourceDeclarationPath(projected.module, projected.name));
 				}
 		for (item in pending) {
-			item.paths.sort(Reflect.compare);
+			std.Comparison.sort(item.paths);
 			// A diagnostic an editor's analysis keeps (`FrontendCompilation.carryTolerated`) is suggested for again.
 			for (path in item.paths)
 				if (item.diagnostic.importCandidates.indexOf(path) < 0)
@@ -310,15 +311,11 @@ class ModuleAnalyzer {
 		var ast = state.parsedAst(),
 			scanned = preScanned != null ? preScanned : new ScannedDependencies(),
 			dependencies = scanned.required;
-		var compatHaxe = options != null && options.compatHaxe;
-		var checkCompat = !compatHaxe && !state.source.isStandardLibrarySource;
 		// The modules the imports name: an import's path is absolute, so a declaration of the same name here
 		// (`typedef Exception = Base` beside `import std.Exception as Base`) neither hides nor requalifies it.
 		var importedModules:Map<String, Bool> = [], unresolvedImports:Map<String, Bool> = [];
 		for (imported in ast.imports) {
 			var importPath = imported.path;
-			if (checkCompat && isGatedCompatModule(importModulePath(importPath)))
-				rejectCompatModule(state, importModulePath(importPath), imported.span);
 			var found = importedSourceModules(importPath);
 			if (found.length == 0) {
 				dependencies.set(importModulePath(importPath), true);
@@ -329,17 +326,11 @@ class ModuleAnalyzer {
 					importedModules.set(importedModule, true);
 				}
 		}
-		if (checkCompat && ast.usings != null)
-			for (used in ast.usings)
-				if (isGatedCompatModule(importModulePath(used.path)))
-					rejectCompatModule(state, importModulePath(used.path), used.span);
 		function removeLocal(name:String):Void
 			if (!importedModules.exists(name))
 				dependencies.remove(name);
 		// A type's `@:using(pack.Tools)` names a module as a `using` does: its extensions are resolved from its declarations.
 		for (path in StaticExtensionTable.metadataPaths(ast)) {
-			if (checkCompat && isGatedCompatModule(importModulePath(path)))
-				rejectCompatModule(state, importModulePath(path));
 			var importedModules = importedSourceModules(path);
 			if (importedModules.length == 0)
 				dependencies.set(importModulePath(path), true);
@@ -380,14 +371,8 @@ class ModuleAnalyzer {
 				module = sourceModuleForDependency(ast.packageName + "." + typeName);
 			if (module == null)
 				module = preludeModule(typeName);
-			if (module != null) {
-				if (checkCompat && !scanned.writtenTypes.exists(typeName) && isGatedCompatModule(module)) {
-					var target = modules.get(module);
-					if (target != null && target.source.isStandardLibrarySource)
-						continue;
-				}
+			if (module != null)
 				dependencies.set(module, true);
-			}
 		}
 		for (classDecl in ast.classes) {
 			removeLocal(classDecl.name);
@@ -493,15 +478,8 @@ class ModuleAnalyzer {
 				dependencies.set(sourceModule, true);
 			}
 		}
-		if (checkCompat)
-			for (dependency in dependencies.keys())
-				if (!companionDeps.exists(dependency) && isGatedCompatModule(dependency)) {
-					var target = modules.get(dependency);
-					if (target != null && target.source.isStandardLibrarySource)
-						rejectCompatModule(state, dependency);
-				}
 		state.dependencies = [for (name in dependencies.keys()) name];
-		state.dependencies.sort(Reflect.compare);
+		std.Comparison.sort(state.dependencies);
 		if (session != null)
 			session.moduleRecord(state).resolutionReads = takeResolutionReads();
 	}
@@ -609,7 +587,7 @@ class ModuleAnalyzer {
 		addCompanionDependencies(state.name, dependencies);
 		ownTypeNames = null;
 		state.dependencies = [for (name in dependencies.keys()) name];
-		state.dependencies.sort(Reflect.compare);
+		std.Comparison.sort(state.dependencies);
 		if (session != null)
 			session.moduleRecord(state).resolutionReads = takeResolutionReads();
 	}
@@ -854,7 +832,7 @@ class ModuleAnalyzer {
 			program = TargetOnly.fold(program, state.name, target, leftOut);
 			if (testedDefines.indexOf("target") < 0) {
 				testedDefines = testedDefines.concat(["target"]);
-				testedDefines.sort(Reflect.compare);
+				std.Comparison.sort(testedDefines);
 			}
 		}
 		program = ModuleFields.fold(TypeStatics.fold(EnumConstants.fold(program)), state.name);
@@ -989,7 +967,6 @@ class ModuleAnalyzer {
 					var ast = state.parsedAst(),
 						owner = sourceModuleForType(name, ast.packageName);
 					if (owner != null && owner != state.name) {
-						checkCompatDependency(state, owner);
 						dependencies.set(owner, true);
 					}
 				}
@@ -1000,7 +977,6 @@ class ModuleAnalyzer {
 					var ast = state.parsedAst(),
 						owner = sourceModuleForType(name, ast.packageName);
 					if (owner != null && owner != state.name) {
-						checkCompatDependency(state, owner);
 						dependencies.set(owner, true);
 					}
 				}
@@ -1070,16 +1046,13 @@ class ModuleAnalyzer {
 	 * A type's path is its package and name, not its module: a type a module declares beside its main type, at the path of a
 	 * standard library type, redefines that type, which Haxe rejects. It is rejected here whether or not the build loads the
 	 * standard type, so every target reports it alike. A module at the standard module's own path replaces that module
-	 * instead, as an earlier class path does in Haxe. A legacy Haxe 4 module is standard only in a build with Haxe 4
-	 * compatibility: without it, its names are free.
+	 * instead, as an earlier class path does in Haxe.
 	 */
 	function checkStandardTypeNames(moduleName:String, ast:compiler.syntax.Ast.AstProgram):Void {
-		var compatHaxe = options != null && options.compatHaxe;
-		var prefix = ast.packageName == null ? "" : Std.string(ast.packageName) + ".";
+		var prefix = ast.packageName == null ? "" : ValueText.of(ast.packageName) + ".";
 		function check(name:String, isPrivate:Bool, span:compiler.core.Source.SourceSpan):Void {
 			var path = prefix + name;
-			if (!isPrivate && path != moduleName && (compatHaxe || !isGatedCompatModule(path))
-				&& sourceLoader.isStandardModule(path))
+			if (!isPrivate && path != moduleName && sourceLoader.isStandardModule(path))
 				throw new CompileError(new compiler.core.Diagnostic(DiagnosticCode.LOOKUP_OR_DECLARATION,
 					'Type name $path is redefined from module $moduleName', span));
 		}
@@ -1237,118 +1210,7 @@ class ModuleAnalyzer {
 
 	static function isPlatformDependency(path:String):Bool {
 		var root = QualifiedName.first(path);
-		return root == "haxe" || root == "sys" || root == "hl" || compiler.runtime.BuiltinMethods.isType(root)
-			|| root == StdlibNames.REFLECT
-			|| root == StdlibNames.STD || root == StdlibNames.STRING_TOOLS || root == "Type";
-	}
-
-	function checkCompatDependency(state:ModuleState, moduleName:String):Void {
-		if ((options != null && options.compatHaxe) || state.source.isStandardLibrarySource)
-			return;
-		if (!isGatedCompatModule(moduleName))
-			return;
-		var target = modules.get(moduleName);
-		if (target != null && target.source.isStandardLibrarySource)
-			rejectCompatModule(state, moduleName);
-	}
-
-	function rejectCompatModule(state:ModuleState, path:String, ?span:compiler.core.Source.SourceSpan):Void {
-		var replacement = compatSuggestion(path);
-		var diagnostic = new compiler.core.Diagnostic(DiagnosticCode.MISSING_MODULE,
-			'Legacy Haxe 4 module "$path" is not enabled by default; use $replacement or enable Haxe 4 compatibility with --compat=haxe (or compat = ["haxe"] in haxeon.toml)',
-			span ?? state.source.span(0, 0));
-		state.diagnostics.push(diagnostic);
-		throw new CompileError(diagnostic);
-	}
-
-	/** Whether `path` is a legacy Haxe 4 compatibility module gated behind `--compat=haxe` (ADR 0047). */
-	static function isGatedCompatModule(path:String):Bool {
-		if (path == "haxe" || path.startsWith("haxe."))
-			return true;
-		if (path == "sys" || path.startsWith("sys."))
-			return true;
-		if (path == "hl" || path.startsWith("hl."))
-			return true;
-		return matchesCompatPath(path, "EReg")
-			|| matchesCompatPath(path, "Date")
-			|| matchesCompatPath(path, "DateTools")
-			|| matchesCompatPath(path, "Lambda")
-			|| matchesCompatPath(path, "StringTools")
-			|| matchesCompatPath(path, "Xml")
-			|| matchesCompatPath(path, "List")
-			|| matchesCompatPath(path, "Sys")
-			|| matchesCompatPath(path, "Std")
-			|| matchesCompatPath(path, "Type")
-			|| matchesCompatPath(path, "Reflect");
-	}
-
-	static inline function matchesCompatPath(path:String, prefix:String):Bool
-		return path == prefix || path.startsWith(prefix + ".");
-
-	static function compatSuggestion(path:String):String {
-		if (matchesCompatPath(path, "haxe.PosInfos"))
-			return "std.SourceLocation";
-		if (matchesCompatPath(path, "haxe.CallStack"))
-			return "std.StackTrace";
-		if (matchesCompatPath(path, "haxe.Int64"))
-			return "Int64 or std.Int64";
-		if (matchesCompatPath(path, "haxe.Exception"))
-			return "Exception (std.Exception)";
-		if (matchesCompatPath(path, "haxe.ValueException"))
-			return "ValueException (std.ValueException)";
-		if (matchesCompatPath(path, "haxe.Rest"))
-			return "std.Rest";
-		if (matchesCompatPath(path, "haxe.Json"))
-			return "std.json.Json";
-		if (matchesCompatPath(path, "haxe.io.Bytes"))
-			return "std.bytes.Bytes";
-		if (matchesCompatPath(path, "haxe.io.Path"))
-			return "std.fs.Path";
-		if (matchesCompatPath(path, "haxe.crypto.Sha256"))
-			return "std.crypto.Sha256";
-		if (matchesCompatPath(path, "haxe.crypto.Base64"))
-			return "std.encoding.Base64";
-		if (matchesCompatPath(path, "haxe.Timer"))
-			return "std.time.Instant or std.time.Clock";
-		if (matchesCompatPath(path, "sys.FileSystem") || matchesCompatPath(path, "sys.io.File"))
-			return "std.fs.Files";
-		if (matchesCompatPath(path, "sys.io.Process"))
-			return "std.process.Command";
-		if (path.startsWith("sys.net."))
-			return "std.net.*";
-		if (path.startsWith("sys.thread."))
-			return "std.thread.*";
-		if (matchesCompatPath(path, "hl.Gc"))
-			return "std.memory.Collector";
-		if (matchesCompatPath(path, "hl.Bytes"))
-			return "runtime.RawBytes or runtime.memory.RawPtr";
-		if (matchesCompatPath(path, "hl.Abstract"))
-			return "runtime.NativeHandle";
-		if (matchesCompatPath(path, "hl"))
-			return "std.memory.Collector, runtime.RawBytes, or runtime.NativeHandle";
-		if (matchesCompatPath(path, "EReg"))
-			return "std.regex.Regex";
-		if (matchesCompatPath(path, "Date"))
-			return "std.time.DateTime or std.time.Clock";
-		if (matchesCompatPath(path, "DateTools"))
-			return "std.time.*";
-		if (matchesCompatPath(path, "Lambda"))
-			return "Array methods or std.iter.*";
-		if (matchesCompatPath(path, "StringTools"))
-			return "String methods or std.text.*";
-		if (matchesCompatPath(path, "Xml"))
-			return "std.*";
-		if (matchesCompatPath(path, "List"))
-			return "Array or std.collections.Deque";
-		if (matchesCompatPath(path, "Sys"))
-			return "println, std.process.*, std.io.Stdio, or std.fs.*";
-		if (matchesCompatPath(path, "Std"))
-			return "'$value', Math.trunc, is, Int.parse/Float.parse, or std.random.*";
-		if (matchesCompatPath(path, "Type"))
-			return "is, std.Class, std.Enum, or pattern matching";
-		if (matchesCompatPath(path, "Reflect"))
-			return "std.Comparison, std.json.JsonValue, or typed fields";
-		return "std.*";
+		return root == "haxe" || root == "sys" || root == "hl" || compiler.runtime.BuiltinMethods.isType(root);
 	}
 
 	/** Declares the module's classes, with their fields and methods, in the session's registry of runtime types. */

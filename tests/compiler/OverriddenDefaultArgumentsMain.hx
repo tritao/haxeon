@@ -6,7 +6,9 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.objects.IrInterfaceDispatch;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /**
  * A call of an overridden method that takes or returns a nullable scalar (a value default's dispatch entry, or `Null<T>`) goes
@@ -22,13 +24,13 @@ class OverriddenDefaultArgumentsMain {
 	static final UNBOXED = ["Census.perform", "Main.steps", "Main.lookups"];
 
 	static function main():Void {
-		var source = File.getContent(FIXTURE);
+		var source = HostFiles.readText(FIXTURE);
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true]) check(source, target, inlining, false);
 		// A live HashLink build keeps the method table for these calls: its entries call a foreign object's method boxed.
 		check(source, "hl", true, true);
 		for (live in [false, true]) checkIncremental(source, live);
-		Sys.println("PASS: calls of overridden methods with value defaults pass their arguments unboxed");
+		println("PASS: calls of overridden methods with value defaults pass their arguments unboxed");
 	}
 
 	/** Compiles the fixture for `target` as a plain build, as `haxeon build` does, or a `live` one, and runs it. */
@@ -43,9 +45,9 @@ class OverriddenDefaultArgumentsMain {
 		compiler.ir.IrVerifier.verify(program);
 		if (!live)
 			checkIr(program, target + " inline=" + inlining, inlining);
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null) temp = "out";
-		var path = temp + "/overridden-defaults-" + target + "-" + inlining + "-" + Std.random(0x7fffffff)
+		var path = temp + "/overridden-defaults-" + target + "-" + inlining + "-" + SystemRandom.next(0x7fffffff)
 			+ (target == "hl" ? ".hl" : ".wasm");
 		var bytes = target == "hl"
 			? new compiler.backend.hl.HlBackend().compile(program, {
@@ -61,7 +63,7 @@ class OverriddenDefaultArgumentsMain {
 				wasmGcAllocationCount: target == "wasm-gc",
 				exports: ["Census.prepare", "Census.perform"]
 			}).bytes;
-		File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		try {
 			// The census loop calls overridden, abstract and interface methods and takes a nullable result: none allocates.
 			var js =
@@ -70,22 +72,22 @@ class OverriddenDefaultArgumentsMain {
 				+ 'const c=e.__allocation_count||e["haxeon.memory.allocation_count"];'
 				+ 'for(const n of [8,1024]){e["Census.prepare"]();const before=c(),result=e["Census.perform"](n),count=c()-before;'
 				+ 'if(result!==172*n||count!==0)throw Error("n="+n+", result="+result+", allocations="+count);}';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 				"-e",
 				js,
 				path
 			]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != (target == "hl" ? 42 : 0))
 				throw target + " inline=" + inlining + ": exit " + status + " " + output + " " + error;
 		} catch (error:Dynamic) {
-			if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
+			if (HostFiles.exists(path)) HostFiles.deleteFile(path);
 			throw error;
 		}
-		if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
+		if (HostFiles.exists(path)) HostFiles.deleteFile(path);
 	}
 
 	/**
@@ -120,18 +122,17 @@ class OverriddenDefaultArgumentsMain {
 		}
 		if (!inlining) {
 			var entry = IrInterfaceDispatch.classEntryName("Base", "step");
-			if (!Lambda.exists(program.functions,
-				fn -> StringTools.endsWith(fn.name, IrNullableScalarFlow.SPLIT_PREFIX + entry)))
+			if (!program.functions.any(fn -> fn.name.endsWith(IrNullableScalarFlow.SPLIT_PREFIX + entry)))
 				throw '$label: no split specialization of $entry';
 		}
 	}
 
 	/** An override added by a later edit joins the class entry, checked against a full compile at each step. */
 	static function checkIncremental(source:String, live:Bool):Void {
-		var overridden = StringTools.replace(StringTools.replace(source, "/*OVERRIDE*/",
+		var overridden = (source.replace("/*OVERRIDE*/",
 			"class Biggest extends Deeper {\n\toverride public function maybe(value:Null<Int>):Int\n"
-			+ "\t\treturn value == null ? -3 : value * 1000;\n}"),
-			"/*OVERRIDE-USE*/", "Census.base = new Biggest();\n\t\tif (Census.perform(1) != 5241) return 12;");
+			+ "\t\treturn value == null ? -3 : value * 1000;\n}")).replace("/*OVERRIDE-USE*/",
+			"Census.base = new Biggest();\n\t\tif (Census.perform(1) != 5241) return 12;");
 		var incremental = new Compiler("stdlib");
 		incremental.options = new CompileOptions({checkReuse: true});
 		incremental.livePatching = live;

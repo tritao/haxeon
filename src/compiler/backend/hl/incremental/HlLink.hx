@@ -5,6 +5,7 @@ import compiler.backend.hl.HlFunction;
 import compiler.backend.hl.HlOp;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRemap;
 import compiler.core.InternalError;
+import runtime.ValueText;
 
 /**
  * Relocation of lowered functions: whether a function lowered against one build's tables and function layout holds in another's,
@@ -106,8 +107,8 @@ class HlLink {
 			case MethodSlot(typeName, name, _): 'method $typeName.$name moved';
 			case MethodSlotKnown(typeName, name, _): 'method slot of $typeName.$name changed';
 			case FunctionRef(name, _): 'function $name is gone';
-			case NativeStorage(type, _, _): "native storage of " + Std.string(type);
-			default: 'request ${Std.string(request)} changed';
+			case NativeStorage(type, _, _): "native storage of " + ValueText.of(type);
+			default: 'request ${ValueText.of(request)} changed';
 		};
 
 	/** An index the function uses must be one of its requests: anything else would be moved by no one. */

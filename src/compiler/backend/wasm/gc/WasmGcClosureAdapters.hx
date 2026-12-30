@@ -138,7 +138,7 @@ class WasmGcClosureAdapters {
 						default:
 					}
 			}
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return [for (name in names) {
 			var builder = new IrBuilder(), type:IrType = Obj(compiler.core.Symbol.SymbolTable.intern(name));
 			builder.returnValue(builder.safeCast(builder.argument("value", Dyn), type));
@@ -207,7 +207,7 @@ class WasmGcClosureAdapters {
 			var group = byArity.get(arity);
 			if (group == null || group.length == 0)
 				continue;
-			group.sort((left, right) -> Reflect.compare(left.text, right.text));
+			group.sort((left, right) -> std.Comparison.compare(left.text, right.text));
 			var first = -1;
 			for (index in 0...group.length) {
 				var sig = signatureId(plan, group[index].type);
@@ -220,7 +220,7 @@ class WasmGcClosureAdapters {
 			}
 			adapters.arityRanges.set(arity, {first: first, count: group.length});
 		}
-		remaining.sort((left, right) -> Reflect.compare(left.text, right.text));
+		remaining.sort((left, right) -> std.Comparison.compare(left.text, right.text));
 		for (entry in remaining) {
 			var sig = signatureId(plan, entry.type);
 			adapters.types.set(sig, entry.type);
@@ -672,7 +672,7 @@ class WasmGcClosureAdapters {
 			default: false;
 		};
 		if (compiler.ir.IrVerifier.sameType(from, to)
-			|| (!tagBoundary && Type.enumEq(plan.valueType(from), plan.valueType(to))))
+			|| (!tagBoundary && runtime.EnumOf.enumEq(plan.valueType(from), plan.valueType(to))))
 			return local;
 		var boxed = local;
 		if ((switch (from) {

@@ -3,7 +3,7 @@ package std.text;
 import std.text.Storage;
 
 // UTF-16 code units, for the protocol boundaries that count in them (ADR 0012): LSP positions, the columns the formatter and
-// diagnostics lay out, Win32 and JavaScript interop, and `--compat=haxe`. A code point above 0xFFFF takes two units, any
+// diagnostics lay out, Win32 and JavaScript interop. A code point above 0xFFFF takes two units, any
 // other one. Text itself is read through `TextIndex` and `Utf8Bytes`, not through these.
 //
 // A caller that converts many positions of one text passes the last pair it converted, `fromUnits` units at `fromIndex`, to

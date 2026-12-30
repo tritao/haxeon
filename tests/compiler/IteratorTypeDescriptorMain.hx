@@ -9,7 +9,10 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrVerifier;
 import compiler.ir.inspect.IrInterpreter;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.fs.Files;
+import std.process.Environment;
 
 /** The Wasm iterator header retains its semantic element type without another allocation. */
 class IteratorTypeDescriptorMain {
@@ -131,25 +134,26 @@ class IteratorTypeDescriptorMain {
 				wasmGcStress: target == Wasm32,
 				exports: ["erasedWrite"]
 			}).bytes,
-				directory = Sys.getEnv("TMPDIR");
-			if (directory == null || directory == "") directory = Sys.getCwd() + "/out/test-tools";
-			if (!sys.FileSystem.exists(directory)) sys.FileSystem.createDirectory(directory);
-			var path = '$directory/haxeon-iterator-type-${Std.random(0x7fffffff)}.wasm';
-			File.saveBytes(path, wasm);
+				directory = Environment.variable("TMPDIR");
+			if (directory == null || directory == "")
+				directory = Files.workingDirectory().toString() + "/out/test-tools";
+			if (!HostFiles.exists(directory)) HostFiles.createDirectory(directory);
+			var path = '$directory/haxeon-iterator-type-${SystemRandom.next(0x7fffffff)}.wasm';
+			HostFiles.writeBytes(path, wasm);
 			var script =
 				'const fs=require("fs"), i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 				+ 'const result=i.exports.main(), write=i.exports.erasedWrite(); '
 				+ 'if(result!==42 || write!==42) { console.error("result="+result+", write="+write); process.exit(1); }';
-			var process = new sys.io.Process("node", ["-e", script, path]),
-				error = process.stderr.readAll().toString(),
+			var process = new TestProcess("node", ["-e", script, path]),
+				error = process.stderr.text(),
 				status = process.exitCode();
 			process.close();
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 			if (status != 0) throw '$target iterator element descriptor failed: $error';
 		}
 		checkValueArrayIterators();
 		checkAllocations();
-		Sys.println("PASS: iterator descriptors distinguish element types and retain their arrays");
+		println("PASS: iterator descriptors distinguish element types and retain their arrays");
 	}
 
 	static function checkValueArrayIterators():Void {
@@ -214,33 +218,32 @@ class IteratorTypeDescriptorMain {
 				wasmGcStress: target == Wasm32,
 				exports: ["checkLanes"]
 			}).bytes,
-				directory = Sys.getEnv("TMPDIR");
-			if (directory == null || directory == "") directory = Sys.getCwd() + "/out/test-tools";
-			if (!sys.FileSystem.exists(directory)) sys.FileSystem.createDirectory(directory);
-			var path = '$directory/haxeon-value-iterator-type-${Std.random(0x7fffffff)}.wasm';
-			File.saveBytes(path, wasm);
+				directory = Environment.variable("TMPDIR");
+			if (directory == null || directory == "")
+				directory = Files.workingDirectory().toString() + "/out/test-tools";
+			if (!HostFiles.exists(directory)) HostFiles.createDirectory(directory);
+			var path = '$directory/haxeon-value-iterator-type-${SystemRandom.next(0x7fffffff)}.wasm';
+			HostFiles.writeBytes(path, wasm);
 			var script =
 				'const fs=require("fs"), i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 				+ 'const result=i.exports.checkLanes(); if(result!==42) throw Error("result="+result);';
-			var process = new sys.io.Process("node", ["-e", script, path]),
-				error = process.stderr.readAll().toString(),
+			var process = new TestProcess("node", ["-e", script, path]),
+				error = process.stderr.text(),
 				status = process.exitCode();
 			process.close();
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 			if (status != 0) throw '$target value-array iterator descriptor (inline=$inlineEnabled) failed: $error';
 		}
 	}
 
 	static function checkAllocations():Void {
-		var source = File.getContent("tests/programs/wasm-bytes-runtime-kinds.hx");
+		var source = HostFiles.readText("tests/programs/wasm-bytes-runtime-kinds.hx");
 		for (inlineEnabled in [false, true]) for (target in [Wasm32, WasmGc]) {
 			var runtime = new compiler.Compiler("stdlib");
-			// Typed for the target it is built for, as its standard library differs there (haxe.CallStack's natives).
+			// Typed for the target it is built for, as its standard library differs there (std.StackTrace's natives).
 			var name = target == WasmGc ? "wasm-gc" : "wasm32";
 			runtime.configure("bytes-census:" + name, "bytes-census:" + name,
 				compiler.backend.BackendTargets.defines(name));
-			// The program also reads and writes Bytes through the legacy haxe.io streams.
-			runtime.options = new CompileOptions({compatHaxe: true});
 			runtime.update("Main.hx", source);
 			// The census functions the module exports are what nothing in the program calls.
 			runtime.setExportedFunctions([
@@ -262,11 +265,12 @@ class IteratorTypeDescriptorMain {
 					"BytesIteratorCensus.allocateBytes"
 				]
 			}).bytes,
-				directory = Sys.getEnv("TMPDIR");
-			if (directory == null || directory == "") directory = Sys.getCwd() + "/out/test-tools";
-			if (!sys.FileSystem.exists(directory)) sys.FileSystem.createDirectory(directory);
-			var path = '$directory/haxeon-iterator-census-${Std.random(0x7fffffff)}.wasm';
-			File.saveBytes(path, wasm);
+				directory = Environment.variable("TMPDIR");
+			if (directory == null || directory == "")
+				directory = Files.workingDirectory().toString() + "/out/test-tools";
+			if (!HostFiles.exists(directory)) HostFiles.createDirectory(directory);
+			var path = '$directory/haxeon-iterator-census-${SystemRandom.next(0x7fffffff)}.wasm';
+			HostFiles.writeBytes(path, wasm);
 			var script =
 				'const fs=require("fs"), i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
 				+ 'i.exports["BytesIteratorCensus.prepare"](); const counter=i.exports.__allocation_count||i.exports["haxeon.memory.allocation_count"]; '
@@ -274,11 +278,11 @@ class IteratorTypeDescriptorMain {
 				+ (target == Wasm32 ? '1' : '2') + ']]) '
 				+ 'for(const n of [8,1024]) { const before=counter(), result=i.exports["BytesIteratorCensus."+name](n), count=counter()-before; '
 				+ 'if(result!==n*factor || count>n*objects) throw Error(name+" n="+n+", result="+result+", allocations="+count); }';
-			var process = new sys.io.Process("node", ["-e", script, path]),
-				error = process.stderr.readAll().toString(),
+			var process = new TestProcess("node", ["-e", script, path]),
+				error = process.stderr.text(),
 				status = process.exitCode();
 			process.close();
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 			if (status != 0)
 				throw '$target bytes and iterator allocation census (inline=$inlineEnabled) failed: $error';
 		}

@@ -14,6 +14,6 @@ class WholeNumberMain {
 		check(3221225472.0, "3221225472");
 		check(-3000000000.0, "-3000000000");
 		check(647995548.4, "647995548");
-		Sys.println("PASS: whole-number counters past 2^31");
+		println("PASS: whole-number counters past 2^31");
 	}
 }

@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 class Base {
 	public var a:Int = 1;
 	public var name:String = "base";
@@ -27,8 +29,8 @@ class Other {
 }
 
 function sortedFields(value:Dynamic):String {
-	var names = Reflect.fields(value);
-	names.sort(Reflect.compare);
+	var names = DynamicAccess.fields(value);
+	std.Comparison.sort(names);
 	return names.join(",");
 }
 
@@ -44,20 +46,20 @@ function main():Int {
 		sortedFields(leaf) == "a,b,name",
 		sortedFields(other) == "x",
 		sortedFields(record) == "a,z",
-		Reflect.field(leaf, "b") == 2,
-		Reflect.field(leaf, "name") == "base",
-		Reflect.field(other, "x") == 1.5,
-		Reflect.field(record, "z") == "s",
-		Reflect.field(base, "missing") == null,
-		Reflect.hasField(derived, "b"),
-		!Reflect.hasField(base, "b"),
-		Reflect.field(Reflect.copy(derived), "b") == 2
+		DynamicAccess.field(leaf, "b") == 2,
+		DynamicAccess.field(leaf, "name") == "base",
+		DynamicAccess.field(other, "x") == 1.5,
+		DynamicAccess.field(record, "z") == "s",
+		DynamicAccess.field(base, "missing") == null,
+		DynamicAccess.hasField(derived, "b"),
+		!DynamicAccess.hasField(base, "b"),
+		DynamicAccess.field(DynamicAccess.copy(derived), "b") == 2
 	];
-	Reflect.setField(derived, "b", 7);
-	Reflect.setField(leaf, "name", "changed");
-	checks.push(Reflect.field(derived, "b") == 7);
-	checks.push(Reflect.field(leaf, "name") == "changed");
-	checks.push(Reflect.field(base, "name") == "base");
+	DynamicAccess.setField(derived, "b", 7);
+	DynamicAccess.setField(leaf, "name", "changed");
+	checks.push(DynamicAccess.field(derived, "b") == 7);
+	checks.push(DynamicAccess.field(leaf, "name") == "changed");
+	checks.push(DynamicAccess.field(base, "name") == "base");
 	for (index in 0...checks.length)
 		if (!checks[index])
 			return index + 1;

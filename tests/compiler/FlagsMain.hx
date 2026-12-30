@@ -1,12 +1,16 @@
-using StringTools;
-
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.core.DynamicJson;
+import compiler.core.Paths;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 class FlagsMain {
 	static function makeCompiler(target:String, inlining:Bool):Compiler {
@@ -24,7 +28,7 @@ class FlagsMain {
 		try
 			c.compile("Main")
 		catch (failure:Dynamic)
-			error = Std.string(failure);
+			error = ValueText.of(failure);
 		if (!error.contains(message))
 			throw 'Expected "$message", got "$error"';
 	}
@@ -67,7 +71,7 @@ class FlagsMain {
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true])
 				check(target, inlining);
-		Sys.println("PASS: zero-allocation flags/reference-map reads; scalar-map reads match the cast baseline on all targets");
+		println("PASS: zero-allocation flags/reference-map reads; scalar-map reads match the cast baseline on all targets");
 	}
 
 	static function incremental():Void {
@@ -91,7 +95,7 @@ class FlagsMain {
 		var c = makeCompiler(target, inlining);
 		c.addFfiInterface("native_flags.hxi",
 			'interface native_flags @target("portable-abi64") @library("native_flags") { flags Bits8 : u8 { LOW=1; HIGH=128; } flags Bits16 : u16 { LOW=1; HIGH=32768; } flags Bits32 : u32 { LOW=1; HIGH=0x80000000; } flags Bits64 : u64 { LOW=1; HIGH=1<<63; } }');
-		var source = sys.io.File.getContent("tests/programs/flags.hx"),
+		var source = HostFiles.readText("tests/programs/flags.hx"),
 			nativeChecks =
 				'if (native_flags.__hxi_flags_from_native_Bits8(-1).rawValue!=129 || native_flags.__hxi_flags_from_native_Bits16(-1).rawValue!=32769 || native_flags.__hxi_flags_from_native_Bits32(-1).rawValue!=-2147483647 || native_flags.__hxi_flags_from_native_Bits64(-1).rawValue!=-9223372036854775807) return -20;';
 		source = source.replace("var value=Access.fromRaw(index&7);",
@@ -116,18 +120,18 @@ class FlagsMain {
 			'public static var states:Map<Int,Access> = new Map(); @:expose public static function scalarChecks(count:Int, checked:Bool):Int { var total=0; for(i in 0...count) { if(checked) { if(!states.exists(0))return -4; var state:Access=states.get(0); if(!state.isEmpty())return -4; } else { var state:Access=cast states.get(0); if(!state.isEmpty())return -4; } total++; } return total; }');
 		c.update("Main.hx", mapped);
 		p = c.compile("Main").ir;
-		var holder = Lambda.find(p.objects, o -> o.name == "Holder");
+		var holder = p.objects.find(o -> o.name == "Holder");
 		if (holder == null
 			|| holder.fields.length != 2
-			|| Lambda.exists(holder.fields, field -> !compiler.ir.IrVerifier.sameType(field.type, I32)))
+			|| holder.fields.any(field -> !compiler.ir.IrVerifier.sameType(field.type, I32)))
 			throw "A raw Int field must stay I32";
-		var pair = Lambda.find(p.objects, o -> o.name == "Pair");
+		var pair = p.objects.find(o -> o.name == "Pair");
 		if (pair == null || pair.nativeLayout == null || pair.nativeLayout.size != 8)
 			throw "A raw Int member must keep its four-byte native struct layout";
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null)
 			temp = "out";
-		var stem = temp + "/flag-values-" + target + inlining + "-" + Std.random(0x7fffffff),
+		var stem = temp + "/flag-values-" + target + inlining + "-" + SystemRandom.next(0x7fffffff),
 			path = stem + (target == "hl" ? ".hl" : ".wasm");
 		if (target == "hl") {
 			p.natives = p.natives.concat([
@@ -168,7 +172,7 @@ class FlagsMain {
 				}
 			]);
 			var b = new IrBuilder(), bad = b.createBlock();
-			if (Lambda.exists(p.functions, f -> f.name == "__init"))
+			if (p.functions.any(f -> f.name == "__init"))
 				b.call("__init", [], Void);
 			var good = b.createBlock();
 			b.branch(b.equal(b.call("Main.main", [], I32), b.constInt(42)), good, bad);
@@ -213,34 +217,34 @@ class FlagsMain {
 				wasmGcAllocationCount: target == "wasm-gc",
 				wasmMemoryStats: target == "wasm32"
 			}).bytes;
-		sys.io.File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		try {
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
 				+ 'if(e.main()!==42)throw Error("raw semantics"); const count=e.__allocation_count||e["haxeon.memory.allocation_count"];'
 				+ 'e["Probe.perform"](2);for(const n of [8,1024]){const before=count();if(e["Probe.perform"](n)!==n)throw Error("raw loop");if(count()!==before)throw Error("raw values boxed");}'
 				+ 'for(const n of [8,1024]){const measures=[],bytes=e["haxeon.memory.allocated_bytes"];for(const checked of [false,true]){e["Probe.scalarChecks"](2,checked);const before=count(),beforeBytes=bytes?bytes():0;if(e["Probe.scalarChecks"](n,checked)!==n)throw Error("scalar map semantics");measures.push({objects:count()-before,bytes:bytes?bytes()-beforeBytes:null});}console.log("scalar map",n,JSON.stringify(measures));if(measures[1].objects>measures[0].objects||measures[1].bytes>measures[0].bytes)throw Error("checked map read allocated more");}';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 				"--expose-gc",
 				"-e",
 				js,
 				path
 			]);
-			var output = child.stdout.readAll().toString() + child.stderr.readAll().toString(),
+			var output = child.stdout.text() + child.stderr.text(),
 				code = child.exitCode();
 			child.close();
 			if (code != (target == "hl" ? 42 : 0))
 				throw 'Raw $target inline=$inlining failed ($code): $output';
 			if (target == "hl")
 				for (n in [8, 1024]) {
-					var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(stem + "-" + n + ".json"));
+					var census:Dynamic = DynamicJson.parse(HostFiles.readText(stem + "-" + n + ".json"));
 					if (census.allocations != 0)
 						throw "Raw values allocated " + census.allocations + " objects";
 				}
 			if (target == "hl")
 				for (n in [8, 1024]) {
-					var baseline:Dynamic = haxe.Json.parse(sys.io.File.getContent(stem + "-map-false-" + n + ".json"));
-					var checked:Dynamic = haxe.Json.parse(sys.io.File.getContent(stem + "-map-true-" + n + ".json"));
+					var baseline:Dynamic = DynamicJson.parse(HostFiles.readText(stem + "-map-false-" + n + ".json"));
+					var checked:Dynamic = DynamicJson.parse(HostFiles.readText(stem + "-map-true-" + n + ".json"));
 					function allocated(census:Dynamic):Float {
 						var total:Float = 0,
 							types:Array<Dynamic> = census.types;
@@ -250,23 +254,23 @@ class FlagsMain {
 					}
 					if (checked.allocations > baseline.allocations || allocated(checked) > allocated(baseline))
 						throw "Checked scalar-map read allocated more than its cast baseline";
-					Sys.println('scalar map hl $n: ${baseline.allocations}/${allocated(baseline)} -> ${checked.allocations}/${allocated(checked)} objects/bytes');
+					println('scalar map hl $n: ${baseline.allocations}/${allocated(baseline)} -> ${checked.allocations}/${allocated(checked)} objects/bytes');
 				}
 				else
-					Sys.print(output);
+					print(output);
 		} catch (error:Dynamic) {
 			cleanup(stem);
 			throw error;
 		}
 		cleanup(stem);
-		Sys.println('PASS: $target inline=$inlining flag contracts and primitive storage');
+		println('PASS: $target inline=$inlining flag contracts and primitive storage');
 	}
 
 	static function cleanup(stem:String):Void {
-		var dir = haxe.io.Path.directory(stem),
-			name = haxe.io.Path.withoutDirectory(stem);
-		for (file in sys.FileSystem.readDirectory(dir))
-			if (StringTools.startsWith(file, name))
-				sys.FileSystem.deleteFile(dir + "/" + file);
+		var dir = Paths.directory(stem),
+			name = Paths.withoutDirectory(stem);
+		for (file in HostFiles.readDirectory(dir))
+			if (file.startsWith(name))
+				HostFiles.deleteFile(dir + "/" + file);
 	}
 }

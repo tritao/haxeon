@@ -37,6 +37,6 @@ class GenericStructuralMain {
 				specializations++;
 		if (specializations != 3)
 			throw 'Expected all three Reader.read specializations after a body edit, found $specializations';
-		Sys.println("PASS: specializations survive a structural change of their origin's dependency");
+		println("PASS: specializations survive a structural change of their origin's dependency");
 	}
 }

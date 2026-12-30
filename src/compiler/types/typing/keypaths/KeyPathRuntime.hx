@@ -56,7 +56,7 @@ class KeyPathRuntime {
 		var result:Array<TypedFunction> = [],
 			b = new TypedBodyBuilder(),
 			fieldNames = ["$get", "$set", "$key", "$steps", "$tail", "$display", "$writeback"];
-		pending.sort(Reflect.compare);
+		std.Comparison.sort(pending);
 		for (name in pending) {
 			emitted.set(name, true);
 			final definition:KeyPathDefinition = session.keyPaths.definitions.get(name)

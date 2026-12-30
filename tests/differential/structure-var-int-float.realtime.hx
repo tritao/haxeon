@@ -5,6 +5,6 @@ class Main {
 		var counter = {a: 1};
 		var view:{a:Float} = counter;
 		view.a = 1.5;
-		Sys.println(counter.a);
+		println(counter.a);
 	}
 }

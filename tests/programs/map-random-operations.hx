@@ -1,5 +1,7 @@
 // Random sets, removes and lookups on Int and String maps, checked after every step against plain arrays. Few
 // distinct keys keep probe runs long, so removals shift runs back and growth rebuilds the index often.
+import runtime.NumberText;
+
 function main():Int {
 	var seed = 7;
 	function next(bound:Int):Int {
@@ -37,8 +39,8 @@ function main():Int {
 				count++;
 			}
 			for (k => v in strings)
-				if (!present[Std.parseInt(k.utf8Bytes().drop(1)) ?? 0]
-					|| values[Std.parseInt(k.utf8Bytes().drop(1)) ?? 0] != v)
+				if (!present[NumberText.parseIntPrefix(k.utf8Bytes().drop(1)) ?? 0]
+					|| values[NumberText.parseIntPrefix(k.utf8Bytes().drop(1)) ?? 0] != v)
 					return 4;
 			if (count != live)
 				return 5;

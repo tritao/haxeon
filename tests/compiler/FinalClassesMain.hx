@@ -1,6 +1,7 @@
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
+import runtime.ValueText;
 
 /**
  * Final classes, as Haxe 4 has them: no class may extend a `final class`, and the error is at the class that tries. An
@@ -27,7 +28,7 @@ class FinalClassesMain {
 			+ "function main():Int { new Hidden(); return new Leaf().v + seed; }");
 		Frontend.compile("extern final class Native {} final extern class Other {} function main():Int return 0;");
 		warmReject();
-		Sys.println("PASS: no class extends a final class, warm or fresh");
+		println("PASS: no class extends a final class, warm or fresh");
 	}
 
 	/** Expects `message`, at the first occurrence of `at` in the source. */
@@ -68,7 +69,7 @@ class FinalClassesMain {
 		try
 			build()
 		catch (error:CompileError)
-			return Std.string(error);
+			return ValueText.of(error);
 		return null;
 	}
 

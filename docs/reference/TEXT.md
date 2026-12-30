@@ -31,7 +31,7 @@ Strings store UTF-8 on every target. A position is a `std.text.TextIndex`: a bou
 makes sense in the string it came from.
 
 A `String` has none of Haxe's `length`, `charAt`, `charCodeAt`, `substr`, `substring`, `indexOf` and `lastIndexOf`, which
-count UTF-16 code units, also with `--compat=haxe`: each is E1005, naming what to use instead. Code that needs UTF-16
+count UTF-16 code units: each is E1005, naming what to use instead. Code that needs UTF-16
 positions, to agree with a host or a protocol that counts them, uses `std.text.Utf16`.
 
 | Call | Answers |

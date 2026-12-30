@@ -1,7 +1,7 @@
 // Static extensions as Haxe resolves them: a value's own members first, then its type's `@:using` (a class's own, then its base
 // class's), then the module's `using`, the last one first.
-using StringTools;
-using Lambda;
+import runtime.ValueText;
+
 using Main.Tools;
 using Main.Later;
 
@@ -32,7 +32,7 @@ class Tools {
 		return point.x + "," + point.y;
 
 	public static function dyn(value:Dynamic):String
-		return "dyn:" + Std.string(value);
+		return "dyn:" + ValueText.of(value);
 
 	public static function plusOne(x:Int):Int
 		return x + 1;
@@ -108,40 +108,43 @@ class AnimalTools {
 
 class Main {
 	static function main():Void {
-		Sys.println(3.double());
-		Sys.println("hi".shout());
-		Sys.println("x".describe());
-		Sys.println("abc".toUpperCase());
-		Sys.println("  pad ".trim() + "|");
-		Sys.println("abc".startsWith("ab"));
-		Sys.println(255.hex());
-		Sys.println("x".lpad("0", 4));
-		Sys.println([1, 2, 3].sum());
-		Sys.println([7, 8].firstOr(0));
-		Sys.println(([]:Array<String>).firstOr("none"));
-		Sys.println([1, 2, 3].has(2));
-		Sys.println([1, 2, 3].count(x -> x > 1));
-		// An array's own fold comes before Lambda's, and takes its arguments in the other order.
-		Sys.println(Lambda.fold([3, 1, 4], (x, total) -> x + total, 0));
-		Sys.println([3, 1, 4].fold(0, (total, x) -> total + x));
-		Sys.println([3, 1, 4].map(x -> x * 2));
-		Sys.println([3, 1, 4].filter(x -> x > 2));
+		println(3.double());
+		println("hi".shout());
+		println("x".describe());
+		println("abc".toUpperCase());
+		println("  pad ".trim() + "|");
+		println("abc".startsWith("ab"));
+		println(std.text.Format.hex(255).toUpperCase());
+		println("x".padStart(4, "0"));
+		println([1, 2, 3].sum());
+		println([7, 8].firstOr(0));
+		println(([]:Array<String>).firstOr("none"));
+		println([1, 2, 3].contains(2));
+		println([1, 2, 3].count(x -> x > 1));
+		// An array's own fold.
+		println([3, 1, 4].fold(0, (total, x) -> x + total));
+		println([3, 1, 4].fold(0, (total, x) -> total + x));
+		println([3, 1, 4].map(x -> x * 2));
+		println([3, 1, 4].filter(x -> x > 2));
 		var counts = ["a" => 2, "b" => 3];
-		Sys.println(counts.fold((x, total) -> x + total, 0));
-		Sys.println({x: 1, y: 2}.label());
+		var sum = 0;
+		for (x in counts)
+			sum += x;
+		println(sum);
+		println({x: 1, y: 2}.label());
 		var missing = counts.exists("z") ? "found" : null;
-		Sys.println(missing.isMissing());
-		Sys.println("here".isMissing());
+		println(missing.isMissing());
+		println("here".isMissing());
 		var maybe:Null<Int> = 4;
-		Sys.println(maybe.plusOne());
+		println(maybe.plusOne());
 		var anything:Dynamic = 5;
-		Sys.println(anything.dyn());
-		Sys.println(7.dyn());
-		Sys.println(new Point(1).own());
-		Sys.println(new Meters(2).value());
-		Sys.println(MeterTools.feet(new Meters(2)));
-		Sys.println(Circle(2).area());
-		Sys.println(Square(3).area());
-		Sys.println(new Dog().speak());
+		println(anything.dyn());
+		println(7.dyn());
+		println(new Point(1).own());
+		println(new Meters(2).value());
+		println(MeterTools.feet(new Meters(2)));
+		println(Circle(2).area());
+		println(Square(3).area());
+		println(new Dog().speak());
 	}
 }

@@ -12,6 +12,7 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import std.bytes.Bytes;
 import std.bytes.BytesWriter;
+import std.text.Format;
 
 /**
  * Links a precompiled runtime module into a module being built (docs/design/WASM_LINEAR_RUNTIME.md).
@@ -264,7 +265,7 @@ class WasmRuntimeLinker {
 					|| opcode == 0x1b
 					|| (opcode >= 0x45 && opcode <= 0xc4)):
 				default:
-					throw new InternalError('The Wasm runtime uses unsupported instruction 0x${StringTools.hex(opcode, 2)}');
+					throw new InternalError('The Wasm runtime uses unsupported instruction 0x${Format.hex(opcode, 2).toUpperCase()}');
 			}
 		}
 		flush(end);
@@ -309,7 +310,7 @@ class WasmRuntimeLinker {
 			case 0x7e: I64;
 			case 0x7d: F32;
 			case 0x7c: F64;
-			case code: throw new InternalError('The Wasm runtime uses value type 0x${StringTools.hex(code, 2)}');
+			case code: throw new InternalError('The Wasm runtime uses value type 0x${Format.hex(code, 2).toUpperCase()}');
 		};
 
 	static function writeU32(output:BytesWriter, value:Int):Void {

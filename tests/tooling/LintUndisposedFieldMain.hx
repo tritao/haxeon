@@ -5,6 +5,7 @@ import platform.HostFiles;
 import project.PackageManifest.LintManifest;
 import runtime.SystemRandom;
 import runtime.ValueText;
+import std.Exception;
 import std.fs.FileTree;
 import std.regex.Regex;
 

@@ -1,4 +1,4 @@
-import haxe.ds.ObjectMap;
+import runtime.ObjectMap;
 
 typedef Point = {x:Int};
 typedef OptionalPoint = {x:Int, ?label:String};

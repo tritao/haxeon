@@ -102,7 +102,7 @@ class CompilerSources {
 		if (digests == null)
 			digests = new ContentDigestCache();
 		return 'sources ${AotCompiler.sourcesDigest(home, source, digests)}\nbuilder ${digests.file(compiler)}\n'
-			+ 'arguments ${selfHostedFlags(WORKER_MAIN, source).join(" ")}\n';
+			+ 'arguments ${selfHostedFlags(WORKER_MAIN).join(" ")}\n';
 	}
 
 	/**
@@ -133,7 +133,7 @@ class CompilerSources {
 			collect(root, directory, files);
 		files.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));
 		HostFiles.writeText(sourcesFile, files.join("\n") + "\n");
-		return selfHostedFlags(mainClass, source).concat(["--sources-file=" + sourcesFile, "--output=" + output]);
+		return selfHostedFlags(mainClass).concat(["--sources-file=" + sourcesFile, "--output=" + output]);
 	}
 
 	/**
@@ -141,17 +141,8 @@ class CompilerSources {
 	 * (`WORKER_MAIN`) they are part of its stamp (`workerStamp`); CMakeLists.txt builds the prebuilt worker with the same
 	 * (HAXEON_WORKER_ARGUMENTS in cmake/haxeon-compiler-server.cmake).
 	 */
-	public static function selfHostedFlags(mainClass:String, ?source:String):Array<String> {
-		var flags = [
-			"--build-mode=" + TOOL_BUILD_MODE,
-			"--compat=haxe",
-			"--entry=" + mainClass,
-			"--root=src",
-			"--root=stdlib"
-		];
-		if (source == null || HostFiles.exists(Paths.join([checkout(source), "stdlib", "compat"])))
-			flags.push("--root=stdlib/compat");
-		return flags;
+	public static function selfHostedFlags(mainClass:String):Array<String> {
+		return ["--build-mode=" + TOOL_BUILD_MODE, "--entry=" + mainClass, "--root=src", "--root=stdlib"];
 	}
 
 	static function collect(root:String, relative:String, into:Array<String>):Void {

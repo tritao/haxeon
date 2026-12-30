@@ -25,6 +25,7 @@ import compiler.backend.wasm.gc.WasmGcTargetIr;
 import compiler.backend.wasm.linear.WasmLinearModuleBuilder;
 import compiler.backend.wasm.linear.WasmLinearTargetIr;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
+import runtime.ValueText;
 
 /** First self-hosted Wasm backend: scalar lowering with explicit CFG fallback. */
 class WasmBackend implements Backend {
@@ -139,7 +140,7 @@ class WasmBackend implements Backend {
 		switch decision {
 			case Patch:
 			default:
-				throw new InternalError('Wasm patch rejected by semantic ABI: ${Std.string(decision)}');
+				throw new InternalError('Wasm patch rejected by semantic ABI: ${ValueText.of(decision)}');
 		}
 		var result = compileInternal(program, developmentOptions(options), changed);
 		if (!result.runtimeTypeIds.compatibleWith(previous.runtimeTypeIds))
@@ -190,6 +191,6 @@ class WasmBackend implements Backend {
 			return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options, audited), options,
 				patchChanged,
 				target, unitCache);
-		throw new InternalError("Wasm backend target " + Std.string(options.target) + " is not implemented yet");
+		throw new InternalError("Wasm backend target " + ValueText.of(options.target) + " is not implemented yet");
 	}
 }

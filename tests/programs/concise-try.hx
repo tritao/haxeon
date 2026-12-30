@@ -6,7 +6,7 @@ function fail():Void {
 function main():Int {
 	try
 		fail()
-	catch (error:String) {
+	catch (error:Exception) {
 		return 42;
 	}
 }

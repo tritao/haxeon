@@ -2,6 +2,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 import driver.NamedMains;
+import std.process.Environment;
 
 /**
  * Verifies ADR 0039 Step 2 (`ParallelSafetyChecker`):
@@ -209,7 +210,7 @@ class ParallelSafetyMain {
 		');
 
 		checkDefaultThreadScaling();
-		Sys.println("PASS: ParallelSafetyChecker enforces ADR 0039 capture and static-state rules");
+		println("PASS: ParallelSafetyChecker enforces ADR 0039 capture and static-state rules");
 	}
 
 	static function checkDefaultThreadScaling():Void {
@@ -234,15 +235,15 @@ class ParallelSafetyMain {
 		expectThreads(compiler.core.Parallel.computeDefaultThreads(16), 8, "16 cores");
 		expectThreads(compiler.core.Parallel.computeDefaultThreads(32), 8, "32 cores");
 		var restore = NamedMains.keeping(["HAXEON_TEST_THREADS"]);
-		Sys.putEnv("HAXEON_TEST_THREADS", "6");
+		Environment.setVariable("HAXEON_TEST_THREADS", "6");
 		expectThreads(compiler.core.Parallel.configuredThreads("HAXEON_TEST_THREADS"), 6, "valid env override");
-		Sys.putEnv("HAXEON_TEST_THREADS", "9999");
+		Environment.setVariable("HAXEON_TEST_THREADS", "9999");
 		expectThreads(compiler.core.Parallel.configuredThreads("HAXEON_TEST_THREADS"), 256, "clamped env override");
 		var fallback = compiler.core.Parallel.defaultThreads();
-		Sys.putEnv("HAXEON_TEST_THREADS", "8abc");
+		Environment.setVariable("HAXEON_TEST_THREADS", "8abc");
 		expectThreads(compiler.core.Parallel.configuredThreads("HAXEON_TEST_THREADS"), fallback,
 			"malformed env override");
-		Sys.putEnv("HAXEON_TEST_THREADS", "");
+		Environment.setVariable("HAXEON_TEST_THREADS", "");
 		restore();
 	}
 

@@ -11,7 +11,7 @@ class ReachabilityPruneMain {
 		"class Live { public function new() {} public function hidden():Int return 42; public function spare():Int return 7; } "
 		+ "class Dead { public function new() {} public function never():Int return 1; } "
 		+ "function unusedFree():Int return 5; "
-		+ "function main():Int { var live = new Live(); var f:Dynamic = Reflect.field(live, \"hidden\"); return f == null ? 1 : f(); }";
+		+ "function main():Int { var live = new Live(); var f:Dynamic = runtime.DynamicAccess.field(live, \"hidden\"); return f == null ? 1 : f(); }";
 
 	// A method with a value default needs its dispatch entry even when a library is pruned to the units the program reaches.
 	static function libraryDispatch():Void {
@@ -85,7 +85,6 @@ class ReachabilityPruneMain {
 			"a library method keeps its generated function adapter and environment");
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
-		compiler.options = new compiler.CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main", null, false);
 		// Check the pruned IR as well as the emitted module. `Reflect.field` can name any method as far as the IR's prune knows, so it
@@ -105,7 +104,7 @@ class ReachabilityPruneMain {
 			"a method reached only by name through Reflect.field runs");
 		var once = new Compiler("stdlib");
 		once.livePatching = false;
-		once.options = new compiler.CompileOptions({keepSession: false, compatHaxe: true});
+		once.options = new compiler.CompileOptions({keepSession: false});
 		once.update("Main.hx", source);
 		var artifact = once.compile("Main", null, false).artifact.hashLink(),
 			module = artifact.module,
@@ -121,7 +120,6 @@ class ReachabilityPruneMain {
 			"one-shot and session builds write identical sections");
 		var liveCompiler = new Compiler("stdlib");
 		liveCompiler.livePatching = true;
-		liveCompiler.options = new compiler.CompileOptions({compatHaxe: true});
 		liveCompiler.update("Main.hx", source);
 		expect(GeneratedProgramRunner.exitCode(liveCompiler.compile("Main", null, false)) == 42,
 			"live reflection runs");
@@ -154,7 +152,7 @@ class ReachabilityPruneMain {
 			&& !stubbed.artifact.hashLink().functionIndices.exists("Main.fromBodyOnly"),
 			"what the body of such a method calls is not in the module");
 		expect(GeneratedProgramRunner.exitCode(stubbed) == 42, "the program with a declaration-only method runs");
-		Sys.println("PASS: unreachable functions and the methods of unmentioned classes are dropped, reflection on a live class still works, live layouts keep method stubs");
+		println("PASS: unreachable functions and the methods of unmentioned classes are dropped, reflection on a live class still works, live layouts keep method stubs");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

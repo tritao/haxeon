@@ -28,6 +28,7 @@ import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedInterface;
 import compiler.types.TypedAst.TypedNative;
 import compiler.types.TypedDeclarations.ModuleTypedDeclarations;
+import runtime.ValueText;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
 import std.text.StringBuilder;
@@ -127,7 +128,7 @@ class CompilationUnitBuilder {
 	/** Computes a deterministic 128-bit source digest over `modules`, sorted by module name. */
 	public static function computeSourceDigest(modules:Array<ModuleState>):UnitDigest {
 		var sorted = modules.copy();
-		sorted.sort((left, right) -> Reflect.compare(left.name, right.name));
+		sorted.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		var digest = new WideDigest();
 		digest.string(SOURCES_DOMAIN);
 		digest.int(sorted.length);
@@ -187,13 +188,13 @@ class CompilationUnitBuilder {
 		var seen:Map<String, Bool> = [];
 		var referenced:Map<String, Bool> = [];
 		var sortedRoots = roots.copy();
-		sortedRoots.sort(Reflect.compare);
+		std.Comparison.sort(sortedRoots);
 		for (rootPath in sortedRoots)
 			collectDirectorySources(rootPath, packagePrefix, entries, seen, candidatePackages, referenced);
 		var moduleNames = [for (entry in entries) entry.name];
-		moduleNames.sort(Reflect.compare);
+		std.Comparison.sort(moduleNames);
 		var dependencies = [for (dep in referenced.keys()) dep];
-		dependencies.sort(Reflect.compare);
+		std.Comparison.sort(dependencies);
 		return {
 			sourceDigest: finishHashedSources(entries),
 			moduleNames: moduleNames,
@@ -202,8 +203,7 @@ class CompilationUnitBuilder {
 	}
 
 	/**
-	 * Computes the deterministic source digest for the standard library at `stdlibPath` (including
-	 * its `compat/` compatibility root when present, matching `ModuleSourceLoader.addStandardLibraryRoot`).
+	 * Computes the deterministic source digest for the standard library at `stdlibPath`.
 	 */
 	public static function computeStdlibSourceDigest(stdlibPath:String):UnitDigest
 		return scanStdlib(stdlibPath, null, false).sourceDigest;
@@ -221,14 +221,9 @@ class CompilationUnitBuilder {
 		var entries:Array<{name:String, first:Int, second:Int, length:Int}> = [];
 		var seen:Map<String, Bool> = [];
 		var trimmed = trimTrailingSlashes(stdlibPath);
-		var compat = trimmed + "/compat";
-		var hasCompat = DiskFiles.exists(compat) && DiskFiles.isDirectory(compat);
 		var hasher = new SourceHasher();
-		collectDirectorySources(trimmed, null, entries, seen, null, null, hasCompat ? compat : null, loadedModules,
-			hasher);
-		if (hasCompat)
-			collectDirectorySources(compat, null, entries, seen, null, null, null, loadedModules, hasher);
-		entries.sort((left, right) -> Reflect.compare(left.name, right.name));
+		collectDirectorySources(trimmed, null, entries, seen, null, null, null, loadedModules, hasher);
+		entries.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		var moduleNames = includeModuleNames ? [for (entry in entries) entry.name] : [];
 		return {sourceDigest: finishSortedHashedSources(entries), moduleNames: moduleNames};
 	}
@@ -244,7 +239,7 @@ class CompilationUnitBuilder {
 		for (name => mod in state.modules)
 			if (name != SharedHelperModule.NAME && filter(mod))
 				unitModules.push(mod);
-		unitModules.sort((left, right) -> Reflect.compare(left.name, right.name));
+		unitModules.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 
 		var sourceDigest = spec.sourceDigest ?? computeSourceDigest(unitModules);
 		var moduleDecls = indexModuleDeclarations(unitModules, state.typedDeclarations);
@@ -349,7 +344,7 @@ class CompilationUnitBuilder {
 
 			// Include module-level functions and inline bodies from the module's typed units.
 			var unitNames = [for (uName in mod.units.all.keys()) uName];
-			unitNames.sort(Reflect.compare);
+			std.Comparison.sort(unitNames);
 			for (uName in unitNames) {
 				unitUnitNames.set(uName, true);
 				var unit = mod.units.get(uName);
@@ -376,7 +371,7 @@ class CompilationUnitBuilder {
 			var record = mod.sessionRecord;
 			if (record != null) {
 				var declKeys = [for (k in record.declarationTypeDigests.keys()) k];
-				declKeys.sort(Reflect.compare);
+				std.Comparison.sort(declKeys);
 				for (k in declKeys) {
 					var val = record.declarationTypeDigests.get(k);
 					if (val != null && !seenSignatures.exists(k)) {
@@ -526,11 +521,11 @@ class CompilationUnitBuilder {
 			buf.append(" nullSafe");
 		if (entry.base != null) {
 			buf.append(" extends ");
-			buf.append(Std.string(entry.base));
+			buf.append(ValueText.of(entry.base));
 		}
 		if (entry.interfaces.length > 0) {
 			var ifaces = entry.interfaces.copy();
-			ifaces.sort(Reflect.compare);
+			std.Comparison.sort(ifaces);
 			buf.append(" implements ");
 			buf.append(ifaces.join(","));
 		}
@@ -562,7 +557,7 @@ class CompilationUnitBuilder {
 
 	// Append in canonical order without materializing another copy of the whole member list.
 	static function appendMembers(buf:StringBuilder, members:Array<String>):Void {
-		members.sort(Reflect.compare);
+		std.Comparison.sort(members);
 		for (i in 0...members.length) {
 			if (i != 0)
 				buf.append(";");
@@ -578,9 +573,9 @@ class CompilationUnitBuilder {
 		if (field.isDynamicMethod == true) buf.append("D");
 		if (field.nullSafetyOff) buf.append("O");
 		buf.append("(");
-		buf.append(Std.string(field.readAccess));
+		buf.append(ValueText.of(field.readAccess));
 		buf.append(",");
-		buf.append(Std.string(field.writeAccess));
+		buf.append(ValueText.of(field.writeAccess));
 		buf.append("):");
 		buf.append(SemanticSignature.type(field.type));
 		return buf.toString();
@@ -616,13 +611,13 @@ class CompilationUnitBuilder {
 
 	static function describeInterface(entry:TypedInterface):String {
 		var bases = entry.bases.copy();
-		bases.sort(Reflect.compare);
+		std.Comparison.sort(bases);
 		var methods = [
 			for (m in entry.methods)
 				m.name + "(" + [for (a in m.arguments) SemanticSignature.type(a)].join(",") + ")->"
 				+ SemanticSignature.type(m.result)
 		];
-		methods.sort(Reflect.compare);
+		std.Comparison.sort(methods);
 		return "interface " + entry.name + " extends " + bases.join(",") + " {" + methods.join(";") + "}";
 	}
 
@@ -669,7 +664,7 @@ class CompilationUnitBuilder {
 
 	static function finishHashedSources(entries:Array<{name:String, first:Int, second:Int, length:Int}>):UnitDigest {
 		var sorted = entries.copy();
-		sorted.sort((left, right) -> Reflect.compare(left.name, right.name));
+		sorted.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return finishSortedHashedSources(sorted);
 	}
 
@@ -711,7 +706,7 @@ class CompilationUnitBuilder {
 			return;
 		visitedDirs.set(real, true);
 		var entries = DiskFiles.readDirectory(directory);
-		entries.sort(Reflect.compare);
+		std.Comparison.sort(entries);
 		var prefix = packageName.isEmpty() ? "" : packageName + ".";
 		for (entry in entries) {
 			if (entry != "import.hx" && entry.endsWith(".hx")) {

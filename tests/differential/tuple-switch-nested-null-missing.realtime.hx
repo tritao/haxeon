@@ -21,6 +21,6 @@ class Main {
 	}
 
 	static function main() {
-		Sys.println(describe(Halt, null));
+		println(describe(Halt, null));
 	}
 }

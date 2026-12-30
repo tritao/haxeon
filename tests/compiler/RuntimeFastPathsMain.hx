@@ -49,7 +49,7 @@ class RuntimeFastPathsMain {
 				if (GeneratedProgramRunner.exitCode(result) != 42)
 					throw 'Runtime fast path case $index failed';
 			}
-		Sys.println("PASS: runtime fast paths retain growth, GC barriers and byte bounds, cold and incremental");
+		println("PASS: runtime fast paths retain growth, GC barriers and byte bounds, cold and incremental");
 	}
 
 	static function create():Compiler {

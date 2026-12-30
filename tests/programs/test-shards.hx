@@ -1,3 +1,5 @@
+import runtime.NumberText;
+import runtime.ValueText;
 import std.test.Shards;
 import std.test.Shards.TestGroup;
 
@@ -36,7 +38,7 @@ function main():Int {
 				expect(!owned.exists(name), "a group is in two shards");
 				owned.set(name, shard);
 				ownedCount++;
-				var index = Std.parseInt(name.utf8Bytes().drop(5));
+				var index = NumberText.parseIntPrefix(name.utf8Bytes().drop(5));
 				expect(index != null && index > previous, "a shard keeps the groups in their listed order");
 				if (index != null)
 					previous = index;
@@ -54,7 +56,7 @@ function main():Int {
 		for (shard in 1...count + 1) {
 			var load = 0.0;
 			for (name in Shards.assignment(groups, shard, count)) {
-				var index = Std.parseInt(name.utf8Bytes().drop(5));
+				var index = NumberText.parseIntPrefix(name.utf8Bytes().drop(5));
 				expect(index != null, "group name has an index");
 				if (index != null)
 					load += weights[index];
@@ -132,7 +134,7 @@ function main():Int {
 	try
 		Shards.run(failing, ["--keep-going"])
 	catch (error:Dynamic)
-		report = Std.string(error);
+		report = ValueText.of(error);
 	expect(ran.join(",") == "ok1,ok2", "groups after a failure still run");
 	expect(report.utf8Bytes().indexOf("2 of 4 groups failed") >= 0 && report.utf8Bytes().indexOf("bad1, bad2") >= 0,
 		"every failure is reported: " + report);

@@ -1,3 +1,5 @@
+import runtime.ValueText;
+
 class Items<T> {
 	final items:Array<T>;
 
@@ -14,15 +16,15 @@ class Main {
 	static function show<T>(items:Items<T>):String {
 		var parts = [];
 		for (item in items)
-			parts.push(Std.string(item));
+			parts.push(ValueText.of(item));
 		return parts.join(",") + " first " + items.first().item;
 	}
 
 	static function main() {
-		Sys.println(show(new Items(["a", "b"])));
-		Sys.println(show(new Items([1, 2, 3])));
-		Sys.println(show(new Items([0.5])));
+		println(show(new Items(["a", "b"])));
+		println(show(new Items([1, 2, 3])));
+		println(show(new Items([0.5])));
 		for (item in new Items([true, false]))
-			Sys.println(item);
+			println(item);
 	}
 }

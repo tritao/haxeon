@@ -66,7 +66,7 @@ class InlinerCycleMain {
 		// A run that checks its reuse recomputes the memos and compares them; this one does not, so it keeps the objects.
 		for (i => name in ["ping", "pong", "outer"])
 			expect(session.computedIn(name) == memos[i], '$name keeps its memo');
-		Sys.println("PASS: call cycles are memoized and not inlined into each other");
+		println("PASS: call cycles are memoized and not inlined into each other");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

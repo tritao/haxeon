@@ -1,5 +1,5 @@
 import GcBytes;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 function main():Int {
 	var modified = GcBytes.modify(37);

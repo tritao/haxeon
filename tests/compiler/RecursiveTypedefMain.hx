@@ -138,7 +138,7 @@ class Marker {}
 			"a generic typedef that recurses at a different instantiation must still be rejected");
 		expect(fieldsOf(resolve("Tree")) == treeFields, "rejected cycles leave resolved types alone");
 
-		Sys.println("PASS: recursive typedefs");
+		println("PASS: recursive typedefs");
 	}
 
 	static function fieldsOf(type:CompilerType):Null<Array<AnonymousField>>

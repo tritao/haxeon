@@ -4,12 +4,14 @@ import compiler.CompilerBase.BaseCompileResult;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.core.ErrorStream;
+import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrType;
 import compiler.modules.ModuleState;
 import compiler.types.TypeRegistry;
 import compiler.types.Typer;
 import compiler.types.Typer.TyperPhaseMetrics;
+import runtime.ValueText;
 import std.time.Clock;
 
 /** Executes the mutable frontend, IR, ABI-planning, and backend candidate phases. */
@@ -26,7 +28,7 @@ class CompilationPipeline {
 		var counts:Map<String, Int> = [];
 		for (artifact in invalidations) {
 			var reason = artifact.reasons[0],
-				key = Std.string(reason.kind) + (reason.via == null ? "" : " via " + reason.via);
+				key = ValueText.of(reason.kind) + (reason.via == null ? "" : " via " + reason.via);
 			counts.set(key, (counts.get(key) ?? 0) + 1);
 		}
 		ErrorStream.write("invalidation: " + invalidations.length + " artifacts, retyped " + retyped.length
@@ -154,7 +156,7 @@ class CompilationPipeline {
 		var invalidationReasonCount = 0;
 		for (artifact in frontend.invalidations)
 			invalidationReasonCount += artifact.reasons.length;
-		if (Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null)
+		if (HostEnv.variable("HAXEON_EXPLAIN_INVALIDATION") != null)
 			explainInvalidation(frontend.invalidations, retyped, regenerated);
 		var allocationPhases = frontend.allocationPhases.concat(backend.allocationPhases),
 			patchSize = switch backend.artifact {

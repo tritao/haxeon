@@ -20,6 +20,6 @@ class TypeConstructorCollisionMain {
 			+ "import nativekit.ui.widgets.Workspace; function main():Void { "
 			+ "var node:DockNode = DockNode.Tabs([], 'active'); new Workspace().make(); }");
 		compiler.analyze("Main");
-		Sys.println("PASS: enum constructor aliases preserve visible class types");
+		println("PASS: enum constructor aliases preserve visible class types");
 	}
 }

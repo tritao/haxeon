@@ -225,6 +225,6 @@ class InlineRequestModelMain {
 			}
 		if (named != 4)
 			throw 'Expected each enum\'s providers under its own names, got $named';
-		Sys.println("PASS: enum Dynamic boundaries call the declared providers by the names they are declared under");
+		println("PASS: enum Dynamic boundaries call the declared providers by the names they are declared under");
 	}
 }

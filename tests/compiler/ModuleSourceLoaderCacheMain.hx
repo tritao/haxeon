@@ -1,7 +1,7 @@
 import compiler.modules.ModuleSourceLoader;
 import compiler.modules.ModuleState;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import std.fs.Files;
 
 class ModuleSourceLoaderCacheMain {
 	static function check(condition:Bool, message:String):Void {
@@ -10,26 +10,26 @@ class ModuleSourceLoaderCacheMain {
 	}
 
 	static function remove(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
 				remove(path + "/" + entry);
-			FileSystem.deleteDirectory(path);
+			HostFiles.deleteDirectory(path);
 		} else
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 	}
 
 	static function write(path:String, text:String):Void {
-		File.saveContent(path, text);
+		HostFiles.writeText(path, text);
 	}
 
 	static function main():Void {
-		var root = Sys.getCwd() + "/out/test-module-source-loader-cache";
+		var root = Files.workingDirectory().toString() + "/out/test-module-source-loader-cache";
 		remove(root);
-		FileSystem.createDirectory(root);
-		FileSystem.createDirectory(root + "/pkg");
-		FileSystem.createDirectory(root + "/pkg/sub");
+		HostFiles.createDirectory(root);
+		HostFiles.createDirectory(root + "/pkg");
+		HostFiles.createDirectory(root + "/pkg/sub");
 		write(root + "/pkg/Foo.hx", "package pkg;\nclass Foo {}\n");
 		write(root + "/pkg/Bar.hx", "package pkg;\nclass Bar {}\n");
 		write(root + "/pkg/import.hx", "");
@@ -67,7 +67,7 @@ class ModuleSourceLoaderCacheMain {
 		var names = loader.loadPackage("pkg", packageModules);
 		check(names.join(",") == "pkg.Bar,pkg.Foo", "loadPackage returned " + names.join(","));
 		var inserted = [for (key in packageModules.keys()) key];
-		inserted.sort(Reflect.compare);
+		std.Comparison.sort(inserted);
 		check(inserted.join(",") == "pkg.Bar,pkg.Foo", "loadPackage materialized " + inserted.join(","));
 		check(loader.loadPackage("pkg.sub", packageModules).join(",") == "pkg.sub.Deep", "nested package not listed");
 		check(loader.loadPackage("pkg.none", packageModules).length == 0, "missing package listed modules");
@@ -88,6 +88,6 @@ class ModuleSourceLoaderCacheMain {
 			"a new loader's package listing was stale");
 
 		remove(root);
-		Sys.println("PASS: module source loader lists each directory once per loader, stays case-exact, and re-lists on copy");
+		println("PASS: module source loader lists each directory once per loader, stays case-exact, and re-lists on copy");
 	}
 }

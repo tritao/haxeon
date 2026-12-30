@@ -72,20 +72,20 @@ class Main {
 			statements: ["a", "b"],
 			enumName: "Kind"
 		};
-		Sys.println(armOf(item));
+		println(armOf(item));
 		var arm:Arm = item;
-		Sys.println(arm.label + " " + narrow(item).value);
+		println(arm.label + " " + narrow(item).value);
 		var nullableItem:Null<Case> = item, missing:Null<Case> = null;
-		Sys.println(maybe(nullableItem) + " " + maybe(missing));
+		println(maybe(nullableItem) + " " + maybe(missing));
 		var arms:Array<Arm> = [item, {value: 2, guard: "g", label: "second"}];
-		Sys.println(arms.map(a -> armOf(a)).join("; "));
+		println(arms.map(a -> armOf(a)).join("; "));
 		// A final field converts as its type does: Int to Float, and a nested structure by width.
 		var sprite:Sprite = {name: "hero", origin: {x: 3, y: 4, color: "red"}, frames: 2};
-		Sys.println(describe(sprite));
+		println(describe(sprite));
 		var view = (a:Arm) -> a.value * 10;
-		Sys.println(view(item));
+		println(view(item));
 		// An optional field may come from a required one.
 		var noted:Noted = {label: "noted", note: "kept", extra: 1};
-		Sys.println(labelOf(noted));
+		println(labelOf(noted));
 	}
 }

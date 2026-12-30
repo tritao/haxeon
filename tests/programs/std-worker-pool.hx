@@ -1,3 +1,4 @@
+import std.Exception;
 import std.thread.Mutex;
 import std.thread.WorkerPool;
 

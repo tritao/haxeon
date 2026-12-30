@@ -35,7 +35,7 @@ class BuiltinStaticsMain {
 					}
 		if (constants != 1)
 			throw 'main holds $constants 64-bit constants, not one';
-		Sys.println("PASS: built-in types' statics are named on the type, and a missing one lists those it has");
+		println("PASS: built-in types' statics are named on the type, and a missing one lists those it has");
 	}
 
 	static function expectError(label:String, body:String, message:String, note:String, ?importCandidate:String):Void {

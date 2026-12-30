@@ -16,7 +16,7 @@ class WarningRulesMain {
 		testOptions();
 		testLevels();
 		testMetadata();
-		Sys.println("PASS: warning rules set levels per module, @:noWarning silences a declaration, and neither rebuilds");
+		println("PASS: warning rules set levels per module, @:noWarning silences a declaration, and neither rebuilds");
 	}
 
 	static function parseRule(text:String):WarningRule
@@ -52,7 +52,7 @@ class WarningRulesMain {
 		var message = try {
 			CompileOptions.fromArguments(["--warning=loud"]);
 			"";
-		} catch (error:haxe.Exception) error.message;
+		} catch (error:Exception) error.message;
 		expect(message.contains("NAME=LEVEL"), 'a malformed rule is a usage error: $message');
 	}
 

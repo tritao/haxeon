@@ -5,6 +5,6 @@ class Main {
 
 	static function main():Void {
 		var numbers = [1];
-		Sys.println(twice(...numbers));
+		println(twice(...numbers));
 	}
 }

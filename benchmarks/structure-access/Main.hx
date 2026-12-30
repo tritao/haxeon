@@ -3,7 +3,7 @@
 // checksum keeps the reads from being optimized out and must be the same for every build.
 //
 // Build and run with each compiler on the same machine, quiet if possible (read the ratios, not the digits):
-//   haxeon build benchmarks/structure-access/Main.hx --build-mode=release ... ; hl out.hl
+//   haxeon build benchmarks/structure-access/haxeon/Main.hx --build-mode=release ... ; hl out.hl
 //   .tools/haxe/haxe -cp benchmarks/structure-access -main Main -hl stock.hl ; hl stock.hl
 //
 // Cases:

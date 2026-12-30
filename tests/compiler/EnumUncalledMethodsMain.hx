@@ -30,7 +30,7 @@ class EnumUncalledMethodsMain {
 			+ " public function map<U>(f:T->U):Opt<U> return switch this { case Some(v): Some(f(v)); case None: None; }"
 			+ " public static function of<V>(value:V):Opt<V> return Some(value); }"
 			+ " function main():Int return Opt.of(1).map(v -> v + 1).get(0) - 2;");
-		Sys.println("PASS: an enum's methods are typed with its type parameters as themselves, whether or not anything calls them");
+		println("PASS: an enum's methods are typed with its type parameters as themselves, whether or not anything calls them");
 	}
 
 	static function expectErrors(label:String, declarations:String, body:String, messages:Array<String>):Void {

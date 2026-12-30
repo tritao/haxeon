@@ -23,12 +23,12 @@ class Main {
 
 	static function main() {
 		var wides:Array<Wide> = [{a: 1, b: 10}, {a: 2, b: 20}];
-		Sys.println(total(wides));
+		println(total(wides));
 		var narrows:Array<Narrow> = wides;
 		narrows[0].a = 7;
-		Sys.println(wides[0].a + " " + wides[0].b);
-		Sys.println(apply(readA, {a: 3, b: 6}));
+		println(wides[0].a + " " + wides[0].b);
+		println(apply(readA, {a: 3, b: 6}));
 		var produce:() -> Narrow = make;
-		Sys.println(produce().a);
+		println(produce().a);
 	}
 }

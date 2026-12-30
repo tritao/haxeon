@@ -23,7 +23,7 @@ class AbstractUncalledMembersMain {
 		Frontend.compile("abstract A<T>(Array<T>) from Array<T> { public function first():T return this[0];"
 			+ " public function both():Array<T> return [first(), first()]; public function map<U>(f:T->U):Array<U>"
 			+ " return [for (value in this) f(value)]; } function main():Int return 0;");
-		Sys.println("PASS: an abstract's members are typed whether or not anything calls them");
+		println("PASS: an abstract's members are typed whether or not anything calls them");
 	}
 
 	static function expectErrors(label:String, declarations:String, body:String, messages:Array<String>):Void {

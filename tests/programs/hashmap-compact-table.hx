@@ -1,5 +1,3 @@
-import haxe.ds.IntMap;
-import haxe.ds.StringMap;
 import std.collections.HashMap;
 
 /** A value class, so a `Map` of it is a `HashMap` that loops walk where the entries are. */
@@ -133,54 +131,6 @@ function edgeKeysAndOrder():Bool {
 	return map.size() == 100;
 }
 
-/** `StringMap`'s loops give the keys of when they started; a key removed by the time it is reached has no value. */
-function stringMapLoops():Bool {
-	var map = new StringMap<String>();
-	for (index in 0...10)
-		map.set('k$index', 'v$index');
-	map.remove("k1");
-	var seen = [];
-	for (key => value in map) {
-		seen.push('$key=${value ?? "-"}');
-		if (key == "k2") {
-			map.remove("k5");
-			map.set("added", "x");
-			map.set("k7", "seven");
-		}
-	}
-	if (seen.join(",") != "k0=v0,k2=v2,k3=v3,k4=v4,k5=-,k6=v6,k7=seven,k8=v8,k9=v9")
-		return false;
-	// Removing most keys, then adding new ones, compacts the entries during the loop: values are still each key's.
-	var labels = new IntMap<String>();
-	for (index in 0...64)
-		labels.set(index, 'v$index');
-	var visited = 0, valued = [];
-	for (key => value in labels) {
-		visited++;
-		if (value != null)
-			valued.push('$key=$value');
-		if (key == 0) {
-			for (index in 1...60)
-				labels.remove(index);
-			for (index in 100...140)
-				labels.set(index, "new");
-		}
-	}
-	if (visited != 64 || valued.join(",") != "0=v0,60=v60,61=v61,62=v62,63=v63")
-		return false;
-	var keys = 0;
-	for (key in labels.keys())
-		keys += key;
-	var fresh = 0;
-	for (value in labels)
-		if (value == "new")
-			fresh++;
-	var added = 0;
-	for (index in 100...140)
-		added += index;
-	return keys == 60 + 61 + 62 + 63 + added && fresh == 40 && labels.size() == 45;
-}
-
 /** A `Map` loop walks the entries where they are: a removed entry is skipped, a compaction is followed. */
 function mapWalks():Bool {
 	var scores = new Map<String, Score>();
@@ -264,7 +214,7 @@ function smallMapWalks():Bool {
 	var names = [];
 	for (name => _ in scores)
 		names.push(name);
-	var labels = new StringMap<String>();
+	var labels = new Map<String, String>();
 	labels.set("x", "1");
 	labels.set("y", "2");
 	labels.set("z", "3");
@@ -277,7 +227,7 @@ function smallMapWalks():Bool {
 			labels.set("v", "5");
 		}
 	}
-	return names.join(",") == "a,d,e,f,g" && walked.join(",") == "x=1,y=-,z=3";
+	return names.join(",") == "a,d,e,f,g" && walked.join(",") == "x=1,z=3";
 }
 
 /** Snapshots skip holes in either representation and retain their original order after the map changes. */
@@ -355,5 +305,5 @@ function tableHints():Bool {
 }
 
 function main():Int
-	return randomOperations() && churnBesideOneKey() && edgeKeysAndOrder() && stringMapLoops() && mapWalks()
+	return randomOperations() && churnBesideOneKey() && edgeKeysAndOrder() && mapWalks()
 		&& smallMaps() && smallMapWalks() && sparseSnapshots() && compactThenGrow() && tableHints() ? 42 : 1;

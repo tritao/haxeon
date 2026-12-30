@@ -32,7 +32,7 @@ class DeterministicNamesMain {
 		for (object in result.ir.objects)
 			if (object.name.contains("-env:"))
 				names.push("object " + object.name);
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
@@ -56,6 +56,6 @@ class DeterministicNamesMain {
 
 		if (afterEdit.length == 0 || afterEdit.join(",") != fresh.join(","))
 			throw 'Generated names differ between an incremental and a cold build:\n  incremental: $afterEdit\n  cold:        $fresh';
-		Sys.println("PASS: incremental and cold builds generate the same functions with the same names");
+		println("PASS: incremental and cold builds generate the same functions with the same names");
 	}
 }

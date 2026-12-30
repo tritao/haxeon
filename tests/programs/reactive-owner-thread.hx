@@ -1,3 +1,4 @@
+import runtime.ValueText;
 import std.reactive.Effect;
 import std.reactive.ReactiveRuntime;
 import std.reactive.Signal;
@@ -25,7 +26,7 @@ function main():Int {
 				earlyRuns[0]++;
 				earlySource.value;
 			});
-		} catch (error:Dynamic) earlyError[0] = Std.string(error);
+		} catch (error:Dynamic) earlyError[0] = ValueText.of(error);
 	};
 	Thread.spawn("reactive.owner.early", subscribeEarly).join();
 	if (earlyError[0].utf8Bytes().indexOf("subscribe") < 0 || earlyError[0].utf8Bytes().indexOf("non-owner thread") < 0)
@@ -38,14 +39,14 @@ function main():Int {
 	#if !wasm
 	var failures = ["", "", ""], workerPassed = [false];
 	Thread.spawn("reactive.owner.worker", () -> {
-		try model.count = 1 catch (error:Dynamic) failures[0] = Std.string(error);
-		try signal.value = 1 catch (error:Dynamic) failures[1] = Std.string(error);
+		try model.count = 1 catch (error:Dynamic) failures[0] = ValueText.of(error);
+		try signal.value = 1 catch (error:Dynamic) failures[1] = ValueText.of(error);
 		try {
 			new Effect(() -> {
 				workerRuns[0]++;
 				model.count;
 			});
-		} catch (error:Dynamic) failures[2] = Std.string(error);
+		} catch (error:Dynamic) failures[2] = ValueText.of(error);
 		model.unread = 7;
 		unobserved.value = "ready";
 		workerPassed[0] = model.unread == 7 && unobserved.value == "ready";

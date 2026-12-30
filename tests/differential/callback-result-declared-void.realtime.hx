@@ -9,6 +9,6 @@ class Main {
 			n++;
 		});
 		var s = keep(function():String return "s" + n);
-		Sys.println(s);
+		println(s);
 	}
 }

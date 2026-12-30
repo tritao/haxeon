@@ -69,7 +69,7 @@ enum Op {
 				stack.push((stack.pop() ?? 0) * (stack.pop() ?? 0));
 			case Div:
 				var right = (stack.pop() ?? 0);
-				stack.push(Std.int((stack.pop() ?? 0) / right));
+				stack.push(Math.trunc((stack.pop() ?? 0) / right));
 		}
 	}
 	return slots[0] * 100 + steps;

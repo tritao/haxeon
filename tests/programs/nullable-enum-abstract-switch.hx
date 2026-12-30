@@ -1,6 +1,8 @@
 // A switch over a nullable Int, String or enum abstract matches `case null` apart from the values. Without a default, a
 // switch over a nullable enum abstract covers its values and need not match null, as one over a Null<Enum>: a null its
 // arms leave throws "Null access", and an undeclared value "Unmatched". A catch-all or a capture still sees the nullable.
+import runtime.ValueText;
+
 enum abstract Kind(Int) from Int {
 	var A = 1;
 	var B = 2;
@@ -55,7 +57,7 @@ function thrown(run:() -> Int):String {
 	try
 		run()
 	catch (error:Dynamic)
-		return Std.string(error);
+		return ValueText.of(error);
 	return "none";
 }
 

@@ -2,6 +2,8 @@
 // interface, virtual or Dynamic call gets the implementation's default, never the interface's, while a call whose
 // target is known statically (static, super, final) gets that target's own. Int, Float, Bool, enum and enum abstract
 // defaults, on plain and generic classes.
+import std.process.Environment;
+
 interface Counted {
 	function count(start:Int = 3):Int;
 }
@@ -47,22 +49,22 @@ class Main {
 	static function st(a:Int, b:Int = 10):Int return a + b;
 	static function main() {
 		var s:Shape = new Square();
-		Sys.println(s.area());
-		Sys.println(s.area(3.0));
-		Sys.println(new Square().area());
+		println(s.area());
+		println(s.area(3.0));
+		println(new Square().area());
 		var t:Shape = new Sub();
-		Sys.println(t.area());
-		Sys.println(new Sub().quick() + " " + new Sub().quick(5));
-		Sys.println(new Box<String>("b").get() + " " + new Box<Int>(4).get(3));
-		Sys.println(new Fin().h() + " " + new Fin().h(1));
+		println(t.area());
+		println(new Sub().quick() + " " + new Sub().quick(5));
+		println(new Box<String>("b").get() + " " + new Box<Int>(4).get(3));
+		println(new Fin().h() + " " + new Fin().h(1));
 		var f = st;
-		Sys.println(f(1, 2));
+		println(f(1, 2));
 		var d:Dynamic = new Square();
-		Sys.println(d.area(4.0, false, Green, High));
+		println(d.area(4.0, false, Green, High));
 		var arr = [1, 2, 3].map(x -> st(x));
-		Sys.println(arr);
+		println(arr);
 		var counted:Counted = new Counter();
-		Sys.println("interface default: " + counted.count() + " " + counted.count(1) + " " + new Counter().count());
-		Sys.exit(0);
+		println("interface default: " + counted.count() + " " + counted.count(1) + " " + new Counter().count());
+		Environment.exit(0);
 	}
 }

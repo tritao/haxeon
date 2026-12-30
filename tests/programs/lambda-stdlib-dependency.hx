@@ -2,8 +2,8 @@
 // anonymous functions here, which must still count as dependencies.
 function main():Int {
 	function prefixed(text:String):Bool {
-		return StringTools.startsWith(text, "ab");
+		return text.startsWith("ab");
 	}
-	var suffixed = function(text:String):Bool return StringTools.endsWith(text, "yz");
+	var suffixed = function(text:String):Bool return text.endsWith("yz");
 	return prefixed("abc") && suffixed("xyz") ? 42 : 1;
 }

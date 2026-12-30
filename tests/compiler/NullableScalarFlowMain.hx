@@ -126,7 +126,7 @@ class NullableScalarFlowMain {
 		if (after.run(Frontend.functionName("exercise"), [true]) != 63
 			|| after.run(Frontend.functionName("exercise"), [false]) != 6)
 			throw "Nullable guards changed the result";
-		Sys.println("PASS: nullable scalar joins stay unboxed and dynamic escapes retain their box");
+		println("PASS: nullable scalar joins stay unboxed and dynamic escapes retain their box");
 	}
 
 	static function find(program:IrProgram, name:String):compiler.ir.IrFunction {
@@ -136,11 +136,11 @@ class NullableScalarFlowMain {
 
 	static function checks(fn:compiler.ir.IrFunction):Int
 		return IrRows.count(fn, compiler.ir.IrOpcode.Call,
-			(body, row) -> StringTools.startsWith(body.symbol(row).name, IrNullableScalarFlow.PREFIX));
+			(body, row) -> (body.symbol(row).name).startsWith(IrNullableScalarFlow.PREFIX));
 
 	static function countBoxes(fn:compiler.ir.IrFunction):Int {
 		return IrRows.count(fn, compiler.ir.IrOpcode.ToDyn,
-			(body, row) -> Type.enumEq(body.valueType(body.output(row)), Nullable(I32))
+			(body, row) -> runtime.EnumOf.enumEq(body.valueType(body.output(row)), Nullable(I32))
 			&& body.valueType(body.operand(row, 0)) == I32);
 	}
 }

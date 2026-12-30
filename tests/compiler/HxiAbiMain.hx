@@ -88,7 +88,7 @@ class HxiAbiMain {
 		var nativeKitProfile = HxiProjectionProfile.parse("nativekit.hxmap",
 			'{"interface":"NativeKit","typePrefix":"nk_","typeNames":{"nk_window":"WindowHandle"},"resultPolicies":{"nk_result":{"successValue":"NK_OK","diagnosticFunction":"nk_last_error","failure":"NativeKitStatus.failure","checkedSuffix":"_checked"}}}'),
 			nativeKitPlan = HxiProjection.plan("nativekit.hxmap", nativeKitModel, null, null, null, nativeKitProfile),
-			windowCreate = Lambda.find(nativeKitPlan.functions, fn -> fn.nativeName == "nk_window_create");
+			windowCreate = nativeKitPlan.functions.find(fn -> fn.nativeName == "nk_window_create");
 		if (windowCreate == null)
 			throw "projection planner omitted nk_window_create";
 		expect(windowCreate.outputs.length == 1
@@ -206,7 +206,7 @@ class HxiAbiMain {
 		catch (_:Dynamic)
 			rejected = true;
 		expect(rejected, "cyclic aliases should be rejected before ABI classification");
-		Sys.println("PASS: HXI types classify for target C ABIs");
+		println("PASS: HXI types classify for target C ABIs");
 	}
 
 	/** 64-bit scalars align to 8 except in System V i386 records, so a record of doubles passes by value on Wasm32. */
@@ -232,7 +232,7 @@ class HxiAbiMain {
 			+ ' extern fn length(value: vec3) -> f64;'
 			+ ' }');
 		HxiValidator.validate(model, []);
-		expect(Type.enumEq(HxiProjection.cNatives(model)[0].argumentModes[0], FixedValue(24, 8, true)),
+		expect(runtime.EnumOf.enumEq(HxiProjection.cNatives(model)[0].argumentModes[0], FixedValue(24, 8, true)),
 			"portable-abi32: a record of doubles should pass by value");
 	}
 
@@ -260,13 +260,13 @@ class HxiAbiMain {
 				source = HxiProjection.source(model);
 			expect(natives.length == 6, '${entry.target}: value-record native count changed');
 			expect(natives[0].pointerSize == entry.pointerSize, '${entry.target}: pointer ABI width changed');
-			expect(Type.enumEq(natives[0].argumentModes[0], FixedInput(8, 4, true)),
+			expect(runtime.EnumOf.enumEq(natives[0].argumentModes[0], FixedInput(8, 4, true)),
 				'${entry.target}: const struct* must lower as a fixed input');
-			expect(Type.enumEq(natives[1].argumentModes[0], FixedOutput(8, 4, true)),
+			expect(runtime.EnumOf.enumEq(natives[1].argumentModes[0], FixedOutput(8, 4, true)),
 				'${entry.target}: struct* @out must lower as a fixed output');
-			expect(Type.enumEq(natives[2].argumentModes[0], FixedInputOutput(8, 4, true)),
+			expect(runtime.EnumOf.enumEq(natives[2].argumentModes[0], FixedInputOutput(8, 4, true)),
 				'${entry.target}: struct* @inout must lower as fixed input/output');
-			expect(Type.enumEq(natives[3].argumentModes[0], FixedValue(8, 4, true)),
+			expect(runtime.EnumOf.enumEq(natives[3].argumentModes[0], FixedValue(8, 4, true)),
 				'${entry.target}: by-value struct input must retain aggregate storage');
 			expect(natives[4].fixedResult != null && natives[4].fixedResult.size == 8
 				&& natives[4].fixedResult.alignment == 4,

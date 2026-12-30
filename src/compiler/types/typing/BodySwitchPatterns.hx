@@ -48,6 +48,8 @@ import compiler.types.typing.switches.SwitchTypingRules.SwitchCoverageCaseId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchPattern;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchPredicateId;
 import compiler.types.typing.calls.VoidArguments;
+import runtime.NumberText;
+import runtime.ValueText;
 
 /** Types function and expression bodies using the current compilation session. */
 
@@ -665,7 +667,7 @@ class BodySwitchPatterns {
 				var valueId = predicate.valueId;
 				if (valueId == TypedExprId.NONE)
 					throw new InternalError("Equality payload predicate has no value");
-				Std.string(constantPatternKeyId(typer, b, valueId));
+				ValueText.of(constantPatternKeyId(typer, b, valueId));
 			};
 		return path.isEmpty() ? constraint : 'path:$path:$constraint';
 	}
@@ -878,7 +880,7 @@ class BodySwitchPatterns {
 			return patternsCover(typer, open, rest);
 		for (value in values) {
 			var argumentTypes = value.startsWith("enum:") ? constructorArgumentTypes(typer, types[0],
-				Std.parseInt(value.removePrefix("enum:"))
+				NumberText.parseIntPrefix(value.removePrefix("enum:"))
 				?? throw new InternalError('No constructor index in "$value"')) ?? []
 				: [],
 				specialized:Array<Array<CoverageNode>> = [];

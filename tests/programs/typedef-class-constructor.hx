@@ -24,7 +24,7 @@ typedef IntBox = Box<Int>;
 
 function main():Int {
 	var shape = new Shape(2);
-	if (!Std.isOfType(shape, Square) || shape.area() != 4)
+	if (!(shape is Square) || shape.area() != 4)
 		return 1;
 	var aliased:Square = new ShapeAlias(3);
 	if (aliased.area() != 9)

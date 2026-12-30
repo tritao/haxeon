@@ -98,8 +98,8 @@ function main():Int {
 	if (new Span(floats, 2, RawPtr.nullPtr()).get(1) != 2.5)
 		return 6;
 	var longs:RawPtr<Int64> = arena.alloc(2);
-	longs.offset(1).store(haxe.Int64.make(1, 2));
-	if (new Span(longs, 2, RawPtr.nullPtr()).get(1) != haxe.Int64.make(1, 2))
+	longs.offset(1).store(std.Int64.make(1, 2));
+	if (new Span(longs, 2, RawPtr.nullPtr()).get(1) != std.Int64.make(1, 2))
 		return 7;
 	var counted = new Counted(ints, 4);
 	if (counted.read(2) != 33 || counted.reads != 1 || counted.get(1) != 22 || counted.readBase(3) != 44)

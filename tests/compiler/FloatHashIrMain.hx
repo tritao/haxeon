@@ -14,9 +14,9 @@ class FloatHashIrMain {
 			+ '&& std.Hashing.hash(1.5)==0x3ff80000 && std.Hashing.hash(-1.5)==0xbff80000 ? 42 : 1; }';
 		var interpreted = new IrInterpreter(Frontend.compile(source));
 		if (interpreted.run("Main.main") != 42) throw "Float hash differs in the IR interpreter";
-		var positiveInfinity = haxe.io.FPHelper.i64ToDouble(0, 0x7ff00000);
-		var negativeInfinity = haxe.io.FPHelper.i64ToDouble(0, 0xfff00000);
-		var negativeNaN = haxe.io.FPHelper.i64ToDouble(1, 0xfff80000);
+		var positiveInfinity = runtime.FloatBits.fromInt64(std.Int64.make(0x7ff00000, 0));
+		var negativeInfinity = runtime.FloatBits.fromInt64(std.Int64.make(0xfff00000, 0));
+		var negativeNaN = runtime.FloatBits.fromInt64(std.Int64.make(0xfff80000, 1));
 		if (interpreted.run(Frontend.functionName("hash"), [positiveInfinity]) != 2146435072
 			|| interpreted.run(Frontend.functionName("hash"), [negativeInfinity]) != -1048576
 			|| interpreted.run(Frontend.functionName("hash"), [negativeNaN]) != 0x7ff80000
@@ -34,6 +34,6 @@ class FloatHashIrMain {
 		compiler.update("Other.hx", "class Other { public static function code():Int return 41; }");
 		if (GeneratedProgramRunner.exitCode(compiler.compile("Main")) != 41)
 			throw "cached Float hash lost its bit intrinsics";
-		Sys.println("PASS: Float hashes work in the IR interpreter and incremental compilation");
+		println("PASS: Float hashes work in the IR interpreter and incremental compilation");
 	}
 }

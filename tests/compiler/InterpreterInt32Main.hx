@@ -5,6 +5,8 @@ import compiler.backend.BackendTargets;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import platform.HostFiles;
+import runtime.SystemRandom;
 
 class InterpreterInt32Main {
 	static function main():Void {
@@ -12,7 +14,7 @@ class InterpreterInt32Main {
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true])
 				check(target, inlining);
-		Sys.println("PASS: interpreter Int32 wrapping and fused string concatenation match all targets");
+		println("PASS: interpreter Int32 wrapping and fused string concatenation match all targets");
 	}
 
 	static function direct():Void {
@@ -45,7 +47,7 @@ class InterpreterInt32Main {
 		var p = c.compile("Main").ir;
 		if (new compiler.ir.inspect.IrInterpreter(p).run("Main.main") != 42)
 			throw "Interpreter scalar result";
-		var stem = "out/interpreter-int32-" + target + inlining + "-" + Std.random(0x7fffffff),
+		var stem = "out/interpreter-int32-" + target + inlining + "-" + SystemRandom.next(0x7fffffff),
 			path = stem + (target == "hl" ? ".hl" : ".wasm");
 		var bytes = target == "hl" ? new compiler.backend.hl.HlBackend().compile(p,
 			{target: HashLink, debugNames: true, sources: c.sourceAnchors()})
@@ -53,26 +55,26 @@ class InterpreterInt32Main {
 				target: target == "wasm32" ? Wasm32 : WasmGc,
 				debugNames: true
 			}).bytes;
-		sys.io.File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		try {
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;if(e.main()!==42)throw Error("integer/string parity");';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 				"-e",
 				js,
 				path
 			]);
-			var out = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var out = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != (target == "hl" ? 42 : 0))
 				throw '$target inline=$inlining ($status): $out $error';
 		} catch (error:Dynamic) {
-			sys.FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 			throw error;
 		}
-		sys.FileSystem.deleteFile(path);
-		Sys.println('PASS: $target inline=$inlining');
+		HostFiles.deleteFile(path);
+		println('PASS: $target inline=$inlining');
 	}
 }

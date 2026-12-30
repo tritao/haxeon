@@ -24,6 +24,6 @@ class EnumInterfaceConformanceMain {
 		Frontend.compile('enum E { Case; public function step(value:Int):Int return value; } '
 			+ 'function main():Int { var e:E = Case; return e.step(42); }');
 		checkError('non-interface', 'class C {} enum E implements C { Case; } function main():Int return 0;', 'E1007');
-		Sys.println('PASS: enum interface methods require matching declared contracts, and other methods are members');
+		println('PASS: enum interface methods require matching declared contracts, and other methods are members');
 	}
 }

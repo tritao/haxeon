@@ -133,7 +133,7 @@ class ModuleFunctionEdges {
 		if (!pending)
 			return held;
 		var named = enums == null ? [] : [for (name in enums.keys()) name];
-		named.sort(Reflect.compare);
+		std.Comparison.sort(named);
 		return held == null && named.length == 0 ? null : {classes: held == null ? [] : held.classes, enums: named};
 	}
 
@@ -219,8 +219,8 @@ class ModuleFunctionEdges {
 		var classes = [for (c in classSet.keys()) c], enumList = [for (e in enumSet.keys()) e];
 		if (classes.length == 0 && enumList.length == 0)
 			return null;
-		classes.sort(Reflect.compare);
-		enumList.sort(Reflect.compare);
+		std.Comparison.sort(classes);
+		std.Comparison.sort(enumList);
 		return {classes: classes, enums: enumList};
 	}
 
@@ -411,7 +411,7 @@ class ModuleFunctionEdges {
 						call(callee, calleeHolder);
 				}
 		}
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return result;
 	}
 
@@ -485,7 +485,7 @@ class ModuleFunctionEdges {
 						call(callee, calleeHolder);
 				}
 		}
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return result;
 	}
 

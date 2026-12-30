@@ -54,7 +54,7 @@ class MapEntryFactsMain {
 			"var n:Map<Int, Entry> = new Map(); n.set(1, new Entry(42)); var i = 1; if (n.exists(i)) { i++; return n.get(i).n; } return 0;");
 		expectError("so does a postfix increment",
 			"var n:Map<Int, Entry> = new Map(); n.set(1, new Entry(42)); var i = 1; if (n.exists(i)) { var old = i++; return n.get(i).n; } return 0;");
-		Sys.println("PASS: map entry facts");
+		println("PASS: map entry facts");
 	}
 
 	static function wrap(body:String, extra:String):String

@@ -14,7 +14,7 @@ class StructureLambdaRemovalMain {
 	static inline final IDENTITY = "structure lambda removal test";
 
 	static final TABLE = "class Table { public static function rows(n:Int):Int { "
-		+ "var make = (label:String) -> {label: label, size: n}; var row:Dynamic = make(\"a\"); return Std.string(row).byteLength(); } "
+		+ "var make = (label:String) -> {label: label, size: n}; var row:Dynamic = make(\"a\"); return runtime.ValueText.of(row).byteLength(); } "
 		+ "public static function plain(n:Int):Int return n; }";
 
 	/** `Main` has a structure of the same shape, whose layout is its own once nothing makes one `Dynamic`. */
@@ -47,11 +47,11 @@ class StructureLambdaRemovalMain {
 				}
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a structure a lambda makes leaves the program with the last call of the lambda's function");
+		println("PASS: a structure a lambda makes leaves the program with the last call of the lambda's function");
 	}
 
 	static function replay(what:String, packageCode:Bool, checkReuse:Bool, inlining:Bool, steps:Array<Step>):Void {
-		var target = session([], checkReuse, inlining), segments:Array<haxe.io.Bytes> = [];
+		var target = session([], checkReuse, inlining), segments:Array<std.bytes.Bytes> = [];
 		for (index in 0...steps.length) {
 			var failure = try {
 				switch steps[index] {
@@ -63,7 +63,7 @@ class StructureLambdaRemovalMain {
 					case Build(text):
 						compare(target, text, packageCode, inlining);
 				}
-			} catch (error:haxe.Exception) error.message;
+			} catch (error:Exception) error.message;
 			if (failure != null) {
 				failures.push('$what (package code: $packageCode, --check-reuse: $checkReuse, inlining: $inlining), step ${index + 1}: $failure');
 				return;
@@ -86,10 +86,10 @@ class StructureLambdaRemovalMain {
 	static function bytes(result:CompileResult)
 		return BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(result.artifact));
 
-	static function session(segments:Array<haxe.io.Bytes>, checkReuse:Bool, inlining:Bool):Compiler {
+	static function session(segments:Array<std.bytes.Bytes>, checkReuse:Bool, inlining:Bool):Compiler {
 		var result = segments.length == 0 ? new Compiler("stdlib") : new Compiler("stdlib", null, null,
 			new StoredQueries(IDENTITY, segments.copy(), true));
-		result.options = new CompileOptions({checkReuse: checkReuse, compatHaxe: true, inlining: inlining});
+		result.options = new CompileOptions({checkReuse: checkReuse, inlining: inlining});
 		result.livePatching = false;
 		return result;
 	}

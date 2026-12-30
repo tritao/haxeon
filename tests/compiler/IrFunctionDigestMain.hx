@@ -58,6 +58,6 @@ class IrFunctionDigestMain {
 		expect(database.get(blockCount, 0) == base.body.blockCount() && database.computations == computations + 1,
 			"its reader is recomputed, and checked");
 
-		Sys.println("PASS: IR functions digest by content, agree with their equality, and are query inputs");
+		println("PASS: IR functions digest by content, agree with their equality, and are query inputs");
 	}
 }

@@ -71,6 +71,6 @@ class OptionalParameterSignatureMain {
 			"class Gate { public static function scale(v:Float = 1.0):Float return v; }",
 			"class Gate { public static function scale(v:Float = 3.0):Float return v; }",
 			"class Main { static function main():Int return Gate.scale() > 0.5 ? 0 : 1; }");
-		Sys.println("PASS: making a parameter optional, or changing its default, is a signature change for incremental builds");
+		println("PASS: making a parameter optional, or changing its default, is a signature change for incremental builds");
 	}
 }

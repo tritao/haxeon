@@ -1,8 +1,10 @@
 // Haxe forms Haxeon parses as Haxe does: string-named object fields, `catch (e)` without a type, `catch` bodies that end at the
 // next `catch` without a semicolon, an arrow function whose body is a loop, and `{}` as an empty object in `c ? a : b`.
+import runtime.DynamicAccess;
+
 function quotedFields():Int {
 	var value = {version: 1, "package": {name: "pkg"}, "default": 2};
-	return Reflect.field(value, "package").name == "pkg" && Reflect.field(value, "default") == 2
+	return DynamicAccess.field(value, "package").name == "pkg" && DynamicAccess.field(value, "default") == 2
 		&& value.version == 1 ? 0 : 1;
 }
 
@@ -20,7 +22,7 @@ function chainedCatchBodies():Int {
 	try {
 		try
 			throw 3
-		catch (s:String)
+		catch (s:Bool)
 			throw "wrong"
 		catch (i:Int)
 			throw i + 1
@@ -44,7 +46,7 @@ function loopBody():Int {
 
 function emptyObjectOperand(empty:Bool):Int {
 	var options:Dynamic = empty ? {} : {limit: 5};
-	return empty ? (Reflect.fields(options).length == 0 ? 0 : 5) : (options.limit == 5 ? 0 : 6);
+	return empty ? (DynamicAccess.fields(options).length == 0 ? 0 : 5) : (options.limit == 5 ? 0 : 6);
 }
 
 function main():Int {

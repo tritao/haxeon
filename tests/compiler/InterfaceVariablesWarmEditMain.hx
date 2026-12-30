@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.Compiler;
+import runtime.ValueText;
 
 /**
  * A warm build after an interface's variables change gives the bytes of a fresh build of the same sources. The class that
@@ -38,20 +39,19 @@ class InterfaceVariablesWarmEditMain {
 		edit(failures, "an interface's variable becomes read-only",
 			files -> {
 				files.set("Shape.hx", "interface Shape { var x(default, null):Int; var area(get, never):Int; }");
-				files.set("Main.hx", StringTools.replace(mainSource, "shape.x += 1;", ""));
+				files.set("Main.hx", mainSource.replace("shape.x += 1;", ""));
 			});
 		edit(failures, "an interface loses a variable",
 			files -> {
 				files.set("Shape.hx", "interface Shape { var area(get, never):Int; }");
 				files.set("Main.hx",
-					StringTools.replace(StringTools.replace(mainSource, "shape.x += 1;", ""), "shape.x + ",
-					""));
+					mainSource.replace("shape.x += 1;", "").replace("shape.x + ", ""));
 			});
 		reject(failures, "an interface's variable becomes a property its class lacks",
 			files -> files.set("Shape.hx", "interface Shape { var x(get, never):Int; var area(get, never):Int; }"));
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build after an interface's variables change equals a fresh one");
+		println("PASS: a warm build after an interface's variables change equals a fresh one");
 	}
 
 	/** Builds the program, applies `change` in the same session and builds again; the warm module must be the fresh one's bytes. */
@@ -68,7 +68,7 @@ class InterfaceVariablesWarmEditMain {
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -88,7 +88,7 @@ class InterfaceVariablesWarmEditMain {
 			if (warm != fresh)
 				throw 'the warm build reports ${warm == null ? "no error" : '"$warm"'} where a fresh one reports "$fresh"';
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -96,7 +96,7 @@ class InterfaceVariablesWarmEditMain {
 		try
 			build()
 		catch (error:compiler.core.Diagnostic.CompileError)
-			return Std.string(error);
+			return ValueText.of(error);
 		return null;
 	}
 

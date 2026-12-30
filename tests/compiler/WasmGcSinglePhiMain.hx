@@ -5,12 +5,16 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrVerifier;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.ValueText;
+import std.process.Environment;
 class WasmGcSinglePhiMain {
 	static function main():Void {
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		if (root == null || root == "") throw "TMPDIR is required";
-		var temp = new sys.io.Process("mktemp", ["-d", root + "/wasm-gc-phi.XXXXXX"]);
-		var dir = StringTools.trim(temp.stdout.readAll().toString());
+		var temp = new TestProcess("mktemp", ["-d", root + "/wasm-gc-phi.XXXXXX"]);
+		var dir = (temp.stdout.text()).trim();
 		var status = temp.exitCode();
 		temp.close();
 		if (status != 0 || dir == "") throw "Cannot create Wasm phi test directory";
@@ -26,9 +30,9 @@ class WasmGcSinglePhiMain {
 	static function cleanup(dir:String):Void {
 		for (name in ["loop.wasm", "throw.wasm"]) {
 			var path = dir + "/" + name;
-			if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
+			if (HostFiles.exists(path)) HostFiles.deleteFile(path);
 		}
-		sys.FileSystem.deleteDirectory(dir);
+		HostFiles.deleteDirectory(dir);
 	}
 	static function loop(dir:String) {
 		var source:IrType = Function([], I32), target:IrType = Function([], I32), b = new IrBuilder();
@@ -91,13 +95,13 @@ class WasmGcSinglePhiMain {
 		];
 		IrVerifier.verify(p);
 		var path = dir + "/loop.wasm";
-		sys.io.File.saveBytes(path, new WasmBackend().compile(p, {target: WasmGc, debugNames: true}).bytes);
+		HostFiles.writeBytes(path, new WasmBackend().compile(p, {target: WasmGc, debugNames: true}).bytes);
 		var js =
 			'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;if(e.main()!==23)throw Error("bad loop result")';
-		var code = Sys.command("node", ["-e", js, path]);
-		sys.FileSystem.deleteFile(path);
+		var code = ProcessStatus.run("node", ["-e", js, path]);
+		HostFiles.deleteFile(path);
 		if (code != 0) throw "bad loop";
-		Sys.println("PASS: CFG constant diamond in loop");
+		println("PASS: CFG constant diamond in loop");
 	}
 }
 
@@ -161,15 +165,15 @@ class GcPhiThrowProbe {
 			];
 			IrVerifier.verify(p);
 			var path = dir + "/throw.wasm";
-			sys.io.File.saveBytes(path, new WasmBackend().compile(p, {target: WasmGc, debugNames: true}).bytes);
+			HostFiles.writeBytes(path, new WasmBackend().compile(p, {target: WasmGc, debugNames: true}).bytes);
 			var expected = extraPath
 				? 99 : chosen ? (mode == 1 ? 0 : mode == 2 ? 5 : 1) : (mode == 1 ? 1 : mode == 2 ? 9 : 0);
 			var js =
 				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;let x=e.main(Number(process.argv[3]));if(x!==Number(process.argv[2])) throw Error("actual="+x+" expected="+process.argv[2]);';
-			var code = Sys.command("node", ["-e", js, path, Std.string(expected), Std.string(raw)]);
-			sys.FileSystem.deleteFile(path);
+			var code = ProcessStatus.run("node", ["-e", js, path, ValueText.of(expected), ValueText.of(raw)]);
+			HostFiles.deleteFile(path);
 			if (code != 0) throw 'mode=$mode chosen=$chosen';
 		}
-		Sys.println("PASS: constant diamonds and thrown exception");
+		println("PASS: constant diamonds and thrown exception");
 	}
 }

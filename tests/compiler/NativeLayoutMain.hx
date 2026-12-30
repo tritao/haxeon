@@ -1,4 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import std.regex.Regex;
+import runtime.ValueText;
 import compiler.core.Diagnostic.CompileError;
 import compiler.Compiler;
 import compiler.core.Source.SourceFile;
@@ -162,7 +164,7 @@ class NativeLayoutMain {
 		cachedLayoutCompiler.update("Main.hx", cachedMain);
 		cachedLayoutCompiler.compile("Main");
 		cachedLayoutCompiler.update("Main.hx",
-			StringTools.replace(cachedMain, "sizeof<Transform>() == 24", "alignof<Transform>() == 8"));
+			cachedMain.replace("sizeof<Transform>() == 24", "alignof<Transform>() == 8"));
 		var cachedLayoutCompiled = cachedLayoutCompiler.compile("Main"),
 			cachedTransform = requireClass(Needed.present(cachedLayoutCompiler.lastTypedProgram,
 				"cachedLayoutCompiler.lastTypedProgram").classes, "Transform");
@@ -225,24 +227,25 @@ class NativeLayoutMain {
 			signedByteDefault = descriptorField(defaultLeaf.fields, "signedByte").defaultValue,
 			unsignedWordDefault = descriptorField(defaultLeaf.fields, "unsignedWord").defaultValue,
 			signedWordDefault = descriptorField(defaultLeaf.fields, "signedWord").defaultValue;
-		expect(zeroDefault != null && zeroDefault.type == "Int" && Type.enumEq(zeroDefault.value, IntValue(0)),
+		expect(zeroDefault != null && zeroDefault.type == "Int" && runtime.EnumOf.enumEq(zeroDefault.value,
+			IntValue(0)),
 			"an explicit integer zero must remain a typed default");
 		expect(absentDefault == null, "a field with no initializer must not be confused with a null value");
-		expect(nullDefault != null && nullDefault.type == "Null" && Type.enumEq(nullDefault.value, NullValue),
+		expect(nullDefault != null && nullDefault.type == "Null" && runtime.EnumOf.enumEq(nullDefault.value, NullValue),
 			"an explicit nullable null must survive as a typed default value");
 		expect(unsignedByteDefault != null
 			&& unsignedByteDefault.type == "Int"
-			&& Type.enumEq(unsignedByteDefault.value, IntValue(250))
+			&& runtime.EnumOf.enumEq(unsignedByteDefault.value, IntValue(250))
 			&& float32Default != null
 			&& float32Default.type == "Float"
-			&& Type.enumEq(float32Default.value,
-			NativeTypeAnnotationValue.FloatValue(haxe.io.FPHelper.i32ToFloat(0x3DCCCCCD)))
+			&& runtime.EnumOf.enumEq(float32Default.value,
+			NativeTypeAnnotationValue.FloatValue(runtime.FloatBits.fromInt32(0x3DCCCCCD)))
 			&& signedByteDefault != null
-			&& Type.enumEq(signedByteDefault.value, IntValue(-128))
+			&& runtime.EnumOf.enumEq(signedByteDefault.value, IntValue(-128))
 			&& unsignedWordDefault != null
-			&& Type.enumEq(unsignedWordDefault.value, IntValue(65535))
+			&& runtime.EnumOf.enumEq(unsignedWordDefault.value, IntValue(65535))
 			&& signedWordDefault != null
-			&& Type.enumEq(signedWordDefault.value, IntValue(-32768)),
+			&& runtime.EnumOf.enumEq(signedWordDefault.value, IntValue(-32768)),
 			"fixed-width 8-bit and 16-bit integer scalar defaults must preserve their signed and unsigned bounds");
 		var defaultRoundTrip = compiler.types.NativeTypeDescriptorCodec
 			.decode(compiler.types.NativeTypeDescriptorCodec.encode([defaultRoot])),
@@ -250,15 +253,15 @@ class NativeLayoutMain {
 		expect(compiler.types.NativeTypeDescriptorCodec.toJson(defaultRoundTrip)
 			== compiler.types.NativeTypeDescriptorCodec.toJson([defaultRoot])
 			&& Needed.present(descriptorField(roundTripLeaf.fields, "zero").defaultValue, "zero").type == "Int"
-			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "zero"), IntValue(0))
+			&& runtime.EnumOf.enumEq(defaultValueOf(roundTripLeaf.fields, "zero"), IntValue(0))
 			&& descriptorField(roundTripLeaf.fields, "absent").defaultValue == null
-			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "nullable"), NullValue)
-			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "ratio"),
-			NativeTypeAnnotationValue.FloatValue(haxe.io.FPHelper.i32ToFloat(0x3DCCCCCD)))
-			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "unsignedByte"), IntValue(250))
-			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "signedByte"), IntValue(-128))
-			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "unsignedWord"), IntValue(65535))
-			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "signedWord"), IntValue(-32768)),
+			&& runtime.EnumOf.enumEq(defaultValueOf(roundTripLeaf.fields, "nullable"), NullValue)
+			&& runtime.EnumOf.enumEq(defaultValueOf(roundTripLeaf.fields, "ratio"),
+			NativeTypeAnnotationValue.FloatValue(runtime.FloatBits.fromInt32(0x3DCCCCCD)))
+			&& runtime.EnumOf.enumEq(defaultValueOf(roundTripLeaf.fields, "unsignedByte"), IntValue(250))
+			&& runtime.EnumOf.enumEq(defaultValueOf(roundTripLeaf.fields, "signedByte"), IntValue(-128))
+			&& runtime.EnumOf.enumEq(defaultValueOf(roundTripLeaf.fields, "unsignedWord"), IntValue(65535))
+			&& runtime.EnumOf.enumEq(defaultValueOf(roundTripLeaf.fields, "signedWord"), IntValue(-32768)),
 			"nested absent, zero, null, narrow integer, and Float32 defaults must survive binary artifact round-trip");
 		var narrowDescriptor = requireDescriptor(Needed.present(defaultCompiler.lastTypedProgram,
 			"defaultCompiler.lastTypedProgram").nativeTypeDescriptors, "model.Leaf");
@@ -281,7 +284,7 @@ class NativeLayoutMain {
 			changedUnsignedByte = descriptorField(descriptorField(changedDefaultRoot.fields, "leaf").fields,
 				"unsignedByte").defaultValue;
 		expect(changedUnsignedByte != null
-			&& Type.enumEq(changedUnsignedByte.value, IntValue(251))
+			&& runtime.EnumOf.enumEq(changedUnsignedByte.value, IntValue(251))
 			&& changedDefaultRoot.hash != originalDefaultHash,
 			"changing a nested narrow scalar default must change the recursive descriptor value and hash");
 		expect(changedDefaultCompile.retyped.indexOf("Main.main") >= 0,
@@ -311,8 +314,8 @@ class NativeLayoutMain {
 			changedFloat32 = descriptorField(descriptorField(changedFloat32Root.fields, "leaf").fields,
 				"ratio").defaultValue;
 		expect(changedFloat32 != null
-			&& Type.enumEq(changedFloat32.value,
-			NativeTypeAnnotationValue.FloatValue(haxe.io.FPHelper.i32ToFloat(0x3E4CCCCD)))
+			&& runtime.EnumOf.enumEq(changedFloat32.value,
+			NativeTypeAnnotationValue.FloatValue(runtime.FloatBits.fromInt32(0x3E4CCCCD)))
 			&& changedFloat32Root.hash != beforeFloat32Change
 			&& changedFloat32Compile.retyped.indexOf("Main.main") >= 0,
 			"changing a nested Float32 default must round to its declared precision and invalidate descriptor callers");
@@ -501,9 +504,9 @@ class NativeLayoutMain {
 	}
 
 	static function findDescriptorHash(strings:Array<String>):Null<String> {
-		var hashPattern = new EReg("^[0-9a-f]{64}$", "");
+		var hashPattern = Regex.compile("^[0-9a-f]{64}$").unwrap();
 		for (value in strings)
-			if (hashPattern.match(value))
+			if (hashPattern.isMatch(value))
 				return value;
 		return null;
 	}
@@ -563,7 +566,7 @@ class NativeLayoutMain {
 			action();
 			throw 'expected descriptor codec error containing "$expected"';
 		} catch (error:Dynamic)
-			if (!Std.string(error).contains(expected))
+			if (!ValueText.of(error).contains(expected))
 				throw error;
 	}
 }

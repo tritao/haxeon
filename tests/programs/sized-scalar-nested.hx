@@ -26,7 +26,7 @@ function main():Int {
 	if (owned[holder] != 200)
 		return 4;
 	var counts:Map<String, UInt8> = ["a" => 1, "b" => 2];
-	if (Lambda.count(counts) != 2)
+	if (counts.size() != 2)
 		return 5;
 	var boxed:Dynamic = rows[0];
 	var back:Array<UInt8> = boxed;

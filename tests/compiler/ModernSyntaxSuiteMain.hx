@@ -5,7 +5,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.Formatter;
 import compiler.ir.inspect.IrInterpreter;
-import haxe.Exception;
+import std.Exception;
 
 /**
  * Verifies modern parser-desugared syntax features end-to-end:
@@ -22,7 +22,7 @@ class ModernSyntaxSuiteMain {
 		testEscapingParameterModifier();
 		testObjectInitializerFieldPunning();
 		testFormatting();
-		Sys.println("PASS: modern syntax suite (parameter properties, pattern-matching is, escaping modifier, field punning, formatting)");
+		println("PASS: modern syntax suite (parameter properties, pattern-matching is, escaping modifier, field punning, formatting)");
 	}
 
 	static function compileAndRun(files:Array<{path:String, source:String}>, entry:String):Dynamic {

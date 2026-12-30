@@ -37,6 +37,6 @@ class FinalLocalMain {
 			}
 			throw "Accepted a write to a final local or a local function: " + body;
 		}
-		Sys.println("PASS: local final declarations, local functions and immutable bindings");
+		println("PASS: local final declarations, local functions and immutable bindings");
 	}
 }

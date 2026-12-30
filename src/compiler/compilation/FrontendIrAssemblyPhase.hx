@@ -22,6 +22,7 @@ import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryRead;
 import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypedAst.TypedProgram;
+import runtime.ValueText;
 
 /**
  * The objects `publishObjects` gives the typed program, and what besides queries they were made of, which a later build compares:
@@ -392,8 +393,8 @@ class FrontendIrAssemblyPhase {
 		checkSameObjectMap("canonical object", held.canonicalObjects, made.canonicalObjects);
 		var owners = [for (name in held.specializedOwners.keys()) name],
 			madeOwners = [for (name in made.specializedOwners.keys()) name];
-		owners.sort(Reflect.compare);
-		madeOwners.sort(Reflect.compare);
+		std.Comparison.sort(owners);
+		std.Comparison.sort(madeOwners);
 		if (owners.join(",") != madeOwners.join(","))
 			throw new InternalError("--check-reuse: the kept specialized owners differ from the ones the typed program has");
 	}
@@ -601,7 +602,7 @@ class FrontendIrAssemblyPhase {
 		var objects:Array<IrObject> = [];
 		if (kept.length == 0)
 			return new KeptStructureObjects(names, structures, classes, anonymousNames, kept, objects);
-		kept.sort((left, right) -> Reflect.compare(left.name, right.name));
+		kept.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		// Objects and printers are made by a generator that has no objects yet, as `publishObjects` makes them.
 		var generator = build.generator.withObjects([]), irObjects = state.irObjects;
 		for (structure in kept) {
@@ -862,7 +863,7 @@ class FrontendIrAssemblyPhase {
 					cachedNames.push(symId.name());
 				for (stub in demandStubs)
 					cachedNames.push(stub.name);
-				cachedNames.sort(Reflect.compare);
+				std.Comparison.sort(cachedNames);
 				cachedNames = FrontendCompilation.uniqueSorted(cachedNames);
 			}
 			build.cachedNames = cachedNames;
@@ -894,7 +895,7 @@ class FrontendIrAssemblyPhase {
 						cachedNames.push(fn.name);
 				}
 		}
-		cachedNames.sort(Reflect.compare);
+		std.Comparison.sort(cachedNames);
 		cachedNames = FrontendCompilation.uniqueSorted(cachedNames);
 		build.cachedNames = cachedNames;
 		var cached = [for (functionName in cachedNames) ownedFunction(build, functionName)];
@@ -1106,7 +1107,7 @@ class FrontendIrAssemblyPhase {
 				for (name in exposed)
 					names.push(name);
 			}
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			if (checkReuse && !SessionState.sameDependencies(names,
 				IrTypeDescriptors.resolvable(resolvedSemantic.declarations, enums)))
 				throw new InternalError("--check-reuse: type resolver names differ from the module outlines");
@@ -1445,7 +1446,7 @@ class FrontendIrAssemblyPhase {
 				listed.set(name, true);
 				regenerated.push(name);
 			}
-		regenerated.sort(Reflect.compare);
+		std.Comparison.sort(regenerated);
 		build.regenerated = regenerated;
 	}
 
@@ -1567,7 +1568,7 @@ class FrontendIrAssemblyPhase {
 			live = context.livePatching,
 			development = context.developmentMetadata,
 			options = context.options,
-			instrument = instrumentScope == null ? "-" : Std.string(instrumentScope),
+			instrument = instrumentScope == null ? "-" : ValueText.of(instrumentScope),
 			exported = context.rawExportedFunctions(),
 			profile = context.targetProfile();
 		var nextStaticCache:Null<SessionScope.PipelineStaticEnvCache> = cache == null ? null : cache.staticEnv;
@@ -1582,7 +1583,7 @@ class FrontendIrAssemblyPhase {
 		} else {
 			prefix = [
 				"defines:" + context.definesKey(),
-				"target:" + Std.string(valueTarget),
+				"target:" + ValueText.of(valueTarget),
 				"wasm:" + wasm,
 				"live:" + live,
 				"development:" + development,
@@ -1731,7 +1732,7 @@ class FrontendIrAssemblyPhase {
 				}
 			}
 			var names = [for (name in byName.keys()) name];
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			var sorted:Array<IrObject> = [];
 			for (name in names) {
 				var obj = byName.get(name);

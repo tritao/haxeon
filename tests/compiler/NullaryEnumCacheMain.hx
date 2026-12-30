@@ -2,16 +2,20 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.core.DynamicJson;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** Boxed nullary cases are immutable module roots, including when all ordinary owners have been cleared. */
 class NullaryEnumCacheMain {
 	static function main():Void {
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true]) check(target, inlining);
-		Sys.println("PASS: boxed nullary cases reuse rooted storage for switches, equality, fields and arrays on all targets");
+		println("PASS: boxed nullary cases reuse rooted storage for switches, equality, fields and arrays on all targets");
 	}
 
 	static function check(target:String, inlining:Bool):Void {
@@ -19,8 +23,8 @@ class NullaryEnumCacheMain {
 		session.configure("nullary-" + target + inlining, "nullary",
 			BackendTargets.defines(target));
 		// The fixture reads each cached case's index through Type.enumIndex in the allocation-free loop.
-		session.options = new CompileOptions({inlining: inlining, compatHaxe: true});
-		session.update("Main.hx", sys.io.File.getContent("tests/fixtures/nullary-enum-cache/Main.hx"));
+		session.options = new CompileOptions({inlining: inlining});
+		session.update("Main.hx", HostFiles.readText("tests/fixtures/nullary-enum-cache/Main.hx"));
 		var program = session.compile("Main").ir, found = false;
 		for (declaration in program.enums)
 			if (declaration.name == "CacheFlag") {
@@ -28,9 +32,9 @@ class NullaryEnumCacheMain {
 				if (declaration.inlineStorage != null) throw "The cache regression must exercise boxed enum storage";
 			}
 		if (!found) throw "Missing boxed enum declaration";
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null) temp = "out";
-		var stem = temp + "/nullary-enum-" + target + "-" + inlining + "-" + Std.random(0x7fffffff),
+		var stem = temp + "/nullary-enum-" + target + "-" + inlining + "-" + SystemRandom.next(0x7fffffff),
 			path = stem + (target == "hl" ? ".hl" : ".wasm"),
 			captures:Array<String> = [];
 		if (target == "hl") {
@@ -49,7 +53,7 @@ class NullaryEnumCacheMain {
 				{name: "cacheExit", library: "std", symbol: "sys_exit", arguments: [I32], result: Void}
 			]);
 			var entry = new IrBuilder(), bad = entry.createBlock();
-			if (Lambda.exists(program.functions, fn -> fn.name == "__init")) entry.call("__init", [], Void);
+			if (program.functions.any(fn -> fn.name == "__init")) entry.call("__init", [], Void);
 			entry.call("CaseProbe.prepare", [], Void);
 			entry.call("CaseProbe.clearRoots", [], Void);
 			entry.call("cacheMajor", [], Void);
@@ -90,7 +94,7 @@ class NullaryEnumCacheMain {
 				wasmMemoryStats: target == "wasm32", wasmGcStress: target == "wasm32",
 				wasmGcAllocationCount: target == "wasm-gc"
 			}).bytes;
-		sys.io.File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		try {
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
@@ -101,21 +105,21 @@ class NullaryEnumCacheMain {
 				+ 'const c=e.__allocation_count||e["haxeon.memory.allocation_count"];'
 				+ 'for(const n of [8,1024]){const before=c();if(e["CaseProbe.perform"](n)!==42*n)throw Error("case result");'
 				+ 'if(c()!==before)throw Error("nullary references allocated "+(c()-before)+" objects for "+n+" iterations");}';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node",
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node",
 				target == "hl" ? [path] : [
 					"--expose-gc",
 					"-e",
 					js,
 					path
 				]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != (target == "hl" ? 42 : 0)) throw target + " inline=" + inlining + ": " + status + " " + output
 				+ " " + error;
 			for (capture in captures) {
-				var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(capture));
+				var census:Dynamic = DynamicJson.parse(HostFiles.readText(capture));
 				if (census.allocations != 0) throw "Nullary references allocated " + census.allocations + " objects";
 			}
 		} catch (error:Dynamic) {
@@ -123,12 +127,12 @@ class NullaryEnumCacheMain {
 			throw error;
 		}
 		cleanup(path, captures);
-		Sys.println("PASS: " + target + " inline=" + inlining
+		println("PASS: " + target + " inline=" + inlining
 			+ ": rooted boxed cases; zero objects for 8/1024 iterations");
 	}
 
 	static function cleanup(path:String, captures:Array<String>):Void {
 		for (file in [path].concat(captures))
-			if (sys.FileSystem.exists(file)) sys.FileSystem.deleteFile(file);
+			if (HostFiles.exists(file)) HostFiles.deleteFile(file);
 	}
 }

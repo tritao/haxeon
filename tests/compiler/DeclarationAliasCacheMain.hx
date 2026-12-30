@@ -73,7 +73,7 @@ class Marker {}
 		expect(spell(index.resolve(AstType.NamedType("Outer"))) == spell(first),
 			"failures must not disturb cached aliases");
 
-		Sys.println("PASS: alias resolution memoization");
+		println("PASS: alias resolution memoization");
 	}
 
 	static function spell(type:CompilerType):String

@@ -38,7 +38,7 @@ class UnreachableDeclarationMain {
 		compiler.remove("Capture.hx");
 		expectObjects(compiler.compile("Main"), ["Holder", "Capture"], false,
 			"build after removing the unreachable modules");
-		Sys.println("unreachable declaration builds passed");
+		println("unreachable declaration builds passed");
 	}
 
 	static function expectObjects(result:compiler.Compiler.CompileResult, names:Array<String>, present:Bool,

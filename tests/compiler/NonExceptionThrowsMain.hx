@@ -4,6 +4,7 @@ import compiler.NullSafetyRule;
 import compiler.core.Diagnostic.CompileError;
 import compiler.types.TypedAst.NonExceptionThrow;
 import compiler.types.typing.TypingFailure;
+import runtime.NumberText;
 
 /**
  * The typer records each `throw` whose value's static type is not Exception or a subclass of it (`TypedProgram.nonExceptionThrows`,
@@ -17,7 +18,7 @@ class NonExceptionThrowsMain {
 		'class Failure extends Exception {}',
 		'enum Problem { Broken; }',
 		'class Holder {',
-		'	public var f:Int = if (Std.random(2) > 5) throw "initializer" else 1;',
+		'	public var f:Int = if (std.process.Environment.arguments().length > 5) throw "initializer" else 1;',
 		'	public function new() {}',
 		'	public function method():Void throw 42;',
 		'}',
@@ -32,29 +33,25 @@ class NonExceptionThrowsMain {
 		'function inExpression(n:Int):Int return n > 0 ? n : throw "negative";',
 		'function exceptionInExpression(n:Int):Int return n > 0 ? n : throw new Failure("negative");',
 		'function inLambda():Void { var f = () -> throw "lambda"; f(); }',
-		// The checks the compiler writes out for Type's enum functions, at the call and in the enum's creator, are its own.
-		'function created(held:Enum<Problem>):Array<Problem> return [Type.createEnumIndex(Problem, 0), Type.createEnum(Problem, "Broken"), Type.createEnumIndex(held, 0)];',
+		// The checks the compiler writes out for the enum functions, in the enum's creator, are its own.
+		'function created(held:Enum<Problem>):Array<Problem> return [runtime.EnumOf.createEnumIndex(held, 0), runtime.EnumOf.createEnum(held, "Broken")];',
 		'function main():Void { trace(new Holder().f); trace(created(Problem)); }'
 	].join("\n");
 
 	static final failing = [
 		'class Box {',
-		'	public var f:Int = { if (Std.random(2) > 5) throw "failed initializer"; var m = new Map(); 1; };',
-		'	public var g:Int = if (Std.random(2) > 5) throw "good initializer" else 1;',
+		'	public var f:Int = { if (std.process.Environment.arguments().length > 5) throw 1; var m = new Map(); 1; };',
+		'	public var g:Int = if (std.process.Environment.arguments().length > 5) throw 2 else 1;',
 		'	public function new() {}',
 		'}',
-		'function kept():Void throw "kept";',
-		'function failsEarly():Void { var s:String = 1; throw "early"; }',
-		'function failsLate():Void { throw "late"; var m = new Map(); }',
+		'function kept():Void throw 3;',
+		'function failsEarly():Void { var s:String = 1; throw 4; }',
+		'function failsLate():Void { throw 5; var m = new Map(); }',
 		'function main():Void { kept(); failsEarly(); failsLate(); trace(new Box().f); }'
 	].join("\n");
 
 	static function main():Void {
-		// In `compat = ["haxe"]`, raw String throws are preserved and reported as non-exception throws.
-		expect("compat-haxe typed program", lines(analyze(program, true)), [
-			"5: String", "7: Int", "9: String", "10: Dynamic", "11: Problem", "16: Dynamic", "17: String", "19: String"
-		]);
-		// In pure Haxeon (`compatHaxe: false`), `throw (expr:String)` lowers directly to `new Exception(expr)` with
+		// `throw (expr:String)` lowers directly to `new Exception(expr)` with
 		// zero non-exception findings, while non-String / non-Exception throws (Int, Dynamic, Problem) still report.
 		var pureProgram = [
 			'import std.Exception;',
@@ -78,11 +75,11 @@ class NonExceptionThrowsMain {
 			'function inLambda():Void { var f = () -> throw "lambda"; f(); }',
 			'function main():Void { trace(new Holder().f); }'
 		].join("\n");
-		expect("pure Haxeon typed program", lines(analyze(pureProgram, false)), [
+		expect("pure Haxeon typed program", lines(analyze(pureProgram)), [
 			"7: Int", "10: Dynamic", "11: Problem", "16: Dynamic"
 		]);
 		var failure:Null<TypingFailure> = null;
-		var c = compiler(true);
+		var c = compiler();
 		c.update("Main.hx", failing);
 		try {
 			c.analyze("Main");
@@ -95,13 +92,13 @@ class NonExceptionThrowsMain {
 			throw "The failing program typed";
 		if (failure.diagnostics.length != 3)
 			throw 'Expected three failed bodies, got: ${failure.formatAll()}';
-		expect("failed program", lines(failure.nonExceptionThrows), ["3: String", "6: String"]);
+		expect("failed program", lines(failure.nonExceptionThrows), ["3: Int", "6: Int"]);
 		testRuntimeStringThrowAutoLowering();
-		Sys.println("PASS: the typer auto-lowers String throws in pure Haxeon and records non-exception throws");
+		println("PASS: the typer auto-lowers String throws in pure Haxeon and records non-exception throws");
 	}
 
 	/** Verifies `try throw "boom" catch (e:Exception)` yields a direct `Exception` (not `ValueException`) at runtime,
-	 *  with zero W1010 warnings, while `compat = ["haxe"]` preserves raw String throws for `catch (s:String)`. */
+	 *  with zero W1010 warnings. */
 	static function testRuntimeStringThrowAutoLowering():Void {
 		var pureSource = [
 			'@:nullSafety(Strict) class Main {',
@@ -143,40 +140,16 @@ class NonExceptionThrowsMain {
 		var pureResult:Dynamic = new compiler.ir.inspect.IrInterpreter(compiled.ir).run("Main.check");
 		if (pureResult != "ok")
 			throw 'Pure Haxeon String throw runtime check failed with result: $pureResult';
-
-		// Under `compat = ["haxe"]`, raw String throws remain raw Strings (not auto-wrapped in `Exception`),
-		// so legacy `catch (s:String)` still matches and `catch (d:Dynamic)` observes a String rather than Exception.
-		var compatSource = [
-			'class Main {',
-			'\tpublic static function main():Int {',
-			'\t\ttry {',
-			'\t\t\tthrow "legacy";',
-			'\t\t} catch (d:Dynamic) {',
-			'\t\t\tif (d is Exception) return 1;',
-			'\t\t\treturn Std.string(d) == "legacy" ? 0 : 2;',
-			'\t\t}',
-			'\t\treturn 3;',
-			'\t}',
-			'}',
-			''
-		].join("\n");
-		var compatCompiler = new Compiler("stdlib");
-		compatCompiler.options = new CompileOptions({compatHaxe: true});
-		compatCompiler.update("Main.hx", compatSource);
-		var compatResult:Dynamic = new compiler.ir.inspect.IrInterpreter(compatCompiler.compile("Main").ir)
-			.run("Main.main");
-		if (compatResult != 0)
-			throw 'compat=haxe String throw runtime check failed with result: $compatResult';
 	}
 
-	static function compiler(compatHaxe:Bool = true):Compiler {
+	static function compiler():Compiler {
 		var c = new Compiler("stdlib");
-		c.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)], compatHaxe: compatHaxe});
+		c.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		return c;
 	}
 
-	static function analyze(source:String, compatHaxe:Bool = true):Array<NonExceptionThrow> {
-		var c = compiler(compatHaxe);
+	static function analyze(source:String):Array<NonExceptionThrow> {
+		var c = compiler();
 		c.update("Main.hx", source);
 		return c.analyze("Main").nonExceptionThrows;
 	}
@@ -194,8 +167,8 @@ class NonExceptionThrowsMain {
 			if (result.indexOf(line) < 0)
 				result.push(line);
 		}
-		result.sort((left, right) -> Needed.present(Std.parseInt(left.split(":")[0]), "left line")
-			- Needed.present(Std.parseInt(right.split(":")[0]), "right line"));
+		result.sort((left, right) -> Needed.present(NumberText.parseIntPrefix(left.split(":")[0]), "left line")
+			- Needed.present(NumberText.parseIntPrefix(right.split(":")[0]), "right line"));
 		return result;
 	}
 

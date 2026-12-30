@@ -196,8 +196,8 @@ function main():Int {
 		var baselineBefore = Collector.allocatedBytes();
 		var baselineComposite = ScopedCompositeCounter.baseline(1024);
 		var baselineAfter = Collector.allocatedBytes();
-		Sys.println('allocation census: defer=$result scoped=$scopedResult value=$structResult nullable=$nullableStructResult mutable=$mutableResult directMutable=$directMutableResult composite=$compositeResult bytes=${after - before} nullableBytes=${mutableBefore - nullableBefore} mutableBytes=${compositeBefore - mutableBefore} compositeBytes=${after - compositeBefore}');
-		Sys.println('composite baseline result=$baselineComposite bytes=${baselineAfter - baselineBefore}');
+		println('allocation census: defer=$result scoped=$scopedResult value=$structResult nullable=$nullableStructResult mutable=$mutableResult directMutable=$directMutableResult composite=$compositeResult bytes=${after - before} nullableBytes=${mutableBefore - nullableBefore} mutableBytes=${compositeBefore - mutableBefore} compositeBytes=${after - compositeBefore}');
+		println('composite baseline result=$baselineComposite bytes=${baselineAfter - baselineBefore}');
 		return 2;
 	}
 	var baselineStart = Collector.allocatedBytes();
@@ -206,7 +206,7 @@ function main():Int {
 	var guardedResult = ExceptionAllocationCounter.guarded(1024);
 	var guardedEnd = Collector.allocatedBytes();
 	if (baselineResult != 1024 || guardedResult != 1024 || guardedEnd - baselineEnd != baselineEnd - baselineStart) {
-		Sys.println('exception allocation census: baseline=${baselineEnd - baselineStart} guarded=${guardedEnd - baselineEnd}');
+		println('exception allocation census: baseline=${baselineEnd - baselineStart} guarded=${guardedEnd - baselineEnd}');
 		return 9;
 	}
 	return 42;

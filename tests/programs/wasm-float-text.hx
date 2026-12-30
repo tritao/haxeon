@@ -1,15 +1,18 @@
+import compiler.core.DynamicJson;
 import runtime.FloatBits;
+import runtime.NumberText;
+import runtime.ValueText;
 import std.text.Numbers;
 #if wasm
 import runtime.FloatText;
 #end
 
 function runtimeString(value:Dynamic):String {
-	return Std.string(value);
+	return ValueText.of(value);
 }
 
 function stringifyFloat(value:Float):String {
-	return Std.string(value);
+	return ValueText.of(value);
 }
 
 function fixedFloat(value:Float, digits:Int):String {
@@ -18,8 +21,8 @@ function fixedFloat(value:Float, digits:Int):String {
 
 /** Whether `text` parses to exactly the double with the bits high:low. */
 function parsesTo(text:String, high:Int, low:Int):Bool {
-	var value = Std.parseFloat(text);
-	return FloatBits.toInt64(value) == haxe.Int64.make(high, low);
+	var value = NumberText.parseFloat(text);
+	return FloatBits.toInt64(value) == std.Int64.make(high, low);
 }
 
 function main():Int {
@@ -27,8 +30,8 @@ function main():Int {
 	var scientificLarge = 1000000000000000000000.0;
 	var fixedSmall = 0.000001;
 	var scientificSmall = 0.0000001;
-	var smallestSubnormal = FloatBits.fromInt64(haxe.Int64.make(0, 1));
-	var largestFinite = FloatBits.fromInt64(haxe.Int64.make(0x7fefffff, -1));
+	var smallestSubnormal = FloatBits.fromInt64(std.Int64.make(0, 1));
+	var largestFinite = FloatBits.fromInt64(std.Int64.make(0x7fefffff, -1));
 	#if wasm
 	var commonLayouts = FloatText.format(1.0) == "1"
 		&& FloatText.format(-0.1) == "-0.1"
@@ -91,28 +94,28 @@ function main():Int {
 	];
 	var parity = true;
 	for (index in 0...parityValues.length)
-		parity = parity && Std.string(parityValues[index]) == parityText[index];
+		parity = parity && ValueText.of(parityValues[index]) == parityText[index];
 	parity = parity && '${12.7}' == "12.7" && 'value ${6.35}' == "value 6.35";
-	parity = parity && haxe.Json.stringify(12.7) == "12.7";
-	parity = parity && haxe.Json.stringify([12.7, 0.1 + 0.2]) == "[12.7,0.30000000000000004]";
+	parity = parity && DynamicJson.stringify(12.7) == "12.7";
+	parity = parity && DynamicJson.stringify([12.7, 0.1 + 0.2]) == "[12.7,0.30000000000000004]";
 	#if !wasm
-	parity = parity && haxe.Json.stringify({a: 12.7, b: 0.1 + 0.2}) == '{"a":12.7,"b":0.30000000000000004}';
+	parity = parity && DynamicJson.stringify({a: 12.7, b: 0.1 + 0.2}) == '{"a":12.7,"b":0.30000000000000004}';
 	#end
 	// Parsing: the forms read, and values that need every digit, rounded to the nearest double with ties to even.
-	var parsing = Std.parseFloat("  1.5") == 1.5
-		&& Std.parseFloat("\t-2e3px") == -2000
-		&& Std.parseFloat(".5") == 0.5
-		&& Std.parseFloat("5.") == 5
-		&& Std.parseFloat("1e") == 1
-		&& Std.parseFloat("0x10") == 0
-		&& Math.isNaN(Std.parseFloat("abc"))
-		&& Math.isNaN(Std.parseFloat(""))
-		&& Math.isNaN(Std.parseFloat("."))
-		&& Math.isNaN(Std.parseFloat("nan"))
-		&& Std.parseFloat("-Infinity") == -1.0 / 0.0
-		&& Std.parseFloat("1e400") == 1.0 / 0.0
-		&& 1 / Std.parseFloat("-0") < 0
-		&& Std.parseFloat("1e-400")
+	var parsing = NumberText.parseFloat("  1.5") == 1.5
+		&& NumberText.parseFloat("\t-2e3px") == -2000
+		&& NumberText.parseFloat(".5") == 0.5
+		&& NumberText.parseFloat("5.") == 5
+		&& NumberText.parseFloat("1e") == 1
+		&& NumberText.parseFloat("0x10") == 0
+		&& Math.isNaN(NumberText.parseFloat("abc"))
+		&& Math.isNaN(NumberText.parseFloat(""))
+		&& Math.isNaN(NumberText.parseFloat("."))
+		&& Math.isNaN(NumberText.parseFloat("nan"))
+		&& NumberText.parseFloat("-Infinity") == -1.0 / 0.0
+		&& NumberText.parseFloat("1e400") == 1.0 / 0.0
+		&& 1 / NumberText.parseFloat("-0") < 0
+		&& NumberText.parseFloat("1e-400")
 		== 0 // 2^53 + 1 is halfway between two doubles and rounds to the even one, but any digit past it breaks the tie.
 		&& parsesTo("9007199254740993", 0x43400000, 0)
 		&& parsesTo("9007199254740993.000000000000000000000000001", 0x43400000,
@@ -136,7 +139,7 @@ function main():Int {
 		&& parsesTo("0.000000000000000000000000000000000000000000001e45", 0x3ff00000, 0);
 	// Every double prints as text that reads back as it.
 	var roundTrips = true;
-	var bits:haxe.Int64 = haxe.Int64.make(0x9e3779b9, 0x7f4a7c15);
+	var bits:std.Int64 = std.Int64.make(0x9e3779b9, 0x7f4a7c15);
 	for (_ in 0...10000) {
 		bits = bits ^ (bits << 13);
 		bits = bits ^ (bits >>> 7);
@@ -144,7 +147,8 @@ function main():Int {
 		var value = FloatBits.fromInt64(bits);
 		if (Math.isFinite(value))
 			roundTrips = roundTrips
-				&& FloatBits.toInt64(Std.parseFloat(Std.string(value))) == FloatBits.toInt64(value == 0 ? 0.0 : value);
+				&& FloatBits.toInt64(NumberText.parseFloat(ValueText.of(value)))
+				== FloatBits.toInt64(value == 0 ? 0.0 : value);
 	}
 	return commonLayouts && dynamicDispatch && stringConcatenation && parity && parsing && roundTrips ? 42 : 0;
 }

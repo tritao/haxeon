@@ -1,6 +1,7 @@
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.ir.inspect.IrInterpreter;
+import std.Exception;
 
 /**
  * Verifies `Float32Methods` statics and instance methods as well as the `Numeric`, `Signed`, `Integer`, and `Floating`
@@ -12,7 +13,7 @@ class NumericGenericsMain {
 		testFloat32Methods();
 		testNumericGenericsRuntime();
 		testConstraintRejections();
-		Sys.println("PASS: Float32Methods and Numeric/Signed/Integer/Floating generics");
+		println("PASS: Float32Methods and Numeric/Signed/Integer/Floating generics");
 	}
 
 	static function testFloat32Methods():Void {
@@ -40,7 +41,7 @@ class NumericGenericsMain {
 		var program = Frontend.compile(source);
 		var result = new IrInterpreter(program).run("Main.main");
 		if (result != 2047)
-			throw new haxe.Exception('Float32Methods runtime check failed: expected 2047, got $result');
+			throw new Exception('Float32Methods runtime check failed: expected 2047, got $result');
 	}
 
 	static function testNumericGenericsRuntime():Void {
@@ -123,7 +124,7 @@ class NumericGenericsMain {
 		var program = Frontend.compile(source);
 		var result = new IrInterpreter(program).run("Main.main");
 		if (result != 16383)
-			throw new haxe.Exception('Numeric generics runtime check failed: expected 16383, got $result');
+			throw new Exception('Numeric generics runtime check failed: expected 16383, got $result');
 	}
 
 	static function testConstraintRejections():Void {
@@ -167,6 +168,6 @@ class NumericGenericsMain {
 		} catch (_:CompileError) {
 			return;
 		}
-		throw new haxe.Exception('$label: expected compile error, but source compiled');
+		throw new Exception('$label: expected compile error, but source compiled');
 	}
 }

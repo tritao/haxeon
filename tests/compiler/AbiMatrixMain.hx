@@ -234,7 +234,7 @@ class AbiMatrixMain {
 				throw 'field added without the running layout: expected a reload, got $other';
 		}
 		assertReasonSchema(fixtures);
-		Sys.println('PASS: ${fixtures.length} ABI compatibility policy fixtures');
+		println('PASS: ${fixtures.length} ABI compatibility policy fixtures');
 		assertAlignment();
 		var sourceFixtures:Array<SourceFixture> = [
 			sourceFixture("no-op", "function main():Int { return 40; }",
@@ -380,7 +380,7 @@ class AbiMatrixMain {
 		];
 		for (fixture in sourceFixtures)
 			assertSourceDecision(fixture);
-		Sys.println('PASS: ${sourceFixtures.length} source ABI decision fixtures');
+		println('PASS: ${sourceFixtures.length} source ABI decision fixtures');
 		assertCleanEquivalence();
 	}
 
@@ -391,13 +391,14 @@ class AbiMatrixMain {
 			ObjectFieldReserveExhausted("Editor"),
 			ObjectMethodDispatchChanged("Editor.read")
 		])
-			if (!Type.enumEq(reason, AbiChangeSchema.decode(AbiChangeSchema.VERSION, AbiChangeSchema.encode(reason))))
+			if (!runtime.EnumOf.enumEq(reason,
+				AbiChangeSchema.decode(AbiChangeSchema.VERSION, AbiChangeSchema.encode(reason))))
 				throw '$reason did not round trip';
 		for (fixture in fixtures)
 			switch fixture.expected {
 				case Patch:
 				case Reload(reason):
-					if (!Type.enumEq(reason,
+					if (!runtime.EnumOf.enumEq(reason,
 						AbiChangeSchema.decode(AbiChangeSchema.VERSION, AbiChangeSchema.encode(reason))))
 						throw '${fixture.name}: structured ABI reason did not round trip';
 			}
@@ -451,7 +452,7 @@ class AbiMatrixMain {
 		switch [fixture.expected, actual] {
 			case [Patch, Patch]:
 			case [Reload(expected),
-				ReloadDomain(reasons)] if (reasons.length == 1 && Type.enumEq(expected, reasons[0])):
+				ReloadDomain(reasons)] if (reasons.length == 1 && runtime.EnumOf.enumEq(expected, reasons[0])):
 			case [_, _]:
 				throw '${fixture.name}: expected ${fixture.expected}, got $actual';
 		}
@@ -509,7 +510,7 @@ class AbiMatrixMain {
 			for (step in result.steps)
 				for (from => to in step.lambdas)
 					parts.push(from.removePrefix(group) + ">" + to.removePrefix(group));
-			parts.sort(Reflect.compare);
+			std.Comparison.sort(parts);
 			return parts.join(" ");
 		}
 		// A name a lambda moves onto is first cleared of any function the running module no longer uses (`~retired`).
@@ -561,19 +562,19 @@ class AbiMatrixMain {
 		var collided = try {
 			new compiler.abi.NameRewrite([group + "#0" => group + "#1"]).keys(keyed);
 			false;
-		} catch (error:InternalError) StringTools.startsWith(error.message, "Renaming lambdas gives");
+		} catch (error:InternalError) error.message.startsWith("Renaming lambdas gives");
 		if (!collided)
 			throw 'lambda rename: renaming #0 onto a #1 the map still holds must throw';
 		var moved = new compiler.abi.NameRewrite([group + "#0" => group + "#1",
 			group + "#1" => group + "#0"]).keys(keyed);
 		if (moved.get(group + "#1") != 1 || moved.get(group + "#0") != 2)
 			throw 'lambda rename: a swap must keep both entries';
-		Sys.println('PASS: ${cases.length} lambda alignment fixtures');
+		println('PASS: ${cases.length} lambda alignment fixtures');
 	}
 
 	static function containsReason(reasons:Array<AbiChange>, expected:AbiChange):Bool {
 		for (reason in reasons)
-			if (Type.enumEq(reason, expected))
+			if (runtime.EnumOf.enumEq(reason, expected))
 				return true;
 		return false;
 	}
@@ -595,6 +596,6 @@ class AbiMatrixMain {
 		var cleanAbi = RuntimeAbiCodec.encode(RuntimeAbi.describe(cleanResult.ir));
 		if (incrementalAbi.compare(cleanAbi) != 0)
 			throw "Incremental and clean compilation produced different runtime ABI";
-		Sys.println("PASS: incremental edit agrees with clean ABI");
+		println("PASS: incremental edit agrees with clean ABI");
 	}
 }

@@ -68,7 +68,7 @@ class IrProvenTrapsMain {
 		var result:Dynamic = -1;
 		try {
 			result = new IrInterpreter(program).run("main", []);
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 		return result;
 	}
 
@@ -276,7 +276,7 @@ class IrProvenTrapsMain {
 		var result:Dynamic = -1;
 		try {
 			result = new IrInterpreter(program).run("main", []);
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 		return result;
 	}
 
@@ -312,6 +312,6 @@ class IrProvenTrapsMain {
 		testRepeated();
 		testKeepsWhatFails();
 		testHoist();
-		Sys.println("OK");
+		println("OK");
 	}
 }

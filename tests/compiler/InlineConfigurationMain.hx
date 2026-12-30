@@ -52,6 +52,6 @@ class InlineConfigurationMain {
 		expect(!flags.inlining && flags.checkReuse && flags.loadStoreForwarding
 			&& flags.arguments().join(" ") == "--no-inline --check-reuse",
 			"options read from and written as flags");
-		Sys.println("PASS: inline options are per compiler, invalidate cached IR, and round-trip as flags");
+		println("PASS: inline options are per compiler, invalidate cached IR, and round-trip as flags");
 	}
 }

@@ -2,7 +2,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.query.QueryStore.StoredQueries;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
@@ -100,7 +100,7 @@ class WasmGcReleaseUnitCacheMain {
 		// The units written for the moved ids, and those still written for the old ones, both serve the sources as they were.
 		compare(moved, "literal ids moved back", SOURCES, HEADERLESS, true);
 		checkLinear();
-		Sys.println("WasmGcReleaseUnitCacheMain: OK");
+		println("WasmGcReleaseUnitCacheMain: OK");
 	}
 
 	static function checkLinear():Void {
@@ -133,7 +133,7 @@ class WasmGcReleaseUnitCacheMain {
 		var checked = makeCompiler("wasm32", [store]);
 		checked.options = new CompileOptions({checkReuse: true});
 		expect(build(checked, sources).bytes.compare(fresh.bytes) == 0, '$label: --check-reuse output differs');
-		Sys.println('$label: reused ${result.reused} units');
+		println('$label: reused ${result.reused} units');
 		return {store: warm.state.queries.save(IDENTITY, true).bytes(), reused: result.reused};
 	}
 
@@ -156,13 +156,13 @@ class WasmGcReleaseUnitCacheMain {
 		var checked = makeCompiler("wasm-gc", [store]);
 		checked.options = new CompileOptions({checkReuse: true});
 		expect(build(checked, sources).bytes.compare(fresh.bytes) == 0, '$label: --check-reuse output differs');
-		Sys.println('$label: reused ${result.reused} units');
+		println('$label: reused ${result.reused} units');
 		return warm.state.queries.save(IDENTITY, true).bytes();
 	}
 
 	static function build(compiler:Compiler, sources:Map<String, String>):{bytes:Bytes, reused:Int} {
 		var keys = [for (key in sources.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		for (key in keys)
 			compiler.update(key, sources.get(key) ?? "");
 		var result = compiler.compile("Main");

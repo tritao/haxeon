@@ -7,6 +7,9 @@ import compiler.query.QueryStore.StoredQueries;
 import compiler.semantic.ProgramNames.ModuleNames;
 import compiler.semantic.StaticExtensionTable;
 import compiler.types.typing.enums.EnumConformanceMethods;
+import platform.HostFiles;
+import runtime.NumberText;
+import runtime.ValueText;
 
 /**
  * A session restarted from its query store keeps what typing made of each module (`StoredModules`, ADR 0025 F3 c): a restart of an
@@ -54,9 +57,9 @@ class StoredModulesRestartMain {
 		resolversAfterRestart();
 		staticInitializerAfterRestart();
 		genericCallAfterOriginEdit();
-		var inferredVoid = 'function main() { Sys.println("before"); }';
+		var inferredVoid = 'function main() { println("before"); }';
 		checkGeneratedTarget(["Main.hx" => inferredVoid], "Main.hx",
-			StringTools.replace(inferredVoid, "before", "after"), 1, "Main.main", 12);
+			inferredVoid.replace("before", "after"), 1, "Main.main", 12);
 		genericOwnerAfterRestart();
 		genericEnumAfterRestart();
 		sharedHelperAfterEntryEdit();
@@ -64,7 +67,7 @@ class StoredModulesRestartMain {
 		enumMethodAfterRestart();
 		enumCustomConformanceAfterRestart();
 		for (program in PROGRAMS)
-			restartsAsBuilt(program, sys.io.File.getContent("tests/programs/" + program));
+			restartsAsBuilt(program, HostFiles.readText("tests/programs/" + program));
 		editsAfterRestart();
 		lifetimeGroupDroppedAfterRestart();
 		outlinesMatchParsesAndTrackNewModules();
@@ -89,12 +92,11 @@ class StoredModulesRestartMain {
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
 		bodyEditKeepsReflectedEnum();
-		Sys.println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
+		println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
 	}
 
 	static function restartsAsBuilt(name:String, text:String):Void {
 		var first = new Compiler("stdlib");
-		first.options = new CompileOptions({compatHaxe: true});
 		first.update("Main.hx", text);
 		var built = first.compile("Main");
 		var restarted = loaded([save(first, true)]);
@@ -117,9 +119,8 @@ class StoredModulesRestartMain {
 
 	/** Resolving classes, interfaces and enums by name must not load syntax on an unchanged restart. */
 	static function resolversAfterRestart():Void {
-		var source = sys.io.File.getContent("tests/programs/type-resolve.hx");
+		var source = HostFiles.readText("tests/programs/type-resolve.hx");
 		var first = new Compiler("stdlib");
-		first.options = new CompileOptions({compatHaxe: true});
 		first.livePatching = false;
 		first.update("Main.hx", source);
 		var built = first.compile("Main", null, false);
@@ -145,7 +146,6 @@ class StoredModulesRestartMain {
 			throw "expected a non-null static array in the IR";
 		}
 		var first = new Compiler("stdlib");
-		first.options = new CompileOptions({compatHaxe: true});
 		var built = build(first);
 		var rebuilt = build(loaded([save(first, true)]));
 		expect(restoredModules(rebuilt) > 0 && rebuilt.metrics.modulesParsed == 0 && sameBytes(built, rebuilt),
@@ -159,10 +159,10 @@ class StoredModulesRestartMain {
 		var main = "function reader():() -> Int return () -> Lib.invoke(() -> 7); "
 			+ "function main():Int return reader()() + Lib.other();";
 		checkGeneratedTarget(["Lib.hx" => lib, "Main.hx" => main], "Lib.hx",
-			StringTools.replace(lib, "n = 1", "n = 2"), 1, "Lib.other", 9);
+			lib.replace("n = 1", "n = 2"), 1, "Lib.other", 9);
 		var pick = "class Lib { public static function pick<T>(a:T,b:T):T return a; }";
 		checkGeneratedTarget(["Lib.hx" => pick, "Main.hx" => "function main():Int return Lib.pick(1,2);"], "Lib.hx",
-			StringTools.replace(pick, "return a", "return b"));
+			pick.replace("return a", "return b"));
 	}
 
 	/** An edited generic owner invalidates its specialization without discarding unrelated modules. */
@@ -178,7 +178,7 @@ class StoredModulesRestartMain {
 		var first = compiler(sources);
 		first.compile("Main");
 		var whole = save(first, true);
-		sources.set("Box.hx", StringTools.replace(box, "return 1", "return 2"));
+		sources.set("Box.hx", box.replace("return 1", "return 2"));
 		for (check in [false, true]) {
 			var restarted = loaded([whole], check);
 			update(restarted, sources);
@@ -216,7 +216,7 @@ class StoredModulesRestartMain {
 		var mixed = "enum Op { Add; public function run():Int return Other.lookup() + 1; } "
 			+ "function main():Int return Op.Add.run();";
 		checkGeneratedTarget(["Other.hx" => other, "Main.hx" => mixed], "Main.hx",
-			StringTools.replace(mixed, "+ 1;", "+ 2;"), 2);
+			mixed.replace("+ 1;", "+ 2;"), 2);
 	}
 
 	/**
@@ -236,7 +236,7 @@ class StoredModulesRestartMain {
 			"Kind.hx" => kind,
 			"Main.hx" => "function main():Int return Kind.input(\"a\", (a:String, b:String) -> a == b).check() "
 				+ "? 40 + Kind.other() : 0;"
-		], "Kind.hx", StringTools.replace(kind, "return 1;", "return 2;"));
+		], "Kind.hx", kind.replace("return 1;", "return 2;"));
 	}
 
 	/** A kept method can be the only requester of another method. An edit must reach both. */
@@ -252,7 +252,7 @@ class StoredModulesRestartMain {
 			expect(unchanged.metrics.retypedFunctions == 0 && sameBytes(built, unchanged),
 				"an unchanged restart must retain the enum method and its dependency");
 			var edited = sources.copy();
-			edited.set("Operation.hx", StringTools.replace(operation, "return 1", "return 2"));
+			edited.set("Operation.hx", operation.replace("return 1", "return 2"));
 			update(restarted, edited);
 			var changed = restarted.compile("Main");
 			expect(run(changed) == 42, "a changed enum method must invalidate its cached caller");
@@ -300,7 +300,7 @@ class StoredModulesRestartMain {
 
 			// Editing the sole caller while keeping `==` / `hash` / `compare` must retain/re-request `Map<String, Val>`.
 			var callerEdited = sources.copy();
-			callerEdited.set("Main.hx", StringTools.replace(main, "hval + 34", "hval + 35"));
+			callerEdited.set("Main.hx", main.replace("hval + 34", "hval + 35"));
 			update(restarted, callerEdited);
 			var afterCallerEdit = restarted.compile("Main");
 			expect(run(afterCallerEdit) == 42, 'sole-caller edit (check=$check) must return 42');
@@ -309,7 +309,7 @@ class StoredModulesRestartMain {
 
 			// Editing the custom `hash` / `equals` body must invalidate the generated conformance helpers.
 			var methodEdited = callerEdited.copy();
-			methodEdited.set("Val.hx", StringTools.replace(val, "case Empty: 7", "case Empty: 10"));
+			methodEdited.set("Val.hx", val.replace("case Empty: 7", "case Empty: 10"));
 			update(restarted, methodEdited);
 			var afterMethodEdit = restarted.compile("Main");
 			expect(run(afterMethodEdit) == 45, 'custom enum method edit (check=$check) must return 45');
@@ -351,7 +351,7 @@ class StoredModulesRestartMain {
 				for (name in edited.retyped)
 					expect(name == editedFunction
 						|| (editedFunction == "Main.main"
-						&& StringTools.startsWith(name, EnumConformanceMethods.PREFIX)),
+						&& name.startsWith(EnumConformanceMethods.PREFIX)),
 						'editing $editedFunction unexpectedly retyped $name');
 			}
 			expect(restoredModules(edited) > 0 && sameBytes(expected, edited),
@@ -370,7 +370,7 @@ class StoredModulesRestartMain {
 		// The body of a function whose result is inferred: its callers are typed again, as in the live session.
 		var restarted = loaded([whole]);
 		update(restarted, sources);
-		sources.set("Lib.hx", StringTools.replace(LIB, "return 1", "return 2"));
+		sources.set("Lib.hx", LIB.replace("return 1", "return 2"));
 		update(restarted, sources);
 		var edited = restarted.compile("Main");
 		expect(run(edited) == 7, "the edit after a restart runs");
@@ -379,8 +379,8 @@ class StoredModulesRestartMain {
 		matchesFresh(restarted, edited, sources, "the body edit after a restart");
 
 		// A signature edit in the same session, then a restart from the whole store and the segment the edits wrote.
-		sources.set("Lib.hx", StringTools.replace(sources.get("Lib.hx") ?? "", "twice(x:Int):Int return x * 2",
-			"twice(x:Int):Int return x * 3"));
+		sources.set("Lib.hx",
+			(sources.get("Lib.hx") ?? "").replace("twice(x:Int):Int return x * 2", "twice(x:Int):Int return x * 3"));
 		update(restarted, sources);
 		var again = restarted.compile("Main");
 		expect(run(again) == 9, "the second edit runs");
@@ -551,10 +551,9 @@ class StoredModulesRestartMain {
 			"source declarations restart left module-units unchanged");
 
 		// Edit a declaration after restart, save an incremental segment, and restart from two segments under `--check-reuse`.
-		var editedModel = StringTools.replace(model, "public function new() {}",
+		var editedModel = model.replace("public function new() {}",
 			"public var bonus:Int; public function new() { bonus = 4; }");
-		var editedMain = StringTools.replace(mainSource, "item.weight() + c.n + area",
-			"item.weight() + item.bonus + c.n + area");
+		var editedMain = mainSource.replace("item.weight() + c.n + area", "item.weight() + item.bonus + c.n + area");
 		var editedSources = ["Model.hx" => editedModel, "Main.hx" => editedMain];
 		var editing = loaded([whole]);
 		update(editing, editedSources);
@@ -609,8 +608,7 @@ class StoredModulesRestartMain {
 		expect(run(built) == 16, "body-only restart test initial build runs");
 		var whole = save(first, true);
 
-		var editedMain = StringTools.replace(mainSource, "return Config.BASE",
-			"var delta = 4;\n  return delta + Config.BASE");
+		var editedMain = mainSource.replace("return Config.BASE", "var delta = 4;\n  return delta + Config.BASE");
 		var editedSources = ["Model.hx" => model, "Main.hx" => editedMain];
 
 		// Plain restart (exercises skipped DeclarationPrints.update + partial keptTyped).
@@ -637,10 +635,9 @@ class StoredModulesRestartMain {
 	 */
 	static function checkThenBuildAfterRestart():Void {
 		var libSource = "class Lib { public var x:Int; public function new(x) { this.x = x; } }";
-		var mainSource = "class Config { public static var BASE:Int = Std.int(Math.floor(40.5)); } "
+		var mainSource = "class Config { public static var BASE:Int = Math.trunc(Math.floor(40.5)); } "
 			+ "function main():Int { var l = new Lib(2); return Config.BASE + l.x; }";
 		var first = new Compiler("stdlib");
-		first.options = new CompileOptions({compatHaxe: true});
 		first.update("Lib.hx", libSource);
 		first.update("Main.hx", mainSource);
 		first.analyze("Main");
@@ -661,7 +658,7 @@ class StoredModulesRestartMain {
 		expect(settledResult.metrics.retypedFunctions == 0,
 			'check -> build -> build retyped ${settledResult.metrics.retypedFunctions} functions');
 
-		var editedMain = "class Config { public static var BASE:Int = Std.int(Math.floor(40.5)); } "
+		var editedMain = "class Config { public static var BASE:Int = Math.trunc(Math.floor(40.5)); } "
 			+ "function main():Int { var l = new Lib(8); return Config.BASE + l.x; }";
 		var rebuiltEdited = loaded([whole], false);
 		rebuiltEdited.update("Lib.hx", libSource);
@@ -678,9 +675,9 @@ class StoredModulesRestartMain {
 	 * returning stale IR nor crashing with `Null access .expression`).
 	 */
 	static function mixedStaticInitializerChunkEditAfterRestart():Void {
-		var aSource = "class A { public static var A1:Int = Std.int(Math.floor(10.5)); }";
-		var editedV1 = "class Edited { public static var VAL:Int = Std.int(Math.floor(1.5)); }";
-		var editedV2 = "class Edited { public static var VAL:Int = Std.int(Math.floor(9.5)); }";
+		var aSource = "class A { public static var A1:Int = Math.trunc(Math.floor(10.5)); }";
+		var editedV1 = "class Edited { public static var VAL:Int = Math.trunc(Math.floor(1.5)); }";
+		var editedV2 = "class Edited { public static var VAL:Int = Math.trunc(Math.floor(9.5)); }";
 		var mainSource = "function main():Int return A.A1 + Edited.VAL;";
 		var sourcesV1 = ["A.hx" => aSource, "Edited.hx" => editedV1, "Main.hx" => mainSource];
 		var sourcesV2 = ["A.hx" => aSource, "Edited.hx" => editedV2, "Main.hx" => mainSource];
@@ -714,7 +711,7 @@ class StoredModulesRestartMain {
 	static function structureFlipWithStrippedStaticInitAfterRestart():Void {
 		var cfgSource = "class Cfg { public static var P:{x:Int} = {x: 10}; }";
 		var mainV1 = "function main():Int return Cfg.P.x;";
-		var mainV2 = "function main():Int { var d:Dynamic = Cfg.P; return Reflect.field(d, \"x\"); }";
+		var mainV2 = "function main():Int { var d:Dynamic = Cfg.P; return runtime.DynamicAccess.field(d, \"x\"); }";
 		var sourcesV1 = ["Cfg.hx" => cfgSource, "Main.hx" => mainV1];
 		var sourcesV2 = ["Cfg.hx" => cfgSource, "Main.hx" => mainV2];
 
@@ -745,11 +742,11 @@ class StoredModulesRestartMain {
 		for (after in [
 			"function main():Int return new Text().add(3).add(2, 2).size();",
 			"function main():Int { var add = new Text().add; return add(7, 1).size(); }",
-			"function main():Int { var text:Dynamic = new Text(); return Reflect.field(text, 'length'); }"
+			"function main():Int { var text:Dynamic = new Text(); return runtime.DynamicAccess.field(text, 'length'); }"
 		]) {
 			var fresh = build(compiler([]), after);
 			// The interpreter has no reflection.
-			if (!after.contains("Reflect"))
+			if (!after.contains("DynamicAccess"))
 				expect(run(fresh) == 7, "a method with a default argument runs");
 			for (checkReuse in [false, true]) {
 				var first = compiler([]);
@@ -775,7 +772,7 @@ class StoredModulesRestartMain {
 		for (parameter in ["n:Int = 7", "n = 7", "n"])
 			for (owner in ["class Holder", "@:generic class Holder<T>"]) {
 				var argument = parameter == "n" ? "7" : "",
-					created = StringTools.endsWith(owner, "<T>") ? "Holder<Int>" : "Holder",
+					created = owner.endsWith("<T>") ? "Holder<Int>" : "Holder",
 					sources = [
 						"Column.hx"
 							=> "class Store { public var n = 0; public function new() {} public function add(v:Int):Void n += v; }\n"
@@ -840,7 +837,6 @@ class StoredModulesRestartMain {
 		var mainSrc = "function main():Int return Client.run(40);";
 
 		var first = new Compiler("stdlib");
-		first.options = new CompileOptions({compatHaxe: true});
 		first.update("Proto.hx", protoV1, null, null, true);
 		first.update("Client.hx", clientSrc, null, null, true);
 		first.update("Main.hx", mainSrc);
@@ -869,7 +865,7 @@ class StoredModulesRestartMain {
 		var choice = "enum Choice { First; Second; Other(value:String, flag:Bool); Nested(next:Choice); } "
 			+ "class Owner { @:noInline public static function value():Int return 1; }";
 		var main =
-			"import Choice.Owner; function main():Int return Owner.value() + Caller.read(Caller.pick(Sys.args().length)[0]);";
+			"import std.process.Environment; import Choice.Owner; function main():Int return Owner.value() + Caller.read(Caller.pick(Environment.arguments().length)[0]);";
 		function sources(owner:String, value:String):Map<String, String>
 			return [
 				"Choice.hx" => owner,
@@ -906,9 +902,9 @@ class StoredModulesRestartMain {
 			+ "var outer:Array<Array<Float>> = []; for (i in 0...n) outer.push([i * 1.0, i * 2.0]); return outer; } "
 			+ "public static function cube():Array<Array<Array<Int>>> { "
 			+ "var c:Array<Array<Array<Int>>> = []; c.push([[1]]); return c; } }";
-		var editedV1 = "class Edited { public static var VAL:Int = Std.int(Math.floor(1.5)); "
+		var editedV1 = "class Edited { public static var VAL:Int = Math.trunc(Math.floor(1.5)); "
 			+ "public static function run():Int return VAL + CleanNested.make(2).length + CleanNested.cube().length; }";
-		var editedV2 = "class Edited { public static var VAL:Int = Std.int(Math.floor(2.5)); "
+		var editedV2 = "class Edited { public static var VAL:Int = Math.trunc(Math.floor(2.5)); "
 			+ "public static function run():Int return VAL + CleanNested.make(2).length + CleanNested.cube().length; }";
 		var mainA = "function main():Int return Edited.run();";
 		var firstA = compiler(["CleanNested.hx" => cleanNested, "Edited.hx" => editedV1, "Main.hx" => mainA]);
@@ -976,7 +972,7 @@ class StoredModulesRestartMain {
 		}
 		var moved = rebuilt("// one line\n// and another\n" + lib, "a file with moved lines after a restart");
 		expect(moved == 0, 'a file with moved lines after a restart made $moved functions of other files again');
-		rebuilt(StringTools.replace(lib, "n + n", "n + n + 1"), "an edited inline function after a restart");
+		rebuilt(lib.replace("n + n", "n + n + 1"), "an edited inline function after a restart");
 	}
 
 	/**
@@ -1050,7 +1046,7 @@ class StoredModulesRestartMain {
 			return try {
 				build(target);
 				false;
-			} catch (error:Dynamic) Std.string(error).contains("nullable");
+			} catch (error:Dynamic) ValueText.of(error).contains("nullable");
 		var first = compiler(touching("var text = box.text;"));
 		build(first);
 		var segments = [save(first, true)];
@@ -1098,7 +1094,7 @@ class StoredModulesRestartMain {
 			return try {
 				target.compile("Main", null, false);
 				false;
-			} catch (error:Dynamic) Std.string(error).contains("nullable");
+			} catch (error:Dynamic) ValueText.of(error).contains("nullable");
 		}
 		for (modifier in ["", "override "]) {
 			var first = compiler(sources), edited = sources.copy();
@@ -1118,7 +1114,7 @@ class StoredModulesRestartMain {
 	static function warningsStandAfterRestart():Void {
 		var sources = [
 			"Lib.hx"
-				=> "class Lib { public static function unused():Int { var left = 1; return 2; } public static function fail():Int throw 'x'; }",
+				=> "class Lib { public static function unused():Int { var left = 1; return 2; } public static function fail():Int throw 1; }",
 			"Main.hx" => "function main():Int return Lib.unused() + Lib.fail();"
 		];
 		var first = compiler(sources);
@@ -1188,7 +1184,7 @@ class StoredModulesRestartMain {
 			target.livePatching = false;
 			return try {
 				result: target.compile("Main", null, false), error: ""
-			} catch (error:haxe.Exception)
+			} catch (error:Exception)
 				{result: null, error: error.message};
 		}
 		function edit(path:String, text:String, maxParsed:Int):Void {
@@ -1210,7 +1206,7 @@ class StoredModulesRestartMain {
 		}
 		function change(text:String, from:String, to:String):String {
 			expect(text.contains(from), 'the source has "$from"');
-			return StringTools.replace(text, from, to);
+			return text.replace(from, to);
 		}
 		function add(text:String, member:String):String
 			return Needed.present(text.splitOnceLast("}"), "a closing brace").before + member + " }";
@@ -1247,7 +1243,6 @@ class StoredModulesRestartMain {
 			+ "function main():Int { var holder = new Holder<Pair>({x: 20, y: 22}); var view:Holder<Dynamic> = holder; "
 			+ "view.value = {x: 1, y: 2}; return holder.value.x + holder.value.y; }";
 		var first = new Compiler("stdlib");
-		first.options = new CompileOptions({compatHaxe: true});
 		first.livePatching = false;
 		first.update("Main.hx", text);
 		var built = first.compile("Main");
@@ -1270,7 +1265,7 @@ class StoredModulesRestartMain {
 		var first = compiler(["Ext.hx" => ext, "Main.hx" => main]);
 		first.compile("Main");
 		var restarted = loaded([save(first, true)]);
-		var edited = ["Ext.hx" => ext, "Main.hx" => StringTools.replace(main, "other() + 1", "other() + 2")];
+		var edited = ["Ext.hx" => ext, "Main.hx" => main.replace("other() + 1", "other() + 2")];
 		update(restarted, edited);
 		var result = restarted.compile("Main");
 		expect(run(result) == 8, "the body edit after a restart in a module using static extensions runs");
@@ -1291,15 +1286,15 @@ class StoredModulesRestartMain {
 			var module = session.modules.get("Kind");
 			if (module == null)
 				throw "missing enum module";
-			var names = [for (name in module.units.typedNames()) if (StringTools.startsWith(name, "$enum-")) name];
-			names.sort(Reflect.compare);
+			var names = [for (name in module.units.typedNames()) if (name.startsWith("$enum-")) name];
+			std.Comparison.sort(names);
 			return names;
 		}
 		var expected = operations(first);
 		expect(expected.length >= 2, "the enum field needs reflection and parameter helpers");
 		var restarted = loaded([save(first, true)]);
 		var edited = sources.copy();
-		edited.set("Main.hx", StringTools.replace(main, "return 1", "return 2"));
+		edited.set("Main.hx", main.replace("return 1", "return 2"));
 		update(restarted, edited);
 		var result = restarted.compile("Main", null, false);
 		expect(operations(restarted).join(",") == expected.join(","), "a kept field retains its enum operations");
@@ -1313,22 +1308,21 @@ class StoredModulesRestartMain {
 		expect(warnings(fresh, expected) == warnings(session, result), '$what warned otherwise than a fresh build');
 	}
 
-	static function save(target:Compiler, whole:Bool):haxe.io.Bytes {
+	static function save(target:Compiler, whole:Bool):std.bytes.Bytes {
 		target.state.storedModules.capture(target.state);
 		return target.state.queries.save(IDENTITY, whole).bytes();
 	}
 
-	static function loaded(segments:Array<haxe.io.Bytes>, checkReuse = false):Compiler {
+	static function loaded(segments:Array<std.bytes.Bytes>, checkReuse = false):Compiler {
 		// The tables numbered otherwise than the writer's (`CompileOptions.shiftStoreIds`): an id the store leaks fails.
 		var result = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, segments, true));
-		result.options = new CompileOptions({checkReuse: checkReuse, compatHaxe: true});
+		result.options = new CompileOptions({checkReuse: checkReuse});
 		expect(result.storeLoaded, "the store loads");
 		return result;
 	}
 
 	static function compiler(sources:Map<String, String>):Compiler {
 		var result = new Compiler("stdlib");
-		result.options = new CompileOptions({compatHaxe: true});
 		update(result, sources);
 		return result;
 	}
@@ -1339,7 +1333,7 @@ class StoredModulesRestartMain {
 
 	static function restoredModules(result:compiler.Compiler.CompileResult):Int {
 		var report = result.metrics.storedModulesRestored;
-		return report == null ? 0 : Std.parseInt(report.split(" ")[0]) ?? 0;
+		return report == null ? 0 : NumberText.parseIntPrefix(report.split(" ")[0]) ?? 0;
 	}
 
 	static function sameBytes(left:compiler.Compiler.CompileResult, right:compiler.Compiler.CompileResult):Bool {

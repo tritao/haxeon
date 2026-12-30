@@ -27,16 +27,16 @@ class Main {
 	static function remember(store:Array<String>, value) store.push(value);
 
 	static function main() {
-		Sys.println(next(41));
-		Sys.println(half(5));
-		Sys.println(greet("you"));
-		Sys.println(greet("all", "?"));
+		println(next(41));
+		println(half(5));
+		println(greet("you"));
+		println(greet("all", "?"));
 		var items = [new Item("a", 1.5), new Item("b", 2, ["heavy"])];
-		Sys.println(total(items));
-		Sys.println(total(items, 2));
-		Sys.println(items[1].tags);
+		println(total(items));
+		println(total(items, 2));
+		println(items[1].tags);
 		var store = [];
 		remember(store, "x");
-		Sys.println(store);
+		println(store);
 	}
 }

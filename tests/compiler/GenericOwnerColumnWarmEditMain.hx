@@ -32,7 +32,7 @@ class GenericOwnerColumnWarmEditMain {
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one: ${step.label}';
 		}
-		Sys.println("PASS: a column-only edit types a generic class's specialized members again");
+		println("PASS: a column-only edit types a generic class's specialized members again");
 	}
 
 	/**
@@ -47,14 +47,15 @@ class GenericOwnerColumnWarmEditMain {
 			+ "\tpublic function later():Int {\n" + "\t\tvar values = [2, 1];\n" + "\t\tvalues.sort((a, b) -> a - b);\n"
 			+ "\t\tvar make:Int->Kind = Kind.Two;\n" + "\t\tvar pair = {left: values[0], right: values[1]};\n"
 			+ "\t\tvar sum = switch pair { case {left: 1, right: r}: r; default: 0; };\n"
-			+ "\t\tvar name = Type.enumConstructor(make(1));\n" + "\t\tvar index = Type.enumIndex(make(sum));\n"
+			+ "\t\tvar name = runtime.EnumOf.enumConstructor(make(1));\n"
+			+ "\t\tvar index = runtime.EnumOf.enumIndex(make(sum));\n"
 			+ "\t\treturn name.byteLength() + index + sum;\n" + "\t}\n" + "\tstatic function one():Int return 1;\n"
 			+ "}\n";
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
-		compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+		compiler.options = new CompileOptions({checkReuse: check});
 		compiler.addSourceRoot("stdlib");
 		for (file => text in files)
 			compiler.update(file, text);

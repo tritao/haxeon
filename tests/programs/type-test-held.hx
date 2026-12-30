@@ -41,13 +41,13 @@ enum Other {
 typedef Shape = Base;
 
 function held(value:Dynamic, type:Class<Dynamic>):Bool
-	return Std.isOfType(value, type);
+	return type.isInstance(value);
 
 function heldEnum(value:Dynamic, type:Enum<Dynamic>):Bool
-	return Std.isOfType(value, type);
+	return (type:TypeValue<Dynamic>).isInstance(value);
 
 function heldType(value:Dynamic, type:TypeValue<Dynamic>):Bool
-	return Std.isOfType(value, type) && type.isInstance(value);
+	return type.isInstance(value);
 
 function main():Int {
 	var values:Array<Dynamic> = [
@@ -75,12 +75,12 @@ function main():Int {
 			return 13;
 	}
 	var child:Dynamic = new Child(), base:Class<Dynamic> = Base, childType:Class<Dynamic> = Child;
-	if (!held(child, base) || Std.isExactType(child, base) || !Std.isExactType(child, childType))
+	if (!held(child, base) || base.isExactInstance(child) || !childType.isExactInstance(child))
 		return 6;
 	var named:Class<Named> = Named, shape:Class<Base> = Shape;
-	if (Std.isExactType(child, named) || Std.downcast(child, named) == null || Std.downcast(5, shape) != null)
+	if (named.isExactInstance(child) || named.downcast(child) == null || shape.downcast(5) != null)
 		return 7;
-	var downcast:Null<Base> = Std.downcast(child, shape);
+	var downcast:Null<Base> = shape.downcast(child);
 	if (downcast == null)
 		return 8;
 	var childClass:Class<Child> = Child, integer:TypeValue<Int> = Int;
@@ -90,7 +90,7 @@ function main():Int {
 	if (whole != 7 || integer.downcast("7") != null || '$integer' != "Int" || integer.name != "Int")
 		return 15;
 	var none:Null<Class<Dynamic>> = null;
-	if (Std.isOfType(child, none))
+	if (runtime.TypeTest.isInstance(child, cast none))
 		return 9;
 	return 42;
 }

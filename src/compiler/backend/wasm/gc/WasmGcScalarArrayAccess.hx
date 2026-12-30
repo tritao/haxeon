@@ -185,9 +185,9 @@ class WasmGcScalarArrayAccess {
 			fixedShift = spec.strideBits % wordBits == 0 ? spec.offsetBits % wordBits : -1;
 		if (fixedShift >= 0) b.emitAll([
 			LocalGet(1),
-			I32Const(Std.int(spec.strideBits / wordBits)),
+			I32Const(Math.trunc(spec.strideBits / wordBits)),
 			I32Mul,
-			I32Const(Std.int(spec.offsetBits / wordBits)),
+			I32Const(Math.trunc(spec.offsetBits / wordBits)),
 			I32Add,
 			LocalSet(index),
 			I64Const(fixedShift),

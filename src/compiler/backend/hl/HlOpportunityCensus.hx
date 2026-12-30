@@ -3,6 +3,7 @@ package compiler.backend.hl;
 import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
 import compiler.ir.inspect.IrOpportunityCensus;
+import runtime.ValueText;
 
 /** The HashLink part of the `IrOpportunityCensus`: what lowering emitted. */
 class HlOpportunityCensus {
@@ -32,7 +33,7 @@ class HlOpportunityCensus {
 		for (position in order) {
 			var fn = code.functions[position], index = indexOf(position), histogram:Map<String, Int> = [];
 			for (op in fn.opcodes)
-				IrOpportunityCensus.addOpcode(histogram, IrOpportunityCensus.constructorName(Std.string(op)));
+				IrOpportunityCensus.addOpcode(histogram, IrOpportunityCensus.constructorName(ValueText.of(op)));
 			var name = names.get(index);
 			ErrorStream.write("EMITTED_CENSUS {\"target\":\"hl\",\"name\":"
 				+ DynamicJson.stringify(name == null ? "#" + index : name)

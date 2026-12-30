@@ -5,6 +5,7 @@ import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerResponses;
 import platform.HostFiles;
 import platform.ProcessStatus;
+import std.Exception;
 import std.net.TcpStream;
 import std.process.Child;
 import std.thread.Mutex;

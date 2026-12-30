@@ -1,6 +1,6 @@
 // `haxe.EnumValueTools` and `haxe.EnumTools` are ordinary stdlib functions: an enum satisfies `T:EnumValue` without declaring it,
 // and a function bounded by it reads the case of the enum it is specialized at, as the `Type` functions do.
-using haxe.EnumTools;
+using runtime.EnumTools;
 
 enum Color {
 	Red;

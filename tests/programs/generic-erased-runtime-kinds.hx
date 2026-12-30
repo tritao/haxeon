@@ -14,7 +14,8 @@ class RuntimeKindBox<A, B> {
 }
 function runtimeKindCallback(value:Int):Int return value;
 function main():Int {
-	var bytes = new RuntimeKindBox<RuntimeKindAnchor, haxe.io.Bytes>(new RuntimeKindAnchor(1), haxe.io.Bytes.alloc(3));
+	var bytes = new RuntimeKindBox<RuntimeKindAnchor, std.bytes.Bytes>(new RuntimeKindAnchor(1),
+		std.bytes.Bytes.alloc(3));
 	var bytesView:RuntimeKindBox<Dynamic, Dynamic> = bytes;
 	var rejected = false;
 	try bytesView.value = 12 catch (_:Dynamic) rejected = true;
@@ -22,7 +23,7 @@ function main():Int {
 	rejected = false;
 	try bytesView.value = runtimeKindCallback catch (_:Dynamic) rejected = true;
 	if (!rejected || bytes.value.length != 3) return 10;
-	var replacement = haxe.io.Bytes.alloc(5);
+	var replacement = std.bytes.Bytes.alloc(5);
 	bytesView.value = replacement;
 	if (bytes.value != replacement || bytes.value.length != 5) return 2;
 	bytesView.value = null;

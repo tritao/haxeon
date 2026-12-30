@@ -84,8 +84,8 @@ class HlFunctionCache {
 			{
 				name: sym.name(), bytes: IrBodyCodec.encode(fn)
 			}];
-		signatureState.sort((a, b) -> Reflect.compare(a.name, b.name));
-		functionState.sort((a, b) -> Reflect.compare(a.name, b.name));
+		signatureState.sort((a, b) -> std.Comparison.compare(a.name, b.name));
+		functionState.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		return {
 			slots: slots.copy(),
 			signatures: signatureState,

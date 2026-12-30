@@ -1,8 +1,8 @@
 package build.native;
 
-import platform.HostSystem;
-import platform.HostFiles;
 import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.Target;
 import platform.Target.TargetOs;
 import project.Sdk;

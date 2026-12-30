@@ -252,7 +252,7 @@ class WasmClosureAdapterSupport {
 		while (changed) {
 			changed = false;
 			var keys = [for (key in planned.keys()) key];
-			keys.sort(Reflect.compare);
+			std.Comparison.sort(keys);
 			for (key in keys) {
 				var type = planned.get(key);
 				if (type == null)
@@ -263,7 +263,7 @@ class WasmClosureAdapterSupport {
 			}
 		}
 		var keys = [for (key in planned.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		return keys;
 	}
 
@@ -282,7 +282,7 @@ class WasmClosureAdapterSupport {
 
 	public static function convert(builder:IrBuilder, value:IrValue, type:IrType,
 			inlineEnums:Map<String, String>):IrValue {
-		if (Type.enumEq(value.type, type))
+		if (runtime.EnumOf.enumEq(value.type, type))
 			return value;
 		if (isI32ToBool(value.type, type))
 			return builder.equal(builder.equal(value, builder.constInt(0)), builder.constBool(false));

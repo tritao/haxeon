@@ -3,6 +3,7 @@ package driver;
 import compiler.core.Paths;
 import platform.HostFiles;
 import runtime.NumberText;
+import std.Exception;
 import std.regex.Regex;
 
 typedef NamedCase = {
@@ -13,6 +14,8 @@ typedef NamedCase = {
 typedef ProgramCase = {
 	var name:String;
 	var expectedExit:Int;
+	/** Source roots, from the repository, the program imports from besides its own directory. */
+	var roots:Array<String>;
 }
 
 /** A program only the Wasm suites run (tests/programs/wasm-only.tsv): the driver compiles it for both Wasm targets. */
@@ -461,7 +464,6 @@ class TestCatalog {
 		"NumericGenericsMain",
 		"TypedSerdeMain",
 		"AsyncAwaitMain",
-		"CompatHaxeMain",
 		"ModernPropertyMain",
 		"ModernSyntaxSuiteMain"
 	];
@@ -651,23 +653,15 @@ class TestCatalog {
 				"the driver drains a full stdout pipe while stderr remains open", ["stdout"]),
 			testMainCase("runtime", "driver-stderr-drain", "DriverPipeFlood", 0,
 				"the driver drains a full stderr pipe while stdout remains open", ["stderr"]),
-			generatorCase("runtime", "exceptions", "ExceptionMain", "exception.hl", 42,
-				"exceptions can be chained, thrown, caught, and inspected"),
 			generatorCase("runtime", "nested-trap-unwind", "NestedTrapMain", "nested-trap-unwind.hl", 42,
 				"nested exception handlers unwind before an early return"),
 			generatorCase("runtime", "jit-spilled-element-address", "JitSpilledElementAddressMain",
 				"jit-spilled-element-address.hl", 42,
 				"element addresses are right when base, index and result are all in the frame"),
-			generatorCase("runtime", "ereg", "ERegMain", "ereg.hl", 42, "regex literals and EReg operations executed"),
-			generatorCase("runtime", "list", "ListMain", "list.hl", 42,
-				"Array-backed List insertion and iteration executed"),
 			generatorCase("runtime", "array-splice", "ArraySpliceMain", "array-splice.hl", 42,
 				"Array.splice mutation and removed values executed"),
-			generatorCase("runtime", "reflect-methods", "ReflectMethodsMain", "reflect-methods.hl", 42,
-				"Reflect.compareMethods preserves static and bound method identity"),
 			generatorCase("runtime", "null-reference", "NullReferenceMain", "null-reference.hl", 42,
 				"null coerces to reference-like types while primitives remain strict"),
-			generatorCase("runtime", "stdlib", "StdlibMain", "stdlib.hl", 42, "vendored stdlib compiled and executed"),
 			generatorCase("runtime", "pure-call-flow", "PureCallFlowMain", "pure-call-flow.hl", 42,
 				"@:pure calls preserve nullable field refinements"),
 			generatorCase("runtime", "contextual-typed-lambda", "ContextualTypedLambdaMain",
@@ -678,14 +672,10 @@ class TestCatalog {
 				"managed byte views alias their source"),
 			generatorCase("runtime", "language-features", "LanguageFeaturesMain", "language-features.hl", 42,
 				"self-hosted FFI language constructs compiled and executed"),
-			generatorCase("runtime", "json", "JsonMain", "json.hl", 42,
-				"JSON parsing, printing, reflection, Unicode, and rejection executed"),
 			generatorCase("runtime", "json-wire", "JsonWireMain", "json-wire.hl", 42,
 				"generated JSON and MessagePack codecs round-trip the same values and handle unknown fields"),
 			generatorCase("runtime", "structural-equality", "EqualityMain", "structural-equality.hl", 42,
 				"generated structural equality compares nested typedefs, enum payload arrays, maps, and floats"),
-			generatorCase("runtime", "read-only-array", "ReadOnlyArrayMain", "read-only-array.hl", 42,
-				"forwarded reads, indexing, and iteration work without exposing array mutation"),
 			generatorCase("runtime", "final-anonymous", "FinalAnonymousMain", "final-anonymous.hl", 42,
 				"final anonymous fields reject nested mutation"),
 			generatorCase("runtime", "abstract-operators", "AbstractOperatorsMain", "abstract-operators.hl", 42,
@@ -740,8 +730,6 @@ class TestCatalog {
 					"{output}",
 					"--replace-program"
 				]),
-			generatorCase("runtime", "string", "StringMain", "string.hl", 42,
-				"compiler-owned string concatenation executed"),
 			generatorCase("runtime", "string-constants", "StringConstantsMain", "string-constants.hl", 42,
 				"literals are created once in a build nothing patches"),
 			generatorCase("runtime", "enum-constants", "EnumConstantsMain", "enum-constants.hl", 42,
@@ -841,7 +829,7 @@ class TestCatalog {
 			if (line == "" || line.startsWith("#"))
 				continue;
 			var fields = line.split("\t");
-			if (fields.length != 2)
+			if (fields.length < 2 || fields.length > 3)
 				throw new Exception('Invalid program manifest row: $line');
 			var name = fields[0];
 			var expectedExit = NumberText.parseIntPrefix(fields[1]);
@@ -850,7 +838,8 @@ class TestCatalog {
 			if (seen.exists(name))
 				throw new Exception('Duplicate program manifest entry: $name');
 			seen.set(name, true);
-			result.push({name: name, expectedExit: expectedExit});
+			result.push({name: name, expectedExit: expectedExit,
+				roots: fields.length == 3 ? fields[2].split(",") : []});
 		}
 		validateProgramManifest(root,
 			[for (test in result) test.name].concat([for (test in loadWasmOnlyPrograms(root)) test.name]));

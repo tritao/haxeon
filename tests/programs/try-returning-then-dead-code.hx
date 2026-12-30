@@ -4,7 +4,7 @@ function pick(fail:Bool):Int {
 		if (fail)
 			throw "failed";
 		return 42;
-	} catch (_:String) {
+	} catch (_:Exception) {
 		return 40;
 	}
 	return 0;

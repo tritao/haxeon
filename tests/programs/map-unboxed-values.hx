@@ -38,9 +38,9 @@ function main():Int {
 	for (v in fractions)
 		sum += v;
 	if (sum != 1.25 || fractions.get(3) != null) return 8;
-	var wide:Map<String, haxe.Int64> = new Map();
-	wide.set("k", haxe.Int64.make(1, 2));
-	if (wide.get("k") != haxe.Int64.make(1, 2) || wide.get("missing") != null) return 9;
+	var wide:Map<String, std.Int64> = new Map();
+	wide.set("k", std.Int64.make(1, 2));
+	if (wide.get("k") != std.Int64.make(1, 2) || wide.get("missing") != null) return 9;
 	var counts:Map<String, Int> = new Map();
 	for (word in ["a", "b", "a", "c", "a"]) {
 		var count = counts.get(word);
@@ -48,7 +48,7 @@ function main():Int {
 	}
 	if (counts.get("a") != 3 || counts["b"] != 1) return 10;
 	var values = [for (v in counts) v];
-	values.sort(Reflect.compare);
+	std.Comparison.sort(values);
 	if (values.join(",") != "1,1,3") return 11;
 	counts.remove("a");
 	if (counts.get("a") != null || counts.exists("a") || [for (k in counts.keys()) k].length != 2) return 12;

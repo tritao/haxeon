@@ -113,7 +113,7 @@ class UnusedLocalsMain {
 		];
 		if (published.length != 1 || !published[0].severity.match(Warning))
 			throw 'the language service did not publish the warning: ${describe(service.diagnostics("Main.hx"))}';
-		Sys.println("PASS: unused locals warn at their names, writes are not reads, and the warning follows the module's parse");
+		println("PASS: unused locals warn at their names, writes are not reads, and the warning follows the module's parse");
 	}
 
 	static function compile(compiler:Compiler):Array<Diagnostic>

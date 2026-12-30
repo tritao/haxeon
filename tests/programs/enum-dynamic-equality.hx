@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 enum Value implements Equatable {
 	Item(value:Int);
 }
@@ -37,13 +39,13 @@ extern function enumKindProbe(value:Dynamic):Bool;
 function main():Int {
 	var first:Dynamic = Value.Item(1), same:Dynamic = Value.Item(1), different:Dynamic = Value.Item(2);
 	if (!(first == same) || first == different) return 1;
-	if (!Type.enumEq(first, same) || Type.enumEq(first, different)) return 2;
+	if (!runtime.EnumOf.enumEq(first, same) || runtime.EnumOf.enumEq(first, different)) return 2;
 	var customFirst:Dynamic = Custom.Item(1), customDifferent:Dynamic = Custom.Item(2);
 	if (!(customFirst == customDifferent)) return 3;
-	if (Type.enumEq(customFirst, customDifferent)) return 4;
-	if (!Std.isOfType(first, Value)) return 5;
+	if (runtime.EnumOf.enumEq(customFirst, customDifferent)) return 4;
+	if (!(first is Value)) return 5;
 	var typed:Value = cast first;
-	if (!Type.enumEq(typed, Value.Item(1))) return 6;
+	if (!runtime.EnumOf.enumEq(typed, Value.Item(1))) return 6;
 	var values:Array<Dynamic> = [first];
 	if (!values.contains(same) || values.indexOf(different) != -1) return 7;
 	var never:Dynamic = Never.Item(1);
@@ -60,12 +62,12 @@ function main():Int {
 	var dynamicNumbers:Array<Dynamic> = cast numbers, dynamicTexts:Array<Dynamic> = cast texts;
 	if (!(dynamicNumbers[0] == dynamicNumbers[1])) return 12;
 	if (dynamicNumbers[2] == dynamicTexts[1]) return 13;
-	if (!Type.enumEq(dynamicNumbers[0], dynamicNumbers[1])
-		|| Type.enumEq(dynamicNumbers[2], dynamicTexts[1])) return 14;
+	if (!runtime.EnumOf.enumEq(dynamicNumbers[0], dynamicNumbers[1])
+		|| runtime.EnumOf.enumEq(dynamicNumbers[2], dynamicTexts[1])) return 14;
 	var erased:Dynamic = numbers;
 	var erasedView:Array<Dynamic> = cast erased;
 	if (!(erasedView[0] == erasedView[1])) return 15;
-	if (!Std.isOfType(dynamicNumbers[0], GenericValue)) return 16;
+	if (!(dynamicNumbers[0] is GenericValue)) return 16;
 	var restored:GenericValue<Int> = cast dynamicNumbers[0];
 	switch restored {
 		case Item(value) if (value == 1):
@@ -76,11 +78,9 @@ function main():Int {
 		var wrong:GenericValue<String> = cast dynamicNumbers[0];
 	} catch (_:Dynamic) wrongTypeRejected = true;
 	if (!wrongTypeRejected) return 18;
-	var reflectedA:Dynamic = Reflect.field(new EnumHolder(makeGeneric(7)), "item");
-	var reflectedB:Dynamic = Reflect.field(new EnumHolder(makeGeneric(7)), "item");
-	if (!(reflectedA == reflectedB) || !Type.enumEq(reflectedA, reflectedB)) return 19;
-	if (Reflect.compare(first, first) != 0xAABBCCDD || Reflect.compare(first, same) != 0xAABBCCDD
-		|| Reflect.compare(null, first) != 0xAABBCCDD || Reflect.compare(first, null) != 0xAABBCCDD) return 20;
+	var reflectedA:Dynamic = DynamicAccess.field(new EnumHolder(makeGeneric(7)), "item");
+	var reflectedB:Dynamic = DynamicAccess.field(new EnumHolder(makeGeneric(7)), "item");
+	if (!(reflectedA == reflectedB) || !runtime.EnumOf.enumEq(reflectedA, reflectedB)) return 19;
 	var number:Dynamic = 7, decimal:Dynamic = 7.5, flag:Dynamic = false, text:Dynamic = "enum";
 	var list:Array<Int> = [], erasedList:Dynamic = list, object:Dynamic = new EnumHolder(7);
 	var callback:Dynamic = () -> 7;
@@ -90,9 +90,6 @@ function main():Int {
 		|| enumKindProbe(number) || enumKindProbe(decimal)
 		|| enumKindProbe(flag) || enumKindProbe(text) || enumKindProbe(erasedList) || enumKindProbe(object)
 		|| enumKindProbe(callback)) return 23;
-	#if wasm
-	if (Reflect.compare(number, number) != 0 || Reflect.compare(null, number) != -1) return 24;
-	#end
 	if (CompareCensus.perform(8) != 336) return 21;
 	#if !wasm
 	for (count in [8, 1024]) {
@@ -112,8 +109,7 @@ class CompareCensus {
 	@:expose public static function perform(count:Int):Int {
 		var sum = 0;
 		for (index in 0...count)
-			if (Reflect.compare(value, value) == 0xAABBCCDD && Reflect.compare(null, value) == 0xAABBCCDD
-				&& Reflect.compare(value, null) == 0xAABBCCDD && enumKindProbe(value))
+			if (enumKindProbe(value))
 				sum += 42;
 		return sum;
 	}

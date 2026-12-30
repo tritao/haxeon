@@ -5,6 +5,7 @@ import lint.LintCommand;
 import lint.RedundantNewLint;
 import platform.HostFiles;
 import runtime.SystemRandom;
+import std.Exception;
 import std.fs.FileTree;
 
 /**

@@ -3,12 +3,15 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.passes.scalars.IrScalarWordBits;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 class InlineEnumScalarWordBoundaryMain {
 	static function tempRoot():String {
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		return root == null ? "/tmp" : root;
 	}
-	static final uniqueStem = "InlineEnumScalarWordBoundaryMain-" + Std.random(0x7fffffff) + "-";
+	static final uniqueStem = "InlineEnumScalarWordBoundaryMain-" + SystemRandom.next(0x7fffffff) + "-";
 	static function reject(label:String, create:IrBuilder->Void, expected:String):Void {
 		var b = new IrBuilder();
 		create(b);
@@ -17,9 +20,9 @@ class InlineEnumScalarWordBoundaryMain {
 		p.objects = [{name: "Owner", isValue: false, base: null, interfaces: [], methods: [], fields: []}];
 		p.functions = [b.finish("main", I32, Ordinary)];
 		var error = "";
-		try compiler.ir.IrVerifier.verify(p) catch (e:Dynamic) error = Std.string(e);
+		try compiler.ir.IrVerifier.verify(p) catch (e:Dynamic) error = ValueText.of(e);
 		if (!error.contains(expected)) throw label + ": " + error;
-		Sys.println("PASS: rejects " + label);
+		println("PASS: rejects " + label);
 	}
 	static function main():Void {
 		reject("managed object in scalar word", b -> {
@@ -44,9 +47,9 @@ class InlineEnumScalarWordBoundaryMain {
 		p.functions = [b.finish("main", I32, Ordinary)];
 		compiler.ir.IrVerifier.verify(p);
 		var error = "";
-		try compiler.backend.hl.lower.HlLower.lower(p) catch (e:Dynamic) error = Std.string(e);
+		try compiler.backend.hl.lower.HlLower.lower(p) catch (e:Dynamic) error = ValueText.of(e);
 		if (!error.contains("HashLink callbacks belong in the reference lane"))
 			throw "HashLink callback word escape: " + error;
-		Sys.println("PASS: HashLink callback handles cannot enter scalar words");
+		println("PASS: HashLink callback handles cannot enter scalar words");
 	}
 }

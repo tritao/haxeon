@@ -326,7 +326,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 			return;
 		}
 		var entries = [for (name => value in rows) {name: name, value: value}];
-		entries.sort((left, right) -> Reflect.compare(left.name, right.name));
+		entries.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		output.writeInt32(entries.length);
 		for (entry in entries) {
 			writeName(output, entry.name);
@@ -352,7 +352,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 
 	static function writeStringMap(values:Map<String, String>, output:QueryStoreWriter):Void {
 		var keys = [for (key in values.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		output.count(keys.length);
 		for (key in keys) {
 			output.text(key);
@@ -371,7 +371,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 
 	static function writeFlagMap(values:Map<String, Bool>, output:QueryStoreWriter):Void {
 		var keys = [for (key in values.keys()) if (values.get(key) == true) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		output.count(keys.length);
 		for (key in keys)
 			output.text(key);
@@ -386,7 +386,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 
 	static function writeSymbolSet(values:compiler.core.Symbol.SymbolMap<Bool>, output:QueryStoreWriter):Void {
 		var keys = [for (key in values.keys()) if (values.get(key) == true) key.name()];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		output.count(keys.length);
 		for (key in keys)
 			output.text(key);

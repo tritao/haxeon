@@ -11,7 +11,7 @@ import compiler.types.analysis.Scope.LoopLocals;
  */
 class ScopeScratch {
 	@:processWide("per-thread tables of the questions about scopes, which the typing workers ask")
-	static final threadScratch = new sys.thread.Tls<Null<ScopeScratch>>();
+	static final threadScratch = new std.thread.ThreadLocal<Null<ScopeScratch>>();
 
 	/** The locals visible from a scope, outermost first. */
 	public final visible:Array<LocalBinding> = [];

@@ -91,7 +91,7 @@ class CaptureAnalysisMain {
 		expect(plan.cellKind(outerLocal) == MutableCapture,
 			"mutable capture storage must take precedence over exception storage");
 
-		Sys.println("PASS: capture and exception-edge storage analysis");
+		println("PASS: capture and exception-edge storage analysis");
 	}
 
 	static function analyzeLexically(source:String):StorageRequirements {
@@ -122,6 +122,6 @@ class CaptureAnalysisMain {
 
 	/** Whether `name` is a capture cell of the test program's `main`: std every program reaches has cells of its own. */
 	static function isMainCell(name:String):Bool
-		return StringTools.startsWith(name, "$cell:" + compiler.Frontend.functionName("main") + ":");
+		return name.startsWith("$cell:" + compiler.Frontend.functionName("main") + ":");
 
 }

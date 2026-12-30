@@ -442,6 +442,6 @@ class JumpThreadingMain {
 			"after threading, hasCandidate reports false");
 		verify(optimized, 99, 99);
 
-		Sys.println("PASS: jump threading preserves phi edges and exception regions, and threads branches on constants");
+		println("PASS: jump threading preserves phi edges and exception regions, and threads branches on constants");
 	}
 }

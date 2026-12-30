@@ -43,10 +43,10 @@ class Stock {
 		for (item in list())
 			seen.set(item.category, true);
 		var names = [for (name in seen.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names.iterator();
 	}
 
 	public function total():Float
-		return Lambda.fold(list(), (item, sum) -> sum + item.value(), 0.0);
+		return list().fold(0.0, (sum, item) -> sum + item.value());
 }

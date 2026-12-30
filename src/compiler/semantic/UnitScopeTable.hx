@@ -183,9 +183,9 @@ class UnitScopeTable {
 			if (rootDims != null)
 				for (t in rootDims)
 					add(t);
-			visible.sort(Reflect.compare);
+			std.Comparison.sort(visible);
 			byFile.set(state.source.path, visible);
-			visibleDim.sort(Reflect.compare);
+			std.Comparison.sort(visibleDim);
 			dimensionalByFile.set(state.source.path, visibleDim);
 		}
 		return new UnitScopeTable(byFile, suffixesByType, dimensionalByFile);

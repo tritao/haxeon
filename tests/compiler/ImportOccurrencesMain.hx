@@ -39,6 +39,6 @@ class ImportOccurrencesMain {
 		if (restored.artifact.hashLink().hashLinkBytes().toBytes()
 			.compare(cold.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 			throw "Restoring the import differs from a cold build";
-		Sys.println("PASS: aliased and unaliased imports remain distinct across warm edits");
+		println("PASS: aliased and unaliased imports remain distinct across warm edits");
 	}
 }

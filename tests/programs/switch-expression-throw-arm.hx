@@ -45,20 +45,20 @@ function main():Int {
 		total += 1;
 	try {
 		settle(Broken(7));
-	} catch (error:String) {
-		if (error == "broken 7")
+	} catch (error:Exception) {
+		if (error.message == "broken 7")
 			total += 1;
 	}
 	try {
 		settle(Lost(3));
-	} catch (error:String) {
-		if (error == "lost 3")
+	} catch (error:Exception) {
+		if (error.message == "lost 3")
 			total += 1;
 	}
 	try {
 		checked(-1);
-	} catch (error:String) {
-		if (error == "negative")
+	} catch (error:Exception) {
+		if (error.message == "negative")
 			total += checked(1);
 	}
 	return total;

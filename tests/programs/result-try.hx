@@ -1,6 +1,8 @@
 // `try value` with no `catch` gives a Result's Ok value, or returns its Err from the enclosing function: in declared and
 // inferred functions, in lambdas, inside other expressions, and after `mapErr` converts the error type. Returning through it
 // runs `defer`. `try` followed by `catch` still catches exceptions.
+import runtime.NumberText;
+
 enum ParseError {
 	Empty;
 	BadDigit(at:Int);
@@ -110,7 +112,7 @@ function main():Int {
 		default:
 			return 8;
 	}
-	var caught = try Std.parseInt("12") catch (e:Dynamic) 0;
+	var caught = try NumberText.parseIntPrefix("12") catch (e:Dynamic) 0;
 	if (caught != 12)
 		return 9;
 	_ = guarded("x");

@@ -252,23 +252,7 @@ class BodyMemberTyper {
 				typeVariableExpressionId(typer, "this", prefixSpan, null, scope, null, null, false,
 				true), resolvedStatic, prefixSpan, scope);
 		var functionName = localMethod == null ? resolvedStatic : localMethod.owner + "." + resolvedStatic;
-		var expectedFunction = BodyTyper.expectedFunctionType(expectedType);
 		var fn:Null<AstFunction>, abstractName:Null<String>;
-		if (resolvedStatic == StdlibNames.REFLECT_COMPARE
-			&& expectedFunction != null
-			&& expectedFunction.arguments.length == 2
-			&& BodyTyper.sameType(expectedFunction.arguments[0], TString)
-			&& BodyTyper.sameType(expectedFunction.arguments[1], TString)
-			&& BodyTyper.sameType(expectedFunction.result, TInt)) {
-			var compareTarget = "__string_compare_full";
-			if (typer.session.signatureOf(StdlibNames.WASM_STRINGS_COMPARE) != null) {
-				typer.session.runtimeDependencyTracker.record(typer.session.currentContext.name,
-					StdlibNames.WASM_STRINGS);
-				compareTarget = StdlibNames.WASM_STRINGS_COMPARE;
-			}
-			return b.emitFunctionRef(compareTarget,
-				CompilerTypes.fn([TString, TString], TInt, CompilerTypes.EMPTY_FLAGS), prefixSpan);
-		}
 		if ((fn = typer.session.signatureOf(functionName)) != null) {
 			var sig:AstFunction = cast fn;
 			var methodInfo = typer.session.methodInfoOf(functionName);
@@ -1271,7 +1255,7 @@ class BodyMemberTyper {
 					}
 		}
 		if (declaredBy.length > 1) {
-			declaredBy.sort(Reflect.compare);
+			std.Comparison.sort(declaredBy);
 			BodyTyper.fail(DiagnosticCode.NAME_OR_MEMBER,
 				'Ambiguous enum abstract value "$name": it is declared by ${[for (owner in declaredBy) '"$owner"'].join(", ")}'
 				+ '. Qualify it with its abstract, for example "${declaredBy[0]}.$name"',

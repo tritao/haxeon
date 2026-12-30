@@ -87,7 +87,7 @@ class ReadOnlyPropertyMain {
 		}
 		qualifiedAccess();
 		deepHierarchy();
-		Sys.println('PASS: null setters reject outside writes');
+		println('PASS: null setters reject outside writes');
 	}
 
 	static function deepHierarchy():Void {
@@ -110,7 +110,7 @@ class ReadOnlyPropertyMain {
 			'import model.Item; import client.Friend; function main():Void Friend.update(new Item());');
 		var friend =
 			'package client; import model.Item; class Friend { @:access(GRANT) public static function update(item:Item) item.value=1; }';
-		compiler.update('client/Friend.hx', StringTools.replace(friend, 'GRANT', 'Item'));
+		compiler.update('client/Friend.hx', friend.replace('GRANT', 'Item'));
 		try {
 			compiler.compile('Main');
 			throw 'unqualified access grant unexpectedly compiled';
@@ -118,7 +118,7 @@ class ReadOnlyPropertyMain {
 			if (error.diagnostic.code != 'E1024')
 				throw error;
 		}
-		compiler.update('client/Friend.hx', StringTools.replace(friend, 'GRANT', 'model.Item'));
+		compiler.update('client/Friend.hx', friend.replace('GRANT', 'model.Item'));
 		compiler.compile('Main');
 	}
 

@@ -404,7 +404,7 @@ class CallArguments {
 			var targetName = semanticCallee ?? resolvedCallName;
 			var memberwiseOwner:Null<String> = null;
 			if (fn != null && compiler.semantic.ImplicitConstructors.isMemberwise(fn)
-				&& StringTools.endsWith(targetName, ".new"))
+				&& targetName.endsWith(".new"))
 				memberwiseOwner = targetName.removeSuffix(".new");
 			var allBound = allTypeParametersBound(parameters, substitutions);
 			for (arg in namedArgs) {
@@ -442,7 +442,7 @@ class CallArguments {
 			namedArgs:Array<NamedArguments.BoundNamedArgument>, types:Array<CompilerType>):Void {
 		var b = bodyTyper.activeBuilder;
 		var memberwiseOwner:Null<String> = null;
-		if (compiler.semantic.ImplicitConstructors.isMemberwise(callee) && StringTools.endsWith(targetName, ".new"))
+		if (compiler.semantic.ImplicitConstructors.isMemberwise(callee) && targetName.endsWith(".new"))
 			memberwiseOwner = targetName.removeSuffix(".new");
 		for (arg in namedArgs) {
 			var paramType = arg.position < types.length ? types[arg.position] : null;

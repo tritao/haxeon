@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import runtime.ValueText;
 
 /**
  * An edit that declares a runtime native with another signature publishes a fresh module: the running module's code calls
@@ -17,11 +18,11 @@ class ChangedNativeLayoutMain {
 		compiler.compile("Main");
 		compiler.update("Main.hx", program("Int64"));
 		var after = compiler.compile("Main");
-		var reasons = [for (reason in after.reloadReasons) Std.string(reason)].join(", ");
+		var reasons = [for (reason in after.reloadReasons) ValueText.of(reason)].join(", ");
 		if (!after.requiresReload || after.artifact.hashLink().patchBytes != null)
 			throw 'Changing a native\'s signature patched the running module: $reasons';
 		if (!reasons.contains("runtime natives changed"))
 			throw 'The reload does not name the changed native: $reasons';
-		Sys.println("PASS: a native declared with another signature publishes a fresh module");
+		println("PASS: a native declared with another signature publishes a fresh module");
 	}
 }

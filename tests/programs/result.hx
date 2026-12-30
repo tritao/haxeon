@@ -51,7 +51,7 @@ function main():Int {
 	var thrown = false;
 	try {
 		parse("").unwrap();
-	} catch (error:haxe.Exception) {
+	} catch (error:Exception) {
 		thrown = error.message == "unwrap() of Err(Empty)";
 	}
 	if (!thrown)

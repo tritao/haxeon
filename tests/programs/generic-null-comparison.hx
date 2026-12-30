@@ -29,8 +29,8 @@ function main():Int {
 	var thrown = 0;
 	try {
 		texts.required("b");
-	} catch (message:String) {
-		thrown = message == "missing b" ? 1 : 0;
+	} catch (message:Exception) {
+		thrown = message.message == "missing b" ? 1 : 0;
 	}
 	if (texts.required("a") != "x" || !texts.present("a") || texts.present("b") || !counts.present("a"))
 		return 1;

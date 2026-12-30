@@ -13,6 +13,7 @@ import compiler.types.NativeTypeDescriptor.NativeTypeQuantity;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.analysis.Scope;
+import runtime.NumberText;
 
 /** Validated compile-time unit factors and canonical (1.0) unit for one `abstract(Float)` type. */
 typedef ResolvedAbstractUnits = {
@@ -96,7 +97,7 @@ class AbstractUnits {
 				if (declaresSuffix(decl, suffix)
 					&& (decl.span.file.path == filePath || !decl.name.contains(".")))
 					candidates.push(decl.name);
-			candidates.sort(Reflect.compare);
+			std.Comparison.sort(candidates);
 		}
 		var contextual = contextualAbstractName(expectedType),
 			contextualMatch:Null<String> = null;
@@ -115,7 +116,7 @@ class AbstractUnits {
 		} else if (contextualMatch != null && candidates.indexOf(contextualMatch) >= 0) {
 			contextualMatch;
 		} else {
-			candidates.sort(Reflect.compare);
+			std.Comparison.sort(candidates);
 			throw error(DiagnosticCode.LOOKUP_OR_DECLARATION,
 				'Ambiguous unit suffix "$suffix": matches ${candidates.join(", ")}. Specify an explicit type to disambiguate',
 				span);
@@ -131,7 +132,7 @@ class AbstractUnits {
 		if (factor == null)
 			fail(DiagnosticCode.LOOKUP_OR_DECLARATION, 'Unknown unit suffix "$suffix"', span);
 		var normalized = spelling.replace("_", ""),
-			parsed = Std.parseFloat(normalized),
+			parsed = NumberText.parseFloat(normalized),
 			folded = parsed * factor;
 		if (!Math.isFinite(folded))
 			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Quantity literal "$spelling$suffix" is not finite', span);

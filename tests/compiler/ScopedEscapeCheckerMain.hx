@@ -59,6 +59,6 @@ class ScopedEscapeCheckerMain {
 			rejected = true;
 		}
 		if (!rejected) throw 'Compiler accepted a scoped escape inside a lambda';
-		Sys.println('PASS: scoped direct escapes and helper calls');
+		println('PASS: scoped direct escapes and helper calls');
 	}
 }

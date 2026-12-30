@@ -26,14 +26,16 @@ with tempfile.TemporaryDirectory(prefix='haxeon-live-unrecorded-') as directory:
     (tiny / 'ffi/tiny.hxi').write_text(
         'interface Tiny @target("portable-abi64") @library("tiny_core") {\n  extern fn tiny_answer() -> i32;\n}\n')
     (app / 'haxeon.toml').write_text(
-        'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\ncompat = ["haxe"]\n\n[package]\nname = "tiny-app"\n\n'
+        'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\n\n[package]\nname = "tiny-app"\n\n'
         '[dependencies]\ntiny = { path = "../tiny" }\n')
 
     def edit(value):
-        (app / 'src/Main.hx').write_text(f'''class Main {{
+        (app / 'src/Main.hx').write_text(f'''import std.time.Clock;
+
+class Main {{
 	static function value():Int return {value};
 	public static function start(arguments:String):Void {{}}
-	public static function tick():Int {{ Sys.sleep(0.05); println("value " + value()); return Tiny.tiny_answer(); }}
+	public static function tick():Int {{ Clock.sleep(0.05); println("value " + value()); return Tiny.tiny_answer(); }}
 	public static function close():Int return 0;
 	public static function saveState():String return "";
 	public static function restoreState(state:String):Void {{}}

@@ -138,5 +138,5 @@ function main():Int
 		"b",
 		"a"
 	])
-		+ grouped() + gainedStructure() + Std.int(pushedFloats()[0]) + comparedFirst("a,b,a") + nullableIntoHinted()
+		+ grouped() + gainedStructure() + Math.trunc(pushedFloats()[0]) + comparedFirst("a,b,a") + nullableIntoHinted()
 		== 30 ? 42 : 1;

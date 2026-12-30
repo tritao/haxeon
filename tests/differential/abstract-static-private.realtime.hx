@@ -5,6 +5,6 @@ abstract Counter(Int) {
 
 class Main {
 	static function main() {
-		Sys.println(Counter.hidden);
+		println(Counter.hidden);
 	}
 }

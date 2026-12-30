@@ -24,6 +24,8 @@ import compiler.ir.IrVerifier;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValuePhiScalarization;
+import runtime.NumberText;
+import runtime.ValueText;
 
 /** Source signature retained while a direct function uses scalar Wasm parameters and results. */
 typedef WasmScalarSignature = {
@@ -268,7 +270,7 @@ class WasmScalarAbi {
 	}
 
 	public static function virtualKey(receiver:IrType, method:String):String
-		return Std.string(receiver) + ":" + method.byteLength() + ":" + method;
+		return ValueText.of(receiver) + ":" + method.byteLength() + ":" + method;
 
 	function planScalarVirtuals():Void {
 		var index = IrProgramIndex.of(program), seen = new SymbolMap<Bool>();
@@ -1040,7 +1042,7 @@ class WasmScalarAbi {
 			if (names.indexOf(original) < 0)
 				names.push(original);
 		}
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (original in names) {
 			var id = SymbolTable.intern(original);
 			var clone = directClones.exists(id) ? directClones.get(id) : methodClones.get(id);
@@ -1188,7 +1190,7 @@ class WasmScalarAbi {
 							owner = body.operand(row, 0),
 							name = body.symbol(row).name;
 						var fields = handles.get(owner),
-							index = Std.parseInt(name.removePrefix(RESULT_FIELD_PREFIX));
+							index = NumberText.parseIntPrefix(name.removePrefix(RESULT_FIELD_PREFIX));
 						if (fields == null || index == null)
 							throw new InternalError('Invalid scalar call result "$name" in ${fn.name}');
 						var fieldIndex:Int = index;

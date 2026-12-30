@@ -2,6 +2,6 @@
 class Main {
 	static function main() {
 		var count = ("three":Int);
-		Sys.println(count);
+		println(count);
 	}
 }

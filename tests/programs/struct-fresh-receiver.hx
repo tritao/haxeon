@@ -46,7 +46,7 @@ struct SnapshotPair implements SnapshotSized {
 	@:noInline function spread(count:Int):Int {
 		var total = 0;
 		for (index in 0...count)
-			total += first + index + Std.int(offset.amount);
+			total += first + index + Math.trunc(offset.amount);
 		return total;
 	}
 	@:noInline function counted(extra:Int):Int return second + extra;
@@ -149,7 +149,7 @@ function main():Int {
 		});
 		return 5;
 	}
-	catch (error:Dynamic) if (error != "expected") return 6;
+	catch (error:Exception) if (error.message != "expected") return 6;
 	#if !wasm
 	SnapshotEvents.calls = 0;
 	var caught = false;
@@ -160,7 +160,7 @@ function main():Int {
 }
 
 /** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
-function hostAllocatedBytes():haxe.Int64 {
+function hostAllocatedBytes():std.Int64 {
 	#if wasm
 	return 0;
 	#else

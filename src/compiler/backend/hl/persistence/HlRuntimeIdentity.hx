@@ -4,10 +4,12 @@ import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.abi.RuntimeAbiCodec;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrClassIdState;
+import runtime.SystemRandom;
 import std.bytes.Bytes;
 import std.bytes.BytesReader;
 import std.bytes.BytesWriter;
 import std.bytes.EndOfBytes;
+import std.time.Clock;
 
 /** Compiler identity and acknowledged publication baseline restored across sessions. */
 typedef HlPersistentIdentity = {
@@ -50,10 +52,10 @@ class HlRuntimeIdentity {
 	static var sequence = 1;
 
 	public static function createModuleId():Bytes {
-		var out = Bytes.alloc(16), now = Date.now().getTime(), id = sequence++;
-		out.setInt32(0, Std.int(now));
-		out.setInt32(4, Std.int(now / 4294967296.0));
-		out.setInt32(8, Std.random(0x3FFFFFFF));
+		var out = Bytes.alloc(16), now = std.Int64.fromFloat(Clock.unixTime() * 1000), id = sequence++;
+		out.setInt32(0, now.low);
+		out.setInt32(4, now.high);
+		out.setInt32(8, SystemRandom.next(0x3FFFFFFF));
 		out.setInt32(12, id);
 		return out;
 	}

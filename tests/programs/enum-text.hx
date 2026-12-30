@@ -1,5 +1,7 @@
 // An enum value converts to the text the runtime gives it through Dynamic, whichever conversion asks: interpolation,
 // concatenation, a type parameter, a nullable value, a case with enum, abstract or `Void` arguments.
+import runtime.ValueText;
+
 enum Color {
 	Red;
 	Green;
@@ -29,7 +31,7 @@ function show<T>(value:T):String
 	return '$value';
 
 function same(typed:String, value:Dynamic, expected:String):Bool
-	return typed == expected && Std.string(value) == expected;
+	return typed == expected && ValueText.of(value) == expected;
 
 function main():Int {
 	var shapes = [

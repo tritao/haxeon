@@ -10,6 +10,6 @@ abstract Celsius(Float) from Float {
 class Main {
 	static function main() {
 		var c:Celsius = 21.5;
-		Sys.println(c.fahrenheit());
+		println(c.fahrenheit());
 	}
 }

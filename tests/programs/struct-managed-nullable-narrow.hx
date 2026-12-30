@@ -57,17 +57,17 @@ function main():Int {
 	values[0].i8 = cast 254;
 	if ((cast values[0].i8:Int) != -2 || !valid(holder.value)) return 6;
 	var longValue = new NullableLong();
-	longValue.signed = cast haxe.Int64.make(1, -1);
-	longValue.unsigned = cast haxe.Int64.make(1, -1);
+	longValue.signed = cast std.Int64.make(1, -1);
+	longValue.unsigned = cast std.Int64.make(1, -1);
 	#if (wasm || managed_long32)
-	var expectedSigned = haxe.Int64.ofInt(-1);
-	var expectedUnsigned = haxe.Int64.make(0, -1);
+	var expectedSigned = std.Int64.ofInt(-1);
+	var expectedUnsigned = std.Int64.make(0, -1);
 	#else
-	var expectedSigned = haxe.Int64.make(1, -1);
-	var expectedUnsigned = haxe.Int64.make(1, -1);
+	var expectedSigned = std.Int64.make(1, -1);
+	var expectedUnsigned = std.Int64.make(1, -1);
 	#end
-	if (haxe.Int64.compare(cast longValue.signed, expectedSigned) != 0
-		|| haxe.Int64.compare(cast longValue.unsigned, expectedUnsigned) != 0) return 7;
+	if (std.Int64.compare(cast longValue.signed, expectedSigned) != 0
+		|| std.Int64.compare(cast longValue.unsigned, expectedUnsigned) != 0) return 7;
 	#if !wasm
 	var canonical:Null<UInt8> = cast 1;
 	holder.value.u8 = canonical;

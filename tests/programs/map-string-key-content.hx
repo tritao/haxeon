@@ -1,5 +1,8 @@
 // String keys match by content, never by the String object: keys built at run time find entries set with literals, and
 // keys that are prefixes of one another, or share a hash bucket, stay distinct.
+import runtime.NumberText;
+import runtime.ValueText;
+
 function build(parts:Array<String>):String {
 	var text = "";
 	for (part in parts)
@@ -29,14 +32,14 @@ function main():Int {
 	for (i in 0...3000)
 		many.set("key" + i, i);
 	for (i in 0...3000)
-		if (many.get(build(["key", Std.string(i)])) != i)
+		if (many.get(build(["key", ValueText.of(i)])) != i)
 			return 5;
 	for (i in 0...3000)
 		if (i % 2 == 0 && !many.remove("key" + i))
 			return 6;
 	var count = 0;
 	for (key in many.keys()) {
-		if (many.get(key) != Std.parseInt(key.utf8Bytes().drop(3)))
+		if (many.get(key) != NumberText.parseIntPrefix(key.utf8Bytes().drop(3)))
 			return 7;
 		count++;
 	}

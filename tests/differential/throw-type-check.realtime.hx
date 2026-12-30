@@ -11,14 +11,14 @@ class Main {
 		return n * 2;
 
 	static function main() {
-		Sys.println(positive(3));
-		Sys.println(try positive(-1) catch (e:String) -1);
-		Sys.println(named(1));
-		Sys.println(try named(2) catch (e:String) e);
-		var x:Int = try (throw "s":Int) catch (e:String) 5;
-		Sys.println(x);
-		Sys.println(try twice((throw 4:Float)) catch (e:Int) e * 10.0);
-		var list:Array<Int> = try [1, (throw "in array":Int)] catch (e:String) [];
-		Sys.println(list.length);
+		println(positive(3));
+		println(try positive(-1) catch (e:Exception) -1);
+		println(named(1));
+		println(try named(2) catch (e:Exception) e.message);
+		var x:Int = try (throw "s":Int) catch (e:Exception) 5;
+		println(x);
+		println(try twice((throw 4:Float)) catch (e:Int) e * 10.0);
+		var list:Array<Int> = try [1, (throw "in array":Int)] catch (e:Exception) [];
+		println(list.length);
 	}
 }

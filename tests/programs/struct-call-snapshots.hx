@@ -149,8 +149,8 @@ function main():Int {
 	try {
 		checkedValue(-1, label);
 		return 41;
-	} catch (error:Dynamic) {
-		if (error != "invalid") return 43;
+	} catch (error:Exception) {
+		if (error.message != "invalid") return 43;
 	}
 	if (CheckedEvents.errors != 1 || checkedValue(42, label).label != label) return 44;
 
@@ -266,14 +266,14 @@ function main():Int {
 			holder.value.inner.count = 20;
 		});
 		return 4;
-	} catch (error:Dynamic) {
-		if (error != "expected" || holder.value.inner.count != 20) return 5;
+	} catch (error:Exception) {
+		if (error.message != "expected" || holder.value.inner.count != 20) return 5;
 	}
 	return 42;
 }
 
 /** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
-function hostAllocatedBytes():haxe.Int64 {
+function hostAllocatedBytes():std.Int64 {
 	#if wasm
 	return 0;
 	#else

@@ -1,6 +1,7 @@
 package compiler.semantic;
 
 import compiler.core.TextDigest;
+import std.text.Format;
 
 /**
  * The names of the functions a lambda is compiled to: `$lambda:<enclosing>:<identity>`, where `<enclosing>` is the name of the
@@ -77,7 +78,7 @@ class LambdaName {
 		var bytes = key.utf8Bytes();
 		for (index in 0...bytes.length)
 			hash = (hash ^ bytes.get(index)) * 16777619;
-		return suffix(identity, "@" + StringTools.hex(hash & 0x7FFFFFFF, 8));
+		return suffix(identity, "@" + Format.hex(hash & 0x7FFFFFFF, 8).toUpperCase());
 	}
 
 	/**

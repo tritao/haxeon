@@ -5,6 +5,7 @@ import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.ir.IrSymbol;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
+import runtime.ValueText;
 
 /**
  * The optional scalar flow chooses its candidates over the program (`IrOptionalScalarFlow.CHOICE`), and the rewrite of each
@@ -44,7 +45,7 @@ class OptionalScalarFlowWarmEditMain {
 	static function main():Void {
 		var failures:Array<String> = [];
 		edit(failures, "a body edit that changes no candidate", files -> files.set("Plain.hx",
-			StringTools.replace(plainSource, "s.a + 1", "s.a + 2")), ["Other.of"], ["Plain.next"], [
+			plainSource.replace("s.a + 1", "s.a + 2")), ["Other.of"], ["Plain.next"], [
 				"UseRead.run",
 				"UseOther.run"
 			]);
@@ -52,7 +53,7 @@ class OptionalScalarFlowWarmEditMain {
 			"@:value class Spare { public var a:Int; public var b:Int; public function new(a:Int) { this.a = a; b = 0; } }"),
 			["Other.of"], ["Plain.next"], ["UseRead.run", "UseOther.run"]);
 		edit(failures, "an edit of one candidate's body that keeps it one", files -> files.set("Other.hx",
-			StringTools.replace(otherSource, "v.x * 2", "v.x * 3")), ["Other.of"], [], [
+			otherSource.replace("v.x * 2", "v.x * 3")), ["Other.of"], [], [
 				"UseRead.run",
 				"UseOther.run",
 				"Plain.next"
@@ -66,7 +67,7 @@ class OptionalScalarFlowWarmEditMain {
 			]);
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build rewrites again only the callers of an optional scalar candidate that changed");
+		println("PASS: a warm build rewrites again only the callers of an optional scalar candidate that changed");
 	}
 
 	/**
@@ -105,18 +106,17 @@ class OptionalScalarFlowWarmEditMain {
 							throw '$name was rewritten again, though no candidate it calls changed';
 				}
 			} catch (error:Dynamic) {
-				failures.push(label + (check ? ", checked" : "") + ": " + Std.string(error));
+				failures.push(label + (check ? ", checked" : "") + ": " + ValueText.of(error));
 			}
 	}
 
 	/** Whether `result`'s program has the scalar form of the function named `name`. */
 	static function hasScalarForm(result:CompileResult, name:String):Bool
-		return Lambda.exists(result.ir.functions,
-			fn -> fn.name.contains(IrOptionalScalarFlow.PREFIX) && StringTools.endsWith(fn.name, name));
+		return result.ir.functions.any(fn -> fn.name.contains(IrOptionalScalarFlow.PREFIX) && fn.name.endsWith(name));
 
 	/** Whether the optional scalar rewrite of the function of `warm`'s program named `name` was made after revision `before`. */
 	static function rewrittenSince(session:Compiler, warm:CompileResult, name:String, before:Int):Bool {
-		var fn = Lambda.find(warm.ir.functions, fn -> fn.name == name || StringTools.endsWith(fn.name, "." + name));
+		var fn = warm.ir.functions.find(fn -> fn.name == name || fn.name.endsWith("." + name));
 		if (fn == null)
 			throw 'the program has no function $name';
 		var memos = session.sessionScope.stageMemos.stage("optional-scalar-flow").functions,

@@ -35,13 +35,13 @@ class Settings {
 
 	public static function adjust():Void {
 		scale = 7;
-		Sys.println(scale);
+		println(scale);
 		scale += 1;
-		Sys.println(scale);
+		println(scale);
 		scale++;
-		Sys.println(scale);
+		println(scale);
 		var before = scale--;
-		Sys.println(before + " " + scale);
+		println(before + " " + scale);
 	}
 }
 
@@ -72,26 +72,26 @@ abstract Counter(Int) {
 
 class Main {
 	static function main() {
-		Sys.println(Settings.scale);
+		println(Settings.scale);
 		Settings.scale = 10;
-		Sys.println(Settings.scale);
+		println(Settings.scale);
 		Settings.scale += 1;
-		Sys.println(Settings.scale);
+		println(Settings.scale);
 		Settings.scale++;
-		Sys.println(Settings.scale);
+		println(Settings.scale);
 		var old = Settings.scale++;
-		Sys.println(old + " " + Settings.scale);
-		Sys.println(Settings.limit);
-		Sys.println(Settings.level);
+		println(old + " " + Settings.scale);
+		println(Settings.limit);
+		println(Settings.level);
 		Settings.level = 4;
-		Sys.println(Settings.level);
-		Sys.println(Settings.label);
+		println(Settings.level);
+		println(Settings.label);
 		Settings.adjust();
-		Sys.println(Counter.current);
+		println(Counter.current);
 		Counter.current = 9;
-		Sys.println(Counter.doubled);
-		Sys.println(Counter.bump());
+		println(Counter.doubled);
+		println(Counter.bump());
 		Counter.current++;
-		Sys.println(Counter.current);
+		println(Counter.current);
 	}
 }

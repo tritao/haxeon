@@ -4,6 +4,9 @@
  * string interpolation and `trace` skip it. A written value, zero and false included, is listed and printed. A required field
  * that holds null, and a class's variable seen through an optional field, are always there.
  */
+import runtime.DynamicAccess;
+import runtime.ValueText;
+
 enum Shade {
 	Light;
 	Dark;
@@ -34,8 +37,8 @@ typedef Sparse = {
 typedef Leading = {?alpha:Int, ?beta:String, omega:Int};
 
 function sorted(value:Dynamic):String {
-	var fields = Reflect.fields(value);
-	fields.sort(Reflect.compare);
+	var fields = DynamicAccess.fields(value);
+	std.Comparison.sort(fields);
 	return fields.join(",");
 }
 
@@ -44,18 +47,19 @@ function main():Int {
 	if (sorted(sparse) != "a")
 		return 1;
 	for (name in ["count", "ratio", "flag", "text", "item", "inner", "list", "shade", "callback"])
-		if (Reflect.hasField(sparse, name) || Reflect.field(sparse, name) != null)
+		if (DynamicAccess.hasField(sparse, name) || DynamicAccess.field(sparse, name) != null)
 			return 2;
-	if (!Reflect.hasField(sparse, "a") || Std.string(sparse) != "{a : 1}" || '$sparse' != "{a : 1}")
+	if (!DynamicAccess.hasField(sparse, "a") || ValueText.of(sparse) != "{a : 1}" || '$sparse' != "{a : 1}")
 		return 3;
 	trace(sparse);
 
 	// Written values are fields, zero and false among them.
 	sparse.count = 0;
 	sparse.flag = false;
-	if (sorted(sparse) != "a,count,flag" || !Reflect.hasField(sparse, "count") || !Reflect.hasField(sparse, "flag"))
+	if (sorted(sparse) != "a,count,flag" || !DynamicAccess.hasField(sparse, "count")
+		|| !DynamicAccess.hasField(sparse, "flag"))
 		return 4;
-	if (Std.string(sparse) != "{a : 1, count : 0, flag : false}")
+	if (ValueText.of(sparse) != "{a : 1, count : 0, flag : false}")
 		return 5;
 	sparse.ratio = 0.5;
 	sparse.text = "t";
@@ -67,54 +71,55 @@ function main():Int {
 	if (sorted(sparse) != "a,callback,count,flag,inner,item,list,ratio,shade,text")
 		return 6;
 	for (name in ["ratio", "text", "item", "inner", "list", "shade", "callback"])
-		if (!Reflect.hasField(sparse, name))
+		if (!DynamicAccess.hasField(sparse, name))
 			return 7;
 
 	// Null again is absent again (Haxe would list a field set to null; decision 4 accepts the difference).
 	sparse.count = null;
 	sparse.text = null;
 	sparse.item = null;
-	if (sorted(sparse) != "a,callback,flag,inner,list,ratio,shade" || Reflect.hasField(sparse, "count"))
+	if (sorted(sparse) != "a,callback,flag,inner,list,ratio,shade" || DynamicAccess.hasField(sparse, "count"))
 		return 8;
 
 	// Separators when the fields before one are optional and absent (a structure's fields are in name order).
 	var leading:Leading = {omega: 1};
-	if (Std.string(leading) != "{omega : 1}" || sorted(leading) != "omega")
+	if (ValueText.of(leading) != "{omega : 1}" || sorted(leading) != "omega")
 		return 9;
 	leading.beta = "s";
-	if (Std.string(leading) != "{beta : s, omega : 1}")
+	if (ValueText.of(leading) != "{beta : s, omega : 1}")
 		return 10;
 	leading.alpha = 0;
-	if (Std.string(leading) != "{alpha : 0, beta : s, omega : 1}" || sorted(leading) != "alpha,beta,omega")
+	if (ValueText.of(leading) != "{alpha : 0, beta : s, omega : 1}" || sorted(leading) != "alpha,beta,omega")
 		return 11;
 	var onlyOptional:{?x:Int, ?y:Int} = {};
-	if (Std.string(onlyOptional) != "{}" || Reflect.fields(onlyOptional).length != 0)
+	if (ValueText.of(onlyOptional) != "{}" || DynamicAccess.fields(onlyOptional).length != 0)
 		return 12;
 	onlyOptional.y = 2;
-	if (Std.string(onlyOptional) != "{y : 2}" || sorted(onlyOptional) != "y")
+	if (ValueText.of(onlyOptional) != "{y : 2}" || sorted(onlyOptional) != "y")
 		return 13;
 
 	// A required field that holds null is there.
 	var required:{name:Null<String>, ?note:String} = {name: null};
-	if (sorted(required) != "name" || !Reflect.hasField(required, "name") || Std.string(required) != "{name : null}")
+	if (sorted(required) != "name" || !DynamicAccess.hasField(required, "name")
+		|| ValueText.of(required) != "{name : null}")
 		return 14;
 
 	// An open literal that gained an optional field, inside an array, and copied.
 	var open = {a: 6};
 	var gained:Sparse = open;
 	var all:Array<Sparse> = [open, {a: 7, flag: true}];
-	if (sorted(gained) != "a" || Std.string(all) != "[{a : 6},{a : 7, flag : true}]")
+	if (sorted(gained) != "a" || ValueText.of(all) != "[{a : 6},{a : 7, flag : true}]")
 		return 15;
 	gained.count = 8;
 	if (sorted(open) != "a,count")
 		return 16;
-	var copy = Reflect.copy(all[1]);
-	if (copy == null || sorted(copy) != "a,flag" || Std.string(copy) != "{a : 7, flag : true}")
+	var copy = DynamicAccess.copy(all[1]);
+	if (copy == null || sorted(copy) != "a,flag" || ValueText.of(copy) != "{a : 7, flag : true}")
 		return 17;
 
 	// A class's variable is always a field, also through a structure that makes it optional.
 	var view:{a:Int, ?b:Int} = new Item(9);
-	if (sorted(view) != "a,b" || !Reflect.hasField(view, "b"))
+	if (sorted(view) != "a,b" || !DynamicAccess.hasField(view, "b"))
 		return 18;
 	return 42;
 }

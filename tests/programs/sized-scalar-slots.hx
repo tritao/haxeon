@@ -1,5 +1,6 @@
 // A sized scalar keeps its value where it leaves through a slot to a box: a function's result called through Dynamic or
 // as a closure, and an anonymous structure's field read through Dynamic or reflection (ADR 0024 step 6).
+import runtime.DynamicAccess;
 
 class Source {
 	public function new() {}
@@ -54,7 +55,8 @@ function main():Int {
 		return 2;
 	var structure:{big:UInt32, small:Int8, word:UInt16} = {big: 4000000000, small: -5, word: 65000},
 		view:Dynamic = structure;
-	if ('${[view.big, view.small, view.word, Reflect.field(structure, "big")]}' != "[4000000000,-5,65000,4000000000]")
+	if ('${[view.big, view.small, view.word, DynamicAccess.field(structure, "big")]}'
+		!= "[4000000000,-5,65000,4000000000]")
 		return 3;
 	structure.big = 4000000001;
 	if (structure.big != 4000000001 || '${view.big}' != "4000000001")

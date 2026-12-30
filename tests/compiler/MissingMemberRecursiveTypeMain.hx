@@ -17,7 +17,7 @@ class MissingMemberRecursiveTypeMain {
 		missingFieldDiagnosticsOnRecursiveTypedefs();
 		sharedNonCyclicStructureExpandsBothUses();
 		unnamedCyclicStructureTerminates();
-		Sys.println("PASS: missing member formatting on recursive types");
+		println("PASS: missing member formatting on recursive types");
 	}
 
 	/**

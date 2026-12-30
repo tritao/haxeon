@@ -5,6 +5,7 @@ import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.ir.IrSymbol;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
+import runtime.ValueText;
 
 /**
  * The nullable scalar flow chooses its candidates over the program (`IrNullableScalarFlow.CHOICE`), and the rewrite of each
@@ -38,12 +39,12 @@ class NullableScalarFlowWarmEditMain {
 	static function main():Void {
 		var failures:Array<String> = [];
 		edit(failures, "a body edit that changes no candidate", files -> files.set("Plain.hx",
-			StringTools.replace(plainSource, "n + 1", "n + 2")), ["Other.of"], ["Plain.next"], [
+			plainSource.replace("n + 1", "n + 2")), ["Other.of"], ["Plain.next"], [
 				"UseRead.run",
 				"UseOther.run"
 			]);
 		edit(failures, "an edit of one candidate's body that keeps it one", files -> files.set("Other.hx",
-			StringTools.replace(otherSource, "x * 2", "x * 3")), ["Other.of"], [], [
+			otherSource.replace("x * 2", "x * 3")), ["Other.of"], [], [
 				"UseRead.run",
 				"UseOther.run",
 				"Plain.next"
@@ -57,7 +58,7 @@ class NullableScalarFlowWarmEditMain {
 			]);
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build rewrites again only the callers of a nullable scalar candidate that changed");
+		println("PASS: a warm build rewrites again only the callers of a nullable scalar candidate that changed");
 	}
 
 	/**
@@ -96,18 +97,18 @@ class NullableScalarFlowWarmEditMain {
 							throw '$name was rewritten again, though no candidate it calls changed';
 				}
 			} catch (error:Dynamic) {
-				failures.push(label + (check ? ", checked" : "") + ": " + Std.string(error));
+				failures.push(label + (check ? ", checked" : "") + ": " + ValueText.of(error));
 			}
 	}
 
 	/** Whether `result`'s program has the specialization of the function named `name`. */
 	static function hasSpecialization(result:CompileResult, name:String):Bool
-		return Lambda.exists(result.ir.functions,
-			fn -> fn.name.contains(IrNullableScalarFlow.SPLIT_PREFIX) && StringTools.endsWith(fn.name, name));
+		return result.ir.functions.any(fn -> fn.name.contains(IrNullableScalarFlow.SPLIT_PREFIX)
+			&& fn.name.endsWith(name));
 
 	/** Whether the nullable scalar rewrite of the function of `warm`'s program named `name` was made after revision `before`. */
 	static function rewrittenSince(session:Compiler, warm:CompileResult, name:String, before:Int):Bool {
-		var fn = Lambda.find(warm.ir.functions, fn -> fn.name == name || StringTools.endsWith(fn.name, "." + name));
+		var fn = warm.ir.functions.find(fn -> fn.name == name || fn.name.endsWith("." + name));
 		if (fn == null)
 			throw 'the program has no function $name';
 		var memos = session.sessionScope.stageMemos.stage("nullable-scalar-flow").functions,

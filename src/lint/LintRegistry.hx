@@ -83,7 +83,7 @@ class LintRegistry {
 					shared.start + shared.name.byteLength())
 			]), null, 'move each static it names into an object '
 			+ 'the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")',
-			false, true),
+			true),
 			new LintRule("class-view",
 			FormatTokens((_, code) -> [
 				for (item in ClassViewLint.find(code))
@@ -181,13 +181,13 @@ class LintRegistry {
 				edits = item.edits;
 			{
 				start: item.start,
-				message: 'catch (${item.binding}:String) is unreachable outside compat = ["haxe"] because thrown Strings are wrapped in Exception; catch ${item.replacement} instead$detail',
+				message: 'catch (${item.binding}:String) is unreachable because thrown Strings are wrapped in Exception; catch ${item.replacement} instead$detail',
 				edits: edits == null ? [] : [
 					for (edit in edits) replacement(edit.start, edit.end, edit.text)
 				],
 				unfixable: edits == null
 			};
-		}]), {step: 120}, null, true),
+		}]), {step: 120}),
 			new LintRule("unwrap-in-try",
 			ErrorAst((_, program) -> [
 				for (item in UnwrapInTryLint.findInProgram(program))

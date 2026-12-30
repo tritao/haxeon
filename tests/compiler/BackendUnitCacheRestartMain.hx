@@ -4,7 +4,7 @@ import compiler.backend.BackendTargets;
 import compiler.backend.c.HlcFile;
 import compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches;
 import compiler.query.QueryStore.StoredQueries;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
@@ -54,7 +54,7 @@ class BackendUnitCacheRestartMain {
 		testWasm("wasm-gc");
 		testLazyLoadOnHashLink();
 		testLargeIrSection();
-		Sys.println("BackendUnitCacheRestartMain: OK");
+		println("BackendUnitCacheRestartMain: OK");
 	}
 
 	static function backendCaches(compiler:Compiler):AllBackendSessionCaches
@@ -80,7 +80,7 @@ class BackendUnitCacheRestartMain {
 			"hlc: hlc-units should be lazy until backend runs");
 		updateAll(restarted, SOURCES);
 		var restartedResult = restarted.compile("Main");
-		Sys.println('hlc: cold backend=${roundMs(coldResult.metrics.backendAssemblyMs)}ms, settled-restart backend=${roundMs(restartedResult.metrics.backendAssemblyMs)}ms');
+		println('hlc: cold backend=${roundMs(coldResult.metrics.backendAssemblyMs)}ms, settled-restart backend=${roundMs(restartedResult.metrics.backendAssemblyMs)}ms');
 		expect(!backendCaches(restarted).storedHlcManifest.isPendingLoad(),
 			"hlc: hlc-manifest should load when HLC backend runs");
 		expect(backendCaches(restarted).storedHlcUnits.isPendingLoad(),
@@ -200,7 +200,7 @@ class BackendUnitCacheRestartMain {
 			'$target: wasm-units should be lazy until backend runs');
 		updateAll(restarted, SOURCES);
 		var restartedResult = restarted.compile("Main");
-		Sys.println('$target: cold backend=${roundMs(coldResult.metrics.backendAssemblyMs)}ms, settled-restart backend=${roundMs(restartedResult.metrics.backendAssemblyMs)}ms');
+		println('$target: cold backend=${roundMs(coldResult.metrics.backendAssemblyMs)}ms, settled-restart backend=${roundMs(restartedResult.metrics.backendAssemblyMs)}ms');
 		expect(!backendCaches(restarted).storedWasmManifest.isPendingLoad(),
 			'$target: wasm-manifest should load when Wasm backend runs');
 		expect(backendCaches(restarted).storedWasmUnits.isPendingLoad(),
@@ -337,7 +337,7 @@ class BackendUnitCacheRestartMain {
 
 	static function updateAll(compiler:Compiler, sources:Map<String, String>):Void {
 		var keys = [for (key in sources.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		for (key in keys)
 			compiler.update(key, sources.get(key) ?? "");
 	}

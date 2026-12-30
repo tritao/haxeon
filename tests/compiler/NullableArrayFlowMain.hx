@@ -34,6 +34,6 @@ class NullableArrayFlowMain {
 		var rejected = false;
 		try effect.compile("Main") catch (error:CompileError) rejected = error.diagnostic.code == "E1005";
 		if (!rejected) throw "Struct equality must invalidate mutable facts when it calls user code";
-		Sys.println("PASS: nullable array facts track mutations, aliases and loops");
+		println("PASS: nullable array facts track mutations, aliases and loops");
 	}
 }

@@ -12,6 +12,9 @@ import compiler.modules.ModuleState;
 import compiler.modules.SharedHelperModule;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.types.typing.HelperRequests;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import std.process.Environment;
 
 /**
  * A shared helper (the equality and hash of a struct, the equality of an enum, the hash of an `Int` field) belongs to its subject,
@@ -106,7 +109,7 @@ class SharedHelperOwnershipMain {
 
 	static function main():Void {
 		assemblyOrder();
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null || temp == "")
 			temp = "out";
 		for (check in [false, true]) {
@@ -118,7 +121,7 @@ class SharedHelperOwnershipMain {
 			withoutEntry(check);
 			staleHelperOfKeptUser(check);
 		}
-		Sys.println("PASS: a shared helper belongs to its subject, whichever code asks for it and in whichever order");
+		println("PASS: a shared helper belongs to its subject, whichever code asks for it and in whichever order");
 	}
 
 	/** Both requesters asking, reached by adding the second to a build where only the first asks, in either order. */
@@ -305,14 +308,14 @@ class SharedHelperOwnershipMain {
 	static function staleHelperOfKeptUser(check:Bool):Void {
 		var source = "class Plugin { public var name:String; public function new(name:String) this.name = name; }\n"
 			+ "function held():Class<Dynamic> return Plugin;\n"
-			+ "function main():Int { var made:Dynamic = Type.createInstance(held(), [\"p\"]); return made.name == \"p\" ? 42 : 1; }\n";
-		// The creator is asked for by Type.createInstance, the reflection call this checks.
-		var files = ["Main.hx" => source], compiler = newCompiler(files, check, null, true);
+			+ "function main():Int { var made:Dynamic = runtime.ClassOf.createInstance(held(), [\"p\"]); return made.name == \"p\" ? 42 : 1; }\n";
+		// The creator is asked for by runtime.ClassOf.createInstance, the reflection call this checks.
+		var files = ["Main.hx" => source], compiler = newCompiler(files, check);
 		compiler.compile("Main");
 		files.set("Main.hx", source + "function unused():Int return 1;\n");
 		compiler.update("Main.hx", Needed.present(files.get("Main.hx"), "Main.hx"));
 		var where = 'a function added beside a held class made by its creator (check: $check)';
-		if (bytes(compiler.compile("Main")).compare(bytes(newCompiler(files, false, null, true).compile("Main"))) != 0)
+		if (bytes(compiler.compile("Main")).compare(bytes(newCompiler(files, false).compile("Main"))) != 0)
 			throw 'the warm module differs from a fresh one: $where';
 	}
 
@@ -360,7 +363,7 @@ class SharedHelperOwnershipMain {
 			for (name => unit in state.units.all)
 				if (unit.typed != null) unit.irPending ? '$name(pending)' : name
 		];
-		held.sort(Reflect.compare);
+		std.Comparison.sort(held);
 		return held.join(",");
 	}
 
@@ -423,9 +426,9 @@ class SharedHelperOwnershipMain {
 					throw 'shared helper "$name" of "$declaration" is held by "$module", not "$expected": $where';
 				owned.push('$name@$module');
 			}
-		owned.sort(Reflect.compare);
+		std.Comparison.sort(owned);
 		for (module in ["Key", "Shade", SharedHelperModule.NAME])
-			if (!Lambda.exists(owned, helper -> StringTools.endsWith(helper, "@" + module)))
+			if (!owned.any(helper -> helper.endsWith("@" + module)))
 				throw 'no shared helper held by "$module": $where';
 		return owned.join(",");
 	}
@@ -443,22 +446,21 @@ class SharedHelperOwnershipMain {
 		return "function main():Int return " + (withAlpha ? "Alpha.check(new Key(1, 2), new Key(1, 2)) && " : "")
 			+ "Omega.check(new Key(3, 4), new Key(3, 4)) && !Omega.check(new Key(3, 4), new Key(3, 5)) ? 42 : 1;";
 
-	static function bytes(result:compiler.Compiler.CompileResult):haxe.io.Bytes
+	static function bytes(result:compiler.Compiler.CompileResult):std.bytes.Bytes
 		return result.artifact.hashLink().hashLinkBytes().toBytes();
 
-	static function run(module:haxe.io.Bytes, path:String, where:String):Void {
-		sys.io.File.saveBytes(path, module);
-		if (Sys.command(TestHashLink.vm(), [path]) != 42)
+	static function run(module:std.bytes.Bytes, path:String, where:String):Void {
+		HostFiles.writeBytes(path, module);
+		if (ProcessStatus.run(TestHashLink.vm(), [path]) != 42)
 			throw 'the module computes the wrong result: $where';
 	}
 
-	static function newCompiler(files:Map<String, String>, check:Bool, ?stored:StoredQueries,
-			compatHaxe = false):Compiler {
+	static function newCompiler(files:Map<String, String>, check:Bool, ?stored:StoredQueries):Compiler {
 		var compiler = new Compiler("stdlib", null, null, stored);
 		if (stored != null && !compiler.storeLoaded)
 			throw "the store does not load";
 		compiler.livePatching = false;
-		compiler.options = new CompileOptions({checkReuse: check, compatHaxe: compatHaxe});
+		compiler.options = new CompileOptions({checkReuse: check});
 		compiler.addSourceRoot("stdlib");
 		for (file => text in files)
 			compiler.update(file, text);

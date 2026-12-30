@@ -14,7 +14,7 @@ class JsonSchemaMain {
 		checkWarmAnnotations();
 		checkCommentsAlone();
 		checkPhysicalQuantities();
-		Sys.println("PASS: JSON schemas and service dispatch reject what they cannot describe, and follow warm edits");
+		println("PASS: JSON schemas and service dispatch reject what they cannot describe, and follow warm edits");
 	}
 
 	static function checkSchemaErrors():Void {
@@ -303,7 +303,7 @@ class Failure { $failure public function new() {} }
 interface Service { function run(config:Null<Config>, $parameter limit:Int):Result<Mode, Failure>; }
 class Implementation implements Service { public function new() {} public function run(config:Null<Config>, limit:Int):Result<Mode, Failure> return Ok(Idle); }';
 		function defaulted(value:String):String
-			return StringTools.replace(types("@:min(2)", "", "", ""), "limit:Int)", 'limit:Int = $value)');
+			return (types("@:min(2)", "", "", "")).replace("limit:Int)", 'limit:Int = $value)');
 		check("first build", types("", "", "", ""));
 		check("a field's constraint", types("@:min(1)", "", "", ""));
 		check("another bound", types("@:min(2)", "", "", ""));

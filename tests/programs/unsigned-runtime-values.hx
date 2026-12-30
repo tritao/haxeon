@@ -1,5 +1,6 @@
 // UInt32 and UInt64 go where any number goes: arguments, results, fields, statics, captured variables, interface methods
 // and Null<T> (ADR 0024).
+import runtime.DynamicAccess;
 
 interface Counter {
 	function advance(by:UInt64):UInt64;
@@ -56,7 +57,7 @@ function main():Int {
 	// Text and Dynamic keep a field's unsigned value.
 	var boxed:Dynamic = ticks;
 	if ('${ticks.total} ${ticks.last} ${ticks.limit}' != "9223372036854775808 4294967295 18446744073709551615"
-		|| Reflect.field(boxed, "total") == null)
+		|| DynamicAccess.field(boxed, "total") == null)
 		return 7;
 	ticks.last = null;
 	ticks.limit = null;

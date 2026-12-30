@@ -1,5 +1,6 @@
 // Record updates (`value with { field: replacement }`): structs with and without a memberwise constructor, structures with
 // optional and `final` fields, generic records, nested updates, evaluation order, and `with` as an ordinary name.
+import runtime.DynamicAccess;
 import std.async.Future;
 
 struct Point {
@@ -124,12 +125,12 @@ function structures():Int {
 	if (base.name != "site" || base.id != 1 || next.name != "n" || next.id != 8)
 		return 11;
 	// An optional field stays absent, keeps its value, and can be set or cleared.
-	if (next.count != null || Reflect.hasField(next, "count") || '$next' != "{id : 8, name : n}")
+	if (next.count != null || DynamicAccess.hasField(next, "count") || '$next' != "{id : 8, name : n}")
 		return 12;
 	final counted = next with {count: 3};
 	if (counted.count != 3 || next.count != null || (counted with {name: "m"}).count != 3)
 		return 13;
-	if (Reflect.hasField(counted with {count: null}, "count"))
+	if (DynamicAccess.hasField(counted with {count: null}, "count"))
 		return 14;
 	final outer:Outer = {inner: {x: 1, y: 2}, point: new Point(1, 2), n: 9};
 	final moved = outer with {inner: outer.inner with {x: 3}, point: outer.point with {x: 4}};

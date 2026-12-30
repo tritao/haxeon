@@ -1274,6 +1274,6 @@ class IrBoundsCheckEliminationMain {
 		testNoElimDescendingOffByOne();
 		testNoElimOffsetPlusOneFullLength();
 		testNoElimObjectEqualInsideLoop();
-		Sys.println("IR_BCE_TESTS_OK");
+		println("IR_BCE_TESTS_OK");
 	}
 }

@@ -17,27 +17,27 @@ class Main {
 	}
 
 	static function main():Void {
-		Sys.println(name(true) + " " + name(false));
+		println(name(true) + " " + name(false));
 
 		var box;
 		box = new Box("abc");
-		Sys.println(box.label.byteLength());
+		println(box.label.byteLength());
 
 		var count;
 		count = 0;
 		for (i in 0...5)
 			count += i;
-		Sys.println(count);
+		println(count);
 
 		var total;
 		total = 0.5;
 		total += 2;
-		Sys.println(total);
+		println(total);
 
 		var pick;
 		var later = () -> pick = "from a lambda";
 		pick = "first";
 		later();
-		Sys.println(pick);
+		println(pick);
 	}
 }

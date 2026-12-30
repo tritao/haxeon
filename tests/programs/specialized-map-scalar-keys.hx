@@ -46,7 +46,7 @@ class ScalarMapCensus {
 function main():Int {
 	var floats:Map<Float, Int> = new Map();
 	var nan = Math.NaN;
-	var otherNaN = FloatBits.fromInt64(haxe.Int64.make(0xfff80000, 1));
+	var otherNaN = FloatBits.fromInt64(std.Int64.make(0xfff80000, 1));
 	floats.set(nan, 1);
 	floats.set(otherNaN, 2);
 	if (floats.size() != 1 || floats.get(nan) != 2 || !floats.exists(otherNaN)) return 1;
@@ -63,8 +63,8 @@ function main():Int {
 	bools.set(true, 8);
 	bools.set(false, 9);
 	if (bools.get(true) != 8 || bools.get(false) != 9) return 5;
-	var integers:Map<haxe.Int64, Int> = new Map();
-	var big = haxe.Int64.make(1, 7);
+	var integers:Map<std.Int64, Int> = new Map();
+	var big = std.Int64.make(1, 7);
 	integers.set(big, 10);
 	if (integers.get(big) != 10) return 6;
 	var nativeIntegers:Map<UInt32, Int> = new Map();

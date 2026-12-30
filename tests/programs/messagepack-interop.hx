@@ -1,9 +1,10 @@
-import haxe.Int64;
-import haxe.io.Bytes;
+import std.Int64;
+import std.bytes.Bytes;
+import std.fs.Files;
+import std.process.Environment;
 import std.wire.MessagePackFrame;
 import std.wire.MessagePackReader;
 import std.wire.MessagePackWriter;
-import sys.io.File;
 
 typedef MessagePackVector = {
 	var name:String;
@@ -15,7 +16,7 @@ class MessagePackInterop {
 	static final framesPath = "tests/fixtures/messagepack-frame-vectors.tsv";
 
 	static function main():Int {
-		var arguments = Sys.args();
+		var arguments = Environment.arguments();
 		var canonicalVectors = arguments.length > 0 ? arguments[0] : vectorsPath;
 		var externalVectors = arguments.length > 1 ? arguments[1] : null;
 		var externalFrames = arguments.length > 2 ? arguments[2] : null;
@@ -183,9 +184,9 @@ class MessagePackInterop {
 
 	static function readVectors(path:String):Array<MessagePackVector> {
 		var result:Array<MessagePackVector> = [];
-		for (line in File.getContent(path).split("\n")) {
-			var text = StringTools.trim(line);
-			if (text == "" || StringTools.startsWith(text, "#"))
+		for (line in Files.readText(path).unwrap().split("\n")) {
+			var text = line.trim();
+			if (text == "" || text.startsWith("#"))
 				continue;
 			var fields = text.split("\t");
 			if (fields.length != 2)

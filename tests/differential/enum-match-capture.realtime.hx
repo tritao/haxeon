@@ -6,6 +6,6 @@ enum Shape {
 
 class Main {
 	static function main():Void {
-		Sys.println(Circle(1).match(shape = Circle(_)));
+		println(Circle(1).match(shape = Circle(_)));
 	}
 }

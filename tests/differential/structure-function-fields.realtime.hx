@@ -11,12 +11,12 @@ class Main {
 	static function main() {
 		var square:Shape = {
 			area: (width, height) -> width * height,
-			describe: (?label: String) -> Sys.println(label == null ? "unlabelled" : label),
+			describe: (?label: String) -> println(label == null ? "unlabelled" : label),
 			sides: 4
 		};
-		Sys.println(square.area(3, 4) + square.sides);
+		println(square.area(3, 4) + square.sides);
 		square.describe();
 		square.describe("square");
-		Sys.println(square.scale == null);
+		println(square.scale == null);
 	}
 }

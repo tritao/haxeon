@@ -17,7 +17,7 @@ inline function choose(flag:Bool, x:Int):Int {
 	var base = flag ? 10 : 20;
 	var scale = base == 10 ? 3 : 0;
 	// When flag is true, scale == 3 and the else branch (with div-by-zero) is unreachable.
-	return scale != 0 ? (x + base) * scale : Std.int(x / scale);
+	return scale != 0 ? (x + base) * scale : Math.trunc(x / scale);
 }
 
 inline function switchMode(mode:Int, x:Int):Int {

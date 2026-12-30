@@ -1,5 +1,6 @@
 // UInt32 and UInt64 compare, divide, take remainders and shift right as unsigned, and widen to types that hold them
 // (ADR 0024).
+import runtime.ValueText;
 
 function maximum(values:Array<Int>):UInt32 {
 	var largest:UInt32 = 0;
@@ -64,7 +65,7 @@ function main():Int {
 		return 10;
 	// Text and Dynamic hold the unsigned value.
 	var boxed:Dynamic = top;
-	if ('$top $all' != "4294967295 18446744073709551615" || Std.string(boxed) != "4294967295" || boxed != asInt64)
+	if ('$top $all' != "4294967295 18446744073709551615" || ValueText.of(boxed) != "4294967295" || boxed != asInt64)
 		return 11;
 	return 42;
 }

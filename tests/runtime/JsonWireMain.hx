@@ -5,20 +5,19 @@ import platform.HostFiles;
 import std.process.Environment;
 
 /**
- * Builds a native JSON wire round-trip fixture using the compiler under test. Its `Frozen` record keeps the codecs' coverage
- * of `haxe.ds.ReadOnlyArray`, a Haxe compatibility module, so the fixture compiles with that option.
+ * Builds a native JSON wire round-trip fixture using the compiler under test. Its `Frozen` record covers the codecs'
+ * read-only arrays.
  */
 class JsonWireMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
-		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx",
-			'import std.bytes.Bytes; import std.wire.JsonWire; import std.wire.MessagePack;
+			'import std.collections.ReadonlyArray; import std.bytes.Bytes; import std.wire.JsonWire; import std.wire.MessagePack;
 @:wire enum State { @:id(1) Idle; @:id(2) Moving(steps:Array<Int>); }
 @:wire class Item { @:id(1) public var name:String; @:id(2) public var state:State; @:id(3) public var note:Null<String>; @:id(4) public var scores:Map<String, Int>; public function new() { name = ""; state = Idle; note = null; scores = []; } }
 @:wire typedef Point = { @:id(1) var x:Float; @:id(2) var y:Float; }
 abstract Distance(Float) from Float to Float {}
-@:wire typedef Frozen = { @:id(1) var values:haxe.ds.ReadOnlyArray<Int>; @:id(2) @:optional var extra:haxe.ds.ReadOnlyArray<Int>; }
+@:wire typedef Frozen = { @:id(1) var values:ReadonlyArray<Int>; @:id(2) @:optional var extra:ReadonlyArray<Int>; }
 function main():Int {
   var frozen:Frozen = {values: [4, 5], extra: null};
   var frozenJson:Frozen = JsonWire.decode<Frozen>(JsonWire.encode(frozen)).unwrap();

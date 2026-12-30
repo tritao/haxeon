@@ -10,6 +10,7 @@ import lint.ObjectInitShorthandLint;
 import lint.SingleArmSwitchLint;
 import platform.HostFiles;
 import runtime.SystemRandom;
+import std.Exception;
 import std.fs.FileTree;
 
 /**

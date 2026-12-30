@@ -5,7 +5,8 @@ import compiler.core.Source.SourceFile;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import compiler.syntax.Token.TokenKind;
-import sys.io.File;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Source strings intentionally omit whitespace: formatting this test must not hide the regression. */
 class GenericDelimiterMain {
@@ -24,8 +25,8 @@ class GenericDelimiterMain {
 			for (revision in 0...3) {
 				// Move between compact and spaced delimiters before changing the value.
 				compiler.update("Main.hx",
-					revision == 1 ? StringTools.replace(source, ">=", "> =") : revision == 2
-					? StringTools.replace(source, "42", "43") : source);
+					revision == 1 ? source.replace(">=", "> =") : revision == 2
+					? source.replace("42", "43") : source);
 				var result = compiler.compile("Main"),
 					value = execute(result.artifact.hashLink().hashLinkBytes().toBytes());
 				if (value != (revision == 2 ? 43 : 42))
@@ -88,14 +89,14 @@ class GenericDelimiterMain {
 			if (error.diagnostic.span.start != malformed.utf8Bytes().indexOf(";"))
 				throw "Splitting the delimiter lost the diagnostic byte offset";
 		}
-		Sys.println("PASS: generic closing delimiters next to assignment, incremental builds and operator token boundaries");
+		println("PASS: generic closing delimiters next to assignment, incremental builds and operator token boundaries");
 	}
 
-	static function execute(bytes:haxe.io.Bytes):Int {
+	static function execute(bytes:std.bytes.Bytes):Int {
 		var path = "out/generic-delimiter-main.hl";
-		File.saveBytes(path, bytes);
-		var child = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
-		var output = child.stdout.readAll().toString() + child.stderr.readAll().toString(),
+		HostFiles.writeBytes(path, bytes);
+		var child = new TestProcess(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
+		var output = child.stdout.text() + child.stderr.text(),
 			code = child.exitCode();
 		child.close();
 		if (code == null || (code != 42 && code != 43))

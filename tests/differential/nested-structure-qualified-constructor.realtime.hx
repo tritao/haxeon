@@ -1,5 +1,4 @@
 // A constructor from a module in a package in a nested structure pattern can fail, so the cases after it still match.
-import haxe.ds.Option;
 import model.Direction;
 
 class Main {
@@ -11,8 +10,13 @@ class Main {
 		}
 
 	static function main() {
-		Sys.println(kind(Some({direction: Out, name: "a"})));
-		Sys.println(kind(Some({direction: In, name: "b"})));
-		Sys.println(kind(None));
+		println(kind(Some({direction: Out, name: "a"})));
+		println(kind(Some({direction: In, name: "b"})));
+		println(kind(None));
 	}
+}
+
+enum Option<T> {
+	Some(v:T);
+	None;
 }

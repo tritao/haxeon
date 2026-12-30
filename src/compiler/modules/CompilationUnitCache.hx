@@ -9,6 +9,7 @@ import compiler.modules.CompilationUnitArtifact.CompilationUnitInterface;
 import compiler.modules.CompilationUnitArtifact.NamedBlob;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
+import runtime.SystemRandom;
 import std.fs.Files;
 import std.text.StringBuilder;
 import std.time.Clock;
@@ -248,7 +249,7 @@ class CompilationUnitCache {
 		Files.createDirectory(dir).unwrap();
 
 		var encoded = CompilationUnitCodec.encodeSegments(artifact);
-		var tempPath = finalPath + '.tmp.${Std.random(1000000000)}.${Std.random(1000000000)}';
+		var tempPath = finalPath + '.tmp.${SystemRandom.next(1000000000)}.${SystemRandom.next(1000000000)}';
 		try {
 			var output = DiskFiles.open(tempPath, Write);
 			try {
@@ -364,7 +365,7 @@ class CompilationUnitCache {
 		var unitDirs:Null<Array<String>> = try DiskFiles.readDirectory(cacheRoot) catch (_:Exception) null;
 		if (unitDirs == null)
 			return 0;
-		unitDirs.sort(Reflect.compare);
+		std.Comparison.sort(unitDirs);
 
 		var removed = 0;
 		var remaining:Array<PruneEntry> = [];
@@ -456,10 +457,10 @@ class CompilationUnitCache {
 	static function comparePruneEntries(left:PruneEntry, right:PruneEntry):Int {
 		if (left.mtime != right.mtime)
 			return left.mtime < right.mtime ? -1 : 1;
-		var unitCmp = Reflect.compare(left.unitDir, right.unitDir);
+		var unitCmp = std.Comparison.compare(left.unitDir, right.unitDir);
 		if (unitCmp != 0)
 			return unitCmp;
-		return Reflect.compare(left.fileName, right.fileName);
+		return std.Comparison.compare(left.fileName, right.fileName);
 	}
 
 	/** Deletes the unit in the file `path` and what is recorded of it. */

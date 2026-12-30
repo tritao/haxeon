@@ -1,4 +1,5 @@
 import compiler.Compiler;
+import runtime.ValueText;
 
 /**
  * "Returns on every path" follows Haxe: a switch ending in the wildcard arm `case _:` (or a bare name) has a default,
@@ -48,7 +49,7 @@ class ReturnPathMain {
 			expect(message != null && message.contains("does not return on every path"),
 				'A function with $description must not return on every path, got: $message');
 		}
-		Sys.println("PASS: switches ending in a wildcard arm and bare blocks return on every path");
+		println("PASS: switches ending in a wildcard arm and bare blocks return on every path");
 	}
 
 	/** The first diagnostic from analysing `source` with an enum `Kind`, or null when it analyses cleanly. */
@@ -60,7 +61,7 @@ class ReturnPathMain {
 			compiler.analyze("Main");
 			return null;
 		} catch (error:Dynamic) {
-			return Std.string(error).split("\n")[0];
+			return ValueText.of(error).split("\n")[0];
 		}
 	}
 

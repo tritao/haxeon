@@ -20,6 +20,7 @@ import compiler.semantic.DeclarationOwners;
 import compiler.semantic.DeclarationOwners.DeclarationLineage;
 import std.bytes.Bytes;
 import std.bytes.SegmentedBytes;
+import std.text.Format;
 
 /** An HLB 9 module (`HlSectionWriter.write`) and the function indices the loader gives it. */
 typedef HlSectionOutput = {
@@ -1600,7 +1601,7 @@ private class SectionEncoder {
 			nativeOrder = sameNativeOrder && keptCollected != null ? keptCollected.nativeOrder
 				: tables.nativeOrder.copy();
 		if (lazyUses.length > 1)
-			lazyUses.sort(Reflect.compare);
+			std.Comparison.sort(lazyUses);
 		var lazyGlobals = keptCollected != null && HlSectionWriter.sameStrings(lazyUses, keptCollected.lazyGlobals)
 			? keptCollected.lazyGlobals : (lazyUses.length == 0 ? writer.noFilePaths : lazyUses);
 		var entry = HlSectionEntry.of(ownedFns, ownFingerprint, fingerprint, {
@@ -3156,7 +3157,7 @@ private class HlSectionEntry {
 			high = (high ^ byte) * 0x01000197;
 		}
 		return new HlSectionEntry(ownedFunctions, ownFingerprint, fingerprint, collected, files, bytes, low, high,
-			StringTools.hex(high, 8) + StringTools.hex(low, 8));
+			Format.hex(high, 8).toUpperCase() + Format.hex(low, 8).toUpperCase());
 	}
 
 	/** This entry, with its functions' lines in the files `files` names. */
@@ -3841,7 +3842,7 @@ private class HlSectionReads {
 		}
 		fn.digestDebugLocations(d, anchors, spans);
 		var assignments = fn.packedDebugAssignments;
-		d.int(Std.int(assignments.length / 3));
+		d.int(Math.trunc(assignments.length / 3));
 		var at = 0;
 		while (at < assignments.length) {
 			d.int(assignments[at + 1]);

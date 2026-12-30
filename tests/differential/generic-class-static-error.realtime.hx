@@ -14,6 +14,6 @@ class Main {
 	static function main() {
 		new Box<Int>(1);
 		new Box<String>("x");
-		Sys.println(Box.made);
+		println(Box.made);
 	}
 }

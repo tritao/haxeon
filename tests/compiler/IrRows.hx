@@ -26,7 +26,7 @@ class IrRows {
 
 	/** Whether a row of `fn` is of `opcode` and defines a value of `type`. */
 	public static function defines(fn:IrFunction, opcode:IrOpcode, type:IrType):Bool
-		return has(fn, opcode, (body, row) -> Type.enumEq(body.valueType(body.output(row)), type));
+		return has(fn, opcode, (body, row) -> runtime.EnumOf.enumEq(body.valueType(body.output(row)), type));
 
 	/** Whether `fn` calls the function or native `callee` directly. */
 	public static function calls(fn:IrFunction, callee:String):Bool

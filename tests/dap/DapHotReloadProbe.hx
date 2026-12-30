@@ -1,4 +1,6 @@
 import compiler.compilation.BackendArtifact.BackendArtifacts;
+import platform.HostFiles;
+import std.process.Environment;
 import compiler.Compiler; // @formatter:off: the debugger test addresses this file by line
 import std.code.LoadedModule;
 import std.code.Patch;
@@ -14,10 +16,10 @@ class DapHotReloadProbe {
 	// The test's revisions of Value.hx (its path is the second argument), as the test writes them: first indented by spaces
 	// and returning 42 (when loaded), then as written (43), then returning 44.
 	static function main() {
-		var compiler = new Compiler(Sys.args()[0]), source = sys.io.File.getContent(Sys.args()[1]);
+		var compiler = new Compiler(Environment.arguments()[0]), source = HostFiles.readText(Environment.arguments()[1]);
 		// The probe patches the module it loaded, which takes the revisions only a live-patching build counts.
 		compiler.livePatching = true;
-		compiler.update("Value.hx", StringTools.replace(StringTools.replace(source, "var result = 43;", "var result = 42;"), "\t", "  "));
+		compiler.update("Value.hx", source.replace("var result = 43;", "var result = 42;").replace("\t", "  "));
 		compiler.update("Main.hx", "function main():Int { return Value.value(); }");
 		var initial = compiler.compile("Main");
 		var loaded = LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(initial.artifact)).toBytes(), BackendArtifacts.hashLink(initial.artifact).runtimeIdentity).unwrap();
@@ -27,7 +29,7 @@ class DapHotReloadProbe {
 
 		compiler.update("Value.hx", source);
 		var changed = compiler.compile("Main");
-		compiler.update("Value.hx", StringTools.replace(source, "var result = 43;", "var result = 44;"));
+		compiler.update("Value.hx", source.replace("var result = 43;", "var result = 44;"));
 		var changedAgain = compiler.compile("Main");
 		loaded.apply(new Patch(initial.revision, changed.revision, BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions)).unwrap();
 		checkpoint("patched");
@@ -39,6 +41,6 @@ class DapHotReloadProbe {
 		disposeLoaded(loaded);
 		LoadedModule.retryRetirements();
 		checkpoint("retired");
-		Sys.println('$initialValue -> $patchedValue -> $patchedAgainValue');
+		println('$initialValue -> $patchedValue -> $patchedAgainValue');
 	}
 }

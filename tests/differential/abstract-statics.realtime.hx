@@ -61,20 +61,20 @@ abstract Box<T>(Array<T>) from Array<T> {
 
 class Main {
 	static function main() {
-		Sys.println(Log.lines.join(","));
-		Sys.println(Before.reads);
-		Sys.println(Counter.start + " " + Counter.step + " " + Counter.LIMIT);
+		println(Log.lines.join(","));
+		println(Before.reads);
+		println(Counter.start + " " + Counter.step + " " + Counter.LIMIT);
 		var c = new Counter(1);
-		Sys.println((c.next():Int));
+		println((c.next():Int));
 		Counter.made += 10;
 		Counter.start = 7;
-		Sys.println(Counter.total() + " " + Counter.start);
-		Sys.println((After.counter:Int));
-		Sys.println(First.value);
+		println(Counter.total() + " " + Counter.start);
+		println((After.counter:Int));
+		println(First.value);
 		var numbers:Box<Int> = [];
 		numbers.add(1);
 		var names:Box<String> = [];
 		names.add("x");
-		Sys.println(Box.count);
+		println(Box.count);
 	}
 }

@@ -104,19 +104,15 @@ class LintRule {
 	/** What to do about a finding of a rule that has no fix, as `--fix --only RULE` says it; null for one that has. */
 	public final guidance:Null<String>;
 
-	/** Whether the rule says nothing of a project with `compat = ["haxe"]`. */
-	public final skipsCompatHaxe:Bool;
-
 	/** Whether a typed rule of the same name takes this one's place where the compiler can be run. */
 	public final typedInstead:Bool;
 
-	public function new(name:String, check:LintCheck, ?fix:LintFix, ?guidance:String, skipsCompatHaxe:Bool = false,
+	public function new(name:String, check:LintCheck, ?fix:LintFix, ?guidance:String,
 			typedInstead:Bool = false) {
 		this.name = name;
 		this.check = check;
 		this.fix = fix;
 		this.guidance = guidance;
-		this.skipsCompatHaxe = skipsCompatHaxe;
 		this.typedInstead = typedInstead;
 	}
 

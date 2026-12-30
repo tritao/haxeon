@@ -1,4 +1,5 @@
 import compiler.backend.BackendTarget;
+import compiler.core.DynamicJson;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -6,17 +7,21 @@ import compiler.ir.IrFunction;
 import compiler.ir.passes.enums.IrInlineEnumWordAccess;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.process.Environment;
 
 /** Physical pointer/type-ID words are never managed-reference casts or Dynamic boxes. */
 class InlineEnumPointerWordMain {
 	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function tempRoot():String {
-		var root = Sys.getEnv("TMPDIR");
+		var root = Environment.variable("TMPDIR");
 		return root == null ? "/tmp" : root;
 	}
 
-	static final uniqueStem = "InlineEnumPointerWordMain-" + Std.random(0x7fffffff) + "-";
+	static final uniqueStem = "InlineEnumPointerWordMain-" + SystemRandom.next(0x7fffffff) + "-";
 
 	static function main():Void {
 		for (target in [HashLink, Wasm32, WasmGc])
@@ -188,30 +193,30 @@ class InlineEnumPointerWordMain {
 				wasmGcAllocationCount: target == WasmGc,
 				wasmMemoryStats: target == Wasm32
 			}).bytes;
-		var path = tempRoot() + "/" + uniqueStem + "pointer-words-" + Std.string(target)
+		var path = tempRoot() + "/" + uniqueStem + "pointer-words-" + ValueText.of(target)
 			+ (target == HashLink ? ".hl" : ".wasm");
-		sys.io.File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		var js =
 			'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports,c=e.__allocation_count||e["haxeon.memory.allocation_count"];e.main();for(const n of [8,1024]){const before=c();for(let i=0;i<n;i++)if(e.main()!==42)throw Error("pointer/type bits");if(c()!==before)throw Error("pointer/type boxing");}';
-		var child = new sys.io.Process(target == HashLink ? TestHashLink.vm() : "node", target == HashLink ? [path] : [
+		var child = new TestProcess(target == HashLink ? TestHashLink.vm() : "node", target == HashLink ? [path] : [
 			"-e",
 			js,
 			path
 		]);
-		var output = child.stdout.readAll().toString(),
-			error = child.stderr.readAll().toString(),
+		var output = child.stdout.text(),
+			error = child.stderr.text(),
 			code = child.exitCode();
 		child.close();
-		sys.FileSystem.deleteFile(path);
+		HostFiles.deleteFile(path);
 		if (code != (target == HashLink ? 42 : 0))
-			throw Std.string(target) + " words=" + bits + ": " + code + " " + output + " " + error;
+			throw ValueText.of(target) + " words=" + bits + ": " + code + " " + output + " " + error;
 		for (capture in captures) {
-			var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(capture));
-			sys.FileSystem.deleteFile(capture);
+			var census:Dynamic = DynamicJson.parse(HostFiles.readText(capture));
+			HostFiles.deleteFile(capture);
 			if (census.allocations != 0)
 				throw "Pointer/type boxes: " + census.allocations;
 		}
-		Sys.println("PASS: " + Std.string(target) + " words=" + bits
+		println("PASS: " + ValueText.of(target) + " words=" + bits
 			+ " pointer/type crossings; zero allocations at8/1024 calls");
 	}
 }

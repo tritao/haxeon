@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 struct Nested {
 	public var x:Int;
 	public function new(x:Int) this.x = x;
@@ -78,17 +80,17 @@ function main():Int {
 	if (holder.value != null || readX(holder.value) != -1) return 1;
 	var original = new Value(7, "first");
 	holder.value = original;
-	if (Reflect.fields(holder).join(",") != "value") return 24;
-	var reflected:Null<Value> = cast Reflect.field(holder, "value");
+	if (DynamicAccess.fields(holder).join(",") != "value") return 24;
+	var reflected:Null<Value> = cast DynamicAccess.field(holder, "value");
 	if (readX(reflected) != 7) return 25;
-	if (!Reflect.hasField(holder, "value") || Reflect.hasField(holder, "$inline:5:value:present")
-		|| Reflect.hasField(holder, "method")) return 26;
-	Reflect.setField(holder, "value", null);
+	if (!DynamicAccess.hasField(holder, "value") || DynamicAccess.hasField(holder, "$inline:5:value:present")
+		|| DynamicAccess.hasField(holder, "method")) return 26;
+	DynamicAccess.setField(holder, "value", null);
 	if (holder.value != null) return 27;
-	Reflect.setField(holder, "value", new Value(7, "reflection"));
-	var reflectedCopy:Holder = cast Reflect.copy(holder);
+	DynamicAccess.setField(holder, "value", new Value(7, "reflection"));
+	var reflectedCopy:Holder = cast DynamicAccess.copy(holder);
 	if (readX(reflectedCopy.value) != 7) return 28;
-	if (!Reflect.deleteField(holder, "value") || holder.value != null) return 29;
+	if (!DynamicAccess.deleteField(holder, "value") || holder.value != null) return 29;
 	holder.value = original;
 	original.child.x = 8;
 	if (readX(holder.value) != 7) return 2;

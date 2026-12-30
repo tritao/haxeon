@@ -1,4 +1,5 @@
 import compiler.Compiler;
+import runtime.ValueText;
 
 /**
  * A type named only in a declaration header (a supertype, its type arguments, an abstract's underlying type or an abstract
@@ -51,7 +52,7 @@ class DeclarationHeaderDependencyMain {
 			"ui/Derived.hx" => "package ui; enum abstract Derived(Code) { var First = cast 1; }"
 		],
 			"class Main { static function use(value:Derived):Int return 0; public static function main():Int return 0; }");
-		Sys.println("PASS: types named only in declaration headers load their modules");
+		println("PASS: types named only in declaration headers load their modules");
 	}
 
 	static function expectAnalyzes(description:String, sources:Map<String, String>, ?entry:String):Void {
@@ -62,6 +63,6 @@ class DeclarationHeaderDependencyMain {
 		try
 			compiler.analyze("Main")
 		catch (error:Dynamic)
-			throw 'FAIL: $description did not load the module it names: ${Std.string(error)}';
+			throw 'FAIL: $description did not load the module it names: ${ValueText.of(error)}';
 	}
 }

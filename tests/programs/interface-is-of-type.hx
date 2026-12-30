@@ -30,7 +30,7 @@ typedef SolverAlias = Solver;
 typedef SpecialAlias = Special;
 
 function check(solver:Solver):Int {
-	if (Std.isOfType(solver, Special)) {
+	if ((solver is Special)) {
 		var special:Special = cast solver;
 		return special.extra() + special.count();
 	}
@@ -41,19 +41,19 @@ function main():Int {
 	var plain:Solver = new Plain(),
 		special:Solver = new Special(),
 		child:Solver = new SpecialChild();
-	if (Std.isOfType(plain, Special))
+	if ((plain is Special))
 		return 1;
-	if (!Std.isOfType(special, Special) || !Std.isOfType(special, Solver) || !Std.isOfType(plain, Solver))
+	if (!(special is Special) || !(special is Solver) || !(plain is Solver))
 		return 2;
 	// A value typed as its class, and a subclass, pass an interface test too.
 	var concrete = new SpecialChild();
-	if (!Std.isOfType(concrete, Solver) || Std.isOfType("text", Solver) || Std.isOfType(null, Solver))
+	if (!(concrete is Solver) || ("text" is Solver) || (null is Solver))
 		return 6;
-	if (!Std.isOfType(child, Special) || Std.isOfType(special, SpecialChild))
+	if (!(child is Special) || (special is SpecialChild))
 		return 3;
-	if (!Std.isOfType(plain, Plain) || Std.isOfType(special, Plain))
+	if (!(plain is Plain) || (special is Plain))
 		return 4;
-	if (!Std.isOfType(special, SpecialAlias) || Std.isOfType(plain, SpecialAlias) || !Std.isOfType(plain, SolverAlias))
+	if (!(special is SpecialAlias) || (plain is SpecialAlias) || !(plain is SolverAlias))
 		return 7;
 	if (check(plain) != 1)
 		return 5;

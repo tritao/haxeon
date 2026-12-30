@@ -360,23 +360,23 @@ class WasmGcValueEquality {
 							if (candUnbox != null) {
 								var unboxSig = module.functionType(candUnbox);
 								if (unboxSig.parameters.length == 1 && unboxSig.results.length == 1
-									&& Type.enumEq(unboxSig.parameters[0], anyType)
-									&& Type.enumEq(unboxSig.results[0], eqSig.parameters[0])
-									&& Type.enumEq(unboxSig.results[0], eqSig.parameters[1])) {
+									&& runtime.EnumOf.enumEq(unboxSig.parameters[0], anyType)
+									&& runtime.EnumOf.enumEq(unboxSig.results[0], eqSig.parameters[0])
+									&& runtime.EnumOf.enumEq(unboxSig.results[0], eqSig.parameters[1])) {
 									fastEqIndex = candEq;
 									fastUnboxIndex = candUnbox;
 								}
 							}
 						} else {
 							var leftOk = switch eqSig.parameters[0] {
-								case Ref(r) if (Type.enumEq(r.heap, Type(objType))): castLeft = true;
+								case Ref(r) if (runtime.EnumOf.enumEq(r.heap, Type(objType))): castLeft = true;
 									true;
 								case Ref(r) if (r.heap == Any): castLeft = false;
 									true;
 								default: false;
 							};
 							var rightOk = switch eqSig.parameters[1] {
-								case Ref(r) if (Type.enumEq(r.heap, Type(objType))): castRight = true;
+								case Ref(r) if (runtime.EnumOf.enumEq(r.heap, Type(objType))): castRight = true;
 									true;
 								case Ref(r) if (r.heap == Any): castRight = false;
 									true;

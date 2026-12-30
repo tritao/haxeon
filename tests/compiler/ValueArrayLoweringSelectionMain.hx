@@ -45,7 +45,7 @@ class ValueArrayLoweringSelectionMain {
 					throw 'The value array rewrite of $label visited unrelated functions: selected ${among.selected} and copied ${among.copied} with $FUNCTIONS of them, ${without.selected} and ${without.copied} without';
 				report.push('$label: ${among.selected} selected, ${among.copied} copied');
 			}
-		Sys.println('PASS: unrelated functions stay unvisited across element shapes and unused array signatures (${report.join("; ")})');
+		println('PASS: unrelated functions stay unvisited across element shapes and unused array signatures (${report.join("; ")})');
 	}
 
 	/**
@@ -88,7 +88,7 @@ class ValueArrayLoweringSelectionMain {
 			context = new IrPipelineContext(compiler.ir.pipeline.TargetProfile.hashLink, HashLink);
 		context.stageMemos = memos;
 		// The first stage runs as one of the pipeline's, whose memos a session declares.
-		var before = Lambda.find(compiler.ir.pipeline.IrPipeline.target.stages, stage -> stage.memoizes);
+		var before = compiler.ir.pipeline.IrPipeline.target.stages.find(stage -> stage.memoizes);
 		if (before == null)
 			throw "The target pipeline has no memoized stage";
 		var list = new IrStageList("selection", [IrFunctionStages.programStage(before.name, (_, _) -> new TouchMain()),
@@ -101,7 +101,7 @@ class ValueArrayLoweringSelectionMain {
 		program = list.run(program, context);
 		if (program.functions.length < count)
 			throw 'The value array rewrite left ${program.functions.length} of the program\'s $count functions';
-		if (Lambda.find(program.functions, fn -> fn.name == "user") == original)
+		if (program.functions.find(fn -> fn.name == "user") == original)
 			throw 'The value array rewrite did not change the function reading an array of Record0';
 		compiler.ir.IrVerifier.verify(program);
 	}

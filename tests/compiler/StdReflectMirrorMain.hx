@@ -1,6 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
+import std.Exception;
 
 /**
  * `std.reflect.Mirror` provides read-only runtime inspection across classes,
@@ -190,7 +191,7 @@ function main():Int {
 		compiler.update("Main.hx", runtimeSource);
 		var code = GeneratedProgramRunner.exitCode(compiler.compile("Main"));
 		if (code != 0)
-			throw new haxe.Exception('StdReflectMirror runtime fixture failed with exit code $code');
-		Sys.println("PASS: std.reflect.Mirror inspects classes, structs, enums, anonymous objects, arrays, primitives, functions, and null");
+			throw new Exception('StdReflectMirror runtime fixture failed with exit code $code');
+		println("PASS: std.reflect.Mirror inspects classes, structs, enums, anonymous objects, arrays, primitives, functions, and null");
 	}
 }

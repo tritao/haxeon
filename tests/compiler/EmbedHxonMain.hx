@@ -5,10 +5,13 @@ import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.EmbeddedText;
-import haxe.io.Bytes;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import compiler.core.Paths;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.Exception;
+import std.bytes.Bytes;
+import std.process.Environment;
+import std.time.Clock;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
@@ -187,8 +190,8 @@ class EmbedHxonMain {
 			verifySuccessTargets(work);
 			verifyDiagnostics(work);
 			verifyIncrementalInvalidation(work);
-			Sys.println("PASS: Embed.hxon");
-		} catch (err:haxe.Exception) {
+			println("PASS: Embed.hxon");
+		} catch (err:Exception) {
 			removeTree(work);
 			throw err;
 		}
@@ -196,12 +199,12 @@ class EmbedHxonMain {
 	}
 
 	static function verifySuccessTargets(work:String):Void {
-		var root = Path.join([work, "ok"]);
+		var root = Paths.join([work, "ok"]);
 		write(root, "data/assembly.hxon", ASSEMBLY_HXON);
 		write(root, "data/parts/arm.hxon", ARM_HXON);
 		write(root, "data/shared/bolt.hxon", BOLT_HXON);
 		write(root, "data/items.hxon", ITEMS_HXON);
-		var mainPath = Path.join([root, "Main.hx"]);
+		var mainPath = Paths.join([root, "Main.hx"]);
 
 		// HashLink execution + zero-raw-HXON verification
 		var hlCompiler = newCompiler(root, HashLink);
@@ -237,7 +240,7 @@ class EmbedHxonMain {
 	}
 
 	static function verifyDiagnostics(work:String):Void {
-		var root = Path.join([work, "diag"]);
+		var root = Paths.join([work, "diag"]);
 		// 1. Missing root file
 		expectError("missing file", root,
 			"typedef Cfg = { var n:Int; }\nfunction main():Void { final c = Embed.hxon<Cfg>(\"nope.hxon\"); }",
@@ -344,9 +347,9 @@ class EmbedHxonMain {
 	}
 
 	static function verifyIncrementalInvalidation(work:String):Void {
-		var root = Path.join([work, "inc"]);
-		var childPath = Path.join([root, "data/child.hxon"]);
-		var rootHxonPath = Path.join([root, "data/root.hxon"]);
+		var root = Paths.join([work, "inc"]);
+		var childPath = Paths.join([root, "data/child.hxon"]);
+		var rootHxonPath = Paths.join([root, "data/root.hxon"]);
 		write(root, "data/root.hxon", "root {\n\tbase = 10\n\timport \"child.hxon\"\n}\n");
 		write(root, "data/child.hxon", "child {\n\tvalue = 5\n}\n");
 		var source = "import std.schema.BlockHeader;\n"
@@ -356,7 +359,7 @@ class EmbedHxonMain {
 			+ "\tfinal data:Root = Embed.hxon(\"data/root.hxon\");\n"
 			+ "\treturn data.base + data.child[0].value;\n"
 			+ "}\n";
-		var mainPath = Path.join([root, "Main.hx"]);
+		var mainPath = Paths.join([root, "Main.hx"]);
 		var compiler = newCompiler(root, HashLink);
 		compiler.update("Main.hx", source, null, mainPath);
 		var first = compiler.compile("Main");
@@ -391,19 +394,19 @@ class EmbedHxonMain {
 			var name = target == WasmGc ? "wasm-gc" : "wasm32";
 			compiler.configure('embed-hxon-$name', 'embed-hxon-$name', BackendTargets.defines(name));
 		}
-		compiler.update("std/schema/BlockHeader.hx", BLOCK_HEADER, null, Path.join([root, "BlockHeader.hx"]));
-		compiler.update("schema/Annotations.hx", ANNOTATIONS, null, Path.join([root, "Annotations.hx"]));
-		compiler.update("Types.hx", SHARED_TYPES, null, Path.join([root, "Types.hx"]));
+		compiler.update("std/schema/BlockHeader.hx", BLOCK_HEADER, null, Paths.join([root, "BlockHeader.hx"]));
+		compiler.update("schema/Annotations.hx", ANNOTATIONS, null, Paths.join([root, "Annotations.hx"]));
+		compiler.update("Types.hx", SHARED_TYPES, null, Paths.join([root, "Types.hx"]));
 		return compiler;
 	}
 
 	static function expectError(label:String, root:String, source:String, expectedMessage:String,
 			?expectedFile:String, ?expectedLine:Int):Void {
 		var compiler = newCompiler(root, HashLink);
-		compiler.update("Main.hx", source, null, Path.join([root, "Main.hx"]));
+		compiler.update("Main.hx", source, null, Paths.join([root, "Main.hx"]));
 		try {
 			compiler.compile("Main");
-			throw new haxe.Exception('Expected compile error for "$label", but compilation succeeded');
+			throw new Exception('Expected compile error for "$label", but compilation succeeded');
 		} catch (err:CompileError) {
 			var msg = err.diagnostic.message;
 			expect(msg.contains(expectedMessage),
@@ -441,36 +444,36 @@ class EmbedHxonMain {
 	}
 
 	static function write(root:String, rel:String, content:String):Void {
-		var full = Path.join([root, rel]);
-		var dir = Path.directory(full);
-		if (!FileSystem.exists(dir))
-			FileSystem.createDirectory(dir);
-		File.saveContent(full, content);
+		var full = Paths.join([root, rel]);
+		var dir = Paths.directory(full);
+		if (!HostFiles.exists(dir))
+			HostFiles.createDirectory(dir);
+		HostFiles.writeText(full, content);
 	}
 
 	static function makeTempDir(prefix:String):String {
-		var base = Sys.getEnv("TMPDIR");
+		var base = Environment.variable("TMPDIR");
 		if (base == null || base == "")
 			base = "/tmp";
-		var dir = Path.join([base, '$prefix-${Std.int(Sys.time() * 1000)}-${Std.random(100000)}']);
-		FileSystem.createDirectory(dir);
+		var dir = Paths.join([base, '$prefix-${Math.trunc(Clock.unixTime() * 1000)}-${SystemRandom.next(100000)}']);
+		HostFiles.createDirectory(dir);
 		return dir;
 	}
 
 	static function removeTree(path:String):Void {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return;
-		if (FileSystem.isDirectory(path)) {
-			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
+		if (HostFiles.isDirectory(path)) {
+			for (entry in HostFiles.readDirectory(path))
+				removeTree(Paths.join([path, entry]));
+			HostFiles.deleteDirectory(path);
 		} else {
-			FileSystem.deleteFile(path);
+			HostFiles.deleteFile(path);
 		}
 	}
 
 	static function expect(condition:Bool, message:String):Void {
 		if (!condition)
-			throw new haxe.Exception(message);
+			throw new Exception(message);
 	}
 }

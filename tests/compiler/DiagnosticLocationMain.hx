@@ -1,6 +1,7 @@
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
+import runtime.ValueText;
 
 /** An error nobody catches is printed through `toString`, so that has to say where the problem is. */
 class DiagnosticLocationMain {
@@ -13,12 +14,12 @@ class DiagnosticLocationMain {
 		try {
 			Frontend.compile("function main():Int {\n  var x:Null<Int> = 1;\n  return x.foo;\n}");
 		} catch (error:CompileError) {
-			var text = Std.string(error);
+			var text = ValueText.of(error);
 			if (text != error.diagnostic.format())
 				throw 'expected the located form, got "$text"';
 			if (!text.contains(":3:"))
 				throw 'expected the line of the offending expression in "$text"';
-			Sys.println("PASS: uncaught compile errors carry their location");
+			println("PASS: uncaught compile errors carry their location");
 			return;
 		}
 		throw "the source was expected not to compile";
@@ -45,6 +46,6 @@ class DiagnosticLocationMain {
 			}
 			throw "a program without main was expected not to compile";
 		}
-		Sys.println("PASS: a missing entry point is reported in the entry module");
+		println("PASS: a missing entry point is reported in the entry module");
 	}
 }

@@ -13,7 +13,7 @@ package compiler.types.analysis;
  */
 final class ScopePool {
 	@:processWide("per-thread scopes for the typing workers to reuse")
-	static final threadPool = new sys.thread.Tls<Null<ScopePool>>();
+	static final threadPool = new std.thread.ThreadLocal<Null<ScopePool>>();
 
 	/** The most scopes kept: a function with more makes the rest. */
 	static inline final LIMIT = 256;

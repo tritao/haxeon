@@ -16,9 +16,9 @@ class Main {
 		var g = greet;
 		var m = new Main();
 		var s = m.scale;
-		Sys.println(upper);
-		Sys.println(count + t(3));
-		Sys.println(shout + " " + g("world"));
-		Sys.println(s(2));
+		println(upper);
+		println(count + t(3));
+		println(shout + " " + g("world"));
+		println(s(2));
 	}
 }

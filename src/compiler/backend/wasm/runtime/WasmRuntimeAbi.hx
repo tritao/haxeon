@@ -3,6 +3,7 @@ package compiler.backend.wasm.runtime;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
+import runtime.ValueText;
 
 /** Semantic operations shared by linear-memory and future Wasm-GC runtimes. */
 enum WasmRuntimeOperation {
@@ -38,13 +39,13 @@ class WasmRuntimeAbi {
 			var body = fn.encodedBody();
 			for (row in body.rows()) {
 				var operation = operationOf(body, row);
-				if (operation != null && !seen.exists(Std.string(operation))) {
-					seen.set(Std.string(operation), true);
+				if (operation != null && !seen.exists(ValueText.of(operation))) {
+					seen.set(ValueText.of(operation), true);
 					result.push(operation);
 				}
 			}
 		}
-		result.sort((left, right) -> Reflect.compare(Std.string(left), Std.string(right)));
+		result.sort((left, right) -> std.Comparison.compare(ValueText.of(left), ValueText.of(right)));
 		return result;
 	}
 

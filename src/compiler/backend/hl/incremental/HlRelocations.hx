@@ -8,6 +8,7 @@ import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
+import runtime.ValueText;
 
 /**
  * The functions of a sectioned build (`HlCode.relocations`), each kept as the build that lowered it made it: its code names
@@ -390,7 +391,7 @@ class HlLoweredDeclarations {
 		var bases = new SymbolMap<SymbolId>();
 		for (object in objects)
 			if (object.base != null)
-				bases.set(SymbolTable.intern(object.name), SymbolTable.intern(Std.string(object.base)));
+				bases.set(SymbolTable.intern(object.name), SymbolTable.intern(ValueText.of(object.base)));
 		return [for (object in objects) if ({var at: Null<SymbolId> = SymbolTable.intern(object.name);
 		while (at != null && !changed.exists(at))
 			at = bases.get(at);

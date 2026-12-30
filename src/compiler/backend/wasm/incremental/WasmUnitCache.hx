@@ -19,6 +19,7 @@ import compiler.core.WideDigest;
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmTypeIdPlan;
+import runtime.ValueText;
 
 /** The string literals of a backend that numbers them module-wide, in the order lowering first meets them. */
 typedef WasmUnitLiterals = {
@@ -153,7 +154,7 @@ class WasmUnitCache {
 
 		digest.reset();
 		digest.string(format);
-		digest.string(Std.string(options.target));
+		digest.string(ValueText.of(options.target));
 		digest.bool(options.debugNames == true);
 		digest.bool(options.developmentMetadata != false);
 		digest.bool(options.wasmRuntimeNeutral == true);
@@ -535,7 +536,7 @@ class WasmUnitCache {
 
 	static function digestIntMap(map:Map<String, Int>, d:WideDigest):Void {
 		var keys = [for (key in map.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys) {
 			d.string(key);
@@ -545,7 +546,7 @@ class WasmUnitCache {
 
 	static function digestStringMap(map:Map<String, String>, d:WideDigest):Void {
 		var keys = [for (key in map.keys()) key];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys) {
 			d.string(key);
@@ -558,7 +559,7 @@ class WasmUnitCache {
 			for (id => entry in map)
 				{key: compiler.ir.IrTypeIdentity.text(compiler.ir.IrTypeIds.type(id)), entry: entry}
 		];
-		entries.sort((a, b) -> Reflect.compare(a.key, b.key));
+		entries.sort((a, b) -> std.Comparison.compare(a.key, b.key));
 		d.int(entries.length);
 		for (item in entries) {
 			d.string(item.key);

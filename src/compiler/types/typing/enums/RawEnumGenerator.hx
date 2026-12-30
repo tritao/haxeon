@@ -18,6 +18,7 @@ import compiler.types.typing.BodyTyper;
 import compiler.types.typing.HelperRequests.HelperRequest;
 import compiler.types.typing.HelperRequests;
 import compiler.types.typing.TypingSession;
+import runtime.ValueText;
 
 /** A raw-value enum's `rawValue`, `fromRaw()` and `toString()`, synthesized from its cases, never from runtime reflection. */
 @:access(compiler.types.typing.BodyTyper)
@@ -102,7 +103,7 @@ class RawEnumGenerator {
 			var constant = InlineConstantEvaluator.evaluate(EnumAbstractValues.raw(typer, declaration, value));
 			if (constant == null)
 				throw new InternalError("Nonconstant raw value after conformance validation");
-			var key = Std.string(constant.expression);
+			var key = ValueText.of(constant.expression);
 			if (seen.exists(key))
 				continue;
 			seen.set(key, true);
@@ -133,7 +134,7 @@ class RawEnumGenerator {
 			for (name in session.programOutput.requests.byKind().rawEnums.keys())
 				if (!generated.exists(name)) name
 		];
-		pending.sort(Reflect.compare);
+		std.Comparison.sort(pending);
 		var result:Array<TypedFunction> = [],
 			b = new TypedBodyBuilder();
 		for (helper in pending) {

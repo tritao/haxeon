@@ -33,9 +33,9 @@ mkdir -p "$out_dir"
 if [[ -z ${HAXEON_MAIN_HL:-} || ! -f $HAXEON_MAIN_HL ]]; then
 	HAXEON_MAIN_HL=$("$root_dir/scripts/haxeon" dev tool-path compiler.driver.SimpleMain)
 fi
-# The cases are Haxe programs, so they compile as Haxe does: with its legacy modules and without null safety.
+# The cases mirror Haxe programs, so they compile without null safety, as Haxe does.
 realtime_compile() {
-	(cd "$root_dir" && run_hl "$root_dir/out:$hashlink_dir" "$HAXEON_MAIN_HL" --compat=haxe --null-safety=off "$1" "$2")
+	(cd "$root_dir" && run_hl "$root_dir/out:$hashlink_dir" "$HAXEON_MAIN_HL" --null-safety=off "$1" "$2")
 }
 
 # The source Haxeon compiles for a case: the realtime file as it is, or, for a case whose source names its own module (`using
@@ -244,7 +244,6 @@ in_background run_case observable-output
 in_background run_case map-to-string 0
 in_background run_case bytes-access 0
 in_background run_case bytes-bounds 0
-in_background run_case bytes-encoding 0
 in_background run_case compiler-audit
 in_background run_case exception-capture-order 0
 # Haxe 4.3.7's HL backend loses the final local write before this throw;
@@ -275,11 +274,7 @@ in_background run_case generic-enum-constructor-inference 0
 in_background run_case switch-shared-constructor-name 0
 in_background run_case tuple-switch-null-element 0
 in_background run_case recursive-generic-enum-nested-pattern 0
-in_background run_case exception-catch-wrapping 0
-in_background run_case exception-throw-null 0
-in_background run_case exception-details 0
 in_background run_case throw-type-check 0
-in_background run_case callstack-abstract 0
 in_background run_case abstract-properties 0
 in_background run_compile_failure abstract-property-never-write
 # Every member of an abstract is typed, called or not.
@@ -300,7 +295,6 @@ in_background run_compile_failure enum-abstract-value-type
 in_background run_case switch-enum-abstract-value-names 0
 in_background run_case cast-expression-extent 0
 in_background run_case array-index-dynamic 0
-in_background run_case enum-creation 0 hl main
 in_background run_case abstract-to-string 0
 in_background run_case abstract-keyword-value 0
 # A lambda whose body is an `if` without an `else` is a Void function.
@@ -368,9 +362,6 @@ in_background run_case pattern-capture-shadows-name 0
 in_background run_error_case pattern-unknown-uppercase
 in_background run_error_case pattern-unknown-uppercase-nested
 # Haxe's Lambda over arrays and maps (stdlib/Lambda.hx).
-in_background run_case lambda-functions 0
-in_background run_case lambda-empty-literal 0
-in_background run_case lambda-flatten 0
 # A generic call's type argument a later statement fixes: Haxeon specializes the call when it types it.
 in_background run_known_divergence lambda-unfixed-before-call
 # A callback's result fills the type parameters it mentions, and an empty literal's element settles at the call (08d893179).
@@ -379,7 +370,6 @@ in_background run_case callback-result-left-open 0
 in_background run_case callback-result-typedef-parameter 0
 in_background run_case typedef-generic-qualifier 0
 in_background run_case callback-result-declared-void 0
-in_background run_case generic-empty-literal-arguments 0
 # `value.match(pattern)`: a switch with one case that binds no names, as in Haxe.
 in_background run_case enum-match 0
 in_background run_compile_failure enum-match-pattern-variable
@@ -396,7 +386,6 @@ in_background run_case using-extension-values 0 hl main
 in_background run_compile_failure using-type-parameter-missing main
 in_background run_known_divergence using-extension-value-open
 # Type.enumConstructor, Type.enumParameters and Haxe's global EnumValueTools (src/compiler/types/typing/enums/EnumReflection.hx).
-in_background run_case enum-reflection 0 hl main
 in_background run_compile_failure enum-value-tools-arguments
 # Unannotated fields take their initializer's type, typed on demand (docs/design/LAZY_DECLARATION_TYPING.md, slice 3).
 in_background run_case lazy-field-comprehension 0
@@ -532,7 +521,6 @@ in_background run_compile_failure switch-wrong-enum-pattern-nested
 in_background run_compile_failure switch-wrong-enum-pattern-array
 in_background run_compile_failure tuple-switch-wrong-enum-pattern
 # Haxe's Type API on a class or enum named where it is called (TypeReflection), with HashLink's field orders.
-in_background run_case type-class-names 0 hl main
 # Key-value loops over a custom type's keyValueIterator(), KeyValueIterable and KeyValueIterator, and Map's.
 in_background run_case key-value-custom-iteration 0 hl main
 in_background run_error_case key-value-for-in-missing

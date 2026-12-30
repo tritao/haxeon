@@ -4,7 +4,7 @@
 var moduleVar = say("moduleVar");
 
 function say(text:String):Int {
-	Sys.println(text);
+	println(text);
 	return 1;
 }
 
@@ -28,15 +28,15 @@ class Main {
 	static var cycle = say("Main.cycle") + Cycle.c;
 
 	static function __init__() {
-		Sys.println("Main.__init__ later=" + later + " forward=" + forward);
+		println("Main.__init__ later=" + later + " forward=" + forward);
 	}
 
 	static function main() {
-		Sys.println([forward, later, constant, finalValue, fromOther, fromCall, fromConstructor, fromInstanceMethod]);
-		Sys.println(text + " " + flag + " " + ratio);
-		Sys.println(Cycle.c + " " + Cycle2.d + " " + cycle);
-		Sys.println(Late.order);
-		Sys.println(Child.child);
+		println([forward, later, constant, finalValue, fromOther, fromCall, fromConstructor, fromInstanceMethod]);
+		println(text + " " + flag + " " + ratio);
+		println(Cycle.c + " " + Cycle2.d + " " + cycle);
+		println(Late.order);
+		println(Child.child);
 	}
 }
 
@@ -44,7 +44,7 @@ class Provider {
 	public static var value = say("Provider.value") + 9;
 
 	static function __init__()
-		Sys.println("Provider.__init__ value=" + value);
+		println("Provider.__init__ value=" + value);
 }
 
 class Calls {
@@ -94,7 +94,7 @@ class Second {
 	public static var name = "second";
 
 	static function __init__()
-		Sys.println("Second.__init__");
+		println("Second.__init__");
 }
 
 class First {

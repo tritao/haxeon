@@ -27,7 +27,7 @@ class InlineDefaultArgumentMain {
 			"Api.read()");
 		checkPlace("memberwise field", defaults -> 'struct Api { public final value:Int = $defaults; }',
 			"new Api().value");
-		Sys.println("PASS: inline constants in default arguments invalidate cached callers");
+		println("PASS: inline constants in default arguments invalidate cached callers");
 	}
 
 	static function constants(value:Int):String
@@ -66,7 +66,7 @@ class InlineDefaultArgumentMain {
 				|| new IrInterpreter(built.ir).run("Main.main") != expected)
 				throw '$label: $what; retyped=${built.retyped}';
 		}
-		edited(StringTools.replace(source, "return 10;", "return 11;"), 1, false, "a body edit after the default");
+		edited(source.replace("return 10;", "return 11;"), 1, false, "a body edit after the default");
 		edited(api("2") + "\nfunction later():Int return 11;", 2, true, "a changed default");
 		edited("\n" + api("2") + "\nfunction later():Int return 11;", 2, true, "a moved default");
 		edited("\n" + api("2") + "\nfunction later():Int return 12;", 2, false, "a body edit after a moved default");

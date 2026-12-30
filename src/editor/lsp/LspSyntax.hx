@@ -177,9 +177,6 @@ class LspSyntax {
 		var root = DiskFiles.absolutePath(stdlib),
 			parts = module.split("."),
 			standard = Paths.join([root].concat(parts)) + ".hx";
-		if (DiskFiles.exists(standard))
-			return standard;
-		var compat = Paths.join([root, "compat"].concat(parts)) + ".hx";
-		return DiskFiles.exists(compat) ? compat : null;
+		return DiskFiles.exists(standard) ? standard : null;
 	}
 }

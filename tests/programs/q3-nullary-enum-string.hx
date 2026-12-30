@@ -1,3 +1,5 @@
+import runtime.ValueText;
+
 enum NullaryStringCase {
 	First;
 	Second;
@@ -5,5 +7,5 @@ enum NullaryStringCase {
 
 function main():Int {
 	var value:Dynamic = NullaryStringCase.Second;
-	return Std.string(value) == "Second" ? 42 : 1;
+	return ValueText.of(value) == "Second" ? 42 : 1;
 }

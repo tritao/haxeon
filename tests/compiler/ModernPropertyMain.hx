@@ -3,7 +3,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.Formatter;
 import compiler.ir.inspect.IrInterpreter;
-import haxe.Exception;
+import std.Exception;
 
 /**
  * Verifies modern property syntax (`var x:T { get ...; set(v) ... }`, interface `{ get; set; }`, and `private(set) var`)
@@ -18,7 +18,7 @@ class ModernPropertyMain {
 		testInterfaceProperties();
 		testErrors();
 		testFormatting();
-		Sys.println("PASS: modern property syntax (get/set blocks, backing fields, private(set), interfaces, errors, formatting)");
+		println("PASS: modern property syntax (get/set blocks, backing fields, private(set), interfaces, errors, formatting)");
 	}
 
 	static function testComputedGetters():Void {

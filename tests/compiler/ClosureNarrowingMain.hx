@@ -1,6 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
+import runtime.ValueText;
 
 /**
  * Calling a closure makes the typer forget what it knew about a captured variable that is written somewhere,
@@ -47,7 +48,7 @@ class ClosureNarrowingMain {
 			expect(error != null && error.contains("requires an object"),
 				'The narrowing of a captured variable must be forgotten after a call to $description, got: $error');
 		}
-		Sys.println("PASS: calling a closure forgets only the captured variables it can assign");
+		println("PASS: calling a closure forgets only the captured variables it can assign");
 	}
 
 	/** The first diagnostic from analysing a function with `body`, or null when it analyses cleanly. */
@@ -61,7 +62,7 @@ class ClosureNarrowingMain {
 			compiler.analyze("Main");
 			return null;
 		} catch (error:Dynamic) {
-			return Std.string(error).split("\n")[0];
+			return ValueText.of(error).split("\n")[0];
 		}
 	}
 

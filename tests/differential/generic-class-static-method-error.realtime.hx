@@ -11,6 +11,6 @@ class Box<T> {
 
 class Main {
 	static function main() {
-		Sys.println(Box.one() + new Box<Int>(2).value);
+		println(Box.one() + new Box<Int>(2).value);
 	}
 }

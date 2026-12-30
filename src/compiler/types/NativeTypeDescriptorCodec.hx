@@ -8,6 +8,7 @@ import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationValue;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorDefault;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorField;
+import runtime.ValueText;
 import std.bytes.Bytes;
 import std.bytes.BytesReader;
 import std.bytes.BytesWriter;
@@ -117,8 +118,8 @@ class NativeTypeDescriptorCodec {
 	static function orderedDescriptors(descriptors:Array<NativeTypeDescriptorData>):Array<NativeTypeDescriptorData> {
 		var result = descriptors.copy();
 		result.sort((left, right) -> {
-			var byName = Reflect.compare(left.name, right.name);
-			return byName == 0 ? Reflect.compare(left.type, right.type) : byName;
+			var byName = std.Comparison.compare(left.name, right.name);
+			return byName == 0 ? std.Comparison.compare(left.type, right.type) : byName;
 		});
 		for (index in 1...result.length)
 			if (result[index - 1].name == result[index].name && result[index - 1].type == result[index].type)
@@ -437,7 +438,7 @@ class NativeTypeDescriptorCodec {
 		};
 
 	static function exactAnnotationFloatJson(value:Float):String {
-		var number = Std.string(value);
+		var number = ValueText.of(value);
 		// JSON integers outside Haxeon's signed Int range are parsed as wrapping Ints.
 		// Keep Float metadata in the floating-point parse path so its exact value hashes identically.
 		if ((value > 2147483647.0 || value < -2147483648.0)
@@ -480,7 +481,7 @@ class NativeTypeDescriptorCodec {
 		if (significand == 0)
 			return "0";
 		var power = exponent == 0 ? -149 : exponent - 150,
-			digits = Std.string(significand);
+			digits = ValueText.of(significand);
 		if (power >= 0) {
 			for (_ in 0...power)
 				digits = multiplyDecimalDigits(digits, 2);
@@ -492,7 +493,7 @@ class NativeTypeDescriptorCodec {
 		// `digits` is ASCII, so its bytes are its digits.
 		var count = digits.byteLength(), decimal:String;
 		if (count <= decimalPlaces)
-			decimal = "0." + StringTools.lpad("", "0", decimalPlaces - count) + digits;
+			decimal = "0." + "".padStart(decimalPlaces - count, "0") + digits;
 		else {
 			var point = digits.utf8Bytes().textIndex(count - decimalPlaces);
 			decimal = digits.slice(digits.startIndex(), point) + "." + digits.slice(point);
@@ -510,15 +511,15 @@ class NativeTypeDescriptorCodec {
 			var digit = bytes.get(bytes.length - index - 1) - "0".code,
 				product = digit * factor + carry;
 			digits.push(product % 10);
-			carry = Std.int(product / 10);
+			carry = Math.trunc(product / 10);
 		}
 		while (carry > 0) {
 			digits.push(carry % 10);
-			carry = Std.int(carry / 10);
+			carry = Math.trunc(carry / 10);
 		}
 		var result = new StringBuilder();
 		for (index in 0...digits.length)
-			result.append(Std.string(digits[digits.length - index - 1]));
+			result.append(ValueText.of(digits[digits.length - index - 1]));
 		return result.toString();
 	}
 

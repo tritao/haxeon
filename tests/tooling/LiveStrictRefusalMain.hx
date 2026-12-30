@@ -54,7 +54,7 @@ class LiveStrictRefusalMain {
 				"--root=" + rootDirectory,
 				"--output="
 					+ path
-			].concat(live ? ["--live"] : ["--compat=haxe"]).concat(sources)),
+			].concat(live ? ["--live"] : []).concat(sources)),
 				_ -> {}, live ? session : new CompilerSession());
 		function revision():Int {
 			var description:Dynamic = DynamicJson.parse(HostFiles.readText(output + ".live.json"));

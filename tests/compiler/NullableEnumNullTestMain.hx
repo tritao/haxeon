@@ -36,6 +36,6 @@ class NullableEnumNullTestMain {
 		var code = GeneratedProgramRunner.exitCode(session.compile("Main"));
 		if (code != 31)
 			throw 'expected 31, got $code';
-		Sys.println("PASS: a nullable enum field compares with null after a write");
+		println("PASS: a nullable enum field compares with null after a write");
 	}
 }

@@ -9,19 +9,17 @@ import compiler.ir.IrFunction;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrTypeCodec;
-import haxe.io.BytesOutput;
 
 class ManagedBytesMain {
 	static function main():Void {
 		expect(IrTypeCodec.decode(IrTypeCodec.encode(ManagedBytes)) == ManagedBytes,
 			"managed byte IR type must round-trip");
 
-		var legacyType = new BytesOutput();
-		legacyType.bigEndian = false;
+		var legacyType = new std.bytes.BytesWriter();
 		legacyType.writeString("IRT");
-		legacyType.writeByte(1);
-		legacyType.writeByte(1);
-		expect(IrTypeCodec.decode(legacyType.getBytes()) == I32, "legacy IR type state must remain readable");
+		legacyType.writeUInt8(1);
+		legacyType.writeUInt8(1);
+		expect(IrTypeCodec.decode(legacyType.toBytes()) == I32, "legacy IR type state must remain readable");
 
 		var builder = new IrBuilder(),
 			argument = builder.argument("bytes", ManagedBytes);
@@ -57,7 +55,7 @@ class ManagedBytesMain {
 			&& !header.contains("hx_bytes *"),
 			"C headers must keep managed byte storage opaque while preserving the HashLink ABI type");
 
-		Sys.println("PASS: managed byte ABI type, persistence, and backend representation");
+		println("PASS: managed byte ABI type, persistence, and backend representation");
 	}
 
 	static function expect(condition:Bool, message:String):Void

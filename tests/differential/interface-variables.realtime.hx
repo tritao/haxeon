@@ -104,50 +104,50 @@ class Main {
 
 	static function main() {
 		var shape:Shape = new Square();
-		Sys.println(shape.x);
+		println(shape.x);
 		shape.x = 3;
-		Sys.println(shape.area);
+		println(shape.area);
 		shape.x += 2;
-		Sys.println(shape.area);
+		println(shape.area);
 		shape.x++;
-		Sys.println(++shape.x);
-		Sys.println(shape.x++);
-		Sys.println(shape.x = 10);
-		Sys.println(shape.x += 1);
-		Sys.println(shape.label);
+		println(++shape.x);
+		println(shape.x++);
+		println(shape.x = 10);
+		println(shape.x += 1);
+		println(shape.label);
 		shape.label = "round";
-		Sys.println(shape.label);
-		Sys.println(shape.label = "box");
-		Sys.println(shape.label += "?");
-		Sys.println(shape.fixed);
-		Sys.println(shape.id);
+		println(shape.label);
+		println(shape.label = "box");
+		println(shape.label += "?");
+		println(shape.fixed);
+		println(shape.id);
 
 		var j:HasY = new Point();
 		j.x += 5;
 		j.y++;
-		Sys.println(j.x);
-		Sys.println(j.y);
+		println(j.x);
+		println(j.y);
 		var i:HasX = j;
-		Sys.println(i.x);
+		println(i.x);
 		var p3 = new Point3();
 		var asY:HasY = p3;
 		asY.y = 21;
-		Sys.println(p3.x);
-		Sys.println(sum([new Point(), p3, j]));
+		println(p3.x);
+		println(sum([new Point(), p3, j]));
 
 		var box:Box<Int> = new IntBox();
 		box.value *= 3;
-		Sys.println(box.value);
+		println(box.value);
 		box.items.push(9);
-		Sys.println(box.items);
-		Sys.println(describe(new GenericBox("text")));
+		println(box.items);
+		println(describe(new GenericBox("text")));
 		var generic:Box<Float> = new GenericBox(1.5);
 		generic.value += 1;
-		Sys.println(generic.value);
+		println(generic.value);
 
 		var callback:Callback = new Doubler();
-		Sys.println(callback.run(21));
+		println(callback.run(21));
 		callback.run = n -> n + 1;
-		Sys.println(callback.run(21));
+		println(callback.run(21));
 	}
 }

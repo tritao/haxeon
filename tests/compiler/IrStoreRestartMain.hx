@@ -54,7 +54,7 @@ class IrStoreRestartMain {
 		// The same sources after a restart: every function the store holds comes back as the object loaded.
 		var restarted = loaded([whole]);
 		var stored = storedFunctions(restarted, names);
-		expect(Lambda.count(stored) > 0, "the store holds the typed functions' IR");
+		expect(stored.size() > 0, "the store holds the typed functions' IR");
 		update(restarted, SOURCES);
 		var rebuilt = restarted.compile("Main");
 		expect(run(rebuilt) == 23, "the restarted build runs");
@@ -68,7 +68,7 @@ class IrStoreRestartMain {
 				'the restarted build made $name again');
 			kept++;
 		}
-		expect(kept == Lambda.count(stored), "every stored function was checked");
+		expect(kept == stored.size(), "every stored function was checked");
 
 		// An edit after a restart: the edited function is made again, every other is the loaded one.
 		var edited = loaded([whole]);
@@ -83,7 +83,7 @@ class IrStoreRestartMain {
 				remade.push(name);
 		expect(remade.length > 0 && remade.indexOf("Main.main") >= 0,
 			'the edited main was made again, remade: $remade');
-		expect(remade.length < Lambda.count(before), 'only what the edit changed was made again, remade: $remade');
+		expect(remade.length < before.size(), 'only what the edit changed was made again, remade: $remade');
 
 		// A segment after the whole store: the session builds the edit and writes what changed, which refers to the functions the
 		// first segment holds; loading both gives the edited build its functions back.
@@ -143,7 +143,7 @@ class IrStoreRestartMain {
 
 		// The segments of an edit hold the snapshot as what changed, whether the process that writes one loaded the snapshot before
 		// it or wrote it: a restart from either chain, and from an edit on top of it, reuses the final IR of its last build.
-		function restartedReuse(segments:Array<haxe.io.Bytes>, now:Map<String, String>, result:Int,
+		function restartedReuse(segments:Array<std.bytes.Bytes>, now:Map<String, String>, result:Int,
 				what:String):Compiler {
 			var restarted = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, segments));
 			restarted.livePatching = false;
@@ -175,7 +175,7 @@ class IrStoreRestartMain {
 	}
 
 	/** A stage can reject functions by opcode without materializing any of the stored bodies. */
-	static function checkOpcodeHeaders(first:Compiler, whole:haxe.io.Bytes, names:Array<String>):Void {
+	static function checkOpcodeHeaders(first:Compiler, whole:std.bytes.Bytes, names:Array<String>):Void {
 		var stored = storedFunctions(loaded([whole]), names), checked = 0;
 		for (name => fn in stored) {
 			if (fn.bodyDecoded())
@@ -203,7 +203,7 @@ class IrStoreRestartMain {
 			target.update(path, text);
 
 	/** A fresh compiler with the store `segments` loaded, before it is given any source. */
-	static function loaded(segments:Array<haxe.io.Bytes>):Compiler {
+	static function loaded(segments:Array<std.bytes.Bytes>):Compiler {
 		var result = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, segments));
 		expect(result.storeLoaded, "the store loads");
 		return result;

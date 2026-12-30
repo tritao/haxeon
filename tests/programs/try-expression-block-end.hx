@@ -10,13 +10,13 @@ function risky(fail:Bool):Int {
 
 function main():Int {
 	// A try expression whose catch block ends in a brace needs no semicolon before the next statement, as in Haxe.
-	var recovered = try risky(true) catch (error:String) {
+	var recovered = try risky(true) catch (error:Exception) {
 		30;
 	}
 	var total = recovered + try risky(false) catch (error:Dynamic) {
 		0;
 	}
 	// A body that never returns leaves the expression's type to its catch.
-	var fallback = try fail() catch (error:String) 7;
+	var fallback = try fail() catch (error:Exception) 7;
 	return total + fallback;
 }

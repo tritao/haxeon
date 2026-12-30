@@ -1,4 +1,5 @@
 import compiler.Compiler;
+import runtime.ValueText;
 
 /**
  * A bare name where an enum abstract value is expected means that value, even when a class of the same
@@ -65,7 +66,7 @@ class EnumAbstractValueShadowedByClassMain {
 			try
 				program(member).analyze("Main")
 			catch (error:Dynamic)
-				failures.push('$name: ${Std.string(error)}');
+				failures.push('$name: ${ValueText.of(error)}');
 		var packagedForms = [
 			"packaged equality" => "public function check():Bool return control.mode == Carry;",
 			"packaged condition"
@@ -77,9 +78,9 @@ class EnumAbstractValueShadowedByClassMain {
 			try
 				packaged(member).analyze("Main")
 			catch (error:Dynamic)
-				failures.push('$name: ${Std.string(error)}');
+				failures.push('$name: ${ValueText.of(error)}');
 		if (failures.length > 0)
 			throw "A like-named class shadowed an enum abstract value:\n" + failures.join("\n");
-		Sys.println("PASS: an enum abstract value outranks a like-named class where that abstract is expected");
+		println("PASS: an enum abstract value outranks a like-named class where that abstract is expected");
 	}
 }

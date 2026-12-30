@@ -675,7 +675,7 @@ class ProgramNames {
 				}
 			for (part in parts)
 				part.addUniverse(names);
-			names.sort(Reflect.compare);
+			std.Comparison.sort(names);
 			universe = names.join(";");
 			var digest = new compiler.core.WideDigest();
 			digest.string(universe);

@@ -7,6 +7,6 @@ class Main {
 	static function main() {
 		var readB = (value:Wide) -> value.b;
 		var reader:(Narrow) -> Int = readB;
-		Sys.println(reader({a: 1}));
+		println(reader({a: 1}));
 	}
 }

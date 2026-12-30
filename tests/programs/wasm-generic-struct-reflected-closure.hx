@@ -55,7 +55,7 @@ class Main {
 		var sum = perform(1024);
 		var allocated = std.memory.Collector.allocatedBytes() - before;
 		if (sum != 17408 || allocated != 0) {
-			Sys.println('reflected closure: sum=$sum allocated=$allocated bytes');
+			println('reflected closure: sum=$sum allocated=$allocated bytes');
 			return 3;
 		}
 		#end

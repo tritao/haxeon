@@ -94,7 +94,7 @@ class EnumCalls {
 	}
 
 	/**
-	 * The `Type` function `name` (`Type.enumConstructor`, `Type.enumParameters`, `Type.enumIndex`, `Type.enumEq`) on the typed
+	 * The function `name` on an enum value (`enumConstructor`, `enumParameters`, `enumIndex`, `enumEq`) on the typed
 	 * value `valueId`, with the call's other arguments: written out where its enum is known, else a call of the function `Type`
 	 * declares, which finds the enum at run time.
 	 */
@@ -154,9 +154,8 @@ class EnumCalls {
 
 	/**
 	 * Which of the functions on an enum value `name` calls (`enumIndex`, `enumConstructor`, `enumParameters`, `enumEq`), or null
-	 * for any other name. Haxe's `Type` declares them, and `runtime.EnumOf` too, which is what `haxe.EnumValueTools` calls, so
-	 * the tools load no more than the runtime module (`Type` loads `Reflect` and more). They are not `StdlibNames`: those are
-	 * roots every build types, and these are typed only where a call reaches them.
+	 * for any other name. `runtime.EnumOf` declares them. They are not `StdlibNames`: those are roots every build types, and
+	 * these are typed only where a call reaches them.
 	 */
 	public static function enumValueFunction(name:String):Null<String>
 		return ENUM_VALUE_FUNCTIONS.get(name);
@@ -166,18 +165,14 @@ class EnumCalls {
 	 * (`tests/compiler/StdlibNamesMain.hx`): `runtime.EnumOf.enumEq`'s body is a call of itself that only this routing writes out.
 	 */
 	public static final ENUM_VALUE_FUNCTIONS:Map<String, String> = [
-		"Type.enumIndex" => "enumIndex",
 		"runtime.EnumOf.enumIndex" => "enumIndex",
-		"Type.enumConstructor" => "enumConstructor",
 		"runtime.EnumOf.enumConstructor" => "enumConstructor",
-		"Type.enumParameters" => "enumParameters",
 		"runtime.EnumOf.enumParameters" => "enumParameters",
-		"Type.enumEq" => "enumEq",
 		"runtime.EnumOf.enumEq" => "enumEq"
 	];
 
 	/**
-	 * `Type.enumEq(left, right)`: an enum value's constructors and arguments compared deeply, through its reflective equality;
+	 * `EnumOf.enumEq(left, right)`: an enum value's constructors and arguments compared deeply, through its reflective equality;
 	 * on `Dynamic` values, through the concrete enum each holds.
 	 */
 	function typeEnumEqId(leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan):TypedExprId {
@@ -186,11 +181,11 @@ class EnumCalls {
 		if (EnumReflection.enumType(leftType) != null) {
 			var helper = EnumEqualityGenerator.requestReflectiveName(session, leftType, span);
 			return b.emitCall2(helper, leftId,
-				bodyTyper.coerceId(rightId, leftType, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING),
+				bodyTyper.coerceId(rightId, leftType, "EnumOf.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING),
 				TBool, span);
 		}
-		var left = runTimeEnumValueId("Type.enumEq", leftId, span),
-			right = bodyTyper.coerceId(rightId, TDynamic, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
+		var left = runTimeEnumValueId("EnumOf.enumEq", leftId, span),
+			right = bodyTyper.coerceId(rightId, TDynamic, "EnumOf.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		return b.emitCall2("$enum-dynamic-reflect", left, right, TBool, span);
 	}
 

@@ -1,22 +1,32 @@
 # Coming from Haxe, HashLink and Lime
 
 Haxeon is an independent language and runtime built on Haxe. It compiles a growing subset of Haxe and is independent
-of the Haxe Foundation. You can often move plain `.hx` modules unchanged. Check dependencies and output targets before
-you move a whole app.
+of the Haxe Foundation. You can often move plain `.hx` modules unchanged, but code that uses Haxe's standard library
+needs porting. Check dependencies and output targets before you move a whole app.
 
 ## Will your source compile?
 
 Start with the [compatibility table](../reference/LANGUAGE_SUPPORT.md#compatibility-at-a-glance) and
-[Not yet supported](../reference/LANGUAGE_SUPPORT.md#not-yet-supported). The standard library is a subset too.
-Check uses of `sys` and platform-specific imports even if your program uses familiar language features.
+[Not yet supported](../reference/LANGUAGE_SUPPORT.md#not-yet-supported). The standard library is Haxeon's own `std.*`:
+Haxe's `Std`, `Sys`, `StringTools`, `Lambda`, `Reflect`, `Type`, `haxe.*` and `sys.*` do not exist.
+
+| Haxe | Haxeon |
+|---|---|
+| `Sys.println(x)` | `println(x)` |
+| `Std.string(x)` | `'$x'` |
+| `Std.int(x)` | `Math.trunc(x)` |
+| `Std.isOfType(v, T)` | `v is T` |
+| `StringTools.startsWith(s, p)` | `s.startsWith(p)` |
+| `Lambda.fold(values, combine, initial)` | `values.fold(initial, (acc, item) -> combine(item, acc))` |
+| `sys.io.File`, `sys.FileSystem` | `std.fs.Files` |
+| `haxe.io.Bytes` | `std.bytes.Bytes` |
+| `haxe.Json` | `std.json.Json` |
+| `EReg`, `~/.../` | `std.regex.Regex` |
 
 Keep Haxe's null-safe access operator: `name?.toUpperCase() ?? "anonymous"` works under strict null safety,
 the default for a Haxeon manifest. Legacy Haxe/Haxelib packages can opt out with `nullSafety = "off"` while
 porting, with runtime checks enforced at boundaries into strict code. The [null safety example](../learn/null-safety.md)
 shows how an early return narrows a nullable value.
-
-`Std.string` is an ordinary function of a `Dynamic`, so `Std.string(price)` of an abstract with its own `toString` prints
-the underlying value, where Haxe calls the `toString`. Interpolation knows the type: write `'$price'` or `println(price)`.
 
 Arrays, strings and iterators have more methods than in Haxe, and a type's own method comes before a `using` extension of
 the same name. With `using Lambda`, `values.fold(combine, initial)` fails to type, because an array's own `fold` takes
@@ -25,10 +35,6 @@ the same name. With `using Lambda`, `values.fold(combine, initial)` fails to typ
 ```haxe
 final sum = values.fold(0, (acc, item) -> acc + item);
 ```
-
-To keep stock Haxe's callback order, call `Lambda.fold(values, combine, initial)` explicitly. Likewise, `Std.string(price)`
-ignores an abstract's `toString` and can print the underlying value; use string interpolation (`'$price'`) or
-`println(price)` instead.
 
 Guard both bounds before reading an array: `i >= 0 && i < a.length ? a[i] : null`. An out-of-range read or
 write throws, even a write at `a.length`. Append with `push`. For elements without a natural default, such as
@@ -120,7 +126,7 @@ runner with Emscripten. [Build targets](../reference/cli/build-run.md#targets-an
 ## Move a small program
 
 Open the [example project](examples/haxe/) and run the commands from its directory. The program formats a duration.
-It has no external dependencies or macros. Its only host call is `Sys.println`. The checked-in `build.hxml` sets
+It has no external dependencies or macros. Its only host call prints a line. The checked-in `build.hxml` sets
 the class path and entry, enables the `verbose` define and builds `original.hl`.
 
 With stock Haxe 4.3.7 and HashLink, run the original project.
@@ -140,16 +146,25 @@ class Duration {
 }
 ```
 
-Keep `Main.main` as the entry. Its call to `Sys.println` is available on the outputs used below.
+Keep `Main.main` as the entry. Printing is the one call that differs: stock Haxe has `Sys.println`, Haxeon has
+`println`. Haxeon defines `haxeon`, so one source builds with both.
 
 ```haxe
 class Main {
 	static function main():Void {
 		final milliseconds = Duration.toMilliseconds(3);
 		#if verbose
-		Sys.println("Duration:");
+		say("Duration:");
 		#end
-		Sys.println('$milliseconds ms');
+		say('$milliseconds ms');
+	}
+
+	static function say(line:String):Void {
+		#if haxeon
+		println(line);
+		#else
+		Sys.println(line);
+		#end
 	}
 }
 ```
@@ -168,11 +183,7 @@ commands, put the same entry, source root and define in `haxeon.toml`.
 entry = "Main"
 sourceRoots = ["src"]
 defines = ["verbose"]
-compat = ["haxe"]
 ```
-
-`compat = ["haxe"]` enables legacy Haxe 4 compatibility modules (`haxe.*` and `sys.*`, such as `Sys.println`) and sets
-the `compat_haxe` define. It is the manifest equivalent of `--compat=haxe`; HXML invocations enable it automatically.
 
 Check the program in the JIT.
 

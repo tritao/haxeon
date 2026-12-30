@@ -12,11 +12,11 @@ class Circle implements Shape {
 function main():Int {
 	var shape:Shape = new Circle();
 	var shapes:Array<Shape> = [shape];
-	if (!Std.isOfType(shape, Circle))
+	if (!(shape is Circle))
 		return 1;
-	if (!Std.isOfType(shapes[0], Circle))
+	if (!(shapes[0] is Circle))
 		return 2;
-	if (!Std.isOfType(shapes[0], Shape))
+	if (!(shapes[0] is Shape))
 		return 3;
 	return 42;
 }

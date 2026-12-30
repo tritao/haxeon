@@ -107,19 +107,19 @@ class CalleeEffectsWarmEditMain {
 		}
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("OK");
+		println("OK");
 	}
 
 	/** Whether `Cell.loop` reads the field in another block than the one that makes the loop's call. */
 	static function hoists(functions:Array<IrFunction>):Bool {
 		for (fn in functions) {
-			if (!StringTools.endsWith(fn.name, "Cell.loop"))
+			if (!fn.name.endsWith("Cell.loop"))
 				continue;
 			var body = fn.encodedBody(), call = -1, read = -1;
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.Call && StringTools.endsWith(body.symbol(row).name, "Near.mix"))
+					if (body.opcode(row) == IrOpcode.Call && (body.symbol(row).name).endsWith("Near.mix"))
 						call = block;
 					else if (body.opcode(row) == IrOpcode.FieldGet)
 						read = block;
@@ -134,7 +134,7 @@ class CalleeEffectsWarmEditMain {
 	}
 
 	/** Without inlining, so that what `Cell.loop` knows of its callee is its effects alone. */
-	static function compilerOf(files:Map<String, String>, check:Bool, ?stored:haxe.io.Bytes):Compiler {
+	static function compilerOf(files:Map<String, String>, check:Bool, ?stored:std.bytes.Bytes):Compiler {
 		var compiler = stored == null ? new Compiler("stdlib")
 			: new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, [stored]));
 		if (stored != null && !compiler.storeLoaded)
@@ -144,8 +144,7 @@ class CalleeEffectsWarmEditMain {
 		compiler.options = new CompileOptions({
 			inlining: false,
 			checkReuse: check,
-			nullSafety: [new NullSafetyRule("", Off)],
-			compatHaxe: true
+			nullSafety: [new NullSafetyRule("", Off)]
 		});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

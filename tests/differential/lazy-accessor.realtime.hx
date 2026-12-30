@@ -19,9 +19,9 @@ class Box {
 class Main {
 	static function main() {
 		var box = new Box();
-		Sys.println(box.size);
+		println(box.size);
 		box.size = 5;
-		Sys.println(box.size);
-		Sys.println(box.label);
+		println(box.size);
+		println(box.label);
 	}
 }

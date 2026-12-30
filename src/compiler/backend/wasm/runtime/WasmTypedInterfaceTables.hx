@@ -122,14 +122,14 @@ class WasmTypedInterfaceTables {
 			}
 		}
 		var names = [for (name in dispatchers.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var index = functions.get(name);
 			if (index == null) throw new InternalError("Missing typed dispatcher");
 			var dispatchName = dispatchers.get(name);
 			var bucket = dispatchName == null ? null : byDispatch.get(dispatchName);
 			if (bucket == null || bucket.length == 0) continue;
-			bucket.sort((a, b) -> Reflect.compare(a.name, b.name));
+			bucket.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 			var original = module.functionAt(index),
 				originalTypeIndex = module.typeIndex(original.type),
 				entries:Array<Entry> = [],

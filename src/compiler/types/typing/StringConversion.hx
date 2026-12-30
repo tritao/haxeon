@@ -15,6 +15,7 @@ import compiler.types.analysis.Scope;
 import compiler.types.typing.enums.EnumTextGenerator;
 import compiler.types.typing.enums.RawEnumGenerator;
 import compiler.types.typing.generators.FlagsGenerator;
+import runtime.ValueText;
 
 /**
  * The one rule for turning a typed value into a String. Concatenation (`"a" + value`), string interpolation, `print` and
@@ -136,7 +137,7 @@ class StringConversion {
 		if (vt.match(TInt | TBool)) {
 			switch b.exprKindAt(valueId) {
 				case KIntLiteral:
-					return b.emitStringLiteral(Std.string(b.exprArg0At(valueId)), TString, span);
+					return b.emitStringLiteral(ValueText.of(b.exprArg0At(valueId)), TString, span);
 				case KBoolLiteral:
 					return b.emitStringLiteral(b.exprArg0At(valueId) != 0 ? "true" : "false", TString, span);
 				case KLocal | KCaptured | KField | KStaticField | KCall | KMethodCall | KClosureCall | KIndex | KMapGet

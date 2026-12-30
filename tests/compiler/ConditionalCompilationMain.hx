@@ -33,7 +33,7 @@ class ConditionalCompilationMain {
 		var utf8 =
 			"function label():String return 'café';\nfunction selected():String return #if disabled 'é' #else 'ok' #end;",
 			processedUtf8 = process(utf8, []);
-		if (haxe.io.Bytes.ofString(processedUtf8).length != haxe.io.Bytes.ofString(utf8).length
+		if (std.bytes.Bytes.ofString(processedUtf8).length != std.bytes.Bytes.ofString(utf8).length
 			|| !processedUtf8.contains("café"))
 			throw "conditional masking did not preserve UTF-8 byte offsets";
 
@@ -57,7 +57,7 @@ class ConditionalCompilationMain {
 		expectError("// first\n#!/usr/bin/env haxeon\nfunction main():Int return 42;",
 			"Unknown conditional directive #");
 		expectError("  #!/usr/bin/env haxeon\nfunction main():Int return 42;", "Unknown conditional directive #");
-		Sys.println("PASS: inline conditional compilation, #error and the modules it stops, version conditions and a leading #! line");
+		println("PASS: inline conditional compilation, #error and the modules it stops, version conditions and a leading #! line");
 	}
 
 	static function expectError(source:String, message:String, ?defines:Map<String, String>):Void {

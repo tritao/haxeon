@@ -1,6 +1,7 @@
 import compiler.Compiler;
 import compiler.ir.Ir;
 import compiler.ir.IrOpcode;
+import runtime.ValueText;
 
 /** Verifies `std.collections.SmallArray` semantics, inline storage, spilling, value/ref types, and SRoA elimination. */
 class SmallArrayMain {
@@ -272,7 +273,7 @@ function main():Int {
 					while (row >= 0) {
 						if (body.opcode(row) == IrOpcode.NewObject) {
 							var out = body.output(row);
-							if (Std.string(body.valueType(out)).contains("SmallArray"))
+							if (ValueText.of(body.valueType(out)).contains("SmallArray"))
 								smallObj = out;
 						}
 						row = body.nextRow(row);
@@ -290,6 +291,6 @@ function main():Int {
 		testTypesAndAliasing();
 		testNullableElements();
 		testEscapeSroaReadiness();
-		Sys.println("PASS: std.collections.SmallArray passes lifecycle, type, aliasing, nullable, and SRoA-readiness tests");
+		println("PASS: std.collections.SmallArray passes lifecycle, type, aliasing, nullable, and SRoA-readiness tests");
 	}
 }

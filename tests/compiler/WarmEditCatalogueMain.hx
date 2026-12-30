@@ -1,6 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import runtime.ValueText;
+import std.time.Clock;
 
 /** How a catalogue program is built in its session. */
 enum CatalogueMode {
@@ -70,7 +72,7 @@ class WarmEditCatalogueMain {
 		var cat =
 			"class Cat implements Named implements Labeled { public function new() {} public function name():String return \"tom\"; }";
 		var probe =
-			"class Probe { public static function of(x:Dynamic):Int return (Std.isOfType(x, Named) ? 1 : 0) + (Std.isOfType(x, Labeled) ? 2 : 0); }";
+			"class Probe { public static function of(x:Dynamic):Int return ((x is Named) ? 1 : 0) + ((x is Labeled) ? 2 : 0); }";
 		var stack = "@:generic class Stack<T> { final items:Array<T> = []; public function new() {} "
 			+ "public function push(item:T):Int { items.push(item); return items.length; } }";
 		var stackUser =
@@ -275,7 +277,7 @@ class WarmEditCatalogueMain {
 					"Paint.hx"
 						=> "class Paint { public static function code(c:Color):Int return switch c { case Red: 1; case Blue: 3; case _: 0; } }",
 					"Main.hx"
-						=> "class Main { static function main():Int return Paint.code(Blue) + Paint.code(Red) + Paint.code(Green) + Type.enumIndex(Color.Blue); }"
+						=> "class Main { static function main():Int return Paint.code(Blue) + Paint.code(Red) + Paint.code(Green) + runtime.EnumOf.enumIndex(Color.Blue); }"
 				],
 				edit: ["Color.hx" => "enum Color { Blue; Red; Green; }"]
 			},
@@ -287,7 +289,7 @@ class WarmEditCatalogueMain {
 						=> "class Main { static function main():Int return Color.Green(2).equals(Color.Green(2)) ? 3 : 1; }"
 				],
 				edit: ["Main.hx"
-					=> "class Main { static function main():Int { var held:Dynamic = Color.Green(2); return Color.Green(2).equals(Color.Green(2)) ? Type.enumIndex(held) + Type.enumParameters(held).length : 1; } }"]
+					=> "class Main { static function main():Int { var held:Dynamic = Color.Green(2); return Color.Green(2).equals(Color.Green(2)) ? runtime.EnumOf.enumIndex(held) + runtime.EnumOf.enumParameters(held).length : 1; } }"]
 			},
 			{
 				kind: "remove the last construction of a library class whose module the program still loads",
@@ -360,11 +362,11 @@ class WarmEditCatalogueMain {
 			{
 				kind: "change an argument's type, which an unchanged module passes a literal to",
 				files: [
-					"Half.hx" => "class Half { public static function of(x:Int):Int return Std.int(x / 2); }",
+					"Half.hx" => "class Half { public static function of(x:Int):Int return Math.trunc(x / 2); }",
 					"Caller.hx" => "class Caller { public static function run():Int return Half.of(9); }",
 					"Main.hx" => "class Main { static function main():Int return Caller.run(); }"
 				],
-				edit: ["Half.hx" => "class Half { public static function of(x:Float):Int return Std.int(x / 2); }"]
+				edit: ["Half.hx" => "class Half { public static function of(x:Float):Int return Math.trunc(x / 2); }"]
 			},
 			{
 				kind: "change the types of a static extension an unchanged module calls through a using",
@@ -534,7 +536,8 @@ class WarmEditCatalogueMain {
 					"Main.hx" => "class Main { static function main():Int return Hold.held() == null ? 1 : 0; }"
 				],
 				edit: [
-					"Main.hx" => "class Main { static function main():Int return Type.enumParameters(Hold.held())[0]; }"
+					"Main.hx"
+						=> "class Main { static function main():Int return runtime.EnumOf.enumParameters(Hold.held())[0]; }"
 				]
 			},
 			{
@@ -543,7 +546,7 @@ class WarmEditCatalogueMain {
 					"Light.hx" => "enum Light { Off; Lit; }",
 					"Hold.hx" => "class Hold { public static function held():Dynamic return Light.Lit; }",
 					"Main.hx"
-						=> "class Main { static function main():Int return Type.enumParameters(Hold.held()).length; }"
+						=> "class Main { static function main():Int return runtime.EnumOf.enumParameters(Hold.held()).length; }"
 				],
 				edit: [
 					"Light.hx" => "enum Light { Off; Lit(level:Int); }",
@@ -556,7 +559,7 @@ class WarmEditCatalogueMain {
 					"Light.hx" => "enum Light { Off; Lit(level:Int, name:String); }",
 					"Hold.hx" => "class Hold { public static function held():Dynamic return Light.Lit(3, \"lamp\"); }",
 					"Main.hx"
-						=> "class Main { static function main():Int return Type.enumParameters(Hold.held()).length; }"
+						=> "class Main { static function main():Int return runtime.EnumOf.enumParameters(Hold.held()).length; }"
 				],
 				edit: [
 					"Light.hx" => "enum Light { Off; Lit(level:Int, name:String, warm:Bool); }",
@@ -570,7 +573,7 @@ class WarmEditCatalogueMain {
 					"Named.hx" => named,
 					"Dog.hx" => dog,
 					"Probe.hx"
-						=> "class Probe { public static function of(x:Dynamic):Int return Std.isOfType(x, Named) ? 1 : 0; }",
+						=> "class Probe { public static function of(x:Dynamic):Int return (x is Named) ? 1 : 0; }",
 					"Main.hx" => "class Main { static function main():Int return Probe.of(new Dog()); }"
 				],
 				edit: ["Dog.hx" => swap(dog, "class Dog", "class Dog implements Named")]
@@ -789,7 +792,7 @@ class WarmEditCatalogueMain {
 				],
 				edit: [
 					"Meters.hx"
-						=> "abstract Meters(Float) { public function new(v:Int) this = v + 0.5; public function value():Int return Std.int(this); }"
+						=> "abstract Meters(Float) { public function new(v:Int) this = v + 0.5; public function value():Int return Math.trunc(this); }"
 				]
 			},
 			{
@@ -1200,7 +1203,7 @@ class WarmEditCatalogueMain {
 				files: [
 					"Label.hx" => label,
 					"Show.hx"
-						=> "class Show { public static function of(l:Label):Int return Std.string(l).byteLength(); }",
+						=> "class Show { public static function of(l:Label):Int return runtime.ValueText.of(l).byteLength(); }",
 					"Main.hx" => "class Main { static function main():Int return Show.of(new Label()); }"
 				],
 				edit: [
@@ -1224,7 +1227,7 @@ class WarmEditCatalogueMain {
 					"Dist.hx" => "abstract Dist(Int) from Int to Int {}",
 					"Maker.hx" => "class Maker { public static function make():{d:Dist} return {d: 3}; }",
 					"Printer.hx"
-						=> "class Printer { public static function of():Int return Std.string(Maker.make()).byteLength(); }",
+						=> "class Printer { public static function of():Int return runtime.ValueText.of(Maker.make()).byteLength(); }",
 					"Main.hx" => "class Main { static function main():Int return Printer.of(); }"
 				],
 				edit: ["Dist.hx" => "abstract Dist(Float) from Float to Float {}"]
@@ -1310,7 +1313,7 @@ class WarmEditCatalogueMain {
 				files: [
 					"Opt.hx" => "enum Opt<T> { Some(v:T); None; }",
 					"Shelf.hx"
-						=> "class Shelf { public static function show():String { var o:Opt<Int> = Opt.Some(1); return Std.string(o); } }",
+						=> "class Shelf { public static function show():String { var o:Opt<Int> = Opt.Some(1); return runtime.ValueText.of(o); } }",
 					"User.hx" => "class User { public static function n():Int return 0; }",
 					"Main.hx"
 						=> "class Main { static function main():Int return Shelf.show().byteLength() + User.n(); }"
@@ -1377,25 +1380,25 @@ class WarmEditCatalogueMain {
 	}
 
 	static function main():Void {
-		var failures:Array<String> = [], started = Sys.time(), builds = 0;
+		var failures:Array<String> = [], started = Clock.unixTime(), builds = 0;
 		for (entry in catalogue())
 			for (mode in [Plain, Live]) {
 				var known = entry.known == null ? null : entry.known.get(mode);
 				var failure = try {
 					builds += run(entry, mode);
 					null;
-				} catch (error:Dynamic) Std.string(error);
+				} catch (error:Dynamic) ValueText.of(error);
 				var label = '${entry.kind} (${mode == Plain ? "plain" : "live"})';
 				if (failure != null && known == null)
 					failures.push('$label: $failure');
 				else if (failure == null && known != null)
 					failures.push('$label passes but is marked as a known failure ($known): remove the marker');
 				else if (failure != null)
-					Sys.println('known failure: $label: $known');
+					println('known failure: $label: $known');
 			}
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println('PASS: every catalogued edit rebuilds warm as a fresh build ($builds builds, ${Math.round(Sys.time() - started)} s)');
+		println('PASS: every catalogued edit rebuilds warm as a fresh build ($builds builds, ${Math.round(Clock.unixTime() - started)} s)');
 	}
 
 	/**
@@ -1424,14 +1427,14 @@ class WarmEditCatalogueMain {
 		return mode == Plain ? 5 : 4;
 	}
 
-	static function build(compiler:Compiler, step:String):haxe.io.Bytes
+	static function build(compiler:Compiler, step:String):std.bytes.Bytes
 		return try {
 			var result = compiler.compile("Main");
 			// A live build's bytes are its patch against the session's module, not a program a fresh build writes.
-			compiler.livePatching ? haxe.io.Bytes.alloc(0) : result.artifact.hashLink().hashLinkBytes().toBytes();
-		} catch (error:Dynamic) throw '$step: ${Std.string(error)}';
+			compiler.livePatching ? std.bytes.Bytes.alloc(0) : result.artifact.hashLink().hashLinkBytes().toBytes();
+		} catch (error:Dynamic) throw '$step: ${ValueText.of(error)}';
 
-	static function same(warm:haxe.io.Bytes, fresh:haxe.io.Bytes, step:String):Void
+	static function same(warm:std.bytes.Bytes, fresh:std.bytes.Bytes, step:String):Void
 		if (warm.compare(fresh) != 0)
 			throw '$step: the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 
@@ -1453,7 +1456,7 @@ class WarmEditCatalogueMain {
 	static function newCompiler(files:Map<String, String>, mode:CatalogueMode):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = mode == Live;
-		compiler.options = new CompileOptions({checkReuse: true, compatHaxe: true});
+		compiler.options = new CompileOptions({checkReuse: true});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);
@@ -1464,6 +1467,6 @@ class WarmEditCatalogueMain {
 	static function swap(text:String, from:String, to:String):String {
 		if (!text.contains(from))
 			throw 'the catalogue edits "$from", which its program does not contain';
-		return StringTools.replace(text, from, to);
+		return text.replace(from, to);
 	}
 }

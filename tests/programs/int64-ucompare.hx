@@ -1,4 +1,4 @@
-import haxe.Int64;
+import std.Int64;
 
 // Int64.ucompare orders the words as unsigned: a negative value is above every non-negative one, and equal words compare
 // equal; Int64.compare keeps the signed order.

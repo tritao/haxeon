@@ -56,9 +56,6 @@ typedef BuildOptions = {
 	/** `--no-inline`: compile without inlining, whatever the project's `inline` says, as a check that code does not rely on it. */
 	final noInline:Bool;
 
-	/** `--compat=haxe` / `--no-compat=haxe`: override the project's Haxe 4 compatibility setting (ADR 0047); null keeps the manifest's. */
-	final compatHaxe:Null<Bool>;
-
 	/** `--frozen-ffi`: fail fast if any declarative `[[ffi.audit]]` `.hxi` is stale instead of regenerating it. */
 	final frozenFfi:Bool;
 
@@ -189,13 +186,6 @@ class CliBuildOptions {
 		return Cli.resolvePath(value, Files.workingDirectory().toString());
 	}
 
-	/** A `--compat` / `--no-compat` value: currently only `"haxe"`. */
-	static function parseCompatOption(option:String, value:String, enabled:Bool):Bool {
-		if (value != "haxe")
-			throw new UsageError('Option "$option" takes haxe, not "$value"');
-		return enabled;
-	}
-
 	/** A `--build-cache` value: `"off"`, `"on"` (for default build cache), or a directory path. */
 	static function parseCacheOption(option:String, value:String, allowOn:Bool):Null<String> {
 		if (value.isEmpty())
@@ -231,7 +221,6 @@ class CliBuildOptions {
 			quiet = false,
 			compilerOnly = false,
 			noInline = false,
-			compatHaxe:Null<Bool> = null,
 			frozenFfi = false,
 			buildCache:Null<String> = null,
 			gradleInputs:Null<String> = null,
@@ -278,19 +267,7 @@ class CliBuildOptions {
 				frozenFfi = true;
 			else if (argument == "--warnings-as-errors")
 				warningsAsErrors = true;
-			else if (argument.startsWith("--compat="))
-				compatHaxe = parseCompatOption("--compat", argument.removePrefix("--compat="), true);
-			else if (argument == "--compat") {
-				if (index >= arguments.length)
-					throw new UsageError('Option "$argument" requires a value');
-				compatHaxe = parseCompatOption(argument, arguments[index++], true);
-			} else if (argument.startsWith("--no-compat="))
-				compatHaxe = parseCompatOption("--no-compat", argument.removePrefix("--no-compat="), false);
-			else if (argument == "--no-compat") {
-				if (index >= arguments.length)
-					throw new UsageError('Option "$argument" requires a value');
-				compatHaxe = parseCompatOption(argument, arguments[index++], false);
-			} else if (argument.startsWith("--build-cache="))
+			else if (argument.startsWith("--build-cache="))
 				buildCache = parseCacheOption("--build-cache", argument.removePrefix("--build-cache="), true);
 			else if (argument == "--build-cache") {
 				if (index >= arguments.length)
@@ -481,7 +458,6 @@ class CliBuildOptions {
 			quiet: quiet,
 			compilerOnly: compilerOnly,
 			noInline: noInline,
-			compatHaxe: compatHaxe,
 			frozenFfi: frozenFfi,
 			buildCache: buildCache,
 			gradleInputs: gradleInputs,
@@ -514,7 +490,7 @@ class CliBuildOptions {
 	 * `haxeon build`, with these set.
 	 */
 	public static function programOptions(buildMode:String, verbosity:Verbosity, timings:Bool, quiet:Bool,
-			runtimeArguments:Array<String>, ?compatHaxe:Bool):BuildOptions
+			runtimeArguments:Array<String>):BuildOptions
 		return {
 			projectPath: ".",
 			target: null,
@@ -538,7 +514,6 @@ class CliBuildOptions {
 			quiet: quiet,
 			compilerOnly: false,
 			noInline: false,
-			compatHaxe: compatHaxe,
 			frozenFfi: false,
 			buildCache: null,
 			gradleInputs: null,

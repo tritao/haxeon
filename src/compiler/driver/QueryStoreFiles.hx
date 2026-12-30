@@ -271,10 +271,10 @@ class QueryStoreFiles {
 			try {
 				compiler.core.DiskFiles.rename(from, to);
 				return;
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				if (++attempt >= 50)
 					throw error;
-				Sys.sleep(0.01);
+				Clock.sleep(0.01);
 			}
 		}
 	}

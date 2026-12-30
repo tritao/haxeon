@@ -170,7 +170,7 @@ function main():Int {
 }
 ');
 
-		Sys.println("PASS: Any is an opaque top type with implicit @:from, no untyped access or implicit downcast");
+		println("PASS: Any is an opaque top type with implicit @:from, no untyped access or implicit downcast");
 	}
 
 	static function expectRejected(label:String, source:String):Void {

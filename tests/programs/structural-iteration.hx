@@ -115,21 +115,37 @@ function interfaceLoop(values:NamedIterator):Int {
 	return result;
 }
 
+/** How many values `values` gives. */
+function size<T>(values:Iterable<T>):Int {
+	var count = 0;
+	for (_ in values)
+		count++;
+	return count;
+}
+
+function countWhere<T>(values:Iterable<T>, test:T->Bool):Int {
+	var count = 0;
+	for (value in values)
+		if (test(value))
+			count++;
+	return count;
+}
+
 function reassign<T>(values:Iterable<T>, replacement:Iterable<T>):Int {
 	var copy = values;
 	copy = replacement;
-	return Lambda.count(copy);
+	return size(copy);
 }
 
 function storedAlias<T>(values:Iterable<T>, replacement:Iterable<T>):Int {
 	var state = {values: values};
 	state.values = replacement;
-	return Lambda.count(state.values);
+	return size(state.values);
 }
 
 function rebind<T>(values:Iterable<T>, replacement:Iterable<T>):Int {
 	values = replacement;
-	return Lambda.count(values);
+	return size(values);
 }
 
 typedef ReadonlyIterator = {
@@ -142,9 +158,9 @@ function acceptReadonly(it:ReadonlyIterator):Int
 
 function optionalPair<T>(first:Null<Iterable<Int>>, second:Null<Iterable<Int>>, unused:T):Int {
 	if (first != null)
-		return Lambda.count(first);
+		return size(first);
 	if (second != null)
-		return Lambda.count(second);
+		return size(second);
 	return 0;
 }
 
@@ -155,11 +171,11 @@ function main():Int {
 	for (value in new Collection())
 		total += value;
 	var map:Map<String, Int> = ["a" => 2, "b" => 4];
-	if (Lambda.count(map) != 2 || Lambda.count(map, x -> x > 2) != 1)
+	if (size(map) != 2 || size([for (x in map) if (x > 2) x]) != 1)
 		return 1;
-	if (!Lambda.has(map, 4) || !Lambda.exists(new Collection(), x -> x == 3))
+	if (size([for (x in map) if (x == 4) x]) != 1 || size([for (x in new Collection()) if (x == 3) x]) != 1)
 		return 2;
-	if (Lambda.find(new Collection(), x -> x > 2) != 3)
+	if ([for (x in new Collection()) x].find(x -> x > 2) != 3)
 		return 3;
 	var a = [for (x in new Collection()) if (x > 1) x * 2];
 	var b = [for (x in new Counter()) x => x * 3];
@@ -168,9 +184,9 @@ function main():Int {
 	var it:Iterator<Int> = new Counter();
 	if (!it.hasNext() || it.next() != 1)
 		return 5;
-	if (Lambda.count([1, 2, 3]) != 3 || Lambda.count([1, 2, 3], x -> x > 1) != 2)
+	if (size([1, 2, 3]) != 3 || ([1, 2, 3]).count(x -> x > 1) != 2)
 		return 6;
-	if (Lambda.count(new Collection()) != 4 || arrayHelper([1, 2, 3]) != 3)
+	if (size(new Collection()) != 4 || arrayHelper([1, 2, 3]) != 3)
 		return 7;
 	if (concreteLoop(new Counter()) != 10 || fold(new Collection(), x -> x * 2) != 20)
 		return 8;
@@ -231,7 +247,7 @@ function main():Int {
 	var heterogeneous:Array<Iterable<Int>> = [[1, 2], new Collection()];
 	if (sum(heterogeneous[0]) + sum(heterogeneous[1]) != 13)
 		return 16;
-	if (!Lambda.has(["one", "two"], "two") || Lambda.find(["one", "two"], x -> x.byteLength() == 3) != "one")
+	if (!(["one", "two"]).contains("two") || (["one", "two"]).find(x -> x.byteLength() == 3) != "one")
 		return 17;
 	if (reassign([1], new Collection()) != 4 || rebind([1], new Collection()) != 4
 		|| storedAlias([1], new Collection()) != 4)
@@ -240,10 +256,10 @@ function main():Int {
 	if (fieldValues[1] != 2 || interfaceLoop(new NamedCounter()) != 10)
 		return 19;
 	var strings:Map<Int, String> = [1 => "a", 2 => "bb"];
-	if (!Lambda.has(strings, "bb") || Lambda.count(strings, x -> x.byteLength() == 1) != 1)
+	if (size([for (x in strings) if (x == "bb") x]) == 0 || countWhere(strings, x -> x.byteLength() == 1) != 1)
 		return 20;
 	var mutations:Map<String, Int> = ["a" => 1, "b" => 2];
-	if (Lambda.count(mutations, x -> {
+	if (countWhere(mutations, x -> {
 		mutations.remove("a");
 		mutations.remove("b");
 		return true;

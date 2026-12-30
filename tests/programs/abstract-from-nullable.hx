@@ -70,5 +70,5 @@ function main():Int {
 	if (Counters.conversions != 3)
 		return 4;
 	var left = new Source(10), right = new Source(32);
-	return Std.int(sum(left, right));
+	return Math.trunc(sum(left, right));
 }

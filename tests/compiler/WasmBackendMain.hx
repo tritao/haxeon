@@ -49,7 +49,7 @@ import compiler.ir.analysis.IrReachability;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.pipeline.TargetProfile;
-import sys.io.File;
+import platform.HostFiles;
 
 class WasmBackendMain {
 	static final scalarScratch = new compiler.ir.IrPassScratch();
@@ -71,7 +71,8 @@ class WasmBackendMain {
 					developmentMetadata: false
 				}).bytes;
 			var text = bytes.toHex(),
-				prefix = haxe.io.Bytes.ofString(compiler.backend.wasm.WasmClosureAdapterSupport.ADAPTER_PREFIX).toHex();
+				prefix =
+					std.bytes.Bytes.ofString(compiler.backend.wasm.WasmClosureAdapterSupport.ADAPTER_PREFIX).toHex();
 			var adapters = text.split(prefix).length - 1;
 			// The entry's own closures have a few signatures more.
 			if (adapters < signatures || adapters > signatures * 2)
@@ -115,7 +116,7 @@ class WasmBackendMain {
 			debugNames: true,
 			developmentMetadata: false
 		}).bytes;
-		if (bytes.toHex().split(haxe.io.Bytes.ofString("__haxeon_array_push_").toHex()).length < 4)
+		if (bytes.toHex().split(std.bytes.Bytes.ofString("__haxeon_array_push_").toHex()).length < 4)
 			throw "A dynamic array push must call a function for each element storage";
 	}
 
@@ -200,8 +201,8 @@ class WasmBackendMain {
 					_ -> 0);
 				for (row in IrRows.of(fn, IrOpcode.ValueInit)) {
 					var out = fn.body.value(fn.body.output(row));
-					if (StringTools.startsWith(compiler.ir.IrTypeTools.valueObjectName(out.type),
-						compiler.ir.passes.nullability.IrOptionalScalarFlow.WRAPPER)
+					if (compiler.ir.IrTypeTools.valueObjectName(out.type)
+						.startsWith(compiler.ir.passes.nullability.IrOptionalScalarFlow.WRAPPER)
 						&& locals.get(out) == null)
 						throw "optional value place still allocates in the Wasm GC scalar clone";
 				}
@@ -236,7 +237,7 @@ class WasmBackendMain {
 					var out = fn.body.value(fn.body.output(row)),
 						name = compiler.ir.IrTypeTools.valueObjectName(out.type);
 					if ((name == "V"
-						|| StringTools.startsWith(name, compiler.ir.passes.nullability.IrOptionalScalarFlow.WRAPPER))
+						|| name.startsWith(compiler.ir.passes.nullability.IrOptionalScalarFlow.WRAPPER))
 						&& locals.get(out) == null)
 						throw "nullable value equality still allocates on Wasm GC";
 				}
@@ -416,10 +417,11 @@ class WasmBackendMain {
 			result: RawPtr,
 			blocking: true
 		});
-		File.saveBytes(SuiteOutput.path("wasm-gc-raw-pointer.wasm"), new WasmBackend().compile(rawPointerProgram, {
-			target: WasmGc,
-			debugNames: true
-		}).bytes);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-gc-raw-pointer.wasm"),
+			new WasmBackend().compile(rawPointerProgram, {
+				target: WasmGc,
+				debugNames: true
+			}).bytes);
 		var generatedNativeBuilder = new IrBuilder(),
 			generatedNativeArgument = generatedNativeBuilder.toDyn(generatedNativeBuilder.constFloat(1.5));
 		generatedNativeBuilder.call("__std_string", [generatedNativeArgument], Bytes);
@@ -693,7 +695,7 @@ class WasmBackendMain {
 		if (patchArtifact.bytes.length < 8 || patchEntries.length != 1 || patchEntries[0].name != "Main.main"
 			|| patchArtifact.changed.length != 1)
 			throw "Wasm patch compilation must produce a validated replacement artifact";
-		var stringEquality = Frontend.compile(sys.io.File.getContent("tests/programs/string-null-equality.hx"));
+		var stringEquality = Frontend.compile(HostFiles.readText("tests/programs/string-null-equality.hx"));
 		if (new IrInterpreter(stringEquality).run("Main.main") != 42)
 			throw "The SSA interpreter must distinguish null from empty and literal null strings";
 		var objectBytes = objectProgram();
@@ -717,7 +719,7 @@ class WasmBackendMain {
 			.run("Main.main") != 42)
 			throw "The SSA interpreter must preserve inherited object fields";
 		var first = compile("function main():Int return 40 + 2;");
-		var neutralProgram = Frontend.compile(File.getContent("tests/programs/wasm-runtime-neutral.hx"), "wasm32"),
+		var neutralProgram = Frontend.compile(HostFiles.readText("tests/programs/wasm-runtime-neutral.hx"), "wasm32"),
 			neutralProfile = new WasmBackend().compile(neutralProgram, {
 				target: Wasm32,
 				debugNames: true,
@@ -734,7 +736,7 @@ class WasmBackendMain {
 			|| !containsBytes(neutralProfile, "fuel_charge")
 			|| !containsBytes(neutralProfile, "haxeon.gc.roots"))
 			throw "Runtime-neutral Wasm omitted its profile identity, fuel ABI or precise-GC roots, or retained exception tags";
-		File.saveBytes(SuiteOutput.path("wasm-runtime-neutral-profile.wasm"), neutralProfile);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-runtime-neutral-profile.wasm"), neutralProfile);
 		var int64FlagsBuilder = new IrBuilder(),
 			highWord = int64FlagsBuilder.constInt(-2147483648),
 			zeroWord = int64FlagsBuilder.constInt(0),
@@ -876,45 +878,46 @@ class WasmBackendMain {
 			compile("class Adder { public function new() {} public function add(value:Int):Int return value + 1; } function main():Int { var adder = new Adder(); var fn = adder.add; return fn(41); }");
 		var virtualCall =
 			compile("interface Adder { function add(value:Int):Int; } class Concrete implements Adder { public function new() {} public function add(value:Int):Int return value + 1; } function main():Int { var adder:Adder = new Concrete(); return adder.add(41); }");
-		File.saveBytes(SuiteOutput.path("wasm-backend-test.wasm"), first);
-		File.saveBytes(SuiteOutput.path("wasm-backend-branch.wasm"), branch);
-		File.saveBytes(SuiteOutput.path("wasm-backend-loop.wasm"), loop);
-		File.saveBytes(SuiteOutput.path("wasm-backend-object.wasm"), objectBytes);
-		File.saveBytes(SuiteOutput.path("wasm-backend-array.wasm"), array);
-		File.saveBytes(SuiteOutput.path("wasm-backend-float-array.wasm"), floatArray);
-		File.saveBytes(SuiteOutput.path("wasm-backend-array-ops.wasm"), arrayOps);
-		File.saveBytes(SuiteOutput.path("wasm-backend-array-mutation.wasm"), arrayMutation);
-		File.saveBytes(SuiteOutput.path("wasm-backend-string.wasm"), string);
-		File.saveBytes(SuiteOutput.path("wasm-backend-string-ops.wasm"), stringOps);
-		File.saveBytes(SuiteOutput.path("wasm-backend-std-string.wasm"), stdString);
-		File.saveBytes(SuiteOutput.path("wasm-backend-std-string-i64.wasm"), stdStringInt64);
-		File.saveBytes(SuiteOutput.path("wasm-backend-method.wasm"), method);
-		File.saveBytes(SuiteOutput.path("wasm-backend-global.wasm"), global);
-		File.saveBytes(SuiteOutput.path("wasm-backend-float-global.wasm"), floatGlobal);
-		File.saveBytes(SuiteOutput.path("wasm-backend-enum.wasm"), enumValue);
-		File.saveBytes(SuiteOutput.path("wasm-backend-float-enum.wasm"), floatEnum);
-		File.saveBytes(SuiteOutput.path("wasm-backend-inherited-field.wasm"), inheritedField);
-		File.saveBytes(SuiteOutput.path("wasm-backend-large-array.wasm"), largeArray);
-		File.saveBytes(SuiteOutput.path("wasm-backend-closure.wasm"), closure);
-		File.saveBytes(SuiteOutput.path("wasm-backend-instance-closure.wasm"), instanceClosure);
-		File.saveBytes(SuiteOutput.path("wasm-backend-virtual.wasm"), virtualCall);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-test.wasm"), first);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-branch.wasm"), branch);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-loop.wasm"), loop);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-object.wasm"), objectBytes);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-array.wasm"), array);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-float-array.wasm"), floatArray);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-array-ops.wasm"), arrayOps);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-array-mutation.wasm"), arrayMutation);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-string.wasm"), string);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-string-ops.wasm"), stringOps);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-std-string.wasm"), stdString);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-std-string-i64.wasm"), stdStringInt64);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-method.wasm"), method);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-global.wasm"), global);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-float-global.wasm"), floatGlobal);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-enum.wasm"), enumValue);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-float-enum.wasm"), floatEnum);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-inherited-field.wasm"), inheritedField);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-large-array.wasm"), largeArray);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-closure.wasm"), closure);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-instance-closure.wasm"), instanceClosure);
+		HostFiles.writeBytes(SuiteOutput.path("wasm-backend-virtual.wasm"), virtualCall);
 		validateGcModelRejectsInvalidModules();
-		File.saveBytes(SuiteOutput.path("wasm-gc-model.wasm"), compileGcTypeModel());
-		File.saveBytes(SuiteOutput.path("wasm-eh-try-table.wasm"), compileTryTableProgram());
-		File.saveBytes(SuiteOutput.path("wasm-gc-type-plan.wasm"), compileGcTypePlan());
-		File.saveBytes(SuiteOutput.path("wasm-gc-objects.wasm"), compileGcObjectProgram());
-		File.saveBytes(SuiteOutput.path("wasm-gc-arrays.wasm"), compileGcArrayProgram());
-		File.saveBytes(SuiteOutput.path("wasm-gc-enums.wasm"), compileGcEnumProgram());
-		File.saveBytes(SuiteOutput.path("wasm-gc-closures.wasm"), compileGcClosureProgram());
-		File.saveBytes(SuiteOutput.path("wasm-gc-dynamic.wasm"), compileGcDynamicProgram());
-		File.saveBytes(SuiteOutput.path("wasm-gc-native-pointer-reflect.wasm"), compileGcNativePointerReflectProgram());
-		File.saveBytes(SuiteOutput.path("wasm-gc-exceptions.wasm"), compileGcExceptionProgram());
-		File.saveBytes(SuiteOutput.path("wasm-gc-strings.wasm"), compileGcStringProgram());
-		Sys.println("PASS: Wasm scalar backend");
+		HostFiles.writeBytes(SuiteOutput.path("wasm-gc-model.wasm"), compileGcTypeModel());
+		HostFiles.writeBytes(SuiteOutput.path("wasm-eh-try-table.wasm"), compileTryTableProgram());
+		HostFiles.writeBytes(SuiteOutput.path("wasm-gc-type-plan.wasm"), compileGcTypePlan());
+		HostFiles.writeBytes(SuiteOutput.path("wasm-gc-objects.wasm"), compileGcObjectProgram());
+		HostFiles.writeBytes(SuiteOutput.path("wasm-gc-arrays.wasm"), compileGcArrayProgram());
+		HostFiles.writeBytes(SuiteOutput.path("wasm-gc-enums.wasm"), compileGcEnumProgram());
+		HostFiles.writeBytes(SuiteOutput.path("wasm-gc-closures.wasm"), compileGcClosureProgram());
+		HostFiles.writeBytes(SuiteOutput.path("wasm-gc-dynamic.wasm"), compileGcDynamicProgram());
+		HostFiles.writeBytes(SuiteOutput.path("wasm-gc-native-pointer-reflect.wasm"),
+			compileGcNativePointerReflectProgram());
+		HostFiles.writeBytes(SuiteOutput.path("wasm-gc-exceptions.wasm"), compileGcExceptionProgram());
+		HostFiles.writeBytes(SuiteOutput.path("wasm-gc-strings.wasm"), compileGcStringProgram());
+		println("PASS: Wasm scalar backend");
 	}
 
-	static function compileGcObjectProgram():haxe.io.Bytes {
-		var source = File.getContent("tests/programs/wasm-gc-objects.hx"),
+	static function compileGcObjectProgram():std.bytes.Bytes {
+		var source = HostFiles.readText("tests/programs/wasm-gc-objects.hx"),
 			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
 				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
@@ -929,8 +932,8 @@ class WasmBackendMain {
 		return bytes;
 	}
 
-	static function compileGcArrayProgram():haxe.io.Bytes {
-		var source = File.getContent("tests/programs/wasm-gc-arrays.hx"),
+	static function compileGcArrayProgram():std.bytes.Bytes {
+		var source = HostFiles.readText("tests/programs/wasm-gc-arrays.hx"),
 			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
 				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
@@ -945,8 +948,8 @@ class WasmBackendMain {
 		return bytes;
 	}
 
-	static function compileGcEnumProgram():haxe.io.Bytes {
-		var source = File.getContent("tests/programs/wasm-gc-enums.hx"),
+	static function compileGcEnumProgram():std.bytes.Bytes {
+		var source = HostFiles.readText("tests/programs/wasm-gc-enums.hx"),
 			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
 				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
@@ -961,8 +964,8 @@ class WasmBackendMain {
 		return bytes;
 	}
 
-	static function compileGcClosureProgram():haxe.io.Bytes {
-		var source = File.getContent("tests/programs/wasm-gc-closures.hx"),
+	static function compileGcClosureProgram():std.bytes.Bytes {
+		var source = HostFiles.readText("tests/programs/wasm-gc-closures.hx"),
 			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
 				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
@@ -977,8 +980,8 @@ class WasmBackendMain {
 		return bytes;
 	}
 
-	static function compileGcDynamicProgram():haxe.io.Bytes {
-		var source = File.getContent("tests/programs/wasm-gc-dynamic.hx"),
+	static function compileGcDynamicProgram():std.bytes.Bytes {
+		var source = HostFiles.readText("tests/programs/wasm-gc-dynamic.hx"),
 			program = Frontend.compile(source, "wasm-gc");
 		var bytes = new WasmBackend().compile(program, {target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
@@ -993,8 +996,8 @@ class WasmBackendMain {
 		return bytes;
 	}
 
-	static function compileGcNativePointerReflectProgram():haxe.io.Bytes {
-		var source = File.getContent("tests/programs/wasm-gc-native-pointer-reflect.hx"),
+	static function compileGcNativePointerReflectProgram():std.bytes.Bytes {
+		var source = HostFiles.readText("tests/programs/wasm-gc-native-pointer-reflect.hx"),
 			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
 				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
@@ -1009,8 +1012,8 @@ class WasmBackendMain {
 		return bytes;
 	}
 
-	static function compileGcExceptionProgram():haxe.io.Bytes {
-		var source = File.getContent("tests/programs/wasm-gc-exceptions.hx"),
+	static function compileGcExceptionProgram():std.bytes.Bytes {
+		var source = HostFiles.readText("tests/programs/wasm-gc-exceptions.hx"),
 			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
 				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
@@ -1025,8 +1028,8 @@ class WasmBackendMain {
 		return bytes;
 	}
 
-	static function compileGcStringProgram():haxe.io.Bytes {
-		var source = File.getContent("tests/programs/wasm-gc-strings.hx"),
+	static function compileGcStringProgram():std.bytes.Bytes {
+		var source = HostFiles.readText("tests/programs/wasm-gc-strings.hx"),
 			program = Frontend.compile(source, "wasm-gc");
 		var bytes = new WasmBackend().compile(program, {target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
@@ -1041,7 +1044,7 @@ class WasmBackendMain {
 		return bytes;
 	}
 
-	static function compileGcTypePlan():haxe.io.Bytes {
+	static function compileGcTypePlan():std.bytes.Bytes {
 		var program = new IrProgram("main");
 		program.interfaces.push({
 			name: "Readable",
@@ -1255,7 +1258,7 @@ class WasmBackendMain {
 			default: false;
 		};
 
-	static function compileGcTypeModel():haxe.io.Bytes {
+	static function compileGcTypeModel():std.bytes.Bytes {
 		var module = new WasmModule("WasmGcModelMain"),
 			nodeType:WasmSubtype = {
 				finalType: false,
@@ -1423,7 +1426,7 @@ class WasmBackendMain {
 		return WasmEncoder.encode(module);
 	}
 
-	static function compileTryTableProgram():haxe.io.Bytes {
+	static function compileTryTableProgram():std.bytes.Bytes {
 		var module = new WasmModule("WasmTryTableMain"),
 			tagType = module.typeIndex({parameters: [I32], results: []}),
 			signature:WasmFunctionType = {parameters: [], results: [I32]},
@@ -1541,7 +1544,7 @@ class WasmBackendMain {
 			throw message;
 	}
 
-	static function objectProgram():haxe.io.Bytes {
+	static function objectProgram():std.bytes.Bytes {
 		var builder = new IrBuilder(),
 			object = builder.newObject("Box"),
 			value = builder.constInt(42);
@@ -1576,7 +1579,7 @@ class WasmBackendMain {
 		return program;
 	}
 
-	static function compile(source:String):haxe.io.Bytes {
+	static function compile(source:String):std.bytes.Bytes {
 		var result = new WasmBackend().compile(Frontend.compile(source, "wasm32"), {target: Wasm32, debugNames: true});
 		if (result.bytes.length < 8 || result.bytes.get(0) != 0 || result.bytes.get(1) != 97
 			|| result.bytes.get(2) != 115 || result.bytes.get(3) != 109)
@@ -1615,11 +1618,11 @@ class WasmBackendMain {
 	static function verifyIcfAndWriteS64():Void {
 		// 1. WasmEncoder.writeS64 must handle values outside signed 32-bit Int range without Int64.toInt overflow.
 		var voidType:WasmFunctionType = {parameters: [], results: [I64]};
-		var s64Cases:Array<{value:haxe.Int64, expected:String}> = [
-			{value: haxe.Int64.make(1, 0), expected: "004280808080100b"},
-			{value: haxe.Int64.make(-1, 0), expected: "004280808080700b"},
-			{value: haxe.Int64.make(0x7fffffff, 0xffffffff), expected: "0042ffffffffffffffffff000b"},
-			{value: haxe.Int64.make(0x80000000, 0), expected: "00428080808080808080807f0b"}
+		var s64Cases:Array<{value:Int64, expected:String}> = [
+			{value: std.Int64.make(1, 0), expected: "004280808080100b"},
+			{value: std.Int64.make(-1, 0), expected: "004280808080700b"},
+			{value: std.Int64.make(0x7fffffff, 0xffffffff), expected: "0042ffffffffffffffffff000b"},
+			{value: std.Int64.make(0x80000000, 0), expected: "00428080808080808080807f0b"}
 		];
 		for (entry in s64Cases) {
 			var actual = WasmEncoder.encodeFunctionBody(new WasmFunction("s64", voidType, [],
@@ -1674,8 +1677,8 @@ class WasmBackendMain {
 			throw "Wasm ICF test setup error";
 	}
 
-	static function containsBytes(bytes:haxe.io.Bytes, value:String):Bool {
-		var wanted = haxe.io.Bytes.ofString(value);
+	static function containsBytes(bytes:std.bytes.Bytes, value:String):Bool {
+		var wanted = std.bytes.Bytes.ofString(value);
 		for (start in 0...bytes.length - wanted.length + 1) {
 			var found = true;
 			for (offset in 0...wanted.length)
@@ -1689,7 +1692,7 @@ class WasmBackendMain {
 		return false;
 	}
 
-	static function hasSection(bytes:haxe.io.Bytes, wanted:Int):Bool {
+	static function hasSection(bytes:std.bytes.Bytes, wanted:Int):Bool {
 		var offset = 8;
 		while (offset < bytes.length) {
 			var id = bytes.get(offset++), size = 0, shift = 0, byte:Int;

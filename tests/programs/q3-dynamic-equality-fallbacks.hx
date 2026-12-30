@@ -15,10 +15,10 @@ function main():Int {
 	var a:Dynamic = Q3Ordinary.Item(7),
 		b:Dynamic = Q3Ordinary.Item(7),
 		c:Dynamic = Q3Ordinary.Item(8);
-	if (!(a == b) || a == c || !Type.enumEq(a, b) || Type.enumEq(a, c))
+	if (!(a == b) || a == c || !runtime.EnumOf.enumEq(a, b) || runtime.EnumOf.enumEq(a, c))
 		return 1;
 	var x:Dynamic = Q3Custom.Item(1), y:Dynamic = Q3Custom.Item(2);
-	if (!(x == y) || Type.enumEq(x, y))
+	if (!(x == y) || runtime.EnumOf.enumEq(x, y))
 		return 2;
 	var first:Dynamic = new Q3Identity(),
 		alias:Dynamic = first,

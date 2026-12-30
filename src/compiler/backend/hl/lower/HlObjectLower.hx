@@ -10,6 +10,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
+import runtime.ValueText;
 
 /** Object and enum layout: fields, constructors and field reads. */
 @:allow(compiler.backend.hl.lower)
@@ -195,7 +196,7 @@ class HlObjectLower {
 				break;
 			if (descriptor.base == null)
 				throw new HlMissingEntity('Unknown IR field "$typeName.$name"');
-			owner = Std.string(descriptor.base);
+			owner = ValueText.of(descriptor.base);
 			ownerId = SymbolTable.intern(owner);
 		}
 		var index = lower.symbols.objectFieldIndex(owner, name);
@@ -234,7 +235,7 @@ class HlObjectLower {
 		if (field != null)
 			return compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout);
 		return descriptor.base == null
-			? null : objectFieldNativeLayoutForType(lower, Std.string(descriptor.base), name);
+			? null : objectFieldNativeLayoutForType(lower, ValueText.of(descriptor.base), name);
 	}
 
 	/** Whether `name`, the type of `value`, is a value object: one other objects hold inline, not a reference. */

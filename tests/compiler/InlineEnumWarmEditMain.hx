@@ -5,6 +5,7 @@ import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.ir.IrSymbol;
 import compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumLoweringPass;
+import runtime.ValueText;
 
 /**
  * Inline enum storage is a summary (which enums are stored inline, and each one's layout) and a rewrite of each function that
@@ -38,18 +39,18 @@ class InlineEnumWarmEditMain {
 	static function main():Void {
 		var failures:Array<String> = [];
 		edit(failures, "a body edit that changes no enum", files -> files.set("Plain.hx",
-			StringTools.replace(plainSource, "n + 1", "n + 2")), ["Plain.next"], [
+			plainSource.replace("n + 1", "n + 2")), ["Plain.next"], [
 				"Area.of",
 				"Volume.of"
 			], true);
 		edit(failures, "an edit of one enum's cases", files -> {
-			files.set("Tone.hx", StringTools.replace(toneSource, "echo:Int); }", "echo:Int); Muted(echo:Int); }"));
+			files.set("Tone.hx", toneSource.replace("echo:Int); }", "echo:Int); Muted(echo:Int); }"));
 			files.set("Volume.hx",
-				StringTools.replace(volumeSource, "level + echo; }", "level + echo; case Muted(echo): echo; }"));
+				volumeSource.replace("level + echo; }", "level + echo; case Muted(echo): echo; }"));
 		}, ["Volume.of"], ["Area.of", "Plain.next"], false);
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build lowers again only the functions that read an inline enum summary that changed, against last build's setup while the declarations are the same");
+		println("PASS: a warm build lowers again only the functions that read an inline enum summary that changed, against last build's setup while the declarations are the same");
 	}
 
 	/**
@@ -63,7 +64,7 @@ class InlineEnumWarmEditMain {
 			try {
 				var files = initialSources(), session = newCompiler(files, check), first = session.compile("Main");
 				for (name in ["Shape", "Tone"])
-					if (!Lambda.exists(first.ir.enums, entry -> entry.name == name && entry.inlineStorage != null))
+					if (!first.ir.enums.any(entry -> entry.name == name && entry.inlineStorage != null))
 						throw 'the enum $name is not stored inline';
 				var setup = session.sessionScope.stageMemos.inlineEnumSetup.value(0);
 				if (setup == null)
@@ -91,15 +92,14 @@ class InlineEnumWarmEditMain {
 							throw '$name was lowered again, though no inline enum it names changed';
 				}
 			} catch (error:Dynamic) {
-				failures.push(label + (check ? ", checked" : "") + ": " + Std.string(error));
+				failures.push(label + (check ? ", checked" : "") + ": " + ValueText.of(error));
 			}
 	}
 
 	/** Whether the inline enum lowering of the function of `warm`'s program named `name` was made after revision `before`. */
 	static function loweredSince(session:Compiler, warm:CompileResult, name:String, before:Int):Bool {
-		var fn = Lambda.find(warm.ir.functions,
-			fn -> fn.name == name || StringTools.endsWith(fn.name, "." + name)
-			|| StringTools.endsWith(fn.name, ":" + name));
+		var fn = warm.ir.functions.find(fn -> fn.name == name || fn.name.endsWith("." + name)
+			|| fn.name.endsWith(":" + name));
 		if (fn == null)
 			throw 'the program has no function $name';
 		var memos = session.sessionScope.stageMemos.stage(IrInlineEnumLoweringPass.STAGE).functions,

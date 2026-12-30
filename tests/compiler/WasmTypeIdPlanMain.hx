@@ -7,6 +7,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIdentity;
+import runtime.ValueText;
 
 class WasmTypeIdPlanMain {
 	static function main():Void run();
@@ -42,10 +43,10 @@ class WasmTypeIdPlanMain {
 				throw "type ID patch fixture unexpectedly changes the semantic ABI";
 			var base = backend.compilePatchBase(previous, options), rejected = false;
 			try backend.compilePatch(base.state, next, ["main"], options) catch (error:Dynamic)
-				rejected = Std.string(error) == "Wasm patch rejected by runtime type identity: live type IDs changed";
+				rejected = ValueText.of(error) == "Wasm patch rejected by runtime type identity: live type IDs changed";
 			if (!rejected) throw 'Wasm $target patch did not preserve the emitted runtime type IDs';
 		}
-		Sys.println("PASS: Wasm runtime type ID plans resolve collisions deterministically");
+		println("PASS: Wasm runtime type ID plans resolve collisions deterministically");
 	}
 
 	static function patchProgram(addCollision:Bool):IrProgram {

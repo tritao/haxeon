@@ -2,8 +2,16 @@ class Main {
 	static function main():Void {
 		final milliseconds = Duration.toMilliseconds(3);
 		#if verbose
-		Sys.println("Duration:");
+		say("Duration:");
 		#end
-		Sys.println('$milliseconds ms');
+		say('$milliseconds ms');
+	}
+
+	static function say(line:String):Void {
+		#if haxeon
+		println(line);
+		#else
+		Sys.println(line);
+		#end
 	}
 }

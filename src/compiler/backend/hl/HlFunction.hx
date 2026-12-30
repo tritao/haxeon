@@ -498,7 +498,7 @@ class HlFunction {
 			referencedSlotList = EMPTY_SLOTS;
 			return EMPTY_SLOTS;
 		}
-		var result:Null<Array<Int>> = null, seen:Null<haxe.ds.IntMap<Bool>> = null;
+		var result:Null<Array<Int>> = null, seen:Null<Map<Int, Bool>> = null;
 		inline function addSlot(slot:Int):Void {
 			if (result == null) {
 				result = [slot];
@@ -507,7 +507,7 @@ class HlFunction {
 					result.push(slot);
 			} else {
 				if (seen == null) {
-					seen = new haxe.ds.IntMap();
+					seen = new Map<Int, Bool>();
 					for (existing in result)
 						seen.set(existing, true);
 				}

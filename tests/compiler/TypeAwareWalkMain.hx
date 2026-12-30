@@ -24,7 +24,7 @@ class TypeAwareWalkMain {
 		typedOperation();
 		nativeCreatedClass();
 		declarationOnly();
-		Sys.println("PASS: type-aware walk: dynamic sites over created types, interface calls over created implementors, typed operations need a provider");
+		println("PASS: type-aware walk: dynamic sites over created types, interface calls over created implementors, typed operations need a provider");
 	}
 
 	static function expect(condition:Bool, message:String):Void {
@@ -101,7 +101,7 @@ class TypeAwareWalkMain {
 		db.newRevision(false);
 		walk.clear();
 		var cleared = db.save("walk", false).bytes();
-		function restore(segments:Array<haxe.io.Bytes>):Null<Int> {
+		function restore(segments:Array<std.bytes.Bytes>):Null<Int> {
 			var reader = new compiler.query.QueryDatabase(), restored = register(reader);
 			expect(reader.load("walk", segments), "walk segments should load");
 			reader.newRevision(false);

@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.Compiler;
+import runtime.ValueText;
 
 /**
  * A warm build after the static extensions a module sees change gives the bytes of a fresh build of the same sources. Main's calls
@@ -80,13 +81,13 @@ class StaticExtensionsWarmEditMain {
 				files.set("shapes/Shape.hx",
 					"package shapes; @:using(ShapeTools) enum Shape { Dot; Line(length:Int); }");
 				files.set("Main.hx",
-					StringTools.replace(mainSource, "using Later;", "using Later; import shapes.Shape;"));
+					mainSource.replace("using Later;", "using Later; import shapes.Shape;"));
 				files.set("Shape.hx", "typedef Shape = shapes.Shape;");
 			},
 				files -> files.set("shapes/ShapeTools.hx",
 				"package shapes; class ShapeTools { public static function width(shape:Shape):Int return 6; }"));
 		edit(failures, "a module's using goes", files -> {
-			files.set("Main.hx", StringTools.replace(mainSource, "using Later;", ""));
+			files.set("Main.hx", mainSource.replace("using Later;", ""));
 			files.set("Tools.hx",
 				"class Tools {
 					public static function shout(s:String):String return s + \"!\";
@@ -98,7 +99,7 @@ class StaticExtensionsWarmEditMain {
 			files -> files.set("Later.hx", "class Later { public static function thrice(x:Int):Int return x * 3; }"));
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build after the static extensions change equals a fresh one");
+		println("PASS: a warm build after the static extensions change equals a fresh one");
 	}
 
 	/** Builds the program, applies `change` in the same session and builds again; the warm module must be the fresh one's bytes. */
@@ -123,7 +124,7 @@ class StaticExtensionsWarmEditMain {
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -142,7 +143,7 @@ class StaticExtensionsWarmEditMain {
 			if (warm != fresh)
 				throw 'the warm build reports ${warm == null ? "no error" : '"$warm"'} where a fresh one reports "$fresh"';
 		} catch (error:Dynamic) {
-			failures.push('$label: ${Std.string(error)}');
+			failures.push('$label: ${ValueText.of(error)}');
 		}
 	}
 
@@ -150,7 +151,7 @@ class StaticExtensionsWarmEditMain {
 		try
 			build()
 		catch (error:compiler.core.Diagnostic.CompileError)
-			return Std.string(error);
+			return ValueText.of(error);
 		return null;
 	}
 

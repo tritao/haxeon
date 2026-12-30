@@ -7,6 +7,7 @@ import platform.Console;
 import platform.HostFiles;
 import platform.ProcessStatus;
 import project.Sdk;
+import std.Exception;
 import std.process.Environment;
 import std.time.Clock;
 

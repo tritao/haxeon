@@ -1,4 +1,8 @@
 // A switch used as a value whose case ends in an `if` without `else`: the case is Void, and the next case parses.
+
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
+
 enum Value {
 	Flag(on:Bool);
 	Other;
@@ -20,6 +24,6 @@ class Main {
 		};
 		apply(Flag(false));
 		apply(Flag(true));
-		Sys.exit(hits == 1 ? 42 : 1);
+		exit(hits == 1 ? 42 : 1);
 	}
 }

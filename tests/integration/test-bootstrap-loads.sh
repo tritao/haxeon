@@ -32,10 +32,10 @@ compiles_add() {
 	fi
 }
 
-compiles_add "$repo_dir/bootstrap/compiler.hl" "bootstrap/compiler.hl" --root="$repo_dir/stdlib/compat"
+compiles_add "$repo_dir/bootstrap/compiler.hl" "bootstrap/compiler.hl"
 (cd "$repo_dir" && find src stdlib -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"
-if ! (cd "$repo_dir" && "$haxeon_hl" bootstrap/compiler.hl --build-mode=release --compat=haxe --entry=compiler.driver.CompilerMain \
-	--root=src --root=stdlib --root=stdlib/compat --sources-file="$work/sources.txt" --output="$work/compiler.hl") > "$work/build.log" 2>&1; then
+if ! (cd "$repo_dir" && "$haxeon_hl" bootstrap/compiler.hl --build-mode=release --entry=compiler.driver.CompilerMain \
+	--root=src --root=stdlib --sources-file="$work/sources.txt" --output="$work/compiler.hl") > "$work/build.log" 2>&1; then
 	tail -n 40 "$work/build.log" >&2
 	echo "FAIL: bootstrap/compiler.hl does not build the compiler from these sources; refresh it with scripts/haxeon dev bootstrap" >&2
 	exit 1

@@ -19,8 +19,8 @@ class Main {
 		var strings = new Bag<String>();
 		strings.add("x");
 		var text:String = strings.items[0];
-		Sys.println(first + ints.items[1]);
-		Sys.println(text + strings.count);
-		Sys.println(ints.count);
+		println(first + ints.items[1]);
+		println(text + strings.count);
+		println(ints.count);
 	}
 }

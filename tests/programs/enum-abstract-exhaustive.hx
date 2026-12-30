@@ -1,5 +1,7 @@
 // A switch expression over a closed enum abstract that covers every declared value needs no default, as one over an enum
 // does; a value outside the declared set throws instead of reaching the last arm.
+import runtime.ValueText;
+
 enum abstract Shape(Int) from Int {
 	var Circle = 1;
 	var Square = 2;
@@ -45,7 +47,7 @@ function main():Int {
 	try
 		sides(9)
 	catch (error:Dynamic)
-		unmatched = Std.string(error).utf8Bytes().indexOf("Unmatched") >= 0;
+		unmatched = ValueText.of(error).utf8Bytes().indexOf("Unmatched") >= 0;
 	if (!unmatched)
 		return 4;
 	if (corners(Square) != 4 || corners(Circle) != 0)
@@ -54,7 +56,7 @@ function main():Int {
 	try
 		corners(9)
 	catch (error:Dynamic)
-		skipped = Std.string(error).utf8Bytes().indexOf("Unmatched") >= 0;
+		skipped = ValueText.of(error).utf8Bytes().indexOf("Unmatched") >= 0;
 	if (!skipped)
 		return 6;
 	return 42;

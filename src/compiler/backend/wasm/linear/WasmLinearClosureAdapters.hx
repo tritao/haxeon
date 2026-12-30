@@ -101,7 +101,7 @@ class WasmLinearClosureAdapters {
 		}
 		});
 		var orderedSignatures = [for (key in signatureTypes.keys()) key];
-		orderedSignatures.sort(Reflect.compare);
+		std.Comparison.sort(orderedSignatures);
 		for (index in 0...orderedSignatures.length)
 			adapters.signatureIds.set(orderedSignatures[index], index + 1);
 		adapters.signatureCount = orderedSignatures.length;
@@ -205,7 +205,7 @@ class WasmLinearClosureAdapters {
 			rewritten.push(IrFunction.ofOwnedBody(body));
 		}
 		var names = [for (name in helpers.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			var type = helpers.get(name);
 			if (type == null)

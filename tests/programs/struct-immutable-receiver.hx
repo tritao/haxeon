@@ -1,5 +1,7 @@
 // A struct whose fields are all final cannot be written in place, so its methods read their receiver even when they pass
 // a composite field on: they may be called on a temporary, and on a final field of a class.
+import runtime.ValueText;
+
 struct ImmutablePoint {
 	public final x:Int;
 	public final y:Int;
@@ -19,7 +21,7 @@ struct ImmutableLabel {
 		this.at = at;
 	}
 	public function weight():Int return text.byteLength() + sum(at);
-	public function words():Array<String> return [text, Std.string(sum(at))];
+	public function words():Array<String> return [text, ValueText.of(sum(at))];
 }
 
 class LabelHolder {

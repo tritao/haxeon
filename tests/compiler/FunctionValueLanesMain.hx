@@ -7,6 +7,8 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.passes.arrays.IrValueArrayAccess;
 import compiler.ir.passes.arrays.IrValueArrayFactory;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+import platform.HostFiles;
+import std.process.Environment;
 
 /** Independently resolved callback signatures address the same inline value slots. */
 class FunctionValueLanesMain {
@@ -59,29 +61,29 @@ class FunctionValueLanesMain {
 					result: Void});
 				program.entryPoint = "run";
 				var path = "out/function-value-lanes.hl";
-				sys.io.File.saveBytes(path,
+				HostFiles.writeBytes(path,
 					compiler.backend.hl.HlWriter.encode(compiler.backend.hl.lower.HlLower.lower(program)));
-				var process = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]),
-					error = process.stderr.readAll().toString(),
+				var process = new TestProcess(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]),
+					error = process.stderr.text(),
 					status = process.exitCode();
 				process.close();
 				if (status != 42) throw 'HashLink callback lane returned $status: $error';
 			} else {
 				var backend:BackendTarget = target == Wasm32 ? Wasm32 : WasmGc,
 					path = 'out/function-value-lanes-$target.wasm';
-				sys.io.File.saveBytes(path, new compiler.backend.wasm.WasmBackend().compile(program, {
+				HostFiles.writeBytes(path, new compiler.backend.wasm.WasmBackend().compile(program, {
 					target: backend,
 					debugNames: true
 				}).bytes);
 				var js =
 					'const fs=require("fs"), e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports; if(e.main()!==42) throw Error("wrong callback");';
-				var process = new sys.io.Process("node", ["-e", js, path]),
-					error = process.stderr.readAll().toString(),
+				var process = new TestProcess("node", ["-e", js, path]),
+					error = process.stderr.text(),
 					status = process.exitCode();
 				process.close();
 				if (status != 0) throw '$target callback lane failed: $error';
 			}
 		}
-		Sys.println("PASS: equivalent callback signatures share inline value slots on every target");
+		println("PASS: equivalent callback signatures share inline value slots on every target");
 	}
 }

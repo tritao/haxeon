@@ -27,12 +27,12 @@ function main():Int {
 	var thrown = false;
 	try
 		throwsBeforeUse(true)
-	catch (message:String)
-		thrown = message == "bare block";
+	catch (message:Exception)
+		thrown = message.message == "bare block";
 	try
 		throwsThenUse()
-	catch (message:String)
-		thrown = thrown && message == "bare block";
+	catch (message:Exception)
+		thrown = thrown && message.message == "bare block";
 	{
 		return endsInBlock(40) == 41 && thrown && throwsBeforeUse(false) == 42 ? 42 : 1;
 	}

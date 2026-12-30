@@ -51,7 +51,7 @@ class KeyPathSpecMain {
 		reject(tracked
 			+ 'function compose(p:WritableKeyPath<Model,Point>,q:WritableKeyPath<Point,Int>):WritableKeyPath<Model,Int> return p.then(q); ',
 			'', 'Cannot mutate a struct inside Observable', 'E1027');
-		Sys.println('PASS: key-path construction, invariant types, operation arity and deferred writes have explicit diagnostics');
+		println('PASS: key-path construction, invariant types, operation arity and deferred writes have explicit diagnostics');
 	}
 	static function reject(prefix:String, body:String, message:String, code:Null<String>):Void {
 		try compiler.Frontend.type(prefix + 'function main():Int { ' + body + ' return 42; }')

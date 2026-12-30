@@ -1,5 +1,7 @@
 // A local inline function is replaced by its body at each call, as in Haxe: its names are the ones it saw where it was
 // declared, its arguments are evaluated in order before it runs, and a return in it gives the call's value.
+import runtime.ValueText;
+
 class Main {
 	static var log = "";
 
@@ -121,9 +123,9 @@ class Main {
 			return y;
 		}
 		try {
-			return Std.string(check(x)) + Std.string(check(-x));
-		} catch (e:String) {
-			return e;
+			return ValueText.of(check(x)) + ValueText.of(check(-x));
+		} catch (e:Exception) {
+			return e.message;
 		}
 	}
 
@@ -137,7 +139,7 @@ class Main {
 		try {
 			set(x);
 			set(x * 10);
-		} catch (e:String) {
+		} catch (e:Exception) {
 			state += 1000;
 		}
 		return state;
@@ -162,22 +164,22 @@ class Main {
 	}
 
 	static function main() {
-		Sys.println(captures([1, 2, 3]));
-		Sys.println(perIteration(4));
-		Sys.println(shadowing());
-		Sys.println(argumentNames(7));
-		Sys.println(order());
-		Sys.println(earlyReturn(1));
-		Sys.println(switchReturn(1));
-		Sys.println(voidReturn([]));
-		Sys.println(nested([1, 2, 3]));
-		Sys.println(chained(3));
-		Sys.println(declaredResult(3));
-		Sys.println(throws(4));
-		Sys.println(inTry(1));
-		Sys.println(inTry(3));
-		Sys.println(optional(5));
-		Sys.println(innerInline(10));
-		Sys.println(capturesLambda(10));
+		println(captures([1, 2, 3]));
+		println(perIteration(4));
+		println(shadowing());
+		println(argumentNames(7));
+		println(order());
+		println(earlyReturn(1));
+		println(switchReturn(1));
+		println(voidReturn([]));
+		println(nested([1, 2, 3]));
+		println(chained(3));
+		println(declaredResult(3));
+		println(throws(4));
+		println(inTry(1));
+		println(inTry(3));
+		println(optional(5));
+		println(innerInline(10));
+		println(capturesLambda(10));
 	}
 }

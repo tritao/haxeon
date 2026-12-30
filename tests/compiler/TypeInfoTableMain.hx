@@ -1,6 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
+import platform.HostFiles;
 
 using compiler.compilation.BackendArtifact;
 
@@ -33,14 +34,14 @@ class TypeInfoTableMain {
 		}
 		checkTable();
 		checkEdits();
-		Sys.println("PASS: a type descriptor is a table with each record once, and made again with them");
+		println("PASS: a type descriptor is a table with each record once, and made again with them");
 	}
 
 	static function bound(target:String, inlining:Bool):Compiler {
 		// The driver runs a case in a directory of links, and a source's path is the file's own.
 		var packages = [for (name in ["document", "expression", "schema"]) {
 			name: "std." + name,
-			path: sys.FileSystem.fullPath('packages/$name/src')
+			path: HostFiles.fullPath('packages/$name/src')
 		}];
 		var session = new Compiler("stdlib");
 		session.configure("hxon-bind-size-" + target, "hxon-bind-size-" + target, BackendTargets.defines(target));
@@ -51,7 +52,7 @@ class TypeInfoTableMain {
 		session.livePatching = false;
 		for (entry in packages)
 			session.addPackageSourceRoot(entry.name, entry.path);
-		session.update("Main.hx", sys.io.File.getContent(FIXTURE));
+		session.update("Main.hx", HostFiles.readText(FIXTURE));
 		return session;
 	}
 
@@ -65,13 +66,13 @@ class TypeInfoTableMain {
 				})
 				.bytes,
 			largest = largestFunction(bytes);
-		Sys.println('SIZE $target inline=$inlining: largest function ${largest.bytes} bytes, most locals ${largest.locals}');
+		println('SIZE $target inline=$inlining: largest function ${largest.bytes} bytes, most locals ${largest.locals}');
 		if (largest.bytes > MAX_BYTES || largest.locals > MAX_LOCALS)
 			throw '$target inline=$inlining: a function of ${largest.bytes} bytes or ${largest.locals} locals';
 	}
 
 	/** The most code bytes and the most locals of a function of module `bytes`, read from its code section. */
-	static function largestFunction(bytes:haxe.io.Bytes):{bytes:Int, locals:Int} {
+	static function largestFunction(bytes:std.bytes.Bytes):{bytes:Int, locals:Int} {
 		var at = 8, most = 0, mostLocals = 0;
 		function number():Int {
 			var value = 0, shift = 0;
@@ -113,7 +114,7 @@ class TypeInfoTableMain {
 		var session = bound("hl", inlining), most = 0, name = "", helpers = 0;
 		for (fn in session.compile("Main").ir.functions) {
 			var count = fn.body.instructionCount();
-			if (StringTools.startsWith(fn.name, compiler.types.typing.generators.TypeInfoGenerator.PREFIX)) {
+			if (fn.name.startsWith(compiler.types.typing.generators.TypeInfoGenerator.PREFIX)) {
 				helpers++;
 				if (count > MAX_HELPER_INSTRUCTIONS)
 					throw 'hl inline=$inlining: ${fn.name} has $count instructions';
@@ -123,7 +124,7 @@ class TypeInfoTableMain {
 				name = fn.name;
 			}
 		}
-		Sys.println('SIZE hl inline=$inlining: most instructions $most ($name)');
+		println('SIZE hl inline=$inlining: most instructions $most ($name)');
 		if (inlining ? helpers > 1 : helpers != 1)
 			throw 'hl inline=$inlining: $helpers functions describe the document';
 		if (most > MAX_INSTRUCTIONS)
@@ -139,7 +140,7 @@ class TypeInfoTableMain {
 		if (tables.length != 1)
 			throw '${tables.length} tables describe the document';
 		var table = tables[0], rows = table.split("\n"), seen:Map<String, Bool> = [];
-		Sys.println('SIZE table: ${table.byteLength()} characters, ${rows.length} rows');
+		println('SIZE table: ${table.byteLength()} characters, ${rows.length} rows');
 		if (table.byteLength() > MAX_TABLE)
 			throw 'the table has ${table.byteLength()} characters';
 		for (row in rows) {

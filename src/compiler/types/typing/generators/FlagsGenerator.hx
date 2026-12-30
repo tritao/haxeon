@@ -142,7 +142,7 @@ class FlagsGenerator {
 			generated:Map<String, TypedFunction>):Array<TypedFunction> {
 		var pending =
 			[for (name in session.programOutput.requests.byKind().flags.keys()) if (!generated.exists(name)) name];
-		pending.sort(Reflect.compare);
+		std.Comparison.sort(pending);
 		var functions:Array<TypedFunction> = [],
 			b = new TypedBodyBuilder();
 		for (name in pending) {

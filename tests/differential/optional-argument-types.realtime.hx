@@ -1,6 +1,8 @@
 // Haxe's optional arguments: `?x` and a default are separate, and `?x:Int = 7` is `Null<Int>` while `x:Int = 7` is `Int`.
 // A method's optional flags must match the ones it overrides or implements, and a `?x` default fills in the method that
 // runs, through a class, an interface or a base class receiver.
+import std.process.Environment;
+
 interface Counter {
 	function count(?step:Int):Int;
 }
@@ -37,12 +39,12 @@ class Main {
 
 	static function main():Void {
 		var counter:Counter = new StepCounter();
-		Sys.println("interface ?step, class default: " + counter.count() + " " + counter.count(2) + " "
+		println("interface ?step, class default: " + counter.count() + " " + counter.count(2) + " "
 			+ counter.count(null));
-		Sys.println("class receiver: " + new StepCounter().count() + " " + new StepCounter().count(4));
+		println("class receiver: " + new StepCounter().count() + " " + new StepCounter().count(4));
 		var base:Base = new Derived();
-		Sys.println("override adds a default: " + base.label(1) + " " + base.label(2, "given"));
-		Sys.println("nullable default: " + cleared() + " / " + cleared(5));
-		Sys.exit(0);
+		println("override adds a default: " + base.label(1) + " " + base.label(2, "given"));
+		println("nullable default: " + cleared() + " / " + cleared(5));
+		Environment.exit(0);
 	}
 }

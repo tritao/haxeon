@@ -460,7 +460,7 @@ class BorrowedViewsMain {
 		}
 		if (wrong.length > 0)
 			throw wrong.join("\n");
-		Sys.println("PASS: E1037 names each use that could keep a @:borrowedView value past the memory it reads");
+		println("PASS: E1037 names each use that could keep a @:borrowedView value past the memory it reads");
 	}
 
 	static function source(declarations:String):String

@@ -121,7 +121,7 @@ class LazyFunctionTypingMain {
 			"	}",
 			"}"
 		], 42);
-		Sys.println("PASS: unannotated functions are typed from their bodies on demand, with Haxeon's errors where a caller would fix them");
+		println("PASS: unannotated functions are typed from their bodies on demand, with Haxeon's errors where a caller would fix them");
 	}
 
 	static function compiler(reverse:Bool):Compiler {

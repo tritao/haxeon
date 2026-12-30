@@ -2,6 +2,6 @@
 class Main {
 	static function main():Void {
 		var value:Dynamic = ["k" => 1];
-		Sys.println(value["k"]);
+		println(value["k"]);
 	}
 }

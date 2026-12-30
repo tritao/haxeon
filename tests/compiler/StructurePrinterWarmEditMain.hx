@@ -17,7 +17,7 @@ class StructurePrinterWarmEditMain {
 	static final metersFloat = "abstract Meters(Float) from Float to Float {}";
 	static final mainSource =
 		"class Main { static function main():Int { var labeled = {label: \"x\"}; var measured = {distance: (3 : Meters)}; "
-		+ "return Std.string(labeled).byteLength() + Std.string(measured).byteLength(); } }";
+		+ "return runtime.ValueText.of(labeled).byteLength() + runtime.ValueText.of(measured).byteLength(); } }";
 
 	static function main():Void {
 		for (check in [false, true]) {
@@ -37,7 +37,7 @@ class StructurePrinterWarmEditMain {
 			if (warmBytes.compare(freshBytes) != 0)
 				throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes, check: $check)';
 		}
-		Sys.println("PASS: a warm build keeps a structure's printer while its object is the same and makes it again when it changes");
+		println("PASS: a warm build keeps a structure's printer while its object is the same and makes it again when it changes");
 	}
 
 	/** The printer the session keeps for the structure whose first field is `field`. */
@@ -58,7 +58,7 @@ class StructurePrinterWarmEditMain {
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
-		compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+		compiler.options = new CompileOptions({checkReuse: check});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);

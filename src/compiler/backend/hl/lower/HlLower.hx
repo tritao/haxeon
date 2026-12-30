@@ -27,6 +27,7 @@ import compiler.backend.hl.lower.HlLowerOverlay.HlWorkerFactLog;
 import compiler.backend.hl.lower.HlLowerOverlay.HlWorkerRequestLog;
 import compiler.backend.hl.lower.HlArrayLower.ElementFailure;
 import compiler.backend.hl.lower.HlArrayLower.ValueArrayView;
+import runtime.ValueText;
 
 typedef HlLowerMetrics = {
 	final allocationPhases:Array<PhaseAllocation>;
@@ -466,7 +467,7 @@ class HlLower {
 		var made = entry.requests, count = made.length;
 		for (index in 0...count)
 			if (current.answer(made.key(index)) != made.answer(index, count))
-				throw new InternalError('--check-reuse: ${entry.name} recorded request ${Std.string(requestKeys.request(made.key(index)))} with answer ${made.answer(index, count)}, the tables answer ${current.answer(made.key(index))}');
+				throw new InternalError('--check-reuse: ${entry.name} recorded request ${ValueText.of(requestKeys.request(made.key(index)))} with answer ${made.answer(index, count)}, the tables answer ${current.answer(made.key(index))}');
 	}
 
 	/**

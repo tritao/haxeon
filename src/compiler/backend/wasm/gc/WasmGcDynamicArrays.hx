@@ -21,6 +21,7 @@ import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmTypes.WasmRefType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import runtime.ValueText;
 
 /**
  * Exact array storage with `Array<Dynamic>` views for Wasm GC, ported from `native/runtime/arrays.c`.
@@ -452,7 +453,7 @@ class WasmGcDynamicArrays {
 
 	/** Element types with one key hold their elements in storage of one Wasm type, moved without looking at them. */
 	function storageKey(element:IrType):String
-		return Std.string(plan.arrayStorageType(element));
+		return ValueText.of(plan.arrayStorageType(element));
 
 	/** Element types with one key encode a value the same way (`encode`), into the same storage. */
 	function encodeKey(element:IrType):String {
@@ -463,7 +464,7 @@ class WasmGcDynamicArrays {
 	function readGroupKey(element:IrType):String {
 		return switch plan.valueType(element) {
 			case Ref(_): "ref:" + plan.arrayStorageType(element);
-			default: "prim:" + Std.string(element);
+			default: "prim:" + ValueText.of(element);
 		};
 	}
 

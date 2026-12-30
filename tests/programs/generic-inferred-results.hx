@@ -1,7 +1,12 @@
-import haxe.ds.Option;
+import runtime.ValueText;
 import std.async.AsyncLoop;
 import std.async.Future;
 import std.async.Promise;
+
+enum Option<T> {
+	Some(value:T);
+	None;
+}
 
 /**
  * The result of a generic function that nobody has written holds its type parameters as its body tells: in a future, an array, a
@@ -82,7 +87,7 @@ function chained<T>(x:T)
 
 /** Answers nothing: its type parameter is only an argument. */
 function dropped<T>(x:T) {
-	_ = Std.string(x);
+	_ = ValueText.of(x);
 }
 
 class Makers {

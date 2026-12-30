@@ -1,4 +1,5 @@
-import haxe.Json;
+import compiler.core.DynamicJson;
+import runtime.ValueText;
 
 typedef Item = {
 	var id:String;
@@ -14,7 +15,7 @@ function main():Int {
 
 	// JSON produces dynamic objects, not Item records: as in Haxe, an Array<Item> holds them as they are, and a typed
 	// field access reads and writes them by name.
-	var copied:Array<Item> = Json.parse(Json.stringify(original));
+	var copied:Array<Item> = DynamicJson.parse(DynamicJson.stringify(original));
 	if (copied[0].type != "cad-plate" || copied[0].id != "first")
 		return 2;
 	copied[0].type = "cad-shaft";
@@ -45,7 +46,7 @@ function main():Int {
 		if (unsafe.length == 2)
 			return 7;
 	} catch (error:Dynamic) {
-		stringsAsItems = Std.string(error).utf8Bytes().indexOf("Array element type mismatch: String -> ") >= 0;
+		stringsAsItems = ValueText.of(error).utf8Bytes().indexOf("Array element type mismatch: String -> ") >= 0;
 	}
 	if (!stringsAsItems)
 		return 8;

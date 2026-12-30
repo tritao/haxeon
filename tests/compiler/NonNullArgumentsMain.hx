@@ -79,7 +79,7 @@ class NonNullArgumentsMain {
 		checkExtendedNullFacts();
 		checkNonNullGlobals();
 		checkMultiBlockConstructor();
-		Sys.println("PASS: arguments every direct or concrete method call passes non-null need no check; any other call keeps it");
+		println("PASS: arguments every direct or concrete method call passes non-null need no check; any other call keeps it");
 	}
 
 	static inline function isMethodShape(shape:Int):Bool

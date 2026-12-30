@@ -5,9 +5,10 @@ import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import compiler.driver.QueryStoreFiles;
 import compiler.ir.IrSymbol;
-import haxe.io.Bytes;
-import sys.FileSystem;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import runtime.ValueText;
+import std.bytes.Bytes;
 
 /**
  * A session that adds modules and deletes them again keeps none of what it made of them: their units' records, IR facts, functions
@@ -35,7 +36,7 @@ class DeletedModuleRetentionMain {
 			var scope = @:privateAccess state.sessionScope;
 			scope.stageMemos.releaseScratch();
 			for (fn in @:privateAccess scope.stageMemos.functions.byKey)
-				expect(fn == null || !StringTools.startsWith(fn.name, name), 'the function ${fn?.name}');
+				expect(fn == null || !fn.name.startsWith(name), 'the function ${fn?.name}');
 			var facts = scope.unitIrFacts.memoryUsage().liveEntries + scope.demandEdges.memoryUsage().liveEntries;
 			// The first round makes what the program needs of the standard library.
 			if (round > 0)
@@ -63,7 +64,7 @@ class DeletedModuleRetentionMain {
 		if (live.types.get("Extra0") == null)
 			throw "a session that publishes let go of a deleted type's identity";
 		replaced();
-		Sys.println("PASS: a session keeps nothing it made of a deleted module");
+		println("PASS: a session keeps nothing it made of a deleted module");
 	}
 
 	/** A type that another module declares once its own is deleted, in one edit, is the program's still. */
@@ -104,11 +105,11 @@ class DeletedModuleRetentionMain {
 
 	/** A session that outgrew its program leaves a store without the deleted names, which another starts from. */
 	static function replaced():Void {
-		var root = FileSystem.fullPath(".") + "/out/deleted-module-retention-" + Std.random(0x3fffffff),
+		var root = HostFiles.fullPath(".") + "/out/deleted-module-retention-" + SystemRandom.next(0x3fffffff),
 			stores = root + "/stores",
 			session = new CompilerSession(),
 			added:Array<String> = [];
-		FileSystem.createDirectory(root);
+		HostFiles.createDirectory(root);
 		var before = buildFiles(root, stores, session, added);
 		session.saveDeferredQueryStore();
 		var first = factsOf(session).countUnread();
@@ -144,7 +145,7 @@ class DeletedModuleRetentionMain {
 
 	/** The name of the module of `round`, which is in no other's. */
 	static function numbered(round:Int):String
-		return "Extra" + StringTools.lpad(Std.string(round), "0", 3);
+		return "Extra" + ValueText.of(round).padStart(3, "0");
 
 	static function factsOf(session:CompilerSession):compiler.semantic.DeclarationFacts {
 		var active = @:privateAccess session.compiler;
@@ -161,7 +162,7 @@ class DeletedModuleRetentionMain {
 	static function around(directory:String, name:String):Null<String> {
 		var wanted = Bytes.ofString(name);
 		for (path in QueryStoreFiles.newestFirst(directory)) {
-			var bytes = File.getBytes(path);
+			var bytes = HostFiles.readBytes(path);
 			for (at in 0...bytes.length - wanted.length) {
 				var length = 0;
 				while (length < wanted.length && bytes.get(at + length) == wanted.get(length))
@@ -190,15 +191,15 @@ class DeletedModuleRetentionMain {
 	/** The module of a program of files that uses the modules `added`, whose store is left to write. */
 	static function buildFiles(root:String, stores:Null<String>, session:CompilerSession, added:Array<String>):Bytes {
 		for (name in added)
-			File.saveContent('$root/$name.hx',
+			HostFiles.writeText('$root/$name.hx',
 				'class $name { var held:Int; public function new(held:Int) this.held = held;'
 				+ ' public function sum(depth:Int):Int return depth <= 0 ? 0 : held + sum(depth - 1); }');
-		File.saveContent(root + "/Main.hx", "class Main { public static function main():Void println(1"
+		HostFiles.writeText(root + "/Main.hx", "class Main { public static function main():Void println(1"
 			+ [for (name in added) ' + new $name(3).sum(9)'].join("") + "); }");
 		var request = requestOf(root, stores, added);
 		CompilerDriver.compile(request, _ -> {}, session);
 		session.deferQueryStore(request);
-		return File.getBytes(root + "/main.hl");
+		return HostFiles.readBytes(root + "/main.hl");
 	}
 
 	/** Builds the program with a module of its own number added, and again without it. */
@@ -209,7 +210,7 @@ class DeletedModuleRetentionMain {
 		compiler.update("Main.hx",
 			'class Main { public static function main():Int return new Extra$number(${number + 3}).sum(9); }');
 		var added = build(compiler);
-		if ([for (fn in added.ir.functions) if (StringTools.startsWith(fn.name, 'Extra$number.')) fn].length == 0)
+		if ([for (fn in added.ir.functions) if (fn.name.startsWith('Extra$number.')) fn].length == 0)
 			throw 'the build with Extra$number compiles none of it: '
 				+ [for (fn in added.ir.functions) fn.name].slice(0, 20).join(" ");
 		compiler.remove('Extra$number.hx');

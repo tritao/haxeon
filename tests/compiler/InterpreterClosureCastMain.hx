@@ -32,6 +32,6 @@ function main():Int {
 }';
 		var result = new IrInterpreter(Frontend.compile(source)).run("Main.main");
 		if (result != 42) throw 'interpreter closure cast returned $result';
-		Sys.println("PASS: interpreter preserves closure view signatures and conversions");
+		println("PASS: interpreter preserves closure view signatures and conversions");
 	}
 }

@@ -4,6 +4,7 @@ import compiler.core.Paths;
 import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessStatus;
+import std.Exception;
 import std.process.Child;
 
 /**

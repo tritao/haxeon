@@ -1,3 +1,4 @@
+import runtime.ValueText;
 import std.collections.HashMap;
 
 /** A value stored by value in the map's value array: its specialization is its own. */
@@ -55,7 +56,7 @@ class Slot<T> {
 		return items[index] == value;
 
 	public function describe():String
-		return Std.string(items[0]);
+		return ValueText.of(items[0]);
 }
 
 /** A `@:generic` holder read and written from outside: its field and its method values cross the shared boundary too. */

@@ -29,6 +29,6 @@ function main():Int {
 	holder.log.add(7);
 	// A closure adapter the inliner removes, which has it take apart every object allocated here.
 	var values = [3, 1, 2];
-	values.sort(Reflect.compare);
+	std.Comparison.sort(values);
 	return holder.log.total == 15 && values[0] == 1 ? 42 : 1;
 }

@@ -113,8 +113,6 @@ class CompilerProvider {
 			arguments.push(compiler.CompileOptions.SOURCE_PACKAGE + entry.argument());
 			for (friend in entry.friends)
 				arguments.push(compiler.CompileOptions.PACKAGE_FRIEND + entry.name + "=" + friend);
-			if (entry.compatHaxe)
-				arguments.push(compiler.CompileOptions.PACKAGE_COMPAT_HAXE + entry.name);
 		}
 		if (describe) {
 			var api = context.api;
@@ -188,8 +186,6 @@ class CompilerProvider {
 			arguments.push(CompileOptions.SCRIPT_MODULE + context.scriptModule);
 		if (!compilerInputs.inlineEnabled)
 			arguments.push("--no-inline");
-		if (compilerInputs.compatHaxe && !context.selfHosted)
-			arguments.push(CompileOptions.COMPAT_HAXE);
 		for (rule in compilerInputs.nullSafety)
 			arguments.push(CompileOptions.NULL_SAFETY + rule.argument());
 		for (rule in compilerInputs.warnings(context.warnings))
@@ -386,13 +382,10 @@ class CompilerProvider {
 			arguments.push(CompileOptions.INLINE_ALLOCATION);
 
 		for (pkg in unitPackages) {
-			var srcPkg = new compiler.SourcePackages.SourcePackage(pkg.name, pkg.root, pkg.manifest.friends,
-				pkg.manifest.compatHaxe);
+			var srcPkg = new compiler.SourcePackages.SourcePackage(pkg.name, pkg.root, pkg.manifest.friends);
 			arguments.push(CompileOptions.SOURCE_PACKAGE + srcPkg.argument());
 			for (friend in srcPkg.friends)
 				arguments.push(CompileOptions.PACKAGE_FRIEND + srcPkg.name + "=" + friend);
-			if (srcPkg.compatHaxe)
-				arguments.push(CompileOptions.PACKAGE_COMPAT_HAXE + srcPkg.name);
 		}
 		var localWarnings:Array<compiler.WarningRule> = [], fetchedWarnings:Array<compiler.WarningRule> = [];
 		for (pkg in unitPackages) {
@@ -470,12 +463,6 @@ class CompilerProvider {
 				defines.push(d);
 		for (d in defines)
 			arguments.push("--define=" + d);
-		var unitCompatHaxe = false;
-		for (pkg in unitPackages)
-			if (pkg.manifest.compatHaxe)
-				unitCompatHaxe = true;
-		if (unitCompatHaxe)
-			arguments.push(CompileOptions.COMPAT_HAXE);
 		arguments.push("--stdlib=" + stdlib);
 
 		var prebuilt = source == null ? AotCompiler.program(home) : null,

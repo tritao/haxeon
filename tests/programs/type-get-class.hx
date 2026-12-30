@@ -1,6 +1,6 @@
 // Type.getClass reads an object's class at run time: a subclass through a base reference, one class for every
-// specialization of a generic one, the object's class through an interface, String for a string, and null for null
-// and for a value of no class (a number, a structure, a function, a value class's value).
+// specialization of a generic one, the object's class through an interface, and null for null
+// and for a value of no class (a number, a string, a structure, a function, a value class's value).
 interface Named {
 	function name():String;
 }
@@ -29,30 +29,33 @@ class Box<T> {
 		this.value = value;
 }
 
+function classOf(value:Dynamic):Null<Class<Dynamic>>
+	return cast runtime.ClassOf.classOf(value);
+
 function main():Int {
 	var b:Base = new Child();
-	if (Type.getClass(b) != (Child:Class<Dynamic>))
+	if (classOf(b) != (Child:Class<Dynamic>))
 		return 1;
-	if (Type.getClass(new Base()) != (Base:Class<Dynamic>))
+	if (classOf(new Base()) != (Base:Class<Dynamic>))
 		return 2;
 	var x:Dynamic = new Box(1), y:Dynamic = new Box("s");
-	var xClass = Type.getClass(x);
-	if (xClass == null || xClass != Type.getClass(y) || Type.getClassName(xClass) != "Box")
+	var xClass = classOf(x);
+	if (xClass == null || xClass != classOf(y) || xClass.name != "Box")
 		return 3;
 	var n:Dynamic = 5;
-	if (Type.getClass(n) != null || Type.getClass(null) != null)
+	if (classOf(n) != null || classOf(null) != null)
 		return 4;
-	if (Type.getClass("s") != (String:Class<Dynamic>))
+	if (classOf("s") != null)
 		return 5;
-	var bClass = Type.getClass(b);
-	if (bClass == null || Type.getSuperClass(bClass) != (Base:Class<Dynamic>))
+	var bClass = classOf(b);
+	if (bClass == null || bClass.superClass != (Base:Class<Dynamic>))
 		return 6;
 	var named:Named = new Child();
 	var held:Dynamic = named;
-	if (Type.getClass(named) != (Child:Class<Dynamic>) || Type.getClass(held) != (Child:Class<Dynamic>))
+	if (classOf(named) != (Child:Class<Dynamic>) || classOf(held) != (Child:Class<Dynamic>))
 		return 7;
 	var structure:Dynamic = {a: 1}, closure:Dynamic = () -> 1, point:Dynamic = new Point(3);
-	if (Type.getClass(structure) != null || Type.getClass(closure) != null || Type.getClass(point) != null)
+	if (classOf(structure) != null || classOf(closure) != null || classOf(point) != null)
 		return 8;
 	return 42;
 }

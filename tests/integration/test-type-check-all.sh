@@ -21,7 +21,7 @@ cd "$haxeon_root"
 } | LC_ALL=C sort > "$work/sources.txt"
 
 started=$SECONDS
-if ! "$haxeon_hl" "$compiler" --no-output --compat=haxe --root=src --root=stdlib --root=stdlib/compat \
+if ! "$haxeon_hl" "$compiler" --no-output --root=src --root=stdlib \
 	--root=tests --root=tests/compiler --root=tests/runtime --root=tests/tooling "${haxeon_package_arguments[@]}" \
 	--check-root=src --check-root=tests/compiler "--sources-file=$work/sources.txt" \
 	> "$work/check.log" 2>&1; then

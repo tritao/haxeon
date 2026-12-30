@@ -53,19 +53,20 @@ function main():Int {
 		plain:Dynamic = new Plain(),
 		other:Dynamic = new Other();
 	var shape:Shape = new Cube(), viaInterface:Dynamic = shape;
-	var reflected:Dynamic = Type.createEmptyInstance(Reflected);
+	var reflected:Dynamic = runtime.ClassOf.createEmptyInstance(Reflected);
 	var none:Dynamic = null, number:Dynamic = 3, text:Dynamic = "text", colour:Dynamic = Red, closure:Dynamic = check;
 	var failures = 0;
 	failures += check(square is Base && cube is Base && plain is Base && !(other is Base), 1);
 	failures += check(cube is Square && !(plain is Square) && !(square is Cube), 2);
 	failures += check(square is Shape && cube is Shape && cube is Solid && !(square is Solid) && !(plain is Shape), 3);
 	failures += check(!(square is Unused) && !(other is Shape), 4);
-	failures += check(Std.isOfType(viaInterface, Cube) && Std.isOfType(viaInterface, Solid)
-		&& Std.isOfType(viaInterface, Base), 5);
+	failures += check((viaInterface is Cube) && (viaInterface is Solid)
+		&& (viaInterface is Base), 5);
 	failures += check(reflected is Reflected && reflected is Base && !(reflected is Shape), 6);
 	for (value in [none, number, text, colour, closure])
 		failures += check(!(value is Base) && !(value is Shape) && !(value is Other), 7);
-	failures += check(Type.getClass(cube) == Cube && !(Type.getClass(cube) == Square), 8);
+	var cubeClass = Cube, squareClass = Square;
+	failures += check(cubeClass.isExactInstance(cube) && !squareClass.isExactInstance(cube), 8);
 	var caught = 0;
 	for (thrown in ([new NotFound(), new Failure(), new Other()]:Array<Dynamic>))
 		try {
@@ -78,8 +79,8 @@ function main():Int {
 			caught += 100;
 		}
 	failures += check(caught == 111, 9);
-	var downcast:Null<Square> = Std.downcast((cube:Base), Square),
-		notCast:Null<Square> = Std.downcast((plain:Base), Square);
+	var downcast:Null<Square> = ((cube:Base) as? Square),
+		notCast:Null<Square> = ((plain:Base) as? Square);
 	failures += check(downcast != null && notCast == null, 10);
 	// An object with a class id tested against a type no class is: the runtime's test, answered from its class id.
 	for (value in [square, cube, plain, other])

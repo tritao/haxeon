@@ -8,6 +8,7 @@ import platform.HostSystem;
 import platform.ProcessStatus;
 import runtime.NumberText;
 import runtime.SystemRandom;
+import std.Exception;
 import std.fs.Files;
 import std.process.Environment;
 import std.regex.Regex;

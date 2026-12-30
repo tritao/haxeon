@@ -34,29 +34,29 @@ class Main {
 
 	static function main() {
 		var c:Cents = 5;
-		Sys.println("" + c);
-		Sys.println('$c');
-		Sys.println('$c');
-		Sys.println(c);
+		println("" + c);
+		println('$c');
+		println('$c');
+		println((c:Dynamic));
 		var d:Dynamic = c;
-		Sys.println(d);
-		Sys.println([c]);
+		println(d);
+		println([c]);
 		var l = High;
-		Sys.println("" + l);
-		Sys.println('${l}');
-		Sys.println('${Low}');
-		Sys.println(c + "x");
+		println("" + l);
+		println('${l}');
+		println('${Low}');
+		println(c + "x");
 		var n:Null<Cents> = c;
-		Sys.println("" + n);
-		Sys.println('$n');
+		println("" + n);
+		println('$n');
 		n = null;
-		Sys.println("" + n);
+		println("" + n);
 		var s:Null<Name> = null;
-		Sys.println("" + s);
+		println("" + s);
 		var m:Name = "x";
-		Sys.println("" + m);
-		Sys.println(show((5:Cents)));
-		Sys.println(["a" + (3:Cents), '${(4 : Cents)}!'].join(","));
-		Sys.println("" + counted() + " after " + calls + " call");
+		println("" + m);
+		println(show((5:Cents)));
+		println(["a" + (3:Cents), '${(4 : Cents)}!'].join(","));
+		println("" + counted() + " after " + calls + " call");
 	}
 }

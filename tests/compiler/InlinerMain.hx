@@ -287,12 +287,11 @@ class InlinerMain {
 		expect(tailEdit.indexOf(named("stay")) < 0 && tailEdit.indexOf(named("edit")) < 0,
 			"an edit after a function leaves it unchanged");
 		expect(tailEdit.indexOf(named("extra")) >= 0, "an added function is reported as changed");
-		var bodyEdit = editCache.run(Frontend.compile(StringTools.replace(editBase, "x + 2", "x + 3")
+		var bodyEdit = editCache.run(Frontend.compile(editBase.replace("x + 2", "x + 3")
 			+ "\nfunction extra():Int return 5;"));
 		expect(bodyEdit.indexOf(named("edit")) >= 0, "a function whose code changed is reported as changed");
 		expect(bodyEdit.indexOf(named("stay")) < 0, "a function before the edit stays unchanged");
-		var shiftedSource = "function pad():Int return 0;\n// a comment\n" + StringTools.replace(editBase, "x + 2",
-			"x + 3")
+		var shiftedSource = "function pad():Int return 0;\n// a comment\n" + editBase.replace("x + 2", "x + 3")
 			+ "\nfunction extra():Int return 5;";
 		var shiftedProgram = Frontend.compile(shiftedSource), shifted = editCache.run(shiftedProgram);
 		expect(shifted.indexOf(named("stay")) < 0 && shifted.indexOf(named("edit")) < 0,
@@ -304,7 +303,7 @@ class InlinerMain {
 			.compare(IrBodyCodec.encode(programFunction(coldProgram, named("stay")))) == 0,
 			"a function that only moved is the one a cold compile makes");
 		var columnEdit =
-			editCache.run(Frontend.compile(StringTools.replace(shiftedSource, "function stay", "function  stay")));
+			editCache.run(Frontend.compile(shiftedSource.replace("function stay", "function  stay")));
 		expect(columnEdit.indexOf(named("stay")) >= 0, "a function whose own text changed is reported as changed");
 		// A lambda's code fingerprint is its code's: different code has another.
 		var printProgram =
@@ -421,7 +420,7 @@ class InlinerMain {
 			"an unchanged caller keeps its inlined identity");
 		expect(cleanedMain != null && cache.cleaned(named("main")) == cleanedMain, "unchanged cleanup is reused");
 		// Editing a callee changes exactly the functions that inlined it.
-		var edited = Frontend.compile(StringTools.replace(source, "function twice(x:Int):Int return x + x;",
+		var edited = Frontend.compile(source.replace("function twice(x:Int):Int return x + x;",
 			"function twice(x:Int):Int return x * 2;"));
 		var hybrid:Array<IrFunction> = [];
 		for (fn in originals)
@@ -452,7 +451,7 @@ class InlinerMain {
 		expect(programFunction(program, named("main")) == editedMain,
 			"the caller keeps the identity the taken build published");
 		closureArgumentSplicing();
-		Sys.println("PASS: inliner replaces small calls, keeps recursion and handlers, verifies, and leaves cached IR alone");
+		println("PASS: inliner replaces small calls, keeps recursion and handlers, verifies, and leaves cached IR alone");
 	}
 
 	/**

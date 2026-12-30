@@ -2,6 +2,9 @@
 // its modules mean, and the prelude's stays reachable by its full name.
 
 /** A program's own `Result`, which shadows the prelude's in this module. */
+import runtime.NumberText;
+import std.Exception;
+
 enum Result {
 	Pass;
 	Fail(reason:String);
@@ -19,7 +22,7 @@ function check(value:Int):Result
 	return value > 0 ? Pass : Fail("not positive");
 
 function parse(text:String):std.Result<Int, String> {
-	var value = Std.parseInt(text);
+	var value = NumberText.parseIntPrefix(text);
 	return value == null ? Err('not a number: $text') : Ok(value);
 }
 

@@ -32,7 +32,7 @@ private final class CanonicalChanges {
  */
 private final class PatchScratch {
 	@:processWide("per-thread block for the canonicalizing workers to patch bodies in")
-	static final threadScratch = new sys.thread.Tls<Null<PatchScratch>>();
+	static final threadScratch = new std.thread.ThreadLocal<Null<PatchScratch>>();
 
 	/** The most words kept for the next body: a larger block is freed. */
 	static inline final KEEP = 65536;

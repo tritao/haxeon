@@ -11,27 +11,27 @@ class Main {
 	static function main() {
 		var d:Dynamic = 7;
 		var i:Int = cast(d) % 2;
-		Sys.println(i);
+		println(i);
 		var p:Dynamic = new Point(5);
 		var t:Int = cast p.twice();
-		Sys.println(t);
+		println(t);
 		var q:Point = cast(p);
-		Sys.println(q.x);
+		println(q.x);
 		var sum:Int = 1 + cast d * 3;
-		Sys.println(sum);
+		println(sum);
 		var b:Bool = cast d == 7;
-		Sys.println(b);
+		println(b);
 		var typed = cast(p, Point).twice() + 1;
-		Sys.println(typed);
+		println(typed);
 		var f:Float = cast(d) / 2;
-		Sys.println(f);
+		println(f);
 		var arr:Array<Int> = cast[1, 2, 3];
-		Sys.println(arr.length);
+		println(arr.length);
 		var n:Int = cast(d);
-		Sys.println(n + 1);
+		println(n + 1);
 		var len:Int = cast(p).x + 1;
-		Sys.println(len);
+		println(len);
 		var c = true ? cast d : 0;
-		Sys.println(c);
+		println(c);
 	}
 }

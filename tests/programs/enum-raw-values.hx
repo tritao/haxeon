@@ -1,6 +1,8 @@
 // A raw-value enum's cases carry an Int or String code: omitted Int codes count up from the previous one and omitted
 // String codes are the case name. rawValue gives the code, fromRaw() the case or null, and `this` in a method is the
 // enum value. A switch covers every case, as over any enum.
+import runtime.ValueText;
+
 enum PixelFormat:Int {
 	Rgba8 = 1;
 	Bgra8 = 2;
@@ -54,7 +56,7 @@ function main():Int {
 		return 3;
 	if (Side.fromRaw("Right") != null || name(Rgba8) != "rgba" || name(R8) != "other")
 		return 4;
-	if (Bgra8.doubled() != 4 || Std.string(Side.Left) != "Left" || new Tagged(R8).code() != 3)
+	if (Bgra8.doubled() != 4 || ValueText.of(Side.Left) != "Left" || new Tagged(R8).code() != 3)
 		return 5;
 	var maybe:Null<PixelFormat> = PixelFormat.fromRaw(1);
 	return maybe == Rgba8 ? 42 : 6;

@@ -18,6 +18,6 @@ class SamePackageEnumAbstractValueMain {
 			"class Main { static function main():Int { var kind:VisualKind = VisualKind.Text; "
 			+ "return new shapes.Shape(shapes.ShapeType.Box).radius() == 2.0 && (kind:Int) == 2 ? 0 : 1; } }");
 		compiler.analyze("Main");
-		Sys.println("PASS: a same-package enum abstract value outranks a like-named value elsewhere");
+		println("PASS: a same-package enum abstract value outranks a like-named value elsewhere");
 	}
 }

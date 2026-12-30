@@ -21,7 +21,7 @@ class DimensionAlgebra {
 		if (factors.length == 0)
 			return EMPTY;
 		var sorted = factors.copy();
-		sorted.sort((left, right) -> Reflect.compare(left.dimension.name, right.dimension.name));
+		sorted.sort((left, right) -> std.Comparison.compare(left.dimension.name, right.dimension.name));
 		var result:Array<DimensionFactor> = [];
 		var i = 0;
 		while (i < sorted.length) {
@@ -76,7 +76,7 @@ class DimensionAlgebra {
 				return null;
 		if (dims.length == 0)
 			return EMPTY;
-		return [for (f in dims) {dimension: f.dimension, exponent: Std.int(f.exponent / 2)}];
+		return [for (f in dims) {dimension: f.dimension, exponent: Math.trunc(f.exponent / 2)}];
 	}
 
 	/** First factor with an odd exponent (for clear `sqrt` diagnostics), or null if all are even. */

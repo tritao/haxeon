@@ -23,6 +23,7 @@ import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
+import runtime.ValueText;
 
 /**
  * Exact array storage with `Array<Dynamic>` views, ported from `native/runtime/arrays.c`.
@@ -928,7 +929,7 @@ class WasmLinearDynamicArrays {
 			elementType:WasmLocalRef, ?result:WasmValueType):Void {
 		var encodedLocals:Map<String, WasmLocalRef> = [];
 		function encodedLocal(valueType:WasmValueType):WasmLocalRef {
-			var key = Std.string(valueType), existing = encodedLocals.get(key);
+			var key = ValueText.of(valueType), existing = encodedLocals.get(key);
 			if (existing != null)
 				return existing;
 			var created = builder.local('encoded_$key', valueType);

@@ -2,6 +2,7 @@
 // barrier's checker and young collections (tests/integration/test-gc-cards.sh, test-gc-young.sh): each store must go
 // through the write barrier, or the checker reports the word at the next collection. Run alone, it only checks the
 // values it stored. The test also drops each family of barriers in turn, and the checker must see each.
+import runtime.DynamicAccess;
 import std.collections.MapWalkRecord;
 import std.thread.ThreadLocal;
 
@@ -94,8 +95,8 @@ class Main {
 			anon.inner = fresh(n + 13);
 			slots[i].box = fresh(n + 14);
 			slots[(i + 1) % slots.length] = new Slot(fresh(n + 15), n);
-			Reflect.setField(dynamics[i], "value", fresh(n + 16));
-			Reflect.setField(dynamics[i], "round" + round, fresh(n + 17));
+			DynamicAccess.setField(dynamics[i], "value", fresh(n + 16));
+			DynamicAccess.setField(dynamics[i], "round" + round, fresh(n + 17));
 		}
 		local.value = fresh(round * 1000 + 999);
 		for (i in 0...64)
@@ -123,8 +124,9 @@ class Main {
 			// slot i took a box at step i, then slot 0 a whole value at the last step
 			var expected = i == 0 ? round * 1000 + slots.length - 1 + 15 : n + 14;
 			if (slots[i].box.label != "fresh " + expected) throw "slot " + i;
-			if ((Reflect.field(dynamics[i], "value"):Box).label != "fresh " + (n + 16)) throw "dynamic " + i;
-			if ((Reflect.field(dynamics[i], "round" + round):Box).label != "fresh " + (n + 17)) throw "added " + i;
+			if ((DynamicAccess.field(dynamics[i], "value"):Box).label != "fresh " + (n + 16)) throw "dynamic " + i;
+			if ((DynamicAccess.field(dynamics[i], "round" + round):Box).label != "fresh " + (n + 17))
+				throw "added " + i;
 			total += old.count();
 		}
 		var held = local.value;
@@ -167,6 +169,6 @@ class Main {
 				churn += fresh(k).label.byteLength();
 			total += check(round) + churn % 2;
 		}
-		Sys.println("stores checked " + total);
+		println("stores checked " + total);
 	}
 }

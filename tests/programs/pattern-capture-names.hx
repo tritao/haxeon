@@ -1,5 +1,8 @@
 import modulevars.Settings.offset;
 
+@:hlNative("std", "sys_exit")
+extern function exit(code:Int):Void;
+
 enum Payload {
 	Some(value:Int);
 	Empty;
@@ -59,10 +62,10 @@ class Main {
 			case _:
 		}
 		if (local != 70 || field != 80 || count() != 90 || offset() != 1)
-			Sys.exit(1);
+			exit(1);
 		if (!matchesKind(Kind.X) || matchesKind(Kind.Other) || !Constants.matches(4) || Constants.matches(5)
 			|| !Constants.matchesNested(Some(4)) || Constants.matchesNested(Some(5)) || Constants.matchesNested(Empty))
-			Sys.exit(2);
-		Sys.exit(a + b + c + d);
+			exit(2);
+		exit(a + b + c + d);
 	}
 }

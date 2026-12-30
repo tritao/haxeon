@@ -2,7 +2,7 @@ import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.ir.inspect.IrInterpreter;
-import haxe.Exception;
+import std.Exception;
 
 /**
  * Verifies postfix and prefix `++`/`--` on fields of generic classes, including inside
@@ -15,7 +15,7 @@ class GenericFieldIncrementMain {
 		testErasedTypeParameterFieldIncrement();
 		testMixedGenericAndNullableFields();
 		testWriteRuleRejections();
-		Sys.println("PASS: generic class field postfix and prefix increment");
+		println("PASS: generic class field postfix and prefix increment");
 	}
 
 	static function testGenericClassFieldIncrement():Void {
@@ -53,7 +53,7 @@ class GenericFieldIncrementMain {
 			'\t\t\tfinal nextSize = --s.size;',
 			'\t\t\ts.weight++;',
 			'\t\t\ts.inner.count++;',
-			'\t\t\treturn prevHit * 1000 + nextHit * 100 + prevSize * 10 + nextSize + s.inner.count + Std.int(s.weight * 2);',
+			'\t\t\treturn prevHit * 1000 + nextHit * 100 + prevSize * 10 + nextSize + s.inner.count + Math.trunc(s.weight * 2);',
 			'\t\t});',
 			'\t}',
 			'\tpublic function bumpVoid():Void {',

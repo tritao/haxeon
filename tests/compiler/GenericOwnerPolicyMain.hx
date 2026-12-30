@@ -6,6 +6,7 @@ import compiler.syntax.Parser;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.typing.TypingSession;
+import runtime.ValueText;
 
 /** Owner identity must be stable across sessions and retain the layouts it uses. */
 class GenericOwnerPolicyMain {
@@ -29,15 +30,16 @@ class GenericOwnerPolicyMain {
 			reference = instance("Reference"),
 			otherReference = instance("OtherReference");
 		var box = first.representation.genericOwner(instance("Box", [firstValue, reference]));
-		if (box == null || box.policies.join(",") != "layout,shape" || !Type.enumEq(box.typeArguments[0], firstValue)
-			|| !Type.enumEq(box.typeArguments[1], TDynamic)) throw "incorrect owner substitutions";
+		if (box == null || box.policies.join(",") != "layout,shape"
+			|| !runtime.EnumOf.enumEq(box.typeArguments[0], firstValue)
+			|| !runtime.EnumOf.enumEq(box.typeArguments[1], TDynamic)) throw "incorrect owner substitutions";
 		var same = first.representation.genericOwner(instance("Box", [firstValue, otherReference]));
 		if (same != box || first.representation.genericOwnerRequestCount() != 1) throw "owner shape was not shared";
 		var other = first.representation.genericOwner(instance("Box", [secondValue, reference]));
 		if (other == null || other.name == box.name) throw "different value layouts shared an owner";
 		var nested = first.representation.genericOwner(instance("Nested", [firstValue, reference]));
 		if (nested == null || nested.policies.join(",") != "layout,layout"
-			|| !Type.enumEq(nested.typeArguments[1], reference))
+			|| !runtime.EnumOf.enumEq(nested.typeArguments[1], reference))
 			throw "nested field erased its element representation";
 		var inherited = first.representation.genericOwner(instance("Derived", [firstValue, reference]));
 		if (inherited == null
@@ -86,7 +88,7 @@ class GenericOwnerPolicyMain {
 		if (first.representation.genericOwner(instance("Box",
 			[firstValue, TTypeParameter(DeclarationId.of("fn"), "T")])) != null)
 			throw "an open generic owner was registered as a concrete layout";
-		Sys.println("PASS: generic value owners have deterministic layout-aware identities");
+		println("PASS: generic value owners have deterministic layout-aware identities");
 	}
 
 	/** Registers what `type` reaches, as a declaration's types are registered (`ProgramTypeUses`). */
@@ -99,7 +101,7 @@ class GenericOwnerPolicyMain {
 	static function expectComplexityLimit(session:TypingSession, argument:CompilerType):Void {
 		var failure:Null<String> = null;
 		try session.representation.genericOwner(instance("Constrained", [argument])) catch (error:Dynamic) failure =
-			Std.string(error);
+			ValueText.of(error);
 		if (failure == null
 			|| !failure.contains("E1028")) throw 'expected specialization complexity diagnostic, got $failure';
 	}

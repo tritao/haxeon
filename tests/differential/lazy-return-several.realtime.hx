@@ -50,19 +50,19 @@ class Main {
 
 	static function main() {
 		var w:Float = widen(false);
-		Sys.println(w + widen(true));
+		println(w + widen(true));
 		var n = nullFirst(true);
-		Sys.println(n == null ? "null" : "value");
+		println(n == null ? "null" : "value");
 		var m:Null<Int> = nullFirst(false);
-		Sys.println(m);
-		Sys.println(valueOnly(3) + valueOnly(-4));
+		println(m);
+		println(valueOnly(3) + valueOnly(-4));
 		var log = [];
 		noValue(log);
-		Sys.println(log.join(","));
+		println(log.join(","));
 		try
 			onlyThrows("stop")
-		catch (error:String)
-			Sys.println("caught " + error);
-		Sys.println(shape(true).name());
+		catch (error:Exception)
+			println("caught " + error.message);
+		println(shape(true).name());
 	}
 }

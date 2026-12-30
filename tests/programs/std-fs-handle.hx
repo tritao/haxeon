@@ -1,12 +1,15 @@
-import haxe.Int64;
-import haxe.io.Bytes;
+import std.Int64;
+import std.bytes.Bytes;
 import std.fs.FileError;
 import std.fs.FileHandle;
 import std.fs.Files;
 import std.fs.Root;
+#if !wasm
+import std.process.Environment;
+#end
 
 // This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
-final dir = "out/std-fs-handle-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+final dir = "out/std-fs-handle-" + programStem();
 
 // A std.fs.FileHandle reads and writes a file a part at a time: each mode opens as it says, the position moves with
 // reads, writes and seeks, and the length can be set. Opening fails with a FileError, and what an open handle does with an
@@ -84,7 +87,7 @@ function reading():Int {
 	var threw = false;
 	try
 		_ = handle.read(buffer, 4, 5)
-	catch (error:haxe.Exception)
+	catch (error:Exception)
 		threw = true;
 	if (!threw)
 		return 26;
@@ -92,7 +95,7 @@ function reading():Int {
 	threw = false;
 	try
 		_ = handle.size()
-	catch (error:haxe.Exception)
+	catch (error:Exception)
 		threw = true;
 	return threw ? 0 : 27;
 }
@@ -144,6 +147,14 @@ function rooted():Int {
 	handle.close().unwrap();
 	root.close();
 	return read == "ab" ? 0 : 51;
+}
+
+function programStem():String {
+	#if wasm
+	return "";
+	#else
+	return Environment.programPath().name().split(".")[0];
+	#end
 }
 
 function main():Int {

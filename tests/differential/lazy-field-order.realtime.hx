@@ -5,7 +5,7 @@ class Later {
 }
 
 class Earlier {
-	public static var base = 1 + Std.int(2.5);
+	public static var base = 1 + Math.trunc(2.5);
 	public static var half = base / 2;
 }
 
@@ -14,8 +14,8 @@ class Main {
 		var total:Int = Later.total;
 		var label:String = Later.label;
 		var ratio:Float = Later.ratio;
-		Sys.println(total > 0);
-		Sys.println(StringTools.startsWith(label, "total"));
-		Sys.println(ratio >= 0);
+		println(total > 0);
+		println(label.startsWith("total"));
+		println(ratio >= 0);
 	}
 }

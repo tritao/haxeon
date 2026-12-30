@@ -216,7 +216,7 @@ class InlinerSourceIdentityMain {
 		IrInliner.run(coldClosures, compiler.ir.pipeline.TargetProfile.wasm);
 		same(editedClosures, coldClosures,
 			"Callers splicing a held callee that a spliced form brings in differ from a cold inlining run");
-		Sys.println("PASS: regenerated IR reuses inlining while callee edits invalidate its callers");
+		println("PASS: regenerated IR reuses inlining while callee edits invalidate its callers");
 	}
 
 	static function same(left:IrProgram, right:IrProgram, message:String):Void {

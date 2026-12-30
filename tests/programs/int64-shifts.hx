@@ -1,4 +1,4 @@
-import haxe.Int64;
+import std.Int64;
 
 // A shift operator takes its count modulo 64, as Int's takes it modulo 32; Int64.shl, shr and ushr give 0, or -1 for a
 // negative value shifted right, for a count outside 0 to 63. The count is a variable so no backend can fold it.

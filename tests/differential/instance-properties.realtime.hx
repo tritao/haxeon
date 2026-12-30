@@ -83,49 +83,49 @@ class Derived extends Base {
 class Main {
 	static function main() {
 		var b = new Base();
-		Sys.println("" + b.area + ", " + b.label + ", " + b.count + ", " + b.plain + ", " + b.cached);
+		println("" + b.area + ", " + b.label + ", " + b.count + ", " + b.plain + ", " + b.cached);
 		b.label = "x";
-		Sys.println("" + b.label);
+		println("" + b.label);
 		b.cached = 3;
-		Sys.println("" + b.cached);
+		println("" + b.cached);
 		b.cached += 1;
-		Sys.println("" + b.cached);
+		println("" + b.cached);
 		b.cached++;
-		Sys.println("" + b.cached);
+		println("" + b.cached);
 		b.cached--;
-		Sys.println("" + b.cached);
+		println("" + b.cached);
 		var post = b.cached++;
-		Sys.println("" + post + ", " + b.cached);
+		println("" + post + ", " + b.cached);
 		var pre = ++b.cached;
-		Sys.println("" + pre + ", " + b.cached);
+		println("" + pre + ", " + b.cached);
 		b.sink = 4;
-		Sys.println("" + b.sunk);
-		Sys.println("" + b.bump() + ", " + b.count);
+		println("" + b.sunk);
+		println("" + b.bump() + ", " + b.count);
 		b.plain += 5;
 		b.plain++;
-		Sys.println("" + b.plain);
-		Sys.println("" + b.dyn);
+		println("" + b.plain);
+		println("" + b.dyn);
 		b.dyn = 9;
-		Sys.println("" + b.sunk);
+		println("" + b.sunk);
 		b.label += "!";
-		Sys.println("" + b.label);
-		Sys.println("" + b.selfUpdate());
-		Sys.println("" + b.other(new Base()));
+		println("" + b.label);
+		println("" + b.selfUpdate());
+		println("" + b.other(new Base()));
 		var d = new Derived();
-		Sys.println("" + d.area);
+		println("" + d.area);
 		d.label = "lower";
-		Sys.println("" + d.label);
+		println("" + d.label);
 		var asBase:Base = d;
-		Sys.println("" + asBase.area);
+		println("" + asBase.area);
 		asBase.label = "via base";
-		Sys.println("" + asBase.label);
+		println("" + asBase.label);
 		d.bump();
 		d.reset();
-		Sys.println("" + d.count + ", " + d.bump());
+		println("" + d.count + ", " + d.bump());
 		var items = [new Base(), new Derived()];
 		for (item in items) {
 			item.cached++;
-			Sys.println("" + item.area + ", " + item.cached);
+			println("" + item.area + ", " + item.cached);
 		}
 	}
 }

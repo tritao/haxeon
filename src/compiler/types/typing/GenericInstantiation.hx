@@ -26,6 +26,7 @@ import compiler.core.StdlibNames;
 import compiler.types.typing.keypaths.KeyPathTyping;
 import compiler.types.typing.calls.CallArguments;
 import compiler.types.typing.calls.VoidArguments;
+import runtime.NumberText;
 
 /** Resolves generic substitutions and requests/reuses emitted function specializations. */
 class GenericInstantiation {
@@ -461,7 +462,7 @@ class GenericInstantiation {
 		var arguments = fn.arguments;
 		for (parameter in request.substitutions.keys())
 			if (parameter.startsWith(ITERATION_ARGUMENT)) {
-				var index = Std.parseInt(parameter.removePrefix(ITERATION_ARGUMENT));
+				var index = NumberText.parseIntPrefix(parameter.removePrefix(ITERATION_ARGUMENT));
 				if (index == null || index < 0 || index >= arguments.length)
 					return null;
 				if (arguments == fn.arguments)

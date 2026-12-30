@@ -69,31 +69,12 @@ function main():Int {
   var retained = new IdentityRetainedObject();
   var waitingView:IdentityWaitingClock = waiting, baseView:IdentityClock = waiting;
   var dynamicWaiting:Dynamic = waiting, dynamicView:Dynamic = waitingView;
-  if (Std.isOfType(waiting, IdentityRetainedClock) || Std.isOfType(waitingView, IdentityRetainedClock) || Std.isOfType(
-    baseView,
-    IdentityRetainedClock
-  ) || Std.isOfType(
-    dynamicView,
-    IdentityRetainedClock
-  )) return 12;
-  if (Std.isOfType(waiting,
-    IdentityOtherWaitingClock) || Std.isOfType(waitingView, IdentityOtherWaitingClock)) return 13;
-  if (!Std.isOfType(waiting, IdentityWaitingClock) || !Std.isOfType(waitingView, IdentityClock) || !Std.isOfType(
-    baseView,
-    IdentityWaitingClock
-  ) || !Std.isOfType(
-    dynamicWaiting,
-    IdentityClock
-  )) return 14;
-  if (!Std.isOfType(child, IdentityWaitingClock) || !Std.isOfType(child, IdentityClock) || Std.isOfType(
-    child,
-    IdentityRetainedClock
-  )) return 15;
-  if (!Std.isOfType(retained, IdentityRetainedClock) || !Std.isOfType(retained, IdentityClock) || Std.isOfType(
-    retained,
-    IdentityWaitingClock
-  )) return 16;
-  if (Std.isOfType(new IdentityClockLookalike(), IdentityClock)) return 17;
+  if ((waiting is IdentityRetainedClock) || (waitingView is IdentityRetainedClock) || (baseView is IdentityRetainedClock) || (dynamicView is IdentityRetainedClock)) return 12;
+  if ((waiting is IdentityOtherWaitingClock) || (waitingView is IdentityOtherWaitingClock)) return 13;
+  if (!(waiting is IdentityWaitingClock) || !(waitingView is IdentityClock) || !(baseView is IdentityWaitingClock) || !(dynamicWaiting is IdentityClock)) return 14;
+  if (!(child is IdentityWaitingClock) || !(child is IdentityClock) || (child is IdentityRetainedClock)) return 15;
+  if (!(retained is IdentityRetainedClock) || !(retained is IdentityClock) || (retained is IdentityWaitingClock)) return 16;
+  if ((new IdentityClockLookalike() is IdentityClock)) return 17;
   var a = new IdentityObject(7), b = new IdentityObject(7);
   if (a == b || a != a || !a.equals(b)) return 1;
   var av:IdentityView = a, alias:IdentityView = a, bv:IdentityView = b;

@@ -30,6 +30,7 @@ import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.calls.CallResolver;
 import compiler.types.typing.calls.ConstructionCalls;
+import runtime.ValueText;
 
 private typedef FieldConstraints = {
 	final ?choices:Array<String>;
@@ -480,7 +481,7 @@ class HxonTyper {
 									|| amount < -2147483648.0 || amount > 2147483647.0)
 									throw error(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 										'Expected an Int value for "$contextName", found $amount', at);
-								var intVal = Std.int(amount);
+								var intVal = Math.trunc(amount);
 								var allowed:Array<String> = [];
 								var matched = false;
 								for (entry in closed)
@@ -488,7 +489,7 @@ class HxonTyper {
 										var raw = entry.key.removePrefix("int:");
 										if (allowed.indexOf(raw) < 0)
 											allowed.push(raw);
-										if (raw == Std.string(intVal))
+										if (raw == ValueText.of(intVal))
 											matched = true;
 									}
 								if (!matched)
@@ -580,7 +581,7 @@ class HxonTyper {
 					throw error(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'Expected an integer in [$minVal, $maxVal] for "$contextName", found $amount', at);
 				checkRange(amount, constraints, contextName, at);
-				bodyTyper.activeBuilder.emitIntLiteral(Std.int(amount), type, at);
+				bodyTyper.activeBuilder.emitIntLiteral(Math.trunc(amount), type, at);
 			case other: throw mismatch(contextName, "an integer", other, at);
 		};
 	}

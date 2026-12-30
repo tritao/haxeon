@@ -114,6 +114,6 @@ class TypingRecoveryMain {
 		fresh.update("Main.hx", fixed);
 		if (GeneratedProgramRunner.exitCode(fresh.compile("Main")) != 42)
 			throw "The fixed program, built fresh, did not return 42";
-		Sys.println("PASS: typing recovers from failed bodies, reports each once and builds the fixed program warm and fresh");
+		println("PASS: typing recovers from failed bodies, reports each once and builds the fixed program warm and fresh");
 	}
 }

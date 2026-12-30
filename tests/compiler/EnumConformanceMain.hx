@@ -32,13 +32,13 @@ class EnumConformanceMain {
 		var unusedReflection = Frontend.compile(declarations
 			+ 'function main():Int { var holder = new Holder(Outer.Wrap(Inner.Item(1))); return 42; }');
 		for (fn in unusedReflection.functions)
-			if (StringTools.startsWith(fn.name, "$enum-reflect-equals:"))
+			if (fn.name.startsWith("$enum-reflect-equals:"))
 				throw "unused enum reflection helper was retained";
 		var nestedReflection = Frontend.compile(declarations + 'function main():Int return '
-			+ 'Type.enumEq(Outer.Wrap(Inner.Item(1)), Outer.Wrap(Inner.Item(1))) ? 42 : 1;');
+			+ 'runtime.EnumOf.enumEq(Outer.Wrap(Inner.Item(1)), Outer.Wrap(Inner.Item(1))) ? 42 : 1;');
 		if (new IrInterpreter(nestedReflection).run("Main.main") != 42)
 			throw "nested reflective enum helpers were not retained";
-		Sys.println("PASS: enum conformances declare value equality and reject unsupported payloads");
+		println("PASS: enum conformances declare value equality and reject unsupported payloads");
 	}
 
 	static function expectError(source:String, expected:String):Void {

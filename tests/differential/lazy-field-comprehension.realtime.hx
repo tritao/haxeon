@@ -16,9 +16,9 @@ class Main {
 		var label:String = queue.labels[1];
 		var square:Int = squares[2];
 		var half:Float = halves[1];
-		Sys.println(queue.pending);
-		Sys.println(first + square);
-		Sys.println(label);
-		Sys.println(half);
+		println(queue.pending);
+		println(first + square);
+		println(label);
+		println(half);
 	}
 }

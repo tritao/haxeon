@@ -60,7 +60,7 @@ class HelperRequesterIndependenceMain {
 
 	static function show(found:Map<String, String>):String {
 		var names = [for (name in found.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return [for (name in names)(name.byteLength() <= 40
 			? name : name.utf8Bytes().slice(0, 40)) + " -> " + found.get(name)].join("\n");
 	}
@@ -73,7 +73,7 @@ class HelperRequesterIndependenceMain {
 	static function main():Void {
 		for (live in [false, true])
 			scenarios(live);
-		Sys.println("PASS: shared generated helpers do not depend on which function asked for them, cold or warm, plain or live");
+		println("PASS: shared generated helpers do not depend on which function asked for them, cold or warm, plain or live");
 	}
 
 	static function scenarios(live:Bool):Void {
@@ -82,7 +82,7 @@ class HelperRequesterIndependenceMain {
 		both.update("AUser.hx", user("AUser", true));
 		both.update("ZUser.hx", user("ZUser", true));
 		var bothHelpers = helpers(both.compile("Main"));
-		if (Lambda.count(bothHelpers) < 3)
+		if (bothHelpers.size() < 3)
 			throw 'Expected the helpers of Inner, Array<Inner> and Array<Color>: ${show(bothHelpers)}';
 
 		// Only ZUser asks.
@@ -110,9 +110,9 @@ class HelperRequesterIndependenceMain {
 			+ "public function same(a:Array<Inner>, b:Array<Inner>, c:Array<Color>, d:Array<Color>):Bool "
 			+ "return std.Equality.equals(a, b) && std.Equality.equals(c, d); }");
 		left.update("ZUser.hx", user("ZUser", true));
-		left.update("Main.hx", StringTools.replace(mainSource, "AUser.same(", "new AUser(2).same("));
+		left.update("Main.hx", mainSource.replace("AUser.same(", "new AUser(2).same("));
 		left.compile("Main");
-		left.update("Main.hx", StringTools.replace(mainSource, "AUser.same(l, l, c, c)", "false"));
+		left.update("Main.hx", mainSource.replace("AUser.same(l, l, c, c)", "false"));
 		var leftResult = left.compile("Main");
 		if (GeneratedProgramRunner.exitCode(leftResult) != 10)
 			throw "the program changed behavior after the first asker left it";

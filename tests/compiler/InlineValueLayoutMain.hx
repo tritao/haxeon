@@ -18,6 +18,9 @@ import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** Inline nullable payloads retain every reference and nested presence flag in their holder's layout. */
 class InlineValueLayoutMain {
@@ -1649,76 +1652,76 @@ class InlineValueLayoutMain {
 			target: WasmGc,
 			debugNames: true
 		}).bytes;
-		var directory = Sys.getEnv("TMPDIR");
+		var directory = Environment.variable("TMPDIR");
 		if (directory == null || directory.isEmpty())
 			directory = ".";
-		var path = directory + "/haxeon-wasm-bridge-" + Std.random(0x7fffffff) + ".wasm";
+		var path = directory + "/haxeon-wasm-bridge-" + SystemRandom.next(0x7fffffff) + ".wasm";
 		try {
-			sys.io.File.saveBytes(path, forwardBytes);
+			HostFiles.writeBytes(path, forwardBytes);
 			var forwardJs = 'const fs=require("fs"); const m=new WebAssembly.Module(fs.readFileSync(process.argv[1])); '
 				+ 'const i=new WebAssembly.Instance(m); if(i.exports.main()!==1) process.exit(1);';
-			var forwardProcess = new sys.io.Process("node", ["-e", forwardJs, path]),
-				forwardError = forwardProcess.stderr.readAll().toString(),
+			var forwardProcess = new TestProcess("node", ["-e", forwardJs, path]),
+				forwardError = forwardProcess.stderr.text(),
 				forwardStatus = forwardProcess.exitCode();
 			forwardProcess.close();
 			if (forwardStatus != 0)
 				throw 'Wasm GC forwarding array failed ($forwardStatus): $forwardError';
-			sys.io.File.saveBytes(path, invalidBytes);
+			HostFiles.writeBytes(path, invalidBytes);
 			// The program has no `RuntimeError.raise` to throw with (ADR 0033), so the failed read traps.
 			var invalidJs = 'const fs=require("fs"); const m=new WebAssembly.Module(fs.readFileSync(process.argv[1])); '
 				+ 'const i=new WebAssembly.Instance(m); '
 				+ 'try { i.exports.main(); process.exit(1); } catch(e) { if(!(e instanceof WebAssembly.RuntimeError)) throw e; }';
-			var invalidProcess = new sys.io.Process("node", ["-e", invalidJs, path]),
-				invalidError = invalidProcess.stderr.readAll().toString(),
+			var invalidProcess = new TestProcess("node", ["-e", invalidJs, path]),
+				invalidError = invalidProcess.stderr.text(),
 				invalidStatus = invalidProcess.exitCode();
 			invalidProcess.close();
 			if (invalidStatus != 0)
 				throw 'Wasm GC null element read failed ($invalidStatus): $invalidError';
-			sys.io.File.saveBytes(path, scalarBytes);
+			HostFiles.writeBytes(path, scalarBytes);
 			var scalarJs = 'const fs=require("fs"); const m=new WebAssembly.Module(fs.readFileSync(process.argv[1])); '
 				+ 'const i=new WebAssembly.Instance(m); if(i.exports.main()!==1) process.exit(1);';
-			var scalarProcess = new sys.io.Process("node", ["-e", scalarJs, path]),
-				scalarError = scalarProcess.stderr.readAll().toString(),
+			var scalarProcess = new TestProcess("node", ["-e", scalarJs, path]),
+				scalarError = scalarProcess.stderr.text(),
 				scalarStatus = scalarProcess.exitCode();
 			scalarProcess.close();
 			if (scalarStatus != 0)
 				throw 'Wasm GC scalar lanes failed ($scalarStatus): $scalarError';
-			sys.io.File.saveBytes(path, lazyBytes);
+			HostFiles.writeBytes(path, lazyBytes);
 			var lazyJs = 'const fs=require("fs"); const m=new WebAssembly.Module(fs.readFileSync(process.argv[1])); '
 				+ 'const i=new WebAssembly.Instance(m); if(i.exports.main()!==1 || i.exports.__allocation_count()!==3) process.exit(1);';
-			var lazyProcess = new sys.io.Process("node", ["-e", lazyJs, path]),
-				lazyError = lazyProcess.stderr.readAll().toString(),
+			var lazyProcess = new TestProcess("node", ["-e", lazyJs, path]),
+				lazyError = lazyProcess.stderr.text(),
 				lazyStatus = lazyProcess.exitCode();
 			lazyProcess.close();
 			if (lazyStatus != 0)
 				throw 'Wasm GC lazy reference lane failed ($lazyStatus): $lazyError';
-			sys.io.File.saveBytes(path, allocationBytes);
+			HostFiles.writeBytes(path, allocationBytes);
 			var allocationJs =
 				'const fs=require("fs"); const m=new WebAssembly.Module(fs.readFileSync(process.argv[1])); '
 				+ 'const i=new WebAssembly.Instance(m); if(i.exports.main()!==30 || i.exports.__allocation_count()!==15 '
 				+ '|| i.exports.main()!==30 || i.exports.__allocation_count()!==27) process.exit(1);';
-			var allocationProcess = new sys.io.Process("node", ["-e", allocationJs, path]),
-				allocationError = allocationProcess.stderr.readAll().toString(),
+			var allocationProcess = new TestProcess("node", ["-e", allocationJs, path]),
+				allocationError = allocationProcess.stderr.text(),
 				allocationStatus = allocationProcess.exitCode();
 			allocationProcess.close();
 			if (allocationStatus != 0)
 				throw 'Wasm GC value-array allocation failed ($allocationStatus): $allocationError';
-			sys.io.File.saveBytes(path, bridgeBytes);
+			HostFiles.writeBytes(path, bridgeBytes);
 			var js = 'const fs=require("fs"); const m=new WebAssembly.Module(fs.readFileSync(process.argv[1])); '
 				+ 'const i=new WebAssembly.Instance(m); const before=i.exports.__allocation_count(); '
 				+ 'if(i.exports.main()!==42 || i.exports.main()!==42 || i.exports.__allocation_count()-before!==1) process.exit(1);';
-			var process = new sys.io.Process("node", ["-e", js, path]),
-				error = process.stderr.readAll().toString(),
+			var process = new TestProcess("node", ["-e", js, path]),
+				error = process.stderr.text(),
 				status = process.exitCode();
 			process.close();
 			if (status != 0)
 				throw 'Wasm GC bridge closure sharing failed ($status): $error';
 		} catch (error:Dynamic) {
-			if (sys.FileSystem.exists(path))
-				sys.FileSystem.deleteFile(path);
+			if (HostFiles.exists(path))
+				HostFiles.deleteFile(path);
 			throw error;
 		}
-		sys.FileSystem.deleteFile(path);
+		HostFiles.deleteFile(path);
 		var invalidBuilder = new IrBuilder();
 		invalidBuilder.call(IrValueLaneReference.PACK, [invalidBuilder.constInt(1)], IrValueLaneReference.type());
 		invalidBuilder.returnValue(invalidBuilder.constInt(0));
@@ -1731,6 +1734,6 @@ class InlineValueLayoutMain {
 			rejected = true;
 		if (!rejected)
 			throw "lane reference casts must reject scalar values";
-		Sys.println("PASS: inline value layout preserves nested presence and reference slots");
+		println("PASS: inline value layout preserves nested presence and reference slots");
 	}
 }

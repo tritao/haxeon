@@ -11,6 +11,8 @@ import compiler.core.ErrorStream;
 import compiler.core.InternalError;
 import compiler.core.SegmentedOutput;
 import compiler.core.SourceAnchor.SourceAnchors;
+import runtime.SystemRandom;
+import runtime.ValueText;
 import std.bytes.Bytes as HaxeBytes;
 import std.bytes.BytesBuffer;
 import std.bytes.SegmentedBytes;
@@ -98,7 +100,7 @@ class HlWriter {
 
 	/** Writes a module to `path` through a temporary file beside it, so a reader never sees half a module. */
 	public static function saveSegments(module:SegmentedBytes, path:String):Void {
-		var temporary = path + ".tmp." + Std.string(Std.random(0x3fffffff)),
+		var temporary = path + ".tmp." + ValueText.of(SystemRandom.next(0x3fffffff)),
 			destination = DiskFiles.open(temporary, Write),
 			open = true;
 		try {
@@ -278,7 +280,7 @@ class HlWriter {
 			case Structure(name, _, _, _, _, _): "struct " + strings[name];
 			case Enum(name, _, _): "enum " + strings[name];
 			case Abstract(name): "abstract " + strings[name];
-			default: Std.string(type);
+			default: ValueText.of(type);
 		};
 
 	/** Member records within the type table; their names and type headers remain in their own categories. */
@@ -708,7 +710,7 @@ class HlWriter {
 		writeUnsignedIndex(global);
 		writeUnsignedIndex(fields.length);
 		writeUnsignedIndex(methods.length);
-		writeUnsignedIndex(Std.int(bindings.length / 2));
+		writeUnsignedIndex(Math.trunc(bindings.length / 2));
 		writeUnsignedIndex(interfaces.length);
 		writeObjectMembers(fields, methods, bindings);
 		for (type in interfaces)
@@ -876,7 +878,7 @@ class HlWriter {
 		if (hasDebug) {
 			writeDebugLocations(fn, positions, scratch.located);
 			var packed = fn.packedDebugAssignments;
-			writeUnsignedIndex(Std.int(packed.length / 3));
+			writeUnsignedIndex(Math.trunc(packed.length / 3));
 			var at = 0;
 			while (at < packed.length) {
 				var name = packed[at], pos = packed[at + 1], scopeEnd = packed[at + 2];

@@ -19,8 +19,7 @@ haxeon_max_jobs=${TEST_JOBS:-$(nproc 2>/dev/null || echo 4)}
 # The queued compiles, dealt in turn to one batch file per process; the directory is made for the first.
 haxeon_queue=
 haxeon_queued=0
-# Options every compile of the sourcing script takes, before its own (a script whose programs use Haxe 4 modules sets
-# --compat=haxe, ADR 0047).
+# Options every compile of the sourcing script takes, before its own.
 haxeon_compile_options=()
 
 if [[ -z ${HAXEON_COMPILER_HL:-} || ! -f $HAXEON_COMPILER_HL ]]; then

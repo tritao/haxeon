@@ -35,6 +35,7 @@ import compiler.backend.hl.persistence.HlFunctionCacheStateCodec;
 import compiler.backend.hl.persistence.HlSymbolStateCodec;
 import compiler.ir.Ir.IrNative;
 import compiler.core.AllocationMeter.PhaseAllocation;
+import runtime.ValueText;
 
 /** Persisted append-only symbol and function baseline for incremental assembly. */
 typedef HlAssemblerState = {
@@ -364,7 +365,7 @@ class HlModuleAssembler {
 
 	public function exportState():HlAssemblerState {
 		var retiredList = [for (sym in retiredFields.keys()) sym.name()];
-		retiredList.sort(Reflect.compare);
+		std.Comparison.sort(retiredList);
 		return {
 			initialized: initialized,
 			revision: revision,
@@ -506,7 +507,7 @@ class HlModuleAssembler {
 				&& (renamed.exists(nameId) || referencesAny(entry.fn, slots)))
 				result.push(name);
 		}
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		renamed = new SymbolMap();
 		return result;
 	}
@@ -722,7 +723,7 @@ class HlModuleAssembler {
 				&& referencesAny(entry.fn, oldSlots))
 				callers.push(name);
 		}
-		callers.sort(Reflect.compare);
+		std.Comparison.sort(callers);
 		return callers;
 	}
 
@@ -940,7 +941,7 @@ class HlModuleAssembler {
 	/** Checks the methods `object` adds or removes against the ones its published type has (`published`). */
 	function planObjectMethods(object:IrObject, published:Array<String>, objects:Array<IrObject>,
 			byId:SymbolMap<IrObject>, reasons:Array<AbiChange>):Void {
-		var inherited = object.base == null ? null : symbols.objectMethodSlots(Std.string(object.base));
+		var inherited = object.base == null ? null : symbols.objectMethodSlots(ValueText.of(object.base));
 		for (method in object.methods) {
 			if (published.indexOf(method.name) >= 0)
 				continue;
@@ -971,7 +972,7 @@ class HlModuleAssembler {
 	static function extendsObject(byId:SymbolMap<IrObject>, object:IrObject, base:String):Bool {
 		var current:Null<IrObject> = object;
 		while (current != null && current.base != null) {
-			var parent = Std.string(current.base);
+			var parent = ValueText.of(current.base);
 			if (parent == base)
 				return true;
 			var parentId = SymbolTable.known(parent);
@@ -1149,7 +1150,7 @@ class HlModuleAssembler {
 				regenerated.push(name);
 		var guards:Array<{name:String, description:String}> = [];
 		if (initialized && !reload && present != null) {
-			var tag = Std.string(lastRevision() + 1);
+			var tag = ValueText.of(lastRevision() + 1);
 			var own:Null<compiler.abi.RuntimeAbi.RuntimeAbiDescriptor> = null;
 			var moves = moveChangedSignatures(program, tag, movesSlot ?? name -> {
 				var abi = own ?? compiler.abi.RuntimeAbi.describe(program);
@@ -1372,7 +1373,7 @@ class HlModuleAssembler {
 			for (name in regenerated)
 				if (cache.userSlots.exists(name) && layout.exists(name))
 					changed.push(name);
-		changed.sort(Reflect.compare);
+		std.Comparison.sort(changed);
 		var addsFunctions = initialized && !reload && cache.slots.length > publishedSlots;
 		if (keepsProgram)
 			lastProgram = ordered;

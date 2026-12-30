@@ -1,4 +1,6 @@
 // FNV-1a of Obj(CaxscQFXbw) and Obj(CVqowVrIwv) is 0xc9c551d1.
+import runtime.DynamicAccess;
+
 class CaxscQFXbw {
 	public var left:Int;
 	public function new(value:Int) left = value;
@@ -11,10 +13,10 @@ class CVqowVrIwv {
 
 function main():Int {
 	var first:Dynamic = new CaxscQFXbw(42), second:Dynamic = new CVqowVrIwv("kept");
-	if (!Std.isOfType(first, CaxscQFXbw) || Std.isOfType(first, CVqowVrIwv)) return 1;
-	if (!Std.isOfType(second, CVqowVrIwv) || Std.isOfType(second, CaxscQFXbw)) return 2;
-	if (Reflect.field(first, "left") != 42 || Reflect.field(first, "right") != null) return 3;
-	if (Reflect.field(second, "right") != "kept" || Reflect.field(second, "left") != null) return 4;
+	if (!(first is CaxscQFXbw) || (first is CVqowVrIwv)) return 1;
+	if (!(second is CVqowVrIwv) || (second is CaxscQFXbw)) return 2;
+	if (DynamicAccess.field(first, "left") != 42 || DynamicAccess.field(first, "right") != null) return 3;
+	if (DynamicAccess.field(second, "right") != "kept" || DynamicAccess.field(second, "left") != null) return 4;
 	var typed:Array<CaxscQFXbw> = [cast first], erased:Dynamic = typed, rejected = false;
 	try {
 		var wrong:Array<CVqowVrIwv> = cast erased;

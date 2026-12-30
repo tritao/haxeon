@@ -37,7 +37,7 @@ class InitializerStructureRestartMain {
 		bootReferencesStay();
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a structure only a static initializer uses stays in the program of a session restarted after an edit");
+		println("PASS: a structure only a static initializer uses stays in the program of a session restarted after an edit");
 	}
 
 	/**
@@ -64,7 +64,7 @@ class InitializerStructureRestartMain {
 	}
 
 	static function replay(what:String, packageCode:Bool, checkReuse:Bool, steps:Array<Step>):Void {
-		var target = session([], checkReuse), segments:Array<haxe.io.Bytes> = [];
+		var target = session([], checkReuse), segments:Array<std.bytes.Bytes> = [];
 		for (index in 0...steps.length) {
 			var failure = try {
 				switch steps[index] {
@@ -78,7 +78,7 @@ class InitializerStructureRestartMain {
 					case BuildPlain(edit):
 						compare(target, PLAIN, edit, packageCode);
 				}
-			} catch (error:haxe.Exception) error.message;
+			} catch (error:Exception) error.message;
 			if (failure != null) {
 				failures.push('$what (package code: $packageCode, --check-reuse: $checkReuse), step ${index + 1}: $failure');
 				return;
@@ -100,10 +100,10 @@ class InitializerStructureRestartMain {
 	static function bytes(result:CompileResult)
 		return BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(result.artifact));
 
-	static function session(segments:Array<haxe.io.Bytes>, checkReuse:Bool):Compiler {
+	static function session(segments:Array<std.bytes.Bytes>, checkReuse:Bool):Compiler {
 		var result = segments.length == 0 ? new Compiler("stdlib") : new Compiler("stdlib", null, null,
 			new StoredQueries(IDENTITY, segments.copy(), true));
-		result.options = new CompileOptions({checkReuse: checkReuse, compatHaxe: true});
+		result.options = new CompileOptions({checkReuse: checkReuse});
 		result.livePatching = false;
 		return result;
 	}

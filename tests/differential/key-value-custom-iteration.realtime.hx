@@ -21,14 +21,14 @@ class Main {
 	static function main() {
 		var pairs = new Pairs(["a", "b", "c"]);
 		for (index => name in pairs)
-			Sys.println(index + name);
-		Sys.println(describe(pairs));
-		Sys.println([for (index => name in pairs) if (index != 1) name + index]);
+			println(index + name);
+		println(describe(pairs));
+		println([for (index => name in pairs) if (index != 1) name + index]);
 		var iterator:KeyValueIterator<Int, String> = pairs.keyValueIterator();
 		for (index => name in iterator)
-			Sys.println(name + index);
+			println(name + index);
 		var map = ["x" => 1];
 		for (entry in map.keyValueIterator())
-			Sys.println(entry.key + entry.value);
+			println(entry.key + entry.value);
 	}
 }

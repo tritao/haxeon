@@ -348,7 +348,7 @@ class DeclarationIndex {
 	}
 
 	static function wireFieldNames(names:Array<String>):String {
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names.join(",");
 	}
 
@@ -523,7 +523,7 @@ class DeclarationIndex {
 
 	public function abstractNames():Array<String> {
 		var names = [for (name in abstracts.withoutReads().keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		return names;
 	}
 
@@ -1903,7 +1903,7 @@ class DeclarationIndex {
 					case "Dynamic": TDynamic;
 					case StdlibNames.INT64, "Int64": TInt64;
 					case StdlibNames.BYTES: TBytes;
-					case StdlibNames.RAW_BYTES, StdlibNames.HL_BYTES: THlBytes;
+					case StdlibNames.RAW_BYTES: THlBytes;
 					case "Flat": CompilerTypes.FLAT_INTERFACE;
 					case "Portable": CompilerTypes.PORTABLE_INTERFACE;
 					default:
@@ -2062,7 +2062,6 @@ class DeclarationIndex {
 			|| name == "Int64"
 			|| name == StdlibNames.BYTES
 			|| name == StdlibNames.RAW_BYTES
-			|| name == StdlibNames.HL_BYTES
 			|| name == "Flat"
 			|| name == "Portable"
 			|| PlatformAbi.isType(name)
@@ -2086,7 +2085,7 @@ class DeclarationIndex {
 				readAccess: field.readAccess,
 				writeAccess: field.writeAccess
 			}];
-		fields.sort((left, right) -> Reflect.compare(left.name, right.name));
+		fields.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		for (i in 1...fields.length)
 			if (fields[i - 1].name == fields[i].name)
 				fail('Duplicate anonymous field "${fields[i].name}"', span);
@@ -2819,7 +2818,7 @@ class DeclarationIndex {
 	 * (`contractBorrowed`).
 	 */
 	public static function keptBeyond(method:AstFunction, contract:AstFunction):Null<String> {
-		for (index in 0...Std.int(Math.min(method.arguments.length, contract.arguments.length)))
+		for (index in 0...Math.trunc(Math.min(method.arguments.length, contract.arguments.length)))
 			if (compiler.syntax.AstPredicates.isMarkedEscaping(method.arguments[index])
 				&& !compiler.syntax.AstPredicates.isEscapingArgument(contract.arguments[index]))
 				return method.arguments[index].name;
@@ -2832,7 +2831,7 @@ class DeclarationIndex {
 	 * the call, so whatever runs for it must not keep it. An override may add the mark, as it then keeps less.
 	 */
 	public static function unscopedBeyond(method:AstFunction, contract:AstFunction):Null<String> {
-		for (index in 0...Std.int(Math.min(method.arguments.length, contract.arguments.length)))
+		for (index in 0...Math.trunc(Math.min(method.arguments.length, contract.arguments.length)))
 			if (compiler.syntax.AstPredicates.isScopedArgument(contract.arguments[index])
 				&& !compiler.syntax.AstPredicates.isScopedArgument(method.arguments[index]))
 				return method.arguments[index].name;
@@ -2980,7 +2979,7 @@ class DeclarationIndex {
 			for (constraint in constraints)
 				if (constraint.parameter == parameter)
 					bounds.push(typeKey(resolve(constraint.type, constraint.span, substitutions)));
-		bounds.sort(Reflect.compare);
+		std.Comparison.sort(bounds);
 		return bounds.join("&");
 	}
 

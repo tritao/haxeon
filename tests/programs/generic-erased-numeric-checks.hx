@@ -37,14 +37,14 @@ function main():Int {
 	if (!rejected || !flags.value) return 6;
 	flagView.value = false;
 	if (flags.value) return 7;
-	var wide = new NumericBoundary<NumericBoundaryValue, haxe.Int64>(new NumericBoundaryValue(1),
-		haxe.Int64.make(1, 3));
+	var wide = new NumericBoundary<NumericBoundaryValue, std.Int64>(new NumericBoundaryValue(1),
+		std.Int64.make(1, 3));
 	var wideView:NumericBoundary<Dynamic, Dynamic> = wide;
 	rejected = false;
 	try wideView.value = 3 catch (_:Dynamic) rejected = true;
-	if (!rejected || wide.value != haxe.Int64.make(1, 3)) return 8;
-	wideView.value = haxe.Int64.make(2, 5);
-	if (wide.value != haxe.Int64.make(2, 5)) return 9;
+	if (!rejected || wide.value != std.Int64.make(1, 3)) return 8;
+	wideView.value = std.Int64.make(2, 5);
+	if (wide.value != std.Int64.make(2, 5)) return 9;
 	var optional = new NumericBoundary<NumericBoundaryValue, Null<Int>>(new NumericBoundaryValue(1), null);
 	var optionalView:NumericBoundary<Dynamic, Dynamic> = optional;
 	optionalView.value = 8;

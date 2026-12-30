@@ -58,10 +58,11 @@ function main():Int {
 	if ('${Word(big)} ${Wide(wide)} ${Byte(-5)} ${Unsigned(250, 65000)}'
 		!= "Word(4000000003) Wide(16000000024000000009) Byte(-5) Unsigned(250,65000)")
 		return 2;
-	var parameters = Type.enumParameters(Word(big));
+	var parameters = runtime.EnumOf.enumParameters(Word(big));
 	if (!(parameters[0] is UInt32) || parameters[0] is Int || '${parameters[0]}' != "4000000003")
 		return 3;
-	if (!Type.enumEq(Word(big), Word(big)) || Type.enumEq(Word(big), Word(3)) || !Type.enumEq(Wide(wide), Wide(wide)))
+	if (!runtime.EnumOf.enumEq(Word(big), Word(big)) || runtime.EnumOf.enumEq(Word(big), Word(3))
+		|| !runtime.EnumOf.enumEq(Wide(wide), Wide(wide)))
 		return 4;
 	var make:Int16->Sample = Short;
 	if (describe(make(-7)) != "negative short -7")
@@ -70,13 +71,13 @@ function main():Int {
 	for (index in 0...3)
 		total += score(pick(index));
 	var kept = [pick(0), pick(1)];
-	if (total != 4000000198 || '${kept[1]}' != "B(4000000001,-3)" || !Type.enumEq(pick(1), pick(1)))
+	if (total != 4000000198 || '${kept[1]}' != "B(4000000001,-3)" || !runtime.EnumOf.enumEq(pick(1), pick(1)))
 		return 6;
 	var lone = Only(-5);
 	var loneValue = switch lone {
 		case Only(value): value;
 	};
-	if (loneValue != -5 || '${Type.enumParameters(lone)[0]}' != "-5")
+	if (loneValue != -5 || '${runtime.EnumOf.enumParameters(lone)[0]}' != "-5")
 		return 7;
 	return 42;
 }

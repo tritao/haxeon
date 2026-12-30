@@ -184,7 +184,7 @@ class TypeRegistry {
 
 	public function exportState():Bytes {
 		var names = [for (name in ids.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var output = new BytesWriter();
 		output.writeString(MAGIC);
 		output.writeUInt8(VERSION);

@@ -14,6 +14,7 @@ import lint.NoUnsafeCastLint;
 import lint.NoUntypedLint;
 import platform.HostFiles;
 import runtime.SystemRandom;
+import std.Exception;
 import std.fs.FileTree;
 
 /**

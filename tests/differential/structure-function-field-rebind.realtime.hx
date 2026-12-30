@@ -7,6 +7,6 @@ class Main {
 	static function main() {
 		var counter:Counter = {next: () -> 1};
 		counter.next = () -> 2;
-		Sys.println(counter.next());
+		println(counter.next());
 	}
 }

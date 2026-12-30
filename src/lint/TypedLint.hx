@@ -832,13 +832,12 @@ class TypedLint {
 		}
 	}
 
-	/** If `path` lies inside the configured `stdlib` directory, returns its relative path (e.g. `std/text/Storage.hx`, stripping `compat/`). */
+	/** If `path` lies inside the configured `stdlib` directory, returns its relative path (e.g. `std/text/Storage.hx`). */
 	function stdlibRelative(path:String):Null<String> {
 		var prefix = Paths.addTrailingSlash(stdlibRoot);
 		if (!path.startsWith(prefix))
 			return null;
-		var relative = path.removePrefix(prefix);
-		return relative.startsWith("compat/") ? relative.removePrefix("compat/") : relative;
+		return path.removePrefix(prefix);
 	}
 
 	/** The normalized absolute disk path of a span's file, the key of `linted` and `found`. */
@@ -853,9 +852,6 @@ class TypedLint {
 		var inStdlib = Paths.normalize(Paths.join([stdlibRoot, disk]));
 		if (HostFiles.exists(inStdlib))
 			return inStdlib;
-		var inCompat = Paths.normalize(Paths.join([stdlibRoot, "compat", disk]));
-		if (HostFiles.exists(inCompat))
-			return inCompat;
 		return Paths.normalize(Paths.join([Files.workingDirectory().toString(), disk]));
 	}
 
@@ -937,7 +933,7 @@ class TypedLint {
 			service().configure(configuration.id, configuration.scopeId, configuration.defines.copy(),
 				configuration.ffi,
 				configuration.ffiIdentity, configuration.nullSafety.copy(), null, null, null,
-				configuration.escapingClosures.copy(), null, null, configuration.compatHaxe);
+				configuration.escapingClosures.copy());
 	}
 
 	/**
@@ -1738,8 +1734,7 @@ class TypedLint {
 				configuration.ffi,
 				configuration.ffiIdentity, configuration.nullSafety.copy(), configuration.sourcePackages.copy(),
 				configuration.documentedPackage, null,
-				configuration.escapingClosures.copy(), configuration.classPaths.copy(), null,
-				configuration.compatHaxe);
+				configuration.escapingClosures.copy(), configuration.classPaths.copy(), null);
 			var compiler = service().compiler;
 			try {
 				if (configuration.entries.length == 0) {

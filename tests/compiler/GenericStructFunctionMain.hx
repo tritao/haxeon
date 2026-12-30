@@ -6,39 +6,41 @@ import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
-import sys.io.File;
+import platform.HostFiles;
+import platform.ProcessStatus;
+import runtime.SystemRandom;
+import std.fs.Files;
 
 /** Managed values need their own generic ABI while ordinary references continue to share one. */
 class GenericStructFunctionMain {
 	static function main():Void {
-		var source = File.getContent("tests/programs/generic-struct-functions.hx");
+		var source = HostFiles.readText("tests/programs/generic-struct-functions.hx");
 		var program = Frontend.compile(source);
 		var point = false, other = false, reference = false, constrained = false;
 		for (fn in program.functions) {
 			// A layout's reflection helpers (`__reflect_set_field.ManagedPoint`, IrObjectReflection) take and give fields as
 			// Dynamic by design: no generic call goes through them.
-			if (!StringTools.startsWith(fn.name, "__reflect_")
+			if (!fn.name.startsWith("__reflect_")
 				&& IrRows.has(fn, compiler.ir.IrOpcode.ToDyn, (body, row) -> {
 					var type = body.valueType(body.operand(row, 0));
-					Type.enumEq(type, Obj(SymbolTable.intern("ManagedPoint")))
-						|| Type.enumEq(type, Obj(SymbolTable.intern("ManagedOther")));
+					runtime.EnumOf.enumEq(type, Obj(SymbolTable.intern("ManagedPoint")))
+						|| runtime.EnumOf.enumEq(type, Obj(SymbolTable.intern("ManagedOther")));
 				}))
 					throw 'a generic struct call crossed an erased Dynamic ABI in ${fn.name}';
-			if (StringTools.startsWith(fn.name, "$generic:" + Frontend.functionName("identity") + "[layout]")) {
-				if (fn.arguments.length != 1 || !Type.enumEq(fn.arguments[0].type, fn.result))
+			if (fn.name.startsWith("$generic:" + Frontend.functionName("identity") + "[layout]")) {
+				if (fn.arguments.length != 1 || !runtime.EnumOf.enumEq(fn.arguments[0].type, fn.result))
 					throw "generic value identity lost its concrete ABI";
 				switch fn.result {
 					case Obj(sym) if (sym.name() == "ManagedPoint"): point = true;
 					case Obj(sym) if (sym.name() == "ManagedOther"): other = true;
 					default: throw "unexpected layout-specialized identity: " + fn.name;
 				}
-			} else if (StringTools.startsWith(fn.name, "$generic:" + Frontend.functionName("identity") + "[shape]")) {
-				if (!Type.enumEq(fn.arguments[0].type, Dyn) || !Type.enumEq(fn.result, Dyn))
+			} else if (fn.name.startsWith("$generic:" + Frontend.functionName("identity") + "[shape]")) {
+				if (!runtime.EnumOf.enumEq(fn.arguments[0].type, Dyn) || !runtime.EnumOf.enumEq(fn.result, Dyn))
 					throw "ordinary reference identity should retain the shared ABI";
 				reference = true;
-			} else if (StringTools.startsWith(fn.name,
-				"$generic:" + Frontend.functionName("measure") + "[constrained]")) {
-				constrained = Type.enumEq(fn.arguments[0].type, Obj(SymbolTable.intern("ManagedPoint")));
+			} else if (fn.name.startsWith("$generic:" + Frontend.functionName("measure") + "[constrained]")) {
+				constrained = runtime.EnumOf.enumEq(fn.arguments[0].type, Obj(SymbolTable.intern("ManagedPoint")));
 			}
 		}
 		if (!point || !other || !reference || !constrained)
@@ -48,12 +50,12 @@ class GenericStructFunctionMain {
 		var incremental = new compiler.Compiler("stdlib");
 		for (expected in [42, 41, 42]) {
 			incremental.update("Main.hx",
-				expected == 41 ? StringTools.replace(source, "? 42 : 1", "? 41 : 1") : source);
+				expected == 41 ? source.replace("? 42 : 1", "? 41 : 1") : source);
 			if (GeneratedProgramRunner.exitCode(incremental.compile("Main")) != expected)
 				throw "generic struct specialization failed after an incremental edit";
 		}
 		checkAllocations();
-		Sys.println("PASS: generic functions retain distinct managed value representations");
+		println("PASS: generic functions retain distinct managed value representations");
 	}
 
 	/**
@@ -87,12 +89,12 @@ class GenericStructFunctionMain {
 				compiler.livePatching = false;
 				compiler.update("Main.hx", source);
 				var compiled = compiler.compile("Main");
-				var directory = Sys.getCwd() + "/out/test-tools";
-				if (!sys.FileSystem.exists(directory)) sys.FileSystem.createDirectory(directory);
+				var directory = Files.workingDirectory().toString() + "/out/test-tools";
+				if (!HostFiles.exists(directory)) HostFiles.createDirectory(directory);
 				var path = directory + "/generic-struct-census-" + target + "-" + inlining + "-"
-					+ Std.random(0x7fffffff)
+					+ SystemRandom.next(0x7fffffff)
 					+ (target == "hl" ? ".hl" : ".wasm");
-				File.saveBytes(path, target == "hl"
+				HostFiles.writeBytes(path, target == "hl"
 					? compiled.artifact.hashLink().hashLinkBytes().toBytes()
 					: new WasmBackend().compile(compiled.ir, {
 						target: target == "wasm32" ? Wasm32 : WasmGc,
@@ -105,9 +107,12 @@ class GenericStructFunctionMain {
 					+ 'if(e.main()!==42)throw Error("result");const c=e.__allocation_count||e["haxeon.memory.allocation_count"];'
 					+ 'for(const n of [8,1024]){const before=c(),result=e["Census.perform"](n),count=c()-before;'
 					+ 'if(result!==n*(n-1)/2||count!==0)throw Error("n="+n+", result="+result+", allocations="+count);}';
-				var status = Sys.command(target == "hl" ? TestHashLink.vm() : "node",
-					target == "hl" ? [path] : ["-e", script, path]);
-				sys.FileSystem.deleteFile(path);
+				var status = ProcessStatus.run(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+					"-e",
+					script,
+					path
+				]);
+				HostFiles.deleteFile(path);
 				if (status != (target == "hl" ? 42 : 0))
 					throw 'Generic value allocation census failed on $target inline=$inlining ($status)';
 			}

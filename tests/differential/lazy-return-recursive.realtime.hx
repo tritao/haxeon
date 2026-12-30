@@ -19,11 +19,11 @@ class Main {
 	}
 
 	static function main() {
-		Sys.println(power(10));
-		Sys.println(fib(15));
-		Sys.println(isEven(10) + " " + isOdd(7));
+		println(power(10));
+		println(fib(15));
+		println(isEven(10) + " " + isOdd(7));
 		var out = [];
 		countDown(3, out);
-		Sys.println(out);
+		println(out);
 	}
 }

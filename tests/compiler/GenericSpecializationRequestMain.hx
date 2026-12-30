@@ -3,6 +3,7 @@ import compiler.query.QueryStore.StoredQueries;
 import compiler.semantic.GenericSpecializationRegistry;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
+import runtime.ValueText;
 
 using compiler.compilation.BackendArtifact;
 
@@ -47,12 +48,12 @@ class GenericSpecializationRequestMain {
 		for (name => spelled in forward)
 			if (name != EMITTED && reversed.get(name) != spelled)
 				throw 'request of $name depends on caller order: $spelled; ${reversed.get(name)}';
-		if (Lambda.count(forward) != Lambda.count(reversed))
+		if (forward.size() != reversed.size())
 			throw "caller order changed the specializations requested";
 		var unchecked = build([FIRST, SECOND], false);
 		if (unchecked.get(EMITTED) != forward.get(EMITTED))
 			throw "replaying requests changed the emitted module";
-		Sys.println("PASS: generic specialization requests agree across callers and workers");
+		println("PASS: generic specialization requests agree across callers and workers");
 	}
 
 	/** Exercise both elaboration and concrete iteration without typing either caller a second time. */
@@ -80,11 +81,11 @@ class GenericSpecializationRequestMain {
 		warm.compile("Main");
 		var original = @:privateAccess warm.state.genericSpecializations;
 		var expected = [for (name in @:privateAccess original.names)
-			if (StringTools.startsWith(name, "$generic:Library.")
-			|| StringTools.startsWith(name, "$generic:Holder.pair[")) name];
+			if (name.startsWith("$generic:Library.")
+			|| name.startsWith("$generic:Holder.pair[")) name];
 		if (expected.length != 3)
 			throw 'expected static, iteration and instance specializations: $expected';
-		var segments:Array<haxe.io.Bytes> = [];
+		var segments:Array<std.bytes.Bytes> = [];
 		var previous = "";
 		for (prefix in ["\n", ""]) {
 			if (restart) {
@@ -149,7 +150,7 @@ class GenericSpecializationRequestMain {
 		for (origin in ["Library.identity", "Library.total", "Holder.pair"]) {
 			var found = false;
 			for (name in @:privateAccess registry.names)
-				if (StringTools.startsWith(name, "$generic:" + origin + "[")) {
+				if (name.startsWith("$generic:" + origin + "[")) {
 					var spelled = registry.recordedRequest(name);
 					if (spelled == null)
 						throw 'no request recorded for $name';
@@ -213,7 +214,7 @@ class GenericSpecializationRequestMain {
 
 	static function expectConflict(what:String, run:Void->Void):Void {
 		var failure:Null<String> = null;
-		try run() catch (error:Dynamic) failure = Std.string(error);
+		try run() catch (error:Dynamic) failure = ValueText.of(error);
 		if (failure == null || !failure.contains("different inputs"))
 			throw '$what did not fail the request check: $failure';
 	}

@@ -34,7 +34,7 @@ class Statics {
 class Main {
 	static function use(value:Int):Int {
 		Statics.counter += value;
-		return value % Statics.divisor + Std.int(value * Statics.scale) + Statics.readDirectly + Statics.readByMethod
+		return value % Statics.divisor + Math.trunc(value * Statics.scale) + Statics.readDirectly + Statics.readByMethod
 			+ Statics.counter + Statics.beforeDirect + Statics.beforeMethod;
 	}
 
@@ -57,18 +57,17 @@ class Main {
 
 		var store = cold.state.queries.save("hlc-boot-constants", true).bytes();
 		var edited = makeCompiler([store]);
-		edited.options = new CompileOptions({checkReuse: true, compatHaxe: true});
-		edited.update("Main.hx", StringTools.replace(SOURCE, "1 << 31", "4096"));
+		edited.options = new CompileOptions({checkReuse: true});
+		edited.update("Main.hx", SOURCE.replace("1 << 31", "4096"));
 		var editedCode = allText(edited.compile("Main").artifact.c().files);
 		expect(editedCode.contains("4096"), "an edited constant should be written as its new value");
 
-		Sys.println("CBootConstantsMain: OK");
+		println("CBootConstantsMain: OK");
 	}
 
-	static function makeCompiler(?segments:Array<haxe.io.Bytes>):Compiler {
+	static function makeCompiler(?segments:Array<std.bytes.Bytes>):Compiler {
 		var stored = segments == null ? null : new StoredQueries("hlc-boot-constants", segments);
 		var result = new Compiler("stdlib", null, null, stored);
-		result.options = new CompileOptions({compatHaxe: true});
 		result.livePatching = false;
 		result.developmentMetadata = false;
 		result.configure("hlc-boot-constants", "hlc-boot-constants", BackendTargets.defines("hlc"));

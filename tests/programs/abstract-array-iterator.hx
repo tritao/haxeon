@@ -1,5 +1,4 @@
-// An abstract over an Array whose iterator() is its representation's (`this.iterator()`), as haxe.CallStack's is: for-in
-// and a direct call both iterate the Array, with the elements' own type, an enum's here.
+// An abstract over an Array whose iterator() is its representation's (`this.iterator()`): for-in and a direct call both iterate the Array, with the elements' own type, an enum's here.
 enum Color {
 	Red;
 	Green(level:Int);
@@ -23,9 +22,5 @@ function main():Int {
 		direct.next();
 		count++;
 	}
-	var stack:haxe.CallStack = [haxe.CallStack.StackItem.Module("a"), haxe.CallStack.StackItem.Module("b")];
-	var frames = 0;
-	for (_ in stack)
-		frames++;
-	return levels == 7 && count == 3 && frames == 2 ? 42 : 1;
+	return levels == 7 && count == 3 ? 42 : 1;
 }

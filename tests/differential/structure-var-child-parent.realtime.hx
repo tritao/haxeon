@@ -10,6 +10,6 @@ class Main {
 	static function main() {
 		var kennel:{pet:Dog} = {pet: new Dog()};
 		var shelter:{pet:Animal} = kennel;
-		Sys.println(shelter.pet != null);
+		println(shelter.pet != null);
 	}
 }

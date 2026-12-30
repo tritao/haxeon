@@ -18,9 +18,9 @@ class Main {
 		});
 		each([6, 7], x -> if ((if (x > 6) true else false)) seen.push("seven"));
 		each([8, 9], x -> if (x > 7) if (x == 9) seen.push("nine") else seen.push("eight"));
-		Sys.println(seen.join(","));
-		Sys.println(map([1, 2], x -> if (x == 1) "one" else "two").join(","));
-		Sys.println(map([3], x -> if (x == 3) {
+		println(seen.join(","));
+		println(map([1, 2], x -> if (x == 1) "one" else "two").join(","));
+		println(map([3], x -> if (x == 3) {
 			"three";
 		} else {
 			"other";

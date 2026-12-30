@@ -234,7 +234,7 @@ class FlowNarrowingMain {
 		checkCases(ENDED, "function", sync, true);
 		checkCases(KEPT_ASYNC, "async function", async, false);
 		checkCases(ENDED_ASYNC, "async function", async, true);
-		Sys.println("PASS: tests of elements and of locals in async functions narrow until something may have changed them");
+		println("PASS: tests of elements and of locals in async functions narrow until something may have changed them");
 	}
 
 	/** Builds `cases` together, and checks that each is an error exactly when they are `rejected`. */
@@ -254,7 +254,7 @@ class FlowNarrowingMain {
 			var line = PRELUDE.length + index + 1, messages = found.get(line) ?? [];
 			found.remove(line);
 			if (rejected ? messages.length == 0
-				|| Lambda.exists(messages, message -> !message.contains("E1005")) : messages.length > 0)
+				|| messages.any(message -> !message.contains("E1005")) : messages.length > 0)
 				throw '${rejected ? "Expected E1005 for" : "Expected no error for"} "${names[index]}", got $messages';
 		}
 		for (line => messages in found)

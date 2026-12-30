@@ -1,4 +1,5 @@
 import compiler.Compiler;
+import runtime.ValueText;
 
 /**
  * A module that the program names only in a type position inside a function body must still be loaded: a local
@@ -35,7 +36,7 @@ class LocalTypeLoadMain {
 			try {
 				compiler.analyze("Main");
 			} catch (error:Dynamic) {
-				throw 'A module named only in $description was not loaded: ${Std.string(error).split("\n")[0]}';
+				throw 'A module named only in $description was not loaded: ${ValueText.of(error).split("\n")[0]}';
 			}
 		}
 		// A sibling module's sub-type, named through the module (`Types.Kind`) only in a local annotation: the
@@ -48,8 +49,8 @@ class LocalTypeLoadMain {
 		try {
 			compiler.analyze("Main");
 		} catch (error:Dynamic) {
-			throw 'A module named through its package only in a local annotation was not loaded: ${Std.string(error).split("\n")[0]}';
+			throw 'A module named through its package only in a local annotation was not loaded: ${ValueText.of(error).split("\n")[0]}';
 		}
-		Sys.println("PASS: modules named only in a local type annotation, cast or catch clause, or where a static is written, are loaded");
+		println("PASS: modules named only in a local type annotation, cast or catch clause, or where a static is written, are loaded");
 	}
 }

@@ -380,7 +380,7 @@ class ProgramUnits {
 			for (module in mark.joined)
 				if (build.names.indexOf(module) < 0)
 					build.names.push(module);
-			build.names.sort(Reflect.compare);
+			std.Comparison.sort(build.names);
 		}
 		if (scope != null)
 			scope.programUnits = mark;
@@ -829,7 +829,7 @@ class ProgramUnits {
 		var record = recording;
 		var givers = prev != null && added.length == 0 && removedIds.length == 0 ? prev.givers : (recorded
 			&& record != null) ? record.done() : null;
-		joined.sort(Reflect.compare);
+		std.Comparison.sort(joined);
 		var setUp = build.setUp;
 		var nextBuilt = joined.length == 0
 			? build.names.copy() : [for (name in build.names) if (joined.indexOf(name) < 0) name];
@@ -1010,7 +1010,7 @@ class ProgramUnits {
 		noting = null;
 		var now = notes == null ? null : [for (note in notes.keys()) note];
 		if (now != null)
-			now.sort(Reflect.compare);
+			std.Comparison.sort(now);
 		// A member that waits is kept even when it reaches nothing of others, for `lost` to find when its specialization drops it.
 		else if (build.memberDemands.waits(name, fn))
 			now = [];

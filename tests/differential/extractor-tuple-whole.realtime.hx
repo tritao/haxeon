@@ -6,6 +6,6 @@ class Main {
 			case _.length => 2: "two";
 			case _: "other";
 		};
-		Sys.println(label);
+		println(label);
 	}
 }

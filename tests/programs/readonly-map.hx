@@ -1,4 +1,6 @@
 // std.collections.ReadonlyMap: a map seen only to read, without a copy.
+import runtime.ValueText;
+import std.Exception;
 import std.collections.ReadonlyMap;
 
 struct Point implements Hashable {
@@ -59,7 +61,7 @@ class ReadonlyMapCensus {
 		for (item in texts)
 			for (number in numbers)
 				if (item.name.byteLength() > number)
-					throw new haxe.Exception("no such entry");
+					throw new Exception("no such entry");
 	}
 
 	static function read(items:ReadonlyMap<String, Item>, counts:ReadonlyMap<Int, Int>):Int {
@@ -134,7 +136,7 @@ function main():Int {
 	if (iterator.next() != 4 || entry.key != "c" || entry.value != 4 || held.next() != "c" || !held.hasNext())
 		return 7;
 	if (view.toString() != "[a => 2, c => 4, d => 9]" || view.toString() != values.toString()
-		|| '$view' != '$values' || Std.string(view) != Std.string(values))
+		|| '$view' != '$values' || ValueText.of(view) != ValueText.of(values))
 		return 8;
 	final registry = new Registry(), items = registry.view();
 	registry.add(new Item("one"));

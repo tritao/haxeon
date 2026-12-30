@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 interface Readable {
 	function read():Int;
 }
@@ -35,7 +37,7 @@ function main():Int {
 	var boxed:Readable = cast raw;
 	var view:Dynamic = boxed;
 	if (view.x != 5 || view.read() != 5 || view.twice() != 10) return 3;
-	if (Reflect.hasField(view, "value") || !Reflect.hasField(view, "x")) return 4;
+	if (DynamicAccess.hasField(view, "value") || !DynamicAccess.hasField(view, "x")) return 4;
 	view.x = 7;
 	if (boxed.read() != 7 || raw.x != 5 || view.owner != owner) return 5;
 	var advance:Dynamic = raw.advance;

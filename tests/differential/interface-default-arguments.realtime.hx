@@ -1,6 +1,8 @@
 // Haxe fills a parameter's default in the function that runs: a call that omits the argument passes null, and the
 // function replaces null with its own default. A call through an interface or a base class gets the default of the
 // implementation, never one the interface declares, and an explicit null gets the default too.
+import std.process.Environment;
+
 interface InterfaceDefault {
 	function code(value:Int, code:String = "interface"):String;
 }
@@ -78,21 +80,21 @@ class Main {
 
 	static function main():Void {
 		var interfaceDefault:InterfaceDefault = new InterfaceDefaultOnly();
-		Sys.println("interface default: " + interfaceDefault.code(1));
-		Sys.println("interface default, class receiver: " + new InterfaceDefaultOnly().code(2));
+		println("interface default: " + interfaceDefault.code(1));
+		println("interface default, class receiver: " + new InterfaceDefaultOnly().code(2));
 		var implementationDefault:ImplementationDefault = new ImplementationDefaultOnly();
-		Sys.println("implementation default: " + implementationDefault.code(3));
+		println("implementation default: " + implementationDefault.code(3));
 		var both:BothDefaults = new Both();
-		Sys.println("both defaults: " + both.code(4));
-		Sys.println("both defaults, given: " + both.code(5, "given"));
+		println("both defaults: " + both.code(4));
+		println("both defaults, given: " + both.code(5, "given"));
 		var optional:OptionalArgument = new Optional();
-		Sys.println("optional argument: " + optional.code(6));
+		println("optional argument: " + optional.code(6));
 		var counted:Counted = new Counter();
-		Sys.println("value default: " + counted.count() + " " + counted.count(2));
+		println("value default: " + counted.count() + " " + counted.count(2));
 		var base:Base = new Derived();
-		Sys.println("override through the base: " + base.code(7));
-		Sys.println("explicit null: " + new Both().code(8, null));
-		Sys.println("explicit null, static: " + label(9, null));
-		Sys.exit(0);
+		println("override through the base: " + base.code(7));
+		println("explicit null: " + new Both().code(8, null));
+		println("explicit null, static: " + label(9, null));
+		Environment.exit(0);
 	}
 }

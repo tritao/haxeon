@@ -1,5 +1,7 @@
 // Haxe's enum value tools apply to every enum value without a `using`: a type parameter's value bound by `EnumValue` takes
 // them too, a null one throws as a call through it does, and a nullable one still satisfies the bound.
+import runtime.DynamicAccess;
+
 enum Shape {
 	Circle(radius:Int);
 	Rect(width:Int, height:Int);
@@ -36,12 +38,13 @@ function main():Int {
 		return 3;
 	// An enum value reaches `Dynamic` by a cast, a dynamic field and a field of `Dynamic` type; each one's arguments are read.
 	var viaCast:Dynamic = cast Rect(2, 3),
-		field = Reflect.field({shape: Circle(7)}, "shape"),
+		field = DynamicAccess.field({shape: Circle(7)}, "shape"),
 		held = new Holder(Rect(4, 5)).value;
-	var fromCast = Type.enumParameters(viaCast);
-	if (fromCast.length != 2 || fromCast[1] != 3 || Type.enumParameters(field)[0] != 7 || Type.enumIndex(held) != 1)
+	var fromCast = runtime.EnumOf.enumParameters(viaCast);
+	if (fromCast.length != 2 || fromCast[1] != 3 || runtime.EnumOf.enumParameters(field)[0] != 7
+		|| runtime.EnumOf.enumIndex(held) != 1)
 		return 4;
-	if (Type.enumParameters(Empty).length != 0 || !Type.enumEq(held, Rect(4, 5)))
+	if (runtime.EnumOf.enumParameters(Empty).length != 0 || !runtime.EnumOf.enumEq(held, Rect(4, 5)))
 		return 5;
 	return 42;
 }

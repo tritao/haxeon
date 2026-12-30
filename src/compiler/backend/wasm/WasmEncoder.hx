@@ -698,7 +698,7 @@ class WasmEncoder {
 					output.addFloat(value);
 				case F64Const(value) if (shortConstants && loopDepth < 0 && isShortInteger(value)):
 					output.writeByte(0x41);
-					writeS32(output, Std.int(value));
+					writeS32(output, Math.trunc(value));
 					output.writeByte(0xb7);
 				case F64Const(value):
 					output.writeByte(0x44);
@@ -909,7 +909,8 @@ class WasmEncoder {
 
 	/** Whether `value` is an integer that an `i32.const` and a conversion give in fewer bytes than an `f64.const`; -0.0 is not one. */
 	static function isShortInteger(value:Float):Bool
-		return value > -134217728.0 && value < 134217728.0 && Std.int(value) == value && (value != 0 || 1 / value > 0);
+		return value > -134217728.0 && value < 134217728.0 && Math.trunc(value) == value
+			&& (value != 0 || 1 / value > 0);
 
 	static function writeSignedTruncation(output:BytesBuffer, local:Int, wide:Bool):Void {
 		if (local < 0) throw new InternalError("Signed float truncation requires a function local");

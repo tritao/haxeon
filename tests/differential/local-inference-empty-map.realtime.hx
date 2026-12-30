@@ -16,7 +16,7 @@ class Main {
 
 	static function main():Void {
 		var seen = counts(["a", "b", "a", "c", "a"]);
-		Sys.println(seen.get("a") + " " + seen.get("b") + " " + seen.exists("d"));
+		println(seen.get("a") + " " + seen.get("b") + " " + seen.exists("d"));
 
 		var groups = new Map();
 		groups.set(3, [new Box("a"), new Box("bc")]);
@@ -25,13 +25,13 @@ class Main {
 		for (boxes in groups)
 			for (box in boxes)
 				total += box.label.byteLength();
-		Sys.println(total);
+		println(total);
 
 		var squares = new Map();
 		for (i in 0...4)
 			squares[i] = i * i;
 		var keys = [for (key in squares.keys()) key];
 		keys.sort((a, b) -> a - b);
-		Sys.println([for (key in keys) squares[key]].join(","));
+		println([for (key in keys) squares[key]].join(","));
 	}
 }

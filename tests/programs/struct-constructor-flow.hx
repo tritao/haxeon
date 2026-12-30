@@ -28,6 +28,6 @@ function main():Int {
 	try {
 		new Value(-1);
 		return 4;
-	} catch (error:Dynamic) if (error != "invalid") return 5;
+	} catch (error:Exception) if (error.message != "invalid") return 5;
 	return 42;
 }

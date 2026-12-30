@@ -78,7 +78,7 @@ class NamedArgumentsMain {
 		}
 		// A parameter's name is part of its function's signature: renaming it breaks a caller that names it.
 		accept(result);
-		result.update("Shapes.hx", StringTools.replace(library, "scale", "factor"));
+		result.update("Shapes.hx", library.replace("scale", "factor"));
 		reject(result, "Shapes.area(2, scale: 7) == 42 ? 42 : 1", 'has no parameter named "scale"');
 		result.update("Shapes.hx", library);
 		accept(result);
@@ -103,6 +103,6 @@ class NamedArgumentsMain {
 			if (!error.diagnostic.message.contains("scale"))
 				throw 'unexpected diagnostic for a short named argument: ${error.diagnostic.message}';
 		}
-		Sys.println("PASS: named arguments bind, pass a variable by its name alone, reject misuse cold and incrementally, and follow parameter renames");
+		println("PASS: named arguments bind, pass a variable by its name alone, reject misuse cold and incrementally, and follow parameter renames");
 	}
 }

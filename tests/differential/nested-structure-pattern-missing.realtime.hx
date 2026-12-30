@@ -11,6 +11,6 @@ class Main {
 			case Named({name: "big"}): 1;
 			case Empty: 0;
 		}
-		Sys.println(r);
+		println(r);
 	}
 }

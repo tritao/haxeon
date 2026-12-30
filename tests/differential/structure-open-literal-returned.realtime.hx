@@ -8,6 +8,6 @@ class Main {
 
 	static function main():Void {
 		var c:{name:String, ?debug:Bool} = make();
-		Sys.println(c.name);
+		println(c.name);
 	}
 }

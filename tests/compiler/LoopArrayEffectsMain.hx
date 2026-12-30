@@ -53,6 +53,6 @@ class LoopArrayEffectsMain {
 		check("plain field assignment still invalidates",
 			'if (provider == null) return 0; for (i in 0...provider.entries.length) { results.push(provider.entries[i]); provider = null; } return 0;',
 			false);
-		Sys.println("PASS: loop array effects preserve unrelated fields and reject real mutations");
+		println("PASS: loop array effects preserve unrelated fields and reject real mutations");
 	}
 }

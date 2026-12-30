@@ -7,7 +7,8 @@ import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.ValueText;
 
 /**
  * Verify each closure ABI after its adapters, cold and warm. A warm HashLink build links the functions it did not lower again; a
@@ -15,7 +16,7 @@ import sys.io.File;
  */
 class WasmClosureVerificationOrderMain {
 	static function main():Void {
-		var source = File.getContent("tests/programs/inline-enum-callback-escape.hx");
+		var source = HostFiles.readText("tests/programs/inline-enum-callback-escape.hx");
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true]) {
 				var compiler = new Compiler("stdlib");
@@ -23,10 +24,10 @@ class WasmClosureVerificationOrderMain {
 				compiler.configure("closure-verification-" + target + inlining, "closure-verification",
 					BackendTargets.defines(target));
 				// The fixture reflects a callback through Reflect.field/setField, the closure adapters verified here.
-				compiler.options = new CompileOptions({inlining: inlining, checkReuse: true, compatHaxe: true});
+				compiler.options = new CompileOptions({inlining: inlining, checkReuse: true});
 				compiler.update("Main.hx", source);
 				var initial = compiler.compile("Main"),
-					edited = StringTools.replace(source, "Census.run(128) == 128", "Census.run(64) == 64");
+					edited = source.replace("Census.run(128) == 128", "Census.run(64) == 64");
 				compiler.update("Main.hx", edited);
 				var changed = compiler.compile("Main");
 				if (target == "hl") {
@@ -37,7 +38,7 @@ class WasmClosureVerificationOrderMain {
 					fresh.livePatching = false;
 					fresh.configure("closure-verification-" + target + inlining, "closure-verification",
 						BackendTargets.defines(target));
-					fresh.options = new CompileOptions({inlining: inlining, checkReuse: true, compatHaxe: true});
+					fresh.options = new CompileOptions({inlining: inlining, checkReuse: true});
 					fresh.update("Main.hx", edited);
 					var warmBytes = BackendArtifacts.wasm(changed.artifact).bytes;
 					if (warmBytes.compare(BackendArtifacts.wasm(initial.artifact).bytes) == 0)
@@ -47,7 +48,7 @@ class WasmClosureVerificationOrderMain {
 				}
 				compiler.update("Main.hx", source);
 				compiler.compile("Main");
-				Sys.println('PASS: cold/warm closure verification and fresh recomputation on $target, inline=$inlining');
+				println('PASS: cold/warm closure verification and fresh recomputation on $target, inline=$inlining');
 			}
 		for (target in [Wasm32, WasmGc])
 			rejectUnadaptedValue(target);
@@ -74,9 +75,9 @@ class WasmClosureVerificationOrderMain {
 		try
 			new WasmBackend().compile(program, {target: target, debugNames: true})
 		catch (error:Dynamic)
-			failure = Std.string(error);
+			failure = ValueText.of(error);
 		if (failure == null || !failure.contains("Inline value storage requires a logical Dynamic adapter"))
 			throw 'Wasm must still reject an unadapted payload on $target, got: $failure';
-		Sys.println('PASS: $target still rejects unadapted private payload escapes');
+		println('PASS: $target still rejects unadapted private payload escapes');
 	}
 }

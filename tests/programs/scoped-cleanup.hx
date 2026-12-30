@@ -256,8 +256,8 @@ function nestedMutationAndThrow():Int {
 		value.part.amount = 4;
 		defer value.part.amount = 7;
 		throw "nested";
-	} catch (error:Dynamic) {
-		if (error != "nested") return -1;
+	} catch (error:Exception) {
+		if (error.message != "nested") return -1;
 	}
 	return ScopedCensus.count;
 }
@@ -268,13 +268,13 @@ function objectFailure(original:FailureToken):Void {
 function main():Int {
 	if (normal() != 42 || ScopedLog.value != "tba") return 1;
 	var caught:Dynamic = null;
-	try exceptional() catch (error:Dynamic) caught = error;
+	try exceptional() catch (error:Exception) caught = error.message;
 	if (caught != "failure" || ScopedLog.value != "tbae") return 2;
 	caught = null;
-	try initializationFailure() catch (error:Dynamic) caught = error;
+	try initializationFailure() catch (error:Exception) caught = error.message;
 	if (caught != "init" || ScopedLog.value != "tbaei") return 3;
 	caught = null;
-	try disposalFailure() catch (error:Dynamic) caught = error;
+	try disposalFailure() catch (error:Exception) caught = error.message;
 	if (caught != "original" || ScopedLog.value != "tbaeidf") return 4;
 	genericCleanup(Handle(7));
 	if (ScopedLog.value != "tbaeidfu") return 5;

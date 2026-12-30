@@ -5,6 +5,8 @@
  * and required fields, `Array` and function variance, the common fields of array literals and conditionals, and classes and
  * interfaces through their public fields, inherited fields, methods and `(default, null)` fields.
  */
+import runtime.DynamicAccess;
+
 typedef Wide = {a:Int, b:Int};
 
 typedef Narrow = {a:Int};
@@ -126,7 +128,7 @@ class Main {
 		narrow.a = 5;
 		if (wide.a != 5 || narrowA(wide) != 5)
 			return 1;
-		if (narrow != wide || !Reflect.hasField(narrow, "b") || Reflect.fields(narrow).length != 2)
+		if (narrow != wide || !DynamicAccess.hasField(narrow, "b") || DynamicAccess.fields(narrow).length != 2)
 			return 2;
 		var copied:Narrow = {a: 5};
 		if (copied == narrow)
@@ -189,14 +191,14 @@ class Main {
 			return 21;
 		var first = flag ? {a: 1} : {a: 2, b: 3};
 		var second = flag ? {a: 4, b: 5} : {a: 6};
-		if (first.a + second.a != 8 || !Reflect.hasField(first, "b"))
+		if (first.a + second.a != 8 || !DynamicAccess.hasField(first, "b"))
 			return 13;
 
 		// A class instance through its public fields, inherited ones and methods; `(default, null)` read through the view.
 		var point = new Point3(1, 2);
 		var positioned:Positioned = point;
 		positioned.x = 7;
-		if (point.x != 7 || positioned.y != 2 || positioned != point || !Std.isOfType(positioned, Point3))
+		if (point.x != 7 || positioned.y != 2 || positioned != point || !(positioned is Point3))
 			return 14;
 		var flat:{x:Int, z:Int} = point;
 		flat.z = 9;

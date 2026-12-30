@@ -24,7 +24,7 @@ class ScalarMapIncrementalMain {
 			+ 'var c = [1=>1,1=>2,1=>3,1=>4,1=>5]; var d = [for (i in [1,1,1,1,1]) i => i]; '
 			+ 'return a.size() + b.size() + c.size() + d.size() + 36; }');
 		checkHints(compiler, 0);
-		Sys.println("PASS: map owners remain consistent across incremental compilation");
+		println("PASS: map owners remain consistent across incremental compilation");
 	}
 
 	static function checkHints(compiler:Compiler, expected:Int):Void {
@@ -32,7 +32,7 @@ class ScalarMapIncrementalMain {
 		for (fn in result.ir.functions) {
 			var body = fn.body;
 			for (row in body.rows())
-				if (body.opcode(row) == IrOpcode.Call && StringTools.endsWith(body.symbol(row).name, ".reserve"))
+				if (body.opcode(row) == IrOpcode.Call && (body.symbol(row).name).endsWith(".reserve"))
 					hints++;
 		}
 		if (hints != expected) throw 'Expected $expected map capacity hints, got $hints';

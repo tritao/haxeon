@@ -262,7 +262,7 @@ class NoGcCheck {
 					rooted.push(name);
 		}
 		var exports = standalone && !host.isWasmTarget() ? islands(moduleNames) : host.exportedFunctions.copy();
-		exports.sort(Reflect.compare);
+		std.Comparison.sort(exports);
 		var program = main + "\n" + rooted.join(",") + "\n" + exports.join(","),
 			revision = host.state.queries.inputRevision,
 			last = audited;

@@ -1,4 +1,4 @@
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.wire.MessagePackReader;
 
 function main():Int {

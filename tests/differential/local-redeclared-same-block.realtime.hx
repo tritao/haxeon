@@ -5,6 +5,6 @@ class Main {
 		var x = 1;
 		var read = () -> x;
 		var x = "ten";
-		Sys.println(read() + "," + x);
+		println(read() + "," + x);
 	}
 }

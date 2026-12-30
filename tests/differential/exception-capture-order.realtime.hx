@@ -8,25 +8,25 @@ class Main {
 		};
 		try {
 			try {
-				Sys.println("inner:" + bump());
+				println("inner:" + bump());
 				throw "inner";
-			} catch (error:String) {
-				Sys.println("caught:" + error + ":" + read());
+			} catch (error:Exception) {
+				println("caught:" + error.message + ":" + read());
 				bump();
 				throw "outer";
 			}
 		} catch (error:Dynamic) {
-			Sys.println("outer:" + read());
+			println("outer:" + read());
 			if (true) {
 				var value = 90;
 				var local = () -> {
 					value++;
 					return value;
 				};
-				Sys.println("shadow:" + local());
+				println("shadow:" + local());
 			}
 		}
-		Sys.println("after:" + read() + ":" + bump());
+		println("after:" + read() + ":" + bump());
 	}
 
 	static function closureThrow():Void {
@@ -37,12 +37,12 @@ class Main {
 		};
 		try {
 			fail();
-		} catch (error:String) {
-			Sys.println("closure:" + value);
+		} catch (error:Exception) {
+			println("closure:" + value);
 		}
 		var read = () -> value;
 		value++;
-		Sys.println("shared:" + read());
+		println("shared:" + read());
 	}
 
 	static function iterations():Void {
@@ -55,9 +55,9 @@ class Main {
 			});
 		}
 		for (callback in callbacks)
-			Sys.println("iteration:" + callback());
+			println("iteration:" + callback());
 		for (callback in callbacks)
-			Sys.println("again:" + callback());
+			println("again:" + callback());
 	}
 
 	static function main():Void {

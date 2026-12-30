@@ -1,6 +1,8 @@
 // A switch over Bool or Null<Bool>, as a statement and as an expression, with guards, captures and defaults. Haxe needs
 // no `case null` for the subject: a null reaches `case null`, a default or an unguarded catch-all when the switch has one,
 // and otherwise reads as false (HashLink's `if (subject)`).
+import runtime.ValueText;
+
 enum Flag {
 	Set(value:Bool);
 	Maybe(value:Null<Bool>);
@@ -112,21 +114,21 @@ class Main {
 	static function main() {
 		var values:Array<Null<Bool>> = [true, false, null];
 		for (v in values)
-			Sys.println([
+			println([
 				reversed(v), withDefault(v), falseOrDefault(v), capture(v), withNull(v), guarded(v, 1), guarded(v, 0),
 				guardedCatchAll(v, 1), guardedCatchAll(v, 0), coveredThenDefault(v), statement(v)
 			].join(" "));
-		Sys.println([
+		println([
 			both(true),
 			both(false),
 			either(true),
 			either(false),
-			Std.string(counted(true)),
-			Std.string(counted(false))
+			ValueText.of(counted(true)),
+			ValueText.of(counted(false))
 		].join(" "));
-		Sys.println([for (f in [Set(true), Set(false), Maybe(true), Maybe(false), Maybe(null), Unset]) flag(f)]
+		println([for (f in [Set(true), Set(false), Maybe(true), Maybe(false), Maybe(null), Unset]) flag(f)]
 			.join(", "));
-		Sys.println([for (a in [true, false]) for (b in values) pair(a, b)].join(" "));
+		println([for (a in [true, false]) for (b in values) pair(a, b)].join(" "));
 		var tally = 0;
 		for (i in 0...5)
 			switch (i % 2 == 0) {
@@ -135,6 +137,6 @@ class Main {
 				case false:
 					tally += 1;
 			}
-		Sys.println(tally);
+		println(tally);
 	}
 }

@@ -59,7 +59,7 @@ class LiveStrictSignatureLambdaMain {
 				"--root=" + rootDirectory,
 				"--output="
 					+ path
-			].concat(live ? ["--live"] : ["--compat=haxe"]).concat(sources)),
+			].concat(live ? ["--live"] : []).concat(sources)),
 				_ -> {}, live ? session : new CompilerSession());
 		write(false);
 		build(output, "Main", root, [main], true);

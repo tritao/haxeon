@@ -74,10 +74,10 @@ class Main {
 		};
 
 	static function main() {
-		Sys.println([bare(A), bare(B), name(X), name(Y)].join(" "));
-		Sys.println([for (k in ([A, B, null]:Array<Null<Kind>>)) withDefault(k) + "/" + capture(k) + "/"
+		println([bare(A), bare(B), name(X), name(Y)].join(" "));
+		println([for (k in ([A, B, null]:Array<Null<Kind>>)) withDefault(k) + "/" + capture(k) + "/"
 			+ withNull(k)].join(" "));
-		Sys.println([for (b in [Wrap(A), Wrap(B), Maybe(A), Maybe(B), Maybe(null), Empty]) box(b)].join(", "));
-		Sys.println([for (a in [A, B]) for (b in ([A, B, null]:Array<Null<Kind>>)) pair(a, b)].join(", "));
+		println([for (b in [Wrap(A), Wrap(B), Maybe(A), Maybe(B), Maybe(null), Empty]) box(b)].join(", "));
+		println([for (a in [A, B]) for (b in ([A, B, null]:Array<Null<Kind>>)) pair(a, b)].join(", "));
 	}
 }

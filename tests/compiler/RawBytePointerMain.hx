@@ -30,7 +30,7 @@ class RawBytePointerMain {
 		var result = compiler();
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 0)
 			throw "raw byte pointer call failed";
-		var invalid = StringTools.replace(source, "identity(bytes.getData())", "bytes");
+		var invalid = source.replace("identity(bytes.getData())", "bytes");
 		result.update("Main.hx", invalid);
 		var cold = compiler();
 		cold.update("Main.hx", invalid);
@@ -39,6 +39,6 @@ class RawBytePointerMain {
 		result.update("Main.hx", source);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 0)
 			throw "restored raw pointer call failed";
-		Sys.println("PASS: raw byte pointer identity, native execution and managed-byte rejection");
+		println("PASS: raw byte pointer identity, native execution and managed-byte rejection");
 	}
 }

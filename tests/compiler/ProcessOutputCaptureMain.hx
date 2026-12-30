@@ -1,8 +1,9 @@
 import compiler.ffi.ProcessOutputCapture;
+import std.process.Environment;
 
 class ProcessOutputCaptureMain {
 	static function main():Void {
-		var arguments = Sys.args();
+		var arguments = Environment.arguments();
 		if (arguments.indexOf("--emit-pipe-flood") >= 0) {
 			emitPipeFlood();
 			return;
@@ -22,7 +23,7 @@ class ProcessOutputCaptureMain {
 		expect(complete.exitCode == 0, 'unbounded flood child should exit successfully: ${complete.exitCode}');
 		expect(complete.stderr.byteLength() == 256 * 1024
 			&& !complete.stderrTruncated, "semantic subprocess output should be retained without a diagnostic cap");
-		Sys.println("PASS: subprocess output capture drains both pipes and supports complete semantic output");
+		println("PASS: subprocess output capture drains both pipes and supports complete semantic output");
 	}
 
 	static function testIterators():Void {
@@ -42,7 +43,7 @@ class ProcessOutputCaptureMain {
 
 	static function option(arguments:Array<String>, prefix:String):Null<String> {
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, prefix))
+			if (argument.startsWith(prefix))
 				return argument.removePrefix(prefix);
 		return null;
 	}
@@ -53,11 +54,11 @@ class ProcessOutputCaptureMain {
 			chunkBuilder.append("e");
 		var chunk = chunkBuilder.toString();
 		for (_ in 0...64)
-			Sys.stderr().writeString(chunk);
-		Sys.stderr().flush();
+			platform.Console.writeError(chunk);
+		platform.Console.flushError();
 		for (_ in 0...64)
-			Sys.stdout().writeString(chunk);
-		Sys.stdout().flush();
+			platform.Console.write(chunk);
+		platform.Console.flush();
 	}
 
 	static function expect(condition:Bool, message:String):Void {

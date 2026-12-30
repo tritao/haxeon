@@ -7,6 +7,7 @@ import compiler.backend.wasm.WasmTypes.WasmSubtype;
 import compiler.backend.wasm.WasmTypes.WasmTypeGroup;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
+import runtime.ValueText;
 import std.bytes.Bytes;
 import std.text.StringBuilder;
 
@@ -319,6 +320,6 @@ class WasmModule {
 	static function heapTypeKey(heap:WasmTypes.WasmHeapType):String
 		return switch heap {
 			case Type(index): '$index';
-			default: Std.string(heap);
+			default: ValueText.of(heap);
 		};
 }

@@ -71,7 +71,7 @@ class TargetOnlyMain {
 			throw 'On wasm32, a module function calling an imported twice beside an hl-only Main.twice gave "$imported"';
 		// Back on hl, the same session has the declarations again.
 		expect("hl", "return new Device().handle + Device.collections() + 38;", null);
-		Sys.println("PASS: @:only leaves declarations out of other targets and names where they are");
+		println("PASS: @:only leaves declarations out of other targets and names where they are");
 
 		for (written => error in [
 			"@:only(wasm33)"
@@ -93,6 +93,6 @@ class TargetOnlyMain {
 					throw 'On $target, $written gave ${actual == null ? "no error" : '"$actual"'}, not "$error"';
 			}
 		}
-		Sys.println("PASS: a malformed @:only is an error on every target");
+		println("PASS: a malformed @:only is an error on every target");
 	}
 }

@@ -11,7 +11,9 @@ import compiler.ir.passes.IrInliner;
 import compiler.modules.ModuleState;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.types.Type.CompilerType;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.ValueText;
+import std.process.Environment;
 
 class ModuleMain {
 	static function liveCompiler():Compiler {
@@ -29,7 +31,7 @@ class ModuleMain {
 	}
 
 	static function main():Void {
-		var output = Sys.args()[0], compiler = liveCompiler();
+		var output = Environment.arguments()[0], compiler = liveCompiler();
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Int { return a + b; }");
 		compiler.update("Main.hx",
 			"function main():Int { print(\"native registration works\\n\"); return Math.add(20, 22); }");
@@ -178,7 +180,7 @@ class ModuleMain {
 			|| resumedBuild.artifact.hashLink().runtimeIdentity.sub(4,
 			16).compare(compacted.artifact.hashLink().runtimeIdentity.sub(4, 16)) != 0)
 			throw "Serialized compiler identity did not survive restart";
-		File.saveBytes(output, compacted.artifact.hashLink().hashLinkBytes().toBytes());
+		HostFiles.writeBytes(output, compacted.artifact.hashLink().hashLinkBytes().toBytes());
 
 		var missing = liveCompiler();
 		missing.update("Main.hx", "function main():Int { return Missing.value(); }");
@@ -225,7 +227,7 @@ class ModuleMain {
 		// A lambda is named by where it is written (LambdaName); the test only needs the one lambda in main.
 		function lambdaIn(indices:Map<String, Int>):Null<String> {
 			for (name in indices.keys())
-				if (StringTools.startsWith(name, "$lambda:Main.main:main#"))
+				if (name.startsWith("$lambda:Main.main:main#"))
 					return name;
 			return null;
 		}
@@ -246,7 +248,7 @@ class ModuleMain {
 		var capturedFirst = capturedCompiler.compile("Main"),
 			capturedLambda:Null<String> = null;
 		for (name in capturedFirst.artifact.hashLink().functionIndices.keys())
-			if (StringTools.startsWith(name, "$lambda:"))
+			if (name.startsWith("$lambda:"))
 				capturedLambda = name;
 		if (capturedLambda == null || capturedFirst.ir.objects.length == 0)
 			throw "Captured lambda did not retain its generated environment type";
@@ -430,8 +432,8 @@ class ModuleMain {
 		// An added field patches the running class: its objects grow the field, initialized by the patch.
 		if (structuralBuild.requiresReload || structuralBuild.artifact.hashLink().patchBytes == null)
 			throw 'Adding a field did not patch: '
-				+ [for (reason in structuralBuild.reloadReasons) Std.string(reason)].join(", ");
-		Sys.println("PASS: function fingerprints selectively retyped and regenerated cached artifacts");
+				+ [for (reason in structuralBuild.reloadReasons) ValueText.of(reason)].join(", ");
+		println("PASS: function fingerprints selectively retyped and regenerated cached artifacts");
 	}
 
 	static function functionNamed(module:compiler.backend.hl.HlCode, name:String):compiler.backend.hl.HlFunction {

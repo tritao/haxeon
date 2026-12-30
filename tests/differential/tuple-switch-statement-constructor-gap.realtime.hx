@@ -9,7 +9,7 @@ class Main {
 		var code = 1, shape = Square;
 		switch [code, shape] {
 			case [1, Square]:
-				Sys.println("one, square");
+				println("one, square");
 		}
 	}
 }

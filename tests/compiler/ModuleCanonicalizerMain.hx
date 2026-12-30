@@ -77,7 +77,7 @@ class ModuleCanonicalizerMain {
 		expect(nested.get("Own") == "nested.Own", "a removed name can be set again");
 		expect(nested.get("Wide") == "local.Wide", "a nested table sees its parent's names");
 
-		Sys.println("PASS: module syntax canonicalization");
+		println("PASS: module syntax canonicalization");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

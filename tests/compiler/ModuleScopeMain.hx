@@ -28,7 +28,7 @@ class ModuleScopeMain {
 		var error = failure(privateTypes, "Main");
 		if (error != null)
 			throw 'private types of one name in two modules of a package: $error';
-		Sys.println("PASS: each module of a package keeps a private type of one name");
+		println("PASS: each module of a package keeps a private type of one name");
 
 		// Another module of the package does not reach a module's private type.
 		var hidden = new Compiler("stdlib");
@@ -37,7 +37,7 @@ class ModuleScopeMain {
 		hidden.update("Main.hx", "class Main { static function main() { trace(pkg.C.make()); } }");
 		if (failure(hidden, "Main") == null)
 			throw "a private type was reached from another module of its package";
-		Sys.println("PASS: a private type is not reached from another module of its package");
+		println("PASS: a private type is not reached from another module of its package");
 
 		// A module-level function's `@:access` grants it what a method's grants the method.
 		var granted = new Compiler("stdlib");
@@ -53,7 +53,7 @@ class ModuleScopeMain {
 			"function peek():Int return Secret.hidden + 1; class Main { static function main() { trace(peek()); } }");
 		expectError(refused, "Main", "E1030", "Cannot access private field hidden",
 			"a module-level function without @:access");
-		Sys.println("PASS: a module-level function's @:access grants it private access, and only it");
+		println("PASS: a module-level function's @:access grants it private access, and only it");
 
 		// A module-level function and a field of the module's class of the same name are an error where they are declared.
 		var clash = new Compiler("stdlib");
@@ -63,6 +63,6 @@ class ModuleScopeMain {
 		expectError(clash, "Main", "E1020",
 			'Module-level function "check" has the name of a field of its module\'s class Util',
 			"a module-level function named like its module class's field");
-		Sys.println("PASS: a module-level function may not share its name with a field of its module's class");
+		println("PASS: a module-level function may not share its name with a field of its module's class");
 	}
 }

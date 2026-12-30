@@ -86,8 +86,8 @@ function loops(stop:Bool):Int {
 function caught(run:() -> Int):String {
 	try {
 		return "returned " + run();
-	} catch (error:String) {
-		return error;
+	} catch (error:Exception) {
+		return error.message;
 	}
 }
 

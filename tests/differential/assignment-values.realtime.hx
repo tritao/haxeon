@@ -11,48 +11,48 @@ class Item {
 	public function new() {}
 
 	function get_p() {
-		Sys.println("get p");
+		println("get p");
 		return store;
 	}
 
 	function set_p(v:Int) {
-		Sys.println("set p " + v);
+		println("set p " + v);
 		store = v;
 		return v * 10;
 	}
 
 	function get_readOnlyGetter() {
-		Sys.println("get readOnlyGetter");
+		println("get readOnlyGetter");
 		return 99;
 	}
 
 	public function inside() {
-		Sys.println(p = 4);
-		Sys.println(this.p = 5);
-		Sys.println(p += 1);
-		Sys.println(++p);
-		Sys.println(--this.p);
-		Sys.println(plain = 8);
+		println(p = 4);
+		println(this.p = 5);
+		println(p += 1);
+		println(++p);
+		println(--this.p);
+		println(plain = 8);
 	}
 
 	public static var s(get, set):Int;
 	static var sstore = 0;
 
 	static function get_s() {
-		Sys.println("get s");
+		println("get s");
 		return sstore;
 	}
 
 	static function set_s(v:Int) {
-		Sys.println("set s " + v);
+		println("set s " + v);
 		sstore = v;
 		return v * 100;
 	}
 
 	public static function insideStatic() {
-		Sys.println(s = 2);
-		Sys.println(s -= 1);
-		Sys.println(++s);
+		println(s = 2);
+		println(s -= 1);
+		println(++s);
 	}
 }
 
@@ -79,51 +79,51 @@ class Main {
 
 	static function main() {
 		var o = new Item();
-		Sys.println(o.p = 3);
-		Sys.println(o.p += 2);
-		Sys.println(++o.p);
-		Sys.println(--o.p);
-		Sys.println(o.p++);
-		Sys.println(o.p--);
+		println(o.p = 3);
+		println(o.p += 2);
+		println(++o.p);
+		println(--o.p);
+		println(o.p++);
+		println(o.p--);
 		var chained = o.p = 7;
-		Sys.println(chained);
-		Sys.println(make(o).p = 2);
-		Sys.println(make(o).p += 2);
-		Sys.println(++make(o).p);
-		Sys.println(made);
-		Sys.println(o.readOnlyGetter = 5);
-		Sys.println(o.hidden = 6);
-		Sys.println(o.ratio = 1);
-		Sys.println(o.plain = 2);
+		println(chained);
+		println(make(o).p = 2);
+		println(make(o).p += 2);
+		println(++make(o).p);
+		println(made);
+		println(o.readOnlyGetter = 5);
+		println(o.hidden = 6);
+		println(o.ratio = 1);
+		println(o.plain = 2);
 		var a = 0, b = 0;
-		Sys.println(a = b = 4);
-		Sys.println(a + b);
-		Sys.println(a += 3);
-		Sys.println(++a);
+		println(a = b = 4);
+		println(a + b);
+		println(a += 3);
+		println(++a);
 		var floats = [0.5];
-		Sys.println(floats[0] = 2);
-		Sys.println(floats[0] += 1);
+		println(floats[0] = 2);
+		println(floats[0] += 1);
 		var map = ["k" => 1];
-		Sys.println(map["k"] = 5);
+		println(map["k"] = 5);
 		var object:Dynamic = {x: 1};
-		Sys.println(object.x = 9);
-		Sys.println(object.x);
+		println(object.x = 9);
+		println(object.x);
 		o.inside();
-		Sys.println(Item.s = 3);
-		Sys.println(Item.s += 2);
-		Sys.println(++Item.s);
-		Sys.println(Item.s++);
+		println(Item.s = 3);
+		println(Item.s += 2);
+		println(++Item.s);
+		println(Item.s++);
 		Item.insideStatic();
 		var m = new Meters();
-		Sys.println(m.value = 1);
-		Sys.println(m.value += 1);
-		Sys.println(++m.value);
-		Sys.println(m.value);
+		println(m.value = 1);
+		println(m.value += 1);
+		println(++m.value);
+		println(m.value);
 		var total = 0;
 		for (i in 0...3)
 			total += (o.p = i);
-		Sys.println(total);
+		println(total);
 		if ((o.p = 1) > 5)
-			Sys.println("setter result compared");
+			println("setter result compared");
 	}
 }

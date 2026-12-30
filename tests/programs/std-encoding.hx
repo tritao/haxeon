@@ -21,7 +21,7 @@ function main():Int {
 		if (Base64.decode(encoded).unwrap().toString() != plain)
 			return 2;
 		// Without padding the same text decodes.
-		if (Base64.decode(StringTools.replace(encoded, "=", "")).unwrap().toString() != plain)
+		if (Base64.decode(encoded.replace("=", "")).unwrap().toString() != plain)
 			return 3;
 	}
 	var binary = Bytes.alloc(3);
@@ -38,11 +38,6 @@ function main():Int {
 		return 6;
 	if (!invalidAt("Zm9vé", Base64.decode("Zm9vé"), 4))
 		return 106;
-	// Haxe's Base64 is the same codec, throwing where it fails.
-	if (haxe.crypto.Base64.encode(Bytes.ofString("foo")) != "Zm9v"
-		|| haxe.crypto.Base64.decode("Zm9v").toString() != "foo")
-		return 7;
-
 	if (Url.encodeComponent("a b&c=d/é~") != "a%20b%26c%3Dd%2F%C3%A9~" || Url.encodeComponent("") != "")
 		return 8;
 	if (Url.decodeComponent("a%20b%26c%3Dd%2F%C3%A9~").unwrap() != "a b&c=d/é~"

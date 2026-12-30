@@ -1,25 +1,25 @@
 package inventory;
 
-using StringTools;
+import runtime.ValueText;
 
 /** The stock as an aligned table, most valuable first. */
 class Report {
 	public static function render(stock:Stock):String {
 		var items = stock.list();
-		items.sort((a, b) -> Reflect.compare(b.value(), a.value()));
-		var width = Lambda.fold(items,
-			(item, widest) -> item.name.byteLength() > widest ? item.name.byteLength() : widest, 4);
+		items.sort((a, b) -> std.Comparison.compare(b.value(), a.value()));
+		var width = items.fold(4,
+			(widest, item) -> item.name.byteLength() > widest ? item.name.byteLength() : widest);
 		var out = new std.text.StringBuilder();
-		out.append("name".rpad(" ", width) + "  count     value\n");
+		out.append("name".padEnd(width) + "  count     value\n");
 		for (item in items) {
-			var count = Std.string(item.count).lpad(" ", 5), value = money(item.value()).lpad(" ", 8);
-			out.append(item.name.rpad(" ", width) + "  " + count + "  " + value + "\n");
+			var count = ValueText.of(item.count).padStart(5), value = money(item.value()).padStart(8);
+			out.append(item.name.padEnd(width) + "  " + count + "  " + value + "\n");
 		}
-		return out.toString().rtrim();
+		return out.toString().trimEnd();
 	}
 
 	public static function money(value:Float):String {
 		var cents = Math.round(value * 100);
-		return Std.int(cents / 100) + "." + Std.string(cents % 100).lpad("0", 2);
+		return Math.trunc(cents / 100) + "." + ValueText.of(cents % 100).padStart(2, "0");
 	}
 }

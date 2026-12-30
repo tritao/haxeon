@@ -1,12 +1,17 @@
-import haxe.io.Bytes;
+import std.Exception;
+import std.bytes.Bytes;
 import std.fs.FileError;
 import std.fs.Files;
 import std.fs.Path;
 import std.fs.Root;
 import std.fs.TempDir;
+#if !wasm
+import std.process.Environment;
+import std.process.OperatingSystem;
+#end
 
 // This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
-final dir = "out/std-fs-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+final dir = "out/std-fs-" + programStem();
 
 // std.fs answers each operation with a Result whose Err names the failure, on the runtime's natives and on Wasm's
 // in-memory filesystem alike: reads and writes, create and atomic writes, metadata, listings, directories made with
@@ -40,7 +45,7 @@ function paths():Int {
 	if (Path.of(clean).toString() != clean || Path.of(".").toString() != ".")
 		return 32;
 	#if !wasm
-	if (Sys.systemName() == "Windows") {
+	if (Environment.operatingSystem() == OperatingSystem.Windows) {
 		if (Path.of("C:\\dir\\file").toString() != "C:/dir/file" || Path.of("C:/").toString() != "C:/"
 			|| Path.of("//server/share/file").toString() != "//server/share/file")
 			return 33;
@@ -171,7 +176,7 @@ function directories(base:Path):Int {
 	if (failure(Files.createDirectory(base.join("tree/top.txt"))) != "already exists")
 		return 22;
 	var names = [for (entry in Files.list(base.join("tree")).unwrap()) entry.name + ":" + entry.kind];
-	names.sort(Reflect.compare);
+	std.Comparison.sort(names);
 	if (names.join(",") != "one:Directory,top.txt:File")
 		return 23;
 	if (failure(Files.list(base.join("tree/top.txt"))) != "not a directory"
@@ -197,7 +202,7 @@ function directories(base:Path):Int {
 
 function walked(found:Result<Array<std.fs.Entry>, FileError>):String {
 	var names = [for (entry in found.unwrap()) entry.name + ":" + entry.kind];
-	names.sort(Reflect.compare);
+	std.Comparison.sort(names);
 	return names.join(",");
 }
 
@@ -221,7 +226,7 @@ function trees(base:Path):Int {
 		asked.push(directory.toString());
 		return directory.name() != "skip";
 	});
-	asked.sort(Reflect.compare);
+	std.Comparison.sort(asked);
 	if (walked(pruned) != "one/two/leaf.txt:File,one/two:Directory,one:Directory,skip:Directory,top.txt:File"
 		|| asked.join(",") != [tree.join("one"), tree.join("one/two"), tree.join("skip")].join(","))
 		return 62;
@@ -300,6 +305,14 @@ function tempDirs():Int {
 	if (!thrown || used == null || failure(Files.metadata(used)) != "not found")
 		return 54;
 	return 0;
+}
+
+function programStem():String {
+	#if wasm
+	return "";
+	#else
+	return Environment.programPath().name().split(".")[0];
+	#end
 }
 
 function main():Int {

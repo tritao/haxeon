@@ -42,7 +42,6 @@ class LintCompilerServerMain {
 			'version = 1',
 			'entry = "app.Main"',
 			'sourceRoots = ["src"]',
-			'compat = ["haxe"]',
 			'[package]',
 			'name = "app"'
 		]);
@@ -135,7 +134,6 @@ class LintCompilerServerMain {
 			files = [for (source in sources) {absolute: source, display: source.removePrefix(app + "/")}],
 			check = [
 				"--target=hl",
-				"--compat=haxe",
 				"--entry=app.Main",
 				"--no-output",
 				"--root=" + Paths.join([app, "src"]),

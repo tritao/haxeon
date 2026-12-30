@@ -5,7 +5,8 @@ import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
-import sys.io.File;
+import platform.HostFiles;
+import runtime.ValueText;
 
 class NullReassignmentMain {
 	static final prefix =
@@ -107,11 +108,11 @@ class NullReassignmentMain {
 				BackendTargets.defines(target == Wasm32 ? "wasm32" : "wasm-gc"));
 			for (index in 0...valid.length) {
 				c.update("Main.hx", source(valid[index]));
-				File.saveBytes(SuiteOutput.path('null-reassignment-$target-$index.wasm'),
+				HostFiles.writeBytes(SuiteOutput.path('null-reassignment-$target-$index.wasm'),
 					new WasmBackend().compile(c.compile("Main").ir, {target: target, debugNames: true}).bytes);
 			}
 		}
-		File.saveContent(SuiteOutput.path("null-reassignment-count.txt"), Std.string(valid.length));
+		HostFiles.writeText(SuiteOutput.path("null-reassignment-count.txt"), ValueText.of(valid.length));
 		for (index in 0...invalid.length)
 			for (c in [warm, compiler()]) {
 				c.update("Main.hx", source(invalid[index]));
@@ -136,6 +137,6 @@ class NullReassignmentMain {
 				|| !e.diagnostic.message.contains("Copy the checked value"))
 				throw 'The nullable-receiver error does not explain itself: ${e.diagnostic.message}';
 		}
-		Sys.println("PASS: null reassignment, saved copies, captures, shadowing and exceptional flow, clean and incremental");
+		println("PASS: null reassignment, saved copies, captures, shadowing and exceptional flow, clean and incremental");
 	}
 }

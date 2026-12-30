@@ -33,34 +33,44 @@ enum Mode {
 }
 
 function resolved(name:String):Null<Class<Dynamic>>
-	return Type.resolveClass(name);
+	return resolveClass(name);
+
+function classOf(value:Dynamic):Null<Class<Dynamic>>
+	return cast runtime.ClassOf.classOf(value);
+
+function resolveClass(name:String):Null<Class<Dynamic>>
+	return cast runtime.ClassOf.resolve(name);
+
+function resolveEnum(name:String):Null<Enum<Dynamic>>
+	return cast runtime.EnumOf.resolve(name);
 
 function main():Int {
 	var failures = 0;
-	if (resolved("Point") != Point || Type.resolveClass("Point") != Point) failures |= 1;
-	if (Type.resolveClass("Nope") != null || Type.resolveClass("") != null) failures |= 2;
+	if (resolved("Point") != Point || resolveClass("Point") != Point) failures |= 1;
+	if (resolveClass("Nope") != null || resolveClass("") != null) failures |= 2;
 	// A class is no enum, and an enum no class.
-	if (Type.resolveClass("Color") != null || Type.resolveEnum("Point") != null) failures |= 4;
-	if (Type.resolveEnum("Color") != Color || Type.resolveEnum("Nope") != null) failures |= 8;
-	var shape = Type.resolveClass("Shape");
-	if (shape == null || Type.getClassName(shape) != "Shape") failures |= 16;
+	if (resolveClass("Color") != null || resolveEnum("Point") != null) failures |= 4;
+	if (resolveEnum("Color") != Color || resolveEnum("Nope") != null) failures |= 8;
+	var shape = resolveClass("Shape");
+	if (shape == null || shape.name != "Shape") failures |= 16;
 	// A standard library class not declared `@:keep` is not found, as with Haxe's `-dce std`.
-	if (Type.resolveClass("haxe.ds.StringMap") != null) failures |= 32;
+	if (resolveClass("haxe.ds.StringMap") != null) failures |= 32;
 
 	// A class named only in a string, found and made.
-	var plugin = Type.resolveClass("Pl" + "ugin");
-	if (plugin == null || Type.getClassName(plugin) != "Plugin") return 1;
-	var made:Dynamic = Type.createInstance(plugin, ["p"]);
-	if (made.greet() != "plugin p" || Type.getClass(made) != plugin) failures |= 64;
-	var points = Type.resolveClass("Point");
+	var plugin = resolveClass("Pl" + "ugin");
+	if (plugin == null || plugin.name != "Plugin") return 1;
+	var made:Dynamic = runtime.ClassOf.createInstance(plugin, ["p"]);
+	if (made.greet() != "plugin p" || classOf(made) != plugin) failures |= 64;
+	var points = resolveClass("Point");
 	if (points == null)
 		return 3;
-	var point:Point = cast Type.createInstance(points, [3]);
+	var point:Point = cast runtime.ClassOf.createInstance(points, [3]);
 	if (point.x != 3) failures |= 128;
 
 	// An enum named only in a string, found and made.
-	var mode = Type.resolveEnum("Mo" + "de");
-	if (mode == null || Type.getEnumName(mode) != "Mode") return 2;
-	if ('${Type.createEnum(mode, "Slow", [2])}' != "Slow(2)" || '${Type.allEnums(mode)}' != "[Fast]") failures |= 256;
+	var mode = resolveEnum("Mo" + "de");
+	if (mode == null || mode.name != "Mode") return 2;
+	if ('${runtime.EnumOf.createEnum(mode, "Slow", [2])}' != "Slow(2)"
+		|| '${runtime.EnumOf.allEnums(mode)}' != "[Fast]") failures |= 256;
 	return failures == 0 ? 42 : failures;
 }

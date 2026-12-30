@@ -3,7 +3,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.Formatter;
 import compiler.ir.inspect.IrInterpreter;
-import haxe.Exception;
+import std.Exception;
 
 /**
  * Verifies postfix `?` error propagation on `Result<T, E>`, inclusive ranges `a..=b`,
@@ -16,7 +16,7 @@ class ResultTryAndRangeMain {
 		testNumericLiterals();
 		testErrors();
 		testFormatting();
-		Sys.println("PASS: postfix ?, inclusive ..= ranges, binary/separator literals, and formatting");
+		println("PASS: postfix ?, inclusive ..= ranges, binary/separator literals, and formatting");
 	}
 
 	static function testPostfixTry():Void {

@@ -19,7 +19,7 @@ class NullArrayContextMain {
 	static function incremental():Void {
 		var result = compiler('var values = [null]; return new Holder(values);');
 		result.compile("Main");
-		var changed = StringTools.replace(prefix, "Array<Null<Box>>", "Array<Null<String>>");
+		var changed = prefix.replace("Array<Null<Box>>", "Array<Null<String>>");
 		// Changing the constructor's contract must also recheck the old caller: the push fixes `[null]` as an array of Null<Box>,
 		// which the constructor no longer takes (E1009, where Haxe reports it too).
 		var source = changed
@@ -56,7 +56,7 @@ class NullArrayContextMain {
 				&& error.diagnostic.code != "E1002")
 				throw error;
 			incremental();
-			Sys.println("PASS: null array constructor context, aliasing, runtime, rejection, and incremental edits");
+			println("PASS: null array constructor context, aliasing, runtime, rejection, and incremental edits");
 			return;
 		}
 		throw "incompatible array mutation accepted";

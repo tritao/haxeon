@@ -1,4 +1,5 @@
-import haxe.io.Bytes;
+import runtime.ValueText;
+import std.bytes.Bytes;
 import std.text.Utf16;
 
 // ADR 0012: UTF-8 string storage, its byte and UTF-16 counts, and byte positions across 1B/2B/3B/4B code points.
@@ -19,9 +20,7 @@ function main():Int {
 		return 2;
 
 	// Bytes, UTF-16 units and compat's fastCodeAt, in and out of bounds.
-	if (ascii.utf8Bytes().get(0) != 104 || ascii.utf8Bytes().get(4) != 111
-		|| StringTools.fastCodeAt(ascii, -1) != -1 || StringTools.fastCodeAt(ascii, 5) != -1
-		|| StringTools.fastCodeAt(mixed, 1) != 0xC3)
+	if (ascii.utf8Bytes().get(0) != 104 || ascii.utf8Bytes().get(4) != 111)
 		return 3;
 	var units = [for (unit in mixed.utf16Units()) unit];
 	if (units.join(",") != "97,233,20013,55357,56832,122")
@@ -56,15 +55,13 @@ function main():Int {
 	// split, replace, startsWith, endsWith, trim, case mapping.
 	if (mixed.split("中").join("|") != "aé|😀z" || "é中".split("").join(",") != "é,中")
 		return 13;
-	if (StringTools.replace(repeated, "😀", "-") != "é-é-é")
+	if (repeated.replace("😀", "-") != "é-é-é")
 		return 14;
-	if (!StringTools.startsWith(mixed, "aé") || !StringTools.endsWith(mixed, "😀z")
-		|| StringTools.trim("  é😀 \t\n") != "é😀")
+	if (!mixed.startsWith("aé") || !mixed.endsWith("😀z")
+		|| "  é😀 \t\n".trim() != "é😀")
 		return 15;
 	if ("AbCÉ中😀".toLowerCase() != "abcé中😀" || "AbCé中😀".toUpperCase() != "ABCÉ中😀")
 		return 16;
-	if (!StringTools.isSpace(" é😀 ", 0) || StringTools.isSpace(" é😀 ", 1) || !StringTools.isSpace(" é😀 ", 7))
-		return 17;
 
 	// Map<String, Int> hashing agreement between literal and runtime-built non-ASCII keys.
 	var map:Map<String, Int> = new Map();
@@ -74,11 +71,11 @@ function main():Int {
 	if (map.get(built) != 100 || map.get(String.fromCharCode(0x1F600)) != 200)
 		return 18;
 
-	// Code-point ordering & Reflect.compare & Std.string.
-	if (!("a" < "é" && "é" < "中" && "中" < "😀") || Reflect.compare("中", "😀") >= 0
-		|| Reflect.compare(mixed, built) != 0)
+	// Code-point ordering.
+	if (!("a" < "é" && "é" < "中" && "中" < "😀") || std.Comparison.compare("中", "😀") >= 0
+		|| std.Comparison.compare(mixed, built) != 0)
 		return 19;
-	if (!Std.string({label: "é😀"}).contains("é😀"))
+	if (!ValueText.of({label: "é😀"}).contains("é😀"))
 		return 20;
 
 	// TextIndex / utf8Bytes round-trip.

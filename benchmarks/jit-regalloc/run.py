@@ -49,8 +49,8 @@ def main():
     haxe = str(ROOT / '.tools/haxe/haxe')
     bytecode = work / 'micro.hl'
     build = run([hl, args.compiler, '--target=hl', f'--output={bytecode}', '--no-inline',
-                 '--entry=RegallocBench', '--root=benchmarks/jit-regalloc',
-                 'benchmarks/jit-regalloc/RegallocBench.hx'], env)
+                 '--entry=RegallocBench', '--root=benchmarks/jit-regalloc/haxeon',
+                 'benchmarks/jit-regalloc/haxeon/RegallocBench.hx'], env)
     (work / 'compile.log').write_text(build.stdout + build.stderr)
     rows = []
     for pattern in args.patterns.split(','):

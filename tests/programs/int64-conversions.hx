@@ -9,5 +9,5 @@ function main():Int {
 		return 2;
 	if (int(negative) != -5 || int(high) != 0 || int(wide) != 1294967296 || int(top) != 1)
 		return 3;
-	return haxe.Int64.toInt(wide) == 1294967296 && haxe.Int64.toFloat(high) == 4294967296.0 ? 42 : 4;
+	return std.Int64.toInt(wide) == 1294967296 && std.Int64.toFloat(high) == 4294967296.0 ? 42 : 4;
 }

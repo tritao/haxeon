@@ -1,3 +1,4 @@
+import runtime.ValueText;
 import std.reactive.Derived;
 import std.reactive.Signal;
 
@@ -16,7 +17,7 @@ function main():Int {
 	try {
 		var value = s.value;
 	} catch (caught:Dynamic) error = caught;
-	if (Std.string(error) != "Cyclic Derived computation" || directCalls != 1 || s.dependencyCount() != 0) return 1;
+	if (ValueText.of(error) != "Cyclic Derived computation" || directCalls != 1 || s.dependencyCount() != 0) return 1;
 	directCycle = false;
 	if (s.value != 7 || s.value != 7) return 2;
 	s.dispose();
@@ -37,7 +38,7 @@ function main():Int {
 	try {
 		var value = l.value;
 	} catch (caught:Dynamic) error = caught;
-	if (Std.string(error) != "Cyclic Derived computation" || indirectCalls != 1
+	if (ValueText.of(error) != "Cyclic Derived computation" || indirectCalls != 1
 		|| r.dependencyCount() != 0) return 3;
 	indirectCycle = false;
 	if (l.value != 3 || r.value != 4) return 4;
@@ -61,7 +62,7 @@ function main():Int {
 	try {
 		var value = b.value;
 	} catch (caught:Dynamic) error = caught;
-	if (Std.string(error) != "Cyclic Derived computation" || b.dependencyCount() != 1) return 7;
+	if (ValueText.of(error) != "Cyclic Derived computation" || b.dependencyCount() != 1) return 7;
 	trigger.value = 0;
 	if (b.value != 1 || derivedA.value != 2) return 8;
 	derivedA.dispose();

@@ -28,7 +28,7 @@ class TypeDescriptorInitializerMain {
 		source.append("]; return all.length; }\n");
 		var program = Frontend.compile(source.toString()), parts = 0, made = 0, bases = 0;
 		for (fn in program.functions) {
-			if (!StringTools.startsWith(fn.name, IrTypeDescriptors.INITIALIZER))
+			if (!fn.name.startsWith(IrTypeDescriptors.INITIALIZER))
 				continue;
 			parts++;
 			var body = fn.encodedBody(), latest = -1, own = 0;
@@ -53,7 +53,7 @@ class TypeDescriptorInitializerMain {
 			throw 'Expected $count descriptors and ${count - 1} bases in at least 6 parts, found $made and $bases in $parts';
 		checkMemberlessClassDescriptors();
 		checkDescriptorReuse();
-		Sys.println("PASS: type descriptors are made 128 at a time, each live only while its own fields are set");
+		println("PASS: type descriptors are made 128 at a time, each live only while its own fields are set");
 	}
 
 	/** A warm build may discover the same specializations in a different order. Only changes to the lookups matter. */
@@ -111,8 +111,9 @@ class StaticOnly {
 		return 1;
 }
 function main():Int {
-	var marker:Dynamic = Type.createEmptyInstance(EmptyMarker);
-	return Type.getClass(marker) == EmptyMarker ? StaticOnly.tag() : 0;
+	var marker:Dynamic = runtime.ClassOf.createEmptyInstance(EmptyMarker);
+	var found:Dynamic = runtime.ClassOf.classOf(marker), expected:Dynamic = EmptyMarker;
+	return found == expected ? StaticOnly.tag() : 0;
 }
 ';
 		var typed = Frontend.type(source),

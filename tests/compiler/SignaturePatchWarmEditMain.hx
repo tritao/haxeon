@@ -50,7 +50,7 @@ class SignaturePatchWarmEditMain {
 		edit("a third field", "Holder.hx",
 			holder("public var second:Int = 3; public var first:Int = 2; public var third:Int = 4;"), false);
 		edit("a field removed", "Holder.hx", holder("public var first:Int = 2;"), true);
-		Sys.println("OK");
+		println("OK");
 	}
 
 	/** Analyzes `session`, which holds `files`, and compares what it reports with what a fresh analysis of them reports. */

@@ -12,7 +12,7 @@ class EnumConstructorTypeNameMain {
 			"import sim.MotionType; class Main { static function main():Int { var anything:Dynamic = 1; "
 			+ "try { throw 'x'; } catch (_:Dynamic) {} return MotionType.Dynamic; } }");
 		typePosition.analyze("Main");
-		Sys.println("PASS: Dynamic in type positions is the built-in type");
+		println("PASS: Dynamic in type positions is the built-in type");
 
 		var expression = new Compiler("stdlib");
 		expression.update("sim/MotionType.hx", MOTION);
@@ -20,6 +20,6 @@ class EnumConstructorTypeNameMain {
 			"import sim.MotionType; class Main { static function main():Int { var motion:MotionType = Dynamic; "
 			+ "return switch motion { case Dynamic: 2; case Kinematic: 1; default: 0; }; } }");
 		expression.analyze("Main");
-		Sys.println("PASS: the imported constructor still resolves in expressions and patterns");
+		println("PASS: the imported constructor still resolves in expressions and patterns");
 	}
 }

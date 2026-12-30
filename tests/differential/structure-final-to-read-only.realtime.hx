@@ -12,6 +12,6 @@ class Main {
 	static function main() {
 		var frozen:Frozen = {a: 1};
 		var view:ReadOnly = frozen;
-		Sys.println(view.a);
+		println(view.a);
 	}
 }

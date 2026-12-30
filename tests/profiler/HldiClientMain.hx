@@ -1,5 +1,8 @@
 import profiler.DiagnosticsClient;
 import profiler.ProfilerSession;
+import runtime.NumberText;
+import std.process.Environment;
+import std.time.Clock;
 
 class HldiClientMain {
 	static function require(condition:Bool, message:String):Void {
@@ -8,10 +11,10 @@ class HldiClientMain {
 	}
 
 	static function main():Void {
-		var args = Sys.args();
+		var args = Environment.arguments();
 		if (args.length < 1 || args.length > 2)
 			throw "Usage: hldi-client-test.hl PORT [TOKEN]";
-		var port = Std.parseInt(args[0]);
+		var port = NumberText.parseIntPrefix(args[0]);
 		if (port == null)
 			throw "Invalid port";
 
@@ -35,7 +38,7 @@ class HldiClientMain {
 			require(sourceMappings > 0, "expected source mappings");
 
 			for (_ in 0...8) {
-				Sys.sleep(0.05);
+				Clock.sleep(0.05);
 				session.poll();
 			}
 			session.pause();
@@ -43,7 +46,7 @@ class HldiClientMain {
 			require(snapshot.samples > 0, "expected profiler samples");
 			require(snapshot.functions.length > 0, "expected function aggregates");
 			require(snapshot.stacks.length > 0, "expected stack aggregates");
-			Sys.println('HLDI client OK: pid=${client.hello.processId} symbols=${session.metadata.symbols.length} lines=$sourceMappings samples=${snapshot.samples} unresolved=${snapshot.unresolvedFrames}');
+			println('HLDI client OK: pid=${client.hello.processId} symbols=${session.metadata.symbols.length} lines=$sourceMappings samples=${snapshot.samples} unresolved=${snapshot.unresolvedFrames}');
 		} catch (error:Dynamic) {
 			session.close();
 			throw error;

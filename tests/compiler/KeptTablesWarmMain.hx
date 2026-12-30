@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import runtime.ValueText;
 
 /**
  * A session of plain builds whose declarations come, go and change one after another. Each build goes on from the last one's tables
@@ -19,7 +20,7 @@ class KeptTablesWarmMain {
 	static final MAIN =
 		"class Main { static function all():Int { var base:Base = new Child(); return Lib.kept(base.speak()) + size(Lib.kind(2)); } "
 		+ "static function size(kind:Kind):Int return switch kind { case None: 0; case Some(v): v; case Other: 1; } "
-		+ "static function main():Void Sys.println(Std.string(all())); }";
+		+ "static function main():Void println(runtime.ValueText.of(all())); }";
 
 	/** Each step's name and the files it writes; what it leaves out stays as the step before left it, and null removes a file. */
 	static function steps():Array<{name:String, files:Map<String, Null<String>>}> {
@@ -39,7 +40,7 @@ class KeptTablesWarmMain {
 				files: [
 					"Extra.hx" => swap(swap(extra, "var text:String", "var more = 2.5; var text:String"), "made = 0",
 						"made = 'none'").split("made++").join("made = text").split("+ made")
-						.join("+ made.byteLength() + Std.int(more)"),
+						.join("+ made.byteLength() + Math.trunc(more)"),
 					"Main.hx" => calls("new Extra('a').length()")
 				]
 			},
@@ -66,7 +67,7 @@ class KeptTablesWarmMain {
 			{name: "the closure gone", files: ["Lib.hx" => LIB]},
 			{
 				name: "a static field of another type",
-				files: ["Lib.hx" => swap(swap(LIB, "count = 3", "count = 3.5"), "x + count", "x + Std.int(count)")]
+				files: ["Lib.hx" => swap(swap(LIB, "count = 3", "count = 3.5"), "x + count", "x + Math.trunc(count)")]
 			},
 			{name: "the static field of its first type", files: ["Lib.hx" => LIB]},
 			{name: "a parameter", files: ["Lib.hx" => swap(LIB, "kept(x:Int)", "kept(x:Int, ?more:Int)")]},
@@ -81,7 +82,7 @@ class KeptTablesWarmMain {
 				name: "a method of that name with another type",
 				files: [
 					"Lib.hx" => swap(LIB, "kept(x:Int):Int return x + count",
-						"kept(x:Float):Int return Std.int(x) + count"),
+						"kept(x:Float):Int return Math.trunc(x) + count"),
 					"Main.hx" => MAIN
 				]
 			},
@@ -92,7 +93,7 @@ class KeptTablesWarmMain {
 			{name: "another enum constant", files: ["Lib.hx" => swap(LIB, "Some(x) : None", "Some(x) : Other")]},
 			{
 				name: "another native",
-				files: ["Lib.hx" => swap(LIB, "return x + count", "return x + count + Std.int(Math.sqrt(x))")]
+				files: ["Lib.hx" => swap(LIB, "return x + count", "return x + count + Math.trunc(Math.sqrt(x))")]
 			},
 			{name: "the native gone", files: ["Lib.hx" => LIB]},
 			{
@@ -128,7 +129,7 @@ class KeptTablesWarmMain {
 	static function main():Void {
 		for (checkReuse in [false, true])
 			session(checkReuse);
-		Sys.println("PASS: builds that go on from the last tables write a fresh build's bytes as declarations come, go and change");
+		println("PASS: builds that go on from the last tables write a fresh build's bytes as declarations come, go and change");
 	}
 
 	static function session(checkReuse:Bool):Void {
@@ -157,7 +158,7 @@ class KeptTablesWarmMain {
 				if (warm.metrics.movedFunctions != 0)
 					failures.push('${step.name}: ${warm.metrics.movedFunctions} kept functions have other indices');
 			} catch (error:Dynamic)
-				failures.push('${step.name}: ${Std.string(error)}');
+				failures.push('${step.name}: ${ValueText.of(error)}');
 		}
 		if (failures.length > 0)
 			throw (checkReuse ? "with --check-reuse:\n" : "") + failures.join("\n");
@@ -166,7 +167,7 @@ class KeptTablesWarmMain {
 	static function newCompiler(files:Map<String, String>, checkReuse:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
-		compiler.options = new CompileOptions({checkReuse: checkReuse, compatHaxe: true});
+		compiler.options = new CompileOptions({checkReuse: checkReuse});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);
@@ -176,6 +177,6 @@ class KeptTablesWarmMain {
 	static function swap(text:String, from:String, to:String):String {
 		if (!text.contains(from))
 			throw 'the steps edit "$from", which the program does not contain';
-		return StringTools.replace(text, from, to);
+		return text.replace(from, to);
 	}
 }

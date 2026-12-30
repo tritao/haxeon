@@ -2,10 +2,14 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.core.DynamicJson;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import platform.HostFiles;
+import runtime.SystemRandom;
+import std.process.Environment;
 
 /** Payload-free source enums use nominal scalar storage even in fields, reflection and arrays. */
 class SourceEnumTagMain {
@@ -13,7 +17,7 @@ class SourceEnumTagMain {
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true])
 				check(target, inlining);
-		Sys.println("PASS: source tags preserve nominal identity for switches, equality, fields and arrays on all targets");
+		println("PASS: source tags preserve nominal identity for switches, equality, fields and arrays on all targets");
 	}
 
 	static function check(target:String, inlining:Bool):Void {
@@ -21,8 +25,8 @@ class SourceEnumTagMain {
 		session.configure("source-tag-" + target + inlining, "source-tag",
 			BackendTargets.defines(target));
 		// The fixture checks tag storage through Reflect, Type.enumIndex and Std.string.
-		session.options = new CompileOptions({inlining: inlining, compatHaxe: true});
-		session.update("Main.hx", sys.io.File.getContent("tests/programs/enum-tag-storage.hx"));
+		session.options = new CompileOptions({inlining: inlining});
+		session.update("Main.hx", HostFiles.readText("tests/programs/enum-tag-storage.hx"));
 		var program = session.compile("Main").ir, found = false;
 		for (declaration in program.enums)
 			if (declaration.name == "Mode") {
@@ -32,20 +36,20 @@ class SourceEnumTagMain {
 			}
 		if (!found)
 			throw "Missing tag enum declaration";
-		var holder = Lambda.find(program.objects, object -> object.name == "Holder");
+		var holder = program.objects.find(object -> object.name == "Holder");
 		if (holder == null
 			|| holder.fields.length != 2
-			|| Lambda.exists(holder.fields,
-			field -> !compiler.ir.IrVerifier.sameType(field.type, EnumTag(SymbolTable.intern("Mode")))))
+			|| holder.fields.any(field -> !compiler.ir.IrVerifier.sameType(field.type,
+			EnumTag(SymbolTable.intern("Mode")))))
 			throw "Reflected class fields must use four-byte tags, including nullable enum fields";
-		var pair = Lambda.find(program.objects, object -> object.name == "TaggedPair");
+		var pair = program.objects.find(object -> object.name == "TaggedPair");
 		if (pair == null || pair.nativeLayout == null || pair.nativeLayout.size != 8
 			|| Needed.present(pair.fields[0].nativeLayout, "pair.fields[0].nativeLayout").size != 4)
 			throw "Flat enum fields lost their native scalar size";
-		var temp = Sys.getEnv("TMPDIR");
+		var temp = Environment.variable("TMPDIR");
 		if (temp == null)
 			temp = "out";
-		var stem = temp + "/source-enum-tag-" + target + "-" + inlining + "-" + Std.random(0x7fffffff),
+		var stem = temp + "/source-enum-tag-" + target + "-" + inlining + "-" + SystemRandom.next(0x7fffffff),
 			path = stem + (target == "hl" ? ".hl" : ".wasm"),
 			captures:Array<String> = [];
 		if (target == "hl") {
@@ -94,7 +98,7 @@ class SourceEnumTagMain {
 				}
 			]);
 			var entry = new IrBuilder(), bad = entry.createBlock();
-			if (Lambda.exists(program.functions, fn -> fn.name == "__init"))
+			if (program.functions.any(fn -> fn.name == "__init"))
 				entry.call("__init", [], Void);
 			var checkedMain = entry.call("Main.main", [], I32),
 				goodMain = entry.createBlock();
@@ -146,7 +150,7 @@ class SourceEnumTagMain {
 				wasmGcStress: target == "wasm32",
 				wasmGcAllocationCount: target == "wasm-gc"
 			}).bytes;
-		sys.io.File.saveBytes(path, bytes);
+		HostFiles.writeBytes(path, bytes);
 		try {
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
@@ -156,21 +160,21 @@ class SourceEnumTagMain {
 				+ 'for(const n of [8,1024]){const before=c();if(e["Probe.perform"](n)!==42*n)throw Error("case result");'
 				+ 'if(c()!==before)throw Error("nullary references allocated "+(c()-before)+" objects for "+n+" iterations");}'
 				+ 'e["Probe.allocateArray"](1024);const counts=[];for(const n of [8,1024]){const before=c();if(e["Probe.allocateArray"](n)!==n)throw Error("array length");counts.push(c()-before);}if(counts[0]!==counts[1])throw Error("per-element array allocations: "+counts);';
-			var child = new sys.io.Process(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
+			var child = new TestProcess(target == "hl" ? TestHashLink.vm() : "node", target == "hl" ? [path] : [
 				"--expose-gc",
 				"-e",
 				js,
 				path
 			]);
-			var output = child.stdout.readAll().toString(),
-				error = child.stderr.readAll().toString(),
+			var output = child.stdout.text(),
+				error = child.stderr.text(),
 				status = child.exitCode();
 			child.close();
 			if (status != (target == "hl" ? 42 : 0))
 				throw target + " inline=" + inlining + ": " + status + " " + output + " " + error;
 			var arrayCensuses:Array<Dynamic> = [];
 			for (capture in captures) {
-				var census:Dynamic = haxe.Json.parse(sys.io.File.getContent(capture));
+				var census:Dynamic = DynamicJson.parse(HostFiles.readText(capture));
 				if (capture.contains("-array-")) {
 					arrayCensuses.push(census);
 					continue;
@@ -188,8 +192,8 @@ class SourceEnumTagMain {
 				}
 				if (arrayCensuses.length != 2 || arrayCensuses[0].allocations != arrayCensuses[1].allocations
 					|| bytes[1] <= bytes[0])
-					throw "Tag array construction must have constant object count: " + haxe.Json.stringify(bytes);
-				Sys.println('HashLink tag arrays: 8/1024 elements, objects=${arrayCensuses[0].allocations}/${arrayCensuses[1].allocations}, bytes='
+					throw "Tag array construction must have constant object count: " + DynamicJson.stringify(bytes);
+				println('HashLink tag arrays: 8/1024 elements, objects=${arrayCensuses[0].allocations}/${arrayCensuses[1].allocations}, bytes='
 					+ bytes.join("/"));
 			}
 		} catch (error:Dynamic) {
@@ -197,13 +201,13 @@ class SourceEnumTagMain {
 			throw error;
 		}
 		cleanup(path, captures);
-		Sys.println("PASS: " + target + " inline=" + inlining
+		println("PASS: " + target + " inline=" + inlining
 			+ ": source tags and checked reflection; zero objects for 8/1024 iterations");
 	}
 
 	static function cleanup(path:String, captures:Array<String>):Void {
 		for (file in [path].concat(captures))
-			if (sys.FileSystem.exists(file))
-				sys.FileSystem.deleteFile(file);
+			if (HostFiles.exists(file))
+				HostFiles.deleteFile(file);
 	}
 }

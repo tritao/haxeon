@@ -24,7 +24,7 @@ class HxiInterfaceOrderMain {
 		var ordered = names(HxiInterfaceOrder.dependenciesFirst(sorted));
 		if (ordered != "b-runtime.hxi,a-policy.hxi,d-other.hxi,c-simkit.hxi")
 			throw 'dependencies did not come first: $ordered';
-		Sys.println("PASS: interfaces come after the interfaces they depend on");
+		println("PASS: interfaces come after the interfaces they depend on");
 		var configuration = new FfiConfiguration(sorted);
 		var compiler = new Compiler("stdlib", null, configuration);
 		if (compiler.ffi.interfaces().length != 4)
@@ -34,7 +34,7 @@ class HxiInterfaceOrderMain {
 		sorted[0].text = source("Changed", []);
 		if (!configuration.interfaceSources()[1].text.startsWith("interface Policy "))
 			throw "Compiler configuration did not snapshot the supplied sources";
-		Sys.println("PASS: Compiler accepts unordered immutable FFI configuration snapshots");
+		println("PASS: Compiler accepts unordered immutable FFI configuration snapshots");
 
 		var already = [
 			{path: "1.hxi", text: source("A", [])},
@@ -43,7 +43,7 @@ class HxiInterfaceOrderMain {
 		];
 		if (names(HxiInterfaceOrder.dependenciesFirst(already)) != "1.hxi,2.hxi,3.hxi")
 			throw "an order that already satisfies the dependencies must not change";
-		Sys.println("PASS: an already ordered list stays as it is");
+		println("PASS: an already ordered list stays as it is");
 
 		// Unknown and cyclic dependencies are the compiler's to report; the order must not hang or drop files.
 		var odd = [
@@ -53,6 +53,6 @@ class HxiInterfaceOrderMain {
 		];
 		if (HxiInterfaceOrder.dependenciesFirst(odd).length != 3)
 			throw "files were dropped";
-		Sys.println("PASS: unknown and cyclic dependencies are left for the compiler to report");
+		println("PASS: unknown and cyclic dependencies are left for the compiler to report");
 	}
 }

@@ -1,3 +1,5 @@
+import std.process.Environment;
+
 @:hlNative("jitbox") private extern class BoxHooks {
 	static function supported():Bool;
 	static function mode(value:Int):Void;
@@ -34,13 +36,13 @@ class BoxAllocationProbe {
 
 	static function fail(code:Int):Void {
 		BoxHooks.mode(0);
-		Sys.exit(code);
+		Environment.exit(code);
 	}
 
 	static function main():Void {
 		// Exit status 77 tells the script this target has no inline allocation to test.
 		if (!BoxHooks.supported())
-			Sys.exit(77);
+			Environment.exit(77);
 		if (!BoxHooks.eligibility())
 			fail(8);
 		if (!allocate(1000))
@@ -78,6 +80,6 @@ class BoxAllocationProbe {
 		BoxHooks.major();
 		if (a + b + c + d + e + f != 2100021.0 || BoxHooks.value(live) != 42)
 			fail(7);
-		Sys.println("PASS: integer box defaults, dirty padding, live values and runtime hooks");
+		println("PASS: integer box defaults, dirty padding, live values and runtime hooks");
 	}
 }

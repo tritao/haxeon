@@ -31,7 +31,7 @@ class ZeroStoreReuseMain {
 			run(session.compile("Main"), files, "alone");
 
 			// After the constructor, so that no code the constructor keeps moves in the file.
-			var grown = StringTools.replace(cellSource, "low = -0.0; }", "low = -0.0; } public var extra:Int = 0;");
+			var grown = cellSource.replace("low = -0.0; }", "low = -0.0; } public var extra:Int = 0;");
 			var before = session.compile("Main");
 			update(session, files, "Cell.hx", grown);
 			var after = session.compile("Main");
@@ -49,7 +49,7 @@ class ZeroStoreReuseMain {
 			files.remove("Sub.hx");
 			run(session.compile("Main"), files, "with the subclass gone");
 		}
-		Sys.println("PASS: a constructor keeps its zero stores exactly while a class extends its class");
+		println("PASS: a constructor keeps its zero stores exactly while a class extends its class");
 	}
 
 	/** Runs `warm` and compares its module with a fresh compiler's: 10 is `low` still -0.0, everything else zero. */

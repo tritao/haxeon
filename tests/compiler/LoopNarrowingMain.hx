@@ -66,7 +66,7 @@ class LoopNarrowingMain {
 			+ "function main():Int { "
 			+ wait
 			+ "while (x == null && i < 5) { i++; } var z:Int = x.n; return z; }");
-		Sys.println("PASS: loop conditions narrow the loop body");
+		println("PASS: loop conditions narrow the loop body");
 	}
 
 	static function expectValue(label:String, source:String):Void {

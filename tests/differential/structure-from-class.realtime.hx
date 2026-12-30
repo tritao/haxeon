@@ -46,15 +46,15 @@ class Point3 extends Point {
 class Main {
 	static function main() {
 		var shape:Measured = new Rectangle(3, 4);
-		Sys.println(shape.name + " " + shape.area());
+		println(shape.name + " " + shape.area());
 		var area = shape.area;
-		Sys.println(area());
+		println(area());
 		var point = new Point3(1, 2);
 		var positioned:Positioned = point;
 		positioned.x = 7;
 		positioned.z += 1;
-		Sys.println(point.x + " " + positioned.y + " " + point.z);
-		Sys.println(positioned == point);
-		Sys.println(Std.isOfType(positioned, Point3));
+		println(point.x + " " + positioned.y + " " + point.z);
+		println(positioned == point);
+		println((positioned is Point3));
 	}
 }

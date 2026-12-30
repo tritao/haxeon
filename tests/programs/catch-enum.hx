@@ -48,8 +48,8 @@ function classify(kind:Int):String {
 		return other == Elsewhere ? "elsewhere" : "other";
 	} catch (problem:Problem) {
 		return 'problem ${problem.code}';
-	} catch (text:String) {
-		return 'string $text';
+	} catch (text:Exception) {
+		return 'string ${text.message}';
 	}
 }
 

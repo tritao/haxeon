@@ -824,7 +824,7 @@ class StoredModuleCodec {
 
 	static function sortedKeys<T>(values:Map<String, T>):Array<String> {
 		var keys = [for (name in values.keys()) name];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		return keys;
 	}
 
@@ -833,7 +833,7 @@ class StoredModuleCodec {
 		writer.texts(keys);
 		for (key in keys) {
 			var list = (values.get(key) ?? []).copy();
-			list.sort(Reflect.compare);
+			std.Comparison.sort(list);
 			writer.texts(list);
 		}
 	}
@@ -1106,7 +1106,7 @@ class StoredDeclarations {
 			return new StoredDeclarations(false, [], [], [], [], [], [], [], [], null, [], "", "", "", [], "", [], [],
 				[]);
 		var keys = [for (key in declarations.genericOwnerAliases.keys()) key], aliases:Array<String> = [];
-		keys.sort(Reflect.compare);
+		std.Comparison.sort(keys);
 		for (key in keys) {
 			aliases.push(key);
 			aliases.push(declarations.genericOwnerAliases.get(key) ?? "");
@@ -1146,12 +1146,12 @@ class StoredDeclarations {
 			for (s in state.lastBuild.anonymousTypes)
 				if (!inModules.exists(s.name))
 					anonymousTypes.push(s);
-			anonymousTypes.sort((left, right) -> Reflect.compare(left.name, right.name));
+			anonymousTypes.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		}
 		var lifetimeGroups:Array<String> = [];
 		if (state != null) {
 			var groupKeys = [for (key in state.lifetimeGroups.keys()) key];
-			groupKeys.sort(Reflect.compare);
+			std.Comparison.sort(groupKeys);
 			for (key in groupKeys) {
 				lifetimeGroups.push(key);
 				lifetimeGroups.push(state.lifetimeGroups.get(key) ?? "");
@@ -1274,8 +1274,8 @@ class MergedDeclarations {
 
 	/** Ordered by name, as one build's are (`StoredDeclarations.of`). */
 	public function declarations():TypedDeclarations {
-		classes.sort((left, right) -> Reflect.compare(left.name, right.name));
-		enums.sort((left, right) -> Reflect.compare(left.name, right.name));
+		classes.sort((left, right) -> std.Comparison.compare(left.name, right.name));
+		enums.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return new TypedDeclarations(classes, enums, [], [], aliases);
 	}
 }

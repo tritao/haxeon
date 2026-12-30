@@ -79,8 +79,8 @@ function main():Int {
 	try {
 		destination(b).first = fail(a).first;
 		return 7;
-	} catch (error:Dynamic) {
-		if (error != "expected" || State.order != "de" || b.first == null || b.first.child == null
+	} catch (error:Exception) {
+		if (error.message != "expected" || State.order != "de" || b.first == null || b.first.child == null
 			|| b.first.child.number != 11) return 8;
 	}
 	#if !wasm

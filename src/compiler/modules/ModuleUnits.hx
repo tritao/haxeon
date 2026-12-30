@@ -251,7 +251,7 @@ class ModuleUnits {
 		for (name => unit in units)
 			if (unit.irPending)
 				result.push(name);
-		result.sort(Reflect.compare);
+		std.Comparison.sort(result);
 		return result;
 	}
 

@@ -1,6 +1,7 @@
 // A nullable scalar field of a class is a flag and a payload (ADR 0023): reads, writes, inheritance, captures, Dynamic
 // access and reflection see the field as one nullable value, and storing into it allocates nothing (counted here on
 // HashLink, by Wasm parity's census on Wasm).
+import runtime.DynamicAccess;
 #if hl
 import std.memory.Collector;
 #end
@@ -48,8 +49,8 @@ class Sample extends Reading {
 }
 
 function fieldNames(object:Dynamic):String {
-	var names = Reflect.fields(object);
-	names.sort(Reflect.compare);
+	var names = DynamicAccess.fields(object);
+	std.Comparison.sort(names);
 	return names.join(",");
 }
 
@@ -63,11 +64,11 @@ function main():Int {
 	sample.link = linkedSample;
 	var values:Dynamic = sample;
 	values.b = 0.0;
-	Reflect.setField(sample, "c", 0);
-	if (Reflect.fields(sample).join(",") != "a,x,b,y,c,link")
+	DynamicAccess.setField(sample, "c", 0);
+	if (DynamicAccess.fields(sample).join(",") != "a,x,b,y,c,link")
 		return 17;
-	var copy = Reflect.copy(sample);
-	Reflect.setField(sample, "b", null);
+	var copy = DynamicAccess.copy(sample);
+	DynamicAccess.setField(sample, "b", null);
 	sample.a = null;
 	sample.link = null;
 	#if hl
@@ -87,13 +88,13 @@ function main():Int {
 	group.link = linkedGroup;
 	group.start = -1.5;
 	group.end = 0.0;
-	if (Reflect.fields(group).join(",") != "a,b,c,d,e,link,start,end")
+	if (DynamicAccess.fields(group).join(",") != "a,b,c,d,e,link,start,end")
 		return 14;
 	var access:Dynamic = group;
 	access.b = 0;
-	Reflect.setField(group, "d", null);
-	Reflect.setField(group, "start", null);
-	var saved = Reflect.copy(group);
+	DynamicAccess.setField(group, "d", null);
+	DynamicAccess.setField(group, "start", null);
+	var saved = DynamicAccess.copy(group);
 	group.b = null;
 	#if hl
 	Collector.collectFully();
@@ -103,7 +104,7 @@ function main():Int {
 		return 15;
 
 	var reading = new Reading();
-	if (Reflect.fields(reading).join(",") != "time,count,ready,token,label")
+	if (DynamicAccess.fields(reading).join(",") != "time,count,ready,token,label")
 		return 16;
 	if (reading.time != null || reading.count != 3 || reading.ready != null || reading.token != null)
 		return 1;
@@ -122,17 +123,17 @@ function main():Int {
 	if (reading.time != 4.25 || reading.count != 8)
 		return 4;
 
-	if (Reflect.field(reading, "time") != 4.25 || Reflect.field(reading, "count") != 8
-		|| !Reflect.hasField(reading, "ready") || Reflect.hasField(reading, "missing"))
+	if (DynamicAccess.field(reading, "time") != 4.25 || DynamicAccess.field(reading, "count") != 8
+		|| !DynamicAccess.hasField(reading, "ready") || DynamicAccess.hasField(reading, "missing"))
 		return 5;
-	Reflect.setField(reading, "time", null);
-	Reflect.setField(reading, "ready", true);
-	if (reading.time != null || reading.ready != true || Reflect.field(reading, "time") != null)
+	DynamicAccess.setField(reading, "time", null);
+	DynamicAccess.setField(reading, "ready", true);
+	if (reading.time != null || reading.ready != true || DynamicAccess.field(reading, "time") != null)
 		return 6;
 	if (fieldNames(reading) != "count,label,ready,time,token")
 		return 7;
 
-	var copy = Reflect.copy(reading);
+	var copy = DynamicAccess.copy(reading);
 	reading.count = 1;
 	if (copy == null || copy.count != 8 || copy.ready != true || copy.time != null)
 		return 8;

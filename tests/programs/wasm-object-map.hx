@@ -1,4 +1,4 @@
-import haxe.ds.ObjectMap;
+import runtime.ObjectMap;
 
 class IdentityKey {
 	public var value:Int;

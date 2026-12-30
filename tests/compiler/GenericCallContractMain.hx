@@ -18,7 +18,7 @@ class GenericCallContractMain {
 			abstractMembers(inlining);
 		for (inlining in [false, true])
 			structures(inlining);
-		Sys.println("PASS: generic implementation edits preserve ordinary callers and update emitted code");
+		println("PASS: generic implementation edits preserve ordinary callers and update emitted code");
 	}
 
 	/** Storing an iterable in an inferred local requires the erased protocol at the call site. */

@@ -142,7 +142,7 @@ function stringsSort():Bool {
 		"lima",
 		"alpha"
 	];
-	words.sort(Reflect.compare);
+	std.Comparison.sort(words);
 	var byLength = ["ccc", "a", "bb", "dd", "e", "fff", "g", "hh", "iii", "j"];
 	byLength.sort((a, b) -> a.byteLength() - b.byteLength());
 	return words.join(",") == "alpha,alpha,bravo,charlie,delta,echo,foxtrot,golf,hotel,india,juliet,kilo,lima"
@@ -210,8 +210,8 @@ function exceptionPropagates():Bool {
 				throw "stop";
 			return a - b;
 		});
-	} catch (error:String) {
-		return error == "stop" && calls == 30 && values.length == 50;
+	} catch (error:Exception) {
+		return error.message == "stop" && calls == 30 && values.length == 50;
 	}
 	return false;
 }

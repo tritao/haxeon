@@ -1185,7 +1185,7 @@ class LspProtocol {
 					configuration.ffi, configuration.ffiIdentity, configuration.nullSafety.copy(),
 					configuration.sourcePackages.copy(), configuration.documentedPackage, configuration.warnings.copy(),
 					configuration.escapingClosures.copy(), scope,
-					[for (dir in configuration.buildCacheDirectories) dir], configuration.compatHaxe);
+					[for (dir in configuration.buildCacheDirectories) dir]);
 				appliedConfigurationId = configuration.id;
 			}
 		}

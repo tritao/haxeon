@@ -1,3 +1,5 @@
+import runtime.DynamicAccess;
+
 class DispatchOwner {
 	public final number:Int;
 	public function new() number = 40;
@@ -191,7 +193,7 @@ class DispatchCheck {
 		var erased:Dynamic = bound, restored:Void->DispatchPacket = cast erased;
 		var d = restored();
 		if (d.number != kind + 2 || d.owner != a.owner) return 3;
-		var reflected:Void->DispatchPacket = cast Reflect.field(base, "read");
+		var reflected:Void->DispatchPacket = cast DynamicAccess.field(base, "read");
 		var e = reflected();
 		if (e.number != kind + 2 || e.owner != a.owner) return 4;
 		return 0;

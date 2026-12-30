@@ -9,7 +9,7 @@ import std.process.Environment;
 
 /**
  * The malformed sequences use stock Haxe/HL results; NUL rejection is the native String contract. The program reads through
- * Haxe's BytesInput too, which only Haxe compatibility has.
+ * `BytesReader` too.
  */
 class BytesAsciiMain {
 	static function main():Void {
@@ -39,13 +39,12 @@ class BytesAsciiMain {
 		if (built != 0)
 			throw "Could not build byte snapshot guard";
 		var compiler = new Compiler("stdlib");
-		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.registerNative("armSnapshot", "bytes_decode_guards", "arm", [CompilerType.TBytes], CompilerType.TVoid);
 		compiler.registerNative("disarmSnapshot", "bytes_decode_guards", "disarm", [], CompilerType.TInt);
 		compiler.update("Main.hx",
 			'
-import haxe.io.Bytes;
-import haxe.io.BytesInput;
+import std.bytes.Bytes;
+import std.bytes.BytesReader;
 function main():Int {
  var cases:Array<Array<Int>> = [[128,65,66,67],[65,128,66,67],[194,65,66,67],[226,130,65,66],[240,159,65,66]];
  var lengths:Array<Int> = [0,1,0,0,0];
@@ -62,9 +61,9 @@ function main():Int {
  var caught = 0;
  try { bytes.toString(); } catch (error:Dynamic) { caught++; }
  try { bytes.getString(0,2); } catch (error:Dynamic) { caught++; }
- var input = new BytesInput(bytes);
+ var input = new BytesReader(bytes);
  try { input.readString(4); } catch (error:Dynamic) { caught++; }
- if (caught != 3 || input.position != 0) return 3;
+ if (caught != 3) return 3;
  if (bytes.getString(2,2) != "CD") return 4;
  try { bytes.getString(-1,1); } catch (error:Dynamic) { caught++; }
  try { bytes.getString(3,2); } catch (error:Dynamic) { caught++; }

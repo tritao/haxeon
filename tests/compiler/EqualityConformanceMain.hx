@@ -34,7 +34,7 @@ class EqualityConformanceMain {
 			"custom == operator");
 		operatorEditsMatchCold();
 		equalsOfItself();
-		Sys.println("PASS: nonconforming value equality and hashing report E1025");
+		println("PASS: nonconforming value equality and hashing report E1025");
 	}
 
 	static function operatorSource(custom:Bool):String {

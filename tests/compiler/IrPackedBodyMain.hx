@@ -46,16 +46,16 @@ class IrPackedBodyMain {
 		for (check in [false, true]) {
 			roundTrip(check, null);
 			roundTrip(check, "wasm-gc");
-			warmAfterPacking(check, "Sum.hx", StringTools.replace(sumSource, "p.x + p.y", "p.x + p.y + 1"));
+			warmAfterPacking(check, "Sum.hx", sumSource.replace("p.x + p.y", "p.x + p.y + 1"));
 			warmAfterPacking(check, "Pos.hx",
-				StringTools.replace(posSource, "public final y:Int;", "public final y:Int; public final z:Int = 0;"));
+				posSource.replace("public final y:Int;", "public final y:Int; public final z:Int = 0;"));
 		}
 		numberedOnce();
 		hlFunctionPacking();
 		inlinedFormPacking();
 		transposeAndAstSpanPacking();
 		packedStringPoolRoundTrip();
-		Sys.println("IrPackedBodyMain: ok");
+		println("IrPackedBodyMain: ok");
 	}
 
 	/**
@@ -125,7 +125,7 @@ class IrPackedBodyMain {
 				if (inliner.forms.verifiedIn(slot) != 0 && inliner.forms.value(slot).hasUnpackedBody())
 					throw 'IrInlinedForm at slot $slot stayed unpacked after IrStageMemos.pack()';
 		}
-		var edited = StringTools.replace(sumSource, "p.x + p.y", "p.x + p.y + 7");
+		var edited = sumSource.replace("p.x + p.y", "p.x + p.y + 7");
 		files.set("Sum.hx", edited);
 		session.update("Sum.hx", edited);
 		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
@@ -273,7 +273,7 @@ class IrPackedBodyMain {
 	static function transposeAndAstSpanPacking():Void {
 		// 4-byte transpose + LZ4 with raw prefix and negative/boundary signed ints.
 		var prefix = 7, words = 64, total = prefix + words * 4;
-		var raw = haxe.io.Bytes.alloc(total);
+		var raw = std.bytes.Bytes.alloc(total);
 		for (i in 0...prefix)
 			raw.set(i, (i * 37 + 11) & 0xFF);
 		for (i in 0...words) {
@@ -290,7 +290,7 @@ class IrPackedBodyMain {
 			raw.setInt32(prefix + i * 4, v);
 		}
 		for (zigzag in [false, true]) {
-			var transposed = haxe.io.Bytes.alloc(total);
+			var transposed = std.bytes.Bytes.alloc(total);
 			transposed.blit(0, raw, 0, prefix);
 			std.compression.Lz4Block.transpose4(raw, prefix, transposed, prefix, words, zigzag);
 			var compressed = std.compression.Lz4Block.compress(transposed, std.compression.Lz4Block.FAST);
@@ -312,7 +312,7 @@ class IrPackedBodyMain {
 		session.compile("Main");
 		session.state.packBodies();
 		// Edit Main.hx and Big.hx after packing so both packed slab and packed shared spans are unpacked on demand.
-		var editedBig = StringTools.replace(big, "var s = 0;", "var s = 1;");
+		var editedBig = big.replace("var s = 0;", "var s = 1;");
 		files.set("Big.hx", editedBig);
 		session.update("Big.hx", editedBig);
 		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),

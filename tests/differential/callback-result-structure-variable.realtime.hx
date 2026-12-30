@@ -13,13 +13,13 @@ class Main {
 		return f(1).a;
 
 	static function main() {
-		Sys.println(array(i -> ({xs: [i]})));
-		Sys.println(nullable(i -> ({xs: i})));
-		Sys.println(iterable(i -> ({xs: [i]})));
+		println(array(i -> ({xs: [i]})));
+		println(nullable(i -> ({xs: i})));
+		println(iterable(i -> ({xs: [i]})));
 		var p = {a: "s"};
-		Sys.println(field(i -> p));
+		println(field(i -> p));
 		var q:{a:Int} = {a: 2};
 		var r = field(i -> q);
-		Sys.println(r + 1);
+		println(r + 1);
 	}
 }

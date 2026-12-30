@@ -12,6 +12,7 @@ import compiler.semantic.SemanticIndex.SemanticSymbolId;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
+import runtime.ValueText;
 
 /** A declaration resolved against the effective snapshots of a module workspace. */
 typedef WorkspaceDeclaration = {
@@ -231,7 +232,7 @@ class SemanticWorkspace {
 
 	/** Puts the names `model` of module `moduleName` gives into the maps, or takes them back. */
 	function indexNames(moduleName:String, model:SemanticModel, adding:Bool):Void {
-		var packagePrefix = model.program.packageName == null ? "" : Std.string(model.program.packageName) + ".";
+		var packagePrefix = model.program.packageName == null ? "" : ValueText.of(model.program.packageName) + ".";
 		if (model.program.enums.length > 0)
 			indexEnumCases(model, packagePrefix, adding);
 		// The declarations, not the model's index: indexing every module of a program to name its symbols cost a third of an
@@ -446,7 +447,7 @@ class SemanticWorkspace {
 			if (symbol != null)
 				addTypeIdentity(result, symbol.id);
 		}
-		result.sort((left, right) -> Reflect.compare(Std.string(left), Std.string(right)));
+		result.sort((left, right) -> std.Comparison.compare(ValueText.of(left), ValueText.of(right)));
 		return result;
 	}
 
@@ -478,7 +479,7 @@ class SemanticWorkspace {
 						addTypeIdentity(result, symbol.id);
 				}
 		}
-		result.sort((left, right) -> Reflect.compare(Std.string(left), Std.string(right)));
+		result.sort((left, right) -> std.Comparison.compare(ValueText.of(left), ValueText.of(right)));
 		return result;
 	}
 
@@ -567,7 +568,7 @@ class SemanticWorkspace {
 			}
 		}
 		result.sort((left, right) -> {
-			var path = Reflect.compare(left.span.file.path, right.span.file.path);
+			var path = std.Comparison.compare(left.span.file.path, right.span.file.path);
 			return path == 0 ? left.span.start - right.span.start : path;
 		});
 		return result;
@@ -649,7 +650,7 @@ class SemanticWorkspace {
 		for (dependency in from.dependencies)
 			visibleModules.set(dependency, true);
 		var names = [for (name in visibleModules.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		for (name in names) {
 			if (token != null)
 				token.check();
@@ -664,7 +665,7 @@ class SemanticWorkspace {
 						result.push(symbol);
 					}
 		}
-		result.sort((left, right) -> Reflect.compare(left.name, right.name));
+		result.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return result;
 	}
 
@@ -697,7 +698,7 @@ class SemanticWorkspace {
 		for (matches in byName)
 			if (matches.length == 1)
 				result.push(matches[0]);
-		result.sort((left, right) -> Reflect.compare(left.symbol.name, right.symbol.name));
+		result.sort((left, right) -> std.Comparison.compare(left.symbol.name, right.symbol.name));
 		return result;
 	}
 
@@ -714,7 +715,7 @@ class SemanticWorkspace {
 			var model = effectiveModel(state);
 			if (model == null)
 				continue;
-			var packagePrefix = model.program.packageName == null ? "" : Std.string(model.program.packageName) + ".";
+			var packagePrefix = model.program.packageName == null ? "" : ValueText.of(model.program.packageName) + ".";
 			for (symbol in model.index.symbols)
 				if (symbol.kind == DeclarationKind.EnumCase) {
 					var separator = symbol.name.findLast("."),
@@ -723,7 +724,7 @@ class SemanticWorkspace {
 						result.push(symbol);
 				}
 		}
-		result.sort((left, right) -> Reflect.compare(left.name, right.name));
+		result.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return result;
 	}
 
@@ -795,7 +796,7 @@ class SemanticWorkspace {
 
 	function orderedStates():Array<ModuleState> {
 		var names = [for (name in modules.keys()) name];
-		names.sort(Reflect.compare);
+		std.Comparison.sort(names);
 		var result:Array<ModuleState> = [];
 		for (name in names) {
 			var state = modules.get(name);

@@ -59,6 +59,7 @@ import compiler.types.typing.keypaths.KeyPathTyping;
 import compiler.types.typing.switches.SwitchNullCoverage;
 import compiler.types.typing.switches.TupleSwitch;
 import compiler.types.typing.calls.DefaultArguments;
+import runtime.ValueText;
 
 typedef StaticFieldInfo = {owner:String, type:CompilerType};
 
@@ -1308,8 +1309,8 @@ class StatementTyper {
 									cSpan, Warning));
 						case TInt, TFloat, TBool, TString:
 						case TInstance(kind, _, arguments):
-							if (Std.string(kind) != "class" && Std.string(kind) != "interface"
-								&& Std.string(kind) != "enum")
+							if (ValueText.of(kind) != "class" && ValueText.of(kind) != "interface"
+								&& ValueText.of(kind) != "enum")
 								fail(DiagnosticCode.NATIVE_OR_CATCH, "Unsupported catch binding type", cSpan);
 							if (arguments.length != 0)
 								fail(DiagnosticCode.NATIVE_OR_CATCH, "Unsupported generic catch binding type", cSpan);

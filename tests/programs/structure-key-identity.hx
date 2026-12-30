@@ -26,7 +26,7 @@ function main():Int {
 	var map:Map<Pair, Int> = [];
 	map.set(a, 1);
 	map.set(b, 2);
-	if (Lambda.count(map) != 2 || map.get(a) != 1 || map.get(b) != 2)
+	if (map.size() != 2 || map.get(a) != 1 || map.get(b) != 2)
 		return 2;
 	if (map.exists({x: 0, y: 1}))
 		return 3;
@@ -35,7 +35,7 @@ function main():Int {
 	if (map.get(alias) != 1)
 		return 4;
 	map.set(a, 3);
-	if (Lambda.count(map) != 2 || map.get(a) != 3)
+	if (map.size() != 2 || map.get(a) != 3)
 		return 5;
 	for (key in map.keys())
 		if (key != a && key != b)
@@ -45,7 +45,7 @@ function main():Int {
 
 	// A map literal keeps equal structures apart too.
 	var literal:Map<{name:String}, Int> = [{name: "n"} => 1, {name: "n"} => 2];
-	if (Lambda.count(literal) != 2)
+	if (literal.size() != 2)
 		return 8;
 
 	// So does a map constructed for a structure key written in place.

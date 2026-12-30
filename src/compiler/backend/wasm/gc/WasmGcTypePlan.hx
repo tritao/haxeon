@@ -34,6 +34,7 @@ import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.backend.wasm.runtime.WasmScalarAbi.WasmScalarSignature;
 import compiler.backend.wasm.runtime.WasmScalarAbi.WasmScalarVirtual;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
+import runtime.ValueText;
 
 typedef WasmGcArrayTypePlan = {
 	final wrapperTypeIndex:Int;
@@ -94,7 +95,7 @@ class WasmGcTypePlan {
 			for (typeId => sigId in closureSignatureIds)
 				{text: IrTypeIdentity.text(IrTypeIds.type(typeId)), sig: sigId}
 		];
-		entries.sort((left, right) -> Reflect.compare(left.text, right.text));
+		entries.sort((left, right) -> std.Comparison.compare(left.text, right.text));
 		var digest = new compiler.core.WideDigest();
 		digest.int(entries.length);
 		for (entry in entries) {
@@ -1008,8 +1009,8 @@ class WasmGcTypePlan {
 			default:
 				var vt = valueType(compiler.ir.IrTypeTools.valueType(element));
 				switch vt {
-					case Ref(r): (r.nullable ? "ref_null_" : "ref_") + Std.string(r.heap);
-					default: Std.string(vt);
+					case Ref(r): (r.nullable ? "ref_null_" : "ref_") + ValueText.of(r.heap);
+					default: ValueText.of(vt);
 				}
 		};
 	}

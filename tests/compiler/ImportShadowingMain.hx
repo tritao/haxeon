@@ -29,7 +29,7 @@ class ImportShadowingMain {
 		accepted('package app; import native.Types as Native; class User { public static function value():Int { var own:Kind = Kind.One; var native:Native.Kind = Native.Kind.One; return own + native; } }');
 		rejectedAs('package app; import native.Types as Native; class User { public static function value():Int return Other.Two; }',
 			"E1005");
-		Sys.println("PASS: a whole-module import cannot silently shadow a same-package type, and an aliased module is a namespace");
+		println("PASS: a whole-module import cannot silently shadow a same-package type, and an aliased module is a namespace");
 	}
 
 	static function compiler(user:String, withOwn:Bool = true):Compiler {
@@ -64,7 +64,7 @@ class ImportShadowingMain {
 		if (error == null || error.diagnostic.code != "E1029" || !error.diagnostic.message.contains(message))
 			throw 'Expected E1029 "$message", got ${error == null ? "success" : error.diagnostic.code + " " + error.diagnostic.message}';
 		var span = error.diagnostic.span;
-		if (!StringTools.endsWith(span.file.path, file)
+		if (!span.file.path.endsWith(file)
 			|| !user.utf8Bytes().slice(span.start, span.end).contains("Kind"))
 			throw 'E1029 was not reported at a use of the name: ${span.file.path} ${span.start}..${span.end}';
 	}

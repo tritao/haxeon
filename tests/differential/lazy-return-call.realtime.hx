@@ -1,5 +1,3 @@
-import haxe.ds.Option;
-
 enum Ins {
 	Move(n:Int);
 	Stop;
@@ -24,11 +22,16 @@ class Main {
 
 	static function main() {
 		switch start {
-			case Some(Move(n)): Sys.println(n);
-			case _: Sys.println("other");
+			case Some(Move(n)): println(n);
+			case _: println("other");
 		}
-		Sys.println(answer);
-		Sys.println(text);
-		Sys.println(steps().length);
+		println(answer);
+		println(text);
+		println(steps().length);
 	}
+}
+
+enum Option<T> {
+	Some(v:T);
+	None;
 }

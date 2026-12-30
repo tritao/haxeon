@@ -20,6 +20,6 @@ class DiffFingerprintDependencyMain {
 			if (new IrInterpreter(compiler.compile("Main").ir).run("Main.main") != 42)
 				throw "fingerprint required a source Hashing dependency";
 		}
-		Sys.println("PASS: fingerprint-only callers need no Hashing module with inlining enabled or disabled");
+		println("PASS: fingerprint-only callers need no Hashing module with inlining enabled or disabled");
 	}
 }

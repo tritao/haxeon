@@ -535,7 +535,7 @@ class MonomorphFrames {
 	/** Inserts `field` into `fields`, which stay sorted by name. */
 	static function insertField(fields:Array<AnonymousField>, field:AnonymousField):Void {
 		var index = 0;
-		while (index < fields.length && Reflect.compare(fields[index].name, field.name) < 0)
+		while (index < fields.length && std.Comparison.compare(fields[index].name, field.name) < 0)
 			index++;
 		fields.insert(index, {
 			name: field.name,

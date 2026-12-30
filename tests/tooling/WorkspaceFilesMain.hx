@@ -8,6 +8,7 @@ import platform.HostFiles;
 import project.PathGlob;
 import runtime.SystemRandom;
 import runtime.ValueText;
+import std.Exception;
 import std.fs.FileTree;
 import workspace.WorkspaceFiles;
 

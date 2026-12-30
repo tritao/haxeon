@@ -1,3 +1,4 @@
+import std.Exception;
 /**
  * A struct chosen between two values: each path's value is split into its fields, whatever blocks build it, so nothing is
  * allocated; and a value used after the choice stays a value of its own.

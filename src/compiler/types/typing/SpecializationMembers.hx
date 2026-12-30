@@ -59,8 +59,7 @@ class SpecializationMembers {
 		"__reflect_field" => true,
 		"__reflect_object_field" => true,
 		"runtime.DynamicAccess.nativeField" => true,
-		"runtime.DynamicAccess.objectField" => true,
-		"Reflect.field" => true
+		"runtime.DynamicAccess.objectField" => true
 	];
 
 	/** Whether `note` is one of those this class reads: a map operation or a read by name. */
@@ -212,8 +211,8 @@ class SpecializationMembers {
 		return BY_NAME_READS.exists(name);
 
 	/**
-	 * Whether function `name` is the runtime's reflection or `Reflect.field`, whose reads by name are their callers' (the
-	 * lowering of a field of a `Dynamic` value, `Reflect`): each caller notes the name it passes (`callNote`).
+	 * Whether function `name` is the runtime's reflection, whose reads by name are their callers' (the
+	 * lowering of a field of a `Dynamic` value): each caller notes the name it passes (`callNote`).
 	 */
 	public static inline function readsForCallers(name:String):Bool
 		return name.startsWith("runtime.DynamicAccess.") || BY_NAME_READS.exists(name);

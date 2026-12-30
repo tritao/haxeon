@@ -4268,7 +4268,8 @@ class Parser {
 				pattern = (literal == null ? quoted : literal.before).replace("\\/", "/"),
 				options = literal == null ? "" : literal.after;
 			var argsStart = b.pushPool2(b.emitStringLiteral(pattern, tokSpan), b.emitStringLiteral(options, tokSpan));
-			return parsePostfix(b.emitNew(StdlibNames.EREG, argsStart, 2, tokSpan));
+			// The standard library declares no `EReg` (`std.regex.Regex` is its regex), so typing reports one unless the program does.
+			return parsePostfix(b.emitNew("EReg", argsStart, 2, tokSpan));
 		}
 		if (match(TokenKind.BoolTrue))
 			return parsePostfix(b.emitBoolLiteral(true, spanOf(previous())));

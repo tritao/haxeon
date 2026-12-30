@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.HostEnv;
 import compiler.core.QualifiedName;
 import compiler.core.HostGc;
 import compiler.core.DiagnosticCode;
@@ -22,6 +23,7 @@ import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationFacts.UnitCheck;
 import compiler.semantic.ProgramNames.ModuleNames;
 import compiler.semantic.ProgramNames.ProgramNameIndex;
+import std.time.Clock;
 
 private typedef CanonicalModuleJob = {
 	final name:String;
@@ -324,7 +326,7 @@ class SemanticAssembly {
 			rollbackModules:Map<String, ModuleState>,
 			names:Array<String>, lowers:Bool, refreshUnchangedModules:Bool = true,
 			?ensureParsed:(Array<ModuleState>) -> Void):SemanticAssemblyResult {
-		var startedAt = Sys.time() * 1000.0;
+		var startedAt = Clock.unixTime() * 1000.0;
 		var facts = context.state.declarationFacts;
 		facts.beginBuild(context.options.checkReuse);
 		var syntaxResolutions = new compiler.types.typing.SyntaxResolutions();
@@ -409,7 +411,7 @@ class SemanticAssembly {
 				if (!now.exists(SymbolTable.known(name)))
 					reachMayDrop = true;
 		}
-		var aliasesPreparedAt = Sys.time() * 1000.0;
+		var aliasesPreparedAt = Clock.unixTime() * 1000.0;
 		var entryPoint = context.state.executableEntryPoint(entryModule);
 		var demandRoots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
 		function claimStoredModule(name:String, state:ModuleState):Void {
@@ -551,7 +553,7 @@ class SemanticAssembly {
 				// Schedule largest modules first (LPT) with chunk=1 so big files start early and never form straggler tails.
 				var order = [for (index in 0...batch.length) index];
 				order.sort((left, right) -> batch[right].weight - batch[left].weight);
-				var buildersLock = new sys.thread.Mutex(), draftsLock = new sys.thread.Mutex();
+				var buildersLock = new std.thread.Mutex(), draftsLock = new std.thread.Mutex();
 				var builders:Array<compiler.syntax.AstBody.AstBodyBuilder> = [];
 				compiler.core.Parallel.forEachWith(batch.length, threads, () -> {
 					var builder = new compiler.syntax.AstBody.AstBodyBuilder();
@@ -633,7 +635,7 @@ class SemanticAssembly {
 			jobIndexForName:Array<Int> = [],
 			rebuiltIndices:Array<Int> = [];
 		jobIndexForName.resize(names.length);
-		var rebuildPrepStartedAt = Sys.time() * 1000.0;
+		var rebuildPrepStartedAt = Clock.unixTime() * 1000.0;
 		for (i in 0...names.length) {
 			var name = names[i];
 			if (token != null)
@@ -663,7 +665,7 @@ class SemanticAssembly {
 		}
 		var results = runCanonicalJobs(jobs);
 		if (jobs.length > 0)
-			contributionRebuildMs += Sys.time() * 1000.0 - rebuildPrepStartedAt;
+			contributionRebuildMs += Clock.unixTime() * 1000.0 - rebuildPrepStartedAt;
 		// Commit eager canonical modules first so DeclarationPrints updates are visible before deciding whether to stay lazy.
 		for (i in 0...names.length) {
 			var name = names[i];
@@ -701,7 +703,7 @@ class SemanticAssembly {
 		}
 		// Parses and canonicalizes `loading`, modules held lazily, which are the build's as any other from then on.
 		function loadModules(loading:Array<String>):Void {
-			var startedAt = Sys.time() * 1000.0,
+			var startedAt = Clock.unixTime() * 1000.0,
 				parseFn = ensureParsed,
 				unparsed:Array<ModuleState> = [],
 				loadJobs:Array<CanonicalModuleJob> = [];
@@ -724,7 +726,7 @@ class SemanticAssembly {
 				if (state != null && built != null)
 					commitCanonicalModule(name, state, built, syntaxResolutions);
 			}
-			contributionRebuildMs += Sys.time() * 1000.0 - startedAt;
+			contributionRebuildMs += Clock.unixTime() * 1000.0 - startedAt;
 		}
 		// If we cannot stay lazy, eagerly parse and canonicalize all remaining lazy modules and proceed on the eager path.
 		function materializeAllEager():Void {
@@ -900,7 +902,7 @@ class SemanticAssembly {
 			moduleSlices = new SymbolMap();
 			for (i in 0...names.length) {
 				var name = names[i];
-				var contributionStartedAt = Sys.time() * 1000.0;
+				var contributionStartedAt = Clock.unixTime() * 1000.0;
 				var cancelToken = token;
 				if (cancelToken != null)
 					cancelToken.check();
@@ -909,7 +911,7 @@ class SemanticAssembly {
 					continue;
 				if (stayLazy && lazySet.exists(SymbolTable.known(name))) {
 					claimStoredModule(name, state);
-					contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
+					contributionReuseMs += Clock.unixTime() * 1000.0 - contributionStartedAt;
 					continue;
 				}
 				var canonical = session.canonicalOf(name);
@@ -976,9 +978,9 @@ class SemanticAssembly {
 					programFnCount: canonical.programFunctions.length
 				});
 				if (jobIndexForName[i] < 0)
-					contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
+					contributionReuseMs += Clock.unixTime() * 1000.0 - contributionStartedAt;
 				else
-					contributionRebuildMs += Sys.time() * 1000.0 - contributionStartedAt;
+					contributionRebuildMs += Clock.unixTime() * 1000.0 - contributionStartedAt;
 			}
 		}
 		var prevSnap = context.session == null ? null : context.session.assemblySnapshot;
@@ -1218,7 +1220,7 @@ class SemanticAssembly {
 		var canonicalGeneratedByModule = new SymbolMap<Array<String>>();
 		var canonicalGeneratedMap:Map<String, Map<String, Bool>> = [];
 		if (canReuseSnap && prevSnap != null) {
-			var reuseStartedAt = Sys.time() * 1000.0;
+			var reuseStartedAt = Clock.unixTime() * 1000.0;
 			functions = prevSnap.functions;
 			programFunctions = prevSnap.programFunctions;
 			typeAliases = prevSnap.typeAliases;
@@ -1316,11 +1318,11 @@ class SemanticAssembly {
 						programFunctions[slice.programFnStart + j] = canonical.programFunctions[j];
 				}
 			}
-			var nowMs = Sys.time() * 1000.0;
+			var nowMs = Clock.unixTime() * 1000.0;
 			contributionReuseMs += nowMs - reuseStartedAt;
 			canonicalizedAt = nowMs;
 		} else if (canSpliceSnap && prevSnap != null) {
-			var reuseStartedAt = Sys.time() * 1000.0;
+			var reuseStartedAt = Clock.unixTime() * 1000.0;
 			var idx = rebuiltIndices[0],
 				name = names[idx],
 				nameSym = SymbolTable.known(name),
@@ -1476,7 +1478,7 @@ class SemanticAssembly {
 			}
 			generatedByModule = canonicalGeneratedMap.copy();
 
-			var nowMs = Sys.time() * 1000.0;
+			var nowMs = Clock.unixTime() * 1000.0;
 			contributionReuseMs += nowMs - reuseStartedAt;
 			canonicalizedAt = nowMs;
 		} else {
@@ -1521,7 +1523,7 @@ class SemanticAssembly {
 				}
 			}
 
-			canonicalizedAt = Sys.time() * 1000.0;
+			canonicalizedAt = Clock.unixTime() * 1000.0;
 			for (module => lambdaNames in generatedByModule) {
 				var list:Array<String> = [];
 				for (lambdaName in lambdaNames.keys()) {
@@ -1630,7 +1632,7 @@ class SemanticAssembly {
 		var invalidDeclarations = readerDeclarations, declarationsChecked = false;
 		var invalid:Map<String, Bool> = [],
 			recordInvalidations = context.session != null || context.options.checkReuse
-				|| Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null,
+				|| HostEnv.variable("HAXEON_EXPLAIN_INVALIDATION") != null,
 			invalidationReasons:Null<SymbolMap<Array<InvalidationReason>>> = recordInvalidations
 				? new SymbolMap() : null,
 			initialBuild = true;
@@ -2374,7 +2376,7 @@ class SemanticAssembly {
 			} else
 				context.session.assemblySnapshot = null;
 		}
-		var invalidatedAt = Sys.time() * 1000.0;
+		var invalidatedAt = Clock.unixTime() * 1000.0;
 		var result:Null<SemanticAssemblyResult> = null;
 		var materializeProgramFn:Null<() -> AstProgram> = !stayLazy ? null : () -> {
 			var fullProgram = rebuildEagerProgram();
@@ -3105,7 +3107,7 @@ class SemanticAssembly {
 			for (sym => list in reasons)
 				{artifact: sym.name(), reasons: list}
 		];
-		result.sort((left, right) -> Reflect.compare(left.artifact, right.artifact));
+		result.sort((left, right) -> std.Comparison.compare(left.artifact, right.artifact));
 		return result;
 	}
 

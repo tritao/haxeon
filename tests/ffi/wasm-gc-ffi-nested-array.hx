@@ -1,5 +1,5 @@
 import GcNested;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 // Three levels of borrowed storage, as SceneKit's geometry batch has: an array of records, each borrowing an array
 // of records that each borrow bytes. C must see real addresses at every level.

@@ -74,7 +74,6 @@ class IrTargetLowering extends IrFunctionPass {
 	static inline final DYNAMIC_OBJECT_NATIVE = "__reflect_dynamic_object";
 	static inline final REFLECT_SET_FIELD = "__reflect_set_field";
 	static inline final DYNAMIC_ACCESS_NATIVE_SET_FIELD = "runtime.DynamicAccess.nativeSetField";
-	static inline final REFLECT_SET_FIELD_COMPAT = "Reflect.setField";
 	static inline final OBSERVABLE_STATE_FIELD = "$haxeonObservableState";
 	/** The runtime's store of a Dynamic object literal's own field, which field reflection leaves alone (`IrObjectReflection`). */
 	public static inline final DYNAMIC_OBJECT_SET_FIELD = "__dynamic_object_set_field";
@@ -357,7 +356,7 @@ class IrTargetLowering extends IrFunctionPass {
 
 	/** Whether `name` is a dynamic field store that skips `$haxeonObservableState`. */
 	static inline function isGuardedDynamicSetField(name:String):Bool
-		return name == StdlibNames.DYNAMIC_ACCESS_SET_FIELD || name == REFLECT_SET_FIELD_COMPAT;
+		return name == StdlibNames.DYNAMIC_ACCESS_SET_FIELD;
 
 	/** The constant string held by `value`, or null if `value` is not a `ConstString`. */
 	static function constStringOperand(body:IrBody, value:IrValueId):Null<String> {

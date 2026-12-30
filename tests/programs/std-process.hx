@@ -1,14 +1,18 @@
-import haxe.io.Bytes;
+import platform.HostSystem;
+import runtime.NumberText;
+import std.bytes.Bytes;
 import std.fs.Files;
+import std.io.BufferedReader;
 import std.process.Child;
 import std.process.Command;
 import std.process.Environment;
 import std.process.ExitStatus;
 import std.process.OperatingSystem;
 import std.process.ProcessError;
+import std.time.Clock;
 
 // This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
-final dir = "out/std-process-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+final dir = "out/std-process-" + programStem();
 
 // std.process starts programs and reads what they write: each stream piped, inherited or discarded, the environment and
 // working directory set per command, waits with a timeout, a failure to start or wait a ProcessError and one of a child's
@@ -30,7 +34,7 @@ function streamFailure<T>(result:Result<T, std.io.IoError>):String
 /** This program, started again in `mode`. */
 function self(mode:String):Command {
 	var program = Environment.programPath().toString(), executable = Environment.executablePath().toString();
-	var command = StringTools.endsWith(program, ".hl") ? new Command(executable).arg(program) : new Command(program);
+	var command = program.endsWith(".hl") ? new Command(executable).arg(program) : new Command(program);
 	return command.arg(mode);
 }
 
@@ -38,64 +42,65 @@ function self(mode:String):Command {
 function child(mode:String, rest:Array<String>):Int {
 	switch mode {
 		case "print":
-			Sys.print(rest.join(" "));
-			Sys.stderr().writeString("to stderr");
+			print(rest.join(" "));
+			std.io.Stdio.stderr().writeText("to stderr").unwrap();
 			return 0;
 		case "leave-session":
 			Environment.leaveSession();
-			Sys.print("left");
+			print("left");
 			return 0;
 		case "exit":
-			return Std.parseInt(rest[0]) ?? 99;
+			return NumberText.parseIntPrefix(rest[0]) ?? 99;
 		case "echo-input":
-			var input = Sys.stdin().readAll();
-			Sys.print("[" + input.toString() + "]");
+			var input = std.io.Stdio.stdin().readAll().unwrap();
+			print("[" + input.toString() + "]");
 			return 0;
 		case "order":
-			// Sys.print, Sys.stdout() and std.io.Stdio write one stream, in the order written; a character split across
+			// print and std.io.Stdio write one stream, in the order written; a character split across
 			// writes arrives whole.
 			var output = std.io.Stdio.stdout(), e = Bytes.ofString("é");
-			Sys.print("a");
+			print("a");
 			output.writeText("b").unwrap();
-			Sys.stdout().writeString("c");
+			output.writeText("c").unwrap();
 			output.write(e, 0, 1).unwrap();
 			output.write(e, 1, 1).unwrap();
-			Sys.print("d");
+			print("d");
 			std.io.Stdio.stderr().writeText("e").unwrap();
-			Sys.stderr().writeString("f");
+			std.io.Stdio.stderr().writeText("f").unwrap();
 			output.flush().unwrap();
 			return 0;
 		case "lines":
 			// Lines read through the input's buffer, one longer than it, and a last line without its newline.
-			var input = Sys.stdin(), lengths = [];
-			if (Sys.stdin() != input)
-				return 98;
-			try {
-				while (true)
-					lengths.push(input.readLine().byteLength());
-			} catch (_:haxe.io.Eof) {}
-			Sys.print(lengths.join(","));
+			var input = new BufferedReader(std.io.Stdio.stdin()), lengths = [];
+			while (true) {
+				var line = input.readLine().unwrap();
+				if (line == null)
+					break;
+				lengths.push(line.byteLength());
+			}
+			print(lengths.join(","));
 			return 0;
 		case "reader":
-			Sys.print("[" + std.io.Stdio.stdin().readText().unwrap() + "]");
+			print("[" + std.io.Stdio.stdin().readText().unwrap() + "]");
 			return 0;
 		case "env":
 			var value = Environment.variable(rest[0]);
-			Sys.print(value == null ? "<unset>" : value);
+			print(value == null ? "<unset>" : value);
 			return 0;
 		case "cwd":
-			Sys.print(Files.workingDirectory().toString());
+			print(Files.workingDirectory().toString());
 			return 0;
 		case "flood":
 			// More than a pipe holds, on both streams: a reader that drained one stream before the other would deadlock.
 			var block = Bytes.alloc(1 << 20);
 			block.fill(0, block.length, "o".code);
-			Sys.stdout().writeBytes(block, 0, block.length);
+			std.io.Stdio.stdout().write(block).unwrap();
+			std.io.Stdio.stdout().flush().unwrap();
 			block.fill(0, block.length, "e".code);
-			Sys.stderr().writeBytes(block, 0, block.length);
+			std.io.Stdio.stderr().write(block).unwrap();
 			return 0;
 		case "sleep":
-			Sys.sleep(30);
+			Clock.sleep(30);
 			return 0;
 		case _:
 			return 99;
@@ -134,7 +139,7 @@ function input():Int {
 	var lines = self("lines").stdin(Pipe).stdout(Pipe).spawn().unwrap(), linesIn = lines.stdin, linesOut = lines.stdout;
 	if (linesIn == null || linesOut == null)
 		return 13;
-	linesIn.writeText("short\r\n" + StringTools.rpad("", "x", 20000) + "\n\nend").unwrap();
+	linesIn.writeText("short\r\n" + "".padEnd(20000, "x") + "\n\nend").unwrap();
 	linesIn.close();
 	if (linesOut.readText().unwrap() != "5,20000,0,3" || !lines.wait().unwrap().succeeded())
 		return 14;
@@ -183,7 +188,7 @@ function environment():Int {
 		case Bsd: "BSD";
 		case Unknown: "Unknown";
 	};
-	if (coarse != Sys.systemName())
+	if (coarse != HostSystem.systemName())
 		return 26;
 	var temporary = Environment.temporaryDirectory();
 	if (!temporary.isAbsolute() || !Files.metadata(temporary).unwrap().isDirectory())
@@ -328,7 +333,7 @@ function failures():Int {
 	var threw = false;
 	try
 		new Command("")
-	catch (error:haxe.Exception)
+	catch (error:Exception)
 		threw = true;
 	return threw ? 0 : 42;
 }
@@ -341,7 +346,7 @@ function stopping():Int {
 		return 51;
 	sleeper.terminate();
 	var ended = sleeper.wait(30).unwrap();
-	var windows = Sys.systemName() == "Windows";
+	var windows = Environment.operatingSystem() == OperatingSystem.Windows;
 	if (windows ? ended.succeeded() : !ended.match(Signaled(15)))
 		return 52;
 	if (!windows && ended.describe() != "signal 15 (SIGTERM)")
@@ -351,7 +356,7 @@ function stopping():Int {
 	var threw = false;
 	try
 		sleeper.kill()
-	catch (error:haxe.Exception)
+	catch (error:Exception)
 		threw = true;
 	if (!threw || !sleeper.isClosed())
 		return 54;
@@ -371,13 +376,13 @@ function stopping():Int {
 	if (stdin == null)
 		return 53;
 	while (gone.exitStatus() == null)
-		Sys.sleep(0.01);
+		Clock.sleep(0.01);
 	var refused = "ok", chunk = Bytes.alloc(65536);
 	for (_ in 0...100) {
 		refused = streamFailure(stdin.write(chunk));
 		if (refused != "ok")
 			break;
-		Sys.sleep(0.01);
+		Clock.sleep(0.01);
 	}
 	gone.close();
 	if (refused != "closed")
@@ -405,6 +410,14 @@ function liveness():Int {
 	if (!left.succeeded() || left.stdoutText() != "left")
 		return 103;
 	return 0;
+}
+
+function programStem():String {
+	#if wasm
+	return "";
+	#else
+	return Environment.programPath().name().split(".")[0];
+	#end
 }
 
 function main():Int {

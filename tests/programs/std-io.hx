@@ -7,9 +7,12 @@ import std.io.BufferedWriter;
 import std.io.IoError;
 import std.io.Reader;
 import std.io.Writer;
+#if !wasm
+import std.process.Environment;
+#end
 
 // This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
-final dir = "out/std-io-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+final dir = "out/std-io-" + programStem();
 
 // std.io: a file read and written as the Reader and Writer it is, code over any source or sink, the range checks every
 // stream shares, buffering both ways, and a stream's failures as IoError.
@@ -56,6 +59,14 @@ class Counting implements Writer {
 		flushes++;
 		return Ok();
 	}
+}
+
+function programStem():String {
+	#if wasm
+	return "";
+	#else
+	return Environment.programPath().name().split(".")[0];
+	#end
 }
 
 function main():Int {

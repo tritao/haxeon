@@ -24,6 +24,7 @@ import platform.TargetLayout;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
 import runtime.NumberText;
+import std.Exception;
 import std.fs.FileTree;
 import std.fs.Files;
 import std.fs.Path;

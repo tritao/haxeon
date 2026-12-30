@@ -62,7 +62,7 @@ class UnusedPrivatesMain {
 			.withWarnings([Needed.present(WarningRule.parse("unused-private=off"), "unused-private=off")]);
 		if (compiler.warnings(result.moduleNames).filter(warning -> warning.code == "W1006").length != 0)
 			throw "the rule unused-private=off did not silence W1006";
-		Sys.println("PASS: unused private declarations warn at their names; any other mention in the module keeps them quiet");
+		println("PASS: unused private declarations warn at their names; any other mention in the module keeps them quiet");
 	}
 
 	static function describe(diagnostics:Array<Diagnostic>):String
