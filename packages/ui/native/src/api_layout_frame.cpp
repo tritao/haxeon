@@ -31,12 +31,15 @@ uint64_t float_key(float value) {
 /* The state of a mutable resource that a built frame depends on, compared again before the frame is submitted twice. */
 std::array<uint64_t, 6> plan_dependency_state(const ResourceSlot &slot) {
     std::array<uint64_t, 6> state{};
-    if (slot.kind == nkcanvas::ResourceKind::TextLayout && slot.text) {
-        state[0] = slot.text_content_revision;
-        state[1] = slot.text->layout_generation();
-        state[2] = slot.text->font_collection_generation();
-        state[3] = slot.text->atlas_generation_key();
-        state[4] = reinterpret_cast<uintptr_t>(slot.text.get());
+    if (slot.kind == nkcanvas::ResourceKind::TextLayout) {
+        if (nkcanvas::TextEngine *text = slot.text()) {
+            state[0] = slot.text_content_revision;
+            state[1] = text->layout_generation();
+            state[2] = text->font_collection_generation();
+            state[3] = text->atlas_generation_key();
+            state[4] = reinterpret_cast<uintptr_t>(text);
+            state[5] = slot.text_layout_held;
+        }
     } else if (slot.kind == nkcanvas::ResourceKind::RenderTarget) {
         state[0] = slot.graphics_image.id;
         if (slot.surface) {
