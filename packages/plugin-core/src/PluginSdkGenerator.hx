@@ -136,7 +136,11 @@ class PluginSdkGenerator {
 	}
 
 	static function extractParameters(schema:JsonValue, methodHint:String, typeDecls:Array<String>,
-			declaredNames:Map<String, Bool>):Array<{name:String, type:SchemaType, required:Bool}> {
+			declaredNames:Map<String, Bool>):Array<{
+				name:String,
+				type:SchemaType,
+				required:Bool
+			}> {
 		var obj = schema.asObject();
 		if (obj == null)
 			return [];

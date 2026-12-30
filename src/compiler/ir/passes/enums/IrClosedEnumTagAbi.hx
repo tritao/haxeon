@@ -723,7 +723,8 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 				var next = body.nextRow(row);
 				switch body.opcode(row) {
 					// A tag checked here is a constant case's, never null: any other keeps its enum open (`IrTagEscapeRecord.checksTag`).
-					case IrOpcode.Call if (body.aux(row) == receiverCheck && body.valueTypeId(body.operand(row, 0)) == i32):
+					case IrOpcode.Call
+						if (body.aux(row) == receiverCheck && body.valueTypeId(body.operand(row, 0)) == i32):
 						body.removeRow(block, row);
 					case IrOpcode.MakeEnum if (body.operandCount(row) == 0 && isClosed(body.symbol(row).name, current)):
 						body.setOperation(row, IrOpcode.ConstInt, body.auxInt(row, 1) + 1);

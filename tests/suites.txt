@@ -310,6 +310,8 @@ package-expression               wave,ci     pool=packages shard=packages,one-pl
 package-mcp                      wave,ci     pool=packages shard=packages,one-platform -- scripts/haxeon test --project packages/mcp
 package-agentkit                 wave,ci     pool=packages shard=packages,one-platform -- scripts/haxeon test --project packages/agentkit
 package-plugins                  wave,ci     pool=packages shard=packages,one-platform -- scripts/haxeon test --project packages/plugins
+package-plugin-core              wave,ci     pool=packages shard=packages,one-platform -- scripts/haxeon test --project packages/plugin-core
+package-plugin-host              wave,ci     pool=packages shard=packages,one-platform -- scripts/haxeon test --project packages/plugin-host
 # On NativeKit without its GUI libraries; net also compiled ahead of time.
 package-platform-core            wave,ci     pool=packages shard=nativekit-packages,one-platform -- scripts/haxeon test --project packages/platform-core
 package-http                     wave,ci     pool=packages shard=nativekit-packages,one-platform -- scripts/haxeon test --project packages/http
