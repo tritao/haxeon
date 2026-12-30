@@ -49,17 +49,11 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     uint64_t frame_acquired_at_ns = 0;
     AcquiredFrameGuard frame_guard;
     nk_surface_frame_target frame_target{};
-    if (headless) {
-        frame_target.struct_size = sizeof(frame_target);
-        frame_target.width = frame_info->framebuffer_width;
-        frame_target.height = frame_info->framebuffer_height;
-    } else {
-        const nkcanvas_result acquire_result =
-            acquire_render_surface(surface, frame_info, acquired_target, threaded, frame,
-                                   frame_target, frame_guard, frame_acquired_at_ns);
-        if (acquire_result != NKCANVAS_OK)
-            return acquire_result;
-    }
+    const nkcanvas_result acquire_result = acquire_render_surface(
+        surface, frame_info, acquired_target, threaded, headless, frame, frame_target, frame_guard,
+        frame_acquired_at_ns);
+    if (acquire_result != NKCANVAS_OK)
+        return acquire_result;
     if (frame != NK_INVALID_HANDLE)
         render_cost_frame.set(frame);
     const uint64_t build_started_at_ns = nk_time_now_ns();
@@ -80,15 +74,10 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         return NKCANVAS_ERROR_INVALID_HANDLE;
     }
     if (!threaded) {
-        if (headless) {
-            if (!renderer_slot->headless || !renderer_slot->renderer)
-                return NKCANVAS_ERROR_RENDERING;
-        } else {
-            const nkcanvas_result renderer_result =
-                ensure_inline_renderer(*renderer_slot, surface, acquired_target, frame_target);
-            if (renderer_result != NKCANVAS_OK)
-                return renderer_result;
-        }
+        const nkcanvas_result renderer_result = ensure_inline_renderer(
+            *renderer_slot, surface, acquired_target, frame_target, headless);
+        if (renderer_result != NKCANVAS_OK)
+            return renderer_result;
     }
     if (render_cost.enabled()) {
         render_cost.nodes = session_state->scene->size();
@@ -202,26 +191,15 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
                                                 std::move(owners),
                                                 session_state->shared_from_this(),
                                                 &session_state->mutex});
-        submission->acquired_at_ns = frame_acquired_at_ns;
-        submission->build_time_ns = elapsed_ns(build_started_at_ns, nk_time_now_ns());
-        if (out_step) {
-            ++renderer_slot->steps_to_run;
-            submission->counted = true;
+        const nkcanvas_result result = dispatch_render_submission(
+            std::move(submission), *renderer_slot, frame_acquired_at_ns, build_started_at_ns,
+            {&renderer_lock, &lists_lock, &resources_lock, &sessions_lock, &cpu_lock}, frame_guard,
+            out_step);
+        if (!out_step) {
+            render_cost.mark(8);
+            render_cost.success = result == NKCANVAS_OK;
         }
-        renderer_lock.unlock();
-        lists_lock.unlock();
-        resources_lock.unlock();
-        sessions_lock.unlock();
-        cpu_lock.unlock();
-        if (out_step)
-            return register_canvas_frame_step(std::move(submission), out_step);
-        const bool enqueued = submit_standalone_frame(std::move(submission));
-        render_cost.mark(8);
-        if (!enqueued)
-            return NKCANVAS_ERROR_RENDERING;
-        render_cost.success = true;
-        frame_guard.handed_off = true;
-        return NKCANVAS_OK;
+        return result;
     };
     const bool verify_render = nkcanvas::render_verification_enabled();
     const auto execute_inline = [&](const nkcanvas::RenderPlan &plan, const nkcanvas::FrameResources &resources,
@@ -379,14 +357,10 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         render_cost.segments_reused = session_state->frame.reused_segments();
     }
     render_cost.mark(3);
-    if (has_backdrop)
-        append_backdrop_window_composite(session_state->frame.plan(), compile_target, main_target,
-                                         load_existing != 0);
-
     auto &plan = session_state->frame.plan();
-    if (!nkcanvas::resolve_render_target_sampling(plan, frame_info->pixel_scale))
+    if (!finalize_frame_plan(plan, compile_target, main_target, load_existing != 0,
+                             frame_info->pixel_scale))
         return NKCANVAS_ERROR_INVALID_ARGUMENT;
-    add_effect_cache_pixel_scale(plan, frame_info->pixel_scale);
     accumulate_render_plan_stats(renderer_slot->stats, plan);
     session_state->stats.custom_paint_nodes += compiled_custom_count;
     for (const auto &[node_id, custom_plan] : custom_plan_storage) {
