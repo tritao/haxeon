@@ -2454,9 +2454,11 @@ async function runSection10(opts) {
 	}
 }
 
-// Section 11: Monorepo Root + Deeply Nested Haxeon Project & *.workspace.toml Discovery
+// Section 11: Monorepo Root + Deeply Nested Haxeon Project, *.workspace.toml & Symlinked Root
 async function runSection11(opts) {
 	const monorepoDir = path.join(os.tmpdir(), `haxeon-torture-monorepo-${process.pid}`);
+	const symlinkBase = path.join(os.tmpdir(), `haxeon-torture-monorepo-link-${process.pid}`);
+	const symlinkMonorepoDir = path.join(symlinkBase, "workspace");
 	const nestedAppDir = path.join(monorepoDir, "apps", "web", "clients", "desktop", "haxeon-app");
 	const nestedSrcDir = path.join(nestedAppDir, "src");
 	const mainPath = path.join(nestedSrcDir, "Main.hx");
@@ -2490,6 +2492,7 @@ async function runSection11(opts) {
 	const startAll = performance.now();
 	let clientA = null;
 	let clientB = null;
+	let clientC = null;
 	let totalRequests = 0;
 	try {
 		// Build a realistic noisy monorepo tree (~1,200 non-.hx directories, ~6,000 non-.hx files).
@@ -2611,6 +2614,69 @@ async function runSection11(opts) {
 		const accB = clientB.auditAccounting(new Set([-32800, -32801, -32802]));
 		assert(accB.errors.length === 0, `11B accounting errors: ${accB.errors.join("; ")}`);
 		totalRequests += accB.sentCount;
+		await clientB.shutdown();
+		clientB = null;
+
+		// --- 11C: Symlinked monorepo root (simulating macOS /var -> /private/var) ---
+		fs.mkdirSync(symlinkBase, { recursive: true });
+		fs.symlinkSync(monorepoDir, symlinkMonorepoDir, "dir");
+
+		const symlinkMainPath = path.join(symlinkMonorepoDir, "apps", "web", "clients", "desktop", "haxeon-app", "src", "Main.hx");
+		const symlinkOptionsPath = path.join(symlinkMonorepoDir, "apps", "web", "clients", "desktop", "haxeon-app", "src", "UiOptions.hx");
+		const symlinkWsTomlPath = path.join(symlinkMonorepoDir, "monorepo.workspace.toml");
+		const symlinkMainUri = pathToFileURL(symlinkMainPath).href;
+		const symlinkOptionsUri = pathToFileURL(symlinkOptionsPath).href;
+		const symlinkWsTomlUri = pathToFileURL(symlinkWsTomlPath).href;
+		assert(symlinkMainUri !== mainUri, `11C expected distinct symlink URI, got ${symlinkMainUri}`);
+
+		clientC = new TortureClient(opts, symlinkMonorepoDir, [], "s11c");
+		await clientC.initialize(symlinkMonorepoDir);
+		clientC.notify("textDocument/didOpen", {
+			textDocument: { uri: symlinkMainUri, languageId: "haxe", version: 1, text: mainCode },
+		});
+
+		const cH1 = await clientC.request("textDocument/hover", { textDocument: { uri: symlinkMainUri }, position: widthPos }, 10000);
+		const cDef1 = await clientC.request("textDocument/definition", { textDocument: { uri: symlinkMainUri }, position: widthPos }, 10000);
+		for (const r of [cH1, cDef1]) {
+			if (r.fatal) throw r.fatal;
+			assert(!r.error, `11C ${r.method} failed: ${JSON.stringify(r.error)}`);
+		}
+		assert(hoverText(cH1.result).length > 0, "11C hover#1 empty");
+		const cDef1Uris = definitionUris(cDef1.result);
+		assert(
+			cDef1Uris.some((u) => u === symlinkOptionsUri),
+			`11C expected symlinked definition URI ${symlinkOptionsUri}, got ${JSON.stringify(cDef1Uris)}`,
+		);
+
+		// Touch *.workspace.toml and notify workspace/didChangeWatchedFiles via the symlinked URI.
+		const wsTomlOriginal = fs.readFileSync(wsTomlPath, "utf8");
+		fs.writeFileSync(wsTomlPath, `${wsTomlOriginal}# watched reload\n`, "utf8");
+		clientC.notify("workspace/didChangeWatchedFiles", {
+			changes: [{ uri: symlinkWsTomlUri, type: 2 }],
+		});
+
+		const cH2 = await clientC.request("textDocument/hover", { textDocument: { uri: symlinkMainUri }, position: heightPos }, 10000);
+		const cDef2 = await clientC.request("textDocument/definition", { textDocument: { uri: symlinkMainUri }, position: widthPos }, 10000);
+		const cWsSym = await clientC.request("workspace/symbol", { query: "UiOptions" }, 10000);
+		for (const r of [cH2, cDef2, cWsSym]) {
+			if (r.fatal) throw r.fatal;
+			assert(!r.error, `11C post-reload ${r.method} failed: ${JSON.stringify(r.error)}`);
+		}
+		assert(hoverText(cH2.result).length > 0, "11C hover#2 empty after workspace.toml reload");
+		const cDef2Uris = definitionUris(cDef2.result);
+		assert(
+			cDef2Uris.some((u) => u === symlinkOptionsUri),
+			`11C post-reload expected symlinked definition URI ${symlinkOptionsUri}, got ${JSON.stringify(cDef2Uris)}`,
+		);
+		const cSymNames = (Array.isArray(cWsSym.result) ? cWsSym.result : []).map((s) => s.name);
+		assert(
+			cSymNames.includes("UiOptions"),
+			`11C post-reload expected UiOptions in workspace/symbol, got ${JSON.stringify(cSymNames.slice(0, 10))}`,
+		);
+
+		const accC = clientC.auditAccounting(new Set([-32800, -32801, -32802]));
+		assert(accC.errors.length === 0, `11C accounting errors: ${accC.errors.join("; ")}`);
+		totalRequests += accC.sentCount;
 
 		return {
 			elapsedMs: Number((performance.now() - startAll).toFixed(1)),
@@ -2620,11 +2686,18 @@ async function runSection11(opts) {
 				unconfiguredMonorepoHoverMs: { h1: aH1.elapsedMs, h2: aH2.elapsedMs, h3: aH3.elapsedMs, h4: aH4.elapsedMs },
 				workspaceTomlDiscoveredUiOptions: symNames.includes("UiOptions"),
 				workspaceTomlHoverMs: { h1: bH1.elapsedMs, h2: bH2.elapsedMs },
+				symlinkRootHoverMs: { h1: cH1.elapsedMs, h2AfterWsReload: cH2.elapsedMs },
+				symlinkDefinitionUris: { beforeReload: cDef1Uris, afterReload: cDef2Uris },
+				symlinkReloadDiscoveredUiOptions: cSymNames.includes("UiOptions"),
 			},
 		};
 	} finally {
 		if (clientA) await clientA.shutdown();
 		if (clientB) await clientB.shutdown();
+		if (clientC) await clientC.shutdown();
+		try {
+			fs.rmSync(symlinkBase, { recursive: true, force: true });
+		} catch {}
 		try {
 			fs.rmSync(monorepoDir, { recursive: true, force: true });
 		} catch {}
@@ -2651,7 +2724,7 @@ async function main() {
 		["Section 8: Disk Storm (git checkout) & haxeon.toml Live Reload", runSection8],
 		["Section 9: 200-Edit + Multi-Feature Soak & RSS Memory Check", runSection9],
 		["Section 10: CRLF + UTF-16 Emoji + Spaces in Paths + Broken Imports", runSection10],
-		["Section 11: Monorepo Root + Deeply Nested Haxeon & *.workspace.toml", runSection11],
+		["Section 11: Monorepo Root, *.workspace.toml & Symlinked Root", runSection11],
 	];
 
 	let totalRequests = 0;
