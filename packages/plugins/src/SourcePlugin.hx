@@ -57,6 +57,9 @@ typedef SourcePluginOptions = {
 	/** Whether to inject `HaxeonPluginHost.hxi` and `haxeon/PluginRpc.hx` automatically (defaults to `false`). */
 	final ?includePluginRpc:Bool;
 
+	/** Whether to inject the zero-native `haxeon.ui.*` serializable widget mirror and export `PluginUi.dispatchAction`. */
+	final ?includePluginUi:Bool;
+
 	/** Optional `PluginHostRouter` token automatically bound into `haxeon.PluginRpc` on initial load and every reload. */
 	final ?hostToken:String;
 }
@@ -120,6 +123,7 @@ class SourcePlugin implements Disposable {
 	final compiler:Compiler;
 	final contents:Array<String> = [];
 	final includePluginRpc:Bool;
+	final includePluginUi:Bool;
 	var hostToken:Null<String>;
 	var module:Null<LoadedModule>;
 	var disposed:Bool = false;
@@ -129,6 +133,7 @@ class SourcePlugin implements Disposable {
 		this.entry = options.entry;
 		this.sources = options.sources.copy();
 		this.includePluginRpc = options.includePluginRpc == true;
+		this.includePluginUi = options.includePluginUi == true;
 		this.hostToken = options.hostToken;
 		var stdlib = options.stdlibPath ?? resolveStandardLibrary();
 		compiler = Compiler(stdlib);
@@ -142,6 +147,10 @@ class SourcePlugin implements Disposable {
 		compiler.enablePublicationTracking();
 		if (this.includePluginRpc)
 			compiler.update(PluginHostRouter.RPC_CLIENT_PATH, PluginHostRouter.RPC_CLIENT_SOURCE);
+		if (this.includePluginUi) {
+			for (virtual in PluginUiSchema.virtualSources())
+				compiler.update(virtual.path, virtual.content);
+		}
 		if (options.virtualSources != null) {
 			for (virtual in options.virtualSources)
 				compiler.update(virtual.path, virtual.content);
@@ -266,7 +275,7 @@ class SourcePlugin implements Disposable {
 	/** Compiles and loads the plugin described by declarative `manifest`. */
 	public static function fromManifest(manifest:PluginManifest, ?virtualSources:Array<VirtualSource>,
 			?ffiInterfaces:Array<PluginFfiInterface>, ?stdlibPath:String, livePatching:Bool = true,
-			includePluginRpc:Bool = true, ?hostToken:String):SourcePlugin {
+			includePluginRpc:Bool = true, ?hostToken:String, includePluginUi:Bool = false):SourcePlugin {
 		return SourcePlugin({
 			entry: manifest.entry,
 			sources: manifest.sources.copy(),
@@ -275,6 +284,7 @@ class SourcePlugin implements Disposable {
 			stdlibPath: stdlibPath,
 			livePatching: livePatching,
 			includePluginRpc: includePluginRpc,
+			includePluginUi: includePluginUi,
 			hostToken: hostToken
 		});
 	}
@@ -465,6 +475,8 @@ class SourcePlugin implements Disposable {
 		var names:Array<String> = [];
 		if (includePluginRpc)
 			names.push(PluginHostRouter.BIND_FUNCTION);
+		if (includePluginUi)
+			names.push(PluginUiSchema.DISPATCH_ACTION_FUNCTION);
 		for (index in 0...sources.length) {
 			var path = modulePath(sources[index]);
 			if (path != entry + ".hx")

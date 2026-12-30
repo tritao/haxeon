@@ -12,6 +12,50 @@ import std.thread.Mutex;
 typedef TokenDispatchHandler = (String, String) -> String;
 
 /**
+	Capability policy enforced by `PluginHostRouter.dispatchServiceChecked` for one plugin instance.
+	Combines declarative `PluginManifest.capabilities` with per-method capability requirements and
+	optional `@:readOnly` enforcement at the single host RPC boundary.
+ **/
+struct PluginCapabilityPolicy {
+	/** Capability identifiers granted to this plugin (for example from `manifest.capabilities`, or `"*"` for all). */
+	public final granted:ReadonlyArray<String>;
+
+	/** Optional mapping from RPC method name to required capability identifier (for example `"selectObject" => "scene.write"`). */
+	public final methodCapabilities:Map<String, String>;
+
+	/** When `true`, non-`@:readOnly` methods without an explicit entry in `methodCapabilities` require `"write"` (or `"*"`). */
+	public final enforceReadOnly:Bool = false;
+
+	/** Checks whether `target` is permitted under this policy. */
+	public function check(target:ServiceMethodInfo):Result<Bool, String> {
+		if (hasCapability("*"))
+			return Ok(true);
+		var required = methodCapabilities.get(target.name);
+		if (required != null && !required.trim().isEmpty()) {
+			if (!hasCapability(required))
+				return Err('Plugin lacks required capability "$required" for host method "${target.name}"');
+			return Ok(true);
+		}
+		if (enforceReadOnly && !target.readOnly && !hasCapability("write"))
+			return Err('Plugin lacks required capability "write" for mutating host method "${target.name}"');
+		return Ok(true);
+	}
+
+	/** Returns whether `capability` (or wildcard `"*"`) is granted by this policy. */
+	public function hasCapability(capability:String):Bool {
+		var wanted = capability.trim();
+		if (wanted.isEmpty())
+			return true;
+		for (item in granted) {
+			var normalized = item.trim();
+			if (normalized == "*" || normalized == wanted)
+				return true;
+		}
+		return false;
+	}
+}
+
+/**
 	Ref-counted, mutex-guarded, token-routed message-passing host router on top of `PluginBridge`.
 
 	Handles:
@@ -135,6 +179,20 @@ class PluginHostRouter {
 	 **/
 	public static function dispatchService(methods:ReadonlyArray<ServiceMethodInfo>, method:String,
 			payload:String):String {
+		return dispatchServiceInternal(methods, method, payload, null);
+	}
+
+	/**
+		Dispatches `(method, payload)` against `methods` after enforcing `policy` (`manifest.capabilities` + `@:readOnly`).
+		Throws `Exception` if the plugin lacks the required capability or if the service call fails.
+	 **/
+	public static function dispatchServiceChecked(methods:ReadonlyArray<ServiceMethodInfo>, method:String,
+			payload:String, policy:PluginCapabilityPolicy):String {
+		return dispatchServiceInternal(methods, method, payload, policy);
+	}
+
+	static function dispatchServiceInternal(methods:ReadonlyArray<ServiceMethodInfo>, method:String,
+			payload:String, policy:Null<PluginCapabilityPolicy>):String {
 		var target:Null<ServiceMethodInfo> = null;
 		for (candidate in methods) {
 			if (candidate.name == method) {
@@ -144,6 +202,10 @@ class PluginHostRouter {
 		}
 		if (target == null)
 			throw Exception('unknown host service method "$method"');
+		if (policy != null) {
+			if (policy.check(target) is Err(denied))
+				throw Exception(denied);
+		}
 		var input:JsonValue = if (payload.trim().isEmpty()) {
 			JsonValue.Object(JsonObject.of([]));
 		} else {

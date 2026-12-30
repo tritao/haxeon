@@ -6,6 +6,7 @@ import haxeon.plugins.PluginHostRouter;
 import haxeon.plugins.PluginManifest;
 import haxeon.plugins.PluginOrder;
 import haxeon.plugins.PluginSdkGenerator;
+import haxeon.plugins.PluginUiSchema;
 import haxeon.plugins.SourcePlugin;
 import std.fs.Files;
 import std.rpc.ServiceDispatch;
@@ -334,4 +335,107 @@ class DemoHostServiceImpl implements DemoHostService {
 	Expect.equal(loaded[0].manifest.id, "demo.parent");
 	Expect.equal(loaded[1].manifest.id, "demo.child");
 	Expect.equal(loaded[0].plugin.callInt("value") + loaded[1].plugin.callInt("value"), 3);
+}
+
+@:test function standardHaxeonUiMirrorActionDispatchAndHandlerValidation():Void {
+	var dir = Files.workingDirectory().join("packages/plugins/tests/build/tmp-plugin-ui");
+	_ = Files.removeTree(dir);
+	_ = Files.createDirectory(dir);
+	defer _ = Files.removeTree(dir);
+
+	_ = Files.writeText(dir.join("plugin.toml"),
+		'id = "demo.ui"\napiVersion = 1\nsource = "UiPlugin.hx"\n');
+	_ = Files.writeText(dir.join("UiPlugin.hx"), [
+		'import haxeon.ui.Insets;',
+		'import haxeon.ui.LayoutAxis;',
+		'import haxeon.ui.LayoutStyle;',
+		'import haxeon.ui.PluginUi;',
+		'import haxeon.ui.widgets.Keyed;',
+		'import haxeon.ui.widgets.controls.Button;',
+		'import haxeon.ui.widgets.controls.Slider;',
+		'import haxeon.ui.widgets.controls.Toggle;',
+		'import haxeon.ui.widgets.layout.Column;',
+		'import haxeon.ui.widgets.layout.Divider;',
+		'import haxeon.ui.widgets.layout.Row;',
+		'import haxeon.ui.widgets.layout.Spacer;',
+		'import haxeon.ui.widgets.text.Text;',
+		'class UiState {',
+		'  public static var clicks:Int = 0;',
+		'  public static var enabled:Bool = false;',
+		'  public static var level:Float = 0.25;',
+		'}',
+		'function renderPanel():String {',
+		'  return PluginUi.render(Column([',
+		'    Keyed("hdr", Row([Keyed("t", Text("Clicks: " + UiState.clicks)), Keyed("sp", Spacer(LayoutAxis.grow()))], LayoutStyle { childGap = 4.0 })),',
+		'    Keyed("div", Divider()),',
+		'    Keyed("btn", Button("Increment", onClick: () -> { UiState.clicks++; })),',
+		'    Keyed("tog", Toggle("Enabled", UiState.enabled, onChange: next -> { UiState.enabled = next; })),',
+		'    Keyed("sld", Slider("Level", UiState.level, 0.0, 1.0, 0.05, onChange: next -> { UiState.level = next; }))',
+		'  ], LayoutStyle { width = LayoutAxis.grow(), childGap = 6.0, padding = Insets(8.0, 8.0, 8.0, 8.0) }), "panel-main");',
+		'}',
+		'function clicks():Int return UiState.clicks;',
+		'function isEnabled():Int return UiState.enabled ? 1 : 0;',
+		'function levelPercent():Int return Math.round(UiState.level * 100.0);',
+		'function main():Void {}',
+	].join("\n"));
+
+	var manifest = switch PluginManifest.loadTomlFile(dir.join("plugin.toml").toString()) {
+		case Ok(m): m;
+		case Err(err):
+			Expect.fail('loadTomlFile failed: $err');
+			return;
+	};
+	var managed = ManagedSourcePlugin({
+		manifest: manifest,
+		dispatch: (_, _) -> "ok",
+		includePluginUi: true
+	});
+	defer managed.dispose();
+
+	// Load-time handler validation succeeds for existing exports and fails cleanly for missing ones.
+	switch managed.validateHandlers(["renderPanel", "clicks"]) {
+		case Ok(_):
+		case Err(err): Expect.fail('validateHandlers unexpectedly failed: $err');
+	}
+	switch managed.validateHandlers(["renderPanel", "missingCommand"]) {
+		case Err(msg): Expect.equal(msg.contains("missingCommand"), true);
+		case Ok(_): Expect.fail("expected validateHandlers to fail for missingCommand");
+	}
+
+	var renderedJson = managed.callOptionalString("renderPanel") ?? "";
+	var rootNode = switch PluginUiSchema.decode(renderedJson) {
+		case Ok(node): node;
+		case Err(err):
+			Expect.fail('PluginUiSchema.decode failed: $err');
+			return;
+	};
+	switch rootNode {
+		case Column(children, style):
+			Expect.equal(children.length, 5);
+			Expect.equal(style?.childGap ?? 0.0, 6.0);
+			switch children[2].node {
+				case Button(label, actionId, _, _, _):
+					Expect.equal(label, "Increment");
+					Expect.equal(managed.dispatchUiAction(actionId ?? "", "null"), true);
+				default: Expect.fail("expected Button at index 2");
+			}
+			switch children[3].node {
+				case Toggle(label, checked, actionId, _, _):
+					Expect.equal(label, "Enabled");
+					Expect.equal(checked, false);
+					Expect.equal(managed.dispatchUiAction(actionId ?? "", "true"), true);
+				default: Expect.fail("expected Toggle at index 3");
+			}
+			switch children[4].node {
+				case Slider(name, _, _, _, _, actionId, _, _):
+					Expect.equal(name, "Level");
+					Expect.equal(managed.dispatchUiAction(actionId ?? "", "0.75"), true);
+				default: Expect.fail("expected Slider at index 4");
+			}
+		default:
+			Expect.fail("expected root Column node");
+	}
+	Expect.equal(managed.plugin.callInt("clicks"), 1);
+	Expect.equal(managed.plugin.callInt("isEnabled"), 1);
+	Expect.equal(managed.plugin.callInt("levelPercent"), 75);
 }

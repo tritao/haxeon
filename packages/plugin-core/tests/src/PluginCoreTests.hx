@@ -1,6 +1,7 @@
 import haxeon.plugins.PluginManifest;
 import haxeon.plugins.PluginOrder;
 import haxeon.plugins.PluginSdkGenerator;
+import haxeon.plugins.PluginUiSchema;
 import std.fs.Files;
 import std.rpc.ServiceDispatch;
 import std.test.Expect;
@@ -169,4 +170,28 @@ class CoreTypedServiceImpl implements CoreTypedService {
 	Expect.equal(ordered.length, 2);
 	Expect.equal(ordered[0].id, "ext.base");
 	Expect.equal(ordered[1].id, "ext.app");
+}
+
+@:test function pluginUiSchemaDecodesWidgetsAndProvidesStandardVirtualSources():Void {
+	var sources = PluginUiSchema.virtualSources();
+	Expect.equal(sources.any(s -> s.path == "haxeon/ui/widgets/controls/Button.hx"), true);
+	Expect.equal(sources.any(s -> s.path == "haxeon/ui/PluginUi.hx"), true);
+
+	var sample =
+		'{"formatVersion":1,"root":{"type":"column","style":{"width":{"kind":"grow"},"childGap":8},"children":[{"key":"t","node":{"type":"text","value":"Hello"}},{"key":"b","node":{"type":"button","label":"Go","actionId":"s:1","enabled":true}}]}}';
+	switch PluginUiSchema.decode(sample) {
+		case Ok(Column(children, style)):
+			Expect.equal(children.length, 2);
+			Expect.equal(style?.childGap ?? 0.0, 8.0);
+			Expect.equal(children[0].key, "t");
+			switch children[1].node {
+				case Button(label, actionId, _, enabled, _):
+					Expect.equal(label, "Go");
+					Expect.equal(actionId ?? "", "s:1");
+					Expect.equal(enabled, true);
+				default: Expect.fail("expected Button");
+			}
+		case Ok(_): Expect.fail("expected Column");
+		case Err(err): Expect.fail('decode failed: $err');
+	}
 }

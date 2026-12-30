@@ -32,6 +32,9 @@ typedef ManagedSourcePluginOptions = {
 	/** Whether to inject `haxeon.PluginRpc` (defaults to `true`). */
 	final ?includePluginRpc:Bool;
 
+	/** Whether to inject the zero-native `haxeon.ui.*` serializable widget mirror (defaults to `false`). */
+	final ?includePluginUi:Bool;
+
 	/** Optional timing and thread options for the managed `LivePluginReloader`. */
 	final ?reloadOptions:LiveReloadOptions;
 }
@@ -67,7 +70,8 @@ class ManagedSourcePlugin implements Disposable {
 		try {
 			token = PluginHostRouter.registerToken(options.dispatch);
 			loaded = SourcePlugin.fromManifest(options.manifest, options.virtualSources, options.ffiInterfaces,
-				options.stdlibPath, options.livePatching != false, options.includePluginRpc != false, token);
+				options.stdlibPath, options.livePatching != false, options.includePluginRpc != false, token,
+				options.includePluginUi == true);
 		} catch (error:Exception) {
 			loaded?.dispose();
 			if (!token.isEmpty())
@@ -127,6 +131,38 @@ class ManagedSourcePlugin implements Disposable {
 		if (disposed || plugin.findFunctionId(name) == null)
 			return null;
 		return plugin.callString(name);
+	}
+
+	/**
+		Validates at load/reload time that every declared `handlerNames` entry is exported by the compiled plugin.
+		Returns `Err(...)` listing all missing handlers so manifest/source typos fail immediately.
+	 **/
+	public function validateHandlers(handlerNames:ReadonlyArray<String>):Result<Bool, String> {
+		if (disposed)
+			return Err('Plugin "${manifest.id}" has been disposed');
+		var missing:Array<String> = [];
+		for (name in handlerNames) {
+			var trimmed = name.trim();
+			if (trimmed.isEmpty())
+				continue;
+			if (plugin.findFunctionId(trimmed) == null && !missing.contains(trimmed))
+				missing.push(trimmed);
+		}
+		if (missing.length > 0)
+			return Err('Plugin "${manifest.id}" is missing declared handler export(s): ${missing.join(", ")}');
+		return Ok(true);
+	}
+
+	/**
+		Dispatches an interactive `PluginUi` callback (`actionId`, `valueJson`) back into this plugin's
+		local callback registry via `haxeon.ui.PluginUi.dispatchAction`. Returns `false` when disposed or unavailable.
+	 **/
+	public function dispatchUiAction(actionId:String, valueJson:String = "null"):Bool {
+		if (disposed || plugin.findFunctionId(PluginUiSchema.DISPATCH_ACTION_FUNCTION) == null)
+			return false;
+		plugin.callStringArg(PluginUiSchema.DISPATCH_ACTION_FUNCTION,
+			PluginUiSchema.encodeActionPayload(actionId, valueJson));
+		return true;
 	}
 
 	/** Merges declarative manifest `dependsOn` with an optional comma-separated exported dependency list. */

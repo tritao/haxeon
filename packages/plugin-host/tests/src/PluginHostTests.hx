@@ -1,5 +1,6 @@
 import haxeon.plugins.PluginBridge;
 import haxeon.plugins.PluginHostRouter;
+import haxeon.plugins.PluginHostRouter.PluginCapabilityPolicy;
 import haxeon.plugins.PluginManifest;
 import haxeon.plugins.PluginOrder;
 import haxeon.plugins.PluginSdkGenerator;
@@ -16,6 +17,9 @@ interface HostOnlyDemoService {
 	/** Adds two integers. */
 	@:readOnly
 	function add(a:Int, b:Int):Result<Int, String>;
+
+	/** Mutates state (not @:readOnly). */
+	function mutate(value:String):Result<Bool, String>;
 }
 
 class HostOnlyDemoServiceImpl implements HostOnlyDemoService {
@@ -29,6 +33,9 @@ class HostOnlyDemoServiceImpl implements HostOnlyDemoService {
 
 	public function add(a:Int, b:Int):Result<Int, String>
 		return Ok(a + b);
+
+	public function mutate(value:String):Result<Bool, String>
+		return Ok(!value.isEmpty());
 }
 
 @:test function hostBridgeRoundTripWithUnicode():Void {
@@ -101,4 +108,46 @@ class HostOnlyDemoServiceImpl implements HostOnlyDemoService {
 	var generated = PluginSdkGenerator.generate({packageName: "demo", className: "HostApi", apiVersion: 1}, methods);
 	Expect.equal(generated.contains("public static function greet(name:String):String"), true);
 	Expect.equal(generated.contains("public static function add(a:Int, b:Int):Int"), true);
+}
+
+@:test function hostRouterEnforcesCapabilityPoliciesAndReadOnly():Void {
+	var methods = ServiceDispatch.of<HostOnlyDemoService>(HostOnlyDemoServiceImpl());
+	var reqMap = Map<String, String>();
+	reqMap.set("add", "math.add");
+
+	var readOnlyPolicy = PluginCapabilityPolicy([], reqMap, true);
+	var grantedPolicy = PluginCapabilityPolicy(["math.add", "write"], reqMap, true);
+	var wildcardPolicy = PluginCapabilityPolicy(["*"], reqMap, true);
+
+	PluginHostRouter.acquire();
+	defer PluginHostRouter.release();
+
+	var restrictedToken = PluginHostRouter.registerToken((m, p) -> PluginHostRouter.dispatchServiceChecked(methods, m,
+		p, readOnlyPolicy));
+	var grantedToken = PluginHostRouter.registerToken((m, p) -> PluginHostRouter.dispatchServiceChecked(methods, m, p,
+		grantedPolicy));
+	var wildcardToken = PluginHostRouter.registerToken((m, p) -> PluginHostRouter.dispatchServiceChecked(methods, m, p,
+		wildcardPolicy));
+	defer {
+		PluginHostRouter.unregisterToken(restrictedToken);
+		PluginHostRouter.unregisterToken(grantedToken);
+		PluginHostRouter.unregisterToken(wildcardToken);
+	}
+
+	// @:readOnly without explicit capability requirement succeeds even with empty capabilities.
+	Expect.equal(PluginBridge.call(restrictedToken, "greet", '{"name":"ok"}'), 'ok:"hello ok"');
+	// Explicit method capability denied when not granted.
+	Expect.equal(PluginBridge.call(restrictedToken, "add", '{"a":1,"b":2}'),
+		'error:Plugin lacks required capability "math.add" for host method "add"');
+	// Mutating method denied under enforceReadOnly when "write" is absent.
+	Expect.equal(PluginBridge.call(restrictedToken, "mutate", '{"value":"x"}'),
+		'error:Plugin lacks required capability "write" for mutating host method "mutate"');
+
+	// Granted capabilities succeed.
+	Expect.equal(PluginBridge.call(grantedToken, "add", '{"a":4,"b":5}'), "ok:9");
+	Expect.equal(PluginBridge.call(grantedToken, "mutate", '{"value":"x"}'), "ok:true");
+
+	// Wildcard "*" grants all methods.
+	Expect.equal(PluginBridge.call(wildcardToken, "add", '{"a":2,"b":3}'), "ok:5");
+	Expect.equal(PluginBridge.call(wildcardToken, "mutate", '{"value":"y"}'), "ok:true");
 }
