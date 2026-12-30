@@ -549,18 +549,6 @@ class CompilerBase {
 		state.inputs.addSourceRoot("standard:" + stdlib);
 	}
 
-	/**
-	 * Starts this compiler, before its first build, from `session`'s class ids. A session keeps each class's id as classes come
-	 * and go, where a new one numbers them by name, so a fresh build equals a warm one only from the same ids: a check that
-	 * compares them starts the fresh build so.
-	 */
-	public function withClassIdsOf(session:CompilerBase):CompilerBase {
-		if (state.compiledOnce)
-			throw new InternalError("Class ids are given to a compiler before its first build");
-		state.classIds = session.state.classIds;
-		return this;
-	}
-
 	public function exportIdentityState():Bytes
 		return backendRegistry.exportIdentityState(this);
 

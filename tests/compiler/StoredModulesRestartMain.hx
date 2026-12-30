@@ -92,6 +92,8 @@ class StoredModulesRestartMain {
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
 		bodyEditKeepsReflectedEnum();
+		recursiveInterfaceContractPersists();
+		restartKeepsKeptHelperOpenings();
 		println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
 	}
 
@@ -1299,6 +1301,61 @@ class StoredModulesRestartMain {
 		var result = restarted.compile("Main", null, false);
 		expect(operations(restarted).join(",") == expected.join(","), "a kept field retains its enum operations");
 		matchesFresh(restarted, result, edited, "a body edit with a kept enum field");
+	}
+
+	/**
+	 * The store's pipeline snapshot renders every interface contract. A typedef that reaches itself has a cyclic field graph,
+	 * which rendering the contract as a value followed until the stack overflowed, so no store was written.
+	 */
+	static function recursiveInterfaceContractPersists():Void {
+		var text = "typedef Node = {next:Null<Node>, size:Int};\n"
+			+ "interface Visitor { function visit(node:Node):Int; }\n"
+			+ "class Size implements Visitor { public function new() {} public function visit(node:Node):Int return node.size; }\n"
+			+ "function main():Int { var visitor:Visitor = new Size(); return visitor.visit({next: null, size: 3}); }";
+		var first = compiler(["Main.hx" => text]);
+		first.livePatching = false;
+		var built = first.compile("Main");
+		var restarted = loaded([save(first, true)], true);
+		restarted.livePatching = false;
+		restarted.update("Main.hx", text);
+		var rebuilt = restarted.compile("Main");
+		expect(rebuilt.metrics.retypedFunctions == 0 && sameBytes(built, rebuilt),
+			"a recursive interface contract must restart from the store as built");
+	}
+
+	/**
+	 * A shared helper (here the one making a case from Dynamic parameters) opens its payload's structure, and no typing of a later
+	 * build asks for it while the function using it is kept: the structure must stay open, as in a fresh build.
+	 */
+	static function restartKeepsKeptHelperOpenings():Void {
+		var shape = "enum Shape { At(point:{x:Int, y:Int}); Nothing; }";
+		var make = "class Make { public static function shape():Shape { var all:Enum<Shape> = Shape; "
+			+ "return runtime.EnumOf.createEnum(all, \"Nothing\"); } }";
+		var main = "function main():Int return switch Make.shape() { case At(point): point.x; case Nothing: 1; };";
+		var sources = ["Shape.hx" => shape, "Make.hx" => make, "Main.hx" => main];
+		var first = compiler(sources);
+		first.livePatching = false;
+		var built = first.compile("Main");
+		var whole = save(first, true);
+		var restarted = loaded([whole], true);
+		restarted.livePatching = false;
+		update(restarted, sources);
+		var rebuilt = restarted.compile("Main");
+		expect(rebuilt.metrics.retypedFunctions == 0 && sameBytes(built, rebuilt),
+			"a checked restart must keep the structures a kept helper opens");
+		var edited = sources.copy();
+		edited.set("Main.hx", main.replace("case Nothing: 1", "case Nothing: 2"));
+		var fresh = compiler(edited);
+		fresh.livePatching = false;
+		var expected = fresh.compile("Main");
+		for (check in [true, false]) {
+			var next = loaded([whole], check);
+			next.livePatching = false;
+			update(next, edited);
+			var result = next.compile("Main");
+			expect(result.retyped.length == 1 && sameBytes(expected, result),
+				'an edit beside a kept helper must keep its structures open (checkReuse=$check)');
+		}
 	}
 
 	static function matchesFresh(session:Compiler, result:compiler.Compiler.CompileResult, sources:Map<String, String>,

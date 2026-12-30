@@ -6,13 +6,13 @@ import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
+import compiler.semantic.SemanticSignature;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
 import compiler.types.TypedAst.TypedErasedStorage;
 import compiler.types.TypedAst.TypedInterface;
 import compiler.types.TypedAst.TypedProgram;
-import runtime.ValueText;
 import std.text.StringBuilder;
 
 /** An array field held as an array of `Dynamic`: the class that declares it, its name and its declared element type. */
@@ -388,7 +388,7 @@ class ProgramFacts {
 			[for (entry in entries) entry.name + ":" + entry.bit].join(";");
 		});
 		symbolSection("typedInterfaceContracts", [for (id in typedInterfaceContracts.keys()) id],
-			id -> '${typedInterfaceContracts.get(id)}');
+			id -> contractText(typedInterfaceContracts.get(id)));
 		out.append("allStructuresOpen{" + (allStructuresOpen ? "1" : "0") + "}\n");
 		section("openStructures", [for (key in openStructures.keys()) key], key -> flag(openStructures.get(key)));
 		out.append("nativeAbiTarget{" + nativeAbiTarget + "}");
@@ -550,12 +550,37 @@ class ProgramFacts {
 		return symbolMapSize(b) == count;
 	}
 
+	/**
+	 * An interface's contract as one canonical text. Its types are spelled by `SemanticSignature`, which names a structure
+	 * instead of walking its fields: a typedef that reaches itself has a cyclic field graph, which formatting the contract as
+	 * a value would follow until the stack overflows.
+	 */
+	static function contractText(contract:Null<TypedInterface>):String {
+		if (contract == null)
+			throw new InternalError("Missing interface contract fact while computing pipeline inputs");
+		var out = new StringBuilder();
+		function text(value:String):Void
+			out.append(value.byteLength() + ":" + value);
+		text(contract.name);
+		for (base in contract.bases)
+			text(base);
+		for (method in contract.methods) {
+			out.append(";");
+			text(method.name);
+			for (argument in method.arguments)
+				text(SemanticSignature.type(argument));
+			out.append("->");
+			text(SemanticSignature.type(method.result));
+		}
+		return out.toString();
+	}
+
 	/** A contract is the typed program's, the same object while its module is kept; one made again compares as it renders. */
 	static function sameSymbolContracts(a:SymbolMap<TypedInterface>, b:SymbolMap<TypedInterface>):Bool {
 		var count = 0;
 		for (key => value in a) {
 			var other = b.get(key);
-			if (other == null || (other != value && '$other' != ValueText.of(value)))
+			if (other == null || (other != value && contractText(other) != contractText(value)))
 				return false;
 			count++;
 		}

@@ -433,7 +433,7 @@ class FrontendTypingPhase {
 			build.typedNew = typedNew;
 			context.state.lastBuild.anonymousTypes = typedNew.anonymousTypes;
 			var allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
-				typedResult.typedUnits, semanticAssembly.invalidated, settledLazy,
+				typedResult.typedUnits, semanticAssembly.invalidated, semanticAssembly.owners, settledLazy,
 				semanticAssembly.unitsReach?.reached);
 			if (context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated))
 				verifyRestoredDeclarations(build, typedNew, allOpenedStructures);
@@ -545,7 +545,8 @@ class FrontendTypingPhase {
 				build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
 				context.frontendTypedFunctions = typedNew.functions.length;
 				allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
-					typedResult.typedUnits, semanticAssembly.invalidated, false, semanticAssembly.unitsReach?.reached);
+					typedResult.typedUnits, semanticAssembly.invalidated, semanticAssembly.owners, false,
+					semanticAssembly.unitsReach?.reached);
 				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
 					allOpenedStructures);
 				lowering.publish(context.state.queries, programFacts);
@@ -732,8 +733,11 @@ class FrontendTypingPhase {
 		var expectedAnonNames = [for (k in expectedAnon.keys()) k.name()];
 		std.Comparison.sort(expectedAnonNames);
 		checkSet("anonymousTypes", expectedAnonNames, [for (a in settledTyped.anonymousTypes) a.name]);
-		// A settled restart types no unit: its openings are those the restored units recorded (ADR 0040), resolved as typing's are.
-		var settledOpened = collectAllOpenedStructures(context, names, settledTyped, [], [], true),
+		// A settled restart types no unit: its openings are those the restored units recorded (ADR 0040), resolved as typing's are,
+		// a library function's only while the program reaches it.
+		var settledOpened = collectAllOpenedStructures(context, names, settledTyped, [], [], semanticAssembly.owners,
+			true,
+			semanticAssembly.unitsReach?.reached),
 			settledFacts = compiler.ir.pipeline.ProgramFacts.of(settledTyped, context.livePatching, settledOpened),
 			freshFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching, openedStructures),
 			factsDiff = settledFacts.difference(freshFacts);
@@ -1078,11 +1082,19 @@ class FrontendTypingPhase {
 	 */
 	static function collectAllOpenedStructures(context:CompilationContext, names:Array<String>,
 			typedNew:compiler.types.TypedAst.TypedProgram, typedUnits:Map<String, Bool>,
-			invalidated:Map<String, Bool>, settled:Bool = false,
+			invalidated:Map<String, Bool>, owners:Map<String, String>, settled:Bool = false,
 			?unitsReach:Map<String, Bool>):Map<String, Bool> {
 		if (context.livePatching)
 			return [];
 		var scope = context.session;
+		// What the program opens apart from the kept units `ModuleUnits.collectOpenedStructures` counts: this typing's openings,
+		// and those of the shared helpers it did not ask for again.
+		var typedOpened:Map<String, Bool> = [], opened = typedNew.openStructures;
+		if (opened != null)
+			for (entry in opened.keys())
+				typedOpened.set(entry, true);
+		if (!settled)
+			addKeptHelperOpenings(context, names, typedNew, typedUnits, invalidated, owners, typedOpened);
 		if (scope != null && !context.options.checkReuse && !settled && unitsReach == null) {
 			var cache = scope.openedStructuresCache;
 			if (cache != null && SessionState.sameDependencies(cache.moduleOrder, names)) {
@@ -1170,8 +1182,7 @@ class FrontendTypingPhase {
 							});
 						}
 					}
-					var typedOpened = typedNew.openStructures,
-						nextTypedKeys:Array<String> = typedOpened == null ? [] : [for (k in typedOpened.keys()) k];
+					var nextTypedKeys:Array<String> = [for (k in typedOpened.keys()) k];
 					var sameTypedKeys = nextTypedKeys.length == cache.lastTypedOpenKeys.length;
 					if (sameTypedKeys && nextTypedKeys.length > 0) {
 						var prevSet:Map<String, Bool> = [for (k in cache.lastTypedOpenKeys) k => true];
@@ -1224,11 +1235,9 @@ class FrontendTypingPhase {
 				}
 			}
 		}
-		var raw:Map<String, Bool> = [],
-			typedOpened = typedNew.openStructures;
-		if (typedOpened != null)
-			for (entry in typedOpened.keys())
-				raw.set(entry, true);
+		var raw:Map<String, Bool> = [];
+		for (entry in typedOpened.keys())
+			raw.set(entry, true);
 		var skip:Map<String, Bool> = [];
 		for (unit in typedUnits.keys())
 			skip.set(unit, true);
@@ -1266,12 +1275,58 @@ class FrontendTypingPhase {
 		}
 		var result = resolveOpenedStructures(raw);
 		if (buildCache != null && scope != null) {
-			buildCache.lastTypedOpenKeys = typedOpened == null ? [] : [for (k in typedOpened.keys()) k];
+			buildCache.lastTypedOpenKeys = [for (k in typedOpened.keys()) k];
 			buildCache.lastResult = result;
 			buildCache.dirtyResult = !Maps.isEmpty(skip);
 			scope.openedStructuresCache = buildCache;
 		}
 		return result;
+	}
+
+	/**
+	 * Adds to `target` what the kept shared helpers open that something which stays still uses (`ModuleFunctionEdges.stillCalled`).
+	 * A shared helper is no function's, so typing asks for it again only with a function it types: one whose users are all kept is
+	 * not among `typedNew`'s functions, and `ModuleUnits.collectOpenedStructures` cannot tell whether it left the program. Without
+	 * its openings a warm or restarted build would close structures that a fresh build keeps open.
+	 */
+	static function addKeptHelperOpenings(context:CompilationContext, names:Array<String>,
+			typedNew:compiler.types.TypedAst.TypedProgram, typedUnits:Map<String, Bool>, invalidated:Map<String, Bool>,
+			owners:Map<String, String>, target:Map<String, Bool>):Void {
+		var candidates:Array<{name:String, opened:Map<String, Bool>}> = [],
+			typedNames:Null<SymbolMap<Bool>> = null;
+		for (state in context.state.modules) {
+			if (!state.units.anyOpenedStructures() || !state.units.anySharedHelpers())
+				continue;
+			for (name => unit in state.units.all) {
+				var fn = unit.typed, opened = unit.openedStructures;
+				if (fn == null || opened == null || !ModuleFunctionEdges.shared(fn) || typedUnits.exists(name)
+					|| invalidated.exists(name))
+					continue;
+				var known = typedNames;
+				if (known == null) {
+					typedNames = known = new SymbolMap();
+					for (current in typedNew.functions)
+						known.set(SymbolTable.intern(current.name), true);
+				}
+				if (!known.exists(SymbolTable.intern(name)))
+					candidates.push({name: name, opened: opened});
+			}
+		}
+		if (candidates.length == 0)
+			return;
+		var typedAgain:Map<String, Bool> = [];
+		for (unit in typedUnits.keys())
+			typedAgain.set(unit, true);
+		for (unit in invalidated.keys())
+			typedAgain.set(unit, true);
+		var called = ModuleFunctionEdges.stillCalled(context.state.modules, names.copy(),
+			(holder, name) -> typedAgainIn(holder, typedAgain, name), owners, invalidated,
+			context.state.declarationFacts,
+			context.session == null || context.options.checkReuse ? null : context.session.unitIrFacts);
+		for (candidate in candidates)
+			if (called.exists(candidate.name))
+				for (shape in candidate.opened.keys())
+					target.set(shape, true);
 	}
 
 	static function resolveOpenedStructures(raw:Map<String, Bool>):Map<String, Bool> {

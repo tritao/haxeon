@@ -1,6 +1,7 @@
 package compiler;
 
 import compiler.compilation.AllBackendsRegistry;
+import compiler.core.InternalError;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import std.bytes.Bytes;
 
@@ -34,8 +35,18 @@ class Compiler extends CompilerBase {
 		super(stdlib, AllBackendsRegistry.instance, identityState, ffiConfiguration, stored);
 	}
 
-	override public function withClassIdsOf(session:CompilerBase):Compiler {
-		super.withClassIdsOf(session);
+	/**
+	 * Starts this compiler, before its first build, from `session`'s class ids. A session keeps each class's id as classes come
+	 * and go, where a new one numbers them by name, so a fresh build equals a warm one only from the same ids: a check that
+	 * compares them starts the fresh build so.
+	 *
+	 * Declared here alone: an override in this class that only narrowed the result would put a bridge in the compiler's own
+	 * method tables, and `IrOverrideBridges` makes every function again in a program with one, in each warm or restarted build.
+	 */
+	public function withClassIdsOf(session:CompilerBase):Compiler {
+		if (state.compiledOnce)
+			throw new InternalError("Class ids are given to a compiler before its first build");
+		state.classIds = session.state.classIds;
 		return this;
 	}
 
