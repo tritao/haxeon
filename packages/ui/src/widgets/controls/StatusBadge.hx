@@ -15,10 +15,19 @@ import haxeon.ui.widgets.text.Text;
 
 /** Semantic tone of a `StatusBadge`, resolved against the active theme's status tokens. */
 enum StatusTone {
+	/** Unaccented secondary-text status with no pill background. */
 	Neutral;
+
+	/** Informational status using the theme's `info` / `infoSurface` tokens. */
 	Info;
+
+	/** Positive/passing status using the theme's `success` / `successSurface` tokens. */
 	Success;
+
+	/** Cautionary status using the theme's `warning` / `warningSurface` tokens. */
 	Warning;
+
+	/** Error/critical status using the theme's `danger` / `dangerSurface` tokens. */
 	Danger;
 }
 
@@ -29,9 +38,13 @@ enum StatusTone {
 struct StatusBadge implements View implements Equatable {
 	static final LabelTextStyle = TextStyleOverride.paragraph(TextWrap.None);
 
+	/** Short status text displayed inside the badge. */
 	public final label:String;
+
+	/** Semantic tone selecting foreground and pill-fill colors from `ThemeTokens`. */
 	public final tone:StatusTone;
 
+	/** Creates a status badge with `label` and an optional semantic `tone` (defaults to `StatusTone.Neutral`). */
 	public function new(label:String, tone:StatusTone = StatusTone.Neutral) {
 		this.label = label;
 		this.tone = tone;
