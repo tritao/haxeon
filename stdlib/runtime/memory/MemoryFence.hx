@@ -5,19 +5,16 @@ package runtime.memory;
 	those after it. A thread that reads a pointer stored after the fence, taking no lock, reads what the block it points to
 	was given before it. Without one, a processor that orders its stores loosely may show the pointer first.
  */
-#if wasm
 class MemoryFence {
-	/** A no-op: WebAssembly runs one thread, which sees its own writes in order. */
-	public static inline function full():Void {}
-}
-#else
-@:only(hl)
-class MemoryFence {
-	/** Puts the fence here: every write of this thread before it is seen ahead of those after it. */
-	public static inline function full():Void
+	/** Puts the fence here: every write of this thread before it is seen ahead of those after it (a no-op on single-threaded Wasm). */
+	public static inline function full():Void {
+		#if !wasm
 		MemoryFenceNatives.memory_fence();
+		#end
+	}
 }
 
+#if !wasm
 /** HashLink's standard library call behind `MemoryFence`. */
 @:hlNative("std")
 private class MemoryFenceNatives {
