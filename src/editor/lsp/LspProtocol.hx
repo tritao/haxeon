@@ -142,6 +142,9 @@ class LspProtocol {
 	final preemptedWorkspaceDiagnostics:Map<String, Bool> = [];
 	var activeWorkspaceDiagnosticKey:Null<String> = null;
 
+	/** Where messages go that precede a request's response (`LspDispatcher`), else they are returned with it. */
+	var partialResultEmitter:Null<(String) -> Void> = null;
+
 	/** The document of each request for semantic tokens not answered yet, by request (under `requestMutex`). */
 	final coloringDocuments:Map<String, String> = [];
 
@@ -263,27 +266,7 @@ class LspProtocol {
 					#end
 					;
 				case "workspace/symbol": cancellable(id, token -> features.workspaceSymbols(this, request, token));
-				case "workspace/diagnostic": cancellable(id, token -> {
-						var key = requestKey(id);
-						requestMutex.acquire();
-						activeWorkspaceDiagnosticKey = key;
-						requestMutex.release();
-						try {
-							var report = documentSync.workspaceDiagnostic(this, request, token);
-							requestMutex.acquire();
-							if (activeWorkspaceDiagnosticKey == key)
-								activeWorkspaceDiagnosticKey = null;
-							preemptedWorkspaceDiagnostics.remove(key);
-							requestMutex.release();
-							return report;
-						} catch (failure:Exception) {
-							requestMutex.acquire();
-							if (activeWorkspaceDiagnosticKey == key)
-								activeWorkspaceDiagnosticKey = null;
-							requestMutex.release();
-							throw failure;
-						}
-					});
+				case "workspace/diagnostic": workspaceDiagnostic(request, id);
 				case "workspaceSymbol/resolve": cancellable(id,
 					token -> features.resolveWorkspaceSymbol(this, request, token));
 				case "textDocument/documentSymbol": cancellable(id,
@@ -337,6 +320,47 @@ class LspProtocol {
 		});
 	}
 
+	/**
+		Answers `workspace/diagnostic`. With a `partialResultToken` the reports go out as `$/progress` notifications, a batch at
+		a time, and the response holds none.
+	 **/
+	function workspaceDiagnostic(request:Dynamic, id:Dynamic):Array<String> {
+		var partialToken:Dynamic = DynamicAccess.field(required(request, "params"), "partialResultToken"),
+			collected:Array<String> = [],
+			progress:Null<(Array<Dynamic>) -> Void> = null;
+		if (partialToken != null)
+			progress = items -> {
+				var message = notification("$/progress", {token: partialToken, value: {items: items}}),
+					emit = partialResultEmitter;
+				if (emit != null)
+					emit(message);
+				else
+					collected.push(message);
+			};
+		var answer = cancellable(id, token -> {
+			var key = requestKey(id);
+			requestMutex.acquire();
+			activeWorkspaceDiagnosticKey = key;
+			requestMutex.release();
+			try {
+				var report = documentSync.workspaceDiagnostic(this, request, token, progress);
+				requestMutex.acquire();
+				if (activeWorkspaceDiagnosticKey == key)
+					activeWorkspaceDiagnosticKey = null;
+				preemptedWorkspaceDiagnostics.remove(key);
+				requestMutex.release();
+				return report;
+			} catch (failure:Exception) {
+				requestMutex.acquire();
+				if (activeWorkspaceDiagnosticKey == key)
+					activeWorkspaceDiagnosticKey = null;
+				requestMutex.release();
+				throw failure;
+			}
+		});
+		return collected.concat(answer);
+	}
+
 	/** The answer to a request of a document's syntax, when no lane beside the worker takes it (`LspSyntaxLane`). */
 	function syntaxAnswer(method:String, request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request),
@@ -380,6 +404,9 @@ class LspProtocol {
 		profiler.close();
 		#end
 	}
+
+	public function enablePartialResults(@:escaping emit:(String) -> Void):Void
+		partialResultEmitter = emit;
 
 	public function enableDeferredDiagnostics():Void
 		documentSync.deferDiagnostics = true;
@@ -1166,8 +1193,8 @@ class LspProtocol {
 		return service;
 	}
 
-	function diagnosticContext(path:String):String {
-		var configuration = project.configurationFor(path, activeConfigurationId);
+	function diagnosticContext(path:String, ?preferred:String):String {
+		var configuration = project.configurationFor(path, preferred ?? activeConfigurationId);
 		return configuration == null ? "default" : configuration.id;
 	}
 

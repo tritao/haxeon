@@ -423,7 +423,7 @@ class LspDocumentSync {
 	function analyzeTargetsByConfiguration(protocol:LspProtocol, targets:Array<String>, ?token:CancellationToken,
 			trackBackground:Bool = false,
 			skipCached:Bool = false,
-			?deadline:Float):MultiConfigAnalysis {
+			?deadline:Float, ?onBatch:(Array<AnalysedModule>) -> Void):MultiConfigAnalysis {
 		var savedConfigurationId = protocol.activeConfigurationId,
 			savedConfiguration = savedConfigurationId == null
 				? null : protocol.project.configurationById(savedConfigurationId),
@@ -637,6 +637,14 @@ class LspDocumentSync {
 				}
 				if (local != null)
 					snapshotCurrent(local, groupTargets);
+				if (onBatch != null) {
+					// A later configuration's own targets are reported by its batch, not as an earlier one saw them.
+					var later:Map<String, Bool> = [];
+					for (index in groupIndex + 1...order.length)
+						for (target in groups.get(order[index]) ?? [])
+							later.set(target, true);
+					onBatch([for (name => module in modules) if (!later.exists(name)) module]);
+				}
 				if (yielded)
 					break;
 				groupIndex++;
@@ -875,7 +883,8 @@ class LspDocumentSync {
 			LspLint.together(lintFindings, protocol.lint.typedFindings(document, local.compiler, state, token)));
 	}
 
-	function workspaceDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
+	function workspaceDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken,
+			?progress:(Array<Dynamic>) -> Void):Dynamic {
 		var params = LspProtocol.required(request, "params"),
 			rawPrevious:Dynamic = DynamicAccess.field(params, "previousResultIds"),
 			previous:Map<String, String> = [];
@@ -889,31 +898,54 @@ class LspDocumentSync {
 		// external dependency package roots whose unused modules would stall workspace/diagnostic).
 		// Under deferred desktop LSP, bound each sweep cooperatively and queue remaining closed files
 		// onto the cancellable background diagnostic lane.
+		var reported:Map<String, Bool> = [],
+			// A batch is reported while its own configuration is active; result ids name the one the user chose.
+			chosen = protocol.activeConfigurationId;
+		function reports(modules:Array<AnalysedModule>):Array<Dynamic> {
+			modules.sort((left, right) -> std.Comparison.compare(protocol.project.diskPath(left.path),
+				protocol.project.diskPath(right.path)));
+			var items:Array<Dynamic> = [];
+			for (module in modules) {
+				token.check();
+				if (reported.exists(module.name))
+					continue;
+				reported.set(module.name, true);
+				var diskPath = protocol.project.diskPath(module.path),
+					uri = protocol.documents.uri(diskPath),
+					open = protocol.documents.forPath(diskPath),
+					version:Null<Int> = open == null ? null : open.version,
+					diagnostics = module.diagnostics,
+					lintFindings = open != null ? LspLint.together(protocol.lint.findings(open, token), module.lint)
+						: LspLint.EMPTY_FINDINGS,
+					report:Dynamic = diagnosticReport(uri, version, protocol.diagnosticContext(diskPath, chosen),
+						diagnostics,
+						previous.get(uri), open != null ? open.snapshot : null, lintFindings);
+				DynamicAccess.setField(report, "uri", uri);
+				DynamicAccess.setField(report, "version", version);
+				items.push(report);
+			}
+			return items;
+		}
+		var onBatch:Null<(Array<AnalysedModule>) -> Void> = null;
+		if (progress != null)
+			onBatch = modules -> {
+				var items = reports(modules);
+				if (items.length > 0)
+					progress(items);
+			};
 		var targets = workspaceDiagnosticTargets(protocol),
 			deadline:Null<Float> = deferDiagnostics ? Clock.unixTime() + WORKSPACE_DIAGNOSTIC_BUDGET_SECONDS : null,
-			analysed = analyzeTargetsByConfiguration(protocol, targets, token, false, false, deadline),
+			analysed = analyzeTargetsByConfiguration(protocol, targets, token, false, false, deadline, onBatch),
 			modules = analysedModules(protocol, analysed.modules, token);
 		if (deferDiagnostics && analysed.remaining.length > 0)
 			for (remaining in analysed.remaining)
 				pendingDiagnosticTargets.set(remaining, true);
 		protocol.lastQueryServed = analysed.served > 0 && analysed.analysedHere == 0;
-		modules.sort((left, right) -> std.Comparison.compare(protocol.project.diskPath(left.path),
-			protocol.project.diskPath(right.path)));
-		var items:Array<Dynamic> = [];
-		for (module in modules) {
-			token.check();
-			var diskPath = protocol.project.diskPath(module.path),
-				uri = protocol.documents.uri(diskPath),
-				open = protocol.documents.forPath(diskPath),
-				version:Null<Int> = open == null ? null : open.version,
-				diagnostics = module.diagnostics,
-				lintFindings = open != null ? LspLint.together(protocol.lint.findings(open, token), module.lint)
-					: LspLint.EMPTY_FINDINGS,
-				report:Dynamic = diagnosticReport(uri, version, protocol.diagnosticContext(diskPath), diagnostics,
-					previous.get(uri), open != null ? open.snapshot : null, lintFindings);
-			DynamicAccess.setField(report, "uri", uri);
-			DynamicAccess.setField(report, "version", version);
-			items.push(report);
+		var items = reports(modules);
+		if (progress != null) {
+			if (items.length > 0)
+				progress(items);
+			items = [];
 		}
 		return {items: items};
 	}

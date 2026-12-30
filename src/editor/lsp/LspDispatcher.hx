@@ -76,6 +76,7 @@ class LspDispatcher {
 		debounceSeconds = debounceMs / 1000.0;
 		protocol.enableDeferredDiagnostics();
 		protocol.enableProfilerNotifications(emit);
+		protocol.enablePartialResults(emit);
 		syntax = new LspSyntaxLane(protocol, emit);
 		hxon = new LspHxonLane(protocol, emit, debounceSeconds, wakeForGarbage);
 		// Requests and diagnostics as the person types: else a loaded machine may answer them from efficiency cores.

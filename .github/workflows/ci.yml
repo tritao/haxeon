@@ -377,6 +377,50 @@ jobs:
         if: matrix.platform == 'linux-integration' || matrix.platform == 'linux-arm64'
         run: ./tests/integration/test-gdb-hot-reload.sh
 
+  # The language server under pipelined requests, cancellations, refactorings and random broken edits, over real stdio. A job
+  # of its own, so its verdict does not hide behind a platform job's earlier failure.
+  lsp-torture:
+    name: LSP torture gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/setup-host
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22.21.1"
+
+      - name: Native build
+        run: |
+          scripts/build-native.sh
+          echo "HAXEON_NATIVE_READY=1" >> "$GITHUB_ENV"
+
+      # One module for all three: the torture script's own compile does not name the std package roots.
+      - name: Build the language server
+        run: |
+          module="$(./scripts/haxeon dev tool-path editor.lsp.LspMain | tail -1)"
+          test -s "$module"
+          echo "LSP_MODULE=$module" >> "$GITHUB_ENV"
+
+      - name: Torture the desktop LSP
+        timeout-minutes: 15
+        run: node scripts/torture-desktop-lsp.mjs --hl-module "$LSP_MODULE"
+
+      # Each runs whatever the one before it found.
+      - name: LSP refactorings
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: node scripts/test-lsp-refactorings.mjs --hl-module "$LSP_MODULE"
+
+      - name: Fuzz LSP diagnostics
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: node scripts/fuzz-lsp.mjs --hl-module="$LSP_MODULE" --phase=b
+
   android-app:
     name: Android app on emulator
     runs-on: ubuntu-latest

@@ -231,6 +231,24 @@ class LspDiagnosticsMain {
 			|| changedDiagnostics.result.items.length != 1
 			|| changedDiagnostics.result.items[0].code != "E0001")
 			throw "document pull diagnostics did not invalidate after an edit";
+		var streamed = handle(diagnosticProtocol, DynamicJson.stringify({
+			jsonrpc: "2.0",
+			id: 890,
+			method: "workspace/diagnostic",
+			params: {previousResultIds: [], partialResultToken: "sweep"}
+		})),
+			streamedItems = 0;
+		if (streamed.length < 2)
+			throw "workspace pull diagnostics sent no partial result";
+		for (index in 0...streamed.length - 1) {
+			var progress:Dynamic = DynamicJson.parse(streamed[index]);
+			if (progress.method != "$/progress" || progress.params.token != "sweep")
+				throw "workspace pull diagnostics sent an unexpected partial result";
+			streamedItems += progress.params.value.items.length;
+		}
+		var streamedResponse:Dynamic = DynamicJson.parse(streamed[streamed.length - 1]);
+		if (streamedItems == 0 || streamedResponse.id != 890 || streamedResponse.result.items.length != 0)
+			throw "workspace pull diagnostics did not stream its reports";
 		var blockingDiagnosticService = new BlockingDiagnosticLanguageService("stdlib"),
 			blockingDiagnosticProtocol = LspProtocol.over(blockingDiagnosticService),
 			workspaceCancellation:Null<String> = null,
