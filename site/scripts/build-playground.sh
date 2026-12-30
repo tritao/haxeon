@@ -52,7 +52,9 @@ font_src="$nativekit/modules/canvas/vendor/skribidi/example/data"
 for font in IBMPlexSans-Regular.ttf IBMPlexSans-Bold.ttf IBMPlexMono-Regular.ttf IBMPlexMono-Bold.ttf; do
     cp "$font_src/$font" "$destination/host/fonts/$font"
 done
-cp "$app/web/lsp-worker.js" "$destination/lsp-worker.js"
+for script in worker-vfs.js lsp-worker.js compiler-worker.js; do
+    cp "$app/web/$script" "$destination/$script"
+done
 cp "$app/web/preview.html" "$destination/preview.html"
 gzip -9 -c "$lsp_work/haxeon-lsp.wasm" > "$destination/haxeon-lsp.wasm.gz"
 gzip -9 -c "$lsp_work/stdlib.hxpack" > "$destination/stdlib.hxpack.gz"

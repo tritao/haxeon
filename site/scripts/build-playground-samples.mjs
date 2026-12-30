@@ -4,7 +4,7 @@
  *
  * The samples are read out of `Samples.hx` itself and compiled by the checked-in compiler against the very UI SDK archive
  * the worker loads, with the flags `WebLspMain.compileWasm` sets for a `"ui": true` program. `samples/manifest.json`
- * records what each module was built from; `lsp-worker.js` serves it only for a run that matches.
+ * records what each module was built from; `compiler-worker.js` serves it only for a run that matches.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -109,7 +109,7 @@ try {
     });
     const compressed = gzipSync(fs.readFileSync(wasm), { level: 9 });
     fs.writeFileSync(path.join(output, `${id}.wasm.gz`), compressed);
-    // `lsp-worker.js` hashes a run's files the same way.
+    // `compiler-worker.js` hashes a run's files the same way.
     const sources = files.map((f) => [f.path, f.text]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     manifest[id] = {
       sha256: createHash("sha256").update(JSON.stringify(sources), "utf8").digest("hex"),
