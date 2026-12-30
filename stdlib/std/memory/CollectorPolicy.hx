@@ -6,12 +6,15 @@ package std.memory;
  */
 enum CollectorPolicy {
 	/**
-	 * Every collection is a whole one that stops the program. The runtime takes no request to turn its young collections
-	 * off, so this is guaranteed only for a process started with `HL_GC_YOUNG=0`.
+	 * Every collection is a whole one that stops the program: young collections are off until another policy, whatever
+	 * they would cost and whatever `HL_GC_YOUNG` says.
 	 */
 	FullOnly;
 
-	/** Marking stops the program, and the runtime turns young collections on where its own measurements say they pay. */
+	/**
+	 * Marking stops the program, and the runtime turns young collections on where its own measurements say they pay, or
+	 * keeps them on in a process started with `HL_GC_YOUNG=1`.
+	 */
 	AutoYoung;
 
 	/**

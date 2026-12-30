@@ -8,6 +8,8 @@
 #     (tests/runtime/YoungPatchedStoresMain.hx). The card checker must see those stores when their barrier is left out, or the
 #     program would test nothing.
 #   - A program may keep them on itself (tests/runtime/KeptYoungMain.hx).
+#   - A program may move between every collector policy while it runs (tests/runtime/CollectorPolicyMain.hx), in
+#     processes started to allow young collections, with HL_GC_YOUNG=1 and =0, and with --gc-full-only.
 #   - They stay off with HL_GC_YOUNG=0, and with hl --gc-full-only, which the compiler's own processes run with.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -36,6 +38,8 @@ patched=$("$root/scripts/haxeon" dev tool-path --cp "$root/tests/runtime" --cp "
 	{ echo "FAIL: YoungPatchedStoresMain does not compile" >&2; exit 1; }
 kept=$("$root/scripts/haxeon" dev tool-path --cp "$root/tests/runtime" --cp "$root/tests" KeptYoungMain) ||
 	{ echo "FAIL: KeptYoungMain does not compile" >&2; exit 1; }
+policies=$("$root/scripts/haxeon" dev tool-path --cp "$root/tests/runtime" --cp "$root/tests" CollectorPolicyMain) ||
+	{ echo "FAIL: CollectorPolicyMain does not compile" >&2; exit 1; }
 
 # run PASS-LINE [VARIABLE=VALUE...] -- [VM-OPTION...] PROGRAM
 run() {
@@ -81,6 +85,18 @@ grep -q '^young kept' "$work/out" && [ "$(count '^GC-YOUNG,.*full=0')" -ge 24 ] 
 	fail "young collections did not stay on when the program asked"
 run '^PASS: kept young collections' HL_GC_YOUNG=0 HL_GC_YOUNG_LOG="$work/log" -- "$kept" &&
 	grep -q '^young refused' "$work/out" || fail "a program turned young collections on against HL_GC_YOUNG=0"
+
+checked=(HL_GC_YOUNG_VERIFY=2 HL_GC_CONCURRENT_VERIFY=2 HL_GC_YOUNG_LOG="$work/log" HL_GC_MIN_TRIGGER=4194304)
+for threads in 1 4; do
+	run '^PASS: every collector policy' "${checked[@]}" HL_GC_THREADS=$threads -- "$policies" default ||
+		fail "moving between policies ($threads mark threads)"
+	run '^PASS: every collector policy' "${checked[@]}" HL_GC_THREADS=$threads HL_GC_YOUNG=1 -- "$policies" static ||
+		fail "moving between policies with HL_GC_YOUNG=1 ($threads mark threads)"
+done
+run '^PASS: every collector policy' "${checked[@]}" HL_GC_YOUNG=0 -- "$policies" off ||
+	fail "moving between policies with HL_GC_YOUNG=0"
+run '^PASS: every collector policy' "${checked[@]}" -- --gc-full-only "$policies" barred ||
+	fail "moving between policies with --gc-full-only"
 
 for off in environment option; do
 	settings=("${switching[@]}" HL_GC_YOUNG_TRIGGER=262144 HL_GC_MIN_TRIGGER=524288)
