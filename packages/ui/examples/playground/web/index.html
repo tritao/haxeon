@@ -39,24 +39,28 @@
     html[data-shell="1"] #status, #status[hidden] { display: none; }
     #preview {
       position: fixed;
-      right: 12px;
-      top: 56px;
-      bottom: 12px;
-      width: min(560px, calc(100% - 24px));
+      right: 0;
+      top: 52px;
+      bottom: 26px;
+      width: min(42%, 520px);
       display: flex;
       flex-direction: column;
-      overflow: hidden;
       background: #11151e;
       color: #c5d0e6;
-      border: 1px solid rgba(197, 208, 230, 0.24);
-      border-radius: 8px;
+      border-top: 1px solid rgba(197, 208, 230, 0.2);
+      border-left: 1px solid rgba(197, 208, 230, 0.2);
+      z-index: 10;
     }
     #preview[hidden] { display: none; }
-    #preview header { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; }
-    #preview header span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    #preview button { font: inherit; color: inherit; background: transparent; border: 1px solid rgba(197, 208, 230, 0.24); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
-    #preview iframe { flex: 1; width: 100%; border: 0; }
-    html[data-theme="light"] #preview { background: #f8f9fc; color: #1e2433; border-color: rgba(30, 36, 51, 0.2); }
+    #preview header { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 12px; border-bottom: 1px solid rgba(197, 208, 230, 0.14); }
+    #preview header span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
+    #preview button { font: inherit; font-size: 12px; color: inherit; background: transparent; border: 1px solid rgba(197, 208, 230, 0.24); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+    #preview .preview-stage { position: relative; flex: 1; width: 100%; }
+    #preview iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
+    #preview iframe[data-ready="1"] { visibility: visible; }
+    html[data-theme="light"] #preview { background: #f8f9fc; color: #1e2433; border-color: rgba(30, 36, 51, 0.16); }
+    html[data-theme="light"] #preview header { border-bottom-color: rgba(30, 36, 51, 0.12); }
+    html[data-theme="light"] #preview button { border-color: rgba(30, 36, 51, 0.22); }
   </style>
 </head>
 <body>
@@ -68,6 +72,7 @@
       <button type="button" id="preview-restart">Restart</button>
       <button type="button" id="preview-close">Close</button>
     </header>
+    <div class="preview-stage" id="preview-stage"></div>
   </section>
   <script src="haxeon-host.js"></script>
   <script type="module">
@@ -268,36 +273,54 @@
       }
     })();
 
-    // A UI program runs in its own frame with its own native host; a fresh frame per boot leaves nothing behind.
+    // A UI program runs in its own frame with its own native host; double-buffer swaps so re-runs never flash black.
     const preview = document.querySelector("#preview");
+    const previewStage = document.querySelector("#preview-stage");
     const previewTitle = document.querySelector("#preview-title");
     let previewFrame = null;
+    let pendingPreviewFrame = null;
     let previewWasm = null;
 
     function bootPreview() {
-      previewFrame?.remove();
-      previewFrame = document.createElement("iframe");
-      previewFrame.title = "Running UI program";
-      previewFrame.sandbox = "allow-scripts allow-same-origin";
-      previewFrame.src = "./preview.html";
-      previewTitle.textContent = "Starting preview…";
-      preview.append(previewFrame);
+      pendingPreviewFrame?.remove();
+      const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+      const frame = document.createElement("iframe");
+      frame.title = "Running UI program";
+      frame.sandbox = "allow-scripts allow-same-origin";
+      frame.src = `./preview.html?theme=${theme}`;
+      pendingPreviewFrame = frame;
+      previewTitle.textContent = previewFrame ? "Restarting preview…" : "Starting preview…";
+      previewStage.append(frame);
       preview.hidden = false;
     }
 
     function closePreview() {
       preview.hidden = true;
+      pendingPreviewFrame?.remove();
+      pendingPreviewFrame = null;
       previewFrame?.remove();
       previewFrame = null;
     }
 
-    function handlePreviewMessage(data) {
-      if (data.state === "listening") {
-        const theme = document.documentElement.dataset.theme || "dark";
-        previewFrame.contentWindow.postMessage({ type: "boot-ui", wasmBytes: previewWasm, theme }, location.origin);
-      } else if (data.state === "ready") {
+    function handlePreviewMessage(source, data) {
+      const isPending = pendingPreviewFrame && source === pendingPreviewFrame.contentWindow;
+      const isCurrent = previewFrame && source === previewFrame.contentWindow;
+      if (!isPending && !isCurrent) return;
+      if (data.state === "listening" && isPending) {
+        const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+        pendingPreviewFrame.contentWindow.postMessage({ type: "boot-ui", wasmBytes: previewWasm, theme }, location.origin);
+      } else if (data.state === "ready" && isPending) {
+        const oldFrame = previewFrame;
+        previewFrame = pendingPreviewFrame;
+        pendingPreviewFrame = null;
+        previewFrame.dataset.ready = "1";
+        oldFrame?.remove();
         previewTitle.textContent = "Live preview";
       } else if (data.state === "failed") {
+        if (isPending) {
+          pendingPreviewFrame.remove();
+          pendingPreviewFrame = null;
+        }
         previewTitle.textContent = data.message || "The UI program failed";
         previewTitle.title = previewTitle.textContent;
         deliverToGuest({ type: "toast", text: previewTitle.textContent });
@@ -401,13 +424,16 @@
 
     window.addEventListener("message", (event) => {
       if (event.origin !== location.origin) return;
-      if (previewFrame && event.source === previewFrame.contentWindow) {
-        if (event.data && event.data.type === "ui-preview") handlePreviewMessage(event.data);
+      if (event.data && event.data.type === "ui-preview") {
+        handlePreviewMessage(event.source, event.data);
         return;
       }
       if (event.data && event.data.type === "haxeon-theme" && guestExports) {
         const isLight = event.data.theme === "light";
-        document.documentElement.dataset.theme = isLight ? "light" : "dark";
+        const theme = isLight ? "light" : "dark";
+        document.documentElement.dataset.theme = theme;
+        previewFrame?.contentWindow?.postMessage({ type: "preview-theme", theme }, location.origin);
+        pendingPreviewFrame?.contentWindow?.postMessage({ type: "preview-theme", theme }, location.origin);
         guestExports["Main.setTheme"](isLight ? 1 : 0);
         hostEmscripten?.haxeonWake?.();
       }

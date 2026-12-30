@@ -61,6 +61,34 @@ class PlaygroundFile {
 		this.lastCommittedText = code;
 		this.readOnly = readOnly;
 		this.fullUri = fullUri;
+		foldLeadingImports(code);
+	}
+
+	/** Collapses a leading block of 4+ import lines on open so the app code starts near the top of the editor. */
+	function foldLeadingImports(code:String):Void {
+		final lines = code.lines();
+		if (lines.length < 5)
+			return;
+		var firstImport = -1;
+		var lastImport = -1;
+		for (line in 0...lines.length) {
+			final trimmed = lines[line].trim();
+			if (trimmed.isEmpty() && firstImport < 0)
+				continue;
+			if (trimmed.startsWith("package ") && firstImport < 0)
+				continue;
+			if (trimmed.startsWith("import ")) {
+				if (firstImport < 0)
+					firstImport = line;
+				lastImport = line;
+			} else {
+				break;
+			}
+		}
+		if (firstImport >= 0 && lastImport - firstImport + 1 >= 4) {
+			collapsedFolds = [TextFoldRange(firstImport, lastImport)];
+			collapsedFoldsRevision = 1;
+		}
 	}
 
 	public function uri():String
