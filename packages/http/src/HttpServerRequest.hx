@@ -16,6 +16,7 @@ import nativekit.ffi.NativeKitNetTypes.HttpServerStreamOptions;
 import nativekit.ffi.NativeKitNetTypes.NativeHttpHeader;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
 import std.bytes.Bytes;
+import std.bytes.BytesView;
 
 /**
  * One incoming HTTP/1.1 request received by `HttpServer`. Inspect metadata, pull request body chunks with backpressure,
@@ -26,6 +27,8 @@ import std.bytes.Bytes;
  */
 class HttpServerRequest {
 	static inline final ReadChunk = 16384;
+	/** What `onBodyView` reads at a time: all that NativeKit holds of a body by default (`bodyBufferBytes`). */
+	static inline final ViewChunk = 65536;
 
 	/** The bytes of one header's entry in `headerTable`. */
 	static inline final HeaderEntry = 32;
@@ -86,6 +89,12 @@ class HttpServerRequest {
 	var scratch:Null<Bytes> = null;
 	var bodyEnded = false;
 	var bodyHandler:Null<(Bytes, Bool) -> Void> = null;
+	/** What `onBodyView` registered, in place of `bodyHandler`. */
+	var viewHandler:Null<(BytesView, Bool) -> Void> = null;
+	/** What the chunks `viewHandler` is lent are read into: not `scratch`, which `readBodyChunk` may fill meanwhile. */
+	var viewBuffer:Null<Bytes> = null;
+	/** Whether `viewHandler` has a view of `viewBuffer`, which nothing may read into until it returns. */
+	var lending = false;
 	var drainHandler:Null<() -> Void> = null;
 	var closeHandler:Null<(NativeResult) -> Void> = null;
 	var closed = false;
@@ -151,9 +160,25 @@ class HttpServerRequest {
 		return HttpText.decode(headerTable, headerTable.getInt32(entry), headerTable.getInt32(entry + 8));
 	}
 
-	/** Registers `handler(chunk, eof)` to pull request body chunks as they arrive and immediately drains any buffered bytes. */
+	/**
+	 * Registers `handler(chunk, eof)` to pull request body chunks as they arrive and immediately drains any buffered bytes.
+	 * Each chunk is a copy of its own, which may be kept. It takes the place of `onBodyView`.
+	 */
 	public function onBodyData(escaping handler:(Bytes, Bool) -> Void):Void {
 		bodyHandler = handler;
+		viewHandler = null;
+		bodyEnded = false;
+		drainBody();
+	}
+
+	/**
+	 * As `onBodyData`, but each chunk is lent: a view of a buffer the request reads every chunk into, so that a body of any
+	 * size is read without an allocation or a copy for each. A view is good until `handler` returns; `toBytes()` or `copyTo`
+	 * keeps what is needed longer. It takes the place of `onBodyData`.
+	 */
+	public function onBodyView(escaping handler:(BytesView, Bool) -> Void):Void {
+		viewHandler = handler;
+		bodyHandler = null;
 		bodyEnded = false;
 		drainBody();
 	}
@@ -168,7 +193,8 @@ class HttpServerRequest {
 
 	/** Reads up to `maxBytes` currently buffered request body bytes without blocking (`null` means would-block; 0-length bytes means EOF). */
 	public function readBodyChunk(maxBytes:Int = ReadChunk):Result<Null<Bytes>, NativeKitError> {
-		var buffer = maxBytes == ReadChunk ? (scratch ?? (scratch = Bytes.alloc(readSize()))) : Bytes.alloc(maxBytes);
+		var buffer = maxBytes == ReadChunk
+			? (scratch ?? (scratch = Bytes.alloc(readSize(ReadChunk)))) : Bytes.alloc(maxBytes);
 		var read = NativeKitNet.nk_http_server_body_read(handle, buffer, buffer.length);
 		if (read.status == NativeResult.HttpWouldBlock)
 			return Ok(null);
@@ -178,9 +204,9 @@ class HttpServerRequest {
 		return Ok(count <= 0 ? Bytes.alloc(0) : buffer.sub(0, count));
 	}
 
-	/** The bytes to read at a time: no more than the body has, where that is known. At least one, as zero reads nothing. */
-	function readSize():Int
-		return contentLength >= 0 && contentLength < ReadChunk ? contentLength.toInt().max(1) : ReadChunk;
+	/** The bytes to read at a time: `most`, or what the body has where that is less. At least one, as zero reads nothing. */
+	function readSize(most:Int):Int
+		return contentLength >= 0 && contentLength < most ? contentLength.toInt().max(1) : most;
 
 	/** Sends a complete HTTP response with optional `body` and `headers`. */
 	public function respond(statusCode:Int, ?body:Bytes,
@@ -305,10 +331,17 @@ class HttpServerRequest {
 
 	internal function drainBody():Void {
 		// The body's end can be read before NativeKit's event for it comes, which then has nothing more to tell.
-		if (closed || bodyEnded || bodyHandler == null)
+		if (closed || bodyEnded)
+			return;
+		if (viewHandler != null) {
+			drainViews();
+			return;
+		}
+		if (bodyHandler == null)
 			return;
 		var handler = bodyHandler;
-		while (!closed) {
+		// `bodyEnded` is also what a handler that registered another may find, when that one has read the rest.
+		while (!closed && !bodyEnded) {
 			switch readBodyChunk() {
 				case Ok(null): return;
 				case Ok(chunk):
@@ -323,6 +356,29 @@ class HttpServerRequest {
 				case Err(_):
 					return;
 			}
+		}
+	}
+
+	/** `drainBody` for `viewHandler`. */
+	function drainViews():Void {
+		// A handler that polls for events comes back here: the drain that lent it its view goes on when it returns.
+		if (lending)
+			return;
+		var buffer = viewBuffer ?? (viewBuffer = Bytes.alloc(readSize(ViewChunk)));
+		lending = true;
+		defer lending = false;
+		while (!closed && !bodyEnded) {
+			// Asked each time, as a handler may register another.
+			var handler = viewHandler;
+			if (handler == null)
+				break;
+			var read = NativeKitNet.nk_http_server_body_read(handle, buffer, buffer.length);
+			// Nothing more for now, or the request failed, which its close tells.
+			if (read.status != NativeResult.Ok)
+				return;
+			var count = read.out_read.toInt();
+			bodyEnded = count <= 0;
+			handler(buffer.view(0, bodyEnded ? 0 : count), bodyEnded);
 		}
 	}
 

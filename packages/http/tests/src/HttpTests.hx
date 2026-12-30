@@ -216,6 +216,44 @@ import std.thread.Thread;
 		Expect.equal(closes, rounds);
 	});
 
+/** `onBodyView` lends every byte of a body once, in order, and tells its end once; a handler may poll while it has a view. */
+@:test function httpServerLendsBodyViews():Void
+	withServer((events, server) -> {
+		var ends = 0, depth = 0;
+		server.onRequest(request -> {
+			var received = new BytesBuffer();
+			request.onBodyView((chunk, eof) -> {
+				Expect.equal(++depth, 1);
+				var first = chunk.isEmpty() ? 0 : chunk.get(0);
+				_ = events.poll();
+				// The view still has its own bytes.
+				if (!chunk.isEmpty())
+					Expect.equal(chunk.get(0), first);
+				var copy = chunk.toBytes();
+				received.addBytes(copy, 0, copy.length);
+				depth--;
+				if (!eof)
+					return;
+				ends++;
+				_ = request.respondText(200, received.getBytes().toString());
+			});
+		});
+		var rounds = 24;
+		for (round in 0...rounds) {
+			var size = [1, 16385, 65535, 65536, 65537, 300000][round % 6];
+			// A period that no read is a multiple of, so that a chunk out of place shows.
+			var body = "0123456789abcdefghijklmnopqrstuvwxyz".repeat((size / 36).toInt() + 1).utf8Bytes();
+			var text = body.text.slice(body.textIndex(0), body.textIndex(size));
+			var head = "POST / HTTP/1.1\r\nHost: h\r\nConnection: close\r\n";
+			var answer = exchangeRaw(events, server, Bytes.ofString(round % 2 == 0
+				? '${head}Content-Length: $size\r\n\r\n$text'
+				: '${head}Transfer-Encoding: chunked\r\n\r\n${Format.hex(size)}\r\n$text\r\n0\r\n\r\n'));
+			Expect.that(answer.endsWith('\r\n\r\n$text'), 'round $round of $size bytes');
+		}
+		while (events.poll()) {}
+		Expect.equal(ends, rounds);
+	});
+
 /** Threads answer with records of their own. */
 @:test function httpServerAnswersFromThreads():Void
 	withServer((events, server) -> {

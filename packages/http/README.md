@@ -39,6 +39,9 @@ function main():Void {
 - `onRequestAsync` handlers can `await`; one that throws answers 500 and tells `onError`. `onRequest` is for handlers that
   answer without waiting. A request is answered with `respond`, `respondText`, `respondFile`, or `beginStream` and `writeStream`
   or `sendSse`.
+- A request's body comes through `onBodyData`, as chunks that may be kept, or through `onBodyView`, which lends each chunk
+  as a `BytesView` of one reused buffer, good until the handler returns: the one to use to hash, parse or forward a large
+  upload without an allocation for each chunk. Neither reads more than the handler has taken in.
 - `onWebSocket(path, handler)` serves WebSockets: `receive`, `sendText` and `sendBinary` answer futures, `onMessage` and
   `onClose` are the handlers for programs that do not `await`.
 

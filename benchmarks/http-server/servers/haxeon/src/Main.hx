@@ -63,7 +63,7 @@ struct Greeting {
 
 function sumUpload(request:HttpServerRequest):Void {
 	var size = 0, sum = 0;
-	request.onBodyData((chunk, eof) -> {
+	request.onBodyView((chunk, eof) -> {
 		size += chunk.length;
 		for (index in 0...chunk.length)
 			sum = (sum + chunk.get(index)) & 0x7fffffff;
