@@ -129,17 +129,18 @@
 			"why": "Median warm `haxeon check` wall time interleaved with open `LspMain` after saving each Main.hx body edit."
 		},
 		"lsp_ui_warm_check_allocated_bytes": {
-			"value": 9890104,
+			"value": 10553496,
 			"tolerance": 0.05,
-			"why": "Median bytes allocated by the shared CompilerServer during a warm `haxeon check` interleaved with `LspMain`. Deterministic; catches session thrashing or redundant retyping between LSP Analyze/Query and `haxeon check`."
+			"why": "Median bytes allocated by the shared CompilerServer during a warm `haxeon check` interleaved with `LspMain`. Deterministic; catches session thrashing or redundant retyping between LSP Analyze/Query and `haxeon check`.",
+			"raise_reason": "frozen inputs moved to 7c1181dbd285: the old input 803056c763 no longer type-checks: the UTF-16 String members and stdlib/compat are gone"
 		},
 		"lsp_ui_lsp_peak_rss_bytes": {
-			"value": 280000000,
+			"value": 242532352,
 			"tolerance": 0.12,
 			"why": "Peak resident set (VmHWM) of the delegated `LspMain` process on the VM while checking and editing the full app + haxeon-ui workspace."
 		},
 		"lsp_ui_lsp_steady_rss_bytes": {
-			"value": 172363776,
+			"value": 132861952,
 			"tolerance": 0.12,
 			"why": "Steady resident set (VmRSS) of the delegated `LspMain` process at the end of warm edits; stays flat and low because check-session delegation never constructs a local LanguageService."
 		},
@@ -149,7 +150,7 @@
 			"why": "Peak resident set (VmHWM) of the shared `CompilerServer` check-session process serving both `haxeon check` and `LspMain` on the 576-module app + haxeon-ui workspace."
 		},
 		"lsp_ui_server_steady_rss_bytes": {
-			"value": 450300000,
+			"value": 382701568,
 			"tolerance": 0.12,
 			"why": "Steady resident set (VmRSS) of the shared `CompilerServer` check-session process at the end of interleaved warm edits."
 		},

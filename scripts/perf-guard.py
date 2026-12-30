@@ -280,7 +280,8 @@ def cli_request(project, package, entry, roots, stdlib, build_mode, sources=None
     `roots`, run from `project` without a terminal (build.provider.CompilerProvider, then compiler.driver.ReportStyle's
     presentation); writes the listing of its sources where the CLI does, at the output's side. `sources` are the manifest's
     when it lists them, else every `.hx` file under the roots, as the CLI collects them; `build_mode` is the CLI's
-    `--build-mode`. Change this with CompilerProvider: every request the guard measures is this one.
+    `--build-mode`. With `package` None the sources are outside any package (frozen_request). Change this with
+    CompilerProvider: every request the guard measures is this one.
 
     The guard's requests differ from the CLI's only in:
       verbosity   REPORTS: the reports the guard reads (driver allocation phases) come at the detailed level, which costs what a
@@ -296,7 +297,8 @@ def cli_request(project, package, entry, roots, stdlib, build_mode, sources=None
     with open(output + ".sources.txt", "w") as listing:
         listing.write("".join(path + "\n" for path in sources))
     return (["--target=hl", f"--build-mode={build_mode}", f"--output={output}", f"--entry={entry}",
-             f"--inputs-output={output}.inputs.json", f"--source-package={package}={project}"]
+             f"--inputs-output={output}.inputs.json"]
+            + ([f"--source-package={package}={project}"] if package else [])
             + [f"--root={root}" for root in roots]
             + [f"--sources-file={output}.sources.txt", f"--stdlib={stdlib}", f"--verbosity={verbosity}",
                "--diagnostic-format=full", "--color=never", f"--diagnostic-directory={project}"])
@@ -319,9 +321,10 @@ def program_roots(tree):
 
 
 def frozen_request(tree):
-    """The request for the frozen input at `tree` (a copy of it): the compiler's program as one package, in release mode, the
-    mode its baselines are taken in."""
-    return cli_request(tree, "compiler", INPUT_ENTRY, program_roots(tree),
+    """The request for the frozen input at `tree` (a copy of it): the compiler's program in release mode, the mode its baselines
+    are taken in, outside any package, as the compiler's own build and check_inputs compile it: it calls `internal` members of
+    the standard library, which no package may."""
+    return cli_request(tree, None, INPUT_ENTRY, program_roots(tree),
                        measured_stdlib(), "release", verbosity=REPORTS)
 
 
@@ -1651,8 +1654,8 @@ def live_apps(work):
                             lambda index: "times')" if index == 0 else f"times ({index})')",
                             (os.path.join("src", "Main.hx"), "static function options():UiHostOptions",
                              "static function options(?width:Int):UiHostOptions"), ("xvfb-run", "-a"),
-                            (theme_rel, "accent = light ? rgba(0.12,",
-                             "accent = light ? rgba(0.13,")))
+                            (theme_rel, "accent = light ? rgba(0.11,",
+                             "accent = light ? rgba(0.12,")))
     else:
         print("perf-guard: live ui: skipped (no xvfb-run)")
     return apps

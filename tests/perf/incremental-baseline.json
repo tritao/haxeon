@@ -2,16 +2,14 @@
 	"about": "scripts/perf-guard.py, incremental part: the compile server built in release mode from the checkout, compiling a copy of the frozen input (self-compile-baseline.json's input_revision) through cold, no-op, body-edit, signature-edit and late body-edit builds; and a development-mode session on the compile-speed benchmark's generated program at two sizes (the generated_ metrics). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"cold_allocated_bytes": {
-			"value": 6027329152,
+			"value": 5248763608,
 			"tolerance": 0.02,
-			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
+			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"first_noop_allocated_bytes": {
-			"value": 2748632,
+			"value": 2651304,
 			"tolerance": 0.02,
-			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement.",
-			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
+			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement."
 		},
 		"first_noop_stage_rewrites": {
 			"value": 0,
@@ -40,10 +38,9 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 121511328,
+			"value": 96216072,
 			"tolerance": 0.02,
-			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
-			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
+			"why": "A body-only edit of the entry module: deterministic for a given source tree."
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -67,34 +64,29 @@
 			"why": "Per-function transforms run after editing a function body. A stage can skip a transform when its summary proves the input passes through unchanged."
 		},
 		"signature_edit_allocated_bytes": {
-			"value": 1856982312,
+			"value": 1599429944,
 			"tolerance": 0.03,
-			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth.",
-			"raise_reason": "Wave 102-1 (0493f40d15) parallel memo-miss read-ahead and Wave 103-2 (d9363b6deb) IrLoopFieldCarry (+3.7% on 3,337-fn signature edit while cutting cold_allocated_bytes -3.7% and signature wall)"
+			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth."
 		},
 		"signature_edit_retyped_functions": {
-			"value": 3337,
+			"value": 2935,
 			"tolerance": 0.05,
-			"why": "The constructor's callers and what depends on them: deterministic; the slack absorbs new callers.",
-			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
+			"why": "The constructor's callers and what depends on them: deterministic; the slack absorbs new callers."
 		},
 		"signature_edit_invalidated_artifacts": {
-			"value": 2690,
+			"value": 2251,
 			"tolerance": 0.05,
-			"why": "Deterministic; the slack absorbs new callers.",
-			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
+			"why": "Deterministic; the slack absorbs new callers."
 		},
 		"signature_edit_stage_rewrites": {
-			"value": 43720,
+			"value": 36261,
 			"tolerance": 0.02,
-			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped.",
-			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
+			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped."
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 85848752,
+			"value": 64111856,
 			"tolerance": 0.02,
-			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
-			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
+			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,
@@ -107,7 +99,7 @@
 			"why": "As body_edit_stage_rewrites, after the signature edit."
 		},
 		"server_live_bytes": {
-			"value": 884998144,
+			"value": 771227648,
 			"tolerance": 0.03,
 			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte."
 		},
@@ -117,17 +109,17 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"late_server_live_bytes": {
-			"value": 883844710,
+			"value": 780455117,
 			"tolerance": 0.03,
 			"why": "As server_live_bytes, at the end of the last body edit after the signature edit: what a declaration change replaced must not stay held. It stands above server_live_bytes by the versions the session still holds, which is to come down."
 		},
 		"idle_server_live_bytes": {
-			"value": 580177101,
+			"value": 499646464,
 			"tolerance": 0.03,
 			"why": "As late_server_live_bytes, once the server found no request for its pause: it has then written its query store, and its functions read their IR bodies from the mapped segment instead of holding them packed (CompilerSession.saveAndEvictDeferred), and what holds no pointers has moved to mapped files (ColdArena). What a server costs a machine while nobody builds."
 		},
 		"idle_server_rss_bytes": {
-			"value": 838131712,
+			"value": 731820032,
 			"tolerance": 0.08,
 			"why": "The server's resident set (VmRSS) after that pause, the heap compacted and the mapped files' pages given back. What left the heap must leave memory too; runs differ by about 2%."
 		},

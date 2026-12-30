@@ -7,14 +7,16 @@
 			"why": "Serialized release HL module bytes for numeric (tight numeric loops (N-body gravity + spectral-norm float arrays)); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_numeric_hl_opcodes": {
-			"value": 674,
+			"value": 793,
 			"tolerance": 0.03,
-			"why": "Total lowered HL opcodes across all functions in numeric (EMITTED_CENSUS); guards instruction bloat."
+			"why": "Total lowered HL opcodes across all functions in numeric (EMITTED_CENSUS); guards instruction bloat.",
+			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_numeric_hl_registers": {
-			"value": 174,
+			"value": 180,
 			"tolerance": 0.03,
-			"why": "Total HL registers allocated across all functions in numeric (EMITTED_CENSUS); guards register pressure."
+			"why": "Total HL registers allocated across all functions in numeric (EMITTED_CENSUS); guards register pressure.",
+			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_numeric_hl_max_bytes": {
 			"value": 514,
@@ -52,9 +54,10 @@
 			"why": "Deterministic runtime heap bytes allocated during numeric runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},
 		"codegen_numeric_wasm_gc_bytes": {
-			"value": 7340,
+			"value": 7883,
 			"tolerance": 0.03,
-			"why": "Serialized release Wasm-GC module bytes for numeric; deterministic across machines."
+			"why": "Serialized release Wasm-GC module bytes for numeric; deterministic across machines.",
+			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_numeric_wasm_gc_max_bytes": {
 			"value": 862,
@@ -147,9 +150,10 @@
 			"why": "Serialized release HL module bytes for dispatch (closed-enum ADT matching, polymorphic interface dispatch across 4 implementors, and structural record updates); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_dispatch_hl_opcodes": {
-			"value": 499,
+			"value": 544,
 			"tolerance": 0.03,
-			"why": "Total lowered HL opcodes across all functions in dispatch (EMITTED_CENSUS); guards instruction bloat."
+			"why": "Total lowered HL opcodes across all functions in dispatch (EMITTED_CENSUS); guards instruction bloat.",
+			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_dispatch_hl_registers": {
 			"value": 135,
@@ -157,9 +161,10 @@
 			"why": "Total HL registers allocated across all functions in dispatch (EMITTED_CENSUS); guards register pressure."
 		},
 		"codegen_dispatch_hl_max_bytes": {
-			"value": 510,
+			"value": 629,
 			"tolerance": 0.05,
-			"why": "Encoded bytes of the largest single HL function in dispatch; catches pathological inlining or lowering growth."
+			"why": "Encoded bytes of the largest single HL function in dispatch; catches pathological inlining or lowering growth.",
+			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_dispatch_hl_max_regs": {
 			"value": 31,
@@ -197,9 +202,10 @@
 			"why": "Serialized release Wasm-GC module bytes for dispatch; deterministic across machines."
 		},
 		"codegen_dispatch_wasm_gc_max_bytes": {
-			"value": 908,
+			"value": 1092,
 			"tolerance": 0.05,
-			"why": "Encoded bytes of the largest single Wasm-GC function in dispatch (EMITTED_CENSUS)."
+			"why": "Encoded bytes of the largest single Wasm-GC function in dispatch (EMITTED_CENSUS).",
+			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_dispatch_wasm_gc_max_locals": {
 			"value": 14,
@@ -227,9 +233,10 @@
 			"why": "Total HL registers allocated across all functions in closures (EMITTED_CENSUS); guards register pressure."
 		},
 		"codegen_closures_hl_max_bytes": {
-			"value": 433,
+			"value": 458,
 			"tolerance": 0.05,
-			"why": "Encoded bytes of the largest single HL function in closures; catches pathological inlining or lowering growth."
+			"why": "Encoded bytes of the largest single HL function in closures; catches pathological inlining or lowering growth.",
+			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_closures_hl_max_regs": {
 			"value": 31,
@@ -287,9 +294,10 @@
 			"why": "Serialized release HL module bytes for collections (IntMap LRU cache + doubly-linked list, StringMap aggregation, Bytes buffer transform, and Array sorting); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_collections_hl_opcodes": {
-			"value": 1773,
+			"value": 1848,
 			"tolerance": 0.03,
-			"why": "Total lowered HL opcodes across all functions in collections (EMITTED_CENSUS); guards instruction bloat."
+			"why": "Total lowered HL opcodes across all functions in collections (EMITTED_CENSUS); guards instruction bloat.",
+			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_collections_hl_registers": {
 			"value": 391,
@@ -297,9 +305,10 @@
 			"why": "Total HL registers allocated across all functions in collections (EMITTED_CENSUS); guards register pressure."
 		},
 		"codegen_collections_hl_max_bytes": {
-			"value": 1003,
+			"value": 1132,
 			"tolerance": 0.05,
-			"why": "Encoded bytes of the largest single HL function in collections; catches pathological inlining or lowering growth."
+			"why": "Encoded bytes of the largest single HL function in collections; catches pathological inlining or lowering growth.",
+			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_collections_hl_max_regs": {
 			"value": 33,
@@ -337,9 +346,10 @@
 			"why": "Serialized release Wasm-GC module bytes for collections; deterministic across machines."
 		},
 		"codegen_collections_wasm_gc_max_bytes": {
-			"value": 1947,
+			"value": 2115,
 			"tolerance": 0.05,
-			"why": "Encoded bytes of the largest single Wasm-GC function in collections (EMITTED_CENSUS)."
+			"why": "Encoded bytes of the largest single Wasm-GC function in collections (EMITTED_CENSUS).",
+			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_collections_wasm_gc_max_locals": {
 			"value": 20,
@@ -357,9 +367,10 @@
 			"why": "Sum of serialized release HL module bytes across all 5 codegen workloads (regression guard)."
 		},
 		"codegen_total_hl_opcodes": {
-			"value": 3765,
+			"value": 4021,
 			"tolerance": 0.02,
-			"why": "Sum of lowered HL opcodes across all 5 codegen workloads (regression guard)."
+			"why": "Sum of lowered HL opcodes across all 5 codegen workloads (regression guard).",
+			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_total_hl_dyn_box_ops": {
 			"value": 0,
