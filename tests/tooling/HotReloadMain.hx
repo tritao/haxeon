@@ -711,7 +711,7 @@ class HotReloadMain {
 		for (step in [
 			{
 				label: "reaching Format.hex",
-				body: "if (Keep.shape == null) Keep.shape = new Shape(); return Keep.shape.area() + Format.hex(255).length;",
+				body: "if (Keep.shape == null) Keep.shape = new Shape(); return Keep.shape.area() + Format.hex(255).byteLength();",
 				expected: 3
 			},
 			{
@@ -971,7 +971,7 @@ class HotReloadMain {
 	static function testAppendedFloatAndStringSymbols():Void {
 		var compiler = liveCompiler();
 		function source(step:Int):String
-			return 'function main():Int { var f:Float = ${step}.25; var s = "symbol-$step"; return (f > $step ? $step : 0) + s.length + ${1000 + step}; }';
+			return 'function main():Int { var f:Float = ${step}.25; var s = "symbol-$step"; return (f > $step ? $step : 0) + s.byteLength() + ${1000 + step}; }';
 		compiler.update("Main.hx", source(0));
 		var initial = compiler.compile("Main"),
 			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().toBytes(),

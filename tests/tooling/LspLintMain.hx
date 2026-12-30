@@ -1260,7 +1260,7 @@ class LspLintMain {
 	static function createTempDir(prefix:String):String {
 		var dir = Paths.join(["/tmp", prefix + "-" + ValueText.of(Math.trunc(Clock.unixTime() * 1000000))]);
 		HostFiles.createDirectory(dir);
-		return dir;
+		return Paths.normalize(HostFiles.fullPath(dir));
 	}
 
 	static function assertTrue(condition:Bool, message:String):Void {

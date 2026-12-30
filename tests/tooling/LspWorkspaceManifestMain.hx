@@ -160,6 +160,8 @@ class LspWorkspaceManifestMain {
 				'version = 1\n\n[package]\nname = "$name"\n\n[dependencies]\nshared = { workspace = true }\n');
 			write(app(name), source(name));
 		}
+		// Reclaim garbage from earlier mains in a shared TestMains worker so ambient heap cannot trip configurationHeapBudget before line 255.
+		std.memory.Collector.collectFully();
 		var service = new CountingLanguageService("stdlib", null, true),
 			protocol = LspProtocol.over(service, false),
 			sequence = 0;
