@@ -16,10 +16,9 @@ import haxeon.ui.widgets.text.TextEditorLayout.VisibleSegment;
  * Manages the bounded inline-hint layout cache and `U+FFFC` mid-line inlay projections
  * for a single `TextEditorLayout`.
  */
-@:access(haxeon.ui.widgets.text.TextEditorLayout)
 internal class TextEditorInlays implements Disposable {
-	static inline var maxCachedLayouts:Int = 128;
-	static inline var pillPadX:Float = 4.0;
+	static inline final maxCachedLayouts:Int = 128;
+	static inline final pillPadX:Float = 4.0;
 
 	final scratch:Array<TextInlineHint> = [];
 	final layouts:Map<InlineHintKey, InlineHintCached> = [];
@@ -94,7 +93,7 @@ internal class TextEditorInlays implements Disposable {
 		owner.measureSegment(seg, vis.layout);
 		owner.map.refresh(vis.index);
 		owner.clearRangeGeometryCache();
-		owner.geometryRevision++;
+		owner.bumpGeometryRevision();
 		return (seg.height - oldHeight).abs() > 0.01;
 	}
 
@@ -151,7 +150,7 @@ internal class TextEditorInlays implements Disposable {
 		owner.measureSegment(seg, vis.layout);
 		owner.map.refresh(vis.index);
 		owner.clearRangeGeometryCache();
-		owner.geometryRevision++;
+		owner.bumpGeometryRevision();
 		return (seg.height - oldHeight).abs() > 0.01;
 	}
 
@@ -162,9 +161,10 @@ internal class TextEditorInlays implements Disposable {
 		final provider = owner.inlineHintProvider;
 		var heightChanged = false;
 		if (provider == null) {
-			for (vis in visibleList)
+			for (vis in visibleList) {
 				if (restorePlainSegment(owner, vis))
 					heightChanged = true;
+			}
 			return heightChanged;
 		}
 		final hintStyle = owner.textStyle.withFontSize((owner.textStyle.fontSize * 0.85).max(10.0));
@@ -189,7 +189,7 @@ internal class TextEditorInlays implements Disposable {
 					scratch.push(hint);
 				}
 				if (!sorted && scratch.length > 1)
-					scratch.sort((a, b) -> a.offset - b.offset);
+					scratch.sort((a, b) -> std.Comparison.compare(a.offset, b.offset));
 			}
 			final hintCount = scratch.length;
 			var hi = 0;
@@ -267,9 +267,10 @@ internal class TextEditorInlays implements Disposable {
 				final pillHeight = (lineHeight - 2.0).max(12.0);
 				final pillTop = lineTop + (lineHeight - pillHeight) * 0.5;
 				final cached = layoutFor(owner, entry.hint.text, entry.hint.color);
-				if (entry.hint.background.alpha > 0.0)
+				if (entry.hint.background.alpha > 0.0) {
 					canvas.fillRoundedRect(Rect(pillX, pillTop, entry.pillWidth, pillHeight), 3.5,
 						entry.hint.background);
+				}
 				final textY = pillTop + (pillHeight - cached.metrics.height) * 0.5;
 				canvas.drawText(cached.layout, pillX + pillPadX, textY);
 			}
