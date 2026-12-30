@@ -155,9 +155,14 @@ class RunnerTest(unittest.TestCase):
                 run.port_hlc_arrays(Path(tmp))
 
     def test_csharp_builds(self):
-        _, cmd, files = self.commands("csharp-aot")
-        self.assertEqual(cmd, ["WORK/pub/app"])
-        self.assertIn("<PublishAot>true</PublishAot><IlcInstructionSet>avx<", files["app.csproj"])
+        with patch.object(run.platform, "machine", return_value="x86_64"):
+            _, cmd, files = self.commands("csharp-aot")
+            self.assertEqual(cmd, ["WORK/pub/app"])
+            self.assertIn("<PublishAot>true</PublishAot><IlcInstructionSet>avx<", files["app.csproj"])
+        with patch.object(run.platform, "machine", return_value="aarch64"):
+            _, _, files = self.commands("csharp-aot")
+            self.assertIn("<PublishAot>true</PublishAot>", files["app.csproj"])
+            self.assertNotIn("IlcInstructionSet", files["app.csproj"])
         _, _, files = self.commands("csharp-aot", "lru")
         self.assertNotIn("IlcInstructionSet", files["app.csproj"])
         _, cmd, files = self.commands("csharp")
