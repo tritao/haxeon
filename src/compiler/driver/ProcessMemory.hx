@@ -186,20 +186,13 @@ class ProcessMemory {
 	public static function editorHasGarbage():Bool
 		return Collector.allocatedBytes() - allocatedAtRequestEnd >= EDITOR_GARBAGE_BYTES;
 
-	/** Whether `whileEditorIdle` has memory or parked worker threads to release once no message arrives for a moment. */
-	public static function editorNeedsIdleCleanup():Bool
-		return editorHasGarbage() || Parallel.hasWorkers();
-
 	/**
 	 * Gives back what the last requests and the background work left in a language server's heap, once no message has come for a
 	 * moment (`LspDispatcher`): most of what opening a workspace or indexing it allocates is garbage right after, over pages that
-	 * each keep a little of the session. The worker pool is stopped first, as in `betweenRequests`; when only parked workers
-	 * remain below the garbage threshold, they are released without a collection.
+	 * each keep a little of the session. The worker pool is stopped first, as in `betweenRequests`.
 	 */
 	public static function whileEditorIdle():Void {
 		Parallel.releaseWorkers();
-		if (!editorHasGarbage())
-			return;
 		Collector.compactFreeing(IDLE_COPY_LIMIT_BYTES, EDITOR_COMPACT_LEAST_FREED_BYTES, 0);
 		Collector.trim();
 		QueryStoreFiles.evictMapped();

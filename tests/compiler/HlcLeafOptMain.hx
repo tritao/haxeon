@@ -18,14 +18,6 @@ class HlcLeafOptMain {
 @:hlNative("haxeon_runtime", "__string_is_space")
 extern function isSpace(s:String, pos:Int):Bool;
 
-class Box {
-	public var value:Int;
-
-	public function new(value:Int) {
-		this.value = value;
-	}
-}
-
 class Main {
 	static function mayThrow(x:Int):Int {
 		if (x < 0) throw "neg";
@@ -84,37 +76,10 @@ class Main {
 		return popped ?? 0;
 	}
 
-	static function coldAllocation(x:Int):Int {
-		if (x < 0) {
-			var box = new Box(x);
-			kept = box;
-			return box.value;
-		}
-		return x;
-	}
-
-	static function twoAllocations(x:Int):Int {
-		var first = new Box(x), second = new Box(x + 1);
-		kept = first;
-		kept = second;
-		return first.value + second.value;
-	}
-
-	static function loopAllocation(n:Int):Int {
-		var i = 0;
-		while (i < n) {
-			kept = new Box(i);
-			i++;
-		}
-		return i;
-	}
-
-	static var kept:Null<Box> = null;
-
 	static function main():Int {
 		var arr = [1, 2, 3];
 		return tryWithLoop(5) + tryWithCatchPhi(3) + stringOps("haxeon", "haxeon", 0)
-			+ mathAndInt64(2.5, 4.0, 0, 1) + arrayOps(arr) + coldAllocation(1) + twoAllocations(2) + loopAllocation(3);
+			+ mathAndInt64(2.5, 4.0, 0, 1) + arrayOps(arr);
 	}
 }
 ';
@@ -168,8 +133,6 @@ class Main {
 		expect(mergeVolatile >= 1,
 			'tryWithCatchPhi should keep catch-reachable phi volatile, got $mergeVolatile:\n$mergeFn');
 
-		checkThreadHoisting();
-
 		// Verify CUnitCache restart + --check-reuse produces byte-identical C.
 		var store = cold.state.queries.save("hlc-leaf-opt", true).bytes();
 		var restarted = makeCompiler([store]);
@@ -186,27 +149,6 @@ class Main {
 		}
 
 		println("HlcLeafOptMain: OK");
-	}
-
-	/** The thread info is fetched in the prologue only when two allocations or a loop can share it. */
-	static function checkThreadHoisting():Void {
-		var compiler = makeCompiler();
-		compiler.options = new CompileOptions({inlineAllocation: true, inlining: false});
-		compiler.update("Main.hx", SOURCE);
-		var mainC = requireFile(compiler.compile("Main").artifact.c().files, "Main.c");
-		var hoist = "_hl_t = hl_inline_hoisted_thread()";
-
-		var cold = extractFunction(mainC, "coldAllocation");
-		expect(!cold.contains("_hl_t"), 'a single allocation outside loops should not hoist the thread info:\n$cold');
-		expect(cold.contains("hlc_new_sized(") || cold.contains("hlc_new_prefix("),
-			'coldAllocation should allocate inline:\n$cold');
-
-		for (name in ["twoAllocations", "loopAllocation"]) {
-			var fn = extractFunction(mainC, name);
-			expect(fn.contains(hoist), '$name should hoist the thread info:\n$fn');
-			expect(fn.contains("hlc_new_sized_t(_hl_t,") || fn.contains("hlc_new_prefix_t(_hl_t,"),
-				'$name should pass the hoisted thread info:\n$fn');
-		}
 	}
 
 	static function makeCompiler(?segments:Array<std.bytes.Bytes>):Compiler {

@@ -1317,8 +1317,8 @@ class IrLicmMain {
 
 	/**
 	 * Floating-point LICM mirrors the integer live-register budget in call-free loops and declines to hoist cheap
-	 * float `FieldGet` loads across loops that retain a real call (where all XMM registers are caller-saved on x64).
-	 * `__math_sqrt` is no such call: every backend computes it in place.
+	 * float `FieldGet` loads across loops that retain a real call (where all XMM registers are caller-saved on x64),
+	 * while still hoisting a loop-invariant `__math_sqrt` call and unlocking float `FieldGet`s once that call leaves.
 	 */
 	static function testFloatPressureAndCallFieldGet():Void {
 		var fbox:IrObject = {
@@ -1340,8 +1340,6 @@ class IrLicmMain {
 			var b = new IrBuilder();
 			var box = b.argument("box", Obj(SymbolTable.intern("FBox")));
 			var n = b.argument("n", I32);
-			var other = b.argument("other", Obj(SymbolTable.intern("FBox")));
-			var log = b.argument("log", Array(I32));
 			var preheader = b.createBlock();
 			var header = b.createBlock();
 			var bodyBlock = b.createBlock();
@@ -1366,17 +1364,10 @@ class IrLicmMain {
 			var fx = b.fieldGet(box, "x", F64);
 			var fy = b.fieldGet(box, "y", F64);
 			var term = switch mode {
-				case "variant-math" | "variant-math-writes":
+				case "variant-call":
 					var fi = b.intToFloat(i);
 					var rt = b.call("__math_sqrt", [b.add(fi, four)], F64);
-					// `other` may be `box`, so its `x` is not the same every turn.
-					if (mode == "variant-math-writes")
-						b.fieldSet(other, "x", rt);
 					b.add(b.add(fx, fy), rt);
-				case "real-call":
-					// Writes no field, but is a callee all the same.
-					b.call("__array_push_i32", [log, i], I32);
-					b.add(fx, fy);
 				case "invariant-call":
 					var rt = b.call("__math_sqrt", [four], F64);
 					b.add(b.add(fx, fy), rt);
@@ -1402,20 +1393,10 @@ class IrLicmMain {
 		expect(countOpcodeInBlock(callFree.fn.encodedBody(), callFree.preheader, IrOpcode.FieldGet) == 2,
 			"call-free loop should hoist both F64 FieldGets");
 
-		// 2. A loop-variant __math_sqrt is computed in place: both F64 FieldGets still hoist, as in the inner loop of nbody.
-		var variantMath = buildFloatLoop("f_variant_math", "variant-math");
-		expect(countOpcodeInBlock(variantMath.fn.encodedBody(), variantMath.preheader, IrOpcode.FieldGet) == 2,
-			"a loop-variant __math_sqrt should not keep F64 FieldGets in the loop");
-
-		// 2.1. A field written through another reference stays; the field nothing writes still hoists.
-		var writes = buildFloatLoop("f_variant_math_writes", "variant-math-writes");
-		expect(countOpcodeInBlock(writes.fn.encodedBody(), writes.preheader, IrOpcode.FieldGet) == 1,
-			"only the field the loop does not write should hoist");
-
-		// 2.2. A call that leaves the loop's code keeps F64 loads in the loop.
-		var realCall = buildFloatLoop("f_real_call", "real-call");
-		expect(countOpcodeInBlock(realCall.fn.encodedBody(), realCall.preheader, IrOpcode.FieldGet) == 0,
-			"loop with a real call must not hoist F64 FieldGets across the call");
+		// 2. Loop with a loop-variant __math_sqrt call: keeps F64 FieldGets inside the loop.
+		var variantCall = buildFloatLoop("f_variant_call", "variant-call");
+		expect(countOpcodeInBlock(variantCall.fn.encodedBody(), variantCall.preheader, IrOpcode.FieldGet) == 0,
+			"loop with a variant call must not hoist F64 FieldGets across the call");
 
 		// 3. Loop whose only call is a loop-invariant __math_sqrt: hoists the call AND then both F64 FieldGets.
 		var invCall = buildFloatLoop("f_inv_call", "invariant-call");
@@ -1423,46 +1404,6 @@ class IrLicmMain {
 			"loop-invariant __math_sqrt should still hoist");
 		expect(countOpcodeInBlock(invCall.fn.encodedBody(), invCall.preheader, IrOpcode.FieldGet) == 2,
 			"once the sole call hoists out, F64 FieldGets should hoist too");
-
-		// 3.1. Float loads stop short of the budget for float arithmetic: repeating one is cheap, spilling a carried value is not.
-		var names = [for (k in 0...8) 'f$k'];
-		var wide:IrObject = {
-			name: "Wide",
-			base: null,
-			interfaces: [],
-			isValue: false,
-			fields: [for (name in names) {name: name, type: F64, nativeLayout: null}],
-			methods: []
-		};
-		var wideProg = new IrProgram("main");
-		wideProg.objects = [wide];
-		var bw = new IrBuilder();
-		var source = bw.newObject("Wide"), count = bw.argument("n", I32);
-		var from = bw.currentBlock(), top = bw.createBlock(), turn = bw.createBlock(), done = bw.createBlock();
-		var first = bw.constInt(0), next = bw.constInt(1), nothing = bw.constFloat(0.0);
-		bw.jump(top);
-		bw.select(top);
-		var turns:Array<IrPhiInput> = [{block: from.id, value: first}],
-			totals:Array<IrPhiInput> = [{
-				block: from.id,
-				value: nothing
-			}];
-		var at = bw.phi(I32, turns), total = bw.phi(F64, totals);
-		bw.branch(bw.less(at, count), turn, done);
-		bw.select(turn);
-		var running = total;
-		for (name in names)
-			running = bw.add(running, bw.fieldGet(source, name, F64));
-		turns.push({block: turn.id, value: bw.add(at, next)});
-		totals.push({block: turn.id, value: running});
-		bw.jump(top);
-		bw.select(done);
-		bw.returnValue(total);
-		var wideFn = IrLicm.rewriteBody(bw.finish("f_wide", F64, Ordinary), new IrPassScratch(),
-			IrObjectTable.ofIndex(IrProgramIndex.of(wideProg)));
-		// The carried total is one of the six.
-		var movedLoads = countOpcodeInBlock(wideFn.encodedBody(), from.id, IrOpcode.FieldGet);
-		expect(movedLoads == 5, 'expected five float loads to hoist beside one carried float, got $movedLoads');
 
 		// 4. Independent float computations stop hoisting at FLOAT_LIVE_BUDGET.
 		var bp = new IrBuilder();

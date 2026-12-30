@@ -285,23 +285,16 @@ class ModuleUnits {
 				|| (typed != null && typed.origin != null && typed.originKind != FunctionOriginKind.Specialization
 				&& (skip.exists(typed.origin) || (!settled && HelperRequests.originSubject(typed.origin) != null)))))
 				continue;
-			if (current == null && reach != null && unreached(name, typed, reach))
+			if (current == null && reach != null
+				&& !GeneratedNames.isSpecialization(name) && UnitKind.initializedClass(name) == null
+				&& typed?.originKind != FunctionOriginKind.Specialization
+				&& (typed == null || !ModuleFunctionEdges.shared(typed))
+				&& !reach.exists(LambdaName.outermost(typed?.origin ?? name)))
 				continue;
 			for (shape in opened.keys())
 				target.set(shape, true);
 		}
 	}
-
-	/**
-	 * Whether function `name` of a library module is one `reach` leaves out of the program: a declared function, or one made for
-	 * one, that `reach` does not have. Specializations, initializers and shared helpers are not reached by name.
-	 */
-	public static function unreached(name:String, typed:Null<compiler.types.TypedAst.TypedFunction>,
-			reach:Map<String, Bool>):Bool
-		return !GeneratedNames.isSpecialization(name) && UnitKind.initializedClass(name) == null
-			&& typed?.originKind != FunctionOriginKind.Specialization
-			&& (typed == null || !ModuleFunctionEdges.shared(typed))
-			&& !reach.exists(LambdaName.outermost(typed?.origin ?? name));
 
 	/** Gives `name` its opened structure shapes, or none when null. */
 	public function setOpenedStructures(name:String, opened:Null<Map<String, Bool>>):Void {

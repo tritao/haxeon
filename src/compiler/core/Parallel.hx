@@ -250,18 +250,6 @@ class Parallel {
 		#end
 	}
 
-	/** Whether any worker threads are currently parked in the shared pool. */
-	public static function hasWorkers():Bool {
-		#if wasm
-		return false;
-		#else
-		poolLock.acquire();
-		var active = pool.length > 0;
-		poolLock.release();
-		return active;
-		#end
-	}
-
 	/**
 	 * Ends all parked pool workers and waits until they have (`PoolWorker.awaitEnd`), so that no collection after scans their stacks
 	 * or keeps their TLS scratch: at memory boundaries, a phase's end, a request's.

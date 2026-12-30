@@ -18,7 +18,6 @@ import std.text.StringBuilder;
  */
 class WasmLinearTargetCache {
 	/** The cache of the session whose unit cache is `owner`: one session's is held at a time. */
-	@:processWide("caches one session's per-function rewrites keyed by its StoredBackendUnits owner")
 	static var held:Null<WasmLinearTargetCache> = null;
 
 	final owner:StoredBackendUnits;

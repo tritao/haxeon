@@ -35,15 +35,12 @@ class WasmBackend implements Backend {
 	 * hand decisions (scalar ABI, closure adapters, field flattening) to its module builder (`WasmLinearTargetIr`,
 	 * `WasmGcTargetIr`), and the builder emits that IR without rewriting it.
 	 */
-	public static function logical(cache:Null<WasmLinearTargetCache>):IrStageList
-		return new IrStageList("wasm-logical", [
-			new IrStage(IrStructureAccess.LATE_STAGE, structureAccess),
-			new IrStage("canonical-values",
-				(program, context) -> WasmLinearTargetCache.canonicalValues(program, cache,
-				context.options.checkReuse)),
-			new IrStage("array-factory", arrayFactory),
-			new IrStage("strip-instrumentation", stripInstrumentation)
-		]);
+	public static final logical:IrStageList = new IrStageList("wasm-logical", [
+		new IrStage(IrStructureAccess.LATE_STAGE, structureAccess),
+		new IrStage("canonical-values", canonicalValues),
+		new IrStage("array-factory", arrayFactory),
+		new IrStage("strip-instrumentation", stripInstrumentation)
+	]);
 
 	/** After the lane shapes are recorded: Wasm boxes every nullable and holds a shared reference as any Dynamic, and dynamic calls get their adapters. */
 	public static final erased:IrStageList = new IrStageList("wasm-erased", [
@@ -63,6 +60,12 @@ class WasmBackend implements Backend {
 			IrRuntimeFailure.declare(result.natives);
 		return result;
 	}
+
+	/** The session's cache of the build running its stages, or null (`WasmLinearTargetCache.canonicalValues`). */
+	static var targetCache:Null<WasmLinearTargetCache> = null;
+
+	static function canonicalValues(program:IrProgram, context:IrPipelineContext):IrProgram
+		return WasmLinearTargetCache.canonicalValues(program, targetCache, context.options.checkReuse);
 
 	static function arrayFactory(program:IrProgram, context:IrPipelineContext):IrProgram
 		return compiler.ir.passes.arrays.IrArrayFactory.physical(program);
@@ -164,7 +167,8 @@ class WasmBackend implements Backend {
 				target.referenceModel == Gc ? IrValueLaneTarget.WasmGc : IrValueLaneTarget.Wasm32);
 		passes.options = new compiler.CompileOptions({checkReuse: options.checkReuse == true});
 		var cache = target.referenceModel == Linear32 ? WasmLinearTargetCache.of(unitCache) : null;
-		program = logical(cache).run(program, passes);
+		targetCache = cache;
+		program = logical.run(program, passes);
 		// Capture lane shapes while nullable element/field types still retain their logical layout.
 		var scalarAccessors = target.referenceModel == Gc
 			? new compiler.backend.wasm.gc.WasmGcValueArrayAccessors(program) : null;

@@ -69,9 +69,6 @@ class CFunctionLower {
 	var lastPath = "";
 	var hasTry = false;
 	var functionResult = -1;
-
-	/** Whether the function's inline allocations pass the thread info its prologue fetched (`hoistsThread`). */
-	var hoistedThread = false;
 	final reachable:Array<Bool> = [];
 
 	/** The function's phis, by value id. */
@@ -367,9 +364,10 @@ class CFunctionLower {
 			var qualifier = catchUsed.has(array) ? " volatile" : "";
 			write('\tvbyte *$qualifier va$array = NULL; int$qualifier vs$array = 0;\n');
 		}
-		// The thread info the inline allocations read, fetched once (gc_inline.h) when that can save a fetch.
-		hoistedThread = hoistsThread();
-		if (hoistedThread)
+		// The thread info every inline allocation of the function reads, fetched once (gc_inline.h).
+		var allocates = false;
+		eachRow((_, row) -> allocates = allocates || allocatesInline(row));
+		if (allocates)
 			write("\thl_thread_info *_hl_t = hl_inline_hoisted_thread();\n");
 		var traps:Map<Int, Bool> = [];
 		eachRow((block, row) -> {
@@ -787,10 +785,7 @@ class CFunctionLower {
 		Pointer stores may read their previous value for the concurrent collector.
 		Any operation outside this list can observe the object or interrupt initialization. */
 	function inlineNew(row:Int, type:Int):String {
-		var args = '&${module.allocation(type, usage)},${typeAddress(type)}', name = structNameOf(type);
-		if (hoistedThread)
-			args = '_hl_t,$args';
-		var suffix = hoistedThread ? "_t" : "";
+		var args = '_hl_t,&${module.allocation(type, usage)},${typeAddress(type)}', name = structNameOf(type);
 		var object = body.output(row), next = body.nextRow(row), count = 0, bytes = 0;
 		while (next >= 0) {
 			switch body.opcode(next) {
@@ -815,23 +810,7 @@ class CFunctionLower {
 			next = body.nextRow(next);
 		}
 		return count == 0
-			? 'hlc_new_sized$suffix($args,sizeof($name))' : 'hlc_new_prefix$suffix($args,$name,f${count - 1},$bytes)';
-	}
-
-	/**
-	 * Whether the prologue fetches the thread info for the inline allocations: with two or more of them, or one inside a loop.
-	 * A single one outside loops fetches it where it is, so a call that does not reach it (a `throw new` on an error branch) pays
-	 * no TLS lookup, which is a call on Mach-O and in Windows DLLs.
-	 */
-	function hoistsThread():Bool {
-		var count = 0, block = -1;
-		eachRow((at, row) -> {
-			if (allocatesInline(row)) {
-				count++;
-				block = at;
-			}
-		});
-		return count > 1 || (count == 1 && graph.loopForest().loopOf(body.blockId(block)) >= 0);
+			? 'hlc_new_sized_t($args,sizeof($name))' : 'hlc_new_prefix_t($args,$name,f${count - 1},$bytes)';
 	}
 
 	/** Whether row `row` allocates inline (`inlineNew`), for what `collectRow` collects and `lowerRow` writes. */

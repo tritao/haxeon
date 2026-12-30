@@ -34,15 +34,12 @@ import std.bytes.Bytes;
  * Used by `Wasm32OnlyBackendRegistry` (e.g. `WebLspMain`) so dead backends are pruned naturally by reachability.
  */
 class WasmLinearBackend {
-	static function logical(cache:Null<WasmLinearTargetCache>):IrStageList
-		return new IrStageList("wasm-logical", [
-			new IrStage(IrStructureAccess.LATE_STAGE, structureAccess),
-			new IrStage("canonical-values",
-				(program, context) -> WasmLinearTargetCache.canonicalValues(program, cache,
-				context.options.checkReuse)),
-			new IrStage("array-factory", arrayFactory),
-			new IrStage("strip-instrumentation", stripInstrumentation)
-		]);
+	static final logical:IrStageList = new IrStageList("wasm-logical", [
+		new IrStage(IrStructureAccess.LATE_STAGE, structureAccess),
+		new IrStage("canonical-values", canonicalValues),
+		new IrStage("array-factory", arrayFactory),
+		new IrStage("strip-instrumentation", stripInstrumentation)
+	]);
 
 	static final erased:IrStageList = new IrStageList("wasm-erased", [
 		new IrStage("dynamic-erasure", dynamicErasure),
@@ -57,6 +54,12 @@ class WasmLinearBackend {
 			IrRuntimeFailure.declare(result.natives);
 		return result;
 	}
+
+	/** The session's cache of the build running its stages, or null (`WasmLinearTargetCache.canonicalValues`). */
+	static var targetCache:Null<WasmLinearTargetCache> = null;
+
+	static function canonicalValues(program:IrProgram, context:IrPipelineContext):IrProgram
+		return WasmLinearTargetCache.canonicalValues(program, targetCache, context.options.checkReuse);
 
 	static function arrayFactory(program:IrProgram, context:IrPipelineContext):IrProgram
 		return compiler.ir.passes.arrays.IrArrayFactory.physical(program);
@@ -78,7 +81,8 @@ class WasmLinearBackend {
 		var passes = new IrPipelineContext(TargetProfile.wasm, IrValueLaneTarget.Wasm32);
 		passes.options = new compiler.CompileOptions({checkReuse: options.checkReuse == true});
 		var cache = WasmLinearTargetCache.of(unitCache);
-		program = logical(cache).run(program, passes);
+		targetCache = cache;
+		program = logical.run(program, passes);
 		program = erased.run(program, passes);
 		return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options, null, cache), options, null,
 			target,

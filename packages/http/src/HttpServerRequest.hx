@@ -226,7 +226,7 @@ class HttpServerRequest {
 			contentType:String = "text/plain; charset=utf-8"):Result<Void, NativeKitError>
 		return answer(HttpTextReply.send(handle, statusCode, text, contentType), "HttpServerRequest.respondText");
 
-	/** Serves a local file on the I/O thread using zero-copy `sendfile` where supported, optionally honoring HTTP `Range`. */
+	/** Serves a local file on the I/O thread (`uv_fs_sendfile`), optionally honoring HTTP `Range`. */
 	public function respondFile(filePath:String, honorRange:Bool = true,
 			?contentType:String, ?responseHeaders:Array<HttpHeader>):Result<Void, NativeKitError> {
 		var options = HttpServerFileOptions();

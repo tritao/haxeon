@@ -433,8 +433,7 @@ class FrontendTypingPhase {
 			build.typedNew = typedNew;
 			context.state.lastBuild.anonymousTypes = typedNew.anonymousTypes;
 			var allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
-				typedResult.typedUnits, semanticAssembly.invalidated, semanticAssembly.owners,
-				semanticAssembly.wholeReach ?? semanticAssembly.knownReach, settledLazy,
+				typedResult.typedUnits, semanticAssembly.invalidated, semanticAssembly.owners, settledLazy,
 				semanticAssembly.unitsReach?.reached);
 			if (context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated))
 				verifyRestoredDeclarations(build, typedNew, allOpenedStructures);
@@ -546,8 +545,7 @@ class FrontendTypingPhase {
 				build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
 				context.frontendTypedFunctions = typedNew.functions.length;
 				allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
-					typedResult.typedUnits, semanticAssembly.invalidated, semanticAssembly.owners,
-					semanticAssembly.wholeReach ?? semanticAssembly.knownReach, false,
+					typedResult.typedUnits, semanticAssembly.invalidated, semanticAssembly.owners, false,
 					semanticAssembly.unitsReach?.reached);
 				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
 					allOpenedStructures);
@@ -738,7 +736,7 @@ class FrontendTypingPhase {
 		// A settled restart types no unit: its openings are those the restored units recorded (ADR 0040), resolved as typing's are,
 		// a library function's only while the program reaches it.
 		var settledOpened = collectAllOpenedStructures(context, names, settledTyped, [], [], semanticAssembly.owners,
-			null, true,
+			true,
 			semanticAssembly.unitsReach?.reached),
 			settledFacts = compiler.ir.pipeline.ProgramFacts.of(settledTyped, context.livePatching, settledOpened),
 			freshFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching, openedStructures),
@@ -1081,12 +1079,11 @@ class FrontendTypingPhase {
 	 * Collects all opened structure shapes from this build's typing and unchanged units in the session, resolving any generic
 	 * type-parameter openings (`$tparam:owner:param` + `$tinst:owner:param:shape`) into concrete shape names (ADR 0040). With
 	 * `unitsReach`, a library function's count only while the program reaches it: the prune, which removes the others, runs later.
-	 * `programReach` is what the program reaches when the edit can have stopped it reaching a library body, else null.
 	 */
 	static function collectAllOpenedStructures(context:CompilationContext, names:Array<String>,
 			typedNew:compiler.types.TypedAst.TypedProgram, typedUnits:Map<String, Bool>,
-			invalidated:Map<String, Bool>, owners:Map<String, String>, programReach:Null<Map<String, Bool>>,
-			settled:Bool = false, ?unitsReach:Map<String, Bool>):Map<String, Bool> {
+			invalidated:Map<String, Bool>, owners:Map<String, String>, settled:Bool = false,
+			?unitsReach:Map<String, Bool>):Map<String, Bool> {
 		if (context.livePatching)
 			return [];
 		var scope = context.session;
@@ -1097,8 +1094,7 @@ class FrontendTypingPhase {
 			for (entry in opened.keys())
 				typedOpened.set(entry, true);
 		if (!settled)
-			addKeptHelperOpenings(context, names, typedNew, typedUnits, invalidated, owners, programReach,
-				typedOpened);
+			addKeptHelperOpenings(context, names, typedNew, typedUnits, invalidated, owners, typedOpened);
 		if (scope != null && !context.options.checkReuse && !settled && unitsReach == null) {
 			var cache = scope.openedStructuresCache;
 			if (cache != null && SessionState.sameDependencies(cache.moduleOrder, names)) {
@@ -1291,12 +1287,11 @@ class FrontendTypingPhase {
 	 * Adds to `target` what the kept shared helpers open that something which stays still uses (`ModuleFunctionEdges.stillCalled`).
 	 * A shared helper is no function's, so typing asks for it again only with a function it types: one whose users are all kept is
 	 * not among `typedNew`'s functions, and `ModuleUnits.collectOpenedStructures` cannot tell whether it left the program. Without
-	 * its openings a warm or restarted build would close structures that a fresh build keeps open. A library function that
-	 * `programReach` leaves out uses nothing: it is still held here, and the prune removes it later.
+	 * its openings a warm or restarted build would close structures that a fresh build keeps open.
 	 */
 	static function addKeptHelperOpenings(context:CompilationContext, names:Array<String>,
 			typedNew:compiler.types.TypedAst.TypedProgram, typedUnits:Map<String, Bool>, invalidated:Map<String, Bool>,
-			owners:Map<String, String>, programReach:Null<Map<String, Bool>>, target:Map<String, Bool>):Void {
+			owners:Map<String, String>, target:Map<String, Bool>):Void {
 		var candidates:Array<{name:String, opened:Map<String, Bool>}> = [],
 			typedNames:Null<SymbolMap<Bool>> = null;
 		for (state in context.state.modules) {
@@ -1325,10 +1320,8 @@ class FrontendTypingPhase {
 		for (unit in invalidated.keys())
 			typedAgain.set(unit, true);
 		var called = ModuleFunctionEdges.stillCalled(context.state.modules, names.copy(),
-			(holder, name) -> typedAgainIn(holder, typedAgain, name)
-			|| (holder.packageCode && programReach != null
-			&& compiler.modules.ModuleUnits.unreached(name, holder.units.typed(name), programReach)),
-			owners, invalidated, context.state.declarationFacts,
+			(holder, name) -> typedAgainIn(holder, typedAgain, name), owners, invalidated,
+			context.state.declarationFacts,
 			context.session == null || context.options.checkReuse ? null : context.session.unitIrFacts);
 		for (candidate in candidates)
 			if (called.exists(candidate.name))
