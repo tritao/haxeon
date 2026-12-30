@@ -31,7 +31,12 @@ def frame(count: int) -> tuple[str, str]:
 def program() -> str:
     declarations, total = frame(LIVE_VALUES)
     pad_declarations, pad_total = frame(PAD_VALUES)
-    return f'''@:hlNative("stack_probe") extern class Hooks {{
+    return f'''import std.io.Stdio;
+import std.process.Environment;
+import std.thread.Thread;
+import std.time.Clock;
+
+@:hlNative("stack_probe") extern class Hooks {{
 	static function measure():Bool;
 	static function low_high():Int;
 	static function low_low():Int;
@@ -57,16 +62,16 @@ class Main {{
 	}}
 
 	static function main() {{
-		var padding = Std.parseInt(Sys.args()[0]);
-		sys.thread.Thread.create(() -> {{
+		var padding = Int.parse(Environment.arguments()[0]).unwrap();
+		Thread.spawn("stack-probe", () -> {{
 			if (!Hooks.measure())
-				Sys.exit(3);
-			Sys.println("guard " + Hooks.low_high() + " " + Hooks.low_low() + " " + Hooks.guard());
-			Sys.stdout().flush();
+				Environment.exit(3);
+			println("guard " + Hooks.low_high() + " " + Hooks.low_low() + " " + Hooks.guard());
+			Stdio.stdout().flush().unwrap();
 			pad(0, padding);
 		}});
 		while (true)
-			Sys.sleep(1.0);
+			Clock.sleep(1.0);
 	}}
 }}
 '''
