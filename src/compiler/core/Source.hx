@@ -342,11 +342,13 @@ class SourceFile {
 
 	/**
 	 * A name for byte `offset` that text outside the member declaration holding it leaves as it is: the offset within the
-	 * declaration and the declaration's anchor. For generated names that code kept across an edit holds.
+	 * declaration and a digest of the declaration's name (the anchor's id is one process's number, which a restart gives another).
+	 * For generated names that code kept across an edit or a restart holds.
 	 */
 	public function placeName(offset:Int):String {
 		var index = anchorAt(offset);
-		return '${offset - anchorOffset(index)}.${anchorId(index)}';
+		var digest = TextDigest.sha256(SourceAnchor.at(anchorId(index)).key);
+		return '${offset - anchorOffset(index)}.${digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(8))}';
 	}
 
 	/** The byte offset declaration `index` starts at. */

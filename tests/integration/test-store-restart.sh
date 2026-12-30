@@ -139,8 +139,12 @@ for entry in ${readers//,/}; do
 	fi
 done
 # Restarted 1-file body edit regression gate (ADR 0025, F5.3c): must stay lazy, retype 1 function, and match cold output.
-awk '{ if (!done && sub(/var arguments = Sys\.args\(\);/, "var arguments = Sys.args(); var _restartEditCheck = arguments.length;")) done = 1; print }' \
+awk '{ if (!done && sub(/var arguments = Environment\.arguments\(\);/, "var arguments = Environment.arguments(); var _restartEditCheck = arguments.length;")) done = 1; print }' \
 	"$overlay_entry" > "$overlay_entry.tmp"
+if cmp -s "$overlay_entry" "$overlay_entry.tmp"; then
+	echo "FAIL: the entry edit changed nothing in $entry_path" >&2
+	exit 1
+fi
 mv "$overlay_entry.tmp" "$overlay_entry"
 build_plain plain-edit-restart "--build-cache=$store"
 build_plain plain-edit-cold
