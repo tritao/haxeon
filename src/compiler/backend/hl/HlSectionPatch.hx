@@ -1,11 +1,11 @@
 package compiler.backend.hl;
 
-import compiler.core.ByteReader.EndOfBytes;
 import compiler.backend.hl.HlWriter;
 import compiler.core.InternalError;
 import std.bytes.Bytes;
-import compiler.core.ByteReader;
-import compiler.core.ByteWriter;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
+import std.bytes.EndOfBytes;
 
 /** A key of a module of sections: the home section's module path and the member (docs/design/MODULE_SECTIONS.md, section 1). */
 typedef HlSectionKey = {
@@ -40,17 +40,17 @@ class HlSectionPatch {
 			throw new InternalError("Module ID must contain 16 bytes");
 		if (baseRevision < 0 || revision <= baseRevision)
 			throw new InternalError("Invalid patch revision range");
-		var out = new ByteWriter();
+		var out = new BytesWriter();
 		out.writeString(MAGIC);
-		out.writeByte(VERSION);
-		out.write(moduleId);
+		out.writeUInt8(VERSION);
+		out.writeBytes(moduleId);
 		count(out, baseRevision);
 		count(out, revision);
 		count(out, content.replaced.length);
 		for (section in content.replaced) {
 			text(out, section.path);
 			out.writeInt32(section.bytes.length);
-			out.write(section.bytes);
+			out.writeBytes(section.bytes);
 		}
 		count(out, content.removed.length);
 		for (path in content.removed)
@@ -71,7 +71,7 @@ class HlSectionPatch {
 			key(out, migration.type);
 			key(out, migration.initializer);
 		}
-		return out.getBytes();
+		return out.toBytes();
 	}
 
 	/** Reads HLP 14 back, for tools and tests; malformed bytes are an `InternalError`. */
@@ -81,15 +81,15 @@ class HlSectionPatch {
 		revision:Int,
 		content:HlSectionPatchContent
 	} {
-		var input = new ByteReader(bytes);
+		var input = new BytesReader(bytes);
 		try {
-			if (input.readString(3) != MAGIC || input.readByte() != VERSION)
+			if (input.readString(3) != MAGIC || input.readUInt8() != VERSION)
 				throw new InternalError("Not an HLP 14 patch");
-			var moduleId = input.read(16), baseRevision = readCount(input), revision = readCount(input);
+			var moduleId = input.readBytes(16), baseRevision = readCount(input), revision = readCount(input);
 			var replaced = [for (_ in 0...readCount(input)) {
 				var path = readText(input), size = input.readInt32();
 				{
-					path: path, bytes: input.read(size)
+					path: path, bytes: input.readBytes(size)
 				};
 			}];
 			var removed = [for (_ in 0...readCount(input)) readText(input)];
@@ -129,30 +129,30 @@ class HlSectionPatch {
 			throw new InternalError("Truncated HLP 14 patch");
 	}
 
-	static function readCount(input:ByteReader):Int
+	static function readCount(input:BytesReader):Int
 		return compiler.backend.hl.HlBytecodeInput.unsigned(input, "HLP");
 
-	static function readText(input:ByteReader):String
+	static function readText(input:BytesReader):String
 		return input.readString(readCount(input));
 
-	static function readKey(input:ByteReader):HlSectionKey {
+	static function readKey(input:BytesReader):HlSectionKey {
 		var module = readText(input);
 		return {module: module, member: readText(input)};
 	}
 
-	static function count(out:ByteWriter, value:Int):Void {
+	static function count(out:BytesWriter, value:Int):Void {
 		if (value < 0)
 			throw new InternalError('Negative patch count $value');
-		out.write(HlWriter.encodeIndex(value));
+		out.writeBytes(HlWriter.encodeIndex(value));
 	}
 
-	static function text(out:ByteWriter, value:String):Void {
+	static function text(out:BytesWriter, value:String):Void {
 		var bytes = Bytes.ofString(value);
 		count(out, bytes.length);
-		out.write(bytes);
+		out.writeBytes(bytes);
 	}
 
-	static function key(out:ByteWriter, value:HlSectionKey):Void {
+	static function key(out:BytesWriter, value:HlSectionKey):Void {
 		text(out, value.module);
 		text(out, value.member);
 	}

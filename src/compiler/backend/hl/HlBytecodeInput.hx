@@ -2,8 +2,8 @@ package compiler.backend.hl;
 
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlType.HlValueKind;
-import compiler.core.ByteReader;
 import compiler.core.InternalError;
+import std.bytes.BytesReader;
 
 /**
  * HashLink's binary encodings, read the way the VM reads them (vendor/hashlink/src/code.c): variable-length indices, operand
@@ -14,20 +14,20 @@ class HlBytecodeInput {
 	public static inline final MAX_OPERAND_COUNT = 0x1000000;
 
 	/** A signed index: one byte below 0x80, else two or four with the sign in bit 5 of the first. */
-	public static function index(input:ByteReader):Int {
-		var first = input.readByte();
+	public static function index(input:BytesReader):Int {
+		var first = input.readUInt8();
 		if ((first & 0x80) == 0)
 			return first & 0x7F;
 		if ((first & 0x40) == 0) {
-			var value = input.readByte() | ((first & 31) << 8);
+			var value = input.readUInt8() | ((first & 31) << 8);
 			return (first & 0x20) == 0 ? value : -value;
 		}
-		var value = ((first & 31) << 24) | (input.readByte() << 16) | (input.readByte() << 8) | input.readByte();
+		var value = ((first & 31) << 24) | (input.readUInt8() << 16) | (input.readUInt8() << 8) | input.readUInt8();
 		return (first & 0x20) == 0 ? value : -value;
 	}
 
 	/** An index that may not be negative; `format` names the encoding in the error (HLB, HLP). */
-	public static function unsigned(input:ByteReader, format:String):Int {
+	public static function unsigned(input:BytesReader, format:String):Int {
 		var value = index(input);
 		if (value < 0)
 			throw new InternalError('Negative unsigned $format index');
@@ -38,7 +38,7 @@ class HlBytecodeInput {
 	 * The operands of `opcode`, `arity` giving their count as HlOpcodeSchema does: a fixed count, a switch (register, table
 	 * size, one offset per entry, end offset) or a variable list (two operands, then a count and that many).
 	 */
-	public static function operands(input:ByteReader, opcode:Int, arity:Int, format:String):Array<Int>
+	public static function operands(input:BytesReader, opcode:Int, arity:Int, format:String):Array<Int>
 		return switch arity {
 			case HlOpcodeSchema.UNSUPPORTED: throw new InternalError('Unsupported $format opcode $opcode');
 			case HlOpcodeSchema.SWITCH_ARITY:
@@ -51,7 +51,7 @@ class HlBytecodeInput {
 				// The count is one byte, as HashLink reads it (HlOpcodeSchema.MAX_VARIABLE_OPERANDS).
 				var first = index(input),
 					second = index(input),
-					count = input.readByte(),
+					count = input.readUInt8(),
 					result = [first, second, count];
 				for (_ in 0...count)
 					result.push(index(input));
@@ -59,7 +59,7 @@ class HlBytecodeInput {
 			case count: [for (_ in 0...count) index(input)];
 		}
 
-	static function operandCount(input:ByteReader, format:String):Int {
+	static function operandCount(input:BytesReader, format:String):Int {
 		var count = unsigned(input, format);
 		if (count > MAX_OPERAND_COUNT)
 			throw new InternalError("Invalid variable operand count");
@@ -72,12 +72,12 @@ class HlBytecodeInput {
 	 * after its binding count and their types after its bindings (HLB 11). A structure is written with a base and a class id of -1,
 	 * which it does not keep.
 	 */
-	public static function type(input:ByteReader, namedVirtuals:Bool, classIds:Bool, interfaces:Bool,
+	public static function type(input:BytesReader, namedVirtuals:Bool, classIds:Bool, interfaces:Bool,
 			format:String):HlTypeDef {
-		var tag = input.readByte();
+		var tag = input.readUInt8();
 		return switch tag {
 			case HlType.Fun, HlType.Method:
-				var count = input.readByte(), arguments = [for (_ in 0...count) index(input)], result = index(input);
+				var count = input.readUInt8(), arguments = [for (_ in 0...count) index(input)], result = index(input);
 				tag == HlType.Method ? Method(arguments, result) : Function(arguments, result);
 			case HlType.Obj, HlType.Struct:
 				var name = index(input),
@@ -118,16 +118,16 @@ class HlBytecodeInput {
 			case HlType.Ref, HlType.Null, HlType.Packed:
 				Parameterized(cast tag, index(input));
 			case HlValueKind.MARKER:
-				var kind:HlType = input.readByte();
-				Flavored(kind, input.readByte());
+				var kind:HlType = input.readUInt8();
+				Flavored(kind, input.readUInt8());
 			default:
 				Simple(cast tag);
 		}
 	}
 
 	/** A string table as HLB writes it: the byte size of the NUL-terminated strings, the strings, then each one's length. */
-	public static function strings(input:ByteReader, count:Int, format:String):Array<String> {
-		var size = input.readInt32(), data = input.read(size), result:Array<String> = [], offset = 0;
+	public static function strings(input:BytesReader, count:Int, format:String):Array<String> {
+		var size = input.readInt32(), data = input.readBytes(size), result:Array<String> = [], offset = 0;
 		for (_ in 0...count) {
 			var length = unsigned(input, format);
 			if (offset + length >= size || data.get(offset + length) != 0)

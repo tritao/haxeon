@@ -1,6 +1,5 @@
 package compiler.backend.wasm.gc;
 
-import compiler.core.ByteWriter;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBody;
@@ -10,6 +9,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrValueId;
 import compiler.ir.codec.IrTypeCodec;
 import std.bytes.Bytes;
+import std.bytes.BytesWriter;
 
 typedef WasmSafepoint = {
 	final block:Int;
@@ -147,9 +147,9 @@ class WasmGcRoots {
 
 	/** Encodes root metadata and lets the caller consume each function analysis before moving on. */
 	public static function encodeAndVisit(program:IrProgram, ?visit:WasmAnalysisVisitor):Bytes {
-		var fields = allocatingFields(program), output = new ByteWriter();
+		var fields = allocatingFields(program), output = new BytesWriter();
 		output.writeString("HGR");
-		output.writeByte(SECTION_VERSION);
+		output.writeUInt8(SECTION_VERSION);
 		output.writeInt32(program.functions.length);
 		for (fn in program.functions) {
 			IrTypeCodec.writeString(output, fn.name);
@@ -165,7 +165,7 @@ class WasmGcRoots {
 			if (visit != null)
 				visit(fn, points);
 		}
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	/** Inline-record reads allocate an owning view; live copies must remain rooted there. */

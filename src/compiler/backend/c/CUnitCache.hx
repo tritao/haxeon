@@ -3,8 +3,6 @@ package compiler.backend.c;
 import compiler.backend.c.CTypes.HlcUsage;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.lower.HlLoweringDecisions;
-import compiler.core.ByteReader;
-import compiler.core.ByteWriter;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.core.WideDigest;
@@ -15,6 +13,8 @@ import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.query.StoredBackendUnits;
 import std.bytes.Bytes;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
 
 /** Decoded payload of one cached HLC lowered function unit. Its C text stays where it is stored: `textLength` bytes of `bytes`. */
 typedef HlcCachedUnit = {
@@ -182,10 +182,10 @@ class CUnitCache {
 
 	/** Encodes a lowered function's C text, `readsValueArrays` flag, settled-name `HlcUsage`, and `#line` source paths. */
 	public function encode(cText:CText, readsValueArrays:Bool, usage:HlcUsage, sourcePaths:SymbolMap<Bool>):Bytes {
-		var out = new ByteWriter();
+		var out = new BytesWriter();
 		out.writeInt32(cText.length);
 		out.writeBytes(cText.storage(), 0, cText.length);
-		out.writeByte(readsValueArrays ? 1 : 0);
+		out.writeUInt8(readsValueArrays ? 1 : 0);
 		var structNames = module.types.structNames;
 		writeNames(out, usage.structs, index -> structNames == null ? "" : structNames[index]);
 		writeNames(out, usage.types, index -> module.typeNames[index]);
@@ -198,15 +198,15 @@ class CUnitCache {
 		out.writeInt32(paths.length);
 		for (path in paths)
 			writeString(out, path);
-		return out.getBytes();
+		return out.toBytes();
 	}
 
 	/** Decodes a cached function unit's bytes. */
 	public static function decode(bytes:Bytes):HlcCachedUnit {
-		var input = new ByteReader(bytes);
+		var input = new BytesReader(bytes);
 		var textLength = input.readInt32(), textStart = input.position;
 		input.position = textStart + textLength;
-		var readsValueArrays = input.readByte() != 0;
+		var readsValueArrays = input.readUInt8() != 0;
 		var structs = readNames(input);
 		var types = readNames(input);
 		var globals = readNames(input);
@@ -541,18 +541,18 @@ class CUnitCache {
 		d.int(module.code.globals[global]);
 	}
 
-	static function writeString(out:ByteWriter, value:String):Void {
+	static function writeString(out:BytesWriter, value:String):Void {
 		var bytes = Bytes.ofString(value);
 		out.writeInt32(bytes.length);
 		out.writeBytes(bytes, 0, bytes.length);
 	}
 
-	static function readString(input:ByteReader):String {
+	static function readString(input:BytesReader):String {
 		var length = input.readInt32();
 		return input.readString(length);
 	}
 
-	static function writeNames(out:ByteWriter, set:Map<Int, Bool>, nameOf:(Int) -> String):Void {
+	static function writeNames(out:BytesWriter, set:Map<Int, Bool>, nameOf:(Int) -> String):Void {
 		var names = [for (index in set.keys()) nameOf(index)];
 		names.sort(Reflect.compare);
 		out.writeInt32(names.length);
@@ -560,7 +560,7 @@ class CUnitCache {
 			writeString(out, name);
 	}
 
-	static function readNames(input:ByteReader):Array<String> {
+	static function readNames(input:BytesReader):Array<String> {
 		var count = input.readInt32();
 		return [for (_ in 0...count) readString(input)];
 	}

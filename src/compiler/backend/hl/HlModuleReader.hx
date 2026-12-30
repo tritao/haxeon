@@ -2,9 +2,9 @@ package compiler.backend.hl;
 
 import compiler.backend.hl.HlCode.HlFunctionIdentity;
 import compiler.backend.hl.HlCode.HlTypeDef;
-import compiler.core.ByteReader;
 import compiler.core.InternalError;
 import std.bytes.Bytes;
+import std.bytes.BytesReader;
 import std.compression.Lz4Block;
 
 /**
@@ -44,10 +44,10 @@ class HlModuleReader {
 	}
 
 	static function readDense(bytes:Bytes):HlModule {
-		var input = new ByteReader(bytes);
+		var input = new BytesReader(bytes);
 		if (bytes.length < 4 || input.readString(3) != "HLB")
 			throw new InternalError("Not a HashLink module");
-		var version = input.readByte();
+		var version = input.readUInt8();
 		if (version < 4 || version > HlCode.VERSION)
 			throw new InternalError('Unsupported HLB version $version');
 		var sizes:Array<HlModulePart> = [], mark = input.position;
@@ -68,13 +68,14 @@ class HlModuleReader {
 			entryPoint = unsigned(input),
 			debug = flags & 1 != 0;
 		part("header");
-		var ints = [for (_ in 0...intCount) input.readInt32()], floats = [for (_ in 0...floatCount) input.readDouble()];
+		var ints = [for (_ in 0...intCount) input.readInt32()],
+			floats = [for (_ in 0...floatCount) input.readFloat64()];
 		part("constants (ints and floats)");
 		var strings = HlBytecodeInput.strings(input, stringCount, "HLB");
 		part("strings");
 		var byteData = Bytes.alloc(0), bytePositions:Array<Int> = [];
 		if (version >= 5) {
-			byteData = input.read(input.readInt32());
+			byteData = input.readBytes(input.readInt32());
 			bytePositions = [for (_ in 0...byteCount) unsigned(input)];
 		}
 		part("bytes");
@@ -102,7 +103,7 @@ class HlModuleReader {
 			var registers = [for (_ in 0...registerCount) HlBytecodeInput.index(input)],
 				instructions:Array<HlModuleInstruction> = [];
 			for (_ in 0...instructionCount) {
-				var opcode = input.readByte();
+				var opcode = input.readUInt8();
 				instructions.push({
 					opcode: opcode,
 					operands: HlBytecodeInput.operands(input, opcode, HlOpcodeSchema.decodeArity(opcode), "HLB")
@@ -145,7 +146,7 @@ class HlModuleReader {
 					sectionVersion = unsigned(input),
 					sectionFlags = unsigned(input),
 					size = unsigned(input),
-					payload = input.read(size);
+					payload = input.readBytes(size);
 				sections.push({
 					kind: kind,
 					version: sectionVersion,
@@ -179,13 +180,13 @@ class HlModuleReader {
 
 	/** A COMPRESSED section's payload: its decoded size, then the LZ4 block. */
 	static function decompress(payload:Bytes):Bytes {
-		var input = new ByteReader(payload), size = unsigned(input);
+		var input = new BytesReader(payload), size = unsigned(input);
 		return Lz4Block.decompress(payload, input.position, payload.length - input.position, size);
 	}
 
 	/** The function identities of a FUNCTION_IDENTITIES section, as HlWriter.encodeFunctionIdentities writes them. */
 	public static function functionIdentities(payload:Bytes):Array<HlFunctionIdentity> {
-		var input = new ByteReader(payload);
+		var input = new BytesReader(payload);
 		function text():String
 			return input.readString(unsigned(input));
 		return [for (_ in 0...unsigned(input))
@@ -206,12 +207,12 @@ class HlModuleReader {
 	 * The file and line of each instruction, as `hl_read_debug_infos` decodes them: a file change (bit 0), a run of
 	 * instructions on one line then a line delta (bit 1), one instruction after a small delta (bit 2), or an absolute line.
 	 */
-	static function readLines(input:ByteReader, count:Int, files:Int):Array<HlModuleLine> {
+	static function readLines(input:BytesReader, count:Int, files:Int):Array<HlModuleLine> {
 		var result:Array<HlModuleLine> = [], file = -1, line = 0;
 		while (result.length < count) {
-			var c = input.readByte();
+			var c = input.readUInt8();
 			if (c & 1 != 0) {
-				file = ((c >> 1) << 8) | input.readByte();
+				file = ((c >> 1) << 8) | input.readUInt8();
 				if (file >= files)
 					throw new InternalError("Invalid HLB debug file");
 			} else if (c & 2 != 0) {
@@ -225,7 +226,7 @@ class HlModuleReader {
 				line += c >> 3;
 				result.push({file: file, line: line});
 			} else {
-				var second = input.readByte(), third = input.readByte();
+				var second = input.readUInt8(), third = input.readUInt8();
 				line = (c >> 3) | (second << 5) | (third << 13);
 				result.push({file: file, line: line});
 			}
@@ -233,7 +234,7 @@ class HlModuleReader {
 		return result;
 	}
 
-	static inline function unsigned(input:ByteReader):Int
+	static inline function unsigned(input:BytesReader):Int
 		return HlBytecodeInput.unsigned(input, "HLB");
 }
 

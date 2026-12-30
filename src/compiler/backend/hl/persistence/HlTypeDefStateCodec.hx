@@ -1,6 +1,5 @@
 package compiler.backend.hl.persistence;
 
-import compiler.core.ByteReader.EndOfBytes;
 import compiler.backend.hl.HlCode.HlEnumConstructor;
 import compiler.backend.hl.HlCode.HlObjectField;
 import compiler.backend.hl.HlCode.HlObjectMethod;
@@ -9,25 +8,26 @@ import compiler.backend.hl.HlCode.HlVirtualField;
 import compiler.backend.hl.HlType;
 import compiler.core.InternalError;
 import std.bytes.Bytes;
-import compiler.core.ByteReader;
-import compiler.core.ByteWriter;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
+import std.bytes.EndOfBytes;
 
 /** Explicit persistence for the complete HashLink type-definition table. */
 class HlTypeDefStateCodec {
 	static inline final MAX_ITEMS = 0x100000;
 
 	public static function encode(types:Array<HlTypeDef>):Bytes {
-		var output = new ByteWriter();
+		var output = new BytesWriter();
 		output.writeString("HTD");
-		output.writeByte(3);
+		output.writeUInt8(3);
 		writeList(output, types);
-		return output.getBytes();
+		return output.toBytes();
 	}
 
 	public static function decode(bytes:Bytes, stringCount:Int, globalCount:Int):Array<HlTypeDef> {
-		var input = new ByteReader(bytes);
+		var input = new BytesReader(bytes);
 		try {
-			if (input.readString(3) != "HTD" || input.readByte() != 3)
+			if (input.readString(3) != "HTD" || input.readUInt8() != 3)
 				throw new InternalError("Invalid HashLink type state");
 			var result = readList(input, stringCount, globalCount);
 			if (input.position != bytes.length)
@@ -38,40 +38,40 @@ class HlTypeDefStateCodec {
 			throw new InternalError("Truncated HashLink type state");
 	}
 
-	static function writeList(output:ByteWriter, types:Array<HlTypeDef>):Void {
+	static function writeList(output:BytesWriter, types:Array<HlTypeDef>):Void {
 		if (types.length > MAX_ITEMS)
 			throw new InternalError("Too many HashLink types");
 		output.writeInt32(types.length);
 		for (type in types)
 			switch type {
 				case EnumTag(boxedType, cacheGlobals):
-					output.writeByte(8);
+					output.writeUInt8(8);
 					output.writeInt32(boxedType);
 					writeInts(output, cacheGlobals);
 				case Simple(kind):
-					output.writeByte(0);
-					output.writeByte(kind);
+					output.writeUInt8(0);
+					output.writeUInt8(kind);
 				case Flavored(kind, value):
-					output.writeByte(10);
-					output.writeByte(kind);
-					output.writeByte(value);
+					output.writeUInt8(10);
+					output.writeUInt8(kind);
+					output.writeUInt8(value);
 				case Parameterized(kind, parameter):
-					output.writeByte(6);
-					output.writeByte(kind);
+					output.writeUInt8(6);
+					output.writeUInt8(kind);
 					output.writeInt32(parameter);
 				case Abstract(name):
-					output.writeByte(1);
+					output.writeUInt8(1);
 					output.writeInt32(name);
 				case Function(arguments, result):
-					output.writeByte(2);
+					output.writeUInt8(2);
 					writeInts(output, arguments);
 					output.writeInt32(result);
 				case Method(arguments, result):
-					output.writeByte(9);
+					output.writeUInt8(9);
 					writeInts(output, arguments);
 					output.writeInt32(result);
 				case Object(name, base, global, fields, methods, bindings, classId, interfaces):
-					output.writeByte(3);
+					output.writeUInt8(3);
 					output.writeInt32(name);
 					output.writeInt32(classId);
 					output.writeInt32(base);
@@ -90,7 +90,7 @@ class HlTypeDefStateCodec {
 					writeInts(output, bindings);
 					writeInts(output, interfaces);
 				case Structure(name, global, fields, methods, bindings, interfaces):
-					output.writeByte(7);
+					output.writeUInt8(7);
 					output.writeInt32(name);
 					output.writeInt32(global);
 					output.writeInt32(fields.length);
@@ -107,7 +107,7 @@ class HlTypeDefStateCodec {
 					writeInts(output, bindings);
 					writeInts(output, interfaces);
 				case Virtual(name, fields):
-					output.writeByte(4);
+					output.writeUInt8(4);
 					output.writeInt32(name);
 					output.writeInt32(fields.length);
 					for (field in fields) {
@@ -115,7 +115,7 @@ class HlTypeDefStateCodec {
 						output.writeInt32(field.type);
 					}
 				case Enum(name, global, constructors):
-					output.writeByte(5);
+					output.writeUInt8(5);
 					output.writeInt32(name);
 					output.writeInt32(global);
 					output.writeInt32(constructors.length);
@@ -126,12 +126,12 @@ class HlTypeDefStateCodec {
 			}
 	}
 
-	static function readList(input:ByteReader, stringCount:Int, globalCount:Int):Array<HlTypeDef> {
+	static function readList(input:BytesReader, stringCount:Int, globalCount:Int):Array<HlTypeDef> {
 		var count = readCount(input), result:Array<HlTypeDef> = [];
 		for (_ in 0...count)
-			result.push(switch input.readByte() {
+			result.push(switch input.readUInt8() {
 				case 0:
-					var kind = input.readByte();
+					var kind = input.readUInt8();
 					if (kind > 23)
 						throw new InternalError("Invalid HashLink simple type");
 					Simple(cast kind);
@@ -180,12 +180,12 @@ class HlTypeDefStateCodec {
 					for (_ in 0...readCount(input))
 						constructors.push({name: input.readInt32(), params: readInts(input)});
 					Enum(name, global, constructors);
-				case 6: Parameterized(cast input.readByte(), input.readInt32());
+				case 6: Parameterized(cast input.readUInt8(), input.readInt32());
 				case 8: EnumTag(input.readInt32(), readInts(input));
 				case 9: Method(readInts(input), input.readInt32());
 				case 10:
-					var kind:HlType = input.readByte();
-					Flavored(kind, input.readByte());
+					var kind:HlType = input.readUInt8();
+					Flavored(kind, input.readUInt8());
 				default: throw new InternalError("Unknown HashLink type state tag");
 			});
 		return result;
@@ -291,7 +291,7 @@ class HlTypeDefStateCodec {
 			throw new InternalError("Invalid HashLink type reference");
 	}
 
-	static function writeInts(output:ByteWriter, values:Array<Int>):Void {
+	static function writeInts(output:BytesWriter, values:Array<Int>):Void {
 		if (values.length > MAX_ITEMS)
 			throw new InternalError("Too many HashLink type references");
 		output.writeInt32(values.length);
@@ -299,10 +299,10 @@ class HlTypeDefStateCodec {
 			output.writeInt32(value);
 	}
 
-	static function readInts(input:ByteReader):Array<Int>
+	static function readInts(input:BytesReader):Array<Int>
 		return [for (_ in 0...readCount(input)) input.readInt32()];
 
-	static function readCount(input:ByteReader):Int {
+	static function readCount(input:BytesReader):Int {
 		var count = input.readInt32();
 		if (count < 0 || count > MAX_ITEMS)
 			throw new InternalError("Invalid HashLink type item count");

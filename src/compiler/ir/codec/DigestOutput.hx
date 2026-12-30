@@ -1,15 +1,15 @@
 package compiler.ir.codec;
 
-import compiler.core.ByteWriter;
 import compiler.core.WideDigest;
 import std.bytes.Bytes;
+import std.bytes.BytesWriter;
 import std.bytes.Encoding;
 
 /**
  * An output for the IR's codecs that digests what they write and keeps none of it: two values whose encodings have the same digest
  * are taken to be the same, whatever the codec writes of them. Used again after `reset`, it allocates nothing.
  */
-class DigestOutput extends ByteWriter {
+class DigestOutput extends BytesWriter {
 	final digest = new WideDigest();
 
 	/** The bytes written since the last whole word, and how many bits they fill. */

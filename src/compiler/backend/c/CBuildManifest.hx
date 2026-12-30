@@ -1,7 +1,5 @@
 package compiler.backend.c;
 
-import compiler.core.ByteReader;
-import compiler.core.ByteWriter;
 import compiler.core.WideDigest;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
@@ -12,6 +10,8 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.StoredBackendUnits;
 import std.bytes.Bytes;
+import std.bytes.BytesReader;
+import std.bytes.BytesWriter;
 
 /**
  * Persisted build-level manifest for the HLC backend (`hlc-manifest`): a 128-bit process-independent structural digest of the
@@ -164,7 +164,7 @@ class CBuildManifest {
 	}
 
 	static function encodeFiles(files:Array<HlcFile>):Bytes {
-		var out = new ByteWriter();
+		var out = new BytesWriter();
 		out.writeInt32(files.length);
 		for (file in files) {
 			var pathBytes = Bytes.ofString(file.path);
@@ -174,20 +174,20 @@ class CBuildManifest {
 			out.writeInt32(contentBytes.length);
 			out.writeBytes(contentBytes, 0, contentBytes.length);
 		}
-		return out.getBytes();
+		return out.toBytes();
 	}
 
 	static function decodeFiles(bytes:Bytes):Array<HlcFile> {
 		if (bytes.length == 0)
 			return [];
-		var input = new ByteReader(bytes);
+		var input = new BytesReader(bytes);
 		var count = input.readInt32();
 		var result:Array<HlcFile> = [];
 		for (_ in 0...count) {
 			var pathLength = input.readInt32();
 			var path = input.readString(pathLength);
 			var contentLength = input.readInt32();
-			result.push(HlcFile.ofBytes(path, input.read(contentLength)));
+			result.push(HlcFile.ofBytes(path, input.readBytes(contentLength)));
 		}
 		return result;
 	}

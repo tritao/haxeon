@@ -5,12 +5,12 @@ import compiler.backend.hl.HlBytecodeInput;
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
-import compiler.core.ByteReader;
 import compiler.core.Source.SourceFile;
 import compiler.ir.IrFunction;
 import compiler.ir.codec.IrBodyCodec;
 import haxe.io.Bytes;
 import haxe.io.BytesOutput;
+import std.bytes.BytesReader;
 
 /** Focused regression coverage for the source-local debug metadata pipeline. */
 class DebugMetadataMain {
@@ -228,7 +228,7 @@ class DebugMetadataMain {
 		sourceHash:Int,
 		flags:Int
 	}>> {
-		var input = new ByteReader(payload), files = [for (_ in 0...HlBytecodeInput.index(input)) {
+		var input = new BytesReader(payload), files = [for (_ in 0...HlBytecodeInput.index(input)) {
 			var length = HlBytecodeInput.index(input);
 			input.readString(length);
 		}], result = new Map();

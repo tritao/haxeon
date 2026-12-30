@@ -209,7 +209,7 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	final globals = new IrVerifyAnswerColumn<IrType>(IrTypeIdentity.same,
 		(answer, output) -> IrTypeCodec.writeType(output, answer, 0));
 	final flags = new IrVerifyAnswerColumn<Bool>((last, now) -> last == now,
-		(answer, output) -> output.writeByte(answer ? 1 : 0));
+		(answer, output) -> output.writeUInt8(answer ? 1 : 0));
 	final texts = new IrVerifyAnswerColumn<String>((last, now) -> last == now, (answer, output) -> output.text(answer));
 	final numbers = new IrVerifyAnswerColumn<Int>((last, now) -> last == now,
 		(answer, output) -> output.writeInt32(answer));
@@ -404,7 +404,7 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	public function printOf(id:Int, kind:Int, output:DigestOutput):Bool {
 		var fn = id < functions.length ? functions[id] : null;
 		if (fn != null) {
-			output.writeByte(1);
+			output.writeUInt8(1);
 			printSignature(IrVerifier.signatureOf(fn), output);
 			return true;
 		}
@@ -619,7 +619,7 @@ class IrVerifyAnswerColumn<V> {
 	/** Prints the answer at `place`, which may be null, to `output`. */
 	public function printAt(place:Int, output:DigestOutput):Void {
 		var answer = answers[place];
-		output.writeByte(answer == null ? 0 : 1);
+		output.writeUInt8(answer == null ? 0 : 1);
 		if (answer != null)
 			printer(answer, output);
 	}
