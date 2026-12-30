@@ -89,6 +89,7 @@ import std.bytes.Bytes;
 import std.fs.FileTree;
 import std.fs.Files;
 import std.fs.PublishedFile;
+import std.process.Command;
 import std.process.Environment;
 import std.regex.Regex;
 import std.thread.Mutex;
@@ -1378,9 +1379,11 @@ class BuildSystemMain {
 		var windows = HostSystem.systemName() == "Windows",
 			native = (path:String) -> path.replace("/", "\\"),
 			link = Paths.join([objects, "linked"]);
-		expect((windows
-			? ProcessStatus.run("cmd", ["/c", "mklink", "/H", native(link), native(linked)]) : ProcessStatus.run("ln",
-			[linked, link])) == 0, "cannot make a hard link");
+		var linkedOk = windows ? switch Command.shell('mklink /H "${native(link)}" "${native(linked)}"').status() {
+			case Ok(Exited(0)): true;
+			case _: false;
+		} : ProcessStatus.run("ln", [linked, link]) == 0;
+		expect(linkedOk, "cannot make a hard link");
 		for (path in [object, linked, empty])
 			expect((windows ? ProcessStatus.run("attrib", ["+R", native(path)]) : ProcessStatus.run("chmod",
 				[path == empty ? "555" : "444", path])) == 0, 'cannot make $path read-only');

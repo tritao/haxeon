@@ -68,4 +68,3 @@ thread-guarded	native-only	std.thread is not available on Wasm, which runs on on
 thread-lock	native-only	std.thread is not available on Wasm, which runs on one thread
 thread-mutex	native-only	std.thread is not available on Wasm, which runs on one thread
 thread-tls	native-only	std.thread is not available on Wasm, which runs on one thread
-path-extension	native-only	compiler.core.Paths imports std.process, which Wasm does not have
