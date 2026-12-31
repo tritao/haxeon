@@ -37,6 +37,77 @@ class IrStaticConstant {
 	}
 }
 
+/** The result of `IrStaticConstants.of` together with the inputs a warm edit checks before reusing it. */
+class IrStaticConstantResult {
+	public final constants:SymbolMap<IrStaticConstant>;
+
+	/** Functions whose bodies were inspected row-by-row (`entryPoint` and reachable `FLAG_BOOT_INIT` functions). */
+	public final walkedBoots:SymbolMap<Bool>;
+
+	public final entryPoint:String;
+	public final exportedFunctions:Array<String>;
+	public final scalarStaticTypes:SymbolMap<IrType>;
+	public final objects:Array<IrObject>;
+
+	public function new(constants:SymbolMap<IrStaticConstant>, walkedBoots:SymbolMap<Bool>, entryPoint:String,
+			exportedFunctions:Array<String>, scalarStaticTypes:SymbolMap<IrType>, objects:Array<IrObject>) {
+		this.constants = constants;
+		this.walkedBoots = walkedBoots;
+		this.entryPoint = entryPoint;
+		this.exportedFunctions = exportedFunctions;
+		this.scalarStaticTypes = scalarStaticTypes;
+		this.objects = objects;
+	}
+
+	/** Whether `program`'s structure and exports match those `constants` was computed from. */
+	public function sameProgramInputs(program:IrProgram, exported:Null<Array<String>>):Bool {
+		if (program.entryPoint != entryPoint)
+			return false;
+		var expLen = exported == null ? 0 : exported.length;
+		if (expLen != exportedFunctions.length)
+			return false;
+		if (exported != null)
+			for (i in 0...expLen)
+				if (exported[i] != exportedFunctions[i])
+					return false;
+		var count = 0;
+		for (field in program.staticFields)
+			switch IrTypeTools.valueType(field.type) {
+				case I32, F64, Bool:
+					var vt = IrTypeTools.valueType(field.type);
+					var prev = scalarStaticTypes.get(SymbolTable.intern(field.name));
+					if (prev == null || !sameScalarType(prev, vt))
+						return false;
+					count++;
+				default:
+			}
+		var prevCount = 0;
+		for (_ in scalarStaticTypes.keys())
+			prevCount++;
+		if (count != prevCount)
+			return false;
+		if (program.objects.length != objects.length)
+			return false;
+		for (i in 0...objects.length) {
+			var a = objects[i], b = program.objects[i];
+			if (a == b)
+				continue;
+			if (a.name != b.name || a.base != b.base || a.methods.length != b.methods.length)
+				return false;
+			for (m in 0...a.methods.length)
+				if (a.methods[m].name != b.methods[m].name || a.methods[m].functionName != b.methods[m].functionName)
+					return false;
+		}
+		return true;
+	}
+
+	static function sameScalarType(a:IrType, b:IrType):Bool
+		return switch [a, b] {
+			case [I32, I32] | [F64, F64] | [Bool, Bool]: true;
+			default: false;
+		};
+}
+
 /**
  * The statics of an `Int`, `Float` or `Bool` that hold one constant whenever something reads them: the program stores to each
  * in one place only, a constant, on the straight path from the entry through the boot functions, and nothing that may have run
@@ -44,8 +115,9 @@ class IrStaticConstant {
  */
 class IrStaticConstants {
 	public static function of(program:IrProgram, functions:Array<IrFunction>,
-			facts:Array<IrNullFoldFacts>, exportedFunctions:Null<Array<String>>):SymbolMap<IrStaticConstant> {
+			facts:Array<IrNullFoldFacts>, exportedFunctions:Null<Array<String>>):IrStaticConstantResult {
 		var result = new SymbolMap<IrStaticConstant>();
+		var walkedBoots = new SymbolMap<Bool>();
 		var types = new SymbolMap<IrType>(), any = false;
 		for (field in program.staticFields)
 			switch IrTypeTools.valueType(field.type) {
@@ -54,8 +126,10 @@ class IrStaticConstants {
 					any = true;
 				default:
 			}
+		var exportedCopy = exportedFunctions == null ? [] : exportedFunctions.copy();
 		if (!any)
-			return result;
+			return new IrStaticConstantResult(result, walkedBoots, program.entryPoint, exportedCopy, types,
+				program.objects.copy());
 		var writes = new SymbolMap<Int>(), zero = new SymbolMap<Bool>(), read = new SymbolMap<Bool>();
 		for (fact in facts) {
 			for (id in fact.globals)
@@ -79,8 +153,10 @@ class IrStaticConstants {
 			}
 		}
 		if (any)
-			new IrStaticInitializationWalk(program, functions, facts, candidates, result).run(exportedFunctions);
-		return result;
+			new IrStaticInitializationWalk(program, functions, facts, candidates, result,
+				walkedBoots).run(exportedFunctions);
+		return new IrStaticConstantResult(result, walkedBoots, program.entryPoint, exportedCopy, types,
+			program.objects.copy());
 	}
 
 	public static function sameConstants(left:SymbolMap<IrStaticConstant>, right:SymbolMap<IrStaticConstant>):Bool {
@@ -108,6 +184,7 @@ private class IrStaticInitializationWalk {
 	final facts:Array<IrNullFoldFacts>;
 	final candidates:SymbolMap<IrType>;
 	final result:SymbolMap<IrStaticConstant>;
+	final walkedBoots:SymbolMap<Bool>;
 	final places = new SymbolMap<Int>();
 	final objects:Map<String, IrObject> = [];
 	final ran = new SymbolMap<Bool>();
@@ -116,15 +193,17 @@ private class IrStaticInitializationWalk {
 	final read = new SymbolMap<Bool>();
 
 	final reader:IrEdgeReader = IrEdges.scratch();
+	var sccpBody:Null<IrBody> = null;
 	var allMethods = false;
 
 	public function new(program:IrProgram, functions:Array<IrFunction>, facts:Array<IrNullFoldFacts>,
-			candidates:SymbolMap<IrType>, result:SymbolMap<IrStaticConstant>) {
+			candidates:SymbolMap<IrType>, result:SymbolMap<IrStaticConstant>, walkedBoots:SymbolMap<Bool>) {
 		this.program = program;
 		this.functions = functions;
 		this.facts = facts;
 		this.candidates = candidates;
 		this.result = result;
+		this.walkedBoots = walkedBoots;
 		for (index in 0...functions.length)
 			places.set(functions[index].symbol.symbolId(), index);
 		for (object in program.objects)
@@ -147,6 +226,7 @@ private class IrStaticInitializationWalk {
 		if (ran.exists(id))
 			return;
 		ran.set(id, true);
+		walkedBoots.set(id, true);
 		var body = fn.encodedBody(),
 			count = body.blockCount(),
 			straight = certain && !body.mayContain(IrOpcode.BeginTry);
@@ -268,7 +348,10 @@ private class IrStaticInitializationWalk {
 
 	function take(body:IrBody, id:SymbolId, type:IrType, value:Int):Void {
 		var sccp = IrSccp.worker();
-		sccp.analyze(body);
+		if (sccpBody != body) {
+			sccp.analyze(body);
+			sccpBody = body;
+		}
 		switch type {
 			case F64:
 				var held = sccp.floatConstant(value);

@@ -22,6 +22,7 @@ import compiler.ir.analysis.IrEdges;
 import compiler.ir.analysis.IrScratchArena;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.passes.cleanup.IrStaticConstants.IrStaticConstant;
+import compiler.ir.passes.cleanup.IrStaticConstants.IrStaticConstantResult;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStepKey;
@@ -92,6 +93,26 @@ class IrNullFoldFacts {
 		return a == b || (a.opaque == b.opaque && sameSymbols(a.globals, b.globals) && sameSymbols(a.fields, b.fields)
 			&& sameSymbols(a.zeroGlobals, b.zeroGlobals));
 
+	/** Whether both read the same static globals (ignoring field reads, which do not affect `IrStaticConstants`). */
+	public static function sameGlobalReads(a:IrNullFoldFacts, b:IrNullFoldFacts):Bool {
+		if (a == b)
+			return true;
+		var ra = a.reads, rb = b.reads, ia = 0, ib = 0;
+		while (true) {
+			while (ia < ra.length && ra[ia + 1] != GLOBAL)
+				ia += READ_STRIDE;
+			while (ib < rb.length && rb[ib + 1] != GLOBAL)
+				ib += READ_STRIDE;
+			var doneA = ia >= ra.length, doneB = ib >= rb.length;
+			if (doneA || doneB)
+				return doneA && doneB;
+			if (ra[ia] != rb[ib])
+				return false;
+			ia += READ_STRIDE;
+			ib += READ_STRIDE;
+		}
+	}
+
 	/** The class a receiver of `type` is an object of, or null when it is no object of a class. */
 	public static function classOf(type:IrType):Null<String>
 		return switch IrTypeTools.valueType(type) {
@@ -132,14 +153,16 @@ class IrNullFoldAnswers {
 	final writtenFields = new SymbolMap<Bool>();
 
 	final constants:SymbolMap<IrStaticConstant>;
+	final constantResult:IrStaticConstantResult;
 
 	/** Whether some function writes fields no row names (`__reflect_copy`), so no field folds. */
 	public var opaque(default, null) = false;
 
 	public function new(knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>, facts:Array<IrNullFoldFacts>,
 			excludedFunctions:Map<String, Bool>,
-			constants:SymbolMap<IrStaticConstant>) {
-		this.constants = constants;
+			constantResult:IrStaticConstantResult) {
+		this.constantResult = constantResult;
+		this.constants = constantResult.constants;
 		this.excludedFunctions = excludedFunctions;
 		this.knownGlobals = knownGlobals;
 		this.excludedObjects = excludedObjects;
@@ -151,6 +174,22 @@ class IrNullFoldAnswers {
 			if (fact.opaque)
 				opaque = true;
 		}
+	}
+
+	/** Whether `constantResult` still holds without re-walking the program when only `changed` functions moved. */
+	public function constantsHoldFor(program:IrProgram, functions:Array<IrFunction>, facts:Array<IrNullFoldFacts>,
+			previousFacts:Array<IrNullFoldFacts>, changed:Array<Int>, exportedFunctions:Null<Array<String>>):Bool {
+		if (!constantResult.sameProgramInputs(program, exportedFunctions))
+			return false;
+		var boots = constantResult.walkedBoots;
+		for (index in changed) {
+			if (boots.exists(functions[index].symbol.symbolId()))
+				return false;
+			var now = facts[index], prev = previousFacts[index];
+			if (!IrNullFoldFacts.sameGlobalReads(now, prev) || !IrNullFoldFacts.sameWalked(now, prev))
+				return false;
+		}
+		return true;
 	}
 
 	public function same(other:IrNullFoldAnswers):Bool
@@ -633,17 +672,15 @@ class IrWholeProgramNullFold {
 			facts = [for (fn in functions) reads.of(fn)];
 		} else
 			throw new InternalError("the null folds have neither a session nor what they read of the functions");
-		var answers:Null<IrNullFoldAnswers> = null;
-		// Judged from the whole program every round: an initializer's value or order can change while what is written does not.
-		var constants = IrStaticConstants.of(program, functions, facts, exportedFunctions);
-		if (last != null && sameWrites && last.answers.sameConstants(constants)
-			&& last.answers.sameDeclarations(knownGlobals, excludedObjects, excludedFunctions))
+		var answers:IrNullFoldAnswers;
+		if (last != null && sameWrites && sameOrder
+			&& last.answers.sameDeclarations(knownGlobals, excludedObjects, excludedFunctions)
+			&& last.answers.constantsHoldFor(program, functions, facts, last.facts, changed, exportedFunctions)) {
 			answers = last.answers;
-		if (answers == null) {
-			answers = new IrNullFoldAnswers(knownGlobals, excludedObjects, facts, excludedFunctions, constants);
-			if (last != null && last.answers.same(answers))
-				answers = last.answers;
-			else
+		} else {
+			answers = new IrNullFoldAnswers(knownGlobals, excludedObjects, facts, excludedFunctions,
+				IrStaticConstants.of(program, functions, facts, exportedFunctions));
+			if (last != null && !last.answers.same(answers))
 				last = null;
 		}
 		var made = new IrNullFoldRound(session == null ? functions : functions.copy(), facts, answers);
