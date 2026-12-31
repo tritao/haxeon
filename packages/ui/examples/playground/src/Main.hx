@@ -26,12 +26,12 @@ class PlaygroundApp implements UiApplication implements std.Disposable {
 	var appliedLight:Bool;
 
 	public function new(host:UiHostContext, light:Bool, sample:Samples.PlaygroundSample,
-			embedMode:Bool, autoRun:Bool, embedTitle:String = "") {
+			embedMode:Bool, autoRun:Bool, embedTitle:String = "", autoRunEnabled:Bool = true) {
 		appliedLight = light;
-		state = PlaygroundState(light, sample, embedMode, autoRun, embedTitle);
+		state = PlaygroundState(light, sample, embedMode, autoRun, embedTitle, autoRunEnabled);
 		state.requestFrame = () -> host.requestFrame();
 		state.watchRun = watching -> {
-			host.onPoll = watching ? () -> state.checkPendingRun() : null;
+			host.onPoll = watching ? () -> state.pollTimers() : null;
 			host.pollIntervalSeconds = watching ? 0.02 : 0.0;
 		};
 		ui = UiContext(null, host.fonts, light ? Theme.light() : Theme.dark());
@@ -68,6 +68,7 @@ class Main {
 		var sampleId = "structs";
 		var embedMode = false;
 		var autoRun = false;
+		var autoRunEnabled = true;
 		var embedTitle = "";
 		for (arg in launchArguments()) {
 			if (arg == "--theme=light")
@@ -78,9 +79,13 @@ class Main {
 				sampleId = arg.removePrefix("--sample=");
 			else if (arg == "--embed=1" || arg == "--embed=true" || arg == "--embed")
 				embedMode = true;
-			else if (arg == "--autorun=1" || arg == "--autorun=true" || arg == "--autorun")
+			else if (arg == "--autorun=1" || arg == "--autorun=true" || arg == "--autorun") {
 				autoRun = true;
-			else if (arg.startsWith("--title="))
+				autoRunEnabled = true;
+			} else if (arg == "--autorun=0" || arg == "--autorun=false") {
+				autoRun = false;
+				autoRunEnabled = false;
+			} else if (arg.startsWith("--title="))
 				embedTitle = arg.removePrefix("--title=");
 		}
 		final sample = Samples.byId(sampleId);
@@ -96,7 +101,7 @@ class Main {
 			]
 		};
 		UiHost.run(host -> {
-			final app = PlaygroundApp(host, light, sample, embedMode, autoRun, embedTitle);
+			final app = PlaygroundApp(host, light, sample, embedMode, autoRun, embedTitle, autoRunEnabled);
 			activeApp = app;
 			// Drain any worker/URL messages that arrived before UiHost initialized.
 			while (queuedMessages.length > 0) {
@@ -173,6 +178,11 @@ class Main {
 			JsonField("problemsExpanded", Bool(s.problemsExpanded())),
 			JsonField("runStatus", Text(s.runStatus)),
 			JsonField("outputCount", Integer(s.outputLines.length)),
+			JsonField("autoRunEnabled", Bool(s.autoRunEnabled)),
+			JsonField("autoRunCount", Integer(s.autoRunCount)),
+			JsonField("wasmBytes", Integer(s.wasmBytes)),
+			JsonField("wasmGzipBytes", Integer(s.wasmGzipBytes)),
+			JsonField("wasmSizeLabel", Text(s.wasmSizeLabel())),
 			JsonField("toast", Text(s.popups.toastText ?? ""))
 		]));
 		PlaygroundHost.playground_snapshot(Bytes.ofString(Json.print(snap)));

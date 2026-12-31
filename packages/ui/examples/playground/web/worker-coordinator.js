@@ -30,6 +30,18 @@ async function fetchMaybeGzipped(gzUrl, rawUrl) {
   return await rawResp.arrayBuffer();
 }
 
+async function computeGzipByteLength(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) return 0;
+  if (typeof CompressionStream !== "function") return 0;
+  try {
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"));
+    const compressed = await new Response(stream).arrayBuffer();
+    return compressed.byteLength;
+  } catch (_) {
+    return 0;
+  }
+}
+
 /** A message's program in full: its files and settings, with `settings` for those it leaves out. */
 function compileRequest(msg, settings) {
   return {
@@ -40,6 +52,8 @@ function compileRequest(msg, settings) {
     warningsAsErrors: typeof msg.warningsAsErrors === "boolean" ? msg.warningsAsErrors : settings.warningsAsErrors,
     entry: msg.entry || "Main",
     uiMode: !!msg.uiMode,
+    auto: !!msg.auto,
+    runSeq: typeof msg.runSeq === "number" ? msg.runSeq : 0,
   };
 }
 
@@ -67,28 +81,64 @@ export function startWorkers({ deliver, onUiProgram, onRunSucceeded }) {
   /** Counts what the page has asked for, so a late answer does not schedule work for a superseded program. */
   let compileIntent = 0;
   let prewarmTimer = null;
+  let latestWasm = null;
+  let latestWasmGzipBytes = 0;
+  let latestWasmKey = null;
+  let wasmEpoch = 0;
+  let deliverChain = Promise.resolve();
 
   const runWaiting = () => Array.from(compilerJobs.values()).some((job) => job.type === "run");
+  const manualRunWaiting = () => Array.from(compilerJobs.values()).some((job) => job.type === "run" && !job.auto);
+
+  function queueDeliver(task) {
+    deliverChain = deliverChain.then(task).catch((error) => {
+      console.error("[playground coordinator]", error);
+    });
+  }
+
+  function clearLatestWasmIfChanged(key) {
+    if (latestWasmKey !== null && latestWasmKey !== key) {
+      latestWasm = null;
+      latestWasmGzipBytes = 0;
+      latestWasmKey = null;
+      wasmEpoch++;
+    }
+  }
 
   function postJob(type, request, recompile = false) {
     const id = ++nextJobId;
     compilerJobs.set(id, {
-      type, request, recompile, intent: compileIntent, key: programKey(request), ui: wantsUi(request),
+      type,
+      request,
+      recompile,
+      auto: !!request.auto,
+      intent: compileIntent,
+      key: programKey(request),
+      ui: wantsUi(request),
     });
     compilerWorker.postMessage({ ...request, type, id, recompile });
   }
 
-  /** Abandons a UI compile of another program, unless a run is waiting on the worker. */
-  function cancelStaleCompile(request) {
+  /**
+   * Abandons a stale compile of another program when no manual run is waiting on the worker.
+   * Cancels stale UI compiles and stale auto-runs so typing and fresh runs never wait behind old work.
+   */
+  function cancelStaleCompile(request, replacingRun = false) {
     const jobs = Array.from(compilerJobs.values());
     const key = programKey(request);
-    if (runWaiting() || !jobs.some((job) => job.ui && job.key !== key)) return;
+    if (manualRunWaiting()) return;
+    const hasStaleUi = jobs.some((job) => job.ui && job.key !== key);
+    const hasStaleAuto = jobs.some((job) => job.type === "run" && job.auto && job.key !== key);
+    if (!hasStaleUi && !hasStaleAuto) return;
     compilerWorker.terminate();
     compilerJobs.clear();
     spawnCompiler();
     // The guest waits for an answer to each `warm` it sent.
     if (jobs.some((job) => job.type === "warm")) {
-      deliver({ type: "warmResult", ok: false, compileMs: 0, ir: "" });
+      queueDeliver(() => deliver({ type: "warmResult", ok: false, compileMs: 0, ir: "" }));
+    }
+    if (!replacingRun && jobs.some((job) => job.type === "run")) {
+      queueDeliver(() => deliver({ type: "runCancelled" }));
     }
   }
 
@@ -104,7 +154,7 @@ export function startWorkers({ deliver, onUiProgram, onRunSucceeded }) {
     const request = compileRequest(msg, compileSettings);
     compileIntent++;
     clearTimeout(prewarmTimer);
-    cancelStaleCompile(request);
+    cancelStaleCompile(request, msg.type === "run");
     postJob(msg.type, request);
   }
 
@@ -116,10 +166,34 @@ export function startWorkers({ deliver, onUiProgram, onRunSucceeded }) {
     }
     if (!Array.isArray(msg.files) || msg.files.length === 0) return;
     const request = compileRequest(msg, compileSettings);
+    clearLatestWasmIfChanged(programKey(request));
     compileIntent++;
     clearTimeout(prewarmTimer);
-    cancelStaleCompile(request);
+    cancelStaleCompile(request, false);
     if (wantsUi(request)) scheduleCompile(request, PREWARM_DELAY_MS, false);
+  }
+
+  async function recordWasm(wasmBuffer, precomputedGzipBytes, key) {
+    if (!(wasmBuffer instanceof ArrayBuffer) || wasmBuffer.byteLength === 0) {
+      return { wasmBytes: 0, wasmGzipBytes: 0 };
+    }
+    const bytes = new Uint8Array(wasmBuffer);
+    const epoch = ++wasmEpoch;
+    const gzipBytes =
+      typeof precomputedGzipBytes === "number" && precomputedGzipBytes > 0
+        ? precomputedGzipBytes
+        : await computeGzipByteLength(bytes);
+    if (epoch === wasmEpoch) {
+      latestWasm = bytes;
+      latestWasmGzipBytes = gzipBytes;
+      latestWasmKey = key;
+    }
+    return { wasmBytes: bytes.byteLength, wasmGzipBytes: gzipBytes };
+  }
+
+  function activeJobKey() {
+    const first = compilerJobs.values().next().value;
+    return first ? first.key : null;
   }
 
   function handleCompilerMessage(data) {
@@ -137,15 +211,52 @@ export function startWorkers({ deliver, onUiProgram, onRunSucceeded }) {
       compilerAnnounced = true;
     }
     if (data.type === "run-ui") {
-      onUiProgram(data.wasmBytes);
-      deliver({
-        type: "runResult", ok: true, preview: true, stdout: ["Running in the live preview."], stderr: [],
-        compileMs: data.compileMs, runMs: 0, ir: data.ir,
+      const jobKey = activeJobKey();
+      const rawBuffer = data.wasmBytes;
+      // Boot the preview immediately so gzip sizing never delays the first frame.
+      onUiProgram(rawBuffer);
+      queueDeliver(async () => {
+        const sizes = await recordWasm(rawBuffer, data.wasmGzipBytes, jobKey);
+        deliver({
+          type: "runResult",
+          ok: true,
+          preview: true,
+          auto: !!data.auto,
+          runSeq: data.runSeq || 0,
+          stdout: ["Running in the live preview."],
+          stderr: [],
+          compileMs: data.compileMs,
+          runMs: 0,
+          ir: data.ir,
+          ...sizes,
+        });
       });
       return;
     }
-    if (data.type === "runResult" && data.ok) onRunSucceeded();
-    deliver(data);
+    if (data.type === "runResult") {
+      const jobKey = activeJobKey();
+      const { wasmBytes: rawBuffer, wasmGzipBytes: precomputedGzip, ...rest } = data;
+      queueDeliver(async () => {
+        if (rest.ok) onRunSucceeded();
+        const sizes = rawBuffer instanceof ArrayBuffer
+          ? await recordWasm(rawBuffer, precomputedGzip, jobKey)
+          : { wasmBytes: 0, wasmGzipBytes: 0 };
+        deliver(sizes.wasmBytes > 0 ? { ...rest, ...sizes } : rest);
+      });
+      return;
+    }
+    if (data.type === "warmResult") {
+      const jobKey = activeJobKey();
+      const { wasmBytes: rawBuffer, wasmGzipBytes: precomputedGzip, ...rest } = data;
+      queueDeliver(async () => {
+        const sizes = rawBuffer instanceof ArrayBuffer
+          ? await recordWasm(rawBuffer, precomputedGzip, jobKey)
+          : { wasmBytes: 0, wasmGzipBytes: 0 };
+        deliver(sizes.wasmBytes > 0 ? { ...rest, ...sizes } : rest);
+      });
+      return;
+    }
+    queueDeliver(() => deliver(data));
   }
 
   function spawnCompiler() {
@@ -153,7 +264,7 @@ export function startWorkers({ deliver, onUiProgram, onRunSucceeded }) {
     compilerWorker.onmessage = (event) => handleCompilerMessage(event.data);
     compilerWorker.onerror = (event) => {
       compilerJobs.clear();
-      deliver({ type: "runResult", ok: false, error: event.message || "Compiler worker failed" });
+      queueDeliver(() => deliver({ type: "runResult", ok: false, error: event.message || "Compiler worker failed" }));
     };
     // Not yet fetched for the first worker, which is booted when it is.
     if (compilerBoot) compilerWorker.postMessage(compilerBoot);
@@ -187,6 +298,12 @@ export function startWorkers({ deliver, onUiProgram, onRunSucceeded }) {
       }
       lspWorker.postMessage(msg);
       if (msg.type === "syncFiles" || msg.type === "setConfig") schedulePrewarm(msg);
+    },
+    latestWasm() {
+      return latestWasm;
+    },
+    latestWasmGzipBytes() {
+      return latestWasmGzipBytes;
     },
   };
 }

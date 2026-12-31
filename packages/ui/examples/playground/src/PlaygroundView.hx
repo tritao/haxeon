@@ -329,6 +329,12 @@ struct PlaygroundView implements Component implements Equatable {
 			app.popups.optionsAnchor = rect;
 		})));
 
+		items.push(Keyed("autorun-btn", Button("Auto",
+			onClick: () -> app.toggleAutoRun(),
+			variant: ButtonVariant.Secondary,
+			selected: app.autoRunEnabled,
+			accessibilityLabel: app.autoRunEnabled ? "Auto-run enabled" : "Auto-run disabled")));
+
 		items.push(Keyed("run-btn", Button(app.runPending ? "Compiling…" : "▶ Run",
 			onClick: () -> app.triggerRun(),
 			enabled: !app.runPending,
@@ -722,28 +728,32 @@ struct PlaygroundView implements Component implements Equatable {
 
 		final tabBar = Row(tabItems, tabBarStyle);
 
-		final bodyView:View = switch app.activeTab {
-			// Not scrolled: the preview fills exactly this body.
+		final panelBody:View = switch app.activeTab {
+			// Not scrolled at the outer level: Preview fills its body, while Output and IR pin their action headers.
 			case Preview: buildPreviewPanel(app, palette);
-			case Output: buildOutputBody(app, palette);
-			case Docs: buildDocsBody(app, palette);
-			case Ir: buildIrBody(app, palette);
-			case Refs: PlaygroundNavigation.buildReferencesBody(palette,
+			case Output: buildOutputPanel(app, palette);
+			case Ir: buildIrPanel(app, palette);
+			case Docs: ScrollView(buildDocsBody(app, palette),
+				LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()},
+				ScrollAxis.Vertical,
+				controller: app.outputScroll,
+				fillViewport: true);
+			case Refs: ScrollView(PlaygroundNavigation.buildReferencesBody(palette,
 				app.nav.referencesSymbol,
 				app.nav.referencesLoading,
 				app.nav.references,
 				() -> app.requestReferences(),
-				idx -> app.jumpToReference(idx));
+				idx -> app.jumpToReference(idx)),
+				LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()},
+				ScrollAxis.Vertical,
+				controller: app.outputScroll,
+				fillViewport: true);
 		};
 
 		return Column([
 			Keyed("panel-tabs", tabBar),
 			Keyed("panel-div", Divider()),
-			Keyed("panel-body", app.activeTab == Preview ? bodyView : ScrollView(bodyView,
-				LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()},
-				ScrollAxis.Vertical,
-				controller: app.outputScroll,
-				fillViewport: true)),
+			Keyed("panel-body", panelBody),
 			Keyed("problems-div", Divider()),
 			Keyed("problems-tray", buildProblemsTray(app, palette))
 		], panelStyle);
@@ -822,22 +832,22 @@ struct PlaygroundView implements Component implements Equatable {
 			return header;
 
 		final body:View = switch app.activeTab {
-			case Refs: PlaygroundNavigation.buildReferencesBody(palette,
+			case Refs: ScrollView(PlaygroundNavigation.buildReferencesBody(palette,
 				app.nav.referencesSymbol,
 				app.nav.referencesLoading,
 				app.nav.references,
 				() -> app.requestReferences(),
-				idx -> app.jumpToReference(idx));
-			default: buildOutputBody(app, palette);
+				idx -> app.jumpToReference(idx)),
+				LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()},
+				ScrollAxis.Vertical,
+				controller: app.outputScroll,
+				fillViewport: true);
+			default: buildEmbedOutputPanel(app, palette);
 		};
 		return Column([
 			Keyed("em-hdr", header),
 			Keyed("em-div", Divider()),
-			Keyed("em-body", ScrollView(body,
-				LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()},
-				ScrollAxis.Vertical,
-				controller: app.outputScroll,
-				fillViewport: true))
+			Keyed("em-body", body)
 		], LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
@@ -901,23 +911,122 @@ struct PlaygroundView implements Component implements Equatable {
 		});
 	}
 
-	function buildOutputBody(app:PlaygroundState, palette:CodePalette):View {
-		final rows:Array<Keyed> = [
-			Keyed("out-hdr", Row([
-				Keyed("out-title", Text("Console", null, palette.muted,
-					TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.None))),
-				Keyed("out-hdr-spacer", Spacer()),
-				Keyed("out-clear", Button("Clear",
-					onClick: () -> app.clearOutput(),
-					variant: ButtonVariant.Secondary))
-			], LayoutStyle {
-				width = LayoutAxis.grow(),
-				height = LayoutAxis.fit(),
-				direction = LayoutDirection.LeftToRight,
-				childAlignY = LayoutAlignmentY.Center,
-				padding = Insets(0.0, 0.0, 0.0, 6.0)
-			}))
+	function buildWasmArtifactBar(app:PlaygroundState, palette:CodePalette, prefix:String):View {
+		final hasWasm = app.hasWasm();
+		final sizeText = hasWasm ? app.wasmSizeLabel() : "No .wasm yet";
+		return Row([
+			Keyed('$prefix-wasm-size', Text(sizeText,
+				LayoutStyle {width = LayoutAxis.grow(), clipHorizontal = true},
+				hasWasm ? palette.text : palette.muted,
+				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(11.0), wrap: TextWrap.None),
+				selectable: true)),
+			Keyed('$prefix-wasm-dl', Button("Download .wasm",
+				onClick: () -> app.downloadWasm(),
+				enabled: hasWasm,
+				variant: ButtonVariant.Secondary))
+		], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 6.0,
+			padding = Insets(8.0, 4.0, 6.0, 4.0),
+			background = palette.editorBg,
+			radius = CornerRadii.all(5.0)
+		});
+	}
+
+	function buildOutputPanel(app:PlaygroundState, palette:CodePalette):View {
+		final topRow = Row([
+			Keyed("out-title", Text("Console", null, palette.muted,
+				TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.None))),
+			Keyed("out-hdr-spacer", Spacer()),
+			Keyed("out-copy", Button("Copy",
+				onClick: () -> app.copyOutput(),
+				enabled: app.hasCopyableOutput(),
+				variant: ButtonVariant.Secondary)),
+			Keyed("out-clear", Button("Clear",
+				onClick: () -> app.clearOutput(),
+				variant: ButtonVariant.Secondary))
+		], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 6.0
+		});
+		final header = Column([
+			Keyed("out-top", topRow),
+			Keyed("out-wasm", buildWasmArtifactBar(app, palette, "out"))
+		], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			padding = Insets(10.0, 7.0, 10.0, 7.0),
+			childGap = 6.0,
+			background = palette.gutterBg
+		});
+		return Column([
+			Keyed("out-panel-hdr", header),
+			Keyed("out-panel-div", Divider()),
+			Keyed("out-panel-scroll", ScrollView(buildOutputLines(app, palette),
+				LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()},
+				ScrollAxis.Vertical,
+				controller: app.outputScroll,
+				fillViewport: true))
+		], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow()
+		});
+	}
+
+	function buildEmbedOutputPanel(app:PlaygroundState, palette:CodePalette):View {
+		final hasWasm = app.hasWasm();
+		final actions:Array<Keyed> = [
+			Keyed("em-out-title", Text("Console", null, palette.muted,
+				TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.None)))
 		];
+		if (hasWasm) {
+			actions.push(Keyed("em-wasm-size", Text(app.wasmSizeLabel(), null, palette.muted,
+				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(11.5), wrap: TextWrap.None))));
+		}
+		actions.push(Keyed("em-out-spacer", Spacer()));
+		actions.push(Keyed("em-out-copy", Button("Copy",
+			onClick: () -> app.copyOutput(),
+			enabled: app.hasCopyableOutput(),
+			variant: ButtonVariant.Secondary)));
+		actions.push(Keyed("em-out-clear", Button("Clear",
+			onClick: () -> app.clearOutput(),
+			variant: ButtonVariant.Secondary)));
+		if (hasWasm) {
+			actions.push(Keyed("em-wasm-dl", Button("Download .wasm",
+				onClick: () -> app.downloadWasm(),
+				variant: ButtonVariant.Secondary)));
+		}
+		final header = Row(actions, LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 6.0,
+			padding = Insets(10.0, 5.0, 10.0, 5.0),
+			background = palette.gutterBg
+		});
+		return Column([
+			Keyed("em-out-bar", header),
+			Keyed("em-out-div", Divider()),
+			Keyed("em-out-scroll", ScrollView(buildOutputLines(app, palette),
+				LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()},
+				ScrollAxis.Vertical,
+				controller: app.outputScroll,
+				fillViewport: true))
+		], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow()
+		});
+	}
+
+	function buildOutputLines(app:PlaygroundState, palette:CodePalette):View {
+		final rows:Array<Keyed> = [];
 		for (i in 0...app.outputLines.length) {
 			final entry = app.outputLines[i];
 			final color = switch entry.kind {
@@ -929,7 +1038,8 @@ struct PlaygroundView implements Component implements Equatable {
 				LayoutStyle {width = LayoutAxis.grow()},
 				color,
 				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(13.0),
-				wrap: TextWrap.WordCharacter))));
+				wrap: TextWrap.WordCharacter),
+				selectable: true)));
 		}
 		return Column(rows, LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -946,7 +1056,8 @@ struct PlaygroundView implements Component implements Equatable {
 				Keyed("no-problems", Text("No problems detected across workspace.",
 					LayoutStyle {width = LayoutAxis.grow()},
 					palette.successColor,
-					TextStyleOverride(fontSize: Length.px(13.0))))
+					TextStyleOverride(fontSize: Length.px(13.0)),
+					selectable: true))
 			], LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fit(),
@@ -987,7 +1098,8 @@ struct PlaygroundView implements Component implements Equatable {
 			final card = Column([
 				Keyed("hdr-row", headerRow),
 				Keyed("msg", Text(d.message, LayoutStyle {width = LayoutAxis.grow()}, palette.text,
-					TextStyleOverride(fontSize: Length.px(13.0), wrap: TextWrap.WordCharacter)))
+					TextStyleOverride(fontSize: Length.px(13.0), wrap: TextWrap.WordCharacter),
+					selectable: true))
 			], cardStyle);
 			rows.push(Keyed('prob-$i', ClickableRow(card, () -> app.jumpToProblem(targetFile, targetOffset))));
 		}
@@ -1005,12 +1117,14 @@ struct PlaygroundView implements Component implements Equatable {
 				Keyed("docs-empty-title", Text("Cursor Documentation",
 					LayoutStyle {width = LayoutAxis.grow()},
 					palette.text,
-					TextStyleOverride(fontSize: Length.px(13.5)))),
+					TextStyleOverride(fontSize: Length.px(13.5)),
+					selectable: true)),
 				Keyed("docs-empty-hint",
 					Text("Move the cursor onto any Haxeon type, method, field, or variable to inspect its signature and documentation live.",
 					LayoutStyle {width = LayoutAxis.grow()},
 					palette.muted,
-					TextStyleOverride(fontSize: Length.px(12.5), wrap: TextWrap.WordCharacter)))
+					TextStyleOverride(fontSize: Length.px(12.5), wrap: TextWrap.WordCharacter),
+					selectable: true))
 			], LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fit(),
@@ -1024,13 +1138,15 @@ struct PlaygroundView implements Component implements Equatable {
 			Keyed("docs-sym", Text(title,
 				LayoutStyle {width = LayoutAxis.grow()},
 				palette.accent,
-				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(13.5)))),
+				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(13.5)),
+				selectable: true)),
 			Keyed("docs-card", Column([
 				Keyed("docs-content", Text(app.cursorDocs,
 					LayoutStyle {width = LayoutAxis.grow()},
 					palette.text,
 					TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.5),
-					wrap: TextWrap.WordCharacter)))
+					wrap: TextWrap.WordCharacter),
+					selectable: true))
 			], LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fit(),
@@ -1046,6 +1162,46 @@ struct PlaygroundView implements Component implements Equatable {
 		});
 	}
 
+	function buildIrPanel(app:PlaygroundState, palette:CodePalette):View {
+		final topRow = Row([
+			Keyed("ir-title", Text("Optimized SSA IR", null, palette.muted,
+				TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.None))),
+			Keyed("ir-hdr-spacer", Spacer()),
+			Keyed("ir-copy", Button("Copy",
+				onClick: () -> app.copyIr(),
+				enabled: !app.irText.isEmpty(),
+				variant: ButtonVariant.Secondary))
+		], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 6.0
+		});
+		final header = Column([
+			Keyed("ir-top", topRow),
+			Keyed("ir-wasm", buildWasmArtifactBar(app, palette, "ir"))
+		], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			padding = Insets(10.0, 7.0, 10.0, 7.0),
+			childGap = 6.0,
+			background = palette.gutterBg
+		});
+		return Column([
+			Keyed("ir-panel-hdr", header),
+			Keyed("ir-panel-div", Divider()),
+			Keyed("ir-panel-scroll", ScrollView(buildIrBody(app, palette),
+				LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()},
+				ScrollAxis.Vertical,
+				controller: app.outputScroll,
+				fillViewport: true))
+		], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow()
+		});
+	}
+
 	function buildIrBody(app:PlaygroundState, palette:CodePalette):View {
 		if (app.irText.isEmpty()) {
 			final msg = app.irLoading
@@ -1056,7 +1212,8 @@ struct PlaygroundView implements Component implements Equatable {
 					Text(msg,
 					LayoutStyle {width = LayoutAxis.grow()},
 					palette.muted,
-					TextStyleOverride(fontSize: Length.px(13.0), wrap: TextWrap.WordCharacter)))
+					TextStyleOverride(fontSize: Length.px(13.0), wrap: TextWrap.WordCharacter),
+					selectable: true))
 			], LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fit(),
@@ -1068,7 +1225,8 @@ struct PlaygroundView implements Component implements Equatable {
 				LayoutStyle {width = LayoutAxis.grow()},
 				palette.text,
 				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.0),
-				wrap: TextWrap.WordCharacter)))
+				wrap: TextWrap.WordCharacter),
+				selectable: true))
 		], LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
@@ -1166,11 +1324,29 @@ struct PlaygroundView implements Component implements Equatable {
 			childGap = 6.0
 		});
 
+		final autoRunRow = Row([
+			Keyed("autorun-off", Button("Off",
+				onClick: () -> app.setAutoRunEnabled(false),
+				variant: ButtonVariant.Secondary,
+				selected: !app.autoRunEnabled)),
+			Keyed("autorun-on", Button("On",
+				onClick: () -> app.setAutoRunEnabled(true),
+				variant: ButtonVariant.Secondary,
+				selected: app.autoRunEnabled))
+		], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childGap = 6.0
+		});
+
 		return Column([
 			Keyed("opt-ns-lbl", Text("Null Safety", null, palette.muted, labelStyle)),
 			Keyed("opt-ns-row", nsRow),
 			Keyed("opt-we-lbl", Text("Compiler Warnings", null, palette.muted, labelStyle)),
 			Keyed("opt-we-row", warnRow),
+			Keyed("opt-ar-lbl", Text("Auto-Run on Edit", null, palette.muted, labelStyle)),
+			Keyed("opt-ar-row", autoRunRow),
 			Keyed("opt-inlay-lbl", Text("Inlay Type & Param Hints", null, palette.muted, labelStyle)),
 			Keyed("opt-inlay-row", inlayRow),
 			Keyed("opt-sz-lbl", Text("Editor Font Size", null, palette.muted, labelStyle)),

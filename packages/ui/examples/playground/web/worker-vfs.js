@@ -156,12 +156,19 @@ function wantsUi(msg) {
   return texts.some((text) => typeof text === "string" && UI_IMPORT.test(text));
 }
 
-async function readGzipped(response) {
+async function readGzippedWithMeta(response) {
   const bytes = new Uint8Array(await response.arrayBuffer());
   // A server that sends Content-Encoding has already inflated it.
-  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return { bytes, gzipBytes: 0 };
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  return {
+    bytes: new Uint8Array(await new Response(stream).arrayBuffer()),
+    gzipBytes: bytes.byteLength,
+  };
+}
+
+async function readGzipped(response) {
+  return (await readGzippedWithMeta(response)).bytes;
 }
 
 async function fetchUiSdk() {

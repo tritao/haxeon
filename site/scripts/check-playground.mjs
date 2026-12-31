@@ -312,14 +312,127 @@ try {
   await waitForSnapshot(frame, (s) => s.outlineOpen === false, 'Escape closes Outline', 10_000);
 
   // Compile and Run with Ctrl+Enter.
+  assert.equal(readySnap.autoRunEnabled, true, 'Auto-run defaults to enabled for interactive edits');
+  assert.equal(readySnap.autoRunCount, 0, 'Initial boot does not trigger edit auto-run');
+
   await page.keyboard.press('Control+Enter');
   const runSnap = await waitForSnapshot(
     frame,
-    (s) => typeof s.runStatus === 'string' && s.runStatus.startsWith('Ran in ') && s.outputCount > 0 && s.hasIr === true,
-    'Ctrl+Enter WebAssembly run + IR',
+    (s) =>
+      typeof s.runStatus === 'string' &&
+      s.runStatus.startsWith('Ran in ') &&
+      s.outputCount > 0 &&
+      s.hasIr === true &&
+      s.wasmBytes > 0 &&
+      s.wasmGzipBytes > 0,
+    'Ctrl+Enter WebAssembly run + IR + Wasm size',
   );
+  assert.ok(
+    runSnap.wasmGzipBytes <= runSnap.wasmBytes,
+    `Expected gzipped wasm (${runSnap.wasmGzipBytes}) <= raw wasm (${runSnap.wasmBytes})`,
+  );
+  assert.ok(
+    runSnap.wasmSizeLabel.includes('gz'),
+    `Expected wasmSizeLabel to include gz readout, got: ${runSnap.wasmSizeLabel}`,
+  );
+  const consoleWasmInfo = await frame.evaluate(() => window.haxeonPlayground.wasmInfo());
+  assert.equal(consoleWasmInfo.bytes, runSnap.wasmBytes, 'Host wasmInfo.bytes matches guest snapshot');
+  assert.equal(consoleWasmInfo.gzipBytes, runSnap.wasmGzipBytes, 'Host wasmInfo.gzipBytes matches guest snapshot');
 
   await screenshot(page, 'playground-desktop');
+
+  // Verify 1-click Output Copy, Download .wasm, IR Copy, and Output Clear buttons.
+  await page.mouse.click(box.x + box.width - 107, box.y + 125); // Output Copy
+  const copyOutSnap = await waitForSnapshot(
+    frame,
+    (s) => s.toast === 'Copied output to clipboard',
+    'Output Copy button toast',
+    10_000,
+  );
+  const copiedOutput = await frame.evaluate(() => window.haxeonPlayground.lastCopied());
+  assert.equal(copiedOutput?.label, 'output');
+  assert.ok(
+    copiedOutput?.text?.includes('start == moved: false') && copiedOutput?.text?.includes('lookup(3, 2): target'),
+    `Expected copied output to include program stdout, got: ${JSON.stringify(copiedOutput)}`,
+  );
+
+  await page.mouse.click(box.x + box.width - 90, box.y + 173); // Output Download .wasm
+  const dlSnap = await waitForSnapshot(
+    frame,
+    (s) => s.toast === 'Downloaded structs.wasm',
+    'Download .wasm button toast',
+    10_000,
+  );
+  const lastDl = await frame.evaluate(() => window.haxeonPlayground.lastDownload());
+  assert.equal(lastDl?.filename, 'structs.wasm');
+  assert.equal(lastDl?.bytes, runSnap.wasmBytes);
+  assert.equal(lastDl?.gzipBytes, runSnap.wasmGzipBytes);
+
+  await page.mouse.click(box.x + box.width - 97, box.y + 76); // IR tab
+  await waitForSnapshot(frame, (s) => s.activeTab === 'ir', 'switch to IR tab', 10_000);
+  await page.mouse.click(box.x + box.width - 40, box.y + 125); // IR Copy
+  await waitForSnapshot(frame, (s) => s.toast === 'Copied IR to clipboard', 'IR Copy button toast', 10_000);
+  const copiedIr = await frame.evaluate(() => window.haxeonPlayground.lastCopied());
+  assert.equal(copiedIr?.label, 'IR');
+  assert.ok((copiedIr?.text?.length ?? 0) > 50, 'Copied IR text is non-empty');
+
+  await page.mouse.click(box.x + box.width - 314, box.y + 76); // Output tab
+  await waitForSnapshot(frame, (s) => s.activeTab === 'output', 'switch back to Output tab', 10_000);
+  await page.mouse.click(box.x + box.width - 40, box.y + 125); // Output Clear
+  await waitForSnapshot(frame, (s) => s.outputCount === 1, 'Output Clear resets log', 10_000);
+
+  // Verify Auto-run toggle button (ON -> OFF -> ON).
+  await page.mouse.click(box.x + box.width - 119, box.y + 25); // Auto toggle -> OFF
+  await waitForSnapshot(
+    frame,
+    (s) => s.autoRunEnabled === false && s.toast === 'Auto-run: OFF',
+    'Auto-run toggle OFF',
+    10_000,
+  );
+  await page.mouse.click(box.x + box.width - 119, box.y + 25); // Auto toggle -> ON
+  await waitForSnapshot(
+    frame,
+    (s) => s.autoRunEnabled === true && s.toast === 'Auto-run: ON',
+    'Auto-run toggle ON',
+    10_000,
+  );
+
+  // Verify debounced Auto-run skips broken code and runs automatically once errors clear.
+  await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.45);
+  await page.keyboard.press('Control+End');
+  const endLineSnap = await waitForSnapshot(frame, (s) => s.cursorLine >= 16, 'caret at end of Main.hx', 10_000);
+  for (let line = endLineSnap.cursorLine; line > 15; line--) {
+    await page.keyboard.press('ArrowUp');
+  }
+  await waitForSnapshot(frame, (s) => s.cursorLine === 15, 'caret on last println line inside main()', 10_000);
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await waitForSnapshot(frame, (s) => s.cursorLine === 16, 'new line inside main()', 10_000);
+  const brokenStmt = 'unknownIdent;';
+  await page.keyboard.type(brokenStmt);
+  await waitForSnapshot(frame, (s) => s.diagnostics > 0, 'broken edit triggers diagnostics', 15_000);
+  await page.waitForTimeout(750);
+  const brokenSnap = await readSnapshot(frame);
+  assert.equal(brokenSnap?.autoRunCount, 0, 'Auto-run does not fire while code has errors');
+
+  // Clear the broken identifier and type a valid println; Auto-run should fire automatically after ~500ms.
+  for (let i = 0; i < brokenStmt.length; i++) {
+    await page.keyboard.press('Backspace');
+  }
+  await page.keyboard.type('println("autorun-ok");');
+  const autoRunSnap = await waitForSnapshot(
+    frame,
+    (s) => s.diagnostics === 0 && s.autoRunCount >= 1 && s.outputCount >= 4 && s.runStatus.startsWith('Ran in '),
+    'debounced Auto-run after errors clear',
+    30_000,
+  );
+  await page.mouse.click(box.x + box.width - 107, box.y + 125); // Output Copy after auto-run
+  await waitForSnapshot(frame, (s) => s.toast === 'Copied output to clipboard', 'Output Copy after auto-run', 10_000);
+  const autoCopiedOutput = await frame.evaluate(() => window.haxeonPlayground.lastCopied());
+  assert.ok(
+    autoCopiedOutput?.text?.includes('autorun-ok'),
+    `Expected auto-run output to contain autorun-ok, got: ${JSON.stringify(autoCopiedOutput)}`,
+  );
 
   const atlasStats = await frame.evaluate(() => {
     const s = window.__nkAtlasStats;
@@ -364,15 +477,16 @@ try {
       ].join('\n'),
     },
   ];
-  const featureUrl = `${origin}/playground/app/index.html?shell=1${encodeCodeHash(featureFiles, 'e2e-features')}`;
+  const featureUrl = `${origin}/playground/app/index.html?shell=1&autorun=0${encodeCodeHash(featureFiles, 'e2e-features')}`;
   assert.equal((await page.goto(featureUrl)).status(), 200);
   await page.locator('#canvas').waitFor({ state: 'visible', timeout: 30_000 });
 
-  await waitForSnapshot(
+  const featureReadySnap = await waitForSnapshot(
     page,
     (s) => s.lspReady === true && s.sampleId === 'e2e-features' && s.fileCount === 2 && s.semanticTokens > 0,
     'feature snippet LSP ready',
   );
+  assert.equal(featureReadySnap.autoRunEnabled, false, '?autorun=0 disables Auto-run');
 
   const lensSnap = await waitForSnapshot(
     page,
@@ -421,12 +535,24 @@ try {
   const sampleStartMs = performance.now();
   assert.equal((await page.goto(`${origin}/playground/app/index.html?sample=ui-counter&autorun=1`)).status(), 200);
   // The preview is drawn inside the playground's canvas, from a worker.
-  await waitForSnapshot(page, (s) => s.previewInCanvas && s.previewFrames > 0, 'in-canvas preview frame', 60_000);
+  const uiSnap = await waitForSnapshot(
+    page,
+    (s) => s.previewInCanvas && s.previewFrames > 0 && s.wasmBytes > 0 && s.wasmGzipBytes > 0,
+    'in-canvas preview frame with prebuilt wasm size',
+    60_000,
+  );
   const sampleReadyMs = Math.round(performance.now() - sampleStartMs);
   assert.ok(
     fetched.includes('/playground/app/samples/ui-counter.wasm.gz'),
     'ui-counter was not served prebuilt: samples/manifest.json does not match what the page runs',
   );
+  assert.ok(
+    uiSnap.wasmSizeLabel.includes('gz'),
+    `Expected prebuilt UI sample wasmSizeLabel to include gz, got: ${uiSnap.wasmSizeLabel}`,
+  );
+  const uiWasmInfo = await page.evaluate(() => window.haxeonPlayground.wasmInfo());
+  assert.equal(uiWasmInfo.bytes, uiSnap.wasmBytes, 'Prebuilt UI wasmInfo.bytes matches guest snapshot');
+  assert.equal(uiWasmInfo.gzipBytes, uiSnap.wasmGzipBytes, 'Prebuilt UI wasmInfo.gzipBytes matches guest snapshot');
 
   await checkCounter(page);
 
@@ -476,6 +602,11 @@ try {
       `autoImport="${importSnap.toast}" (${cmpSnap.completions} item${cmpSnap.completions === 1 ? '' : 's'})`,
       `embed=${embedSnap.embedMode}`,
       'counter=in-canvas, 0 iframes, Add one/Symbols/Restart/Close passed',
+      `wasmConsole=${runSnap.wasmSizeLabel}`,
+      `wasmUiPrebuilt=${uiSnap.wasmSizeLabel}`,
+      `download=${dlSnap.toast}`,
+      `copyOut=${copyOutSnap.toast}`,
+      `autoRun=${autoRunSnap.autoRunCount}`,
       `prebuiltUiSample=${sampleReadyMs}ms`,
       `${runSnap.runStatus} (${runSnap.outputCount} output lines, IR ready).`,
     ].join(', '),

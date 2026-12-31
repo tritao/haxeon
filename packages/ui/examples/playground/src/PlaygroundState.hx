@@ -28,6 +28,7 @@ class PlaygroundState implements Observable {
 	public static inline final WORKSPACE_URI = "file:///workspace";
 
 	static inline final PENDING_RUN_SECONDS = 0.12;
+	static inline final AUTO_RUN_DEBOUNCE_SECONDS = 0.5;
 
 	@:unobservable public final workspace:PlaygroundWorkspace;
 	@:unobservable public final popups:PlaygroundPopups;
@@ -37,7 +38,10 @@ class PlaygroundState implements Observable {
 	public var lightTheme:Bool = false;
 	public var embedMode:Bool = false;
 	public var embedTitle:String = "";
+	/** One-shot run immediately after LSP ready (from `?autorun=1`). */
 	public var autoRun:Bool = false;
+	/** Live auto-run after clean interactive edits (debounced). */
+	public var autoRunEnabled:Bool = true;
 	public var outputCollapsed:Bool = false;
 
 	public var caretRect:Null<Rect> = null;
@@ -50,9 +54,11 @@ class PlaygroundState implements Observable {
 	public var cursorDocs:String = "";
 	public var cursorDocsSymbol:String = "";
 
-	// Optimized SSA IR text from the latest compile / on-demand IR inspection.
+	// Optimized SSA IR text and compiled wasm32 artifact sizing.
 	public var irText:String = "";
 	public var irLoading:Bool = false;
+	public var wasmBytes:Int = 0;
+	public var wasmGzipBytes:Int = 0;
 
 	// Compiler & editor options.
 	public var nullSafety:String = "strict";
@@ -74,11 +80,18 @@ class PlaygroundState implements Observable {
 	@:unobservable public final problemsScroll = ScrollController();
 	@:unobservable public final completionScroll = ScrollController();
 	@:unobservable public var requestFrame:() -> Void = () -> {};
-	/** Asks the host to call `checkPendingRun` until told to stop. */
+	/** Asks the host to call `pollTimers` until told to stop. */
 	@:unobservable public var watchRun:(Bool) -> Void = _ -> {};
+	@:unobservable var pollingHost:Bool = false;
 	@:unobservable var runStartedAt:Instant = Instant.now();
 	@:unobservable var pendingStatus:String = "";
 	@:unobservable var pendingLine:String = "";
+	@:unobservable var runSeq:Int = 0;
+	@:unobservable var autoRunInFlight:Bool = false;
+	@:unobservable var autoRunDirty:Bool = false;
+	@:unobservable var autoRunSyncReqId:Int = -1;
+	@:unobservable var autoRunReadyAt:Null<Instant> = null;
+	@:unobservable public var autoRunCount:Int = 0;
 
 	@:unobservable final lsp = LspClient(PlaygroundBridge.send);
 	@:unobservable var lastDocsFile:String = "";
@@ -90,11 +103,12 @@ class PlaygroundState implements Observable {
 	@:unobservable var activeFoldingRangesRequestId:Int = -1;
 
 	public function new(light:Bool, initialSample:PlaygroundSample, embed:Bool = false,
-			runOnReady:Bool = false, title:String = "") {
+			runOnReady:Bool = false, title:String = "", autoRunOnEdit:Bool = true) {
 		lightTheme = light;
 		embedMode = embed;
 		embedTitle = title;
 		autoRun = runOnReady;
+		autoRunEnabled = autoRunOnEdit;
 		workspace = PlaygroundWorkspace(initialSample);
 		popups = PlaygroundPopups();
 		nav = PlaygroundNavigation();
@@ -247,16 +261,75 @@ class PlaygroundState implements Observable {
 		requestFrame();
 	}
 
+	public function setAutoRunEnabled(enabled:Bool):Void {
+		if (autoRunEnabled == enabled)
+			return;
+		autoRunEnabled = enabled;
+		if (!enabled)
+			cancelAutoRunTimer();
+		popups.toastText = enabled ? "Auto-run: ON" : "Auto-run: OFF";
+		requestFrame();
+	}
+
+	public function toggleAutoRun():Void
+		setAutoRunEnabled(!autoRunEnabled);
+
+	public function hasWasm():Bool
+		return wasmBytes > 0;
+
+	public function wasmSizeLabel():String {
+		if (wasmBytes <= 0)
+			return "";
+		final raw = PlaygroundBridge.formatByteSize(wasmBytes);
+		if (wasmGzipBytes > 0)
+			return '${PlaygroundBridge.formatByteSize(wasmGzipBytes)} gz ($raw)';
+		return raw;
+	}
+
+	public function downloadWasm():Void {
+		if (wasmBytes <= 0)
+			return;
+		sendBridge(PlaygroundBridge.downloadWasmMessage('${workspace.sampleId}.wasm'));
+	}
+
 	public function clearOutput():Void {
 		outputLines = [OutputLine(System, "Output cleared.")];
 		requestFrame();
+	}
+
+	public function hasCopyableOutput():Bool {
+		for (line in outputLines) {
+			if (line.kind == Stdout || line.kind == Stderr)
+				return true;
+		}
+		return false;
+	}
+
+	public function copyOutput():Void {
+		final lines:Array<String> = [];
+		for (entry in outputLines) {
+			if (entry.kind == Stdout || entry.kind == Stderr)
+				lines.push(entry.text);
+		}
+		if (lines.length == 0) {
+			popups.toastText = "No output to copy";
+			requestFrame();
+			return;
+		}
+		sendBridge(PlaygroundBridge.copyCodeMessage(lines.join("\n"), "output"));
+	}
+
+	public function copyIr():Void {
+		if (irText.isEmpty())
+			return;
+		sendBridge(PlaygroundBridge.copyCodeMessage(irText, "IR"));
 	}
 
 	public function shareCode():Void
 		sendBridge(workspace.encodeSharePayload());
 
 	public function copyActiveCode():Void {
-		sendBridge(PlaygroundBridge.copyCodeMessage(workspace.activeDocument().text));
+		sendBridge(PlaygroundBridge.copyCodeMessage(workspace.activeDocument().text, "code"));
 	}
 
 	// --- Live UI preview ---
@@ -799,7 +872,10 @@ class PlaygroundState implements Observable {
 	}
 
 	function runTestLenses(lenses:Array<PlaygroundNavigation.LspCodeLensItem>, label:String):Void {
-		beginRun('Running test: $label…', 'Compiling test runner ($label) -> wasm32…');
+		cancelAutoRunTimer();
+		autoRunDirty = false;
+		final seq = ++runSeq;
+		beginRun('Running test: $label…', 'Compiling test runner ($label) -> wasm32…', false);
 		final runnerCode = PlaygroundNavigation.buildTestRunnerSource(lenses);
 		final payloadFiles:Array<JsonValue> = [];
 		for (f in workspace.files) {
@@ -815,7 +891,7 @@ class PlaygroundState implements Observable {
 			field("text", Text(runnerCode))
 		]));
 		sendBridge(PlaygroundBridge.compileMessage("run", "__PlaygroundTestRunner__", nullSafety, warningsAsErrors,
-			List(payloadFiles)));
+			List(payloadFiles), false, seq));
 		requestFrame();
 	}
 
@@ -896,11 +972,29 @@ class PlaygroundState implements Observable {
 
 	/** Asks the Web Worker to compile the current workspace to `wasm32` and run it. */
 	public function triggerRun():Void {
-		if (running)
+		if (running && !autoRunInFlight)
 			return;
-		beginRun("Compiling to WebAssembly…", "Compiling workspace -> wasm32…");
+		cancelAutoRunTimer();
+		autoRunDirty = false;
+		final seq = ++runSeq;
+		beginRun("Compiling to WebAssembly…", "Compiling workspace -> wasm32…", false);
 		sendBridge(PlaygroundBridge.compileMessage("run", "Main", nullSafety, warningsAsErrors,
-			workspace.encodeFilesList()));
+			workspace.encodeFilesList(), false, seq));
+		requestFrame();
+	}
+
+	function triggerAutoRun():Void {
+		if (!autoRunEnabled || !lspReady || hasCompileBlockingDiagnostics())
+			return;
+		if (running && !autoRunInFlight)
+			return;
+		cancelAutoRunTimer();
+		autoRunDirty = false;
+		autoRunCount++;
+		final seq = ++runSeq;
+		beginRun("Auto-running…", "Compiling workspace -> wasm32…", true);
+		sendBridge(PlaygroundBridge.compileMessage("run", "Main", nullSafety, warningsAsErrors,
+			workspace.encodeFilesList(), true, seq));
 		requestFrame();
 	}
 
@@ -908,39 +1002,116 @@ class PlaygroundState implements Observable {
 		Marks a run in flight. The last run's status and output stay until `checkPendingRun` finds it slow, so a warm run
 		replaces them in one frame.
 	 **/
-	function beginRun(status:String, line:String):Void {
+	function beginRun(status:String, line:String, isAuto:Bool):Void {
 		running = true;
+		autoRunInFlight = isAuto;
 		runPending = false;
 		runStartedAt = Instant.now();
 		pendingStatus = status;
 		pendingLine = line;
-		popups.toastText = null;
-		// A re-run keeps the preview on screen until the result says where to look.
-		if (activeTab != Preview)
-			activeTab = Output;
-		if (embedMode)
-			outputCollapsed = false;
-		watchRun(true);
+		if (!isAuto) {
+			popups.toastText = null;
+			// A re-run keeps the preview on screen until the result says where to look.
+			if (activeTab != Preview)
+				activeTab = Output;
+			if (embedMode)
+				outputCollapsed = false;
+		}
+		updateHostPoll();
+	}
+
+	public function pollTimers():Void {
+		checkPendingRun();
+		checkAutoRunTimer();
+		updateHostPoll();
 	}
 
 	public function checkPendingRun():Void {
-		if (!running || runPending) {
-			watchRun(false);
+		if (!running || runPending)
 			return;
-		}
 		if (runStartedAt.elapsed() < PENDING_RUN_SECONDS)
 			return;
 		runPending = true;
 		runStatus = pendingStatus;
-		outputLines = [OutputLine(System, pendingLine)];
-		watchRun(false);
+		if (!autoRunInFlight)
+			outputLines = [OutputLine(System, pendingLine)];
 		requestFrame();
+	}
+
+	function checkAutoRunTimer():Void {
+		final readyAt = autoRunReadyAt;
+		if (readyAt == null)
+			return;
+		if (!autoRunEnabled || !autoRunDirty || !lspReady || hasCompileBlockingDiagnostics()) {
+			autoRunReadyAt = null;
+			return;
+		}
+		if (readyAt.elapsed() < AUTO_RUN_DEBOUNCE_SECONDS)
+			return;
+		triggerAutoRun();
+	}
+
+	function updateHostPoll():Void {
+		final needsPoll = (running && !runPending) || (autoRunEnabled && autoRunReadyAt != null);
+		if (needsPoll == pollingHost)
+			return;
+		pollingHost = needsPoll;
+		watchRun(needsPoll);
+	}
+
+	function cancelAutoRunTimer():Void {
+		autoRunReadyAt = null;
+		autoRunSyncReqId = -1;
+		updateHostPoll();
+	}
+
+	function hasCompileBlockingDiagnostics():Bool {
+		if (workspace.errorCount() > 0)
+			return true;
+		if (warningsAsErrors && workspace.warningCount() > 0)
+			return true;
+		return false;
+	}
+
+	function markEditedForAutoRun():Void {
+		if (!lspReady)
+			return;
+		autoRunDirty = true;
+		autoRunReadyAt = null;
+		autoRunSyncReqId = activeFoldingRangesRequestId;
+		updateHostPoll();
+	}
+
+	function onDiagnosticsSettled(?settledReqId:Int):Void {
+		if (!autoRunDirty || !autoRunEnabled || !lspReady)
+			return;
+		if (settledReqId != null) {
+			if (autoRunSyncReqId < 0 || settledReqId != autoRunSyncReqId)
+				return;
+			autoRunSyncReqId = -1;
+		} else if (autoRunSyncReqId >= 0) {
+			// A fresh publishDiagnostics arrived while waiting on the latest edit's sync point.
+			if (hasCompileBlockingDiagnostics()) {
+				autoRunReadyAt = null;
+				updateHostPoll();
+				return;
+			}
+		}
+		if (hasCompileBlockingDiagnostics()) {
+			autoRunReadyAt = null;
+			updateHostPoll();
+			return;
+		}
+		if (autoRunReadyAt == null)
+			autoRunReadyAt = Instant.now();
+		updateHostPoll();
 	}
 
 	function endRun():Void {
 		running = false;
+		autoRunInFlight = false;
 		runPending = false;
-		watchRun(false);
+		updateHostPoll();
 	}
 
 	/** Compiles on demand to populate the IR tab when the user opens it before clicking Run. */
@@ -987,6 +1158,13 @@ class PlaygroundState implements Observable {
 				final ir = parsed.string("ir") ?? "";
 				if (!ir.isEmpty())
 					irText = ir;
+				final wb = parsed.int("wasmBytes") ?? 0;
+				if (wb > 0) {
+					wasmBytes = wb;
+					wasmGzipBytes = parsed.int("wasmGzipBytes") ?? 0;
+				}
+			case "runCancelled":
+				endRun();
 			case "runResult":
 				handleRunResult(parsed);
 			case "loadShared":
@@ -1005,6 +1183,12 @@ class PlaygroundState implements Observable {
 				final nextAutoRun = parsed.bool("autorun");
 				if (nextAutoRun != null)
 					autoRun = nextAutoRun;
+				final nextAutoRunEnabled = parsed.bool("autoRunEnabled");
+				if (nextAutoRunEnabled != null) {
+					autoRunEnabled = nextAutoRunEnabled;
+					if (!autoRunEnabled)
+						cancelAutoRunTimer();
+				}
 				final shared = PlaygroundWorkspace.decodeSharedPayload(parsed);
 				if (shared != null) {
 					replaceWorkspaceFiles(shared.sampleId, shared.files);
@@ -1037,12 +1221,16 @@ class PlaygroundState implements Observable {
 	function replaceWorkspaceFiles(nextSampleId:String, nextSampleFiles:Array<SampleFile>):Void {
 		dismissPopups();
 		closePreview();
+		cancelAutoRunTimer();
+		autoRunDirty = false;
 		final diff = workspace.replaceFiles(nextSampleId, nextSampleFiles);
 		lastDocsFile = "";
 		lastDocsOffset = -1;
 		cursorDocs = "";
 		cursorDocsSymbol = "";
 		irText = "";
+		wasmBytes = 0;
+		wasmGzipBytes = 0;
 		presentationRevision++;
 		syncWorkspaceFilesToWorker();
 		if (lspReady) {
@@ -1078,6 +1266,8 @@ class PlaygroundState implements Observable {
 			if (inlayHintsEnabled)
 				requestInlayHints();
 			requestDocumentHighlights();
+			requestFoldingRanges();
+			markEditedForAutoRun();
 		}
 		return count;
 	}
@@ -1098,6 +1288,7 @@ class PlaygroundState implements Observable {
 			requestInlayHints();
 		requestCodeLenses();
 		requestFoldingRanges();
+		markEditedForAutoRun();
 	}
 
 	function handleLspMessage(msg:JsonObject):Void {
@@ -1143,6 +1334,7 @@ class PlaygroundState implements Observable {
 					target.foldingRangesRevision = target.document.revision;
 					presentationRevision++;
 				}
+				onDiagnosticsSettled(id);
 			}
 			return;
 		}
@@ -1310,6 +1502,7 @@ class PlaygroundState implements Observable {
 				target.foldingRangesRevision = target.document.revision;
 				target.pruneCollapsedFolds();
 				presentationRevision++;
+				onDiagnosticsSettled(id);
 			case _:
 		}
 	}
@@ -1326,6 +1519,7 @@ class PlaygroundState implements Observable {
 			problemsCollapsed = null;
 		workspace.diagnosticsRevision++;
 		presentationRevision++;
+		onDiagnosticsSettled();
 	}
 
 	public function navigateToInlayHint(hintIndex:Int):Bool {
@@ -1404,15 +1598,29 @@ class PlaygroundState implements Observable {
 	}
 
 	function handleRunResult(msg:JsonObject):Void {
+		final msgSeq = msg.int("runSeq") ?? 0;
+		if (msgSeq > 0 && msgSeq != runSeq)
+			return;
+		final isAuto = msg.bool("auto") ?? autoRunInFlight;
 		endRun();
 		final outcome = PlaygroundBridge.runOutcome(msg);
 		if (!outcome.ir.isEmpty())
 			irText = outcome.ir;
+		if (outcome.wasmBytes > 0) {
+			wasmBytes = outcome.wasmBytes;
+			wasmGzipBytes = outcome.wasmGzipBytes;
+		}
+		if (isAuto && !outcome.ok && preview.active) {
+			// Don't clobber a live preview on a transient auto-run compile error.
+			runStatus = outcome.status;
+			return;
+		}
 		runStatus = outcome.status;
 		outputLines = outcome.lines;
 		if (outcome.preview) {
 			preview.active = true;
-			activeTab = Preview;
+			if (!isAuto || activeTab == Output)
+				activeTab = Preview;
 		} else if (outcome.ok) {
 			// The page dropped its frame with this result.
 			dropPreview();

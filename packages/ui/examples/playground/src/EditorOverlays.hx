@@ -383,7 +383,8 @@ class EditorOverlays {
 				LayoutStyle {width = LayoutAxis.fit(80.0, 420.0)},
 				palette.accent,
 				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.0),
-				wrap: TextWrap.WordCharacter))));
+				wrap: TextWrap.WordCharacter),
+				selectable: true)));
 		}
 
 		final extraDoc = !sig.activeParamDoc.isEmpty()
@@ -393,7 +394,8 @@ class EditorOverlays {
 			items.push(Keyed("sig-doc", Text(extraDoc,
 				LayoutStyle {width = LayoutAxis.fit(80.0, 420.0)},
 				palette.text,
-				TextStyleOverride(fontSize: Length.px(11.5), wrap: TextWrap.WordCharacter))));
+				TextStyleOverride(fontSize: Length.px(11.5), wrap: TextWrap.WordCharacter),
+				selectable: true)));
 		}
 
 		return Column(items, LayoutStyle {
@@ -414,7 +416,8 @@ class EditorOverlays {
 				LayoutStyle {width = LayoutAxis.fit(80.0, 340.0)},
 				palette.accent,
 				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.0),
-				wrap: TextWrap.WordCharacter))));
+				wrap: TextWrap.WordCharacter),
+				selectable: true)));
 		}
 		if (!parts.docs.isEmpty()) {
 			if (items.length > 0)
@@ -422,14 +425,16 @@ class EditorOverlays {
 			items.push(Keyed("hover-doc", Text(parts.docs,
 				LayoutStyle {width = LayoutAxis.fit(80.0, 340.0)},
 				palette.text,
-				TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.WordCharacter))));
+				TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.WordCharacter),
+				selectable: true)));
 		}
 		if (items.length == 0) {
 			items.push(Keyed("hover-fallback", Text(rawText,
 				LayoutStyle {width = LayoutAxis.fit(80.0, 340.0)},
 				palette.text,
 				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.0),
-				wrap: TextWrap.WordCharacter))));
+				wrap: TextWrap.WordCharacter),
+				selectable: true)));
 		}
 		return Column(items, LayoutStyle {
 			width = LayoutAxis.fit(120.0, 360.0),

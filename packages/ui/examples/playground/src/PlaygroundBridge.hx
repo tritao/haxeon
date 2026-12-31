@@ -4,6 +4,7 @@ import std.json.Json;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
+import std.text.Numbers;
 
 /** The page copies the message before returning to the guest. */
 function send(message:String):Void {
@@ -21,6 +22,8 @@ struct RunOutcome {
 	public final ir:String;
 	public final status:String;
 	public final lines:Array<OutputLine>;
+	public final wasmBytes:Int;
+	public final wasmGzipBytes:Int;
 }
 
 /** One inbound message, or null for anything that is not a JSON object. */
@@ -31,11 +34,14 @@ function parse(raw:String):Null<JsonObject>
 	};
 
 /** A compile of `files` from `entry`: `type` is `run`, or `warm` for the IR alone. */
-function compileMessage(type:String, entry:String, nullSafety:String, warningsAsErrors:Bool, files:JsonValue):JsonValue
+function compileMessage(type:String, entry:String, nullSafety:String, warningsAsErrors:Bool, files:JsonValue,
+		auto:Bool = false, runSeq:Int = 0):JsonValue
 	return message(type, [
 		JsonField("entry", Text(entry)),
 		JsonField("nullSafety", Text(nullSafety)),
 		JsonField("warningsAsErrors", Bool(warningsAsErrors)),
+		JsonField("auto", Bool(auto)),
+		JsonField("runSeq", Integer(runSeq)),
 		JsonField("files", files)
 	]);
 
@@ -52,8 +58,25 @@ function syncFilesMessage(files:JsonValue):JsonValue
 function openFullMessage(sampleId:String, files:JsonValue):JsonValue
 	return message("openFull", [JsonField("sampleId", Text(sampleId)), JsonField("files", files)]);
 
-function copyCodeMessage(text:String):JsonValue
-	return message("copyCode", [JsonField("text", Text(text))]);
+function copyCodeMessage(text:String, label:String = "code"):JsonValue
+	return message("copyCode", [JsonField("text", Text(text)), JsonField("label", Text(label))]);
+
+function downloadWasmMessage(filename:String):JsonValue
+	return message("downloadWasm", [JsonField("filename", Text(filename))]);
+
+function formatByteSize(bytes:Int):String {
+	if (bytes <= 0)
+		return "0 B";
+	if (bytes < 1024)
+		return '$bytes B';
+	final kib = bytes / 1024.0;
+	if (kib < 1024.0) {
+		final label = kib >= 100.0 ? '${Math.round(kib)}' : Numbers.fixed(kib, 1);
+		return '$label KiB';
+	}
+	final mib = kib / 1024.0;
+	return '${Numbers.fixed(mib, 1)} MiB';
+}
 
 function readFileMessage(uri:String, line:Int, character:Int):JsonValue
 	return message("readFile", [
@@ -102,7 +125,8 @@ function runOutcome(msg:JsonObject):RunOutcome {
 			lines.push(OutputLine(Stderr, msg.string("error") ?? "Compilation failed"));
 		}
 	}
-	return RunOutcome(ok, ok && (msg.bool("preview") ?? false), msg.string("ir") ?? "", status, lines);
+	return RunOutcome(ok, ok && (msg.bool("preview") ?? false), msg.string("ir") ?? "", status, lines,
+		msg.int("wasmBytes") ?? 0, msg.int("wasmGzipBytes") ?? 0);
 }
 
 function message(type:String, fields:Array<JsonField>):JsonValue {

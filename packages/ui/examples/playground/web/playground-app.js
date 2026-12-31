@@ -31,7 +31,9 @@ const fail = (error) => {
 const embedParam = query.get("embed");
 const isEmbed = embedParam === "1" || embedParam === "true";
 const autorunParam = query.get("autorun");
+const hasAutorunParam = autorunParam !== null;
 const isAutorun = autorunParam === "1" || autorunParam === "true";
+const isAutoRunEnabled = autorunParam === "0" || autorunParam === "false" ? false : true;
 const sampleParam = query.get("sample") || "";
 const titleParam = query.get("title") || "";
 const queryCodePromise = decodeQueryCode(query.get("code"), sampleParam);
@@ -42,6 +44,8 @@ let guestExports = null;
 let hostEmscripten = null;
 let pendingInput = null;
 let lastSnapshot = null;
+let lastDownload = null;
+let lastCopied = null;
 
 function deliverToGuest(payload) {
   if (!guestExports) {
@@ -100,8 +104,43 @@ async function openFull(msg) {
 }
 
 async function copyCode(msg) {
-  const copied = await copyToClipboard(String(msg.text || ""));
-  deliverToGuest({ type: "toast", text: copied ? "Copied code to clipboard" : "Clipboard copy unavailable" });
+  const text = String(msg.text || "");
+  const label = typeof msg.label === "string" && msg.label.length > 0 ? msg.label : "code";
+  lastCopied = { label, text };
+  const copied = await copyToClipboard(text);
+  deliverToGuest({ type: "toast", text: copied ? `Copied ${label} to clipboard` : "Clipboard copy unavailable" });
+}
+
+function sanitizeWasmFilename(raw) {
+  const base = String(raw || "program")
+    .replace(/\.wasm$/i, "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${base || "program"}.wasm`;
+}
+
+function downloadWasm(msg) {
+  const bytes = workers.latestWasm();
+  if (!bytes || bytes.byteLength === 0) {
+    deliverToGuest({ type: "toast", text: "Compile or run first to download .wasm" });
+    return;
+  }
+  const filename = sanitizeWasmFilename(msg.filename || msg.sampleId || "program");
+  const blob = new Blob([bytes], { type: "application/wasm" });
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  lastDownload = { filename, bytes: bytes.byteLength, gzipBytes: workers.latestWasmGzipBytes() };
+  deliverToGuest({ type: "toast", text: `Downloaded ${filename}` });
 }
 
 function handleOutboundBridge(msg) {
@@ -130,6 +169,9 @@ function handleOutboundBridge(msg) {
     case "copyCode":
       copyCode(msg);
       break;
+    case "downloadWasm":
+      downloadWasm(msg);
+      break;
     default:
       workers.send(msg);
   }
@@ -157,6 +199,19 @@ window.haxeonPlayground = {
   },
   previewStats() {
     return preview.stats();
+  },
+  wasmInfo() {
+    const bytes = workers.latestWasm();
+    return {
+      bytes: bytes ? bytes.byteLength : 0,
+      gzipBytes: workers.latestWasmGzipBytes(),
+    };
+  },
+  lastDownload() {
+    return lastDownload;
+  },
+  lastCopied() {
+    return lastCopied;
   },
 };
 
@@ -225,11 +280,12 @@ try {
   const sharedInitial = await sharedInitialPromise;
   const queryCode = await queryCodePromise;
   const initialCode = sharedInitial || queryCode;
-  if (isEmbed || isAutorun || sampleParam || titleParam || initialCode) {
+  if (isEmbed || hasAutorunParam || sampleParam || titleParam || initialCode) {
     const configMsg = {
       type: "configure",
       embed: isEmbed,
       autorun: isAutorun,
+      autoRunEnabled: isAutoRunEnabled,
     };
     if (sampleParam) configMsg.sample = sampleParam;
     if (titleParam) configMsg.title = titleParam;

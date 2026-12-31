@@ -23,7 +23,7 @@ function compileUserProgram(job, recompile = false) {
   const ui = key !== null && (uiLoaded || (!recompile && uiCompiled !== null && uiCompiled.key === key));
   // The page takes the module's buffer, so each answer is a copy of the kept one.
   if (!recompile && ui && uiCompiled && uiCompiled.key === key) {
-    return { rc: 0, wasm: uiCompiled.wasm.slice(), ir: uiCompiled.ir, ui };
+    return { rc: 0, wasm: uiCompiled.wasm.slice(), gzipBytes: uiCompiled.gzipBytes || 0, ir: uiCompiled.ir, ui };
   }
   writeInputText(JSON.stringify({ entry, target: "wasm32", nullSafety, warningsAsErrors, files, ui }));
   const rc = exp.compileWasm();
@@ -34,8 +34,8 @@ function compileUserProgram(job, recompile = false) {
       exp.lastIr();
       ir = readOutputText();
     }
-    if (ui) uiCompiled = { key, wasm: wasm.slice(), ir };
-    return { rc: 0, wasm, ir, ui };
+    if (ui) uiCompiled = { key, wasm: wasm.slice(), gzipBytes: 0, ir };
+    return { rc: 0, wasm, gzipBytes: 0, ir, ui };
   }
   return { rc, text: readOutputText() };
 }
@@ -66,7 +66,8 @@ async function usePrebuilt(msg) {
     if (!sample) return false;
     const response = await fetch(`./${sample.file}`);
     if (!response.ok) return false;
-    uiCompiled = { key, wasm: await readGzipped(response), ir: "", prebuilt: true };
+    const loaded = await readGzippedWithMeta(response);
+    uiCompiled = { key, wasm: loaded.bytes, gzipBytes: loaded.gzipBytes, ir: "", prebuilt: true };
     return true;
   } catch (error) {
     console.warn("[haxeon-compiler] prebuilt sample unavailable", error);
@@ -116,25 +117,49 @@ async function runConsole(wasm) {
 
 async function run(job) {
   const tCompile = performance.now();
+  const meta = { runSeq: job.runSeq || 0, auto: !!job.auto };
   try {
     const compiled = compileUserProgram(job);
     const compileMs = Math.round(performance.now() - tCompile);
     if (compiled.rc === 1) {
       const parsed = JSON.parse(compiled.text);
-      self.postMessage({ type: "runResult", ok: false, compileMs, diagnostics: parsed.diagnostics || [] });
+      self.postMessage({ type: "runResult", ...meta, ok: false, compileMs, diagnostics: parsed.diagnostics || [] });
     } else if (compiled.rc !== 0) {
-      self.postMessage({ type: "runResult", ok: false, compileMs, error: compiled.text });
+      self.postMessage({ type: "runResult", ...meta, ok: false, compileMs, error: compiled.text });
     } else if (compiled.ui) {
       // A UI program needs a canvas and the native host: the page boots it in its preview frame.
       const wasmBytes = compiled.wasm.buffer;
-      self.postMessage({ type: "run-ui", wasmBytes, compileMs, ir: compiled.ir }, [wasmBytes]);
+      self.postMessage(
+        {
+          type: "run-ui",
+          ...meta,
+          wasmBytes,
+          wasmGzipBytes: compiled.gzipBytes || 0,
+          compileMs,
+          ir: compiled.ir,
+        },
+        [wasmBytes]
+      );
     } else {
       const result = await runConsole(compiled.wasm);
-      self.postMessage({ type: "runResult", ...result, compileMs, ir: compiled.ir });
+      const wasmBytes = compiled.wasm.buffer;
+      self.postMessage(
+        {
+          type: "runResult",
+          ...meta,
+          ...result,
+          compileMs,
+          ir: compiled.ir,
+          wasmBytes,
+          wasmGzipBytes: compiled.gzipBytes || 0,
+        },
+        [wasmBytes]
+      );
     }
   } catch (error) {
     self.postMessage({
       type: "runResult",
+      ...meta,
       ok: false,
       compileMs: Math.round(performance.now() - tCompile),
       error: errorText(error),
@@ -143,9 +168,24 @@ async function run(job) {
 }
 
 function warm(job, prebuilt) {
-  // A prebuilt module has no IR: it follows once the page has had it compiled.
+  // A prebuilt module has no IR yet, but already has `.wasm` bytes and compressed size for download/badge.
   if (prebuilt) {
-    self.postMessage({ type: "warmResult", ok: true, compileMs: 0, ir: "" });
+    if (uiCompiled && uiCompiled.wasm) {
+      const wasmBytes = uiCompiled.wasm.slice().buffer;
+      self.postMessage(
+        {
+          type: "warmResult",
+          ok: true,
+          compileMs: 0,
+          ir: "",
+          wasmBytes,
+          wasmGzipBytes: uiCompiled.gzipBytes || 0,
+        },
+        [wasmBytes]
+      );
+    } else {
+      self.postMessage({ type: "warmResult", ok: true, compileMs: 0, ir: "" });
+    }
     return;
   }
   const tCompile = performance.now();
@@ -156,9 +196,22 @@ function warm(job, prebuilt) {
     console.warn("[haxeon-compiler] warm-up failed", error);
   }
   const compileMs = Math.round(performance.now() - tCompile);
-  self.postMessage(compiled && compiled.rc === 0
-    ? { type: "warmResult", ok: true, compileMs, ir: compiled.ir }
-    : { type: "warmResult", ok: false, compileMs });
+  if (compiled && compiled.rc === 0) {
+    const wasmBytes = compiled.wasm.buffer;
+    self.postMessage(
+      {
+        type: "warmResult",
+        ok: true,
+        compileMs,
+        ir: compiled.ir,
+        wasmBytes,
+        wasmGzipBytes: compiled.gzipBytes || 0,
+      },
+      [wasmBytes]
+    );
+  } else {
+    self.postMessage({ type: "warmResult", ok: false, compileMs });
+  }
 }
 
 function prewarm(job, prebuilt) {
@@ -170,7 +223,18 @@ function prewarm(job, prebuilt) {
     // A recompile fills in the IR that the prebuilt answer came without.
     if (job.recompile && compiled.rc === 0) {
       const compileMs = Math.round(performance.now() - tCompile);
-      self.postMessage({ type: "warmResult", ok: true, compileMs, ir: compiled.ir });
+      const wasmBytes = compiled.wasm.buffer;
+      self.postMessage(
+        {
+          type: "warmResult",
+          ok: true,
+          compileMs,
+          ir: compiled.ir,
+          wasmBytes,
+          wasmGzipBytes: compiled.gzipBytes || 0,
+        },
+        [wasmBytes]
+      );
     }
   } catch (error) {
     console.warn("[haxeon-compiler] pre-warm failed", error);
