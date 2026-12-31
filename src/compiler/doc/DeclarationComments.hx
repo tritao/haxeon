@@ -4,12 +4,12 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.doc.Documentation.DocumentationComment;
 import compiler.doc.Documentation.DocumentationTools;
-import compiler.syntax.Ast.AstMetadata;
-import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstInterface;
+import compiler.syntax.Ast.AstMetadata;
+import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstTypeAlias;
 
 /** Where a member is written. */
