@@ -15,7 +15,11 @@ import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessStatus;
 import runtime.SystemRandom;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
+import std.process.ChildOutput;
 import std.process.Environment;
+import std.thread.AtomicBool;
 import std.thread.Mutex;
 import std.thread.Semaphore;
 import std.thread.Thread;
@@ -867,6 +871,10 @@ class TestRunner {
 	static inline final DEFAULT_PROCESS_TIMEOUT_SECONDS = 600.0;
 	static inline final PROGRAM_TIMEOUT_SECONDS = 180.0;
 
+	/** How long a killed process may take to close its output, and how often a reader checks whether to give up. */
+	static inline final KILLED_DRAIN_SECONDS = 5.0;
+	static inline final STOP_CHECK_SECONDS = 0.1;
+
 	function runCommand(command:String, arguments:Array<String>):CommandResult {
 		return finishCommand(ProcessStatus.start(command, arguments));
 	}
@@ -878,36 +886,45 @@ class TestRunner {
 	 * Drains both of `process`'s streams from now until it exits. Reading one to its end while the process fills the other
 	 * would wait forever once that pipe is full (on Windows a pipe holds 4 KB), and so would a process started alongside
 	 * others whose streams are read only when the driver comes to collect it. Kills the process if it exceeds `timeoutSeconds`.
+	 * The readers are joined before the process is closed: after a kill, a process it started may still hold the pipes open.
 	 */
 	static function drain(process:Child, timeoutSeconds:Float = DEFAULT_PROCESS_TIMEOUT_SECONDS):RunningCommand {
-		var stdout = "", stderr = "", drained = new Semaphore();
+		var stdout = "", stderr = "", drained = new Semaphore(), stop = new AtomicBool(false);
 		var deadline = Clock.unixTime() + timeoutSeconds;
-		Thread.spawn("test", () -> {
-			stdout = try ProcessStatus.readAll(ProcessStatus.output(process)).toString() catch (_:Exception) "";
+		var outputReader = Thread.spawn("test", () -> {
+			stdout = try readOutput(process.stdout, stop) catch (_:Exception) "";
 			drained.release();
 		});
-		Thread.spawn("test", () -> {
-			stderr = try ProcessStatus.readAll(ProcessStatus.errors(process)).toString() catch (_:Exception) "";
+		var errorReader = Thread.spawn("test", () -> {
+			stderr = try readOutput(process.stderr, stop) catch (_:Exception) "";
 			drained.release();
 		});
 		return {finish: () -> {
-			var timedOut = false;
-			for (_ in 0...2) {
+			var finished = 0;
+			while (finished < 2) {
 				var remaining = deadline - Clock.unixTime();
-				if (!drained.tryAcquire(remaining > 0 ? remaining : 0)) {
-					timedOut = true;
+				if (!drained.tryAcquire(remaining > 0 ? remaining : 0))
 					break;
-				}
+				finished++;
 			}
+			var timedOut = finished < 2;
 			if (timedOut) {
 				try
 					process.kill()
 				catch (_:Exception) {}
-				drained.tryAcquire(5);
-				drained.tryAcquire(5);
-				try
-					process.close()
-				catch (_:Exception) {}
+				var drainDeadline = Clock.unixTime() + KILLED_DRAIN_SECONDS;
+				while (finished < 2) {
+					var remaining = drainDeadline - Clock.unixTime();
+					if (!drained.tryAcquire(remaining > 0 ? remaining : 0))
+						break;
+					finished++;
+				}
+				stop.store(true);
+			}
+			outputReader.join();
+			errorReader.join();
+			if (timedOut) {
+				process.close();
 				return {
 					status: 124,
 					output: stdout + stderr
@@ -922,6 +939,21 @@ class TestRunner {
 			};
 		}
 		};
+	}
+
+	/** Everything `stream` holds up to its end, or up to when `stop` is set; a read that fails ends it too. */
+	static function readOutput(piped:Null<ChildOutput>, stop:AtomicBool):String {
+		var stream = piped ?? throw new Exception("The child's output is not piped");
+		var chunk = Bytes.alloc(16384), output = new BytesBuffer();
+		while (!stop.load())
+			switch stream.readWithin(STOP_CHECK_SECONDS, chunk) {
+				case Ok(count) if (count > 0):
+					output.addBytes(chunk, 0, count);
+				case Err(TimedOut):
+				case _:
+					break;
+			}
+		return output.getBytes().toString();
 	}
 
 	/** The test main the source-location case runs, which `buildMains` must be given. */
