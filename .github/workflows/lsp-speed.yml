@@ -13,10 +13,10 @@ on:
           - torture
         default: bench
       sizes:
-        description: Comma list of unit counts (about 80 lines each), each above 50
-        default: '1000'
+        description: Comma list of unit counts (about 80 lines each), each above 50 (empty for 1000, or 100 in torture mode)
+        default: ''
       runs:
-        description: Sessions per server, each with a new process and empty caches
+        description: Sessions per server, each with a new process and empty caches (bench mode)
         default: '3'
       only:
         description: Comma list of servers (empty for all; see run.py --list)
@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 180
     env:
       MODE: ${{ inputs.mode || 'bench' }}
-      SIZES: ${{ inputs.sizes || '1000' }}
+      SIZES: ${{ inputs.sizes || (inputs.mode == 'torture' && '100' || '1000') }}
       RUNS: ${{ inputs.runs || '3' }}
       ONLY: ${{ inputs.only }}
     steps:

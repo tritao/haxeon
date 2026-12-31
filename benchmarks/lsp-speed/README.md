@@ -14,6 +14,7 @@ scripts/build-native.sh && scripts/haxeon dev aot       # once: Haxeon's languag
 ./benchmarks/lsp-speed/run.py --mode torture --sizes 100 --only haxeon,tsgo,dart
 ./benchmarks/lsp-speed/torture.py --sizes 100           # 6-scenario cross-language LSP torture & stress suite
 ./benchmarks/lsp-speed/to-site.py --label "the machine" # the website's data file from out/lsp-speed.json
+./benchmarks/lsp-speed/to-site.py --torture --label "the machine" # the same from out/lsp-torture.json
 ```
 
 `run.py` is Python's standard library only. Results go to `out/lsp-speed.json` (`--out`): every sample, the medians, why
@@ -130,6 +131,14 @@ and tail latency under adversarial editor workloads. Every request is capability
 | `s4` | **200-Edit Non-Stop Soak + RSS Curve**: 200 back-to-back edits interleaved with `hover`/`completion`/`references`/`semanticTokens` with zero idle pause | `hover` p50/p95/max, RSS sampled every 20 edits (20→200 growth, slope per 100 edits, peak MiB) |
 | `s5` | **Disk Storm (`git checkout` simulation)**: mutate and revert closed `Holder<T>` and peer unit on disk + `workspace/didChangeWatchedFiles` | Dependent errors appear and clear across both open and closed units |
 | `s6` | **UTF-16 Emoji + CRLF + OOB Fuzz**: astral emoji + accents + CRLF before target + incremental UTF-16 edit + mid-surrogate, EOF, huge, and negative position fuzzing | Exact UTF-16 post-emoji hover accuracy, 0 `-32603`/hangs/crashes |
+
+A scenario a server cannot be judged on is `n/a`, and counts neither as a pass nor in the total: `s5` where the server
+does not check an open file again when a file it imports changes (Zena, nimlangserver, CMake). It still runs, so a crash,
+hang or `-32603` in it fails. Zena's hover gives the expression's type, so its hovers are only checked to contain `i32`.
+
+`gh workflow run lsp-speed.yml -f mode=torture` runs it on a hosted runner (100 units unless `sizes` says otherwise) and
+uploads the `lsp-torture` artifact. `to-site.py --torture` turns a chosen run into `site/src/data/lsp-torture.json`, the
+scorecard on the website's `/benchmarks/` page.
 
 Results are written as JSON (`out/lsp-torture.json`, `--out`) and printed as a Markdown Stress Scorecard (`--markdown FILE`).
 Use `--scenarios s1,s2,...`, `--cycles N`, `--soak-edits N`, `--preempt-probes N`, and `--keep-work` to customize runs.
