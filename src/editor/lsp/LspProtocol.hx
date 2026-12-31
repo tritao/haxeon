@@ -227,13 +227,14 @@ class LspProtocol {
 	public function handleParsed(request:Dynamic):Array<String> {
 		if (request == null)
 			return [error(null, -32600, "Invalid Request")];
-		var method:Null<String> = DynamicAccess.field(request, "method"),
-			id:Dynamic = DynamicAccess.field(request, "id");
-		if (method == null)
+		final rawMethod:Null<String> = DynamicAccess.field(request, "method");
+		var id:Dynamic = DynamicAccess.field(request, "id");
+		if (rawMethod == null)
 			return (id != null
 				&& (DynamicAccess.hasField(request,
 				"result") || DynamicAccess.hasField(request, "error"))) ? serverResponse(id) : id == null
 				? [] : [error(id, -32600, "Invalid Request")];
+		final method = rawMethod;
 		if (shutdownRequested && method != "exit")
 			return id == null ? [] : [error(id, -32600, "Server has shut down")];
 		function feature(run:(LspProtocol, Dynamic, CancellationToken) -> Dynamic):Array<String>

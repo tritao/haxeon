@@ -1279,16 +1279,6 @@ private class InterpIterator {
 		this.values = values;
 }
 
-private class InterpScalarRef {
-	public final values:Map<Int, Dynamic>;
-	public final id:Int;
-
-	public function new(values:Map<Int, Dynamic>, id:Int) {
-		this.values = values;
-		this.id = id;
-	}
-}
-
 private class InterpEnum {
 	public final type:String;
 	public final constructor:Int;

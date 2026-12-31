@@ -1462,7 +1462,7 @@ class DebugAdapter {
 	}
 
 	function stepInRequest(request:DapRequest, args:ThreadArguments) {
-		var targetPos = args.targetId == null ? null : stepInTargetIds.get(args.targetId);
+		final targetPos = args.targetId == null ? null : stepInTargetIds.get(args.targetId);
 		stepInTargetIds = [];
 		stepRequest(request, args,
 			function() return targetPos == null ? dbg.step(Into) : dbg.stepIntoTarget(targetPos));

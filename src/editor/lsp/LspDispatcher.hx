@@ -100,12 +100,13 @@ class LspDispatcher {
 		if (method == "shutdown")
 			shuttingDown = true;
 		if (!shuttingDown && method != null) {
-			if (hxon.concerns(method, parsed)) {
-				answerApart(requestId, () -> hxon.submit(method, parsed, requestId));
+			final requestMethod = method;
+			if (hxon.concerns(requestMethod, parsed)) {
+				answerApart(requestId, () -> hxon.submit(requestMethod, parsed, requestId));
 				return false;
 			}
-			if (requestId != null && LspSyntax.answers(method)) {
-				answerApart(requestId, () -> syntax.request(requestId, method, parsed));
+			if (requestId != null && LspSyntax.answers(requestMethod)) {
+				answerApart(requestId, () -> syntax.request(requestId, requestMethod, parsed));
 				return false;
 			}
 		}

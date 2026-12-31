@@ -89,7 +89,8 @@ class ModuleLint {
 
 	/** The facts of the bodies of `module` that typed: one that failed keeps those of its text before. */
 	static function factsOf(module:ModuleState):Array<LintFact> {
-		var facts:Array<LintFact> = [], failed = module.failedBodies;
+		var facts:Array<LintFact> = [];
+		final failed = module.failedBodies;
 		module.units.forEachLintFacts((name, unit) -> {
 			var held = unit.lintFacts;
 			if (held != null && (failed == null || !failed.exists(LambdaName.outermost(name))))

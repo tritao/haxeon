@@ -185,7 +185,7 @@ class Cli {
 	 * else, in a checkout, the entry point `main` as a HashLink build of its own, from the tool cache (`haxeon dev tool-path`).
 	 */
 	public static function runCompilerRole(role:String, main:String, arguments:Array<String>):Int {
-		var home = haxeonHome(), program = AotCompiler.program(home);
+		final home = haxeonHome(), program = AotCompiler.program(home);
 		if (program != null)
 			return ResponseFile.launch(arguments,
 				passed -> ProcessRunner.runStep(program.command[0],

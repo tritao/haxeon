@@ -1000,7 +1000,7 @@ class CompilerClient {
 			buildRoot:String, environment:Map<String, String>, fallback:() -> Int):Int {
 		var home = sources.home, compilerSource = sources.compilerSource;
 		// The compiler built ahead of time, or a release's bytecode, when it is current, on every platform.
-		var prebuilt = build.AotCompiler.programOf(sources);
+		final prebuilt = build.AotCompiler.programOf(sources);
 		if (prebuilt != null)
 			return ResponseFile.launch(arguments,
 				passed -> ProcessRunner.run(prebuilt.command[0], prebuilt.command.slice(1).concat(passed), home,
