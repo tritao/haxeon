@@ -65,29 +65,49 @@ struct PluginUiKeyedNode {
 
 /** Scroll direction decoded for a `PluginUiNode.ScrollView`. */
 enum PluginUiScrollAxis {
+	/** Scroll vertically along the Y axis. */
 	Vertical;
+
+	/** Scroll horizontally along the X axis. */
 	Horizontal;
+
+	/** Scroll along both X and Y axes. */
 	Both;
 }
 
 /** Selection ownership mode decoded for a `PluginUiNode.Tabs` strip. */
 enum PluginUiTabsSelectionMode {
+	/** The host tab strip tracks user selection locally after seeding from `selectedKey`. */
 	Local;
+
+	/** The plugin's `selectedKey` is authoritative on every render. */
 	Controlled;
 }
 
 /** Progress display mode decoded for a `PluginUiNode.ProgressBar`. */
 enum PluginUiProgressMode {
+	/** Shows concrete progress within `[minimum, maximum]`. */
 	Determinate;
+
+	/** Shows an indeterminate busy animation. */
 	Indeterminate;
 }
 
 /** Semantic tone decoded for a `PluginUiNode.StatusBadge`. */
 enum PluginUiStatusTone {
+	/** Unaccented secondary-text status with no pill fill. */
 	Neutral;
+
+	/** Informational accent status. */
 	Info;
+
+	/** Positive or passing status. */
 	Success;
+
+	/** Cautionary warning status. */
 	Warning;
+
+	/** Error or critical status. */
 	Danger;
 }
 
