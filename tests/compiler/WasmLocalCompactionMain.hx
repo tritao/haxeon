@@ -114,7 +114,64 @@ class WasmLocalCompactionMain {
 		return WasmEncoder.encode(module, null, plan);
 	}
 
+	/**
+	 * A local holding a value the function made (function 0 returns a new reference, function 1 reads one) is cleared at
+	 * its last read when a call still follows, so a baseline tier that takes every local for a root can free the value.
+	 */
+	static function deadReferences():Void {
+		var reference:WasmValueType = Ref({nullable: true, heap: Any}),
+			one:Array<WasmLocal> = [{type: reference}];
+		function compact(body:Array<WasmInstruction>, parameters:Int)
+			return WasmOptimizer.compactLocals(body, one, parameters, new WasmBodyScratch(), index -> index == 0
+				? ({parameters: [], results: [reference]}:WasmFunctionType)
+				: {parameters: [reference], results: [I32]}).body;
+		function clears(body:Array<WasmInstruction>):Int {
+			var found = 0;
+			for (index in 1...body.length)
+				if (body[index - 1].match(RefNull(_)) && body[index].match(LocalSet(_)))
+					found++;
+			return found;
+		}
+		// Read twice, so it stays in a local: a null test and the use. Then another object is made.
+		var made = compact([
+			Call(0), LocalSet(0),
+			LocalGet(0), RefIsNull, If(null), Unreachable, End,
+			LocalGet(0), Call(1), Drop,
+			Call(0), Call(1), Return
+		], 0);
+		if (clears(made) != 1)
+			throw 'A dead object stayed in its local: $made';
+		// Nothing is called after the last read.
+		var last = compact([
+			Call(0), LocalSet(0),
+			LocalGet(0), RefIsNull, If(null), Unreachable, End,
+			LocalGet(0), RefIsNull, Return
+		], 0);
+		if (clears(last) != 0)
+			throw 'A local was cleared with nothing left to allocate: $last';
+		// The parameter's value was not made here.
+		var passed = compact([
+			LocalGet(0), LocalSet(1),
+			LocalGet(1), Call(1), Drop, LocalGet(1), Call(1), Drop,
+			Call(0), Call(1), Return
+		], 1);
+		if (clears(passed) != 0)
+			throw 'A value made elsewhere was cleared: $passed';
+		// Read again by the next pass of the loop.
+		var carried = compact([
+			Call(0), LocalSet(1),
+			Loop(null),
+			LocalGet(1), Call(1), Drop,
+			LocalGet(0), I32Const(1), I32Sub, LocalTee(0), BrIf(0),
+			End,
+			I32Const(0), Return
+		], 1);
+		if (clears(carried) != 0)
+			throw 'A value the loop reads again was cleared: $carried';
+	}
+
 	static function main():Void {
+		deadReferences();
 		var locals:Array<WasmLocal> = [{type: I32}, {type: I32}, {type: I32}],
 			body:Array<WasmInstruction> = [
 				I32Const(5), LocalSet(1), LocalGet(1), LocalGet(0), I32Add, LocalSet(3),

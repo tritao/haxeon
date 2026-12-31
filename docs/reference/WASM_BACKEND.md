@@ -132,7 +132,9 @@ the services above, and forwards the guest's other imports to the Emscripten
 module's C exports. Its optional `print` and `printError` callbacks receive
 stdout and stderr lines respectively; defaults are `console.log` and
 `console.error`. The streams buffer separately, and `flush()` emits pending
-text without requiring a newline.
+text without requiring a newline. An embedder that wants the bytes themselves
+passes synchronous `write` and `writeError` sinks instead, which skip decoding
+and line splitting.
 
 ### Host-owned memory
 
