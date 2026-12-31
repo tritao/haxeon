@@ -163,6 +163,10 @@ class CompilerSession {
 	/** The id of the segment of `queryStore` the session loaded or last wrote (`QueryStoreFiles.save`). */
 	var queryStoreTip = QueryStoreFiles.NO_TIP;
 
+	/** Whether this session already holds an in-memory compiler instance (warm session). */
+	public inline function hasCompiler():Bool
+		return compiler != null;
+
 	/** What the unit cache holds of the session's compiler since its last save (`saveUnitCache`). */
 	public var savedUnits(default, null):Null<CompilationUnitSession.SavedUnits> = null;
 

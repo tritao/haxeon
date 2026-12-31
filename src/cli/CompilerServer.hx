@@ -508,8 +508,8 @@ class CompilerServer {
 			}
 			try
 				retyped = request.noOutput ? CompilerDriver.check(cast staged, progress, session, cancellation,
-					diagnostics).retyped.length : CompilerDriver.compile(cast staged, progress, session, cancellation,
-					publishEarly, diagnostics, fullModule).metrics.retypedFunctions
+					diagnostics, fullModule).retyped.length : CompilerDriver.compile(cast staged, progress, session,
+					cancellation, publishEarly, diagnostics, fullModule).metrics.retypedFunctions
 			catch (error:Exception) {
 				failure = error;
 			}
@@ -547,12 +547,13 @@ class CompilerServer {
 			throw thrown;
 		}
 		CompilerMemoryLog.record(request.output, session);
-		// A check builds nothing: what it can publish is its API description (`--api-json`).
+		// A check builds nothing: what it can publish is its API description (`--api-json`), and its persisted check
+		// result is recorded after the reply is sent so warm checks do not wait on walking source roots.
 		if (request.noOutput) {
 			var description = request.apiJsonOutput;
 			if (description != null && HostFiles.exists(description + stagingSuffix))
 				CompilerDriver.replaceFile(description + stagingSuffix, description);
-			return {retyped: retyped, afterReply: null};
+			return {retyped: retyped, afterReply: fullModule.write};
 		}
 		var markerDestination = request.output + ".live.full";
 		if (request.output != null && HostFiles.exists(markerDestination))

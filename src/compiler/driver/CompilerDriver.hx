@@ -378,7 +378,8 @@ class CompilerDriver {
 	 * generates nothing and writes no file. A type error is thrown as from `compile`.
 	 */
 	public static function check(request:CompilerRequest, ?progress:(String) -> Void, ?session:CompilerSession,
-			?cancellation:CancellationToken, ?diagnostics:(String) -> Void):compiler.Compiler.AnalysisResult {
+			?cancellation:CancellationToken, ?diagnostics:(String) -> Void,
+			?finishLater:FullModuleWrite):compiler.Compiler.AnalysisResult {
 		if (request.compileUnit != null)
 			return compileUnit(request, progress, session, cancellation, diagnostics);
 		if (!request.noOutput)
@@ -388,11 +389,13 @@ class CompilerDriver {
 		progressReport("loading " + '${request.paths.length}' + " sources");
 		var compilerSession = session == null ? new CompilerSession() : session;
 		try {
-			return checkWithSession(request, report, progressReport, compilerSession, cancellation, diagnostics);
+			return checkWithSession(request, report, progressReport, compilerSession, cancellation, diagnostics,
+				finishLater);
 		} catch (error:compiler.query.QueryStore.StoreUnreadable) {
 			if (!compilerSession.discardUnreadableStore(report, error.message))
 				throw error;
-			return checkWithSession(request, report, progressReport, compilerSession, cancellation, diagnostics);
+			return checkWithSession(request, report, progressReport, compilerSession, cancellation, diagnostics,
+				finishLater);
 		}
 	}
 
@@ -527,8 +530,11 @@ class CompilerDriver {
 
 	static function checkWithSession(request:CompilerRequest, @:escaping report:(String) -> Void,
 			progressReport:(String) -> Void, compilerSession:CompilerSession, cancellation:Null<CancellationToken>,
-			diagnostics:Null<(String) -> Void>):compiler.Compiler.AnalysisResult {
-		var started = Clock.unixTime() * 1000.0, key = compilerSession.checkKey(request);
+			diagnostics:Null<(String) -> Void>,
+			finishLater:Null<FullModuleWrite>):compiler.Compiler.AnalysisResult {
+		// Stored check results are only consulted before a session has an in-memory compiler (`storedResult`).
+		var started = Clock.unixTime() * 1000.0,
+			key = compilerSession.hasCompiler() ? null : compilerSession.checkKey(request);
 		if (key != null) {
 			var stored = compilerSession.storedCheck(request, key);
 			if (stored != null) {
@@ -564,6 +570,20 @@ class CompilerDriver {
 		compiler.reportWarnings(result.moduleNames, warnings -> warned(printer.warnings(warnings)));
 		if (key != null)
 			compilerSession.recordCheck(request, key, result.moduleNames);
+		else if (request.queryStore.match(ReadWrite(_))) {
+			if (finishLater != null) {
+				final names = result.moduleNames;
+				finishLater.write = () -> {
+					var deferredKey = compilerSession.checkKey(request);
+					if (deferredKey != null)
+						compilerSession.recordCheck(request, deferredKey, names);
+				};
+			} else {
+				var warmKey = compilerSession.checkKey(request);
+				if (warmKey != null)
+					compilerSession.recordCheck(request, warmKey, result.moduleNames);
+			}
+		}
 		progressReport("checked " + '${result.moduleNames.length}' + " modules");
 		if (describes) {
 			var model = describeAnalysis(request, compiler, roots);
