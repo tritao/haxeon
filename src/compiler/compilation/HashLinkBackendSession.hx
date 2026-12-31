@@ -373,7 +373,7 @@ class HashLinkBackendSession implements CodegenBackendSession {
 			releaseAssembled(context, candidateAssembler, [assemblyIr, ir]);
 		var assembledAt = Clock.unixTime() * 1000.0;
 		PeakProbe.mark("backend-assembled");
-		context.endPhase("backend");
+		context.endPhase("backend", false);
 		var allocationAfterAssembly = AllocationMeter.sample();
 		snapshotCache = attachSourceTexts(context, assembly.module, candidateAssembler.developmentMetadata,
 			manifestPlan, snapshotCache);

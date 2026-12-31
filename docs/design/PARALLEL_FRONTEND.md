@@ -179,7 +179,9 @@ These are single short runs; read them as sizes, not to the digit. In the compil
   (self), and system time from 0.6 s to 1.5 s (self). Of the samples where a worker waits inside a parallel region (self), 82% are in the
   collector's lock and refill, and 9% in interning names.
 - **Compacting collections at phase ends** (`PhaseCollections`): two are about half of "IR lowering" for 1,000 units. Without them peak
-  memory rises 37% (491 to 670 MiB), and the time saved was within the noise. They stay.
+  memory rises 37% (491 to 670 MiB), and the time saved was within the noise. They stay where the peak depends on them: a
+  one-shot compile no longer collects at the ends of the IR passes and the backend (`PhaseCollections`), which left the peak
+  within 3% on the synthetic programs and the compiler.
 - **Longer runs per refill** (64 KB for 16 KB) in a scratch copy of the VM took the allocation benchmark from 3.0x to 5.3x at 8 threads and
   its switches from 1.5 million to 89,000, but gave the compiler nothing that could be measured. A likely reason, not proven: a heap that
   is already fragmented has few long runs to hand out. `vendor/hashlink` was not changed.

@@ -235,10 +235,13 @@ class CompilationContext {
 	public function keepsIr():Bool
 		return options.keepIr && (session != null || !options.keepSession);
 
-	/** Ends phase `name` (`PhaseCollections`): a build whose session ends halfway collects as one that keeps none does. */
-	public function endPhase(name:String):Void
+	/**
+	 * Ends phase `name` (`PhaseCollections`): a build whose session ends halfway collects as one that keeps none does.
+	 * `holdsPeak` says whether such a build's memory peak depends on a collection there.
+	 */
+	public function endPhase(name:String, holdsPeak:Bool = true):Void
 		compiler.core.PhaseCollections.end(name, options.phaseCollections || savesUnitsAfterTables != null,
-			options.keepSession, state.buildsFromNothing());
+			options.keepSession, state.buildsFromNothing(), holdsPeak);
 
 	/** A context with this one's configuration over `state`. */
 	public function over(state:SessionState):CompilationContext

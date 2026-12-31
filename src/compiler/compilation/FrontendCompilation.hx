@@ -773,7 +773,7 @@ class FrontendCompilation {
 		FrontendIrAssemblyPhase.runIrPipeline(build);
 		compiler.ir.IrBody.releaseEditScratch();
 		PeakProbe.mark("ir-done");
-		context.endPhase("ir");
+		context.endPhase("ir", false);
 		FrontendIrAssemblyPhase.selectChangedFunctions(build);
 		FrontendLoweringPhase.releaseTypedBodies(build);
 		var irAssemblyDoneAt = now();

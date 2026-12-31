@@ -1021,7 +1021,7 @@ private class UnitSaver {
 	/** The part of the heap that written units may leave as garbage. */
 	static inline final GARBAGE_HEAP_FRACTION = 0.25;
 
-	/** The process's allocated bytes at the save's last collection; negative before the first. */
+	/** The process's allocated bytes when the save captured its first unit, or at its last collection; negative before that. */
 	var collectedAt = -1.0;
 
 	/** What the units of this build may take of the cache, and what they take so far. */
@@ -1077,10 +1077,17 @@ private class UnitSaver {
 		return header;
 	}
 
-	/** Collects before the first unit, for what the build left, and then once the units written since have left enough. */
+	/**
+	 * Collects once the units written have left enough garbage. Not before the first: what the build left is collected by the
+	 * boundary or the request that follows the save, and a mark here, with the whole session alive, costs more than any of them.
+	 */
 	function collect():Void {
 		var allocated = Collector.allocatedBytes().toFloat();
-		if (collectedAt >= 0 && allocated - collectedAt < Collector.heapBytes().toFloat() * GARBAGE_HEAP_FRACTION)
+		if (collectedAt < 0) {
+			collectedAt = allocated;
+			return;
+		}
+		if (allocated - collectedAt < Collector.heapBytes().toFloat() * GARBAGE_HEAP_FRACTION)
 			return;
 		Collector.collect();
 		collectedAt = allocated;
