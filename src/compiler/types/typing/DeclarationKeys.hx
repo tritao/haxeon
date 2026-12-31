@@ -3,6 +3,9 @@ package compiler.types.typing;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.semantic.SemanticProgram;
+import compiler.semantic.WarmLineage;
+import compiler.semantic.WarmLineage.FileDeclarations;
+import compiler.semantic.WarmLineage.FunctionFiles;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstEnum;
@@ -261,13 +264,74 @@ class DeclarationKeys {
 		addRegistered();
 	}
 
-	/** Makes the keys no module's keys hold of the functions whose span names `file`. */
+	/**
+	 * Makes the keys no module's keys hold of the functions whose span names `file`: of the declarations that have one there
+	 * (`FunctionFiles`), which a program whose bodies are replaced keeps, rather than by going over every declaration.
+	 */
 	function walkFile(file:SourceFile):Void {
 		walked.set(file, true);
 		walkedFiles.push(file);
-		addProgram(semantic.program, file);
+		var program = semantic.program;
+		if (semantic.isLazy)
+			addProgram(program, file);
+		else {
+			var index = semantic.warm.functionFiles;
+			if (index == null) {
+				index = new FunctionFiles(functionFiles(program));
+				semantic.warm.functionFiles = index;
+			}
+			var held = index.files.get(file), replaced = index.replaced;
+			function positions(indexed:Null<Array<Int>>, replacedThere:Array<Int>):Array<Int> {
+				var all:Array<Int> = [];
+				WarmLineage.union(all, indexed ?? [], replacedThere);
+				return all;
+			}
+			for (at in positions(held == null ? null : held.classes, replaced.classes))
+				addClass(program.classes[at], file);
+			for (at in positions(held == null ? null : held.abstracts, replaced.abstracts))
+				addAbstract(program.abstracts[at], file);
+			for (at in positions(held == null ? null : held.enums, replaced.enums))
+				addEnum(program.enums[at], file);
+			for (at in positions(held == null ? null : held.interfaces, replaced.interfaces))
+				addInterface(program.interfaces[at], file);
+			for (at in positions(held == null ? null : held.functions, replaced.functions))
+				addFunction(program.functions[at], file);
+		}
 		for (index in 0...registeredHeld)
 			addProgram(semantic.registered[index], file);
+	}
+
+	static function functionFiles(program:AstProgram):ObjectMap<SourceFile, FileDeclarations> {
+		var files = new ObjectMap<SourceFile, FileDeclarations>();
+		function of(fn:AstFunction):FileDeclarations {
+			var file = fn.span.file.origin, found = files.get(file);
+			if (found == null) {
+				found = new FileDeclarations();
+				files.set(file, found);
+			}
+			return found;
+		}
+		inline function note(into:Array<Int>, position:Int):Void
+			if (into.length == 0 || into[into.length - 1] != position)
+				into.push(position);
+		for (position in 0...program.classes.length)
+			for (method in program.classes[position].methods)
+				note(of(method).classes, position);
+		for (position in 0...program.abstracts.length)
+			for (method in program.abstracts[position].methods)
+				note(of(method).abstracts, position);
+		for (position in 0...program.enums.length) {
+			var methods = program.enums[position].methods;
+			if (methods != null)
+				for (method in methods)
+					note(of(method).enums, position);
+		}
+		for (position in 0...program.interfaces.length)
+			for (method in program.interfaces[position].methods)
+				note(of(method).interfaces, position);
+		for (position in 0...program.functions.length)
+			note(of(program.functions[position]).functions, position);
+		return files;
 	}
 
 	/** Makes the keys of the modules the program loaded since the last call, for what the program was walked for. */
@@ -286,57 +350,73 @@ class DeclarationKeys {
 	 * it is given.
 	 */
 	function addProgram(program:AstProgram, only:Null<SourceFile>):Void {
-		inline function wanted(fn:AstFunction):Bool
-			return only == null || fn.span.file.origin == only;
-		for (decl in program.classes) {
-			if (only != null && !anyIn(decl.methods, only))
-				continue;
-			var module = modules.get(decl.span.file.origin);
-			if (module == null || !module.holdsClassMethods(decl.methods))
-				for (method in decl.methods)
-					if (wanted(method))
-						addMissing(method, decl.name + "." + method.name, true);
-		}
-		for (decl in program.abstracts) {
-			if (only != null && !anyIn(decl.methods, only))
-				continue;
-			var module = modules.get(decl.span.file.origin),
-				heldHere = module != null && module.holdsAbstractMethods(decl.methods);
-			for (method in decl.methods) {
-				if (!wanted(method))
-					continue;
-				var name = decl.name + "." + method.name;
-				if (!heldHere)
-					addMissing(method, name, true);
-				// The signature table holds an abstract's methods with the owner's type parameters added.
-				var signature = semantic.signatures.get(name);
-				if (signature != null && signature != method)
-					addMissing(signature, name, true);
-			}
-		}
-		for (decl in program.enums) {
-			var methods = decl.methods;
-			if (methods == null || (only != null && !anyIn(methods, only)))
-				continue;
-			var module = modules.get(decl.span.file.origin);
-			if (module == null || !module.holdsEnumMethods(methods))
-				for (method in methods)
-					if (wanted(method))
-						addMissing(method, decl.name + "." + method.name, false);
-		}
-		for (decl in program.interfaces) {
-			if (only != null && !anyIn(decl.methods, only))
-				continue;
-			var module = modules.get(decl.span.file.origin);
-			if (module == null || !module.holdsInterfaceMethods(decl.methods))
-				for (method in decl.methods)
-					if (wanted(method))
-						addMissing(method, decl.name + "." + method.name, false);
-		}
+		for (decl in program.classes)
+			addClass(decl, only);
+		for (decl in program.abstracts)
+			addAbstract(decl, only);
+		for (decl in program.enums)
+			addEnum(decl, only);
+		for (decl in program.interfaces)
+			addInterface(decl, only);
 		for (fn in program.functions)
-			if (wanted(fn))
-				addMissing(fn, fn.name, true);
+			addFunction(fn, only);
 	}
+
+	static inline function wanted(fn:AstFunction, only:Null<SourceFile>):Bool
+		return only == null || fn.span.file.origin == only;
+
+	function addClass(decl:AstClass, only:Null<SourceFile>):Void {
+		if (only != null && !anyIn(decl.methods, only))
+			return;
+		var module = modules.get(decl.span.file.origin);
+		if (module == null || !module.holdsClassMethods(decl.methods))
+			for (method in decl.methods)
+				if (wanted(method, only))
+					addMissing(method, decl.name + "." + method.name, true);
+	}
+
+	function addAbstract(decl:AstAbstract, only:Null<SourceFile>):Void {
+		if (only != null && !anyIn(decl.methods, only))
+			return;
+		var module = modules.get(decl.span.file.origin),
+			heldHere = module != null && module.holdsAbstractMethods(decl.methods);
+		for (method in decl.methods) {
+			if (!wanted(method, only))
+				continue;
+			var name = decl.name + "." + method.name;
+			if (!heldHere)
+				addMissing(method, name, true);
+			// The signature table holds an abstract's methods with the owner's type parameters added.
+			var signature = semantic.signatures.get(name);
+			if (signature != null && signature != method)
+				addMissing(signature, name, true);
+		}
+	}
+
+	function addEnum(decl:AstEnum, only:Null<SourceFile>):Void {
+		var methods = decl.methods;
+		if (methods == null || (only != null && !anyIn(methods, only)))
+			return;
+		var module = modules.get(decl.span.file.origin);
+		if (module == null || !module.holdsEnumMethods(methods))
+			for (method in methods)
+				if (wanted(method, only))
+					addMissing(method, decl.name + "." + method.name, false);
+	}
+
+	function addInterface(decl:AstInterface, only:Null<SourceFile>):Void {
+		if (only != null && !anyIn(decl.methods, only))
+			return;
+		var module = modules.get(decl.span.file.origin);
+		if (module == null || !module.holdsInterfaceMethods(decl.methods))
+			for (method in decl.methods)
+				if (wanted(method, only))
+					addMissing(method, decl.name + "." + method.name, false);
+	}
+
+	function addFunction(fn:AstFunction, only:Null<SourceFile>):Void
+		if (wanted(fn, only))
+			addMissing(fn, fn.name, true);
 
 	static function anyIn(methods:Array<AstFunction>, file:SourceFile):Bool {
 		for (method in methods)

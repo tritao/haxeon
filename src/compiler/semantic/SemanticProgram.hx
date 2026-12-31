@@ -175,6 +175,9 @@ class SemanticProgram {
 	/** Cached check for whether `program` declares any `@:annotation` struct/abstract, preserved across body edits. */
 	public var hasNativeAnnotations:Null<Bool> = null;
 
+	/** What replacing bodies keeps of the whole program (`WarmLineage`). */
+	public var warm = new compiler.semantic.WarmLineage();
+
 	/** Cached file-to-enum index shared across warm body/class-member typing passes. */
 	public var enumsByFile:Null<Map<String, Array<{name:String, declaration:compiler.syntax.Ast.AstEnum}>>> = null;
 
@@ -724,7 +727,8 @@ class SemanticProgram {
 	 * selected functions, which take their current bodies. Everything else, the signature tables included, is shared with this
 	 * program, which stays as it was.
 	 */
-	public function replaceBodies(current:AstProgram, selected:Map<String, Bool>):SemanticProgram {
+	public function replaceBodies(current:AstProgram, selected:Map<String, Bool>,
+			?delta:compiler.semantic.WarmLineage.CanonicalDelta):SemanticProgram {
 		var functions = program.functions,
 			classes = program.classes,
 			abstracts = program.abstracts,
@@ -732,7 +736,8 @@ class SemanticProgram {
 			changedSignatures:Array<{name:String, fn:AstFunction}> = [],
 			nextClassSources = classSources,
 			selectedAbstracts = new SymbolMap<Bool>(),
-			selectsFunctions = false;
+			selectsFunctions = false,
+			replacedPositions = new compiler.semantic.WarmLineage.FileDeclarations();
 		for (name in selected.keys()) {
 			var info = methodInfo.get(name);
 			if (info == null)
@@ -767,17 +772,20 @@ class SemanticProgram {
 					functions = program.functions.copy();
 				var next = withBody(fn, replacement);
 				functions[index] = next;
+				replacedPositions.functions.push(index);
 				changedSignatures.push({name: fn.name, fn: next});
 				declarations.declaredTypes.forgetFunction(fn);
 			}
 		}
 		// The current classes are in the validated program's order (`SemanticAssembly`, `InterfaceFieldAccessors.withAccessors`); a
 		// class not found at its position is looked up by name.
-		var currentClasses:Null<SymbolMap<AstClass>> = null;
+		var currentClasses:Null<SymbolMap<AstClass>> = null,
+			aligned = current.classes.length == program.classes.length;
 		function currentClass(index:Int, name:String):Null<AstClass> {
 			var candidate = index < current.classes.length ? current.classes[index] : null;
 			if (candidate != null && candidate.name == name)
 				return candidate;
+			aligned = false;
 			var map = currentClasses;
 			if (map == null) {
 				map = new SymbolMap<AstClass>();
@@ -788,7 +796,22 @@ class SemanticProgram {
 			var id = SymbolTable.known(name);
 			return id.isNone() ? null : map.get(id);
 		}
-		for (index in 0...program.classes.length) {
+		// Where this program is current with the canonical classes, only those assembly replaced and the selected ones can need
+		// anything; else every class is looked at.
+		var visited:Null<Array<Int>> = null, base = warm.canonicalClasses;
+		if (base != null && aligned) {
+			var changed:Null<Array<Int>> = base == current.classes ? [] : delta != null && delta.baseClasses == base
+				&& delta.classes == current.classes ? delta.changedClasses : null;
+			if (changed != null) {
+				var positions:Array<Int> = [];
+				compiler.semantic.WarmLineage.union(positions, changed,
+					[for (position in selectedPositions.keys()) position]);
+				visited = positions;
+			}
+		}
+		var visits = visited == null ? program.classes.length : visited.length;
+		for (visit in 0...visits) {
+			var index = visited == null ? visit : visited[visit];
 			// The declaration this one was refreshed from, still at its position, needs nothing unless it is selected.
 			var refreshedFrom = index < classSources.length ? classSources[index] : null;
 			if (refreshedFrom != null && index < current.classes.length && current.classes[index] == refreshedFrom
@@ -801,10 +824,9 @@ class SemanticProgram {
 				continue;
 			if (classes == program.classes) {
 				classes = program.classes.copy();
-				nextClassSources = [
-					for (position in 0...program.classes.length)
-						position < classSources.length ? classSources[position] : null
-				];
+				nextClassSources = classSources.copy();
+				while (nextClassSources.length < program.classes.length)
+					nextClassSources.push(null);
 			}
 			var methods = withSelectedBodies(decl.name, decl.methods, replacement.methods, selected, changedSignatures,
 				null);
@@ -816,6 +838,7 @@ class SemanticProgram {
 					declarations.declaredTypes.forgetField(decl.fields[fieldIndex]);
 			classes[index] = copyClass(decl, methods, fields, replacement.metadata, replacement.span);
 			nextClassSources[index] = replacement;
+			replacedPositions.classes.push(index);
 		}
 		if (!selectedAbstracts.isEmpty()) {
 			var currentAbstracts = new SymbolMap<AstAbstract>();
@@ -833,6 +856,7 @@ class SemanticProgram {
 						decl.typeParameters);
 					forgetReplaced(decl.methods, methods);
 					abstracts[index] = copyAbstract(decl, methods);
+					replacedPositions.abstracts.push(index);
 				}
 			}
 		}
@@ -857,6 +881,7 @@ class SemanticProgram {
 				var decl = program.enums[index];
 				if (index < current.enums.length && current.enums[index] == decl)
 					continue;
+				replacedPositions.enums.push(index);
 				var map = currentEnums;
 				if (map == null) {
 					map = new SymbolMap<compiler.syntax.Ast.AstEnum>();
@@ -942,6 +967,7 @@ class SemanticProgram {
 		next.parallelSafetyMetadata = parallelSafetyMetadata;
 		next.demandDeclarations = demandDeclarations;
 		next.hasNativeAnnotations = hasNativeAnnotations;
+		next.warm = carriedLineage(current, delta, aligned, replacedPositions, replacedEnums);
 		next.enumsByFile = compiler.core.Maps.isEmpty(replacedEnums) ? enumsByFile : null;
 		next.enumAbstractsByFile = enumAbstractsByFile;
 		next.fastPurityTables = fastPurityTables;
@@ -949,6 +975,63 @@ class SemanticProgram {
 		next.toleratedIn = toleratedIn == null ? null : toleratedIn.copy();
 		declarations.tolerateUnresolvedReadOnly = (next.tolerated != null);
 		return next;
+	}
+
+	/** The lineage of the program `replaceBodies` makes from this one, which replaced the declarations at `replaced`. */
+	function carriedLineage(current:AstProgram, delta:Null<compiler.semantic.WarmLineage.CanonicalDelta>,
+			alignedClasses:Bool, replaced:compiler.semantic.WarmLineage.FileDeclarations,
+			replacedEnums:Map<String, Bool>):compiler.semantic.WarmLineage {
+		var next = new compiler.semantic.WarmLineage();
+		if (alignedClasses)
+			next.canonicalClasses = current.classes;
+		if (alignedFunctions(current, delta))
+			next.canonicalFunctions = current.functions;
+		var headers = warm.typedHeaders;
+		if (headers != null) {
+			next.typedHeaders = headers;
+			var stale:Array<Int> = [];
+			compiler.semantic.WarmLineage.union(stale, warm.staleClasses, replaced.classes);
+			next.staleClasses = stale;
+		}
+		var files = warm.functionFiles;
+		if (files != null)
+			next.functionFiles = files.after(replaced);
+		next.nativeBound = warm.nativeBound;
+		// A descriptor is made from declarations, which stay what they declare; a replaced one can differ in its doc comment, which
+		// a descriptor naming it holds. Annotation values are read from anything they name.
+		var descriptors = warm.descriptors;
+		if (descriptors != null && hasNativeAnnotations == false) {
+			var names = [for (name in replacedEnums.keys()) name];
+			for (index in replaced.classes)
+				if (program.classes[index].isStruct == true)
+					names.push(program.classes[index].name);
+			for (index in replaced.abstracts)
+				names.push(program.abstracts[index].name);
+			if (!compiler.semantic.WarmLineage.describes(descriptors, names))
+				next.descriptors = descriptors;
+		}
+		return next;
+	}
+
+	/** Whether this program's module functions are named as `current`'s, position by position. */
+	function alignedFunctions(current:AstProgram, delta:Null<compiler.semantic.WarmLineage.CanonicalDelta>):Bool {
+		var base = warm.canonicalFunctions;
+		if (base != null) {
+			if (base == current.functions)
+				return true;
+			if (delta != null && delta.baseFunctions == base && delta.functions == current.functions) {
+				for (index in delta.changedFunctions)
+					if (current.functions[index].name != program.functions[index].name)
+						return false;
+				return true;
+			}
+		}
+		if (current.functions.length != program.functions.length)
+			return false;
+		for (index in 0...current.functions.length)
+			if (current.functions[index].name != program.functions[index].name)
+				return false;
+		return true;
 	}
 
 	/** Forgets what was resolved for each method of `previous` that `next` replaced (`DeclaredTypes.forgetFunction`). */

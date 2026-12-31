@@ -351,10 +351,20 @@ class ProgramBodyTyping {
 			var sel = selected;
 			return sel == null || sel.exists(key);
 		}
-		for (fn in program.functions)
+		var semantic = typer.typedProgram;
+		if (semantic != null && semantic.program != program)
+			semantic = null;
+		var known = semantic == null ? null : semantic.warm.nativeBound,
+			positions = known ?? nativeBoundPositions(program);
+		if (semantic != null)
+			semantic.warm.nativeBound = positions;
+		for (position in positions.functions) {
+			var fn = program.functions[position];
 			if (boundNative(fn) && selectedKey(fn.name))
 				checkBody(typer, fn.name, () -> bodyTyper.typeFunction(AstFunctions.withBody(fn)));
-		for (classDecl in program.classes) {
+		}
+		for (position in positions.classes) {
+			var classDecl = program.classes[position];
 			if (selectedOwners != null && !selectedOwners.exists(classDecl.name))
 				continue;
 			for (method in classDecl.methods) {
@@ -366,7 +376,8 @@ class ProgramBodyTyping {
 						() -> bodyTyper.typeFunction(AstFunctions.withBody(method), classDecl.name, true));
 			}
 		}
-		for (abstractDecl in program.abstracts) {
+		for (position in positions.abstracts) {
+			var abstractDecl = program.abstracts[position];
 			if (selectedOwners != null && !selectedOwners.exists(abstractDecl.name))
 				continue;
 			for (method in abstractDecl.methods) {
@@ -379,6 +390,23 @@ class ProgramBodyTyping {
 						AstFunctions.withBody(method), key));
 			}
 		}
+	}
+
+	/** Where `program` declares an extern bound to a native, which no body edit changes (`boundNative` also wants a body). */
+	static function nativeBoundPositions(program:AstProgram):compiler.semantic.WarmLineage.NativeBoundPositions {
+		function bound(fn:AstFunction):Bool
+			return fn.isExtern == true && AstFunctions.hasMetadata(fn, "hlNative");
+		function any(methods:Array<AstFunction>):Bool {
+			for (method in methods)
+				if (bound(method))
+					return true;
+			return false;
+		}
+		return {
+			functions: [for (index in 0...program.functions.length) if (bound(program.functions[index])) index],
+			classes: [for (index in 0...program.classes.length) if (any(program.classes[index].methods)) index],
+			abstracts: [for (index in 0...program.abstracts.length) if (any(program.abstracts[index].methods)) index]
+		};
 	}
 
 	/**

@@ -5,6 +5,7 @@ import compiler.NullSafetyRule;
 import compiler.core.OverlayMap;
 import compiler.query.NarrowColumn;
 import compiler.query.QueryStore.StoredQueries;
+import compiler.types.NativeTypeDescriptorCodec;
 import runtime.NumberText;
 import runtime.ValueText;
 
@@ -209,6 +210,7 @@ class ServerBodyEditWarmMain {
 			keepsPurityAfterAnalysis(check, failures);
 			keepsLibraryReachAfterAnalysis(check, failures);
 			manyBodyEdits(check, failures);
+			keptHeaders(check, failures);
 		}
 		if (failures.length > 0)
 			throw failures.join("\n");
@@ -321,6 +323,83 @@ class ServerBodyEditWarmMain {
 
 		if (first.signatures.get("Many0.f") != original || first.signatures.delta != null)
 			failures.push(label("the first program") + ": its signature table changed");
+	}
+
+	/**
+	 * Body edits one after another in one class and then another: each finds what it types again from what the last build kept
+	 * of the declarations (`WarmLineage`), without reading every class. The classes have a specialized base and fields whose
+	 * types are left out, and the struct's descriptor copies the doc comment of an enum beside an edited body.
+	 */
+	static function keptHeaders(check:Bool, failures:Array<String>):Void {
+		function modes(doc:String, value:Int)
+			return '/** $doc */\nenum Mode { Slow; Fast; }\nclass Modes { public static function pick():Int return $value; }';
+		function sub(body:String, extra:String)
+			return 'class Sub extends Base<Int> { var seen = 0; public function new() { super(3); } $extra'
+				+ 'public function run(seed:Int):Int { $body } }';
+		function plain(body:String)
+			return 'class Plain { public static var total = 5; var held = "x"; public function new() {} public function run(seed:Int):Int { $body } }';
+		var files = [
+			"Main.hx" => "class Main { static function main():Int { var config = typeInfo<Config>().hash.byteLength(); "
+				+ "return new Sub().run(1) + new Plain().run(2) + Modes.pick() + config; } }",
+			"Base.hx" => "class Base<T> { public final value:T; public function new(value:T) this.value = value; }",
+			"Sub.hx" => sub("seen++; return value + seed + seen;", ""),
+			"Plain.hx" => plain("return seed + total + held.byteLength();"),
+			"Modes.hx" => modes("How fast.", 1),
+			"Config.hx" => "struct Config { /** How many. */ public var count:Int; public var mode:Mode; "
+				+ "public function new() { count = 1; mode = Mode.Slow; } }"
+		];
+		// `Mode` is declared in the module `Modes`.
+		files.set("Config.hx", "import Modes.Mode;\n" + files.get("Config.hx"));
+		var session = compilerOf(files, check);
+
+		function build(name:String):Void {
+			var label = 'kept headers, $name' + (check ? ", checked" : "");
+			try {
+				var fresh = compilerOf(files, false),
+					expected = bytes(fresh.compile("Main")),
+					warm = bytes(session.compile("Main"));
+				if (warm.compare(expected) != 0)
+					failures.push(label + ": the warm module differs from a fresh one");
+				var kept = session.lastTypedProgram, made = fresh.lastTypedProgram;
+				if (kept == null || made == null)
+					failures.push(label + ": no typed program");
+				else if (NativeTypeDescriptorCodec.toJson(kept.nativeTypeDescriptors)
+					!= NativeTypeDescriptorCodec.toJson(made.nativeTypeDescriptors))
+					failures.push(label + ": the native type descriptors differ from a fresh build's");
+			} catch (error:Dynamic)
+				failures.push(label + ": " + ValueText.of(error));
+		}
+
+		function change(name:String, path:String, text:String):Void {
+			files.set(path, text);
+			session.update(path, text);
+			build(name);
+		}
+
+		build("the first build");
+		change("a body", "Sub.hx", sub("seen++; return value + seed + seen + 1;", ""));
+		change("the same class again", "Sub.hx", sub("seen++; return value + seed + seen + 2;", ""));
+		change("another class", "Plain.hx", plain("return seed + total + held.byteLength() + 1;"));
+		change("the first class after it", "Sub.hx", sub("seen++;\n\nreturn value + seed + seen + 3;", ""));
+		change("a body beside an enum", "Modes.hx", modes("How fast.", 2));
+		change("the enum's doc comment", "Modes.hx", modes("How quickly.", 3));
+		files.set("Sub.hx", sub("return missing;", ""));
+		session.update("Sub.hx", files.get("Sub.hx"));
+		var failed = false;
+		try
+			session.compile("Main")
+		catch (error:Dynamic)
+			failed = true;
+		if (!failed)
+			failures.push("kept headers, an unknown name: compiled");
+		change("a body after the failure", "Sub.hx", sub("return value + seed;", ""));
+		change("a method more", "Sub.hx",
+			sub("return value + seed + twice();", "function twice():Int return seen * 2; "));
+		change("a body after the new method", "Plain.hx", plain("return seed + total;"));
+		change("its body", "Sub.hx", sub("return value + twice();", "function twice():Int return seen * 2; "));
+		change("an inferred field's type", "Plain.hx",
+			plain("return seed + total.byteLength();").replace("total = 5", 'total = "five"'));
+		change("everything as at the start", "Plain.hx", plain("return seed + total + held.byteLength();"));
 	}
 
 	static function interactions(check:Bool, failures:Array<String>):Void {
