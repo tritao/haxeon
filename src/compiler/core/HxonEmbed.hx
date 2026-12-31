@@ -9,6 +9,7 @@ import compiler.core.HxonParser.HxonTerm;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import runtime.NumberText;
+import std.hxon.HxonDialect;
 
 private class HxonLocalScope {
 	public final file:SourceFile;

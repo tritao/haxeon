@@ -336,7 +336,7 @@ class WireCodecGenerator {
 			path:Array<String> = [];
 		for (request in roots)
 			collectType(session, request.type, classesByName, enumsByName, reachable, visiting, path,
-				request.span);
+				request.span, format == Json);
 		var keys = [for (key in reachable.keys()) key];
 		std.Comparison.sort(keys);
 		var result:Array<TypedFunction> = [];
@@ -633,7 +633,8 @@ class WireCodecGenerator {
 	/**
 	 * Whether `type` has a codec for `format`, its members included, as their declarations say; what a caller asks that does
 	 * without a codec for a type that has none. A field default is supported as `isWireDefaultExpression` has it, told from its
-	 * syntax: a literal, a constructor or an inline function of a scalar abstract, and arrays and maps of them. Errors in a
+	 * syntax: a literal, a constructor or an inline function of a scalar abstract, and arrays and maps of them, or for
+	 * `Json` a scalar expression of literals and operators. Errors in a
 	 * type's annotations are left for the codec to report.
 	 */
 	public static function hasCodec(session:TypingSession, type:CompilerType, format:CodecFormat):Bool {
@@ -650,7 +651,7 @@ class WireCodecGenerator {
 				return true;
 			var key = typeKey(type);
 			if (visiting.exists(key))
-				return false;
+				return format == Json;
 			visiting.set(key, true);
 			var result = switch type {
 				case TNullable(element), TArray(element), TAbstract(_, _, element): supported(element);
@@ -664,7 +665,8 @@ class WireCodecGenerator {
 							return true;
 						var fieldType = session.declarations.types.fieldType(name.name, field);
 						return isDirect(field.readAccess, field.writeAccess) && supported(fieldType)
-							&& isPlainDefault(session, field.initializer, fieldType);
+							&& (isPlainDefault(session, field.initializer, fieldType)
+							|| format == Json && isConstantScalarDefault(field.initializer, fieldType));
 					});
 				case TInstance(NominalKind.Enum, name, _):
 					var declaration = session.enumDecls.headerById(name.symbol);
@@ -683,6 +685,18 @@ class WireCodecGenerator {
 		}
 		return !VoidArguments.isVoid(type) && supported(type);
 	}
+
+	/**
+	 * Whether `value`, the whole default of a scalar field, is constant: literals and operators (`3 + 4`). `Json` takes one;
+	 * the defaults of MessagePack and JsonWire records are part of a contract with their peers, and stay literals.
+	 */
+	static function isConstantScalarDefault(value:Null<compiler.syntax.Ast.AstExpression>, type:CompilerType):Bool
+		return switch type {
+			case TNullable(element): isConstantScalarDefault(value, element);
+			case TInt, TFloat, TBool,
+				TString: value != null && compiler.types.typing.ConstantDefaults.fold(value) != null;
+			default: false;
+		};
 
 	/** Whether `value`, the default of a field of `type`, is one `isWireDefaultExpression` accepts whatever its names mean. */
 	static function isPlainDefault(session:TypingSession, value:Null<compiler.syntax.Ast.AstExpression>,
@@ -969,8 +983,8 @@ class WireCodecGenerator {
 
 	function collectType(session:TypingSession, type:CompilerType, classes:Map<String, TypedClass>,
 			enums:Map<String, TypedEnum>,
-			reachable:Map<String, WireCodecRequest>, visiting:Map<String, Bool>, path:Array<String>,
-			span:SourceSpan):Void {
+			reachable:Map<String, WireCodecRequest>, visiting:Map<String, Bool>, path:Array<String>, span:SourceSpan,
+			recursion:Bool = false):Void {
 		var abstractError = abstractWireViolation(session, type, format);
 		if (abstractError != null)
 			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, abstractError, span);
@@ -985,6 +999,10 @@ class WireCodecGenerator {
 			return;
 		}
 		if (visiting.exists(key)) {
+			// `Json` reads and writes a type that holds itself with functions that call each other. A MessagePack or JSON
+			// schema spells its whole shape, which has to end.
+			if (recursion)
+				return;
 			var schemaKind = switch type {
 				case TInstance(NominalKind.Enum, _, _): "enum";
 				default: "record";
@@ -995,7 +1013,7 @@ class WireCodecGenerator {
 		visiting.set(key, true);
 		path.push(key);
 		function visit(child:CompilerType, childSpan:SourceSpan):Void
-			collectType(session, child, classes, enums, reachable, visiting, path, childSpan);
+			collectType(session, child, classes, enums, reachable, visiting, path, childSpan, recursion);
 		switch type {
 			case TAnonymous(_, _):
 				for (wireField in anonymousWireFields(session, type, span))
@@ -2376,8 +2394,20 @@ class WireCodecGenerator {
 			default: false;
 		};
 
-	function isWireDefaultExpression(session:TypingSession, body:TypedBody):Bool
-		return isWireDefaultExprId(session, body, TypedBody.initializerExpr(body));
+	function isWireDefaultExpression(session:TypingSession, body:TypedBody):Bool {
+		var root = TypedBody.initializerExpr(body);
+		return format == Json && isConstantExprId(body, root) || isWireDefaultExprId(session, body, root);
+	}
+
+	/** Whether the typed default `id` is a scalar of literals and operators, as `isConstantScalarDefault` accepts. */
+	static function isConstantExprId(body:TypedBody, id:TypedExprId):Bool
+		return switch body.exprKindAt(id) {
+			case KIntLiteral | KFloatLiteral | KStringLiteral | KBoolLiteral: true;
+			case KNegate | KNot | KIntToFloat | KNullableWrap: isConstantExprId(body, body.exprArg0At(id));
+			case KAdd | KSub | KMul | KDiv | KAnd | KOr:
+				isConstantExprId(body, body.exprArg0At(id)) && isConstantExprId(body, body.exprArg1At(id));
+			default: false;
+		};
 
 	function isWireDefaultExprId(session:TypingSession, body:TypedBody, id:TypedExprId):Bool
 		return switch body.exprKindAt(id) {

@@ -30,7 +30,7 @@ Handle both Result branches for external data. The example uses unwrap for known
 
 ## Schema authority
 
-By default `Schema.derive<Options>()` reads the Haxeon type descriptor. Fields are required, including nullable fields that may explicitly hold null. Derivation recognizes String, Bool, Int, Float, arrays, nullable values and nested records. It does not import constructor defaults or annotation-based renaming. Nested records use the Record container rule. The generated codec checks their field types during typed decoding.
+By default `Schema.derive<Options>()` reads the Haxeon type descriptor. A field is required unless it is nullable or has a default. A default written with literals and operators (`3 + 4`) is the schema's; one like `[]` is left to the decoder. Derivation recognizes String, Bool, Int, Float, arrays, nullable values and nested records. `derive` also needs a JSON schema of the type, so for a record that holds itself use `Schema.fromStruct(typeInfo<T>())`, as `Hxon.bindStruct` does. Nested records use the Record container rule. The generated codec checks their field types during typed decoding.
 
 To use an authored schema instead, pass the same contract to both operations. This example uses a different root name and supplies a missing count from an expression.
 

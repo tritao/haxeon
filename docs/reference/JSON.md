@@ -78,7 +78,7 @@ final text = JsonSchema.toJson<Query>(); // a constant String
 | `JsonValue` | `{}`, which accepts everything |
 
 Names are the codec's (`@:rename("...")` or `@:name("...")`), and `required` leaves out nullable fields and those with a
-default. A field whose default is a number, string, `Bool` or `null` literal has it as `default`; other defaults are left out.
+default. A field whose default is a number, string, `Bool` or `null` literal has it as `default`; other defaults, `3 + 4` among them, are left out.
 A constructor without a payload is `{"Name": []}` like any other, as that is what `Json.encode` writes; mark an enum
 without payloads `@:wire(string)`, or give it raw values (`enum Color:String`), to have plain strings. A type the codec refuses, a recursive one among them, is a
 compile error. Structures do not say which typedef named them: when several typedefs declare the same fields, only one
@@ -139,7 +139,7 @@ same schema model as [JsonWire](JSON_WIRE.md) and [MessagePack](MESSAGEPACK.md):
 | Entry point | Signature / behavior |
 | --- | --- |
 | `std.json.Json.encode(value)` | Encodes a concrete value as plain JSON text. `Int64` emits as a JSON number; `Map<String, V>` and `Map<Int, V>` emit as objects; classes, structs, and typedefs emit as objects keyed by field name. |
-| `std.json.Json.decode<T>(text)` | Returns `Result<T, WireError>`. Unknown fields are ignored, missing `Null<T>` fields decode as `null`, and fields with default initializers keep their defaults when omitted. |
+| `std.json.Json.decode<T>(text)` | Returns `Result<T, WireError>`. Unknown fields are ignored, missing `Null<T>` fields decode as `null`, and fields with default initializers keep their defaults when omitted: a literal, or for a scalar field an expression of literals and operators (`3 + 4`). A type may hold itself (`struct Node { public final children:Array<Node>; }`); encoding a value that contains itself never ends. |
 | `std.toml.Toml.decode<T>(text)` | Decodes TOML tables, nested `[sections]`, and `[[arrays]]` of tables into the same typed models, returning `Result<T, WireError>`. |
 
 Supported mapping rules and metadata:

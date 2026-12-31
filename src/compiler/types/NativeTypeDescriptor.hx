@@ -51,6 +51,9 @@ typedef NativeTypeDescriptorField = {
 	/** Null means no initializer; explicit null is `{type: "Null", value: null}`. */
 	final defaultValue:Null<NativeTypeDescriptorDefault>;
 
+	/** Whether the field has an initializer that `defaultValue` does not hold, which only the program computes. */
+	final ?computedDefault:Bool;
+
 	final annotations:Array<String>;
 	final annotationValues:Array<NativeTypeAnnotationData>;
 	final fields:Array<NativeTypeDescriptorField>;
@@ -260,6 +263,8 @@ class NativeTypeDescriptor {
 			appendNullableInt(buffer, node.alignment);
 			appendNullableInt(buffer, node.offset);
 			appendDefault(buffer, node, node.defaultValue);
+			if (node.computedDefault == true)
+				append(buffer, "c");
 			appendStrings(buffer, node.annotations);
 			appendAnnotationValues(buffer, node.annotationValues);
 			appendNodes(buffer, node.fields);

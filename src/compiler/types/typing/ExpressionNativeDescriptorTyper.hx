@@ -27,6 +27,7 @@ import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorDefault;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorField;
 import compiler.types.StructProperties;
 import compiler.types.Type.AnonymousField;
+import compiler.types.typing.ConstantDefaults;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
@@ -705,8 +706,8 @@ class ExpressionNativeDescriptorTyper {
 
 	static function descriptorNode(typer:ExpressionTyper, fieldName:String, type:CompilerType, offset:Null<Int>,
 			annotations:Array<String>, annotationValues:Array<NativeTypeAnnotationData>, visiting:Array<String>,
-			defaultValue:Null<NativeTypeDescriptorDefault> = null,
-			doc:Null<String> = null):NativeTypeDescriptorField {
+			defaultValue:Null<NativeTypeDescriptorDefault> = null, doc:Null<String> = null,
+			hasDefault:Bool = false):NativeTypeDescriptorField {
 		var session = typer.session,
 			id = descriptorRecordId(typer, type),
 			record = id == null ? null : descriptorRecordType(type),
@@ -750,6 +751,7 @@ class ExpressionNativeDescriptorTyper {
 			alignment: layout == null ? null : layout.align,
 			offset: offset,
 			defaultValue: defaultValue,
+			computedDefault: hasDefault && defaultValue == null,
 			annotations: annotations,
 			annotationValues: annotationValues,
 			fields: nested,
@@ -792,7 +794,8 @@ class ExpressionNativeDescriptorTyper {
 					fieldDoc = descriptorDoc(typer,
 						() -> comments(typer).ofMember(name, field.name, field.span, field.metadata), field.span);
 				fields.push(descriptorNode(typer, field.name, fieldType, offsets.get(field.name), fieldAnnotations,
-					typedMetadata(typer, field.metadata), nestedVisiting, defaultValue, fieldDoc));
+					typedMetadata(typer, field.metadata), nestedVisiting, defaultValue, fieldDoc,
+					field.initializer != null));
 			}
 		return fields;
 	}
@@ -820,8 +823,8 @@ class ExpressionNativeDescriptorTyper {
 		if (recorder != null)
 			recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Initializer, owner + "." + fieldName);
 		var value = descriptorDefaultConstant(typer, type, initializer);
-		// A computed default runs in the struct's memberwise initializer, so the descriptor holds none; a literal it cannot hold is
-		// an error.
+		// A default that is not constant runs in the struct's memberwise initializer, so the descriptor only says there is one; a
+		// literal it cannot hold is an error.
 		if (value == null && !isLiteralDefault(initializer))
 			return null;
 		if (value == null) {
@@ -886,21 +889,24 @@ class ExpressionNativeDescriptorTyper {
 				(integer == null || !NativeTypeDescriptor.integerDefaultFits('native-scalar:$name',
 					integer)) ? null : IntValue(integer);
 			case TInt:
-				switch initializer {
-					case IntegerLiteral(value, _) | HexBitsLiteral(value, _): IntValue(value);
-					case Negate(IntegerLiteral(value, _) | HexBitsLiteral(value, _), _): IntValue(-value);
+				switch ConstantDefaults.fold(initializer) {
+					case IntValue(value): IntValue(value);
 					case _: null;
 				};
-			case TFloat: var value = floatDefaultLiteral(initializer);
-				value == null || !Math.isFinite(value) ? null : FloatValue(value);
+			case TFloat:
+				switch ConstantDefaults.fold(initializer) {
+					case IntValue(value): FloatValue(value);
+					case FloatValue(value) if (Math.isFinite(value)): FloatValue(value);
+					case _: null;
+				};
 			case TString:
-				switch initializer {
-					case StringLiteral(value, _): StringValue(value);
+				switch ConstantDefaults.fold(initializer) {
+					case StringValue(value): StringValue(value);
 					case _: null;
 				};
 			case TBool:
-				switch initializer {
-					case BoolLiteral(value, _): BoolValue(value);
+				switch ConstantDefaults.fold(initializer) {
+					case BoolValue(value): BoolValue(value);
 					case _: null;
 				};
 			case _: null;

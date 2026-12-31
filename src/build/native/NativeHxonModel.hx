@@ -17,6 +17,7 @@ import platform.Target;
 import platform.Target.TargetAbi;
 import platform.Target.TargetArch;
 import platform.Target.TargetOs;
+import std.hxon.HxonDialect;
 import std.process.Environment;
 import std.regex.Regex;
 import std.text.StringBuilder;

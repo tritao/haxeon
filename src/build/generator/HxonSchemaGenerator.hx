@@ -6,6 +6,7 @@ import compiler.core.HxonParser;
 import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
 import runtime.NumberText;
+import std.hxon.HxonDialect;
 import std.regex.Regex;
 import std.text.Format;
 import std.text.StringBuilder;

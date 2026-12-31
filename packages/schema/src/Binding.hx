@@ -208,12 +208,10 @@ class Binding<T> {
 			groups.set(kind, []);
 		}
 		for (name in rule.fields.keys()) {
-			var json = JsonValue.Null;
-			if (model.hasBinding(prefix + "." + name)) {
-				final value = try model.resolve(prefix + "." + name);
-				json = try Hxon.toJson(value, true);
-			}
-			fields.push(new JsonField(name, json));
+			// An omitted field is left to the decoder, which gives it its default.
+			if (!model.hasBinding(prefix + "." + name)) continue;
+			final value = try model.resolve(prefix + "." + name);
+			fields.push(new JsonField(name, try Hxon.toJson(value, true)));
 		}
 		for (child in block.children) {
 			final group = groups.get(child.kind);

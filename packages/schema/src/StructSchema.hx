@@ -36,7 +36,8 @@ class StructSchema {
 		if (!Hxon.identifier(root)) return Err('Invalid root block kind "$root"');
 		final rules:Map<String, BlockRule> = [];
 		final kindSources:Map<String, String> = [];
-		_ = try deriveBlock(root, info.type, info.fields, info.annotationValues, jsonSchema, rules, kindSources);
+		_ = try deriveBlock(root, info.type, info.fields, info.annotationValues, jsonSchema, rules, kindSources,
+			TypeInfo.recordFields(info));
 		for (kind => rule in rules) {
 			for (name => field in rule.fields) {
 				final target = Schema.referenceKind(field.type);
@@ -97,7 +98,8 @@ class StructSchema {
 
 	static function deriveBlock(kind:String, structType:String, fields:ReadonlyArray<TypeInfoNode>,
 			annotations:ReadonlyArray<TypeInfoAnnotation>, jsonObj:Null<JsonValue>, rules:Map<String, BlockRule>,
-			kindSources:Map<String, String>):Result<Void, String> {
+			kindSources:Map<String, String>,
+			records:Map<String, ReadonlyArray<TypeInfoNode>>):Result<Void, String> {
 		final existing = kindSources.get(kind);
 		if (existing != null) {
 			if (existing == structType) return Ok();
@@ -112,7 +114,7 @@ class StructSchema {
 		for (field in fields) {
 			if (field.name == "header" && isBlockHeader(field)) continue;
 			final externalName = try fieldExternalName(kind, field);
-			final childNode = childBlockElement(field);
+			final childNode = childBlockElement(field, records);
 			if (childNode != null) {
 				if (!Hxon.identifier(externalName)) return Err('Invalid child block kind "$externalName" in $kind');
 				if (children.contains(externalName) || fieldRules.exists(externalName))
@@ -130,8 +132,8 @@ class StructSchema {
 		}
 		rules.set(kind, {fields: fieldRules, children: children, labels: labels});
 		for (child in pending) {
-			_ = try deriveBlock(child.kind, child.node.type, child.node.fields, child.node.annotationValues,
-				child.jsonObj, rules, kindSources);
+			_ = try deriveBlock(child.kind, child.node.type, records.get(child.node.type) ?? child.node.fields,
+				child.node.annotationValues, child.jsonObj, rules, kindSources, records);
 		}
 		return Ok();
 	}
@@ -237,6 +239,9 @@ class StructSchema {
 			required = false;
 		} else if (field.defaultValue != null) {
 			fallback = try defaultToExpression(field.defaultValue, elemType, effectiveQuantity, qualified);
+			required = false;
+		} else if (field.hasDefault) {
+			// Only the record's decoder computes it.
 			required = false;
 		}
 
@@ -370,12 +375,15 @@ class StructSchema {
 	}
 
 	/** Whether `field` is `Array<ChildStruct>` where `ChildStruct` declares `header:BlockHeader`. */
-	static function childBlockElement(field:TypeInfoNode):Null<TypeInfoNode> {
+	static function childBlockElement(field:TypeInfoNode,
+			records:Map<String, ReadonlyArray<TypeInfoNode>>):Null<TypeInfoNode> {
 		if (!field.type.startsWith("Array<") || !field.type.endsWith(">")) return null;
 		final elem = findArgument(field, "element");
 		// A typedef of a structure is a record list even with a `header`, as `Embed.hxon` reads it.
-		if (elem == null || elem.fields.length == 0 || isStructure(elem)) return null;
-		for (f in elem.fields) {
+		if (elem == null || isStructure(elem)) return null;
+		final fields = elem.recursive ? records.get(elem.type) : elem.fields;
+		if (fields == null) return null;
+		for (f in fields) {
 			if (f.name == "header" && isBlockHeader(f)) return elem;
 		}
 		return null;

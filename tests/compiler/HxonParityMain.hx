@@ -27,8 +27,8 @@ private typedef ParityCase = {
 
 /**
  * Differential parity of the two HXON implementations: the compiler's (`compiler.core.HxonParser` and `HxonEmbed`, behind
- * `Embed.hxon`) and the packages' (`std.document`, `std.expression` and `std.schema`). A change to the grammar or to
- * evaluation belongs in both, with a case here.
+ * `Embed.hxon`) and the packages' (`std.document`, `std.expression` and `std.schema`). Both read by one grammar
+ * (`std.hxon.HxonReader`), so a syntax error has one message; a change to evaluation belongs in both, with a case here.
  *
  * Every document of the corpus is read by `HxonEmbed` here and by the packages in a generated program, which compares the
  * blocks and evaluated values of the two. A second group of documents goes through `Embed.hxon<T>` and `Hxon.bindStruct<T>`
@@ -187,12 +187,10 @@ class HxonParityMain {
 				"Unknown reference x"),
 			fails("duplicate let", "cfg {\n\tlet x = 1\n\tlet x = 2\n}", 'Duplicate let "x"'),
 			fails("duplicate top-level let", "let x = 1\nlet x = 1\ncfg {}", 'Duplicate let "x"'),
-			fails("let without a value", "cfg {\n\tlet x =\n}", "Expected a value", "has no value"),
+			fails("let without a value", "cfg {\n\tlet x =\n}", "has no value"),
 			fails("let without =", "cfg {\n\tlet x 1\n}", 'Expected "="'),
-			fails("let without separator", "cfg {\n\tlet x = [1]y = 2\n}", "Expected separator",
-				"Expected a space or line break"),
-			fails("value without separator", "cfg {\n\ta = \"x\"b = 2\n}", "Expected separator",
-				"Expected a space or line break"),
+			fails("let without separator", "cfg {\n\tlet x = [1]y = 2\n}", "Expected a space or line break"),
+			fails("value without separator", "cfg {\n\ta = \"x\"b = 2\n}", "Expected a space or line break"),
 			// ---- `in` ----
 			values("in lists", [
 				"1 in [1, 2]",
@@ -356,9 +354,13 @@ class HxonParityMain {
 			bad("trailing comma in a call", "period(1Hz,)", "Expected a value"),
 			bad("lone comma", "[,]", "Expected a value"),
 			bad("assignment in a value", "1 = 2", "Expected"),
-			fails("comma between fields", "cfg { a = 1, b = 2 }", "Expected a name", 'Unexpected ","'),
-			fails("stray brace", "cfg {} }", "Expected a name", 'Unmatched "}"'),
-			fails("field outside a block", "n = 1", 'Expected "{"', "outside any block"),
+			fails("comma between fields", "cfg { a = 1, b = 2 }", 'Unexpected ","'),
+			fails("stray brace", "cfg {} }", 'Unmatched "}"'),
+			fails("field outside a block", "n = 1", "outside any block"),
+			fails("label after the ID", 'cfg #a "x" {}', "Labels come before the ID"),
+			fails("two IDs", "cfg #a #b {}", 'already has the ID "#a"'),
+			fails("neither value nor block", "cfg { a b }", 'Expected "=" or "{" after "a"'),
+			fails("non-ASCII token", "cfg { n = é }", 'found "é"'),
 			fails("bad ID", "cfg #a$b {}", "Invalid block ID"),
 			fails("empty ID", "cfg # {}", "Empty block ID"),
 			fails("deep expression", "cfg { n = " + repeat("[", 70) + repeat("]", 70) + " }",
@@ -457,7 +459,11 @@ class HxonParityMain {
 		+ "struct Point { public final x:Float; public final y:Float; public final z:Null<Float>; }\n"
 		+ "typedef Mark = { final u:Int; final v:Null<Float>; }\n"
 		+ "typedef Reach = { final d:Length; final far:Null<Length>; }\n"
-		+ "struct Offset { public final x:Int; public final y:Int = 7; public final by:Length = 5mm; }\n"
+		+ "struct Offset { public final x:Int; public final y:Int = 7; public final by:Length = 5mm;\n"
+		+ "\tpublic final sum:Int = 3 + 4; public final rate:Float = (1 + 2) / 4; public final label:String = \"a\" + \"b\";\n"
+		+ "\tpublic final tags:Array<String> = [\"t\"]; public final none:Array<Int> = []; }\n"
+		+ "struct Branch { public final weight:Int = 2 * 3; public final branches:Array<Branch> = []; }\n"
+		+ "@:Block(\"knot\") struct Knot { public final header:BlockHeader; public final size:Int = 1 + 1; public final knot:Array<Knot>; }\n"
 		+ "@:Block(\"hole\") struct Hole {\n"
 		+ "\tpublic final header:BlockHeader;\n"
 		+ "\tpublic final at:Point;\n"
@@ -493,6 +499,8 @@ class HxonParityMain {
 		+ "\t@:rename(\"written_as\")\n"
 		+ "\tpublic final renamed:Int;\n"
 		+ "\tpublic final hole:Array<Hole>;\n"
+		+ "\tpublic final tree:Array<Branch> = [];\n"
+		+ "\tpublic final knot:Array<Knot>;\n"
 		+ "}\n";
 
 	/** Documents of one `Plate`, each a list of files with the main one first. */
@@ -516,6 +524,8 @@ class HxonParityMain {
 						+ "\tmain = #h1\n"
 						+ "\tlevel = if (2 in [1, 2]) 7 else 0\n"
 						+ "\twritten_as = -5\n"
+						+ "\ttree = [{ branches = [{ weight = 1, branches = [{}] }] }, { weight = 4 }]\n"
+						+ "\tknot \"a\" { knot \"b\" { size = 5 knot \"c\" {} } }\n"
 						+ "\thole \"left\" #h1 { at = { x = 1, y = 2 } mark = { u = 1 } marks = [{ u = 2, v = 0.5 }, { u = 3 }] depth = d finish = \"raw\" offset = { x = 1 } offsets = [{ x = 2 }, { x = 3, y = 0, by = 1m }] reach = { d = 1m } reaches = [{ d = 2cm, far = d }, { d = 50mm, far = null }] span = { near = { d = 1ft }, all = [d, 2in] } }\n"
 						+ "\timport \"typed0b.hxon\"\n"
 						+ "}\n"

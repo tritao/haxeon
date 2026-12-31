@@ -44,12 +44,19 @@ typedef TypeInfoNode = {
 	/** Null for a field without a constant default; a default of null is `{type: "Null", value: null}`. */
 	final defaultValue:Null<TypeInfoDefault>;
 
+	/**
+	 * Whether the field has an initializer, so it may be left out where a record is read. A default written with literals and
+	 * operators (`3 + 4`) is in `defaultValue`; any other (`[]`, a call) is null there, and only the record's constructor or
+	 * decoder computes it.
+	 */
+	final hasDefault:Bool;
+
 	final annotations:ReadonlyArray<String>;
 	final annotationValues:ReadonlyArray<TypeInfoAnnotation>;
 	final fields:ReadonlyArray<TypeInfoNode>;
 	final arguments:ReadonlyArray<TypeInfoNode>;
 
-	/** Whether this is a record the node is inside, whose fields are not described again. */
+	/** Whether this is a record the node is inside, whose fields are not described again: `recordFields` has them. */
 	final recursive:Bool;
 
 	/** Physical quantity metadata for `abstract(Float)` types declaring `unit` members; null otherwise. */
@@ -92,6 +99,29 @@ typedef TypeInfoAnnotationArgument = {
 private class Made {
 	public static final lock = new Mutex();
 	public static final descriptors:Map<String, TypeInfo> = [];
+}
+
+/**
+ * The fields of each record `info` describes, by the `type` of a node that is one, `info.type` included. A record that holds
+ * itself is described once: a `recursive` node has no `fields` of its own, and these are them.
+ */
+function recordFields(info:TypeInfo):Map<String, ReadonlyArray<TypeInfoNode>> {
+	final records:Map<String, ReadonlyArray<TypeInfoNode>> = [info.type => info.fields];
+	final pending = [for (node in info.fields) node];
+	for (node in info.arguments)
+		pending.push(node);
+	var next = 0;
+	while (next < pending.length) {
+		final node = pending[next++];
+		for (argument in node.arguments)
+			pending.push(argument);
+		if (node.fields.length > 0 && !records.exists(node.type)) {
+			records.set(node.type, node.fields);
+			for (field in node.fields)
+				pending.push(field);
+		}
+	}
+	return records;
 }
 
 /** The descriptor `table` describes, whose content hash is `hash`. */
@@ -228,6 +258,8 @@ private class TypeTable {
 		return [for (_ in 0...row.integer()) {
 			final name = row.text();
 			final shape = shapeOf(row.integer());
+			final offset = ofRecord ? row.optionalInteger() : null;
+			final initializer = ofRecord ? row.cell() : "";
 			final node:TypeInfoNode = {
 				name: name,
 				type: shape.type,
@@ -235,8 +267,9 @@ private class TypeTable {
 				portable: shape.portable,
 				size: shape.size,
 				alignment: shape.alignment,
-				offset: ofRecord ? row.optionalInteger() : null,
-				defaultValue: ofRecord ? row.defaultValue() : null,
+				offset: offset,
+				defaultValue: TableRow.defaultValue(initializer),
+				hasDefault: initializer != "",
 				annotations: ofRecord ? row.texts() : shape.annotations,
 				annotationValues: ofRecord ? row.annotations() : shape.annotationValues,
 				fields: shape.fields,
@@ -259,7 +292,7 @@ private class TableRow {
 		cells = row.split("|");
 
 	/** The next cell as written: a number, or text with its escapes. */
-	inline function cell():String
+	public inline function cell():String
 		return cells[at++];
 
 	public inline function hasMore():Bool
@@ -306,9 +339,9 @@ private class TableRow {
 			annotation;
 		}];
 
-	public function defaultValue():Null<TypeInfoDefault> {
-		final value = cell();
-		return value == "" ? null : {type: switch value.utf8Bytes().take(1) {
+	/** The default a cell holds, null for none and for one that is not constant. */
+	public static function defaultValue(value:String):Null<TypeInfoDefault> {
+		return value == "" || value == "c" ? null : {type: switch value.utf8Bytes().take(1) {
 			case "i": "Int";
 			case "f": "Float";
 			case "s": "String";

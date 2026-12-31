@@ -104,6 +104,7 @@ class TypeInfoGenerator {
  *   made of, each a name and a type row.
  * - A record: its fields, each a name, type row, offset, default value, annotation names and annotations.
  * - An annotation: name and arguments, each a name, a type and a value.
+ * - A default value is a constant, `c` for one that is not constant, or empty for none.
  * - A constant is a letter for its type and then its value: `i42`, `b1`, `stext`, `n` for null and `f` for a Float, given as the
  *   Int64 of its bits. In a text, `\n`, `\p` and `\b` are a line feed, a `|` and a backslash.
  */
@@ -200,7 +201,7 @@ private class TypeInfoTable {
 				text(field.name),
 				ValueText.of(typeRow(field)),
 				optional(field.offset),
-				fallback == null ? "" : constant(fallback.value)
+				fallback != null ? constant(fallback.value) : field.computedDefault == true ? "c" : ""
 			]).concat(texts(field.annotations)).concat(annotations(field.annotationValues));
 			cells.push(doc == null ? "" : text(doc));
 		}

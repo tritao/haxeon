@@ -21,7 +21,7 @@ internal enum BindShape {
 	Nullable(element:BindShape);
 	ListOf(element:BindShape);
 
-	/** A field with a constant default, which the generated reader gives it when the document omits it. */
+	/** A field with a default, which the generated reader gives it when the document omits it. */
 	Defaulted(element:BindShape);
 }
 
@@ -130,7 +130,7 @@ internal enum BindShape {
 			hasQuantities:Bool
 		}):Result<Binding<T>, String> {
 	final rootHeader = hasBlockHeaderFields(info.fields);
-	final headerKinds = collectHeaderKinds(schema.root, info.fields, rootHeader);
+	final headerKinds = collectHeaderKinds(schema.root, info, rootHeader);
 	return Binding.build(doc, schema, context, path, tree -> switch adaptForBind(tree, built.shape, built.records,
 		context) {
 			case Ok(adapted): decodeTree<T>(adapted, schema.root, built.shape, built.records);
@@ -153,10 +153,11 @@ internal function hasBlockHeaderFields(fields:std.collections.ReadonlyArray<runt
 	return false;
 }
 
-internal function collectHeaderKinds(rootKind:String,
-		rootFields:std.collections.ReadonlyArray<runtime.TypeInfo.TypeInfoNode>, rootHeader:Bool):Map<String, Bool> {
+internal function collectHeaderKinds(rootKind:String, info:TypeInfo, rootHeader:Bool):Map<String, Bool> {
+	final rootFields = info.fields;
 	final result:Map<String, Bool> = [rootKind => rootHeader];
 	final queue = [{fields: rootFields}];
+	final records = TypeInfo.recordFields(info);
 	var cursor = 0;
 	while (cursor < queue.length) {
 		final item = queue[cursor++];
@@ -170,12 +171,12 @@ internal function collectHeaderKinds(rootKind:String,
 				}
 			}
 			final childKind = StructSchema.effectiveFieldName(f);
-			if (elem == null || elem.fields.length == 0 || StructSchema.isStructure(elem) || result.exists(childKind)) {
-				continue;
-			}
-			final childHasHeader = hasBlockHeaderFields(elem.fields);
+			if (elem == null || StructSchema.isStructure(elem) || result.exists(childKind)) continue;
+			final elemFields = elem.recursive ? records.get(elem.type) : elem.fields;
+			if (elemFields == null || elemFields.length == 0) continue;
+			final childHasHeader = hasBlockHeaderFields(elemFields);
 			result.set(childKind, childHasHeader);
-			queue.push({fields: elem.fields});
+			queue.push({fields: elemFields});
 		}
 	}
 	return result;
@@ -280,7 +281,7 @@ internal function buildBindShapeFromInfo(info:TypeInfo):{
 		};
 		var wi = wrappers.length;
 		while (wi-- > 0) leaf = wrappers[wi] == "Null" ? BindShape.Nullable(leaf) : BindShape.ListOf(leaf);
-		item.target.set(item.key, item.node.defaultValue == null ? leaf : BindShape.Defaulted(leaf));
+		item.target.set(item.key, item.node.hasDefault ? BindShape.Defaulted(leaf) : leaf);
 	}
 	return {shape: BindShape.Record(info.type, rootMap), records: records, hasQuantities: hasQuantities};
 }
@@ -410,7 +411,7 @@ internal function checkFields(input:JsonValue, output:JsonValue, path:String, sh
 			final retained = output.asObject();
 			if (retained == null) return Err('Expected record at $path');
 			final shapes = recordShapes(shape, records);
-			// An omitted field may only have decoded to its constant default, or to null, as `Embed.hxon` fills it: the
+			// An omitted field may only have decoded to its default, or to null, as `Embed.hxon` fills it: the
 			// generated reader also zero-fills required scalars and containers.
 			for (field in retained) {
 				final defaulted = shapes?.get(field.name)?.match(Defaulted(_)) == true;
@@ -469,10 +470,8 @@ internal function payload(schema:Schema, source:String, ctx:Context,
 	if (rule == null) return Err("Missing root contract");
 	final fields:Array<JsonField> = [];
 	for (name in rule.fields.keys()) {
-		if (!model.hasBinding(schema.root + "." + name)) {
-			fields.push(new JsonField(name, JsonValue.Null));
-			continue;
-		}
+		// An omitted field is left to the decoder, which gives it its default.
+		if (!model.hasBinding(schema.root + "." + name)) continue;
 		final value = try model.resolve(schema.root + "." + name);
 		fields.push(new JsonField(name, try toJson(value, quantities)));
 	}

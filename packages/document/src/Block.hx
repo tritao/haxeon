@@ -1,11 +1,9 @@
 package std.document;
 
+import std.hxon.HxonSpan;
 import std.json.Json;
 
-internal typedef TokenSpan = {
-	final start:Int;
-	final end:Int;
-}
+internal typedef TokenSpan = HxonSpan;
 internal typedef PathUse = {
 	final parts:Array<String>;
 	final spans:Array<TokenSpan>;
