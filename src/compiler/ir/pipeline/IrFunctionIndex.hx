@@ -22,6 +22,9 @@ class IrFunctionIndex {
 	/** The functions this view indexes on its first lookup. */
 	final functions:Array<IrFunction>;
 
+	/** How many more lookups scan `functions` before they are indexed (`sparse`). */
+	var scans = 0;
+
 	/** What `add` gave besides `functions`, written with them. */
 	var added:Null<Array<IrFunction>> = null;
 
@@ -38,6 +41,33 @@ class IrFunctionIndex {
 		this.pass = pass;
 		this.functions = functions;
 		this.column = column == null ? new IrFunctionColumn() : column;
+	}
+
+	/**
+	 * A view for a pass that may look up only a few names: its first `SPARSE_SCANS` lookups scan `functions`, and indexes them
+	 * after that. It answers as any other view does.
+	 */
+	public static function sparse(pass:String, functions:Array<IrFunction>):IrFunctionIndex {
+		var index = new IrFunctionIndex(pass, functions);
+		index.scans = SPARSE_SCANS;
+		return index;
+	}
+
+	static inline final SPARSE_SCANS = 4;
+
+	/** The last of `functions` named `name`, as the column holds it. */
+	function scan(name:String):Null<IrFunction> {
+		var symbol = IrSymbol.known(name);
+		if (symbol == null)
+			return null;
+		var index = inputCount - 1;
+		while (index >= 0) {
+			var fn = functions[index];
+			if (fn.symbol == symbol)
+				return fn;
+			index--;
+		}
+		return null;
 	}
 
 	/**
@@ -93,6 +123,10 @@ class IrFunctionIndex {
 
 	/** The function `name`, without the prune's check (`get`). */
 	public function find(name:String):Null<IrFunction> {
+		if (scans > 0 && fill == 0 && added == null) {
+			scans--;
+			return scan(name);
+		}
 		// Written first: writing gives the functions' names their symbols and numbers.
 		materialize();
 		var symbol = IrSymbol.known(name);
