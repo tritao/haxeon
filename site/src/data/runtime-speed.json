@@ -1,21 +1,21 @@
 {
   "label": "GitHub-hosted runner (ubuntu-24.04)",
   "note": null,
-  "url": "https://github.com/tritao/haxeon/actions/runs/52965927149",
+  "url": "https://github.com/tritao/haxeon/actions/runs/52985324342",
   "date": "2026-12-31",
-  "revision": "86095ebcda049fae7bccb1ef8759865c60048b66",
-  "vm_revision": "842f7000a2f6f5685981c5cf5359235653149486",
+  "revision": "fd2cb59837f2d1c7217c779597ad229310ebe6dd",
+  "vm_revision": "8373b6faf58f58eea1d3978fe3f429b7f0a71bf7",
   "machine": {
-    "cpu": "Intel(R) Xeon(R) 6975P-C",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
     "cores": 4,
-    "system": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39"
+    "system": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39"
   },
   "pinned_cpu": 0,
   "load": [
-    3.240234375,
-    1.1796875
+    3.51171875,
+    1.6689453125
   ],
-  "runs": 15,
+  "runs": 3,
   "startup_runs": 30,
   "versions": {
     "Haxe": "4.3.7",
@@ -87,83 +87,83 @@
           "results": [
             {
               "entry": "haxeon-aot",
-              "median_ms": 428.545,
-              "mad_ms": 6.846,
-              "p95_ms": 445.858,
-              "rss_mib": 63.6,
+              "median_ms": 754.649,
+              "mad_ms": 6.047,
+              "p95_ms": 762.283,
+              "rss_mib": 63.5,
               "ratio": 1.0
             },
             {
               "entry": "haxe-hlc",
-              "median_ms": 766.442,
-              "mad_ms": 4.268,
-              "p95_ms": 784.32,
-              "rss_mib": 92.2,
-              "ratio": 1.788
+              "median_ms": 1108.827,
+              "mad_ms": 0.822,
+              "p95_ms": 1112.372,
+              "rss_mib": 92.0,
+              "ratio": 1.469
             },
             {
               "entry": "csharp-aot",
-              "median_ms": 784.63,
-              "mad_ms": 41.572,
-              "p95_ms": 902.42,
-              "rss_mib": 112.8,
-              "ratio": 1.831
+              "median_ms": 870.525,
+              "mad_ms": 5.728,
+              "p95_ms": 956.898,
+              "rss_mib": 60.7,
+              "ratio": 1.154
             },
             {
               "entry": "dart-aot",
-              "median_ms": 559.016,
-              "mad_ms": 5.312,
-              "p95_ms": 574.851,
-              "rss_mib": 81.3,
-              "ratio": 1.304
+              "median_ms": 744.378,
+              "mad_ms": 12.437,
+              "p95_ms": 776.188,
+              "rss_mib": 81.1,
+              "ratio": 0.986
             },
             {
               "entry": "go",
-              "median_ms": 2055.391,
-              "mad_ms": 12.266,
-              "p95_ms": 2128.387,
-              "rss_mib": 50.6,
-              "ratio": 4.796
+              "median_ms": 3172.784,
+              "mad_ms": 77.965,
+              "p95_ms": 3287.836,
+              "rss_mib": 48.8,
+              "ratio": 4.204
             },
             {
               "entry": "rust",
-              "median_ms": 1062.874,
-              "mad_ms": 2.989,
-              "p95_ms": 1078.568,
-              "rss_mib": 34.2,
-              "ratio": 2.48
+              "median_ms": 1420.798,
+              "mad_ms": 7.746,
+              "p95_ms": 1449.973,
+              "rss_mib": 34.0,
+              "ratio": 1.883
             },
             {
               "entry": "zig",
-              "median_ms": 1300.468,
-              "mad_ms": 4.876,
-              "p95_ms": 1348.081,
+              "median_ms": 1119.536,
+              "mad_ms": 2.025,
+              "p95_ms": 1204.132,
               "rss_mib": 32.4,
-              "ratio": 3.035
+              "ratio": 1.484
             },
             {
               "entry": "nim",
-              "median_ms": 689.393,
-              "mad_ms": 4.424,
-              "p95_ms": 699.11,
-              "rss_mib": 66.6,
-              "ratio": 1.609
+              "median_ms": 877.852,
+              "mad_ms": 9.517,
+              "p95_ms": 913.685,
+              "rss_mib": 66.5,
+              "ratio": 1.163
             },
             {
               "entry": "blood",
-              "median_ms": 3096.665,
-              "mad_ms": 6.35,
-              "p95_ms": 3119.914,
-              "rss_mib": 34.1,
-              "ratio": 7.226
+              "median_ms": 4570.285,
+              "mad_ms": 16.378,
+              "p95_ms": 4586.663,
+              "rss_mib": 33.8,
+              "ratio": 6.056
             },
             {
               "entry": "porffor",
-              "median_ms": 599.016,
-              "mad_ms": 4.761,
-              "p95_ms": 615.791,
-              "rss_mib": 71.3,
-              "ratio": 1.398
+              "median_ms": 740.747,
+              "mad_ms": 4.577,
+              "p95_ms": 758.96,
+              "rss_mib": 71.5,
+              "ratio": 0.982
             }
           ]
         },
@@ -173,83 +173,83 @@
           "results": [
             {
               "entry": "haxeon-aot",
-              "median_ms": 230.873,
-              "mad_ms": 0.285,
-              "p95_ms": 231.255,
-              "rss_mib": 2.5,
+              "median_ms": 360.677,
+              "mad_ms": 0.108,
+              "p95_ms": 360.785,
+              "rss_mib": 2.4,
               "ratio": 1.0
             },
             {
               "entry": "haxe-hlc",
-              "median_ms": 549.168,
-              "mad_ms": 1.874,
-              "p95_ms": 567.235,
-              "rss_mib": 3.3,
-              "ratio": 2.379
+              "median_ms": 1001.684,
+              "mad_ms": 0.9,
+              "p95_ms": 1023.513,
+              "rss_mib": 3.2,
+              "ratio": 2.777
             },
             {
               "entry": "csharp-aot",
-              "median_ms": 201.592,
-              "mad_ms": 0.198,
-              "p95_ms": 202.442,
+              "median_ms": 308.355,
+              "mad_ms": 0.926,
+              "p95_ms": 309.281,
               "rss_mib": 3.9,
-              "ratio": 0.873
+              "ratio": 0.855
             },
             {
               "entry": "dart-aot",
-              "median_ms": 244.884,
-              "mad_ms": 0.616,
-              "p95_ms": 246.12,
-              "rss_mib": 6.7,
-              "ratio": 1.061
+              "median_ms": 406.073,
+              "mad_ms": 0.362,
+              "p95_ms": 406.434,
+              "rss_mib": 6.5,
+              "ratio": 1.126
             },
             {
               "entry": "go",
-              "median_ms": 236.022,
-              "mad_ms": 0.428,
-              "p95_ms": 241.005,
-              "rss_mib": 2.1,
-              "ratio": 1.022
+              "median_ms": 367.219,
+              "mad_ms": 0.46,
+              "p95_ms": 369.047,
+              "rss_mib": 2.0,
+              "ratio": 1.018
             },
             {
               "entry": "rust",
-              "median_ms": 206.232,
-              "mad_ms": 0.97,
-              "p95_ms": 208.54,
-              "rss_mib": 2.2,
-              "ratio": 0.893
+              "median_ms": 341.272,
+              "mad_ms": 0.032,
+              "p95_ms": 341.365,
+              "rss_mib": 2.1,
+              "ratio": 0.946
             },
             {
               "entry": "zig",
-              "median_ms": 209.546,
-              "mad_ms": 0.48,
-              "p95_ms": 210.65,
-              "rss_mib": 2.1,
-              "ratio": 0.908
+              "median_ms": 342.195,
+              "mad_ms": 0.248,
+              "p95_ms": 342.443,
+              "rss_mib": 1.8,
+              "ratio": 0.949
             },
             {
               "entry": "nim",
-              "median_ms": 208.123,
-              "mad_ms": 0.644,
-              "p95_ms": 211.701,
-              "rss_mib": 2.1,
-              "ratio": 0.901
+              "median_ms": 337.621,
+              "mad_ms": 0.094,
+              "p95_ms": 340.076,
+              "rss_mib": 1.8,
+              "ratio": 0.936
             },
             {
               "entry": "blood",
-              "median_ms": 19308.836,
-              "mad_ms": 357.753,
-              "p95_ms": 19875.904,
-              "rss_mib": 2.4,
-              "ratio": 83.634
+              "median_ms": 27532.471,
+              "mad_ms": 13.972,
+              "p95_ms": 28857.128,
+              "rss_mib": 2.2,
+              "ratio": 76.336
             },
             {
               "entry": "porffor",
-              "median_ms": 205.478,
-              "mad_ms": 1.156,
-              "p95_ms": 213.231,
+              "median_ms": 353.471,
+              "mad_ms": 0.004,
+              "p95_ms": 353.475,
               "rss_mib": 3.7,
-              "ratio": 0.89
+              "ratio": 0.98
             }
           ]
         },
@@ -259,83 +259,83 @@
           "results": [
             {
               "entry": "haxeon-aot",
-              "median_ms": 179.047,
-              "mad_ms": 0.188,
-              "p95_ms": 179.862,
-              "rss_mib": 2.8,
+              "median_ms": 242.717,
+              "mad_ms": 0.159,
+              "p95_ms": 243.944,
+              "rss_mib": 2.5,
               "ratio": 1.0
             },
             {
               "entry": "haxe-hlc",
-              "median_ms": 184.648,
-              "mad_ms": 0.282,
-              "p95_ms": 185.9,
-              "rss_mib": 4.7,
-              "ratio": 1.031
+              "median_ms": 247.331,
+              "mad_ms": 0.025,
+              "p95_ms": 247.418,
+              "rss_mib": 4.6,
+              "ratio": 1.019
             },
             {
               "entry": "csharp-aot",
-              "median_ms": 170.717,
-              "mad_ms": 0.372,
-              "p95_ms": 177.065,
-              "rss_mib": 4.7,
-              "ratio": 0.953
+              "median_ms": 236.165,
+              "mad_ms": 1.337,
+              "p95_ms": 241.141,
+              "rss_mib": 4.6,
+              "ratio": 0.973
             },
             {
               "entry": "dart-aot",
-              "median_ms": 170.482,
-              "mad_ms": 0.159,
-              "p95_ms": 171.105,
-              "rss_mib": 6.7,
-              "ratio": 0.952
+              "median_ms": 237.861,
+              "mad_ms": 0.078,
+              "p95_ms": 237.938,
+              "rss_mib": 6.5,
+              "ratio": 0.98
             },
             {
               "entry": "go",
-              "median_ms": 170.332,
-              "mad_ms": 0.191,
-              "p95_ms": 170.979,
-              "rss_mib": 2.1,
-              "ratio": 0.951
+              "median_ms": 231.825,
+              "mad_ms": 0.346,
+              "p95_ms": 232.266,
+              "rss_mib": 2.0,
+              "ratio": 0.955
             },
             {
               "entry": "rust",
-              "median_ms": 169.088,
-              "mad_ms": 0.185,
-              "p95_ms": 169.684,
-              "rss_mib": 2.2,
-              "ratio": 0.944
+              "median_ms": 229.705,
+              "mad_ms": 0.108,
+              "p95_ms": 230.027,
+              "rss_mib": 2.1,
+              "ratio": 0.946
             },
             {
               "entry": "zig",
-              "median_ms": 168.645,
-              "mad_ms": 0.145,
-              "p95_ms": 169.215,
-              "rss_mib": 2.1,
-              "ratio": 0.942
+              "median_ms": 233.402,
+              "mad_ms": 0.3,
+              "p95_ms": 234.622,
+              "rss_mib": 2.0,
+              "ratio": 0.962
             },
             {
               "entry": "nim",
-              "median_ms": 238.24,
-              "mad_ms": 0.304,
-              "p95_ms": 242.046,
-              "rss_mib": 2.1,
-              "ratio": 1.331
+              "median_ms": 258.714,
+              "mad_ms": 0.345,
+              "p95_ms": 259.09,
+              "rss_mib": 2.0,
+              "ratio": 1.066
             },
             {
               "entry": "blood",
-              "median_ms": 4590.974,
-              "mad_ms": 36.147,
-              "p95_ms": 4808.109,
-              "rss_mib": 2.5,
-              "ratio": 25.641
+              "median_ms": 6543.866,
+              "mad_ms": 2.064,
+              "p95_ms": 6594.75,
+              "rss_mib": 2.2,
+              "ratio": 26.961
             },
             {
               "entry": "porffor",
-              "median_ms": 189.778,
-              "mad_ms": 0.947,
-              "p95_ms": 203.361,
+              "median_ms": 250.379,
+              "mad_ms": 0.971,
+              "p95_ms": 270.391,
               "rss_mib": 3.9,
-              "ratio": 1.06
+              "ratio": 1.032
             }
           ]
         },
@@ -345,83 +345,83 @@
           "results": [
             {
               "entry": "haxeon-aot",
-              "median_ms": 269.847,
-              "mad_ms": 1.122,
-              "p95_ms": 278.689,
-              "rss_mib": 2.7,
+              "median_ms": 400.762,
+              "mad_ms": 2.534,
+              "p95_ms": 403.296,
+              "rss_mib": 2.6,
               "ratio": 1.0
             },
             {
               "entry": "haxe-hlc",
-              "median_ms": 314.613,
-              "mad_ms": 0.653,
-              "p95_ms": 322.749,
-              "rss_mib": 3.4,
-              "ratio": 1.166
+              "median_ms": 452.879,
+              "mad_ms": 0.491,
+              "p95_ms": 453.37,
+              "rss_mib": 3.2,
+              "ratio": 1.13
             },
             {
               "entry": "csharp-aot",
-              "median_ms": 303.471,
-              "mad_ms": 0.791,
-              "p95_ms": 313.49,
-              "rss_mib": 85.9,
-              "ratio": 1.125
+              "median_ms": 416.019,
+              "mad_ms": 0.329,
+              "p95_ms": 416.348,
+              "rss_mib": 85.6,
+              "ratio": 1.038
             },
             {
               "entry": "dart-aot",
-              "median_ms": 328.345,
-              "mad_ms": 1.289,
-              "p95_ms": 330.636,
-              "rss_mib": 9.7,
-              "ratio": 1.217
+              "median_ms": 377.712,
+              "mad_ms": 0.121,
+              "p95_ms": 377.833,
+              "rss_mib": 9.4,
+              "ratio": 0.942
             },
             {
               "entry": "go",
-              "median_ms": 322.272,
-              "mad_ms": 0.672,
-              "p95_ms": 329.496,
+              "median_ms": 380.313,
+              "mad_ms": 7.214,
+              "p95_ms": 393.032,
               "rss_mib": 2.0,
-              "ratio": 1.194
+              "ratio": 0.949
             },
             {
               "entry": "rust",
-              "median_ms": 262.199,
-              "mad_ms": 0.838,
-              "p95_ms": 264.219,
-              "rss_mib": 2.2,
-              "ratio": 0.972
+              "median_ms": 337.826,
+              "mad_ms": 5.284,
+              "p95_ms": 348.586,
+              "rss_mib": 2.1,
+              "ratio": 0.843
             },
             {
               "entry": "zig",
-              "median_ms": 245.488,
-              "mad_ms": 0.811,
-              "p95_ms": 254.195,
-              "rss_mib": 2.0,
-              "ratio": 0.91
+              "median_ms": 340.308,
+              "mad_ms": 0.371,
+              "p95_ms": 343.789,
+              "rss_mib": 1.8,
+              "ratio": 0.849
             },
             {
               "entry": "nim",
-              "median_ms": 302.901,
-              "mad_ms": 1.077,
-              "p95_ms": 310.911,
-              "rss_mib": 2.0,
-              "ratio": 1.122
+              "median_ms": 428.677,
+              "mad_ms": 5.364,
+              "p95_ms": 439.818,
+              "rss_mib": 1.8,
+              "ratio": 1.07
             },
             {
               "entry": "blood",
-              "median_ms": 2909.789,
-              "mad_ms": 48.935,
-              "p95_ms": 3026.382,
+              "median_ms": 4329.969,
+              "mad_ms": 49.712,
+              "p95_ms": 4469.006,
               "rss_mib": 27.2,
-              "ratio": 10.783
+              "ratio": 10.804
             },
             {
               "entry": "porffor",
-              "median_ms": 322.486,
-              "mad_ms": 2.933,
-              "p95_ms": 329.168,
-              "rss_mib": 9.6,
-              "ratio": 1.195
+              "median_ms": 390.387,
+              "mad_ms": 1.671,
+              "p95_ms": 405.42,
+              "rss_mib": 9.7,
+              "ratio": 0.974
             }
           ]
         },
@@ -431,83 +431,83 @@
           "results": [
             {
               "entry": "haxeon-aot",
-              "median_ms": 132.466,
-              "mad_ms": 1.307,
-              "p95_ms": 134.973,
-              "rss_mib": 47.0,
+              "median_ms": 232.608,
+              "mad_ms": 0.728,
+              "p95_ms": 233.337,
+              "rss_mib": 49.2,
               "ratio": 1.0
             },
             {
               "entry": "haxe-hlc",
-              "median_ms": 321.075,
-              "mad_ms": 1.433,
-              "p95_ms": 327.064,
-              "rss_mib": 84.5,
-              "ratio": 2.424
+              "median_ms": 439.968,
+              "mad_ms": 0.187,
+              "p95_ms": 440.161,
+              "rss_mib": 84.2,
+              "ratio": 1.891
             },
             {
               "entry": "csharp-aot",
-              "median_ms": 313.686,
-              "mad_ms": 11.822,
-              "p95_ms": 347.335,
-              "rss_mib": 104.8,
-              "ratio": 2.368
+              "median_ms": 245.981,
+              "mad_ms": 0.228,
+              "p95_ms": 247.468,
+              "rss_mib": 44.6,
+              "ratio": 1.057
             },
             {
               "entry": "dart-aot",
-              "median_ms": 185.669,
-              "mad_ms": 1.615,
-              "p95_ms": 196.227,
-              "rss_mib": 56.8,
-              "ratio": 1.402
+              "median_ms": 194.306,
+              "mad_ms": 0.27,
+              "p95_ms": 194.721,
+              "rss_mib": 56.7,
+              "ratio": 0.835
             },
             {
               "entry": "go",
-              "median_ms": 566.428,
-              "mad_ms": 4.877,
-              "p95_ms": 597.193,
-              "rss_mib": 54.0,
-              "ratio": 4.276
+              "median_ms": 785.398,
+              "mad_ms": 4.256,
+              "p95_ms": 789.653,
+              "rss_mib": 36.2,
+              "ratio": 3.376
             },
             {
               "entry": "rust",
-              "median_ms": 287.269,
-              "mad_ms": 1.679,
-              "p95_ms": 292.434,
-              "rss_mib": 18.2,
-              "ratio": 2.169
+              "median_ms": 397.164,
+              "mad_ms": 0.185,
+              "p95_ms": 397.349,
+              "rss_mib": 18.1,
+              "ratio": 1.707
             },
             {
               "entry": "zig",
-              "median_ms": 328.552,
-              "mad_ms": 0.701,
-              "p95_ms": 339.283,
+              "median_ms": 279.947,
+              "mad_ms": 3.176,
+              "p95_ms": 283.123,
               "rss_mib": 16.4,
-              "ratio": 2.48
+              "ratio": 1.204
             },
             {
               "entry": "nim",
-              "median_ms": 200.546,
-              "mad_ms": 0.745,
-              "p95_ms": 201.862,
-              "rss_mib": 17.9,
-              "ratio": 1.514
+              "median_ms": 268.801,
+              "mad_ms": 0.333,
+              "p95_ms": 269.134,
+              "rss_mib": 17.8,
+              "ratio": 1.156
             },
             {
               "entry": "blood",
-              "median_ms": 891.937,
-              "mad_ms": 2.82,
-              "p95_ms": 914.741,
-              "rss_mib": 18.3,
-              "ratio": 6.733
+              "median_ms": 1342.142,
+              "mad_ms": 0.892,
+              "p95_ms": 1343.034,
+              "rss_mib": 18.2,
+              "ratio": 5.77
             },
             {
               "entry": "porffor",
-              "median_ms": 205.328,
-              "mad_ms": 1.905,
-              "p95_ms": 213.032,
-              "rss_mib": 61.8,
-              "ratio": 1.55
+              "median_ms": 235.231,
+              "mad_ms": 0.516,
+              "p95_ms": 254.9,
+              "rss_mib": 58.0,
+              "ratio": 1.011
             }
           ]
         },
@@ -517,83 +517,83 @@
           "results": [
             {
               "entry": "haxeon-aot",
-              "median_ms": 54.257,
-              "mad_ms": 0.191,
-              "p95_ms": 55.442,
-              "rss_mib": 2.6,
+              "median_ms": 68.488,
+              "mad_ms": 0.201,
+              "p95_ms": 68.689,
+              "rss_mib": 2.4,
               "ratio": 1.0
             },
             {
               "entry": "haxe-hlc",
-              "median_ms": 76.485,
-              "mad_ms": 0.853,
-              "p95_ms": 79.426,
+              "median_ms": 90.231,
+              "mad_ms": 0.316,
+              "p95_ms": 91.015,
               "rss_mib": 4.9,
-              "ratio": 1.41
+              "ratio": 1.317
             },
             {
               "entry": "csharp-aot",
-              "median_ms": 75.346,
-              "mad_ms": 0.508,
-              "p95_ms": 77.213,
+              "median_ms": 87.687,
+              "mad_ms": 0.583,
+              "p95_ms": 90.998,
               "rss_mib": 3.9,
-              "ratio": 1.389
+              "ratio": 1.28
             },
             {
               "entry": "dart-aot",
-              "median_ms": 137.807,
-              "mad_ms": 0.24,
-              "p95_ms": 139.359,
-              "rss_mib": 9.8,
-              "ratio": 2.54
+              "median_ms": 202.786,
+              "mad_ms": 1.488,
+              "p95_ms": 204.826,
+              "rss_mib": 9.4,
+              "ratio": 2.961
             },
             {
               "entry": "go",
-              "median_ms": 80.34,
-              "mad_ms": 0.702,
-              "p95_ms": 85.845,
-              "rss_mib": 2.1,
-              "ratio": 1.481
+              "median_ms": 110.44,
+              "mad_ms": 0.938,
+              "p95_ms": 111.925,
+              "rss_mib": 2.0,
+              "ratio": 1.613
             },
             {
               "entry": "rust",
-              "median_ms": 55.968,
-              "mad_ms": 0.988,
-              "p95_ms": 59.972,
-              "rss_mib": 2.2,
-              "ratio": 1.032
+              "median_ms": 71.527,
+              "mad_ms": 0.106,
+              "p95_ms": 71.633,
+              "rss_mib": 2.1,
+              "ratio": 1.044
             },
             {
               "entry": "zig",
-              "median_ms": 58.951,
-              "mad_ms": 0.135,
-              "p95_ms": 59.401,
-              "rss_mib": 2.0,
-              "ratio": 1.087
+              "median_ms": 66.948,
+              "mad_ms": 0.004,
+              "p95_ms": 66.953,
+              "rss_mib": 1.8,
+              "ratio": 0.978
             },
             {
               "entry": "nim",
-              "median_ms": 64.994,
-              "mad_ms": 0.238,
-              "p95_ms": 66.17,
-              "rss_mib": 2.0,
-              "ratio": 1.198
+              "median_ms": 73.313,
+              "mad_ms": 0.192,
+              "p95_ms": 73.505,
+              "rss_mib": 1.8,
+              "ratio": 1.07
             },
             {
               "entry": "blood",
-              "median_ms": 8480.984,
-              "mad_ms": 73.045,
-              "p95_ms": 8683.88,
-              "rss_mib": 770.0,
-              "ratio": 156.31
+              "median_ms": 11507.604,
+              "mad_ms": 23.409,
+              "p95_ms": 11531.013,
+              "rss_mib": 769.9,
+              "ratio": 168.024
             },
             {
               "entry": "porffor",
-              "median_ms": 188.742,
-              "mad_ms": 1.107,
-              "p95_ms": 206.478,
-              "rss_mib": 6.3,
-              "ratio": 3.479
+              "median_ms": 295.297,
+              "mad_ms": 6.626,
+              "p95_ms": 301.923,
+              "rss_mib": 8.3,
+              "ratio": 4.312
             }
           ]
         }
@@ -601,123 +601,123 @@
       "startup": [
         {
           "entry": "haxeon-aot",
-          "median_ms": 0.662,
-          "mad_ms": 0.027,
-          "p95_ms": 0.876,
-          "rss_mib": 2.4,
+          "median_ms": 1.22,
+          "mad_ms": 0.066,
+          "p95_ms": 1.552,
+          "rss_mib": 2.3,
           "ratio": 1.0,
-          "exe_bytes": 308824,
-          "shipped_bytes": 308824,
+          "exe_bytes": 308832,
+          "shipped_bytes": 308832,
           "runtime_bytes": null,
-          "build_s": 0.472
+          "build_s": 0.544
         },
         {
           "entry": "haxe-hlc",
-          "median_ms": 0.812,
-          "mad_ms": 0.015,
-          "p95_ms": 1.029,
-          "rss_mib": 3.2,
-          "ratio": 1.226,
+          "median_ms": 1.294,
+          "mad_ms": 0.06,
+          "p95_ms": 1.674,
+          "rss_mib": 3.0,
+          "ratio": 1.06,
           "exe_bytes": 1233872,
           "shipped_bytes": 1233872,
           "runtime_bytes": null,
-          "build_s": 1.487
+          "build_s": 1.908
         },
         {
           "entry": "csharp-aot",
-          "median_ms": 1.346,
-          "mad_ms": 0.14,
-          "p95_ms": 1.726,
+          "median_ms": 2.123,
+          "mad_ms": 0.134,
+          "p95_ms": 2.756,
           "rss_mib": 3.5,
-          "ratio": 2.032,
+          "ratio": 1.74,
           "exe_bytes": 1331832,
           "shipped_bytes": 1331832,
           "runtime_bytes": null,
-          "build_s": 2.673
+          "build_s": 3.692
         },
         {
           "entry": "dart-aot",
-          "median_ms": 2.091,
-          "mad_ms": 0.204,
-          "p95_ms": 2.515,
-          "rss_mib": 6.7,
-          "ratio": 3.158,
+          "median_ms": 3.015,
+          "mad_ms": 0.267,
+          "p95_ms": 3.668,
+          "rss_mib": 6.6,
+          "ratio": 2.471,
           "exe_bytes": 6563584,
           "shipped_bytes": 6563584,
           "runtime_bytes": null,
-          "build_s": 0.842
+          "build_s": 1.205
         },
         {
           "entry": "go",
-          "median_ms": 0.921,
-          "mad_ms": 0.086,
-          "p95_ms": 1.223,
+          "median_ms": 1.534,
+          "mad_ms": 0.168,
+          "p95_ms": 2.015,
           "rss_mib": 1.8,
-          "ratio": 1.39,
+          "ratio": 1.257,
           "exe_bytes": 1593506,
           "shipped_bytes": 1593506,
           "runtime_bytes": null,
-          "build_s": 0.078
+          "build_s": 0.113
         },
         {
           "entry": "rust",
-          "median_ms": 0.577,
-          "mad_ms": 0.029,
-          "p95_ms": 0.779,
-          "rss_mib": 2.2,
-          "ratio": 0.872,
+          "median_ms": 1.006,
+          "mad_ms": 0.138,
+          "p95_ms": 1.256,
+          "rss_mib": 2.1,
+          "ratio": 0.824,
           "exe_bytes": 337216,
           "shipped_bytes": 337216,
           "runtime_bytes": null,
-          "build_s": 0.044
+          "build_s": 0.058
         },
         {
           "entry": "zig",
-          "median_ms": 0.351,
-          "mad_ms": 0.028,
-          "p95_ms": 0.458,
+          "median_ms": 0.714,
+          "mad_ms": 0.093,
+          "p95_ms": 0.9,
           "rss_mib": 0.4,
-          "ratio": 0.53,
-          "exe_bytes": 242920,
-          "shipped_bytes": 242920,
+          "ratio": 0.585,
+          "exe_bytes": 244264,
+          "shipped_bytes": 244264,
           "runtime_bytes": null,
-          "build_s": 3.045
+          "build_s": 4.199
         },
         {
           "entry": "nim",
-          "median_ms": 0.438,
-          "mad_ms": 0.016,
-          "p95_ms": 0.616,
-          "rss_mib": 1.6,
-          "ratio": 0.661,
+          "median_ms": 0.798,
+          "mad_ms": 0.114,
+          "p95_ms": 0.944,
+          "rss_mib": 1.5,
+          "ratio": 0.654,
           "exe_bytes": 63976,
           "shipped_bytes": 63976,
           "runtime_bytes": null,
-          "build_s": 1.074
+          "build_s": 1.493
         },
         {
           "entry": "blood",
-          "median_ms": 0.514,
-          "mad_ms": 0.018,
-          "p95_ms": 0.607,
-          "rss_mib": 2.1,
-          "ratio": 0.776,
+          "median_ms": 0.817,
+          "mad_ms": 0.046,
+          "p95_ms": 1.098,
+          "rss_mib": 2.0,
+          "ratio": 0.669,
           "exe_bytes": 170952,
           "shipped_bytes": 170952,
           "runtime_bytes": null,
-          "build_s": 0.088
+          "build_s": 0.122
         },
         {
           "entry": "porffor",
-          "median_ms": 0.489,
-          "mad_ms": 0.012,
-          "p95_ms": 0.564,
-          "rss_mib": 2.1,
-          "ratio": 0.739,
+          "median_ms": 0.812,
+          "mad_ms": 0.042,
+          "p95_ms": 1.04,
+          "rss_mib": 1.9,
+          "ratio": 0.665,
           "exe_bytes": 6656,
           "shipped_bytes": 6656,
           "runtime_bytes": null,
-          "build_s": 0.872
+          "build_s": 1.299
         }
       ]
     },
@@ -765,67 +765,67 @@
           "results": [
             {
               "entry": "haxeon-jit",
-              "median_ms": 494.926,
-              "mad_ms": 5.231,
-              "p95_ms": 511.98,
-              "rss_mib": 65.1,
+              "median_ms": 674.974,
+              "mad_ms": 0.816,
+              "p95_ms": 676.571,
+              "rss_mib": 65.0,
               "ratio": 1.0
             },
             {
               "entry": "haxeon",
-              "median_ms": 514.29,
-              "mad_ms": 5.729,
-              "p95_ms": 522.989,
-              "rss_mib": 65.2,
-              "ratio": 1.039
+              "median_ms": 688.272,
+              "mad_ms": 1.689,
+              "p95_ms": 692.08,
+              "rss_mib": 64.6,
+              "ratio": 1.02
             },
             {
               "entry": "haxe-hl",
-              "median_ms": 617.619,
-              "mad_ms": 3.518,
-              "p95_ms": 631.395,
-              "rss_mib": 64.8,
-              "ratio": 1.248
+              "median_ms": 836.584,
+              "mad_ms": 1.267,
+              "p95_ms": 839.593,
+              "rss_mib": 64.4,
+              "ratio": 1.239
             },
             {
               "entry": "csharp",
-              "median_ms": 1258.522,
-              "mad_ms": 48.859,
-              "p95_ms": 1357.296,
-              "rss_mib": 140.9,
-              "ratio": 2.543
+              "median_ms": 1538.071,
+              "mad_ms": 20.703,
+              "p95_ms": 1558.774,
+              "rss_mib": 80.8,
+              "ratio": 2.279
             },
             {
               "entry": "dart-jit",
-              "median_ms": 814.669,
-              "mad_ms": 4.735,
-              "p95_ms": 829.683,
-              "rss_mib": 155.2,
-              "ratio": 1.646
+              "median_ms": 1049.284,
+              "mad_ms": 0.253,
+              "p95_ms": 1049.536,
+              "rss_mib": 156.1,
+              "ratio": 1.555
             },
             {
               "entry": "luajit",
-              "median_ms": 4537.371,
-              "mad_ms": 61.79,
-              "p95_ms": 4650.378,
-              "rss_mib": 579.7,
-              "ratio": 9.168
+              "median_ms": 5243.177,
+              "mad_ms": 38.414,
+              "p95_ms": 5281.591,
+              "rss_mib": 572.3,
+              "ratio": 7.768
             },
             {
               "entry": "node",
-              "median_ms": 842.529,
-              "mad_ms": 24.928,
-              "p95_ms": 878.016,
-              "rss_mib": 246.1,
-              "ratio": 1.702
+              "median_ms": 1012.739,
+              "mad_ms": 7.349,
+              "p95_ms": 1042.176,
+              "rss_mib": 244.8,
+              "ratio": 1.5
             },
             {
               "entry": "bun",
-              "median_ms": 814.606,
-              "mad_ms": 9.986,
-              "p95_ms": 842.081,
-              "rss_mib": 163.1,
-              "ratio": 1.646
+              "median_ms": 1036.69,
+              "mad_ms": 18.925,
+              "p95_ms": 1078.396,
+              "rss_mib": 139.3,
+              "ratio": 1.536
             }
           ]
         },
@@ -835,67 +835,67 @@
           "results": [
             {
               "entry": "haxeon-jit",
-              "median_ms": 239.346,
-              "mad_ms": 0.423,
-              "p95_ms": 240.167,
-              "rss_mib": 4.3,
+              "median_ms": 394.252,
+              "mad_ms": 0.804,
+              "p95_ms": 395.056,
+              "rss_mib": 4.2,
               "ratio": 1.0
             },
             {
               "entry": "haxeon",
-              "median_ms": 243.801,
-              "mad_ms": 0.284,
-              "p95_ms": 244.959,
-              "rss_mib": 4.6,
-              "ratio": 1.019
+              "median_ms": 396.137,
+              "mad_ms": 0.578,
+              "p95_ms": 397.172,
+              "rss_mib": 4.2,
+              "ratio": 1.005
             },
             {
               "entry": "haxe-hl",
-              "median_ms": 920.527,
-              "mad_ms": 1.801,
-              "p95_ms": 941.013,
+              "median_ms": 2027.509,
+              "mad_ms": 9.118,
+              "p95_ms": 2036.626,
               "rss_mib": 4.8,
-              "ratio": 3.846
+              "ratio": 5.143
             },
             {
               "entry": "csharp",
-              "median_ms": 229.025,
-              "mad_ms": 0.902,
-              "p95_ms": 241.591,
+              "median_ms": 341.768,
+              "mad_ms": 0.018,
+              "p95_ms": 356.383,
               "rss_mib": 27.0,
-              "ratio": 0.957
+              "ratio": 0.867
             },
             {
               "entry": "dart-jit",
-              "median_ms": 361.601,
-              "mad_ms": 2.331,
-              "p95_ms": 364.656,
-              "rss_mib": 60.0,
-              "ratio": 1.511
+              "median_ms": 578.174,
+              "mad_ms": 1.105,
+              "p95_ms": 584.073,
+              "rss_mib": 59.2,
+              "ratio": 1.467
             },
             {
               "entry": "luajit",
-              "median_ms": 500.354,
-              "mad_ms": 1.023,
-              "p95_ms": 502.164,
-              "rss_mib": 2.8,
-              "ratio": 2.091
+              "median_ms": 730.49,
+              "mad_ms": 0.05,
+              "p95_ms": 731.491,
+              "rss_mib": 2.5,
+              "ratio": 1.853
             },
             {
               "entry": "node",
-              "median_ms": 313.574,
-              "mad_ms": 1.595,
-              "p95_ms": 319.857,
-              "rss_mib": 55.7,
-              "ratio": 1.31
+              "median_ms": 485.24,
+              "mad_ms": 1.362,
+              "p95_ms": 487.212,
+              "rss_mib": 55.3,
+              "ratio": 1.231
             },
             {
               "entry": "bun",
-              "median_ms": 379.539,
-              "mad_ms": 1.315,
-              "p95_ms": 393.242,
-              "rss_mib": 27.8,
-              "ratio": 1.586
+              "median_ms": 602.228,
+              "mad_ms": 0.411,
+              "p95_ms": 602.639,
+              "rss_mib": 27.9,
+              "ratio": 1.528
             }
           ]
         },
@@ -905,67 +905,67 @@
           "results": [
             {
               "entry": "haxeon-jit",
-              "median_ms": 180.406,
-              "mad_ms": 0.202,
-              "p95_ms": 181.406,
-              "rss_mib": 4.6,
+              "median_ms": 255.321,
+              "mad_ms": 0.178,
+              "p95_ms": 256.16,
+              "rss_mib": 4.3,
               "ratio": 1.0
             },
             {
               "entry": "haxeon",
-              "median_ms": 191.238,
-              "mad_ms": 0.314,
-              "p95_ms": 191.985,
-              "rss_mib": 4.7,
-              "ratio": 1.06
+              "median_ms": 285.596,
+              "mad_ms": 0.258,
+              "p95_ms": 286.98,
+              "rss_mib": 4.6,
+              "ratio": 1.119
             },
             {
               "entry": "haxe-hl",
-              "median_ms": 341.302,
-              "mad_ms": 0.513,
-              "p95_ms": 343.755,
-              "rss_mib": 5.9,
-              "ratio": 1.892
+              "median_ms": 610.471,
+              "mad_ms": 1.229,
+              "p95_ms": 611.712,
+              "rss_mib": 5.6,
+              "ratio": 2.391
             },
             {
               "entry": "csharp",
-              "median_ms": 207.132,
-              "mad_ms": 0.468,
-              "p95_ms": 217.159,
-              "rss_mib": 28.7,
-              "ratio": 1.148
+              "median_ms": 285.603,
+              "mad_ms": 0.257,
+              "p95_ms": 287.242,
+              "rss_mib": 28.6,
+              "ratio": 1.119
             },
             {
               "entry": "dart-jit",
-              "median_ms": 344.199,
-              "mad_ms": 0.796,
-              "p95_ms": 346.558,
-              "rss_mib": 59.4,
-              "ratio": 1.908
+              "median_ms": 419.831,
+              "mad_ms": 2.329,
+              "p95_ms": 429.755,
+              "rss_mib": 59.2,
+              "ratio": 1.644
             },
             {
               "entry": "luajit",
-              "median_ms": 202.645,
-              "mad_ms": 0.292,
-              "p95_ms": 203.259,
-              "rss_mib": 2.8,
-              "ratio": 1.123
+              "median_ms": 250.143,
+              "mad_ms": 0.161,
+              "p95_ms": 250.303,
+              "rss_mib": 2.6,
+              "ratio": 0.98
             },
             {
               "entry": "node",
-              "median_ms": 331.11,
-              "mad_ms": 2.249,
-              "p95_ms": 334.86,
-              "rss_mib": 55.9,
-              "ratio": 1.835
+              "median_ms": 398.072,
+              "mad_ms": 5.386,
+              "p95_ms": 409.378,
+              "rss_mib": 55.6,
+              "ratio": 1.559
             },
             {
               "entry": "bun",
-              "median_ms": 296.452,
-              "mad_ms": 3.415,
-              "p95_ms": 313.611,
-              "rss_mib": 26.3,
-              "ratio": 1.643
+              "median_ms": 361.532,
+              "mad_ms": 0.225,
+              "p95_ms": 362.263,
+              "rss_mib": 26.4,
+              "ratio": 1.416
             }
           ]
         },
@@ -975,67 +975,67 @@
           "results": [
             {
               "entry": "haxeon-jit",
-              "median_ms": 334.322,
-              "mad_ms": 1.4,
-              "p95_ms": 342.778,
-              "rss_mib": 4.6,
+              "median_ms": 415.823,
+              "mad_ms": 3.419,
+              "p95_ms": 419.242,
+              "rss_mib": 4.2,
               "ratio": 1.0
             },
             {
               "entry": "haxeon",
-              "median_ms": 348.302,
-              "mad_ms": 1.273,
-              "p95_ms": 356.85,
-              "rss_mib": 4.7,
-              "ratio": 1.042
+              "median_ms": 390.336,
+              "mad_ms": 1.274,
+              "p95_ms": 392.646,
+              "rss_mib": 4.6,
+              "ratio": 0.939
             },
             {
               "entry": "haxe-hl",
-              "median_ms": 405.876,
-              "mad_ms": 0.989,
-              "p95_ms": 413.13,
-              "rss_mib": 4.9,
-              "ratio": 1.214
+              "median_ms": 447.843,
+              "mad_ms": 4.607,
+              "p95_ms": 452.45,
+              "rss_mib": 4.7,
+              "ratio": 1.077
             },
             {
               "entry": "csharp",
-              "median_ms": 357.275,
-              "mad_ms": 1.798,
-              "p95_ms": 360.999,
-              "rss_mib": 112.6,
-              "ratio": 1.069
+              "median_ms": 502.318,
+              "mad_ms": 5.275,
+              "p95_ms": 514.383,
+              "rss_mib": 112.3,
+              "ratio": 1.208
             },
             {
               "entry": "dart-jit",
-              "median_ms": 487.19,
-              "mad_ms": 3.368,
-              "p95_ms": 501.426,
-              "rss_mib": 63.3,
-              "ratio": 1.457
+              "median_ms": 585.726,
+              "mad_ms": 0.078,
+              "p95_ms": 603.774,
+              "rss_mib": 62.9,
+              "ratio": 1.409
             },
             {
               "entry": "luajit",
-              "median_ms": 471.594,
-              "mad_ms": 1.489,
-              "p95_ms": 479.02,
-              "rss_mib": 4.8,
-              "ratio": 1.411
+              "median_ms": 646.605,
+              "mad_ms": 0.013,
+              "p95_ms": 651.664,
+              "rss_mib": 4.7,
+              "ratio": 1.555
             },
             {
               "entry": "node",
-              "median_ms": 484.173,
-              "mad_ms": 5.512,
-              "p95_ms": 493.637,
-              "rss_mib": 77.8,
-              "ratio": 1.448
+              "median_ms": 513.372,
+              "mad_ms": 9.538,
+              "p95_ms": 522.909,
+              "rss_mib": 77.9,
+              "ratio": 1.235
             },
             {
               "entry": "bun",
-              "median_ms": 368.192,
-              "mad_ms": 6.042,
-              "p95_ms": 381.663,
-              "rss_mib": 43.5,
-              "ratio": 1.101
+              "median_ms": 442.549,
+              "mad_ms": 5.498,
+              "p95_ms": 448.047,
+              "rss_mib": 43.8,
+              "ratio": 1.064
             }
           ]
         },
@@ -1045,67 +1045,67 @@
           "results": [
             {
               "entry": "haxeon-jit",
-              "median_ms": 144.603,
-              "mad_ms": 1.79,
-              "p95_ms": 149.271,
-              "rss_mib": 45.5,
+              "median_ms": 185.436,
+              "mad_ms": 0.177,
+              "p95_ms": 188.23,
+              "rss_mib": 45.4,
               "ratio": 1.0
             },
             {
               "entry": "haxeon",
-              "median_ms": 148.156,
-              "mad_ms": 2.862,
-              "p95_ms": 156.231,
-              "rss_mib": 43.5,
-              "ratio": 1.025
+              "median_ms": 202.086,
+              "mad_ms": 0.696,
+              "p95_ms": 202.783,
+              "rss_mib": 43.3,
+              "ratio": 1.09
             },
             {
               "entry": "haxe-hl",
-              "median_ms": 178.308,
-              "mad_ms": 1.024,
-              "p95_ms": 184.521,
-              "rss_mib": 44.4,
-              "ratio": 1.233
+              "median_ms": 244.824,
+              "mad_ms": 0.593,
+              "p95_ms": 245.417,
+              "rss_mib": 44.3,
+              "ratio": 1.32
             },
             {
               "entry": "csharp",
-              "median_ms": 536.796,
-              "mad_ms": 4.02,
-              "p95_ms": 555.148,
-              "rss_mib": 129.4,
-              "ratio": 3.712
+              "median_ms": 599.07,
+              "mad_ms": 2.011,
+              "p95_ms": 601.081,
+              "rss_mib": 81.3,
+              "ratio": 3.231
             },
             {
               "entry": "dart-jit",
-              "median_ms": 273.017,
-              "mad_ms": 1.648,
-              "p95_ms": 279.688,
-              "rss_mib": 109.3,
-              "ratio": 1.888
+              "median_ms": 357.11,
+              "mad_ms": 2.559,
+              "p95_ms": 360.312,
+              "rss_mib": 108.4,
+              "ratio": 1.926
             },
             {
               "entry": "luajit",
-              "median_ms": 1414.211,
-              "mad_ms": 32.624,
-              "p95_ms": 1671.87,
-              "rss_mib": 263.7,
-              "ratio": 9.78
+              "median_ms": 1811.739,
+              "mad_ms": 21.827,
+              "p95_ms": 1833.565,
+              "rss_mib": 261.5,
+              "ratio": 9.77
             },
             {
               "entry": "node",
-              "median_ms": 279.849,
-              "mad_ms": 3.451,
-              "p95_ms": 292.308,
-              "rss_mib": 141.1,
-              "ratio": 1.935
+              "median_ms": 325.25,
+              "mad_ms": 0.014,
+              "p95_ms": 328.33,
+              "rss_mib": 140.9,
+              "ratio": 1.754
             },
             {
               "entry": "bun",
-              "median_ms": 239.724,
-              "mad_ms": 6.06,
-              "p95_ms": 253.43,
-              "rss_mib": 92.4,
-              "ratio": 1.658
+              "median_ms": 267.988,
+              "mad_ms": 2.777,
+              "p95_ms": 270.765,
+              "rss_mib": 87.1,
+              "ratio": 1.445
             }
           ]
         },
@@ -1115,67 +1115,67 @@
           "results": [
             {
               "entry": "haxeon-jit",
-              "median_ms": 74.732,
-              "mad_ms": 0.438,
-              "p95_ms": 79.224,
-              "rss_mib": 4.6,
+              "median_ms": 102.496,
+              "mad_ms": 1.169,
+              "p95_ms": 103.985,
+              "rss_mib": 4.4,
               "ratio": 1.0
             },
             {
               "entry": "haxeon",
-              "median_ms": 83.942,
-              "mad_ms": 0.38,
-              "p95_ms": 86.817,
-              "rss_mib": 4.6,
-              "ratio": 1.123
+              "median_ms": 111.196,
+              "mad_ms": 0.321,
+              "p95_ms": 113.133,
+              "rss_mib": 4.4,
+              "ratio": 1.085
             },
             {
               "entry": "haxe-hl",
-              "median_ms": 90.077,
-              "mad_ms": 0.876,
-              "p95_ms": 95.466,
-              "rss_mib": 4.8,
-              "ratio": 1.205
+              "median_ms": 114.575,
+              "mad_ms": 0.386,
+              "p95_ms": 115.462,
+              "rss_mib": 4.6,
+              "ratio": 1.118
             },
             {
               "entry": "csharp",
-              "median_ms": 174.191,
-              "mad_ms": 2.137,
-              "p95_ms": 186.428,
-              "rss_mib": 29.5,
-              "ratio": 2.331
+              "median_ms": 278.383,
+              "mad_ms": 0.158,
+              "p95_ms": 279.959,
+              "rss_mib": 29.6,
+              "ratio": 2.716
             },
             {
               "entry": "dart-jit",
-              "median_ms": 261.57,
-              "mad_ms": 1.461,
-              "p95_ms": 265.997,
-              "rss_mib": 61.9,
-              "ratio": 3.5
+              "median_ms": 395.42,
+              "mad_ms": 0.205,
+              "p95_ms": 395.625,
+              "rss_mib": 61.6,
+              "ratio": 3.858
             },
             {
               "entry": "luajit",
-              "median_ms": 160.759,
-              "mad_ms": 0.772,
-              "p95_ms": 164.343,
-              "rss_mib": 2.7,
-              "ratio": 2.151
+              "median_ms": 201.363,
+              "mad_ms": 0.187,
+              "p95_ms": 201.551,
+              "rss_mib": 2.6,
+              "ratio": 1.965
             },
             {
               "entry": "node",
-              "median_ms": 170.574,
-              "mad_ms": 1.298,
-              "p95_ms": 173.397,
-              "rss_mib": 55.8,
-              "ratio": 2.282
+              "median_ms": 204.414,
+              "mad_ms": 1.257,
+              "p95_ms": 205.671,
+              "rss_mib": 55.6,
+              "ratio": 1.994
             },
             {
               "entry": "bun",
-              "median_ms": 124.806,
-              "mad_ms": 2.096,
-              "p95_ms": 137.919,
-              "rss_mib": 51.4,
-              "ratio": 1.67
+              "median_ms": 152.642,
+              "mad_ms": 1.374,
+              "p95_ms": 161.813,
+              "rss_mib": 50.7,
+              "ratio": 1.489
             }
           ]
         }
@@ -1183,71 +1183,71 @@
       "startup": [
         {
           "entry": "haxeon-jit",
-          "median_ms": 1.277,
-          "mad_ms": 0.019,
-          "p95_ms": 1.37,
-          "rss_mib": 4.2,
+          "median_ms": 1.846,
+          "mad_ms": 0.03,
+          "p95_ms": 2.53,
+          "rss_mib": 4.1,
           "ratio": 1.0,
           "exe_bytes": 4673,
           "shipped_bytes": 4673,
-          "runtime_bytes": 2574568,
-          "build_s": 0.098
+          "runtime_bytes": 2578896,
+          "build_s": 0.148
         },
         {
           "entry": "haxeon",
-          "median_ms": 1.172,
-          "mad_ms": 0.01,
-          "p95_ms": 1.214,
-          "rss_mib": 4.3,
-          "ratio": 0.918,
+          "median_ms": 1.794,
+          "mad_ms": 0.029,
+          "p95_ms": 1.971,
+          "rss_mib": 4.1,
+          "ratio": 0.971,
           "exe_bytes": 20424,
           "shipped_bytes": 20424,
-          "runtime_bytes": 2574568,
-          "build_s": 0.101
+          "runtime_bytes": 2578896,
+          "build_s": 0.154
         },
         {
           "entry": "haxe-hl",
-          "median_ms": 4.747,
-          "mad_ms": 0.024,
-          "p95_ms": 4.819,
-          "rss_mib": 4.8,
-          "ratio": 3.718,
+          "median_ms": 6.654,
+          "mad_ms": 0.066,
+          "p95_ms": 6.881,
+          "rss_mib": 4.7,
+          "ratio": 3.604,
           "exe_bytes": 40240,
           "shipped_bytes": 40240,
-          "runtime_bytes": 2574568,
-          "build_s": 0.163
+          "runtime_bytes": 2578896,
+          "build_s": 0.206
         },
         {
           "entry": "csharp",
-          "median_ms": 20.588,
-          "mad_ms": 0.588,
-          "p95_ms": 28.268,
-          "rss_mib": 25.6,
-          "ratio": 16.126,
+          "median_ms": 33.215,
+          "mad_ms": 1.618,
+          "p95_ms": 43.575,
+          "rss_mib": 26.0,
+          "ratio": 17.989,
           "exe_bytes": 5120,
           "shipped_bytes": 81276,
           "runtime_bytes": 77979113,
-          "build_s": 0.873
+          "build_s": 1.283
         },
         {
           "entry": "dart-jit",
-          "median_ms": 92.418,
-          "mad_ms": 0.471,
-          "p95_ms": 94.976,
-          "rss_mib": 55.8,
-          "ratio": 72.388,
+          "median_ms": 153.398,
+          "mad_ms": 2.092,
+          "p95_ms": 160.412,
+          "rss_mib": 55.2,
+          "ratio": 83.082,
           "exe_bytes": 8549080,
           "shipped_bytes": 8549080,
           "runtime_bytes": 72814672,
-          "build_s": 0.229
+          "build_s": 0.296
         },
         {
           "entry": "luajit",
-          "median_ms": 0.908,
-          "mad_ms": 0.032,
-          "p95_ms": 0.958,
-          "rss_mib": 2.6,
-          "ratio": 0.711,
+          "median_ms": 1.164,
+          "mad_ms": 0.019,
+          "p95_ms": 1.208,
+          "rss_mib": 2.4,
+          "ratio": 0.631,
           "exe_bytes": 15,
           "shipped_bytes": 15,
           "runtime_bytes": 592112,
@@ -1255,11 +1255,11 @@
         },
         {
           "entry": "node",
-          "median_ms": 22.523,
-          "mad_ms": 0.693,
-          "p95_ms": 24.254,
+          "median_ms": 28.702,
+          "mad_ms": 0.597,
+          "p95_ms": 30.848,
           "rss_mib": 43.5,
-          "ratio": 17.641,
+          "ratio": 15.545,
           "exe_bytes": 22,
           "shipped_bytes": 22,
           "runtime_bytes": 126891984,
@@ -1267,11 +1267,11 @@
         },
         {
           "entry": "bun",
-          "median_ms": 3.131,
-          "mad_ms": 0.134,
-          "p95_ms": 3.744,
-          "rss_mib": 12.4,
-          "ratio": 2.453,
+          "median_ms": 4.676,
+          "mad_ms": 0.275,
+          "p95_ms": 5.936,
+          "rss_mib": 16.2,
+          "ratio": 2.533,
           "exe_bytes": 22,
           "shipped_bytes": 22,
           "runtime_bytes": 159201928,
@@ -1315,51 +1315,51 @@
           "results": [
             {
               "entry": "haxeon-wasm-gc",
-              "median_ms": 821.795,
-              "mad_ms": 10.238,
-              "p95_ms": 845.162,
-              "rss_mib": 233.5,
+              "median_ms": 1010.354,
+              "mad_ms": 5.728,
+              "p95_ms": 1031.785,
+              "rss_mib": 231.2,
               "ratio": 1.0
             },
             {
               "entry": "haxeon-wasm32",
-              "median_ms": 1707.483,
-              "mad_ms": 68.311,
-              "p95_ms": 1955.698,
-              "rss_mib": 113.2,
-              "ratio": 2.078
+              "median_ms": 2263.446,
+              "mad_ms": 37.34,
+              "p95_ms": 2476.872,
+              "rss_mib": 111.7,
+              "ratio": 2.24
             },
             {
               "entry": "dart-wasm",
-              "median_ms": 779.303,
-              "mad_ms": 16.978,
-              "p95_ms": 815.778,
-              "rss_mib": 232.2,
-              "ratio": 0.948
+              "median_ms": 1020.303,
+              "mad_ms": 13.559,
+              "p95_ms": 1047.921,
+              "rss_mib": 230.8,
+              "ratio": 1.01
             },
             {
               "entry": "zena-wasm-gc",
-              "median_ms": 785.26,
-              "mad_ms": 16.756,
-              "p95_ms": 815.706,
-              "rss_mib": 231.0,
-              "ratio": 0.956
+              "median_ms": 1008.801,
+              "mad_ms": 2.906,
+              "p95_ms": 1037.809,
+              "rss_mib": 229.4,
+              "ratio": 0.998
             },
             {
               "entry": "rust-wasm32",
-              "median_ms": 1013.175,
-              "mad_ms": 13.247,
-              "p95_ms": 1131.106,
-              "rss_mib": 70.2,
-              "ratio": 1.233
+              "median_ms": 1480.63,
+              "mad_ms": 2.386,
+              "p95_ms": 1692.763,
+              "rss_mib": 68.5,
+              "ratio": 1.465
             },
             {
               "entry": "zig-wasm32",
-              "median_ms": 876.691,
-              "mad_ms": 16.578,
-              "p95_ms": 983.612,
-              "rss_mib": 71.2,
-              "ratio": 1.067
+              "median_ms": 2035.057,
+              "mad_ms": 5.998,
+              "p95_ms": 2047.118,
+              "rss_mib": 70.8,
+              "ratio": 2.014
             }
           ]
         },
@@ -1369,51 +1369,51 @@
           "results": [
             {
               "entry": "haxeon-wasm-gc",
-              "median_ms": 286.24,
-              "mad_ms": 2.821,
-              "p95_ms": 310.962,
+              "median_ms": 420.393,
+              "mad_ms": 10.253,
+              "p95_ms": 440.504,
               "rss_mib": 54.6,
               "ratio": 1.0
             },
             {
               "entry": "haxeon-wasm32",
-              "median_ms": 307.26,
-              "mad_ms": 12.464,
-              "p95_ms": 326.485,
+              "median_ms": 421.022,
+              "mad_ms": 2.439,
+              "p95_ms": 423.461,
               "rss_mib": 54.0,
-              "ratio": 1.073
+              "ratio": 1.001
             },
             {
               "entry": "dart-wasm",
-              "median_ms": 470.176,
-              "mad_ms": 0.949,
-              "p95_ms": 476.924,
-              "rss_mib": 54.2,
-              "ratio": 1.643
+              "median_ms": 897.931,
+              "mad_ms": 1.16,
+              "p95_ms": 909.073,
+              "rss_mib": 54.0,
+              "ratio": 2.136
             },
             {
               "entry": "zena-wasm-gc",
-              "median_ms": 294.721,
-              "mad_ms": 1.024,
-              "p95_ms": 297.619,
+              "median_ms": 379.766,
+              "mad_ms": 0.794,
+              "p95_ms": 380.56,
               "rss_mib": 50.9,
-              "ratio": 1.03
+              "ratio": 0.903
             },
             {
               "entry": "rust-wasm32",
-              "median_ms": 394.088,
-              "mad_ms": 6.043,
-              "p95_ms": 424.748,
-              "rss_mib": 52.2,
-              "ratio": 1.377
+              "median_ms": 841.422,
+              "mad_ms": 0.304,
+              "p95_ms": 866.188,
+              "rss_mib": 52.1,
+              "ratio": 2.002
             },
             {
               "entry": "zig-wasm32",
-              "median_ms": 379.154,
-              "mad_ms": 3.301,
-              "p95_ms": 823.963,
-              "rss_mib": 53.7,
-              "ratio": 1.325
+              "median_ms": 692.716,
+              "mad_ms": 2.206,
+              "p95_ms": 735.883,
+              "rss_mib": 53.6,
+              "ratio": 1.648
             }
           ]
         },
@@ -1423,51 +1423,51 @@
           "results": [
             {
               "entry": "haxeon-wasm-gc",
-              "median_ms": 244.661,
-              "mad_ms": 2.131,
-              "p95_ms": 283.915,
-              "rss_mib": 55.1,
+              "median_ms": 318.799,
+              "mad_ms": 2.65,
+              "p95_ms": 321.448,
+              "rss_mib": 54.9,
               "ratio": 1.0
             },
             {
               "entry": "haxeon-wasm32",
-              "median_ms": 253.269,
-              "mad_ms": 1.741,
-              "p95_ms": 274.752,
-              "rss_mib": 54.2,
-              "ratio": 1.035
+              "median_ms": 341.081,
+              "mad_ms": 0.736,
+              "p95_ms": 341.817,
+              "rss_mib": 54.3,
+              "ratio": 1.07
             },
             {
               "entry": "dart-wasm",
-              "median_ms": 302.578,
-              "mad_ms": 0.498,
-              "p95_ms": 303.862,
-              "rss_mib": 54.0,
-              "ratio": 1.237
+              "median_ms": 485.878,
+              "mad_ms": 0.461,
+              "p95_ms": 487.579,
+              "rss_mib": 53.8,
+              "ratio": 1.524
             },
             {
               "entry": "zena-wasm-gc",
-              "median_ms": 224.963,
-              "mad_ms": 0.593,
-              "p95_ms": 229.591,
-              "rss_mib": 50.7,
-              "ratio": 0.919
+              "median_ms": 278.781,
+              "mad_ms": 0.922,
+              "p95_ms": 279.703,
+              "rss_mib": 50.6,
+              "ratio": 0.874
             },
             {
               "entry": "rust-wasm32",
-              "median_ms": 374.966,
-              "mad_ms": 3.086,
-              "p95_ms": 403.453,
+              "median_ms": 653.643,
+              "mad_ms": 1.225,
+              "p95_ms": 654.868,
               "rss_mib": 52.2,
-              "ratio": 1.533
+              "ratio": 2.05
             },
             {
               "entry": "zig-wasm32",
-              "median_ms": 380.25,
-              "mad_ms": 1.031,
-              "p95_ms": 412.823,
-              "rss_mib": 56.2,
-              "ratio": 1.554
+              "median_ms": 656.368,
+              "mad_ms": 0.982,
+              "p95_ms": 677.162,
+              "rss_mib": 55.7,
+              "ratio": 2.059
             }
           ]
         },
@@ -1477,51 +1477,51 @@
           "results": [
             {
               "entry": "haxeon-wasm-gc",
-              "median_ms": 490.186,
-              "mad_ms": 4.006,
-              "p95_ms": 513.056,
-              "rss_mib": 57.2,
+              "median_ms": 556.958,
+              "mad_ms": 15.017,
+              "p95_ms": 575.701,
+              "rss_mib": 57.5,
               "ratio": 1.0
             },
             {
               "entry": "haxeon-wasm32",
-              "median_ms": 473.057,
-              "mad_ms": 1.374,
-              "p95_ms": 497.325,
-              "rss_mib": 84.1,
-              "ratio": 0.965
+              "median_ms": 585.341,
+              "mad_ms": 12.645,
+              "p95_ms": 597.986,
+              "rss_mib": 80.0,
+              "ratio": 1.051
             },
             {
               "entry": "dart-wasm",
-              "median_ms": 598.59,
-              "mad_ms": 1.777,
-              "p95_ms": 601.349,
-              "rss_mib": 73.8,
-              "ratio": 1.221
+              "median_ms": 795.199,
+              "mad_ms": 0.191,
+              "p95_ms": 800.451,
+              "rss_mib": 72.7,
+              "ratio": 1.428
             },
             {
               "entry": "zena-wasm-gc",
-              "median_ms": 405.919,
-              "mad_ms": 2.991,
-              "p95_ms": 426.306,
-              "rss_mib": 52.3,
-              "ratio": 0.828
+              "median_ms": 483.647,
+              "mad_ms": 9.738,
+              "p95_ms": 498.786,
+              "rss_mib": 52.1,
+              "ratio": 0.868
             },
             {
               "entry": "rust-wasm32",
-              "median_ms": 400.656,
-              "mad_ms": 2.433,
-              "p95_ms": 419.047,
+              "median_ms": 487.386,
+              "mad_ms": 1.51,
+              "p95_ms": 488.896,
               "rss_mib": 52.4,
-              "ratio": 0.817
+              "ratio": 0.875
             },
             {
               "entry": "zig-wasm32",
-              "median_ms": 393.724,
-              "mad_ms": 2.514,
-              "p95_ms": 405.728,
-              "rss_mib": 54.9,
-              "ratio": 0.803
+              "median_ms": 468.915,
+              "mad_ms": 0.54,
+              "p95_ms": 469.455,
+              "rss_mib": 54.8,
+              "ratio": 0.842
             }
           ]
         },
@@ -1531,51 +1531,51 @@
           "results": [
             {
               "entry": "haxeon-wasm-gc",
-              "median_ms": 250.196,
-              "mad_ms": 4.039,
-              "p95_ms": 264.231,
-              "rss_mib": 133.6,
+              "median_ms": 327.827,
+              "mad_ms": 1.404,
+              "p95_ms": 329.231,
+              "rss_mib": 132.5,
               "ratio": 1.0
             },
             {
               "entry": "haxeon-wasm32",
-              "median_ms": 431.841,
-              "mad_ms": 6.088,
-              "p95_ms": 444.422,
-              "rss_mib": 101.8,
-              "ratio": 1.726
+              "median_ms": 550.002,
+              "mad_ms": 1.748,
+              "p95_ms": 587.469,
+              "rss_mib": 101.7,
+              "ratio": 1.678
             },
             {
               "entry": "dart-wasm",
-              "median_ms": 330.124,
-              "mad_ms": 7.609,
-              "p95_ms": 340.877,
-              "rss_mib": 177.3,
-              "ratio": 1.319
+              "median_ms": 419.475,
+              "mad_ms": 2.08,
+              "p95_ms": 429.834,
+              "rss_mib": 176.4,
+              "ratio": 1.28
             },
             {
               "entry": "zena-wasm-gc",
-              "median_ms": 278.035,
-              "mad_ms": 3.064,
-              "p95_ms": 284.766,
+              "median_ms": 324.621,
+              "mad_ms": 1.183,
+              "p95_ms": 325.805,
               "rss_mib": 136.9,
-              "ratio": 1.111
+              "ratio": 0.99
             },
             {
               "entry": "rust-wasm32",
-              "median_ms": 379.268,
-              "mad_ms": 6.017,
-              "p95_ms": 406.67,
-              "rss_mib": 66.2,
-              "ratio": 1.516
+              "median_ms": 467.415,
+              "mad_ms": 5.781,
+              "p95_ms": 506.251,
+              "rss_mib": 66.1,
+              "ratio": 1.426
             },
             {
               "entry": "zig-wasm32",
-              "median_ms": 314.771,
-              "mad_ms": 5.935,
-              "p95_ms": 337.217,
-              "rss_mib": 71.4,
-              "ratio": 1.258
+              "median_ms": 507.915,
+              "mad_ms": 2.238,
+              "p95_ms": 510.153,
+              "rss_mib": 71.3,
+              "ratio": 1.549
             }
           ]
         },
@@ -1585,51 +1585,51 @@
           "results": [
             {
               "entry": "haxeon-wasm-gc",
-              "median_ms": 123.573,
-              "mad_ms": 3.45,
-              "p95_ms": 146.099,
-              "rss_mib": 55.3,
+              "median_ms": 153.26,
+              "mad_ms": 1.09,
+              "p95_ms": 165.905,
+              "rss_mib": 55.2,
               "ratio": 1.0
             },
             {
               "entry": "haxeon-wasm32",
-              "median_ms": 212.698,
-              "mad_ms": 4.53,
-              "p95_ms": 244.142,
-              "rss_mib": 54.9,
-              "ratio": 1.721
+              "median_ms": 217.285,
+              "mad_ms": 1.282,
+              "p95_ms": 258.684,
+              "rss_mib": 54.6,
+              "ratio": 1.418
             },
             {
               "entry": "dart-wasm",
-              "median_ms": 196.556,
-              "mad_ms": 1.183,
-              "p95_ms": 203.599,
-              "rss_mib": 58.7,
-              "ratio": 1.591
+              "median_ms": 289.665,
+              "mad_ms": 1.48,
+              "p95_ms": 291.145,
+              "rss_mib": 57.8,
+              "ratio": 1.89
             },
             {
               "entry": "zena-wasm-gc",
-              "median_ms": 81.255,
-              "mad_ms": 1.21,
-              "p95_ms": 84.612,
+              "median_ms": 101.447,
+              "mad_ms": 0.166,
+              "p95_ms": 102.465,
               "rss_mib": 53.9,
-              "ratio": 0.658
+              "ratio": 0.662
             },
             {
               "entry": "rust-wasm32",
-              "median_ms": 124.679,
-              "mad_ms": 2.702,
-              "p95_ms": 154.907,
+              "median_ms": 210.036,
+              "mad_ms": 0.837,
+              "p95_ms": 210.872,
               "rss_mib": 52.7,
-              "ratio": 1.009
+              "ratio": 1.37
             },
             {
               "entry": "zig-wasm32",
-              "median_ms": 152.936,
-              "mad_ms": 0.752,
-              "p95_ms": 178.121,
+              "median_ms": 203.769,
+              "mad_ms": 3.817,
+              "p95_ms": 213.336,
               "rss_mib": 55.3,
-              "ratio": 1.238
+              "ratio": 1.33
             }
           ]
         }
@@ -1637,75 +1637,75 @@
       "startup": [
         {
           "entry": "haxeon-wasm-gc",
-          "median_ms": 23.202,
-          "mad_ms": 1.429,
-          "p95_ms": 26.54,
-          "rss_mib": 48.0,
+          "median_ms": 31.997,
+          "mad_ms": 0.955,
+          "p95_ms": 37.255,
+          "rss_mib": 47.8,
           "ratio": 1.0,
-          "exe_bytes": 4951,
-          "shipped_bytes": 33781,
+          "exe_bytes": 4879,
+          "shipped_bytes": 33709,
           "runtime_bytes": 126891984,
-          "build_s": 0.119
+          "build_s": 0.18
         },
         {
           "entry": "haxeon-wasm32",
-          "median_ms": 22.889,
-          "mad_ms": 1.196,
-          "p95_ms": 30.325,
-          "rss_mib": 48.0,
-          "ratio": 0.987,
+          "median_ms": 33.787,
+          "mad_ms": 1.656,
+          "p95_ms": 39.088,
+          "rss_mib": 47.9,
+          "ratio": 1.056,
           "exe_bytes": 12556,
           "shipped_bytes": 41386,
           "runtime_bytes": 126891984,
-          "build_s": 0.129
+          "build_s": 0.186
         },
         {
           "entry": "dart-wasm",
-          "median_ms": 22.086,
-          "mad_ms": 1.258,
-          "p95_ms": 26.924,
+          "median_ms": 30.183,
+          "mad_ms": 1.805,
+          "p95_ms": 33.972,
           "rss_mib": 48.2,
-          "ratio": 0.952,
+          "ratio": 0.943,
           "exe_bytes": 3076,
           "shipped_bytes": 8528,
           "runtime_bytes": 126891984,
-          "build_s": 0.522
+          "build_s": 0.648
         },
         {
           "entry": "zena-wasm-gc",
-          "median_ms": 19.104,
-          "mad_ms": 1.028,
-          "p95_ms": 22.257,
+          "median_ms": 25.972,
+          "mad_ms": 0.948,
+          "p95_ms": 29.864,
           "rss_mib": 45.3,
-          "ratio": 0.823,
+          "ratio": 0.812,
           "exe_bytes": 267,
           "shipped_bytes": 1683,
           "runtime_bytes": 126891984,
-          "build_s": 0.159
+          "build_s": 0.233
         },
         {
           "entry": "rust-wasm32",
-          "median_ms": 19.421,
-          "mad_ms": 0.648,
-          "p95_ms": 22.088,
-          "rss_mib": 49.1,
-          "ratio": 0.837,
+          "median_ms": 27.121,
+          "mad_ms": 0.963,
+          "p95_ms": 29.904,
+          "rss_mib": 48.9,
+          "ratio": 0.848,
           "exe_bytes": 51946,
           "shipped_bytes": 52624,
           "runtime_bytes": 126891984,
-          "build_s": 0.069
+          "build_s": 0.092
         },
         {
           "entry": "zig-wasm32",
-          "median_ms": 22.848,
-          "mad_ms": 0.983,
-          "p95_ms": 26.505,
-          "rss_mib": 49.6,
-          "ratio": 0.985,
+          "median_ms": 33.629,
+          "mad_ms": 1.124,
+          "p95_ms": 41.403,
+          "rss_mib": 49.5,
+          "ratio": 1.051,
           "exe_bytes": 61996,
           "shipped_bytes": 62674,
           "runtime_bytes": 126891984,
-          "build_s": 1.046
+          "build_s": 1.488
         }
       ]
     }
