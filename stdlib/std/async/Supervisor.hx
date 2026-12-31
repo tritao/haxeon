@@ -10,7 +10,7 @@ import std.thread.ThreadLocal;
  * takes those as well: a server uses it to answer the one request whose handler has a bug, and goes on with the others.
  */
 class Supervisor {
-	static final perThread = ThreadLocal<Supervisor>();
+	static final perThread = ThreadLocal<SupervisorSlot>();
 
 	/** Whether any thread ever ran supervised work: until then `Future.onComplete` has nothing to look for. */
 	internal static var used = false;
@@ -83,7 +83,7 @@ class Supervisor {
 
 	/** The supervisor of the work that this thread is running, or null, for what keeps it. */
 	internal static function current():Null<Supervisor> {
-		final supervisor = perThread.value;
+		final supervisor = perThread.value?.active;
 		if (supervisor != null) supervisor.kept = true;
 		return supervisor;
 	}
@@ -103,10 +103,20 @@ class Supervisor {
 		end(outer, thrown);
 	}
 
+	static function threadSlot():SupervisorSlot {
+		var slot = perThread.value;
+		if (slot == null) {
+			slot = SupervisorSlot();
+			perThread.value = slot;
+		}
+		return slot;
+	}
+
 	/** This thread's work is supervised by this until `end`, which takes what this answers. */
 	internal function begin():Null<Supervisor> {
-		final outer = perThread.value;
-		perThread.value = this;
+		final slot = threadSlot();
+		final outer = slot.active;
+		slot.active = this;
 		depth++;
 		return outer;
 	}
@@ -114,7 +124,7 @@ class Supervisor {
 	/** Ends what `begin` began, answering `outer`, where the work threw `thrown`, if anything. */
 	internal function end(outer:Null<Supervisor>, thrown:Null<Exception>):Void {
 		depth--;
-		perThread.value = outer;
+		threadSlot().active = outer;
 		if (thrown != null)
 			fail(thrown);
 		// What a callback within another started is observed, if at all, by the time that the outer one ends.
@@ -173,4 +183,11 @@ private class CallSupervisor<A> extends Supervisor {
 			return null;
 		}
 	}
+}
+
+/** Keep the thread's GC root between calls. Only the active scope holds a supervisor. */
+private class SupervisorSlot {
+	public var active:Null<Supervisor> = null;
+
+	public function new() {}
 }

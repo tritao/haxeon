@@ -173,7 +173,15 @@ import std.thread.Thread;
 			Bytes.ofString("GET /q?nam=x&names=y&name=a+b%20c%C3%A9&name=second&flag&empty=&e%2Bq=1=2"
 			+ "&bad=%zz+&&last=end HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"));
 		_ = exchangeRaw(events, server, Bytes.ofString("GET /q HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"));
-		Expect.equal(seen.length, 2);
+		_ = exchangeRaw(events, server, Bytes.ofString("GET /q? HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"));
+		_ = exchangeRaw(events, server,
+			Bytes.ofString("GET /a%3Fb?next=/c?d HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"));
+		Expect.equal(seen.length, 4);
+		Expect.equal(seen[1].path, "/q");
+		Expect.equal(seen[2].path, "/q");
+		Expect.equal(seen[2].query, "");
+		Expect.equal(seen[3].path, "/a%3Fb");
+		Expect.equal(seen[3].queryValue("next") ?? "absent", "/c?d");
 		var request = seen[0];
 		Expect.equal(request.queryValue("name") ?? "absent", "a b cé");
 		Expect.equal(request.queryValue("flag") ?? "absent", "");

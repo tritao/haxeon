@@ -110,9 +110,19 @@ class HttpServerRequest {
 	private function new(view:HttpServerRequestInfo) {
 		handle = view.get_request();
 		method = view.get_method();
-		target = HttpText.decodeAll(view.get_target_bytes());
-		var mark = target.find("?");
-		path = mark == null ? target : target.slice(target.startIndex(), mark);
+		var bytes = view.get_target_bytes();
+		target = HttpText.decodeAll(bytes);
+		// NativeKit already found the query delimiter. Its byte offset applies to the
+		// original bytes, including when a malformed target was decoded as Latin-1.
+		var size = view.get_path_size();
+		if (size == bytes.length)
+			path = target;
+		else if (target.byteLength() == bytes.length)
+			path = target.slice(target.startIndex(), target.utf8Bytes().textIndex(size));
+		else {
+			var mark = target.find("?");
+			path = mark == null ? target : target.slice(target.startIndex(), mark);
+		}
 		remoteAddressBytes = view.get_remote_address_bytes();
 		remotePort = view.get_remote_port();
 		headerTable = view.get_headers_bytes();
