@@ -279,7 +279,7 @@ REPORTS = "detailed"
 
 def cli_request(project, package, entry, roots, stdlib, build_mode, sources=None, verbosity="minimal"):
     """The compile request `haxeon build` sends for `project`, a HashLink program of one package, `package` with its source
-    `roots`, run from `project` without a terminal (build.provider.CompilerProvider, then compiler.driver.ReportStyle's
+    `roots`, run from `project` without a terminal (build.provider.CompilerProvider, then compiler.core.ReportStyle's
     presentation); writes the listing of its sources where the CLI does, at the output's side. `sources` are the manifest's
     when it lists them, else every `.hx` file under the roots, as the CLI collects them; `build_mode` is the CLI's
     `--build-mode`. Change this with CompilerProvider: every request the guard measures is this one.

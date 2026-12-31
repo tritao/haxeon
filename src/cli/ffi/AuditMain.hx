@@ -2,7 +2,7 @@ package cli.ffi;
 
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
-import compiler.driver.ResponseFile;
+import compiler.core.ResponseFile;
 import compiler.ffi.clang.CDeclarationFilter;
 import compiler.ffi.hxi.HxiAudit;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;

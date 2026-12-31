@@ -28,31 +28,25 @@ class BackendBoundary {
 		"compiler.compilation.CBackendSession"
 	];
 
-	/** The driver's value and protocol types, which the build tool and the language server share with the compiler's server. */
+	/**
+	 * How the build tool and the language server talk to a compiler process: the compile server's wire protocol and the batch
+	 * file of a one-shot compiler. Values they share besides belong to a lower package.
+	 */
 	static final SHARED_DRIVER = [
 		"compiler.driver.CompilerBatch",
 		"compiler.driver.CompilerServerProtocol",
-		"compiler.driver.CompilerServerResponses",
-		"compiler.driver.DiagnosticFormat",
-		"compiler.driver.LiveHistoryFile",
-		"compiler.driver.ReportStyle",
-		"compiler.driver.ResponseFile",
-		"compiler.driver.Verbosity"
+		"compiler.driver.CompilerServerResponses"
 	];
 
 	/**
-	 * What the language server reaches besides: target names and backend options, and what reading caches and measuring its
-	 * memory take. These are debt, not permission: do not add to them for a new need.
+	 * What the language server reaches besides: the target descriptors, which say what a configuration builds for and link no
+	 * code generator. It takes nothing of the driver beyond `SHARED_DRIVER`.
 	 */
 	static final LSP_ONLY = [
 		"compiler.backend.Backend",
 		"compiler.backend.BackendTarget",
 		"compiler.backend.BackendTargets",
-		"compiler.backend.MemoryContract",
-		"compiler.driver.CompilerRequest",
-		"compiler.driver.ProcessMemory",
-		"compiler.driver.QueryStoreFiles",
-		"compiler.driver.SourceManifestLoader"
+		"compiler.backend.MemoryContract"
 	];
 
 	/**
@@ -71,15 +65,8 @@ class BackendBoundary {
 
 	static final WEB_LSP_DENIED = ["compiler.backend.wasm.gc.*"];
 
-	/** What it reaches besides, through the workspace. These are debt, not permission: do not add to them. */
-	static final WEB_LSP_DEBT = [
-		"compiler.driver.CompilerRequest",
-		"compiler.driver.CompilerServerProtocol",
-		"compiler.driver.DiagnosticFormat",
-		"compiler.driver.QueryStoreFiles",
-		"compiler.driver.SourceManifestLoader",
-		"compiler.driver.Verbosity"
-	];
+	/** What it reaches besides, through the workspace: nothing, and nothing of the driver in particular. Keep it empty. */
+	static final WEB_LSP_DEBT:Array<String> = [];
 
 	public static function check():Void {
 		var buildModules:Array<String> = [], paths = ["src/editor/lsp/LspMain.hx"];

@@ -1,8 +1,8 @@
 package editor.lsp;
 
+import compiler.compilation.ProcessMemory;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
-import compiler.driver.ProcessMemory;
 import runtime.DynamicAccess;
 import std.thread.Condition;
 import std.thread.Semaphore;

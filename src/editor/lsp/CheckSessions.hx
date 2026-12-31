@@ -1,6 +1,7 @@
 package editor.lsp;
 
 #if !wasm
+import compiler.driver.CompilerServerProtocol;
 import platform.HostFiles;
 import build.execution.CompilerClient;
 import build.execution.CompilerClient.CheckSessionLink;
@@ -9,12 +10,12 @@ import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceFile;
-import compiler.driver.CompilerServerProtocol;
-import compiler.driver.CompilerServerProtocol.EditorAnswer;
-import compiler.driver.CompilerServerProtocol.EditorQuery;
-import compiler.driver.CompilerServerProtocol.FileLint;
-import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
-import compiler.driver.CompilerServerProtocol.SourceOverlay;
+import compiler.service.EditorMessages;
+import compiler.service.EditorMessages.EditorAnswer;
+import compiler.service.EditorMessages.EditorQuery;
+import compiler.service.EditorMessages.FileLint;
+import compiler.service.EditorMessages.ServedDiagnostic;
+import compiler.service.EditorMessages.SourceOverlay;
 import lint.ModuleLint.ModuleFinding;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
 
@@ -64,7 +65,7 @@ class CheckSessions {
 	}
 
 	/**
-	 * The session's answer to `query` (`CompilerServerProtocol.EditorQueryKind`) of a file of `configuration`
+	 * The session's answer to `query` (`EditorMessages.EditorQueryKind`) of a file of `configuration`
 	 * (`CompilerServerProtocol.Query`): what its check typed, with the query's overlays as the files' text for that query, and the
 	 * semantic models it reads made in the session (`compiler.semantic.EditorModels`). Null when no session serves the
 	 * configuration (`link`) or `token` was cancelled first; an answer whose `loaded` is false says the session's program has not
@@ -113,7 +114,7 @@ class CheckSessions {
 	 */
 	public static function diagnostics(source:SourceFile, served:Array<ServedDiagnostic>):Array<Diagnostic> {
 		var length = ByteOffset.endOf(source);
-		return [for (diagnostic in served) if (diagnostic.severity != CompilerServerProtocol.LINT_SEVERITY) {
+		return [for (diagnostic in served) if (diagnostic.severity != EditorMessages.LINT_SEVERITY) {
 			var start = ByteOffset.of(diagnostic.start).clamp(length),
 				end = ByteOffset.max(start, ByteOffset.of(diagnostic.end).clamp(length));
 			var code:DiagnosticCode = cast diagnostic.code;
@@ -126,7 +127,7 @@ class CheckSessions {
 	public static function findings(served:Array<ServedDiagnostic>):Array<ModuleFinding>
 		return [
 			for (item in served)
-				if (item.severity == CompilerServerProtocol.LINT_SEVERITY)
+				if (item.severity == EditorMessages.LINT_SEVERITY)
 				{
 					rule: item.code,
 					start: item.start,

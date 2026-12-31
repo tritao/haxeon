@@ -2,7 +2,7 @@ package cli.ffi;
 
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import compiler.driver.ResponseFile;
+import compiler.core.ResponseFile;
 import compiler.ffi.clang.CHeaderImporter;
 import compiler.ffi.cxx.CxxHeaderImporter;
 import compiler.ffi.cxx.CxxProjection;

@@ -2,7 +2,7 @@ package cli.ffi;
 
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.core.InternalError;
-import compiler.driver.ResponseFile;
+import compiler.core.ResponseFile;
 import compiler.ffi.FfiRegistry;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ir.Ir.IrCNative;

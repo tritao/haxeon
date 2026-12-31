@@ -7,6 +7,7 @@ import build.ProjectBuild;
 import build.generator.GeneratorBuild;
 #end
 import build.WorkspaceManifest;
+import compiler.compilation.SourceManifestLoader;
 import compiler.core.DynamicJson;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
@@ -14,7 +15,6 @@ import compiler.core.Parallel;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
 import compiler.core.TextDigest;
-import compiler.driver.SourceManifestLoader;
 import compiler.modules.ModulePath;
 import platform.HostFiles;
 import platform.Target;

@@ -5,7 +5,7 @@ import compiler.core.Paths;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import compiler.driver.QueryStoreFiles;
+import compiler.query.QueryStoreFiles;
 import compiler.service.LanguageService;
 import platform.HostFiles;
 import runtime.SystemRandom;

@@ -123,7 +123,7 @@ class LintCommand {
 	/** The rule of `[[boundaries]]`, which is a manifest's and not a file's, so no rule group and no `[lint]` table names it. */
 	public static inline final BOUNDARIES = "boundaries";
 
-	static final WORKSPACE_TYPED_RULES = compiler.driver.CompilerServerProtocol.PROJECT_LINT_RULES;
+	static final WORKSPACE_TYPED_RULES = compiler.service.TypedLintRules.PROJECT_LINT_RULES;
 
 	/**
 	 * Lints the files `arguments` names. `typedRules` runs a typed rule on the expanded files and returns its status: the

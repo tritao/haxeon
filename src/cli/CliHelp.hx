@@ -1,7 +1,7 @@
 package cli;
 
 import cli.diagnostics.AllocationReport;
-import compiler.driver.CompilerServerProtocol;
+import compiler.service.TypedLintRules;
 import project.PackageManifest.LintManifest;
 
 private typedef CommandHelp = {
@@ -507,7 +507,7 @@ class CliHelp {
 		return null;
 	}
 
-	/** Builds `haxeon lint --help` details dynamically from `LintManifest` and `CompilerServerProtocol.LINT_RULES`. */
+	/** Builds `haxeon lint --help` details dynamically from `LintManifest` and `TypedLintRules.LINT_RULES`. */
 	static function lintDetails():Array<String> {
 		inline function fixableOf(group:Array<String>):Array<String>
 			return [for (rule in group) if (LintManifest.FIXABLE_RULES.indexOf(rule) >= 0) rule];
@@ -547,7 +547,7 @@ class CliHelp {
 		lines.push("                               unless --only leaves it out; with no FILE, for the current directory's project");
 		lines.push("  --exclude RULE[,RULE...]     Remove named rules or groups from the selected set (repeatable)");
 		lines = lines.concat(wrapWords("  --no-server                  ", "                               ",
-			"Run " + formatEnglishList(CompilerServerProtocol.LINT_RULES)
+			"Run " + formatEnglishList(TypedLintRules.LINT_RULES)
 			+ " in a process of their own, not in the compile server haxeon check keeps for the files' project or, with --workspace, the one the workspace's "
 			+ "lints keep; unreachable and missing-import too, with --workspace"));
 		lines = lines.concat([

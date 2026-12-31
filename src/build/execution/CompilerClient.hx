@@ -8,12 +8,12 @@ import compiler.core.TextDigest;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.CompilerServerRequest;
 import compiler.driver.CompilerServerProtocol.CompilerServerResponse;
-import compiler.driver.CompilerServerProtocol.EditorAnalysis;
-import compiler.driver.CompilerServerProtocol.EditorAnswer;
-import compiler.driver.CompilerServerProtocol.EditorQuery;
-import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
+import compiler.service.EditorMessages.EditorAnalysis;
+import compiler.service.EditorMessages.EditorAnswer;
+import compiler.service.EditorMessages.EditorQuery;
+import compiler.service.EditorMessages.ServedDiagnostic;
 import compiler.driver.CompilerServerResponses;
-import compiler.driver.ResponseFile;
+import compiler.core.ResponseFile;
 import platform.BuildOutput;
 import platform.HostFiles;
 import platform.HostSystem;
@@ -833,7 +833,7 @@ class CompilerClient {
 	}
 
 	/**
-	 * Answers an editor's query (`CompilerServerProtocol.EditorQueryKind`) in the session `link` names
+	 * Answers an editor's query (`EditorMessages.EditorQueryKind`) in the session `link` names
 	 * (`CompilerServerProtocol.Query`), as `analyzeInCheckSession` analyses in it. Null when none answers or `token` is cancelled
 	 * first; an answer whose `loaded` is false says the session's program has not loaded the file.
 	 */

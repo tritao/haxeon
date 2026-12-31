@@ -1,11 +1,11 @@
-package compiler.driver;
+package compiler.compilation;
 
 import compiler.CompilerBase;
 import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import compiler.driver.CompilerRequest.PackageSourceRoot;
 import compiler.modules.ModulePath;
+import compiler.modules.PackageSourceRoot;
 
 /** A source root as every file under it is matched: its canonical path with a trailing slash, and the package its files belong to, if any. */
 private typedef ResolvedRoot = {
@@ -104,7 +104,7 @@ class SourcePlacer {
 }
 
 /** Loads a deterministic explicit source manifest into a compiler instance. */
-@:allow(compiler.driver.SourcePlacer)
+@:allow(compiler.compilation.SourcePlacer)
 class SourceManifestLoader {
 	/**
 	 * `dependencyRoots`: the roots whose files are a dependency's, package code (`ModuleState.packageCode`). `places`, a session's,

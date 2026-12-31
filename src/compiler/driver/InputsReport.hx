@@ -1,11 +1,11 @@
 package compiler.driver;
 
+import compiler.compilation.SourceManifestLoader.SourcePlaces;
 import compiler.core.DiskFiles;
 import compiler.core.EmbeddedText.EmbeddedInput;
 import compiler.core.InputsLine;
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import compiler.driver.SourceManifestLoader.SourcePlaces;
 import compiler.modules.ModuleState;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;

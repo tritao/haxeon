@@ -7,7 +7,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
-import compiler.driver.CompilerServerProtocol.FileLint;
+import compiler.service.EditorMessages.FileLint;
 import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
 import editor.lsp.DocumentStore.LspDocument;

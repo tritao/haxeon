@@ -1,7 +1,7 @@
 package editor.lsp;
 
 import compiler.core.InternalError;
-import compiler.driver.CompilerServerProtocol.ServedRange;
+import compiler.service.EditorMessages.ServedRange;
 import editor.lsp.DocumentStore.LspDocument;
 import runtime.DynamicAccess;
 

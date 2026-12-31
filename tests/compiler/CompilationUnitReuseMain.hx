@@ -636,7 +636,7 @@ class CompilationUnitReuseMain {
 		CompilerDriver.compile(request, _ -> {}, session);
 		assert(session.saveQueryStore(request), "initial project save failed");
 		var directory = Paths.join([store, HostFiles.readDirectory(store)[0]]);
-		var first = compiler.driver.QueryStoreFiles.read(directory);
+		var first = compiler.query.QueryStoreFiles.read(directory);
 
 		// A cache miss exports a filtered snapshot and renumbers objects while the project store still has the old numbers.
 		FileTree.removeAll(cache).unwrap();
@@ -645,7 +645,7 @@ class CompilationUnitReuseMain {
 		var edited = HostFiles.readBytes(output);
 		assert(HostFiles.exists(Paths.join([cache, "stdlib"])), "edit must repopulate the unit cache");
 		assert(session.saveQueryStore(request), "edited project save failed");
-		var next = compiler.driver.QueryStoreFiles.read(directory);
+		var next = compiler.query.QueryStoreFiles.read(directory);
 		assert(next.tip != first.tip && next.segments.length == 1, "unit export must force a fresh project baseline");
 
 		FileTree.removeAll(cache).unwrap();

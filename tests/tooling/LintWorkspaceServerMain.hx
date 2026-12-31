@@ -2,6 +2,7 @@ import compiler.core.Paths;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.LintedFile;
 import compiler.driver.CompilerServerResponses;
+import compiler.service.TypedLintRules;
 import lint.LintCompilers;
 import lint.TypedLint;
 import lint.TypedLint.TypedLintReport;
@@ -81,7 +82,7 @@ class LintWorkspaceServerMain {
 		while (!HostFiles.exists(state) && Clock.unixTime() < deadline)
 			Clock.sleep(0.01);
 
-		agree("a new server", state, base, workspace, names, "Loose.hx:4:", CompilerServerProtocol.PROJECT_LINT_RULES);
+		agree("a new server", state, base, workspace, names, "Loose.hx:4:", TypedLintRules.PROJECT_LINT_RULES);
 		agree("a warm server", state, base, workspace, names, "Loose.hx:4:");
 
 		// The findings of an edited file are read at their new lines, and those of what depends on it are typed again.

@@ -39,9 +39,9 @@ class AotCompiler {
 
 	/**
 	 * The files and directories of the compiler's sources whose text `haxeon --help` and `--version` print: the CLI, the
-	 * project settings the help lists (lint rules and groups) and the lint rules the compiler server runs.
+	 * project settings the help lists (lint rules and groups) and the lint rules that need the compiler.
 	 */
-	public static final INFORMATION_SOURCES = ["cli", "project", "compiler/driver/CompilerServerProtocol.hx"];
+	public static final INFORMATION_SOURCES = ["cli", "project", "compiler/service/TypedLintRules.hx"];
 
 	/**
 	 * Whether `program` says, once, that the executable is stale and the compiler runs on the VM instead (`staleNotice`). The CLI

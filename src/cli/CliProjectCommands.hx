@@ -12,7 +12,7 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
 import compiler.core.UsageError;
-import compiler.driver.Verbosity;
+import compiler.core.Verbosity;
 import platform.BuildOutput;
 import platform.HostFiles;
 import platform.Target;

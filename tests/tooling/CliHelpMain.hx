@@ -1,6 +1,7 @@
 import build.AotCompiler;
 import compiler.core.Paths;
 import compiler.driver.CompilerServerProtocol;
+import compiler.service.TypedLintRules;
 import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessRunner;
@@ -76,7 +77,7 @@ class CliHelpMain {
 			if (!isFixable && inFixSection)
 				throw 'haxeon lint --help (--fix) lists non-fixable rule "$rule"';
 		}
-		for (rule in CompilerServerProtocol.LINT_RULES)
+		for (rule in TypedLintRules.LINT_RULES)
 			if (!containsRuleToken(noServerSection, rule))
 				throw 'haxeon lint --help (--no-server) is missing server lint rule "$rule"';
 	}
@@ -111,11 +112,11 @@ class CliHelpMain {
 		]),
 			help = Paths.join([home, "src", "cli", "CliHelp.hx"]),
 			stamp = AotCompiler.stamp(home);
-		for (directory in ["src/cli/nested", "src/project", "src/compiler/driver", "bin"])
+		for (directory in ["src/cli/nested", "src/project", "src/compiler/service", "bin"])
 			HostFiles.createDirectory(Paths.join([home, directory]));
 		HostFiles.writeText(Paths.join([home, "haxeon-sdk.toml"]), 'source = "$home"\n');
 		HostFiles.writeText(help, "a");
-		HostFiles.writeText(Paths.join([home, "src", "compiler", "driver", "CompilerServerProtocol.hx"]), "a");
+		HostFiles.writeText(Paths.join([home, "src", "compiler", "service", "TypedLintRules.hx"]), "a");
 		function expect(current:Bool, when:String):Void
 			if (AotCompiler.informationCurrent(home) != current)
 				throw 'informationCurrent should be $current $when';
@@ -124,7 +125,7 @@ class CliHelpMain {
 		Clock.sleep(1.1);
 		HostFiles.writeText(stamp, "digest\n");
 		expect(true, "with a stamp newer than every source");
-		HostFiles.writeText(Paths.join([home, "src", "compiler", "driver", "Other.hx"]), "a");
+		HostFiles.writeText(Paths.join([home, "src", "compiler", "service", "Other.hx"]), "a");
 		expect(true, "after an edit outside the printed sources");
 		HostFiles.writeText(help, "b");
 		expect(false, "after an edit to the help");

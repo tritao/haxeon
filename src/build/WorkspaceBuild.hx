@@ -80,7 +80,7 @@ class WorkspaceBuild {
 			resolve:(String) -> ResolvedProject, home:String,
 			defines:Array<String>, checkOnly:Bool = false,
 			warningsAsErrors:Bool = false, ?warnings:Array<compiler.WarningRule>,
-			?style:compiler.driver.ReportStyle):LoweredWorkspace {
+			?style:compiler.core.ReportStyle):LoweredWorkspace {
 		var environment = new BuildEnvironment(workspace.root, workspace.buildRoot, BuildProfile.Debug),
 			resolvedMembers:Array<{member:WorkspaceProject, project:ResolvedProject}> = [];
 		for (member in projects) {

@@ -1,6 +1,7 @@
 package compiler.driver;
 
 import compiler.core.DiskFiles;
+import compiler.core.Verbosity;
 import std.time.Clock;
 import compiler.Compiler.CompileResult;
 import compiler.abi.AbiChangeSchema;

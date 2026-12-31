@@ -1,10 +1,11 @@
 package compiler.driver;
 
+import compiler.compilation.SourceManifestLoader.SourcePlaces;
 import compiler.core.Diagnostic;
+import compiler.core.DiagnosticFormat;
 import compiler.core.DiskFiles;
 import compiler.core.Paths;
 import compiler.core.Source.SourceSpan;
-import compiler.driver.SourceManifestLoader.SourcePlaces;
 import std.text.StringBuilder;
 import std.text.Utf16;
 

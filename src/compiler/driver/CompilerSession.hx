@@ -1,7 +1,14 @@
 package compiler.driver;
 
+import compiler.compilation.SourceManifestLoader;
+import compiler.compilation.SourceManifestLoader.SourcePlacer;
+import compiler.compilation.SourceManifestLoader.SourcePlaces;
+import compiler.core.DiagnosticFormat;
 import compiler.core.DiskFiles;
 import compiler.core.ErrorStream;
+import compiler.core.Verbosity;
+import compiler.modules.PackageSourceRoot;
+import compiler.query.QueryStoreFiles;
 import std.process.Environment;
 import std.process.OperatingSystem;
 import compiler.Compiler;
@@ -20,7 +27,8 @@ import compiler.core.Paths;
 import compiler.core.WasmHostFfi;
 import compiler.driver.CompilerRequest.CompileSessionMode;
 import compiler.driver.CompilerRequest.QueryStoreMode;
-import compiler.driver.CompilerServerProtocol.SourceOverlay;
+import compiler.service.EditorMessages.EditorAnalysis;
+import compiler.service.EditorMessages.SourceOverlay;
 import compiler.driver.LiveRefusal;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.ffi.FfiRegistry.FfiInterfaceSource;
@@ -82,7 +90,7 @@ class CompilerSession {
 	 * Where the manifest's files were placed (`SourceManifestLoader.load`), for the same roots: the configuration names them. The
 	 * manifest itself is not the configuration: a file added to it or gone from it changes the program as an edit does.
 	 */
-	public var sourcePlaces(default, null) = new SourceManifestLoader.SourcePlaces();
+	public var sourcePlaces(default, null) = new SourcePlaces();
 
 	/** The inputs report's rows, kept for the next build's report (`InputsReport`). */
 	public var inputsReport(default, null) = new InputsReport();
@@ -214,7 +222,7 @@ class CompilerSession {
 		descriptors = new DescriptorFiles();
 		requestSources = [];
 		sourceReads = [];
-		sourcePlaces = new SourceManifestLoader.SourcePlaces();
+		sourcePlaces = new SourcePlaces();
 		inputsReport = new InputsReport();
 	}
 
@@ -1131,7 +1139,7 @@ class CompilerSession {
 		// bypasses SourceManifestLoader.load, so restore those mappings from the verified texts.
 		if (stored != null && stored.warnings.length > 0 && request.diagnosticFormat == DiagnosticFormat.Full
 			&& request.editorAnalysis == null) {
-			var placer = new SourceManifestLoader.SourcePlacer(request.roots, request.packageRoots,
+			var placer = new SourcePlacer(request.roots, request.packageRoots,
 				request.dependencyRoots);
 			for (path in request.paths) {
 				var source = stored.checked.get(Paths.key(DiskFiles.absolutePath(path)));
@@ -1179,7 +1187,7 @@ class CompilerSession {
 	static function writeFfiSource(out:JsonWriter, path:String, text:String):Void
 		out.beginObject().name("path").string(path).name("text").string(text).endObject();
 
-	static function writeSourceRoots(out:JsonWriter, roots:Array<CompilerRequest.PackageSourceRoot>):Void {
+	static function writeSourceRoots(out:JsonWriter, roots:Array<PackageSourceRoot>):Void {
 		out.beginArray();
 		for (root in roots)
 			out.beginObject().name("packageName").string(root.packageName).name("path").string(root.path).endObject();
@@ -1326,7 +1334,7 @@ private class CheckedEditorSnapshot extends Compiler {
 		options = request.options;
 	}
 
-	public static function of(request:CompilerRequest, analysis:CompilerServerProtocol.EditorAnalysis,
+	public static function of(request:CompilerRequest, analysis:EditorAnalysis,
 			stored:StoredBuild):Null<CheckedEditorSnapshot> {
 		for (overlay in analysis.overlays) {
 			var source = stored.checked.get(Paths.key(overlay.path));

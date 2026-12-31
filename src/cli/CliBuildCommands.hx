@@ -31,7 +31,7 @@ import cli.live.WatchRun.WatchChange;
 import cli.live.WatchRun.WatchProfiling;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
-import compiler.driver.Verbosity;
+import compiler.core.Verbosity;
 import std.bytes.Bytes;
 import compiler.core.Paths;
 import platform.BuildOutput;

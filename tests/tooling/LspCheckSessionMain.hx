@@ -6,11 +6,11 @@ import compiler.core.DynamicJson;
 import compiler.core.Parallel;
 import compiler.core.Paths;
 import compiler.driver.CompilerServerProtocol;
-import compiler.driver.CompilerServerProtocol.EditorAnswer;
-import compiler.driver.CompilerServerProtocol.EditorQueryKind;
-import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
-import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import compiler.driver.CompilerServerResponses;
+import compiler.service.EditorMessages.EditorAnswer;
+import compiler.service.EditorMessages.EditorQueryKind;
+import compiler.service.EditorMessages.ServedDiagnostic;
+import compiler.service.EditorMessages.SourceOverlay;
 import compiler.service.LanguageService;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
@@ -573,7 +573,7 @@ class LspCheckSessionMain {
 	}
 
 	/** `ranges` are `expected`, a file and a line each, in any order. */
-	static function expectRanges(label:String, ranges:Null<Array<compiler.driver.CompilerServerProtocol.ServedRange>>,
+	static function expectRanges(label:String, ranges:Null<Array<compiler.service.EditorMessages.ServedRange>>,
 			expected:Array<{path:String, line:Int}>):Void {
 		var given = ranges == null ? [] : [for (range in ranges) range.path + ":" + range.startLine],
 			wanted = [for (entry in expected) entry.path + ":" + entry.line];

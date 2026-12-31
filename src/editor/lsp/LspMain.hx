@@ -1,8 +1,8 @@
 package editor.lsp;
 
+import compiler.compilation.ProcessMemory;
 import compiler.core.DiskFiles;
 import compiler.core.InternalError;
-import compiler.driver.ProcessMemory;
 import runtime.NumberText;
 import std.bytes.Bytes;
 import std.io.BufferedReader;

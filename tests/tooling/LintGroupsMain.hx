@@ -2,7 +2,7 @@ import cli.CliHelp;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
-import compiler.driver.CompilerServerProtocol;
+import compiler.service.TypedLintRules;
 import lint.CatchCleanupDeferLint;
 import lint.CatchStringLint;
 import lint.LintCommand;
@@ -861,7 +861,7 @@ class LintGroupsMain {
 		for (rule in LintManifest.FIXABLE_RULES)
 			if (!fixSection.contains(rule))
 				throw new Exception('CliHelp lint --fix is missing fixable rule "$rule"');
-		for (rule in CompilerServerProtocol.LINT_RULES)
+		for (rule in TypedLintRules.LINT_RULES)
 			if (!noServerSection.contains(rule))
 				throw new Exception('CliHelp lint --no-server is missing server rule "$rule"');
 	}

@@ -1,9 +1,9 @@
 package cli;
 
+import compiler.core.DiagnosticFormat;
+import compiler.core.ReportStyle;
 import compiler.core.UsageError;
-import compiler.driver.DiagnosticFormat;
-import compiler.driver.ReportStyle;
-import compiler.driver.Verbosity;
+import compiler.core.Verbosity;
 import platform.Target;
 import runtime.NumberText;
 import std.fs.Files;

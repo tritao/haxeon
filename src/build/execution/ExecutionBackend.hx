@@ -12,7 +12,7 @@ interface ExecutionBackend {
 
 class ExecutionBackendFactory {
 	public static function create(environment:build.BuildEnvironment, jobs:Int, ?print:(String) -> Void,
-			?session:build.BuildSession, ?verbosity:compiler.driver.Verbosity,
+			?session:build.BuildSession, ?verbosity:compiler.core.Verbosity,
 			saveDigests:Bool = true):ExecutionBackend {
 		var requested = Environment.variable("HAXEON_EXECUTOR");
 		if (requested == null || requested == "" || requested == "native")

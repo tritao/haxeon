@@ -1,6 +1,6 @@
+import compiler.compilation.SourceManifestLoader;
 import compiler.core.Paths;
-import compiler.driver.CompilerRequest.PackageSourceRoot;
-import compiler.driver.SourceManifestLoader;
+import compiler.modules.PackageSourceRoot;
 import std.fs.Files;
 
 /** A source file belongs to the same module however the file and its root are written. */

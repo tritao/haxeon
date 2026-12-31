@@ -1,10 +1,13 @@
 package compiler.driver;
 
+import compiler.compilation.ProcessMemory;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.DiagnosticFormat;
 import compiler.core.DiskFiles;
 import compiler.core.ErrorStream;
+import compiler.core.ResponseFile;
 import compiler.core.UsageError;
-import compiler.driver.DiagnosticFormat;
+import compiler.core.Verbosity;
 import std.io.Stdio;
 import std.process.Environment;
 import std.text.StringBuilder;

@@ -5,7 +5,7 @@ import cli.ProfileCapture;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import compiler.driver.Verbosity;
+import compiler.core.Verbosity;
 import platform.Console;
 import platform.FileStatus;
 import platform.HostFiles;

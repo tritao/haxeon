@@ -48,13 +48,13 @@ import cli.live.WatchRun;
 import compiler.core.DynamicJson;
 import compiler.core.InputsLine;
 import compiler.core.Paths;
+import compiler.core.ReportStyle;
+import compiler.core.ResponseFile;
 import compiler.core.UsageError;
+import compiler.core.Verbosity;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerResponses;
-import compiler.driver.ReportStyle;
-import compiler.driver.ResponseFile;
-import compiler.driver.Verbosity;
 import driver.NamedMains;
 import lint.LintCommand;
 import platform.BuildOutput;
@@ -1832,7 +1832,7 @@ class BuildSystemMain {
 					default:
 						return null;
 				}
-			}, compiler.driver.Verbosity.Minimal);
+			}, compiler.core.Verbosity.Minimal);
 		expect(status == 0, "the watched app exits normally");
 		expect(builds.length == 3, 'every save made during a build is built: ${builds.length} builds for 3 saves');
 		expect(builds[2] == HostFiles.readText(source), "the last build saw the last save");

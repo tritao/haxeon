@@ -12,17 +12,18 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
-import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.LintedFile;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
 import compiler.modules.ModulePath;
+import compiler.modules.PackageSourceRoot;
 import compiler.semantic.AliasTable.ModuleNamespaceUse;
 import compiler.service.FunctionLambdas;
 import compiler.service.LanguageService;
 import compiler.service.SharedMutableStatics;
 import compiler.service.SourceEdits;
+import compiler.service.TypedLintRules;
 import compiler.service.TypedSharedMutableStatics;
 import compiler.service.UndisposedFields;
 import compiler.service.UnreachableFunctions.UnreachableAnalysis;
@@ -282,7 +283,7 @@ class TypedLint {
 	}
 
 	/**
-	 * Runs a read-only typed lint rule (`CompilerServerProtocol.PROJECT_LINT_RULES`) across every project declared in
+	 * Runs a read-only typed lint rule (`TypedLintRules.PROJECT_LINT_RULES`) across every project declared in
 	 * `workspaceFile`, printing findings sorted by file and line, and returns 1 when any finding or typing error occurred.
 	 */
 	public static function runWorkspace(rule:String, workspaceFile:String, filterPaths:Array<String>, base:String,
@@ -305,8 +306,8 @@ class TypedLint {
 	 */
 	public static function findWorkspace(rule:String, workspaceFile:String, filterPaths:Array<String>, base:String,
 			stdlib:String = "stdlib", ?policyFile:String, shareTyping = true, ?warm:LintCompilers):TypedLintReport {
-		if (CompilerServerProtocol.PROJECT_LINT_RULES.indexOf(rule) < 0)
-			throw new InternalError('Rule "$rule" does not support --workspace (supported: ${CompilerServerProtocol.PROJECT_LINT_RULES.join(", ")})');
+		if (TypedLintRules.PROJECT_LINT_RULES.indexOf(rule) < 0)
+			throw new InternalError('Rule "$rule" does not support --workspace (supported: ${TypedLintRules.PROJECT_LINT_RULES.join(", ")})');
 		var lint = new TypedLint(rule, stdlib);
 		lint.quiet = warm != null;
 		var workspace = WorkspaceManifest.load(workspaceFile),
@@ -346,7 +347,7 @@ class TypedLint {
 	 */
 	public static function findFiles(rule:String, files:Array<LintedFile>, stdlib:String,
 			?warm:LintCompilers):TypedLintReport {
-		if (CompilerServerProtocol.WORKSPACE_LINT_RULES.indexOf(rule) < 0)
+		if (TypedLintRules.WORKSPACE_LINT_RULES.indexOf(rule) < 0)
 			throw new InternalError('Rule "$rule" is not one a server lints across projects');
 		// It judges a file by every project that owns it, so each is typed whole.
 		if (rule == "unreachable")
@@ -664,7 +665,7 @@ class TypedLint {
 	}
 
 	/**
-	 * What `find` reports for `rule`, one a compile server lints (`CompilerServerProtocol.LINT_RULES`), over `files`, sources of
+	 * What `find` reports for `rule`, one a compile server lints (`TypedLintRules.LINT_RULES`), over `files`, sources of
 	 * the program in `session`: the warm compiler of a server's session (`CompilerSession`), prepared as a check of the files'
 	 * project prepares it, so what that check typed is not typed again. One analysis types the program from its `entry` with each
 	 * file's module a root, as `analyzeTogether` types a configuration's files, and requires the entry as the check does, so it is

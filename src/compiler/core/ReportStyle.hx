@@ -1,6 +1,4 @@
-package compiler.driver;
-
-import compiler.driver.DiagnosticFormat;
+package compiler.core;
 
 /**
  * How a compile presents what it says (`--verbosity=`, `--diagnostic-format=`, `--color=`, `--diagnostic-directory=`). A build

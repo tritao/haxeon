@@ -138,7 +138,7 @@ class CliDocAndFormatCommands {
 	}
 
 	/**
-	 * Lints `files` with `rule`, a rule a compile server lints (`CompilerServerProtocol.LINT_RULES`), in the session `haxeon check`
+	 * Lints `files` with `rule`, a rule a compile server lints (`TypedLintRules.LINT_RULES`), in the session `haxeon check`
 	 * keeps for their project: the project is built as the check builds it, and the check's compile server, started as the check
 	 * starts it when none runs, lints in place of checking (`CompilerClient.lint`), so what the last check or lint typed is not
 	 * typed again. The files must all be sources of one host program: the nearest haxeon.toml above each is the
@@ -147,7 +147,7 @@ class CliDocAndFormatCommands {
 	 * project does not build: the command then lints in a process of its own (`LintMain`), which finds each file's project.
 	 */
 	public static function lintInCheckServer(rule:String, files:Array<String>):Null<Int> {
-		if (compiler.driver.CompilerServerProtocol.LINT_RULES.indexOf(rule) < 0 || files.length == 0)
+		if (compiler.service.TypedLintRules.LINT_RULES.indexOf(rule) < 0 || files.length == 0)
 			return null;
 		var manifest:Null<String> = null;
 		for (file in files) {
@@ -198,8 +198,8 @@ class CliDocAndFormatCommands {
 	public static function workspaceLint(rule:String, workspaceFile:String, files:Null<Array<String>>,
 			paths:Array<String>,
 			policy:Null<String>):Null<compiler.driver.CompilerServerProtocol.WorkspaceLintRequest> {
-		var rules = files == null ? compiler.driver.CompilerServerProtocol.PROJECT_LINT_RULES
-			: compiler.driver.CompilerServerProtocol.WORKSPACE_LINT_RULES;
+		var rules = files == null ? compiler.service.TypedLintRules.PROJECT_LINT_RULES
+			: compiler.service.TypedLintRules.WORKSPACE_LINT_RULES;
 		if (rules.indexOf(rule) < 0)
 			return null;
 		var cwd = Files.workingDirectory().toString(),

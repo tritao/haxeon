@@ -4,6 +4,7 @@ import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
+import compiler.modules.PackageSourceRoot;
 import platform.HostFiles;
 import platform.Target;
 import platform.TargetLayout;

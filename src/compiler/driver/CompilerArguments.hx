@@ -2,12 +2,13 @@ package compiler.driver;
 
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.core.DiagnosticFormat;
 import compiler.core.DiskFiles;
 import compiler.core.UsageError;
+import compiler.core.Verbosity;
 import compiler.driver.CompilerRequest.CompileSessionMode;
-import compiler.driver.CompilerRequest.PackageSourceRoot;
 import compiler.driver.CompilerRequest.QueryStoreMode;
-import compiler.driver.DiagnosticFormat;
+import compiler.modules.PackageSourceRoot;
 
 /** Parses and validates the stable command-line build interface. */
 class CompilerArguments {

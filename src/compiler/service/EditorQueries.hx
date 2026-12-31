@@ -2,16 +2,16 @@ package compiler.service;
 
 import compiler.core.Diagnostic;
 import compiler.core.Source.SourceSpan;
-import compiler.driver.CompilerServerProtocol.EditorAnswer;
-import compiler.driver.CompilerServerProtocol.EditorQuery;
-import compiler.driver.CompilerServerProtocol.EditorQueryKind;
-import compiler.driver.CompilerServerProtocol.ServedCompletionItem;
-import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
-import compiler.driver.CompilerServerProtocol.ServedEdit;
-import compiler.driver.CompilerServerProtocol.ServedHierarchyItem;
-import compiler.driver.CompilerServerProtocol.ServedRange;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
+import compiler.service.EditorMessages.EditorAnswer;
+import compiler.service.EditorMessages.EditorQuery;
+import compiler.service.EditorMessages.EditorQueryKind;
+import compiler.service.EditorMessages.ServedCompletionItem;
+import compiler.service.EditorMessages.ServedDiagnostic;
+import compiler.service.EditorMessages.ServedEdit;
+import compiler.service.EditorMessages.ServedHierarchyItem;
+import compiler.service.EditorMessages.ServedRange;
 
 /**
  * Answers an editor's queries (`CompilerServerProtocol.Query`) in the compiler of a build session, the one `haxeon check` keeps

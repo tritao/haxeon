@@ -65,7 +65,8 @@ boundary, linear-memory and collector contracts, GC target, and test commands.
 
 `compiler.core` (`src/compiler/core`) is the bottom of the compiler: source files and spans (`Source`), diagnostics
 (`Diagnostic`, `NameMarker`), qualified names, provider operations (`Provides`), preallocated arrays, request cancellation
-(`CancellationToken`, `CancellationError`) and the allocation and IR pass meters. Every other compiler package may import it, and it
+(`CancellationToken`, `CancellationError`), how a compile presents what it says (`Verbosity`, `DiagnosticFormat`, `ReportStyle`),
+`@FILE` arguments (`ResponseFile`) and the allocation and IR pass meters. Every other compiler package may import it, and it
 imports nothing else from the compiler.
 
 The main path is `core` → `syntax` → the front end (`types`, `semantic`, `modules`, `runtime`
@@ -80,6 +81,11 @@ no longer imports HashLink lowering. The exceptions that remain: `ir` imports
 `semantic.SemanticAssembly` and `modules.CodeIdentityTable` import `compilation.CompilationContext`, which refers back to the root
 `Compiler`; `runtime.CompilerIntrinsics` also names types declared beside the root `Compiler`; and
 `syntax.Parser` calls `types.analysis.LocalBindingChecker`, a `BindingWalker` subclass.
+
+`compiler.driver` is for running the compiler as a command or a server. `src/build` and the language server take only its two
+ways of talking to a compiler process (`CompilerServerProtocol` with its response reader, and `CompilerBatch`), and the browser's
+language server takes nothing of it; `tests/tooling/BackendBoundary.hx` checks this. A value or utility that a host of the
+compiler also needs belongs in a lower package.
 
 `compiler.formatter` and `compiler.doc` sit beside this chain. The language service uses the formatter;
 the editor and API documentation share the documentation model.
@@ -132,15 +138,15 @@ Packages of `src/compiler/`, bottom layer first:
 | `ffi` | C and C++ header import through clang, HXI, projections, the C header emitter. |
 | `ir` | The SSA IR, `IrGenerator`, the whole-program passes and `IrPipeline`, the inliner, the verifier, the IR codec. |
 | `abi` | Descriptions of every runtime-visible declaration (`RuntimeAbi`) and `PatchPlanner`, which decides whether an edit can patch or needs a reload. |
-| `query` | Session queries and dependency tracking (`QueryDatabase`, `ReadFilter`), persistent results (`QueryStore`, `StoredBackendUnits`). |
+| `query` | Session queries and dependency tracking (`QueryDatabase`, `ReadFilter`), persistent results (`QueryStore`, `StoredBackendUnits`) and their directory on disk (`QueryStoreFiles`). |
 | `backend` | The `Backend` interface, target parsing (`BackendTargets`) and the linear-memory contract. |
 | `backend/hl` | HashLink lowering (`lower/`), incremental assembly (`incremental/`), module sections and patches (`HlSectionWriter`, `HlSectionPatch`), persistence (`persistence/`). |
 | `backend/c` | C source emission (`HlcModule`, `HlcFunctionLower`) and build manifests. |
 | `backend/wasm` | Wasm lowering, linear memory (`linear/`, `wasm32`) and GC (`gc/`, `wasm-gc`). |
-| `compilation` | One build: `CompilationPipeline`, `FrontendCompilation`, backend sessions, candidate and publication transactions. |
+| `compilation` | One build: `CompilationPipeline`, `FrontendCompilation`, backend sessions, candidate and publication transactions. Also what hosts of a build share: loading a source manifest (`SourceManifestLoader`), a compiler process's collector policy (`ProcessMemory`), a live module's recorded history (`LiveHistoryFile`). |
 | root | `Compiler`, the session that holds the last successful build, and `Frontend`, a stateless path from source text to IR. |
-| `service` | The language service, the REPL, and the import lints. |
-| `driver` | One-shot compiler, `CompilerDriver`, `CompilerSession`, query store files and `CompilerServerProtocol`, shared with the server in `src/cli/`. |
+| `service` | The language service, the REPL, the import lints, and what an editor asks of a check's session (`EditorMessages`). |
+| `driver` | The command line and server: one-shot compiler, `CompilerDriver`, `CompilerSession`, the compiler's arguments and `CompilerServerProtocol`, shared with the server in `src/cli/`. |
 | `formatter`, `doc` | Source formatting; documentation comments, API model, JSON writer and coverage checks. |
 
 The rest of the repository:

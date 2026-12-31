@@ -1,6 +1,7 @@
-package compiler.driver;
+package compiler.compilation;
 
 import compiler.core.Parallel;
+import compiler.query.QueryStoreFiles;
 import runtime.NumberText;
 import std.io.Stdio;
 import std.memory.Collector;

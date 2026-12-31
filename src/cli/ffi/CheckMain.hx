@@ -1,7 +1,7 @@
 package cli.ffi;
 
 import compiler.core.InternalError;
-import compiler.driver.ResponseFile;
+import compiler.core.ResponseFile;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiValidator;

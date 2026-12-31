@@ -1,4 +1,4 @@
-package compiler.driver;
+package compiler.query;
 
 import compiler.core.DiskFiles;
 import compiler.core.Paths;

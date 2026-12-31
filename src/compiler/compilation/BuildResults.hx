@@ -84,7 +84,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		try {
 			for (path in segments) {
 				var answered:Null<{done:Bool,
-					value:Null<StoredBuild>}> = compiler.driver.QueryStoreFiles.withSegment(path,
+					value:Null<StoredBuild>}> = compiler.query.QueryStoreFiles.withSegment(path,
 					bytes -> {
 						var input = compiler.query.QueryDatabase.storedSection(identity, bytes, KIND);
 						if (input == null)

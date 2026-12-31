@@ -42,7 +42,7 @@ typedef LoweringOptions = {
 	final ?nativeCache:() -> Null<String>;
 	final ?developmentMetadata:Bool;
 	final ?baseline:String;
-	final ?reportStyle:compiler.driver.ReportStyle;
+	final ?reportStyle:compiler.core.ReportStyle;
 	final ?checkOnly:Bool;
 	final ?skipNative:Bool;
 	final ?skipUnsupportedWasmNative:Bool;
@@ -125,7 +125,7 @@ class LoweringContext {
 	public final session:Null<BuildSession>;
 
 	/** How the compiler reports (`--verbosity=`, diagnostics): given when the compile runs, so it never enters the action's fingerprint. */
-	public final reportStyle:compiler.driver.ReportStyle;
+	public final reportStyle:compiler.core.ReportStyle;
 
 	/** Type the program without writing a module (`BuildScope.Check`): the compile is a `--no-output` request with no outputs. */
 	public final checkOnly:Bool;
@@ -180,7 +180,7 @@ class LoweringContext {
 		this.findNativeCache = given.nativeCache;
 		this.developmentMetadata = given.developmentMetadata != false;
 		this.baseline = given.baseline;
-		this.reportStyle = given.reportStyle == null ? compiler.driver.ReportStyle.DEFAULT : given.reportStyle;
+		this.reportStyle = given.reportStyle == null ? compiler.core.ReportStyle.DEFAULT : given.reportStyle;
 		this.checkOnly = given.checkOnly == true;
 		this.skipNative = given.skipNative == true;
 		this.skipUnsupportedWasmNative = given.skipUnsupportedWasmNative == true;

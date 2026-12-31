@@ -1,5 +1,6 @@
 package cli;
 
+import compiler.service.EditorMessages;
 import platform.Console;
 import platform.HostFiles;
 import std.bytes.Bytes;
@@ -28,16 +29,16 @@ import compiler.driver.CompilerMemoryLog;
 import compiler.driver.CompilerRequest;
 import compiler.driver.CompilerRequest.QueryStoreMode;
 import compiler.driver.CompilerServerProtocol;
-import compiler.driver.CompilerServerProtocol.EditorAnalysis;
-import compiler.driver.CompilerServerProtocol.EditorQuery;
+import compiler.service.EditorMessages.EditorAnalysis;
+import compiler.service.EditorMessages.EditorQuery;
 import compiler.driver.CompilerServerProtocol.LintRequest;
-import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
+import compiler.service.EditorMessages.ServedDiagnostic;
 import compiler.driver.CompilerServerProtocol.WorkspaceLintRequest;
 import compiler.driver.CompilerSession;
 import compiler.driver.DiagnosticPrinter;
-import compiler.driver.ProcessMemory;
-import compiler.driver.QueryStoreFiles;
-import compiler.driver.Verbosity;
+import compiler.compilation.ProcessMemory;
+import compiler.query.QueryStoreFiles;
+import compiler.core.Verbosity;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import lint.LintCompilers;
@@ -742,7 +743,7 @@ class CompilerServer {
 							diagnostics.push({
 								start: finding.start,
 								end: finding.end,
-								severity: CompilerServerProtocol.LINT_SEVERITY,
+								severity: EditorMessages.LINT_SEVERITY,
 								code: finding.rule,
 								message: finding.message
 							});
@@ -767,7 +768,7 @@ class CompilerServer {
 		if (!request.noOutput)
 			throw new UsageError("An editor's query prepares its session as a check does: its arguments take --no-output");
 		session.prepare(request, _ -> {});
-		var answer:Null<compiler.driver.CompilerServerProtocol.EditorAnswer> = null;
+		var answer:Null<compiler.service.EditorMessages.EditorAnswer> = null;
 		session.withOverlays(query.overlays, active -> {
 			var state:Null<ModuleState> = null, key = Paths.key(query.file);
 			for (candidate in active.modules)

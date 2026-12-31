@@ -1,4 +1,4 @@
-package compiler.driver;
+package compiler.core;
 
 /** How a compile prints its diagnostics (`--diagnostic-format=`). */
 enum abstract DiagnosticFormat(String) to String {

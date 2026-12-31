@@ -1,4 +1,4 @@
-package compiler.driver;
+package compiler.compilation;
 
 import compiler.core.DiskFiles;
 import std.bytes.Bytes;

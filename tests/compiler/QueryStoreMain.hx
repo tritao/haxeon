@@ -1,6 +1,5 @@
 import compiler.core.InternalError;
 import compiler.core.WideDigest;
-import compiler.driver.QueryStoreFiles;
 import compiler.query.ComputedQueryKind;
 import compiler.query.Digest;
 import compiler.query.QueryDatabase;
@@ -10,6 +9,7 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.QueryStore.QueryValueCodec;
 import compiler.query.QueryStore.StoreUnreadable;
+import compiler.query.QueryStoreFiles;
 import platform.HostFiles;
 import runtime.NumberText;
 import runtime.SystemRandom;

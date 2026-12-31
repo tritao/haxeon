@@ -1,7 +1,7 @@
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import compiler.driver.QueryStoreFiles;
+import compiler.query.QueryStoreFiles;
 import platform.HostFiles;
 import runtime.SystemRandom;
 import std.bytes.Bytes;

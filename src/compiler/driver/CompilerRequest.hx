@@ -1,9 +1,9 @@
 package compiler.driver;
 
-typedef PackageSourceRoot = {
-	final packageName:String;
-	final path:String;
-}
+import compiler.core.DiagnosticFormat;
+import compiler.core.Verbosity;
+import compiler.modules.PackageSourceRoot;
+import compiler.service.EditorMessages.EditorAnalysis;
 
 /** What a compile server does with the session its last requests built (`--session=`). */
 enum abstract CompileSessionMode(String) to String {
@@ -29,7 +29,7 @@ enum QueryStoreMode {
 
 typedef CompilerRequest = {
 	/** Only present on a decoded Analyze request, never supplied by command-line flags. */
-	final ?editorAnalysis:CompilerServerProtocol.EditorAnalysis;
+	final ?editorAnalysis:EditorAnalysis;
 	final target:String;
 	/** Build mode controls metadata required by development tools. */
 	final buildMode:String;

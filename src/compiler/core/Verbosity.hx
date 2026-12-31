@@ -1,4 +1,4 @@
-package compiler.driver;
+package compiler.core;
 
 /**
  * How much a build says (`haxeon build -v LEVEL`, the compiler's `--verbosity=LEVEL`). Each level prints what the ones before

@@ -1,6 +1,6 @@
 package cli;
 
-import compiler.driver.ResponseFile;
+import compiler.core.ResponseFile;
 import lint.TypedLint;
 import platform.Console;
 import std.fs.Files;
@@ -60,7 +60,7 @@ class LintMain {
 			return TypedLint.runWorkspace(rest[0], workspace, rest.slice(1), Files.workingDirectory().toString(),
 				stdlib, policy);
 		}
-		if (projects && !fix && compiler.driver.CompilerServerProtocol.WORKSPACE_LINT_RULES.indexOf(rest[0]) >= 0)
+		if (projects && !fix && compiler.service.TypedLintRules.WORKSPACE_LINT_RULES.indexOf(rest[0]) >= 0)
 			return TypedLint.runFiles(rest[0], rest.slice(1), Files.workingDirectory().toString(), stdlib);
 		return TypedLint.run(rest[0], rest.slice(1), Files.workingDirectory().toString(), stdlib, fix);
 	}

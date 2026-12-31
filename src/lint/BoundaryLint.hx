@@ -5,6 +5,7 @@ import build.BuildEnvironment.BuildProfile;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Paths;
 import compiler.modules.ModuleReachability;
+import compiler.modules.PackageSourceRoot;
 import lint.SharedLint.LintMember;
 import lint.SharedLint.LintSource;
 import platform.HostFiles;

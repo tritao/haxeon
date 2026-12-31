@@ -6,7 +6,7 @@ import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
-import compiler.driver.Verbosity;
+import compiler.core.Verbosity;
 import platform.BuildOutput;
 import platform.HostFiles;
 import platform.ProcessRunner;

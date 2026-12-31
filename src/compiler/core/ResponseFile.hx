@@ -1,4 +1,4 @@
-package compiler.driver;
+package compiler.core;
 
 import compiler.core.DiskFiles;
 import compiler.core.UsageError;
