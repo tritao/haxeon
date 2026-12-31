@@ -168,6 +168,8 @@ class ServerBodyEditWarmMain {
 			interactions(check, failures);
 			buildsAfterAnalysis(check, failures);
 			keepsHelpersAfterAnalysis(check, failures);
+			keepsPurityAfterAnalysis(check, failures);
+			keepsLibraryReachAfterAnalysis(check, failures);
 		}
 		if (failures.length > 0)
 			throw failures.join("\n");
@@ -414,6 +416,98 @@ class ServerBodyEditWarmMain {
 				failures.push('$label: the warm module differs from a fresh one');
 		} catch (error:Dynamic)
 			failures.push('$label: ${ValueText.of(error)}');
+	}
+
+	/**
+	 * An unchanged body the analysis parsed as a header keeps no purity found over its placeholder: the signature of a function it
+	 * calls changes, so the analysis walks it again, and the build after finds what the whole body does, not that it does nothing.
+	 */
+	static function keepsPurityAfterAnalysis(check:Bool, failures:Array<String>):Void {
+		var label = "purity of a skipped body" + (check ? ", checked" : ""),
+			closed = "class Closed { public static function touch(h:Holder):Int { return Closed.clear(h); } ",
+			files = [
+				"Holder.hx" => "class Holder { public var item:Null<String>; public function new() this.item = 'a'; }",
+				"Closed.hx" => closed + "public static function clear(h:Holder):Int { h.item = null; return 0; } }",
+				"Main.hx" => "class Main { static function main():Int { var h = new Holder(); "
+					+ "var a = Closed.touch(h); return (h.item == null ? 40 : 1) + a; } }"
+			],
+			session = new Compiler("stdlib");
+		session.options = new CompileOptions({checkReuse: check});
+		for (path => text in files)
+			session.update(path, text);
+		try {
+			session.compile("Main");
+			session.update("Closed.hx",
+				closed + "public static function clear(h:Holder, step:Int = 0):Int { h.item = null; return step; } }");
+			session.analyze("Main", null, {
+				tolerateUnresolved: true,
+				indexedBodyModules: ["Main" => true],
+				bodyLoading: HeaderOnlyImports
+			});
+			if (session.modules.get("Closed")?.headerOnly != true)
+				failures.push('$label: Closed was not left a header');
+			session.update("Main.hx", "class Main { static function main():Int { var h = new Holder(); "
+				+ "if (h.item != null) { Closed.touch(h); return h.item.byteLength(); } return 0; } }");
+		} catch (error:Dynamic) {
+			failures.push('$label: ${ValueText.of(error)}');
+			return;
+		}
+		try {
+			session.compile("Main");
+			failures.push('$label: compiled');
+		} catch (error:compiler.core.Diagnostic.CompileError) {} catch (error:Dynamic)
+			failures.push('$label: ${ValueText.of(error)}');
+	}
+
+	/**
+	 * A library function reached only through a body the analysis parsed as a header stays in the program: the build after the
+	 * analysis is a fresh one's, whether the analysis saw that body changed or left as it was.
+	 */
+	static function keepsLibraryReachAfterAnalysis(check:Bool, failures:Array<String>):Void {
+		var lib =
+			"class Lib { public static function shallow():Int { return 1; } public static function deep():Int { return 2; } }";
+		function closed(called:String, other:Int):String
+			return 'class Closed { public static function touch():Int { return Lib.$called(); } '
+				+ 'public static function other():Int { return $other; } }';
+		function main(value:Int):String
+			return 'class Main { static function main():Int { return $value + Closed.touch() + Closed.other(); } }';
+		for (change in [
+			{name: "a new callee", before: "shallow", after: "deep"},
+			{name: "a callee dropped", before: "deep", after: "shallow"},
+			{name: "the callee left", before: "deep", after: "deep"}
+		]) {
+			var label = 'library reach after an analysis, ${change.name}' + (check ? ", checked" : ""),
+				session = new Compiler("stdlib"),
+				source = closed(change.before, 1),
+				entry = main(0);
+			configure(session, check);
+			function write(target:Compiler):Void {
+				target.update("Lib.hx", lib, null, null, true);
+				target.update("Closed.hx", source);
+				target.update("Main.hx", entry);
+			}
+			try {
+				write(session);
+				session.compile("Main");
+				for (step in 1...4) {
+					source = closed(change.after, step + 1);
+					session.update("Closed.hx", source);
+					session.analyze("Main", null, {
+						tolerateUnresolved: true,
+						indexedBodyModules: ["Main" => true],
+						bodyLoading: HeaderOnlyImports
+					});
+					entry = main(step);
+					session.update("Main.hx", entry);
+					var expected = new Compiler("stdlib");
+					configure(expected, false);
+					write(expected);
+					if (bytes(session.compile("Main")).compare(bytes(expected.compile("Main"))) != 0)
+						failures.push('$label, step $step: the warm module differs from a fresh one');
+				}
+			} catch (error:Dynamic)
+				failures.push('$label: ${ValueText.of(error)}');
+		}
 	}
 
 	static function fresh(files:Map<String, String>):Compiler {

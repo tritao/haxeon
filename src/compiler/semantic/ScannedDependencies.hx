@@ -64,6 +64,12 @@ class StoredReferences {
 	static final EMPTY_VALUES:std.collections.ReadonlyArray<String> = [];
 	public static final EMPTY = new StoredReferences(EMPTY_VALUES, 0, 0);
 
+	/**
+	 * `scannedAt` of the scan of a body the parse skipped (`AstBody.skipped`): the walk that made it follows it, and nothing
+	 * keeps it, as it names nothing the body does.
+	 */
+	public static inline final PLACEHOLDER = -1;
+
 	/** The names, then the types, then the methods, each part in its map's order. */
 	var values:std.collections.ReadonlyArray<String>;
 

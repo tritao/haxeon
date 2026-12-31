@@ -241,7 +241,7 @@ class DemandedBodies {
 		if (body < 0 || signature < 0 || known.changedRevision(body) > references.scannedAt
 			|| known.changedRevision(signature) > references.scannedAt)
 			return null;
-		if (checksKept) {
+		if (checksKept && !fn.body.skipped) {
 			var again = scanFunctionInto(fn, new ScannedDependencies(true), 0);
 			if (!again.same(references))
 				throw new compiler.core.InternalError('--check-reuse: the kept scan of $name is not what its body names now');
@@ -910,7 +910,7 @@ class DemandedBodies {
 		if (fn.isAsync == true)
 			DependencyScanner.scanAsyncDependencies(dependencies);
 		DependencyScanner.scanBody(fn.body, dependencies, typeParameters);
-		var stored = StoredReferences.of(references, scannedAt);
+		var stored = StoredReferences.of(references, fn.body.skipped ? StoredReferences.PLACEHOLDER : scannedAt);
 		dependencies.clear();
 		return stored;
 	}
@@ -935,7 +935,7 @@ class DemandedBodies {
 		DependencyScanner.scanBody(fn.body, dependencies, typeParameters);
 		scans++;
 		if (retainScanned) {
-			var stored = StoredReferences.of(references, scanStamp());
+			var stored = StoredReferences.of(references, fn.body.skipped ? StoredReferences.PLACEHOLDER : scanStamp());
 			release(dependencies);
 			scanned.set(fn.name, stored);
 			follow(stored, owners.get(fn.name), ownerOf(fn.name), fn.name);

@@ -124,6 +124,26 @@ class SemanticProgram {
 		return false;
 	}
 
+	/**
+	 * Whether this program was made as `tolerating` asks: one that goes on past unknown names (`AnalysisRequest.tolerateUnresolved`)
+	 * holds stand-ins a strict build must reject, and a strict one lists none of the names an editor's analysis reports.
+	 */
+	public inline function sameTolerance(tolerating:Bool):Bool
+		return (tolerated != null) == tolerating;
+
+	/**
+	 * Whether a build or analysis after `previous` may keep declarations, checked or patched. A build keeps none of an analysis
+	 * that tolerates: patched ones tolerate too, and the build would accept bodies that fail. An analysis that tolerates keeps
+	 * those of another while none of them has an unknown name to list again and no module came or went.
+	 */
+	public static function mayKeepDeclarations(previous:Null<SemanticProgram>, tolerating:Bool,
+			modulesChanged:Bool):Bool {
+		if (previous == null)
+			return !tolerating;
+		return previous.sameTolerance(tolerating)
+			&& (!tolerating || (!previous.toleratesInDeclarations() && !modulesChanged));
+	}
+
 	/** Whether this semantic program was constructed lazily for demand-loaded materialization (ADR 0025, F5.3c). */
 	public var isLazy(default, null):Bool = false;
 

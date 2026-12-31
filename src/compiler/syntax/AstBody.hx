@@ -372,7 +372,12 @@ final class AstSpanSlab {
  */
 @:lifetime(syntax)
 final class AstBody {
-	/** Distinguishes a header placeholder from a genuinely empty implementation. */
+	/**
+	 * Distinguishes a header placeholder from a genuinely empty implementation. What a session keeps past the analysis that
+	 * skipped a body must not pass for what the body gives, as a later build of the whole text would reuse it: its print keeps no
+	 * text (`DeclarationPrints.printOrWalk`), its purity walk reads no `Body` fact (`ProgramPurity.ownReads`), and its scan is
+	 * not kept (`StoredReferences.PLACEHOLDER`).
+	 */
 	public var skipped(default, null) = false;
 
 	public static function placeholder():AstBody {

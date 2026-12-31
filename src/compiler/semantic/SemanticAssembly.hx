@@ -23,6 +23,7 @@ import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationFacts.UnitCheck;
 import compiler.semantic.ProgramNames.ModuleNames;
 import compiler.semantic.ProgramNames.ProgramNameIndex;
+import compiler.semantic.ScannedDependencies.StoredReferences;
 import std.time.Clock;
 
 private typedef CanonicalModuleJob = {
@@ -233,6 +234,12 @@ typedef SemanticAssemblyResult = {
 
 /** Canonicalizes reachable declarations and selects the units to type again: those that read a fact that changed. */
 class SemanticAssembly {
+	/**
+	 * In place of the roots of the last demand walk (`LastBuild.demandRoots`) after one that could not read a changed body: no
+	 * program's roots are this, so the next walk follows all the program reaches.
+	 */
+	static inline final UNREAD_BODIES = "unread bodies";
+
 	/** Whether this build is a lazy restart with no changed or selected units (the 0-file degenerate case of `lazyRestart`). */
 	public static inline function isSettledLazy(result:SemanticAssemblyResult):Bool
 		return result.lazyRestart == true && Maps.isEmpty(result.selected) && Maps.isEmpty(result.staleModules);
@@ -2169,7 +2176,17 @@ class SemanticAssembly {
 		if (scope != null)
 			for (name => references in walk.scanned) {
 				var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
-				if (owner != null && state != null && state.bodyReferencesOf(name) != references) {
+				if (references.scannedAt == StoredReferences.PLACEHOLDER) {
+					// The body changed where this walk could not read it, and later builds take its module as settled: its last
+					// scan is of another text, and the next walk, finding none, reads it and follows all the program reaches.
+					var held = state == null ? null : state.bodyReferencesOf(name),
+						body = held == null ? -1 : facts.existing(FactAspect.Body, name);
+					if (owner != null && held != null && body >= 0 && facts.changedRevision(body) > held.scannedAt) {
+						var writable = context.state.writableState(owner, rollbackModules);
+						scope.moduleRecord(writable).bodyReferences.remove(name);
+						session.lastBuild.demandRoots = UNREAD_BODIES;
+					}
+				} else if (owner != null && state != null && state.bodyReferencesOf(name) != references) {
 					var writable = context.state.writableState(owner, rollbackModules);
 					scope.moduleRecord(writable).bodyReferences.set(name, references);
 				}

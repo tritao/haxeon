@@ -811,8 +811,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			role = fn == null ? 0 : local.roleOf(name, fn, loaded.abstracts);
 			if (fn == null || role == 0)
 				return null;
-			found = local.record(facts, [FactAspect.Signature, name, FactAspect.Body, defaultBody(fn) ?? name],
-				() -> local.dependenciesOf(fn, name));
+			found = local.record(facts, ownReads(name, fn), () -> local.dependenciesOf(fn, name));
 		}
 		return new PurityNodeRecord(role, module, stored.groupOf(module), found.revision, found.reads,
 			found.dependencies);
@@ -1154,12 +1153,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				workAnnotatedPure.set(key, true);
 			final draft = drafts[index];
 			if (draft != null)
-				setNode(key, rolesOut[index], [
-					FactAspect.Signature,
-					key,
-					FactAspect.Body,
-					defaultBody(fns[index]) ?? key
-				], () -> currentInference.replay(draft), owners.get(key), null, true, unique);
+				setNode(key, rolesOut[index], ownReads(key, fns[index]), () -> currentInference.replay(draft),
+					owners.get(key), null, true, unique);
 		}
 		for (index in functionCount...count) {
 			final draft = drafts[index];
@@ -1411,10 +1406,23 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var role = currentInference.roleOf(key, signature, abstracts), body = defaultBody(signature) ?? key;
 		// What was found over another body, which need not have changed, says nothing of this one: a copy of an interface's default
 		// is of another interface's now, or the class declares the method itself.
-		setNode(key, role, [FactAspect.Signature, key, FactAspect.Body, body],
+		setNode(key, role, ownReads(key, signature),
 			() -> currentInference.dependenciesOf(signature, key), owners.get(key), nodesChanged,
 			force || !walkedOver(key, body), recordInStore);
 	}
+
+	/**
+	 * The facts a walk of function `key` reads of its own, as `PurityInference.record` takes them. A body the parse skipped
+	 * (`AstBody.skipped`) is not read, so what its placeholder gives was found over no body (`walkedOver`), and the next walk of
+	 * the key makes it again.
+	 */
+	static function ownReads(key:String, fn:AstFunction):Array<Dynamic>
+		return fn.body.skipped ? [FactAspect.Signature, key] : [
+			FactAspect.Signature,
+			key,
+			FactAspect.Body,
+			defaultBody(fn) ?? key
+		];
 
 	/** Whether what is held of function `key` was found over the body of `body`. */
 	function walkedOver(key:String, body:String):Bool {

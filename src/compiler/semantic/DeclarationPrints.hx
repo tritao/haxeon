@@ -109,6 +109,11 @@ class ModulePrints {
 		return lanes[entry * 4] == other[at] && lanes[entry * 4 + 1] == other[at + 1]
 			&& lanes[entry * 4 + 2] == other[at + 2] && lanes[entry * 4 + 3] == other[at + 3];
 
+	/** Whether entry `entry` has the digest `digest` last finished. */
+	public inline function sameDigest(entry:Int, digest:WideDigest):Bool
+		return lanes[entry * 4] == digest.first && lanes[entry * 4 + 1] == digest.second
+			&& lanes[entry * 4 + 2] == digest.third && lanes[entry * 4 + 3] == digest.fourth;
+
 	/** Writes the entries to a store: a key names its fact by the fact's id, which the facts' section of the segment lists. */
 	public static function write(prints:ModulePrints, output:QueryStoreWriter):Void {
 		output.count(prints.keys.length);
@@ -805,13 +810,6 @@ class DeclarationPrints {
 	function sameEntry(id:Int, slot:Int, tag:Int):Void
 		record(id, slot, tag, digest.first, digest.second, digest.third, digest.fourth);
 
-	/** Takes back the entry recorded last. */
-	function dropEntry():Void {
-		keys.truncate(keys.length - 1);
-		tags.truncate(tags.length - 1);
-		lanes.truncate(lanes.length - 4);
-	}
-
 	function record(id:Int, slot:Int, tag:Int, first:Int, second:Int, third:Int, fourth:Int):Void {
 		keys.push(id * 4 + slot);
 		tags.push(tag);
@@ -1221,8 +1219,8 @@ class DeclarationPrints {
 
 	/**
 	 * Reuse the canonical print when text, scope and the positions observed by this reader are unchanged. A body the parse
-	 * skipped (`AstBody.skipped`) may take the print made of that text, but its walk sees an empty placeholder: that print keeps no
-	 * text, so the parse of the whole body walks it and moves the fact.
+	 * skipped (`AstBody.skipped`) may take the print made of that text, but its walk sees an empty placeholder, so it records no
+	 * text: the parse of the whole body walks it and moves the fact.
 	 */
 	function printOrWalk(id:Int, span:compiler.core.Source.SourceSpan, positions:PositionsCount, tag:Int,
 			skipped:Bool, walk:() -> Void):Void {
@@ -1232,18 +1230,19 @@ class DeclarationPrints {
 			digest.int(positions == PositionsCount.Ignored ? -1 : file.lineAt(span.start));
 			digest.int(positions == PositionsCount.Offsets ? span.start : -1);
 			digest.byteRange(file.bytes, span.start, span.end);
-			entry(id, TEXT, 0);
+			digest.finish();
 			var known = sameScope ? printedId(id) : -1,
 				text = known >= 0 ? before.find(known * 4 + TEXT) : -1,
 				kept = text >= 0 ? before.find(known * 4 + FACT) : -1;
-			if (kept >= 0 && before.sameLanes(text, lanes, lanes.length - 4)) {
+			if (kept >= 0 && before.sameDigest(text, digest)) {
+				sameEntry(id, TEXT, 0);
 				var at = kept * 4;
 				record(id, FACT, tag, before.lanes[at], before.lanes[at + 1], before.lanes[at + 2],
 					before.lanes[at + 3]);
 				return;
 			}
-			if (skipped)
-				dropEntry();
+			if (!skipped)
+				sameEntry(id, TEXT, 0);
 		}
 		walk();
 		entry(id, FACT, tag);

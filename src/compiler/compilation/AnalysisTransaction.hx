@@ -359,7 +359,7 @@ class AnalysisTransaction {
 		// A module whose bodies were left for later is typed once it is asked for.
 		if (asksDeferred(snapshot))
 			return null;
-		if ((semantic.tolerated != null) != tolerateUnresolved)
+		if (!semantic.sameTolerance(tolerateUnresolved))
 			return null;
 		var keepsFailures = this.keepsFailures();
 		if (!keepsFailures && semantic.tolerated != null && semantic.tolerated.length > 0)
