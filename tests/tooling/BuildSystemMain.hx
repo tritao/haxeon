@@ -2615,14 +2615,11 @@ class BuildSystemMain {
 		].length == 0, "the plan builds the package's native code after the prune");
 		var actions = prune();
 		expect(actions.length == 1, "the build plan removes the directories of packages that left");
-		// The checkout's script, the one under test, rather than the SDK's copy the action names.
 		var action = switch actions[0].action {
-			case Process(command, arguments, cwd, variables):
-				ExecutionAction.create(actions[0].id, [], [], [], actions[0].description, Process(command, [
-					for (argument in arguments)
-						argument.endsWith("haxeon-publish.cmake") ? publish : argument
-				], cwd, variables), new ActionFlags().delegated());
-			case Compiler(_, _, _, _, _) | InProcess(_, _): throw "the prune step is a process";
+			case InProcess(_, _):
+				actions[0];
+			case Process(_, _, _, _) | Compiler(_, _, _, _, _):
+				throw "the prune step is in-process";
 		}
 		expect(new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([action])).exitCode == 0,
 			"the prune step succeeds");
