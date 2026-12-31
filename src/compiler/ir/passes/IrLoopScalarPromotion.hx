@@ -89,9 +89,12 @@ class IrLoopScalarPromotion {
 			var loop = loops.count() - 1;
 			while (loop >= 0) {
 				var promoted = tryPromoteLoop(current, graph, loops, loop, objects, isReceiver, () -> {
-					if (edited == null)
-						edited = editable();
-					return edited;
+					var target = edited;
+					if (target == null) {
+						target = editable();
+						edited = target;
+					}
+					return target;
 				});
 				if (promoted > 0) {
 					promotions += promoted;
