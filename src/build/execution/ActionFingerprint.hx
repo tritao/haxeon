@@ -259,7 +259,7 @@ class ActionFingerprint {
 							if (found[index] != expected[index])
 								return differing(index, found[index]);
 						return reported;
-					}, (index, digest) -> digest == expected[index] ? null : differing(index, digest));
+					}, (index, digest) -> digest == expected[index] ? null : differing(index, digest), true);
 				fields.add('compiler-inputs:$current');
 			} catch (_:Exception) {
 				fields.add("invalid-compiler-inputs");

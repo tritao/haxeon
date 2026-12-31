@@ -161,17 +161,20 @@ class ContentDigestCache {
 	 *
 	 * When it is not kept, `decide` is asked first, given the index of the file changed last and its digest: an answer that needs
 	 * no other file is returned as it is, so the edit of one file among a thousand looks up the one. It is not kept.
+	 *
+	 * With `inputsNamePaths`, `inputs` already determines `paths`, names and order, and they are not fed to the signature again.
 	 */
 	public function derived(key:String, inputs:String, paths:Array<String>,
 			make:(digests:Array<Null<String>>) -> String,
-			?decide:(index:Int, digest:String) -> Null<String>):String {
+			?decide:(index:Int, digest:String) -> Null<String>, inputsNamePaths:Bool = false):String {
 		var hashedAt = clock(), statted = statAll(paths);
 		if (statted.length != paths.length)
 			return make(resolve(paths.length, statted, hashedAt, 8).digests);
 		var modified = 0.0, changed = 0.0, last = -1, digest = new WideDigest();
 		digest.string(inputs);
 		for (item in statted) {
-			digest.string(item.path);
+			if (!inputsNamePaths)
+				digest.string(item.path);
 			digest.int(item.size);
 			digest.int(item.inode);
 			digest.int(item.device);
