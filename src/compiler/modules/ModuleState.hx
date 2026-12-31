@@ -88,7 +88,7 @@ class ModuleState {
 	public var failedBodies:Null<Map<String, Bool>> = null;
 
 	/**
-	 * The function bodies of this module an editor's analysis left untyped (`AnalysisRequest.defersBodies`), by name, or null:
+	 * The function bodies of this module an editor's analysis left untyped (`AnalysisRequest.bodyLoading`), by name, or null:
 	 * it has no errors of theirs and no index of them. The next full analysis types them.
 	 */
 	public var deferredBodies:Null<Map<String, Bool>> = null;

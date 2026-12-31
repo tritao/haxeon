@@ -286,20 +286,10 @@ typedef BaseAnalysisRequest = {
 	final ?indexedBodyModules:Map<String, Bool>;
 
 	/**
-	 * A session's first analysis types the declarations of the whole program but, of the function bodies, only those of
-	 * `indexedBodyModules` (and the constructors and the entry point): an editor shows the open files before the rest is typed.
-	 * The modules left (`ModuleState.deferredBodies`) are typed by the next full analysis. Ignored without
-	 * `indexedBodyModules`, by a later analysis, and by a program with a `@:noGc` function, whose audit reads every body.
-	 * False by default.
+	 * How much of what `indexedBodyModules` does not name is left for later. Ignored without `indexedBodyModules`. `Full` by
+	 * default.
 	 */
-	final ?defersBodies:Bool;
-
-	/**
-	 * Parse closed imports as headers on a deferring editor request, including warm analyses.
-	 * Defaults to defersBodies (false) for callers that previously opted in with that flag alone.
-	 * Pass false to defer typing while parsing the full graph.
-	 */
-	final ?headerOnlyClosedImports:Bool;
+	final ?bodyLoading:compiler.compilation.BodyLoading;
 
 	/**
 	 * Type a module that does not parse as the parser repairs it (`Parser.parseProgramRecovering`), for the editor to index what

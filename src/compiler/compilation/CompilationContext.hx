@@ -54,11 +54,8 @@ class CompilationContext {
 	/** `Compiler.analysisOnly`: the frontend makes no IR objects. */
 	public final analysisOnly:Bool;
 
-	/** `AnalysisRequest.defersBodies`; set by the analysis that asked. */
-	public var defersBodies = false;
-
-	/** Closed imports may skip parsing bodies until an open document or full analysis requests them. */
-	public var headerOnlyClosedImports = false;
+	/** `AnalysisRequest.bodyLoading`; set by the analysis that asked. Every other build loads everything. */
+	public var bodyLoading:BodyLoading = Full;
 
 	/** A non-indexing build or strict check can retry with full syntax on a late body request. */
 	public var allowRestoredHeaders = false;
@@ -203,8 +200,6 @@ class CompilationContext {
 		var options:compiler.CompileOptions = options ?? owner.options;
 		this.options = options;
 		liveFieldReserve = owner.liveFieldReserve;
-		retention = BuildRetentionPolicy.compute(session != null, releaseSyntaxAfterTyping, livePatching,
-			options.checkReuse, buildSemanticModels, lowers, livePatching || owner.isWasmTarget());
 		// A copy: the loader remembers the names no root holds, and each build probes again for those.
 		// Only builds that construct semantic models (IDE/language service) read retained token tables after parsing.
 		moduleAnalyzer = new ModuleAnalyzer(state.modules, state.types, natives, defines,
@@ -212,6 +207,7 @@ class CompilationContext {
 			state.declarationOwners, buildSemanticModels, options.scriptModule, options, ffi, session);
 		moduleAnalyzer.repairsSyntax = repairsSyntax;
 		moduleAnalyzer.prefetchesSymbols = analysisOnly;
+		retention = BuildRetentionPolicy.of(this, lowers, buildSemanticModels);
 	}
 
 	/**
@@ -220,9 +216,8 @@ class CompilationContext {
 	 */
 	public function retentionPolicy(lowerToIr:Bool, indexSemantics:Bool):BuildRetentionPolicy
 		return (lowerToIr == lowers
-			&& indexSemantics == buildSemanticModels) ? retention : BuildRetentionPolicy.compute(session != null,
-			releaseSyntaxAfterTyping, livePatching, options.checkReuse, indexSemantics, lowerToIr,
-			describesRuntimeAbi());
+			&& indexSemantics == buildSemanticModels) ? retention : BuildRetentionPolicy.of(this, lowerToIr,
+			indexSemantics);
 
 	/**
 	 * Ends the session of a build no later one follows (`Compiler.savesUnitsAfterTables`): from here on the build is one that keeps
@@ -233,8 +228,7 @@ class CompilationContext {
 			return;
 		state.endSession();
 		session = null;
-		retention = BuildRetentionPolicy.compute(false, releaseSyntaxAfterTyping, livePatching, options.checkReuse,
-			buildSemanticModels, lowers, describesRuntimeAbi());
+		retention = BuildRetentionPolicy.of(this, lowers, buildSemanticModels);
 	}
 
 	/** Whether the build keeps its final IR for its caller: every one with a session, unless it ended (`CompileOptions.keepIr`). */

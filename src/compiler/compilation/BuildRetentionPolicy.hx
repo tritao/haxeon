@@ -125,10 +125,18 @@ final class BuildRetentionPolicy {
 			|| indexSemantics || context.readsBodies || context.tolerateUnresolved
 			|| mayAuditNoGc(context, names))
 			return context.retentionPolicy(lowerToIr, indexSemantics);
-		return new BuildRetentionPolicy(context.session != null, context.releaseSyntaxAfterTyping, context.livePatching,
-			context.options.checkReuse, indexSemantics, lowerToIr, context.describesRuntimeAbi(),
-			diagnosticsOnly: true);
+		return of(context, lowerToIr, indexSemantics, diagnosticsOnly: true);
 	}
+
+	/**
+	 * The policy of a pass over `context` that does or does not lower and index. The rest of what decides it is the context's, as
+	 * it is now: whether it still keeps a session (`CompilationContext.endSession`), patches live, checks reuse and describes a
+	 * runtime ABI.
+	 */
+	public static function of(context:CompilationContext, lowerToIr:Bool, indexSemantics:Bool,
+			diagnosticsOnly:Bool = false):BuildRetentionPolicy
+		return new BuildRetentionPolicy(context.session != null, context.releaseSyntaxAfterTyping, context.livePatching,
+			context.options.checkReuse, indexSemantics, lowerToIr, context.describesRuntimeAbi(), diagnosticsOnly);
 
 	/** Same source filter as NoGcCheck.declared, before the typed functions are available. */
 	public static function mayAuditNoGc(context:CompilationContext, names:Array<String>):Bool {

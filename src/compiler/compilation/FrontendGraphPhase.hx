@@ -69,7 +69,7 @@ class FrontendGraphPhase {
 		resolveAgainAfterModuleSetChanges(build);
 		// The graph walk parses what it reaches one module at a time; with `--parse-threads`, every module that needs it is parsed first,
 		// on that many threads.
-		if (!context.headerOnlyClosedImports && context.options.parseThreads > 1)
+		if (!context.bodyLoading.parsesHeaders() && context.options.parseThreads > 1)
 			context.moduleAnalyzer.prefetchParses([for (name in sortedModuleNames(modules)) {
 				var state = modules.get(name);
 				if (state != null && state.ast == null && state.outline == null
@@ -89,7 +89,7 @@ class FrontendGraphPhase {
 			names:Array<String> = [],
 			initializationClasses:Array<String> = [],
 			cachedReachability = scope == null ? null : scope.reachabilities.kept(reachabilityId);
-		var headerOnlyActive = context.headerOnlyClosedImports;
+		var headerOnlyActive = context.bodyLoading.parsesHeaders();
 		// Adding @:noGc can leave dependency edges unchanged. Check cached walks as well as fresh ones.
 		function needsAuditUpgrade(names:Array<String>):Bool {
 			var hasNoGc = false, anyHeaderOnly = false;

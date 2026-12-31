@@ -161,9 +161,8 @@ class AnalysisTransaction {
 	/** The caller permits fast no-op and single-file body-only checks without `indexSemantics` (`AnalysisRequest.fastCheck`). */
 	final fastCheck:Bool;
 
-	/** Leave the other modules' bodies for later (`AnalysisRequest.defersBodies`). */
-	final defersBodies:Bool;
-	final headerOnlyClosedImports:Bool;
+	/** How much is left for later (`AnalysisRequest.bodyLoading`): `Full` without `indexedBodyModules`. */
+	final bodyLoading:BodyLoading;
 
 	public function new(compiler:CompilerBase, entryModule:String, token:Null<CancellationToken>,
 			request:CompilerBase.BaseAnalysisRequest) {
@@ -178,9 +177,7 @@ class AnalysisTransaction {
 		this.readsBodies = request.readsBodies ?? false;
 		this.describesDeclarations = request.describesDeclarations ?? false;
 		this.fastCheck = request.fastCheck ?? false;
-		this.defersBodies = request.defersBodies ?? false;
-		headerOnlyClosedImports = defersBodies && indexedBodyModules != null
-			&& (request.headerOnlyClosedImports ?? defersBodies);
+		bodyLoading = request.indexedBodyModules == null ? Full : request.bodyLoading ?? Full;
 		this.compiler = compiler;
 		this.entryModule = entryModule;
 		this.token = token;
@@ -213,8 +210,8 @@ class AnalysisTransaction {
 		try {
 			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, lowers,
 				tolerateUnresolved, indexedBodyModules, repairsSyntax, readsBodies, keepsFailedBodies);
-			context.defersBodies = allowRestart && defersBodies;
-			context.headerOnlyClosedImports = allowRestart && headerOnlyClosedImports;
+			// A restart, after a body this run left out was needed, loads everything.
+			context.bodyLoading = allowRestart ? bodyLoading : Full;
 			context.allowRestoredHeaders = allowRestart && fastCheck && !lowers && !indexSemantics && !readsBodies
 				&& !repairsSyntax
 				&& !describesDeclarations && !keepsFailedBodies && snapshot.semanticProgram == null;
@@ -385,7 +382,7 @@ class AnalysisTransaction {
 			var state = snapshot.modules.get(name);
 			if (state == null || ModuleReachability.isPlaceholder(state))
 				return null;
-			if ((!headerOnlyClosedImports && state.headerOnly) || (!defersBodies && state.deferredBodies != null))
+			if (!bodyLoading.serves(state))
 				return null;
 			var isDirty = state.ast == null || state.revision != state.lastGoodRevision;
 			// An editor's analysis left bodies that failed: any other analysis finds their errors by typing them again.

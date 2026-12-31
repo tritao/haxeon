@@ -2,6 +2,7 @@ package compiler.service;
 
 import compiler.CompilerBase;
 import compiler.compilation.BackendRegistry;
+import compiler.compilation.BodyLoading;
 import compiler.backend.BackendTargets;
 import compiler.compilation.FailedBodies.KeptFailure;
 import compiler.core.CancellationToken;
@@ -255,7 +256,7 @@ class LanguageService {
 	var activeSourceScope:Null<Array<String>> = null;
 
 	/**
-	 * Whether a first analysis types the other modules' bodies later (`AnalysisRequest.defersBodies`), in a session that only
+	 * Whether a first analysis types the other modules' bodies later (`BodyLoading.DeferTyping`), in a session that only
 	 * analyses. A server that sets it types them once it is idle (`typeDeferredBodies`); a query that reads them does so first.
 	 */
 	public var defersImportedBodies = false;
@@ -845,15 +846,15 @@ class LanguageService {
 
 	public function analyze(entryModule:String, ?token:CancellationToken,
 			?roots:Array<String>):compiler.CompilerBase.BaseAnalysisResult
-		return analyzeModules(entryModule, token, roots, false);
+		return analyzeModules(entryModule, token, roots, DeferTyping);
 
 	/** Pull diagnostics need the open documents' bodies and only the signatures of closed imports. */
 	public function analyzeOpenDocuments(entryModule:String, ?token:CancellationToken,
 			?roots:Array<String>):compiler.CompilerBase.BaseAnalysisResult
-		return analyzeModules(entryModule, token, roots, true);
+		return analyzeModules(entryModule, token, roots, HeaderOnlyImports);
 
 	function analyzeModules(entryModule:String, token:Null<CancellationToken>, roots:Null<Array<String>>,
-			headerOnlyClosedImports:Bool):compiler.CompilerBase.BaseAnalysisResult {
+			deferring:BodyLoading):compiler.CompilerBase.BaseAnalysisResult {
 		requireOwnCompiler();
 		lastAnalysisBodyOnly = false;
 		var previousSemantic = compiler.state.semanticProgram;
@@ -876,8 +877,7 @@ class LanguageService {
 				repairsSyntax: true,
 				describesDeclarations: documentedPackage != null,
 				// A first analysis answers for the open files before the rest of the program's bodies are typed.
-				defersBodies: analysisOnly && defersImportedBodies,
-				headerOnlyClosedImports: headerOnlyClosedImports,
+				bodyLoading: analysisOnly && defersImportedBodies ? deferring : Full,
 				auditsNoGc: true
 			});
 			lastAnalysisBodyOnly = keptSemanticProgram(previousSemantic, previousDeclarationsRevision);
@@ -1495,7 +1495,7 @@ class LanguageService {
 	}
 
 	/**
-	 * Types the bodies an analysis left for later (`AnalysisRequest.defersBodies`), for what reads the whole program. Their
+	 * Types the bodies an analysis left for later (`AnalysisRequest.bodyLoading`), for what reads the whole program. Their
 	 * index stays left out, for the query that reads it to make.
 	 */
 	public function typeDeferredBodies(?token:CancellationToken):Void {

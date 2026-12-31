@@ -329,7 +329,7 @@ class FrontendTypingPhase {
 				unkeptSources = null;
 			}
 			var deferred:Map<String, Map<String, Bool>> = [],
-				typingSelected = context.defersBodies
+				typingSelected = context.bodyLoading.defersTyping()
 					? withoutDeferrable(build, selected, deferred, previousSemantic != null) : selected;
 			var settledLazy = lazyRestart && keptTyped != null && unkeptSources != null
 				&& Maps.isEmpty(unkeptSources) && Maps.isEmpty(selected);
@@ -789,7 +789,7 @@ class FrontendTypingPhase {
 	}
 
 	/**
-	 * `selected` without the bodies an editor's analysis leaves for later (`AnalysisRequest.defersBodies`), recorded in
+	 * `selected` without the bodies an editor's analysis leaves for later (`AnalysisRequest.bodyLoading`), recorded in
 	 * `deferred` by module. A first analysis leaves those of modules whose bodies are not indexed; a `warm` one, over a kept
 	 * program, those of modules parsed header-only, which have no body to type. Constructors and the entry point are always typed. A body
 	 * left out has its signature in the typed program, and the next full analysis selects it (`selectDeferredBodies`). A program with a `@:noGc` function defers nothing, as its audit reads every body.

@@ -1274,7 +1274,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 
 	/**
 	 * A language server's first analysis leaves the bodies of the files that are not open for later
-	 * (`AnalysisRequest.defersBodies`). The open file's diagnostics, and every file's once it is read, are those of an analysis
+	 * (`AnalysisRequest.bodyLoading`). The open file's diagnostics, and every file's once it is read, are those of an analysis
 	 * that types everything, before and after edits.
 	 */
 	static function deferredImportedBodies():Void {

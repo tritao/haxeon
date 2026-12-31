@@ -1,3 +1,4 @@
+import compiler.compilation.BodyLoading;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.service.LanguageService;
@@ -314,7 +315,7 @@ class ParserRecoveryMain {
 		compiler.analyze("Main", null, {
 			tolerateUnresolved: true,
 			indexedBodyModules: ["Main" => true],
-			defersBodies: true
+			bodyLoading: HeaderOnlyImports
 		});
 		var helperState = compiler.modules.get("Helper"),
 			mainState = compiler.modules.get("Main");
@@ -329,6 +330,30 @@ class ParserRecoveryMain {
 			|| upgradedHelper.ast == null || upgradedHelper.ast.classes[0].methods[0].body.isEmpty())
 			throw "full compile did not upgrade header-only Helper to a full parse";
 		testCallSiteTypedBodiesSurviveHeaderOnly();
+		testBodyLoadingModes();
+	}
+
+	/** What each `BodyLoading` leaves of a module whose bodies are not indexed: nothing without `indexedBodyModules`. */
+	static function testBodyLoadingModes():Void {
+		function left(bodyLoading:BodyLoading, ?indexed:Map<String, Bool>):String {
+			var compiler = new compiler.Compiler("stdlib");
+			compiler.update("Helper.hx", "function twice(x:Int):Int { return x * 2; }");
+			compiler.update("Main.hx", "import Helper; function main():Int { return Helper.twice(1); }");
+			compiler.analyze("Main", null, {indexedBodyModules: indexed, bodyLoading: bodyLoading});
+			var helper = compiler.modules.get("Helper");
+			if (helper == null)
+				throw "analysis lost Helper";
+			return (helper.headerOnly ? "header" : "parsed") + (helper.deferredBodies == null ? "" : " deferred");
+		}
+		for (mode in [Full, DeferTyping, HeaderOnlyImports])
+			if (left(mode) != "parsed")
+				throw 'an analysis without indexed modules left bodies under $mode';
+		if (left(Full, ["Main" => true]) != "parsed")
+			throw "a full analysis left bodies";
+		if (left(DeferTyping, ["Main" => true]) != "parsed deferred")
+			throw "DeferTyping did not parse Helper whole and leave its body untyped";
+		if (left(HeaderOnlyImports, ["Main" => true]) != "header deferred")
+			throw "HeaderOnlyImports did not leave Helper a header";
 	}
 
 	/**
@@ -347,7 +372,7 @@ class ParserRecoveryMain {
 		compiler.analyze("Main", null, {
 			tolerateUnresolved: true,
 			indexedBodyModules: ["Main" => true],
-			defersBodies: true
+			bodyLoading: HeaderOnlyImports
 		});
 		var mainState = compiler.modules.get("Main");
 		if (mainState == null || mainState.diagnostics.length != 0)
@@ -359,7 +384,7 @@ class ParserRecoveryMain {
 			compiler.analyze("Main", null, {
 				tolerateUnresolved: true,
 				indexedBodyModules: ["Main" => true],
-				defersBodies: true
+				bodyLoading: HeaderOnlyImports
 			});
 			var helper = compiler.modules.get("Helper"), warm = compiler.modules.get("Main");
 			if (helper == null || !helper.headerOnly || warm == null || warm.diagnostics.length != 0)

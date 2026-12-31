@@ -21,7 +21,7 @@ typedef TypingRequest = {
 
 	/**
 	 * Leave untyped a body outside `selected` that typed code calls (`ProgramTyper.typeReachedBodies`): for a typing that
-	 * leaves bodies for a later one (`AnalysisRequest.defersBodies`).
+	 * leaves bodies for a later one (`AnalysisRequest.bodyLoading`).
 	 */
 	final ?leavesReachedBodies:Bool;
 
