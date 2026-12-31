@@ -269,8 +269,26 @@ class IrPipeline {
 	static function pruning(assembly:IrAssembly, context:IrPipelineContext):Bool
 		return context.pruneFromEntry;
 
-	static function hasOptionalFields(assembly:IrAssembly, context:IrPipelineContext):Bool
-		return IrOptionalFieldStorage.hasPlans(assembly.objects);
+	/** Asked twice a build, and a fact of the objects alone: a session keeps the answer while they are the same ones. */
+	static function hasOptionalFields(assembly:IrAssembly, context:IrPipelineContext):Bool {
+		var objects = assembly.objects, memos = context.stageMemos;
+		if (memos == null)
+			return IrOptionalFieldStorage.hasPlans(objects);
+		var cache = memos.optionalPlansCache.get();
+		if (cache != null && cache.objects.length == objects.length) {
+			var index = 0;
+			while (index < objects.length && cache.objects[index] == objects[index])
+				index++;
+			if (index == objects.length) {
+				if (memos.checks && IrOptionalFieldStorage.hasPlans(objects) != cache.result)
+					throw new InternalError("--check-reuse: the objects' optional field plans changed with no object");
+				return cache.result;
+			}
+		}
+		var result = IrOptionalFieldStorage.hasPlans(objects);
+		memos.optionalPlansCache.set({objects: objects.copy(), result: result});
+		return result;
+	}
 
 	static function reportsReachability(assembly:IrAssembly, context:IrPipelineContext):Bool
 		return IrReachabilityReport.enabled();
@@ -715,19 +733,25 @@ class IrPipeline {
 				ok = false;
 			if (curLen == prevLen) {
 				ok = true;
+				var dirty:Null<Array<Int>> = null;
 				for (i in 0...curLen) {
 					var fn = functions[i], prev = prevFns[i];
-					if (fn != prev && (fn.symbol.functionKey() != prev.symbol.functionKey()
+					if (fn == prev)
+						continue;
+					if (fn.symbol.functionKey() != prev.symbol.functionKey()
 						|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
-						|| !IrGenericOwnerErasure.sameFunctionRequests(fn, prev))) {
+						|| !IrGenericOwnerErasure.sameFunctionRequests(fn, prev)) {
 						ok = false;
 						break;
 					}
+					if (dirty == null)
+						dirty = [];
+					dirty.push(i);
 				}
 				if (ok) {
 					memos.genericOwnerErasureCache.changeInPlace();
-					for (i in 0...curLen)
-						if (prevFns[i] != functions[i])
+					if (dirty != null)
+						for (i in dirty)
 							prevFns[i] = functions[i];
 				}
 			} else if (curLen > prevLen ? curLen - prevLen <= 32 : prevLen - curLen <= 32) {

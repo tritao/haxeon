@@ -200,12 +200,13 @@ class IrNoGcAudit extends IrFunctionPass {
 		var kept:Array<String> = [], failing:Map<String, Bool> = [];
 		if (!audits(program, context))
 			return {kept: kept, failing: failing};
-		var copies = deepestCopies([for (fn in program.functions) if (fn.isNoGc()) fn]),
+		var islands = [for (fn in program.functions) if (fn.isNoGc()) fn],
+			copies = deepestCopies(islands),
 			audit = new IrNoGcAudit(program, context.sources);
-		audit.names = new IrFunctionIndex(STAGE, program.functions);
-		for (fn in program.functions)
-			if (fn.isNoGc()
-				&& audit.failing(fn, fn.encodedBody(), audit.isPlaceObject, name -> audit.calleeOf(name, [])) != null) {
+		// The islands call little: a few lookups do not pay for an index of the whole program.
+		audit.names = IrFunctionIndex.sparse(STAGE, program.functions);
+		for (fn in islands)
+			if (audit.failing(fn, fn.encodedBody(), audit.isPlaceObject, name -> audit.calleeOf(name, [])) != null) {
 				failing.set(fn.name, true);
 				if (copyDepth(fn.name) == (copies.get(originOf(fn.name)) ?? 0))
 					kept.push(fn.name);

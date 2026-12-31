@@ -866,32 +866,19 @@ private class IrInlinerScratch {
 		potential.truncate(0);
 	}
 
+	/** `resize` fills what it adds with null, false or 0, so nothing is written again. */
 	public function ensureFastCapacity(count:Int):Void {
 		if (done.length < count) {
-			var start = done.length;
 			done.resize(count);
 			heldForms.resize(count);
 			cleanedForms.resize(count);
-			for (i in start...count) {
-				done[i] = null;
-				heldForms[i] = null;
-				cleanedForms[i] = null;
-			}
 		}
 		if (finished.length < count) {
-			var start = finished.length;
 			finished.resize(count);
 			splices.resize(count);
 			sourceUnchanged.resize(count);
 			visiting.resize(count);
 			potential.resize(count);
-			for (i in start...count) {
-				finished[i] = false;
-				splices[i] = 0;
-				sourceUnchanged[i] = false;
-				visiting[i] = false;
-				potential[i] = false;
-			}
 		}
 	}
 }

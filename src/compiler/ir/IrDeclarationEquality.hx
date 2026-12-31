@@ -114,9 +114,15 @@ class IrDeclarationEquality {
 			return true;
 		if (a.length != b.length)
 			return false;
-		for (index in 0...a.length)
-			if (!sameObject(a[index], b[index]))
+		// Most entries are the same object: those cost no call.
+		var index = 0, count = a.length;
+		while (index < count && a[index] == b[index])
+			index++;
+		while (index < count) {
+			if (a[index] != b[index] && !sameObject(a[index], b[index]))
 				return false;
+			index++;
+		}
 		return true;
 	}
 
@@ -126,9 +132,15 @@ class IrDeclarationEquality {
 			return true;
 		if (a.length != b.length)
 			return false;
-		for (index in 0...a.length)
-			if (!sameInterface(a[index], b[index]))
+		// Most entries are the same object: those cost no call.
+		var index = 0, count = a.length;
+		while (index < count && a[index] == b[index])
+			index++;
+		while (index < count) {
+			if (a[index] != b[index] && !sameInterface(a[index], b[index]))
 				return false;
+			index++;
+		}
 		return true;
 	}
 
@@ -138,9 +150,15 @@ class IrDeclarationEquality {
 			return true;
 		if (a.length != b.length)
 			return false;
-		for (index in 0...a.length)
-			if (!sameEnum(a[index], b[index]))
+		// Most entries are the same object: those cost no call.
+		var index = 0, count = a.length;
+		while (index < count && a[index] == b[index])
+			index++;
+		while (index < count) {
+			if (a[index] != b[index] && !sameEnum(a[index], b[index]))
 				return false;
+			index++;
+		}
 		return true;
 	}
 

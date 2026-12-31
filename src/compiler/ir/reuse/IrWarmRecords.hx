@@ -208,6 +208,12 @@ typedef IrEnumDynamicDispatchCache = {
 	var finishNamedKeys:Null<Array<Int>>;
 }
 
+/** `IrOptionalFieldStorage.hasPlans` of `objects`. */
+typedef IrOptionalPlansCache = {
+	final objects:Array<compiler.ir.Ir.IrObject>;
+	final result:Bool;
+}
+
 typedef IrReflectableCache = {
 	final reflectableIn:Array<String>;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;

@@ -20,6 +20,7 @@ import compiler.ir.reuse.IrWarmRecords.IrGenericOwnerErasureCache;
 import compiler.ir.reuse.IrWarmRecords.IrInterfaceDispatchCache;
 import compiler.ir.reuse.IrWarmRecords.IrNullableScalarFlowFinishCache;
 import compiler.ir.reuse.IrWarmRecords.IrObjectReflectionCache;
+import compiler.ir.reuse.IrWarmRecords.IrOptionalPlansCache;
 import compiler.ir.reuse.IrWarmRecords.IrOptionalScalarFlowCache;
 import compiler.ir.reuse.IrWarmRecords.IrOverrideBridgesCache;
 import compiler.ir.reuse.IrWarmRecords.IrReflectableCache;
@@ -421,6 +422,7 @@ class IrStageMemos {
 		enumDynamicDispatchCache = new IrWarmCache<IrEnumDynamicDispatchCache>(warmCaches,
 			"ir-warm enum-dynamic-dispatch");
 		reflectableCache = new IrWarmCache<IrReflectableCache>(warmCaches, "ir-warm reflectable");
+		optionalPlansCache = new IrWarmCache<IrOptionalPlansCache>(warmCaches, "ir-warm optional-plans");
 		objectReflectionCache = new IrWarmCache<IrObjectReflectionCache>(warmCaches, "ir-warm object-reflection");
 		classIdsCache = new IrWarmCache<IrClassIdsCache>(warmCaches, "ir-warm class-ids");
 		fieldHelpersCache = new IrWarmCache<IrFieldHelpersCache>(warmCaches, "ir-warm field-helpers");
@@ -708,6 +710,9 @@ class IrStageMemos {
 
 	/** Cached extended reflectable object names (`IrPipeline.reflectableObjects`). */
 	public final reflectableCache:IrWarmCache<IrReflectableCache>;
+
+	/** Whether the objects held optional fields to store (`IrOptionalFieldStorage.hasPlans`), and which objects they were. */
+	public final optionalPlansCache:IrWarmCache<IrOptionalPlansCache>;
 
 	/** Cached output of `IrObjectReflection.generate`. */
 	public final objectReflectionCache:IrWarmCache<IrObjectReflectionCache>;

@@ -211,12 +211,18 @@ class IrWalkTables {
 	public static function sameObjectList(kept:Array<IrObject>, now:Array<IrObject>):Bool {
 		if (kept.length != now.length)
 			return false;
+		// One pass answers for the lists of the same objects; the last verified pair is for lists that are not.
+		var first = 0, count = kept.length;
+		while (first < count && kept[first] == now[first])
+			first++;
+		if (first == count)
+			return true;
 		var shapes = sameShapes;
 		if (shapes != null && (shapes.kept == kept || sameEntries(shapes.kept, kept))
 			&& ((shapes.nowRef == now && shapes.nowLen == now.length) || sameEntries(shapes.now, now)))
 			return true;
-		for (index in 0...kept.length)
-			if (!IrObjectTools.sameShape(now[index], kept[index]))
+		for (index in first...count)
+			if (kept[index] != now[index] && !IrObjectTools.sameShape(now[index], kept[index]))
 				return false;
 		sameShapes = {kept: kept, now: now.copy(), nowRef: now, nowLen: now.length};
 		return true;
