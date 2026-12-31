@@ -108,7 +108,8 @@ class StoredModulesRestartMain {
 			ffi = root + "/Test.hxi",
 			manifest = root + "/haxeon.toml",
 			source = "function main():Int { var unused = 0; return 1; }",
-			binding = 'interface Test @target("portable") @library("test") { const NUMBER = 1; }';
+			binding = 'interface Test @target("portable") @library("test") { const NUMBER = 1; }',
+			mapped = runtime.StoreNatives.mappedBytes();
 		HostFiles.createDirectory(root);
 		defer std.fs.Files.removeTree(root).unwrap();
 		HostFiles.writeText(path, source);
@@ -130,6 +131,7 @@ class StoredModulesRestartMain {
 				session = new CompilerSession(version ?? "compiler"),
 				messages:Array<String> = [],
 				warnings:Array<String> = [];
+			defer session.reset();
 			var result = CompilerDriver.check(request, text -> messages.push(text), session, null,
 				text -> warnings.push(text));
 			expect(messages.join(" ").contains("(stored result)") == hit, messages.join(" "));
@@ -147,6 +149,7 @@ class StoredModulesRestartMain {
 			spelledRequest = CompilerArguments.parse(respelled);
 		CompilerDriver.check(spelledRequest, _ -> {}, checking, null, _ -> {});
 		checking.saveQueryStore(spelledRequest);
+		checking.reset();
 		coldEditor(respelled, spelled);
 		check(false, ["--define=extra"]);
 		check(false, ["--no-inline"]);
@@ -165,6 +168,8 @@ class StoredModulesRestartMain {
 		HostFiles.writeText(path, source);
 		check(false);
 		check(true);
+		// Windows does not remove a mapped file, so each session above let go of its store before the tree goes.
+		expect(runtime.StoreNatives.mappedBytes() <= mapped, "a reset session leaves no segment of its store mapped");
 	}
 
 	/** An editor's first diagnostics of an unchanged checked file replay its warnings without running the frontend. */
@@ -172,6 +177,7 @@ class StoredModulesRestartMain {
 		var editor = new CompilerSession("compiler"),
 			request = CompilerArguments.parse(new compiler.driver.CompilerServerProtocol.CompilerInvocation(arguments,
 				{files: [path], overlays: []}));
+		defer editor.reset();
 		editor.prepare(request, _ -> {});
 		editor.withOverlays([], active -> {
 			var result = active.analyze("Main", null, {requireEntry: true, indexSemantics: false, fastCheck: true}),

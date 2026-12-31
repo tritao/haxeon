@@ -160,11 +160,11 @@ class LspWorkspaceManifestMain {
 				'version = 1\n\n[package]\nname = "$name"\n\n[dependencies]\nshared = { workspace = true }\n');
 			write(app(name), source(name));
 		}
-		// Reclaim garbage from earlier mains in a shared TestMains worker so ambient heap cannot trip configurationHeapBudget before line 255.
-		std.memory.Collector.collectFully();
 		var service = new CountingLanguageService("stdlib", null, true),
 			protocol = LspProtocol.over(service, false),
 			sequence = 0;
+		// The number kept is what is checked first: in a worker that ran other mains, the heap may be past the default budget.
+		service.configurationHeapBudget = Int64.MAX;
 		protocol.enableDeferredDiagnostics();
 		function notify(method:String, parameters:Dynamic):Void
 			for (raw in protocol.handle(DynamicJson.stringify({jsonrpc: "2.0", method: method, params: parameters})))

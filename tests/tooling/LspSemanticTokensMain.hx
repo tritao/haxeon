@@ -281,8 +281,11 @@ class LspSemanticTokensMain {
 	/** An edit's tokens, the visible lines' first, come before the diagnostics that wait since before them. */
 	static function beforeBackgroundWork():Void {
 		var server = new HeldServer();
+		// The server publishes only diagnostics that changed. The open's go out first, and the edit's text has one more, so
+		// its publication comes however the threads were scheduled.
+		server.answer("textDocument/publishDiagnostics");
 		server.hold();
-		server.edit();
+		server.edit("function main():Int { var answer = 2; var unused = 0; return answer; }");
 		server.ask(2, "textDocument/semanticTokens/full", {});
 		server.ask(3, "textDocument/semanticTokens/range",
 			{range: {start: {line: 0, character: 0}, end: {line: 0, character: 20}}});

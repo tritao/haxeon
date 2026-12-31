@@ -1490,15 +1490,23 @@ class BuildSystemMain {
 			case _: false;
 		} : ProcessStatus.run("ln", [linked, link]) == 0;
 		expect(linkedOk, "cannot make a hard link");
-		for (path in [object, linked, empty])
-			expect((windows ? ProcessStatus.run("attrib", ["+R", native(path)]) : ProcessStatus.run("chmod",
-				[path == empty ? "555" : "444", path])) == 0, 'cannot make $path read-only');
+		// attrib takes a `-` in a path for a switch ("Parameter format not correct") and exits 0 all the same, so it gets each name
+		// in its directory, and the permissions say whether it took.
+		for (path in [object, linked, empty]) {
+			expect((windows ? ProcessStatus.run("attrib", ["+R", Paths.withoutDirectory(path)],
+				Paths.directory(path)) : ProcessStatus.run("chmod", [
+					path == empty ? "555" : "444",
+					path
+				])) == 0,
+				'cannot make $path read-only');
+			expect((HostFiles.status(path).mode & 0x80) == 0, '$path is still writable');
+		}
 		FileTree.removeAll(root).unwrap();
 		expect(!HostFiles.exists(root), "a tree holding read-only files and directories is removed");
 		expect((HostFiles.status(linked).mode & 0x80) == 0,
 			"removing a hard link leaves the file's other names read-only");
 		if (windows)
-			expect(ProcessStatus.run("attrib", ["-R", native(linked)]) == 0, "cannot make the file writable");
+			expect(ProcessStatus.run("attrib", ["-R", "linked"], outside) == 0, "cannot make the file writable");
 		FileTree.removeAll(root).unwrap();
 		FileTree.removeAll(outside).unwrap();
 		expect(!HostFiles.exists(outside), "a tree is removed whole, and a missing one is no error");
