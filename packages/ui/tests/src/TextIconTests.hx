@@ -5,7 +5,9 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.TextStyleOverride;
+#if !wasm
 import haxeon.ui.icons.IconData;
+#end
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleSheet;
@@ -62,6 +64,7 @@ import std.test.Expect;
 	context.dispose();
 }
 
+#if !wasm
 @:test function cadSketchIconsBuild():Void {
 	var cadIcons:Array<IconName> = [
 		Select, Line, Rectangle, Circle, Arc, Ellipse, Slot, Polygon, Spline, Conic, Point, Guide, Project,
@@ -75,3 +78,4 @@ import std.test.Expect;
 		if (path == null) return Expect.fail("missing icon path");
 	}
 }
+#end

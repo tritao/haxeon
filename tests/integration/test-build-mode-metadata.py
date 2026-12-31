@@ -26,10 +26,12 @@ def main():
         env = {**os.environ, 'HAXEON_COMPILER_SERVER': '0', 'XDG_CACHE_HOME': str(root / 'cache'), 'HAXEON_NATIVE_CACHE': str(root / 'native-cache')}
         def build(mode):
             # Ask for release bytecode explicitly so hl-stat can read its sections' metadata.
-            subprocess.run([str(ROOT / 'scripts/haxeon'), 'build'] +
+            result = subprocess.run([str(ROOT / 'scripts/haxeon'), 'build'] +
                            ([] if mode is None else ['--build-mode', mode]) +
                            (['--compiler-only'] if mode == 'release' else []) + ['--project', str(root / 'haxeon.toml'), '--output', str(output)],
-                           cwd=ROOT, env=env, check=True, capture_output=True, text=True)
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+            if result.returncode != 0:
+                raise RuntimeError(f'build({mode!r}) exited {result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}')
             caches = list((root / 'native-cache').rglob('CMakeCache.txt'))
             assert caches, 'Native CMake probe did not configure'
             assert all('CMAKE_BUILD_TYPE:STRING=Release' in cache.read_text() for cache in caches), mode

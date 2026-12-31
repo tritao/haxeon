@@ -1,9 +1,9 @@
 package compiler.compilation;
 
-import compiler.core.Symbol.SymbolMap;
 import compiler.compilation.ModuleFunctionEdges.RetentionEntry;
 import compiler.core.InternalError;
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolMap;
 import compiler.semantic.DeclarationFacts;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationFacts.UnitReads;

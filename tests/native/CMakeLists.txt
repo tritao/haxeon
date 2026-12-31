@@ -61,6 +61,10 @@ foreach(_program IN LISTS HAXEON_NATIVE_TEST_PROGRAMS)
   set(_target haxeon-native-test-${_program})
   add_executable(${_target} ${_program}.c)
   target_link_libraries(${_target} PRIVATE hlvm)
+  if(MSVC)
+    # MSVC gates its C11 <stdatomic.h> implementation behind this opt-in (included by runtime.h).
+    target_compile_options(${_target} PRIVATE /experimental:c11atomics)
+  endif()
   # The program defines the VM's functions itself rather than importing them from a DLL; on Linux it exports them, as hl
   # does, to the libraries it loads.
   target_compile_definitions(${_target} PRIVATE LIBHL_STATIC)
