@@ -1252,6 +1252,24 @@ class FrontendIrAssemblyPhase {
 			checkReuse) : IrProgramAssembler.reflectableObjectsFrom(typedNew, build.keptStructures);
 	}
 
+	/** Rebuild only bodies where cleanup unlinked a third or more of the rows. A session already
+		compacts its results when publishing them. The backend still needs every final body. */
+	static function compactSparseBodies(functions:Array<IrFunction>):Void {
+		var builder = compiler.ir.IrBodyBuilder.worker(), sole = IrFunction.soleBodies(functions);
+		for (index in 0...functions.length) {
+			var fn = functions[index], body = fn.bodyToPack();
+			if (body == null || !body.edited)
+				continue;
+			// Count a terminator for every block so even an unterminated block cannot overstate the saving.
+			var linked = body.instructionCount() + body.blockCount();
+			if (linked * 3 <= body.rowLimit() * 2 && sole.get(body) == true) {
+				functions[index] = IrFunction.ofBody(compiler.ir.IrBodyBuilder.compact(body, builder).freeze(false),
+					fn);
+				body.release();
+			}
+		}
+	}
+
 	/**
 	 * The final IR: assembled and run through `IrPipeline.target`, or the last build's when every pipeline input is equal (see
 	 * `PipelineSnapshot`).
@@ -1383,6 +1401,8 @@ class FrontendIrAssemblyPhase {
 				context.state.releaseGeneratedIr();
 			}
 			ir = compiler.ir.pipeline.IrPipeline.target.run(ir, passes);
+			if (session == null && passes.isRelease() && !checkingReuse && !context.options.keepIr)
+				compactSparseBodies(ir.functions);
 			if (passes.stageMemos != null) {
 				var memos = passes.stageMemos;
 				if (ir.functions == memos.runOutputsA || ir.functions == memos.runOutputsB)

@@ -339,6 +339,13 @@ class MultiEditRestartReplayMain {
 		var res0 = CompilerDriver.compile(req0, _ -> {}, server1);
 		expect(runIr(res0) == 167, 'handoff/initial: expected 167, got ${runIr(res0)}');
 
+		// The server packs the cold build before the first edit, even if it has no pause to write the store.
+		var moved = compiler.core.ColdArena.during(root, server1.betweenBuilds);
+		#if haxeon
+		if (HostSystem.systemName() != "Windows")
+			expect(moved > 0, "handoff/initial: no cold storage left the heap");
+		#end
+
 		// An unchanged function map must still be written when the output is rebuilt.
 		HostFiles.deleteFile(warmOut + ".functions");
 		// Edit A: change Extra1.value() from 10 to 105 (different byte length so FileStamp always detects it).
