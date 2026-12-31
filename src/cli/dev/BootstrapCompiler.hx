@@ -128,18 +128,17 @@ class BootstrapCompiler {
 	static function compileWith(repo:String, hlExecutable:String, compilerPath:String, outputPath:String,
 			sourcesFile:String):Void {
 		var before = ["--build-mode=release", "--entry=compiler.driver.CompilerMain"],
-			after = [
-				"--root=src",
-				"--root=stdlib",
-				"--root=stdlib/compat",
-				'--sources-file=$sourcesFile'
-			],
-			argsWithCompat = ["--gc-full-only", compilerPath, '--output=$outputPath']
-				.concat(before)
-				.concat(["--compat=haxe"])
-				.concat(after);
+			hasCompatRoot = HostFiles.isDirectory(Paths.join([repo, "stdlib", "compat"])),
+			after = ["--root=src", "--root=stdlib"];
+		if (hasCompatRoot)
+			after.push("--root=stdlib/compat");
+		after.push('--sources-file=$sourcesFile');
+		var args = ["--gc-full-only", compilerPath, '--output=$outputPath']
+			.concat(before)
+			.concat(hasCompatRoot ? ["--compat=haxe"] : [])
+			.concat(after);
 		println('[bootstrap] $hlExecutable $compilerPath -> $outputPath');
-		var first = new Command(hlExecutable).args(argsWithCompat).directory(repo).output();
+		var first = new Command(hlExecutable).args(args).directory(repo).output();
 		var ok = false, stderrText = "", code = 1;
 		switch first {
 			case Ok(out):
@@ -149,14 +148,11 @@ class BootstrapCompiler {
 				if (!stderrText.isEmpty())
 					platform.Console.writeError(stderrText);
 				ok = out.status.succeeded();
-				code = switch out.status {
-					case Exited(c): c;
-					case Signaled(s): 128 + s;
-				};
+				code = out.status.exitCode();
 			case Err(error):
 				throw new InternalError('Failed to run $hlExecutable: $error');
 		}
-		if (!ok && stderrText.contains('Unknown compiler option "--compat=haxe"')) {
+		if (!ok && hasCompatRoot && stderrText.contains('Unknown compiler option "--compat=haxe"')) {
 			var fallbackArgs = ["--gc-full-only", compilerPath, '--output=$outputPath'].concat(before).concat(after);
 			code = ProcessRunner.run(hlExecutable, fallbackArgs, repo, new Map(), true);
 			ok = code == 0;

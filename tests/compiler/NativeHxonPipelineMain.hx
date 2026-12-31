@@ -649,7 +649,8 @@ hxon = { target = "demo" }
 				development: false,
 				compilerOverride: compiler
 			});
-		var gcc = generate(arm64, "gcc"),
+		// Use non-existent GCC path so macOS's `/usr/bin/gcc` (Apple Clang) is not probed as Clang.
+		var gcc = generate(arm64, Paths.join([tmpRoot, "fake-gcc"])),
 			clang = generate(arm64, "clang"),
 			clangCl = generate(windows, "clang-cl");
 		expectContains(gcc, NativeCompilerSpec.aotModuleFlags(false, false, TargetArch.Arm64).join(" "),
