@@ -303,7 +303,7 @@ class StructSchema {
 			if (ref != null) return Ok(ref == "" ? "reference" : "reference:" + ref);
 			return Ok("String");
 		}
-		// A typedef of an anonymous structure is described by its `$anon:` name alone; the generated decoder checks its fields.
+		// The bind shape and the generated decoder check the fields of an anonymous structure, as of a struct.
 		if (t.startsWith("class:") || t.startsWith("$anon:")) {
 			if (quantity != null) return Err('@:Quantity on $qualified cannot be used on a nested record');
 			if (ref != null) return Err('@:Reference on $qualified cannot be used on a nested record');
@@ -373,7 +373,8 @@ class StructSchema {
 	static function childBlockElement(field:TypeInfoNode):Null<TypeInfoNode> {
 		if (!field.type.startsWith("Array<") || !field.type.endsWith(">")) return null;
 		final elem = findArgument(field, "element");
-		if (elem == null || elem.fields.length == 0) return null;
+		// A typedef of a structure is a record list even with a `header`, as `Embed.hxon` reads it.
+		if (elem == null || elem.fields.length == 0 || isStructure(elem)) return null;
 		for (f in elem.fields) {
 			if (f.name == "header" && isBlockHeader(f)) return elem;
 		}
@@ -383,6 +384,10 @@ class StructSchema {
 	internal static function isBlockHeader(node:TypeInfoNode):Bool {
 		return node.type == "class:std.schema.BlockHeader<>" || node.type == "class:BlockHeader<>";
 	}
+
+	/** Whether `node` is an anonymous structure, inline or through a typedef. */
+	internal static function isStructure(node:TypeInfoNode):Bool
+		return node.type.startsWith("$anon:");
 
 	static function isQuantityStruct(node:TypeInfoNode):Bool {
 		return node.type == "class:std.schema.Quantity<>" || node.type == "class:Quantity<>";

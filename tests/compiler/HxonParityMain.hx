@@ -456,6 +456,8 @@ class HxonParityMain {
 		+ "enum Finish:String { Raw = \"raw\"; Painted = \"painted\"; }\n"
 		+ "struct Point { public final x:Float; public final y:Float; public final z:Null<Float>; }\n"
 		+ "typedef Mark = { final u:Int; final v:Null<Float>; }\n"
+		+ "typedef Reach = { final d:Length; final far:Null<Length>; }\n"
+		+ "struct Offset { public final x:Int; public final y:Int = 7; public final by:Length = 5mm; }\n"
 		+ "@:Block(\"hole\") struct Hole {\n"
 		+ "\tpublic final header:BlockHeader;\n"
 		+ "\tpublic final at:Point;\n"
@@ -463,6 +465,11 @@ class HxonParityMain {
 		+ "\tpublic final marks:Array<Mark>;\n"
 		+ "\tpublic final spot:Null<{a:Int, b:Null<String>}>;\n"
 		+ "\tpublic final depth:Length;\n"
+		+ "\tpublic final offset:Offset;\n"
+		+ "\tpublic final offsets:Array<Offset>;\n"
+		+ "\tpublic final reach:Reach;\n"
+		+ "\tpublic final reaches:Array<Reach>;\n"
+		+ "\tpublic final span:Null<{near:{d:Length}, all:Array<Length>}>;\n"
 		+ "\tpublic final finish:Finish;\n"
 		+ "}\n"
 		+ "@:Block(\"plate\") struct Plate {\n"
@@ -509,20 +516,20 @@ class HxonParityMain {
 						+ "\tmain = #h1\n"
 						+ "\tlevel = if (2 in [1, 2]) 7 else 0\n"
 						+ "\twritten_as = -5\n"
-						+ "\thole \"left\" #h1 { at = { x = 1, y = 2 } mark = { u = 1 } marks = [{ u = 2, v = 0.5 }, { u = 3 }] depth = d finish = \"raw\" }\n"
+						+ "\thole \"left\" #h1 { at = { x = 1, y = 2 } mark = { u = 1 } marks = [{ u = 2, v = 0.5 }, { u = 3 }] depth = d finish = \"raw\" offset = { x = 1 } offsets = [{ x = 2 }, { x = 3, y = 0, by = 1m }] reach = { d = 1m } reaches = [{ d = 2cm, far = d }, { d = 50mm, far = null }] span = { near = { d = 1ft }, all = [d, 2in] } }\n"
 						+ "\timport \"typed0b.hxon\"\n"
 						+ "}\n"
 				],
 				[
 					"typed0b.hxon",
-					"let d2 = d / 2\nhole #h2 { at = { x = d2 / 1mm, y = 0.5, z = 1e2 } mark = { u = 4, v = null } marks = [] spot = { a = 5 } depth = d2 finish = \"painted\" }\n"
+					"let d2 = d / 2\nhole #h2 { at = { x = d2 / 1mm, y = 0.5, z = 1e2 } mark = { u = 4, v = null } marks = [] spot = { a = 5 } depth = d2 finish = \"painted\" offset = { x = 0, y = 8 } offsets = [] reach = { d = d2 } reaches = [] }\n"
 				]
 			],
 			[[
 				"typed1.hxon",
 				"plate {\n\tactive = false\n\tcount = 0\n\tratio = -2.5e-3\n\ttitle = \"\"\n\ttags = []\n\tgrid = []\n"
 					+ "\tspring = 0N_m\n\twidth = 0m\n\tnote = \"n\"\n\tspare = 4\n\tscale = 1\n\tmain = #h\n\tlevel = 10\n\twritten_as = 1\n"
-					+ "\thole #h { at = { x = 0, y = 0, z = 1 } mark = { u = 0, v = 1 } marks = [] spot = { a = 0, b = \"b\" } depth = 1ft finish = \"raw\" }\n}\n"
+					+ "\thole #h { at = { x = 0, y = 0, z = 1 } mark = { u = 0, v = 1 } marks = [] spot = { a = 0, b = \"b\" } depth = 1ft finish = \"raw\" offset = { x = 4, by = 2in } offsets = [] reach = { d = 1um, far = 1km } reaches = [] }\n}\n"
 			]]
 		];
 

@@ -743,3 +743,80 @@ function inlineRefusal(mark:String, at:String):String {
 	Expect.that(inlineRefusal("{ u = 1 }", "{ x = 1 }").contains("Missing field RecordHost.at.y"));
 	Expect.that(inlineRefusal("{ u = 1, w = null }", point).contains("Unmapped field RecordHost.mark.w"));
 }
+
+typedef Reach = {
+	final d:Length;
+	final spin:Null<Angle>;
+}
+struct Offset {
+	public final x:Int;
+	public final y:Int = 7;
+	public final z:Null<Int> = 3;
+	public final by:Length = 5mm;
+	public final label:String = "origin";
+}
+typedef Link = {
+	final span:Length;
+	final next:Array<Link>;
+}
+struct ReachHost {
+	public final at:Offset;
+	public final spots:Array<Offset>;
+	public final reach:Reach;
+	public final reaches:Array<Reach>;
+	public final spare:Null<Reach>;
+	public final nested:{inner:{d:Length}, all:Array<Length>};
+}
+struct LinkHost {
+	public final link:Link;
+}
+typedef Headed = {
+	final header:BlockHeader;
+	final d:Length;
+}
+struct HeadedHost {
+	public final items:Array<Headed>;
+}
+
+function reachSource(at:String, reach:String):String
+	return 'ReachHost { at = $at spots = [{ x = 2 }, { x = 3, y = 0, z = null, by = 1m, label = "" }] reach = $reach '
+		+ 'reaches = [{ d = 2cm, spin = 90deg }] nested = { inner = { d = 3m }, all = [1mm, 1in] } }';
+
+@:test function bindStructFillsOmittedInlineDefaults():Void {
+	final bound = Hxon.bindStruct<ReachHost>(reachSource("{ x = 1 }", "{ d = 1m }")).unwrap().value;
+	Expect.that(bound.at.y == 7 && bound.at.z == 3 && bound.at.label == "origin");
+	Expect.equal(bound.at.by.toM(), 0.005);
+	Expect.that(bound.spots[0].y == 7 && bound.spots[0].z == 3);
+	Expect.that(bound.spots[1].y == 0 && bound.spots[1].z == null && bound.spots[1].label == "");
+	Expect.equal(bound.spots[1].by.toM(), 1.0);
+	switch Hxon.bindStruct<ReachHost>(reachSource("{ y = 1 }", "{ d = 1m }")) {
+		case Ok(_): Expect.that(false);
+		case Err(message): Expect.that(message.contains("Missing field ReachHost.at.x"));
+	}
+}
+
+@:test function bindStructQuantitiesInAnonymousRecords():Void {
+	final bound = Hxon.bindStruct<ReachHost>(reachSource("{ x = 1 }", "{ d = 1m }")).unwrap().value;
+	Expect.equal(bound.reach.d.toM(), 1.0);
+	Expect.that(bound.reach.spin == null && bound.spare == null);
+	Expect.equal(bound.reaches[0].d.toM(), 0.02);
+	Expect.equal(bound.nested.inner.d.toM(), 3.0);
+	Expect.equal(bound.nested.all[1].toM(), 0.0254);
+	for (refused in ["{ d = 1s }", "{ d = 1 }", "{ spin = 1rad }", "{ d = 1m, e = 1 }"])
+		Expect.that(Hxon.bindStruct<ReachHost>(reachSource("{ x = 1 }", refused)).isErr());
+}
+
+@:test function recursiveTypedefRecordsAreDescribedOnce():Void {
+	final link = typeInfo<LinkHost>().fields[0];
+	// A structure's fields are listed by name.
+	Expect.equal(link.fields[1].quantity?.dimension ?? "", "length");
+	final next = link.fields[0].arguments[0];
+	Expect.that(next.recursive && next.fields.length == 0 && next.type == link.type);
+	Expect.equal(Schema.fromStruct(typeInfo<LinkHost>()).unwrap().fieldRule("LinkHost", "link")?.type ?? "", "Record");
+}
+
+@:test function typedefRecordsWithHeadersAreFieldsNotChildBlocks():Void {
+	final schema = Schema.fromStruct(typeInfo<HeadedHost>()).unwrap();
+	Expect.equal(schema.kinds().join(","), "HeadedHost");
+	Expect.equal(schema.fieldRule("HeadedHost", "items")?.type ?? "", "List<Record>");
+}

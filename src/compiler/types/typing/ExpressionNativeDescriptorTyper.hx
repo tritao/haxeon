@@ -26,6 +26,7 @@ import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorDefault;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorField;
 import compiler.types.StructProperties;
+import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
@@ -711,17 +712,22 @@ class ExpressionNativeDescriptorTyper {
 			record = id == null ? null : descriptorRecordType(type),
 			declaration = id == null ? null : session.classDecls.getById(id.symbol),
 			generic = declaration != null && declaration.typeParameters.length > 0,
+			// An anonymous structure is a record too, one for each shape: its name spells the fields it has.
+			structure = descriptorStructure(type),
 			// A generic struct is a record of its own for each instantiation.
-			name = id == null ? null : generic && record != null ? SemanticSignature.type(record) : id.name,
+			name = id != null ? (generic && record != null ? SemanticSignature.type(record) : id.name)
+				: structure?.name,
 			recursive = name != null && visiting.indexOf(name) >= 0,
 			facts = StructProperties.evaluate(session.declarations, type),
 			layout = facts.flat ? session.flatLayouts.layout(type) : null,
 			// A generic struct is described by its fields when it is flat, by its type and arguments alone otherwise: it may then hold
 			// ever larger instances of itself.
-			described = declaration != null && record != null
-				&& (!generic || StructProperties.evaluate(session.declarations, record).flat),
-			nested = recursive || name == null || declaration == null || record == null || !described ? []
-				: descriptorFields(typer, record, name, declaration, visiting),
+			described = structure != null || (declaration != null && record != null
+				&& (!generic || StructProperties.evaluate(session.declarations, record).flat)),
+			nested = recursive || name == null || !described ? [] : structure != null
+				? descriptorStructureFields(typer, name, structure.fields, visiting)
+				: declaration == null || record == null
+				? [] : descriptorFields(typer, record, name, declaration, visiting),
 			arguments = descriptorArguments(typer, type, visiting),
 			directId = directDescriptorRecordId(typer, type),
 			directDeclaration = directId == null ? null : session.classDecls.getById(directId.symbol),
@@ -789,6 +795,20 @@ class ExpressionNativeDescriptorTyper {
 					typedMetadata(typer, field.metadata), nestedVisiting, defaultValue, fieldDoc));
 			}
 		return fields;
+	}
+
+	/** The anonymous structure `type` is or holds, through `Null` and abstracts; null for another type. */
+	static function descriptorStructure(type:CompilerType):Null<{name:String, fields:Array<AnonymousField>}>
+		return switch descriptorRecordType(type) {
+			case TAnonymous(name, fields): {name: name, fields: fields};
+			case _: null;
+		};
+
+	/** The fields of the anonymous structure known to `visiting` as `key`: its type alone, with no offsets, defaults or metadata. */
+	static function descriptorStructureFields(typer:ExpressionTyper, key:String, fields:Array<AnonymousField>,
+			visiting:Array<String>):Array<NativeTypeDescriptorField> {
+		var nestedVisiting = visiting.concat([key]);
+		return [for (field in fields) descriptorNode(typer, field.name, field.type, null, [], [], nestedVisiting)];
 	}
 
 	static function descriptorDefaultValue(typer:ExpressionTyper, owner:String, fieldName:String, type:CompilerType,

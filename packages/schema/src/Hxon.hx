@@ -20,6 +20,9 @@ internal enum BindShape {
 	Recursive(type:String);
 	Nullable(element:BindShape);
 	ListOf(element:BindShape);
+
+	/** A field with a constant default, which the generated reader gives it when the document omits it. */
+	Defaulted(element:BindShape);
 }
 
 /** Serialize a plain record as a single HXON block. Use one authoritative schema per call. */
@@ -42,7 +45,7 @@ internal enum BindShape {
 	final ctx = context ?? (built.hasQuantities ? Units.si() : new Context());
 	final tree = try payload(contract, source, ctx, built.hasQuantities);
 	final adapted = try adaptForBind(tree, built.shape, built.records, ctx);
-	return decodeTree<T>(adapted, contract.root);
+	return decodeTree<T>(adapted, contract.root, built.shape, built.records);
 }
 
 /**
@@ -130,7 +133,7 @@ internal enum BindShape {
 	final headerKinds = collectHeaderKinds(schema.root, info.fields, rootHeader);
 	return Binding.build(doc, schema, context, path, tree -> switch adaptForBind(tree, built.shape, built.records,
 		context) {
-			case Ok(adapted): decodeTree<T>(adapted, schema.root);
+			case Ok(adapted): decodeTree<T>(adapted, schema.root, built.shape, built.records);
 			case Err(message): Err(message);
 		}, null, null, null, headerKinds, rootHeader);
 }
@@ -167,7 +170,9 @@ internal function collectHeaderKinds(rootKind:String,
 				}
 			}
 			final childKind = StructSchema.effectiveFieldName(f);
-			if (elem == null || elem.fields.length == 0 || result.exists(childKind)) continue;
+			if (elem == null || elem.fields.length == 0 || StructSchema.isStructure(elem) || result.exists(childKind)) {
+				continue;
+			}
 			final childHasHeader = hasBlockHeaderFields(elem.fields);
 			result.set(childKind, childHasHeader);
 			queue.push({fields: elem.fields});
@@ -275,7 +280,7 @@ internal function buildBindShapeFromInfo(info:TypeInfo):{
 		};
 		var wi = wrappers.length;
 		while (wi-- > 0) leaf = wrappers[wi] == "Null" ? BindShape.Nullable(leaf) : BindShape.ListOf(leaf);
-		item.target.set(item.key, leaf);
+		item.target.set(item.key, item.node.defaultValue == null ? leaf : BindShape.Defaulted(leaf));
 	}
 	return {shape: BindShape.Record(info.type, rootMap), records: records, hasQuantities: hasQuantities};
 }
@@ -362,6 +367,7 @@ internal function adaptForBind(tree:JsonValue, shape:BindShape, records:Map<Stri
 		case Recursive(type):
 			final fields = records.get(type);
 			fields == null ? Ok(tree) : adaptRecordForBind(tree, fields, records, context);
+		case Defaulted(element): adaptForBind(tree, element, records, context);
 	}
 }
 
@@ -381,7 +387,8 @@ internal function adaptRecordForBind(tree:JsonValue, fields:Map<String, BindShap
 	}
 }
 
-@:generic internal function decodeTree<T>(tree:JsonValue, root:String):Result<T, String> {
+@:generic internal function decodeTree<T>(tree:JsonValue, root:String, shape:BindShape,
+		records:Map<String, Map<String, BindShape>>):Result<T, String> {
 	return switch Json.decode<T>(Json.print(tree)) {
 		case Ok(record):
 			// Generated readers can skip unknown fields and fill omitted fields.
@@ -390,36 +397,62 @@ internal function adaptRecordForBind(tree:JsonValue, fields:Map<String, BindShap
 				case Ok(value): value;
 				case Err(_): return Err("Invalid generated record");
 			}
-			_ = try checkFields(tree, retained, root);
+			_ = try checkFields(tree, retained, root, shape, records);
 			Ok(record);
 		case Err(error): Err('Cannot decode $root: $error');
 	}
 }
 
-internal function checkFields(input:JsonValue, output:JsonValue, path:String):Result<Void, String> {
+internal function checkFields(input:JsonValue, output:JsonValue, path:String, shape:Null<BindShape>,
+		records:Map<String, Map<String, BindShape>>):Result<Void, String> {
 	switch input {
 		case Object(fields):
 			final retained = output.asObject();
 			if (retained == null) return Err('Expected record at $path');
-			// An omitted field may only have decoded to null, as `Embed.hxon` fills it: the generated reader also zero-fills
-			// required scalars and containers.
+			final shapes = recordShapes(shape, records);
+			// An omitted field may only have decoded to its constant default, or to null, as `Embed.hxon` fills it: the
+			// generated reader also zero-fills required scalars and containers.
 			for (field in retained) {
-				if (!fields.has(field.name) && !field.value.match(Null))
+				final defaulted = shapes?.get(field.name)?.match(Defaulted(_)) == true;
+				if (!fields.has(field.name) && !field.value.match(Null) && !defaulted)
 					return Err('Missing field $path.${field.name}');
 			}
 			for (field in fields) {
 				final key = path + "." + field.name;
 				final target = output.field(field.name);
 				if (target == null) return Err('Unmapped field $key');
-				_ = try checkFields(field.value, target, key);
+				_ = try checkFields(field.value, target, key, shapes?.get(field.name), records);
 			}
 		case List(items):
 			final saved = output.asList();
 			if (saved == null || saved.length != items.length) return Err('List length changed at $path');
-			for (i in 0...items.length) _ = try checkFields(items[i], saved[i], '$path[$i]');
+			final element = elementShape(shape);
+			for (i in 0...items.length) _ = try checkFields(items[i], saved[i], '$path[$i]', element, records);
 		default:
 	}
 	return Ok();
+}
+
+/** The fields of the record `shape` holds, through `Null` and a default; null when it holds none. */
+internal function recordShapes(shape:Null<BindShape>,
+		records:Map<String, Map<String, BindShape>>):Null<Map<String, BindShape>> {
+	if (shape == null) return null;
+	return switch shape {
+		case Record(_, fields): fields;
+		case Recursive(type): records.get(type);
+		case Nullable(element) | Defaulted(element): recordShapes(element, records);
+		default: null;
+	};
+}
+
+/** The shape of the items of the list `shape` holds, through `Null` and a default; null when it holds none. */
+internal function elementShape(shape:Null<BindShape>):Null<BindShape> {
+	if (shape == null) return null;
+	return switch shape {
+		case ListOf(element): element;
+		case Nullable(element) | Defaulted(element): elementShape(element);
+		default: null;
+	};
 }
 
 internal function payload(schema:Schema, source:String, ctx:Context,
@@ -481,11 +514,7 @@ internal function render(schema:Schema, json:String, shape:BindShape, records:Ma
 		default: return Err("Expected a record");
 	}
 	if (!identifier(schema.root)) return Err("Invalid block name");
-	final fieldShapes = switch shape {
-		case Record(_, map): map;
-		case Recursive(type): records.get(type);
-		default: null;
-	};
+	final fieldShapes = recordShapes(shape, records);
 	final lines = [schema.root + " {"];
 	for (field in fields) {
 		if (!identifier(field.name)) return Err('Invalid field name ${field.name}');
@@ -512,6 +541,8 @@ internal function identifier(name:String):Bool {
 internal function literal(value:JsonValue, shape:BindShape, records:Map<String, Map<String, BindShape>>,
 		context:Context):Result<String, String> {
 	switch shape {
+		case Defaulted(element):
+			return literal(value, element, records, context);
 		case Nullable(element):
 			return switch value {
 				case Null: Ok("null");

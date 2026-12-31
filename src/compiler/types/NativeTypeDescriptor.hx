@@ -66,7 +66,7 @@ typedef NativeTypeDescriptorField = {
 	/** Doc comment prose for a field or nested type declaration; null when absent. */
 	final ?doc:Null<String>;
 
-	/** The record `fields` are of, whether listed or `recursive`, for `TypeInfoGenerator` alone: absent for another type or a generic record that is not flat. */
+	/** The record `fields` are of, whether listed or `recursive`, for `TypeInfoGenerator` alone: absent for another type or a generic record that is not flat. An anonymous structure is a record, named by its type. */
 	final ?record:String;
 
 	/** Type-level annotations and doc of the record `type` names, for `TypeInfoGenerator` alone. */
