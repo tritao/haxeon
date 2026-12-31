@@ -257,19 +257,36 @@ class ProgramTyperReuse {
 
 	/**
 	 * The declaration each of the cached program's classes is typed from, or null for a generated class. The cached program lists
-	 * the declared classes first, in `parsed`'s order, so each is found at its position; they are looked up by name only when that
-	 * does not hold.
+	 * the declared classes first, in `parsed`'s order without the extern ones, so each is found by walking both; they are looked
+	 * up by name only from where that does not hold.
 	 */
-	public static function cachedDeclarations(parsed:Array<AstClass>, cached:Array<TypedClass>):Array<Null<AstClass>> {
-		var aligned = cached.length >= parsed.length, index = 0;
-		while (aligned && index < parsed.length) {
-			aligned = cached[index].name == parsed[index].name;
-			index++;
+	public static function cachedDeclarations(parsed:Array<AstClass>, cached:Array<TypedClass>,
+			isExternClass:(AstClass) -> Bool):Array<Null<AstClass>> {
+		var result:Array<Null<AstClass>> = [], next = 0;
+		var parsedByName:Null<Map<String, AstClass>> = null;
+		for (cachedClass in cached) {
+			var byName = parsedByName;
+			if (byName == null) {
+				// Each name is compared once where the two are in step, which is nearly everywhere.
+				var matches = next < parsed.length && parsed[next].name == cachedClass.name;
+				while (!matches && next < parsed.length && isExternClass(parsed[next])) {
+					next++;
+					matches = next < parsed.length && parsed[next].name == cachedClass.name;
+				}
+				if (matches) {
+					result.push(parsed[next++]);
+					continue;
+				}
+				// Past the last declaration are the generated classes.
+				if (next == parsed.length) {
+					result.push(null);
+					continue;
+				}
+				parsedByName = byName = [for (decl in parsed) decl.name => decl];
+			}
+			result.push(byName.get(cachedClass.name));
 		}
-		if (aligned)
-			return [for (index in 0...cached.length) index < parsed.length ? parsed[index] : null];
-		var parsedByName = [for (decl in parsed) decl.name => decl];
-		return [for (cachedClass in cached) parsedByName.get(cachedClass.name)];
+		return result;
 	}
 
 	/**
@@ -286,7 +303,14 @@ class ProgramTyperReuse {
 			var declaration = declarations[index], cachedClass = cached[index];
 			if (declaration == null)
 				continue;
-			var inferred = hasInferredField(declaration);
+			// One pass over the fields, which every class of the program is asked for: most have no unannotated field.
+			var inferred = false, unannotated = false;
+			for (field in declaration.fields)
+				if (field.type == null) {
+					unannotated = true;
+					if (!field.isInline)
+						inferred = true;
+				}
 			// The typed class holds a generic class's field types erased, not in its type parameters, so it is typed again.
 			if ((declaration.typeParameters.length > 0 && inferred)
 				|| (selected != null
@@ -297,7 +321,7 @@ class ProgramTyperReuse {
 						inferredBases = [];
 					inferredBases.set(cachedClass.name, true);
 				}
-			} else if (!isUnkeptSource(unkeptSources, declaration.span))
+			} else if (unannotated && !isUnkeptSource(unkeptSources, declaration.span))
 				seedFieldTypes(declaration, cachedClass, types);
 		}
 		// A subclass implementing an interface through an inherited inferred method must re-check its interface conformance

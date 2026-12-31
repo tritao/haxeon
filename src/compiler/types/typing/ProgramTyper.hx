@@ -374,7 +374,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				&& (keptTyped != null || semantic.replacedEnums != null)) ? selectedOwners : [];
 		if (keptTyped != null) {
 			ProgramTyperReuse.bindCachedNativeLayouts(session, keptTyped.classes);
-			cachedClassDeclarations = ProgramTyperReuse.cachedDeclarations(semantic.program.classes, keptTyped.classes);
+			cachedClassDeclarations = ProgramTyperReuse.cachedDeclarations(semantic.program.classes, keptTyped.classes,
+				isExternClass);
 			refreshing = ProgramTyperReuse.classesToRefresh(cachedClassDeclarations, keptTyped.classes, selected,
 				owners, requiredTypes(), unkeptSources);
 		}

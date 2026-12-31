@@ -1024,6 +1024,16 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		return value;
 	}
 
+	/** Verifies every memo at `database`'s revision, as `put` does with the value a memo holds. */
+	public function verifyKept(database:QueryDatabase):Void {
+		var revision = database.revision;
+		for (slot in 0...given)
+			if (verifiedAt[slot] != 0) {
+				verifiedAt[slot] = revision;
+				usedAt = revision;
+			}
+	}
+
 	override public function dropValues():Void
 		clear();
 

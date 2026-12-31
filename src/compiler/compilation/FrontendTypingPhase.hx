@@ -485,7 +485,7 @@ class FrontendTypingPhase {
 			// class with stripped static initializers whose boot IR became stale is evicted from `keptTyped`.
 			var lowering = context.state.loweringFacts, keepsSession = context.session != null;
 			if (keepsSession)
-				lowering.publish(context.state.queries, programFacts);
+				lowering.publish(context.state.queries, programFacts, context.options.checkReuse);
 			build.loweringFactsChanged = keepsSession && lowering.changedAt > context.state.loweringChangesSeen;
 			context.state.loweringChangesSeen = lowering.changedAt;
 			var needFlippedRetype = false;
@@ -560,7 +560,7 @@ class FrontendTypingPhase {
 					semanticAssembly.unitsReach?.reached);
 				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
 					allOpenedStructures);
-				lowering.publish(context.state.queries, programFacts);
+				lowering.publish(context.state.queries, programFacts, context.options.checkReuse);
 				context.state.loweringChangesSeen = lowering.changedAt;
 			}
 			build.generator = new IrGenerator(programFacts);
@@ -3315,6 +3315,8 @@ class FrontendTypingPhase {
 		var functionName:String;
 		var target:String;
 	}>, names:Array<String>):Void {
+		if (dependencies.length == 0)
+			return;
 		var program = new SymbolMap<Bool>();
 		for (name in names)
 			program.set(SymbolTable.intern(name), true);

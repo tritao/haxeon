@@ -33,6 +33,7 @@ typedef SemanticLifecycleMetrics = {
 typedef DeclarationPositions = {
 	final classes:SymbolMap<Int>;
 	final abstracts:SymbolMap<Int>;
+	final enums:SymbolMap<Int>;
 }
 
 typedef SemanticMethodInfo = {
@@ -759,9 +760,9 @@ class SemanticProgram {
 		var functions = program.functions,
 			classes = program.classes,
 			abstracts = program.abstracts,
+			selectedPositions:Map<Int, Bool> = [],
 			changedSignatures:Array<{name:String, fn:AstFunction}> = [],
 			nextClassSources = classSources,
-			selectedClasses = new SymbolMap<Bool>(),
 			selectedAbstracts = new SymbolMap<Bool>(),
 			selectsFunctions = false;
 		for (name in selected.keys()) {
@@ -769,7 +770,7 @@ class SemanticProgram {
 			if (info == null)
 				selectsFunctions = true;
 			else if (declarationPositions().classes.exists(info.ownerSymbol))
-				selectedClasses.set(info.ownerSymbol, true);
+				selectedPositions.set(declarationPositions().classes.get(info.ownerSymbol) ?? -1, true);
 			else if (declarationPositions().abstracts.exists(info.ownerSymbol))
 				selectedAbstracts.set(info.ownerSymbol, true);
 		}
@@ -806,11 +807,15 @@ class SemanticProgram {
 			return id.isNone() ? null : map.get(id);
 		}
 		for (index in 0...program.classes.length) {
+			// The declaration this one was refreshed from, still at its position, needs nothing unless it is selected.
+			var refreshedFrom = index < classSources.length ? classSources[index] : null;
+			if (refreshedFrom != null && index < current.classes.length && current.classes[index] == refreshedFrom
+				&& !selectedPositions.exists(index))
+				continue;
 			var decl = program.classes[index],
 				replacement = currentClass(index, decl.name);
 			if (replacement == null
-				|| (index < classSources.length && sameRefreshedParts(replacement, classSources[index])
-				&& !selectedClasses.exists(SymbolTable.known(decl.name))))
+				|| (sameRefreshedParts(replacement, refreshedFrom) && !selectedPositions.exists(index)))
 				continue;
 			if (classes == program.classes) {
 				classes = program.classes.copy();
@@ -1021,18 +1026,49 @@ class SemanticProgram {
 		return index == null ? declaration : program.classes[index];
 	}
 
-	/** The position of each class and abstract in `program`, which the programs `replaceBodies` makes from this one share. */
+	/**
+	 * The span the program has for the class, abstract or enum `name`, or null when it declares none: looked up by position, so
+	 * that a build asking for a few declarations does not list them all.
+	 */
+	public function declaredSpan(name:String):Null<compiler.core.Source.SourceSpan> {
+		var symbol = SymbolTable.intern(name);
+		for (_ in 0...2) {
+			var at = declarationPositions();
+			var abstractAt = at.abstracts.get(symbol), classAt = at.classes.get(symbol), enumAt = at.enums.get(symbol);
+			if (abstractAt != null) {
+				if (abstractAt < program.abstracts.length && program.abstracts[abstractAt].name == name)
+					return program.abstracts[abstractAt].span;
+			} else if (classAt != null) {
+				if (classAt < program.classes.length && program.classes[classAt].name == name)
+					return program.classes[classAt].span;
+			} else if (enumAt != null) {
+				if (enumAt < program.enums.length && program.enums[enumAt].name == name)
+					return program.enums[enumAt].span;
+			} else
+				return null;
+			// A declaration was listed again at another position: index them again.
+			positions = null;
+		}
+		return null;
+	}
+
+	/**
+	 * The position of each class, abstract and enum in `program`, which the programs `replaceBodies` makes from this one share.
+	 */
 	function declarationPositions():DeclarationPositions {
 		var known = positions;
 		if (known == null) {
-			var classes = new SymbolMap<Int>(), abstracts = new SymbolMap<Int>();
+			var classes = new SymbolMap<Int>(), abstracts = new SymbolMap<Int>(), enums = new SymbolMap<Int>();
+			for (index in 0...program.enums.length)
+				enums.set(SymbolTable.intern(program.enums[index].name), index);
 			for (index in 0...program.classes.length)
 				classes.set(SymbolTable.intern(program.classes[index].name), index);
 			for (index in 0...program.abstracts.length)
 				abstracts.set(SymbolTable.intern(program.abstracts[index].name), index);
 			known = {
 				classes: classes,
-				abstracts: abstracts
+				abstracts: abstracts,
+				enums: enums
 			};
 			positions = known;
 		}
