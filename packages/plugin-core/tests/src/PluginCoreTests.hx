@@ -2,6 +2,10 @@ import haxeon.plugins.PluginManifest;
 import haxeon.plugins.PluginOrder;
 import haxeon.plugins.PluginSdkGenerator;
 import haxeon.plugins.PluginUiSchema;
+import haxeon.plugins.PluginUiSchema.PluginUiProgressMode;
+import haxeon.plugins.PluginUiSchema.PluginUiScrollAxis;
+import haxeon.plugins.PluginUiSchema.PluginUiStatusTone;
+import haxeon.plugins.PluginUiSchema.PluginUiTabsSelectionMode;
 import std.fs.Files;
 import std.rpc.ServiceDispatch;
 import std.test.Expect;
@@ -176,14 +180,21 @@ class CoreTypedServiceImpl implements CoreTypedService {
 	var sources = PluginUiSchema.virtualSources();
 	Expect.equal(sources.any(s -> s.path == "haxeon/ui/widgets/controls/Button.hx"), true);
 	Expect.equal(sources.any(s -> s.path == "haxeon/ui/widgets/controls/Select.hx"), true);
+	Expect.equal(sources.any(s -> s.path == "haxeon/ui/widgets/controls/Tabs.hx"), true);
+	Expect.equal(sources.any(s -> s.path == "haxeon/ui/widgets/controls/ProgressBar.hx"), true);
+	Expect.equal(sources.any(s -> s.path == "haxeon/ui/widgets/controls/StatusBadge.hx"), true);
+	Expect.equal(sources.any(s -> s.path == "haxeon/ui/widgets/scroll/ScrollView.hx"), true);
 	Expect.equal(sources.any(s -> s.path == "haxeon/ui/widgets/text/TextField.hx"), true);
 	Expect.equal(sources.any(s -> s.path == "haxeon/ui/PluginUi.hx"), true);
 
 	var sample =
-		'{"formatVersion":1,"root":{"type":"column","style":{"width":{"kind":"grow"},"childGap":8},"children":[{"key":"t","node":{"type":"text","value":"Hello"}},{"key":"b","node":{"type":"button","label":"Go","actionId":"s:1","enabled":true}},{"key":"q","node":{"type":"textfield","value":"bolt","placeholder":"Filter...","actionId":"s:2","enabled":true,"readOnly":false}},{"key":"k","node":{"type":"select","selectedKey":"cad","actionId":"s:3","enabled":true,"options":[{"key":"all","label":"All","enabled":true},{"key":"cad","label":"CAD","enabled":true}]}}]}}';
+		'{"formatVersion":1,"root":{"type":"scrollview","axis":"vertical","showScrollbar":true,"fillViewport":true,"child":{"type":"column","style":{"width":{"kind":"grow"},"childGap":8},"children":[{"key":"t","node":{"type":"text","value":"Hello"}},{"key":"b","node":{"type":"button","label":"Go","actionId":"s:1","enabled":true}},{"key":"q","node":{"type":"textfield","value":"bolt","placeholder":"Filter...","actionId":"s:2","enabled":true,"readOnly":false}},{"key":"k","node":{"type":"select","selectedKey":"cad","actionId":"s:3","enabled":true,"options":[{"key":"all","label":"All","enabled":true},{"key":"cad","label":"CAD","enabled":true}]}},{"key":"tabs","node":{"type":"tabs","selectedKey":"build","selectionMode":"controlled","actionId":"s:4","items":[{"key":"build","label":"Build","enabled":true,"badgeCount":2,"content":{"type":"progressbar","value":0.6,"minimum":0,"maximum":1,"mode":"determinate","label":"Sync"}},{"key":"status","label":"Status","enabled":true,"badgeCount":0,"content":{"type":"statusbadge","label":"Ready","tone":"success"}}]}}]} }}';
 	switch PluginUiSchema.decode(sample) {
-		case Ok(Column(children, style)):
-			Expect.equal(children.length, 4);
+		case Ok(ScrollView(Column(children, style), axis, showScrollbar, _, fillViewport, _)):
+			Expect.equal(axis == PluginUiScrollAxis.Vertical, true);
+			Expect.equal(showScrollbar, true);
+			Expect.equal(fillViewport, true);
+			Expect.equal(children.length, 5);
 			Expect.equal(style?.childGap ?? 0.0, 8.0);
 			Expect.equal(children[0].key, "t");
 			switch children[1].node {
@@ -210,7 +221,31 @@ class CoreTypedServiceImpl implements CoreTypedService {
 					Expect.equal(enabled, true);
 				default: Expect.fail("expected Select");
 			}
-		case Ok(_): Expect.fail("expected Column");
+			switch children[4].node {
+				case Tabs(items, selectedKey, actionId, mode, _):
+					Expect.equal(items.length, 2);
+					Expect.equal(selectedKey, "build");
+					Expect.equal(actionId ?? "", "s:4");
+					Expect.equal(mode == PluginUiTabsSelectionMode.Controlled, true);
+					Expect.equal(items[0].badgeCount, 2);
+					switch items[0].content {
+						case ProgressBar(val, min, max, lbl, pMode, _):
+							Expect.equal(val, 0.6);
+							Expect.equal(min, 0.0);
+							Expect.equal(max, 1.0);
+							Expect.equal(lbl ?? "", "Sync");
+							Expect.equal(pMode == PluginUiProgressMode.Determinate, true);
+						default: Expect.fail("expected ProgressBar");
+					}
+					switch items[1].content {
+						case StatusBadge(lbl, tone):
+							Expect.equal(lbl, "Ready");
+							Expect.equal(tone == PluginUiStatusTone.Success, true);
+						default: Expect.fail("expected StatusBadge");
+					}
+				default: Expect.fail("expected Tabs");
+			}
+		case Ok(_): Expect.fail("expected ScrollView(Column)");
 		case Err(err): Expect.fail('decode failed: $err');
 	}
 }

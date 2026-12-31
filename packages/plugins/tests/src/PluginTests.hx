@@ -349,14 +349,22 @@ class DemoHostServiceImpl implements DemoHostService {
 		'import haxeon.ui.PluginUi;',
 		'import haxeon.ui.widgets.Keyed;',
 		'import haxeon.ui.widgets.controls.Button;',
+		'import haxeon.ui.widgets.controls.ProgressBar;',
 		'import haxeon.ui.widgets.controls.Select;',
 		'import haxeon.ui.widgets.controls.Select.SelectOption;',
 		'import haxeon.ui.widgets.controls.Slider;',
+		'import haxeon.ui.widgets.controls.StatusBadge;',
+		'import haxeon.ui.widgets.controls.StatusBadge.StatusTone;',
+		'import haxeon.ui.widgets.controls.Tabs;',
+		'import haxeon.ui.widgets.controls.Tabs.TabItem;',
+		'import haxeon.ui.widgets.controls.Tabs.TabsSelectionMode;',
 		'import haxeon.ui.widgets.controls.Toggle;',
 		'import haxeon.ui.widgets.layout.Column;',
 		'import haxeon.ui.widgets.layout.Divider;',
 		'import haxeon.ui.widgets.layout.Row;',
 		'import haxeon.ui.widgets.layout.Spacer;',
+		'import haxeon.ui.widgets.scroll.ScrollView;',
+		'import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;',
 		'import haxeon.ui.widgets.text.Text;',
 		'import haxeon.ui.widgets.text.TextField;',
 		'class UiState {',
@@ -365,23 +373,26 @@ class DemoHostServiceImpl implements DemoHostService {
 		'  public static var level:Float = 0.25;',
 		'  public static var query:String = "";',
 		'  public static var category:String = "all";',
+		'  public static var activeTab:String = "main";',
 		'}',
 		'function renderPanel():String {',
-		'  return PluginUi.render(Column([',
-		'    Keyed("hdr", Row([Keyed("t", Text("Clicks: " + UiState.clicks)), Keyed("sp", Spacer(LayoutAxis.grow()))], LayoutStyle { childGap = 4.0 })),',
+		'  return PluginUi.render(ScrollView(Column([',
+		'    Keyed("hdr", Row([Keyed("t", Text("Clicks: " + UiState.clicks)), Keyed("badge", StatusBadge("Ready", StatusTone.Success)), Keyed("sp", Spacer(LayoutAxis.grow()))], LayoutStyle { childGap = 4.0 })),',
 		'    Keyed("div", Divider()),',
 		'    Keyed("btn", Button("Increment", onClick: () -> { UiState.clicks++; })),',
 		'    Keyed("tog", Toggle("Enabled", UiState.enabled, onChange: next -> { UiState.enabled = next; })),',
 		'    Keyed("sld", Slider("Level", UiState.level, 0.0, 1.0, 0.05, onChange: next -> { UiState.level = next; })),',
 		'    Keyed("qry", TextField(UiState.query, onChange: next -> { UiState.query = next; }, placeholder: "Search...")),',
-		'    Keyed("cat", Select([SelectOption("all", "All", "all"), SelectOption("cad", "CAD", "cad")], UiState.category, onChange: next -> { UiState.category = next; }))',
-		'  ], LayoutStyle { width = LayoutAxis.grow(), childGap = 6.0, padding = Insets(8.0, 8.0, 8.0, 8.0) }), "panel-main");',
+		'    Keyed("cat", Select([SelectOption("all", "All", "all"), SelectOption("cad", "CAD", "cad")], UiState.category, onChange: next -> { UiState.category = next; })),',
+		'    Keyed("tabs", Tabs([TabItem("main", "Main", ProgressBar(UiState.level, 0.0, 1.0, "Progress")), TabItem("info", "Info", Text("Details"))], UiState.activeTab, onChange: next -> { UiState.activeTab = next; }, selectionMode: TabsSelectionMode.Controlled))',
+		'  ], LayoutStyle { width = LayoutAxis.grow(), childGap = 6.0, padding = Insets(8.0, 8.0, 8.0, 8.0) }), axis: ScrollAxis.Vertical), "panel-main");',
 		'}',
 		'function clicks():Int return UiState.clicks;',
 		'function isEnabled():Int return UiState.enabled ? 1 : 0;',
 		'function levelPercent():Int return Math.round(UiState.level * 100.0);',
 		'function currentQuery():String return UiState.query;',
 		'function currentCategory():String return UiState.category;',
+		'function currentTab():String return UiState.activeTab;',
 		'function main():Void {}',
 	].join("\n"));
 
@@ -414,8 +425,8 @@ class DemoHostServiceImpl implements DemoHostService {
 			return;
 	};
 	switch rootNode {
-		case Column(children, style):
-			Expect.equal(children.length, 7);
+		case ScrollView(Column(children, style), _, _, _, _, _):
+			Expect.equal(children.length, 8);
 			Expect.equal(style?.childGap ?? 0.0, 6.0);
 			switch children[2].node {
 				case Button(label, actionId, _, _, _):
@@ -449,14 +460,22 @@ class DemoHostServiceImpl implements DemoHostService {
 					Expect.equal(managed.dispatchUiAction(actionId ?? "", '"cad"'), true);
 				default: Expect.fail("expected Select at index 6");
 			}
+			switch children[7].node {
+				case Tabs(items, selectedKey, actionId, _, _):
+					Expect.equal(items.length, 2);
+					Expect.equal(selectedKey, "main");
+					Expect.equal(managed.dispatchUiAction(actionId ?? "", '"info"'), true);
+				default: Expect.fail("expected Tabs at index 7");
+			}
 		default:
-			Expect.fail("expected root Column node");
+			Expect.fail("expected root ScrollView(Column) node");
 	}
 	Expect.equal(managed.plugin.callInt("clicks"), 1);
 	Expect.equal(managed.plugin.callInt("isEnabled"), 1);
 	Expect.equal(managed.plugin.callInt("levelPercent"), 75);
 	Expect.equal(managed.plugin.callString("currentQuery") ?? "", "bracket");
 	Expect.equal(managed.plugin.callString("currentCategory") ?? "", "cad");
+	Expect.equal(managed.plugin.callString("currentTab") ?? "", "info");
 }
 
 @:test function userDirectoryUsesTrimmedOverrideOrConfiguration():Void {

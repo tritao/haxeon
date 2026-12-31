@@ -63,6 +63,52 @@ struct PluginUiKeyedNode {
 	public final node:PluginUiNode;
 }
 
+/** Scroll direction decoded for a `PluginUiNode.ScrollView`. */
+enum PluginUiScrollAxis {
+	Vertical;
+	Horizontal;
+	Both;
+}
+
+/** Selection ownership mode decoded for a `PluginUiNode.Tabs` strip. */
+enum PluginUiTabsSelectionMode {
+	Local;
+	Controlled;
+}
+
+/** Progress display mode decoded for a `PluginUiNode.ProgressBar`. */
+enum PluginUiProgressMode {
+	Determinate;
+	Indeterminate;
+}
+
+/** Semantic tone decoded for a `PluginUiNode.StatusBadge`. */
+enum PluginUiStatusTone {
+	Neutral;
+	Info;
+	Success;
+	Warning;
+	Danger;
+}
+
+/** One tab entry decoded for a `PluginUiNode.Tabs` strip. */
+struct PluginUiTabItem {
+	/** Unique tab key dispatched to `onChange` when selected. */
+	public final key:String;
+
+	/** Human-readable tab header label. */
+	public final label:String;
+
+	/** Tab page view node. */
+	public final content:PluginUiNode;
+
+	/** Whether this tab is selectable. */
+	public final enabled:Bool = true;
+
+	/** Optional badge count displayed beside the tab label. */
+	public final badgeCount:Int = 0;
+}
+
 /** Selectable option entry decoded for a `PluginUiNode.Select` dropdown. */
 struct PluginUiSelectOption {
 	/** Unique option key sent back as the selected value when chosen. */
@@ -103,6 +149,21 @@ enum PluginUiNode {
 	/** Single-selection dropdown dispatching the chosen option key `(String) -> Void` via `actionId`. */
 	Select(options:Array<PluginUiSelectOption>, selectedKey:String, actionId:Null<String>, enabled:Bool,
 		accessibilityLabel:Null<String>, style:Null<PluginUiStyle>);
+
+	/** Scrollable container clipping `child` along `axis`. */
+	ScrollView(child:PluginUiNode, axis:PluginUiScrollAxis, showScrollbar:Bool, label:Null<String>, fillViewport:Bool,
+		style:Null<PluginUiStyle>);
+
+	/** Tab strip over keyed pages dispatching the selected tab key `(String) -> Void` via `actionId`. */
+	Tabs(items:Array<PluginUiTabItem>, selectedKey:String, actionId:Null<String>,
+		selectionMode:PluginUiTabsSelectionMode, style:Null<PluginUiStyle>);
+
+	/** Read-only progress bar across `[minimum, maximum]` or indeterminate mode. */
+	ProgressBar(value:Float, minimum:Float, maximum:Float, label:Null<String>, mode:PluginUiProgressMode,
+		style:Null<PluginUiStyle>);
+
+	/** Compact theme-aware status pill. */
+	StatusBadge(label:String, tone:PluginUiStatusTone);
 
 	/** Visual rule separating adjacent widgets. */
 	Divider(vertical:Bool, thickness:Float);
@@ -182,6 +243,10 @@ class PluginUiSchema {
 			{path: "haxeon/ui/widgets/controls/Toggle.hx", content: TOGGLE_SOURCE},
 			{path: "haxeon/ui/widgets/controls/Slider.hx", content: SLIDER_SOURCE},
 			{path: "haxeon/ui/widgets/controls/Select.hx", content: SELECT_SOURCE},
+			{path: "haxeon/ui/widgets/controls/Tabs.hx", content: TABS_SOURCE},
+			{path: "haxeon/ui/widgets/controls/ProgressBar.hx", content: PROGRESS_BAR_SOURCE},
+			{path: "haxeon/ui/widgets/controls/StatusBadge.hx", content: STATUS_BADGE_SOURCE},
+			{path: "haxeon/ui/widgets/scroll/ScrollView.hx", content: SCROLL_VIEW_SOURCE},
 			{path: "haxeon/ui/PluginUi.hx", content: PLUGIN_UI_SOURCE}
 		];
 	}
@@ -235,6 +300,62 @@ class PluginUiSchema {
 				}
 				Ok(PluginUiNode.Select(options, obj.string("selectedKey") ?? "", obj.string("actionId"),
 					obj.bool("enabled") ?? true, obj.string("accessibilityLabel"), style));
+			case "scrollview":
+				var childObj = obj.object("child");
+				if (childObj == null)
+					return Err("ScrollView node requires a child object");
+				switch decodeNode(childObj) {
+					case Ok(child):
+						var axis = switch (obj.string("axis") ?? "vertical").trim().toLowerCase() {
+							case "horizontal": PluginUiScrollAxis.Horizontal;
+							case "both": PluginUiScrollAxis.Both;
+							default: PluginUiScrollAxis.Vertical;
+						};
+						Ok(PluginUiNode.ScrollView(child, axis, obj.bool("showScrollbar") ?? true, obj.string("label"),
+							obj.bool("fillViewport") ?? false, style));
+					case Err(err): Err(err);
+				}
+			case "tabs":
+				var items:Array<PluginUiTabItem> = [];
+				var rawItems = obj.array("items");
+				if (rawItems != null) {
+					for (entry in rawItems) {
+						var itemObj = entry.asObject();
+						if (itemObj == null)
+							continue;
+						var key = itemObj.string("key") ?? "";
+						if (key.isEmpty())
+							continue;
+						var contentObj = itemObj.object("content");
+						if (contentObj == null)
+							return Err('Tab "$key" requires a content node');
+						switch decodeNode(contentObj) {
+							case Ok(content):
+								items.push(PluginUiTabItem(key, itemObj.string("label") ?? key, content,
+									itemObj.bool("enabled") ?? true, itemObj.int("badgeCount") ?? 0));
+							case Err(err): return Err(err);
+						}
+					}
+				}
+				var mode = (obj.string("selectionMode") ?? "local").trim().toLowerCase() == "controlled"
+					? PluginUiTabsSelectionMode.Controlled : PluginUiTabsSelectionMode.Local;
+				Ok(PluginUiNode.Tabs(items, obj.string("selectedKey") ?? "", obj.string("actionId"), mode, style));
+			case "progressbar":
+				var min = readFloat(obj, "minimum", 0.0);
+				var max = readFloat(obj, "maximum", 1.0);
+				var val = readFloat(obj, "value", min);
+				var mode = (obj.string("mode") ?? "determinate").trim().toLowerCase() == "indeterminate"
+					? PluginUiProgressMode.Indeterminate : PluginUiProgressMode.Determinate;
+				Ok(PluginUiNode.ProgressBar(val, min, max, obj.string("label"), mode, style));
+			case "statusbadge":
+				var tone = switch (obj.string("tone") ?? "neutral").trim().toLowerCase() {
+					case "info": PluginUiStatusTone.Info;
+					case "success": PluginUiStatusTone.Success;
+					case "warning": PluginUiStatusTone.Warning;
+					case "danger": PluginUiStatusTone.Danger;
+					default: PluginUiStatusTone.Neutral;
+				};
+				Ok(PluginUiNode.StatusBadge(obj.string("label") ?? "", tone));
 			case "divider":
 				Ok(PluginUiNode.Divider(obj.bool("vertical") ?? false, readFloat(obj, "thickness", 1.0)));
 			case "spacer":
@@ -786,6 +907,206 @@ class PluginUiSchema {
 		'    final s = style;',
 		'    if (s != null) fields.push(JsonField("style", s.toJson()));',
 		'    return JsonValue.Object(JsonObject.of(fields));',
+		'  }',
+		'}',
+	].join("\n") + "\n";
+
+	static final SCROLL_VIEW_SOURCE = [
+		'package haxeon.ui.widgets.scroll;',
+		'import haxeon.ui.LayoutStyle;',
+		'import haxeon.ui.core.View;',
+		'import haxeon.ui.core.View.PluginUiActionSink;',
+		'import std.json.JsonField;',
+		'import std.json.JsonObject;',
+		'import std.json.JsonValue;',
+		'enum ScrollAxis {',
+		'  Vertical;',
+		'  Horizontal;',
+		'  Both;',
+		'}',
+		'class ScrollView implements View {',
+		'  public final child:View;',
+		'  public final style:Null<LayoutStyle>;',
+		'  public final axis:ScrollAxis;',
+		'  public final showScrollbar:Bool;',
+		'  public final label:Null<String>;',
+		'  public final fillViewport:Bool;',
+		'  public function new(child:View, ?style:LayoutStyle, axis:ScrollAxis = ScrollAxis.Vertical, showScrollbar:Bool = true, ?label:String, fillViewport:Bool = false) {',
+		'    this.child = child;',
+		'    this.style = style;',
+		'    this.axis = axis;',
+		'    this.showScrollbar = showScrollbar;',
+		'    this.label = label;',
+		'    this.fillViewport = fillViewport;',
+		'  }',
+		'  public function toPluginUiJson(sink:PluginUiActionSink):JsonValue {',
+		'    final axisText = switch axis {',
+		'      case Horizontal: "horizontal";',
+		'      case Both: "both";',
+		'      case Vertical: "vertical";',
+		'    };',
+		'    var fields:Array<JsonField> = [',
+		'      JsonField("type", JsonValue.Text("scrollview")),',
+		'      JsonField("child", child.toPluginUiJson(sink)),',
+		'      JsonField("axis", JsonValue.Text(axisText)),',
+		'      JsonField("showScrollbar", JsonValue.Bool(showScrollbar)),',
+		'      JsonField("fillViewport", JsonValue.Bool(fillViewport))',
+		'    ];',
+		'    final lbl = label;',
+		'    if (lbl != null) fields.push(JsonField("label", JsonValue.Text(lbl)));',
+		'    final s = style;',
+		'    if (s != null) fields.push(JsonField("style", s.toJson()));',
+		'    return JsonValue.Object(JsonObject.of(fields));',
+		'  }',
+		'}',
+	].join("\n") + "\n";
+
+	static final TABS_SOURCE = [
+		'package haxeon.ui.widgets.controls;',
+		'import haxeon.ui.LayoutStyle;',
+		'import haxeon.ui.core.View;',
+		'import haxeon.ui.core.View.PluginUiActionSink;',
+		'import std.Int64;',
+		'import std.json.JsonField;',
+		'import std.json.JsonObject;',
+		'import std.json.JsonValue;',
+		'enum TabsSelectionMode {',
+		'  Local;',
+		'  Controlled;',
+		'}',
+		'class TabItem {',
+		'  public final key:String;',
+		'  public final label:String;',
+		'  public final content:View;',
+		'  public final enabled:Bool;',
+		'  public final badgeCount:Int;',
+		'  public function new(key:String, label:String, content:View, enabled:Bool = true, badgeCount:Int = 0) {',
+		'    this.key = key;',
+		'    this.label = label;',
+		'    this.content = content;',
+		'    this.enabled = enabled;',
+		'    this.badgeCount = badgeCount;',
+		'  }',
+		'}',
+		'class Tabs implements View {',
+		'  public final items:Array<TabItem>;',
+		'  public final selectedKey:String;',
+		'  public final onChange:Null<(String) -> Void>;',
+		'  public final style:Null<LayoutStyle>;',
+		'  public final selectionMode:TabsSelectionMode;',
+		'  public function new(items:Array<TabItem>, selectedKey:String = "", escaping ?onChange:(String) -> Void, ?style:LayoutStyle, ?selectionMode:TabsSelectionMode) {',
+		'    this.items = items;',
+		'    this.selectedKey = selectedKey;',
+		'    this.onChange = onChange;',
+		'    this.style = style;',
+		'    this.selectionMode = selectionMode ?? TabsSelectionMode.Local;',
+		'  }',
+		'  public function toPluginUiJson(sink:PluginUiActionSink):JsonValue {',
+		'    var encodedItems:Array<JsonValue> = [for (item in items) JsonValue.Object(JsonObject.of([',
+		'      JsonField("key", JsonValue.Text(item.key)),',
+		'      JsonField("label", JsonValue.Text(item.label)),',
+		'      JsonField("content", item.content.toPluginUiJson(sink)),',
+		'      JsonField("enabled", JsonValue.Bool(item.enabled)),',
+		'      JsonField("badgeCount", JsonValue.Integer(Int64.ofInt(item.badgeCount)))',
+		'    ]))];',
+		'    final modeText = selectionMode == TabsSelectionMode.Controlled ? "controlled" : "local";',
+		'    var fields:Array<JsonField> = [',
+		'      JsonField("type", JsonValue.Text("tabs")),',
+		'      JsonField("items", JsonValue.List(encodedItems)),',
+		'      JsonField("selectedKey", JsonValue.Text(selectedKey)),',
+		'      JsonField("selectionMode", JsonValue.Text(modeText))',
+		'    ];',
+		'    final cb = onChange;',
+		'    if (cb != null) {',
+		'      final id = sink.register(val -> switch val { case Text(key): cb(key); default: });',
+		'      fields.push(JsonField("actionId", JsonValue.Text(id)));',
+		'    }',
+		'    final s = style;',
+		'    if (s != null) fields.push(JsonField("style", s.toJson()));',
+		'    return JsonValue.Object(JsonObject.of(fields));',
+		'  }',
+		'}',
+	].join("\n") + "\n";
+
+	static final PROGRESS_BAR_SOURCE = [
+		'package haxeon.ui.widgets.controls;',
+		'import haxeon.ui.LayoutStyle;',
+		'import haxeon.ui.core.View;',
+		'import haxeon.ui.core.View.PluginUiActionSink;',
+		'import std.json.JsonField;',
+		'import std.json.JsonObject;',
+		'import std.json.JsonValue;',
+		'enum ProgressMode {',
+		'  Determinate;',
+		'  Indeterminate;',
+		'}',
+		'class ProgressBar implements View {',
+		'  public final value:Float;',
+		'  public final minimum:Float;',
+		'  public final maximum:Float;',
+		'  public final label:Null<String>;',
+		'  public final style:Null<LayoutStyle>;',
+		'  public final mode:ProgressMode;',
+		'  public function new(value:Float, minimum:Float = 0.0, maximum:Float = 1.0, ?label:String, ?style:LayoutStyle, mode:ProgressMode = ProgressMode.Determinate) {',
+		'    this.value = value;',
+		'    this.minimum = minimum;',
+		'    this.maximum = maximum;',
+		'    this.label = label;',
+		'    this.style = style;',
+		'    this.mode = mode;',
+		'  }',
+		'  public function toPluginUiJson(sink:PluginUiActionSink):JsonValue {',
+		'    final modeText = mode == ProgressMode.Indeterminate ? "indeterminate" : "determinate";',
+		'    var fields:Array<JsonField> = [',
+		'      JsonField("type", JsonValue.Text("progressbar")),',
+		'      JsonField("value", JsonValue.Number(value)),',
+		'      JsonField("minimum", JsonValue.Number(minimum)),',
+		'      JsonField("maximum", JsonValue.Number(maximum)),',
+		'      JsonField("mode", JsonValue.Text(modeText))',
+		'    ];',
+		'    final lbl = label;',
+		'    if (lbl != null) fields.push(JsonField("label", JsonValue.Text(lbl)));',
+		'    final s = style;',
+		'    if (s != null) fields.push(JsonField("style", s.toJson()));',
+		'    return JsonValue.Object(JsonObject.of(fields));',
+		'  }',
+		'}',
+	].join("\n") + "\n";
+
+	static final STATUS_BADGE_SOURCE = [
+		'package haxeon.ui.widgets.controls;',
+		'import haxeon.ui.core.View;',
+		'import haxeon.ui.core.View.PluginUiActionSink;',
+		'import std.json.JsonField;',
+		'import std.json.JsonObject;',
+		'import std.json.JsonValue;',
+		'enum StatusTone {',
+		'  Neutral;',
+		'  Info;',
+		'  Success;',
+		'  Warning;',
+		'  Danger;',
+		'}',
+		'class StatusBadge implements View {',
+		'  public final label:String;',
+		'  public final tone:StatusTone;',
+		'  public function new(label:String, tone:StatusTone = StatusTone.Neutral) {',
+		'    this.label = label;',
+		'    this.tone = tone;',
+		'  }',
+		'  public function toPluginUiJson(sink:PluginUiActionSink):JsonValue {',
+		'    final toneText = switch tone {',
+		'      case Info: "info";',
+		'      case Success: "success";',
+		'      case Warning: "warning";',
+		'      case Danger: "danger";',
+		'      case Neutral: "neutral";',
+		'    };',
+		'    return JsonValue.Object(JsonObject.of([',
+		'      JsonField("type", JsonValue.Text("statusbadge")),',
+		'      JsonField("label", JsonValue.Text(label)),',
+		'      JsonField("tone", JsonValue.Text(toneText))',
+		'    ]));',
 		'  }',
 		'}',
 	].join("\n") + "\n";
