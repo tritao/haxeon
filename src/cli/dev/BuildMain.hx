@@ -66,8 +66,7 @@ class BuildMain {
 	}
 
 	/**
-	 * Refreshes the checked-in compiler, or with `selfOnly` checks that it rebuilds itself: `cmake/haxeon-bootstrap.cmake`, which
-	 * `scripts/bootstrap-compiler.sh` runs too, after a build of the VM.
+	 * Refreshes the checked-in compiler, or with `selfOnly` checks that it rebuilds itself, after a build of the VM.
 	 */
 	public static function bootstrap(selfOnly:Bool, ?home:String):Int {
 		if (home != null)
@@ -77,10 +76,7 @@ class BuildMain {
 		if (nativeStatus != 0)
 			return nativeStatus;
 		configureRuntimeLibraryPath();
-		var arguments = ['-DHL=${hashlink()}'];
-		if (selfOnly)
-			arguments.push("-DSELF=ON");
-		return run("cmake", arguments.concat(["-P", path(["cmake", "haxeon-bootstrap.cmake"])]));
+		return BootstrapCompiler.run(root(), hashlink(), selfOnly);
 	}
 
 	static function test(arguments:Array<String>):Int {

@@ -9,6 +9,8 @@ import build.execution.ExecutionPlan;
 import build.native.ConsoleProgram;
 import build.native.NativeCMakeProvider;
 import build.native.NativeCargoProvider;
+import build.native.NativeHxonProvider;
+import build.native.NativeHxonProvider.NativeHxonPackageExport;
 import build.native.NativeSourcesProvider;
 import build.provider.CompilerProvider;
 import build.provider.FfiProvider;
@@ -16,6 +18,7 @@ import build.provider.GeneratorProvider;
 import build.provider.RuntimeProvider;
 import build.provider.ShaderProvider;
 import compiler.core.InternalError;
+import project.ResolvedPackage;
 import project.ResolvedProject;
 import project.ShaderInputs;
 
@@ -63,37 +66,70 @@ class PlanLowerer {
 					actions.push(GeneratorProvider.action(resolvedPackage, matches[0], context, actionId));
 					artifactActions.set(artifact.id.key(), [actionId]);
 				}
-			// The packages whose directories under `native/` this plan writes.
+			// The packages whose directories under `native/` this plan writes, lowered in dependency order so cross-package
+			// `native.hxon` dependencies see their dependencies' exported headers, defines, and link libraries.
 			var nativePackages = new Map<String, Bool>(),
+				hxonExports = new Map<String, NativeHxonPackageExport>(),
+				loweredNative = new Map<String, Bool>(),
 				linked = plan.artifacts.any(artifact -> artifact.id.kind == ArtifactKind.Executable)
 					? [
 						for (resolved in ConsoleProgram.linkedPackages(project, context.environment.target))
 							resolved.name
 					] : [],
 				skipNative = context.nativesFromHost || context.checkOnly || context.skipNative;
-			for (resolvedPackage in project.packages.packages)
-				if (!skipNative && linked.indexOf(resolvedPackage.name) < 0
-					&& !(context.skipUnsupportedWasmNative
+			final activeProject = project;
+			function lowerNativePackage(resolvedPackage:ResolvedPackage):Void {
+				if (loweredNative.exists(resolvedPackage.name))
+					return;
+				loweredNative.set(resolvedPackage.name, true);
+				for (depName in resolvedPackage.dependencies) {
+					var depPackage = activeProject.packages.get(depName);
+					if (depPackage != null)
+						lowerNativePackage(depPackage);
+				}
+				if (skipNative || linked.indexOf(resolvedPackage.name) >= 0)
+					return;
+				if (context.skipUnsupportedWasmNative
 					&& NativeTargetSupport.isSkippedForWasm(resolvedPackage.manifest.native,
 					context.environment.target))
-					&& (resolvedPackage.nativeSources.length > 0
+					return;
+				if (!(resolvedPackage.nativeSources.length > 0
 					|| (resolvedPackage.manifest.native != null
 					&& (resolvedPackage.manifest.native.cmake != null
-					|| resolvedPackage.manifest.native.cargo != null)))) {
-					var packageArtifacts = [
-						for (artifact in plan.artifacts)
-							if (artifact.id.packageId == resolvedPackage.name) artifact
-					],
-						lowered = resolvedPackage.nativeSources.length > 0
-							? NativeSourcesProvider.lowerPackage(resolvedPackage, packageArtifacts, context)
-							: resolvedPackage.manifest.native != null && resolvedPackage.manifest.native.cargo != null
-							? NativeCargoProvider.lowerPackage(resolvedPackage, packageArtifacts, context)
-							: NativeCMakeProvider.lowerPackage(resolvedPackage, packageArtifacts, context);
+					|| resolvedPackage.manifest.native.cargo != null
+					|| resolvedPackage.manifest.native.hxon != null))))
+					return;
+				var packageArtifacts = [
+					for (artifact in plan.artifacts)
+						if (artifact.id.packageId == resolvedPackage.name) artifact
+				];
+				if (resolvedPackage.nativeSources.length > 0) {
+					var lowered = NativeSourcesProvider.lowerPackage(resolvedPackage, packageArtifacts, context);
 					actions = actions.concat(lowered.actions);
 					for (key => value in lowered.artifactActions)
 						artifactActions.set(key, value);
-					nativePackages.set(resolvedPackage.name, true);
+				} else if (resolvedPackage.manifest.native != null && resolvedPackage.manifest.native.cargo != null) {
+					var lowered = NativeCargoProvider.lowerPackage(resolvedPackage, packageArtifacts, context);
+					actions = actions.concat(lowered.actions);
+					for (key => value in lowered.artifactActions)
+						artifactActions.set(key, value);
+				} else if (resolvedPackage.manifest.native != null && resolvedPackage.manifest.native.hxon != null) {
+					var lowered = NativeHxonProvider.lowerPackage(resolvedPackage, packageArtifacts, context,
+						hxonExports);
+					actions = actions.concat(lowered.actions);
+					for (key => value in lowered.artifactActions)
+						artifactActions.set(key, value);
+					hxonExports.set(resolvedPackage.name, lowered.export);
+				} else {
+					var lowered = NativeCMakeProvider.lowerPackage(resolvedPackage, packageArtifacts, context);
+					actions = actions.concat(lowered.actions);
+					for (key => value in lowered.artifactActions)
+						artifactActions.set(key, value);
 				}
+				nativePackages.set(resolvedPackage.name, true);
+			}
+			for (resolvedPackage in project.packages.packages)
+				lowerNativePackage(resolvedPackage);
 			var prune:Null<ExecutionAction> = null;
 			if (!skipNative) {
 				for (artifact in plan.artifacts)
@@ -195,7 +231,7 @@ class PlanLowerer {
 					if (module == null)
 						throw new InternalError("A console program's executable needs the path of its C module");
 					actions = actions.concat(ConsoleProgram.lower(artifact, module, buildDirectory, context, actions,
-						artifactActions, prune == null ? null : prune.id));
+						artifactActions, prune == null ? null : prune.id, hxonExports));
 				}
 		} else if (actions.length == 0)
 			throw new InternalError('No build provider is registered for artifacts in this plan');

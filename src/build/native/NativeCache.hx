@@ -11,6 +11,7 @@ import platform.UserCache;
 import project.ResolvedPackage;
 import project.Sdk;
 import runtime.SystemRandom;
+import std.fs.Files;
 import std.process.Environment;
 import std.regex.Regex;
 
@@ -67,7 +68,7 @@ class NativeCache {
 	/**
 	 * One spelling for a path: real (junctions and links followed), forward slashes, and on Windows a lower-case drive
 	 * letter. Callers that reach the same directory by different routes, such as a shell and a script, get the same
-	 * answer, so keys and CMake arguments stay the same and nothing rebuilds.
+	 * answer, so keys and native build arguments stay the same and nothing rebuilds.
 	 */
 	public static function canonical(path:String):String {
 		var exists = HostFiles.exists(path), normalized = Paths.normalize(exists ? HostFiles.fullPath(path) : path);
@@ -75,55 +76,23 @@ class NativeCache {
 		if (known != null)
 			return known;
 		var real = normalized;
-		var home = scriptHome;
-		if (exists && home != null) {
-			var output = HostCommand.text("cmake", [
-				"-DP=" + normalized,
-				"-P",
-				Paths.join([Sdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
-			]);
-			if (output != null && output != "")
-				real = Paths.normalize(output);
+		if (exists) {
+			switch Files.canonical(normalized) {
+				case Ok(resolved):
+					var text = resolved.toString();
+					if (text != "")
+						real = Paths.normalize(text);
+				case Err(_):
+			}
 		}
 		return remember(normalized, real);
 	}
 
-	/**
-	 * Finds the real paths of `paths` with one CMake process, so the `canonical` calls that follow answer from memory: each
-	 * process takes some 50 ms on Windows, and lowering a project asks for its home and every CMake package's source. Paths that
-	 * are known already, missing, or contain a `;` or `|` are left to `canonical`.
-	 */
+	/** Populates the canonical path cache in-process for `paths` without spawning external processes. */
 	public static function resolveAll(paths:Array<String>):Void {
-		var home = scriptHome;
-		if (home == null)
-			return;
-		var pending:Array<String> = [], seen = new Map<String, Bool>();
-		for (path in paths) {
-			if (path == null || !HostFiles.exists(path))
-				continue;
-			var normalized = Paths.normalize(HostFiles.fullPath(path));
-			if (realPaths.exists(normalized) || seen.exists(normalized) || normalized.contains(";")
-				|| normalized.contains("|"))
-				continue;
-			seen.set(normalized, true);
-			pending.push(normalized);
-		}
-		if (pending.length < 2)
-			return;
-		var output = HostCommand.text("cmake", [
-			"-DPATHS=" + pending.join(";"),
-			"-P",
-			Paths.join([Sdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
-		]);
-		if (output == null)
-			return;
-		var reals = output.split("|");
-		// An older script prints one path for P only: then each path is resolved on its own, as before.
-		if (reals.length != pending.length)
-			return;
-		for (index in 0...pending.length)
-			if (reals[index].trim() != "")
-				remember(pending[index], Paths.normalize(reals[index].trim()));
+		for (path in paths)
+			if (path != null && HostFiles.exists(path))
+				canonical(path);
 	}
 
 	static function remember(normalized:String, real:String):String {
@@ -223,13 +192,14 @@ class NativeCache {
 		}
 		var home = scriptHome;
 		if (home != null) {
-			var ran = HostCommand.text("cmake", [
-				"-DLOCK=" + lockPath,
-				"-DPROBE_MARK=" + marker,
-				"-DFORGET_PROBE=" + (cmakeVersion == null ? "" : cmakeVersion),
-				"-P",
-				Paths.join([Sdk.cmakeDirectory(home), "haxeon-locked.cmake"])
-			]);
+			var cmakeExe = CMakeToolchain.resolveExisting(home) ?? "cmake",
+				ran = HostCommand.text(cmakeExe, [
+					"-DLOCK=" + lockPath,
+					"-DPROBE_MARK=" + marker,
+					"-DFORGET_PROBE=" + (cmakeVersion == null ? "" : cmakeVersion),
+					"-P",
+					Paths.join([Sdk.cmakeDirectory(home), "haxeon-locked.cmake"])
+				]);
 			if (ran != null)
 				return;
 		}
@@ -284,7 +254,8 @@ class NativeCache {
 		if (cmakeUsable == null) {
 			// One `cmake --version` for both: the parsed version, and the full text as CMake's CMAKE_VERSION has it (a release
 			// candidate's suffix included), which the probe's mark records.
-			var output = HostCommand.text("cmake", ["--version"]),
+			var cmakeExe = CMakeToolchain.resolveExisting(scriptHome) ?? "cmake",
+				output = CMakeToolchain.versionText(cmakeExe),
 				version = output == null ? null : ToolchainCheck.parseCMakeVersion(output),
 				full = Regex.compile("version ([0-9][^ \\t\\r\\n]*)").unwrap();
 			cmakeUsable = version != null

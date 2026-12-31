@@ -1,0 +1,18 @@
+native {
+  name = "haxeon_plugin_host"
+
+  target "haxeon_plugin_host" {
+    kind = "shared"
+    c_std = "c11"
+    sources = ["native/src/haxeon_plugin_host.c"]
+    public_includes = ["native/include"]
+
+    when {
+      match = os == "windows" && compiler == "msvc"
+      ldflags = [
+        "/EXPORT:haxeon_plugin_host_install",
+        "/EXPORT:haxeon_plugin_host_call",
+      ]
+    }
+  }
+}

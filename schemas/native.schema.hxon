@@ -1,0 +1,179 @@
+// Schema for Haxeon native build files (`native.hxon`).
+schema "native" {
+  block "native" {
+    children = ["target"]
+    field "name" { type = "String" required = false description = "Optional native project name." }
+  }
+  block "target" {
+    labels = 1
+    children = ["when"]
+    field "kind" {
+      type = "String"
+      values = ["shared", "static", "executable", "stamp"]
+      default = "shared"
+      description = "Output artifact kind."
+    }
+    field "output" {
+      type = "String"
+      required = false
+      description = "Override base output library or binary name."
+    }
+    field "c_std" {
+      type = "String"
+      required = false
+      description = "C language standard (e.g. c11, c17)."
+    }
+    field "cxx_std" {
+      type = "String"
+      required = false
+      description = "C++ language standard (e.g. c++17, c++20)."
+    }
+    field "visibility" {
+      type = "String"
+      values = ["default", "hidden"]
+      default = "default"
+      description = "Default symbol visibility on POSIX compilers."
+    }
+    field "sources" {
+      type = "List<String>"
+      required = false
+      description = "Source files relative to the native.hxon directory."
+    }
+    field "includes" {
+      type = "List<String>"
+      required = false
+      description = "Private include directories."
+    }
+    field "public_includes" {
+      type = "List<String>"
+      required = false
+      description = "Public include directories exported to dependents."
+    }
+    field "defines" {
+      type = "List<String>"
+      required = false
+      description = "Private preprocessor definitions."
+    }
+    field "public_defines" {
+      type = "List<String>"
+      required = false
+      description = "Public preprocessor definitions exported to dependents."
+    }
+    field "cflags" {
+      type = "List<String>"
+      required = false
+      description = "Extra C compiler flags."
+    }
+    field "cxxflags" {
+      type = "List<String>"
+      required = false
+      description = "Extra C++ compiler flags."
+    }
+    field "ldflags" { type = "List<String>" required = false description = "Extra linker flags." }
+    field "sys_libs" {
+      type = "List<String>"
+      required = false
+      description = "System libraries to link (e.g. m, pthread, advapi32)."
+    }
+    field "pkg_config" {
+      type = "List<String>"
+      required = false
+      description = "pkg-config modules to query for compile and link flags."
+    }
+    field "deps" {
+      type = "List<reference:target>"
+      required = false
+      description = "Internal target dependencies by #id."
+    }
+    field "package_deps" {
+      type = "List<String>"
+      required = false
+      description = "Dependencies on other Haxeon packages' native.hxon targets (\"pkg\" or \"pkg:target\")."
+    }
+    field "static_symbols" {
+      type = "String"
+      required = false
+      description = "Optional regex of extra symbols to retain when statically linked into an AOT executable."
+    }
+    field "enabled" {
+      type = "Bool"
+      default = true
+      description = "Whether this target is built for the active platform."
+    }
+  }
+  block "when" {
+    field "match" { type = "Bool" description = "Condition selecting this overlay." }
+    field "kind" {
+      type = "String"
+      values = ["shared", "static", "executable", "stamp"]
+      required = false
+      description = "Override output artifact kind."
+    }
+    field "sources" { type = "List<String>" required = false description = "Sources to append." }
+    field "remove_sources" {
+      type = "List<String>"
+      required = false
+      description = "Sources to remove."
+    }
+    field "includes" {
+      type = "List<String>"
+      required = false
+      description = "Private include directories to append."
+    }
+    field "public_includes" {
+      type = "List<String>"
+      required = false
+      description = "Public include directories to append."
+    }
+    field "defines" {
+      type = "List<String>"
+      required = false
+      description = "Private preprocessor definitions to append."
+    }
+    field "public_defines" {
+      type = "List<String>"
+      required = false
+      description = "Public preprocessor definitions to append."
+    }
+    field "cflags" {
+      type = "List<String>"
+      required = false
+      description = "Extra C compiler flags to append."
+    }
+    field "cxxflags" {
+      type = "List<String>"
+      required = false
+      description = "Extra C++ compiler flags to append."
+    }
+    field "ldflags" {
+      type = "List<String>"
+      required = false
+      description = "Extra linker flags to append."
+    }
+    field "sys_libs" {
+      type = "List<String>"
+      required = false
+      description = "System libraries to append."
+    }
+    field "pkg_config" {
+      type = "List<String>"
+      required = false
+      description = "pkg-config modules to append."
+    }
+    field "deps" {
+      type = "List<reference:target>"
+      required = false
+      description = "Internal target dependencies to append."
+    }
+    field "package_deps" {
+      type = "List<String>"
+      required = false
+      description = "Cross-package native.hxon dependencies to append."
+    }
+    field "static_symbols" {
+      type = "String"
+      required = false
+      description = "Override regex of extra symbols to retain when statically linked into an AOT executable."
+    }
+  }
+}

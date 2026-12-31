@@ -190,6 +190,8 @@ class PackageResolver {
 				nativeCMakeInputs:Array<String> = [],
 				nativeCargoManifest:Null<String> = null,
 				nativeCargoInputs:Array<String> = [],
+				nativeHxonFile:Null<String> = null,
+				nativeHxonInputs:Array<String> = [],
 				ffiInterfaces:Array<String> = [],
 				ffiProjections:Array<String> = [],
 				ffiImports:Array<ResolvedFfiImport> = [],
@@ -233,6 +235,16 @@ class PackageResolver {
 						for (input in cargo.inputs)
 							resolveInput(resolvedRoot, input, "native Cargo input", manifest.packageName)
 					] : resolveOptionalPaths(resolvedRoot, cargo.inputs);
+				}
+				var hxon = native.hxon;
+				if (hxon != null) {
+					nativeHxonFile = requirePackageNative ? resolveFiles(resolvedRoot, [hxon.file],
+						manifest.packageName, "native HXON file")[0]
+						: resolveOptionalPath(resolvedRoot, hxon.file);
+					nativeHxonInputs = requirePackageNative ? [
+						for (input in hxon.inputs)
+							resolveInput(resolvedRoot, input, "native HXON input", manifest.packageName)
+					] : resolveOptionalPaths(resolvedRoot, hxon.inputs);
 				}
 			}
 			var ffi = manifest.ffi;
@@ -345,7 +357,7 @@ class PackageResolver {
 				unscopedSourceRoots, sources,
 				resolvedDependencies, nativeSources, includeDirs, nativeCMakeInputs, ffiInterfaces, ffiProjections,
 				ffiImports, acquired.source, nativeCargoManifest, nativeCargoInputs, generators, ffiAudits,
-				logicalRoot);
+				logicalRoot, nativeHxonFile, nativeHxonInputs);
 			visited.set(resolvedManifest, resolvedPackage);
 			ordered.push(resolvedPackage);
 			// A live registry package keeps the lockfile's entry as it is: its version (in range) and the checksum a release wrote.
@@ -447,14 +459,28 @@ class PackageResolver {
 			var variant = libraries == null || chosen == null ? null : libraries.variants.get(chosen);
 			if (libraries == null || variant == null)
 				resolved;
-			else {
+			else if (variant.cmake != null) {
+				var variantCmake = variant.cmake;
 				if (requireInputs)
-					resolveDirectory(resolved.root, variant.cmake.source, "native CMake source directory",
+					resolveDirectory(resolved.root, variantCmake.source, "native CMake source directory",
 						resolved.name);
 				resolved.withNative(libraries.withVariant(variant), requireInputs ? [
-					for (input in variant.cmake.inputs)
+					for (input in variantCmake.inputs)
 						resolveInput(resolved.root, input, "native CMake input", resolved.name)
-				] : resolveOptionalPaths(resolved.root, variant.cmake.inputs));
+				] : resolveOptionalPaths(resolved.root, variantCmake.inputs));
+			} else if (variant.hxon != null) {
+				var variantHxon = variant.hxon,
+					hxonPath = Paths.normalize(Paths.join([resolved.root, variantHxon.file])),
+					hxonFile = requireInputs ? canonicalExistingFile(hxonPath,
+						'Native HXON file "${variantHxon.file}" of package "${resolved.name}" does not exist ($hxonPath)')
+						: hxonPath,
+					hxonInputs = requireInputs ? [
+						for (input in variantHxon.inputs)
+							resolveInput(resolved.root, input, "native HXON input", resolved.name)
+					] : resolveOptionalPaths(resolved.root, variantHxon.inputs);
+				resolved.withNative(libraries.withVariant(variant), [], hxonFile, hxonInputs);
+			} else {
+				resolved;
 			}
 		}];
 

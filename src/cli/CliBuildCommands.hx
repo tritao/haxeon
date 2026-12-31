@@ -403,7 +403,8 @@ class CliBuildCommands {
 					if (resolvedPackage.nativeSources.length > 0
 					|| (resolvedPackage.manifest.native != null
 					&& (resolvedPackage.manifest.native.cmake != null
-					|| resolvedPackage.manifest.native.cargo != null))) Paths.join([
+					|| resolvedPackage.manifest.native.cargo != null
+					|| resolvedPackage.manifest.native.hxon != null))) Paths.join([
 						buildDirectory,
 						"host",
 						"native",

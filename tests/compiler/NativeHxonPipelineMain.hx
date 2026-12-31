@@ -1,0 +1,671 @@
+import build.BuildEnvironment;
+import build.BuildEnvironment.BuildProfile;
+import build.native.AotNinjaBuilder;
+import build.native.CMakeToolchain;
+import build.native.NativeFileOps;
+import build.native.NativeHxonCMake;
+import build.native.NativeHxonModel;
+import build.native.NativeHxonNinja;
+import build.native.NativeHxonProvider.NativeHxonTargetExport;
+import build.native.NativeStaticSymbols;
+import build.native.NinjaWriter;
+import compiler.core.Paths;
+import compiler.core.UsageError;
+import platform.HostFiles;
+import platform.Target;
+import platform.Target.TargetAbi;
+import platform.Target.TargetArch;
+import platform.Target.TargetOs;
+import platform.ToolchainInfo;
+import project.PackageManifest;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
+import std.fs.Files;
+import std.process.Environment;
+
+/**
+ * Unit tests for the `native.hxon` + Ninja native build pipeline:
+ * `NativeHxonModel`, `NativeHxonProvider.generateNinja`, `NativeStaticSymbols`,
+ * `AotNinjaBuilder.generate`, and `NativeFileOps`.
+ */
+class NativeHxonPipelineMain {
+	static function expect(condition:Bool, message:String):Void {
+		if (!condition)
+			throw message;
+	}
+
+	static function expectEqual<T>(actual:T, expected:T, label:String):Void {
+		if (actual != expected)
+			throw '$label: expected "$expected", got "$actual"';
+	}
+
+	static function requireTarget(model:NativeHxonModel, name:String):build.native.NativeHxonModel.NativeHxonTarget {
+		var t = model.target(name);
+		if (t == null)
+			throw 'Missing expected target "$name"';
+		return t;
+	}
+
+	static function expectContains(haystack:String, needle:String, label:String):Void {
+		if (!haystack.contains(needle))
+			throw '$label: expected to find "$needle" in:\n$haystack';
+	}
+
+	static function expectNotContains(haystack:String, needle:String, label:String):Void {
+		if (haystack.contains(needle))
+			throw '$label: did not expect "$needle" in:\n$haystack';
+	}
+
+	static function main():Void {
+		var tmpRoot = Paths.normalize(Paths.join([
+			Files.workingDirectory().toString(),
+			"out",
+			"test-native-hxon-pipeline"
+		]));
+		removeTree(tmpRoot);
+		HostFiles.createDirectory(tmpRoot);
+		try {
+			testModelEvaluation(tmpRoot);
+			testModelErrors(tmpRoot);
+			testNinjaGenerationLinuxAndWindows(tmpRoot);
+			testCrossPackageExportsInNinja(tmpRoot);
+			testCMakeGeneration(tmpRoot);
+			testNativeHxonVariants(tmpRoot);
+			testStaticSymbols(tmpRoot);
+			testAotNinjaBuilder(tmpRoot);
+			testNativeFileOps(tmpRoot);
+		} catch (error:Exception) {
+			removeTree(tmpRoot);
+			throw error;
+		}
+		removeTree(tmpRoot);
+		println("PASS: NativeHxonModel, NativeHxonProvider, NativeStaticSymbols, AotNinjaBuilder, and NativeFileOps");
+	}
+
+	static function testModelEvaluation(tmpRoot:String):Void {
+		var hxon =
+			'
+let base_sources = ["src/core.c", "src/extra.c"]
+
+native {
+  name = "demo"
+
+  target "core" #core {
+    kind = "static"
+    c_std = "c11"
+    sources = base_sources - ["src/extra.c"]
+    public_includes = ["include"]
+    public_defines = ["DEMO_CORE=1"]
+    sys_libs = ["m"]
+    static_symbols = "^demo_"
+  }
+
+  target "demo_lib" {
+    kind = "shared"
+    c_std = "c11"
+    cxx_std = "c++20"
+    visibility = "hidden"
+    sources = prefix("src", ["api.c", "bridge.cpp"]) + ["src/drop.c"]
+    deps = [#core]
+    package_deps = ["dep-pkg"]
+
+    when {
+      match = os in ["linux", "macos"]
+      remove_sources = ["src/drop.c"]
+      defines = ["DEMO_POSIX=1"]
+      sys_libs = ["pthread"]
+    }
+
+    when {
+      match = os == "windows" && compiler == "msvc"
+      defines = ["DEMO_MSVC=1"]
+      ldflags = ["/EXPORT:demo_init"]
+      package_deps = ["win-extra:helper"]
+    }
+  }
+}
+';
+		var linuxEnv = makeEnv(tmpRoot, new Target(TargetOs.Linux, TargetArch.X64, TargetAbi.Gnu),
+			BuildProfile.Release);
+		var linuxModel = NativeHxonModel.parseText(Paths.join([tmpRoot, "native.hxon"]), tmpRoot, hxon, linuxEnv,
+			"gcc");
+		var closure = linuxModel.orderedClosure("demo_lib");
+		expectEqual(closure.length, 2, "linux closure length");
+		expectEqual(closure[0].name, "core", "closure dependency first");
+		expectEqual(closure[1].name, "demo_lib", "closure root second");
+		expectEqual(closure[0].sources.join(","), "src/core.c", "list subtraction in let");
+		expectEqual(closure[0].staticSymbols ?? "", "^demo_", "static_symbols field");
+		expectEqual(closure[1].sources.join(","), "src/api.c,src/bridge.cpp", "prefix + list concat + remove_sources");
+		expectEqual(closure[1].packageDeps.join(","), "dep-pkg", "linux package_deps");
+		expectEqual(linuxModel.effectiveIncludes(closure[1]).join(","), "include", "transitive public_includes");
+		var linuxDefs = linuxModel.effectiveDefines(closure[1]);
+		expect(linuxDefs.indexOf("DEMO_POSIX=1") >= 0 && linuxDefs.indexOf("DEMO_CORE=1") >= 0,
+			"transitive public_defines + when defines");
+
+		var winEnv = makeEnv(tmpRoot, new Target(TargetOs.Windows, TargetArch.X64, TargetAbi.Msvc), BuildProfile.Debug);
+		var winModel = NativeHxonModel.parseText(Paths.join([tmpRoot, "native.hxon"]), tmpRoot, hxon, winEnv, "msvc");
+		var winTarget = winModel.target("demo_lib");
+		expect(winTarget != null, "windows target present");
+		if (winTarget != null) {
+			expectEqual(winTarget.sources.join(","), "src/api.c,src/bridge.cpp,src/drop.c", "windows keeps src/drop.c");
+			expectEqual(winTarget.defines.join(","), "DEMO_MSVC=1", "windows msvc overlay defines");
+			expectEqual(winTarget.ldflags.join(","), "/EXPORT:demo_init", "windows msvc overlay ldflags");
+			expectEqual(winTarget.packageDeps.join(","), "dep-pkg,win-extra:helper", "windows overlay package_deps");
+		}
+	}
+
+	static function testModelErrors(tmpRoot:String):Void {
+		var env = makeEnv(tmpRoot, new Target(TargetOs.Linux, TargetArch.X64, TargetAbi.Gnu), BuildProfile.Debug);
+		var cyclic =
+			'
+native {
+  target "a" #a { kind = "static" deps = [#b] }
+  target "b" #b { kind = "static" deps = [#a] }
+}
+';
+		var threwCycle = false;
+		try {
+			var model = NativeHxonModel.parseText(Paths.join([tmpRoot, "cycle.hxon"]), tmpRoot, cyclic, env, "gcc");
+			model.orderedClosure("a");
+		} catch (_:UsageError) {
+			threwCycle = true;
+		}
+		expect(threwCycle, "expected UsageError on target dependency cycle");
+
+		var badKind = 'native { target "x" { kind = "bogus" } }';
+		var threwKind = false;
+		try {
+			NativeHxonModel.parseText(Paths.join([tmpRoot, "bad.hxon"]), tmpRoot, badKind, env, "gcc");
+		} catch (_:UsageError) {
+			threwKind = true;
+		}
+		expect(threwKind, "expected UsageError on invalid target kind");
+	}
+
+	static function testNinjaGenerationLinuxAndWindows(tmpRoot:String):Void {
+		var hxon =
+			'
+native {
+  target "base" #base {
+    kind = "static"
+    c_std = "c11"
+    sources = ["src/base.c"]
+    public_includes = ["inc"]
+    public_defines = ["BASE_API=1"]
+  }
+  target "app_mod" {
+    kind = "shared"
+    c_std = "c11"
+    cxx_std = "c++20"
+    visibility = "hidden"
+    sources = ["src/mod.cpp"]
+    deps = [#base]
+    sys_libs = ["pthread", "m"]
+  }
+  target "icon_res" {
+    kind = "shared"
+    sources = ["windows/icon.rc"]
+    ldflags = ["/NOENTRY"]
+  }
+}
+';
+		var linuxTarget = new Target(TargetOs.Linux, TargetArch.X64, TargetAbi.Gnu);
+		var linuxEnv = makeEnv(tmpRoot, linuxTarget, BuildProfile.Release);
+		var linuxModel = NativeHxonModel.parseText(Paths.join([tmpRoot, "native.hxon"]), tmpRoot, hxon, linuxEnv,
+			"gcc");
+		var linuxOut = NativeHxonNinja.generate(linuxModel, linuxModel.orderedClosure("app_mod"),
+			requireTarget(linuxModel, "app_mod"), "app_mod", ["app_mod"], "demo-pkg",
+			Paths.join([tmpRoot, "out-linux"]),
+			Paths.join([tmpRoot, "build-linux"]), linuxEnv, tmpRoot, false, null, null, [
+				"-ffunction-sections",
+				"-fdata-sections"
+			]);
+		expectContains(linuxOut.content, "-std=gnu11", "linux maps c11 -> gnu11");
+		expectContains(linuxOut.content, "-std=gnu++20", "linux maps c++20 -> gnu++20");
+		expectContains(linuxOut.content, "-fPIC", "linux uses -fPIC");
+		expectContains(linuxOut.content, "-fvisibility=hidden", "linux honors visibility=hidden");
+		expectContains(linuxOut.content, "-ffunction-sections -fdata-sections", "extraCompileFlags appended");
+		expectContains(linuxOut.content, ": link_shared_cxx ", "cpp target links with link_shared_cxx");
+		expectContains(linuxOut.content, "-pthread -lm", "sys_libs formatting on linux");
+		expectContains(linuxOut.content, "libbase.a", "static dep archive linked into shared target");
+
+		var winTarget = new Target(TargetOs.Windows, TargetArch.X64, TargetAbi.Msvc);
+		var winEnv = makeEnv(tmpRoot, winTarget, BuildProfile.Release);
+		var winModel = NativeHxonModel.parseText(Paths.join([tmpRoot, "native.hxon"]), tmpRoot, hxon, winEnv, "msvc");
+		var winResOut = NativeHxonNinja.generate(winModel, winModel.orderedClosure("icon_res"),
+			requireTarget(winModel, "icon_res"), "icon_res", ["icon_res"], "icon-pkg",
+			Paths.join([tmpRoot, "out-win"]),
+			Paths.join([tmpRoot, "build-win"]), winEnv, tmpRoot, false, null);
+		expectContains(winResOut.content, "rule rc", "msvc rc rule emitted");
+		expectContains(winResOut.content, ": rc ", "rc source compiled with rc rule");
+		expectContains(winResOut.content, ": link_resource_dll ", "resource-only dll uses link_resource_dll");
+		expectNotContains(winResOut.content, "  implib = ", "resource-only dll omits implib");
+		expectContains(winResOut.content, "/NOENTRY", "resource-only ldflags preserved");
+
+		var winAppOut = NativeHxonNinja.generate(winModel, winModel.orderedClosure("app_mod"),
+			requireTarget(winModel, "app_mod"), "app_mod", ["app_mod"], "demo-pkg",
+			Paths.join([tmpRoot, "out-win-app"]),
+			Paths.join([tmpRoot, "build-win-app"]), winEnv, tmpRoot, false, null);
+		expectContains(winAppOut.content, "/MD /O2 /DNDEBUG /Z7 /std:c11 /experimental:c11atomics",
+			"msvc release c11 flags");
+		expectContains(winAppOut.content, "  implib = ", "msvc normal shared dll emits implib");
+	}
+
+	static function testCrossPackageExportsInNinja(tmpRoot:String):Void {
+		var hxon =
+			'
+native {
+  target "consumer" {
+    kind = "shared"
+    c_std = "c11"
+    sources = ["src/consumer.c"]
+    package_deps = ["provider-a", "provider-b:core_static"]
+  }
+}
+';
+		var linuxTarget = new Target(TargetOs.Linux, TargetArch.X64, TargetAbi.Gnu);
+		var linuxEnv = makeEnv(tmpRoot, linuxTarget, BuildProfile.Release);
+		var model = NativeHxonModel.parseText(Paths.join([tmpRoot, "native.hxon"]), tmpRoot, hxon, linuxEnv, "gcc");
+		var extShared:NativeHxonTargetExport = {
+			packageName: "provider-a",
+			targetName: "provider_a",
+			kind: "shared",
+			linkFile: Paths.join([tmpRoot, "ext-a", "libprovider_a.so"]),
+			runtimeFile: Paths.join([tmpRoot, "ext-a", "libprovider_a.so"]),
+			publicIncludes: [Paths.join([tmpRoot, "ext-a", "include"])],
+			publicDefines: ["PROVIDER_A=1"],
+			sysLibs: [],
+			usesCxx: false,
+			staticSymbols: null,
+			actionIds: []
+		};
+		var extStatic:NativeHxonTargetExport = {
+			packageName: "provider-b",
+			targetName: "core_static",
+			kind: "static",
+			linkFile: Paths.join([tmpRoot, "ext-b", "libcore_static.a"]),
+			runtimeFile: null,
+			publicIncludes: [Paths.join([tmpRoot, "ext-b", "include"])],
+			publicDefines: ["PROVIDER_B_STATIC=1"],
+			sysLibs: ["dl"],
+			usesCxx: true,
+			staticSymbols: null,
+			actionIds: []
+		};
+		var extMap:Map<String, Array<NativeHxonTargetExport>> = ["consumer" => [extShared, extStatic]];
+		var generated = NativeHxonNinja.generate(model, model.orderedClosure("consumer"),
+			requireTarget(model, "consumer"), "consumer", ["consumer"], "consumer-pkg",
+			Paths.join([tmpRoot, "out-consumer"]),
+			Paths.join([tmpRoot, "build-consumer"]), linuxEnv, tmpRoot, false, null, extMap);
+		expectContains(generated.content, "-DPROVIDER_A=1", "cross-package shared public_defines");
+		expectContains(generated.content, "-DPROVIDER_B_STATIC=1", "cross-package static public_defines");
+		expectContains(generated.content, Paths.join([tmpRoot, "ext-a", "include"]), "cross-package shared include");
+		expectContains(generated.content, Paths.join([tmpRoot, "ext-b", "include"]), "cross-package static include");
+		expectContains(generated.content, "libprovider_a.so", "cross-package shared linked");
+		expectContains(generated.content, "libcore_static.a", "cross-package static linked");
+		expectContains(generated.content, "-Wl,-rpath-link,", "linux rpath-link for cross-package shared dep");
+		expectContains(generated.content, ": link_shared_cxx ", "static C++ dep upgrades consumer linker to cxx");
+		expectContains(generated.content, "-ldl", "static dep sys_libs propagated to consumer");
+	}
+
+	static function testCMakeGeneration(tmpRoot:String):Void {
+		var hxon =
+			'
+native {
+  target "core" #core {
+    kind = "static"
+    c_std = "c11"
+    sources = ["src/core.c"]
+    public_includes = ["include"]
+    public_defines = ["CORE_API=1"]
+    static_symbols = "^core_"
+  }
+  target "demo_mod" {
+    kind = "shared"
+    c_std = "c11"
+    cxx_std = "c++20"
+    visibility = "hidden"
+    sources = ["src/api.c", "src/bridge.cpp"]
+    cflags = ["-Wall"]
+    cxxflags = ["-fno-exceptions"]
+    deps = [#core]
+    package_deps = ["ext-pkg", "ext-other:helper"]
+    sys_libs = ["pthread", "m"]
+  }
+  target "icon_dll" #icon {
+    kind = "shared"
+    enabled = os == "windows"
+    sources = ["windows/app.rc"]
+    when { match = compiler == "msvc" ldflags = ["/NOENTRY"] }
+  }
+  target "bundle_stamp" {
+    kind = "stamp"
+    deps = [#icon]
+  }
+}
+';
+		var linuxTarget = new Target(TargetOs.Linux, TargetArch.X64, TargetAbi.Gnu),
+			linuxEnv = makeEnv(tmpRoot, linuxTarget, BuildProfile.Release),
+			linuxModel = NativeHxonModel.parseText(Paths.join([tmpRoot, "native.hxon"]), tmpRoot, hxon, linuxEnv,
+				"gcc");
+		var linuxCmake = NativeHxonCMake.generate(linuxModel, linuxModel.orderedClosure("demo_mod"),
+			requireTarget(linuxModel, "demo_mod"), "demo_lib", "demo-pkg", linuxTarget, tmpRoot, [
+				"ext-pkg" => "ext_root"
+			]);
+		expectContains(linuxCmake, "project(demo_pkg LANGUAGES C CXX)", "linux cmake project with CXX");
+		expectContains(linuxCmake, "find_package(Threads REQUIRED)", "linux cmake finds Threads for pthread");
+		expectContains(linuxCmake, "add_library(core STATIC", "static target emitted");
+		expectContains(linuxCmake, "POSITION_INDEPENDENT_CODE ON", "static target sets PIC");
+		expectContains(linuxCmake, 'HAXEON_STATIC_SYMBOLS "^core_"', "static_symbols property emitted");
+		expectContains(linuxCmake, "add_library(demo_mod SHARED", "shared target emitted");
+		expectContains(linuxCmake, 'OUTPUT_NAME "demo_lib"', "primaryLibrary sets OUTPUT_NAME");
+		expectContains(linuxCmake, "add_library(demo_lib ALIAS demo_mod)", "primaryLibrary alias emitted");
+		expectContains(linuxCmake, "C_VISIBILITY_PRESET hidden", "hidden visibility emitted");
+		expectContains(linuxCmake, "target_compile_features(demo_mod PRIVATE c_std_11 cxx_std_20)",
+			"c/cxx standards emitted");
+		expectContains(linuxCmake, '"$<$<COMPILE_LANGUAGE:C>:-Wall>"', "C-only cflags generator expression");
+		expectContains(linuxCmake, '"$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>"',
+			"CXX-only cxxflags generator expression");
+		expectContains(linuxCmake, "target_link_libraries(demo_mod PRIVATE core ext_root helper Threads::Threads",
+			"deps, package_deps, and Threads linked");
+
+		var winTarget = new Target(TargetOs.Windows, TargetArch.X64, TargetAbi.Msvc),
+			winEnv = makeEnv(tmpRoot, winTarget, BuildProfile.Release),
+			winModel = NativeHxonModel.parseText(Paths.join([tmpRoot, "native.hxon"]), tmpRoot, hxon, winEnv, "msvc"),
+			winCmake = NativeHxonCMake.generate(winModel, winModel.orderedClosure("bundle_stamp"),
+				requireTarget(winModel, "bundle_stamp"), null, "icon-pkg", winTarget, tmpRoot);
+		expectContains(winCmake, "LINKER_LANGUAGE C", "resource-only dll sets LINKER_LANGUAGE C");
+		expectContains(winCmake, "add_custom_target(bundle_stamp)", "stamp uses add_custom_target on desktop");
+		expectContains(winCmake, "add_dependencies(bundle_stamp icon_dll)", "stamp depends on enabled icon_dll");
+
+		var wasmTarget = new Target(TargetOs.Wasm, TargetArch.Wasm32, TargetAbi.Wasm),
+			wasmEnv = makeEnv(tmpRoot, wasmTarget, BuildProfile.Release),
+			wasmModel = NativeHxonModel.parseText(Paths.join([tmpRoot, "native.hxon"]), tmpRoot, hxon, wasmEnv,
+				"emcc"),
+			wasmCmake = NativeHxonCMake.generate(wasmModel, wasmModel.orderedClosure("demo_mod"),
+				requireTarget(wasmModel, "demo_mod"), "demo_lib", "demo-pkg", wasmTarget, tmpRoot);
+		expectContains(wasmCmake, "add_library(demo_mod STATIC", "wasm converts shared target to STATIC");
+		expectNotContains(wasmCmake, "Threads::Threads", "wasm omits desktop Threads link");
+	}
+
+	static function testNativeHxonVariants(tmpRoot:String):Void {
+		var pkgDir = Paths.join([tmpRoot, "variant-pkg"]),
+			manifestPath = Paths.join([pkgDir, "haxeon.toml"]);
+		HostFiles.createDirectory(pkgDir);
+		HostFiles.writeText(manifestPath,
+			'
+[package]
+name = "variant-demo"
+
+[native]
+features = ["full", "headless"]
+hxon = { target = "demo_full", library = "demo" }
+
+[native.variants.headless]
+features = ["headless"]
+platforms = ["linux", "macos", "windows"]
+hxon = { file = "headless.hxon", target = "demo_headless", library = "demo" }
+');
+		var manifest = PackageManifest.parse(manifestPath, HostFiles.readText(manifestPath)),
+			native = manifest.native;
+		expect(native != null, "variant manifest has native section");
+		if (native != null) {
+			expectEqual(native.variantFor(["headless"], "linux") ?? "", "headless",
+				"variantFor selects hxon headless variant");
+			var variant = native.variants.get("headless");
+			expect(variant != null && variant.hxon != null && variant.cmake == null, "variant carries hxon only");
+			if (variant != null) {
+				var switched = native.withVariant(variant);
+				expect(switched.hxon != null, "withVariant switches native.hxon");
+				if (switched.hxon != null) {
+					expectEqual(switched.hxon.file, "headless.hxon", "variant hxon file");
+					expectEqual(switched.hxon.target, "demo_headless", "variant hxon target");
+				}
+			}
+		}
+
+		// Reject combining cmake and hxon in one variant.
+		var badPath = Paths.join([pkgDir, "bad.toml"]);
+		HostFiles.writeText(badPath,
+			'
+[package]
+name = "bad-variant"
+
+[native]
+hxon = { target = "demo", library = "demo" }
+
+[native.variants.both]
+cmake = { source = "c", target = "demo" }
+hxon = { target = "demo" }
+');
+		var threw = false;
+		try {
+			PackageManifest.parse(badPath, HostFiles.readText(badPath));
+		} catch (_:UsageError) {
+			threw = true;
+		}
+		expect(threw, "expected UsageError when variant combines cmake and hxon");
+	}
+
+	static function testStaticSymbols(tmpRoot:String):Void {
+		// Build a synthetic 32-bit GNU/MSVC ar archive symbol index (`!<arch>\n/ `)
+		var syms32 = ["alpha_fn", "_ZN3foo3barEv", "beta_fn", "haxeon_cxx_thunk_last_error"];
+		var archive32 = makeSyntheticArchive(syms32, false);
+		var parsed32 = NativeStaticSymbols.parseArchiveIndex(archive32, "test32.a");
+		expectEqual(parsed32.join(","), "alpha_fn,beta_fn,haxeon_cxx_thunk_last_error",
+			"32-bit archive index skips C++ mangled symbol");
+
+		// Build a synthetic 64-bit GNU ar symbol index (`!<arch>\n/SYM64/`)
+		var archive64 = makeSyntheticArchive(["gamma_fn", "__Z4nopev", "delta_fn"], true);
+		var parsed64 = NativeStaticSymbols.parseArchiveIndex(archive64, "test64.a");
+		expectEqual(parsed64.join(","), "gamma_fn,delta_fn", "64-bit /SYM64/ archive index parsed");
+
+		var nativesTxt = "c mylib beta_fn\nc otherlib unused_fn\n";
+		var filtered = NativeStaticSymbols.filterSymbols(parsed32, "mylib", nativesTxt, "^alpha_");
+		expectEqual(filtered.join(","), "alpha_fn,beta_fn,haxeon_cxx_thunk_last_error",
+			"filterSymbols keeps natives.txt matches, pattern matches, and thunk error helper sorted");
+
+		var openFiltered = NativeStaticSymbols.filterSymbols(["z_fn", "a_fn", "a_fn"], "mylib", "open\n", null);
+		expectEqual(openFiltered.join(","), "a_fn,z_fn", "open retains all unique symbols sorted");
+
+		var symC = NativeStaticSymbols.renderLibrarySymbolsC("my-lib", filtered);
+		expectContains(symC, "void haxeon_register_static_my_lib( void )", "sanitized register function name");
+		expectContains(symC, '{ "alpha_fn", (void *)alpha_fn }', "symbol table entry");
+		expectContains(symC, 'static haxeon_native_static_library library = { "my-lib", symbols, 3, 0 };',
+			"symbol count and library name");
+
+		var regC = NativeStaticSymbols.renderRegistryC(["my-lib"]);
+		expectContains(regC, "void hlc_register_static_libraries( void )", "registry entrypoint");
+		expectContains(regC, "haxeon_register_static_my_lib();", "registry calls library init");
+	}
+
+	static function testAotNinjaBuilder(tmpRoot:String):Void {
+		var fakeSdk = Paths.join([tmpRoot, "fake-sdk"]);
+		var linuxTarget = new Target(TargetOs.Linux, TargetArch.X64, TargetAbi.Gnu);
+		var winTarget = new Target(TargetOs.Windows, TargetArch.X64, TargetAbi.Msvc);
+		HostFiles.createDirectory(Paths.join([fakeSdk, "lib", linuxTarget.toString()]));
+		HostFiles.createDirectory(Paths.join([fakeSdk, "lib", winTarget.toString()]));
+		HostFiles.createDirectory(Paths.join([fakeSdk, "include"]));
+		HostFiles.createDirectory(Paths.join([fakeSdk, "src"]));
+		HostFiles.writeText(Paths.join([fakeSdk, "lib", linuxTarget.toString(), "libffi.a"]), "");
+		var cDir = Paths.join([tmpRoot, "gen-c"]);
+		HostFiles.createDirectory(cDir);
+		HostFiles.writeText(Paths.join([cDir, "main.c"]), "int main(void) { return 0; }\n");
+		HostFiles.writeText(Paths.join([cDir, "natives.txt"]), "c mylib beta_fn\n");
+
+		var linuxRel = AotNinjaBuilder.generate({
+			sdk: fakeSdk,
+			target: linuxTarget,
+			cSourcesDir: cDir,
+			buildDir: Paths.join([tmpRoot, "aot-linux-rel"]),
+			outputExecutable: Paths.join([tmpRoot, "aot-linux-rel", "bin", "demo"]),
+			exports: false,
+			development: false,
+			compilerOverride: "gcc",
+			extraSources: [Paths.join([tmpRoot, "static", "mylib-symbols.c"])],
+			extraStaticLibs: [Paths.join([tmpRoot, "static", "libmylib.a"])],
+			extraSysLibs: ["z"],
+			extraDefines: ["HLC_STATIC_LIBRARIES"],
+			usesCxx: true
+		});
+		expectContains(linuxRel, "-DHLC_STATIC_LIBRARIES", "static define added to AOT compile flags");
+		expectContains(linuxRel, "mylib-symbols.c.o: cc", "extra static symbol source compiled");
+		expectContains(linuxRel, "libmylib.a", "extra static library linked");
+		expectContains(linuxRel, "-lz", "extra sysLib linked");
+		expectContains(linuxRel, "linker = g++", "usesCxx switches GCC AOT linker to g++");
+		expectContains(linuxRel, "-Wl,--gc-sections", "non-export release uses gc-sections");
+		expectNotContains(linuxRel, "hlc_stack.c", "release omits hlc_stack.c");
+
+		var linuxDev = AotNinjaBuilder.generate({
+			sdk: fakeSdk,
+			target: linuxTarget,
+			cSourcesDir: cDir,
+			buildDir: Paths.join([tmpRoot, "aot-linux-dev"]),
+			outputExecutable: Paths.join([tmpRoot, "aot-linux-dev", "bin", "demo"]),
+			exports: true,
+			development: true,
+			compilerOverride: "clang"
+		});
+		expectContains(linuxDev, "-DHLC_EXACT_FRAMES", "dev build sets HLC_EXACT_FRAMES");
+		expectContains(linuxDev, "hlc_stack.c", "dev build compiles hlc_stack.c");
+		expectContains(linuxDev, "-Wl,--export-dynamic", "exports sets --export-dynamic");
+		expectContains(linuxDev, "-Wl,--whole-archive", "exports uses --whole-archive for libhl-aot");
+
+		var winRel = AotNinjaBuilder.generate({
+			sdk: fakeSdk,
+			target: winTarget,
+			cSourcesDir: cDir,
+			buildDir: Paths.join([tmpRoot, "aot-win-rel"]),
+			outputExecutable: Paths.join([tmpRoot, "aot-win-rel", "bin", "demo.exe"]),
+			exports: true,
+			development: false,
+			compilerOverride: "cl"
+		});
+		expectContains(winRel, "deps = msvc", "msvc AOT uses deps = msvc");
+		expectContains(winRel, "/STACK:8388608", "msvc AOT sets 8MiB stack");
+		expectContains(winRel, "/WHOLEARCHIVE:", "msvc exports uses /WHOLEARCHIVE");
+	}
+
+	static function testNativeFileOps(tmpRoot:String):Void {
+		var opsDir = Paths.join([tmpRoot, "file-ops"]),
+			srcFile = Paths.join([opsDir, "src.bin"]),
+			dstFile = Paths.join([opsDir, "sub", "dst.bin"]);
+		HostFiles.createDirectory(opsDir);
+		HostFiles.writeText(srcFile, "hello-v1");
+		Files.setExecutable(srcFile).unwrap();
+		NativeFileOps.replaceFile(srcFile, dstFile);
+		expectEqual(HostFiles.readText(dstFile), "hello-v1", "replaceFile creates destination");
+		if (!platform.HostSystem.isWindows())
+			expect(Files.metadata(dstFile).unwrap().isExecutable(), "replaceFile preserves executable bit");
+		HostFiles.writeText(srcFile, "hello-v2");
+		NativeFileOps.replaceFile(srcFile, dstFile);
+		expectEqual(HostFiles.readText(dstFile), "hello-v2", "replaceFile updates destination");
+		expect(!NativeFileOps.replaceFileIfChanged(srcFile, dstFile), "replaceFileIfChanged skips identical file");
+		expectEqual(NinjaWriter.escapePath("C:/a b/$x"), "C$:/a$ b/$$x", "NinjaWriter.escapePath");
+		expectEqual(NinjaWriter.formatSysLibs(["m", "pthread", "framework:CoreServices"], false).join(" "),
+			"-lm -pthread -framework CoreServices", "NinjaWriter.formatSysLibs POSIX");
+		expectEqual(NinjaWriter.formatSysLibs(["ws2_32", "bcrypt.lib"], true).join(" "),
+			"ws2_32.lib bcrypt.lib", "NinjaWriter.formatSysLibs MSVC");
+
+		var fromA = Paths.join([opsDir, "fromA"]),
+			fromB = Paths.join([opsDir, "fromB"]),
+			shipDir = Paths.join([opsDir, "ship"]);
+		HostFiles.createDirectory(fromA);
+		HostFiles.createDirectory(fromB);
+		HostFiles.writeText(Paths.join([fromA, "libone.so"]), "one-v1");
+		HostFiles.writeText(Paths.join([fromB, "libtwo.so"]), "two-v1");
+		HostFiles.writeText(Paths.join([fromB, "ignored.txt"]), "not-a-lib");
+
+		expect(NativeFileOps.publishLibraries([fromA, fromB], shipDir), "first publish reports changed");
+		expect(HostFiles.exists(Paths.join([shipDir, "libone.so"])), "libone.so published");
+		expect(HostFiles.exists(Paths.join([shipDir, "libtwo.so"])), "libtwo.so published");
+		expect(!HostFiles.exists(Paths.join([shipDir, "ignored.txt"])), "non-library ignored");
+		expect(!NativeFileOps.publishLibraries([fromA, fromB], shipDir), "unchanged publish reports false");
+
+		HostFiles.deleteFile(Paths.join([fromB, "libtwo.so"]));
+		expect(NativeFileOps.publishLibraries([fromA, fromB], shipDir), "pruning stale lib reports changed");
+		expect(!HostFiles.exists(Paths.join([shipDir, "libtwo.so"])), "stale libtwo.so pruned");
+		expectEqual(HostFiles.readText(Paths.join([shipDir, ".haxeon-published"])), "libone.so\n",
+			"manifest reflects remaining libraries");
+
+		// Test prunePublished: stale directory goes whole; unpublished removes recorded libs & manifest, keeps others.
+		var staleDir = Paths.join([opsDir, "stale-pkg"]),
+			unpubDir = Paths.join([opsDir, "unpub-pkg"]);
+		HostFiles.createDirectory(staleDir);
+		HostFiles.writeText(Paths.join([staleDir, "libstale.so"]), "stale");
+		HostFiles.writeText(Paths.join([staleDir, ".haxeon-published"]), "libstale.so\n");
+		HostFiles.createDirectory(unpubDir);
+		HostFiles.writeText(Paths.join([unpubDir, "libold.so"]), "old");
+		HostFiles.writeText(Paths.join([unpubDir, "keep-me.txt"]), "keep");
+		HostFiles.writeText(Paths.join([unpubDir, ".haxeon-published"]), "libold.so\n");
+		expect(NativeFileOps.prunePublished([staleDir], [unpubDir]), "prunePublished reports changed");
+		expect(!HostFiles.exists(staleDir), "stale package directory removed");
+		expect(HostFiles.exists(unpubDir), "unpublished directory kept");
+		expect(!HostFiles.exists(Paths.join([unpubDir, "libold.so"])), "unpublished library removed");
+		expect(!HostFiles.exists(Paths.join([unpubDir, ".haxeon-published"])), "unpublished manifest removed");
+		expect(HostFiles.exists(Paths.join([unpubDir, "keep-me.txt"])), "non-published file preserved");
+
+		// Verify CMakeToolchain pinned metadata and asset hash length.
+		var cmakeAsset = CMakeToolchain.releaseAsset();
+		expectEqual(cmakeAsset.sha256.byteLength(), 64, "CMakeToolchain pinned SHA-256 length");
+		expectContains(CMakeToolchain.pinnedExecutable(tmpRoot), "cmake", "CMakeToolchain pinnedExecutable path");
+	}
+
+	static function makeEnv(tmpRoot:String, target:Target, profile:BuildProfile):BuildEnvironment {
+		var isWin = target.os == TargetOs.Windows,
+			isMsvc = isWin && target.abi == TargetAbi.Msvc,
+			isMac = target.os == TargetOs.MacOS,
+			tc = new ToolchainInfo(isMsvc ? "cl" : (isMac ? "clang" : "cc"),
+				isMsvc ? "cl" : (isMac ? "clang++" : "c++"), isMsvc ? "lib" : "ar", isMsvc ? ".obj" : ".o",
+				isMsvc ? ".lib" : ".a", isWin ? ".dll" : (isMac ? ".dylib" : ".so"), null, null, null, [], [], isMac);
+		return new BuildEnvironment(tmpRoot, Paths.join([tmpRoot, "build"]), profile, target, tc);
+	}
+
+	static function makeSyntheticArchive(names:Array<String>, is64:Bool):Bytes {
+		var entrySize = is64 ? 8 : 4,
+			payload = new BytesBuffer();
+		if (is64) {
+			writeUInt32Be(payload, 0);
+			writeUInt32Be(payload, names.length);
+		} else {
+			writeUInt32Be(payload, names.length);
+		}
+		for (_ in 0...names.length) {
+			if (is64)
+				writeUInt32Be(payload, 0);
+			writeUInt32Be(payload, 0);
+		}
+		for (name in names) {
+			payload.addString(name);
+			payload.addByte(0);
+		}
+		var body = payload.getBytes(),
+			header = new BytesBuffer();
+		header.addString("!<arch>\n");
+		var memberName = is64 ? "/SYM64/         " : "/               ";
+		header.addString(memberName); // 16 bytes
+		header.addString("0           "); // mtime 12
+		header.addString("0     "); // uid 6
+		header.addString("0     "); // gid 6
+		header.addString("0       "); // mode 8
+		var sizeStr = '${body.length}';
+		while (sizeStr.byteLength() < 10)
+			sizeStr += " ";
+		header.addString(sizeStr); // size 10
+		header.addString("`\n"); // magic 2
+		header.addBytes(body, 0, body.length);
+		return header.getBytes();
+	}
+
+	static function writeUInt32Be(buf:BytesBuffer, value:Int):Void {
+		buf.addByte((value >>> 24) & 0xFF);
+		buf.addByte((value >>> 16) & 0xFF);
+		buf.addByte((value >>> 8) & 0xFF);
+		buf.addByte(value & 0xFF);
+	}
+
+	static function removeTree(path:String):Void {
+		if (HostFiles.exists(path))
+			_ = Files.removeTree(path);
+	}
+}

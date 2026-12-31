@@ -219,6 +219,14 @@ class RegistryIndex {
 				DynamicAccess.setField(cargo, "features", native.cargo.features);
 			DynamicAccess.setField(value, "cargo", cargo);
 		}
+		if (native.hxon != null) {
+			var hxon:Dynamic = {file: native.hxon.file, target: native.hxon.target};
+			if (native.hxon.library != null)
+				DynamicAccess.setField(hxon, "library", native.hxon.library);
+			else if (native.hxon.libraries.length > 0)
+				DynamicAccess.setField(hxon, "libraries", native.hxon.libraries);
+			DynamicAccess.setField(value, "hxon", hxon);
+		}
 		return value;
 	}
 

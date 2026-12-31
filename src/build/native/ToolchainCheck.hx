@@ -62,21 +62,24 @@ class ToolchainCheck {
 			case _:
 				compilers(line, program);
 		}
-		var version = cmakeVersion();
-		if (version == null)
-			line(false, 'CMake ${minimumCMake.join(".")} or later (cmake)');
-		else if (!atLeast(version, minimumCMake))
-			line(false, 'CMake ${minimumCMake.join(".")} or later: cmake is ${version.join(".")}; '
-				+ 'install a newer one from https://cmake.org/download/');
-		else
-			line(true, 'CMake ${version.join(".")}');
-		if (host.os != TargetOs.Windows) {
-			// Without Ninja, CMake writes Makefiles.
-			var tool:Null<String> = null;
-			for (name in ["ninja", "make"])
-				if (tool == null && HostCommand.text(name, ["--version"]) != null)
-					tool = name;
-			line(tool != null, 'build tool (${tool != null ? tool : "ninja or make"})');
+		if (!program) {
+			var cmakeExe = CMakeToolchain.resolveExisting(null),
+				version = cmakeExe != null ? CMakeToolchain.versionParts(cmakeExe) : cmakeVersion();
+			if (version == null)
+				println('optional: CMake ${minimumCMake.join(".")}+ (not on PATH; Haxeon auto-downloads CMake ${CMakeToolchain.VERSION} on demand for CMake packages)');
+			else if (!atLeast(version, minimumCMake))
+				println('optional: system CMake is ${version.join(".")} (< ${minimumCMake.join(".")}; Haxeon auto-downloads CMake ${CMakeToolchain.VERSION} on demand for CMake packages)');
+			else
+				line(true, 'CMake ${version.join(".")}');
+			if (host.os != TargetOs.Windows) {
+				var ninjaExe = NinjaToolchain.resolveExisting("");
+				if (ninjaExe != null)
+					line(true, 'build tool ($ninjaExe)');
+				else if (HostCommand.text("make", ["--version"]) != null)
+					line(true, "build tool (make; Haxeon auto-downloads Ninja on demand)");
+				else
+					println('optional: build tool (ninja not on PATH; Haxeon auto-downloads Ninja ${NinjaToolchain.VERSION} on demand)');
+			}
 		}
 		if (!program && host.os == TargetOs.Linux) {
 			// The UI package's window is GTK 3 and draws with OpenGL; Fontconfig finds the system's fonts. pkg-config is how

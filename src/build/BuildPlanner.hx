@@ -136,7 +136,8 @@ class BuildPlanner {
 						ffiDependencies = baseObjects.concat([thunkObject]);
 					if (resolvedPackage.manifest.native != null
 						&& (resolvedPackage.manifest.native.cmake != null
-						|| resolvedPackage.manifest.native.cargo != null))
+						|| resolvedPackage.manifest.native.cargo != null
+						|| resolvedPackage.manifest.native.hxon != null))
 						ffiDependencies.push(new ArtifactId(resolvedPackage.name, NativeSharedLibrary, target));
 					artifacts.push(new Artifact(ffiLibraryId, ffiDependencies, [
 						"library" => resolvedPackage.name,
@@ -172,6 +173,16 @@ class BuildPlanner {
 						sharedDetails.set("cargo.package", cargo.cratePackage);
 					if (cargo.features.length > 0)
 						sharedDetails.set("cargo.features", DynamicJson.stringify(cargo.features));
+				}
+				var hxon = resolvedPackage.manifest.native != null ? resolvedPackage.manifest.native.hxon : null;
+				if (hxon != null) {
+					sharedDetails.set("hxon.file", hxon.file);
+					sharedDetails.set("hxon.target", hxon.target);
+					var library = hxon.library;
+					if (library != null)
+						sharedDetails.set("hxon.library", library);
+					if (hxon.libraries.length > 0)
+						sharedDetails.set("hxon.libraries", DynamicJson.stringify(hxon.libraries));
 				}
 				artifacts.push(new Artifact(sharedId, objects, sharedDetails));
 			}

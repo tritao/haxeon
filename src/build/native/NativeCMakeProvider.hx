@@ -181,11 +181,12 @@ class NativeCMakeProvider {
 		// A step that another build ran after this one began is skipped under the lock (`EXPECT` names what it leaves).
 		// The build step is not preceded by a hash of its source tree: it always runs, and the executor fingerprints it by
 		// what it produced (`Executor.fingerprintFor`).
-		var lockFile = cached ? sharedRoot + ".lock" : null,
+		var cmakeExe = CMakeToolchain.require(context.compilerHome),
+			lockFile = cached ? sharedRoot + ".lock" : null,
 			locked = (command:String, arguments:Array<String>, ?extra:Array<String>) -> {
 				if (!cached)
 					return Process(command, arguments, runDirectory, compilerCache);
-				return Process("cmake", [
+				return Process(cmakeExe, [
 					"-DLOCK=" + lockFile,
 					"-DHOLDER=haxeon build " + context.environment.projectRoot,
 				].concat(extra == null ? [] : extra).concat([
@@ -207,7 +208,7 @@ class NativeCMakeProvider {
 				"CMakeCache.txt"
 			])],
 				'Configure CMake package $identity',
-				locked("cmake", configureArguments, [
+				locked(cmakeExe, configureArguments, [
 					"-DSTEP=configure",
 					"-DCACHE_FILE=" + Paths.join([buildDirectory, "CMakeCache.txt"]),
 					"-DSOURCE=" + source,
@@ -221,7 +222,7 @@ class NativeCMakeProvider {
 					buildAction(dependency.identity, context)
 			]), [source], outputs,
 				'Build CMake target ${cmake.target} -> ${outputs.join(", ")}',
-				locked("cmake", [
+				locked(cmakeExe, [
 					"--build",
 					buildDirectory,
 					"--target",
@@ -238,7 +239,7 @@ class NativeCMakeProvider {
 		// Every package of the project lowers the same probe; the plan keeps one (ActionMerge).
 		if (probe != null && probeId != null && entries != null)
 			actions.unshift(ExecutionAction.create(probeId, [], [], [probe.marker],
-				'Detect the native toolchain for shared CMake trees (${probe.key})', Process("cmake", [
+				'Detect the native toolchain for shared CMake trees (${probe.key})', Process(cmakeExe, [
 					"-DLOCK=" + probe.root + ".lock",
 					"-DHOLDER=haxeon build " + context.environment.projectRoot,
 					"-DSTEP=probe",
@@ -251,7 +252,7 @@ class NativeCMakeProvider {
 					"-P",
 					Paths.join([scripts, "haxeon-locked.cmake"]),
 					"--",
-					"cmake",
+					cmakeExe,
 					"-C",
 					probe.initialCache,
 					"-S",
@@ -268,7 +269,7 @@ class NativeCMakeProvider {
 			var published = [for (output in outputs) Paths.join([publishedDirectory, Paths.withoutDirectory(output)])];
 			actions.push(ExecutionAction.create(publishId, [buildId], [publishScript], published,
 				'Publish CMake package $identity -> $publishedDirectory',
-				locked("cmake", [
+				locked(cmakeExe, [
 					"-DFROM=" + outputDirectory,
 					"-DTO=" + publishedDirectory,
 					"-DLINK=1",
@@ -488,8 +489,7 @@ class NativeCMakeProvider {
 			return null;
 		std.Comparison.sort(stale);
 		std.Comparison.sort(unpublished);
-		var home = NativeCache.canonical(context.compilerHome),
-			id = new ActionId('native-prune:${context.environment.target.toString()}'),
+		var id = new ActionId('native-prune:${context.environment.target.toString()}'),
 			removes = (stale.length == 0
 				? [] : ['the libraries of packages the project no longer builds: ${stale.join(", ")}'])
 				.concat(unpublished.length == 0 ? [] : [
@@ -515,12 +515,10 @@ class NativeCMakeProvider {
 			if (writesUnpublished(action))
 				actions[index] = action.with({dependencies: action.dependencies.concat([id])});
 		}
-		return ExecutionAction.create(id, [], [], [], 'Remove ${removes.join("; and ")}', Process("cmake", [
-			"-DPRUNE=" + stale.join(";"),
-			"-DUNPUBLISH=" + unpublished.join(";"),
-			"-P",
-			Paths.join([Sdk.cmakeDirectory(home), "haxeon-publish.cmake"])
-		], context.environment.projectRoot, new Map()), new ActionFlags().delegated());
+		return ExecutionAction.create(id, [], [], [], 'Remove ${removes.join("; and ")}',
+			InProcess(["native-prune", stale.join(";"), unpublished.join(";")],
+			() -> NativeFileOps.prunePublished(stale, unpublished)),
+			new ActionFlags().delegated().local());
 	}
 
 	/**
@@ -699,46 +697,20 @@ class NativeCMakeProvider {
 		return name + "--" + target;
 	}
 
-	static final ninjaVersionsMutex = new std.thread.Mutex();
-	static final ninjaVersions = new Map<String, String>();
-
 	/**
 	 * The Ninja the bootstrap pins under the `.tools` of the SDK's checkout when there is one, otherwise whatever `ninja` resolves
 	 * to on PATH (always, for a release).
 	 */
-	public static function ninjaExecutable(home:String):String {
-		var source = Sdk.source(home),
-			binary = HostSystem.isWindows() ? "ninja.exe" : "ninja",
-			pinned = source == null ? null : Paths.join([source, ".tools", "ninja", binary]);
-		return pinned != null && HostFiles.exists(pinned) ? pinned : "ninja";
-	}
+	public static function ninjaExecutable(home:String):String
+		return NinjaToolchain.resolveExisting(home) ?? "ninja";
 
 	/** Output of `ninja --version`, or null when the executable cannot run. Empty/failed probes are not cached. */
-	static function ninjaVersion(executable:String):Null<String> {
-		ninjaVersionsMutex.acquire();
-		var version = ninjaVersions.get(executable);
-		ninjaVersionsMutex.release();
-		if (version != null)
-			return version;
-		var output = HostCommand.text(executable, ["--version"]);
-		if (output == null || output.isEmpty())
-			return null;
-		ninjaVersionsMutex.acquire();
-		ninjaVersions.set(executable, output);
-		ninjaVersionsMutex.release();
-		return output;
-	}
+	static function ninjaVersion(executable:String):Null<String>
+		return NinjaToolchain.version(executable);
 
 	/** Ninja 1.13 added the GNU jobserver client, which lets it share Haxeon's token pool. */
-	public static function ninjaSupportsJobserver(executable:String):Bool {
-		var version = ninjaVersion(executable);
-		if (version == null)
-			return false;
-		var parts = version.split("."),
-			major = NumberText.parseIntPrefix(parts[0]),
-			minor = parts.length > 1 ? NumberText.parseIntPrefix(parts[1]) : 0;
-		return major != null && minor != null && (major > 1 || (major == 1 && minor >= 13));
-	}
+	public static function ninjaSupportsJobserver(executable:String):Bool
+		return NinjaToolchain.supportsJobserver(executable);
 
 	/**
 	 * Ninja builds in parallel by default, while `cmake --build` on the Makefiles generator is serial

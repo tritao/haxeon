@@ -4,9 +4,16 @@ import build.Artifact;
 import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
+import build.execution.ExecutionAction.ActionFlags;
+import build.native.NativeHxonProvider.NativeHxonPackageExport;
+import build.native.NativeHxonProvider.NativeHxonStaticEntry;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.Target;
+import platform.Target.TargetAbi;
+import platform.Target.TargetOs;
 import project.ResolvedPackage;
 import project.ResolvedProject;
 import project.Sdk;
@@ -45,14 +52,28 @@ class ConsoleProgram {
 				var resolved = project.packages.get(dependency);
 				dependency == name || (resolved != null && buildsOn(resolved, name));
 			});
-		return [for (resolved in packages) {
+		var candidates = [for (resolved in packages) {
 			var native = resolved.manifest.native,
-				cmake = native == null ? null : native.cmake;
-			if (cmake != null && cmake.staticTargets.keys().hasNext() && resolved.ffiImports.length == 0
+				cmake = native == null ? null : native.cmake,
+				hxon = native == null ? null : native.hxon,
+				hasStatic = (cmake != null && cmake.staticTargets.keys().hasNext())
+					|| (hxon != null && hxon.staticTargets.keys().hasNext());
+			if (hasStatic && resolved.ffiImports.length == 0
 				&& !packages.any(user -> (user.manifest.native != null || user.nativeSources.length > 0)
 				&& buildsOn(user, resolved.name)))
 				resolved;
 		}];
+		var hasCMakeStatic = candidates.any(resolved -> resolved.manifest.native != null
+			&& resolved.manifest.native.cmake != null
+			&& resolved.manifest.native.cmake.staticTargets.keys().hasNext());
+		if (hasCMakeStatic)
+			return [
+				for (resolved in candidates)
+					if (resolved.manifest.native != null && resolved.manifest.native.cmake != null
+					&& resolved.manifest.native.cmake.staticTargets.keys().hasNext())
+					resolved
+			];
+		return candidates;
 	}
 
 	/** `packages` as the `STATIC_PACKAGES` of `cmake/aot`. */
@@ -79,7 +100,7 @@ class ConsoleProgram {
 	 */
 	public static function lower(executable:Artifact, module:String, buildDirectory:String, context:LoweringContext,
 			lowered:Array<ExecutionAction>, artifactActions:Map<String, Array<ActionId>>,
-			?pruneId:ActionId):Array<ExecutionAction> {
+			?pruneId:ActionId, ?hxonExports:Map<String, NativeHxonPackageExport>):Array<ExecutionAction> {
 		var project = context.project;
 		if (project == null)
 			throw new InternalError("A console program's release build needs its project");
@@ -119,9 +140,115 @@ class ConsoleProgram {
 		for (file in libraries)
 			if (from.indexOf(Paths.directory(file)) < 0)
 				from.push(Paths.directory(file));
-		// A tree another SDK's copy of the project configured would be refused by CMake.
-		NativeCMakeProvider.discardCacheOfOtherSource(tree, source);
+		// One publish for every library, so its record of what it copied covers them all: a library no longer needed is
+		// removed again. Wait for `native-prune` when present so stale libraries are gone before shipping.
+		var shipDependencies = pruneId == null ? libraryActions : libraryActions.concat([pruneId]),
+			ship = ExecutionAction.create(shipId, shipDependencies, libraries,
+				[for (file in libraries) Paths.join([shipped, Paths.withoutDirectory(file)])].concat([Paths.join([
+					shipped,
+					".haxeon-published"
+				])]),
+				'Ship native libraries -> $shipped',
+				InProcess(["ship-native-libraries", shipped].concat(from),
+				() -> NativeFileOps.publishLibraries(from, shipped)),
+				new ActionFlags().delegated().local());
 		var linked = linkedPackages(project, target),
+			hasCMakeStatic = linked.any(resolved -> resolved.manifest.native != null
+				&& resolved.manifest.native.cmake != null
+				&& resolved.manifest.native.cmake.staticTargets.keys().hasNext());
+		if (!hasCMakeStatic) {
+			if (target.os == TargetOs.Windows && target.abi == TargetAbi.Msvc && !ZigToolchain.isRequestedByEnv()
+				&& HostSystem.isWindows())
+				MsvcEnvironment.ensure(target.arch);
+			var ninjaExe = NinjaToolchain.require(sdk),
+				ccache = NativeCompilerCache.executable(sdk),
+				buildEnv = NativeCompilerCache.environment(ccache, [context.environment.projectRoot, module + ".c"]),
+				ninjaFile = Paths.join([tree, "build.ninja"]),
+				exports = libraries.length > 0,
+				staticActions:Array<ExecutionAction> = [],
+				staticEntries:Array<NativeHxonStaticEntry> = [],
+				staticDir = Paths.join([tree, "static"]);
+			for (resolved in linked) {
+				var loweredStatic = NativeHxonProvider.lowerStaticForAot(resolved, staticDir, context, hxonExports);
+				staticActions = staticActions.concat(loweredStatic.actions);
+				staticEntries = staticEntries.concat(loweredStatic.entries);
+			}
+			var configureDeps = moduleActions.concat([for (entry in staticEntries) entry.actionId]),
+				configureInputs = [module + ".c"].concat([for (entry in staticEntries) entry.archivePath]),
+				configure = ExecutionAction.create(configureId, configureDeps, configureInputs, [ninjaFile],
+					'Generate Ninja build for console program ${project.rootPackage.name}',
+					InProcess(["aot-ninja-configure", tree, module + ".c", output], () -> {
+						var extraSources:Array<String> = [],
+							extraStaticLibs:Array<String> = [],
+							extraSysLibs:Array<String> = [],
+							extraDefines:Array<String> = [],
+							usesCxx = false;
+						if (staticEntries.length > 0) {
+							HostFiles.createDirectory(staticDir);
+							var nativesPath = Paths.join([module + ".c", "natives.txt"]),
+								nativesTxt = HostFiles.exists(nativesPath) ? HostFiles.readText(nativesPath) : null,
+								isMac = target.os == TargetOs.MacOS,
+								registeredLibs:Array<String> = [];
+							for (entry in staticEntries) {
+								var allSymbols = NativeStaticSymbols.readArchiveSymbols(entry.archivePath, isMac),
+									kept = NativeStaticSymbols.filterSymbols(allSymbols, entry.library, nativesTxt,
+										entry.staticSymbols),
+									symbolsPath = Paths.join([staticDir, '${entry.library}-symbols.c']),
+									symbolsText = NativeStaticSymbols.renderLibrarySymbolsC(entry.library, kept);
+								if (!HostFiles.exists(symbolsPath) || HostFiles.readText(symbolsPath) != symbolsText)
+									HostFiles.writeText(symbolsPath, symbolsText);
+								extraSources.push(symbolsPath);
+								extraStaticLibs.push(entry.archivePath);
+								registeredLibs.push(entry.library);
+								if (entry.usesCxx)
+									usesCxx = true;
+								for (sysLib in entry.sysLibs)
+									if (extraSysLibs.indexOf(sysLib) < 0)
+										extraSysLibs.push(sysLib);
+							}
+							var registryPath = Paths.join([staticDir, "static_libraries.c"]),
+								registryText = NativeStaticSymbols.renderRegistryC(registeredLibs);
+							if (!HostFiles.exists(registryPath) || HostFiles.readText(registryPath) != registryText)
+								HostFiles.writeText(registryPath, registryText);
+							extraSources.push(registryPath);
+							extraDefines.push("HLC_STATIC_LIBRARIES");
+						}
+						AotNinjaBuilder.writeBuildFile({
+							sdk: sdk,
+							target: target,
+							cSourcesDir: module + ".c",
+							buildDir: tree,
+							outputExecutable: output,
+							exports: exports,
+							development: false,
+							ccache: ccache,
+							extraSources: extraSources,
+							extraStaticLibs: extraStaticLibs,
+							extraSysLibs: extraSysLibs,
+							extraDefines: extraDefines,
+							usesCxx: usesCxx
+						});
+						return true;
+					}),
+						new ActionFlags().delegated().local()),
+						build = ExecutionAction.create(buildId, [configureId].concat(configureDeps),
+						[
+							ninjaFile,
+							module + ".c"
+						].concat([for (entry in staticEntries) entry.archivePath]),
+						[output], 'Build console program -> $output',
+						Process(ninjaExe, [
+							"-C",
+							tree,
+							output
+						], context.environment.projectRoot, buildEnv),
+						new ActionFlags().delegated().local().jobserver(NinjaToolchain.supportsJobserver(ninjaExe)));
+			artifactActions.set(key, [buildId, shipId]);
+			return staticActions.concat([configure, build, ship]);
+		}
+		// Static CMake packages (e.g. nativekit_io) still use cmake/aot.
+		NativeCMakeProvider.discardCacheOfOtherSource(tree, source);
+		var cmakeExe = CMakeToolchain.require(sdk),
 			linkedSources = [
 				for (resolved in linked)
 					if (resolved.manifest.native != null && resolved.manifest.native.cmake != null)
@@ -130,8 +257,7 @@ class ConsoleProgram {
 			ninja = NativeCMakeProvider.ninjaAvailable(target, sdk),
 			// The program is C; the packages linked into it have C++.
 			invocation = CMakeInvocation.forTree(target, sdk, [context.environment.projectRoot].concat(linkedSources),
-				ninja,
-				linked.length > 0),
+				ninja, true),
 			configureArguments = [
 				"-S",
 				source,
@@ -142,15 +268,10 @@ class ConsoleProgram {
 				"-DOUTPUT=" + Paths.join([shipped, project.rootPackage.name]),
 				// The libraries beside it may be HashLink libraries, which find the VM's functions in the executable.
 				"-DEXPORTS=" + (libraries.length == 0 ? "OFF" : "ON"),
-				// Said even when empty, for a tree configured when a package was linked in.
-				"-DSTATIC_PACKAGES="
-					+ staticPackages(linked)
-			].concat(linked.length == 0 ? ["-DCMAKE_PROJECT_INCLUDE="] : [
+				"-DSTATIC_PACKAGES=" + staticPackages(linked),
 				"-DCMAKE_BUILD_TYPE=Release",
 				CMakeInvocation.projectInclude(sdk)
-			]).concat(invocation.generator).concat(invocation.toolchain),
-			// The project globs the C at configure time, so it waits for the compile; a later compile changes what CMake builds,
-			// not how it is configured.
+			].concat(invocation.generator).concat(invocation.toolchain),
 			configure = new ExecutionAction(configureId, moduleActions, [
 				Paths.join([source, "CMakeLists.txt"]),
 				Paths.join([cmake, "HaxeonConfig.cmake"]),
@@ -163,32 +284,12 @@ class ConsoleProgram {
 				tree,
 				"CMakeCache.txt"
 			])], 'Configure console program ${project.rootPackage.name}',
-				Process("cmake", configureArguments, context.environment.projectRoot, invocation.environment), false,
-				false, false,
-				null,
-				false),
-			// The executable carries this project's source paths for its stack traces, so it is never shared.
+				Process(cmakeExe, configureArguments, context.environment.projectRoot, invocation.environment), false,
+				false, false, null, false),
 			build = new ExecutionAction(buildId, [configureId].concat(moduleActions), [module + ".c"], [output],
 				'Build console program -> $output',
-				Process("cmake", ["--build", tree], context.environment.projectRoot, invocation.environment),
-				true, true, ninja, null, false),
-			// One publish for every library, so its record of what it copied covers them all: a library no longer needed is
-			// removed again. Wait for `native-prune` when present so stale libraries are gone before shipping.
-			shipDependencies = pruneId == null ? libraryActions : libraryActions.concat([pruneId]),
-			ship = new ExecutionAction(shipId, shipDependencies, libraries.concat([Paths.join([
-				cmake,
-				"haxeon-publish.cmake"
-			])]),
-				[for (file in libraries) Paths.join([shipped, Paths.withoutDirectory(file)])].concat([Paths.join([
-					shipped,
-					".haxeon-published"
-				])]),
-				'Ship native libraries -> $shipped', Process("cmake", [
-					"-DFROM=" + from.join(";"),
-					"-DTO=" + shipped,
-					"-P",
-					Paths.join([cmake, "haxeon-publish.cmake"])
-				], context.environment.projectRoot, new Map()), true, false, false, null, false);
+				Process(cmakeExe, ["--build", tree], context.environment.projectRoot, invocation.environment),
+				true, true, ninja, null, false);
 		artifactActions.set(key, [buildId, shipId]);
 		invocation.discardCacheOfOtherToolchain(tree);
 		return [configure, build, ship];

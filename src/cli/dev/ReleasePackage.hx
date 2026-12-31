@@ -135,38 +135,29 @@ class ReleasePackage {
 				path: LiveHostBuild.build(sdk, BUILD_JOBS, instrument)});
 
 		var name = 'haxeon-$version-${platform()}', root = Paths.join([output, name]);
-		cmake(home, ["-E", "rm", "-rf", root]);
-		cmake(home, ["-E", "make_directory", root]);
+		removeTreeIfExists(root);
+		HostFiles.createDirectory(root);
 		// Include the staged platform payloads with the host SDK files.
 		for (entry in HostFiles.readDirectory(sdk))
-			if (shouldCopySdkEntry(entry))
-				cmake(home, [
-					"-E",
-					HostFiles.isDirectory(Paths.join([sdk, entry])) ? "copy_directory" : "copy",
-					Paths.join([sdk, entry]),
-					Paths.join([root, entry])
-				]);
+			if (shouldCopySdkEntry(entry)) {
+				var sourcePath = Paths.join([sdk, entry]),
+					targetPath = Paths.join([root, entry]);
+				if (HostFiles.isDirectory(sourcePath))
+					copyTree(sourcePath, targetPath);
+				else
+					copyFile(sourcePath, targetPath);
+			}
 		var bin = Paths.join([root, Paths.withoutDirectory(HashLinkPath.directory(sdk))]);
 		var shaderCompiler = build.shader.ShaderBuild.pinnedCompiler(sdk);
-		cmake(home, [
-			"-E",
-			"copy",
-			shaderCompiler,
-			Paths.join([bin, Paths.withoutDirectory(HashLinkPath.executable(sdk, "sokol-shdc"))])
-		]);
+		copyFile(shaderCompiler, Paths.join([bin, Paths.withoutDirectory(HashLinkPath.executable(sdk, "sokol-shdc"))]));
 
-		cmake(home, [
-			"-E",
-			"copy",
-			Paths.join([home, "vendor", "nativekit", "LICENSE"]),
-			Paths.join([root, "LICENSE-nkgpu-shaders.txt"])
-		]);
+		copyFile(Paths.join([home, "vendor", "nativekit", "LICENSE"]), Paths.join([root, "LICENSE-nkgpu-shaders.txt"]));
 		for (entry in HostFiles.readDirectory(bin))
 			if (PUBLISHING_LEFTOVER.isMatch(entry))
 				HostFiles.deleteFile(Paths.join([bin, entry]));
 		// The launcher compares their times, which a copy need not keep.
 		if (HostFiles.exists(cliAot))
-			cmake(home, ["-E", "touch", Paths.join([bin, Paths.withoutDirectory(cliAot)])]);
+			copyFile(cliAot, Paths.join([bin, Paths.withoutDirectory(cliAot)]));
 		// The roots the checkout's SDK names, materialized in the release.
 		copyTree(Sdk.stdlib(sdk), Paths.join([root, "stdlib"]));
 		copyTree(Sdk.templates(sdk), Paths.join([root, "templates"]));
@@ -187,7 +178,7 @@ class ReleasePackage {
 			throw new InternalError("The compiler sources changed while the release was made; run it again");
 		for (file in ["LICENSE", "NOTICE", "README.md"])
 			if (HostFiles.exists(Paths.join([home, file])))
-				cmake(home, ["-E", "copy", Paths.join([home, file]), root]);
+				copyFile(Paths.join([home, file]), Paths.join([root, file]));
 		requireShortPaths(output, name);
 		var commit = ProcessRunner.capture("git", ["-C", home, "rev-parse", "--short=12", "HEAD"]);
 		HostFiles.writeText(Paths.join([root, Sdk.MANIFEST]),
@@ -200,8 +191,7 @@ class ReleasePackage {
 		var file = name + (HostSystem.isWindows() ? ".zip" : ".tar.gz");
 		if (HostFiles.exists(Paths.join([output, file])))
 			HostFiles.deleteFile(Paths.join([output, file]));
-		var format = HostSystem.isWindows() ? ["cf", file, "--format=zip"] : ["czf", file],
-			status = ProcessRunner.run("cmake", ["-E", "tar"].concat(format).concat([name]), output, new Map());
+		var status = archiveRelease(output, name, file);
 		if (status != 0)
 			return status;
 		println('Archived ${Paths.join([output, file])}');
@@ -293,9 +283,32 @@ class ReleasePackage {
 		}
 	}
 
-	static function cmake(home:String, arguments:Array<String>):Void {
-		var status = ProcessRunner.run("cmake", arguments, home, new Map());
-		if (status != 0)
-			throw new InternalError('cmake ${arguments.join(" ")} failed (exit $status)');
+	static function copyFile(from:String, to:String):Void {
+		HostFiles.createDirectory(Paths.directory(to));
+		HostFiles.copy(from, to);
+	}
+
+	static function removeTreeIfExists(path:String):Void {
+		if (!HostFiles.exists(path))
+			return;
+		switch Files.removeTree(path) {
+			case Ok():
+			case Err(error):
+				throw new InternalError('Could not remove $path: ${error.describe()}');
+		}
+	}
+
+	static function archiveRelease(output:String, name:String, file:String):Int {
+		if (HostSystem.isWindows()) {
+			var status = ProcessRunner.run("tar", ["-a", "-cf", file, name], output, new Map());
+			if (status == 0)
+				return 0;
+			return ProcessRunner.run("powershell", [
+				"-NoProfile",
+				"-Command",
+				'Compress-Archive -Force -Path "$name" -DestinationPath "$file"'
+			], output, new Map());
+		}
+		return ProcessRunner.run("tar", ["-czf", file, name], output, new Map());
 	}
 }

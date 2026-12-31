@@ -126,6 +126,7 @@ class Cli {
 				case "lsp": languageServer(arguments);
 				case "debug-adapter": debugAdapter(arguments);
 				case "ffi": ffi(arguments);
+				case "native": CliNativeCommands.run(arguments, haxeonHome());
 				case "dev": cli.dev.DevCommand.run(arguments, haxeonHome());
 				case "__generate-shaders": ShaderBuild.run(arguments, haxeonHome());
 				case "version", "--version": version();

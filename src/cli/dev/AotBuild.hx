@@ -3,7 +3,11 @@ package cli.dev;
 import build.AotCompiler;
 import build.HashLinkPath;
 import build.execution.CompilerClient;
-import build.native.CMakeInvocation;
+import build.native.AotNinjaBuilder;
+import build.native.MsvcEnvironment;
+import build.native.NativeCompilerCache;
+import build.native.NativeFileOps;
+import build.native.NinjaToolchain;
 import build.native.ZigToolchain;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -11,7 +15,9 @@ import platform.Console;
 import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessRunner;
-import platform.ProcessStatus;
+import platform.Target;
+import platform.Target.TargetAbi;
+import platform.Target.TargetOs;
 import project.Sdk;
 import std.process.Environment;
 
@@ -142,16 +148,8 @@ class AotBuild {
 		var files = [output + suffix => published];
 		if (HostFiles.exists('$output.pdb'))
 			files.set('$output.pdb', Paths.withoutExtension(published) + ".pdb");
-		for (from => to in files) {
-			status = ProcessStatus.run("cmake", [
-				'-DFROM=$from',
-				'-DTO=$to',
-				"-P",
-				Paths.join([home, "cmake", "haxeon-replace.cmake"])
-			]);
-			if (status != 0)
-				return status;
-		}
+		for (from => to in files)
+			NativeFileOps.replaceFile(from, to);
 		HostFiles.writeText(stamp + ".tmp", digest + "\n");
 		HostFiles.rename(stamp + ".tmp", stamp);
 		println('Published $published');
@@ -170,23 +168,32 @@ class AotBuild {
 		return ProcessRunner.run(vm[0], vm.slice(1).concat([compiler]).concat(arguments), home, environment);
 	}
 
-	/** Builds the executable `output` from its C with CMake, in `directory`/build; only the C files that changed compile. */
+	/** Builds the executable `output` from its C directly with Ninja in `directory`/build; only changed C files compile. */
 	static function buildC(home:String, sdk:String, directory:String, output:String, toolchain:Null<String>):Int {
+		var target = Target.detectHost();
 		if (toolchain == null && !ZigToolchain.isRequestedByEnv() && msvcSdk(sdk))
 			toolchain = "clang-cl";
+		if (target.os == TargetOs.Windows && target.abi == TargetAbi.Msvc && !ZigToolchain.isRequestedByEnv()
+			&& HostSystem.isWindows())
+			MsvcEnvironment.ensure(target.arch);
 		var binary = Paths.join([directory, "build"]),
-			invocation = CMakeInvocation.forCompiler(toolchain, sdk, [home]);
-		invocation.discardCacheOfOtherToolchain(binary);
-		var status = ProcessRunner.run("cmake", [
-			"-S",
-			Paths.join([home, "cmake", "aot"]),
-			"-B",
-			binary,
-			'-DHaxeon_DIR=${Sdk.cmakeDirectory(sdk)}',
-			'-DC_SOURCES=$output.c',
-			'-DOUTPUT=$output'
-		].concat(invocation.generator).concat(invocation.toolchain), home, invocation.environment);
-		return status == 0 ? ProcessRunner.run("cmake", ["--build", binary], home, invocation.environment) : status;
+			suffix = HostSystem.isWindows() ? ".exe" : "",
+			exePath = output + suffix,
+			ccache = NativeCompilerCache.executable(sdk),
+			ninjaExe = NinjaToolchain.require(sdk),
+			env = NativeCompilerCache.environment(ccache, [home, '$output.c']);
+		AotNinjaBuilder.writeBuildFile({
+			sdk: sdk,
+			target: target,
+			cSourcesDir: '$output.c',
+			buildDir: binary,
+			outputExecutable: exePath,
+			exports: false,
+			development: false,
+			compilerOverride: toolchain,
+			ccache: ccache
+		});
+		return ProcessRunner.run(ninjaExe, ["-C", binary, exePath], home, env);
 	}
 
 	/** Whether the SDK's libraries are MSVC's (`lib/<target>` with the `msvc` ABI, as `platform.Target` spells it). */

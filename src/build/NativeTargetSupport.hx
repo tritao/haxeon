@@ -23,8 +23,9 @@ class NativeTargetSupport {
 				if (ffi.config.cxxThunks
 					&& (resolvedPackage.manifest.native == null
 					|| (resolvedPackage.manifest.native.cmake == null && resolvedPackage.manifest.native.cargo == null
+					&& resolvedPackage.manifest.native.hxon == null
 					&& resolvedPackage.nativeSources.length == 0)))
-					throw new InternalError('Package ${resolvedPackage.name} FFI import "${ffi.config.name}" enables cxxThunks, but generated C++ thunks require native.sources, native.cmake, or native.cargo');
+					throw new InternalError('Package ${resolvedPackage.name} FFI import "${ffi.config.name}" enables cxxThunks, but generated C++ thunks require native.sources, native.cmake, native.cargo, or native.hxon');
 			var native = resolvedPackage.manifest.native;
 			if (native == null || nativesFromHost || (skipUnsupportedWasmNative && isSkippedForWasm(native, target)))
 				continue;

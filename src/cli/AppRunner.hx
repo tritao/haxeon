@@ -1,8 +1,14 @@
 package cli;
 
+import build.BuildEnvironment;
+import build.BuildEnvironment.BuildProfile;
 import build.ProjectBuild;
 import build.native.CMakeInvocation;
+import build.native.CMakeToolchain;
 import build.native.MsvcEnvironment;
+import build.native.NativeHxonCMake;
+import build.native.NativeHxonModel;
+import build.native.ZigToolchain;
 import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.core.UsageError;
@@ -10,6 +16,9 @@ import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.Target;
+import platform.Target.TargetAbi;
+import platform.Target.TargetArch;
+import platform.Target.TargetOs;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
 import project.Sdk;
@@ -144,8 +153,8 @@ class AppRunner {
 			configured = configureIfNeeded(project, runner, binary, fragment, home, quiet);
 		if (configured != 0)
 			return configured;
-		return ProcessRunner.run("cmake", ["--build", binary, "--target"].concat(targets), project.root,
-			invocation(project, home).environment, !quiet);
+		return ProcessRunner.run(CMakeToolchain.require(home), ["--build", binary, "--target"].concat(targets),
+			project.root, invocation(project, home).environment, !quiet);
 	}
 
 	/**
@@ -169,8 +178,8 @@ class AppRunner {
 			configured = configureIfNeeded(project, runner, binary, fragment, home, quiet);
 		if (configured != 0)
 			return configured;
-		return ProcessRunner.run("cmake", ["--build", binary], project.root, invocation(project, home).environment,
-			!quiet);
+		return ProcessRunner.run(CMakeToolchain.require(home), ["--build", binary], project.root,
+			invocation(project, home).environment, !quiet);
 	}
 
 	/** How CMake runs on the runner's tree, whose graph has the app's native packages. */
@@ -190,7 +199,7 @@ class AppRunner {
 		invocation.discardCacheOfOtherToolchain(binary);
 		if (!needsReconfigure(binary, runner))
 			return 0;
-		return ProcessRunner.run("cmake", [
+		return ProcessRunner.run(CMakeToolchain.require(home), [
 			"-S",
 			runner,
 			"-B",
@@ -203,13 +212,13 @@ class AppRunner {
 
 	public static function writeFragment(project:ResolvedProject, app:AppManifest, home:String, platform:String,
 			module:String, aheadOfTime:Bool = false):String {
-		var fragment = Paths.join([
+		var generatedDir = Paths.join([
 			ProjectBuild.outputDirectory(project, false),
 			"generated",
-			platform,
-			"haxeon.cmake"
-		]);
-		writeIfChanged(fragment, fragmentText(project, app, home, platform, module, aheadOfTime));
+			platform
+		]),
+			fragment = Paths.join([generatedDir, "haxeon.cmake"]);
+		writeIfChanged(fragment, fragmentText(project, app, home, platform, module, aheadOfTime, generatedDir));
 		return fragment;
 	}
 
@@ -291,7 +300,7 @@ class AppRunner {
 		var invocation = CMakeInvocation.forEmscripten(home, sourceDirectories(project));
 		var memoryMode = isWasmGc(target) ? "host-managed" : "partitioned";
 		var status = ProcessRunner.run(emcmake, [
-			"cmake",
+			CMakeToolchain.require(home),
 			"-S",
 			runner,
 			"-B",
@@ -334,7 +343,8 @@ class AppRunner {
 		if (host != null && builtByRunner(project, target, host)) {
 			writeIfChanged(webExports(project), DynamicJson.stringify(hostExports(project, bundledModule)) + "\n");
 			var invocation = CMakeInvocation.forEmscripten(home, sourceDirectories(project));
-			if (ProcessRunner.run("cmake", ["--build", binary], project.root, invocation.environment, !quiet) != 0)
+			if (ProcessRunner.run(CMakeToolchain.require(home), ["--build", binary], project.root,
+				invocation.environment, !quiet) != 0)
 				throw new UsageError('Building the web app\'s native host in $binary failed');
 		} else
 			writeFragment(project, app, home, platform, module);
@@ -386,6 +396,9 @@ class AppRunner {
 			if (native.cmake != null)
 				for (library in libraries(native.cmake))
 					names.set(library, true);
+			else if (native.hxon != null)
+				for (library in hxonLibraries(native.hxon))
+					names.set(library, true);
 			else if (resolved.nativeSources.length > 0)
 				names.set(resolved.name, true);
 		}
@@ -400,6 +413,10 @@ class AppRunner {
 	/** The libraries a package's CMake project builds for the program to bind: those its manifest names, or its target. */
 	static function libraries(cmake:project.PackageManifest.NativeCMakeManifest):Array<String>
 		return cmake.libraries.length > 0 ? cmake.libraries : [cmake.target];
+
+	/** The libraries a package's `native.hxon` builds for the program to bind: those its manifest names, or its target. */
+	static function hxonLibraries(hxon:project.PackageManifest.NativeHxonManifest):Array<String>
+		return hxon.libraries.length > 0 ? hxon.libraries : [hxon.target];
 
 	/** A valid CMake target name for a plain `[native]` source package without `[native.cmake]`. */
 	static function sourceTarget(packageName:String):String {
@@ -563,15 +580,18 @@ class AppRunner {
 		return imports;
 	}
 
-	static function copy(source:String, destination:String, project:ResolvedProject):Void
-		if (ProcessRunner.run("cmake", [
-			"-E",
-			HostFiles.isDirectory(source) ? "copy_directory" : "copy",
-			source,
-			destination
-		],
-			project.root, new Map()) != 0)
-			throw new UsageError('Could not copy $source into the web bundle at $destination');
+	static function copy(source:String, destination:String, project:ResolvedProject):Void {
+		if (HostFiles.isDirectory(source)) {
+			switch std.fs.Files.copyTree(source, destination) {
+				case Ok():
+				case Err(error):
+					throw new UsageError('Could not copy $source into the web bundle at $destination: ${error.describe()}');
+			}
+			return;
+		}
+		HostFiles.createDirectory(Paths.directory(destination));
+		HostFiles.copy(source, destination);
+	}
 
 	static function buildDirectory(project:ResolvedProject, platform:String):String
 		return Paths.join([ProjectBuild.outputDirectory(project, false), platform]);
@@ -602,7 +622,7 @@ class AppRunner {
 	 * haxeon_add_web_host, which also reads the host's exports) to add to the graph.
 	 */
 	static function fragmentText(project:ResolvedProject, app:AppManifest, home:String, platform:String, module:String,
-			aheadOfTime:Bool):String {
+			aheadOfTime:Bool, generatedDir:String):String {
 		var lines = [
 			"# Generated by haxeon build for this app's runner (docs/design/PROJECT_BUILDS.md); written again by every build, so",
 			"# edits are lost. The runner's CMakeLists.txt includes it, then find_package(Haxeon) and haxeon_add_app read it.",
@@ -623,6 +643,22 @@ class AppRunner {
 			else
 				lines.push('set(NKCANVAS_EMBED_DEFAULT_FONT OFF CACHE BOOL "" FORCE)');
 		}
+		var packageTargets = new Map<String, String>();
+		for (resolved in project.packages.packages) {
+			var native = resolved.manifest.native;
+			if (native == null)
+				continue;
+			if (native.cmake != null)
+				packageTargets.set(resolved.name, native.cmake.target);
+			else if (native.hxon != null)
+				packageTargets.set(resolved.name, native.hxon.target);
+			else if (resolved.nativeSources.length > 0)
+				packageTargets.set(resolved.name, sourceTarget(resolved.name));
+		}
+		var runnerTarget = platformTarget(platform),
+			runnerEnv = BuildEnvironment.ofProject(project, BuildProfile.Release, runnerTarget),
+			compilerKind = NativeHxonModel.detectCompilerKind(runnerEnv,
+				platform != "web" && platform != "android" && ZigToolchain.isRequestedByEnv());
 		var names:Array<String> = [];
 		for (resolved in project.packages.packages) {
 			var native = resolved.manifest.native;
@@ -634,6 +670,23 @@ class AppRunner {
 				lines.push('set(${prefix}_SOURCE ${quote(Paths.join([resolved.root, native.cmake.source]))})');
 				lines.push('set(${prefix}_TARGET ${native.cmake.target})');
 				lines.push('set(${prefix}_LIBRARIES ${libraries(native.cmake).join(" ")})');
+			} else if (native.hxon != null) {
+				var hxon = native.hxon,
+					hxonPath = resolved.nativeHxonFile != null ? resolved.nativeHxonFile
+						: Paths.normalize(Paths.join([resolved.root, hxon.file])),
+					model = NativeHxonModel.load(hxonPath, runnerEnv, compilerKind),
+					closure = model.orderedClosure(hxon.target),
+					rootTarget = model.target(hxon.target);
+				if (rootTarget == null)
+					throw new UsageError('$hxonPath has no target "${hxon.target}"');
+				var generatedCMakeDir = Paths.join([generatedDir, "hxon-cmake", resolved.name]);
+				NativeHxonCMake.writePackage(generatedCMakeDir, model, closure, rootTarget, hxon.library,
+					resolved.name, runnerTarget, home, packageTargets);
+				names.push(resolved.name);
+				var prefix = 'HAXEON_PACKAGE_${resolved.name}';
+				lines.push('set(${prefix}_SOURCE ${quote(generatedCMakeDir)})');
+				lines.push('set(${prefix}_TARGET ${hxon.target})');
+				lines.push('set(${prefix}_LIBRARIES ${hxonLibraries(hxon).join(" ")})');
 			} else if (resolved.nativeSources.length > 0) {
 				names.push(resolved.name);
 				var prefix = 'HAXEON_PACKAGE_${resolved.name}',
@@ -650,6 +703,19 @@ class AppRunner {
 		}
 		lines.push('set(HAXEON_PACKAGES ${names.join(" ")})');
 		return lines.join("\n") + "\n";
+	}
+
+	static function platformTarget(platform:String):Target {
+		var host = Target.detectHost();
+		return switch platform {
+			case "web": new Target(TargetOs.Wasm, TargetArch.Wasm32, TargetAbi.Wasm);
+			case "android": new Target(TargetOs.Android, TargetArch.Arm64, TargetAbi.Android);
+			case "linux": host.os == TargetOs.Linux ? host : new Target(TargetOs.Linux, host.arch, TargetAbi.Gnu);
+			case "windows": host.os == TargetOs.Windows
+				? host : new Target(TargetOs.Windows, host.arch, TargetAbi.Msvc);
+			case "macos": host.os == TargetOs.MacOS ? host : new Target(TargetOs.MacOS, host.arch, TargetAbi.Darwin);
+			default: host;
+		};
 	}
 
 	static function quote(text:String):String

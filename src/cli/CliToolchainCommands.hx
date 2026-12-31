@@ -3,6 +3,7 @@ package cli;
 import build.AotCompiler;
 import build.HashLinkPath;
 import build.native.ToolchainCheck;
+import build.native.ToolchainInstaller;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
@@ -104,31 +105,12 @@ class CliToolchainCommands {
 				var java = javaExecutable();
 				if (ProcessRunner.run(java, ["-version"], Files.workingDirectory().toString(), new Map(), false) != 0)
 					throw new UsageError('Installing the Android toolchain requires a JDK ("$java" failed; install a JDK and set JAVA_HOME or put java on PATH)');
-				var script = setupScript(home, "haxeon-android-toolchain.cmake");
-				if (script == null)
-					throw new InternalError('Android toolchain installer script is missing in $home');
-				return ProcessRunner.run("cmake", ["-P", script], Files.workingDirectory().toString(), new Map(), true);
+				return ToolchainInstaller.installAndroid(home);
 			case "zig":
-				var script = setupScript(home, "haxeon-zig-toolchain.cmake");
-				if (script == null)
-					throw new InternalError('Zig toolchain installer script is missing in $home');
-				return ProcessRunner.run("cmake", ["-P", script], Files.workingDirectory().toString(), new Map(), true);
+				return ToolchainInstaller.installZig(home);
 			default:
 				throw new UsageError("Usage: haxeon setup <android|zig>");
 		}
-	}
-
-	static function setupScript(home:String, fileName:String):Null<String> {
-		var script = Paths.join([home, "cmake", fileName]);
-		if (HostFiles.exists(script))
-			return script;
-		var source = Sdk.source(home);
-		if (source != null) {
-			var fromSource = Paths.join([source, "cmake", fileName]);
-			if (HostFiles.exists(fromSource))
-				return fromSource;
-		}
-		return null;
 	}
 
 	public static function platforms(arguments:Array<String>):Int {

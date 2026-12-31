@@ -28,6 +28,7 @@ class NativeManifest {
 
 	public final cmake:Null<NativeCMakeManifest>;
 	public final cargo:Null<NativeCargoManifest>;
+	public final hxon:Null<NativeHxonManifest>;
 	public final supportedTargets:Array<String>;
 
 	/**
@@ -41,12 +42,13 @@ class NativeManifest {
 
 	public function new(sources:Array<String>, includeDirs:Array<String>, ?standard:String, ?cmake:NativeCMakeManifest,
 			?supportedTargets:Array<String>, ?cargo:NativeCargoManifest,
-			?variants:Map<String, NativeVariant>, ?features:Array<String>) {
+			?variants:Map<String, NativeVariant>, ?features:Array<String>, ?hxon:NativeHxonManifest) {
 		this.sources = sources.copy();
 		this.includeDirs = includeDirs.copy();
 		this.standard = standard;
 		this.cmake = cmake;
 		this.cargo = cargo;
+		this.hxon = hxon;
 		this.supportedTargets = supportedTargets == null ? ["host", "android"] : supportedTargets.copy();
 		this.variants = variants == null ? [] : variants;
 		this.features = features == null ? [] : features.copy();
@@ -54,7 +56,8 @@ class NativeManifest {
 
 	/** These libraries as `variant` builds them. */
 	public function withVariant(variant:NativeVariant):NativeManifest
-		return new NativeManifest([], [], null, variant.cmake, supportedTargets, null, variants, features);
+		return new NativeManifest([], [], null, variant.cmake, supportedTargets, null, variants, features,
+			variant.hxon);
 
 	/**
 	 * The name of the smallest variant built for `platform` that has every one of `needed`, or null when only the package's own
@@ -111,7 +114,8 @@ class NativeCargoManifest {
 
 /** Another build of a package's native libraries (`[native.variants.NAME]`). */
 class NativeVariant {
-	public final cmake:NativeCMakeManifest;
+	public final cmake:Null<NativeCMakeManifest>;
+	public final hxon:Null<NativeHxonManifest>;
 
 	/** What it has of the package's `native.features`. */
 	public final features:Array<String>;
@@ -119,10 +123,31 @@ class NativeVariant {
 	/** The platforms it builds for; every one when empty. */
 	public final platforms:Array<String>;
 
-	public function new(cmake:NativeCMakeManifest, features:Array<String>, platforms:Array<String>) {
+	public function new(?cmake:NativeCMakeManifest, features:Array<String>, platforms:Array<String>,
+			?hxon:NativeHxonManifest) {
 		this.cmake = cmake;
+		this.hxon = hxon;
 		this.features = features.copy();
 		this.platforms = platforms.copy();
+	}
+}
+
+class NativeHxonManifest {
+	public final file:String;
+	public final target:String;
+	public final inputs:Array<String>;
+	public final library:Null<String>;
+	public final libraries:Array<String>;
+	public final staticTargets:Map<String, String>;
+
+	public function new(file:String, target:String, ?inputs:Array<String>, ?library:String,
+			?libraries:Array<String>, ?staticTargets:Map<String, String>) {
+		this.file = file;
+		this.target = target;
+		this.inputs = inputs == null ? [] : inputs.copy();
+		this.library = library;
+		this.libraries = library != null ? [library] : libraries == null ? [] : libraries.copy();
+		this.staticTargets = staticTargets == null ? [] : staticTargets;
 	}
 }
 
@@ -1136,7 +1161,9 @@ class PackageManifest {
 				cmakeTable = nativeData.optionalObject("cmake", "native.cmake"),
 				cmake:Null<NativeCMakeManifest> = null,
 				cargoTable = nativeData.optionalObject("cargo", "native.cargo"),
-				cargo:Null<NativeCargoManifest> = null;
+				cargo:Null<NativeCargoManifest> = null,
+				hxonTable = nativeData.optionalObject("hxon", "native.hxon"),
+				hxon:Null<NativeHxonManifest> = null;
 			if (cmakeTable != null)
 				cmake = parseNativeCMake(cmakeTable.within('$path native.cmake'));
 			if (cargoTable != null) {
@@ -1147,12 +1174,14 @@ class PackageManifest {
 					cargoData.optionalNullableString("package"), cargoData.stringArray("features", []),
 					cargoData.stringArray("inputs", []));
 			}
+			if (hxonTable != null)
+				hxon = parseNativeHxon(hxonTable.within('$path native.hxon'));
 			var providerCount = (nativeSources.length > 0 ? 1 : 0) + (cmake != null ? 1 : 0)
-				+ (cargo != null ? 1 : 0);
+				+ (cargo != null ? 1 : 0) + (hxon != null ? 1 : 0);
 			if (providerCount == 0)
-				throw new InternalError('$path "native" requires "sources", "cmake", or "cargo"');
+				throw new InternalError('$path "native" requires "sources", "cmake", "cargo", or "hxon"');
 			if (providerCount > 1)
-				throw new InternalError('$path "native" cannot combine "sources", "cmake", and "cargo"');
+				throw new InternalError('$path "native" cannot combine "sources", "cmake", "cargo", and "hxon"');
 			for (supportedTarget in supportedTargets)
 				try {
 					Target.parse(supportedTarget);
@@ -1160,7 +1189,7 @@ class PackageManifest {
 					throw new InternalError('$path "native.targets" contains an invalid target "$supportedTarget": ${error}');
 				}
 			native = new NativeManifest(nativeSources, includeDirs, standard, cmake, supportedTargets, cargo,
-				parseNativeVariants(nativeData, path), nativeData.stringArray("features", []));
+				parseNativeVariants(nativeData, path), nativeData.stringArray("features", []), hxon);
 			for (name => variant in native.variants)
 				for (feature in variant.features)
 					if (native.features.indexOf(feature) < 0)
@@ -1219,6 +1248,28 @@ class PackageManifest {
 			table.stringArray("inputs", []), library, libraries, parseStaticTargets(table, names));
 	}
 
+	static function parseNativeHxon(table:ManifestObject):NativeHxonManifest {
+		var library = table.optionalNullableString("library"),
+			libraries = table.stringArray("libraries", []);
+		if (table.has("libraries")) {
+			if (library != null)
+				throw new InternalError('${table.context} cannot combine "library" and "libraries"');
+			if (libraries.length == 0)
+				throw new InternalError('${table.context} "libraries" must not be empty');
+		}
+		var names = library == null ? libraries : [library],
+			seen = new Map<String, Bool>();
+		for (name in names) {
+			ManifestSchema.validatePathSegment(name, '${table.context} library name');
+			if (seen.exists(name))
+				throw new InternalError('${table.context} contains duplicate library "$name"');
+			seen.set(name, true);
+		}
+		var file = table.optionalNullableString("file") ?? "native.hxon";
+		return new NativeHxonManifest(file, table.requiredString("target"), table.stringArray("inputs", []), library,
+			libraries, parseStaticTargets(table, names));
+	}
+
 	/** `staticTargets` of a CMake table: every one of its `libraries` (`names`) to a target, or none. */
 	static function parseStaticTargets(table:ManifestObject, names:Array<String>):Map<String, String> {
 		var targets:Map<String, String> = [],
@@ -1249,17 +1300,22 @@ class PackageManifest {
 			if (variant == null)
 				throw new UsageError('$context must be a table');
 			for (key in variant.keys())
-				if (key != "cmake" && key != "features" && key != "platforms")
-					throw new UsageError('$context has unknown setting "$key" (known: cmake, features, platforms)');
-			var cmake = variant.optionalObject("cmake");
-			if (cmake == null)
-				throw new UsageError('$context requires "cmake"');
+				if (key != "cmake" && key != "hxon" && key != "features" && key != "platforms")
+					throw new UsageError('$context has unknown setting "$key" (known: cmake, hxon, features, platforms)');
+			var cmake = variant.optionalObject("cmake"),
+				hxon = variant.optionalObject("hxon");
+			if (cmake == null && hxon == null)
+				throw new UsageError('$context requires "cmake" or "hxon"');
+			if (cmake != null && hxon != null)
+				throw new UsageError('$context cannot combine "cmake" and "hxon"');
 			var platforms = variant.stringArray("platforms", []);
 			for (platform in platforms)
 				if (AppManifest.PLATFORMS.indexOf(platform) < 0)
 					throw new UsageError('$context has an unknown platform "$platform"');
-			variants.set(name, new NativeVariant(parseNativeCMake(cmake.within('$context.cmake')),
-				variant.stringArray("features", []), platforms));
+			variants.set(name,
+				new NativeVariant(cmake == null ? null : parseNativeCMake(cmake.within('$context.cmake')),
+				variant.stringArray("features", []), platforms,
+				hxon == null ? null : parseNativeHxon(hxon.within('$context.hxon'))));
 		}
 		return variants;
 	}
@@ -1897,13 +1953,16 @@ class PackageManifest {
 		if (ManifestSchema.isObject(native)) {
 			resolve(native, ["sources", "includeDirs"]);
 			resolve(DynamicAccess.field(native, "cmake"), ["source", "inputs"]);
+			resolve(DynamicAccess.field(native, "hxon"), ["file", "inputs"]);
 			resolve(DynamicAccess.field(native, "cargo"), ["manifest", "inputs"]);
 			var variants:Dynamic = DynamicAccess.field(native, "variants");
 			if (ManifestSchema.isObject(variants))
 				for (name in DynamicAccess.fields(variants)) {
 					var variant:Dynamic = DynamicAccess.field(variants, name);
-					if (ManifestSchema.isObject(variant))
+					if (ManifestSchema.isObject(variant)) {
 						resolve(DynamicAccess.field(variant, "cmake"), ["source", "inputs"]);
+						resolve(DynamicAccess.field(variant, "hxon"), ["file", "inputs"]);
+					}
 				}
 		}
 		resolve(DynamicAccess.field(raw, "test"), ["inputs"]);

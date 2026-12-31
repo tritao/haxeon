@@ -5,7 +5,7 @@ import compiler.core.UsageError;
 import platform.HostFiles;
 import platform.HostSystem;
 import project.Sdk;
-import std.process.Command;
+import std.fs.Files;
 import std.process.Environment;
 
 /** Paths to CMake-compatible wrapper scripts around the pinned `zig` binary. */
@@ -129,7 +129,7 @@ class ZigToolchain {
 		}
 		HostFiles.writeText(path, content);
 		if (!isWindows())
-			_ = new Command("chmod").args(["+x", path]).status();
+			_ = Files.setExecutable(path);
 	}
 
 	static inline function isWindows():Bool

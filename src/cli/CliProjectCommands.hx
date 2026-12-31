@@ -288,7 +288,8 @@ class CliProjectCommands {
 		for (resolvedPackage in project.packages.packages) {
 			var native = resolvedPackage.manifest.native == null ? "none"
 				: resolvedPackage.manifest.native.cmake != null ? "cmake"
-				: resolvedPackage.manifest.native.cargo != null ? "cargo" : "sources";
+				: resolvedPackage.manifest.native.cargo != null ? "cargo"
+				: resolvedPackage.manifest.native.hxon != null ? "hxon" : "sources";
 			println('  ${resolvedPackage.name} ${PackageSourceTools.describe(resolvedPackage.source)} native:$native');
 		}
 		if (HostFiles.exists(Cli.lockfilePath(manifestPath)))

@@ -4,6 +4,7 @@ import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionKind;
+import build.native.CMakeToolchain;
 import compiler.core.Paths;
 import platform.Target.TargetOs;
 import project.Sdk;
@@ -31,14 +32,15 @@ class RuntimeProvider {
 			programSuffix = environment.target.os == TargetOs.Windows ? ".exe" : "",
 			// One file: libhl and the runtime are compiled into the VM.
 			hashlink = Paths.join([hashlinkRoot, "hl" + programSuffix]),
-			profiler = Paths.join([hashlinkRoot, "hlprof-live" + programSuffix]);
+			profiler = Paths.join([hashlinkRoot, "hlprof-live" + programSuffix]),
+			cmakeExe = CMakeToolchain.require(context.compilerHome);
 
 		return [
 			new ExecutionAction(configureId, [], cmakeInputs, [
 				configuredGraph,
 				Paths.join([buildDirectory, "CMakeCache.txt"])
 			],
-				'Configure HashLink and Haxeon runtime ($preset)', Process("cmake", [
+				'Configure HashLink and Haxeon runtime ($preset)', Process(cmakeExe, [
 					"--preset",
 					preset,
 					"-S",
@@ -49,7 +51,7 @@ class RuntimeProvider {
 			// incremental `cmake --build` and duplicates the native build check.
 			new ExecutionAction(buildId, [configureId], [], [hashlink, profiler],
 				'Build HashLink and Haxeon runtime ($preset)',
-				Process("cmake",
+				Process(cmakeExe,
 				["--build", "--preset", preset].concat(context.vmOnly ? ["--target", "haxeon-vm"] : []), root,
 				new Map()), true, true)
 		];
