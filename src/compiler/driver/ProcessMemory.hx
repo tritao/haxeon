@@ -43,7 +43,15 @@ import std.process.Environment;
  */
 class ProcessMemory {
 	static inline final MEGABYTE = 1024 * 1024;
-	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 128 * MEGABYTE;
+
+	/**
+	 * What a one-shot compile allocates at least before a collection starts within a phase; its phase ends collect whatever this
+	 * is (`PhaseCollections`). A collection within a phase marks data the phase still holds and frees little: at 128 MB a cold
+	 * build of 82,000 lines spent 5% more instructions, and the compiler's own build a quarter more time in pauses, for 60 MB
+	 * less of peak.
+	 */
+	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 256 * MEGABYTE;
+
 	static inline final ONE_SHOT_LIVE_RATIO = 0.5;
 	static inline final IDLE_COPY_LIMIT_BYTES = 256 * MEGABYTE;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64 * MEGABYTE;
