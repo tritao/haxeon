@@ -1183,12 +1183,16 @@ class CModule {
 		// Branch hints for inline fast paths and noreturn on hl_jit_null_field_access so null-check error paths stay cold
 		// and the C compiler can propagate non-nullness past field checks.
 		buffer.add("#if defined(__GNUC__)\n");
+		buffer.add("#ifndef HLC_LIKELY\n");
 		buffer.add("#define HLC_LIKELY(x) __builtin_expect(!!(x), 1)\n");
 		buffer.add("#define HLC_UNLIKELY(x) __builtin_expect(!!(x), 0)\n");
+		buffer.add("#endif\n");
 		buffer.add("void hl_jit_null_field_access( int fhash ) __attribute__((noreturn));\n");
 		buffer.add("#else\n");
+		buffer.add("#ifndef HLC_LIKELY\n");
 		buffer.add("#define HLC_LIKELY(x) (x)\n");
 		buffer.add("#define HLC_UNLIKELY(x) (x)\n");
+		buffer.add("#endif\n");
 		buffer.add("#endif\n\n");
 		if (readsValueArrays) {
 			var helper = new CText(), helperUsage = new HlcUsage();

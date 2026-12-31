@@ -453,6 +453,7 @@ class TestCatalog {
 		"IrGvnMain",
 		"IrLicmMain",
 		"IrLoopFieldCarryMain",
+		"IrLoopScalarPromotionMain",
 		"IrBoundsCheckEliminationMain",
 		"IrProvenTrapsMain",
 		"IrDevirtualizationMain",

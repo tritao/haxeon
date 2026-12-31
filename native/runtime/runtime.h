@@ -26,6 +26,7 @@
 #include <errno.h>
 #include <stdatomic.h>
 #include "../shared/float_to_int.h"
+#include "../shared/hx_bytes_header.h"
 
 /* A function one file of the runtime defines for others: not exported from the runtime library. */
 #if defined(_WIN32)
@@ -132,6 +133,11 @@ typedef struct hx_bytes {
 	void *owner;
 	varray *roots;
 } hx_bytes;
+
+_Static_assert(offsetof(hx_bytes, header) == offsetof(hx_bytes_header, header)
+	&& offsetof(hx_bytes, data) == offsetof(hx_bytes_header, data)
+	&& offsetof(hx_bytes, length) == offsetof(hx_bytes_header, length),
+	"hx_bytes prefix must match hx_bytes_header");
 
 /* The data of `bytes`, pinned for a native that reads or writes it while blocking (`hl_blocking`): the collector may move a
    Bytes' data while its thread blocks, which would leave the native writing to memory the data no longer lies in. Call it before

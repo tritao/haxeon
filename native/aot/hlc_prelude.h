@@ -49,8 +49,54 @@ static inline __attribute__((always_inline)) void *hl_inline_alloc_obj_t( hl_thr
 #endif
 #include <gc_inline.h>
 #include <float_to_int.h>
+#include <hx_bytes_header.h>
 void hl_jit_null_field_access( int fhash );
 HLC_NOMERGE_END
+
+#ifndef HLC_LIKELY
+#if defined(__GNUC__)
+#define HLC_LIKELY(x) __builtin_expect(!!(x), 1)
+#define HLC_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#define HLC_LIKELY(x) (x)
+#define HLC_UNLIKELY(x) (x)
+#endif
+#endif
+
+/* Direct inline helpers for runtime-layout leaf intrinsics (`CFunctionLower`). */
+static inline vbyte *hlc_bytes_held( void *value, int end ) {
+	hx_bytes_header *b = (hx_bytes_header *)value;
+	return HLC_LIKELY(b && end <= b->length) ? b->data : NULL;
+}
+
+static inline int hlc_string_utf8_length( void *value ) {
+	vstring *s = (vstring *)value;
+	return s ? s->length : 0;
+}
+
+static inline int hlc_string_byte_at( void *value, int index ) {
+	vstring *s = (vstring *)value;
+	return HLC_LIKELY(s && (unsigned)index < (unsigned)s->length) ? (int)((const vbyte *)s->bytes)[index] : 0;
+}
+
+static inline vbyte *hlc_string_bytes( void *value ) {
+	vstring *s = (vstring *)value;
+	return s ? (vbyte *)s->bytes : NULL;
+}
+
+static inline bool hlc_string_starts_with( void *value, void *prefix ) {
+	vstring *sv = (vstring *)value, *sp = (vstring *)prefix;
+	int vl = sv ? sv->length : 0, pl = sp ? sp->length : 0;
+	const vbyte *vb = sv ? (const vbyte *)sv->bytes : NULL, *pb = sp ? (const vbyte *)sp->bytes : NULL;
+	return pl <= vl && (pl == 0 || (vb[0] == pb[0] && (pl == 1 || memcmp(vb + 1, pb + 1, (size_t)(pl - 1)) == 0)));
+}
+
+static inline bool hlc_string_ends_with( void *value, void *suffix ) {
+	vstring *sv = (vstring *)value, *ss = (vstring *)suffix;
+	int vl = sv ? sv->length : 0, sl = ss ? ss->length : 0;
+	const vbyte *vb = sv ? (const vbyte *)sv->bytes : NULL, *sb = ss ? (const vbyte *)ss->bytes : NULL;
+	return sl <= vl && (sl == 0 || (vb[vl - 1] == sb[sl - 1] && (sl == 1 || memcmp(vb + (vl - sl), sb, (size_t)(sl - 1)) == 0)));
+}
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Wunused-label"

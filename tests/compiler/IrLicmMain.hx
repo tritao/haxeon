@@ -1902,8 +1902,57 @@ class IrLicmMain {
 		return count;
 	}
 
+	/**
+	 * `__bytes_held` (`std.bytes.BytesView.nativeHeld`) writes no fields and resizes no arrays, so its presence in a loop must
+	 * not block LICM from hoisting `FieldGet` or `ArraySize` out of the same loop.
+	 */
+	static function testBytesHeldPreservesFieldAndArrayHoisting():Void {
+		var b = new IrBuilder();
+		var buf = b.argument("buf", ManagedBytes),
+			box = b.argument("box", Obj(SymbolTable.intern("Box"))),
+			arr = b.argument("arr", Array(I32)),
+			n = b.argument("n", I32);
+		b.fieldGet(box, "y", I32);
+		b.arraySize(arr);
+		var entry = b.currentBlock(),
+			header = b.createBlock(),
+			step = b.createBlock(),
+			gone = b.createBlock(),
+			bodyBlk = b.createBlock(),
+			exit = b.createBlock();
+		var zero = b.constInt(0), one = b.constInt(1);
+		b.jump(header);
+		b.select(header);
+		var indices:Array<IrPhiInput> = [{block: entry.id, value: zero}],
+			sums:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, indices), sum = b.phi(I32, sums);
+		b.branch(b.less(i, n), step, exit);
+		b.select(step);
+		var held = b.call(StdlibNames.BYTES_HELD, [buf, n], RawPtr);
+		b.branch(b.equal(held, b.constNull(RawPtr)), gone, bodyBlk);
+		b.select(bodyBlk);
+		var x = b.fieldGet(box, "x", I32);
+		var len = b.arraySize(arr);
+		indices.push({block: bodyBlk.id, value: b.add(i, one)});
+		sums.push({block: bodyBlk.id, value: b.add(sum, b.add(x, len))});
+		b.jump(header);
+		b.select(gone);
+		b.returnValue(b.constInt(-1));
+		b.select(exit);
+		b.returnValue(sum);
+		var fn = runPass(b.finish("held_and_fields", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countHeld(body, entry.id) == 1 && countHeld(body, step.id) == 0,
+			"__bytes_held must hoist to preheader");
+		expect(countOpcodeInBlock(body, bodyBlk.id, IrOpcode.FieldGet) == 0,
+			"FieldGet must hoist across __bytes_held");
+		expect(countOpcodeInBlock(body, bodyBlk.id, IrOpcode.ArraySize) == 0,
+			"ArraySize must hoist across __bytes_held");
+	}
+
 	public static function main():Void {
 		testHoistBytesHeld();
+		testBytesHeldPreservesFieldAndArrayHoisting();
 		testCalleesKeepLoadsAndRepeat();
 		testIntegerPressure();
 		testHoistProfitability();

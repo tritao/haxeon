@@ -17,6 +17,7 @@ import compiler.ir.analysis.IrFunctionEffects;
 import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
 import compiler.ir.passes.IrLicm;
 import compiler.ir.passes.IrLoopFieldCarry;
+import compiler.ir.passes.IrLoopScalarPromotion;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.arrays.IrLoopBoundsVersioning;
 import compiler.ir.passes.objects.IrStructureAccess;
@@ -505,20 +506,6 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			licm.releaseLargeBuffers();
 		}
 
-		// 4.1. A field a loop both reads and writes stays in an SSA value around it (no block changes, the graph holds).
-		if (IrLoopFieldCarry.mayHaveCandidates(currentBody)) {
-			var s:IrPassScratch = localScratch != null
-				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
-			localScratch = s;
-			var target = currentBody;
-			var changed = IrLoopFieldCarry.run(target, flow, objects, () -> edited ?? acquireEditable(target, s));
-			if (changed != null) {
-				edited = changed;
-				currentBody = changed;
-				mutated = true;
-			}
-		}
-
 		// 4.25. Post-LICM GVN on functions where LICM hoisted instructions: co-located hoisted ops in
 		//       preheaders now dominate each other and collapse to a single value (reusing LICM's IrBodyGraph).
 		if (licmChanged && edited != null && edited.rowLimit() >= 3) {
@@ -544,6 +531,22 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				}
 			}
 			gvn2.releaseLargeBuffers();
+		}
+
+		// 4.3. A field a loop both reads and writes stays in an SSA value around it (after post-LICM GVN unified hoisted
+		//      receivers such as closure capture cells; no block changes, so the shared graph holds).
+		if (IrLoopFieldCarry.mayHaveCandidates(currentBody)) {
+			var s:IrPassScratch = localScratch != null
+				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+			localScratch = s;
+			var target = currentBody;
+			var changed = IrLoopFieldCarry.run(target, flow, objects, () -> edited ?? acquireEditable(target, s),
+				callees);
+			if (changed != null) {
+				edited = changed;
+				currentBody = changed;
+				mutated = true;
+			}
 		}
 
 		// 4.5. Second-chance BCE on already-mutated bodies when LICM/GVN unified array/length values.
@@ -594,6 +597,17 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		if (IrProvenTraps.mayHaveCandidates(currentBody)) {
 			var s = flowScratch, target = currentBody;
 			var changed = IrProvenTraps.worker().run(target, flow, s, () -> edited ?? acquireEditable(target, s));
+			if (changed != null) {
+				edited = changed;
+				currentBody = changed;
+				mutated = true;
+			}
+		}
+
+		// 4.8. Loop scalar promotion: sink non-aliasing scalar field/capture-cell stores out of trap-free loops to their exits.
+		if (IrLoopScalarPromotion.mayHaveCandidates(currentBody)) {
+			var s = flowScratch, target = currentBody;
+			var changed = IrLoopScalarPromotion.run(target, flow, objects, () -> edited ?? acquireEditable(target, s));
 			if (changed != null) {
 				edited = changed;
 				currentBody = changed;

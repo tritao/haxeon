@@ -134,6 +134,46 @@ class IrLoopFieldCarryMain {
 		}
 	}
 
+	static function testCaptureCellNeedsNoPriorAccess():Void {
+		var cellName = "$cell:test.fn:sum#0";
+		var cellObj:IrObject = {
+			name: cellName,
+			base: null,
+			interfaces: [],
+			isValue: false,
+			fields: [{name: "value", type: I32, nativeLayout: null}],
+			methods: []
+		};
+		var cellTy:IrType = Obj(SymbolTable.intern(cellName));
+		var b = new IrBuilder();
+		var cell = b.argument("cell", cellTy), n = b.argument("n", I32);
+		var entry = b.currentBlock(), header = b.createBlock(), inside = b.createBlock(), exit = b.createBlock();
+		var zero = b.constInt(0), one = b.constInt(1);
+		b.jump(header);
+		b.select(header);
+		var indices:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, indices);
+		b.branch(b.less(i, n), inside, exit);
+		b.select(inside);
+		var v = b.fieldGet(cell, "value", I32);
+		b.fieldSet(cell, "value", b.add(v, one));
+		indices.push({block: inside.id, value: b.add(i, one)});
+		b.jump(header);
+		b.select(exit);
+		b.returnValue(b.constVoid());
+		var fn = b.finish("bumpCell", Void, Ordinary);
+		var program = new IrProgram("bumpCell");
+		program.objects = [cellObj];
+		var scratch = new IrPassScratch(), body = fn.encodedBody();
+		var edited = IrLoopFieldCarry.run(body, new IrBodyGraph(), IrObjectTable.ofIndex(IrProgramIndex.of(program)),
+			() -> body.forEditing(scratch.bodyBuilder));
+		if (edited == null)
+			throw "capture cell must be carried without a prior preheader access";
+		expect(loads(edited) == 0, 'capture cell: expected 0 loop loads, got ${loads(edited)}');
+		program.functions = [IrFunction.ofOwnedBody(edited, fn)];
+		IrVerifier.verify(program);
+	}
+
 	static function main():Void {
 		// Every load is carried; the one that adding the preheader's makes is not in a loop block.
 		check(Nothing, 0);
@@ -143,6 +183,7 @@ class IrLoopFieldCarryMain {
 		check(Calls, 1);
 		// Nothing shows `box` is not null before the loop, which may run no turn: a load there could trap where none did.
 		check(NoEarlierAccess, 2);
+		testCaptureCellNeedsNoPriorAccess();
 		println("IrLoopFieldCarry ok");
 	}
 }

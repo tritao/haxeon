@@ -1915,49 +1915,28 @@ class CFunctionLower {
 				this.out.add("; }\n");
 				return true;
 			case "__string_starts_with":
-				if (out == "")
-					return true;
-				var id = temporaries++,
-					value = valueOrNull(body.operand(row, 0)),
-					prefix = valueOrNull(body.operand(row, 1));
-				line('{ vstring *sv$id = (vstring*)$value, *sp$id = (vstring*)$prefix; int vl$id = sv$id ? sv$id->length : 0, pl$id = sp$id ? sp$id->length : 0; const vbyte *vb$id = sv$id ? (const vbyte*)sv$id->bytes : NULL, *pb$id = sp$id ? (const vbyte*)sp$id->bytes : NULL; ${out}(pl$id <= vl$id && (pl$id == 0 || (vb$id[0] == pb$id[0] && (pl$id == 1 || memcmp(vb$id + 1, pb$id + 1, (size_t)(pl$id - 1)) == 0)))); }');
+				if (out != "")
+					line('${out}hlc_string_starts_with(${valueOrNull(body.operand(row, 0))}, ${valueOrNull(body.operand(row, 1))});');
 				return true;
 			case "__string_ends_with":
-				if (out == "")
-					return true;
-				var id = temporaries++,
-					value = valueOrNull(body.operand(row, 0)),
-					suffix = valueOrNull(body.operand(row, 1));
-				line('{ vstring *sv$id = (vstring*)$value, *ss$id = (vstring*)$suffix; int vl$id = sv$id ? sv$id->length : 0, sl$id = ss$id ? ss$id->length : 0; const vbyte *vb$id = sv$id ? (const vbyte*)sv$id->bytes : NULL, *sb$id = ss$id ? (const vbyte*)ss$id->bytes : NULL; ${out}(sl$id <= vl$id && (sl$id == 0 || (vb$id[vl$id - 1] == sb$id[sl$id - 1] && (sl$id == 1 || memcmp(vb$id + (vl$id - sl$id), sb$id, (size_t)(sl$id - 1)) == 0)))); }');
+				if (out != "")
+					line('${out}hlc_string_ends_with(${valueOrNull(body.operand(row, 0))}, ${valueOrNull(body.operand(row, 1))});');
 				return true;
 			case "__string_utf8_length":
-				if (out == "")
-					return true;
-				var id = temporaries++, value = valueOrNull(body.operand(row, 0));
-				line('{ vstring *s$id = (vstring*)$value; ${out}(s$id ? s$id->length : 0); }');
+				if (out != "")
+					line('${out}hlc_string_utf8_length(${valueOrNull(body.operand(row, 0))});');
 				return true;
 			case "__string_byte_at":
-				if (out == "")
-					return true;
-				var id = temporaries++,
-					value = valueOrNull(body.operand(row, 0)),
-					index = v(body.operand(row, 1));
-				line('{ vstring *s$id = (vstring*)$value; int i$id = $index; ${out}(HLC_LIKELY(s$id && (unsigned)i$id < (unsigned)s$id->length) ? (int)((const vbyte*)s$id->bytes)[i$id] : 0); }');
+				if (out != "")
+					line('${out}hlc_string_byte_at(${valueOrNull(body.operand(row, 0))}, ${v(body.operand(row, 1))});');
 				return true;
 			case "__bytes_held":
-				// What `hx_bytes` starts with (native/runtime/runtime.h).
-				if (out == "")
-					return true;
-				var id = temporaries++,
-					value = valueOrNull(body.operand(row, 0)),
-					end = v(body.operand(row, 1));
-				line('{ struct { void *header; vbyte *data; int length; } *b$id = (void*)$value; ${out}(HLC_LIKELY(b$id && $end <= b$id->length) ? b$id->data : NULL); }');
+				if (out != "")
+					line('${out}hlc_bytes_held(${valueOrNull(body.operand(row, 0))}, ${v(body.operand(row, 1))});');
 				return true;
 			case "__string_bytes":
-				if (out == "")
-					return true;
-				var id = temporaries++, value = valueOrNull(body.operand(row, 0));
-				line('{ vstring *s$id = (vstring*)$value; ${out}(s$id ? (vbyte*)s$id->bytes : NULL); }');
+				if (out != "")
+					line('${out}hlc_string_bytes(${valueOrNull(body.operand(row, 0))});');
 				return true;
 			case "__std_int_f64":
 				if (out != "")

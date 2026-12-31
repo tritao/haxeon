@@ -122,6 +122,8 @@ class IrEffectQueries {
 	 * and write no Haxe object fields or globals.
 	 */
 	public static function isLengthPreservingRuntimeCall(name:String, allowMap:Bool = true):Bool {
+		if (name == StdlibNames.BYTES_HELD)
+			return true;
 		if (name.byteLength() < 7 || name.utf8Bytes().get(0) != 95 || name.utf8Bytes().get(1) != 95)
 			return false;
 		if (name == "__int64_to_string")
@@ -146,8 +148,7 @@ class IrEffectQueries {
 				case "__bytes_length", "__bytes_get", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float",
 					"__bytes_get_double", "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float",
 					"__bytes_try_set_double", "__bytes_try_blit", "__bytes_compare", "__bytes_to_string",
-					"__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_get_string", "__bytes_of_data",
-					StdlibNames.BYTES_HELD:
+					"__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_get_string", "__bytes_of_data":
 					true;
 				default:
 					false;
