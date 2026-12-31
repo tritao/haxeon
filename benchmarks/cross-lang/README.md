@@ -1,6 +1,6 @@
 # Cross-language benchmarks
 
-Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust, Zig, Nim, Blood, Zena, TypeScript (Porffor) and LuaJIT on the same algorithms, like with like: release native
+Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust, Zig, Nim, Blood, Zena, Node, Bun, TypeScript (Porffor) and LuaJIT on the same algorithms, like with like: release native
 executables against each other (AOT vs. AOT), and programs run by a JIT or VM against each other (JIT vs. JIT). A third
 group, WebAssembly, runs modules under Node: Haxeon's Wasm GC and wasm32 backends (`haxeon-wasm-gc`, `haxeon-wasm32`),
 Dart (`dart-wasm`, `dart compile wasm`), [Zena](https://github.com/elematic/zena) (`zena-wasm-gc`), Rust (`rust-wasm32`, `wasm32-wasip1`) and Zig (`zig-wasm32`,
@@ -14,7 +14,7 @@ Dart (`dart-wasm`, `dart compile wasm`), [Zena](https://github.com/elematic/zena
 ```
 
 The runner uses the toolchains in `.tools/`, then those on `PATH`, and skips a target whose toolchain is missing.
-`benchmarks/compile-speed/install-toolchains.sh go dotnet dart zig nim blood porffor zena luajit` installs nine of them there; Rust comes from the
+`benchmarks/compile-speed/install-toolchains.sh go dotnet dart zig nim blood porffor zena luajit bun` installs ten of them there; Node and Rust come from the
 system, and so do the `gcc` Nim compiles with, the `clang`/`cc` Porffor compiles with, the `make` and C compiler that build LuaJIT, and the `llc-18` and `clang-18` Blood runs (on Ubuntu 24.04,
 `apt install clang llvm-18 clang-18`).
 
@@ -103,6 +103,8 @@ gh run download RUN_ID -n runtime-speed -D out/ci
 | `csharp` | .NET 9 release build, run by the .NET JIT with tiered PGO |
 | `dart-jit` | `dart compile kernel`, then `dart run app.dill` on the Dart VM |
 | `luajit` | [LuaJIT](https://luajit.org/) 2.1 (GC64, a pinned commit of its rolling branch) runs `1.lua`: an interpreter and a tracing JIT, with no build step |
+| `node` | `node app.js`: the system's Node (V8), running the JavaScript programs (`1.js`) `porffor` compiles |
+| `bun` | `bun app.js`: the pinned Bun release (JavaScriptCore), running the same programs |
 
 Run times exclude the build in every configuration, but JIT compilation happens during the run and counts.
 
@@ -123,6 +125,8 @@ programs use implicit nullability, including null children at tree leaves.
 - **`luajit` numbers are doubles**, exact to 53 bits, so `lru` multiplies its generator's seed in two halves.
   `spectral-norm` and `fasta` hold their arrays in FFI memory; the trees are plain tables. Its build time is only that of
   copying the source.
+- **`node` and `bun` have no build step:** the runner only copies the program, so their build times are not a compiler's, and
+  each run includes parsing and compiling the source.
 - **`go` collects garbage on other threads**, which the pinned core keeps from running in parallel; `--no-pin` does not.
 - **`rust` frees each tree node** through the default allocator, where the other languages collect garbage. So does `blood`.
 - **`zig` frees each tree node** as `rust` does, through the standard library's general-purpose allocator. `-OReleaseFast`
@@ -140,7 +144,8 @@ programs use implicit nullability, including null children at tree leaves.
   `spectral-norm` format their own nine decimals, since `println_f64_prec` type-checks but does not link.
 - **`porffor` (TypeScript / Porffor) compiles JavaScript (`1.js`) ahead of time to C** and links a native binary with its own GC.
   `fasta` writes its 1,024-line `Uint8Array` buffer through `process.stdout.write` rather than `node:fs` (avoiding a
-  `libuv` dependency), and `lru` uses JavaScript's insertion-ordered `Map` (as `lru/1.dart` uses `LinkedHashMap`).
+  `libuv` dependency). It writes a copy of the buffer (`slice`), since Node and Bun may finish a
+  write to a pipe after the buffer has been refilled. `lru` uses JavaScript's insertion-ordered `Map` (as `lru/1.dart` uses `LinkedHashMap`).
 
 ### Startup, size and build time
 
@@ -154,9 +159,9 @@ programs use implicit nullability, including null children at tree leaves.
 - **Executable** is the program file as the toolchain's release build leaves it. Haxeon and Haxe HL/C leave
   symbols or debug information inside it; Go, Rust, Zig, Nim, Blood and TypeScript (Porffor) strip it; .NET writes them to a separate file, which is not counted.
 - **Shipped** adds everything beside the executable, such as shared libraries, without separate debug information. For a
-  JIT or VM the program is its bytecode (`.hl`, `.dll` or `.dill`), .NET ships its configuration and launcher with it,
+  JIT or VM the program is its bytecode (`.hl`, `.dll` or `.dill`; for Node and Bun, the `.js` source), .NET ships its configuration and launcher with it,
   and **Runtime** is what must be installed to run it: `hl`; `dotnet` with its host resolver and
-  `Microsoft.NETCore.App`; or `dart` with `dartvm` and the snapshot behind `dart run`.
+  `Microsoft.NETCore.App`; `dart` with `dartvm` and the snapshot behind `dart run`; or the `node` or `bun` executable.
 
 **Build time** is the wall clock of one whole build of a new project, for every problem: compiling and linking, and for
 Haxeon AOT and Haxe HL/C configuring CMake. The runner first builds `hello` once with every target, untimed, so that work

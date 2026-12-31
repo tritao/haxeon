@@ -71,15 +71,15 @@ class RunnerTest(unittest.TestCase):
     def test_targets(self):
         self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "zig", "nim",
                                      "blood", "porffor", "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit",
-                                     "luajit", "haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "zena-wasm-gc",
+                                     "luajit", "node", "bun", "haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "zena-wasm-gc",
                                      "rust-wasm32", "zig-wasm32"])
         self.assertEqual(set(run.TITLES), set(run.LANGS))
         for lang in run.LANGS:
             for spec in run.PROBLEMS.values():
-                self.assertTrue(run.source_name(lang, spec).endswith(
+                suffix = ".js" if lang in ("porffor", "node", "bun") else ".zena" if lang == "zena-wasm-gc" else \
                     {"h": ".hx", "c": ".cs", "d": ".dart", "g": ".go", "r": ".rs", "b": ".blood",
-                     "z": ".zig", "n": ".nim", "p": ".js", "l": ".lua"}[lang[0]] if lang != "zena-wasm-gc" else ".zena"),
-                    lang)
+                     "z": ".zig", "n": ".nim", "l": ".lua"}[lang[0]]
+                self.assertTrue(run.source_name(lang, spec).endswith(suffix), lang)
         with self.assertRaises(ValueError):
             run.build("cobol", "nbody", run.PROBLEMS["nbody"], Path("."))
 
@@ -309,6 +309,24 @@ class RunnerTest(unittest.TestCase):
                 self.assertRaisesRegex(run.Skip, "not installed"):
             run.build("luajit", "nbody", run.PROBLEMS["nbody"], Path(tmp))
 
+    def test_javascript_runtime_builds(self):
+        for lang, missing in [("node", "node not installed"), ("bun", "bun not installed")]:
+            with tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp) / "work"
+                runtime = Path(tmp) / lang
+                runtime.write_bytes(bytes(7))
+                with patch.object(run, "find", return_value=str(runtime)), \
+                        patch.object(run.shutil, "which", return_value=str(runtime)), patch.object(run, "sh") as sh:
+                    cmd, env = run.build(lang, "fasta", run.PROBLEMS["fasta"], work)
+                    sh.assert_not_called()  # nothing to compile
+                self.assertEqual((cmd, env), ([str(runtime), str(work / "app.js")], None))
+                self.assertEqual((work / "app.js").read_text(), (run.HERE / "fasta/1.js").read_text())
+                size = (work / "app.js").stat().st_size
+                self.assertEqual(run.sizes(lang, cmd), dict(exe_bytes=size, shipped_bytes=size, runtime_bytes=7))
+                with patch.object(run, "find", return_value=None), patch.object(run.shutil, "which", return_value=None), \
+                        self.assertRaisesRegex(run.Skip, missing):
+                    run.build(lang, "fasta", run.PROBLEMS["fasta"], work)
+
     def test_sizes(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
@@ -429,8 +447,8 @@ class ReportTest(unittest.TestCase):
                       "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n"
                       "| binarytrees | 1000.00 (1.00×) |", text)
         self.assertIn("### JIT / VM vs. JIT / VM\n\n"
-                      "| Problem | Haxeon JIT | Haxeon JIT (dev) | Haxe/HL JIT | C# JIT | Dart JIT | LuaJIT |\n"
-                      "|---|---:|---:|---:|---:|---:|---:|\n", text)
+                      "| Problem | Haxeon JIT | Haxeon JIT (dev) | Haxe/HL JIT | C# JIT | Dart JIT | LuaJIT | Node (V8) | Bun (JSC) |\n"
+                      "|---|---:|---:|---:|---:|---:|---:|---:|---:|\n", text)
 
     def test_ratio_is_within_the_group(self):
         data = self.data(run.LANGS)
