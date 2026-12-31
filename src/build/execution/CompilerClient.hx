@@ -1,8 +1,8 @@
 package build.execution;
 
 import build.execution.ExecutionAction.ActionFlags;
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
 import compiler.driver.CompilerServerProtocol;
@@ -19,7 +19,6 @@ import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.UserCache;
-import project.ManifestSchema.ManifestObject;
 import project.Sdk;
 import runtime.NumberText;
 import runtime.SystemRandom;
@@ -141,15 +140,9 @@ class CompilerClient {
 			new ActionFlags().content(contentInputs));
 		if (session == null)
 			return ActionFingerprint.compute(identity, buildRoot, HostSystem.systemName(), dependencies);
-		var memoKey = DynamicJson.stringify([
-			identity.id.key(),
-			command,
-			compilerSource,
-			home,
-			buildRoot,
-			HostSystem.systemName(),
-			programFiles
-		]);
+		var key = new JsonText().beginArray().string(identity.id.key()).string(command);
+		key.string(compilerSource).string(home).string(buildRoot).string(HostSystem.systemName());
+		var memoKey = key.strings(programFiles).endArray().toString();
 		return session.workerVersion(memoKey, () -> {
 			var version = ActionFingerprint.compute(identity, buildRoot, HostSystem.systemName(), dependencies,
 				session.digests);
@@ -208,7 +201,7 @@ class CompilerClient {
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var serverMode = serverMode(session != null || profilePort != null);
 		// A one-shot server keeps no session for a lint to share.
-		var digest = TextDigest.sha256(DynamicJson.stringify([projectRoot, buildRoot, output, target])),
+		var digest = TextDigest.sha256(new JsonText().strings([projectRoot, buildRoot, output, target]).toString()),
 			outputKey = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(16));
 		if (serverMode == "once")
 			return background ? 0 : lint != null ? fallback() : runOneShotServer(command, sources, arguments, buildRoot,
@@ -792,7 +785,9 @@ class CompilerClient {
 	 */
 	static function linkCheckSession(buildRoot:String, statePath:String, arguments:Array<String>):Void {
 		var path = checkSessionPath(buildRoot),
-			text = DynamicJson.stringify({state: statePath, arguments: arguments});
+			text = new JsonText().beginObject().name("state").string(statePath).name("arguments").strings(arguments)
+				.endObject()
+				.toString();
 		try {
 			AtomicFile.writeText(path, text);
 		} catch (_:Exception) {}
@@ -803,21 +798,20 @@ class CompilerClient {
 	 * and the check's arguments. Null when there is none or the file does not describe one.
 	 */
 	public static function checkSessionLink(path:String):Null<CheckSessionLink> {
-		var state:Null<String> = null, items:Null<Array<Dynamic>> = null;
-		try {
-			var link = ManifestObject.parseJson(HostFiles.readText(path), path);
-			state = link.nullableString("state");
-			items = link.optionalArray("arguments");
-		} catch (_:Exception) {
+		var link = try JsonText.read(HostFiles.readText(path)) catch (_:Exception) null;
+		if (link == null)
 			return null;
-		}
+		var state = JsonText.textOf(link.field("state")),
+			list = link.field("arguments"),
+			items = list == null ? null : list.asList();
 		if (state == null || items == null)
 			return null;
 		var arguments:Array<String> = [];
 		for (item in items) {
-			if (!(item is String))
+			var argument = item.asText();
+			if (argument == null)
 				return null;
-			arguments.push(cast item);
+			arguments.push(argument);
 		}
 		return {state: state, arguments: arguments};
 	}

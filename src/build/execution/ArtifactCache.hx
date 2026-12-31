@@ -1,13 +1,12 @@
 package build.execution;
 
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import platform.HostFiles;
 import platform.HostSystem;
 import platform.UserCache;
 import project.ManifestSchema;
-import project.ManifestSchema.ManifestObject;
 import std.crypto.Sha256;
 import std.fs.FileTree;
 import std.fs.Files;
@@ -93,7 +92,7 @@ class ArtifactCache {
 				});
 			}
 			AtomicFile.writeText(Paths.join([temporary, "manifest.json"]),
-				DynamicJson.stringify({version: 2, outputs: outputs}) + "\n");
+				encodeManifest(outputs) + "\n");
 			Files.createDirectory(cacheRoot).unwrap();
 			if (!HostFiles.exists(directory))
 				HostFiles.rename(temporary, directory);
@@ -105,23 +104,35 @@ class ArtifactCache {
 		}
 	}
 
+	static function encodeManifest(outputs:Array<CachedOutput>):String {
+		var out = new JsonText().beginObject();
+		out.name("version").int(2).name("outputs").beginArray();
+		for (output in outputs) {
+			out.beginObject().name("checksum").string(output.checksum);
+			out.name("file").string(output.file).name("mode").int(output.mode).endObject();
+		}
+		return out.endArray().endObject().toString();
+	}
+
 	/** The outputs a version-2 `manifest.json` lists, each a file in its directory; null when it is unreadable or not one. */
 	static function readManifest(path:String):Null<Array<CachedOutput>> {
 		try {
-			var manifest = ManifestObject.parseJson(HostFiles.readText(path), path);
-			manifest.requireVersion(2);
-			var rawOutputs = manifest.optionalArray("outputs");
-			if (rawOutputs == null)
+			var manifest = JsonText.read(HostFiles.readText(path));
+			if (manifest == null || JsonText.intOf(manifest.field("version")) != 2)
+				return null;
+			var list = manifest.field("outputs"),
+				entries = list == null ? null : list.asList();
+			if (entries == null)
 				return null;
 			var outputs:Array<CachedOutput> = [];
-			for (rawOutput in rawOutputs) {
-				var output = ManifestObject.of(rawOutput, path), file = output.requiredString("file");
+			for (entry in entries) {
+				var file = JsonText.textOf(entry.field("file")),
+					checksum = JsonText.textOf(entry.field("checksum")),
+					mode = JsonText.intOf(entry.field("mode"));
+				if (file == null || checksum == null || checksum.isEmpty() || mode == null)
+					return null;
 				ManifestSchema.validatePathSegment(file, "cached output file");
-				outputs.push({
-					file: file,
-					checksum: output.requiredString("checksum"),
-					mode: output.requiredInt("mode")
-				});
+				outputs.push({file: file, checksum: checksum, mode: mode});
 			}
 			return outputs;
 		} catch (_:Exception) {

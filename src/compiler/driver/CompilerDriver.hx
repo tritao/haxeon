@@ -1,10 +1,10 @@
 package compiler.driver;
 
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import std.time.Clock;
 import compiler.Compiler.CompileResult;
 import compiler.abi.AbiChangeSchema;
+import compiler.abi.AbiChangeSchema.AbiChangeRecord;
 import compiler.backend.BackendTargets;
 import compiler.backend.MemoryContract.MemoryContractCodec;
 import compiler.backend.c.HlcDirectory;
@@ -15,6 +15,7 @@ import compiler.core.AllocationMeter.PhaseAllocation;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.PeakProbe;
 import compiler.doc.ApiJsonWriter;
 import compiler.doc.ApiModelBuilder;
@@ -236,33 +237,22 @@ class CompilerDriver {
 					deleteIfExists(request.output + ".hlp");
 				// The host applies a patch from this summary alone and finds functions by name in the module it runs.
 				var summary = request.output + ".live.patch.json";
-				DiskFiles.writeText(summary + ".tmp", DynamicJson.stringify({
-					revision: result.revision,
-					baseRevision: result.baseRevision,
-					moduleIdentity: Base64.encode(build.runtimeIdentity.sub(4, 16)),
-					requiresReload: result.requiresReload,
-					reloadReasons: [for (reason in result.reloadReasons) AbiChangeSchema.encode(reason)],
-					patchAvailable: patch != null,
-					changedFunctions: result.changedFunctions
-				}));
+				var identity = Base64.encode(build.runtimeIdentity.sub(4, 16)),
+					reasons = [for (reason in result.reloadReasons) AbiChangeSchema.encode(reason)];
+				DiskFiles.writeText(summary + ".tmp",
+					publicationRecord(result.revision, result.baseRevision, null, identity, result.requiresReload,
+					reasons,
+					patch != null, result.changedFunctions));
 				replaceFile(summary + ".tmp", summary);
 				var manifest = request.output + ".live.json";
 				var temporary = manifest + ".tmp";
-				DiskFiles.writeText(temporary, DynamicJson.stringify({
-					revision: result.revision,
-					baseRevision: result.baseRevision,
-					unchanged: result.unchanged,
-					moduleIdentity: Base64.encode(build.runtimeIdentity.sub(4, 16)),
-					requiresReload: result.requiresReload,
-					reloadReasons: [for (reason in result.reloadReasons) AbiChangeSchema.encode(reason)],
-					patchAvailable: patch != null,
-					changedFunctions: result.changedFunctions
-				}));
+				DiskFiles.writeText(temporary,
+					publicationRecord(result.revision, result.baseRevision, result.unchanged, identity,
+					result.requiresReload, reasons, patch != null, result.changedFunctions));
 				replaceFile(temporary, manifest);
 				// The live host reads this small stamp every tick, and the description only when the stamp changes.
 				var stamp = request.output + ".live.stamp";
-				DiskFiles.writeText(stamp + ".tmp",
-					Base64.encode(build.runtimeIdentity.sub(4, 16)) + ":" + result.revision);
+				DiskFiles.writeText(stamp + ".tmp", identity + ":" + result.revision);
 				replaceFile(stamp + ".tmp", stamp);
 				stampedAt = Clock.unixTime() * 1000.0;
 				var onPublished = published;
@@ -791,6 +781,27 @@ class CompilerDriver {
 		}
 		directory.removeOthers(files);
 		return changed;
+	}
+
+	/**
+	 * The text of a live publication's `.live.json` and, without `unchanged`, of its `.live.patch.json`: what the live host
+	 * reads.
+	 */
+	static function publicationRecord(revision:Int, baseRevision:Int, unchanged:Null<Bool>, moduleIdentity:String,
+			requiresReload:Bool, reasons:Array<AbiChangeRecord>, patchAvailable:Bool,
+			changedFunctions:Array<String>):String {
+		var out = new JsonText().beginObject();
+		out.name("revision").int(revision).name("baseRevision").int(baseRevision);
+		if (unchanged != null)
+			out.name("unchanged").bool(unchanged);
+		out.name("moduleIdentity").string(moduleIdentity).name("requiresReload").bool(requiresReload);
+		out.name("reloadReasons").beginArray();
+		for (reason in reasons) {
+			out.beginObject().name("code").string(reason.code).name("entityId").string(reason.entityId);
+			out.name("entityKind").string(reason.entityKind).endObject();
+		}
+		out.endArray().name("patchAvailable").bool(patchAvailable);
+		return out.name("changedFunctions").strings(changedFunctions).endObject().toString();
 	}
 
 	/** Keep the last patch available until the live host has had a chance to observe its stamp. */

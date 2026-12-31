@@ -1,13 +1,12 @@
 package build.execution;
 
-import compiler.core.DynamicJson;
 import compiler.core.InputsLine;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
 import platform.HostFiles;
 import platform.HostSystem;
-import project.ManifestSchema.ManifestObject;
 import std.fs.Files;
 import std.process.Environment;
 import std.text.StringBuilder;
@@ -325,7 +324,8 @@ class ActionFingerprint {
 		if (!HostFiles.exists(path))
 			return null;
 		try {
-			return ManifestObject.parseJson(HostFiles.readText(path), path).nullableString("fingerprint");
+			var record = JsonText.read(HostFiles.readText(path));
+			return record == null ? null : JsonText.textOf(record.field("fingerprint"));
 		} catch (_:Exception) {
 			return null;
 		}
@@ -335,7 +335,8 @@ class ActionFingerprint {
 		var path = recordPath(buildRoot, action),
 			directory = Paths.directory(path);
 		Files.createDirectory(directory).unwrap();
-		HostFiles.writeText(path, DynamicJson.stringify({fingerprint: fingerprint}) + "\n");
+		var record = new JsonText().beginObject().name("fingerprint").string(fingerprint).endObject();
+		HostFiles.writeText(path, record.toString() + "\n");
 	}
 
 	/** Drops the recorded fingerprint, so no build takes outputs it is about to replace for up to date. */

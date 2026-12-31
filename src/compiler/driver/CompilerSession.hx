@@ -1,7 +1,6 @@
 package compiler.driver;
 
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
 import std.process.Environment;
 import std.process.OperatingSystem;
@@ -15,6 +14,7 @@ import compiler.compilation.BuildResults.StoredBuild;
 import compiler.compilation.SessionState;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import compiler.core.WasmHostFfi;
 import compiler.driver.CompilerRequest.CompileSessionMode;
@@ -1111,12 +1111,15 @@ class CompilerSession {
 				}
 			}
 			std.Comparison.sort(entries);
-			return DynamicJson.stringify({
-				options: request.options.arguments(),
-				inputs: entries,
-				ffiOwners: request.ffiOwners,
-				unitInputs: request.unitInputs
-			});
+			var key = new JsonText().beginObject();
+			key.name("options").strings(request.options.arguments()).name("inputs").strings(entries);
+			key.name("ffiOwners");
+			var owners = request.ffiOwners;
+			if (owners == null)
+				key.nil();
+			else
+				writeSourceRoots(key, owners);
+			return key.name("unitInputs").strings(request.unitInputs).endObject().toString();
 		} catch (_:Exception) {
 			return null;
 		}
@@ -1152,30 +1155,36 @@ class CompilerSession {
 
 	/** What a session is a session of (`configuration`): what a build of `request` reads but its sources. */
 	static function baseIdentityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
-			projections:Array<FfiProjectionSource>):String
-		return DynamicJson.stringify({
-			target: request.target,
-			buildMode: request.buildMode,
-			importMemory: request.importMemory,
-			sharedMemory: request.sharedMemory == true,
-			memoryBase: request.memoryBase,
-			memoryContract: request.memoryContract,
-			wasmMemoryStats: request.wasmMemoryStats,
-			wasmGcAllocationCount: request.wasmGcAllocationCount,
-			wasmGcStress: request.wasmGcStress,
-			wasmRuntimeNeutral: request.wasmRuntimeNeutral,
-			defines: request.defines,
-			// Another set of passes is another session: caches (inlining, pipeline, lowering) hold their results.
-			options: request.options.baseKey(),
-			interfaces: [
-				for (item in interfaces)
-					{path: relocatableFfiPath(item.path, request.stdlib), text: item.text}
-			],
-			projections: [
-				for (item in projections)
-					{path: relocatableFfiPath(item.path, request.stdlib), text: item.text}
-			]
-		});
+			projections:Array<FfiProjectionSource>):String {
+		var out = new JsonText().beginObject();
+		out.name("target").string(request.target).name("buildMode").string(request.buildMode);
+		out.name("importMemory").bool(request.importMemory).name("sharedMemory").bool(request.sharedMemory == true);
+		out.name("memoryBase").int(request.memoryBase).name("memoryContract").string(request.memoryContract);
+		out.name("wasmMemoryStats").bool(request.wasmMemoryStats);
+		out.name("wasmGcAllocationCount").bool(request.wasmGcAllocationCount);
+		out.name("wasmGcStress").bool(request.wasmGcStress);
+		out.name("wasmRuntimeNeutral").bool(request.wasmRuntimeNeutral);
+		out.name("defines").strings(request.defines);
+		// Another set of passes is another session: caches (inlining, pipeline, lowering) hold their results.
+		out.name("options").string(request.options.baseKey());
+		out.name("interfaces").beginArray();
+		for (item in interfaces)
+			writeFfiSource(out, relocatableFfiPath(item.path, request.stdlib), item.text);
+		out.endArray().name("projections").beginArray();
+		for (item in projections)
+			writeFfiSource(out, relocatableFfiPath(item.path, request.stdlib), item.text);
+		return out.endArray().endObject().toString();
+	}
+
+	static function writeFfiSource(out:JsonText, path:String, text:String):Void
+		out.beginObject().name("path").string(path).name("text").string(text).endObject();
+
+	static function writeSourceRoots(out:JsonText, roots:Array<CompilerRequest.PackageSourceRoot>):Void {
+		out.beginArray();
+		for (root in roots)
+			out.beginObject().name("packageName").string(root.packageName).name("path").string(root.path).endObject();
+		out.endArray();
+	}
 
 	static function relocatableFfiPath(path:String, stdlib:String):String {
 		var normalizedPath = Paths.normalize(path).replace("\\", "/"),
@@ -1188,20 +1197,17 @@ class CompilerSession {
 	}
 
 	static function identityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
-			projections:Array<FfiProjectionSource>):String
-		return baseIdentityOf(request, interfaces, projections) + "\n--project--\n" + DynamicJson.stringify({
-			stdlib: request.stdlib,
-			options: request.options.key(),
-			exports: request.exports,
-			live: request.live,
-			noOutput: request.noOutput,
-			baselineOutput: request.baselineOutput != null,
-			entry: request.entry,
-			roots: request.roots,
-			packageRoots: request.packageRoots,
-			dependencyRoots: request.dependencyRoots,
-			checkRoots: request.checkRoots
-		});
+			projections:Array<FfiProjectionSource>):String {
+		var out = new JsonText().beginObject();
+		out.name("stdlib").string(request.stdlib).name("options").string(request.options.key());
+		out.name("exports").strings(request.exports).name("live").bool(request.live);
+		out.name("noOutput").bool(request.noOutput).name("baselineOutput").bool(request.baselineOutput != null);
+		out.name("entry").string(request.entry).name("roots").strings(request.roots);
+		out.name("packageRoots");
+		writeSourceRoots(out, request.packageRoots);
+		out.name("dependencyRoots").strings(request.dependencyRoots).name("checkRoots").strings(request.checkRoots);
+		return baseIdentityOf(request, interfaces, projections) + "\n--project--\n" + out.endObject().toString();
+	}
 
 	/** Keeps `result`, the build of `request`, for the query store to answer the same build with (`storedBuild`). */
 	public function recordBuild(request:CompilerRequest, result:compiler.Compiler.CompileResult):Void {
