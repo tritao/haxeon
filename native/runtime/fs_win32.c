@@ -85,6 +85,10 @@ typedef struct {
 	WCHAR FileName[1];
 } hx_fs_rename_information;
 #define HX_FS_FILE_RENAME_INFORMATION 10
+/* FILE_DISPOSITION_INFORMATION_EX's class, and the flags that delete what is marked read-only, attribute untouched. */
+#define HX_FS_FILE_DISPOSITION_INFORMATION_EX 64
+#define HX_FS_DISPOSITION_DELETE 0x00000001
+#define HX_FS_DISPOSITION_IGNORE_READONLY 0x00000010
 
 static hx_fs_nt_create_file hx_fs_create_file;
 static hx_fs_nt_status_error hx_fs_status_error;
@@ -725,9 +729,15 @@ bool hx_fs_create_directory( hx_fs_directory *root, const wchar_t *path ) {
 }
 
 /* Deletes what `handle` is open on although it is marked read-only, which Windows refuses and POSIX does not (Git writes its
-   objects so): the attribute is cleared, then put back, as the file's other hard links share it. `handle` was opened with
-   FILE_WRITE_ATTRIBUTES for this, as ReOpenFile can be refused on a handle opened to delete. */
+   objects so). Windows 10 1809 on NTFS deletes it and leaves the attribute, which the file's other hard links share; an
+   attribute put back once the deletion is pending does not stay. Where that is unknown, the attribute is cleared, then put
+   back. `handle` was opened with FILE_WRITE_ATTRIBUTES for either, as ReOpenFile can be refused on a handle opened to
+   delete. */
 static bool hx_fs_dispose_read_only( HANDLE handle, DWORD attributes ) {
+	ULONG flags = HX_FS_DISPOSITION_DELETE | HX_FS_DISPOSITION_IGNORE_READONLY;
+	hx_fs_io_status status;
+	if( hx_fs_set_information(handle,&status,&flags,sizeof(flags),HX_FS_FILE_DISPOSITION_INFORMATION_EX) >= 0 )
+		return true;
 	/* Zero times are left as they are, and so would zero attributes be: NORMAL says there are none. */
 	FILE_BASIC_INFO basic;
 	memset(&basic,0,sizeof(basic));
