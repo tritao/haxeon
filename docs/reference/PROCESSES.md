@@ -35,15 +35,17 @@ A `Command` is set up before it runs, and can be run any number of times:
 | `detached()` | lets the program outlive its `Child` and this process |
 | `group()` | a process group of its own on POSIX, so stopping it stops what it started too |
 
-Three ways to run it:
+Four ways to run it:
 
 | Method | Runs | Streams not set otherwise |
 | --- | --- | --- |
 | `spawn()` | starts it and answers the `Child` | inherited |
 | `output(timeout)` | to its end, answering a `ProcessOutput`: the exit status and all it wrote | output and error piped, input empty |
+| `capture(timeout, errorLimit)` | to its end, answering a `CapturedOutput`, also when it did not finish | output and error piped, input empty |
 | `status(timeout)` | to its end, answering the `ExitStatus` | inherited |
 
-An `ExitStatus` is `Exited(code)` or, on POSIX, `Signaled(signal)`; `succeeded()` is `Exited(0)`. `describe()` says how it
+An `ExitStatus` is `Exited(code)` or, on POSIX, `Signaled(signal)`; `succeeded()` is `Exited(0)`, and `exitCode()` is the
+code a shell reports: the exit code, or 128 plus the signal's number. `describe()` says how it
 ended in a few words, `exit code 1` or `signal 9 (SIGKILL)`, naming the signals whose numbers POSIX fixes.
 A nonzero exit still returns `Ok`: the command started and the wait succeeded. Check the status separately.
 
@@ -63,13 +65,52 @@ stream is inherited or discarded.
 - `terminate()` asks the child to stop (SIGTERM, which it may handle); `kill()` ends it at once. On Windows both end the
   child and what it started.
 
+## Collecting output
+
+`waitForOutput` and `output` answer a `ProcessOutput` only when the child finished: on `TimedOut` what was read is gone.
+When what a child wrote matters even then, or its standard error must be bounded, use `capture`:
+
+```haxe
+import std.process.Command;
+import std.process.ProcessError;
+
+function probe():Result<String, String> {
+	var captured = try new Command("clang").arg("--version").capture(10, 64 * 1024)
+		.mapErr(error -> error.describe());
+	return switch captured.outcome {
+		case Ok(status): status.succeeded() ? Ok(captured.stdout.toString()) : Err(captured.stderr.toString());
+		case Err(ProcessError.TimedOut): Err("timed out after writing: " + captured.stdout.toString());
+		case Err(error): Err(error.describe());
+	};
+}
+```
+
+`Command.capture(timeout, errorLimit, drainSeconds)` and `Child.capture`, with the same parameters, read both pipes on the
+calling thread and start no other. When the time runs out they kill the child and read for up to `drainSeconds` (2 by
+default) more, so a process the child started that keeps a pipe open cannot hold them. `outcome` is then
+`Err(TimedOut)`. At most `errorLimit` bytes of standard error are kept (negative, the default: all), and
+`stderrTruncated` says whether more came. `Command.capture` answers `Err` only when the program could not be started.
+
+Two classes cover what one thread cannot:
+
+| Class | For | Threads |
+| --- | --- | --- |
+| `ChildCapture` | several children at once: each is read from the start, so none stalls while another is collected; call `finish` on each | two per child |
+| `PipePump` | output used while the child runs, such as forwarding it: hands each read to a callback; `join` it, or `stop` it | one per stream |
+
+Reading one piped stream to its end and then the other can deadlock: a child that fills the pipe not being read waits for
+ever. Use one of the above instead.
+
+## Ownership
+
 A child belongs to its `Child`: `close()`, a `scoped` binding or the collector ends it if it still runs, with its
 group, and reaps it, so no process outlives its owner by accident. A `detached` child is left running.
 
 ## This process
 
 `Environment` answers for the program itself: `arguments()`, `variable(name)`, `variables()`, `setVariable` and
-`removeVariable` (which the children it starts afterwards inherit), `executablePath()`, `programPath()`, `id()` and
+`removeVariable` (which the children it starts afterwards inherit; reading, writing and starting children are safe from
+any thread), `executablePath()`, `programPath()`, `id()` and
 `exit(code)`. `isRunning(id)` says whether a process with that id runs (an id is reused once its process ends), and
 `leaveSession()` makes a process meant to outlive its starter leave the session and process group it started in, so
 stopping that group does not stop it. The working directory is `std.fs.Files.workingDirectory()`, set with `Files.setWorkingDirectory(path)`.

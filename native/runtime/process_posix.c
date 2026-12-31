@@ -161,16 +161,20 @@ hx_child_process *hx_child_platform_spawn(vstring *command, varray *arguments, v
 	char *program = hx_utf8_copy(command);
 	char *directory = cwd == NULL ? NULL : hx_utf8_copy(cwd);
 	char **argv = calloc((size_t)count + 2, sizeof(char *));
+	/* The environment is read as one: a write meanwhile may move `environ`. */
 	int inherited = 0;
+	hx_environment_lock_shared();
 	if (!replace) while (environ[inherited] != NULL) inherited++;
 	char **env = calloc((size_t)inherited + overrides + 1, sizeof(char *));
+	if (env != NULL) for (int i = 0; i < inherited; i++) env[i] = strdup(environ[i]);
+	hx_environment_unlock_shared();
 	if (!argv || !env) {
+		for (int i = 0; env != NULL && i < inherited; i++) free(env[i]);
 		free(program); free(directory); free(argv); free(env);
 		hl_error("Could not allocate process launch configuration");
 	}
 	argv[0] = program;
 	for (int i = 0; i < count; i++) argv[i + 1] = hx_utf8_copy(hl_aptr(arguments, vstring *)[i]);
-	for (int i = 0; i < inherited; i++) env[i] = strdup(environ[i]);
 	int env_count = inherited, error = 0;
 	for (int i = 0; i < overrides; i++) {
 		char *key = hx_utf8_copy(hl_aptr(keys, vstring *)[i]);
@@ -237,7 +241,12 @@ hx_child_process *hx_child_platform_spawn(vstring *command, varray *arguments, v
 		error = ENOTSUP;
 #endif
 	}
-	if (error == 0) error = posix_spawnp(&pid, program, &actions, &spawn_attributes, argv, env);
+	if (error == 0) {
+		/* posix_spawnp reads this process's PATH. */
+		hx_environment_lock_shared();
+		error = posix_spawnp(&pid, program, &actions, &spawn_attributes, argv, env);
+		hx_environment_unlock_shared();
+	}
 	if (attributes_ready) posix_spawnattr_destroy(&spawn_attributes);
 	if (actions_ready) posix_spawn_file_actions_destroy(&actions);
 	for (int i = 0; i <= count; i++) free(argv[i]);

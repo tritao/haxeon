@@ -46,6 +46,18 @@ class ProcessRunMain {
 		println("PASS: ProcessStatus.run passes each argument as given, 256 KB of them too, and returns the exit code");
 		fullPipes();
 		heldPipes();
+		endless();
+	}
+
+	/** A child that never pauses still ends at the limit, and one a signal ends is reported as a shell reports it. */
+	static function endless():Void {
+		var captured = ProcessRunner.captureBytes("yes", [], null, 1);
+		expect(captured.status, 124, "a child that never stops writing");
+		if (captured.stdout.length == 0)
+			throw new Exception("what an endless child wrote was lost");
+		expect(ProcessRunner.captureBytes("/bin/sh", ["-c", "kill -TERM $$"], null, 30).status, 143,
+			"a child a signal ended");
+		println("PASS: a capture's limit holds against endless output, and a signal is 128 plus its number");
 	}
 
 	/** Each stream gets far more than a pipe holds, standard error first, so reading one before the other would not end. */

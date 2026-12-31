@@ -9,9 +9,11 @@ import std.process.ChildNatives;
 import std.thread.Semaphore;
 
 /**
- * Captures a child's piped output and error, both at once from construction on, within a time limit that holds even when a
- * process the child started keeps the pipes open. Unlike `Child.waitForOutput`, it may be started for several children
- * and collected later, and keeps what was read when the time runs out. The caller closes the child, after `finish`.
+ * Captures several children at once: each one's piped output and error are read from construction on, on two threads of
+ * their own, so no child stalls on a full pipe while another is being collected. For one child, `Child.capture` and
+ * `Command.capture` do the same without threads; to use the bytes as they come, use `PipePump`. The time limit holds even
+ * when a process the child started keeps the pipes open, and what was read is kept when it runs out. The caller closes
+ * the child, after `finish`.
  */
 class ChildCapture {
 	final child:Child;
@@ -28,9 +30,10 @@ class ChildCapture {
 	/** Whether standard error held more than `errorLimit` bytes; read it after `finish`. */
 	public var errorTruncated(default, null) = false;
 
-	/** Why standard output or error could not be read, which kills the child; read them after `finish`. */
+	/** Why standard output could not be read, which kills the child; read it after `finish`. */
 	public var outputFailure(default, null):Null<Exception> = null;
 
+	/** Why standard error could not be read, which kills the child; read it after `finish`. */
 	public var errorFailure(default, null):Null<Exception> = null;
 
 	/**

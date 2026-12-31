@@ -10,6 +10,9 @@ import std.thread.Thread;
 
 /**
  * Reads one of a child's piped streams on a thread of its own, all the time, so the child never blocks on a full pipe.
+ * This is for output used while the child runs (forwarding it, parsing it line by line). To collect it at the end, use
+ * `Child.capture` for one child, or `ChildCapture` for several at once.
+ *
  * The stream may stay open after the child exits or is killed, held by a process it started, so the thread waits for
  * bytes only briefly at a time and `stop` ends it. The thread uses the child: `stop` or `join` it before closing that.
  */

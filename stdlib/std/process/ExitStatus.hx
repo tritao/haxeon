@@ -15,6 +15,13 @@ enum ExitStatus {
 	public function succeeded():Bool
 		return this.match(Exited(0));
 
+	/** The code a shell reports: the exit code, or 128 plus the signal's number when a signal ended it. */
+	public function exitCode():Int
+		return switch this {
+			case Exited(code): code;
+			case Signaled(signal): 128 + signal;
+		}
+
 	/** How it ended, in a few words: `"exit code 1"`, `"signal 9 (SIGKILL)"`; a signal without a name is only its number. */
 	public function describe():String
 		return switch this {

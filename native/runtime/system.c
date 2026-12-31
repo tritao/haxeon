@@ -18,8 +18,6 @@
 #include <sys/syscall.h>
 #endif
 
-extern vbyte *hl_sys_get_env( vbyte *name );
-extern bool hl_sys_put_env( vbyte *name, vbyte *value );
 extern int hl_sys_command( vbyte *command );
 extern void hl_sys_print( vbyte *value );
 
@@ -364,21 +362,80 @@ HL_PRIM varray *HL_NAME(__sys_loaded_libraries)( void ) {
 }
 DEFINE_PRIM(_ARR,__sys_loaded_libraries,_NO_ARG);
 
+/*
+	The process environment. Reading it while another thread writes it is undefined in the C library (setenv may move
+	`environ` and free values; the Windows C runtime reuses the buffers _wgetenv answers), so the runtime's readers and
+	writers share one lock. Nothing allocates on the collector's heap while holding it: a collection waits for every
+	thread, and one blocked on this lock would never arrive. Readers copy what they need, release, then make Strings.
+*/
+#if defined(_WIN32)
+static SRWLOCK environment_lock = SRWLOCK_INIT;
+#else
+static pthread_rwlock_t environment_lock = PTHREAD_RWLOCK_INITIALIZER;
+
+void hx_environment_lock_shared( void ) {
+	if( pthread_rwlock_rdlock(&environment_lock) != 0 )
+		hl_error("Could not lock the environment");
+}
+
+void hx_environment_unlock_shared( void ) {
+	pthread_rwlock_unlock(&environment_lock);
+}
+#endif
+
 HL_PRIM vstring *HL_NAME(__sys_get_env)( vstring *name ) {
 #if defined(_WIN32)
 	ensure_windows_console();
+	const wchar_t *argument = (const wchar_t *)hx_string_ustr(name);
+	wchar_t stack[512];
+	wchar_t *value = stack;
+	DWORD capacity = 512, length, error;
+	bool failed = false;
+	AcquireSRWLockShared(&environment_lock);
+	for(;;) {
+		SetLastError(ERROR_SUCCESS);
+		length = GetEnvironmentVariableW(argument,value,capacity);
+		error = GetLastError();
+		if( length < capacity )
+			break;
+		/* It did not fit: `length` is the room it needs, its end included. */
+		if( value != stack ) free(value);
+		capacity = length;
+		value = (wchar_t *)malloc((size_t)capacity * sizeof(wchar_t));
+		if( value == NULL ) {
+			failed = true;
+			break;
+		}
+	}
+	ReleaseSRWLockShared(&environment_lock);
+	if( failed )
+		hl_error("Could not read the environment");
+	vstring *result = length == 0 && error == ERROR_ENVVAR_NOT_FOUND ? NULL : hx_string_from_platform((vbyte *)value);
+	if( value != stack ) free(value);
+	return result;
+#else
+	char *argument = hx_utf8_copy(name);
+	hx_environment_lock_shared();
+	const char *found = getenv(argument);
+	char *value = found == NULL ? NULL : strdup(found);
+	bool failed = found != NULL && value == NULL;
+	hx_environment_unlock_shared();
+	free(argument);
+	if( failed )
+		hl_error("Could not read the environment");
+	vstring *result = hx_string_from_utf8(value);
+	free(value);
+	return result;
 #endif
-	char *owned;
-	vbyte *argument = hx_platform_argument(name,&owned);
-	vbyte *result = hl_sys_get_env(argument);
-	free(owned);
-	return hx_string_from_platform(result);
 }
 DEFINE_PRIM(_STRING,__sys_get_env,_STRING);
 
 HL_PRIM varray *HL_NAME(__sys_environment)( void ) {
 #if defined(_WIN32)
+	/* A block of its own, so only taking it needs the lock. */
+	AcquireSRWLockShared(&environment_lock);
 	LPWCH environment = GetEnvironmentStringsW();
+	ReleaseSRWLockShared(&environment_lock);
 	int count = 0;
 	if( environment != NULL )
 		for( const wchar_t *entry = environment; *entry != 0; entry += wcslen(entry) + 1 ) count++;
@@ -393,24 +450,59 @@ HL_PRIM varray *HL_NAME(__sys_environment)( void ) {
 #else
 	extern char **environ;
 	int count = 0;
+	hx_environment_lock_shared();
 	for( char **entry = environ; entry != NULL && *entry != NULL; entry++ ) count++;
+	char **entries = count == 0 ? NULL : (char **)malloc((size_t)count * sizeof(char *));
+	int copied = 0;
+	while( entries != NULL && copied < count && (entries[copied] = strdup(environ[copied])) != NULL )
+		copied++;
+	hx_environment_unlock_shared();
+	if( copied < count ) {
+		for( int index = 0; index < copied; index++ ) free(entries[index]);
+		free(entries);
+		hl_error("Could not read the environment");
+	}
 	varray *result = hl_alloc_array(hl_string_type,count);
 	vstring **target = hl_aptr(result,vstring *);
-	for( int index = 0; index < count; index++ )
-		hl_gc_store_ref(&target[index],hx_string_from_utf8(environ[index]),hl_string_type);
+	for( int index = 0; index < count; index++ ) {
+		hl_gc_store_ref(&target[index],hx_string_from_utf8(entries[index]),hl_string_type);
+		free(entries[index]);
+	}
+	free(entries);
 #endif
 	return result;
 }
 DEFINE_PRIM(_ARR,__sys_environment,_NO_ARG);
 
+/* Sets `name` to `value`, or removes it when `value` is NULL (on Windows, when it is empty too). */
 HL_PRIM bool HL_NAME(__sys_put_env)( vstring *name, vstring *value ) {
-	char *owned_name, *owned_value = NULL;
-	vbyte *name_argument = hx_platform_argument(name,&owned_name);
-	vbyte *value_argument = value == NULL ? NULL : hx_platform_argument(value,&owned_value);
-	bool result = hl_sys_put_env(name_argument,value_argument);
-	free(owned_name);
-	free(owned_value);
+#if defined(_WIN32)
+	const wchar_t *name_units = (const wchar_t *)hx_string_ustr(name);
+	const wchar_t *value_units = value == NULL ? L"" : (const wchar_t *)hx_string_ustr(value);
+	size_t name_length = wcslen(name_units), value_length = wcslen(value_units);
+	wchar_t *entry = (wchar_t *)malloc((name_length + value_length + 2) * sizeof(wchar_t));
+	if( entry == NULL )
+		return false;
+	memcpy(entry,name_units,name_length * sizeof(wchar_t));
+	entry[name_length] = L'=';
+	memcpy(entry + name_length + 1,value_units,(value_length + 1) * sizeof(wchar_t));
+	/* _wputenv updates both the C runtime's environment and the process's. */
+	AcquireSRWLockExclusive(&environment_lock);
+	bool result = _wputenv(entry) == 0;
+	ReleaseSRWLockExclusive(&environment_lock);
+	free(entry);
 	return result;
+#else
+	char *name_bytes = hx_utf8_copy(name);
+	char *value_bytes = value == NULL ? NULL : hx_utf8_copy(value);
+	if( pthread_rwlock_wrlock(&environment_lock) != 0 )
+		hl_error("Could not lock the environment");
+	bool result = value_bytes == NULL ? unsetenv(name_bytes) == 0 : setenv(name_bytes,value_bytes,1) == 0;
+	pthread_rwlock_unlock(&environment_lock);
+	free(name_bytes);
+	free(value_bytes);
+	return result;
+#endif
 }
 DEFINE_PRIM(_BOOL,__sys_put_env,_STRING _STRING);
 

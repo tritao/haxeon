@@ -12,7 +12,14 @@ import runtime.SystemRandom;
 import runtime.ValueText;
 import std.fs.FileTree;
 import std.process.Child;
+import std.process.ChildCapture;
 import std.process.Environment;
+
+/** A started `haxeon` and what it prints. */
+private typedef Running = {
+	final child:Child;
+	final capture:ChildCapture;
+}
 
 /**
  * Projects that share a directory build apart: an alternate manifest (`haxeon.checks.toml`, `haxeon-checks.toml`) that names no
@@ -101,20 +108,24 @@ class VariantBuildDirectoryMain {
 				'${directories[index]} after cleaning build/checks');
 	}
 
-	static function start(arguments:Array<String>):Child {
+	/** Starts `haxeon` and captures what it prints from the start, so that several can run at once. */
+	static function start(arguments:Array<String>):Running {
 		Environment.setVariable("HAXEON_COMPILER_SERVER", "0");
-		return ProcessStatus.start(Paths.join([
+		var child = ProcessStatus.start(Paths.join([
 			Needed.present(Environment.variable("HAXEON_SDK"), "HAXEON_SDK"),
 			"bin",
 			HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]), arguments);
+		return {child: child, capture: new ChildCapture(child)};
 	}
 
-	static function finish(process:Child, what:String):String {
-		var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
-			+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
-			status = ProcessStatus.wait(process);
-		process.close();
+	static function finish(running:Running, what:String):String {
+		var status = switch running.capture.finish() {
+			case Ok(exited): exited.exitCode();
+			case Err(error): throw 'haxeon $what: ${error.describe()}';
+		};
+		var output = running.capture.outputBytes().toString() + running.capture.errorBytes().toString();
+		running.child.close();
 		if (status != 0)
 			throw 'haxeon $what: status $status and:\n$output';
 		return output;

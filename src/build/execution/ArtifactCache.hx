@@ -1,19 +1,19 @@
 package build.execution;
 
 import compiler.core.DynamicJson;
-import std.process.Command;
-import platform.HostSystem;
-import platform.HostFiles;
-import std.text.StringBuilder;
 import compiler.core.InternalError;
-import std.crypto.Sha256;
 import compiler.core.Paths;
-import platform.ProcessRunner;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.UserCache;
-import std.fs.Files;
-import std.fs.FileTree;
 import project.ManifestSchema;
 import project.ManifestSchema.ManifestObject;
+import std.crypto.Sha256;
+import std.fs.FileTree;
+import std.fs.Files;
+import std.process.Command;
+import std.process.Environment;
+import std.text.StringBuilder;
 
 private typedef CachedOutput = {
 	final file:String;
@@ -138,7 +138,7 @@ class ArtifactCache {
 
 	public static function isShareable(action:ExecutionAction):Bool {
 		if (
-			ProcessRunner.environmentValue("HAXEON_DISABLE_ARTIFACT_CACHE") == "1"
+			Environment.variable("HAXEON_DISABLE_ARTIFACT_CACHE") == "1"
 				|| action.outputs.length == 0
 				|| action.directoryOutputs.length > 0
 				|| action.alwaysRun

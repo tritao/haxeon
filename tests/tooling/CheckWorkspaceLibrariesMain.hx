@@ -2,7 +2,7 @@ import compiler.core.Paths;
 import driver.NamedMains;
 import platform.HostFiles;
 import platform.HostSystem;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import runtime.SystemRandom;
 import std.fs.FileTree;
 import std.fs.Files;
@@ -132,15 +132,13 @@ class CheckWorkspaceLibrariesMain {
 	/** Runs `haxeon check` and returns what it printed, which must hold each of `fragments`. */
 	static function expect(arguments:Array<String>, status:Int, fragments:Array<String>):String {
 		Environment.setVariable("HAXEON_COMPILER_SERVER", "0");
-		var process = ProcessStatus.start(Paths.join([
+		var result = ProcessRunner.capture(Paths.join([
 			Needed.present(Environment.variable("HAXEON_SDK"), "HAXEON_SDK"),
 			"bin",
 			HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]), ["check"].concat(arguments)),
-			output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
-				+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
-			exited = ProcessStatus.wait(process);
-		process.close();
+			output = result.output,
+			exited = result.status;
 		for (fragment in fragments)
 			if (exited != status || !output.contains(fragment))
 				throw 'haxeon check ${arguments.join(" ")}: expected status $status and "$fragment", got $exited and:\n$output';

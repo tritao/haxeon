@@ -2,7 +2,7 @@ import compiler.core.Paths;
 import driver.NamedMains;
 import platform.HostFiles;
 import platform.HostSystem;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import runtime.SystemRandom;
 import std.fs.FileTree;
 import std.process.Environment;
@@ -94,11 +94,9 @@ class CheckExplicitSourcesMain {
 			HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]);
 		Environment.setVariable("HAXEON_COMPILER_SERVER", "0");
-		var process = ProcessStatus.start(launcher, arguments),
-			output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
-				+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
-			exited = ProcessStatus.wait(process);
-		process.close();
+		var result = ProcessRunner.capture(launcher, arguments),
+			output = result.output,
+			exited = result.status;
 		if (exited != status || !output.contains(fragment))
 			throw 'haxeon ${arguments.join(" ")}: expected status $status and "$fragment", got $exited and:\n$output';
 	}

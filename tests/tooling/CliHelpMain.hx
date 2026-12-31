@@ -3,7 +3,7 @@ import compiler.core.Paths;
 import compiler.driver.CompilerServerProtocol;
 import platform.HostFiles;
 import platform.HostSystem;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import project.PackageManifest.LintManifest;
 import std.fs.Files;
 import std.process.Environment;
@@ -18,11 +18,10 @@ class CliHelpMain {
 			HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]);
 		function help(words:Array<String>):String {
-			var process = ProcessStatus.start(launcher, words.concat(["--help"]));
-			var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
-			var errors = ProcessStatus.readAll(ProcessStatus.errors(process)).toString();
-			var status = ProcessStatus.wait(process);
-			process.close();
+			var result = ProcessRunner.captureBytes(launcher, words.concat(["--help"]));
+			var output = result.stdout.toString(),
+				errors = result.stderr.toString(),
+				status = result.status;
 			if (status != 0 || !output.contains("Usage:") || errors != "")
 				throw 'haxeon ${words.join(" ")} --help exited $status:\n$output$errors';
 			return output;

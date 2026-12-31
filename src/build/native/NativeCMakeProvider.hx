@@ -1,7 +1,5 @@
 package build.native;
 
-import platform.HostSystem;
-import platform.HostFiles;
 import build.Artifact;
 import build.Artifact.ArtifactKind;
 import build.ArtifactId;
@@ -13,7 +11,8 @@ import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import platform.ProcessRunner;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.Target;
 import platform.Target.TargetAbi;
 import platform.Target.TargetOs;
@@ -22,6 +21,7 @@ import project.ResolvedPackage;
 import project.ResolvedProject;
 import project.Sdk;
 import runtime.NumberText;
+import std.process.Environment;
 import std.regex.Regex;
 
 /** Resolved identity and directories of a package's CMake tree. */
@@ -721,7 +721,7 @@ class NativeCMakeProvider {
 	 * `HAXEON_CMAKE_GENERATOR=default` keeps the platform's default generator.
 	 */
 	public static function ninjaAvailable(target:Target, home:String):Bool {
-		if (ProcessRunner.environmentValue("HAXEON_CMAKE_GENERATOR") == "default")
+		if (Environment.variable("HAXEON_CMAKE_GENERATOR") == "default")
 			return false;
 		if (target.os == TargetOs.Windows
 			&& (target.abi != TargetAbi.Msvc || !HostSystem.isWindows() || !MsvcEnvironment.ensure(target.arch)))

@@ -189,10 +189,10 @@ class CompilerClient {
 	 * takes more than twice the memory for what it keeps. A watch, whose session is `watched`, has edits there too.
 	 */
 	static function serverMode(watched:Bool):Null<String> {
-		var asked = ProcessRunner.environmentValue("HAXEON_COMPILER_SERVER");
+		var asked = Environment.variable("HAXEON_COMPILER_SERVER");
 		if (asked != null || watched)
 			return asked;
-		var integration = ProcessRunner.environmentValue("CI");
+		var integration = Environment.variable("CI");
 		return integration == null || integration == "" || integration == "0" || integration == "false" ? null : "0";
 	}
 
@@ -507,7 +507,7 @@ class CompilerClient {
 				throw new InternalError("Could not start compiler worker");
 		} else {
 			var libraryVariable = HostSystem.isMac() ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
-				existingLibraryPath = ProcessRunner.environmentValue(libraryVariable),
+				existingLibraryPath = Environment.variable(libraryVariable),
 				libraryEntries = build.HashLinkPath.libraryPath(home),
 				libraryPath = (existingLibraryPath != null && !existingLibraryPath.isEmpty()
 					? libraryEntries.concat([existingLibraryPath]) : libraryEntries)
@@ -955,10 +955,10 @@ class CompilerClient {
 	}
 
 	static function firstNonEmptyEnv(primary:String, fallback:String):Null<String> {
-		var value = primary == "" ? null : ProcessRunner.environmentValue(primary);
+		var value = primary == "" ? null : Environment.variable(primary);
 		if (value != null && value.trim() != "")
 			return value.trim();
-		value = fallback == "" ? null : ProcessRunner.environmentValue(fallback);
+		value = fallback == "" ? null : Environment.variable(fallback);
 		if (value != null && value.trim() != "")
 			return value.trim();
 		return null;
@@ -984,7 +984,7 @@ class CompilerClient {
 			case _: "LD_LIBRARY_PATH";
 		};
 		var directories = build.HashLinkPath.libraryPath(home),
-			existing = ProcessRunner.environmentValue(variable);
+			existing = Environment.variable(variable);
 		if (existing != null && !existing.isEmpty())
 			directories.push(existing);
 		var environment = new Map<String, String>();
@@ -1068,7 +1068,7 @@ class CompilerClient {
 		does not parse, and a batch file is read in the OEM code page, which cannot spell every path.
 	 **/
 	static function startWindowsWorker(home:String, launchArguments:Array<String>, logPath:String):Int {
-		var existingPath = ProcessRunner.environmentValue("PATH"),
+		var existingPath = Environment.variable("PATH"),
 			pathEntries = build.HashLinkPath.libraryPath(home),
 			path = (existingPath != null && !existingPath.isEmpty() ? pathEntries.concat([existingPath]) : pathEntries)
 				.filter(value -> !value.isEmpty())
@@ -1088,7 +1088,7 @@ class CompilerClient {
 			script = Paths.join([Paths.directory(logPath), "start-worker-" + nonce + ".cmd"]),
 			content = '@start "" /b ${launch.join(" ")} > "%HAXEON_WORKER_LOG%" 2>&1 < nul\r\n';
 		HostFiles.writeText(script, content);
-		var shell = ProcessRunner.environmentValue("ComSpec");
+		var shell = Environment.variable("ComSpec");
 		if (shell == null || shell.isEmpty())
 			shell = "cmd.exe";
 		try {
@@ -1139,15 +1139,15 @@ class CompilerClient {
 
 	/** The per-user directory holding worker programs, connection metadata, and logs. */
 	static function sessionDirectory():String {
-		var configured = ProcessRunner.environmentValue("HAXEON_COMPILER_SESSION_DIR");
+		var configured = Environment.variable("HAXEON_COMPILER_SESSION_DIR");
 		if (configured != null && !configured.isEmpty())
 			return configured;
-		var local = HostSystem.isWindows() ? ProcessRunner.environmentValue("LOCALAPPDATA") : null;
+		var local = HostSystem.isWindows() ? Environment.variable("LOCALAPPDATA") : null;
 		if (local != null && !local.isEmpty())
 			return Paths.join([local, "haxeon", "compiler"]);
-		var cache = ProcessRunner.environmentValue("XDG_CACHE_HOME");
+		var cache = Environment.variable("XDG_CACHE_HOME");
 		if (cache == null || cache.isEmpty()) {
-			var homeDirectory = ProcessRunner.environmentValue(HostSystem.isWindows() ? "USERPROFILE" : "HOME");
+			var homeDirectory = Environment.variable(HostSystem.isWindows() ? "USERPROFILE" : "HOME");
 			cache = Paths.join([homeDirectory == null ? "" : homeDirectory, ".cache"]);
 		}
 		return Paths.join([cache, "haxeon", "compiler"]);
@@ -1291,7 +1291,7 @@ class CompilerClient {
 	static inline final MEMORY_LEAVE_SECONDS = 5.0;
 
 	static function positiveSetting(name:String, fallback:Int):Int {
-		var value = ProcessRunner.environmentValue(name),
+		var value = Environment.variable(name),
 			parsed = value == null ? null : NumberText.parseIntPrefix(value);
 		return parsed == null || parsed < 1 ? fallback : parsed;
 	}

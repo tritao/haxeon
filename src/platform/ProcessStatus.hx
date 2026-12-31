@@ -4,16 +4,18 @@ import std.bytes.Bytes;
 import std.io.Reader;
 import std.process.Child;
 import std.process.Command;
-import std.process.ExitStatus;
 
 /** Child processes with piped streams, and their exit status. */
 class ProcessStatus {
 	/**
 	 * Starts `command` with all three standard streams piped. Without `arguments` the command line goes to the system's shell.
-	 * Throws when the program cannot be started.
+	 * It runs in `cwd` and with `environment`'s variables over this process's, when given. Throws when the program cannot be
+	 * started.
 	 */
-	public static function start(command:String, ?arguments:Array<String>):Child {
+	public static function start(command:String, ?arguments:Array<String>, ?cwd:String,
+			?environment:Map<String, String>):Child {
 		var launch = arguments == null ? Command.shell(command) : new Command(command).args(arguments);
+		configure(launch, cwd, environment);
 		return switch launch.stdin(Pipe).stdout(Pipe).stderr(Pipe).spawn() {
 			case Ok(child): child;
 			case Err(error): throw Exception('Process creation failure : $command: ${error.describe()}');
@@ -38,21 +40,24 @@ class ProcessStatus {
 	/** Waits for `child` to end and returns its exit code: 128 plus the signal's number when a signal ended it. */
 	public static function wait(child:Child):Int
 		return switch child.wait() {
-			case Ok(status): code(status);
+			case Ok(status): status.exitCode();
 			case Err(error): throw Exception("Process wait failure : " + error.describe());
 		}
 
 	/** The exit code of `child` as `wait` gives it, or null while it still runs. */
 	public static function poll(child:Child):Null<Int> {
 		var status = child.exitStatus();
-		return status == null ? null : code(status);
+		return status == null ? null : status.exitCode();
 	}
 
-	static function code(status:ExitStatus):Int
-		return switch status {
-			case Exited(code): code;
-			case Signaled(signal): 128 + signal;
-		}
+	/** Gives `command` the working directory `cwd` and `environment`'s variables, those that are given. */
+	public static function configure(command:Command, cwd:Null<String>, environment:Null<Map<String, String>>):Void {
+		if (cwd != null && cwd != "")
+			command.directory(cwd);
+		if (environment != null)
+			for (name => value in environment)
+				command.env(name, value);
+	}
 
 	/**
 	 * Runs `program` with `arguments` in this process's directory and standard streams, waits for it and returns its exit
@@ -72,13 +77,9 @@ class ProcessStatus {
 		Console.flush();
 		Console.flushError();
 		var command = new Command(program).args(arguments);
-		if (cwd != null)
-			command.directory(cwd);
-		if (environment != null)
-			for (name => value in environment)
-				command.env(name, value);
+		configure(command, cwd, environment);
 		return switch command.status() {
-			case Ok(status): code(status);
+			case Ok(status): status.exitCode();
 			case Err(error):
 				Console.writeError('Could not start $program: ${error.describe()}\n');
 				error.match(NotFound) ? 127 : 126;

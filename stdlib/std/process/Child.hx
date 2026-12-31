@@ -19,6 +19,11 @@ class Child implements Disposable {
 	var handle:Null<ChildHandle>;
 	var status:Null<ExitStatus> = null;
 	final scratch = Bytes.alloc(8);
+	/** Whether `drain` has dropped standard error past its limit. */
+	var errorCut = false;
+
+	/** How long past a deadline an exited child's buffered output is still read, while more of it keeps coming. */
+	static inline final OVERDUE_SECONDS = 0.5;
 
 	/** The child's process id. */
 	public final pid:Int;
@@ -77,14 +82,54 @@ class Child implements Disposable {
 
 	/**
 	 * Closes the child's input, reads its piped output and error to their ends, and waits for it to exit, all within
-	 * `timeoutSeconds` (negative: without limit). An output that is not piped is empty in the answer.
+	 * `timeoutSeconds` (negative: without limit). An output that is not piped is empty in the answer. On `TimedOut` the
+	 * child still runs and what was read is lost; `capture` keeps it and ends the child.
 	 */
 	public function waitForOutput(timeoutSeconds:Float = -1):Result<ProcessOutput, ProcessError> {
-		var input = stdin;
-		if (input != null)
-			input.close();
-		var deadline = timeoutSeconds < 0 ? -1.0 : ChildNatives.monotonicTime() + timeoutSeconds;
-		var output = BytesBuffer(), error = BytesBuffer(), chunk = Bytes.alloc(16384);
+		closeInput();
+		var deadline = deadlineAfter(timeoutSeconds);
+		var output = BytesBuffer(), error = BytesBuffer();
+		try
+			drain(deadline, output, error, -1);
+		var exited = try wait(remaining(deadline));
+		return Ok(ProcessOutput(exited, output.getBytes(), error.getBytes()));
+	}
+
+	/**
+	 * Collects the child's piped output and error to their ends and waits for it to exit, within `timeoutSeconds`
+	 * (negative: without limit), on the calling thread. Unlike `waitForOutput` it always answers what was read: when the
+	 * time runs out, it kills the child, reads for up to `drainSeconds` more and answers `TimedOut` as its `outcome`, also
+	 * when a process the child started still holds the pipes open. It does the same when a stream cannot be read. Of
+	 * standard error at most `errorLimit` bytes are kept (negative: all of it); the rest is still read.
+	 *
+	 * For several children at once use `ChildCapture`; to use the bytes as they come, `PipePump`.
+	 */
+	public function capture(timeoutSeconds:Float = -1, errorLimit:Int = -1, drainSeconds:Float = 2.0):CapturedOutput {
+		closeInput();
+		var deadline = deadlineAfter(timeoutSeconds);
+		var output = BytesBuffer(), error = BytesBuffer();
+		errorCut = false;
+		var outcome:Result<ExitStatus, ProcessError> = switch drain(deadline, output, error, errorLimit) {
+			case Ok(): wait(remaining(deadline));
+			case Err(failure): Err(failure);
+		};
+		if (outcome.match(Err(_))) {
+			kill();
+			// Reaps it, so that it does not stay a zombie while the pipes drain.
+			_ = wait(0.15);
+			// What it had written is still in the pipes. A stream this leaves open is held by another process.
+			_ = drain(deadlineAfter(drainSeconds), output, error, errorLimit);
+		}
+		return CapturedOutput(outcome, output.getBytes(), error.getBytes(), errorCut);
+	}
+
+	/**
+	 * Reads the piped streams into `output` and `error` until both end, waiting on this thread for whichever has bytes;
+	 * `TimedOut` when `deadline` (negative: none) passes first. Of `error` at most `errorLimit` bytes are kept (negative:
+	 * all), counting what it holds already, and `errorCut` records that more came.
+	 */
+	function drain(deadline:Float, output:BytesBuffer, error:BytesBuffer, errorLimit:Int):Result<Void, ProcessError> {
+		var chunk = Bytes.alloc(16384);
 		var outputOpen = stdout != null, errorOpen = stderr != null;
 		while (outputOpen || errorOpen) {
 			var held = live(), progressed = false;
@@ -106,13 +151,22 @@ class Child implements Disposable {
 				if (got == -1)
 					errorOpen = false;
 				else if (got > 0) {
-					error.addBytes(chunk, 0, got);
+					var kept = errorLimit < 0 ? got : got.min(errorLimit - error.length).max(0);
+					error.addBytes(chunk, 0, kept);
+					if (kept < got)
+						errorCut = true;
 					progressed = true;
 				}
 			}
-			if (progressed || !(outputOpen || errorOpen))
-				continue;
+			if (!(outputOpen || errorOpen))
+				break;
 			var left = remaining(deadline);
+			if (progressed) {
+				// A stream that never pauses must not outlast the deadline. What an exited child left is still read.
+				if (left == 0 && (exitStatus() == null || ChildNatives.monotonicTime() >= deadline + OVERDUE_SECONDS))
+					return Err(TimedOut);
+				continue;
+			}
 			if (left == 0)
 				return Err(TimedOut);
 			var wanted = (outputOpen ? (Readiness.Stdout:Int) : 0) | (errorOpen ? (Readiness.Stderr:Int) : 0);
@@ -122,8 +176,13 @@ class Child implements Disposable {
 			if (ready == 0)
 				return Err(TimedOut);
 		}
-		var exited = try wait(remaining(deadline));
-		return Ok(ProcessOutput(exited, output.getBytes(), error.getBytes()));
+		return Ok();
+	}
+
+	function closeInput():Void {
+		var input = stdin;
+		if (input != null)
+			input.close();
 	}
 
 	/**
@@ -162,6 +221,10 @@ class Child implements Disposable {
 			throw Exception("the child process is closed");
 		return held;
 	}
+
+	/** When `seconds` from now end, on the monotonic clock; -1 (never) when they are negative. */
+	static function deadlineAfter(seconds:Float):Float
+		return seconds < 0 ? -1.0 : ChildNatives.monotonicTime() + seconds;
 
 	/** The seconds left before `deadline` (negative: without limit), never below 0. */
 	static function remaining(deadline:Float):Float

@@ -26,8 +26,7 @@ import project.ResolvedProject;
 import runtime.NumberText;
 import std.Exception;
 import std.fs.FileTree;
-import std.fs.Files;
-import std.fs.Path;
+import std.process.ChildCapture;
 import std.process.Environment;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace;
@@ -199,20 +198,21 @@ class WorkspaceSharedGeneratorsMain {
 
 	/** Runs the `haxeon` commands at once, in the workspace; each must succeed. */
 	function succeed(commands:Array<Array<String>>):Void {
-		var launcher = Paths.join([sdk, "bin", HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]),
-			previous = Files.workingDirectory().toString();
-		_ = Files.setWorkingDirectory(Path.of(root)).unwrap();
-		var running = [for (command in commands) ProcessStatus.start(launcher, command)];
-		_ = Files.setWorkingDirectory(Path.of(previous)).unwrap();
+		var launcher = Paths.join([sdk, "bin", HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]);
+		var running = [for (command in commands) ProcessStatus.start(launcher, command, root)];
+		// Every one's output is read from the start: one may wait for a lock another holds, which must not stall on a full pipe.
+		var captures = [for (process in running) new ChildCapture(process)];
 		var failures:Array<String> = [];
 		for (index in 0...running.length) {
-			var process = running[index],
-				output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
-					+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
-				status = ProcessStatus.wait(process);
-			process.close();
-			if (status != 0)
-				failures.push('haxeon ${commands[index].join(" ")} exited with $status:\n$output');
+			var capture = captures[index];
+			var status = switch capture.finish() {
+				case Ok(exited): exited.describe();
+				case Err(error): error.describe();
+			};
+			var output = capture.outputBytes().toString() + capture.errorBytes().toString();
+			running[index].close();
+			if (status != "exit code 0")
+				failures.push('haxeon ${commands[index].join(" ")} ended with $status:\n$output');
 		}
 		expect(failures.length == 0, failures.join("\n"));
 	}

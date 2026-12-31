@@ -7,9 +7,9 @@ import compiler.core.Paths;
 import compiler.core.TextDigest;
 import platform.HostFiles;
 import platform.HostSystem;
-import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
 import std.fs.Files;
+import std.process.Environment;
 import std.text.StringBuilder;
 import std.text.TextCursor;
 
@@ -454,7 +454,7 @@ class ActionFingerprint {
 			"SDKROOT",
 			"MACOSX_DEPLOYMENT_TARGET"
 		]) {
-			var value = ProcessRunner.environmentValue(name);
+			var value = Environment.variable(name);
 			if (value != null)
 				fields.add('inherited:$name=$value');
 		}
@@ -574,10 +574,10 @@ class ActionFingerprint {
 	static function resolveTool(command:String):String {
 		if (Paths.isAbsolute(command) || command.contains("/") || command.contains("\\"))
 			return HostFiles.exists(command) ? HostFiles.fullPath(command) : command;
-		var path = ProcessRunner.environmentValue("PATH");
+		var path = Environment.variable("PATH");
 		if (path == null)
 			return command;
-		var extensions = ProcessRunner.environmentValue("PATHEXT"),
+		var extensions = Environment.variable("PATHEXT"),
 			suffixes = HostSystem.isWindows()
 				? [""].concat((extensions == null ? ".COM;.EXE;.BAT;.CMD" : extensions).split(";")) : [""];
 		for (directory in path.split(HostSystem.isWindows() ? ";" : ":"))

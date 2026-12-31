@@ -1,7 +1,6 @@
 package compiler.ffi;
 
 import compiler.core.InternalError;
-import std.process.ChildCapture;
 import std.process.Command;
 
 typedef ProcessCaptureResult = {
@@ -21,35 +20,20 @@ class ProcessOutputCapture {
 			throw new InternalError("Process stderr limit cannot be negative");
 		if (timeoutSeconds != null && timeoutSeconds <= 0)
 			throw new InternalError("Process timeout must be positive");
-		var process = switch new Command(command).args(arguments).stdin(Pipe).stdout(Pipe).stderr(Pipe).spawn() {
-			case Ok(child): child;
+		var launch = new Command(command).args(arguments);
+		var captured = switch launch.capture(timeoutSeconds ?? -1.0, stderrLimit ?? -1) {
+			case Ok(captured): captured;
 			case Err(error): throw Exception('Process creation failure : $command: ${error.describe()}');
 		};
-		var captured = new ChildCapture(process, timeoutSeconds ?? -1.0, stderrLimit ?? -1);
-		var exitCode = 0, timedOut = false;
-		switch captured.finish() {
-			case Ok(Exited(code)):
-				exitCode = code;
-			case Ok(Signaled(signal)):
-				exitCode = 128 + signal;
-			case Err(TimedOut):
-				timedOut = true;
-			case Err(error):
-				process.close();
-				throw Exception("Process wait failure : " + error.describe());
-		}
-		process.close();
-
-		if (timedOut)
-			throw new InternalError('Process "$command" timed out after $timeoutSeconds seconds');
-		if (captured.outputFailure != null)
-			throw new InternalError('Could not read stdout from "$command": ${captured.outputFailure}');
-		if (captured.errorFailure != null)
-			throw new InternalError('Could not read stderr from "$command": ${captured.errorFailure}');
+		var exitCode = switch captured.outcome {
+			case Ok(status): status.exitCode();
+			case Err(TimedOut): throw new InternalError('Process "$command" timed out after $timeoutSeconds seconds');
+			case Err(error): throw new InternalError('Could not capture the output of "$command": ${error.describe()}');
+		};
 		return {
-			stdout: captured.outputBytes().toString(),
-			stderr: captured.errorBytes().toString(),
-			stderrTruncated: captured.errorTruncated,
+			stdout: captured.stdout.toString(),
+			stderr: captured.stderr.toString(),
+			stderrTruncated: captured.stderrTruncated,
 			exitCode: exitCode
 		};
 	}

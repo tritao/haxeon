@@ -5,7 +5,6 @@ import compiler.core.Paths;
 import compiler.core.TextDigest;
 import platform.HostFiles;
 import platform.HostSystem;
-import platform.ProcessRunner;
 import platform.TargetLayout;
 import platform.UserCache;
 import project.ResolvedPackage;
@@ -131,7 +130,7 @@ class NativeCache {
 	static function toolchainEnvironment():Array<String>
 		return [
 			for (name in toolchainEnvVars)
-				name + "=" + '${ProcessRunner.environmentValue(name)}'
+				name + "=" + '${Environment.variable(name)}'
 		];
 
 	/**

@@ -456,10 +456,10 @@ class CliBuildCommands {
 			// On Windows the app finds its libraries through PATH, but builds choose their compiler worker by a fingerprint
 			// that includes PATH. Rebuilds keep the PATH the first build had, so they reach the same worker and its module
 			// identity, and a live app can be patched instead of reloaded.
-			var buildPath = environmentCopy("PATH");
+			var buildPath = Environment.variable("PATH");
 			if (libraryPath != null)
 				Environment.setVariable(libraryPath.name, libraryPath.value);
-			var runPath = environmentCopy("PATH");
+			var runPath = Environment.variable("PATH");
 			if (options.watch) {
 				var liveHost:Null<String> = null;
 				// The live host inherits these so it matches the CLI's strict-live and colour choices.
@@ -947,14 +947,5 @@ class CliBuildCommands {
 		if (existing != null && !existing.isEmpty())
 			directories.push(existing);
 		return {name: variable, value: directories.join(HostSystem.isWindows() ? ";" : ":")};
-	}
-
-	/**
-		A variable's value that stays valid after the variable is set again. On HashLink for Windows, Environment.variable returns a
-		String over the C runtime's own copy of the value, which Sys.putEnv frees.
-	 **/
-	static function environmentCopy(name:String):Null<String> {
-		var value = Environment.variable(name);
-		return value == null ? null : std.bytes.Bytes.ofString(value).toString();
 	}
 }

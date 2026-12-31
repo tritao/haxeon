@@ -1,69 +1,27 @@
 package platform;
 
 import compiler.core.InternalError;
-import compiler.core.Paths;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
-import std.fs.Files;
-import std.io.Reader;
 import std.io.Stdio;
 import std.io.Writer;
 import std.process.Child;
-import std.process.ChildCapture;
+import std.process.ChildOutput;
+import std.process.Command;
 import std.process.Environment;
-import std.thread.Mutex;
-import std.thread.Semaphore;
-import std.thread.Thread;
+import std.process.PipePump;
 
 /** The only build-layer boundary that starts external processes. */
 class ProcessRunner {
 	static final emptyBytes = Bytes.alloc(0);
 
-	static final launchMutex = new Mutex();
-
-	/**
-	 * A copy of an environment variable, read while no launch is changing the environment. On HashLink for Windows,
-	 * Environment.variable returns a String over the C runtime's own copy of the value, which the next write of that variable
-	 * frees, and a launch sets its process's variables in this process while it starts it. Code that can run while
-	 * actions execute reads the environment through here.
-	 */
-	public static function environmentValue(name:String):Null<String> {
-		launchMutex.acquire();
-		var value:Null<String> = null;
-		try {
-			value = copyOf(Environment.variable(name));
-		} catch (error:Exception) {
-			launchMutex.release();
-			throw error;
-		}
-		launchMutex.release();
-		return value;
-	}
-
-	/**
-	 * Applies process-wide environment updates under the launch lock so concurrent child launches and
-	 * `environmentValue` reads never race with them.
-	 */
+	/** Sets each of `updates` in this process's environment, which the processes it starts afterwards inherit. */
 	public static function applyEnvironment(updates:Map<String, String>):Void {
-		if (updates == null)
-			return;
-		launchMutex.acquire();
-		try {
-			for (key in updates.keys()) {
-				var value = updates.get(key);
-				if (value != null && Environment.variable(key) != value)
-					Environment.setVariable(key, value);
-			}
-		} catch (error:Exception) {
-			launchMutex.release();
-			throw error;
-		}
-		launchMutex.release();
+		if (updates != null)
+			for (name => value in updates)
+				if (Environment.variable(name) != value)
+					Environment.setVariable(name, value);
 	}
-
-	/** A String with its own storage, so that it outlives the environment entry it was read from. */
-	static function copyOf(value:Null<String>):Null<String>
-		return value == null ? null : Bytes.ofString(value).toString();
 
 	/**
 	 * Runs a build step that otherwise has this process's standard streams (`ProcessStatus.run`). While progress goes to standard
@@ -77,58 +35,27 @@ class ProcessRunner {
 	public static function run(command:String, arguments:Array<String>, cwd:Null<String>,
 			environment:Map<String, String>,
 			forwardOutput:Bool = true):Int {
-		var oldEnvironment = new Map<String, Null<String>>(),
-			previousDirectory:Null<String> = null,
-			launched:Null<Child> = null;
-		launchMutex.acquire();
-		try {
-			// Read under the lock: another launch may have the process in its own working directory, and recording
-			// that one as "previous" would leave this process in a directory that is later deleted.
-			var currentDirectory = Files.workingDirectory().toString();
-			previousDirectory = currentDirectory;
-			if (cwd != null && cwd != "") {
-				var targetPath = HostFiles.fullPath(cwd),
-					previousPath = HostFiles.fullPath(currentDirectory);
-				if (targetPath == null || previousPath == null
-					|| Paths.normalize(targetPath) != Paths.normalize(previousPath))
-					_ = Files.setWorkingDirectory(cwd);
-			}
-			if (environment != null)
-				for (key => value in environment) {
-					oldEnvironment.set(key, copyOf(Environment.variable(key)));
-					Environment.setVariable(key, value);
-				}
-			launched = ProcessStatus.start(command, arguments);
-		} catch (error:Exception) {
-			restore(previousDirectory, oldEnvironment);
-			launchMutex.release();
+		var launched:Null<Child> = null;
+		try
+			launched = ProcessStatus.start(command, arguments, cwd, environment)
+		catch (error:Exception)
 			throw new InternalError('Could not start $command: ${error}');
-		}
-		restore(previousDirectory, oldEnvironment);
-		launchMutex.release();
-		if (launched == null)
-			throw new InternalError('Could not start $command');
-		var process:Child = launched;
+		var process:Child = launched ?? throw new InternalError('Could not start $command');
+		defer process.close();
 
 		// A quiet build keeps what its processes print with its other lines, which it shows only if the build fails.
 		var keep = forwardOutput && BuildOutput.capturing(),
 			keptOutput = new BytesBuffer(),
 			keptError = new BytesBuffer();
-		var readers = new Semaphore();
-		Thread.spawn("haxeon.process.stdout", () -> {
-			copyOutput(ProcessStatus.output(process), keep ? keptOutput : null,
-				!keep && forwardOutput ? BuildOutput.progress() : null);
-			readers.release();
-		});
-		Thread.spawn("haxeon.process.stderr", () -> {
-			copyOutput(ProcessStatus.errors(process), keep ? keptError : null,
-				!keep && forwardOutput ? Stdio.stderr() : null);
-			readers.release();
-		});
+		var outputPump = copyOutput(process.stdout, keep ? keptOutput : null,
+			!keep && forwardOutput ? BuildOutput.progress() : null);
+		defer outputPump.stop();
+		var errorPump = copyOutput(process.stderr, keep ? keptError : null,
+			!keep && forwardOutput ? Stdio.stderr() : null);
+		defer errorPump.stop();
 		var status = ProcessStatus.wait(process);
-		readers.acquire();
-		readers.acquire();
-		process.close();
+		outputPump.join();
+		errorPump.join();
 		if (keep) {
 			keepText(keptOutput, false);
 			keepText(keptError, true);
@@ -137,7 +64,7 @@ class ProcessRunner {
 	}
 
 	/**
-	 * Starts `command` and captures stdout and stderr separately while draining both streams concurrently.
+	 * Runs `command` to its end and captures stdout and stderr separately, draining both as they come.
 	 * When `arguments` is null the command line runs through the system shell (`cmd /C` on Windows).
 	 * With `timeoutSeconds > 0`, a child that does not finish in time is killed and reported with `timedOut = true` and status 124.
 	 */
@@ -149,64 +76,40 @@ class ProcessRunner {
 				timedOut:Bool,
 				error:Null<String>
 			} {
-		var process:Null<Child> = null,
-			previousDirectory:Null<String> = null;
-		launchMutex.acquire();
+		var failure = "";
 		try {
-			var currentDirectory = Files.workingDirectory().toString();
-			previousDirectory = currentDirectory;
-			if (cwd != null && cwd != "") {
-				var targetPath = HostFiles.fullPath(cwd),
-					previousPath = HostFiles.fullPath(currentDirectory);
-				if (targetPath == null || previousPath == null
-					|| Paths.normalize(targetPath) != Paths.normalize(previousPath))
-					_ = Files.setWorkingDirectory(cwd);
+			var launch = arguments == null ? Command.shell(command) : new Command(command).args(arguments);
+			ProcessStatus.configure(launch, cwd, null);
+			switch launch.capture(timeoutSeconds != null && timeoutSeconds > 0 ? timeoutSeconds : -1.0) {
+				case Ok(captured):
+					var status = 1, timedOut = false;
+					switch captured.outcome {
+						case Ok(exited):
+							status = exited.exitCode();
+						case Err(TimedOut):
+							status = 124;
+							timedOut = true;
+						case Err(_):
+					}
+					return {
+						status: status,
+						stdout: captured.stdout,
+						stderr: captured.stderr,
+						timedOut: timedOut,
+						error: timedOut ? 'Timed out after ${timeoutSeconds}s running $command' : null
+					};
+				case Err(error):
+					failure = 'Process creation failure : $command: ${error.describe()}';
 			}
-			process = ProcessStatus.start(command, arguments);
 		} catch (error:Exception) {
-			restoreDirectory(previousDirectory);
-			launchMutex.release();
-			return {
-				status: 127,
-				stdout: emptyBytes,
-				stderr: emptyBytes,
-				timedOut: false,
-				error: '$error'
-			};
+			failure = '$error';
 		}
-		restoreDirectory(previousDirectory);
-		launchMutex.release();
-		if (process == null)
-			return {
-				status: 127,
-				stdout: emptyBytes,
-				stderr: emptyBytes,
-				timedOut: false,
-				error: 'Could not start $command'
-			};
-		var child:Child = process;
-
-		var captured = new ChildCapture(child,
-			timeoutSeconds != null && timeoutSeconds > 0 ? timeoutSeconds : -1.0),
-			timedOut = false,
-			status = 1;
-		switch captured.finish() {
-			case Ok(_):
-				status = ProcessStatus.wait(child);
-			case Err(TimedOut):
-				status = 124;
-				timedOut = true;
-			case Err(_):
-		}
-		try
-			child.close()
-		catch (_:Exception) {}
 		return {
-			status: status,
-			stdout: captured.outputBytes(),
-			stderr: captured.errorBytes(),
-			timedOut: timedOut,
-			error: timedOut ? 'Timed out after ${timeoutSeconds}s running $command' : null
+			status: 127,
+			stdout: emptyBytes,
+			stderr: emptyBytes,
+			timedOut: false,
+			error: failure
 		};
 	}
 
@@ -223,33 +126,6 @@ class ProcessRunner {
 		return {status: result.status, output: stderr.isEmpty() ? stdout : stdout + stderr};
 	}
 
-	static function restoreDirectory(previousDirectory:Null<String>):Void {
-		if (previousDirectory == null || previousDirectory == "")
-			return;
-		try {
-			var currentPath:Null<String> = try HostFiles.fullPath(Files.workingDirectory().toString())
-				catch (_:Exception) null;
-			var previousPath:Null<String> = try HostFiles.fullPath(previousDirectory) catch (_:Exception) null;
-			if (currentPath == null || previousPath == null)
-				_ = Files.setWorkingDirectory(previousDirectory);
-			else if (Paths.normalize(currentPath) != Paths.normalize(previousPath))
-				_ = Files.setWorkingDirectory(previousDirectory);
-		} catch (_:Exception) {}
-	}
-
-	static function restore(previousDirectory:Null<String>, oldEnvironment:Map<String, Null<String>>):Void {
-		for (key in oldEnvironment.keys()) {
-			var previous = oldEnvironment.get(key);
-			try {
-				if (previous == null)
-					Environment.removeVariable(key);
-				else
-					Environment.setVariable(key, previous);
-			} catch (_:Exception) {}
-		}
-		restoreDirectory(previousDirectory);
-	}
-
 	/** Hands a kept stream to the build's output, which records it as it records its own lines. */
 	static function keepText(output:BytesBuffer, error:Bool):Void {
 		var text = output.getBytes().toString();
@@ -264,19 +140,14 @@ class ProcessRunner {
 	}
 
 	/**
-	 * Drains `input`: into `kept` while the build keeps its output, else to `output` (recording it for the listener) when
-	 * forwarding, else nowhere.
+	 * Drains `input` as it fills: into `kept` while the build keeps its output, else to `output` (recording it for the
+	 * listener) when forwarding, else nowhere. A failure to pass it on does not stop the draining, which the child would
+	 * stall on.
 	 */
-	static function copyOutput(input:Reader, kept:Null<BytesBuffer>, output:Null<Writer>):Void {
-		try {
-			var bytes = Bytes.alloc(8192);
-			while (true) {
-				var count = switch input.read(bytes, 0, bytes.length) {
-					case Ok(count): count;
-					case Err(_): 0;
-				}
-				if (count <= 0)
-					break;
+	static function copyOutput(input:Null<ChildOutput>, kept:Null<BytesBuffer>, output:Null<Writer>):PipePump {
+		var stream = input ?? throw new InternalError("A child's output is not piped");
+		return new PipePump(stream, (bytes, count) -> {
+			try {
 				if (kept != null)
 					kept.addBytes(bytes, 0, count);
 				else if (output != null) {
@@ -284,8 +155,8 @@ class ProcessRunner {
 					HostFiles.written(output.flush());
 					OutputCapture.recordBytes(bytes, 0, count);
 				}
-			}
-		} catch (_:Exception) {}
+			} catch (_:Exception) {}
+		}, _ -> {});
 	}
 
 }

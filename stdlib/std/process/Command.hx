@@ -8,8 +8,8 @@ import std.process.ChildNatives;
 
 /**
  * A program to run, set up before it starts: its arguments, working directory, environment and standard streams.
- * `spawn` starts it and answers the `Child`; `output` runs it to its end and answers what it wrote; `status` runs it
- * to its end with this program's streams. A command can be run any number of times.
+ * `spawn` starts it and answers the `Child`; `output` runs it to its end and answers what it wrote, and `capture` does so
+ * keeping that on a timeout too; `status` runs it to its end with this program's streams. A command can be run any number of times.
  *
  * The program is a path, or a name looked up on the `PATH` in its order (on Windows with each `PATHEXT` extension,
  * and not in System32 first as Windows itself looks). Its arguments reach it exactly as given, each as one argument,
@@ -140,6 +140,17 @@ class Command {
 	public function output(timeoutSeconds:Float = -1):Result<ProcessOutput, ProcessError> {
 		scoped var child = try start(inputMode ?? Discard, outputMode ?? Pipe, errorMode ?? Pipe);
 		return child.waitForOutput(timeoutSeconds);
+	}
+
+	/**
+	 * Runs the program as `output` does, but answers what it wrote even when the time runs out or a stream cannot be read:
+	 * the answer's `outcome` says how it ended, and the program is then ended. `Err` only when it could not be started. See
+	 * `Child.capture` for `errorLimit` and `drainSeconds`.
+	 */
+	public function capture(timeoutSeconds:Float = -1, errorLimit:Int = -1,
+			drainSeconds:Float = 2.0):Result<CapturedOutput, ProcessError> {
+		scoped var child = try start(inputMode ?? Discard, outputMode ?? Pipe, errorMode ?? Pipe);
+		return Ok(child.capture(timeoutSeconds, errorLimit, drainSeconds));
 	}
 
 	/**

@@ -233,6 +233,13 @@ HX_INTERNAL vbyte *hx_platform_argument( vstring *value, char **owned );
 /* A String of text the system gave back, in its encoding (UTF-16 on Windows, UTF-8 elsewhere). */
 HX_INTERNAL vstring *hx_string_from_platform( vbyte *value );
 
+#if !defined(_WIN32)
+/* Holds off std.process.Environment's writes while native code reads `environ` (system.c). Do not allocate on the
+   collector's heap while holding it. */
+HX_INTERNAL void hx_environment_lock_shared( void );
+HX_INTERNAL void hx_environment_unlock_shared( void );
+#endif
+
 /* Grows a directory listing's array to hold `needed` entries, of which `used` are filled (files.c). */
 HX_INTERNAL void hx_directory_entries_reserve( varray **array, vstring ***current, int *capacity, int needed,
 	int used );

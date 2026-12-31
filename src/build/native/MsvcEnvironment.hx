@@ -5,6 +5,7 @@ import platform.HostFiles;
 import platform.ProcessRunner;
 import platform.Target.TargetArch;
 import std.bytes.Bytes;
+import std.process.Environment;
 import std.text.StringBuilder;
 
 /**
@@ -71,22 +72,22 @@ class MsvcEnvironment {
 
 	/** The machine's architecture, also from a 32-bit process, which Windows tells through PROCESSOR_ARCHITEW6432. */
 	static function hostArch():TargetArch {
-		var wow = ProcessRunner.environmentValue("PROCESSOR_ARCHITEW6432"),
-			name = wow != null ? wow : ProcessRunner.environmentValue("PROCESSOR_ARCHITECTURE");
+		var wow = Environment.variable("PROCESSOR_ARCHITEW6432"),
+			name = wow != null ? wow : Environment.variable("PROCESSOR_ARCHITECTURE");
 		return name == "ARM64" ? TargetArch.Arm64 : name == "x86" ? TargetArch.X86 : TargetArch.X64;
 	}
 
 	/** Whether this process already has a developer environment for the host and target. */
 	static function active(tools:MsvcToolset):Bool
-		return ProcessRunner.environmentValue("VCINSTALLDIR") != null
-			&& lower(ProcessRunner.environmentValue("VSCMD_ARG_TGT_ARCH")) == tools.targetName
-			&& lower(ProcessRunner.environmentValue("VSCMD_ARG_HOST_ARCH")) == tools.hostName;
+		return Environment.variable("VCINSTALLDIR") != null
+			&& lower(Environment.variable("VSCMD_ARG_TGT_ARCH")) == tools.targetName
+			&& lower(Environment.variable("VSCMD_ARG_HOST_ARCH")) == tools.hostName;
 
 	static function lower(value:Null<String>):Null<String>
 		return value == null ? null : value.toLowerCase();
 
 	static function load(tools:MsvcToolset):Bool {
-		var programs = ProcessRunner.environmentValue("ProgramFiles(x86)");
+		var programs = Environment.variable("ProgramFiles(x86)");
 		if (programs == null)
 			return false;
 		var vswhere = Paths.join([programs, "Microsoft Visual Studio", "Installer", "vswhere.exe"]);

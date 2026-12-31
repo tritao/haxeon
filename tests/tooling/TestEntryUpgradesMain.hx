@@ -5,7 +5,7 @@ import compiler.core.UsageError;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import platform.HostFiles;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import platform.Target;
 import project.ProjectDiscovery;
 import project.Sdk;
@@ -178,12 +178,8 @@ class TestEntryUpgradesMain {
 	}
 
 	static function runProcess(program:String, args:Array<String>):{code:Int, output:String} {
-		var process = ProcessStatus.start(program, args),
-			stdout = ProcessStatus.readAll(ProcessStatus.output(process)).toString(),
-			stderr = ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
-			code = ProcessStatus.wait(process) ?? -1;
-		process.close();
-		return {code: code, output: (stdout + stderr).split("\r\n").join("\n")};
+		var result = ProcessRunner.capture(program, args);
+		return {code: result.status, output: result.output.split("\r\n").join("\n")};
 	}
 
 	static function expect(condition:Bool, message:String):Void

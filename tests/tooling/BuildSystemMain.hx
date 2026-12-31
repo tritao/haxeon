@@ -826,7 +826,7 @@ class BuildSystemMain {
 	static function testLaunchEnvironmentCopies():Void {
 		var name = "HAXEON_TEST_LAUNCH_ENVIRONMENT", restore = NamedMains.keeping([name]);
 		Environment.setVariable(name, "original value");
-		var saved = ProcessRunner.environmentValue(name);
+		var saved = Environment.variable(name);
 		Environment.setVariable(name, "a replacement long enough to need new storage for the variable");
 		expect(saved == "original value",
 			'a value read through ProcessRunner should outlive the variable being set again, got "$saved"');
@@ -837,7 +837,7 @@ class BuildSystemMain {
 				windows ? ["--version"] : ["-c", "exit 0"], null, [name => "launch override"],
 				false);
 		expect(status == 0, 'the launch should succeed, got $status');
-		expect(ProcessRunner.environmentValue(name) == "original value",
+		expect(Environment.variable(name) == "original value",
 			"a launch should restore the variable it overrode");
 		restore();
 	}

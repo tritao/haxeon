@@ -3,7 +3,7 @@ import compiler.core.Paths;
 import driver.NamedMains;
 import platform.HostFiles;
 import platform.HostSystem;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import runtime.SystemRandom;
 import std.fs.FileTree;
 import std.process.Environment;
@@ -134,16 +134,14 @@ class WorkspaceCheckMain {
 
 	/** Runs `haxeon workspace check` on the workspace and returns what it printed, which must hold each of `fragments`. */
 	function expect(arguments:Array<String>, status:Int, fragments:Array<String>):String {
-		var process = ProcessStatus.start(Paths.join([
+		var result = ProcessRunner.capture(Paths.join([
 			Needed.present(Environment.variable("HAXEON_SDK"), "HAXEON_SDK"),
 			"bin",
 			HostSystem.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]),
 			["workspace", "check", "--workspace", Paths.join([root, "demo.workspace.toml"])].concat(arguments)),
-			output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
-				+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
-			exited = ProcessStatus.wait(process);
-		process.close();
+			output = result.output,
+			exited = result.status;
 		var missing = [for (fragment in fragments) if (!output.contains(fragment)) '"$fragment"'];
 		if (exited != status || missing.length > 0)
 			throw 'haxeon workspace check ${arguments.join(" ")}: expected status $status and ${missing.join(", ")}, got $exited and:\n$output';
