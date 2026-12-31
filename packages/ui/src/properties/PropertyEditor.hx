@@ -18,7 +18,9 @@ import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
 
+import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
+import haxeon.ui.LayoutStyle.LayoutDistribution;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
@@ -88,6 +90,9 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	/** A numeric field with an inset unit suffix reserves room for both digits and the unit badge. */
 	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final UnitInputStyle:LayoutStyle = makeInputStyle(88.0);
+	/** A compact axis field inside an inline vector row (e.g. Position X/Y or Size W/H/D). */
+	@:processWide("a template, only ever read: whoever shows it copies it")
+	static final InlineAxisInputStyle:LayoutStyle = makeInlineAxisInputStyle();
 	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final NumericRowStyle:LayoutStyle = makeNumericRowStyle();
 	static final UnitTextStyle = TextStyleOverride.paragraph(TextWrap.None);
@@ -95,6 +100,12 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	static function makeInputStyle(min:Float):LayoutStyle {
 		var result = LayoutStyle();
 		result.width = LayoutAxis.grow(min);
+		return result;
+	}
+
+	static function makeInlineAxisInputStyle():LayoutStyle {
+		var result = LayoutStyle();
+		result.width = LayoutAxis.grow(76.0, 0.0, 1.0, 0.0);
 		return result;
 	}
 
@@ -188,18 +199,44 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 		var state = rowsOf(own);
 		var children:Array<Keyed> = [];
 		var categoryKeys:Map<String, Bool> = Map();
-		for (shared in descriptors) {
-			var descriptor = shared.value;
+		var index = 0;
+		while (index < descriptors.length) {
+			var descriptor = descriptors[index].value;
 			var category = descriptor.category;
 			if (showCategories && !category.isEmpty() && !categoryKeys.exists(category)) {
 				categoryKeys.set(category, true);
 				children.push(Keyed("category:" + category, Text(category)));
 			}
+			var groupName = descriptor.inlineGroup;
+			if (groupName != null && !groupName.isEmpty() && isInlineGroupCandidate(descriptor)) {
+				var members:Array<PropertyDescriptor> = [descriptor];
+				var next = index + 1;
+				while (next < descriptors.length) {
+					var candidate = descriptors[next].value;
+					if (candidate.inlineGroup == groupName && candidate.category == category
+						&& isInlineGroupCandidate(candidate)) {
+						members.push(candidate);
+						next++;
+					} else {
+						break;
+					}
+				}
+				if (members.length >= 2) {
+					children.push(Keyed("group:" + groupName + ":" + descriptor.id,
+						PropertyEditorInlineGroup(this, state, groupName, members)));
+					index = next;
+					continue;
+				}
+			}
 			// Each build describes the rows with the current options; a row whose inputs are unchanged keeps its body.
 			children.push(Keyed("property:" + descriptor.id, PropertyEditorRow(this, state, descriptor)));
+			index++;
 		}
 		return Column(children, style).build(context);
 	}
+
+	static inline function isInlineGroupCandidate(descriptor:PropertyDescriptor):Bool
+		return descriptor.type == PropertyType.Int || descriptor.type == PropertyType.Float;
 
 	/** The row's visible label, which also names its control for assistive technology. */
 	public static function accessibleName(descriptor:PropertyDescriptor):String return descriptor.unit
@@ -389,6 +426,78 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			trailing: trailingUnit);
 	}
 
+	@:allow(haxeon.ui.properties)
+	function inlineAxisField(context:BuildContext,
+			state:PropertyEditorState,
+			descriptor:PropertyDescriptor,
+			value:PropertyValue,
+			showTrailingUnit:Bool):View {
+		var writable = enabled && !descriptor.readOnly && state.rowState(descriptor).pending == null;
+		var axis = descriptor.inlineAxis ?? descriptor.label;
+		var tokens = context.theme.tokens;
+		var axisColor = axisTextColor(axis, tokens);
+		var pipColor = axisPipColor(axis, tokens);
+		var number:Null<Float> = switch value {
+			case PropertyValue.Int(data): data;
+			case PropertyValue.Float(data): data;
+			default: null;
+		};
+		var leadingView:View = if (writable && number != null) {
+			NumericScrubUnit(axis, number, descriptor.type == PropertyType.Int,
+				descriptor.step ?? (descriptor.type == PropertyType.Int ? 1.0 : 0.1),
+				descriptor.minimum, descriptor.maximum, next -> {
+					var coalesceKey = "scrub:" + descriptor.id;
+					if (descriptor.type == PropertyType.Int) {
+						state.applyValue(context, descriptor, PropertyValue.Int(next.round().toInt()), coalesceKey);
+					} else {
+						var clean = (next * 10000.0).round() / 10000.0;
+						state.applyValue(context, descriptor, PropertyValue.Float(clean), coalesceKey);
+					}
+				}, axisColor, pipColor);
+		} else {
+			axisChipContent(axis, axisColor, pipColor);
+		};
+		var unit = descriptor.unit;
+		var trailingView:Null<View> = (showTrailingUnit && unit != null && !unit.isEmpty())
+			? Text(unit, null, tokens.textSecondary, UnitTextStyle, TextRole.Caption) : null;
+		return TextField(state.draftOrValue(descriptor, value), next -> state.setDraft(descriptor, next),
+			InlineAxisInputStyle, accessibleName(descriptor),
+			placeholder: isMixed(value) ? "Mixed" : null,
+			enabled: writable,
+			classes: [InputClass],
+			onSubmit: next -> state.commitText(context, descriptor, next),
+			leading: leadingView,
+			trailing: trailingView);
+	}
+
+	@:allow(haxeon.ui.properties)
+	static function axisChipContent(label:String, textColor:Color, pipColor:Null<Color>):View {
+		var labelView = Text(label, null, textColor, UnitTextStyle, TextRole.Caption);
+		if (pipColor == null) return labelView;
+		return Row([
+			Keyed("pip", Box(LayoutAxis.fixed(3.0), LayoutAxis.fixed(13.0), pipColor, 1.5)),
+			Keyed("axis", labelView)
+		], LayoutStyle {childGap = 4.0, childAlignY = LayoutAlignmentY.Center});
+	}
+
+	static function axisTextColor(axis:String, tokens:ThemeTokens):Color {
+		return switch axis.toUpperCase() {
+			case "X" | "W" | "R": tokens.danger;
+			case "Y" | "H" | "G": tokens.success;
+			case "Z" | "D" | "B": tokens.isDark ? tokens.info : tokens.accent;
+			default: tokens.textSecondary;
+		};
+	}
+
+	static function axisPipColor(axis:String, tokens:ThemeTokens):Color {
+		return switch axis.toUpperCase() {
+			case "X" | "W" | "R": Color.rgba(0.86, 0.29, 0.29, 1.0);
+			case "Y" | "H" | "G": Color.rgba(0.18, 0.67, 0.39, 1.0);
+			case "Z" | "D" | "B": Color.rgba(0.24, 0.52, 0.94, 1.0);
+			default: tokens.borderStrong;
+		};
+	}
+
 	static function isMixed(value:PropertyValue):Bool {
 		var result = false;
 		switch (value) {
@@ -431,11 +540,15 @@ private struct NumericScrubUnit implements Stateful<NumericScrubState> implement
 	static final UnitTextStyle = TextStyleOverride.paragraph(TextWrap.None);
 
 	public final onScrub:haxeon.ui.core.Handler<(Float) -> Void>;
+	public final labelColor:Null<Color>;
+	public final pipColor:Null<Color>;
 
 	public function new(public final unit:String, public final value:Float, public final integer:Bool,
 			public final step:Float, public final minimum:Null<Float>, public final maximum:Null<Float>,
-			escaping onScrub:(Float) -> Void) {
+			escaping onScrub:(Float) -> Void, ?labelColor:Color, ?pipColor:Color) {
 		this.onScrub = haxeon.ui.core.Handler(onScrub);
+		this.labelColor = labelColor;
+		this.pipColor = pipColor;
 	}
 
 	public function kind():StyleType return Kind;
@@ -445,7 +558,7 @@ private struct NumericScrubUnit implements Stateful<NumericScrubState> implement
 	public function updateState(state:NumericScrubState):Void {}
 
 	public function body(context:BuildContext, state:NumericScrubState):ViewRoot {
-		var label = Text(unit, null, context.theme.tokens.textSecondary, UnitTextStyle, TextRole.Caption);
+		var label = PropertyEditor.axisChipContent(unit, labelColor ?? context.theme.tokens.textSecondary, pipColor);
 		var modifier = RootModifier();
 		modifier.hitTestSelf = true;
 		modifier.on(UiEventKind.PointerDown, event -> {
@@ -491,6 +604,114 @@ private struct NumericScrubUnit implements Stateful<NumericScrubState> implement
 		modifier.on(UiEventKind.PointerUp, finish);
 		modifier.on(UiEventKind.PointerCancel, finish);
 		return context.build(label, modifier);
+	}
+}
+
+/**
+ * Compact multi-axis row for consecutive numeric descriptors sharing an `inlineGroup` (e.g. Position X/Y or Size W/H/D).
+ */
+private struct PropertyEditorInlineGroup implements Component implements Equatable {
+	public static final Kind = StyleType("property-editor-inline-group");
+
+	@:processWide("a template, only ever read: whoever shows it copies it")
+	static final GroupStyle:LayoutStyle = makeGroupStyle();
+	@:processWide("a template, only ever read: whoever shows it copies it")
+	static final HeaderStyle:LayoutStyle = makeHeaderStyle();
+	@:processWide("a template, only ever read: whoever shows it copies it")
+	static final AxesRowStyle:LayoutStyle = makeAxesRowStyle();
+	static final UnitTextStyle = TextStyleOverride.paragraph(TextWrap.None);
+
+	static function makeGroupStyle():LayoutStyle {
+		var result = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.TopToBottom,
+			childGap = 4.0
+		};
+		return result;
+	}
+
+	static function makeHeaderStyle():LayoutStyle {
+		var result = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childDistribution = LayoutDistribution.SpaceBetween,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 6.0
+		};
+		return result;
+	}
+
+	static function makeAxesRowStyle():LayoutStyle {
+		var result = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 6.0
+		};
+		result.wrapMode = LayoutWrapMode.Wrap;
+		result.rowGap = 4.0;
+		return result;
+	}
+
+	public function new(final owner:PropertyEditor, final state:PropertyEditorState,
+			final groupLabel:String, final members:Array<PropertyDescriptor>) {}
+
+	public function kind():StyleType return Kind;
+
+	public function equals(other:PropertyEditorInlineGroup):Bool {
+		if (state != other.state || groupLabel != other.groupLabel || members.length != other.members.length
+			|| owner.registry != other.owner.registry || owner.enabled != other.owner.enabled
+			|| owner.stackedRows != other.owner.stackedRows || owner.searchQuery != other.owner.searchQuery) {
+			return false;
+		}
+		for (i in 0...members.length) {
+			if (members[i] != other.members[i]) return false;
+		}
+		return true;
+	}
+
+	public function body(context:BuildContext):ViewRoot {
+		var values = [for (descriptor in members) descriptor.readValue()];
+		var sharedUnit:Null<String> = members[0].unit;
+		if (sharedUnit != null && sharedUnit.isEmpty()) sharedUnit = null;
+		if (sharedUnit != null) {
+			for (descriptor in members) {
+				if (descriptor.unit != sharedUnit) {
+					sharedUnit = null;
+					break;
+				}
+			}
+		}
+		var tokens = context.theme.tokens;
+		var headerChildren:Array<Keyed> = [
+			Keyed("label", haxeon.ui.widgets.text.HighlightedText(groupLabel, owner.searchQuery))
+		];
+		if (sharedUnit != null) {
+			headerChildren.push(Keyed("unit",
+				Text(sharedUnit, null, tokens.textSecondary, UnitTextStyle, TextRole.Caption)));
+		}
+		var axisViews:Array<Keyed> = [];
+		var errors:Array<Keyed> = [];
+		for (i in 0...members.length) {
+			var descriptor = members[i];
+			axisViews.push(Keyed(descriptor.id,
+				owner.inlineAxisField(context, state, descriptor, values[i], sharedUnit == null)));
+			var error = state.errorFor(descriptor.id);
+			if (error != null) {
+				errors.push(Keyed("error:" + descriptor.id,
+					Text(descriptor.label + ": " + error, LayoutStyle {width = LayoutAxis.grow()}, tokens.danger,
+						null, TextRole.Caption)));
+			}
+		}
+		var rows:Array<Keyed> = [
+			Keyed("header", Row(headerChildren, HeaderStyle)),
+			Keyed("axes", Row(axisViews, AxesRowStyle))
+		];
+		for (error in errors) rows.push(error);
+		return Column(rows, GroupStyle).build(context);
 	}
 }
 

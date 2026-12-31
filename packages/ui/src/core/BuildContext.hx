@@ -399,6 +399,9 @@ class BuildContext {
 		// its children still have a style parent.
 		var parent = inherit ? inheritedOrRoot() : null;
 		if (parent != null && kind == haxeon.ui.core.RenderNode.LayoutVisualKind.Box && localTextColor == null
+			&& parent.getNumber(StyleProperty.BorderWidth) == 0.0
+			&& parent.getColor(StyleProperty.ShadowColor).alpha == 0.0
+			&& parent.getDecorationsReadOnly() == null
 			&& !theme.styles.hasRulesForType(identity.type) && !styleSheet.hasRulesForType(identity.type)
 			&& (scopedSheets == null || !scopedSheets.hasRulesForType(identity.type))) {
 			var node = createResolvedNode(id, kind, haxeon.ui.NodeStyle.of(local));

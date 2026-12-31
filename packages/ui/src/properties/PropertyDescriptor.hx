@@ -56,6 +56,12 @@ class PropertyDescriptor {
 	/** The unit shown after the value, or null. */
 	public final unit:Null<String>;
 
+	/** Optional group heading shared by consecutive numeric descriptors rendered on one compact inline row (e.g. "Position", "Size"). */
+	public final inlineGroup:Null<String>;
+
+	/** Optional short axis tag rendered inside an inline-grouped field (e.g. "X", "Y", "Z", "W", "H", "D"). */
+	public final inlineAxis:Null<String>;
+
 	/** The default value, or null. */
 	public final defaultValue:Null<PropertyValue>;
 
@@ -101,6 +107,8 @@ class PropertyDescriptor {
 		this.maximum = config.maximum;
 		this.step = config.step;
 		this.unit = config.unit;
+		this.inlineGroup = config.inlineGroup;
+		this.inlineAxis = config.inlineAxis;
 		this.defaultValue = config.defaultValue;
 		this.options = config.options == null ? [] : config.options.copy();
 		this.read = read;
@@ -245,6 +253,12 @@ class PropertyDescriptorOptions {
 
 	/** The unit shown after the value. */
 	public var unit:Null<String>;
+
+	/** Optional group heading shared by consecutive numeric descriptors rendered on one compact inline row. */
+	public var inlineGroup:Null<String> = null;
+
+	/** Optional short axis tag rendered inside an inline-grouped field (e.g. "X", "Y", "Z"). */
+	public var inlineAxis:Null<String> = null;
 
 	/** The default value. */
 	public var defaultValue:Null<PropertyValue>;

@@ -3,6 +3,7 @@ import std.json.Json;
 import haxeon.ui.editing.EditorDocument;
 import haxeon.ui.properties.*;
 import haxeon.ui.properties.PropertyEditor;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.FontCollection;
 
@@ -252,7 +253,69 @@ class PropertyTests {
 
 	}
 
+	public static function checkInlineVectorGroups():Void {
+		var x = 1.0;
+		var y = 2.0;
+		var z = 3.0;
+		function axis(id:String, label:String, tag:String, read:() -> Float, write:(Float) -> Void):PropertyDescriptor {
+			var opts = new PropertyDescriptorOptions();
+			opts.category = "Transform";
+			opts.unit = "m";
+			opts.step = 0.1;
+			opts.inlineGroup = "Position";
+			opts.inlineAxis = tag;
+			return new PropertyDescriptor(id, label, PropertyType.Float, () -> PropertyValue.Float(read()),
+				(_, value) -> switch value {
+					case Float(v): write(v);
+					case Int(v): write(v);
+					default:
+				}, opts);
+		}
+		var descriptors = [
+			axis("pos-x", "Position X", "X", () -> x, v -> x = v),
+			axis("pos-y", "Position Y", "Y", () -> y, v -> y = v),
+			axis("pos-z", "Position Z", "Z", () -> z, v -> z = v)
+		];
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts);
+		defer ui.dispose();
+		var root = ui.submit(new PropertyEditor(descriptors, showCategories: false), new LayoutFrame(320.0, 120.0));
+		var fields:Array<RenderNode> = [];
+		var hasGroupHeader = false;
+		root.walk(node -> {
+			if (node.text == "Position") hasGroupHeader = true;
+			if (node.semantics != null && node.semantics.role == AccessibilityRole.TextField
+				&& node.semantics.label != null) {
+				fields.push(node);
+			}
+		});
+		check(hasGroupHeader, "Inline vector group renders its shared group header");
+		check(fields.length == 3 && fields[0].semantics?.label == "Position X (m)"
+			&& fields[1].semantics?.label == "Position Y (m)" && fields[2].semantics?.label == "Position Z (m)",
+			"Inline vector fields preserve exact per-axis accessible names");
+		var b0 = fields[0].resolved, b1 = fields[1].resolved, b2 = fields[2].resolved;
+		check(b0 != null && b1 != null && b2 != null
+			&& Math.abs(b0.y - b1.y) < 1.0 && Math.abs(b1.y - b2.y) < 1.0
+			&& b0.x < b1.x && b1.x < b2.x,
+			"Inline vector fields lay out horizontally on a single row");
+		var leadingBorderLeaked = false;
+		fields[0].walk(node -> {
+			if (node != fields[0] && node.computedStyle != null
+				&& node.computedStyle.getNumber(haxeon.ui.style.StyleProperty.BorderWidth) > 0.0) {
+				leadingBorderLeaked = true;
+			}
+		});
+		check(!leadingBorderLeaked, "Leading axis chip inside TextField does not inherit parent border");
+	}
+
 }
+
+#if !wasm
+@:test function inlineVectorGroups():Void
+	PropertyTests.checkInlineVectorGroups();
+#end
 
 @:test function asynchronousBindingAndHistory():Void
 	PropertyTests.checkAsynchronousBindingAndHistory();
