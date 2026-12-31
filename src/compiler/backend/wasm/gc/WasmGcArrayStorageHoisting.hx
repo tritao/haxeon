@@ -2,6 +2,7 @@ package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 
@@ -23,6 +24,9 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
  *
  * The length stays where it is, so bounds and null checks fail as before. Where the wrapper is null, or its storage is
  * not of the type, the local holds null, and an access in the loop traps as the cast or the field read would have.
+ *
+ * One function for each storage type does the guarded load, so that a loop pays a call for it rather than its body, and
+ * the loops of a function share one local for the storage of one wrapper: each loads it again before it reads it.
  */
 class WasmGcArrayStorageHoisting {
 	/** `wrapper` is the type every `Array` shares, or -1 for a module without arrays. */
@@ -32,12 +36,20 @@ class WasmGcArrayStorageHoisting {
 		var wrappers = wrapperTypes(module, wrapper),
 			failing = failingFunctions(module),
 			replacing = replacingFunctions(module, wrappers, failing),
-			importCount = module.imports.length;
+			importCount = module.imports.length,
+			// By storage type, the function that loads it, added with the first loop that wants it.
+			loaders:Map<Int, Int> = [];
+		function loader(storage:Int):Int {
+			var index = loaders.get(storage);
+			if (index == null)
+				loaders.set(storage, index = module.addFunction(loadFunction(wrapper, storage)));
+			return index;
+		}
 		for (index in 0...module.functions.length) {
 			var fn = module.functions[index];
 			if (fn.encodedBody != null)
 				continue;
-			var rewritten = hoist(fn, wrapper, wrappers, replacing, failing);
+			var rewritten = hoist(fn, wrapper, replacing, wrappers, failing, loader);
 			if (rewritten != null)
 				module.setFunction(importCount + index, rewritten);
 		}
@@ -161,10 +173,12 @@ class WasmGcArrayStorageHoisting {
 	}
 
 	/** `fn` with the storage loads of its loops hoisted, or null where there is none to hoist. */
-	static function hoist(fn:WasmFunction, wrapper:Int, wrappers:Map<Int, Bool>, replacing:Map<Int, Bool>,
-			failing:Map<Int, Bool>):Null<WasmFunction> {
+	static function hoist(fn:WasmFunction, wrapper:Int, replacing:Map<Int, Bool>, wrappers:Map<Int, Bool>,
+			failing:Map<Int, Bool>, loader:(Int) -> Int):Null<WasmFunction> {
 		var body = fn.body, ends = blockEnds(body), parameters = fn.type.parameters.length;
 		var locals = fn.locals.copy(), preheaders:Map<Int, Array<WasmInstruction>> = [], reads:Map<Int, Int> = [];
+		// By wrapper local and storage type, the local that holds the storage.
+		var storages:Map<String, Int> = [];
 		for (start in 0...body.length) {
 			switch body[start] {
 				case Loop(_):
@@ -188,7 +202,7 @@ class WasmGcArrayStorageHoisting {
 			}
 			if (!keeps)
 				continue;
-			var hoisted:Map<String, Int> = [], preheader:Array<WasmInstruction> = [];
+			var loaded:Map<String, Bool> = [], preheader:Array<WasmInstruction> = [];
 			for (position in start + 1...end - 2) {
 				if (reads.exists(position) || exits.exists(position))
 					continue;
@@ -202,12 +216,17 @@ class WasmGcArrayStorageHoisting {
 						};
 						if (!feedsAccess(body, position + 3, storage))
 							continue;
-						var key = '$array:$storage', local = hoisted.get(key);
+						var key = '$array:$storage', local = storages.get(key);
 						if (local == null) {
 							local = parameters + locals.length;
 							locals.push({type: Ref({nullable: true, heap: Type(storage)})});
-							hoisted.set(key, local);
-							load(preheader, array, wrapper, storage, local);
+							storages.set(key, local);
+						}
+						if (!loaded.exists(key)) {
+							loaded.set(key, true);
+							preheader.push(LocalGet(array));
+							preheader.push(Call(loader(storage)));
+							preheader.push(LocalSet(local));
 						}
 						reads.set(position, local);
 					default:
@@ -325,29 +344,27 @@ class WasmGcArrayStorageHoisting {
 			default: false;
 		};
 
-	/** Sets `local` to the storage of the wrapper in `array` as an array of type `storage`, or to null. */
-	static function load(into:Array<WasmInstruction>, array:Int, wrapper:Int, storage:Int, local:Int):Void {
+	/** The storage of the wrapper it is given as an array of type `storage`, or null. */
+	static function loadFunction(wrapper:Int, storage:Int):WasmFunction {
 		var data = WasmGcTypePlan.arrayDataFieldIndex(),
-			missing:Array<WasmInstruction> = [RefNull(None), LocalSet(local)];
-		into.push(LocalGet(array));
-		into.push(RefIsNull);
-		into.push(If(null));
-		for (instruction in missing)
-			into.push(instruction);
-		into.push(Else);
-		into.push(LocalGet(array));
-		into.push(StructGet(wrapper, data));
-		into.push(RefTest({nullable: false, heap: Type(storage)}));
-		into.push(If(null));
-		into.push(LocalGet(array));
-		into.push(StructGet(wrapper, data));
-		into.push(RefCast({nullable: false, heap: Type(storage)}));
-		into.push(LocalSet(local));
-		into.push(Else);
-		for (instruction in missing)
-			into.push(instruction);
-		into.push(End);
-		into.push(End);
+			missing:Array<WasmInstruction> = [RefNull(None), Return];
+		var body:Array<WasmInstruction> = [LocalGet(0), RefIsNull, If(null)].concat(missing).concat([
+			End,
+			LocalGet(0),
+			StructGet(wrapper, data),
+			RefTest({nullable: false, heap: Type(storage)}),
+			If(null),
+			LocalGet(0),
+			StructGet(wrapper, data),
+			RefCast({nullable: false, heap: Type(storage)}),
+			Return,
+			End
+		]).concat(missing);
+		var type:WasmFunctionType = {
+			parameters: [Ref({nullable: true, heap: Type(wrapper)})],
+			results: [Ref({nullable: true, heap: Type(storage)})]
+		};
+		return new WasmFunction('$$wasm-gc:array-storage:$storage', type, [], body);
 	}
 
 	/** For each block, loop, `if` or `try` in `body`, the position of its `end`. */

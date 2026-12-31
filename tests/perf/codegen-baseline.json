@@ -279,9 +279,10 @@
 			"why": "Encoded bytes of the largest single Wasm-GC function in closures (EMITTED_CENSUS)."
 		},
 		"codegen_closures_wasm_gc_max_locals": {
-			"value": 15,
+			"value": 18,
 			"tolerance_abs": 2,
-			"why": "Maximum locals in any single Wasm-GC function of closures (EMITTED_CENSUS)."
+			"why": "Maximum locals in any single Wasm-GC function of closures (EMITTED_CENSUS).",
+			"raise_reason": "release Wasm GC loads an array storage once before a loop (49b06486c7), one local for each hoisted array: Main.runWorkload has one, on top of the two it gained within tolerance after this value was recorded (17 already at 3eb3a76a64)"
 		},
 		"codegen_closures_runtime_ms": {
 			"value": 6.03,
@@ -346,10 +347,9 @@
 			"why": "Serialized release Wasm-GC module bytes for collections; deterministic across machines."
 		},
 		"codegen_collections_wasm_gc_max_bytes": {
-			"value": 2115,
+			"value": 1982,
 			"tolerance": 0.05,
-			"why": "Encoded bytes of the largest single Wasm-GC function in collections (EMITTED_CENSUS).",
-			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
+			"why": "Encoded bytes of the largest single Wasm-GC function in collections (EMITTED_CENSUS)."
 		},
 		"codegen_collections_wasm_gc_max_locals": {
 			"value": 20,
