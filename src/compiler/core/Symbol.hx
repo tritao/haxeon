@@ -1,5 +1,7 @@
 package compiler.core;
 
+import runtime.memory.MemoryFence;
+import std.Hashing;
 import std.thread.Mutex;
 
 /**
@@ -60,6 +62,12 @@ enum abstract SymbolId(Int) {
  * The first `FAST_SIZE` (4096) symbols live in a fixed flat array for single-load lock-free `nameOf`
  * lookups; symbols beyond `FAST_SIZE` live in fixed-size chunks that never move once allocated, so
  * `nameOf` never needs a lock once an id has been returned by `intern`.
+ *
+ * Finding a name met before (`intern`, `known`) takes no lock either. Each shard reads a `SymbolSlots` table whose size never
+ * changes and whose slots only go from empty to taken; a thread adding a name holds the shard's lock, and `MemoryFence` puts
+ * the name before the slot that gives its id, and a new table's slots before the table. A reader reaches each through what it
+ * read before (table, slot, name), an order every processor keeps, so it needs no fence of its own. A table that was replaced
+ * stays as it was for whoever still reads it, until the collector takes it.
  */
 @:threadSafe
 class SymbolTable {
@@ -107,12 +115,19 @@ class SymbolTable {
 	public static function intern(name:String):SymbolId {
 		if (name.isEmpty())
 			return SymbolId.NONE;
-		var shard = shardOf(name);
+		var shard = shardOf(name),
+			hash = SymbolSlots.hashOf(name),
+			existing = shard.table.find(name, hash);
+		return SymbolId.fromInt(existing >= 0 ? existing : add(shard, name, hash));
+	}
+
+	/** Numbers `name`, which `intern` did not find, unless another thread has since. */
+	static function add(shard:SymbolShard, name:String, hash:Int):Int {
 		shard.hold();
-		var existing = shard.byName.find(name);
+		var existing = shard.table.find(name, hash);
 		if (existing >= 0) {
 			shard.lock.release();
-			return SymbolId.fromInt(existing);
+			return existing;
 		}
 		allocLock.acquire();
 		var id = symbolCount;
@@ -122,6 +137,7 @@ class SymbolTable {
 			var overflowId = id - FAST_SIZE, ci = overflowId >> CHUNK_BITS;
 			var chunk = chunks[ci];
 			if (chunk == null) {
+				// This limit is well within the ids a slot of `SymbolSlots` holds.
 				if (ci >= chunks.length) {
 					allocLock.release();
 					shard.lock.release();
@@ -135,9 +151,9 @@ class SymbolTable {
 		}
 		symbolCount = id + 1;
 		allocLock.release();
-		shard.byName.add(name, id);
+		shard.add(hash, id);
 		shard.lock.release();
-		return SymbolId.fromInt(id);
+		return id;
 	}
 
 	/**
@@ -166,10 +182,7 @@ class SymbolTable {
 	public static function known(name:String):SymbolId {
 		if (name.isEmpty())
 			return SymbolId.NONE;
-		var shard = shardOf(name);
-		shard.hold();
-		var existing = shard.byName.find(name);
-		shard.lock.release();
+		var existing = shardOf(name).table.find(name, SymbolSlots.hashOf(name));
 		return existing >= 0 ? SymbolId.fromInt(existing) : SymbolId.NONE;
 	}
 
@@ -189,7 +202,7 @@ class SymbolTable {
 	/** Moves the tables names are found by out of the heap (`ColdArena`): called by a waiting server, when no other thread runs. */
 	public static function keepCold():Void
 		for (shard in shards)
-			shard.byName.keepCold();
+			shard.keepCold();
 
 	/** Number of interned symbols currently in the table, including `SymbolId.NONE` (`0`). */
 	public static function count():Int {
@@ -226,20 +239,112 @@ private class SymbolPairShard {
 	public function new() {}
 }
 
-/** Finds symbols by their names, which `SymbolTable` holds by id. */
-private class SymbolNames extends NameIndex {
-	function text(number:Int):String
-		return SymbolTable.nameOf(SymbolId.fromInt(number));
+/**
+ * The ids of a shard's names, by name: one Int per slot, 0 while empty, else the id plus 1 and, above it, eight bits of the name's
+ * hash, so nearly every other name is passed over without reading it. It is at most two thirds full, so a probe ends.
+ */
+private class SymbolSlots {
+	static inline final ID_BITS = 24;
+	static inline final ID_MASK = (1 << ID_BITS) - 1;
+
+	/** A power of two of them, never resized: a shard that needs more makes another table. */
+	final slots:IntColumn;
+
+	public function new(slots:IntColumn)
+		this.slots = slots;
+
+	public static function ofSize(size:Int):SymbolSlots {
+		var slots = new IntColumn();
+		slots.resize(size);
+		return new SymbolSlots(slots);
+	}
+
+	public static inline function hashOf(name:String):Int {
+		var mixed = Hashing.hash(name) * -1640531535;
+		return mixed ^ (mixed >>> 16);
+	}
+
+	/** The id of `name`, whose hash is `hash`, or -1. Takes no lock. */
+	public function find(name:String, hash:Int):Int {
+		var mask = slots.length - 1, at = hash & mask, tag = hash >>> ID_BITS;
+		while (true) {
+			var slot = slots[at];
+			if (slot == 0)
+				return -1;
+			if (slot >>> ID_BITS == tag) {
+				var id = (slot & ID_MASK) - 1;
+				if (SymbolTable.nameOf(SymbolId.fromInt(id)) == name)
+					return id;
+			}
+			at = at + 1 & mask;
+		}
+	}
+
+	/** Whether `count` names are all these slots take. */
+	public inline function isFull(count:Int):Bool
+		return (count + 1) * 3 > slots.length * 2;
+
+	/** Takes an empty slot for `id`, whose name has hash `hash`. */
+	public inline function add(hash:Int, id:Int):Void
+		put(hash & ~ID_MASK | id + 1, hash);
+
+	/** A table of twice the slots holding what this one does. */
+	public function grown():SymbolSlots {
+		var table = ofSize(slots.length << 1);
+		for (at in 0...slots.length) {
+			var slot = slots[at];
+			if (slot != 0)
+				table.put(slot, hashOf(SymbolTable.nameOf(SymbolId.fromInt((slot & ID_MASK) - 1))));
+		}
+		return table;
+	}
+
+	function put(slot:Int, hash:Int):Void {
+		var mask = slots.length - 1, at = hash & mask;
+		while (slots[at] != 0)
+			at = at + 1 & mask;
+		slots[at] = slot;
+	}
+
+	/** Moves the slots out of the heap (`ColdArena`), freeing the block they were in: only when no other thread runs. */
+	public inline function keepCold():Void
+		slots.keepCold();
 }
 
 private class SymbolShard {
+	static inline final FIRST_SLOTS = 16;
+
+	/** Held to add a name, not to find one. */
 	public final lock = new Mutex();
-	public final byName = new SymbolNames();
+
+	/** Read without `lock`; written, the table or its slots, only under it. */
+	public var table = SymbolSlots.ofSize(FIRST_SLOTS);
+
+	var count = 0;
 
 	public function new() {}
 
+	/** Gives `id`, whose name has hash `hash` and is already in the table of names, to the slots. The caller holds `lock`. */
+	public function add(hash:Int, id:Int):Void {
+		var next = table;
+		if (next.isFull(count)) {
+			next = next.grown();
+			next.add(hash, id);
+			MemoryFence.full();
+			table = next;
+		} else {
+			MemoryFence.full();
+			next.add(hash, id);
+		}
+		count++;
+	}
+
+	/** Moves the slots out of the heap, when no other thread runs. */
+	public inline function keepCold():Void
+		table.keepCold();
+
 	/**
-	 * Takes `lock`. A lookup holds it for one map read and the shards keep the workers apart, so it is nearly always free: taking it
+	 * Takes `lock`. It is held only to add a name and the shards keep the workers apart, so it is nearly always free: taking it
 	 * without waiting first skips what a wait tells the collector before and after.
 	 */
 	public inline function hold():Void
