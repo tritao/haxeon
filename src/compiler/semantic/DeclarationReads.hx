@@ -106,11 +106,41 @@ class DeclarationReads {
 	public function workerClone():DeclarationReads
 		return new DeclarationReads(facts, unitsOnly, true);
 
+	// Unit-only builds need a frame only once a helper, initializer or specialization is requested.
+	// Keep the logical nesting (and the name cache's frame identity) even for a unit with no edges.
+	final openFrames:Array<Bool> = [];
+	final emptyReads:Array<Int> = [];
+	var unitStamp = 0;
+
+	function beginFrame():Void {
+		if (unitsOnly) {
+			openFrames.push(false);
+			unitStamp++;
+		} else
+			openFrame();
+	}
+
+	function openFrame():Void {
+		if (isWorker)
+			workerBeginRecording();
+		else
+			database.beginRecording();
+	}
+
+	function endFrame():Array<Int> {
+		if (unitsOnly) {
+			unitStamp++;
+			if (openFrames.pop() == false)
+				return emptyReads;
+		}
+		return isWorker ? workerEndRecording() : database.endRecording();
+	}
+
 	/** The stamp of the database's frame on top (`QueryDatabase.frameStamp`). */
 	public var frameStamp(get, never):Int;
 
 	inline function get_frameStamp():Int
-		return if (isWorker) {
+		return if (unitsOnly) unitStamp else if (isWorker) {
 			var frames = workerFrames;
 			frames == null || frames.length < 3 ? 0 : frames[frames.length - 2];
 		} else database.frameStamp;
@@ -124,6 +154,10 @@ class DeclarationReads {
 	/** Records that the unit being typed read fact `id`. */
 	public inline function record(id:Int):Void
 		if (recordingUnits.length > 0) {
+			if (unitsOnly && !openFrames[openFrames.length - 1]) {
+				openFrames[openFrames.length - 1] = true;
+				openFrame();
+			}
 			if (isWorker)
 				workerRecord(id);
 			else
@@ -252,16 +286,13 @@ class DeclarationReads {
 	public function collect():Bool {
 		if (recordingUnits.length == 0)
 			return false;
-		if (isWorker)
-			workerBeginRecording();
-		else
-			database.beginRecording();
+		beginFrame();
 		return true;
 	}
 
 	/** Ends `collect`: what the resolution read, recorded for the unit being typed too. */
 	public function collected():Array<Int> {
-		var reads = isWorker ? workerEndRecording() : database.endRecording();
+		var reads = endFrame();
 		replay(reads, 0, reads.length);
 		return reads;
 	}
@@ -286,14 +317,14 @@ class DeclarationReads {
 						&& localAspects[id - parentFactCount] == (FactAspect.Unit:Int)
 						&& localNames[id - parentFactCount] == unit;
 				if (!isSelf)
-					workerRecord(id);
+					record(id);
 			}
 			return;
 		}
 		for (index in at...at + count) {
 			var id = reads[index];
 			if (facts.aspect(id) != FactAspect.Unit || facts.name(id) != unit)
-				database.record(facts, id);
+				record(id);
 		}
 	}
 
@@ -328,10 +359,7 @@ class DeclarationReads {
 		else if (!units.exists(unit))
 			this.checkOnly.set(unit, true);
 		recordingUnits.push(unit);
-		if (isWorker)
-			workerBeginRecording();
-		else
-			database.beginRecording();
+		beginFrame();
 	}
 
 	/**
@@ -364,17 +392,14 @@ class DeclarationReads {
 	 */
 	public function beginShared():Void {
 		recordingUnits.push(SHARED_BODY);
-		if (isWorker)
-			workerBeginRecording();
-		else
-			database.beginRecording();
+		beginFrame();
 	}
 
 	/** Ends `beginShared`: what the body read, in order, each read once. */
 	public function endShared():Array<Int> {
 		if (recordingUnits.pop() != SHARED_BODY)
 			throw new compiler.core.InternalError("No shared body is recording its reads");
-		return isWorker ? workerEndRecording() : database.endRecording();
+		return endFrame();
 	}
 
 	/** Ends the unit `begin` started last, keeping what it read with what the same unit read before in this session. */
@@ -386,9 +411,11 @@ class DeclarationReads {
 		var unit = recordingUnits.pop();
 		if (unit == null)
 			throw new compiler.core.InternalError("No unit is recording its reads");
-		var read = isWorker ? workerEndRecording() : database.endRecording(), known = units.get(unit);
-		if (known == null)
+		var read = endFrame(), known = units.get(unit);
+		if (known == null || known.length == 0)
 			units.set(unit, read);
+		else if (read.length == 0)
+			return;
 		else if (isWorker) {
 			workerBeginRecording();
 			for (fact in known)
@@ -444,8 +471,10 @@ class DeclarationReads {
 		else if (!units.exists(unit))
 			this.checkOnly.set(unit, true);
 		var known = units.get(unit);
-		if (known == null)
+		if (known == null || known.length == 0)
 			units.set(unit, read);
+		else if (read.length == 0)
+			return;
 		else {
 			database.beginRecording();
 			for (fact in known)

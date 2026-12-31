@@ -328,7 +328,8 @@ class SemanticAssembly {
 			?ensureParsed:(Array<ModuleState>) -> Void):SemanticAssemblyResult {
 		var startedAt = Clock.unixTime() * 1000.0;
 		var facts = context.state.declarationFacts;
-		facts.beginBuild(context.options.checkReuse);
+		facts.beginBuild(context.options.checkReuse, context.session != null || !context.state.buildsFromNothing());
+		var tracksIncremental = facts.tracksIncremental;
 		var syntaxResolutions = new compiler.types.typing.SyntaxResolutions();
 		// A session a query store started keeps what typing made of a module the store holds, as if it had typed it.
 		var missing:Map<Int, compiler.semantic.DeclarationFacts.LostUnit> = [];
@@ -384,14 +385,15 @@ class SemanticAssembly {
 		var sameRestoredUniverse = session.storedModules.sameRestoredUniverse(session, entryModule, universeDigest);
 		var canReuseRestoredDeclarations = session.storedModules.canReuseDeclarationsOnRestart(session, names,
 			entryModule, context.nativeLayoutTarget(), universeDigest);
-		var arriving = moduleSetFacts(session, facts, previousNames, programNames);
+		var arriving = tracksIncremental ? moduleSetFacts(session, facts, previousNames, programNames) : null;
 		// What a type's `@:using` resolves to is not in the type's declaration, which is all its readers' records hold of it.
-		for (name => extended in staticExtensions.extendedTypes) {
-			var state = modules.get(name), previousKey = state == null ? "" : state.staticExtensionKey();
-			if (previousKey != "" && previousKey != staticExtensions.keyOfModule(name))
-				for (type in extended)
-					facts.changed(facts.id(FactAspect.Shape, type));
-		}
+		if (tracksIncremental)
+			for (name => extended in staticExtensions.extendedTypes) {
+				var state = modules.get(name), previousKey = state == null ? "" : state.staticExtensionKey();
+				if (previousKey != "" && previousKey != staticExtensions.keyOfModule(name))
+					for (type in extended)
+						facts.changed(facts.id(FactAspect.Shape, type));
+			}
 		// Whether this build's edits can have stopped the program reaching a library body it reached: a module left, a module's
 		// static extensions changed, a library declares a function it did not, or a changed body or declaration gives less
 		// than it gave (below). A build whose restored code may use what nothing typed walks whole as well.
@@ -600,6 +602,11 @@ class SemanticAssembly {
 		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModule,
 				?resolutions:compiler.types.typing.SyntaxResolutions, alreadyStored:Bool = false):Void {
 			var id = session.inputs.moduleId(name);
+			if (!tracksIncremental) {
+				if (!alreadyStored)
+					session.canonicalModules.put(session.queries, id, built);
+				return;
+			}
 			var previousCanonical = alreadyStored ? null : session.canonicalModules.kept(id);
 			var arrivingMap = arriving;
 			var arrivingNow = arrivingMap != null && arrivingMap.get(SymbolTable.known(name)) == true,
@@ -1553,6 +1560,8 @@ class SemanticAssembly {
 				functions.push(AstFunctions.withName(constructor.method, qualified));
 				derived.push(qualified);
 				recordDerived(constructor.owner, constructor.method, qualified, owners.get(qualified));
+				if (!tracksIncremental)
+					continue;
 				// A struct's memberwise constructor is made from its fields, and exists only while the structs it holds are not
 				// native-layout.
 				var base = constructor.base;
@@ -1572,6 +1581,8 @@ class SemanticAssembly {
 					owners.set(qualified, ownerMod);
 				derived.push(qualified);
 				recordDerived(accessor.owner, accessor.method, qualified, ownerMod);
+				if (!tracksIncremental)
+					continue;
 				var dependencies = [facts.id(FactAspect.Members, accessor.owner)];
 				for (iface in accessor.declaration.interfaces)
 					switch iface {
@@ -1595,6 +1606,8 @@ class SemanticAssembly {
 					owners.set(qualified, ownerMod);
 				derived.push(qualified);
 				recordDerived(copy.owner, copy.method, qualified, ownerMod);
+				if (!tracksIncremental)
+					continue;
 				var dependencies = [facts.id(FactAspect.Members, copy.owner)];
 				if (source != null)
 					dependencies.push(facts.id(FactAspect.TypeKind, source.owner));
@@ -1610,6 +1623,8 @@ class SemanticAssembly {
 					owners.set(qualified, ownerMod);
 				derived.push(qualified);
 				recordDerivedEnum(copy.owner, copy.method, qualified, ownerMod);
+				if (!tracksIncremental)
+					continue;
 				var dependencies = [facts.id(FactAspect.Members, copy.owner)];
 				if (source != null)
 					dependencies.push(facts.id(FactAspect.TypeKind, source.owner));

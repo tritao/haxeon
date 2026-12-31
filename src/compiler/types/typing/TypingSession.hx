@@ -291,7 +291,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	final resolvedNames = new NameResolution();
 
 	function names():NameResolution {
-		var recorder = reads();
+		var recorder = unitRecorder();
 		resolvedNames.enter(recorder == null ? 0 : recorder.frameStamp);
 		return resolvedNames;
 	}
@@ -547,7 +547,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function recordCheckUnit(unit:String, read:Array<Int>):Void
 		if (beginReads(unit, true)) {
 			replayReads(read);
-			var recorder = reads();
+			var recorder = unitRecorder();
 			if (recorder != null)
 				recorder.end();
 		}
@@ -572,7 +572,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * the shared unit read is read through it (`FactAspect.Unit`).
 	 */
 	public function useSharedUnit(name:String):Void {
-		var recorder = reads();
+		var recorder = unitRecorder();
 		if (recorder != null)
 			recorder.read(FactAspect.Unit, name);
 		if (output != programOutput) {
@@ -590,9 +590,15 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			uses.registerStructures(this);
 	}
 
-	/** Where the reads of the units typed are recorded, or null where nothing records. */
-	inline function reads():Null<compiler.semantic.DeclarationReads>
+	/** Unit edges also drive pruning within a single check, including through shared generic bodies. */
+	inline function unitRecorder():Null<compiler.semantic.DeclarationReads>
 		return declarations == null ? null : declarations.reads;
+
+	/** Only incremental builds record declaration lookups. */
+	inline function reads():Null<compiler.semantic.DeclarationReads> {
+		var recorder = unitRecorder();
+		return recorder == null || recorder.unitsOnly ? null : recorder;
+	}
 
 	/**
 	 * The state of what generic owners are decided from (`DeclarationFacts.ownerDecisionsVersion`): the owners a type resolved to
@@ -600,7 +606,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * records what it reads, which deciding an owner records into it.
 	 */
 	public function ownerDecisionsVersion():Int {
-		var recorder = reads();
+		var recorder = unitRecorder();
 		return recorder == null || recorder.isWorker || recorder.recording ? -1 : recorder.facts.ownerDecisionsVersion;
 	}
 
@@ -610,10 +616,14 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * errors alone (`typeCheckUnit`, `recordCheckUnit`).
 	 */
 	function beginReads(unit:String, checkOnly:Bool):Bool {
-		var recorder = reads();
+		var recorder = unitRecorder();
 		if (recorder == null)
 			return false;
 		recorder.begin(unit, checkOnly);
+		if (recorder.unitsOnly) {
+			readInitializers(recorder, compiler.semantic.GeneratedNames.specializedFunction(unit));
+			return true;
+		}
 		switch UnitKind.of(unit) {
 			case Initializer:
 				recorder.read(FactAspect.Initializer, UnitKind.initializedField(unit) ?? unit);
@@ -633,36 +643,41 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		recorder.read(FactAspect.Body, origin);
 		// A class in a signature contributes its shape and generic representation. Its fields and
 		// methods are read where they are used. Keep the full read for other kinds and unloaded declarations.
-		if (!recorder.unitsOnly) {
-			var parentReads = env.declarations.reads,
-				sourceFacts = parentReads != null ? parentReads.facts : recorder.facts,
-				sigId = sourceFacts.existing(FactAspect.Signature, origin),
-				named = sigId < 0 ? null : sourceFacts.dependenciesOf(sigId);
-			if (named != null)
-				for (kind in named) {
-					var name = sourceFacts.name(kind),
-						decl = classDecls == null ? null : classDecls.loadedEntries().get(name);
-					if (decl == null || sourceFacts.aspect(kind) != FactAspect.TypeKind)
-						recorder.read(FactAspect.Members, name);
-					else {
-						recorder.read(FactAspect.Shape, name);
-						if (decl.typeParameters.length > 0)
-							recorder.read(FactAspect.GenericMembers, name);
-					}
+		var parentReads = env.declarations.reads,
+			sourceFacts = parentReads != null ? parentReads.facts : recorder.facts,
+			sigId = sourceFacts.existing(FactAspect.Signature, origin),
+			named = sigId < 0 ? null : sourceFacts.dependenciesOf(sigId);
+		if (named != null)
+			for (kind in named) {
+				var name = sourceFacts.name(kind),
+					decl = classDecls == null ? null : classDecls.loadedEntries().get(name);
+				if (decl == null || sourceFacts.aspect(kind) != FactAspect.TypeKind)
+					recorder.read(FactAspect.Members, name);
+				else {
+					recorder.read(FactAspect.Shape, name);
+					if (decl.typeParameters.length > 0)
+						recorder.read(FactAspect.GenericMembers, name);
 				}
-		}
+			}
+		readInitializers(recorder, origin);
+	}
+
+	function readInitializers(recorder:compiler.semantic.DeclarationReads, origin:String):Void {
 		// A constructor starts with its class's instance field initializers, each typed as a unit of its own.
 		var owner = UnitKind.constructedClass(origin);
 		if (owner != null) {
 			var declaration = classDecls == null ? null : classDecls.entry(owner);
 			if (declaration != null) {
-				recorder.read(FactAspect.Members, owner);
-				for (method in declaration.methods)
-					if (!method.isStatic && method.isDynamic == true)
-						recorder.readMember(FactAspect.Signature, owner, method.name);
+				if (!recorder.unitsOnly) {
+					recorder.read(FactAspect.Members, owner);
+					for (method in declaration.methods)
+						if (!method.isStatic && method.isDynamic == true)
+							recorder.readMember(FactAspect.Signature, owner, method.name);
+				}
 				for (field in declaration.fields)
 					if (!field.isStatic && field.initializer != null) {
-						recorder.readMember(FactAspect.Initializer, owner, field.name);
+						if (!recorder.unitsOnly)
+							recorder.readMember(FactAspect.Initializer, owner, field.name);
 						recorder.read(FactAspect.Unit, UnitKind.initializer(owner, field.name));
 					}
 			}
@@ -682,7 +697,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	function endSharedReads(recording:Bool):Void
 		if (recording) {
 			sharedReadDepths.pop();
-			var recorder = reads();
+			var recorder = unitRecorder();
 			if (recorder != null)
 				recorder.end();
 		}
@@ -693,7 +708,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function recordComposedUnit(unit:String):Void
 		if (beginReads(unit, false)) {
-			var recorder = reads();
+			var recorder = unitRecorder();
 			if (recorder != null)
 				recorder.end();
 		}
@@ -741,7 +756,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * (`TypingOutput.replayInto`, `replayReads`). Returns what `endGenericBody` restores.
 	 */
 	public function beginGenericBody():{output:TypingOutput, defaultArgumentDepth:Int} {
-		var suspended = defaultArgumentDepth, recorder = reads();
+		var suspended = defaultArgumentDepth, recorder = unitRecorder();
 		defaultArgumentDepth = 0;
 		if (recorder != null)
 			recorder.beginShared();
@@ -759,7 +774,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	} {
 		endUnit(begun.output);
 		defaultArgumentDepth = begun.defaultArgumentDepth;
-		var recorder = reads();
+		var recorder = unitRecorder();
 		return {output: begun.output, reads: recorder == null ? [] : recorder.endShared()};
 	}
 
@@ -770,7 +785,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Records for the unit being typed what a generic body typed once read (`endGenericBody`). */
 	public function replayReads(read:Array<Int>):Void {
-		var recorder = reads();
+		var recorder = unitRecorder();
 		if (recorder != null)
 			recorder.replay(read, 0, read.length);
 	}
@@ -817,9 +832,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function typeOwnerSpecialization(name:String, origin:compiler.syntax.Ast.AstClass,
 			type:() -> compiler.types.TypedAst.TypedClass):RetainedFromPrevious.OwnerSpecialization {
-		var unit = beginUnit(), keyPathCount = keyPaths.definitions.size(), recorder = reads();
-		if (recorder != null) {
+		var unit = beginUnit(), keyPathCount = keyPaths.definitions.size(), recorder = unitRecorder();
+		if (recorder != null)
 			recorder.begin(name, false);
+		if (recorder != null && !recorder.unitsOnly) {
 			recorder.read(FactAspect.Shape, origin.name);
 			recorder.read(FactAspect.Members, origin.name);
 			for (method in origin.methods)
@@ -883,9 +899,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function typeOwnerShape(name:String, origin:compiler.syntax.Ast.AstClass,
 			type:() -> compiler.types.TypedAst.TypedClass):compiler.types.TypedAst.TypedClass {
-		var unit = beginUnit(), recorder = reads();
-		if (recorder != null) {
+		var unit = beginUnit(), recorder = unitRecorder();
+		if (recorder != null)
 			recorder.begin(name, false);
+		if (recorder != null && !recorder.unitsOnly) {
 			recorder.read(FactAspect.Shape, origin.name);
 			recorder.read(FactAspect.Members, origin.name);
 			for (method in origin.methods)
@@ -915,9 +932,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function typeOwnerSpecializationParts(name:String, origin:compiler.syntax.Ast.AstClass,
 			type:() -> RetainedFromPrevious.OwnerSpecialization,
 			?waits:(String) -> Bool):RetainedFromPrevious.OwnerSpecialization {
-		var recorder = reads();
-		if (recorder != null) {
+		var recorder = unitRecorder();
+		if (recorder != null)
 			recorder.begin(name, false);
+		if (recorder != null && !recorder.unitsOnly) {
 			recorder.read(FactAspect.Shape, origin.name);
 			recorder.read(FactAspect.Members, origin.name);
 			for (method in origin.methods)
@@ -995,7 +1013,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function checkpoint():TypingCheckpoint {
 		var context = bodyContexts.length == 0 ? null : currentContext;
-		var recorder = reads();
+		var recorder = unitRecorder();
 		return new TypingCheckpoint(contexts: bodyContexts.length,
 			reads: recorder == null ? 0 : recorder.depth,
 			outputs: outputs.length,
@@ -1030,7 +1048,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function rewind(mark:TypingCheckpoint):Void {
 		monomorphs.discardFrom(mark.monomorphs);
-		var recorder = reads();
+		var recorder = unitRecorder();
 		if (recorder != null)
 			recorder.endTo(mark.reads);
 		if (bodyContexts.length > mark.contexts)
@@ -1508,7 +1526,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		var unitReads:Null<Array<{unit:String, ids:Array<Int>, checkOnly:Bool}>> = null;
 		var standaloneUnits:Null<Array<String>> = null;
 		var progUnits:Null<Array<String>> = null;
-		var recorder = reads();
+		var recorder = unitRecorder();
 		if (recorder != null) {
 			for (unit => ids in recorder.units) {
 				if (unitReads == null)
@@ -1639,7 +1657,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		if (delta.nullSafetyFindings != null)
 			for (finding in delta.nullSafetyFindings)
 				nullSafety.findings.push(finding);
-		var recorder = reads();
+		var recorder = unitRecorder();
 		if (recorder != null) {
 			if (delta.unitReads != null && delta.workerReads != null) {
 				var w = delta.workerReads;
@@ -1757,7 +1775,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * type (`DeclarationTypeTable`), which change with whatever `unit` read.
 	 */
 	public function readUnit(unit:String):Void {
-		var recorder = reads();
+		var recorder = unitRecorder();
 		if (recorder != null)
 			recorder.read(FactAspect.Unit, unit);
 	}
@@ -2159,7 +2177,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * unit: when what the helper read changes, the code is typed again and asks for it again, as a fresh build does.
 	 */
 	public function requestHelper(request:HelperRequests.HelperRequest):Bool {
-		var recorder = reads();
+		var recorder = unitRecorder();
 		if (recorder != null)
 			HelperRequests.askUnits(request, recorder.askHelper);
 		return output.requests.add(request);
@@ -2228,7 +2246,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Makes generated helper `helper` with `make`, recording what it reads as the helper's unit (`requestHelper`). */
 	public function typeHelper<T>(helper:String, make:() -> T, reusable:Bool = false):T {
-		var recorder = reads();
+		var recorder = unitRecorder();
 		if (recorder == null)
 			return make();
 		recorder.begin(helper, false);
@@ -2246,7 +2264,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	function beginHelperReads(helper:String):Bool {
-		var recorder = reads();
+		var recorder = unitRecorder();
 		if (recorder == null)
 			return false;
 		recorder.begin(helper, false);
@@ -2325,7 +2343,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		if (currentContext != body)
 			throw new InternalError("Body typing contexts must be left in stack order");
 		bodyContexts.pop();
-		var recorder = reads();
+		var recorder = unitRecorder();
 		if (body.recordsReads && recorder != null) {
 			var helper = body.helper;
 			if (helper != null && madeBesidesRequests() == body.madeAtEntry)

@@ -300,6 +300,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		aliases = [];
 		derivedClasses = [];
 		inference = null;
+		resetGraph();
+	}
+
+	function resetGraph():Void {
 		ids = [];
 		names = [];
 		roles = [];
@@ -871,7 +875,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		workWalked = 0;
 		workReused = 0;
 		reset();
-		unique = true;
+		unique = keepNodes;
 		// In the signature table's order (`SemanticProgram.fillSignatures`), so that a name declared twice is held as it holds it.
 		var canonicalList:Array<{name:String, canonical:CanonicalModule}> = [];
 		for (name in names) {
@@ -881,16 +885,19 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		}
 		var types:Map<String, Bool> = [];
 		for (entry in canonicalList) {
-			var contribution = new Contribution(entry.canonical);
-			contributed.set(entry.name, contribution);
-			eachType(contribution, name -> {
-				if (types.exists(name))
-					unique = false;
-				types.set(name, true);
-			});
-			for (decl in contribution.aliases)
+			var canonical = entry.canonical;
+			if (keepNodes) {
+				var contribution = new Contribution(canonical);
+				contributed.set(entry.name, contribution);
+				eachType(contribution, name -> {
+					if (types.exists(name))
+						unique = false;
+					types.set(name, true);
+				});
+			}
+			for (decl in canonical.aliases)
 				aliases.set(decl.name, decl);
-			for (decl in contribution.enums)
+			for (decl in canonical.enums)
 				enums.set(decl.name, decl);
 		}
 		for (entry in canonicalList)
@@ -902,7 +909,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		for (entry in canonicalList)
 			for (decl in entry.canonical.classes) {
 				var held = derived.get(decl.name) ?? decl;
-				if (held != decl)
+				if (keepNodes && held != decl)
 					derivedClasses.set(decl.name, true);
 				classes.set(decl.name, held);
 				for (method in held.methods)
@@ -921,6 +928,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var currentInference = newInference();
 		inference = currentInference;
 		if (!keepNodes) {
+			// The fixpoint needs call edges, but no declaration reads. Nodes with no outgoing edges
+			// share their immutable result, distinguishing a direct effect from an empty dependency set.
+			var noReads:Array<Int> = [],
+				effect = new PurityDependencyEntry(0, noReads, null),
+				leaf = new PurityDependencyEntry(0, noReads, []);
+			function node(needs:Null<Map<String, Bool>>):PurityDependencyEntry
+				return needs == null ? effect : needs.size() == 0 ? leaf
+					: new PurityDependencyEntry(0, noReads, PurityDependencyEntry.listed(needs));
 			var sigKeys:Array<String> = [],
 				sigFns:Array<AstFunction> = [];
 			for (key => fn in signatures) {
@@ -967,8 +982,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				if (role != 0) {
 					var id = nodeOf(key);
 					roles[id] = role;
-					entries[id] = new compiler.types.analysis.PurityInference.PurityDependencyEntry(0, [],
-						PurityDependencyEntry.listed(depsOut[index]));
+					entries[id] = node(depsOut[index]);
 					attach(id);
 				}
 			}
@@ -979,8 +993,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				if (role != 0) {
 					var id = nodeOf(PurityInference.constructorFact(name));
 					roles[id] = role;
-					entries[id] = new compiler.types.analysis.PurityInference.PurityDependencyEntry(0, [],
-						PurityDependencyEntry.listed(currentInference.constructionDependencies(name, declaration, fn)));
+					entries[id] = node(currentInference.constructionDependencies(name, declaration, fn));
 					attach(id);
 				}
 			}
@@ -1053,6 +1066,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		updateSets(null);
 		receivers(null, null);
 		publish(settle(null), null);
+		// Local walks still need the inference tables. Only reuse verification inspects the solved graph.
+		if (!keepNodes && !facts.database.checkReuse)
+			resetGraph();
 		if (moves) {
 			// What the program no longer declares keeps the answer it had, as `update` keeps it.
 			facts.forEach(FactAspect.Purity, (id, name) -> {
@@ -1322,7 +1338,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var current = answersKind.value(0);
 		if (current != null && current.restoredAnswers)
 			return current.restoredTables;
-		if (current == null || current.version != cacheVersion || !contributed.iterator().hasNext())
+		if (current == null || current.version != cacheVersion
+			|| (inference == null && !contributed.iterator().hasNext()))
 			return null;
 		var currentInference = inference;
 		if (currentInference == null) {

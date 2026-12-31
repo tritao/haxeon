@@ -320,8 +320,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		ownerDecisionsVersion++;
 	}
 
+	/** A one-shot check follows unit edges for pruning, but never looks up readers of a changed fact. */
+	public var tracksIncremental(default, null) = true;
+
 	/** Starts a build, which checks its reuse or not: facts changed from here on change at the new revision. */
-	public function beginBuild(checkReuse:Bool):Int {
+	public function beginBuild(checkReuse:Bool, keepSession:Bool = true):Int {
+		tracksIncremental = keepSession || checkReuse;
 		movedInBuild = 0;
 		return database.newRevision(checkReuse);
 	}
@@ -839,6 +843,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** Units are indexed by the module whose state holds them (`unitGroups`). */
 	override function readerGroup(result:compiler.query.RecordedQueryKind.RecordedResult):Int {
+		if (!tracksIncremental)
+			return -1;
 		var unit:UnitReads = cast result;
 		return unitGroup(unit.module);
 	}

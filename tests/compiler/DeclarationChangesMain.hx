@@ -20,6 +20,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 @:access(compiler.Compiler)
 class DeclarationChangesMain {
 	static function main():Void {
+		oneShotReads();
 		workerMemberReads();
 		sharedReadsAcrossRollback();
 		refreshedReadsAfterRestart();
@@ -73,6 +74,33 @@ class DeclarationChangesMain {
 		expectChange("an edited initializer below inserted lines", holder,
 			"// a comment\n" + holder.replace("= 4", "= 5"), true);
 		println("PASS: declaration changes");
+	}
+
+	/** A check follows generated units without recording declaration lookups or indexing their readers. */
+	static function oneShotReads():Void {
+		var database = new QueryDatabase(), facts = new DeclarationFacts(database);
+		facts.beginBuild(false, false);
+		var reads = new DeclarationReads(facts, true);
+		reads.begin("caller", false);
+		reads.read(Signature, "callee");
+		if (database.recording || facts.existing(Signature, "callee") >= 0)
+			throw new InternalError("one-shot lookup opened a frame");
+		reads.beginShared();
+		reads.askHelper("helper");
+		reads.begin("empty", false);
+		reads.end();
+		var shared = reads.endShared();
+		reads.replay(shared, 0, shared.length);
+		reads.replay(shared, 0, shared.length);
+		reads.end();
+		var edges = reads.units.get("caller"), empty = reads.units.get("empty");
+		if (database.recording || edges == null || edges.length != 1 || facts.name(edges[0]) != "helper"
+			|| empty == null || empty.length != 0)
+			throw new InternalError("one-shot shared body lost or leaked a unit edge");
+		var caller = facts.id(Unit, "caller");
+		facts.recordUnit(caller, new UnitReads(facts.revision, edges, "Main"));
+		if (facts.unitRecord(caller) == null || facts.unitCandidates("Main").length != 0)
+			throw new InternalError("one-shot pruning needs forward edges only");
 	}
 
 	/** Split and full-name reads must agree, even when a restart loaded only the full names. */
