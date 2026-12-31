@@ -483,6 +483,8 @@ class LspProtocol {
 	function initialize(request:Dynamic, id:Dynamic):Array<String> {
 		var params = LspWire.required(request, "params");
 		features.completionSnippets = clientCompletionSnippets(params);
+		documentSync.supportsPullDiagnostics = LspWire.dig(params,
+			["capabilities", "textDocument", "diagnostic"]) != null;
 		refreshSupported.set("semanticTokens", clientRefreshSupport(params, "semanticTokens"));
 		refreshSupported.set("diagnostic", clientRefreshSupport(params, "diagnostics"));
 		refreshSupported.set("inlayHint", clientRefreshSupport(params, "inlayHint"));
@@ -821,7 +823,8 @@ class LspProtocol {
 			module = ModulePath.fromFile(path),
 			local = localService();
 		var existing = local.compiler.modules.get(module),
-			dirty = documentSync.dirtyDiagnosticTargets.exists(module) || (existing != null && existing.headerOnly);
+			dirty = documentSync.dirtyDiagnosticTargets.exists(module)
+				|| (existing != null && (existing.headerOnly || existing.deferredBodies != null));
 		if (!dirty) {
 			if (local.isCurrent(path))
 				return;
@@ -838,7 +841,7 @@ class LspProtocol {
 		if (documentSync.deferDiagnostics)
 			token.check();
 		try
-			local.analyze(module, token)
+			analyzeDocument(local, module, token)
 		catch (cancelled:CancellationError)
 			throw cancelled
 		catch (error:CompileError) {
@@ -853,6 +856,42 @@ class LspProtocol {
 		if (dirty)
 			documentSync.dirtyDiagnosticTargets.remove(module);
 		lastForegroundAnalysisMs = (Clock.unixTime() - started) * 1000.0;
+	}
+
+	/**
+	 * A first analysis can leave imported bodies deferred and their dependencies unread. Promoting an
+	 * import or editing several tabs together can require a new graph. Start it with the open files
+	 * of this configuration as roots, so it need not expand every closed import transitively.
+	 */
+	function analyzeDocument(local:LanguageService, module:String, token:Null<CancellationToken>):Void {
+		var current = local.compiler.modules.get(module);
+		if (!documentSync.supportsPullDiagnostics || !documentSync.deferDiagnostics || openDocumentPaths.size() < 2
+			|| current == null
+			|| (current.ast != null && !current.headerOnly && current.deferredBodies == null)) {
+			local.analyze(module, token);
+			return;
+		}
+		var roots:Array<String> = [],
+			rebuild = current.headerOnly || current.deferredBodies != null;
+		for (path in openDocumentPaths.keys()) {
+			var name = ModulePath.fromFile(project.compilerPath(path));
+			if (name == module || project.configurationFor(path, activeConfigurationId)?.id != activeConfigurationId)
+				continue;
+			roots.push(name);
+			var other = local.compiler.modules.get(name);
+			if (other != null && (other.ast == null || other.headerOnly || other.deferredBodies != null))
+				rebuild = true;
+		}
+		if (!rebuild || roots.length == 0 || !local.hasDeferredBodies()) {
+			local.analyze(module, token);
+			return;
+		}
+		// Header-only parsing is available only without a previous semantic program. Analysis
+		// commits a separate candidate, so restore the original snapshot even on cancellation.
+		var snapshot = local.compiler.state, previous = snapshot.semanticProgram;
+		snapshot.semanticProgram = null;
+		defer snapshot.semanticProgram = previous;
+		local.analyze(module, token, roots);
 	}
 
 	/** Indexes up to `limit` workspace modules for the editor's own compiler, once it has answered (`answeredService`). */

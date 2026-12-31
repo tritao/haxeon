@@ -289,15 +289,16 @@ class LspDiagnosticsMain {
 			throw "workspace pull diagnostics did not honor cancellation";
 		checkNoGcAudit();
 		checkDeferredBodies();
+		checkDeferredBodies(true);
 		checkHeaderOnlyLazyAndDidOpenUpgrade();
 		println("PASS: LSP publishes and answers current diagnostics");
 	}
 
 	/**
-	 * A server that diagnoses in the background answers for the open file before it types the other files' bodies, and then
-	 * types them and publishes what they have wrong.
+	 * Push clients get closed import errors on the next background pass. Pull clients get them
+	 * on demand when they ask for workspace diagnostics.
 	 */
-	static function checkDeferredBodies():Void {
+	static function checkDeferredBodies(pull:Bool = false):Void {
 		// Real files: a server publishes a file it has not opened only when it is on the disk.
 		var root = Paths.join([
 			Environment.variable("TMPDIR") ?? "/tmp",
@@ -309,6 +310,11 @@ class LspDiagnosticsMain {
 		HostFiles.createDirectory(root);
 		HostFiles.writeText(openedPath, source);
 		HostFiles.writeText(importedPath, 'class Imported { public static function value():Int return "wrong"; }');
+		defer {
+			HostFiles.deleteFile(openedPath);
+			HostFiles.deleteFile(importedPath);
+			HostFiles.deleteDirectory(root);
+		}
 		var service = new LanguageService("stdlib", null, true),
 			protocol = LspProtocol.over(service),
 			uri = FileUri.fromPath(openedPath);
@@ -317,7 +323,10 @@ class LspDiagnosticsMain {
 			jsonrpc: "2.0",
 			id: 950,
 			method: "initialize",
-			params: {rootUri: FileUri.fromPath(root)}
+			params: {
+				rootUri: FileUri.fromPath(root),
+				capabilities: pull ? {textDocument: {diagnostic: {}}} : null
+			}
 		}));
 		handle(protocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
@@ -336,9 +345,20 @@ class LspDiagnosticsMain {
 		for (pass in 0...4)
 			if (protocol.hasPendingDiagnostics())
 				published = published.concat(analyzePendingDiagnostics(protocol));
-		HostFiles.deleteFile(openedPath);
-		HostFiles.deleteFile(importedPath);
-		HostFiles.deleteDirectory(root);
+		if (pull) {
+			if (!service.hasDeferredBodies() || protocol.hasPendingDiagnostics())
+				throw "a document pull should leave closed imports deferred without scheduling another pass";
+			var workspace = request(protocol, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				id: 952,
+				method: "workspace/diagnostic",
+				params: {previousResultIds: []}
+			}));
+			for (item in cast(workspace.result.items, Array<Dynamic>))
+				if (item.uri == FileUri.fromPath(importedPath) && item.items.length == 1)
+					return;
+			throw 'workspace diagnostics missed the closed import error: ${DynamicJson.stringify(workspace)}';
+		}
 		if (service.hasDeferredBodies() || protocol.hasPendingDiagnostics())
 			throw "the background diagnostics left bodies untyped";
 		for (message in published) {
@@ -388,7 +408,7 @@ class LspDiagnosticsMain {
 				jsonrpc: "2.0",
 				id: 960,
 				method: "initialize",
-				params: {rootUri: FileUri.fromPath(root)}
+				params: {rootUri: FileUri.fromPath(root), capabilities: {textDocument: {diagnostic: {}}}}
 			}));
 			function isTextLoaded(uri:String, text:String):Bool
 				return protocol.opensUnchangedDocument({
@@ -411,6 +431,7 @@ class LspDiagnosticsMain {
 			}));
 			if (entryDiag.result.items.length != 0)
 				throw 'cold diagnostic on Entry failed: ${DynamicJson.stringify(entryDiag)}';
+			analyzePendingDiagnostics(protocol);
 			var directState = service.compiler.modules.get("Direct");
 			if (directState == null || !directState.headerOnly)
 				throw "Direct was not parsed header-only during cold Entry diagnostic";
@@ -436,6 +457,10 @@ class LspDiagnosticsMain {
 				throw "didOpen did not upgrade Direct from header-only to full parse";
 			if (directDiag.result.items.length == 0)
 				throw 'didOpen on Direct did not report its body type error: ${DynamicJson.stringify(directDiag)}';
+			analyzePendingDiagnostics(protocol);
+			var transitive = service.compiler.modules.get("Transitive");
+			if (transitive == null || !transitive.headerOnly)
+				throw "opening Direct should leave the closed Transitive dependency header-only";
 			if (isTextLoaded(FileUri.fromPath(unrelatedPath), unrelatedSource))
 				throw "Unrelated file was read before workspace/symbol requested it";
 			// workspace/symbol materializes lazy sources on demand.

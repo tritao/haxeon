@@ -76,6 +76,7 @@ class LspDocumentSync {
 	var joinYieldToken:Null<CancellationToken> = null;
 
 	var deferDiagnostics = false;
+	var supportsPullDiagnostics = false;
 	var analysisGeneration = 0;
 
 	function new() {}
@@ -577,7 +578,7 @@ class LspDocumentSync {
 					protocol.servedLint.remove(servedKey);
 					var targetState = local.compiler.modules.get(target),
 						dirty = dirtyDiagnosticTargets.exists(target)
-							|| (targetState != null && targetState.headerOnly);
+							|| (targetState != null && (targetState.headerOnly || targetState.deferredBodies != null));
 					if (!skipCached || dirty || local.cachedAnalysisOutcome(target) == null) {
 						analysedAnew = analysedAnew || dirty || local.cachedAnalysisOutcome(target) == null;
 						if (trackBackground) {
@@ -587,7 +588,10 @@ class LspDocumentSync {
 							setActiveBackground(targetPath);
 						}
 						try {
-							local.analyze(target, token);
+							if (trackBackground && isOpenTarget(target))
+								protocol.analyzeDocument(local, target, token);
+							else
+								local.analyze(target, token);
 							dirtyDiagnosticTargets.remove(target);
 						} catch (cancel:CancellationError) {
 							if (trackBackground)
@@ -625,9 +629,11 @@ class LspDocumentSync {
 						}
 					}
 				}
-				// The bodies a first analysis left (`LanguageService.defersImportedBodies`) are typed now; a background pass that
-				// analysed something publishes it first, and types them in the pass after.
-				if (local != null && !yielded && local.hasDeferredBodies()) {
+				// Push clients need a second pass for errors in closed imports. Pull clients request those
+				// bodies by opening the file or asking for workspace diagnostics. Explicit targets above
+				// (including a continued workspace sweep) are analysed in either mode.
+				if (local != null && !yielded && (!trackBackground || !supportsPullDiagnostics)
+					&& local.hasDeferredBodies()) {
 					if (trackBackground && analysedAnew)
 						remaining.push(group[0]);
 					else
