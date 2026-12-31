@@ -1294,11 +1294,11 @@ class CompilerSession {
 
 /** A cold Analyze with no typed lint or unsaved changes reads only module diagnostics. */
 private class CheckedEditorSnapshot extends Compiler {
-	final names:Array<String>;
+	final moduleNames:Array<String>;
 
-	function new(request:CompilerRequest, names:Array<String>) {
+	function new(request:CompilerRequest, moduleNames:Array<String>) {
 		super(request.stdlib);
-		this.names = names;
+		this.moduleNames = moduleNames;
 		options = request.options;
 	}
 
@@ -1312,12 +1312,13 @@ private class CheckedEditorSnapshot extends Compiler {
 		var files:Array<compiler.compilation.BuildResults.CheckedSource> = [];
 		for (path in analysis.files) {
 			var source = stored.checked.get(Paths.key(path));
-			if (source == null || request.paths.indexOf(source.physical) < 0)
+			// The manifest spells its paths as the request gave them, the stored build as the loader resolved them.
+			if (source == null || !names(request.paths, source.physical))
 				return null;
 			// A dependency made an extra root can demand bodies the entry never checked.
 			for (root in request.dependencyRoots)
 				if (Paths.keyContains(Paths.key(root), Paths.key(path)) && request.checkRoots.indexOf(root) < 0
-					&& request.checkRoots.indexOf(source.physical) < 0)
+					&& !names(request.checkRoots, source.physical))
 					return null;
 			files.push(source);
 		}
@@ -1334,5 +1335,13 @@ private class CheckedEditorSnapshot extends Compiler {
 
 	override public function analyze(entryModule:String, ?token:compiler.core.CancellationToken,
 			?request:compiler.Compiler.AnalysisRequest):compiler.Compiler.AnalysisResult
-		return CompilerDriver.nothingAnalyzed(names);
+		return CompilerDriver.nothingAnalyzed(moduleNames);
+
+	static function names(paths:Array<String>, physical:String):Bool {
+		var key = Paths.key(physical);
+		for (path in paths)
+			if (Paths.key(DiskFiles.absolutePath(path)) == key)
+				return true;
+		return false;
+	}
 }
