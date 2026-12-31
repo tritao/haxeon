@@ -194,6 +194,7 @@ class TestCatalog {
 		"WasmGcDynamicNullMain",
 		"WasmGcSinglePhiMain",
 		"WasmGcConstantDiamondMain",
+		"WasmGcErasedSlotRefinementMain",
 		"WasmGcClosureWarmEditMain",
 		"WasmGcArrayStorageHoistingMain",
 		"ScalarAbiEligibilityMain",
