@@ -438,8 +438,10 @@ bool check_cached_text_rows(nk_window window, nk_surface surface) {
                        "changing text colors do not allocate row rasters")) return false;
             previous = current;
         }
-        // Release the source engines, then submit empty frames to retire GPU
-        // atlas pages after any queued frame owners have drained.
+        // Glyph atlas pages belong to the font collection, which caches them for
+        // every text layout made from it. Releasing the layouts keeps the pages;
+        // releasing the collection retires them. Submit empty frames each time to
+        // retire GPU pages after any queued frame owners have drained.
         if (nkui_layout_session_destroy(session) != NKCANVAS_OK ||
             nkcanvas_display_list_destroy(list) != NKCANVAS_OK ||
             nkcanvas_resource_destroy(text) != NKCANVAS_OK) return false;
@@ -449,17 +451,27 @@ bool check_cached_text_rows(nk_window window, nk_surface surface) {
             reference = {};
         }
         if (nkcanvas_display_list_create(&list) != NKCANVAS_OK) return false;
-        const nkcanvas_frame_info empty_frame{sizeof(empty_frame), 256, 192, 256, 192, 1};
-        for (int repeat = 0; repeat < 3; ++repeat) {
-            if (nkcanvas_renderer_render_frame(renderer, list, surface, &empty_frame) != NKCANVAS_OK)
-                return false;
-            RenderTask barrier{};
-            barrier.function = [](RenderTask &task) noexcept { task.success = true; };
-            if (!dispatch_render_task(barrier)) return false;
-        }
-        nkcanvas_renderer_stats retired{};
-        return check(nkcanvas_renderer_get_stats(renderer, &retired) == NKCANVAS_OK && retired.text.atlas_pages == 0,
-                     "released text engines retire cached atlas pages");
+        const auto render_empty_frames = [&](nkcanvas_renderer_stats &result) {
+            const nkcanvas_frame_info empty_frame{sizeof(empty_frame), 256, 192, 256, 192, 1};
+            for (int repeat = 0; repeat < 3; ++repeat) {
+                if (nkcanvas_renderer_render_frame(renderer, list, surface, &empty_frame) !=
+                    NKCANVAS_OK)
+                    return false;
+                RenderTask barrier{};
+                barrier.function = [](RenderTask &task) noexcept { task.success = true; };
+                if (!dispatch_render_task(barrier)) return false;
+            }
+            return nkcanvas_renderer_get_stats(renderer, &result) == NKCANVAS_OK;
+        };
+        nkcanvas_renderer_stats cached{}, retired{};
+        if (!render_empty_frames(cached) ||
+            !check(cached.text.atlas_pages > 0,
+                   "a live font collection keeps its atlas pages")) return false;
+        if (nkcanvas_resource_destroy(fonts) != NKCANVAS_OK) return false;
+        fonts = {};
+        return render_empty_frames(retired) &&
+               check(retired.text.atlas_pages == 0,
+                     "released font collections retire cached atlas pages");
     }();
     if (renderer.id) nkcanvas_renderer_destroy(renderer);
     if (session.id) nkui_layout_session_destroy(session);

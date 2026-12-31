@@ -1932,9 +1932,16 @@ int main() {
             text.text_color = {0, 0, 0, 1};
             labels.push_back(text);
         }
+        // A font collection owns its glyph atlas, so a case that needs the atlas to grow starts from its own.
+        const auto compact_fonts = [] {
+            auto fonts = std::make_shared<FontCollection>();
+            return fonts->add_font(NKUI_TEST_FONT_PATH) ? fonts : nullptr;
+        };
         if (retained) {
             // A label that grows the atlas while the others are drawn from their runs: their coordinates are stale.
-            Tree repacked(shared_fonts, {labels[0], labels[1]}, 2000.0f, 720.0f);
+            const auto repacked_fonts = compact_fonts();
+            if (!repacked_fonts) return 173;
+            Tree repacked(repacked_fonts, {labels[0], labels[1]}, 2000.0f, 720.0f);
             LayoutRenderFrame repacked_frame;
             const auto compile_repacked = [&] {
                 return compiler.compile(repacked.scene, main_target, 1.0f, repacked_frame, &compile_error, false,
@@ -1946,7 +1953,9 @@ int main() {
             if (!repacked.submit(true) || !compile_repacked()) return 175;
             if (repacked.scene.text_engine()->atlas_generation_key() == atlas_before) return 176;
         }
-        Tree growing(shared_fonts, {labels[0], labels[1]}, 2000.0f, 720.0f);
+        const auto growing_fonts = compact_fonts();
+        if (!growing_fonts) return 109;
+        Tree growing(growing_fonts, {labels[0], labels[1]}, 2000.0f, 720.0f);
         LayoutRenderFrame growing_frame;
         if (!growing.submit() || !compiler.compile(growing.scene, main_target, 1.0f, growing_frame, &compile_error,
                                                    false, nullptr, nullptr, nullptr, true))
