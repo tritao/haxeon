@@ -1,7 +1,7 @@
 {
   "label": "GitHub-hosted runner (ubuntu-24.04)",
   "note": null,
-  "url": "https://github.com/tritao/haxeon/actions/runs/52886295241",
+  "url": "https://github.com/tritao/haxeon/actions/runs/52963065086",
   "date": "2026-12-31",
   "machine": {
     "cpu": "Intel(R) Xeon(R) 6975P-C",
@@ -10,15 +10,15 @@
     "kernel": "7.0.0-1018-aws"
   },
   "load": [
-    3.08056640625,
-    1.12109375
+    3.1416015625,
+    1.09912109375
   ],
   "runs": 3,
   "versions": {
-    "haxeon": "haxeon b994c2a",
-    "haxeon-one-shot": "haxeon b994c2a",
-    "haxeon-check": "haxeon b994c2a",
-    "haxeon-self-hosted": "haxeon b994c2a",
+    "haxeon": "haxeon 5b98204",
+    "haxeon-one-shot": "haxeon 5b98204",
+    "haxeon-check": "haxeon 5b98204",
+    "haxeon-self-hosted": "haxeon 5b98204",
     "haxe-hl": "haxe 4.3.7",
     "haxe-hl-check": "haxe 4.3.7",
     "haxe-js": "haxe 4.3.7",
@@ -46,55 +46,55 @@
     "nim": "Nim Compiler Version 2.4.4 [Linux: amd64]",
     "nim-check": "Nim Compiler Version 2.4.4 [Linux: amd64]",
     "porffor": "porffor alpha 31 (c92aaa6 2026-12-29)",
-    "haxeon-server": "haxeon b994c2a",
-    "haxeon-server-vm": "haxeon b994c2a",
-    "haxeon-live": "haxeon b994c2a"
+    "haxeon-server": "haxeon 5b98204",
+    "haxeon-server-vm": "haxeon 5b98204",
+    "haxeon-live": "haxeon 5b98204"
   },
   "cold": [
-    {
-      "entry": "tsrs-check",
-      "units": 100,
-      "lines": 8219,
-      "mode": "check",
-      "wall": 0.025,
-      "cpu": 0.054,
-      "anon_mib": 16
-    },
     {
       "entry": "tsrs-fast-check",
       "units": 100,
       "lines": 8219,
       "mode": "check",
-      "wall": 0.025,
-      "cpu": 0.056,
-      "anon_mib": 17
+      "wall": 0.023,
+      "cpu": 0.053,
+      "anon_mib": 16
     },
     {
-      "entry": "tsrs",
+      "entry": "tsrs-check",
       "units": 100,
       "lines": 8219,
-      "mode": "build",
-      "wall": 0.036,
-      "cpu": 0.079,
-      "anon_mib": 16
+      "mode": "check",
+      "wall": 0.026,
+      "cpu": 0.053,
+      "anon_mib": 15
     },
     {
       "entry": "tsrs-fast",
       "units": 100,
       "lines": 8219,
       "mode": "build",
-      "wall": 0.038,
-      "cpu": 0.083,
-      "anon_mib": 18
+      "wall": 0.033,
+      "cpu": 0.081,
+      "anon_mib": 16
+    },
+    {
+      "entry": "tsrs",
+      "units": 100,
+      "lines": 8219,
+      "mode": "build",
+      "wall": 0.037,
+      "cpu": 0.081,
+      "anon_mib": 16
     },
     {
       "entry": "tsc-check",
       "units": 100,
       "lines": 8219,
       "mode": "check",
-      "wall": 0.068,
-      "cpu": 0.155,
-      "anon_mib": 21
+      "wall": 0.066,
+      "cpu": 0.154,
+      "anon_mib": 22
     },
     {
       "entry": "tsc",
@@ -111,16 +111,16 @@
       "lines": 8234,
       "mode": "check",
       "wall": 0.177,
-      "cpu": 0.354,
-      "anon_mib": 92
+      "cpu": 0.348,
+      "anon_mib": 93
     },
     {
       "entry": "haxe-js",
       "units": 100,
       "lines": 8234,
       "mode": "build",
-      "wall": 0.216,
-      "cpu": 0.217,
+      "wall": 0.209,
+      "cpu": 0.21,
       "anon_mib": 34
     },
     {
@@ -128,8 +128,8 @@
       "units": 100,
       "lines": 8234,
       "mode": "check",
-      "wall": 0.289,
-      "cpu": 0.291,
+      "wall": 0.284,
+      "cpu": 0.285,
       "anon_mib": 43
     },
     {
@@ -137,44 +137,44 @@
       "units": 100,
       "lines": 8234,
       "mode": "build",
-      "wall": 0.291,
-      "cpu": 0.61,
-      "anon_mib": 124
-    },
-    {
-      "entry": "zig-check",
-      "units": 100,
-      "lines": 10132,
-      "mode": "check",
-      "wall": 0.307,
-      "cpu": 0.352,
-      "anon_mib": 67
+      "wall": 0.286,
+      "cpu": 0.582,
+      "anon_mib": 151
     },
     {
       "entry": "haxeon-one-shot",
       "units": 100,
       "lines": 8234,
       "mode": "build",
-      "wall": 0.31,
-      "cpu": 0.655,
-      "anon_mib": 106
+      "wall": 0.307,
+      "cpu": 0.649,
+      "anon_mib": 105
+    },
+    {
+      "entry": "zig-check",
+      "units": 100,
+      "lines": 10132,
+      "mode": "check",
+      "wall": 0.309,
+      "cpu": 0.367,
+      "anon_mib": 67
     },
     {
       "entry": "dart-kernel",
       "units": 100,
       "lines": 7817,
       "mode": "build",
-      "wall": 0.328,
-      "cpu": 0.488,
-      "anon_mib": 131
+      "wall": 0.31,
+      "cpu": 0.454,
+      "anon_mib": 132
     },
     {
       "entry": "haxe-hl",
       "units": 100,
       "lines": 8234,
       "mode": "build",
-      "wall": 0.368,
-      "cpu": 0.369,
+      "wall": 0.348,
+      "cpu": 0.35,
       "anon_mib": 46
     },
     {
@@ -182,71 +182,71 @@
       "units": 100,
       "lines": 9026,
       "mode": "check",
-      "wall": 0.46,
-      "cpu": 0.463,
+      "wall": 0.453,
+      "cpu": 0.455,
       "anon_mib": 65
-    },
-    {
-      "entry": "zig",
-      "units": 100,
-      "lines": 10132,
-      "mode": "build",
-      "wall": 0.465,
-      "cpu": 1.069,
-      "anon_mib": 107
     },
     {
       "entry": "nim-check",
       "units": 100,
       "lines": 6916,
       "mode": "check",
-      "wall": 0.494,
-      "cpu": 0.496,
+      "wall": 0.502,
+      "cpu": 0.503,
       "anon_mib": 72
     },
     {
-      "entry": "tsc6-check",
+      "entry": "zig",
       "units": 100,
-      "lines": 8219,
-      "mode": "check",
-      "wall": 0.587,
-      "cpu": 1.213,
-      "anon_mib": 145
+      "lines": 10132,
+      "mode": "build",
+      "wall": 0.548,
+      "cpu": 1.158,
+      "anon_mib": 106
     },
     {
       "entry": "go",
       "units": 100,
       "lines": 9130,
       "mode": "build",
-      "wall": 0.605,
-      "cpu": 1.243,
-      "anon_mib": 87
+      "wall": 0.582,
+      "cpu": 1.198,
+      "anon_mib": 89
+    },
+    {
+      "entry": "tsc6-check",
+      "units": 100,
+      "lines": 8219,
+      "mode": "check",
+      "wall": 0.586,
+      "cpu": 1.22,
+      "anon_mib": 144
     },
     {
       "entry": "tsc6",
       "units": 100,
       "lines": 8219,
       "mode": "build",
-      "wall": 0.716,
-      "cpu": 1.536,
-      "anon_mib": 150
+      "wall": 0.718,
+      "cpu": 1.531,
+      "anon_mib": 148
     },
     {
       "entry": "haxeon-self-hosted",
       "units": 100,
       "lines": 8234,
       "mode": "build",
-      "wall": 0.744,
-      "cpu": 1.866,
-      "anon_mib": 207
+      "wall": 0.732,
+      "cpu": 1.851,
+      "anon_mib": 200
     },
     {
       "entry": "rust",
       "units": 100,
       "lines": 9026,
       "mode": "build",
-      "wall": 1.097,
-      "cpu": 1.86,
+      "wall": 1.064,
+      "cpu": 1.813,
       "anon_mib": 141
     },
     {
@@ -254,44 +254,44 @@
       "units": 100,
       "lines": 7817,
       "mode": "build",
-      "wall": 1.829,
-      "cpu": 2.217,
-      "anon_mib": 150
+      "wall": 1.734,
+      "cpu": 2.091,
+      "anon_mib": 151
     },
     {
       "entry": "java",
       "units": 100,
       "lines": 8530,
       "mode": "build",
-      "wall": 2.091,
-      "cpu": 7.077,
-      "anon_mib": 152
-    },
-    {
-      "entry": "nim",
-      "units": 100,
-      "lines": 6916,
-      "mode": "build",
-      "wall": 2.523,
-      "cpu": 7.193,
-      "anon_mib": 108
+      "wall": 2.084,
+      "cpu": 6.919,
+      "anon_mib": 155
     },
     {
       "entry": "csharp",
       "units": 100,
       "lines": 9529,
       "mode": "build",
-      "wall": 2.583,
-      "cpu": 4.521,
-      "anon_mib": 154
+      "wall": 2.491,
+      "cpu": 4.422,
+      "anon_mib": 155
+    },
+    {
+      "entry": "nim",
+      "units": 100,
+      "lines": 6916,
+      "mode": "build",
+      "wall": 2.533,
+      "cpu": 7.252,
+      "anon_mib": 108
     },
     {
       "entry": "porffor",
       "units": 100,
       "lines": 8219,
       "mode": "build",
-      "wall": 2.7,
-      "cpu": 7.877,
+      "wall": 2.67,
+      "cpu": 7.743,
       "anon_mib": 216
     },
     {
@@ -299,8 +299,8 @@
       "units": 100,
       "lines": 8020,
       "mode": "build",
-      "wall": 4.277,
-      "cpu": 15.732,
+      "wall": 4.29,
+      "cpu": 15.608,
       "anon_mib": 110
     },
     {
@@ -308,8 +308,8 @@
       "units": 100,
       "lines": 8926,
       "mode": "check",
-      "wall": 9.482,
-      "cpu": 9.47,
+      "wall": 9.551,
+      "cpu": 9.476,
       "anon_mib": 2359
     },
     {
@@ -317,17 +317,17 @@
       "units": 100,
       "lines": 5919,
       "mode": "build",
-      "wall": 13.634,
-      "cpu": 42.474,
-      "anon_mib": 817
+      "wall": 13.707,
+      "cpu": 42.735,
+      "anon_mib": 823
     },
     {
       "entry": "blood",
       "units": 100,
       "lines": 8926,
       "mode": "build",
-      "wall": 34.08,
-      "cpu": 33.995,
+      "wall": 34.276,
+      "cpu": 34.191,
       "anon_mib": 1753
     },
     {
@@ -336,16 +336,16 @@
       "lines": 82127,
       "mode": "check",
       "wall": 0.114,
-      "cpu": 0.347,
-      "anon_mib": 67
+      "cpu": 0.343,
+      "anon_mib": 65
     },
     {
       "entry": "tsrs-check",
       "units": 1000,
       "lines": 82127,
       "mode": "check",
-      "wall": 0.125,
-      "cpu": 0.345,
+      "wall": 0.119,
+      "cpu": 0.35,
       "anon_mib": 65
     },
     {
@@ -353,26 +353,26 @@
       "units": 1000,
       "lines": 82127,
       "mode": "build",
-      "wall": 0.187,
+      "wall": 0.183,
       "cpu": 0.614,
-      "anon_mib": 74
+      "anon_mib": 78
     },
     {
       "entry": "tsrs",
       "units": 1000,
       "lines": 82127,
       "mode": "build",
-      "wall": 0.195,
+      "wall": 0.187,
       "cpu": 0.62,
-      "anon_mib": 74
+      "anon_mib": 75
     },
     {
       "entry": "tsc-check",
       "units": 1000,
       "lines": 82127,
       "mode": "check",
-      "wall": 0.298,
-      "cpu": 1.055,
+      "wall": 0.299,
+      "cpu": 1.051,
       "anon_mib": 134
     },
     {
@@ -380,44 +380,44 @@
       "units": 1000,
       "lines": 82127,
       "mode": "build",
-      "wall": 0.44,
-      "cpu": 1.594,
-      "anon_mib": 202
+      "wall": 0.435,
+      "cpu": 1.582,
+      "anon_mib": 201
     },
     {
       "entry": "haxeon-check",
       "units": 1000,
       "lines": 82160,
       "mode": "check",
-      "wall": 1.085,
-      "cpu": 2.563,
-      "anon_mib": 279
+      "wall": 1.14,
+      "cpu": 2.645,
+      "anon_mib": 280
     },
     {
       "entry": "zig-check",
       "units": 1000,
       "lines": 101158,
       "mode": "check",
-      "wall": 1.236,
-      "cpu": 1.455,
-      "anon_mib": 149
+      "wall": 1.23,
+      "cpu": 1.495,
+      "anon_mib": 151
     },
     {
       "entry": "dart-kernel",
       "units": 1000,
       "lines": 78107,
       "mode": "build",
-      "wall": 1.461,
-      "cpu": 2.007,
-      "anon_mib": 325
+      "wall": 1.489,
+      "cpu": 2.043,
+      "anon_mib": 326
     },
     {
       "entry": "haxe-hl-check",
       "units": 1000,
       "lines": 82160,
       "mode": "check",
-      "wall": 1.603,
-      "cpu": 1.604,
+      "wall": 1.539,
+      "cpu": 1.54,
       "anon_mib": 191
     },
     {
@@ -425,8 +425,8 @@
       "units": 1000,
       "lines": 82160,
       "mode": "build",
-      "wall": 1.673,
-      "cpu": 1.674,
+      "wall": 1.659,
+      "cpu": 1.66,
       "anon_mib": 199
     },
     {
@@ -434,17 +434,17 @@
       "units": 1000,
       "lines": 82160,
       "mode": "build",
-      "wall": 1.841,
-      "cpu": 4.545,
-      "anon_mib": 328
+      "wall": 1.828,
+      "cpu": 4.517,
+      "anon_mib": 324
     },
     {
       "entry": "zig",
       "units": 1000,
       "lines": 101158,
       "mode": "build",
-      "wall": 2.062,
-      "cpu": 4.538,
+      "wall": 1.918,
+      "cpu": 4.479,
       "anon_mib": 316
     },
     {
@@ -452,36 +452,36 @@
       "units": 1000,
       "lines": 82160,
       "mode": "build",
-      "wall": 2.117,
-      "cpu": 5.766,
+      "wall": 2.072,
+      "cpu": 5.695,
       "anon_mib": 364
-    },
-    {
-      "entry": "tsc6-check",
-      "units": 1000,
-      "lines": 82127,
-      "mode": "check",
-      "wall": 2.4,
-      "cpu": 4.747,
-      "anon_mib": 424
     },
     {
       "entry": "haxeon",
       "units": 1000,
       "lines": 82160,
       "mode": "build",
-      "wall": 2.471,
-      "cpu": 5.647,
-      "anon_mib": 491
+      "wall": 2.108,
+      "cpu": 4.414,
+      "anon_mib": 794
+    },
+    {
+      "entry": "tsc6-check",
+      "units": 1000,
+      "lines": 82127,
+      "mode": "check",
+      "wall": 2.393,
+      "cpu": 4.734,
+      "anon_mib": 422
     },
     {
       "entry": "haxe-hl",
       "units": 1000,
       "lines": 82160,
       "mode": "build",
-      "wall": 2.492,
-      "cpu": 2.493,
-      "anon_mib": 224
+      "wall": 2.458,
+      "cpu": 2.459,
+      "anon_mib": 222
     },
     {
       "entry": "nim-check",
@@ -489,7 +489,7 @@
       "lines": 69106,
       "mode": "check",
       "wall": 2.829,
-      "cpu": 2.83,
+      "cpu": 2.831,
       "anon_mib": 346
     },
     {
@@ -497,17 +497,17 @@
       "units": 1000,
       "lines": 82127,
       "mode": "build",
-      "wall": 3.163,
-      "cpu": 6.054,
-      "anon_mib": 481
+      "wall": 3.159,
+      "cpu": 6.032,
+      "anon_mib": 478
     },
     {
       "entry": "rust-check",
       "units": 1000,
       "lines": 90116,
       "mode": "check",
-      "wall": 4.492,
-      "cpu": 4.493,
+      "wall": 4.502,
+      "cpu": 4.505,
       "anon_mib": 524
     },
     {
@@ -515,81 +515,81 @@
       "units": 1000,
       "lines": 91156,
       "mode": "build",
-      "wall": 4.835,
-      "cpu": 10.248,
-      "anon_mib": 91
+      "wall": 4.872,
+      "cpu": 10.275,
+      "anon_mib": 90
     },
     {
       "entry": "java",
       "units": 1000,
       "lines": 85156,
       "mode": "build",
-      "wall": 6.937,
-      "cpu": 21.419,
-      "anon_mib": 500
+      "wall": 6.654,
+      "cpu": 21.288,
+      "anon_mib": 534
     },
     {
       "entry": "csharp",
       "units": 1000,
       "lines": 95191,
       "mode": "build",
-      "wall": 9.13,
-      "cpu": 26.997,
-      "anon_mib": 597
+      "wall": 9.331,
+      "cpu": 27.64,
+      "anon_mib": 578
     },
     {
       "entry": "dart-exe",
       "units": 1000,
       "lines": 78107,
       "mode": "build",
-      "wall": 9.917,
-      "cpu": 12.065,
-      "anon_mib": 367
+      "wall": 10.113,
+      "cpu": 12.322,
+      "anon_mib": 366
     },
     {
       "entry": "rust",
       "units": 1000,
       "lines": 90116,
       "mode": "build",
-      "wall": 10.218,
-      "cpu": 17.194,
-      "anon_mib": 1098
+      "wall": 10.406,
+      "cpu": 17.485,
+      "anon_mib": 1092
     },
     {
       "entry": "porffor",
       "units": 1000,
       "lines": 82127,
       "mode": "build",
-      "wall": 19.808,
-      "cpu": 57.961,
-      "anon_mib": 594
+      "wall": 21.248,
+      "cpu": 61.742,
+      "anon_mib": 595
     },
     {
       "entry": "nim",
       "units": 1000,
       "lines": 69106,
       "mode": "build",
-      "wall": 21.483,
-      "cpu": 65.687,
-      "anon_mib": 557
+      "wall": 21.783,
+      "cpu": 66.498,
+      "anon_mib": 556
     },
     {
       "entry": "kotlin",
       "units": 1000,
       "lines": 59127,
       "mode": "build",
-      "wall": 37.004,
-      "cpu": 114.513,
-      "anon_mib": 2044
+      "wall": 37.541,
+      "cpu": 116.988,
+      "anon_mib": 1859
     },
     {
       "entry": "swift",
       "units": 1000,
       "lines": 80110,
       "mode": "build",
-      "wall": 60.126,
-      "cpu": 230.985,
-      "anon_mib": 507
+      "wall": 62.269,
+      "cpu": 231.585,
+      "anon_mib": 513
     }
   ],
   "edits": [
@@ -602,9 +602,9 @@
       "servers": [
         "dartaotruntime frontend_server_aot.dart.snapshot"
       ],
-      "first": 0.183,
+      "first": 0.172,
       "noop": {
-        "wall": 0.006,
+        "wall": 0.005,
         "cpu": 0.001
       },
       "body": {
@@ -612,11 +612,11 @@
         "cpu": 0.004
       },
       "signature": {
-        "wall": 0.136,
+        "wall": 0.137,
         "cpu": 0.21
       },
       "peak_mib": 123,
-      "resident_mib": 111
+      "resident_mib": 112
     },
     {
       "entry": "haxeon-server",
@@ -627,23 +627,23 @@
       "servers": [
         "haxeon-aot"
       ],
-      "first": 0.246,
+      "first": 0.243,
       "noop": {
         "wall": 0.006,
-        "cpu": 0.003,
-        "instructions": 3574450
+        "cpu": 0.004,
+        "instructions": 3637119
       },
       "body": {
         "wall": 0.016,
-        "cpu": 0.015,
-        "instructions": 69293104
+        "cpu": 0.016,
+        "instructions": 70694434
       },
       "signature": {
-        "wall": 0.036,
-        "cpu": 0.048,
-        "instructions": 236213526
+        "wall": 0.035,
+        "cpu": 0.047,
+        "instructions": 236669518
       },
-      "peak_mib": 71,
+      "peak_mib": 70,
       "resident_mib": 70
     },
     {
@@ -655,24 +655,24 @@
       "servers": [
         "hl"
       ],
-      "first": 0.281,
+      "first": 0.275,
       "noop": {
         "wall": 0.006,
         "cpu": 0.003,
-        "instructions": 3947085
+        "instructions": 3873560
       },
       "body": {
         "wall": 0.016,
         "cpu": 0.015,
-        "instructions": 66429468
+        "instructions": 68035652
       },
       "signature": {
         "wall": 0.038,
-        "cpu": 0.048,
-        "instructions": 281167317
+        "cpu": 0.046,
+        "instructions": 281667698
       },
-      "peak_mib": 172,
-      "resident_mib": 172
+      "peak_mib": 165,
+      "resident_mib": 164
     },
     {
       "entry": "zig",
@@ -683,18 +683,18 @@
       "servers": [
         "zig"
       ],
-      "first": 0.634,
+      "first": 0.638,
       "noop": {
         "wall": 0.005,
         "cpu": 0.006
       },
       "body": {
         "wall": 0.016,
-        "cpu": 0.017
+        "cpu": 0.016
       },
       "signature": {
         "wall": 0.053,
-        "cpu": 0.116
+        "cpu": 0.118
       },
       "peak_mib": 95,
       "resident_mib": 95
@@ -706,18 +706,18 @@
       "kind": "incremental",
       "stops_at": "JavaScript for the changed files (--incremental, .tsbuildinfo)",
       "servers": [],
-      "first": 0.039,
+      "first": 0.037,
       "noop": {
-        "wall": 0.015,
+        "wall": 0.016,
         "cpu": 0.027
       },
       "body": {
-        "wall": 0.017,
-        "cpu": 0.03
+        "wall": 0.019,
+        "cpu": 0.031
       },
       "signature": {
-        "wall": 0.045,
-        "cpu": 0.097
+        "wall": 0.044,
+        "cpu": 0.094
       },
       "peak_mib": 20,
       "resident_mib": 0
@@ -731,24 +731,24 @@
       "servers": [
         "haxeon-aot"
       ],
-      "first": 0.287,
+      "first": 0.288,
       "noop": {
         "wall": 0.01,
         "cpu": 0.014,
         "instructions": 0
       },
       "body": {
-        "wall": 0.026,
-        "cpu": 0.035,
-        "instructions": 77050930
+        "wall": 0.025,
+        "cpu": 0.031,
+        "instructions": 73642664
       },
       "signature": {
         "wall": 0.041,
-        "cpu": 0.054,
-        "instructions": 241134397
+        "cpu": 0.065,
+        "instructions": 242379899
       },
-      "peak_mib": 72,
-      "resident_mib": 66
+      "peak_mib": 70,
+      "resident_mib": 64
     },
     {
       "entry": "tsrs-fast",
@@ -757,20 +757,20 @@
       "kind": "incremental",
       "stops_at": "JavaScript for the changed files (--incremental, .tsbuildinfo)",
       "servers": [],
-      "first": 0.036,
+      "first": 0.041,
       "noop": {
-        "wall": 0.017,
+        "wall": 0.016,
         "cpu": 0.03
       },
       "body": {
-        "wall": 0.03,
-        "cpu": 0.06
+        "wall": 0.029,
+        "cpu": 0.059
       },
       "signature": {
-        "wall": 0.044,
+        "wall": 0.045,
         "cpu": 0.098
       },
-      "peak_mib": 22,
+      "peak_mib": 21,
       "resident_mib": 0
     },
     {
@@ -787,15 +787,15 @@
       "first": 0.688,
       "noop": null,
       "body": {
-        "wall": 0.057,
-        "cpu": 0.05
+        "wall": 0.051,
+        "cpu": 0.049
       },
       "signature": {
-        "wall": 0.075,
+        "wall": 0.078,
         "cpu": 0.08
       },
-      "peak_mib": 167,
-      "resident_mib": 164
+      "peak_mib": 158,
+      "resident_mib": 156
     },
     {
       "entry": "tsc",
@@ -804,20 +804,20 @@
       "kind": "incremental",
       "stops_at": "JavaScript for the changed files (--incremental, .tsbuildinfo)",
       "servers": [],
-      "first": 0.092,
+      "first": 0.088,
       "noop": {
-        "wall": 0.054,
-        "cpu": 0.108
+        "wall": 0.055,
+        "cpu": 0.109
       },
       "body": {
         "wall": 0.058,
-        "cpu": 0.112
+        "cpu": 0.113
       },
       "signature": {
-        "wall": 0.097,
-        "cpu": 0.258
+        "wall": 0.099,
+        "cpu": 0.262
       },
-      "peak_mib": 32,
+      "peak_mib": 31,
       "resident_mib": 0
     },
     {
@@ -829,18 +829,18 @@
       "servers": [
         "haxe"
       ],
-      "first": 0.411,
+      "first": 0.356,
       "noop": {
         "wall": 0.035,
-        "cpu": 0.037
+        "cpu": 0.036
       },
       "body": {
-        "wall": 0.161,
+        "wall": 0.16,
         "cpu": 0.162
       },
       "signature": {
-        "wall": 0.213,
-        "cpu": 0.214
+        "wall": 0.206,
+        "cpu": 0.207
       },
       "peak_mib": 89,
       "resident_mib": 80
@@ -852,18 +852,18 @@
       "kind": "incremental",
       "stops_at": "JavaScript for the changed files (--incremental, .tsbuildinfo)",
       "servers": [],
-      "first": 0.73,
+      "first": 0.741,
       "noop": {
-        "wall": 0.273,
-        "cpu": 0.535
+        "wall": 0.27,
+        "cpu": 0.537
       },
       "body": {
-        "wall": 0.345,
-        "cpu": 0.694
+        "wall": 0.348,
+        "cpu": 0.696
       },
       "signature": {
-        "wall": 0.778,
-        "cpu": 1.625
+        "wall": 0.783,
+        "cpu": 1.626
       },
       "peak_mib": 153,
       "resident_mib": 0
@@ -875,20 +875,20 @@
       "kind": "incremental",
       "stops_at": "an executable linked from the warm build cache",
       "servers": [],
-      "first": 0.584,
+      "first": 0.581,
       "noop": {
-        "wall": 0.032,
+        "wall": 0.031,
         "cpu": 0.071
       },
       "body": {
-        "wall": 0.352,
+        "wall": 0.355,
         "cpu": 0.699
       },
       "signature": {
-        "wall": 0.606,
-        "cpu": 1.256
+        "wall": 0.578,
+        "cpu": 1.188
       },
-      "peak_mib": 90,
+      "peak_mib": 88,
       "resident_mib": 0
     },
     {
@@ -904,14 +904,14 @@
         "cpu": 0.016
       },
       "body": {
-        "wall": 0.431,
-        "cpu": 0.434
+        "wall": 0.436,
+        "cpu": 0.439
       },
       "signature": {
-        "wall": 0.433,
-        "cpu": 0.434
+        "wall": 0.436,
+        "cpu": 0.438
       },
-      "peak_mib": 66,
+      "peak_mib": 65,
       "resident_mib": 0
     },
     {
@@ -921,89 +921,20 @@
       "kind": "incremental",
       "stops_at": "a debug executable, from the Swift driver's incremental compilation",
       "servers": [],
-      "first": 2.477,
+      "first": 2.441,
       "noop": {
-        "wall": 0.104,
-        "cpu": 0.105
+        "wall": 0.105,
+        "cpu": 0.107
       },
       "body": {
-        "wall": 0.485,
-        "cpu": 0.601
+        "wall": 0.495,
+        "cpu": 0.614
       },
       "signature": {
-        "wall": 2.208,
-        "cpu": 7.297
+        "wall": 2.229,
+        "cpu": 7.318
       },
       "peak_mib": 206,
-      "resident_mib": 0
-    },
-    {
-      "entry": "porffor",
-      "units": 100,
-      "lines": 8219,
-      "kind": "incremental",
-      "stops_at": "a native executable; TypeScript types are stripped without type-checking, compiled to C, and unchanged C units keep their objects",
-      "servers": [],
-      "first": 2.669,
-      "noop": {
-        "wall": 0.845,
-        "cpu": 0.853
-      },
-      "body": {
-        "wall": 0.878,
-        "cpu": 0.887
-      },
-      "signature": {
-        "wall": 0.893,
-        "cpu": 0.902
-      },
-      "peak_mib": 149,
-      "resident_mib": 0
-    },
-    {
-      "entry": "nim",
-      "units": 100,
-      "lines": 6916,
-      "kind": "incremental",
-      "stops_at": "a debug executable; the front end runs again, and unchanged C files keep their objects",
-      "servers": [],
-      "first": 2.579,
-      "noop": {
-        "wall": 0.92,
-        "cpu": 0.922
-      },
-      "body": {
-        "wall": 0.956,
-        "cpu": 0.956
-      },
-      "signature": {
-        "wall": 2.43,
-        "cpu": 6.794
-      },
-      "peak_mib": 108,
-      "resident_mib": 0
-    },
-    {
-      "entry": "rust",
-      "units": 100,
-      "lines": 9026,
-      "kind": "incremental",
-      "stops_at": "a debug executable, from cargo's incremental compilation",
-      "servers": [],
-      "first": 1.062,
-      "noop": {
-        "wall": 0.014,
-        "cpu": 0.016
-      },
-      "body": {
-        "wall": 1.051,
-        "cpu": 1.806
-      },
-      "signature": {
-        "wall": 1.057,
-        "cpu": 1.819
-      },
-      "peak_mib": 142,
       "resident_mib": 0
     },
     {
@@ -1016,21 +947,90 @@
         "dotnet MSBuild.dll",
         "dotnet VBCSCompiler.dll"
       ],
-      "first": 2.562,
+      "first": 2.69,
       "noop": {
-        "wall": 0.197,
-        "cpu": 0.207
+        "wall": 0.207,
+        "cpu": 0.242
       },
       "body": {
-        "wall": 1.157,
-        "cpu": 3.226
+        "wall": 0.665,
+        "cpu": 1.696
       },
       "signature": {
-        "wall": 0.48,
-        "cpu": 1.236
+        "wall": 0.508,
+        "cpu": 1.207
       },
-      "peak_mib": 357,
-      "resident_mib": 319
+      "peak_mib": 342,
+      "resident_mib": 334
+    },
+    {
+      "entry": "porffor",
+      "units": 100,
+      "lines": 8219,
+      "kind": "incremental",
+      "stops_at": "a native executable; TypeScript types are stripped without type-checking, compiled to C, and unchanged C units keep their objects",
+      "servers": [],
+      "first": 2.733,
+      "noop": {
+        "wall": 0.868,
+        "cpu": 0.876
+      },
+      "body": {
+        "wall": 0.901,
+        "cpu": 0.911
+      },
+      "signature": {
+        "wall": 0.899,
+        "cpu": 0.908
+      },
+      "peak_mib": 149,
+      "resident_mib": 0
+    },
+    {
+      "entry": "nim",
+      "units": 100,
+      "lines": 6916,
+      "kind": "incremental",
+      "stops_at": "a debug executable; the front end runs again, and unchanged C files keep their objects",
+      "servers": [],
+      "first": 2.597,
+      "noop": {
+        "wall": 0.923,
+        "cpu": 0.924
+      },
+      "body": {
+        "wall": 0.963,
+        "cpu": 0.964
+      },
+      "signature": {
+        "wall": 2.441,
+        "cpu": 6.831
+      },
+      "peak_mib": 108,
+      "resident_mib": 0
+    },
+    {
+      "entry": "rust",
+      "units": 100,
+      "lines": 9026,
+      "kind": "incremental",
+      "stops_at": "a debug executable, from cargo's incremental compilation",
+      "servers": [],
+      "first": 1.032,
+      "noop": {
+        "wall": 0.014,
+        "cpu": 0.016
+      },
+      "body": {
+        "wall": 1.041,
+        "cpu": 1.788
+      },
+      "signature": {
+        "wall": 1.037,
+        "cpu": 1.78
+      },
+      "peak_mib": 142,
+      "resident_mib": 0
     },
     {
       "entry": "blood",
@@ -1039,18 +1039,18 @@
       "kind": "incremental",
       "stops_at": "a debug executable; only a no-op reuses the cache, of the whole program's LLVM IR",
       "servers": [],
-      "first": 33.924,
+      "first": 33.967,
       "noop": {
-        "wall": 1.572,
-        "cpu": 1.572
+        "wall": 1.554,
+        "cpu": 1.554
       },
       "body": {
-        "wall": 34.17,
-        "cpu": 34.089
+        "wall": 34.197,
+        "cpu": 34.099
       },
       "signature": {
-        "wall": 34.05,
-        "cpu": 33.966
+        "wall": 33.97,
+        "cpu": 33.891
       },
       "peak_mib": 1753,
       "resident_mib": 0
@@ -1064,21 +1064,21 @@
       "servers": [
         "dartaotruntime frontend_server_aot.dart.snapshot"
       ],
-      "first": 1.481,
+      "first": 1.445,
       "noop": {
-        "wall": 0.006,
+        "wall": 0.005,
         "cpu": 0.003
       },
       "body": {
         "wall": 0.016,
-        "cpu": 0.013
+        "cpu": 0.012
       },
       "signature": {
-        "wall": 1.8,
-        "cpu": 2.815
+        "wall": 1.681,
+        "cpu": 2.565
       },
-      "peak_mib": 392,
-      "resident_mib": 335
+      "peak_mib": 404,
+      "resident_mib": 359
     },
     {
       "entry": "haxeon-server",
@@ -1089,24 +1089,24 @@
       "servers": [
         "haxeon-aot"
       ],
-      "first": 2.614,
+      "first": 2.289,
       "noop": {
         "wall": 0.006,
         "cpu": 0.005,
-        "instructions": 11284738
+        "instructions": 8738119
       },
       "body": {
-        "wall": 0.053,
-        "cpu": 0.052,
-        "instructions": 237755233
+        "wall": 0.048,
+        "cpu": 0.047,
+        "instructions": 219746924
       },
       "signature": {
-        "wall": 0.21,
-        "cpu": 0.278,
-        "instructions": 1701014541
+        "wall": 0.211,
+        "cpu": 0.277,
+        "instructions": 1703313995
       },
-      "peak_mib": 385,
-      "resident_mib": 371
+      "peak_mib": 368,
+      "resident_mib": 354
     },
     {
       "entry": "haxeon-server-vm",
@@ -1117,24 +1117,24 @@
       "servers": [
         "hl"
       ],
-      "first": 2.824,
+      "first": 2.625,
       "noop": {
         "wall": 0.006,
         "cpu": 0.005,
-        "instructions": 9249304
+        "instructions": 9187767
       },
       "body": {
         "wall": 0.053,
-        "cpu": 0.051,
-        "instructions": 251341231
+        "cpu": 0.052,
+        "instructions": 244397418
       },
       "signature": {
         "wall": 0.226,
-        "cpu": 0.305,
-        "instructions": 2092855778
+        "cpu": 0.306,
+        "instructions": 2079106227
       },
-      "peak_mib": 479,
-      "resident_mib": 464
+      "peak_mib": 476,
+      "resident_mib": 454
     },
     {
       "entry": "zig",
@@ -1145,7 +1145,7 @@
       "servers": [
         "zig"
       ],
-      "first": 2.744,
+      "first": 2.808,
       "noop": {
         "wall": 0.011,
         "cpu": 0.014
@@ -1155,11 +1155,11 @@
         "cpu": 0.055
       },
       "signature": {
-        "wall": 0.423,
-        "cpu": 1.062
+        "wall": 0.428,
+        "cpu": 1.069
       },
-      "peak_mib": 273,
-      "resident_mib": 273
+      "peak_mib": 277,
+      "resident_mib": 277
     },
     {
       "entry": "tsrs",
@@ -1168,20 +1168,20 @@
       "kind": "incremental",
       "stops_at": "JavaScript for the changed files (--incremental, .tsbuildinfo)",
       "servers": [],
-      "first": 0.197,
+      "first": 0.192,
       "noop": {
-        "wall": 0.048,
-        "cpu": 0.113
+        "wall": 0.05,
+        "cpu": 0.119
       },
       "body": {
-        "wall": 0.056,
-        "cpu": 0.122
+        "wall": 0.057,
+        "cpu": 0.124
       },
       "signature": {
-        "wall": 0.224,
-        "cpu": 0.731
+        "wall": 0.235,
+        "cpu": 0.758
       },
-      "peak_mib": 88,
+      "peak_mib": 91,
       "resident_mib": 0
     },
     {
@@ -1193,24 +1193,24 @@
       "servers": [
         "haxeon-aot"
       ],
-      "first": 2.536,
+      "first": 2.256,
       "noop": {
         "wall": 0.012,
         "cpu": 0.018,
         "instructions": 0
       },
       "body": {
-        "wall": 0.068,
-        "cpu": 0.08,
-        "instructions": 300680511
+        "wall": 0.069,
+        "cpu": 0.079,
+        "instructions": 291121502
       },
       "signature": {
-        "wall": 0.25,
-        "cpu": 0.346,
-        "instructions": 1795183396
+        "wall": 0.231,
+        "cpu": 0.329,
+        "instructions": 1797158443
       },
-      "peak_mib": 358,
-      "resident_mib": 341
+      "peak_mib": 324,
+      "resident_mib": 290
     },
     {
       "entry": "haxeon-live",
@@ -1223,18 +1223,18 @@
         "haxeon-cli-aot",
         "hl"
       ],
-      "first": 2.894,
+      "first": 2.689,
       "noop": null,
       "body": {
-        "wall": 0.106,
-        "cpu": 0.093
+        "wall": 0.102,
+        "cpu": 0.095
       },
       "signature": {
-        "wall": 0.324,
-        "cpu": 0.41
+        "wall": 0.332,
+        "cpu": 0.425
       },
-      "peak_mib": 514,
-      "resident_mib": 489
+      "peak_mib": 465,
+      "resident_mib": 440
     },
     {
       "entry": "tsrs-fast",
@@ -1243,20 +1243,20 @@
       "kind": "incremental",
       "stops_at": "JavaScript for the changed files (--incremental, .tsbuildinfo)",
       "servers": [],
-      "first": 0.195,
+      "first": 0.201,
       "noop": {
-        "wall": 0.054,
-        "cpu": 0.121
+        "wall": 0.05,
+        "cpu": 0.122
       },
       "body": {
-        "wall": 0.123,
-        "cpu": 0.352
+        "wall": 0.125,
+        "cpu": 0.355
       },
       "signature": {
-        "wall": 0.221,
-        "cpu": 0.723
+        "wall": 0.226,
+        "cpu": 0.749
       },
-      "peak_mib": 86,
+      "peak_mib": 87,
       "resident_mib": 0
     },
     {
@@ -1266,20 +1266,20 @@
       "kind": "incremental",
       "stops_at": "JavaScript for the changed files (--incremental, .tsbuildinfo)",
       "servers": [],
-      "first": 0.506,
+      "first": 0.501,
       "noop": {
-        "wall": 0.166,
-        "cpu": 0.505
+        "wall": 0.16,
+        "cpu": 0.488
       },
       "body": {
-        "wall": 0.171,
-        "cpu": 0.499
+        "wall": 0.168,
+        "cpu": 0.498
       },
       "signature": {
-        "wall": 0.58,
-        "cpu": 2.001
+        "wall": 0.584,
+        "cpu": 1.966
       },
-      "peak_mib": 209,
+      "peak_mib": 208,
       "resident_mib": 0
     },
     {
@@ -1289,20 +1289,20 @@
       "kind": "incremental",
       "stops_at": "an executable linked from the warm build cache",
       "servers": [],
-      "first": 4.938,
+      "first": 4.886,
       "noop": {
         "wall": 0.044,
         "cpu": 0.103
       },
       "body": {
-        "wall": 0.745,
-        "cpu": 1.429
+        "wall": 0.742,
+        "cpu": 1.424
       },
       "signature": {
-        "wall": 4.811,
-        "cpu": 10.235
+        "wall": 4.897,
+        "cpu": 10.359
       },
-      "peak_mib": 89,
+      "peak_mib": 93,
       "resident_mib": 0
     },
     {
@@ -1312,20 +1312,20 @@
       "kind": "incremental",
       "stops_at": "JavaScript for the changed files (--incremental, .tsbuildinfo)",
       "servers": [],
-      "first": 3.233,
+      "first": 3.235,
       "noop": {
-        "wall": 0.777,
-        "cpu": 1.588
+        "wall": 0.781,
+        "cpu": 1.616
       },
       "body": {
-        "wall": 0.856,
-        "cpu": 1.726
+        "wall": 0.848,
+        "cpu": 1.711
       },
       "signature": {
-        "wall": 3.422,
-        "cpu": 6.415
+        "wall": 3.453,
+        "cpu": 6.45
       },
-      "peak_mib": 486,
+      "peak_mib": 482,
       "resident_mib": 0
     },
     {
@@ -1337,21 +1337,21 @@
       "servers": [
         "haxe"
       ],
-      "first": 2.461,
+      "first": 2.457,
       "noop": {
-        "wall": 0.185,
-        "cpu": 0.186
+        "wall": 0.199,
+        "cpu": 0.201
       },
       "body": {
-        "wall": 2.655,
-        "cpu": 2.656
+        "wall": 2.747,
+        "cpu": 2.75
       },
       "signature": {
-        "wall": 2.158,
-        "cpu": 2.109
+        "wall": 2.251,
+        "cpu": 2.252
       },
-      "peak_mib": 489,
-      "resident_mib": 480
+      "peak_mib": 487,
+      "resident_mib": 478
     },
     {
       "entry": "csharp",
@@ -1363,21 +1363,21 @@
         "dotnet MSBuild.dll",
         "dotnet VBCSCompiler.dll"
       ],
-      "first": 9.239,
+      "first": 9.211,
       "noop": {
-        "wall": 0.234,
-        "cpu": 0.257
+        "wall": 0.247,
+        "cpu": 0.252
       },
       "body": {
-        "wall": 3.362,
-        "cpu": 10.855
+        "wall": 3.263,
+        "cpu": 10.586
       },
       "signature": {
-        "wall": 2.933,
-        "cpu": 9.379
+        "wall": 2.899,
+        "cpu": 9.277
       },
-      "peak_mib": 1160,
-      "resident_mib": 1000
+      "peak_mib": 1291,
+      "resident_mib": 1258
     },
     {
       "entry": "rust-check",
@@ -1386,20 +1386,20 @@
       "kind": "incremental",
       "stops_at": "diagnostics only (cargo check, incremental)",
       "servers": [],
-      "first": 4.331,
+      "first": 4.422,
       "noop": {
         "wall": 0.016,
         "cpu": 0.018
       },
       "body": {
-        "wall": 4.409,
-        "cpu": 4.411
+        "wall": 4.503,
+        "cpu": 4.506
       },
       "signature": {
-        "wall": 4.407,
-        "cpu": 4.409
+        "wall": 4.508,
+        "cpu": 4.51
       },
-      "peak_mib": 525,
+      "peak_mib": 524,
       "resident_mib": 0
     },
     {
@@ -1409,20 +1409,20 @@
       "kind": "incremental",
       "stops_at": "a debug executable, from the Swift driver's incremental compilation",
       "servers": [],
-      "first": 23.459,
+      "first": 21.655,
       "noop": {
-        "wall": 1.285,
-        "cpu": 1.286
+        "wall": 1.27,
+        "cpu": 1.271
       },
       "body": {
-        "wall": 4.654,
-        "cpu": 4.825
+        "wall": 4.576,
+        "cpu": 4.742
       },
       "signature": {
-        "wall": 21.822,
-        "cpu": 78.221
+        "wall": 23.16,
+        "cpu": 76.88
       },
-      "peak_mib": 668,
+      "peak_mib": 515,
       "resident_mib": 0
     },
     {
@@ -1432,18 +1432,18 @@
       "kind": "incremental",
       "stops_at": "a debug executable; the front end runs again, and unchanged C files keep their objects",
       "servers": [],
-      "first": 21.397,
+      "first": 21.483,
       "noop": {
-        "wall": 6.406,
-        "cpu": 6.405
+        "wall": 6.472,
+        "cpu": 6.472
       },
       "body": {
-        "wall": 6.48,
-        "cpu": 6.48
+        "wall": 6.526,
+        "cpu": 6.527
       },
       "signature": {
-        "wall": 21.204,
-        "cpu": 64.255
+        "wall": 21.305,
+        "cpu": 64.55
       },
       "peak_mib": 558,
       "resident_mib": 0
@@ -1455,20 +1455,20 @@
       "kind": "incremental",
       "stops_at": "a native executable; TypeScript types are stripped without type-checking, compiled to C, and unchanged C units keep their objects",
       "servers": [],
-      "first": 19.246,
+      "first": 20.177,
       "noop": {
-        "wall": 6.623,
-        "cpu": 6.666
+        "wall": 7.002,
+        "cpu": 7.049
       },
       "body": {
-        "wall": 6.661,
-        "cpu": 6.74
+        "wall": 7.256,
+        "cpu": 7.34
       },
       "signature": {
-        "wall": 6.663,
-        "cpu": 6.742
+        "wall": 7.108,
+        "cpu": 7.194
       },
-      "peak_mib": 548,
+      "peak_mib": 545,
       "resident_mib": 0
     },
     {
@@ -1478,20 +1478,20 @@
       "kind": "incremental",
       "stops_at": "a debug executable, from cargo's incremental compilation",
       "servers": [],
-      "first": 10.174,
+      "first": 10.716,
       "noop": {
         "wall": 0.017,
-        "cpu": 0.018
+        "cpu": 0.019
       },
       "body": {
-        "wall": 10.287,
-        "cpu": 17.293
+        "wall": 10.403,
+        "cpu": 17.587
       },
       "signature": {
-        "wall": 10.155,
-        "cpu": 17.282
+        "wall": 10.333,
+        "cpu": 17.457
       },
-      "peak_mib": 1114,
+      "peak_mib": 1115,
       "resident_mib": 0
     }
   ],
