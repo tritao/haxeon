@@ -4,6 +4,7 @@ import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
+import compiler.driver.InputsReport;
 import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessRunner;
@@ -268,30 +269,20 @@ class ActionFingerprint {
 	}
 
 	/**
-	 * The rows of a compiler's inputs report (`compiler.driver.InputsReport`), `[name, path, digest]` each. Every build reads the
-	 * one before it, a row for each module of the program, so the form the compiler writes is read where it stands: no space
-	 * between tokens and, without a backslash in the text, each string ends at the next quote. Anything else is parsed as JSON.
+	 * The rows of a compiler's inputs report (`compiler.driver.InputsReport`), `[name, path, digest]` each. A row of another
+	 * length is left for the caller to reject; a report cut off inside its last line is rejected here.
 	 */
 	public static function compilerInputRows(text:String):Array<Array<String>> {
-		var cursor = new TextCursor(text), rows:Array<Array<String>> = [], row:Array<String> = [];
-		var plain = !text.contains("\\") && cursor.skipText('[["');
-		while (plain) {
-			var from = cursor.index(), end = text.find('"', from);
-			if (end == null)
-				break;
-			row.push(text.slice(from, end));
-			cursor = new TextCursor(text, end);
-			if (cursor.skipText('","'))
-				continue;
-			rows.push(row);
-			row = [];
-			if (cursor.skipText('"],["'))
-				continue;
-			if (cursor.skipText('"]]') && cursor.atEnd())
-				return rows;
-			break;
-		}
-		return cast DynamicJson.parse(text);
+		if (text == "")
+			return [];
+		if (!text.endsWith("\n"))
+			throw new InternalError("Truncated compiler inputs report");
+		var rows = [for (line in text.removeSuffix("\n").split("\n")) line.split("\t")];
+		if (text.contains("%"))
+			for (row in rows)
+				if (row.length == 3)
+					row[1] = InputsReport.unescapePath(row[1]);
+		return rows;
 	}
 
 	/** Portable identity for the global artifact cache; project-local paths are excluded. */

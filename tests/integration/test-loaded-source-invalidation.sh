@@ -48,7 +48,7 @@ check_exit 43
 printf '%s\n' 'class Extra { public static function answer():Int return 44; }' > "$project_dir/src/Extra.hx"
 build_project
 check_exit 44
-rm "$project_dir/build/host/main.hl.inputs.json"
+rm "$project_dir/build/host/main.hl.inputs.tsv"
 build_project
 check_exit 44
 echo 'PASS: loaded source-root dependencies invalidate cached builds'

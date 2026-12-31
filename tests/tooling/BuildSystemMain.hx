@@ -51,6 +51,7 @@ import compiler.core.UsageError;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerResponses;
+import compiler.driver.InputsReport;
 import compiler.driver.ReportStyle;
 import compiler.driver.ResponseFile;
 import compiler.driver.Verbosity;
@@ -1050,7 +1051,7 @@ class BuildSystemMain {
 			&& secondCompile.actions[0].skipped
 			&& compilerInvocations == 1,
 			"unchanged compiler actions with existing outputs should be skipped");
-		var discovered = Paths.join([root, "Discovered.hx"]), report = compilerOutput + ".inputs.json";
+		var discovered = Paths.join([root, "Discovered.hx"]), report = compilerOutput + ".inputs.tsv";
 		HostFiles.writeText(discovered, "first");
 		var reportedAction = new ExecutionAction(new ActionId("compile-discovered"), [], [source], [
 			compilerOutput,
@@ -1059,10 +1060,10 @@ class BuildSystemMain {
 			Compiler("haxeon-compiler", ["--inputs-output=" + report], root, new Map(), () -> {
 				compilerInvocations++;
 				HostFiles.writeText(compilerOutput, HostFiles.readText(discovered));
-				HostFiles.writeText(report, DynamicJson.stringify([
-					["Discovered", discovered, std.crypto.Sha256.digest(HostFiles.readBytes(discovered)).toHex()],
-					["Generated", "ffi/Generated.hx", "generated digest"]
-				]));
+				HostFiles.writeText(report,
+					InputsReport.line("Discovered", discovered,
+					std.crypto.Sha256.digest(HostFiles.readBytes(discovered)).toHex())
+					+ InputsReport.line("Generated", "ffi/Generated.hx", "generated digest"));
 				return 0;
 			}));
 		function executeReported() return new Executor(environment, 1,
@@ -1085,30 +1086,30 @@ class BuildSystemMain {
 	}
 
 	static function testCompilerInputRows():Void {
-		function same(text:String, what:String)
-			expect(DynamicJson.stringify(ActionFingerprint.compilerInputRows(text))
-				== DynamicJson.stringify(DynamicJson.parse(text)),
-				'compiler input rows differ from the parsed JSON: $what');
-		function written(rows:Array<Array<String>>, what:String)
-			same(DynamicJson.stringify(rows), what);
+		function written(rows:Array<Array<String>>, what:String) {
+			var text = [for (row in rows) InputsReport.line(row[0], row[1], row[2])].join("");
+			expect(DynamicJson.stringify(ActionFingerprint.compilerInputRows(text)) == DynamicJson.stringify(rows),
+				'compiler input rows differ from the rows written: $what');
+		}
 		written([["Main", "/p/src/Main.hx", "ab"]], "one row");
 		written([["Main", "/p/src/Main.hx", "ab"], ["Main:embed", "/p/q.sql", "cd"], ["g0.U1", "/p/src/g0/U1.hx", ""]],
 			"several rows and an empty field");
-		written([["A", "/p/a,b/\"],[\"/c[1].hx", "ab"]], "a quote, a comma and a bracket in a path");
-		written([["A", "C:\\p\\A.hx", "ab"]], "backslashes");
-		written([["A", '","', "ab"]], "a path that is a field separator");
+		written([["A", "C:\\p\\t\\n\\A.hx", "ab"], ["B", "\\\\host\\share\\B.hx", "cd"]], "Windows paths");
+		written([["A", "/p/a \"b\",[c] é/d.hx", "ab"]], "quotes, punctuation and Unicode in a path");
+		written([["A", "/p/a\tb\nc\rd.hx", "ab"]], "separators in a path");
+		written([["A", "/p/100%/%09%25%.hx", "ab"]], "percent signs in a path");
 		written([], "no rows");
-		same('[ ["A", "b", "c"] ]', "spaces between tokens");
-		same('[["A","b","c"], ["D","e","f"]]', "a space between rows");
-		for (broken in ['[["A","b","c"]', '[["A","b"c","d"]]', '[["A","b","c"]]]']) {
+		expect(InputsReport.line("A", "C:\\p\\A.hx", "ab") == "A\tC:\\p\\A.hx\tab\n",
+			"a Windows path is written as it is");
+		for (broken in ["A\tb\tc", "A\tb\tc\nD\te"]) {
 			var rejected = false;
 			try
 				ActionFingerprint.compilerInputRows(broken)
 			catch (_:Exception)
 				rejected = true;
-			expect(rejected, 'a malformed inputs report must not be read as rows: $broken');
+			expect(rejected, 'a truncated inputs report must not be read as rows: $broken');
 		}
-		var short = ActionFingerprint.compilerInputRows('[["A","b"]]');
+		var short = ActionFingerprint.compilerInputRows("A\tb\n");
 		expect(short.length == 1 && short[0].length == 2, "a row of another length is left for the caller to reject");
 		for (level in [Verbosity.Quiet, Verbosity.Minimal, Verbosity.Normal, Verbosity.Detailed, Verbosity.Diagnostic])
 			{

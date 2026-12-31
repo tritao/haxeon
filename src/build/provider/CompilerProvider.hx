@@ -108,7 +108,7 @@ class CompilerProvider {
 			}
 		}
 		// A check writes nothing, so it has no outputs and always runs; its compiler session makes a repeat cheap.
-		arguments.push(context.checkOnly ? "--no-output" : "--inputs-output=" + output + ".inputs.json");
+		arguments.push(context.checkOnly ? "--no-output" : "--inputs-output=" + output + ".inputs.tsv");
 		// The package each source belongs to: where its `internal` declarations may be used, and, in an API description, what its
 		// sources are given relative to, never as this machine's path.
 		for (entry in compilerInputs.sourcePackages) {
@@ -303,10 +303,10 @@ class CompilerProvider {
 			output + ".c/hlc.h",
 			output + ".c/image.c",
 			output + ".c/natives.txt",
-			output + ".inputs.json"
+			output + ".inputs.tsv"
 		] : [
 			output,
-			output + ".inputs.json",
+			output + ".inputs.tsv",
 			output + ".functions",
 			output + ".build-id",
 			output + ".descriptors",

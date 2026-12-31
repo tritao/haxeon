@@ -1,4 +1,4 @@
-import compiler.core.DynamicJson;
+import build.execution.ActionFingerprint;
 import compiler.core.Paths;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
@@ -16,9 +16,9 @@ class CompilerInputsMain {
 	static function main():Void {
 		var root = HostFiles.fullPath(".") + "/out/compiler-inputs-test-" + SystemRandom.next(0x3fffffff);
 		var early = root + "/early",
-			late = root + "/late",
+			late = root + "/late%09",
 			output = root + "/main.hl",
-			inputs = root + "/inputs.json";
+			inputs = root + "/main.inputs.tsv";
 		HostFiles.createDirectory(root);
 		HostFiles.createDirectory(early);
 		HostFiles.createDirectory(late);
@@ -38,10 +38,11 @@ class CompilerInputsMain {
 				"--inputs-output=" + inputs,
 				main
 			]), _ -> {}, session);
-			var rows:Array<Array<String>> = DynamicJson.parse(HostFiles.readText(inputs)),
-				byName:Map<String, Array<String>> = [];
-			for (row in rows)
+			var byName:Map<String, Array<String>> = [];
+			for (row in ActionFingerprint.compilerInputRows(HostFiles.readText(inputs))) {
+				expect(row.length == 3, "each line has a name, a path and a digest: " + row.join("|"));
 				byName.set(row[0], row);
+			}
 			return byName;
 		}
 		var first = compile();
@@ -55,7 +56,7 @@ class CompilerInputsMain {
 		// root's separators are back slashes.
 		var valuePath = Paths.normalize(firstValue[1]);
 		expect(valuePath == Paths.normalize(HostFiles.fullPath(value))
-			|| valuePath.endsWith("/late/Value.hx"),
+			|| valuePath.endsWith("/late%09/Value.hx"),
 			"the path is the file read: " + firstValue[1]);
 		var again = compile(),
 			againValue = Needed.present(again.get("Value"), "second Value input row");

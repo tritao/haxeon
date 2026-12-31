@@ -298,7 +298,7 @@ def cli_request(project, package, entry, roots, stdlib, build_mode, sources=None
     with open(output + ".sources.txt", "w") as listing:
         listing.write("".join(path + "\n" for path in sources))
     return (["--target=hl", f"--build-mode={build_mode}", f"--output={output}", f"--entry={entry}",
-             f"--inputs-output={output}.inputs.json", f"--source-package={package}={project}"]
+             f"--inputs-output={output}.inputs.tsv", f"--source-package={package}={project}"]
             + [f"--root={root}" for root in roots]
             + [f"--sources-file={output}.sources.txt", f"--stdlib={stdlib}", f"--verbosity={verbosity}",
                "--diagnostic-format=full", "--color=never", f"--diagnostic-directory={project}"])

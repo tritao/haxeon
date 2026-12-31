@@ -1,7 +1,6 @@
 package compiler.driver;
 
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import compiler.core.EmbeddedText.EmbeddedInput;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -26,9 +25,10 @@ private class ModuleRows {
 }
 
 /**
- * The inputs report (`--inputs-output`): the modules a compile read, as JSON rows sorted by module, `[name, path, SHA-256 of the
- * module's text]` (for the generated identity table, of its file), each followed by a row per text its parse embedded. A session
- * writes it after every build and an edit seldom changes it, so each module's rows are kept with what they were made from.
+ * The inputs report (`--inputs-output`): the modules a compile read, one line each, sorted by module: name, path and SHA-256 of
+ * the module's text (for the generated identity table, of its file), separated by tabs; each is followed by a line per text its
+ * parse embedded. A session writes it after every build and an edit seldom changes it, so each module's lines are kept with what
+ * they were made from.
  */
 class InputsReport {
 	final modules:Map<String, ModuleRows> = [];
@@ -44,9 +44,8 @@ class InputsReport {
 		for (name in [for (name in modules.keys()) if (!compiler.modules.exists(name)) name])
 			modules.remove(name);
 		var report = new BytesBuffer();
-		report.addByte("[".code);
-		for (index in 0...sorted.length) {
-			var name = sorted[index], state = compiler.modules.get(name);
+		for (name in sorted) {
+			var state = compiler.modules.get(name);
 			if (state == null)
 				throw new InternalError("Compiled module has no source: " + name);
 			var digest = state.loadedDigest(), kept = modules.get(name);
@@ -56,15 +55,25 @@ class InputsReport {
 					Bytes.ofString(rows(name, state, request, places)));
 				modules.set(name, kept);
 			}
-			if (index > 0)
-				report.addByte(",".code);
 			report.add(kept.bytes);
 		}
-		report.addByte("]".code);
 		return report.getBytes();
 	}
 
-	/** The module's rows, each as `DynamicJson.stringify` writes it, joined as it joins the elements of an array. */
+	/**
+	 * One line of the report. Of its fields only a path can hold a tab or a line break, which a file name may on POSIX: they are
+	 * written as `%` escapes (and so is `%`), which leaves the back slashes of a Windows path as they are.
+	 */
+	public static function line(name:String, path:String, digest:String):String {
+		var escaped = path.replace("%", "%25").replace("\t", "%09").replace("\n", "%0A").replace("\r", "%0D");
+		return '$name\t$escaped\t$digest\n';
+	}
+
+	/** The path `line` wrote as `field`. */
+	public static function unescapePath(field:String):String
+		return field.replace("%09", "\t").replace("%0A", "\n").replace("%0D", "\r").replace("%25", "%");
+
+	/** The module's lines. */
 	static function rows(name:String, state:ModuleState, request:CompilerRequest, places:SourcePlaces):String {
 		// Explicit manifests use root-relative diagnostic paths; reports must name the physical input files.
 		var file = places.file(state.source.path), path = file == null ? state.source.path : DiskFiles.fullPath(file);
@@ -74,11 +83,11 @@ class InputsReport {
 				path = DiskFiles.fullPath(standard);
 		}
 		// The identity table's text is generated from every other module during the compile; its file is the input.
-		var rows = [DynamicJson.stringify([name, path, state.loadedDigest()])], embedded = state.embeddedInputs.copy();
+		var lines = line(name, path, state.loadedDigest()), embedded = state.embeddedInputs.copy();
 		embedded.sort((left, right) -> std.Comparison.compare(left.path, right.path));
 		for (input in embedded)
-			rows.push(DynamicJson.stringify([name + ":embed", input.path, input.digest]));
-		return rows.join(",");
+			lines += line(name + ":embed", input.path, input.digest);
+		return lines;
 	}
 
 	static function sameEmbedded(left:Array<EmbeddedInput>, right:Array<EmbeddedInput>):Bool {

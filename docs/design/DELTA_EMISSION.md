@@ -12,7 +12,7 @@ and writes the whole HLB 9 file. The question is how much of that gap is the out
 
 - A plain build (`haxeon build`) encodes only the sections whose encoding changed (`HlSectionWriter.write` with the
   previous build's section cache), then assembles and writes the whole `build/host/main.hl` from the section bytes, then
-  its sidecars: `.functions`, `.hli`, `.live.*`, `.build-id`, the inputs report (`.inputs.json`), `.descriptors`.
+  its sidecars: `.functions`, `.hli`, `.live.*`, `.build-id`, the inputs report (`.inputs.tsv`), `.descriptors`.
 - A live build (`haxeon run --watch`) emits HLP 14: the sections whose digests differ from the build the running module
   acknowledged, with renames, guards and migrations by key ([MODULE_SECTIONS.md](MODULE_SECTIONS.md), section 4). It
   publishes the patch and its stamp first and writes the whole module and the sidecars afterwards (`deferFullModule`); the
