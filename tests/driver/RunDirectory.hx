@@ -3,6 +3,7 @@ package driver;
 import compiler.core.Paths;
 import platform.HostFiles;
 import platform.HostSystem;
+import platform.ProcessRunner;
 import platform.ProcessStatus;
 import std.Exception;
 import std.process.Child;
@@ -45,12 +46,10 @@ class RunDirectory {
 	public static function create(root:String):Null<RunDirectory> {
 		if (HostSystem.systemName() == "Windows")
 			return null;
-		var made = ProcessStatus.start("sh", ["-c", "r=$1; " + CREATE + "printf %s \"$d\"", "sh", root]),
-			path = ProcessStatus.readAll(ProcessStatus.output(made)).toString(),
-			status = ProcessStatus.wait(made);
-		made.close();
-		if (status != 0 || path == "")
-			throw new Exception('cannot make a run directory under $root/out/cases (exit $status)');
+		var made = ProcessRunner.captureBytes("sh", ["-c", "r=$1; " + CREATE + "printf %s \"$d\"", "sh", root]),
+			path = made.stdout.toString();
+		if (made.status != 0 || path == "")
+			throw new Exception('cannot make a run directory under $root/out/cases (exit ${made.status})');
 		return new RunDirectory(path);
 	}
 

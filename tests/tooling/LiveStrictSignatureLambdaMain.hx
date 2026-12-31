@@ -71,7 +71,9 @@ class LiveStrictSignatureLambdaMain {
 		Clock.sleep(1.5);
 		write(true);
 		build(output, "Main", root, [main], true);
-		var log = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
+		var captured = process.capture();
+		var log = captured.stdout.toString();
+		Console.writeError(captured.stderr.toString());
 		var status = ProcessStatus.wait(process);
 		process.close();
 		Console.write(log);

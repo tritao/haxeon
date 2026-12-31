@@ -6,10 +6,12 @@ import compiler.driver.CompilerServerResponses;
 import platform.HostFiles;
 import platform.ProcessStatus;
 import std.Exception;
+import std.bytes.BytesBuffer;
 import std.net.TcpStream;
 import std.process.Child;
+import std.process.ChildOutput;
+import std.process.PipePump;
 import std.thread.Mutex;
-import std.thread.Semaphore;
 import std.thread.Thread;
 import std.time.Clock;
 
@@ -29,7 +31,8 @@ class CompileWorker {
 
 	final process:Child;
 	final rendezvous:String;
-	final drained = new Semaphore();
+	final outputPump:PipePump;
+	final errorPump:PipePump;
 	var stdoutText = "";
 	var stderrText = "";
 
@@ -48,14 +51,19 @@ class CompileWorker {
 		// Drain stdout and stderr concurrently so the worker can never block on a full OS pipe buffer (4 KB on Windows).
 		process = ProcessStatus.start(command[0],
 			command.slice(1).concat([rendezvous, '--owner=${driverProcessId()}']));
-		Thread.spawn("test", () -> {
-			stdoutText = try ProcessStatus.readAll(ProcessStatus.output(process)).toString() catch (_:Exception) "";
-			drained.release();
-		});
-		Thread.spawn("test", () -> {
-			stderrText = try ProcessStatus.readAll(ProcessStatus.errors(process)).toString() catch (_:Exception) "";
-			drained.release();
-		});
+		outputPump = drain(process.stdout, text -> stdoutText = text);
+		errorPump = drain(process.stderr, text -> stderrText = text);
+	}
+
+	/**
+	 * Reads `stream` as the server writes it, and hands `keep` all of it once it ends. A pump only reads, so this thread stays
+	 * free to poll, wait for and end the server.
+	 */
+	static function drain(stream:Null<ChildOutput>, @:escaping keep:String->Void):PipePump {
+		var input = stream ?? throw new Exception("The compile server's output is not piped");
+		var kept = new BytesBuffer();
+		return new PipePump(input, (bytes, count) -> kept.addBytes(bytes, 0, count),
+			_ -> keep(kept.getBytes().toString()));
 	}
 
 	// Stock Haxe type-checks the driver with the build tool it runs in, but only Haxeon builds it to run.
@@ -157,8 +165,8 @@ class CompileWorker {
 				_ = socket.close();
 			} catch (_:Exception) {}
 		ProcessStatus.wait(process);
-		drained.acquire();
-		drained.acquire();
+		outputPump.join();
+		errorPump.join();
 		process.close();
 	}
 

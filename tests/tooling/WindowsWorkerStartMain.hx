@@ -61,8 +61,9 @@ class WindowsWorkerStartMain {
 	static function start(sdk:String, directory:String, program:String):Void {
 		var log = Paths.join([directory, "worker.log"]), began = Clock.unixTime();
 		var process = ProcessStatus.start(HashLinkPath.executable(sdk), [program, "cli", sdk, log]);
-		// Returns at the end of the CLI's output: when the last process holding the pipe's write end lets go of it.
-		var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString(), ended = Clock.unixTime() - began;
+		// Returns at the end of the CLI's output: when the last process holding a pipe's write end lets go of it.
+		var captured = process.capture(), ended = Clock.unixTime() - began;
+		var output = captured.stdout.toString() + captured.stderr.toString();
 		var status = ProcessStatus.wait(process);
 		process.close();
 		expect(status == 0 && output.contains("started 0"),

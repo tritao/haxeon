@@ -4,7 +4,7 @@ import compiler.backend.hl.HlWriter;
 import compiler.core.DynamicJson;
 import platform.HostFiles;
 import platform.HostSystem;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import runtime.DynamicAccess;
 import runtime.NumberText;
 import runtime.ValueText;
@@ -12,7 +12,6 @@ import std.bytes.Bytes;
 import std.code.LoadedModule;
 import std.code.Patch;
 import std.memory.Collector;
-import std.process.Child;
 import std.process.Environment;
 import std.time.Clock;
 import std.time.DateTime;
@@ -480,18 +479,9 @@ class BenchmarkMain {
 		return Clock.unixTime();
 
 	static function residentKb():Int {
-		var process:Null<Child> = null;
-		try {
-			var started = ProcessStatus.start("sh", ["-c", "ps -o rss= -p $PPID"]);
-			process = started;
-			var value =
-				NumberText.parseIntPrefix(ProcessStatus.readAll(ProcessStatus.output(started)).toString().trim());
-			started.close();
-			return value == null ? -1 : value;
-		} catch (_:Exception) {
-			process?.close();
-			return -1;
-		}
+		var ran = ProcessRunner.captureBytes("sh", ["-c", "ps -o rss= -p $PPID"]);
+		var value = NumberText.parseIntPrefix(ran.stdout.toString().trim());
+		return value == null ? -1 : value;
 	}
 
 	static function intArg(args:Array<String>, name:String, fallback:Int):Int {

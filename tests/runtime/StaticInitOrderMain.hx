@@ -7,7 +7,7 @@ import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
 import compiler.backend.wasm.WasmBackend;
 import platform.HostFiles;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import std.bytes.Bytes;
 import std.code.LoadedModule;
 import std.process.Environment;
@@ -151,12 +151,7 @@ class StaticInitOrderMain {
 
 	static function runBytecode(path:String, bytes:Bytes):{status:Int, output:String} {
 		HostFiles.writeBytes(path, bytes);
-		var child = ProcessStatus.start(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
-		var output = ProcessStatus.readAll(ProcessStatus.output(child)).toString()
-			+ ProcessStatus.readAll(ProcessStatus.errors(child)).toString(),
-			status = Needed.present(ProcessStatus.wait(child), "child exit code");
-		child.close();
-		return {status: status, output: output};
+		return ProcessRunner.capture(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
 	}
 
 	/** A compiler that types a program for Wasm target `target`, as a build for it does. */

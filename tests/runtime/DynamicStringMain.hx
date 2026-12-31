@@ -3,7 +3,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
 import platform.HostFiles;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import std.process.Environment;
 
 /** Use a child VM: a signal must fail the test rather than terminate the test driver. */
@@ -38,11 +38,6 @@ class DynamicStringMain {
 	}
 
 	static function run(path:String):{status:Int, output:String} {
-		var child = ProcessStatus.start(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
-		var output = ProcessStatus.readAll(ProcessStatus.output(child)).toString()
-			+ ProcessStatus.readAll(ProcessStatus.errors(child)).toString();
-		var status = Needed.present(ProcessStatus.wait(child), "child exit code");
-		child.close();
-		return {status: status, output: output};
+		return ProcessRunner.capture(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
 	}
 }

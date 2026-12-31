@@ -1,6 +1,5 @@
 package platform;
 
-import std.bytes.Bytes;
 import std.io.Reader;
 import std.process.Child;
 import std.process.Command;
@@ -29,13 +28,6 @@ class ProcessStatus {
 	/** The piped standard error of a `start`ed child. */
 	public static function errors(child:Child):Reader
 		return child.stderr ?? throw Exception("The child's standard error is not piped");
-
-	/** Everything `stream` holds up to its end; throws when it cannot be read. */
-	public static function readAll(stream:Reader):Bytes
-		return switch stream.readAll() {
-			case Ok(bytes): bytes;
-			case Err(error): throw Exception(error.describe());
-		}
 
 	/** Waits for `child` to end and returns its exit code: 128 plus the signal's number when a signal ended it. */
 	public static function wait(child:Child):Int

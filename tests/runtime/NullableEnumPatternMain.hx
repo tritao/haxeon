@@ -4,7 +4,7 @@ import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import platform.HostFiles;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import std.process.Environment;
 
 class NullableEnumPatternMain {
@@ -25,13 +25,9 @@ class NullableEnumPatternMain {
 				build = incremental ? "incremental" : "clean";
 			var path = SuiteOutput.path('nullable-enum-pattern-$build.hl');
 			HostFiles.writeBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
-			var child = ProcessStatus.start(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
-			var output = ProcessStatus.readAll(ProcessStatus.output(child)).toString()
-				+ ProcessStatus.readAll(ProcessStatus.errors(child)).toString(),
-				code = ProcessStatus.wait(child);
-			child.close();
-			if (code != (incremental ? 43 : 42))
-				throw 'Nullable enum patterns ($build) returned $code: $output';
+			var ran = ProcessRunner.capture(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
+			if (ran.status != (incremental ? 43 : 42))
+				throw 'Nullable enum patterns ($build) returned ${ran.status}: ${ran.output}';
 			for (wasm in wasmCompilers)
 				HostFiles.writeBytes(SuiteOutput.path('nullable-enum-pattern-${wasm.target}-$build.wasm'),
 					new WasmBackend().compile(wasm.compiler.compile("Main").ir, {

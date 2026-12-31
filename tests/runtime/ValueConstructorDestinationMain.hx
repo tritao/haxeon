@@ -6,6 +6,7 @@ import compiler.backend.wasm.WasmBackend;
 import compiler.core.DynamicJson;
 import driver.NamedMains;
 import platform.HostFiles;
+import platform.ProcessRunner;
 import platform.ProcessStatus;
 import std.code.LoadedModule;
 import std.process.Environment;
@@ -15,11 +16,9 @@ class ValueConstructorDestinationMain {
 		var root = Environment.variable('TMPDIR');
 		if (root == null || root == '')
 			root = '/tmp';
-		var temp = ProcessStatus.start('mktemp', ['-d', root + '/value-constructor-destination.XXXXXX']);
-		var dir = ProcessStatus.readAll(ProcessStatus.output(temp)).toString().trim(),
-			status = ProcessStatus.wait(temp);
-		temp.close();
-		if (status != 0 || dir == '')
+		var temp = ProcessRunner.captureBytes('mktemp', ['-d', root + '/value-constructor-destination.XXXXXX']);
+		var dir = temp.stdout.toString().trim();
+		if (temp.status != 0 || dir == '')
 			throw 'could not create value constructor temporary directory';
 		var restore = NamedMains.keeping(['VALUE_CONSTRUCTOR_CENSUS']);
 		try {

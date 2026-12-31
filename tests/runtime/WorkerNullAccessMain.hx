@@ -3,7 +3,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
 import platform.HostFiles;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import std.process.Environment;
 
 class WorkerNullAccessMain {
@@ -20,13 +20,9 @@ class WorkerNullAccessMain {
 				var result = compiler.compile("WorkerNullAccess");
 				var path = "out/worker-null-access.hl";
 				HostFiles.writeBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
-				var child = ProcessStatus.start(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
-				var output = ProcessStatus.readAll(ProcessStatus.output(child)).toString()
-					+ ProcessStatus.readAll(ProcessStatus.errors(child)).toString();
-				var status = ProcessStatus.wait(child);
-				child.close();
-				if (status != 42 + revision)
-					throw 'Worker null access (inline=$inlineEnabled, revision=$revision) exited $status: $output';
+				var ran = ProcessRunner.capture(Environment.variable("HAXEON_SDK") + "/bin/hl", [path]);
+				if (ran.status != 42 + revision)
+					throw 'Worker null access (inline=$inlineEnabled, revision=$revision) exited ${ran.status}: ${ran.output}';
 			}
 		}
 		println("PASS: null dereferences throw with source stacks on the main and four worker threads, clean and incremental");

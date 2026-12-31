@@ -10,7 +10,7 @@ import compiler.backend.hl.persistence.HlTypeDefStateCodec;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrType;
 import platform.HostFiles;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import runtime.SystemRandom;
 import std.code.LoadedModule;
 import std.code.Patch;
@@ -96,14 +96,10 @@ class EnumTagPatchMain {
 		if (directory == null) directory = "out";
 		var invalidPath = directory + "/invalid-enum-cache-" + SystemRandom.next(0x7fffffff) + ".hl";
 		HostFiles.writeBytes(invalidPath, uncheckedWriter.bytes());
-		var child = ProcessStatus.start(TestHashLink.vm(), [invalidPath]);
-		var output = ProcessStatus.readAll(ProcessStatus.output(child)).toString(),
-			error = ProcessStatus.readAll(ProcessStatus.errors(child)).toString(),
-			status = ProcessStatus.wait(child);
-		child.close();
+		var forged = ProcessRunner.capture(TestHashLink.vm(), [invalidPath]);
 		HostFiles.deleteFile(invalidPath);
-		if (status == 0 || !(output + error).contains("Invalid scalar enum cache global"))
-			throw "VM did not reject a forged scalar enum cache global: " + output + error;
+		if (forged.status == 0 || !forged.output.contains("Invalid scalar enum cache global"))
+			throw "VM did not reject a forged scalar enum cache global: " + forged.output;
 		var live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 			first.artifact.hashLink().runtimeIdentity).unwrap();
 		var retained = live.retainObject(live.requireFunctionId("Main.make"));

@@ -2,7 +2,7 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import platform.HostFiles;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 import runtime.SystemRandom;
 import std.fs.FileTree;
 import std.process.Environment;
@@ -55,11 +55,9 @@ class Main {
 			"--output=" + output].concat(extra == null ? [] : extra);
 		CompilerDriver.compile(CompilerArguments.parse(args.concat([for (name in all) root + "/" + name + ".hx"])),
 			_ -> {}, session);
-		var process = ProcessStatus.start(Environment.variable("HAXEON_SDK") + "/bin/hl", [output]);
-		var text = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
-		var code = ProcessStatus.wait(process);
-		process.close();
-		expect(code == 0, '$tag: the program exited with $code: $text');
+		var ran = ProcessRunner.captureBytes(Environment.variable("HAXEON_SDK") + "/bin/hl", [output]);
+		var text = ran.stdout.toString();
+		expect(ran.status == 0, '$tag: the program exited with ${ran.status}: $text${ran.stderr.toString()}');
 		var identities = new Map<String, String>();
 		// Trimmed: on Windows the program's standard output ends its lines with \r\n.
 		for (rawLine in text.split("\n")) {
