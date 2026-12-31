@@ -346,7 +346,8 @@ jobs:
             | tee soak.log | grep -v '^census released path'
           if grep -E 'census released type .*  haxeon\.ui\.(core\.RenderNode|LayoutNode)$' soak.log; then
             echo "the soak kept render or layout nodes of the released UI; the paths that reach them:" >&2
-            grep '^census released path' soak.log | head -n 60 >&2
+            # Not through `head`, which closes the pipe on grep: its write error would end the step before `exit 1`.
+            grep -m 60 '^census released path' soak.log >&2
             exit 1
           fi
           # A retention check keeps its full build live, so checking every frame tests retained state one frame old.
@@ -412,6 +413,9 @@ jobs:
           restore-keys: |
             haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
       - uses: ./.github/actions/setup-host
+        # Audio is a feature of the full NativeKit, whose windows and GPU module need GTK and OpenGL to build.
+        with:
+          ui-deps: true
       - name: Run NativeKit's audio tests
         run: |
           cmake -S vendor/nativekit -B out/packages/audio/native -GNinja -DCMAKE_BUILD_TYPE=Debug \
