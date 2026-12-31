@@ -7,7 +7,7 @@ friends = ["audio-tests"]
 
 [dependencies]
 haxeon-nativekit = { path = "../nativekit" }
-haxeon-platform = { path = "../platform" }
+haxeon-platform-core = { path = "../platform-core" }
 
 [nativeFeatures]
 haxeon-nativekit = ["audio"]

@@ -58,3 +58,23 @@ function(nativekit_output_to_package)
             ARCHIVE_OUTPUT_DIRECTORY "$<1:${HAXEON_NATIVE_OUTPUT_DIR}>")
     endif()
 endfunction()
+
+# Leaves NativeKit, as this build made it, for the trees of the packages that depend on this one: Haxeon configures them
+# with this build directory in CMAKE_PREFIX_PATH, where find_package(NativeKitPackage) reads it. ARGN names NativeKit's
+# export sets that were built.
+function(nativekit_export_package)
+    set(_nativekit_includes "")
+    foreach(_set IN LISTS ARGN)
+        export(EXPORT ${_set} NAMESPACE NativeKit:: FILE "${CMAKE_BINARY_DIR}/${_set}.cmake")
+        string(APPEND _nativekit_includes "include(\"\${CMAKE_CURRENT_LIST_DIR}/${_set}.cmake\")\n")
+    endforeach()
+    set(_nativekit_module "${CMAKE_CURRENT_FUNCTION_LIST_FILE}")
+    file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/NativeKitPackageConfig.cmake" @ONLY CONTENT [[
+# Written by the nativekit package's build: NativeKit as it was built in this directory, for the packages built on it.
+set(NK_BUILD_SHARED @NK_BUILD_SHARED@)
+set(NK_ENABLE_NO_EXCEPTIONS @NK_ENABLE_NO_EXCEPTIONS@)
+set(NK_ENABLE_SANITIZERS @NK_ENABLE_SANITIZERS@)
+set(NK_AUDIO_WEB_WORKLETS @NK_AUDIO_WEB_WORKLETS@)
+@_nativekit_includes@include("@_nativekit_module@")
+]])
+endfunction()

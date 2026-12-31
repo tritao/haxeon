@@ -3,7 +3,9 @@
 `haxeon-audio` provides `haxeon.audio.*`: clips and voices, mixer buses and effects,
 spatial controls, resource-backed streaming, cues and banks, track playback,
 and DSP patches, oscillators, envelopes, filters, modulation, and wavetables.
-It depends on `haxeon-platform`; it has no UI or GPU dependency.
+It depends on `haxeon-platform-core`; it has no window, UI or GPU dependency. A program that uses no package needing
+those builds NativeKit without them, and needs neither OpenGL nor GTK
+([the nativekit package](../nativekit/README.md)).
 
 The native implementation remains in NativeKit `modules/audio`, backed by
 pinned miniaudio, DaisySP, Signalsmith and TinySoundFont submodules. Device and

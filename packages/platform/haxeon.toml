@@ -3,7 +3,7 @@ rootPackage = "haxeon.platform"
 [package]
 name = "haxeon-platform"
 documentation = "required"
-friends = ["platform-tests", "haxeon-audio"]
+friends = ["platform-tests"]
 
 [dependencies]
 haxeon-nativekit = { path = "../nativekit" }

@@ -34,7 +34,7 @@ See [Packages CLI](cli/packages.md) and [MANIFEST.md](MANIFEST.md) for registry,
 | `haxeon-gpu` | `gpu` | `haxeon.gpu.*` | Cross-platform GPU rendering and compute API (`nkgpu_*`). | Desktop, Android, iOS, Web | `haxeon-platform` |
 | `haxeon-canvas` | `canvas` | `haxeon.canvas.*` | Retained 2D display lists, vector paths, paints, images, and shaped rich text. | Desktop, Android, iOS, Web | `haxeon-gpu`, `haxeon-nativekit`, `haxeon-platform` |
 | `haxeon-ui` | `ui` | `haxeon.ui.*` | Retained layout engine, reactive views, widgets, focus, gestures, and app hosts. | Desktop, Android, iOS, Web | `haxeon-canvas`, `haxeon-editor`, `haxeon-gpu`, `haxeon-nativekit`, `haxeon-platform` |
-| `haxeon-audio` | `audio` | `haxeon.audio.*` | Clips, voices, mixer buses, effects, spatial controls, streaming, and DSP synthesis. | Host, Android | `haxeon-nativekit`, `haxeon-platform` |
+| `haxeon-audio` | `audio` | `haxeon.audio.*` | Clips, voices, mixer buses, effects, spatial controls, streaming, and DSP synthesis. | Host, Android | `haxeon-nativekit`, `haxeon-platform-core` |
 | `haxeon-animation` | `animation` | `haxeon.animation.*` | Renderer-independent glTF import, skeletal animation, and humanoid rig helpers. | Host, Android | None (optional native glTF/ozz provider) |
 | `haxeon-editor` | `editor` | `haxeon.editor.*` | Editable UTF-8 documents, Unicode coordinates, and shared 3D viewport lighting presets. | All (pure Haxeon) | None |
 | `haxeon-http` | `http` | `haxeon.http.*` | High-level HTTP client, request/response types, headers, and streaming progress. | Desktop, Android, iOS, Web | `haxeon-platform` |

@@ -412,10 +412,8 @@ jobs:
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx') }}
           restore-keys: |
             haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
+      # No ui-deps: audio builds NativeKit without its GPU module or GTK (packages/nativekit/README.md).
       - uses: ./.github/actions/setup-host
-        # Audio is a feature of the full NativeKit, whose windows and GPU module need GTK and OpenGL to build.
-        with:
-          ui-deps: true
       - name: Run NativeKit's audio tests
         run: |
           cmake -S vendor/nativekit -B out/packages/audio/native -GNinja -DCMAKE_BUILD_TYPE=Debug \

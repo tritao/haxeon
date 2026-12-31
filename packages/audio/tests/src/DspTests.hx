@@ -18,7 +18,7 @@ import haxeon.audio.dsp.DspSourceKind;
 import haxeon.audio.dsp.DspSourceOptions;
 import haxeon.audio.dsp.DspSourceParameter;
 import haxeon.audio.dsp.DspWavetable;
-import haxeon.platform.app.Runtime;
+import haxeon.platform.core.Runtime;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 
@@ -44,7 +44,7 @@ import nativekit.ffi.NativeKitAudioTypes;
 /** A DSP engine renders patches, wavetables and modulation offline. */
 @:test function engine():Void {
 	// Engines are created through NativeKit, which a runtime initializes.
-	scoped var runtime = Runtime.start();
+	scoped var runtime = Runtime.startHeadless();
 	var engine:Null<DspEngine> = null;
 	var patch:Null<DspPatch> = null;
 	var instrument:Null<DspInstrument> = null;
@@ -132,7 +132,7 @@ function reject(action:() -> Void):Void {
 /** DaisySP sources check their controls and render through the engine. */
 @:test function daisySources():Void {
 	// Engines are created through NativeKit, which a runtime initializes.
-	scoped var runtime = Runtime.start();
+	scoped var runtime = Runtime.startHeadless();
 	var fm = new DspSourceOptions(DspSourceKind.Fm2).set(DspSourceParameter.Ratio, 3).set(DspSourceParameter.Index,
 		7);
 	if (fm.get(DspSourceParameter.Ratio) != 3

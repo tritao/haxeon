@@ -249,7 +249,8 @@ library without windows, where calling one throws.
 
 Each package says what it uses of NativeKit in its `nativeFeatures`, and a program gets the smallest NativeKit that has
 what all of its packages use ([MANIFEST.md](MANIFEST.md)). With `"io"` alone that is one without windows, still called
-`libnativekit`. A dependency on `haxeon-platform`, `haxeon-gpu`, `haxeon-canvas`, `haxeon-audio`, `haxeon-credentials` or
+`libnativekit`. `haxeon-audio` adds the core the audio module needs, still without the GPU module or, on Linux, windows. A
+dependency on `haxeon-platform`, `haxeon-gpu`, `haxeon-canvas`, `haxeon-credentials` or
 `haxeon-ui` brings the whole one back, as does `nativeFeatures = { haxeon-nativekit = ["ui"] }` in the program's manifest.
 `nativeVariants = { haxeon-nativekit = "headless" }` still picks the small one whatever the packages say; those that build
 on the rest of NativeKit then refuse to build.

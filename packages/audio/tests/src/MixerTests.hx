@@ -1,4 +1,4 @@
-import haxeon.platform.app.Runtime;
+import haxeon.platform.core.Runtime;
 
 import haxeon.audio.AudioEvent;
 import haxeon.audio.AudioEventSubscription;
