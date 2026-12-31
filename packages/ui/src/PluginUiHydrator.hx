@@ -7,6 +7,8 @@ import haxeon.plugins.PluginUiSchema.PluginUiStyle;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
+import haxeon.ui.widgets.controls.Select;
+import haxeon.ui.widgets.controls.Select.SelectOption;
 import haxeon.ui.widgets.controls.Slider;
 import haxeon.ui.widgets.controls.Toggle;
 import haxeon.ui.widgets.layout.Column;
@@ -14,6 +16,9 @@ import haxeon.ui.widgets.layout.Divider;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.text.Text;
+import haxeon.ui.widgets.text.TextField;
+import std.json.Json;
+import std.json.JsonValue;
 
 /**
 	Hydrates a serializable `PluginUiNode` tree produced by a runtime `.hx` plugin (`haxeon.ui.PluginUi.render`)
@@ -68,6 +73,19 @@ class PluginUiHydrator {
 					if (capturedAction != null && !capturedAction.isEmpty())
 						dispatchAction(capturedAction, '$next');
 				}, style: toLayoutStyle(style), enabled:);
+			case TextField(value, placeholder, label, actionId, enabled, readOnly, style):
+				final capturedAction = actionId;
+				TextField(value, onChange: next -> {
+					if (capturedAction != null && !capturedAction.isEmpty())
+						dispatchAction(capturedAction, Json.print(JsonValue.Text(next)));
+				}, style: toLayoutStyle(style), label:, placeholder:, enabled:, readOnly:);
+			case Select(options, selectedKey, actionId, enabled, accessibilityLabel, style):
+				final capturedAction = actionId;
+				final uiOptions = [for (opt in options) SelectOption(opt.key, opt.label, opt.key, opt.enabled)];
+				Select(uiOptions, selectedKey, onChange: nextKey -> {
+					if (capturedAction != null && !capturedAction.isEmpty())
+						dispatchAction(capturedAction, Json.print(JsonValue.Text(nextKey)));
+				}, style: toLayoutStyle(style), enabled:, accessibilityLabel:);
 			case Divider(vertical, thickness):
 				Divider(vertical, thickness);
 			case Spacer(width, height):

@@ -352,6 +352,8 @@ class DemoHostServiceImpl implements DemoHostService {
 		'import haxeon.ui.PluginUi;',
 		'import haxeon.ui.widgets.Keyed;',
 		'import haxeon.ui.widgets.controls.Button;',
+		'import haxeon.ui.widgets.controls.Select;',
+		'import haxeon.ui.widgets.controls.Select.SelectOption;',
 		'import haxeon.ui.widgets.controls.Slider;',
 		'import haxeon.ui.widgets.controls.Toggle;',
 		'import haxeon.ui.widgets.layout.Column;',
@@ -359,10 +361,13 @@ class DemoHostServiceImpl implements DemoHostService {
 		'import haxeon.ui.widgets.layout.Row;',
 		'import haxeon.ui.widgets.layout.Spacer;',
 		'import haxeon.ui.widgets.text.Text;',
+		'import haxeon.ui.widgets.text.TextField;',
 		'class UiState {',
 		'  public static var clicks:Int = 0;',
 		'  public static var enabled:Bool = false;',
 		'  public static var level:Float = 0.25;',
+		'  public static var query:String = "";',
+		'  public static var category:String = "all";',
 		'}',
 		'function renderPanel():String {',
 		'  return PluginUi.render(Column([',
@@ -370,12 +375,16 @@ class DemoHostServiceImpl implements DemoHostService {
 		'    Keyed("div", Divider()),',
 		'    Keyed("btn", Button("Increment", onClick: () -> { UiState.clicks++; })),',
 		'    Keyed("tog", Toggle("Enabled", UiState.enabled, onChange: next -> { UiState.enabled = next; })),',
-		'    Keyed("sld", Slider("Level", UiState.level, 0.0, 1.0, 0.05, onChange: next -> { UiState.level = next; }))',
+		'    Keyed("sld", Slider("Level", UiState.level, 0.0, 1.0, 0.05, onChange: next -> { UiState.level = next; })),',
+		'    Keyed("qry", TextField(UiState.query, onChange: next -> { UiState.query = next; }, placeholder: "Search...")),',
+		'    Keyed("cat", Select([SelectOption("all", "All", "all"), SelectOption("cad", "CAD", "cad")], UiState.category, onChange: next -> { UiState.category = next; }))',
 		'  ], LayoutStyle { width = LayoutAxis.grow(), childGap = 6.0, padding = Insets(8.0, 8.0, 8.0, 8.0) }), "panel-main");',
 		'}',
 		'function clicks():Int return UiState.clicks;',
 		'function isEnabled():Int return UiState.enabled ? 1 : 0;',
 		'function levelPercent():Int return Math.round(UiState.level * 100.0);',
+		'function currentQuery():String return UiState.query;',
+		'function currentCategory():String return UiState.category;',
 		'function main():Void {}',
 	].join("\n"));
 
@@ -411,7 +420,7 @@ class DemoHostServiceImpl implements DemoHostService {
 	};
 	switch rootNode {
 		case Column(children, style):
-			Expect.equal(children.length, 5);
+			Expect.equal(children.length, 7);
 			Expect.equal(style?.childGap ?? 0.0, 6.0);
 			switch children[2].node {
 				case Button(label, actionId, _, _, _):
@@ -432,10 +441,25 @@ class DemoHostServiceImpl implements DemoHostService {
 					Expect.equal(managed.dispatchUiAction(actionId ?? "", "0.75"), true);
 				default: Expect.fail("expected Slider at index 4");
 			}
+			switch children[5].node {
+				case TextField(_, placeholder, _, actionId, _, _, _):
+					Expect.equal(placeholder ?? "", "Search...");
+					Expect.equal(managed.dispatchUiAction(actionId ?? "", '"bracket"'), true);
+				default: Expect.fail("expected TextField at index 5");
+			}
+			switch children[6].node {
+				case Select(options, selectedKey, actionId, _, _, _):
+					Expect.equal(options.length, 2);
+					Expect.equal(selectedKey, "all");
+					Expect.equal(managed.dispatchUiAction(actionId ?? "", '"cad"'), true);
+				default: Expect.fail("expected Select at index 6");
+			}
 		default:
 			Expect.fail("expected root Column node");
 	}
 	Expect.equal(managed.plugin.callInt("clicks"), 1);
 	Expect.equal(managed.plugin.callInt("isEnabled"), 1);
 	Expect.equal(managed.plugin.callInt("levelPercent"), 75);
+	Expect.equal(managed.plugin.callString("currentQuery") ?? "", "bracket");
+	Expect.equal(managed.plugin.callString("currentCategory") ?? "", "cad");
 }

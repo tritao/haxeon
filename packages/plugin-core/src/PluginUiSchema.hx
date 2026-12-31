@@ -63,6 +63,18 @@ struct PluginUiKeyedNode {
 	public final node:PluginUiNode;
 }
 
+/** Selectable option entry decoded for a `PluginUiNode.Select` dropdown. */
+struct PluginUiSelectOption {
+	/** Unique option key sent back as the selected value when chosen. */
+	public final key:String;
+
+	/** Human-readable option label shown in the dropdown. */
+	public final label:String;
+
+	/** Whether this option is selectable. */
+	public final enabled:Bool = true;
+}
+
 /** Serializable `haxeon.ui` widget tree crossed between a compiled `.hx` plugin and its host hydrator. */
 enum PluginUiNode {
 	/** Static text label. */
@@ -83,6 +95,14 @@ enum PluginUiNode {
 	/** Continuous slider dispatching `(Float) -> Void` via `actionId`. */
 	Slider(accessibleName:String, value:Float, minimum:Float, maximum:Float, step:Float, actionId:Null<String>,
 		enabled:Bool, style:Null<PluginUiStyle>);
+
+	/** Single-line text input dispatching `(String) -> Void` via `actionId`. */
+	TextField(value:String, placeholder:Null<String>, label:Null<String>, actionId:Null<String>, enabled:Bool,
+		readOnly:Bool, style:Null<PluginUiStyle>);
+
+	/** Single-selection dropdown dispatching the chosen option key `(String) -> Void` via `actionId`. */
+	Select(options:Array<PluginUiSelectOption>, selectedKey:String, actionId:Null<String>, enabled:Bool,
+		accessibilityLabel:Null<String>, style:Null<PluginUiStyle>);
 
 	/** Visual rule separating adjacent widgets. */
 	Divider(vertical:Bool, thickness:Float);
@@ -153,6 +173,7 @@ class PluginUiSchema {
 			{path: "haxeon/ui/core/View.hx", content: VIEW_SOURCE},
 			{path: "haxeon/ui/widgets/Keyed.hx", content: KEYED_SOURCE},
 			{path: "haxeon/ui/widgets/text/Text.hx", content: TEXT_SOURCE},
+			{path: "haxeon/ui/widgets/text/TextField.hx", content: TEXT_FIELD_SOURCE},
 			{path: "haxeon/ui/widgets/layout/Column.hx", content: COLUMN_SOURCE},
 			{path: "haxeon/ui/widgets/layout/Row.hx", content: ROW_SOURCE},
 			{path: "haxeon/ui/widgets/layout/Divider.hx", content: DIVIDER_SOURCE},
@@ -160,6 +181,7 @@ class PluginUiSchema {
 			{path: "haxeon/ui/widgets/controls/Button.hx", content: BUTTON_SOURCE},
 			{path: "haxeon/ui/widgets/controls/Toggle.hx", content: TOGGLE_SOURCE},
 			{path: "haxeon/ui/widgets/controls/Slider.hx", content: SLIDER_SOURCE},
+			{path: "haxeon/ui/widgets/controls/Select.hx", content: SELECT_SOURCE},
 			{path: "haxeon/ui/PluginUi.hx", content: PLUGIN_UI_SOURCE}
 		];
 	}
@@ -193,6 +215,26 @@ class PluginUiSchema {
 				var step = readFloat(obj, "step", 0.01);
 				Ok(PluginUiNode.Slider(obj.string("accessibleName") ?? "", val, min, max, step, obj.string("actionId"),
 					obj.bool("enabled") ?? true, style));
+			case "textfield":
+				Ok(PluginUiNode.TextField(obj.string("value") ?? "", obj.string("placeholder"), obj.string("label"),
+					obj.string("actionId"), obj.bool("enabled") ?? true, obj.bool("readOnly") ?? false, style));
+			case "select":
+				var options:Array<PluginUiSelectOption> = [];
+				var rawOptions = obj.array("options");
+				if (rawOptions != null) {
+					for (entry in rawOptions) {
+						var optObj = entry.asObject();
+						if (optObj == null)
+							continue;
+						var key = optObj.string("key") ?? "";
+						if (key.isEmpty())
+							continue;
+						options.push(PluginUiSelectOption(key, optObj.string("label") ?? key,
+							optObj.bool("enabled") ?? true));
+					}
+				}
+				Ok(PluginUiNode.Select(options, obj.string("selectedKey") ?? "", obj.string("actionId"),
+					obj.bool("enabled") ?? true, obj.string("accessibilityLabel"), style));
 			case "divider":
 				Ok(PluginUiNode.Divider(obj.bool("vertical") ?? false, readFloat(obj, "thickness", 1.0)));
 			case "spacer":
@@ -612,6 +654,131 @@ class PluginUiSchema {
 		'      final id = sink.register(val -> switch val {',
 		'        case Number(n): cb(n);',
 		'        case Integer(i): cb(i.toFloat());',
+		'        default:',
+		'      });',
+		'      fields.push(JsonField("actionId", JsonValue.Text(id)));',
+		'    }',
+		'    final s = style;',
+		'    if (s != null) fields.push(JsonField("style", s.toJson()));',
+		'    return JsonValue.Object(JsonObject.of(fields));',
+		'  }',
+		'}',
+	].join("\n") + "\n";
+
+	static final TEXT_FIELD_SOURCE = [
+		'package haxeon.ui.widgets.text;',
+		'import haxeon.ui.LayoutStyle;',
+		'import haxeon.ui.core.View;',
+		'import haxeon.ui.core.View.PluginUiActionSink;',
+		'import std.json.JsonField;',
+		'import std.json.JsonObject;',
+		'import std.json.JsonValue;',
+		'class TextField implements View {',
+		'  public final value:String;',
+		'  public final onChange:Null<(String) -> Void>;',
+		'  public final style:Null<LayoutStyle>;',
+		'  public final label:Null<String>;',
+		'  public final placeholder:Null<String>;',
+		'  public final enabled:Bool;',
+		'  public final readOnly:Bool;',
+		'  public function new(value:String = "", escaping ?onChange:(String) -> Void, ?style:LayoutStyle, ?label:String, ?placeholder:String, enabled:Bool = true, readOnly:Bool = false) {',
+		'    this.value = value;',
+		'    this.onChange = onChange;',
+		'    this.style = style;',
+		'    this.label = label;',
+		'    this.placeholder = placeholder;',
+		'    this.enabled = enabled;',
+		'    this.readOnly = readOnly;',
+		'  }',
+		'  public function toPluginUiJson(sink:PluginUiActionSink):JsonValue {',
+		'    var fields:Array<JsonField> = [',
+		'      JsonField("type", JsonValue.Text("textfield")),',
+		'      JsonField("value", JsonValue.Text(value)),',
+		'      JsonField("enabled", JsonValue.Bool(enabled)),',
+		'      JsonField("readOnly", JsonValue.Bool(readOnly))',
+		'    ];',
+		'    final ph = placeholder;',
+		'    if (ph != null) fields.push(JsonField("placeholder", JsonValue.Text(ph)));',
+		'    final lbl = label;',
+		'    if (lbl != null) fields.push(JsonField("label", JsonValue.Text(lbl)));',
+		'    final cb = onChange;',
+		'    if (cb != null) {',
+		'      final id = sink.register(val -> switch val { case Text(s): cb(s); default: });',
+		'      fields.push(JsonField("actionId", JsonValue.Text(id)));',
+		'    }',
+		'    final s = style;',
+		'    if (s != null) fields.push(JsonField("style", s.toJson()));',
+		'    return JsonValue.Object(JsonObject.of(fields));',
+		'  }',
+		'}',
+	].join("\n") + "\n";
+
+	static final SELECT_SOURCE = [
+		'package haxeon.ui.widgets.controls;',
+		'import haxeon.ui.LayoutStyle;',
+		'import haxeon.ui.core.View;',
+		'import haxeon.ui.core.View.PluginUiActionSink;',
+		'import std.json.JsonField;',
+		'import std.json.JsonObject;',
+		'import std.json.JsonValue;',
+		'struct SelectOption<T> {',
+		'  public final key:String;',
+		'  public final label:String;',
+		'  public final value:T;',
+		'  public final enabled:Bool;',
+		'  public function new(key:String, label:String, value:T, enabled:Bool = true) {',
+		'    this.key = key;',
+		'    this.label = label;',
+		'    this.value = value;',
+		'    this.enabled = enabled;',
+		'  }',
+		'}',
+		'class Select<T> implements View {',
+		'  public final options:Array<SelectOption<T>>;',
+		'  public final value:T;',
+		'  public final onChange:Null<(T) -> Void>;',
+		'  public final style:Null<LayoutStyle>;',
+		'  public final enabled:Bool;',
+		'  public final accessibilityLabel:Null<String>;',
+		'  public function new(options:Array<SelectOption<T>>, value:T, escaping ?onChange:(T) -> Void, ?style:LayoutStyle, enabled:Bool = true, ?accessibilityLabel:String) {',
+		'    this.options = options;',
+		'    this.value = value;',
+		'    this.onChange = onChange;',
+		'    this.style = style;',
+		'    this.enabled = enabled;',
+		'    this.accessibilityLabel = accessibilityLabel;',
+		'  }',
+		'  public function toPluginUiJson(sink:PluginUiActionSink):JsonValue {',
+		'    var selectedKey = "";',
+		'    var encodedOptions:Array<JsonValue> = [];',
+		'    for (opt in options) {',
+		'      if (selectedKey.isEmpty() && opt.value == value) selectedKey = opt.key;',
+		'      encodedOptions.push(JsonValue.Object(JsonObject.of([',
+		'        JsonField("key", JsonValue.Text(opt.key)),',
+		'        JsonField("label", JsonValue.Text(opt.label)),',
+		'        JsonField("enabled", JsonValue.Bool(opt.enabled))',
+		'      ])));',
+		'    }',
+		'    if (selectedKey.isEmpty() && options.length > 0) selectedKey = options[0].key;',
+		'    var fields:Array<JsonField> = [',
+		'      JsonField("type", JsonValue.Text("select")),',
+		'      JsonField("options", JsonValue.List(encodedOptions)),',
+		'      JsonField("selectedKey", JsonValue.Text(selectedKey)),',
+		'      JsonField("enabled", JsonValue.Bool(enabled))',
+		'    ];',
+		'    final a11y = accessibilityLabel;',
+		'    if (a11y != null) fields.push(JsonField("accessibilityLabel", JsonValue.Text(a11y)));',
+		'    final cb = onChange;',
+		'    if (cb != null) {',
+		'      final capturedOptions = options;',
+		'      final id = sink.register(val -> switch val {',
+		'        case Text(pickedKey):',
+		'          for (opt in capturedOptions) {',
+		'            if (opt.key == pickedKey) {',
+		'              cb(opt.value);',
+		'              return;',
+		'            }',
+		'          }',
 		'        default:',
 		'      });',
 		'      fields.push(JsonField("actionId", JsonValue.Text(id)));',

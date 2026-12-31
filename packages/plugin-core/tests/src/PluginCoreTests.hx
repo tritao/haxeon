@@ -175,13 +175,15 @@ class CoreTypedServiceImpl implements CoreTypedService {
 @:test function pluginUiSchemaDecodesWidgetsAndProvidesStandardVirtualSources():Void {
 	var sources = PluginUiSchema.virtualSources();
 	Expect.equal(sources.any(s -> s.path == "haxeon/ui/widgets/controls/Button.hx"), true);
+	Expect.equal(sources.any(s -> s.path == "haxeon/ui/widgets/controls/Select.hx"), true);
+	Expect.equal(sources.any(s -> s.path == "haxeon/ui/widgets/text/TextField.hx"), true);
 	Expect.equal(sources.any(s -> s.path == "haxeon/ui/PluginUi.hx"), true);
 
 	var sample =
-		'{"formatVersion":1,"root":{"type":"column","style":{"width":{"kind":"grow"},"childGap":8},"children":[{"key":"t","node":{"type":"text","value":"Hello"}},{"key":"b","node":{"type":"button","label":"Go","actionId":"s:1","enabled":true}}]}}';
+		'{"formatVersion":1,"root":{"type":"column","style":{"width":{"kind":"grow"},"childGap":8},"children":[{"key":"t","node":{"type":"text","value":"Hello"}},{"key":"b","node":{"type":"button","label":"Go","actionId":"s:1","enabled":true}},{"key":"q","node":{"type":"textfield","value":"bolt","placeholder":"Filter...","actionId":"s:2","enabled":true,"readOnly":false}},{"key":"k","node":{"type":"select","selectedKey":"cad","actionId":"s:3","enabled":true,"options":[{"key":"all","label":"All","enabled":true},{"key":"cad","label":"CAD","enabled":true}]}}]}}';
 	switch PluginUiSchema.decode(sample) {
 		case Ok(Column(children, style)):
-			Expect.equal(children.length, 2);
+			Expect.equal(children.length, 4);
 			Expect.equal(style?.childGap ?? 0.0, 8.0);
 			Expect.equal(children[0].key, "t");
 			switch children[1].node {
@@ -190,6 +192,23 @@ class CoreTypedServiceImpl implements CoreTypedService {
 					Expect.equal(actionId ?? "", "s:1");
 					Expect.equal(enabled, true);
 				default: Expect.fail("expected Button");
+			}
+			switch children[2].node {
+				case TextField(value, placeholder, _, actionId, enabled, readOnly, _):
+					Expect.equal(value, "bolt");
+					Expect.equal(placeholder ?? "", "Filter...");
+					Expect.equal(actionId ?? "", "s:2");
+					Expect.equal(enabled, true);
+					Expect.equal(readOnly, false);
+				default: Expect.fail("expected TextField");
+			}
+			switch children[3].node {
+				case Select(options, selectedKey, actionId, enabled, _, _):
+					Expect.equal(options.length, 2);
+					Expect.equal(selectedKey, "cad");
+					Expect.equal(actionId ?? "", "s:3");
+					Expect.equal(enabled, true);
+				default: Expect.fail("expected Select");
 			}
 		case Ok(_): Expect.fail("expected Column");
 		case Err(err): Expect.fail('decode failed: $err');
