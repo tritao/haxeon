@@ -287,12 +287,12 @@ static hx_net_fd hx_net_open( int family, int type ) {
 HL_PRIM bool HL_NAME(__net_parse_address)( vstring *text, hx_bytes *out ) {
 	if( out == NULL || out->length < HX_NET_ADDRESS ) hl_error("std.net: a malformed address");
 	hx_net_init();
-	char *utf8 = hx_utf8_copy(text);
+	HX_UTF8_BEGIN(utf8,text);
 	unsigned char raw[16];
 	int family = 0;
 	if( inet_pton(AF_INET,utf8,raw) == 1 ) family = 4;
 	else if( inet_pton(AF_INET6,utf8,raw) == 1 ) family = 6;
-	free(utf8);
+	HX_UTF8_END(utf8);
 	if( family == 0 ) return false;
 	int port = 0;
 	memset(out->data,0,HX_NET_ADDRESS);
@@ -318,7 +318,7 @@ DEFINE_PRIM(_STRING,__net_format_address,_ABSTRACT(hx_bytes));
 /* Every address `name` resolves to, HX_NET_ADDRESS bytes each, or null. */
 HL_PRIM hx_bytes *HL_NAME(__net_resolve)( vstring *name ) {
 	hx_net_init();
-	char *utf8 = hx_utf8_copy(name);
+	HX_UTF8_BEGIN(utf8,name);
 	struct addrinfo hints, *found = NULL;
 	memset(&hints,0,sizeof(hints));
 	hints.ai_family = AF_UNSPEC;
@@ -326,7 +326,7 @@ HL_PRIM hx_bytes *HL_NAME(__net_resolve)( vstring *name ) {
 	hl_blocking(true);
 	int status = getaddrinfo(utf8,NULL,&hints,&found);
 	hl_blocking(false);
-	free(utf8);
+	HX_UTF8_END(utf8);
 	if( status != 0 ) {
 		hx_net_resolving = true;
 		hx_net_code = status;

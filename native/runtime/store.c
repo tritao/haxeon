@@ -107,9 +107,9 @@ HL_PRIM bool HL_NAME(__store_file_checksum)(vstring *path, vbyte *output) {
 #ifdef HL_WIN
 	FILE *file = _wfopen((const wchar_t *)hx_string_ustr(path), L"rb");
 #else
-	char *owned = hx_utf8_copy(path);
+	HX_UTF8_BEGIN(owned, path);
 	FILE *file = fopen(owned, "rb");
-	free(owned);
+	HX_UTF8_END(owned);
 #endif
 	if (file == NULL) return false;
 	static const size_t piece = 1 << 16;
@@ -245,14 +245,14 @@ static store_mapping *store_map_open(vstring *path, bool *is_empty) {
 	if (data == NULL) return NULL;
 	size = (size_t)file_size.QuadPart;
 #else
-	char *owned = hx_utf8_copy(path);
+	HX_UTF8_BEGIN(owned, path);
 	int descriptor = open(owned, O_RDONLY
 #ifdef O_CLOEXEC
 		| O_CLOEXEC
 #endif
 	);
 	int error = errno;
-	free(owned);
+	HX_UTF8_END(owned);
 	if (descriptor < 0) {
 		hx_fs_fail(error);
 		return NULL;
@@ -312,17 +312,14 @@ HL_PRIM hx_bytes *HL_NAME(__store_scratch)(vstring *directory, int size) {
 #ifdef HL_WIN
 	return NULL;
 #else
-	char *owned = hx_utf8_copy(directory);
-	size_t length = strlen(owned);
+	size_t length = directory->bytes == NULL ? 0 : (size_t)directory->length;
 	static const char name[] = "/.cold-XXXXXX";
 	char *path = malloc(length + sizeof(name));
-	if (path == NULL) {
-		free(owned);
+	if (path == NULL)
 		return NULL;
-	}
-	memcpy(path, owned, length);
+	if (length > 0)
+		memcpy(path, directory->bytes, length);
 	memcpy(path + length, name, sizeof(name));
-	free(owned);
 	int descriptor = mkstemp(path);
 	if (descriptor < 0) {
 		free(path);

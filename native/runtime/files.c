@@ -18,10 +18,17 @@ extern bool hl_sys_set_cwd( vbyte *path );
 #endif
 
 char *hx_utf8_copy( vstring *value ) {
-	const char *utf8 = value == NULL ? "" : hx_string_utf8(value);
-	char *result = (char *)malloc(strlen(utf8) + 1);
+	if( value == NULL || value->bytes == NULL ) {
+		char *empty = (char *)malloc(1);
+		if( empty == NULL ) hl_error("Could not allocate UTF-8 string");
+		empty[0] = 0;
+		return empty;
+	}
+	size_t length = (size_t)value->length;
+	char *result = (char *)malloc(length + 1);
 	if( result == NULL ) hl_error("Could not allocate UTF-8 string");
-	strcpy(result,utf8);
+	memcpy(result,value->bytes,length);
+	result[length] = 0;
 	return result;
 }
 
@@ -157,9 +164,9 @@ extern void hl_gc_census( vbyte *label );
 
 /* The collector takes a NUL-terminated UTF-8 path on every platform; taking a String here keeps that out of every caller. */
 HL_PRIM void HL_NAME(__gc_dump_memory)( vstring *path ) {
-	char *native_path = hx_utf8_copy(path);
+	HX_UTF8_BEGIN(native_path,path);
 	hl_gc_dump_memory(native_path);
-	free(native_path);
+	HX_UTF8_END(native_path);
 }
 DEFINE_PRIM(_VOID,__gc_dump_memory,_STRING);
 
@@ -179,18 +186,18 @@ HL_PRIM varray *HL_NAME(__gc_stats)( void ) {
 DEFINE_PRIM(_ARR,__gc_stats,_NO_ARG);
 
 HL_PRIM void HL_NAME(__gc_census_dump)( vstring *path ) {
-	char *native_path = hx_utf8_copy(path);
+	HX_UTF8_BEGIN(native_path,path);
 	hl_gc_census_dump(native_path);
-	free(native_path);
+	HX_UTF8_END(native_path);
 }
 DEFINE_PRIM(_VOID,__gc_census_dump,_STRING);
 
 /* The census collects first: it sees what a full collection keeps (__collector_collect_fully), so it clears the dead stack too. */
 HL_PRIM void HL_NAME(__gc_census)( vstring *label ) {
-	char *native_label = hx_utf8_copy(label);
+	HX_UTF8_BEGIN(native_label,label);
 	hx_clear_dead_stack();
 	hl_gc_census((vbyte *)native_label);
-	free(native_label);
+	HX_UTF8_END(native_label);
 }
 DEFINE_PRIM(_VOID,__gc_census,_STRING);
 

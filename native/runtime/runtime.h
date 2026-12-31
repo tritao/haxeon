@@ -166,6 +166,30 @@ HX_INTERNAL void hx_bytes_bounds( hx_bytes *bytes, int position, int length );
 /* Text for C (files.c): a malloc'd UTF-8 copy of `value` ("" for null), which the caller frees. */
 HX_INTERNAL char *hx_utf8_copy( vstring *value );
 
+/* Stack-backed NUL-terminated UTF-8 copy for blocking syscalls (falls back to malloc above capacity). */
+static inline char *hx_utf8_copy_into( vstring *value, char *stack, size_t capacity ) {
+	if( value == NULL || value->bytes == NULL ) {
+		stack[0] = 0;
+		return stack;
+	}
+	size_t length = (size_t)value->length;
+	char *result = length < capacity ? stack : (char *)malloc(length + 1);
+	if( result == NULL ) hl_error("Could not allocate UTF-8 string");
+	memcpy(result,value->bytes,length);
+	result[length] = 0;
+	return result;
+}
+
+static inline void hx_utf8_copy_free( char *value, char *stack ) {
+	if( value != stack ) free(value);
+}
+
+#define HX_UTF8_STACK_BYTES 512
+#define HX_UTF8_BEGIN( name, value ) \
+	char name##_stack_[HX_UTF8_STACK_BYTES]; \
+	char *name = hx_utf8_copy_into(value,name##_stack_,sizeof(name##_stack_))
+#define HX_UTF8_END( name ) hx_utf8_copy_free(name,name##_stack_)
+
 /* `value` as the system's calls take a path or an argument: UTF-16 on Windows, else UTF-8 in `owned`, which the caller frees. */
 HX_INTERNAL vbyte *hx_platform_argument( vstring *value, char **owned );
 

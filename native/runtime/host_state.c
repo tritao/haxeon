@@ -130,14 +130,12 @@ static bool hx_host_make_private(HANDLE file, bool directory) {
 	return status == ERROR_SUCCESS && hx_host_private_handle(file, directory);
 }
 #else
-static char *hx_host_path(vstring *path) { return hx_utf8_copy(path); }
-
 static bool hx_host_private_path(vstring *path, bool directory) {
-	char *owned = hx_host_path(path);
+	HX_UTF8_BEGIN(owned, path);
 	struct stat info;
 	bool result = lstat(owned, &info) == 0 && (directory ? S_ISDIR(info.st_mode) : S_ISREG(info.st_mode)) &&
 		info.st_uid == geteuid() && (info.st_mode & 077) == 0 && (directory || info.st_nlink == 1);
-	free(owned);
+	HX_UTF8_END(owned);
 	return result;
 }
 #endif
@@ -163,14 +161,14 @@ HL_PRIM bool HL_NAME(__fs_create_private_directory)(vstring *path) {
 	CloseHandle(directory);
 	return result ? hx_fs_succeed() : hx_fs_fail(ERROR_ACCESS_DENIED);
 #else
-	char *owned = hx_host_path(path);
+	HX_UTF8_BEGIN(owned, path);
 	bool created = mkdir(owned, 0700) == 0;
 	int error = errno;
 	struct stat info;
 	if (!created && error == EEXIST && lstat(owned, &info) == 0 && S_ISDIR(info.st_mode) && info.st_uid == geteuid() &&
 		(info.st_mode & 077) != 0)
 		chmod(owned, info.st_mode & 0700);
-	free(owned);
+	HX_UTF8_END(owned);
 	if (!created && error != EEXIST) return hx_fs_fail(error);
 	return hx_host_private_path(path, true) ? hx_fs_succeed() : hx_fs_fail(EACCES);
 #endif
@@ -234,7 +232,7 @@ HL_PRIM hx_file_lock *HL_NAME(__fs_lock_try)(vstring *path) {
 	hx_fs_succeed();
 	return lock;
 #else
-	char *owned = hx_host_path(path);
+	HX_UTF8_BEGIN(owned, path);
 	/* O_CLOEXEC: a child that outlives this process must not keep its lock. */
 	int file = open(owned, O_RDWR | O_CREAT | O_CLOEXEC
 #ifdef O_NOFOLLOW
@@ -242,7 +240,7 @@ HL_PRIM hx_file_lock *HL_NAME(__fs_lock_try)(vstring *path) {
 #endif
 	, 0600);
 	int opened = errno;
-	free(owned);
+	HX_UTF8_END(owned);
 	if (file < 0) { hx_fs_fail(opened); return NULL; }
 	struct stat info;
 	if (fstat(file, &info) != 0 || !S_ISREG(info.st_mode) || info.st_uid != geteuid() ||

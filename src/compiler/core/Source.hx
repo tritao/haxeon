@@ -518,6 +518,10 @@ class SourceFile {
 		if (character <= 0)
 			return lineStart(line);
 		var offset = lineStart(line), end = lineEnd(line), units = 0;
+		if (isAscii) {
+			var max = end - offset;
+			return max <= 0 ? offset : offset + (character < max ? character : max);
+		}
 		while (offset < end && units < character) {
 			var code = bytes.get(offset),
 				width = utf8Width(code),

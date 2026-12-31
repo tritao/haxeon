@@ -35,8 +35,8 @@ static hx_fs_directory *hx_fs_resolver( hx_fs_root *root ) {
 #define HX_FS_PATH( name, value ) const hx_fs_char *name = (const hx_fs_char *)hx_string_ustr(value)
 #define HX_FS_PATH_END( name )
 #else
-#define HX_FS_PATH( name, value ) char *name = hx_utf8_copy(value)
-#define HX_FS_PATH_END( name ) free(name)
+#define HX_FS_PATH( name, value ) HX_UTF8_BEGIN(name,value)
+#define HX_FS_PATH_END( name ) HX_UTF8_END(name)
 #endif
 
 HL_PRIM int HL_NAME(__fs_error)( void ) {

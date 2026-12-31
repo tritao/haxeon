@@ -17,6 +17,13 @@ private class PositionCursor {
 
 	/** Moves to `target`; one before the last, or outside the text, is looked up on its own (`SourceFile.lspPosition`). */
 	public function moveTo(target:Int):Void {
+		if (source.isAscii && target >= 0 && target <= source.byteLength) {
+			var foundLine = source.lineAtFrom(target, line + 1);
+			offset = target;
+			line = foundLine - 1;
+			character = source.columnOnLine(target, foundLine) - 1;
+			return;
+		}
 		var bytes = source.bytes;
 		if (target < offset || target > bytes.length) {
 			var found = source.lspPosition(target);
@@ -43,7 +50,31 @@ class SemanticTokenEncoder {
 	 * What an editor's grammar colors, and better than one type each can: `final` and `return` are both keywords, and a string holds
 	 * expressions. Sent to an editor that has a grammar, they would only change colors it has already shown.
 	 */
-	static final SYNTAX_TYPES = ["keyword", "modifier", "comment", "string", "number", "regexp", "operator"];
+	static final SYNTAX_TYPES:Map<String, Bool> = [
+		"keyword" => true,
+		"modifier" => true,
+		"comment" => true,
+		"string" => true,
+		"number" => true,
+		"regexp" => true,
+		"operator" => true
+	];
+	static final TOKEN_TYPE_INDICES:Map<String, Int> = indexOfLegend(LspFeatureHandlers.SEMANTIC_TOKEN_TYPES);
+	static final TOKEN_MODIFIER_BITS:Map<String, Int> = bitsOfLegend(LspFeatureHandlers.SEMANTIC_TOKEN_MODIFIERS);
+
+	static function indexOfLegend(names:Array<String>):Map<String, Int> {
+		var result:Map<String, Int> = [];
+		for (index in 0...names.length)
+			result.set(names[index], index);
+		return result;
+	}
+
+	static function bitsOfLegend(names:Array<String>):Map<String, Int> {
+		var result:Map<String, Int> = [];
+		for (index in 0...names.length)
+			result.set(names[index], 1 << index);
+		return result;
+	}
 
 	public final data:Array<Int> = [];
 
@@ -61,20 +92,20 @@ class SemanticTokenEncoder {
 
 	/** Adds the token from `start` to `end`; one that is empty, on several lines, or of a type the legend lacks is left out. */
 	public function add(start:Int, end:Int, type:String, modifiers:Array<String>):Void {
-		if (augments && SYNTAX_TYPES.contains(type))
+		if (augments && SYNTAX_TYPES.exists(type))
 			return;
 		positions.moveTo(start);
 		var line = positions.line, character = positions.character;
 		positions.moveTo(end);
 		var length = positions.character - character,
-			typeIndex = LspFeatureHandlers.SEMANTIC_TOKEN_TYPES.indexOf(type);
-		if (positions.line != line || length <= 0 || typeIndex < 0)
+			typeIndex = TOKEN_TYPE_INDICES.get(type);
+		if (positions.line != line || length <= 0 || typeIndex == null)
 			return;
 		var modifierBits = 0;
 		for (modifier in modifiers) {
-			var modifierIndex = LspFeatureHandlers.SEMANTIC_TOKEN_MODIFIERS.indexOf(modifier);
-			if (modifierIndex >= 0)
-				modifierBits |= 1 << modifierIndex;
+			var bit = TOKEN_MODIFIER_BITS.get(modifier);
+			if (bit != null)
+				modifierBits |= bit;
 		}
 		data.push(line - previousLine);
 		data.push(line == previousLine ? character - previousCharacter : character);

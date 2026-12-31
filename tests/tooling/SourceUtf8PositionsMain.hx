@@ -1,6 +1,7 @@
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import editor.lsp.DocumentStore.LspDocument;
+import editor.lsp.SemanticTokenEncoder;
 
 /** One code point of a text under test, with its lengths, which the expected positions are added up from. */
 typedef Piece = {
@@ -32,6 +33,7 @@ class SourceUtf8PositionsMain {
 		checkLongText();
 		checkReleasedText();
 		checkDecodedBytes();
+		checkClampedAndSemanticTokens();
 		println("PASS: UTF-8 and ASCII source positions, incremental edits and byte decoding");
 	}
 
@@ -295,5 +297,28 @@ class SourceUtf8PositionsMain {
 						throw 'a two-byte sequence at $bad of $length was not kept';
 				}
 			}
+	}
+
+	static function checkClampedAndSemanticTokens():Void {
+		var ascii = new SourceFile("Ascii.hx", "class A {\r\n  var x = 1;\n}");
+		if (ascii.clampedByteOffsetAt(0, 0) != 0 || ascii.clampedByteOffsetAt(0, 5) != 5
+			|| ascii.clampedByteOffsetAt(0, 99) != 9 || ascii.clampedByteOffsetAt(1, 2) != 13
+			|| ascii.clampedByteOffsetAt(99, 0) != ascii.byteLength || ascii.clampedByteOffsetAt(-1, 5) != 0)
+			throw "ASCII clampedByteOffsetAt mismatch";
+		var encoder = new SemanticTokenEncoder(ascii);
+		encoder.add(0, 5, "keyword", []);
+		encoder.add(6, 7, "class", ["declaration"]);
+		encoder.add(17, 18, "variable", ["readonly"]);
+		// Expected relative LSP triples: (0,0,5,15,0), (0,6,1,2,1), (1,6,1,8,4)
+		if (encoder.data.join(",") != "0,0,5,15,0,0,6,1,2,1,1,6,1,8,4")
+			throw 'SemanticTokenEncoder ASCII output mismatch: ${encoder.data.join(",")}';
+		var utf8 = new SourceFile("Utf8.hx", "var é = 1;\nvar 😀 = 2;");
+		if (utf8.clampedByteOffsetAt(0, 5) != 6 || utf8.clampedByteOffsetAt(1, 5) != 16)
+			throw "UTF-8 clampedByteOffsetAt mismatch";
+		var uEncoder = new SemanticTokenEncoder(utf8);
+		uEncoder.add(4, 6, "variable", ["declaration"]);
+		uEncoder.add(16, 20, "variable", ["declaration"]);
+		if (uEncoder.data.join(",") != "0,4,1,8,1,1,4,2,8,1")
+			throw 'SemanticTokenEncoder UTF-8 output mismatch: ${uEncoder.data.join(",")}';
 	}
 }
