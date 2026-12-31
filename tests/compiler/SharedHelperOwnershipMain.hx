@@ -24,7 +24,7 @@ import std.process.Environment;
  * is the same; editing the first requester, making it stop asking and removing it while the other still asks keeps the helpers, as a
  * fresh build has them, and a requester that `main` folded in while it did not ask is called again once it asks. A session that
  * switches between two entries asking for the same helpers never joins one entry's module to the other's build, and builds what
- * fresh compilers build, also once restarted from its store. Each warm build is compared with a fresh one, in a build as it is and
+ * fresh compilers build, also once restarted from its store. Lines added above a subject move its helpers with it. Each warm build is compared with a fresh one, in a build as it is and
  * in one checking its reuse.
  */
 class SharedHelperOwnershipMain {
@@ -119,6 +119,7 @@ class SharedHelperOwnershipMain {
 			otherEntry(check, temp + "/shared-helper-ownership-other-entry.hl");
 			switchingEntries(check, temp + "/shared-helper-ownership-switching.hl");
 			withoutEntry(check);
+			movedSubjects(check, temp + "/shared-helper-ownership-moved.hl");
 			staleHelperOfKeptUser(check);
 		}
 		println("PASS: a shared helper belongs to its subject, whichever code asks for it and in whichever order");
@@ -391,6 +392,35 @@ class SharedHelperOwnershipMain {
 			heldOnce(compiler, where);
 		}
 	}
+
+	/**
+	 * Lines added to a body above the subjects, then taken away again, move their declarations and nothing else. A helper placed at a
+	 * declaration moves with it, although the declaration tables can keep the object the edit only moved
+	 * (`ProgramTypeEnv.indexHelperSpans`): each warm module is byte for byte a fresh build's.
+	 */
+	static function movedSubjects(check:Bool, path:String):Void {
+		var files = program(asking, asking);
+		files.set("Key.hx", below("AboveKey", "") + keyModule);
+		files.set("Shade.hx", below("AboveShade", "") + shadeModule);
+		var compiler = newCompiler(files, check);
+		compiler.compile("Main");
+		for (lines in ["\n\n\n", "\n", ""]) {
+			var where = 'subjects ${lines.byteLength()} lines down (check: $check)';
+			for (subject in [{name: "Key", declaration: keyModule}, {name: "Shade", declaration: shadeModule}]) {
+				var file = subject.name + ".hx", text = below("Above" + subject.name, lines) + subject.declaration;
+				files.set(file, text);
+				compiler.update(file, text);
+				var warm = bytes(compiler.compile("Main"));
+				if (warm.compare(bytes(newCompiler(files, false).compile("Main"))) != 0)
+					throw 'the warm module differs from a fresh one after moving ${subject.name}: $where';
+				run(warm, path, where);
+			}
+		}
+	}
+
+	/** A module's text before its declaration: a class whose method body holds `lines`. */
+	static function below(name:String, lines:String):String
+		return 'class $name { public function new() {} public function f():Int {$lines return 1; } }\n';
 
 	/**
 	 * The shared helpers of the program of `compiler`'s last build as `helper@module`, sorted, after checking that each has its
