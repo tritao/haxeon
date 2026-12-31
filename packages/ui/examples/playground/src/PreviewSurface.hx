@@ -1,3 +1,4 @@
+import PlaygroundPreview.PreviewPointer;
 import PlaygroundState;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -20,34 +21,34 @@ class PreviewSurface implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		final state = app;
-		final frame = state.previewFrame;
+		final frame = state.preview.frame;
 		if (frame == null)
 			throw Exception("The preview surface needs a frame");
 		final modifier = RootModifier();
 		modifier.focusable = true;
 		modifier.hitTestSelf = true;
-		modifier.cursor = state.previewCursor;
+		modifier.cursor = state.preview.cursor;
 		modifier.on(UiEventKind.PointerDown, event -> {
 			event.capturePointer();
-			state.sendPreviewPointer(PreviewPointer.Down, event);
+			state.preview.sendPointer(PreviewPointer.Down, event);
 			event.stopPropagation();
 		});
 		modifier.on(UiEventKind.PointerUp, event -> {
-			state.sendPreviewPointer(PreviewPointer.Up, event);
+			state.preview.sendPointer(PreviewPointer.Up, event);
 			event.releasePointer();
 			event.stopPropagation();
 		});
-		modifier.on(UiEventKind.PointerCancel, event -> state.sendPreviewPointer(PreviewPointer.Up, event));
-		modifier.on(UiEventKind.PointerMove, event -> state.sendPreviewPointer(PreviewPointer.Move, event));
-		modifier.on(UiEventKind.HoverEnter, event -> state.sendPreviewPointer(PreviewPointer.Enter, event));
-		modifier.on(UiEventKind.HoverLeave, event -> state.sendPreviewPointer(PreviewPointer.Leave, event));
+		modifier.on(UiEventKind.PointerCancel, event -> state.preview.sendPointer(PreviewPointer.Up, event));
+		modifier.on(UiEventKind.PointerMove, event -> state.preview.sendPointer(PreviewPointer.Move, event));
+		modifier.on(UiEventKind.HoverEnter, event -> state.preview.sendPointer(PreviewPointer.Enter, event));
+		modifier.on(UiEventKind.HoverLeave, event -> state.preview.sendPointer(PreviewPointer.Leave, event));
 		modifier.on(UiEventKind.Scroll, event -> {
-			state.sendPreviewWheel(event);
+			state.preview.sendWheel(event);
 			event.stopPropagation();
 		});
-		modifier.on(UiEventKind.Focus, _ -> state.setPreviewFocus(true));
-		modifier.on(UiEventKind.Blur, _ -> state.setPreviewFocus(false));
-		modifier.on(UiEventKind.FocusLost, _ -> state.setPreviewFocus(false));
+		modifier.on(UiEventKind.Focus, _ -> state.preview.setFocus(true));
+		modifier.on(UiEventKind.Blur, _ -> state.preview.setFocus(false));
+		modifier.on(UiEventKind.FocusLost, _ -> state.preview.setFocus(false));
 		// The page forwards the keys themselves. Plain ones stop here; shortcuts still reach the playground.
 		modifier.on(UiEventKind.KeyDown, keepKey);
 		modifier.on(UiEventKind.KeyRepeat, keepKey);

@@ -52,7 +52,8 @@ font_src="$nativekit/modules/canvas/vendor/skribidi/example/data"
 for font in IBMPlexSans-Regular.ttf IBMPlexSans-Bold.ttf IBMPlexMono-Regular.ttf IBMPlexMono-Bold.ttf; do
     cp "$font_src/$font" "$destination/host/fonts/$font"
 done
-for script in worker-vfs.js lsp-worker.js compiler-worker.js preview-worker.js; do
+for script in worker-vfs.js lsp-worker.js compiler-worker.js preview-worker.js \
+    playground-app.js share-codec.js worker-coordinator.js preview-host.js preview-iframe-fallback.js; do
     cp "$app/web/$script" "$destination/$script"
 done
 cp "$app/web/preview.html" "$destination/preview.html"

@@ -12,20 +12,18 @@ import LspModels.SignatureHelpInfo;
 import PlaygroundFile;
 import PlaygroundFile.PanelTab;
 import PlaygroundFile.WorkspaceProblem;
+import PlaygroundBridge;
 import PlaygroundNavigation;
 import PlaygroundPopups;
+import PlaygroundPreview;
 import PlaygroundWorkspace;
 import Samples.PlaygroundSample;
 import Samples.SampleFile;
 import SyntaxHighlighter.SemanticTokenSpan;
 import haxeon.editor.TextDocument;
-import haxeon.ui.Image;
-import haxeon.ui.core.RenderNode.CursorShape;
-import haxeon.ui.core.UiEvent;
 import haxeon.ui.Rect;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.TextEditorState.TextSelection;
-import std.json.Json;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
@@ -43,6 +41,7 @@ class PlaygroundState implements Observable {
 	@:unobservable public final workspace:PlaygroundWorkspace;
 	@:unobservable public final popups:PlaygroundPopups;
 	@:unobservable public final nav:PlaygroundNavigation;
+	@:unobservable public final preview:PlaygroundPreview;
 
 	public var lightTheme:Bool = false;
 	public var embedMode:Bool = false;
@@ -71,21 +70,6 @@ class PlaygroundState implements Observable {
 	public var fontSize:Float = 14.0;
 
 	public var activeTab:PanelTab = Output;
-	/** Whether the page holds a UI program's preview frame, which shows the `Preview` tab. */
-	public var previewActive:Bool = false;
-	public var previewStatus:String = "";
-	/** Where the preview body last resolved, in viewport units, and the last layout message sent. */
-	@:unobservable var previewRect:Null<Rect> = null;
-	@:unobservable var previewLayoutSent:String = "";
-	/** Whether the preview runs in a worker and is drawn here, rather than in the page's frame above the canvas. */
-	public var previewInCanvas:Bool = false;
-	/** The frame shown, one of the two `previewImages`; kept until the next arrives, so a restart shows no gap. */
-	public var previewFrame:Null<Image> = null;
-	/** The pointer shape the running program asks for. */
-	public var previewCursor:CursorShape = CursorShape.Arrow;
-	/** Frames received, for browser checks. */
-	@:unobservable public var previewFrameCount:Int = 0;
-	@:unobservable final previewImages:Array<Null<Image>> = [null, null];
 	public var problemsCollapsed:Null<Bool> = null;
 	public var splitExtent:Float = 360.0;
 	public var running:Bool = false;
@@ -351,6 +335,7 @@ class PlaygroundState implements Observable {
 		workspace = PlaygroundWorkspace(initialSample);
 		popups = PlaygroundPopups();
 		nav = PlaygroundNavigation();
+		preview = PlaygroundPreview(lsp);
 		outputLines = [
 			OutputLine(System, "Click Run (or press Ctrl+Enter) to compile to WebAssembly and execute.")
 		];
@@ -406,11 +391,7 @@ class PlaygroundState implements Observable {
 	}
 
 	public function openInFullPlayground():Void {
-		sendBridge(obj([
-			field("type", Text("openFull")),
-			field("sampleId", Text(workspace.sampleId)),
-			field("files", workspace.encodeFilesList())
-		]));
+		sendBridge(PlaygroundBridge.openFullMessage(workspace.sampleId, workspace.encodeFilesList()));
 	}
 
 	public function problemsExpanded():Bool {
@@ -498,12 +479,7 @@ class PlaygroundState implements Observable {
 			return;
 		nullSafety = mode;
 		lspStatus = "Updating nullSafety…";
-		sendBridge(obj([
-			field("type", Text("setConfig")),
-			field("nullSafety", Text(nullSafety)),
-			field("warningsAsErrors", Bool(warningsAsErrors)),
-			field("files", workspace.encodeFilesList())
-		]));
+		sendBridge(PlaygroundBridge.configMessage(nullSafety, warningsAsErrors, workspace.encodeFilesList()));
 		popups.toastText = 'Null safety: $mode';
 		requestFrame();
 	}
@@ -512,12 +488,7 @@ class PlaygroundState implements Observable {
 		if (warningsAsErrors == enabled)
 			return;
 		warningsAsErrors = enabled;
-		sendBridge(obj([
-			field("type", Text("setConfig")),
-			field("nullSafety", Text(nullSafety)),
-			field("warningsAsErrors", Bool(warningsAsErrors)),
-			field("files", workspace.encodeFilesList())
-		]));
+		sendBridge(PlaygroundBridge.configMessage(nullSafety, warningsAsErrors, workspace.encodeFilesList()));
 		popups.toastText = enabled ? "Warnings as errors: ON" : "Warnings as errors: OFF";
 		requestFrame();
 	}
@@ -556,125 +527,13 @@ class PlaygroundState implements Observable {
 		sendBridge(workspace.encodeSharePayload());
 
 	public function copyActiveCode():Void {
-		sendBridge(obj([
-			field("type", Text("copyCode")),
-			field("text", Text(workspace.activeDocument().text))
-		]));
+		sendBridge(PlaygroundBridge.copyCodeMessage(workspace.activeDocument().text));
 	}
 
 	// --- Live UI preview ---
 
-	public function setPreviewRect(rect:Rect):Void {
-		previewRect = rect;
-		syncPreviewLayout();
-	}
-
-	/**
-	 * Tells the page where to put the preview frame and whether to show it. The frame is DOM, above everything the canvas
-	 * draws, so it is hidden while a popup would reach into it.
-	 */
-	public function syncPreviewLayout():Void {
-		final rect = previewRect;
-		// A frame in the canvas lies under the popups; the page's frame has to give way to them.
-		final visible = previewActive && (embedMode || activeTab == Preview) && rect != null
-			&& (previewInCanvas || !popupCovers(rect.x));
-		final fields = [
-			field("type", Text("previewLayout")),
-			field("visible", Bool(visible)),
-			field("light", Bool(lightTheme))
-		];
-		if (rect != null) {
-			fields.push(field("x", Number(rect.x)));
-			fields.push(field("y", Number(rect.y)));
-			fields.push(field("width", Number(rect.width)));
-			fields.push(field("height", Number(rect.height)));
-		}
-		final message = obj(fields);
-		final encoded = Json.print(message);
-		if (encoded == previewLayoutSent)
-			return;
-		previewLayoutSent = encoded;
-		sendBridge(message);
-	}
-
-	/**
-	 * Shows the frame the page holds in its source `slot` (0 or 1, alternating), of `width` by `height` pixels. The other
-	 * image stays as it was, so what is on screen never changes under its own display list.
-	 */
-	function showPreviewFrame(slot:Int, width:Int, height:Int):Void {
-		if (slot < 0 || slot >= previewImages.length || width <= 0 || height <= 0 || !previewActive)
-			return;
-		var image = previewImages[slot];
-		if (image == null || image.width != width || image.height != height) {
-			image?.dispose();
-			image = Image.webSource(width, height, slot + 1);
-			previewImages[slot] = image;
-		}
-		image.refresh();
-		previewFrameCount++;
-		previewFrame = image;
-	}
-
-	function releasePreviewFrames():Void {
-		previewFrame = null;
-		for (index in 0...previewImages.length) {
-			previewImages[index]?.dispose();
-			previewImages[index] = null;
-		}
-		previewCursor = CursorShape.Arrow;
-	}
-
-	function sendPreviewInput(fields:Array<JsonField>):Void {
-		fields.push(field("type", Text("previewInput")));
-		sendBridge(obj(fields));
-	}
-
-	public function sendPreviewPointer(kind:PreviewPointer, event:UiEvent):Void {
-		// The browser's button numbers: the middle and secondary buttons are the other way round.
-		final button = event.button == 1 ? 2 : event.button == 2 ? 1 : event.button;
-		sendPreviewInput([
-			field("input", Text("pointer")),
-			field("kind", Integer(kind.rawValue)),
-			field("x", Number(event.localX)),
-			field("y", Number(event.localY)),
-			field("button", Integer(button)),
-			field("mods", Integer(event.modifiers.rawValue))
-		]);
-	}
-
-	public function sendPreviewWheel(event:UiEvent):Void
-		sendPreviewInput([
-			field("input", Text("wheel")),
-			field("x", Number(event.localX)),
-			field("y", Number(event.localY)),
-			field("dx", Number(event.deltaX)),
-			field("dy", Number(event.deltaY)),
-			field("mods", Integer(event.modifiers.rawValue))
-		]);
-
-	public function setPreviewFocus(focused:Bool):Void
-		sendPreviewInput([field("input", Text("focus")), field("focused", Bool(focused))]);
-
-	/** Whether an open popup may draw right of `left`. Caret popups count only when their widest form reaches there. */
-	function popupCovers(left:Float):Bool {
-		if (popups.optionsOpen || popups.codeActionsOpen || popups.renameOpen || nav.outlineOpen)
-			return true;
-		final caretX = caretRect?.x ?? 120.0;
-		if (popups.completionOpen && (popups.completionItems.length > 0 || popups.completionLoading)
-			&& caretX + 460.0 > left)
-			return true;
-		if (popups.signatureHelp != null && caretX + 440.0 > left)
-			return true;
-		final hover = popups.hover;
-		return hover != null && !popups.pointerDown && workspace.selectionStart == workspace.selectionEnd
-			&& hover.x + 440.0 > left;
-	}
-
-	public function restartPreview():Void
-		sendBridge(obj([field("type", Text("previewRestart"))]));
-
 	public function closePreview():Void {
-		if (!previewActive)
+		if (!preview.active)
 			return;
 		dropPreview();
 		sendBridge(obj([field("type", Text("previewClose"))]));
@@ -682,9 +541,7 @@ class PlaygroundState implements Observable {
 	}
 
 	function dropPreview():Void {
-		previewActive = false;
-		previewStatus = "";
-		releasePreviewFrames();
+		preview.drop();
 		if (activeTab == Preview)
 			activeTab = Output;
 	}
@@ -1228,13 +1085,8 @@ class PlaygroundState implements Observable {
 			field("path", Text("__PlaygroundTestRunner__.hx")),
 			field("text", Text(runnerCode))
 		]));
-		sendBridge(obj([
-			field("type", Text("run")),
-			field("entry", Text("__PlaygroundTestRunner__")),
-			field("nullSafety", Text(nullSafety)),
-			field("warningsAsErrors", Bool(warningsAsErrors)),
-			field("files", List(payloadFiles))
-		]));
+		sendBridge(PlaygroundBridge.compileMessage("run", "__PlaygroundTestRunner__", nullSafety, warningsAsErrors,
+			List(payloadFiles)));
 		requestFrame();
 	}
 
@@ -1318,13 +1170,8 @@ class PlaygroundState implements Observable {
 		if (running)
 			return;
 		beginRun("Compiling to WebAssembly…", "Compiling workspace -> wasm32…");
-		sendBridge(obj([
-			field("type", Text("run")),
-			field("entry", Text("Main")),
-			field("nullSafety", Text(nullSafety)),
-			field("warningsAsErrors", Bool(warningsAsErrors)),
-			field("files", workspace.encodeFilesList())
-		]));
+		sendBridge(PlaygroundBridge.compileMessage("run", "Main", nullSafety, warningsAsErrors,
+			workspace.encodeFilesList()));
 		requestFrame();
 	}
 
@@ -1372,22 +1219,14 @@ class PlaygroundState implements Observable {
 		if (!irText.isEmpty() || irLoading || running)
 			return;
 		irLoading = true;
-		sendBridge(obj([
-			field("type", Text("warm")),
-			field("entry", Text("Main")),
-			field("nullSafety", Text(nullSafety)),
-			field("warningsAsErrors", Bool(warningsAsErrors)),
-			field("files", workspace.encodeFilesList())
-		]));
+		sendBridge(PlaygroundBridge.compileMessage("warm", "Main", nullSafety, warningsAsErrors,
+			workspace.encodeFilesList()));
 		requestFrame();
 	}
 
 	/** Handles one JSON message delivered from the JS host / Web Worker. */
 	public function handleBridgeMessage(raw:String):Void {
-		final parsed = switch Json.parse(raw) {
-			case Ok(v): v.asObject();
-			case Err(_): null;
-		};
+		final parsed = PlaygroundBridge.parse(raw);
 		if (parsed == null)
 			return;
 		final kind = parsed.string("type") ?? "";
@@ -1450,18 +1289,13 @@ class PlaygroundState implements Observable {
 					triggerRun();
 				}
 			case "previewStatus":
-				previewStatus = parsed.string("text") ?? "";
+				preview.status = parsed.string("text") ?? "";
 			case "previewMode":
-				previewInCanvas = parsed.bool("canvas") ?? false;
-				if (!previewInCanvas)
-					releasePreviewFrames();
-				// The page needs the layout again for the way it shows the preview now.
-				previewLayoutSent = "";
-				syncPreviewLayout();
+				preview.setMode(this, parsed.bool("canvas") ?? false);
 			case "previewFrame":
-				showPreviewFrame(parsed.int("slot") ?? 0, parsed.int("width") ?? 0, parsed.int("height") ?? 0);
+				preview.showFrame(parsed.int("slot") ?? 0, parsed.int("width") ?? 0, parsed.int("height") ?? 0);
 			case "previewCursor":
-				previewCursor = cursorShape(parsed.string("cursor") ?? "");
+				preview.setCursor(parsed.string("cursor") ?? "");
 			case "toast":
 				popups.toastText = parsed.string("text");
 			case "theme":
@@ -1469,21 +1303,6 @@ class PlaygroundState implements Observable {
 			case _:
 		}
 		requestFrame();
-	}
-
-	static function cursorShape(css:String):CursorShape {
-		return switch css {
-			case "text": CursorShape.Text;
-			case "crosshair": CursorShape.Crosshair;
-			case "pointer": CursorShape.Hand;
-			case "ew-resize": CursorShape.HorizontalResize;
-			case "ns-resize": CursorShape.VerticalResize;
-			case "nwse-resize": CursorShape.NwseResize;
-			case "nesw-resize": CursorShape.NeswResize;
-			case "move": CursorShape.Move;
-			case "not-allowed": CursorShape.NotAllowed;
-			case _: CursorShape.Arrow;
-		}
 	}
 
 	function replaceWorkspaceFiles(nextSampleId:String, nextSampleFiles:Array<SampleFile>):Void {
@@ -1535,10 +1354,7 @@ class PlaygroundState implements Observable {
 	}
 
 	function syncWorkspaceFilesToWorker():Void {
-		sendBridge(obj([
-			field("type", Text("syncFiles")),
-			field("files", workspace.encodeFilesList())
-		]));
+		sendBridge(PlaygroundBridge.syncFilesMessage(workspace.encodeFilesList()));
 	}
 
 	function syncActiveDocumentChange(includeSemanticTokens:Bool = true):Void {
@@ -1802,12 +1618,7 @@ class PlaygroundState implements Observable {
 			return true;
 		}
 		if (uri.startsWith("file:///stdlib/")) {
-			sendBridge(obj([
-				field("type", Text("readFile")),
-				field("uri", Text(uri)),
-				field("line", Integer(line)),
-				field("character", Integer(character))
-			]));
+			sendBridge(PlaygroundBridge.readFileMessage(uri, line, character));
 			return true;
 		}
 		return false;
@@ -1863,50 +1674,15 @@ class PlaygroundState implements Observable {
 
 	function handleRunResult(msg:JsonObject):Void {
 		endRun();
-		final ok = msg.bool("ok") ?? false;
-		final compileMs = msg.int("compileMs") ?? 0;
-		final runMs = msg.int("runMs") ?? 0;
-		final ir = msg.string("ir") ?? "";
-		if (!ir.isEmpty())
-			irText = ir;
-		final lines:Array<OutputLine> = [];
-		if (ok) {
-			runStatus = 'Ran in ${runMs} ms (compiled in ${compileMs} ms)';
-			final stdout = msg.array("stdout");
-			if (stdout != null)
-				for (item in stdout)
-					lines.push(OutputLine(Stdout, item.asText() ?? ""));
-			final stderr = msg.array("stderr");
-			if (stderr != null)
-				for (item in stderr)
-					lines.push(OutputLine(Stderr, item.asText() ?? ""));
-			if (lines.length == 0)
-				lines.push(OutputLine(System, "(program exited with no output)"));
-			lines.push(OutputLine(System, '--- compiled wasm32 in ${compileMs} ms, executed in ${runMs} ms ---'));
-		} else {
-			runStatus = "Compile / run failed";
-			final diags = msg.array("diagnostics");
-			if (diags != null && diags.length > 0) {
-				for (item in diags) {
-					final d = item.asObject();
-					if (d == null)
-						continue;
-					final file = d.string("file") ?? "Main.hx";
-					final line = d.int("line") ?? 1;
-					final col = d.int("column") ?? 1;
-					final code = d.string("code") ?? "";
-					final text = d.string("message") ?? "";
-					lines.push(OutputLine(Stderr, '$file:$line:$col: $code: $text'));
-				}
-			} else {
-				lines.push(OutputLine(Stderr, msg.string("error") ?? "Compilation failed"));
-			}
-		}
-		outputLines = lines;
-		if (ok && (msg.bool("preview") ?? false)) {
-			previewActive = true;
+		final outcome = PlaygroundBridge.runOutcome(msg);
+		if (!outcome.ir.isEmpty())
+			irText = outcome.ir;
+		runStatus = outcome.status;
+		outputLines = outcome.lines;
+		if (outcome.preview) {
+			preview.active = true;
 			activeTab = Preview;
-		} else if (ok) {
+		} else if (outcome.ok) {
 			// The page dropped its frame with this result.
 			dropPreview();
 		} else if (activeTab == Preview) {
@@ -1941,13 +1717,4 @@ class PlaygroundState implements Observable {
 
 	static inline function obj(fields:Array<JsonField>):JsonValue
 		return Object(JsonObject.of(fields));
-}
-
-/** What a pointer did over the preview, numbered as the worker's host takes it. */
-enum PreviewPointer:Int {
-	Move = 0;
-	Down = 1;
-	Up = 2;
-	Enter = 3;
-	Leave = 4;
 }
