@@ -117,6 +117,18 @@ class IrSccp {
 
 	public function new() {}
 
+	/** After `analyze`, the `I32` that `value` always holds, or null. */
+	public function intConstant(value:Int):Null<Int>
+		return value >= 0 && value < valueLimit && state[value] == CONST_I32 ? valInt[value] : null;
+
+	/** After `analyze`, the `Bool` that `value` always holds, or null. */
+	public function boolConstant(value:Int):Null<Bool>
+		return value >= 0 && value < valueLimit && state[value] == CONST_BOOL ? valInt[value] != 0 : null;
+
+	/** After `analyze`, the `F64` that `value` always holds, or null. */
+	public function floatConstant(value:Int):Null<Float>
+		return value >= 0 && value < valueLimit && state[value] == CONST_FLOAT ? valFloat[value] : null;
+
 	/**
 	 * Read-only SCCP analysis on `body`. Returns the number of foldable constants + branches/switches found
 	 * (0 means `body` needs no thaw or edit).

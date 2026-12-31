@@ -21,6 +21,7 @@ import compiler.ir.analysis.IrReachability.IrReachabilityWalk;
 import compiler.ir.analysis.IrEdges;
 import compiler.ir.analysis.IrScratchArena;
 import compiler.ir.codec.IrFunctionStateEquality;
+import compiler.ir.passes.cleanup.IrStaticConstants.IrStaticConstant;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStepKey;
@@ -50,6 +51,10 @@ class IrNullFoldFacts {
 	public static inline final GLOBAL = -1;
 
 	public final globals:ReadonlyArray<SymbolId>;
+
+	/** The globals the function stores a zero to, which `globals` leaves out. */
+	public final zeroGlobals:ReadonlyArray<SymbolId>;
+
 	public final fields:ReadonlyArray<SymbolId>;
 
 	/** The distinct reads of a global, or of a field through an object of a class, which some answers may fold (`READ_STRIDE`). */
@@ -59,13 +64,14 @@ class IrNullFoldFacts {
 
 	/** The collector owns the mutable lists. Only completed summaries share empty lists. */
 	public function new(version:Int, walk:Null<IrEdges>, globals:Array<SymbolId>, fields:Array<SymbolId>,
-			reads:Array<Int>, opaque:Bool) {
+			reads:Array<Int>, opaque:Bool, zeroGlobals:Array<SymbolId>) {
 		this.version = version;
 		this.walk = walk;
 		this.globals = globals.length == 0 ? NO_SYMBOLS : globals;
 		this.fields = fields.length == 0 ? NO_SYMBOLS : fields;
 		this.reads = reads.length == 0 ? NO_READS : reads;
 		this.opaque = opaque;
+		this.zeroGlobals = zeroGlobals.length == 0 ? NO_SYMBOLS : zeroGlobals;
 	}
 
 	static function sameSymbols(a:ReadonlyArray<SymbolId>, b:ReadonlyArray<SymbolId>):Bool {
@@ -83,7 +89,8 @@ class IrNullFoldFacts {
 
 	/** Whether both write values to the same globals and fields. */
 	public static function sameWrites(a:IrNullFoldFacts, b:IrNullFoldFacts):Bool
-		return a == b || (a.opaque == b.opaque && sameSymbols(a.globals, b.globals) && sameSymbols(a.fields, b.fields));
+		return a == b || (a.opaque == b.opaque && sameSymbols(a.globals, b.globals) && sameSymbols(a.fields, b.fields)
+			&& sameSymbols(a.zeroGlobals, b.zeroGlobals));
 
 	/** The class a receiver of `type` is an object of, or null when it is no object of a class. */
 	public static function classOf(type:IrType):Null<String>
@@ -110,7 +117,10 @@ typedef IrFoldReach = {
 	final declared:Null<SymbolMap<Bool>>;
 }
 
-/** What decides which reads fold: the globals and fields some function writes a value to, and what cannot fold whatever is written. */
+/**
+ * What decides which reads fold: the globals and fields some function writes a value to, the statics that hold one constant all the
+ * same (`IrStaticConstants`), and what cannot fold whatever is written.
+ */
 class IrNullFoldAnswers {
 	final knownGlobals:SymbolMap<Bool>;
 	final excludedObjects:Map<String, Bool>;
@@ -121,11 +131,15 @@ class IrNullFoldAnswers {
 	final writtenGlobals = new SymbolMap<Bool>();
 	final writtenFields = new SymbolMap<Bool>();
 
+	final constants:SymbolMap<IrStaticConstant>;
+
 	/** Whether some function writes fields no row names (`__reflect_copy`), so no field folds. */
 	public var opaque(default, null) = false;
 
 	public function new(knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>, facts:Array<IrNullFoldFacts>,
-			excludedFunctions:Map<String, Bool>) {
+			excludedFunctions:Map<String, Bool>,
+			constants:SymbolMap<IrStaticConstant>) {
+		this.constants = constants;
 		this.excludedFunctions = excludedFunctions;
 		this.knownGlobals = knownGlobals;
 		this.excludedObjects = excludedObjects;
@@ -142,7 +156,19 @@ class IrNullFoldAnswers {
 	public function same(other:IrNullFoldAnswers):Bool
 		return opaque == other.opaque && IrDeclarationEquality.sameSymbolSet(writtenGlobals, other.writtenGlobals)
 			&& IrDeclarationEquality.sameSymbolSet(writtenFields, other.writtenFields)
+			&& sameConstants(other.constants)
 			&& sameDeclarations(other.knownGlobals, other.excludedObjects, other.excludedFunctions);
+
+	public function sameConstants(other:SymbolMap<IrStaticConstant>):Bool
+		return IrStaticConstants.sameConstants(constants, other);
+
+	/** The constant a read that folds to `FOLD_CONSTANT` gives. */
+	public function constantOf(id:SymbolId):IrStaticConstant {
+		var constant = constants.get(id);
+		if (constant == null)
+			throw new InternalError("A static folds to a constant it has none of");
+		return constant;
+	}
 
 	/** Whether the program declares the same globals, and the same classes and functions that cannot fold. */
 	public function sameDeclarations(knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>,
@@ -201,9 +227,15 @@ class IrNullFoldAnswers {
 
 	/** What a read of the global `id`, or of the field `id` through a receiver of class `owner`, folds to when it gives a `type`. */
 	function kindOfRead(id:SymbolId, owner:Null<String>, type:IrType):Int {
-		if (owner == null)
-			return knownGlobals.exists(id) && !writtenGlobals.exists(id)
-				? foldableKind(type) : IrWholeProgramNullFold.FOLD_NONE;
+		if (owner == null) {
+			if (!knownGlobals.exists(id))
+				return IrWholeProgramNullFold.FOLD_NONE;
+			if (!writtenGlobals.exists(id))
+				return foldableKind(type);
+			var constant = constants.get(id);
+			return constant != null && constant.kind == foldableKind(type)
+				? IrWholeProgramNullFold.FOLD_CONSTANT : IrWholeProgramNullFold.FOLD_NONE;
+		}
 		return opaque || writtenFields.exists(id) || excludedObjects.exists(owner)
 			? IrWholeProgramNullFold.FOLD_NONE : foldableKind(type);
 	}
@@ -417,7 +449,8 @@ private class IrFoldStep {
  * Whole-program post-inliner null folding for release builds that prune from the entry (`IrPipeline.target`).
  *
  * Scans all reachable functions for static globals (`GlobalSet`) and reference instance fields (`FieldSet`)
- * that are never written with a non-null value. Folds their reads (`GlobalGet` / `FieldGet`) to `ConstNull`,
+ * that are never written with a non-null value. Folds their reads (`GlobalGet` / `FieldGet`) to `ConstNull`, and the
+ * reads of a scalar static that one store gives a constant before anything reads it to that constant (`IrStaticConstants`),
  * runs intra-procedural `IrSccp` + `IrDeadPureValues` on the affected functions to collapse newly dead branches,
  * and re-prunes newly unreachable functions to a small fixed point.
  *
@@ -431,6 +464,7 @@ class IrWholeProgramNullFold {
 	public static inline final FOLD_BOOL = 2;
 	public static inline final FOLD_INT = 3;
 	public static inline final FOLD_FLOAT = 4;
+	public static inline final FOLD_CONSTANT = 5;
 
 	/** How many lists `collect` spreads a body's distinct reads over, by their symbol: a power of two. */
 	static inline final READ_BUCKETS = 64;
@@ -473,7 +507,9 @@ class IrWholeProgramNullFold {
 			excluded:Map<String, Bool> = excludedFunctions ?? [],
 			folded = false;
 		for (round in 0...MAX_ROUNDS) {
-			var step = fold(program, round, knownGlobals, excludedObjects, excluded, scratch, session, reads, dirty);
+			var step = fold(program, round, exportedFunctions, knownGlobals, excludedObjects, excluded, scratch,
+				session, reads,
+				dirty);
 			if (!step.folded)
 				break;
 			folded = true;
@@ -531,7 +567,8 @@ class IrWholeProgramNullFold {
 	}
 
 	/** Round `round`: folds the reads of what no function writes a value to, and simplifies the functions it folded in. */
-	static function fold(program:IrProgram, round:Int, knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>,
+	static function fold(program:IrProgram, round:Int, exportedFunctions:Null<Array<String>>,
+			knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>,
 			excludedFunctions:Map<String, Bool>,
 			scratch:IrPassScratch, session:Null<IrNullFoldSession>, reads:Null<IrNullFoldReads>,
 			dirtyIn:Null<Array<Int>>):IrFoldStep {
@@ -547,7 +584,7 @@ class IrWholeProgramNullFold {
 				var fn = functions[index];
 				if (last.functions[index] == fn)
 					continue;
-				var read = session == null ? collect(fn, false) : session.facts(fn);
+				var read = session == null ? collect(fn, true) : session.facts(fn);
 				facts[index] = read;
 				changed.push(index);
 				sameWrites = sameWrites && IrNullFoldFacts.sameWrites(read, last.facts[index]);
@@ -563,7 +600,7 @@ class IrWholeProgramNullFold {
 					continue;
 				}
 				if (sameOrder && last.functions[index].symbol.symbolId() == fn.symbol.symbolId()) {
-					var read = session == null ? collect(fn, false) : session.facts(fn);
+					var read = session == null ? collect(fn, true) : session.facts(fn);
 					facts.push(read);
 					changed.push(index);
 					sameWrites = sameWrites && IrNullFoldFacts.sameWrites(read, last.facts[index]);
@@ -581,7 +618,7 @@ class IrWholeProgramNullFold {
 					facts.push(last.facts[prevIndex]);
 					continue;
 				}
-				var read = session == null ? collect(fn, false) : session.facts(fn);
+				var read = session == null ? collect(fn, true) : session.facts(fn);
 				facts.push(read);
 				changed.push(index);
 			}
@@ -597,11 +634,13 @@ class IrWholeProgramNullFold {
 		} else
 			throw new InternalError("the null folds have neither a session nor what they read of the functions");
 		var answers:Null<IrNullFoldAnswers> = null;
-		if (last != null && sameWrites && last.answers.sameDeclarations(knownGlobals, excludedObjects,
-			excludedFunctions))
+		// Judged from the whole program every round: an initializer's value or order can change while what is written does not.
+		var constants = IrStaticConstants.of(program, functions, facts, exportedFunctions);
+		if (last != null && sameWrites && last.answers.sameConstants(constants)
+			&& last.answers.sameDeclarations(knownGlobals, excludedObjects, excludedFunctions))
 			answers = last.answers;
 		if (answers == null) {
-			answers = new IrNullFoldAnswers(knownGlobals, excludedObjects, facts, excludedFunctions);
+			answers = new IrNullFoldAnswers(knownGlobals, excludedObjects, facts, excludedFunctions, constants);
 			if (last != null && last.answers.same(answers))
 				answers = last.answers;
 			else
@@ -650,7 +689,7 @@ class IrWholeProgramNullFold {
 				}
 			}
 			if (session != null && session.checks)
-				check(made, knownGlobals, excludedObjects, excludedFunctions, scratch);
+				check(program, made, exportedFunctions, knownGlobals, excludedObjects, excludedFunctions, scratch);
 		} else
 			for (index in 0...functions.length)
 				if (answers.folds(functions[index], facts[index]))
@@ -696,12 +735,15 @@ class IrWholeProgramNullFold {
 	}
 
 	/** `--check-reuse`: the round folds what one that takes nothing from last build folds, to the same functions. */
-	static function check(round:IrNullFoldRound, knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>,
+	static function check(program:IrProgram, round:IrNullFoldRound, exportedFunctions:Null<Array<String>>,
+			knownGlobals:SymbolMap<Bool>,
+			excludedObjects:Map<String, Bool>,
 			excludedFunctions:Map<String, Bool>,
 			scratch:IrPassScratch):Void {
-		var facts = [for (fn in round.functions) collect(fn, false)],
+		var facts = [for (fn in round.functions) collect(fn, true)],
 			fresh = new IrNullFoldRound(round.functions, facts,
-				new IrNullFoldAnswers(knownGlobals, excludedObjects, facts, excludedFunctions));
+				new IrNullFoldAnswers(knownGlobals, excludedObjects, facts, excludedFunctions,
+				IrStaticConstants.of(program, round.functions, facts, exportedFunctions)));
 		for (place in 0...facts.length)
 			if (fresh.answers.folds(round.functions[place], facts[place]))
 				foldPlace(fresh, place, scratch, null);
@@ -874,7 +916,10 @@ class IrWholeProgramNullFold {
 	public static function collect(fn:IrFunction, walked:Bool,
 			?scratch:compiler.ir.analysis.IrEdges.IrEdgeReader):IrNullFoldFacts {
 		var body = fn.encodedBody(), globals:Array<SymbolId> = [], fields:Array<SymbolId> = [];
-		var opaque = false, arena = IrScratchArena.worker(), mark = arena.save();
+		var zeroGlobals:Array<SymbolId> = [],
+			opaque = false,
+			arena = IrScratchArena.worker(),
+			mark = arena.save();
 		// The distinct reads, copied out at their number. By a hash of the symbol, the last of them with it, and by each the one
 		// before (-1 for none): a body reads the same few globals and fields over and over.
 		var reading = body.mayContain(IrOpcode.GlobalGet) || body.mayContain(IrOpcode.FieldGet),
@@ -926,6 +971,8 @@ class IrWholeProgramNullFold {
 						var val:Int = body.operand(row, 0);
 						if (val < 0 || val >= constZeros.length || constZeros.get(val) == 0)
 							globals.push(body.symbol(row).symbolId());
+						else
+							zeroGlobals.push(body.symbol(row).symbolId());
 					case IrOpcode.FieldSet:
 						var val:Int = body.operand(row, 1);
 						if (val < 0 || val >= constZeros.length || constZeros.get(val) == 0)
@@ -948,7 +995,7 @@ class IrWholeProgramNullFold {
 		}
 		IrScratchArena.release(arena, mark);
 		var edges = !walked ? null : scratch == null ? IrEdges.ofDispatch(body) : IrEdges.copyOfDispatch(body, scratch);
-		return new IrNullFoldFacts(fn.version, edges, globals, fields, reads, opaque);
+		return new IrNullFoldFacts(fn.version, edges, globals, fields, reads, opaque, zeroGlobals);
 	}
 
 	/** Marks in `result`, a byte per value of `body`, the values that are the zero of their type: null, false, 0 or 0.0. */
@@ -1027,8 +1074,14 @@ class IrWholeProgramNullFold {
 						var check = body.endRow(IrOpcode.Call, checked, IrReceiverCheck.symbol(), where);
 						body.linkBefore(b, next, check);
 					}
+					var constant = kind == FOLD_CONSTANT ? answers.constantOf(body.symbol(row).symbolId()) : null;
 					body.beginRow();
-					var replacement = switch kind {
+					var replacement = constant != null ? switch constant.kind {
+						case FOLD_FLOAT: body.endRow(IrOpcode.ConstFloat, out, body.addFloat(constant.floatValue),
+							where);
+						case FOLD_BOOL: body.endRow(IrOpcode.ConstBool, out, constant.intValue, where);
+						default: body.endRow(IrOpcode.ConstInt, out, constant.intValue, where);
+					} : switch kind {
 						case FOLD_BOOL: body.endRow(IrOpcode.ConstBool, out, 0, where);
 						case FOLD_INT: body.endRow(IrOpcode.ConstInt, out, 0, where);
 						case FOLD_FLOAT: body.endRow(IrOpcode.ConstFloat, out, body.addFloat(0.0), where);

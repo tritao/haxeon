@@ -167,7 +167,7 @@ compile_arguments() {
 	if [[ $target == hl ]]; then
 		arguments+=(--output="$out_dir/$name/$name.hl")
 	else
-		if [[ $name == jit-inline-allocation || ($build_mode == release && $OSTYPE == linux*) ]]; then
+		if [[ $name == jit-inline-allocation || $build_mode == release ]]; then
 			arguments+=(--inline-allocation)
 		fi
 		arguments+=(--target=hlc --build-mode="$build_mode" --output="$out_dir/$name/$name")
