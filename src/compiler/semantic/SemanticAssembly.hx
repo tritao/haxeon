@@ -113,6 +113,9 @@ typedef SemanticAssemblyResult = {
 	/** The program's syntax, which typing consumes: a compile that keeps no session lets it go once typed (`releaseSyntax`). */
 	var canonicalProgram:AstProgram;
 
+	/** What `canonicalProgram` changed of the program the last build assembled, when it was made from that one. */
+	@:optional var canonicalDelta:Null<compiler.semantic.WarmLineage.CanonicalDelta>;
+
 	var functions:Array<AstFunction>;
 
 	/**
@@ -1046,6 +1049,8 @@ class SemanticAssembly {
 			&& compiler.compilation.SessionState.sameDependencies(prevSnap.moduleOrder, names);
 		var canReuseSnap = snapEligible && prevSnap != null && facts.declarationsChangedAt <= prevSnap.builtAt;
 		var canSpliceSnap = false;
+		var changedClasses:Array<Int> = [],
+			changedFunctions:Array<Int> = [];
 		if (canReuseSnap && prevSnap != null) {
 			for (idx in rebuiltIndices) {
 				var name = names[idx],
@@ -1359,6 +1364,7 @@ class SemanticAssembly {
 							derivedClasses.set(cls.name, cls);
 						}
 						classes[slice.classStart + j] = cls;
+						changedClasses.push(slice.classStart + j);
 					}
 				}
 				if (slice.fnCount > 0) {
@@ -1370,8 +1376,10 @@ class SemanticAssembly {
 				if (slice.programFnCount > 0) {
 					if (programFunctions == prevSnap.programFunctions)
 						programFunctions = prevSnap.programFunctions.copy();
-					for (j in 0...slice.programFnCount)
+					for (j in 0...slice.programFnCount) {
 						programFunctions[slice.programFnStart + j] = canonical.programFunctions[j];
+						changedFunctions.push(slice.programFnStart + j);
+					}
 				}
 			}
 			var nowMs = Clock.unixTime() * 1000.0;
@@ -1416,8 +1424,10 @@ class SemanticAssembly {
 			}
 			if (slice.classCount > 0) {
 				classes = prevSnap.classes.copy();
-				for (j in 0...slice.classCount)
+				for (j in 0...slice.classCount) {
 					classes[slice.classStart + j] = canonical.classes[j];
+					changedClasses.push(slice.classStart + j);
+				}
 			}
 
 			var deltaFn = canonical.functions.length - slice.fnCount,
@@ -1442,8 +1452,10 @@ class SemanticAssembly {
 			if (deltaProgFn == 0) {
 				if (slice.programFnCount > 0) {
 					programFunctions = prevSnap.programFunctions.copy();
-					for (j in 0...slice.programFnCount)
+					for (j in 0...slice.programFnCount) {
 						programFunctions[slice.programFnStart + j] = canonical.programFunctions[j];
+						changedFunctions.push(slice.programFnStart + j);
+					}
 				} else
 					programFunctions = prevSnap.programFunctions;
 			} else {
@@ -2501,6 +2513,16 @@ class SemanticAssembly {
 		result = {
 			syntaxResolutions: syntaxResolutions,
 			canonicalProgram: canonicalProgram,
+			canonicalDelta: (canReuseSnap || canSpliceSnap) && prevSnap != null
+				&& classes.length == prevSnap.classes.length
+				&& programFunctions.length == prevSnap.programFunctions.length ? {
+					baseClasses: prevSnap.classes,
+					classes: classes,
+					changedClasses: changedClasses,
+					baseFunctions: prevSnap.programFunctions,
+					functions: programFunctions,
+					changedFunctions: changedFunctions
+				} : null,
 			functions: functions,
 			derived: derived,
 			owners: owners,

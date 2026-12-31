@@ -346,7 +346,11 @@ class ProgramTyperReuse {
 		return refreshing;
 	}
 
-	static function hasSelectedInferredMethod(declaration:AstClass, selected:Null<Map<String, Bool>>):Bool {
+	/** Whether `declaration` is typed again in every build: a generic class with an inferred field. */
+	public static function refreshesAlways(declaration:AstClass):Bool
+		return declaration.typeParameters.length > 0 && hasInferredField(declaration);
+
+	public static function hasSelectedInferredMethod(declaration:AstClass, selected:Null<Map<String, Bool>>):Bool {
 		for (method in declaration.methods) {
 			if (method.isStatic || method.name == "new")
 				continue;
@@ -375,7 +379,8 @@ class ProgramTyperReuse {
 	 * (docs/design/LAZY_DECLARATION_TYPING.md, "Warm builds: reused declarations"). Inline constants are among them: a build that
 	 * types no body reading one never asks for its type, and what reads the table once typing ended (`ApiModelBuilder`) does.
 	 */
-	static function seedFieldTypes(declaration:AstClass, cachedClass:TypedClass, types:DeclarationTypeTable):Void {
+	public static function seedFieldTypes(declaration:AstClass, cachedClass:TypedClass,
+			types:DeclarationTypeTable):Void {
 		var cachedList = cachedClass.fields,
 			cachedFields:Null<Map<String, TypedField>> = null;
 		for (index in 0...declaration.fields.length) {
@@ -393,7 +398,7 @@ class ProgramTyperReuse {
 		}
 	}
 
-	static function mergeRefreshedClass(refreshed:TypedClass, cachedClass:TypedClass,
+	public static function mergeRefreshedClass(refreshed:TypedClass, cachedClass:TypedClass,
 			selected:Null<Map<String, Bool>>):TypedClass {
 		var cachedMethods = [for (method in cachedClass.methods) method.name => method];
 		var methods:Array<TypedFunction> = [];

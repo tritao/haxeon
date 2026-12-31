@@ -174,7 +174,8 @@ class FrontendTypingPhase {
 				&& previousSemantic.declarations.revision == previousSemantic.declarationsRevision
 				&& previousSemantic.sameTolerance(context.tolerateUnresolved)
 				&& context.state.declarationFacts.declarationsChangedAt <= context.state.semanticProgramAt
-				&& sameDeclarations(previousSemantic.program, canonicalProgram);
+				&& keepsDeclarationNames(previousSemantic, canonicalProgram, semanticAssembly.canonicalDelta,
+				context.options.checkReuse);
 			var semantic:SemanticProgram, leftOut = leftOutDeclarations(context, names);
 			// What each unit typed now reads is recorded while it is typed, and published with it (`publishUnitReads`); a compile
 			// that keeps no session records only the units it uses, as nothing invalidates by the rest.
@@ -187,7 +188,7 @@ class FrontendTypingPhase {
 			build.keepsDeclarations = keepsDeclarations;
 			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
 			if (canReuseSemantic && previousSemantic != null) {
-				semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
+				semantic = previousSemantic.replaceBodies(canonicalProgram, selected, semanticAssembly.canonicalDelta);
 				carryTolerated(context, semantic, selected);
 			} else if (lazyRestart) {
 				var onMiss = semanticAssembly.materializeName;
@@ -528,7 +529,8 @@ class FrontendTypingPhase {
 				reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
 					context.session == null && !context.options.checkReuse);
 				if (canReuseSemantic && previousSemantic != null) {
-					semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
+					semantic = previousSemantic.replaceBodies(canonicalProgram, selected,
+						semanticAssembly.canonicalDelta);
 					carryTolerated(context, semantic, selected);
 				} else if (patchedSemantic) {
 					semantic = semantic.replaceBodies(canonicalProgram, selected);
@@ -3318,7 +3320,48 @@ class FrontendTypingPhase {
 	}
 
 	/** Body-only semantic reuse keeps every previous declaration, so it is valid only for an identical declaration set. */
-	static function sameDeclarations(previous:AstProgram, current:AstProgram):Bool {
+	/**
+	 * `sameDeclarations` of the last program and `current`. Where the last program is current with the canonical classes and
+	 * functions (`WarmLineage`), only those assembly replaced can differ; `check` (`--check-reuse`) compares every one.
+	 */
+	static function keepsDeclarationNames(previous:SemanticProgram, current:AstProgram,
+			delta:Null<compiler.semantic.WarmLineage.CanonicalDelta>, check:Bool):Bool {
+		var classes = previous.warm.canonicalClasses, functions = previous.warm.canonicalFunctions;
+		var changedClasses:Null<Array<Int>> = classes == null ? null : classes == current.classes ? [] : delta != null
+			&& delta.baseClasses == classes && delta.classes == current.classes ? delta.changedClasses : null;
+		var changedFunctions:Null<Array<Int>> = functions == null ? null : functions == current.functions
+			? [] : delta != null
+			&& delta.baseFunctions == functions && delta.functions == current.functions ? delta.changedFunctions : null;
+		if (changedClasses == null || changedFunctions == null)
+			return sameDeclarations(previous.program, current);
+		var program = previous.program, same = true;
+		for (index in changedClasses)
+			if (program.classes[index].name != current.classes[index].name
+				|| !compiler.types.TypeDescriptorContents.keepsMemberOrder(program.classes[index],
+				current.classes[index])) {
+				same = false;
+				break;
+			}
+		if (same)
+			for (index in changedFunctions)
+				if (program.functions[index].name != current.functions[index].name) {
+					same = false;
+					break;
+				}
+		same = same && sameTypeDeclarations(program, current);
+		if (check && same != sameDeclarations(program, current))
+			throw new InternalError("--check-reuse: the changed declarations do not tell whether the program declares the same");
+		return same;
+	}
+
+	static function sameDeclarations(previous:AstProgram, current:AstProgram):Bool
+		return sameTypeDeclarations(previous, current) && sameNamedDecls(previous.classes, current.classes,
+			decl -> decl.name)
+			&& sameMemberOrders(previous.classes, current.classes)
+			&& sameNamedDecls(previous.functions, current.functions, decl -> decl.name);
+
+	/** `sameDeclarations` but for the classes and functions. */
+	static function sameTypeDeclarations(previous:AstProgram, current:AstProgram):Bool {
 		// Structural type signatures ignore field order and metadata, which the codec reads from the declaration.
 		if (previous.aliases != current.aliases) {
 			if (previous.aliases.length != current.aliases.length)
@@ -3347,10 +3390,7 @@ class FrontendTypingPhase {
 				[for (decl in current.abstracts) if (decl.values != null) decl.name]))
 				return false;
 		}
-		return sameNamedDecls(previous.interfaces, current.interfaces, decl -> decl.name)
-			&& sameNamedDecls(previous.classes, current.classes, decl -> decl.name)
-			&& sameMemberOrders(previous.classes, current.classes)
-			&& sameNamedDecls(previous.functions, current.functions, decl -> decl.name);
+		return sameNamedDecls(previous.interfaces, current.interfaces, decl -> decl.name);
 	}
 
 	/**

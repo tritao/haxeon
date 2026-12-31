@@ -265,6 +265,45 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	/** Previous build's declared classes, by name, for reusing unchanged field initializers when no declarations are kept. */
 	var previousClasses:Null<Map<String, TypedClass>> = null;
 
+	static function sameRefreshed(planned:Map<String, Bool>, found:Map<String, Bool>):Bool {
+		for (name in planned.keys())
+			if (!found.exists(name))
+				return false;
+		for (name in found.keys())
+			if (!planned.exists(name))
+				return false;
+		return true;
+	}
+
+	/**
+	 * The program's native type descriptors, which `WarmLineage` keeps while no declaration they are made from is replaced; `check`
+	 * (`--check-reuse`) makes them again and compares.
+	 */
+	function describeNativeTypes(semantic:SemanticProgram,
+			check:Bool):Array<compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData> {
+		var known = semantic.warm.descriptors;
+		if (known != null && known.emitted == emitsDescriptors && !check)
+			return known.descriptors;
+		var requested = session.representation.genericOwnerRequestCount(),
+			descriptors = bodyTyper.expressionTyper.nativeTypeDescriptors(emitsDescriptors);
+		if (check && known != null && known.emitted == emitsDescriptors) {
+			var same = known.descriptors.length == descriptors.length;
+			if (same)
+				for (index in 0...descriptors.length)
+					if (known.descriptors[index].name != descriptors[index].name
+						|| known.descriptors[index].hash != descriptors[index].hash) {
+						same = false;
+						break;
+					}
+			if (!same)
+				throw new InternalError("--check-reuse: the kept native type descriptors are not those the declarations give");
+		}
+		// Describing a type that asked for a specialization asks for it again in every build.
+		if (session.representation.genericOwnerRequestCount() == requested)
+			semantic.warm.descriptors = {emitted: emitsDescriptors, descriptors: descriptors};
+		return descriptors;
+	}
+
 	/**
 	 * Types the program. A body (a function, a field initializer) whose typing fails is recorded and left out, and the other bodies are
 	 * typed; the program then fails with every recorded error, before anything is generated from the bodies. An error outside the
@@ -372,12 +411,33 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			cachedClassDeclarations:Array<Null<AstClass>> = [],
 			owners:Map<String, Bool> = (selectedOwners != null
 				&& (keptTyped != null || semantic.replacedEnums != null)) ? selectedOwners : [];
-		if (keptTyped != null) {
+		// Where the last typing of these classes left their headers, only the replaced and the selected ones are looked at.
+		var headers:Null<TypedClassHeaders> = null,
+			refreshPlan:Null<TypedClassHeaders.ClassRefreshPlan> = null;
+		var keepsHeaders = keptTyped != null && unkeptSources == null && !semantic.isLazy;
+		if (keptTyped != null && keepsHeaders) {
+			var known = semantic.warm.typedHeaders;
+			if (known != null && known.typed == keptTyped.classes) {
+				headers = known;
+				refreshPlan = known.plan(semantic.program.classes, selected, owners, semantic.warm.staleClasses);
+			}
+		}
+		if (keptTyped != null && headers != null && refreshPlan != null && !(kept != null && kept.check)) {
+			headers.bindNativeLayouts(session);
+			headers.seedFieldTypes(semantic.program.classes, refreshPlan, requiredTypes());
+			refreshing = refreshPlan.refreshing;
+		} else if (keptTyped != null) {
 			ProgramTyperReuse.bindCachedNativeLayouts(session, keptTyped.classes);
 			cachedClassDeclarations = ProgramTyperReuse.cachedDeclarations(semantic.program.classes, keptTyped.classes,
 				isExternClass);
 			refreshing = ProgramTyperReuse.classesToRefresh(cachedClassDeclarations, keptTyped.classes, selected,
 				owners, requiredTypes(), unkeptSources);
+			if (refreshPlan != null && !sameRefreshed(refreshPlan.refreshing, refreshing))
+				throw new InternalError("--check-reuse: the class headers refresh other classes than the whole program does");
+			// A full look finds them for the next build, and typed every replaced class whose file differs.
+			if (keepsHeaders && headers == null)
+				headers = TypedClassHeaders.of(semantic.program.classes, keptTyped.classes, cachedClassDeclarations);
+			refreshPlan = null;
 		}
 		var program = semantic.program;
 		var lazyKept = keptTyped != null && semantic.isLazy;
@@ -662,6 +722,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			deferredBaseOwners:Array<AstClass> = [],
 			typedClasses:Array<TypedClass> = keptTyped == null
 				? typeDeclaredClasses(program.classes, selected)
+				: headers != null && refreshPlan != null
+				? headers.refresh(semantic.program.classes, selected, refreshPlan,
+				decl -> ProgramOwnerSpecializer.requestBaseOwner(session, decl,
+				session.representation.erasedNominalSubstitutions(decl.name)),
+				(decl, sel) -> typeClass(decl, sel))
 				: partialIndex == null ? ProgramTyperReuse.refreshCachedClasses(cachedClassDeclarations,
 				keptTyped.classes,
 				selected, refreshing,
@@ -700,7 +765,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			ProgramOwnerSpecializer.seedRestoredMemberNotes(this, kept.forEachKeptFunction, selected,
 				carriedSpecializations);
 		if (keptTyped != null && !partialKept)
-			typedClasses = [for (cached in typedClasses) if (cached.specializationOrigin == null) cached];
+			typedClasses = headers != null ? headers.withoutSpecializations(typedClasses)
+				: [for (cached in typedClasses) if (cached.specializationOrigin == null) cached];
 		if (keptTyped == null || partialKept) {
 			ProgramDeclarationValidator.validateTypedEnumMemoryTypes(session, typedEnums, partialKept, partialIndex);
 			ProgramDeclarationValidator.validateTypedInterfaceMemoryTypes(program.interfaces, typedInterfaces,
@@ -766,6 +832,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (classDecl in typedClasses)
 				for (method in classDecl.methods)
 					typedFunctions.push(method);
+		} else if (headers != null && selectedOwners != null) {
+			for (index in headers.ownedIndices(selectedOwners, typedClasses)) {
+				var classDecl = typedClasses[index];
+				if (selectedOwners.exists(classDecl.name))
+					for (method in classDecl.methods)
+						if (selected.exists(method.name))
+							typedFunctions.push(method);
+			}
 		} else {
 			for (classDecl in typedClasses)
 				if (selectedOwners != null && selectedOwners.exists(classDecl.name))
@@ -1373,8 +1447,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		appendSorted(classCreators);
 		appendSorted(enumTexts);
 		appendSorted(typeInfos);
-		var nativeTypeDescriptors = semantic.isLazy
-			? [] : bodyTyper.expressionTyper.nativeTypeDescriptors(emitsDescriptors);
+		var nativeTypeDescriptors = semantic.isLazy ? [] : describeNativeTypes(semantic, kept != null && kept.check);
 		var generatedDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterGenerated = AllocationMeter.sample();
 		// Every call is typed, so an abstract's member no code called is checked alone; its lint facts join the program's.
@@ -1387,6 +1460,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			kept == null ? null : kept.parallelCache);
 		var assemblyDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterAssembly = AllocationMeter.sample();
+		if (headers != null) {
+			semantic.warm.typedHeaders = headers.forTyped(result.classes);
+			var plan = refreshPlan;
+			semantic.warm.staleClasses = plan == null ? [] : plan.stale;
+		} else {
+			semantic.warm.typedHeaders = null;
+			semantic.warm.staleClasses = [];
+		}
 		semantic.lifecycle.advanceAll(Finalized);
 		var finalizationDoneAt = Clock.unixTime() * 1000.0;
 		var typedRuntimeDependencies = assembler.runtimeDependencies();
