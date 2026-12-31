@@ -240,13 +240,16 @@ private class IrStaticInitializationWalk {
 			for (next in successors[block])
 				predecessors[next].push(block);
 		var order = postorder(successors), walked = [for (_ in 0...count) false];
+		var once = straight ? runsOnce(body, successors, predecessors, order) : null;
+		var pending:Array<Int> = [];
 		var at = order.length;
 		while (at-- > 0) {
 			var block = order[at];
 			if (walked[block])
 				continue;
 			// What can run before this block runs before its stores: a loop's body, which this order may give later.
-			var pending = predecessors[block].copy();
+			for (before in predecessors[block])
+				pending.push(before);
 			while (pending.length > 0) {
 				var before = pending.pop();
 				if (before == null || before == block || walked[before])
@@ -257,7 +260,7 @@ private class IrStaticInitializationWalk {
 					pending.push(earlier);
 			}
 			walked[block] = true;
-			walkBlock(body, block, straight && runsOnce(body, successors, block));
+			walkBlock(body, block, once != null && once[block]);
 		}
 	}
 
@@ -288,35 +291,78 @@ private class IrStaticInitializationWalk {
 		return order;
 	}
 
-	/** Whether every return passes through `block` and no path leads from it back to it. */
-	static function runsOnce(body:IrBody, successors:Array<Array<Int>>, block:Int):Bool {
-		var seen = [for (_ in 0...successors.length) false], pending = successors[block].copy();
-		while (pending.length > 0) {
-			var next = pending.pop();
-			if (next == null || seen[next])
+	/** Mark acyclic blocks on every path from entry to a return, in linear time and space. */
+	static function runsOnce(body:IrBody, successors:Array<Array<Int>>, predecessors:Array<Array<Int>>,
+			order:Array<Int>):Array<Bool> {
+		var count = successors.length;
+		var component = [for (_ in 0...count) -1], once = [for (_ in 0...count) false];
+		for (block in order)
+			component[block] = 0; // Reachable, unassigned. Ignore unreachable predecessors.
+
+		// Kosaraju's second pass numbers reachable components in topological order.
+		var pending:Array<Int> = [], roots:Array<Int> = [];
+		var at = order.length;
+		while (at-- > 0) {
+			var root = order[at];
+			if (component[root] != 0)
 				continue;
-			if (next == block)
-				return false;
-			seen[next] = true;
-			for (after in successors[next])
-				pending.push(after);
+			roots.push(root);
+			var id = roots.length;
+			component[root] = id;
+			once[root] = true;
+			pending.push(root);
+			while (pending.length > 0) {
+				var block = pending[pending.length - 1];
+				pending.pop();
+				for (pred in predecessors[block]) {
+					if (component[pred] == 0) {
+						component[pred] = id;
+						pending.push(pred);
+					}
+					if (component[pred] == id)
+						once[root] = false; // Internal edge, including a self-loop.
+				}
+			}
 		}
-		if (block == 0)
-			return true;
-		seen = [for (_ in 0...successors.length) false];
-		pending = [0];
+
+		// Treat returns as edges to a common exit. Only edges that can reach it can bypass a required block.
+		var exit = roots.length + 1, farthest = [for (_ in 0...exit) 0];
+		for (block in order) {
+			var row = body.terminatorRow(block);
+			if (row >= 0 && body.opcode(row) == IrOpcode.Return) {
+				farthest[component[block]] = exit;
+				pending.push(block);
+			}
+		}
+		// With no reachable return the original all-returns condition holds vacuously.
+		if (pending.length == 0)
+			return once;
+		var reachesReturn = [for (_ in 0...count) false];
 		while (pending.length > 0) {
-			var next = pending.pop();
-			if (next == null || next == block || seen[next])
-				continue;
-			seen[next] = true;
-			var row = body.terminatorRow(next);
-			if (row >= 0 && body.opcode(row) == IrOpcode.Return)
-				return false;
-			for (after in successors[next])
-				pending.push(after);
+			var block = pending[pending.length - 1];
+			pending.pop();
+			for (pred in predecessors[block]) {
+				var id = component[pred];
+				if (id < 0)
+					continue;
+				if (component[block] > farthest[id])
+					farthest[id] = component[block];
+				if (!reachesReturn[pred]) {
+					reachesReturn[pred] = true;
+					pending.push(pred);
+				}
+			}
 		}
-		return true;
+
+		// A path avoids a singleton exactly when an edge from an earlier component jumps past it.
+		var limit = 0;
+		for (id in 1...exit) {
+			if (limit > id)
+				once[roots[id - 1]] = false;
+			if (farthest[id] > limit)
+				limit = farthest[id];
+		}
+		return once;
 	}
 
 	function walkBlock(body:IrBody, block:Int, certain:Bool):Void {

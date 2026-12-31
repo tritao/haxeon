@@ -12,8 +12,7 @@ import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrEffectQueries;
 import compiler.ir.analysis.IrLoopForest;
-import compiler.ir.analysis.IrNonNullFacts;
-import compiler.ir.passes.IrLoopFieldCarry;
+import compiler.ir.analysis.IrLoopMemorySafety;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
 
@@ -69,9 +68,7 @@ class IrLoopScalarPromotion {
 		if (loops.count() == 0)
 			return null;
 
-		var receiverClass = IrNonNullFacts.receiverClass(body);
-		var isReceiver = receiverClass != null && objects != null
-			&& IrNonNullFacts.isMethodReceiver(body, objects.get(receiverClass));
+		var isReceiver = IrLoopMemorySafety.hasMethodReceiver(body, objects);
 
 		var edited:Null<IrBody> = null;
 		var promotions = 0;
@@ -112,7 +109,7 @@ class IrLoopScalarPromotion {
 
 	static function tryPromoteLoop(body:IrBody, graph:IrBodyGraph, loops:IrLoopForest, loop:Int,
 			objects:Null<IrObjectTable>, isReceiver:Bool, getEditable:() -> IrBody):Int {
-		var preheader = IrLoopFieldCarry.preheaderOf(body, graph, loops, loop);
+		var preheader = IrLoopMemorySafety.preheaderOf(body, graph, loops, loop);
 		if (preheader < 0)
 			return 0;
 
@@ -212,14 +209,14 @@ class IrLoopScalarPromotion {
 				if (objBlock < 0 || !graph.dominates(objBlock, preheader))
 					continue;
 			}
-			if (!body.valueType(fs.object).match(Obj(_)) || IrLoopFieldCarry.isValueObject(body, fs.object, objects))
+			if (!body.valueType(fs.object).match(Obj(_)) || IrLoopMemorySafety.isValueObject(body, fs.object, objects))
 				continue;
-			if (!IrLoopFieldCarry.carriedType(body.valueType(body.resolve(body.operand(fs.row, 1)))))
+			if (!IrLoopMemorySafety.carriedType(body.valueType(body.resolve(body.operand(fs.row, 1)))))
 				continue;
 			if (IrLoadStoreForwarding.storeNeedsNormalization(body, fs.object, IrSymbol.at(fs.field).name,
 				body.resolve(body.operand(fs.row, 1)), objects))
 				continue;
-			if (!IrLoopFieldCarry.isProvenNonNullAt(body, graph, fs.object, preheader, isReceiver))
+			if (!IrLoopMemorySafety.isProvenNonNullAt(body, graph, fs.object, preheader, isReceiver))
 				continue;
 			if (!isExclusiveField(fieldSets, fieldReads, fs))
 				continue;
@@ -296,30 +293,30 @@ class IrLoopScalarPromotion {
 			case IrOpcode.ArraySize:
 				var arr = body.resolve(body.operand(row, 0));
 				plainArray(body.valueType(arr))
-					&& IrLoopFieldCarry.isProvenNonNullAt(body, graph, arr, blockId, isReceiver);
+					&& IrLoopMemorySafety.isProvenNonNullAt(body, graph, arr, blockId, isReceiver);
 			case IrOpcode.ArrayGet:
 				var arr = body.resolve(body.operand(row, 0));
 				IrBoundsCheckElimination.unchecked(body.aux(row))
 					&& plainArray(body.valueType(arr))
-					&& IrLoopFieldCarry.isProvenNonNullAt(body, graph, arr, blockId, isReceiver);
+					&& IrLoopMemorySafety.isProvenNonNullAt(body, graph, arr, blockId, isReceiver);
 			case IrOpcode.ArraySet:
 				var arr = body.resolve(body.operand(row, 0));
 				IrBoundsCheckElimination.unchecked(body.aux(row))
 					&& plainArray(body.valueType(arr))
-					&& !IrLoopFieldCarry.isValueObject(body, body.operand(row, 2), objects)
-					&& IrLoopFieldCarry.isProvenNonNullAt(body, graph, arr, blockId, isReceiver);
+					&& !IrLoopMemorySafety.isValueObject(body, body.operand(row, 2), objects)
+					&& IrLoopMemorySafety.isProvenNonNullAt(body, graph, arr, blockId, isReceiver);
 			case IrOpcode.FieldGet:
 				var obj = body.resolve(body.operand(row, 0)), out = body.output(row);
 				body.valueType(obj).match(Obj(_))
-					&& !IrLoopFieldCarry.isValueObject(body, obj, objects)
-					&& (!out.exists() || !IrLoopFieldCarry.isValueObject(body, out, objects))
-					&& IrLoopFieldCarry.isProvenNonNullAt(body, graph, obj, blockId, isReceiver);
+					&& !IrLoopMemorySafety.isValueObject(body, obj, objects)
+					&& (!out.exists() || !IrLoopMemorySafety.isValueObject(body, out, objects))
+					&& IrLoopMemorySafety.isProvenNonNullAt(body, graph, obj, blockId, isReceiver);
 			case IrOpcode.FieldSet:
 				var obj = body.resolve(body.operand(row, 0)), val = body.resolve(body.operand(row, 1));
 				body.valueType(obj).match(Obj(_))
-					&& !IrLoopFieldCarry.isValueObject(body, obj, objects)
-					&& !IrLoopFieldCarry.isValueObject(body, val, objects)
-					&& IrLoopFieldCarry.isProvenNonNullAt(body, graph, obj, blockId, isReceiver);
+					&& !IrLoopMemorySafety.isValueObject(body, obj, objects)
+					&& !IrLoopMemorySafety.isValueObject(body, val, objects)
+					&& IrLoopMemorySafety.isProvenNonNullAt(body, graph, obj, blockId, isReceiver);
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				IrEffectQueries.isBytesHeld(body, row)

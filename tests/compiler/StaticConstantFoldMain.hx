@@ -104,6 +104,30 @@ class StaticConstantFoldMain {
 	static function shifted(b:IrBuilder):IrValue
 		return b.shiftLeft(b.constInt(1), b.constInt(31));
 
+	// Keep the branch input from folding to the default value of an unwritten static.
+	static function withOtherWriter(boot:IrFunction):Array<IrFunction> {
+		var sets = new IrBuilder();
+		sets.globalSet("other", sets.constInt(4));
+		sets.returnValue(sets.constInt(0));
+		return [mainCalling(["sets", "read"]), boot, finish(sets, "sets", I32), reader("read")];
+	}
+
+	static function loopInit(storeInside:Bool):IrFunction {
+		var b = new IrBuilder(), header = b.createBlock(), back = b.createBlock(), done = b.createBlock();
+		b.jump(header);
+		b.select(header);
+		if (storeInside)
+			b.globalSet("M", b.constInt(9));
+		b.branch(b.equal(b.globalGet("other", I32), b.constInt(0)), back, done);
+		b.select(back);
+		b.jump(header);
+		b.select(done);
+		if (!storeInside)
+			b.globalSet("M", b.constInt(9));
+		b.returnVoid();
+		return finish(b, "__init", Void);
+	}
+
 	static function checkFolds():Void {
 		var program = fold([mainCalling(["read"]), init(shifted), reader("read")]);
 		expect(count(program, "read", IrOpcode.GlobalGet) == 0, "constant: the read did not fold");
@@ -113,6 +137,8 @@ class StaticConstantFoldMain {
 		expect(count(real, "read", IrOpcode.GlobalGet) == 0, "float: the read did not fold");
 		var flag = fold([mainCalling(["read"]), init(b -> b.constBool(true)), reader("read", Bool)], Bool);
 		expect(count(flag, "read", IrOpcode.GlobalGet) == 0, "bool: the read did not fold");
+
+		folds(withOtherWriter(loopInit(false)), "a store after a loop");
 
 		// A part runs in its turn, so a store in it is as good as one in `__init` itself.
 		var part = new IrBuilder();
@@ -143,15 +169,7 @@ class StaticConstantFoldMain {
 		made.returnValue(made.constInt(5));
 		keeps([mainCalling(["read"]), init(b -> b.call("make", [], I32)), finish(made, "make", I32), reader("read")],
 			"a call's result");
-		var sets = new IrBuilder();
-		sets.globalSet("other", sets.constInt(4));
-		sets.returnValue(sets.constInt(0));
-		keeps([
-			mainCalling(["sets", "read"]),
-			init(b -> b.globalGet("other", I32)),
-			finish(sets, "sets", I32),
-			reader("read")
-		], "another written static");
+		keeps(withOtherWriter(init(b -> b.globalGet("other", I32))), "another written static");
 
 		// Read before the store, where it is still zero: directly, through calls, and through a closure made earlier.
 		keeps([mainCalling([]), init(shifted, b -> b.call("read", [], I32)), reader("read")],
@@ -189,6 +207,17 @@ class StaticConstantFoldMain {
 		IrWholeProgramNullFold.run(exporting, ["read"], new IrPassScratch());
 		expect(count(exporting, "read", IrOpcode.GlobalGet) == 1, "an export: the read folded");
 
+		keeps(withOtherWriter(loopInit(true)), "a repeated store on every return path");
+
+		var split = new IrBuilder(), earlyExit = split.createBlock(), store = split.createBlock();
+		split.branch(split.equal(split.globalGet("other", I32), split.constInt(0)), earlyExit, store);
+		split.select(earlyExit);
+		split.returnVoid();
+		split.select(store);
+		split.globalSet("M", split.constInt(9));
+		split.returnVoid();
+		keeps(withOtherWriter(finish(split, "__init", Void)), "an early return");
+
 		// Stored on one path only.
 		var b = new IrBuilder(), flag = b.globalGet("other", I32);
 		var yes = b.createBlock(), after = b.createBlock();
@@ -198,7 +227,7 @@ class StaticConstantFoldMain {
 		b.jump(after);
 		b.select(after);
 		b.returnVoid();
-		keeps([mainCalling(["sets", "read"]), finish(b, "__init", Void), finish(sets, "sets", I32), reader("read")],
+		keeps(withOtherWriter(finish(b, "__init", Void)),
 			"a conditional store");
 
 		// A store outside what runs from the entry in order says nothing of when it runs.
