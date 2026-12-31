@@ -53,7 +53,7 @@ class ProgramTypeEnv {
 	public final nativeLayoutsById:SymbolMap<TypedNativeLayout>;
 
 	/** Functions known never to return (`@:noReturn` or inferred). */
-	public final noReturnFunctions:Map<String, Bool>;
+	public var noReturnFunctions:Map<String, Bool>;
 
 	/** Validated bitmasks for `@:flags` enum abstracts. */
 	public final flagsMasks:Map<String, Int64>;
@@ -144,6 +144,8 @@ class ProgramTypeEnv {
 
 	var enumAbstractsByFile:Null<Map<String, Array<AstAbstract>>> = null;
 
+	var boundSemantic:Null<SemanticProgram> = null;
+
 	var helperSpans:Map<String, SourceSpan> = [];
 
 	final builtinHelperSpan:SourceSpan = SourceSpan.generated("value-equality");
@@ -186,12 +188,8 @@ class ProgramTypeEnv {
 	/** Binds program-wide semantic tables from `semantic`. */
 	public function bindSemantic(semantic:SemanticProgram):Void {
 		flagsMasks.clear();
-		for (declaration in semantic.program.enums)
-			helperSpans.set(declaration.name, declaration.span);
-		for (declaration in semantic.program.classes)
-			helperSpans.set(declaration.name, declaration.span);
-		for (declaration in semantic.program.abstracts)
-			helperSpans.set(declaration.name, declaration.span);
+		helperSpans.clear();
+		boundSemantic = semantic;
 
 		written = semantic.written;
 		declarations = semantic.declarations;
@@ -208,9 +206,10 @@ class ProgramTypeEnv {
 		staticExtensions = semantic.staticExtensions;
 		unitScopes = semantic.unitScopes;
 		enumDecls = declarations.enums;
-		enumsByFile = null;
-		enumAbstractsByFile = null;
+		enumsByFile = semantic.enumsByFile;
+		enumAbstractsByFile = semantic.enumAbstractsByFile;
 		enumAbstractDecls = declarations.enumAbstracts;
+		sharedPurityTables = semantic.fastPurityTables;
 	}
 
 	/** Binds class and interface declaration tables after `bindSemantic`. */
@@ -258,7 +257,7 @@ class ProgramTypeEnv {
 				sessionEnumDecls, recorder);
 			case TInstance(_, name, _), TAbstract(name, _, _):
 				var span = helperSpans.get(name.name);
-				if (span == null && sessionDeclarations != null && sessionDeclarations.isLazy()) {
+				if (span == null && sessionDeclarations != null) {
 					var cls = sessionClassDecls.entryById(name.symbol);
 					if (cls != null)
 						span = cls.span;
@@ -324,6 +323,9 @@ class ProgramTypeEnv {
 				entries.push({name: name, declaration: declaration});
 			}
 			enumsByFile = index;
+			var sem = boundSemantic;
+			if (sem != null)
+				sem.enumsByFile = index;
 		}
 		var found = index.get(path);
 		// What a file's enums are is a read of each of them, whichever unit built the index.
@@ -365,6 +367,9 @@ class ProgramTypeEnv {
 				entries.push(declaration);
 			}
 			enumAbstractsByFile = index;
+			var sem = boundSemantic;
+			if (sem != null)
+				sem.enumAbstractsByFile = index;
 		}
 		var found = index.get(path);
 		// What a file's enum abstracts are is a read of each of them, whichever unit built the index.
@@ -429,7 +434,8 @@ class ProgramTypeEnv {
 	 */
 	public function usePureFunctions(known:Map<String, Bool>, @:escaping inference:Null<() -> Null<PurityTables>>,
 			check:Bool):Void {
-		sharedPurityTables = null;
+		var sem = boundSemantic;
+		sharedPurityTables = (!check && sem != null) ? sem.fastPurityTables : null;
 		programInference = inference;
 		checkPurityTables = check;
 		inferredPureFunctions = known;
@@ -465,6 +471,9 @@ class ProgramTypeEnv {
 				throw new InternalError('--check-reuse: the program purity\'s $different are not those the typed declarations give');
 		}
 		sharedPurityTables = inference.indexes();
+		var sem = boundSemantic;
+		if (sem != null)
+			sem.fastPurityTables = sharedPurityTables;
 		return inference;
 	}
 

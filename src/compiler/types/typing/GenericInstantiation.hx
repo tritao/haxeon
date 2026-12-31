@@ -200,7 +200,12 @@ class GenericInstantiation {
 				? abstractReceiverType(requiredString(owner),
 				representationSubstitutions) : ownerLayout ?? receiverType;
 		session.useSharedUnit(specialization.name);
-		if (session.genericSpecializations.checkRequests || !session.emittedGenericBodies.exists(specialization.name)) {
+		var skipValidated = !specialization.isNew && !session.genericSpecializations.checkRequests
+			&& session.skipValidatedSpecialization != null
+			&& session.skipValidatedSpecialization(call.baseName, specialization.name);
+		if (!skipValidated
+			&& (session.genericSpecializations.checkRequests
+			|| !session.emittedGenericBodies.exists(specialization.name))) {
 			var request:GenericSpecializationRequest = {
 				name: specialization.name,
 				origin: call.baseName,

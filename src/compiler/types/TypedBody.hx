@@ -606,6 +606,85 @@ final class TypedBody {
 		return body.decodeExpr(initializerExpr(body));
 
 	/**
+	 * Returns a copy of this `TypedBody` with every span referencing `oldFile` shifted by `delta` bytes and rebound
+	 * to `newFile`. Used by the editor fast path to relocate unchanged byte-shifted bodies without re-typing.
+	 */
+	public function shiftSpans(oldFile:SourceFile, newFile:SourceFile, delta:Int):TypedBody {
+		var oldPath = oldFile.path;
+		var nextFiles:Array<SourceFile> = [];
+		var shiftedFile:Array<Bool> = [];
+		var anyShifted = false;
+		for (i in 0...files.length) {
+			var f = files[i];
+			if (f.path == oldPath) {
+				nextFiles.push(newFile);
+				shiftedFile.push(true);
+				anyShifted = true;
+			} else {
+				nextFiles.push(f);
+				shiftedFile.push(false);
+			}
+		}
+		if (!anyShifted)
+			return this;
+		var nextInts = ints.copy();
+		var c = cold;
+		var oldLong = c == null ? null : c.longSpans;
+		var nextLong:Null<IntColumn> = oldLong == null ? null : oldLong.copy();
+		inline function repack(packed:Int):Int {
+			var start = packed >= 0 ? (packed >>> 12) : (oldLong != null ? oldLong[(~packed) * 2] : 0);
+			var end = packed >= 0 ? ((packed >>> 12) + (packed & 0xFFF))
+				: (oldLong != null ? oldLong[(~packed) * 2 + 1] : 0);
+			var ns = start + delta, ne = end + delta, len = ne - ns;
+			if (ns >= 0 && ns < 0x80000 && len >= 0 && len <= 0xFFF)
+				return (ns << 12) | len;
+			if (nextLong == null)
+				nextLong = new IntColumn();
+			var idx = nextLong.length >> 1;
+			nextLong.push(ns);
+			nextLong.push(ne);
+			return ~idx;
+		}
+		var spanFiles = c == null ? null : c.spanFiles;
+		for (id in 0...exprCount) {
+			var fi = spanFiles == null ? 0 : spanFiles[id];
+			if (fi < shiftedFile.length && shiftedFile[fi])
+				nextInts[id * EXPR_STRIDE + 1] = repack(ints[id * EXPR_STRIDE + 1]);
+		}
+		var stmts = stmtCount();
+		for (id in 0...stmts) {
+			var fi = spanFiles == null ? 0 : spanFiles[exprCount + id];
+			if (fi < shiftedFile.length && shiftedFile[fi])
+				nextInts[stmtBase + id * STMT_STRIDE] = repack(ints[stmtBase + id * STMT_STRIDE]);
+		}
+		var nextCold = c;
+		if (c != null || nextLong != null) {
+			var nextCatches = c == null || c.catches == null ? null : [for (entry in c.catches)
+				entry.spanFile < shiftedFile.length && shiftedFile[entry.spanFile]
+				? new TypedBodyCatch(entry.local, entry.type, entry.subject, entry.stmtsStart, entry.stmtsCount,
+				entry.spanFile, entry.spanStart + delta, entry.spanEnd + delta)
+				: entry];
+			var nextArms = c == null || c.switchArms == null ? null : [for (entry in c.switchArms)
+				entry.spanFile < shiftedFile.length && shiftedFile[entry.spanFile]
+				? new TypedBodySwitchArm(entry.valueExpr, entry.subjectBinding, entry.arrayPattern,
+				entry.isCatchAll, entry.guardExpr, entry.enumName, entry.constructorIndex, entry.bindings,
+				entry.predicates, entry.spanFile, entry.spanStart + delta, entry.spanEnd + delta)
+				: entry];
+			var nextSemSpans = c == null || c.semanticSpans == null ? null : [for (entry in c.semanticSpans)
+				entry.spanFile < shiftedFile.length && shiftedFile[entry.spanFile]
+				? new TypedSemanticSpan(entry.kind, entry.spanFile, entry.spanStart + delta,
+				entry.spanEnd + delta, entry.symbolName, entry.type, entry.target)
+				: entry];
+			nextCold = new TypedBodyCold(c == null ? null : c.extraExprIds, c == null ? null : c.extras,
+				spanFiles, nextLong, nextCatches, c == null ? null : c.captures,
+				c == null ? null : c.switchCases, c == null ? null : c.switchExprCases,
+				nextArms, c == null ? null : c.copyLayouts, c == null ? null : c.paramOps, nextSemSpans);
+		}
+		return new TypedBody(bytes, nextInts, exprCount, stmtBase, poolBase, rootStart, rootCount, floats, strings,
+			locals, types, nextFiles, nextCold);
+	}
+
+	/**
 	 * Direct zero-allocation walk of this body's columns for `ReachedBodies.reachesOf`, matching
 	 * `TypedChildren.ofStatement` and `TypedChildren.ofExpression` child-for-child.
 	 */

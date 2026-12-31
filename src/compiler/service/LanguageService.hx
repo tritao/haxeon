@@ -848,6 +848,7 @@ class LanguageService {
 		requireOwnCompiler();
 		lastAnalysisBodyOnly = false;
 		var previousSemantic = compiler.state.semanticProgram;
+		var previousDeclarationsRevision = previousSemantic == null ? -1 : previousSemantic.declarations.revision;
 		try {
 			if (PeakProbe.on())
 				PeakProbe.mark("lsp-analyze-start", entryModule + " loaded=" + compiler.modules.size());
@@ -869,7 +870,7 @@ class LanguageService {
 				defersBodies: analysisOnly && defersImportedBodies,
 				auditsNoGc: true
 			});
-			lastAnalysisBodyOnly = keptSemanticProgram(previousSemantic);
+			lastAnalysisBodyOnly = keptSemanticProgram(previousSemantic, previousDeclarationsRevision);
 			var currentSemantic = compiler.state.semanticProgram;
 			if (apiBuilderProgram != null && currentSemantic != apiBuilderProgram
 				&& (currentSemantic == null || currentSemantic.declarations != apiBuilderDeclarations)) {
@@ -924,7 +925,7 @@ class LanguageService {
 				recordAnalysisOutcome(entryModule, Failed(error.diagnostic.format()));
 			if (error is KeptFailure) {
 				// The program was typed whole all the same: each module of it has its errors, and none needs its syntax recovered.
-				lastAnalysisBodyOnly = keptSemanticProgram(previousSemantic);
+				lastAnalysisBodyOnly = keptSemanticProgram(previousSemantic, previousDeclarationsRevision);
 				for (name in (cast error:KeptFailure).moduleNames) {
 					var state = compiler.modules.get(name);
 					if (state == null)
@@ -951,8 +952,10 @@ class LanguageService {
 	}
 
 	/** Whether the last analysis left the semantic program as it was: it typed bodies alone, or nothing. */
-	inline function keptSemanticProgram(previous:Null<compiler.semantic.SemanticProgram>):Bool
-		return previous != null && compiler.state.semanticProgram == previous;
+	inline function keptSemanticProgram(previous:Null<compiler.semantic.SemanticProgram>,
+			previousDeclarationsRevision:Int):Bool
+		return previous != null && compiler.state.semanticProgram == previous
+			&& previous.declarations.revision == previousDeclarationsRevision;
 
 	/** What an analysis of `entry` with `roots` leaves on a module it typed: whether it failed, and whether bodies are left. */
 	function noteTyped(state:ModuleState, failed:Bool, entry:String, roots:Null<Array<String>>):Void {
@@ -1253,6 +1256,9 @@ class LanguageService {
 	public function completeResult(path:String, position:Int, ?token:CancellationToken,
 			allowPartialWorkspaceIndex:Bool = false):CompletionResult
 		return LanguageServiceCompletion.completeResult(this, path, position, token, allowPartialWorkspaceIndex);
+
+	public function tryFastDotComplete(path:String, position:Int, ?token:CancellationToken):Null<CompletionResult>
+		return LanguageServiceCompletion.tryFastDotComplete(this, path, position, token);
 
 	public function resolveCompletion(path:String, identity:String, revision:Int,
 			?importPath:String):Null<ResolvedCompletion>
@@ -1684,7 +1690,7 @@ class LanguageService {
 		return source.slice(start, end);
 	}
 
-	static function memberQualifier(source:SourceFile, position:Int, qualified:Bool = false):Null<String> {
+	public static function memberQualifier(source:SourceFile, position:Int, qualified:Bool = false):Null<String> {
 		var end = position < 0 ? 0 : position > source.bytes.length ? source.bytes.length : position, start = end;
 		while (start > 0 && isIdentifierPart(source.bytes.get(start - 1)))
 			start--;

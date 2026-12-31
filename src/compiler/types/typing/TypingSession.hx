@@ -1309,10 +1309,20 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	inline function get_nativeLayoutsById():SymbolMap<TypedNativeLayout>
 		return env.nativeLayoutsById;
 	public final emittedGenericBodies:Map<String, Bool> = [];
-	public var noReturnFunctions(get, never):Map<String, Bool>;
+
+	/**
+	 * Optional fast-path predicate: when non-null and `!specialization.isNew`, skips redundant body re-typing of a
+	 * generic specialization already validated in the warm session.
+	 */
+	public var skipValidatedSpecialization:Null<(origin:String, name:String) -> Bool> = null;
+
+	public var noReturnFunctions(get, set):Map<String, Bool>;
 
 	inline function get_noReturnFunctions():Map<String, Bool>
 		return env.noReturnFunctions;
+
+	inline function set_noReturnFunctions(value:Map<String, Bool>):Map<String, Bool>
+		return env.noReturnFunctions = value;
 
 	public final runtimeDependencyTracker = new RuntimeDependencyTracker();
 
@@ -1681,7 +1691,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function bindSemantic(semantic:SemanticProgram,
 			?defaultValueType:DeclarationTypeTable.DefaultValueType,
 			?typing:DeclarationTypeTable.DeclarationTyping, ?moduleKeys:Array<DeclarationKeys.ModuleDeclarationKeys>,
-			checkKeys:Bool = false):Void {
+			checkKeys:Bool = false, ?cachedKeys:DeclarationKeys):Void {
 		resolvedNames.clear();
 		constants.clearEnumAbstractValues();
 		env.bindSemantic(semantic);
@@ -1690,7 +1700,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		borrowedViews = new compiler.types.analysis.BorrowedViews(declarations);
 		// Every reader of a declaration's type asks the program's table from here on.
 		types = new DeclarationTypeTable(declarations.declaredTypes, semantic, defaultValueType, this, typing,
-			moduleKeys, checkKeys);
+			moduleKeys, checkKeys, null, cachedKeys);
 		declarations.bindTypes(types);
 		relations = env.relations;
 		signatures = env.signatures;

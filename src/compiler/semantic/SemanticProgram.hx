@@ -60,7 +60,7 @@ class SemanticProgram {
 	/** The lifetime group of each declaration that names one (`LifetimeGroups`), checked when the program is made. */
 	public final lifetimeGroups:Map<String, String>;
 	public final declarations:DeclarationIndex;
-	public final declarationsRevision:Int;
+	public var declarationsRevision(default, null):Int;
 	public final relations:TypeRelations;
 	public final signatures:Map<String, AstFunction>;
 	public final methodInfo:Map<String, SemanticMethodInfo>;
@@ -138,6 +138,24 @@ class SemanticProgram {
 
 	/** Cached check for whether `program` declares any `@:annotation` struct/abstract, preserved across body edits. */
 	public var hasNativeAnnotations:Null<Bool> = null;
+
+	/** Cached file-to-enum index shared across warm body/class-member typing passes. */
+	public var enumsByFile:Null<Map<String, Array<{name:String, declaration:compiler.syntax.Ast.AstEnum}>>> = null;
+
+	/** Cached file-to-enum-abstract index shared across warm body/class-member typing passes. */
+	public var enumAbstractsByFile:Null<Map<String, Array<AstAbstract>>> = null;
+
+	/** Cached `DeclarationKeys` reused across editor fast-path typing passes. */
+	public var fastDeclarationKeys:Null<compiler.types.typing.DeclarationKeys> = null;
+
+	/** Cached seeded unannotated field types across editor fast-path typing passes. */
+	public var fastInferredFields:Null<Map<String, compiler.types.Type.CompilerType>> = null;
+
+	/** Cached seeded unannotated function signatures across editor fast-path typing passes. */
+	public var fastInferredSignatures:Null<Map<String, compiler.types.DeclarationTypes.InferredSignature>> = null;
+
+	/** Cached precomputed purity tables across editor fast-path typing passes. */
+	public var fastPurityTables:Null<compiler.types.analysis.PurityInference.PurityTables> = null;
 
 	public static function analyze(program:AstProgram,
 			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
@@ -268,7 +286,8 @@ class SemanticProgram {
 	 */
 	public function patchClasses(current:AstProgram,
 			leftOut:Null<Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>>,
-			checks:Null<compiler.types.DeclarationIndex.RecordedChecks>):Null<{
+			checks:Null<compiler.types.DeclarationIndex.RecordedChecks>,
+			?onlyCheck:Array<AstClass>):Null<{
 				semantic:SemanticProgram,
 				hasExternChange:Bool,
 				rollback:() -> Void,
@@ -322,7 +341,7 @@ class SemanticProgram {
 		declarations.tolerateUnresolvedReadOnly = false;
 		declarations.bindTolerated(patchTolerated, patchToleratedIn);
 		var patchedIndex = try declarations.patchClasses(indexPatches, nextClasses,
-			checks) catch (error:Exception) {
+			checks, onlyCheck) catch (error:Exception) {
 				declarations.bindTolerated(null, null);
 				declarations.tolerateUnresolvedReadOnly = (tolerated != null);
 				throw error;
@@ -396,6 +415,9 @@ class SemanticProgram {
 		next.parallelSafetyMetadata = hasParallelMeta ? null : parallelSafetyMetadata;
 		next.demandDeclarations = hasGenericPatch ? null : demandDeclarations;
 		next.hasNativeAnnotations = hasStructPatch ? null : hasNativeAnnotations;
+		next.enumsByFile = enumsByFile;
+		next.enumAbstractsByFile = enumAbstractsByFile;
+		next.fastPurityTables = sameMethodsAcrossPatches(patches) ? fastPurityTables : null;
 		next.tolerated = patchTolerated;
 		next.toleratedIn = patchToleratedIn;
 		declarations.tolerateUnresolvedReadOnly = (tolerated != null);
@@ -403,6 +425,203 @@ class SemanticProgram {
 			semantic: next,
 			hasExternChange: hasExternChange,
 			rollback: patchedIndex.rollback,
+			commit: patchedIndex.commit
+		};
+	}
+
+	/** Position of class `name` in `program.classes`, or null if absent. */
+	public function classPosition(name:String):Null<Int> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : declarationPositions().classes.get(id);
+	}
+
+	static function sameMethodsAcrossPatches(patches:Array<{index:Int, prev:AstClass, next:AstClass,
+		raw:AstClass}>):Bool {
+		for (p in patches) {
+			if (p.prev.methods.length != p.next.methods.length)
+				return false;
+			for (i in 0...p.prev.methods.length)
+				if (p.prev.methods[i].name != p.next.methods[i].name
+					|| p.prev.methods[i].isStatic != p.next.methods[i].isStatic
+					|| p.prev.methods[i].isOverride != p.next.methods[i].isOverride)
+					return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Patches a small set of classes in place on this `SemanticProgram` and its `DeclarationIndex` without copying
+	 * the program-wide signature/method maps or re-checking unrelated classes. Restores every mutated table on error.
+	 */
+	public function patchClassesInPlace(patches:Array<{index:Int, prev:AstClass, next:AstClass, raw:AstClass}>,
+			checks:Null<compiler.types.DeclarationIndex.RecordedChecks>):Null<{
+				rollback:() -> Void,
+				commit:() -> Void
+			}> {
+		if (isLazy || toleratesInDeclarations() || declarations.revision != declarationsRevision
+			|| patches.length == 0)
+			return null;
+		var indexPatches:Array<{prev:AstClass, next:AstClass}> = [];
+		var onlyCheck:Array<AstClass> = [];
+		var hasGenericPatch = false, hasParallelMeta = false, hasStructPatch = false;
+		for (p in patches) {
+			if (p.index < 0 || p.index >= program.classes.length || program.classes[p.index] != p.prev)
+				return null;
+			if (!sameClassHeader(p.prev, p.next))
+				return null;
+			if (p.next.typeParameters.length > 0)
+				hasGenericPatch = true;
+			if (p.next.isStruct == true || p.prev.isStruct == true)
+				hasStructPatch = true;
+			if (hasParallelMetadata(p.prev) || hasParallelMetadata(p.next))
+				hasParallelMeta = true;
+			indexPatches.push({prev: p.prev, next: p.next});
+			onlyCheck.push(p.next);
+		}
+		var savedBackups:Array<{
+			index:Int,
+			prev:AstClass,
+			next:AstClass,
+			prevSource:Null<AstClass>,
+			owner:String,
+			ownerSym:SymbolId,
+			prevSigMembers:Null<Map<String, AstFunction>>,
+			prevInfoMembers:Null<Map<String, SemanticMethodInfo>>
+		}> = [];
+		var prevDeclRev = declarationsRevision,
+			prevParallel = parallelSafetyMetadata,
+			prevDemand = demandDeclarations,
+			prevNativeAnn = hasNativeAnnotations,
+			prevPurityTables = fastPurityTables;
+		for (p in patches) {
+			var owner = p.prev.name, ownerSym = SymbolTable.intern(owner);
+			savedBackups.push({
+				index: p.index,
+				prev: p.prev,
+				next: p.next,
+				prevSource: p.index < classSources.length ? classSources[p.index] : null,
+				owner: owner,
+				ownerSym: ownerSym,
+				prevSigMembers: signaturesByOwner.get(owner),
+				prevInfoMembers: methodsByOwner.get(owner)
+			});
+		}
+		var patchTolerated:Null<Array<compiler.core.Diagnostic>> = tolerated == null ? null : [],
+			patchToleratedIn:Null<Array<Null<String>>> = tolerated == null ? null : [];
+		declarations.tolerateUnresolvedReadOnly = false;
+		declarations.bindTolerated(patchTolerated, patchToleratedIn);
+		var patchedIndex = try declarations.patchClasses(indexPatches, program.classes, checks,
+			onlyCheck) catch (error:Exception) {
+				declarations.bindTolerated(null, null);
+				declarations.tolerateUnresolvedReadOnly = (tolerated != null);
+				throw error;
+			}
+		declarations.bindTolerated(null, null);
+		declarations.tolerateUnresolvedReadOnly = (tolerated != null);
+		// If patching introduced a new tolerated unresolved declaration type, roll back so full analysis reports it.
+		if (patchTolerated != null && patchTolerated.length > 0) {
+			patchedIndex.rollback();
+			return null;
+		}
+
+		// Mutate program.classes, classSources, and signature tables in place for ONLY the patched classes.
+		var methodsUnchanged = sameMethodsAcrossPatches(patches);
+		while (classSources.length < program.classes.length)
+			classSources.push(null);
+		for (p in patches) {
+			program.classes[p.index] = p.next;
+			classSources[p.index] = p.raw;
+			var prev = p.prev, next = p.next, owner = next.name, ownerSym = SymbolTable.intern(owner);
+			for (method in prev.methods) {
+				var qn = owner + "." + method.name;
+				signatures.remove(qn);
+				methodInfo.remove(qn);
+			}
+			if (next.methods.length == 0) {
+				signaturesByOwner.remove(owner);
+				signaturesByOwnerId.remove(ownerSym);
+				methodsByOwner.remove(owner);
+				methodsByOwnerId.remove(ownerSym);
+			} else {
+				var sigMembers:Map<String, AstFunction> = [],
+					infoMembers:Map<String, SemanticMethodInfo> = [];
+				for (method in next.methods) {
+					var qn = owner + "." + method.name;
+					signatures.set(qn, method);
+					sigMembers.set(method.name, method);
+					var info:SemanticMethodInfo = {
+						owner: owner,
+						ownerSymbol: ownerSym,
+						isStatic: method.isStatic,
+						isConstructor: method.name == "new",
+						qualifiedName: qn,
+						signature: method
+					};
+					methodInfo.set(qn, info);
+					infoMembers.set(method.name, info);
+				}
+				signaturesByOwner.set(owner, sigMembers);
+				signaturesByOwnerId.set(ownerSym, sigMembers);
+				methodsByOwner.set(owner, infoMembers);
+				methodsByOwnerId.set(ownerSym, infoMembers);
+			}
+		}
+		declarationsRevision = declarations.revision;
+		if (hasParallelMeta)
+			parallelSafetyMetadata = null;
+		if (hasGenericPatch)
+			demandDeclarations = null;
+		if (hasStructPatch)
+			hasNativeAnnotations = null;
+		if (!methodsUnchanged)
+			fastPurityTables = null;
+		var tol = tolerated, tolIn = toleratedIn;
+		if (patchTolerated != null && patchToleratedIn != null && patchTolerated.length > 0 && tol != null
+			&& tolIn != null)
+			for (i in 0...patchTolerated.length) {
+				tol.push(patchTolerated[i]);
+				tolIn.push(patchToleratedIn[i]);
+			}
+
+		function rollback():Void {
+			patchedIndex.rollback();
+			for (b in savedBackups) {
+				program.classes[b.index] = b.prev;
+				if (b.index < classSources.length)
+					classSources[b.index] = b.prevSource;
+				for (method in b.next.methods) {
+					var qn = b.owner + "." + method.name;
+					signatures.remove(qn);
+					methodInfo.remove(qn);
+				}
+				var prevSigs = b.prevSigMembers, prevInfos = b.prevInfoMembers;
+				if (prevSigs != null) {
+					signaturesByOwner.set(b.owner, prevSigs);
+					signaturesByOwnerId.set(b.ownerSym, prevSigs);
+					for (name => m in prevSigs)
+						signatures.set(b.owner + "." + name, m);
+				} else {
+					signaturesByOwner.remove(b.owner);
+					signaturesByOwnerId.remove(b.ownerSym);
+				}
+				if (prevInfos != null) {
+					methodsByOwner.set(b.owner, prevInfos);
+					methodsByOwnerId.set(b.ownerSym, prevInfos);
+					for (name => info in prevInfos)
+						methodInfo.set(b.owner + "." + name, info);
+				} else {
+					methodsByOwner.remove(b.owner);
+					methodsByOwnerId.remove(b.ownerSym);
+				}
+			}
+			declarationsRevision = prevDeclRev;
+			parallelSafetyMetadata = prevParallel;
+			demandDeclarations = prevDemand;
+			hasNativeAnnotations = prevNativeAnn;
+			fastPurityTables = prevPurityTables;
+		}
+		return {
+			rollback: rollback,
 			commit: patchedIndex.commit
 		};
 	}
@@ -715,6 +934,9 @@ class SemanticProgram {
 		next.parallelSafetyMetadata = parallelSafetyMetadata;
 		next.demandDeclarations = demandDeclarations;
 		next.hasNativeAnnotations = hasNativeAnnotations;
+		next.enumsByFile = compiler.core.Maps.isEmpty(replacedEnums) ? enumsByFile : null;
+		next.enumAbstractsByFile = enumAbstractsByFile;
+		next.fastPurityTables = fastPurityTables;
 		next.tolerated = tolerated == null ? null : tolerated.copy();
 		next.toleratedIn = toleratedIn == null ? null : toleratedIn.copy();
 		declarations.tolerateUnresolvedReadOnly = (next.tolerated != null);

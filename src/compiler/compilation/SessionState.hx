@@ -72,6 +72,13 @@ class SessionState {
 	public var semanticProgramAt = 0;
 
 	/**
+	 * Functions re-typed via `AnalysisTransaction.trySingleFileBodyFastPath` whose `DeclarationReads` were not
+	 * yet published to `declarationFacts`, keyed by module -> unit name. Cleared on full frontend adoption or
+	 * once re-typed with reads recorded in `trySingleFileClassMemberFastPath`.
+	 */
+	public var fastBodyRetypedUnits:Map<String, Map<String, Bool>> = [];
+
+	/**
 	 * The purity and never-returns answers over the last canonical program (`SemanticAssembly`), backed transactionally by
 	 * `QueryDatabase` (`StoredPurity` for per-node dependency records and `ReadFilter`, `WrittenQueryKind<PurityAnswers>` for
 	 * committed answers). Every copy shares it, and `undoUntaken` / `QueryDatabase.rollBack` restores both kinds automatically.

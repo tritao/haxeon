@@ -204,11 +204,11 @@ class BodyTyper implements BodyTyping {
 	inline function get_context():TypingContext
 		return session.currentContext;
 
-	inline function enterBody(name:String, ?typeSubstitutions:Map<String, CompilerType>, ?ownerOverride:String,
+	public inline function enterBody(name:String, ?typeSubstitutions:Map<String, CompilerType>, ?ownerOverride:String,
 			?sourceFunctionName:String):TypingContext
 		return session.enterBody(name, typeSubstitutions, ownerOverride, sourceFunctionName);
 
-	inline function leaveBody(body:TypingContext):Void
+	public inline function leaveBody(body:TypingContext):Void
 		session.leaveBody(body);
 
 	public function new(externals:Null<Map<String, {arguments:Array<CompilerType>, result:CompilerType}>>,
@@ -253,7 +253,8 @@ class BodyTyper implements BodyTyping {
 	@:processWide("what a typed function without it shares: a typed function is only read once made")
 	static final EMPTY_STATEMENTS:Array<TypedStatement> = [];
 
-	static function declarationTypeSubstitutions(owner:String, parameters:Array<String>):Map<String, CompilerType> {
+	public static function declarationTypeSubstitutions(owner:String,
+			parameters:Array<String>):Map<String, CompilerType> {
 		if (parameters.length == 0)
 			return TypingContext.EMPTY_SUBSTITUTIONS;
 		var result:Map<String, CompilerType> = [];

@@ -360,6 +360,39 @@ class DeclarationKeys {
 			own.set(copy, found);
 	}
 
+	final transientFns:Array<AstFunction> = [];
+
+	/** Directly registers a freshly canonicalized function's key so fast-path body typing never triggers a whole-program file walk. */
+	public function registerKnown(fn:AstFunction, key:String, inferred:Bool):Void {
+		lookedUp.remove(fn);
+		own.set(fn, new DeclarationKey(key, inferred ? key : null));
+		transientFns.push(fn);
+	}
+
+	/** Removes only transient keys registered via `registerKnown`, preserving permanent program-wide lookups across warm edits. */
+	public function clearTransient():Void {
+		for (fn in transientFns) {
+			lookedUp.remove(fn);
+			own.remove(fn);
+		}
+		transientFns.truncate(0);
+	}
+
+	/** Replaces one module's `ModuleDeclarationKeys` in place after a single-file declaration patch. */
+	public function updateModule(oldFile:Null<SourceFile>, module:ModuleDeclarationKeys):Void {
+		if (oldFile != null) {
+			modules.remove(oldFile);
+			walked.remove(oldFile);
+			walkedFiles.remove(oldFile);
+		}
+		var file = module.file;
+		if (file != null) {
+			modules.set(file, module);
+			walked.remove(file);
+		}
+		clearTransient();
+	}
+
 	/**
 	 * Forgets the keys looked up and those made here, once the program is typed: the semantic program keeps the table. A later lookup
 	 * finds them again; the typer's aliases are typing's own.

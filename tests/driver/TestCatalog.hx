@@ -537,6 +537,7 @@ class TestCatalog {
 		"LspWorkspaceFoldersMain",
 		"LspEditorQueriesMain",
 		"LspCompletionMain",
+		"LspIncrementalFastPathMain",
 		"LspSchedulingMain",
 		"LspDiagnosticsMain",
 		"LspQuantitiesMain",

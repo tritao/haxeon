@@ -986,7 +986,7 @@ class DeclarationIndex {
 	 * running recorded signature checks only for unkept declarations. Restores prior index state on any error.
 	 */
 	public function patchClasses(patches:Array<{prev:AstClass, next:AstClass}>, allClasses:Array<AstClass>,
-			recorded:Null<RecordedChecks>):{
+			recorded:Null<RecordedChecks>, ?onlyCheck:Array<AstClass>):{
 				rollback:() -> Void,
 				commit:() -> Void
 			} {
@@ -1073,6 +1073,11 @@ class DeclarationIndex {
 						typeConstraints.set(c.owner, c.constraints);
 				}
 				classes.set(b.prev.name, b.prev);
+				var prevInternal = b.prev.visibility.isInternal() ? b.prev.span : null;
+				if (prevInternal != null)
+					internalTypes.set(b.prev.name, prevInternal);
+				else
+					internalTypes.remove(b.prev.name);
 				if (b.prevEntry != null)
 					typeEntries.set(nameSym, b.prevEntry);
 				if (b.wasChecked)
@@ -1105,6 +1110,8 @@ class DeclarationIndex {
 				var internalSpan = next.visibility.isInternal() ? next.span : null;
 				if (internalSpan != null)
 					internalTypes.set(next.name, internalSpan);
+				else
+					internalTypes.remove(next.name);
 				typeEntries.set(nameSym, new ResolvedTypeEntry(ClassType(next), internalSpan));
 				for (method in next.methods)
 					indexMethodTypeParameters(next.name, method);
@@ -1112,9 +1119,10 @@ class DeclarationIndex {
 			}
 			if (recorded != null) {
 				var reads = recorded.reads, depth = reads.depth, kept = recorded.kept;
+				var classesToCheck = onlyCheck != null ? onlyCheck : allClasses;
 				bindReads(reads);
 				try {
-					for (decl in allClasses) {
+					for (decl in classesToCheck) {
 						var path = decl.span.file.origin.path;
 						if (kept(decl.name, path))
 							continue;

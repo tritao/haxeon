@@ -15,13 +15,22 @@ import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.modules.SharedHelperModule;
 import compiler.core.WideDigest;
+import compiler.types.AccessorSignatures;
+import compiler.semantic.DeclarationFacts;
+import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.semantic.DeclarationFacts.UnitReads;
+import compiler.semantic.DeclarationPrints;
+import compiler.semantic.DeclarationReads;
+import compiler.semantic.GeneratedNames;
 import compiler.semantic.LambdaName;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.ModuleScope;
 import compiler.semantic.ProgramNames;
 import compiler.semantic.SemanticAssembly;
+import compiler.semantic.SemanticModel;
 import compiler.semantic.UnitKind;
 import compiler.syntax.Ast.AstClass;
+import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstBody.AstBodyBuilder;
@@ -31,6 +40,7 @@ import compiler.syntax.CanonicalDigest.PositionsCount;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedDeclarations;
 import compiler.types.typing.BodyTyper;
+import compiler.types.analysis.Scope;
 import compiler.types.typing.TypingFailure;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.UnitRecords;
@@ -43,6 +53,22 @@ private typedef FastBodyTarget = {
 	final classDecl:Null<AstClass>;
 	final fn:AstFunction;
 	final bodyChanged:Bool;
+	final shiftDelta:Int;
+	final oldFile:Null<compiler.core.Source.SourceFile>;
+}
+
+private typedef FastFieldTarget = {
+	final className:String;
+	final fieldName:String;
+}
+
+private typedef ClassMemberDiff = {
+	final changedFields:Array<FastFieldTarget>;
+	final removedFieldInits:Array<String>;
+	final changedMethods:Array<FastBodyTarget>;
+	final shiftedMethods:Array<FastBodyTarget>;
+	final removedMethods:Array<String>;
+	final onlyAddedFields:Bool;
 }
 
 /** Runs compiler analysis transactionally without assembling or publishing a runtime artifact. */
@@ -340,9 +366,10 @@ class AnalysisTransaction {
 		if (dirtyStates.length == 0)
 			result = tryNoOpFastPath(snapshot, programNames, startedAt);
 		// Each module is kept as it is typed: one that leaves the fast path leaves those before it typed for the full analysis.
+		var allowMemberPatch = dirtyStates.length == 1;
 		for (dirtyState in dirtyStates) {
 			result = trySingleFileBodyFastPath(snapshot, programNames, semantic, typedDeclarations, dirtyState,
-				startedAt);
+				startedAt, allowMemberPatch);
 			if (result == null)
 				return null;
 		}
@@ -467,7 +494,7 @@ class AnalysisTransaction {
 
 	function trySingleFileBodyFastPath(snapshot:SessionState, programNames:ProgramNames,
 			semantic:compiler.semantic.SemanticProgram, typedDeclarations:TypedDeclarations,
-			dirtyState:ModuleState, startedAt:Float):Null<AnalysisResult> {
+			dirtyState:ModuleState, startedAt:Float, allowMemberPatch:Bool = false):Null<AnalysisResult> {
 		var oldAst = dirtyState.lastGoodAst,
 			oldModel = dirtyState.lastGoodSemanticModel;
 		if (oldAst == null || (indexSemantics && oldModel == null) || dirtyState.packageCode
@@ -515,8 +542,13 @@ class AnalysisTransaction {
 			again = found;
 		}
 		var targets = diffBodyOnly(dirtyState.name, oldAst, newAst, snapshot.purity, again);
-		if (targets == null)
+		if (targets == null) {
+			if (allowMemberPatch && keepsFailures && indexSemantics && !lowers && !describesDeclarations
+				&& !compiler.publicationPersistence().tracking && writable.syntaxRepairs.length == 0)
+				return trySingleFileClassMemberFastPath(snapshot, programNames, semantic, typedDeclarations,
+					dirtyState, writable, context, startedAt);
 			return null;
+		}
 		// If the file had prior diagnostics and only whitespace/comments changed, let the normal path re-verify. So with syntax the
 		// parser repaired, which no body typed here fails.
 		if (!keepsFailures && targets.length == 0
@@ -533,14 +565,70 @@ class AnalysisTransaction {
 				newModel.index.inferredSignatures.set(key, sig);
 		}
 
-		// Canonicalize only the changed (and small number of shifted) functions.
+		// Relocate purely byte-shifted unchanged functions in O(body) without re-typing, and canonicalize only the rest.
 		var retypedNames:Array<String> = [];
 		var typedFunctions:Array<TypedFunction> = [];
+		var retypedFunctions:Array<TypedFunction> = [];
 		var typedCount = 0;
 		var previousDiagnostics = dirtyState.diagnostics;
 		var partial:Array<TypedFunction> = [];
+		var retypeTargets:Array<FastBodyTarget> = [];
+		for (target in targets) {
+			var oldFile = target.oldFile;
+			if (!target.bodyChanged && target.shiftDelta != 0 && oldFile != null) {
+				var existingUnit = writable.units.all.get(target.canonicalName);
+				var existingFn = existingUnit == null ? null : existingUnit.typed;
+				var canShift = existingUnit != null && existingFn != null && existingFn.body != null
+					&& existingFn.releasedReaches == null && existingUnit.lintFacts == null
+					&& existingFn.span.file.path == oldFile.path
+					&& existingFn.span.start + target.shiftDelta == target.fn.span.start;
+				var ownedLambdas:Array<{
+					name:String,
+					fn:TypedFunction,
+					opened:Null<Map<String, Bool>>,
+					enums:Null<Map<String, Bool>>
+				}> = [];
+				if (canShift) {
+					for (unitName => unit in writable.units.all) {
+						var lfn = unit.typed;
+						if (lfn != null && lfn.origin == target.canonicalName && unitName != target.canonicalName) {
+							if (lfn.body == null || lfn.releasedReaches != null || unit.lintFacts != null) {
+								canShift = false;
+								break;
+							}
+							ownedLambdas.push({
+								name: unitName,
+								fn: lfn,
+								opened: unit.openedStructures,
+								enums: unit.enumSpecializations
+							});
+						}
+					}
+				}
+				if (canShift && existingUnit != null && existingFn != null) {
+					var shiftedFn = shiftTypedFunction(existingFn, oldFile, writable.source, target.shiftDelta);
+					writable.units.setTyped(shiftedFn.name, shiftedFn, writable.revision,
+						existingUnit.openedStructures, existingUnit.enumSpecializations);
+					typedFunctions.push(shiftedFn);
+					for (entry in ownedLambdas) {
+						var shiftedLambda = shiftTypedFunction(entry.fn, oldFile, writable.source, target.shiftDelta);
+						writable.units.setTyped(entry.name, shiftedLambda, writable.revision, entry.opened,
+							entry.enums);
+						typedFunctions.push(shiftedLambda);
+					}
+					var prevWarnings = writable.typingWarnings.get(target.canonicalName);
+					if (prevWarnings != null && prevWarnings.length > 0)
+						writable.typingWarnings.set(target.canonicalName, [
+							for (w in prevWarnings)
+								shiftDiagnostic(w, oldFile, writable.source, target.shiftDelta)
+						]);
+					continue;
+				}
+			}
+			retypeTargets.push(target);
+		}
 
-		if (targets.length > 0) {
+		if (retypeTargets.length > 0) {
 			var index = programNames.index(),
 				packageName = newAst.packageName,
 				scope = new ModuleScope(dirtyState.name, newAst,
@@ -550,7 +638,7 @@ class AnalysisTransaction {
 					index);
 			var bodyBuilder = new AstBodyBuilder();
 			var canonicalTargets:Array<{target:FastBodyTarget, canonical:AstFunction}> = [];
-			for (target in targets) {
+			for (target in retypeTargets) {
 				var classDecl = target.classDecl;
 				var canonical = ModuleCanonicalizer.canonicalFunction(target.fn, dirtyState.name, scope.locals,
 					target.owner == null ? null : target.canonicalName,
@@ -567,14 +655,27 @@ class AnalysisTransaction {
 			typingSession.keepsCheckedBodies = true;
 			typingSession.keepsPartialBodies = true;
 			typingSession.recordsUnitLintFacts = context.session != null;
+			var factsForSpec = snapshot.declarationFacts;
+			typingSession.skipValidatedSpecialization = (origin, specName) -> {
+				var id = factsForSpec.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, specName);
+				return id >= 0 && factsForSpec.unitRecord(id) != null;
+			};
 			var bodyTyper = BodyTyper.fromSession(typingSession);
 
-			var moduleKeys:Array<compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys> = [];
-			for (name in programNames.moduleOrder) {
-				var keys = snapshot.declarationKeys.kept(snapshot.inputs.moduleId(name));
-				if (keys != null)
-					moduleKeys.push(keys);
-			}
+			var cachedKeys = semantic.fastDeclarationKeys;
+			if (cachedKeys == null) {
+				var moduleKeys:Array<compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys> = [];
+				for (name in programNames.moduleOrder) {
+					var keys = snapshot.declarationKeys.kept(snapshot.inputs.moduleId(name));
+					if (keys != null)
+						moduleKeys.push(keys);
+				}
+				cachedKeys = new compiler.types.typing.DeclarationKeys(semantic, moduleKeys);
+				semantic.fastDeclarationKeys = cachedKeys;
+			} else
+				cachedKeys.clearTransient();
+			for (entry in canonicalTargets)
+				cachedKeys.registerKnown(entry.canonical, entry.target.canonicalName, false);
 			var prevSourcePackages = new compiler.SourcePackages(context.options.sourcePackages);
 			var localTolerated:Null<Array<Diagnostic>> = tolerateUnresolved ? [] : null;
 			var localToleratedIn:Null<Array<Null<String>>> = tolerateUnresolved ? [] : null;
@@ -582,31 +683,46 @@ class AnalysisTransaction {
 			semantic.declarations.bindSourcePackages(prevSourcePackages);
 			semantic.declarations.tolerateUnresolvedReadOnly = false;
 			semantic.declarations.bindTolerated(localTolerated, localToleratedIn);
-			typingSession.bindSemantic(semantic, bodyTyper.defaultValueType, null, moduleKeys, false);
+			typingSession.bindSemantic(semantic, bodyTyper.defaultValueType, null, null, false, cachedKeys);
 			typingSession.bindNominalDeclarations();
-			for (name in snapshot.purity.noReturn.keys())
-				typingSession.noReturnFunctions.set(name, true);
+			typingSession.noReturnFunctions = snapshot.purity.noReturn;
 			typingSession.usePureFunctions(snapshot.purity.pure, () -> snapshot.purity.currentTables(), false);
-			// Seed only unannotated signatures and unannotated fields from the warm session.
-			var inferredByKey:Map<String, compiler.types.DeclarationTypes.InferredSignature> = [];
-			for (modState in snapshot.modules) {
-				var record = modState.sessionRecord;
-				if (record != null)
-					for (key => sig in record.inferredSignatures)
-						inferredByKey.set(key, sig);
-			}
+			// Seed only unannotated signatures and unannotated fields from the warm session (cached per SemanticProgram).
 			var declTypes = typingSession.types;
-			if (declTypes != null && !Maps.isEmpty(inferredByKey))
-				declTypes.seedFunctions(key -> inferredByKey.get(key), [], false);
-			if (declTypes != null && !Maps.isEmpty(programNames.inferredDeclarations))
-				for (cls in typedDeclarations.classes)
-					for (field in cls.fields) {
-						var key = cls.name + "." + field.name;
-						if (programNames.inferredDeclarations.exists(key))
-							declTypes.seedField(key, field.type);
+			if (declTypes != null && !Maps.isEmpty(programNames.inferredDeclarations)) {
+				var cachedInferred = semantic.fastInferredSignatures;
+				var inferredByKey:Map<String, compiler.types.DeclarationTypes.InferredSignature>;
+				if (cachedInferred == null) {
+					inferredByKey = [];
+					for (modState in snapshot.modules) {
+						var record = modState.sessionRecord;
+						if (record != null)
+							for (key => sig in record.inferredSignatures)
+								inferredByKey.set(key, sig);
 					}
+					semantic.fastInferredSignatures = inferredByKey;
+				} else
+					inferredByKey = cachedInferred;
+				if (!Maps.isEmpty(inferredByKey))
+					declTypes.seedFunctions(key -> inferredByKey.get(key), [], false);
+				var cachedFields = semantic.fastInferredFields;
+				var inferredFields:Map<String, compiler.types.Type.CompilerType>;
+				if (cachedFields == null) {
+					inferredFields = [];
+					for (cls in typedDeclarations.classes)
+						for (field in cls.fields) {
+							var key = cls.name + "." + field.name;
+							if (programNames.inferredDeclarations.exists(key))
+								inferredFields.set(key, field.type);
+						}
+					semantic.fastInferredFields = inferredFields;
+				} else
+					inferredFields = cachedFields;
+				for (key => fieldType in inferredFields)
+					declTypes.seedField(key, fieldType);
+			}
 			if (PeakProbe.on())
-				PeakProbe.mark("fast-bind-done", "keys=" + moduleKeys.length);
+				PeakProbe.mark("fast-bind-done", "targets=" + canonicalTargets.length);
 
 			var recoveredErrors:Array<Diagnostic> = [];
 			var lintRecords = new UnitRecords();
@@ -636,6 +752,7 @@ class AnalysisTransaction {
 						unitOut.records.mergeLintFactsInto(lintRecords);
 						typedCount++;
 						typedFunctions.push(typedFn);
+						retypedFunctions.push(typedFn);
 						if (target.bodyChanged)
 							retypedNames.push(target.canonicalName);
 						// Replace old lambdas originating from this function, then store new ones.
@@ -652,6 +769,7 @@ class AnalysisTransaction {
 						for (gi in 0...generatedCount) {
 							var gen = unitOut.closureConversion.generatedFunction(gi);
 							typedFunctions.push(gen);
+							retypedFunctions.push(gen);
 							writable.units.setTyped(gen.name, gen, writable.revision);
 							writable.units.setIrPending(gen.name, true);
 						}
@@ -693,7 +811,7 @@ class AnalysisTransaction {
 				return null;
 			if (typingSession.recordsUnitLintFacts) {
 				var lintUnits = lintRecords.lintFacts().byUnit();
-				for (fn in typedFunctions)
+				for (fn in retypedFunctions)
 					if (fn.releasedReaches == null)
 						writable.units.setLintFacts(fn.name,
 							lintUnits.get(fn.name));
@@ -827,7 +945,17 @@ class AnalysisTransaction {
 		}
 		writable.commitLastGood();
 		snapshot.modules.set(dirtyState.name, writable);
-		compiler.retireSupersededSources();
+		if (retypedNames.length > 0) {
+			var tracked = snapshot.fastBodyRetypedUnits.get(dirtyState.name);
+			if (tracked == null) {
+				tracked = [];
+				snapshot.fastBodyRetypedUnits.set(dirtyState.name, tracked);
+			}
+			for (name in retypedNames)
+				tracked.set(name, true);
+		}
+		retireFastSupersededSource(snapshot, dirtyState.name,
+			oldModel == null ? null : oldModel.declarations.fallbackSpan.file, writable.source);
 
 		var diagnosticModules:Array<String> = [];
 		if ((previousDiagnostics.length > 0 || writable.diagnostics.length > 0)
@@ -853,6 +981,1186 @@ class AnalysisTransaction {
 			frontendTypedFunctions: typedCount,
 			storedModulesRestored: snapshot.storedModules.restoredReport()
 		};
+	}
+
+	/**
+	 * In-place single-file class-member fast path for warm LSP signature edits (e.g., adding/removing/changing fields
+	 * or methods on a shared class like `Holder<T>`). Patches `DeclarationIndex` and `SemanticProgram` in place for
+	 * the edited module's classes, updates `DeclarationPrints` to find exact affected units via `DeclarationFacts`,
+	 * synchronously re-types only the edited module's changed members + the requested open module's affected/failed
+	 * bodies, and defers any invalidated bodies in closed modules via `ModuleState.deferredBodies`.
+	 */
+	function trySingleFileClassMemberFastPath(snapshot:SessionState, programNames:ProgramNames,
+			semantic:compiler.semantic.SemanticProgram, typedDeclarations:TypedDeclarations,
+			dirtyState:ModuleState, writable:ModuleState, context:CompilationContext,
+			startedAt:Float):Null<AnalysisResult> {
+		if (semantic.isLazy || semantic.toleratesInDeclarations()
+			|| semantic.declarations.revision != semantic.declarationsRevision)
+			return null;
+		var facts = snapshot.declarationFacts;
+		if (facts.declarationsChangedAt > snapshot.semanticProgramAt)
+			return null;
+		var oldAst = dirtyState.lastGoodAst,
+			newAst = writable.ast,
+			oldModel = dirtyState.lastGoodSemanticModel,
+			newModel = writable.semanticModel;
+		if (oldAst == null || newAst == null || oldModel == null || newModel == null)
+			return null;
+		if (dirtyState.source.text.contains("@:noGc") || writable.source.text.contains("@:noGc"))
+			return null;
+		var dirtyAgain = bodiesTypedAgain(semantic, dirtyState);
+		if (dirtyAgain == null)
+			return null;
+		var diff = diffClassMembersOnly(dirtyState.name, oldAst, newAst, snapshot.purity, dirtyAgain);
+		if (diff == null)
+			return null;
+
+		var index = programNames.index(),
+			packageName = newAst.packageName,
+			importedTypes = SemanticAssembly.followOtherNames(context.moduleAnalyzer.importAliases(newAst.imports),
+				programNames.otherNameTargets),
+			packageTypes = packageName == null ? null : index.visibleTypes(packageName),
+			aliasRevision = snapshot.lastBuild.aliasUniverseRevision;
+		var built = SemanticAssembly.canonicalizeSingleModule(dirtyState.name, newAst, importedTypes, packageTypes,
+			writable.leftOut, writable.revision, programNames, index, aliasRevision);
+		if (built.classes.length != oldAst.classes.length)
+			return null;
+
+		var patches:Array<{index:Int, prev:AstClass, next:AstClass, raw:AstClass}> = [];
+		var patchedClassByName:Map<String, AstClass> = [];
+		for (cls in built.classes) {
+			var pos = semantic.classPosition(cls.name);
+			if (pos == null)
+				return null;
+			var prev = semantic.program.classes[pos];
+			var next = AccessorSignatures.classWithPropertyTypes(cls);
+			if (prev.name != next.name || !CanonicalDigest.sameClassHeaders(prev, next))
+				return null;
+			patches.push({index: pos, prev: prev, next: next, raw: cls});
+			patchedClassByName.set(next.name, next);
+		}
+		if (patches.length == 0)
+			return null;
+
+		var dirtyId = snapshot.inputs.moduleId(dirtyState.name);
+		var previousCanonical = snapshot.canonicalModules.kept(dirtyId);
+		var beforePrints = facts.prints.of(dirtyState.name) ?? facts.prints.validationOf(dirtyState.name);
+		if (previousCanonical == null || beforePrints == null)
+			return null;
+		var sameScope = previousCanonical.scope == built.scope && previousCanonical.aliasRevision == aliasRevision;
+
+		var aliasSlot = snapshot.aliasUniverse.slotFor(0);
+		var aliasRead = compiler.query.QueryKind.QueryRead.of(snapshot.aliasUniverse.index, aliasSlot);
+		var canonicalReads = [aliasRead];
+		if (snapshot.inputs.sources.peek(dirtyId) != null)
+			canonicalReads.push(compiler.query.QueryKind.QueryRead.of(snapshot.inputs.sources.index, dirtyId));
+		var printReads = [
+			compiler.query.QueryKind.QueryRead.of(snapshot.canonicalModules.index,
+				snapshot.canonicalModules.slotFor(dirtyId))
+		];
+		if (snapshot.inputs.sources.peek(dirtyId) != null)
+			printReads.push(compiler.query.QueryKind.QueryRead.of(snapshot.inputs.sources.index, dirtyId));
+
+		var changePointBefore = facts.changePoint();
+		facts.beginBuild(false);
+		var patched:Null<{rollback:() -> Void, commit:() -> Void}> = null;
+		var prevDeclTypes = semantic.declarations.types;
+		var activeSession:Null<TypingSession> = null;
+		function rollbackAll():Void {
+			var sessionToClean = activeSession;
+			if (sessionToClean != null) {
+				activeSession = null;
+				cleanupTypingBindings(semantic, sessionToClean, prevDeclTypes);
+			} else {
+				semantic.declarations.bindTolerated(semantic.tolerated, semantic.toleratedIn);
+				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
+				semantic.declarations.bindReads(null);
+				semantic.declarations.bindTypes(prevDeclTypes);
+			}
+			var patchToUndo = patched;
+			if (patchToUndo != null) {
+				patched = null;
+				patchToUndo.rollback();
+			}
+			snapshot.queries.rollBack(snapshot.committed, true);
+		}
+
+		function bail():Null<AnalysisResult> {
+			rollbackAll();
+			return null;
+		}
+
+		try {
+			snapshot.canonicalModules.put(snapshot.queries, dirtyId, built, canonicalReads);
+			var printsUpdate = DeclarationPrints.update(facts, beforePrints, built.contribution(), sameScope,
+				writable.source);
+			facts.prints.set(dirtyState.name, printsUpdate.prints, printReads);
+			var affectedIds = facts.unitsReading(changePointBefore);
+			if (affectedIds == null)
+				return bail();
+
+			var checkedModules:Array<String> = [dirtyState.name];
+			var checkedSet:Map<String, Bool> = [dirtyState.name => true];
+			if (entryModule != ModuleReachability.NO_ENTRY && !checkedSet.exists(entryModule)) {
+				checkedModules.push(entryModule);
+				checkedSet.set(entryModule, true);
+			}
+			for (root in roots)
+				if (!checkedSet.exists(root)) {
+					checkedModules.push(root);
+					checkedSet.set(root, true);
+				}
+
+			var checkedAffectedByModule:Map<String, Map<String, Bool>> = [];
+			var deferredByModule:Map<String, Map<String, Bool>> = [];
+			var affectedUnitIds:Map<Int, Bool> = [];
+			function addUnitTo(table:Map<String, Map<String, Bool>>, modName:String, unitName:String):Void {
+				var bucket = table.get(modName);
+				if (bucket == null) {
+					bucket = [];
+					table.set(modName, bucket);
+				}
+				bucket.set(unitName, true);
+			}
+			for (id in affectedIds) {
+				affectedUnitIds.set(id, true);
+				var record = facts.unitRecord(id);
+				if (record == null)
+					continue;
+				var unitName = facts.name(id);
+				switch UnitKind.of(unitName) {
+					case Declaration:
+						if (record.module != dirtyState.name) {
+							rollbackAll();
+							return null;
+						}
+					case OwnerSpecialization | Specialization:
+					// Leave specialization records at their prior revision so full builds re-check if needed;
+					// `affectedUnitIds` ensures `skipValidatedSpecialization` will not skip them here.
+					case _:
+						if (checkedSet.exists(record.module))
+							addUnitTo(checkedAffectedByModule, record.module, unitName);
+						else {
+							// When only new fields were added (no existing field/method removed or modified),
+							// skip closed-module units that only appeared transitively via a shifted generic
+							// method's line number (`onlyPlaced`) without any direct changed read.
+							var deferUnit = !diff.onlyAddedFields;
+							if (!deferUnit) {
+								var modState = snapshot.modules.get(record.module);
+								if (modState != null && modState.failedBodies != null)
+									deferUnit = true;
+								else
+									for (r in record.reads)
+										if (facts.changedAfter(r, changePointBefore)) {
+											deferUnit = true;
+											break;
+										}
+							}
+							if (deferUnit)
+								addUnitTo(deferredByModule, record.module, unitName);
+						}
+				}
+			}
+			for (modName => units in snapshot.fastBodyRetypedUnits)
+				for (unitName in units.keys())
+					if (checkedSet.exists(modName))
+						addUnitTo(checkedAffectedByModule, modName, unitName);
+					else
+						addUnitTo(deferredByModule, modName, unitName);
+
+			var reads = new DeclarationReads(facts, false);
+			patched = try semantic.patchClassesInPlace(patches, {reads: reads, kept: (_, _) -> false, verify: false})
+				catch (_:Exception) {
+					rollbackAll();
+					return null;
+				};
+			if (patched == null) {
+				rollbackAll();
+				return null;
+			}
+
+			var newModKeys = new compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys(built.classes,
+				built.abstracts, built.enums, built.interfaces, built.programFunctions);
+			snapshot.declarationKeys.put(snapshot.queries, dirtyId, newModKeys);
+			var cachedKeys = semantic.fastDeclarationKeys;
+			if (cachedKeys == null) {
+				var moduleKeys:Array<compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys> = [];
+				for (name in programNames.moduleOrder) {
+					var keys = snapshot.declarationKeys.kept(snapshot.inputs.moduleId(name));
+					if (keys != null)
+						moduleKeys.push(keys);
+				}
+				cachedKeys = new compiler.types.typing.DeclarationKeys(semantic, moduleKeys);
+				semantic.fastDeclarationKeys = cachedKeys;
+			} else
+				cachedKeys.updateModule(oldModel.declarations.fallbackSpan.file, newModKeys);
+
+			// Prepare target functions for every checked module outside dirtyState (entryModule + roots).
+			var modWork:Array<{
+				name:String,
+				previous:ModuleState,
+				writable:ModuleState,
+				ast:AstProgram,
+				targets:Array<{target:FastBodyTarget, canonical:AstFunction}>,
+				typedFunctions:Array<TypedFunction>,
+				partial:Array<TypedFunction>
+			}> = [];
+			var bodyBuilder = new AstBodyBuilder();
+			for (modName in checkedModules) {
+				if (modName == dirtyState.name)
+					continue;
+				var modState = snapshot.modules.get(modName);
+				if (modState == null || hasReleasedUnits(modState, readsBodies)) {
+					rollbackAll();
+					return null;
+				}
+				var modAgain = bodiesTypedAgain(semantic, modState);
+				if (modAgain == null) {
+					rollbackAll();
+					return null;
+				}
+				var wanted:Map<String, Bool> = [];
+				for (u in modAgain.keys())
+					wanted.set(u, true);
+				var modAffected = checkedAffectedByModule.get(modName);
+				if (modAffected != null)
+					for (u in modAffected.keys())
+						wanted.set(u, true);
+				if (Maps.isEmpty(wanted))
+					continue;
+				var modAst = modState.ast ?? modState.lastGoodAst;
+				if (modAst == null) {
+					rollbackAll();
+					return null;
+				}
+				var normalized:Map<String, Bool> = [];
+				for (u in wanted.keys()) {
+					var existing = modState.units.all.get(u);
+					var origin = existing != null && existing.typed != null && existing.typed.origin != null
+						? existing.typed.origin : LambdaName.outermost(u);
+					normalized.set(origin, true);
+				}
+				var resolved = resolveModuleBodyTargets(modName, modAst, snapshot.purity, normalized);
+				if (resolved == null) {
+					rollbackAll();
+					return null;
+				}
+				var modPkg = modAst.packageName;
+				var modScope = new ModuleScope(modName, modAst,
+					SemanticAssembly.followOtherNames(context.moduleAnalyzer.importAliases(modAst.imports),
+					programNames.otherNameTargets),
+					modPkg == null ? null : index.visibleTypes(modPkg), modState.leftOut, programNames, index);
+				var modCanonicalTargets:Array<{target:FastBodyTarget, canonical:AstFunction}> = [];
+				for (target in resolved) {
+					var classDecl = target.classDecl;
+					var canonical = ModuleCanonicalizer.canonicalFunction(target.fn, modName, modScope.locals,
+						target.owner == null ? null : target.canonicalName,
+						classDecl == null ? modScope.aliases : modScope.ofClass(classDecl), bodyBuilder);
+					if (target.owner != null)
+						canonical = AstFunctions.withName(canonical, target.fn.name);
+					cachedKeys.registerKnown(canonical, target.canonicalName, false);
+					modCanonicalTargets.push({target: target, canonical: canonical});
+				}
+				modWork.push({
+					name: modName,
+					previous: modState,
+					writable: modState.copy(),
+					ast: modAst,
+					targets: modCanonicalTargets,
+					typedFunctions: [],
+					partial: []
+				});
+			}
+
+			// Canonicalize dirtyState's changed/affected methods (from `built.classes` directly!).
+			var dirtyMethodTargets:Array<{target:FastBodyTarget, canonical:AstFunction}> = [];
+			var dirtyGenericChecks:Array<{key:String, fn:AstFunction, owner:String, isStatic:Bool}> = [];
+			var dirtyAffected = checkedAffectedByModule.get(dirtyState.name);
+			var dirtyWanted:Map<String, Bool> = [for (t in diff.changedMethods) t.canonicalName => true];
+			var dirtyChangedSet:Map<String, Bool> = [for (t in diff.changedMethods) t.canonicalName => true];
+			if (dirtyAffected != null)
+				for (u in dirtyAffected.keys()) {
+					var existing = writable.units.all.get(u);
+					var origin = existing != null && existing.typed != null && existing.typed.origin != null
+						? existing.typed.origin : LambdaName.outermost(u);
+					if (UnitKind.of(origin) != Initializer && UnitKind.of(origin) != Declaration)
+						dirtyWanted.set(origin, true);
+				}
+			for (canonicalCls in built.classes) {
+				var ownerTypeParams = canonicalCls.typeParameters.length;
+				for (m in canonicalCls.methods) {
+					var qn = canonicalCls.name + "." + m.name;
+					if (!dirtyWanted.exists(qn))
+						continue;
+					if (m.isInline == true || m.isExtern == true || AstFunctions.leavesSignatureToInference(m))
+						return bail();
+					var isGenericMethod = ownerTypeParams > 0
+						|| (m.typeParameters != null && m.typeParameters.length > 0);
+					if (isGenericMethod) {
+						dirtyGenericChecks.push({
+							key: qn,
+							fn: m,
+							owner: canonicalCls.name,
+							isStatic: m.isStatic
+						});
+						continue;
+					}
+					if (m.name == "new" && dirtyChangedSet.exists(qn))
+						return bail();
+					dirtyMethodTargets.push({
+						target: {
+							canonicalName: qn,
+							owner: canonicalCls.name,
+							isStatic: m.isStatic,
+							classDecl: canonicalCls,
+							fn: m,
+							bodyChanged: true,
+							shiftDelta: 0,
+							oldFile: null
+						},
+						canonical: m
+					});
+				}
+			}
+
+			// Preserve inferred field types & signatures for unchanged declarations in dirtyState.
+			for (key => type in oldModel.index.inferredFieldTypes)
+				newModel.index.inferredFieldTypes.set(key, type);
+			for (key => sig in oldModel.index.inferredSignatures)
+				newModel.index.inferredSignatures.set(key, sig);
+
+			// Clean removed methods and field initializer warnings/records on dirtyState.
+			for (removed in diff.removedMethods) {
+				removeOwnedLambdas(writable, removed);
+				writable.units.removeFunction(removed);
+				writable.typingWarnings.remove(removed);
+				var rid = facts.existing(FactAspect.Unit, removed);
+				if (rid >= 0)
+					facts.removeUnit(rid);
+			}
+			for (removedInit in diff.removedFieldInits) {
+				writable.typingWarnings.remove(removedInit);
+				var rid = facts.existing(FactAspect.Unit, removedInit);
+				if (rid >= 0)
+					facts.removeUnit(rid);
+			}
+
+			// Shift purely byte-shifted unchanged methods in dirtyState.
+			var dirtyTypedFunctions:Array<TypedFunction> = [];
+			var dirtyRetypedFunctions:Array<TypedFunction> = [];
+			for (target in diff.shiftedMethods) {
+				if (dirtyChangedSet.exists(target.canonicalName))
+					continue;
+				var oldFile = target.oldFile;
+				if (target.shiftDelta != 0 && oldFile != null) {
+					var existingUnit = writable.units.all.get(target.canonicalName);
+					var existingFn = existingUnit == null ? null : existingUnit.typed;
+					if (existingUnit != null && existingFn != null && existingFn.body != null
+						&& existingFn.releasedReaches == null && existingUnit.lintFacts == null
+						&& existingFn.span.file.path == oldFile.path
+						&& existingFn.span.start + target.shiftDelta == target.fn.span.start) {
+						var shiftedFn = shiftTypedFunction(existingFn, oldFile, writable.source, target.shiftDelta);
+						writable.units.setTyped(shiftedFn.name, shiftedFn, writable.revision,
+							existingUnit.openedStructures, existingUnit.enumSpecializations);
+						dirtyTypedFunctions.push(shiftedFn);
+						var ownedLambdas:Array<{
+							name:String,
+							fn:TypedFunction,
+							opened:Null<Map<String, Bool>>,
+							enums:Null<Map<String, Bool>>
+						}> = [];
+						for (unitName => unit in writable.units.all) {
+							var lfn = unit.typed;
+							if (lfn != null && lfn.origin == target.canonicalName && unitName != target.canonicalName
+								&& lfn.body != null && lfn.releasedReaches == null)
+								ownedLambdas.push({
+									name: unitName,
+									fn: lfn,
+									opened: unit.openedStructures,
+									enums: unit.enumSpecializations
+								});
+						}
+						for (entry in ownedLambdas) {
+							var shiftedLambda = shiftTypedFunction(entry.fn, oldFile, writable.source,
+								target.shiftDelta);
+							writable.units.setTyped(entry.name, shiftedLambda, writable.revision, entry.opened,
+								entry.enums);
+							dirtyTypedFunctions.push(shiftedLambda);
+						}
+						var prevWarnings = writable.typingWarnings.get(target.canonicalName);
+						if (prevWarnings != null && prevWarnings.length > 0)
+							writable.typingWarnings.set(target.canonicalName, [
+								for (w in prevWarnings)
+									shiftDiagnostic(w, oldFile, writable.source, target.shiftDelta)
+							]);
+					}
+				}
+			}
+
+			var typingSession = new TypingSession(context.natives.signatures(), snapshot.genericSpecializations.copy(),
+				context.nativeLayoutTarget());
+			activeSession = typingSession;
+			typingSession.recordsLambdaTrailingValues = context.options.lambdaTrailingValues;
+			typingSession.nullSafety.rules = context.options.nullSafety;
+			typingSession.keepsCheckedBodies = true;
+			typingSession.keepsPartialBodies = true;
+			typingSession.recordsUnitLintFacts = context.session != null;
+			typingSession.skipValidatedSpecialization = (origin, specName) -> {
+				var id = facts.existing(FactAspect.Unit, specName);
+				if (id < 0 || affectedUnitIds.exists(id))
+					return false;
+				return facts.unitRecord(id) != null;
+			};
+			var bodyTyper = BodyTyper.fromSession(typingSession);
+
+			var prevSourcePackages = new compiler.SourcePackages(context.options.sourcePackages);
+			var localTolerated:Array<Diagnostic> = [];
+			var localToleratedIn:Array<Null<String>> = [];
+			semantic.declarations.bindSourcePackages(prevSourcePackages);
+			semantic.declarations.tolerateUnresolvedReadOnly = false;
+			semantic.declarations.bindTolerated(localTolerated, localToleratedIn);
+			semantic.declarations.bindReads(reads);
+			typingSession.bindSemantic(semantic, bodyTyper.defaultValueType, null, null, false, cachedKeys);
+			typingSession.bindNominalDeclarations();
+			typingSession.noReturnFunctions = snapshot.purity.noReturn;
+			typingSession.usePureFunctions(snapshot.purity.pure, () -> snapshot.purity.currentTables(), false);
+
+			var declTypes = typingSession.types;
+			if (declTypes != null && !Maps.isEmpty(programNames.inferredDeclarations)) {
+				var cachedInferred = semantic.fastInferredSignatures;
+				var inferredByKey:Map<String, compiler.types.DeclarationTypes.InferredSignature>;
+				if (cachedInferred == null) {
+					inferredByKey = [];
+					for (modState in snapshot.modules) {
+						var record = modState.sessionRecord;
+						if (record != null)
+							for (key => sig in record.inferredSignatures)
+								inferredByKey.set(key, sig);
+					}
+					semantic.fastInferredSignatures = inferredByKey;
+				} else
+					inferredByKey = cachedInferred;
+				if (!Maps.isEmpty(inferredByKey))
+					declTypes.seedFunctions(key -> inferredByKey.get(key), [], false);
+				var cachedFields = semantic.fastInferredFields;
+				var inferredFields:Map<String, compiler.types.Type.CompilerType>;
+				if (cachedFields == null) {
+					inferredFields = [];
+					for (cls in typedDeclarations.classes)
+						for (field in cls.fields) {
+							var key = cls.name + "." + field.name;
+							if (programNames.inferredDeclarations.exists(key))
+								inferredFields.set(key, field.type);
+						}
+					semantic.fastInferredFields = inferredFields;
+				} else
+					inferredFields = cachedFields;
+				for (key => fieldType in inferredFields)
+					declTypes.seedField(key, fieldType);
+			}
+
+			// Type-check added/changed field initializers on dirtyState; any error rolls back to full frontend.
+			for (ft in diff.changedFields) {
+				if (token != null)
+					token.check();
+				var cls = patchedClassByName.get(ft.className);
+				if (cls == null) {
+					rollbackAll();
+					return null;
+				}
+				var astField:Null<AstField> = null;
+				for (f in cls.fields)
+					if (f.name == ft.fieldName) {
+						astField = f;
+						break;
+					}
+				if (astField == null || astField.initializer == null)
+					continue;
+				var isGeneric = cls.typeParameters.length > 0;
+				var subst = isGeneric && !astField.isStatic
+					? BodyTyper.declarationTypeSubstitutions(cls.name, cls.typeParameters)
+					: typingSession.representation.erasedNominalSubstitutions(cls.name);
+				var fieldType = typingSession.types == null ? null : typingSession.types.fieldType(cls.name, astField,
+					subst);
+				if (fieldType == null) {
+					rollbackAll();
+					return null;
+				}
+				var initUnit = UnitKind.initializer(cls.name, astField.name);
+				var bodyCtx = bodyTyper.enterBody(initUnit, subst, cls.name);
+				bodyCtx.memberInitializer = !astField.isStatic;
+				var initScope = new Scope();
+				if (!astField.isStatic)
+					initScope.defineReceiver(typingSession.representation.receiverType(cls.name, subst),
+						astField.span);
+				try {
+					bodyTyper.typeFieldInitializer(astField, initScope, fieldType,
+						astField.isStatic
+						? 'static field "${cls.name}.${astField.name}"' : 'field "${cls.name}.${astField.name}"');
+					bodyTyper.leaveBody(bodyCtx);
+				} catch (err:Exception) {
+					bodyTyper.leaveBody(bodyCtx);
+					if (err is compiler.core.CancellationError) {
+						rollbackAll();
+						throw err;
+					}
+					rollbackAll();
+					return null;
+				}
+				if (bodyCtx.warnings.length > 0)
+					writable.typingWarnings.set(initUnit, bodyCtx.warnings);
+				else
+					writable.typingWarnings.remove(initUnit);
+			}
+
+			var retypedNames:Array<String> = [];
+			var typedCount = 0;
+			var allTargetSet:Map<String, Bool> = [];
+			var unitOwnerModule:Map<String, String> = [];
+			var dirtyLintRecords = new UnitRecords();
+
+			function typeTargetList(modName:String, modWritable:ModuleState,
+					targets:Array<{target:FastBodyTarget, canonical:AstFunction}>,
+					outTyped:Array<TypedFunction>, lintRecords:UnitRecords,
+					?outRetyped:Array<TypedFunction>):Void {
+				for (entry in targets) {
+					if (token != null)
+						token.check();
+					var target = entry.target;
+					allTargetSet.set(target.canonicalName, true);
+					unitOwnerModule.set(target.canonicalName, modName);
+					var mark = typingSession.checkpoint(), unitOut = typingSession.beginUnit();
+					try {
+						var typedFn = bodyTyper.typeFunction(entry.canonical, target.owner, target.isStatic);
+						typingSession.endUnit(unitOut);
+						unitOut.records.mergeLintFactsInto(lintRecords);
+						typedCount++;
+						outTyped.push(typedFn);
+						if (outRetyped != null)
+							outRetyped.push(typedFn);
+						retypedNames.push(target.canonicalName);
+						var existingUnit = modWritable.units.all.get(typedFn.name);
+						var keptOpened = existingUnit != null ? existingUnit.openedStructures : null;
+						var keptEnums = existingUnit != null ? existingUnit.enumSpecializations : null;
+						removeOwnedLambdas(modWritable, target.canonicalName);
+						modWritable.units.setTyped(typedFn.name, typedFn, modWritable.revision, keptOpened,
+							keptEnums);
+						modWritable.units.setIrPending(typedFn.name, true);
+						var generatedCount = unitOut.closureConversion.generatedFunctionCount();
+						for (gi in 0...generatedCount) {
+							var gen = unitOut.closureConversion.generatedFunction(gi);
+							outTyped.push(gen);
+							if (outRetyped != null)
+								outRetyped.push(gen);
+							unitOwnerModule.set(gen.name, modName);
+							modWritable.units.setTyped(gen.name, gen, modWritable.revision);
+							modWritable.units.setIrPending(gen.name, true);
+						}
+						var fnWarnings:Array<Diagnostic> = [];
+						if (typedFn.warnings != null)
+							for (w in typedFn.warnings)
+								fnWarnings.push(w);
+						for (gi in 0...generatedCount) {
+							var gen = unitOut.closureConversion.generatedFunction(gi);
+							if (gen.warnings != null)
+								for (w in gen.warnings)
+									fnWarnings.push(w);
+						}
+						if (fnWarnings.length > 0)
+							modWritable.typingWarnings.set(target.canonicalName, fnWarnings);
+						else
+							modWritable.typingWarnings.remove(target.canonicalName);
+					} catch (error:CompileError)
+						typingSession.recover(mark, error);
+				}
+			}
+
+			// Check affected unchanged generic methods on dirtyState (e.g., Holder<T>.new / Holder<T>.map) in their own type parameters.
+			for (gc in dirtyGenericChecks) {
+				if (token != null)
+					token.check();
+				var mark = typingSession.checkpoint();
+				try {
+					var body = bodyTyper.genericInstantiation.genericBody(gc.fn, gc.owner, gc.isStatic, !gc.isStatic);
+					typingSession.recordCheckUnit(gc.key, body.reads);
+					body.requireTyped();
+					body.check(bodyTyper, typingSession);
+				} catch (error:CompileError)
+					typingSession.recover(mark, error);
+			}
+
+			// Verify any pure function in `modWork` is still pure against the patched class members.
+			for (mw in modWork)
+				for (entry in mw.targets)
+					if (snapshot.purity.pure.exists(entry.target.canonicalName)
+						&& !typingSession.functionIsPure(entry.canonical, entry.target.canonicalName))
+						return bail();
+
+			typeTargetList(dirtyState.name, writable, dirtyMethodTargets, dirtyTypedFunctions, dirtyLintRecords,
+				dirtyRetypedFunctions);
+			var modLintRecords:Array<UnitRecords> = [];
+			for (mw in modWork) {
+				var lr = new UnitRecords();
+				modLintRecords.push(lr);
+				typeTargetList(mw.name, mw.writable, mw.targets, mw.typedFunctions, lr);
+			}
+
+			var recoveredErrors = typingSession.takeRecoveredErrors();
+			var allPartial:Array<TypedFunction> = recoveredErrors.length > 0
+				? typingSession.typePartialBodies() : [];
+
+			cleanupTypingBindings(semantic, typingSession, prevDeclTypes);
+			activeSession = null;
+			if (declTypes != null && declTypes.unanswered) {
+				rollbackAll();
+				return null;
+			}
+
+			if (typingSession.recordsUnitLintFacts) {
+				var dLint = dirtyLintRecords.lintFacts().byUnit();
+				for (fn in dirtyRetypedFunctions)
+					if (fn.releasedReaches == null)
+						writable.units.setLintFacts(fn.name, dLint.get(fn.name));
+				for (i in 0...modWork.length) {
+					var mw = modWork[i];
+					var mLint = modLintRecords[i].lintFacts().byUnit();
+					for (fn in mw.typedFunctions)
+						if (fn.releasedReaches == null)
+							mw.writable.units.setLintFacts(fn.name, mLint.get(fn.name));
+				}
+			}
+
+			// Distribute recovered errors, tolerated diagnostics, and partial bodies by module path.
+			context.moduleAnalyzer.suggestImports(recoveredErrors.concat(localTolerated));
+			var errorsByPath:Map<String, Array<Diagnostic>> = [];
+			for (d in recoveredErrors) {
+				var list = errorsByPath.get(d.span.file.path);
+				if (list == null) {
+					list = [];
+					errorsByPath.set(d.span.file.path, list);
+				}
+				list.push(d);
+			}
+			var toleratedByPath:Map<String, Array<Diagnostic>> = [];
+			for (d in localTolerated) {
+				var list = toleratedByPath.get(d.span.file.path);
+				if (list == null) {
+					list = [];
+					toleratedByPath.set(d.span.file.path, list);
+				}
+				list.push(d);
+			}
+			// Verify every error belongs to one of the checked modules; otherwise fall back to full frontend.
+			var checkedPathSet:Map<String, Bool> = [writable.source.path => true];
+			for (mw in modWork)
+				checkedPathSet.set(mw.writable.source.path, true);
+			for (path in errorsByPath.keys())
+				if (!checkedPathSet.exists(path)) {
+					rollbackAll();
+					return null;
+				}
+			for (path in toleratedByPath.keys())
+				if (!checkedPathSet.exists(path)) {
+					rollbackAll();
+					return null;
+				}
+
+			function finalizeModuleDiagnostics(modWritable:ModuleState, modTargetNames:Map<String, Bool>,
+					modPartial:Array<TypedFunction>):Bool {
+				var allDiagnostics:Array<Diagnostic> = [];
+				for (w in modWritable.parseWarnings)
+					allDiagnostics.push(w);
+				for (warnings in modWritable.typingWarnings)
+					for (w in warnings)
+						allDiagnostics.push(w);
+				var tol = toleratedByPath.get(modWritable.source.path);
+				if (tol != null)
+					for (d in tol)
+						allDiagnostics.push(d);
+				var errs = errorsByPath.get(modWritable.source.path);
+				if (errs != null)
+					for (d in errs)
+						if (allDiagnostics.indexOf(d) < 0)
+							allDiagnostics.push(d);
+				modWritable.failedBodies = FailedBodies.inModule(modWritable, allDiagnostics);
+				if (modWritable.failedBodies == null)
+					return false;
+				if (Maps.isEmpty(modWritable.failedBodies))
+					modWritable.failedBodies = null;
+				for (fn in modPartial) {
+					if (fn.origin == null)
+						removeOwnedLambdas(modWritable, fn.name);
+					modWritable.units.setTyped(fn.name, fn, modWritable.revision);
+				}
+				for (name in modTargetNames.keys()) {
+					var unit = modWritable.units.all.get(name);
+					if (unit != null && unit.typedAt != modWritable.revision) {
+						removeOwnedLambdas(modWritable, name);
+						modWritable.units.removeFunction(name);
+					}
+				}
+				modWritable.diagnostics = allDiagnostics;
+				return true;
+			}
+
+			var dirtyPartial:Array<TypedFunction> = [];
+			for (fn in allPartial) {
+				var ownerMod = unitOwnerModule.get(fn.name)
+					?? (fn.origin == null ? null : unitOwnerModule.get(fn.origin));
+				if (ownerMod == dirtyState.name)
+					dirtyPartial.push(fn);
+				else
+					for (mw in modWork)
+						if (mw.name == ownerMod) {
+							mw.partial.push(fn);
+							break;
+						}
+			}
+
+			var dirtyTargetNames:Map<String, Bool> = [for (e in dirtyMethodTargets) e.target.canonicalName => true];
+			if (!finalizeModuleDiagnostics(writable, dirtyTargetNames, dirtyPartial)) {
+				rollbackAll();
+				return null;
+			}
+			for (mw in modWork) {
+				var modTargetNames:Map<String, Bool> = [for (e in mw.targets) e.target.canonicalName => true];
+				if (!finalizeModuleDiagnostics(mw.writable, modTargetNames, mw.partial)) {
+					rollbackAll();
+					return null;
+				}
+			}
+
+			// Publish DeclarationReads for re-typed units (skipping Declaration units so full builds refresh TypedClass).
+			for (unit => read in reads.units) {
+				if (UnitKind.of(unit) == Declaration)
+					continue;
+				var modName = unitOwnerModule.get(unit);
+				if (modName == null && UnitKind.of(unit) == Initializer)
+					modName = dirtyState.name;
+				if (modName == null)
+					continue;
+				var specializations:Null<Array<Int>> = null;
+				if (!reads.checkOnly.exists(unit))
+					for (fact in read)
+						if (facts.aspect(fact) == FactAspect.Unit
+							&& GeneratedNames.isSpecialization(facts.name(fact))) {
+							if (specializations == null)
+								specializations = [];
+							specializations.push(fact);
+						}
+				var id = facts.id(FactAspect.Unit, unit);
+				facts.recordUnit(id, new UnitReads(facts.revision, facts.withoutCoveredFields(read), modName,
+					specializations, reads.standalone.exists(unit), null));
+			}
+
+			// Commit the transaction & patched semantic program!
+			replaceTolerated(semantic, allTargetSet, localTolerated, localToleratedIn);
+			var patchToCommit = patched;
+			patched = null;
+			if (patchToCommit != null)
+				patchToCommit.commit();
+			snapshot.semanticProgramAt = facts.revision;
+			snapshot.sessionScope.assemblySnapshot = null;
+			snapshot.sessionScope.registrationSummary = null;
+			snapshot.sessionScope.unitCheck = null;
+			snapshot.committed = snapshot.queries.commit();
+			snapshot.queries.keepRollbackTo(snapshot.committed);
+			snapshot.fastBodyRetypedUnits = [];
+
+			// Rebuild SemanticModels for retyped checked modules and publish into snapshot.modules BEFORE resolving symbols.
+			for (mw in modWork) {
+				var prevMod = mw.writable.semanticModel;
+				mw.writable.semanticModel = new SemanticModel(mw.ast, mw.writable.source, mw.writable.name,
+					mw.writable.revision, mw.writable.keptTokens(),
+					prevMod == null ? null : prevMod.declarationsFor(mw.ast, mw.writable.revision));
+				mw.writable.clearUnindexedBodies();
+			}
+			snapshot.modules.set(dirtyState.name, writable);
+			for (mw in modWork)
+				snapshot.modules.set(mw.name, mw.writable);
+			for (defMod => defUnits in deferredByModule) {
+				var defState = snapshot.modules.get(defMod);
+				if (defState == null)
+					continue;
+				var defWritable = defState.copy();
+				var merged:Map<String, Bool> = [];
+				if (defState.deferredBodies != null)
+					for (u in defState.deferredBodies.keys())
+						merged.set(u, true);
+				for (u in defUnits.keys())
+					merged.set(u, true);
+				defWritable.deferredBodies = merged;
+				snapshot.modules.set(defMod, defWritable);
+			}
+			snapshot.semanticWorkspace.invalidateResolutionCache();
+
+			function indexCheckedModule(modWritable:ModuleState, typedFns:Array<TypedFunction>,
+					partialFns:Array<TypedFunction>):Void {
+				var model = modWritable.semanticModel;
+				if (model == null)
+					return;
+				model.index.indexTypeReferences(snapshot.semanticWorkspace.resolveTypeSymbolId, token);
+				var indexedNow:Map<String, Bool> = [];
+				var indexAllBodies = indexedBodyModules == null;
+				for (fn in typedFns.concat(partialFns)) {
+					model.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
+						snapshot.semanticWorkspace.resolveEnumCaseId, token);
+					indexedNow.set(fn.name, true);
+				}
+				modWritable.clearUnindexedBodies();
+				for (name => unit in modWritable.units.all) {
+					var fn = unit.typed;
+					if (fn == null || indexedNow.exists(name))
+						continue;
+					if (indexAllBodies)
+						model.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
+							snapshot.semanticWorkspace.resolveEnumCaseId, token);
+					else if (context.session != null)
+						context.session.moduleRecord(modWritable).markUnindexedBody(name);
+				}
+			}
+
+			indexCheckedModule(writable, dirtyTypedFunctions, dirtyPartial);
+			writable.commitLastGood();
+			for (mw in modWork) {
+				indexCheckedModule(mw.writable, mw.typedFunctions, mw.partial);
+				mw.writable.commitLastGood();
+			}
+			retireFastSupersededSource(snapshot, dirtyState.name, oldModel.declarations.fallbackSpan.file,
+				writable.source);
+
+			var diagnosticModules:Array<String> = [];
+			if ((dirtyState.diagnostics.length > 0 || writable.diagnostics.length > 0)
+				&& diagnosticFingerprint(dirtyState.diagnostics) != diagnosticFingerprint(writable.diagnostics))
+				diagnosticModules.push(dirtyState.name);
+			for (mw in modWork)
+				if ((mw.previous.diagnostics.length > 0 || mw.writable.diagnostics.length > 0)
+					&& diagnosticFingerprint(mw.previous.diagnostics)
+					!= diagnosticFingerprint(mw.writable.diagnostics))
+					diagnosticModules.push(mw.name);
+
+			if (PeakProbe.on())
+				PeakProbe.mark("lsp-fast-member", dirtyState.name + " typed=" + typedCount + " deferred="
+					+ Maps.size(deferredByModule) + " ms=" + Math.round(Clock.unixTime() * 1000.0 - startedAt));
+			return {
+				moduleNames: programNames.moduleOrder.copy(),
+				retyped: retypedNames,
+				diagnosticModules: diagnosticModules,
+				elapsedMs: Clock.unixTime() * 1000.0 - startedAt,
+				unboundLocals: [],
+				nonExceptionThrows: [],
+				lambdaTrailingValues: [],
+				typedefMutations: [],
+				discardedResults: [],
+				unclosedDisposables: [],
+				mutexDeferReleases: [],
+				moduleNamespaceUses: [],
+				checkedBodies: [],
+				frontendTypedFunctions: typedCount,
+				storedModulesRestored: snapshot.storedModules.restoredReport()
+			};
+		} catch (error:Exception) {
+			rollbackAll();
+			if (error is compiler.core.CancellationError)
+				throw error;
+			return null;
+		}
+	}
+
+	/**
+	 * Verifies `newAst` differs from `oldAst` ONLY in class fields/methods (no imports, non-class types, class
+	 * headers, constructors, inline/extern/inferred/pure/noReturn/generic-class-method changes).
+	 */
+	static function diffClassMembersOnly(moduleName:String, oldAst:AstProgram, newAst:AstProgram,
+			purity:compiler.semantic.ProgramPurity, again:Map<String, Bool>):Null<ClassMemberDiff> {
+		if (oldAst.packageName != newAst.packageName)
+			return null;
+		if (oldAst.imports.length != newAst.imports.length)
+			return null;
+		for (i in 0...oldAst.imports.length) {
+			var a = oldAst.imports[i], b = newAst.imports[i];
+			if (a.path != b.path || a.alias != b.alias)
+				return null;
+		}
+		var oldUsings = oldAst.usings ?? [], newUsings = newAst.usings ?? [];
+		if (oldUsings.length != newUsings.length)
+			return null;
+		for (i in 0...oldUsings.length)
+			if (oldUsings[i].path != newUsings[i].path)
+				return null;
+		if (oldAst.aliases.length != newAst.aliases.length)
+			return null;
+		for (i in 0...oldAst.aliases.length)
+			if (!sameDigest(d -> d.alias(oldAst.aliases[i], PositionsCount.Ignored),
+				d -> d.alias(newAst.aliases[i], PositionsCount.Ignored)))
+				return null;
+		if (oldAst.interfaces.length != newAst.interfaces.length)
+			return null;
+		for (i in 0...oldAst.interfaces.length)
+			if (!sameDigest(d -> d.interfaceDeclaration(oldAst.interfaces[i], PositionsCount.Ignored),
+				d -> d.interfaceDeclaration(newAst.interfaces[i], PositionsCount.Ignored)))
+				return null;
+		if (oldAst.enums.length != newAst.enums.length)
+			return null;
+		for (i in 0...oldAst.enums.length)
+			if (!sameDigest(d -> d.enumDeclaration(oldAst.enums[i], PositionsCount.Ignored),
+				d -> d.enumDeclaration(newAst.enums[i], PositionsCount.Ignored)))
+				return null;
+		if (oldAst.abstracts.length != newAst.abstracts.length)
+			return null;
+		for (i in 0...oldAst.abstracts.length)
+			if (!sameDigest(d -> d.abstractDeclaration(oldAst.abstracts[i], PositionsCount.Ignored),
+				d -> d.abstractDeclaration(newAst.abstracts[i], PositionsCount.Ignored)))
+				return null;
+		var oldDims = oldAst.dimensions ?? [], newDims = newAst.dimensions ?? [];
+		if (oldDims.length != newDims.length)
+			return null;
+		for (i in 0...oldDims.length)
+			if (!sameDigest(d -> d.dimensionDeclaration(oldDims[i], PositionsCount.Ignored),
+				d -> d.dimensionDeclaration(newDims[i], PositionsCount.Ignored)))
+				return null;
+		var oldFields = oldAst.fields ?? [], newFields = newAst.fields ?? [];
+		if (oldFields.length != newFields.length)
+			return null;
+		if (oldFields.length > 0
+			&& !sameDigest(d -> d.fields(oldFields, PositionsCount.Ignored),
+			d -> d.fields(newFields, PositionsCount.Ignored)))
+			return null;
+		if (oldAst.functions.length != newAst.functions.length)
+			return null;
+		for (i in 0...oldAst.functions.length) {
+			if (!sameDigest(d -> d.functionDeclaration(oldAst.functions[i], PositionsCount.Ignored),
+				d -> d.functionDeclaration(newAst.functions[i], PositionsCount.Ignored)))
+				return null;
+		}
+		if (oldAst.classes.length == 0 || oldAst.classes.length != newAst.classes.length)
+			return null;
+
+		var changedFields:Array<FastFieldTarget> = [];
+		var removedFieldInits:Array<String> = [];
+		var changedMethods:Array<FastBodyTarget> = [];
+		var shiftedMethods:Array<FastBodyTarget> = [];
+		var removedMethods:Array<String> = [];
+		var handledAgain:Map<String, Bool> = [];
+		var anyMemberChange = false;
+		var onlyAddedFields = true;
+
+		function hasDeclaredCtor(cls:AstClass):Bool {
+			for (m in cls.methods)
+				if (m.name == "new")
+					return true;
+			return false;
+		}
+
+		for (ci in 0...oldAst.classes.length) {
+			var oldCls = oldAst.classes[ci], newCls = newAst.classes[ci];
+			if (oldCls.name != newCls.name || oldCls.visibility != newCls.visibility)
+				return null;
+			if (oldCls.isStruct == true || newCls.isStruct == true || oldCls.isExtern == true
+				|| newCls.isExtern == true)
+				return null;
+			if (hasDeclaredCtor(oldCls) != hasDeclaredCtor(newCls))
+				return null;
+			if (!CanonicalDigest.sameClassHeaders(oldCls, newCls))
+				return null;
+			var className = ModuleCanonicalizer.typePath(moduleName, newAst.packageName, newCls.name,
+				newCls.visibility);
+			var isGeneric = newCls.typeParameters.length > 0;
+
+			// Compare fields by name.
+			var oldFieldByName:Map<String, AstField> = [for (f in oldCls.fields) f.name => f];
+			var newFieldByName:Map<String, AstField> = [];
+			for (nf in newCls.fields) {
+				if (nf.type == null || nf.isInline == true)
+					return null;
+				if (newFieldByName.exists(nf.name))
+					return null;
+				newFieldByName.set(nf.name, nf);
+				var of = oldFieldByName.get(nf.name);
+				if (of == null) {
+					anyMemberChange = true;
+					if (nf.initializer != null)
+						changedFields.push({className: className, fieldName: nf.name});
+				} else {
+					final oldField = of;
+					if (!sameDigest(d -> d.fields([oldField], PositionsCount.Ignored),
+						d -> d.fields([nf], PositionsCount.Ignored))) {
+						anyMemberChange = true;
+						onlyAddedFields = false;
+						if (nf.initializer != null)
+							changedFields.push({className: className, fieldName: nf.name});
+					}
+				}
+			}
+			for (of in oldCls.fields) {
+				if (of.isInline == true)
+					return null;
+				if (!newFieldByName.exists(of.name)) {
+					anyMemberChange = true;
+					onlyAddedFields = false;
+					if (of.initializer != null)
+						removedFieldInits.push(UnitKind.initializer(className, of.name));
+				}
+			}
+
+			// Compare methods by name.
+			var oldMethodByName:Map<String, AstFunction> = [for (m in oldCls.methods) m.name => m];
+			var newMethodByName:Map<String, AstFunction> = [];
+			for (nm in newCls.methods) {
+				if (newMethodByName.exists(nm.name))
+					return null;
+				newMethodByName.set(nm.name, nm);
+				var qn = className + "." + nm.name;
+				var om = oldMethodByName.get(nm.name);
+				if (om == null) {
+					if (isGeneric || nm.name == "new" || nm.isInline == true || nm.isExtern == true
+						|| (nm.typeParameters != null && nm.typeParameters.length > 0)
+						|| AstFunctions.leavesSignatureToInference(nm))
+						return null;
+					anyMemberChange = true;
+					onlyAddedFields = false;
+					changedMethods.push({
+						canonicalName: qn,
+						owner: className,
+						isStatic: nm.isStatic,
+						classDecl: newCls,
+						fn: nm,
+						bodyChanged: true,
+						shiftDelta: 0,
+						oldFile: null
+					});
+					handledAgain.set(qn, true);
+				} else {
+					final oldMethod = om;
+					var sigSame = sameDigest(d -> d.functionDeclaration(oldMethod, PositionsCount.Ignored,
+						FUNCTION_BODY_SKIP),
+						d -> d.functionDeclaration(nm, PositionsCount.Ignored, FUNCTION_BODY_SKIP));
+					var bodySame = sameDigest(d -> d.body(oldMethod.body, PositionsCount.Ignored),
+						d -> d.body(nm.body, PositionsCount.Ignored));
+					var needsAgain = again.exists(qn);
+					if (!sigSame || !bodySame || needsAgain) {
+						if (isGeneric || nm.name == "new" || nm.isInline == true || om.isInline == true
+							|| nm.isExtern == true || om.isExtern == true
+							|| (nm.typeParameters != null && nm.typeParameters.length > 0)
+							|| (om.typeParameters != null && om.typeParameters.length > 0)
+							|| AstFunctions.leavesSignatureToInference(nm)
+							|| purity.pure.exists(qn) || purity.noReturn.exists(qn))
+							return null;
+						if (!sigSame || !bodySame) {
+							anyMemberChange = true;
+							onlyAddedFields = false;
+						}
+						changedMethods.push({
+							canonicalName: qn,
+							owner: className,
+							isStatic: nm.isStatic,
+							classDecl: newCls,
+							fn: nm,
+							bodyChanged: true,
+							shiftDelta: 0,
+							oldFile: null
+						});
+						handledAgain.set(qn, true);
+					} else if (om.span.start != nm.span.start || om.span.end != nm.span.end) {
+						var pureShift = sameSourceSlice(om.span, nm.span) ? nm.span.start - om.span.start : 0;
+						if (pureShift != 0)
+							shiftedMethods.push({
+								canonicalName: qn,
+								owner: className,
+								isStatic: nm.isStatic,
+								classDecl: newCls,
+								fn: nm,
+								bodyChanged: false,
+								shiftDelta: pureShift,
+								oldFile: om.span.file
+							});
+					}
+				}
+			}
+			for (om in oldCls.methods) {
+				if (!newMethodByName.exists(om.name)) {
+					var qn = className + "." + om.name;
+					if (isGeneric || om.name == "new" || om.isInline == true || om.isExtern == true
+						|| (om.typeParameters != null && om.typeParameters.length > 0)
+						|| purity.pure.exists(qn) || purity.noReturn.exists(qn))
+						return null;
+					anyMemberChange = true;
+					onlyAddedFields = false;
+					removedMethods.push(qn);
+					handledAgain.set(qn, true);
+				}
+			}
+		}
+
+		for (u in again.keys())
+			if (!handledAgain.exists(u))
+				return null;
+		if (!anyMemberChange)
+			return null;
+		return {
+			changedFields: changedFields,
+			removedFieldInits: removedFieldInits,
+			changedMethods: changedMethods,
+			shiftedMethods: shiftedMethods,
+			removedMethods: removedMethods,
+			onlyAddedFields: onlyAddedFields
+		};
+	}
+
+	/** Resolves canonical function names in `wanted` to eligible `FastBodyTarget`s in `ast`, or null if any cannot be fast-retyped. */
+	static function resolveModuleBodyTargets(moduleName:String, ast:AstProgram,
+			purity:compiler.semantic.ProgramPurity, wanted:Map<String, Bool>):Null<Array<FastBodyTarget>> {
+		var targets:Array<FastBodyTarget> = [];
+		var found:Map<String, Bool> = [];
+		inline function eligible(fn:AstFunction, ownerTypeParams:Int, ownerExtern:Bool, qn:String):Bool
+			return fn.name != "new" && fn.isInline != true && fn.isExtern != true
+				&& ownerTypeParams == 0 && !ownerExtern
+				&& (fn.typeParameters == null || fn.typeParameters.length == 0)
+				&& !AstFunctions.leavesSignatureToInference(fn)
+				&& !purity.noReturn.exists(qn);
+
+		for (fn in ast.functions) {
+			var qn = ModuleCanonicalizer.canonicalName(moduleName, fn.name);
+			if (!wanted.exists(qn))
+				continue;
+			if (!eligible(fn, 0, false, qn))
+				return null;
+			found.set(qn, true);
+			targets.push({
+				canonicalName: qn,
+				owner: null,
+				isStatic: true,
+				classDecl: null,
+				fn: fn,
+				bodyChanged: true,
+				shiftDelta: 0,
+				oldFile: null
+			});
+		}
+		for (cls in ast.classes) {
+			var className = ModuleCanonicalizer.typePath(moduleName, ast.packageName, cls.name, cls.visibility);
+			var ownerTypeParams = cls.typeParameters.length;
+			var ownerExtern = cls.isExtern == true;
+			for (m in cls.methods) {
+				var qn = className + "." + m.name;
+				if (!wanted.exists(qn))
+					continue;
+				if (!eligible(m, ownerTypeParams, ownerExtern, qn))
+					return null;
+				found.set(qn, true);
+				targets.push({
+					canonicalName: qn,
+					owner: className,
+					isStatic: m.isStatic,
+					classDecl: cls,
+					fn: m,
+					bodyChanged: true,
+					shiftDelta: 0,
+					oldFile: null
+				});
+			}
+		}
+		return Maps.size(found) == Maps.size(wanted) ? targets : null;
 	}
 
 	/**
@@ -1125,19 +2433,25 @@ class AnalysisTransaction {
 					isStatic: true,
 					classDecl: null,
 					fn: newFn,
-					bodyChanged: true
+					bodyChanged: true,
+					shiftDelta: 0,
+					oldFile: null
 				});
 			} else if (shifted && shiftedCount < MAX_FAST_SHIFTED_FUNCTIONS) {
 				var canonicalName = ModuleCanonicalizer.canonicalName(moduleName, newFn.name);
 				if (eligibleFunction(newFn, 0, false, canonicalName, false)) {
 					shiftedCount++;
+					var pureShift = sameSourceSlice(oldFn.span, newFn.span)
+						? newFn.span.start - oldFn.span.start : 0;
 					targets.push({
 						canonicalName: canonicalName,
 						owner: null,
 						isStatic: true,
 						classDecl: null,
 						fn: newFn,
-						bodyChanged: false
+						bodyChanged: false,
+						shiftDelta: pureShift,
+						oldFile: pureShift != 0 ? oldFn.span.file : null
 					});
 				}
 			}
@@ -1177,19 +2491,25 @@ class AnalysisTransaction {
 						isStatic: newM.isStatic,
 						classDecl: newCls,
 						fn: newM,
-						bodyChanged: true
+						bodyChanged: true,
+						shiftDelta: 0,
+						oldFile: null
 					});
 				} else if (shifted && shiftedCount < MAX_FAST_SHIFTED_FUNCTIONS) {
 					var canonicalName = className + "." + newM.name;
 					if (eligibleFunction(newM, ownerTypeParams, ownerExtern, canonicalName, false)) {
 						shiftedCount++;
+						var pureShift = sameSourceSlice(oldM.span, newM.span)
+							? newM.span.start - oldM.span.start : 0;
 						targets.push({
 							canonicalName: canonicalName,
 							owner: className,
 							isStatic: newM.isStatic,
 							classDecl: newCls,
 							fn: newM,
-							bodyChanged: false
+							bodyChanged: false,
+							shiftDelta: pureShift,
+							oldFile: pureShift != 0 ? oldM.span.file : null
 						});
 					}
 				}
@@ -1197,6 +2517,98 @@ class AnalysisTransaction {
 		}
 		// One of an abstract, or named otherwise, is not among them.
 		return retyped < Maps.size(again) ? null : targets;
+	}
+
+	static function sameSourceSlice(left:compiler.core.Source.SourceSpan,
+			right:compiler.core.Source.SourceSpan):Bool {
+		var len = left.end - left.start;
+		if (len <= 0 || len != right.end - right.start)
+			return false;
+		var lb = left.file.bytes, rb = right.file.bytes;
+		if (left.start < 0 || left.end > lb.length || right.start < 0 || right.end > rb.length)
+			return false;
+		for (i in 0...len)
+			if (lb.get(left.start + i) != rb.get(right.start + i))
+				return false;
+		return true;
+	}
+
+	static function shiftDiagnostic(diagnostic:Diagnostic, oldFile:compiler.core.Source.SourceFile,
+			newFile:compiler.core.Source.SourceFile, delta:Int):Diagnostic {
+		if (diagnostic.span.file.path != oldFile.path)
+			return diagnostic;
+		var moved = new Diagnostic(diagnostic.code, diagnostic.message,
+			newFile.span(diagnostic.span.start + delta, diagnostic.span.end + delta),
+			diagnostic.severity, diagnostic.fixes, diagnostic.unresolvedName);
+		for (note in diagnostic.notes)
+			moved.notes.push(note);
+		return moved;
+	}
+
+	static function shiftTypedFunction(fn:TypedFunction, oldFile:compiler.core.Source.SourceFile,
+			newFile:compiler.core.Source.SourceFile, delta:Int):TypedFunction {
+		var nextSpan = fn.span.file.path == oldFile.path
+			? newFile.span(fn.span.start + delta, fn.span.end + delta) : fn.span;
+		var nextBody = fn.body == null ? null : fn.body.shiftSpans(oldFile, newFile, delta);
+		var nextWarnings = fn.warnings == null ? null : [
+			for (w in fn.warnings)
+				shiftDiagnostic(w, oldFile, newFile, delta)
+		];
+		return {
+			name: fn.name,
+			role: fn.role,
+			origin: fn.origin,
+			originKind: fn.originKind,
+			typeArguments: fn.typeArguments,
+			owner: fn.owner,
+			physicalOwner: fn.physicalOwner,
+			isStatic: fn.isStatic,
+			isConstructor: fn.isConstructor,
+			isInline: fn.isInline,
+			isKept: fn.isKept,
+			isExposed: fn.isExposed,
+			isNullSafe: fn.isNullSafe,
+			isNoGc: fn.isNoGc,
+			arguments: fn.arguments,
+			result: fn.result,
+			dispatchEntry: fn.dispatchEntry,
+			body: nextBody,
+			cells: fn.cells,
+			cellCaptures: fn.cellCaptures,
+			span: nextSpan,
+			warnings: nextWarnings,
+			releasedReaches: fn.releasedReaches
+		};
+	}
+
+	/** O(1) source-text retirement for single-file fast-path edits, avoiding a 1,000-module `heldSourcesNow()` sweep. */
+	static function retireFastSupersededSource(snapshot:SessionState, moduleName:String,
+			oldSource:Null<compiler.core.Source.SourceFile>,
+			currentSource:compiler.core.Source.SourceFile):Void {
+		if (oldSource == null || oldSource.origin == currentSource.origin)
+			return;
+		var oldOrigin = oldSource.origin;
+		var canonical = snapshot.canonicalOf(moduleName);
+		if (canonical != null) {
+			if (canonical.classes.length > 0 && canonical.classes[0].span.file.origin == oldOrigin)
+				return;
+			if (canonical.functions.length > 0 && canonical.functions[0].span.file.origin == oldOrigin)
+				return;
+			if (canonical.enums.length > 0 && canonical.enums[0].span.file.origin == oldOrigin)
+				return;
+			if (canonical.interfaces.length > 0 && canonical.interfaces[0].span.file.origin == oldOrigin)
+				return;
+			if (canonical.abstracts.length > 0 && canonical.abstracts[0].span.file.origin == oldOrigin)
+				return;
+			if (canonical.aliases.length > 0 && canonical.aliases[0].span.file.origin == oldOrigin)
+				return;
+		}
+		var current = snapshot.modules.get(moduleName);
+		if (current != null)
+			for (d in current.diagnostics)
+				if (d.span.file.origin == oldOrigin)
+					return;
+		oldOrigin.releaseText(true);
 	}
 
 	static function diagnosticFingerprint(diagnostics:Array<Diagnostic>):String

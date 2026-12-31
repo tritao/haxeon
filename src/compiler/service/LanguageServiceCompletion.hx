@@ -32,6 +32,171 @@ class LanguageServiceCompletion {
 			?token:CancellationToken):Array<CompletionItem>
 		return completeResult(service, path, position, token).items;
 
+	/**
+	 * Fast-path dot completion (`b.` / `b.pref`) against the last good semantic model when the only change in the
+	 * workspace is inserting the dot/qualifier expression right at `position` (zero changes before the expression or
+	 * after the cursor, no other dirty modules, concrete receiver type). Returns null to fall back to full analysis.
+	 */
+	public static function tryFastDotComplete(service:LanguageService, path:String, position:Int,
+			?token:CancellationToken):Null<CompletionResult> {
+		if (token != null)
+			token.check();
+		var state = service.stateFor(path);
+		if (state == null || state.deferredBodies != null || state.lastGoodRevision <= 0)
+			return null;
+		var lastGoodModel = state.lastGoodSemanticModel;
+		if (lastGoodModel == null || state.lastGoodAst == null)
+			return null;
+		var snapshot = service.compiler.state;
+		var semantic = snapshot.semanticProgram;
+		if (semantic == null || semantic.isLazy)
+			return null;
+		if (snapshot.moduleSetChanges.length > 0 || !compiler.core.Maps.isEmpty(snapshot.removedModules))
+			return null;
+		if (snapshot.declarationFacts.declarationsChangedAt > snapshot.semanticProgramAt)
+			return null;
+		var programNames = snapshot.programNames.kept(0);
+		if (programNames == null)
+			return null;
+		// Ensure no other module in the program is dirty (e.g., an edited dependency like Holder.hx).
+		for (name in programNames.moduleOrder) {
+			if (name == state.name)
+				continue;
+			var other = snapshot.modules.get(name);
+			if (other == null || other.ast == null || other.revision != other.lastGoodRevision)
+				return null;
+		}
+		var qualifier = LanguageService.memberQualifier(state.source, position);
+		if (qualifier == null || !isSimpleIdentifier(qualifier))
+			return null;
+		var prefix = LanguageService.identifierPrefix(state.source, position);
+		var oldFile = lastGoodModel.declarations.fallbackSpan.file;
+		var oldBytes = oldFile.bytes, newBytes = state.source.bytes;
+		var minLen = oldBytes.length < newBytes.length ? oldBytes.length : newBytes.length;
+		var commonPrefix = 0;
+		while (commonPrefix < minLen && oldBytes.get(commonPrefix) == newBytes.get(commonPrefix))
+			commonPrefix++;
+		var maxSuffix = minLen - commonPrefix;
+		var commonSuffix = 0;
+		while (commonSuffix < maxSuffix
+			&& oldBytes.get(oldBytes.length - 1 - commonSuffix) == newBytes.get(newBytes.length - 1 - commonSuffix))
+			commonSuffix++;
+		var editEnd = newBytes.length - commonSuffix;
+		// Require that everything before `commonPrefix` and everything after `editEnd` is unchanged,
+		// the only edit before `position` is simple qualifier/dot/whitespace characters, and any
+		// inserted bytes after `position` (such as a newly inserted trailing newline) are whitespace only.
+		if (commonPrefix > position)
+			return null;
+		if (editEnd > position)
+			for (i in position...editEnd) {
+				var ch = newBytes.get(i);
+				if (ch != " ".code && ch != "\t".code && ch != "\r".code && ch != "\n".code)
+					return null;
+			}
+		for (i in commonPrefix...position) {
+			var ch = newBytes.get(i);
+			var ok = (ch >= "a".code && ch <= "z".code)
+				|| (ch >= "A".code && ch <= "Z".code)
+				|| (ch >= "0".code && ch <= "9".code)
+				|| ch == "_".code || ch == ".".code
+				|| ch == " ".code || ch == "\t".code || ch == "\r".code || ch == "\n".code;
+			if (!ok)
+				return null;
+		}
+		// Reject if `commonPrefix` sits strictly inside a string/regex literal or comment in the last good tokens.
+		var tokens = state.lastGoodTokens;
+		var prevTokenEnd = 0;
+		for (i in 0...tokens.length) {
+			var tok = compiler.syntax.TokenTable.TokenId.ofRow(i);
+			var ts = tokens.start(tok), te = tokens.end(tok);
+			if (ts > commonPrefix)
+				break;
+			if (commonPrefix > ts && commonPrefix < te) {
+				switch tokens.kind(tok) {
+					case StringLiteral | RegexLiteral: return null;
+					default:
+				}
+			}
+			prevTokenEnd = te;
+		}
+		if (commonPrefix > prevTokenEnd) {
+			// Scan the non-token gap `[prevTokenEnd, commonPrefix)` for an active `//` or unclosed `/*` comment.
+			var inLineComment = false, inBlockComment = false, gi = prevTokenEnd;
+			while (gi < commonPrefix) {
+				var c = oldBytes.get(gi);
+				if (inLineComment) {
+					if (c == "\n".code)
+						inLineComment = false;
+					gi++;
+				} else if (inBlockComment) {
+					if (c == "*".code && gi + 1 < commonPrefix && oldBytes.get(gi + 1) == "/".code) {
+						inBlockComment = false;
+						gi += 2;
+					} else
+						gi++;
+				} else if (c == "/".code && gi + 1 < commonPrefix) {
+					var nextC = oldBytes.get(gi + 1);
+					if (nextC == "/".code) {
+						inLineComment = true;
+						gi += 2;
+					} else if (nextC == "*".code) {
+						inBlockComment = true;
+						gi += 2;
+					} else
+						gi++;
+				} else
+					gi++;
+			}
+			if (inLineComment || inBlockComment)
+				return null;
+		}
+		// Ensure the enclosing body at `commonPrefix` is indexed in `lastGoodModel`.
+		var unindexed = state.unindexedBodies();
+		if (unindexed != null && !compiler.core.Maps.isEmpty(unindexed)) {
+			for (name in [for (k in unindexed.keys()) k]) {
+				var fn = state.units.typed(name);
+				if (fn != null && commonPrefix >= fn.span.start && commonPrefix <= fn.span.end) {
+					unindexed.remove(name);
+					lastGoodModel.index.indexTypedFunction(fn, service.compiler.semanticWorkspace.resolveSymbolId,
+						service.compiler.semanticWorkspace.resolveEnumCaseId);
+				}
+			}
+		}
+		var semanticContext = lastGoodModel.index.completionContext(commonPrefix, qualifier);
+		var rawReceiver = semanticContext.receiver;
+		if (rawReceiver == null)
+			return null;
+		var receiver = compiler.types.Monomorphs.follow(rawReceiver);
+		switch receiver {
+			case TDynamic | TNull | TMonomorph(_): return null;
+			default:
+		}
+		var result:Array<CompletionItem> = [], seen:Map<String, Bool> = [];
+		addInstanceMembers(service, receiver, prefix, result, seen);
+		if (result.length == 0)
+			return null;
+		sortCompletion(result);
+		LanguageService.tagResults(result, state);
+		return completionResult(result);
+	}
+
+	static function isSimpleIdentifier(name:String):Bool {
+		var bytes = name.utf8Bytes();
+		if (bytes.length == 0)
+			return false;
+		var first = bytes.get(0);
+		if (!((first >= "a".code && first <= "z".code) || (first >= "A".code && first <= "Z".code)
+			|| first == "_".code))
+			return false;
+		for (i in 1...bytes.length) {
+			var ch = bytes.get(i);
+			if (!((ch >= "a".code && ch <= "z".code) || (ch >= "A".code && ch <= "Z".code)
+				|| (ch >= "0".code && ch <= "9".code) || ch == "_".code))
+				return false;
+		}
+		return true;
+	}
+
 	public static function completeResult(service:LanguageService, path:String, position:Int,
 			?token:CancellationToken, allowPartialWorkspaceIndex:Bool = false):CompletionResult {
 		if (token != null)
@@ -49,30 +214,33 @@ class LanguageServiceCompletion {
 			semanticContext = model == null ? null : model.index.completionContext(position, qualifier);
 		var workspaceIndexIncomplete = false;
 		if (qualifier != null) {
-			if (semanticContext != null && semanticContext.receiver != null)
+			var hasReceiver = semanticContext != null && semanticContext.receiver != null;
+			if (hasReceiver && semanticContext != null && semanticContext.receiver != null)
 				addInstanceMembers(service, semanticContext.receiver, prefix, result, seen);
-			for (enumDecl in ast.enums)
-				if (enumDecl.name == qualifier) {
-					for (caseDecl in enumDecl.cases)
-						if (prefix.isEmpty() || caseDecl.name.startsWith(prefix))
-							addMember(caseDecl.name, "enumCase",
-								'${enumDecl.name}.${caseDecl.name}(${[for (param in caseDecl.params) (param.optional ? "?" : "") + LanguageService.typeName(param.type)].join(",")})',
-								prefix, result, seen);
-					// Its static methods, and its static variables, which its storage class keeps (`TypeStatics`).
-					addEnumMembers(state, ast, enumDecl, true, prefix, result, seen);
-					for (classDecl in ast.classes)
-						if (classDecl.name == compiler.semantic.TypeStatics.storageName(enumDecl.name))
-							addClassMembers(state, ast, classDecl, true, prefix, result, seen);
-				}
-			if (model != null)
-				for (symbol in service.compiler.semanticWorkspace.visibleSymbols(state, token)) {
-					if (symbol.kind != DeclarationKind.EnumCase)
-						continue;
-					var split = symbol.name.splitOnceLast(".");
-					if (split != null && !split.before.isEmpty()
-						&& LanguageService.sourceName(split.before) == qualifier)
-						addMember(split.after, "enumCase", symbol.name, prefix, result, seen);
-				}
+			if (!hasReceiver || result.length == 0) {
+				for (enumDecl in ast.enums)
+					if (enumDecl.name == qualifier) {
+						for (caseDecl in enumDecl.cases)
+							if (prefix.isEmpty() || caseDecl.name.startsWith(prefix))
+								addMember(caseDecl.name, "enumCase",
+									'${enumDecl.name}.${caseDecl.name}(${[for (param in caseDecl.params) (param.optional ? "?" : "") + LanguageService.typeName(param.type)].join(",")})',
+									prefix, result, seen);
+						// Its static methods, and its static variables, which its storage class keeps (`TypeStatics`).
+						addEnumMembers(state, ast, enumDecl, true, prefix, result, seen);
+						for (classDecl in ast.classes)
+							if (classDecl.name == compiler.semantic.TypeStatics.storageName(enumDecl.name))
+								addClassMembers(state, ast, classDecl, true, prefix, result, seen);
+					}
+				if (model != null)
+					for (symbol in service.compiler.semanticWorkspace.visibleSymbols(state, token)) {
+						if (symbol.kind != DeclarationKind.EnumCase)
+							continue;
+						var split = symbol.name.splitOnceLast(".");
+						if (split != null && !split.before.isEmpty()
+							&& LanguageService.sourceName(split.before) == qualifier)
+							addMember(split.after, "enumCase", symbol.name, prefix, result, seen);
+					}
+			}
 			if (semanticContext == null || semanticContext.receiver == null) {
 				var qualified = LanguageService.memberQualifier(state.source, position, true);
 				if (qualified != null) {

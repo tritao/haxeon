@@ -156,7 +156,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * The key of each declaration's function, and of those whose signature the source leaves, in part, to their bodies (a result or
 	 * an argument without a type): the only signatures typed here, and the only signature reads that are recorded.
 	 */
-	final keys:DeclarationKeys;
+	public final keys:DeclarationKeys;
 	var session:Null<TypingSession>;
 	var typing:Null<DeclarationTyping>;
 	var program:Null<compiler.syntax.Ast.AstProgram>;
@@ -228,7 +228,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 			defaultValueType:Null<DefaultValueType>,
 			?session:TypingSession,
 			?typing:DeclarationTyping, ?moduleKeys:Array<ModuleDeclarationKeys>, check:Bool = false,
-			?workerParent:DeclarationTypeTable) {
+			?workerParent:DeclarationTypeTable, ?cachedKeys:DeclarationKeys) {
 		this.declared = declared;
 		this.defaultValueType = defaultValueType;
 		this.session = session;
@@ -245,6 +245,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 			: (semantic != null ? semantic.declarations.classes
 			: throw new InternalError("DeclarationTypeTable requires semantic program"));
 		this.keys = workerParent != null ? workerParent.keys.workerClone()
+			: cachedKeys != null ? cachedKeys
 			: new DeclarationKeys(semantic != null
 			? semantic : throw new InternalError("DeclarationTypeTable requires semantic program"),
 			moduleKeys == null ? [] : moduleKeys);

@@ -2455,6 +2455,21 @@ class SemanticAssembly {
 		return result;
 	}
 
+	/** Canonicalizes one module on demand for incremental editor paths, reusing `programNames` and `nameIndex`. */
+	public static function canonicalizeSingleModule(name:String, ast:AstProgram, importedTypes:Map<String, String>,
+			packageTypes:Null<Array<Map<String, String>>>,
+			leftOut:Array<compiler.semantic.TargetOnly.LeftOutDeclaration>, revision:Int,
+			programNames:ProgramNames, nameIndex:ProgramNameIndex, aliasRevision:Int):CanonicalModule
+		return canonicalizeModule({
+			name: name,
+			ast: ast,
+			importedTypes: importedTypes,
+			packageTypes: packageTypes,
+			weight: 0,
+			leftOut: leftOut,
+			revision: revision
+		}, programNames, nameIndex, aliasRevision);
+
 	/** Canonicalizes one module into worker-local arrays; reads only immutable `programNames` and `nameIndex` tables. */
 	static function canonicalizeModule(job:CanonicalModuleJob, programNames:ProgramNames,
 			nameIndex:ProgramNameIndex, aliasRevision:Int,

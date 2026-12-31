@@ -192,20 +192,8 @@ class LspFeatureHandlers {
 			document = query.document,
 			offset = query.start,
 			start = identifierStart(document.snapshot, offset);
-		// A served item comes with the import it adds, so it is not resolved again: its revision is the session's.
-		return query.answer(Completion, AnyAnalysis, served -> ({isIncomplete: served.incomplete == true,
-			items: [for (item in served.items ?? []) {
-				var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
-					item.sortText,
-					item.insertText);
-				if (item.edits.length > 0)
-					DynamicAccess.setField(result, "additionalTextEdits", [
-						for (edit in item.edits)
-							LspWire.textEdit(LspWire.servedRange(edit.range), edit.text)
-					]);
-				result;
-			}]}:Dynamic), (local, path) -> {
-			var completion = local.completeResult(path, offset.toInt(), token, protocol.documentSync.deferDiagnostics);
+		function formatLocal(local:LanguageService, path:String,
+				completion:compiler.service.LanguageService.CompletionResult):Dynamic
 			return ({isIncomplete: completion.isIncomplete,
 				items: [for (item in completion.items) {
 					var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
@@ -233,7 +221,30 @@ class LspFeatureHandlers {
 						});
 					result;
 				}]}:Dynamic);
-		});
+		var served = protocol.servedQuery(document, Completion, offset, offset, token);
+		if (served != null)
+			return ({isIncomplete: served.incomplete == true,
+				items: [for (item in served.items ?? []) {
+					var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
+						item.sortText,
+						item.insertText);
+					if (item.edits.length > 0)
+						DynamicAccess.setField(result, "additionalTextEdits", [
+							for (edit in item.edits)
+								LspWire.textEdit(LspWire.servedRange(edit.range), edit.text)
+						]);
+					result;
+				}]}:Dynamic);
+		var path = protocol.compilerPath(document),
+			local = protocol.localService();
+		if (trigger == "." || LanguageService.memberQualifier(document.snapshot, offset.toInt()) != null) {
+			var fast = local.tryFastDotComplete(path, offset.toInt(), token);
+			if (fast != null)
+				return formatLocal(local, path, fast);
+		}
+		protocol.ensureAnalyzed(document, token);
+		return formatLocal(local, path,
+			local.completeResult(path, offset.toInt(), token, protocol.documentSync.deferDiagnostics));
 	}
 
 	/** A completion item that replaces the identifier from `start` to `offset` of `document`. */

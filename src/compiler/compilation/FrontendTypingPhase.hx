@@ -228,8 +228,18 @@ class FrontendTypingPhase {
 					if (!semantic.lifetimeGroups.exists(name))
 						semantic.lifetimeGroups.set(name, group);
 			} else {
+				var onlyCheckClasses:Null<Array<compiler.syntax.Ast.AstClass>> = null;
+				if (previousSemantic != null && keepsDeclarations && context.session != null && !reads.unitsOnly
+					&& semanticAssembly.invalidDeclarations != null) {
+					var again = declarationsTypedAgain(build);
+					onlyCheckClasses = [
+						for (cls in canonicalProgram.classes)
+							if (again.exists(cls.span.file.origin.path)) cls
+					];
+				}
 				var patched = previousSemantic != null && keepsDeclarations
-					? previousSemantic.patchClasses(canonicalProgram, leftOut, recordedChecks(build, reads)) : null;
+					? previousSemantic.patchClasses(canonicalProgram, leftOut, recordedChecks(build, reads),
+					onlyCheckClasses) : null;
 				if (patched != null) {
 					semantic = patched.semantic;
 					patchedSemantic = true;
