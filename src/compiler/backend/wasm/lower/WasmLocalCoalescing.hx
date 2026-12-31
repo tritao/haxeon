@@ -22,7 +22,7 @@ import std.memory.Arena;
  */
 class WasmLocalCoalescing {
 	/** A function with more locals than this keeps them: the interference matrix grows with their square. */
-	static inline final MAX_LOCALS = 8192;
+	public static inline final MAX_LOCALS = 8192;
 
 	/** Coalesces `locals`, those after the `parameters`, in the body of `scratch`, where it leaves the result; returns the locals. */
 	public static function run(scratch:WasmBodyScratch, locals:Array<WasmLocal>, parameters:Int):Array<WasmLocal> {
@@ -352,17 +352,16 @@ class WasmLocalCoalescing {
 		bits.set(index, bits.get(index) & ~mask);
 
 	/**
-	 * Fills `matrix`, zero, with one row of bits per local: the locals written while it is live, or live while it is
-	 * written.
+	 * The locals live where each block ends, one row of `words` words of bits per block, a bit per local after the
+	 * `parameters`; in `arena`.
 	 */
-	static function interferenceOf(body:Array<WasmInstruction>, flow:WasmControlFlow, parameters:Int, words:Int,
-			matrix:ArenaSlice<Int>, arena:Arena):Void {
+	public static function liveOutOf(body:Array<WasmInstruction>, flow:WasmControlFlow, parameters:Int, words:Int,
+			arena:Arena):ArenaSlice<Int> {
 		var blocks = flow.starts.length,
 			liveIn = arena.alloc<Int>(blocks * words),
 			liveOut = arena.alloc<Int>(blocks * words),
 			uses = arena.alloc<Int>(blocks * words),
-			defs = arena.alloc<Int>(blocks * words),
-			live = arena.alloc<Int>(words);
+			defs = arena.alloc<Int>(blocks * words);
 		liveIn.fill(0);
 		liveOut.fill(0);
 		uses.fill(0);
@@ -406,6 +405,20 @@ class WasmLocalCoalescing {
 				block--;
 			}
 		}
+		return liveOut;
+	}
+
+	/**
+	 * Fills `matrix`, zero, with one row of bits per local: the locals written while it is live, or live while it is
+	 * written.
+	 */
+	static function interferenceOf(body:Array<WasmInstruction>, flow:WasmControlFlow, parameters:Int, words:Int,
+			matrix:ArenaSlice<Int>, arena:Arena):Void {
+		var blocks = flow.starts.length,
+			liveOut = liveOutOf(body, flow, parameters, words, arena),
+			live = arena.alloc<Int>(words);
+		inline function local(index:Int):Int
+			return index - parameters;
 		for (block in 0...blocks) {
 			for (word in 0...words)
 				live.set(word, liveOut.get(block * words + word));

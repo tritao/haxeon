@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The host's two output paths under Node give the same bytes: whole lines to a print callback, and the guest's own bytes
-# to process.stdout and process.stderr without one. The program also checks Bytes get and set at both ends.
+# The host's output paths under Node give the same bytes: whole lines to a print callback, and the guest's own bytes to
+# process.stdout and process.stderr without one, or to the write and writeError sinks. The program also checks Bytes get
+# and set at both ends.
 set -euo pipefail
 
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
@@ -54,14 +55,16 @@ const fs = require("fs"), vm = require("vm");
 const [hostPath, modulePath, mode] = process.argv.slice(1);
 vm.runInThisContext(fs.readFileSync(hostPath, "utf8"), {filename: hostPath});
 const options = mode === "lines" ? {print: line => process.stdout.write(line + "\\n"),
-  printError: line => process.stderr.write(line + "\\n")} : {};
+  printError: line => process.stderr.write(line + "\\n")}
+  : mode === "sink" ? {print: () => { throw new Error("a byte sink takes the place of print"); },
+    write: bytes => fs.writeSync(1, bytes), writeError: bytes => fs.writeSync(2, bytes)} : {};
 HaxeonWasmHost.instantiate(new WebAssembly.Module(fs.readFileSync(modulePath)), options).then(({exports, flush}) => {
   process.exitCode = exports.main();
   flush();
 });
 `;
 for (const target of ["wasm32", "wasm-gc"])
-  for (const mode of ["lines", "bytes"]) {
+  for (const mode of ["lines", "bytes", "sink"]) {
     const run = childProcess.spawnSync(process.execPath,
       ["-e", runner, hostPath, `${directory}/${target}.wasm`, mode]);
     assert.strictEqual(run.status, 0, `${target} ${mode}: ${run.stderr}`);

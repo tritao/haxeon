@@ -133,6 +133,8 @@ var HaxeonWasmHost = (() => {
    *               guest's bytes go to process.stdout as they are written, neither decoded nor split into lines
    *   printError  receives each stderr line (default console.error, or process.stderr's bytes as with print); stream
    *               flush emits partial lines, and ends an unterminated one written as bytes
+   *   write       receives the bytes the guest writes to stdout as it writes them, instead of print's lines: a
+   *               synchronous sink for a program that writes much before it yields. writeError is stderr's
    *   args        the strings the guest's Sys.args() returns (default none); a wasm32 guest that reads them needs allocate
    *   wrap        optional (module, name, fn) => fn applied to each forwarded C function, e.g. to time calls
    *   allocate    optional size => address of shared memory for native arenas and host errors, with release(address);
@@ -141,8 +143,8 @@ var HaxeonWasmHost = (() => {
    * provide and flush() emits both streams' partial lines. Calling one of their functions throws runtime.wasm.HostError into the guest, which Haxe code catches
    * like its own exceptions; a guest without exceptions gets a JavaScript Error, which stops it.
    */
-  async function instantiate(source, {emscripten, memory, contract, print, printError, wrap = null,
-      args = [], allocate = emscripten && emscripten._malloc, release = emscripten && emscripten._free}) {
+  async function instantiate(source, {emscripten, memory, contract, print, printError, write, writeError,
+      wrap = null, args = [], allocate = emscripten && emscripten._malloc, release = emscripten && emscripten._free}) {
     const module = source instanceof WebAssembly.Module ? source
       : await WebAssembly.compileStreaming(source instanceof Response || source instanceof Promise ? source : fetch(source));
     const guestContract = memoryContract(module);
@@ -163,9 +165,10 @@ var HaxeonWasmHost = (() => {
       }
     }
     let exports = null;
-    // A stream with no line callback takes bytes where it can; `open` says its last byte did not end a line.
-    const streams = [print === undefined ? nodeStream("stdout") : null,
-      printError === undefined ? nodeStream("stderr") : null];
+    // A stream with a byte sink, or with no line callback, takes bytes where it can; `open` says its last byte did not
+    // end a line.
+    const streams = [write ?? (print === undefined ? nodeStream("stdout") : null),
+      writeError ?? (printError === undefined ? nodeStream("stderr") : null)];
     const open = [false, false];
     const pending = ["", ""], sinks = [print ?? (line => console.log(line)), printError ?? (line => console.error(line))];
     const decoder = new TextDecoder();
