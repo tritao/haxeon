@@ -2,6 +2,7 @@ import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.native.AotNinjaBuilder;
 import build.native.CMakeToolchain;
+import build.native.NativeCompilerSpec;
 import build.native.NativeFileOps;
 import build.native.NativeHxonCMake;
 import build.native.NativeHxonModel;
@@ -73,6 +74,7 @@ class NativeHxonPipelineMain {
 			testNativeHxonVariants(tmpRoot);
 			testStaticSymbols(tmpRoot);
 			testAotNinjaBuilder(tmpRoot);
+			testCMakeFlagParity(tmpRoot);
 			testNativeFileOps(tmpRoot);
 		} catch (error:Exception) {
 			removeTree(tmpRoot);
@@ -544,6 +546,87 @@ hxon = { target = "demo" }
 		expectContains(winRel, "deps = msvc", "msvc AOT uses deps = msvc");
 		expectContains(winRel, "/STACK:8388608", "msvc AOT sets 8MiB stack");
 		expectContains(winRel, "/WHOLEARCHIVE:", "msvc exports uses /WHOLEARCHIVE");
+	}
+
+	/**
+	 * `NativeCompilerSpec` repeats what `cmake/sdk/HaxeonTarget.cmake` says of a program compiled ahead of time, which the
+	 * Ninja builds cannot ask CMake for. Every statement setting one of those variables has to match, in the file's order.
+	 */
+	static function testCMakeFlagParity(tmpRoot:String):Void {
+		var cmake = HostFiles.readText(Paths.join([
+			Files.workingDirectory().toString(),
+			"cmake",
+			"sdk",
+			"HaxeonTarget.cmake"
+		]));
+		expectCMakeValues(cmake, "HAXEON_C_MODULE_OPTIONS", [
+			NativeCompilerSpec.AOT_MSVC_FLAGS,
+			NativeCompilerSpec.AOT_CLANG_CL_FLAGS,
+			NativeCompilerSpec.AOT_GNU_FLAGS,
+			NativeCompilerSpec.AOT_GCC_FLAGS,
+			NativeCompilerSpec.AOT_GCC_ARM64_FLAGS
+		]);
+		expectCMakeValues(cmake, "HAXEON_VM_SYSTEM_LIBRARIES", [
+			for (os in [TargetOs.Windows, TargetOs.MacOS, TargetOs.Linux])
+				NativeCompilerSpec.vmSystemLibraries(os)
+		]);
+
+		// What the stack capture and Haxe arithmetic rely on, which both files could lose together.
+		for (flag in ["-fwrapv", "-fno-strict-aliasing", "-fno-optimize-sibling-calls", "-ffp-contract=off"]) {
+			expect(NativeCompilerSpec.AOT_GNU_FLAGS.indexOf(flag) >= 0, 'AOT flags keep $flag');
+			expect(NativeCompilerSpec.AOT_CLANG_CL_FLAGS.indexOf("/clang:" + flag) >= 0, 'clang-cl flags keep $flag');
+		}
+
+		// And the builder passes them to the compiler.
+		var fakeSdk = Paths.join([tmpRoot, "fake-sdk"]),
+			arm64 = new Target(TargetOs.Linux, TargetArch.Arm64, TargetAbi.Gnu),
+			windows = new Target(TargetOs.Windows, TargetArch.X64, TargetAbi.Msvc);
+		HostFiles.createDirectory(Paths.join([fakeSdk, "lib", arm64.toString()]));
+		function generate(target:Target, compiler:String):String
+			return AotNinjaBuilder.generate({
+				sdk: fakeSdk,
+				target: target,
+				cSourcesDir: Paths.join([tmpRoot, "gen-c"]),
+				buildDir: Paths.join([tmpRoot, "aot-parity"]),
+				outputExecutable: Paths.join([tmpRoot, "aot-parity", "demo"]),
+				exports: false,
+				development: false,
+				compilerOverride: compiler
+			});
+		var gcc = generate(arm64, "gcc"),
+			clang = generate(arm64, "clang"),
+			clangCl = generate(windows, "clang-cl");
+		expectContains(gcc, NativeCompilerSpec.aotModuleFlags(false, false, TargetArch.Arm64).join(" "),
+			"GCC arm64 flags");
+		expectContains(gcc, "-fno-schedule-fusion", "GCC arm64 keeps fields apart");
+		expectContains(clang, NativeCompilerSpec.AOT_GNU_FLAGS.join(" "), "Clang flags");
+		expectNotContains(clang, "-fno-crossjumping", "Clang has no GCC flags");
+		expectContains(clangCl, NativeCompilerSpec.AOT_CLANG_CL_FLAGS.join(" "), "clang-cl flags");
+	}
+
+	/** Checks the words of each `set(name ...)` and `list(APPEND name ...)` of `cmake` against `expected`. */
+	static function expectCMakeValues(cmake:String, name:String, expected:Array<Array<String>>):Void {
+		var actual:Array<String> = [],
+			statement:Null<String> = null;
+		for (line in cmake.split("\n")) {
+			var text = line.trim();
+			for (opening in ['set($name ', 'list(APPEND $name '])
+				if (text.startsWith(opening)) {
+					statement = "";
+					text = text.removePrefix(opening);
+				}
+			if (statement == null)
+				continue;
+			statement += " " + text;
+			if (text.endsWith(")")) {
+				var words = statement.removeSuffix(")").replace('"-framework CoreServices"', "framework:CoreServices")
+					.replace("${CMAKE_DL_LIBS}", "dl");
+				actual.push([for (word in words.split(" ")) if (word != "") word].join(" "));
+				statement = null;
+			}
+		}
+		expectEqual(actual.join(" | "), [for (values in expected) values.join(" ")].join(" | "),
+			'$name in HaxeonTarget.cmake');
 	}
 
 	static function testNativeFileOps(tmpRoot:String):Void {
