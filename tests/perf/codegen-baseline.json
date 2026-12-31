@@ -19,7 +19,7 @@
 			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_numeric_hl_max_bytes": {
-			"value": 514,
+			"value": 461,
 			"tolerance": 0.05,
 			"why": "Encoded bytes of the largest single HL function in numeric; catches pathological inlining or lowering growth."
 		},
@@ -336,7 +336,7 @@
 			"why": "Exact single-threaded runtime heap allocations during collections runWorkload(1) via std.memory.Collector.allocations(); zero tolerance catches accidental boxing or temporary allocations."
 		},
 		"codegen_collections_alloc_bytes": {
-			"value": 39104,
+			"value": 38080,
 			"tolerance": 0.01,
 			"why": "Deterministic runtime heap bytes allocated during collections runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},

@@ -27,20 +27,19 @@
 			"why": "Median go-to-definition latency resolving across modules to `Report.hx` on warm .hx edits."
 		},
 		"lsp_hx_peak_rss_bytes": {
-			"value": 291600000,
+			"value": 241356800,
 			"tolerance": 0.12,
 			"why": "Peak resident set (VmHWM) of the .hx LSP process on the VM; gated loosely as JIT and collection timing move it."
 		},
 		"lsp_hx_steady_rss_bytes": {
-			"value": 208870000,
+			"value": 147386368,
 			"tolerance": 0.12,
 			"why": "Steady resident set (VmRSS) at the end of 10 warm .hx edits; catches unbounded RSS growth."
 		},
 		"lsp_hx_live_bytes": {
-			"value": 17511219,
+			"value": 12897485,
 			"tolerance": 0.03,
-			"why": "Deterministic GC heap live bytes after settled warm .hx edits (`HAXEON_PEAK_CENSUS=lsp-analyze-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines.",
-			"raise_reason": "Wave 104-6 (7418df062f) caches unchanged declarations across editor edits (+1.0 MB live to cut cold_ready -26% and signature_diag -31%)"
+			"why": "Deterministic GC heap live bytes after settled warm .hx edits (`HAXEON_PEAK_CENSUS=lsp-analyze-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines."
 		},
 		"lsp_hx_live_growth_bytes": {
 			"value": 0,
@@ -73,20 +72,19 @@
 			"why": "Median document formatting latency on the multi-file .hxon plan document."
 		},
 		"lsp_hxon_peak_rss_bytes": {
-			"value": 291000000,
+			"value": 242216960,
 			"tolerance": 0.12,
 			"why": "Peak resident set (VmHWM) of the zero-compiler .hxon LSP process on the VM."
 		},
 		"lsp_hxon_steady_rss_bytes": {
-			"value": 180010000,
+			"value": 130527232,
 			"tolerance": 0.12,
 			"why": "Steady resident set (VmRSS) at the end of 10 warm .hxon edits."
 		},
 		"lsp_hxon_live_bytes": {
-			"value": 2306867,
+			"value": 1572864,
 			"tolerance_abs": 314572,
-			"why": "Deterministic GC heap live bytes after settled warm .hxon edits (`HAXEON_PEAK_CENSUS=lsp-hxon-pull-done`, pages only). Stays under 2 MB because LspHxon never constructs LanguageService or loads stdlib; any accidental compiler initialization fails this gate.",
-			"raise_reason": "Wave 98-2 (c9fc483a75) added dedicated syntax and .hxon worker threads (+0.1 MB baseline)"
+			"why": "Deterministic GC heap live bytes after settled warm .hxon edits (`HAXEON_PEAK_CENSUS=lsp-hxon-pull-done`, pages only). Stays under 2 MB because LspHxon never constructs LanguageService or loads stdlib; any accidental compiler initialization fails this gate."
 		},
 		"lsp_hxon_live_growth_bytes": {
 			"value": 0,
@@ -104,7 +102,7 @@
 			"why": "Cold `LspMain` startup (initialize + didOpen + initial pull diagnostics delegated to the active check session) on the app + haxeon-ui workspace."
 		},
 		"lsp_ui_edit_diagnostics_ms": {
-			"value": 80.0,
+			"value": 18.86,
 			"tolerance": 0.5,
 			"why": "Median incremental didChange -> delegated pull diagnostics latency across warm Main.hx body edits in the shared app + haxeon-ui check session."
 		},
@@ -155,7 +153,7 @@
 			"why": "Steady resident set (VmRSS) of the shared `CompilerServer` check-session process at the end of interleaved warm edits."
 		},
 		"lsp_ui_server_live_bytes": {
-			"value": 185283379,
+			"value": 169659597,
 			"tolerance": 0.03,
 			"why": "Deterministic GC heap live bytes of the shared `CompilerServer` after settled interleaved LSP + `haxeon check` edits (`HAXEON_PEAK_CENSUS=request-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines."
 		},

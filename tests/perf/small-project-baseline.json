@@ -8,7 +8,7 @@
 			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
 		},
 		"vm_build_allocated_bytes": {
-			"value": 71438960,
+			"value": 63101824,
 			"tolerance": 0.02,
 			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project."
 		},
@@ -19,7 +19,7 @@
 			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
 		},
 		"vm_check_allocated_bytes": {
-			"value": 39109392,
+			"value": 32559888,
 			"tolerance": 0.02,
 			"why": "What the compile server on the VM allocated for the check: deterministic for a given compiler and project."
 		},
@@ -35,7 +35,7 @@
 			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed."
 		},
 		"aot_build_allocated_bytes": {
-			"value": 71371392,
+			"value": 63343888,
 			"tolerance": 0.02,
 			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project."
 		},
@@ -45,7 +45,7 @@
 			"why": "As aot_build_instructions, for a check, which types the project without writing a module."
 		},
 		"aot_check_allocated_bytes": {
-			"value": 39075272,
+			"value": 32618744,
 			"tolerance": 0.02,
 			"why": "What the compile server with haxeon-aot allocated for the check: deterministic for a given compiler and project."
 		},

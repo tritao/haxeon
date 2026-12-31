@@ -22,7 +22,7 @@
 			"why": "The edited function and what is typed with it, as in a warm session: a restart must not widen an edit. Deterministic."
 		},
 		"restarted_idle_rss_bytes": {
-			"value": 409350144,
+			"value": 359837696,
 			"tolerance": 0.08,
 			"why": "The restarted server's resident set once it has been idle for its pause: the store written, the heap compacted and the store's mapped segments evicted (MADV_DONTNEED). Those segments were about 95 MB of it before the pause, so a pause that keeps them fails; runs agree to about 2%."
 		},
@@ -42,7 +42,7 @@
 			"why": "The C files whose content a one-file body edit of the program as C changes, added and removed ones too: the edited module's and build_id.c, which holds the build's id. Each one more is a file the C compiler compiles again on every edit, so there is no slack."
 		},
 		"hlc_body_edit_allocated_bytes": {
-			"value": 103604512,
+			"value": 23694896,
 			"tolerance": 0.03,
 			"why": "What the server allocates for that edit (its worker allocations), which emits the C of the whole program and writes what changed. Deterministic to about half a percent."
 		},
@@ -57,7 +57,7 @@
 			"why": "The edited function and what is typed with it: the target does not widen an edit. Deterministic."
 		},
 		"wasm_gc_body_edit_allocated_bytes": {
-			"value": 216835600,
+			"value": 142202576,
 			"tolerance": 0.03,
 			"why": "What the server allocates for a one-file body edit of the program as a Wasm-GC module (its worker allocations). Deterministic to about half a percent."
 		},

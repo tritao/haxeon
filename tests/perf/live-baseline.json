@@ -43,10 +43,9 @@
 			"why": "The edited function, its callers and the adapter: deterministic."
 		},
 		"aot_small_server_live_bytes": {
-			"value": 12792627,
+			"value": 9332326,
 			"tolerance_abs": 262144,
-			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The slack is two and a half of those steps.",
-			"raise_reason": "Wave 100-4 (228a75ae7b) flat IntColumn/NameIndex tables before idle ColdArena pause (+0.84 MB on tiny project while cutting aot_ui -1.8 MB and idle_server_live_bytes -28%)"
+			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The slack is two and a half of those steps."
 		},
 		"aot_small_server_live_growth_bytes": {
 			"value": 0,
