@@ -21,6 +21,7 @@ import platform.HostFiles;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
 import runtime.DynamicAccess;
+import std.fs.Files;
 import std.fs.Path;
 import std.text.StringBuilder;
 import workspace.SourceFiles;
@@ -46,6 +47,9 @@ import workspace.WorkspaceFiles;
  * `--workspace FILE` lints a whole workspace in one pass: every `.hx` file below the workspace file's directory but those its
  * `[lint]` `exclude` and `excludeFiles` leave out (`workspace.WorkspaceFiles`), each as if it were named here, with every manifest of the
  * workspace given with `--manifest`. `[lint.excludeFilesByRule]` takes single rules from the files it lists. PATHs then narrow the pass to the files they name or hold.
+ *
+ * The rule `boundaries` checks the `[[boundaries]]` of each linted file's haxeon.toml (`BoundaryLint`). It runs unless `--only`
+ * leaves it out or `--exclude` names it, and `--only boundaries` with no PATHs checks the project of the current directory.
  *
  * `--only` takes rules of any kinds together: `run` gives each to the pass that checks it (files, manifests and packages, or
  * whole projects) and returns 1 when any pass found something.
@@ -114,7 +118,10 @@ class LintCommand {
 
 	/** The rules `--only` selects; the typed ones run only when it names them. */
 	static function rulesList():String
-		return LintManifest.FILE_RULES.concat(LintManifest.WORKSPACE_RULES).join(", ");
+		return LintManifest.FILE_RULES.concat(LintManifest.WORKSPACE_RULES).concat([BOUNDARIES]).join(", ");
+
+	/** The rule of `[[boundaries]]`, which is a manifest's and not a file's, so no rule group and no `[lint]` table names it. */
+	public static inline final BOUNDARIES = "boundaries";
 
 	static final WORKSPACE_TYPED_RULES = compiler.driver.CompilerServerProtocol.PROJECT_LINT_RULES;
 
@@ -163,7 +170,9 @@ class LintCommand {
 				hasOnly = true;
 				for (part in splitRuleList("--only", arguments[index++])) {
 					onlyTokens.push(part);
-					if (LintManifest.WORKSPACE_RULES.indexOf(part) >= 0) {
+					if (part == BOUNDARIES)
+						onlyRules.set(part, true);
+					else if (LintManifest.WORKSPACE_RULES.indexOf(part) >= 0) {
 						hasWorkspaceRule = true;
 						workspaceRules.set(part, true);
 					} else {
@@ -179,6 +188,10 @@ class LintCommand {
 					throw new UsageError('Option "--exclude" requires a rule or group (groups: $GROUPS; rules: ${rulesList()})');
 				hasExclude = true;
 				for (part in splitRuleList("--exclude", arguments[index++])) {
+					if (part == BOUNDARIES) {
+						excludedRules.set(part, true);
+						continue;
+					}
 					var expanded = LintManifest.expandRuleOrGroup(part);
 					if (expanded == null)
 						throw new UsageError('Unknown lint rule or group "$part" (groups: $GROUPS; rules: ${rulesList()})');
@@ -207,7 +220,7 @@ class LintCommand {
 			&& lintsWorkspaceFiles(all || hasOnly, onlyTokens)) {
 			var files = WorkspaceFiles.load(workspace, policy);
 			return lintFiles(files.sources(paths), files.manifests(),
-				all ? ruleMap(LintManifest.expandRuleOrGroup("all") ?? []) : hasOnly ? onlyRules : null, excludedRules,
+				all ? allRules() : hasOnly ? onlyRules : null, excludedRules,
 				fix,
 				standardLibrary, typedRules, files.excludedRules,
 				workspaceTypedRules == null ? null : projectRunner(workspace, policy, files, workspaceTypedRules),
@@ -262,8 +275,16 @@ class LintCommand {
 		}
 		if (policy != null)
 			throw new UsageError('Option "--layering" requires "--workspace FILE"');
-		if (paths.length == 0)
+		if (paths.length == 0) {
+			if (pinWire == null && !fix && !all && manifests.length == 0 && onlyTokens.length == 1
+				&& onlyTokens[0] == BOUNDARIES && !excludedRules.exists(BOUNDARIES))
+				return lintBoundaries([nearestManifest(Paths.join([
+					Files.workingDirectory().toString(),
+					PackageManifest.TOML_NAME
+				]))],
+					typedRules, true);
 			throw new UsageError("haxeon lint requires at least one file");
+		}
 		if (pinWire != null) {
 			if (!fix || paths.length != 1 || hasOnly || all || hasExclude || manifests.length != 0)
 				throw new UsageError("Usage: haxeon lint --fix --pin-wire TYPE FILE");
@@ -272,7 +293,7 @@ class LintCommand {
 		}
 
 		return lintFiles(SourceFiles.expand(paths), [for (manifest in manifests) SourceFiles.requireFile(manifest)],
-			all ? ruleMap(LintManifest.expandRuleOrGroup("all") ?? []) : hasOnly ? onlyRules : null, excludedRules, fix,
+			all ? allRules() : hasOnly ? onlyRules : null, excludedRules, fix,
 			standardLibrary, typedRules);
 	}
 
@@ -351,6 +372,7 @@ class LintCommand {
 			?excludedFor:(path:String) -> Array<String>,
 			?projectRules:ProjectRunner, ?sharedRules:(rule:String, files:Array<String>) -> Null<Int>,
 			?startRules:(rules:Array<PlannedRule>) -> Void):Int {
+		var boundaries = (cliSelected == null || cliSelected.exists(BOUNDARIES)) && !excludedRules.exists(BOUNDARIES);
 		if (cliSelected != null)
 			for (excluded in excludedRules.keys())
 				cliSelected.remove(excluded);
@@ -488,11 +510,40 @@ class LintCommand {
 			if (status != 0)
 				typedStatus = 1;
 		}
+		// After the fixes, which can remove the import a boundary was broken by.
+		if (boundaries
+			&& lintBoundaries([for (path in files) nearestManifest(path)], typedRules,
+			cliSelected != null && singleRule(cliSelected) == BOUNDARIES) != 0)
+			typedStatus = 1;
 		if (typedStatus != 0)
 			return 1;
 		if (fix)
 			return unfixableFound > 0 ? 1 : 0;
 		return found > 0 ? 1 : 0;
+	}
+
+	/**
+	 * Checks the `[[boundaries]]` of each of `manifests` that declares any, and returns 1 when one is broken. `required` when
+	 * the command asks for nothing else: it then fails if none declares one.
+	 */
+	static function lintBoundaries(manifests:Array<Null<String>>,
+			typedRules:Null<(rule:String, files:Array<String>, fix:Bool) -> Int>, required:Bool):Int {
+		var declaring:Array<String> = [], seen:Map<String, Bool> = [];
+		for (manifest in manifests) {
+			if (manifest == null || seen.exists(manifest))
+				continue;
+			seen.set(manifest, true);
+			if (PackageManifest.parseBoundaries(manifest, HostFiles.readText(manifest)).length > 0)
+				declaring.push(manifest);
+		}
+		if (declaring.length == 0) {
+			if (required)
+				throw new UsageError("haxeon lint --only boundaries: no [[boundaries]] in the haxeon.toml of what is linted");
+			return 0;
+		}
+		if (typedRules == null)
+			throw new InternalError('Rule "$BOUNDARIES" needs the typed lint tool');
+		return runTyped(typedRules, BOUNDARIES, declaring, false);
 	}
 
 	/** The most characters of file paths one typed run is given: its process takes them as arguments, which Windows limits to 32767. */
@@ -524,6 +575,10 @@ class LintCommand {
 			batches.push(batch);
 		return batches;
 	}
+
+	/** What `--all` selects. */
+	static function allRules():Map<String, Bool>
+		return ruleMap((LintManifest.expandRuleOrGroup("all") ?? []).concat([BOUNDARIES]));
 
 	static function splitRuleList(option:String, raw:String):Array<String> {
 		var parts = raw.split(",");

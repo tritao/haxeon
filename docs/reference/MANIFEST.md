@@ -212,6 +212,30 @@ its code. `haxeon build -W` and `haxeon check -W` apply after the setting ([Buil
 `@:noWarning` on a type, field or function silences warnings inside it ([LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md)). A
 level changes only what is reported: the build makes the same output, and a change of levels compiles nothing again.
 
+### Module boundaries
+
+Each `[[boundaries]]` table says what a set of modules may not reach, through any chain of imports.
+[`haxeon lint`](cli/test-quality.md#module-boundaries) checks them.
+
+```toml
+[[boundaries]]
+name = "core"
+roots = ["game.core.*"]
+deny = ["game.render.*", "game.net.Socket"]
+allow = ["game.render.Color"]
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `name` | string | What a finding calls the boundary; unique in the manifest. |
+| `roots` | strings | The modules checked, with everything they depend on. At least one. |
+| `deny` | strings | What they may not reach. At least one. |
+| `allow` | strings | Exceptions to `deny`. Each must match a denied module that is reached. |
+
+An entry of `roots`, `deny` or `allow` is a module's name (`game.net.Socket`) or `package.*`, every module below that package.
+A `package.*` in `roots` ranges over the modules of the project and its dependencies; name a standard library module in full.
+Boundaries are the manifest's own: a workspace's `[defaults]` and a package's dependencies add none.
+
 ## How commands find the manifest
 
 A command run in a directory uses that directory's manifest. `--project PATH` names a manifest file or a directory holding

@@ -517,6 +517,7 @@ class CliHelp {
 			"       haxeon lint --only " + LintManifest.WORKSPACE_RULES.join("|")
 				+ "[,...] --workspace FILE [--layering FILE]",
 			"       haxeon lint --only TYPED_RULE[,...] [--exclude RULE[,...]] --workspace FILE [--layering FILE] [PATH...]",
+			"       haxeon lint --only boundaries",
 			"",
 			"  --fix                        Apply safe automatic fixes for active fixable rules; report-only rules",
 			"                               still report remaining findings. Fixable rules:"
@@ -542,6 +543,8 @@ class CliHelp {
 			"                                 ", LintManifest.STRICT_RULES));
 		lines = lines.concat(wrapRuleList("                               opt-in: ",
 			"                                 ", LintManifest.OPT_IN_RULES.concat(LintManifest.WORKSPACE_RULES)));
+		lines.push("                               boundaries: the [[boundaries]] of each linted file's haxeon.toml. It runs");
+		lines.push("                               unless --only leaves it out; with no FILE, for the current directory's project");
 		lines.push("  --exclude RULE[,RULE...]     Remove named rules or groups from the selected set (repeatable)");
 		lines = lines.concat(wrapWords("  --no-server                  ", "                               ",
 			"Run " + formatEnglishList(CompilerServerProtocol.LINT_RULES)

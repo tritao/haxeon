@@ -328,6 +328,22 @@ specializations is, and a method when an override of it is. Interface and enum
 methods and extern/native functions are not named. It exits with 1 when it names
 a function or a program does not type, and has no `--fix`.
 
+### Module boundaries
+
+`haxeon lint` checks the [`[[boundaries]]`](../MANIFEST.md#module-boundaries) of the nearest `haxeon.toml` of the files it lints
+(rule `boundaries`), once per project, whichever of its files are named. It types the program of the boundaries' roots for the
+manifest's `target`, without generating code, and reports each denied module they reach with a shortest chain of imports:
+
+```text
+haxeon.toml: boundary "core" reaches game.net.Socket:
+    game.core.World -> game.core.Sync -> game.net.Socket
+```
+
+Only the first five are written out per boundary. It also reports an `allow` entry that matches nothing denied, so that the
+list only shrinks, a `package.*` root that matches no module, and a program that does not type, whose imports it cannot vouch
+for. It runs beside the other rules unless `--only` leaves it out or `--exclude boundaries` names it, has no `--fix`, and is not
+part of a rule group or `[lint]`. `haxeon lint --only boundaries`, with no file, checks the project of the current directory.
+
 `haxeon lint --workspace FILE` lints a whole workspace in one pass: every `.hx` file below the workspace file's directory, each
 with the rules of its nearest `haxeon.toml`, which include those of the workspace's `[defaults.lint]`. Imports resolve as if every
 `haxeon*.toml` of the workspace were given with `--manifest`. `--only`, `--all`, `--exclude` and `--fix` work as they do for

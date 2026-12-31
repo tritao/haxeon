@@ -489,6 +489,7 @@ class TestCatalog {
 		"LayeringMain",
 		"CompilerStaticsMain",
 		"LintProjectRootsMain",
+		"LintBoundariesMain",
 		"LintRedundantArgumentNameMain",
 		"LintFixNonAsciiMain",
 		"LintFunctionLambdaMain",

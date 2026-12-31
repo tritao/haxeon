@@ -1070,7 +1070,7 @@ class PackageManifest {
 		"dependencies", "patch", "native", "nativeFeatures", "nativeVariants",
 		"ffi",
 		"generate",
-		"test",
+		"test", "boundaries",
 		"format", "lint", "compatibility", "publish", "instrument", "shaderVariants"
 	];
 
@@ -1151,6 +1151,8 @@ class PackageManifest {
 		}
 		// Only a workspace reads it (`WorkspaceMembers`), but a mistake in it is one of this manifest.
 		TestManifest.parse(raw, path);
+		// Only `haxeon lint` reads them.
+		parseBoundaryTables(raw, path);
 		var nativeData = raw.optionalObject("native"),
 			native:Null<NativeManifest> = null;
 		if (nativeData != null) {
@@ -1485,6 +1487,50 @@ class PackageManifest {
 		if (inherited != null)
 			enable = inherited.concat([for (name in enable) if (inherited.indexOf(name) < 0) name]);
 		return new LintManifest(preset, enable, disable, allowUnusedDependencies, allowUndeclaredDependencies);
+	}
+
+	/** Parses and validates only the module boundaries of a manifest file: its `[[boundaries]]`. */
+	public static function parseBoundaries(path:String, content:String):Array<ModuleBoundary>
+		return parseBoundaryTables(ManifestObject.of(decode(path, content), path), path);
+
+	static function parseBoundaryTables(raw:ManifestObject, path:String):Array<ModuleBoundary> {
+		var declared:Dynamic = raw.rawField("boundaries");
+		if (declared == null)
+			return [];
+		if (!(declared is Array))
+			throw new UsageError('$path "boundaries" must be an array of tables, as [[boundaries]]');
+		var boundaries:Array<ModuleBoundary> = [], names:Map<String, Bool> = [], entries:Array<Dynamic> = cast declared;
+		for (index in 0...entries.length) {
+			var context = '$path boundaries[$index]',
+				found = ManifestObject.tryOf(entries[index], context);
+			if (found == null)
+				throw new UsageError('$context must be a table');
+			final table:ManifestObject = found;
+			for (key in table.keys())
+				if (key != "name" && key != "roots" && key != "deny" && key != "allow")
+					throw new UsageError('$context has unknown setting "$key" (known: name, roots, deny, allow)');
+			var name:Dynamic = table.rawField("name");
+			if (!(name is String) || (cast name:String).isEmpty())
+				throw new UsageError('$context requires a non-empty "name" string');
+			var label:String = cast name;
+			if (names.exists(label))
+				throw new UsageError('$path "boundaries" declares duplicate boundary name "$label"');
+			names.set(label, true);
+			function patterns(field:String, required:Bool):Array<String> {
+				var values = try table.stringArray(field, []) catch (error:InternalError) {
+					throw new UsageError(error.message);
+				};
+				if (required && values.length == 0)
+					throw new UsageError('$context requires a non-empty "$field" array');
+				for (value in values)
+					if (!ModuleBoundary.isPattern(value))
+						throw new UsageError('$context "$field" entry "$value" is not a module name or "package.*"');
+				return values;
+			}
+			boundaries.push(new ModuleBoundary(label, patterns("roots", true), patterns("deny", true),
+				patterns("allow", false)));
+		}
+		return boundaries;
 	}
 
 	/** The `[package]` table, named by the manifest's path in errors, or null when it is left out. */

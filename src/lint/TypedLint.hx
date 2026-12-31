@@ -235,6 +235,9 @@ class TypedLint {
 	 */
 	public static function run(rule:String, paths:Array<String>, base:String, stdlib:String = "stdlib",
 			fix = false):Int {
+		// Its "files" are the manifests that declare the boundaries.
+		if (rule == LintCommand.BOUNDARIES)
+			return BoundaryLint.run(paths, base, stdlib);
 		if (rule == "function-lambda")
 			return fixFunctionLambdas(paths, base, stdlib);
 		if (rule == "missing-import" && fix)
@@ -606,6 +609,7 @@ class TypedLint {
 	}
 
 	/** Derives the relative path, source text, and compiler module identity for `absPath` within `pkg`. */
+	@:allow(lint.BoundaryLint)
 	static function projectFileInfo(absPath:String, pkg:ResolvedPackage, isRoot:Bool,
 			?packageRoots:Array<project.CompilerInputs.PackageSourceRoot>, ?entry:String,
 			?fileCache:Map<String, String>):{
