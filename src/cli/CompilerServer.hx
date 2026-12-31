@@ -247,6 +247,8 @@ class CompilerServer {
 									? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
 							request = parsed;
 							live = live || parsed.live;
+							if (firstBuild && !once && !parsed.noOutput)
+								ProcessMemory.beforeFirstBuild();
 							var served = compileConnected(null, parsed, session);
 							built = parsed;
 							// Nobody waits on a background compile: its module is written before its history is recorded.
@@ -267,6 +269,8 @@ class CompilerServer {
 								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
 							request = parsed;
 							live = live || parsed.live;
+							if (firstBuild && !once && !parsed.noOutput)
+								ProcessMemory.beforeFirstBuild();
 							var served = compileConnected(client, parsed, session);
 							built = parsed;
 							afterReply = served.afterReply;
