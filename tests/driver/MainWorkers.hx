@@ -5,8 +5,9 @@ import runtime.SystemRandom;
 import std.Exception;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
-import std.io.Reader;
+import std.io.IoError;
 import std.process.Child;
+import std.process.ChildOutput;
 import std.thread.Mutex;
 import std.thread.Semaphore;
 import std.thread.Thread;
@@ -24,24 +25,51 @@ private typedef StreamAnswer = {
 	var ended:Bool;
 }
 
-/** One of a worker's output streams, read all the time so the worker never blocks on a full pipe, and split at its answers. */
+/**
+ * One of a worker's output streams, read all the time so the worker never blocks on a full pipe, and split at its answers.
+ * The thread that reads it uses the worker's process, so `stop` it before closing that.
+ */
 private class AnswerStream {
+	/** How long a read waits before it looks whether `stop` was called. */
+	static inline final STOP_CHECK_SECONDS = 0.05;
+
 	final token:Bytes;
 	final answers:Array<StreamAnswer> = [];
 	final lock = new Mutex();
 	final answered = new Semaphore();
 	var unanswered = new BytesBuffer();
+	var stopping = false;
+	final reader:Thread<Void>;
 
-	public function new(input:Reader, token:String) {
+	public function new(input:ChildOutput, token:String) {
 		this.token = Bytes.ofString(token);
-		Thread.spawn("test", () -> read(input));
+		reader = Thread.spawn("test", () -> read(input));
 	}
 
-	function read(input:Reader):Void {
+	/**
+	 * Ends the thread that reads the stream, and returns once it has. The stream need not have ended: a process the worker
+	 * started may still hold it open.
+	 */
+	public function stop():Void {
+		lock.acquire();
+		stopping = true;
+		lock.release();
+		reader.join();
+	}
+
+	function stopRequested():Bool {
+		lock.acquire();
+		var requested = stopping;
+		lock.release();
+		return requested;
+	}
+
+	function read(input:ChildOutput):Void {
 		var chunk = Bytes.alloc(1 << 14), held = Bytes.alloc(0);
-		while (true) {
-			var count = switch input.read(chunk) {
+		while (!stopRequested()) {
+			var count = switch input.readWithin(STOP_CHECK_SECONDS, chunk) {
 				case Ok(got): got;
+				case Err(IoError.TimedOut): continue;
 				case Err(_): 0;
 			}
 			if (count == 0)
@@ -132,8 +160,10 @@ private class MainWorker {
 		directory = made;
 		process = NamedMains.start(NamedMains.WORKER,
 			() -> made == null ? ProcessStatus.start(hl, [program]) : made.start([hl, program]));
-		stdout = new AnswerStream(ProcessStatus.output(process), token);
-		stderr = new AnswerStream(ProcessStatus.errors(process), token);
+		stdout = new AnswerStream(process.stdout ?? throw new Exception("The worker's standard output is not piped"),
+			token);
+		stderr = new AnswerStream(process.stderr ?? throw new Exception("The worker's standard error is not piped"),
+			token);
 		send(token);
 	}
 
@@ -172,12 +202,13 @@ private class MainWorker {
 
 	/** Ends the process, which exits once its input ends, and removes its directory. */
 	public function close():Void {
-		if (usable) {
-			process.stdin?.close();
-			if (stdout.next(Clock.unixTime() + 10) == null)
-				process.kill();
-		} else
+		// `wait` closes the input; a worker that does not exit in time is killed by closing its process.
+		if (usable)
+			_ = process.wait(10);
+		else
 			process.kill();
+		stdout.stop();
+		stderr.stop();
 		process.close();
 		directory?.remove();
 	}
