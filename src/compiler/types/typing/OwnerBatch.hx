@@ -179,6 +179,10 @@ private class OwnerWorker {
 				member.utf8Bytes().drop(request.name.byteLength() + 1))
 				: null).typed;
 			work.uses = usesOf(session, typed);
+			// A settled batch brings all its type uses to registration. Otherwise the drain reads the bodies again.
+			if (typer.assembler.discardBodies && work.uses != null)
+				for (method in typed.methods)
+					TypedProgramAssembler.keepReaches(method);
 			work.typed = typed;
 		} catch (error:Exception) {
 			failed = true;

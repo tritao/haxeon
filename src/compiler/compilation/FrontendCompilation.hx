@@ -708,15 +708,17 @@ class FrontendCompilation {
 				+ (context.parseBytes - build.parseBytesAtStart));
 		assembleSemantics(build);
 		PeakProbe.mark("semantic-assembly-done");
-		var retention = context.retentionPolicy(lowerToIr, build.indexSemantics);
+		var retention = BuildRetentionPolicy.forFrontend(context, lowerToIr, build.indexSemantics, build.names);
 		if (retention.releaseParsesAfterAssembly) {
 			context.state.releaseParses();
 			context.moduleAnalyzer.releaseLookupParses();
 		}
-		FrontendTypingPhase.typeProgram(build);
+		// Typing is the last substantial phase of a diagnostics-only check. Reclaim the parses before
+		// it allocates bodies, while there is still work that can reuse their pages.
+		if (retention.discardTypedBodies)
+			context.endPhase("semantic-assembly");
+		FrontendTypingPhase.typeProgram(build, retention);
 		PeakProbe.mark("type-program-done");
-		// A compile that keeps no session (or a one-shot store build that never compiles again in this process) lowers the typed
-		// program alone: syntax bodies are dead once typing ends, so their owners release them before typing's collection.
 		context.state.keepLifetimeGroups();
 		if (retention.releaseBodiesAfterTyping) {
 			SemanticAssembly.releaseBodies(build.semanticAssembly);
@@ -728,13 +730,34 @@ class FrontendCompilation {
 				releaseTypedMetadata(build.typedNew);
 			}
 		}
-		// Typing ends here: its scopes, flow facts and resolutions are dead, and publication lowers the typed program it left.
-		context.endPhase("typing");
+		// Parallel safety can read every body. Once it has run, warnings and lint use the facts recorded by typing.
+		if (retention.discardTypedBodies) {
+			for (fn in build.typed().functions)
+				compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
+			compiler.core.Parallel.releaseWorkers();
+		} else
+			context.endPhase("typing");
 		TypingWarnings.publish(context, build.names, build.typed(), rollbackModules,
 			build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);
 		FrontendTypingPhase.rebuildSemanticIndex(build,
 			build.indexSemantics ? FrontendTypingPhase.typedFieldTypes(build) : null);
 		PeakProbe.mark("semantic-index-done");
+		if (retention.discardTypedBodies) {
+			// No session or audit reads module units. Report the same invalidated functions as publishFunctions.
+			var invalidated = build.semanticAssembly.invalidated;
+			for (fn in build.typed().functions)
+				if (invalidated.exists(fn.name) || (fn.origin != null && invalidated.exists(fn.origin)))
+					build.retyped.push(fn.name);
+			build.retyped = uniqueSorted(build.retyped);
+			var end = AllocationMeter.sample();
+			build.allocationAfterObjects = build.allocationAfterFunctions = build.allocationAfterIndexPublication = end;
+			build.allocationBeforeModulePrune = build.allocationAfterModulePrune = build.allocationAfterPrune = end;
+			build.irGenerationDoneAt = now();
+			reportStages(build);
+			finishTyping(build);
+			checkCancelled(token);
+			return {result: result(build, null, build.typingLoweringDoneAt, null, null), build: null};
+		}
 		if (lowerToIr || !context.analysisOnly)
 			FrontendIrAssemblyPhase.publishObjects(build);
 		else

@@ -14,6 +14,7 @@ class BuildRetentionPolicyMain {
 		exhaustive();
 		scenarios();
 		contextWiring();
+		checkRetention();
 		println("PASS: BuildRetentionPolicy invariants, build modes, and CompilationContext wiring hold");
 	}
 
@@ -120,6 +121,36 @@ class BuildRetentionPolicyMain {
 		expect(!oneShotWasm.releaseGeneratedIrBeforePipeline && oneShotWasm.releasePipelineTablesAfterAssemble
 			&& oneShotWasm.releaseCachedBeforeTargetPasses,
 			"one-shot Wasm build keeps generated IR for fingerprints then releases before target passes");
+	}
+
+	static function checkRetention():Void {
+		for (mode in ["check", "session", "bodies", "description", "index", "audit"]) {
+			var compiler = new Compiler("stdlib");
+			compiler.options = new CompileOptions({keepSession: mode == "session"});
+			var mark = mode == "audit" ? "@:noGc " : "";
+			compiler.update("Main.hx", mark + "function value():Int return 1; "
+				+ '@:nullSafety(Off) function main():Int { var unset; var m = ["a" => value()]; return m.get("a") + 1; }');
+			var result = compiler.analyze("Main", null, {
+				requireEntry: true,
+				fastCheck: true,
+				indexSemantics: mode == "index",
+				readsBodies: mode == "bodies",
+				describesDeclarations: mode == "description",
+				auditsNoGc: true
+			});
+			var module = compiler.modules.get("Main"), program = compiler.state.lastTypedProgram;
+			expect(module != null && (module.ast == null) == (mode == "check"), 'parse retention for $mode');
+			expect(program != null && program.functions.length > 0, 'missing functions for $mode');
+			if (program != null) {
+				if (mode == "check")
+					expect(!program.functions.any(fn -> fn.body != null), "one-shot check retained typed bodies");
+				else
+					expect(program.functions.any(fn -> fn.body != null && fn.span.file.path == "Main.hx"),
+						'missing typed body for $mode');
+			}
+			expect(result.unboundLocals.length == 1, 'lost lint facts for $mode');
+			expect(compiler.warnings(result.moduleNames).any(w -> w.code == "W1001"), 'lost warning for $mode');
+		}
 	}
 
 	static function contextWiring():Void {

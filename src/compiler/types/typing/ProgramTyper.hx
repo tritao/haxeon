@@ -68,6 +68,9 @@ typedef SelectedDefault = {
  * program, and each seeded signature is typed again on its first read and compared.
  */
 typedef KeptDeclarations = {
+	/** Only reachability is needed after registration unless the program has a parallel safety audit. */
+	final ?discardTypedBodies:Bool;
+
 	/** The declaration keys the session keeps for each module of the program (`SessionState.declarationKeys`). */
 	final moduleKeys:Array<DeclarationKeys.ModuleDeclarationKeys>;
 
@@ -715,6 +718,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				typedClasses = ProgramNativeLayouts.layoutNativeClasses(session, typedClasses);
 			else
 				ProgramTyperReuse.bindCachedNativeLayouts(session, typedClasses);
+		}
+		if (kept != null && kept.discardTypedBodies == true) {
+			var meta = compiler.types.analysis.ParallelSafetyChecker.metadataOf(semantic.program);
+			semantic.parallelSafetyMetadata = meta;
+			assembler.discardBodies = Maps.isEmpty(meta.parallelParams);
 		}
 		var metadataDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterMetadata = AllocationMeter.sample();
@@ -1527,6 +1535,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	/** A worker for `OwnerBatch`: it reads this typer's member notes, which no one writes meanwhile. */
 	function createOwnerWorker():ProgramTyper {
 		var worker = createClassBodyWorker();
+		worker.assembler.discardBodies = assembler.discardBodies;
 		worker.memberNotes = memberNotes;
 		worker.demandDeclarations = demandDeclarations;
 		return worker;
@@ -1968,11 +1977,13 @@ class ReachedBodies {
 		return false;
 	}
 
-	/** Direct column walk when `fn.body` is present. */
+	/** Follow the body or the edges retained when registration released it. */
 	public static function reachesOfFunction(fn:TypedFunction, note:(String) -> Void, create:(String) -> Void):Void {
 		var body = fn.body;
 		if (body != null)
 			body.reaches(note, create);
+		else if (fn.releasedReaches != null)
+			fn.releasedReaches.follow(note, create);
 	}
 
 	/** Whether typed functions, generated ones (by name) or adapters were added since the last walk. */

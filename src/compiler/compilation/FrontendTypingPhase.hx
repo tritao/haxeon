@@ -135,7 +135,7 @@ class FrontendTypingPhase {
 	 * Semantic analysis (or the previous build's, with the new bodies, when no declaration changed) and typing of the selected
 	 * functions. A compile error is recorded on the module it names before it propagates.
 	 */
-	public static function typeProgram(build:FrontendBuild):Void {
+	public static function typeProgram(build:FrontendBuild, retention:BuildRetentionPolicy):Void {
 		var context = build.context,
 			names = build.names,
 			semanticAssembly = build.semanticAssembly,
@@ -357,7 +357,7 @@ class FrontendTypingPhase {
 					retained: releasingAliases(context, retainedFromPrevious(context, names, retentionSelected,
 						semanticAssembly.invalidated, semanticAssembly.owners, build.lowerToIr,
 						semanticAssembly.unitsReach), retentionSelected, semanticAssembly.invalidated),
-					kept: keptDeclarations(context, names, semanticAssembly, typeUses,
+					kept: keptDeclarations(context, names, semanticAssembly, typeUses, retention.discardTypedBodies,
 						summary -> nextRegistrationSummary = summary),
 					reverseTypingOrder: context.options.reverseTypingOrder,
 					nullSafety: context.options.nullSafety,
@@ -796,13 +796,8 @@ class FrontendTypingPhase {
 	static function withoutDeferrable(build:FrontendBuild, selected:Map<String, Bool>,
 			deferred:Map<String, Map<String, Bool>>):Map<String, Bool> {
 		var context = build.context, indexed = context.indexedBodyModules;
-		if (indexed == null)
+		if (indexed == null || BuildRetentionPolicy.mayAuditNoGc(context, build.names))
 			return selected;
-		for (name in build.names) {
-			var state = context.state.modules.get(name);
-			if (state != null && !state.source.isStandardLibrarySource && state.source.text.contains("@:noGc"))
-				return selected;
-		}
 		var owners = build.semanticAssembly.owners,
 			entryPoint = build.semanticAssembly.entryPoint,
 			result:Map<String, Bool> = [];
@@ -2139,7 +2134,7 @@ class FrontendTypingPhase {
 	 */
 	static function keptDeclarations(context:CompilationContext, names:Array<String>,
 			assembly:compiler.semantic.SemanticAssembly.SemanticAssemblyResult,
-			typeUses:Map<String, compiler.types.typing.ProgramTypeUses>,
+			typeUses:Map<String, compiler.types.typing.ProgramTypeUses>, discardTypedBodies:Bool,
 			?keepRegistrationSummary:(compiler.types
 		.typing.TypedProgramAssembler.KeptRegistrationSummary) -> Void):compiler.types
 		.typing.ProgramTyper.KeptDeclarations {
@@ -2199,6 +2194,7 @@ class FrontendTypingPhase {
 				&& module.units.typedBody(name);
 		}
 		return {moduleKeys: moduleKeys,
+			discardTypedBodies: discardTypedBodies,
 			signature: signature,
 			check: context.options.checkReuse,
 			memberDemands: lastUnits == null ? null : lastUnits.unitNotes,

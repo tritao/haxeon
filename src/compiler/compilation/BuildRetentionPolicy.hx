@@ -2,8 +2,7 @@ package compiler.compilation;
 
 /**
  * Immutable retention and memory-release policy computed once per build from the build's mode flags
- * (`keepSession`, which is whether the build has a `CompilationContext.session`, `releaseSyntaxAfterTyping`, `livePatching`,
- * `checkReuse`, `indexSemantics`, `lowerToIr`, `describesRuntimeAbi`).
+ * and, for a diagnostics-only check, the readers known once the module graph is complete (`forFrontend`).
  *
  * Centralizes every phase-boundary release decision so frontend and pipeline stages do not duplicate
  * ad-hoc boolean combinations of session, live-patching, reuse-checking and store flags. What it releases is build data: the
@@ -16,19 +15,16 @@ final class BuildRetentionPolicy {
 	 * Release raw tokens, ASTs, semantic models and lookup parses right after semantic assembly canonicalizes
 	 * the program (`SessionState.releaseParses`, `ModuleAnalyzer.releaseLookupParses`).
 	 *
-	 * Holds only on lowering builds that keep no session and do not index semantics
-	 * (`lowerToIr && !keepSession && !indexSemantics`): typing reads the canonical program alone (error import
-	 * suggestions re-parse on demand). Kept when `keepSession` is on (later builds reuse parses), when
-	 * `indexSemantics` is on (language service / semantic indexing reads tokens and models), or on analysis-only
-	 * builds (`!lowerToIr`).
+	 * Typing reads the canonical program alone and import suggestions re-parse on demand. A session, an
+	 * index or an analysis with downstream readers keeps the parses.
 	 */
 	public final releaseParsesAfterAssembly:Bool;
 
 	/**
-	 * Release syntax function bodies (and parses) once typing finishes, before `PhaseCollections.end("typing")`
+	 * Release syntax function bodies (and parses) once typing finishes
 	 * (`SemanticAssembly.releaseBodies`, `SessionState.releaseBodies`).
 	 *
-	 * Holds on lowering builds that keep no session (`lowerToIr && !keepSession`): publication lowers the typed
+	 * Holds on diagnostics-only checks and sessionless lowering builds: publication reads the typed
 	 * program alone, so syntax bodies are dead once typing ends and releasing them early lets the GC reclaim
 	 * syntax pages before publication. One-shot `--query-store` builds (`keepSession && releaseSyntaxAfterTyping`)
 	 * keep bodies until `releaseSyntaxAfterTables` so `TypingWarnings.publish` and incremental publication / store
@@ -116,10 +112,40 @@ final class BuildRetentionPolicy {
 	 */
 	public final releaseCachedBeforeTargetPasses:Bool;
 
+	/** A diagnostics-only check needs neither function bodies nor per-module publication after typing. */
+	public final discardTypedBodies:Bool;
+
+	/**
+	 * AnalysisTransaction permits restored headers only for a fresh fast check with no body, declaration,
+	 * recovery or index readers. A possible NoGcCheck audit needs the entire program for fallback lowering.
+	 */
+	public static function forFrontend(context:CompilationContext, lowerToIr:Bool, indexSemantics:Bool,
+			names:Array<String>):BuildRetentionPolicy {
+		if (lowerToIr || context.lowers || context.session != null || !context.allowRestoredHeaders
+			|| indexSemantics || context.readsBodies || context.tolerateUnresolved
+			|| mayAuditNoGc(context, names))
+			return context.retentionPolicy(lowerToIr, indexSemantics);
+		return new BuildRetentionPolicy(context.session != null, context.releaseSyntaxAfterTyping, context.livePatching,
+			context.options.checkReuse, indexSemantics, lowerToIr, context.describesRuntimeAbi(),
+			diagnosticsOnly: true);
+	}
+
+	/** Same source filter as NoGcCheck.declared, before the typed functions are available. */
+	public static function mayAuditNoGc(context:CompilationContext, names:Array<String>):Bool {
+		for (name in names) {
+			var module = context.state.modules.get(name);
+			if (module != null && !module.source.isStandardLibrarySource && module.source.text.contains("@:noGc"))
+				return true;
+		}
+		return false;
+	}
+
 	public function new(keepSession:Bool, releaseSyntaxAfterTyping:Bool, livePatching:Bool, checkReuse:Bool,
-			indexSemantics:Bool, lowerToIr:Bool, describesRuntimeAbi:Bool) {
-		releaseParsesAfterAssembly = lowerToIr && !keepSession && !indexSemantics;
-		releaseBodiesAfterTyping = lowerToIr && !keepSession;
+			indexSemantics:Bool, lowerToIr:Bool, describesRuntimeAbi:Bool, diagnosticsOnly:Bool = false) {
+		discardTypedBodies = diagnosticsOnly && !lowerToIr && !keepSession && !indexSemantics && !livePatching
+			&& !checkReuse;
+		releaseBodiesAfterTyping = (lowerToIr && !keepSession) || discardTypedBodies;
+		releaseParsesAfterAssembly = releaseBodiesAfterTyping && !indexSemantics;
 		releaseExpressionsAfterTyping = releaseBodiesAfterTyping && !livePatching && !checkReuse;
 		releaseSyntaxAfterTables = lowerToIr && (!keepSession || releaseSyntaxAfterTyping);
 		releaseAssemblySyntaxAfterTables = releaseSyntaxAfterTables && !checkReuse;

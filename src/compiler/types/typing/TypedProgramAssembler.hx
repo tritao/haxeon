@@ -28,6 +28,9 @@ typedef KeptRegistrationSummary = {
 
 /** Registers final anonymous types and assembles the typed program value. */
 class TypedProgramAssembler {
+	/** A diagnostics-only check retains the edges used by ReachedBodies and SpecializationMembers. */
+	public var discardBodies = false;
+
 	final session:TypingSession;
 
 	public function new(session:TypingSession)
@@ -175,7 +178,17 @@ class TypedProgramAssembler {
 		}
 		if (uses != null)
 			uses.register(session, fn.name, checkUses, keeps);
+		if (discardBodies)
+			keepReaches(fn);
 		return uses;
+	}
+
+	/** Once functionUses has read the types, the remaining walks need only names and constructions. */
+	public static function keepReaches(fn:TypedFunction):Void {
+		if (fn.body != null) {
+			fn.releasedReaches = compiler.types.TypedAst.TypedReaches.ofFunction(fn);
+			compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
+		}
 	}
 
 	/**
