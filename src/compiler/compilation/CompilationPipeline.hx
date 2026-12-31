@@ -109,7 +109,7 @@ class CompilationPipeline {
 			context.state.releaseRetained();
 		}
 		var backend = previousBackend != null && !checkingReuse ? session.reuse(previousBackend,
-			irAssemblyDoneAt) : session.assemble(context, ir, regenerated, token);
+			irAssemblyDoneAt) : session.assemble(context, session.lowerIr(context, ir), regenerated, token);
 		if (previousBackend != null && checkingReuse) {
 			var difference = session.difference(previousBackend, backend);
 			if (difference != null)

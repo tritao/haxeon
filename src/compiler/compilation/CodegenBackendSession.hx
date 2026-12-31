@@ -87,6 +87,12 @@ interface CodegenBackendSession extends BackendSession {
 	/** What assembly reads besides the IR: equal keys and an equal IR give the same artifact (see `PipelineSnapshot`). */
 	function environmentKey(context:CompilationContext):String;
 
+	/**
+	 * `ir` as this target wants to read it, for `assemble`: `ir` itself where there is nothing to lower. It never edits `ir` or
+	 * its functions, which the build's result and `PipelineSnapshot` keep and another target may read.
+	 */
+	function lowerIr(context:CompilationContext, ir:IrProgram):IrProgram;
+
 	function assemble(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
 			token:Null<CancellationToken>):BackendAssemblyResult;
 

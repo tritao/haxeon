@@ -255,6 +255,9 @@ class HashLinkBackendSession implements CodegenBackendSession {
 		lowerFinalizationMs: 0.0
 	};
 
+	public function lowerIr(context:CompilationContext, ir:IrProgram):IrProgram
+		return ir;
+
 	/** Assembles `ir`; the session keeps the candidate assembler, which the compiler adopts with the candidate. */
 	public function assemble(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
 			token:Null<CancellationToken>):BackendAssemblyResult {

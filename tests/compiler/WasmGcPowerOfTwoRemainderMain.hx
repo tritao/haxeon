@@ -1,12 +1,13 @@
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
-import compiler.backend.wasm.WasmModule.WasmFunction;
-import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.WasmTypes.WasmInstruction;
-import compiler.backend.wasm.WasmValidator;
-import compiler.backend.wasm.lower.WasmOptimizer;
+import compiler.backend.wasm.WasmFunctionMemo;
+import compiler.backend.wasm.lower.WasmIrLowering;
 import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrValue;
 import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrVerifier;
 import platform.HostFiles;
 import platform.ProcessStatus;
 import std.process.Environment;
@@ -42,7 +43,8 @@ class WasmGcPowerOfTwoRemainderMain {
 					var program = new IrProgram("main");
 					program.functions = [builder.finish("main", I32, Ordinary)];
 					HostFiles.writeBytes(path,
-						new WasmBackend().compile(program, {target: target, debugNames: true}).bytes);
+						new WasmBackend().compile(WasmIrLowering.run(program),
+						{target: target, debugNames: true}).bytes);
 					// `--` keeps node from reading a negative divisor as one of its options.
 					if (ProcessStatus.run("node", ["-e", script, "--", path, '$divisor']) != 0)
 						throw '$target remainder by $divisor differs from the division';
@@ -57,42 +59,57 @@ class WasmGcPowerOfTwoRemainderMain {
 		println('PASS: Wasm remainders by ${divisors.length} constants match the division');
 	}
 
-	/** Which remainders `WasmOptimizer` writes without a division, by where their divisor comes from. */
+	/** Which remainders `WasmIrLowering` writes without a division, by where their divisor comes from. */
 	static function reductions():Void {
-		// Local 0 is the parameter, 1 and 2 are the function's own.
-		expectDivisions("constant", 0, [LocalGet(0), I32Const(8), I32RemS, Return]);
-		expectDivisions("constant local, read in a later block", 1, [
-			I32Const(-16), LocalSet(1),
-			Block(null), LocalGet(0), I32Const(3), I32RemS, Drop, End,
-			LocalGet(0), LocalGet(1), I32RemS, Return
-		]);
-		expectDivisions("reused local", 1, [
-			I32Const(3), LocalSet(1), LocalGet(0), LocalGet(1), I32RemS, LocalSet(2),
-			I32Const(4), LocalSet(1), LocalGet(0), If(null), Nop, End, LocalGet(0), LocalGet(1), I32RemS, Return
-		]);
-		expectDivisions("local reused for a value", 1, [
-			I32Const(4), LocalSet(1), LocalGet(0), LocalSet(1), LocalGet(0), LocalGet(1), I32RemS, Return
-		]);
-		expectDivisions("local written in a branch", 1, [
-			I32Const(3), LocalSet(1), LocalGet(0), If(null), I32Const(4), LocalSet(1), End,
-			LocalGet(0), LocalGet(1), I32RemS, Return
-		]);
-		expectDivisions("parameter", 1, [I32Const(5), LocalGet(0), I32RemS, Return]);
-		expectDivisions("one", 1, [LocalGet(0), I32Const(1), I32RemS, Return]);
+		expectDivisions("constant", 0, (builder, value) -> builder.mod(value, builder.constInt(8)));
+		expectDivisions("constant from an earlier block", 0, (builder, value) -> {
+			var divisor = builder.constInt(-16), next = builder.createBlock();
+			var first = builder.mod(value, builder.constInt(4));
+			builder.jump(next);
+			builder.select(next);
+			return builder.add(first, builder.mod(value, divisor));
+		});
+		expectDivisions("parameter", 1, (builder, value) -> builder.mod(builder.constInt(5), value));
+		expectDivisions("one", 1, (builder, value) -> builder.mod(value, builder.constInt(1)));
+		expectDivisions("not a power", 1, (builder, value) -> builder.mod(value, builder.constInt(6)));
+		expectDivisions("64-bit", 1,
+			(builder, value) -> builder.int64ToInt(builder.mod(builder.intToInt64(value), builder.constInt(8, I64))));
 	}
 
-	/** Optimizes `body` and checks that `left` of its remainders still divide. */
-	static function expectDivisions(name:String, left:Int, body:Array<WasmInstruction>):Void {
-		var module = new WasmModule("remainders");
-		module.addFunction(new WasmFunction("main", {parameters: [I32], results: [I32]}, [{type: I32}, {type: I32}],
-			body));
-		WasmOptimizer.optimizeModule(module);
-		WasmValidator.validate(module);
-		var divisions = 0;
-		for (instruction in module.functions[0].body)
-			if (instruction.match(I32RemS))
-				divisions++;
-		if (divisions != left)
-			throw '$name left $divisions divisions: ${module.functions[0].body}';
+	/**
+	 * Lowers `main(value)` returning what `body` makes and checks that `left` of its remainders still divide, that the given
+	 * program still has its own, and that a memo gives the same function again.
+	 */
+	static function expectDivisions(name:String, left:Int, body:(IrBuilder, IrValue) -> IrValue):Void {
+		var builder = new IrBuilder(), value = builder.argument("value", I32);
+		builder.returnValue(body(builder, value));
+		var program = new IrProgram("main"), fn = builder.finish("main", I32, Ordinary);
+		program.functions = [fn];
+		var written = divisions(fn), memo = new WasmFunctionMemo();
+		memo.begin("", false);
+		var lowered = WasmIrLowering.run(program, memo);
+		IrVerifier.verify(lowered);
+		if (divisions(lowered.functions[0]) != left)
+			throw '$name left ${divisions(lowered.functions[0])} divisions, not $left';
+		if (program.functions[0] != fn || divisions(fn) != written)
+			throw '$name edited the program it was given';
+		if ((lowered == program) != (written == left))
+			throw '$name copied a program with nothing to lower, or lowered one in place';
+		memo.begin("", false);
+		if (WasmIrLowering.run(program, memo).functions[0] != lowered.functions[0])
+			throw '$name lowered an unchanged function anew';
+	}
+
+	static function divisions(fn:IrFunction):Int {
+		var body = fn.encodedBody(), count = 0;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.Mod)
+					count++;
+				row = body.nextRow(row);
+			}
+		}
+		return count;
 	}
 }

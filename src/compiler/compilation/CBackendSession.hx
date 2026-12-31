@@ -46,6 +46,9 @@ class CBackendSession implements CodegenBackendSession {
 		return "hlc:" + context.options.key() + ",sources:" + context.sourcesKey() + ",lifetimes:"
 			+ compiler.semantic.LifetimeGroups.key(context.state.lifetimeGroups);
 
+	public function lowerIr(context:CompilationContext, ir:IrProgram):IrProgram
+		return ir;
+
 	public function assemble(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
 			token:Null<CancellationToken>):BackendAssemblyResult {
 		var allocationAtStart = AllocationMeter.sample();
