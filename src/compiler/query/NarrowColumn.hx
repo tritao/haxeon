@@ -40,6 +40,20 @@ abstract NarrowColumn(NarrowColumnStorage) {
 	public inline function push(value:Int):Void
 		this.push(value);
 
+	/**
+	 * The first index from `from` on at which `used` is not 0 and this column, as long as `used` or longer, holds less than
+	 * `limit`; -1 for none. One loop over both, for a scan of columns by entry that finds few: `get` is a call for each.
+	 */
+	public inline function nextUsedBelow(used:NarrowColumn, limit:Int, from:Int):Int
+		return this.nextUsedBelow(used.storage(), limit, from);
+
+	/** `nextUsedBelow`, of the indices at which this column is not 0 either. */
+	public inline function nextUsedSet(used:NarrowColumn, from:Int):Int
+		return this.nextUsedSet(used.storage(), from);
+
+	inline function storage():NarrowColumnStorage
+		return this;
+
 	/** Makes the column `length` long; new entries are 0. */
 	public inline function resize(length:Int):Void
 		this.resize(length);
@@ -181,6 +195,28 @@ private class NarrowColumnStorage {
 		if ((cast index:UInt32) >= (cast length:UInt32))
 			throw outside(index);
 		return inRuns ? runValueAt(index) : valueAt(index);
+	}
+
+	public function nextUsedBelow(used:NarrowColumnStorage, limit:Int, from:Int):Int {
+		var count = used.length;
+		if (count > length)
+			throw outside(count - 1);
+		for (index in from...count)
+			if ((used.inRuns ? used.runValueAt(index) : used.valueAt(index)) != 0
+				&& (inRuns ? runValueAt(index) : valueAt(index)) < limit)
+				return index;
+		return -1;
+	}
+
+	public function nextUsedSet(used:NarrowColumnStorage, from:Int):Int {
+		var count = used.length;
+		if (count > length)
+			throw outside(count - 1);
+		for (index in from...count)
+			if ((used.inRuns ? used.runValueAt(index) : used.valueAt(index)) != 0
+				&& (inRuns ? runValueAt(index) : valueAt(index)) != 0)
+				return index;
+		return -1;
 	}
 
 	inline function runValueAt(index:Int):Int {

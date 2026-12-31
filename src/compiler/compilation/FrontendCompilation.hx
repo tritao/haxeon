@@ -386,6 +386,20 @@ private typedef AssemblyPlacement = {
 	final versions:Array<UnitVersion>;
 }
 
+/**
+ * The last on-demand assembly (`collectCachedIr` over `IrDemandWalk`'s reached names): its functions, and what they were placed by.
+ * `owners` is, by slot, the module the function is from; -1 for a declaration stub.
+ */
+private typedef ReachedPlacement = {
+	final names:Array<String>;
+	final stubs:Array<IrFunction>;
+	final modules:Array<String>;
+	final functions:Array<IrFunction>;
+	final owners:Array<Int>;
+	final counts:Array<Int>;
+	final versions:Array<UnitVersion>;
+}
+
 /** Shared across session copies. Validate each module before reusing its part of the last assembly. */
 class AssemblyOrder {
 	/** The names in order, and their symbols' ids. */
@@ -399,8 +413,12 @@ class AssemblyOrder {
 	// Later stages append generated functions to their working array. Never lend them the saved array.
 	var placement:Null<AssemblyPlacement>;
 
-	public function releaseFunctions():Void
+	var reached:Null<ReachedPlacement>;
+
+	public function releaseFunctions():Void {
 		placement = null;
+		reached = null;
+	}
 
 	public function new() {}
 
@@ -487,9 +505,103 @@ class AssemblyOrder {
 		return true;
 	}
 
+	/**
+	 * Keeps the on-demand assembly `keep` was just given, made of `reachedNames` and `stubs`, so that a build reaching the same
+	 * ones places the functions of the modules it changed alone. Not when two modules hold one of its functions: which one's copy
+	 * belongs in it can change without either module changing.
+	 */
+	public function keepReached(functions:Array<IrFunction>, reachedNames:Array<String>, stubs:Array<IrFunction>,
+			modules:Map<String, ModuleState>, moduleNames:Array<String>):Void {
+		reached = null;
+		if (functions.length != names.length)
+			return;
+		var owners:Array<Int> = [], counts:Array<Int> = [], versions:Array<UnitVersion> = [];
+		owners.resize(functions.length);
+		for (slot in 0...owners.length)
+			owners[slot] = -2;
+		for (stub in stubs) {
+			var id = stub.symbol.id, slot = id < places.length ? places[id] - 1 : -1;
+			if (slot >= 0 && functions[slot] == stub)
+				owners[slot] = -1;
+		}
+		for (index in 0...moduleNames.length) {
+			var state = modules.get(moduleNames[index]);
+			if (state == null)
+				return;
+			var count = 0;
+			versions.push(state.units.versionStamp());
+			for (_ => unit in state.units.all) {
+				var fn = unit.ir;
+				if (fn == null)
+					continue;
+				var id = fn.symbol.id, slot = id < places.length ? places[id] - 1 : -1;
+				if (slot < 0 || owners[slot] == -1)
+					continue;
+				if (owners[slot] != -2 || functions[slot] != fn)
+					return;
+				owners[slot] = index;
+				count++;
+			}
+			counts.push(count);
+		}
+		for (owner in owners)
+			if (owner == -2)
+				return;
+		reached = {
+			names: reachedNames,
+			stubs: stubs,
+			modules: moduleNames.copy(),
+			functions: functions.copy(),
+			owners: owners,
+			counts: counts,
+			versions: versions
+		};
+	}
+
+	/**
+	 * The functions of the kept on-demand assembly, those of the modules that changed since replaced, when it was made of these
+	 * very `reachedNames` and `stubs` over these modules and each changed module fills exactly its old slots; else null.
+	 */
+	public function reachedAgain(reachedNames:Array<String>, stubs:Array<IrFunction>, modules:Map<String, ModuleState>,
+			moduleNames:Array<String>):Null<Array<IrFunction>> {
+		var last = reached;
+		// A failed check discards all partial updates.
+		reached = null;
+		if (last == null || last.names != reachedNames || last.stubs != stubs
+			|| last.modules.length != moduleNames.length)
+			return null;
+		for (index in 0...moduleNames.length) {
+			var name = moduleNames[index], state = modules.get(name);
+			if (state == null || last.modules[index] != name)
+				return null;
+			var version = state.units.versionStamp();
+			if (last.versions[index] == version)
+				continue;
+			var count = 0;
+			for (_ => unit in state.units.all) {
+				var fn = unit.ir;
+				if (fn == null)
+					continue;
+				var id = fn.symbol.id, slot = id < places.length ? places[id] - 1 : -1;
+				if (slot < 0 || last.owners[slot] == -1)
+					continue;
+				if (last.owners[slot] != index || names[slot] != fn.name)
+					return null;
+				last.functions[slot] = fn;
+				count++;
+			}
+			if (count != last.counts[index])
+				return null;
+			last.versions[index] = version;
+		}
+		reached = last;
+		return last.functions.copy();
+	}
+
 	/** Keeps the order of `functions`, which are in name order, each name once. */
 	public function keep(functions:Array<IrFunction>):Void {
 		placement = null;
+		reached = null;
 		for (id in ids)
 			places[id] = 0;
 		names = [for (fn in functions) fn.name];

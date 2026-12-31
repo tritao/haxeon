@@ -131,6 +131,9 @@ class LoweringFacts {
 	 */
 	public function releasedOwners(generation:ComputedQueryKind<IrFunction>, aliases:Map<String, String>,
 			reader:(Int) -> OwnerReader):Map<String, Bool> {
+		// No IR read an owner when no owner fact has a slot.
+		if (owners.capacity() == 0)
+			return [];
 		var released:Map<Int, Bool> = [], kept:Map<Int, Bool> = [];
 		var ofMembers:Map<String, Array<Int>> = [], pending:Array<Int> = [];
 		function release(read:Int):Void

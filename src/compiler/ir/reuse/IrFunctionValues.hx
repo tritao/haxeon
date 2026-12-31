@@ -444,31 +444,60 @@ class IrFunctionValues<V> extends QueryKindBase {
 		freed = entry + 1;
 	}
 
+	/** Takes `entry` out of its key's chain. */
+	function unlink(entry:Int):Void {
+		var key = keys[entry], link = heads[key];
+		if (link == entry + 1) {
+			heads[key] = next[entry];
+			return;
+		}
+		while (link != 0) {
+			var previous = link - 1;
+			link = next[previous];
+			if (link == entry + 1) {
+				next[previous] = next[entry];
+				return;
+			}
+		}
+		throw new compiler.core.InternalError('an entry of $kindName is not in its key\'s chain');
+	}
+
 	/** Frees the entries no build asked for since `since`, unlinking each from its key's chain. */
 	override public function sweep(since:Int):Int {
 		if (pendingDatabase != null || usedAt < since || !grown)
 			return 0;
 		grown = false;
-		var dropped = 0;
-		for (key in 0...heads.length) {
-			var link = heads[key], previous = -1;
-			if (keepLatestOnSweep && link != 0) {
-				previous = link - 1;
-				link = next[previous];
+		return keepLatestOnSweep ? sweepSuperseded(since) : sweepUnasked(since);
+	}
+
+	/** `sweep` of a kind that keeps none unasked: they are found by entry, without walking each key's chain. */
+	function sweepUnasked(since:Int):Int {
+		var dropped = 0, entry = askedIn.nextUsedBelow(from, since, 0);
+		while (entry >= 0) {
+			unlink(entry);
+			release(entry);
+			dropped++;
+			entry = askedIn.nextUsedBelow(from, since, entry + 1);
+		}
+		return dropped;
+	}
+
+	/**
+	 * `sweep` of a kind that keeps each key's latest version, most of which no build of an edit asks for: only an entry another
+	 * one links to can go, so the entries in use that link to one are what is looked through.
+	 */
+	function sweepSuperseded(since:Int):Int {
+		var dropped = 0, entry = next.nextUsedSet(from, 0);
+		while (entry >= 0) {
+			var link = next[entry];
+			while (link != 0 && askedIn[link - 1] < since) {
+				var older = link - 1;
+				link = next[older];
+				next[entry] = link;
+				release(older);
+				dropped++;
 			}
-			while (link != 0) {
-				var entry = link - 1;
-				link = next[entry];
-				if (askedIn[entry] < since) {
-					if (previous < 0)
-						heads[key] = link;
-					else
-						next[previous] = link;
-					release(entry);
-					dropped++;
-				} else
-					previous = entry;
-			}
+			entry = next.nextUsedSet(from, entry + 1);
 		}
 		return dropped;
 	}
