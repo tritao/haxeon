@@ -8,6 +8,8 @@ import runtime from '../data/runtime-speed.json';
 // Written by benchmarks/lsp-speed/to-site.py from one run of benchmarks/lsp-speed/run.py.
 import lspData from '../data/lsp-speed.json';
 // Written by benchmarks/http-server/to-site.py from one run of benchmarks/http-server/run.py.
+// Written by benchmarks/lsp-speed/to-site.py --torture from one run of benchmarks/lsp-speed/torture.py.
+import tortureData from '../data/lsp-torture.json';
 import httpData from '../data/http-server.json';
 
 const source = (path: string) => `${projectRepo}/blob/${encodeURIComponent(sourceRef)}/${path}`;
@@ -431,6 +433,45 @@ const lspMeta: Record<string, { short: string; server: string }> = {
 };
 const lspMetaOf = (entry: string) => lspMeta[entry] ?? { short: entry, server: entry };
 
+type TortureScenario = 's1' | 's2' | 's3' | 's4' | 's5' | 's6';
+interface TortureRow {
+  entry: string;
+  units: number;
+  scenarios: Partial<Record<TortureScenario, { status: 'pass' | 'fail' | 'n/a'; reason?: string }>>;
+  passed: number;
+  total: number;
+  sent_requests: number;
+  received_responses: number;
+  hanging_ids: number;
+  internal_errors_32603: number;
+  crashes: number;
+  preempted_hover_p95_ms: number | null;
+  recovery_ms: number | null;
+  soak_hover_p95_ms: number | null;
+  rss_growth_mib: number | null;
+  rss_peak_mib: number | null;
+  unchecked: string[];
+}
+const torture = tortureData as unknown as Pick<LspRun, 'label' | 'note' | 'url' | 'date' | 'machine' | 'load' | 'versions' | 'sizes'> & {
+  config: { soak_edits: number; cycles: number; preempt_probes: number };
+  rows: TortureRow[];
+};
+const tortureColumns: { id: TortureScenario; label: string; what: string }[] = [
+  { id: 's1', label: 'S1 Storm', what: 'A burst of pipelined requests as two files are opened.' },
+  { id: 's2', label: 'S2 Preempt', what: `${torture.config.preempt_probes} hover probes, with completions, while a shared type changes.` },
+  { id: 's3', label: 'S3 Cancel', what: `${torture.config.cycles} cycles of broken syntax and cancelled requests, then recovery.` },
+  { id: 's4', label: 'S4 Soak', what: `${torture.config.soak_edits} edits back to back, with memory sampled along the way.` },
+  { id: 's5', label: 'S5 Disk', what: 'Files change on disk under the server, as on a git checkout.' },
+  { id: 's6', label: 'S6 UTF-16', what: 'Emoji, CRLF line ends and out-of-range positions.' },
+];
+const tortureFailures = torture.rows.flatMap((row) =>
+  tortureColumns.flatMap(({ id, label }) => {
+    const result = row.scenarios[id];
+    return result?.reason ? [{ entry: row.entry, units: row.units, label, ...result }] : [];
+  }),
+);
+const signedMib = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${mebibytes(Math.abs(value))}`;
+
 // Geomeans of each server's time over Haxeon's, per scenario: 1.00× is Haxeon, below is faster. "Warm" is the five
 // interactive requests most servers answer. "Full" is every timing, which takes a server with semantic tokens. A server
 // missing any timing of a set gets no geomean for it, so every figure in a column covers the same scenarios.
@@ -788,6 +829,7 @@ const sections = [
   ['sweet-spot', 'Build vs. runtime'],
   ['compile-speed', 'Compile speed'],
   ...(lsp.rows.length > 0 ? [['lsp-speed', 'Editor / LSP']] : []),
+  ...(torture.rows.length > 0 ? [['lsp-torture', 'LSP torture']] : []),
   ['runtime-speed', 'Runtime speed'],
   ['startup-size', 'Startup & size'],
   ...(http.rows.length > 0 ? [['http-server', 'HTTP server']] : []),
@@ -828,6 +870,19 @@ const runs = [
           samples: `Medians of ${lsp.edits} edits or requests in each of ${lsp.runs} ${lsp.runs === 1 ? 'session' : 'sessions'}`,
           revisions: [] as string[][],
           versions: Object.entries(lsp.versions).map(([entry, version]) => [lspMetaOf(entry).short, version]),
+        },
+      ]
+    : []),
+  ...(torture.rows.length > 0
+    ? [
+        {
+          id: 'torture-run',
+          heading: 'LSP torture run',
+          data: torture,
+          machine: `${torture.machine.cpu}, ${torture.machine.cores} cores, ${torture.machine.mem_gib} GiB, Linux ${torture.machine.kernel}`,
+          samples: 'One run of each scenario, each in a new server process',
+          revisions: [] as string[][],
+          versions: Object.entries(torture.versions).map(([entry, version]) => [lspMetaOf(entry).short, version]),
         },
       ]
     : []),
@@ -1548,6 +1603,160 @@ const strippedNote =
                     <dd>{row.notes}</dd>
                   </>
                 ))}
+              </dl>
+            </div>
+          </details>
+        </div>
+      </section>
+    )
+  }
+
+  {
+    torture.rows.length > 0 && (
+      <section>
+        <div class="wrap">
+          <div class="prose">
+            <h2 id="lsp-torture">LSP torture scorecard</h2>
+            <p>
+              Whether each language server stays correct when the editor is hostile to it. Six scenarios run on the same
+              generated program as above. A scenario passes only if every request gets exactly one response, nothing
+              hangs, crashes or returns an internal error (<code>-32603</code>), and the answers it checks are right.
+            </p>
+            {torture.note && <p class="note">{torture.note}</p>}
+          </div>
+
+          {torture.sizes.map((units) => {
+            const rows = torture.rows.filter((row) => row.units === units);
+            return (
+              <div class="size">
+                <h3 id={`torture-${units}`}>{thousands(units)} units</h3>
+                <div class="table-scroll">
+                  <table class="data-table lsp-table torture-table" aria-label={`Torture scenarios, ${units} units`}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Server</th>
+                        <th scope="col" class="num">Score</th>
+                        {tortureColumns.map(({ label, what }) => (
+                          <th scope="col" class="num" title={what}>
+                            {label}
+                          </th>
+                        ))}
+                        <th scope="col" class="num">Panics / exits</th>
+                        <th scope="col" class="num">Hangs</th>
+                        <th scope="col" class="num as-written">-32603</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr class:list={{ own: isHaxeon(row.entry) }}>
+                          <th scope="row">
+                            <span class="row-title">{lspMetaOf(row.entry).short}</span>
+                            <small>{lspMetaOf(row.entry).server}</small>
+                          </th>
+                          <td class:list={['num', { best: row.passed === row.total }]}>
+                            {row.passed}/{row.total}
+                          </td>
+                          {tortureColumns.map(({ id }) => {
+                            const result = row.scenarios[id];
+                            return (
+                              <td
+                                class:list={['num', `verdict-${result?.status === 'n/a' ? 'na' : result?.status}`]}
+                                title={result?.reason}
+                              >
+                                {result?.status ?? 'not run'}
+                              </td>
+                            );
+                          })}
+                          <td class="num">{row.crashes}</td>
+                          <td class="num">{row.hanging_ids}</td>
+                          <td class="num">{row.internal_errors_32603}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="table-scroll">
+                  <table class="data-table sortable lsp-table" aria-label={`Torture latencies and memory, ${units} units`}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Server</th>
+                        {['S2 hover p95', 'S3 recovery', 'S4 hover p95', 'S4 RSS change', 'Peak RSS', 'Responses'].map((label) => (
+                          <th scope="col" class="num as-written" data-sort="num">
+                            {label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr class:list={{ own: isHaxeon(row.entry) }}>
+                          <th scope="row">{lspMetaOf(row.entry).short}</th>
+                          {[
+                            [row.preempted_hover_p95_ms, milliseconds] as const,
+                            [row.recovery_ms, milliseconds] as const,
+                            [row.soak_hover_p95_ms, milliseconds] as const,
+                            [row.rss_growth_mib, signedMib] as const,
+                            [row.rss_peak_mib, mebibytes] as const,
+                          ].map(([value, format]) => (
+                            <td class:list={['num', { failed: value == null }]} data-val={value ?? 1e12}>
+                              {value == null ? '–' : format(value)}
+                            </td>
+                          ))}
+                          <td class="num" data-val={row.received_responses}>
+                            {thousands(row.received_responses)}/{thousands(row.sent_requests)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
+
+          <p class="torture-caption">
+            {torture.label}: {torture.machine.cpu}, {torture.machine.cores} cores, {torture.machine.mem_gib} GiB, {torture.date}
+            , load average {load(torture.load)}. S4 RSS change is from edit 20 to edit {torture.config.soak_edits}.
+          </p>
+
+          <details class="disclosure" id="torture-method">
+            <summary>What the scenarios do, and what did not pass or apply</summary>
+            <div class="disclosure-body">
+              <dl class="facts">
+                {tortureColumns.map(({ label, what }) => (
+                  <>
+                    <dt>{label}</dt>
+                    <dd>{what}</dd>
+                  </>
+                ))}
+              </dl>
+              <p class="disclosure-note">
+                S6 sends invalid positions on purpose, such as past the end of the file or inside an emoji, and counts an
+                internal error or a logged panic in reply as a failure even when the server keeps running. Requests for
+                features a server does not offer are not sent. A scenario it cannot be judged on is n/a and
+                is left out of its score. The <a href={lspReadme}>editor / LSP README</a> has the exact checks.
+              </p>
+              <dl class="facts">
+                {tortureFailures.map(({ entry, units, label, status, reason }) => (
+                  <>
+                    <dt>
+                      {lspMetaOf(entry).short}, {label}
+                      {torture.sizes.length > 1 && `, ${thousands(units)} units`}
+                    </dt>
+                    <dd>
+                      {status}: {reason}
+                    </dd>
+                  </>
+                ))}
+                {torture.rows
+                  .filter((row) => row.unchecked.length > 0)
+                  .map((row) => (
+                    <>
+                      <dt>{lspMetaOf(row.entry).short}</dt>
+                      <dd>{row.unchecked.join('; ').replaceAll('`', '')}</dd>
+                    </>
+                  ))}
               </dl>
             </div>
           </details>
@@ -3585,6 +3794,24 @@ const strippedNote =
   }
   .lsp-table tbody th {
     white-space: nowrap;
+  }
+  .torture-table .verdict-pass {
+    color: var(--sl-color-green-high);
+  }
+  .torture-table .verdict-fail {
+    font-weight: 700;
+    color: var(--sl-color-red-high);
+  }
+  .torture-table .verdict-na {
+    color: var(--sl-color-gray-3);
+  }
+  .size .table-scroll + .table-scroll {
+    margin-top: var(--hx-space-5);
+  }
+  .torture-caption {
+    margin-top: var(--hx-space-3);
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
   }
   table.sortable th[data-sort] {
     cursor: pointer;

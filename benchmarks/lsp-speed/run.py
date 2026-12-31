@@ -433,6 +433,7 @@ class Server:
     configuration = None  # sent in workspace/didChangeConfiguration once initialized, for a server that waits for it
     saves = ()  # the scenarios whose edits are saved, for a server that looks at the files on the disk
     unsupported = {}  # scenarios the server cannot answer although no capability says so, each with why
+    hover_expect = "Holder"  # what the torture suite's hover on the local `b` has to contain
     torture_only = False  # omitted from default `--mode bench` runs (still selectable via --only and `--mode torture`)
     notes = ""
 
@@ -810,6 +811,7 @@ class Zena(Server):
         completion="it gives no items for a `b.` that the next line continues (`b.acc = ...`), only once the statement is ended",
         hover="over the `b` that begins `b.value + ...` it gives that expression's type, `i32`, not `Holder`",
         signature_diag="it does not check an open file again when a file it imports changes, only once that file is edited")
+    hover_expect = "i32"  # see `unsupported["hover"]`: the torture suite still needs an answer to verify
     SEED = ROOT / "out" / "zena-lsp-cache"
 
     def binary(self):

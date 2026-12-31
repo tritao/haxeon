@@ -1,0 +1,371 @@
+{
+  "label": "Local shared machine",
+  "note": "A preliminary local run on a shared, busy machine (load average 25 at the start), one pass per scenario: compare the outcomes rather than the milliseconds or small differences. tsrs is the binary of its 7.1.0 npm package.",
+  "url": null,
+  "date": "2026-12-31",
+  "machine": {
+    "cpu": "Intel(R) Core(TM) Ultra 9 285H",
+    "cores": 16,
+    "mem_gib": 30.8,
+    "kernel": "7.0.0-28-generic"
+  },
+  "load": [
+    24.57,
+    14.52
+  ],
+  "config": {
+    "scenarios": [
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5",
+      "s6"
+    ],
+    "cycles": 30,
+    "soak_edits": 200,
+    "preempt_probes": 10,
+    "preempt_interval_ms": 150.0,
+    "timeout_s": 60.0
+  },
+  "versions": {
+    "haxeon": "haxeon 3860e74c3 (AOT)",
+    "tsgo": "TypeScript Version 7.1.2",
+    "tsrs": "tsrs Version 7.1.2 (tsrs 7.1.0, microsoft/TypeScript@715a8bf8d11b)",
+    "tsrs-fast": "tsrs Version 7.1.2 (tsrs 7.1.0, microsoft/TypeScript@715a8bf8d11b)",
+    "gopls": "gopls v0.25.0",
+    "rust-analyzer": "rust-analyzer 1.100.0 (0ef1bc3 2026-11-09)",
+    "zena": "zena 0.0.2-preview.2 (compiler 0.0.2-preview.2, package-manager 0.0.1-preview.2)"
+  },
+  "sizes": [
+    100
+  ],
+  "rows": [
+    {
+      "entry": "gopls",
+      "units": 100,
+      "lines": 9130,
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass"
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass"
+        },
+        "s5": {
+          "status": "pass"
+        },
+        "s6": {
+          "status": "pass"
+        }
+      },
+      "passed": 6,
+      "total": 6,
+      "not_applicable": 0,
+      "sent_requests": 573,
+      "received_responses": 573,
+      "hanging_ids": 0,
+      "internal_errors_32603": 0,
+      "crashes": 0,
+      "storm_hover_p95_ms": 741.45,
+      "preempted_hover_p95_ms": 44.8,
+      "preempted_hover_max_ms": 44.8,
+      "recovery_ms": 33.87,
+      "soak_hover_p50_ms": 31.07,
+      "soak_hover_p95_ms": 58.93,
+      "rss_20_mib": 406.2,
+      "rss_200_mib": 476.5,
+      "rss_growth_mib": 70.3,
+      "rss_peak_mib": 476.5,
+      "diagnostics": "push",
+      "unchecked": [],
+      "notes": "Pushed diagnostics; its `diagnosticsDelay` of 1 s is left as it is. Semantic tokens are turned on."
+    },
+    {
+      "entry": "haxeon",
+      "units": 100,
+      "lines": 8234,
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass"
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass"
+        },
+        "s5": {
+          "status": "pass"
+        },
+        "s6": {
+          "status": "pass"
+        }
+      },
+      "passed": 6,
+      "total": 6,
+      "not_applicable": 0,
+      "sent_requests": 647,
+      "received_responses": 647,
+      "hanging_ids": 0,
+      "internal_errors_32603": 0,
+      "crashes": 0,
+      "storm_hover_p95_ms": 80.91,
+      "preempted_hover_p95_ms": 7.81,
+      "preempted_hover_max_ms": 7.81,
+      "recovery_ms": 10.27,
+      "soak_hover_p50_ms": 3.48,
+      "soak_hover_p95_ms": 8.97,
+      "rss_20_mib": 102.5,
+      "rss_200_mib": 105.9,
+      "rss_growth_mib": 3.4,
+      "rss_peak_mib": 141.5,
+      "diagnostics": "pull",
+      "unchecked": [],
+      "notes": "Pulled diagnostics, which skip the 150 ms debounce of its pushed ones. No `haxeon check` server is running, so it analyses in its own process."
+    },
+    {
+      "entry": "tsgo",
+      "units": 100,
+      "lines": 8219,
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass"
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass"
+        },
+        "s5": {
+          "status": "pass"
+        },
+        "s6": {
+          "status": "pass"
+        }
+      },
+      "passed": 6,
+      "total": 6,
+      "not_applicable": 0,
+      "sent_requests": 643,
+      "received_responses": 643,
+      "hanging_ids": 0,
+      "internal_errors_32603": 0,
+      "crashes": 0,
+      "storm_hover_p95_ms": 74.38,
+      "preempted_hover_p95_ms": 7.42,
+      "preempted_hover_max_ms": 7.42,
+      "recovery_ms": 11.06,
+      "soak_hover_p50_ms": 2.99,
+      "soak_hover_p95_ms": 5.95,
+      "rss_20_mib": 48.1,
+      "rss_200_mib": 53.2,
+      "rss_growth_mib": 5.1,
+      "rss_peak_mib": 82.5,
+      "diagnostics": "pull",
+      "unchecked": [],
+      "notes": "Pulled diagnostics, without a debounce."
+    },
+    {
+      "entry": "tsrs",
+      "units": 100,
+      "lines": 8219,
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass"
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass"
+        },
+        "s5": {
+          "status": "pass"
+        },
+        "s6": {
+          "status": "pass"
+        }
+      },
+      "passed": 6,
+      "total": 6,
+      "not_applicable": 0,
+      "sent_requests": 643,
+      "received_responses": 643,
+      "hanging_ids": 0,
+      "internal_errors_32603": 0,
+      "crashes": 0,
+      "storm_hover_p95_ms": 59.01,
+      "preempted_hover_p95_ms": 6.34,
+      "preempted_hover_max_ms": 6.34,
+      "recovery_ms": 7.55,
+      "soak_hover_p50_ms": 1.91,
+      "soak_hover_p95_ms": 3.5,
+      "rss_20_mib": 36.9,
+      "rss_200_mib": 40.2,
+      "rss_growth_mib": 3.3,
+      "rss_peak_mib": 61.4,
+      "diagnostics": "pull",
+      "unchecked": [],
+      "notes": "tsrs, the Rust port of TypeScript 7, at its defaults. Pulled diagnostics."
+    },
+    {
+      "entry": "tsrs-fast",
+      "units": 100,
+      "lines": 8219,
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass"
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass"
+        },
+        "s5": {
+          "status": "pass"
+        },
+        "s6": {
+          "status": "pass"
+        }
+      },
+      "passed": 6,
+      "total": 6,
+      "not_applicable": 0,
+      "sent_requests": 643,
+      "received_responses": 643,
+      "hanging_ids": 0,
+      "internal_errors_32603": 0,
+      "crashes": 0,
+      "storm_hover_p95_ms": 31.44,
+      "preempted_hover_p95_ms": 3.49,
+      "preempted_hover_max_ms": 3.49,
+      "recovery_ms": 5.46,
+      "soak_hover_p50_ms": 1.73,
+      "soak_hover_p95_ms": 2.89,
+      "rss_20_mib": 37.1,
+      "rss_200_mib": 39.4,
+      "rss_growth_mib": 2.3,
+      "rss_peak_mib": 57.5,
+      "diagnostics": "pull",
+      "unchecked": [],
+      "notes": "tsrs with its fast preset (`TSRS_FAST=1`). Pulled diagnostics."
+    },
+    {
+      "entry": "zena",
+      "units": 100,
+      "lines": 7922,
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass"
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass"
+        },
+        "s5": {
+          "status": "n/a",
+          "reason": "unsupported: it does not check an open file again when a file it imports changes, only once that file is edited"
+        },
+        "s6": {
+          "status": "pass"
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "not_applicable": 1,
+      "sent_requests": 429,
+      "received_responses": 429,
+      "hanging_ids": 0,
+      "internal_errors_32603": 0,
+      "crashes": 0,
+      "storm_hover_p95_ms": 498.07,
+      "preempted_hover_p95_ms": 13.05,
+      "preempted_hover_max_ms": 13.05,
+      "recovery_ms": 14.91,
+      "soak_hover_p50_ms": 19.56,
+      "soak_hover_p95_ms": 30.78,
+      "rss_20_mib": 182.4,
+      "rss_200_mib": 439.6,
+      "rss_growth_mib": 257.2,
+      "rss_peak_mib": 439.6,
+      "diagnostics": "push",
+      "unchecked": [
+        "hover is only checked to contain `i32`, not the type of the local"
+      ],
+      "notes": "Zena's built-in `zena lsp`: pushed diagnostics and no semantic tokens. The compiler's once-per-install precompile is done beforehand."
+    },
+    {
+      "entry": "rust-analyzer",
+      "units": 100,
+      "lines": 9026,
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass"
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass"
+        },
+        "s5": {
+          "status": "pass"
+        },
+        "s6": {
+          "status": "fail",
+          "reason": "-32603 internal errors (13): id=9 textDocument/completion: -32603 request handler panicked: start byte index 6 is not a char boundary; it is inside '\ud83d\udd25' (bytes 3..7 of string); id=30 textDocument/defi\u2026"
+        }
+      },
+      "passed": 5,
+      "total": 6,
+      "not_applicable": 0,
+      "sent_requests": 644,
+      "received_responses": 644,
+      "hanging_ids": 0,
+      "internal_errors_32603": 13,
+      "crashes": 1,
+      "storm_hover_p95_ms": 520.71,
+      "preempted_hover_p95_ms": 210.17,
+      "preempted_hover_max_ms": 210.17,
+      "recovery_ms": 32.72,
+      "soak_hover_p50_ms": 34.99,
+      "soak_hover_p95_ms": 59.15,
+      "rss_20_mib": 778.9,
+      "rss_200_mib": 781.5,
+      "rss_growth_mib": 2.6,
+      "rss_peak_mib": 964.9,
+      "diagnostics": "pull",
+      "unchecked": [],
+      "notes": "Its own diagnostics, not those of `cargo check`, which run on save; the ones it marks experimental are turned on, which an unknown field is among. `cargo check` runs once at the start and counts in cold_ready and memory."
+    }
+  ]
+}

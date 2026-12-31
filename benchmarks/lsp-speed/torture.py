@@ -704,14 +704,14 @@ class TortureSession:
                 dict(textDocument=self.document(path), position=target),
                 max(1.0, deadline - time.perf_counter()),
             )
-            if rec and not rec["timed_out"] and not rec["error"] and "Holder" in hover_text(rec["result"]):
+            if rec and not rec["timed_out"] and not rec["error"] and self.server.hover_expect in hover_text(rec["result"]):
                 return rec
             if rec and rec["timed_out"]:
                 raise lsp.Failure(f"warm hover timed out after {self.timeout:g} s")
             if rec and rec["error"] and rec["error"].get("code") not in CANCEL_CODES:
                 raise lsp.Failure(f"warm hover failed: {rec['error']}")
             time.sleep(0.05)
-        raise lsp.Failure(f"warm hover never returned Holder within {self.timeout:g} s")
+        raise lsp.Failure(f"warm hover never returned {self.server.hover_expect} within {self.timeout:g} s")
 
     def errors_pulled(self, path, timeout):
         identifiers = list(dict.fromkeys(self.client.pull_identifiers))
@@ -884,8 +884,8 @@ def run_s1_tab_open_storm(sess, cfg):
     errors = []
     if sess.has("hover"):
         sanity = sess.warm_hover(sess.unit)
-        if not sanity or "Holder" not in hover_text(sanity["result"]):
-            errors.append("post-storm hover did not return Holder")
+        if not sanity or sess.server.hover_expect not in hover_text(sanity["result"]):
+            errors.append(f"post-storm hover did not return {sess.server.hover_expect}")
 
     hover_stats = stats_summary(hover_times)
     metrics = dict(
@@ -951,7 +951,7 @@ def run_s2_preemption(sess, cfg):
 
     hover_times = [r["elapsed_ms"] for r in hover_recs if not r["timed_out"]]
     comp_times = [r["elapsed_ms"] for r in comp_recs if not r["timed_out"]]
-    valid_hovers = sum(1 for r in hover_recs if not r["timed_out"] and not r["error"] and "Holder" in hover_text(r["result"]))
+    valid_hovers = sum(1 for r in hover_recs if not r["timed_out"] and not r["error"] and sess.server.hover_expect in hover_text(r["result"]))
     cancelled_probes = sum(1 for r in hover_recs + comp_recs if r["error"] and r["error"].get("code") in CANCEL_CODES)
 
     ws_outcomes = []
@@ -971,8 +971,8 @@ def run_s2_preemption(sess, cfg):
     errors = []
     if sess.has("hover"):
         sanity = sess.warm_hover(sess.unit)
-        if not sanity or "Holder" not in hover_text(sanity["result"]):
-            errors.append("post-preemption hover did not return Holder")
+        if not sanity or sess.server.hover_expect not in hover_text(sanity["result"]):
+            errors.append(f"post-preemption hover did not return {sess.server.hover_expect}")
 
     hover_stats = stats_summary(hover_times)
     comp_stats = stats_summary(comp_times)
@@ -1054,8 +1054,8 @@ def run_s3_cancel_broken_storm(sess, cfg):
 
     if sess.has("hover"):
         h_rec = sess.warm_hover(sess.unit, sess.program.b_position(clean_text))
-        if not h_rec or "Holder" not in hover_text(h_rec["result"]):
-            errors.append("recovery hover did not return Holder")
+        if not h_rec or sess.server.hover_expect not in hover_text(h_rec["result"]):
+            errors.append(f"recovery hover did not return {sess.server.hover_expect}")
 
     try:
         if sess.client.pull_identifiers or had_pushed_errors:
@@ -1161,8 +1161,8 @@ def run_s4_soak_200(sess, cfg):
     sess.edit(sess.unit, clean_text)
     if sess.has("hover") and not errors:
         sanity = sess.warm_hover(sess.unit, sess.program.b_position(clean_text))
-        if not sanity or "Holder" not in hover_text(sanity["result"]):
-            errors.append("post-soak hover did not return Holder")
+        if not sanity or sess.server.hover_expect not in hover_text(sanity["result"]):
+            errors.append(f"post-soak hover did not return {sess.server.hover_expect}")
 
     rss_20 = next((pt["rss_mib"] for pt in rss_curve if pt["edit"] == 20), rss_curve[0]["rss_mib"] if rss_curve else None)
     rss_end = rss_curve[-1]["rss_mib"] if rss_curve else round(sess.memory.resident(), 1)
@@ -1195,6 +1195,7 @@ def run_s5_disk_storm(sess, cfg):
 
     disk_timeout = min(sess.timeout, 30.0)
     errors = []
+    rechecks = "signature_diag" not in sess.server.unsupported
 
     # Confirm initial clean state.
     try:
@@ -1226,6 +1227,16 @@ def run_s5_disk_storm(sess, cfg):
 
     open_detect_ms = None
     closed_detect_ms = None
+    if not rechecks:
+        # Nothing to wait for. Revert, and hold the server to answering, without hangs, crashes or internal errors.
+        sess.holder.write_text(sess.program.holder_base)
+        sess.peer.write_text(sess.program.peer_base)
+        sess.client.notify("workspace/didChangeWatchedFiles", dict(changes=[
+            dict(uri=sess.holder.as_uri(), type=2), dict(uri=sess.peer.as_uri(), type=2)]))
+        if sess.has("hover"):
+            sess.warm_hover(sess.unit)
+        metrics = dict(open_detect_ms=None, closed_detect_ms=None, open_clear_ms=None, closed_clear_ms=None)
+        return metrics, errors, CANCEL_CODES
     try:
         at = sess.wait_errors(sess.unit, t_mut, bool, "error on open unit after disk Holder mutation", timeout=disk_timeout)
         open_detect_ms = round((at - t_mut) * 1000.0, 2)
@@ -1274,8 +1285,8 @@ def run_s5_disk_storm(sess, cfg):
 
     if sess.has("hover") and not errors:
         sanity = sess.warm_hover(sess.unit)
-        if not sanity or "Holder" not in hover_text(sanity["result"]):
-            errors.append("post-disk-storm hover did not return Holder")
+        if not sanity or sess.server.hover_expect not in hover_text(sanity["result"]):
+            errors.append(f"post-disk-storm hover did not return {sess.server.hover_expect}")
 
     metrics = dict(
         open_detect_ms=open_detect_ms,
@@ -1313,8 +1324,8 @@ def run_s6_utf16_crlf_fuzz(sess, cfg):
             errors.append(f"post-emoji UTF-16 hover errored: {h1['error']}")
         else:
             post_emoji_hover_ms = h1["elapsed_ms"]
-            if "Holder" not in hover_text(h1["result"]):
-                errors.append(f"post-emoji UTF-16 hover missed Holder (off-by-UTF16?): {hover_text(h1['result'])[:120]!r}")
+            if sess.server.hover_expect not in hover_text(h1["result"]):
+                errors.append(f"post-emoji UTF-16 hover missed {sess.server.hover_expect} (off-by-UTF16?): {hover_text(h1['result'])[:120]!r}")
 
         # Hover on `value`/`Value` right after `b.` as well.
         h_val = sess.client.request_retry(
@@ -1348,8 +1359,8 @@ def run_s6_utf16_crlf_fuzz(sess, cfg):
             errors.append(f"incremental UTF-16 hover errored: {h2['error']}")
         else:
             inc_utf16_hover_ms = h2["elapsed_ms"]
-            if "Holder" not in hover_text(h2["result"]):
-                errors.append(f"incremental UTF-16 hover missed Holder after emoji insert: {hover_text(h2['result'])[:120]!r}")
+            if sess.server.hover_expect not in hover_text(h2["result"]):
+                errors.append(f"incremental UTF-16 hover missed {sess.server.hover_expect} after emoji insert: {hover_text(h2['result'])[:120]!r}")
 
     # Exercise documentSymbol + semanticTokens on CRLF+emoji document.
     if sess.has("documentSymbol"):
@@ -1405,7 +1416,7 @@ def run_s6_utf16_crlf_fuzz(sess, cfg):
             dict(textDocument=sess.document(sess.unit), position=b_pos_v3),
             sess.timeout,
         )
-        if not h3 or h3["timed_out"] or h3["error"] or "Holder" not in hover_text(h3["result"]):
+        if not h3 or h3["timed_out"] or h3["error"] or sess.server.hover_expect not in hover_text(h3["result"]):
             errors.append(f"post-fuzz hover failed: {h3}")
 
     metrics = dict(
@@ -1417,6 +1428,29 @@ def run_s6_utf16_crlf_fuzz(sess, cfg):
         fuzz_oob_rejected=fuzz_oob_rejected,
     )
     return metrics, errors, FUZZ_ALLOWED_CODES
+
+
+def unsupported_reason(server, sid):
+    """Why the server cannot be judged on a scenario at all, or None."""
+    if sid == "s5":
+        return server.unsupported.get("signature_diag")
+    return None
+
+
+def unchecked_features(server):
+    """What a server's passes do not vouch for, as sentences for the report."""
+    out = []
+    if server.hover_expect != "Holder":
+        out.append(f"hover is only checked to contain `{server.hover_expect}`, not the type of the local")
+    return out
+
+
+def summarize(scenarios):
+    """Pass and fail counts over the applicable scenarios; an n/a one is neither."""
+    statuses = [r["status"] for r in scenarios.values()]
+    na = statuses.count("n/a")
+    passed = statuses.count("pass")
+    return dict(passed=passed, failed=len(statuses) - passed - na, total=len(statuses) - na, not_applicable=na)
 
 
 SCENARIO_RUNNERS = {
@@ -1477,9 +1511,11 @@ def run_server_torture(server, size, tree, lines, work_root, scoped, cfg):
             peak_mib_all = max(peak_mib_all, peak_mib)
             accounting = sess.client.audit(allowed_codes, stderr_path=sess.stderr_path)
             all_errors = list(scenario_errors) + list(accounting["issues"])
-            status = "pass" if not all_errors else "fail"
+            reason = unsupported_reason(server, sid)
+            status = "fail" if all_errors else "n/a" if reason else "pass"
             row["scenarios"][sid] = dict(
                 status=status,
+                **(dict(reason=f"unsupported: {reason}") if status == "n/a" else {}),
                 elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
                 peak_mib=peak_mib,
                 accounting=accounting,
@@ -1520,8 +1556,8 @@ def run_server_torture(server, size, tree, lines, work_root, scoped, cfg):
 
     # Aggregate scorecard summary for this server.
     sc = row["scenarios"]
-    passed = sum(1 for r in sc.values() if r["status"] == "pass")
-    failed = sum(1 for r in sc.values() if r["status"] != "pass")
+    counts = summarize(sc)
+    passed, failed = counts["passed"], counts["failed"]
     sent_total = sum(r["accounting"]["sent"] for r in sc.values())
     recv_total = sum(r["accounting"]["received"] for r in sc.values())
     hangs_total = sum(r["accounting"]["hanging_ids"] for r in sc.values())
@@ -1535,10 +1571,9 @@ def run_server_torture(server, size, tree, lines, work_root, scoped, cfg):
     s4h = s4m.get("hover_ms") or {}
 
     row["capabilities"] = capabilities or {}
+    row["unchecked"] = unchecked_features(server)
     row["summary"] = dict(
-        passed=passed,
-        failed=failed,
-        total=len(sc),
+        **counts,
         sent_requests=sent_total,
         received_responses=recv_total,
         hanging_ids=hangs_total,
@@ -1650,6 +1685,8 @@ def markdown(report):
                     sr = r["scenarios"].get(sid)
                     if not sr:
                         scells.append("—")
+                    elif sr["status"] == "n/a":
+                        scells.append("n/a")
                     elif sr["status"] == "pass":
                         scells.append(f"PASS ({sr['elapsed_ms'] / 1000:.1f}s)")
                     else:
@@ -1664,9 +1701,13 @@ def markdown(report):
                 ver = report["versions"].get(r["entry"], "")
                 if ver:
                     out.append(f"- **{r['entry']}** ({ver})")
+                for note in r.get("unchecked", []):
+                    out.append(f"  - {note}")
                 for sid in scenarios:
                     sr = r["scenarios"].get(sid, {})
-                    if sr.get("errors"):
+                    if sr.get("status") == "n/a":
+                        out.append(f"  - `{sid}` n/a: {sr['reason']}")
+                    elif sr.get("errors"):
                         out.append(f"  - `{sid}` FAIL: {'; '.join(sr['errors'][:3])}")
                     elif sid == "s1" and sr.get("metrics", {}).get("skipped_capabilities"):
                         out.append(f"  - `{sid}` skipped unsupported capabilities: {', '.join(sr['metrics']['skipped_capabilities'])}")
