@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs the language servers for lsp-speed into .tools/ (git-ignored), on the toolchains that
-# benchmarks/compile-speed/install-toolchains.sh installs: run that first, with at least go dotnet dart swift typescript tsrs zig nim.
-# Each one is skipped when present. Pass names to install a subset: tsgo tsrs gopls rust-analyzer dart csharp swift tsc6 haxe zls nimlangserver cmake-josetr.
-# tsgo, tsrs, dart and swift are part of their toolchains, so they are only looked for. rust-analyzer goes into the active rustup
+# benchmarks/compile-speed/install-toolchains.sh installs: run that first, with at least go dotnet dart swift typescript tsrs zig nim zena.
+# Each one is skipped when present. Pass names to install a subset: tsgo tsrs gopls rust-analyzer dart csharp swift tsc6 haxe zls nimlangserver cmake-josetr zena.
+# tsgo, tsrs, dart, swift and zena are part of their toolchains, so they are only looked for. rust-analyzer goes into the active rustup
 # toolchain (RUSTUP_HOME). A server whose toolchain is missing is reported, and the others are still installed.
 set -euo pipefail
 
@@ -21,7 +21,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tools=$root/.tools
 lsp=$tools/lsp
 mkdir -p "$lsp"
-want=${*:-tsgo tsrs gopls rust-analyzer dart csharp swift tsc6 haxe zls nimlangserver cmake-josetr}
+want=${*:-tsgo tsrs gopls rust-analyzer dart csharp swift tsc6 haxe zls nimlangserver cmake-josetr zena}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 missing=0
@@ -117,6 +117,13 @@ for name in $want; do
 				-o "$tmp/cmake-josetr.vsix"
 			mkdir -p "$tools/cmake-josetr"
 			unzip -oq "$tmp/cmake-josetr.vsix" -d "$tools/cmake-josetr"
+		fi
+		;;
+	zena)
+		# The zena CLI serves the protocol itself (zena lsp).
+		if ! [[ -x $tools/zena/zena || -x $tools/zena/bin/zena ]] && ! command -v zena >/dev/null; then
+			lacks zena "run install-toolchains.sh zena"
+			continue
 		fi
 		;;
 	*) echo "unknown server: $name" >&2; exit 1 ;;

@@ -802,8 +802,39 @@ class CMakeJosetr(Server):
         return f"josetr.cmake-language-support {pkg.get('version', '?')}"
 
 
-SERVERS = [Haxeon(), Tsgo(), Tsrs(), TsrsFast(), Gopls(), RustAnalyzer(), Dart(), CSharp(), Swift(), Tsc6(), Haxe(), Zls(),
-           NimLangServer(), CMakeJosetr()]
+class Zena(Server):
+    name, source, language_id = "zena", "zena", "zena"
+    notes = ("Zena's built-in `zena lsp`: pushed diagnostics and no semantic tokens. The compiler's once-per-install "
+             "precompile is done beforehand.")
+    unsupported = dict(
+        completion="it gives no items for a `b.` that the next line continues (`b.acc = ...`), only once the statement is ended",
+        hover="over the `b` that begins `b.value + ...` it gives that expression's type, `i32`, not `Holder`",
+        signature_diag="it does not check an open file again when a file it imports changes, only once that file is edited")
+    SEED = ROOT / "out" / "zena-lsp-cache"
+
+    def binary(self):
+        found = next((p for p in (TOOLS / "zena" / "zena", TOOLS / "zena" / "bin" / "zena") if p.is_file()), None)
+        return str(found) if found else cs.tool(Path("/nonexistent"), "zena")
+
+    def setup(self, work, state):
+        # An empty cache makes zena precompile its own compiler (many seconds and gigabytes) before it reads a message,
+        # as installing it would. The seed holds only that and the standard library; each session gets a copy.
+        subprocess.run([self.binary(), "lsp"], cwd=state, env=cs.base_env(ZENA_CACHE_DIR=str(self.SEED)),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
+        shutil.copytree(self.SEED, state / "zena-cache")
+
+    def command(self, work):
+        return [self.binary(), "lsp"]
+
+    def env(self, state):
+        return cs.base_env(XDG_CACHE_HOME=str(state / "cache"), ZENA_CACHE_DIR=str(state / "zena-cache"))
+
+    def version(self):
+        return cs.first_line([self.binary(), "--version"])
+
+
+SERVERS = [Haxeon(), Tsgo(), Tsrs(), TsrsFast(), Gopls(), RustAnalyzer(), Dart(), CSharp(), Swift(), Tsc6(), Haxe(),
+           Zls(), NimLangServer(), CMakeJosetr(), Zena()]
 
 
 # --- Processes and memory ---
