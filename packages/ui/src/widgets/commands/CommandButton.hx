@@ -6,6 +6,7 @@ import haxeon.ui.style.StyleClass;
 import haxeon.ui.widgets.controls.Button;
 
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.CommandRegistry;
@@ -37,6 +38,10 @@ struct CommandButton implements View implements Equatable {
 
 	/** An icon before the label. */
 	public final leadingIcon:Null<IconName>;
+	/** Size of the leading icon; defaults to the button's standard size (16 px). */
+	public final iconSize:Null<Length>;
+	/** Shorten a single-line label with an ellipsis when the button is narrow. */
+	public final ellipsizeLabel:Bool;
 	/** Additional presentation classes for toolbar and other command surfaces. */
 	public final classes:Array<StyleClass>;
 
@@ -51,7 +56,10 @@ struct CommandButton implements View implements Equatable {
 			?onResult:(CommandResult) -> Void,
 			variant:ButtonVariant = ButtonVariant.Secondary,
 			?displayLabel:String,
-			?leadingIcon:IconName, ?classes:Array<StyleClass>) {
+			?leadingIcon:IconName,
+			?classes:Array<StyleClass>,
+			?iconSize:Length,
+			ellipsizeLabel:Bool = false) {
 		if (commandId == null
 			|| commandId.isEmpty()) {
 			throw Exception("Command buttons require stable keys and command IDs");
@@ -65,6 +73,8 @@ struct CommandButton implements View implements Equatable {
 		this.variant = variant;
 		this.displayLabel = displayLabel;
 		this.leadingIcon = leadingIcon;
+		this.iconSize = iconSize;
+		this.ellipsizeLabel = ellipsizeLabel;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -84,7 +94,8 @@ struct CommandButton implements View implements Equatable {
 			var result = commands.executeContext(commandId, actualContext);
 			onResult?.call(result);
 		}, enabled: (flags & 1) != 0, variant:, selected: (flags & 2) != 0,
-			classes: [CommandButtonClass].concat(classes), leadingIcon:, accessibilityLabel: accessibleName);
+			classes: [CommandButtonClass].concat(classes), leadingIcon:, ellipsizeLabel:, iconSize:,
+			accessibilityLabel: accessibleName);
 		return button.build(context);
 	}
 }

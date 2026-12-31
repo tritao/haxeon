@@ -135,7 +135,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 
 	static function inlineRootStyle(fill:Bool):LayoutStyle {
 		var result = LayoutStyle {
-			width = fill ? LayoutAxis.grow() : LayoutAxis.fit(),
+			width = fill ? LayoutAxis.grow(0.0, 0.0, 1.0, 0.0) : LayoutAxis.fit(),
 			height = LayoutAxis.fit(),
 			clipToParent = false
 		};
@@ -295,7 +295,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		var delay = hoverGroup == null && delaySeconds > 0.0 ? tip.delay(context.animations, delaySeconds) : null;
 		var style = LayoutStyle();
 		style.clipToParent = false;
-		if (fillAnchor) style.width = LayoutAxis.grow();
+		if (fillAnchor) style.width = LayoutAxis.grow(0.0, 0.0, 1.0, 0.0);
 		var root = context.createNode(context.rootId("layers"), LayoutVisualKind.Box, style);
 		root.hitTestSelf = false;
 		var header:Null<ViewRoot> = null;

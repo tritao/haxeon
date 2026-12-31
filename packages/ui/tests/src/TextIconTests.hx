@@ -5,6 +5,7 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.TextStyleOverride;
+import haxeon.ui.icons.IconData;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleSheet;
@@ -59,4 +60,18 @@ import std.test.Expect;
 	if (decorative.semantics != null || decorative.hitTestSelf) return Expect.fail("check 5");
 	store.endFrame();
 	context.dispose();
+}
+
+@:test function cadSketchIconsBuild():Void {
+	var cadIcons:Array<IconName> = [
+		Select, Line, Rectangle, Circle, Arc, Ellipse, Slot, Polygon, Spline, Conic, Point, Guide, Project,
+		Move, RemoveContour, Trim, Extend, Split, Fillet, Chamfer, Mirror, Offset, Pattern, CircularPattern,
+		Blend, Dimension, Coincident, Horizontal, Vertical, AutoConstrain, Parallel, Perpendicular, Tangent,
+		Equal, Collinear, Concentric, Midpoint, Symmetric, Fix, Construction, Slice, Extrude, Pocket, Hole,
+		Plane, Revolve, Boolean, Sweep, Loft, Shell, Draft, Edit, Eye, EyeOff, Paste, Drawing, SheetMetal, Export
+	];
+	for (name in cadIcons) {
+		var path = IconData.build(name);
+		if (path == null) return Expect.fail("missing icon path");
+	}
 }
