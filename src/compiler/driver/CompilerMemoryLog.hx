@@ -1,6 +1,6 @@
 package compiler.driver;
 
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.compilation.CodegenBackendSession.AssembledBackend;
 import compiler.core.DiskFiles;
 import compiler.driver.CompilerSession;

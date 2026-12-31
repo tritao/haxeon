@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.backend.hl.HlStaticLink;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.query.QueryStore.StoredQueries;
 

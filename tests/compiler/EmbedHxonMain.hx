@@ -13,7 +13,7 @@ import std.bytes.Bytes;
 import std.process.Environment;
 import std.time.Clock;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * End-to-end verification of `Embed.hxon<T>("path.hxon")` and type-inferred `final x:T = Embed.hxon("path.hxon")`:

@@ -4,7 +4,7 @@ import compiler.backend.BackendTargets;
 import compiler.backend.c.HlcFile;
 import compiler.query.QueryStore.StoredQueries;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * Which statics AOT C names by their value (`CBootConstants`): those stored once, with a constant, before anything can read

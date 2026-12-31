@@ -5,7 +5,7 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import runtime.ValueText;
 
-using compiler.compilation.BackendArtifact;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * A generic function specialization's request holds the inputs its producer reads besides the caller's typing stack

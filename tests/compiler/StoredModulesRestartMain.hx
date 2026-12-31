@@ -1,7 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.hl.HlStaticLink;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;

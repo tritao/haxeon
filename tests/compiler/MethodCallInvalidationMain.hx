@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * In a command-line build (no semantic index), a caller of an instance method is regenerated when that method's

@@ -9,7 +9,7 @@ import std.Exception;
 import std.bytes.Bytes;
 import std.process.Environment;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * A build that takes Wasm functions from a query store still dispatches interface methods that return and take a struct. Their

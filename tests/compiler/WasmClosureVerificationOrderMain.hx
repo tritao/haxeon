@@ -3,7 +3,7 @@ import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;

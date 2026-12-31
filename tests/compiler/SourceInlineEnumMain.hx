@@ -4,7 +4,7 @@ import platform.ProcessStatus;
 import runtime.SystemRandom;
 import runtime.ValueText;
 import std.process.Environment;
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;

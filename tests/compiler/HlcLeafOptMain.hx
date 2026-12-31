@@ -4,7 +4,7 @@ import compiler.backend.BackendTargets;
 import compiler.backend.c.HlcFile;
 import compiler.query.QueryStore.StoredQueries;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * Verifies AOT C (`CFunctionLower` / `CModule`) leaf-call inlining, branch hints, `noreturn` on

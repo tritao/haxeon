@@ -8,7 +8,7 @@ import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmHeapType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-import compiler.backend.wasm.gc.WasmGcRoots.WasmSafepoint;
+import compiler.backend.wasm.linear.WasmGcRoots.WasmSafepoint;
 import compiler.core.InternalError;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;

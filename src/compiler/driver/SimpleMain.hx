@@ -2,7 +2,7 @@ package compiler.driver;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.core.DiskFiles;
 import compiler.core.ErrorStream;
 import compiler.core.Paths;

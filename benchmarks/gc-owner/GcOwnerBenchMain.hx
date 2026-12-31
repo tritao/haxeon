@@ -1,5 +1,5 @@
 import compiler.Compiler;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import runtime.NumberText;
 import runtime.ValueText;
 import std.code.LoadedModule;

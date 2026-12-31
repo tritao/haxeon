@@ -4,7 +4,7 @@ import compiler.backend.BackendTargets;
 import compiler.query.QueryStore.StoredQueries;
 import std.bytes.Bytes;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * A release Wasm GC build takes unchanged functions from the unit cache while `WasmGcHeaderElision` still drops the headers

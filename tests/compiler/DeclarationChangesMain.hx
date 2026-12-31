@@ -9,7 +9,7 @@ import compiler.semantic.DeclarationFacts.UnitReads;
 import compiler.semantic.DeclarationPrints.ModulePrints;
 import compiler.semantic.DeclarationReads;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * Which edits change a declaration, as the facts record it (`DeclarationFacts.declarationsChangedAt`): a build reuses the last

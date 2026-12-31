@@ -176,8 +176,10 @@ Everything after that switches on the enum; nothing compares target strings.
 
 A compilation session has one backend, `Compiler.backend` (`compiler.compilation.BackendSession`), chosen by the target. The pipeline
 gives the final IR to `backend.assemble`, and the result's `BackendArtifact` is `CompileResult.artifact`: a HashLink build's module,
-module sections, function indices, runtime identity (HLI) and patch (HLP), a Wasm module, or generated C files. Read the
-matching artifact with `BackendArtifacts.hashLink`, `BackendArtifacts.wasm` or `BackendArtifacts.c`.
+module sections, function indices, runtime identity (HLI) and patch (HLP), a Wasm module, or generated C files. The interface
+names no backend: each artifact is its own class (`HlArtifact`, `WasmArtifact`, `HlcArtifact`). Read the matching one with
+`BackendArtifacts.hashLink`, `BackendArtifacts.wasm` or `BackendArtifacts.c`, or with that class's `of` in code that must link
+only its backend.
 
 - `HashLinkBackendSession` owns the assembler of the last successful build (layout, stable ids, revisions) and the lowered-function
   cache. It plans and assembles the module and encodes the patch; a plain build writes what the entry reaches (`HlPlainBuild`).

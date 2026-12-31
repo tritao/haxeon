@@ -9,7 +9,7 @@ import compiler.backend.BackendTargets;
 import compiler.backend.MemoryContract.MemoryContractCodec;
 import compiler.backend.c.HlcDirectory;
 import compiler.backend.c.HlcFile;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.core.AllocationMeter;
 import compiler.core.AllocationMeter.PhaseAllocation;
 import compiler.core.CancellationToken;

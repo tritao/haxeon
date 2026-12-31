@@ -7,7 +7,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.formatter.Formatter;
 import std.Exception;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * End-to-end verification of Phase 1 `std.units` physical quantities: unit constructors/accessors, SI canonical

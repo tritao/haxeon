@@ -8,7 +8,7 @@ import platform.HostFiles;
 import runtime.ValueText;
 import std.process.Environment;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * A Wasm build is the Wasm session backend's: it builds the module during the build and runs no HashLink assembly, a warm edit

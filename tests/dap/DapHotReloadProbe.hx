@@ -1,4 +1,4 @@
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import platform.HostFiles;
 import std.process.Environment;
 import compiler.Compiler; // @formatter:off: the debugger test addresses this file by line

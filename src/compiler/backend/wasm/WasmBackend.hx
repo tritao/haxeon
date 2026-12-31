@@ -27,7 +27,7 @@ import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import runtime.ValueText;
 
 /** First self-hosted Wasm backend: scalar lowering with explicit CFG fallback. */
-class WasmBackend implements Backend {
+class WasmBackend implements Backend implements compiler.compilation.WasmBackendSession.WasmPatcher {
 	/**
 	 * The whole-program passes a Wasm build runs before its module builder, in order. `logical` runs on the program the session
 	 * gives the backend; the GC model then records its value-array lane shapes (`WasmGcValueArrayAccessors`), which need the

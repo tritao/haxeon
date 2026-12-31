@@ -1,4 +1,4 @@
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 import std.regex.Regex;
 import runtime.ValueText;
 import compiler.core.Diagnostic.CompileError;

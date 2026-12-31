@@ -1,4 +1,4 @@
-package compiler.backend.wasm.gc;
+package compiler.backend.wasm.linear;
 
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;

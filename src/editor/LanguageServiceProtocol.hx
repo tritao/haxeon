@@ -1,7 +1,7 @@
 package editor;
 
 import compiler.abi.AbiChangeSchema;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.compilation.CompilerPublication.ReconnectDecision;
 import compiler.compilation.CompilerPublication.ReconnectReason;
 import compiler.core.CancellationError;

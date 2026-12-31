@@ -7,6 +7,7 @@ import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmLinearBackend.Wasm32OnlyBackendRegistry;
+import compiler.compilation.WasmArtifact;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiskFiles;
 import compiler.core.DynamicJson;
@@ -375,14 +376,8 @@ class WebLspMain {
 					throw new CompileError(warns[0], warns.slice(1));
 			}
 			lastIrText = formatUserIr(result.ir, userPathMap);
-			switch result.artifact {
-				case WasmBuild(build):
-					outputBytes = build.bytes;
-					return 0;
-				default:
-					setOutputText("Compiler did not produce a Wasm module");
-					return 2;
-			}
+			outputBytes = WasmArtifact.of(result.artifact).bytes;
+			return 0;
 		} catch (error:CompileError) {
 			var items = [for (d in error.diagnostics) {
 				var lineCol = d.span.file.lineColumnAt(d.span.start);

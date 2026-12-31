@@ -1,4 +1,4 @@
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import runtime.ValueText;

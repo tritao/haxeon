@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import std.code.LoadedModule;
 import std.thread.Mutex;
 import std.thread.Thread;

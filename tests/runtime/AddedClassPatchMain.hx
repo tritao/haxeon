@@ -1,4 +1,4 @@
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 import compiler.Compiler;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import runtime.ValueText;

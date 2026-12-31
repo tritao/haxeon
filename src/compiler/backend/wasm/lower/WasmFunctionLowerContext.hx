@@ -6,7 +6,7 @@ import compiler.backend.wasm.WasmRepresentation.WasmFunctionRepresentationContex
 import compiler.backend.wasm.WasmRepresentation.WasmRepresentationSet;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmValuePlacement;
-import compiler.backend.wasm.gc.WasmGcRoots.WasmSafepoint;
+import compiler.backend.wasm.linear.WasmGcRoots.WasmSafepoint;
 import compiler.backend.wasm.linear.WasmLinearSafepointAudit;
 import compiler.backend.wasm.runtime.WasmRootFrame;
 import compiler.ir.Ir.IrProgram;

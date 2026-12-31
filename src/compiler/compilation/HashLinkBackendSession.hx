@@ -22,7 +22,6 @@ import std.bytes.Bytes;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.BackendTarget;
-import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession.BackendRetainedStore;
 import compiler.compilation.CodegenBackendSession.BackendAssemblyResult;
 import compiler.compilation.CodegenBackendSession.BackendTimings;
@@ -511,15 +510,10 @@ class HashLinkBackendSession implements CodegenBackendSession {
 		compiler.backend.hl.HlOpportunityCensus.report(assembly.module, assembly.functionIndices, sections,
 			context.options.irCensus);
 		return {
-			artifact: HashLinkBuild({
-				module: assembly.module,
-				functionIndices: functionIndices,
-				runtimeIdentity: HlRuntimeIdentity.encode(context.moduleId, assembly.revision,
-					functionIndices.exists(HlRuntimeIdentity.INITIALIZER)),
-				patchBytes: patchBytes,
-				sections: sections,
-				buildId: written.buildId
-			}),
+			artifact: new HlArtifact(assembly.module, functionIndices,
+				HlRuntimeIdentity.encode(context.moduleId, assembly.revision,
+				functionIndices.exists(HlRuntimeIdentity.INITIALIZER)),
+				patchBytes, sections, written.buildId),
 			backendState: new HlBuildState(keptAssembler),
 			abi: HlAbiBaseline.wrap(nextAbi),
 			reloadReasons: reloadReasons,

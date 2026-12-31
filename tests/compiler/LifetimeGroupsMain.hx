@@ -5,7 +5,7 @@ import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlModuleReader;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
 import compiler.semantic.GeneratedNames;
 import compiler.semantic.LifetimeGroups;

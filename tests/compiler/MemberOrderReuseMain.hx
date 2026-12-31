@@ -2,7 +2,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import std.bytes.Bytes;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * The order a class declares its members in is part of the program, as its runtime descriptor and its object table list them in

@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
 import compiler.query.QueryStore.StoredQueries;
 import runtime.ValueText;

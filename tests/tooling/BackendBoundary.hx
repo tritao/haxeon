@@ -57,7 +57,8 @@ class BackendBoundary {
 
 	/**
 	 * What the browser's language server compiles the page's programs with: the whole compiler and the linear Wasm backend
-	 * (`Wasm32OnlyBackendRegistry`).
+	 * (`Wasm32OnlyBackendRegistry`). HashLink's and C's backends are not listed, and the Wasm-GC one, which `wasm.*` would
+	 * take back, is denied on its own (`WEB_LSP_DENIED`).
 	 */
 	static final WEB_LSP_ONLY = [
 		"compiler.CodegenCompiler",
@@ -68,29 +69,10 @@ class BackendBoundary {
 		"compiler.backend.wasm.*"
 	];
 
-	/**
-	 * What it reaches besides, through `compiler.compilation.BackendArtifact` (the HashLink module's and the C sources' types),
-	 * `WasmBackendSession` (the Wasm-GC backend) and the workspace. These are debt, not permission: do not add to them.
-	 */
+	static final WEB_LSP_DENIED = ["compiler.backend.wasm.gc.*"];
+
+	/** What it reaches besides, through the workspace. These are debt, not permission: do not add to them. */
 	static final WEB_LSP_DEBT = [
-		"compiler.backend.wasm.gc.*",
-		"compiler.backend.c.CText",
-		"compiler.backend.c.HlcDirectory",
-		"compiler.backend.c.HlcFile",
-		"compiler.backend.hl.HlBody",
-		"compiler.backend.hl.HlCode",
-		"compiler.backend.hl.HlFunction",
-		"compiler.backend.hl.HlOp",
-		"compiler.backend.hl.HlType",
-		"compiler.backend.hl.incremental.HlFunctionSlots",
-		"compiler.backend.hl.incremental.HlLink",
-		"compiler.backend.hl.incremental.HlLoweredFunction",
-		"compiler.backend.hl.incremental.HlRelocations",
-		"compiler.backend.hl.incremental.HlRequestAnswers",
-		"compiler.backend.hl.incremental.HlRequestKeys",
-		"compiler.backend.hl.incremental.HlRequestList",
-		"compiler.backend.hl.incremental.HlSymbolRequest",
-		"compiler.backend.hl.incremental.HlSymbolTable",
 		"compiler.driver.CompilerRequest",
 		"compiler.driver.CompilerServerProtocol",
 		"compiler.driver.DiagnosticFormat",
@@ -108,7 +90,8 @@ class BackendBoundary {
 			.concat(violations(native,
 			new ModuleBoundary(LSP_ROOT, [LSP_ROOT], GUARDED, SHARED_DRIVER.concat(LSP_ONLY))))
 			.concat(violations(web,
-			new ModuleBoundary(WEB_LSP_ROOT, [WEB_LSP_ROOT], GUARDED, WEB_LSP_ONLY.concat(WEB_LSP_DEBT))));
+			new ModuleBoundary(WEB_LSP_ROOT, [WEB_LSP_ROOT], GUARDED, WEB_LSP_ONLY.concat(WEB_LSP_DEBT))))
+			.concat(violations(web, new ModuleBoundary(WEB_LSP_ROOT, [WEB_LSP_ROOT], WEB_LSP_DENIED, [])));
 		if (failures.length > 0)
 			throw new InternalError("Backend boundary (tests/tooling/BackendBoundary.hx):\n  " + failures.join("\n  "));
 	}

@@ -1,4 +1,4 @@
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 import compiler.Compiler;
 import std.code.LoadedModule;
 import std.code.Patch;

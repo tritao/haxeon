@@ -3,7 +3,7 @@ import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import platform.HostFiles;
 
-using compiler.compilation.BackendArtifact;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * A program holds a `typeInfo` descriptor as a constant table (`TypeInfoGenerator`): binding a document of many kinds of block

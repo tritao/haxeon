@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import runtime.NumberText;
 import std.bytes.SegmentedBytes;
 import std.memory.Collector;

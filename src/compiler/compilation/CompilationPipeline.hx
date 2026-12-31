@@ -1,7 +1,6 @@
 package compiler.compilation;
 
 import compiler.CodegenCompiler.BaseCompileResult;
-import compiler.compilation.BackendArtifact;
 import compiler.compilation.CodegenBackendSession.AssembledBackend;
 import compiler.compilation.CodegenBackendSession.CodegenBackendSessions;
 import compiler.core.AllocationMeter;
@@ -161,12 +160,7 @@ class CompilationPipeline {
 		if (HostEnv.variable("HAXEON_EXPLAIN_INVALIDATION") != null)
 			explainInvalidation(frontend.invalidations, retyped, regenerated);
 		var allocationPhases = frontend.allocationPhases.concat(backend.allocationPhases),
-			patchSize = switch backend.artifact {
-				case HashLinkBuild(build):
-					var patch = build.patchBytes;
-					patch == null ? 0 : patch.length;
-				case WasmBuild(_) | HashLinkCBuild(_): 0;
-			};
+			patchSize = backend.artifact.patchByteLength();
 		allocationPhases.push(AllocationMeter.delta("finalize", allocationBeforeFinalize, AllocationMeter.sample()));
 		return {
 			ir: ir,

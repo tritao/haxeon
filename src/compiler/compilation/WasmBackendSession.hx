@@ -2,14 +2,12 @@ package compiler.compilation;
 
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.BackendTarget;
-import compiler.backend.wasm.WasmBackend;
 import compiler.backend.wasm.WasmFunctionMemo;
 import compiler.backend.wasm.incremental.StoredWasmManifest;
 import compiler.backend.wasm.incremental.WasmBuildManifest;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchArtifact;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchState;
 import compiler.backend.wasm.lower.WasmIrLowering;
-import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession.BackendRetainedStore;
 import compiler.compilation.CodegenBackendSession.BackendAssemblyResult;
 import compiler.compilation.CodegenBackendSession.BackendTimings;
@@ -39,8 +37,20 @@ interface WasmCacheProvider extends BackendRegistry.BackendSessionCaches {
 typedef WasmEmitter = (compiler.ir.Ir.IrProgram, compiler.backend.Backend.BackendOptions,
 	Null<StoredBackendUnits>, ?compiler.core.SourceAnchor.SourceAnchors) -> compiler.backend.wasm.WasmCompilation;
 
+/** Builds the modules of a live Wasm program (`WasmBackend`). */
+interface WasmPatcher {
+	function compilePatchBase(program:IrProgram, options:BackendOptions):WasmPatchArtifact;
+	function compilePatch(previous:WasmPatchState, program:IrProgram, changed:Array<String>,
+			options:BackendOptions):WasmPatchArtifact;
+}
+
+/**
+ * The session names no emitter: the registry that makes it passes one, with the patcher of an emitter that patches, so that a
+ * host links only the Wasm backends it passes (`Wasm32OnlyBackendRegistry`).
+ */
 class WasmBackendSession implements CodegenBackendSession {
 	final emitter:WasmEmitter;
+	final patcher:Null<WasmPatcher>;
 	final target:BackendTarget;
 
 	/** What `lowerIr` made of the last build's functions, shared with the candidates. */
@@ -52,12 +62,13 @@ class WasmBackendSession implements CodegenBackendSession {
 	/** The live module's identities a replacement must keep (`WasmBackend.compilePatchBase`); null until a base is built. */
 	public var patchState(default, null):Null<WasmPatchState>;
 
-	public function new(target:BackendTarget, ?lastBytes:Bytes, ?patchState:WasmPatchState, ?emitter:WasmEmitter,
-			?loweredIr:WasmFunctionMemo) {
+	public function new(target:BackendTarget, @:escaping emitter:WasmEmitter, ?patcher:WasmPatcher, ?lastBytes:Bytes,
+			?patchState:WasmPatchState, ?loweredIr:WasmFunctionMemo) {
 		this.target = target;
+		this.emitter = emitter;
+		this.patcher = patcher;
 		this.lastBytes = lastBytes;
 		this.patchState = patchState;
-		this.emitter = emitter != null ? emitter : (p, o, c, ?s) -> new WasmBackend().compileWithCache(p, o, c, s);
 		this.loweredIr = loweredIr != null ? loweredIr : new WasmFunctionMemo();
 	}
 
@@ -87,7 +98,7 @@ class WasmBackendSession implements CodegenBackendSession {
 		return true;
 
 	public function forCandidate():BackendSession
-		return new WasmBackendSession(target, lastBytes, patchState, emitter, loweredIr);
+		return new WasmBackendSession(target, emitter, patcher, lastBytes, patchState, loweredIr);
 
 	/** The options a build runs the backend with: the request's (`Compiler.backendOptions`), or the defaults for the target. */
 	public function options(context:CompilationContext):BackendOptions {
@@ -164,7 +175,7 @@ class WasmBackendSession implements CodegenBackendSession {
 			if (token != null)
 				token.check();
 			return {
-				artifact: WasmBuild({bytes: bytes}),
+				artifact: new WasmArtifact(bytes),
 				backendState: null,
 				abi: null,
 				reloadReasons: [],
@@ -215,7 +226,7 @@ class WasmBackendSession implements CodegenBackendSession {
 		if (token != null)
 			token.check();
 		return {
-			artifact: WasmBuild({bytes: bytes}),
+			artifact: new WasmArtifact(bytes),
 			backendState: null,
 			abi: null,
 			reloadReasons: [],
@@ -267,7 +278,7 @@ class WasmBackendSession implements CodegenBackendSession {
 		};
 
 	public function difference(previous:BackendAssemblyResult, fresh:BackendAssemblyResult):Null<String> {
-		var left = BackendArtifacts.wasm(previous.artifact).bytes, right = BackendArtifacts.wasm(fresh.artifact).bytes;
+		var left = WasmArtifact.of(previous.artifact).bytes, right = WasmArtifact.of(fresh.artifact).bytes;
 		if (left.compare(right) == 0)
 			return null;
 		return left.length != right.length
@@ -279,7 +290,7 @@ class WasmBackendSession implements CodegenBackendSession {
 	 * options are those of `options` with development metadata, as for every patch module.
 	 */
 	public function patchBase(program:IrProgram, options:BackendOptions):WasmPatchArtifact {
-		var artifact = new WasmBackend().compilePatchBase(WasmIrLowering.run(program), options);
+		var artifact = livePatcher().compilePatchBase(WasmIrLowering.run(program), options);
 		patchState = artifact.state;
 		return artifact;
 	}
@@ -289,9 +300,16 @@ class WasmBackendSession implements CodegenBackendSession {
 		var state = patchState;
 		if (state == null)
 			throw new InternalError("A Wasm patch needs a live base module (patchBase)");
-		var artifact = new WasmBackend().compilePatch(state, WasmIrLowering.run(program), changed, options);
+		var artifact = livePatcher().compilePatch(state, WasmIrLowering.run(program), changed, options);
 		patchState = artifact.state;
 		return artifact;
+	}
+
+	function livePatcher():WasmPatcher {
+		var available = patcher;
+		if (available == null)
+			throw new InternalError("This Wasm session's backend does not patch a live module");
+		return available;
 	}
 
 	static final noTimings:BackendTimings = {

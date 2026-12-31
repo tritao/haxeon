@@ -177,7 +177,7 @@ class AllBackendsRegistry implements BackendRegistry {
 		return switch target {
 			case HashLink: new HashLinkBackendSession(new HlModuleAssembler());
 			case HashLinkC: new CBackendSession();
-			case Wasm32 | Wasm64 | WasmGc: new WasmBackendSession(target, null, null, emitWasm);
+			case Wasm32 | Wasm64 | WasmGc: new WasmBackendSession(target, emitWasm, new WasmBackend());
 		};
 
 	public function supportsTarget(target:BackendTarget):Bool

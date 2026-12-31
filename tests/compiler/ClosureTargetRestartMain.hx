@@ -1,7 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.query.QueryStore.StoredQueries;
 
 /** One step of a compile server's session: what it is asked to do with the program `main` and `Server`'s text. */

@@ -1,5 +1,5 @@
 import compiler.Compiler;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.modules.ModulePath;
 
 /** A tool outside the compiler's tree that links its sources: what an editor or build tool does (see docs/DEVELOPMENT.md). */

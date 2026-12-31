@@ -6,7 +6,7 @@ import compiler.driver.LiveRefusal;
 import std.encoding.Base64;
 import std.fs.FileTree;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 import compiler.core.DynamicJson;
 import platform.HostFiles;
 import runtime.SystemRandom;

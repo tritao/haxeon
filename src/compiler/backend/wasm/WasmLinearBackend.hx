@@ -98,7 +98,7 @@ class Wasm32OnlyBackendRegistry implements BackendRegistry {
 			throw new InternalError("Live identity state is not supported in a wasm32-only session");
 		return {
 			moduleId: Bytes.alloc(16),
-			backend: new WasmBackendSession(Wasm32, null, null, WasmLinearBackend.compileWithCache),
+			backend: new WasmBackendSession(Wasm32, WasmLinearBackend.compileWithCache),
 			publishedAbi: null,
 			classIds: null,
 			publicationTracking: false,
@@ -114,7 +114,7 @@ class Wasm32OnlyBackendRegistry implements BackendRegistry {
 	}
 
 	public function sessionForTarget(target:BackendTarget, current:BackendSession):BackendSession
-		return target == Wasm32 ? new WasmBackendSession(Wasm32, null, null, WasmLinearBackend.compileWithCache)
+		return target == Wasm32 ? new WasmBackendSession(Wasm32, WasmLinearBackend.compileWithCache)
 			: current;
 
 	public function supportsTarget(target:BackendTarget):Bool

@@ -8,7 +8,7 @@ import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.hl.HlWriter;
-import compiler.compilation.BackendArtifact.HlArtifact;
+import compiler.compilation.HlArtifact;
 import compiler.compilation.BuildResults;
 import compiler.compilation.BuildResults.StoredBuild;
 import compiler.compilation.SessionState;
@@ -870,11 +870,10 @@ class CompilerSession {
 			ColdArena.keepText(read.text);
 		var cached = current.cachedCompileResult;
 		if (cached != null)
-			switch cached.artifact {
-				case HashLinkBuild(build):
-					for (index in 0...build.sections.segmentCount)
-						ColdArena.keep(build.sections.segmentBytes(index));
-				default:
+			if (cached.artifact is compiler.compilation.HlArtifact) {
+				var sections = compiler.compilation.HlArtifact.of(cached.artifact).sections;
+				for (index in 0...sections.segmentCount)
+					ColdArena.keep(sections.segmentBytes(index));
 			}
 		SymbolTable.keepCold();
 		IrPosition.keepCold();

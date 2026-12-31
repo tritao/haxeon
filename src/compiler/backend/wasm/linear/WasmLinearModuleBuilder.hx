@@ -10,7 +10,7 @@ import compiler.backend.wasm.WasmModulePipeline;
 import compiler.backend.wasm.WasmModulePipeline.WasmModuleStages;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
 import compiler.backend.wasm.lower.WasmFunctionLower;
-import compiler.backend.wasm.gc.WasmGcRoots;
+import compiler.backend.wasm.linear.WasmGcRoots;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.WasmModule.WasmFunction;

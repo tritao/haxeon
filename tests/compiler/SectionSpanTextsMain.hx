@@ -5,7 +5,7 @@ import compiler.backend.hl.HlStaticLink;
 import compiler.core.Source.SourceFile;
 import std.bytes.Bytes;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * A module section's positions count from the declarations of their files, which the section of each file places, with the hash of

@@ -1,6 +1,6 @@
 import build.execution.CompilerClient;
 import compiler.Compiler;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.driver.CompilationUnitSession;

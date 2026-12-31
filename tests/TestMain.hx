@@ -20,7 +20,7 @@ import compiler.backend.hl.persistence.HlAssemblerStateCodec;
 import compiler.backend.hl.persistence.HlFunctionCacheStateCodec;
 import compiler.backend.hl.persistence.HlSymbolStateCodec;
 import compiler.backend.hl.persistence.HlTypeDefStateCodec;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;

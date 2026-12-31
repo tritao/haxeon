@@ -2,7 +2,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.query.QueryStore.StoredQueries;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /** Ordinary calls observe the specialization's contract. The inliner still observes its implementation. */
 class GenericCallContractMain {

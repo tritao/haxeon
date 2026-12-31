@@ -6,7 +6,7 @@ import compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches;
 import compiler.query.QueryStore.StoredQueries;
 import std.bytes.Bytes;
 
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 
 /**
  * Verifies persisted backend build manifests (`hlc-manifest`, `wasm-manifest`) and per-unit caches (`hlc-units`,

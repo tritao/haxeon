@@ -2,7 +2,7 @@ package haxeon.plugins;
 
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.Lexer;

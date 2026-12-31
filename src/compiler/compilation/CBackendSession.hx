@@ -8,7 +8,6 @@ import compiler.backend.c.HlcDirectory;
 import compiler.backend.c.HlcFile;
 import compiler.backend.hl.incremental.HlPlainBuild;
 import compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches;
-import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession.BackendRetainedStore;
 import compiler.compilation.CodegenBackendSession.BackendAssemblyResult;
 import compiler.compilation.CodegenBackendSession.BackendTimings;
@@ -68,7 +67,7 @@ class CBackendSession implements CodegenBackendSession {
 			if (token != null)
 				token.check();
 			return {
-				artifact: HashLinkCBuild({files: cachedFiles}),
+				artifact: new HlcArtifact(cachedFiles),
 				backendState: null,
 				abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
 				reloadReasons: [],
@@ -128,7 +127,7 @@ class CBackendSession implements CodegenBackendSession {
 		}
 		var builtAt = Clock.unixTime() * 1000.0;
 		return {
-			artifact: HashLinkCBuild({files: files}),
+			artifact: new HlcArtifact(files),
 			backendState: null,
 			abi: compiler.compilation.AllBackendsRegistry.HlAbiBaseline.wrap(abi),
 			reloadReasons: [],
@@ -190,7 +189,7 @@ class CBackendSession implements CodegenBackendSession {
 		};
 
 	public function difference(previous:BackendAssemblyResult, fresh:BackendAssemblyResult):Null<String>
-		return filesDifference(BackendArtifacts.c(previous.artifact).files, BackendArtifacts.c(fresh.artifact).files);
+		return filesDifference(HlcArtifact.of(previous.artifact).files, HlcArtifact.of(fresh.artifact).files);
 
 	static function filesDifference(left:Array<HlcFile>, right:Array<HlcFile>):Null<String> {
 		if (left.length != right.length)

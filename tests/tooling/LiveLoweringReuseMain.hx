@@ -1,4 +1,4 @@
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 import compiler.Compiler.CompileResult;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;

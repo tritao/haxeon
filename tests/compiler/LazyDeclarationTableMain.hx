@@ -1,5 +1,5 @@
 import compiler.Compiler;
-import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.BackendArtifacts;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.ir.inspect.IrInterpreter;

@@ -1,5 +1,5 @@
 import compiler.core.Symbol.SymbolTable;
-using compiler.compilation.BackendArtifact.BackendArtifacts;
+using compiler.compilation.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.hl.HlCode.HlTypeDef;
