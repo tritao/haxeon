@@ -151,3 +151,17 @@ class HostOnlyDemoServiceImpl implements HostOnlyDemoService {
 	Expect.equal(PluginBridge.call(wildcardToken, "add", '{"a":2,"b":3}'), "ok:5");
 	Expect.equal(PluginBridge.call(wildcardToken, "mutate", '{"value":"y"}'), "ok:true");
 }
+
+@:test function capabilityPrefixesPreferSpecificRequirements():Void {
+	var policy = PluginCapabilityPolicy(["cad.read"], ["cad.inspect.secret" => "admin"], false,
+		["cad." => "cad.write", "cad.inspect." => "cad.read", "ad" => "math"]);
+	Expect.equal(policy.requiredCapability("cad.create_box") ?? "", "cad.write");
+	Expect.equal(policy.requiredCapability("cad.inspect.box") ?? "", "cad.read");
+	Expect.equal(policy.requiredCapability("cad.inspect.secret") ?? "", "admin");
+	Expect.equal(policy.requiredCapability("caddy") == null, true);
+	var methods = ServiceDispatch.of<HostOnlyDemoService>(HostOnlyDemoServiceImpl());
+	for (method in methods) {
+		if (method.name == "add")
+			Expect.equal(policy.check(method).match(Err(_)), true);
+	}
+}

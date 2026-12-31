@@ -23,14 +23,33 @@ struct PluginCapabilityPolicy {
 	/** Optional mapping from RPC method name to required capability identifier (for example `"selectObject" => "scene.write"`). */
 	public final methodCapabilities:Map<String, String>;
 
-	/** When `true`, non-`@:readOnly` methods without an explicit entry in `methodCapabilities` require `"write"` (or `"*"`). */
+	/** When `true`, non-`@:readOnly` methods without a mapped capability require `"write"` (or `"*"`). */
 	public final enforceReadOnly:Bool = false;
+
+	/** Optional method prefixes (e.g. "cad.") mapped to capabilities. The longest matching prefix wins. */
+	public final prefixCapabilities:Null<Map<String, String>> = null;
+
+	/** Looks up an exact method requirement first, then any prefix requirement. */
+	public function requiredCapability(method:String):Null<String> {
+		var required = methodCapabilities.get(method);
+		var prefixes = prefixCapabilities;
+		if (required != null || prefixes == null)
+			return required;
+		var longest = 0;
+		for (prefix => capability in prefixes) {
+			if (prefix.byteLength() > longest && method.startsWith(prefix)) {
+				longest = prefix.byteLength();
+				required = capability;
+			}
+		}
+		return required;
+	}
 
 	/** Checks whether `target` is permitted under this policy. */
 	public function check(target:ServiceMethodInfo):Result<Bool, String> {
 		if (hasCapability("*"))
 			return Ok(true);
-		var required = methodCapabilities.get(target.name);
+		var required = requiredCapability(target.name);
 		if (required != null && !required.trim().isEmpty()) {
 			if (!hasCapability(required))
 				return Err('Plugin lacks required capability "$required" for host method "${target.name}"');

@@ -214,3 +214,39 @@ class CoreTypedServiceImpl implements CoreTypedService {
 		case Err(err): Expect.fail('decode failed: $err');
 	}
 }
+
+function manifest(id:String, deps:Array<String>):PluginManifest
+	return PluginManifest(id, "1", 1, "", "Main", [], deps, [], "");
+
+@:test function partialOrderPrunesMissingAndBlockedPlugins():Void {
+	var order = PluginOrder.resolveManifestsPartial([
+		manifest("blocked", ["broken"]),
+		manifest("child", ["base"]),
+		manifest("broken", ["other", "missing"]),
+		manifest("base", ["active"]),
+		manifest("active", ["absent"]),
+		manifest("base", ["absent"]),
+		manifest("", []),
+		manifest("other", [])
+	], id -> id == "active");
+	Expect.equal(order.ordered.map(m -> m.id).join(","), "base,child,other");
+	Expect.equal(order.diagnostics.length, 3);
+	Expect.equal(order.diagnostics[0].contains("non-empty id"), true);
+	Expect.equal(order.diagnostics[1].contains('"broken" depends on "missing"'), true);
+	Expect.equal(order.diagnostics[2].contains('"blocked": dependency "broken"'), true);
+}
+
+@:test function partialOrderPrunesCyclesAndBlockedPlugins():Void {
+	var order = PluginOrder.resolveManifestsPartial([
+		manifest("blocked", ["a"]),
+		manifest("a", ["b"]),
+		manifest("child", ["base"]),
+		manifest("b", ["a"]),
+		manifest("base", []),
+		manifest("other", [])
+	], _ -> false);
+	Expect.equal(order.ordered.map(m -> m.id).join(","), "base,child,other");
+	Expect.equal(order.diagnostics.length, 2);
+	Expect.equal(order.diagnostics[0].contains("a -> b -> a"), true);
+	Expect.equal(order.diagnostics[1].contains('"blocked": dependency "a"'), true);
+}

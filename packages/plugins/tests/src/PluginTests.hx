@@ -9,6 +9,7 @@ import haxeon.plugins.PluginSdkGenerator;
 import haxeon.plugins.PluginUiSchema;
 import haxeon.plugins.SourcePlugin;
 import std.fs.Files;
+import std.process.Environment;
 import std.rpc.ServiceDispatch;
 import std.test.Expect;
 
@@ -156,14 +157,10 @@ class DemoHostServiceImpl implements DemoHostService {
 	Expect.equal(ordered[3].id, "ext.c");
 	Expect.equal(ordered[3].version, "0.5.0");
 
-	switch PluginOrder.checkApiVersion(ordered[1], 2) {
-		case Ok(_):
-		case Err(err): Expect.fail('expected compatible API version: $err');
-	}
-	switch PluginOrder.checkApiVersion(ordered[1], 1) {
-		case Ok(_): Expect.fail("expected API version mismatch");
-		case Err(_):
-	}
+	if (PluginOrder.checkApiVersion(ordered[1], 2) is Err(err))
+		Expect.fail('expected compatible API version: $err');
+	if (PluginOrder.checkApiVersion(ordered[1], 1) is Ok(_))
+		Expect.fail("expected API version mismatch");
 }
 
 @:test function generatedTypedSdkTokenBoundHotPatchAndStatefulReload():Void {
@@ -402,10 +399,8 @@ class DemoHostServiceImpl implements DemoHostService {
 	defer managed.dispose();
 
 	// Load-time handler validation succeeds for existing exports and fails cleanly for missing ones.
-	switch managed.validateHandlers(["renderPanel", "clicks"]) {
-		case Ok(_):
-		case Err(err): Expect.fail('validateHandlers unexpectedly failed: $err');
-	}
+	if (managed.validateHandlers(["renderPanel", "clicks"]) is Err(err))
+		Expect.fail('validateHandlers unexpectedly failed: $err');
 	switch managed.validateHandlers(["renderPanel", "missingCommand"]) {
 		case Err(msg): Expect.equal(msg.contains("missingCommand"), true);
 		case Ok(_): Expect.fail("expected validateHandlers to fail for missingCommand");
@@ -462,4 +457,73 @@ class DemoHostServiceImpl implements DemoHostService {
 	Expect.equal(managed.plugin.callInt("levelPercent"), 75);
 	Expect.equal(managed.plugin.callString("currentQuery") ?? "", "bracket");
 	Expect.equal(managed.plugin.callString("currentCategory") ?? "", "cad");
+}
+
+@:test function userDirectoryUsesTrimmedOverrideOrConfiguration():Void {
+	var key = "HAXEON_TEST_PLUGIN_DIRECTORY";
+	var prior = Environment.variable(key);
+	defer {
+		if (prior == null)
+			Environment.removeVariable(key);
+		else
+			Environment.setVariable(key, prior);
+	}
+	Environment.setVariable(key, "  custom/plugins  ");
+	Expect.equal(PluginBatchLoader.userPluginsDirectory("Demo", key) ?? "", "custom/plugins");
+	Environment.setVariable(key, "  ");
+	var config = Environment.configurationDirectory();
+	Expect.equal(PluginBatchLoader.userPluginsDirectory("Demo", key),
+		config?.join("Demo/extensions")?.toString());
+	Expect.equal(PluginBatchLoader.userPluginsDirectory("Demo", subdir: "addons"),
+		config?.join("Demo/addons")?.toString());
+}
+
+@:test function isolatedDirectorySkipsAbsentPathsAndReportsDiscoveryErrors():Void {
+	var root = Files.workingDirectory().join("packages/plugins/tests/build/tmp-discovery");
+	_ = Files.removeTree(root);
+	defer _ = Files.removeTree(root);
+	var path = root.toString();
+	var missing = PluginBatchLoader.loadDirectoryFaultIsolated(path, 1, _ -> false, m -> Ok(m.id));
+	Expect.equal(missing.loaded.length, 0);
+	Expect.equal(missing.diagnostics.length, 0);
+	Files.createDirectory(root).unwrap();
+	Files.writeText(root.join("plugin.toml"), "id = [").unwrap();
+	var invalid = PluginBatchLoader.loadDirectoryFaultIsolated(path, 1, _ -> false, m -> Ok(m.id));
+	Expect.equal(invalid.loaded.length, 0);
+	Expect.equal(invalid.diagnostics.length, 1);
+	Expect.equal(invalid.diagnostics[0].startsWith('Plugin directory "$path": '), true);
+}
+
+@:test function isolatedDirectoryLoadsOnlyUsablePlugins():Void {
+	var root = Files.workingDirectory().join("packages/plugins/tests/build/tmp-isolated");
+	_ = Files.removeTree(root);
+	Files.createDirectory(root).unwrap();
+	defer _ = Files.removeTree(root);
+	function plugin(id:String, options:String):Void {
+		var dir = root.join(id);
+		Files.createDirectory(dir).unwrap();
+		Files.writeText(dir.join("plugin.toml"), 'id = "$id"\nsource = "Main.hx"\n$options\n').unwrap();
+	}
+	plugin("active", "apiVersion = 2");
+	plugin("bad", "apiVersion = 2");
+	plugin("broken", "");
+	plugin("child", 'dependsOn = ["parent"]');
+	plugin("dependent", 'dependsOn = ["broken"]');
+	plugin("editor", 'targets = ["editor"]');
+	plugin("missing", 'dependsOn = ["absent"]');
+	plugin("parent", 'dependsOn = ["active"]\ntargets = ["headless"]');
+	plugin("transitive", 'dependsOn = ["dependent"]');
+	var attempted:Array<String> = [];
+	var result = PluginBatchLoader.loadDirectoryFaultIsolated(root.toString(), 1, id -> id == "active", m -> {
+		attempted.push(m.id);
+		return m.id == "broken" ? Err("compile error in broken") : Ok(m.id);
+	}, "headless");
+	Expect.equal(attempted.join(","), "broken,parent,child");
+	Expect.equal(result.loaded.join(","), "parent,child");
+	Expect.equal(result.diagnostics.length, 5);
+	Expect.equal(result.diagnostics[0].contains('"bad" targets API version 2'), true);
+	Expect.equal(result.diagnostics[1].contains('"missing" depends on "absent"'), true);
+	Expect.equal(result.diagnostics[2], "compile error in broken");
+	Expect.equal(result.diagnostics[3], 'Skipped "dependent": dependency "broken" failed to load');
+	Expect.equal(result.diagnostics[4], 'Skipped "transitive": dependency "dependent" failed to load');
 }

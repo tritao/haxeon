@@ -26,6 +26,15 @@ enum PluginOrderError {
 	}
 }
 
+/** Dependency order for the usable subset of a batch. */
+struct PluginOrderPartialResult<T> {
+	/** Entries whose prerequisites are available, dependencies first. */
+	public final ordered:Array<T>;
+
+	/** Reasons entries were excluded, including dependency cycles and blocked dependents. */
+	public final diagnostics:Array<String>;
+}
+
 /** Shared dependency resolution and API-version validation for plugins and manifests. */
 class PluginOrder {
 	/**
@@ -82,6 +91,74 @@ class PluginOrder {
 	public static function resolveManifests(manifests:ReadonlyArray<PluginManifest>,
 			isLoaded:(String) -> Bool):Result<Array<PluginManifest>, PluginOrderError> {
 		return resolve(manifests, m -> m.id, m -> m.dependsOn, isLoaded);
+	}
+
+	/** Orders independent plugins as in `resolve`, collecting errors without aborting unrelated entries. */
+	public static function resolvePartial<T>(items:ReadonlyArray<T>, idOf:(T) -> String,
+			dependsOnOf:(T) -> ReadonlyArray<String>, isLoaded:(String) -> Bool):PluginOrderPartialResult<T> {
+		var diagnostics:Array<String> = [];
+		var pending = Map<String, Int>();
+		for (i in 0...items.length) {
+			var id = idOf(items[i]);
+			if (id.isEmpty())
+				diagnostics.push(PluginOrderError.MissingId.describe());
+			else if (!isLoaded(id) && !pending.exists(id))
+				pending.set(id, i);
+		}
+
+		var ordered:Array<T> = [];
+		var resolved = Map<String, Bool>();
+		var stack:Array<String> = [];
+		function place(id:String, index:Int):Bool {
+			var known = resolved.get(id);
+			if (known != null)
+				return known;
+			var start = stack.indexOf(id);
+			if (start >= 0) {
+				var cycle = stack.slice(start);
+				for (member in cycle)
+					resolved.set(member, false);
+				cycle.push(id);
+				diagnostics.push(PluginOrderError.DependencyCycle(cycle).describe());
+				return false;
+			}
+			stack.push(id);
+			defer _ = stack.pop();
+			var item = items[index];
+			for (dep in dependsOnOf(item)) {
+				if (isLoaded(dep))
+					continue;
+				var needed = pending.get(dep);
+				if (needed != null && place(dep, needed))
+					continue;
+				if (!resolved.exists(id)) {
+					diagnostics.push(needed == null ? PluginOrderError.MissingDependency(id, dep).describe()
+						: 'Skipped "$id": dependency "$dep" is unavailable');
+					resolved.set(id, false);
+				}
+				return false;
+			}
+			resolved.set(id, true);
+			ordered.push(item);
+			return true;
+		}
+
+		for (id => index in pending) {
+			var before = ordered.length;
+			if (!place(id, index)) {
+				// A rejected root must not move its valid prerequisites ahead of independent siblings.
+				for (i in before...ordered.length)
+					resolved.remove(idOf(ordered[i]));
+				ordered.truncate(before);
+			}
+		}
+		return PluginOrderPartialResult(ordered, diagnostics);
+	}
+
+	/** Orders usable manifests and reports missing, cyclic and blocked dependencies. */
+	public static function resolveManifestsPartial(manifests:ReadonlyArray<PluginManifest>,
+			isLoaded:(String) -> Bool):PluginOrderPartialResult<PluginManifest> {
+		return resolvePartial(manifests, m -> m.id, m -> m.dependsOn, isLoaded);
 	}
 
 	/** Validates that `manifest.apiVersion` matches `supportedApiVersion`. */
