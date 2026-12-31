@@ -137,7 +137,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	/** Minimum width used when auto-sizing row labels. */
 	public static inline final MinAutoLabelWidth:Float = 72.0;
 	/** Maximum width used when auto-sizing row labels. */
-	public static inline final MaxAutoLabelWidth:Float = 160.0;
+	public static inline final MaxAutoLabelWidth:Float = 128.0;
 
 	/** The label column's width, in logical pixels. Values `<= 0` auto-size from the widest visible row label. */
 	public final labelWidth:Float;
