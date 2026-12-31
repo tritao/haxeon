@@ -191,25 +191,33 @@ class LspIncrementalFastPathMain {
 		service.update(basePath, "class Base {\n\tpublic var baseVal:Int = 10;\n\tpublic function new() {}\n}\n");
 		var widgetV1 = "class Widget extends Base {\n"
 			+ "\tpublic function new() {\n\t\tsuper();\n\t}\n"
-			+ "\tpublic function compute(x:Int):Int {\n\t\treturn x + 1;\n\t}\n"
+			+ "\tpublic function compute(x:Int):Int {\n\t\tbaseVal = x;\n\t\treturn x + 1;\n\t}\n"
 			+ "}\n";
 		var appSource = "class App {\n"
 			+ "\tpublic static function main():Int {\n"
 			+ "\t\tvar w = new Widget();\n"
+			+ "\t\tw.baseVal = 11;\n"
 			+ "\t\treturn w.baseVal + w.compute(5);\n"
 			+ "\t}\n"
 			+ "}\n";
 		service.update(widgetPath, widgetV1);
-		service.update(appPath, appSource);
+		service.update(appPath, appSource.replace(" + w.compute(5)", ""));
 		analyzeExpectOk(service, "App");
 
+		// Only the body edit reads compute. Its new dependency must survive the next signature patch.
+		service.update(appPath, appSource);
+		analyzeExpectOk(service, "App");
+		assert(service.lastAnalysisBodyOnly, "expected body-only edit introducing the call to compute");
+
 		// Change method signature: compute(x:Int) -> compute(x:String)
+		var beforeSignature = service.compiler.state.semanticProgram;
 		var widgetBadSig = "class Widget extends Base {\n"
 			+ "\tpublic function new() {\n\t\tsuper();\n\t}\n"
 			+ "\tpublic function compute(x:String):Int {\n\t\treturn 1;\n\t}\n"
 			+ "}\n";
 		service.update(widgetPath, widgetBadSig);
 		var sigErr = analyzeExpectError(service, "App");
+		assert(service.compiler.state.semanticProgram == beforeSignature, "expected in-place signature patch");
 		assert(sigErr.contains("String") || sigErr.contains("Int"),
 			'expected argument mismatch after method signature change, got: $sigErr');
 

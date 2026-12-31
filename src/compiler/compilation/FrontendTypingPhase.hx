@@ -1898,6 +1898,82 @@ class FrontendTypingPhase {
 		return result;
 	}
 
+	public static function resetSemanticModel(state:ModuleState, ast:AstProgram):Void {
+		var previous = state.semanticModel;
+		state.semanticModel = new compiler.semantic.SemanticModel(ast, state.source, state.name,
+			state.revision, state.keptTokens(),
+			previous == null ? null : previous.declarationsFor(ast, state.revision));
+		state.clearUnindexedBodies();
+	}
+
+	public static function moduleDeclarationKeys(state:SessionState, id:Int,
+			canonical:compiler.semantic.CanonicalModule):compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys {
+		var kind = state.declarationKeys, kept = kind.kept(id);
+		if (kept == null
+			|| !kept.madeFrom(canonical.classes, canonical.abstracts, canonical.enums,
+			canonical.interfaces, canonical.programFunctions))
+			kept = new compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys(canonical.classes,
+				canonical.abstracts, canonical.enums, canonical.interfaces,
+				canonical.programFunctions);
+
+		return kind.put(state.queries, id, kept);
+	}
+
+	/** A body-only edit registers only transient functions. A patch already replaced its module's keys. */
+	public static function editDeclarationKeys(snapshot:SessionState, programNames:compiler.semantic.ProgramNames,
+			semantic:SemanticProgram):compiler.types.typing.DeclarationKeys {
+		var cachedKeys = semantic.fastDeclarationKeys;
+		if (cachedKeys == null) {
+			var moduleKeys:Array<compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys> = [];
+			for (name in programNames.moduleOrder) {
+				var keys = snapshot.declarationKeys.kept(snapshot.inputs.moduleId(name));
+				if (keys != null)
+					moduleKeys.push(keys);
+			}
+			cachedKeys = new compiler.types.typing.DeclarationKeys(semantic, moduleKeys);
+			semantic.fastDeclarationKeys = cachedKeys;
+		} else
+			cachedKeys.clearTransient();
+
+		return cachedKeys;
+	}
+
+	public static function seedEditTypes(snapshot:SessionState, programNames:compiler.semantic.ProgramNames,
+			semantic:SemanticProgram,
+			typedDeclarations:compiler.types.TypedDeclarations,
+			declTypes:compiler.types.typing.DeclarationTypeTable):Void {
+		var cachedInferred = semantic.fastInferredSignatures;
+		var inferredByKey:Map<String, compiler.types.DeclarationTypes.InferredSignature>;
+		if (cachedInferred == null) {
+			inferredByKey = [];
+			for (modState in snapshot.modules) {
+				var record = modState.sessionRecord;
+				if (record != null)
+					for (key => sig in record.inferredSignatures)
+						inferredByKey.set(key, sig);
+			}
+			semantic.fastInferredSignatures = inferredByKey;
+		} else
+			inferredByKey = cachedInferred;
+		if (!Maps.isEmpty(inferredByKey))
+			declTypes.seedFunctions(key -> inferredByKey.get(key), [], false);
+		var cachedFields = semantic.fastInferredFields;
+		var inferredFields:Map<String, compiler.types.Type.CompilerType>;
+		if (cachedFields == null) {
+			inferredFields = [];
+			for (cls in typedDeclarations.classes)
+				for (field in cls.fields) {
+					var key = cls.name + "." + field.name;
+					if (programNames.inferredDeclarations.exists(key))
+						inferredFields.set(key, field.type);
+				}
+			semantic.fastInferredFields = inferredFields;
+		} else
+			inferredFields = cachedFields;
+		for (key => fieldType in inferredFields)
+			declTypes.seedField(key, fieldType);
+	}
+
 	/**
 	 * New semantic models for the modules whose functions were selected, and for those whose model shows an unannotated field with
 	 * another type than `fieldTypes` (the types typing gave, by key), with their type references indexed.
@@ -1935,11 +2011,7 @@ class FrontendTypingPhase {
 		if (build.indexSemantics) {
 			for (module in reindexedModules.keys()) {
 				var state = context.state.writableState(module, build.rollbackModules);
-				var previous = state.semanticModel;
-				state.semanticModel = new compiler.semantic.SemanticModel(state.parsedAst(), state.source, state.name,
-					state.revision, state.keptTokens(),
-					previous == null ? null : previous.declarationsFor(state.parsedAst(), state.revision));
-				state.clearUnindexedBodies();
+				resetSemanticModel(state, state.parsedAst());
 			}
 			context.state.semanticWorkspace.invalidateResolutionCache();
 			if (context.options.checkReuse)
@@ -2063,20 +2135,14 @@ class FrontendTypingPhase {
 			?keepRegistrationSummary:(compiler.types
 		.typing.TypedProgramAssembler.KeptRegistrationSummary) -> Void):compiler.types
 		.typing.ProgramTyper.KeptDeclarations {
-		var state = context.state, kind = state.declarationKeys, moduleKeys = [];
+		var state = context.state, moduleKeys = [];
 		for (name in names) {
 			var module = state.modules.get(name);
 			if (module == null)
 				continue;
-			var id = state.inputs.moduleId(name), kept = kind.kept(id);
+			var id = state.inputs.moduleId(name);
 			var canonical = state.canonicalModules.kept(id) ?? compiler.semantic.CanonicalModule.EMPTY;
-			if (kept == null
-				|| !kept.madeFrom(canonical.classes, canonical.abstracts, canonical.enums,
-				canonical.interfaces, canonical.programFunctions))
-				kept = new compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys(canonical.classes,
-					canonical.abstracts, canonical.enums, canonical.interfaces,
-					canonical.programFunctions);
-			moduleKeys.push(kind.put(state.queries, id, kept));
+			moduleKeys.push(moduleDeclarationKeys(state, id, canonical));
 		}
 		var modules = state.modules, owners = assembly.owners, unitsReach = assembly.unitsReach;
 		function signature(key:String):Null<compiler.types.DeclarationTypes.InferredSignature> {
