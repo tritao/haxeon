@@ -49,6 +49,13 @@ class ProcessMemory {
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64 * MEGABYTE;
 
 	/**
+	 * What a compile server's first build allocates at least before a collection starts in it (`beforeFirstBuild`). That build
+	 * makes the whole session, all of which it keeps, so a collection within it marks what it built so far and frees little: at
+	 * the server's usual floor a program of 80,000 lines spent a fifth more instructions in it, for 120 MB less of peak.
+	 */
+	static inline final FIRST_BUILD_MIN_TRIGGER_BYTES = 512 * MEGABYTE;
+
+	/**
 	 * The part of a compile server's live session a request allocates before a collection starts in it. The mark runs beside the
 	 * request, which allocates on until it ends, so the heap grows past this by what it allocates meanwhile: started late, a
 	 * signature edit through a large program ends with all its garbage still held. Below this the peak hardly falls further, as
@@ -98,6 +105,9 @@ class ProcessMemory {
 	@:processWide("allocation watermark for compile requests or editor compactions")
 	static var allocatedAtRequestEnd:Int64 = 0;
 
+	@:processWide("whether the trigger floor is the first build's, until the request's collection restores the server's")
+	static var firstBuildTrigger = false;
+
 	@:processWide("collector policy deferred until the first compile response or editor compaction")
 	static var pendingPolicy:Null<CollectorPolicy> = null;
 
@@ -116,6 +126,20 @@ class ProcessMemory {
 	public static function compileServer():Void {
 		Collector.allowMoving();
 		applyProfile("server");
+	}
+
+	/**
+	 * Raises the trigger floor for a compile server's first build of a program, until the collection after it
+	 * (`betweenRequests`): no edit waits on that build. A check is not one: the floor saved it nothing, and raised its peak by
+	 * half. A trigger the environment sets, or a profile it names, stays as asked.
+	 */
+	public static function beforeFirstBuild():Void {
+		if (Environment.variable("HAXEON_GC_PROFILE") != null
+			|| Environment.variable("HAXEON_GC_MIN_TRIGGER_MB") != null
+			|| Environment.variable("HL_GC_MIN_TRIGGER") != null)
+			return;
+		Collector.setMinimumTriggerBytes(FIRST_BUILD_MIN_TRIGGER_BYTES);
+		firstBuildTrigger = true;
 	}
 
 	/**
@@ -229,6 +253,11 @@ class ProcessMemory {
 	 * and not only once it has been idle.
 	 */
 	public static function betweenRequests():Bool {
+		// Before collecting, which sets the next trigger.
+		if (firstBuildTrigger) {
+			firstBuildTrigger = false;
+			Collector.setMinimumTriggerBytes(SERVER_MIN_TRIGGER_BYTES);
+		}
 		Parallel.releaseWorkers();
 		compiler.ir.IrSsaVariables.IrBuilderScratch.trimThreadScratch();
 		// A backend's own passes (Wasm's) edit bodies after the IR phase let its spare blocks go.

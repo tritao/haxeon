@@ -15,6 +15,15 @@ class IdleServerMemoryMain {
 
 	static function main():Void {
 		ProcessMemory.compileServer();
+		// A server's first build collects less often, and the collection after it restores the server's trigger floor.
+		var floor = Collector.minimumTriggerBytes();
+		ProcessMemory.beforeFirstBuild();
+		if (Collector.minimumTriggerBytes() <= floor)
+			throw new Exception("the first build kept the server's trigger floor");
+		ProcessMemory.betweenRequests();
+		if (Collector.minimumTriggerBytes() != floor)
+			throw new Exception("the first build's trigger floor outlived its request");
+
 		var before = Collector.heapBytes();
 		var sum = work();
 		if (sum != BLOCKS)
