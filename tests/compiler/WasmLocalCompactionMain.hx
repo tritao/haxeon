@@ -210,6 +210,48 @@ class WasmLocalCompactionMain {
 		], 1);
 		if (clears(carried) != 0)
 			throw 'A value the loop reads again was cleared: $carried';
+		// The slot's first value was made here; its second is read out of a global, which holds it still.
+		var mixed = compact([
+			Loop(null),
+			Call(0), LocalSet(1),
+			LocalGet(1), RefIsNull, If(null), Unreachable, End,
+			LocalGet(1), Call(1), Drop,
+			GlobalGet(0), LocalSet(1),
+			LocalGet(1), RefIsNull, If(null), Unreachable, End,
+			LocalGet(1), Call(1), Drop,
+			LocalGet(0), I32Const(1), I32Sub, LocalTee(0), BrIf(0),
+			End,
+			I32Const(0), Return
+		], 1);
+		if (clears(mixed) != 1)
+			throw 'Only the made value is to be cleared: $mixed';
+		// The last read stores the value, and what it is stored in holds it.
+		var kept = compact([
+			Loop(null),
+			Call(0), LocalSet(1),
+			LocalGet(1), RefIsNull, If(null), Unreachable, End,
+			LocalGet(1), GlobalSet(0),
+			LocalGet(0), I32Const(1), I32Sub, LocalTee(0), BrIf(0),
+			End,
+			I32Const(0), Return
+		], 1);
+		if (clears(kept) != 0)
+			throw 'A stored value was cleared: $kept';
+		// Read on the way out of the loop, which no pass follows.
+		var leaving = compact([
+			Loop(null),
+			Call(0), Call(1), Drop,
+			LocalGet(0), If(null),
+			Call(0), LocalSet(1),
+			LocalGet(1), RefIsNull, If(null), Unreachable, End,
+			LocalGet(1), Call(1), Return,
+			End,
+			Br(0),
+			End,
+			Unreachable
+		], 1);
+		if (clears(leaving) != 0)
+			throw 'A local was cleared on the way out of a loop: $leaving';
 	}
 
 	static function main():Void {

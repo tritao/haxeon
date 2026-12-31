@@ -20,7 +20,9 @@ import std.memory.Arena;
  * the bytes: most functions, straight-line wrappers and dispatch among them, are left as they are.
  *
  * A value read out of a field or an element, or passed in, is left alone: what holds it usually holds it still, and the
- * functions that walk a structure are the hot ones. A local that is not nullable cannot be cleared.
+ * functions that walk a structure are the hot ones. So is one whose last read stores it into a field, an element or a
+ * global, which holds it from then on. Which value a read sees is followed through the body, since locals that share a
+ * slot need not have the same origin. A local that is not nullable cannot be cleared.
  */
 class WasmDeadReferenceClearing {
 	/** Clears in the body of `scratch`, where it leaves the result. */
@@ -49,6 +51,7 @@ class WasmDeadReferenceClearing {
 			return;
 		var blocks = flow.starts.length,
 			words = (count + 31) >> 5,
+			fresh = freshReads(body, flow, parameters, words, arena),
 			liveOut = WasmLocalCoalescing.liveOutOf(body, flow, parameters, words, arena),
 			live = arena.alloc<Int>(words),
 			// The local to clear after the instruction at each position, or -1.
@@ -70,7 +73,8 @@ class WasmDeadReferenceClearing {
 				switch instruction {
 					case LocalGet(index) if (index >= parameters):
 						var local = index - parameters, word = local >> 5, bit = 1 << (local & 31);
-						if (made.get(local) != 0 && live.get(word) & bit == 0) {
+						if (made.get(local) != 0 && live.get(word) & bit == 0 && fresh.get(position) != 0
+							&& !stored(body, position + 1)) {
 							clears.set(position, index);
 							cleared++;
 						}
@@ -127,9 +131,77 @@ class WasmDeadReferenceClearing {
 			default: false;
 		};
 
+	/** Whether the value on the stack at `position` goes straight into a field, an element or a global. */
+	static function stored(body:Array<WasmInstruction>, position:Int):Bool {
+		while (position < body.length)
+			switch body[position] {
+				case RefCast(_):
+					position++;
+				case StructSet(_, _) | ArraySet(_) | GlobalSet(_):
+					return true;
+				default:
+					return false;
+			}
+		return false;
+	}
+
 	/**
-	 * For each block, 1 when it is in a loop that calls or allocates, or can continue at such a block; null when the body
-	 * has no such loop.
+	 * For each position that reads a local, 1 when the value read may be one the function made: some path to it last wrote
+	 * the local with a call's result, a new object, or a copy of such a value.
+	 */
+	static function freshReads(body:Array<WasmInstruction>, flow:WasmLocalCoalescing.WasmControlFlow, parameters:Int,
+			words:Int, arena:Arena):ArenaSlice<Int> {
+		var blocks = flow.starts.length,
+			// The locals that may hold a made value where each block starts.
+			entry = arena.alloc<Int>(blocks * words),
+			held = arena.alloc<Int>(words),
+			result = arena.alloc<Int>(body.length);
+		entry.fill(0);
+		result.fill(0);
+		var changed = true;
+		while (changed) {
+			changed = false;
+			for (block in 0...blocks) {
+				for (word in 0...words)
+					held.set(word, entry.get(block * words + word));
+				for (position in flow.starts[block]...flow.ends[block] + 1)
+					switch body[position] {
+						case LocalGet(index) if (index >= parameters):
+							var local = index - parameters;
+							result.set(position, (held.get(local >> 5) >>> (local & 31)) & 1);
+						case LocalSet(index) | LocalTee(index) if (index >= parameters):
+							var local = index - parameters,
+								word = local >> 5,
+								bit = 1 << (local & 31),
+								source = position - 1;
+							// A cast and a tee pass their operand on.
+							while (source >= 0 && body[source].match(RefCast(_) | LocalTee(_)))
+								source--;
+							var fresh = makesValue(body, source) || (source >= 0 && switch body[source] {
+								case LocalGet(_): result.get(source) != 0;
+								default: false;
+							});
+							held.set(word, fresh ? held.get(word) | bit : held.get(word) & ~bit);
+						default:
+					}
+				for (edge in flow.firstEdge[block]...flow.firstEdge[block + 1]) {
+					var other = flow.successors[edge] * words;
+					for (word in 0...words) {
+						var bits = entry.get(other + word) | held.get(word);
+						if (bits != entry.get(other + word)) {
+							entry.set(other + word, bits);
+							changed = true;
+						}
+					}
+				}
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * For each block, 1 when it can continue at the head of a loop that calls or allocates, or is one; null when the body
+	 * has no such loop. A block inside such a loop that only leaves it, as one that returns does, has no loop ahead.
 	 */
 	static function allocatingLoopsAhead(body:Array<WasmInstruction>, flow:WasmLocalCoalescing.WasmControlFlow,
 			arena:Arena):Null<ArenaSlice<Int>> {
@@ -155,8 +227,7 @@ class WasmDeadReferenceClearing {
 						var head = openBlocks.get(depth);
 						if (head >= 0 && calls > openCalls.get(depth)) {
 							found = true;
-							for (inside in head...block + 1)
-								ahead.set(inside, 1);
+							ahead.set(head, 1);
 						}
 					default:
 						if (callsOrAllocates(instruction))
