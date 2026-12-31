@@ -489,6 +489,22 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		out_image: ptr<nkcanvas_resource> @out
 	) -> nkcanvas_result;
 	/**
+	 * Creates an RGBA8 image whose pixels the embedding web page holds: `Module.nkImageSources[source]`,
+	 * an ImageBitmap of this size, uploaded to the texture without a CPU copy when the image is next
+	 * drawn after nkcanvas_image_invalidate(). `source` is not zero. There is no
+	 * web page off the web, where this returns NKCANVAS_ERROR_INVALID_ARGUMENT.
+	 */
+	extern fn nkcanvas_image_create_web_source(
+		width: u32,
+		height: u32,
+		source: u32,
+		out_image: ptr<nkcanvas_resource> @out
+	) -> nkcanvas_result;
+	/**
+	 * Uploads a web-source image's source again when it is next drawn.
+	 */
+	extern fn nkcanvas_image_invalidate(image: nkcanvas_resource) -> nkcanvas_result;
+	/**
 	 * Decodes a PNG, JPEG, BMP, TGA, GIF, PSD, HDR, PIC, or PNM file as RGBA8.
 	 */
 	extern fn nkcanvas_image_load_file(

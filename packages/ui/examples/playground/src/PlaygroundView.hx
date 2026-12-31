@@ -7,6 +7,7 @@ import LspModels.DiagnosticLevel;
 import LspModels.OutputLineKind;
 import PlaygroundFile.PanelTab;
 import PlaygroundNavigation;
+import PreviewSurface;
 import Samples;
 import SyntaxHighlighter;
 import haxeon.ui.Color;
@@ -991,7 +992,7 @@ struct PlaygroundView implements Component implements Equatable {
 		final tabBar = Row(tabItems, tabBarStyle);
 
 		final bodyView:View = switch app.activeTab {
-			// Not scrolled: the preview frame covers exactly this body.
+			// Not scrolled: the preview fills exactly this body.
 			case Preview: buildPreviewPanel(app, palette);
 			case Output: buildOutputBody(app, palette);
 			case Docs: buildDocsBody(app, palette);
@@ -1017,7 +1018,7 @@ struct PlaygroundView implements Component implements Equatable {
 		], panelStyle);
 	}
 
-	/** The preview's controls over the area the page's frame fills; the text there shows until the program presents. */
+	/** The preview's controls over the program's frame: drawn here, or by the page's frame over this area. */
 	function buildPreviewPanel(app:PlaygroundState, palette:CodePalette):View {
 		final header = Row([
 			Keyed("pv-status", Text(app.previewStatus,
@@ -1039,7 +1040,10 @@ struct PlaygroundView implements Component implements Equatable {
 			padding = Insets(10.0, 4.0, 10.0, 4.0),
 			background = palette.gutterBg
 		});
-		final stage = ResolvedTracker(Column([], LayoutStyle {
+		final content:Array<Keyed> = app.previewInCanvas && app.previewFrame != null
+			? [Keyed("pv-frame", PreviewSurface(app))]
+			: [];
+		final stage = ResolvedTracker(Column(content, LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			background = palette.editorBg

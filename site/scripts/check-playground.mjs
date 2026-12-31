@@ -360,7 +360,9 @@ try {
   page.on('request', (request) => fetched.push(new URL(request.url()).pathname));
   const sampleStartMs = performance.now();
   assert.equal((await page.goto(`${origin}/playground/app/index.html?sample=ui-counter&autorun=1`)).status(), 200);
-  await page.locator('#preview iframe[data-ready="1"]').waitFor({ timeout: 60_000 });
+  // The preview is drawn inside the playground's canvas, from a worker.
+  await waitForSnapshot(page, (s) => s.previewInCanvas && s.previewFrames > 0, 'in-canvas preview frame', 60_000);
+  assert.equal(await page.locator('#preview iframe').count(), 0, 'The preview needs no frame over the canvas');
   const sampleReadyMs = Math.round(performance.now() - sampleStartMs);
   assert.ok(
     fetched.includes('/playground/app/samples/ui-counter.wasm.gz'),

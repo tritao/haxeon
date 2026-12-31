@@ -189,10 +189,13 @@ class AppLoop implements Disposable {
 	}
 
 	function drawQueuedFrame():Void {
-		var width = frameWidth;
-		var height = frameHeight;
 		frameWidth = frameHeight = 0;
-		draw(width, height);
+		// The size queued with the frame is stale when the canvas resized since: the surface's target has the new one.
+		var size = nativekit.ffi.NativeKitWindow.nk_surface_get_framebuffer_size(surface.nativeHandle());
+		if (size.status == NativeResult.Ok && size.out_width > 0 && size.out_height > 0)
+			draw(size.out_width, size.out_height);
+		else
+			surface.requestFrame();
 	}
 	#end
 

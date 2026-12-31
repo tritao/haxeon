@@ -182,6 +182,8 @@ class Main {
 			JsonField("codeLensCount", Integer(active.codeLenses.length)),
 			JsonField("collapsedFoldCount", Integer(s.collapsedFoldCount())),
 			JsonField("activeTab", Text(s.activeTabName())),
+			JsonField("previewInCanvas", Bool(s.previewInCanvas)),
+			JsonField("previewFrames", Integer(s.previewFrameCount)),
 			JsonField("problemsExpanded", Bool(s.problemsExpanded())),
 			JsonField("runStatus", Text(s.runStatus)),
 			JsonField("outputCount", Integer(s.outputLines.length)),

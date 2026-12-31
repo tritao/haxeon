@@ -435,6 +435,8 @@ var HaxeonWasmHost = (() => {
    * embedded, to a same-origin parent, so an embedding page can reveal or replace the app without app-specific code.
    */
   function announce(state) {
+    // In a Web Worker there is no page to mark: whoever owns the worker hears from the callbacks.
+    if (typeof document === "undefined") return;
     document.documentElement.dataset.haxeonApp = state;
     if (window.parent !== window && location.origin !== "null")
       window.parent.postMessage({type: "haxeon-app", state}, location.origin);
@@ -538,7 +540,8 @@ var HaxeonWasmHost = (() => {
   /**
    * Loads the page's native host (`host/host.js` and `host/host.wasm` beside the page: the SDK's prebuilt host or the one the
    * app's web runner builds) and starts a managed app on `canvas`: the guest `module` instantiated against the host's memory,
-   * contract and exports, its main run, then its platform loop (runApp, which takes `callbacks`).
+   * contract and exports, its main run, then its platform loop (runApp, which takes `callbacks`; `callbacks.onHost`, when
+   * given, gets the native host before the program starts). Also runs in a Web Worker, with an OffscreenCanvas.
    */
   async function mountApp(module, canvas, callbacks) {
     try {
@@ -550,10 +553,11 @@ var HaxeonWasmHost = (() => {
   }
 
   async function loadAndRun(module, canvas, callbacks) {
-    const hostUrl = new URL("./host/host.js", document.baseURI);
+    const inWorker = typeof document === "undefined";
+    const hostUrl = new URL("./host/host.js", inWorker ? location.href : document.baseURI);
     let memory;
     const emscripten = await new Promise((resolve, reject) => {
-      window.Module = {
+      globalThis.Module = {
         canvas,
         instantiateWasm(imports, receiveInstance) {
           instantiateEmscripten(new URL("host.wasm", hostUrl), imports)
@@ -563,14 +567,19 @@ var HaxeonWasmHost = (() => {
             }).catch(reject);
           return {};
         },
-        onRuntimeInitialized() { resolve(window.Module); },
+        onRuntimeInitialized() { resolve(globalThis.Module); },
         onAbort(reason) { reject(new Error(reason)); }
       };
+      if (inWorker) {
+        importScripts(hostUrl.href);
+        return;
+      }
       const script = document.createElement("script");
       script.src = hostUrl;
       script.onerror = () => reject(new Error(`Could not load the app's native host (${hostUrl})`));
       document.head.append(script);
     });
+    callbacks?.onHost?.(emscripten);
     const contract = emscriptenContract(emscripten, memory);
     const guest = await instantiate(module, {emscripten, memory, contract, args: queryArguments()});
     try {

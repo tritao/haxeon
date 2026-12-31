@@ -256,11 +256,27 @@
       }
     })();
 
-    // A UI program runs in its own frame with its own native host; double-buffer swaps so re-runs never flash black.
+    // A UI program runs in a worker of its own, with its own native host on an OffscreenCanvas, and the playground draws
+    // its frames inside its own canvas, under its popups. Where a worker cannot draw with WebGL2, it runs in a frame of its
+    // own over the canvas instead. Either way a re-run keeps the old program on screen until the new one has a frame.
+    let inCanvas = typeof OffscreenCanvas === "function" && "transferToImageBitmap" in OffscreenCanvas.prototype;
     const preview = document.querySelector("#preview");
     let previewFrame = null;
     let pendingPreviewFrame = null;
     let previewWasm = null;
+
+    let previewWorker = null;
+    let pendingPreviewWorker = null;
+    let previewSize = { width: 480, height: 360, scale: window.devicePixelRatio || 1 };
+    let previewVisible = false;
+    let previewFocused = false;
+    /** The latest frame not yet handed to the playground. */
+    let previewBitmap = null;
+    let previewDelivery = 0;
+    /** Which of the playground's two images the last frame went to. */
+    let previewSlot = 1;
+    const previewStats = { bootMs: 0, frames: 0, delivered: 0 };
+    let previewBootStarted = 0;
 
     function previewStatus(text) {
       deliverToGuest({ type: "previewStatus", text });
@@ -274,6 +290,15 @@
 
     // The guest's units are CSS pixels.
     function layoutPreview(msg) {
+      const theme = msg.light ? "light" : "dark";
+      if ((document.documentElement.dataset.theme || "dark") !== theme) applyTheme(theme);
+      if (inCanvas) {
+        previewVisible = !!msg.visible;
+        if (!previewVisible) previewFocused = false;
+        if (typeof msg.width === "number") resizePreviewWorker(msg.width, msg.height);
+        schedulePreviewFrame();
+        return;
+      }
       if (typeof msg.width === "number") {
         preview.style.left = `${msg.x}px`;
         preview.style.top = `${msg.y}px`;
@@ -281,11 +306,145 @@
         preview.style.height = `${msg.height}px`;
       }
       preview.dataset.visible = msg.visible ? "1" : "0";
-      const theme = msg.light ? "light" : "dark";
-      if ((document.documentElement.dataset.theme || "dark") !== theme) applyTheme(theme);
     }
 
+    function resizePreviewWorker(width, height) {
+      const size = {
+        width: Math.max(1, Math.round(width)),
+        height: Math.max(1, Math.round(height)),
+        scale: window.devicePixelRatio || 1,
+      };
+      if (size.width === previewSize.width && size.height === previewSize.height && size.scale === previewSize.scale) {
+        return;
+      }
+      previewSize = size;
+      previewWorker?.postMessage({ type: "resize", size });
+      pendingPreviewWorker?.postMessage({ type: "resize", size });
+    }
+
+    window.addEventListener("resize", () => resizePreviewWorker(previewSize.width, previewSize.height));
+
+    function schedulePreviewFrame() {
+      if (previewDelivery || !previewBitmap || !previewVisible) return;
+      previewDelivery = requestAnimationFrame(() => {
+        previewDelivery = 0;
+        if (!previewBitmap || !previewVisible) return;
+        previewSlot = 1 - previewSlot;
+        // The native canvas uploads from here (nkcanvas_image_create_web_source). A source stays until the next frame
+        // for its image replaces it, as the canvas may have to upload it again.
+        const sources = hostEmscripten.nkImageSources || (hostEmscripten.nkImageSources = {});
+        sources[previewSlot + 1]?.close();
+        sources[previewSlot + 1] = previewBitmap;
+        const { width, height } = previewBitmap;
+        previewBitmap = null;
+        previewStats.delivered++;
+        deliverToGuest({ type: "previewFrame", slot: previewSlot, width, height });
+      });
+    }
+
+    function releasePreviewBitmaps() {
+      previewBitmap?.close();
+      previewBitmap = null;
+      const sources = hostEmscripten?.nkImageSources;
+      for (const source in sources) {
+        sources[source].close();
+        delete sources[source];
+      }
+    }
+
+    function handlePreviewWorker(worker, data) {
+      if (worker !== previewWorker && worker !== pendingPreviewWorker) {
+        data.bitmap?.close();
+        return;
+      }
+      if (data.type === "frame") {
+        if (worker === pendingPreviewWorker) {
+          previewWorker?.terminate();
+          previewWorker = worker;
+          pendingPreviewWorker = null;
+          previewStats.bootMs = performance.now() - previewBootStarted;
+          previewStatus("Live preview");
+        }
+        previewStats.frames++;
+        previewBitmap?.close();
+        previewBitmap = data.bitmap;
+        schedulePreviewFrame();
+      } else if (data.type === "cursor") {
+        deliverToGuest({ type: "previewCursor", cursor: data.cursor });
+      } else if (data.type === "clipboard") {
+        copyToClipboard(data.text);
+      } else if (data.type === "failed") {
+        if (worker === pendingPreviewWorker) {
+          pendingPreviewWorker.terminate();
+          pendingPreviewWorker = null;
+        }
+        previewStatus(data.message);
+        deliverToGuest({ type: "toast", text: data.message });
+      } else if (data.type === "unsupported") {
+        console.warn("[preview]", data.message);
+        closePreview();
+        inCanvas = false;
+        deliverToGuest({ type: "previewMode", canvas: false });
+        bootPreview();
+      }
+    }
+
+    function bootPreviewWorker() {
+      pendingPreviewWorker?.terminate();
+      previewStatus(previewWorker ? "Restarting preview…" : "Starting preview…");
+      const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+      // The query is the program's arguments (haxeon-host.js, queryArguments).
+      const worker = new Worker(`./preview-worker.js?theme=${theme}`);
+      pendingPreviewWorker = worker;
+      previewBootStarted = performance.now();
+      worker.onmessage = (event) => handlePreviewWorker(worker, event.data);
+      worker.onerror = (event) =>
+        handlePreviewWorker(worker, { type: "failed", message: event.message || "The UI program failed" });
+      worker.postMessage({ type: "boot", wasmBytes: previewWasm, size: previewSize });
+    }
+
+    function sendPreviewInput(event) {
+      // A program still starting gets the focus too, so that it has it when it takes over.
+      if (event.input === "focus") pendingPreviewWorker?.postMessage({ type: "input", event });
+      previewWorker?.postMessage({ type: "input", event });
+    }
+
+    // The keys of a focused preview go to its program as the browser reports them. The playground keeps its shortcuts.
+    function forwardPreviewKey(event, down) {
+      if (!previewFocused || !previewWorker || event.isComposing || event.keyCode === 229) return;
+      const shortcut = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (shortcut && !"acvxyz".includes(key)) return;
+      if (shortcut && key === "v") {
+        // Keeps the playground's host from cancelling the browser's own paste.
+        event.stopPropagation();
+        return;
+      }
+      sendPreviewInput({
+        input: "key",
+        down: down ? 1 : 0,
+        code: event.keyCode,
+        location: event.location,
+        mods: (event.shiftKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0) | (event.metaKey ? 8 : 0),
+        repeat: event.repeat ? 1 : 0,
+      });
+      if (down && !shortcut && Array.from(event.key).length === 1) sendPreviewInput({ input: "text", text: event.key });
+    }
+    window.addEventListener("keydown", (event) => forwardPreviewKey(event, true), true);
+    window.addEventListener("keyup", (event) => forwardPreviewKey(event, false), true);
+    window.addEventListener("paste", (event) => {
+      if (!previewFocused) return;
+      const text = event.clipboardData?.getData("text/plain");
+      if (!text) return;
+      event.preventDefault();
+      sendPreviewInput({ input: "text", text });
+    }, true);
+
     function bootPreview() {
+      if (inCanvas) {
+        bootPreviewWorker();
+        return;
+      }
       pendingPreviewFrame?.remove();
       const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
       const frame = document.createElement("iframe");
@@ -298,6 +457,12 @@
     }
 
     function closePreview() {
+      pendingPreviewWorker?.terminate();
+      pendingPreviewWorker = null;
+      previewWorker?.terminate();
+      previewWorker = null;
+      previewFocused = false;
+      releasePreviewBitmaps();
       preview.dataset.visible = "0";
       pendingPreviewFrame?.remove();
       pendingPreviewFrame = null;
@@ -342,6 +507,13 @@
       }
       if (msg.type === "previewClose") {
         closePreview();
+        return;
+      }
+      if (msg.type === "previewInput") {
+        if (msg.input === "focus") previewFocused = !!msg.focused;
+        const event = { ...msg };
+        delete event.type;
+        sendPreviewInput(event);
         return;
       }
       if (msg.type === "share") {
@@ -572,6 +744,10 @@
       sendWorkerMessage(msg) {
         handleOutboundBridge(msg);
       },
+      /** For browser checks: how the in-canvas preview is doing. */
+      previewStats() {
+        return { inCanvas, running: !!previewWorker, ...previewStats };
+      },
     };
 
     try {
@@ -635,6 +811,7 @@
       });
       guestExports = guest.exports;
       guest.exports.main();
+      deliverToGuest({ type: "previewMode", canvas: inCanvas });
 
       const sharedInitial = await sharedInitialPromise;
       const queryCode = await queryCodePromise;

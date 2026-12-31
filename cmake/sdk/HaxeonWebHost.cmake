@@ -168,7 +168,7 @@ function(haxeon_add_web_host target)
     "$<$<CONFIG:Release>:-Oz>"
     "$<$<CONFIG:Release>:--closure=1>"
     "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$getFullscreenElement"
-    "-sENVIRONMENT=web"
+    "-sENVIRONMENT=web,worker"
     ${_memory_link_options}
     "-sEXPORTED_FUNCTIONS=@${HOST_EXPORTS}"
     "-sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction"

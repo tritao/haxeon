@@ -19,6 +19,9 @@ import Samples.PlaygroundSample;
 import Samples.SampleFile;
 import SyntaxHighlighter.SemanticTokenSpan;
 import haxeon.editor.TextDocument;
+import haxeon.ui.Image;
+import haxeon.ui.core.RenderNode.CursorShape;
+import haxeon.ui.core.UiEvent;
 import haxeon.ui.Rect;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.TextEditorState.TextSelection;
@@ -74,6 +77,15 @@ class PlaygroundState implements Observable {
 	/** Where the preview body last resolved, in viewport units, and the last layout message sent. */
 	@:unobservable var previewRect:Null<Rect> = null;
 	@:unobservable var previewLayoutSent:String = "";
+	/** Whether the preview runs in a worker and is drawn here, rather than in the page's frame above the canvas. */
+	public var previewInCanvas:Bool = false;
+	/** The frame shown, one of the two `previewImages`; kept until the next arrives, so a restart shows no gap. */
+	public var previewFrame:Null<Image> = null;
+	/** The pointer shape the running program asks for. */
+	public var previewCursor:CursorShape = CursorShape.Arrow;
+	/** Frames received, for browser checks. */
+	@:unobservable public var previewFrameCount:Int = 0;
+	@:unobservable final previewImages:Array<Null<Image>> = [null, null];
 	public var problemsCollapsed:Null<Bool> = null;
 	public var splitExtent:Float = 360.0;
 	public var running:Bool = false;
@@ -563,7 +575,9 @@ class PlaygroundState implements Observable {
 	 */
 	public function syncPreviewLayout():Void {
 		final rect = previewRect;
-		final visible = previewActive && (embedMode || activeTab == Preview) && rect != null && !popupCovers(rect.x);
+		// A frame in the canvas lies under the popups; the page's frame has to give way to them.
+		final visible = previewActive && (embedMode || activeTab == Preview) && rect != null
+			&& (previewInCanvas || !popupCovers(rect.x));
 		final fields = [
 			field("type", Text("previewLayout")),
 			field("visible", Bool(visible)),
@@ -582,6 +596,64 @@ class PlaygroundState implements Observable {
 		previewLayoutSent = encoded;
 		sendBridge(message);
 	}
+
+	/**
+	 * Shows the frame the page holds in its source `slot` (0 or 1, alternating), of `width` by `height` pixels. The other
+	 * image stays as it was, so what is on screen never changes under its own display list.
+	 */
+	function showPreviewFrame(slot:Int, width:Int, height:Int):Void {
+		if (slot < 0 || slot >= previewImages.length || width <= 0 || height <= 0 || !previewActive)
+			return;
+		var image = previewImages[slot];
+		if (image == null || image.width != width || image.height != height) {
+			image?.dispose();
+			image = Image.webSource(width, height, slot + 1);
+			previewImages[slot] = image;
+		}
+		image.refresh();
+		previewFrameCount++;
+		previewFrame = image;
+	}
+
+	function releasePreviewFrames():Void {
+		previewFrame = null;
+		for (index in 0...previewImages.length) {
+			previewImages[index]?.dispose();
+			previewImages[index] = null;
+		}
+		previewCursor = CursorShape.Arrow;
+	}
+
+	function sendPreviewInput(fields:Array<JsonField>):Void {
+		fields.push(field("type", Text("previewInput")));
+		sendBridge(obj(fields));
+	}
+
+	public function sendPreviewPointer(kind:PreviewPointer, event:UiEvent):Void {
+		// The browser's button numbers: the middle and secondary buttons are the other way round.
+		final button = event.button == 1 ? 2 : event.button == 2 ? 1 : event.button;
+		sendPreviewInput([
+			field("input", Text("pointer")),
+			field("kind", Integer(kind.rawValue)),
+			field("x", Number(event.localX)),
+			field("y", Number(event.localY)),
+			field("button", Integer(button)),
+			field("mods", Integer(event.modifiers.rawValue))
+		]);
+	}
+
+	public function sendPreviewWheel(event:UiEvent):Void
+		sendPreviewInput([
+			field("input", Text("wheel")),
+			field("x", Number(event.localX)),
+			field("y", Number(event.localY)),
+			field("dx", Number(event.deltaX)),
+			field("dy", Number(event.deltaY)),
+			field("mods", Integer(event.modifiers.rawValue))
+		]);
+
+	public function setPreviewFocus(focused:Bool):Void
+		sendPreviewInput([field("input", Text("focus")), field("focused", Bool(focused))]);
 
 	/** Whether an open popup may draw right of `left`. Caret popups count only when their widest form reaches there. */
 	function popupCovers(left:Float):Bool {
@@ -612,6 +684,7 @@ class PlaygroundState implements Observable {
 	function dropPreview():Void {
 		previewActive = false;
 		previewStatus = "";
+		releasePreviewFrames();
 		if (activeTab == Preview)
 			activeTab = Output;
 	}
@@ -1378,6 +1451,17 @@ class PlaygroundState implements Observable {
 				}
 			case "previewStatus":
 				previewStatus = parsed.string("text") ?? "";
+			case "previewMode":
+				previewInCanvas = parsed.bool("canvas") ?? false;
+				if (!previewInCanvas)
+					releasePreviewFrames();
+				// The page needs the layout again for the way it shows the preview now.
+				previewLayoutSent = "";
+				syncPreviewLayout();
+			case "previewFrame":
+				showPreviewFrame(parsed.int("slot") ?? 0, parsed.int("width") ?? 0, parsed.int("height") ?? 0);
+			case "previewCursor":
+				previewCursor = cursorShape(parsed.string("cursor") ?? "");
 			case "toast":
 				popups.toastText = parsed.string("text");
 			case "theme":
@@ -1385,6 +1469,21 @@ class PlaygroundState implements Observable {
 			case _:
 		}
 		requestFrame();
+	}
+
+	static function cursorShape(css:String):CursorShape {
+		return switch css {
+			case "text": CursorShape.Text;
+			case "crosshair": CursorShape.Crosshair;
+			case "pointer": CursorShape.Hand;
+			case "ew-resize": CursorShape.HorizontalResize;
+			case "ns-resize": CursorShape.VerticalResize;
+			case "nwse-resize": CursorShape.NwseResize;
+			case "nesw-resize": CursorShape.NeswResize;
+			case "move": CursorShape.Move;
+			case "not-allowed": CursorShape.NotAllowed;
+			case _: CursorShape.Arrow;
+		}
 	}
 
 	function replaceWorkspaceFiles(nextSampleId:String, nextSampleFiles:Array<SampleFile>):Void {
@@ -1842,4 +1941,13 @@ class PlaygroundState implements Observable {
 
 	static inline function obj(fields:Array<JsonField>):JsonValue
 		return Object(JsonObject.of(fields));
+}
+
+/** What a pointer did over the preview, numbered as the worker's host takes it. */
+enum PreviewPointer:Int {
+	Move = 0;
+	Down = 1;
+	Up = 2;
+	Enter = 3;
+	Leave = 4;
 }
