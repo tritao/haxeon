@@ -149,6 +149,7 @@ class TestCatalog {
 		"DeadPureValuesMain",
 		"UninstantiatedTypeNullsMain",
 		"WholeProgramNullFoldMain",
+		"StaticConstantFoldMain",
 		"ReceiverCheckElisionMain",
 		"NonNullFactsMain",
 		"NonNullArgumentsMain",
