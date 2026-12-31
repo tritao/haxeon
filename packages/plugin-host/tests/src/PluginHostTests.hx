@@ -165,3 +165,14 @@ class HostOnlyDemoServiceImpl implements HostOnlyDemoService {
 			Expect.equal(policy.check(method).match(Err(_)), true);
 	}
 }
+
+@:test function domainCapabilitySuffixCoversAnyDottedDomainWithPrecedence():Void {
+	var policy = PluginCapabilityPolicy(["arch.service", "cad.read"], ["cad.inspect.secret" => "admin"], true,
+		["cad.inspect." => "cad.read"], ".service");
+	Expect.equal(policy.requiredCapability("cad.inspect.secret") ?? "", "admin");
+	Expect.equal(policy.requiredCapability("cad.inspect.box") ?? "", "cad.read");
+	Expect.equal(policy.requiredCapability("arch.check_plan") ?? "", "arch.service");
+	Expect.equal(policy.requiredCapability("simulation.step") ?? "", "simulation.service");
+	Expect.equal(policy.requiredCapability("greet") == null, true);
+	Expect.equal(policy.requiredCapability(".leading_dot") == null, true);
+}

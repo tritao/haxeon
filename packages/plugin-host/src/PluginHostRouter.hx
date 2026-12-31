@@ -29,20 +29,37 @@ struct PluginCapabilityPolicy {
 	/** Optional method prefixes (e.g. "cad.") mapped to capabilities. The longest matching prefix wins. */
 	public final prefixCapabilities:Null<Map<String, String>> = null;
 
-	/** Looks up an exact method requirement first, then any prefix requirement. */
+	/**
+		Optional suffix appended to the `<domain>` prefix of dotted methods (`"<domain>.<action>"`) when neither
+		`methodCapabilities` nor `prefixCapabilities` matched (for example `".service"` maps `"arch.check"` to
+		`"arch.service"` automatically without maintaining a hardcoded domain list).
+	 **/
+	public final domainCapabilitySuffix:Null<String> = null;
+
+	/** Looks up an exact method requirement first, then any prefix requirement, then any dotted domain suffix. */
 	public function requiredCapability(method:String):Null<String> {
 		var required = methodCapabilities.get(method);
-		var prefixes = prefixCapabilities;
-		if (required != null || prefixes == null)
+		if (required != null)
 			return required;
-		var longest = 0;
-		for (prefix => capability in prefixes) {
-			if (prefix.byteLength() > longest && method.startsWith(prefix)) {
-				longest = prefix.byteLength();
-				required = capability;
+		var prefixes = prefixCapabilities;
+		if (prefixes != null) {
+			var longest = 0;
+			for (prefix => capability in prefixes) {
+				if (prefix.byteLength() > longest && method.startsWith(prefix)) {
+					longest = prefix.byteLength();
+					required = capability;
+				}
 			}
+			if (required != null)
+				return required;
 		}
-		return required;
+		var suffix = domainCapabilitySuffix?.trim();
+		if (suffix != null && !suffix.isEmpty()) {
+			var parts = method.split(".");
+			if (parts.length > 1 && !parts[0].isEmpty())
+				return parts[0] + suffix;
+		}
+		return null;
 	}
 
 	/** Checks whether `target` is permitted under this policy. */
