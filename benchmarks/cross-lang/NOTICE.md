@@ -7,9 +7,9 @@ The `*.hx`, `*.cs`, `*.dart` programs and `*_out` expected outputs here (except
 originate from The Computer Language Benchmarks Game keep their Revised BSD
 header. Not vendored: `json-serde` (needs input files and NuGet/pub packages).
 
-## Go, Rust, Zig, Nim, Blood, Zena and JavaScript/TypeScript (Porffor) programs
+## Go, Rust, Zig, Nim, Blood, Zena, JavaScript/TypeScript (Porffor) and Lua programs
 
-The `*.go`, `*.rs`, `*.zig`, `*.nim`, `*.blood`, `*.zena` and `*.js` programs were written for this repository after the
+The `*.go`, `*.rs`, `*.zig`, `*.nim`, `*.blood`, `*.zena`, `*.js` and `*.lua` programs were written for this repository after the
 algorithms of the same problems. They follow the Haxe sources: single-threaded,
 the same data structures where the language has them, and only the standard
 library. `lru/1.rs` links its entries by index in a vector, since the standard
@@ -19,6 +19,9 @@ linked list cannot move an entry; `lru/1.js` uses JavaScript's insertion-ordered
 Computer Language Benchmarks Game program, as `nbody/1.hx` does.
 
 The Zig and Nim programs follow the Rust ones.
+
+The Lua programs, run by LuaJIT, follow the Haxe sources, with `binarytrees`' nodes as two-element tables. They use
+LuaJIT's FFI for the numeric and byte arrays of `spectral-norm` and `fasta`.
 
 The Zena programs were also written for this repository: `nbody`, `fasta` and `merkletrees` follow the Go ones, and
 `lru` follows `lru/1.dart`, over the standard library's insertion-ordered hash map.

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust, Zig, Nim, Blood, Zena and TypeScript (Porffor), ahead of time and on their JITs.
+"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust, Zig, Nim, Blood, Zena, TypeScript (Porffor) and LuaJIT, ahead of time and on their JITs.
 
 Targets come in three groups, compared like with like (GROUPS): release native executables, programs a JIT or VM runs, and
 Wasm modules under Node: Haxeon's two backends, Dart, Zena, Rust and Zig.
 
-Sources live in <problem>/<variant>.{hx,cs,dart,go,rs,zig,nim,blood,js,zena}; expected outputs in
+Sources live in <problem>/<variant>.{hx,cs,dart,go,rs,zig,nim,blood,js,zena,lua}; expected outputs in
 <problem>/<input>_out. Problems and variants are adapted from
 hanabi1224/Programming-Language-Benchmarks (see NOTICE.md).
 
@@ -44,6 +44,7 @@ ZIG = TOOLS / "zig" / "zig"
 NIM = TOOLS / "nim" / "bin" / "nim"
 PORFFOR = TOOLS / "porffor" / "bin" / "porf"
 ZENA = TOOLS / "zena" / "zena"
+LUAJIT = TOOLS / "luajit" / "bin" / "luajit"
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -83,27 +84,27 @@ def tool_env():
 STARTUP = "hello"
 # variant file per language, unit-test inputs (with expected-output file) and bench inputs.
 PROBLEMS = {
-    STARTUP: dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
+    STARTUP: dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena", luajit="1.lua",
                   tests=[("", "expected_out")], bench=["", ""]),
-    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
+    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena", luajit="1.lua",
                         tests=[("10", "10_out")], bench=["18", "20"]),
     # 2.cs calls x86 AVX intrinsics unconditionally; NativeAOT's default x64 baseline lacks AVX so x64 asks for it,
     # while non-x64 hosts (e.g. ARM64) use the portable scalar 8.cs variant.
-    "nbody": dict(haxe="1.hx", csharp="2.cs", csharp_portable="8.cs", dart="3.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena", csharp_aot_isa="avx",
+    "nbody": dict(haxe="1.hx", csharp="2.cs", csharp_portable="8.cs", dart="3.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena", luajit="1.lua", csharp_aot_isa="avx",
                   tests=[("1000", "1000_out")], bench=["5000000", "20000000"]),
-    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
+    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena", luajit="1.lua",
                           tests=[("100", "100_out")], bench=["2000", "4000"]),
-    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
+    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena", luajit="1.lua",
                   tests=[("1000", "1000_out")], bench=["2500000", "10000000"]),
-    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
+    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena", luajit="1.lua",
                         tests=[("10", "10_out")], bench=["16", "18"]),
-    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
+    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena", luajit="1.lua",
                 tests=[("10 1000", "10_1000_out")], bench=["100 1000000", "1000 3000000"]),
 }
 # Report groups: targets are compared within their group.
 GROUPS = [
     ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "zig", "nim", "blood", "porffor"]),
-    ("JIT / VM vs. JIT / VM", ["haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"]),
+    ("JIT / VM vs. JIT / VM", ["haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit", "luajit"]),
     ("WebAssembly (Node / V8)", ["haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "zena-wasm-gc", "rust-wasm32", "zig-wasm32"]),
 ]
 AOT_LANGS = GROUPS[0][1]
@@ -113,7 +114,7 @@ TITLES = {
     "haxeon-aot": "Haxeon AOT", "haxe-hlc": "Haxe HL/C", "csharp-aot": "C# NativeAOT", "dart-aot": "Dart AOT",
     "haxeon-jit": "Haxeon JIT", "haxeon": "Haxeon JIT (dev)", "haxe-hl": "Haxe/HL JIT", "csharp": "C# JIT",
     "dart-jit": "Dart JIT", "go": "Go", "rust": "Rust", "zig": "Zig", "nim": "Nim", "blood": "Blood",
-    "porffor": "TypeScript (Porffor)",
+    "porffor": "TypeScript (Porffor)", "luajit": "LuaJIT",
     "haxeon-wasm-gc": "Haxeon Wasm GC", "haxeon-wasm32": "Haxeon Wasm32",
     "dart-wasm": "Dart Wasm GC", "zena-wasm-gc": "Zena Wasm GC", "rust-wasm32": "Rust Wasm32", "zig-wasm32": "Zig Wasm32",
 }
@@ -498,6 +499,15 @@ def build_porffor(src, work):
     return [exe], None
 
 
+def build_luajit(src, work):
+    luajit = find(LUAJIT, "luajit")
+    if not luajit:
+        raise Skip("luajit not installed (.tools/luajit)")
+    # The source is what runs: LuaJIT compiles it to bytecode as it starts, and hot paths to machine code.
+    shutil.copy(src, work / "app.lua")
+    return [luajit, str(work / "app.lua")], None
+
+
 def build(lang, problem, spec, work, root=ROOT):
     """Build one target in `work`; returns its command and environment."""
     if lang not in LANGS:
@@ -530,6 +540,8 @@ def build(lang, problem, spec, work, root=ROOT):
         return build_blood(src, work)
     if lang == "porffor":
         return build_porffor(src, work)
+    if lang == "luajit":
+        return build_luajit(src, work)
     return build_dart(lang, src, work)
 
 
@@ -577,7 +589,7 @@ def runtime_bytes(lang, cmd):
     program = Path(cmd[0]).resolve()
     if lang in WASM_LANGS:
         return program.stat().st_size  # Node
-    if lang.startswith("haxe"):
+    if lang.startswith("haxe") or lang == "luajit":
         return program.stat().st_size  # the runtime library is linked in
     if lang == "csharp":
         # The dotnet command loads the host resolver, which picks the newest patch of the framework.

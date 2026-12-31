@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Installs competitor toolchains for compile-speed and cross-lang into .tools/ (git-ignored).
 # Each one is skipped when present. Pass names to install a
-# subset: go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena. Rust and Java come from the system. Nim compiles
-# through C, with the system's gcc; Porffor compiles through C, with clang or cc.
-# tsrs and blood have no fixed release to follow, so each is pinned to a commit and installed again when its pin changes;
+# subset: go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena luajit. Rust and Java come from the system. Nim
+# compiles through C, with the system's gcc; Porffor compiles through C, with clang or cc; LuaJIT is built with make and cc.
+# tsrs, blood and luajit have no fixed release to follow, so each is pinned to a commit and installed again when its pin changes;
 # --pins prints the pins as name=commit (or, for Zig, Nim, Porffor and Zena, name=version) lines, which the workflows key their caches by.
 set -euo pipefail
 
@@ -30,15 +30,17 @@ tsrs_commit=a65767fabed748f84e7293abfa4c853a02f560be
 blood_commit=3ceccbd2d0a57d43bf6d45a197fdc90d553eddf2
 blood_seed_sha256=ad7067b6cb3024abcdb5f7c6b1dd121839690b82f2645e1a1051a260145ca822
 blood_runtime_sha256=b46bfbc68f268cec4dd4fd26ea4fe9772cf435adc4cfe4d52c75d0a9ffe91ae0
+# LuaJIT/LuaJIT, the rolling v2.1 branch on 2026-12-31. It has no releases, so it is built from source.
+luajit_commit=b82d612fe6d4d9901e63cb9fb9d7ddd201b03180
 if [[ ${1:-} == --pins ]]; then
-	printf 'tsrs=%s\nblood=%s\nzig=%s\nnim=%s\nporffor=%s\nzena=%s\n' "$tsrs_commit" "$blood_commit" "$zig_version" "$nim_version" "$porffor_version" "$zena_version"
+	printf 'tsrs=%s\nblood=%s\nzig=%s\nnim=%s\nporffor=%s\nzena=%s\nluajit=%s\n' "$tsrs_commit" "$blood_commit" "$zig_version" "$nim_version" "$porffor_version" "$zena_version" "$luajit_commit"
 	exit 0
 fi
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tools=$root/.tools
 mkdir -p "$tools"
-want=${*:-go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena}
+want=${*:-go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena luajit}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -166,6 +168,20 @@ for name in $want; do
 		mkdir -p "$tools/zena"
 		tar -xzf "$tmp/zena.tar.gz" -C "$tools/zena"
 		echo "$zena_version" > "$tools/zena/COMMIT"
+		;;
+	luajit)
+		pinned luajit "$luajit_commit" && continue
+		git init -q "$tmp/luajit"
+		git -C "$tmp/luajit" fetch -q --depth 1 https://github.com/LuaJIT/LuaJIT "$luajit_commit"
+		git -C "$tmp/luajit" checkout -q FETCH_HEAD
+		# macOS builds must name their deployment target. GC64 lifts the 2 GB limit of the older object layout.
+		if [[ $(uname -s) == Darwin ]]; then export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion)}; fi
+		make -s -C "$tmp/luajit" -j"$(getconf _NPROCESSORS_ONLN)" XCFLAGS=-DLUAJIT_ENABLE_GC64
+		# The interpreter links LuaJIT statically, and the benchmarks load none of its Lua modules.
+		rm -rf "$tools/luajit"
+		mkdir -p "$tools/luajit/bin"
+		install -m 0755 "$tmp/luajit/src/luajit" "$tools/luajit/bin/luajit"
+		echo "$luajit_commit" > "$tools/luajit/COMMIT"
 		;;
 	*) echo "unknown toolchain: $name" >&2; exit 1 ;;
 	esac
