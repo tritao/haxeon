@@ -33,7 +33,9 @@ class SourceFile {
 	/** FNV-1a of `path`, which identifies the file in a build's key of its sources (`CompilationContext.sourcesKey`). */
 	public final pathHash:Int;
 
+	/** One word per pair of line starts when every byte offset fits in 16 bits, otherwise one per line. */
 	final lineStarts:IntColumn;
+	final lineCount:Int;
 	final hash:Int;
 	final secondHash:Int;
 	var cachedPathKey:Null<String> = null;
@@ -85,13 +87,13 @@ class SourceFile {
 			bytes = viewOf.bytes;
 			byteLength = viewOf.byteLength;
 			lineStarts = viewOf.lineStarts;
+			lineCount = viewOf.lineCount;
 			hash = viewOf.hash;
 			secondHash = viewOf.secondHash;
 		} else {
 			bytes = std.bytes.Bytes.overString(text);
 			byteLength = bytes.length;
-			lineStarts = new IntColumn();
-			lineStarts.push(0);
+			var lines = 1;
 			var contentHash:Int = cast 0x811C9DC5;
 			var second:Int = cast 0x2545F491;
 			for (index in 0...bytes.length) {
@@ -99,8 +101,24 @@ class SourceFile {
 				contentHash = (contentHash ^ code) * 16777619;
 				second = (((second << 5) | (second >>> 27)) ^ code) * (cast 0x85EBCA6B:Int);
 				if (code == "\n".code)
-					lineStarts.push(index + 1);
+					lines++;
 			}
+			lineCount = lines;
+			lineStarts = new IntColumn();
+			var compact = byteLength <= 0xffff, linesWritten = 1;
+			lineStarts.reserve(compact ? (lines + 1) >> 1 : lines);
+			lineStarts.push(0);
+			if (lines > 1)
+				for (index in 0...bytes.length)
+					if (bytes.get(index) == "\n".code) {
+						var offset = index + 1;
+						if (compact && linesWritten % 2 == 1) {
+							var last = lineStarts.length - 1;
+							lineStarts[last] = lineStarts[last] | (offset << 16);
+						} else
+							lineStarts.push(offset);
+						linesWritten++;
+					}
 			hash = contentHash;
 			secondHash = second;
 			// Last: `this` escapes only once every other field is set.
@@ -230,7 +248,8 @@ class SourceFile {
 		anchorEnds = keptEnds;
 		anchorIds = ids;
 		anchorLines = lines;
-		anchorSlots = slotsOf(ids);
+		// Tiny files use the same short reverse scan as retired sources.
+		anchorSlots = ids.length <= 8 ? null : slotsOf(ids);
 		anchorsDeclared = true;
 	}
 
@@ -429,14 +448,17 @@ class SourceFile {
 		return characters;
 	}
 
+	inline function lineStart(line:Int):Int
+		return byteLength > 0xffff ? lineStarts[line] : (lineStarts[line >> 1] >>> ((line & 1) << 4)) & 0xffff;
+
 	/** One-based line containing an offset, found without rescanning source text. */
 	public function lineAt(offset:Int):Int {
 		if (offset < 0 || offset > byteLength)
 			throw new InternalError('Source offset $offset is outside "$path"');
-		var low = 0, high = lineStarts.length;
+		var low = 0, high = lineCount;
 		while (low < high) {
 			var middle = low + ((high - low) >> 1);
-			if (lineStarts[middle] <= offset)
+			if (lineStart(middle) <= offset)
 				low = middle + 1;
 			else
 				high = middle;
@@ -449,35 +471,35 @@ class SourceFile {
 	 * single-line spans).
 	 */
 	public inline function lineAtFrom(offset:Int, hintLine:Int):Int
-		return (offset >= 0 && offset <= byteLength && hintLine > 0 && hintLine <= lineStarts.length
-			&& offset >= lineStarts[hintLine - 1]
-			&& (hintLine == lineStarts.length || offset < lineStarts[hintLine])) ? hintLine : lineAt(offset);
+		return (offset >= 0 && offset <= byteLength && hintLine > 0 && hintLine <= lineCount
+			&& offset >= lineStart(hintLine - 1)
+			&& (hintLine == lineCount || offset < lineStart(hintLine))) ? hintLine : lineAt(offset);
 
 	/** One-based column containing an offset. */
 	public function columnAt(offset:Int):Int {
 		var line = lineAt(offset);
-		return offset - lineStarts[line - 1] + 1;
+		return offset - lineStart(line - 1) + 1;
 	}
 
 	/** One-based column of an offset on a line already found with `lineAt`. */
 	public inline function columnOnLine(offset:Int, line:Int):Int
-		return offset - lineStarts[line - 1] + 1;
+		return offset - lineStart(line - 1) + 1;
 
 	/** One-based line and column containing an offset, using a single line lookup. */
 	public function lineColumnAt(offset:Int):{line:Int, column:Int} {
 		var line = lineAt(offset);
-		return {line: line, column: offset - lineStarts[line - 1] + 1};
+		return {line: line, column: offset - lineStart(line - 1) + 1};
 	}
 
 	/** Convert a zero-based LSP UTF-16 position to the compiler's UTF-8 byte offset, clamping past-EOF positions. */
 	public function clampedByteOffsetAt(line:Int, character:Int):Int {
-		if (line < 0 || lineStarts.length == 0)
+		if (line < 0 || lineCount == 0)
 			return 0;
-		if (line >= lineStarts.length)
+		if (line >= lineCount)
 			return bytes.length;
 		if (character <= 0)
-			return lineStarts[line];
-		var offset = lineStarts[line], end = lineEnd(line), units = 0;
+			return lineStart(line);
+		var offset = lineStart(line), end = lineEnd(line), units = 0;
 		while (offset < end && units < character) {
 			var code = bytes.get(offset),
 				width = utf8Width(code),
@@ -492,9 +514,9 @@ class SourceFile {
 
 	/** Convert a zero-based LSP UTF-16 position to the compiler's UTF-8 byte offset. */
 	public function byteOffsetAt(line:Int, character:Int):Int {
-		if (line < 0 || character < 0 || line >= lineStarts.length)
+		if (line < 0 || character < 0 || line >= lineCount)
 			throw new InternalError("LSP position is outside the source");
-		var offset = lineStarts[line], end = lineEnd(line), units = 0;
+		var offset = lineStart(line), end = lineEnd(line), units = 0;
 		while (offset < end && units < character) {
 			var code = bytes.get(offset),
 				width = utf8Width(code),
@@ -511,7 +533,7 @@ class SourceFile {
 
 	/** Convert a compiler UTF-8 byte offset to a zero-based LSP UTF-16 position. */
 	public function lspPosition(offset:Int):{line:Int, character:Int} {
-		var line = lineAt(offset) - 1, cursor = lineStarts[line];
+		var line = lineAt(offset) - 1, cursor = lineStart(line);
 		if (bytes.length < offset)
 			return {line: line, character: offset - cursor};
 		var units = 0;
@@ -526,8 +548,8 @@ class SourceFile {
 	}
 
 	function lineEnd(line:Int):Int {
-		var end = line + 1 < lineStarts.length ? lineStarts[line + 1] - 1 : bytes.length;
-		if (end > lineStarts[line] && bytes.get(end - 1) == "\r".code)
+		var end = line + 1 < lineCount ? lineStart(line + 1) - 1 : bytes.length;
+		if (end > lineStart(line) && bytes.get(end - 1) == "\r".code)
 			end--;
 		return end;
 	}

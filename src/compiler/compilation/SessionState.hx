@@ -32,7 +32,7 @@ import std.bytes.Bytes;
  * left as it was, so it is the snapshot a rejected publication returns to.
  */
 class SessionState {
-	public final modules:Map<String, ModuleState> = [];
+	public final modules:Map<String, ModuleState>;
 
 	/** Cross-module resolution over `modules`. */
 	public final semanticWorkspace:SemanticWorkspace;
@@ -44,7 +44,23 @@ class SessionState {
 	public final editorModels:compiler.semantic.EditorModels;
 
 	public var types(default, null):TypeRegistry;
-	public var genericSpecializations(default, null):GenericSpecializationRegistry;
+
+	/** The snapshot stays frozen while its candidate runs. A build that stops before typing need not
+	 * copy all specialization names. Detach before handing the mutable registry to any caller, including
+	 * the typer that creates parallel workers. A candidate of a candidate can use the same frozen input.
+	 */
+	var specializations:GenericSpecializationRegistry;
+	var inheritedSpecializations:Bool;
+	public var genericSpecializations(get, never):GenericSpecializationRegistry;
+
+	function get_genericSpecializations():GenericSpecializationRegistry {
+		if (inheritedSpecializations) {
+			specializations = specializations.copy();
+			inheritedSpecializations = false;
+		}
+		return specializations;
+	}
+
 	/** The last assembly's order. Copies share it and validate module versions before reusing bodies. */
 	public final assemblyOrder:FrontendCompilation.AssemblyOrder;
 
@@ -93,7 +109,7 @@ class SessionState {
 		purity.clear();
 
 	/** What the last build of this state recorded for the next to compare against (`LastBuild`). */
-	public var lastBuild(default, null) = new LastBuild();
+	public var lastBuild(default, null):LastBuild;
 
 	/**
 	 * The session's query database (`docs/design/QUERY_ENGINE.md`): the build inputs, the facts typed units read and what each
@@ -265,7 +281,7 @@ class SessionState {
 	public var removedModules:Map<String, ModuleState> = [];
 
 	@:allow(compiler.driver.CompilerMemoryCensus)
-	public var declarationOwners(default, null):DeclarationOwners = new DeclarationOwners();
+	public var declarationOwners(default, null):DeclarationOwners;
 
 	/**
 	 * Releases the build data only a next build would read again, governed by `BuildRetentionPolicy.releaseTypedAfterTables`,
@@ -447,6 +463,9 @@ class SessionState {
 	/** A state of its own, or, given `sharing`, one sharing its query database, as a copy of it does. */
 	public function new(types:TypeRegistry, genericSpecializations:GenericSpecializationRegistry,
 			backend:BackendSession, ?sharing:SessionState, ?backendRegistry:compiler.compilation.BackendRegistry) {
+		// Copy the backing arrays directly. Both workspaces can mutate their map, while writableState
+		// detaches only the module records a build changes.
+		modules = sharing == null ? [] : sharing.modules.copy();
 		if (sharing == null) {
 			queries = new QueryDatabase();
 			declarationFacts = new compiler.semantic.DeclarationFacts(queries);
@@ -557,7 +576,10 @@ class SessionState {
 		programObjectOrder = sharing == null
 			? new FrontendCompilation.ProgramObjectOrder() : sharing.programObjectOrder;
 		this.types = types;
-		this.genericSpecializations = genericSpecializations;
+		specializations = genericSpecializations;
+		inheritedSpecializations = sharing != null;
+		lastBuild = sharing == null ? new LastBuild() : sharing.lastBuild.copy();
+		declarationOwners = sharing == null ? new DeclarationOwners() : sharing.declarationOwners.copy();
 		this.backend = backend;
 		this.backendRegistry = backendRegistry;
 		editorModels = sharing == null ? new compiler.semantic.EditorModels(queries) : sharing.editorModels;
@@ -579,17 +601,14 @@ class SessionState {
 	 */
 	public function copyForCandidate(?startingBackend:BackendSession):SessionState {
 		undoUntaken();
-		var result = new SessionState(types.copy(), genericSpecializations.copy(),
+		var result = new SessionState(types.copy(), specializations,
 			(startingBackend == null ? backend : startingBackend).forCandidate(), this, backendRegistry);
-		for (name => state in modules)
-			result.modules.set(name, state);
 		result.lastTypedProgram = lastTypedProgram;
 		result.lastProgramFacts = lastProgramFacts;
 		result.lifetimeGroups = lifetimeGroups;
 		result.typedDeclarations = typedDeclarations;
 		result.semanticProgram = semanticProgram;
 		result.semanticProgramAt = semanticProgramAt;
-		result.lastBuild = lastBuild.copy();
 		result.publishedAbi = publishedAbi;
 		result.compiledOnce = compiledOnce;
 		result.classIds = classIds;
@@ -597,7 +616,6 @@ class SessionState {
 		result.rehydrationBaseline = rehydrationBaseline;
 		result.moduleSetChanges = moduleSetChanges.copy();
 		result.removedModules = removedModules.copy();
-		result.declarationOwners = declarationOwners.copy();
 		return result;
 	}
 

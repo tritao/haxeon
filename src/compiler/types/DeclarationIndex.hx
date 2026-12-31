@@ -906,7 +906,8 @@ class DeclarationIndex {
 			checked = source.checked;
 			sourcePackages = source.sourcePackages;
 			leftOut = source.leftOut;
-			resolvedAliases = source.resolvedAliases.copy();
+			resolvedAliases = source.resolvedAliases;
+			sharedAliases = true;
 			var declared = source.declaredTypes.workerClone(this);
 			declaredTypesCache = declared;
 			boundTypes = declared;
@@ -1454,9 +1455,7 @@ class DeclarationIndex {
 			classChecks(decl);
 
 	function enumChecks(decl:AstEnum):Void {
-		var substitutions:Map<String, CompilerType> = [];
-		for (parameter in decl.typeParameters)
-			substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
+		var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
 		for (caseDecl in decl.cases)
 			for (parameter in caseDecl.params)
 				resolve(parameter.type, parameter.span, substitutions);
@@ -1466,20 +1465,16 @@ class DeclarationIndex {
 	}
 
 	function interfaceChecks(decl:AstInterface):Void {
-		var substitutions:Map<String, CompilerType> = [];
-		for (parameter in decl.typeParameters)
-			substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
+		var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
 		for (method in decl.methods)
-			resolveFunction(method, decl.name + "." + method.name, substitutions);
+			resolveFunction(method, decl.name, substitutions, true);
 		var exposure = internalExposure();
 		if (exposure != null)
 			exposure.interfaceDeclaration(decl);
 	}
 
 	function classChecks(decl:AstClass):Void {
-		var substitutions:Map<String, CompilerType> = [];
-		for (parameter in decl.typeParameters)
-			substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
+		var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
 		// An unannotated field's type is checked when its initializer is typed; without one, nothing in it can give the type.
 		for (field in decl.fields)
 			if (field.type != null)
@@ -1488,7 +1483,7 @@ class DeclarationIndex {
 				throw new CompileError(new Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 					'Cannot infer type of field "${field.name}" without an initializer', field.span));
 		for (method in decl.methods)
-			resolveFunction(method, decl.name + "." + method.name, substitutions);
+			resolveFunction(method, decl.name, substitutions, true);
 		var exposure = internalExposure();
 		if (exposure != null)
 			exposure.classDeclaration(decl);
@@ -1960,10 +1955,7 @@ class DeclarationIndex {
 										for (argument in arguments)
 											resolveInner(argument, span, resolving, substitutions, syntheticSpan)
 									];
-									var aliasSubstitutions:Map<String, CompilerType> = (substitutions == noSubstitutions
-										|| isEmpty(substitutions)) ? [] : [
-											for (parameter => value in substitutions) parameter => value
-										];
+									var aliasSubstitutions = substitutions.copy();
 									for (i in 0...alias.typeParameters.length)
 										aliasSubstitutions.set(alias.typeParameters[i], resolvedArguments[i]);
 									if (alias.typeConstraints != null && alias.typeConstraints.length > 0)
@@ -1978,10 +1970,7 @@ class DeclarationIndex {
 									for (argument in arguments)
 										resolveInner(argument, span, resolving, substitutions, syntheticSpan)
 								];
-								var abstractSubstitutions:Map<String, CompilerType> = (substitutions == noSubstitutions
-									|| isEmpty(substitutions)) ? [] : [
-										for (parameter => value in substitutions) parameter => value
-									];
+								var abstractSubstitutions = substitutions.copy();
 								for (index in 0...arguments.length)
 									abstractSubstitutions.set(decl.typeParameters[index], resolvedArguments[index]);
 								if (decl.typeConstraints != null && decl.typeConstraints.length > 0)
@@ -2237,7 +2226,10 @@ class DeclarationIndex {
 	 * cache. And resolution failures throw before anything is stored, so a cached value is always a complete,
 	 * error-free result. Results are shared between mentions, which is safe because the types are immutable.
 	 */
-	final resolvedAliases:SymbolMap<CompilerType>;
+	var resolvedAliases:SymbolMap<CompilerType>;
+
+	/** A worker reads its parent's prewarmed cache until it resolves an uncached alias of its own. */
+	var sharedAliases = false;
 
 	/** Typedefs of anonymous structures whose fields are being resolved, by alias name and type arguments. */
 	final openStructures:SymbolMap<OpenStructure> = new SymbolMap();
@@ -2337,8 +2329,13 @@ class DeclarationIndex {
 		var dependsOnOpen = shallowestReferenced < openDepth;
 		if (outerReferenced < shallowestReferenced)
 			shallowestReferenced = outerReferenced;
-		if (cacheable && !dependsOnOpen)
+		if (cacheable && !dependsOnOpen) {
+			if (sharedAliases) {
+				resolvedAliases = resolvedAliases.copy();
+				sharedAliases = false;
+			}
 			resolvedAliases.set(aliasSymbol, resolved);
+		}
 		return resolved;
 	}
 
@@ -2626,10 +2623,10 @@ class DeclarationIndex {
 			visitClass(name, new SymbolMap());
 			if (!classes.exists(name))
 				throw new InternalError('Class "$name" disappeared during cycle validation');
-			var decl = classes.get(name),
-				substitutions:Map<String, CompilerType> = [];
-			for (parameter in decl.typeParameters)
-				substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
+			var decl = classes.get(name);
+			if (decl.interfaces.length == 0)
+				continue;
+			var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
 			for (interfaceType in decl.interfaces) {
 				var resolvedInterface = resolve(interfaceType, decl.span, substitutions),
 					interfaceName = nominalName(resolvedInterface);
@@ -2672,6 +2669,8 @@ class DeclarationIndex {
 	}
 
 	function validateInterfaceSet(instances:Array<CompilerType>, span:SourceSpan):Void {
+		if (instances.length < 2)
+			return;
 		var inherited = new SymbolMap<CompilerType>();
 		for (instance in instances) {
 			var name = requiredNominalName(instance),
@@ -2999,7 +2998,8 @@ class DeclarationIndex {
 		seen.set(keySym, true);
 	}
 
-	function resolveFunction(fn:AstFunction, owner:String, ?ownerSubstitutions:Map<String, CompilerType>):Void {
+	function resolveFunction(fn:AstFunction, owner:String, ?ownerSubstitutions:Map<String, CompilerType>,
+			qualifyMethod = false):Void {
 		if (fn.isDynamic == true && fn.isInline == true)
 			fail("Invalid modifier combination: dynamic + inline", fn.span);
 		var typeParameters = fn.typeParameters;
@@ -3007,9 +3007,11 @@ class DeclarationIndex {
 		var substitutions:Map<String, CompilerType> = ownerSubstitutions == null
 			? (typeParameters == null || typeParameters.length == 0 ? NO_SUBSTITUTIONS : [])
 			: (typeParameters == null || typeParameters.length == 0 ? ownerSubstitutions : ownerSubstitutions.copy());
-		if (typeParameters != null)
+		if (typeParameters != null && typeParameters.length > 0) {
+			var id = DeclarationId.of(qualifyMethod ? owner + "." + fn.name : owner);
 			for (parameter in typeParameters)
-				substitutions.set(parameter, TTypeParameter(DeclarationId.of(owner), parameter));
+				substitutions.set(parameter, CompilerTypes.typeParameter(id, parameter));
+		}
 		var constraints = fn.typeConstraints;
 		if (constraints != null)
 			for (constraint in constraints)
@@ -3074,9 +3076,11 @@ class DeclarationIndex {
 	}
 
 	static function declarationSubstitutions(owner:String, parameters:Array<String>):Map<String, CompilerType> {
-		var result:Map<String, CompilerType> = [];
+		if (parameters.length == 0)
+			return NO_SUBSTITUTIONS;
+		var result:Map<String, CompilerType> = [], id = DeclarationId.of(owner);
 		for (parameter in parameters)
-			result.set(parameter, TTypeParameter(DeclarationId.of(owner), parameter));
+			result.set(parameter, CompilerTypes.typeParameter(id, parameter));
 		return result;
 	}
 

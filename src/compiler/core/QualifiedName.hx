@@ -3,8 +3,8 @@ package compiler.core;
 /** Operations on canonical dot-separated compiler names. */
 class QualifiedName {
 	public static function parent(path:String):Null<String> {
-		var separator = path.findLast(".");
-		return separator == null ? null : path.slice(path.startIndex(), separator);
+		var separator = path.utf8Bytes().lastIndexOf(".");
+		return separator < 0 ? null : path.utf8Bytes().slice(0, separator);
 	}
 
 	public static function parentOrEmpty(path:String):String {
@@ -13,13 +13,13 @@ class QualifiedName {
 	}
 
 	public static function first(path:String):String {
-		var separator = path.find(".");
-		return separator == null ? path : path.slice(path.startIndex(), separator);
+		var separator = path.utf8Bytes().indexOf(".");
+		return separator < 0 ? path : path.utf8Bytes().slice(0, separator);
 	}
 
 	public static function last(path:String):String {
-		var separator = path.findLast(".");
-		return separator == null ? path : path.slice(path.indexAfter(separator));
+		var separator = path.utf8Bytes().lastIndexOf(".");
+		return separator < 0 ? path : path.utf8Bytes().slice(separator + 1, path.byteLength());
 	}
 
 	/** Whether `path` is `owner + "." + name`, found without building it. */
@@ -45,15 +45,15 @@ class QualifiedName {
 	public static function byOwner<V>(table:Map<String, V>):Map<String, Map<String, V>> {
 		var result:Map<String, Map<String, V>> = [];
 		for (key => value in table) {
-			var separator = key.findLast(".");
-			if (separator == null)
+			var separator = key.utf8Bytes().lastIndexOf(".");
+			if (separator < 0)
 				continue;
-			var owner = key.slice(key.startIndex(), separator), members = result.get(owner);
+			var owner = key.utf8Bytes().slice(0, separator), members = result.get(owner);
 			if (members == null) {
 				members = [];
 				result.set(owner, members);
 			}
-			members.set(key.slice(key.indexAfter(separator)), value);
+			members.set(key.utf8Bytes().slice(separator + 1, key.byteLength()), value);
 		}
 		return result;
 	}

@@ -101,8 +101,9 @@ class TypeRegistry {
 	var descriptors:Map<String, TypeDescriptor> = [];
 	var nextId:Int = 1;
 
-	/** Whether `ids` and `descriptors` are another registry's too (`copy`), so the first change makes this one's own. */
-	var shared = false;
+	// A signature edit changes descriptors alone. Assigning a stable id need not copy any layouts.
+	var sharedIds = false;
+	var sharedDescriptors = false;
 
 	public function new(?state:Bytes) {
 		if (state != null)
@@ -115,27 +116,37 @@ class TypeRegistry {
 		result.ids = ids;
 		result.descriptors = descriptors;
 		result.nextId = nextId;
-		shared = true;
-		result.shared = true;
+		sharedIds = result.sharedIds = true;
+		sharedDescriptors = result.sharedDescriptors = true;
 		return result;
 	}
 
 	public function clear():Void {
 		ids = [];
 		descriptors = [];
-		shared = false;
+		sharedIds = sharedDescriptors = false;
 	}
 
-	function own():Void
-		if (shared) {
+	function ownIds():Void
+		if (sharedIds) {
 			ids = ids.copy();
+			sharedIds = false;
+		}
+
+	function ownDescriptors():Void
+		if (sharedDescriptors) {
 			descriptors = descriptors.copy();
-			shared = false;
+			sharedDescriptors = false;
 		}
 
 	public function declareClass(name:String, base:Null<String>, fields:Array<DeclaredField>,
 			methods:Array<DeclaredMethod>,
 			isValue = false):TypeDeclarationResult {
+		var previous = descriptors.get(name),
+			compatibility = classify(previous, base, fields, methods, isValue);
+		// Identities follow from the names and slots from the order. Reuse before constructing any keys.
+		if (previous != null && compatibility == Compatible)
+			return {descriptor: previous, compatibility: compatibility};
 		var typeId:StableTypeId = idFor("type:" + name);
 		var typeFields = [];
 		for (slot in 0...fields.length) {
@@ -146,15 +157,8 @@ class TypeRegistry {
 		for (method in methods)
 			typeMethods.push(new TypeMethod(idFor("method:" + name + ":" + method.name), method.name,
 				method.signature));
-		var descriptor = new TypeDescriptor(typeId, name, base, typeFields, typeMethods, isValue),
-			previous = descriptors.get(name),
-			compatibility = classify(previous, descriptor);
-		// A compatible declaration is the registered one: its identities follow from the names, its slots from the order.
-		if (previous != null && compatibility == Compatible) {
-			var existing:TypeDescriptor = previous;
-			return {descriptor: existing, compatibility: compatibility};
-		}
-		own();
+		var descriptor = new TypeDescriptor(typeId, name, base, typeFields, typeMethods, isValue);
+		ownDescriptors();
 		descriptors.set(name, descriptor);
 		return {descriptor: descriptor, compatibility: compatibility};
 	}
@@ -167,7 +171,8 @@ class TypeRegistry {
 		var known = descriptors.get(name);
 		if (known == null)
 			return;
-		own();
+		ownDescriptors();
+		ownIds();
 		descriptors.remove(name);
 		ids.remove("type:" + name);
 		for (field in known.fields)
@@ -230,31 +235,32 @@ class TypeRegistry {
 		if (existing != null)
 			return existing;
 		var result = nextId++;
-		own();
+		ownIds();
 		ids.set(name, result);
 		return result;
 	}
 
-	static function classify(previous:Null<TypeDescriptor>, current:TypeDescriptor):TypeCompatibility {
+	static function classify(previous:Null<TypeDescriptor>, base:Null<String>, fields:Array<DeclaredField>,
+			methods:Array<DeclaredMethod>, isValue:Bool):TypeCompatibility {
 		if (previous == null)
 			return NewType;
-		if (previous.base != current.base)
+		if (previous.base != base)
 			return BaseChanged;
-		if (previous.isValue != current.isValue)
+		if (previous.isValue != isValue)
 			return LayoutChanged;
-		if (previous.fields.length != current.fields.length)
+		if (previous.fields.length != fields.length)
 			return LayoutChanged;
-		for (i in 0...current.fields.length) {
-			var oldField = previous.fields[i], newField = current.fields[i];
+		for (i in 0...fields.length) {
+			var oldField = previous.fields[i], newField = fields[i];
 			if (oldField.name != newField.name || oldField.type != newField.type)
 				return LayoutChanged;
 		}
-		if (previous.methods.length != current.methods.length)
+		if (previous.methods.length != methods.length)
 			return MethodsChanged;
 		var signatureChanged = false;
-		for (i in 0...current.methods.length) {
+		for (i in 0...methods.length) {
 			var oldMethod = previous.methods[i],
-				newMethod = current.methods[i];
+				newMethod = methods[i];
 			if (oldMethod.name != newMethod.name)
 				return MethodsChanged;
 			if (oldMethod.signature != newMethod.signature)

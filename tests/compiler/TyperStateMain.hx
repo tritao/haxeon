@@ -41,6 +41,7 @@ class TyperStateMain {
 
 	static function main():Void {
 		var failures:Array<String> = [];
+		candidateRegistry();
 		notTaken(failures);
 		rejected(failures);
 		editedGenericClass(failures);
@@ -50,6 +51,20 @@ class TyperStateMain {
 		if (failures.length > 0)
 			throw failures.join("\n");
 		println("typer state: rollback ok");
+	}
+
+	/** A failed candidate must not teach the next build that a specialization was already made. */
+	static function candidateRegistry():Void {
+		var compiler = newCompiler(), state = @:privateAccess compiler.state;
+		state.genericSpecializations.request("existing", []);
+		var candidate = state.copyForCandidate();
+		if (candidate.genericSpecializations.request("existing", []).isNew
+			|| !candidate.genericSpecializations.request("candidate", []).isNew
+			|| candidate.genericSpecializations.request("candidate", []).isNew)
+			throw "Candidate lost inherited or newly allocated specialization names";
+		state.undoUntaken();
+		if (!state.copyForCandidate().genericSpecializations.request("candidate", []).isNew)
+			throw "Candidate specialization escaped rollback";
 	}
 
 	/** A build that fails is not taken: the next build starts from the state the last taken one left. */

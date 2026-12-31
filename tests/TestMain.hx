@@ -97,6 +97,12 @@ class TestMain {
 			|| unicodeSource.byteOffsetAt(1, 1) != 4
 			|| unicodeSource.lspPosition(4).character != 1)
 			throw "Unicode source indexing did not preserve byte and LSP offsets";
+		for (size in [65535, 65536]) {
+			var source = new SourceFile("boundary.hx", "a\nb\n".padEnd(size - 1, "x") + "\n");
+			if (source.lineAt(size - 1) != 3 || source.lineAtFrom(size, 4) != 4
+				|| source.byteOffsetAt(3, 0) != size || source.lineColumnAt(4).column != 1)
+				throw "Source line offsets lost precision at the 16-bit boundary";
+		}
 		var diagnosticLines:Array<String> = [],
 			line32 = "//" + "".padEnd(30, "x"),
 			line20 = "//" + "".padEnd(18, "x");
@@ -1265,7 +1271,19 @@ class TestMain {
 			name: "get",
 			signature: "():Int"
 		}]);
-		if (compatible.compatibility != Compatible)
+		var candidateTypes = types.copy(), savedIds = types.exportState();
+		candidateTypes.declareClass("demo.Box", null, [], []);
+		if (types.get("demo.Box") != firstType.descriptor)
+			throw "Candidate layout escaped into the previous registry";
+		candidateTypes.stableId("type", "demo.New");
+		if (savedIds.compare(types.exportState()) != 0)
+			throw "Candidate identity escaped into the previous registry";
+		var siblingTypes = types.copy();
+		types.forget("demo.Box");
+		if (siblingTypes.get("demo.Box") != firstType.descriptor || savedIds.compare(siblingTypes.exportState()) != 0)
+			throw "Removing a type changed an earlier snapshot";
+		types = siblingTypes;
+		if (compatible.compatibility != Compatible || compatible.descriptor != firstType.descriptor)
 			throw "Unchanged type was not classified as compatible";
 		if (types.declareClass("demo.Box", null, [{name: "value", type: "Int"}],
 			[{name: "get", signature: "():String"}])
