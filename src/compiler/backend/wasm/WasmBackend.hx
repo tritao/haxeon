@@ -3,8 +3,6 @@ package compiler.backend.wasm;
 import compiler.ir.IrRuntimeFailure;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.passes.objects.IrStructureAccess;
-import compiler.ir.passes.objects.IrErasedSlotRefinement;
-import compiler.ir.IrVerifier;
 import compiler.backend.Backend;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.Backend.BackendResult;
@@ -172,13 +170,7 @@ class WasmBackend implements Backend {
 			? new compiler.backend.wasm.gc.WasmGcValueArrayAccessors(program) : null;
 		if (scalarAccessors != null) program = scalarAccessors.program;
 		program = erased.run(program, passes);
-		// A release build is the whole program and takes no patches, so its erased slots can be narrowed to what reaches them.
-		if (scalarAccessors != null && narrowsErasedSlots(options, patchChanged != null)) {
-			program = IrErasedSlotRefinement.run(program,
-				WasmModuleSupport.exportedFunctions(program, options.exports == null ? [] : options.exports));
-			if (WasmModuleSupport.checksTargetIr(options))
-				IrVerifier.verify(program);
-		}
+		program = WasmModulePipeline.narrowErasedSlots(program, options, patchChanged != null);
 		if (scalarAccessors != null)
 			return WasmGcModuleBuilder.compile(new WasmGcTargetIr(program, options, audited), options, patchChanged,
 				scalarAccessors.accesses, unitCache);
@@ -188,11 +180,4 @@ class WasmBackend implements Backend {
 				target, unitCache);
 		throw new InternalError("Wasm backend target " + ValueText.of(options.target) + " is not implemented yet");
 	}
-
-	/**
-	 * Whether a Wasm GC build narrows its erased slots (`IrErasedSlotRefinement`): a release build alone, as a development
-	 * module takes patches whose code may write what this program does not, into layouts they must agree on.
-	 */
-	public static function narrowsErasedSlots(options:BackendOptions, patching:Bool):Bool
-		return options.developmentMetadata == false && !patching;
 }

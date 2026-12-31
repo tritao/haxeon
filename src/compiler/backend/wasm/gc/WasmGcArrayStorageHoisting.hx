@@ -33,6 +33,8 @@ class WasmGcArrayStorageHoisting {
 	public static function run(module:WasmModule, wrapper:Int):Void {
 		if (wrapper < 0)
 			return;
+		// The walk of the wrapper's subtypes reads only flattened types.
+		module.ensureFlattened();
 		var wrappers = wrapperTypes(module, wrapper),
 			failing = failingFunctions(module),
 			replacing = replacingFunctions(module, wrappers, failing),

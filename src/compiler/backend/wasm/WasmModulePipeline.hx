@@ -17,6 +17,8 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
+import compiler.ir.IrVerifier;
+import compiler.ir.passes.objects.IrErasedSlotRefinement;
 import compiler.ir.passes.objects.IrTypedDispatch;
 
 typedef WasmMemoryConfig = {
@@ -26,11 +28,45 @@ typedef WasmMemoryConfig = {
 }
 
 /**
+ * The passes of one backend's own over its module, named by where in `WasmModulePipeline.finalizeAndEncode` each runs. An
+ * interface rather than the passes themselves, so that the pipeline both backends share reaches neither backend's.
+ */
+interface WasmModuleStages {
+	/** Rewrites the compacted bodies, before their exceptions are lowered. */
+	function afterCompaction(module:WasmModule):Void;
+
+	/** Finishes the lowered bodies, before the unit cache stores them and the outlining and folding compare them. */
+	function afterExceptionLowering(module:WasmModule):Void;
+}
+
+/**
  * Shared module-builder scaffolding between `WasmLinearModuleBuilder` and `WasmGcModuleBuilder`: memory-contract
  * validation, symbol tables, unit-cache-backed function lowering, common metadata/export registration, and the
  * post-lowering optimize / exception-lower / instrument / ICF / census / coalesce / encode pipeline.
  */
 class WasmModulePipeline {
+	/**
+	 * Whether a Wasm build narrows its erased slots (`IrErasedSlotRefinement`): a release build alone, as a development module
+	 * takes patches whose code may write what this program does not, into layouts they must agree on.
+	 */
+	public static function narrowsErasedSlots(options:BackendOptions, patching:Bool):Bool
+		return options.developmentMetadata == false && !patching;
+
+	/**
+	 * `program` with its erased slots narrowed where `narrowsErasedSlots`, for both reference models. It takes the program
+	 * after Dynamic erasure and the dynamic call adapters, whose writes, like those of the reflection helpers, are then
+	 * instructions it reads. HashLink's runtime writes fields and calls methods by name itself, so this is Wasm's alone.
+	 */
+	public static function narrowErasedSlots(program:IrProgram, options:BackendOptions, patching:Bool):IrProgram {
+		if (!narrowsErasedSlots(options, patching))
+			return program;
+		var narrowed = IrErasedSlotRefinement.run(program,
+			WasmModuleSupport.exportedFunctions(program, options.exports == null ? [] : options.exports));
+		if (WasmModuleSupport.checksTargetIr(options))
+			IrVerifier.verify(narrowed);
+		return narrowed;
+	}
+
 	public static function validateMemoryConfig(options:BackendOptions):WasmMemoryConfig {
 		var importMemory = options.importMemory == true,
 			contract = options.memoryContract,
@@ -142,19 +178,20 @@ class WasmModulePipeline {
 		}
 	}
 
-	/** Runs the shared post-lowering optimization, exception-lowering, instrumentation, ICF, census, coalesce, and encode steps. */
+	/**
+	 * Runs the passes over a lowered module, in this order, and encodes it: compaction, `stages.afterCompaction`, exception
+	 * lowering, `stages.afterExceptionLowering`, the unit cache, failure outlining, function folding, the census and data
+	 * coalescing.
+	 */
 	public static function finalizeAndEncode(module:WasmModule, options:BackendOptions,
 			deferredCompaction:Map<Int, Bool>, unitCache:Null<WasmUnitCache>, runtimeTypeIds:WasmTypeIdPlan,
-			censusTarget:String, ?instrument:(WasmModule) -> Void, ?rewrite:(WasmModule) -> Void):WasmCompilation {
+			censusTarget:String, stages:WasmModuleStages):WasmCompilation {
 		WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
-		// The backend's own rewrites of the compacted bodies.
-		if (rewrite != null)
-			rewrite(module);
+		stages.afterCompaction(module);
 		// The legacy form stays available for engines without try_table, such as WAMR's interpreter.
 		if (options.wasmLegacyExceptions != true)
 			WasmExceptionLowering.lower(module);
-		if (instrument != null)
-			instrument(module);
+		stages.afterExceptionLowering(module);
 		if (unitCache != null)
 			unitCache.finalize(module);
 		// One buffer for every encoding of the module's functions: to compare them, then for the module itself.

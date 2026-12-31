@@ -18,6 +18,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrIntrinsic;
 import compiler.ir.IrBodyGraph;
 import compiler.backend.wasm.WasmModulePipeline;
+import compiler.backend.wasm.WasmModulePipeline.WasmModuleStages;
 import compiler.backend.wasm.WasmRuntimeSupport;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
 import compiler.backend.wasm.lower.WasmFunctionLower;
@@ -414,44 +415,12 @@ class WasmGcModuleBuilder {
 		}
 		var compiled = WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction,
 			release ? null : unitCache, plan.runtimeTypeIds, "wasm-gc",
-			module -> {
-				// Sealing reads every struct write, so it follows the passes that fold writes into `struct.new`.
-				if (release)
-					WasmGcTypeSealing.run(module);
-				if (options.wasmGcAllocationCount == true)
-					instrumentGcAllocations(module);
-			},
-				release ? optimized -> WasmGcArrayStorageHoisting.run(optimized, plan.arrayWrapperTypeIndex) : null);
+			new WasmGcModuleStages(release, plan.arrayWrapperTypeIndex, options.wasmGcAllocationCount == true));
 		return {
 			artifact: compiled.artifact,
 			runtimeTypeIds: compiled.runtimeTypeIds,
 			reusedFunctions: unitCache == null ? 0 : unitCache.reusedFunctions
 		};
-	}
-
-	static function instrumentGcAllocations(module:WasmModule):Void {
-		var counter = module.globals.length;
-		module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
-		for (fn in module.functions) {
-			if (fn.encodedBody != null)
-				continue;
-			var body:Array<WasmInstruction> = [];
-			for (instruction in fn.body) {
-				switch instruction {
-					case StructNew(_) | StructNewDefault(_) | ArrayNew(_) | ArrayNewDefault(_) | ArrayNewData(_, _):
-						body.push(GlobalGet(counter));
-						body.push(I32Const(1));
-						body.push(I32Add);
-						body.push(GlobalSet(counter));
-					default:
-				}
-				body.push(instruction);
-			}
-			fn.body.splice(0, fn.body.length);
-			for (instruction in body)
-				fn.body.push(instruction);
-		}
-		compiler.backend.wasm.WasmModuleSupport.addMemoryStatExport(module, "__allocation_count", [GlobalGet(counter)]);
 	}
 
 	/**
@@ -1710,5 +1679,56 @@ class WasmGcModuleBuilder {
 	static inline function hasSymbol(set:SymbolMap<Bool>, name:String):Bool {
 		var id = SymbolTable.known(name);
 		return !id.isNone() && set.exists(id);
+	}
+}
+
+/** Wasm GC's own passes over the finished module (`WasmModulePipeline.finalizeAndEncode`). */
+private class WasmGcModuleStages implements WasmModuleStages {
+	final release:Bool;
+	final arrayWrapper:Int;
+	final countAllocations:Bool;
+
+	public function new(release:Bool, arrayWrapper:Int, countAllocations:Bool) {
+		this.release = release;
+		this.arrayWrapper = arrayWrapper;
+		this.countAllocations = countAllocations;
+	}
+
+	public function afterCompaction(module:WasmModule):Void {
+		if (release)
+			WasmGcArrayStorageHoisting.run(module, arrayWrapper);
+	}
+
+	public function afterExceptionLowering(module:WasmModule):Void {
+		// Sealing reads every struct write, so it follows the passes that fold writes into `struct.new`.
+		if (release)
+			WasmGcTypeSealing.run(module);
+		if (countAllocations)
+			instrumentAllocations(module);
+	}
+
+	static function instrumentAllocations(module:WasmModule):Void {
+		var counter = module.globals.length;
+		module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
+		for (fn in module.functions) {
+			if (fn.encodedBody != null)
+				continue;
+			var body:Array<WasmInstruction> = [];
+			for (instruction in fn.body) {
+				switch instruction {
+					case StructNew(_) | StructNewDefault(_) | ArrayNew(_) | ArrayNewDefault(_) | ArrayNewData(_, _):
+						body.push(GlobalGet(counter));
+						body.push(I32Const(1));
+						body.push(I32Add);
+						body.push(GlobalSet(counter));
+					default:
+				}
+				body.push(instruction);
+			}
+			fn.body.splice(0, fn.body.length);
+			for (instruction in body)
+				fn.body.push(instruction);
+		}
+		compiler.backend.wasm.WasmModuleSupport.addMemoryStatExport(module, "__allocation_count", [GlobalGet(counter)]);
 	}
 }

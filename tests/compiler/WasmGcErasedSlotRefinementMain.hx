@@ -1,6 +1,7 @@
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
+import compiler.backend.wasm.WasmModulePipeline;
 import compiler.backend.wasm.lower.IrDynamicErasure;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrText;
@@ -10,7 +11,7 @@ import platform.HostFiles;
 import platform.ProcessStatus;
 import std.process.Environment;
 
-/** A release Wasm GC build types an erased generic slot as the one class that reaches it, and leaves every other one Dynamic. */
+/** A release Wasm build, of either reference model, types an erased generic slot as the one class that reaches it, and leaves every other one Dynamic. */
 class WasmGcErasedSlotRefinementMain {
 	/** A list of nodes, as an unspecialized generic class holds them: its `T` and every class of `T` are Dynamic. */
 	static final LIST =
@@ -180,6 +181,21 @@ function main():Int {
 }
 ';
 
+	/** A reflective write is an instruction of a generated setter by the time the pass reads the program. */
+	static final REFLECTED_WRITE = 'import runtime.DynamicAccess;
+'
+		+ LIST
+		+ '
+class Pair { public var v:Int = 5; public function new() {} }
+function main():Int {
+	var list = new List<Pair>(), node = list.add(new Pair());
+	var any:Dynamic = node;
+	DynamicAccess.setField(any, "data", "text");
+	var held:Dynamic = DynamicAccess.field(any, "data");
+	return held == "text" ? 13 : 0;
+}
+';
+
 	static function main():Void {
 		var root = Environment.variable("TMPDIR");
 		if (root == null || root == "")
@@ -199,6 +215,8 @@ function main():Int {
 
 		expect(check("subclasses", SUBCLASSES, 12, path), "Node", "data", "Obj(Base)");
 		expect(check("dynamic write", DYNAMIC_WRITE, 42, path), "Node", "data", "Dyn");
+		// Its narrowing is that of the lowered program, which `check` does not return: the answer is what it tests.
+		check("reflected write", REFLECTED_WRITE, 13, path);
 		expect(check("method reference", CLOSURE, 9, path), "Holder", "held", "Obj(Box)");
 		expect(check("escaped method", ESCAPED, 11, path), "Holder", "held", "Dyn");
 
@@ -212,40 +230,44 @@ function main():Int {
 			developmentMetadata: false
 		},
 			development:compiler.backend.Backend.BackendOptions = {target: WasmGc, debugNames: false};
-		if (!WasmBackend.narrowsErasedSlots(release, false) || WasmBackend.narrowsErasedSlots(release, true)
-			|| WasmBackend.narrowsErasedSlots(development, false))
+		if (!WasmModulePipeline.narrowsErasedSlots(release, false)
+			|| WasmModulePipeline.narrowsErasedSlots(release, true)
+			|| WasmModulePipeline.narrowsErasedSlots(development, false))
 			throw "Only a release build that takes no patch may narrow erased slots";
 		HostFiles.deleteFile(path);
-		println("PASS: Wasm GC narrows erased slots only where one class reaches them");
+		println("PASS: Wasm narrows erased slots only where one class reaches them");
 	}
 
-	static function compile(source:String):IrProgram {
+	static function compile(source:String, target = "wasm-gc"):IrProgram {
 		var compiler = new Compiler("stdlib");
-		compiler.configure("erased-slots", "erased-slots", BackendTargets.defines("wasm-gc"));
+		compiler.configure("erased-slots", "erased-slots", BackendTargets.defines(target));
 		compiler.update("Main.hx", source);
 		return compiler.compile("Main").ir;
 	}
 
 	/**
-	 * Runs `source` as a release module and as a development one, both of which must answer `expected`, and returns the
-	 * verified program the release build narrows.
+	 * Runs `source` for each reference model as a release module and as a development one, all of which must answer
+	 * `expected`, and returns the verified program a release build narrows.
 	 */
 	static function check(label:String, source:String, expected:Int, path:String):IrProgram {
-		for (release in [true, false]) {
-			var bytes = new WasmBackend().compile(compile(source), {
-				target: WasmGc,
-				debugNames: true,
-				developmentMetadata: !release,
-				// Verifies the narrowed program.
-				checkReuse: true
-			}).bytes;
-			HostFiles.writeBytes(path, bytes);
-			var js = 'const m=new WebAssembly.Module(require("fs").readFileSync(process.argv[1]));'
-				+ 'const host={};for(const i of WebAssembly.Module.imports(m))(host[i.module]??={})[i.name]=()=>0;'
-				+ 'const got=new WebAssembly.Instance(m,host).exports.main();'
-				+ 'if(got!==Number(process.argv[2])){console.error("got "+got);process.exit(1)}';
-			if (ProcessStatus.run("node", ["-e", js, path, '$expected']) != 0)
-				throw '$label: the ${release ? "release" : "development"} module does not answer $expected';
+		for (name in ["wasm-gc", "wasm32"]) {
+			var target = BackendTargets.parse(name) ?? throw "Unknown target $name";
+			for (release in [true, false]) {
+				var bytes = new WasmBackend().compile(compile(source, name), {
+					target: target,
+					debugNames: true,
+					developmentMetadata: !release,
+					// Verifies the narrowed program.
+					checkReuse: true
+				}).bytes;
+				HostFiles.writeBytes(path, bytes);
+				var js = 'const m=new WebAssembly.Module(require("fs").readFileSync(process.argv[1]));'
+					+ 'const host={};for(const i of WebAssembly.Module.imports(m))(host[i.module]??={})[i.name]=()=>0;'
+					+ 'const got=new WebAssembly.Instance(m,host).exports.main();'
+					+ 'if(got!==Number(process.argv[2])){console.error("got "+got);process.exit(1)}';
+				if (ProcessStatus.run("node", ["-e", js, path, '$expected']) != 0)
+					throw '$label: the $name ${release ? "release" : "development"} module does not answer $expected';
+			}
 		}
 		var narrowed = IrErasedSlotRefinement.run(IrDynamicErasure.run(compile(source)), []);
 		IrVerifier.verify(narrowed);

@@ -80,6 +80,7 @@ class WasmLinearBackend {
 		var cache = WasmLinearTargetCache.of(unitCache);
 		program = logical(cache).run(program, passes);
 		program = erased.run(program, passes);
+		program = WasmModulePipeline.narrowErasedSlots(program, options, false);
 		return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options, null, cache), options, null,
 			target,
 			unitCache);
