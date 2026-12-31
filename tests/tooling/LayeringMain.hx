@@ -10,6 +10,9 @@ import std.fs.FileTree;
  * `haxeon lint --only layering` checks a workspace's units against the `layering` policy of its workspace file. The fixture is a
  * clean workspace, three layered libraries (low, mid, high), an application-only library and an application, and each case
  * changes it to break one check, or the policy itself.
+ *
+ * It also checks the repository's own module boundary: no backend reaches the language server or the build tool
+ * (`BackendBoundary`).
  */
 class LayeringMain {
 	static final POLICY = '"layering":{"layers":[["low","app"],["mid"],["high*"]],"applicationOnly":["umbrella"]}';
@@ -17,6 +20,7 @@ class LayeringMain {
 		'[layering]\nlayers = [\n  ["low", "app"],\n  ["mid"],\n  ["high*"],\n]\napplicationOnly = ["umbrella"]\n';
 
 	static function main():Void {
+		BackendBoundary.check();
 		var base = Paths.join([HostFiles.absolutePath("out"), "lint-layering-" + SystemRandom.next(0x7fffffff)]);
 		expect(base, "clean", _ -> {}, []);
 		expect(base, "a dependency on a higher layer", root -> {
