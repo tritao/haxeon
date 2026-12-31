@@ -383,6 +383,21 @@ bool hx_fs_metadata_of( hx_fs_directory *root, const char *path, bool follow,
 	return hx_fs_succeed();
 }
 
+bool hx_fs_set_permissions( hx_fs_directory *root, const char *path, int permissions ) {
+	mode_t mode = (mode_t)(permissions & 0777);
+	if( root == NULL )
+		return chmod(path,mode) == 0 ? hx_fs_succeed() : hx_fs_fail(errno);
+	if( hx_fs_is_self(path) ) {
+		if( root->fd < 0 ) return hx_fs_fail(EBADF);
+		return fchmod(root->fd,mode) == 0 ? hx_fs_succeed() : hx_fs_fail(errno);
+	}
+	int fd = hx_fs_open(root,path,O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY,0);
+	if( fd < 0 ) return false;
+	int status = fchmod(fd,mode), error = errno;
+	close(fd);
+	return status == 0 ? hx_fs_succeed() : hx_fs_fail(error);
+}
+
 bool hx_fs_list( hx_fs_directory *root, const char *path, hx_fs_emit emit, void *context ) {
 	int fd = hx_fs_open(root,path,O_RDONLY | O_DIRECTORY | O_CLOEXEC,0);
 	if( fd < 0 ) return false;

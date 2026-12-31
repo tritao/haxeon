@@ -245,8 +245,19 @@ function trees(base:Path):Int {
 	Files.removeTree(tree.join("one-copy")).unwrap();
 
 	var copied = base.join("copied/tree");
+	Files.setExecutable(tree.join("top.txt")).unwrap();
 	if (failure(Files.copyTree(tree, copied)) != "ok" || walked(Files.walk(copied)) != walked(all))
 		return 64;
+	if (Files.metadata(tree.join("top.txt")).unwrap().isExecutable()) {
+		if (!Files.metadata(copied.join("top.txt")).unwrap().isExecutable())
+			return 70;
+		Files.setExecutable(copied.join("top.txt"), false).unwrap();
+		if (Files.metadata(copied.join("top.txt")).unwrap().isExecutable())
+			return 71;
+		Files.setPermissions(copied.join("top.txt"), 0x1A4).unwrap();
+		if (Files.metadata(copied.join("top.txt")).unwrap().permissions != 0x1A4)
+			return 72;
+	}
 	if (Files.readText(copied.join("top.txt")).unwrapOr("") != "top"
 		|| Files.readText(copied.join("one/two/leaf.txt")).unwrapOr("") != "leaf"
 		|| Files.readText(copied.join("skip/deep/hidden.txt")).unwrapOr("") != "hidden")

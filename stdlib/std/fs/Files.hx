@@ -67,6 +67,17 @@ function metadata(path:Path):Result<Metadata, FileError>
 function linkMetadata(path:Path):Result<Metadata, FileError>
 	return Operations.metadata(null, path, false);
 
+/** Sets POSIX permission bits (`permissions & 0777`) on `path`; succeeds as a no-op on Windows and Wasm. */
+function setPermissions(path:Path, permissions:Int):Result<Void, FileError>
+	return Operations.setPermissions(null, path, permissions);
+
+/**
+ * Sets or clears POSIX execute bits on `path` (mirroring readable bits and ensuring owner execute when `executable`
+ * is true); succeeds as a no-op on Windows and Wasm.
+ */
+function setExecutable(path:Path, executable:Bool = true):Result<Void, FileError>
+	return Operations.setExecutable(null, path, executable);
+
 /**
  * `path` as an absolute path, without asking what it names: nothing need exist. On POSIX a relative path is joined onto
  * the working directory as written, links and `..` left alone; on Windows the system resolves it (`GetFullPathName`),
@@ -174,7 +185,7 @@ function removeTree(path:Path):Result<Void, FileError>
 function rename(path:Path, target:Path):Result<Void, FileError>
 	return Operations.rename(null, path, target);
 
-/** Copies the bytes of the file `path` to the file `target`, creating it or replacing what it held. */
+/** Copies the bytes (and POSIX permissions) of the file `path` to the file `target`, creating or replacing it. */
 function copy(path:Path, target:Path):Result<Void, FileError>
 	return Operations.copy(null, path, target);
 

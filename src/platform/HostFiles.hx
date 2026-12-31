@@ -77,7 +77,7 @@ class HostFiles {
 		DiskFiles.writeBytes(path, bytes);
 
 	public static function copy(source:String, target:String):Void
-		writeBytes(target, readBytes(source));
+		check(Files.copy(source, target), "copy", target);
 
 	public static inline function readStream(path:String):String
 		return DiskFiles.readStream(path);

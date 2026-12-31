@@ -69,6 +69,9 @@ internal extern function stat(path:String):Null<Array<Int>>;
 @:hlNative("haxeon_runtime", "__fs_metadata")
 internal extern function nativeMetadata(root:Null<RootHandle>, path:String, follow:Bool, out:Bytes):Bool;
 
+@:hlNative("haxeon_runtime", "__fs_set_permissions")
+internal extern function setPermissions(root:Null<RootHandle>, path:String, permissions:Int):Bool;
+
 @:hlNative("haxeon_runtime", "__fs_list")
 internal extern function nativeList(root:Null<RootHandle>, path:String):Null<Array<String>>;
 
@@ -288,6 +291,15 @@ internal function metadata(root:Null<RootHandle>, path:String, follow:Bool):Null
 		return fail(NotFound, null);
 	return Metadata(Memory.isDirectory(full) ? Directory : File, values[5], values[3], values[4], values[6], values[7],
 		values[10]);
+}
+
+internal function setPermissions(root:Null<RootHandle>, path:String, permissions:Int):Bool {
+	var full = resolve(root, path);
+	if (full == null)
+		return false;
+	if (!Memory.exists(full))
+		return fail(NotFound, false);
+	return true;
 }
 
 internal function list(root:Null<RootHandle>, path:String):Null<Array<Entry>> {

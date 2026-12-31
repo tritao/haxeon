@@ -48,4 +48,14 @@ class Metadata {
 	/** Whether the path is a directory. */
 	public inline function isDirectory():Bool
 		return kind == Directory;
+
+	/** POSIX permission bits (`mode & 0777`), or `0` on platforms without permission bits. */
+	public var permissions(get, never):Int;
+
+	inline function get_permissions():Int
+		return mode & 0x1FF;
+
+	/** Whether any POSIX execute permission bit (`0111`) is set. */
+	public inline function isExecutable():Bool
+		return (mode & 0x49) != 0;
 }

@@ -62,6 +62,18 @@ internal function metadata(root:Null<RootHandle>, path:Path, follow:Bool):Result
 	return result;
 }
 
+internal function setPermissions(root:Null<RootHandle>, path:Path, permissions:Int):Result<Void, FileError>
+	return done(FileNatives.setPermissions(root, path.toString(), permissions & 0x1FF));
+
+internal function setExecutable(root:Null<RootHandle>, path:Path, executable:Bool):Result<Void, FileError> {
+	var described = try metadata(root, path, true);
+	if (described.permissions == 0)
+		return Ok();
+	var next = executable ? (described.permissions | ((described.permissions & 0x124) >> 2) | 0x40)
+		: (described.permissions & ~0x49);
+	return setPermissions(root, path, next);
+}
+
 internal function list(root:Null<RootHandle>, path:Path):Result<Array<Entry>, FileError> {
 	var entries = FileNatives.list(root, path.toString());
 	if (entries == null) {
@@ -142,8 +154,12 @@ internal function rename(root:Null<RootHandle>, path:Path, target:Path):Result<V
 	return done(FileNatives.rename(root, path.toString(), target.toString()));
 
 internal function copy(root:Null<RootHandle>, path:Path, target:Path):Result<Void, FileError> {
+	var sourceMeta = try metadata(root, path, true);
 	var bytes = try read(root, path);
-	return write(root, target, bytes, Replace);
+	try write(root, target, bytes, Replace);
+	if (sourceMeta.permissions != 0)
+		try setPermissions(root, target, sourceMeta.permissions);
+	return Ok();
 }
 
 internal function walk(root:Null<RootHandle>, path:Path, enter:Null<Path->Bool>):Result<Array<Entry>, FileError> {

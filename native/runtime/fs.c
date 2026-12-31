@@ -224,6 +224,15 @@ HL_PRIM bool HL_NAME(__fs_metadata)( hx_fs_root *root, vstring *path, bool follo
 }
 DEFINE_PRIM(_BOOL,__fs_metadata,_ABSTRACT(hx_fs_root) _STRING _BOOL _ABSTRACT(hx_bytes));
 
+/* Sets POSIX permission bits (`permissions & 0777`) on `path`; no-op (after checking existence) on Windows. */
+HL_PRIM bool HL_NAME(__fs_set_permissions)( hx_fs_root *root, vstring *path, int permissions ) {
+	HX_FS_PATH(native,path);
+	bool updated = hx_fs_set_permissions(hx_fs_resolver(root),native,permissions);
+	HX_FS_PATH_END(native);
+	return updated;
+}
+DEFINE_PRIM(_BOOL,__fs_set_permissions,_ABSTRACT(hx_fs_root) _STRING _I32);
+
 typedef struct {
 	varray *array;
 	vstring **items;

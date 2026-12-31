@@ -672,6 +672,14 @@ bool hx_fs_metadata_of( hx_fs_directory *root, const wchar_t *path, bool follow,
 	return hx_fs_succeed();
 }
 
+bool hx_fs_set_permissions( hx_fs_directory *root, const wchar_t *path, int permissions ) {
+	(void)permissions;
+	HANDLE handle = hx_fs_open(root,path,FILE_READ_ATTRIBUTES,0);
+	if( handle == INVALID_HANDLE_VALUE ) return false;
+	CloseHandle(handle);
+	return hx_fs_succeed();
+}
+
 bool hx_fs_list( hx_fs_directory *root, const wchar_t *path, hx_fs_emit emit, void *context ) {
 	HANDLE handle = hx_fs_open(root,path,FILE_LIST_DIRECTORY | SYNCHRONIZE,0);
 	if( handle == INVALID_HANDLE_VALUE ) return false;

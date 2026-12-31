@@ -98,6 +98,14 @@ class Root implements Disposable {
 	public function linkMetadata(path:Path):Result<Metadata, FileError>
 		return Operations.metadata(live(), path, false);
 
+	/** Sets POSIX permission bits (`permissions & 0777`) on `path` beneath the root; no-op on Windows and Wasm. */
+	public function setPermissions(path:Path, permissions:Int):Result<Void, FileError>
+		return Operations.setPermissions(live(), path, permissions);
+
+	/** Sets or clears POSIX execute bits on `path` beneath the root; no-op on Windows and Wasm. */
+	public function setExecutable(path:Path, executable:Bool = true):Result<Void, FileError>
+		return Operations.setExecutable(live(), path, executable);
+
 	/** The entries of the directory `path` (`.` for the root itself), in no particular order. */
 	public function list(path:Path):Result<Array<Entry>, FileError>
 		return Operations.list(live(), path);

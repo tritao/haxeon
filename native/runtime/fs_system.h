@@ -119,6 +119,7 @@ HX_FS_API bool hx_fs_read( hx_fs_directory *root, const wchar_t *path, unsigned 
 HX_FS_API bool hx_fs_write( hx_fs_directory *root, const wchar_t *path, const unsigned char *data, int length, int mode );
 HX_FS_API bool hx_fs_write_atomic( hx_fs_directory *root, const wchar_t *path, const unsigned char *data, int length, bool replace );
 HX_FS_API bool hx_fs_metadata_of( hx_fs_directory *root, const wchar_t *path, bool follow, hx_fs_metadata *out );
+HX_FS_API bool hx_fs_set_permissions( hx_fs_directory *root, const wchar_t *path, int permissions );
 HX_FS_API bool hx_fs_list( hx_fs_directory *root, const wchar_t *path, hx_fs_emit emit, void *context );
 HX_FS_API bool hx_fs_create_directory( hx_fs_directory *root, const wchar_t *path );
 HX_FS_API bool hx_fs_delete_file( hx_fs_directory *root, const wchar_t *path );
@@ -135,6 +136,7 @@ HX_FS_API bool hx_fs_read( hx_fs_directory *root, const char *path, unsigned cha
 HX_FS_API bool hx_fs_write( hx_fs_directory *root, const char *path, const unsigned char *data, int length, int mode );
 HX_FS_API bool hx_fs_write_atomic( hx_fs_directory *root, const char *path, const unsigned char *data, int length, bool replace );
 HX_FS_API bool hx_fs_metadata_of( hx_fs_directory *root, const char *path, bool follow, hx_fs_metadata *out );
+HX_FS_API bool hx_fs_set_permissions( hx_fs_directory *root, const char *path, int permissions );
 HX_FS_API bool hx_fs_list( hx_fs_directory *root, const char *path, hx_fs_emit emit, void *context );
 HX_FS_API bool hx_fs_create_directory( hx_fs_directory *root, const char *path );
 HX_FS_API bool hx_fs_delete_file( hx_fs_directory *root, const char *path );

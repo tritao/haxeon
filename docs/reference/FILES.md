@@ -39,7 +39,8 @@ expected.
 | `append(path, bytes)`, `appendText` | adds to the end, creating the file | as `write` |
 | `create(path, bytes)` | creates the file only when nothing is there | `AlreadyExists` |
 | `writeAtomic(path, bytes)` | replaces the file in one step: a reader or a crash sees the old file or the new one | as `write` |
-| `metadata(path)`, `linkMetadata(path)` | kind, size and last modification; `linkMetadata` describes a symbolic link itself | `NotFound` |
+| `metadata(path)`, `linkMetadata(path)` | kind, size, last modification and POSIX `permissions` (`isExecutable()`); `linkMetadata` describes a symbolic link itself | `NotFound` |
+| `setPermissions(path, mode)`, `setExecutable(path, flag)` | sets POSIX permission bits (`mode & 0777`) or toggles execute bits; no-op on Windows and Wasm | `NotFound` |
 | `canonical(path)` | the absolute path it names, every symbolic link resolved: one per entry, to key a cache by file (`Files` only) | `NotFound` |
 | `list(path)` | the directory's entries (name and kind), in no particular order | `NotFound`, `NotADirectory` |
 | `createDirectory(path)` | makes the directory and its missing parents; succeeds when it exists | `AlreadyExists` (a file is there) |
@@ -47,7 +48,7 @@ expected.
 | `delete(path)` | as `remove`, but fails when nothing is there | `NotFound`, `NotEmpty` |
 | `removeTree(path)` | removes a directory and everything beneath it; links are removed, not followed | |
 | `rename(path, target)` | moves a file or directory, replacing a file at `target` | `NotFound` |
-| `copy(path, target)` | copies a file's bytes | as `read` and `write` |
+| `copy(path, target)` | copies a file's bytes and preserves POSIX permissions | as `read` and `write` |
 
 Every operation can also fail with `PermissionDenied`, or with `Io(code, message)` for anything else the system
 reports, with its own code (`errno`, or `GetLastError` on Windows). `error.describe()` gives the failure in a few
