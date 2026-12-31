@@ -101,6 +101,7 @@ class AllBackendSessionCaches implements WasmCacheProvider implements BackendSes
 	public function forgetUnit(key:Int):Void {
 		hlFunctions.natives.forget(key);
 		hlFunctions.sharedCalls.forget(key);
+		hlFunctions.fieldStores.forget(key);
 	}
 
 	inline function get_hlLinkedIndices():Null<HlLinkedIndices>

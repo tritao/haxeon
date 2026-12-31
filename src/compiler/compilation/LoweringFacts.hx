@@ -97,7 +97,7 @@ class LoweringFacts {
 		for (slot in 0...layouts.capacity()) {
 			var key = layouts.keyOf(slot);
 			if (key >= 0 && layouts.kept(key) != null
-				&& put(layouts, queries, key, facts.classLayout(IrSymbol.at(key).name)))
+				&& put(layouts, queries, key, facts.classLayoutOf(IrSymbol.at(key).symbolId())))
 				changed = true;
 		}
 		if (changed)
@@ -148,12 +148,15 @@ class LoweringFacts {
 			var made = generation.readsMade(slot);
 			if (made == 0)
 				continue;
-			var by = reader(key);
+			// Asked for a memo that read an owner alone, as most read none.
+			var by:Null<OwnerReader> = null;
 			for (position in 0...made) {
 				var read = generation.readMade(slot, position);
 				if (QueryRead.kind(read) != owners.index)
 					continue;
 				var type = QueryRead.key(read);
+				if (by == null)
+					by = reader(key);
 				switch by {
 					case Remade:
 						release(type);

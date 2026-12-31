@@ -8,7 +8,13 @@ import compiler.core.Maps;
  **/
 class DeclarationOwners {
 	var owners:Map<String, String> = [];
-	final namesByModule:Map<String, Array<String>> = [];
+	var namesByModule:Map<String, Array<String>> = [];
+
+	/**
+	 * The modules whose list in `namesByModule` this table alone holds: any other list is shared with a copy, and is replaced,
+	 * not appended to (`copy` then costs the two maps, not a list per module).
+	 */
+	var ownNames:Map<String, Bool> = [];
 
 	/** The changes of this table and of every copy of it, each numbered as none of them was (`revision`). */
 	public final lineage:DeclarationLineage;
@@ -46,10 +52,13 @@ class DeclarationOwners {
 		if (owners.exists(name))
 			return;
 		owners.set(name, module);
-		var names = namesByModule.get(module);
-		if (names == null) {
-			names = [];
+		var held = namesByModule.get(module), names:Array<String>;
+		if (held != null && ownNames.exists(module))
+			names = held;
+		else {
+			names = held == null ? [] : held.copy();
 			namesByModule.set(module, names);
+			ownNames.set(module, true);
 		}
 		names.push(name);
 		if (released.get(name) == module)
@@ -115,8 +124,8 @@ class DeclarationOwners {
 	public function copy():DeclarationOwners {
 		var result = new DeclarationOwners(lineage);
 		result.owners = owners.copy();
-		for (module => names in namesByModule)
-			result.namesByModule.set(module, names.copy());
+		result.namesByModule = namesByModule.copy();
+		ownNames = [];
 		result.released = released.copy();
 		result.changed = changed;
 		result.recent = recent.copy();

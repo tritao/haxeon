@@ -102,11 +102,14 @@ class ProgramFacts {
 	 */
 	public function classLayout(className:String):String {
 		var id = SymbolTable.known(className);
-		if (id.isNone())
-			return "";
+		return id.isNone() ? "" : classLayoutOf(id);
+	}
+
+	/** `classLayout` of the class whose name is symbol `id`, without finding the symbol by its text. */
+	public function classLayoutOf(id:SymbolId):String {
 		var arrays = erasedArraysText(id), observable = observableLayout(id);
 		var layout = arrays == "" ? observable : observable + "|" + arrays;
-		return isExtended(className) ? layout + "|extended" : layout;
+		return isExtendedId(id) ? layout + "|extended" : layout;
 	}
 
 	/** The bases of `classBases`, made at the first question and dropped when a class is added. */
@@ -115,8 +118,10 @@ class ProgramFacts {
 	/** Whether a class of the program extends `className`, so its constructor may run on an object that is not newly made. */
 	public function isExtended(className:String):Bool {
 		var id = SymbolTable.known(className);
-		if (id.isNone())
-			return false;
+		return !id.isNone() && isExtendedId(id);
+	}
+
+	function isExtendedId(id:SymbolId):Bool {
 		var bases = extendedClasses;
 		if (bases == null) {
 			bases = new SymbolMap<Bool>();

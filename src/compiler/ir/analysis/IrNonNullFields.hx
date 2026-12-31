@@ -832,8 +832,10 @@ class IrNonNullFields {
 		this.functions = program.functions;
 		objects = program.objects;
 		this.keys = keys;
-		var contributions = contributionsOf(functions, compiler.ir.IrProgramIndex.of(program).objectsById(), kept, keys,
-			checks),
+		// The last solve's contributions are numbered in its keys.
+		var before = last == null || kept == null || last.keys != keys ? null : last.inputs,
+			contributions = contributionsOf(functions, compiler.ir.IrProgramIndex.of(program).objectsById(), kept, keys,
+				checks, before),
 			now = kept == null ? null : new IrNonNullInputs(contributions, objects, program.natives, program.cNatives,
 				program.staticFields, functions, program.entryPoint),
 			lastRead = last == null ? null : last.inputs;
@@ -861,21 +863,40 @@ class IrNonNullFields {
 	}
 
 	/**
-	 * What the step reads of each of `functions`: what `kept` has, else read now, on the IR threads when there are many to read. A
+	 * What the step reads of each of `functions`: what the last solve (`before`) read of the function at its place when that is the
+	 * same object, else what `kept` has, else read now, on the IR threads when there are many to read. A
 	 * thread numbers the field keys it meets in a table of its own (`IrFunctionStoresReader`), and they are numbered in `keys` here
 	 * in the functions' order, so the numbers do not depend on which thread read what.
 	 */
 	static function contributionsOf(functions:Array<IrFunction>, objectsById:SymbolMap<IrObject>,
-			kept:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys, checks:Bool):Array<IrFieldStores> {
+			kept:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys, checks:Bool,
+			before:Null<IrNonNullInputs>):Array<IrFieldStores> {
 		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads(),
 			count = functions.length,
 			// One reader per pass. A warm build usually has a cached contribution for every function but the edits.
 			reader = new IrFunctionStoresReader(keys);
 		function contribution(fn:IrFunction):IrFieldStores
 			return read(fn, objectsById, reader.keys, reader.graph, reader.scratch);
+		// An edit leaves most functions the objects they were, at their places: a compare each, without asking `kept`.
+		var previous = before == null ? null : before.functions;
+		inline function held(index:Int):Null<IrFieldStores>
+			return previous != null && before != null && index < previous.length && previous[index] == functions[index]
+				? before.contributions[index] : null;
+		if (checks && previous != null)
+			for (index in 0...count) {
+				var stores = held(index);
+				if (stores != null && !stores.same(contribution(functions[index])))
+					throw new InternalError('--check-reuse: the field stores kept of ${functions[index].name} differ from its code');
+			}
 		if (threads <= 1 || checks || count < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS)
-			return [for (fn in functions) kept == null ? contribution(fn) : kept.made(fn, contribution)];
-		var found:Array<Null<IrFieldStores>> = [for (fn in functions) kept == null ? null : kept.of(fn)],
+			return [for (index in 0...count) {
+				var fn = functions[index], stores = checks ? null : held(index);
+				stores != null ? stores : (kept == null ? contribution(fn) : kept.made(fn, contribution));
+			}];
+		var found:Array<Null<IrFieldStores>> = [
+			for (index in 0...count)
+				held(index) ?? (kept == null ? null : kept.of(functions[index]))
+		],
 			unread = [for (index in 0...count) if (found[index] == null) index];
 		if (unread.length >= compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS) {
 			var made:Array<Null<IrFieldStores>> = [], by:Array<Null<IrFunctionStoresReader>> = [];
@@ -2800,12 +2821,13 @@ private class FieldInits {
  * of objects, natives, C natives and functions, since a later stage may add to a program's list, and the entry.
  */
 private class IrNonNullInputs {
-	final contributions:Array<IrFieldStores>;
+	public final contributions:Array<IrFieldStores>;
 	final objects:Array<IrObject>;
 	final natives:Array<IrNative>;
 	final cNatives:Array<IrCNative>;
 	final staticFields:Array<IrStaticField>;
-	final functions:Array<IrFunction>;
+	public final functions:Array<IrFunction>;
+
 	final entryPoint:String;
 
 	public function new(contributions:Array<IrFieldStores>, objects:Array<IrObject>, natives:Array<IrNative>,

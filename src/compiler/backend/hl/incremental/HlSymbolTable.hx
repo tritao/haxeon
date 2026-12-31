@@ -1350,6 +1350,7 @@ class HlSymbolTable {
 				dropped.push(index);
 			globalEntries.indices.remove(SymbolTable.intern(name));
 		}
+		globalEntries.names = null;
 	}
 
 	/** Adds a global of type `type`, named or not, and returns its index. */
@@ -1378,10 +1379,16 @@ class HlSymbolTable {
 
 	/** The name of each global by index (`HlCode.globalNames`): null for a class value, which its object type names. */
 	public function globalNames():Array<Null<String>> {
+		// Tables with as many globals of one `globalEntries` name the same ones, as `stringTable`'s: an index is named when it is
+		// appended, and `retireGlobals` makes entries of its own.
+		var entries = globalEntries, made = entries.names;
+		if (made != null && made.length == globalCount)
+			return made;
 		var names:Array<Null<String>> = [for (_ in 0...globalCount) null];
-		for (sym => index in globalEntries.indices)
+		for (sym => index in entries.indices)
 			if (index < globalCount)
 				names[index] = sym.name();
+		entries.names = names;
 		return names;
 	}
 
@@ -1540,6 +1547,9 @@ private class HlGlobalEntries {
 
 	/** A copy of a prefix of `types`, as `HlStringEntries.table`. */
 	public var table:Array<Int> = [];
+
+	/** The names of a prefix of the globals by index (`HlSymbolTable.globalNames`), or null when not made. */
+	public var names:Null<Array<Null<String>>> = null;
 
 	public function new(types:Array<Int>, indices:SymbolMap<Int>, stringConstants:Array<{global:Int, value:String}>) {
 		this.types = types;

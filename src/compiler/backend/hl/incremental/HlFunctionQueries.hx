@@ -147,8 +147,11 @@ class HlFunctionQueries {
 			output) -> writeNatives(found, table, output),
 			(input, _) -> readNatives(table, input)));
 		var fieldKeyTable = fieldKeys;
+		// A solve takes an unchanged function's from the last one without asking (`IrNonNullFields.of`), so none is swept unasked.
 		fieldStores = new IrFunctionValues<IrFieldStores>(database, "hl-field-stores-v2",
-			(left, right) -> left.same(right), Decides)
+			(left, right) -> left.same(right),
+			Decides)
+			.keepingLatest()
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrFieldStores>((stores, _,
 			output) -> IrFieldStores.write(stores, fieldKeyTable, output),
 			(input, _) -> IrFieldStores.read(fieldKeyTable, input)));

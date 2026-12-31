@@ -33,6 +33,11 @@ class IrContributionSummary<T> {
 
 	var lastVersions = new NarrowColumn();
 
+	/** The items `collect` last gave, and the revision of the whole set (`keys.changedAt`) they are of. */
+	var lastItems:Null<Array<T>> = null;
+
+	var lastItemsAt = 0;
+
 	/** The stage run (`IrStageRun.number`) whose functions `lastKeys`/`lastVersions` hold, or 0. */
 	var lastRun = 0;
 
@@ -133,7 +138,7 @@ class IrContributionSummary<T> {
 					}
 				}
 				lastRun = run == null ? 0 : run.number;
-				return [for (key in summary.keys(database)) items[key]];
+				return named(database, checks);
 			}
 		}
 		summary.open(database);
@@ -158,7 +163,35 @@ class IrContributionSummary<T> {
 		lastKeys = keysNow;
 		lastVersions = versions;
 		lastRun = run == null ? 0 : run.number;
-		return [for (key in summary.keys(database)) items[key]];
+		return named(database, checks);
+	}
+
+	/**
+	 * The items some function names, in the order of their keys, in an array of the caller's own. While no item joined or left
+	 * them it is a copy of the last one, made without reading the summary's keys one by one.
+	 */
+	function named(database:compiler.query.QueryDatabase, checks:Bool):Array<T> {
+		var at = keys.changedAt(database, 0), held = lastItems;
+		if (held != null && at == lastItemsAt && at < database.revision) {
+			// The read of the whole set, as `keys` records it.
+			database.record(keys, 0);
+			if (checks && !sameItems(held, [for (key in keys.keys(database)) items[key]]))
+				throw new compiler.core.InternalError("--check-reuse: the items kept from a summary differ from its keys'");
+			return held.copy();
+		}
+		var made = [for (key in keys.keys(database)) items[key]];
+		lastItems = made.copy();
+		lastItemsAt = at;
+		return made;
+	}
+
+	static function sameItems<T>(left:Array<T>, right:Array<T>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
 	}
 
 	/**
