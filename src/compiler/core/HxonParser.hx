@@ -90,10 +90,20 @@ class HxonParser {
 	var pos = 0;
 	var last = 0;
 
-	public function new(file:SourceFile, dialect:HxonDialect) {
+	/** The names `let` binds in this file, and in the scopes it is imported into. */
+	final bound:Map<String, Bool> = [];
+
+	/** The names read as the lower part of a unit over a unit. */
+	final divisors:Array<String> = [];
+
+	/** `bound` are the names `let` binds where the file is imported: `4mm/s` divides by the `let s`, not by seconds. */
+	public function new(file:SourceFile, dialect:HxonDialect, ?bound:Map<String, Bool>) {
 		this.file = file;
 		this.bytes = file.bytes;
 		this.dialect = dialect;
+		if (bound != null)
+			for (name => _ in bound)
+				this.bound.set(name, true);
 	}
 
 	function fail(message:String):Dynamic {
@@ -235,20 +245,25 @@ class HxonParser {
 		return id;
 	}
 
-	public function parseFile():HxonFile {
+	/** The blocks, bindings and imports of the file. Only a file another imports may hold none. */
+	public function parseFile(imported:Bool = false):HxonFile {
 		var roots:Array<HxonBlock> = [], locals:Array<HxonField> = [], imports:Array<HxonImport> = [];
 		var seenLocals:Map<String, Bool> = [];
 		skip();
-		if (peek() < 0)
+		if (peek() < 0 && !imported)
 			fail("Empty HXON document");
-		do {
+		while (peek() >= 0) {
 			var start = pos;
 			var key = name();
 			if (key == "let" && letter(peek()))
 				letBinding(seenLocals, locals);
 			else
 				item(start, key, 0, roots, imports);
-		} while (peek() >= 0);
+		}
+		// A `let` may follow its use, so a name is only known to divide once the whole file is read.
+		for (divisor in divisors)
+			if (bound.exists(divisor))
+				return new HxonParser(file, dialect, bound).parseFile(imported);
 		return {source: file, roots: roots, locals: locals, imports: imports};
 	}
 
@@ -261,6 +276,7 @@ class HxonParser {
 		if (seenLocals.exists(bindingName))
 			fail('Duplicate let "$bindingName" here');
 		seenLocals.set(bindingName, true);
+		bound.set(bindingName, true);
 		require("=".code);
 		var value = expression(0, 0);
 		if (pos == last && letter(peek()))
@@ -510,13 +526,19 @@ class HxonParser {
 			var spelling = slice(start);
 			if (letter(peek())) {
 				var unit = pos, suffix = name();
-				// Written without a space, `/unit` belongs to the suffix; a name alone is no constant to divide by.
+				// Written without a space, `/unit` belongs to the suffix, unless a `let` gives the name a value to divide by.
 				if (dialect == Embedded && pos == last && peek() == "/".code && letter(at(pos + 1))) {
-					pos++;
+					var slash = pos, divisorStart = ++pos;
 					while (letter(peek()) || digit(peek()))
 						pos++;
-					suffix = slice(unit);
-					skip();
+					var divisor = slice(divisorStart);
+					if (HxonEmbed.siUnit(divisor) == null || bound.exists(divisor))
+						pos = slash;
+					else {
+						divisors.push(divisor);
+						suffix = slice(unit);
+						skip();
+					}
 				}
 				return Decimal(spelling, suffix);
 			}

@@ -444,6 +444,7 @@ class TestCatalog {
 		"NativeDescriptorConformanceMain",
 		"NativeAnnotationsMain",
 		"EmbedHxonMain",
+		"HxonParityMain",
 		"UnitsMain",
 		"StructSyntaxMain",
 		"EnumConformanceMain",
