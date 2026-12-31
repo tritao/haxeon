@@ -41,7 +41,8 @@ haxeon build --target android
 `haxeon build --plan` prints the deterministic artifact and action plans.
 Add `--explain` to show why each artifact is present, and `--timings` to print
 resolution, planning/lowering, and execution wall-clock measurements, and the
-compiler's `diagnostic` reports whatever the verbosity.
+compiler's `detailed` phase and allocation reports whatever the verbosity. Its IR
+pass reports, which change the times they are reported with, take `-v diagnostic`.
 `-W NAME=LEVEL` sets a warning's level (`off`, `warn` or `error`) for this build, after the project's own `warnings`
 setting ([MANIFEST.md](../MANIFEST.md#warnings)), and `-W LEVEL` sets every warning's: `haxeon build -W error` fails on any
 warning, as a CI job may want. The option repeats; `NAME=LEVEL:PATH` limits it to a package or module.

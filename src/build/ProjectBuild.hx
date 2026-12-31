@@ -125,6 +125,14 @@ class ProjectBuild {
 		return new TargetLayout(BuildEnvironment.ofProject(project, BuildProfile.Release,
 			target)).hashLinkModulePath("app");
 
+	/**
+	 * The compiler's reports under `--timings`: its phase and allocation reports too, whatever the verbosity, which the scripts
+	 * that measure builds read. Not its pass reports, which stay at `-v diagnostic`: they meter every IR pass, and so change
+	 * what is being timed.
+	 */
+	public static function timedReportStyle(shown:ReportStyle):ReportStyle
+		return shown.verbosity.atLeast(Verbosity.Detailed) ? shown : shown.withVerbosity(Verbosity.Detailed);
+
 	/** Builds `project` into `output` with the SDK at `home`, as `options` say. */
 	public static function build(project:ResolvedProject, home:String, output:String, options:ProjectBuildOptions):Int {
 		var defines = options.defines == null ? [] : options.defines,
@@ -171,8 +179,7 @@ class ProjectBuild {
 				nativeCache: buildTarget.isAndroid() ? null : () -> NativeCache.root(home, environment),
 				developmentMetadata: options.developmentMetadata,
 				baseline: options.baseline,
-				// `--timings` asks for the compiler's reports too: the scripts that measure builds read them.
-				reportStyle: timingsEnabled ? shown.withVerbosity(Verbosity.Diagnostic) : shown,
+				reportStyle: timingsEnabled ? timedReportStyle(shown) : shown,
 				checkOnly: scope == Check,
 				skipNative: scope == CompilerOnly,
 				skipUnsupportedWasmNative: skipUnsupportedWasmNative,
