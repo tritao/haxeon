@@ -310,6 +310,12 @@ class SourceAnchors {
 		return hChunk == null ? 0 : hChunk[slot];
 	}
 
+	/** The content hash of the build's text of the file at `path`; 0 when the build has none. */
+	public function textHash(path:String):Int {
+		var file = files.get(path);
+		return file == null ? 0 : file.contentHash();
+	}
+
 	/** The content hash of the build's text of an anchor's file, wherever the anchor is placed; 0 when the build has none. */
 	public function fileHash(anchor:Int):Int {
 		var file = files.get(SourceAnchor.at(anchor).path);

@@ -7,7 +7,8 @@ import compiler.query.NarrowColumn;
 /**
  * One warm edit after another in a session gives the bytes of a fresh build of the same sources. A body edit keeps what the
  * session knows of the functions it does not change (the on-demand assembly's functions, the values of the whole-program steps);
- * the edits after it change which functions are reached, a signature, what a closure and a generic call make, and go back.
+ * the edits after it change which functions are reached, a signature, what a closure and a generic call make, the names
+ * modules see, fail to compile, and go back. Under `--check-reuse` each kept answer is also compared with one made anew.
  */
 class ServerBodyEditWarmMain {
 	static final MAIN =
@@ -50,8 +51,29 @@ class ServerBodyEditWarmMain {
 			name: "and its body",
 			file: "Work.hx",
 			text: work("return seed + step;").replace("seed:Int", "seed:Int, step:Int = 4")
-		}
+		},
+		{name: "the signature taken back", file: "Work.hx", text: PLAIN},
+		{
+			name: "a generic body",
+			file: "Box.hx",
+			text: BOX.replace("return value;", "{ var held = value;\n\nreturn held; }")
+		},
+		// The names every module sees change, then are kept again by the body edit after it.
+		{
+			name: "a type more",
+			file: "Spare.hx",
+			text: SPARE + "\nclass Extra { public static function one():Int return 1; }"
+		},
+		{name: "it is used", file: "Work.hx", text: work("return seed + Spare.twice(1);")},
+		{name: "a body under the new names", file: "Work.hx", text: work("return seed + Spare.twice(2);")},
+		// A build that fails leaves what the session kept of the last one as it was.
+		{name: BROKEN, file: "Work.hx", text: work("return seed + missing;")},
+		{name: "a body after the failure", file: "Work.hx", text: work("\n\nreturn seed + Spare.twice(3);")},
+		{name: "a file whose code is all gone", file: "Work.hx", text: work("return seed;")},
+		{name: "everything as at the start", file: "Work.hx", text: PLAIN}
 	];
+
+	static inline final BROKEN = "an edit that does not compile";
 
 	static function main():Void {
 		columns();
@@ -68,6 +90,17 @@ class ServerBodyEditWarmMain {
 			session.compile("Main");
 			for (edit in EDITS) {
 				var label = edit.name + (check ? ", checked" : "");
+				if (edit.name == BROKEN) {
+					session.update(edit.file, edit.text);
+					var failed = false;
+					try
+						session.compile("Main")
+					catch (error:Dynamic)
+						failed = true;
+					if (!failed)
+						failures.push('$label: compiled');
+					continue;
+				}
 				try {
 					files.set(edit.file, edit.text);
 					session.update(edit.file, edit.text);

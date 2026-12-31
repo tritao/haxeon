@@ -356,10 +356,11 @@ class CompilerSession {
 			for (name => state in existing.modules) {
 				var path = state.source.path;
 				if (Paths.isAbsolute(path)) {
-					if (!DiskFiles.exists(path))
+					var text = readIfExists(path);
+					if (text == null)
 						gone.push(name);
 					else
-						snapshot.set(path, read(path));
+						snapshot.set(path, text);
 				}
 			}
 			std.Comparison.sort(gone);
@@ -1248,6 +1249,23 @@ class CompilerSession {
 	#if hl
 	static final checkDirectPath = Environment.operatingSystem() != OperatingSystem.Windows;
 	#end
+
+	/**
+	 * `read(path)`, or null when nothing exists at `path`: a settled file's stamp answers both, so it is asked once, not once
+	 * for whether it exists and again for whether it changed.
+	 */
+	function readIfExists(path:String):Null<String> {
+		#if hl
+		if (checkDirectPath) {
+			var direct = settledText(path, sourceReads.get(path));
+			if (direct != null) {
+				requestSources.set(path, direct);
+				return direct;
+			}
+		}
+		#end
+		return DiskFiles.exists(path) ? read(path) : null;
+	}
 
 	function read(path:String):String {
 		#if hl
