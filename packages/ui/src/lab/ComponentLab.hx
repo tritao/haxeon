@@ -4,12 +4,15 @@ import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiInspector;
 import haxeon.ui.core.View;
+import haxeon.ui.theme.TextRole;
+import haxeon.ui.theme.ThemeTokens;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Checkbox;
@@ -28,12 +31,6 @@ import haxeon.ui.widgets.text.TextField;
 
 /** Interactive Storybook-style surface backed by ordinary UIKit views. */
 class ComponentLab implements Observable {
-	/** Headings and body text on the lab's dark surfaces, whatever the application's theme. */
-	static final PrimaryText = Color.rgba(0.92, 0.94, 0.97, 1.0);
-
-	/** Labels and hints on the lab's dark surfaces. */
-	static final SecondaryText = Color.rgba(0.70, 0.75, 0.82, 1.0);
-
 	/** The stories it can show, in order. */
 	public final stories:Array<ComponentStory> = [];
 	var selectedId:String = "";
@@ -55,6 +52,8 @@ class ComponentLab implements Observable {
 
 	/** The lab: a story list, the selected story and its controls. */
 	public function view(ui:UiContext):View {
+		var tokens = ui.buildContext.theme.tokens;
+		var chromeBg = tokens.surfaceRaised;
 		var selected = find(selectedId);
 		if (selected == null) selected = stories[0];
 
@@ -64,7 +63,7 @@ class ComponentLab implements Observable {
 			if (story.group != previousGroup) {
 				previousGroup = story.group;
 				sidebarRows.push(Keyed("group:" + story.group,
-					Text(story.group.toUpperCase(), null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
+					Text(story.group.toUpperCase(), null, tokens.accent, null, TextRole.Caption)));
 			}
 			var captured = story;
 			var button = Button(story.title, onClick: () -> {
@@ -79,7 +78,7 @@ class ComponentLab implements Observable {
 			height = LayoutAxis.grow(),
 			padding = Insets(12.0, 14.0, 12.0, 14.0),
 			childGap = 8.0,
-			background = Color.rgba(0.035, 0.045, 0.065, 1.0)
+			background = chromeBg
 		};
 
 		var canvasStyle = LayoutStyle {
@@ -87,22 +86,23 @@ class ComponentLab implements Observable {
 			height = LayoutAxis.grow(),
 			padding = Insets(28.0, 24.0, 28.0, 24.0),
 			childGap = 18.0,
-			background = Color.rgba(0.055, 0.065, 0.085, 1.0)
+			background = tokens.isDark ? tokens.surface : tokens.surfaceSunken
 		};
 
 		var previewStyle = LayoutStyle {
 			width = previewWidth <= 0.0 ? LayoutAxis.grow() : LayoutAxis.fixed(previewWidth),
 			height = LayoutAxis.grow(),
 			padding = Insets(24.0, 24.0, 24.0, 24.0),
-			background = Color.rgba(0.025, 0.032, 0.048, 1.0)
+			background = tokens.isDark ? tokens.surfaceSunken : tokens.surface,
+			radius = CornerRadii.all(tokens.radiusMedium)
 		};
 
 		var content = Column([
 			Keyed("eyebrow",
-				Text(selected.group.toUpperCase(), null, Color.rgba(0.43, 0.62, 0.88, 1.0))),
-			Keyed("title", Text(selected.title, null, PrimaryText)),
-			Keyed("description", Text(selected.description, null, Color.rgba(0.62, 0.68, 0.78, 1.0))),
-			Keyed("environment", environmentToolbar(ui)),
+				Text(selected.group.toUpperCase(), null, tokens.accent, null, TextRole.Caption)),
+			Keyed("title", Text(selected.title, null, tokens.textPrimary, null, TextRole.Heading)),
+			Keyed("description", Text(selected.description, null, tokens.textSecondary)),
+			Keyed("environment", environmentToolbar(ui, tokens)),
 			Keyed("preview",
 				Column([Keyed("story", selected.build())], previewStyle))
 		],
@@ -116,7 +116,7 @@ class ComponentLab implements Observable {
 		return Row([
 			Keyed("catalog", Column(sidebarRows, sidebarStyle)),
 			Keyed("content", content),
-			Keyed("inspector", inspector(ui))
+			Keyed("inspector", inspector(ui, tokens, chromeBg))
 		],
 			rootStyle);
 	}
@@ -135,8 +135,8 @@ class ComponentLab implements Observable {
 		])))
 	]));
 
-	function environmentToolbar(ui:UiContext):View {
-		var items:Array<Keyed> = [Keyed("label", Text("Preview width", null, SecondaryText))];
+	function environmentToolbar(ui:UiContext, tokens:ThemeTokens):View {
+		var items:Array<Keyed> = [Keyed("label", Text("Preview width", null, tokens.textSecondary))];
 		for (entry in [
 			{key: "auto", label: "Auto", width: 0.0},
 			{key: "compact", label: "480", width: 480.0},
@@ -152,45 +152,45 @@ class ComponentLab implements Observable {
 		return Row(items, rowStyle());
 	}
 
-	function inspector(ui:UiContext):View {
+	function inspector(ui:UiContext, tokens:ThemeTokens, bg:Color):View {
 		var active:Null<UiNodeSnapshot> = null;
 		for (node in ui.inspect()) {
 			if (node.focused || node.hovered || node.pressed) active = node;
 		}
 		var lines:Array<Keyed> = [Keyed("heading",
-			Text("INSPECTOR", null, Color.rgba(0.43, 0.55, 0.7, 1.0)))];
+			Text("INSPECTOR", null, tokens.accent, null, TextRole.Caption))];
 		if (active == null) {
 			lines.push(Keyed("empty",
-				Text("Focus or hover a component to inspect it.", null, SecondaryText)));
+				Text("Focus or hover a component to inspect it.", null, tokens.textSecondary)));
 		}
 		else {
 			var node:UiNodeSnapshot = cast active;
 			lines.push(Keyed("type",
-				Text("Type: " + (node.styleType ?? "untyped"), null, PrimaryText)));
+				Text("Type: " + (node.styleType ?? "untyped"), null, tokens.textPrimary)));
 			lines.push(Keyed("bounds",
 				Text("Bounds: " + round(node.bounds.x)
 				+ ", " + round(node.bounds.y) + "  " + round(node.bounds.width) + " × " + round(node.bounds.height),
-				null, PrimaryText)));
-			lines.push(Keyed("role", Text("Role: " + node.role, null, PrimaryText)));
-			lines.push(Keyed("states", Text("States: " + node.interactionStates, null, PrimaryText)));
-			lines.push(Keyed("label", Text("Label: " + (node.label ?? "—"), null, PrimaryText)));
-			lines.push(Keyed("actions", Text("Actions: " + node.actions, null, PrimaryText)));
+				null, tokens.textPrimary)));
+			lines.push(Keyed("role", Text("Role: " + node.role, null, tokens.textPrimary)));
+			lines.push(Keyed("states", Text("States: " + node.interactionStates, null, tokens.textPrimary)));
+			lines.push(Keyed("label", Text("Label: " + (node.label ?? "—"), null, tokens.textPrimary)));
+			lines.push(Keyed("actions", Text("Actions: " + node.actions, null, tokens.textPrimary)));
 		}
 		var metrics = ui.frameMetrics;
 		if (metrics != null) {
-			lines.push(Keyed("metrics-heading", Text("FRAME", null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
-			lines.push(Keyed("nodes", Text("Nodes: " + metrics.nodeCount, null, PrimaryText)));
+			lines.push(Keyed("metrics-heading", Text("FRAME", null, tokens.accent, null, TextRole.Caption)));
+			lines.push(Keyed("nodes", Text("Nodes: " + metrics.nodeCount, null, tokens.textPrimary)));
 			lines.push(Keyed("submit",
-				Text("Submit: " + round(metrics.submitSeconds * 1000.0) + " ms", null, PrimaryText)));
+				Text("Submit: " + round(metrics.submitSeconds * 1000.0) + " ms", null, tokens.textPrimary)));
 			lines.push(Keyed("render",
-				Text("Render: " + round(metrics.renderSeconds * 1000.0) + " ms", null, PrimaryText)));
+				Text("Render: " + round(metrics.renderSeconds * 1000.0) + " ms", null, tokens.textPrimary)));
 		}
 		var style = LayoutStyle {
 			width = LayoutAxis.fixed(260.0),
 			height = LayoutAxis.grow(),
 			padding = Insets(14.0, 14.0, 14.0, 14.0),
 			childGap = 9.0,
-			background = Color.rgba(0.035, 0.045, 0.065, 1.0)
+			background = bg
 		};
 		return Column(lines, style);
 	}
@@ -285,9 +285,9 @@ class ComponentLab implements Observable {
 	function tabsStory():View {
 		var style = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(240.0)};
 		return Tabs([
-			TabItem("overview", "Overview", Text("Overview content", null, PrimaryText)),
-			TabItem("details", "Details", Text("Detailed component information", null, PrimaryText)),
-			TabItem("disabled", "Disabled", Text("Unavailable", null, PrimaryText), false)
+			TabItem("overview", "Overview", Text("Overview content")),
+			TabItem("details", "Details", Text("Detailed component information")),
+			TabItem("disabled", "Disabled", Text("Unavailable"), false)
 		],
 			"overview",
 			null,
@@ -329,10 +329,10 @@ class ComponentLab implements Observable {
 		var primary = Button("Primary action", onClick: () -> {},
 			variant: ButtonVariant.Primary);
 		return Column([
-			Keyed("heading", Text("Typography / Heading", null, PrimaryText)),
-			Keyed("body", Text("Body text establishes the default reading rhythm.", null, PrimaryText)),
+			Keyed("heading", Text("Typography / Heading", null, null, null, TextRole.Heading)),
+			Keyed("body", Text("Body text establishes the default reading rhythm.")),
 			Keyed("muted",
-				Text("Muted text supports secondary information.", null, Color.rgba(0.62, 0.68, 0.78, 1.0))),
+				Text("Muted text supports secondary information.", null, null, null, TextRole.Caption)),
 			Keyed("actions",
 				Row([
 					Keyed("primary", primary),
@@ -346,8 +346,8 @@ class ComponentLab implements Observable {
 
 	function splitStory():View {
 		var splitStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(320.0)};
-		return SplitView(SizedBox(Text("Leading pane", null, PrimaryText), LayoutAxis.grow(), LayoutAxis.grow()),
-			SizedBox(Text("Trailing pane", null, PrimaryText), LayoutAxis.grow(), LayoutAxis.grow()),
+		return SplitView(SizedBox(Text("Leading pane"), LayoutAxis.grow(), LayoutAxis.grow()),
+			SizedBox(Text("Trailing pane"), LayoutAxis.grow(), LayoutAxis.grow()),
 			orientation: SplitOrientation.Horizontal, resizableSide: SplitSide.Leading, extent: 240.0,
 			minimumExtent: 120.0, maximumExtent: 420.0, style: splitStyle);
 	}
