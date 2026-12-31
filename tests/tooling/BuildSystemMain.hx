@@ -1263,9 +1263,21 @@ class BuildSystemMain {
 				"the file asked first is one that changed last");
 		expect(changedLast.derived("a value", "one", paths, _ -> "all", (_, _) -> null) == "all",
 			"a file that decides nothing leaves the value to all of them");
+		function named(cache:ContentDigestCache):String
+			return cache.derived("named", "the paths", paths, digests -> {
+				made++;
+				return std.crypto.Sha256.digest(Bytes.ofString([for (digest in digests) digest ?? "missing"].join(" ")))
+					.toHex();
+			}, null, true);
+		var naming = new ContentDigestCache(false, new DigestStore(storePath));
+		naming.clock = () -> Clock.unixTime() + 60.0;
+		var kept = named(naming);
+		expect(named(naming) == kept && made == 10, "a value whose inputs name the paths is kept");
+		HostFiles.writeText(paths[0], "other contents of another length\n");
+		expect(named(naming) != kept && made == 11, "a changed file makes a value whose inputs name the paths again");
 		HostFiles.deleteFile(paths[2]);
 		var without = derive(other, "one", paths);
-		expect(derive(other, "one", paths) == without && made == 11, "a value of a missing file is never kept");
+		expect(derive(other, "one", paths) == without && made == 13, "a value of a missing file is never kept");
 		FileTree.removeAll(root).unwrap();
 	}
 

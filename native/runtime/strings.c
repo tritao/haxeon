@@ -223,6 +223,24 @@ HL_PRIM bool HL_NAME(__string_is_ascii)( vstring *value ) {
 DEFINE_PRIM(_BOOL,__string_is_ascii,_STRING);
 
 /*
+ * Where `search` (`length` bytes, at least one) first starts in the `total` bytes of `data` at `from` or after it; -1 when it
+ * does not. memchr finds each first byte a match could start at; a needle of one byte is found by that alone.
+ */
+static int hx_bytes_next( const vbyte *data, int total, const vbyte *search, int length, int from ) {
+	if( from > total - length ) return -1;
+	const vbyte *at = data + from, *last = data + (total - length);
+	while( at <= last ) {
+		at = memchr(at, search[0], (size_t)(last - at) + 1);
+		if( at == NULL ) break;
+		/* The second byte is compared here: most first bytes start no match, and memcmp costs a call. */
+		if( length == 1 || (at[1] == search[1] && (length == 2 || memcmp(at + 2, search + 2, (size_t)length - 2) == 0)) )
+			return (int)(at - data);
+		at++;
+	}
+	return -1;
+}
+
+/*
  * std.text.Storage's searches, over a String's bytes (a null one has none). An offset below 0 counts as 0, one past the end
  * of the text as the end.
  */
@@ -231,16 +249,7 @@ HL_PRIM int HL_NAME(__string_byte_find)( vstring *text, vstring *needle, int fro
 	if( from < 0 ) from = 0;
 	if( from > total - length ) return -1;
 	if( length == 0 ) return from;
-	const vbyte *data = hx_string_data(text), *search = hx_string_data(needle);
-	/* memchr finds each first byte a match could start at; a needle of one byte is found by that alone. */
-	const vbyte *at = data + from, *last = data + (total - length);
-	while( at <= last ) {
-		at = memchr(at, search[0], (size_t)(last - at) + 1);
-		if( at == NULL ) break;
-		if( length == 1 || memcmp(at + 1, search + 1, (size_t)length - 1) == 0 ) return (int)(at - data);
-		at++;
-	}
-	return -1;
+	return hx_bytes_next(hx_string_data(text), total, hx_string_data(needle), length, from);
 }
 DEFINE_PRIM(_I32,__string_byte_find,_STRING _STRING _I32);
 
@@ -711,27 +720,17 @@ HL_PRIM varray *HL_NAME(__string_split)( vstring *value, vstring *separator ) {
 		return result;
 	}
 	int count = 1;
-	for( int index = 0; index <= text_bytes - delimiter_bytes; ) {
-		if( memcmp(text + index, delimiter, (size_t)delimiter_bytes) == 0 ) {
-			count++;
-			index += delimiter_bytes;
-		} else
-			index++;
-	}
+	for( int index = 0; (index = hx_bytes_next(text, text_bytes, delimiter, delimiter_bytes, index)) >= 0; index += delimiter_bytes )
+		count++;
 	varray *result = hl_alloc_array(hl_string_type, count);
 	vstring **parts = hl_aptr(result, vstring *);
-	int part = 0, start = 0;
-	for( int index = 0; index <= text_bytes - delimiter_bytes; ) {
-		if( memcmp(text + index, delimiter, (size_t)delimiter_bytes) == 0 ) {
-			int len = index - start;
-			hl_gc_store_ref(&parts[part++], hx_string_copy_utf8(text + start, len), hl_string_type);
-			index += delimiter_bytes;
-			start = index;
-		} else
-			index++;
+	int start = 0;
+	for( int part = 0; part < count - 1; part++ ) {
+		int index = hx_bytes_next(text, text_bytes, delimiter, delimiter_bytes, start);
+		hl_gc_store_ref(&parts[part], hx_string_copy_utf8(text + start, index - start), hl_string_type);
+		start = index + delimiter_bytes;
 	}
-	int tail = text_bytes - start;
-	hl_gc_store_ref(&parts[part], hx_string_copy_utf8(text + start, tail), hl_string_type);
+	hl_gc_store_ref(&parts[count - 1], hx_string_copy_utf8(text + start, text_bytes - start), hl_string_type);
 	return result;
 }
 DEFINE_PRIM(_ARR,__string_split,_STRING _STRING);
