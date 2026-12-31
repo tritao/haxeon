@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Installs competitor toolchains for compile-speed and cross-lang into .tools/ (git-ignored).
 # Each one is skipped when present. Pass names to install a
-# subset: go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena luajit. Rust and Java come from the system. Nim
+# subset: go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena luajit bun. Rust and Java come from the system. Nim
 # compiles through C, with the system's gcc; Porffor compiles through C, with clang or cc; LuaJIT is built with make and cc.
 # tsrs, blood and luajit have no fixed release to follow, so each is pinned to a commit and installed again when its pin changes;
-# --pins prints the pins as name=commit (or, for Zig, Nim, Porffor and Zena, name=version) lines, which the workflows key their caches by.
+# --pins prints the pins as name=commit (or, for Zig, Nim, Porffor, Zena and Bun, name=version) lines, which the workflows key their caches by.
 set -euo pipefail
 
-# Zig, Nim, Porffor and Zena are pinned releases, checked against their published SHA-256.
+# Zig, Nim, Porffor, Zena and Bun are pinned releases, checked against their published SHA-256.
 zig_version=0.17.1
 zig_sha256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
 nim_version=2.4.4
@@ -21,6 +21,11 @@ zena_version=0.0.2-preview.2
 zena_linux_x64_sha256=8fea63f4cad62c9adccd9eed6fd0cc16c722f7cb3ca9c3ed46a59e7e7530872e
 zena_linux_arm64_sha256=0a7bba0cb3983b659ee0dbae7df243fbfc07abe1082fd7e172f1e740b3971337
 zena_darwin_arm64_sha256=0c8f1a04aebca108cd8f8120da2ba7f6d87d12f9396f5f9c1b4f40acf52e7c56
+bun_version=1.5.0
+bun_linux_x64_sha256=a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
+bun_linux_arm64_sha256=24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159
+bun_darwin_arm64_sha256=f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67
+bun_darwin_x64_sha256=02fc11bf84ae4fc0ff8b63e744f4e25599a277109e144f65b0e2f491bc9e29d5
 
 # oxc-project/tsrs v7.1.0, built with cargo; its rust-toolchain.toml names the Rust version, which rustup installs.
 tsrs_commit=a65767fabed748f84e7293abfa4c853a02f560be
@@ -33,14 +38,14 @@ blood_runtime_sha256=b46bfbc68f268cec4dd4fd26ea4fe9772cf435adc4cfe4d52c75d0a9ffe
 # LuaJIT/LuaJIT, the rolling v2.1 branch on 2026-12-31. It has no releases, so it is built from source.
 luajit_commit=b82d612fe6d4d9901e63cb9fb9d7ddd201b03180
 if [[ ${1:-} == --pins ]]; then
-	printf 'tsrs=%s\nblood=%s\nzig=%s\nnim=%s\nporffor=%s\nzena=%s\nluajit=%s\n' "$tsrs_commit" "$blood_commit" "$zig_version" "$nim_version" "$porffor_version" "$zena_version" "$luajit_commit"
+	printf 'tsrs=%s\nblood=%s\nzig=%s\nnim=%s\nporffor=%s\nzena=%s\nluajit=%s\nbun=%s\n' "$tsrs_commit" "$blood_commit" "$zig_version" "$nim_version" "$porffor_version" "$zena_version" "$luajit_commit" "$bun_version"
 	exit 0
 fi
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tools=$root/.tools
 mkdir -p "$tools"
-want=${*:-go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena luajit}
+want=${*:-go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena luajit bun}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -182,6 +187,23 @@ for name in $want; do
 		mkdir -p "$tools/luajit/bin"
 		install -m 0755 "$tmp/luajit/src/luajit" "$tools/luajit/bin/luajit"
 		echo "$luajit_commit" > "$tools/luajit/COMMIT"
+		;;
+	bun)
+		pinned bun "$bun_version" && continue
+		case "$(uname -s)-$(uname -m)" in
+		Linux-x86_64)  bun_target=linux-x64;      bun_sha256=$bun_linux_x64_sha256 ;;
+		Linux-aarch64) bun_target=linux-aarch64;  bun_sha256=$bun_linux_arm64_sha256 ;;
+		Darwin-arm64)  bun_target=darwin-aarch64; bun_sha256=$bun_darwin_arm64_sha256 ;;
+		Darwin-x86_64) bun_target=darwin-x64;     bun_sha256=$bun_darwin_x64_sha256 ;;
+		*) echo "unsupported platform for bun: $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+		esac
+		curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v$bun_version/bun-$bun_target.zip" -o "$tmp/bun.zip"
+		check_sha256 "$bun_sha256" "$tmp/bun.zip"
+		unzip -q "$tmp/bun.zip" -d "$tmp/bun"
+		rm -rf "$tools/bun"
+		mkdir -p "$tools/bun/bin"
+		install -m 0755 "$tmp/bun/bun-$bun_target/bun" "$tools/bun/bin/bun"
+		echo "$bun_version" > "$tools/bun/COMMIT"
 		;;
 	*) echo "unknown toolchain: $name" >&2; exit 1 ;;
 	esac

@@ -7,7 +7,7 @@ The `*.hx`, `*.cs`, `*.dart` programs and `*_out` expected outputs here (except
 originate from The Computer Language Benchmarks Game keep their Revised BSD
 header. Not vendored: `json-serde` (needs input files and NuGet/pub packages).
 
-## Go, Rust, Zig, Nim, Blood, Zena, JavaScript/TypeScript (Porffor) and Lua programs
+## Go, Rust, Zig, Nim, Blood, Zena, JavaScript (Porffor, Node, Bun) and Lua programs
 
 The `*.go`, `*.rs`, `*.zig`, `*.nim`, `*.blood`, `*.zena`, `*.js` and `*.lua` programs were written for this repository after the
 algorithms of the same problems. They follow the Haxe sources: single-threaded,

@@ -33,7 +33,8 @@ let rnd = 42;
 
 function writeBuffer() {
   if (used > 0) {
-    process.stdout.write(used === BUFFER_SIZE ? buffer : buffer.subarray(0, used));
+    // A copy: a write to a pipe can finish later (Node, Bun), after the buffer has been refilled.
+    process.stdout.write(buffer.slice(0, used));
     used = 0;
   }
 }
