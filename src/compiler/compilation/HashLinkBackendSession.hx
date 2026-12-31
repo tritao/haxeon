@@ -408,7 +408,9 @@ class HashLinkBackendSession implements BackendSession {
 			else
 				queries.storedManifest.invalidate();
 		}
-		candidateAssembler.wroteSections(assembly.unchanged, written.cache, written.written);
+		// Only the live assembler survives to compare section digests for a patch.
+		if (!plainBuild)
+			candidateAssembler.wroteSections(assembly.unchanged, written.cache, written.written);
 		// Not in the session's first build: a server packs it once its requester has the answer, and a next build packs it before
 		// it starts (`SessionState.packBodies`), so packing here would only delay the first answer.
 		if (plainBuild && context.state.compiledOnce && session != null && !session.packedBetweenBuilds)

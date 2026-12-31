@@ -562,7 +562,16 @@ class DeclarationPrints {
 
 	function finish(source:Null<compiler.core.Source.SourceFile>):PrintsUpdate {
 		var current = sorted();
-		compare(current);
+		if (before == ModulePrints.EMPTY) {
+			// Every entry is new. Preserve the same change order as the merge below.
+			for (index in 0...current.keys.length) {
+				var key = current.keys[index], tag = current.tags[index];
+				moved(key, tag);
+				if (!beyondFunctions && declares(key, tag))
+					beyondFunctions = true;
+			}
+		} else
+			compare(current);
 		for (bit in 0...KINDS.length)
 			if ((changedKinds & (1 << bit)) != 0)
 				changedDeclaration(facts.id(FactAspect.Kind, KINDS[bit]));
@@ -720,8 +729,32 @@ class DeclarationPrints {
 
 	/** The entries made, sorted by key; the entries of a name declared twice are digested as one. */
 	function sorted():ModulePrints {
+		var ordered = true;
+		for (index in 1...keys.length)
+			if (keys[index - 1] >= keys[index]) {
+				ordered = false;
+				break;
+			}
+		if (ordered)
+			return new ModulePrints(keys, tags, [for (index in 0...lanes.length) lanes[index]]);
 		var order = [for (index in 0...keys.length) index];
-		order.sort((left, right) -> keys[left] != keys[right] ? (keys[left] < keys[right] ? -1 : 1) : left - right);
+		// New ids arrive nearly in order. Keep equal keys in declaration order for
+		// digest folding, and bound the work on a reordered or restored module.
+		var budget = keys.length * 2;
+		for (index in 1...order.length) {
+			var key = keys[index], at = index;
+			while (at > 0 && keys[order[at - 1]] > key) {
+				order[at] = order[at - 1];
+				at--;
+			}
+			order[at] = index;
+			budget -= index - at;
+			if (budget < 0) {
+				order.sort((left, right) -> keys[left] != keys[right]
+					? (keys[left] < keys[right] ? -1 : 1) : left - right);
+				break;
+			}
+		}
 		var sortedKeys:Array<Int> = [], sortedTags:Array<Int> = [], sortedLanes:Array<Int> = [];
 		for (index in order) {
 			var key = keys[index], last = sortedKeys.length - 1;
@@ -758,10 +791,7 @@ class DeclarationPrints {
 	function record(id:Int, slot:Int, tag:Int, first:Int, second:Int, third:Int, fourth:Int):Void {
 		keys.push(id * 4 + slot);
 		tags.push(tag);
-		lanes.push(first);
-		lanes.push(second);
-		lanes.push(third);
-		lanes.push(fourth);
+		lanes.push4(first, second, third, fourth);
 	}
 
 	function declarations(after:CanonicalContribution):Void {
@@ -1087,7 +1117,14 @@ class DeclarationPrints {
 		// A function named as a setter, added or removed, is a setter some type may have (`DeclarationFacts.KIND_ACCESSORS`).
 		if (name.utf8Bytes().startsAt(name.utf8Bytes().lastIndexOf(".") + 1, "set_"))
 			record(signatureId, KINDS_ONLY, ACCESSORS, 0, 0, 0, 0);
-		depend(signatureId, kindsOf(signatureTypes([fn])));
+		var kinds:Array<Int> = [];
+		for (argument in fn.arguments)
+			addKinds(argument.type, kinds);
+		addKinds(fn.result, kinds);
+		if (fn.typeConstraints != null)
+			for (constraint in fn.typeConstraints)
+				addKinds(constraint.type, kinds);
+		depend(signatureId, kinds.length == 0 ? null : kinds);
 		body(factId(FactAspect.Body, name), fn, isOwnerMethod ? OWNER_BODY : 0);
 	}
 

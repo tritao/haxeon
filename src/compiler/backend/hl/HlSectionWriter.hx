@@ -1025,17 +1025,8 @@ class HlSectionWriter {
 			keptBySection[id] = kept;
 			heldBySection[id] = held;
 			// A section no change marks is held as it is; one marked, or any when nothing says what changed, is checked.
-			if (kept != null && held && (manifestPlan != null || !checkReuse)) {
-				results[id] = {
-					entry: kept,
-					encoded: false,
-					changed: false,
-					relinked: false
-				};
-			} else {
-				results[id] = null;
+			if (kept == null || !held || (manifestPlan == null && checkReuse))
 				pending.push(id);
-			}
 		}
 		// The encoders' scratch is dropped once every section is written: a parked worker's stack may still name its encoder.
 		var encoders:Array<SectionEncoder> = [], encodersLock = new std.thread.Mutex();
@@ -1088,7 +1079,9 @@ class HlSectionWriter {
 		}
 		for (made in encoders)
 			made.releaseScratch();
-		for (id in 0...paths.length) {
+		// A held section already has its entry. Merge only the pending results
+		// into the indexed table, without allocating a result per unchanged section.
+		for (id in pending) {
 			var result = results[id];
 			if (result == null)
 				throw new InternalError('HashLink sections: missing encoded result for ${paths[id]}');
@@ -1098,9 +1091,15 @@ class HlSectionWriter {
 				changed++;
 			if (result.relinked)
 				relinked = true;
+			keptBySection[id] = result.entry;
+		}
+		for (id in 0...paths.length) {
+			var section = keptBySection[id];
+			if (section == null)
+				throw new InternalError('Missing HashLink section at $id');
 			if (memoize && !laidOut)
-				entries.set(SymbolTable.intern(paths[id]), result.entry);
-			written.push(result.entry);
+				entries.set(SymbolTable.intern(paths[id]), section);
+			written.push(section);
 		}
 		var linked = manifestPlan != null ? linkManifest(manifestPlan.manifest, manifestPlan.dirtySections,
 			written) : (!relinked && last != null ? last.linked : link(written));
