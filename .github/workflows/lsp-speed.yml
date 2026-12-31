@@ -85,8 +85,17 @@ jobs:
             .tools/cmake-josetr
           key: lsp-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}-${{ hashFiles('benchmarks/compile-speed/install-toolchains.sh', 'benchmarks/lsp-speed/install-servers.sh') }}
 
+      # tsrs takes minutes to build, so it is kept by the commit it is pinned to.
+      - name: Pinned commits
+        id: pins
+        run: benchmarks/compile-speed/install-toolchains.sh --pins >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: .tools/tsrs
+          key: tsrs-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.tsrs }}
+
       - name: Toolchains
-        run: benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript zig nim
+        run: benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript tsrs zig nim
 
       - name: Language servers
         run: benchmarks/lsp-speed/install-servers.sh
