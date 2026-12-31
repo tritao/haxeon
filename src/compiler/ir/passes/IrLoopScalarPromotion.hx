@@ -113,7 +113,8 @@ class IrLoopScalarPromotion {
 		if (preheader < 0)
 			return 0;
 
-		var loopBlocks:Array<Int> = [];
+		var scratch = IrPassScratch.worker(), loopBlocks = scratch.blockList;
+		loopBlocks.truncate(0);
 		for (id in graph.order)
 			if (loops.contains(loop, id))
 				loopBlocks.push(id);
@@ -124,7 +125,8 @@ class IrLoopScalarPromotion {
 		var exits:Array<ExitEdge> = [];
 		var fieldSets:Array<FieldSetInfo> = [];
 		var fieldReads:Map<Int, Array<FieldReadInfo>> = [];
-		var madeInLoop:Map<Int, Bool> = [];
+		var madeInLoop = scratch.marked;
+		madeInLoop.clear();
 
 		for (id in loopBlocks) {
 			var blockIdx = graph.indexOf(id);
@@ -158,7 +160,7 @@ class IrLoopScalarPromotion {
 			while (row >= 0) {
 				var out:Int = body.output(row);
 				if (out >= 0)
-					madeInLoop.set(out, true);
+					madeInLoop.add(out);
 				if (!isSafeLoopRow(body, graph, id, row, objects, isReceiver))
 					return 0;
 				var op = body.opcode(row);
@@ -201,7 +203,7 @@ class IrLoopScalarPromotion {
 					already = true;
 			if (already)
 				continue;
-			if (madeInLoop.exists((fs.object:Int)))
+			if (madeInLoop.has((fs.object:Int)))
 				continue;
 			var objDef = body.definingRow(fs.object);
 			if (objDef >= 0) {
@@ -233,7 +235,7 @@ class IrLoopScalarPromotion {
 
 		// Fast path: peel a computable 0-trip header guard when there is a single exit, no escaping SSA values,
 		// and all candidates are unconditionally written on every loop iteration.
-		var fastGuard = findFastGuard(body, graph, loops, loop, preheader, loopBlocks, exits, madeInLoop);
+		var fastGuard = findFastGuard(body, graph, loops, loop, preheader, exits, madeInLoop);
 		if (fastGuard != null) {
 			var fastCandidates = [for (c in candidates)
 				if (mustWriteEveryIteration(body, graph, loops, loop, fastGuard.bodyEntry, c)) c];
@@ -377,7 +379,7 @@ class IrLoopScalarPromotion {
 	 * so a 0-trip loop bypasses the loop completely without inventing a load or store.
 	 */
 	static function findFastGuard(body:IrBody, graph:IrBodyGraph, loops:IrLoopForest, loop:Int, preheader:Int,
-			loopBlocks:Array<Int>, exits:Array<ExitEdge>, madeInLoop:Map<Int, Bool>):Null<FastGuard> {
+			exits:Array<ExitEdge>, madeInLoop:compiler.ir.IrPassScratch.IrValueMarks):Null<FastGuard> {
 		if (exits.length != 1)
 			return null;
 		var exit = exits[0];
@@ -397,7 +399,7 @@ class IrLoopScalarPromotion {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				for (i in 0...body.operandCount(row))
-					if (madeInLoop.exists((body.resolve(body.operand(row, i)):Int)))
+					if (madeInLoop.has((body.resolve(body.operand(row, i)):Int)))
 						return null;
 				row = body.nextRow(row);
 			}

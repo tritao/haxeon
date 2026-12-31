@@ -82,16 +82,12 @@ class IrLoopFieldCarry {
 
 	static function candidatesOf(body:IrBody, graph:IrBodyGraph, loops:IrLoopForest, loop:Int, preheader:Int,
 			objects:Null<IrObjectTable>, isReceiver:Bool):Array<FieldCandidate> {
-		var made:Map<Int, Bool> = [];
 		var found:Array<FieldCandidate> = [];
 		for (id in graph.order) {
 			if (!loops.contains(loop, id))
 				continue;
 			var row = body.firstRow(graph.indexOf(id));
 			while (row >= 0) {
-				var out:Int = body.output(row);
-				if (out >= 0)
-					made.set(out, true);
 				if (body.opcode(row) == IrOpcode.FieldSet) {
 					var object = body.resolve(body.operand(row, 0)),
 						field = body.aux(row),
@@ -118,14 +114,12 @@ class IrLoopFieldCarry {
 		}
 		var kept:Array<FieldCandidate> = [];
 		for (candidate in found)
-			if (!made.exists((candidate.object:Int))
-				&& IrLoopMemorySafety.isProvenNonNullAt(body, graph, candidate.object, preheader, isReceiver)
-				&& writtenOnlyAs(body, graph, loops, loop, candidate))
+			if (writtenOnlyAs(body, graph, loops, loop, candidate)
+				&& IrLoopMemorySafety.isProvenNonNullAt(body, graph, candidate.object, preheader, isReceiver))
 				kept.push(candidate);
 		return kept;
 	}
 
-	/** A value of one of these is the same after a store and a load, on every target. */
 	/**
 	 * Whether every access of the candidate's field in the loop either is on its object with its type, or is a load of another
 	 * object, and there is a load of its own to remove.
@@ -138,6 +132,9 @@ class IrLoopFieldCarry {
 				continue;
 			var row = body.firstRow(graph.indexOf(id));
 			while (row >= 0) {
+				// Check invariance on the alias walk instead of indexing every value defined by the loop.
+				if (body.output(row) == candidate.object)
+					return false;
 				switch body.opcode(row) {
 					case IrOpcode.FieldSet if (body.aux(row) == candidate.field):
 						if (body.resolve(body.operand(row, 0)) != candidate.object

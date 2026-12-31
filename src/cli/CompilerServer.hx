@@ -378,9 +378,9 @@ class CompilerServer {
 				}
 				// Only after a compile: a collection after pings would land on the next edit's path.
 				if (compiled) {
-					// Later edits keep their new blocks on the heap until the next pause.
-					session.betweenBuilds(firstBuild && !once && built != null && session.hasDeferredQueryStore()
-						? Paths.directory(HostFiles.absolutePath(statePath)) : null);
+					// Live builds also retain a session, but have no query store to trigger cold packing at idle.
+					var pack = firstBuild && !once && built != null && (built.live || session.hasDeferredQueryStore());
+					session.betweenBuilds(pack ? Paths.directory(HostFiles.absolutePath(statePath)) : null);
 					if (built != null)
 						firstBuild = false;
 					// The pool's workers outlive the build parked, with its last pieces of work in their stack frames, which a

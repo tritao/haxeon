@@ -185,9 +185,10 @@ private class IrStaticInitializationWalk {
 	final candidates:SymbolMap<IrType>;
 	final result:SymbolMap<IrStaticConstant>;
 	final walkedBoots:SymbolMap<Bool>;
-	final places = new SymbolMap<Int>();
+	// Function index until reached, then -1. Mark on enqueue so shared callees enter the worklist once.
+	final places = new std.collections.HashMap<Int, Int>();
+	final pendingFunctions:Array<Int> = [];
 	final objects:Map<String, IrObject> = [];
-	final ran = new SymbolMap<Bool>();
 
 	/** The statics that code which may have run by now reads. */
 	final read = new SymbolMap<Bool>();
@@ -204,8 +205,9 @@ private class IrStaticInitializationWalk {
 		this.candidates = candidates;
 		this.result = result;
 		this.walkedBoots = walkedBoots;
+		places.reserve(functions.length);
 		for (index in 0...functions.length)
-			places.set(functions[index].symbol.symbolId(), index);
+			places.set(functions[index].symbol.symbolId().toInt(), index);
 		for (object in program.objects)
 			objects.set(object.name, object);
 	}
@@ -214,18 +216,17 @@ private class IrStaticInitializationWalk {
 		// C code an initializer calls may call an exported function back, so each counts as run from the start.
 		if (exportedFunctions != null)
 			for (name in exportedFunctions)
-				reach(SymbolTable.intern(name));
-		var entry = places.get(SymbolTable.intern(program.entryPoint));
-		if (entry != null)
+				enqueue(SymbolTable.intern(name));
+		drain();
+		var entry = places.get(SymbolTable.intern(program.entryPoint).toInt());
+		if (entry != null && entry >= 0)
 			walk(entry, true);
 	}
 
 	/** Runs the boot function at `index` in order; `certain` when the call of it runs exactly once, whatever its values. */
 	function walk(index:Int, certain:Bool):Void {
 		var fn = functions[index], id = fn.symbol.symbolId();
-		if (ran.exists(id))
-			return;
-		ran.set(id, true);
+		places.set(id.toInt(), -1);
 		walkedBoots.set(id, true);
 		var body = fn.encodedBody(),
 			count = body.blockCount(),
@@ -376,17 +377,20 @@ private class IrStaticInitializationWalk {
 					if (certain && type != null && !read.exists(id))
 						take(body, id, type, body.operand(row, 0));
 				case IrOpcode.Call:
-					var symbol = body.symbol(row), place = places.get(symbol.symbolId());
-					if (place != null && symbol.hasFlag(IrSymbol.FLAG_BOOT_INIT))
+					var symbol = body.symbol(row), place = places.get(symbol.symbolId().toInt());
+					if (place != null && place >= 0 && symbol.hasFlag(IrSymbol.FLAG_BOOT_INIT))
 						walk(place, certain);
-					else
-						reach(symbol.symbolId());
+					else {
+						enqueue(symbol.symbolId());
+						drain();
+					}
 				case opcode:
 					reader.empty();
 					reader.addDispatchRow(body, row, opcode);
 					var index = 0;
 					while (index < reader.list.length)
-						follow(reader.list[index++], null);
+						follow(reader.list[index++]);
+					drain();
 			}
 			row = body.nextRow(row);
 		}
@@ -415,23 +419,29 @@ private class IrStaticInitializationWalk {
 	}
 
 	/** Takes in `id` and all it can reach. */
-	function reach(id:SymbolId):Void {
-		var pending:Array<SymbolId> = [id];
-		while (pending.length > 0) {
-			var next = pending.pop();
-			if (next == null || ran.exists(next))
-				continue;
-			ran.set(next, true);
-			// Making an instance by its class runs methods no call names.
-			if (!allMethods && next.name().contains("__type_class_create")) {
-				allMethods = true;
-				for (object in program.objects)
-					for (method in object.methods)
-						pending.push(method.functionName.symbolId());
-			}
-			var place = places.get(next);
+	function enqueue(id:SymbolId):Void {
+		var place = places.get(id.toInt());
+		if (place != null) {
+			if (place < 0)
+				return;
+			places.set(id.toInt(), -1);
+			pendingFunctions.push(place);
+		}
+		// Making an instance by its class runs methods no call names, even for an external factory.
+		if (!allMethods && id.name().contains("__type_class_create")) {
+			allMethods = true;
+			for (object in program.objects)
+				for (method in object.methods)
+					enqueue(method.functionName.symbolId());
+		}
+	}
+
+	/** Finish every possible call before the boot walk moves on to the next store. */
+	function drain():Void {
+		while (pendingFunctions.length > 0) {
+			var place = pendingFunctions.pop();
 			if (place == null)
-				continue;
+				break;
 			var fact = facts[place], reads = fact.reads, at = 0;
 			while (at < reads.length) {
 				if (reads[at + 1] == IrNullFoldFacts.GLOBAL)
@@ -440,25 +450,19 @@ private class IrStaticInitializationWalk {
 			}
 			var edges = fact.edges();
 			for (index in 0...edges.length)
-				follow(edges.at(index), pending);
+				follow(edges.at(index));
 		}
 	}
 
-	/** What `edge` can run, added to `pending`, or reached now without one. */
-	function follow(edge:Int, pending:Null<Array<SymbolId>>):Void {
-		function add(target:SymbolId):Void
-			if (pending != null)
-				pending.push(target);
-			else
-				reach(target);
+	function follow(edge:Int):Void {
 		switch IrEdges.kindOf(edge) {
 			case IrEdgeKind.Call, IrEdgeKind.StaticClosure, IrEdgeKind.InstanceClosure:
-				add(SymbolId.fromInt(IrEdges.subject(edge)));
+				enqueue(SymbolId.fromInt(IrEdges.subject(edge)));
 			case IrEdgeKind.Construct:
 				var object = objects.get(IrEdges.nameOf(edge));
 				while (object != null) {
 					for (method in object.methods)
-						add(method.functionName.symbolId());
+						enqueue(method.functionName.symbolId());
 					var base = object.base;
 					object = base == null ? null : objects.get(base);
 				}
@@ -467,7 +471,7 @@ private class IrStaticInitializationWalk {
 				for (object in program.objects)
 					for (method in object.methods)
 						if (method.name == name)
-							add(method.functionName.symbolId());
+							enqueue(method.functionName.symbolId());
 			default:
 		}
 	}
