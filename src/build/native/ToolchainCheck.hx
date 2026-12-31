@@ -13,9 +13,6 @@ import std.regex.Regex;
  * It only looks: each check runs a tool's version query or `pkg-config`, and nothing is installed.
  */
 class ToolchainCheck {
-	/** The oldest CMake an app's runner takes (`cmake_minimum_required` in templates/app/linux/CMakeLists.txt). */
-	static final minimumCMake = [3, 24];
-
 	/** Prints an `ok:` or `missing:` line for each part of this machine's toolchain; true when something is missing. */
 	public static function report():Bool {
 		return check(false, (found, text) -> println('${found ? "ok" : "missing"}: $text'));
@@ -63,12 +60,12 @@ class ToolchainCheck {
 				compilers(line, program);
 		}
 		if (!program) {
-			var cmakeExe = CMakeToolchain.resolveExisting(null),
-				version = cmakeExe != null ? CMakeToolchain.versionParts(cmakeExe) : cmakeVersion();
+			var minimum = CMakeToolchain.MINIMUM_VERSION,
+				version = CMakeToolchain.versionParts(CMakeToolchain.resolveExisting(null) ?? "cmake");
 			if (version == null)
-				println('optional: CMake ${minimumCMake.join(".")}+ (not on PATH; Haxeon auto-downloads CMake ${CMakeToolchain.VERSION} on demand for CMake packages)');
-			else if (!atLeast(version, minimumCMake))
-				println('optional: system CMake is ${version.join(".")} (< ${minimumCMake.join(".")}; Haxeon auto-downloads CMake ${CMakeToolchain.VERSION} on demand for CMake packages)');
+				println('optional: CMake ${minimum.join(".")}+ (not on PATH; Haxeon auto-downloads CMake ${CMakeToolchain.VERSION} on demand for CMake packages)');
+			else if (version[0] < minimum[0] || (version[0] == minimum[0] && version[1] < minimum[1]))
+				println('optional: system CMake is ${version.join(".")} (< ${minimum.join(".")}; Haxeon auto-downloads CMake ${CMakeToolchain.VERSION} on demand for CMake packages)');
 			else
 				line(true, 'CMake ${version.join(".")}');
 			if (host.os != TargetOs.Windows) {
@@ -136,12 +133,6 @@ class ToolchainCheck {
 		return null;
 	}
 
-	/** CMake's version as major, minor and patch, or null when there is no CMake. */
-	public static function cmakeVersion():Null<Array<Int>> {
-		var output = HostCommand.text("cmake", ["--version"]);
-		return output == null ? null : parseCMakeVersion(output);
-	}
-
 	/** The `[major, minor, patch]` a `cmake --version` output reports, or null when it reports none. */
 	public static function parseCMakeVersion(output:String):Null<Array<Int>> {
 		var pattern = Regex.compile("version ([0-9]+)\\.([0-9]+)(\\.([0-9]+))?").unwrap();
@@ -156,9 +147,6 @@ class ToolchainCheck {
 			patch == null ? 0 : NumberText.parseIntPrefix(patch) ?? 0
 		];
 	}
-
-	static function atLeast(version:Array<Int>, minimum:Array<Int>):Bool
-		return version[0] > minimum[0] || (version[0] == minimum[0] && version[1] >= minimum[1]);
 
 	static function module(name:String):Bool
 		return HostCommand.output("pkg-config", ["--exists", name]) != null;

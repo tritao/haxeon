@@ -161,6 +161,8 @@ class BuildSystemMain {
 		testDirectoryOutputs();
 		testTargetsAndToolchains();
 		testZigToolchain();
+		testPinnedToolInstall();
+		testReplaceFile();
 		testCMakeInvocation();
 		testRootPackage();
 		println("PASS: build model, executor, fingerprints, watch, target toolchains, and demand-driven native outputs");
@@ -202,6 +204,60 @@ class BuildSystemMain {
 			throw e;
 		}
 		restore();
+	}
+
+	/** A download is checked, unpacked and swapped into place; a wrong checksum installs nothing. */
+	static function testPinnedToolInstall():Void {
+		if (platform.HostSystem.isWindows())
+			return;
+		var directory = temporaryDirectory("pinned-tool"),
+			packed = Paths.join([directory, "tool-1.0"]),
+			archive = Paths.join([directory, "tool.tar.gz"]),
+			root = Paths.join([directory, "installed", "tool"]);
+		HostFiles.createDirectory(packed);
+		HostFiles.writeText(Paths.join([packed, "bin"]), "new");
+		expect(new std.process.Command("tar").args(["-czf", archive, "-C", directory, "tool-1.0"]).status()
+			.unwrap().succeeded(), "tar must pack the test archive");
+		HostFiles.createDirectory(root);
+		HostFiles.writeText(Paths.join([root, "old"]), "old");
+		function install(sha256:String):Void
+			build.native.PinnedTool.install({
+				label: null,
+				urlVariable: "HAXEON_TEST_TOOL_URL",
+				url: 'file://$archive',
+				sha256: sha256,
+				archive: Paths.join([directory, "download.tar.gz"]),
+				root: root,
+				topDir: "tool-1.0"
+			});
+		expectThrows(() -> install("0000"), "a wrong checksum must fail the installation");
+		expect(HostFiles.exists(Paths.join([root, "old"])), "a wrong checksum must keep the installed tool");
+		install(std.crypto.Sha256.digest(HostFiles.readBytes(archive)).toHex());
+		expect(HostFiles.readText(Paths.join([root, "bin"])) == "new", "the archive's directory must become the root");
+		expect(!HostFiles.exists(Paths.join([root, "old"])), "the earlier installation must be replaced");
+		expect(HostFiles.readDirectory(directory).length == 3, "the download and its stage must be removed");
+	}
+
+	/** A replacement keeps the source's execute bit, and one that fails leaves no staged copy behind. */
+	static function testReplaceFile():Void {
+		var directory = temporaryDirectory("replace-file"),
+			source = Paths.join([directory, "source"]),
+			target = Paths.join([directory, "sub", "target"]);
+		HostFiles.writeText(source, "one");
+		std.fs.Files.setExecutable(source).unwrap();
+		HostFiles.replaceFile(source, target);
+		HostFiles.writeText(source, "two");
+		HostFiles.replaceFile(source, target);
+		expect(HostFiles.readText(target) == "two", "replaceFile must replace the destination");
+		if (!platform.HostSystem.isWindows()) {
+			expect(std.fs.Files.metadata(target).unwrap().isExecutable(), "replaceFile must keep the execute bit");
+			var blocked = Paths.join([directory, "blocked"]);
+			HostFiles.createDirectory(blocked);
+			HostFiles.writeText(Paths.join([blocked, "inside"]), "");
+			expectThrows(() -> HostFiles.replaceFile(source, blocked), "a directory cannot be replaced by a file");
+			expect(!HostFiles.readDirectory(directory).exists(name -> name.startsWith("blocked.new-")),
+				"a failed replacement must remove its staged copy");
+		}
 	}
 
 	/** Every command that runs CMake says the same generator, compilers and ccache, and a tree does not keep another toolchain's. */

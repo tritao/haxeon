@@ -25,10 +25,19 @@ typedef ZigWrappers = {
 class ZigToolchain {
 	public static inline final VERSION = "0.14.1";
 
+	static final ZIG_SHA256:Map<String, String> = [
+		"x86_64-linux" => "24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c",
+		"aarch64-linux" => "f7a654acc967864f7a050ddacfaa778c7504a0eca8d2b678839c21eea47c992b",
+		"x86_64-windows" => "554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c",
+		"aarch64-windows" => "b5aac0ccc40dd91e8311b1f257717d8e3903b5fefb8f659de6d65a840ad1d0e7",
+		"x86_64-macos" => "b0f8bdfb9035783db58dd6c19d7dea89892acc3814421853e5752fe4573e5f43",
+		"aarch64-macos" => "39f3dc5e79c22088ce878edc821dedb4ca5a1cd9f5ef915e9b3cc3053e8faefa"
+	];
+
 	/** Directory where `haxeon setup zig` installs Zig (`HAXEON_ZIG_HOME`, else `<source|sdk>/.tools/zig`). */
 	public static function root(sdk:String):String {
-		var env = Environment.variable("HAXEON_ZIG_HOME");
-		if (env != null && env != "")
+		var env = PinnedTool.environment("HAXEON_ZIG_HOME");
+		if (env != null)
 			return Paths.normalize(env);
 		var source = Sdk.source(sdk);
 		var base = source != null ? source : sdk;
@@ -38,6 +47,30 @@ class ZigToolchain {
 	/** Path to the `zig` executable inside `root(sdk)`. */
 	public static function executable(sdk:String):String
 		return Paths.join([root(sdk), isWindows() ? "zig.exe" : "zig"]);
+
+	/** The pinned release for this host; `sha256` is null on a platform without a pinned checksum. */
+	public static function releaseAsset():{
+		triple:String,
+		name:String,
+		topDir:String,
+		sha256:Null<String>
+	} {
+		var raw = isWindows()
+			? (Environment.variable("PROCESSOR_ARCHITECTURE") ?? "") : (HostCommand.text("uname", ["-m"]) ?? "");
+		var arch = switch raw.toLowerCase().trim() {
+			case "x86_64", "amd64", "x64": "x86_64";
+			case "aarch64", "arm64": "aarch64";
+			default: throw new UsageError('Unsupported host architecture for Zig toolchain: "$raw"');
+		};
+		var triple = '$arch-${isWindows() ? "windows" : (HostSystem.isMac() ? "macos" : "linux")}',
+			topDir = 'zig-$triple-$VERSION';
+		return {
+			triple: triple,
+			name: topDir + (isWindows() ? ".zip" : ".tar.xz"),
+			topDir: topDir,
+			sha256: ZIG_SHA256.get(triple)
+		};
+	}
 
 	/** Whether the pinned Zig binary is installed on disk. */
 	public static function isInstalled(sdk:String):Bool

@@ -1,6 +1,8 @@
 package platform;
 
 import compiler.core.DiskFiles;
+import compiler.core.Paths;
+import runtime.SystemRandom;
 import std.io.IoError;
 import std.bytes.Bytes;
 import std.fs.FileError;
@@ -82,6 +84,38 @@ class HostFiles {
 			case Err(error):
 				throw failed("copy", target, error);
 		}
+
+	/**
+	 * Replaces `to` with a copy of `from`, keeping its POSIX permissions: the copy is staged beside `to` and renamed over
+	 * it. On Windows, where a running executable or loaded DLL cannot be overwritten, `to` is first moved aside to
+	 * `<to>.<retired>-<n>`; such copies are deleted once nothing holds them open. A failure leaves `to` as it was.
+	 */
+	public static function replaceFile(from:String, to:String, retired:String = "old"):Void {
+		var directory = Paths.directory(to),
+			suffix = SystemRandom.next(0x7FFFFFFF),
+			staged = '$to.new-$suffix',
+			backup = '$to.$retired-$suffix',
+			movedAside = false;
+		createDirectory(directory);
+		try {
+			copy(from, staged);
+			if (HostSystem.isWindows() && exists(to)) {
+				rename(to, backup);
+				movedAside = true;
+			}
+			rename(staged, to);
+		} catch (error:Exception) {
+			if (exists(staged))
+				try deleteFile(staged) catch (_:Exception) {}
+			if (movedAside && !exists(to))
+				try rename(backup, to) catch (_:Exception) {}
+			throw error;
+		}
+		var prefix = '${Paths.withoutDirectory(to)}.$retired-';
+		for (entry in readDirectory(directory == "" ? "." : directory))
+			if (entry.startsWith(prefix))
+				try deleteFile(Paths.join([directory, entry])) catch (_:Exception) {}
+	}
 
 	public static inline function readStream(path:String):String
 		return DiskFiles.readStream(path);

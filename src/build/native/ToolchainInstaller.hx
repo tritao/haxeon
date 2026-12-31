@@ -8,7 +8,6 @@ import platform.HostSystem;
 import project.Sdk;
 import std.bytes.Bytes;
 import std.crypto.Sha256;
-import std.fs.Files;
 import std.process.Command;
 import std.process.Environment;
 import std.process.Redirect;
@@ -19,65 +18,30 @@ import std.process.Redirect;
  * does not require CMake.
  */
 class ToolchainInstaller {
-	static final ZIG_SHA256:Map<String, String> = [
-		"x86_64-linux" => "24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c",
-		"aarch64-linux" => "f7a654acc967864f7a050ddacfaa778c7504a0eca8d2b678839c21eea47c992b",
-		"x86_64-windows" => "554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c",
-		"aarch64-windows" => "b5aac0ccc40dd91e8311b1f257717d8e3903b5fefb8f659de6d65a840ad1d0e7",
-		"x86_64-macos" => "b0f8bdfb9035783db58dd6c19d7dea89892acc3814421853e5752fe4573e5f43",
-		"aarch64-macos" => "39f3dc5e79c22088ce878edc821dedb4ca5a1cd9f5ef915e9b3cc3053e8faefa"
-	];
-
 	/** Installs the pinned Zig toolchain into `ZigToolchain.root(home)` and writes its wrapper scripts. */
 	public static function installZig(home:String):Int {
 		var version = ZigToolchain.VERSION,
 			zigHome = ZigToolchain.root(home),
 			zigExe = ZigToolchain.executable(home),
-			arch = hostArch(),
-			os = HostSystem.isWindows() ? "windows" : (HostSystem.isMac() ? "macos" : "linux"),
-			ext = HostSystem.isWindows() ? "zip" : "tar.xz",
-			triple = '$arch-$os',
-			stamp = Paths.join([zigHome, ".haxeon-zig-version"]),
-			alreadyInstalled = HostFiles.exists(zigExe) && HostFiles.exists(stamp)
-				&& HostFiles.readText(stamp).trim() == version;
-
-		if (!alreadyInstalled) {
-			var customUrl = Environment.variable("HAXEON_ZIG_URL"),
-				hasCustom = customUrl != null && customUrl != "",
-				url:String = customUrl != null && customUrl != "" ? customUrl
-					: 'https://ziglang.org/download/$version/zig-$triple-$version.$ext',
-				expectedSha = hasCustom ? null : ZIG_SHA256.get(triple);
-			if (!hasCustom && expectedSha == null)
-				throw new UsageError('No pinned Zig $version checksum for $triple');
-			var parent = Paths.directory(zigHome),
-				archive = Paths.join([parent, '.zig-download-$version.$ext']),
-				stage = Paths.join([parent, '.zig-stage-$version']);
-			HostFiles.createDirectory(parent);
-			println('Downloading Zig $version ($triple) into $zigHome');
-			downloadVerified(url, archive, expectedSha);
-			removeTreeIfExists(stage);
-			HostFiles.createDirectory(stage);
-			extractArchive(archive, stage);
-			if (HostFiles.exists(archive))
-				HostFiles.deleteFile(archive);
-			var extracted = Paths.join([stage, 'zig-$triple-$version']);
-			if (!HostFiles.exists(extracted)) {
-				var entries = HostFiles.readDirectory(stage);
-				if (entries.length == 1)
-					extracted = Paths.join([stage, entries[0]]);
-			}
-			if (!HostFiles.exists(extracted)) {
-				removeTreeIfExists(stage);
-				throw new InternalError("Extracted Zig archive did not contain an expected root directory");
-			}
-			removeTreeIfExists(zigHome);
-			HostFiles.rename(extracted, zigHome);
-			removeTreeIfExists(stage);
+			stamp = Paths.join([zigHome, ".haxeon-zig-version"]);
+		if (HostFiles.exists(zigExe) && HostFiles.exists(stamp) && HostFiles.readText(stamp).trim() == version) {
+			println('Zig $version is already installed at $zigHome');
+		} else {
+			var asset = ZigToolchain.releaseAsset();
+			if (asset.sha256 == null && PinnedTool.environment("HAXEON_ZIG_URL") == null)
+				throw new UsageError('No pinned Zig $version checksum for ${asset.triple}');
+			PinnedTool.install({
+				label: 'Zig $version (${asset.triple})',
+				urlVariable: "HAXEON_ZIG_URL",
+				url: 'https://ziglang.org/download/$version/${asset.name}',
+				sha256: asset.sha256,
+				archive: Paths.join([Paths.directory(zigHome), '.zig-download-$version-${asset.name}']),
+				root: zigHome,
+				topDir: asset.topDir
+			});
 			if (!HostFiles.exists(zigExe))
 				throw new InternalError('Extracted Zig toolchain is missing $zigExe');
 			HostFiles.writeText(stamp, version + "\n");
-		} else {
-			println('Zig $version is already installed at $zigHome');
 		}
 		if (ZigToolchain.ensureWrappers(home) == null)
 			throw new InternalError('Failed to create Zig wrapper scripts under $zigHome');
@@ -104,27 +68,15 @@ class ToolchainInstaller {
 			var cmdlineVersion = pins.get("cmdline-tools");
 			if (cmdlineVersion == null || cmdlineVersion == "")
 				throw new InternalError('No sdkmanager at $sdkmanager and no cmdline-tools pin in $versionsPath');
-			var customUrl = Environment.variable("HAXEON_ANDROID_CMDLINE_URL"),
-				hasCustom = customUrl != null && customUrl != "",
-				url:String = customUrl != null && customUrl != "" ? customUrl
-					: 'https://dl.google.com/android/repository/commandlinetools-$hostTag-${cmdlineVersion}_latest.zip',
-				expectedSha = hasCustom ? null : pins.get('cmdline-tools-sha256-$hostTag'),
-				zipPath = Paths.join([sdk, ".cmdline-tools-download.zip"]),
-				stageDir = Paths.join([sdk, ".cmdline-tools-stage"]);
-			HostFiles.createDirectory(sdk);
-			println('Downloading Android command-line tools ($cmdlineVersion) into $sdk');
-			downloadVerified(url, zipPath, expectedSha);
-			removeTreeIfExists(stageDir);
-			HostFiles.createDirectory(stageDir);
-			extractArchive(zipPath, stageDir);
-			if (HostFiles.exists(zipPath))
-				HostFiles.deleteFile(zipPath);
-			var cmdlineParent = Paths.join([sdk, "cmdline-tools"]),
-				latest = Paths.join([cmdlineParent, "latest"]);
-			HostFiles.createDirectory(cmdlineParent);
-			removeTreeIfExists(latest);
-			HostFiles.rename(Paths.join([stageDir, "cmdline-tools"]), latest);
-			removeTreeIfExists(stageDir);
+			PinnedTool.install({
+				label: 'Android command-line tools ($cmdlineVersion)',
+				urlVariable: "HAXEON_ANDROID_CMDLINE_URL",
+				url: 'https://dl.google.com/android/repository/commandlinetools-$hostTag-${cmdlineVersion}_latest.zip',
+				sha256: pins.get('cmdline-tools-sha256-$hostTag'),
+				archive: Paths.join([sdk, ".cmdline-tools-download.zip"]),
+				root: Paths.join([sdk, "cmdline-tools", "latest"]),
+				topDir: "cmdline-tools"
+			});
 			if (!HostFiles.exists(sdkmanager))
 				throw new InternalError('Extracted Android command-line tools did not produce $sdkmanager');
 		}
@@ -275,26 +227,6 @@ class ToolchainInstaller {
 				result.set(pair.before.trim(), pair.after.trim());
 		}
 		return result;
-	}
-
-	static function hostArch():String {
-		var raw = HostSystem.isWindows() ? (Environment.variable("PROCESSOR_ARCHITECTURE") ?? "")
-			: (HostCommand.text("uname", ["-m"]) ?? "");
-		return switch raw.toLowerCase().trim() {
-			case "x86_64", "amd64", "x64": "x86_64";
-			case "aarch64", "arm64": "aarch64";
-			default: throw new UsageError('Unsupported host architecture for Zig toolchain: "$raw"');
-		};
-	}
-
-	static function removeTreeIfExists(path:String):Void {
-		if (!HostFiles.exists(path))
-			return;
-		switch Files.removeTree(path) {
-			case Ok():
-			case Err(error):
-				throw new InternalError('Could not remove $path: ${error.describe()}');
-		}
 	}
 
 	static function succeeded(result:Result<std.process.ExitStatus, std.process.ProcessError>):Bool {

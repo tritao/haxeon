@@ -3,11 +3,8 @@ package build.native;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import platform.HostFiles;
-import platform.HostSystem;
-import runtime.SystemRandom;
 import std.fs.EntryKind;
 import std.fs.Files;
-import std.random.Random;
 import std.regex.Regex;
 
 /**
@@ -17,33 +14,9 @@ import std.regex.Regex;
 class NativeFileOps {
 	static final LIBRARY_PATTERN = Regex.compile("\\.(dll|hdll|so|so\\..+|dylib)$").unwrap();
 
-	/**
-	 * Replaces `to` with a copy of `from` via an atomic rename on the same filesystem. On Windows, where a running
-	 * executable or loaded DLL cannot be overwritten in place, moves `to` aside to `<to>.old-<rand>` first and cleans
-	 * up earlier retired copies that are no longer held open.
-	 */
-	public static function replaceFile(from:String, to:String):Void {
-		HostFiles.createDirectory(Paths.directory(to));
-		var suffix = randomSuffix(),
-			staged = '$to.new-$suffix',
-			backup = '$to.old-$suffix',
-			movedAside = false;
-		HostFiles.copy(from, staged);
-		try {
-			if (HostSystem.isWindows() && HostFiles.exists(to)) {
-				HostFiles.rename(to, backup);
-				movedAside = true;
-			}
-			HostFiles.rename(staged, to);
-		} catch (error:Exception) {
-			if (HostFiles.exists(staged))
-				try HostFiles.deleteFile(staged) catch (_:Exception) {}
-			if (movedAside && HostFiles.exists(backup) && !HostFiles.exists(to))
-				try HostFiles.rename(backup, to) catch (_:Exception) {}
-			throw error;
-		}
-		sweepPrefix(Paths.directory(to), Paths.withoutDirectory(to) + ".old-");
-	}
+	/** Atomically replaces `to` with a copy of `from`, as `HostFiles.replaceFile` does. */
+	public static inline function replaceFile(from:String, to:String):Void
+		HostFiles.replaceFile(from, to);
 
 	/** Replaces `to` with `from` only when missing or content differs; returns `true` when updated. */
 	public static function replaceFileIfChanged(from:String, to:String):Bool {
@@ -103,7 +76,7 @@ class NativeFileOps {
 				dest = Paths.join([toDir, name]);
 			if (sameContent(src, dest))
 				continue;
-			copyReplacing(src, dest);
+			HostFiles.replaceFile(src, dest, "replaced");
 			changed = true;
 		}
 		var listing = names.length == 0 ? "" : names.join("\n") + "\n";
@@ -175,24 +148,6 @@ class NativeFileOps {
 	static function entryExists(path:String):Bool
 		return Files.linkMetadata(path).match(Ok(_));
 
-	static function copyReplacing(src:String, dest:String):Void {
-		var suffix = randomSuffix(),
-			staged = '$dest.new-$suffix';
-		HostFiles.copy(src, staged);
-		try {
-			if (HostSystem.isWindows() && HostFiles.exists(dest)) {
-				try {
-					HostFiles.rename(dest, '$dest.replaced-$suffix');
-				} catch (_:Exception) {}
-			}
-			HostFiles.rename(staged, dest);
-		} catch (error:Exception) {
-			if (HostFiles.exists(staged))
-				try HostFiles.deleteFile(staged) catch (_:Exception) {}
-			throw error;
-		}
-	}
-
 	static function sameContent(src:String, dest:String):Bool {
 		if (!HostFiles.exists(dest))
 			return false;
@@ -224,22 +179,5 @@ class NativeFileOps {
 		for (entry in HostFiles.readDirectory(dir))
 			if (entry.contains(".replaced-"))
 				try HostFiles.deleteFile(Paths.join([dir, entry])) catch (_:Exception) {}
-	}
-
-	static function sweepPrefix(dir:String, prefix:String):Void {
-		if (!HostFiles.exists(dir) || !HostFiles.isDirectory(dir))
-			return;
-		for (entry in HostFiles.readDirectory(dir))
-			if (entry.startsWith(prefix))
-				try HostFiles.deleteFile(Paths.join([dir, entry])) catch (_:Exception) {}
-	}
-
-	static function randomSuffix():String {
-		var rng = new Random((std.time.Clock.unixTime() * 1000.0).toInt() ^ SystemRandom.next(0x7fffffff)),
-			alphabet = "0123456789abcdefghijklmnopqrstuvwxyz".utf8Bytes(),
-			out = new std.text.StringBuilder();
-		for (_ in 0...10)
-			out.appendChar(alphabet.get(rng.int(alphabet.length)));
-		return out.toString();
 	}
 }
