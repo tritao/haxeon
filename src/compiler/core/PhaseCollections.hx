@@ -2,12 +2,16 @@ package compiler.core;
 
 /**
  * Collections at the ends of a compile's phases. At the end of a phase its data is dead and the live set is smallest, so a
- * collection there is cheap and frees the most; the byte trigger stays as the safety net within a phase. Every boundary
- * collects: a threshold on the bytes allocated since the last collection would make the peak depend on where the counter
- * stands, so that allocating less could skip a collection and raise it.
+ * collection there is cheap and frees the most; the byte trigger stays as the safety net within a phase. A boundary that
+ * lowers the peak collects every time, and one that does not (`holdsPeak` false) never does: a threshold on the bytes
+ * allocated since the last collection would make the peak depend on where the counter stands, so that allocating less could
+ * skip a collection and raise it.
  *
  * What survives a phase lies scattered over the pages the phase filled, which a collection alone cannot give back, so the
- * boundary also compacts, where the process allows it (`ProcessMemory.oneShotCompile`).
+ * boundary also compacts, where the process allows it (`ProcessMemory.oneShotCompile`). A compaction marks the live heap
+ * twice, so a boundary costs about three marks' worth of work: one that leaves the peak where it was is not worth it. In a
+ * one-shot compile those are the ends of the IR passes and of the backend, after which little is allocated: without them the
+ * peak of builds from 80,000 lines to 250,000 moved by 3% at most.
  */
 class PhaseCollections {
 	static inline final MEGABYTE = 1024 * 1024;
@@ -30,9 +34,11 @@ class PhaseCollections {
 	 * Ends phase `name`: collects when `enabled` (`CompileOptions.phaseCollections`), or, in a server with a large heap
 	 * (`compactWhenLarge`), when the build is a `coldBuild`, one of the whole program from nothing. A server build that starts from
 	 * what a session or a query store holds keeps nearly all it allocates: a collection would stop it before its answer and free
-	 * little, which the one after the request does as well (`ProcessMemory.betweenRequests`).
+	 * little, which the one after the request does as well (`ProcessMemory.betweenRequests`). `holdsPeak` says whether an
+	 * `enabled` compile's memory peak depends on this boundary.
 	 */
-	public static function end(name:String, enabled:Bool, compactWhenLarge:Bool = false, coldBuild:Bool = false):Void {
+	public static function end(name:String, enabled:Bool, compactWhenLarge:Bool = false, coldBuild:Bool = false,
+			holdsPeak:Bool = true):Void {
 		Parallel.releaseWorkers();
 		if (!HostGc.available)
 			return;
@@ -40,6 +46,8 @@ class PhaseCollections {
 		if (PeakProbe.on())
 			PeakProbe.mark(name + "-end");
 		if (enabled) {
+			if (!holdsPeak)
+				return;
 			HostGc.compact(COPY_LIMIT_BYTES);
 			HostGc.trim();
 		} else if (compactWhenLarge && coldBuild && compactServerPhase()) {
