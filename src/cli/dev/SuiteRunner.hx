@@ -7,6 +7,7 @@ import compiler.core.Paths;
 import platform.Console;
 import platform.HostFiles;
 import platform.HostSystem;
+import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.Sdk;
 import std.bytes.Bytes;
@@ -506,11 +507,10 @@ class SuiteRunner {
 		return try capture("git", ["-C", home].concat(arguments)).trimEnd() catch (_:Exception) "";
 
 	static function capture(command:String, arguments:Array<String>):String {
-		var process = ProcessStatus.start(command, arguments);
-		var text = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
-		ProcessStatus.wait(process);
-		process.close();
-		return text;
+		var result = ProcessRunner.captureBytes(command, arguments);
+		if (result.error != null)
+			throw new Exception(result.error);
+		return result.stdout.toString();
 	}
 
 	static function onPath(name:String):Bool {

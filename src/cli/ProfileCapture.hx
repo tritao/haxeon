@@ -6,6 +6,7 @@ import compiler.core.Paths;
 import platform.Console;
 import platform.HostFiles;
 import platform.HostSystem;
+import platform.ProcessRunner;
 import platform.ProcessStatus;
 import runtime.DynamicAccess;
 import runtime.NumberText;
@@ -235,9 +236,7 @@ class ProfileCapture {
 		if (status == null) {
 			// On Windows the process runs under cmd.exe, so the whole tree must be stopped.
 			if (HostSystem.isWindows()) {
-				var taskkill = ProcessStatus.start("taskkill", ["/T", "/F", "/PID", '${process.pid}']);
-				ProcessStatus.wait(taskkill);
-				taskkill.close();
+				_ = ProcessRunner.capture("taskkill", ["/T", "/F", "/PID", '${process.pid}']);
 			} else
 				process.kill();
 			ProcessStatus.wait(process);

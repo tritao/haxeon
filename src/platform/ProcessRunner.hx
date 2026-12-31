@@ -9,11 +9,11 @@ import std.io.Reader;
 import std.io.Stdio;
 import std.io.Writer;
 import std.process.Child;
+import std.process.ChildCapture;
 import std.process.Environment;
 import std.thread.Mutex;
 import std.thread.Semaphore;
 import std.thread.Thread;
-import std.time.Clock;
 
 /** The only build-layer boundary that starts external processes. */
 class ProcessRunner {
@@ -115,12 +115,12 @@ class ProcessRunner {
 			keptOutput = new BytesBuffer(),
 			keptError = new BytesBuffer();
 		var readers = new Semaphore();
-		Thread.spawn("haxeon.process.stdout", function() {
+		Thread.spawn("haxeon.process.stdout", () -> {
 			copyOutput(ProcessStatus.output(process), keep ? keptOutput : null,
 				!keep && forwardOutput ? BuildOutput.progress() : null);
 			readers.release();
 		});
-		Thread.spawn("haxeon.process.stderr", function() {
+		Thread.spawn("haxeon.process.stderr", () -> {
 			copyOutput(ProcessStatus.errors(process), keep ? keptError : null,
 				!keep && forwardOutput ? Stdio.stderr() : null);
 			readers.release();
@@ -186,117 +186,25 @@ class ProcessRunner {
 			};
 		var child:Child = process;
 
-		var stdoutBytes = emptyBytes,
-			stderrBytes = emptyBytes,
+		var captured = new ChildCapture(child,
+			timeoutSeconds != null && timeoutSeconds > 0 ? timeoutSeconds : -1.0),
 			timedOut = false,
-			status:Null<Int> = null;
-		var readers = new Semaphore();
-		if (timeoutSeconds != null && timeoutSeconds > 0) {
-			var stateMutex = new Mutex(),
-				finishedCount = 0,
-				abandoned = false,
-				closed = false,
-				capturedStdout = emptyBytes,
-				capturedStderr = emptyBytes,
-				stdoutFinished = false,
-				stderrFinished = false;
-			function finishReader(isStderr:Bool, data:Bytes):Void {
-				var shouldClose = false;
-				stateMutex.acquire();
-				if (isStderr) {
-					capturedStderr = data;
-					stderrFinished = true;
-				} else {
-					capturedStdout = data;
-					stdoutFinished = true;
-				}
-				finishedCount++;
-				if (abandoned && finishedCount == 2 && !closed) {
-					closed = true;
-					shouldClose = true;
-				}
-				stateMutex.release();
-				readers.release();
-				if (shouldClose)
-					closeChild(child, true);
-			}
-			Thread.spawn("haxeon.process.capture.stderr", function() {
-				finishReader(true, readStream(ProcessStatus.errors(child)));
-			});
-			Thread.spawn("haxeon.process.capture.stdout", function() {
-				finishReader(false, readStream(ProcessStatus.output(child)));
-			});
-			var deadline = Clock.unixTime() + timeoutSeconds, waited = 0;
-			while (waited < 2) {
-				var remaining = deadline - Clock.unixTime();
-				if (remaining <= 0 || !readers.tryAcquire(remaining)) {
-					timedOut = true;
-					try
-						child.kill()
-					catch (_:Exception) {}
-					break;
-				}
-				waited++;
-			}
-			if (timedOut) {
-				// Reap the killed direct child briefly so POSIX processes do not remain zombies while pipes drain.
-				reapChild(child, 0.15);
-				var drainDeadline = Clock.unixTime() + 2.0;
-				while (waited < 2) {
-					var remaining = drainDeadline - Clock.unixTime();
-					if (remaining <= 0 || !readers.tryAcquire(remaining))
-						break;
-					waited++;
-				}
-			} else {
-				status = try ProcessStatus.poll(child) catch (_:Exception) null;
-				while (status == null) {
-					var remaining = deadline - Clock.unixTime();
-					if (remaining <= 0) {
-						timedOut = true;
-						try
-							child.kill()
-						catch (_:Exception) {}
-						reapChild(child, 0.15);
-						break;
-					}
-					Clock.sleep(remaining < 0.01 ? remaining : 0.01);
-					status = try ProcessStatus.poll(child) catch (_:Exception) null;
-				}
-			}
-			var shouldCloseNow = false;
-			stateMutex.acquire();
-			if (finishedCount == 2) {
-				stdoutBytes = capturedStdout;
-				stderrBytes = capturedStderr;
-				if (!closed) {
-					closed = true;
-					shouldCloseNow = true;
-				}
-			} else {
-				abandoned = true;
-				stdoutBytes = stdoutFinished ? capturedStdout : emptyBytes;
-				stderrBytes = stderrFinished ? capturedStderr : emptyBytes;
-			}
-			stateMutex.release();
-			if (shouldCloseNow)
-				closeChild(child, status == null);
-		} else {
-			Thread.spawn("haxeon.process.capture.stderr", function() {
-				stderrBytes = readStream(ProcessStatus.errors(child));
-				readers.release();
-			});
-			stdoutBytes = readStream(ProcessStatus.output(child));
-			readers.acquire();
-			status = ProcessStatus.wait(child);
-			try
-				child.close()
-			catch (_:Exception) {}
+			status = 1;
+		switch captured.finish() {
+			case Ok(_):
+				status = ProcessStatus.wait(child);
+			case Err(TimedOut):
+				status = 124;
+				timedOut = true;
+			case Err(_):
 		}
+		try
+			child.close()
+		catch (_:Exception) {}
 		return {
-			status: timedOut ? 124 : (status == null ? 1 : status),
-			stdout: stdoutBytes,
-			stderr: stderrBytes,
+			status: status,
+			stdout: captured.outputBytes(),
+			stderr: captured.errorBytes(),
 			timedOut: timedOut,
 			error: timedOut ? 'Timed out after ${timeoutSeconds}s running $command' : null
 		};
@@ -313,35 +221,6 @@ class ProcessRunner {
 		var stdout = result.stdout.length == 0 ? "" : result.stdout.toString(),
 			stderr = result.stderr.length == 0 ? "" : result.stderr.toString();
 		return {status: result.status, output: stderr.isEmpty() ? stdout : stdout + stderr};
-	}
-
-	static function readStream(input:Reader):Bytes {
-		return try ProcessStatus.readAll(input) catch (_:Exception) emptyBytes;
-	}
-
-	static function reapChild(child:Child, maxWaitSeconds:Float):Null<Int> {
-		var code:Null<Int> = try ProcessStatus.poll(child) catch (_:Exception) null;
-		if (code != null || maxWaitSeconds <= 0)
-			return code;
-		var deadline = Clock.unixTime() + maxWaitSeconds;
-		while (code == null) {
-			var remaining = deadline - Clock.unixTime();
-			if (remaining <= 0)
-				break;
-			Clock.sleep(remaining < 0.01 ? remaining : 0.01);
-			code = try ProcessStatus.poll(child) catch (_:Exception) null;
-		}
-		return code;
-	}
-
-	static function closeChild(child:Child, tryReap:Bool):Void {
-		if (tryReap)
-			try
-				ProcessStatus.poll(child)
-			catch (_:Exception) {}
-		try
-			child.close()
-		catch (_:Exception) {}
 	}
 
 	static function restoreDirectory(previousDirectory:Null<String>):Void {

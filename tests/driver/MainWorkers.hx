@@ -5,12 +5,11 @@ import runtime.SystemRandom;
 import std.Exception;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
-import std.io.IoError;
 import std.process.Child;
 import std.process.ChildOutput;
+import std.process.PipePump;
 import std.thread.Mutex;
 import std.thread.Semaphore;
-import std.thread.Thread;
 import std.time.Clock;
 
 /** What a test main did: its exit status, and what it wrote. */
@@ -26,74 +25,50 @@ private typedef StreamAnswer = {
 }
 
 /**
- * One of a worker's output streams, read all the time so the worker never blocks on a full pipe, and split at its answers.
- * The thread that reads it uses the worker's process, so `stop` it before closing that.
+ * One of a worker's output streams, split at its answers. The pump that reads it uses the worker's process, so `stop` it
+ * before closing that.
  */
 private class AnswerStream {
-	/** How long a read waits before it looks whether `stop` was called. */
-	static inline final STOP_CHECK_SECONDS = 0.05;
-
 	final token:Bytes;
 	final answers:Array<StreamAnswer> = [];
 	final lock = new Mutex();
 	final answered = new Semaphore();
 	var unanswered = new BytesBuffer();
-	var stopping = false;
-	final reader:Thread<Void>;
+	/** What was read and may be the start of a token. */
+	var held = Bytes.alloc(0);
+
+	final pump:PipePump;
 
 	public function new(input:ChildOutput, token:String) {
 		this.token = Bytes.ofString(token);
-		reader = Thread.spawn("test", () -> read(input));
+		pump = new PipePump(input, receive, _ -> {
+			write(held, held.length);
+			answer(true);
+		});
 	}
 
-	/**
-	 * Ends the thread that reads the stream, and returns once it has. The stream need not have ended: a process the worker
-	 * started may still hold it open.
-	 */
-	public function stop():Void {
-		lock.acquire();
-		stopping = true;
-		lock.release();
-		reader.join();
-	}
+	/** Ends the reading; the stream need not have ended: a process the worker started may still hold it open. */
+	public function stop():Void
+		pump.stop();
 
-	function stopRequested():Bool {
-		lock.acquire();
-		var requested = stopping;
-		lock.release();
-		return requested;
-	}
-
-	function read(input:ChildOutput):Void {
-		var chunk = Bytes.alloc(1 << 14), held = Bytes.alloc(0);
-		while (!stopRequested()) {
-			var count = switch input.readWithin(STOP_CHECK_SECONDS, chunk) {
-				case Ok(got): got;
-				case Err(IoError.TimedOut): continue;
-				case Err(_): 0;
-			}
-			if (count == 0)
-				break;
-			var joined = Bytes.alloc(held.length + count);
-			joined.blit(0, held, 0, held.length);
-			joined.blit(held.length, chunk, 0, count);
-			held = joined;
-			var at = find(held);
-			while (at >= 0) {
-				write(held, at);
-				answer(false);
-				held = held.sub(at + token.length, held.length - at - token.length);
-				at = find(held);
-			}
-			// All but what may be the start of a token is the main's.
-			var settled = held.length - token.length + 1;
-			if (settled > 0) {
-				write(held, settled);
-				held = held.sub(settled, held.length - settled);
-			}
+	function receive(chunk:Bytes, count:Int):Void {
+		var joined = Bytes.alloc(held.length + count);
+		joined.blit(0, held, 0, held.length);
+		joined.blit(held.length, chunk, 0, count);
+		held = joined;
+		var at = find(held);
+		while (at >= 0) {
+			write(held, at);
+			answer(false);
+			held = held.sub(at + token.length, held.length - at - token.length);
+			at = find(held);
 		}
-		write(held, held.length);
-		answer(true);
+		// All but what may be the start of a token is the main's.
+		var settled = held.length - token.length + 1;
+		if (settled > 0) {
+			write(held, settled);
+			held = held.sub(settled, held.length - settled);
+		}
 	}
 
 	function find(bytes:Bytes):Int {

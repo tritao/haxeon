@@ -112,12 +112,7 @@ class ToolchainInfo {
 		return false;
 		#else
 		try {
-			var process = ProcessStatus.start(command, ["--version"]);
-			var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
-			ProcessStatus.readAll(ProcessStatus.errors(process));
-			ProcessStatus.wait(process);
-			process.close();
-			return output.contains("clang");
+			return ProcessRunner.captureBytes(command, ["--version"]).stdout.toString().contains("clang");
 		} catch (_) {
 			return false;
 		}

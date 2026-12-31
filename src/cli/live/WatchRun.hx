@@ -11,6 +11,7 @@ import platform.FileStatus;
 import platform.HostFiles;
 import platform.HostSystem;
 import platform.OutputCapture;
+import platform.ProcessRunner;
 import platform.ProcessStatus;
 import platform.Target;
 import project.PackageManifest;
@@ -379,9 +380,7 @@ class WatchRun {
 	static function kill(process:Child):Void {
 		if (HostSystem.isWindows()) {
 			// Captured: taskkill reports every descendant, including ones already exiting.
-			var taskkill = ProcessStatus.start("taskkill", ["/T", "/F", "/PID", '${process.pid}']);
-			ProcessStatus.wait(taskkill);
-			taskkill.close();
+			_ = ProcessRunner.capture("taskkill", ["/T", "/F", "/PID", '${process.pid}']);
 		} else
 			process.kill();
 	}

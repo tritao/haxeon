@@ -1,11 +1,15 @@
+import compiler.core.InternalError;
 import compiler.core.Paths;
+import compiler.ffi.ProcessOutputCapture;
 import platform.HostFiles;
 import platform.HostSystem;
+import platform.ProcessRunner;
 import platform.ProcessStatus;
 import runtime.SystemRandom;
 import runtime.ValueText;
 import std.Exception;
 import std.process.Environment;
+import std.time.Clock;
 
 /**
  * `ProcessStatus.run`, which the CLI starts its children with (the CLI's bytecode while the executable built ahead of time is
@@ -40,6 +44,47 @@ class ProcessRunMain {
 		expect(ProcessStatus.run("/bin/sh", ["-c", "exit 7"]), 7, "an exit code");
 		expect(ProcessStatus.run("/nonexistent/haxeon-process-run", []), 127, "a program that is not there");
 		println("PASS: ProcessStatus.run passes each argument as given, 256 KB of them too, and returns the exit code");
+		fullPipes();
+		heldPipes();
+	}
+
+	/** Each stream gets far more than a pipe holds, standard error first, so reading one before the other would not end. */
+	static function fullPipes():Void {
+		var flood = [
+			"-c",
+			"head -c 300000 /dev/zero | tr '\\0' e >&2; head -c 300000 /dev/zero | tr '\\0' o"
+		];
+		var captured = ProcessRunner.captureBytes("/bin/sh", flood, null, 30);
+		expect(captured.status, 0, "a child that fills both pipes");
+		expect(captured.stdout.length, 300000, "bytes of standard output");
+		expect(captured.stderr.length, 300000, "bytes of standard error");
+		var limited = ProcessOutputCapture.capture("/bin/sh", flood, 4096, 30);
+		expect(limited.stdout.byteLength(), 300000, "bytes of standard output beside a capped standard error");
+		expect(limited.stderr.byteLength(), 4096, "bytes kept of a capped standard error");
+		expect(limited.stderrTruncated ? 1 : 0, 1, "a capped standard error is marked");
+		println("PASS: captures drain a full standard error beside a full standard output");
+	}
+
+	/** The shell is killed at the limit, but the `sleep` it started keeps both pipes open long after. */
+	static function heldPipes():Void {
+		var held = ["-c", "sleep 30 & echo started; echo warned >&2; wait"];
+		var began = Clock.unixTime();
+		var captured = ProcessRunner.captureBytes("/bin/sh", held, null, 1);
+		expect(captured.status, 124, "a timed-out child whose pipes stay open");
+		if (captured.stdout.toString() != "started\n" || captured.stderr.toString() != "warned\n")
+			throw new Exception("what a timed-out child wrote was lost");
+		var message = "";
+		try
+			ProcessOutputCapture.capture("/bin/sh", held, null, 1)
+		catch (error:InternalError)
+			message = error.message;
+		if (!message.contains("timed out"))
+			throw new Exception('a timed-out capture answered "$message"');
+		// One second of limit and two of draining, each.
+		var elapsed = Clock.unixTime() - began;
+		if (elapsed > 15)
+			throw new Exception('timed-out captures took ${Math.round(elapsed)}s: they waited for the pipes to close');
+		println("PASS: a timeout holds while a process the child started keeps its pipes open");
 	}
 
 	static function expect(actual:Int, expected:Int, what:String):Void

@@ -6,12 +6,10 @@ import compiler.core.Paths;
 import platform.Console;
 import platform.HostFiles;
 import platform.ProcessRunner;
-import platform.ProcessStatus;
 import project.Sdk;
 import runtime.DynamicAccess;
 import std.fs.Files;
 import std.fs.TempDir;
-import std.process.Child;
 
 /** Runs the vendored HashLink heap analyzer on a bytecode/dump pair. */
 class HeapInspector {
@@ -105,7 +103,7 @@ class HeapInspector {
 		], home, new Map());
 		if (compile != 0)
 			return compile;
-		var process = ProcessStatus.start(hl, [
+		var result = ProcessRunner.capture(hl, [
 			analyzer,
 			bytecode,
 			dump,
@@ -115,10 +113,7 @@ class HeapInspector {
 			"types",
 			"quit"
 		]);
-		var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
-			+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString();
-		var status = ProcessStatus.wait(process);
-		process.close();
+		var output = result.output, status = result.status;
 		Files.createDirectory(Paths.directory(reportPath)).unwrap();
 		HostFiles.writeText(reportPath, output);
 		if (status != 0) {

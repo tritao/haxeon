@@ -8,7 +8,7 @@ import compiler.syntax.Lexer;
 import compiler.syntax.Token;
 import platform.Console;
 import platform.HostFiles;
-import platform.ProcessStatus;
+import platform.ProcessRunner;
 
 /**
  * `haxeon dev check-host-bindings`: fails when a Haxe file of the checkout binds a native (`@:hlNative`) or names a
@@ -62,12 +62,10 @@ class HostBindings {
 
 	/** The Haxe files git tracks in the checkout at `home`, relative to it and sorted. */
 	static function tracked(home:String):Array<String> {
-		var process = ProcessStatus.start("git", ["-C", home, "ls-files", "--", "*.hx"]);
-		var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString(),
-			status = ProcessStatus.wait(process);
-		process.close();
-		if (status != 0)
-			throw new InternalError('git ls-files failed in $home (status $status)');
+		var result = ProcessRunner.captureBytes("git", ["-C", home, "ls-files", "--", "*.hx"]);
+		if (result.status != 0)
+			throw new InternalError('git ls-files failed in $home (status ${result.status})');
+		var output = result.stdout.toString();
 		var files = output.split("\n").filter(path -> path != "");
 		std.Comparison.sort(files);
 		return files;

@@ -13,7 +13,6 @@ import platform.Console;
 import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessRunner;
-import platform.ProcessStatus;
 import platform.Target;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
@@ -21,11 +20,6 @@ import project.Sdk;
 import std.fs.Files;
 import std.process.Environment;
 import std.regex.Regex;
-
-private typedef CommandCapture = {
-	final status:Int;
-	final output:String;
-}
 
 /** Toolchain, environment, target-discovery and Android device/packaging commands and helpers. */
 class CliToolchainCommands {
@@ -143,7 +137,7 @@ class CliToolchainCommands {
 		var adb = androidExecutable(home, "adb");
 		if (!HostFiles.exists(adb))
 			throw new InternalError('Android adb is missing at $adb; ${androidInstallHint(home)}');
-		var result = capture(adb, ["devices", "-l"]);
+		var result = ProcessRunner.capture(adb, ["devices", "-l"]);
 		print(result.output);
 		return result.status;
 	}
@@ -234,7 +228,7 @@ class CliToolchainCommands {
 	}
 
 	static function onlineAndroidDevices(adb:String):Array<{serial:String, state:String}> {
-		var result = capture(adb, ["devices"]);
+		var result = ProcessRunner.capture(adb, ["devices"]);
 		if (result.status != 0)
 			throw new InternalError('Could not query Android devices: ${result.output}');
 		var devices:Array<{serial:String, state:String}> = [];
@@ -247,15 +241,6 @@ class CliToolchainCommands {
 				devices.push({serial: fields[0], state: fields[1]});
 		}
 		return [for (device in devices) if (device.state == "device") device];
-	}
-
-	static function capture(command:String, arguments:Array<String>):CommandCapture {
-		var process = ProcessStatus.start(command, arguments);
-		var stdout = ProcessStatus.readAll(ProcessStatus.output(process)).toString(),
-			stderr = ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
-			status = ProcessStatus.wait(process);
-		process.close();
-		return {status: status, output: stdout + stderr};
 	}
 
 	/** How to install the pinned Android toolchain into the SDK the CLI uses (ANDROID_HOME, or .tools/android-sdk). */
