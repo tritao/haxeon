@@ -295,6 +295,13 @@ typedef BaseAnalysisRequest = {
 	final ?defersBodies:Bool;
 
 	/**
+	 * Parse closed imports as headers on a deferring editor request, including warm analyses.
+	 * Defaults to defersBodies (false) for callers that previously opted in with that flag alone.
+	 * Pass false to defer typing while parsing the full graph.
+	 */
+	final ?headerOnlyClosedImports:Bool;
+
+	/**
 	 * Type a module that does not parse as the parser repairs it (`Parser.parseProgramRecovering`), for the editor to index what
 	 * typing finds there; the analysis still fails, with the module's syntax errors. False by default.
 	 */

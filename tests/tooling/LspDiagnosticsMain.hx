@@ -309,7 +309,7 @@ class LspDiagnosticsMain {
 			source = "import Imported; class Opened { static function main():Void trace(Imported.value()); }";
 		HostFiles.createDirectory(root);
 		HostFiles.writeText(openedPath, source);
-		HostFiles.writeText(importedPath, 'class Imported { public static function value():Int return "wrong"; }');
+		HostFiles.writeText(importedPath, 'class Imported { public static function value():Int { return "wrong"; } }');
 		defer {
 			HostFiles.deleteFile(openedPath);
 			HostFiles.deleteFile(importedPath);
@@ -341,6 +341,9 @@ class LspDiagnosticsMain {
 		}));
 		if (opened.result.items.length != 0 || !service.hasDeferredBodies())
 			throw 'the first analysis did not answer for the open file alone: ${DynamicJson.stringify(opened)}';
+		var imported = service.compiler.modules.get("Imported");
+		if (imported == null || imported.headerOnly != pull)
+			throw "only pull diagnostics should request header-only imports";
 		var published:Array<String> = [];
 		for (pass in 0...4)
 			if (protocol.hasPendingDiagnostics())
@@ -453,7 +456,7 @@ class LspDiagnosticsMain {
 				params: {textDocument: {uri: directUri}}
 			}));
 			var upgradedDirect = service.compiler.modules.get("Direct");
-			if (upgradedDirect == null || upgradedDirect.headerOnly)
+			if (upgradedDirect == null || upgradedDirect.hasDeferredWork())
 				throw "didOpen did not upgrade Direct from header-only to full parse";
 			if (directDiag.result.items.length == 0)
 				throw 'didOpen on Direct did not report its body type error: ${DynamicJson.stringify(directDiag)}';
@@ -463,6 +466,27 @@ class LspDiagnosticsMain {
 				throw "opening Direct should leave the closed Transitive dependency header-only";
 			if (isTextLoaded(FileUri.fromPath(unrelatedPath), unrelatedSource))
 				throw "Unrelated file was read before workspace/symbol requested it";
+			// A signature change in Direct must reach Entry without expanding Transitive.
+			handle(protocol, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				method: "textDocument/didChange",
+				params: {
+					textDocument: {uri: directUri, version: 2},
+					contentChanges: [{text: directSource.replace("value():Int", "value():String")}]
+				}
+			}));
+			var changed = request(protocol, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				id: 964,
+				method: "textDocument/diagnostic",
+				params: {textDocument: {uri: entryUri}}
+			}));
+			if (changed.result.items.length == 0)
+				throw "Entry missed the changed signature in Direct";
+			analyzePendingDiagnostics(protocol);
+			transitive = service.compiler.modules.get("Transitive");
+			if (transitive == null || !transitive.headerOnly)
+				throw "editing Direct expanded Transitive";
 			// workspace/symbol materializes lazy sources on demand.
 			var symbols = request(protocol, DynamicJson.stringify({
 				jsonrpc: "2.0",

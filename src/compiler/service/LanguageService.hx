@@ -844,7 +844,16 @@ class LanguageService {
 		return compiler.compile(entryModule, token);
 
 	public function analyze(entryModule:String, ?token:CancellationToken,
-			?roots:Array<String>):compiler.CompilerBase.BaseAnalysisResult {
+			?roots:Array<String>):compiler.CompilerBase.BaseAnalysisResult
+		return analyzeModules(entryModule, token, roots, false);
+
+	/** Pull diagnostics need the open documents' bodies and only the signatures of closed imports. */
+	public function analyzeOpenDocuments(entryModule:String, ?token:CancellationToken,
+			?roots:Array<String>):compiler.CompilerBase.BaseAnalysisResult
+		return analyzeModules(entryModule, token, roots, true);
+
+	function analyzeModules(entryModule:String, token:Null<CancellationToken>, roots:Null<Array<String>>,
+			headerOnlyClosedImports:Bool):compiler.CompilerBase.BaseAnalysisResult {
 		requireOwnCompiler();
 		lastAnalysisBodyOnly = false;
 		var previousSemantic = compiler.state.semanticProgram;
@@ -868,6 +877,7 @@ class LanguageService {
 				describesDeclarations: documentedPackage != null,
 				// A first analysis answers for the open files before the rest of the program's bodies are typed.
 				defersBodies: analysisOnly && defersImportedBodies,
+				headerOnlyClosedImports: headerOnlyClosedImports,
 				auditsNoGc: true
 			});
 			lastAnalysisBodyOnly = keptSemanticProgram(previousSemantic, previousDeclarationsRevision);
@@ -890,7 +900,7 @@ class LanguageService {
 				for (name in result.moduleNames) {
 					var state = compiler.modules.get(name);
 					// A module with bodies left for later has no outcome yet: analysing it types them.
-					if (state != null && !state.packageCode && state.deferredBodies == null)
+					if (state != null && !state.packageCode && !state.hasDeferredWork())
 						recordAnalysisOutcome(name, Succeeded);
 				}
 			}
@@ -931,7 +941,7 @@ class LanguageService {
 					if (state == null)
 						continue;
 					noteTyped(state, true, entryModule, roots);
-					if (!state.packageCode && state.deferredBodies == null && (roots == null || roots.length == 0))
+					if (!state.packageCode && !state.hasDeferredWork() && (roots == null || roots.length == 0))
 						recordAnalysisOutcome(name, Failed(error.diagnostic.format()));
 				}
 				if (PeakProbe.on())
@@ -960,7 +970,7 @@ class LanguageService {
 	/** What an analysis of `entry` with `roots` leaves on a module it typed: whether it failed, and whether bodies are left. */
 	function noteTyped(state:ModuleState, failed:Bool, entry:String, roots:Null<Array<String>>):Void {
 		state.inFailedProgram = failed;
-		if (state.deferredBodies != null)
+		if (state.hasDeferredWork())
 			deferredFrom.set(configurationName(), {entry: entry, roots: roots ?? []});
 	}
 
@@ -1411,7 +1421,7 @@ class LanguageService {
 		}
 		if (!analysisOnly)
 			return state;
-		if (state.deferredBodies != null) {
+		if (state.hasDeferredWork()) {
 			typeDeferredBodies(token);
 			state = compiler.modules.get(state.name) ?? state;
 		}
@@ -1479,7 +1489,7 @@ class LanguageService {
 		if (!deferredFrom.exists(configurationName()))
 			return false;
 		for (state in compiler.modules)
-			if (state.deferredBodies != null)
+			if (state.hasDeferredWork())
 				return true;
 		return false;
 	}
@@ -1492,7 +1502,7 @@ class LanguageService {
 		var from = deferredFrom.get(configurationName());
 		if (from == null || readsSession)
 			return;
-		var deferred = [for (state in compiler.modules) if (state.deferredBodies != null) state.name];
+		var deferred = [for (state in compiler.modules) if (state.hasDeferredWork()) state.name];
 		if (deferred.length == 0)
 			return;
 		std.Comparison.sort(deferred);

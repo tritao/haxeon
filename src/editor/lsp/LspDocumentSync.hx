@@ -578,7 +578,7 @@ class LspDocumentSync {
 					protocol.servedLint.remove(servedKey);
 					var targetState = local.compiler.modules.get(target),
 						dirty = dirtyDiagnosticTargets.exists(target)
-							|| (targetState != null && (targetState.headerOnly || targetState.deferredBodies != null));
+							|| (targetState != null && targetState.hasDeferredWork());
 					if (!skipCached || dirty || local.cachedAnalysisOutcome(target) == null) {
 						analysedAnew = analysedAnew || dirty || local.cachedAnalysisOutcome(target) == null;
 						if (trackBackground) {

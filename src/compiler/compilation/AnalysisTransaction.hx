@@ -163,6 +163,7 @@ class AnalysisTransaction {
 
 	/** Leave the other modules' bodies for later (`AnalysisRequest.defersBodies`). */
 	final defersBodies:Bool;
+	final headerOnlyClosedImports:Bool;
 
 	public function new(compiler:CompilerBase, entryModule:String, token:Null<CancellationToken>,
 			request:CompilerBase.BaseAnalysisRequest) {
@@ -178,6 +179,8 @@ class AnalysisTransaction {
 		this.describesDeclarations = request.describesDeclarations ?? false;
 		this.fastCheck = request.fastCheck ?? false;
 		this.defersBodies = request.defersBodies ?? false;
+		headerOnlyClosedImports = defersBodies && indexedBodyModules != null
+			&& (request.headerOnlyClosedImports ?? defersBodies);
 		this.compiler = compiler;
 		this.entryModule = entryModule;
 		this.token = token;
@@ -211,6 +214,7 @@ class AnalysisTransaction {
 			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, lowers,
 				tolerateUnresolved, indexedBodyModules, repairsSyntax, readsBodies, keepsFailedBodies);
 			context.defersBodies = allowRestart && defersBodies;
+			context.headerOnlyClosedImports = allowRestart && headerOnlyClosedImports;
 			context.allowRestoredHeaders = allowRestart && fastCheck && !lowers && !indexSemantics && !readsBodies
 				&& !repairsSyntax
 				&& !describesDeclarations && !keepsFailedBodies && snapshot.semanticProgram == null;
@@ -381,6 +385,8 @@ class AnalysisTransaction {
 			var state = snapshot.modules.get(name);
 			if (state == null || ModuleReachability.isPlaceholder(state))
 				return null;
+			if ((!headerOnlyClosedImports && state.headerOnly) || (!defersBodies && state.deferredBodies != null))
+				return null;
 			var isDirty = state.ast == null || state.revision != state.lastGoodRevision;
 			// An editor's analysis left bodies that failed: any other analysis finds their errors by typing them again.
 			if (!keepsFailures && state.failedBodies != null)
@@ -428,13 +434,13 @@ class AnalysisTransaction {
 		return result;
 	}
 
-	/** Whether the analysis reads the bodies of a module that has some no analysis typed (`ModuleState.deferredBodies`). */
+	/** Whether a requested module still needs parsing or typing before the fast path can serve it. */
 	function asksDeferred(snapshot:SessionState):Bool {
 		function deferred(name:String):Bool {
 			var state = snapshot.modules.get(name);
-			return state != null && state.deferredBodies != null;
+			return state != null && state.hasDeferredWork();
 		}
-		for (name in [entryModule].concat(roots))
+		for (name in [entryModule].concat(roots).concat(compiler.rootModules))
 			if (deferred(name))
 				return true;
 		var indexed = indexedBodyModules;

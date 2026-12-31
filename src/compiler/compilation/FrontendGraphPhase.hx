@@ -26,14 +26,9 @@ class FrontendGraphPhase {
 	}
 
 	/**
-	 * Whether `moduleName` may be parsed header-only (`Parser.skipBodies`) during this pass: only on a first
-	 * deferring editor analysis (`context.defersBodies && previousSemantic == null`), for closed modules outside
-	 * `indexedBodyModules`, `entryModule`, and `rootModules`. Any subsequent full analysis, open-file analysis,
-	 * build, or `@:noGc` audit upgrades `ModuleState.headerOnly` modules to a full parse automatically.
+	 * The entry, roots and indexed modules always need a full parse.
 	 */
 	static function allowsHeaderOnly(context:CompilationContext, entryModule:String, moduleName:String):Bool {
-		if (!context.defersBodies || context.state.semanticProgram != null)
-			return false;
 		var indexed = context.indexedBodyModules;
 		if (indexed == null || indexed.exists(moduleName) || moduleName == entryModule)
 			return false;
@@ -74,7 +69,7 @@ class FrontendGraphPhase {
 		resolveAgainAfterModuleSetChanges(build);
 		// The graph walk parses what it reaches one module at a time; with `--parse-threads`, every module that needs it is parsed first,
 		// on that many threads.
-		if (context.options.parseThreads > 1)
+		if (!context.headerOnlyClosedImports && context.options.parseThreads > 1)
 			context.moduleAnalyzer.prefetchParses([for (name in sortedModuleNames(modules)) {
 				var state = modules.get(name);
 				if (state != null && state.ast == null && state.outline == null
@@ -94,8 +89,23 @@ class FrontendGraphPhase {
 			names:Array<String> = [],
 			initializationClasses:Array<String> = [],
 			cachedReachability = scope == null ? null : scope.reachabilities.kept(reachabilityId);
-		var headerOnlyActive = context.defersBodies && context.state.semanticProgram == null
-			&& context.indexedBodyModules != null;
+		var headerOnlyActive = context.headerOnlyClosedImports;
+		// Adding @:noGc can leave dependency edges unchanged. Check cached walks as well as fresh ones.
+		function needsAuditUpgrade(names:Array<String>):Bool {
+			var hasNoGc = false, anyHeaderOnly = false;
+			for (name in names) {
+				var state = modules.get(name);
+				if (state == null)
+					continue;
+				if (state.headerOnly)
+					anyHeaderOnly = true;
+				if (!hasNoGc && !state.source.isStandardLibrarySource && state.source.text.contains("@:noGc"))
+					hasNoGc = true;
+				if (hasNoGc && anyHeaderOnly)
+					return true;
+			}
+			return false;
+		}
 		var upgradedHeaderOnly = false;
 		if (scope != null && cachedReachability != null) {
 			for (name in cachedReachability.names) {
@@ -133,7 +143,8 @@ class FrontendGraphPhase {
 			}
 		}
 		if (!upgradedHeaderOnly && scope != null && cachedReachability != null
-			&& scope.reachabilities.current(queries, reachabilitySlot)) {
+			&& scope.reachabilities.current(queries, reachabilitySlot)
+			&& !(headerOnlyActive && needsAuditUpgrade(cachedReachability.names))) {
 			names = cachedReachability.names.copy();
 			initializationClasses = cachedReachability.initializationClasses.copy();
 			if (context.tolerateUnresolved)
@@ -228,20 +239,8 @@ class FrontendGraphPhase {
 			names = walkGraph(headerOnlyActive);
 			// A program with a `@:noGc` function defers no bodies (`FrontendTypingPhase.withoutDeferrable`), so upgrade
 			// any header-only modules and re-walk reachability in full mode before typing.
-			if (headerOnlyActive) {
-				var hasNoGc = false, anyHeaderOnly = false;
-				for (name in names) {
-					var state = modules.get(name);
-					if (state == null)
-						continue;
-					if (state.headerOnly)
-						anyHeaderOnly = true;
-					if (!state.source.isStandardLibrarySource && state.source.text.contains("@:noGc"))
-						hasNoGc = true;
-				}
-				if (hasNoGc && anyHeaderOnly)
-					names = walkGraph(false);
-			}
+			if (headerOnlyActive && needsAuditUpgrade(names))
+				names = walkGraph(false);
 			var initializationStartedAt = now();
 			graph.rebuild(modules);
 			var classes = [for (name in names) name => classesOf(modules, name)];
@@ -251,6 +250,15 @@ class FrontendGraphPhase {
 					classes);
 			build.graphInitializationMs = now() - initializationStartedAt;
 		}
+		// Warm typing selects all previously deferred bodies, including empty ASTs for skipped bodies.
+		// A partial graph needs fresh body selection on the private candidate. The published program
+		// stays available to fast edits and survives cancellation or a failed analysis.
+		if (headerOnlyActive && context.state.semanticProgram != null)
+			for (name in names)
+				if (modules.get(name)?.headerOnly == true) {
+					context.state.semanticProgram = null;
+					break;
+				}
 		context.moduleAnalyzer.releaseLookupParses();
 		build.names = names;
 		build.initializationClasses = initializationClasses;

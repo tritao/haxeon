@@ -824,7 +824,7 @@ class LspProtocol {
 			local = localService();
 		var existing = local.compiler.modules.get(module),
 			dirty = documentSync.dirtyDiagnosticTargets.exists(module)
-				|| (existing != null && (existing.headerOnly || existing.deferredBodies != null));
+				|| (existing != null && existing.hasDeferredWork());
 		if (!dirty) {
 			if (local.isCurrent(path))
 				return;
@@ -864,34 +864,23 @@ class LspProtocol {
 	 * of this configuration as roots, so it need not expand every closed import transitively.
 	 */
 	function analyzeDocument(local:LanguageService, module:String, token:Null<CancellationToken>):Void {
-		var current = local.compiler.modules.get(module);
-		if (!documentSync.supportsPullDiagnostics || !documentSync.deferDiagnostics || openDocumentPaths.size() < 2
-			|| current == null
-			|| (current.ast != null && !current.headerOnly && current.deferredBodies == null)) {
+		if (!documentSync.supportsPullDiagnostics || !documentSync.deferDiagnostics) {
 			local.analyze(module, token);
 			return;
 		}
-		var roots:Array<String> = [],
-			rebuild = current.headerOnly || current.deferredBodies != null;
+		var current = local.compiler.modules.get(module);
+		if (openDocumentPaths.size() < 2 || current == null
+			|| (current.ast != null && !current.hasDeferredWork())) {
+			local.analyzeOpenDocuments(module, token);
+			return;
+		}
+		var roots:Array<String> = [];
 		for (path in openDocumentPaths.keys()) {
 			var name = ModulePath.fromFile(project.compilerPath(path));
-			if (name == module || project.configurationFor(path, activeConfigurationId)?.id != activeConfigurationId)
-				continue;
-			roots.push(name);
-			var other = local.compiler.modules.get(name);
-			if (other != null && (other.ast == null || other.headerOnly || other.deferredBodies != null))
-				rebuild = true;
+			if (name != module && project.configurationFor(path, activeConfigurationId)?.id == activeConfigurationId)
+				roots.push(name);
 		}
-		if (!rebuild || roots.length == 0 || !local.hasDeferredBodies()) {
-			local.analyze(module, token);
-			return;
-		}
-		// Header-only parsing is available only without a previous semantic program. Analysis
-		// commits a separate candidate, so restore the original snapshot even on cancellation.
-		var snapshot = local.compiler.state, previous = snapshot.semanticProgram;
-		snapshot.semanticProgram = null;
-		defer snapshot.semanticProgram = previous;
-		local.analyze(module, token, roots);
+		local.analyzeOpenDocuments(module, token, roots);
 	}
 
 	/** Indexes up to `limit` workspace modules for the editor's own compiler, once it has answered (`answeredService`). */

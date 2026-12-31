@@ -93,6 +93,9 @@ class ModuleState {
 	 */
 	public var deferredBodies:Null<Map<String, Bool>> = null;
 
+	public inline function hasDeferredWork():Bool
+		return headerOnly || deferredBodies != null;
+
 	/** Whether the last analysis that typed the module kept its program with errors, its own or another module's. */
 	public var inFailedProgram:Bool = false;
 

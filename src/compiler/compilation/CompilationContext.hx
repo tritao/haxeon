@@ -57,6 +57,9 @@ class CompilationContext {
 	/** `AnalysisRequest.defersBodies`; set by the analysis that asked. */
 	public var defersBodies = false;
 
+	/** Closed imports may skip parsing bodies until an open document or full analysis requests them. */
+	public var headerOnlyClosedImports = false;
+
 	/** A non-indexing build or strict check can retry with full syntax on a late body request. */
 	public var allowRestoredHeaders = false;
 
