@@ -47,9 +47,10 @@ class Image extends CanvasResource {
 		return Image(made.out_image, width, height, format, filter);
 	}
 
+	#if wasm
 	/**
 	 * An RGBA8 image whose pixels the embedding web page holds in `Module.nkImageSources[source]`, uploaded without a copy
-	 * through the program; see `refresh`. Web only: throws elsewhere.
+	 * through the program; see `refresh`.
 	 */
 	public static function webSource(width:Int, height:Int, source:Int):Image {
 		var made = NativeKitCanvas.nkcanvas_image_create_web_source(width, height, source);
@@ -60,6 +61,7 @@ class Image extends CanvasResource {
 	/** Uploads a `webSource` image's source again when it is next drawn. */
 	public function refresh():Void
 		CanvasResult.check(NativeKitCanvas.nkcanvas_image_invalidate(nativeHandle()), "image.refresh");
+	#end
 
 	/** Synchronously decodes an image file. Use an application worker for blocking I/O. */
 	public static function loadFile(path:String,
