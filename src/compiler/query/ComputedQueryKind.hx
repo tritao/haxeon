@@ -966,10 +966,10 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				return false;
 			known = decodeSlot(slot);
 		}
-		if (known == value)
-			return true;
+		// `==` on the erased `V` is Dynamic equality, which tests the value against every enum of the program in turn: ask `same`,
+		// which is typed and, being reflexive, keeps the same object too.
 		if (known != null)
-			return compare && same(known, value);
+			return compare ? same(known, value) : known == value;
 		var printed = loadedFingerprints.get(slot), fingerprint = this.fingerprint;
 		return printed != null && fingerprint != null && fingerprint(value).compare(printed) == 0;
 	}

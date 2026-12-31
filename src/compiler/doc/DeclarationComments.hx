@@ -6,6 +6,11 @@ import compiler.doc.Documentation.DocumentationComment;
 import compiler.doc.Documentation.DocumentationTools;
 import compiler.syntax.Ast.AstMetadata;
 import compiler.syntax.Ast.AstProgram;
+import compiler.syntax.Ast.AstAbstract;
+import compiler.syntax.Ast.AstClass;
+import compiler.syntax.Ast.AstEnum;
+import compiler.syntax.Ast.AstInterface;
+import compiler.syntax.Ast.AstTypeAlias;
 
 /** Where a member is written. */
 private typedef MemberPlace = {
@@ -34,35 +39,97 @@ class DeclarationComments {
 	final memberPlaces:Map<String, Map<String, MemberPlace>> = [];
 	final scanned:runtime.ObjectMap<SourceFile, Array<DocumentationComment>> = new runtime.ObjectMap();
 
-	public function new(written:AstProgram) {
-		for (decl in written.aliases)
-			places.set(decl.name, {span: decl.span, metadata: decl.metadata, members: switch decl.type {
-				case AnonymousType(fields): () -> [for (field in fields) field.name => placeOf(field.span,
-					field.metadata)];
-				default: noMembers;
-			}
-			});
-		for (decl in written.enums)
-			places.set(decl.name, {
-				span: decl.span,
-				metadata: decl.metadata,
-				members: () -> [for (entry in decl.cases) entry.name => placeOf(entry.span, entry.metadata)]
-			});
-		for (decl in written.abstracts)
-			places.set(decl.name, {span: decl.span, metadata: decl.metadata, members: noMembers});
-		for (decl in written.interfaces)
-			places.set(decl.name, {
-				span: decl.span,
-				metadata: null,
-				members: () -> [for (method in decl.methods) method.name => placeOf(method.span, method.metadata)]
-			});
+	/**
+	 * How many names are looked for in the declarations one by one before all are indexed: a build typing a body or two asks for a
+	 * few, and indexing every declaration of the program costs more than looking.
+	 */
+	static inline final MAX_SCANS = 8;
+
+	final written:AstProgram;
+	var scans = 0;
+	var indexed = false;
+
+	public function new(written:AstProgram)
+		this.written = written;
+
+	/** The place of the type `name`: of two declarations of the name, the one `index` sets last. */
+	function placeNamed(name:String):Null<DeclarationPlace> {
+		var known = places.get(name);
+		if (known != null || indexed)
+			return known;
+		if (++scans > MAX_SCANS) {
+			index();
+			return places.get(name);
+		}
+		var found:Null<DeclarationPlace> = null;
 		for (decl in written.classes)
-			places.set(decl.name, {
-				span: decl.span,
-				metadata: decl.metadata,
-				members: () -> [for (field in decl.fields) field.name => placeOf(field.span, field.metadata)]
-			});
+			if (decl.name == name)
+				found = classPlace(decl);
+		if (found == null)
+			for (decl in written.interfaces)
+				if (decl.name == name)
+					found = interfacePlace(decl);
+		if (found == null)
+			for (decl in written.abstracts)
+				if (decl.name == name)
+					found = abstractPlace(decl);
+		if (found == null)
+			for (decl in written.enums)
+				if (decl.name == name)
+					found = enumPlace(decl);
+		if (found == null)
+			for (decl in written.aliases)
+				if (decl.name == name)
+					found = aliasPlace(decl);
+		if (found != null)
+			places.set(name, found);
+		return found;
 	}
+
+	function index():Void {
+		indexed = true;
+		for (decl in written.aliases)
+			places.set(decl.name, aliasPlace(decl));
+		for (decl in written.enums)
+			places.set(decl.name, enumPlace(decl));
+		for (decl in written.abstracts)
+			places.set(decl.name, abstractPlace(decl));
+		for (decl in written.interfaces)
+			places.set(decl.name, interfacePlace(decl));
+		for (decl in written.classes)
+			places.set(decl.name, classPlace(decl));
+	}
+
+	static function aliasPlace(decl:AstTypeAlias):DeclarationPlace
+		return {span: decl.span, metadata: decl.metadata, members: switch decl.type {
+			case AnonymousType(fields): () -> [for (field in fields) field.name => placeOf(field.span, field.metadata)];
+			default: noMembers;
+		}
+		};
+
+	static function enumPlace(decl:AstEnum):DeclarationPlace
+		return {
+			span: decl.span,
+			metadata: decl.metadata,
+			members: () -> [for (entry in decl.cases) entry.name => placeOf(entry.span, entry.metadata)]
+		};
+
+	static function abstractPlace(decl:AstAbstract):DeclarationPlace
+		return {span: decl.span, metadata: decl.metadata, members: noMembers};
+
+	static function interfacePlace(decl:AstInterface):DeclarationPlace
+		return {
+			span: decl.span,
+			metadata: null,
+			members: () -> [for (method in decl.methods) method.name => placeOf(method.span, method.metadata)]
+		};
+
+	static function classPlace(decl:AstClass):DeclarationPlace
+		return {
+			span: decl.span,
+			metadata: decl.metadata,
+			members: () -> [for (field in decl.fields) field.name => placeOf(field.span, field.metadata)]
+		};
 
 	static function placeOf(span:SourceSpan, metadata:Null<Array<AstMetadata>>):MemberPlace
 		return {span: span, metadata: metadata};
@@ -72,7 +139,7 @@ class DeclarationComments {
 
 	/** The doc comment of the type `name`, which the program holds at `span`. */
 	public function ofType(name:String, span:SourceSpan, metadata:Null<Array<AstMetadata>>):Documentation {
-		var place = places.get(name);
+		var place = placeNamed(name);
 		// A program that loads its modules as they are asked for holds each as it is written now.
 		return place == null ? at(span, metadata) : at(place.span, place.metadata);
 	}
@@ -82,7 +149,7 @@ class DeclarationComments {
 			metadata:Null<Array<AstMetadata>>):Documentation {
 		var members = memberPlaces.get(owner);
 		if (members == null) {
-			var declaration = places.get(owner);
+			var declaration = placeNamed(owner);
 			if (declaration != null)
 				memberPlaces.set(owner, members = declaration.members());
 		}

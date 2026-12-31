@@ -854,6 +854,15 @@ class FrontendIrAssemblyPhase {
 		if (demandReached != null) {
 			var stubsByName = build.demandStubsByName;
 			var cachedNames = build.demandSortedNames;
+			// A body edit reaches the same functions: only those of the modules it changed are looked up again.
+			var again = cachedNames == null ? null : order.reachedAgain(cachedNames, demandStubs, modules, names);
+			if (cachedNames != null && again != null && !context.options.checkReuse) {
+				build.cachedNames = cachedNames;
+				build.cached = again;
+				dropUnusedKeyPathFields(build.typed(), again, modules, names);
+				return;
+			}
+			var reachedNames = cachedNames;
 			if (cachedNames == null) {
 				stubsByName = demandStubs.length == 0 ? null : [
 					for (stub in demandStubs) stub.name => stub
@@ -873,7 +882,16 @@ class FrontendIrAssemblyPhase {
 				var stub = stubsByName == null ? null : stubsByName.get(functionName);
 				cached.push(stub != null ? stub : ownedFunction(build, functionName));
 			}
+			if (again != null) {
+				if (again.length != cached.length)
+					throw new InternalError("--check-reuse: the kept on-demand assembly has another length");
+				for (index in 0...cached.length)
+					if (again[index] != cached[index])
+						throw new InternalError('--check-reuse: the kept on-demand assembly holds another ${cached[index].name}');
+			}
 			order.keep(cached);
+			if (reachedNames != null)
+				order.keepReached(cached, reachedNames, demandStubs, modules, names);
 			build.cached = cached;
 			dropUnusedKeyPathFields(build.typed(), cached, modules, names);
 			return;
