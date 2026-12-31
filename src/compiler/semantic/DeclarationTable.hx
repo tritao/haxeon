@@ -1,5 +1,7 @@
 package compiler.semantic;
 
+import compiler.core.InternalError;
+import compiler.core.OverlayMap;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -14,6 +16,13 @@ import compiler.semantic.DeclarationFacts.FactAspect;
  */
 class DeclarationTable<T> {
 	final entries:Map<String, T>;
+
+	/**
+	 * What `entries` is read through: a snapshot's changes over it (`SemanticProgram.signatures`); null for a table that is
+	 * `entries` alone. A table with one is not written.
+	 */
+	public var overlay:Null<OverlayMap<T>> = null;
+
 	final entriesById:Null<SymbolMap<T>>;
 	final aspect:FactAspect;
 	final presence:FactAspect;
@@ -48,6 +57,21 @@ class DeclarationTable<T> {
 		this.aspect = aspect;
 		this.presence = presence;
 		this.kind = kind;
+	}
+
+	inline function lookup(name:String):Null<T> {
+		var changed = overlay;
+		return changed == null ? entries.get(name) : changed.get(name);
+	}
+
+	inline function contains(name:String):Bool {
+		var changed = overlay;
+		return changed == null ? entries.exists(name) : changed.exists(name);
+	}
+
+	inline function all():Map<String, T> {
+		var changed = overlay;
+		return changed == null ? entries : changed.flattened();
 	}
 
 	/** Fast `SymbolId`-keyed lookup matching `get(id.name())` without hashing or comparing `String`s. */
@@ -142,12 +166,12 @@ class DeclarationTable<T> {
 		var recorder = reads;
 		if (recorder != null && recorder.recording)
 			recorder.read(aspect, name);
-		var found:Null<T> = entries.get(name);
+		var found:Null<T> = lookup(name);
 		if (found == null) {
 			var miss = onMiss;
 			if (miss != null) {
 				miss(name);
-				found = entries.get(name);
+				found = lookup(name);
 			}
 		}
 		return cast found;
@@ -157,12 +181,12 @@ class DeclarationTable<T> {
 		var recorder = reads;
 		if (recorder != null && recorder.recording)
 			recorder.read(presence, name);
-		if (entries.exists(name))
+		if (contains(name))
 			return true;
 		var miss = onMiss;
 		if (miss != null) {
 			miss(name);
-			return entries.exists(name);
+			return contains(name);
 		}
 		return false;
 	}
@@ -175,12 +199,12 @@ class DeclarationTable<T> {
 		var recorder = reads;
 		if (recorder != null && recorder.recording)
 			recorder.read(presence, name);
-		var found:Null<T> = entries.get(name);
+		var found:Null<T> = lookup(name);
 		if (found == null) {
 			var miss = onMiss;
 			if (miss != null) {
 				miss(name);
-				found = entries.get(name);
+				found = lookup(name);
 			}
 		}
 		return cast found;
@@ -204,12 +228,12 @@ class DeclarationTable<T> {
 
 	/** The declaration named `name`, reading nothing. */
 	public function entry(name:String):T {
-		var found:Null<T> = entries.get(name);
+		var found:Null<T> = lookup(name);
 		if (found == null) {
 			var miss = onMiss;
 			if (miss != null) {
 				miss(name);
-				found = entries.get(name);
+				found = lookup(name);
 			}
 		}
 		return cast found;
@@ -217,12 +241,12 @@ class DeclarationTable<T> {
 
 	/** Whether a declaration is named `name`, reading nothing. */
 	public function has(name:String):Bool {
-		if (entries.exists(name))
+		if (contains(name))
 			return true;
 		var miss = onMiss;
 		if (miss != null) {
 			miss(name);
-			return entries.exists(name);
+			return contains(name);
 		}
 		return false;
 	}
@@ -234,14 +258,23 @@ class DeclarationTable<T> {
 		var materializeAll = onReadAll;
 		if (materializeAll != null)
 			materializeAll();
-		return entries;
+		return all();
 	}
 
 	/** The declarations already materialized in this table, without triggering `onReadAll` or recording reads. */
 	public inline function loadedEntries():Map<String, T>
+		return all();
+
+	/**
+	 * `loadedEntries` without the changes of an `overlay`, for a reader that looks declarations up through this table and takes
+	 * the map only to have one: making the changes' copy would cost the whole program.
+	 */
+	public inline function baseEntries():Map<String, T>
 		return entries;
 
 	public inline function set(name:String, value:T):Void {
+		if (overlay != null)
+			throw new InternalError('Declaration "$name" set in a shared table');
 		entries.set(name, value);
 		var byId = entriesById;
 		if (byId != null)
@@ -249,6 +282,8 @@ class DeclarationTable<T> {
 	}
 
 	public inline function remove(name:String):Bool {
+		if (overlay != null)
+			throw new InternalError('Declaration "$name" removed from a shared table');
 		var byId = entriesById;
 		if (byId != null) {
 			var sym = SymbolTable.known(name);
@@ -266,12 +301,13 @@ class DeclarationTable<T> {
 		var materializeAll = onReadAll;
 		if (materializeAll != null)
 			materializeAll();
-		return entries;
+		return all();
 	}
 
 	/** A view over the same immutable `entries` map with its own read recorder, for parallel workers. */
 	public function withReads(reads:Null<DeclarationReads>):DeclarationTable<T> {
 		var made = new DeclarationTable<T>(aspect, presence, kind, entries, false, entriesById);
+		made.overlay = overlay;
 		made.reads = reads;
 		made.onMiss = onMiss;
 		made.onReadAll = onReadAll;
@@ -284,7 +320,7 @@ class DeclarationTable<T> {
 		if (materializeAll != null)
 			materializeAll();
 		var byIdCopy = entriesById == null ? null : entriesById.copy();
-		var made = new DeclarationTable<T>(aspect, presence, kind, entries.copy(), false, byIdCopy);
+		var made = new DeclarationTable<T>(aspect, presence, kind, all().copy(), false, byIdCopy);
 		made.reads = reads;
 		made.onMiss = onMiss;
 		made.onReadAll = onReadAll;

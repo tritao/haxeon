@@ -1,13 +1,14 @@
 package compiler.types.typing;
 
 import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.core.OverlaySymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.core.Symbol.SymbolId;
-import compiler.core.Symbol.SymbolMap;
 import compiler.semantic.TypeStatics;
 import compiler.semantic.ModuleFields;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
@@ -99,22 +100,24 @@ class MemberAccess {
 		return null;
 	}
 
-	static function member<V>(session:TypingSession, table:Map<String, Map<String, V>>, owner:String,
+	static function member<V>(session:TypingSession, table:OverlaySymbolMap<Map<String, V>>, owner:String,
 			name:String):Null<V> {
 		// A lookup of one member reads that member: its signature, which says whether it is there.
 		session.readMember(FactAspect.Signature, owner, name);
-		var members = table.get(owner);
+		var symbol = SymbolTable.known(owner),
+			members = symbol.isNone() ? null : table.get(symbol);
 		if (members == null) {
 			var miss = session.signatures.onMiss;
 			if (miss != null) {
 				miss(owner);
-				members = table.get(owner);
+				symbol = SymbolTable.known(owner);
+				members = symbol.isNone() ? null : table.get(symbol);
 			}
 		}
 		return members == null ? null : members.get(name);
 	}
 
-	static function memberBySymbol<V>(session:TypingSession, table:SymbolMap<Map<String, V>>, ownerName:String,
+	static function memberBySymbol<V>(session:TypingSession, table:OverlaySymbolMap<Map<String, V>>, ownerName:String,
 			ownerSymbol:SymbolId, name:String):Null<V> {
 		session.readMemberBySymbol(FactAspect.Signature, ownerSymbol, name);
 		var members = table.get(ownerSymbol);
@@ -128,7 +131,8 @@ class MemberAccess {
 		return members == null ? null : members.get(name);
 	}
 
-	static inline function memberById<V>(session:TypingSession, table:SymbolMap<Map<String, V>>, owner:DeclarationId,
+	static inline function memberById<V>(session:TypingSession, table:OverlaySymbolMap<Map<String, V>>,
+			owner:DeclarationId,
 			name:String):Null<V>
 		return memberBySymbol(session, table, owner.name, owner.symbol, name);
 
@@ -148,7 +152,7 @@ class MemberAccess {
 	/** `ownMethodInfo` keyed by pre-interned `DeclarationId`. */
 	public static inline function ownMethodInfoById(session:TypingSession, owner:DeclarationId,
 			name:String):Null<SemanticMethodInfo>
-		return memberById(session, session.methodsByOwnerId, owner, name);
+		return memberById(session, session.methodsByOwner, owner, name);
 
 	/**
 	 * The method `name` of `className`: its own, or an instance method of its base classes or (for an interface) its base
@@ -174,7 +178,7 @@ class MemberAccess {
 
 	static function findMethodBySymbol(session:TypingSession, ownerName:String, ownerSymbol:SymbolId,
 			name:String):Null<SemanticMethodInfo> {
-		var info = memberBySymbol(session, session.methodsByOwnerId, ownerName, ownerSymbol, name);
+		var info = memberBySymbol(session, session.methodsByOwner, ownerName, ownerSymbol, name);
 		if (info != null)
 			return info;
 		var classDecl = session.classDecls.headerById(ownerSymbol);

@@ -2,6 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
+import compiler.core.OverlayMap;
 import compiler.query.NarrowColumn;
 import compiler.query.QueryStore.StoredQueries;
 import runtime.NumberText;
@@ -207,10 +208,119 @@ class ServerBodyEditWarmMain {
 			keepsHelpersAfterAnalysis(check, failures);
 			keepsPurityAfterAnalysis(check, failures);
 			keepsLibraryReachAfterAnalysis(check, failures);
+			manyBodyEdits(check, failures);
 		}
 		if (failures.length > 0)
 			throw failures.join("\n");
 		println("OK");
+	}
+
+	/**
+	 * More distinct body edits than a program's signature tables take over their shared base (`OverlayMap.MAX_DELTA`), so that
+	 * they are folded into a new one on the way, with a build that fails over such a change and edits taken back. The entry
+	 * module's generic types are what retention keeps while the same module is typed again and again, which one of its edits
+	 * adds to and takes from. The program of the first build keeps its own tables throughout.
+	 */
+	static function manyBodyEdits(check:Bool, failures:Array<String>):Void {
+		var count = OverlayMap.MAX_DELTA + 6,
+			bodies = [for (index in 0...count) 'return seed + $index;'],
+			extra = "";
+		// A module each: an edit types its module's functions again, so it changes one entry of the tables.
+		function many(index:Int):String
+			return 'class Many$index { public static function f(seed:Int):Int { ${bodies[index]} } }';
+		function user():String
+			return "class User { public static function run(seed:Int):Int { var box = new Box<String>('a'); " + extra
+				+ "return box.get().byteLength() + seed; } }";
+		var calls = [for (index in 0...count) 'total += Many$index.f(1);'].join(" "),
+			files = [
+				"Main.hx" => "class Main { static function main():Int { var total = User.run(1) + Keeper.run(); "
+					+ calls
+					+ " return total; } }",
+				"User.hx" => user(),
+				"Keeper.hx" => "class Keeper { public static function run():Int return new Box<Int>(2).get(); }",
+				"Box.hx" => BOX
+			];
+		for (index in 0...count)
+			files.set('Many$index.hx', many(index));
+		var session = compilerOf(files, check);
+
+		function label(name:String):String
+			return 'many edits, $name' + (check ? ", checked" : "");
+
+		function change(path:String, text:String):Void {
+			files.set(path, text);
+			session.update(path, text);
+		}
+
+		function edit(index:Int, body:String):Void {
+			bodies[index] = body;
+			change('Many$index.hx', many(index));
+		}
+
+		// The session's build, compared with a fresh compiler's when `compare`.
+		function build(name:String, compare:Bool):Void {
+			try {
+				var warm = session.compile("Main");
+				if (compare && bytes(warm).compare(bytes(compilerOf(files, false).compile("Main"))) != 0)
+					failures.push(label(name) + ": the warm module differs from a fresh one");
+			} catch (error:Dynamic)
+				failures.push(label(name) + ": " + ValueText.of(error));
+		}
+
+		build("the first build", true);
+		var first = session.state.semanticProgram;
+		if (first == null) {
+			failures.push(label("the first build") + ": no program");
+			return;
+		}
+		var original = first.signatures.get("Many0.f"), layered = false, folded = false;
+		for (index in 0...count) {
+			edit(index, 'return seed + ${index + 100};');
+			// Every build where the tables are folded, and some on either side.
+			build('body $index',
+				index % 8 == 0 || (index >= OverlayMap.MAX_DELTA - 2 && index <= OverlayMap.MAX_DELTA + 2));
+			var current = session.state.semanticProgram;
+			if (current != null) {
+				if (current.signatures.delta != null)
+					layered = true;
+				else if (layered)
+					folded = true;
+			}
+		}
+		if (!layered || !folded)
+			failures.push(label("the body edits") + ": the signature tables were not layered and folded");
+
+		edit(1, "return missing;");
+		var failed = false;
+		try
+			session.compile("Main")
+		catch (error:Dynamic)
+			failed = true;
+		if (!failed)
+			failures.push(label("an unknown name") + ": compiled");
+		edit(1, "return seed * 3;");
+		build("fixed after the failure", true);
+		edit(1, "return seed + 101;");
+		build("a body taken back", true);
+		for (index in 0...count)
+			edit(index, 'return seed + $index;');
+		build("every body taken back", true);
+
+		for (step in [
+			{name: "a specialization more", extra: "var more = new Box<Float>(1.5); "},
+			{name: "the module typed again", extra: "var more = new Box<Float>(2.5); "},
+			{name: "the specialization another module keeps", extra: "var more = new Box<Int>(3); "},
+			{name: "it is gone", extra: ""},
+			{name: "a specialization again", extra: "var more = new Box<Bool>(true); "},
+			{name: "and gone again", extra: ""}
+		]) {
+			extra = step.extra;
+			change("User.hx", user());
+			build(step.name, true);
+		}
+
+		if (first.signatures.get("Many0.f") != original || first.signatures.delta != null)
+			failures.push(label("the first program") + ": its signature table changed");
 	}
 
 	static function interactions(check:Bool, failures:Array<String>):Void {

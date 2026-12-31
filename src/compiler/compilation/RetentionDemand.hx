@@ -1,5 +1,6 @@
 package compiler.compilation;
 
+import compiler.core.Symbol.SymbolMap;
 import compiler.compilation.ModuleFunctionEdges.RetentionEntry;
 import compiler.core.InternalError;
 import compiler.core.Maps;
@@ -37,15 +38,44 @@ class RetentionScan {
 }
 
 /**
+ * The demand of every module but the `leftOut` ones: what the other modules' roots retain and reach, drained. Demand only
+ * grows with more roots and members, so adding the left out modules' to it gives what draining everything at once does, while
+ * no other module is indexed again. A build leaves out the modules it types functions of again.
+ */
+typedef RetentionBaseline = {
+	final leftOut:SymbolMap<Bool>;
+	final classes:Map<String, Bool>;
+	final enums:Map<String, Bool>;
+	final reached:Map<Int, Bool>;
+
+	/** The units whose records the drain left for `resume` to follow. */
+	final deferred:Array<String>;
+}
+
+/**
  * Generated types needed by code retained from the previous build. Both the module index and
  * the full scan supply roots and member lookups. Each reached unit is queued once, before
  * following its requests, so recursive calls cannot keep an unrooted cycle alive.
  */
 class RetentionDemand {
 	final facts:DeclarationFacts;
-	public final classes:Map<String, Bool> = [];
-	public final enums:Map<String, Bool> = [];
-	final reached:Map<Int, Bool> = [];
+	public var classes(default, null):Map<String, Bool> = [];
+	public var enums(default, null):Map<String, Bool> = [];
+	var reached:Map<Int, Bool> = [];
+
+	/** Whether each set is still the one `resume` was given, which is copied before this demand adds to it. */
+	var sharedClasses = false;
+
+	var sharedEnums = false;
+	var sharedReached = false;
+
+	/**
+	 * Null to follow every unit's record. Otherwise the modules whose records to follow: the units of any other, and the units
+	 * without a record, are noted in `deferred` for a later demand to follow.
+	 */
+	var follows:Null<(String) -> Bool> = null;
+
+	final deferred:Array<String> = [];
 	final units:Array<Int> = [];
 	final owners:Array<String> = [];
 	final helpers:Array<String> = [];
@@ -54,8 +84,49 @@ class RetentionDemand {
 	public function new(facts:DeclarationFacts)
 		this.facts = facts;
 
+	/**
+	 * A demand of everything `baseline` does not depend on: what it retained and reached, already drained. It takes more
+	 * without changing `baseline`.
+	 */
+	public function resume(baseline:RetentionBaseline):Void {
+		classes = baseline.classes;
+		enums = baseline.enums;
+		reached = baseline.reached;
+		sharedClasses = true;
+		sharedEnums = true;
+		sharedReached = true;
+		for (name in baseline.deferred)
+			follow(facts.existing(FactAspect.Unit, name), name);
+	}
+
+	/** Makes a fresh demand a baseline's: it follows only the records of `modules`, to be `drained` for `resume`. */
+	public function followOnly(@:escaping modules:(String) -> Bool):Void
+		follows = modules;
+
+	public function drained(leftOut:SymbolMap<Bool>):RetentionBaseline
+		return {
+			leftOut: leftOut,
+			classes: classes,
+			enums: enums,
+			reached: reached,
+			deferred: deferred
+		};
+
+	public inline function retainsClass(name:String):Bool
+		return classes.exists(name);
+
+	public inline function retainsEnum(name:String):Bool
+		return enums.exists(name);
+
+	public inline function reaches(id:Int):Bool
+		return reached.exists(id);
+
 	public function retain(name:String):Void {
 		if (!classes.exists(name)) {
+			if (sharedClasses) {
+				classes = classes.copy();
+				sharedClasses = false;
+			}
 			classes.set(name, true);
 			owners.push(name);
 		}
@@ -63,6 +134,10 @@ class RetentionDemand {
 
 	public function retainEnum(name:String):Void {
 		if (!enums.exists(name)) {
+			if (sharedEnums) {
+				enums = enums.copy();
+				sharedEnums = false;
+			}
 			enums.set(name, true);
 			helpers.push(name);
 		}
@@ -70,6 +145,10 @@ class RetentionDemand {
 
 	public function request(id:Int):Void {
 		if (!reached.exists(id)) {
+			if (sharedReached) {
+				reached = reached.copy();
+				sharedReached = false;
+			}
 			reached.set(id, true);
 			units.push(id);
 		}
@@ -82,8 +161,13 @@ class RetentionDemand {
 				request(id);
 	}
 
-	function fromUnit(name:String):Void
-		requests(facts.unitRecord(facts.existing(FactAspect.Unit, name)));
+	function follow(id:Int, name:String):Void {
+		var record = id < 0 ? null : facts.unitRecord(id), only = follows;
+		if (only != null && (record == null || !only(record.module)))
+			deferred.push(name);
+		else
+			requests(record);
+	}
 
 	public function drain(known:Map<String, Bool>, knownEnums:Map<String, Bool>,
 			members:(RetentionGroup, String, Array<RetentionEntry>) -> Void):Void {
@@ -91,13 +175,13 @@ class RetentionDemand {
 			var id = units.pop();
 			if (id != null) {
 				members(Specialization, facts.name(id), entries);
-				requests(facts.unitRecord(id));
+				follow(id, facts.name(id));
 				continue;
 			}
 			var owner = owners.pop();
 			if (owner != null) {
 				members(Owner, owner, entries);
-				fromUnit(owner);
+				follow(facts.existing(FactAspect.Unit, owner), owner);
 				continue;
 			}
 			var en = helpers.pop();
@@ -110,7 +194,7 @@ class RetentionDemand {
 				break;
 			// A specialized owner's method contributes calls only once its owner is retained.
 			if (entry.owner != null)
-				fromUnit(entry.name);
+				follow(facts.existing(FactAspect.Unit, entry.name), entry.name);
 			var named = entry.mentions;
 			if (named == null)
 				continue;

@@ -1,7 +1,8 @@
 package compiler.semantic;
 
 import compiler.core.InternalError;
-import compiler.core.QualifiedName;
+import compiler.core.OverlayMap;
+import compiler.core.OverlaySymbolMap;
 import compiler.core.Source.SourceSpan;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
@@ -45,6 +46,22 @@ typedef SemanticMethodInfo = {
 	final signature:AstFunction;
 }
 
+/** The signature and method tables of a `SemanticProgram`. */
+private typedef SemanticTables = {
+	final signatures:OverlayMap<AstFunction>;
+	final methodInfo:OverlayMap<SemanticMethodInfo>;
+	final signaturesByOwner:OverlaySymbolMap<Map<String, AstFunction>>;
+	final methodsByOwner:OverlaySymbolMap<Map<String, SemanticMethodInfo>>;
+}
+
+/** Entries to set in a `SemanticProgram`'s tables, or with a null value to remove. */
+private typedef TableChanges = {
+	final signatures:Map<String, Null<AstFunction>>;
+	final methodInfo:Map<String, Null<SemanticMethodInfo>>;
+	final signaturesByOwner:SymbolMap<Null<Map<String, AstFunction>>>;
+	final methodsByOwner:SymbolMap<Null<Map<String, SemanticMethodInfo>>>;
+}
+
 /** Validated global semantic facts for one canonical, assembled program. */
 class SemanticProgram {
 	/** How many classes `patchClasses` patches without asking how large a part of the program they are. */
@@ -63,17 +80,15 @@ class SemanticProgram {
 	public final declarations:DeclarationIndex;
 	public var declarationsRevision(default, null):Int;
 	public final relations:TypeRelations;
-	public final signatures:Map<String, AstFunction>;
-	public final methodInfo:Map<String, SemanticMethodInfo>;
+	/**
+	 * The function signatures and method metadata by qualified name, and by owner then member name. A program made from this one
+	 * (`replaceBodies`, `patchClasses`) shares all of each but what it changed (`OverlayMap`), so no program's tables change.
+	 */
+	public var signatures(default, null):OverlayMap<AstFunction>;
 
-	/** `signatures` and `methodInfo` by owner, then member name (`QualifiedName.byOwner`). */
-	public final signaturesByOwner:Map<String, Map<String, AstFunction>>;
-
-	public final signaturesByOwnerId:SymbolMap<Map<String, AstFunction>>;
-
-	public final methodsByOwner:Map<String, Map<String, SemanticMethodInfo>>;
-
-	public final methodsByOwnerId:SymbolMap<Map<String, SemanticMethodInfo>>;
+	public var methodInfo(default, null):OverlayMap<SemanticMethodInfo>;
+	public var signaturesByOwner(default, null):OverlaySymbolMap<Map<String, AstFunction>>;
+	public var methodsByOwner(default, null):OverlaySymbolMap<Map<String, SemanticMethodInfo>>;
 	public final lifecycle:DeclarationLifecycle;
 	public final lifecycleMetrics:SemanticLifecycleMetrics;
 
@@ -215,7 +230,7 @@ class SemanticProgram {
 			lifecycle.advanceAll(SignatureTyped);
 			signaturesAt = Clock.unixTime() * 1000.0;
 		}
-		var result = new SemanticProgram(inferred, declarations, null, null, null, lifecycle, {
+		var result = new SemanticProgram(inferred, declarations, null, null, lifecycle, {
 			declarationMs: declaredAt - started,
 			shapeConnectionMs: shapesAt - declaredAt,
 			signatureTypingMs: signaturesAt - shapesAt
@@ -248,7 +263,7 @@ class SemanticProgram {
 		declarations.bindMaterializer(onMiss, onAll);
 		var declaredAt = Clock.unixTime() * 1000.0;
 		var lifecycle = new DeclarationLifecycle(declarations, SignatureTyped);
-		var result = new SemanticProgram(inferred, declarations, null, null, null, lifecycle, {
+		var result = new SemanticProgram(inferred, declarations, null, null, lifecycle, {
 			declarationMs: declaredAt - started,
 			shapeConnectionMs: 0.0,
 			signatureTypingMs: 0.0
@@ -292,8 +307,9 @@ class SemanticProgram {
 		if (inferredDims != null && targetDims != null)
 			for (dim in inferredDims)
 				targetDims.push(dim);
-		fillSignatures(inferred.interfaces, inferred.classes, inferred.abstracts, inferred.functions, signatures,
-			methodInfo, signaturesByOwner, signaturesByOwnerId, methodsByOwner, methodsByOwnerId);
+		// Declarations no program had: written under the tables' own entries, where the session typing against them finds them.
+		fillSignatures(inferred.interfaces, inferred.classes, inferred.abstracts, inferred.functions, signatures.base,
+			methodInfo.base, signaturesByOwner.base, methodsByOwner.base);
 		for (name => group in LifetimeGroups.of(inferred))
 			lifetimeGroups.set(name, group);
 		positions = null;
@@ -368,48 +384,7 @@ class SemanticProgram {
 				throw error;
 			}
 		declarations.bindTolerated(null, null);
-		var nextSignatures = signatures.copy(),
-			nextMethodInfo = methodInfo.copy(),
-			nextSignaturesByOwner = signaturesByOwner.copy(),
-			nextSignaturesByOwnerId = signaturesByOwnerId.copy(),
-			nextMethodsByOwner = methodsByOwner.copy(),
-			nextMethodsByOwnerId = methodsByOwnerId.copy();
-		for (p in patches) {
-			var prev = p.prev, next = p.next, owner = next.name, ownerSym = SymbolTable.intern(owner);
-			for (method in prev.methods) {
-				var qn = owner + "." + method.name;
-				nextSignatures.remove(qn);
-				nextMethodInfo.remove(qn);
-			}
-			if (next.methods.length == 0) {
-				nextSignaturesByOwner.remove(owner);
-				nextSignaturesByOwnerId.remove(ownerSym);
-				nextMethodsByOwner.remove(owner);
-				nextMethodsByOwnerId.remove(ownerSym);
-			} else {
-				var sigMembers:Map<String, AstFunction> = [],
-					infoMembers:Map<String, SemanticMethodInfo> = [];
-				for (method in next.methods) {
-					var qn = owner + "." + method.name;
-					nextSignatures.set(qn, method);
-					sigMembers.set(method.name, method);
-					var info:SemanticMethodInfo = {
-						owner: owner,
-						ownerSymbol: ownerSym,
-						isStatic: method.isStatic,
-						isConstructor: method.name == "new",
-						qualifiedName: qn,
-						signature: method
-					};
-					nextMethodInfo.set(qn, info);
-					infoMembers.set(method.name, info);
-				}
-				nextSignaturesByOwner.set(owner, sigMembers);
-				nextSignaturesByOwnerId.set(ownerSym, sigMembers);
-				nextMethodsByOwner.set(owner, infoMembers);
-				nextMethodsByOwnerId.set(ownerSym, infoMembers);
-			}
-		}
+		var changes = tableChanges(patches);
 		var nextProgram:AstProgram = {
 			packageName: program.packageName,
 			imports: program.imports,
@@ -422,13 +397,16 @@ class SemanticProgram {
 			classes: nextClasses,
 			functions: program.functions
 		};
-		var next = new SemanticProgram(nextProgram, declarations, nextSignatures, nextMethodInfo, relations,
-			lifecycle.restarted(SignatureTyped), {
-				declarationMs: 0.0,
-				shapeConnectionMs: 0.0,
-				signatureTypingMs: 0.0
-			}, nextSignaturesByOwner, nextMethodsByOwner, nextSignaturesByOwnerId, nextMethodsByOwnerId,
-			lifetimeGroups);
+		var next = new SemanticProgram(nextProgram, declarations, {
+			signatures: signatures.updated(changes.signatures),
+			methodInfo: methodInfo.updated(changes.methodInfo),
+			signaturesByOwner: signaturesByOwner.updated(changes.signaturesByOwner),
+			methodsByOwner: methodsByOwner.updated(changes.methodsByOwner)
+		}, relations, lifecycle.restarted(SignatureTyped), {
+			declarationMs: 0.0,
+			shapeConnectionMs: 0.0,
+			signatureTypingMs: 0.0
+		}, lifetimeGroups);
 		next.classSources = nextClassSources;
 		next.written = current;
 		next.positions = positions;
@@ -448,6 +426,12 @@ class SemanticProgram {
 			rollback: patchedIndex.rollback,
 			commit: patchedIndex.commit
 		};
+	}
+
+	/** The signatures of `owner`'s members by member name, or null when it has none. */
+	public function ownerSignatures(owner:String):Null<Map<String, AstFunction>> {
+		var id = SymbolTable.known(owner);
+		return id.isNone() ? null : signaturesByOwner.get(id);
 	}
 
 	/** Position of class `name` in `program.classes`, or null if absent. */
@@ -472,7 +456,8 @@ class SemanticProgram {
 
 	/**
 	 * Patches a small set of classes in place on this `SemanticProgram` and its `DeclarationIndex` without copying
-	 * the program-wide signature/method maps or re-checking unrelated classes. Restores every mutated table on error.
+	 * the program or re-checking unrelated classes. This program takes new signature and method tables, leaving those other
+	 * programs share as they were.
 	 */
 	public function patchClassesInPlace(patches:Array<{index:Int, prev:AstClass, next:AstClass, raw:AstClass}>,
 			checks:Null<compiler.types.DeclarationIndex.RecordedChecks>):Null<{
@@ -499,34 +484,19 @@ class SemanticProgram {
 			indexPatches.push({prev: p.prev, next: p.next});
 			onlyCheck.push(p.next);
 		}
-		var savedBackups:Array<{
-			index:Int,
-			prev:AstClass,
-			next:AstClass,
-			prevSource:Null<AstClass>,
-			owner:String,
-			ownerSym:SymbolId,
-			prevSigMembers:Null<Map<String, AstFunction>>,
-			prevInfoMembers:Null<Map<String, SemanticMethodInfo>>
-		}> = [];
 		var prevDeclRev = declarationsRevision,
 			prevParallel = parallelSafetyMetadata,
 			prevDemand = demandDeclarations,
 			prevNativeAnn = hasNativeAnnotations,
-			prevPurityTables = fastPurityTables;
-		for (p in patches) {
-			var owner = p.prev.name, ownerSym = SymbolTable.intern(owner);
-			savedBackups.push({
-				index: p.index,
-				prev: p.prev,
-				next: p.next,
-				prevSource: p.index < classSources.length ? classSources[p.index] : null,
-				owner: owner,
-				ownerSym: ownerSym,
-				prevSigMembers: signaturesByOwner.get(owner),
-				prevInfoMembers: methodsByOwner.get(owner)
-			});
-		}
+			prevPurityTables = fastPurityTables,
+			prevSignatures = signatures,
+			prevMethodInfo = methodInfo,
+			prevSignaturesByOwner = signaturesByOwner,
+			prevMethodsByOwner = methodsByOwner;
+		var prevSources:Array<Null<AstClass>> = [
+			for (p in patches)
+				p.index < classSources.length ? classSources[p.index] : null
+		];
 		var patchTolerated:Null<Array<compiler.core.Diagnostic>> = tolerated == null ? null : [],
 			patchToleratedIn:Null<Array<Null<String>>> = tolerated == null ? null : [];
 		declarations.tolerateUnresolvedReadOnly = false;
@@ -545,48 +515,19 @@ class SemanticProgram {
 			return null;
 		}
 
-		// Mutate program.classes, classSources, and signature tables in place for ONLY the patched classes.
+		// Mutate program.classes and classSources in place for ONLY the patched classes.
 		var methodsUnchanged = sameMethodsAcrossPatches(patches);
 		while (classSources.length < program.classes.length)
 			classSources.push(null);
 		for (p in patches) {
 			program.classes[p.index] = p.next;
 			classSources[p.index] = p.raw;
-			var prev = p.prev, next = p.next, owner = next.name, ownerSym = SymbolTable.intern(owner);
-			for (method in prev.methods) {
-				var qn = owner + "." + method.name;
-				signatures.remove(qn);
-				methodInfo.remove(qn);
-			}
-			if (next.methods.length == 0) {
-				signaturesByOwner.remove(owner);
-				signaturesByOwnerId.remove(ownerSym);
-				methodsByOwner.remove(owner);
-				methodsByOwnerId.remove(ownerSym);
-			} else {
-				var sigMembers:Map<String, AstFunction> = [],
-					infoMembers:Map<String, SemanticMethodInfo> = [];
-				for (method in next.methods) {
-					var qn = owner + "." + method.name;
-					signatures.set(qn, method);
-					sigMembers.set(method.name, method);
-					var info:SemanticMethodInfo = {
-						owner: owner,
-						ownerSymbol: ownerSym,
-						isStatic: method.isStatic,
-						isConstructor: method.name == "new",
-						qualifiedName: qn,
-						signature: method
-					};
-					methodInfo.set(qn, info);
-					infoMembers.set(method.name, info);
-				}
-				signaturesByOwner.set(owner, sigMembers);
-				signaturesByOwnerId.set(ownerSym, sigMembers);
-				methodsByOwner.set(owner, infoMembers);
-				methodsByOwnerId.set(ownerSym, infoMembers);
-			}
 		}
+		var changes = tableChanges(patches);
+		signatures = signatures.updated(changes.signatures);
+		methodInfo = methodInfo.updated(changes.methodInfo);
+		signaturesByOwner = signaturesByOwner.updated(changes.signaturesByOwner);
+		methodsByOwner = methodsByOwner.updated(changes.methodsByOwner);
 		declarationsRevision = declarations.revision;
 		if (hasParallelMeta)
 			parallelSafetyMetadata = null;
@@ -606,35 +547,16 @@ class SemanticProgram {
 
 		function rollback():Void {
 			patchedIndex.rollback();
-			for (b in savedBackups) {
-				program.classes[b.index] = b.prev;
-				if (b.index < classSources.length)
-					classSources[b.index] = b.prevSource;
-				for (method in b.next.methods) {
-					var qn = b.owner + "." + method.name;
-					signatures.remove(qn);
-					methodInfo.remove(qn);
-				}
-				var prevSigs = b.prevSigMembers, prevInfos = b.prevInfoMembers;
-				if (prevSigs != null) {
-					signaturesByOwner.set(b.owner, prevSigs);
-					signaturesByOwnerId.set(b.ownerSym, prevSigs);
-					for (name => m in prevSigs)
-						signatures.set(b.owner + "." + name, m);
-				} else {
-					signaturesByOwner.remove(b.owner);
-					signaturesByOwnerId.remove(b.ownerSym);
-				}
-				if (prevInfos != null) {
-					methodsByOwner.set(b.owner, prevInfos);
-					methodsByOwnerId.set(b.ownerSym, prevInfos);
-					for (name => info in prevInfos)
-						methodInfo.set(b.owner + "." + name, info);
-				} else {
-					methodsByOwner.remove(b.owner);
-					methodsByOwnerId.remove(b.ownerSym);
-				}
+			for (index in 0...patches.length) {
+				var p = patches[index];
+				program.classes[p.index] = p.prev;
+				if (p.index < classSources.length)
+					classSources[p.index] = prevSources[index];
 			}
+			signatures = prevSignatures;
+			methodInfo = prevMethodInfo;
+			signaturesByOwner = prevSignaturesByOwner;
+			methodsByOwner = prevMethodsByOwner;
 			declarationsRevision = prevDeclRev;
 			parallelSafetyMetadata = prevParallel;
 			demandDeclarations = prevDemand;
@@ -644,6 +566,52 @@ class SemanticProgram {
 		return {
 			rollback: rollback,
 			commit: patchedIndex.commit
+		};
+	}
+
+	/** What patching each class of `patches` changes in the signature and method tables: a null value removes the entry. */
+	static function tableChanges(patches:Array<{index:Int, prev:AstClass, next:AstClass, raw:AstClass}>):TableChanges {
+		var signatures:Map<String, Null<AstFunction>> = [],
+			methodInfo:Map<String, Null<SemanticMethodInfo>> = [],
+			signaturesByOwner = new SymbolMap<Null<Map<String, AstFunction>>>(),
+			methodsByOwner = new SymbolMap<Null<Map<String, SemanticMethodInfo>>>();
+		for (p in patches) {
+			var prev = p.prev, next = p.next, owner = next.name, ownerSym = SymbolTable.intern(owner);
+			for (method in prev.methods) {
+				var qn = owner + "." + method.name;
+				signatures.set(qn, null);
+				methodInfo.set(qn, null);
+			}
+			var sigMembers:Null<Map<String, AstFunction>> = null,
+				infoMembers:Null<Map<String, SemanticMethodInfo>> = null;
+			if (next.methods.length > 0) {
+				var members:Map<String, AstFunction> = [], infos:Map<String, SemanticMethodInfo> = [];
+				for (method in next.methods) {
+					var qn = owner + "." + method.name;
+					var info:SemanticMethodInfo = {
+						owner: owner,
+						ownerSymbol: ownerSym,
+						isStatic: method.isStatic,
+						isConstructor: method.name == "new",
+						qualifiedName: qn,
+						signature: method
+					};
+					signatures.set(qn, method);
+					methodInfo.set(qn, info);
+					members.set(method.name, method);
+					infos.set(method.name, info);
+				}
+				sigMembers = members;
+				infoMembers = infos;
+			}
+			signaturesByOwner.set(ownerSym, sigMembers);
+			methodsByOwner.set(ownerSym, infoMembers);
+		}
+		return {
+			signatures: signatures,
+			methodInfo: methodInfo,
+			signaturesByOwner: signaturesByOwner,
+			methodsByOwner: methodsByOwner
 		};
 	}
 
@@ -775,19 +743,33 @@ class SemanticProgram {
 				selectedAbstracts.set(info.ownerSymbol, true);
 		}
 		if (selectsFunctions) {
-			var currentByName = new SymbolMap<AstFunction>();
-			for (fn in current.functions)
-				currentByName.set(SymbolTable.intern(fn.name), fn);
-			functions = [for (fn in program.functions) {
-				var fnId = SymbolTable.known(fn.name);
-				var replacement = fnId.isNone() ? null : currentByName.get(fnId);
-				if (selected.exists(fn.name) && replacement != null) {
-					var next = withBody(fn, replacement);
-					changedSignatures.push({name: fn.name, fn: next});
-					declarations.declaredTypes.forgetFunction(fn);
-					next;
-				} else fn;
-			}];
+			// The current functions are in the validated program's order too: one not at its position is looked up by name.
+			var currentByName:Null<SymbolMap<AstFunction>> = null;
+			for (index in 0...program.functions.length) {
+				var fn = program.functions[index];
+				if (!selected.exists(fn.name))
+					continue;
+				var replacement:Null<AstFunction> = index < current.functions.length ? current.functions[index] : null;
+				if (replacement == null || replacement.name != fn.name) {
+					var map = currentByName;
+					if (map == null) {
+						map = new SymbolMap<AstFunction>();
+						for (made in current.functions)
+							map.set(SymbolTable.intern(made.name), made);
+						currentByName = map;
+					}
+					var id = SymbolTable.known(fn.name);
+					replacement = id.isNone() ? null : map.get(id);
+				}
+				if (replacement == null)
+					continue;
+				if (functions == program.functions)
+					functions = program.functions.copy();
+				var next = withBody(fn, replacement);
+				functions[index] = next;
+				changedSignatures.push({name: fn.name, fn: next});
+				declarations.declaredTypes.forgetFunction(fn);
+			}
 		}
 		// The current classes are in the validated program's order (`SemanticAssembly`, `InterfaceFieldAccessors.withAccessors`); a
 		// class not found at its position is looked up by name.
@@ -869,12 +851,21 @@ class SemanticProgram {
 		// The enums are the current program's: those made again are other objects than the ones this program resolved.
 		var replacedEnums:Map<String, Bool> = [];
 		if (current.enums != program.enums) {
-			var currentEnums = new SymbolMap<compiler.syntax.Ast.AstEnum>();
-			for (decl in current.enums)
-				currentEnums.set(SymbolTable.intern(decl.name), decl);
-			for (decl in program.enums) {
+			// Only an enum that is another object at its position is looked up by name.
+			var currentEnums:Null<SymbolMap<compiler.syntax.Ast.AstEnum>> = null;
+			for (index in 0...program.enums.length) {
+				var decl = program.enums[index];
+				if (index < current.enums.length && current.enums[index] == decl)
+					continue;
+				var map = currentEnums;
+				if (map == null) {
+					map = new SymbolMap<compiler.syntax.Ast.AstEnum>();
+					for (made in current.enums)
+						map.set(SymbolTable.intern(made.name), made);
+					currentEnums = map;
+				}
 				var declId = SymbolTable.known(decl.name),
-					replacement = declId.isNone() ? null : currentEnums.get(declId);
+					replacement = declId.isNone() ? null : map.get(declId);
 				if (replacement != null && replacement != decl) {
 					declarations.declaredTypes.forgetEnum(decl);
 					declarations.enums.set(decl.name, replacement);
@@ -882,76 +873,68 @@ class SemanticProgram {
 				}
 			}
 		}
-		var nextSignatures = signatures,
-			nextMethodInfo = methodInfo,
-			nextSignaturesByOwner = signaturesByOwner,
-			nextSignaturesByOwnerId = signaturesByOwnerId,
-			nextMethodsByOwner = methodsByOwner,
-			nextMethodsByOwnerId = methodsByOwnerId;
 		for (changed in changedSignatures) {
 			var previous = signatures.get(changed.name);
 			if (previous != null && previous != changed.fn)
 				declarations.declaredTypes.forgetFunction(previous);
 		}
-		if (changedSignatures.length > 0) {
-			nextSignatures = signatures.copy();
-			nextMethodInfo = methodInfo.copy();
-			nextSignaturesByOwner = signaturesByOwner.copy();
-			nextSignaturesByOwnerId = signaturesByOwnerId.copy();
-			nextMethodsByOwner = methodsByOwner.copy();
-			nextMethodsByOwnerId = methodsByOwnerId.copy();
-			var copiedSigOwners = new SymbolMap<Bool>(),
-				copiedMethodOwners = new SymbolMap<Bool>();
-			for (changed in changedSignatures) {
-				nextSignatures.set(changed.name, changed.fn);
-				var prevInfo = methodInfo.get(changed.name);
-				var updatedInfo:Null<SemanticMethodInfo> = prevInfo == null ? null : {
-					owner: prevInfo.owner,
-					ownerSymbol: prevInfo.ownerSymbol,
-					isStatic: prevInfo.isStatic,
-					isConstructor: prevInfo.isConstructor,
-					qualifiedName: prevInfo.qualifiedName,
-					signature: changed.fn
-				};
-				if (updatedInfo != null)
-					nextMethodInfo.set(changed.name, updatedInfo);
-				var separator = changed.name.findLast(".");
-				if (separator == null)
-					continue;
-				var owner = changed.name.slice(changed.name.startIndex(), separator),
-					ownerSym = updatedInfo != null ? updatedInfo.ownerSymbol : SymbolTable.intern(owner),
-					memberName = changed.name.slice(changed.name.indexAfter(separator)),
-					members = nextSignaturesByOwnerId.get(ownerSym);
-				if (members != null) {
-					if (!copiedSigOwners.exists(ownerSym)) {
-						members = members.copy();
-						nextSignaturesByOwner.set(owner, members);
-						nextSignaturesByOwnerId.set(ownerSym, members);
-						copiedSigOwners.set(ownerSym, true);
-					}
-					members.set(memberName, changed.fn);
-				}
-				if (updatedInfo != null) {
-					var methodMembers = nextMethodsByOwnerId.get(ownerSym);
-					if (methodMembers != null) {
-						if (!copiedMethodOwners.exists(ownerSym)) {
-							methodMembers = methodMembers.copy();
-							nextMethodsByOwner.set(owner, methodMembers);
-							nextMethodsByOwnerId.set(ownerSym, methodMembers);
-							copiedMethodOwners.set(ownerSym, true);
-						}
-						methodMembers.set(memberName, updatedInfo);
-					}
+		// Only the entries of the changed functions, and the member maps of their owners, are made again.
+		var signatureChanges:Map<String, Null<AstFunction>> = [],
+			infoChanges:Map<String, Null<SemanticMethodInfo>> = [],
+			ownerSignatureChanges = new SymbolMap<Null<Map<String, AstFunction>>>(),
+			ownerMethodChanges = new SymbolMap<Null<Map<String, SemanticMethodInfo>>>();
+		for (changed in changedSignatures) {
+			signatureChanges.set(changed.name, changed.fn);
+			var prevInfo = methodInfo.get(changed.name);
+			var updatedInfo:Null<SemanticMethodInfo> = prevInfo == null ? null : {
+				owner: prevInfo.owner,
+				ownerSymbol: prevInfo.ownerSymbol,
+				isStatic: prevInfo.isStatic,
+				isConstructor: prevInfo.isConstructor,
+				qualifiedName: prevInfo.qualifiedName,
+				signature: changed.fn
+			};
+			if (updatedInfo != null)
+				infoChanges.set(changed.name, updatedInfo);
+			var separator = changed.name.findLast(".");
+			if (separator == null)
+				continue;
+			var owner = changed.name.slice(changed.name.startIndex(), separator),
+				ownerSym = updatedInfo != null ? updatedInfo.ownerSymbol : SymbolTable.intern(owner),
+				memberName = changed.name.slice(changed.name.indexAfter(separator)),
+				members = ownerSignatureChanges.get(ownerSym);
+			if (members == null) {
+				var shared = signaturesByOwner.get(ownerSym);
+				if (shared != null) {
+					members = shared.copy();
+					ownerSignatureChanges.set(ownerSym, members);
 				}
 			}
+			if (members != null)
+				members.set(memberName, changed.fn);
+			if (updatedInfo == null)
+				continue;
+			var methodMembers = ownerMethodChanges.get(ownerSym);
+			if (methodMembers == null) {
+				var shared = methodsByOwner.get(ownerSym);
+				if (shared != null) {
+					methodMembers = shared.copy();
+					ownerMethodChanges.set(ownerSym, methodMembers);
+				}
+			}
+			if (methodMembers != null)
+				methodMembers.set(memberName, updatedInfo);
 		}
-		var next = new SemanticProgram(nextProgram, declarations, nextSignatures, nextMethodInfo, relations,
-			lifecycle.restarted(SignatureTyped), {
-				declarationMs: 0.0,
-				shapeConnectionMs: 0.0,
-				signatureTypingMs: 0.0
-			}, nextSignaturesByOwner, nextMethodsByOwner, nextSignaturesByOwnerId, nextMethodsByOwnerId,
-			lifetimeGroups);
+		var next = new SemanticProgram(nextProgram, declarations, {
+			signatures: signatures.updated(signatureChanges),
+			methodInfo: methodInfo.updated(infoChanges),
+			signaturesByOwner: signaturesByOwner.updated(ownerSignatureChanges),
+			methodsByOwner: methodsByOwner.updated(ownerMethodChanges)
+		}, relations, lifecycle.restarted(SignatureTyped), {
+			declarationMs: 0.0,
+			shapeConnectionMs: 0.0,
+			signatureTypingMs: 0.0
+		}, lifetimeGroups);
 		next.classSources = nextClassSources;
 		next.written = current;
 		next.positions = positions;
@@ -1163,16 +1146,9 @@ class SemanticProgram {
 			signature.result, body.body, body.span);
 	}
 
-	function new(program:AstProgram, declarations:DeclarationIndex,
-			?preparedSignatures:Map<String, AstFunction>,
-			?preparedMethodInfo:Map<String, SemanticMethodInfo>, ?preparedRelations:TypeRelations,
-			?preparedLifecycle:DeclarationLifecycle,
-			?preparedLifecycleMetrics:SemanticLifecycleMetrics,
-			?preparedSignaturesByOwner:Map<String, Map<String, AstFunction>>,
-			?preparedMethodsByOwner:Map<String, Map<String, SemanticMethodInfo>>,
-			?preparedSignaturesByOwnerId:SymbolMap<Map<String, AstFunction>>,
-			?preparedMethodsByOwnerId:SymbolMap<Map<String, SemanticMethodInfo>>,
-			?preparedLifetimeGroups:Map<String, String>) {
+	function new(program:AstProgram, declarations:DeclarationIndex, ?preparedTables:SemanticTables,
+			?preparedRelations:TypeRelations, ?preparedLifecycle:DeclarationLifecycle,
+			?preparedLifecycleMetrics:SemanticLifecycleMetrics, ?preparedLifetimeGroups:Map<String, String>) {
 		this.program = program;
 		written = program;
 		this.declarations = declarations;
@@ -1186,35 +1162,24 @@ class SemanticProgram {
 		lifecycleMetrics = preparedLifecycleMetrics == null ? {
 			declarationMs: 0.0, shapeConnectionMs: 0.0, signatureTypingMs: 0.0
 		} : preparedLifecycleMetrics;
-		if (preparedSignatures != null && preparedMethodInfo != null) {
-			signatures = preparedSignatures;
-			methodInfo = preparedMethodInfo;
-			signaturesByOwner = preparedSignaturesByOwner == null
-				? QualifiedName.byOwner(signatures) : preparedSignaturesByOwner;
-			methodsByOwner = preparedMethodsByOwner == null
-				? QualifiedName.byOwner(methodInfo) : preparedMethodsByOwner;
-			signaturesByOwnerId = preparedSignaturesByOwnerId == null
-				? indexByOwnerId(signaturesByOwner) : preparedSignaturesByOwnerId;
-			methodsByOwnerId = preparedMethodsByOwnerId == null
-				? indexByOwnerId(methodsByOwner) : preparedMethodsByOwnerId;
+		if (preparedTables != null) {
+			signatures = preparedTables.signatures;
+			methodInfo = preparedTables.methodInfo;
+			signaturesByOwner = preparedTables.signaturesByOwner;
+			methodsByOwner = preparedTables.methodsByOwner;
 		} else {
-			signatures = [];
-			methodInfo = [];
-			signaturesByOwner = [];
-			signaturesByOwnerId = new SymbolMap();
-			methodsByOwner = [];
-			methodsByOwnerId = new SymbolMap();
-			fillSignatures(program.interfaces, program.classes, program.abstracts, program.functions, signatures,
-				methodInfo, signaturesByOwner, signaturesByOwnerId, methodsByOwner, methodsByOwnerId);
+			var functions:Map<String, AstFunction> = [],
+				methods:Map<String, SemanticMethodInfo> = [],
+				functionsByOwner = new SymbolMap<Map<String, AstFunction>>(),
+				infosByOwner = new SymbolMap<Map<String, SemanticMethodInfo>>();
+			fillSignatures(program.interfaces, program.classes, program.abstracts, program.functions, functions,
+				methods, functionsByOwner, infosByOwner);
+			signatures = new OverlayMap(functions);
+			methodInfo = new OverlayMap(methods);
+			signaturesByOwner = new OverlaySymbolMap(functionsByOwner);
+			methodsByOwner = new OverlaySymbolMap(infosByOwner);
 		}
 		classSources = [];
-	}
-
-	static function indexByOwnerId<V>(byOwner:Map<String, Map<String, V>>):SymbolMap<Map<String, V>> {
-		var result = new SymbolMap<Map<String, V>>();
-		for (owner => members in byOwner)
-			result.set(SymbolTable.intern(owner), members);
-		return result;
 	}
 
 	/**
@@ -1228,14 +1193,11 @@ class SemanticProgram {
 		return signatures;
 	}
 
-	static inline function ownerBucket<V>(byOwner:Map<String, Map<String, V>>,
-			byOwnerId:Null<SymbolMap<Map<String, V>>>, owner:String, ownerSymbol:SymbolId):Map<String, V> {
+	static inline function ownerBucket<V>(byOwner:SymbolMap<Map<String, V>>, owner:SymbolId):Map<String, V> {
 		var members = byOwner.get(owner);
 		if (members == null) {
 			members = [];
 			byOwner.set(owner, members);
-			if (byOwnerId != null)
-				byOwnerId.set(ownerSymbol, members);
 		}
 		return members;
 	}
@@ -1243,18 +1205,14 @@ class SemanticProgram {
 	public static function fillSignatures(interfaces:Array<AstInterface>, classes:Array<AstClass>,
 			abstracts:Array<AstAbstract>, functions:Array<AstFunction>,
 			signatures:Map<String, AstFunction>, methodInfo:Null<Map<String, SemanticMethodInfo>>,
-			?signaturesByOwner:Map<String, Map<String, AstFunction>>,
-			?signaturesByOwnerId:SymbolMap<Map<String, AstFunction>>,
-			?methodsByOwner:Map<String, Map<String, SemanticMethodInfo>>,
-			?methodsByOwnerId:SymbolMap<Map<String, SemanticMethodInfo>>):Void {
+			?signaturesByOwner:SymbolMap<Map<String, AstFunction>>,
+			?methodsByOwner:SymbolMap<Map<String, SemanticMethodInfo>>):Void {
 		for (decl in interfaces) {
 			if (decl.methods.length == 0)
 				continue;
 			var ownerSymbol = SymbolTable.intern(decl.name),
-				sigMembers = signaturesByOwner == null ? null : ownerBucket(signaturesByOwner, signaturesByOwnerId,
-					decl.name, ownerSymbol),
-				infoMembers = methodsByOwner == null ? null : ownerBucket(methodsByOwner, methodsByOwnerId, decl.name,
-					ownerSymbol);
+				sigMembers = signaturesByOwner == null ? null : ownerBucket(signaturesByOwner, ownerSymbol),
+				infoMembers = methodsByOwner == null ? null : ownerBucket(methodsByOwner, ownerSymbol);
 			for (method in decl.methods) {
 				var name = decl.name + "." + method.name;
 				signatures.set(name, method);
@@ -1280,10 +1238,8 @@ class SemanticProgram {
 			if (decl.methods.length == 0)
 				continue;
 			var ownerSymbol = SymbolTable.intern(decl.name),
-				sigMembers = signaturesByOwner == null ? null : ownerBucket(signaturesByOwner, signaturesByOwnerId,
-					decl.name, ownerSymbol),
-				infoMembers = methodsByOwner == null ? null : ownerBucket(methodsByOwner, methodsByOwnerId, decl.name,
-					ownerSymbol);
+				sigMembers = signaturesByOwner == null ? null : ownerBucket(signaturesByOwner, ownerSymbol),
+				infoMembers = methodsByOwner == null ? null : ownerBucket(methodsByOwner, ownerSymbol);
 			for (method in decl.methods) {
 				var name = decl.name + "." + method.name;
 				signatures.set(name, method);
@@ -1309,10 +1265,8 @@ class SemanticProgram {
 			if (decl.methods.length == 0)
 				continue;
 			var ownerSymbol = SymbolTable.intern(decl.name),
-				sigMembers = signaturesByOwner == null ? null : ownerBucket(signaturesByOwner, signaturesByOwnerId,
-					decl.name, ownerSymbol),
-				infoMembers = methodsByOwner == null ? null : ownerBucket(methodsByOwner, methodsByOwnerId, decl.name,
-					ownerSymbol);
+				sigMembers = signaturesByOwner == null ? null : ownerBucket(signaturesByOwner, ownerSymbol),
+				infoMembers = methodsByOwner == null ? null : ownerBucket(methodsByOwner, ownerSymbol);
 			for (method in decl.methods) {
 				var name = decl.name + "." + method.name,
 					signature = withOwnerTypeParameters(method, decl.typeParameters);
@@ -1341,8 +1295,7 @@ class SemanticProgram {
 				var separator = fn.name.findLast(".");
 				if (separator != null && separator != fn.name.startIndex()) {
 					var owner = fn.name.slice(fn.name.startIndex(), separator),
-						members = ownerBucket(signaturesByOwner, signaturesByOwnerId, owner,
-							SymbolTable.intern(owner));
+						members = ownerBucket(signaturesByOwner, SymbolTable.intern(owner));
 					members.set(fn.name.slice(fn.name.indexAfter(separator)), fn);
 				}
 			}

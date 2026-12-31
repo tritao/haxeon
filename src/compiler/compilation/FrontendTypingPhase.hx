@@ -93,6 +93,10 @@ class RetentionCache {
 	public final membersByEnum:SymbolMap<SymbolMap<Array<RetentionEntry>>> = new SymbolMap();
 	public final membersBySpecialization:SymbolMap<SymbolMap<Array<RetentionEntry>>> = new SymbolMap();
 	public final helperCallsByModule:Map<String, ModuleFunctionEdges.ModuleHelperCalls> = [];
+	/** `moduleOrder`'s names, interned once. */
+	public final moduleSymbols:Array<SymbolId>;
+	/** Dropped when a module it does not leave out is indexed again. */
+	public var baseline:Null<RetentionDemand.RetentionBaseline> = null;
 
 	public function new(declarations:compiler.types.TypedDeclarations, declarationsChangedAt:Int,
 			moduleOrder:Array<String>,
@@ -101,6 +105,7 @@ class RetentionCache {
 		this.declarations = declarations;
 		this.declarationsChangedAt = declarationsChangedAt;
 		this.moduleOrder = moduleOrder;
+		moduleSymbols = [for (module in moduleOrder) SymbolTable.intern(module)];
 		this.specializedClasses = specializedClasses;
 		this.known = known;
 		this.knownCount = knownCount;
@@ -2491,7 +2496,8 @@ class FrontendTypingPhase {
 	static function withFunctionsLeaving(session:SessionState, scope:Null<SessionScope>, modules:Array<String>,
 			selected:Map<String, Bool>):Map<String, Bool> {
 		var last = scope == null ? null : scope.programUnits;
-		if (last == null)
+		// The last build's modules are this one's: none left.
+		if (last == null || last.sameBuilt(modules))
 			return selected;
 		var result:Null<Map<String, Bool>> = null, inBuild = new SymbolMap<Bool>();
 		for (module in modules)
@@ -2526,6 +2532,22 @@ class FrontendTypingPhase {
 			return true;
 		return fn.originKind != compiler.types.TypedAst.FunctionOriginKind.Specialization
 			&& (fn.originKind != null || owners.exists(unit));
+	}
+
+	/**
+	 * Whether `next` has the generated and specialized classes `last` has, by identity: every position holds the same object, or
+	 * a source declaration's both times.
+	 */
+	static function sameGeneratedClasses(last:Array<compiler.types.TypedAst.TypedClass>,
+			next:Array<compiler.types.TypedAst.TypedClass>):Bool {
+		if (last.length != next.length)
+			return false;
+		function source(entry:compiler.types.TypedAst.TypedClass):Bool
+			return entry.specializationOrigin == null && !ModuleFunctionEdges.generatedTypeName(entry.name);
+		for (index in 0...next.length)
+			if (last[index] != next[index] && !(source(last[index]) && source(next[index])))
+				return false;
+		return true;
 	}
 
 	static function checkRetained<T>(kind:String, indexed:Map<String, T>, scanned:Map<String, T>):Void {
@@ -2814,7 +2836,12 @@ class FrontendTypingPhase {
 		var refreshedHelperMods:Null<Map<String, Bool>> = null;
 		if (!needRebuild && cache != null && cache.declarations != previous) {
 			var knownCount = 0, nextSpecialized:Array<compiler.types.TypedAst.TypedClass> = [];
-			for (entry in previous.classes)
+			var unchanged = sameGeneratedClasses(cache.declarations.classes, previous.classes);
+			if (unchanged) {
+				knownCount = cache.knownCount;
+				nextSpecialized = cache.specializedClasses;
+			}
+			for (entry in unchanged ? [] : previous.classes)
 				if (entry.specializationOrigin != null) {
 					if (!cache.known.exists(entry.name)) {
 						needRebuild = true;
@@ -2894,8 +2921,9 @@ class FrontendTypingPhase {
 		} else {
 			activeCache = cache;
 			var hasKnown = !Maps.isEmpty(activeCache.known) || !Maps.isEmpty(activeCache.knownEnums);
-			for (module in modules) {
-				var modSym = SymbolTable.intern(module),
+			for (index in 0...modules.length) {
+				var module = modules[index],
+					modSym = activeCache.moduleSymbols[index],
 					state = session.modules.get(module),
 					indexed = activeCache.moduleStates.get(modSym);
 				if (state == null ? indexed == null : indexed != null && indexed.state == state
@@ -2903,6 +2931,9 @@ class FrontendTypingPhase {
 					&& indexed.recordsVersion == facts.unitRecordsVersion(module))
 					continue;
 				removeModSummary(activeCache, modSym);
+				var baseline = activeCache.baseline;
+				if (baseline != null && !baseline.leftOut.exists(modSym))
+					activeCache.baseline = null;
 				activeCache.helperCallsByModule.remove(module);
 				if (refreshedHelperMods == null)
 					refreshedHelperMods = [];
@@ -2968,35 +2999,52 @@ class FrontendTypingPhase {
 				}
 		}
 
-		// Compute excluded modules' contributions so non-excluded modules' roots are retained in O(|retained types|).
-		var excludedClassCounts = new SymbolMap<Int>(),
-			excludedEnumCounts = new SymbolMap<Int>(),
-			excludedSpecCounts:Map<Int, Int> = [];
-		for (modSym in excludedModules.keys()) {
+		var baseline = activeCache.baseline;
+		if (baseline == null || !allIn(excluded, baseline.leftOut)) {
+			// A module indexed again in this build is likely to be in the next too: it holds shared units, which every build
+			// publishes again.
+			var leftOut = excluded.copy();
+			if (refreshedHelperMods != null)
+				for (module in refreshedHelperMods.keys())
+					leftOut.set(SymbolTable.intern(module), true);
+			baseline = baselineDemand(activeCache, leftOut, facts);
+			activeCache.baseline = baseline;
+		}
+		demand.resume(baseline);
+		// The left out modules' members of what the baseline already retains or reaches: it drained only the others'.
+		for (modSym in baseline.leftOut.keys()) {
 			var summary = activeCache.summaries.get(modSym);
 			if (summary == null)
 				continue;
+			var holder = anySelected && excluded.exists(modSym) ? session.modules.get(modSym.name()) : null;
+			function add(table:SymbolMap<SymbolMap<Array<RetentionEntry>>>, key:SymbolId):Void {
+				var entries = table.get(key)?.get(modSym), typing = holder;
+				if (entries != null)
+					for (member in entries)
+						if (typing == null || !typedAgainIn(typing, selected, member.name))
+							demand.entries.push(member);
+			}
+			for (key in summary.ownerKeys)
+				if (demand.retainsClass(key.name()))
+					add(activeCache.membersByOwner, key);
+			for (key in summary.enumKeys)
+				if (demand.retainsEnum(key.name()))
+					add(activeCache.membersByEnum, key);
+			for (key in summary.specKeys)
+				if (demand.reaches(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, key.name())))
+					add(activeCache.membersBySpecialization, key);
+		}
+		// The roots of those this build does not exclude count whole, as every other module's do.
+		for (modSym in baseline.leftOut.keys()) {
+			var summary = activeCache.summaries.get(modSym);
+			if (summary == null || excluded.exists(modSym))
+				continue;
 			for (c in summary.rootClasses)
-				incSym(excludedClassCounts, c);
+				demand.retain(c.name());
 			for (e in summary.rootEnums)
-				incSym(excludedEnumCounts, e);
-			for (s in summary.rootSpecs)
-				incInt(excludedSpecCounts, s);
-		}
-		for (classSym => count in activeCache.rootClassCounts) {
-			var excl = excludedClassCounts.get(classSym);
-			if (excl == null || count > excl)
-				demand.retain(classSym.name());
-		}
-		for (enumSym => count in activeCache.rootEnumCounts) {
-			var excl = excludedEnumCounts.get(enumSym);
-			if (excl == null || count > excl)
-				demand.retainEnum(enumSym.name());
-		}
-		for (factId => count in activeCache.rootSpecCounts) {
-			var excl = excludedSpecCounts.get(factId);
-			if (excl == null || count > excl)
-				demand.request(factId);
+				demand.retainEnum(e.name());
+			for (spec in summary.rootSpecs)
+				demand.request(spec);
 		}
 		// Apply exact per-entry filtering for the excluded module(s).
 		for (modSym in excludedModules.keys()) {
@@ -3029,6 +3077,65 @@ class FrontendTypingPhase {
 			helpers: helpers,
 			specializations: specializations
 		};
+	}
+
+	static function allIn(names:SymbolMap<Bool>, set:SymbolMap<Bool>):Bool {
+		for (key in names.keys())
+			if (!set.exists(key))
+				return false;
+		return true;
+	}
+
+	/** What the roots and members of every module of `cache` but the `leftOut` ones retain (`RetentionBaseline`). */
+	static function baselineDemand(cache:RetentionCache, leftOut:SymbolMap<Bool>,
+			facts:compiler.semantic.DeclarationFacts):RetentionDemand.RetentionBaseline {
+		var demand = new RetentionDemand(facts);
+		demand.followOnly(module -> {
+			var symbol = SymbolTable.known(module);
+			return !symbol.isNone() && cache.moduleStates.exists(symbol) && !leftOut.exists(symbol);
+		});
+		// A root counts when a module that is not left out has it.
+		var leftClassCounts = new SymbolMap<Int>(),
+			leftEnumCounts = new SymbolMap<Int>(),
+			leftSpecCounts:Map<Int, Int> = [];
+		for (modSym in leftOut.keys()) {
+			var summary = cache.summaries.get(modSym);
+			if (summary == null)
+				continue;
+			for (c in summary.rootClasses)
+				leftClassCounts.set(c, (leftClassCounts.get(c) ?? 0) + 1);
+			for (e in summary.rootEnums)
+				leftEnumCounts.set(e, (leftEnumCounts.get(e) ?? 0) + 1);
+			for (spec in summary.rootSpecs)
+				leftSpecCounts.set(spec, (leftSpecCounts.get(spec) ?? 0) + 1);
+		}
+		for (classSym => count in cache.rootClassCounts)
+			if (count > (leftClassCounts.get(classSym) ?? 0))
+				demand.retain(classSym.name());
+		for (enumSym => count in cache.rootEnumCounts)
+			if (count > (leftEnumCounts.get(enumSym) ?? 0))
+				demand.retainEnum(enumSym.name());
+		for (factId => count in cache.rootSpecCounts)
+			if (count > (leftSpecCounts.get(factId) ?? 0))
+				demand.request(factId);
+		demand.drain(cache.known, cache.knownEnums, (kind, key, into) -> {
+			var keySym = SymbolTable.known(key);
+			if (keySym.isNone())
+				return;
+			var byMod = switch kind {
+				case Owner: cache.membersByOwner.get(keySym);
+				case EnumHelper: cache.membersByEnum.get(keySym);
+				case Specialization: cache.membersBySpecialization.get(keySym);
+			};
+			if (byMod != null)
+				for (modSym in byMod.keys()) {
+					var entries = leftOut.exists(modSym) ? null : byMod.get(modSym);
+					if (entries != null)
+						for (member in entries)
+							into.push(member);
+				}
+		});
+		return demand.drained(leftOut);
 	}
 
 	/**
