@@ -15,8 +15,11 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
  *
  * Nothing else has the object while its fields are written, as only those writes read its local, so when it is made cannot be
  * seen. Each value is computed where it was, and stays on the stack, but for constants written first (the type id): they
- * move down past instructions that take values from under the object. The fields must be written in their order. A call
- * ends the run: it can throw to a handler that reads the local.
+ * move down past instructions that take values from under the object. The fields must be written in their order.
+ *
+ * A run may cross calls, so that an object is made after the objects its constructor arguments build rather than held
+ * across them. A call that throws then leaves the object unmade and the local as it was, which only this function could
+ * see: inside the protected body of a `try` a call ends the run, since its handler, or what follows it, may read the local.
  */
 class WasmStructInitialization {
 	/**
@@ -28,8 +31,21 @@ class WasmStructInitialization {
 			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Bool {
 		var body = scratch.body, changed = false, copied = 0, index = 0;
 		var next = scratch.clearNext();
+		// Per open block, whether it protects its body with a handler; `guards` counts those that do. Runs hold no blocks.
+		var blocks:Array<Bool> = [], guards = 0;
 		while (index + 1 < body.length) {
 			switch body[index] {
+				case Try(_) | TryTable(_, _):
+					blocks.push(true);
+					guards++;
+				case Block(_) | Loop(_) | If(_):
+					blocks.push(false);
+				case Catch(_) if (blocks.length > 0 && blocks[blocks.length - 1]):
+					blocks[blocks.length - 1] = false;
+					guards--;
+				case End:
+					if (blocks.pop() == true)
+						guards--;
 				case StructNewDefault(type):
 					var fields = structFields(type),
 						local = switch body[index + 1] {
@@ -38,7 +54,7 @@ class WasmStructInitialization {
 						};
 					if (fields != null && local >= 0) {
 						var end = findRun(scratch, index, type, local, fields, functionType, structFields,
-							callIndirectType);
+							callIndirectType, guards > 0);
 						if (end >= 0) {
 							for (position in copied...index)
 								next.push(body[position]);
@@ -68,7 +84,7 @@ class WasmStructInitialization {
 	 */
 	static function findRun(scratch:WasmBodyScratch, start:Int, type:Int, local:Int, fields:Array<WasmFieldType>,
 			functionType:(Int) -> WasmFunctionType, @:escaping structFields:(Int) -> Null<Array<WasmFieldType>>,
-			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Int {
+			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>, guarded:Bool):Int {
 		var body = scratch.body,
 			writes = scratch.frames,
 			position = start + 2,
@@ -96,7 +112,7 @@ class WasmStructInitialization {
 					continue;
 				case LocalSet(written) | LocalTee(written) if (written == local):
 					break;
-				case Call(_) | CallIndirect(_):
+				case Call(_) | CallIndirect(_) if (guarded):
 					break;
 				case StructSet(written, field) if (written == type && holding && height == 2):
 					if (field <= lastField)

@@ -414,8 +414,14 @@ class WasmGcModuleBuilder {
 		}
 		var compiled = WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction,
 			release ? null : unitCache, plan.runtimeTypeIds, "wasm-gc",
-			options.wasmGcAllocationCount == true ? instrumentGcAllocations : null,
-			release ? optimized -> WasmGcArrayStorageHoisting.run(optimized, plan.arrayWrapperTypeIndex) : null);
+			module -> {
+				// Sealing reads every struct write, so it follows the passes that fold writes into `struct.new`.
+				if (release)
+					WasmGcTypeSealing.run(module);
+				if (options.wasmGcAllocationCount == true)
+					instrumentGcAllocations(module);
+			},
+				release ? optimized -> WasmGcArrayStorageHoisting.run(optimized, plan.arrayWrapperTypeIndex) : null);
 		return {
 			artifact: compiled.artifact,
 			runtimeTypeIds: compiled.runtimeTypeIds,
