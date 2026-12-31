@@ -6,7 +6,7 @@ import std.text.StringBuilder;
 /**
  * The bucket hash of a key's `Hashing.hash`: multiplied by the golden ratio and folded, so keys whose hashes differ only
  * in their high bits (multiples of a power of two, or a hash that does not mix) still spread over the buckets. Its top
- * bit is set, so it is never 0, which marks a removed entry, and a bucket holding it is negative; the bucket comes from
+ * bit is set, so it is never 0, which marks a removed entry's hash, and a bucket holding it is negative; the bucket comes from
  * the low bits.
  */
 internal inline function bucketHash(hash:Int):Int {
@@ -59,11 +59,11 @@ class HashMap<K:Hashable, V> {
 	/**
 	 * The buckets, then the entries' hashes. A bucket is one `Int`: 0 while empty; its entry's position plus one in the
 	 * bits `mask` covers, with the bits of the entry's bucket hash above them, so a probe rejects almost every other key
-	 * in the one read, without reading the entries; `mask` once its entry is removed. (A live bucket is negative, as its
-	 * bucket hash is, and `mask` is not.) After the buckets, at `mask + 1`, each entry's bucket hash, or 0 once it is
+	 * in the one read, without reading the entries. Removing an entry empties its bucket and moves back the buckets whose
+	 * probe passed it (`emptyBucket`). After the buckets, at `mask + 1`, each entry's bucket hash, or 0 once it is
 	 * removed: a walk reads which entries are live there, and a rebuild reads the hashes. A table has room for half as many
 	 * entries as it has buckets, tombstones included, so a probe always reaches an empty bucket, and an entry's position
-	 * plus one never fills `mask`'s bits. Null until the map outgrows `SMALL_ENTRIES` or reserves a table.
+	 * plus one fits `mask`'s bits. Null until the map outgrows `SMALL_ENTRIES` or reserves a table.
 	 */
 	var table:Null<Array<Int>>;
 
@@ -252,8 +252,8 @@ class HashMap<K:Hashable, V> {
 			}
 			buckets = addTable(keys, FIRST_BUCKETS);
 		}
-		// One probe finds the key, or where it goes: the first removed entry's bucket on the way, else the empty one.
-		var hash = bucketHash(Hashing.hash(key)), mask = this.mask, at = hash & mask, vacant = -1, bucket = buckets[at];
+		// One probe finds the key, or the empty bucket where it goes.
+		var hash = bucketHash(Hashing.hash(key)), mask = this.mask, at = hash & mask, bucket = buckets[at];
 		while (bucket != 0) {
 			if (bucket | mask == hash | mask) {
 				var entry = (bucket & mask) - 1;
@@ -262,8 +262,7 @@ class HashMap<K:Hashable, V> {
 						values[entry] = value;
 					return false;
 				}
-			} else if (bucket == mask && vacant < 0)
-				vacant = at;
+			}
 			at = (at + 1) & mask;
 			bucket = buckets[at];
 		}
@@ -279,7 +278,7 @@ class HashMap<K:Hashable, V> {
 			}
 			placeEntry(buckets, mask, hash, entries);
 		} else
-			buckets[vacant >= 0 ? vacant : at] = (hash & ~mask) | (entries + 1);
+			buckets[at] = (hash & ~mask) | (entries + 1);
 		buckets[mask + 1 + entries] = hash;
 		keys.push(key);
 		values.push(value);
@@ -319,13 +318,31 @@ class HashMap<K:Hashable, V> {
 			if (at < 0) return false;
 			var mask = this.mask;
 			entry = (buckets[at] & mask) - 1;
-			buckets[at] = mask;
+			emptyBucket(buckets, mask, at);
 			buckets[mask + 1 + entry] = 0;
 		}
 		__array_clear_slot(keys, entry);
 		__array_clear_slot(values, entry);
 		count--;
 		return true;
+	}
+
+	/**
+	 * Empties bucket `hole`, moving back each following bucket whose probe passes it, so no probe needs a marker for a
+	 * removed entry.
+	 */
+	inline function emptyBucket(buckets:Array<Int>, mask:Int, hole:Int):Void {
+		var at = (hole + 1) & mask, bucket = buckets[at];
+		while (bucket != 0) {
+			var home = buckets[mask + (bucket & mask)] & mask;
+			if (((at - home) & mask) >= ((at - hole) & mask)) {
+				buckets[hole] = bucket;
+				hole = at;
+			}
+			at = (at + 1) & mask;
+			bucket = buckets[at];
+		}
+		buckets[hole] = 0;
 	}
 
 	/** Removes every key. */

@@ -22,8 +22,7 @@ internal extern function standardBinary():Void;
  * terminal, a pipe or a file, each failing as any stream does, with an `IoError` (`Closed` when the other end of a pipe is
  * gone). What the output and error streams are written goes in order with `Sys.print` and `trace`, which write the
  * output too; the output holds bytes back until `flush`, a newline on a terminal, a read of the input, or the program's
- * end. On Wasm the output and error go to the host, which hands them on a line at a time, and reading the input answers
- * `Unsupported`.
+ * end. On Wasm the output and error bytes go to the host as they are written, and reading the input answers `Unsupported`.
  */
 @:threadSafe
 class Stdio {
@@ -103,29 +102,13 @@ private class StandardInput implements Reader {
 private class StandardOutput implements Writer {
 	final stream:Int;
 
-	#if wasm
-	/** The end of a character the last write began and did not finish: the host takes text, a character whole. */
-	var pending = Bytes.alloc(0);
-	#end
-
 	public function new(stream:Int)
 		this.stream = stream;
 
 	function writeRange(buffer:Bytes, offset:Int, length:Int):Result<Void, IoError> {
 		#if wasm
-		// The host takes the range from the caller's buffer, unless it must first be joined to a pending character.
-		var bytes = buffer, start = offset, end = offset + length;
-		if (pending.length > 0) {
-			bytes = Bytes.alloc(pending.length + length);
-			bytes.blit(0, pending, 0, pending.length);
-			bytes.blit(pending.length, buffer, offset, length);
-			start = 0;
-			end = bytes.length;
-		}
-		var whole = wholeCharacters(bytes, start, end);
-		if (whole > start)
-			runtime.wasm.HaxeonHost.write_output(bytes.getString(start, whole - start), stream - 1);
-		pending = bytes.sub(whole, end - whole);
+		if (length > 0)
+			runtime.wasm.HaxeonHost.write_bytes(Bytes.view(buffer, offset, length), stream - 1);
 		return Ok();
 		#else
 		return standardWrite(stream, buffer, offset, length) ? Ok() : Err(FileNatives.lastStreamError());
@@ -134,30 +117,10 @@ private class StandardOutput implements Writer {
 
 	public function flush():Result<Void, IoError> {
 		#if wasm
-		if (pending.length > 0)
-			runtime.wasm.HaxeonHost.write_output(pending.toString(), stream - 1);
-		pending = Bytes.alloc(0);
 		runtime.wasm.HaxeonHost.flush_output(stream - 1);
 		return Ok();
 		#else
 		return standardFlush(stream) ? Ok() : Err(FileNatives.lastStreamError());
 		#end
 	}
-
-	#if wasm
-	/**
-	 * Where the whole characters of the UTF-8 bytes from `start` to `end` stop: `end`, unless the last character is still
-	 * to come.
-	 */
-	static function wholeCharacters(bytes:Bytes, start:Int, end:Int):Int {
-		var at = end - 1, floor = end - 4;
-		while (at >= start && at > floor && (bytes.get(at) & 0xC0) == 0x80)
-			at--;
-		if (at < start || at <= floor)
-			return end;
-		var lead = bytes.get(at);
-		var size = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
-		return at + size > end ? at : end;
-	}
-	#end
 }

@@ -121,7 +121,8 @@ var HaxeonWasmHost = (() => {
       stream ??= process[name];
       expectError();
       try {
-        stream.write(bytes, written);
+        // A copy: a stream may hold the bytes after the guest has reused their memory.
+        stream.write(bytes.slice(), written);
       } finally {
         stream.removeListener("error", ignore);
       }
@@ -138,7 +139,8 @@ var HaxeonWasmHost = (() => {
    *   printError  receives each stderr line (default console.error, or process.stderr's bytes as with print); stream
    *               flush emits partial lines, and ends an unterminated one written as bytes
    *   write       receives the bytes the guest writes to stdout as it writes them, instead of print's lines: a
-   *               synchronous sink for a program that writes much before it yields. writeError is stderr's
+   *               synchronous sink for a program that writes much before it yields. writeError is stderr's. The
+   *               Uint8Array is the guest's memory, valid only during the call: copy it (slice) to keep it
    *   args        the strings the guest's Sys.args() returns (default none); a wasm32 guest that reads them needs allocate
    *   wrap        optional (module, name, fn) => fn applied to each forwarded C function, e.g. to time calls
    *   allocate    optional size => address of shared memory for native arenas and host errors, with release(address);
@@ -176,6 +178,8 @@ var HaxeonWasmHost = (() => {
     const open = [false, false];
     const pending = ["", ""], sinks = [print ?? (line => console.log(line)), printError ?? (line => console.error(line))];
     const decoder = new TextDecoder();
+    // Output split into lines is decoded as a stream, so a character may be split between two writes.
+    const outputDecoders = [new TextDecoder("utf-8", {ignoreBOM: true}), new TextDecoder("utf-8", {ignoreBOM: true})];
     // The bytes of the NUL-terminated string at `pointer`, in place.
     const cBytes = pointer => {
       const bytes = new Uint8Array(memory.buffer), start = pointer >>> 0;
@@ -184,28 +188,29 @@ var HaxeonWasmHost = (() => {
       const end = bytes.indexOf(0, start);
       return bytes.subarray(start, end < 0 ? bytes.length : end);
     };
+    // TextDecoder rejects SharedArrayBuffer-backed views, so shared memory is copied to a stable snapshot first;
+    // other memory is decoded where it is.
+    const decodable = bytes =>
+      typeof SharedArrayBuffer !== "undefined" && bytes.buffer instanceof SharedArrayBuffer ? bytes.slice() : bytes;
     const cString = pointer => {
       const bytes = cBytes(pointer);
-      if (bytes.length === 0) return "";
-      // TextDecoder rejects SharedArrayBuffer-backed views, so shared memory is copied to a stable snapshot first;
-      // other memory is decoded where it is.
-      const shared = typeof SharedArrayBuffer !== "undefined" && bytes.buffer instanceof SharedArrayBuffer;
-      return decoder.decode(shared ? bytes.slice() : bytes);
+      return bytes.length === 0 ? "" : decoder.decode(decodable(bytes));
     };
-    const writeOutput = (pointer, error) => {
-      const stream = error ? 1 : 0;
-      const raw = streams[stream];
-      if (raw) {
-        const bytes = cBytes(pointer);
-        if (bytes.length === 0) return;
-        open[stream] = bytes[bytes.length - 1] !== 10;
-        // A copy: a stream may hold the bytes after the guest has reused their memory.
-        raw(bytes.slice());
-        return;
-      }
-      const lines = (pending[stream] + cString(pointer)).split("\n");
+    const addText = (stream, text) => {
+      const lines = (pending[stream] + text).split("\n");
       pending[stream] = lines.pop();
       for (const line of lines) sinks[stream](line);
+    };
+    // Writes `bytes`, a view of the guest's memory, to stdout (stream 0) or stderr (1).
+    const writeBytes = (bytes, stream) => {
+      if (bytes.length === 0) return;
+      const raw = streams[stream];
+      if (raw) {
+        open[stream] = bytes[bytes.length - 1] !== 10;
+        raw(bytes);
+      } else {
+        addText(stream, outputDecoders[stream].decode(decodable(bytes), {stream: true}));
+      }
     };
     const flushOutput = error => {
       const stream = error ? 1 : 0;
@@ -213,6 +218,8 @@ var HaxeonWasmHost = (() => {
         open[stream] = false;
         streams[stream](new Uint8Array([10]));
       }
+      // A character the guest never finished decodes as U+FFFD.
+      addText(stream, outputDecoders[stream].decode());
       if (pending[stream].length) {
         sinks[stream](pending[stream]);
         pending[stream] = "";
@@ -227,8 +234,9 @@ var HaxeonWasmHost = (() => {
     const imports = {
       env: {memory},
       haxeon_host: {
-        print: pointer => writeOutput(pointer, 0),
-        write_output: writeOutput,
+        print: pointer => writeBytes(cBytes(pointer), 0),
+        write_bytes: (pointer, length, error) =>
+          writeBytes(new Uint8Array(memory.buffer, pointer >>> 0, length >>> 0), error ? 1 : 0),
         flush_output: flushOutput,
         date_now: () => Date.now(),
         // JavaScript's offset is UTC minus local time; the guest's is local time minus UTC.

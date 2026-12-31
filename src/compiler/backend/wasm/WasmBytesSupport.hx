@@ -9,7 +9,10 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 class WasmBytesSupport {
 	/** Pushes whether `width` bytes at `indexLocal` are outside a buffer whose length is loaded by `loadLength`. */
 	public static function byteIndexOutside(indexLocal:Int, width:Int,
-			loadLength:Array<WasmInstruction>):Array<WasmInstruction>
+			loadLength:Array<WasmInstruction>):Array<WasmInstruction> {
+		// A length is never negative, so for one byte an unsigned comparison also rejects a negative index.
+		if (width == 1)
+			return [LocalGet(indexLocal)].concat(loadLength).concat([I32LtU, I32Eqz]);
 		return [LocalGet(indexLocal), I32Const(0), I32LtS].concat(loadLength).concat([
 			I32Const(width),
 			I32Sub,
@@ -17,6 +20,7 @@ class WasmBytesSupport {
 			I32LtS,
 			I32Or
 		]);
+	}
 
 	/** Pushes whether `lengthLocal` bytes at `offsetLocal` are outside a buffer whose length is loaded by `loadLength`. */
 	public static function byteRangeOutside(offsetLocal:Int, lengthLocal:Int,

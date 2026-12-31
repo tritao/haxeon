@@ -102,11 +102,14 @@ Neither backend's value layout crosses the boundary, so one host serves both
 the wasm32 and wasm-gc targets.
 
 - `HaxeonHost` declares the host services (`print`,
-  `write_output`, `flush_output`, `date_now`, `date_timezone_offset`, `argument_count`, `argument`,
+  `write_bytes`, `flush_output`, `date_now`, `date_timezone_offset`, `argument_count`, `argument`,
   `callback_create`, `callback_close`). The compiler registers it for Wasm targets; `trace`
   (which prints Haxe's `File.hx:line: message` lines), `Sys.print`, `std.io.Stdio`'s output and error
   (and so `Sys.stdout()` and `Sys.stderr()`), `Sys.args()` and `Date` use it.
-  `write_output(text, error)` selects stdout with 0 or stderr with 1;
+  `print(text)` takes a NUL-terminated UTF-8 string for stdout.
+  `write_bytes(pointer, length, error)` takes `length` raw bytes of linear memory for stdout (`error` 0) or stderr
+  (1): they need not be text, a UTF-8 character may be split between calls, and a host that keeps them copies them
+  before returning. `haxeon-host.js` passes them on as bytes, or decodes them as a UTF-8 stream where it hands on lines.
   `flush_output(error)` publishes an unterminated line on that stream.
   `Sys.args()` returns the strings the host passes (`haxeon-host.js`'s `args` option); on wasm-gc it is
   empty, since the strings would need linear memory.

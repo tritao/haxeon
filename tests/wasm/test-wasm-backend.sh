@@ -413,6 +413,8 @@ const cases = [
       if (unexpected.length !== 0)
         throw new Error(`${relative}: unexpected imports ${unexpected.map(entry => entry.module + "." + entry.name).join(", ")}`);
       let printed = "", errors = "", flushes = [];
+      // Output bytes may split a character between two writes.
+      const decoders = [new TextDecoder(), new TextDecoder()];
       const hostArguments = ["--page=controls", "λ 雪"];
       imports.haxeon_runtime = {__sys_monotonic_time: () => performance.now() / 1000};
       // std.time.Clock reads the wall clock, as haxeon-host.js gives it.
@@ -424,11 +426,9 @@ const cases = [
           while (bytes[end] !== 0) end++;
           printed += new TextDecoder().decode(bytes.subarray(pointer, end));
         },
-        write_output: (pointer, error) => {
-          const bytes = new Uint8Array(moduleInstance.exports.memory.buffer);
-          let end = pointer;
-          while (bytes[end] !== 0) end++;
-          const text = new TextDecoder().decode(bytes.subarray(pointer, end));
+        write_bytes: (pointer, length, error) => {
+          const bytes = new Uint8Array(moduleInstance.exports.memory.buffer, pointer, length);
+          const text = decoders[error].decode(bytes, {stream: true});
           if (error) errors += text; else printed += text;
         },
         flush_output: error => flushes.push(error),
