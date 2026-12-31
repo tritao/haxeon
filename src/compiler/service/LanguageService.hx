@@ -485,7 +485,7 @@ class LanguageService {
 
 	/**
 		Whether the service only analyses, as the language server does: its compilers make no IR objects
-		(`Compiler.analysisOnly`), and `compile` throws.
+		(`Compiler.analysisOnly`), so they cannot build.
 	 **/
 	public final analysisOnly:Bool;
 
@@ -521,7 +521,7 @@ class LanguageService {
 		readsSession = session != null;
 		compiler = session != null ? session : identityState == null
 			? createCompiler(null, null, BackendTargets.defines("hl"), null)
-			: new CompilerBase(stdlib, this.backends, identityState);
+			: makeCompiler(identityState, null, null);
 		if (session != null) {
 			editorDefines = session.defineValues();
 			session.enableEditorModels();
@@ -546,7 +546,7 @@ class LanguageService {
 		var stored = BuildCacheLoader.load(stdlib, defines, ffi, buildCache, unitCache, projectCacheDirectories);
 		if (stored != null) {
 			try {
-				var warm = new CompilerBase(stdlib, this.backends, null, ffi, stored);
+				var warm = makeCompiler(null, ffi, stored);
 				if (warm.storeLoaded) {
 					if (PeakProbe.on())
 						PeakProbe.mark("lsp-warm-boot-store-loaded");
@@ -554,8 +554,13 @@ class LanguageService {
 				}
 			} catch (_:compiler.query.QueryStore.StoreUnreadable) {}
 		}
-		return new CompilerBase(stdlib, this.backends, identityState, ffi);
+		return makeCompiler(identityState, ffi, null);
 	}
+
+	/** Every compiler the service makes: analysis-only here, one that builds in `BuildingLanguageService`. */
+	function makeCompiler(identityState:Null<std.bytes.Bytes>, ffi:Null<compiler.ffi.FfiRegistry.FfiConfiguration>,
+			stored:Null<compiler.query.QueryStore.StoredQueries>):CompilerBase
+		return new CompilerBase(stdlib, backends, identityState, ffi, stored);
 
 	/**
 	 * Sets the module at compiler path `path` to `source`. `physicalPath` is the file on disk, which decides the package it
@@ -840,9 +845,6 @@ class LanguageService {
 				return false;
 		return true;
 	}
-
-	public function compile(entryModule:String, ?token:CancellationToken):BaseCompileResult
-		return compiler.compile(entryModule, token);
 
 	public function analyze(entryModule:String, ?token:CancellationToken,
 			?roots:Array<String>):compiler.CompilerBase.BaseAnalysisResult

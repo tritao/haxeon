@@ -1,6 +1,7 @@
 package compiler.driver;
 
 import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.compilation.CodegenBackendSession.AssembledBackend;
 import compiler.core.DiskFiles;
 import compiler.driver.CompilerSession;
 import runtime.NumberText;
@@ -53,7 +54,7 @@ class CompilerMemoryLog {
 			return "no-compiler";
 		var cached = compiler.cachedCompileResult,
 			pipeline = compiler.sessionScope.pipelineSnapshot;
-		var backend = pipeline == null ? null : pipeline.backend;
+		var backend = pipeline == null ? null : AssembledBackend.unwrap(pipeline.backend);
 		var result = cached == null ? null : BackendArtifacts.hashLink(cached.artifact).sections,
 			snapshot = backend == null ? null : BackendArtifacts.hashLink(backend.artifact).sections;
 		return 'result==snapshot:${result == snapshot} result:${result != null} snapshot:${snapshot != null}';

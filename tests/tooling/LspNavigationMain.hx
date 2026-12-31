@@ -124,8 +124,7 @@ class LspNavigationMain {
 				hasUnopenedMember = true;
 		if (!hasUnopenedMember)
 			throw "project-backed completion omitted members from unopened dependencies";
-		var service = new LanguageService("stdlib", null, false, null, null, null,
-			compiler.compilation.AllBackendsRegistry.instance),
+		var service = new compiler.service.BuildingLanguageService("stdlib"),
 			protocol = LspProtocol.over(service);
 		service.compiler.enablePublicationTracking();
 		var initialized = request(protocol,

@@ -1,6 +1,6 @@
 package compiler.compilation;
 
-import compiler.compilation.BackendSession.BackendAssemblyResult;
+import compiler.compilation.BackendSession.BackendProduct;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrDeclarationEquality;
@@ -54,7 +54,7 @@ class PipelineSnapshot {
 	public final profile:Null<TargetProfile>;
 
 	/** The backend's result for `ir`, set once the build has assembled it; null until then. */
-	public var backend:Null<BackendAssemblyResult>;
+	public var backend:Null<BackendProduct>;
 
 	/** What the backend read besides `ir`. */
 	public var backendEnvironment:String = "";

@@ -1,6 +1,9 @@
 package compiler.compilation;
 
-import compiler.CompilerBase.BaseCompileResult;
+import compiler.CodegenCompiler.BaseCompileResult;
+import compiler.compilation.BackendArtifact;
+import compiler.compilation.CodegenBackendSession.AssembledBackend;
+import compiler.compilation.CodegenBackendSession.CodegenBackendSessions;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.core.ErrorStream;
@@ -87,12 +90,11 @@ class CompilationPipeline {
 			irAssemblyDoneAt = frontend.irAssemblyDoneAt;
 		// A build whose pipeline inputs equal the last plain build's reuses its module too, unless the compile checks its reuse
 		// (`CompileOptions.checkReuse`) and assembles it again to compare.
-		var session = context.state.backend,
+		var session = CodegenBackendSessions.of(context.state.backend),
 			backendKey = session.environmentKey(context),
 			reusedFrom = frontend.reused,
 			previousBackend = (reusedFrom != null
-				&& reusedFrom.backend != null
-				&& reusedFrom.backendEnvironment == backendKey) ? reusedFrom.backend : null,
+				&& reusedFrom.backendEnvironment == backendKey) ? AssembledBackend.unwrap(reusedFrom.backend) : null,
 			checkingReuse = context.options.checkReuse,
 			backendReused = previousBackend != null && !checkingReuse;
 		var retention = context.retentionPolicy(true, indexSemantics);
@@ -117,7 +119,7 @@ class CompilationPipeline {
 		if (sessionScope != null && snapshot != null && !backendReused) {
 			// A new object: the one in the compiler is the last successful build's, and a build that fails must leave it as it is.
 			var next = new PipelineSnapshot(snapshot.inputs, snapshot.ir, snapshot.profile);
-			next.backend = backend;
+			next.backend = new AssembledBackend(backend);
 			// Read again: what the assembly read can depend on the module it made (the files it placed positions in).
 			next.backendEnvironment = session.environmentKey(context);
 			sessionScope.pipelineSnapshot = next;

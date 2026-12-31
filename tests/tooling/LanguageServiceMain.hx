@@ -1,11 +1,11 @@
 import LspTestSupport.byteOf;
 import LspTestSupport.byteOfLast;
-import compiler.compilation.AllBackendsRegistry;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Paths;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.Formatter;
+import compiler.service.BuildingLanguageService;
 import compiler.service.LanguageService;
 import platform.HostFiles;
 import runtime.ValueText;
@@ -1478,8 +1478,8 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		}
 	}
 
-	static function compilerService():LanguageService
-		return new LanguageService("stdlib", null, false, null, null, null, AllBackendsRegistry.instance);
+	static function compilerService():BuildingLanguageService
+		return new BuildingLanguageService("stdlib");
 
 	/** The module `name` of `service`'s compiler, which must be loaded. */
 	static function moduleState(service:LanguageService, name:String):compiler.modules.ModuleState

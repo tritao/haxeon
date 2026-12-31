@@ -9,8 +9,9 @@ import compiler.backend.c.HlcFile;
 import compiler.backend.hl.incremental.HlPlainBuild;
 import compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches;
 import compiler.compilation.BackendArtifact;
-import compiler.compilation.BackendSession.BackendAssemblyResult;
-import compiler.compilation.BackendSession.BackendTimings;
+import compiler.compilation.BackendSession.BackendRetainedStore;
+import compiler.compilation.CodegenBackendSession.BackendAssemblyResult;
+import compiler.compilation.CodegenBackendSession.BackendTimings;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.ir.Ir.IrProgram;
@@ -22,14 +23,18 @@ import std.time.Clock;
  * assembly lowered to C against the same symbol table. Nothing is kept between builds yet: each build is revision 1 of a fresh
  * program, and a C build is made incremental by the files it leaves unchanged, not by reuse in the session.
  */
-class CBackendSession implements BackendSession {
+class CBackendSession implements CodegenBackendSession {
 	public function new() {}
 
 	public function backendTarget():BackendTarget
 		return HashLinkC;
 
-	public function wasmRetainedBytes():Null<Int>
-		return null;
+	public function auditByAssembling(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
+			token:Null<CancellationToken>):Void
+		assemble(context, ir, regenerated, token);
+
+	public function retainedStores():Array<BackendRetainedStore>
+		return [];
 
 	public function readsEveryFunction():Bool
 		return true;
@@ -205,8 +210,6 @@ class CBackendSession implements BackendSession {
 	};
 
 	public function clearSnapshotCache():Void {}
-	public function withoutPatch(artifact:BackendArtifact):BackendArtifact return artifact;
-	public function patchSize(result:BackendAssemblyResult):Int return 0;
 	public function supportsRetraction():Bool return false;
 	public function liveRevision():Int return 0;
 	public function continueAfterRetraction(latest:Int):BackendSession return this;

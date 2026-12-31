@@ -87,28 +87,12 @@ class AnalysisOnlyBackendSession implements BackendSession {
 	public function readsEveryFunction():Bool
 		return true;
 
-	public function environmentKey(context:CompilationContext):String
-		return "analysis-only:" + ValueText.of(target);
-
-	public function assemble(context:CompilationContext, ir:compiler.ir.Ir.IrProgram, regenerated:Array<String>,
-			token:Null<compiler.core.CancellationToken>):BackendSession.BackendAssemblyResult
+	public function auditByAssembling(context:CompilationContext, ir:compiler.ir.Ir.IrProgram,
+			regenerated:Array<String>,
+			token:Null<compiler.core.CancellationToken>):Void
 		throw new compiler.core.InternalError("An analysis-only backend session cannot emit code");
 
-	public function reuse(previous:BackendSession.BackendAssemblyResult,
-			at:Float):BackendSession.BackendAssemblyResult
-		throw new compiler.core.InternalError("An analysis-only backend session cannot reuse codegen artifacts");
-
-	public function difference(previous:BackendSession.BackendAssemblyResult,
-			fresh:BackendSession.BackendAssemblyResult):Null<String>
-		return null;
-
 	public function clearSnapshotCache():Void {}
-
-	public function withoutPatch(artifact:BackendArtifact):BackendArtifact
-		return artifact;
-
-	public function patchSize(result:BackendSession.BackendAssemblyResult):Int
-		return 0;
 
 	public function supportsRetraction():Bool
 		return false;
@@ -119,19 +103,17 @@ class AnalysisOnlyBackendSession implements BackendSession {
 	public function continueAfterRetraction(latest:Int):BackendSession
 		return this;
 
-	public function compacting():BackendSession
-		throw new compiler.core.InternalError("Compacting a module is a HashLink operation");
-
 	public function liveInitializers(generator:compiler.ir.gen.IrGenerator,
 			typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.IrFunction>
 		return [];
 
-	public function packLowered(scratch:compiler.core.Lz4Scratch):Void {}
-
-	public function wasmRetainedBytes():Null<Int> return null;
-
 	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>,
 			ir:compiler.ir.Ir.IrProgram):Void {}
+
+	public function packLowered(scratch:compiler.core.Lz4Scratch):Void {}
+
+	public function retainedStores():Array<BackendSession.BackendRetainedStore>
+		return [];
 }
 
 /** Backend registry with zero codegen backends, for analysis-only language service hosts. */

@@ -9,10 +9,10 @@ import std.bytes.Bytes;
 typedef NativeFunction = compiler.CompilerBase.BaseNativeFunction;
 
 /** Artifacts, invalidation details, and publication metadata from a successful build. */
-typedef CompileResult = compiler.CompilerBase.BaseCompileResult;
+typedef CompileResult = compiler.CodegenCompiler.BaseCompileResult;
 
 /** Work and output-size counters measured for one compilation. */
-typedef CompileMetrics = compiler.CompilerBase.BaseCompileMetrics;
+typedef CompileMetrics = compiler.CodegenCompiler.BaseCompileMetrics;
 
 /** Non-mutating validation outcome for a prospective source update. */
 typedef ValidationResult = compiler.CompilerBase.BaseValidationResult;
@@ -26,10 +26,10 @@ typedef AnalysisRequest = compiler.CompilerBase.BaseAnalysisRequest;
 /**
  * Full persistent incremental compiler with all codegen backends (`hl`, `hlc`, `wasm32`, `wasm-gc`).
  *
- * Analysis-only and single-backend hosts (e.g. `LspMain`, `WebLspMain`) construct `CompilerBase` directly with
- * `AnalysisOnlyBackendRegistry` or `Wasm32OnlyBackendRegistry` so unused backends are pruned naturally by reachability.
+ * Analysis-only hosts (`LspMain`) construct `CompilerBase` with `AnalysisOnlyBackendRegistry`, and single-backend ones
+ * (`WebLspMain`) `CodegenCompiler` with `Wasm32OnlyBackendRegistry`, so unused backends are pruned naturally by reachability.
  */
-class Compiler extends CompilerBase {
+class Compiler extends CodegenCompiler {
 	public function new(stdlib:String, ?identityState:Bytes, ?ffiConfiguration:FfiConfiguration,
 			?stored:compiler.query.QueryStore.StoredQueries) {
 		super(stdlib, AllBackendsRegistry.instance, identityState, ffiConfiguration, stored);

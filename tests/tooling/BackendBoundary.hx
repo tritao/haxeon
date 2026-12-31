@@ -37,31 +37,14 @@ class BackendBoundary {
 	];
 
 	/**
-	 * What the language server reaches besides: target names, the artifact types `compiler.CompilerBase` holds, and what reading
-	 * caches and measuring its memory take. These are debt, not permission: do not add to them for a new need.
+	 * What the language server reaches besides: target names and backend options, and what reading caches and measuring its
+	 * memory take. These are debt, not permission: do not add to them for a new need.
 	 */
 	static final LSP_ONLY = [
 		"compiler.backend.Backend",
 		"compiler.backend.BackendTarget",
 		"compiler.backend.BackendTargets",
 		"compiler.backend.MemoryContract",
-		"compiler.backend.c.CText",
-		"compiler.backend.c.HlcDirectory",
-		"compiler.backend.c.HlcFile",
-		"compiler.backend.hl.HlBody",
-		"compiler.backend.hl.HlCode",
-		"compiler.backend.hl.HlFunction",
-		"compiler.backend.hl.HlOp",
-		"compiler.backend.hl.HlType",
-		"compiler.backend.hl.incremental.HlFunctionSlots",
-		"compiler.backend.hl.incremental.HlLink",
-		"compiler.backend.hl.incremental.HlLoweredFunction",
-		"compiler.backend.hl.incremental.HlRelocations",
-		"compiler.backend.hl.incremental.HlRequestAnswers",
-		"compiler.backend.hl.incremental.HlRequestKeys",
-		"compiler.backend.hl.incremental.HlRequestList",
-		"compiler.backend.hl.incremental.HlSymbolRequest",
-		"compiler.backend.hl.incremental.HlSymbolTable",
 		"compiler.driver.CompilerRequest",
 		"compiler.driver.ProcessMemory",
 		"compiler.driver.QueryStoreFiles",
@@ -178,7 +161,7 @@ class BackendBoundary {
 
 	static function guarded(name:String):Bool
 		return name.startsWith("compiler.backend.") || name.startsWith("compiler.driver.")
-			|| name == "compiler.Compiler"
+			|| name == "compiler.Compiler" || name == "compiler.CodegenCompiler"
 			|| name == "compiler.compilation.AllBackendsRegistry" || name == "compiler.compilation.CBackendSession";
 
 	static function chain(from:Map<String, String>, name:String):String {

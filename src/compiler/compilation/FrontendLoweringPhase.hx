@@ -1,5 +1,6 @@
 package compiler.compilation;
 
+import compiler.compilation.BuildRetries;
 import compiler.compilation.FrontendCompilation.FrontendBuild;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
@@ -1168,7 +1169,7 @@ class FrontendLoweringPhase {
 					needed = madeWith(modules.get(mod), needed);
 				}
 			}
-			throw new CompilationTransaction.DemandBodiesNeeded(missing);
+			throw new BuildRetries.DemandBodiesNeeded(missing);
 		}
 
 		for (entry in pendingToClear) {

@@ -1,42 +1,22 @@
 package compiler.compilation;
 
-import compiler.CompilerBase;
-import compiler.CompilerBase.BaseCompileResult;
+import compiler.CodegenCompiler;
+import compiler.CodegenCompiler.BaseCompileResult;
+import compiler.compilation.BuildRetries.DemandBodiesNeeded;
+import compiler.compilation.BuildRetries.StaticInitializersNeeded;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import std.time.Clock;
 
-/**
- * Internal retry signal raised when on-demand IR generation reaches a restored deferred function without a stored body. `missing`
- * holds each such function, and the function it is made with when it is no unit of its own: a dispatch entry's method.
- */
-class DemandBodiesNeeded extends Exception {
-	public final missing:Array<{module:String, name:String}>;
-
-	public function new(missing:Array<{module:String, name:String}>) {
-		super("on-demand IR walk requires retyping restored deferred bodies");
-		this.missing = missing;
-	}
-}
-
-/**
- * Internal retry signal raised when a boot function has to be made again from a static field restored without its initializer: the
- * retry types every declaration again (`CompilationContext.typesStaticInitializers`).
- */
-class StaticInitializersNeeded extends Exception {
-	public function new(name:String)
-		super('the boot function "$name" needs static initializers a store restored without');
-}
-
 /** Owns snapshot, rollback, and publication boundaries for one compilation. */
 class CompilationTransaction {
-	final compiler:CompilerBase;
+	final compiler:CodegenCompiler;
 	final entryModule:String;
 	final token:Null<CancellationToken>;
 	final startingBackend:Null<BackendSession>;
 	final indexSemantics:Bool;
 
-	public function new(compiler:CompilerBase, entryModule:String, token:Null<CancellationToken>,
+	public function new(compiler:CodegenCompiler, entryModule:String, token:Null<CancellationToken>,
 			startingBackend:Null<BackendSession>,
 			indexSemantics = true) {
 		this.compiler = compiler;

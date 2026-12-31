@@ -2,7 +2,6 @@ package compiler.service;
 
 import compiler.CompilerBase;
 import compiler.CompilerBase.BaseAnalysisResult;
-import compiler.CompilerBase.BaseCompileResult;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.analysis.IrReachability;
@@ -839,8 +838,11 @@ class UnreachableFunctions {
 	 * (`Compiler.setExportedFunctions`), as a live build does. When `libraryModules` is given, every `public` API
 	 * declaration of those modules is also treated as a reachability root.
 	 */
-	public static function find(compiler:CompilerBase, result:BaseCompileResult, modules:Array<String>,
-			?libraryModules:Map<String, Bool>):Array<UnreachableFunction> {
+	public static function find(compiler:CompilerBase, result:{final ir:IrProgram;
+	final moduleNames:Array<String>;
+	},
+		modules:Array<String>,
+		?libraryModules:Map<String, Bool>):Array<UnreachableFunction> {
 		var extra = collectRoots(compiler, result.moduleNames, libraryModules);
 		var reached = reachedSources(result.ir, extra);
 		return collectUnreached(compiler, modules, reached);

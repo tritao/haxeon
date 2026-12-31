@@ -23,8 +23,9 @@ import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.BackendTarget;
 import compiler.compilation.BackendArtifact;
-import compiler.compilation.BackendSession.BackendAssemblyResult;
-import compiler.compilation.BackendSession.BackendTimings;
+import compiler.compilation.BackendSession.BackendRetainedStore;
+import compiler.compilation.CodegenBackendSession.BackendAssemblyResult;
+import compiler.compilation.CodegenBackendSession.BackendTimings;
 import compiler.backend.hl.persistence.HlRuntimeIdentity;
 import std.time.Clock;
 import runtime.ValueText;
@@ -36,7 +37,7 @@ import runtime.ValueText;
  * database (`HlFunctionQueries.lowered`). A build assembles on the candidate's copy (`forCandidate`), so a failed build leaves
  * them as they were.
  */
-class HashLinkBackendSession implements BackendSession {
+class HashLinkBackendSession implements CodegenBackendSession {
 	/** The assembler of the last successful build. */
 	public var assembler:HlModuleAssembler;
 
@@ -69,8 +70,36 @@ class HashLinkBackendSession implements BackendSession {
 	public function backendTarget():BackendTarget
 		return HashLink;
 
-	public function wasmRetainedBytes():Null<Int>
-		return null;
+	public function auditByAssembling(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
+			token:Null<CancellationToken>):Void
+		assemble(context, ir, regenerated, token);
+
+	public function retainedStores():Array<BackendRetainedStore> {
+		var functions = 0, bytes = 0;
+		var lowered = loweredTables;
+		if (lowered != null) {
+			functions = lowered.codeFunctions.length;
+			bytes += functions * 256;
+		}
+		if (assembler.isPublished()) {
+			var liveSlots = assembler.cache.slots.length;
+			if (liveSlots > functions)
+				functions = liveSlots;
+			bytes += liveSlots * 512;
+		}
+		var written = sections;
+		if (written != null)
+			for (entry in written.exportStored().sections)
+				bytes += entry.bytes.length + 128;
+		return [
+			{
+				name: "state.backend.hashLink",
+				entries: functions,
+				estimatedBytes: bytes,
+				functions: functions
+			}
+		];
+	}
 
 	/** Drops rebuildable caches on an archived retractable snapshot; retracted builds recompute them on demand. */
 	public function clearSnapshotCache():Void {
@@ -839,27 +868,6 @@ class HashLinkBackendSession implements BackendSession {
 			[for (name in regenerated) if (present.get(compiler.core.Symbol.SymbolTable.intern(name)) == true) name];
 		return {program: plain, regenerated: names, change: ir.reachedNatives != null ? programChange : null};
 	}
-
-	public function withoutPatch(artifact:BackendArtifact):BackendArtifact
-		return switch artifact {
-			case HashLinkBuild(build): HashLinkBuild({
-				module: build.module,
-				functionIndices: build.functionIndices,
-				runtimeIdentity: build.runtimeIdentity,
-				patchBytes: null,
-				sections: build.sections,
-				buildId: build.buildId
-			});
-			case WasmBuild(_) | HashLinkCBuild(_): artifact;
-		};
-
-	public function patchSize(result:BackendAssemblyResult):Int
-		return switch result.artifact {
-			case HashLinkBuild(build):
-				var patch = build.patchBytes;
-				patch == null ? 0 : patch.length;
-			case WasmBuild(_) | HashLinkCBuild(_): 0;
-		};
 
 	public function supportsRetraction():Bool
 		return true;

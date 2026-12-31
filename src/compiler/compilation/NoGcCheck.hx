@@ -1,8 +1,8 @@
 package compiler.compilation;
 
 import compiler.CompilerBase;
-import compiler.compilation.CompilationTransaction.DemandBodiesNeeded;
-import compiler.compilation.CompilationTransaction.StaticInitializersNeeded;
+import compiler.compilation.BuildRetries.DemandBodiesNeeded;
+import compiler.compilation.BuildRetries.StaticInitializersNeeded;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -461,7 +461,7 @@ class NoGcCheck {
 		if (ir == null)
 			throw new InternalError("The @:noGc audit's program was not lowered");
 		if (context.isWasmTarget())
-			context.state.backend.assemble(context, ir, frontend.regenerated, token);
+			context.state.backend.auditByAssembling(context, ir, frontend.regenerated, token);
 		return ir;
 	}
 

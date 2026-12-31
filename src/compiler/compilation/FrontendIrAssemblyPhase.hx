@@ -1,6 +1,7 @@
 package compiler.compilation;
 
 import compiler.abi.PositionalName;
+import compiler.compilation.BuildRetries;
 import compiler.compilation.FrontendCompilation.FrontendBuild;
 import compiler.compilation.FrontendCompilation.KeptObject;
 import compiler.compilation.FrontendCompilation.ObjectInputs;
@@ -707,7 +708,7 @@ class FrontendIrAssemblyPhase {
 				return kept;
 			}
 			if (stripped > 0)
-				throw new CompilationTransaction.StaticInitializersNeeded(name);
+				throw new BuildRetries.StaticInitializersNeeded(name);
 		}
 		state.initializerInputs.put(queries, key, from);
 		if (generation.current(queries, slot)

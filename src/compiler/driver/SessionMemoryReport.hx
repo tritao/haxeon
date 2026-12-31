@@ -110,45 +110,17 @@ class SessionMemoryReport {
 				estimatedBytes: typed == null ? 0 : typedCount * 128
 			});
 
-			var hashLink:Null<compiler.compilation.HashLinkBackendSession> =
-				active.backend is compiler.compilation.HashLinkBackendSession ? cast active.backend : null;
-			var backendFuncs = 0, backendBytes = 0;
-			if (hashLink != null) {
-				var lowered = hashLink.loweredTables;
-				if (lowered != null) {
-					backendFuncs = lowered.codeFunctions.length;
-					backendBytes += backendFuncs * 256;
-				}
-				if (hashLink.assembler.isPublished()) {
-					var liveSlots = hashLink.assembler.cache.slots.length;
-					if (liveSlots > backendFuncs)
-						backendFuncs = liveSlots;
-					backendBytes += liveSlots * 512;
-				}
-				var sections = hashLink.sections;
-				if (sections != null) {
-					var exported = sections.exportStored();
-					for (entry in exported.sections)
-						backendBytes += entry.bytes.length + 128;
-				}
-			}
-			functions = backendFuncs > 0 ? backendFuncs : sigCount;
-			stores.push({
-				name: "state.backend.hashLink",
-				memoryClass: Output,
-				entries: backendFuncs,
-				estimatedBytes: backendBytes
-			});
-
-			var wasmBytes = active.backend.wasmRetainedBytes();
-			if (wasmBytes != null) {
+			var backendFuncs = 0;
+			for (store in active.backend.retainedStores()) {
+				backendFuncs += store.functions;
 				stores.push({
-					name: "state.backend.wasm",
+					name: store.name,
 					memoryClass: Output,
-					entries: wasmBytes > 0 ? 1 : 0,
-					estimatedBytes: wasmBytes
+					entries: store.entries,
+					estimatedBytes: store.estimatedBytes
 				});
 			}
+			functions = backendFuncs > 0 ? backendFuncs : sigCount;
 
 			var editorCounts = state.editorModels.counts();
 			stores.push({

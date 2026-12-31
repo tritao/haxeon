@@ -10,9 +10,9 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
-import compiler.service.LanguageService;
-import compiler.service.LanguageService.DocumentSymbol;
-import compiler.service.LanguageService.SymbolLocation;
+import compiler.service.BuildingLanguageService;
+import compiler.service.BuildingLanguageService.DocumentSymbol;
+import compiler.service.BuildingLanguageService.SymbolLocation;
 import runtime.DynamicAccess;
 import std.encoding.Base64;
 import std.thread.Mutex;
@@ -23,7 +23,7 @@ import std.thread.Mutex;
 	this class only translates editor messages to the existing service API.
  */
 class LanguageServiceProtocol {
-	final service:LanguageService;
+	final service:BuildingLanguageService;
 	final activeRequests:Map<String, CancellationToken> = [];
 	final activeRequestsMutex = new Mutex();
 	final serviceMutex = new Mutex();
@@ -33,7 +33,7 @@ class LanguageServiceProtocol {
 	 * compiler is a live session (`Compiler.livePatching`, off by default): a plain compile assembles a fresh module every build,
 	 * which no patch can name, and reports no changed function.
 	 */
-	public function new(service:LanguageService) {
+	public function new(service:BuildingLanguageService) {
 		this.service = service;
 		this.service.compiler.livePatching = true;
 		this.service.compiler.enablePublicationTracking();

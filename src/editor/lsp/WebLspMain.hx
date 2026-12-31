@@ -1,5 +1,6 @@
 package editor.lsp;
 
+import compiler.CodegenCompiler;
 import compiler.CompilerBase;
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
@@ -33,7 +34,7 @@ class WebLspMain {
 	static var outputBytes:Bytes = Bytes.alloc(0);
 	static var stdlibPath:String = "/stdlib";
 	static var protocol:Null<LspProtocol> = null;
-	static var runnerCompiler:Null<CompilerBase> = null;
+	static var runnerCompiler:Null<CodegenCompiler> = null;
 	static var runnerTarget:String = "";
 	static var runnerFilesKey:String = "";
 	static var lastIrText:String = "";
@@ -316,12 +317,13 @@ class WebLspMain {
 					"/unit-cache") : null;
 				if (stored != null) {
 					try {
-						compiler = new CompilerBase(stdlibPath, Wasm32OnlyBackendRegistry.instance, null, null, stored);
+						compiler = new CodegenCompiler(stdlibPath, Wasm32OnlyBackendRegistry.instance, null, null,
+							stored);
 					} catch (_:compiler.query.QueryStore.StoreUnreadable) {
-						compiler = new CompilerBase(stdlibPath, Wasm32OnlyBackendRegistry.instance);
+						compiler = new CodegenCompiler(stdlibPath, Wasm32OnlyBackendRegistry.instance);
 					}
 				} else {
-					compiler = new CompilerBase(stdlibPath, Wasm32OnlyBackendRegistry.instance);
+					compiler = new CodegenCompiler(stdlibPath, Wasm32OnlyBackendRegistry.instance);
 				}
 				compiler.developmentMetadata = false;
 				compiler.configure(targetName, targetName, defines);

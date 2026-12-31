@@ -8,8 +8,9 @@ import compiler.backend.wasm.incremental.WasmBuildManifest;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchArtifact;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchState;
 import compiler.compilation.BackendArtifact;
-import compiler.compilation.BackendSession.BackendAssemblyResult;
-import compiler.compilation.BackendSession.BackendTimings;
+import compiler.compilation.BackendSession.BackendRetainedStore;
+import compiler.compilation.CodegenBackendSession.BackendAssemblyResult;
+import compiler.compilation.CodegenBackendSession.BackendTimings;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.core.InternalError;
@@ -36,7 +37,7 @@ interface WasmCacheProvider extends BackendRegistry.BackendSessionCaches {
 typedef WasmEmitter = (compiler.ir.Ir.IrProgram, compiler.backend.Backend.BackendOptions,
 	Null<StoredBackendUnits>, ?compiler.core.SourceAnchor.SourceAnchors) -> compiler.backend.wasm.WasmCompilation;
 
-class WasmBackendSession implements BackendSession {
+class WasmBackendSession implements CodegenBackendSession {
 	final emitter:WasmEmitter;
 	final target:BackendTarget;
 
@@ -56,12 +57,23 @@ class WasmBackendSession implements BackendSession {
 	public function backendTarget():BackendTarget
 		return target;
 
-	/** Estimated retained bytes held by the last Wasm build and live patch state (`SessionMemoryReport`). */
-	public function wasmRetainedBytes():Null<Int> {
+	public function auditByAssembling(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
+			token:Null<CancellationToken>):Void
+		assemble(context, ir, regenerated, token);
+
+	/** The last build's module and the live patch state. */
+	public function retainedStores():Array<BackendRetainedStore> {
 		var bytes = lastBytes == null ? 0 : lastBytes.length;
 		if (patchState != null)
 			bytes += 1024;
-		return bytes;
+		return [
+			{
+				name: "state.backend.wasm",
+				entries: bytes > 0 ? 1 : 0,
+				estimatedBytes: bytes,
+				functions: 0
+			}
+		];
 	}
 
 	public function readsEveryFunction():Bool
@@ -282,8 +294,6 @@ class WasmBackendSession implements BackendSession {
 	};
 
 	public function clearSnapshotCache():Void {}
-	public function withoutPatch(artifact:BackendArtifact):BackendArtifact return artifact;
-	public function patchSize(result:BackendAssemblyResult):Int return 0;
 	public function supportsRetraction():Bool return false;
 	public function liveRevision():Int return 0;
 	public function continueAfterRetraction(latest:Int):BackendSession return this;
