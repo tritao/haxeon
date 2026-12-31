@@ -42,6 +42,65 @@ class IrPackedBodyMain {
 			"Main.hx" => mainSource
 		];
 
+	/**
+	 * The lifecycle steps of `SessionState` and `SessionScope`: a build after sealing the session, and one after going through it
+	 * cold, give a fresh build's module (checked by the reuse checks); the scratch is gone after each; a candidate starts with no
+	 * retyped units; and releasing the scope leaves it none of its written values.
+	 */
+	static function sessionLifecycle():Void {
+		var session = new Compiler("stdlib");
+		session.options = new CompileOptions({checkReuse: true});
+		for (name => source in initialSources())
+			session.update(name, source);
+		session.compile("Main");
+		var state = @:privateAccess session.state, scope = @:privateAccess state.sessionScope;
+
+		state.sealBetweenBuilds();
+		expectLifecycle(scope.packedBetweenBuilds && !scope.bodiesToPack, "sealing did not pack the bodies");
+		expectLifecycle(state.canonicalProvider.compute == null, "sealing kept the canonicalizer");
+		expectNoScratch(state, "sealing");
+		session.update("Sum.hx", sumSource.replace("p.x + p.y", "p.x + p.y + 1"));
+		session.compile("Main");
+
+		state = @:privateAccess session.state;
+		compiler.core.ColdArena.during("out/ir-packed-body-cold", state.keepCold);
+		expectLifecycle(!scope.bodiesToPack, "going through cold left bodies to pack");
+		expectNoScratch(state, "going through cold");
+		session.update("Sum.hx", sumSource.replace("p.x + p.y", "p.x + p.y + 2"));
+		session.compile("Main");
+
+		state = @:privateAccess session.state;
+		state.recordFastBodyRetyped("Sum", []);
+		expectLifecycle(!state.fastBodyRetypedUnits.exists("Sum"), "no units recorded a module");
+		state.recordFastBodyRetyped("Sum", ["Sum.of"]);
+		state.recordFastBodyRetyped("Sum", ["Sum.other"]);
+		expectLifecycle(!state.copyForCandidate().fastBodyRetypedUnits.exists("Sum"),
+			"a candidate took the retyped units");
+		var retyped = state.consumeFastBodyRetyped().get("Sum");
+		expectLifecycle(retyped != null && retyped.exists("Sum.of") && retyped.exists("Sum.other"),
+			"lost retyped units");
+		expectLifecycle(!state.fastBodyRetypedUnits.exists("Sum"), "consuming kept the retyped units");
+
+		expectLifecycle(scope.pipelineSnapshot != null && scope.programUnits != null,
+			"the build left no written values");
+		scope.release();
+		expectLifecycle(scope.pipelineSnapshot == null && scope.pipelineInputsCache == null
+			&& scope.registrationSummary == null
+			&& scope.retentionCache == null && scope.openedStructuresCache == null && scope.assemblySnapshot == null
+			&& scope.programUnits == null && scope.demandWalkGivers == null && scope.demandIrSnapshot == null
+			&& scope.unitCheck == null,
+			"releasing the scope kept a written value");
+	}
+
+	static function expectNoScratch(state:compiler.compilation.SessionState, after:String):Void
+		for (kind in state.queries.memoryByKind())
+			expectLifecycle(kind.scratchBytes == 0,
+				'${kind.name} holds ${kind.scratchBytes} scratch bytes after $after');
+
+	static function expectLifecycle(holds:Bool, failure:String):Void
+		if (!holds)
+			throw "session lifecycle: " + failure;
+
 	static function main():Void {
 		for (check in [false, true]) {
 			roundTrip(check, null);
@@ -55,6 +114,7 @@ class IrPackedBodyMain {
 		inlinedFormPacking();
 		transposeAndAstSpanPacking();
 		packedStringPoolRoundTrip();
+		sessionLifecycle();
 		println("IrPackedBodyMain: ok");
 	}
 

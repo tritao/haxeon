@@ -108,10 +108,10 @@ class CompilerSession {
 		final current = compiler;
 		if (current != null) {
 			if (coldDirectory == null)
-				packAfterBuild(current);
+				current.state.sealBetweenBuilds();
 			else
 				coldBytes += ColdArena.during(coldDirectory, () -> {
-					packAfterBuild(current);
+					current.state.sealBetweenBuilds();
 					keepColdData(current);
 				});
 		}
@@ -121,18 +121,6 @@ class CompilerSession {
 		IrDevirtualization.releaseThreadScratch();
 		PurityInference.releaseThreadScratch();
 		ScopeScratch.release();
-	}
-
-	function packAfterBuild(current:Compiler):Void {
-		current.sessionScope.packedBetweenBuilds = true;
-		current.sessionScope.stageMemos.pack();
-		current.state.packBodies();
-		// What computes a canonical form on demand holds the build it belongs to; the next build sets its own.
-		current.state.canonicalProvider.compute = null;
-		current.state.declarationFacts.sealFilters();
-		current.state.purity.stored.sealFilters();
-		current.sessionScope.stageMemos.releaseScratch();
-		current.state.queries.releaseScratch();
 	}
 
 	@:allow(compiler.driver.SessionMemoryReport)
@@ -857,12 +845,7 @@ class CompilerSession {
 
 	/** Goes through what the session keeps packed and in columns, as `betweenBuilds` does, for a `ColdArena` to take. */
 	function packCold(current:Compiler):Void {
-		var state = current.state, scope = current.sessionScope;
-		scope.stageMemos.releaseScratch();
-		state.queries.releaseScratch();
-		// Packed since the build, but not moved: every body is gone through again.
-		scope.bodiesToPack = true;
-		state.packBodies();
+		current.state.keepCold();
 		keepColdData(current);
 	}
 

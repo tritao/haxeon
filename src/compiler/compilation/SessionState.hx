@@ -90,9 +90,33 @@ class SessionState {
 	/**
 	 * Functions re-typed via `AnalysisTransaction.trySingleFileBodyFastPath` whose `DeclarationReads` were not
 	 * yet published to `declarationFacts`, keyed by module -> unit name. Cleared on full frontend adoption or
-	 * once re-typed with reads recorded in `trySingleFileClassMemberFastPath`.
+	 * once re-typed with reads recorded in `trySingleFileClassMemberFastPath`. `copyForCandidate` leaves it behind: a
+	 * candidate starts with none, and the state it was copied from keeps its own for a build that is not taken.
 	 */
 	public var fastBodyRetypedUnits:Map<String, Map<String, Bool>> = [];
+
+	/** Records that the body fast path typed `unitNames` of `moduleName` again (`fastBodyRetypedUnits`). */
+	public function recordFastBodyRetyped(moduleName:String, unitNames:Array<String>):Void {
+		if (unitNames.length == 0)
+			return;
+		var units = fastBodyRetypedUnits.get(moduleName);
+		if (units == null) {
+			units = [];
+			fastBodyRetypedUnits.set(moduleName, units);
+		}
+		for (name in unitNames)
+			units.set(name, true);
+	}
+
+	/**
+	 * Takes the units `recordFastBodyRetyped` recorded, leaving none. For a caller that has published their reads; one that can
+	 * still fail reads `fastBodyRetypedUnits` and consumes only once it cannot.
+	 */
+	public function consumeFastBodyRetyped():Map<String, Map<String, Bool>> {
+		var recorded = fastBodyRetypedUnits;
+		fastBodyRetypedUnits = [];
+		return recorded;
+	}
 
 	/**
 	 * The purity and never-returns answers over the last canonical program (`SemanticAssembly`), backed transactionally by
@@ -402,6 +426,39 @@ class SessionState {
 		return freed;
 	}
 
+	/** Releases the scratch the session's database and IR stages hold only while a build runs. */
+	public function releaseScratch():Void {
+		sessionScope.releaseScratch();
+		queries.releaseScratch();
+	}
+
+	/**
+	 * Settles what a build kept, for a host with a moment between builds once the requester has its answer
+	 * (`CompilerSession.betweenBuilds`): packs the IR forms and syntax bodies, lets go of the canonicalizer, which holds the build
+	 * it belongs to, seals the facts' read filters and releases the scratch. The calling thread's scratch is the host's to release.
+	 */
+	public function sealBetweenBuilds():Void {
+		sessionScope.packedBetweenBuilds = true;
+		sessionScope.stageMemos.pack();
+		packBodies();
+		canonicalProvider.compute = null;
+		declarationFacts.sealFilters();
+		purity.stored.sealFilters();
+		releaseScratch();
+	}
+
+	/**
+	 * Goes through what the state keeps packed and in columns, for a `ColdArena` to take: call it inside `ColdArena.during`. What
+	 * only the backend or the host holds is theirs to go through: the HashLink backend's lowered functions
+	 * (`HashLinkBackendSession.keepLoweredCold`), the sources' texts (`Compiler.keepSourcesCold`) and the process's tables.
+	 */
+	public function keepCold():Void {
+		sessionScope.keepCold();
+		queries.releaseScratch();
+		storedFunctions.keepCold();
+		packBodies();
+	}
+
 	/**
 	 * Releases declaration-level expressions (`defaultValue`, `initializer`, metadata arguments) once typing ends, governed by
 	 * `BuildRetentionPolicy.releaseExpressionsAfterTyping`, so the `syntax` lifetime group's pages empty out before publication.
@@ -619,17 +676,17 @@ class SessionState {
 		return result;
 	}
 
-	/**
-	 * Returns the session's database to the records this state was taken with (`committed`): what a build started from it wrote and
-	 * no commit took is undone, the session scope's written values with the rest (`SessionScope`). A build starts with it, and a
-	 * build that fails or is dropped ends with it, so the state reads as it was taken.
-	 */
 	/** Registers rollback and commit closures for an in-place `DeclarationIndex.patchClasses` on this candidate build. */
 	public function registerDeclarationPatch(@:escaping rollback:() -> Void, @:escaping commit:() -> Void):Void {
 		sessionScope.pendingDeclarationRollback = rollback;
 		sessionScope.pendingDeclarationCommit = commit;
 	}
 
+	/**
+	 * Returns the session's database to the records this state was taken with (`committed`): what a build started from it wrote and
+	 * no commit took is undone, the session scope's written values with the rest (`SessionScope`). A build starts with it, and a
+	 * build that fails or is dropped ends with it, so the state reads as it was taken.
+	 */
 	public function undoUntaken():Void {
 		var rollback = sessionScope.pendingDeclarationRollback;
 		sessionScope.pendingDeclarationCommit = null;

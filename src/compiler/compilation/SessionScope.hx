@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
+import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.WrittenQueryKind;
 import compiler.semantic.DeclarationFacts.UnitCheck;
 import compiler.semantic.SemanticAssembly.AssemblySnapshot;
@@ -110,14 +111,6 @@ class SessionScope {
 
 	/** The last plain build's `PipelineSnapshot`, persisted in the query store so an unchanged restart skips the IR stages. */
 	public final storedPipelineSnapshot:StoredPipelineSnapshot;
-
-	/** Persisted per-function lowered C units (`hlc-units`), loaded lazily only when the C backend runs. */
-
-	/** Persisted build-level HLC manifest (`hlc-manifest`), loaded lazily only when the C backend runs. */
-
-	/** Persisted per-function encoded Wasm bodies (`wasm-units`), loaded lazily only when the Wasm backend runs. */
-
-	/** Persisted build-level Wasm manifest (`wasm-manifest`), loaded lazily only when the Wasm backend runs. */
 
 	/**
 	 * What the prune and retention read of each function's IR (`ModuleFunctionEdges.UnitIrFacts`), kept with the store: a next
@@ -247,6 +240,12 @@ class SessionScope {
 	final unitChecks:WrittenQueryKind<UnitCheck>;
 
 	/**
+	 * The written values `release` empties: each one above, listed where the constructor registers it (`released`), so none is
+	 * named a second time. `loweringChanges` is not among them: it is a number, which `SessionState.loweringChangesSeen` reads.
+	 */
+	final releasedValues:Array<QueryKindBase> = [];
+
+	/**
 	 * The last change of a lowering fact the builds scanned their units for (`SessionState.loweringChangesSeen`), at key 0: a state
 	 * the session returns to has not seen the changes of a build it abandoned, whose IR its units do not hold.
 	 */
@@ -269,37 +268,76 @@ class SessionScope {
 		this.storedPipelineSnapshot = storedPipelineSnapshot;
 		this.unitIrFacts = unitIrFacts;
 		this.demandEdges = demandEdges;
-		pipelineSnapshots = queries.register(new WrittenQueryKind<PipelineSnapshot>("session-pipeline-snapshot", false,
-			true), Output);
-		pipelineInputs = queries.register(new WrittenQueryKind<PipelineInputsCache>("session-pipeline-inputs", false,
-			true), Recomputable);
+		pipelineSnapshots =
+			released(releasedValues,
+			queries.register(new WrittenQueryKind<PipelineSnapshot>("session-pipeline-snapshot", false,
+			true), Output));
+		pipelineInputs =
+			released(releasedValues,
+			queries.register(new WrittenQueryKind<PipelineInputsCache>("session-pipeline-inputs", false,
+			true), Recomputable));
 		typeUses = queries.register(new ComputedQueryKind<ProgramTypeUses>("session-type-uses",
 			(left, right) -> left == right, null, id -> SymbolTable.nameOf(SymbolId.fromInt(id)), true), Recomputable);
-		registrations = queries.register(new WrittenQueryKind<KeptRegistrationSummary>("session-registration", false,
-			true), Recomputable);
+		registrations =
+			released(releasedValues,
+			queries.register(new WrittenQueryKind<KeptRegistrationSummary>("session-registration", false,
+			true), Recomputable));
 		parallelSafety = new ParallelSafetyCache(queries);
-		retention = queries.register(new WrittenQueryKind<FrontendTypingPhase.RetentionCache>("session-retention",
-			false, true), Recomputable);
+		retention =
+			released(releasedValues,
+			queries.register(new WrittenQueryKind<FrontendTypingPhase.RetentionCache>("session-retention",
+			false, true), Recomputable));
 		openedStructures =
+			released(releasedValues,
 			queries.register(new WrittenQueryKind<FrontendTypingPhase.OpenedStructuresCache>("session-opened-structures",
-			false, true), Recomputable);
+			false, true), Recomputable));
 		moduleGraphFacts = queries.register(new ComputedQueryKind<ModuleGraphFacts>("session-module-graph-facts",
 			sameModuleGraphFacts, null, inputs.moduleName, true), Decides);
 		reachabilities = queries.register(new ComputedQueryKind<ReachabilityCache>("session-reachability",
 			(left, right) -> left == right, null, id -> SymbolTable.nameOf(SymbolId.fromInt(id)), true), Decides);
-		assemblySnapshots = queries.register(new WrittenQueryKind<AssemblySnapshot>("session-assembly-snapshot", false,
-			true), Recomputable);
-		units = queries.register(new WrittenQueryKind<ProgramUnits.ProgramUnitsMark>("session-program-units"), Decides);
-		demandGivers = queries.register(new WrittenQueryKind<compiler.semantic.EdgeGivers>("session-demand-givers"),
-			Decides);
+		assemblySnapshots =
+			released(releasedValues,
+			queries.register(new WrittenQueryKind<AssemblySnapshot>("session-assembly-snapshot", false,
+			true), Recomputable));
+		units = released(releasedValues,
+			queries.register(new WrittenQueryKind<ProgramUnits.ProgramUnitsMark>("session-program-units"),
+			Decides));
+		demandGivers =
+			released(releasedValues,
+			queries.register(new WrittenQueryKind<compiler.semantic.EdgeGivers>("session-demand-givers"),
+			Decides));
 		demandIrSnapshots =
+			released(releasedValues,
 			queries.register(new WrittenQueryKind<compiler.ir.gen.IrDemandWalk.DemandIrSnapshot>("session-demand-ir",
-			false, true), Recomputable);
-		unitChecks = queries.register(new WrittenQueryKind<UnitCheck>("session-unit-check"), Decides);
+			false, true), Recomputable));
+		unitChecks = released(releasedValues,
+			queries.register(new WrittenQueryKind<UnitCheck>("session-unit-check"), Decides));
 		loweringChanges = queries.register(new WrittenQueryKind<Int>("session-lowering-changes-seen"), Decides);
 		stageMemos.registerWarmCaches();
 		if (backendCaches != null)
 			backendCaches.registerWarmCaches();
+	}
+
+	/** Lists a written value's kind with those `release` empties. */
+	static function released<V>(values:Array<QueryKindBase>, kind:WrittenQueryKind<V>):WrittenQueryKind<V> {
+		values.push(kind);
+		return kind;
+	}
+
+	/**
+	 * Releases what the scope holds only while a build runs: the IR stages' scratch. The scratch of the query kinds registered here
+	 * is the database's to release (`QueryDatabase.releaseScratch`, `SessionState.releaseScratch`).
+	 */
+	public function releaseScratch():Void
+		stageMemos.releaseScratch();
+
+	/**
+	 * The scope's part of going through what a waiting session keeps for a `ColdArena` to take (`SessionState.keepCold`): the
+	 * scratch goes, and the bodies, packed since the build but not moved, are marked to be gone through again.
+	 */
+	public function keepCold():Void {
+		releaseScratch();
+		bodiesToPack = true;
 	}
 
 	/** Clears non-persisted computed caches so their typed/AST values do not stay alive during query-store streaming. */
@@ -311,28 +349,25 @@ class SessionScope {
 		moduleGraphFacts.clear();
 	}
 
-	/** Lets go of what the session made for a next build that will not come (`CompilationContext.endSession`). */
+	/**
+	 * Lets go of what the session made for a next build that will not come (`CompilationContext.endSession`). A cache added to the
+	 * scope is emptied here, or in `clearTransientCaches` when a store save drops it too; a written value is by being registered
+	 * through `released`. What stays: the persisted `storedPipelineSnapshot`, `loweringChanges`, and the flags and patch hooks,
+	 * which the build in progress still reads.
+	 */
 	public function release():Void {
 		clearTransientCaches();
 		stageMemos.clear();
-		if (backendCaches != null)
-			backendCaches.clearWarmCaches();
 		objectPublication.clear();
 		unitIrFacts.clear();
 		demandEdges.clear();
-		pipelineSnapshots.clear();
-		pipelineInputs.clear();
-		registrations.clear();
-		retention.clear();
-		openedStructures.clear();
-		if (backendCaches != null)
+		for (kind in releasedValues)
+			kind.dropValues();
+		if (backendCaches != null) {
+			backendCaches.clearWarmCaches();
 			backendCaches.clear();
-		assemblySnapshots.clear();
-		units.clear();
-		demandGivers.clear();
-		demandIrSnapshots.clear();
+		}
 		liveRuntimeNeeds.clear();
-		unitChecks.clear();
 	}
 
 	static function sameModuleGraphFacts(left:ModuleGraphFacts, right:ModuleGraphFacts):Bool

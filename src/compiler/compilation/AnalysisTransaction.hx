@@ -713,7 +713,7 @@ class AnalysisTransaction {
 			snapshot.semanticWorkspace.invalidateResolutionCache();
 		} else {
 			// Body edits do not advance declaration queries. Until the next patch their stored reads may be stale.
-			for (name in retypedNames) addUnitTo(snapshot.fastBodyRetypedUnits, dirtyState.name, name);
+			snapshot.recordFastBodyRetyped(dirtyState.name, retypedNames);
 		}
 		var diagnosticModules:Array<String> = [];
 		for (m in edit.modules) {
@@ -1224,7 +1224,7 @@ class AnalysisTransaction {
 		snapshot.sessionScope.unitCheck = null;
 		snapshot.committed = snapshot.queries.commit();
 		snapshot.queries.keepRollbackTo(snapshot.committed);
-		snapshot.fastBodyRetypedUnits = [];
+		snapshot.consumeFastBodyRetyped();
 		for (defMod => defUnits in patch.deferred) {
 			var defState = snapshot.modules.get(defMod);
 			if (defState == null)
