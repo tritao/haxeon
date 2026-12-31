@@ -207,20 +207,29 @@ struct Text implements View implements Equatable {
 	public final onLink:Null<Handler<(String) -> Void>>;
 
 	/**
+	 * Whether the user can focus, drag-select, double/triple-click select, and copy (`Ctrl+C` / `Cmd+C`) the text.
+	 * When false (the default), `Text` stays a stateless non-focusable view with zero selection overhead.
+	 */
+	public final selectable:Bool;
+
+	/**
 	 * Text showing `value`, in the theme's body style unless `role` or `textStyle` say otherwise; its spans take their
-	 * style from their classes over it. Activating one of its links calls `onLink` with the link's target.
+	 * style from their classes over it. Activating one of its links calls `onLink` with the link's target. Set
+	 * `selectable` to true to allow pointer/keyboard selection and clipboard copy.
 	 */
 	public function new(value:StyledText, ?style:LayoutStyle, ?color:Color, ?textStyle:TextStyleOverride,
-			?role:TextRole, ?onLink:(String) -> Void) {
+			?role:TextRole, ?onLink:(String) -> Void, selectable:Bool = false) {
 		this.value = value;
 		this.style = style ?? LayoutStyle();
 		this.color = color;
 		this.textStyle = textStyle;
 		this.role = role ?? TextRole.Body;
 		this.onLink = onLink == null ? null : Handler(onLink);
+		this.selectable = selectable;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
+		if (selectable) return context.build(SelectableText(this));
 		final link = onLink;
 		if (link == null) return makeNodeOf(context, false, null);
 		final handler:Handler<(String) -> Void> = link;
@@ -237,6 +246,10 @@ struct Text implements View implements Equatable {
 	/** The text node of a `LiveText`, which its binding writes the text of without a build. */
 	internal function makeLiveNode(context:BuildContext):RenderNode
 		return makeNodeOf(context, true, null);
+
+	/** Builds the underlying text render node for `SelectableText` with link activation wired. */
+	internal function makeSelectableNode(context:BuildContext, activate:Null<(String) -> Void>):RenderNode
+		return makeNodeOf(context, false, activate);
 
 	function makeNodeOf(context:BuildContext, live:Bool, activate:Null<(String) -> Void>):RenderNode {
 		var id = context.rootId("text");

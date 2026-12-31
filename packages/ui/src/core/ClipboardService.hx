@@ -36,10 +36,19 @@ class ClipboardService implements Disposable {
 		stopReads();
 	}
 
+	/** Optional internal sink used by headless tests to observe clipboard writes without a display. */
+	internal var writeHandler:Null<(String) -> Void> = null;
+
 	/** Copies UTF-8 text to the system clipboard. */
 	public function writeText(text:String):Void {
 		ensureLive();
-		NativeKitWindow.nk_clipboard_set_text_checked(text ?? "");
+		var value = text ?? "";
+		var handler = writeHandler;
+		if (handler != null) {
+			handler(value);
+			return;
+		}
+		NativeKitWindow.nk_clipboard_set_text_checked(value);
 	}
 
 	/**
