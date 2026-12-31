@@ -1,0 +1,368 @@
+package compiler.backend.wasm.gc;
+
+import compiler.backend.wasm.WasmModule.WasmFunction;
+import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.WasmTypes.WasmValueType;
+
+/**
+ * Loads an `Array`'s storage and casts it to its element array type once before a loop, instead of on every access.
+ *
+ * A loop's instructions are those that may run again: an `if` arm that can only leave it, as the code after a `while`
+ * ends up, is not part of it.
+ *
+ * A loop qualifies for the storage of the wrapper in local `x` when it never writes `x` and nothing it runs can replace
+ * the storage of any array and go on: it neither stores the wrapper's data field nor makes a call that may. The call
+ * summary is of the whole module, so this is for release modules only, whose functions nothing patches and no unit
+ * cache keeps as rewritten here. A call through the table, or to the host, which may call back, is assumed to replace
+ * storage.
+ *
+ * A function that never returns, as the runtime's failures are, leaves the loop by throwing, whatever it replaces on
+ * the way (a stack trace pushes to arrays). So a loop with a handler of its own does not qualify, and in one without,
+ * such a call is harmless.
+ *
+ * The length stays where it is, so bounds and null checks fail as before. Where the wrapper is null, or its storage is
+ * not of the type, the local holds null, and an access in the loop traps as the cast or the field read would have.
+ */
+class WasmGcArrayStorageHoisting {
+	/** `wrapper` is the type every `Array` shares, or -1 for a module without arrays. */
+	public static function run(module:WasmModule, wrapper:Int):Void {
+		if (wrapper < 0)
+			return;
+		var wrappers = wrapperTypes(module, wrapper),
+			failing = failingFunctions(module),
+			replacing = replacingFunctions(module, wrappers, failing),
+			importCount = module.imports.length;
+		for (index in 0...module.functions.length) {
+			var fn = module.functions[index];
+			if (fn.encodedBody != null)
+				continue;
+			var rewritten = hoist(fn, wrapper, wrappers, replacing, failing);
+			if (rewritten != null)
+				module.setFunction(importCount + index, rewritten);
+		}
+	}
+
+	/** The `Array` wrapper's type and every type declared under it. */
+	static function wrapperTypes(module:WasmModule, wrapper:Int):Map<Int, Bool> {
+		var result:Map<Int, Bool> = [wrapper => true];
+		// A subtype is declared after its supertype.
+		for (type in 0...module.knownTypeCount())
+			for (supertype in module.knownTypeAt(type).supertypes)
+				if (result.exists(supertype))
+					result.set(type, true);
+		return result;
+	}
+
+	/** The functions, by index, that never return: they end in a throw or a trap, and nothing leaves them earlier. */
+	static function failingFunctions(module:WasmModule):Map<Int, Bool> {
+		var failing:Map<Int, Bool> = [], importCount = module.imports.length;
+		for (position in 0...module.functions.length) {
+			var fn = module.functions[position];
+			if (fn.encodedBody == null && neverReturns(fn.body))
+				failing.set(importCount + position, true);
+		}
+		return failing;
+	}
+
+	static function neverReturns(body:Array<WasmInstruction>):Bool {
+		var last = body.length - 1;
+		// The body's own `end`, when it has one.
+		if (last >= 0 && body[last].match(End))
+			last--;
+		if (last < 0 || !body[last].match(Unreachable | Throw(_)))
+			return false;
+		var depth = 0;
+		for (position in 0...last) {
+			switch body[position] {
+				case Block(_) | Loop(_) | If(_): depth++;
+				case End: depth--;
+				case Return: return false;
+				// A branch out of every block returns.
+				case Br(label) | BrIf(label):
+					if (label >= depth)
+						return false;
+				case BrTable(labels, fallback):
+					if (fallback >= depth)
+						return false;
+					for (label in labels)
+						if (label >= depth)
+							return false;
+				case Try(_) | TryTable(_, _): return false;
+				default:
+			}
+		}
+		return true;
+	}
+
+	static function hasHandler(body:Array<WasmInstruction>, from:Int, to:Int):Bool {
+		for (position in from...to)
+			if (body[position].match(Try(_) | TryTable(_, _)))
+				return true;
+		return false;
+	}
+
+	/** Whether running `instruction` may give some array other storage. */
+	static function replaces(instruction:WasmInstruction, wrappers:Map<Int, Bool>,
+			replacing:Map<Int, Bool>):Bool
+		return switch instruction {
+			case StructSet(type, field): field == WasmGcTypePlan.arrayDataFieldIndex() && wrappers.exists(type);
+			case Call(callee): replacing.exists(callee);
+			case CallIndirect(_): true;
+			default: false;
+		};
+
+	/**
+	 * The functions, by index, that may give some array other storage, themselves or through their calls, and then return
+	 * or be caught within themselves.
+	 */
+	static function replacingFunctions(module:WasmModule, wrappers:Map<Int, Bool>,
+			failing:Map<Int, Bool>):Map<Int, Bool> {
+		var replacing:Map<Int, Bool> = [],
+			callers:Map<Int, Array<Int>> = [],
+			pending:Array<Int> = [],
+			importCount = module.imports.length;
+		function mark(index:Int):Void
+			if (!replacing.exists(index)) {
+				replacing.set(index, true);
+				pending.push(index);
+			}
+		for (index in 0...importCount)
+			mark(index);
+		for (position in 0...module.functions.length) {
+			var fn = module.functions[position], index = importCount + position;
+			if (fn.encodedBody != null) {
+				mark(index);
+				continue;
+			}
+			var handles = hasHandler(fn.body, 0, fn.body.length);
+			for (instruction in fn.body)
+				switch instruction {
+					case Call(callee) if (handles || !failing.exists(callee)):
+						var list = callers.get(callee);
+						if (list == null)
+							callers.set(callee, [index]);
+						else
+							list.push(index);
+					case Call(_):
+					default:
+						if (replaces(instruction, wrappers, replacing))
+							mark(index);
+				}
+		}
+		var next = 0;
+		while (next < pending.length) {
+			var list = callers.get(pending[next++]);
+			if (list != null)
+				for (caller in list)
+					mark(caller);
+		}
+		return replacing;
+	}
+
+	/** `fn` with the storage loads of its loops hoisted, or null where there is none to hoist. */
+	static function hoist(fn:WasmFunction, wrapper:Int, wrappers:Map<Int, Bool>, replacing:Map<Int, Bool>,
+			failing:Map<Int, Bool>):Null<WasmFunction> {
+		var body = fn.body, ends = blockEnds(body), parameters = fn.type.parameters.length;
+		var locals = fn.locals.copy(), preheaders:Map<Int, Array<WasmInstruction>> = [], reads:Map<Int, Int> = [];
+		for (start in 0...body.length) {
+			switch body[start] {
+				case Loop(_):
+				default:
+					continue;
+			}
+			var end = ends[start], written:Map<Int, Bool> = [], keeps = true;
+			if (end == null || hasHandler(body, start + 1, end))
+				continue;
+			var exits = exitPositions(body, start, end, ends);
+			for (position in start + 1...end) {
+				if (exits.exists(position))
+					continue;
+				switch body[position] {
+					case LocalSet(local) | LocalTee(local): written.set(local, true);
+					case Call(callee) if (failing.exists(callee)):
+					default:
+						if (replaces(body[position], wrappers, replacing))
+							keeps = false;
+				}
+			}
+			if (!keeps)
+				continue;
+			var hoisted:Map<String, Int> = [], preheader:Array<WasmInstruction> = [];
+			for (position in start + 1...end - 2) {
+				if (reads.exists(position) || exits.exists(position))
+					continue;
+				switch [body[position], body[position + 1], body[position + 2]] {
+					case [LocalGet(array), StructGet(type, field), RefCast(target)] if (type == wrapper
+						&& field == WasmGcTypePlan.arrayDataFieldIndex()
+						&& !written.exists(array)):
+						var storage = switch target.heap {
+							case Type(storage): storage;
+							default: continue;
+						};
+						if (!feedsAccess(body, position + 3, storage))
+							continue;
+						var key = '$array:$storage', local = hoisted.get(key);
+						if (local == null) {
+							local = parameters + locals.length;
+							locals.push({type: Ref({nullable: true, heap: Type(storage)})});
+							hoisted.set(key, local);
+							load(preheader, array, wrapper, storage, local);
+						}
+						reads.set(position, local);
+					default:
+				}
+			}
+			if (preheader.length > 0)
+				preheaders.set(start, preheader);
+		}
+		if (locals.length == fn.locals.length)
+			return null;
+		var result:Array<WasmInstruction> = [], position = 0;
+		while (position < body.length) {
+			var preheader = preheaders.get(position), local = reads.get(position);
+			if (preheader != null)
+				for (instruction in preheader)
+					result.push(instruction);
+			if (local != null) {
+				result.push(LocalGet(local));
+				position += 3;
+			} else
+				result.push(body[position++]);
+		}
+		return new WasmFunction(fn.name, fn.type, locals, result);
+	}
+
+	/** The positions in the loop at `start` of the `if` arms that can only leave it. */
+	static function exitPositions(body:Array<WasmInstruction>, start:Int, end:Int,
+			ends:Map<Int, Int>):Map<Int, Bool> {
+		var exits:Map<Int, Bool> = [];
+		// How many blocks are open inside the loop, itself included.
+		var level = 1;
+		for (position in start + 1...end)
+			switch body[position] {
+				case Block(_) | Loop(_): level++;
+				case If(_):
+					level++;
+					var close = ends[position];
+					if (close == null)
+						continue;
+					var from = position + 1, nested = 0;
+					for (at in position + 1...close + 1) {
+						var arm = at == close || (nested == 0 && body[at].match(Else));
+						switch body[at] {
+							case Block(_) | Loop(_) | If(_): nested++;
+							case End if (at != close): nested--;
+							default:
+						}
+						if (!arm)
+							continue;
+						if (onlyLeaves(body, from, at, level))
+							for (inside in from...at)
+								exits.set(inside, true);
+						from = at + 1;
+					}
+				case End: level--;
+				default:
+			}
+		return exits;
+	}
+
+	/**
+	 * Whether the arm from `from` to `to`, whose `if` is the `arm`th block open inside a loop, ends outside that loop: it
+	 * ends in a branch out of it, a return or a throw, and no branch in it goes anywhere else but within it.
+	 */
+	static function onlyLeaves(body:Array<WasmInstruction>, from:Int, to:Int, arm:Int):Bool {
+		if (to <= from)
+			return false;
+		var level = arm;
+		// A branch to label `label` goes to the block `level - label`: below 1 is outside the loop.
+		function stays(label:Int):Bool
+			return level - label > arm || level - label < 1;
+		for (position in from...to)
+			switch body[position] {
+				case Block(_) | Loop(_) | If(_): level++;
+				case End: level--;
+				case Br(label) | BrIf(label):
+					if (!stays(label))
+						return false;
+				case BrTable(labels, fallback):
+					if (!stays(fallback))
+						return false;
+					for (label in labels)
+						if (!stays(label))
+							return false;
+				default:
+			}
+		return switch body[to - 1] {
+			case Br(label): arm - label < 1;
+			case Return | Unreachable | Throw(_): true;
+			default: false;
+		};
+	}
+
+	/**
+	 * Whether the reference on the stack before `position` is the array operand of the access that follows its other
+	 * operands. An access takes a nullable reference, which other consumers of the cast's result may not.
+	 */
+	static function feedsAccess(body:Array<WasmInstruction>, position:Int, storage:Int):Bool {
+		if (position + 1 >= body.length || !isPush(body[position]))
+			return false;
+		return switch body[position + 1] {
+			case ArrayGet(type) | ArrayGetSigned(type) | ArrayGetUnsigned(type): type == storage;
+			default:
+				position + 2 < body.length && isPush(body[position + 1]) && switch body[position + 2] {
+					case ArraySet(type): type == storage;
+					default: false;
+				};
+		};
+	}
+
+	/** An instruction that pushes one value and takes none. */
+	static function isPush(instruction:WasmInstruction):Bool
+		return switch instruction {
+			case LocalGet(_) | I32Const(_) | I64Const(_) | F32Const(_) | F64Const(_): true;
+			default: false;
+		};
+
+	/** Sets `local` to the storage of the wrapper in `array` as an array of type `storage`, or to null. */
+	static function load(into:Array<WasmInstruction>, array:Int, wrapper:Int, storage:Int, local:Int):Void {
+		var data = WasmGcTypePlan.arrayDataFieldIndex(),
+			missing:Array<WasmInstruction> = [RefNull(None), LocalSet(local)];
+		into.push(LocalGet(array));
+		into.push(RefIsNull);
+		into.push(If(null));
+		for (instruction in missing)
+			into.push(instruction);
+		into.push(Else);
+		into.push(LocalGet(array));
+		into.push(StructGet(wrapper, data));
+		into.push(RefTest({nullable: false, heap: Type(storage)}));
+		into.push(If(null));
+		into.push(LocalGet(array));
+		into.push(StructGet(wrapper, data));
+		into.push(RefCast({nullable: false, heap: Type(storage)}));
+		into.push(LocalSet(local));
+		into.push(Else);
+		for (instruction in missing)
+			into.push(instruction);
+		into.push(End);
+		into.push(End);
+	}
+
+	/** For each block, loop, `if` or `try` in `body`, the position of its `end`. */
+	static function blockEnds(body:Array<WasmInstruction>):Map<Int, Int> {
+		var ends:Map<Int, Int> = [], open:Array<Int> = [];
+		for (position in 0...body.length)
+			switch body[position] {
+				case Block(_) | Loop(_) | If(_) | Try(_) | TryTable(_, _): open.push(position);
+				case End:
+					// The body's own `end`, when it has one, closes nothing.
+					var start = open.pop();
+					if (start != null)
+						ends.set(start, position);
+				default:
+			}
+		return ends;
+	}
+}

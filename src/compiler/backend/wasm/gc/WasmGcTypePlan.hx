@@ -120,6 +120,9 @@ class WasmGcTypePlan {
 
 	public var byteArrayTypeIndex(default, null):Int = -1;
 
+	/** The one wrapper every `Array` shares, or -1 for a program without arrays. */
+	public var arrayWrapperTypeIndex(default, null):Int = -1;
+
 	/** Lane-array types are reserved only when a program contains an inline value-array allocator. */
 	public var valueArrayWrapperTypeIndex(default, null):Int = -1;
 	public var valueArrayI32LaneTypeIndex(default, null):Int = -1;
@@ -973,6 +976,7 @@ class WasmGcTypePlan {
 
 	function reserveGenericTypes():Void {
 		var wrapperTypeIndex = arrayElements.length == 0 ? -1 : reserveType();
+		arrayWrapperTypeIndex = wrapperTypeIndex;
 		// Each element type has an iterator type of its own: a type test or a checked cast tells an iterator's element type
 		// by it, as the iterator carries nothing else that names it.
 		for (element in iteratorElements)

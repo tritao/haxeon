@@ -145,8 +145,11 @@ class WasmModulePipeline {
 	/** Runs the shared post-lowering optimization, exception-lowering, instrumentation, ICF, census, coalesce, and encode steps. */
 	public static function finalizeAndEncode(module:WasmModule, options:BackendOptions,
 			deferredCompaction:Map<Int, Bool>, unitCache:Null<WasmUnitCache>, runtimeTypeIds:WasmTypeIdPlan,
-			censusTarget:String, ?instrument:(WasmModule) -> Void):WasmCompilation {
+			censusTarget:String, ?instrument:(WasmModule) -> Void, ?rewrite:(WasmModule) -> Void):WasmCompilation {
 		WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
+		// The backend's own rewrites of the compacted bodies.
+		if (rewrite != null)
+			rewrite(module);
 		// The legacy form stays available for engines without try_table, such as WAMR's interpreter.
 		if (options.wasmLegacyExceptions != true)
 			WasmExceptionLowering.lower(module);
