@@ -1,0 +1,6 @@
+// Buffers belong to the guest and are borrowed only for the duration of the call.
+interface PlaygroundHost @target("portable-abi32") @library("playground") {
+    extern fn playground_receive(dest: ptr<u8> @in_array("length"), length: u32) -> void;
+    extern fn playground_send(data: ptr<const<u8>> @in_array("length"), length: u32) -> void;
+    extern fn playground_snapshot(data: ptr<const<u8>> @in_array("length"), length: u32) -> void;
+}

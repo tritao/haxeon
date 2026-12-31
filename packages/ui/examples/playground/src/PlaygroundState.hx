@@ -1,17 +1,11 @@
 import EditorCommands;
 import LspClient;
 import LspModels.HoverInfo;
-import LspModels.LspCodeAction;
-import LspModels.LspCompletionItem;
-import LspModels.LspDiagnostic;
 import LspModels.LspPositionCodec;
 import LspModels.OutputLine;
-import LspModels.OutputLineKind;
 import LspModels.SemanticTokenCodec;
-import LspModels.SignatureHelpInfo;
 import PlaygroundFile;
 import PlaygroundFile.PanelTab;
-import PlaygroundFile.WorkspaceProblem;
 import PlaygroundBridge;
 import PlaygroundNavigation;
 import PlaygroundPopups;
@@ -19,11 +13,8 @@ import PlaygroundPreview;
 import PlaygroundWorkspace;
 import Samples.PlaygroundSample;
 import Samples.SampleFile;
-import SyntaxHighlighter.SemanticTokenSpan;
-import haxeon.editor.TextDocument;
 import haxeon.ui.Rect;
 import haxeon.ui.widgets.scroll.ScrollController;
-import haxeon.ui.widgets.text.TextEditorState.TextSelection;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
@@ -35,7 +26,7 @@ import std.time.Instant;
  */
 class PlaygroundState implements Observable {
 	public static inline final WORKSPACE_URI = "file:///workspace";
-	public static inline final BRIDGE_PREFIX = LspClient.BRIDGE_PREFIX;
+
 	static inline final PENDING_RUN_SECONDS = 0.12;
 
 	@:unobservable public final workspace:PlaygroundWorkspace;
@@ -82,14 +73,14 @@ class PlaygroundState implements Observable {
 	@:unobservable public final outputScroll = ScrollController();
 	@:unobservable public final problemsScroll = ScrollController();
 	@:unobservable public final completionScroll = ScrollController();
-	@:unobservable public var requestFrame:Void->Void = () -> {};
+	@:unobservable public var requestFrame:() -> Void = () -> {};
 	/** Asks the host to call `checkPendingRun` until told to stop. */
 	@:unobservable public var watchRun:(Bool) -> Void = _ -> {};
 	@:unobservable var runStartedAt:Instant = Instant.now();
 	@:unobservable var pendingStatus:String = "";
 	@:unobservable var pendingLine:String = "";
 
-	@:unobservable final lsp = LspClient(line -> println(line));
+	@:unobservable final lsp = LspClient(PlaygroundBridge.send);
 	@:unobservable var lastDocsFile:String = "";
 	@:unobservable var lastDocsOffset:Int = -1;
 	@:unobservable var activeDocsRequestId:Int = -1;
@@ -97,234 +88,6 @@ class PlaygroundState implements Observable {
 	@:unobservable var activeHighlightRequestId:Int = -1;
 	@:unobservable var activeInlayHintsRequestId:Int = -1;
 	@:unobservable var activeFoldingRangesRequestId:Int = -1;
-
-	// --- Workspace forwarding properties ---
-	public var sampleId:String {
-		get return workspace.sampleId;
-		set(value) {
-			workspace.sampleId = value;
-			return value;
-		}
-	}
-	public var files:Array<PlaygroundFile> {
-		get return workspace.files;
-		set(value) {
-			workspace.files = value;
-			return value;
-		}
-	}
-	public var activeFileIndex:Int {
-		get return workspace.activeFileIndex;
-		set(value) {
-			workspace.activeFileIndex = value;
-			return value;
-		}
-	}
-	public var filesRevision:Int {
-		get return workspace.filesRevision;
-		set(value) {
-			workspace.filesRevision = value;
-			return value;
-		}
-	}
-	public var selectionStart:Int {
-		get return workspace.selectionStart;
-		set(value) {
-			workspace.selectionStart = value;
-			return value;
-		}
-	}
-	public var selectionEnd:Int {
-		get return workspace.selectionEnd;
-		set(value) {
-			workspace.selectionEnd = value;
-			return value;
-		}
-	}
-	public var controlledSelection:Null<TextSelection> {
-		get return workspace.controlledSelection;
-		set(value) {
-			workspace.controlledSelection = value;
-			return value;
-		}
-	}
-	public var diagnosticsRevision:Int {
-		get return workspace.diagnosticsRevision;
-		set(value) {
-			workspace.diagnosticsRevision = value;
-			return value;
-		}
-	}
-
-	// --- Popup forwarding properties ---
-	public var hover:Null<HoverInfo> {
-		get return popups.hover;
-		set(value) {
-			popups.hover = value;
-			return value;
-		}
-	}
-	public var signatureHelp:Null<SignatureHelpInfo> {
-		get return popups.signatureHelp;
-		set(value) {
-			popups.signatureHelp = value;
-			return value;
-		}
-	}
-	public var ctrlHoverStart:Int {
-		get return popups.ctrlHoverStart;
-		set(value) {
-			popups.ctrlHoverStart = value;
-			return value;
-		}
-	}
-	public var ctrlHoverEnd:Int {
-		get return popups.ctrlHoverEnd;
-		set(value) {
-			popups.ctrlHoverEnd = value;
-			return value;
-		}
-	}
-	public var ctrlHoverHintId:Int {
-		get return popups.ctrlHoverHintId;
-		set(value) {
-			popups.ctrlHoverHintId = value;
-			return value;
-		}
-	}
-	public var optionsOpen:Bool {
-		get return popups.optionsOpen;
-		set(value) {
-			popups.optionsOpen = value;
-			return value;
-		}
-	}
-	public var optionsAnchor:Null<Rect> {
-		get return popups.optionsAnchor;
-		set(value) {
-			popups.optionsAnchor = value;
-			return value;
-		}
-	}
-	public var toastText:Null<String> {
-		get return popups.toastText;
-		set(value) {
-			popups.toastText = value;
-			return value;
-		}
-	}
-	public var codeActionsOpen:Bool {
-		get return popups.codeActionsOpen;
-		set(value) {
-			popups.codeActionsOpen = value;
-			return value;
-		}
-	}
-	public var codeActions:Array<LspCodeAction> {
-		get return popups.codeActions;
-		set(value) {
-			popups.codeActions = value;
-			return value;
-		}
-	}
-	public var codeActionSelected:Int {
-		get return popups.codeActionSelected;
-		set(value) {
-			popups.codeActionSelected = value;
-			return value;
-		}
-	}
-	public var renameOpen:Bool {
-		get return popups.renameOpen;
-		set(value) {
-			popups.renameOpen = value;
-			return value;
-		}
-	}
-	public var renameSymbol:String {
-		get return popups.renameSymbol;
-		set(value) {
-			popups.renameSymbol = value;
-			return value;
-		}
-	}
-	public var renameDraft:String {
-		get return popups.renameDraft;
-		set(value) {
-			popups.renameDraft = value;
-			return value;
-		}
-	}
-	public var completionOpen:Bool {
-		get return popups.completionOpen;
-		set(value) {
-			popups.completionOpen = value;
-			return value;
-		}
-	}
-	public var completionLoading:Bool {
-		get return popups.completionLoading;
-		set(value) {
-			popups.completionLoading = value;
-			return value;
-		}
-	}
-	public var completionItems:Array<LspCompletionItem> {
-		get return popups.completionItems;
-		set(value) {
-			popups.completionItems = value;
-			return value;
-		}
-	}
-	public var completionSelected:Int {
-		get return popups.completionSelected;
-		set(value) {
-			popups.completionSelected = value;
-			return value;
-		}
-	}
-	public var completionAnchorOffset:Int {
-		get return popups.completionAnchorOffset;
-		set(value) {
-			popups.completionAnchorOffset = value;
-			return value;
-		}
-	}
-	public var completionPrefixStart:Int {
-		get return popups.completionPrefixStart;
-		set(value) {
-			popups.completionPrefixStart = value;
-			return value;
-		}
-	}
-	public var pointerDown:Bool {
-		get return popups.pointerDown;
-		set(value) {
-			popups.pointerDown = value;
-			return value;
-		}
-	}
-	public var ctrlHeld:Bool {
-		get return popups.ctrlHeld;
-		set(value) {
-			popups.ctrlHeld = value;
-			return value;
-		}
-	}
-	public var lastPointerOffset:Int {
-		get return popups.lastPointerOffset;
-		set(value) {
-			popups.lastPointerOffset = value;
-			return value;
-		}
-	}
-	public var lastPointerHintId:Int {
-		get return popups.lastPointerHintId;
-		set(value) {
-			popups.lastPointerHintId = value;
-			return value;
-		}
-	}
 
 	public function new(light:Bool, initialSample:PlaygroundSample, embed:Bool = false,
 			runOnReady:Bool = false, title:String = "") {
@@ -340,40 +103,6 @@ class PlaygroundState implements Observable {
 			OutputLine(System, "Click Run (or press Ctrl+Enter) to compile to WebAssembly and execute.")
 		];
 	}
-
-	// --- Workspace queries ---
-
-	public function activeFile():PlaygroundFile
-		return workspace.activeFile();
-
-	public function activeDocument():TextDocument
-		return workspace.activeDocument();
-
-	public function activeDiagnostics():Array<LspDiagnostic>
-		return workspace.activeDiagnostics();
-
-	public function activeSemanticTokens():Array<SemanticTokenSpan>
-		return workspace.activeSemanticTokens();
-
-	public function activeSemanticRevision():Int
-		return workspace.activeSemanticRevision();
-
-	public function activeLine():Int
-		return workspace.activeLine();
-
-	public function cursorLineColumn():{line:Int, col:Int} return workspace.cursorLineColumn();
-
-	public function allProblems():Array<WorkspaceProblem>
-		return workspace.allProblems();
-
-	public function totalDiagnosticCount():Int
-		return workspace.totalDiagnosticCount();
-
-	public function errorCount():Int
-		return workspace.errorCount();
-
-	public function warningCount():Int
-		return workspace.warningCount();
 
 	public function activeTabName():String {
 		return switch activeTab {
@@ -1466,11 +1195,13 @@ class PlaygroundState implements Observable {
 				if (id == popups.activeHoverRequestId) {
 					if (!text.isEmpty() && !popups.pointerDown
 						&& workspace.selectionStart == workspace.selectionEnd
-						&& !popups.completionOpen && !popups.optionsOpen)
+						&& !popups.completionOpen && !popups.optionsOpen) {
 						popups.hover = HoverInfo(popups.pendingHoverOffset, text,
 							popups.pendingHoverX, popups.pendingHoverY);
-					else
+					}
+					else {
 						popups.hover = null;
+					}
 				} else if (id == activeDocsRequestId) {
 					cursorDocs = !text.isEmpty() ? text : builtinDocsFor(cursorDocsSymbol);
 				}

@@ -11,24 +11,22 @@ import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostOptions;
 import haxeon.ui.host.UiHostOptions.UiFontAsset;
 import haxeon.ui.theme.Theme;
+#if wasm
 import std.bytes.Bytes;
 import std.json.Json;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
-#if wasm
 import runtime.wasm.HaxeonHost;
 #end
 
-class PlaygroundApp implements UiApplication {
-	final host:UiHostContext;
+class PlaygroundApp implements UiApplication implements std.Disposable {
 	final ui:UiContext;
 	public final state:PlaygroundState;
 	var appliedLight:Bool;
 
 	public function new(host:UiHostContext, light:Bool, sample:Samples.PlaygroundSample,
 			embedMode:Bool, autoRun:Bool, embedTitle:String = "") {
-		this.host = host;
 		appliedLight = light;
 		state = PlaygroundState(light, sample, embedMode, autoRun, embedTitle);
 		state.requestFrame = () -> host.requestFrame();
@@ -55,7 +53,6 @@ class PlaygroundApp implements UiApplication {
 
 class Main {
 	static var activeApp:Null<PlaygroundApp> = null;
-	static var inputBytes:Bytes = Bytes.alloc(0);
 	static final queuedMessages:Array<String> = [];
 
 	static function launchArguments():Array<String> {
@@ -111,29 +108,17 @@ class Main {
 		}, options);
 	}
 
-	/** Allocates the inbound UTF-8 bridge buffer (called by the page before delivering an LSP/Run reply). */
-	@:keep @:expose public static function bridgeInputBegin(length:Int):Void {
-		inputBytes = Bytes.alloc(length < 0 ? 0 : length);
-	}
-
-	@:keep @:expose public static function bridgeInputWriteInt32(offset:Int, value:Int):Void {
-		inputBytes.setInt32(offset, value);
-	}
-
-	@:keep @:expose public static function bridgeInputWriteByte(offset:Int, value:Int):Void {
-		inputBytes.set(offset, value & 0xff);
-	}
-
-	/** Delivers the UTF-8 JSON payload currently in `inputBytes` to the playground state. */
-	@:keep @:expose public static function bridgeDeliver():Int {
-		final msg = inputBytes.toString();
+	#if wasm
+	/** Read the page's pending UTF-8 message in one host call. */
+	@:keep @:expose public static function bridgeDeliver(length:Int):Void {
+		final bytes = Bytes.alloc(length);
+		PlaygroundHost.playground_receive(bytes);
+		final msg = bytes.toString();
 		final app = activeApp;
-		if (app == null) {
+		if (app == null)
 			queuedMessages.push(msg);
-			return 0;
-		}
-		app.state.handleBridgeMessage(msg);
-		return 1;
+		else
+			app.state.handleBridgeMessage(msg);
 	}
 
 	/** Switches light (1) or dark (0) theme live from the embedding Astro page. */
@@ -143,34 +128,35 @@ class Main {
 			app.state.setTheme(light != 0);
 	}
 
-	/** Prints a JSON diagnostic snapshot for automated browser verification. */
+	/** Sends a JSON diagnostic snapshot for automated browser verification. */
 	@:keep @:expose public static function snapshot():Int {
 		final app = activeApp;
 		if (app == null)
 			return 1;
 		final s = app.state;
-		final active = s.activeFile();
-		final lc = s.cursorLineColumn();
+		final active = s.workspace.activeFile();
+		final lc = s.workspace.cursorLineColumn();
 		final snap = Object(JsonObject.of([
 			JsonField("lspReady", Bool(s.lspReady)),
 			JsonField("lspStatus", Text(s.lspStatus)),
-			JsonField("sampleId", Text(s.sampleId)),
+			JsonField("sampleId", Text(s.workspace.sampleId)),
 			JsonField("activeFile", Text(active.path)),
 			JsonField("readOnly", Bool(active.readOnly)),
-			JsonField("fileCount", Integer(s.files.length)),
+			JsonField("fileCount", Integer(s.workspace.files.length)),
 			JsonField("cursorLine", Integer(lc.line)),
 			JsonField("cursorCol", Integer(lc.col)),
-			JsonField("diagnostics", Integer(s.totalDiagnosticCount())),
+			JsonField("diagnostics", Integer(s.workspace.totalDiagnosticCount())),
 			JsonField("semanticTokens", Integer(active.semanticTokens.length)),
-			JsonField("completionOpen", Bool(s.completionOpen)),
-			JsonField("completionLoading", Bool(s.completionLoading)),
-			JsonField("completionSelected", Integer(s.completionSelected)),
-			JsonField("completions", Integer(s.completionItems.length)),
-			JsonField("hasHover", Bool(s.hover != null)),
-			JsonField("ctrlHoverUnderline", Bool(s.ctrlHoverStart >= 0 && s.ctrlHoverEnd > s.ctrlHoverStart)),
-			JsonField("hasSignature", Bool(s.signatureHelp != null)),
-			JsonField("signatureLabel", Text(s.signatureHelp?.label ?? "")),
-			JsonField("signatureActiveParam", Integer(s.signatureHelp?.activeParameter ?? -1)),
+			JsonField("completionOpen", Bool(s.popups.completionOpen)),
+			JsonField("completionLoading", Bool(s.popups.completionLoading)),
+			JsonField("completionSelected", Integer(s.popups.completionSelected)),
+			JsonField("completions", Integer(s.popups.completionItems.length)),
+			JsonField("hasHover", Bool(s.popups.hover != null)),
+			JsonField("ctrlHoverUnderline",
+				Bool(s.popups.ctrlHoverStart >= 0 && s.popups.ctrlHoverEnd > s.popups.ctrlHoverStart)),
+			JsonField("hasSignature", Bool(s.popups.signatureHelp != null)),
+			JsonField("signatureLabel", Text(s.popups.signatureHelp?.label ?? "")),
+			JsonField("signatureActiveParam", Integer(s.popups.signatureHelp?.activeParameter ?? -1)),
 			JsonField("hasDocs", Bool(!s.cursorDocs.isEmpty())),
 			JsonField("hasIr", Bool(!s.irText.isEmpty())),
 			JsonField("nullSafety", Text(s.nullSafety)),
@@ -187,9 +173,10 @@ class Main {
 			JsonField("problemsExpanded", Bool(s.problemsExpanded())),
 			JsonField("runStatus", Text(s.runStatus)),
 			JsonField("outputCount", Integer(s.outputLines.length)),
-			JsonField("toast", Text(s.toastText ?? ""))
+			JsonField("toast", Text(s.popups.toastText ?? ""))
 		]));
-		println("__HAXEON_SNAPSHOT__:" + Json.print(snap));
+		PlaygroundHost.playground_snapshot(Bytes.ofString(Json.print(snap)));
 		return 0;
 	}
+	#end
 }

@@ -43,19 +43,17 @@ struct DecodedDefinitionLocation {
  * Owns request-ID correlation, LSP request/notification encoding, and response parsing so UI state stays focused on UX.
  */
 class LspClient {
-	public static inline final BRIDGE_PREFIX = "__HAXEON_PLAYGROUND__:";
-
 	var nextRpcId:Int = 1;
 	final pendingMethods:Map<Int, String> = [];
 	final pendingRequestFiles:Map<Int, String> = [];
-	final sendRaw:String->Void;
+	final sendRaw:(String) -> Void;
 
-	public function new(@:escaping sendRaw:String->Void) {
+	public function new(escaping sendRaw:(String) -> Void) {
 		this.sendRaw = sendRaw;
 	}
 
 	public function sendBridge(payload:JsonValue):Void {
-		sendRaw(BRIDGE_PREFIX + Json.print(payload));
+		sendRaw(Json.print(payload));
 	}
 
 	public function sendRequest(method:String, params:JsonValue, ?filePath:String):Int {
@@ -252,9 +250,8 @@ class LspClient {
 			return null;
 		var result = msg.field("result");
 		if (result != null) {
-			switch result {
-				case Null: result = null;
-				default:
+			if (result == Null) {
+				result = null;
 			}
 		}
 		return LspReply(id, reqMethod, reqFile, result);
@@ -467,7 +464,7 @@ class LspClient {
 		return out;
 	}
 
-	public static function decodeWorkspaceEdit(docForUri:String->Null<TextDocument>,
+	public static function decodeWorkspaceEdit(docForUri:(String) -> Null<TextDocument>,
 			editObj:Null<JsonObject>):Array<LspWorkspaceTextEdit> {
 		if (editObj == null)
 			return [];
@@ -508,7 +505,7 @@ class LspClient {
 		}
 	}
 
-	public static function decodeCodeActions(docForUri:String->Null<TextDocument>,
+	public static function decodeCodeActions(docForUri:(String) -> Null<TextDocument>,
 			result:JsonValue):Array<LspCodeAction> {
 		final list = result.asList();
 		if (list == null || list.length == 0)

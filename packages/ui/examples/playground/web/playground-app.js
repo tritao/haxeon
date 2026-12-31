@@ -8,8 +8,7 @@ import { createPreview } from "./preview-host.js";
 const canvas = document.querySelector("#canvas");
 const status = document.querySelector("#status");
 const enc = new TextEncoder();
-const BRIDGE_PREFIX = "__HAXEON_PLAYGROUND__:";
-const SNAPSHOT_PREFIX = "__HAXEON_SNAPSHOT__:";
+const dec = new TextDecoder();
 
 const query = new URLSearchParams(location.search);
 const hasShellOverlay = query.get("shell") === "1";
@@ -41,6 +40,7 @@ const sharedInitialPromise = decodeSharedHash(location.hash);
 const earlyMessages = [];
 let guestExports = null;
 let hostEmscripten = null;
+let pendingInput = null;
 let lastSnapshot = null;
 
 function deliverToGuest(payload) {
@@ -48,17 +48,12 @@ function deliverToGuest(payload) {
     earlyMessages.push(payload);
     return;
   }
-  const bytes = enc.encode(JSON.stringify(payload));
-  guestExports["Main.bridgeInputBegin"](bytes.length);
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let off = 0;
-  for (; off + 4 <= bytes.length; off += 4) {
-    guestExports["Main.bridgeInputWriteInt32"](off, view.getInt32(off, true));
+  pendingInput = enc.encode(JSON.stringify(payload));
+  try {
+    guestExports["Main.bridgeDeliver"](pendingInput.length);
+  } finally {
+    pendingInput = null;
   }
-  for (; off < bytes.length; off++) {
-    guestExports["Main.bridgeInputWriteByte"](off, bytes[off]);
-  }
-  guestExports["Main.bridgeDeliver"]();
   hostEmscripten?.haxeonWake?.();
 }
 
@@ -197,29 +192,28 @@ try {
   });
   hostEmscripten = emscripten;
 
+  // PlaygroundHost.hxi borrows each buffer for one call. Memory can grow between calls.
+  const readJson = (ptr, length) => JSON.parse(dec.decode(new Uint8Array(memory.buffer, ptr, length)));
+  emscripten._playground_receive = (ptr, length) => {
+    if (pendingInput?.length !== length) throw new Error("Invalid playground input length");
+    new Uint8Array(memory.buffer, ptr, length).set(pendingInput);
+  };
+  emscripten._playground_send = (ptr, length) => {
+    const message = readJson(ptr, length);
+    // A handler may deliver a reply. Let the current guest call return first.
+    queueMicrotask(() => handleOutboundBridge(message));
+  };
+  emscripten._playground_snapshot = (ptr, length) => {
+    lastSnapshot = readJson(ptr, length);
+  };
+
   const contract = HaxeonWasmHost.emscriptenContract(emscripten, memory);
   const guest = await HaxeonWasmHost.instantiate(guestUrl, {
     emscripten,
     memory,
     contract,
     args: HaxeonWasmHost.queryArguments(),
-    print(line) {
-      if (line.startsWith(BRIDGE_PREFIX)) {
-        try {
-          handleOutboundBridge(JSON.parse(line.slice(BRIDGE_PREFIX.length)));
-        } catch (error) {
-          console.error("[playground bridge]", error);
-        }
-        return;
-      }
-      if (line.startsWith(SNAPSHOT_PREFIX)) {
-        try {
-          lastSnapshot = JSON.parse(line.slice(SNAPSHOT_PREFIX.length));
-        } catch (_) {}
-        return;
-      }
-      console.log(line);
-    },
+    print: (line) => console.log(line),
     printError(line) {
       console.error("[playground]", line);
     },

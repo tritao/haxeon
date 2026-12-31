@@ -5,6 +5,13 @@ import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
 
+/** The page copies the message before returning to the guest. */
+function send(message:String):Void {
+	#if wasm
+	PlaygroundHost.playground_send(std.bytes.Bytes.ofString(message));
+	#end
+}
+
 /** The JSON the playground and its page exchange: what it asks the page for, and what it reads from the answers. */
 struct RunOutcome {
 	public final ok:Bool;

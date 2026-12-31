@@ -4,7 +4,7 @@
 // - Find References (Shift+F12), Visual Code Folding (Ctrl+Shift+[ / ]), Outline (Ctrl+Shift+O / Esc)
 // - Ctrl+Enter compiles and runs the default sample in WebAssembly with IR
 // - @:test CodeLens detection and auto-import completion (additionalTextEdits) via #code=
-// - a built-in UI sample autoruns from its prebuilt module
+// - the prebuilt counter responds to clicks in the canvas, survives Symbols, restarts and closes
 // - lazy IntersectionObserver embed mode on /language/#try
 import assert from 'node:assert/strict';
 import { existsSync, globSync, statSync } from 'node:fs';
@@ -103,6 +103,66 @@ async function waitForFold(page, frame, timeoutMs = 30_000) {
     await new Promise((resolve) => setTimeout(resolve, 350));
   }
   throw new Error(`Timed out waiting for visual code fold; last snapshot: ${JSON.stringify(last)}`);
+}
+
+// At 1440 × 900 this strip contains only "You clicked N times". Hover and focus on the
+// buttons below must not count as a change. Read the composited page, including the guest texture.
+async function counterPixels(page, predicate, label) {
+  const deadline = Date.now() + 15_000;
+  do {
+    const png = await page.screenshot({ clip: { x: 1100, y: 218, width: 160, height: 30 } });
+    const pixels = await page.evaluate(async (url) => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const { data } = ctx.getImageData(0, 0, image.width, image.height);
+      return Array.from(data.filter((_, i) => i % 4 === 0));
+    }, 'data:image/png;base64,' + png.toString('base64'));
+    // Dark type on the sample's light background.
+    if (pixels.filter((v) => v < 100).length > 100 && pixels.filter((v) => v > 220).length > 3000 &&
+        predicate(pixels)) return pixels;
+    await page.waitForTimeout(100);
+  } while (Date.now() < deadline);
+  throw new Error(`Timed out waiting for nonblank counter text ${label}`);
+}
+
+async function checkCounter(page) {
+  const stats = () => page.evaluate(() => window.haxeonPlayground.previewStats());
+  async function assertLive() {
+    const preview = await stats();
+    assert.equal(preview.inCanvas, true);
+    assert.equal(preview.visible, true);
+    assert.equal(preview.running, true);
+    assert.ok(preview.frames > 0 && preview.delivered > 0);
+    assert.equal(await page.locator('iframe').count(), 0);
+    return preview;
+  }
+
+  const initial = await assertLive();
+  const zero = await counterPixels(page, () => true, 'at startup');
+  const same = (pixels) => pixels.every((v, i) => v === zero[i]);
+  await page.mouse.click(1147, 279); // Add one
+  await waitForSnapshot(page, (s) => s.previewFrames > initial.delivered, 'Add one frame', 15_000);
+  await counterPixels(page, (pixels) => !same(pixels), 'after Add one');
+
+  await waitForSnapshot(page, (s) => s.lspReady, 'counter LSP');
+  await page.mouse.click(418, 27); // Symbols
+  await waitForSnapshot(page, (s) => s.outlineOpen, 'Symbols over preview', 10_000);
+  await assertLive();
+  await page.keyboard.press('Escape');
+  await waitForSnapshot(page, (s) => !s.outlineOpen, 'dismiss Symbols', 10_000);
+
+  const before = await stats();
+  await page.mouse.click(1320, 127); // Restart
+  await waitForSnapshot(page, (s) => s.previewFrames > before.delivered, 'restarted preview', 30_000);
+  await counterPixels(page, same, 'after Restart');
+  await assertLive();
+  await page.mouse.click(1396, 127); // Close
+  await waitForSnapshot(page, (s) => s.activeTab === 'output', 'close preview', 10_000);
+  assert.equal((await stats()).running, false);
+  assert.deepEqual(runtimeErrors, []);
 }
 
 const browser = await launchChrome();
@@ -362,12 +422,13 @@ try {
   assert.equal((await page.goto(`${origin}/playground/app/index.html?sample=ui-counter&autorun=1`)).status(), 200);
   // The preview is drawn inside the playground's canvas, from a worker.
   await waitForSnapshot(page, (s) => s.previewInCanvas && s.previewFrames > 0, 'in-canvas preview frame', 60_000);
-  assert.equal(await page.locator('#preview iframe').count(), 0, 'The preview needs no frame over the canvas');
   const sampleReadyMs = Math.round(performance.now() - sampleStartMs);
   assert.ok(
     fetched.includes('/playground/app/samples/ui-counter.wasm.gz'),
     'ui-counter was not served prebuilt: samples/manifest.json does not match what the page runs',
   );
+
+  await checkCounter(page);
 
   // --- 4. Embed Mode on /language/#try ---
   assert.equal((await page.goto(`${origin}/language/`)).status(), 200);
@@ -414,6 +475,7 @@ try {
       `codeLens=${lensSnap.codeLensCount}`,
       `autoImport="${importSnap.toast}" (${cmpSnap.completions} item${cmpSnap.completions === 1 ? '' : 's'})`,
       `embed=${embedSnap.embedMode}`,
+      'counter=in-canvas, 0 iframes, Add one/Symbols/Restart/Close passed',
       `prebuiltUiSample=${sampleReadyMs}ms`,
       `${runSnap.runStatus} (${runSnap.outputCount} output lines, IR ready).`,
     ].join(', '),

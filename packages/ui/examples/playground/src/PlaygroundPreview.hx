@@ -85,6 +85,7 @@ class PlaygroundPreview implements Observable {
 	 * image stays as it was, so what is on screen never changes under its own display list.
 	 */
 	public function showFrame(slot:Int, width:Int, height:Int):Void {
+		#if wasm
 		if (slot < 0 || slot >= images.length || width <= 0 || height <= 0 || !active)
 			return;
 		var image = images[slot];
@@ -96,6 +97,7 @@ class PlaygroundPreview implements Observable {
 		image.refresh();
 		frameCount++;
 		frame = image;
+		#end
 	}
 
 	public function setCursor(css:String):Void {
@@ -179,6 +181,7 @@ class PlaygroundPreview implements Observable {
 		if (popups.signatureHelp != null && caretX + 440.0 > left)
 			return true;
 		final hover = popups.hover;
-		return hover != null && !popups.pointerDown && app.selectionStart == app.selectionEnd && hover.x + 440.0 > left;
+		return hover != null && !popups.pointerDown && app.workspace.selectionStart == app.workspace.selectionEnd
+			&& hover.x + 440.0 > left;
 	}
 }

@@ -26,14 +26,14 @@ function attach(modifier:RootModifier, app:PlaygroundState):Void {
 		app.setCtrlHeld(false);
 	}, UiEventPhase.Capture);
 	modifier.on(UiEventKind.PointerDown, _ -> {
-		app.pointerDown = true;
-		app.hover = null;
+		app.popups.pointerDown = true;
+		app.popups.hover = null;
 	}, UiEventPhase.Capture);
 	modifier.on(UiEventKind.PointerUp, _ -> {
-		app.pointerDown = false;
+		app.popups.pointerDown = false;
 	}, UiEventPhase.Capture);
 	modifier.on(UiEventKind.PointerCancel, _ -> {
-		app.pointerDown = false;
+		app.popups.pointerDown = false;
 	}, UiEventPhase.Capture);
 }
 
@@ -42,8 +42,8 @@ function handleKey(app:PlaygroundState, event:UiEvent, isRepeat:Bool):Void {
 	final shift = event.modifiers.contains(UiModifier.Shift);
 	final alt = event.modifiers.contains(UiModifier.Alt);
 	if (event.key == UiKey.Escape
-		&& (app.completionOpen || app.codeActionsOpen || app.renameOpen || app.nav.outlineOpen
-		|| app.hover != null || app.signatureHelp != null || app.optionsOpen)) {
+		&& (app.popups.completionOpen || app.popups.codeActionsOpen || app.popups.renameOpen || app.nav.outlineOpen
+		|| app.popups.hover != null || app.popups.signatureHelp != null || app.popups.optionsOpen)) {
 		app.dismissPopups();
 		event.preventDefault();
 		event.stopPropagation();
@@ -84,57 +84,57 @@ function handleKey(app:PlaygroundState, event:UiEvent, isRepeat:Bool):Void {
 		return;
 	}
 	// While the Rename popup input is open, let typing/Enter flow directly to its TextField.
-	if (app.renameOpen)
+	if (app.popups.renameOpen)
 		return;
-	if (app.codeActionsOpen && app.codeActions.length > 0) {
-		final count = app.codeActions.length;
+	if (app.popups.codeActionsOpen && app.popups.codeActions.length > 0) {
+		final count = app.popups.codeActions.length;
 		if (event.key == UiKey.Down) {
-			app.codeActionSelected = (app.codeActionSelected + 1) % count;
+			app.popups.codeActionSelected = (app.popups.codeActionSelected + 1) % count;
 			event.preventDefault();
 			event.stopPropagation();
 			return;
 		}
 		if (event.key == UiKey.Up) {
-			app.codeActionSelected = (app.codeActionSelected + count - 1) % count;
+			app.popups.codeActionSelected = (app.popups.codeActionSelected + count - 1) % count;
 			event.preventDefault();
 			event.stopPropagation();
 			return;
 		}
 		if (!isRepeat && (event.key == UiKey.Tab || event.key == UiKey.Enter)) {
-			app.acceptCodeAction(app.codeActionSelected);
+			app.acceptCodeAction(app.popups.codeActionSelected);
 			event.preventDefault();
 			event.stopPropagation();
 			return;
 		}
 	}
-	if (app.completionOpen && app.completionItems.length > 0) {
-		final count = app.completionItems.length;
+	if (app.popups.completionOpen && app.popups.completionItems.length > 0) {
+		final count = app.popups.completionItems.length;
 		if (event.key == UiKey.Down) {
-			app.completionSelected = (app.completionSelected + 1) % count;
+			app.popups.completionSelected = (app.popups.completionSelected + 1) % count;
 			event.preventDefault();
 			event.stopPropagation();
 			return;
 		}
 		if (event.key == UiKey.Up) {
-			app.completionSelected = (app.completionSelected + count - 1) % count;
+			app.popups.completionSelected = (app.popups.completionSelected + count - 1) % count;
 			event.preventDefault();
 			event.stopPropagation();
 			return;
 		}
 		if (event.key == UiKey.PageDown) {
-			app.completionSelected = (app.completionSelected + 6).min(count - 1);
+			app.popups.completionSelected = (app.popups.completionSelected + 6).min(count - 1);
 			event.preventDefault();
 			event.stopPropagation();
 			return;
 		}
 		if (event.key == UiKey.PageUp) {
-			app.completionSelected = (app.completionSelected - 6).max(0);
+			app.popups.completionSelected = (app.popups.completionSelected - 6).max(0);
 			event.preventDefault();
 			event.stopPropagation();
 			return;
 		}
 		if (!isRepeat && (event.key == UiKey.Tab || event.key == UiKey.Enter)) {
-			app.acceptCompletion(app.completionSelected);
+			app.acceptCompletion(app.popups.completionSelected);
 			event.preventDefault();
 			event.stopPropagation();
 			return;
@@ -158,11 +158,11 @@ function handleKey(app:PlaygroundState, event:UiEvent, isRepeat:Bool):Void {
 	}
 
 	// Standard IDE code-editor shortcuts (editable files only).
-	final activeFile = app.activeFile();
+	final activeFile = app.workspace.activeFile();
 	if (!activeFile.readOnly) {
 		final doc = activeFile.document;
-		final prevS = app.selectionStart;
-		final prevE = app.selectionEnd;
+		final prevS = app.workspace.selectionStart;
+		final prevE = app.workspace.selectionEnd;
 
 		// Tab / Shift+Tab: indent / outdent instead of jumping focus out of the code editor.
 		if (!ctrl && !alt && event.key == UiKey.Tab) {
@@ -221,9 +221,9 @@ function handleKey(app:PlaygroundState, event:UiEvent, isRepeat:Bool):Void {
 
 	// Ctrl+D: select word under cursor (works in read-only stdlib tabs too).
 	if (ctrl && !shift && !alt && event.key == UiKey.D && !isRepeat) {
-		final word = EditorCommands.selectWord(app.activeDocument(), app.selectionEnd);
+		final word = EditorCommands.selectWord(app.workspace.activeDocument(), app.workspace.selectionEnd);
 		if (word != null) {
-			app.applyCommandResult(app.selectionStart, app.selectionEnd, word);
+			app.applyCommandResult(app.workspace.selectionStart, app.workspace.selectionEnd, word);
 			event.preventDefault();
 			event.stopPropagation();
 			return;

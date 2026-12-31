@@ -273,7 +273,7 @@ export function createPreview({ deliver, emscripten, copyText }) {
     input,
     /** For browser checks: how the in-canvas preview is doing. */
     stats() {
-      return { inCanvas, running: !!worker, ...stats };
+      return { inCanvas, visible, running: !!worker, ...stats };
     },
   };
 }

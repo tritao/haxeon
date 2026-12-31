@@ -156,8 +156,8 @@ struct PlaygroundView implements Component implements Equatable {
 		];
 
 		// Options popover dynamically anchored beneath the Options button at any viewport width.
-		if (app.optionsOpen) {
-			final btnRect = app.optionsAnchor ?? Rect(960.0, 8.0, 80.0, 32.0);
+		if (app.popups.optionsOpen) {
+			final btnRect = app.popups.optionsAnchor ?? Rect(960.0, 8.0, 80.0, 32.0);
 			final popX = (btnRect.x + btnRect.width - 270.0).max(8.0);
 			final popY = btnRect.y + btnRect.height + 6.0;
 			stackItems.push(StackChild("options-popup", Popup(buildOptionsPopover(app, palette),
@@ -165,7 +165,7 @@ struct PlaygroundView implements Component implements Equatable {
 				popY,
 				style: LayoutStyle {padding = Insets(0.0, 0.0, 0.0, 0.0)},
 				onDismiss: () -> {
-					app.optionsOpen = false;
+					app.popups.optionsOpen = false;
 				},
 					anchor: btnRect,
 					label: "Playground options",
@@ -181,31 +181,32 @@ struct PlaygroundView implements Component implements Equatable {
 
 		// LSP completion, signature help, and hover popups.
 		EditorOverlays.appendPopups(stackItems, palette, app.caretRect,
-			app.completionOpen, app.completionLoading, app.lspReady, app.completionItems, app.completionSelected,
+			app.popups.completionOpen, app.popups.completionLoading, app.lspReady, app.popups.completionItems,
+			app.popups.completionSelected,
 			idx -> app.acceptCompletion(idx),
 			() -> {
-				app.completionOpen = false;
-				app.completionLoading = false;
+				app.popups.completionOpen = false;
+				app.popups.completionLoading = false;
 			},
-				app.signatureHelp,
+				app.popups.signatureHelp,
 				() -> {
-			app.signatureHelp = null;
+			app.popups.signatureHelp = null;
 		},
-			app.hover,
-			!app.pointerDown && app.selectionStart == app.selectionEnd,
+			app.popups.hover,
+			!app.popups.pointerDown && app.workspace.selectionStart == app.workspace.selectionEnd,
 			() -> {
-			app.hover = null;
+			app.popups.hover = null;
 		},
-			app.optionsOpen || app.codeActionsOpen || app.renameOpen || app.nav.outlineOpen);
+			app.popups.optionsOpen || app.popups.codeActionsOpen || app.popups.renameOpen || app.nav.outlineOpen);
 
 		// LSP quick-fix (`Ctrl+.`) and inline rename (`F2`) popups.
 		EditorOverlays.appendActionPopups(stackItems, palette, app.caretRect,
-			app.codeActionsOpen, app.codeActions, app.codeActionSelected,
+			app.popups.codeActionsOpen, app.popups.codeActions, app.popups.codeActionSelected,
 			idx -> app.acceptCodeAction(idx),
 			() -> app.closeCodeActions(),
-			app.renameOpen, app.renameSymbol, app.renameDraft,
+			app.popups.renameOpen, app.popups.renameSymbol, app.popups.renameDraft,
 			next -> {
-				app.renameDraft = next;
+				app.popups.renameDraft = next;
 			},
 				() -> app.commitRename(),
 				() -> app.cancelRename());
@@ -233,7 +234,7 @@ struct PlaygroundView implements Component implements Equatable {
 	function buildToolbar(app:PlaygroundState, palette:CodePalette):View {
 		if (app.embedMode) {
 			final titleText = !app.embedTitle.isEmpty()
-				? app.embedTitle : 'Haxeon · ${Samples.byId(app.sampleId).title}';
+				? app.embedTitle : 'Haxeon · ${Samples.byId(app.workspace.sampleId).title}';
 			return Row([
 				Keyed("embed-title", Text(titleText,
 					LayoutStyle {padding = Insets(4.0, 2.0, 6.0, 2.0), clipHorizontal = true},
@@ -279,7 +280,7 @@ struct PlaygroundView implements Component implements Equatable {
 		final sampleOptions:Array<SelectOption<String>> = [
 			for (s in Samples.ALL) SelectOption(s.id, s.title, s.id)
 		];
-		final currentSample = Samples.byId(app.sampleId);
+		final currentSample = Samples.byId(app.workspace.sampleId);
 		items.push(Keyed("sample-select", Select(sampleOptions,
 			currentSample.id,
 			onChange: chosen -> {
@@ -290,7 +291,7 @@ struct PlaygroundView implements Component implements Equatable {
 
 		items.push(Keyed("format-btn", Button("Format",
 			onClick: () -> app.requestFormatting(),
-			enabled: app.lspReady && !app.activeFile().readOnly,
+			enabled: app.lspReady && !app.workspace.activeFile().readOnly,
 			variant: ButtonVariant.Secondary)));
 
 		items.push(Keyed("outline-btn", Button("Symbols",
@@ -320,12 +321,12 @@ struct PlaygroundView implements Component implements Equatable {
 
 		items.push(Keyed("options-btn", ResolvedTracker(Button("Options",
 			onClick: () -> {
-				app.optionsOpen = !app.optionsOpen;
+				app.popups.optionsOpen = !app.popups.optionsOpen;
 			},
 				variant: ButtonVariant.Secondary,
-				selected: app.optionsOpen),
+				selected: app.popups.optionsOpen),
 				rect -> {
-			app.optionsAnchor = rect;
+			app.popups.optionsAnchor = rect;
 		})));
 
 		items.push(Keyed("run-btn", Button(app.runPending ? "Compiling…" : "▶ Run",
@@ -337,14 +338,14 @@ struct PlaygroundView implements Component implements Equatable {
 	}
 
 	function buildEditorColumn(app:PlaygroundState, palette:CodePalette):View {
-		final activeFile = app.activeFile();
+		final activeFile = app.workspace.activeFile();
 		final children:Array<Keyed> = [];
-		if (!app.embedMode || app.files.length > 1) {
+		if (!app.embedMode || app.workspace.files.length > 1) {
 			children.push(Keyed("file-tabs", buildFileTabs(app, palette)));
 			children.push(Keyed("file-tabs-div", Divider()));
 		}
 		if (activeFile.readOnly) {
-			final closeIdx = app.activeFileIndex;
+			final closeIdx = app.workspace.activeFileIndex;
 			children.push(Keyed("ro-banner", Row([
 				Keyed("ro-label", Text('Read-only stdlib · ${activeFile.path}',
 					LayoutStyle {width = LayoutAxis.grow(), clipHorizontal = true},
@@ -394,11 +395,11 @@ struct PlaygroundView implements Component implements Equatable {
 		};
 		final tabs:Array<Keyed> = [];
 		var editableCount = 0;
-		for (i in 0...app.files.length) {
-			final f = app.files[i];
+		for (i in 0...app.workspace.files.length) {
+			final f = app.workspace.files[i];
 			if (!f.readOnly)
 				editableCount++;
-			final isActive = i == app.activeFileIndex;
+			final isActive = i == app.workspace.activeFileIndex;
 			final fileErrors = f.diagnostics.length;
 			final closable = i > 0 && (!app.embedMode || f.readOnly);
 			final baseName = f.displayName();
@@ -449,9 +450,9 @@ struct PlaygroundView implements Component implements Equatable {
 	}
 
 	function buildEditorArea(app:PlaygroundState, palette:CodePalette):View {
-		final activeFile = app.activeFile();
+		final activeFile = app.workspace.activeFile();
 		final doc = activeFile.document;
-		final activeLine = app.activeLine();
+		final activeLine = app.workspace.activeLine();
 		final gutter = EditorGutter(doc.paragraphCount(),
 			activeLine,
 			app.fontSize,
@@ -461,7 +462,7 @@ struct PlaygroundView implements Component implements Equatable {
 			palette.errorColor,
 			palette.warningColor,
 			activeFile.diagnostics,
-			app.diagnosticsRevision,
+			app.workspace.diagnosticsRevision,
 			activeFile.foldingRanges,
 			activeFile.foldingRangesRevision,
 			activeFile.collapsedFolds,
@@ -483,11 +484,11 @@ struct PlaygroundView implements Component implements Equatable {
 			multiline: true,
 			document: doc,
 			onEdit: tx -> {
-				final prevS = app.selectionStart;
-				final prevE = app.selectionEnd;
-				app.controlledSelection = null;
-				app.selectionStart = tx.selectionStart;
-				app.selectionEnd = tx.selectionEnd;
+				final prevS = app.workspace.selectionStart;
+				final prevE = app.workspace.selectionEnd;
+				app.workspace.controlledSelection = null;
+				app.workspace.selectionStart = tx.selectionStart;
+				app.workspace.selectionEnd = tx.selectionEnd;
 				app.notifyTextFieldEdit(prevS, prevE, tx.replacementText);
 			},
 				readOnly: activeFile.readOnly,
@@ -508,8 +509,8 @@ struct PlaygroundView implements Component implements Equatable {
 			onEditIntent: (intent, _) -> {
 			if (activeFile.readOnly)
 				return false;
-			final prevS = app.selectionStart;
-			final prevE = app.selectionEnd;
+			final prevS = app.workspace.selectionStart;
+			final prevE = app.workspace.selectionEnd;
 			switch intent {
 				case Insert(text) if (text == "\n"):
 					return app.applyCommandResult(prevS, prevE, EditorCommands.smartEnter(doc, prevS, prevE), "\n");
@@ -531,24 +532,24 @@ struct PlaygroundView implements Component implements Equatable {
 			if (event.modifiers.contains(UiModifier.Control) || event.modifiers.contains(UiModifier.Super)) {
 				app.closeCompletions();
 				app.clearCtrlHover();
-				app.selectionStart = offset;
-				app.selectionEnd = offset;
+				app.workspace.selectionStart = offset;
+				app.workspace.selectionEnd = offset;
 				app.requestDefinition();
 				return true;
 			}
-			app.hover = null;
+			app.popups.hover = null;
 			return false;
 		},
 			onTextPointerMove: (offset, event) -> {
-			if (app.ctrlHoverHintId >= 0) {
-				app.hover = null;
+			if (app.popups.ctrlHoverHintId >= 0) {
+				app.popups.hover = null;
 				return;
 			}
 			final isCtrl = event.modifiers.contains(UiModifier.Control) || event.modifiers.contains(UiModifier.Super);
 			app.updateCtrlHover(offset, isCtrl);
 			app.requestHoverAt(offset, event.x, event.y);
 		},
-			selectionProvider: () -> app.controlledSelection,
+			selectionProvider: () -> app.workspace.controlledSelection,
 			paintRunProvider: (start, end) -> SyntaxHighlighter.paintRuns(doc, palette, activeFile.semanticTokens,
 			activeFile.semanticRevision, start, end),
 			decorationProvider: (start, end) -> buildDecorations(app, palette, start, end),
@@ -573,8 +574,8 @@ struct PlaygroundView implements Component implements Equatable {
 			controller: app.editorScroll,
 			fillViewport: true);
 
-		final hasCtrlLink = (app.ctrlHoverStart >= 0 && app.ctrlHoverEnd > app.ctrlHoverStart)
-			|| app.ctrlHoverHintId >= 0;
+		final hasCtrlLink = (app.popups.ctrlHoverStart >= 0 && app.popups.ctrlHoverEnd > app.popups.ctrlHoverStart)
+			|| app.popups.ctrlHoverHintId >= 0;
 		return PointerLeaveHandler(Row([
 			Keyed("gutter", gutter),
 			Keyed('editor-scroll-${activeFile.path}', scroll)
@@ -583,28 +584,30 @@ struct PlaygroundView implements Component implements Equatable {
 			height = LayoutAxis.grow(),
 			direction = LayoutDirection.LeftToRight
 		}), () -> {
-			app.hover = null;
-			app.lastPointerOffset = -1;
-			app.lastPointerHintId = -1;
+			app.popups.hover = null;
+			app.popups.lastPointerOffset = -1;
+			app.popups.lastPointerHintId = -1;
 			app.clearCtrlHover();
 		}, hasCtrlLink ? CursorShape.Hand : null);
 	}
 
 	function buildDecorations(app:PlaygroundState, palette:CodePalette, start:Int, end:Int):Array<TextDecoration> {
 		final out:Array<TextDecoration> = [];
-		final activeFile = app.activeFile();
+		final activeFile = app.workspace.activeFile();
 		final doc = activeFile.document;
-		final caret = app.selectionEnd.max(0).min(doc.codepointCount);
+		final caret = app.workspace.selectionEnd.max(0).min(doc.codepointCount);
 		out.push(TextDecoration(caret, caret, palette.activeLineBg, TextDecorationKind.WholeLineBackground));
 
 		final pair = SyntaxHighlighter.matchBracket(doc, caret);
 		if (pair != null) {
-			if (pair.open + 1 > start && pair.open < end)
+			if (pair.open + 1 > start && pair.open < end) {
 				out.push(TextDecoration(pair.open, pair.open + 1, palette.bracketMatchBg,
 					TextDecorationKind.Background));
-			if (pair.close + 1 > start && pair.close < end)
+			}
+			if (pair.close + 1 > start && pair.close < end) {
 				out.push(TextDecoration(pair.close, pair.close + 1, palette.bracketMatchBg,
 					TextDecorationKind.Background));
+			}
 		}
 
 		final docLen = doc.codepointCount;
@@ -614,14 +617,15 @@ struct PlaygroundView implements Component implements Equatable {
 					continue;
 				final hs = h.start.max(0).min(docLen);
 				final he = h.end.max(hs).min(docLen);
-				if (he > hs)
+				if (he > hs) {
 					out.push(TextDecoration(hs, he, h.write ? palette.highlightWriteBg : palette.highlightReadBg,
 						TextDecorationKind.Background));
+				}
 			}
 		}
-		if (app.ctrlHoverStart >= 0 && app.ctrlHoverEnd > app.ctrlHoverStart) {
-			final cs = app.ctrlHoverStart.max(0).min(docLen);
-			final ce = app.ctrlHoverEnd.max(cs).min(docLen);
+		if (app.popups.ctrlHoverStart >= 0 && app.popups.ctrlHoverEnd > app.popups.ctrlHoverStart) {
+			final cs = app.popups.ctrlHoverStart.max(0).min(docLen);
+			final ce = app.popups.ctrlHoverEnd.max(cs).min(docLen);
 			if (ce > cs && ce > start && cs < end)
 				out.push(TextDecoration(cs, ce, palette.accent, TextDecorationKind.Underline));
 		}
@@ -642,7 +646,7 @@ struct PlaygroundView implements Component implements Equatable {
 			end:Int):Array<TextInlineHint> {
 		if (!app.inlayHintsEnabled)
 			return EMPTY_INLINE_HINTS;
-		final activeFile = app.activeFile();
+		final activeFile = app.workspace.activeFile();
 		final doc = activeFile.document;
 		if (activeFile.inlayHints.length == 0 || activeFile.inlayHintsRevision != doc.revision)
 			return EMPTY_INLINE_HINTS;
@@ -655,9 +659,9 @@ struct PlaygroundView implements Component implements Equatable {
 			if (label.isEmpty())
 				continue;
 			final targetId = h.targetUri != null ? i : -1;
-			final hintColor = targetId >= 0 && app.ctrlHoverHintId == i ? palette.accent : palette.inlayHintText;
+			final hintColor = targetId >= 0 && app.popups.ctrlHoverHintId == i ? palette.accent : palette.inlayHintText;
 			out.push(TextInlineHint(h.offset, label, hintColor, palette.inlayHintBg,
-				paddingLeft: h.isType, paddingRight: !h.isType, targetId: targetId));
+				paddingLeft: h.isType, paddingRight: !h.isType, targetId:));
 		}
 		return out;
 	}
@@ -786,8 +790,8 @@ struct PlaygroundView implements Component implements Equatable {
 	}
 
 	function buildEmbedBottomPanel(app:PlaygroundState, palette:CodePalette):View {
-		final errs = app.errorCount();
-		final warns = app.warningCount();
+		final errs = app.workspace.errorCount();
+		final warns = app.workspace.warningCount();
 		final statusText = errs > 0
 			? (errs == 1 ? "1 error" : '$errs errors')
 			: (warns > 0 ? '$warns warn' : app.runStatus);
@@ -842,9 +846,9 @@ struct PlaygroundView implements Component implements Equatable {
 	}
 
 	function buildProblemsTray(app:PlaygroundState, palette:CodePalette):View {
-		final problems = app.allProblems();
-		final errs = app.errorCount();
-		final warns = app.warningCount();
+		final problems = app.workspace.allProblems();
+		final errs = app.workspace.errorCount();
+		final warns = app.workspace.warningCount();
 		final expanded = app.problemsExpanded();
 
 		final countLabel = if (problems.length == 0) {
@@ -936,7 +940,7 @@ struct PlaygroundView implements Component implements Equatable {
 	}
 
 	function buildProblemsBody(app:PlaygroundState, palette:CodePalette):View {
-		final problems = app.allProblems();
+		final problems = app.workspace.allProblems();
 		if (problems.length == 0) {
 			return Column([
 				Keyed("no-problems", Text("No problems detected across workspace.",
@@ -1184,9 +1188,9 @@ struct PlaygroundView implements Component implements Equatable {
 	}
 
 	function buildStatusBar(app:PlaygroundState, palette:CodePalette):View {
-		final lc = app.cursorLineColumn();
-		final errs = app.errorCount();
-		final warns = app.warningCount();
+		final lc = app.workspace.cursorLineColumn();
+		final errs = app.workspace.errorCount();
+		final warns = app.workspace.warningCount();
 		final style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
@@ -1199,11 +1203,11 @@ struct PlaygroundView implements Component implements Equatable {
 		final textOverride = TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(11.5),
 			wrap: TextWrap.None);
 
-		final activeFile = app.activeFile();
+		final activeFile = app.workspace.activeFile();
 		final fileLabel = activeFile.shortStatusName();
 		final diagLabel = errs == 0 && warns == 0 ? "0 errors"
 			: (warns > 0 ? '$errs err · $warns warn' : '$errs err');
-		final toast = app.toastText;
+		final toast = app.popups.toastText;
 		final middleText = toast != null && !toast.isEmpty() ? toast : app.runStatus;
 		final middleColor = toast != null && !toast.isEmpty() ? palette.successColor : palette.muted;
 
@@ -1224,11 +1228,9 @@ struct PlaygroundView implements Component implements Equatable {
 
 /** Reports a child's resolved viewport rect: popups anchor to it, and the page places the preview frame by it. */
 private class ResolvedTracker implements View {
-	final child:View;
-	final onRect:Rect->Void;
+	final onRect:(Rect) -> Void;
 
-	public function new(child:View, @:escaping onRect:Rect->Void) {
-		this.child = child;
+	public function new(final child:View, escaping onRect:(Rect) -> Void) {
 		this.onRect = onRect;
 	}
 
@@ -1241,12 +1243,10 @@ private class ResolvedTracker implements View {
 
 /** Dismisses transient hover popups when the pointer leaves the editor surface. */
 private class PointerLeaveHandler implements View {
-	final child:View;
-	final onLeave:Void->Void;
+	final onLeave:() -> Void;
 	final cursor:Null<CursorShape>;
 
-	public function new(child:View, @:escaping onLeave:Void->Void, ?cursor:CursorShape) {
-		this.child = child;
+	public function new(final child:View, escaping onLeave:() -> Void, ?cursor:CursorShape) {
 		this.onLeave = onLeave;
 		this.cursor = cursor;
 	}

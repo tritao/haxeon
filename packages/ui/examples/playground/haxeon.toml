@@ -17,3 +17,6 @@ platforms = ["linux", "macos", "web", "windows"]
 [dependencies]
 haxeon-editor = { path = "../../../editor" }
 haxeon-ui = { path = "../.." }
+
+[ffi]
+interfaces = [{ path = "PlaygroundHost.hxi", platforms = ["web"] }]
