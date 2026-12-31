@@ -35,6 +35,42 @@
 #define HX_INTERNAL __attribute__((visibility("hidden")))
 #endif
 
+/*
+ * The collector scans native stacks conservatively: every word of a live frame is a possible root, written or not. A slot a
+ * native has not written holds what earlier calls left there, which may be a pointer to an object the program has released,
+ * kept for as long as the frame is live while the collector can run: while the native allocates (hl_alloc_*, hl_gc_alloc*,
+ * a String or Bytes constructor, hl_error), calls Haxe code, walks the heap, or blocks (hl_blocking, when another thread
+ * collects). An array is part of its function's frame from entry to return, whatever block declares it and whether or not
+ * that block has run: ending its use before an allocation does not take it out of the scan.
+ *
+ * So no array of more than a few words may hold unwritten bytes in a frame that is live at any of those points. Either
+ *  - write all of it first (`= {0}`, or hx_stack_zero on the part nothing else wrote), before the first such point;
+ *  - keep it in an HX_NOINLINE function that returns before that point; or
+ *  - keep it off the stack.
+ * HX_UTF8_BEGIN writes all of its buffer, and must come before the function's first allocation.
+ */
+#if defined(_MSC_VER)
+#define HX_NOINLINE __declspec(noinline)
+#else
+#define HX_NOINLINE __attribute__((noinline))
+#endif
+
+/* Keeps the compiler from dropping stores to `memory` that nothing in the program reads: the collector does. */
+static inline void hx_stack_keep( const void *memory ) {
+#if defined(_MSC_VER) && !defined(__clang__)
+	(void)memory;
+	_ReadWriteBarrier();
+#else
+	__asm__ __volatile__("" : : "r"(memory) : "memory");
+#endif
+}
+
+/* Zeroes `size` bytes of a buffer on the stack, so the collector's scan finds nothing stale in them. */
+static inline void hx_stack_zero( void *memory, size_t size ) {
+	memset(memory,0,size);
+	hx_stack_keep(memory);
+}
+
 /* Zeroes the stack below the caller's frame, so values returned calls left there keep nothing alive (collector.c). */
 HX_INTERNAL void hx_clear_dead_stack( void );
 
@@ -166,16 +202,15 @@ HX_INTERNAL void hx_bytes_bounds( hx_bytes *bytes, int position, int length );
 /* Text for C (files.c): a malloc'd UTF-8 copy of `value` ("" for null), which the caller frees. */
 HX_INTERNAL char *hx_utf8_copy( vstring *value );
 
-/* Stack-backed NUL-terminated UTF-8 copy for blocking syscalls (falls back to malloc above capacity). */
+/* Stack-backed NUL-terminated UTF-8 copy for blocking syscalls (falls back to malloc above capacity). Writes all `capacity`
+   bytes of `stack`, the ones past the text as zeros, whichever it returns (see the stack-scanning rule above). */
 static inline char *hx_utf8_copy_into( vstring *value, char *stack, size_t capacity ) {
-	if( value == NULL || value->bytes == NULL ) {
-		stack[0] = 0;
-		return stack;
-	}
-	size_t length = (size_t)value->length;
+	size_t length = value == NULL || value->bytes == NULL ? 0 : (size_t)value->length;
+	size_t held = length < capacity ? length : 0;
+	hx_stack_zero(stack + held,capacity - held);
 	char *result = length < capacity ? stack : (char *)malloc(length + 1);
 	if( result == NULL ) hl_error("Could not allocate UTF-8 string");
-	memcpy(result,value->bytes,length);
+	if( length > 0 ) memcpy(result,value->bytes,length);
 	result[length] = 0;
 	return result;
 }

@@ -8,10 +8,16 @@ HL_PRIM hx_bytes *HL_NAME(__deflate_compress)(hx_bytes *input) {
 	size_t out_cap = hx_deflate_max_compressed_size(in_len);
 	uint8_t *tmp = (uint8_t *)malloc(out_cap);
 	if (tmp == NULL) hl_error("Deflate allocation failed");
-	uint32_t scratch_words[HX_DEFLATE_SCRATCH_SIZE / 4u];
+	// on the heap: on the stack its unwritten parts would be scanned while the result is allocated (runtime.h)
+	uint8_t *scratch = (uint8_t *)malloc(HX_DEFLATE_SCRATCH_SIZE);
+	if (scratch == NULL) {
+		free(tmp);
+		hl_error("Deflate allocation failed");
+	}
 	int32_t written = hx_deflate_compress(
 		input->data, in_len, tmp, out_cap,
-		(uint8_t *)scratch_words, sizeof(scratch_words));
+		scratch, HX_DEFLATE_SCRATCH_SIZE);
+	free(scratch);
 	if (written < 0) {
 		free(tmp);
 		hl_error("Deflate compression failed");
@@ -33,16 +39,21 @@ HL_PRIM hx_bytes *HL_NAME(__deflate_decompress)(hx_bytes *input, int max_output_
 	if (cap < 256u) cap = 256u;
 	if (cap > max_cap) cap = max_cap;
 
-	uint32_t scratch_words[HX_DEFLATE_SCRATCH_SIZE / 4u];
 	uint8_t dummy = 0u;
 
 	for (;;) {
 		uint8_t *buf = cap > 0u ? (uint8_t *)malloc(cap) : NULL;
 		if (cap > 0u && buf == NULL) return NULL;
+		uint8_t *scratch = (uint8_t *)malloc(HX_DEFLATE_SCRATCH_SIZE);
+		if (scratch == NULL) {
+			free(buf);
+			return NULL;
+		}
 		uint8_t *out_ptr = cap > 0u ? buf : &dummy;
 		int32_t decoded = hx_deflate_decompress(
 			input->data, (size_t)input->length, out_ptr, cap,
-			(uint8_t *)scratch_words, sizeof(scratch_words));
+			scratch, HX_DEFLATE_SCRATCH_SIZE);
+		free(scratch);
 		if (decoded >= 0) {
 			hx_bytes *output = hx_bytes_make((int)decoded);
 			if (decoded > 0) {

@@ -55,7 +55,7 @@ set(HAXEON_NATIVE_TEST_DIR "${CMAKE_BINARY_DIR}/native-tests")
 set(HAXEON_NATIVE_TEST_PROGRAMS
   gc_allocation_paths gc_trigger gc_census gc_empty_pages gc_owner_pages gc_owner_tlab gc_owner_classes gc_mark_completion
   gc_stack_boundary gc_block_sizes gc_free_block gc_young_reserved
-  array_reserve map_compaction string_map_hash code_link float_text)
+  array_reserve map_compaction string_map_hash code_link float_text stack_buffers)
 set(HAXEON_NATIVE_TESTS)
 foreach(_program IN LISTS HAXEON_NATIVE_TEST_PROGRAMS)
   set(_target haxeon-native-test-${_program})

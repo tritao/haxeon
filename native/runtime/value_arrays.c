@@ -175,6 +175,7 @@ static void hx_lane_storage_replace_capacity(varray *value, int32_t next, bool r
 	int size = array->array.size;
 	vbyte *old_scalar = array->array.data, *old_references = array->references, *old_validity = array->validity;
 	hl_trap_ctx trap;
+	hx_stack_zero(&trap, sizeof(trap)); // setjmp writes only part of it, and the lanes are allocated under it
 	vdynamic *error = NULL;
 	hl_trap(trap, error, failed);
 	vbyte *scalar = hx_value_array_alloc_lane(array, scalar_bytes, false);

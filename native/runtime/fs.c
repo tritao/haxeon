@@ -71,10 +71,10 @@ HL_PRIM vstring *HL_NAME(__fs_error_message)( void ) {
 DEFINE_PRIM(_STRING,__fs_error_message,_NO_ARG);
 
 HL_PRIM hx_fs_root *HL_NAME(__fs_root_open)( vstring *path ) {
+	HX_FS_PATH(native,path);
 	hx_fs_root *root = (hx_fs_root *)hl_gc_alloc_finalizer(sizeof(hx_fs_root));
 	root->finalize = hx_fs_root_finalize;
 	root->open = false;
-	HX_FS_PATH(native,path);
 	bool opened = hx_fs_root_open(&root->directory,native);
 	HX_FS_PATH_END(native);
 	if( !opened ) return NULL;
@@ -258,11 +258,11 @@ static void hx_fs_listed( void *context, const void *name, int length, int kind 
 HL_PRIM varray *HL_NAME(__fs_list)( hx_fs_root *root, vstring *path ) {
 	hx_fs_listing listing;
 	memset(&listing,0,sizeof(listing));
+	HX_FS_PATH(native,path);
 	listing.markers[HX_FS_FILE] = hx_string_from_utf8("f");
 	listing.markers[HX_FS_DIRECTORY] = hx_string_from_utf8("d");
 	listing.markers[HX_FS_LINK] = hx_string_from_utf8("l");
 	listing.markers[HX_FS_OTHER] = hx_string_from_utf8("o");
-	HX_FS_PATH(native,path);
 	bool listed = hx_fs_list(hx_fs_resolver(root),native,hx_fs_listed,&listing);
 	HX_FS_PATH_END(native);
 	if( !listed ) return NULL;
@@ -344,10 +344,10 @@ static void hx_fs_handle_finalize( void *value ) {
 
 /* Opens the file `path` as `mode` says (std.fs.OpenMode's index), or null. */
 HL_PRIM hx_fs_handle *HL_NAME(__fs_stream_open)( hx_fs_root *root, vstring *path, int mode ) {
+	HX_FS_PATH(native,path);
 	hx_fs_handle *handle = (hx_fs_handle *)hl_gc_alloc_finalizer(sizeof(hx_fs_handle));
 	handle->finalize = hx_fs_handle_finalize;
 	handle->open = false;
-	HX_FS_PATH(native,path);
 	bool opened = hx_fs_stream_open(hx_fs_resolver(root),native,mode,&handle->stream);
 	HX_FS_PATH_END(native);
 	if( !opened ) return NULL;

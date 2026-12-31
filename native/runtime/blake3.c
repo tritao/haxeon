@@ -21,15 +21,36 @@ static inline bool hx_blake3_is_aligned(const void *ptr) {
 	return (((uintptr_t)ptr) & (_Alignof(blake3_hasher) - 1u)) == 0u;
 }
 
-HL_PRIM hx_bytes *HL_NAME(__blake3)(hx_bytes *input) {
-	if (input == NULL) hl_error("BLAKE3 input cannot be null");
-	hx_bytes *output = hx_bytes_make(BLAKE3_OUT_LEN);
+/* A blake3_hasher on the stack is mostly unwritten: these keep it out of the frames that allocate the digest (runtime.h). */
+static HX_NOINLINE void hx_blake3_digest(const uint8_t *input, size_t length, uint8_t out[BLAKE3_OUT_LEN]) {
 	blake3_hasher state;
 	blake3_hasher_init(&state);
-	if (input->length > 0)
-		blake3_hasher_update(&state, input->data, (size_t)input->length);
-	blake3_hasher_finalize(&state, output->data, BLAKE3_OUT_LEN);
+	if (length > 0)
+		blake3_hasher_update(&state, input, length);
+	blake3_hasher_finalize(&state, out, BLAKE3_OUT_LEN);
+}
+
+static HX_NOINLINE void hx_blake3_state_digest(const vbyte *state, uint8_t out[BLAKE3_OUT_LEN]) {
+	if (hx_blake3_is_aligned(state)) {
+		blake3_hasher_finalize((const blake3_hasher *)state, out, BLAKE3_OUT_LEN);
+	} else {
+		blake3_hasher aligned;
+		memcpy(&aligned, state, sizeof(blake3_hasher));
+		blake3_hasher_finalize(&aligned, out, BLAKE3_OUT_LEN);
+	}
+}
+
+static hx_bytes *hx_blake3_bytes(const uint8_t digest[BLAKE3_OUT_LEN]) {
+	hx_bytes *output = hx_bytes_make(BLAKE3_OUT_LEN);
+	memcpy(output->data, digest, BLAKE3_OUT_LEN);
 	return output;
+}
+
+HL_PRIM hx_bytes *HL_NAME(__blake3)(hx_bytes *input) {
+	if (input == NULL) hl_error("BLAKE3 input cannot be null");
+	uint8_t digest[BLAKE3_OUT_LEN];
+	hx_blake3_digest(input->data, (size_t)input->length, digest);
+	return hx_blake3_bytes(digest);
 }
 DEFINE_PRIM(_ABSTRACT(hx_bytes), __blake3, _ABSTRACT(hx_bytes));
 
@@ -67,14 +88,8 @@ DEFINE_PRIM(_VOID, __blake3_update, _ABSTRACT(hx_bytes) _ABSTRACT(hx_bytes) _I32
 HL_PRIM hx_bytes *HL_NAME(__blake3_finalize)(hx_bytes *state) {
 	if (state == NULL || state->length < HX_BLAKE3_STATE_SIZE)
 		hl_error("Invalid BLAKE3 state buffer");
-	hx_bytes *output = hx_bytes_make(BLAKE3_OUT_LEN);
-	if (hx_blake3_is_aligned(state->data)) {
-		blake3_hasher_finalize((const blake3_hasher *)state->data, output->data, BLAKE3_OUT_LEN);
-	} else {
-		blake3_hasher aligned;
-		memcpy(&aligned, state->data, sizeof(blake3_hasher));
-		blake3_hasher_finalize(&aligned, output->data, BLAKE3_OUT_LEN);
-	}
-	return output;
+	uint8_t digest[BLAKE3_OUT_LEN];
+	hx_blake3_state_digest(state->data, digest);
+	return hx_blake3_bytes(digest);
 }
 DEFINE_PRIM(_ABSTRACT(hx_bytes), __blake3_finalize, _ABSTRACT(hx_bytes));

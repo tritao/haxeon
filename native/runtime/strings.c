@@ -144,6 +144,7 @@ vstring *hx_string_of_utf8( const vbyte *data, int length ) {
 		// Snapshot before allocating: GC/finalizers and allocation callbacks may invalidate or mutate the source.
 		vbyte snapshot[128];
 		if( length > 0 ) memcpy(snapshot, data, (size_t)length);
+		hx_stack_zero(snapshot + length, sizeof(snapshot) - (size_t)length);
 		length = hx_utf8_valid_prefix(snapshot, length);
 		return hx_string_copy_utf8(snapshot, length);
 	}
@@ -500,8 +501,8 @@ extern int hl_format_double( uchar *output, double value );
 
 /* Appends a Float as its text has it (__string_from_f64). */
 HL_PRIM void HL_NAME(__string_buffer_add_f64)( hx_string_buffer *buffer, double value ) {
-	uchar text[40];
-	vbyte ascii[40];
+	uchar text[40] = {0};
+	vbyte ascii[40] = {0};
 	int length = hl_format_double(text, value);
 	for( int i = 0; i < length; i++ ) ascii[i] = (vbyte)text[i];
 	hx_string_buffer_append_ascii(buffer, ascii, length);
@@ -556,7 +557,7 @@ DEFINE_PRIM(_STRING,__string_concat8,_STRING _STRING _STRING _STRING _STRING _ST
 
 /* Formats a Float like Std.string, without boxing it. */
 HL_PRIM vstring *HL_NAME(__string_from_f64)( double value ) {
-	uchar buffer[40];
+	uchar buffer[40] = {0};
 	int length = hl_format_double(buffer, value);
 	hx_unit *output;
 	vstring *result = hx_string_alloc(length, &output);
@@ -823,6 +824,21 @@ DEFINE_PRIM(_BYTES,__string_bytes,_STRING);
 
 extern double hl_parse_double( const uchar *text, int length, int *consumed );
 
+/* The start of a text of at most 128 bytes, up to its first non-ASCII one, parsed. A function of its own: its buffer must not
+   be in the frame of __std_parse_float, which allocates for longer texts. */
+static HX_NOINLINE double hx_parse_short_float( const vbyte *text, int length ) {
+	uchar wide[128];
+	int wlen = 0, consumed = 0;
+	for( int i = 0; i < length; i++ ) {
+		vbyte b = text[i];
+		if( b >= 0x80 ) break;
+		wide[wlen++] = (uchar)b;
+	}
+	if( wlen == 0 ) return NAN;
+	double result = hl_parse_double(wide, wlen, &consumed);
+	return consumed == 0 ? NAN : result;
+}
+
 /* Std.parseFloat: leading whitespace, then the longest number hl_parse_double reads, else NaN. */
 HL_PRIM double HL_NAME(__std_parse_float)( vstring *value ) {
 	if( value == NULL ) return NAN;
@@ -833,18 +849,7 @@ HL_PRIM double HL_NAME(__std_parse_float)( vstring *value ) {
 		position++;
 	int rem = bytes - position;
 	if( rem <= 0 ) return NAN;
-	if( rem <= 128 ) {
-		uchar wide[128];
-		int wlen = 0;
-		for( int i = 0; i < rem; i++ ) {
-			vbyte b = text[position + i];
-			if( b >= 0x80 ) break;
-			wide[wlen++] = (uchar)b;
-		}
-		if( wlen == 0 ) return NAN;
-		double result = hl_parse_double(wide, wlen, &consumed);
-		return consumed == 0 ? NAN : result;
-	}
+	if( rem <= 128 ) return hx_parse_short_float(text + position, rem);
 	const uchar *wide = hx_string_ustr(value);
 	int length = (int)ustrlen(wide), wpos = 0;
 	while( wpos < length && (wide[wpos] == ' ' || (wide[wpos] >= 9 && wide[wpos] <= 13)) )
@@ -1027,16 +1032,20 @@ int hx_expand_frames( void **frames, int count, void **out, int size ) {
 
 /* The symbols of `count` captured frame addresses, in order; a frame with no symbol is left out. */
 static varray *frame_symbols( void **frames, int count ) {
+	// both are live while the names are allocated: what the calls below do not write is zeroed
 	void *expanded[HX_MAX_STACK_FRAMES];
+	uchar symbol[512];
+	int expanded_count = 0;
 	if( frame_expander != NULL ) {
-		count = frame_expander(frames, count, expanded, HX_MAX_STACK_FRAMES);
+		count = expanded_count = frame_expander(frames, count, expanded, HX_MAX_STACK_FRAMES);
 		frames = expanded;
 	}
+	hx_stack_zero(expanded + expanded_count, sizeof(expanded) - (size_t)expanded_count * sizeof(void*));
+	hx_stack_zero(symbol, sizeof(symbol));
 	int size = 0;
 	varray *result = hl_alloc_array(hl_string_type, count);
 	vstring **target = hl_aptr(result, vstring *);
 	for( int i = 0; i < count; i++ ) {
-		uchar symbol[512];
 		int length = 512;
 		uchar *text = hl_setup.resolve_symbol == NULL ? NULL : hl_setup.resolve_symbol(frames[i], symbol, &length);
 		if( text != NULL )
@@ -1055,6 +1064,7 @@ DEFINE_PRIM(_ARR,__exception_stack,_NO_ARG);
 HL_PRIM varray *HL_NAME(__call_stack)( void ) {
 	void *frames[0x400];
 	int count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(frames, 0x400);
+	hx_stack_zero(frames + count, sizeof(frames) - (size_t)count * sizeof(void*));
 	return frame_symbols(frames, count);
 }
 DEFINE_PRIM(_ARR,__call_stack,_NO_ARG);
@@ -1069,6 +1079,7 @@ static vbyte *frames_copy( void **frames, int count ) {
 HL_PRIM vbyte *HL_NAME(__call_stack_frames)( void ) {
 	void *frames[0x400];
 	int count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(frames, 0x400);
+	hx_stack_zero(frames + count, sizeof(frames) - (size_t)count * sizeof(void*));
 	return frames_copy(frames, count);
 }
 DEFINE_PRIM(_BYTES,__call_stack_frames,_NO_ARG);

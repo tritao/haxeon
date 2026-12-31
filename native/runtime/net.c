@@ -309,7 +309,7 @@ HL_PRIM vstring *HL_NAME(__net_format_address)( hx_bytes *address ) {
 	hx_net_init();
 	int family;
 	memcpy(&family,address->data,4);
-	char text[64];
+	char text[64] = {0};
 	if( inet_ntop(family == 4 ? AF_INET : AF_INET6,address->data + 8,text,sizeof(text)) == NULL ) return NULL;
 	return hx_string_from_utf8(text);
 }
@@ -544,7 +544,7 @@ HL_PRIM vstring *HL_NAME(__net_reverse)( hx_bytes *address ) {
 	socklen_t length = hx_net_sockaddr(address,&target);
 	if( length == 0 ) { hx_net_fail_kind(HX_NET_UNSUPPORTED,0); return NULL; }
 	hx_net_init();
-	char name[1025];
+	char name[1025] = {0};
 	hl_blocking(true);
 	int status = getnameinfo((struct sockaddr *)&target,length,name,sizeof(name),NULL,0,NI_NAMEREQD);
 	hl_blocking(false);
@@ -561,7 +561,7 @@ DEFINE_PRIM(_STRING,__net_reverse,_ABSTRACT(hx_bytes));
 /* The name of the machine running the program, or null. */
 HL_PRIM vstring *HL_NAME(__net_host_name)( void ) {
 	hx_net_init();
-	char name[256];
+	char name[256] = {0};
 	if( gethostname(name,sizeof(name)) != 0 ) { hx_net_fail(); return NULL; }
 	name[sizeof(name) - 1] = 0;
 	return hx_string_from_utf8(name);
@@ -660,7 +660,8 @@ HL_PRIM int HL_NAME(__net_receive_from)( hx_net_socket *socket, hx_bytes *buffer
 	hx_net_fd fd = hx_net_live(socket);
 	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("std.net: receive outside the buffer");
 	if( from == NULL || from->length < HX_NET_ADDRESS ) hl_error("std.net: a malformed address");
-	struct sockaddr_storage sender;
+	// written only in part, and live while the thread blocks
+	struct sockaddr_storage sender = {0};
 	socklen_t size;
 	int got;
 	vbyte *data = hx_bytes_pin(buffer);

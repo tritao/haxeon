@@ -192,7 +192,7 @@ static void hx_sha256_blocks_shani(uint32_t state[8], const unsigned char *data,
 	_mm_storeu_si128((__m128i *)&state[4], _mm_shuffle_epi32(_mm_unpacklo_epi64(state1, state0), 0x1B));
 }
 
-static void hx_sha256_digest_fast(const unsigned char *input, size_t length, unsigned char output[32]) {
+static HX_NOINLINE void hx_sha256_digest_fast(const unsigned char *input, size_t length, unsigned char output[32]) {
 	if (!hx_sha256_has_shani()) {
 		uint32_t scratch[104];
 		hx_sha256_digest(input, length, output, scratch);
@@ -225,12 +225,13 @@ static void hx_sha256_digest_fast(const unsigned char *input, size_t length, uns
 	}
 }
 #else
-static void hx_sha256_digest_fast(const unsigned char *input, size_t length, unsigned char output[32]) {
+static HX_NOINLINE void hx_sha256_digest_fast(const unsigned char *input, size_t length, unsigned char output[32]) {
 	uint32_t scratch[104];
 	hx_sha256_digest(input, length, output, scratch);
 }
 #endif
 
+/* hx_sha256_digest_fast is not inlined: its scratch space must not be in the frame that allocates the digest (runtime.h). */
 HL_PRIM hx_bytes *HL_NAME(__sha256)(hx_bytes *input) {
 	if (input == NULL) hl_error("SHA-256 input cannot be null");
 	hx_bytes *output = hx_bytes_make(32);

@@ -165,9 +165,8 @@ extern void hl_gc_census( vbyte *label );
 /*
  * The collector takes a NUL-terminated UTF-8 path on every platform; taking a String here keeps that out of every caller.
  *
- * The three natives that walk the heap copy it with hx_utf8_copy, not HX_UTF8_BEGIN: their frame is live while the walk
- * scans the stack, and the unwritten rest of a buffer on it keeps whatever pointers earlier calls left there, so the walk
- * reports, as held by the stack, objects the program released.
+ * The three natives that walk the heap copy it with hx_utf8_copy, so their frames, which the walk scans, hold no path buffer
+ * at all (runtime.h, the stack-scanning rule).
  */
 HL_PRIM void HL_NAME(__gc_dump_memory)( vstring *path ) {
 	char *native_path = hx_utf8_copy(path);

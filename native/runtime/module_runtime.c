@@ -126,8 +126,12 @@ static void hx_raise_module_exception( vdynamic *exception ) {
 		taken_count = current->exc_stack_count;
 	}
 	module_frames_text(taken, taken_count, frames, MODULE_FRAMES_TEXT);
+	// Formatting runs the module's code and what follows allocates: the unwritten rest of these must hold nothing stale.
+	int written = (int)ustrlen(frames) + 1;
+	hx_stack_zero(frames + written, sizeof(frames) - (size_t)written * sizeof(uchar));
 	if( exception != NULL ) {
 		hl_trap_ctx trap;
+		hx_stack_zero(&trap, sizeof(trap));
 		vdynamic *format_exc = NULL;
 		hl_trap(trap, format_exc, format_failed);
 		formatted = hl_to_string(exception);
