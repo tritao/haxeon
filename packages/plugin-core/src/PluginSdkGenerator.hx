@@ -23,6 +23,31 @@ typedef PluginSdkOptions = {
 	final ?extraMembers:ReadonlyArray<String>;
 }
 
+private enum EnumWireStyle {
+	StringEnum;
+	ExternalTag;
+	InternalTag(tagField:String);
+}
+
+private typedef EnumCaseField = {
+	final name:String;
+	final wireName:String;
+	final type:SchemaType;
+	final required:Bool;
+}
+
+private typedef EnumCaseSpec = {
+	final ctorName:String;
+	final wireName:String;
+	final fields:Array<EnumCaseField>;
+}
+
+private typedef CodecState = {
+	final enumEncoders:Map<String, Bool>;
+	final enumDecoders:Map<String, Bool>;
+	final helperLines:Array<String>;
+}
+
 private enum SchemaType {
 	TStr;
 	TBool;
@@ -33,11 +58,13 @@ private enum SchemaType {
 	TNullable(inner:SchemaType);
 	TArray(item:SchemaType);
 	TObject(typeName:String, fields:Array<{name:String, type:SchemaType, required:Bool}>);
+	TEnum(typeName:String, style:EnumWireStyle, cases:Array<EnumCaseSpec>);
 }
 
 /**
 	Generates a typed Haxeon virtual SDK module directly from `ServiceDispatch.of<HostService>(...)` metadata,
-	supporting primitives, `Null<T>`, `Array<T>`, and typed record `typedef`s while keeping plugin-side signatures
+	supporting primitives, `Null<T>`, `Array<T>`, typed record `typedef`s, and `enum` declarations (string enums,
+	default external-tag enums, and `@:wire(tag = "...")` internal-tag enums) while keeping plugin-side signatures
 	in lockstep with `@:service` host interfaces.
  **/
 class PluginSdkGenerator {
@@ -46,6 +73,11 @@ class PluginSdkGenerator {
 		var lines:Array<String> = [];
 		var typeDecls:Array<String> = [];
 		var declaredNames = Map<String, Bool>();
+		var codecState:CodecState = {
+			enumEncoders: Map(),
+			enumDecoders: Map(),
+			helperLines: []
+		};
 		var needsJsonHelpers = false;
 
 		if (!options.packageName.isEmpty())
@@ -66,13 +98,14 @@ class PluginSdkGenerator {
 			var sigParams:Array<String> = [];
 			var fieldExprs:Array<String> = [];
 			for (p in params) {
+				var wireKey = escapeStringLiteral(p.name);
 				if (p.required) {
 					sigParams.push('${p.name}:${haxeTypeOf(p.type)}');
-					fieldExprs.push('JsonField("${p.name}", ${encodeExpr(p.type, p.name)})');
+					fieldExprs.push('JsonField("$wireKey", ${encodeExpr(p.type, p.name, codecState, 0)})');
 				} else {
 					var baseType = unwrapNullable(p.type);
 					sigParams.push('?${p.name}:${haxeTypeOf(baseType)}');
-					fieldExprs.push('JsonField("${p.name}", ${p.name} == null ? JsonValue.Null : ${encodeExpr(baseType, p.name)})');
+					fieldExprs.push('JsonField("$wireKey", ${p.name} == null ? JsonValue.Null : ${encodeExpr(baseType, p.name, codecState, 0)})');
 				}
 				if (usesComplexCodec(p.type))
 					needsJsonHelpers = true;
@@ -80,26 +113,27 @@ class PluginSdkGenerator {
 			var payloadExpr = params.length == 0
 				? '"{}"'
 				: 'Json.print(JsonValue.Object(JsonObject.of([${fieldExprs.join(", ")}])))';
+			var methodWireName = escapeStringLiteral(method.name);
 
 			switch retType {
 				case TVoid:
-					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):Void { _ = PluginRpc.invoke("${method.name}", $payloadExpr); }');
+					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):Void { _ = PluginRpc.invoke("$methodWireName", $payloadExpr); }');
 				case TStr:
-					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):String return PluginRpc.invokeString("${method.name}", $payloadExpr);');
+					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):String return PluginRpc.invokeString("$methodWireName", $payloadExpr);');
 				case TBool:
-					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):Bool return PluginRpc.invokeBool("${method.name}", $payloadExpr);');
+					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):Bool return PluginRpc.invokeBool("$methodWireName", $payloadExpr);');
 				case TInt:
-					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):Int return PluginRpc.invokeInt("${method.name}", $payloadExpr);');
+					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):Int return PluginRpc.invokeInt("$methodWireName", $payloadExpr);');
 				case TFloat:
-					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):Float return PluginRpc.invokeFloat("${method.name}", $payloadExpr);');
+					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):Float return PluginRpc.invokeFloat("$methodWireName", $payloadExpr);');
 				case TRaw:
-					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):String return PluginRpc.invoke("${method.name}", $payloadExpr);');
+					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):String return PluginRpc.invoke("$methodWireName", $payloadExpr);');
 				default:
 					needsJsonHelpers = true;
 					var retHaxe = haxeTypeOf(retType);
-					var decoded = decodeExpr(retType, "parsed");
+					var decoded = decodeExpr(retType, "parsed", codecState, 0);
 					methodLines.push('  public static function $methodIdent(${sigParams.join(", ")}):$retHaxe {');
-					methodLines.push('    final raw = PluginRpc.invoke("${method.name}", $payloadExpr);');
+					methodLines.push('    final raw = PluginRpc.invoke("$methodWireName", $payloadExpr);');
 					methodLines.push('    final parsed = __parseJson(raw);');
 					methodLines.push('    return $decoded;');
 					methodLines.push('  }');
@@ -122,6 +156,8 @@ class PluginSdkGenerator {
 			for (extra in options.extraMembers)
 				lines.push(extra);
 		}
+		for (helper in codecState.helperLines)
+			lines.push(helper);
 		if (needsJsonHelpers) {
 			lines.push('  static function __parseJson(raw:String):JsonValue return switch Json.parse(raw) { case Ok(v): v; case Err(_): JsonValue.Text(raw); };');
 			lines.push('  static function __asString(v:JsonValue):String return switch v { case Text(s): s; case Null: ""; default: Json.print(v); };');
@@ -129,6 +165,7 @@ class PluginSdkGenerator {
 			lines.push('  static function __asInt(v:JsonValue):Int return switch v { case Integer(i): i.toInt(); case Number(n): Math.round(n); default: 0; };');
 			lines.push('  static function __asFloat(v:JsonValue):Float return switch v { case Number(n): n; case Integer(i): i.toFloat(); default: 0.0; };');
 			lines.push('  static function __asArray(v:JsonValue):Array<JsonValue> return switch v { case List(items): items; default: []; };');
+			lines.push('  static function __at(items:Array<JsonValue>, index:Int):JsonValue return index >= 0 && index < items.length ? items[index] : JsonValue.Null;');
 			lines.push('  static function __field(v:JsonValue, key:String):JsonValue { final obj = v.asObject(); return obj == null ? JsonValue.Null : (obj.field(key) ?? JsonValue.Null); }');
 		}
 		lines.push("}");
@@ -165,7 +202,9 @@ class PluginSdkGenerator {
 			return TRaw;
 
 		// Handle anyOf / oneOf nullable union: e.g. [{"type":"string"}, {"type":"null"}]
-		var variants = obj.array("anyOf") ?? obj.array("oneOf");
+		var anyOf = obj.array("anyOf");
+		var oneOf = obj.array("oneOf");
+		var variants = anyOf ?? oneOf;
 		if (variants != null && variants.length == 2) {
 			var nonNull:Null<JsonValue> = null;
 			var hasNull = false;
@@ -179,6 +218,13 @@ class PluginSdkGenerator {
 				var inner = parseSchema(nonNull, typeHint, typeDecls, declaredNames);
 				return isNullable(inner) ? inner : TNullable(inner);
 			}
+		}
+
+		// Handle tagged enum unions emitted as `oneOf` of object variants (internal-tag or external-tag).
+		if (oneOf != null && oneOf.length > 0) {
+			var parsedEnum = tryParseTaggedEnum(oneOf, typeHint, typeDecls, declaredNames);
+			if (parsedEnum != null)
+				return parsedEnum;
 		}
 
 		// Handle type: ["string", "null"]
@@ -212,7 +258,14 @@ class PluginSdkGenerator {
 	static function parseNamedType(kind:String, obj:JsonObject, typeHint:String, typeDecls:Array<String>,
 			declaredNames:Map<String, Bool>):SchemaType {
 		return switch kind {
-			case "string": TStr;
+			case "string":
+				var enumValues = obj.array("enum");
+				if (enumValues != null && enumValues.length > 0) {
+					var parsedEnum = tryParseStringEnum(enumValues, typeHint, typeDecls, declaredNames);
+					if (parsedEnum != null)
+						return parsedEnum;
+				}
+				TStr;
 			case "boolean": TBool;
 			case "integer": TInt;
 			case "number": TFloat;
@@ -249,6 +302,189 @@ class PluginSdkGenerator {
 		};
 	}
 
+	static function tryParseStringEnum(values:Array<JsonValue>, typeHint:String, typeDecls:Array<String>,
+			declaredNames:Map<String, Bool>):Null<SchemaType> {
+		var wireNames:Array<String> = [];
+		var seenWire = Map<String, Bool>();
+		for (item in values) {
+			var text = item.asText();
+			if (text == null || seenWire.exists(text))
+				return null;
+			seenWire.set(text, true);
+			wireNames.push(text);
+		}
+		if (wireNames.length == 0)
+			return null;
+		var uniqueName = claimTypeName(typeHint, declaredNames);
+		var usedCtors = Map<String, Bool>();
+		var cases:Array<EnumCaseSpec> = [];
+		for (wireName in wireNames) {
+			cases.push({
+				ctorName: toConstructorName(wireName, usedCtors),
+				wireName: wireName,
+				fields: []
+			});
+		}
+		emitEnumDeclaration(uniqueName, cases, typeDecls);
+		return TEnum(uniqueName, StringEnum, cases);
+	}
+
+	static function tryParseTaggedEnum(variants:Array<JsonValue>, typeHint:String, typeDecls:Array<String>,
+			declaredNames:Map<String, Bool>):Null<SchemaType> {
+		var variantObjs:Array<{obj:JsonObject, props:JsonObject}> = [];
+		for (variant in variants) {
+			var vObj = variant.asObject();
+			if (vObj == null || vObj.string("type") != "object")
+				return null;
+			var props = vObj.field("properties")?.asObject();
+			if (props == null)
+				return null;
+			variantObjs.push({obj: vObj, props: props});
+		}
+		if (variantObjs.length == 0)
+			return null;
+
+		var internalTagField = detectInternalTagField(variantObjs);
+		if (internalTagField != null)
+			return parseInternalTagEnum(variantObjs, internalTagField, typeHint, typeDecls, declaredNames);
+
+		var externalCases = detectExternalTagCases(variantObjs);
+		if (externalCases != null)
+			return parseExternalTagEnum(externalCases, typeHint, typeDecls, declaredNames);
+
+		return null;
+	}
+
+	static function detectInternalTagField(variants:Array<{obj:JsonObject, props:JsonObject}>):Null<String> {
+		var candidates:Array<String> = [];
+		for (prop in variants[0].props) {
+			if (prop.value.asObject()?.string("const") != null)
+				candidates.push(prop.name);
+		}
+		var valid:Array<String> = [];
+		for (candidate in candidates) {
+			var seen = Map<String, Bool>();
+			var allMatch = true;
+			for (variant in variants) {
+				var constVal = variant.props.field(candidate)?.asObject()?.string("const");
+				if (constVal == null || seen.exists(constVal)) {
+					allMatch = false;
+					break;
+				}
+				seen.set(constVal, true);
+			}
+			if (allMatch)
+				valid.push(candidate);
+		}
+		if (valid.length == 0)
+			return null;
+		for (preferred in ["kind", "type", "tag"]) {
+			if (valid.indexOf(preferred) >= 0)
+				return preferred;
+		}
+		return valid[0];
+	}
+
+	static function parseInternalTagEnum(variants:Array<{obj:JsonObject, props:JsonObject}>, tagField:String,
+			typeHint:String, typeDecls:Array<String>, declaredNames:Map<String, Bool>):SchemaType {
+		var uniqueName = claimTypeName(typeHint, declaredNames);
+		var usedCtors = Map<String, Bool>();
+		var cases:Array<EnumCaseSpec> = [];
+		for (variant in variants) {
+			var wireName = variant.props.field(tagField)?.asObject()?.string("const") ?? "";
+			var ctorName = toConstructorName(wireName, usedCtors);
+			var reqSet = readRequiredSet(variant.obj);
+			var fields:Array<EnumCaseField> = [];
+			var usedFieldNames = Map<String, Bool>();
+			for (prop in variant.props) {
+				if (prop.name == tagField)
+					continue;
+				var fieldHint = '${uniqueName}${ctorName}${toPascalCase(prop.name)}';
+				var fieldType = parseSchema(prop.value, fieldHint, typeDecls, declaredNames);
+				var isReq = reqSet.exists(prop.name) && !isNullable(fieldType);
+				var safeName = claimFieldName(sanitizeLocalIdentifier(prop.name), usedFieldNames);
+				fields.push({
+					name: safeName,
+					wireName: prop.name,
+					type: fieldType,
+					required: isReq
+				});
+			}
+			cases.push({ctorName: ctorName, wireName: wireName, fields: fields});
+		}
+		emitEnumDeclaration(uniqueName, cases, typeDecls);
+		return TEnum(uniqueName, InternalTag(tagField), cases);
+	}
+
+	static function detectExternalTagCases(variants:Array<{obj:JsonObject, props:JsonObject}>):Null<Array<{
+		wireName:String,
+		payload:JsonObject
+	}>> {
+		var out:Array<{wireName:String, payload:JsonObject}> = [];
+		var seenWire = Map<String, Bool>();
+		for (variant in variants) {
+			var count = 0;
+			var singleName = "";
+			var singleVal:Null<JsonValue> = null;
+			for (prop in variant.props) {
+				count++;
+				singleName = prop.name;
+				singleVal = prop.value;
+			}
+			if (count != 1 || singleVal == null || seenWire.exists(singleName))
+				return null;
+			var payloadObj = singleVal.asObject();
+			if (payloadObj == null || payloadObj.string("type") != "array")
+				return null;
+			seenWire.set(singleName, true);
+			out.push({wireName: singleName, payload: payloadObj});
+		}
+		return out.length > 0 ? out : null;
+	}
+
+	static function parseExternalTagEnum(rawCases:Array<{wireName:String, payload:JsonObject}>, typeHint:String,
+			typeDecls:Array<String>, declaredNames:Map<String, Bool>):SchemaType {
+		var uniqueName = claimTypeName(typeHint, declaredNames);
+		var usedCtors = Map<String, Bool>();
+		var cases:Array<EnumCaseSpec> = [];
+		for (entry in rawCases) {
+			var ctorName = toConstructorName(entry.wireName, usedCtors);
+			var fields:Array<EnumCaseField> = [];
+			var prefixItems = entry.payload.array("prefixItems");
+			if (prefixItems != null) {
+				for (i => itemSchema in prefixItems) {
+					var paramType = parseSchema(itemSchema, '${uniqueName}${ctorName}Arg$i', typeDecls, declaredNames);
+					fields.push({
+						name: 'v$i',
+						wireName: '$i',
+						type: paramType,
+						required: !isNullable(paramType)
+					});
+				}
+			}
+			cases.push({ctorName: ctorName, wireName: entry.wireName, fields: fields});
+		}
+		emitEnumDeclaration(uniqueName, cases, typeDecls);
+		return TEnum(uniqueName, ExternalTag, cases);
+	}
+
+	static function emitEnumDeclaration(typeName:String, cases:Array<EnumCaseSpec>, typeDecls:Array<String>):Void {
+		var body:Array<String> = [];
+		for (c in cases) {
+			if (c.fields.length == 0) {
+				body.push('  ${c.ctorName};');
+			} else {
+				var params:Array<String> = [];
+				for (f in c.fields) {
+					var fType = f.required ? haxeTypeOf(f.type) : 'Null<${haxeTypeOf(unwrapNullable(f.type))}>';
+					params.push('${f.name}:$fType');
+				}
+				body.push('  ${c.ctorName}(${params.join(", ")});');
+			}
+		}
+		typeDecls.push('enum $typeName {\n${body.join("\n")}\n}');
+	}
+
 	static function haxeTypeOf(t:SchemaType):String {
 		return switch t {
 			case TStr, TRaw: "String";
@@ -259,6 +495,7 @@ class PluginSdkGenerator {
 			case TNullable(inner): 'Null<${haxeTypeOf(inner)}>';
 			case TArray(item): 'Array<${haxeTypeOf(item)}>';
 			case TObject(name, _): name;
+			case TEnum(name, _, _): name;
 		};
 	}
 
@@ -276,7 +513,7 @@ class PluginSdkGenerator {
 		};
 	}
 
-	static function encodeExpr(t:SchemaType, expr:String):String {
+	static function encodeExpr(t:SchemaType, expr:String, state:CodecState, depth:Int):String {
 		return switch t {
 			case TStr, TRaw: 'JsonValue.Text($expr)';
 			case TBool: 'JsonValue.Bool($expr)';
@@ -284,25 +521,78 @@ class PluginSdkGenerator {
 			case TFloat: 'JsonValue.Number($expr)';
 			case TVoid: "JsonValue.Null";
 			case TNullable(inner):
-				'($expr == null ? JsonValue.Null : ${encodeExpr(inner, expr)})';
+				'($expr == null ? JsonValue.Null : ${encodeExpr(inner, expr, state, depth)})';
 			case TArray(item):
-				'JsonValue.List([for (__el in $expr) ${encodeExpr(item, "__el")}])';
+				var el = '__el$depth';
+				'JsonValue.List([for ($el in $expr) ${encodeExpr(item, el, state, depth + 1)}])';
 			case TObject(_, fields):
 				var parts:Array<String> = [];
 				for (f in fields) {
 					var access = '$expr.${f.name}';
+					var wireKey = escapeStringLiteral(f.name);
 					if (f.required) {
-						parts.push('JsonField("${f.name}", ${encodeExpr(f.type, access)})');
+						parts.push('JsonField("$wireKey", ${encodeExpr(f.type, access, state, depth)})');
 					} else {
 						var inner = unwrapNullable(f.type);
-						parts.push('JsonField("${f.name}", $access == null ? JsonValue.Null : ${encodeExpr(inner, access)})');
+						parts.push('JsonField("$wireKey", $access == null ? JsonValue.Null : ${encodeExpr(inner, access, state, depth)})');
 					}
 				}
 				'JsonValue.Object(JsonObject.of([${parts.join(", ")}]))';
+			case TEnum(name, style, cases):
+				ensureEnumEncoder(name, style, cases, state);
+				'__encode_$name($expr)';
 		};
 	}
 
-	static function decodeExpr(t:SchemaType, expr:String):String {
+	static function ensureEnumEncoder(typeName:String, style:EnumWireStyle, cases:Array<EnumCaseSpec>,
+			state:CodecState):Void {
+		if (state.enumEncoders.exists(typeName))
+			return;
+		state.enumEncoders.set(typeName, true);
+		var fnLines:Array<String> = [];
+		fnLines.push('  static function __encode_$typeName(v:$typeName):JsonValue {');
+		fnLines.push('    return switch v {');
+		for (c in cases) {
+			var wireLiteral = escapeStringLiteral(c.wireName);
+			var pattern = c.fields.length == 0
+				? c.ctorName
+				: '${c.ctorName}(${[for (f in c.fields) f.name].join(", ")})';
+			switch style {
+				case StringEnum:
+					fnLines.push('      case $pattern: JsonValue.Text("$wireLiteral");');
+				case ExternalTag:
+					var encodedItems:Array<String> = [];
+					for (f in c.fields) {
+						if (f.required) {
+							encodedItems.push(encodeExpr(f.type, f.name, state, 0));
+						} else {
+							var inner = unwrapNullable(f.type);
+							encodedItems.push('(${f.name} == null ? JsonValue.Null : ${encodeExpr(inner, f.name, state, 0)})');
+						}
+					}
+					fnLines.push('      case $pattern: JsonValue.Object(JsonObject.of([JsonField("$wireLiteral", JsonValue.List([${encodedItems.join(", ")}]))]));');
+				case InternalTag(tagField):
+					var tagLiteral = escapeStringLiteral(tagField);
+					var parts:Array<String> = ['JsonField("$tagLiteral", JsonValue.Text("$wireLiteral"))'];
+					for (f in c.fields) {
+						var keyLiteral = escapeStringLiteral(f.wireName);
+						if (f.required) {
+							parts.push('JsonField("$keyLiteral", ${encodeExpr(f.type, f.name, state, 0)})');
+						} else {
+							var inner = unwrapNullable(f.type);
+							parts.push('JsonField("$keyLiteral", ${f.name} == null ? JsonValue.Null : ${encodeExpr(inner, f.name, state, 0)})');
+						}
+					}
+					fnLines.push('      case $pattern: JsonValue.Object(JsonObject.of([${parts.join(", ")}]));');
+			}
+		}
+		fnLines.push('    };');
+		fnLines.push('  }');
+		for (line in fnLines)
+			state.helperLines.push(line);
+	}
+
+	static function decodeExpr(t:SchemaType, expr:String, state:CodecState, depth:Int):String {
 		return switch t {
 			case TStr, TRaw: '__asString($expr)';
 			case TBool: '__asBool($expr)';
@@ -310,25 +600,98 @@ class PluginSdkGenerator {
 			case TFloat: '__asFloat($expr)';
 			case TVoid: "null";
 			case TNullable(inner):
-				'(switch $expr { case Null: null; default: ${decodeExpr(inner, expr)}; })';
+				'(switch $expr { case Null: null; default: ${decodeExpr(inner, expr, state, depth)}; })';
 			case TArray(item):
-				'[for (__el in __asArray($expr)) ${decodeExpr(item, "__el")}]';
+				var el = '__el$depth';
+				'[for ($el in __asArray($expr)) ${decodeExpr(item, el, state, depth + 1)}]';
 			case TObject(name, fields):
 				var assigns:Array<String> = [];
 				for (f in fields) {
-					var fieldExpr = '__field($expr, "${f.name}")';
+					var wireKey = escapeStringLiteral(f.name);
+					var fieldExpr = '__field($expr, "$wireKey")';
 					var decodedField = f.required
-						? decodeExpr(f.type, fieldExpr)
-						: decodeExpr(TNullable(unwrapNullable(f.type)), fieldExpr);
+						? decodeExpr(f.type, fieldExpr, state, depth)
+						: decodeExpr(TNullable(unwrapNullable(f.type)), fieldExpr, state, depth);
 					assigns.push('${f.name}: $decodedField');
 				}
 				'({${assigns.join(", ")}}:$name)';
+			case TEnum(name, style, cases):
+				ensureEnumDecoder(name, style, cases, state);
+				'__decode_$name($expr)';
 		};
+	}
+
+	static function ensureEnumDecoder(typeName:String, style:EnumWireStyle, cases:Array<EnumCaseSpec>,
+			state:CodecState):Void {
+		if (state.enumDecoders.exists(typeName))
+			return;
+		state.enumDecoders.set(typeName, true);
+		var fnLines:Array<String> = [];
+		fnLines.push('  static function __decode_$typeName(v:JsonValue):$typeName {');
+		switch style {
+			case StringEnum:
+				fnLines.push('    final __tag = __asString(v);');
+				fnLines.push('    return switch __tag {');
+				for (c in cases) {
+					var wireLiteral = escapeStringLiteral(c.wireName);
+					fnLines.push('      case "$wireLiteral": $typeName.${c.ctorName};');
+				}
+				fnLines.push('      default: throw Exception("Unknown $typeName variant: " + __tag);');
+				fnLines.push('    };');
+			case ExternalTag:
+				fnLines.push('    final __obj = v.asObject();');
+				fnLines.push('    if (__obj == null) throw Exception("Expected JSON object for $typeName");');
+				fnLines.push('    for (__entry in __obj) {');
+				fnLines.push('      final __args = __asArray(__entry.value);');
+				fnLines.push('      return switch __entry.name {');
+				for (c in cases) {
+					var wireLiteral = escapeStringLiteral(c.wireName);
+					if (c.fields.length == 0) {
+						fnLines.push('        case "$wireLiteral": $typeName.${c.ctorName};');
+					} else {
+						var decodedArgs:Array<String> = [];
+						for (i => f in c.fields) {
+							var slotExpr = '__at(__args, $i)';
+							var argType = f.required ? f.type : TNullable(unwrapNullable(f.type));
+							decodedArgs.push(decodeExpr(argType, slotExpr, state, 0));
+						}
+						fnLines.push('        case "$wireLiteral": $typeName.${c.ctorName}(${decodedArgs.join(", ")});');
+					}
+				}
+				fnLines.push('        default: throw Exception("Unknown $typeName variant: " + __entry.name);');
+				fnLines.push('      };');
+				fnLines.push('    }');
+				fnLines.push('    throw Exception("Empty JSON object for $typeName");');
+			case InternalTag(tagField):
+				var tagLiteral = escapeStringLiteral(tagField);
+				fnLines.push('    final __tag = __asString(__field(v, "$tagLiteral"));');
+				fnLines.push('    return switch __tag {');
+				for (c in cases) {
+					var wireLiteral = escapeStringLiteral(c.wireName);
+					if (c.fields.length == 0) {
+						fnLines.push('      case "$wireLiteral": $typeName.${c.ctorName};');
+					} else {
+						var decodedArgs:Array<String> = [];
+						for (f in c.fields) {
+							var keyLiteral = escapeStringLiteral(f.wireName);
+							var fieldExpr = '__field(v, "$keyLiteral")';
+							var fieldType = f.required ? f.type : TNullable(unwrapNullable(f.type));
+							decodedArgs.push(decodeExpr(fieldType, fieldExpr, state, 0));
+						}
+						fnLines.push('      case "$wireLiteral": $typeName.${c.ctorName}(${decodedArgs.join(", ")});');
+					}
+				}
+				fnLines.push('      default: throw Exception("Unknown $typeName variant: " + __tag);');
+				fnLines.push('    };');
+		}
+		fnLines.push('  }');
+		for (line in fnLines)
+			state.helperLines.push(line);
 	}
 
 	static function usesComplexCodec(t:SchemaType):Bool {
 		return switch t {
-			case TNullable(_), TArray(_), TObject(_, _): true;
+			case TNullable(_), TArray(_), TObject(_, _), TEnum(_, _, _): true;
 			default: false;
 		};
 	}
@@ -360,13 +723,104 @@ class PluginSdkGenerator {
 		return chosen;
 	}
 
+	static function claimFieldName(base:String, used:Map<String, Bool>):String {
+		var name = base.isEmpty() ? "value" : base;
+		if (!used.exists(name)) {
+			used.set(name, true);
+			return name;
+		}
+		var idx = 2;
+		while (used.exists('$name$idx'))
+			idx++;
+		var chosen = '$name$idx';
+		used.set(chosen, true);
+		return chosen;
+	}
+
+	static function toConstructorName(wireName:String, used:Map<String, Bool>):String {
+		var candidate = isValidConstructorIdent(wireName) ? wireName : toPascalCase(wireName);
+		var firstCode = firstCodePoint(candidate);
+		if (firstCode == null || !isAsciiUpper(firstCode))
+			candidate = 'Case$candidate';
+		if (!used.exists(candidate)) {
+			used.set(candidate, true);
+			return candidate;
+		}
+		var idx = 2;
+		while (used.exists('$candidate$idx'))
+			idx++;
+		var chosen = '$candidate$idx';
+		used.set(chosen, true);
+		return chosen;
+	}
+
+	static function firstCodePoint(text:String):Null<Int> {
+		for (cp in text.codePoints())
+			return cp;
+		return null;
+	}
+
+	static function isValidConstructorIdent(name:String):Bool {
+		var first = true;
+		for (cp in name.codePoints()) {
+			if (first) {
+				if (!isAsciiUpper(cp))
+					return false;
+				first = false;
+			} else if (!isAsciiAlphaNumOrUnderscore(cp)) {
+				return false;
+			}
+		}
+		return !first;
+	}
+
+	static function isAsciiUpper(code:Int):Bool
+		return code >= 65 && code <= 90;
+
+	static function isAsciiAlphaNumOrUnderscore(code:Int):Bool
+		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code == 95;
+
 	static function sanitizeIdentifier(name:String):String {
 		var afterDot = name.splitOnceLast(".")?.after ?? name;
 		return afterDot.replace("-", "_");
 	}
 
+	static function sanitizeLocalIdentifier(name:String):String {
+		var out = "";
+		for (cp in name.codePoints()) {
+			if (isAsciiAlphaNumOrUnderscore(cp))
+				out += String.fromCharCode(cp);
+			else
+				out += "_";
+		}
+		if (out.isEmpty())
+			out = "field";
+		var first = firstCodePoint(out);
+		if (first != null && first >= 48 && first <= 57)
+			out = '_$out';
+		return isReservedKeyword(out) ? '${out}_' : out;
+	}
+
+	static function isReservedKeyword(name:String):Bool {
+		return switch name {
+			case "break", "case", "cast", "catch", "class", "continue", "default", "do", "dynamic", "else", "enum",
+				"extends", "extern", "false", "final", "for", "function", "if", "implements", "import", "in", "inline",
+				"interface", "macro", "new", "null", "operator", "overload", "override", "package", "private", "public",
+				"return", "static", "struct", "super", "switch", "this", "throw", "true", "try", "typedef", "untyped",
+				"using", "var", "while":
+				true;
+			default: false;
+		};
+	}
+
 	static function toPascalCase(name:String):String {
-		var cleaned = name.replace(".", "_").replace("-", "_");
+		var cleaned = "";
+		for (cp in name.codePoints()) {
+			if (isAsciiAlphaNumOrUnderscore(cp))
+				cleaned += String.fromCharCode(cp);
+			else
+				cleaned += "_";
+		}
 		var parts = cleaned.split("_");
 		var out = "";
 		for (part in parts) {
@@ -377,5 +831,10 @@ class PluginSdkGenerator {
 			out += part.slice(start, next).toUpperCase() + part.slice(next);
 		}
 		return out.isEmpty() ? "Record" : out;
+	}
+
+	static function escapeStringLiteral(value:String):String {
+		return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
+			.replace("\t", "\\t");
 	}
 }

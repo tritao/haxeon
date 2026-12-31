@@ -1,6 +1,7 @@
 import haxeon.plugins.PluginManifest;
 import haxeon.plugins.PluginOrder;
 import haxeon.plugins.PluginSdkGenerator;
+import haxeon.plugins.PluginUiGuestSdk;
 import haxeon.plugins.PluginUiSchema;
 import haxeon.plugins.PluginUiSchema.PluginUiProgressMode;
 import haxeon.plugins.PluginUiSchema.PluginUiScrollAxis;
@@ -38,6 +39,61 @@ class CoreTypedServiceImpl implements CoreTypedService {
 
 	public function submit(items:Array<CoreItemInfo>):Result<Int, String>
 		return Ok(items.length);
+}
+
+@:wire(string)
+enum CoreWorkMode {
+	Draft;
+	@:name("in-review")
+	InReview;
+	Published;
+}
+
+enum CoreExternalAction {
+	Reset;
+	Move(dx:Int, dy:Int);
+	Label(text:Null<String>);
+}
+
+struct CoreOverlayPoint {
+	public final x:Float;
+	public final y:Float;
+}
+
+@:wire(tag = "kind")
+enum CoreOverlayPrimitive {
+	@:name("line")
+	Line(start:CoreOverlayPoint, end:CoreOverlayPoint, color:Null<String>);
+	@:name("clear")
+	Clear;
+}
+
+@:service
+interface CoreEnumService {
+	function setMode(mode:CoreWorkMode, fallback:Null<CoreWorkMode>):Result<CoreWorkMode, String>;
+	function batchModes(modes:Array<CoreWorkMode>):Result<Array<CoreWorkMode>, String>;
+	function applyAction(action:CoreExternalAction):Result<Null<CoreExternalAction>, String>;
+	function submitOverlay(primitives:Array<CoreOverlayPrimitive>):Result<Array<CoreOverlayPrimitive>, String>;
+	function lastOverlay():Result<Null<CoreOverlayPrimitive>, String>;
+}
+
+class CoreEnumServiceImpl implements CoreEnumService {
+	public function new() {}
+
+	public function setMode(mode:CoreWorkMode, fallback:Null<CoreWorkMode>):Result<CoreWorkMode, String>
+		return Ok(fallback ?? mode);
+
+	public function batchModes(modes:Array<CoreWorkMode>):Result<Array<CoreWorkMode>, String>
+		return Ok(modes);
+
+	public function applyAction(action:CoreExternalAction):Result<Null<CoreExternalAction>, String>
+		return Ok(action);
+
+	public function submitOverlay(primitives:Array<CoreOverlayPrimitive>):Result<Array<CoreOverlayPrimitive>, String>
+		return Ok(primitives);
+
+	public function lastOverlay():Result<Null<CoreOverlayPrimitive>, String>
+		return Ok(CoreOverlayPrimitive.Clear);
 }
 
 @:test function manifestTargetsDiscoveryAndOrder():Void {
@@ -284,4 +340,53 @@ function manifest(id:String, deps:Array<String>):PluginManifest
 	Expect.equal(order.diagnostics.length, 2);
 	Expect.equal(order.diagnostics[0].contains("a -> b -> a"), true);
 	Expect.equal(order.diagnostics[1].contains('"blocked": dependency "a"'), true);
+}
+
+@:test function sdkGeneratorEmitsAllWireEnumStylesArraysAndNullables():Void {
+	var methods = ServiceDispatch.of<CoreEnumService>(CoreEnumServiceImpl());
+	var source = PluginSdkGenerator.generate({
+		packageName: "demo",
+		className: "EnumApi",
+		apiVersion: 1,
+		includeGenericCall: false
+	}, methods);
+
+	// 1. @:wire(string) enum (parameter, nullable parameter, return value, and Array<Enum>)
+	Expect.equal(source.contains("enum SetModeModeInput {\n  Draft;\n  InReview;\n  Published;\n}"), true);
+	Expect.equal(source.contains("enum SetModeResult {\n  Draft;\n  InReview;\n  Published;\n}"), true);
+	Expect.equal(source.contains('case InReview: JsonValue.Text("in-review");'), true);
+	Expect.equal(source.contains('case "in-review": SetModeResult.InReview;'), true);
+	Expect.equal(source.contains("public static function setMode(mode:SetModeModeInput, ?fallback:SetModeFallbackInput):SetModeResult"),
+		true);
+	Expect.equal(source.contains("public static function batchModes(modes:Array<BatchModesModesInputItem>):Array<BatchModesResultItem>"),
+		true);
+
+	// 2. Default external-tag enum (0-arg, multi-arg, nullable payload, Null<Enum> return)
+	Expect.equal(source.contains("enum ApplyActionActionInput {"), true);
+	Expect.equal(source.contains("  Reset;\n  Move(v0:Int, v1:Int);\n  Label(v0:Null<String>);"), true);
+	Expect.equal(source.contains('case Reset: JsonValue.Object(JsonObject.of([JsonField("Reset", JsonValue.List([]))]));'),
+		true);
+	Expect.equal(source.contains("public static function applyAction(action:ApplyActionActionInput):Null<ApplyActionResult>"),
+		true);
+
+	// 3. @:wire(tag = "kind") internal-tag enum (nested structs, nullable fields, 0-arg case, Array<Enum>, Null<Enum>)
+	Expect.equal(source.contains("enum SubmitOverlayPrimitivesInputItem {"), true);
+	Expect.equal(source.contains("enum LastOverlayResult {"), true);
+	Expect.equal(source.contains('JsonField("kind", JsonValue.Text("line"))'), true);
+	Expect.equal(source.contains('JsonField("kind", JsonValue.Text("clear"))'), true);
+	Expect.equal(source.contains('case "clear": LastOverlayResult.Clear;'), true);
+	Expect.equal(source.contains("public static function submitOverlay(primitives:Array<SubmitOverlayPrimitivesInputItem>):Array<SubmitOverlayResultItem>"),
+		true);
+	Expect.equal(source.contains("public static function lastOverlay():Null<LastOverlayResult>"), true);
+}
+
+@:test function pluginUiSchemaDelegatesVirtualSourcesToGuestSdk():Void {
+	var viaSchema = PluginUiSchema.virtualSources();
+	var viaGuestSdk = PluginUiGuestSdk.virtualSources();
+	Expect.equal(viaSchema.length, viaGuestSdk.length);
+	Expect.equal(viaSchema.length, 20);
+	for (i in 0...viaSchema.length) {
+		Expect.equal(viaSchema[i].path, viaGuestSdk[i].path);
+		Expect.equal(viaSchema[i].content, viaGuestSdk[i].content);
+	}
 }
