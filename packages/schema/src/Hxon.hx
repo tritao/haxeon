@@ -401,8 +401,11 @@ internal function checkFields(input:JsonValue, output:JsonValue, path:String):Re
 		case Object(fields):
 			final retained = output.asObject();
 			if (retained == null) return Err('Expected record at $path');
+			// An omitted field may only have decoded to null, as `Embed.hxon` fills it: the generated reader also zero-fills
+			// required scalars and containers.
 			for (field in retained) {
-				if (!fields.has(field.name)) return Err('Missing field $path.${field.name}');
+				if (!fields.has(field.name) && !field.value.match(Null))
+					return Err('Missing field $path.${field.name}');
 			}
 			for (field in fields) {
 				final key = path + "." + field.name;

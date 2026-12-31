@@ -690,3 +690,56 @@ struct BadChildDuplicateRename {
 	Expect.equal(redecoded.rawSpan.toM(), 2.5);
 	Expect.that(redecoded.role == WallRole.Partition);
 }
+
+typedef RecordMark = {u:Int, v:Null<Float>}
+struct RecordPoint {
+	public final x:Float;
+	public final y:Float;
+	public final z:Null<Float>;
+}
+struct RecordHost {
+	public final at:RecordPoint;
+	public final mark:RecordMark;
+	public final marks:Array<RecordMark>;
+	public final spare:Null<RecordMark>;
+	public final nested:{inner:{a:Int, b:Null<Int>}, note:String};
+}
+
+@:test function bindStructTypedefAndAnonymousRecordFields():Void {
+	final schema = Schema.fromType<RecordHost>().unwrap();
+	Expect.that(schema.fieldRule("RecordHost", "mark")?.type == "Record");
+	Expect.that(schema.fieldRule("RecordHost", "marks")?.type == "List<Record>");
+	Expect.that(schema.fieldRule("RecordHost", "spare")?.type == "Null<Record>");
+	Expect.that(schema.fieldRule("RecordHost", "nested")?.type == "Record");
+
+	final bound =
+		Hxon.bindStruct<RecordHost>('RecordHost {
+		at = { x = 1, y = 2 }
+		mark = { u = 3 }
+		marks = [{ u = 4, v = 0.5 }, { u = 5 }]
+		nested = { inner = { a = 6 }, note = "n" }
+	}')
+		.unwrap().value;
+	Expect.that(bound.at.x == 1 && bound.at.z == null);
+	Expect.that(bound.mark.u == 3 && bound.mark.v == null);
+	Expect.that(bound.marks.length == 2 && bound.marks[0].v == 0.5 && bound.marks[1].v == null);
+	Expect.that(bound.spare == null);
+	Expect.that(bound.nested.inner.a == 6 && bound.nested.inner.b == null && bound.nested.note == "n");
+}
+
+/** Why `bindStruct` refuses these two inline records, or the empty string when it binds them. */
+function inlineRefusal(mark:String, at:String):String {
+	final source = 'RecordHost { at = $at mark = $mark marks = [] nested = { inner = { a = 1 }, note = "" } }';
+	return switch Hxon.bindStruct<RecordHost>(source) {
+		case Ok(_): "";
+		case Err(message): message;
+	}
+}
+
+@:test function bindStructRefusesIncompleteInlineRecords():Void {
+	final point = "{ x = 1, y = 2 }";
+	Expect.equal(inlineRefusal("{ u = 1 }", point), "");
+	Expect.that(inlineRefusal("{ v = 1 }", point).contains("Missing field RecordHost.mark.u"));
+	Expect.that(inlineRefusal("{ u = 1 }", "{ x = 1 }").contains("Missing field RecordHost.at.y"));
+	Expect.that(inlineRefusal("{ u = 1, w = null }", point).contains("Unmapped field RecordHost.mark.w"));
+}

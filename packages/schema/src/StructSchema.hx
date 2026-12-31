@@ -303,7 +303,8 @@ class StructSchema {
 			if (ref != null) return Ok(ref == "" ? "reference" : "reference:" + ref);
 			return Ok("String");
 		}
-		if (t.startsWith("class:")) {
+		// A typedef of an anonymous structure is described by its `$anon:` name alone; the generated decoder checks its fields.
+		if (t.startsWith("class:") || t.startsWith("$anon:")) {
 			if (quantity != null) return Err('@:Quantity on $qualified cannot be used on a nested record');
 			if (ref != null) return Err('@:Reference on $qualified cannot be used on a nested record');
 			return Ok("Record");
