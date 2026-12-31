@@ -502,6 +502,8 @@ class FrontendLoweringPhase {
 			touchedModules.set(module, true);
 			var state = context.state.writableState(module, rollbackModules),
 				held = state.units.typed(fn.name);
+			if (held != fn && sharedHelper(fn))
+				build.newlyTypedHelpers.set(fn.name, true);
 			state.units.setTyped(fn.name, fn, state.revision, openedRecord, enumRecord);
 			// A function the database holds without its body (`releasedReaches`) keeps the facts it was typed with.
 			if (keepsLintFacts && wasTyped && fn.releasedReaches == null)
@@ -586,7 +588,7 @@ class FrontendLoweringPhase {
 				keepIrFacts(context, made);
 				if (made != previous) {
 					regenerated.push(fn.name);
-					if (!semanticallyInvalidated && sharedHelper(fn))
+					if (!semanticallyInvalidated && sharedHelper(fn) && (previous != null || held != fn))
 						retyped.push(fn.name);
 				}
 			} else
@@ -931,7 +933,8 @@ class FrontendLoweringPhase {
 			if (made != previous) {
 				regenerated.push(fn.name);
 				// An invalidated one was counted as it was published.
-				if (sharedHelper(fn) && !build.semanticAssembly.invalidated.exists(fn.name))
+				if (sharedHelper(fn) && !build.semanticAssembly.invalidated.exists(fn.name)
+					&& (previous != null || build.newlyTypedHelpers.exists(fn.name)))
 					build.retyped.push(fn.name);
 			}
 			return made;
@@ -1718,7 +1721,8 @@ class FrontendLoweringPhase {
 
 	/**
 	 * Whether `fn` is a helper made for no function (`HelperRequests.subjectOrigin`). A build that keeps none from the last makes
-	 * each anew, as a restarted session does, so it counts as retyped only when its IR changes.
+	 * each anew, as a restarted session does, so it counts as retyped only when its IR changes, and one an earlier analysis
+	 * typed and left without IR is not changed by being lowered for the first time.
 	 */
 	static inline function sharedHelper(fn:compiler.types.TypedAst.TypedFunction):Bool
 		return compiler.types.typing.HelperRequests.originSubject(fn.origin) != null;

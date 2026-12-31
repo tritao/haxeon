@@ -299,6 +299,8 @@ class FrontendBuild {
 		generated:Bool
 	}> = [];
 	public var demandPreviousIr:Map<String, IrFunction> = [];
+	/** The shared helpers this build published as typed anew, which alone count as typed again when they had no IR before. */
+	public var newlyTypedHelpers:Map<String, Bool> = [];
 	public var unreachedRuntimeFlags = 0;
 	public var unreachedFastPaths:Array<String> = [];
 
@@ -870,6 +872,7 @@ class FrontendCompilation {
 			build.demandStubs = [];
 			build.demandChangedUnits = [];
 			build.demandPreviousIr = [];
+			build.newlyTypedHelpers = [];
 			build.cachedNames = [];
 			build.semanticAssembly = SemanticAssembly.summaryOnly(build.semanticAssembly,
 				context.options.checkReuse || HostEnv.variable("HAXEON_EXPLAIN_INVALIDATION") != null);
