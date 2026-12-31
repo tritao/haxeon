@@ -34,8 +34,13 @@ private typedef CanonicalModuleJob = {
 	final leftOut:Array<compiler.semantic.TargetOnly.LeftOutDeclaration>;
 	final revision:Int;
 
-	/** The module's file where its declarations are all new, so the job that canonicalizes it drafts its prints too; else null. */
+	/** The module's file where its declarations are printed, so the job that canonicalizes it drafts its prints too; else null. */
 	var ?draftSource:Null<compiler.core.Source.SourceFile>;
+
+	/** For a draft: what `commitCanonicalModule` compares with, the scope before, and whether it may be compared. */
+	var ?draftBefore:Null<compiler.semantic.DeclarationPrints.ModulePrints>;
+	var ?draftScope:String;
+	var ?draftScopeComparable:Bool;
 }
 
 typedef AssemblyModuleSlice = {
@@ -562,6 +567,8 @@ class SemanticAssembly {
 			var resolvedIndex:ProgramNameIndex = requireNameIndex();
 			var threads = batch.length >= 4 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 			if (threads > 1) {
+				// Drafts read the facts' names from the workers, which must not be the first to load them.
+				facts.ensureLoaded();
 				// Schedule largest modules first (LPT) with chunk=1 so big files start early and never form straggler tails.
 				var order = [for (index in 0...batch.length) index];
 				order.sort((left, right) -> batch[right].weight - batch[left].weight);
@@ -580,7 +587,9 @@ class SemanticAssembly {
 						source = batch[index].draftSource;
 					batchResults[index] = built;
 					if (source != null) {
-						var draft = DeclarationPrints.draft(facts, built.contribution(), source);
+						var job = batch[index],
+							draft = DeclarationPrints.draft(facts, job.draftBefore, built.contribution(),
+								job.draftScopeComparable == true && job.draftScope == built.scope, source);
 						draftsLock.acquire();
 						prints.set(batch[index].name, draft);
 						draftsLock.release();
@@ -598,6 +607,32 @@ class SemanticAssembly {
 			return batchResults;
 		}
 		var missingBeforePrints = false, addedFunctions:Map<String, Bool> = [];
+		function isArriving(name:String):Bool {
+			var arrivingMap = arriving;
+			return arrivingMap != null && arrivingMap.get(SymbolTable.known(name)) == true;
+		}
+		// Whether a canonicalized module's declarations are printed again, against `owned`, the prints it has.
+		function printsAgain(state:ModuleState, owned:Null<compiler.semantic.DeclarationPrints.ModulePrints>):Bool
+			return context.options.checkReuse || !sameRestoredUniverse || owned == null
+				|| state.lastGoodRevision != state.revision;
+		function scopeBefore(state:ModuleState, previousCanonical:Null<CanonicalModule>):String
+			return previousCanonical != null ? previousCanonical.scope : state.canonicalScope();
+		function scopeComparable(previousCanonical:Null<CanonicalModule>, previousScope:String):Bool
+			return (previousCanonical != null && previousCanonical.aliasRevision == aliasRevision)
+				|| (sameRestoredUniverse && previousScope != "");
+		// What `commitCanonicalModule` will print is printed by the worker that canonicalizes it, decided here on this thread.
+		function planDraft(job:CanonicalModuleJob, state:ModuleState, previousCanonical:Null<CanonicalModule>):Void {
+			if (!tracksIncremental || context.session == null)
+				return;
+			var arrivingNow = isArriving(job.name), owned = arrivingNow ? null : facts.prints.of(job.name);
+			if (!printsAgain(state, owned))
+				return;
+			var previousScope = scopeBefore(state, previousCanonical);
+			job.draftSource = state.source;
+			job.draftBefore = arrivingNow ? null : (owned ?? facts.prints.validationOf(job.name));
+			job.draftScope = previousScope;
+			job.draftScopeComparable = scopeComparable(previousCanonical, previousScope);
+		}
 		// Pass the cache explicitly. Lazy callbacks can outlive typing and must not capture it.
 		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModule,
 				?resolutions:compiler.types.typing.SyntaxResolutions, alreadyStored:Bool = false):Void {
@@ -608,14 +643,11 @@ class SemanticAssembly {
 				return;
 			}
 			var previousCanonical = alreadyStored ? null : session.canonicalModules.kept(id);
-			var arrivingMap = arriving;
-			var arrivingNow = arrivingMap != null && arrivingMap.get(SymbolTable.known(name)) == true,
+			var arrivingNow = isArriving(name),
 				owned = arrivingNow ? null : facts.prints.of(name),
 				before = arrivingNow ? null : (owned ?? facts.prints.validationOf(name)),
-				previousScope = previousCanonical != null ? previousCanonical.scope : state.canonicalScope(),
-				sameScope = previousScope == built.scope
-					&& ((previousCanonical != null && previousCanonical.aliasRevision == aliasRevision)
-					|| (sameRestoredUniverse && previousScope != ""));
+				previousScope = scopeBefore(state, previousCanonical),
+				sameScope = previousScope == built.scope && scopeComparable(previousCanonical, previousScope);
 			if (before == null)
 				missingBeforePrints = true;
 			if (!alreadyStored)
@@ -623,9 +655,8 @@ class SemanticAssembly {
 			var currentSession = context.session;
 			if (currentSession != null) {
 				var reads = printReads(id);
-				if (context.options.checkReuse || !sameRestoredUniverse || owned == null
-					|| state.lastGoodRevision != state.revision) {
-					var draft = before == null ? prints.get(name) : null;
+				if (printsAgain(state, owned)) {
+					var draft = prints.get(name);
 					prints.remove(name);
 					var update = draft != null ? draft.commit(state.source) : DeclarationPrints.update(facts, before,
 						built.contribution(), sameScope, state.source, resolutions);
@@ -674,10 +705,8 @@ class SemanticAssembly {
 			}
 			jobIndexForName[i] = jobs.length;
 			rebuiltIndices.push(i);
-			var job = makeCanonicalJob(name, state), arrivingMap = arriving;
-			if (context.session != null && ((arrivingMap != null && arrivingMap.get(SymbolTable.known(name)) == true)
-				|| (facts.prints.of(name) == null && facts.prints.validationOf(name) == null)))
-				job.draftSource = state.source;
+			var job = makeCanonicalJob(name, state);
+			planDraft(job, state, keptCanonical);
 			jobs.push(job);
 		}
 		var results = runCanonicalJobs(jobs);
@@ -734,8 +763,11 @@ class SemanticAssembly {
 				parseFn(unparsed);
 			for (name in loading) {
 				var state = modules.get(name);
-				if (state != null)
-					loadJobs.push(makeCanonicalJob(name, state));
+				if (state != null) {
+					var job = makeCanonicalJob(name, state);
+					planDraft(job, state, session.canonicalModules.kept(session.inputs.moduleId(name)));
+					loadJobs.push(job);
+				}
 			}
 			var loaded = runCanonicalJobs(loadJobs);
 			for (index in 0...loadJobs.length) {
