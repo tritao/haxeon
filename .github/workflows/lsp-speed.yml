@@ -83,6 +83,7 @@ jobs:
             .tools/nim
             .tools/lsp
             .tools/cmake-josetr
+            .tools/zena
           key: lsp-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}-${{ hashFiles('benchmarks/compile-speed/install-toolchains.sh', 'benchmarks/lsp-speed/install-servers.sh') }}
 
       # tsrs takes minutes to build, so it is kept by the commit it is pinned to.
@@ -95,7 +96,7 @@ jobs:
           key: tsrs-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.tsrs }}
 
       - name: Toolchains
-        run: benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript tsrs zig nim
+        run: benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript tsrs zig nim zena
 
       - name: Language servers
         run: benchmarks/lsp-speed/install-servers.sh

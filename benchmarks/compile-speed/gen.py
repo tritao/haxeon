@@ -30,7 +30,7 @@ from pathlib import Path
 
 M = 1000003
 GROUP = 50
-LANGS = ["haxe", "go", "rust", "java", "csharp", "dart", "kotlin", "swift", "typescript", "blood", "zig", "nim"]
+LANGS = ["haxe", "go", "rust", "java", "csharp", "dart", "kotlin", "swift", "typescript", "blood", "zig", "nim", "zena"]
 EDITS = ["body", "parameter", "signature"]
 
 
@@ -1828,8 +1828,133 @@ proc map*[T, U](holder: Holder[T], f: proc (value: T): U): Holder[U] =
     write(out / "src/main.nim", f"{imports}\nvar acc = 0\n{body}echo acc\n")
 
 
+# --- Zena ---
+
+ZENA_UNIT = """
+import { StringBuilder } from 'zena:core';
+import { Holder } from '../common.zena';
+$IMPORTS
+interface Shape$I {
+  area(): i32;
+  label(): String;
+}
+
+class Rect$I implements Shape$I {
+  w: i32;
+  h: i32;
+
+  new(this.w, this.h);
+
+  area(): i32 {
+    return this.w * this.h;
+  }
+
+  label(): String {
+    return 'rect' + `${$I}`;
+  }
+}
+
+class Circle$I implements Shape$I {
+  r: i32;
+
+  new(this.r);
+
+  area(): i32 {
+    return this.r * this.r * 3;
+  }
+
+  label(): String {
+    return 'circle' + `${$I}`;
+  }
+}
+
+sealed class Expr$I {
+  case Lit$I(v: i32)
+  case Add$I(a: Expr$I, b: Expr$I)
+  case Mul$I(a: Expr$I, b: Expr$I)
+  case Neg$I(a: Expr$I)
+}
+
+function evaluate(e: Expr$I): i32 {
+  return match (e) {
+    case Lit$I {v}: v
+    case Add$I {a, b}: evaluate(a) + evaluate(b)
+    case Mul$I {a, b}: evaluate(a) * evaluate(b)
+    case Neg$I {a}: -evaluate(a)
+  };
+}
+
+function pick<T>(a: T, b: T, first: boolean): T {
+  return if (first) a else b;
+}
+
+export function helper$I(x: i32): i32 {
+  return (x * 7 + $I) % 1000003;
+}
+
+export function run$I(seed: i32$STEPS): i32 {
+  var acc = seed;
+  let shapes: Array<Shape$I> = [new Rect$I(seed % 7 + 1, $H), new Circle$I(seed % 3 + 1)];
+  let areas = new HashMap<String, i32>();
+  for (let s in shapes) {
+    acc = (acc * 31 + s.area() + s.label().length) % 1000003;
+    areas[s.label()] = s.area();
+  }
+  var total = 0;
+  for (let entry in areas) {
+    total += entry.value;
+  }
+  acc = (acc + total) % 1000003;
+  let k = $K;
+  let b = new Holder(acc).map((x) => x + k);
+  let s = b.map((x) => `v${x}`);
+  acc = (b.value + s.value.length) % 1000003;
+  acc = pick(acc, seed, acc % 2 == 0);
+  let e: Expr$I = new Add$I(new Lit$I(acc % 100), new Mul$I(new Lit$I($D), new Neg$I(new Lit$I(3))));
+  acc = (acc + evaluate(e) + 1000003) % 1000003;
+  let sb = new StringBuilder();
+  for (var j = 0; j < 4; j += 1) {
+    sb.append(`${j + $C}`);
+    sb.append(',');
+  }
+  acc = (acc + sb.toString().length) % 1000003;
+$PREV  return acc;
+}
+"""
+
+
+def gen_zena(units, out, edit=None):
+    write(out / "common.zena", f"""
+export class Holder<T> {{
+  value: T;
+{holder_field(edit, "  revision{n}: i32 = 0;\n")}
+  new(this.value);
+
+  map<U>(f: (value: T) => U): Holder<U> {{
+    return new Holder(f(this.value));
+  }}
+}}
+""")
+    for i in range(units):
+        imports, prev = "", ""
+        if i:
+            imports = f"import {{ helper{i - 1} }} from '../g{(i - 1) // GROUP}/u{i - 1}.zena';\n"
+            prev = f"  acc = helper{i - 1}(acc);\n"
+        write(out / f"g{i // GROUP}/u{i}.zena", subst(ZENA_UNIT, i, **edited_run(i, units, edit, "{p}: i32"), IMPORTS=imports, PREV=prev))
+    for g, members in enumerate(groups(units)):
+        imports = "".join(f"import {{ run{i} }} from './u{i}.zena';\n" for i in members)
+        body = "".join(f"  acc = run{i}(acc{run_arguments(i, units, edit)});\n" for i in members)
+        write(out / f"g{g}/group.zena", f"{imports}\nexport function runAll(start: i32): i32 {{\n  var acc = start;\n{body}  return acc;\n}}\n")
+    n = len(groups(units))
+    imports = "".join(f"import * as g{g} from './g{g}/group.zena';\n" for g in range(n))
+    body = "".join(f"  acc = g{g}.runAll(acc);\n" for g in range(n))
+    write(out / "Main.zena", f"import {{ console }} from 'zena:console';\n{imports}\nexport function main(): void {{\n"
+          f"  var acc = 0;\n{body}  console.log(`${{acc}}`);\n}}\n")
+
+
 GENERATORS = dict(haxe=gen_haxe, go=gen_go, rust=gen_rust, java=gen_java, csharp=gen_csharp, dart=gen_dart,
-                  kotlin=gen_kotlin, swift=gen_swift, typescript=gen_typescript, blood=gen_blood, zig=gen_zig, nim=gen_nim)
+                  kotlin=gen_kotlin, swift=gen_swift, typescript=gen_typescript, blood=gen_blood, zig=gen_zig, nim=gen_nim,
+                  zena=gen_zena)
 
 
 def source_lines(directory):
@@ -1837,7 +1962,7 @@ def source_lines(directory):
     for path in directory.rglob("*"):
         # build.zig describes the build, as Cargo.toml does; it is not the program.
         if path.is_file() and path.name != "build.zig" and path.suffix in (
-                ".hx", ".go", ".rs", ".java", ".cs", ".dart", ".kt", ".swift", ".ts", ".blood", ".zig", ".nim"):
+                ".hx", ".go", ".rs", ".java", ".cs", ".dart", ".kt", ".swift", ".ts", ".blood", ".zig", ".nim", ".zena"):
             count += sum(1 for line in path.read_text().splitlines() if line.strip())
     return count
 

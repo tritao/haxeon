@@ -424,6 +424,7 @@ const lspMeta: Record<string, { short: string; server: string }> = {
   haxe: { short: 'Haxe', server: 'vshaxe' },
   zls: { short: 'Zig', server: 'ZLS' },
   nimlangserver: { short: 'Nim', server: 'nimlangserver' },
+  zena: { short: 'Zena', server: 'zena lsp' },
 };
 const lspMetaOf = (entry: string) => lspMeta[entry] ?? { short: entry, server: entry };
 
@@ -1365,6 +1366,8 @@ const strippedNote =
               <em>Full</em> covers all nine timings, cold start included, for the servers that offer semantic tokens.
               rust-analyzer’s first tokens are a partial answer, which flatters its full figure. ZLS reports syntax errors
               itself and type errors through the Zig compiler on save; nimlangserver checks only the file being saved.
+              {lsp.rows.some((r) => r.entry === 'zena') &&
+                ' Zena’s completion, hover and shared-type answers fail the check, so they show as n/a.'}
             </p>
             {lsp.note && <p class="note">{lsp.note}.</p>}
           </div>

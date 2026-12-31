@@ -6,7 +6,7 @@ written in its language by compile-speed's `gen.py`, over the Language Server Pr
 
 ```sh
 scripts/build-native.sh && scripts/haxeon dev aot       # once: Haxeon's language server, built ahead of time as a release ships it
-./benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript tsrs zig nim   # once: the toolchains, into .tools/
+./benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript tsrs zig nim zena   # once: the toolchains, into .tools/
 ./benchmarks/lsp-speed/install-servers.sh               # once: the servers on them, into .tools/ (and rustup's toolchain)
 ./benchmarks/lsp-speed/run.py                           # 1000 units, every installed server, 3 sessions each
 ./benchmarks/lsp-speed/run.py --sizes 100 --runs 2 --only haxeon,gopls,tsgo
@@ -44,6 +44,7 @@ label it with the machine it ran on.
 | `zls` | [ZLS](https://github.com/zigtools/zls), of Zig's release | pushed | Type errors come from its build-on-save (`enable_build_on_save`), which runs the `check` step of the project's `build.zig` in the Zig compiler, so the diagnostics scenarios save their edits. Its own are syntax errors only, which is why `cold_tokens` and `cold_ready` take so little. |
 | `nimlangserver` | [nimlangserver](https://github.com/nim-lang/langserver) over `nimsuggest` | pushed | `src/main.nim` is mapped as the project of every file. It has no semantic tokens. It checks the file that is saved and no other (its check of the whole project on save cancels that one, and is turned off), so `signature_diag` is n/a. |
 | `cmake-josetr` | [josetr/cmake-language-support](https://github.com/josetr/cmake-language-support) (`CMake.LSP.dll` on .NET with `DOTNET_ROLL_FORWARD=Major`) | pushed | Uses a synthetic multi-file CMake project (`CMakeLists.txt` + `cmake/common.cmake` + N `cmake/unit_*.cmake`). Bridged from `--socket=<port>` to stdio; syntax/structure diagnostics only (`signature_diag` is n/a) and range semantic tokens. |
+| `zena` | [Zena](https://zena-lang.dev)'s built-in `zena lsp` | pushed | It has no semantic tokens. Three answers fail the check and are n/a: `completion` (no items for a `b.` that the next line continues; it completes once the statement ends in `;`), `hover` (over the `b` that begins `b.value + ...` it gives `i32`, the expression's type) and `signature_diag` (an open file is not checked again when a file it imports changes). An empty cache makes it precompile its own compiler, so each session starts from a copy of a cache holding only that and the standard library. |
 
 Settings other than those are each server's defaults.
 
@@ -111,7 +112,7 @@ are near the cost of the pipe and of Python reading the answer; differences ther
 load average is printed and saved.
 
 The website sums each server up as a geometric mean of its times over Haxeon's (1.00x is Haxeon, lower is faster):
-*warm* over `body_diag`, `completion`, `definition`, `hover` and `signature_diag`, which every server answers, and *full*
+*warm* over `body_diag`, `completion`, `definition`, `hover` and `signature_diag`, and *full*
 over all nine timings, for the servers with semantic tokens. A server missing a timing of a set gets no figure for it.
 The page computes these from `site/src/data/lsp-speed.json`; `to-site.py` does not store them.
 
