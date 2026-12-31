@@ -289,6 +289,7 @@ class LspDiagnosticsMain {
 			throw "workspace pull diagnostics did not honor cancellation";
 		checkNoGcAudit();
 		checkDeferredBodies();
+		checkHeaderOnlyLazyAndDidOpenUpgrade();
 		println("PASS: LSP publishes and answers current diagnostics");
 	}
 
@@ -348,6 +349,119 @@ class LspDiagnosticsMain {
 				return;
 		}
 		throw 'the imported file\'s error was not published: $published';
+	}
+
+	/**
+	 * Closed workspace files stay unread on initialize, directly referenced closed files parse header-only on cold
+	 * `textDocument/diagnostic` without loading transitive closed-body dependencies or unrelated files, `didOpen`
+	 * seamlessly upgrades a header-only file to a full parse, and `workspace/symbol` materializes lazy files on demand.
+	 */
+	static function checkHeaderOnlyLazyAndDidOpenUpgrade():Void {
+		var root = Paths.join([
+			Environment.variable("TMPDIR") ?? "/tmp",
+			"haxeon-lsp-lazy-hdr-" + Math.floor(Clock.unixTime() * 1000) + "-" + SystemRandom.next(1000000)
+		]),
+			entryPath = Paths.join([root, "Entry.hx"]),
+			directPath = Paths.join([root, "Direct.hx"]),
+			transitivePath = Paths.join([root, "Transitive.hx"]),
+			unrelatedPath = Paths.join([root, "Unrelated.hx"]),
+			entrySource =
+				"import Direct;\nclass Entry {\n\tpublic static function main():Int {\n\t\treturn Direct.value() + Direct.OFFSET;\n\t}\n}\n",
+			directSource =
+				"class Direct {\n\tpublic static inline final OFFSET = 3;\n\tpublic static function value():Int {\n\t\tvar bad:Int = \"wrong\";\n\t\treturn Transitive.leaf();\n\t}\n}\n",
+			transitiveSource =
+				"class Transitive {\n\tpublic static function leaf():Int {\n\t\treturn 42;\n\t}\n}\n",
+			unrelatedSource =
+				"class Unrelated {\n\tpublic static function untouched():Int {\n\t\treturn 99;\n\t}\n}\n";
+		HostFiles.createDirectory(root);
+		try {
+			HostFiles.writeText(entryPath, entrySource);
+			HostFiles.writeText(directPath, directSource);
+			HostFiles.writeText(transitivePath, transitiveSource);
+			HostFiles.writeText(unrelatedPath, unrelatedSource);
+			var service = new LanguageService("stdlib", null, true),
+				protocol = LspProtocol.over(service),
+				entryUri = FileUri.fromPath(entryPath),
+				directUri = FileUri.fromPath(directPath);
+			protocol.enableDeferredDiagnostics();
+			request(protocol, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				id: 960,
+				method: "initialize",
+				params: {rootUri: FileUri.fromPath(root)}
+			}));
+			function isTextLoaded(uri:String, text:String):Bool
+				return protocol.opensUnchangedDocument({
+					method: "textDocument/didOpen",
+					params: {textDocument: {uri: uri, text: text}}
+				});
+			if (isTextLoaded(directUri, directSource)
+				|| isTextLoaded(FileUri.fromPath(unrelatedPath), unrelatedSource))
+				throw "initialize eagerly read closed plain-root workspace files";
+			handle(protocol, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				method: "textDocument/didOpen",
+				params: {textDocument: {uri: entryUri, languageId: "haxe", version: 1, text: entrySource}}
+			}));
+			var entryDiag = request(protocol, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				id: 961,
+				method: "textDocument/diagnostic",
+				params: {textDocument: {uri: entryUri}}
+			}));
+			if (entryDiag.result.items.length != 0)
+				throw 'cold diagnostic on Entry failed: ${DynamicJson.stringify(entryDiag)}';
+			var directState = service.compiler.modules.get("Direct");
+			if (directState == null || !directState.headerOnly)
+				throw "Direct was not parsed header-only during cold Entry diagnostic";
+			if (service.compiler.modules.exists("Unrelated")
+				|| isTextLoaded(FileUri.fromPath(unrelatedPath), unrelatedSource))
+				throw "Unrelated closed workspace file was loaded during cold Entry diagnostic";
+			if (service.compiler.modules.exists("Transitive"))
+				throw "Transitive closed-body dependency was loaded while Direct was header-only";
+			// Opening Direct upgrades it from header-only to full parse and reports its body error.
+			handle(protocol, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				method: "textDocument/didOpen",
+				params: {textDocument: {uri: directUri, languageId: "haxe", version: 1, text: directSource}}
+			}));
+			var directDiag = request(protocol, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				id: 962,
+				method: "textDocument/diagnostic",
+				params: {textDocument: {uri: directUri}}
+			}));
+			var upgradedDirect = service.compiler.modules.get("Direct");
+			if (upgradedDirect == null || upgradedDirect.headerOnly)
+				throw "didOpen did not upgrade Direct from header-only to full parse";
+			if (directDiag.result.items.length == 0)
+				throw 'didOpen on Direct did not report its body type error: ${DynamicJson.stringify(directDiag)}';
+			if (isTextLoaded(FileUri.fromPath(unrelatedPath), unrelatedSource))
+				throw "Unrelated file was read before workspace/symbol requested it";
+			// workspace/symbol materializes lazy sources on demand.
+			var symbols = request(protocol, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				id: 963,
+				method: "workspace/symbol",
+				params: {query: "Unrelated"}
+			}));
+			var foundUnrelated = false;
+			for (symbol in cast(symbols.result, Array<Dynamic>))
+				if (symbol.name == "Unrelated")
+					foundUnrelated = true;
+			if (!foundUnrelated)
+				throw 'workspace/symbol did not materialize lazy Unrelated file: ${DynamicJson.stringify(symbols)}';
+		} catch (failure:Exception) {
+			for (file in [entryPath, directPath, transitivePath, unrelatedPath])
+				if (HostFiles.exists(file))
+					HostFiles.deleteFile(file);
+			if (HostFiles.exists(root))
+				HostFiles.deleteDirectory(root);
+			throw failure;
+		}
+		for (file in [entryPath, directPath, transitivePath, unrelatedPath])
+			HostFiles.deleteFile(file);
+		HostFiles.deleteDirectory(root);
 	}
 
 	/** What only the optimized code of a `@:noGc` function shows is a diagnostic of its file, until the edit that mends it. */

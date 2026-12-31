@@ -57,9 +57,19 @@ class ModuleSourceLoader {
 	// case-exact on every filesystem and builds no path for a name that is not there. Null marks a path that is not a readable
 	// directory. Like `missing`, a copy starts empty.
 	final listings:Map<String, Null<DirectoryListing>> = [];
+	final stdlibDirectories:Map<String, Bool> = [];
 
 	/** How many directories this loader has listed, for tests. */
 	public var listingReads(default, null):Int = 0;
+
+	/**
+	 * Optional demand-driven workspace source providers (used by the LSP so closed workspace files are read
+	 * on demand with their exact compiler/physical paths instead of eagerly populating `compiler.modules`).
+	 */
+	public var lazySourceProvider:Null<(String) -> Null<{path:String, text:String, physicalPath:Null<String>}>> = null;
+
+	public var lazyPackageProvider:Null<(String) -> Array<String>> = null;
+	public var lazyAllModulesProvider:Null<() -> Array<String>> = null;
 
 	public function new() {}
 
@@ -104,6 +114,7 @@ class ModuleSourceLoader {
 		});
 		missing.clear();
 		listings.clear();
+		stdlibDirectories.clear();
 	}
 
 	/**
@@ -115,6 +126,18 @@ class ModuleSourceLoader {
 			return modules.get(name);
 		if (missing.exists(name))
 			return null;
+		var provider = lazySourceProvider;
+		if (provider != null) {
+			var provided = provider(name);
+			if (provided != null) {
+				var isStd = isStandardLibraryFile(provided.physicalPath ?? provided.path);
+				var state = new ModuleState(name,
+					new SourceFile(provided.path, provided.text, isStd, provided.physicalPath));
+				state.packageCode = isStd;
+				modules.set(name, state);
+				return state;
+			}
+		}
 		var segments = name.split(".");
 		var found:Null<{path:String, text:String, standard:Bool, packageCode:Bool}> = null;
 		for (root in roots) {
@@ -189,6 +212,14 @@ class ModuleSourceLoader {
 	public function visitSources(matches:(String) -> Bool, visit:(ModuleState) -> Void):Void {
 		var seen:Map<String, ModuleState> = [];
 		var loader = copy();
+		var allProvider = loader.lazyAllModulesProvider;
+		if (allProvider != null)
+			for (moduleName in allProvider())
+				if (!seen.exists(moduleName)) {
+					var state = loader.load(moduleName, seen);
+					if (state != null && matches(state.source.text))
+						visit(state);
+				}
 		for (root in loader.roots)
 			loader.visitDirectory(root.path, "", root.packagePrefix, matches, seen, visit, [], root.excludedSubdir);
 	}
@@ -525,6 +556,23 @@ class ModuleSourceLoader {
 	 * document of its own is still the standard library's.
 	 */
 	public function isStandardLibraryFile(path:String):Bool {
+		var directory = Paths.directory(path);
+		if (!directory.isEmpty()) {
+			var dirKey = Paths.key(directory), cached = stdlibDirectories.get(dirKey);
+			if (cached != null)
+				return cached && DiskFiles.exists(path);
+			if (DiskFiles.exists(directory) && DiskFiles.isDirectory(directory)) {
+				var resolvedDir = Paths.key(DiskFiles.fullPath(directory)), inStdlib = false;
+				for (root in roots)
+					if (root.isStandardLibrary && Paths.keyContains(root.keyPath, resolvedDir)) {
+						inStdlib = true;
+						break;
+					}
+				stdlibDirectories.set(dirKey, inStdlib);
+				if (!inStdlib)
+					return false;
+			}
+		}
 		if (!DiskFiles.exists(path))
 			return false;
 		var file = Paths.key(DiskFiles.fullPath(path));
@@ -554,6 +602,14 @@ class ModuleSourceLoader {
 			if (moduleName.startsWith(prefix)) {
 				var nestedName = moduleName.removePrefix(prefix);
 				if (!nestedName.isEmpty() && !nestedName.contains("."))
+					result.push(moduleName);
+			}
+		var pkgProvider = lazyPackageProvider;
+		if (pkgProvider != null)
+			for (moduleName in pkgProvider(packageName)) {
+				if (!modules.exists(moduleName))
+					load(moduleName, modules);
+				if (modules.exists(moduleName) && result.indexOf(moduleName) < 0)
 					result.push(moduleName);
 			}
 		for (root in roots) {
@@ -691,6 +747,9 @@ class ModuleSourceLoader {
 
 	public function copy():ModuleSourceLoader {
 		var result = new ModuleSourceLoader();
+		result.lazySourceProvider = lazySourceProvider;
+		result.lazyPackageProvider = lazyPackageProvider;
+		result.lazyAllModulesProvider = lazyAllModulesProvider;
 		for (root in roots)
 			result.roots.push({
 				path: root.path,

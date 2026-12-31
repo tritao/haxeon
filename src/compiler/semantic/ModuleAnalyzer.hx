@@ -37,8 +37,12 @@ class ModuleAnalyzer {
 	/** The serial graph walk borrows these buffers for one module at a time. Prefetch workers own their own. */
 	var parseScratch:Null<ParserScratch> = null;
 
-	public function releaseParseScratch():Void
-		parseScratch = null;
+	public function releaseParseScratch():Void {
+		if (parseScratch != null) {
+			parseScratch.release();
+			parseScratch = null;
+		}
+	}
 
 	/** Parse a module that does not parse as the parser repairs it (`AnalysisRequest.repairsSyntax`). */
 	public var repairsSyntax = false;
@@ -173,7 +177,7 @@ class ModuleAnalyzer {
 		function inspect(state:ModuleState):Void {
 			if (!state.isSourceFile())
 				return;
-			var ast = state.ast == null ? parseText(state).ast : state.parsedAst();
+			var ast = state.ast == null ? parseText(state, false, null, null, true).ast : state.parsedAst();
 			for (item in pending) {
 				if (state.source.path == item.diagnostic.span.file.path)
 					continue;
@@ -245,8 +249,8 @@ class ModuleAnalyzer {
 		}
 	}
 
-	public function parse(state:ModuleState):Void {
-		if (state.ast != null) {
+	public function parse(state:ModuleState, headerOnly:Bool = false):Void {
+		if (state.ast != null && (!state.headerOnly || headerOnly)) {
 			if (buildSemanticModels && state.semanticModel == null)
 				state.semanticModel = new compiler.semantic.SemanticModel(state.parsedAst(), state.source, state.name,
 					state.revision, state.keptTokens());
@@ -257,7 +261,7 @@ class ModuleAnalyzer {
 		var preDeclared:Null<Array<PrecomputedClassDecl>> = null;
 		try {
 			var repairs:Array<compiler.core.Diagnostic> = [];
-			var parsed:LookupParse = try sourceParse(state) catch (error:CompileError) {
+			var parsed:LookupParse = try sourceParse(state, headerOnly) catch (error:CompileError) {
 				var repaired = repairsSyntax ? repairedParse(state, error, repairs) : null;
 				if (repaired == null)
 					throw error;
@@ -274,6 +278,7 @@ class ModuleAnalyzer {
 			state.tokens = buildSemanticModels || (keepsTokens && !state.packageCode)
 				? parsed.tokens : TokenTable.empty;
 			state.ast = parsed.ast;
+			state.headerOnly = parsed.headerOnly;
 			state.warningSuppressions = parsed.warningSuppressions != null
 				? parsed.warningSuppressions : compiler.WarningRule.WarningSuppressions.of(parsed.ast);
 			preScanned = parsed.scanned;
@@ -709,7 +714,7 @@ class ModuleAnalyzer {
 			return null;
 		if (state.ast != null)
 			return state.parsedAst();
-		var parsed = sourceParse(state);
+		var parsed = sourceParse(state, true);
 		lookupParses.set(moduleName, parsed);
 		return parsed.ast;
 	}
@@ -724,11 +729,11 @@ class ModuleAnalyzer {
 	}
 
 	/** Parses the module's current source, or returns the lookup parse of that same source. */
-	function sourceParse(state:ModuleState):LookupParse {
+	function sourceParse(state:ModuleState, headerOnly:Bool = false):LookupParse {
 		var cached = lookupParses.get(state.name);
-		if (cached != null && cached.source == state.source)
+		if (cached != null && cached.source == state.source && (!cached.headerOnly || headerOnly))
 			return cached;
-		return parseText(state);
+		return parseText(state, false, null, null, headerOnly);
 	}
 
 	/**
@@ -754,12 +759,18 @@ class ModuleAnalyzer {
 	 * modules' order, so the program is the same whatever the scheduling. A module whose parse fails is left to `parse`, which
 	 * parses it again and reports the error as it always does.
 	 */
-	public function prefetchParses(states:Array<ModuleState>, threads:Int):Void {
-		var pending = [for (state in states) {
+	public function prefetchParses(states:Array<ModuleState>, threads:Int,
+			?headerOnlyFilter:(ModuleState) -> Bool):Void {
+		var pending:Array<ModuleState> = [], pendingHeaderOnly:Array<Bool> = [];
+		for (state in states) {
+			var wantHeaderOnly = headerOnlyFilter != null && headerOnlyFilter(state);
 			var cached = lookupParses.get(state.name);
-			if (state.ast == null && (cached == null || cached.source != state.source))
-				state;
-		}];
+			if ((state.ast == null || (state.headerOnly && !wantHeaderOnly))
+				&& (cached == null || cached.source != state.source || (cached.headerOnly && !wantHeaderOnly))) {
+				pending.push(state);
+				pendingHeaderOnly.push(wantHeaderOnly);
+			}
+		}
 		if (pending.length == 0)
 			return;
 		var parsed:Array<Null<LookupParse>> = [];
@@ -769,12 +780,23 @@ class ModuleAnalyzer {
 		// Schedule longest sources first (LPT) so large files start early instead of forming straggler tails.
 		var order = [for (index in 0...pending.length) index];
 		order.sort((left, right) -> pending[right].source.text.byteLength() - pending[left].source.text.byteLength());
-		compiler.core.Parallel.forEachWith(pending.length, threads, () -> new ParserScratch(), (slot, scratch) -> {
+		var workerThreads = buildSemanticModels && threads > 4 ? 4 : threads;
+		var scratchesLock = new std.thread.Mutex(),
+			scratches:Array<ParserScratch> = [];
+		compiler.core.Parallel.forEachWith(pending.length, workerThreads, () -> {
+			var scratch = new ParserScratch();
+			scratchesLock.acquire();
+			scratches.push(scratch);
+			scratchesLock.release();
+			scratch;
+		}, (slot, scratch) -> {
 			var index = order[slot];
 			try
-				parsed[index] = parseText(pending[index], true, null, scratch)
+				parsed[index] = parseText(pending[index], true, null, scratch, pendingHeaderOnly[index])
 			catch (_:Exception) {}
 		}, 1);
+		for (scratch in scratches)
+			scratch.release();
 		for (index in 0...pending.length) {
 			var result = parsed[index];
 			if (result != null)
@@ -804,7 +826,7 @@ class ModuleAnalyzer {
 	 * (`repairedParse`).
 	 */
 	function parseText(state:ModuleState, preScan = false, ?repairs:Array<compiler.core.Diagnostic>,
-			?worker:ParserScratch):LookupParse {
+			?worker:ParserScratch, headerOnly:Bool = false):LookupParse {
 		var scratch = worker ?? parseScratch ?? new ParserScratch();
 		if (worker == null)
 			parseScratch = null;
@@ -815,6 +837,7 @@ class ModuleAnalyzer {
 			parser = new Parser(tokens, embedded, conditional.inactive, scratch);
 		parser.escapingByDefault = options != null
 			&& options.escapesByDefault(state.source.physicalPath, state.source.isStandardLibrarySource);
+		parser.skipBodies = headerOnly && repairs == null && state.name != scriptModule;
 		var program = try {
 			var parsed = if (repairs != null) {
 				var recovered = parser.parseProgramRecovering();
@@ -875,8 +898,8 @@ class ModuleAnalyzer {
 				declarations = indexedDeclarations(program, state.source, prefetchesSymbols);
 		}
 		return new LookupParse(state.source, testedDefines, keepTokens ? tokens : TokenTable.empty, program,
-			embedded.inputs(), parser.warnings, leftOut, scanned, warningSuppressions, declaredClasses,
-			declarations);
+			embedded.inputs(), parser.warnings, leftOut, parser.skippedAnyBody, scanned, warningSuppressions,
+			declaredClasses, declarations);
 	}
 
 	static function scanBodyDependenciesInto(ast:compiler.syntax.Ast.AstProgram, scanned:ScannedDependencies):Void {
@@ -1318,6 +1341,9 @@ private class LookupParse {
 	/** What `@:only` left out for this target (`TargetOnly`). */
 	public final leftOut:Array<TargetOnly.LeftOutDeclaration>;
 
+	/** True when `ast` was parsed with `Parser.skipBodies` and skipped at least one function or accessor body. */
+	public final headerOnly:Bool;
+
 	/** Pre-scanned body dependencies from parallel `prefetchParses`, or null for lookup-only parses. */
 	public final scanned:Null<ScannedDependencies>;
 
@@ -1330,7 +1356,7 @@ private class LookupParse {
 	/** The declarations of `ast`, indexed by parallel `prefetchParses` for its semantic model. */
 	public final declarations:Null<compiler.types.DeclarationIndex>;
 
-	public function new(source, defines, tokens, ast, embeddedInputs, warnings, leftOut,
+	public function new(source, defines, tokens, ast, embeddedInputs, warnings, leftOut, headerOnly:Bool,
 			?scanned:ScannedDependencies, ?warningSuppressions:compiler.WarningRule.WarningSuppressions,
 			?declaredClasses:Array<PrecomputedClassDecl>, ?declarations:compiler.types.DeclarationIndex) {
 		this.declarations = declarations;
@@ -1341,6 +1367,7 @@ private class LookupParse {
 		this.embeddedInputs = embeddedInputs;
 		this.warnings = warnings;
 		this.leftOut = leftOut;
+		this.headerOnly = headerOnly;
 		this.scanned = scanned;
 		this.warningSuppressions = warningSuppressions;
 		this.declaredClasses = declaredClasses;

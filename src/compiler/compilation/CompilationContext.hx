@@ -242,9 +242,9 @@ class CompilationContext {
 		return new CompilationContext(owner, state, buildSemanticModels, requireEntry, lowers, tolerateUnresolved,
 			indexedBodyModules, repairsSyntax, readsBodies, keepsFailedBodies);
 
-	public function parse(module:ModuleState):Void {
+	public function parse(module:ModuleState, headerOnly:Bool = false):Void {
 		var startedAt = Clock.unixTime() * 1000.0, before = AllocationMeter.sample();
-		moduleAnalyzer.parse(module);
+		moduleAnalyzer.parse(module, headerOnly);
 		var after = AllocationMeter.sample();
 		parseMs += Clock.unixTime() * 1000.0 - startedAt;
 		parseBytes += after.bytes - before.bytes;

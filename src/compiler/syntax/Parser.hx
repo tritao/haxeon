@@ -229,6 +229,17 @@ class ParserScratch {
 		if (madeStandalone != null)
 			madeStandalone.reset();
 	}
+
+	public function release():Void {
+		if (madeBodies != null) {
+			madeBodies.release();
+			madeBodies = null;
+		}
+		if (madeStandalone != null) {
+			madeStandalone.release();
+			madeStandalone = null;
+		}
+	}
 }
 
 /** Recursive-descent parser for the supported Haxe-compatible source subset. */
@@ -289,6 +300,24 @@ class Parser {
 	var statementIfStart:Int = -1;
 
 	var recovering:Bool = false;
+
+	/**
+	 * Skip braced `{ ... }` function and property-accessor bodies by balanced-brace scanning instead of allocating
+	 * statement/expression `AstBody` trees. Unless `skipAllBodies` is also true, bodies that typing a caller may
+	 * inspect (constructors, `main`, `inline`, generic functions or members of generic/struct/abstract types,
+	 * interface default methods, `@:noGc`/`@:hlNative`, and functions with inferred parameter or return types) are
+	 * parsed normally so semantic analysis of callers matches a full parse.
+	 */
+	public var skipBodies:Bool = false;
+
+	/** With `skipBodies`: skip every braced function/accessor body (for pure declaration extraction). */
+	public var skipAllBodies:Bool = false;
+
+	/** Whether this parse skipped at least one function or property-accessor body (`skipBodies`). */
+	public var skippedAnyBody(default, null):Bool = false;
+
+	/** Whether the enclosing type declaration requires method bodies to be parsed under semantic `skipBodies`. */
+	var enclosingTypeRequiresBodies:Bool = false;
 
 	/**
 	 * Whether the module's package lets function-typed parameters escape unless it says otherwise (`CompileOptions.escapingClosures`,
@@ -380,6 +409,13 @@ class Parser {
 
 	public function parseProgram():AstProgram
 		return parseModule(false);
+
+	/** Parses declaration headers only, skipping all braced function and property-accessor bodies. */
+	public function parseDeclarationsOnly():AstProgram {
+		skipBodies = true;
+		skipAllBodies = true;
+		return parseProgram();
+	}
 
 	/** Parses a script: top-level statements become `main` unless it declares one. */
 	public function parseScriptProgram():AstProgram
@@ -792,6 +828,9 @@ class Parser {
 				toTypes.push(conversionType);
 		}
 		consume(TokenKind.LeftBrace);
+		var previousRequiresBodies = enclosingTypeRequiresBodies;
+		enclosingTypeRequiresBodies = true;
+		defer enclosingTypeRequiresBodies = previousRequiresBodies;
 		var methods:Array<AstFunction> = [],
 			fields:Array<AstField> = [],
 			units:Null<Array<AstUnit>> = null,
@@ -1144,6 +1183,9 @@ class Parser {
 			if (match(TokenKind.Comma)) fail(previous(), 'Enum "$name": repeat "implements" for each interface');
 		}
 		consume(TokenKind.LeftBrace);
+		var previousRequiresBodies = enclosingTypeRequiresBodies;
+		enclosingTypeRequiresBodies = typeParameters.length > 0;
+		defer enclosingTypeRequiresBodies = previousRequiresBodies;
 		while (!check(TokenKind.RightBrace)) {
 			var caseMetadata = parseMetadata(),
 				memberStart = spanOf(current()),
@@ -1796,6 +1838,7 @@ class Parser {
 		var result = match(TokenKind.Colon) ? parseType() : (allowMissingReturn
 			&& name == "new") ? VoidType : InferredType;
 		var body:AstBody, end:SourceSpan;
+		var skippedBody = false;
 		if (isAbstract) {
 			// Nothing gives an abstract method's types but its declaration.
 			if (result == InferredType)
@@ -1814,12 +1857,18 @@ class Parser {
 		} else if (isExtern) {
 			end = spanOf(consume(TokenKind.Semicolon));
 			body = AstBody.empty();
+		} else if (canSkipFunctionBody(name, isInline, typeParameters, arguments, result, metadata)) {
+			end = skipBracedBody();
+			body = AstBody.empty();
+			skippedBody = true;
+			skippedAnyBody = true;
 		} else {
 			var parsed = parseBodyColumnar(null, prependAssignments);
 			body = parsed.body;
 			end = parsed.end;
 		}
-		checkLocalsBody(arguments, body);
+		if (!skippedBody)
+			checkLocalsBody(arguments, body);
 		return {
 			name: name,
 			nameSpan: nameSpan,
@@ -1842,6 +1891,50 @@ class Parser {
 			body: body,
 			span: start.merge(end)
 		};
+	}
+
+	function canSkipFunctionBody(name:String, isInline:Bool, typeParameters:Array<String>,
+			arguments:Array<AstArgument>, result:AstType,
+			metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool {
+		if (!skipBodies || recovering || !check(TokenKind.LeftBrace))
+			return false;
+		if (skipAllBodies)
+			return true;
+		if (enclosingTypeRequiresBodies || isInline || name == "new" || name == "main" || typeParameters.length > 0)
+			return false;
+		if (result == InferredType)
+			return false;
+		for (argument in arguments)
+			if (argument.type == InferredType)
+				return false;
+		if (hasMetadataNamed(metadata, "noGc") || hasMetadataNamed(metadata, "hlNative"))
+			return false;
+		return true;
+	}
+
+	function canSkipAccessorBody(isInline:Bool):Bool {
+		if (!skipBodies || recovering || !check(TokenKind.LeftBrace))
+			return false;
+		return skipAllBodies || (!enclosingTypeRequiresBodies && !isInline);
+	}
+
+	/** Skips a balanced `{ ... }` body without allocating AST nodes; returns the closing `}` span. */
+	function skipBracedBody():SourceSpan {
+		var open = consume(TokenKind.LeftBrace), depth = 1;
+		while (depth > 0 && !check(TokenKind.Eof)) {
+			var token = advance();
+			switch kindOf(token) {
+				case TokenKind.LeftBrace:
+					depth++;
+				case TokenKind.RightBrace:
+					depth--;
+					if (depth == 0)
+						return spanOf(token);
+				default:
+			}
+		}
+		fail(open, "Unclosed block");
+		return spanOf(previous());
 	}
 
 	static function hasMetadataNamed(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>, name:String):Bool {
@@ -1941,6 +2034,10 @@ class Parser {
 			if (match(TokenKind.Comma)) fail(previous(), 'Type "$name": repeat "implements" for each interface');
 		}
 		consume(TokenKind.LeftBrace);
+		var previousRequiresBodies = enclosingTypeRequiresBodies;
+		enclosingTypeRequiresBodies = isStruct || typeParameters.length > 0 || hasMetadataNamed(metadata, "value")
+			|| hasMetadataNamed(metadata, "noGc");
+		defer enclosingTypeRequiresBodies = previousRequiresBodies;
 		var fields = [], methods = [], bodyStart = position;
 		while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
 			var memberStart = position;
@@ -2156,16 +2253,26 @@ class Parser {
 					defaultGetSpan = accessorStart;
 				} else {
 					var methodName = "get_" + name,
-						outer = enterLambdaMember(methodName),
-						parsed:{body:AstBody, end:SourceSpan};
-					try {
-						parsed = parseBodyColumnar();
-					} catch (error:CompileError) {
+						body:AstBody,
+						accessorEnd:SourceSpan;
+					if (canSkipAccessorBody(fieldInline || accessorInline)) {
+						accessorEnd = skipBracedBody();
+						body = AstBody.empty();
+						skippedAnyBody = true;
+					} else {
+						var outer = enterLambdaMember(methodName),
+							parsed:{body:AstBody, end:SourceSpan};
+						try {
+							parsed = parseBodyColumnar();
+						} catch (error:CompileError) {
+							leaveLambdaMember(outer);
+							throw error;
+						}
 						leaveLambdaMember(outer);
-						throw error;
+						checkLocalsBody([], parsed.body);
+						body = parsed.body;
+						accessorEnd = parsed.end;
 					}
-					leaveLambdaMember(outer);
-					checkLocalsBody([], parsed.body);
 					if (methods != null)
 						methods.push({
 							name: methodName,
@@ -2181,8 +2288,8 @@ class Parser {
 							typeConstraints: [],
 							arguments: [],
 							result: type,
-							body: parsed.body,
-							span: accessorStart.merge(parsed.end)
+							body: body,
+							span: accessorStart.merge(accessorEnd)
 						});
 				}
 			} else {
@@ -2218,16 +2325,26 @@ class Parser {
 						escapesByDefault: escapingByDefault ? true : null
 					};
 					var methodName = "set_" + name,
-						outer = enterLambdaMember(methodName),
-						parsed:{body:AstBody, end:SourceSpan};
-					try {
-						parsed = parseBodyColumnar(paramName);
-					} catch (error:CompileError) {
+						body:AstBody,
+						accessorEnd:SourceSpan;
+					if (canSkipAccessorBody(fieldInline || accessorInline)) {
+						accessorEnd = skipBracedBody();
+						body = AstBody.empty();
+						skippedAnyBody = true;
+					} else {
+						var outer = enterLambdaMember(methodName),
+							parsed:{body:AstBody, end:SourceSpan};
+						try {
+							parsed = parseBodyColumnar(paramName);
+						} catch (error:CompileError) {
+							leaveLambdaMember(outer);
+							throw error;
+						}
 						leaveLambdaMember(outer);
-						throw error;
+						checkLocalsBody([setterArg], parsed.body);
+						body = parsed.body;
+						accessorEnd = parsed.end;
 					}
-					leaveLambdaMember(outer);
-					checkLocalsBody([setterArg], parsed.body);
 					if (methods != null)
 						methods.push({
 							name: methodName,
@@ -2243,8 +2360,8 @@ class Parser {
 							typeConstraints: [],
 							arguments: [setterArg],
 							result: type,
-							body: parsed.body,
-							span: accessorStart.merge(parsed.end)
+							body: body,
+							span: accessorStart.merge(accessorEnd)
 						});
 				}
 			}
@@ -2591,6 +2708,9 @@ class Parser {
 				bases.push(parseType());
 		}
 		consume(TokenKind.LeftBrace);
+		var previousRequiresBodies = enclosingTypeRequiresBodies;
+		enclosingTypeRequiresBodies = true;
+		defer enclosingTypeRequiresBodies = previousRequiresBodies;
 		var methods:Array<AstFunction> = [], fields:Array<AstField> = [];
 		while (!check(TokenKind.RightBrace)) {
 			var methodMetadata = parseMetadata(),
@@ -2681,17 +2801,23 @@ class Parser {
 				end:SourceSpan;
 			// A body makes the method a default (`InterfaceDefaults`), which an implementing class may override.
 			if (isDefault) {
-				var outer = enterLambdaMember(methodName);
-				try {
-					var parsed = parseBodyColumnar();
-					body = parsed.body;
-					end = parsed.end;
-				} catch (error:CompileError) {
+				if (skipBodies && skipAllBodies && !recovering && check(TokenKind.LeftBrace)) {
+					end = skipBracedBody();
+					body = AstBody.empty();
+					skippedAnyBody = true;
+				} else {
+					var outer = enterLambdaMember(methodName);
+					try {
+						var parsed = parseBodyColumnar();
+						body = parsed.body;
+						end = parsed.end;
+					} catch (error:CompileError) {
+						leaveLambdaMember(outer);
+						throw error;
+					}
 					leaveLambdaMember(outer);
-					throw error;
+					checkLocalsBody(arguments, body);
 				}
-				leaveLambdaMember(outer);
-				checkLocalsBody(arguments, body);
 				if (isDynamic)
 					throw new CompileError(new Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						'Interface method "$methodName" is dynamic and cannot have a default body',

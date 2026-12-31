@@ -53,6 +53,9 @@ class ModuleState {
 	public var tokens = TokenTable.empty;
 	public var ast:Null<AstProgram>;
 
+	/** True when `ast` was parsed with `Parser.skipBodies` and skipped at least one function or accessor body. */
+	public var headerOnly:Bool = false;
+
 	/**
 	 * The syntax errors of the source when `ast` is what the parser repaired of it (`AnalysisRequest.repairsSyntax`): an analysis
 	 * that parsed the module so fails with them. Empty for a module that parses.
@@ -294,11 +297,27 @@ class ModuleState {
 	function clearParsed():Void {
 		tokens = TokenTable.empty;
 		ast = null;
+		headerOnly = false;
 		syntaxRepairs = [];
 		recoveredAst = null;
 		recoveredTokens = TokenTable.empty;
 		recoveredSemanticModel = null;
 		semanticModel = null;
+	}
+
+	/**
+	 * Discards a header-only parse so the module is re-parsed in full with a fresh revision, invalidating any
+	 * canonical module, outline or last-good AST captured from the header-only parse.
+	 */
+	public function invalidateHeaderOnly():Void {
+		if (!headerOnly)
+			return;
+		revision = nextRevision();
+		releaseParses();
+		lastGoodRevision = 0;
+		outline = null;
+		typedDeclarations = null;
+		dependencies = [];
 	}
 
 	/** Releases all raw tokens, syntax trees and semantic models (current, recovered and last-known-good). */
@@ -340,6 +359,7 @@ class ModuleState {
 		result.packageCode = packageCode;
 		result.tokens = tokens;
 		result.ast = ast;
+		result.headerOnly = headerOnly;
 		result.syntaxRepairs = syntaxRepairs;
 		result.recoveredAst = recoveredAst;
 		result.recoveredTokens = recoveredTokens;

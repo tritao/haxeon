@@ -59,6 +59,7 @@ class ParserRecoveryMain {
 			assertNestedRecovery(tail);
 		assertBlocklessClosureTerminators();
 		assertDeferSyntax();
+		assertHeaderOnlyParsing();
 		assertTruncationRecovery();
 		assertRepairedSyntaxTyping();
 		println("PASS: incomplete member and type recovery support completion");
@@ -193,5 +194,139 @@ class ParserRecoveryMain {
 			default:
 				throw "malformed statement did not produce an ErrorStatement";
 		}
+	}
+
+	static function assertHeaderOnlyParsing():Void {
+		var source =
+			"package demo;\n"
+			+ "enum abstract Color(Int) {\n"
+			+ "  var Red = 1;\n"
+			+ "  var Blue = 2;\n"
+			+ "}\n"
+			+ "struct Point {\n"
+			+ "  public var x:Int;\n"
+			+ "  public function norm():Int { return x * x; }\n"
+			+ "}\n"
+			+ "class GenericBox<T> {\n"
+			+ "  public var item:T;\n"
+			+ "  public function new(item:T) { this.item = item; }\n"
+			+ "  public function read():T { return item; }\n"
+			+ "}\n"
+			+ "class Sample {\n"
+			+ "  public static inline final LIMIT = 42;\n"
+			+ "  public static var inferredField = 10 + 20;\n"
+			+ "  public var value:Int = 0;\n"
+			+ "  public var computed(get, set):Int;\n"
+			+ "  function get_computed():Int { return value + 1; }\n"
+			+ "  function set_computed(next:Int):Int { value = next; return value; }\n"
+			+ "  public function new() { value = 1; }\n"
+			+ "  public static function explicit(x:Int):Int { var block = { a: x }; if (block.a > 0) { return block.a + LIMIT; } return 0; }\n"
+			+ "  public static function inferredReturn(x:Int) { return x + LIMIT; }\n"
+			+ "  public static function inferredParam(x):Int { return x + 1; }\n"
+			+ "  public static inline function inlined(x:Int):Int { return x * 2; }\n"
+			+ "  public static function genericFn<T>(v:T):T { return v; }\n"
+			+ "  @:noGc public static function noGcFn(x:Int):Int { return x; }\n"
+			+ "  public static function main():Int { return explicit(1); }\n"
+			+ "}\n";
+		var file = new SourceFile("demo/Sample.hx", source),
+			tokens = new Lexer(file).tokenizeTable(),
+			full = new Parser(tokens).parseProgram(),
+			semanticParser = new Parser(tokens);
+		semanticParser.skipBodies = true;
+		var header = semanticParser.parseProgram(),
+			declOnly = new Parser(tokens).parseDeclarationsOnly();
+		if (!semanticParser.skippedAnyBody)
+			throw "semantic skipBodies did not skip any explicit braced body";
+		if (header.classes.length != full.classes.length || declOnly.classes.length != full.classes.length)
+			throw "header-only parsing changed the number of parsed classes";
+		if (header.abstracts.length != 1 || header.abstracts[0].values == null
+			|| header.abstracts[0].values.length != 2)
+			throw "header-only parsing lost enum abstract values";
+		function findClass(program:compiler.syntax.Ast.AstProgram, name:String):compiler.syntax.Ast.AstClass {
+			for (decl in program.classes)
+				if (decl.name == name)
+					return decl;
+			throw 'missing class $name';
+		}
+		function findMethod(decl:compiler.syntax.Ast.AstClass, name:String):compiler.syntax.Ast.AstFunction {
+			for (method in decl.methods)
+				if (method.name == name)
+					return method;
+			throw 'missing method ${decl.name}.$name';
+		}
+		function findField(decl:compiler.syntax.Ast.AstClass, name:String):compiler.syntax.Ast.AstField {
+			for (field in decl.fields)
+				if (field.name == name)
+					return field;
+			throw 'missing field ${decl.name}.$name';
+		}
+		var fullSample = findClass(full, "Sample"),
+			headerSample = findClass(header, "Sample"),
+			declSample = findClass(declOnly, "Sample");
+		// Field initializers (static inline final and inferred var) must remain intact.
+		for (fieldName in ["LIMIT", "inferredField", "value"])
+			if (findField(headerSample, fieldName).initializer == null
+				|| findField(declSample, fieldName).initializer == null)
+				throw 'header-only parsing dropped initializer for $fieldName';
+		// Explicit braced bodies and accessors must be skipped with identical spans.
+		for (skipped in ["explicit", "get_computed", "set_computed"]) {
+			var fullM = findMethod(fullSample, skipped),
+				headerM = findMethod(headerSample, skipped),
+				declM = findMethod(declSample, skipped);
+			if (!headerM.body.isEmpty() || !declM.body.isEmpty())
+				throw 'header-only parsing did not skip explicit body of $skipped';
+			if (headerM.span.start != fullM.span.start || headerM.span.end != fullM.span.end
+				|| declM.span.start != fullM.span.start || declM.span.end != fullM.span.end)
+				throw 'header-only parsing altered span of $skipped';
+		}
+		// Semantically significant bodies must be retained under skipBodies, but skipped under parseDeclarationsOnly.
+		for (kept in ["new", "inferredReturn", "inferredParam", "inlined", "genericFn", "noGcFn", "main"]) {
+			var headerM = findMethod(headerSample, kept),
+				declM = findMethod(declSample, kept);
+			if (headerM.body.isEmpty())
+				throw 'semantic skipBodies wrongly skipped $kept';
+			if (!declM.body.isEmpty())
+				throw 'parseDeclarationsOnly did not skip $kept';
+		}
+		// Struct and generic class methods must keep their bodies under semantic skipBodies.
+		if (findMethod(findClass(header, "Point"), "norm").body.isEmpty())
+			throw "semantic skipBodies wrongly skipped struct method";
+		if (findMethod(findClass(header, "GenericBox"), "read").body.isEmpty())
+			throw "semantic skipBodies wrongly skipped generic class method";
+
+		// Verify seamless upgrade from header-only parse to full parse on full compilation.
+		var compiler = new compiler.Compiler("stdlib");
+		compiler.update("Helper.hx",
+			"class Helper {\n"
+			+ "  public static inline final BASE = 10;\n"
+			+ "  public static function explicit(x:Int):Int { return x + BASE; }\n"
+			+ "  public static function inferred(x:Int) { return x + 1; }\n"
+			+ "}\n");
+		compiler.update("Main.hx",
+			"import Helper;\n"
+			+ "class Main {\n"
+			+ "  public static function main():Int {\n"
+			+ "    var a:Int = Helper.explicit(5);\n"
+			+ "    var b:Int = Helper.inferred(a);\n"
+			+ "    return b + Helper.BASE;\n"
+			+ "  }\n"
+			+ "}\n");
+		compiler.analyze("Main", null, {
+			tolerateUnresolved: true,
+			indexedBodyModules: ["Main" => true],
+			defersBodies: true
+		});
+		var helperState = compiler.modules.get("Helper"),
+			mainState = compiler.modules.get("Main");
+		if (helperState == null || !helperState.headerOnly)
+			throw "deferring analysis did not parse closed Helper header-only";
+		if (mainState == null || mainState.headerOnly || mainState.diagnostics.length != 0)
+			throw "deferring analysis did not type Main cleanly against header-only Helper";
+		// Full compile must seamlessly upgrade Helper from headerOnly to full parse.
+		var compiled = compiler.compile("Main");
+		var upgradedHelper = compiler.modules.get("Helper");
+		if (compiled.ir == null || upgradedHelper == null || upgradedHelper.headerOnly
+			|| upgradedHelper.ast == null || upgradedHelper.ast.classes[0].methods[0].body.isEmpty())
+			throw "full compile did not upgrade header-only Helper to a full parse";
 	}
 }

@@ -718,6 +718,15 @@ class CompilerBase {
 		state.inputs.addSourceRoot("package:" + packageName + "=" + path);
 	}
 
+	/** Configures demand-driven workspace source providers on this compiler's `ModuleSourceLoader`. */
+	public function setLazySources(load:Null<(String) -> Null<{path:String, text:String, physicalPath:Null<String>}>>,
+			packageModules:Null<(String) -> Array<String>>,
+			allModules:Null<() -> Array<String>>):Void {
+		sourceLoader.lazySourceProvider = load;
+		sourceLoader.lazyPackageProvider = packageModules;
+		sourceLoader.lazyAllModulesProvider = allModules;
+	}
+
 	/**
 	 * Loads every module the standard library holds for this compiler's target, which no entry reaches in full, and returns their
 	 * names, sorted. The Wasm host's interface (`runtime.wasm`) is the standard library's only on a Wasm target, which generates

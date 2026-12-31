@@ -1,13 +1,15 @@
 package workspace;
 
+import compiler.core.FileVersion;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
 
 private typedef EditorSource = {
-	final text:String;
+	var text:Null<String>;
 	final physicalPath:Null<String>;
+	var lazy:Bool;
 
 	/** The source file of the text, made when first asked for (`source`). */
 	var ?file:SourceFile;
@@ -15,9 +17,8 @@ private typedef EditorSource = {
 
 /**
  * The sources the editor's own compiler answers from, by compiler path: each workspace file's text on disk, below an open
- * document's. They are given to that compiler (`LanguageService.update` and `remove`) only when it answers a request (`flush`), so a
- * language server whose analyses and queries a check session serves (`CheckSessions`) never loads its workspace a second time. Until
- * then the modules, their files and their text are known here, which is all the server needs to send a session.
+ * document's. Unopened plain-root files can be registered lazily (`updateLazy`) and read on demand via `lazyLoad` when the
+ * compiler resolves a dependency, so opening one file never reads or pre-loads hundreds of unrelated closed workspace files.
  */
 class EditorSources {
 	final sources:Map<String, EditorSource> = [];
@@ -38,10 +39,25 @@ class EditorSources {
 		var known = sources.get(path);
 		if (known != null && pathByPhysical.get(Paths.key(known.physicalPath ?? path)) == path)
 			pathByPhysical.remove(Paths.key(known.physicalPath ?? path));
-		sources.set(path, {text: text, physicalPath: physicalPath});
+		sources.set(path, {text: text, physicalPath: physicalPath, lazy: false});
 		pathByModule.set(ModulePath.fromFile(path), path);
 		pathByPhysical.set(Paths.key(physicalPath ?? path), path);
 		pending.set(path, true);
+		mutex.release();
+	}
+
+	/**
+	 * Registers a closed disk-backed source at compiler path `path` without reading its bytes upfront or scheduling an eager
+	 * flush into `compiler.modules`. Its text is read lazily on demand (`lazyLoad`, `sourceOf`, or `flushAll`).
+	 */
+	public function updateLazy(path:String, physicalPath:String):Void {
+		mutex.acquire();
+		var known = sources.get(path);
+		if (known != null && pathByPhysical.get(Paths.key(known.physicalPath ?? path)) == path)
+			pathByPhysical.remove(Paths.key(known.physicalPath ?? path));
+		sources.set(path, {text: null, physicalPath: physicalPath, lazy: true});
+		pathByModule.set(ModulePath.fromFile(path), path);
+		pathByPhysical.set(Paths.key(physicalPath), path);
 		mutex.release();
 	}
 
@@ -74,7 +90,8 @@ class EditorSources {
 	/** Whether the module at compiler path `path` is `text`, the file at `physicalPath`, already. */
 	public function holds(path:String, text:String, physicalPath:String):Bool {
 		var known = sources.get(path);
-		return known != null && known.text == text && Paths.equals(known.physicalPath ?? path, physicalPath);
+		return known != null && known.text != null && known.text == text
+			&& Paths.equals(known.physicalPath ?? path, physicalPath);
 	}
 
 	/** Every module with a source, by name, sorted. */
@@ -98,15 +115,86 @@ class EditorSources {
 		return known == null || path == null ? null : known.physicalPath ?? path;
 	}
 
+	function readText(path:String, known:EditorSource):Null<String> {
+		if (known.text != null)
+			return known.text;
+		var disk = known.physicalPath ?? path;
+		var loaded:Null<String> = try FileVersion.readSource(disk) catch (_:Exception) null;
+		if (loaded != null) {
+			mutex.acquire();
+			known.text = loaded;
+			mutex.release();
+		}
+		return loaded;
+	}
+
 	/** The source file of `module`'s text, named by its compiler path, or null when it has no source here. */
 	public function sourceOf(module:String):Null<SourceFile> {
 		var path = pathByModule.get(module), known = path == null ? null : sources.get(path);
 		if (known == null || path == null)
 			return null;
 		var file = known.file;
-		if (file == null)
-			known.file = file = new SourceFile(path, known.text, false, known.physicalPath);
+		if (file == null) {
+			var text = readText(path, known);
+			if (text == null)
+				return null;
+			known.file = file = new SourceFile(path, text, false, known.physicalPath);
+		}
 		return file;
+	}
+
+	static function inScope(scopeKeys:Null<Array<String>>, physicalPath:Null<String>):Bool {
+		if (scopeKeys == null || physicalPath == null)
+			return true;
+		var candidate = Paths.key(physicalPath);
+		for (root in scopeKeys)
+			if (Paths.keyContains(root, candidate))
+				return true;
+		return false;
+	}
+
+	/** Demand-loads one module from this workspace if present and within `scopeKeys`. */
+	public function lazyLoad(module:String,
+			?scopeKeys:Array<String>):Null<{
+				path:String,
+				text:String,
+				physicalPath:Null<String>
+			}> {
+		var path = pathByModule.get(module), known = path == null ? null : sources.get(path);
+		if (known == null || path == null || !inScope(scopeKeys, known.physicalPath))
+			return null;
+		var text = readText(path, known);
+		return text == null ? null : {path: path, text: text, physicalPath: known.physicalPath};
+	}
+
+	/** Direct child module names of `packageName` known in this workspace within `scopeKeys`. */
+	public function lazyPackageModules(packageName:String, ?scopeKeys:Array<String>):Array<String> {
+		var prefix = packageName.isEmpty() ? "" : packageName + ".",
+			result:Array<String> = [];
+		for (module => path in pathByModule) {
+			if (!module.startsWith(prefix))
+				continue;
+			var nested = module.removePrefix(prefix);
+			if (nested.isEmpty() || nested.contains("."))
+				continue;
+			var known = sources.get(path);
+			if (known != null && inScope(scopeKeys, known.physicalPath))
+				result.push(module);
+		}
+		std.Comparison.sort(result);
+		return result;
+	}
+
+	/** All module names known in this workspace within `scopeKeys`. */
+	public function lazyAllModules(?scopeKeys:Array<String>):Array<String> {
+		var result:Array<String> = [];
+		for (module => path in pathByModule) {
+			var known = sources.get(path);
+			if (known != null && inScope(scopeKeys, known.physicalPath))
+				result.push(module);
+		}
+		std.Comparison.sort(result);
+		return result;
 	}
 
 	/** Whether a source changed since the compiler was last given them (`flush`). */
@@ -126,8 +214,30 @@ class EditorSources {
 				service.remove(path);
 		for (path in paths) {
 			var known = sources.get(path);
-			if (known != null)
+			if (known != null && known.text != null)
 				service.update(path, known.text, known.physicalPath);
+		}
+	}
+
+	/** Materializes all lazy disk-backed sources (within `scopeKeys`, if given) into `service`. */
+	public function flushAll(service:LanguageService, ?scopeKeys:Array<String>):Void {
+		flush(service);
+		var toLoad:Array<String> = [];
+		for (path => known in sources)
+			if (known.lazy && inScope(scopeKeys, known.physicalPath))
+				toLoad.push(path);
+		if (toLoad.length == 0)
+			return;
+		std.Comparison.sort(toLoad);
+		for (path in toLoad) {
+			var known = sources.get(path);
+			if (known == null)
+				continue;
+			var text = readText(path, known);
+			if (text != null) {
+				known.lazy = false;
+				service.update(path, text, known.physicalPath);
+			}
 		}
 	}
 }

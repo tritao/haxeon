@@ -153,6 +153,8 @@ class ProjectWorkspace {
 	public final errors:Array<String> = [];
 
 	final diskSources:Map<String, String> = [];
+	/** Discovered plain-root disk files whose text has not been read yet (`pathKey -> normalizedDiskPath`). */
+	final lazyDiskPaths:Map<String, String> = [];
 	final declaredSourceDirectories:Map<String, Bool> = [];
 	final outputDirectories:Map<String, Bool> = [];
 	/**
@@ -266,6 +268,7 @@ class ProjectWorkspace {
 		unconfiguredSourceRoots.truncate(0);
 		implicitConfiguration = null;
 		diskSources.clear();
+		lazyDiskPaths.clear();
 		declaredSourceDirectories.clear();
 		outputDirectories.clear();
 		presumedOutputRoots.clear();
@@ -290,7 +293,7 @@ class ProjectWorkspace {
 				preferredConfigurationId = null;
 		}
 		for (pathKey => entry in previous)
-			if (!diskSources.exists(pathKey) && !isOpen(entry.disk)) {
+			if (!diskSources.exists(pathKey) && !lazyDiskPaths.exists(pathKey) && !isOpen(entry.disk)) {
 				var replacement = diskPathByCompiler.get(entry.compiler);
 				if (replacement == null || Paths.equals(replacement, entry.disk))
 					sources.remove(entry.compiler);
@@ -303,6 +306,7 @@ class ProjectWorkspace {
 			compilerPath = compilerPath(normalized);
 		if (HostFiles.exists(normalized) && !HostFiles.isDirectory(normalized)) {
 			var source = FileVersion.readSource(normalized);
+			lazyDiskPaths.remove(key);
 			diskSources.set(key, source);
 			compilerPathByDisk.set(key, compilerPath);
 			diskPathByCompiler.set(compilerPath, normalized);
@@ -310,6 +314,7 @@ class ProjectWorkspace {
 				sources.update(compilerPath, source, normalized);
 		} else {
 			diskSources.remove(key);
+			lazyDiskPaths.remove(key);
 			if (!open)
 				sources.remove(compilerPath);
 		}
@@ -704,6 +709,16 @@ class ProjectWorkspace {
 		var normalized = normalize(path),
 			key = Paths.key(normalized),
 			source = diskSources.get(key);
+		if (source == null && lazyDiskPaths.exists(key)) {
+			if (HostFiles.exists(normalized) && !HostFiles.isDirectory(normalized)) {
+				source = try FileVersion.readSource(normalized) catch (_:Exception) null;
+				if (source != null) {
+					lazyDiskPaths.remove(key);
+					diskSources.set(key, source);
+				}
+			} else
+				lazyDiskPaths.remove(key);
+		}
 		if (source != null) {
 			sources.update(compilerPath(path), source, normalized);
 			return true;
@@ -716,8 +731,10 @@ class ProjectWorkspace {
 		return false;
 	}
 
-	public function hasDiskSource(path:String):Bool
-		return diskSources.exists(Paths.key(normalize(path)));
+	public function hasDiskSource(path:String):Bool {
+		var key = Paths.key(normalize(path));
+		return diskSources.exists(key) || lazyDiskPaths.exists(key);
+	}
 
 	public function compilerPath(path:String):String {
 		var normalized = normalize(path),
@@ -784,6 +801,17 @@ class ProjectWorkspace {
 			var path = diskPath(compiler);
 			if (!isBundledSource(path))
 				result.set(path, source);
+		}
+		for (key => disk in lazyDiskPaths) {
+			var compiler = compilerPathByDisk.get(key);
+			if (compiler == null)
+				continue;
+			var path = diskPath(compiler);
+			if (!isBundledSource(path) && !result.exists(path)) {
+				var source:Null<String> = try FileVersion.readSource(disk) catch (_:Exception) null;
+				if (source != null)
+					result.set(path, source);
+			}
 		}
 		return result;
 	}
@@ -1118,16 +1146,18 @@ class ProjectWorkspace {
 					var preferred = preferredSourceRootByKey(pathKey);
 					if (preferred == null || !Paths.equals(preferred, root))
 						continue;
+					if (entry.kind != EntryKind.File && !HostFiles.exists(path))
+						continue;
 					found.push({path: path, pathKey: pathKey});
 					// Read at the limit, so that only files that load count towards it.
 					if (found.length >= MAX_SOURCE_FILES_PER_ROOT - loaded) {
-						loaded += readFoundSources(root, found, sources, isOpen);
+						loaded += registerOrReadFoundSources(root, found, sources, isOpen);
 						found.truncate(0);
 					}
 				}
 			}
 		}
-		loaded += readFoundSources(root, found, sources, isOpen);
+		loaded += registerOrReadFoundSources(root, found, sources, isOpen);
 		if (PeakProbe.on())
 			PeakProbe.mark("lsp-loaded-sources",
 				"root=" + root + " files=" + loaded + " dirs=" + visitedDirCount + (capped ? " capped=1" : ""));
@@ -1143,6 +1173,41 @@ class ProjectWorkspace {
 				entries;
 			case Err(_): null;
 		}
+
+	/**
+	 * Plain source roots derive module identity purely from their relative path, so their unopened files are registered
+	 * lazily without reading disk bytes upfront. Package-scoped roots still read headers so `package` placement is exact.
+	 */
+	function registerOrReadFoundSources(root:String, found:Array<FoundSource>, sources:EditorSources,
+			isOpen:(String) -> Bool):Int {
+		if (found.length == 0)
+			return 0;
+		if (packageRootNames.exists(Paths.key(root)))
+			return readFoundSources(root, found, sources, isOpen);
+		var loaded = 0;
+		for (entry in found) {
+			var path = entry.path,
+				pathKey = entry.pathKey,
+				compilerPath = relativePath(root, path),
+				existing = diskPathByCompiler.get(compilerPath);
+			if (existing != null && !Paths.equals(existing, path)) {
+				errors.push('Conflicting module identity $compilerPath: $existing and $path');
+				continue;
+			}
+			var previous = compilerPathByDisk.get(pathKey);
+			if (previous != null && previous != compilerPath) {
+				diskPathByCompiler.remove(previous);
+				sources.remove(previous);
+			}
+			lazyDiskPaths.set(pathKey, path);
+			compilerPathByDisk.set(pathKey, compilerPath);
+			diskPathByCompiler.set(compilerPath, path);
+			if (!isOpen(path))
+				sources.updateLazy(compilerPath, path);
+			loaded++;
+		}
+		return loaded;
+	}
 
 	/**
 	 * Loads the files a scan of `root` found, returning how many it loaded: their texts are read on several threads where there

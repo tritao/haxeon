@@ -236,7 +236,8 @@ class LspDocumentSync {
 				continue;
 			if (bodyOnlyClean) {
 				var depState = local.compiler.modules.get(target);
-				if (depState != null && depState.ast != null && depState.lastGoodRevision == depState.revision
+				if (depState != null && !depState.headerOnly && depState.ast != null
+					&& depState.lastGoodRevision == depState.revision
 					&& depState.diagnostics.length == 0)
 					continue;
 			}
@@ -574,7 +575,9 @@ class LspDocumentSync {
 					var servedKey = LspProtocol.servedKey(protocol.activeConfigurationId, target);
 					protocol.servedDiagnostics.remove(servedKey);
 					protocol.servedLint.remove(servedKey);
-					var dirty = dirtyDiagnosticTargets.exists(target);
+					var targetState = local.compiler.modules.get(target),
+						dirty = dirtyDiagnosticTargets.exists(target)
+							|| (targetState != null && targetState.headerOnly);
 					if (!skipCached || dirty || local.cachedAnalysisOutcome(target) == null) {
 						analysedAnew = analysedAnew || dirty || local.cachedAnalysisOutcome(target) == null;
 						if (trackBackground) {

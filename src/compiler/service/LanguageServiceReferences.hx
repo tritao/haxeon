@@ -819,7 +819,7 @@ class LanguageServiceReferences {
 		if (ast == null)
 			try {
 				var conditional = ConditionalCompilation.process(state.source, service.editorDefines);
-				ast = new Parser(new Lexer(state.source, conditional.text).tokenizeTable()).parseProgram();
+				ast = new Parser(new Lexer(state.source, conditional.text).tokenizeTable()).parseDeclarationsOnly();
 			} catch (_:CompileError) {}
 		var result:Array<WorkspaceSymbol> = [];
 		if (ast != null) {

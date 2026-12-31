@@ -25,6 +25,24 @@ class FrontendGraphPhase {
 		return names;
 	}
 
+	/**
+	 * Whether `moduleName` may be parsed header-only (`Parser.skipBodies`) during this pass: only on a first
+	 * deferring editor analysis (`context.defersBodies && previousSemantic == null`), for closed modules outside
+	 * `indexedBodyModules`, `entryModule`, and `rootModules`. Any subsequent full analysis, open-file analysis,
+	 * build, or `@:noGc` audit upgrades `ModuleState.headerOnly` modules to a full parse automatically.
+	 */
+	static function allowsHeaderOnly(context:CompilationContext, entryModule:String, moduleName:String):Bool {
+		if (!context.defersBodies || context.state.semanticProgram != null)
+			return false;
+		var indexed = context.indexedBodyModules;
+		if (indexed == null || indexed.exists(moduleName) || moduleName == entryModule)
+			return false;
+		return context.rootModules.indexOf(moduleName) < 0;
+	}
+
+	static function needsFullUpgrade(state:ModuleState, headerOnly:Bool):Bool
+		return state.ast != null && state.headerOnly && !headerOnly;
+
 	public static function resolveGraph(build:FrontendBuild):Void {
 		var context = build.context,
 			entryModule = build.entryModule,
@@ -76,6 +94,9 @@ class FrontendGraphPhase {
 			names:Array<String> = [],
 			initializationClasses:Array<String> = [],
 			cachedReachability = scope == null ? null : scope.reachabilities.kept(reachabilityId);
+		var headerOnlyActive = context.defersBodies && context.state.semanticProgram == null
+			&& context.indexedBodyModules != null;
+		var upgradedHeaderOnly = false;
 		if (scope != null && cachedReachability != null) {
 			for (name in cachedReachability.names) {
 				var moduleId = inputs.moduleId(name),
@@ -85,10 +106,16 @@ class FrontendGraphPhase {
 					scope.moduleGraphFacts.put(queries, moduleId, SessionScope.ABSENT_GRAPH_FACTS);
 					continue;
 				}
-				var current:ModuleState = state;
-				if (current.ast == null) {
+				var current:ModuleState = state,
+					wantHeaderOnly = headerOnlyActive && allowsHeaderOnly(context, entryModule, name);
+				if (needsFullUpgrade(current, wantHeaderOnly)) {
+					var writable = context.state.writableState(name, build.rollbackModules);
+					writable.invalidateHeaderOnly();
+					current = parseReached(build, name, false);
+					upgradedHeaderOnly = true;
+				} else if (current.ast == null) {
 					var restored = tryRestoreOutline(build, current, addedNames, addedKeys);
-					current = restored != null ? restored : parseReached(build, name);
+					current = restored != null ? restored : parseReached(build, name, wantHeaderOnly);
 				}
 				var keptFact = scope.moduleGraphFacts.kept(moduleId);
 				if (keptFact != null && keptFact.present && keptFact.dependencies == current.dependencies) {
@@ -105,67 +132,116 @@ class FrontendGraphPhase {
 					scope.moduleGraphFacts.replace(factSlot, nextFact);
 			}
 		}
-		if (scope != null && cachedReachability != null && scope.reachabilities.current(queries, reachabilitySlot)) {
+		if (!upgradedHeaderOnly && scope != null && cachedReachability != null
+			&& scope.reachabilities.current(queries, reachabilitySlot)) {
 			names = cachedReachability.names.copy();
 			initializationClasses = cachedReachability.initializationClasses.copy();
 			if (context.tolerateUnresolved)
 				context.moduleAnalyzer.suggestImports(ModuleReachability.reportMissing(modules, names,
 					name -> context.state.writableState(name, build.rollbackModules)));
 		} else {
-			var reachability = new ModuleReachability(modules, entryModule, graphRoots, context.tolerateUnresolved);
 			var parseThreads = context.options.parseThreads > 1
 				? context.options.parseThreads : compiler.ir.pipeline.IrFunctionStages.irThreads();
-			// An editor's first analysis of a file parses its whole closure, which a chain of dependencies would do one by one.
-			if (context.analysisOnly && parseThreads > 1) {
-				var predictStarted = now();
-				var predicted = compiler.modules.ImportPrediction.unparsed(modules, [entryModule].concat(graphRoots),
-					parseThreads);
-				if (predicted.length >= compiler.modules.ImportPrediction.MIN_PARSES)
-					context.moduleAnalyzer.prefetchParses(predicted, parseThreads);
-				build.graphParseMs += now() - predictStarted;
-			}
-			while (reachability.hasNext(token)) {
-				if (parseThreads > 1) {
-					var wave:Array<ModuleState> = [reachability.next()];
-					while (reachability.hasNext(token))
-						wave.push(reachability.next());
-					var unparsed = [
-						for (state in wave)
-							if (state.ast == null && tryRestoreOutline(build, state, addedNames, addedKeys) == null)
-							state
-					];
-					// The prediction misses modules the walk itself loads, such as the standard library's, which come in small waves.
-					if (unparsed.length >= 4) {
-						var prefetchStarted = now();
-						context.moduleAnalyzer.prefetchParses(unparsed, parseThreads);
-						build.graphParseMs += now() - prefetchStarted;
-					}
-					for (reachableState in wave) {
-						var latest = modules.get(reachableState.name);
-						var current = latest != null ? latest : reachableState;
-						var parsed = current.ast == null && current.outline == null
-							? parseReached(build, current.name) : current;
-						reachability.includeDependencies(parsed);
-					}
-				} else {
-					var reachableState = reachability.next();
-					if (reachableState.ast == null) {
-						var restored = tryRestoreOutline(build, reachableState, addedNames, addedKeys);
-						reachableState = restored != null ? restored : parseReached(build, reachableState.name);
-					}
-					reachability.includeDependencies(reachableState);
+			function walkGraph(useHeaderOnly:Bool):Array<String> {
+				if (entryModule != ModuleReachability.NO_ENTRY && !modules.exists(entryModule))
+					context.moduleAnalyzer.loadSourceModuleDependency(entryModule);
+				for (root in graphRoots)
+					if (!modules.exists(root))
+						context.moduleAnalyzer.loadSourceModuleDependency(root);
+				var reachability = new ModuleReachability(modules, entryModule, graphRoots,
+					context.tolerateUnresolved);
+				// An editor's first analysis of a file parses its whole closure, which a chain of dependencies would do one by one.
+				// Under header-only demand loading, skip full-body prediction so closed body-only chains are not prefetched.
+				if (context.analysisOnly && parseThreads > 1 && !useHeaderOnly) {
+					var predictStarted = now();
+					var predicted = compiler.modules.ImportPrediction.unparsed(modules,
+						[entryModule].concat(graphRoots), parseThreads);
+					if (predicted.length >= compiler.modules.ImportPrediction.MIN_PARSES)
+						context.moduleAnalyzer.prefetchParses(predicted, parseThreads);
+					build.graphParseMs += now() - predictStarted;
 				}
-			}
-			try names = reachability.finish(token,
-				name -> context.state.writableState(name, build.rollbackModules)) catch (error:CompileError) {
-					context.moduleAnalyzer.suggestImports(error.diagnostics);
-					throw error;
+				function wantHeader(moduleName:String):Bool
+					return useHeaderOnly && allowsHeaderOnly(context, entryModule, moduleName);
+				while (reachability.hasNext(token)) {
+					if (parseThreads > 1) {
+						var wave:Array<ModuleState> = [reachability.next()];
+						while (reachability.hasNext(token))
+							wave.push(reachability.next());
+						var unparsed:Array<ModuleState> = [];
+						for (state in wave) {
+							var header = wantHeader(state.name);
+							if (needsFullUpgrade(state, header)) {
+								var writable = context.state.writableState(state.name, build.rollbackModules);
+								writable.invalidateHeaderOnly();
+								unparsed.push(writable);
+							} else if (state.ast == null
+								&& tryRestoreOutline(build, state, addedNames, addedKeys) == null) {
+								unparsed.push(state);
+							}
+						}
+						// The prediction misses modules the walk itself loads, such as the standard library's, which come in small waves.
+						if (unparsed.length >= 4) {
+							var prefetchStarted = now();
+							context.moduleAnalyzer.prefetchParses(unparsed, parseThreads,
+								useHeaderOnly ? (state -> wantHeader(state.name)) : null);
+							build.graphParseMs += now() - prefetchStarted;
+						}
+						for (reachableState in wave) {
+							var latest = modules.get(reachableState.name);
+							var current = latest != null ? latest : reachableState;
+							var header = wantHeader(current.name);
+							if (needsFullUpgrade(current, header)) {
+								current = context.state.writableState(current.name, build.rollbackModules);
+								current.invalidateHeaderOnly();
+							}
+							var parsed = current.ast == null && current.outline == null
+								? parseReached(build, current.name, header) : current;
+							reachability.includeDependencies(parsed);
+						}
+					} else {
+						var reachableState = reachability.next();
+						var header = wantHeader(reachableState.name);
+						if (needsFullUpgrade(reachableState, header)) {
+							reachableState = context.state.writableState(reachableState.name, build.rollbackModules);
+							reachableState.invalidateHeaderOnly();
+							reachableState = parseReached(build, reachableState.name, false);
+						} else if (reachableState.ast == null) {
+							var restored = tryRestoreOutline(build, reachableState, addedNames, addedKeys);
+							reachableState = restored != null
+								? restored : parseReached(build, reachableState.name, header);
+						}
+						reachability.includeDependencies(reachableState);
+					}
 				}
-			// An editor's analysis went on past what is missing: its diagnostics offer imports as a failed build's would.
-			if (reachability.missing.length > 0)
-				context.moduleAnalyzer.suggestImports(reachability.missing);
-			for (placeholder in reachability.unreached)
-				releasePlaceholder(context, placeholder);
+				try names = reachability.finish(token,
+					name -> context.state.writableState(name, build.rollbackModules)) catch (error:CompileError) {
+						context.moduleAnalyzer.suggestImports(error.diagnostics);
+						throw error;
+					}
+				// An editor's analysis went on past what is missing: its diagnostics offer imports as a failed build's would.
+				if (reachability.missing.length > 0)
+					context.moduleAnalyzer.suggestImports(reachability.missing);
+				for (placeholder in reachability.unreached)
+					releasePlaceholder(context, placeholder);
+				return names;
+			}
+			names = walkGraph(headerOnlyActive);
+			// A program with a `@:noGc` function defers no bodies (`FrontendTypingPhase.withoutDeferrable`), so upgrade
+			// any header-only modules and re-walk reachability in full mode before typing.
+			if (headerOnlyActive) {
+				var hasNoGc = false, anyHeaderOnly = false;
+				for (name in names) {
+					var state = modules.get(name);
+					if (state == null)
+						continue;
+					if (state.headerOnly)
+						anyHeaderOnly = true;
+					if (!state.source.isStandardLibrarySource && state.source.text.contains("@:noGc"))
+						hasNoGc = true;
+				}
+				if (hasNoGc && anyHeaderOnly)
+					names = walkGraph(false);
+			}
 			var initializationStartedAt = now();
 			graph.rebuild(modules);
 			var classes = [for (name in names) name => classesOf(modules, name)];
@@ -175,6 +251,7 @@ class FrontendGraphPhase {
 					classes);
 			build.graphInitializationMs = now() - initializationStartedAt;
 		}
+		context.moduleAnalyzer.releaseLookupParses();
 		build.names = names;
 		build.initializationClasses = initializationClasses;
 		compiler.modules.CodeIdentityTable.refresh(context, names, build.rollbackModules);
@@ -302,14 +379,14 @@ class FrontendGraphPhase {
 	}
 
 	/** Parses a module the graph reached without a syntax tree and records its type dependencies, timing each. */
-	public static function parseReached(build:FrontendBuild, name:String):ModuleState {
+	public static function parseReached(build:FrontendBuild, name:String, headerOnly:Bool = false):ModuleState {
 		var context = build.context;
 		var phaseStarted = now();
 		var state = context.state.writableState(name, build.rollbackModules);
 		var hasRestoredOutline = state.outline != null && !context.options.checkReuse;
 		var restoredDeps = hasRestoredOutline ? state.dependencies : null;
 		var restoredReads = hasRestoredOutline ? state.resolutionReads() : null;
-		context.parse(state);
+		context.parse(state, headerOnly);
 		build.graphParseMs += now() - phaseStarted;
 		if (hasRestoredOutline && restoredDeps != null && restoredReads != null) {
 			state.dependencies = restoredDeps;

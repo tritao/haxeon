@@ -93,6 +93,12 @@ class LspProtocol {
 	/** The id of the configuration the editor's compiler was last given ("" the default one), null before it answered at all. */
 	var appliedConfigurationId:Null<String> = null;
 
+	/** Normalized physical scope root keys of the active configuration, for demand-loading lazy disk sources. */
+	var activeScopeKeys:Null<Array<String>> = null;
+
+	/** Set while handling `workspace/symbol` / `workspaceSymbol/resolve` so `localService()` materializes lazy sources only if no check session serves. */
+	var materializeAllSources = false;
+
 	/** The check sessions the diagnostics are analysed in, and the queries answered in, when one serves a configuration (`CheckSessions`). */
 	final checkSessions:CheckSessions;
 
@@ -264,9 +270,9 @@ class LspProtocol {
 					.concat(hxonDetached ? [] : hxon.changeFolders(this, request))
 					#end
 					;
-				case "workspace/symbol": feature(features.workspaceSymbols);
+				case "workspace/symbol": withAllSources(() -> feature(features.workspaceSymbols));
 				case "workspace/diagnostic": workspaceDiagnostic(request, id);
-				case "workspaceSymbol/resolve": feature(features.resolveWorkspaceSymbol);
+				case "workspaceSymbol/resolve": withAllSources(() -> feature(features.resolveWorkspaceSymbol));
 				case "textDocument/documentSymbol": feature(features.documentSymbols);
 				case "textDocument/completion": feature(features.completion);
 				case "completionItem/resolve": feature(features.resolveCompletion);
@@ -303,6 +309,18 @@ class LspProtocol {
 				default: id == null ? [] : [error(id, -32601, 'Method not found: $method')];
 			};
 		});
+	}
+
+	function withAllSources(run:() -> Array<String>):Array<String> {
+		materializeAllSources = true;
+		try {
+			var result = run();
+			materializeAllSources = false;
+			return result;
+		} catch (failure:Exception) {
+			materializeAllSources = false;
+			throw failure;
+		}
 	}
 
 	/**
@@ -802,7 +820,8 @@ class LspProtocol {
 		var path = compilerPath(document),
 			module = ModulePath.fromFile(path),
 			local = localService();
-		var dirty = documentSync.dirtyDiagnosticTargets.exists(module);
+		var existing = local.compiler.modules.get(module),
+			dirty = documentSync.dirtyDiagnosticTargets.exists(module) || (existing != null && existing.headerOnly);
 		if (!dirty) {
 			if (local.isCurrent(path))
 				return;
@@ -996,8 +1015,12 @@ class LspProtocol {
 		var local = localService(), state = local.compiler.moduleForPath(path);
 		if (state == null && diskPath != path)
 			state = local.compiler.moduleForPath(diskPath);
-		if (state == null)
+		if (state == null) {
+			var fromSources = sources.sourceOf(ModulePath.fromFile(path));
+			if (fromSources != null)
+				return fromSources;
 			throw new InternalError('Unknown source path: $path');
+		}
 		return state.source;
 	}
 
@@ -1140,6 +1163,7 @@ class LspProtocol {
 			if (configuration == null) {
 				service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
 				appliedConfigurationId = "";
+				activeScopeKeys = null;
 			} else {
 				var scope = project.sourceScopeOf(configuration);
 				for (openPath in openDocumentPaths.keys()) {
@@ -1154,9 +1178,17 @@ class LspProtocol {
 					configuration.escapingClosures.copy(), scope,
 					[for (dir in configuration.buildCacheDirectories) dir]);
 				appliedConfigurationId = configuration.id;
+				activeScopeKeys = [for (root in scope) Paths.key(root)];
 			}
+			var scopeKeys = activeScopeKeys;
+			service.compiler.setLazySources(module -> sources.lazyLoad(module, scopeKeys),
+				pkg -> sources.lazyPackageModules(pkg, scopeKeys),
+				() -> sources.lazyAllModules(scopeKeys));
 		}
-		sources.flush(service);
+		if (materializeAllSources)
+			sources.flushAll(service, activeScopeKeys);
+		else
+			sources.flush(service);
 		return service;
 	}
 
