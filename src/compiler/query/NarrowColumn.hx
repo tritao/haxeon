@@ -43,6 +43,7 @@ abstract NarrowColumn(NarrowColumnStorage) {
 	/**
 	 * The first index from `from` on at which `used` is not 0 and this column, as long as `used` or longer, holds less than
 	 * `limit`; -1 for none. One loop over both, for a scan of columns by entry that finds few: `get` is a call for each.
+	 * Runs of one value that cannot match are passed over whole. `from` must not be negative.
 	 */
 	public inline function nextUsedBelow(used:NarrowColumn, limit:Int, from:Int):Int
 		return this.nextUsedBelow(used.storage(), limit, from);
@@ -194,30 +195,80 @@ private class NarrowColumnStorage {
 	public function get(index:Int):Int {
 		if ((cast index:UInt32) >= (cast length:UInt32))
 			throw outside(index);
-		return inRuns ? runValueAt(index) : valueAt(index);
+		return heldAt(index);
 	}
 
 	public function nextUsedBelow(used:NarrowColumnStorage, limit:Int, from:Int):Int {
-		var count = used.length;
-		if (count > length)
-			throw outside(count - 1);
-		for (index in from...count)
-			if ((used.inRuns ? used.runValueAt(index) : used.valueAt(index)) != 0
-				&& (inRuns ? runValueAt(index) : valueAt(index)) < limit)
-				return index;
+		var count = scanEnd(used, from);
+		if (!inRuns && !used.inRuns) {
+			for (index in from...count)
+				if (used.valueAt(index) != 0 && valueAt(index) < limit)
+					return index;
+			return -1;
+		}
+		var index = from;
+		while (index < count) {
+			var end = runEnd(index, count);
+			if (!used.zeroRun(index) && !(uniformRun(index) && runBase(index) >= limit))
+				for (at in index...end)
+					if (used.heldAt(at) != 0 && heldAt(at) < limit)
+						return at;
+			index = end;
+		}
 		return -1;
 	}
 
 	public function nextUsedSet(used:NarrowColumnStorage, from:Int):Int {
+		var count = scanEnd(used, from);
+		if (!inRuns && !used.inRuns) {
+			for (index in from...count)
+				if (used.valueAt(index) != 0 && valueAt(index) != 0)
+					return index;
+			return -1;
+		}
+		var index = from;
+		while (index < count) {
+			var end = runEnd(index, count);
+			if (!used.zeroRun(index) && !zeroRun(index))
+				for (at in index...end)
+					if (used.heldAt(at) != 0 && heldAt(at) != 0)
+						return at;
+			index = end;
+		}
+		return -1;
+	}
+
+	/** Where a scan by `used` from `from` ends; this column must reach as far, as the reads of a scan are not checked. */
+	inline function scanEnd(used:NarrowColumnStorage, from:Int):Int {
 		var count = used.length;
 		if (count > length)
 			throw outside(count - 1);
-		for (index in from...count)
-			if ((used.inRuns ? used.runValueAt(index) : used.valueAt(index)) != 0
-				&& (inRuns ? runValueAt(index) : valueAt(index)) != 0)
-				return index;
-		return -1;
+		if (from < 0)
+			throw outside(from);
+		return count;
 	}
+
+	/** Where the run holding `index` ends, at `count` at most; either column of a scan may be the one in runs. */
+	static inline function runEnd(index:Int, count:Int):Int {
+		var end = (index | RUN - 1) + 1;
+		return end < count ? end : count;
+	}
+
+	/** Whether `index` lies in a run whose entries are all `runBase`, which its head alone tells. */
+	inline function uniformRun(index:Int):Bool
+		return inRuns && block.getInt((index >> RUN_SHIFT << 1) + 1) & PLACE_WIDTH == 0;
+
+	/** The base of the run holding `index`, of a column in runs. */
+	inline function runBase(index:Int):Int
+		return block.getInt(index >> RUN_SHIFT << 1);
+
+	/** Whether a scan can pass over the run holding `index` as all 0; false for one whose codes would have to be read. */
+	inline function zeroRun(index:Int):Bool
+		return uniformRun(index) && runBase(index) == 0;
+
+	/** `get` without the bounds check. */
+	inline function heldAt(index:Int):Int
+		return inRuns ? runValueAt(index) : valueAt(index);
 
 	inline function runValueAt(index:Int):Int {
 		var head = index >> RUN_SHIFT << 1,

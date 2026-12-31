@@ -4,6 +4,7 @@ import compiler.backend.hl.HlFunctionEquality;
 import compiler.backend.hl.incremental.HlRequestList;
 import compiler.core.ColdArena;
 import compiler.core.IntColumn;
+import compiler.core.InternalError;
 import compiler.core.NameIndex;
 import compiler.core.SharedNames;
 import compiler.core.Source.SourceFile;
@@ -33,6 +34,8 @@ class RetainedColumnsMain {
 
 	static function main():Void {
 		columns();
+		scanBoundaries();
+		scanPatterns();
 		coldColumns();
 		coldNames();
 		coldSource();
@@ -81,6 +84,130 @@ class RetainedColumnsMain {
 						throw 'round $round, step $step, shape $shape: entry $index is ${column[index]}, not ${model[index]}';
 			}
 		}
+	}
+
+	/**
+	 * `nextUsedBelow` and `nextUsedSet` of sparse columns, each held flat and in runs: matches on both sides of the edges of runs,
+	 * with long stretches of 0 between them.
+	 */
+	static function scanBoundaries():Void {
+		var count = 5000,
+			hits = [0, 31, 32, 63, 64, 1023, 1024, 1055, 3000, count - 1],
+			model = [for (_ in 0...count) 0];
+		for (hit in hits)
+			model[hit] = 100 + hit % 7;
+		for (usedInRuns in [false, true])
+			for (valuesInRuns in [false, true]) {
+				var used = scanColumn(model, usedInRuns),
+					values = scanColumn(model, valuesInRuns),
+					label = 'used in runs $usedInRuns, values in runs $valuesInRuns';
+				for (from in [
+					0, 1, 30, 31, 32, 33, 65, 500, 1023, 1024, 1025, 1056, 2999, 3000, 3001, count - 1, count,
+					count + 100
+				]) {
+					var expected = -1;
+					for (hit in hits)
+						if (hit >= from) {
+							expected = hit;
+							break;
+						}
+					var set = values.nextUsedSet(used, from), below = values.nextUsedBelow(used, 1000, from);
+					if (set != expected || below != expected)
+						throw '$label: from $from the scans give $set and $below, not $expected';
+				}
+				// The value at 3000 is 104: a limit does not take in itself.
+				if (values.nextUsedBelow(used, 104, 3000) == 3000 || values.nextUsedBelow(used, 105, 3000) != 3000)
+					throw '$label: the limit at 3000 is not exact';
+				if (values.nextUsedBelow(used, 100, 0) != -1 || values.nextUsedBelow(used, 101, 0) != 0)
+					throw '$label: the limit at 0 is not exact';
+				refused('$label, nextUsedSet from -1', () -> values.nextUsedSet(used, -1));
+				refused('$label, nextUsedBelow from -1', () -> values.nextUsedBelow(used, 1, -1));
+				var longer = scanColumn(model, usedInRuns);
+				longer.push(1);
+				refused('$label, nextUsedSet by a longer column', () -> values.nextUsedSet(longer, 0));
+				refused('$label, nextUsedBelow by a longer column', () -> values.nextUsedBelow(longer, 1, 0));
+			}
+		// A 0 of this column is below a positive limit, where `used` is set.
+		var zeros = scanColumn([for (_ in 0...count) 0], true), used = scanColumn(model, true);
+		if (zeros.nextUsedBelow(used, 1, 1) != 31 || zeros.nextUsedBelow(used, 0, 0) != -1
+			|| zeros.nextUsedSet(used, 0) != -1)
+			throw "the scans of a column of zeros are wrong";
+	}
+
+	/**
+	 * A column of `model`, made flat or in runs: in runs when it is mostly 0 and narrowed, which its bytes show, and else flat, as
+	 * a column never narrowed is.
+	 */
+	static function scanColumn(model:Array<Int>, inRuns:Bool):NarrowColumn {
+		var column = NarrowColumn.of(model, model.length);
+		if (inRuns) {
+			column.narrow();
+			if (column.bytes() >= model.length)
+				throw 'a sparse column of ${model.length} entries takes ${column.bytes()} bytes: it is not in runs';
+		}
+		return column;
+	}
+
+	static function refused(what:String, scan:() -> Int):Void {
+		try {
+			scan();
+		} catch (error:InternalError)
+			return;
+		throw '$what is not refused';
+	}
+
+	/** The scans against plain loops, over columns of random stretches held wide, narrow or in runs, and edited there. */
+	static function scanPatterns():Void {
+		for (round in 0...400) {
+			var count = random(4) == 0 ? random(100) : random(2000),
+				used = scanPattern(count),
+				values = scanPattern(count + (random(3) == 0 ? random(100) : 0));
+			for (limit in [-1, 0, 1, 1000, 1001, 1050, 1000000]) {
+				var from = 0;
+				while (true) {
+					var below = -1, set = -1;
+					for (index in from...count)
+						if (used[index] != 0) {
+							if (below < 0 && values[index] < limit)
+								below = index;
+							if (set < 0 && values[index] != 0)
+								set = index;
+						}
+					var gotBelow = values.nextUsedBelow(used, limit, from), gotSet = values.nextUsedSet(used, from);
+					if (gotBelow != below || gotSet != set)
+						throw 'round $round, count $count, limit $limit, from $from: scans give $gotBelow and $gotSet, not $below and $set';
+					if (from >= count)
+						break;
+					// On from a match, or from anywhere past `from`, up to past the end.
+					from = random(2) == 0 && below >= 0 ? below + 1 : from + 1 + random(200);
+				}
+			}
+		}
+	}
+
+	static function scanPattern(count:Int):NarrowColumn {
+		var column = new NarrowColumn(),
+			// Stretches of one value, mostly long: with few of mixed values the column goes into runs.
+			mixed = random(4) * 3,
+			longest = 1 + random(300);
+		while (column.length < count) {
+			var kind = random(10),
+				value = random(3) == 0 ? 1000 + random(100) : 0;
+			for (_ in 0...1 + random(longest))
+				if (column.length < count)
+					column.push(kind < mixed ? (random(3) == 0 ? 0 : 1000 + random(100)) : value);
+		}
+		if (random(4) != 0)
+			column.narrow();
+		if (count > 0)
+			for (_ in 0...random(20))
+				column[random(count)] = random(2) == 0 ? 0 : 1000 + random(100);
+		// What a run held past a shorter length stays in it.
+		if (random(5) == 0) {
+			column.resize(random(count + 1));
+			column.resize(count);
+		}
+		return column;
 	}
 
 	static function directory():String {
