@@ -43,7 +43,10 @@ class IdleServerMemoryMain {
 		var lspSum = work();
 		if (lspSum != BLOCKS)
 			throw new Exception('the LSP pool ran $lspSum of $BLOCKS pieces');
+		var marking = Collector.concurrentMark();
 		ProcessMemory.maintainLanguageServer();
+		if (Collector.concurrentMark() != marking)
+			throw new Exception("trim-only maintenance changed concurrent marking");
 		if (!ProcessMemory.editorHasGarbage())
 			throw new Exception("maintainLanguageServer trim-only pass cleared editorHasGarbage before idle compaction");
 		ProcessMemory.whileEditorIdle();
