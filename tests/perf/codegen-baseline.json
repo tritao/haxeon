@@ -202,7 +202,7 @@
 			"why": "Serialized release Wasm-GC module bytes for dispatch; deterministic across machines."
 		},
 		"codegen_dispatch_wasm_gc_max_bytes": {
-			"value": 1014,
+			"value": 962,
 			"tolerance": 0.05,
 			"why": "Encoded bytes of the largest single Wasm-GC function in dispatch (EMITTED_CENSUS)."
 		},
@@ -273,7 +273,7 @@
 			"why": "Serialized release Wasm-GC module bytes for closures; deterministic across machines."
 		},
 		"codegen_closures_wasm_gc_max_bytes": {
-			"value": 983,
+			"value": 892,
 			"tolerance": 0.05,
 			"why": "Encoded bytes of the largest single Wasm-GC function in closures (EMITTED_CENSUS)."
 		},
@@ -346,7 +346,7 @@
 			"why": "Serialized release Wasm-GC module bytes for collections; deterministic across machines."
 		},
 		"codegen_collections_wasm_gc_max_bytes": {
-			"value": 1982,
+			"value": 1793,
 			"tolerance": 0.05,
 			"why": "Encoded bytes of the largest single Wasm-GC function in collections (EMITTED_CENSUS)."
 		},
@@ -377,7 +377,7 @@
 			"why": "Sum of ToDyn + SafeCast + DynGet opcodes across all 5 codegen workloads; zero tolerance catches accidental boxing regressions."
 		},
 		"codegen_total_wasm_gc_bytes": {
-			"value": 47412,
+			"value": 47093,
 			"tolerance": 0.02,
 			"why": "Sum of serialized release Wasm-GC module bytes across all 5 codegen workloads (regression guard)."
 		}

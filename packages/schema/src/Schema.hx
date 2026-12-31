@@ -55,6 +55,13 @@ internal typedef Checked = {
 	final keys:Map<Block, String>;
 }
 
+/** What the value bound under a key has to satisfy, and where it comes from. */
+private typedef Expected = {
+	final rule:FieldRule;
+	final node:Block;
+	final field:Null<Field>;
+}
+
 private enum Inspection {
 	/** For a binding: everything must resolve, and values are only looked at in a document that is otherwise sound. */
 	Strict;
@@ -592,6 +599,32 @@ class Schema {
 		final nodes = [doc.roots[0]];
 		final prefixes:Array<String> = [];
 		final sharing:Map<String, Int> = [];
+		collectBlocks(doc, path, nodes, prefixes, sharing, problems);
+		final aliases:Map<String, String> = [];
+		nameBlocks(nodes, prefixes, sharing, keys, aliases);
+		// A block that shares its path is only ambiguous to a formula that is not being edited.
+		final ambiguous:Map<String, Int> = mode == Editor ? [] : sharing;
+		final bindings:Map<String, Expression> = [];
+		final locals:Map<String, Map<String, String>> = [];
+		final lets = bindLets(doc, nodes, keys, ambiguous, bindings, locals, problems);
+		final expected = bindFields(doc, nodes, keys, mode, ambiguous, lets, bindings, locals, problems);
+		if (problems.length > 0 && mode != Editor) return abandon();
+		final evaluator = previous == null
+			? new Evaluator(context, bindings, aliases, locals) : previous.update(bindings,
+			context, invalidate, aliases, locals);
+		final foreign:Map<String, Bool> = mode == Editor ? beyond(context, bindings, aliases, locals) : [];
+		checkLets(evaluator, lets, bindings, foreign, mode, problems);
+		if (problems.length == 0 || mode == Editor)
+			checkValues(evaluator, expected, foreign, doc, context, mode, problems);
+		return finish(evaluator);
+	}
+
+	/**
+	 * Adds to `nodes`, which starts with the root, the blocks below it that the rules list, with the path of each and how
+	 * many share it, and reports what is wrong with their shape.
+	 */
+	function collectBlocks(doc:Document, path:(Block) -> String, nodes:Array<Block>, prefixes:Array<String>,
+			sharing:Map<String, Int>, problems:Array<Problem>):Void {
 		var index = 0;
 		while (index < nodes.length) {
 			final node = nodes[index++];
@@ -614,10 +647,12 @@ class Schema {
 			checkFields(node, rule, prefix, problems);
 			checkDefaults(doc, node.defaults, problems);
 		}
+	}
 
-		// Blocks that share a path are told apart by their order. No formula can spell such a key.
+	/** Blocks that share a path are told apart by their order. No formula can spell such a key. */
+	static function nameBlocks(nodes:Array<Block>, prefixes:Array<String>, sharing:Map<String, Int>,
+			keys:Map<Block, String>, aliases:Map<String, String>):Void {
 		final order:Map<String, Int> = [];
-		final aliases:Map<String, String> = [];
 		for (i in 0...nodes.length) {
 			final node = nodes[i];
 			final prefix = prefixes[i];
@@ -631,66 +666,57 @@ class Schema {
 			keys.set(node, key);
 			if (node.id != null) aliases.set(node.id, key);
 		}
-		final bindings:Map<String, Expression> = [];
-		final locals:Map<String, Map<String, String>> = [];
-		final localKeys:Map<LetBinding, String> = [];
-		final localNodes:Map<String, LetBinding> = [];
-		function registerLocal(binding:LetBinding, ownerPrefix:String):String {
-			final key = '$$let:$ownerPrefix:${binding.name}';
-			localKeys.set(binding, key);
-			localNodes.set(key, binding);
-			return key;
-		}
-		function scopeMap(visible:Map<String, LetBinding>):Map<String, String> {
-			final resolved:Map<String, String> = [];
-			for (name => binding in visible) {
-				final target = localKeys.get(binding);
-				if (target != null) resolved.set(name, target);
-			}
-			return resolved;
-		}
+	}
+
+	/** Binds the `let`s of the files, then of the blocks. Each is named before any is bound, so one may use another. */
+	static function bindLets(doc:Document, nodes:Array<Block>, keys:Map<Block, String>, ambiguous:Map<String, Int>,
+			bindings:Map<String, Expression>, locals:Map<String, Map<String, String>>,
+			problems:Array<Problem>):LetKeys {
+		final lets = new LetKeys();
 		for (file in doc.files) {
-			for (binding in file.localBindings()) registerLocal(binding, file.path);
+			for (binding in file.localBindings()) lets.register(binding, file.path);
 		}
 		for (node in nodes) {
 			final prefix = keys.get(node);
 			if (prefix == null) continue;
-			for (binding in node.locals) registerLocal(binding, prefix);
+			for (binding in node.locals) lets.register(binding, prefix);
 		}
 		for (file in doc.files) {
-			final scope = scopeMap(file.resolvedLocals());
-			for (binding in file.localBindings()) {
-				final key = localKeys.get(binding);
-				if (key == null) continue;
-				final fault = misreference(binding.expression, doc, mode == Editor ? [] : sharing);
-				if (fault != null) {
-					problems.push(letProblem(binding, '$fault in let ${binding.name}'));
-					continue;
-				}
-				bindings.set(key, binding.expression);
-				if (scope.keys().hasNext()) locals.set(key, scope);
-			}
+			final scope = lets.scope(file.resolvedLocals());
+			for (binding in file.localBindings())
+				bindLet(doc, binding, lets.key(binding), scope, ambiguous, bindings, locals, problems);
 		}
 		for (node in nodes) {
-			final scope = scopeMap(node.resolvedLocals());
-			for (binding in node.locals) {
-				final key = localKeys.get(binding);
-				if (key == null) continue;
-				final fault = misreference(binding.expression, doc, mode == Editor ? [] : sharing);
-				if (fault != null) {
-					problems.push(letProblem(binding, '$fault in let ${binding.name}'));
-					continue;
-				}
-				bindings.set(key, binding.expression);
-				if (scope.keys().hasNext()) locals.set(key, scope);
-			}
+			final scope = lets.scope(node.resolvedLocals());
+			for (binding in node.locals)
+				bindLet(doc, binding, lets.key(binding), scope, ambiguous, bindings, locals, problems);
 		}
-		final expected:Map<String, {rule:FieldRule, node:Block, field:Null<Field>}> = [];
+		return lets;
+	}
+
+	static function bindLet(doc:Document, binding:LetBinding, key:Null<String>, scope:Map<String, String>,
+			ambiguous:Map<String, Int>, bindings:Map<String, Expression>, locals:Map<String, Map<String, String>>,
+			problems:Array<Problem>):Void {
+		if (key == null) return;
+		final fault = misreference(binding.expression, doc, ambiguous);
+		if (fault != null) {
+			problems.push(letProblem(binding, '$fault in let ${binding.name}'));
+			return;
+		}
+		bindings.set(key, binding.expression);
+		if (scope.keys().hasNext()) locals.set(key, scope);
+	}
+
+	/** Binds the value of each field a rule lists, and returns what each bound one has to satisfy. */
+	function bindFields(doc:Document, nodes:Array<Block>, keys:Map<Block, String>, mode:Inspection,
+			ambiguous:Map<String, Int>, lets:LetKeys, bindings:Map<String, Expression>,
+			locals:Map<String, Map<String, String>>, problems:Array<Problem>):Map<String, Expected> {
+		final expected:Map<String, Expected> = [];
 		for (node in nodes) {
 			final rule = rules.get(node.kind);
 			final prefix = keys.get(node);
 			if (rule == null || prefix == null) continue;
-			final nodeScope = scopeMap(node.resolvedLocals());
+			final nodeScope = lets.scope(node.resolvedLocals());
 			for (name => field in rule.fields) {
 				final key = prefix + "." + name;
 				final source = fieldProvenance(node, name);
@@ -703,7 +729,7 @@ class Schema {
 					continue;
 				final value = source.value();
 				final written = source.assignment();
-				final fault = misreference(value, doc, mode == Editor ? [] : sharing);
+				final fault = misreference(value, doc, ambiguous);
 				if (fault != null) {
 					problems.push(valueProblem(node, written, '$fault in $key'));
 					continue;
@@ -711,19 +737,20 @@ class Schema {
 				bindings.set(key, value);
 				final fieldScope = switch source {
 					case Explicit(_): nodeScope;
-					case Inherited(_, ruleBlock): scopeMap(ruleBlock.resolvedLocals());
+					case Inherited(_, ruleBlock): lets.scope(ruleBlock.resolvedLocals());
 					case Contextual(_) | SchemaDefault(_): null;
 				};
 				if (fieldScope != null && fieldScope.keys().hasNext()) locals.set(key, fieldScope);
 				expected.set(key, {rule: field, node: node, field: written});
 			}
 		}
-		if (problems.length > 0 && mode != Editor) return abandon();
-		final evaluator = previous == null
-			? new Evaluator(context, bindings, aliases, locals) : previous.update(bindings,
-			context, invalidate, aliases, locals);
-		final foreign:Map<String, Bool> = mode == Editor ? beyond(context, bindings, aliases, locals) : [];
-		for (key => binding in localNodes) {
+		return expected;
+	}
+
+	/** Reports the `let`s that do not evaluate, used or not. */
+	static function checkLets(evaluator:Evaluator, lets:LetKeys, bindings:Map<String, Expression>,
+			foreign:Map<String, Bool>, mode:Inspection, problems:Array<Problem>):Void {
+		for (key => binding in lets.bindings) {
 			if (!bindings.exists(key) || foreign.exists(key)) continue;
 			switch evaluator.resolve(key) {
 				case Err(message):
@@ -732,20 +759,21 @@ class Schema {
 				case Ok(_):
 			}
 		}
-		if (problems.length == 0 || mode == Editor) {
-			for (key => target in expected) {
-				if (!foreign.exists(key)) {
-					final fault = switch evaluator.resolve(key) {
-						case Err(message): message;
-						case Ok(value): misfit(target.rule, value, key, doc, mode == Editor ? context : null, context);
-					}
-					if (fault == null) continue;
-					problems.push(valueProblem(target.node, target.field, fault));
-					if (mode == Strict) break;
+	}
+
+	static function checkValues(evaluator:Evaluator, expected:Map<String, Expected>, foreign:Map<String, Bool>,
+			doc:Document, context:Context, mode:Inspection, problems:Array<Problem>):Void {
+		for (key => target in expected) {
+			if (!foreign.exists(key)) {
+				final fault = switch evaluator.resolve(key) {
+					case Err(message): message;
+					case Ok(value): misfit(target.rule, value, key, doc, mode == Editor ? context : null, context);
 				}
+				if (fault == null) continue;
+				problems.push(valueProblem(target.node, target.field, fault));
+				if (mode == Strict) break;
 			}
 		}
-		return finish(evaluator);
 	}
 
 	static function letProblem(binding:LetBinding, message:String):Problem {
