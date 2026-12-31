@@ -113,13 +113,19 @@ private class StandardOutput implements Writer {
 
 	function writeRange(buffer:Bytes, offset:Int, length:Int):Result<Void, IoError> {
 		#if wasm
-		var bytes = Bytes.alloc(pending.length + length);
-		bytes.blit(0, pending, 0, pending.length);
-		bytes.blit(pending.length, buffer, offset, length);
-		var whole = wholeCharacters(bytes);
-		if (whole > 0)
-			runtime.wasm.HaxeonHost.write_output(bytes.getString(0, whole), stream - 1);
-		pending = bytes.sub(whole, bytes.length - whole);
+		// The host takes the range from the caller's buffer, unless it must first be joined to a pending character.
+		var bytes = buffer, start = offset, end = offset + length;
+		if (pending.length > 0) {
+			bytes = Bytes.alloc(pending.length + length);
+			bytes.blit(0, pending, 0, pending.length);
+			bytes.blit(pending.length, buffer, offset, length);
+			start = 0;
+			end = bytes.length;
+		}
+		var whole = wholeCharacters(bytes, start, end);
+		if (whole > start)
+			runtime.wasm.HaxeonHost.write_output(bytes.getString(start, whole - start), stream - 1);
+		pending = bytes.sub(whole, end - whole);
 		return Ok();
 		#else
 		return standardWrite(stream, buffer, offset, length) ? Ok() : Err(FileNatives.lastStreamError());
@@ -139,16 +145,19 @@ private class StandardOutput implements Writer {
 	}
 
 	#if wasm
-	/** How many of `bytes`' UTF-8 bytes end with a whole character: all but a last character still to come. */
-	static function wholeCharacters(bytes:Bytes):Int {
-		var at = bytes.length - 1, floor = bytes.length - 4;
-		while (at >= 0 && at > floor && (bytes.get(at) & 0xC0) == 0x80)
+	/**
+	 * Where the whole characters of the UTF-8 bytes from `start` to `end` stop: `end`, unless the last character is still
+	 * to come.
+	 */
+	static function wholeCharacters(bytes:Bytes, start:Int, end:Int):Int {
+		var at = end - 1, floor = end - 4;
+		while (at >= start && at > floor && (bytes.get(at) & 0xC0) == 0x80)
 			at--;
-		if (at < 0 || at <= floor)
-			return bytes.length;
+		if (at < start || at <= floor)
+			return end;
 		var lead = bytes.get(at);
 		var size = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
-		return at + size > bytes.length ? at : bytes.length;
+		return at + size > end ? at : end;
 	}
 	#end
 }
