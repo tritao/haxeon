@@ -1361,6 +1361,12 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 		out_stats: ptr<nkgpu_renderer_stats> @out
 	) -> nkgpu_result;
 	/**
+	 * Returns 1 when `renderer` is a caller-owned headless renderer created by
+	 * nkgpu_renderer_create_headless() / nkgpu_renderer_create_headless_for_api(),
+	 * 0 otherwise.
+	 */
+	extern fn nkgpu_renderer_is_headless(renderer: nkgpu_renderer) -> u32;
+	/**
 	 * Creates a texture sampler with independent minification and magnification
 	 * filters and U/V wrap modes.
 	 *
