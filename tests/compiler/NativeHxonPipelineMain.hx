@@ -10,6 +10,7 @@ import build.native.NativeHxonNinja;
 import build.native.NativeHxonProvider.NativeHxonTargetExport;
 import build.native.NativeStaticSymbols;
 import build.native.NinjaWriter;
+import build.native.StaticLinkManifest;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.HostFiles;
@@ -74,6 +75,7 @@ class NativeHxonPipelineMain {
 			testNativeHxonVariants(tmpRoot);
 			testStaticSymbols(tmpRoot);
 			testAotNinjaBuilder(tmpRoot);
+			testStaticLinkManifest(tmpRoot);
 			testCMakeFlagParity(tmpRoot);
 			testNativeFileOps(tmpRoot);
 		} catch (error:Exception) {
@@ -546,6 +548,60 @@ hxon = { target = "demo" }
 		expectContains(winRel, "deps = msvc", "msvc AOT uses deps = msvc");
 		expectContains(winRel, "/STACK:8388608", "msvc AOT sets 8MiB stack");
 		expectContains(winRel, "/WHOLEARCHIVE:", "msvc exports uses /WHOLEARCHIVE");
+	}
+
+	/** Reads what `cmake/static-link` and CMake's file API leave, and links by it. */
+	static function testStaticLinkManifest(tmpRoot:String):Void {
+		var tree = Paths.join([tmpRoot, "static-link"]),
+			archive = Paths.join([tree, "libio.a"]),
+			reply = Paths.join([tree, ".cmake", "api", "v1", "reply"]);
+		StaticLinkManifest.request(tree);
+		expect(HostFiles.exists(Paths.join([tree, ".cmake", "api", "v1", "query", "codemodel-v2"])), "file API query");
+		HostFiles.createDirectory(reply);
+		HostFiles.writeText(archive, "");
+		HostFiles.writeText(Paths.join([tree, "static-link-Release.tsv"]),
+			'compiler\tc\t/usr/bin/cc\ncompiler\tcxx\t/usr/bin/c++\nlibrary\tio\t$archive\t^io_\nsource\t/sdk/terminate.cpp\n');
+		HostFiles.writeText(Paths.join([reply, "index-1.json"]),
+			'{"reply":{"codemodel-v2":{"jsonFile":"model.json"}}}');
+		HostFiles.writeText(Paths.join([reply, "model.json"]),
+			'{"configurations":[{"name":"Release","targets":[{"name":"${StaticLinkManifest.PROBE}","jsonFile":"probe.json"}]}]}');
+		HostFiles.writeText(Paths.join([reply, "probe.json"]), '{"link":{"language":"CXX","commandFragments":['
+			+ '{"fragment":"-static-libstdc++","role":"flags"},{"fragment":"","role":"flags"},'
+			+ '{"fragment":"libio.a","role":"libraries"},{"fragment":"-lrt","role":"libraries"}]}}');
+		var manifest = StaticLinkManifest.read(tree);
+		expectEqual(manifest.cxx, "/usr/bin/c++", "C++ compiler");
+		expect(manifest.usesCxx, "C++ link");
+		expectEqual(manifest.entries[0].pattern ?? "", "^io_", "symbol pattern");
+		expectEqual(manifest.flags.join(" "), "-static-libstdc++", "link flags");
+		expectEqual(manifest.libraries.join(" "), '$archive -lrt', "libraries in link order, paths made whole");
+		expect(manifest.inputs.indexOf(archive) >= 0, "archive is a link input");
+
+		var cDir = Paths.join([tmpRoot, "gen-c"]),
+			linux = new Target(TargetOs.Linux, TargetArch.X64, TargetAbi.Gnu),
+			ninja = AotNinjaBuilder.generate({
+				sdk: Paths.join([tmpRoot, "fake-sdk"]),
+				target: linux,
+				cSourcesDir: cDir,
+				buildDir: Paths.join([tmpRoot, "aot-static"]),
+				outputExecutable: Paths.join([tmpRoot, "aot-static", "demo"]),
+				exports: false,
+				development: false,
+				compilerOverride: manifest.cc,
+				linkerOverride: manifest.cxx,
+				usesCxx: manifest.usesCxx,
+				extraSources: manifest.sources,
+				extraCompileFlags: ["-Os"],
+				extraLinkFlags: manifest.flags,
+				extraLinkArguments: manifest.libraries,
+				extraLinkInputs: manifest.inputs
+			});
+		expectContains(ninja, "linker = /usr/bin/c++", "the manifest's C++ driver links");
+		expectContains(ninja, "terminate.cpp.o: cxx /sdk/terminate.cpp", "C++ source compiled as C++");
+		expectContains(ninja, "-lrt", "system library linked");
+		expectContains(ninja, "-static-libstdc++", "link flag passed");
+		expectContains(ninja, "-Os", "extra compile flag");
+		expectNotContains(ninja, "cxxflags = -std=gnu11", "no C standard for C++");
+		expectContains(ninja, "libio.a", "archive linked and watched");
 	}
 
 	/**

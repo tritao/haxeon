@@ -337,6 +337,80 @@ class NativeCMakeProvider {
 	}
 
 	/**
+	 * Lowers the static libraries of the `native.cmake` packages in `packages` (those with `staticTargets`) for linking into a
+	 * console AOT executable: the project `cmake/static-link` in `tree` builds them, after `dependencies`, and leaves the link
+	 * manifest that `StaticLinkManifest.read` takes once the action `buildId` has run.
+	 */
+	public static function lowerStaticForAot(packages:Array<ResolvedPackage>, tree:String, context:LoweringContext,
+			dependencies:Array<ActionId>):{
+				actions:Array<ExecutionAction>,
+				buildId:ActionId,
+				probe:String
+			} {
+		var target = context.environment.target,
+			sdk = context.compilerHome,
+			source = Paths.join([Sdk.cmakeDirectory(sdk), "static-link"]),
+			sources:Array<String> = [],
+			entries:Array<String> = [];
+		for (resolved in packages) {
+			var native = resolved.manifest.native,
+				cmake = native == null ? null : native.cmake;
+			if (cmake == null)
+				throw new InternalError('Package "${resolved.name}" has no native.cmake staticTargets');
+			var directory = Paths.normalize(Paths.join([resolved.root, cmake.source])),
+				libraries = [for (library => targetName in cmake.staticTargets) '$library=$targetName'];
+			std.Comparison.sort(libraries);
+			sources.push(directory);
+			entries.push([resolved.name, directory].concat(libraries).join("|"));
+		}
+		discardCacheOfOtherSource(tree, source);
+		StaticLinkManifest.request(tree);
+		var cmakeExe = CMakeToolchain.require(sdk),
+			ninja = ninjaAvailable(target, sdk),
+			invocation = CMakeInvocation.forTree(target, sdk, [context.environment.projectRoot].concat(sources), ninja,
+				true),
+			arguments = [
+				"-S",
+				source,
+				"-B",
+				tree,
+				"-DHaxeon_DIR=" + Sdk.cmakeDirectory(sdk),
+				"-DSTATIC_PACKAGES=" + entries.join(";"),
+				"-DCMAKE_BUILD_TYPE=Release",
+				CMakeInvocation.projectInclude(sdk)
+			].concat(invocation.generator).concat(invocation.toolchain),
+			key = context.environment.target.toString(),
+			configureId = new ActionId('native-cmake-static-configure:$key'),
+			buildId = new ActionId('native-cmake-static-build:$key'),
+			probe = Paths.join([
+				tree,
+				StaticLinkManifest.PROBE + (target.os == TargetOs.Windows ? ".exe" : "")
+			]),
+			inputs = [
+				Paths.join([source, "CMakeLists.txt"])
+			].concat([for (directory in sources) Paths.join([
+				directory,
+				"CMakeLists.txt"
+			])]);
+		invocation.discardCacheOfOtherToolchain(tree);
+		var configure = ExecutionAction.create(configureId, dependencies, inputs,
+			[Paths.join([tree, "CMakeCache.txt"])],
+			'Configure static native libraries', Process(cmakeExe, arguments, context.environment.projectRoot,
+			invocation.environment), new ActionFlags().orderOnly().local()),
+			build = ExecutionAction.create(buildId, [configureId], sources, [probe],
+				'Build static native libraries -> $tree', Process(cmakeExe, [
+					"--build",
+					tree,
+					"--config",
+					"Release",
+					"--target",
+					StaticLinkManifest.PROBE
+				], context.environment.projectRoot, invocation.environment),
+				new ActionFlags().delegated().local().jobserver(ninja));
+		return {actions: [configure, build], buildId: buildId, probe: probe};
+	}
+
+	/**
 	 * Configure arguments for the instrumented build flavor: `cmake/haxeon-instrument.cmake` compiles the sources in the
 	 * manifest's native scope with the compiler's function instrumentation (`/Gh /GH` on MSVC) and links the hooks
 	 * HashLink builds; on MSVC it also gives every module a PDB. Only MSVC x64 and Linux have native instrumentation;

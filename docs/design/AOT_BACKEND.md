@@ -331,11 +331,20 @@ package in `cmake/`). After `find_package(Haxeon)`,
     haxeon_add_c_executable(<target> SOURCES_DIR <dir> [DEVELOPMENT])
 
 (`cmake/sdk/HaxeonApp.cmake`) makes the executable from the C in `<dir>`: an app's release build through its runner
-(`haxeon_add_app`, [PROJECT_BUILDS.md](PROJECT_BUILDS.md)), and anything else through `cmake/aot`, a project of a few lines
-that takes the sources directory, the output and the mode on its command line (`haxeon dev aot`, `tests/aot`). The C compiler
-is CMake's choice (`CC`, `-DCMAKE_C_COMPILER`, a toolchain file for MinGW), as is the parallelism and the rebuild of only
+(`haxeon_add_app`, [PROJECT_BUILDS.md](PROJECT_BUILDS.md)), and by `tests/aot`. The C compiler
+there is CMake's choice (`CC`, `-DCMAKE_C_COMPILER`, a toolchain file for MinGW), as is the parallelism and the rebuild of only
 what changed; the SDK's target (`linux-x86_64-gnu`, `macos-arm64`, `windows-x86_64-msvc`, as `platform.Target` spells them)
 follows from the compiler, so a compiler of the other ABI finds no libraries.
+
+A console program's release build and `haxeon dev aot` build the same executable without CMake: `build.native.AotNinjaBuilder`
+writes a `build.ninja` with the flags and libraries of `haxeon_add_c_executable` (a test holds the two to the same words), and
+Ninja compiles what changed. In a checkout,
+
+    haxeon dev aot --entry=NAME --output=PATH [--release|--development] [--exports] [--toolchain=NAME] [--root=DIR]... [sources...]
+
+compiles a program to `PATH.c/` and builds `PATH` in `PATH.build/`; `--c-sources=DIR` builds C already written, as the native
+build does for `haxeon-cli-aot` (`cli.dev.AotProgram`). Its C compiler is `--toolchain`, else `CC`, else the platform's,
+and clang-cl for an SDK built with MSVC. A development build links with mold or lld on Linux where the compiler can.
 
 Neither compiler is preferred over CMake's choice, `CC=clang` picking the other. Measured on Linux x86-64 (GCC 13, Clang 18,
 2026-12-29) over the six programs of `benchmarks/cross-lang`, the geometric mean of the run times is the same: clang is
@@ -386,7 +395,7 @@ A program has only what it uses of the VM library (`libhl-aot`, about 1.8 MB) an
   of sections, so `hl_code_read_image` does not reach the module linker either.
 - **The functions of a package's static library.** The compile writes `natives.txt` beside the C (`CNativeList`): `c LIBRARY
   FUNCTION` for each C function a function of the program calls, directly or through the runtime's dispatch, or releases a
-  pointer with. `cmake/haxeon-static-symbols.cmake` lists those that the archive has, and no other, in the table that
+  pointer with. `build.native.NativeStaticSymbols` lists those that the archive has, and no other, in the table that
   `static_library.c` finds them in. It reads the archive's index, which GNU's `ar` and MSVC's `lib` write in one format, so
   Windows needs neither `nm` nor `dumpbin` (macOS's index is another, and is read with `nm`). `hlc_main.c` calls the generated
   `hlc_register_static_libraries` first: a call, as MSVC has no constructors in C and may drop what only an initializer refers to. `HAXEON_STATIC_SYMBOLS` keeps others that nothing in the program names (NativeKit's trace
@@ -397,8 +406,8 @@ A program has only what it uses of the VM library (`libhl-aot`, about 1.8 MB) an
   the executable has all of `libhl-aot` and exports it when `natives.txt` says that the program loads such a library
   (`hashlink LIBRARY`) or opens libraries by names it has at run time (`open`: `std.ffi`), and when the build puts native
   libraries beside it (`EXPORTS`, which `haxeon build` and `haxeon_add_app` pass). A plain C library that the program names
-  with `@library` and that is not the build's, such as the system's, does not call the VM and does not count; a build of
-  `cmake/aot` for one that does passes `-DEXPORTS=ON`.
+  with `@library` and that is not the build's, such as the system's, does not call the VM and does not count; `haxeon dev aot`
+  takes `--exports` for one that does.
 - **Debugging another process.** What calls `ptrace`, Windows' debug API or Mach's exception ports (`process_debug.c`, HashLink's
   `std/debug.c` and its `mdbg`) is in no `libhl-aot` but in `libhl-debug`, which every program links after its own objects and
   never whole. So it is only in a program that uses `runtime.ProcessDebug`, whose registrations `image.c` names, also when the
@@ -480,9 +489,9 @@ is no current executable, as the launcher then runs the CLI's bytecode
 executable yet. The executable is made by `haxeon dev aot [--toolchain=NAME]` (`tools.dev.AotBuild`): the native build (for the hlc SDK), `--target=hlc` of
 `tools.CompilerExecutable` in release mode (`ToolArtifacts.BUILD_MODE`) by the executable published before, current or
 not, and by the checkout's compiler built to bytecode only when there is none or it rejects the new sources, the C built
-through `cmake/aot` with the C compiler given (`CMAKE_C_COMPILER`), else CMake's, or clang-cl for an SDK built with MSVC, then
+with Ninja (`AotProgram.link`) by the C compiler given, else `CC` or the platform's, or clang-cl for an SDK built with MSVC, then
 the executable (and its PDB with MSVC) published by rename (`cmake/haxeon-replace.cmake`, so a running worker, or the running
-CLI, keeps its file) and the stamp written last. The C sources and CMake's build stay in `out/aot`, so a rebuild
+CLI, keeps its file) and the stamp written last. The C sources and Ninja's build stay in `out/aot`, so a rebuild
 compiles only the C files that changed. The previous executable starts at once and needs no bytecode build of the edited
 sources, so a rebuild after a one-line edit takes about 35 s instead of about 70 s; it emits the same C as the bytecode
 compiler (checked file by file), as a self-hosting compiler's previous version does. The hlc build links libhl statically, so the executable needs nothing beside it; the stack

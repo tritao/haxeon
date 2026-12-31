@@ -114,14 +114,18 @@ calling the same function, so a runner never carries start-up code an SDK update
   `HAXEON_MODULE`, and `haxeon_add_app` compiles it with the SDK's `haxeon_add_c_executable`, which adds the SDK's
   `hlc_main.c` and links the VM without the JIT (`Haxeon::aot`), through CMake and the user's toolchain, with the generated
   code's flags. The compiler rewrites only the C files whose text changed, so the runner recompiles only those. A release
-  build cannot be watched or patched live. That function is the only build of generated C: `haxeon dev aot`, the AOT
-  tests and a console program's release build call it too, through `cmake/aot` ([AOT_BACKEND.md](AOT_BACKEND.md),
-  Building the C).
-- **A console program's release build** has no runner, so the build graph itself configures the SDK's `cmake/aot` in
+  build cannot be watched or patched live. The AOT tests call that function too; `haxeon dev aot` and a
+  console program's release build make the same executable with Ninja alone (`build.native.AotNinjaBuilder`,
+  [AOT_BACKEND.md](AOT_BACKEND.md), Building the C).
+- **A console program's release build** has no runner, so the build graph itself writes a `build.ninja` in
   `build/<platform>/` and builds the executable into `build/<platform>/bin/`, the directory to ship (`ConsoleProgram`).
-  A package whose manifest names `staticTargets` (NativeKit without windows) is linked into it: `cmake/aot`
-  adds its CMake project, and generates the table of functions that calls by name find it through
-  (`native/runtime/static_library.h`) and the call that registers it when the program starts.
+  A package whose manifest names `staticTargets` (NativeKit without windows) is linked into it. A `native.hxon` package's
+  static targets are built with Ninja. Those of `native.cmake` packages are built by the SDK's `cmake/static-link` project,
+  which only builds libraries: the program takes its link from the link manifest that project leaves
+  (`build.native.StaticLinkManifest`: each library's archive and kept symbols, the compilers, and the link line CMake's file
+  API reports, with the archives they build on, system libraries, frameworks, flags and whether C++ links them). The build
+  generates the table of functions that calls by name find a linked library through (`native/runtime/static_library.h`) and
+  the call that registers it when the program starts.
   Its native packages are the ones the graph already built for the program; they are not built again in a second CMake
   graph, as an app's runner must so that it builds with `cmake` alone. One publish step copies their libraries beside the
   executable, which finds them through `$ORIGIN` (`@executable_path` on macOS, the executable's directory on Windows).

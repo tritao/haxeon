@@ -18,16 +18,25 @@ typedef AotNinjaOptions = {
 	final exports:Bool;
 	final development:Bool;
 	final ?compilerOverride:String;
+	/** The program that links, instead of the compiler or the C++ driver that goes with it. */
+	final ?linkerOverride:String;
 	final ?ccache:String;
 	final ?extraSources:Array<String>;
 	final ?extraStaticLibs:Array<String>;
 	final ?extraSysLibs:Array<String>;
 	final ?extraDefines:Array<String>;
+	/** Flags of every compile, after the builder's own, so they win. */
+	final ?extraCompileFlags:Array<String>;
+	/** Link flags, before the builder's own, and libraries, after the objects, each as a shell takes it. */
+	final ?extraLinkFlags:Array<String>;
+	final ?extraLinkArguments:Array<String>;
+	/** Files that `extraLinkArguments` name, whose change links again. */
+	final ?extraLinkInputs:Array<String>;
 	final ?usesCxx:Bool;
 }
 
 /**
- * Emits a stateless `build.ninja` for an ahead-of-time C executable (`--target=hlc`), matching `cmake/aot` and
+ * Emits a stateless `build.ninja` for an ahead-of-time C executable (`--target=hlc`), matching
  * `cmake/sdk/HaxeonApp.cmake` (`haxeon_add_c_executable`) without invoking CMake.
  */
 class AotNinjaBuilder {
@@ -65,9 +74,11 @@ class AotNinjaBuilder {
 			zigActive = options.compilerOverride == null && ZigToolchain.isRequestedByEnv(),
 			cc = NativeCompilerSpec.resolveCompiler(options.compilerOverride, target, sdk, zigActive),
 			usesCxx = options.usesCxx == true,
-			linker = usesCxx
-				&& !NativeCompilerSpec.isMsvcCompiler(cc)
-				? NativeCompilerSpec.resolveCxxLinker(cc, target, sdk, zigActive) : cc,
+			extraSources = [for (extra in options.extraSources ?? []) Paths.normalize(extra)],
+			cxxSources = extraSources.any(source -> source.endsWith(".cpp")),
+			cxx = (usesCxx || cxxSources) && !NativeCompilerSpec.isMsvcCompiler(cc)
+				? options.linkerOverride ?? NativeCompilerSpec.resolveCxxLinker(cc, target, sdk, zigActive) : cc,
+			linker = usesCxx ? cxx : cc,
 			isMsvc = NativeCompilerSpec.targetsMsvc(target, zigActive) && NativeCompilerSpec.isMsvcCompiler(cc),
 			isClangCl = isMsvc && cc.toLowerCase().contains("clang-cl"),
 			isClang = isMsvc ? isClangCl : zigActive || NativeCompilerSpec.isClangCompiler(cc),
@@ -91,12 +102,17 @@ class AotNinjaBuilder {
 		ninja.variable("cc", NinjaWriter.shellArg(cc, isMsvc));
 		if (!isMsvc)
 			ninja.variable("linker", NinjaWriter.shellArg(linker, false));
+		if (cxxSources)
+			ninja.variable("cxx", NinjaWriter.shellArg(cxx, isMsvc));
 		ninja.blank();
 
 		var objcopy = target.os == TargetOs.Linux && !options.development
 			? NativeCompilerSpec.resolveObjcopy(sdk, zigActive) : null;
 		NativeCompilerSpec.compileRule(ninja, "cc", "cc", "cflags", "CC", isMsvc,
 			NativeCompilerSpec.ccachePrefix(options.ccache, isMsvc));
+		if (cxxSources)
+			NativeCompilerSpec.compileRule(ninja, "cxx", "cxx", "cxxflags", "CXX", isMsvc,
+				NativeCompilerSpec.ccachePrefix(options.ccache, isMsvc));
 		if (isMsvc)
 			NativeCompilerSpec.msvcLinkRule(ninja, "link_exe", "/OUT:$out");
 		else {
@@ -107,9 +123,12 @@ class AotNinjaBuilder {
 		}
 
 		var cFlags = buildCompileFlags(cSourcesDir, sdkInclude, target, options.development, isMsvc, isClang,
-			options.extraDefines),
+			options.extraDefines)
+			.concat([for (flag in options.extraCompileFlags ?? []) NinjaWriter.shellArg(flag, isMsvc)]),
 			cFlagsStr = cFlags.join(" "),
-			extraSources = options.extraSources ?? [],
+			// The same flags but for the C standard.
+			cxxFlagsStr = cFlags.filter(flag -> !flag.startsWith("-std=") && flag != "/std:c11"
+				&& flag != "/experimental:c11atomics").join(" "),
 			allSources = cSources.concat([
 				Paths.join([sdkSrc, "haxeon_app.c"]),
 				Paths.join([sdkSrc, "hlc_main.c"])
@@ -118,7 +137,7 @@ class AotNinjaBuilder {
 			allSources.push(Paths.join([sdkSrc, "hlc_stack.c"]));
 		var sdkEnd = allSources.length;
 		for (extra in extraSources)
-			allSources.push(Paths.normalize(extra));
+			allSources.push(extra);
 
 		var objects:Array<String> = [];
 		for (index in 0...allSources.length) {
@@ -127,7 +146,10 @@ class AotNinjaBuilder {
 				prefix = index < cSources.length ? "gen" : (index < sdkEnd ? "sdk" : "static"),
 				obj = Paths.join([buildDir, "obj", prefix, stem + objSuffix]);
 			objects.push(obj);
-			ninja.build([obj], "cc", [src], null, [{name: "cflags", value: cFlagsStr}]);
+			if (src.endsWith(".cpp"))
+				ninja.build([obj], "cxx", [src], null, [{name: "cxxflags", value: cxxFlagsStr}]);
+			else
+				ninja.build([obj], "cc", [src], null, [{name: "cflags", value: cFlagsStr}]);
 		}
 
 		var extraStaticLibs = [for (lib in options.extraStaticLibs ?? []) Paths.normalize(lib)],
@@ -136,10 +158,21 @@ class AotNinjaBuilder {
 			implicitDeps.push(hlStack);
 		if (hasFfi)
 			implicitDeps.push(hlFfi);
+		for (input in options.extraLinkInputs ?? []) {
+			var path = Paths.normalize(input);
+			if (implicitDeps.indexOf(path) < 0)
+				implicitDeps.push(path);
+		}
 
-		var linkFlags = buildLinkFlags(target, exports, options.development, isMsvc),
-			libs = buildLinkLibs(target, exports, options.development, isMsvc, hlDebug, hlAot, hlStack,
-				hasFfi ? hlFfi : null, extraStaticLibs, options.extraSysLibs ?? []);
+		var linkFlags = [for (flag in options.extraLinkFlags ?? []) NinjaWriter.escapeDollar(flag)]
+			.concat(buildLinkFlags(target, exports, options.development, isMsvc));
+		if (options.development && target.os == TargetOs.Linux && !isMsvc && !zigActive) {
+			var fast = NativeCompilerSpec.fastLinkerFlag(cc);
+			if (fast != null)
+				linkFlags.push(fast);
+		}
+		var libs = buildLinkLibs(target, exports, options.development, isMsvc, hlDebug, hlAot, hlStack,
+			hasFfi ? hlFfi : null, extraStaticLibs, options.extraLinkArguments ?? [], options.extraSysLibs ?? []);
 
 		ninja.blank();
 		ninja.build([output], "link_exe", objects, implicitDeps, [
@@ -206,10 +239,12 @@ class AotNinjaBuilder {
 
 	static function buildLinkLibs(target:Target, exports:Bool, development:Bool, isMsvc:Bool, hlDebug:String,
 			hlAot:String, hlStack:String, hlFfi:Null<String>, extraStaticLibs:Array<String>,
-			extraSysLibs:Array<String>):Array<String> {
+			extraLinkArguments:Array<String>, extraSysLibs:Array<String>):Array<String> {
 		var libs:Array<String> = [];
 		for (archive in extraStaticLibs)
 			libs.push(NinjaWriter.shellArg(archive, isMsvc));
+		for (argument in extraLinkArguments)
+			libs.push(NinjaWriter.escapeDollar(argument));
 		if (!development)
 			libs.push(NinjaWriter.shellArg(hlStack, isMsvc));
 		libs.push(NinjaWriter.shellArg(hlDebug, isMsvc));

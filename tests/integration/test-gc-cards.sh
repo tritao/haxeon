@@ -43,17 +43,8 @@ for family in all OSetField OSetArray OSetRef std/array std/maps std/obj runtime
 	fi
 done
 # Compiled ahead of time, the program's stores take the barrier too, as the family `aot`.
-root_dir=$root
-source "$root/scripts/lib/haxeon-compiler.sh"
-ninja=ninja
-for pinned in "$root/.tools/ninja/ninja" "$root/.tools/ninja/ninja.exe"; do
-	if [[ -x $pinned ]]; then ninja=$pinned; fi
-done
-(cd "$root" && haxeon_compile --target=hlc --build-mode=release --output="$work/aot/main" --entry=Main \
-	--root=tests/fixtures/gc-card-stores --root=stdlib tests/fixtures/gc-card-stores/Main.hx) >"$work/aot.log" 2>&1 &&
-	cmake -S "$root/cmake/aot" -B "$work/aot/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" \
-		-DHaxeon_DIR="${HAXEON_SDK:-$root/out/sdk}/cmake" -DC_SOURCES="$work/aot/main.c" -DOUTPUT="$work/aot/main" \
-		-DDEVELOPMENT=OFF >>"$work/aot.log" 2>&1 && cmake --build "$work/aot/build" >>"$work/aot.log" 2>&1 ||
+(cd "$root" && "$root/scripts/haxeon" dev aot --output="$work/aot/main" --entry=Main \
+	--root=tests/fixtures/gc-card-stores --root=stdlib tests/fixtures/gc-card-stores/Main.hx) >"$work/aot.log" 2>&1 ||
 	{ cat "$work/aot.log" >&2; exit 1; }
 for family in none aot; do
 	status=0

@@ -1,6 +1,6 @@
 # Building with Haxeon's SDK (docs/design/PROJECT_BUILDS.md, SDK_LAYOUT.md): haxeon_add_app, which an app's runner's
 # CMakeLists.txt calls after the generated fragment and find_package(Haxeon), and haxeon_add_c_executable, an executable from
-# the C of a program compiled ahead of time, which haxeon_add_app uses for a release build and cmake/aot for any other.
+# the C of a program compiled ahead of time, which haxeon_add_app uses for a release build.
 #
 #   haxeon_add_app(<target> [MODULE <path.hl>] [NATIVE_TARGETS <target>...])
 #

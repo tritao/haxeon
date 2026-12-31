@@ -7,8 +7,7 @@ import std.regex.Regex;
 import std.text.StringBuilder;
 
 /**
- * Generates C symbol-registration glue for static libraries linked into an AOT executable (`--target=hlc`),
- * replacing `cmake/haxeon-static-symbols.cmake` without invoking CMake.
+ * Generates C symbol-registration glue for static libraries linked into an AOT executable (`--target=hlc`).
  *
  * Reads GNU `ar` / MSVC `lib` archive symbol indices (`!<arch>\n/ ` or `/SYM64/`) directly from bytes, and falls
  * back to `nm -g` on macOS Mach-O archives.

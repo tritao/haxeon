@@ -266,16 +266,16 @@ endforeach()
 file(CONFIGURE OUTPUT "${HAXEON_SDK_DIR}/registry/index.json" CONTENT "${_registry_index}\n")
 set(_sdk_lib "${HAXEON_SDK_DIR}/lib/${_sdk_target}")
 # The SDK's cmake/: its CMake package, the scripts native packages' CMake builds include or run
-# (build.native.NativeCMakeProvider, NativeCache), the toolchain installers, and the project for a program compiled ahead of time
-# without a runner (aot/), which a console program's release build uses. The launcher's haxeon-command brings an edit to them along.
+# (build.native.NativeCMakeProvider, NativeCache), the toolchain installers, and the project of the static libraries a
+# console program's release build links (static-link/). The launcher's haxeon-command brings an edit to them along.
 set(_sdk_cmake_files)
 set(_cmake_sources HaxeonConfig.cmake HaxeonTarget.cmake HaxeonApp.cmake HaxeonWebHost.cmake haxeon_web_host.c)
 list(TRANSFORM _cmake_sources PREPEND "${CMAKE_SOURCE_DIR}/cmake/sdk/")
-foreach(_script IN ITEMS native frame-pointers instrument locked publish static-symbols real-path android-toolchain zig-toolchain)
+foreach(_script IN ITEMS native frame-pointers instrument locked publish real-path android-toolchain zig-toolchain)
   list(APPEND _cmake_sources "${CMAKE_SOURCE_DIR}/cmake/haxeon-${_script}.cmake")
 endforeach()
 haxeon_stage(_sdk_cmake_files "${HAXEON_SDK_DIR}/cmake" ${_cmake_sources} "${_sdk_generated}/HaxeonConfigVersion.cmake")
-haxeon_stage(_sdk_cmake_files "${HAXEON_SDK_DIR}/cmake/aot" "${CMAKE_SOURCE_DIR}/cmake/aot/CMakeLists.txt")
+haxeon_stage(_sdk_cmake_files "${HAXEON_SDK_DIR}/cmake/static-link" "${CMAKE_SOURCE_DIR}/cmake/static-link/CMakeLists.txt")
 if(EXISTS "${CMAKE_SOURCE_DIR}/vendor/nativekit/modules/gpu/tools/CMakeLists.txt" AND NOT CMAKE_CROSSCOMPILING)
   add_subdirectory(vendor/nativekit/modules/gpu/tools shader-tools)
   set(_shader_tool "${HAXEON_HASHLINK_OUTPUT_DIR}/nkgpu-shaders${CMAKE_EXECUTABLE_SUFFIX}")
@@ -394,8 +394,8 @@ add_custom_command(OUTPUT "${HAXEON_CLI_BYTECODE}"
 # The CLI alone built ahead of time, bin/haxeon-cli-aot: it starts several times faster than the VM compiles the bytecode, and
 # in a third of the time of haxeon-aot, which holds the compiler too (build.AotCompiler). native/haxeon_main.c runs it while it is
 # no older than the bytecode. haxeon-native builds it; haxeon-command, which every launch brings up to date, does not, so an
-# edit waits for no C compiler. It is compiled to C and built by cmake/aot with the SDK's CMake package, as `haxeon dev aot`
-# builds haxeon-aot.
+# edit waits for no C compiler. It is compiled to C, which the CLI's bytecode then builds (`haxeon dev aot --c-sources`,
+# cli.dev.AotProgram), as `haxeon dev aot` builds haxeon-aot.
 if(NOT CMAKE_CROSSCOMPILING)
   set(_haxeon_cli_aot_default ON)
 else()
@@ -406,47 +406,37 @@ if(HAXEON_CLI_AOT)
   set(_cli_aot_dir "${CMAKE_BINARY_DIR}/cli-aot")
   set(HAXEON_CLI_AOT_EXECUTABLE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli-aot${CMAKE_EXECUTABLE_SUFFIX}")
   set(_cli_aot_built "${_cli_aot_dir}/haxeon-cli-aot${CMAKE_EXECUTABLE_SUFFIX}")
-  set(_cli_aot_configure -G "${CMAKE_GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
-    "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}" "-DHaxeon_DIR=${HAXEON_SDK_DIR}/cmake"
-    "-DC_SOURCES=${_cli_aot_dir}/haxeon-cli-aot.c" "-DOUTPUT=${_cli_aot_dir}/haxeon-cli-aot")
-  # One configuration, whatever the generator: a single-config one takes the type, a multi-config one --config below.
-  list(APPEND _cli_aot_configure -DCMAKE_BUILD_TYPE=Release)
-  if(CMAKE_GENERATOR_PLATFORM)
-    list(APPEND _cli_aot_configure -A "${CMAKE_GENERATOR_PLATFORM}")
+  set(_cli_aot_environment "HAXEON_SDK=${HAXEON_SDK_DIR}")
+  if(CMAKE_GENERATOR MATCHES "Ninja")
+    list(APPEND _cli_aot_environment "HAXEON_NINJA=${CMAKE_MAKE_PROGRAM}")
   endif()
-  if(CMAKE_GENERATOR_TOOLSET)
-    list(APPEND _cli_aot_configure -T "${CMAKE_GENERATOR_TOOLSET}")
-  endif()
+  set(_cli_aot_link dev aot "--c-sources=${_cli_aot_dir}/haxeon-cli-aot.c" "--output=${_cli_aot_dir}/haxeon-cli-aot"
+    "--build-dir=${_cli_aot_dir}/build" "--target=${_sdk_target}" "--toolchain=${CMAKE_C_COMPILER}")
   # For size: -Os takes a third off haxeon-cli-aot and leaves startup and stack traces as -O2 has them; lint, the CLI's
   # most CPU-bound command, takes about 15% more. MSVC keeps /O2.
   if(NOT MSVC)
-    list(APPEND _cli_aot_configure -DC_OPTIONS=-Os)
+    list(APPEND _cli_aot_link --c-flag=-Os)
   endif()
   # MSVC's stack traces read the PDB beside the executable. Match the outer build's CRT (Debug preset uses /MDd).
   set(_cli_aot_publish_pdb)
   if(MSVC)
-    list(APPEND _cli_aot_configure
-      "-DCMAKE_MSVC_RUNTIME_LIBRARY=$<IF:$<CONFIG:Debug>,MultiThreadedDebugDLL,MultiThreadedDLL>")
+    list(APPEND _cli_aot_link "--c-flag=$<IF:$<CONFIG:Debug>,/MDd,/MD>")
     set(_cli_aot_publish_pdb COMMAND "${CMAKE_COMMAND}" "-DFROM=${_cli_aot_dir}/haxeon-cli-aot.pdb"
       "-DTO=${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli-aot.pdb" -P "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake")
   endif()
-  if(CMAKE_C_COMPILER_LAUNCHER)
-    list(APPEND _cli_aot_configure "-DCMAKE_C_COMPILER_LAUNCHER=${CMAKE_C_COMPILER_LAUNCHER}")
-  endif()
-  if(CMAKE_OSX_ARCHITECTURES)
-    list(APPEND _cli_aot_configure "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
-  endif()
-  # The bytecode is an input only so that it is published first: the launcher compares their times.
+  foreach(_architecture IN LISTS CMAKE_OSX_ARCHITECTURES)
+    list(APPEND _cli_aot_link --c-flag=-arch "--c-flag=${_architecture}" --link-flag=-arch "--link-flag=${_architecture}")
+  endforeach()
+  # The bytecode runs the link, and is published first: the launcher compares their times.
   add_custom_command(OUTPUT "${HAXEON_CLI_AOT_EXECUTABLE}"
     COMMAND ${_haxeon_cli_compile} --target=hlc "--output=${_cli_aot_dir}/haxeon-cli-aot"
-    COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}/cmake/aot" -B "${_cli_aot_dir}/build" ${_cli_aot_configure}
-    COMMAND "${CMAKE_COMMAND}" --build "${_cli_aot_dir}/build" --config Release
+    COMMAND "${CMAKE_COMMAND}" -E env ${_cli_aot_environment} "$<TARGET_FILE:hl>" "${HAXEON_CLI_BYTECODE}" ${_cli_aot_link}
     ${_cli_aot_publish_pdb}
     COMMAND "${CMAKE_COMMAND}" "-DFROM=${_cli_aot_built}" "-DTO=${HAXEON_CLI_AOT_EXECUTABLE}"
       -P "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
     COMMAND "${CMAKE_COMMAND}" -E touch "${HAXEON_CLI_AOT_EXECUTABLE}"
     DEPENDS ${_haxeon_cli_inputs} "${HAXEON_CLI_BYTECODE}" ${_sdk_files} ${_sdk_cmake_files}
-      "${CMAKE_SOURCE_DIR}/cmake/aot/CMakeLists.txt" "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
+      "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     COMMENT "Building the Haxeon CLI ahead of time"
     USES_TERMINAL

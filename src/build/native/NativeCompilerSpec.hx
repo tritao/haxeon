@@ -122,6 +122,18 @@ class NativeCompilerSpec {
 	static function compilerName(cc:String):String
 		return Paths.withoutExtension(Paths.withoutDirectory(cc)).toLowerCase();
 
+	/**
+	 * `-fuse-ld` for mold or lld where `cc` can link with one, or null. A development build links the whole program again
+	 * after every edit, which GNU ld takes most of that time to do; a release build keeps the compiler's own linker, whose
+	 * executables are the smallest.
+	 */
+	public static function fastLinkerFlag(cc:String):Null<String> {
+		for (linker in ["mold", "lld"])
+			if (HostCommand.text(cc, ['-fuse-ld=$linker', "-Wl,--version"]) != null)
+				return '-fuse-ld=$linker';
+		return null;
+	}
+
 	/** An `objcopy` that runs on this host, or null without one. */
 	public static function resolveObjcopy(sdk:String, zigActive:Bool):Null<String> {
 		if (zigActive) {

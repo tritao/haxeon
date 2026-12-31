@@ -162,7 +162,7 @@ extern haxeon_native_static_library *haxeon_native_static_named( const char *nam
 extern void *haxeon_native_static_symbol_named( const haxeon_native_static_library *library, const char *name );
 
 #ifdef HLC_STATIC_LIBRARIES
-/* Registers each of them: cmake/aot generates it. A call and not a constructor, so no linker can drop a library's table. */
+/* Registers each of them: `haxeon build` generates it. A call and not a constructor, so no linker can drop a library's table. */
 void hlc_register_static_libraries( void );
 #endif
 

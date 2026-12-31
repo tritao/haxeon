@@ -16,7 +16,6 @@ import platform.Target.TargetAbi;
 import platform.Target.TargetOs;
 import project.ResolvedPackage;
 import project.ResolvedProject;
-import project.Sdk;
 import std.regex.Regex;
 
 /**
@@ -52,7 +51,7 @@ class ConsoleProgram {
 				var resolved = project.packages.get(dependency);
 				dependency == name || (resolved != null && buildsOn(resolved, name));
 			});
-		var candidates = [for (resolved in packages) {
+		return [for (resolved in packages) {
 			var native = resolved.manifest.native,
 				cmake = native == null ? null : native.cmake,
 				hxon = native == null ? null : native.hxon,
@@ -63,40 +62,12 @@ class ConsoleProgram {
 				&& buildsOn(user, resolved.name)))
 				resolved;
 		}];
-		var hasCMakeStatic = candidates.any(resolved -> resolved.manifest.native != null
-			&& resolved.manifest.native.cmake != null
-			&& resolved.manifest.native.cmake.staticTargets.keys().hasNext());
-		if (hasCMakeStatic)
-			return [
-				for (resolved in candidates)
-					if (resolved.manifest.native != null && resolved.manifest.native.cmake != null
-					&& resolved.manifest.native.cmake.staticTargets.keys().hasNext())
-					resolved
-			];
-		return candidates;
-	}
-
-	/** `packages` as the `STATIC_PACKAGES` of `cmake/aot`. */
-	static function staticPackages(packages:Array<ResolvedPackage>):String {
-		var entries:Array<String> = [];
-		for (resolved in packages) {
-			var native = resolved.manifest.native,
-				cmake = native == null ? null : native.cmake;
-			if (cmake == null)
-				continue;
-			var libraries = [for (library => target in cmake.staticTargets) '$library=$target'];
-			std.Comparison.sort(libraries);
-			entries.push([
-				resolved.name,
-				Paths.normalize(Paths.join([resolved.root, cmake.source]))
-			].concat(libraries).join("|"));
-		}
-		return entries.join(";");
 	}
 
 	/**
-	 * Configures the SDK's `cmake/aot` project for the C the compiler writes at `module`, builds the executable, and publishes
-	 * the shared libraries that the actions of `executable`'s native dependencies produced beside it.
+	 * Builds the executable from the C the compiler writes at `module` with Ninja (`AotNinjaBuilder`), after the static
+	 * libraries linked into it, and publishes the shared libraries that the actions of `executable`'s native dependencies
+	 * produced beside it.
 	 */
 	public static function lower(executable:Artifact, module:String, buildDirectory:String, context:LoweringContext,
 			lowered:Array<ExecutionAction>, artifactActions:Map<String, Array<ActionId>>,
@@ -106,8 +77,6 @@ class ConsoleProgram {
 			throw new InternalError("A console program's release build needs its project");
 		var target = context.environment.target,
 			sdk = context.compilerHome,
-			cmake = Sdk.cmakeDirectory(sdk),
-			source = Paths.join([cmake, "aot"]),
 			tree = directory(buildDirectory, target),
 			output = executablePath(buildDirectory, target, project.rootPackage.name),
 			shipped = Paths.directory(output),
@@ -153,145 +122,143 @@ class ConsoleProgram {
 				() -> NativeFileOps.publishLibraries(from, shipped)),
 				new ActionFlags().delegated().local());
 		var linked = linkedPackages(project, target),
-			hasCMakeStatic = linked.any(resolved -> resolved.manifest.native != null
-				&& resolved.manifest.native.cmake != null
-				&& resolved.manifest.native.cmake.staticTargets.keys().hasNext());
-		if (!hasCMakeStatic) {
-			if (target.os == TargetOs.Windows && target.abi == TargetAbi.Msvc && !ZigToolchain.isRequestedByEnv()
-				&& HostSystem.isWindows())
-				MsvcEnvironment.ensure(target.arch);
-			var ninjaExe = NinjaToolchain.require(sdk),
-				ccache = NativeCompilerCache.executable(sdk),
-				buildEnv = NativeCompilerCache.environment(ccache, [context.environment.projectRoot, module + ".c"]),
-				ninjaFile = Paths.join([tree, "build.ninja"]),
-				exports = libraries.length > 0,
-				staticActions:Array<ExecutionAction> = [],
-				staticEntries:Array<NativeHxonStaticEntry> = [],
-				staticDir = Paths.join([tree, "static"]);
-			for (resolved in linked) {
-				var loweredStatic = NativeHxonProvider.lowerStaticForAot(resolved, staticDir, context, hxonExports);
-				staticActions = staticActions.concat(loweredStatic.actions);
-				staticEntries = staticEntries.concat(loweredStatic.entries);
-			}
-			var configureDeps = moduleActions.concat([for (entry in staticEntries) entry.actionId]),
-				configureInputs = [module + ".c"].concat([for (entry in staticEntries) entry.archivePath]),
-				configure = ExecutionAction.create(configureId, configureDeps, configureInputs, [ninjaFile],
-					'Generate Ninja build for console program ${project.rootPackage.name}',
-					InProcess(["aot-ninja-configure", tree, module + ".c", output], () -> {
-						var extraSources:Array<String> = [],
-							extraStaticLibs:Array<String> = [],
-							extraSysLibs:Array<String> = [],
-							extraDefines:Array<String> = [],
-							usesCxx = false;
-						if (staticEntries.length > 0) {
-							HostFiles.createDirectory(staticDir);
-							var nativesPath = Paths.join([module + ".c", "natives.txt"]),
-								nativesTxt = HostFiles.exists(nativesPath) ? HostFiles.readText(nativesPath) : null,
-								isMac = target.os == TargetOs.MacOS,
-								registeredLibs:Array<String> = [];
-							for (entry in staticEntries) {
-								var allSymbols = NativeStaticSymbols.readArchiveSymbols(entry.archivePath, isMac),
-									kept = NativeStaticSymbols.filterSymbols(allSymbols, entry.library, nativesTxt,
-										entry.staticSymbols),
-									symbolsPath = Paths.join([staticDir, '${entry.library}-symbols.c']),
-									symbolsText = NativeStaticSymbols.renderLibrarySymbolsC(entry.library, kept);
-								if (!HostFiles.exists(symbolsPath) || HostFiles.readText(symbolsPath) != symbolsText)
-									HostFiles.writeText(symbolsPath, symbolsText);
-								extraSources.push(symbolsPath);
-								extraStaticLibs.push(entry.archivePath);
-								registeredLibs.push(entry.library);
-								if (entry.usesCxx)
-									usesCxx = true;
-								for (sysLib in entry.sysLibs)
-									if (extraSysLibs.indexOf(sysLib) < 0)
-										extraSysLibs.push(sysLib);
-							}
-							var registryPath = Paths.join([staticDir, "static_libraries.c"]),
-								registryText = NativeStaticSymbols.renderRegistryC(registeredLibs);
-							if (!HostFiles.exists(registryPath) || HostFiles.readText(registryPath) != registryText)
-								HostFiles.writeText(registryPath, registryText);
-							extraSources.push(registryPath);
-							extraDefines.push("HLC_STATIC_LIBRARIES");
-						}
-						AotNinjaBuilder.writeBuildFile({
-							sdk: sdk,
-							target: target,
-							cSourcesDir: module + ".c",
-							buildDir: tree,
-							outputExecutable: output,
-							exports: exports,
-							development: false,
-							ccache: ccache,
-							extraSources: extraSources,
-							extraStaticLibs: extraStaticLibs,
-							extraSysLibs: extraSysLibs,
-							extraDefines: extraDefines,
-							usesCxx: usesCxx
-						});
-						return true;
-					}),
-						new ActionFlags().delegated().local()),
-						build = ExecutionAction.create(buildId, [configureId].concat(configureDeps),
-						[
-							ninjaFile,
-							module + ".c"
-						].concat([for (entry in staticEntries) entry.archivePath]),
-						[output], 'Build console program -> $output',
-						Process(ninjaExe, [
-							"-C",
-							tree,
-							output
-						], context.environment.projectRoot, buildEnv),
-						new ActionFlags().delegated().local().jobserver(NinjaToolchain.supportsJobserver(ninjaExe)));
-			artifactActions.set(key, [buildId, shipId]);
-			return staticActions.concat([configure, build, ship]);
+			cmakeLinked = linked.filter(resolved -> resolved.manifest.native != null
+				&& resolved.manifest.native.cmake != null),
+			hxonLinked = linked.filter(resolved -> resolved.manifest.native != null
+				&& resolved.manifest.native.hxon != null);
+		if (target.os == TargetOs.Windows && target.abi == TargetAbi.Msvc && !ZigToolchain.isRequestedByEnv()
+			&& HostSystem.isWindows())
+			MsvcEnvironment.ensure(target.arch);
+		var ninjaExe = NinjaToolchain.require(sdk),
+			ccache = NativeCompilerCache.executable(sdk),
+			buildEnv = NativeCompilerCache.environment(ccache, [context.environment.projectRoot, module + ".c"]),
+			ninjaFile = Paths.join([tree, "build.ninja"]),
+			exports = libraries.length > 0,
+			staticActions:Array<ExecutionAction> = [],
+			staticEntries:Array<NativeHxonStaticEntry> = [],
+			staticDir = Paths.join([tree, "static"]),
+			cmakeTree = Paths.join([staticDir, "cmake"]),
+			staticIds:Array<ActionId> = [],
+			staticFiles:Array<String> = [];
+		for (resolved in hxonLinked) {
+			var loweredStatic = NativeHxonProvider.lowerStaticForAot(resolved, staticDir, context, hxonExports);
+			staticActions = staticActions.concat(loweredStatic.actions);
+			staticEntries = staticEntries.concat(loweredStatic.entries);
 		}
-		// Static CMake packages (e.g. nativekit_io) still use cmake/aot.
-		NativeCMakeProvider.discardCacheOfOtherSource(tree, source);
-		var cmakeExe = CMakeToolchain.require(sdk),
-			linkedSources = [
-				for (resolved in linked)
-					if (resolved.manifest.native != null && resolved.manifest.native.cmake != null)
-					Paths.join([resolved.root, resolved.manifest.native.cmake.source])
-			],
-			ninja = NativeCMakeProvider.ninjaAvailable(target, sdk),
-			// The program is C; the packages linked into it have C++.
-			invocation = CMakeInvocation.forTree(target, sdk, [context.environment.projectRoot].concat(linkedSources),
-				ninja, true),
-			configureArguments = [
-				"-S",
-				source,
-				"-B",
-				tree,
-				"-DHaxeon_DIR=" + cmake,
-				"-DC_SOURCES=" + module + ".c",
-				"-DOUTPUT=" + Paths.join([shipped, project.rootPackage.name]),
-				// The libraries beside it may be HashLink libraries, which find the VM's functions in the executable.
-				"-DEXPORTS=" + (libraries.length == 0 ? "OFF" : "ON"),
-				"-DSTATIC_PACKAGES=" + staticPackages(linked),
-				"-DCMAKE_BUILD_TYPE=Release",
-				CMakeInvocation.projectInclude(sdk)
-			].concat(invocation.generator).concat(invocation.toolchain),
-			configure = new ExecutionAction(configureId, moduleActions, [
-				Paths.join([source, "CMakeLists.txt"]),
-				Paths.join([cmake, "HaxeonConfig.cmake"]),
-				Paths.join([cmake, "HaxeonTarget.cmake"]),
-				Paths.join([cmake, "HaxeonApp.cmake"])
-			].concat([for (directory in linkedSources) Paths.join([
-				directory,
-				"CMakeLists.txt"
-			])]), [Paths.join([
-				tree,
-				"CMakeCache.txt"
-			])], 'Configure console program ${project.rootPackage.name}',
-				Process(cmakeExe, configureArguments, context.environment.projectRoot, invocation.environment), false,
-				false, false, null, false),
-			build = new ExecutionAction(buildId, [configureId].concat(moduleActions), [module + ".c"], [output],
-				'Build console program -> $output',
-				Process(cmakeExe, ["--build", tree], context.environment.projectRoot, invocation.environment),
-				true, true, ninja, null, false);
+		for (entry in staticEntries) {
+			staticIds.push(entry.actionId);
+			staticFiles.push(entry.archivePath);
+		}
+		if (cmakeLinked.length > 0) {
+			// After the module: the compile writes natives.txt, and a failed one builds no libraries.
+			var loweredCMake = NativeCMakeProvider.lowerStaticForAot(cmakeLinked, cmakeTree, context, moduleActions);
+			staticActions = staticActions.concat(loweredCMake.actions);
+			staticIds.push(loweredCMake.buildId);
+			staticFiles.push(loweredCMake.probe);
+		}
+		var configureDeps = moduleActions.concat(staticIds),
+			configure = ExecutionAction.create(configureId, configureDeps, [module + ".c"].concat(staticFiles),
+				[ninjaFile],
+				'Generate Ninja build for console program ${project.rootPackage.name}',
+				InProcess(["aot-ninja-configure", tree, module + ".c", output], () -> {
+					var statics = new StaticInputs(module + ".c", staticDir, target.os == TargetOs.MacOS),
+						cmake = cmakeLinked.length == 0 ? null : StaticLinkManifest.read(cmakeTree);
+					for (entry in staticEntries) {
+						statics.register(entry.library, entry.archivePath, entry.staticSymbols);
+						statics.archives.push(entry.archivePath);
+						statics.usesCxx = statics.usesCxx || entry.usesCxx;
+						for (sysLib in entry.sysLibs)
+							if (statics.sysLibs.indexOf(sysLib) < 0)
+								statics.sysLibs.push(sysLib);
+					}
+					if (cmake != null) {
+						// The archives are among the manifest's link arguments, in the order they link in.
+						for (entry in cmake.entries)
+							statics.register(entry.library, entry.archive, entry.pattern);
+						for (extra in cmake.sources)
+							statics.sources.push(extra);
+						statics.usesCxx = statics.usesCxx || cmake.usesCxx;
+					}
+					statics.writeRegistry();
+					AotNinjaBuilder.writeBuildFile({
+						sdk: sdk,
+						target: target,
+						cSourcesDir: module + ".c",
+						buildDir: tree,
+						outputExecutable: output,
+						exports: exports,
+						development: false,
+						// The libraries and the program are built with the same compilers.
+						compilerOverride: cmake == null ? null : cmake.cc,
+						linkerOverride: cmake == null || !statics.usesCxx ? null : cmake.cxx,
+						ccache: ccache,
+						extraSources: statics.sources,
+						extraStaticLibs: statics.archives,
+						extraSysLibs: statics.sysLibs,
+						extraDefines: statics.defines,
+						extraLinkFlags: cmake == null ? [] : cmake.flags,
+						extraLinkArguments: cmake == null ? [] : cmake.libraries,
+						extraLinkInputs: cmake == null ? [] : cmake.inputs,
+						usesCxx: statics.usesCxx
+					});
+					return true;
+				}), new ActionFlags().delegated().local()),
+					build = ExecutionAction.create(buildId, [configureId].concat(configureDeps),
+					[
+						ninjaFile,
+						module + ".c"
+					].concat(staticFiles), [output], 'Build console program -> $output',
+					Process(ninjaExe, [
+						"-C",
+						tree,
+						output
+					], context.environment.projectRoot, buildEnv),
+					new ActionFlags().delegated().local().jobserver(NinjaToolchain.supportsJobserver(ninjaExe)));
 		artifactActions.set(key, [buildId, shipId]);
-		invocation.discardCacheOfOtherToolchain(tree);
-		return [configure, build, ship];
+		return staticActions.concat([configure, build, ship]);
+	}
+}
+
+/** What the statically linked libraries add to a program: their symbol tables, the registry that loads them, and the rest. */
+private class StaticInputs {
+	public final sources:Array<String> = [];
+	public final archives:Array<String> = [];
+	public final sysLibs:Array<String> = [];
+	public final defines:Array<String> = [];
+	public var usesCxx:Bool = false;
+
+	final registered:Array<String> = [];
+	final nativesTxt:Null<String>;
+	final directory:String;
+	final isMac:Bool;
+
+	public function new(cSources:String, directory:String, isMac:Bool) {
+		var natives = Paths.join([cSources, "natives.txt"]);
+		this.nativesTxt = HostFiles.exists(natives) ? HostFiles.readText(natives) : null;
+		this.directory = directory;
+		this.isMac = isMac;
+	}
+
+	/** Writes the table of the functions of `archive` that the program may call, under the name `library`. */
+	public function register(library:String, archive:String, pattern:Null<String>):Void {
+		var symbols = NativeStaticSymbols.readArchiveSymbols(archive, isMac),
+			kept = NativeStaticSymbols.filterSymbols(symbols, library, nativesTxt, pattern);
+		add('$library-symbols.c', NativeStaticSymbols.renderLibrarySymbolsC(library, kept));
+		registered.push(library);
+	}
+
+	/** The registry the program calls first, when any library is linked. */
+	public function writeRegistry():Void {
+		if (registered.length == 0)
+			return;
+		add("static_libraries.c", NativeStaticSymbols.renderRegistryC(registered));
+		defines.push("HLC_STATIC_LIBRARIES");
+	}
+
+	function add(name:String, text:String):Void {
+		var path = Paths.join([directory, name]);
+		HostFiles.createDirectory(directory);
+		NinjaWriter.writeIfChanged(path, text);
+		sources.push(path);
 	}
 }

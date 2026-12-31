@@ -1166,11 +1166,13 @@ def measure_hlc_edit(hl, server, logs, times):
     program = os.path.join(tree, "program")
     environment = dict(os.environ, CCACHE_DISABLE="1")
 
-    def cmake(arguments):
+    def native_build():
+        """Builds `program` from the C the session wrote, as a development build: Ninja compiles only what changed."""
         log_path = os.path.join(logs, "hlc-native.log")
         with open(log_path, "a") as log:
-            if subprocess.run(["cmake"] + arguments, cwd=ROOT, env=environment, stdout=log,
-                              stderr=subprocess.STDOUT).returncode != 0:
+            if subprocess.run([os.path.join(ROOT, "out", "sdk", "bin", "haxeon"), "dev", "aot", "--development",
+                               f"--c-sources={sources}", f"--output={program}", f"--build-dir={binary}"], cwd=ROOT,
+                              env=environment, stdout=log, stderr=subprocess.STDOUT).returncode != 0:
                 raise SystemExit(f"perf-guard: building the C of the hlc scenario failed; log: {log_path}")
 
     session = CompileServer([hl, "--gc-full-only", server], tree, scenario_request(tree, "hlc"), os.path.join(logs, "hlc.log"), reports=False)
@@ -1178,11 +1180,7 @@ def measure_hlc_edit(hl, server, logs, times):
     try:
         report_scenario(session.compile("hlc cold"))
         if times:
-            pinned = os.path.join(ROOT, ".tools", "ninja", "ninja")
-            cmake(["-S", os.path.join(ROOT, "cmake", "aot"), "-B", binary, "-G", "Ninja",
-                   f"-DHaxeon_DIR={os.path.join(ROOT, 'out', 'sdk', 'cmake')}", f"-DC_SOURCES={sources}", f"-DOUTPUT={program}",
-                   "-DDEVELOPMENT=ON"] + ([f"-DCMAKE_MAKE_PROGRAM={pinned}"] if os.path.exists(pinned) else []))
-            cmake(["--build", binary])
+            native_build()
         # The first edit also makes what the session has not made yet; the second is a user's next one, and is measured.
         for edit_number in range(1, 1 + (SCENARIO_TIMED_EDITS if times else 2)):
             before = c_files(sources)
@@ -1191,7 +1189,7 @@ def measure_hlc_edit(hl, server, logs, times):
             edit_unit(tree, unit, body_literal(unit, edit_number))
             build = session.compile(f"hlc body edit {edit_number}", settle=False)
             if times:
-                cmake(["--build", binary])
+                native_build()
                 walls.append(time.monotonic() - started)
                 printed, expected = run([program]).strip(), expected_checksum(SCENARIO_UNITS, edit_number)
                 if printed != expected:

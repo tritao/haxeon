@@ -49,7 +49,7 @@
 		"hlc_body_edit_compile_ms": {
 			"value": 310,
 			"tolerance": 3.0,
-			"why": "Wall from the edit to the linked executable: the compile, then ninja's C compile and link (cmake/aot, a development build, without ccache), the least of five edits. Wall varies threefold with the machine's load, so only a stall or a C build of most of the program fails it; not measured under --machine-independent."
+			"why": "Wall from the edit to the linked executable: the compile, then ninja's C compile and link (haxeon dev aot, a development build, without ccache), the least of five edits. Wall varies threefold with the machine's load, so only a stall or a C build of most of the program fails it; not measured under --machine-independent."
 		},
 		"wasm_gc_body_edit_retyped_functions": {
 			"value": 5,

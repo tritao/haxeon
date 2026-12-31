@@ -1,6 +1,6 @@
 # The executables of the C backend's parity test (test-aot-programs.sh): every program of a run in one build, so the C compiler is
 # probed and the SDK's package read once, not once per program. Each comes from the SDK's haxeon_add_c_executable, as an
-# application's does; cmake/aot, which builds one program with its native packages, is what tests/aot/test-aot-compiler.sh covers.
+# application's does.
 #
 #   cmake -S tests/aot -B BUILD -G Ninja -DHaxeon_DIR=SDK/cmake -DPROGRAMS=FILE [-DDEVELOPMENT=ON]
 #
@@ -10,7 +10,7 @@ cmake_minimum_required(VERSION 3.24)
 project(aot_programs C)
 find_package(Haxeon REQUIRED CONFIG)
 
-# As cmake/aot does: haxeon_add_c_executable chooses the optimization.
+# haxeon_add_c_executable chooses the optimization.
 foreach(_config IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
   set(CMAKE_C_FLAGS_${_config} "")
 endforeach()
@@ -20,7 +20,7 @@ if(DEVELOPMENT)
   set(_options DEVELOPMENT)
 endif()
 
-# As cmake/aot does: a program finds the shared libraries it loads in its own directory first; Windows searches it itself.
+# A program finds the shared libraries it loads in its own directory first; Windows searches it itself.
 if(APPLE)
   set(CMAKE_BUILD_RPATH "@executable_path")
 elseif(UNIX)

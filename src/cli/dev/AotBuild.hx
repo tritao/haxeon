@@ -1,14 +1,8 @@
 package cli.dev;
 
 import build.AotCompiler;
-import build.HashLinkPath;
 import build.execution.CompilerClient;
-import build.native.AotNinjaBuilder;
-import build.native.MsvcEnvironment;
-import build.native.NativeCompilerCache;
 import build.native.NativeFileOps;
-import build.native.NinjaToolchain;
-import build.native.ZigToolchain;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import platform.Console;
@@ -16,8 +10,6 @@ import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.Target;
-import platform.Target.TargetAbi;
-import platform.Target.TargetOs;
 import project.Sdk;
 import std.process.Environment;
 
@@ -32,12 +24,13 @@ import std.process.Environment;
  * files that differ are rebuilt: what is published is what the sources make of themselves, whatever was left in `out/aot`.
  * When there is no executable, or it or the one it built rejects the sources (they use what it does not have, or it
  * compiled them wrongly), or the C it generated does not build (it calls the runtime by names this checkout's no longer
- * has), the checkout's compiler built to bytecode compiles them instead. `cmake/aot` builds the C with the
- * SDK's CMake package (`haxeon_add_c_executable`).
- * `--toolchain` is the C compiler CMake builds with (`CMAKE_C_COMPILER`: `gcc`, `clang`, `clang-cl`, `cl`, or a path); without
- * it CMake chooses, except that an SDK built with MSVC is built with clang-cl, as the Windows release is. The C sources and
- * CMake's build stay in `out/aot`, so a rebuild after an edit compiles only the C files that changed, and a rebuild with the
- * sources unchanged reuses the C (its stamp is `haxeon-aot.c.sources`) and only checks CMake's build.
+ * has), the checkout's compiler built to bytecode compiles them instead. Ninja builds the C
+ * (`AotProgram.link`).
+ * `--toolchain` is the C compiler (`gcc`, `clang`, `clang-cl`, `cl`, or a path); without it `CC` or the platform's usual one,
+ * except that an SDK built with MSVC is built with clang-cl, as the Windows release is. The C sources and Ninja's build stay
+ * in `out/aot`, so a rebuild after an edit compiles only the C files that changed, and a rebuild with the sources unchanged
+ * reuses the C (its stamp is `haxeon-aot.c.sources`) and only checks Ninja's build.
+ * With `--entry`, `--output` or `--c-sources`, `haxeon dev aot` builds a program instead (`AotProgram`).
  */
 class AotBuild {
 	public static function run(arguments:Array<String>, home:String):Int {
@@ -81,7 +74,7 @@ class AotBuild {
 			].concat([for (root in roots) '--root=$root'])
 				.concat(build.CompilerSources.packageArguments());
 		var environment = CompilerClient.runtimeLibraryEnvironment(sdk),
-			cmake = () -> buildC(home, sdk, directory, output, toolchain),
+			native = () -> buildC(home, sdk, directory, output, toolchain),
 			status = 0;
 		if (!HostFiles.exists(generated) || HostFiles.readText(generated).trim() != digest) {
 			if (HostFiles.exists(generated))
@@ -94,19 +87,19 @@ class AotBuild {
 			if (!byPrevious) {
 				if (previous != null)
 					Console.writeError('note: $previous did not compile these sources; compiling them with the bytecode compiler\n');
-				status = compileWithBytecode(home, sdk, arguments, environment);
+				status = AotProgram.compile(home, sdk, arguments, environment, home);
 				if (status != 0)
 					return status;
 			}
-			status = cmake();
+			status = native();
 			// The C of the previous executable's code generation need not build against this checkout's runtime, whose names
 			// it calls natives by: the bytecode compiler, which generates what the sources do, then compiles them instead.
 			if (status != 0 && byPrevious) {
 				Console.writeError('note: the C that $previous generated did not build; compiling the sources with the bytecode compiler\n');
 				byPrevious = false;
-				status = compileWithBytecode(home, sdk, arguments, environment);
+				status = AotProgram.compile(home, sdk, arguments, environment, home);
 				if (status == 0)
-					status = cmake();
+					status = native();
 			}
 			if (status != 0)
 				return status;
@@ -116,16 +109,16 @@ class AotBuild {
 			if (byPrevious) {
 				if (ProcessRunner.run(output + suffix, arguments, home, environment) != 0) {
 					Console.writeError('note: the executable built by $previous did not compile these sources; compiling them with the bytecode compiler\n');
-					status = compileWithBytecode(home, sdk, arguments, environment);
+					status = AotProgram.compile(home, sdk, arguments, environment, home);
 					if (status != 0)
 						return status;
 				}
-				status = cmake();
+				status = native();
 				if (status != 0)
 					return status;
 			}
 		} else {
-			status = cmake();
+			status = native();
 			if (status != 0)
 				return status;
 		}
@@ -156,55 +149,19 @@ class AotBuild {
 		return 0;
 	}
 
-	/** Compiles with the checkout's compiler built to bytecode, which compiles the sources as they are. */
-	static function compileWithBytecode(home:String, sdk:String, arguments:Array<String>,
-			environment:Map<String, String>):Int {
-		var compiler = new ToolArtifacts(home).resolve({
-			main: "compiler.driver.CompilerMain",
-			classPaths: [],
-			defines: []
-		});
-		var vm = HashLinkPath.compilerVm(sdk);
-		return ProcessRunner.run(vm[0], vm.slice(1).concat([compiler]).concat(arguments), home, environment);
-	}
-
-	/** Builds the executable `output` from its C directly with Ninja in `directory`/build; only changed C files compile. */
+	/** Builds the executable `output` from its C in `directory`/build (`AotProgram.link`). */
 	static function buildC(home:String, sdk:String, directory:String, output:String, toolchain:Null<String>):Int {
-		var target = Target.detectHost();
-		if (toolchain == null && !ZigToolchain.isRequestedByEnv() && msvcSdk(sdk))
-			toolchain = "clang-cl";
-		if (target.os == TargetOs.Windows && target.abi == TargetAbi.Msvc && !ZigToolchain.isRequestedByEnv()
-			&& HostSystem.isWindows())
-			MsvcEnvironment.ensure(target.arch);
-		var binary = Paths.join([directory, "build"]),
-			suffix = HostSystem.isWindows() ? ".exe" : "",
-			exePath = output + suffix,
-			ccache = NativeCompilerCache.executable(sdk),
-			ninjaExe = NinjaToolchain.require(sdk),
-			env = NativeCompilerCache.environment(ccache, [home, '$output.c']);
-		AotNinjaBuilder.writeBuildFile({
-			sdk: sdk,
-			target: target,
-			cSourcesDir: '$output.c',
-			buildDir: binary,
-			outputExecutable: exePath,
-			exports: false,
+		return AotProgram.link(home, sdk, {
+			target: Target.detectHost(),
+			cSources: '$output.c',
+			buildDirectory: Paths.join([directory, "build"]),
+			executable: output + (HostSystem.isWindows() ? ".exe" : ""),
 			development: false,
-			compilerOverride: toolchain,
-			ccache: ccache
+			exports: false,
+			toolchain: toolchain,
+			compileFlags: [],
+			linkFlags: []
 		});
-		return ProcessRunner.run(ninjaExe, ["-C", binary, exePath], home, env);
-	}
-
-	/** Whether the SDK's libraries are MSVC's (`lib/<target>` with the `msvc` ABI, as `platform.Target` spells it). */
-	static function msvcSdk(sdk:String):Bool {
-		var libraries = Paths.join([sdk, "lib"]);
-		if (!HostFiles.exists(libraries))
-			return false;
-		for (target in HostFiles.readDirectory(libraries))
-			if (target.endsWith("-msvc"))
-				return true;
-		return false;
 	}
 
 	static function collectSources(home:String, relative:String, into:Array<String>):Void {

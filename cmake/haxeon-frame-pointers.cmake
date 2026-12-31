@@ -5,7 +5,7 @@
 # (Ubuntu 24.04, Fedora 38) for the same reason, at a cost of about 1%. Windows x64 is walked with unwind data instead.
 
 # Each language once in a directory and those below it, which inherit the options: a project below can enable another language,
-# as a C++ package does in the graph of a C program (cmake/aot).
+# as a C++ package does in the graph of a C program (cmake/static-link).
 
 if(WIN32)
   return()

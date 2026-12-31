@@ -381,6 +381,9 @@ bootstrap/compiler.hl (checked in)          the seed, stage 0, run on the checko
 haxeon dev aot                              the CLI and the compiler through C, built by the above
 ```
 
+`haxeon dev aot --entry=NAME --output=PATH` compiles any other program ahead of time the same way, without a project
+(`cli.dev.AotProgram`).
+
 ### What `src/` may use
 
 `src/` and the tests may use anything the checked-in compiler compiles: `struct`, `Arena`, `BytesView`,
