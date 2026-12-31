@@ -1105,12 +1105,12 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		}
 	}
 
-	public function arrayGet(array:IrValue, index:IrValue, destination:Int, arrayLocal:Int,
-			indexLocal:Int):WasmLoweringResult
+	public function arrayGet(array:IrValue, index:IrValue, destination:Int, arrayLocal:Int, indexLocal:Int,
+			proven:Bool):WasmLoweringResult
 		return UseDefault;
 
 	public function arraySet(array:IrValue, index:IrValue, value:IrValue, arrayLocal:Int, indexLocal:Int,
-			valueLocal:Int):WasmLoweringResult
+			valueLocal:Int, proven:Bool):WasmLoweringResult
 		return UseDefault;
 
 	public function arraySize(array:IrValue, destination:Int, arrayLocal:Int):WasmLoweringResult

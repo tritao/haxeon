@@ -975,12 +975,17 @@ class WasmGcAggregates {
 			End
 		];
 
-	public function arrayGet(array:IrValue, index:IrValue, destination:Int, arrayLocal:Int,
-			indexLocal:Int):WasmLoweringResult {
+	/**
+	 * A read compares the index with the array's length unless BCE proved it (`proven`). The engine checks the index
+	 * against the storage, which may be longer than the array, so only a proof may leave the compare out.
+	 */
+	public function arrayGet(array:IrValue, index:IrValue, destination:Int, arrayLocal:Int, indexLocal:Int,
+			proven:Bool):WasmLoweringResult {
 		var element = WasmGcRepresentation.requireArrayElement(array.type),
 			wrapperType = plan.arrayType(element),
 			storageType = plan.arrayStorageType(element);
-		var body:Array<WasmInstruction> = representation.bytes.checkedIndex(indexLocal, arrayLocal, wrapperType);
+		var body:Array<WasmInstruction> = proven ? [] : representation.bytes.checkedIndex(indexLocal, arrayLocal,
+			wrapperType);
 		body = body.concat([
 			LocalGet(arrayLocal),
 			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
@@ -995,11 +1000,13 @@ class WasmGcAggregates {
 
 	/** A write stays inside the array, as a read does (ADR 0031): the same checked index. */
 	public function arraySet(array:IrValue, index:IrValue, value:IrValue, arrayLocal:Int, indexLocal:Int,
-			valueLocal:Int):WasmLoweringResult {
+			valueLocal:Int, proven:Bool):WasmLoweringResult {
 		var element = WasmGcRepresentation.requireArrayElement(array.type),
 			wrapperType = plan.arrayType(element),
 			storageType = plan.arrayStorageType(element);
-		return representation.bytes.checkedIndex(indexLocal, arrayLocal, wrapperType).concat([
+		var check:Array<WasmInstruction> = proven ? [] : representation.bytes.checkedIndex(indexLocal, arrayLocal,
+			wrapperType);
+		return check.concat([
 			LocalGet(arrayLocal),
 			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
 			RefCast({nullable: false, heap: Type(storageType)}),
