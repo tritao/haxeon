@@ -8,8 +8,8 @@ import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
-import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrReachability;
 
