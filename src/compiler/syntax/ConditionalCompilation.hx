@@ -1,6 +1,5 @@
 package compiler.syntax;
 
-import std.text.StringBuilder;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -65,7 +64,8 @@ class ConditionalCompilation {
 		if (!file.text.contains("#"))
 			return {text: file.text, defines: [], inactive: []};
 		var source = file.bytes,
-			output = new StringBuilder(),
+			// The text with what is left out blanked in place, made at the first directive.
+			output:Null<std.bytes.Bytes> = null,
 			referenced:Map<String, Bool> = [],
 			frames:Array<ConditionalFrame> = [],
 			cursor = 0,
@@ -142,7 +142,11 @@ class ConditionalCompilation {
 				scan++;
 				continue;
 			}
-			output.append(isActive(frames) ? file.slice(cursor, scan) : leaveOut(source, cursor, scan, inactive));
+			var blanked = output;
+			if (blanked == null)
+				output = blanked = source.sub(0, source.length);
+			if (!isActive(frames))
+				leaveOut(blanked, cursor, scan, inactive);
 			var directiveEnd = nameEnd;
 			if (name == "if" || name == "elseif") {
 				var lineEnd = findLineEnd(source, nameEnd),
@@ -189,20 +193,20 @@ class ConditionalCompilation {
 						file.span(scan, scan)));
 				}
 			}
-			output.append(mask(source, scan, directiveEnd));
+			mask(blanked, scan, directiveEnd);
 			cursor = directiveEnd;
 			scan = directiveEnd;
 		}
 		// A `#` in a comment or string only: the text is the source's own.
-		if (cursor == 0)
+		if (output == null)
 			return {text: file.text, defines: [], inactive: []};
-		output.append(isActive(frames) ? file.slice(cursor, source.length) : leaveOut(source, cursor, source.length,
-			inactive));
+		if (!isActive(frames))
+			leaveOut(output, cursor, source.length, inactive);
 		if (frames.length > 0)
 			fail(file, source.length, "Unclosed #if directive");
 		var names = [for (name in referenced.keys()) name];
 		std.Comparison.sort(names);
-		return {text: output.toString(), defines: names, inactive: inactive};
+		return {text: output.getString(0, output.length), defines: names, inactive: inactive};
 	}
 
 	/** Byte extent of one directive, including an inline condition but excluding following Haxe code. */
@@ -261,22 +265,21 @@ class ConditionalCompilation {
 	}
 
 	/** `mask` for a branch left out, whose range it adds to `inactive`. */
-	static function leaveOut(source:std.bytes.Bytes, start:Int, end:Int, inactive:Array<Int>):String {
+	static function leaveOut(text:std.bytes.Bytes, start:Int, end:Int, inactive:Array<Int>):Void {
 		if (end > start) {
 			inactive.push(start);
 			inactive.push(end);
 		}
-		return mask(source, start, end);
+		mask(text, start, end);
 	}
 
-	static function mask(source:std.bytes.Bytes, start:Int, end:Int):String {
-		var result = new StringBuilder();
+	/** Blanks every byte of `text` from `start` to `end` but the line breaks. */
+	static function mask(text:std.bytes.Bytes, start:Int, end:Int):Void
 		for (index in start...end) {
-			var code = source.get(index);
-			result.appendChar(code == "\n".code || code == "\r".code ? code : " ".code);
+			var code = text.get(index);
+			if (code != "\n".code && code != "\r".code)
+				text.set(index, " ".code);
 		}
-		return result.toString();
-	}
 
 	@:noReturn
 	static function fail(file:SourceFile, offset:Int, message:String):Dynamic

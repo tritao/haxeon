@@ -52,7 +52,7 @@ typedef PrintsUpdate = {
  * module's next prints are another object (`ModulePrintTables`).
  */
 class ModulePrints {
-	public static final EMPTY = new ModulePrints([], [], []);
+	public static final EMPTY = new ModulePrints(new IntColumn(), new IntColumn(), new IntColumn());
 
 	public final keys:IntColumn;
 
@@ -62,10 +62,11 @@ class ModulePrints {
 	/** Four per entry: its digest. */
 	public final lanes:IntColumn;
 
-	public function new(keys:Array<Int>, tags:Array<Int>, lanes:Array<Int>) {
-		this.keys = IntColumn.of(keys);
-		this.tags = IntColumn.of(tags);
-		this.lanes = IntColumn.of(lanes);
+	/** Holds the columns themselves, which nothing else changes from here on. */
+	public function new(keys:IntColumn, tags:IntColumn, lanes:IntColumn) {
+		this.keys = keys;
+		this.tags = tags;
+		this.lanes = lanes;
 	}
 
 	/** Moves the entries out of the heap when a waiting server does so (`compiler.core.ColdArena`). */
@@ -157,11 +158,12 @@ class ModulePrints {
 		if (!known)
 			return null;
 		if (sorted)
-			return new ModulePrints(keys, tags, lanes);
+			return new ModulePrints(IntColumn.of(keys), IntColumn.of(tags), IntColumn.of(lanes));
 		var order = [for (entry in 0...count) entry];
 		order.sort((left, right) -> keys[left] - keys[right]);
-		return new ModulePrints([for (entry in order) keys[entry]], [for (entry in order) tags[entry]],
-			[for (entry in order) for (lane in 0...4) lanes[entry * 4 + lane]]);
+		return new ModulePrints(IntColumn.of([for (entry in order) keys[entry]]),
+			IntColumn.of([for (entry in order) tags[entry]]),
+			IntColumn.of([for (entry in order) for (lane in 0...4) lanes[entry * 4 + lane]]));
 	}
 }
 
@@ -457,8 +459,8 @@ class DeclarationPrints {
 	// Scratch for one function. Keep parameter flags before types in the persisted print.
 	final representationTypes:Array<AstType> = [];
 
-	var keys:Array<Int> = [];
-	var tags:Array<Int> = [];
+	final keys = new IntColumn();
+	final tags = new IntColumn();
 	final lanes = new IntColumn();
 
 	var changedKinds = 0;
@@ -512,12 +514,15 @@ class DeclarationPrints {
 	}
 
 	/**
-	 * The first half of `update` for a module whose declarations are all new: its prints, made without touching `facts`, so that
-	 * the modules of a first build are printed on several threads. `commit` gives them their facts, on one.
+	 * The first half of `update`: the module's prints, made without changing `facts`, so that modules are printed on several
+	 * threads. It only reads `before` and the facts that already have ids, which the caller loads first
+	 * (`DeclarationFacts.ensureLoaded`). `commit` then gives the new facts their ids and compares, on one thread and in module
+	 * order.
 	 */
-	public static function draft(facts:DeclarationFacts, after:CanonicalContribution,
-			source:compiler.core.Source.SourceFile):DeclarationPrints {
-		var prints = new DeclarationPrints(facts, ModulePrints.EMPTY, false, null, new DraftFacts());
+	public static function draft(facts:DeclarationFacts, before:Null<ModulePrints>, after:CanonicalContribution,
+			sameScope:Bool, source:compiler.core.Source.SourceFile):DeclarationPrints {
+		var prints = new DeclarationPrints(facts, before ?? ModulePrints.EMPTY, sameScope && before != null, null,
+			new DraftFacts());
 		prints.print(after, source);
 		return prints;
 	}
@@ -532,10 +537,11 @@ class DeclarationPrints {
 			throw new compiler.core.InternalError("These declaration prints are no draft");
 		drafted = null;
 		var ids:Array<Int> = [];
+		ids.resize(named.names.length);
 		for (local in 0...named.names.length) {
-			var owner = named.owners[local], name = named.names[local], aspect = named.aspects[local];
-			ids.push(owner == null ? facts.id(aspect, name) : facts.memberId(aspect, owner,
-				name.utf8Bytes().drop(owner.byteLength() + 1)));
+			var owner = named.owners[local], aspect = named.aspects[local];
+			ids[local] = owner == null ? facts.id(aspect, named.names[local]) : facts.memberId(aspect, owner,
+				named.members[local]);
 		}
 		for (index in 0...named.dependents.length) {
 			var through = named.dependencies[index];
@@ -587,17 +593,24 @@ class DeclarationPrints {
 
 	function factId(aspect:FactAspect, name:String):Int {
 		var draft = drafted;
-		return draft == null ? facts.id(aspect, name) : draft.id(aspect, name, null);
+		return draft == null ? facts.id(aspect, name) : draft.id(aspect, name, null, "");
 	}
 
 	function memberFactId(aspect:FactAspect, owner:String, member:String):Int {
 		var draft = drafted;
-		return draft == null ? facts.memberId(aspect, owner, member) : draft.id(aspect, owner + "." + member, owner);
+		return draft == null
+			? facts.memberId(aspect, owner, member) : draft.id(aspect, owner + "." + member, owner, member);
 	}
 
 	function factName(id:Int):String {
 		var draft = drafted;
 		return draft == null ? facts.name(id) : draft.names[id];
+	}
+
+	/** Fact `id` as `before` keys it: a draft's fact that has no id yet is in no entry of `before`, and gives -1. */
+	function printedId(id:Int):Int {
+		var draft = drafted;
+		return draft == null ? id : facts.existing(draft.aspects[id], draft.names[id]);
 	}
 
 	function depend(id:Int, through:Null<Array<Int>>):Void {
@@ -736,7 +749,7 @@ class DeclarationPrints {
 				break;
 			}
 		if (ordered)
-			return new ModulePrints(keys, tags, [for (index in 0...lanes.length) lanes[index]]);
+			return new ModulePrints(keys.copy(), tags.copy(), lanes.copy());
 		var order = [for (index in 0...keys.length) index];
 		// New ids arrive nearly in order. Keep equal keys in declaration order for
 		// digest folding, and bound the work on a reordered or restored module.
@@ -755,7 +768,10 @@ class DeclarationPrints {
 				break;
 			}
 		}
-		var sortedKeys:Array<Int> = [], sortedTags:Array<Int> = [], sortedLanes:Array<Int> = [];
+		var sortedKeys = new IntColumn(), sortedTags = new IntColumn(), sortedLanes = new IntColumn();
+		sortedKeys.reserve(keys.length);
+		sortedTags.reserve(keys.length);
+		sortedLanes.reserve(lanes.length);
 		for (index in order) {
 			var key = keys[index], last = sortedKeys.length - 1;
 			if (last >= 0 && sortedKeys[last] == key) {
@@ -772,10 +788,11 @@ class DeclarationPrints {
 			}
 			sortedKeys.push(key);
 			sortedTags.push(tags[index]);
-			for (lane in 0...4)
-				sortedLanes.push(lanes[index * 4 + lane]);
+			sortedLanes.push4(lanes[index * 4], lanes[index * 4 + 1], lanes[index * 4 + 2], lanes[index * 4 + 3]);
 		}
-		return new ModulePrints(sortedKeys, sortedTags, sortedLanes);
+		// A name declared twice left room over, which the prints, kept with the session, do not take along.
+		return sortedKeys.length == keys.length ? new ModulePrints(sortedKeys, sortedTags, sortedLanes)
+			: new ModulePrints(sortedKeys.copy(), sortedTags.copy(), sortedLanes.copy());
 	}
 
 	/** Ends the digest fed since the last entry, and records it as the entry of fact `id`'s `slot`. */
@@ -1216,8 +1233,9 @@ class DeclarationPrints {
 			digest.int(positions == PositionsCount.Offsets ? span.start : -1);
 			digest.byteRange(file.bytes, span.start, span.end);
 			entry(id, TEXT, 0);
-			var text = sameScope ? before.find(id * 4 + TEXT) : -1,
-				kept = text >= 0 ? before.find(id * 4 + FACT) : -1;
+			var known = sameScope ? printedId(id) : -1,
+				text = known >= 0 ? before.find(known * 4 + TEXT) : -1,
+				kept = text >= 0 ? before.find(known * 4 + FACT) : -1;
 			if (kept >= 0 && before.sameLanes(text, lanes, lanes.length - 4)) {
 				var at = kept * 4;
 				record(id, FACT, tag, before.lanes[at], before.lanes[at + 1], before.lanes[at + 2],
@@ -1302,27 +1320,34 @@ private class DraftFacts {
 	/** The owner of a fact named as its member (`DeclarationFacts.memberId`), else null. */
 	public final owners:Array<Null<String>> = [];
 
+	/** That member's own name; empty for a fact with no owner. */
+	public final members:Array<String> = [];
+
 	/** `DeclarationFacts.setDependencies` calls, in order. */
 	public final dependents:Array<Int> = [];
 
 	public final dependencies:Array<Null<Array<Int>>> = [];
 
-	final byName:Array<Map<String, Int>> = [];
+	/** By aspect, the numbers of the names; a map is made for the first name of its aspect. */
+	final byName:Array<Null<Map<String, Int>>> = [];
 
 	public function new() {
-		for (_ in 0...DeclarationFacts.ASPECT_COUNT)
-			byName.push(new Map());
+		byName.resize(DeclarationFacts.ASPECT_COUNT);
 	}
 
-	public function id(aspect:FactAspect, name:String, owner:Null<String>):Int {
-		var known = byName[aspect].get(name);
+	public function id(aspect:FactAspect, name:String, owner:Null<String>, member:String):Int {
+		var numbers = byName[aspect];
+		if (numbers == null)
+			byName[aspect] = numbers = new Map();
+		var known = numbers.get(name);
 		if (known != null)
 			return known;
 		var made = names.length;
-		byName[aspect].set(name, made);
+		numbers.set(name, made);
 		aspects.push(aspect);
 		names.push(name);
 		owners.push(owner);
+		members.push(member);
 		return made;
 	}
 }

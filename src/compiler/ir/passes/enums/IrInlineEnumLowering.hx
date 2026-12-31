@@ -1291,21 +1291,22 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	function readEnums(id:Int, reader:IrFactReader, named:Array<String>):Void {
 		if (id < 0)
 			return;
-		var names:Array<String>;
-		// A recording reader runs on the workers of a parallel run, which must not grow the shared cache.
+		// A recording reader runs on the workers of a parallel run, which must not grow the shared cache: it adds to `named`
+		// itself, as this is asked of every value and most types name no enum.
 		if (reader.isRecording()) {
+			var from = named.length;
+			addEnums(IrTypeIds.type(id), named);
+			for (index in from...named.length)
+				reader.read(SELECTED, named[index]);
+			return;
+		}
+		var names = id < enumNames.length ? enumNames[id] : null;
+		if (names == null) {
 			names = [];
 			addEnums(IrTypeIds.type(id), names);
-		} else {
-			var known = id < enumNames.length ? enumNames[id] : null;
-			if (known == null) {
-				known = [];
-				addEnums(IrTypeIds.type(id), known);
-				while (enumNames.length <= id)
-					enumNames.push(null);
-				enumNames[id] = known;
-			}
-			names = known;
+			while (enumNames.length <= id)
+				enumNames.push(null);
+			enumNames[id] = names;
 		}
 		for (name in names)
 			if (named.indexOf(name) < 0) {

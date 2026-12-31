@@ -137,14 +137,18 @@ class DeclarationChangesMain {
 		check(restored);
 	}
 
+	static function printsOf(keys:Array<Int>, tags:Array<Int>, lanes:Array<Int>):ModulePrints
+		return new ModulePrints(compiler.core.IntColumn.of(keys), compiler.core.IntColumn.of(tags),
+			compiler.core.IntColumn.of(lanes));
+
 	/** An abandoned source build must return the external fingerprint to its comparison-only role. */
 	static function validationRollback():Void {
 		var database = new QueryDatabase(), facts = new DeclarationFacts(database);
 		var purity = database.register(new compiler.semantic.StoredPurity(database, facts));
 		facts.beginBuild(false);
 		var external = facts.id(Body, "App.run"), owned = facts.id(Body, "Lib.run");
-		facts.prints.set("App", new ModulePrints([external * 4 + 3, owned * 4], [2048, 512], [1, 2, 3, 4, 5, 6, 7, 8]));
-		facts.prints.set("Lib", new ModulePrints([owned * 4], [512], [5, 6, 7, 8]));
+		facts.prints.set("App", printsOf([external * 4 + 3, owned * 4], [2048, 512], [1, 2, 3, 4, 5, 6, 7, 8]));
+		facts.prints.set("Lib", printsOf([owned * 4], [512], [5, 6, 7, 8]));
 		database.commit();
 		var bytes = database.snapshot("validation", [
 			facts.snapshotModules(name -> name == "Lib", [], purity),
@@ -158,7 +162,7 @@ class DeclarationChangesMain {
 		if (prints.of("Lib") == null || restored.existing(Body, "App.run") != -1)
 			throw new InternalError("reading owned prints must not intern external validation keys");
 		var comparison = prints.validationOf("App");
-		if (comparison == null || !comparison.same(new ModulePrints([
+		if (comparison == null || !comparison.same(printsOf([
 			restored.existing(Body, "Lib.run") * 4,
 			restored.existing(Body, "App.run") * 4 + 3
 		],
