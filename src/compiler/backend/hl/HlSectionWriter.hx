@@ -1938,21 +1938,17 @@ private class SectionEncoder {
 		}
 		for (global in ownedGlobals)
 			useType(code.globals[global]);
-		// The section's uses sized at once: a section of many functions names many thousands.
-		var found = tables.uses, count = 0;
+		// Only a relocated function needs a second set of indices. Otherwise its uses
+		// already name the dense tables and the writer can use the section map directly.
+		var found = tables.uses;
 		for (position in owned) {
-			count += usesAt(position).length >> 1;
-		}
-		found.resize(count);
-		count = 0;
-		for (index in 0...owned.length) {
-			var position = owned[index];
+			var uses = usesAt(position), at = 0;
 			// A function whose requests have the answers its code names needs no remap.
 			var moves = relocations.moves[position];
 			if (moves)
 				relocations.fill(position, remap);
-			var uses = tables.functionUses[index], at = 0;
-			tables.useStarts.push(count);
+			var start = moves ? found.length : -1;
+			tables.useStarts.push(start);
 			while (at < uses.length) {
 				var kind = uses[at],
 					index = moves
@@ -1961,7 +1957,8 @@ private class SectionEncoder {
 				at += 2;
 				if (index < 0)
 					throw new InternalError('HashLink sections: ${code.functionNames[position]} names an entry its requests did not ask for');
-				found[count++] = index;
+				if (moves)
+					found.push(index);
 				switch kind {
 					case HlSectionWriter.USE_INT: useInt(index);
 					case HlSectionWriter.USE_FLOAT: useFloat(index);
@@ -1981,10 +1978,9 @@ private class SectionEncoder {
 					placeAnchor(anchor);
 				// The debug names last, as the encoding writes them.
 				at = 0;
-				var start = tables.useStarts[tables.useStarts.length - 1];
 				while (at < uses.length) {
 					if (uses[at] == HlSectionWriter.USE_DEBUG_NAME)
-						useString(found[start + (at >> 1)]);
+						useString(moves ? found[start + (at >> 1)] : uses[at + 1]);
 					at += 2;
 				}
 			}
@@ -2114,7 +2110,7 @@ private class SectionEncoder {
 		for (index in 0...t.functions.length) {
 			var uses = t.functionUses[index], start = t.useStarts[index], at = 0;
 			while (at < uses.length) {
-				reads.int(localIndex(uses[at], t.uses[start + (at >> 1)]));
+				reads.int(localIndex(uses[at], start < 0 ? uses[at + 1] : t.uses[start + (at >> 1)]));
 				at += 2;
 			}
 			if (!reads.same)
@@ -2389,9 +2385,13 @@ private class SectionEncoder {
 				w.writeUnsignedIndex(localField(fieldKind(fields[index].type), entry.fields[index]));
 		}
 		// Each function with its own indices, as the build that lowered it numbered what it names.
-		w.local = functionLocal;
 		for (index in 0...t.functions.length) {
-			localizeFunction(index);
+			if (t.useStarts[index] < 0)
+				w.local = local;
+			else {
+				localizeFunction(index);
+				w.local = functionLocal;
+			}
 			w.writeFunction(code.functions[t.functions[index]]);
 		}
 		w.local = local;
@@ -2633,10 +2633,10 @@ private class HlSectionTables {
 
 	var functionUseCount = 0;
 
-	/** For each of `functions`, where its entries in `uses` start. */
+	/** For each of `functions`, where its relocated indices in `uses` start, or -1 for identity. */
 	public final useStarts:Array<Int> = [];
 
-	/** By function then by `HlLoweredFunction.uses` entry, the index in the dense table of what the function names there. */
+	/** Dense indices in use order for functions whose references moved. */
 	public final uses:Array<Int> = [];
 
 	final nameIndices = new SymbolMap<Int>();

@@ -22,11 +22,9 @@ import compiler.backend.hl.HlOp;
 class HlRegisterAllocation {
 	// Scratch kept from one function to the next: lowering a program allocates each array once, at the size of its largest function.
 	final pinned:Array<Bool> = [];
-	/** The instruction of each label id, or -1. */
+	/** The block of each label id, or -1. */
 	final labels:Array<Int> = [];
-	final starts:Array<Bool> = [];
 	final blockStarts:Array<Int> = [];
-	final blockOf:Array<Int> = [];
 
 	/** The successors of block `b` are `successors[successorStart[b] ... successorStart[b + 1] - 1]`. */
 	final successorStart:Array<Int> = [];
@@ -57,11 +55,10 @@ class HlRegisterAllocation {
 	/** The registers the instruction last asked about reads (`HlRegisters.operands`). */
 	final readRegs:Array<Int> = [];
 
-	/** The registers live into and out of each block, and those it reads before writing and writes: a row of words per block. */
+	/** The registers live into and out of each block, and those it writes: a row of words per block. */
 	final liveIn:Array<Int> = [];
 
 	final liveOut:Array<Int> = [];
-	final used:Array<Int> = [];
 	final defined:Array<Int> = [];
 
 	/** Per block, whether a block no earlier than it reads its live-in set, which a pass over the blocks, last first, reads stale. */
@@ -207,13 +204,10 @@ class HlRegisterAllocation {
 		for (index in 0...argumentCount)
 			pinned[index] = true;
 		var length = body.length;
-		for (index in 0...length)
-			if (body.opcodes[index] == HlOp.Ref)
-				pinned[body.b[index]] = true;
 		// Blocks: a block starts at the first instruction, at a label and after any jump or exit.
 		var blocks = buildBlocks(body, length);
 		// Most functions have no trap; only those need the handlers each block is protected by.
-		var handlers = computeHandlers(body, blocks, length);
+		var handlers = hasTrap ? activeHandlers(body, blocks, length) : null;
 		if (hasTrap && handlers == null)
 			return registerTypes;
 		// Uses before definitions per block, then the live sets to a fixed point. Each set is a row of `words` words in one
@@ -408,28 +402,25 @@ class HlRegisterAllocation {
 
 	function buildBlocks(body:HlBodyBuilder, length:Int):Int {
 		labels.truncate(0);
-		for (index in 0...length)
-			if (body.opcodes[index] == HlOp.Label) {
+		blockStarts.truncate(0);
+		hasTrap = false;
+		// A label always starts a block. Record that block directly, including
+		// consecutive labels and labels immediately following a terminator.
+		var startsBlock = true;
+		for (index in 0...length) {
+			var op:HlOp = body.opcodes[index];
+			if (startsBlock || op == HlOp.Label)
+				blockStarts.push(index);
+			if (op == HlOp.Label) {
 				var id = body.a[index];
 				while (labels.length <= id)
 					labels.push(-1);
-				labels[id] = index;
-			}
-		fillFalse(starts, length + 1);
-		starts[0] = true;
-		for (index in 0...length) {
-			var op:HlOp = body.opcodes[index];
-			if (op == HlOp.Label)
-				starts[index] = true;
-			if (HlBody.jumpsOp(op) || exits(op))
-				starts[index + 1] = true;
-		}
-		blockStarts.truncate(0);
-		blockOf.truncate(0);
-		for (index in 0...length) {
-			if (starts[index])
-				blockStarts.push(index);
-			blockOf.push(blockStarts.length - 1);
+				labels[id] = blockStarts.length - 1;
+			} else if (op == HlOp.Ref)
+				pinned[body.b[index]] = true;
+			else if (op == HlOp.Trap)
+				hasTrap = true;
+			startsBlock = HlBody.jumpsOp(op) || exits(op);
 		}
 		var blocks = blockStarts.length;
 		successorStart.truncate(0);
@@ -440,11 +431,11 @@ class HlRegisterAllocation {
 			if (op == HlOp.Switch) {
 				var start = body.c[end], targetCount = body.d[end];
 				for (i in 0...targetCount)
-					addSuccessor(block, blockOf[labels[body.pool[start + i]]]);
+					addSuccessor(block, labels[body.pool[start + i]]);
 			} else {
 				var target = HlBody.jumpTargetOf(op, body.a[end], body.b[end], body.c[end]);
 				if (target >= 0)
-					addSuccessor(block, blockOf[labels[target]]);
+					addSuccessor(block, labels[target]);
 			}
 			var falls = op != HlOp.Jump && !exits(op);
 			if (falls && block + 1 < blocks)
@@ -452,16 +443,6 @@ class HlRegisterAllocation {
 		}
 		successorStart.push(successors.length);
 		return blocks;
-	}
-
-	function computeHandlers(body:HlBodyBuilder, blocks:Int, length:Int):Null<Array<Array<Int>>> {
-		hasTrap = false;
-		for (index in 0...length)
-			if (body.opcodes[index] == HlOp.Trap) {
-				hasTrap = true;
-				return activeHandlers(body, blocks, length);
-			}
-		return null;
 	}
 
 	/**
@@ -472,10 +453,15 @@ class HlRegisterAllocation {
 	function computeLiveness(body:HlBodyBuilder, blocks:Int, length:Int, words:Int,
 			handlers:Null<Array<Array<Int>>>):Void {
 		var size = blocks * words;
-		fill(used, size, 0);
+		fill(liveOut, size, 0);
+		// With no edges there are no live-out registers. Both callers only
+		// consult live-in sets for handlers.
+		if (successors.length == 0 && handlers == null)
+			return;
+		// Seed live-in with uses before definitions. Propagation only adds bits,
+		// so those uses need no separate copy during the fixed-point iteration.
 		fill(defined, size, 0);
 		fill(liveIn, size, 0);
-		fill(liveOut, size, 0);
 		fill(thrown, words, 0);
 		fillFalse(reread, blocks);
 		for (block in 0...blocks) {
@@ -485,7 +471,7 @@ class HlRegisterAllocation {
 				for (k in 0...readRegs.length) {
 					var register = readRegs[k], word = base + (register >> 5), bit = 1 << (register & 31);
 					if (defined[word] & bit == 0)
-						used[word] |= bit;
+						liveIn[word] |= bit;
 				}
 				if (written >= 0)
 					defined[base + (written >> 5)] |= 1 << (written & 31);
@@ -523,7 +509,7 @@ class HlRegisterAllocation {
 				}
 				for (word in 0...words) {
 					var at = base + word,
-						next = used[at] | (liveOut[at] & ~defined[at]) | (handlers == null ? 0 : thrown[word]);
+						next = liveIn[at] | (liveOut[at] & ~defined[at]) | (handlers == null ? 0 : thrown[word]);
 					if (next != liveIn[at]) {
 						liveIn[at] = next;
 						if (reread[block])
@@ -551,11 +537,8 @@ class HlRegisterAllocation {
 			return registerTypes;
 		var count = registerTypes.length;
 		fillFalse(pinned, count);
-		for (index in 0...length)
-			if (body.opcodes[index] == HlOp.Ref)
-				pinned[body.b[index]] = true;
 		var blocks = buildBlocks(body, length);
-		var handlers = computeHandlers(body, blocks, length);
+		var handlers = hasTrap ? activeHandlers(body, blocks, length) : null;
 		fillFalse(deadOps, length);
 		var anyDead = false;
 		if (hasTrap && handlers == null) {
@@ -918,7 +901,7 @@ class HlRegisterAllocation {
 						active.push(handler);
 				var op:HlOp = body.opcodes[index];
 				if (op == HlOp.Trap) {
-					handlerEdge = blockOf[labels[body.b[index]]];
+					handlerEdge = labels[body.b[index]];
 					reach(handlerEdge, stack);
 					stack.push(handlerEdge);
 				} else if (op == HlOp.EndTrap) {

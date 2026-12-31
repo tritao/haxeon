@@ -1349,71 +1349,56 @@ class IrFunctionStages {
 		}
 		slots.resize(count);
 		summaries.resize(count);
+		// Remember the opcode filter while sizing the stage. A skipped function
+		// needs neither a slot nor another look at its body.
 		var reserveSlots = count;
 		if (opcodes != null) {
 			reserveSlots = 0;
-			for (index in 0...count)
-				if (rewritten(functions[index], opcodes))
+			for (index in 0...count) {
+				if (rewritten(functions[index], opcodes)) {
+					slots[index] = 0;
 					reserveSlots++;
+				} else {
+					slots[index] = SKIPPED;
+					summaries[index] = 0;
+				}
+			}
 		}
 		kind.reserve(reserveSlots, partKeys == null ? IrSymbol.functionKeysGiven() : 0);
-		// The slot of each function, its complement for one whose memo was not made from it: the second loop then reads nothing
-		// of a function it takes as held.
 		var threads = !checks && count >= PARALLEL_MIN_FUNCTIONS ? irThreads() : 1;
-		var readSummaries = stage.hasSummaries || checks;
-		if (threads > 1 && hasSummary && pass.parallelMemoizedSummarize()) {
-			var toSummarize:Null<Array<Int>> = null;
-			for (index in 0...count) {
-				var fn = functions[index];
-				if (!rewritten(fn, opcodes)) {
-					slots[index] = SKIPPED;
-					summaries[index] = 0;
-					continue;
-				}
-				var key = fn.symbol.functionKey(),
-					slot = kind.slotFor(part == null || partKeys == null ? key : stage.partKey(part, partKeys, key));
-				if (stage.madeFrom(slot, fn.version)) {
-					slots[index] = slot;
-					summaries[index] = readSummaries ? stage.keptSummary(slot, fn, pass, checks, name) : 0;
-				} else {
-					slots[index] = ~slot;
+		var readSummaries = stage.hasSummaries || checks,
+			parallelSummary = threads > 1 && hasSummary && pass.parallelMemoizedSummarize();
+		// The two parallel sweeps never overlap. Reuse the summary worklist for
+		// transforms, which may have different misses after checking facts.
+		var pending:Array<Int> = [];
+		if (previous == 0 && parallelSummary)
+			pending.reserve(reserveSlots);
+		for (index in 0...count) {
+			if (opcodes != null && slots[index] == SKIPPED)
+				continue;
+			var fn = functions[index],
+				key = fn.symbol.functionKey(),
+				slot = kind.slotFor(part == null || partKeys == null ? key : stage.partKey(part, partKeys, key));
+			if (stage.madeFrom(slot, fn.version)) {
+				slots[index] = slot;
+				summaries[index] = readSummaries ? stage.keptSummary(slot, fn, pass, checks, name) : 0;
+			} else {
+				slots[index] = ~slot;
+				if (parallelSummary) {
 					memos.unpack(fn);
-					if (toSummarize == null)
-						toSummarize = [];
-					toSummarize.push(index);
-				}
-			}
-			if (toSummarize != null) {
-				final pending:Array<Int> = toSummarize;
-				if (pending.length >= PARALLEL_MIN_FUNCTIONS)
-					compiler.core.Parallel.forEachWith(pending.length, threads, () -> 0, (pos, _) -> {
-						var idx = pending[pos];
-						summaries[idx] = pass.summarize(functions[idx]);
-					});
-				else
-					for (idx in pending)
-						summaries[idx] = pass.summarize(functions[idx]);
-			}
-		} else {
-			for (index in 0...count) {
-				var fn = functions[index];
-				// A function with none of the pass's opcodes has no slot (`SKIPPED`): the run hands it on.
-				if (!rewritten(fn, opcodes)) {
-					slots[index] = SKIPPED;
-					summaries[index] = 0;
-					continue;
-				}
-				var key = fn.symbol.functionKey(),
-					slot = kind.slotFor(part == null || partKeys == null ? key : stage.partKey(part, partKeys, key));
-				if (stage.madeFrom(slot, fn.version)) {
-					slots[index] = slot;
-					summaries[index] = readSummaries ? stage.keptSummary(slot, fn, pass, checks, name) : 0;
-				} else {
-					slots[index] = ~slot;
+					pending.push(index);
+				} else
 					summaries[index] = hasSummary || checks ? pass.summarize(fn) : 0;
-				}
 			}
 		}
+		if (pending.length >= PARALLEL_MIN_FUNCTIONS)
+			compiler.core.Parallel.forEachWith(pending.length, threads, () -> 0, (pos, _) -> {
+				var idx = pending[pos];
+				summaries[idx] = pass.summarize(functions[idx]);
+			});
+		else
+			for (idx in pending)
+				summaries[idx] = pass.summarize(functions[idx]);
 		if (!preparedFast) {
 			runState.positions = null;
 			if (hasPrepare) {
@@ -1436,7 +1421,10 @@ class IrFunctionStages {
 		function copyOutput():Array<IrFunction>
 			return copyFrom(functions);
 		if (threads > 1 && pass.parallelMemoized()) {
-			var misses:Array<Int> = [];
+			var misses = pending;
+			misses.truncate(0);
+			if (previous == 0 && !parallelSummary && !skipEmpty)
+				misses.reserve(reserveSlots);
 			for (index in 0...count) {
 				var slot = slots[index], same = slot >= 0;
 				if (slot == SKIPPED)
