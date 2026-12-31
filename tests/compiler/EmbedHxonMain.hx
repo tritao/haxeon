@@ -148,21 +148,25 @@ class EmbedHxonMain {
 		+ "}\n";
 
 	static final ASSEMBLY_HXON = "// UNIQUE_HXON_COMMENT_MARKER_94827\n"
+		+ "let base_tags = [\"structural\", \"legacy\", \"cnc\"]\n"
+		+ "let scale_factor = 3\n"
 		+ "assembly \"frame\" #asm-1 {\n"
-		+ "\tactive = (3mm == 0.3cm) && !(false || false)\n"
-		+ "\tcomputed = (true ? (2 + 3) : 99) * (if (1 < 2) 3 else 0)\n"
+		+ "\tlet allowed_sizes = [0.3cm, 1m]\n"
+		+ "\tactive = (3mm in allowed_sizes) && !(false || false)\n"
+		+ "\tcomputed = (true ? (2 + 3) : 99) * (if (1 < 2) scale_factor else 0)\n"
 		+ "\timport \"parts/arm.hxon\"\n"
 		+ "}\n";
 
 	static final ARM_HXON = "// IMPORTED_ARM_COMMENT_88312\n"
 		+ "part \"arm\" {\n"
+		+ "\tlet cleaned_tags = base_tags - [\"legacy\"]\n"
 		+ "\tmaterial = \"steel\"\n"
 		+ "\taxis = 1\n"
 		+ "\tside = \"Right\"\n"
 		+ "\tpart_density = 7850kg/m3\n"
 		+ "\tfastener = #b1\n"
 		+ "\torigin = { x = 1, y = 2.5 }\n"
-		+ "\ttags = [\"structural\", \"cnc\"]\n"
+		+ "\ttags = cleaned_tags - [\"cnc\"] + [\"cnc\"]\n"
 		+ "\tnote = null\n"
 		+ "\timport \"../shared/bolt.hxon\"\n"
 		+ "}\n";
@@ -344,6 +348,34 @@ class EmbedHxonMain {
 		expectError("wrong reference kind", root,
 			"import schema.*;\n@:Block(\"wrong\") struct Wrong { public final header:std.schema.BlockHeader; }\nstruct Cfg { @:Reference(\"right\") public final target:String; public final wrong:Array<Wrong>; }\nfunction main():Void { final c = Embed.hxon<Cfg>(\"bad_ref.hxon\"); }",
 			'expects block kind "right"', "bad_ref.hxon", 2);
+
+		// 17. Cyclic let binding
+		write(root, "cyclic_let.hxon", "let a = b\nlet b = a\ncfg {\n\tn = a\n}\n");
+		expectError("cyclic let", root,
+			"typedef Cfg = { var n:Int; }\nfunction main():Void { final c = Embed.hxon<Cfg>(\"cyclic_let.hxon\"); }",
+			'Cyclic reference to let "a"', "cyclic_let.hxon");
+
+		// 18. Duplicate let binding
+		write(root, "dup_let.hxon", "cfg {\n\tlet x = 1\n\tlet x = 2\n\tn = x\n}\n");
+		expectError("duplicate let", root,
+			"typedef Cfg = { var n:Int; }\nfunction main():Void { final c = Embed.hxon<Cfg>(\"dup_let.hxon\"); }",
+			'Duplicate let "x"', "dup_let.hxon", 3);
+
+		// 19. Non-list RHS for `in`
+		write(root, "bad_in.hxon", "cfg {\n\ton = \"a\" in \"abc\"\n}\n");
+		expectError("non-list in", root,
+			"typedef Cfg = { var on:Bool; }\nfunction main():Void { final c = Embed.hxon<Cfg>(\"bad_in.hxon\"); }",
+			"Expected a list for in", "bad_in.hxon", 2);
+
+		// 20. Incompatible dimensions in `in` and list `-`
+		write(root, "bad_in_dim.hxon", "cfg {\n\ton = 1mm in [1]\n}\n");
+		expectError("mismatched dimension in", root,
+			"typedef Cfg = { var on:Bool; }\nfunction main():Void { final c = Embed.hxon<Cfg>(\"bad_in_dim.hxon\"); }",
+			"Cannot compare a quantity of length with a number for in", "bad_in_dim.hxon", 2);
+		write(root, "bad_list_sub.hxon", "cfg {\n\titems = [1mm] - [1]\n}\n");
+		expectError("mismatched dimension list -", root,
+			"typedef Cfg = { var items:Array<Float>; }\nfunction main():Void { final c = Embed.hxon<Cfg>(\"bad_list_sub.hxon\"); }",
+			"Cannot compare a quantity of length with a number for -", "bad_list_sub.hxon", 2);
 	}
 
 	static function verifyIncrementalInvalidation(work:String):Void {

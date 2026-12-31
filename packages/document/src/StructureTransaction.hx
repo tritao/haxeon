@@ -254,9 +254,10 @@ internal class StructureTransaction {
 			}
 		}
 		final rewrites:Array<Patch> = [];
-		function follow(block:Block):Result<Void, Problem> {
-			for (use in block.references) _ = try followPath(use, block.file, erased, moved, claimed, rewrites);
-			for (use in block.blockReferences) {
+		function followUses(pathUses:Array<PathUse>, blockRefs:Array<BlockReference>,
+				file:SourceFile):Result<Void, Problem> {
+			for (use in pathUses) _ = try followPath(use, file, erased, moved, claimed, rewrites);
+			for (use in blockRefs) {
 				final id = renamedIds.get(use.id);
 				if (erasedIds.exists(use.id)) {
 					return Err(new Problem(use.start,
@@ -274,6 +275,8 @@ internal class StructureTransaction {
 			}
 			return Ok();
 		}
+		function follow(block:Block):Result<Void, Problem>
+			return followUses(block.references, block.blockReferences, block.file);
 		for (pair in pairs) {
 			if (implicit != null) {
 				for (ref in implicit(pair.before)) {
@@ -294,12 +297,14 @@ internal class StructureTransaction {
 		}
 		for (file in candidate.files) {
 			for (rule in file.defaults) _ = try follow(rule);
+			_ = try followUses(file.localReferences, file.localBlockReferences, file);
 		}
 		return candidate.splice(rewrites);
 	}
 
 	static function followPath(use:PathUse, file:SourceFile, erased:Map<String, Bool>, moved:Map<String, String>,
 			claimed:Map<String, Int>, rewrites:Array<Patch>):Result<Void, Problem> {
+		if (use.parts.length < 2) return Ok();
 		function fail(message:String, part:Int = 0):Result<Void, Problem> {
 			final span = use.spans[part];
 			return Err(new Problem(span.start, message, length: span.end - span.start, file:));

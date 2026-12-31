@@ -97,7 +97,11 @@ internal class Formatter {
 			case Assign(field):
 				if (field.plain) out.append(field.name + " = ");
 				else verbatim(field.keyStart, field.start);
-				reindent(value(field), field.start);
+				reindent(value(field.start, field.end, field.trailing), field.start);
+			case Let(binding):
+				if (binding.plain) out.append("let " + binding.name + " = ");
+				else verbatim(binding.letStart, binding.start);
+				reindent(value(binding.start, binding.end, binding.trailing), binding.start);
 			case Include(directive):
 				if (directive.plain) out.append("import " + file.slice(directive.targetStart, directive.end));
 				else verbatim(directive.start, directive.end);
@@ -142,12 +146,12 @@ internal class Formatter {
 		for (item in block.body) {
 			switch item {
 				case Assign(field):
-					final value = value(field);
-					if (!field.plain || value.contains("\n") || value.contains("//")
+					final text = value(field.start, field.end, field.trailing);
+					if (!field.plain || text.contains("\n") || text.contains("//")
 						|| gap(cursor, field.keyStart).comments.length > 0) {
 						return null;
 					}
-					parts.push(field.name + " = " + value);
+					parts.push(field.name + " = " + text);
 					cursor = field.end;
 				default: return null;
 			}
@@ -155,14 +159,14 @@ internal class Formatter {
 		return gap(cursor, to).comments.length > 0 ? null : parts.join(" ");
 	}
 
-	/** The text of a field's expression, less the trailing commas a closing bracket follows on the same line. */
-	function value(field:Field):String {
-		if (field.trailing.length == 0) return file.slice(field.start, field.end);
-		final commas = field.trailing.copy();
+	/** The text of an expression, less the trailing commas a closing bracket follows on the same line. */
+	function value(start:Int, end:Int, trailing:Array<Field.TrailingComma>):String {
+		if (trailing.length == 0) return file.slice(start, end);
+		final commas = trailing.copy();
 		// Nested brackets end first in the source, but were not opened first.
 		commas.sort((a, b) -> std.Comparison.compare(a.comma, b.comma));
 		final text = new StringBuilder();
-		var cursor = field.start;
+		var cursor = start;
 		for (item in commas) {
 			final between = file.slice(item.comma + 1, item.close);
 			if (between.contains("\n") || between.contains("\r")) continue;
@@ -172,7 +176,7 @@ internal class Formatter {
 			else if (file.bytes.get(item.open + 1) == 32) text.append(" ");
 			cursor = item.close;
 		}
-		text.append(file.slice(cursor, field.end));
+		text.append(file.slice(cursor, end));
 		return text.toString();
 	}
 
@@ -236,6 +240,7 @@ internal class Formatter {
 
 	static function extent(item:Item):TokenRange return switch item {
 		case Assign(field): {start: field.keyStart, end: field.end};
+		case Let(binding): {start: binding.letStart, end: binding.end};
 		case Nested(block) | Defaults(block): {start: block.start, end: block.end};
 		case Include(directive): {start: directive.start, end: directive.end};
 	}

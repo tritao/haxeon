@@ -34,6 +34,9 @@ internal class Loader {
 		stack.push(normalize("", path));
 		final own = [for (item in main.items) if (item.match(Nested(_))) item];
 		final scope = new DefaultScope(main.defaults, null);
+		final localScope = new LocalScope(main.locals, null);
+		main.localScope = localScope;
+		for (rule in main.defaults) rule.localScope = localScope;
 		final roots:Array<Block> = [];
 		if (main.items.length == 0) {
 			throw new ParseFailure(new Problem(main.bytes.length,
@@ -42,15 +45,16 @@ internal class Loader {
 		switch own {
 			case [Nested(root)]:
 				final inner = new DefaultScope(root.defaults, scope);
+				final innerLocals = root.locals.length == 0 ? localScope : new LocalScope(root.locals, localScope);
 				for (item in main.items) {
 					switch item {
-						case Include(directive): include(directive, root, inner, root.children);
+						case Include(directive): include(directive, root, inner, innerLocals, root.children);
 						default:
 					}
 				}
-				settle(root, scope);
+				settle(root, scope, localScope);
 				roots.push(root);
-			default: expand(main.items, null, scope, roots);
+			default: expand(main.items, null, scope, localScope, roots);
 		}
 		return new Document(files, roots, ids, imports, references, resolve);
 	}
@@ -62,22 +66,24 @@ internal class Loader {
 		for (rule in file.defaults) {
 			for (reference in rule.blockReferences) references.push(reference);
 		}
+		for (reference in file.localBlockReferences) references.push(reference);
 		return file;
 	}
 
-	function expand(items:Array<Item>, parent:Null<Block>, scope:DefaultScope, into:Array<Block>):Void {
+	function expand(items:Array<Item>, parent:Null<Block>, scope:DefaultScope, localScope:LocalScope,
+			into:Array<Block>):Void {
 		for (item in items) {
 			switch item {
 				case Nested(block):
-					settle(block, scope);
+					settle(block, scope, localScope);
 					into.push(block);
-				case Include(directive): include(directive, parent, scope, into);
-				case Assign(_) | Defaults(_):
+				case Include(directive): include(directive, parent, scope, localScope, into);
+				case Assign(_) | Let(_) | Defaults(_):
 			}
 		}
 	}
 
-	function settle(block:Block, scope:DefaultScope):Void {
+	function settle(block:Block, scope:DefaultScope, localScope:LocalScope):Void {
 		final id = block.id;
 		final span = block.idSpan;
 		if (id != null && span != null) {
@@ -91,15 +97,19 @@ internal class Loader {
 			ids.set(id, block);
 		}
 		for (reference in block.blockReferences) references.push(reference);
+		final blockLocals = block.locals.length == 0 ? localScope : new LocalScope(block.locals, localScope);
 		for (rule in block.defaults) {
+			rule.localScope = blockLocals;
 			for (reference in rule.blockReferences) references.push(reference);
 		}
 		block.scope = scope;
+		block.localScope = blockLocals;
 		expand(block.body, block, block.defaults.length == 0 ? scope : new DefaultScope(block.defaults, scope),
-			block.children);
+			blockLocals, block.children);
 	}
 
-	function include(directive:Import, parent:Null<Block>, scope:DefaultScope, into:Array<Block>):Void {
+	function include(directive:Import, parent:Null<Block>, scope:DefaultScope, localScope:LocalScope,
+			into:Array<Block>):Void {
 		imports.push(directive);
 		final resolver = resolve;
 		if (resolver == null) return;
@@ -128,7 +138,10 @@ internal class Loader {
 		}
 		stack.push(path);
 		final file = parse(path, text);
-		expand(file.items, parent, new DefaultScope(file.defaults, scope), into);
+		final fileLocals = file.locals.length == 0 ? localScope : new LocalScope(file.locals, localScope);
+		file.localScope = fileLocals;
+		for (rule in file.defaults) rule.localScope = fileLocals;
+		expand(file.items, parent, new DefaultScope(file.defaults, scope), fileLocals, into);
 		stack.pop();
 	}
 

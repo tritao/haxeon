@@ -2,12 +2,33 @@ package compiler.core;
 
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.HxonParser.HxonBlock;
+import compiler.core.HxonParser.HxonField;
 import compiler.core.HxonParser.HxonFile;
 import compiler.core.HxonParser.HxonImport;
 import compiler.core.HxonParser.HxonTerm;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import runtime.NumberText;
+
+private class HxonLocalScope {
+	public final file:SourceFile;
+	public final bindings:Map<String, HxonField> = [];
+	public final outer:Null<HxonLocalScope>;
+
+	public function new(file:SourceFile, locals:Array<HxonField>, outer:Null<HxonLocalScope>) {
+		this.file = file;
+		this.outer = outer;
+		for (local in locals)
+			bindings.set(local.name, local);
+	}
+
+	public function lookup(name:String):Null<{field:HxonField, scope:HxonLocalScope}> {
+		var found = bindings.get(name);
+		if (found != null)
+			return {field: found, scope: this};
+		return outer == null ? null : outer.lookup(name);
+	}
+}
 
 /** One file of an embedded document: its path from the directory of the source that embeds it, and its text. */
 typedef HxonEmbedFile = {
@@ -71,6 +92,9 @@ class HxonEmbed {
 	public final files:Array<HxonEmbedFile> = [];
 
 	final ids:Map<String, HxonBlock> = [];
+	final blockScopes:Map<HxonBlock, HxonLocalScope> = [];
+	final localValues:Map<HxonField, HxonValue> = [];
+	final activeLocals:Map<HxonField, Bool> = [];
 	final site:SourceSpan;
 	final read:(name:String, at:SourceSpan) -> String;
 
@@ -98,15 +122,19 @@ class HxonEmbed {
 
 	function loadRoot(name:String):Void {
 		var main = parse(name, Paths.normalize(name), site);
+		var mainScope = main.file.locals.length == 0 ? null : new HxonLocalScope(main.file.source, main.file.locals,
+			null);
 		if (main.file.roots.length == 1) {
 			var root = main.file.roots[0], imported:Array<HxonBlock> = [];
+			var rootScope = root.locals.length == 0 ? mainScope : new HxonLocalScope(root.file, root.locals,
+				mainScope);
 			for (directive in main.file.imports)
-				include(directive, main.file.source, main.path, root, imported);
-			expand(root, main.path);
+				include(directive, main.file.source, main.path, root, rootScope, imported);
+			expand(root, main.path, mainScope);
 			fill(root, imported.concat(root.children));
 			roots.push(root);
 		} else
-			for (root in merged(main.file.roots, main.file.imports, main.file.source, main.path, null))
+			for (root in merged(main.file.roots, main.file.imports, main.file.source, main.path, null, mainScope))
 				roots.push(root);
 		loading.pop();
 	}
@@ -125,13 +153,13 @@ class HxonEmbed {
 
 	/** `blocks`, of `source`, in order with what each of `imports` stands for in its place, the children of `home`. */
 	function merged(blocks:Array<HxonBlock>, imports:Array<HxonImport>, source:SourceFile, path:String,
-			home:Null<HxonBlock>):Array<HxonBlock> {
+			home:Null<HxonBlock>, scope:Null<HxonLocalScope>):Array<HxonBlock> {
 		var into:Array<HxonBlock> = [], next = 0;
 		for (index in 0...blocks.length + 1) {
 			while (next < imports.length && imports[next].before == index)
-				include(imports[next++], source, path, home, into);
+				include(imports[next++], source, path, home, scope, into);
 			if (index < blocks.length) {
-				expand(blocks[index], path);
+				expand(blocks[index], path, scope);
 				into.push(blocks[index]);
 			}
 		}
@@ -139,14 +167,17 @@ class HxonEmbed {
 	}
 
 	/** Records the ID of `block`, which `path` holds, and puts what its imports stand for among its children. */
-	function expand(block:HxonBlock, path:String):Void {
+	function expand(block:HxonBlock, path:String, outer:Null<HxonLocalScope>):Void {
 		var id = block.id;
 		if (id != null) {
 			if (ids.exists(id))
 				throw error('Duplicate block ID "#$id"', kindSpan(block));
 			ids.set(id, block);
 		}
-		fill(block, merged(block.children, block.imports, block.file, path, block));
+		var scope = block.locals.length == 0 ? outer : new HxonLocalScope(block.file, block.locals, outer);
+		if (scope != null)
+			blockScopes.set(block, scope);
+		fill(block, merged(block.children, block.imports, block.file, path, block, scope));
 	}
 
 	static function fill(block:HxonBlock, children:Array<HxonBlock>):Void {
@@ -156,7 +187,7 @@ class HxonEmbed {
 	}
 
 	function include(directive:HxonImport, source:SourceFile, from:String, home:Null<HxonBlock>,
-			into:Array<HxonBlock>):Void {
+			outer:Null<HxonLocalScope>, into:Array<HxonBlock>):Void {
 		var target = directive.target, at = source.span(directive.start, directive.end);
 		if (target == "" || target.startsWith("/") || target.contains("\\")
 			|| target.contains(":"))
@@ -175,7 +206,8 @@ class HxonEmbed {
 			throw error("Import nesting limit", at);
 		homes.set(path, {block: home});
 		var file = parse(path, path, at).file;
-		for (block in merged(file.roots, file.imports, file.source, path, home))
+		var fileScope = file.locals.length == 0 ? outer : new HxonLocalScope(file.source, file.locals, outer);
+		for (block in merged(file.roots, file.imports, file.source, path, home, fileScope))
 			into.push(block);
 		loading.pop();
 	}
@@ -186,17 +218,47 @@ class HxonEmbed {
 
 	/**
 	 * The constant `term`, in `file`, writes, with the suffixes `unit` knows; a reference is the ID of a block of this document.
-	 * A path or a call has no value until a program runs, so either is an error.
+	 * A path resolves any lexical `let` in scope for `block`; any other path or a call has no constant value and is an error.
 	 */
-	public function evaluate(term:HxonTerm, file:SourceFile, unit:(suffix:String) -> Null<HxonUnit>):HxonConstant
+	public function evaluate(term:HxonTerm, file:SourceFile, unit:(suffix:String) -> Null<HxonUnit>,
+			?block:HxonBlock):HxonConstant {
+		var scope = block == null ? null : blockScopes.get(block);
 		return {
-			value: valueOf(term, file, unit),
+			value: valueOf(term, file, unit, scope),
+			file: file,
+			start: term.start,
+			end: term.end
+		};
+	}
+
+	function evaluateInScope(term:HxonTerm, file:SourceFile, unit:(suffix:String) -> Null<HxonUnit>,
+			scope:Null<HxonLocalScope>):HxonConstant
+		return {
+			value: valueOf(term, file, unit, scope),
 			file: file,
 			start: term.start,
 			end: term.end
 		};
 
-	function valueOf(term:HxonTerm, file:SourceFile, unit:(suffix:String) -> Null<HxonUnit>):HxonValue {
+	function resolveLocal(field:HxonField, scope:HxonLocalScope, unit:(suffix:String) -> Null<HxonUnit>,
+			use:HxonTerm, useFile:SourceFile):HxonValue {
+		var cached = localValues.get(field);
+		if (cached != null)
+			return cached;
+		if (activeLocals.exists(field))
+			throw error('Cyclic reference to let "${field.name}"', useFile.span(use.start, use.end));
+		activeLocals.set(field, true);
+		var value = try valueOf(field.value, scope.file, unit, scope) catch (error:Exception) {
+			activeLocals.remove(field);
+			throw error;
+		};
+		activeLocals.remove(field);
+		localValues.set(field, value);
+		return value;
+	}
+
+	function valueOf(term:HxonTerm, file:SourceFile, unit:(suffix:String) -> Null<HxonUnit>,
+			scope:Null<HxonLocalScope>):HxonValue {
 		function fault(message:String, at:HxonTerm):CompileError
 			return error(message, file.span(at.start, at.end));
 		function number(amount:Float, dimension:String):HxonValue {
@@ -205,7 +267,7 @@ class HxonEmbed {
 			return Number(amount, dimension);
 		}
 		function boolean(operand:HxonTerm, op:String):Bool
-			return switch valueOf(operand, file, unit) {
+			return switch valueOf(operand, file, unit, scope) {
 				case Boolean(flag): flag;
 				case other: throw fault('Expected a boolean for $op, found ${describe(other)}', operand);
 			};
@@ -224,11 +286,16 @@ class HxonEmbed {
 					throw fault('No block has the ID #$id', term);
 				Text(id);
 			case Path(parts):
+				if (parts.length == 1 && scope != null) {
+					var local = scope.lookup(parts[0]);
+					if (local != null)
+						return resolveLocal(local.field, local.scope, unit, term, file);
+				}
 				throw fault('"${parts.join(".")}" is not a constant, which embedded HXON needs: write a text in quotes',
 					term);
 			case Call(name, _): throw fault('"$name(...)" is not a constant, which embedded HXON needs', term);
 			case Negative(operand):
-				switch valueOf(operand, file, unit) {
+				switch valueOf(operand, file, unit, scope) {
 					case Number(amount, dimension): number(-amount, dimension);
 					case other: throw fault('Expected a number for -, found ${describe(other)}', operand);
 				}
@@ -238,9 +305,47 @@ class HxonEmbed {
 				// The left side alone decides `false && x` and `true || x`.
 				Boolean(first == (op == "||") ? first : boolean(right, op));
 			case Binary(op, left, right):
-				var first = valueOf(left, file, unit), second = valueOf(right, file, unit);
+				var first = valueOf(left, file, unit, scope), second = valueOf(right, file, unit, scope);
+				if (op == "in") {
+					switch second {
+						case List(items):
+							var found = false;
+							for (item in items) {
+								var matched = valuesEqual(first, item.value);
+								if (matched == null)
+									throw fault('Cannot compare ${describe(first)} with ${describe(item.value)} for in',
+										term);
+								if (matched)
+									found = true;
+							}
+							return Boolean(found);
+						default:
+							throw fault('Expected a list for in, found ${describe(second)}', right);
+					}
+				}
 				if (op == "/" && second.match(Number(0, _)))
 					throw fault("Division by zero", term);
+				if (op == "-" && first.match(List(_)) && second.match(List(_))) {
+					switch [first, second] {
+						case [List(a), List(b)]:
+							var kept:Array<HxonConstant> = [];
+							for (item in a) {
+								var excluded = false;
+								for (other in b) {
+									var matched = valuesEqual(item.value, other.value);
+									if (matched == null)
+										throw fault('Cannot compare ${describe(item.value)} with ${describe(other.value)} for -',
+											term);
+									if (matched)
+										excluded = true;
+								}
+								if (!excluded)
+									kept.push(item);
+							}
+							return List(kept);
+						default:
+					}
+				}
 				var result = binary(op, first, second);
 				if (result == null)
 					throw fault('Cannot apply $op to ${describe(first)} and ${describe(second)}', term);
@@ -249,11 +354,11 @@ class HxonEmbed {
 					default: result;
 				}
 			case Conditional(condition, then, otherwise):
-				valueOf(boolean(condition, "a condition") ? then : otherwise, file, unit);
-			case Items(items): List([for (item in items) evaluate(item, file, unit)]);
+				valueOf(boolean(condition, "a condition") ? then : otherwise, file, unit, scope);
+			case Items(items): List([for (item in items) evaluateInScope(item, file, unit, scope)]);
 			case Record(fields): Record([for (field in fields)
 				{
-					name: field.name, start: field.start, constant: evaluate(field.value, file, unit)
+					name: field.name, start: field.start, constant: evaluateInScope(field.value, file, unit, scope)
 				}]);
 		};
 	}
@@ -277,6 +382,18 @@ class HxonEmbed {
 	static function near(a:Float, b:Float):Bool
 		return a == b || Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) * 8.881784197001252e-16;
 
+	/** Whether two constant values compare equal under HXON's rules, or null when they cannot compare. */
+	static function valuesEqual(left:HxonValue, right:HxonValue):Null<Bool> {
+		return switch [left, right] {
+			case [Boolean(a), Boolean(b)]: a == b;
+			case [Nil, Nil]: true;
+			case [Nil, _] | [_, Nil]: false;
+			case [Number(a, x), Number(b, y)] if (x == y): near(a, b);
+			case [Text(a), Text(b)]: a == b;
+			default: null;
+		};
+	}
+
 	/** The value of a comparison or an arithmetic operator, null when it does not take these operands. */
 	static function binary(op:String, left:HxonValue, right:HxonValue):Null<HxonValue> {
 		var order:Null<Int> = switch [left, right] {
@@ -284,12 +401,7 @@ class HxonEmbed {
 			case [Text(a), Text(b)]: a == b ? 0 : a < b ? -1 : 1;
 			default: null;
 		};
-		var equal:Null<Bool> = switch [left, right] {
-			case [Boolean(a), Boolean(b)]: a == b;
-			case [Nil, Nil]: true;
-			case [Nil, _] | [_, Nil]: false;
-			default: order == null ? null : order == 0;
-		};
+		var equal = valuesEqual(left, right);
 		if (op == "==" || op == "!=")
 			return equal == null ? null : Boolean(equal == (op == "=="));
 		if (op.startsWith("<") || op.startsWith(">")) {
@@ -298,6 +410,7 @@ class HxonEmbed {
 			return Boolean(order == 0 ? op.byteLength() == 2 : (order < 0) == op.startsWith("<"));
 		}
 		return switch [left, right] {
+			case [List(a), List(b)] if (op == "+"): List(a.concat(b));
 			case [Number(a, x), Number(b, y)]:
 				switch op {
 					case "+" if (x == y): Number(a + b, x);

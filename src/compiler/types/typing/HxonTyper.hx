@@ -239,7 +239,7 @@ class HxonTyper {
 			} else {
 				var authored = authoredFields.get(field.externalName);
 				if (authored != null) {
-					var constant = document.evaluate(authored.value, block.file, HxonEmbed.siUnit);
+					var constant = document.evaluate(authored.value, block.file, HxonEmbed.siUnit, block);
 					valueId = lowerConstant(constant, field.type, field.constraints,
 						'${block.kind}.${field.externalName}');
 				} else if (field.initializer != null) {

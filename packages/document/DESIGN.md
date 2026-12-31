@@ -11,15 +11,16 @@ The Haxeon Document Language provides one syntax and one schema infrastructure f
 
 ## Implemented grammar
 
-    document = (block | import | defaults)+ EOF
-    block    = name string* reference? "{" (field | block | import | defaults)* "}"
+    document = (block | import | defaults | let)+ EOF
+    block    = name string* reference? "{" (field | block | import | defaults | let)* "}"
     import   = "import" string
     defaults = "defaults" name "{" field* "}"
+    let      = "let" name "=" expr
     field    = name "=" expr
     reference = "#" [A-Za-z0-9] [A-Za-z0-9_-]*
     expr     = conjunct ("||" conjunct)*
     conjunct = compared ("&&" compared)*
-    compared = sum (("==" | "!=" | "<" | "<=" | ">" | ">=") sum)?
+    compared = sum (("==" | "!=" | "<" | "<=" | ">" | ">=" | "in") sum)?
     sum      = product (("+" | "-") product)*
     product  = primary (("*" | "/") primary)*
     primary  = number suffix? | string | reference | "true" | "false" | "null"
@@ -32,7 +33,7 @@ The Haxeon Document Language provides one syntax and one schema infrastructure f
 
 Identifiers use ASCII letters and underscore, then also digits. Numbers are decimals with a required integer part and optional fractional part and optional scientific exponent (for example 1.25e-12). Suffixes are adjacent identifiers. Strings use JSON escaping. Whitespace, // lines and /* comments */ separate tokens. Fields are unique in their block. Separate successive fields with trivia. IDs are case-sensitive and unique in a document with all its imports. A block nothing refers to needs none. Repeated block kinds and labels are legal.
 
-An ID ends at a space, comment, bracket, comma or string, so `#a-b` is one ID. `import` and `defaults` are not reserved: `import = 1`, `import "x" { }`, `defaults = 1` and `defaults "x" { }` are an ordinary field and block.
+An ID ends at a space, comment, bracket, comma or string, so `#a-b` is one ID. `import`, `defaults`, `let` and `in` are not reserved: `import = 1`, `import "x" { }`, `defaults = 1`, `defaults "x" { }`, `let = 1`, `let { }`, `in = 1`, `in { }` and the unit suffix `10in` stay ordinary fields, blocks and quantities.
 
 The last element of a list or record may have a comma after it, so a long one can hold an element a line. A call's arguments, which rarely span lines, may not.
 
@@ -42,7 +43,8 @@ An imported file may hold no block at all. Division is arithmetic. Exact rationa
 
 ## Comparison and logic
 
-* `==` and `!=` take two numbers of one dimension, two texts, two booleans, or null and anything. `<`, `<=`, `>` and `>=` take two numbers of one dimension or two texts, which order by code point. Everything else is an error that names both sides, as `width == 3` is for a length: a comparison that is always false hides a mistake. Lists and records do not compare.
+* `==` and `!=` take two numbers of one dimension, two texts, two booleans, or null and anything. `<`, `<=`, `>` and `>=` take two numbers of one dimension or two texts, which order by code point. `in` tests whether the left value equals any element of a right-hand list using the same equality rules (and checks every element's compatibility). Everything else is an error that names both sides, as `width == 3` is for a length: a comparison that is always false hides a mistake. Lists and records do not compare.
+* `+` and `-` also operate on two lists: `a + b` concatenates them, and `a - b` keeps the elements of `a` that do not equal any element of `b`.
 * Quantities compare in base units, where 0.1m and 100mm need not be the same Float. Two numbers a few units in the last place apart are equal, so `<` is false and `<=` true of them.
 * `&&`, `||`, `!` and the condition of an `if` take booleans only. No other value stands for true or false.
 * `&&` and `||` evaluate their right side, and `if` a branch, only when the result depends on it. What is not evaluated cannot fail or call the host, and is not among the dependencies of that evaluation. A rename still rewrites the paths in it, and an `#id` in it must still name a block.
@@ -77,6 +79,10 @@ The files stay separate. An edit rewrites the file its target is in, and a move 
 ## Scoped defaults
 
 `defaults KIND { ... }` gives fields to every block of that kind inside the enclosing block, at any depth. A block's own field wins, then the innermost `defaults`, then the contextual and declared defaults of the schema. At the top level of a file it covers that file's blocks and what they import. Each block evaluates the expression as its own field.
+
+## Local bindings (`let`)
+
+`let name = expr` declares a schema-invisible, lexically scoped constant at file top level or inside a block. Expressions in the same scope and descendant blocks (or imported files) refer to it by its bare `name`; an inner `let` of the same name shadows an outer one. Duplicate `let` names in the same scope and cyclic `let` references are errors. `let` bindings are evaluated once per snapshot and participate in incremental dependency invalidation and structural reference rewrites.
 
 ## Evaluation across snapshots
 

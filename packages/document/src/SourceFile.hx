@@ -2,6 +2,7 @@ package std.document;
 
 import std.bytes.Bytes;
 import std.document.Block.Item;
+import std.document.Block.PathUse;
 import std.document.SourceRange.SourcePosition;
 
 /**
@@ -15,6 +16,10 @@ class SourceFile {
 	/** What the file holds outside any block, in source order. */
 	internal final items:Array<Item> = [];
 	internal final defaults:Array<Block> = [];
+	internal final locals:Array<LetBinding> = [];
+	internal final localReferences:Array<PathUse> = [];
+	internal final localBlockReferences:Array<BlockReference> = [];
+	internal var localScope:Null<LocalScope> = null;
 
 	internal function new(path:String, text:String) {
 		this.path = path;
@@ -24,6 +29,12 @@ class SourceFile {
 
 	/** The `defaults KIND { ... }` blocks at the top level of the file. */
 	public function defaultBlocks():Array<Block> return defaults;
+
+	/** The `let name = expr` bindings at the top level of the file. */
+	public function localBindings():Array<LetBinding> return locals;
+
+	/** All `let` bindings visible at the top level of this file (including any inherited from importers). */
+	public function resolvedLocals():Map<String, LetBinding> return localScope?.collect() ?? [];
 
 	/** The place of a byte offset. A `\r\n` is one line break. */
 	public function position(offset:Int):SourcePosition {

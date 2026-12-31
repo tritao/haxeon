@@ -476,3 +476,18 @@ function assistContains(haystack:String, needle:String):Bool return haystack.con
 	Expect.equal(HxonAssist.format('A{x=1}').unwrap(), "A { x = 1 }");
 	Expect.that(HxonAssist.format('A {').isErr());
 }
+
+@:test function scanHandlesLetAndIn():Void {
+	final schema = Schema.parse(ASSIST_SCHEMA_SOURCE).unwrap();
+	// `let` bindings do not hide schema fields of the same name from completion or pollute `blockFields`.
+	final withLet = assistCursor('Assembly "A" {\n  wall "W" #w1 {\n    let material = "oak"\n    |\n  }\n}\n');
+	final scan = new std.schema.HxonAssist.HxonScan(withLet.source);
+	Expect.that(!(scan.blockFields.get("w1")?.contains("material") ?? false));
+	final items = HxonAssist.complete(withLet.source, withLet.offset, schema);
+	Expect.that(items.any(item -> item.kind == Field && item.label == "material"));
+
+	// Cursor right after `in` is in expression/value position, not block-header position.
+	final afterIn = assistCursor('Assembly "A" {\n  pipe "P" {\n    hidden = "oak" in |\n  }\n}\n');
+	final inPlace = new std.schema.HxonAssist.HxonScan(afterIn.source).at(afterIn.offset).place;
+	Expect.that(inPlace.match(Value(_, _)));
+}

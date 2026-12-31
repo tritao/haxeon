@@ -267,7 +267,78 @@ function valueOf(source:String):Expression return Document.parse('a { x = $sourc
 	Expect.that(range.from().line == 2 && range.from().column == 14 && range.to().column == 19);
 	Expect.equal(range.describe(), "2:14");
 	Expect.equal(block.idRange()?.describe() ?? "", "2:9");
-	Expect.that(block.range().from().column == 3 && block.interior().from().column == 13);
+	Expect.equal(block.range().from().column, 3);
+	Expect.equal(block.interior().from().column, 13);
+}
+
+@:test function membershipOperator():Void {
+	Expect.that(valueOf("1 + 2 in [3, 4]").match(Binary("in", Binary("+", _, _), Items(_))));
+	Expect.that(valueOf("a.x in b.y + c.z").match(Binary("in", Path(["a", "x"]), Binary("+", _, _))));
+	Expect.that(valueOf("a.x in b.y && c.z").match(Binary("&&", Binary("in", _, _), Path(["c", "z"]))));
+	Expect.that(valueOf("!a.x in b.y").match(Binary("in", Not(_), _)));
+	Expect.that(valueOf("(a.x in b.y) == true").match(Binary("==", Binary("in", _, _), Boolean(true))));
+	expectProblem("a { x = 1 in b == true }", "==", 'Comparisons do not chain: join two with "&&"');
+	expectProblem("a { x = 1 in b in c }", "in", 'Comparisons do not chain: join two with "&&"');
+	// `in` is not reserved: unit suffix `10in`, field `in = 2`, block `in {}`, and prefix `index` all stay valid.
+	final plain =
+		Document.parse("a { x = 10in y = 10in in [10in, 20in] z = 1 in = 2 w = in u = in.q index = 3 in { v = 4 } }")
+		.unwrap().roots[0];
+	Expect.that(plain.field("x")?.expression.match(Decimal("10", "in")) == true);
+	Expect.that(plain.field("y")?.expression.match(Binary("in", Decimal("10", "in"), Items(_))) == true);
+	Expect.that(plain.field("in")?.expression.match(Decimal("2", "")) == true);
+	Expect.that(plain.field("w")?.expression.match(Path(["in"])) == true);
+	Expect.that(plain.field("u")?.expression.match(Path(["in", "q"])) == true);
+	Expect.that(plain.field("index")?.expression.match(Decimal("3", "")) == true);
+	Expect.equal(plain.children.length, 1);
+	Expect.equal(plain.children[0].kind, "in");
+}
+
+@:test function letBindings():Void {
+	final doc =
+		Document.parse('let top = 1m\nlet shared = 2m\nhouse {\n  let shared = 3m\n  let inner = top + shared\n  room "A" #a {\n    width = inner\n  }\n}\n')
+		.unwrap();
+	final file = doc.files[0];
+	final house = doc.roots[0];
+	final room = house.children[0];
+	Expect.equal(file.localBindings().length, 2);
+	Expect.equal(house.locals.length, 2);
+	Expect.that(house.local("shared")?.expression.match(Decimal("3", "m")) == true);
+	Expect.that(room.local("shared") == null);
+	Expect.that(room.resolvedLocal("shared") == house.local("shared"));
+	Expect.that(room.resolvedLocal("top") == file.localBindings()[0]);
+	Expect.equal(room.resolvedLocals().size(), 3);
+
+	// `let` is not reserved: field `let = 1` and blocks `let {}`, `let "L" {}`, `let #l {}` remain valid.
+	final plain = Document.parse('x { let = 1 y = let let { } let "a" { } let #b { } }').unwrap().roots[0];
+	Expect.equal(plain.fields.length, 2);
+	Expect.equal(plain.children.length, 3);
+	Expect.equal(plain.locals.length, 0);
+
+	// `#id` and path references inside `let` bindings participate in `references` and `restructure`.
+	final refs =
+		Document.parse('let base = #target.width\nplan {\n  let ref = #target\n  item "One" #target { width = 1m }\n  item "Two" { x = base y = ref z = item.One.width }\n}\n')
+		.unwrap();
+	Expect.equal(refs.references.map(r -> r.id).join(","), "target,target");
+	function path(block:std.document.Block):String return block.kind + "."
+		+ (block.labels.length > 0 ? block.labels[0] : "_");
+	final renamedId = refs.restructure([Identify(refs.roots[0].children[0], "primary")], path).unwrap();
+	Expect.that(renamedId.source.contains("let base = #primary.width"));
+	Expect.that(renamedId.source.contains("let ref = #primary"));
+	switch refs.restructure([Delete(refs.roots[0].children[0])], path) {
+		case Err(problem): Expect.equal(problem.message, "Referenced block #target was deleted");
+		case Ok(_): throw Exception("Expected dangling reference in let");
+	}
+	final pathInLet =
+		Document.parse('let w = item.One.width\nplan {\n  item "One" { width = 1m }\n  item "Two" { x = w }\n}\n')
+		.unwrap();
+	final renamedBlock = pathInLet.restructure([Rename(pathInLet.roots[0].children[0], 0, "Main")], path).unwrap();
+	Expect.that(renamedBlock.source.contains("let w = item.Main.width"));
+
+	// Diagnostics.
+	expectProblem("let a = 1 let a = 2 x {}", "a", 'Duplicate let "a" here');
+	expectProblem("x { let a = 1 let a = 2 }", "a", 'Duplicate let "a" here');
+	expectProblem("x { let a }", "}", 'Expected "=" after "let a", found "}"');
+	expectProblem("x { let a = }", "}", 'Let "a" has no value: found "}" after "="');
 }
 
 /** The byte of `source` where `needle`, which it holds, starts: what a span of the source counts. */

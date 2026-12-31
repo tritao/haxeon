@@ -616,7 +616,7 @@ class StructSchema {
 		return switch op {
 			case "||": 1;
 			case "&&": 2;
-			case "==" | "!=" | "<" | "<=" | ">" | ">=": 3;
+			case "==" | "!=" | "<" | "<=" | ">" | ">=" | "in": 3;
 			case "+" | "-": 4;
 			case "*" | "/": 5;
 			default: 0;

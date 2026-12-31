@@ -14,6 +14,7 @@ internal typedef PathUse = {
 /** What a file or a block's braces hold, in source order. */
 internal enum Item {
 	Assign(field:Field);
+	Let(binding:LetBinding);
 	Nested(block:Block);
 	Defaults(block:Block);
 	Include(directive:Import);
@@ -31,6 +32,8 @@ class Block {
 	/** Nested blocks, those of imported files at the place of their `import`. */
 	public final children:Array<Block> = [];
 	public final fields:Array<Field> = [];
+	/** The `let name = expr` bindings directly inside this block. */
+	public final locals:Array<LetBinding> = [];
 	/** The `defaults KIND { ... }` blocks directly inside, each with the kind it applies to as its `kind`. */
 	public final defaults:Array<Block> = [];
 
@@ -46,6 +49,7 @@ class Block {
 	internal final references:Array<PathUse> = [];
 	internal final blockReferences:Array<BlockReference> = [];
 	internal var scope:Null<DefaultScope> = null;
+	internal var localScope:Null<LocalScope> = null;
 
 	internal function new(file:SourceFile, start:Int, kind:String, labels:Array<String>, id:Null<String>,
 			labelSpans:Array<TokenSpan>, idSpan:Null<TokenSpan>) {
@@ -60,6 +64,15 @@ class Block {
 
 	/** The field written in this block. */
 	public function field(name:String):Null<Field> return fields.find(f -> f.name == name);
+
+	/** The `let` binding written directly in this block. */
+	public function local(name:String):Null<LetBinding> return locals.find(b -> b.name == name);
+
+	/** The innermost `let` binding with `name` in scope for this block (its own, an enclosing block's, or the file's). */
+	public function resolvedLocal(name:String):Null<LetBinding> return localScope?.find(name);
+
+	/** All `let` bindings visible inside this block, innermost overriding outer bindings of the same name. */
+	public function resolvedLocals():Map<String, LetBinding> return localScope?.collect() ?? [];
 
 	/** The field the nearest `defaults` block around this one gives its kind, whether or not the block has its own. */
 	public function inherited(name:String):Null<Field> return inheritedFrom(name)?.field(name);

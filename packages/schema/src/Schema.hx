@@ -6,6 +6,7 @@ import std.collections.ReadonlyMap;
 import std.document.Block;
 import std.document.Document;
 import std.document.Field;
+import std.document.LetBinding;
 import std.document.Problem;
 import std.expression.Context;
 import std.expression.Evaluator;
@@ -631,11 +632,65 @@ class Schema {
 			if (node.id != null) aliases.set(node.id, key);
 		}
 		final bindings:Map<String, Expression> = [];
+		final locals:Map<String, Map<String, String>> = [];
+		final localKeys:Map<LetBinding, String> = [];
+		final localNodes:Map<String, LetBinding> = [];
+		function registerLocal(binding:LetBinding, ownerPrefix:String):String {
+			final key = '$$let:$ownerPrefix:${binding.name}';
+			localKeys.set(binding, key);
+			localNodes.set(key, binding);
+			return key;
+		}
+		function scopeMap(visible:Map<String, LetBinding>):Map<String, String> {
+			final resolved:Map<String, String> = [];
+			for (name => binding in visible) {
+				final target = localKeys.get(binding);
+				if (target != null) resolved.set(name, target);
+			}
+			return resolved;
+		}
+		for (file in doc.files) {
+			for (binding in file.localBindings()) registerLocal(binding, file.path);
+		}
+		for (node in nodes) {
+			final prefix = keys.get(node);
+			if (prefix == null) continue;
+			for (binding in node.locals) registerLocal(binding, prefix);
+		}
+		for (file in doc.files) {
+			final scope = scopeMap(file.resolvedLocals());
+			for (binding in file.localBindings()) {
+				final key = localKeys.get(binding);
+				if (key == null) continue;
+				final fault = misreference(binding.expression, doc, mode == Editor ? [] : sharing);
+				if (fault != null) {
+					problems.push(letProblem(binding, '$fault in let ${binding.name}'));
+					continue;
+				}
+				bindings.set(key, binding.expression);
+				if (scope.keys().hasNext()) locals.set(key, scope);
+			}
+		}
+		for (node in nodes) {
+			final scope = scopeMap(node.resolvedLocals());
+			for (binding in node.locals) {
+				final key = localKeys.get(binding);
+				if (key == null) continue;
+				final fault = misreference(binding.expression, doc, mode == Editor ? [] : sharing);
+				if (fault != null) {
+					problems.push(letProblem(binding, '$fault in let ${binding.name}'));
+					continue;
+				}
+				bindings.set(key, binding.expression);
+				if (scope.keys().hasNext()) locals.set(key, scope);
+			}
+		}
 		final expected:Map<String, {rule:FieldRule, node:Block, field:Null<Field>}> = [];
 		for (node in nodes) {
 			final rule = rules.get(node.kind);
 			final prefix = keys.get(node);
 			if (rule == null || prefix == null) continue;
+			final nodeScope = scopeMap(node.resolvedLocals());
 			for (name => field in rule.fields) {
 				final key = prefix + "." + name;
 				final source = fieldProvenance(node, name);
@@ -654,25 +709,47 @@ class Schema {
 					continue;
 				}
 				bindings.set(key, value);
+				final fieldScope = switch source {
+					case Explicit(_): nodeScope;
+					case Inherited(_, ruleBlock): scopeMap(ruleBlock.resolvedLocals());
+					case Contextual(_) | SchemaDefault(_): null;
+				};
+				if (fieldScope != null && fieldScope.keys().hasNext()) locals.set(key, fieldScope);
 				expected.set(key, {rule: field, node: node, field: written});
 			}
 		}
 		if (problems.length > 0 && mode != Editor) return abandon();
-		final evaluator = previous == null ? new Evaluator(context, bindings, aliases) : previous.update(bindings,
-			context, invalidate, aliases);
-		final foreign:Map<String, Bool> = mode == Editor ? beyond(context, bindings, aliases) : [];
-		for (key => target in expected) {
-			if (!foreign.exists(key)) {
-				final fault = switch evaluator.resolve(key) {
-					case Err(message): message;
-					case Ok(value): misfit(target.rule, value, key, doc, mode == Editor ? context : null, context);
+		final evaluator = previous == null
+			? new Evaluator(context, bindings, aliases, locals) : previous.update(bindings,
+			context, invalidate, aliases, locals);
+		final foreign:Map<String, Bool> = mode == Editor ? beyond(context, bindings, aliases, locals) : [];
+		for (key => binding in localNodes) {
+			if (!bindings.exists(key) || foreign.exists(key)) continue;
+			switch evaluator.resolve(key) {
+				case Err(message):
+					problems.push(letProblem(binding, message));
+					if (mode == Strict) break;
+				case Ok(_):
+			}
+		}
+		if (problems.length == 0 || mode == Editor) {
+			for (key => target in expected) {
+				if (!foreign.exists(key)) {
+					final fault = switch evaluator.resolve(key) {
+						case Err(message): message;
+						case Ok(value): misfit(target.rule, value, key, doc, mode == Editor ? context : null, context);
+					}
+					if (fault == null) continue;
+					problems.push(valueProblem(target.node, target.field, fault));
+					if (mode == Strict) break;
 				}
-				if (fault == null) continue;
-				problems.push(valueProblem(target.node, target.field, fault));
-				if (mode == Strict) break;
 			}
 		}
 		return finish(evaluator);
+	}
+
+	static function letProblem(binding:LetBinding, message:String):Problem {
+		return new Problem(binding.start, message, length: binding.end - binding.start, file: binding.file);
 	}
 
 	static function valueProblem(node:Block, field:Null<Field>, message:String):Problem {
@@ -774,10 +851,11 @@ class Schema {
 
 	/** The fields whose value depends on a unit, function or field that is not known here. */
 	static function beyond(context:Context, bindings:Map<String, Expression>,
-			aliases:Map<String, String>):Map<String, Bool> {
+			aliases:Map<String, String>, locals:Map<String, Map<String, String>>):Map<String, Bool> {
 		final users:Map<String, Array<String>> = [];
 		final queue:Array<String> = [];
 		function track(key:String, target:String):Void {
+			if (context.variables.exists(target)) return;
 			if (!bindings.exists(target)) {
 				queue.push(key);
 			}
@@ -788,10 +866,13 @@ class Schema {
 			}
 		}
 		for (key => expr in bindings) {
+			final scope = locals.get(key);
 			expr.visit(part -> switch part {
 				case Decimal(_, suffix) if (suffix != "" && !context.units.exists(suffix)): queue.push(key);
 				case Call(name, _) if (!context.functions.exists(name)): queue.push(key);
-				case Path(parts): track(key, parts.join("."));
+				case Path(parts):
+					final target = parts.length == 1 ? (scope?.get(parts[0]) ?? parts[0]) : parts.join(".");
+					track(key, target);
 				case ReferencePath(id, parts):
 					final prefix = aliases.get(id);
 					track(key, (prefix ?? ('#$id')) + "." + parts.join("."));

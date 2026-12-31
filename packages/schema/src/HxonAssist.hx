@@ -309,10 +309,11 @@ class HxonScan {
 	function operand(index:Int):Bool {
 		if (index == 0) return false;
 		final before = tokens[index - 1];
-		return before.type == Word ? before.text == "else" : before.type == Mark && switch before.text {
-			case "{" | "}" | ")" | "]": false;
-			default: true;
-		}
+		return before.type == Word
+			? (before.text == "else" || before.text == "in") : before.type == Mark && switch before.text {
+				case "{" | "}" | ")" | "]": false;
+				default: true;
+			}
 	}
 
 	/** Analyze cursor context at UTF-8 byte `offset`. */
@@ -392,7 +393,7 @@ class HxonScan {
 								imports.push({target: target, start: token.start, end: tokens[index + 1].end});
 						}
 					}
-					top.header = token.text != "else" && !operand(index);
+					top.header = token.text != "else" && token.text != "in" && token.text != "let" && !operand(index);
 				case Mark:
 					switch token.text {
 						case "{":
@@ -430,18 +431,22 @@ class HxonScan {
 									headers[closed.headerIndex].end = token.end;
 							}
 						case "=" if (top.bracket == "" && index > 0 && tokens[index - 1].type == Word):
+							final isLet = index >= 2 && tokens[index - 2].type == Word
+								&& tokens[index - 2].text == "let" && !operand(index - 2);
 							final name = tokens[index - 1].text;
-							top.fields.push(name);
-							if (stop < 0 && top.id != null) {
-								var list = blockFields.get(top.id);
-								if (list == null) {
-									list = [];
-									blockFields.set(top.id, list);
+							if (!isLet) {
+								top.fields.push(name);
+								if (stop < 0 && top.id != null) {
+									var list = blockFields.get(top.id);
+									if (list == null) {
+										list = [];
+										blockFields.set(top.id, list);
+									}
+									if (!list.contains(name)) list.push(name);
 								}
-								if (!list.contains(name)) list.push(name);
 							}
 							if (!after) {
-								top.field = name;
+								top.field = isLet ? null : name;
 								top.header = false;
 							}
 						default:

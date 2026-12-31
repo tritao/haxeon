@@ -186,6 +186,10 @@ internal class Parser {
 			items.push(Defaults(defaults(owner, start, before)));
 			return;
 		}
+		if (key == "let" && letter(peek())) {
+			items.push(Let(letBinding(owner, start, before)));
+			return;
+		}
 		final labels:Array<String> = [];
 		final spans:Array<TokenSpan> = [];
 		while (peek() == 34) {
@@ -232,6 +236,30 @@ internal class Parser {
 		final field = new Field(file, keyStart, key, value, start, last, plain, trailing);
 		owner.fields.push(field);
 		owner.body.push(Assign(field));
+	}
+
+	/** `let name = expr`, from the binding name. */
+	function letBinding(owner:Null<Block>, letStart:Int, before:Int):LetBinding {
+		final nameStart = pos;
+		final bindingName = name();
+		final all = owner == null ? file.locals : owner.locals;
+		if (all.exists(existing -> existing.name == bindingName))
+			fail('Duplicate let "$bindingName" here', nameStart);
+		if (peek() != "=".code) fail('Expected "=" after "let $bindingName", found ${found()}');
+		require("=".code);
+		final plain = comments == before;
+		if (peek() < 0 || peek() == "}".code)
+			fail('Let "$bindingName" has no value: found ${found()} after "="');
+		final start = pos;
+		paths = owner == null ? file.localReferences : owner.references;
+		references = owner == null ? file.localBlockReferences : owner.blockReferences;
+		trailing = [];
+		final value = expression(0, 0);
+		if (pos == last && letter(peek()))
+			fail('Expected a space or line break after the value of "let $bindingName"');
+		final binding = new LetBinding(file, letStart, nameStart, bindingName, value, start, last, plain, trailing);
+		all.push(binding);
+		return binding;
 	}
 
 	/** `defaults KIND { field = value ... }`, from the kind. */
@@ -306,6 +334,21 @@ internal class Parser {
 	function operator():String {
 		final c = peek();
 		final next = at(pos + 1);
+		if (c == "i".code && next == "n".code && !letter(at(pos + 2)) && !digit(at(pos + 2))) {
+			// `in` is not reserved: do not consume a following `in = ...` field or `in { ... }` block.
+			final saved = pos;
+			final savedLast = last;
+			final savedComments = comments;
+			pos += 2;
+			skip();
+			final following = peek();
+			final nextFollowing = at(pos + 1);
+			pos = saved;
+			last = savedLast;
+			comments = savedComments;
+			if ((following == "=".code && nextFollowing != "=".code) || following == "{".code) return "";
+			return "in";
+		}
 		return switch c {
 			case "+".code | "-".code | "*".code | "/".code: String.fromCharCode(c);
 			case "<".code | ">".code: String.fromCharCode(c) + (next == "=".code ? "=" : "");
@@ -319,7 +362,7 @@ internal class Parser {
 		return switch op {
 			case "||": 1;
 			case "&&": 2;
-			case "==" | "!=" | "<" | "<=" | ">" | ">=": COMPARISON;
+			case "==" | "!=" | "<" | "<=" | ">" | ">=" | "in": COMPARISON;
 			case "+" | "-": 4;
 			case "*" | "/": 5;
 			default: 0;

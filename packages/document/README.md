@@ -56,7 +56,7 @@ stair "Main" {
 }
 ```
 
-Formulas have arithmetic, comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), `&&`, `||`, `!` and `if (condition) a else b`. They compare a length with a length, not with a number. Only the branch or operand the result depends on is evaluated. See [the rules](DESIGN.md#comparison-and-logic).
+Formulas have arithmetic, list `+` and `-`, comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, `in`), `&&`, `||`, `!` and `if (condition) a else b`, plus scoped `let name = expr` local bindings at file or block scope. They compare a length with a length, not with a number. Only the branch or operand the result depends on is evaluated. See [the rules](DESIGN.md#comparison-and-logic).
 
 ## Import files
 

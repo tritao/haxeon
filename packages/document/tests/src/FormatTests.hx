@@ -53,3 +53,11 @@ function expectFormat(source:String, expected:String):Void {
 	expectFormat("a {\n  x = [\n    [1,],\n    2, ]\n}", "a {\n  x = [\n    [1],\n    2]\n}");
 	expectFormat("a { x=if (b.c>=1m&&!d.e)  1 else 2 }", "a { x = if (b.c>=1m&&!d.e)  1 else 2 }");
 }
+
+@:test function letDirectiveLayout():Void {
+	expectFormat('let   root = "src"\nlet items = [1, 2,]\nroot {\n  let   margin=200mm\n  x = margin\n}\n',
+		'let root = "src"\nlet items = [1, 2]\nroot {\n  let margin = 200mm\n  x = margin\n}\n');
+	// A block with a `let` binding never collapses onto one line.
+	expectFormat("a { let x = 1 y = x }", "a {\n  let x = 1\n  y = x\n}");
+	expectFormat("a { let /* note */ x = 1 y = x }", "a {\n  let /* note */ x = 1\n  y = x\n}");
+}

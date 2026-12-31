@@ -20,7 +20,7 @@ enum Expression {
 	Negative(operand:Expression);
 	/** `!operand`, for a boolean. */
 	Not(operand:Expression);
-	/** Arithmetic (`+ - * /`), a comparison (`== != < <= > >=`) or logic (`&& ||`, which skip a right side that cannot matter). */
+	/** Arithmetic (`+ - * /`), list `+ -`, comparisons (`== != < <= > >= in`), or logic (`&& ||`, short-circuiting). */
 	Binary(op:String, left:Expression, right:Expression);
 	/** `if (condition) then else otherwise`. Only the branch it takes is evaluated. */
 	Conditional(condition:Expression, then:Expression, otherwise:Expression);

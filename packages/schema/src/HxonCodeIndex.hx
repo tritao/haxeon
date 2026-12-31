@@ -168,6 +168,10 @@ class HxonCodeIndex {
 				else if (next?.text == "." && third.startsWith("id_")) {
 					markPath(significant, at, third.removePrefix("id_"));
 				}
+				else if (token.text == "let" && next?.kind == Declaration && third == "="
+					&& !expectsValue(previous)) {
+					// `let name = expr`: keep `let` as a Declaration.
+				}
 				else if (token.text != "defaults" && token.text != "import" && next?.kind != StringValue
 					&& next?.kind != Id && next?.text != "{") {
 					token.become(Symbol);
@@ -182,6 +186,15 @@ class HxonCodeIndex {
 					refer(token, quoted(token.text));
 			default:
 		}
+	}
+
+	static function expectsValue(previous:Null<HxonCodeToken>):Bool {
+		if (previous == null) return false;
+		if (previous.text == "else" || previous.text == "in") return true;
+		return previous.kind == Symbol && switch previous.text {
+			case "{" | "}" | ")" | "]": false;
+			default: true;
+		};
 	}
 
 	static function refer(token:HxonCodeToken, target:String):Void

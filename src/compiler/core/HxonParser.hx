@@ -53,6 +53,7 @@ typedef HxonBlock = {
 	final labels:Array<String>;
 	final id:Null<String>;
 	final fields:Array<HxonField>;
+	final locals:Array<HxonField>;
 	final children:Array<HxonBlock>;
 	final imports:Array<HxonImport>;
 }
@@ -61,6 +62,7 @@ typedef HxonBlock = {
 typedef HxonFile = {
 	final source:SourceFile;
 	final roots:Array<HxonBlock>;
+	final locals:Array<HxonField>;
 	final imports:Array<HxonImport>;
 }
 
@@ -234,15 +236,36 @@ class HxonParser {
 	}
 
 	public function parseFile():HxonFile {
-		var roots:Array<HxonBlock> = [], imports:Array<HxonImport> = [];
+		var roots:Array<HxonBlock> = [], locals:Array<HxonField> = [], imports:Array<HxonImport> = [];
+		var seenLocals:Map<String, Bool> = [];
 		skip();
 		if (peek() < 0)
 			fail("Empty HXON document");
 		do {
 			var start = pos;
-			item(start, name(), 0, roots, imports);
+			var key = name();
+			if (key == "let" && letter(peek()))
+				letBinding(seenLocals, locals);
+			else
+				item(start, key, 0, roots, imports);
 		} while (peek() >= 0);
-		return {source: file, roots: roots, imports: imports};
+		return {source: file, roots: roots, locals: locals, imports: imports};
+	}
+
+	/** `let name = expr`, from the binding name. */
+	function letBinding(seenLocals:Map<String, Bool>, locals:Array<HxonField>):Void {
+		if (dialect == Schema)
+			fail("A schema cannot hold a let binding");
+		var nameStart = pos;
+		var bindingName = name();
+		if (seenLocals.exists(bindingName))
+			fail('Duplicate let "$bindingName" here');
+		seenLocals.set(bindingName, true);
+		require("=".code);
+		var value = expression(0, 0);
+		if (pos == last && letter(peek()))
+			fail("Expected separator after expression");
+		locals.push({name: bindingName, start: nameStart, value: value});
 	}
 
 	/** A block or an import, from what follows its first word, into the list it belongs to. */
@@ -283,7 +306,9 @@ class HxonParser {
 			fail('Expected "{" to open $kind, found ${found()}');
 		require("{".code);
 		var seen:Map<String, Bool> = [];
+		var seenLocals:Map<String, Bool> = [];
 		var fields:Array<HxonField> = [];
+		var locals:Array<HxonField> = [];
 		var children:Array<HxonBlock> = [];
 		var imports:Array<HxonImport> = [];
 		while (!take("}".code)) {
@@ -296,6 +321,10 @@ class HxonParser {
 			if (key == "defaults" && letter(peek()))
 				fail(dialect == Schema ? "A schema cannot hold a defaults block: give the field a default"
 					: "Embedded HXON cannot hold a defaults block: give the struct's field a default");
+			if (key == "let" && letter(peek())) {
+				letBinding(seenLocals, locals);
+				continue;
+			}
 			if (take("=".code)) {
 				if (seen.exists(key))
 					fail('Duplicate field "$key" in $kind');
@@ -314,6 +343,7 @@ class HxonParser {
 			labels: labels,
 			id: id,
 			fields: fields,
+			locals: locals,
 			children: children,
 			imports: imports
 		};
@@ -327,6 +357,18 @@ class HxonParser {
 	/** The binary operator at the cursor, or an empty string. */
 	function binaryOperator():String {
 		var c = peek(), next = at(pos + 1);
+		if (c == "i".code && next == "n".code && !letter(at(pos + 2)) && !digit(at(pos + 2))) {
+			// `in` is not reserved: do not consume a following `in = ...` field or `in { ... }` block.
+			var saved = pos, savedLast = last;
+			pos += 2;
+			skip();
+			var following = peek(), nextFollowing = at(pos + 1);
+			pos = saved;
+			last = savedLast;
+			if ((following == "=".code && nextFollowing != "=".code) || following == "{".code)
+				return "";
+			return "in";
+		}
 		return switch c {
 			case "+".code, "-".code, "*".code, "/".code: String.fromCharCode(c);
 			case "<".code, ">".code: String.fromCharCode(c) + (next == "=".code ? "=" : "");
@@ -340,7 +382,7 @@ class HxonParser {
 		return switch op {
 			case "||": 1;
 			case "&&": 2;
-			case "==", "!=", "<", "<=", ">", ">=": COMPARISON;
+			case "==", "!=", "<", "<=", ">", ">=", "in": COMPARISON;
 			case "+", "-": 4;
 			case "*", "/": 5;
 			default: 0;

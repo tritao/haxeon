@@ -334,3 +334,91 @@ function expectFault(expr:Expression, message:String):Void {
 	inputs.set("pick", Conditional(Path(["flag"]), Path(["b"]), Path(["b"])));
 	Expect.that(!turned.update(inputs).reusedKeys().contains("pick"));
 }
+
+@:test function membershipIn():Void {
+	expectTrue(Binary("in", Text("oak"), Items([Text("oak"), Text("ash")])));
+	Expect.that(evaluated(Binary("in", Text("pine"), Items([Text("oak"), Text("ash")]))).unwrap()
+		.match(Boolean(false)));
+	expectTrue(Binary("in", Decimal("3", "mm"), Items([Decimal("0.3", "cm"), Decimal("1", "m")])));
+	expectTrue(Binary("in", Boolean(true), Items([Boolean(false), Boolean(true)])));
+	expectTrue(Binary("in", Nil, Items([Nil, Text("a")])));
+	Expect.that(evaluated(Binary("in", Nil, Items([Text("a")]))).unwrap().match(Boolean(false)));
+	expectTrue(Binary("in", Text("a"), Items([Nil, Text("a")])));
+	Expect.that(evaluated(Binary("in", Text("a"), Items([]))).unwrap().match(Boolean(false)));
+	expectFault(Binary("in", Text("a"), Text("abc")), "Expected a list for in, found text");
+	expectFault(Binary("in", Decimal("1", ""), Decimal("2", "")), "Expected a list for in, found a number");
+	expectFault(Binary("in", Decimal("1", "mm"), Items([Decimal("1", "")])),
+		"Cannot compare a quantity of length with a number for in");
+	expectFault(Binary("in", Decimal("1", "mm"), Items([Decimal("1", "mm"), Decimal("1", "s")])),
+		"Cannot compare a quantity of length with a quantity of time for in");
+}
+
+@:test function listArithmetic():Void {
+	Expect.that(evaluated(Binary("+", Items([Text("a"), Text("b")]), Items([Text("c")]))).unwrap()
+		.equals(List([Text("a"), Text("b"), Text("c")])));
+	Expect.that(evaluated(Binary("+", Items([]), Items([Decimal("1", ""), Decimal("2", "")]))).unwrap()
+		.equals(List([Number(1.0, ""), Number(2.0, "")])));
+	Expect.that(evaluated(Binary("-", Items([Text("a"), Text("b"), Text("a"), Text("c")]),
+		Items([Text("a"), Text("z")]))).unwrap().equals(List([
+			Text("b"),
+			Text("c")
+		])));
+	Expect.that(evaluated(Binary("-", Items([Decimal("100", "mm"), Decimal("200", "mm"), Decimal("300", "mm")]),
+		Items([Decimal("0.1", "m"), Decimal("0.3", "m")]))).unwrap().equals(List([Number(0.2, "length")])));
+	Expect.that(evaluated(Binary("-", Items([Nil, Text("a")]), Items([Nil]))).unwrap().equals(List([Text("a")])));
+	expectFault(Binary("+", Items([Decimal("1", "")]), Decimal("2", "")), "Expected numbers or lists for +");
+	expectFault(Binary("-", Decimal("1", ""), Items([Decimal("1", "")])), "Expected numbers or lists for -");
+	expectFault(Binary("-", Items([Decimal("1", "m")]), Items([Decimal("1", "")])),
+		"Cannot compare a quantity of length with a number for -");
+}
+
+@:test function scopedLocals():Void {
+	final inputs:Map<String, Expression> = [
+		"$let:a:v" => Decimal("10", ""),
+		"$let:b:v" => Decimal("20", ""),
+		"a.x" => Binary("+", Path(["v"]), Decimal("1", "")),
+		"b.x" => Binary("+", Path(["v"]), Decimal("2", ""))
+	];
+	final locals:Map<String, Map<String, String>> = [
+		"a.x" => ["v" => "$let:a:v"],
+		"b.x" => ["v" => "$let:b:v"]
+	];
+	final first = new Evaluator(new Context(), inputs, null, locals);
+	Expect.that(first.resolve("a.x").unwrap().match(Number(11.0, "")));
+	Expect.that(first.resolve("b.x").unwrap().match(Number(22.0, "")));
+
+	// Changing a's local invalidates only a.x; b's local and b.x stay cached.
+	inputs.set("$let:a:v", Decimal("30", ""));
+	final updated = first.update(inputs, null, null, null, locals);
+	Expect.that(updated.resolve("a.x").unwrap().match(Number(31.0, "")));
+	Expect.that(updated.resolve("b.x").unwrap().match(Number(22.0, "")));
+	Expect.that(updated.reusedKeys().contains("b.x") && updated.reusedKeys().contains("$let:b:v"));
+	Expect.that(!updated.reusedKeys().contains("a.x"));
+
+	// Rebinding a.x's local scope to b's local invalidates a.x even though its expression text did not change.
+	final reboundLocals:Map<String, Map<String, String>> = [
+		"a.x" => ["v" => "$let:b:v"],
+		"b.x" => ["v" => "$let:b:v"]
+	];
+	final rebound = updated.update(inputs, null, null, null, reboundLocals);
+	Expect.that(rebound.resolve("a.x").unwrap().match(Number(21.0, "")));
+	Expect.that(rebound.reusedKeys().contains("b.x"));
+	Expect.that(!rebound.reusedKeys().contains("a.x"));
+}
+
+@:test function hostVariables():Void {
+	final ctx = new Context();
+	ctx.variables.set("os", Text("linux"));
+	final inputs:Map<String, Expression> = [
+		"is_posix" => Binary("in", Path(["os"]), Items([Text("linux"), Text("macos")])),
+		"other" => Decimal("7", "")
+	];
+	final first = new Evaluator(ctx, inputs);
+	Expect.that(first.resolve("is_posix").unwrap().match(Boolean(true)));
+	Expect.that(first.resolve("other").isOk());
+	ctx.variables.set("os", Text("windows"));
+	final next = first.update(inputs, ctx);
+	Expect.that(next.resolve("is_posix").unwrap().match(Boolean(false)));
+	Expect.that(next.reusedKeys().contains("other"));
+	Expect.that(!next.reusedKeys().contains("is_posix"));
+}

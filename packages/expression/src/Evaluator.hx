@@ -5,17 +5,26 @@ class Evaluator {
 	final context:Context;
 	final bindings:Map<String, Expression> = [];
 	final aliases:Map<String, String> = [];
+	final locals:Map<String, Map<String, String>> = [];
 	final evaluated:Array<String> = [];
 	final reused:Array<String> = [];
 	final values:Map<String, Value> = [];
 	final active:Map<String, Bool> = [];
 	final edges:Map<String, Array<String>> = [];
 
-	public function new(context:Context, bindings:Map<String, Expression>, ?aliases:Map<String, String>) {
+	public function new(context:Context, bindings:Map<String, Expression>, ?aliases:Map<String, String>,
+			?locals:Map<String, Map<String, String>>) {
 		this.context = context.snapshot();
 		for (key => expr in bindings) this.bindings.set(key, expr);
 		if (aliases != null) {
 			for (id => prefix in aliases) this.aliases.set(id, prefix);
+		}
+		if (locals != null) {
+			for (owner => scope in locals) {
+				final copy:Map<String, String> = [];
+				for (name => target in scope) copy.set(name, target);
+				this.locals.set(owner, copy);
+			}
 		}
 	}
 
@@ -27,16 +36,17 @@ class Evaluator {
 
 	/** Start an independent pass. Supply all current expressions, including unchanged ones. */
 	public function update(inputs:Map<String, Expression>, ?context:Context, ?invalidate:Array<String>,
-			?aliases:Map<String, String>):Evaluator {
-		final next = new Evaluator(context ?? this.context, inputs, aliases ?? this.aliases);
-		final compare = new ExpressionMatch(this.context, next.context, this.aliases, next.aliases);
+			?aliases:Map<String, String>, ?locals:Map<String, Map<String, String>>):Evaluator {
+		final next = new Evaluator(context ?? this.context, inputs, aliases ?? this.aliases, locals ?? this.locals);
+		final compare = new ExpressionMatch(this.context, next.context, this.aliases, next.aliases, this.locals,
+			next.locals);
 		final reverse:Map<String, Array<String>> = [];
 		final dirty:Map<String, Bool> = [];
 		final queue:Array<String> = [];
 		for (key in values.keys()) {
 			final old = bindings.get(key);
 			final current = next.bindings.get(key);
-			if (old == null || current == null || !compare.same(old, current)) queue.push(key);
+			if (old == null || current == null || !compare.same(old, current, key)) queue.push(key);
 			final refs = edges.get(key);
 			if (refs != null) {
 				for (ref in refs) {
@@ -86,7 +96,11 @@ class Evaluator {
 		if (cached != null) return Ok(cached);
 		if (active.exists(key)) return Err('Cyclic reference to $key');
 		final expression = bindings.get(key);
-		if (expression == null) return Err('Unknown reference $key');
+		if (expression == null) {
+			final hostValue = context.variables.get(key);
+			if (hostValue != null) return Ok(hostValue);
+			return Err('Unknown reference $key');
+		}
 		active.set(key, true);
 		edges.set(key, []);
 		final result = evaluate(key, expression, depth);
@@ -128,7 +142,7 @@ class Evaluator {
 			case Boolean(b): Ok(Boolean(b));
 			case Nil: Ok(Nil);
 			case Path(parts):
-				final key = parts.join(".");
+				final key = parts.length == 1 ? (locals.get(owner)?.get(parts[0]) ?? parts[0]) : parts.join(".");
 				final names = edges.get(owner);
 				names?.push(key);
 				lookup(key, next);
@@ -221,9 +235,30 @@ class Evaluator {
 			case "<=": return Ok(Boolean((try compare(op, left, right)) <= 0));
 			case ">": return Ok(Boolean((try compare(op, left, right)) > 0));
 			case ">=": return Ok(Boolean((try compare(op, left, right)) >= 0));
+			case "in":
+				return switch right {
+					case List(items):
+						var found = false;
+						for (item in items) {
+							if (try equal("in", left, item)) found = true;
+						}
+						Ok(Boolean(found));
+					default: Err('Expected a list for in, found ${describe(right)}');
+				};
 			default:
 		}
 		return switch [left, right] {
+			case [List(a), List(b)] if (op == "+"): Ok(List(a.concat(b)));
+			case [List(a), List(b)] if (op == "-"):
+				final kept:Array<Value> = [];
+				for (item in a) {
+					var excluded = false;
+					for (other in b) {
+						if (try equal("-", item, other)) excluded = true;
+					}
+					if (!excluded) kept.push(item);
+				}
+				Ok(List(kept));
 			case [Number(a, x), Number(b, y)]:
 				switch op {
 					case "+" if (x == y): number(a + b, x);
@@ -233,7 +268,10 @@ class Evaluator {
 					case "/" if (x == y || y == ""): number(a / b, x == y ? "" : x);
 					default: Err('Incompatible dimensions for $op');
 				}
-			default: Err('Expected numbers for $op');
+			default:
+				op == "+" || op == "-"
+					? Err('Expected numbers or lists for $op')
+					: Err('Expected numbers for $op');
 		}
 	}
 }

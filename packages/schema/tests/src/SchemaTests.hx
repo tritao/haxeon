@@ -87,3 +87,65 @@ final CACHED_SCHEMA = Once<Schema>();
 	Expect.that(first == second);
 	Expect.equal(first.root, "Settings");
 }
+
+@:test function letBindingsAndListOperators():Void {
+	final schema = Schema.parse('schema "Plan" {\n'
+		+ '  block "Plan" {\n'
+		+ '    children = ["room"]\n'
+		+ '    field "tags" { type = "List<String>" }\n'
+		+ '    field "featured" { type = "Bool" }\n'
+		+ '  }\n'
+		+ '  block "room" {\n'
+		+ '    labels = 1\n'
+		+ '    field "width" { type = "quantity:length" }\n'
+		+ '    field "insulated" { type = "Bool" }\n'
+		+ '    field "height" { type = "quantity:length" }\n'
+		+ '  }\n'
+		+ '}\n').unwrap();
+	final source = 'let base_tags = ["core", "legacy", "north"]\n'
+		+ 'let std_height = 2600mm\n'
+		+ 'let margin = 100mm\n'
+		+ 'defaults room { height = std_height }\n'
+		+ 'Plan {\n'
+		+ '  let active_tags = base_tags - ["legacy"] + ["v2"]\n'
+		+ '  tags = active_tags\n'
+		+ '  featured = "v2" in active_tags && !("legacy" in active_tags)\n'
+		+ '  room "Living" {\n'
+		+ '    let margin = 250mm\n'
+		+ '    width = 4m - 2 * margin\n'
+		+ '    insulated = "north" in active_tags\n'
+		+ '  }\n'
+		+ '  room "Bath" {\n'
+		+ '    width = 2m - 2 * margin\n'
+		+ '    insulated = "south" in active_tags\n'
+		+ '  }\n'
+		+ '}\n';
+	final ctx = new Context();
+	ctx.units.set("m", {factor: 1000.0, dimension: "length"});
+	ctx.units.set("mm", {factor: 1.0, dimension: "length"});
+	final doc = Document.parse(source).unwrap();
+	final model = schema.validate(doc, ctx,
+		b -> b.kind == "Plan" ? "plan" : "room." + b.labels[0].toLowerCase()).unwrap();
+	Expect.that(model.resolve("plan.tags").unwrap().equals(List([Text("core"), Text("north"), Text("v2")])));
+	Expect.that(model.resolve("plan.featured").unwrap().match(Boolean(true)));
+	Expect.that(model.resolve("room.living.width").unwrap().match(Number(3500.0, "length")));
+	Expect.that(model.resolve("room.living.insulated").unwrap().match(Boolean(true)));
+	Expect.that(model.resolve("room.living.height").unwrap().match(Number(2600.0, "length")));
+	Expect.that(model.resolve("room.bath.width").unwrap().match(Number(1800.0, "length")));
+	Expect.that(model.resolve("room.bath.insulated").unwrap().match(Boolean(false)));
+
+	// Incremental update: editing the top-level `margin` invalidates room.bath.width, not room.living.width (which shadows `margin`).
+	final edited = Document.parse(source.replace("let margin = 100mm", "let margin = 150mm")).unwrap();
+	final next = schema.validate(edited, ctx,
+		b -> b.kind == "Plan" ? "plan" : "room." + b.labels[0].toLowerCase(), model).unwrap();
+	Expect.that(next.resolve("room.bath.width").unwrap().match(Number(1700.0, "length")));
+	Expect.that(next.resolve("room.living.width").unwrap().match(Number(3500.0, "length")));
+	Expect.that(next.reusedKeys().contains("room.living.width"));
+	Expect.that(!next.reusedKeys().contains("room.bath.width"));
+
+	// Cyclic let and bad `#id` reference in let fail cleanly.
+	final cyclic = Document.parse('let a = b\nlet b = a\nPlan { tags = [] featured = false }').unwrap();
+	Expect.that(schema.validate(cyclic, ctx, b -> b.kind).isErr());
+	final badRef = Document.parse('let bad = #missing\nPlan { tags = [] featured = false }').unwrap();
+	Expect.that(schema.validate(badRef, ctx, b -> b.kind).isErr());
+}

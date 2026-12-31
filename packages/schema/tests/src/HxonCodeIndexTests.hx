@@ -30,6 +30,12 @@ function kindAt(index:HxonCodeIndex, text:String, from:String = ""):Null<HxonCod
 		Expect.that(kind == entry.kind, '"${entry.text}" is $kind, not ${entry.kind}');
 	}
 	Expect.that(kindAt(sampleIndex("wall { on = true }"), "true") == Literal);
+	final letSource = 'let base = ["a"]\nwall { let = 1 y = let on = "a" in base }';
+	final letIndex = sampleIndex(letSource);
+	Expect.that(kindAt(letIndex, "let") == Declaration);
+	Expect.that(kindAt(letIndex, "let", "wall { ") == Field);
+	Expect.that(kindAt(letIndex, "let", "y = ") == Symbol);
+	Expect.that(kindAt(letIndex, "in", "on = ") == Symbol);
 }
 
 @:test function referencesNameTheirBlock():Void {
