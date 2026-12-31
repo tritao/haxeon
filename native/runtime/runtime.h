@@ -219,7 +219,9 @@ static inline void hx_utf8_copy_free( char *value, char *stack ) {
 	if( value != stack ) free(value);
 }
 
-#define HX_UTF8_STACK_BYTES 512
+/* Every HX_UTF8_BEGIN zeroes what its text leaves of the buffer, so it is kept small: enough for usual paths and host
+   names, with longer ones on the heap. */
+#define HX_UTF8_STACK_BYTES 256
 #define HX_UTF8_BEGIN( name, value ) \
 	char name##_stack_[HX_UTF8_STACK_BYTES]; \
 	char *name = hx_utf8_copy_into(value,name##_stack_,sizeof(name##_stack_))
