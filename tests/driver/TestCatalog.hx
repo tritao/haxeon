@@ -189,6 +189,7 @@ class TestCatalog {
 		"GenericScalarMapOwnerMain",
 		"WasmClosureVerificationOrderMain",
 		"WasmLocalCompactionMain",
+		"WasmGcStructSealingMain",
 		"TypeInfoTableMain",
 		"WasmGcDynamicNullMain",
 		"WasmGcSinglePhiMain",

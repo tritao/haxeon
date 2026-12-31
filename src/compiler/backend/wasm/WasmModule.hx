@@ -178,6 +178,23 @@ class WasmModule {
 		return index;
 	}
 
+	/** Replaces the declaration of type `index`, which keeps its index and its place in its group. */
+	public function replaceType(index:Int, type:WasmSubtype):Void {
+		flatten();
+		var first = 0;
+		for (position in 0...types.length)
+			switch types[position] {
+				case Single(_):
+					if (first++ == index)
+						types[position] = Single(type);
+				case RecGroup(members):
+					if (index >= first && index < first + members.length)
+						members[index - first] = type;
+					first += members.length;
+			}
+		flatTypes[index] = type;
+	}
+
 	/** Adds a mutually recursive type group and returns the index of its first type. */
 	public function addRecGroup(group:Array<WasmSubtype>):Int {
 		var index = typeCount();

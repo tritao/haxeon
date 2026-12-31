@@ -178,26 +178,32 @@ class WasmGcReleaseUnitCacheMain {
 		return result;
 	}
 
-	/** Finds `Point`'s struct type, its three mutable f64 fields and `next`, by the header fields (mutable i32) before them. */
+	/**
+	 * Finds `Point`'s struct type, its three f64 fields and `next`, by the i32 header fields before them. Each is mutable or
+	 * not as the module writes it (`WasmGcTypeSealing`).
+	 */
 	static function expectHeader(module:Bytes, header:Int, label:String):Void {
 		var found:Array<Int> = [];
 		for (fields in 0...3) {
+			// -1 stands for a mutability byte.
 			var pattern = [0x5f, 4 + fields];
 			for (_ in 0...fields) {
 				pattern.push(0x7f);
-				pattern.push(1);
+				pattern.push(-1);
 			}
 			for (_ in 0...3) {
 				pattern.push(0x7c);
-				pattern.push(1);
+				pattern.push(-1);
 			}
 			for (start in 0...module.length - pattern.length + 1) {
 				var matches = true;
-				for (index in 0...pattern.length)
-					if (module.get(start + index) != pattern[index]) {
+				for (index in 0...pattern.length) {
+					var byte = module.get(start + index);
+					if (pattern[index] < 0 ? byte > 1 : byte != pattern[index]) {
 						matches = false;
 						break;
 					}
+				}
 				if (matches)
 					found.push(fields);
 			}
