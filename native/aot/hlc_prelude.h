@@ -136,14 +136,21 @@ static inline double hlc_f64( unsigned int high, unsigned int low ) {
 }
 
 #ifdef HLC_INLINE_ALLOCATION
-#define hlc_new_sized hl_inline_alloc_obj
-#define hlc_new_sized_t hl_inline_alloc_obj_t
+/* Both the TLAB and the slow allocator return word-aligned blocks (GC_ALIGN in allocator.c). Preserve that
+ * fact across their join so hl_gc_store_ref can omit its unaligned path for fields of a fresh object. */
+#if defined(__GNUC__)
+#define HLC_ALIGNED_OBJECT(p) __builtin_assume_aligned((p),HL_WSIZE)
+#else
+#define HLC_ALIGNED_OBJECT(p) (p)
+#endif
+#define hlc_new_sized(d,t,block) HLC_ALIGNED_OBJECT(hl_inline_alloc_obj(d,t,block))
+#define hlc_new_sized_t(th,d,t,block) HLC_ALIGNED_OBJECT(hl_inline_alloc_obj_t(th,d,t,block))
 // Verify the scalar prefix has no internal padding on the target ABI.
-#define hlc_new_prefix(d,t,T,last,bytes) hl_inline_alloc_prefix(d,t,sizeof(T), \
-	offsetof(T,last) + sizeof(((T*)0)->last) == HL_WSIZE + (bytes) ? (bytes) : 0)
+#define hlc_new_prefix(d,t,T,last,bytes) HLC_ALIGNED_OBJECT(hl_inline_alloc_prefix(d,t,sizeof(T), \
+	offsetof(T,last) + sizeof(((T*)0)->last) == HL_WSIZE + (bytes) ? (bytes) : 0))
 // As above, with the thread info the function fetched once.
-#define hlc_new_prefix_t(th,d,t,T,last,bytes) hl_inline_alloc_prefix_t(th,d,t,sizeof(T), \
-	offsetof(T,last) + sizeof(((T*)0)->last) == HL_WSIZE + (bytes) ? (bytes) : 0)
+#define hlc_new_prefix_t(th,d,t,T,last,bytes) HLC_ALIGNED_OBJECT(hl_inline_alloc_prefix_t(th,d,t,sizeof(T), \
+	offsetof(T,last) + sizeof(((T*)0)->last) == HL_WSIZE + (bytes) ? (bytes) : 0))
 // Older generated units do not supply a static size.
 static inline void *hlc_new( hl_jit_alloc_data *d, hl_type *t ) {
 	return hlc_new_sized(d,t,d->block);
