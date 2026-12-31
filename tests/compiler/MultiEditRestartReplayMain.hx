@@ -340,10 +340,10 @@ class MultiEditRestartReplayMain {
 		expect(runIr(res0) == 167, 'handoff/initial: expected 167, got ${runIr(res0)}');
 
 		// The server packs the cold build before the first edit, even if it has no pause to write the store.
-		var moved = compiler.core.ColdArena.during(root, server1.betweenBuilds);
+		server1.betweenBuilds(root);
 		#if haxeon
 		if (HostSystem.systemName() != "Windows")
-			expect(moved > 0, "handoff/initial: no cold storage left the heap");
+			expect(server1.coldBytes > 0, "handoff/initial: no cold storage left the heap");
 		#end
 
 		// An unchanged function map must still be written when the output is rebuilt.
@@ -436,7 +436,7 @@ class MultiEditRestartReplayMain {
 			expect(actual == expected, 'evicted/$step (warm): expected $expected, got $actual');
 			expectSameBytes(buildCold(step, expected), HostFiles.readBytes(warmOut), 'evicted/$step');
 			session.deferQueryStore(warm);
-			session.betweenBuilds();
+			session.betweenBuilds(step == "cold" ? root : null);
 			if (pauses) {
 				var moved = session.coldBytes, unwritten = session.saveAndEvictDeferred();
 				expect(unwritten == null, 'evicted/$step: the store was not written: $unwritten');

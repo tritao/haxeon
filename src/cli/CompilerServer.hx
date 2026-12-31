@@ -378,18 +378,9 @@ class CompilerServer {
 				}
 				// Only after a compile: a collection after pings would land on the next edit's path.
 				if (compiled) {
-					// The cold build already walks every syntax body and memo column to pack them. Move
-					// their storage on that walk, even when successive edits postpone the first store save.
 					// Later edits keep their new blocks on the heap until the next pause.
-					if (firstBuild && !once && built != null && session.hasDeferredQueryStore())
-						compiler.core.ColdArena.during(Paths.directory(HostFiles.absolutePath(statePath)), () -> {
-							session.betweenBuilds();
-							// The packed forms still refer to the cold build's positions and symbols by number.
-							compiler.ir.IrPosition.keepCold();
-							compiler.core.Symbol.SymbolTable.keepCold();
-						});
-					else
-						session.betweenBuilds();
+					session.betweenBuilds(firstBuild && !once && built != null && session.hasDeferredQueryStore()
+						? Paths.directory(HostFiles.absolutePath(statePath)) : null);
 					if (built != null)
 						firstBuild = false;
 					// The pool's workers outlive the build parked, with its last pieces of work in their stack frames, which a

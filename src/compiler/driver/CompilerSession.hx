@@ -102,19 +102,18 @@ class CompilerSession {
 	 * Holds packed the IR forms the last build kept (`IrStageMemos.pack`) and the syntax bodies the session keeps
 	 * (`SessionState.packBodies`), for a host with a moment between builds once the requester has its answer: the work then
 	 * stays off the edit's path. Else the next build packs them before it starts.
+	 * With a cold directory, move the packed data on this walk even if edits delay the first store write.
 	 */
-	public function betweenBuilds():Void {
-		var current = compiler;
+	public function betweenBuilds(?coldDirectory:String):Void {
+		final current = compiler;
 		if (current != null) {
-			current.sessionScope.packedBetweenBuilds = true;
-			current.sessionScope.stageMemos.pack();
-			current.state.packBodies();
-			// What computes a canonical form on demand holds the build it belongs to; the next build sets its own.
-			current.state.canonicalProvider.compute = null;
-			current.state.declarationFacts.sealFilters();
-			current.state.purity.stored.sealFilters();
-			current.sessionScope.stageMemos.releaseScratch();
-			current.state.queries.releaseScratch();
+			if (coldDirectory == null)
+				packAfterBuild(current);
+			else
+				coldBytes += ColdArena.during(coldDirectory, () -> {
+					packAfterBuild(current);
+					keepColdData(current);
+				});
 		}
 		IrPassScratch.releaseThreadScratch();
 		IrBodyBuilder.releaseThreadScratch();
@@ -122,6 +121,18 @@ class CompilerSession {
 		IrDevirtualization.releaseThreadScratch();
 		PurityInference.releaseThreadScratch();
 		ScopeScratch.release();
+	}
+
+	function packAfterBuild(current:Compiler):Void {
+		current.sessionScope.packedBetweenBuilds = true;
+		current.sessionScope.stageMemos.pack();
+		current.state.packBodies();
+		// What computes a canonical form on demand holds the build it belongs to; the next build sets its own.
+		current.state.canonicalProvider.compute = null;
+		current.state.declarationFacts.sealFilters();
+		current.state.purity.stored.sealFilters();
+		current.sessionScope.stageMemos.releaseScratch();
+		current.state.queries.releaseScratch();
 	}
 
 	@:allow(compiler.driver.SessionMemoryReport)
@@ -841,7 +852,7 @@ class CompilerSession {
 		return unwritten;
 	}
 
-	/** How many bytes `saveAndEvictDeferred` moved out of the heap so far. */
+	/** How many bytes `betweenBuilds` and `saveAndEvictDeferred` moved out of the heap so far. */
 	public var coldBytes(default, null) = 0;
 
 	/** Goes through what the session keeps packed and in columns, as `betweenBuilds` does, for a `ColdArena` to take. */
@@ -849,10 +860,16 @@ class CompilerSession {
 		var state = current.state, scope = current.sessionScope;
 		scope.stageMemos.releaseScratch();
 		state.queries.releaseScratch();
-		state.storedFunctions.keepCold();
 		// Packed since the build, but not moved: every body is gone through again.
 		scope.bodiesToPack = true;
 		state.packBodies();
+		keepColdData(current);
+	}
+
+	/** Move the remaining session data after packing bodies and narrowing memo columns in the active arena. */
+	function keepColdData(current:Compiler):Void {
+		var state = current.state;
+		state.storedFunctions.keepCold();
 		var hashLink:Null<compiler.compilation.HashLinkBackendSession> =
 			state.backend is compiler.compilation.HashLinkBackendSession ? cast state.backend : null;
 		if (hashLink != null)
