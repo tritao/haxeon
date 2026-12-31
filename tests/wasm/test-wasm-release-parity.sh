@@ -14,7 +14,7 @@ haxeon_compile_options=(--build-mode=release)
 haxeon_export_library_path
 
 # Each prints what it checks (the `printed` ones) or exits as tests/programs/expected-exits.tsv says.
-printed=(wasm-release-parity wasm-gc-header-elision wasm-quiet-functions)
+printed=(wasm-release-parity wasm-gc-header-elision wasm-gc-array-storage wasm-quiet-functions)
 # Those of them also built for wasm32 with a collection on every allocation.
 stressed=(wasm-quiet-functions)
 programs=(

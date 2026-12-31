@@ -414,7 +414,8 @@ class WasmGcModuleBuilder {
 		}
 		var compiled = WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction,
 			release ? null : unitCache, plan.runtimeTypeIds, "wasm-gc",
-			options.wasmGcAllocationCount == true ? instrumentGcAllocations : null);
+			options.wasmGcAllocationCount == true ? instrumentGcAllocations : null,
+			release ? optimized -> WasmGcArrayStorageHoisting.run(optimized, plan.arrayWrapperTypeIndex) : null);
 		return {
 			artifact: compiled.artifact,
 			runtimeTypeIds: compiled.runtimeTypeIds,
