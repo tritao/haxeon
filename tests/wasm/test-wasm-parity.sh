@@ -756,7 +756,7 @@ const std = {
 const haxeonHost = {
   // What a program prints (print, println, trace) is not compared: parity compares exit codes.
   print: () => {},
-  write_output: () => { throw new Error("Unexpected Wasm parity output"); },
+  write_bytes: () => { throw new Error("Unexpected Wasm parity output"); },
   flush_output: () => { throw new Error("Unexpected Wasm parity flush"); },
   // The host's own time zone, as HashLink's localtime uses the process's.
   date_now: () => Date.now(),

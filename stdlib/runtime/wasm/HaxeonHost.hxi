@@ -7,8 +7,12 @@ interface HaxeonHost @target("portable-abi32") @library("haxeon_host") {
 	 * Writes program output. Lines may arrive in several calls; the host decides where they go.
 	 */
 	extern fn print(text: utf8) -> void;
-    /** Writes standard output (error=0) or standard error (error=1). */
-    extern fn write_output(text: utf8, error: i32) -> void;
+    /**
+     * Writes `length` bytes, as they are, to standard output (error=0) or standard error (error=1). They need not be
+     * text, and a UTF-8 character may be split between two calls. The bytes stay the guest's: a host that keeps them
+     * copies them before it returns.
+     */
+    extern fn write_bytes(data: ptr<const<u8>> @in_array("length"), length: u32, error: i32) -> void;
     /** Publishes a pending unterminated line on the selected stream. */
     extern fn flush_output(error: i32) -> void;
 	/**

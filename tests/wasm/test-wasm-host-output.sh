@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The host's output paths under Node give the same bytes: whole lines to a print callback, and the guest's own bytes to
-# process.stdout and process.stderr without one, or to the write and writeError sinks. The program also checks Bytes get
-# and set at both ends.
+# process.stdout and process.stderr without one, or to the write and writeError sinks. The bytes need not be text: a
+# character split between two writes and a NUL arrive whole, and a byte that is not UTF-8 arrives as it is (lines decode
+# it as U+FFFD). The program also checks Bytes get and set at both ends.
 set -euo pipefail
 
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
@@ -36,6 +37,17 @@ function main():Int {
 	out.writeText("partial é").unwrap();
 	err.writeText("warning\nunterminated").unwrap();
 	out.writeText(" line\n\ntail").unwrap();
+	// "é", NUL, "x": written in two ranges that split the character, then overwritten, which the host must not see.
+	var split = Bytes.alloc(4);
+	split.set(0, 0xC3);
+	split.set(1, 0xA9);
+	split.set(3, 120);
+	out.write(split, 0, 1).unwrap();
+	out.write(split, 1, 3).unwrap();
+	out.write(split, 4, 0).unwrap();
+	split.set(0, 0xFF);
+	err.write(split, 0, 1).unwrap();
+	split.set(0, 33);
 	out.flush().unwrap();
 	out.flush().unwrap();
 	err.flush().unwrap();
@@ -68,8 +80,12 @@ for (const target of ["wasm32", "wasm-gc"])
     const run = childProcess.spawnSync(process.execPath,
       ["-e", runner, hostPath, `${directory}/${target}.wasm`, mode]);
     assert.strictEqual(run.status, 0, `${target} ${mode}: ${run.stderr}`);
-    assert.strictEqual(run.stdout.toString(), "hi\npartial é line\n\ntail\n", `${target} ${mode} stdout`);
-    assert.strictEqual(run.stderr.toString(), "warning\nunterminated\n", `${target} ${mode} stderr`);
+    assert.strictEqual(run.stdout.toString("hex"), Buffer.from("hi\npartial é line\n\ntailé\0x\n").toString("hex"),
+      `${target} ${mode} stdout`);
+    const invalid = mode === "lines" ? Buffer.from("\uFFFD") : Buffer.from([0xFF]);
+    assert.strictEqual(run.stderr.toString("hex"),
+      Buffer.concat([Buffer.from("warning\nunterminated"), invalid, Buffer.from("\n")]).toString("hex"),
+      `${target} ${mode} stderr`);
   }
 console.log("PASS: Wasm host line and byte output agree");
 JS
